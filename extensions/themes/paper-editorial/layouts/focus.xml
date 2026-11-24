@@ -1,0 +1,69 @@
+<!-- Atelier Editorial: the game page as a magazine feature. A crisp masthead
+     carries the title, meta line, rating and play button; below it a reading
+     column (overview, screenshots, timeline) beside a ruled side column
+     (cover, details, HowLongToBeat, achievements). -->
+<scroll flex="1">
+  <col gap="0">
+    <panel bg="$lift" border-bottom="1" border-color="$ink/14" px="40" pt="26" pb="22">
+      <row gap="28" align="end" justify="between" wrap="true">
+        <col flex="1" gap="8" min-w="320">
+          <text value="FEATURE" size="11" weight="bold" color="$accent" />
+          <widget id="game.title" />
+          <row gap="18" align="center" wrap="true">
+            <widget id="game.meta_line" />
+            <widget id="game.rating" />
+          </row>
+        </col>
+        <row gap="10" align="center">
+          <widget id="game.status_picker" />
+          <widget id="game.action_buttons" />
+          <widget id="game.play_button" />
+        </row>
+      </row>
+    </panel>
+
+    <col px="40" pt="14">
+      <widget id="game.left_off" />
+    </col>
+
+    <when expr="window.width >= 1100">
+      <row px="40" pt="18" pb="40" gap="36" align="start">
+        <col flex="1" max-w="780" gap="26">
+          <widget id="game.overview" />
+          <divider />
+          <widget id="game.screenshots" />
+          <divider />
+          <widget id="game.timeline" />
+        </col>
+        <col width="320" gap="22" pl="28" border-left="1" border-color="$ink/14">
+          <panel border="1" border-color="$ink/14" padding="6" bg="$lift">
+            <widget id="game.cover" />
+          </panel>
+          <widget id="game.details" />
+          <divider />
+          <widget id="game.hltb" />
+          <divider />
+          <widget id="game.achievements" />
+        </col>
+      </row>
+    </when>
+    <when expr="window.width &lt; 1100">
+      <col px="32" pt="18" pb="32" gap="24">
+        <row gap="24" align="start">
+          <panel width="180" border="1" border-color="$ink/14" padding="6" bg="$lift">
+            <widget id="game.cover" />
+          </panel>
+          <col flex="1" gap="16">
+            <widget id="game.details" />
+            <widget id="game.hltb" />
+          </col>
+        </row>
+        <divider />
+        <widget id="game.overview" />
+        <widget id="game.screenshots" />
+        <widget id="game.achievements" />
+        <widget id="game.timeline" />
+      </col>
+    </when>
+  </col>
+</scroll>

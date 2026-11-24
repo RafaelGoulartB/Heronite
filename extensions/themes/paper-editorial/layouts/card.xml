@@ -1,0 +1,24 @@
+<!-- Atelier Editorial: a framed gallery print. A 1px rule around a matted cover,
+     and, with "Editorial footer strip on cards", a footer strip below it with
+     the title and playtime. -->
+<col bg="$lift" border="1" border-color="$ink/16" radius="$tile" padding="6" gap="0" clip="true">
+  <stack clip="true">
+    <widget id="card.cover" />
+    <row top="6" right="6" gap="4" align="center">
+      <widget id="card.status_dot" />
+      <widget id="card.favourite_star" />
+    </row>
+    <col inset="0" align="center" justify="center">
+      <widget id="card.play_overlay" />
+    </col>
+    <col left="0" right="0" bottom="0">
+      <widget id="card.install_progress" />
+    </col>
+  </stack>
+  <when expr="option.card_footer">
+    <col pt="8" pb="2" px="2" gap="2" border-top="1" border-color="$ink/10">
+      <widget id="card.title" />
+      <widget id="card.caption" />
+    </col>
+  </when>
+</col>

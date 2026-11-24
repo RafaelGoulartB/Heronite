@@ -1,0 +1,134 @@
+# CineDeck Hero: a giant hero banner in Focus view, poster cards, obsidian
+# and cinema gold at night, warm ivory and deep amber by day.
+id = "cinema-hero"
+name = "CineDeck Hero"
+version = "1.0.0"
+api = 1
+kind = "desktop"
+author = "Heronite Themes"
+license = "MIT"
+homepage = "https://github.com/heronite-themes/cinema-hero"
+description = "A cinematic Focus view: the game's art fills a giant hero banner with its logo, play button and status laid over it, and the details sit in tabs below. Poster cards with a gradient title strip. Obsidian and cinema gold, or warm ivory and deep amber."
+tags = ["cinematic", "hero", "gold", "dark", "light", "posters"]
+base = "dark"
+schemes = ["dark", "light"]
+
+[palette.dark]
+page = "#090b11"
+panel = "#10131b"
+lift = "#191d28"
+text = "#f4efe4"
+muted = "#a3a6b3"
+accent = "#f2c464"
+on_accent = "#1a1204"
+play = "#f2c464"
+play_text = "#1a1204"
+border = "#262b39"
+selection_ring = "#f2c464"
+success = "#5ad69a"
+warning = "#f5b84a"
+danger = "#f2707a"
+
+[palette.light]
+page = "#f4f1ea"
+panel = "#fbf9f4"
+lift = "#ebe5d8"
+text = "#1d1912"
+muted = "#5e5648"
+accent = "#8a5a00"
+on_accent = "#ffffff"
+play = "#8a5a00"
+play_text = "#ffffff"
+border = "#d9d1c0"
+selection_ring = "#8a5a00"
+success = "#1e7a4c"
+warning = "#9a5b00"
+danger = "#b3261e"
+
+[glass]
+tint_dark = "#0d0f16"
+tint_light = "#fffaf0"
+border_alpha = 0.14
+highlight_alpha = 0.10
+shadow_alpha = 0.65
+art_dim_bias = 0.12
+
+[geometry]
+radius_scale = 1.25
+
+[tokens]
+# Only scheme-neutral overrides: the buttons laid over hero art, and accent washes.
+"art.button_fill" = "#0000008c"
+"round.fill" = "#00000073"
+"round.fill_hover" = "#000000a6"
+"accent.wash" = "#f2c46414"
+"accent.wash_border" = "#f2c46440"
+
+[background]
+vignette = 0.35
+gradient_angle = 160.0
+gradient_stops = ["#11131c", "#090b11"]
+
+[icons]
+play_arrow = "icons/play_arrow.svg"
+star = "icons/star.svg"
+
+[look]
+cover_corners = "round"
+density = "comfortable"
+cover_hover = "lift"
+cover_label = "title"
+cover_stores = true
+cover_badges = false
+
+[[variants]]
+id = "crimson"
+name = "Crimson IMAX"
+
+[variants.palette.dark]
+accent = "#ff6b7d"
+on_accent = "#24040a"
+play = "#ff6b7d"
+play_text = "#24040a"
+selection_ring = "#ff6b7d"
+
+[variants.palette.light]
+accent = "#a8162e"
+play = "#a8162e"
+selection_ring = "#a8162e"
+
+[variants.tokens]
+"accent.wash" = "#ff6b7d14"
+"accent.wash_border" = "#ff6b7d40"
+
+[[variants]]
+id = "emerald"
+name = "Emerald Lounge"
+
+[variants.palette.dark]
+accent = "#3ddbb0"
+on_accent = "#02190f"
+play = "#3ddbb0"
+play_text = "#02190f"
+selection_ring = "#3ddbb0"
+
+[variants.palette.light]
+accent = "#04704f"
+play = "#04704f"
+selection_ring = "#04704f"
+
+[variants.tokens]
+"accent.wash" = "#3ddbb014"
+"accent.wash_border" = "#3ddbb040"
+
+[[options]]
+id = "compact_hero"
+label = "Compact hero banner"
+type = "switch"
+default = false
+
+[[options]]
+id = "show_hero_cover"
+label = "Show cover inside hero banner"
+type = "switch"
+default = true

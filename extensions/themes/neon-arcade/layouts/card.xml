@@ -1,0 +1,31 @@
+<!-- CyberGrid Neon: an arcade cartridge. A neon-ruled shell with a label strip
+     on top (status dot, category badges, favourite), the cover as the label
+     art, a bold play overlay and the title on a dark band at the foot. -->
+<col bg="$panel" border="1" border-color="$accent/45" radius="$tile" clip="true" shadow="md" gap="0">
+  <row px="8" py="5" gap="6" align="center" bg="$lift" border-bottom="1" border-color="$accent/30">
+    <widget id="card.status_dot" />
+    <widget id="card.category_badges" />
+    <spacer />
+    <widget id="card.favourite_star" />
+  </row>
+  <stack clip="true">
+    <widget id="card.cover" />
+    <row left="6" bottom="6" gap="4">
+      <widget id="card.store_badges" />
+    </row>
+    <row top="6" right="6">
+      <widget id="card.copies_badge" />
+    </row>
+    <col inset="0" align="center" justify="center">
+      <widget id="card.play_overlay" />
+    </col>
+    <col left="0" right="0" bottom="0">
+      <widget id="card.install_progress" />
+    </col>
+  </stack>
+  <panel height="2" bg="gradient(90deg, $accent, $accent/15)" />
+  <col px="9" py="7" gap="1">
+    <widget id="card.title" />
+    <widget id="card.caption" />
+  </col>
+</col>

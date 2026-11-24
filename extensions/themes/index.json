@@ -1,0 +1,205 @@
+{
+  "index": 1,
+  "type": "themes",
+  "name": "Heronite",
+  "themes": [
+    {
+      "id": "cinema-hero",
+      "name": "CineDeck Hero",
+      "version": "1.0.0",
+      "api": 1,
+      "kind": "desktop",
+      "author": "Heronite Themes",
+      "license": "MIT",
+      "homepage": "https://github.com/heronite-themes/cinema-hero",
+      "description": "A cinematic Focus view: the game's art fills a giant hero banner with its logo, play button and status laid over it, and the details sit in tabs below. Poster cards with a gradient title strip. Obsidian and cinema gold, or warm ivory and deep amber.",
+      "tags": [
+        "cinematic",
+        "hero",
+        "gold",
+        "dark",
+        "light",
+        "posters"
+      ],
+      "base": "dark",
+      "schemes": [
+        "dark",
+        "light"
+      ],
+      "variants": [
+        {
+          "id": "crimson",
+          "name": "Crimson IMAX"
+        },
+        {
+          "id": "emerald",
+          "name": "Emerald Lounge"
+        }
+      ],
+      "options": [
+        {
+          "id": "compact_hero",
+          "label": "Compact hero banner",
+          "type": "switch",
+          "default": false
+        },
+        {
+          "id": "show_hero_cover",
+          "label": "Show cover inside hero banner",
+          "type": "switch",
+          "default": true
+        }
+      ],
+      "layouts": [
+        "card",
+        "focus"
+      ],
+      "preview": {
+        "url": "https://raw.githubusercontent.com/RafaelGoulartB/Heronite/main/extensions/themes/cinema-hero/preview.webp",
+        "sha256": "b6cf76a6eae9cf22e4a619ba1ff65411623ec950bad36d0caaeb45eaff9226f0",
+        "size": 35092
+      },
+      "previewLight": {
+        "url": "https://raw.githubusercontent.com/RafaelGoulartB/Heronite/main/extensions/themes/cinema-hero/preview-light.webp",
+        "sha256": "79cf4082eee30a815df00bdd63f4f0e5f0c3c8d494aee2c6db25d7776fd57c47",
+        "size": 35020
+      },
+      "package": {
+        "url": "https://raw.githubusercontent.com/RafaelGoulartB/Heronite/main/extensions/themes/packages/cinema-hero-1.0.0.heronite-theme",
+        "sha256": "7aff3cca342e22597258ab583a7daf9ab9e1e9b84a8d27b001e5819e6a6d1a42",
+        "size": 75263
+      }
+    },
+    {
+      "id": "neon-arcade",
+      "name": "CyberGrid Neon",
+      "version": "1.0.0",
+      "api": 1,
+      "kind": "desktop",
+      "author": "Heronite Themes",
+      "license": "MIT",
+      "homepage": "https://github.com/heronite-themes/neon-arcade",
+      "description": "A synthwave arcade cabinet: deep violet glass over a glowing perspective grid, electric cyan borders and a hot magenta play button. Focus view moves the cover, play and quick facts into a command deck on the right; neon cartridge cards and a neon drawer.",
+      "tags": [
+        "neon",
+        "synthwave",
+        "cyberpunk",
+        "dark",
+        "arcade",
+        "wallpaper"
+      ],
+      "base": "dark",
+      "schemes": [
+        "dark"
+      ],
+      "variants": [
+        {
+          "id": "matrix",
+          "name": "Acid Matrix"
+        },
+        {
+          "id": "outrun",
+          "name": "Sunset Outrun"
+        }
+      ],
+      "options": [
+        {
+          "id": "hide_cover",
+          "label": "Art-first Focus (hide cover)",
+          "type": "switch",
+          "default": false
+        },
+        {
+          "id": "neon_borders",
+          "label": "Bright neon panel borders",
+          "type": "switch",
+          "default": true
+        }
+      ],
+      "layouts": [
+        "card",
+        "drawer",
+        "focus",
+        "shell"
+      ],
+      "preview": {
+        "url": "https://raw.githubusercontent.com/RafaelGoulartB/Heronite/main/extensions/themes/neon-arcade/preview.webp",
+        "sha256": "522b93928206a49008620f96a221f625b377223a65fc2e7ddafa357652b206e9",
+        "size": 59620
+      },
+      "package": {
+        "url": "https://raw.githubusercontent.com/RafaelGoulartB/Heronite/main/extensions/themes/packages/neon-arcade-1.0.0.heronite-theme",
+        "sha256": "830ab8156749864a88ee26f4428829b9fdeeafe7a2f7cd8932a7e3566834c601",
+        "size": 198035
+      }
+    },
+    {
+      "id": "paper-editorial",
+      "name": "Atelier Editorial",
+      "version": "1.0.0",
+      "api": 1,
+      "kind": "desktop",
+      "author": "Heronite Themes",
+      "license": "MIT",
+      "homepage": "https://github.com/heronite-themes/paper-editorial",
+      "description": "A print-magazine desktop: warm paper, deep ink and terracotta, sharp architectural corners. The game page reads like a feature article on the left, the library sits framed on the right, and the header bar can move to the bottom of the window.",
+      "tags": [
+        "editorial",
+        "paper",
+        "light",
+        "minimal",
+        "serif",
+        "magazine"
+      ],
+      "base": "light",
+      "schemes": [
+        "light",
+        "dark"
+      ],
+      "variants": [
+        {
+          "id": "sage",
+          "name": "Sage Studio"
+        },
+        {
+          "id": "cobalt",
+          "name": "Swiss Cobalt"
+        }
+      ],
+      "options": [
+        {
+          "id": "bottom_bar",
+          "label": "Move header bar to bottom",
+          "type": "switch",
+          "default": false
+        },
+        {
+          "id": "card_footer",
+          "label": "Editorial footer strip on cards",
+          "type": "switch",
+          "default": true
+        }
+      ],
+      "layouts": [
+        "card",
+        "focus",
+        "shell"
+      ],
+      "preview": {
+        "url": "https://raw.githubusercontent.com/RafaelGoulartB/Heronite/main/extensions/themes/paper-editorial/preview.webp",
+        "sha256": "a19a8d2c53540134b7613dbbd165d8b1700dd174fb184662305d3e920759fabb",
+        "size": 35462
+      },
+      "previewLight": {
+        "url": "https://raw.githubusercontent.com/RafaelGoulartB/Heronite/main/extensions/themes/paper-editorial/preview-light.webp",
+        "sha256": "7ba9c4eea1db509612d522d2bd5d7bc7c5a14a76c7c341a818b66c88a7c86247",
+        "size": 36686
+      },
+      "package": {
+        "url": "https://raw.githubusercontent.com/RafaelGoulartB/Heronite/main/extensions/themes/packages/paper-editorial-1.0.0.heronite-theme",
+        "sha256": "15c88830999a139dceb86dc03ff73b19852a1771c6525c5a2fc0a3ffa8ef43ae",
+        "size": 77870
+      }
+    }
+  ]
+}

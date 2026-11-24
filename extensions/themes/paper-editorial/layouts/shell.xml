@@ -1,0 +1,30 @@
+<!-- Atelier Editorial: a solid editorial header bar, at the top of the window
+     or, with "Move header bar to bottom", at the bottom. The split is mirrored:
+     the Focus page reads on the left, the library sits framed on the right. -->
+<col flex="1" bg="$page">
+  <when expr="!option.bottom_bar">
+    <panel bg="$panel" border-bottom="1" border-color="$ink/14" px="20" py="6">
+      <widget id="header.bar" />
+    </panel>
+  </when>
+
+  <split flex="1">
+    <col flex="1" min-w="560" bg="$page">
+      <widget id="focus.panel" />
+    </col>
+    <panel width="400" min-w="320" max-w="560" bg="$panel" border-left="1" border-color="$ink/14">
+      <col flex="1" gap="0">
+        <row px="18" pt="14" pb="10" gap="10" align="center" border-bottom="1" border-color="$ink/10">
+          <text value="THE LIBRARY" size="11" weight="bold" color="$accent" />
+        </row>
+        <widget id="library.panel" />
+      </col>
+    </panel>
+  </split>
+
+  <when expr="option.bottom_bar">
+    <panel bg="$panel" border-top="1" border-color="$ink/14" px="20" py="6">
+      <widget id="header.bar" />
+    </panel>
+  </when>
+</col>

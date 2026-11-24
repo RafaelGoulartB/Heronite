@@ -1,0 +1,122 @@
+<!-- CineDeck Hero: the Focus view as a film poster. The game's hero art fills a
+     tall banner (310, or 210 with "Compact hero banner"), darkened by a scrim;
+     its logo (or title) and meta line sit bottom-left, play, status and the
+     other actions bottom-right. The details live in tabs below. -->
+<scroll flex="1">
+  <col gap="0">
+    <when expr="!option.compact_hero">
+      <stack height="310" clip="true" bg="$panel">
+        <when expr="game.has_hero">
+          <image source="game.hero" fit="cover" inset="0" />
+        </when>
+        <when expr="!game.has_hero">
+          <panel inset="0" bg="gradient(135deg, $lift, $page)" />
+        </when>
+        <panel inset="0" bg="gradient(180deg, #00000000, $page)" />
+        <panel left="0" right="0" top="0" height="80" bg="gradient(180deg, #00000099, #00000000)" />
+        <row left="32" bottom="28" gap="20" align="end" max-w="720">
+          <when expr="option.show_hero_cover">
+            <panel width="132" radius="$tile" clip="true" shadow="lg" border="1" border-color="$ink/10">
+              <image source="game.cover" fit="cover" />
+            </panel>
+          </when>
+          <col gap="10" align="start">
+            <when expr="game.has_logo">
+              <widget id="game.logo" />
+            </when>
+            <when expr="!game.has_logo">
+              <widget id="game.title" />
+            </when>
+            <widget id="game.meta_line" />
+          </col>
+        </row>
+        <row right="32" bottom="28" gap="10" align="center">
+          <widget id="game.status_picker" />
+          <widget id="game.action_buttons" />
+          <widget id="game.play_button" />
+        </row>
+      </stack>
+    </when>
+    <when expr="option.compact_hero">
+      <stack height="210" clip="true" bg="$panel">
+        <when expr="game.has_hero">
+          <image source="game.hero" fit="cover" inset="0" />
+        </when>
+        <when expr="!game.has_hero">
+          <panel inset="0" bg="gradient(135deg, $lift, $page)" />
+        </when>
+        <panel inset="0" bg="gradient(180deg, #00000000, $page)" />
+        <row left="28" bottom="20" gap="16" align="end" max-w="640">
+          <when expr="option.show_hero_cover">
+            <panel width="92" radius="$tile" clip="true" shadow="md" border="1" border-color="$ink/10">
+              <image source="game.cover" fit="cover" />
+            </panel>
+          </when>
+          <col gap="8" align="start">
+            <when expr="game.has_logo">
+              <widget id="game.logo" />
+            </when>
+            <when expr="!game.has_logo">
+              <widget id="game.title" />
+            </when>
+            <widget id="game.meta_line" />
+          </col>
+        </row>
+        <row right="28" bottom="20" gap="8" align="center">
+          <widget id="game.status_picker" />
+          <widget id="game.action_buttons" />
+          <widget id="game.play_button" />
+        </row>
+      </stack>
+    </when>
+
+    <col px="32" pt="8" pb="32" gap="16">
+      <widget id="game.left_off" />
+      <tabs default="overview">
+        <tab id="overview" label="@overview">
+          <when expr="window.width >= 1100">
+            <row gap="28" align="start" pt="16">
+              <col flex="2" gap="24">
+                <widget id="game.overview" />
+                <widget id="game.screenshots" />
+              </col>
+              <col flex="1" min-w="300" max-w="380" gap="16">
+                <glass padding="18" radius="$card" shadow="md">
+                  <col gap="12">
+                    <widget id="game.rating" />
+                    <widget id="game.details" />
+                  </col>
+                </glass>
+                <widget id="game.hltb" />
+                <widget id="game.links" />
+              </col>
+            </row>
+          </when>
+          <when expr="window.width &lt; 1100">
+            <col gap="20" pt="16">
+              <widget id="game.overview" />
+              <glass padding="16" radius="$card">
+                <col gap="12">
+                  <widget id="game.rating" />
+                  <widget id="game.details" />
+                </col>
+              </glass>
+              <widget id="game.screenshots" />
+              <widget id="game.hltb" />
+              <widget id="game.links" />
+            </col>
+          </when>
+        </tab>
+        <tab id="achievements" label="@achievements">
+          <col pt="16"><widget id="game.achievements" /></col>
+        </tab>
+        <tab id="timeline" label="@timeline">
+          <col pt="16"><widget id="game.timeline" /></col>
+        </tab>
+        <tab id="related" label="@related">
+          <col pt="16"><widget id="game.related" /></col>
+        </tab>
+      </tabs>
+    </col>
+  </col>
+</scroll>
