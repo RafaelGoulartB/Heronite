@@ -213,6 +213,9 @@ choice! {
         Solid = "solid",
         /// A picture the user picked (copied to `AppPaths::custom_background`).
         Custom = "custom",
+        /// The picture the active desktop theme brings (the game's art while
+        /// no theme, or one without a picture, is active).
+        Theme = "theme",
     } default GameArt
 }
 
@@ -232,6 +235,9 @@ choice! {
         /// One of the player's screenshots, of any game, picked at random
         /// (a game's art while there are none).
         RandomScreenshot = "random-screenshot",
+        /// The picture the active desktop theme brings ([`HomeBackground::Auto`]
+        /// while no theme, or one without a picture, is active).
+        Theme = "theme",
     } default Auto
 }
 

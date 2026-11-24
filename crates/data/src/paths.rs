@@ -129,6 +129,12 @@ impl DataPaths {
     pub fn metadata_extensions_dir(&self) -> PathBuf {
         self.j("extensions/metadata")
     }
+    /// `extensions/themes/`: installed desktop themes, a folder per theme id
+    /// with its files (`heronite-package` installs and replaces them whole).
+    /// Backed up with the settings.
+    pub fn theme_extensions_dir(&self) -> PathBuf {
+        self.j("extensions/themes")
+    }
     pub fn steam_details_dir(&self) -> PathBuf {
         self.j("local_library/steam-details")
     }
@@ -236,6 +242,12 @@ impl DataPaths {
     /// entry while it is checked before installing. A cache.
     pub fn extension_lists_cache_dir(&self) -> PathBuf {
         self.j("store_cache/extensions/metadata")
+    }
+    /// `store_cache/extensions/themes/`: the last good copy of each list of
+    /// desktop themes, and a theme's package while it is checked before
+    /// installing. A cache.
+    pub fn theme_lists_cache_dir(&self) -> PathBuf {
+        self.j("store_cache/extensions/themes")
     }
     /// `gog_store/<name>.json`.
     pub fn gog_store(&self, name: &str) -> PathBuf {
@@ -415,6 +427,12 @@ impl AppPaths {
     /// Appearance settings specific to this app (see `heronite_data::appearance`).
     pub fn appearance(&self) -> PathBuf {
         self.config.join("appearance.json")
+    }
+    /// The desktop theme being switched to, written before it is applied
+    /// and removed once it is: found at start, the switch did not finish
+    /// (the app falls back to the built-in look). Never backed up.
+    pub fn theme_activating(&self) -> PathBuf {
+        self.config.join("theme-activating.json")
     }
     /// The picture of Settings → Appearance → Background → "Your own
     /// picture", copied here so it survives the original moving.

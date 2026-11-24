@@ -9,7 +9,9 @@
 //!   or solid, with the panel opacity, the blur and the solid tint;
 //! - colour, reading, covers, background picture, motion and layout
 //!   ([`choices`]), the user's saved looks ([`profiles`]) and own theme
-//!   ([`custom`]).
+//!   ([`custom`]);
+//! - the desktop theme in use, its options and the lists of themes
+//!   ([`DesktopThemePrefs`], its own keys of the same file).
 //!
 //! The on/off, blur, darkening... of the Collection background itself stay in
 //! `local_library/settings.json` (`background`).
@@ -18,10 +20,12 @@
 
 mod choices;
 mod custom;
+mod desktop_theme;
 mod profiles;
 
 pub use choices::*;
 pub use custom::*;
+pub use desktop_theme::*;
 pub use profiles::*;
 
 use anyhow::Result;
