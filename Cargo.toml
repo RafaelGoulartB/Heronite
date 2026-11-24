@@ -90,6 +90,8 @@ opt-level = 2
 opt-level = 2
 [profile.dev.package.heronite-media]
 opt-level = 2
+[profile.dev.package.heronite-themes]
+opt-level = 2
 
 # GPUI callbacks (`Rc<dyn Fn(.., &mut Window, &mut App)>`) and builder-style
 # render helpers trip these on nearly every view.
