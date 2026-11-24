@@ -17,6 +17,7 @@ pub mod session;
 pub mod steam_library;
 pub mod sunshine;
 pub mod sync;
+pub mod themes;
 pub mod update;
 pub mod upkeep;
 pub mod widgets;
@@ -26,6 +27,8 @@ use gpui_kit::*;
 use heronite_data::DataPaths;
 
 pub use downloads::Downloads;
+#[allow(unused_imports, reason = "the themes dialog and Settings → Appearance reach the service through these")]
+pub use themes::{themes, themes_started};
 
 struct DownloadsGlobal(Entity<Downloads>);
 impl Global for DownloadsGlobal {}

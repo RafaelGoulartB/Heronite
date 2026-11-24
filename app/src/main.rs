@@ -34,6 +34,14 @@ fn main() {
         println!("{}", heronite_display::probe_json());
         return;
     }
+    // `theme new|check|pack ...`: a theme author's tools, headless.
+    {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        if system::cli::wants_theme_command(&args) {
+            heronite_platform::process::attach_parent_console();
+            std::process::exit(system::cli::run_theme_command(&args[1..]));
+        }
+    }
     let started = Instant::now();
     tune_allocator();
     // A restore asked for before a restart: copied before anything reads the
@@ -132,6 +140,12 @@ fn main() {
         .run(move |cx| {
             gpui_kit::init(cx);
             assets::load_fonts(cx);
+            // The desktop theme's fonts and tokens, before the first window.
+            {
+                let data_paths = heronite_data::DataPaths::detect();
+                let app_paths = heronite_data::AppPaths::for_data(&data_paths);
+                services::themes::init_startup(data_paths, app_paths, cli.safe_mode, cli.theme_dev.clone(), cx);
+            }
             theme::apply_component_theme(cx);
             system::init(cx, cli, started, messages, signals);
         });

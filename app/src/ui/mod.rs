@@ -33,9 +33,10 @@ pub fn open_external(target: &str) {
     }
 }
 
-/// Monochrome icon tinted with `color`.
+/// Monochrome icon tinted with `color` (the desktop theme's own drawing of
+/// it when the theme being drawn brings one).
 pub fn icon(icon: Icon, size: Pixels, color: impl Into<Hsla>) -> Svg {
-    svg().path(icon.path()).size(size).flex_none().text_color(color.into())
+    svg().path(theme::icon_path(icon)).size(size).flex_none().text_color(color.into())
 }
 
 /// Empty header tool button: 32×32, radius 10, no fill until hovered or
@@ -48,7 +49,7 @@ pub fn tool_button_base(id: impl Into<ElementId>, active: bool) -> Stateful<Div>
         .items_center()
         .justify_center()
         .size(theme::TOOL_BTN)
-        .rounded(px(theme::R_ITEM))
+        .rounded(px(theme::r_item()))
         .cursor_pointer()
         .when(active, |d| d.bg(theme::ink_a(0.08)))
         .hover(|s| s.bg(theme::ink_a(0.08)))
