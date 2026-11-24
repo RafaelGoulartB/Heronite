@@ -456,6 +456,77 @@ pub(super) fn stacked_details(props: StackedProps, actions: FocusActions) -> Div
     )
 }
 
+/// What [`theme_parts`] builds the sections from.
+pub(super) struct PartsProps<'a> {
+    pub vm: &'a FocusVm,
+    pub cover_for: CoverFor,
+    pub html_images: CoverFor,
+    /// Width of the overview's column (its pictures are sized for it).
+    pub overview_w: f32,
+    /// Width of Details' column (its chips wrap at it).
+    pub details_w: f32,
+    pub active_facets: Vec<(&'static str, SharedString)>,
+    pub related_ui: RelatedUi,
+    pub details_ui: DetailsUi,
+}
+
+/// The sections of the details a desktop theme's layout places one by one.
+#[derive(Default)]
+pub(super) struct ThemeParts {
+    pub overview: Option<AnyElement>,
+    pub details: Option<AnyElement>,
+    pub hltb: Option<AnyElement>,
+    pub related: Option<AnyElement>,
+}
+
+/// The overview, Details, How Long To Beat and Related games of a theme's
+/// layout: each one only when `wanted` (the layout places it) and shown
+/// (Settings → Appearance → sections; How Long To Beat stays, as in the
+/// app's own layout).
+pub(super) fn theme_parts(p: PartsProps<'_>, actions: FocusActions, wanted: impl Fn(&str) -> bool) -> ThemeParts {
+    let look = theme::appearance().sections;
+    let vm = p.vm;
+    let overview = (wanted("game.overview") && look.shown(Section::Overview))
+        .then(|| self::overview(vm, &p.html_images, p.overview_w).into_any_element());
+    let details = (wanted("game.details") && look.shown(Section::Details)).then(|| {
+        let rows = shown_rows(&vm.details, &p.details_ui.hidden);
+        let panel = details_panel(
+            &rows,
+            &p.active_facets,
+            details_value_width(p.details_w),
+            &p.details_ui.open,
+            &p.details_ui.measure,
+            actions.on_facet.clone(),
+            actions.on_open_folder.clone(),
+            actions.on_expand_detail.clone(),
+        );
+        details_section(panel, p.details_ui.titles, &actions.on_title).into_any_element()
+    });
+    let hltb = wanted("game.hltb")
+        .then(|| hltb_section(vm, p.details_ui.titles, &actions.on_hltb, &actions.on_title))
+        .flatten()
+        .map(IntoElement::into_any_element);
+    let related = (wanted("game.related") && look.shown(Section::Related) && !vm.related.is_empty()).then(|| {
+        related_panel(&vm.related, p.related_ui, &p.cover_for, actions.on_select.clone(), actions.on_related.clone()).into_any_element()
+    });
+    ThemeParts { overview, details, hltb, related }
+}
+
+/// Whether Settings → Appearance shows the section a theme's widget `id`
+/// stands for (`game.screenshots`, `game.timeline`...; the others: yes).
+pub(super) fn theme_section_shown(id: &str) -> bool {
+    let look = theme::appearance().sections;
+    let section = match id {
+        "game.screenshots" => Section::Screenshots,
+        "game.media" => Section::Media,
+        "game.timeline" => Section::Timeline,
+        "game.achievements" => Section::Achievements,
+        "game.links" => Section::Links,
+        _ => return true,
+    };
+    look.shown(section)
+}
+
 /// Title and meta line.
 fn header(vm: &FocusVm, title_size: f32) -> Div {
     div()

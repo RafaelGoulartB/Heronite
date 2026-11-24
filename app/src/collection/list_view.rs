@@ -156,9 +156,12 @@ impl CollectionView {
                 // "Whole cover": the row's covers of a family share a height.
                 let shelf =
                     whole_cover::on().then(|| whole_cover::Shelf::of(arts.iter().map(|a| a.0.as_ref()), self.card_w, self.cover_h()));
+                // The desktop theme's card plan, cached per (theme, width, flags).
+                let vw = f32::from(crate::ui::content_size(window).width);
+                let has_theme_card = self.theme_card_cache.sync(self.card_w, vw, self.ui.grid_view);
                 for (c, (cover, no_art)) in cards.into_iter().zip(arts) {
                     let cover_box = shelf.map_or((self.card_w, self.cover_h()), |s| s.cover_box(cover.as_ref()));
-                    row = row.child(self.render_card(c, cover, no_art, cover_box, scale, cx));
+                    row = row.child(self.render_card(c, cover, no_art, cover_box, scale, has_theme_card.then_some(vw), cx));
                 }
                 row.into_any_element()
             }
@@ -179,6 +182,8 @@ impl CollectionView {
         (cover, failed)
     }
 
+    /// `theme_vw`: `Some(vw)` when the active desktop theme provides a card layout.
+    #[allow(clippy::too_many_arguments, reason = "the card's picture and place, as the row has them")]
     fn render_card(
         &mut self,
         c: Arc<CardVm>,
@@ -186,6 +191,7 @@ impl CollectionView {
         no_art: bool,
         cover_box: (f32, f32),
         scale: f32,
+        theme_vw: Option<f32>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let key = c.key.clone();
@@ -201,31 +207,46 @@ impl CollectionView {
             a.cover_label == CoverLabel::Title
         };
         let (on_select, on_hover, on_play) = self.card_listeners(&key, cx);
-        let el = card::card(
-            card::CardState {
-                vm: &c,
-                cover,
-                no_art,
-                width: self.card_w,
-                cover_h,
-                cover_box,
-                title,
-                selected: self.selected.as_ref() == Some(&key),
-                hovered: self.hovered.as_ref() == Some(&key),
-                leaving: self.leaving.as_ref() == Some(&key),
-                grey_uninstalled: self.grey_uninstalled,
-                pick: self.sel.active().then(|| self.sel.contains(&key)),
-                epic: self.epic_card(&key, cx),
-                categories: if look.categories.is_some() { self.card_categories(&key) } else { Vec::new() },
-                stores: if look.stores { self.card_stores(&key) } else { Vec::new() },
-                look,
-                scale,
-            },
-            on_select,
-            on_hover,
-            on_play,
-        );
+        let selected = self.selected.as_ref() == Some(&key);
+        let state = card::CardState {
+            vm: &c,
+            cover,
+            no_art,
+            width: self.card_w,
+            cover_h,
+            cover_box,
+            title,
+            selected,
+            hovered: self.hovered.as_ref() == Some(&key),
+            leaving: self.leaving.as_ref() == Some(&key),
+            grey_uninstalled: self.grey_uninstalled,
+            pick: self.sel.active().then(|| self.sel.contains(&key)),
+            epic: self.epic_card(&key, cx),
+            categories: if look.categories.is_some() { self.card_categories(&key) } else { Vec::new() },
+            stores: if look.stores { self.card_stores(&key) } else { Vec::new() },
+            look,
+            scale,
+        };
+        let el = match theme_vw.and_then(|vw| {
+            self.theme_card_cache.plan(self.card_w, vw, self.ui.grid_view, look.radius, selected, c.installed, c.playing, c.favourite)
+        }) {
+            Some((drawn, plan)) => {
+                let status = if plan.has_status_dot { self.card_status_colour(&key) } else { None };
+                let theme_card = card::ThemeCard { drawn: &drawn, plan: &plan, status };
+                card::theme_card(state, theme_card, on_select, on_hover, on_play)
+            }
+            None => card::card(state, on_select, on_hover, on_play),
+        };
         self.with_context_menu(key, el, cx)
+    }
+
+    /// The colour of the status of the game under `key` (a theme's
+    /// `card.status_dot`).
+    fn card_status_colour(&self, key: &str) -> Option<Hsla> {
+        let lib = self.lib.as_ref()?;
+        let game = lib.get(key)?;
+        let status = heronite_data::status::display_status(game.status_raw.as_deref(), &lib.statuses)?;
+        Some(theme::status_color(&status.slug).into())
     }
 
     /// The logos of the stores of the game under `key`, its emulator's for

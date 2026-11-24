@@ -98,6 +98,14 @@ pub(super) struct RowHeights {
     fit: Option<Fit>,
 }
 
+impl RowHeights {
+    /// Forgets the last measured row height so the next render re-measures
+    /// (e.g. after switching desktop themes whose cards have another height).
+    pub(super) fn clear_core(&mut self) {
+        self.core = None;
+    }
+}
+
 impl CollectionView {
     fn row_layout(&self) -> RowLayout {
         RowLayout { focus_rows: self.focus_rows(), columns: self.columns, gap_y: self.list_metrics().gap_y }

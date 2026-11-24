@@ -22,6 +22,9 @@ pub(super) struct LookState {
     auto_grid: Option<bool>,
     /// Light or not, and the custom colours, the widgets' theme was last applied with.
     scheme: Option<(bool, Option<heronite_data::appearance::Palette>)>,
+    /// The desktop theme's epoch (`theme::pack::epoch`) the Collection was
+    /// last drawn for; 0 before the first render.
+    pub theme_epoch: u64,
 }
 
 /// Size the accent is measured on: a cover shrunk to a few pixels.
@@ -35,9 +38,26 @@ impl CollectionView {
         if before.is_some_and(|b| b.cover_label != a.cover_label) {
             self.refresh_groups();
         }
+        // Another desktop theme (or its variant, its options): the widgets'
+        // colours, the pictures drawn from it (its own, the stage and the
+        // glass, tinted by it) and the cards (its covers' look) again.
+        let epoch = theme::pack::epoch();
+        let theme_changed = std::mem::replace(&mut self.look.theme_epoch, epoch) != epoch;
+        if theme_changed && before.is_some() {
+            // Only the previous theme's own images need dropping; stage (`s:`)
+            // and glass (`g:`) textures already key on rolloff and source.
+            self.images.forget_prefix("t:");
+            self.theme_tabs.clear();
+            self.theme_logo = None;
+            self.theme_card_cache.clear();
+            // A theme's card layout may have a different height; re-measure
+            // without rebuilding every `CardVm`.
+            self.row_heights.clear_core();
+            self.rebuild_items();
+        }
         // The widgets' theme was applied dark at start, before the settings loaded.
         let scheme = (theme::is_light(), theme::custom_palette());
-        if self.look.scheme != Some(scheme) || before.is_some_and(|b| b.font != a.font) {
+        if self.look.scheme != Some(scheme) || before.is_some_and(|b| b.font != a.font) || theme_changed {
             self.look.scheme = Some(scheme);
             theme::apply_component_theme(cx);
         }
@@ -110,6 +130,12 @@ impl CollectionView {
             BackgroundSource::Custom => {
                 (format!("custom{}", theme::custom_background_epoch()), vec![ImageRef::File(self.app_paths.custom_background())])
             }
+            // The active desktop theme's picture; the game's art without one.
+            BackgroundSource::Theme => match theme::pack::active().and_then(|t| Some((t.sha256.clone(), t.background.image_path.clone()?)))
+            {
+                Some((sha, path)) => (format!("t:{sha}"), vec![ImageRef::File(path)]),
+                None => art(),
+            },
         })
     }
 

@@ -1,0 +1,1030 @@
+//! The active desktop theme's layouts (`layouts/{shell,focus,card,drawer}.xml`,
+//! `heronite_themes::layout`) drawn with GPUI: rows, columns, stacks,
+//! scrolls, splits, tabs, glass, panels, pictures, text and the widgets the
+//! Collection draws itself.
+//!
+//! A tree is drawn in four steps, each one pass over it:
+//! 1. [`LayoutTree::evaluate`] keeps the `<when>` branches that hold;
+//! 2. [`collect`] lists the widgets and pictures it shows (only the open tab
+//!    of each `<tabs>`), so the view builds only those;
+//! 3. [`measure`] guesses the width each widget gets, for the sizes the
+//!    view requests pictures at and the widgets that need a width;
+//! 4. [`Renderer::render`] turns it into elements.
+//!
+//! Nothing here panics: a widget or a picture the view does not give is
+//! left out, an odd size is clamped.
+
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+use std::sync::Arc;
+
+use gpui_kit::prelude::*;
+use gpui_kit::*;
+use heronite_themes::layout::{
+    Align, ColorExpr, ColorVars, Dim, EvalCtx, ImageFit, ImageSourceSpec, Justify, LayoutNode, LayoutTarget, LayoutTree, NodeStyle, Paint,
+    RadiusExpr, ShadowLevel, TabLabel, TabNode,
+};
+use heronite_themes::{BaseScheme, ResolvedTheme};
+
+use super::CollectionView;
+use crate::theme;
+use heronite_i18n::tr;
+
+/// The active desktop theme while this window draws it (not in a window
+/// that stays dark), with the colours of the scheme being drawn.
+#[derive(Clone)]
+pub(super) struct Drawn {
+    pub theme: Arc<ResolvedTheme>,
+    pub vars: ColorVars,
+    pub scheme: BaseScheme,
+}
+
+impl Drawn {
+    pub fn get() -> Option<Self> {
+        let (theme, vars, scheme) = theme::pack::active_vars()?;
+        Some(Self { vars, scheme, theme })
+    }
+
+    /// The theme's layout of `target`, if it has one.
+    pub fn layout(&self, target: LayoutTarget) -> Option<Arc<LayoutTree>> {
+        self.theme.layouts.get(target).cloned()
+    }
+
+    /// What a `<when>` reads, with the window and the game unknown.
+    pub fn eval_ctx(&self) -> EvalCtx<'_> {
+        self.theme.eval_ctx(self.scheme)
+    }
+}
+
+/// The theme's layout of `target` while one is drawn.
+pub(super) fn layout_of(target: LayoutTarget) -> Option<(Drawn, Arc<LayoutTree>)> {
+    let drawn = Drawn::get()?;
+    let tree = drawn.layout(target)?;
+    Some((drawn, tree))
+}
+
+/// Evaluated, collected and measured `layouts/card.xml` for one combination of
+/// per-game flags, reused across every visible card in the list or grid.
+pub(super) struct CardPlan {
+    pub root: LayoutNode,
+    pub contents: Contents,
+    pub slots: HashMap<String, Slot>,
+    pub radius: f32,
+    pub has_status_dot: bool,
+}
+
+/// Per-view cache of [`CardPlan`]s keyed by `(theme_epoch, scheme, card_w, vw, grid)`
+/// and the layout's per-game `<when>` flag mask. When `card.xml` has no per-game
+/// conditions (as in all showcase themes), one single plan is computed once and
+/// shared by every card across every frame.
+#[derive(Default)]
+pub(super) struct CardPlanCache {
+    key: Option<(u64, BaseScheme, u32, u32, bool)>,
+    drawn: Option<Drawn>,
+    tree: Option<Arc<LayoutTree>>,
+    flag_mask: u8,
+    plans: HashMap<u8, Arc<CardPlan>>,
+}
+
+impl CardPlanCache {
+    pub fn clear(&mut self) {
+        self.key = None;
+        self.drawn = None;
+        self.tree = None;
+        self.flag_mask = 0;
+        self.plans.clear();
+    }
+
+    /// Ensures the cache matches the active theme and card geometry. Returns
+    /// `false` when no desktop card layout is active.
+    pub fn sync(&mut self, card_w: f32, vw: f32, grid: bool) -> bool {
+        let Some((drawn, tree)) = layout_of(LayoutTarget::Card) else {
+            if self.key.is_some() {
+                self.clear();
+            }
+            return false;
+        };
+        let key = (theme::pack::epoch(), drawn.scheme, card_w.to_bits(), vw.to_bits(), grid);
+        if self.key != Some(key) {
+            self.key = Some(key);
+            self.flag_mask = tree.card_flag_mask();
+            self.drawn = Some(drawn);
+            self.tree = Some(tree);
+            self.plans.clear();
+        }
+        true
+    }
+
+    /// Returns the active [`Drawn`] and cached [`CardPlan`] for a card with
+    /// the given per-game booleans.
+    #[allow(clippy::too_many_arguments, reason = "card geometry and the four per-game layout flags")]
+    pub fn plan(
+        &mut self,
+        card_w: f32,
+        vw: f32,
+        grid: bool,
+        fallback_radius: f32,
+        selected: bool,
+        installed: bool,
+        playing: bool,
+        favourite: bool,
+    ) -> Option<(Drawn, Arc<CardPlan>)> {
+        let drawn = self.drawn.as_ref()?.clone();
+        let raw_flags = (u8::from(selected)) | (u8::from(installed) << 1) | (u8::from(playing) << 2) | (u8::from(favourite) << 3);
+        let flags = raw_flags & self.flag_mask;
+        if let Some(plan) = self.plans.get(&flags) {
+            return Some((drawn, plan.clone()));
+        }
+        let tree = self.tree.as_ref()?;
+        let mut ctx = drawn.eval_ctx();
+        ctx.window_width = vw;
+        ctx.is_grid = grid;
+        ctx.game_selected = (flags & (1 << 0)) != 0;
+        ctx.game_installed = (flags & (1 << 1)) != 0;
+        ctx.game_playing = (flags & (1 << 2)) != 0;
+        ctx.game_favourite = (flags & (1 << 3)) != 0;
+        let root = tree.evaluate(&ctx);
+        let no_tabs = HashMap::new();
+        let contents = collect(&root, LayoutTarget::Card, &no_tabs);
+        let slots = measure(&root, card_w, LayoutTarget::Card, &no_tabs);
+        let radius = tree.root.style().and_then(|st| st.radius).map_or(fallback_radius, |rad| drawn.theme.radius_px(rad).min(64.));
+        let has_status_dot = contents.has("card.status_dot");
+        let plan = Arc::new(CardPlan { root, contents, slots, radius, has_status_dot });
+        self.plans.insert(flags, plan.clone());
+        Some((drawn, plan))
+    }
+}
+
+/// The key a `<tabs>` keeps its open tab under: its target and its tabs,
+/// stable whichever `<when>` branch it sits in.
+pub(super) fn tabs_key(target: LayoutTarget, tabs: &[TabNode]) -> String {
+    let ids: Vec<&str> = tabs.iter().map(|t| t.id.as_str()).collect();
+    format!("{}:{}", target.as_str(), ids.join(","))
+}
+
+/// The open tab of a `<tabs>`: the one picked, else its default, else its first.
+fn open_tab<'a>(target: LayoutTarget, default_tab: &str, tabs: &'a [TabNode], picked: &HashMap<String, String>) -> Option<&'a TabNode> {
+    let wanted = picked.get(&tabs_key(target, tabs)).map(String::as_str).unwrap_or(default_tab);
+    tabs.iter().find(|t| t.id == wanted).or_else(|| tabs.iter().find(|t| t.id == default_tab)).or(tabs.first())
+}
+
+/// What an evaluated tree shows.
+#[derive(Default, Debug)]
+pub(super) struct Contents {
+    /// Widget ids, each once, in the order met.
+    pub widgets: Vec<String>,
+    pub images: Vec<ImageSourceSpec>,
+}
+
+impl Contents {
+    pub fn has(&self, id: &str) -> bool {
+        self.widgets.iter().any(|w| w == id)
+    }
+}
+
+/// The widgets and pictures `node` (evaluated) shows: every branch of a
+/// split, only the open tab of a `<tabs>`.
+pub(super) fn collect(node: &LayoutNode, target: LayoutTarget, tabs: &HashMap<String, String>) -> Contents {
+    let mut out = Contents::default();
+    let mut seen = HashSet::new();
+    collect_into(node, target, tabs, &mut out, &mut seen);
+    out
+}
+
+fn collect_into(node: &LayoutNode, target: LayoutTarget, tabs: &HashMap<String, String>, out: &mut Contents, seen: &mut HashSet<String>) {
+    match node {
+        LayoutNode::Widget { id, .. } => {
+            if seen.insert(id.clone()) {
+                out.widgets.push(id.clone());
+            }
+        }
+        LayoutNode::Image { source, .. } => {
+            if !out.images.contains(source) {
+                out.images.push(source.clone());
+            }
+        }
+        LayoutNode::Tabs { default_tab, tabs: list, .. } => {
+            if let Some(tab) = open_tab(target, default_tab, list, tabs) {
+                for c in &tab.children {
+                    collect_into(c, target, tabs, out, seen);
+                }
+            }
+        }
+        other => {
+            other.for_each_child(&mut |c| collect_into(c, target, tabs, out, seen));
+        }
+    }
+}
+
+/// Whether `node` places the widget `id`, in any branch.
+fn places(node: &LayoutNode, id: &str) -> bool {
+    let mut found = false;
+    node.visit(&mut |n| {
+        if let LayoutNode::Widget { id: w, .. } = n {
+            found |= w == id;
+        }
+    });
+    found
+}
+
+fn children_mut(node: &mut LayoutNode) -> Vec<&mut LayoutNode> {
+    match node {
+        LayoutNode::Row { children, .. }
+        | LayoutNode::Col { children, .. }
+        | LayoutNode::Stack { children, .. }
+        | LayoutNode::Scroll { children, .. }
+        | LayoutNode::Glass { children, .. }
+        | LayoutNode::Panel { children, .. }
+        | LayoutNode::When { children, .. } => children.iter_mut().collect(),
+        LayoutNode::Split { first, second, .. } => vec![first.as_mut(), second.as_mut()],
+        LayoutNode::Tabs { tabs, .. } => tabs.iter_mut().flat_map(|t| t.children.iter_mut()).collect(),
+        LayoutNode::Spacer { .. }
+        | LayoutNode::Divider { .. }
+        | LayoutNode::Widget { .. }
+        | LayoutNode::Image { .. }
+        | LayoutNode::Text { .. } => Vec::new(),
+    }
+}
+
+/// The grid view in a shell (evaluated) made for the Focus view: the
+/// smallest element holding both the library and the Focus page becomes
+/// `library.body` (the grid across its width, the drawer over it), so the
+/// grid never squeezes into the library's column; a library alone becomes
+/// it too. A shell with its own grid branch has neither left and keeps it.
+pub(super) fn grid_body(root: &mut LayoutNode) {
+    fn body_style(style: Option<&NodeStyle>) -> NodeStyle {
+        let s = style.cloned().unwrap_or_default();
+        NodeStyle { flex: s.flex.or(Some(1.)), width: s.width, height: s.height, min_h: s.min_h, max_h: s.max_h, ..NodeStyle::default() }
+    }
+    fn walk(node: &mut LayoutNode) -> bool {
+        if !(places(node, "library.panel") && places(node, "focus.panel")) {
+            return false;
+        }
+        for c in children_mut(node) {
+            if walk(c) {
+                return true;
+            }
+        }
+        let style = body_style(node.style());
+        *node = LayoutNode::Widget { id: "library.body".into(), style };
+        true
+    }
+    if walk(root) {
+        return;
+    }
+    let mut stack = vec![root];
+    while let Some(node) = stack.pop() {
+        if let LayoutNode::Widget { id, .. } = node {
+            if id == "library.panel" {
+                *id = "library.body".into();
+            }
+            continue;
+        }
+        stack.extend(children_mut(node));
+    }
+}
+
+/// The room a widget gets.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Slot {
+    /// Its width, logical px (a guess: the layout is the engine's).
+    pub w: f32,
+    /// It sits in a row (or placed absolutely): it takes its own width,
+    /// not the whole of `w`.
+    pub inline: bool,
+    /// It is inside an element placed absolutely (over a picture, in a
+    /// card or a banner).
+    pub placed: bool,
+}
+
+impl Slot {
+    /// A width for a widget that fills its place in a column but has to
+    /// pick one in a row: `w`, at most `max`.
+    pub fn width_or(&self, max: f32) -> f32 {
+        if self.inline {
+            self.w.min(max)
+        } else {
+            self.w
+        }
+    }
+}
+
+/// The width each widget of `node` (evaluated) gets in `width` px.
+pub(super) fn measure(node: &LayoutNode, width: f32, target: LayoutTarget, tabs: &HashMap<String, String>) -> HashMap<String, Slot> {
+    let mut out = HashMap::new();
+    measure_into(node, width.max(0.), Flow::default(), target, tabs, &mut out);
+    out
+}
+
+/// What [`measure_into`] knows of a node's place.
+#[derive(Clone, Copy, Default)]
+struct Flow {
+    inline: bool,
+    placed: bool,
+}
+
+/// The width `style` gives a box offered `avail` px.
+fn own_width(style: &NodeStyle, avail: f32) -> f32 {
+    let mut w = avail;
+    let [_, right, _, left] = style.position();
+    if style.is_positioned() {
+        w = (avail - left.unwrap_or(0.) - right.unwrap_or(0.)).max(0.);
+    }
+    if let Some(Dim::Px(v)) = style.width {
+        w = v;
+    }
+    if let Some(Dim::Px(v)) = style.max_w {
+        w = w.min(v);
+    }
+    if let Some(Dim::Px(v)) = style.min_w {
+        w = w.max(v);
+    }
+    w.max(0.)
+}
+
+/// The width inside `style`'s padding and borders.
+fn inner_width(style: &NodeStyle, w: f32) -> f32 {
+    let (p, b) = (style.padding_edges(), style.border_edges());
+    (w - p.left - p.right - b.left - b.right).max(0.)
+}
+
+fn measure_into(
+    node: &LayoutNode,
+    avail: f32,
+    flow: Flow,
+    target: LayoutTarget,
+    tabs: &HashMap<String, String>,
+    out: &mut HashMap<String, Slot>,
+) {
+    let Some(style) = node.style() else {
+        // `<spacer>` (nothing in it) and `<when>` (gone once evaluated).
+        node.for_each_child(&mut |c| measure_into(c, avail, flow, target, tabs, out));
+        return;
+    };
+    let w = own_width(style, avail);
+    let positioned = style.is_positioned();
+    let flow = Flow { inline: flow.inline || positioned, placed: flow.placed || positioned };
+    let inner = inner_width(style, w);
+    match node {
+        LayoutNode::Widget { id, .. } => {
+            out.entry(id.clone()).or_insert(Slot { w: inner, inline: flow.inline, placed: flow.placed });
+        }
+        LayoutNode::Row { children, .. } => measure_row(children.iter().collect(), style, inner, flow, target, tabs, out),
+        LayoutNode::Split { first, second, .. } => measure_row(vec![first, second], style, inner, flow, target, tabs, out),
+        LayoutNode::Tabs { default_tab, tabs: list, .. } => {
+            if let Some(tab) = open_tab(target, default_tab, list, tabs) {
+                let inner = inner_width(&tab.style, inner);
+                for c in &tab.children {
+                    measure_into(c, inner, Flow { inline: false, ..flow }, target, tabs, out);
+                }
+            }
+        }
+        // Columns and scrolls give their children their whole inner width;
+        // stacks, glass and panels too, sized by them when in a row.
+        other => {
+            let column = matches!(other, LayoutNode::Col { .. } | LayoutNode::Scroll { .. });
+            let child_flow = Flow { inline: flow.inline && !column, ..flow };
+            other.for_each_child(&mut |c| measure_into(c, inner, child_flow, target, tabs, out));
+        }
+    }
+}
+
+/// Children side by side: the fixed ones take their width, those that
+/// grow share the rest by their `flex`, the others (sized by what is in
+/// them) are offered the rest.
+fn measure_row(
+    children: Vec<&LayoutNode>,
+    style: &NodeStyle,
+    inner: f32,
+    flow: Flow,
+    target: LayoutTarget,
+    tabs: &HashMap<String, String>,
+    out: &mut HashMap<String, Slot>,
+) {
+    let in_flow: Vec<&LayoutNode> = children.iter().copied().filter(|c| !c.style().is_some_and(NodeStyle::is_positioned)).collect();
+    let gaps = style.gap.unwrap_or(0.) * in_flow.len().saturating_sub(1) as f32;
+    let fixed: f32 = in_flow.iter().filter_map(|c| fixed_width(c)).sum();
+    let grow: f32 = in_flow.iter().filter(|c| fixed_width(c).is_none()).filter_map(|c| flex_of(c)).sum();
+    let rest = (inner - fixed - gaps).max(0.);
+    for c in children {
+        let positioned = c.style().is_some_and(NodeStyle::is_positioned);
+        let w = match (positioned, fixed_width(c), flex_of(c)) {
+            (true, _, _) => inner,
+            (false, Some(w), _) => w,
+            (false, None, Some(f)) if grow > 0. => rest * f / grow,
+            _ => rest,
+        };
+        // A child sized by its content in a row picks its own width.
+        let inline = positioned || (fixed_width(c).is_none() && flex_of(c).is_none());
+        measure_into(c, w, Flow { inline, ..flow }, target, tabs, out);
+    }
+}
+
+fn fixed_width(node: &LayoutNode) -> Option<f32> {
+    let s = node.style()?;
+    match s.width? {
+        Dim::Px(v) => {
+            let v = s.max_w.map_or(v, |m| if let Dim::Px(m) = m { v.min(m) } else { v });
+            Some(s.min_w.map_or(v, |m| if let Dim::Px(m) = m { v.max(m) } else { v }))
+        }
+        Dim::Full => None,
+    }
+}
+
+fn flex_of(node: &LayoutNode) -> Option<f32> {
+    match node {
+        LayoutNode::Spacer { flex } => Some(*flex),
+        other => other.style()?.flex.filter(|f| *f > 0.),
+    }
+}
+
+/// The colour of `c` with the theme's colours.
+pub(super) fn solid(c: &ColorExpr, vars: &ColorVars) -> Hsla {
+    theme::rgba8_to_hsla(c.solid(vars))
+}
+
+/// Turns `when`-free layout nodes into elements.
+pub(super) struct Renderer<'a> {
+    pub theme: &'a ResolvedTheme,
+    pub vars: ColorVars,
+    pub target: LayoutTarget,
+    /// The open tab of each `<tabs>` (see [`tabs_key`]).
+    pub tabs: &'a HashMap<String, String>,
+    /// A tab was clicked: its `<tabs>` key and the tab's id.
+    pub on_tab: Option<Rc<dyn Fn(String, String, &mut Window, &mut App)>>,
+    /// The scroll the first `<scroll>` keeps its offset in, and what runs
+    /// when it scrolls.
+    pub scroll: Option<(ScrollHandle, Rc<dyn Fn(&mut Window, &mut App)>)>,
+    /// What the view drew for each widget; each is placed once.
+    pub widgets: HashMap<&'a str, AnyElement>,
+    pub images: HashMap<ImageSourceSpec, ImageSource>,
+    /// Height / width of the game's cover (a cover picture with no height
+    /// of its own keeps it).
+    pub cover_aspect: f32,
+    /// The ids of the elements that need one start with it (unique per
+    /// drawn tree: a card's key).
+    pub id_prefix: SharedString,
+    next_id: usize,
+    scroll_bound: bool,
+}
+
+impl<'a> Renderer<'a> {
+    pub fn new(drawn: &'a Drawn, target: LayoutTarget, tabs: &'a HashMap<String, String>) -> Self {
+        Self {
+            theme: &drawn.theme,
+            vars: drawn.vars,
+            target,
+            tabs,
+            on_tab: None,
+            scroll: None,
+            widgets: HashMap::new(),
+            images: HashMap::new(),
+            cover_aspect: 1.5,
+            id_prefix: SharedString::default(),
+            next_id: 0,
+            scroll_bound: false,
+        }
+    }
+
+    fn id(&mut self, kind: &str) -> ElementId {
+        self.next_id += 1;
+        ElementId::Name(format!("tl-{}-{}-{kind}{}", self.target.as_str(), self.id_prefix, self.next_id).into())
+    }
+
+    /// `node` (evaluated, see [`LayoutTree::evaluate`]) as an element.
+    pub fn render(&mut self, node: &LayoutNode) -> AnyElement {
+        match node {
+            LayoutNode::Row { style, children } => {
+                let kids = self.render_all(children);
+                self.styled(div().flex().flex_row(), style).children(kids).into_any_element()
+            }
+            LayoutNode::Col { style, children } => {
+                let kids = self.render_all(children);
+                self.styled(div().flex().flex_col(), style).children(kids).into_any_element()
+            }
+            LayoutNode::Stack { style, children } => {
+                let kids = self.render_all(children);
+                self.styled(div().relative().flex().flex_col(), style).children(kids).into_any_element()
+            }
+            LayoutNode::Panel { style, children } => {
+                let kids = self.render_all(children);
+                self.styled(div().flex().flex_col(), style).children(kids).into_any_element()
+            }
+            LayoutNode::Glass { style, children } => {
+                let kids = self.render_all(children);
+                let r = style.radius.map_or(theme::r_card(), |r| self.radius_px(r));
+                let glass = crate::ui::glass::glass_panel_px(r).flex().flex_col();
+                // Its own border unless the layout gives one.
+                self.styled(glass, style).children(kids).into_any_element()
+            }
+            LayoutNode::Scroll { style, children } => self.render_scroll(style, children),
+            LayoutNode::Split { style, first, second } => {
+                let (a, b) = (self.render(first), self.render(second));
+                self.styled(div().relative().flex().flex_row().size_full().min_h_0().min_w_0(), style).child(a).child(b).into_any_element()
+            }
+            LayoutNode::Tabs { style, default_tab, tabs } => self.render_tabs(style, default_tab, tabs),
+            LayoutNode::Spacer { flex } => grow(div(), flex.max(0.)).into_any_element(),
+            LayoutNode::Divider { style } => {
+                self.styled(div().flex_none().w_full().h(px(1.)).bg(theme::row_separator()), style).into_any_element()
+            }
+            LayoutNode::Widget { id, style } => {
+                let Some(el) = self.widgets.remove(id.as_str()) else { return div().into_any_element() };
+                if *style == NodeStyle::default() {
+                    el
+                } else {
+                    self.styled(div().flex().flex_col(), style).child(el).into_any_element()
+                }
+            }
+            LayoutNode::Image { source, fit, style } => {
+                let Some(src) = self.images.get(source).cloned() else {
+                    return self.styled(div(), style).into_any_element();
+                };
+                let fit = match fit {
+                    ImageFit::Cover => ObjectFit::Cover,
+                    ImageFit::Contain => ObjectFit::Contain,
+                };
+                let mut frame = div().overflow_hidden();
+                // A picture with no height of its own keeps its shape.
+                if style.height.is_none() && !style.is_positioned() && style.flex.is_none() {
+                    frame = match source {
+                        ImageSourceSpec::GameCover => frame.w_full().aspect_ratio(1. / self.cover_aspect.max(0.1)),
+                        ImageSourceSpec::GameHero => frame.w_full().aspect_ratio(HERO_ASPECT),
+                        ImageSourceSpec::GameLogo => frame.w_full().h(px(80.)),
+                        ImageSourceSpec::Theme(_) => frame.w_full().aspect_ratio(16. / 9.),
+                    };
+                }
+                let r = style.radius.map(|r| self.radius_px(r));
+                let image = img(src).size_full().object_fit(fit);
+                // GPUI does not clip a picture to its parent's round corners.
+                let image = match (style.radius, r) {
+                    (Some(RadiusExpr::Full), _) => image.rounded_full(),
+                    (_, Some(r)) => image.rounded(px(r)),
+                    _ => image,
+                };
+                self.styled(frame, style).child(image).into_any_element()
+            }
+            LayoutNode::Text { value, size, bold, color, style } => {
+                let size = size.unwrap_or(13.).clamp(6., 96.);
+                let colour = color.as_ref().map_or(theme::text_bright(), |c| solid(c, &self.vars));
+                let text = div()
+                    .text_size(px(size))
+                    .line_height(px(size * 1.3))
+                    .text_color(colour)
+                    .when(*bold, |d| d.font_weight(theme::W_BOLD))
+                    .child(SharedString::from(value.clone()));
+                self.styled(text, style).into_any_element()
+            }
+            // Gone once evaluated; drawn as the column it stands for.
+            LayoutNode::When { children, .. } => {
+                let kids = self.render_all(children);
+                div().flex().flex_col().children(kids).into_any_element()
+            }
+        }
+    }
+
+    fn render_all(&mut self, nodes: &[LayoutNode]) -> Vec<AnyElement> {
+        nodes.iter().map(|n| self.render(n)).collect()
+    }
+
+    fn render_scroll(&mut self, style: &NodeStyle, children: &[LayoutNode]) -> AnyElement {
+        let kids = self.render_all(children);
+        let id = self.id("scroll");
+        let inner = div().flex().flex_col().w_full().when_some(style.gap, |d, g| d.gap(px(g))).children(kids);
+        let mut el = div().id(id).min_h_0().min_w_0().overflow_y_scroll();
+        // The first scroll is the page's: the view keeps its offset (wheel,
+        // scrollbar, back to the top with each game).
+        let bound = if self.scroll_bound { None } else { self.scroll.clone() };
+        if let Some((handle, on_scroll)) = bound {
+            self.scroll_bound = true;
+            el = el.track_scroll(&handle).on_scroll_wheel(move |_, w, cx| on_scroll(w, cx));
+        }
+        let el = self.styled(el, style);
+        // No `flex` of its own: it takes the height it is given.
+        let el = if style.flex.is_none() && style.height.is_none() { el.flex_1() } else { el };
+        el.child(inner).into_any_element()
+    }
+
+    fn render_tabs(&mut self, style: &NodeStyle, default_tab: &str, tabs: &[TabNode]) -> AnyElement {
+        let key = tabs_key(self.target, tabs);
+        let open = open_tab(self.target, default_tab, tabs, self.tabs).map(|t| t.id.clone());
+        let mut bar = div().flex().flex_none().items_center().gap(px(2.)).p(px(3.)).rounded_full().bg(theme::seg_track());
+        for tab in tabs {
+            let on = open.as_deref() == Some(tab.id.as_str());
+            let id = self.id("tab");
+            let pick = self.on_tab.clone();
+            let (group, tab_id) = (key.clone(), tab.id.clone());
+            bar = bar.child(
+                div()
+                    .id(id)
+                    .px(px(14.))
+                    .py(px(5.))
+                    .rounded_full()
+                    .cursor_pointer()
+                    .text_size(px(13.))
+                    .font_weight(if on { theme::W_BOLD } else { theme::W_500 })
+                    .text_color(if on { theme::text_bright() } else { Hsla::from(theme::seg_text()) })
+                    .when(on, |d| d.bg(theme::seg_active()))
+                    .when(!on, |d| d.hover(|s| s.text_color(theme::text_bright())))
+                    .on_click(move |_, w, cx| {
+                        if let Some(pick) = &pick {
+                            pick(group.clone(), tab_id.clone(), w, cx);
+                        }
+                    })
+                    .child(tab_label(&tab.label)),
+            );
+        }
+        let body = tabs.iter().find(|t| Some(&t.id) == open.as_ref()).map(|tab| {
+            let kids = self.render_all(&tab.children);
+            self.styled(div().flex().flex_col(), &tab.style).children(kids)
+        });
+        self.styled(div().flex().flex_col(), style).child(div().flex().child(bar)).children(body).into_any_element()
+    }
+
+    /// The radius `r` stands for, px.
+    fn radius_px(&self, r: RadiusExpr) -> f32 {
+        match r {
+            RadiusExpr::Full => 9999.,
+            other => self.theme.radius_px(other).clamp(0., 9999.),
+        }
+    }
+
+    /// `el` with `style` laid on it.
+    fn styled<E: Styled + ParentElement>(&self, el: E, style: &NodeStyle) -> E {
+        let mut el = el;
+        if let Some(f) = style.flex.filter(|f| *f > 0.) {
+            el = grow(el, f);
+        }
+        if let Some(g) = style.gap {
+            el = el.gap(px(g.max(0.)));
+        }
+        let p = style.padding_edges();
+        if p.top != 0. || p.right != 0. || p.bottom != 0. || p.left != 0. {
+            el = el.pt(px(p.top)).pr(px(p.right)).pb(px(p.bottom)).pl(px(p.left));
+        }
+        // A fixed size holds unless the element grows.
+        let fixed = style.flex.is_none();
+        if let Some(d) = style.width {
+            el = match d {
+                Dim::Px(v) if fixed => el.w(px(v)).flex_none(),
+                Dim::Px(v) => el.w(px(v)),
+                Dim::Full => el.w_full(),
+            };
+        }
+        if let Some(d) = style.height {
+            el = match d {
+                Dim::Px(v) if fixed => el.h(px(v)).flex_none(),
+                Dim::Px(v) => el.h(px(v)),
+                Dim::Full => el.h_full(),
+            };
+        }
+        if let Some(d) = style.min_w {
+            el = el.min_w(dim(d));
+        }
+        if let Some(d) = style.max_w {
+            el = el.max_w(dim(d));
+        }
+        if let Some(d) = style.min_h {
+            el = el.min_h(dim(d));
+        }
+        if let Some(d) = style.max_h {
+            el = el.max_h(dim(d));
+        }
+        el = match style.align {
+            Some(Align::Start) => el.items_start(),
+            Some(Align::Center) => el.items_center(),
+            Some(Align::End) => el.items_end(),
+            Some(Align::Stretch) => el.items_stretch(),
+            None => el,
+        };
+        el = match style.justify {
+            Some(Justify::Start) => el.justify_start(),
+            Some(Justify::Center) => el.justify_center(),
+            Some(Justify::End) => el.justify_end(),
+            Some(Justify::Between) => el.justify_between(),
+            None => el,
+        };
+        if style.wrap == Some(true) {
+            el = el.flex_wrap();
+        }
+        if style.is_positioned() {
+            let [top, right, bottom, left] = style.position();
+            el = el.absolute();
+            if let Some(v) = top {
+                el = el.top(px(v));
+            }
+            if let Some(v) = right {
+                el = el.right(px(v));
+            }
+            if let Some(v) = bottom {
+                el = el.bottom(px(v));
+            }
+            if let Some(v) = left {
+                el = el.left(px(v));
+            }
+        }
+        let r = style.radius.map(|r| self.radius_px(r));
+        if let Some(r) = r {
+            el = if style.radius == Some(RadiusExpr::Full) { el.rounded_full() } else { el.rounded(px(r)) };
+        }
+        let b = style.border_edges();
+        if b.top > 0. || b.right > 0. || b.bottom > 0. || b.left > 0. {
+            el = el.border_t(px(b.top)).border_r(px(b.right)).border_b(px(b.bottom)).border_l(px(b.left));
+            el = el.border_color(style.border_color.as_ref().map_or(theme::card_border(), |c| solid(c, &self.vars)));
+        } else if let Some(c) = &style.border_color {
+            // A colour for the border an element already has (glass).
+            el = el.border_color(solid(c, &self.vars));
+        }
+        if let Some(bg) = &style.bg {
+            el = self.paint(el, bg, r.unwrap_or(0.));
+        }
+        if let Some(o) = style.opacity {
+            el = el.opacity(o.clamp(0., 1.));
+        }
+        if style.clip == Some(true) {
+            el = el.overflow_hidden();
+        }
+        if let Some(s) = style.shadow {
+            el = el.shadow(shadow(s));
+        }
+        el
+    }
+
+    /// `bg` behind `el`'s children: a colour, a two-stop gradient, or the
+    /// bands of a longer one (GPUI gradients take two stops).
+    fn paint<E: Styled + ParentElement>(&self, el: E, bg: &ColorExpr, radius: f32) -> E {
+        match bg.resolve(&self.vars) {
+            Paint::Solid(c) => el.bg(theme::rgba8_to_hsla(c)),
+            Paint::Gradient { angle_deg, stops } => match stops.as_slice() {
+                [] => el,
+                [c] => el.bg(theme::rgba8_to_hsla(*c)),
+                [a, b] => el.bg(two_stop(angle_deg, theme::rgba8_to_hsla(*a), theme::rgba8_to_hsla(*b))),
+                many => {
+                    let colours: Vec<Hsla> = many.iter().map(|c| theme::rgba8_to_hsla(*c)).collect();
+                    el.bg(colours[0]).child(bands(angle_deg, &colours, radius))
+                }
+            },
+        }
+    }
+}
+
+/// Width / height of a hero picture with no height of its own.
+const HERO_ASPECT: f32 = 3.1;
+
+/// `el` taking a share `f` of the room left.
+fn grow<E: Styled>(el: E, f: f32) -> E {
+    let mut el = el;
+    if (f - 1.).abs() < f32::EPSILON {
+        el = el.flex_1();
+    } else {
+        el = el.flex_grow(f).flex_shrink(1.).flex_basis(relative(0.));
+    }
+    el.min_w_0().min_h_0()
+}
+
+fn dim(d: Dim) -> Length {
+    match d {
+        Dim::Px(v) => px(v).into(),
+        Dim::Full => relative(1.).into(),
+    }
+}
+
+fn two_stop(angle: f32, a: Hsla, b: Hsla) -> Background {
+    linear_gradient(angle, linear_color_stop(a, 0.), linear_color_stop(b, 1.))
+}
+
+/// A gradient of three or four stops as equal two-stop bands along its
+/// axis (horizontal near 90° and 270°, vertical otherwise), filling the
+/// parent under its other children.
+pub(super) fn bands(angle: f32, colours: &[Hsla], radius: f32) -> Div {
+    let a = angle.rem_euclid(360.);
+    let horizontal = (45. ..135.).contains(&a) || (225. ..315.).contains(&a);
+    let reversed = (135. ..315.).contains(&a);
+    let mut colours = colours.to_vec();
+    if reversed {
+        colours.reverse();
+    }
+    let along = if horizontal { 90. } else { 180. };
+    let frac = 1. / (colours.len().saturating_sub(1).max(1)) as f32;
+    let mut layer = div().absolute().inset_0().flex().overflow_hidden().rounded(px(radius));
+    layer = if horizontal { layer.flex_row() } else { layer.flex_col() };
+    for w in colours.windows(2) {
+        let band = div().flex_none().bg(two_stop(along, w[0], w[1]));
+        layer = layer.child(if horizontal { band.h_full().w(relative(frac)) } else { band.w_full().h(relative(frac)) });
+    }
+    layer
+}
+
+fn shadow(level: ShadowLevel) -> Vec<BoxShadow> {
+    let (a, y, blur) = match level {
+        ShadowLevel::None => return Vec::new(),
+        ShadowLevel::Sm => (0.24, 2., 8.),
+        ShadowLevel::Md => (0.36, 8., 22.),
+        ShadowLevel::Lg => (0.5, 16., 40.),
+    };
+    vec![BoxShadow { color: theme::shadow_a(a), offset: point(px(0.), px(y)), blur_radius: px(blur), spread_radius: px(0.), inset: false }]
+}
+
+/// A tab's label: the app's own, translated, or the theme's text.
+fn tab_label(label: &TabLabel) -> SharedString {
+    match label {
+        TabLabel::Builtin(k) => match k.as_str() {
+            "overview" => tr!("Overview").into(),
+            "screenshots" => tr!("Screenshots").into(),
+            "achievements" => tr!("Achievements").into(),
+            "timeline" => tr!("Timeline").into(),
+            "related" => tr!("Related games").into(),
+            "details" => tr!("Details").into(),
+            "media" => tr!("Store media").into(),
+            "links" => tr!("Links").into(),
+            "hltb" => tr!("How Long To Beat").into(),
+            other => other.to_owned().into(),
+        },
+        TabLabel::Text(s) => s.clone().into(),
+    }
+}
+
+/// The focused game's logo sources ([`CollectionView::theme_logo`]),
+/// looked up once per game and library entry.
+pub(super) struct LogoChain {
+    key: SharedString,
+    game: Arc<heronite_data::CollectionGame>,
+    chain: Vec<heronite_images::ImageRef>,
+}
+
+/// Request priority of the theme's pictures: above the covers, below the stage.
+const PICTURE_PRIORITY: i32 = 220;
+
+impl CollectionView {
+    /// The logo of the game under `key` fitted inside `w`×`h` logical px
+    /// (never cropped), and its size on screen; `None` while it loads or
+    /// when the game has none (the layout's `!game.has_logo` branch then
+    /// shows the title).
+    pub(super) fn theme_logo(&mut self, key: &SharedString, w: f32, h: f32, scale: f32) -> Option<(ImageSource, f32, f32)> {
+        let game = self.lib.as_ref()?.get(key)?.clone();
+        let fresh = self.theme_logo.as_ref().is_some_and(|l| &l.key == key && Arc::ptr_eq(&l.game, &game));
+        if !fresh {
+            let shots = self
+                .lib
+                .as_ref()
+                .and_then(|l| Some(&l.settings.screenshots.folder).filter(|f| !f.is_empty()))
+                .map(std::path::PathBuf::from);
+            let home = dirs::home_dir();
+            let sources = heronite_data::console_art::logo_sources(&self.data_paths, shots.as_deref(), home.as_deref(), &game);
+            let chain = crate::images::logo_chain(&sources);
+            self.theme_logo = Some(LogoChain { key: key.clone(), game, chain });
+        }
+        let chain = self.theme_logo.as_ref().map(|l| l.chain.clone()).unwrap_or_default();
+        if chain.is_empty() {
+            return None;
+        }
+        let (pw, ph) = ((w * scale).round().max(1.) as u32, (h * scale).round().max(1.) as u32);
+        let id: SharedString = format!("l:{key}:{pw}x{ph}").into();
+        let img = self.images.get_or_request(&id, || chain, pw, ph, heronite_images::Variant::Fit { ink: None }, PICTURE_PRIORITY)?;
+        // The texture keeps the logo's shape inside the box.
+        let size = img.size(0);
+        let (iw, ih) = ((size.width.0 as f32 / scale).max(1.), (size.height.0 as f32 / scale).max(1.));
+        let k = (w / iw).min(h / ih).min(1.);
+        Some((ImageSource::Render(img), iw * k, ih * k))
+    }
+
+    /// Whether the game under `key` has hero art to show at `w`×`h` (it may
+    /// still be loading): it has art, and not all of it failed.
+    pub(super) fn theme_has_hero(&self, key: &SharedString, w: f32, h: f32, scale: f32) -> bool {
+        let (pw, ph) = ((w * scale).round() as u32, (h * scale).round() as u32);
+        self.stage_chains.get(key).is_some_and(|c| !c.is_empty()) && !self.images.is_failed(&super::grid_drawer::drawer_art_id(key, pw, ph))
+    }
+
+    /// One of the theme's pictures (`theme:images/...`) fitted in `w`×`h`
+    /// logical px; `None` for a theme not installed (only previewed) and
+    /// while it loads.
+    pub(super) fn theme_picture(&mut self, drawn: &Drawn, rel: &str, w: f32, h: f32, scale: f32) -> Option<ImageSource> {
+        let path = drawn.theme.root_dir.as_ref()?.join(rel);
+        let (pw, ph) = ((w.clamp(16., 4096.) * scale).round() as u32, (h.clamp(16., 4096.) * scale).round() as u32);
+        let id: SharedString = format!("t:{}:{rel}:{pw}x{ph}", drawn.theme.sha256).into();
+        self.images
+            .get_or_request(
+                &id,
+                || vec![heronite_images::ImageRef::File(path)],
+                pw,
+                ph,
+                heronite_images::Variant::Fit { ink: None },
+                PICTURE_PRIORITY,
+            )
+            .map(ImageSource::Render)
+    }
+
+    /// What a click on a tab of the theme's layouts does: opens it.
+    pub(super) fn theme_tab_picker(&self, cx: &mut Context<Self>) -> Rc<dyn Fn(String, String, &mut Window, &mut App)> {
+        let weak = cx.entity().downgrade();
+        Rc::new(move |group, tab, _, cx| {
+            weak.update(cx, |this, cx| {
+                this.theme_tabs.insert(group, tab);
+                cx.notify();
+            })
+            .ok();
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::{BTreeMap, HashMap};
+
+    use heronite_themes::layout::{parse_layout, EvalCtx, LayoutTarget};
+
+    use super::{collect, measure, tabs_key};
+
+    fn tree(target: LayoutTarget, xml: &str, options: &[&str]) -> heronite_themes::LayoutTree {
+        parse_layout(target, xml, options).expect("the test layout reads").0
+    }
+
+    #[test]
+    fn only_the_open_tab_and_the_branches_that_hold_are_built() {
+        let xml = r#"<col>
+            <when expr="game.has_logo"><widget id="game.logo"/></when>
+            <when expr="!game.has_logo"><widget id="game.title"/></when>
+            <tabs default="overview">
+              <tab id="overview" label="@overview"><widget id="game.overview"/></tab>
+              <tab id="related" label="Others"><widget id="game.related"/></tab>
+            </tabs>
+          </col>"#;
+        let t = tree(LayoutTarget::Focus, xml, &[]);
+        let options = BTreeMap::new();
+        let mut ctx = EvalCtx::new(&options);
+        ctx.game_has_logo = true;
+        let root = t.evaluate(&ctx);
+        let mut tabs = HashMap::new();
+        let c = collect(&root, LayoutTarget::Focus, &tabs);
+        assert_eq!(c.widgets, vec!["game.logo", "game.overview"]);
+        let LayoutNodeTabs(key) = find_tabs(&root);
+        tabs.insert(key, "related".to_owned());
+        let c = collect(&root, LayoutTarget::Focus, &tabs);
+        assert_eq!(c.widgets, vec!["game.logo", "game.related"]);
+    }
+
+    struct LayoutNodeTabs(String);
+
+    fn find_tabs(node: &heronite_themes::LayoutNode) -> LayoutNodeTabs {
+        let mut key = None;
+        node.visit(&mut |n| {
+            if let heronite_themes::LayoutNode::Tabs { tabs, .. } = n {
+                key.get_or_insert_with(|| tabs_key(LayoutTarget::Focus, tabs));
+            }
+        });
+        LayoutNodeTabs(key.expect("a tabs"))
+    }
+
+    #[test]
+    fn widths_follow_fixed_panels_gaps_and_padding() {
+        let xml = r#"<col padding="10" gap="10">
+            <widget id="header.bar"/>
+            <split flex="1" gap="10">
+              <panel width="360" border="1"><widget id="library.panel"/></panel>
+              <glass flex="1"><widget id="focus.panel"/></glass>
+            </split>
+          </col>"#;
+        let t = tree(LayoutTarget::Shell, xml, &[]);
+        let options = BTreeMap::new();
+        let root = t.evaluate(&EvalCtx::new(&options));
+        let m = measure(&root, 1280., LayoutTarget::Shell, &HashMap::new());
+        assert_eq!(m["header.bar"].w, 1260.);
+        assert_eq!(m["library.panel"].w, 358.);
+        assert_eq!(m["focus.panel"].w, 1260. - 360. - 10.);
+        assert!(!m["focus.panel"].inline);
+    }
+
+    #[test]
+    fn the_grid_takes_the_place_of_the_library_and_the_focus_page() {
+        let xml = r#"<col flex="1">
+            <panel><widget id="header.bar"/></panel>
+            <split flex="1" gap="10">
+              <panel width="360"><widget id="library.panel"/></panel>
+              <glass flex="1"><widget id="focus.panel"/></glass>
+            </split>
+          </col>"#;
+        let t = tree(LayoutTarget::Shell, xml, &[]);
+        let options = BTreeMap::new();
+        let mut root = t.evaluate(&EvalCtx::new(&options));
+        super::grid_body(&mut root);
+        let c = collect(&root, LayoutTarget::Shell, &HashMap::new());
+        assert_eq!(c.widgets, vec!["header.bar", "library.body"]);
+        let m = measure(&root, 1280., LayoutTarget::Shell, &HashMap::new());
+        assert_eq!(m["library.body"].w, 1280.);
+    }
+
+    #[test]
+    fn a_placed_row_offers_its_widgets_their_own_width() {
+        let xml = r#"<stack height="300">
+            <row right="32" bottom="28" gap="10"><widget id="game.play_button"/></row>
+            <col left="32" right="32" bottom="80"><widget id="game.title"/></col>
+          </stack>"#;
+        let t = tree(LayoutTarget::Focus, xml, &[]);
+        let options = BTreeMap::new();
+        let root = t.evaluate(&EvalCtx::new(&options));
+        let m = measure(&root, 1000., LayoutTarget::Focus, &HashMap::new());
+        assert!(m["game.play_button"].inline && m["game.play_button"].placed);
+        assert!(!m["game.title"].inline && m["game.title"].placed);
+        assert_eq!(m["game.play_button"].width_or(240.), 240.);
+        assert_eq!(m["game.title"].w, 936.);
+    }
+}

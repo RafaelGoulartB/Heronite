@@ -173,6 +173,12 @@ impl CollectionView {
 
     /// Status selector, favourite and game settings.
     pub(super) fn focus_status_row(&mut self, vm: &FocusVm, vh: f32, cx: &mut Context<Self>) -> Div {
+        div().flex().items_center().gap(px(6.)).child(self.status_picker(vm, vh, cx)).child(self.action_buttons(vm, cx))
+    }
+
+    /// The status pill and, while open, its menu; it takes the room left
+    /// in its row (give it a width where nothing grows).
+    pub(super) fn status_picker(&mut self, vm: &FocusVm, vh: f32, cx: &mut Context<Self>) -> Div {
         let open = self.facts.status_open;
         let (name, color) = match &vm.status {
             Some(s) => (s.name.clone(), s.color),
@@ -202,11 +208,16 @@ impl CollectionView {
         if open {
             wrap = wrap.child(self.focus_status_menu(vm, vh, cx));
         }
+        wrap
+    }
+
+    /// The favourite and game settings round buttons.
+    pub(super) fn action_buttons(&self, vm: &FocusVm, cx: &mut Context<Self>) -> Div {
         div()
             .flex()
+            .flex_none()
             .items_center()
             .gap(px(6.))
-            .child(wrap)
             .child(
                 round_button("focus-fav", if vm.favourite { Icon::Star } else { Icon::StarBorder }, 36., 0.72)
                     .tooltip(tooltip(if vm.favourite { tr!("Remove from favourites") } else { tr!("Add to favourites") }))
@@ -350,6 +361,7 @@ impl CollectionView {
             .flex()
             .items_center()
             .justify_between()
+            .gap(px(12.))
             .pt(px(4.))
             .text_size(px(13.))
             // Sits on the art, not on a panel.

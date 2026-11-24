@@ -58,6 +58,8 @@ pub(crate) enum Act {
     ReviewMatches,
     /// "Get more sources": the gallery of extensions.
     GetMoreSources,
+    /// "Get more themes": the gallery of community desktop themes.
+    GetMoreThemes,
     Quit,
     /// Sort, filters and grouping of the Collection list.
     View(ViewCmd),
@@ -456,6 +458,14 @@ pub(super) fn static_entries() -> Vec<Entry> {
         tr!("Install metadata sources made by the community"),
         Icon::Add,
         "extensions sources metadata gallery install community plugins add extensoes fontes metadados galeria instalar comunidade",
+    ));
+    v.push(action(
+        Act::GetMoreThemes,
+        "get-more-themes",
+        tr!("Get more themes"),
+        tr!("Install desktop themes made by the community"),
+        Icon::Palette,
+        "themes appearance skin layout gallery install community custom temas aparencia visual galeria instalar comunidade",
     ));
     v.push(action(
         Act::Console,

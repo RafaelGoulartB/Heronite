@@ -372,6 +372,16 @@ impl CollectionView {
                 let path = std::path::PathBuf::from(&w["extension-file:".len()..]);
                 self.open_sources(crate::dialogs::extensions::SourcesRequest::File(path), window, cx);
             }
+            // "Get more themes" (`themes:<id>` picks that entry) and the
+            // installer of a package (`theme-file:<path>`).
+            w if w == "themes" || w.starts_with("themes:") => {
+                let pick = w.strip_prefix("themes:").map(str::to_owned);
+                self.open_themes(crate::services::themes::ThemesRequest::Gallery { pick }, window, cx);
+            }
+            w if w.starts_with("theme-file:") => {
+                let path = std::path::PathBuf::from(&w["theme-file:".len()..]);
+                self.open_themes(crate::services::themes::ThemesRequest::File(path), window, cx);
+            }
             w if w.starts_with("launch-problem:") => self.debug_launch_problem(&w["launch-problem:".len()..], false, cx),
             w if w.starts_with("launch-problem-toast:") => self.debug_launch_problem(&w["launch-problem-toast:".len()..], true, cx),
             // troubleshoot[:<log>]: "Troubleshoot", reading that log.

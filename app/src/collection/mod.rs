@@ -77,6 +77,7 @@ mod steam_pill;
 mod store_badges;
 pub(crate) mod store_media;
 mod system_glue;
+mod theme_layout;
 mod timeline;
 mod timeline_achievements;
 mod toolbar;
@@ -296,6 +297,14 @@ pub struct CollectionView {
     /// Language the precomputed view models and the search placeholder were
     /// built in.
     lang: heronite_i18n::Lang,
+    /// The open tab of each `<tabs>` of the desktop theme's layouts
+    /// (`theme_layout::tabs_key` → tab id); cleared with another theme.
+    theme_tabs: HashMap<String, String>,
+    /// The focused game's logo for the theme's layouts (`game.logo`): its
+    /// key, the library entry and the images to try.
+    theme_logo: Option<theme_layout::LogoChain>,
+    /// Cached evaluated/measured `layouts/card.xml` plans for the active theme.
+    theme_card_cache: theme_layout::CardPlanCache,
 }
 
 impl CollectionView {
@@ -495,6 +504,9 @@ impl CollectionView {
             console: Default::default(),
             desktop_pad: Default::default(),
             lang: heronite_i18n::current(),
+            theme_tabs: HashMap::new(),
+            theme_logo: None,
+            theme_card_cache: Default::default(),
         };
         this.apply_start_view();
         window.focus(&this.focus_handle, cx);
@@ -508,6 +520,7 @@ impl CollectionView {
         this.watch_clients(cx);
         this.watch_library_sync(cx);
         this.init_metadata(window, cx);
+        this.init_themes(window, cx);
         this.init_mods(window, cx);
         this.spawn_disk_watch(cx);
         this.spawn_debug_browse(cx);
@@ -734,7 +747,19 @@ impl CollectionView {
         let vw = f32::from(area.width);
         let scale = window.scale_factor();
         self.sync_auto_view(vw, cx);
-        let (list_w, columns) = self.list_layout(vw);
+        let page_el = self.render_page(window, cx);
+        let on_page = page_el.is_some();
+        let (mut list_w, mut columns) = self.list_layout(vw);
+        // The desktop theme's shell gives the library its own width (skipped
+        // while another page is on screen).
+        let shell = if on_page { None } else { self.theme_shell(vw) };
+        if let Some(sh) = &shell {
+            if let Some(s) = sh.slots.get("library.body") {
+                (list_w, columns) = self.list_layout(s.w);
+            } else if let Some(s) = sh.slots.get("library.panel").filter(|_| !self.ui.grid_view) {
+                (list_w, columns) = self.fit_theme_list(s.w);
+            }
+        }
         if columns != self.columns {
             self.columns = columns;
             self.rebuild_items();
@@ -743,8 +768,6 @@ impl CollectionView {
             self.reveal_selected();
         }
 
-        let page_el = self.render_page(window, cx);
-        let on_page = page_el.is_some();
         if !on_page {
             self.sync_row_heights(list_w, window);
         }
@@ -756,7 +779,13 @@ impl CollectionView {
         let vh = f32::from(area.height);
         // Under a page only the stage shows: the library side is not built
         // (every frame of the page would build and throw it away).
-        let library = (!on_page).then(|| {
+        // Under a page only the stage shows: the library side is not built
+        // (every frame of the page would build and throw it away).
+        let library = if on_page {
+            None
+        } else if let Some(sh) = shell {
+            Some(div().absolute().inset_0().flex().flex_col().child(self.render_theme_shell(sh, list_w, vw, vh, scale, window, cx)))
+        } else {
             // The grid keeps the search as wide as next to the list.
             let header_w = if self.ui.grid_view { theme::LIST_COL_W.min(vw * 0.35) } else { list_w };
             let header = self.render_header(header_w, window, cx);
@@ -768,20 +797,10 @@ impl CollectionView {
             } else if self.ui.grid_view {
                 self.render_grid_body(list_w, vw, vh, scale, cx)
             } else {
-                let list_column = self.render_list_column(list_w, cx);
-                let focus_panel = self.render_focus_panel(vw, vh, list_w, scale, cx);
-                let edge = self.resize_handle(resize::Panel::List, vw, cx);
-                div()
-                    .relative()
-                    .size_full()
-                    .flex()
-                    .child(list_column)
-                    .child(div().flex_1().min_w_0().h_full().child(focus_panel))
-                    .child(edge)
-                    .into_any_element()
+                self.render_split_body(list_w, vw, vh, scale, cx)
             };
-            div().absolute().inset_0().flex().flex_col().child(header).child(div().flex().flex_1().min_h_0().child(body))
-        });
+            Some(div().absolute().inset_0().flex().flex_col().child(header).child(div().flex().flex_1().min_h_0().child(body)))
+        };
         let toast = self.render_toast(cx);
         let dock = if on_page { None } else { self.render_dock(window, cx) };
 
@@ -805,7 +824,10 @@ impl CollectionView {
             .bg(theme::page_bg())
             .font_family(theme::font_body())
             .text_color(theme::text_bright())
+            // The desktop theme's backdrop under the stage, its vignette over it.
+            .children(stage::theme_gradient())
             .child(stage_el)
+            .children(stage::vignette())
             .children(page_el)
             .children(library)
             .children(dock)
@@ -818,6 +840,182 @@ impl CollectionView {
             .children(self.render_palette())
             .children(self.render_desktop_pointer())
             .into_any_element()
+    }
+}
+
+/// The desktop theme's `layouts/shell.xml` evaluated for this frame.
+struct ThemeShell {
+    drawn: theme_layout::Drawn,
+    root: heronite_themes::LayoutNode,
+    contents: theme_layout::Contents,
+    slots: HashMap<String, theme_layout::Slot>,
+}
+
+impl CollectionView {
+    /// Wires desktop theme events (`ThemeService`): opening the gallery /
+    /// installer dialog, showing notices as toasts, and redrawing on change.
+    fn init_themes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::services::themes::ThemeEvent;
+        let themes = crate::services::themes(cx);
+        if let Some(notice) = themes.read(cx).crash_notice().map(str::to_owned) {
+            self.show_toast(notice, true, cx);
+        }
+        cx.subscribe_in(&themes, window, |this, _, ev: &ThemeEvent, window, cx| match ev {
+            ThemeEvent::Changed => cx.notify(),
+            ThemeEvent::OpenDialog(request) => {
+                this.dialog = None;
+                this.dialog_sub = None;
+                this.open_themes(request.clone(), window, cx);
+            }
+            ThemeEvent::Notice(msg) => this.show_toast(msg.clone(), false, cx),
+        })
+        .detach();
+    }
+
+    /// "Get more themes" gallery, or the installer of a `.heronite-theme` file.
+    pub(super) fn open_themes(&mut self, request: crate::services::themes::ThemesRequest, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::dialogs::themes::ThemesDialog;
+        use crate::services::themes::ThemesRequest;
+        let view = match request {
+            ThemesRequest::Gallery { pick } => cx.new(|cx| ThemesDialog::gallery(pick, window, cx)),
+            ThemesRequest::File(path) => cx.new(|cx| ThemesDialog::file(path, window, cx)),
+        };
+        self.open_dialog(view, cx);
+    }
+
+    /// The active theme's shell for a window `vw` wide, when it has one and
+    /// there is a library to show (the welcome and a load error keep the
+    /// app's own frame). In the grid view the grid takes the place of the
+    /// library and the Focus page ([`theme_layout::grid_body`]).
+    fn theme_shell(&self, vw: f32) -> Option<ThemeShell> {
+        use heronite_themes::LayoutTarget;
+        if !self.lib.as_ref().is_some_and(|lib| !lib.games.is_empty()) {
+            return None;
+        }
+        let (drawn, tree) = theme_layout::layout_of(LayoutTarget::Shell)?;
+        let mut root = {
+            let mut ctx = drawn.eval_ctx();
+            ctx.window_width = vw;
+            ctx.is_grid = self.ui.grid_view;
+            ctx.game_selected = self.focus.is_some();
+            if let Some(f) = &self.focus {
+                ctx.game_installed = f.installed;
+                ctx.game_playing = f.playing;
+                ctx.game_favourite = f.favourite;
+                ctx.game_has_hero = self.stage_chains.get(&f.key).is_some_and(|c| !c.is_empty());
+            }
+            tree.evaluate(&ctx)
+        };
+        if self.ui.grid_view {
+            theme_layout::grid_body(&mut root);
+        }
+        let contents = theme_layout::collect(&root, LayoutTarget::Shell, &self.theme_tabs);
+        let slots = theme_layout::measure(&root, vw, LayoutTarget::Shell, &self.theme_tabs);
+        Some(ThemeShell { drawn, root, contents, slots })
+    }
+
+    /// The Focus list's columns and card width in a library panel `w` wide
+    /// (a theme's shell sets it), as `list_layout` picks them for its own
+    /// column.
+    fn fit_theme_list(&mut self, w: f32) -> (f32, usize) {
+        use heronite_data::ui_state::FocusCoverSize;
+        let w = w.max(theme::LIST_COL_W_SM);
+        let m = self.list_metrics();
+        if self.ui.focus_list {
+            self.card_w = w - m.pad_l - m.pad_r + 2. * list_view::ROW_INSET;
+            return (w, 1);
+        }
+        let room = w - m.pad_l - m.pad_r;
+        let widen = self.card_widen();
+        let base = (((room + m.gap_x) / (theme::CARD_W * widen + m.gap_x)).floor() as usize).max(1);
+        let cols = match self.ui.focus_cover_size {
+            FocusCoverSize::Small => base + 1,
+            FocusCoverSize::Medium => base,
+            FocusCoverSize::Large => base.saturating_sub(1).max(1),
+        };
+        self.card_w = if cols == base && (widen - 1.).abs() < 0.01 {
+            theme::CARD_W
+        } else {
+            ((room - m.gap_x * (cols - 1) as f32) / cols as f32).floor().max(40.)
+        };
+        (w, cols)
+    }
+
+    /// The list and the Focus page side by side, with the list's edge to drag.
+    fn render_split_body(&mut self, list_w: f32, vw: f32, vh: f32, scale: f32, cx: &mut Context<Self>) -> AnyElement {
+        let list_column = self.render_list_column(list_w, cx);
+        let focus_panel = self.render_focus_page(vw - list_w, vw, vh, scale, cx);
+        let edge = self.resize_handle(resize::Panel::List, vw, cx);
+        div()
+            .relative()
+            .size_full()
+            .flex()
+            .child(list_column)
+            .child(div().flex_1().min_w_0().h_full().child(focus_panel))
+            .child(edge)
+            .into_any_element()
+    }
+
+    /// The Focus page `panel_w` wide: the active theme's `layouts/focus.xml`,
+    /// else the app's own.
+    fn render_focus_page(&mut self, panel_w: f32, vw: f32, vh: f32, scale: f32, cx: &mut Context<Self>) -> AnyElement {
+        match theme_layout::layout_of(heronite_themes::LayoutTarget::Focus) {
+            Some((drawn, tree)) => self.render_theme_focus(&drawn, &tree, panel_w, vw, vh, scale, cx),
+            None => self.render_focus_panel(vw, vh, vw - panel_w, scale, cx),
+        }
+    }
+
+    /// The window as the theme's shell lays it out, with the Collection's
+    /// own pieces as its widgets.
+    #[allow(clippy::too_many_arguments, reason = "the frame's sizes, as `render_desktop` has them")]
+    fn render_theme_shell(
+        &mut self,
+        sh: ThemeShell,
+        list_w: f32,
+        vw: f32,
+        vh: f32,
+        scale: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let grid = self.ui.grid_view;
+        let mut widgets: HashMap<&str, AnyElement> = HashMap::with_capacity(sh.contents.widgets.len());
+        for id in &sh.contents.widgets {
+            let w = sh.slots.get(id).map_or(vw, |s| s.w);
+            let el = match id.as_str() {
+                "header.bar" => {
+                    // The grid keeps the search as wide as next to the list.
+                    let header_w = if grid { theme::LIST_COL_W.min(vw * 0.35) } else { list_w };
+                    Some(self.render_header(header_w, window, cx).w_full().into_any_element())
+                }
+                "library.panel" => {
+                    Some(div().flex().flex_1().min_h_0().min_w_0().child(self.render_list_column(list_w, cx)).into_any_element())
+                }
+                "focus.panel" => {
+                    let page = self.render_focus_page(w, vw, vh, scale, cx);
+                    Some(div().flex().flex_col().flex_1().size_full().min_w_0().min_h_0().child(page).into_any_element())
+                }
+                "library.body" => {
+                    let body = if grid {
+                        self.render_grid_body(list_w, w, vh, scale, cx)
+                    } else {
+                        self.render_split_body(list_w, w, vh, scale, cx)
+                    };
+                    Some(div().flex().flex_1().size_full().min_w_0().min_h_0().child(body).into_any_element())
+                }
+                other => self.header_widget(other, w, window, cx),
+            };
+            if let Some(el) = el {
+                widgets.insert(id.as_str(), el);
+            }
+        }
+        let on_tab = self.theme_tab_picker(cx);
+        let mut r = theme_layout::Renderer::new(&sh.drawn, heronite_themes::LayoutTarget::Shell, &self.theme_tabs);
+        r.on_tab = Some(on_tab);
+        r.widgets = widgets;
+        r.cover_aspect = self.cover_aspect;
+        r.id_prefix = "shell".into();
+        r.render(&sh.root)
     }
 }
 
