@@ -593,7 +593,11 @@ a file was checked by nobody.
   higher than the app's is listed but cannot be installed.
 - `files` gives `source.toml` and `source.js`: an `https` address, the
   SHA-256 in lowercase hex, and the size in bytes (64 KB and 512 KB at
-  most).
+  most). Alternatively, decentralized extensions hosted in the author's
+  own repository can use `package` (`{ "url", "sha256", "size" }` pointing
+  to a zip release asset up to 2 MB) together with optional `repo` and
+  `license` metadata fields; the app verifies the zip's SHA-256 before
+  unpacking and installing it. Both formats are supported side by side.
 - The list is read strictly: every address must be `https`, ids must be
   valid and not a built-in source's, an id appears once, at most 500
   entries and 1 MB. One wrong entry refuses the whole list, with what is

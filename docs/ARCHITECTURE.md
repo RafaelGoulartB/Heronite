@@ -62,7 +62,12 @@ app (bin heronite-rs) ── GPUI UI, desktop integration
  │                      (`store_media`: list, HLS, kept starts)      → data, images
  ├─ heronite-metadata-ext metadata sources as extensions: manifest,
  │                      package (folder / zip), installed ones, the
- │                      QuickJS sandbox that runs their scripts      → data, metadata, images
+ │                      QuickJS sandbox that runs their scripts      → data, metadata, images, package
+ ├─ heronite-package    shared extension/theme packaging: ids, safe
+ │                      zip extraction, atomic store, list index     → data
+ ├─ heronite-themes     desktop community themes: theme.toml, XML
+ │                      layouts (shell/focus/card/drawer), assets,
+ │                      WCAG contrast guard, lists & crash guard     → data, package, images
  ├─ heronite-achievements achievements of Steam (the client's files),
  │                      GOG, Epic and RetroAchievements (ROM hashes
  │                      by the vendored rcheevos), and the local copy
