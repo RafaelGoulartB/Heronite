@@ -202,49 +202,12 @@ impl<'a> Keys<'a> {
 /// direction overrides and isolates, zero-width characters, soft hyphen,
 /// tags...) or a line or paragraph separator: text that shows differently
 /// from what it is, or breaks a line of the log.
-pub fn is_format_char(c: char) -> bool {
-    matches!(
-        c as u32,
-        0xad | 0x600..=0x605
-            | 0x61c
-            | 0x6dd
-            | 0x70f
-            | 0x890..=0x891
-            | 0x8e2
-            | 0x180e
-            | 0x200b..=0x200f
-            | 0x2028..=0x202e
-            | 0x2060..=0x2064
-            | 0x2066..=0x206f
-            | 0xfeff
-            | 0xfff9..=0xfffb
-            | 0x110bd
-            | 0x110cd
-            | 0x13430..=0x1343f
-            | 0x1bca0..=0x1bca3
-            | 0x1d173..=0x1d17a
-            | 0xe0001
-            | 0xe0020..=0xe007f
-    )
-}
+pub use heronite_package::id::is_format_char;
 
 /// Text of 1..=`max` characters, on one line (the `description` may have
 /// line breaks), without control or format characters.
 pub(crate) fn check_text(name: &str, value: &str, max: usize) -> Result<(), ExtensionError> {
-    if value.is_empty() {
-        return Err(err(format!("{name} is empty")));
-    }
-    if value.chars().count() > max {
-        return Err(err(format!("{name} is longer than {max} characters")));
-    }
-    let paragraph = name == "description";
-    if value.chars().any(|c| c.is_control() && !(paragraph && c == '\n')) {
-        return Err(err(format!("{name} has control characters or line breaks")));
-    }
-    if value.chars().any(is_format_char) {
-        return Err(err(format!("{name} has invisible formatting characters")));
-    }
-    Ok(())
+    heronite_package::id::check_text(name, value, max, name == "description").map_err(err)
 }
 
 /// `text` written by the author, as it may appear in the log: escaped, so
@@ -255,24 +218,11 @@ pub(crate) fn escaped(text: &str) -> String {
 
 /// `text` (an author's or a script's) on one line of the log: line breaks,
 /// other control and format characters written as escapes.
-pub fn one_line(text: &str) -> String {
-    text.chars()
-        .flat_map(|c| -> Box<dyn Iterator<Item = char>> {
-            if c.is_control() || is_format_char(c) {
-                Box::new(c.escape_debug())
-            } else {
-                Box::new(std::iter::once(c))
-            }
-        })
-        .collect()
-}
+pub use heronite_package::id::one_line;
 
 /// Whether `id` is lowercase letters and digits in groups joined by single
 /// dashes, 2 to 40 characters long.
-pub fn valid_id(id: &str) -> bool {
-    (2..=40).contains(&id.len())
-        && id.split('-').all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()))
-}
+pub use heronite_package::id::valid_id;
 
 pub(crate) fn http_url(name: &str, value: &str) -> Result<(), ExtensionError> {
     match url::Url::parse(value) {

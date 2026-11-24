@@ -3,9 +3,11 @@
 //! files is accepted: no other names, no folders, no links, no path that
 //! leaves the package, nothing over its size.
 
-use std::io::Read;
 use std::path::Path;
 
+use heronite_package::archive::{self, ZipLimits};
+use heronite_package::id::{content_digest, sha256_hex};
+#[cfg(test)]
 use sha2::{Digest, Sha256};
 
 use crate::manifest::Manifest;
@@ -61,22 +63,18 @@ impl Package {
     }
 }
 
+/// The SHA-256 (hex) of `bytes` (kept for the tests, which compare it with
+/// their own digest).
+#[cfg(test)]
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn content_digest(files: &[(String, Vec<u8>)]) -> String {
-    let mut sorted: Vec<&(String, Vec<u8>)> = files.iter().collect();
-    sorted.sort_by(|a, b| a.0.cmp(&b.0));
-    let mut h = Sha256::new();
-    for (name, bytes) in sorted {
-        h.update(name.as_bytes());
-        h.update([0]);
-        h.update((bytes.len() as u64).to_le_bytes());
-        h.update(bytes);
-    }
-    hex(&h.finalize())
-}
+/// How a package's zip is read: at most 32 entries, all its files together
+/// no more than their caps allow, and no file unpacking to over a thousand
+/// times its compressed size.
+const ZIP_LIMITS: ZipLimits =
+    ZipLimits { max_archive_bytes: MAX_ARCHIVE, max_uncompressed_bytes: 1024 * 1024, max_entries: 32, max_compression_ratio: 1000 };
 
 /// What the host keeps beside an installed extension's files.
 pub const RECORD: &str = "install.json";
@@ -109,7 +107,7 @@ pub fn read_zip(bytes: &[u8]) -> Result<Package, ExtensionError> {
     if bytes.len() as u64 > MAX_ARCHIVE {
         return Err(ExtensionError::TooLarge(format!("the zip is larger than {MAX_ARCHIVE} bytes")));
     }
-    let digest = hex(&Sha256::digest(bytes));
+    let digest = sha256_hex(bytes);
     let files = unzip(bytes)?;
     assemble(files, digest)
 }
@@ -137,82 +135,16 @@ fn read_folder(dir: &Path, skip: &[&str]) -> Result<Vec<(String, Vec<u8>)>, Exte
         }
         let max = check_name(&name)?;
         let file = std::fs::File::open(entry.path()).map_err(|e| ExtensionError::NotAPackage(format!("{name}: {e}")))?;
-        files.push((name.clone(), read_capped(file, max, &name)?));
+        files.push((name.clone(), archive::read_capped(file, max, &name)?));
     }
     Ok(files)
 }
 
-fn read_capped(r: impl Read, max: u64, name: &str) -> Result<Vec<u8>, ExtensionError> {
-    let mut bytes = Vec::new();
-    r.take(max + 1).read_to_end(&mut bytes).map_err(|e| ExtensionError::NotAPackage(format!("{name}: {e}")))?;
-    if bytes.len() as u64 > max {
-        return Err(ExtensionError::TooLarge(format!("{name} is larger than {max} bytes")));
-    }
-    Ok(bytes)
-}
-
-/// A path inside the zip as plain parts; refuses absolute paths, `..`,
-/// drive letters and backslashes.
-fn zip_parts(raw: &str) -> Result<Vec<&str>, ExtensionError> {
-    let unsafe_path = || ExtensionError::UnsafePath(raw.to_owned());
-    if raw.starts_with('/') || raw.contains('\\') || raw.contains(':') || raw.contains('\0') {
-        return Err(unsafe_path());
-    }
-    let parts: Vec<&str> = raw.split('/').filter(|p| !p.is_empty()).collect();
-    if parts.iter().any(|p| *p == ".." || *p == ".") {
-        return Err(unsafe_path());
-    }
-    Ok(parts)
-}
-
+/// The files of a package's zip: each must be one of a package's names
+/// (no folders), within its size; see [`archive::read_zip_entries`] for
+/// everything else refused.
 fn unzip(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>, ExtensionError> {
-    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| ExtensionError::NotAPackage(e.to_string()))?;
-    if zip.len() > 32 {
-        return Err(ExtensionError::UnexpectedFile(format!("{} entries", zip.len())));
-    }
-    let mut entries: Vec<(Vec<String>, usize)> = Vec::new();
-    for i in 0..zip.len() {
-        let file = zip.by_index_raw(i).map_err(|e| ExtensionError::NotAPackage(e.to_string()))?;
-        let raw = file.name().map_err(|e| ExtensionError::NotAPackage(e.to_string()))?.into_owned();
-        let parts: Vec<String> = zip_parts(&raw)?.into_iter().map(str::to_owned).collect();
-        // What archivers on macOS add.
-        if parts.first().is_some_and(|p| p == "__MACOSX") || parts.last().is_some_and(|p| p == ".DS_Store") {
-            continue;
-        }
-        if file.is_symlink() {
-            return Err(ExtensionError::UnexpectedFile(format!("{raw} (a link)")));
-        }
-        if file.encrypted() {
-            return Err(ExtensionError::UnexpectedFile(format!("{raw} (encrypted)")));
-        }
-        if file.is_dir() || parts.is_empty() {
-            continue;
-        }
-        entries.push((parts, i));
-    }
-    // The files at the top, or all in one folder at the top.
-    let prefix = match entries.first() {
-        Some((first, _)) if first.len() == 2 && entries.iter().all(|(p, _)| p.len() == 2 && p[0] == first[0]) => 1,
-        _ => 0,
-    };
-    let mut files = Vec::new();
-    for (parts, i) in entries {
-        let rest = &parts[prefix..];
-        if rest.len() != 1 {
-            return Err(ExtensionError::UnexpectedFile(parts.join("/")));
-        }
-        let name = rest[0].clone();
-        let max = check_name(&name)?;
-        if files.iter().any(|(n, _): &(String, Vec<u8>)| *n == name) {
-            return Err(ExtensionError::UnexpectedFile(format!("{name} (twice)")));
-        }
-        let file = zip.by_index(i).map_err(|e| ExtensionError::NotAPackage(e.to_string()))?;
-        if file.size() > max {
-            return Err(ExtensionError::TooLarge(format!("{name} is larger than {max} bytes")));
-        }
-        files.push((name.clone(), read_capped(file, max, &name)?));
-    }
-    Ok(files)
+    Ok(archive::read_zip_entries(bytes, ZIP_LIMITS, cap)?)
 }
 
 fn assemble(files: Vec<(String, Vec<u8>)>, sha256: String) -> Result<Package, ExtensionError> {

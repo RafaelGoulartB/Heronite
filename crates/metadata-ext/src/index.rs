@@ -1,7 +1,7 @@
 //! A list of extensions (`index.json`): a small JSON document naming
-//! extensions and where their two files are, with the SHA-256 of each, so
-//! an entry is installed only when the files downloaded are the ones the
-//! list names. The repository's `extensions/metadata/index.json` is the app's own
+//! extensions and where their files are, with the SHA-256 of each, so an
+//! entry is installed only when the files downloaded are the ones the list
+//! names. The repository's `extensions/metadata/index.json` is the app's own
 //! list (made by `scripts/extensions-index.py`); a user may add others.
 //!
 //! A list says what kind of extensions it holds in `"type"`. Only
@@ -13,6 +13,16 @@
 //! its size, or an entry repeated refuses the whole list. Unknown keys are
 //! left out, so a later minor addition still reads. The format is
 //! documented in `docs/EXTENSIONS.md`.
+//!
+//! An entry names its files one of two ways:
+//!
+//! - `"files"`: `source.toml` and `source.js` each by address, SHA-256 and
+//!   size (the app's own list, whose folders sit in the repository);
+//! - `"package"`: one zip of the extension by address, SHA-256 and size, at
+//!   most [`MAX_ARCHIVE`] (a release asset in the author's own repository,
+//!   so a list only points to what each author publishes). It may also say
+//!   where its code is (`"repo"`, an `https` address) and under which
+//!   licence (`"license"`, such as `MIT`).
 
 use heronite_data::settings::ALL_FIELDS;
 use heronite_metadata::sources::{is_reserved_id, AppliesTo, Asked, GameKind};
@@ -21,6 +31,7 @@ use serde_json::{Map, Value};
 
 use crate::manifest::{applies_of, check_text, valid_id, API_VERSION};
 use crate::net::HostRule;
+pub use crate::package::MAX_ARCHIVE;
 use crate::package::{MANIFEST, SCRIPT};
 
 /// The `"type"` of a list of metadata extensions: the only one there is,
@@ -63,16 +74,9 @@ impl std::fmt::Display for IndexError {
 
 impl std::error::Error for IndexError {}
 
-/// One of an entry's two files.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct IndexFile {
-    /// An `https` address.
-    pub url: String,
-    /// Lowercase hex.
-    pub sha256: String,
-    /// Bytes.
-    pub size: u64,
-}
+/// One of an entry's files, or its package: an `https` address, its
+/// SHA-256 (lowercase hex) and its size in bytes.
+pub use heronite_package::lists::IndexFile;
 
 /// A setting the extension asks for, as the list names it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,7 +86,7 @@ pub struct IndexSetting {
 }
 
 /// One extension of a list: what its manifest says, copied so the gallery
-/// shows it before anything is downloaded, and its two files.
+/// shows it before anything is downloaded, and its files (two, or one zip).
 #[derive(Debug, Clone, PartialEq)]
 pub struct IndexEntry {
     pub id: String,
@@ -110,14 +114,29 @@ pub struct IndexEntry {
     pub adult: bool,
     pub homepage: Option<String>,
     pub settings: Vec<IndexSetting>,
+    /// `files."source.toml"`; empty (no address, size 0) for an entry that
+    /// names a [`Self::package`] instead.
     pub manifest: IndexFile,
+    /// `files."source.js"`; empty like [`Self::manifest`] for a package.
     pub script: IndexFile,
+    /// `package`: the zip of the extension, in place of its two files.
+    pub package: Option<IndexFile>,
+    /// `repo`: where its code is (`https`).
+    pub repo: Option<String>,
+    /// `license`: its licence as the author names it (an SPDX id such as
+    /// `MIT`, 64 characters at most).
+    pub license: Option<String>,
 }
 
 impl IndexEntry {
     /// Whether this build can install it.
     pub fn supported(&self) -> bool {
         self.api <= API_VERSION
+    }
+
+    /// Whether it names one zip ([`Self::package`]) rather than two files.
+    pub fn is_package(&self) -> bool {
+        self.package.is_some()
     }
 }
 
@@ -140,16 +159,8 @@ fn invalid(msg: impl Into<String>) -> IndexError {
 }
 
 /// Whether `url` is an `https` address with a host and no user or password.
-pub fn https_url(url: &str) -> bool {
-    match url::Url::parse(url) {
-        Ok(u) => u.scheme() == "https" && u.host_str().is_some_and(|h| !h.is_empty()) && u.username().is_empty() && u.password().is_none(),
-        Err(_) => false,
-    }
-}
-
-fn is_sha256(s: &str) -> bool {
-    s.len() == 64 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-}
+pub use heronite_package::id::https_url;
+use heronite_package::id::is_sha256;
 
 /// Reads the keys of one entry, naming the entry in every error.
 struct Entry<'a> {
@@ -196,19 +207,45 @@ impl Entry<'_> {
     fn file(&self, name: &str, max: u64) -> Result<IndexFile, IndexError> {
         let files = self.map.get("files").and_then(Value::as_object).ok_or_else(|| self.err("files is missing"))?;
         let file = files.get(name).and_then(Value::as_object).ok_or_else(|| self.err(format!("files.{name} is missing")))?;
+        self.located(file, &format!("files.{name}"), max)
+    }
+
+    /// An address, SHA-256 and size of 1 to `max` bytes; `at` names it.
+    fn located(&self, file: &Map<String, Value>, at: &str, max: u64) -> Result<IndexFile, IndexError> {
         let url = file.get("url").and_then(Value::as_str).unwrap_or_default().trim().to_owned();
         if !https_url(&url) {
-            return Err(self.err(format!("files.{name}.url \"{url}\" is not an https address")));
+            return Err(self.err(format!("{at}.url \"{url}\" is not an https address")));
         }
         let sha256 = file.get("sha256").and_then(Value::as_str).unwrap_or_default().trim().to_ascii_lowercase();
         if !is_sha256(&sha256) {
-            return Err(self.err(format!("files.{name}.sha256 is not a SHA-256 in hex")));
+            return Err(self.err(format!("{at}.sha256 is not a SHA-256 in hex")));
         }
-        let size = file.get("size").and_then(Value::as_u64).ok_or_else(|| self.err(format!("files.{name}.size is missing")))?;
+        let size = file.get("size").and_then(Value::as_u64).ok_or_else(|| self.err(format!("{at}.size is missing")))?;
         if size == 0 || size > max {
-            return Err(self.err(format!("files.{name} is {size} bytes; it may be 1 to {max}")));
+            return Err(self.err(format!("{at} is {size} bytes; it may be 1 to {max}")));
         }
         Ok(IndexFile { url, sha256, size })
+    }
+
+    /// The entry's files: `files` (its manifest and script), or `package`
+    /// (one zip), not both.
+    fn files(&self) -> Result<(IndexFile, IndexFile, Option<IndexFile>), IndexError> {
+        match (self.map.get("files"), self.map.get("package")) {
+            (Some(_), Some(_)) => Err(self.err("files and package: an entry names one of them")),
+            (_, Some(package)) => {
+                let package = package.as_object().ok_or_else(|| self.err("package must be an object"))?;
+                Ok((IndexFile::default(), IndexFile::default(), Some(self.located(package, "package", MAX_ARCHIVE)?)))
+            }
+            _ => Ok((self.file(MANIFEST, MAX_MANIFEST)?, self.file(SCRIPT, MAX_SCRIPT)?, None)),
+        }
+    }
+
+    /// An optional key: text of 1..=`max` characters, or nothing.
+    fn optional_text(&self, key: &str, max: usize) -> Result<Option<String>, IndexError> {
+        match self.map.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(_) => self.text(key, max).map(Some),
+        }
     }
 }
 
@@ -241,6 +278,11 @@ fn entry(value: &Value, i: usize) -> Result<IndexEntry, IndexError> {
         Some(Value::String(h)) if https_url(h.trim()) => Some(h.trim().to_owned()),
         Some(_) => return Err(e.err("homepage is not an https address")),
     };
+    let repo = match map.get("repo") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(r)) if https_url(r.trim()) => Some(r.trim().to_owned()),
+        Some(_) => return Err(e.err("repo is not an https address")),
+    };
     let applies = match map.get("applies") {
         None | Some(Value::Null) => None,
         Some(v @ Value::Object(_)) => match toml::Value::try_from(v) {
@@ -262,6 +304,7 @@ fn entry(value: &Value, i: usize) -> Result<IndexEntry, IndexError> {
             .collect::<Result<_, IndexError>>()?,
         Some(_) => return Err(e.err("settings must be a list of 16 at most")),
     };
+    let (manifest, script, package) = e.files()?;
     Ok(IndexEntry {
         name: e.text("name", 40)?,
         version,
@@ -279,8 +322,11 @@ fn entry(value: &Value, i: usize) -> Result<IndexEntry, IndexError> {
         adult: map.get("adult").and_then(Value::as_bool).unwrap_or(false),
         homepage,
         settings,
-        manifest: e.file(MANIFEST, MAX_MANIFEST)?,
-        script: e.file(SCRIPT, MAX_SCRIPT)?,
+        manifest,
+        script,
+        package,
+        repo,
+        license: e.optional_text("license", 64)?,
         id,
     })
 }

@@ -15,5 +15,6 @@ mod id_patterns;
 mod install;
 mod lists;
 mod local_lists;
+mod packages;
 mod sandbox;
 mod vndb;

@@ -8,10 +8,7 @@ use std::path::{Path, PathBuf};
 
 use heronite_data::paths::DataPaths;
 use heronite_data::temps::write_atomic;
-// Windows refuses a rename for a moment while an antivirus or the indexer
-// holds a file of the folder: tried again there.
-use heronite_platform::fs::rename_replacing;
-use parking_lot::Mutex;
+use heronite_package::store as folders_store;
 use serde::{Deserialize, Serialize};
 
 use crate::manifest::valid_id;
@@ -86,18 +83,7 @@ fn io(e: std::io::Error) -> ExtensionError {
 /// Folders of installed extensions (named by a valid id), by name. Only
 /// reads: what an interrupted install left is put back by [`recover`].
 pub fn folders(paths: &DataPaths) -> Vec<(String, PathBuf)> {
-    let root = root(paths);
-    let Ok(entries) = std::fs::read_dir(&root) else { return Vec::new() };
-    let mut out: Vec<(String, PathBuf)> = entries
-        .flatten()
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
-        .filter_map(|e| {
-            let name = e.file_name().to_string_lossy().into_owned();
-            valid_id(&name).then(|| (name, e.path()))
-        })
-        .collect();
-    out.sort();
-    out
+    folders_store::folders(&root(paths))
 }
 
 pub fn read_record(dir: &Path) -> Option<InstallRecord> {
@@ -124,94 +110,32 @@ pub fn set_failing(dir: &Path, sha256: &str, failing: Option<&str>) {
     }
 }
 
-fn stamp() -> String {
-    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-    format!("{}-{nanos}", std::process::id())
-}
-
-/// Held while folders are written, swapped, deleted or put back, so
-/// [`recover`] never takes an install of this process in progress for one
-/// a crash interrupted.
-static CHANGING: Mutex<()> = Mutex::new(());
-
 /// Puts back what an interrupted install left: a replaced folder whose new
 /// one never arrived, and half-written folders. Called when the installed
 /// extensions are loaded at startup, not on every read.
 pub fn recover(paths: &DataPaths) {
-    let _changing = CHANGING.lock();
-    let root = root(paths);
-    let Ok(entries) = std::fs::read_dir(&root) else { return };
-    for entry in entries.flatten() {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if name.starts_with(".tmp-") {
-            let _ = std::fs::remove_dir_all(entry.path());
-        } else if let Some(rest) = name.strip_prefix(".old-") {
-            let id = rest.rsplitn(3, '-').nth(2).unwrap_or("");
-            let target = root.join(id);
-            if valid_id(id) && !target.exists() {
-                let _ = rename_replacing(&entry.path(), &target);
-            } else {
-                let _ = std::fs::remove_dir_all(entry.path());
-            }
-        }
-    }
+    folders_store::recover(&root(paths));
 }
 
 /// Writes `package` as the installed extension of its id, replacing the
 /// one installed. `list`: the list it comes from. Returns its folder.
 pub fn write(paths: &DataPaths, package: &Package, from: &str, list: Option<&str>) -> Result<PathBuf, ExtensionError> {
-    let _changing = CHANGING.lock();
-    let id = &package.manifest.id;
-    let root = root(paths);
-    std::fs::create_dir_all(&root).map_err(io)?;
-    let stamp = stamp();
-    let tmp = root.join(format!(".tmp-{id}-{stamp}"));
-    std::fs::create_dir(&tmp).map_err(io)?;
-    let written = (|| {
-        for (name, bytes) in package.files() {
-            std::fs::write(tmp.join(&name), bytes).map_err(io)?;
-        }
-        let record = InstallRecord {
-            installed_at: heronite_metadata::util::now_iso(),
-            from: from.to_owned(),
-            sha256: package.sha256.clone(),
-            version: package.manifest.version.to_string(),
-            failing: None,
-            list: list.map(str::to_owned),
-            extra: Default::default(),
-        };
-        write_record(&tmp, &record)
-    })();
-    if let Err(e) = written {
-        let _ = std::fs::remove_dir_all(&tmp);
-        return Err(e);
-    }
-    let target = root.join(id);
-    if target.exists() {
-        let old = root.join(format!(".old-{id}-{stamp}"));
-        rename_replacing(&target, &old).map_err(io)?;
-        if let Err(e) = rename_replacing(&tmp, &target) {
-            let _ = rename_replacing(&old, &target);
-            let _ = std::fs::remove_dir_all(&tmp);
-            return Err(io(e));
-        }
-        let _ = std::fs::remove_dir_all(&old);
-    } else {
-        rename_replacing(&tmp, &target).map_err(io)?;
-    }
-    Ok(target)
+    let record = InstallRecord {
+        installed_at: heronite_metadata::util::now_iso(),
+        from: from.to_owned(),
+        sha256: package.sha256.clone(),
+        version: package.manifest.version.to_string(),
+        failing: None,
+        list: list.map(str::to_owned),
+        extra: Default::default(),
+    };
+    let text = serde_json::to_string_pretty(&record).map_err(|e| ExtensionError::Io(e.to_string()))?;
+    let mut files = package.files();
+    files.push((RECORD.to_owned(), text.into_bytes()));
+    folders_store::atomic_install(&root(paths), &package.manifest.id, &files).map_err(io)
 }
 
 /// Deletes the installed extension `id`; `false` when there was none.
 pub fn delete(paths: &DataPaths, id: &str) -> Result<bool, ExtensionError> {
-    if !valid_id(id) {
-        return Ok(false);
-    }
-    let _changing = CHANGING.lock();
-    let dir = root(paths).join(id);
-    if !dir.is_dir() {
-        return Ok(false);
-    }
-    std::fs::remove_dir_all(&dir).map_err(io)?;
-    Ok(true)
+    folders_store::delete(&root(paths), id).map_err(io)
 }
