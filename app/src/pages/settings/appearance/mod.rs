@@ -1,6 +1,9 @@
-//! Settings → Appearance: profiles, colour, reading, the two backgrounds,
-//! covers, motion and layout.
+//! Settings → Appearance: desktop themes, profiles, colour, reading, the
+//! two backgrounds, covers, motion and layout.
 //!
+//! - Desktop themes (`community.rs`): the themes installed and the one in
+//!   use, its variant and options, and the gallery of more
+//!   (`services::themes`, `dialogs::themes`).
 //! - Profiles (`profiles.rs`): built-in and saved looks, export / import.
 //! - Colour, zoom, reading, the cover options, the background picture,
 //!   motion and layout (`look.rs`): `appearance.json`, applied at once (zoom:
@@ -28,6 +31,7 @@ use heronite_data::settings::{self, CoverAspect, EffectiveSettings, PartialBackg
 use heronite_i18n::{n_, tr};
 use heronite_images::{ImageRef, Opts};
 
+mod community;
 mod custom;
 mod look;
 mod profiles;
@@ -108,6 +112,8 @@ pub struct State {
     accent_picker_open: bool,
     /// The interface scale under the pointer while its slider is dragged, %.
     scale_drag: Option<f32>,
+    /// Desktop themes: their pictures, and the service followed.
+    community: community::Community,
 }
 
 const ASPECTS: [(CoverAspect, &str); 6] = [
@@ -221,6 +227,7 @@ impl State {
             accent_picker: look::new_accent_picker(window, cx),
             accent_picker_open: false,
             scale_drag: None,
+            community: community::Community::new(cx),
         };
         this.preview_task = None;
         follow_file(ctx, window, cx);
@@ -418,9 +425,10 @@ pub(super) fn panel_rows(a: &State, cx: &mut Context<SettingsPage>) -> (AnyEleme
     (panels, rows)
 }
 
-/// Everything of the Colour card back to today's look: the Dark theme (never
-/// Light or System, whatever the desktop uses), glass panels, the first
-/// accent. The custom theme's colours stay for the next time.
+/// Everything of the Colour card back to today's look: Heronite's own look
+/// (no desktop theme), the Dark theme (never Light or System, whatever the
+/// desktop uses), glass panels, the first accent. The custom theme's
+/// colours stay for the next time.
 fn reset_theme(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<SettingsPage>) {
     let defaults = Appearance::default();
     let a = &mut d.appearance;
@@ -439,6 +447,8 @@ fn reset_theme(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Setti
     a.tint_picker_open = false;
     a.accent_picker_open = false;
     set_sliders(a, &[(Field::PanelOpacity, defaults.interface_opacity), (Field::PanelBlur, defaults.interface_blur)], window, cx);
+    // And Heronite's own look, without a desktop theme.
+    crate::services::themes(cx).update(cx, |s, cx| s.activate_theme(None, cx));
     apply_interface(d, true, cx);
     cx.emit(crate::pages::PageEvent::AppearanceChanged);
 }
@@ -631,6 +641,7 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
         .into_iter()
         .chain(cover_rows),
     );
+    let community = community::group(d, cx);
     let categories = look::categories_group(d, window.scale_factor(), cx);
     let profiles = profiles::profiles_group(d, cx);
     let colour = look::colour_group(d, cx);
@@ -653,12 +664,15 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
     div()
         .flex()
         .flex_col()
+        .child(caption(tr!("Desktop themes")))
+        .child(community)
         .child(caption(tr!("Profiles")))
         .child(profiles)
         .child(caption(tr!("Colour")))
         .child(colour)
         .child(footer(
-            tr!("Back to the Dark theme, glass panels and the Ice accent. Your custom theme's colours are kept.").into(),
+            tr!("Back to Heronite's own look: the Dark theme, glass panels and the Ice accent. Your custom theme's colours are kept.")
+                .into(),
             reset_theme,
         ))
         .child(caption(tr!("Behind the Collection")))
@@ -680,15 +694,18 @@ fn img_el(img: Arc<RenderImage>) -> Img {
     gpui_kit::img(ImageSource::Render(img)).absolute().inset_0().size_full().object_fit(ObjectFit::Cover)
 }
 
-/// The pictures console mode offers: not "Your own picture" (it needs a file picker).
+/// The pictures console mode offers: not "Your own picture" (it needs a file
+/// picker), nor the desktop theme's (console mode keeps its own look).
 fn console_pictures() -> Vec<(heronite_data::appearance::BackgroundSource, &'static str)> {
-    look::picture_items().into_iter().filter(|(p, _)| *p != heronite_data::appearance::BackgroundSource::Custom).collect()
+    use heronite_data::appearance::BackgroundSource;
+    look::picture_items().into_iter().filter(|(p, _)| !matches!(p, BackgroundSource::Custom | BackgroundSource::Theme)).collect()
 }
 
 /// "With no game selected" without a picture of your own, which is picked on
-/// the desktop (a file dialog).
+/// the desktop (a file dialog), nor the desktop theme's.
 fn console_home_pictures() -> Vec<(heronite_data::appearance::HomeBackground, &'static str)> {
-    look::home_items().into_iter().filter(|(h, _)| *h != heronite_data::appearance::HomeBackground::Custom).collect()
+    use heronite_data::appearance::HomeBackground;
+    look::home_items().into_iter().filter(|(h, _)| !matches!(h, HomeBackground::Custom | HomeBackground::Theme)).collect()
 }
 
 /// Console rows of `look.rs` and the profiles (the sections' order stays a desktop setting).
