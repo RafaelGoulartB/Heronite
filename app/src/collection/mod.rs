@@ -868,6 +868,14 @@ impl CollectionView {
                 this.open_themes(request.clone(), window, cx);
             }
             ThemeEvent::Notice(msg) => this.show_toast(msg.clone(), false, cx),
+            ThemeEvent::Start(start) => {
+                if let Some(grid) = start.grid {
+                    this.set_grid_view(grid, cx);
+                }
+                if let Some(rows) = start.rows {
+                    this.set_focus_list(rows, cx);
+                }
+            }
         })
         .detach();
     }

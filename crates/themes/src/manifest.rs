@@ -324,6 +324,16 @@ pub struct LookPreset {
     pub cover_badges: Option<bool>,
 }
 
+/// `[start]`: the view a theme opens in when it is turned on. It is set
+/// once, then the user's own choices stay.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct StartView {
+    /// `view`: `"grid"` (`true`) or `"focus"` (`false`).
+    pub grid: Option<bool>,
+    /// `list`: the Focus list as `"rows"` (`true`) or `"covers"` (`false`).
+    pub rows: Option<bool>,
+}
+
 /// What a variant or an option's state changes: colours of a scheme and
 /// tokens.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
@@ -442,6 +452,7 @@ pub struct ThemeManifest {
     /// Icon name (snake_case) → `icons/<file>.svg`.
     pub icons: BTreeMap<String, String>,
     pub look: LookPreset,
+    pub start: StartView,
     pub variants: Vec<VariantSpec>,
     pub options: Vec<OptionSpec>,
 }
@@ -526,6 +537,7 @@ const TOP_KEYS: &[&str] = &[
     "background",
     "icons",
     "look",
+    "start",
     "variants",
     "options",
 ];
@@ -747,6 +759,10 @@ impl Reader {
             Some(v) => self.look(as_table(v, "look")?)?,
             None => LookPreset::default(),
         };
+        let start = match t.get("start") {
+            Some(v) => self.start(as_table(v, "start")?)?,
+            None => StartView::default(),
+        };
 
         let variants = match t.get("variants") {
             None => Vec::new(),
@@ -806,6 +822,7 @@ impl Reader {
             background,
             icons,
             look,
+            start,
             variants,
             options,
         })
@@ -1017,6 +1034,20 @@ impl Reader {
         })
     }
 
+    fn start(&mut self, t: &Table) -> Result<StartView, ThemeError> {
+        self.unknown(t, "start", &["view", "list"]);
+        // `no` is `false`, `yes` is `true`.
+        let pick = |key: &str, no: &str, yes: &str| -> Result<Option<bool>, ThemeError> {
+            let Some(v) = t.get(key) else { return Ok(None) };
+            match as_str(v, &format!("start.{key}"))? {
+                s if s == no => Ok(Some(false)),
+                s if s == yes => Ok(Some(true)),
+                s => Err(bad(format!("start.{key} = \"{s}\"; one of {no}, {yes}"))),
+            }
+        };
+        Ok(StartView { grid: pick("view", "focus", "grid")?, rows: pick("list", "covers", "rows")? })
+    }
+
     fn look(&mut self, t: &Table) -> Result<LookPreset, ThemeError> {
         self.unknown(t, "look", &["cover_corners", "density", "cover_hover", "cover_label", "cover_stores", "cover_badges"]);
         fn pick<T: Copy>(
@@ -1175,6 +1206,10 @@ accent = "#a5dceb"
         assert!(parse(&with("[look]\ndensity = \"tight\"")).is_err());
         let m = parse(&with("[look]\ncover_label = \"lastPlayed\"\ncover_badges = true")).unwrap();
         assert_eq!(m.look.cover_label, Some(CoverLabel::LastPlayed));
+        assert!(parse(&with("[start]\nview = \"list\"")).is_err());
+        let m = parse(&with("[start]\nview = \"focus\"\nlist = \"rows\"")).unwrap();
+        assert_eq!(m.start, StartView { grid: Some(false), rows: Some(true) });
+        assert_eq!(parse(&with("")).unwrap().start, StartView::default());
         assert!(parse(&with("[icons]\nPlay = \"icons/p.svg\"")).is_err());
         assert!(parse(&with("[icons]\nplay = \"icons/p.png\"")).is_err());
         assert!(parse(&with("[icons]\nplay = \"icons/sub/p.svg\"")).is_err());

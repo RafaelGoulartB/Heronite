@@ -111,6 +111,9 @@ pub enum ThemeEvent {
     OpenDialog(ThemesRequest),
     /// Something to tell the user (an install done, a theme that failed).
     Notice(String),
+    /// A theme was turned on that opens in a view of its own (`[start]`):
+    /// the Collection switches to it once, then the user's choices stay.
+    Start(heronite_themes::manifest::StartView),
 }
 
 /// See the module.
@@ -495,8 +498,12 @@ impl ThemeService {
         }
         match loaded {
             Some((pkg, resolved)) => {
+                let start = resolved.start;
                 self.guard(&resolved.id.clone(), cx);
                 self.apply(Some(pkg), Some(resolved), cx);
+                if start != heronite_themes::manifest::StartView::default() {
+                    cx.emit(ThemeEvent::Start(start));
+                }
             }
             None => {
                 store::clear_activating(&self.app_paths);
