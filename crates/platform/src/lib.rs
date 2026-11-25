@@ -47,6 +47,7 @@ pub mod disks;
 pub mod features;
 pub mod flatpak;
 pub mod fs;
+pub mod icon;
 pub mod net;
 pub mod packages;
 pub mod process;
@@ -64,6 +65,8 @@ pub mod controllers;
 pub mod gamepad;
 #[cfg(windows)]
 pub mod gpu_adapters;
+#[cfg(windows)]
+pub mod known_folders;
 #[cfg(windows)]
 pub mod overlay_window;
 #[cfg(windows)]

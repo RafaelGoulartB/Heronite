@@ -84,6 +84,14 @@ impl DataPaths {
     pub fn xbox(&self) -> PathBuf {
         self.j("local_library/xbox.json")
     }
+    /// The local PC's imported applications and Apps settings.
+    pub fn apps(&self) -> PathBuf {
+        self.j("local_library/apps.json")
+    }
+    /// The user's additions to the built-in Apps blacklist (`heronite_apps::blacklist`).
+    pub fn app_blacklist(&self) -> PathBuf {
+        self.j("local_library/app-blacklist.json")
+    }
     pub fn sessions(&self) -> PathBuf {
         self.j("local_library/sessions.json")
     }
