@@ -1,5 +1,9 @@
 # Writing a metadata extension
 
+> New to extensions? Start with the shorter guide,
+> [Making a metadata source](extension/metadata.md). This page is the full
+> reference: every rule and limit.
+
 An extension adds a metadata source to Heronite: a site or a database that
 gives games their description, dates, genres, covers or other facts. It is
 listed in Settings → Metadata like the built-in sources, can be switched on
