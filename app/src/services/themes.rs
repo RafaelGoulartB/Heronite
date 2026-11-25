@@ -141,6 +141,9 @@ pub struct ThemeService {
     generation: u64,
     /// Bumped by each guarded apply; only the latest clears the guard.
     guard_generation: u64,
+    /// Bumped by each [`Self::activate_theme`]; a theme that finishes reading
+    /// after a later choice is dropped.
+    activation: u64,
     /// Stops the watcher of [`Self::dev_dir`] when dropped or replaced.
     dev_watch: Option<DevWatch>,
 }
@@ -287,6 +290,7 @@ impl ThemeService {
             safe_mode,
             generation: 0,
             guard_generation: 0,
+            activation: 0,
             dev_watch: None,
         }
     }
@@ -411,8 +415,8 @@ impl ThemeService {
         theme::pack::set_active(resolved.clone());
         self.active_package = pkg;
         self.active_resolved = resolved;
+        // Refreshes every window too.
         theme::apply_component_theme(cx);
-        cx.refresh_windows();
         cx.emit(ThemeEvent::Changed);
         cx.notify();
     }
@@ -440,17 +444,46 @@ impl ThemeService {
 
     /// Uses the installed theme `id` (`None`: the app's own look) and saves
     /// it as the theme in use. A theme folder being worked on is let go.
+    ///
+    /// The theme is read and checked off the UI thread (its pictures, icons
+    /// and fonts are decoded to be checked), so the click does not hold the
+    /// window; a later activation that ends first wins.
     pub fn activate_theme(&mut self, id: Option<String>, cx: &mut Context<Self>) {
-        let loaded = match &id {
-            None => None,
-            Some(id) => match load_installed(&self.data_paths, id, &self.prefs.options_of(id)) {
-                Ok(loaded) => Some(loaded),
-                Err(e) => {
-                    cx.emit(ThemeEvent::Notice(format!("The theme “{id}” could not be used: {e}")));
+        self.activation += 1;
+        let activation = self.activation;
+        let Some(theme_id) = id else {
+            self.finish_activation(None, None, cx);
+            return;
+        };
+        let (data, choices) = (self.data_paths.clone(), self.prefs.options_of(&theme_id));
+        let started = std::time::Instant::now();
+        cx.spawn(async move |this, cx| {
+            let loaded = cx
+                .background_spawn({
+                    let id = theme_id.clone();
+                    async move { load_installed(&data, &id, &choices) }
+                })
+                .await;
+            this.update(cx, |s, cx| {
+                if s.activation != activation {
                     return;
                 }
-            },
-        };
+                match loaded {
+                    Ok(loaded) => {
+                        s.finish_activation(Some(theme_id.clone()), Some(loaded), cx);
+                        log::info!("desktop theme {theme_id} applied {:?} after the click", started.elapsed());
+                    }
+                    Err(e) => cx.emit(ThemeEvent::Notice(format!("The theme “{theme_id}” could not be used: {e}"))),
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Saves `id` as the theme in use and draws `loaded` (`None`: the app's
+    /// own look).
+    fn finish_activation(&mut self, id: Option<String>, loaded: Option<(Arc<ThemePackage>, Arc<ResolvedTheme>)>, cx: &mut Context<Self>) {
         self.unlink_dev();
         let saved = id.clone();
         match DesktopThemePrefs::update(&self.app_paths, |p| p.active_theme = saved) {
@@ -513,9 +546,24 @@ impl ThemeService {
                 return;
             }
         }
-        self.reresolve(theme_id, cx);
+        self.redraw_with_options(theme_id, cx);
         cx.emit(ThemeEvent::Changed);
         cx.notify();
+    }
+
+    /// [`Self::reresolve`] after only the variant or an option changed: the
+    /// package drawn now is resolved again, without reading and checking the
+    /// theme's files (its pictures, icons and fonts) from disk again.
+    fn redraw_with_options(&mut self, theme_id: &str, cx: &mut Context<Self>) {
+        let loaded = self.active_package.clone().filter(|p| p.id() == theme_id);
+        match loaded {
+            Some(pkg) if self.dev_dir.is_none() && !self.safe_mode && self.prefs.active_theme.as_deref() == Some(theme_id) => {
+                let resolved = resolve(&pkg, &self.prefs.options_of(theme_id), Some(store::root(&self.data_paths).join(theme_id)));
+                self.guard(theme_id, cx);
+                self.apply(Some(pkg), Some(Arc::new(resolved)), cx);
+            }
+            _ => self.reresolve(theme_id, cx),
+        }
     }
 
     /// Picks the variant of `theme_id` (`None`: its own colours).

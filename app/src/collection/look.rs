@@ -57,7 +57,10 @@ impl CollectionView {
         }
         // The widgets' theme was applied dark at start, before the settings loaded.
         let scheme = (theme::is_light(), theme::custom_palette());
-        if self.look.scheme != Some(scheme) || before.is_some_and(|b| b.font != a.font) || theme_changed {
+        // A desktop theme's change applied it already (`ThemeService::apply`,
+        // outside the frame): doing it again here would refresh every window
+        // mid-draw and draw the whole window twice more.
+        if self.look.scheme != Some(scheme) || before.is_some_and(|b| b.font != a.font) {
             self.look.scheme = Some(scheme);
             theme::apply_component_theme(cx);
         }

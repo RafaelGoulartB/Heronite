@@ -86,7 +86,7 @@ pub fn stage(art: Option<ImageSource>, art_id: SharedString, s: Scrim, opacity: 
             if crate::theme::fades() {
                 el.with_animation(
                     ElementId::Name(format!("stage-{art_id}").into()),
-                    Animation::new(std::time::Duration::from_millis(500)),
+                    Animation::new(std::time::Duration::from_millis(500)).with_max_fps(60.),
                     move |el, t| el.opacity(t * opacity),
                 )
                 .into_any_element()
