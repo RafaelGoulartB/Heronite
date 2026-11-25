@@ -880,11 +880,12 @@ impl CollectionView {
         .detach();
     }
 
-    /// "Get more themes" gallery, or the installer of a `.heronite-theme` file.
+    /// Themes modal (installed themes & options, community gallery, or package installer).
     pub(super) fn open_themes(&mut self, request: crate::services::themes::ThemesRequest, window: &mut Window, cx: &mut Context<Self>) {
         use crate::dialogs::themes::ThemesDialog;
         use crate::services::themes::ThemesRequest;
         let view = match request {
+            ThemesRequest::Manage => cx.new(|cx| ThemesDialog::manage(window, cx)),
             ThemesRequest::Gallery { pick } => cx.new(|cx| ThemesDialog::gallery(pick, window, cx)),
             ThemesRequest::File(path) => cx.new(|cx| ThemesDialog::file(path, window, cx)),
         };

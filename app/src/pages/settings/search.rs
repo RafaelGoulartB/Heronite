@@ -57,10 +57,6 @@ const INDEX: &[(Section, &[&str])] = &[
     (
         Section::Appearance,
         &[
-            "Desktop themes",
-            "Get more themes",
-            "Variant",
-            "Recommended look",
             "Profiles",
             "Colour",
             "Theme",

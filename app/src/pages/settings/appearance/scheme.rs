@@ -27,7 +27,7 @@ pub(super) fn theme_items() -> [(Theme, &'static str); 4] {
 /// A small window in the colours of `scheme`, with the current accent and
 /// solid colour (and the desktop theme in use, or the one a
 /// [`theme::drawn_as_theme`] around it forces).
-pub(super) fn window_picture(scheme: Scheme) -> Div {
+pub(crate) fn window_picture(scheme: Scheme) -> Div {
     theme::drawn_as(scheme, || {
         let bar = |top: f32, w: f32, a: f32| {
             div().absolute().left(relative(0.34)).top(px(top)).w(relative(w)).h(px(6.)).rounded(px(3.)).bg(theme::ink_a(a))

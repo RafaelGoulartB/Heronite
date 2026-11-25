@@ -1,4 +1,4 @@
-//! The active desktop theme (Settings → Appearance → Themes): a theme
+//! The active desktop theme (☰ → Themes): a theme
 //! package resolved for its variant and options ([`ResolvedTheme`]). While
 //! one is active, the tokens of [`super::color`] and [`super::glass`] read
 //! its scheme instead of the app's own colours, its fonts and radii replace

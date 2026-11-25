@@ -129,7 +129,9 @@ fn picture(img: Option<Arc<RenderImage>>, w: f32, h: f32, radius: f32, loading: 
         .border_color(theme::ink_a(0.1))
         .bg(theme::ink_a(0.05));
     match img {
-        Some(img) => frame.child(gpui_kit::img(ImageSource::Render(img)).absolute().inset_0().size_full().object_fit(ObjectFit::Cover)),
+        Some(img) => frame.child(
+            gpui_kit::img(ImageSource::Render(img)).absolute().inset_0().size_full().rounded(px(radius)).object_fit(ObjectFit::Cover),
+        ),
         None => frame.flex().items_center().justify_center().child(icon(
             Icon::Palette,
             px((h * 0.3).clamp(16., 36.)),
@@ -138,10 +140,12 @@ fn picture(img: Option<Arc<RenderImage>>, w: f32, h: f32, radius: f32, loading: 
     }
 }
 
-/// The badges of an entry: its schemes, and a custom layout.
-fn badges(o: &ThemeOffer) -> Vec<Div> {
+/// The badges of an entry: its schemes (`schemes`: where nothing else says
+/// them; the list's filters and the preview's Dark / Light do), a custom
+/// layout and an update.
+fn badges(o: &ThemeOffer, schemes: bool) -> Vec<Div> {
     let e = &o.entry;
-    let mut out: Vec<Div> = e.schemes.iter().map(|s| tag_pill(words::scheme(*s))).collect();
+    let mut out: Vec<Div> = if schemes { e.schemes.iter().map(|s| tag_pill(words::scheme(*s))).collect() } else { Vec::new() };
     if !e.layouts.is_empty() {
         out.push(status_pill(tr!("Custom layout"), theme::accent()));
     }
@@ -277,7 +281,10 @@ impl ThemesDialog {
                             .line_clamp(2)
                             .child(e.description.clone()),
                     )
-                    .child(div().mt(px(5.)).flex().flex_wrap().items_center().gap(px(6.)).children(badges(o))),
+                    .children({
+                        let b = badges(o, false);
+                        (!b.is_empty()).then(|| div().mt(px(5.)).flex().flex_wrap().items_center().gap(px(6.)).children(b))
+                    }),
             )
             .child(div().flex_none().child(self.entry_button(o, &act, true, cx)))
     }
@@ -402,13 +409,15 @@ impl ThemesDialog {
                             .truncate()
                             .child(e.name.clone()),
                     )
-                    .child(div().text_size(px(12.)).text_color(theme::text_dim()).truncate().child(tr!(
-                        "{author} \u{b7} version {version}",
-                        author = e.author.clone(),
-                        version = e.version.to_string()
-                    ))),
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(theme::text_dim())
+                            .truncate()
+                            .child(format!("{} \u{b7} {}", e.author, e.version)),
+                    ),
             )
-            .child(div().flex().flex_wrap().gap(px(6.)).children(badges(o)))
+            .child(div().flex().flex_wrap().gap(px(6.)).children(badges(o, !has_light)))
             .child(div().text_size(px(13.)).line_height(px(19.)).text_color(theme::text_primary()).child(e.description.clone()))
             .child(Self::customizes(o))
             .when(e.license.is_some() || !e.tags.is_empty(), |d| d.child(about));
@@ -492,14 +501,9 @@ impl ThemesDialog {
                 self.want_preview(o, if self.light_preview { BaseScheme::Light } else { BaseScheme::Dark }, cx);
             }
         }
-        let head = div()
-            .flex()
-            .flex_col()
-            .gap(px(4.))
-            .child(meta_text(tr!(
-                "Themes made by the community change Heronite's colours, fonts, icons and layouts. Nothing in a theme runs."
-            )))
-            .children(snapshot.copies.iter().filter(|c| c.index.is_some() && c.error.is_some()).map(|c| {
+        // Only a list that could not be read again has something to say here.
+        let head = div().flex().flex_col().gap(px(4.)).children(
+            snapshot.copies.iter().filter(|c| c.index.is_some() && c.error.is_some()).map(|c| {
                 let e = c.error.as_ref().map(words::list_error).unwrap_or_default();
                 let list = words::list_name(&c.url, c.builtin, checkout_of(&c.url, cx));
                 div().text_size(px(12.)).text_color(theme::readable(theme::warning())).child(tr!(
@@ -507,7 +511,8 @@ impl ThemesDialog {
                     list,
                     why = e
                 ))
-            }));
+            }),
+        );
         let mut body = div().flex().flex_col().gap(px(14.)).child(head);
         if self.lists_open {
             return body.child(div().h(px(height)).child(self.render_lists(&snapshot, cx)));
@@ -564,7 +569,7 @@ impl ThemesDialog {
                 ButtonKind::Ghost,
                 Icon::FolderOpen,
                 tr!("Install from a file\u{2026}"),
-                cx.listener(|this, _, window, cx| this.pick_file(true, window, cx)),
+                cx.listener(|this, _, window, cx| this.pick_file(Some(super::Tab::Community), window, cx)),
             ))
             .child(icon_action_button(
                 "theme-lists",
@@ -598,8 +603,8 @@ mod tests {
             .into_iter()
             .map(|entry| {
                 let state = match entry.id.as_str() {
-                    "neon-arcade" => ThemeOfferState::Update("0.0.1".into()),
-                    "paper-editorial" => ThemeOfferState::Installed,
+                    "bento" => ThemeOfferState::Update("0.0.1".into()),
+                    "geyser" => ThemeOfferState::Installed,
                     _ => ThemeOfferState::New,
                 };
                 ThemeOffer { list: HERONITE_THEMES_LIST.into(), builtin: true, entry, state }
@@ -614,11 +619,11 @@ mod tests {
     #[test]
     fn the_filters_and_the_search_narrow_the_themes() {
         assert_eq!(ids("", Filter::All).len(), 3);
-        assert_eq!(ids("", Filter::Updates), ["neon-arcade"]);
-        assert!(ids("", Filter::Light).contains(&"paper-editorial".to_owned()));
-        assert!(ids("", Filter::Layouts).contains(&"neon-arcade".to_owned()));
-        assert_eq!(ids("NEON", Filter::All), ["neon-arcade"], "the name, any case");
-        assert!(ids("neon nothing-like-this", Filter::All).is_empty(), "every word must match");
+        assert_eq!(ids("", Filter::Updates), ["bento"]);
+        assert_eq!(ids("", Filter::Light), ["bento", "sea-glass"], "Geyser is dark only");
+        assert!(ids("", Filter::Layouts).contains(&"bento".to_owned()));
+        assert_eq!(ids("BENT", Filter::All), ["bento"], "the name, any case");
+        assert!(ids("bento nothing-like-this", Filter::All).is_empty(), "every word must match");
     }
 
     #[test]
@@ -634,9 +639,9 @@ mod tests {
     #[test]
     fn the_button_says_what_it_does() {
         let all = offers();
-        let paper = all.iter().find(|o| o.entry.id == "paper-editorial").unwrap();
-        assert_eq!(act_of(paper, None), Act::Apply);
-        assert_eq!(act_of(paper, Some("paper-editorial")), Act::Active);
+        let geyser = all.iter().find(|o| o.entry.id == "geyser").unwrap();
+        assert_eq!(act_of(geyser, None), Act::Apply);
+        assert_eq!(act_of(geyser, Some("geyser")), Act::Active);
         assert!(!act_label(&Act::Active).1);
         assert!(!act_label(&Act::Unsupported).1);
         assert_eq!(act_label(&Act::Install), ("Install".into(), true));

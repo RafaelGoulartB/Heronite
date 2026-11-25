@@ -468,7 +468,7 @@ pub fn scaffold_new(dir: &Path, id: &str, name: &str, author: &str, palette: Opt
     let readme = format!(
         "# {name}\n\nA desktop theme for Heronite by {author}.\n\n\
          Edit `theme.toml` and `layouts/card.xml`, then install the folder from\n\
-         Settings → Appearance → Desktop themes, or pack it into a `.heronite-theme`.\n"
+         the menu (\u{2630}) → Themes, or pack it into a `.heronite-theme`.\n"
     );
     let preview = starter_preview(if base == "light" { &light } else { &dark })?;
     let files: Vec<(&str, Vec<u8>)> = vec![

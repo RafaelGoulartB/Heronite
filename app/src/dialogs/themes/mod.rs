@@ -1,20 +1,15 @@
-//! "Get more themes": the gallery of the desktop themes the lists offer,
-//! and the installer every theme goes through before it is installed,
-//! from a list or from a file. One dialog with two faces, as the metadata
-//! sources' (`dialogs/extensions`):
+//! The Themes modal (opened from ☰ → Themes, the command palette, or a
+//! dropped `.heronite-theme` file):
 //!
-//! - The gallery (`gallery.rs`): a search field and filters (All, Dark,
-//!   Light, Custom layout, and "Updates N"), the entries with their
-//!   previews on the left, the picked one's panel on the right (a large
-//!   preview, what it customizes, where it comes from, Install / Update /
-//!   Apply). Its footer says which lists were read and when, and holds
-//!   "Refresh", "Install from a file…", "Lists…" (the inline manager,
-//!   `lists_manager.rs`) and Done.
-//! - The installer (`confirm.rs`): what the package is and changes, where
-//!   it comes from, and Cancel · Install only · Install and apply. Opened
-//!   from the gallery it has a back arrow; opened for a file (Settings →
-//!   Appearance's "Install from a file…", a file opened with the app) it
-//!   stands alone, and a package that does not read shows why.
+//! - **Installed** (`installed.rs`): installed themes with their real preview
+//!   pictures, live switching, active theme variant / options / recommended
+//!   look, origin & Remove, Install from a file…, and Link folder… for theme
+//!   development.
+//! - **Get more themes** (`gallery.rs`): community gallery with search,
+//!   filters, previews, detail pane, Install / Update / Apply, and Lists…
+//!   (`lists_manager.rs`).
+//! - **Installer** (`confirm.rs`): package inspection, trust badge, changes
+//!   summary, and Cancel · Install only · Install and apply.
 //!
 //! The work runs off the UI thread (`actions.rs`); installing ends by
 //! reading the lists again and, when asked, applying the theme, through
@@ -23,10 +18,9 @@
 mod actions;
 mod confirm;
 mod gallery;
+mod installed;
 mod lists_manager;
 pub mod words;
-
-pub(crate) use actions::package_path;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -40,9 +34,22 @@ use heronite_themes::lists::Origin;
 use heronite_themes::{PreparedTheme, ThemeError, ThemeInfo};
 
 use super::DialogEvent;
+use crate::icons::Icon;
 use crate::services::themes::ThemeService;
+use crate::theme;
+use crate::ui::controls::tabs;
 use crate::ui::dialog::{dialog, dialog_scrolled_with_back, DialogProps};
 use crate::ui::fields::new_input;
+use crate::ui::icon;
+
+/// Which top-level tab of the Themes modal is shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Tab {
+    /// Installed themes, active theme variant/options, recommended look, file/dev link.
+    Installed,
+    /// Community gallery, search, filters and lists.
+    Community,
+}
 
 /// The filters above the gallery's entries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,12 +91,12 @@ struct Confirm {
     error: Option<ThemeError>,
     /// Installing; `Some(true)`: and applying it after.
     installing: Option<bool>,
-    /// Opened from the gallery: the back arrow returns to it.
-    back: bool,
+    /// Opened from one of the main tabs: the back arrow returns to it.
+    return_to: Option<Tab>,
 }
 
 enum Face {
-    Gallery,
+    Main(Tab),
     Confirm(Box<Confirm>),
 }
 
@@ -115,9 +122,20 @@ pub struct ThemesDialog {
     /// The previews being fetched, and the ones that could not be.
     previews_loading: HashSet<String>,
     previews_failed: HashSet<String>,
+    /// Installed themes' previews & resolved data for the Installed tab.
+    installed_previews: HashMap<String, installed::InstalledPreview>,
+    installed_loading: HashSet<String>,
+    installed_failed: HashSet<String>,
+    /// Decoded preview of the active linked dev folder, keyed by `sha256`.
+    dev_preview: Option<(String, Option<Arc<RenderImage>>, Option<Arc<RenderImage>>)>,
+    /// `sha256` of the linked dev preview currently decoding off the UI thread.
+    dev_preview_loading: Option<String>,
+    /// The installed theme whose Remove asks to be confirmed.
+    confirm_remove: Option<String>,
     /// The lists are read from the network once what was read before shows.
     network_pending: bool,
     scroll: ScrollHandle,
+    installed_scroll: ScrollHandle,
 }
 
 impl EventEmitter<DialogEvent> for ThemesDialog {}
@@ -140,6 +158,14 @@ impl ThemesDialog {
             }
         })
         .detach();
+        // The previews are GPU textures: dropping the last handle does not free
+        // them, so a dialog opened again and again would keep every set.
+        cx.on_release_in(window, |d: &mut Self, window, _| {
+            for img in d.images() {
+                let _ = window.drop_image(img);
+            }
+        })
+        .detach();
         let list_input = new_input(window, cx, "", "https://");
         cx.subscribe_in(&list_input, window, |this: &mut Self, _, ev: &InputEvent, window, cx| {
             if matches!(ev, InputEvent::PressEnter { .. }) {
@@ -149,7 +175,7 @@ impl ThemesDialog {
         .detach();
         Self {
             service,
-            face: Face::Gallery,
+            face: Face::Main(Tab::Installed),
             query,
             filter: Filter::All,
             picked: None,
@@ -162,15 +188,49 @@ impl ThemesDialog {
             previews: HashMap::new(),
             previews_loading: HashSet::new(),
             previews_failed: HashSet::new(),
+            installed_previews: HashMap::new(),
+            installed_loading: HashSet::new(),
+            installed_failed: HashSet::new(),
+            dev_preview: None,
+            dev_preview_loading: None,
+            confirm_remove: None,
             network_pending: false,
             scroll: ScrollHandle::new(),
+            installed_scroll: ScrollHandle::new(),
         }
     }
 
-    /// The gallery: what was read before at once, then the lists from the
+    /// Every decoded preview the dialog holds.
+    fn images(&mut self) -> Vec<Arc<RenderImage>> {
+        let mut out: Vec<Arc<RenderImage>> = self.previews.drain().map(|(_, img)| img).collect();
+        for p in std::mem::take(&mut self.installed_previews).into_values() {
+            out.extend(p.image_dark);
+            out.extend(p.image_light);
+        }
+        if let Some((_, dark, light)) = self.dev_preview.take() {
+            out.extend(dark);
+            out.extend(light);
+        }
+        if let Face::Confirm(c) = &mut self.face {
+            out.extend(c.preview.take());
+        }
+        out
+    }
+
+    /// The Themes modal on the Installed tab (installed themes, variant,
+    /// options, recommended look, file/dev link), also reading cached lists
+    /// so update badges appear right away.
+    pub fn manage(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let this = Self::build(window, cx);
+        this.service.update(cx, |s, cx| s.refresh_lists(false, cx));
+        this
+    }
+
+    /// The gallery tab: what was read before at once, then the lists from the
     /// network; `pick` shows that theme first.
     pub fn gallery(pick: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut this = Self::build(window, cx);
+        this.face = Face::Main(Tab::Community);
         this.picked = pick;
         // A read started now drops the one before it: the copies kept show
         // first, then the network's.
@@ -187,19 +247,27 @@ impl ThemesDialog {
     /// a folder or the `theme.toml` in it).
     pub fn file(path: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut this = Self::build(window, cx);
-        this.open_file(path, false, cx);
+        this.open_file(path, None, cx);
         this
     }
 
-    /// Esc goes back to the gallery from the installer, and closes "Lists…".
+    /// Esc cancels removal confirmation, goes back from the installer, and closes "Lists…".
     pub fn on_escape(&mut self, cx: &mut Context<Self>) -> bool {
         match &self.face {
-            Face::Confirm(c) if c.back && c.installing.is_none() => {
-                self.face = Face::Gallery;
+            Face::Confirm(c) if c.installing.is_none() => {
+                if let Some(tab) = c.return_to {
+                    self.face = Face::Main(tab);
+                    cx.notify();
+                    return true;
+                }
+                false
+            }
+            Face::Main(Tab::Installed) if self.confirm_remove.is_some() => {
+                self.confirm_remove = None;
                 cx.notify();
                 true
             }
-            Face::Gallery if self.lists_open => {
+            Face::Main(Tab::Community) if self.lists_open => {
                 self.lists_open = false;
                 cx.notify();
                 true
@@ -239,6 +307,34 @@ pub(crate) fn render_image(bgra: image::RgbaImage) -> Arc<RenderImage> {
     Arc::new(RenderImage::new(smallvec::smallvec![image::Frame::new(bgra)]))
 }
 
+/// The guide to making a theme, in the repository's docs.
+const THEMES_GUIDE: &str = "https://github.com/RafaelGoulartB/Heronite/blob/main/docs/extension/themes.md";
+
+/// "Make your own theme": a quiet link to the guide, next to the tabs.
+fn make_your_own() -> Stateful<Div> {
+    let ink = theme::text_dim();
+    div()
+        .id("theme-make-your-own")
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(6.))
+        .px(px(8.))
+        .py(px(5.))
+        .rounded(px(8.))
+        .text_size(px(12.5))
+        .text_color(ink)
+        .cursor_pointer()
+        .hover(|s| s.bg(theme::ink_a(0.05)).text_color(theme::text_primary()))
+        .on_click(|_, _, _| crate::ui::open_external(THEMES_GUIDE))
+        .child(icon(Icon::Edit, px(14.), ink))
+        .child(tr!("Make your own theme"))
+        .child(icon(Icon::OpenInNew, px(12.), ink))
+        .tooltip(crate::ui::tooltip(tr!(
+            "A theme is a folder with a theme.toml: colours first, then icons, fonts and layouts if you like. The guide shows how."
+        )))
+}
+
 impl Render for ThemesDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let area = crate::ui::content_size(window);
@@ -248,18 +344,48 @@ impl Render for ThemesDialog {
             entity.update(cx, |_, cx| cx.emit(DialogEvent::Close)).ok();
         };
         match &self.face {
-            Face::Gallery => {
-                let body = self.render_gallery((vh * 0.64).clamp(340., 580.), cx);
-                let footer = self.render_gallery_footer(cx);
+            Face::Main(tab) => {
+                let tab = *tab;
+                let updates = self.service.read(cx).snapshot().updates.len();
+                let community_label =
+                    if updates > 0 { format!("{} ({updates})", tr!("Get more themes")) } else { tr!("Get more themes").to_string() };
+                let switcher = {
+                    let entity = cx.entity().downgrade();
+                    tabs(
+                        "themes-modal-tab",
+                        &[(Tab::Installed, tr!("Installed").to_string()), (Tab::Community, community_label)],
+                        tab,
+                        move |next, _, cx| {
+                            entity
+                                .update(cx, |d, cx| {
+                                    if next == Tab::Community {
+                                        d.open_community(cx);
+                                    } else {
+                                        d.face = Face::Main(Tab::Installed);
+                                        d.lists_open = false;
+                                        cx.notify();
+                                    }
+                                })
+                                .ok();
+                        },
+                    )
+                };
+                let body_h = (vh * 0.62).clamp(340., 580.);
+                let (content, footer): (AnyElement, Div) = match tab {
+                    Tab::Installed => (self.render_installed(body_h, cx).into_any_element(), self.render_installed_footer(cx)),
+                    Tab::Community => (self.render_gallery(body_h, cx).into_any_element(), self.render_gallery_footer(cx)),
+                };
+                let top = div().flex().items_center().gap(px(12.)).child(switcher).child(div().flex_1()).child(make_your_own());
+                let body = div().flex().flex_col().gap(px(14.)).child(top).child(content);
                 dialog(
-                    DialogProps { id: "themes".into(), title: tr!("Get more themes").into(), width: 1060f32.min(vw * 0.96), height: None },
+                    DialogProps { id: "themes".into(), title: tr!("Themes").into(), width: 1060f32.min(vw * 0.96), height: None },
                     body.into_any_element(),
                     Some(footer.into_any_element()),
                     on_close,
                 )
             }
             Face::Confirm(c) => {
-                let back = c.back;
+                let back = c.return_to.is_some();
                 let title = self.confirm_title();
                 let body = self.render_confirm(cx);
                 let footer = self.render_confirm_footer(cx);

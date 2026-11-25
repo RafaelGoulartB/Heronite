@@ -372,8 +372,10 @@ impl CollectionView {
                 let path = std::path::PathBuf::from(&w["extension-file:".len()..]);
                 self.open_sources(crate::dialogs::extensions::SourcesRequest::File(path), window, cx);
             }
+            // The Themes modal on its Installed tab (`themes-installed`), on
             // "Get more themes" (`themes:<id>` picks that entry) and the
             // installer of a package (`theme-file:<path>`).
+            "themes-installed" => self.open_themes(crate::services::themes::ThemesRequest::Manage, window, cx),
             w if w == "themes" || w.starts_with("themes:") => {
                 let pick = w.strip_prefix("themes:").map(str::to_owned);
                 self.open_themes(crate::services::themes::ThemesRequest::Gallery { pick }, window, cx);

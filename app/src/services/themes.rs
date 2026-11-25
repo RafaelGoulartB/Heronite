@@ -1,4 +1,4 @@
-//! Desktop themes (Settings → Appearance → Themes): the theme in use, its
+//! Desktop themes (☰ → Themes): the theme in use, its
 //! variant and options, the installed themes, the lists of themes and a
 //! theme folder being worked on (`--theme-dev <dir>`).
 //!
@@ -15,8 +15,8 @@
 //! The texts of [`ThemeEvent::Notice`] and [`ThemeService::crash_notice`]
 //! are English: whoever shows them translates them.
 
-// The dialog and Settings → Appearance → Themes use most of this.
-#![allow(dead_code, reason = "the API of the themes dialog and Settings → Appearance → Themes")]
+// The themes dialog (☰ → Themes) uses most of this.
+#![allow(dead_code, reason = "the API of the themes dialog")]
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -52,6 +52,8 @@ const DEV_POLL: Duration = Duration::from_secs(1);
 /// What the themes dialog opens on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ThemesRequest {
+    /// Installed themes, variants, options and recommended look.
+    Manage,
     /// The gallery, on the theme `pick` (an id) when given.
     Gallery { pick: Option<String> },
     /// A package or folder to install (a file opened with the app, dropped).
@@ -327,6 +329,9 @@ impl ThemeService {
             self.link_dev(dir, cx);
             return;
         }
+        // Read cached theme lists off disk so ☰ → Themes can show update dots
+        // right away without waiting for the modal to open.
+        self.refresh_lists(false, cx);
         let Some(id) = self.prefs.active_theme.clone() else { return };
         match load_installed(&self.data_paths, &id, &self.prefs.options_of(&id)) {
             Ok((pkg, resolved)) => {
@@ -796,6 +801,13 @@ impl ThemeService {
     /// Asks for the themes dialog.
     pub fn request_dialog(&mut self, req: ThemesRequest, cx: &mut Context<Self>) {
         cx.emit(ThemeEvent::OpenDialog(req));
+    }
+
+    /// Announces an appearance change made from the themes dialog (e.g.
+    /// applying a theme's recommended look) so the Collection redraws.
+    pub fn notify_changed(&mut self, cx: &mut Context<Self>) {
+        cx.emit(ThemeEvent::Changed);
+        cx.notify();
     }
 
     /// `pkg` resolved for what is saved for it, for a preview drawn with

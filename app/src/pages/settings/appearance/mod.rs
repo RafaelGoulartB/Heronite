@@ -1,9 +1,6 @@
-//! Settings → Appearance: desktop themes, profiles, colour, reading, the
+//! Settings → Appearance: profiles, colour, reading, the
 //! two backgrounds, covers, motion and layout.
 //!
-//! - Desktop themes (`community.rs`): the themes installed and the one in
-//!   use, its variant and options, and the gallery of more
-//!   (`services::themes`, `dialogs::themes`).
 //! - Profiles (`profiles.rs`): built-in and saved looks, export / import.
 //! - Colour, zoom, reading, the cover options, the background picture,
 //!   motion and layout (`look.rs`): `appearance.json`, applied at once (zoom:
@@ -31,11 +28,10 @@ use heronite_data::settings::{self, CoverAspect, EffectiveSettings, PartialBackg
 use heronite_i18n::{n_, tr};
 use heronite_images::{ImageRef, Opts};
 
-mod community;
 mod custom;
 mod look;
 mod profiles;
-mod scheme;
+pub(crate) mod scheme;
 
 pub(super) use look::set_look;
 
@@ -112,8 +108,6 @@ pub struct State {
     accent_picker_open: bool,
     /// The interface scale under the pointer while its slider is dragged, %.
     scale_drag: Option<f32>,
-    /// Desktop themes: their pictures, and the service followed.
-    community: community::Community,
 }
 
 const ASPECTS: [(CoverAspect, &str); 6] = [
@@ -227,7 +221,6 @@ impl State {
             accent_picker: look::new_accent_picker(window, cx),
             accent_picker_open: false,
             scale_drag: None,
-            community: community::Community::new(cx),
         };
         this.preview_task = None;
         follow_file(ctx, window, cx);
@@ -641,7 +634,6 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
         .into_iter()
         .chain(cover_rows),
     );
-    let community = community::group(d, cx);
     let categories = look::categories_group(d, window.scale_factor(), cx);
     let profiles = profiles::profiles_group(d, cx);
     let colour = look::colour_group(d, cx);
@@ -664,8 +656,6 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
     div()
         .flex()
         .flex_col()
-        .child(caption(tr!("Desktop themes")))
-        .child(community)
         .child(caption(tr!("Profiles")))
         .child(profiles)
         .child(caption(tr!("Colour")))

@@ -167,7 +167,7 @@ fn package(c: &Confirm, info: &ThemeInfo) -> Div {
             .border_1()
             .border_color(theme::ink_a(0.1))
             .bg(theme::ink_a(0.05))
-            .child(gpui_kit::img(ImageSource::Render(img)).absolute().inset_0().size_full().object_fit(ObjectFit::Cover))
+            .child(gpui_kit::img(ImageSource::Render(img)).absolute().inset_0().size_full().rounded(px(14.)).object_fit(ObjectFit::Cover))
     });
     div()
         .flex()
@@ -252,7 +252,8 @@ impl ThemesDialog {
 
     pub(super) fn render_confirm_footer(&self, cx: &mut Context<Self>) -> Div {
         let Face::Confirm(c) = &self.face else { return div() };
-        let back = c.back;
+        let return_to = c.return_to;
+        let back = return_to.is_some();
         let cancel = button("theme-cancel", ButtonKind::Glass, if c.info.is_some() { tr!("Cancel") } else { tr!("Close") }).on_click(
             cx.listener(move |this, _, _, cx| {
                 if back {
@@ -295,7 +296,7 @@ impl ThemesDialog {
                 row.when(again, |r| {
                     r.child(
                         button("theme-other-file", ButtonKind::Ghost, tr!("Choose another file\u{2026}"))
-                            .on_click(cx.listener(move |this, _, window, cx| this.pick_file(back, window, cx))),
+                            .on_click(cx.listener(move |this, _, window, cx| this.pick_file(return_to, window, cx))),
                     )
                 })
                 .child(cancel)

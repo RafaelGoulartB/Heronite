@@ -34,7 +34,7 @@
 mod about;
 mod achievements;
 mod advanced;
-mod appearance;
+pub(crate) mod appearance;
 mod backup;
 mod cloud;
 mod console;

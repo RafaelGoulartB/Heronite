@@ -330,6 +330,11 @@ impl CollectionView {
                     // Steam has no login of its own here.
                     n => tr!("{n} of {total} signed in", n, total = Store::ALL.len() + 1 + Client::ALL.len()),
                 };
+                let themes_svc = crate::services::themes(cx);
+                let themes_svc = themes_svc.read(cx);
+                let theme_updates = themes_svc.snapshot().updates.len();
+                let theme_label = themes_svc.active_resolved().map_or_else(|| "Heronite".to_string(), |t| t.name.clone());
+                let themes_trailing = Trailing::Meta(theme_label, theme_updates > 0);
                 let mut refresh = this.nav_refresh_button(cx);
                 let mut trailing = |page: Page| match page {
                     Page::Collection => match refresh.take() {
@@ -422,6 +427,12 @@ impl CollectionView {
                         nav_row("nav-console".into(), Icon::Tv, tr!("Console mode"), Trailing::None, false)
                             .on_click(cx.listener(|this, _, window, cx| this.set_console(true, window, cx))),
                     )
+                    .child(nav_row("nav-themes".into(), Icon::Palette, tr!("Themes"), themes_trailing, false).on_click(cx.listener(
+                        |this, _, window, cx| {
+                            this.open_menu = None;
+                            this.open_themes(crate::services::themes::ThemesRequest::Manage, window, cx);
+                        },
+                    )))
                     .child(menu_separator())
                     .child(
                         nav_row(

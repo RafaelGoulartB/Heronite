@@ -11,7 +11,7 @@ use heronite_i18n::tr;
 use heronite_themes::package::{self, MANIFEST};
 use heronite_themes::{store, BaseScheme, InstallOutcome, ThemeError, ThemeInfo, ThemePackage};
 
-use super::{decode_preview, render_image, words, Confirm, Extras, Face, Package, ThemesDialog};
+use super::{decode_preview, render_image, words, Confirm, Extras, Face, Package, Tab, ThemesDialog};
 use crate::services::themes::ThemeOffer;
 use crate::ui::fields::choose_path;
 
@@ -49,7 +49,7 @@ type Read = (ThemeInfo, Extras, Option<image::RgbaImage>);
 
 impl ThemesDialog {
     /// The installer of `path`, reading it off the UI thread.
-    pub(super) fn open_file(&mut self, path: PathBuf, back: bool, cx: &mut Context<Self>) {
+    pub(super) fn open_file(&mut self, path: PathBuf, return_to: Option<Tab>, cx: &mut Context<Self>) {
         let path = package_path(&path);
         self.face = Face::Confirm(Box::new(Confirm {
             from: Package::File(path.clone()),
@@ -58,7 +58,7 @@ impl ThemesDialog {
             preview: None,
             error: None,
             installing: None,
-            back,
+            return_to,
         }));
         let data = self.service.read(cx).data_paths().clone();
         cx.spawn(async move |this, cx| {
@@ -88,14 +88,14 @@ impl ThemesDialog {
     }
 
     /// "Install from a file…": the file chooser, then the installer.
-    pub(super) fn pick_file(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn pick_file(&mut self, return_to: Option<Tab>, window: &mut Window, cx: &mut Context<Self>) {
         choose_path(
             window,
             cx,
             false,
             tr!("Choose a theme: its .heronite-theme file, or the theme.toml in its folder"),
             move |d: &mut Self, p, _, cx| {
-                d.open_file(PathBuf::from(p), back, cx);
+                d.open_file(PathBuf::from(p), return_to, cx);
             },
         );
     }
@@ -132,7 +132,7 @@ impl ThemesDialog {
                             preview: preview.map(render_image),
                             error: None,
                             installing: None,
-                            back: true,
+                            return_to: Some(Tab::Community),
                         }));
                     }
                     Err(e) => d.entry_error = Some((id, e)),
@@ -158,7 +158,7 @@ impl ThemesDialog {
         }
         c.installing = Some(apply);
         c.error = None;
-        let back = c.back;
+        let return_to = c.return_to;
         let id = info.id.clone();
         let apply = apply || in_use.as_deref() == Some(id.as_str());
         let (data, lists) = {
@@ -186,9 +186,9 @@ impl ThemesDialog {
                             }
                             s.refresh_lists(false, cx);
                         });
-                        if back && !apply {
+                        if let Some(tab) = return_to.filter(|_| !apply) {
                             d.picked = Some(id);
-                            d.face = Face::Gallery;
+                            d.face = Face::Main(tab);
                         } else {
                             d.close(cx);
                         }
