@@ -333,8 +333,14 @@ pub fn derived_token(id: TokenId, s: &ResolvedScheme) -> Rgba8 {
         T::PageTitle => s.text,
         T::DrawerFade => s.page.with_alpha(0.94),
         T::ArtButtonFill => Rgba8::BLACK.with_alpha(0.45),
+        // Round buttons and the status pill: dark glass by night; by day a
+        // faint wash of the scheme's ink, which shows on the page and on a
+        // `$lift` tile alike, with the scheme's text on it.
+        T::RoundFill if s.is_light() => ink(0.08),
         T::RoundFill => Rgba8::BLACK.with_alpha(0.4),
+        T::RoundFillHover if s.is_light() => ink(0.14),
         T::RoundFillHover => Rgba8::BLACK.with_alpha(0.6),
+        T::RoundIcon if s.is_light() => s.text,
         T::RoundIcon => Rgba8::WHITE,
         T::OpaqueCard => s.panel,
         T::ToggleOff => ink(0.2),
@@ -647,5 +653,20 @@ accent = "#ff2e97"
         assert_eq!(r.glass.border_alpha, 0.12);
         assert!(r.layouts.get(LayoutTarget::Card).is_none());
         assert_eq!(r.scheme_or_base(BaseScheme::Light).scheme, BaseScheme::Light);
+    }
+
+    #[test]
+    fn round_buttons_follow_the_scheme() {
+        let pkg =
+            crate::package::read(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../extensions/themes/bento"))).unwrap();
+        let r = resolve(&pkg, &heronite_data::appearance::ThemeOptionsState::default(), None);
+        let (dark, light) = (r.dark.as_ref().unwrap(), r.light.as_ref().unwrap());
+        assert_eq!(dark.token(TokenId::RoundIcon), Rgba8::WHITE);
+        assert_eq!(dark.token(TokenId::RoundFill), Rgba8::BLACK.with_alpha(0.4));
+        // By day: the scheme's text on a faint wash of its ink, which shows
+        // on a `$lift` tile too (not the tile's own colour).
+        assert_eq!(light.token(TokenId::RoundIcon), light.text);
+        assert_eq!(light.token(TokenId::RoundFill), light.ink.with_alpha(0.08));
+        assert_ne!(light.token(TokenId::RoundFill).with_alpha(1.0), light.lift);
     }
 }
