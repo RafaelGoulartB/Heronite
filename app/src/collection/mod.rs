@@ -942,17 +942,13 @@ impl CollectionView {
             FocusCoverSize::Medium => base,
             FocusCoverSize::Large => base.saturating_sub(1).max(1),
         };
-        self.card_w = if cols == base && (widen - 1.).abs() < 0.01 {
-            theme::CARD_W
-        } else {
-            ((room - m.gap_x * (cols - 1) as f32) / cols as f32).floor().max(40.)
-        };
+        self.card_w = ((room - m.gap_x * (cols - 1) as f32) / cols as f32).floor().max(40.);
         (w, cols)
     }
 
     /// The list and the Focus page side by side, with the list's edge to drag.
     fn render_split_body(&mut self, list_w: f32, vw: f32, vh: f32, scale: f32, cx: &mut Context<Self>) -> AnyElement {
-        let list_column = self.render_list_column(list_w, cx);
+        let list_column = self.render_list_column(list_w, list_view::ListSurface::Default, cx);
         let focus_panel = self.render_focus_page(vw - list_w, vw, vh, scale, cx);
         let edge = self.resize_handle(resize::Panel::List, vw, cx);
         div()
@@ -998,7 +994,12 @@ impl CollectionView {
                     Some(self.render_header(header_w, window, cx).w_full().into_any_element())
                 }
                 "library.panel" => {
-                    Some(div().flex().flex_1().min_h_0().min_w_0().child(self.render_list_column(list_w, cx)).into_any_element())
+                    let surface = if sh.slots.get("library.panel").is_some_and(|s| s.in_glass) {
+                        list_view::ListSurface::ThemedGlass
+                    } else {
+                        list_view::ListSurface::ThemedSolid
+                    };
+                    Some(div().flex().flex_1().min_h_0().min_w_0().child(self.render_list_column(list_w, surface, cx)).into_any_element())
                 }
                 "focus.panel" => {
                     let page = self.render_focus_page(w, vw, vh, scale, cx);

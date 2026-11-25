@@ -11,15 +11,34 @@ pub use description::html_image_size;
 pub(in crate::collection) use panels::{format_hours as hltb_hours, hltb_marker, hltb_note_text, HLTB_COLOURS};
 pub(super) use panels::{RELATED_COVER_H, RELATED_COVER_W};
 
+use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
+
+thread_local! {
+    /// Set while building a Focus/drawer widget whose `<widget>` node in a
+    /// desktop theme already provides its own card surface (`bg`/`border`/`padding`),
+    /// so [`panel`] renders bare instead of nesting a card inside a card.
+    static BARE_PANELS: Cell<bool> = const { Cell::new(false) };
+}
+
+pub(in crate::collection) fn with_bare_panels<T>(bare: bool, f: impl FnOnce() -> T) -> T {
+    let prev = BARE_PANELS.replace(bare);
+    let out = f();
+    BARE_PANELS.set(prev);
+    out
+}
+
+pub(in crate::collection) fn bare_panels() -> bool {
+    BARE_PANELS.with(Cell::get)
+}
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::appearance::Section;
 
 use self::description::render_html;
-use self::panels::{details_panel, details_value_width, hltb_missing_panel, hltb_panel, related_panel};
+use self::panels::{details_panel, hltb_missing_panel, hltb_panel, related_panel};
 use super::vm::{DetailRow, FocusVm};
 use crate::icons::Icon;
 use crate::theme;
@@ -242,7 +261,7 @@ pub(super) fn small_tabs(
     active: usize,
     on_pick: Rc<dyn Fn(usize, &mut Window, &mut App)>,
 ) -> Div {
-    let mut bar = div().flex().flex_none().items_center().gap(px(2.)).p(px(2.)).rounded_full().bg(theme::seg_track());
+    let mut bar = div().flex().flex_wrap().max_w_full().items_center().gap(px(2.)).p(px(2.)).rounded(px(12.)).bg(theme::seg_track());
     for (i, label) in labels.iter().enumerate() {
         let on = i == active;
         let pick = on_pick.clone();
@@ -251,7 +270,7 @@ pub(super) fn small_tabs(
                 .id(SharedString::from(format!("{id}-{i}")))
                 .px(px(10.))
                 .py(px(2.))
-                .rounded_full()
+                .rounded(px(10.))
                 .cursor_pointer()
                 .text_size(px(12.))
                 .text_color(if on { theme::text_bright() } else { Hsla::from(theme::seg_text()) })
@@ -265,13 +284,22 @@ pub(super) fn small_tabs(
 }
 
 /// A section surface. Dense enough that its secondary text (labels at .52)
-/// keeps a 4.5:1 contrast over bright Collection art.
+/// keeps a 4.5:1 contrast over bright Collection art. Renders bare when a
+/// desktop theme's `<widget>` already supplies the surrounding card chrome.
 pub fn panel(facts: bool) -> Div {
-    let d = div().flex().flex_col().border_1();
+    if bare_panels() {
+        return div().flex().flex_col().min_w_0();
+    }
+    let d = div().flex().flex_col().min_w_0().overflow_hidden().border_1();
     if facts {
-        d.pt(px(10.4)).px(px(16.)).pb(px(12.8)).rounded(px(12.)).bg(theme::focus_card_fill(true)).border_color(theme::ink_a(0.1))
+        d.pt(px(10.4))
+            .px(px(16.))
+            .pb(px(12.8))
+            .rounded(px(theme::radius(12.)))
+            .bg(theme::focus_card_fill(true))
+            .border_color(theme::ink_a(0.1))
     } else {
-        d.py(px(15.2)).px(px(16.8)).rounded(px(10.)).bg(theme::focus_card_fill(false)).border_color(theme::ink_a(0.07))
+        d.py(px(15.2)).px(px(16.8)).rounded(px(theme::radius(10.))).bg(theme::focus_card_fill(false)).border_color(theme::ink_a(0.07))
     }
 }
 
@@ -315,7 +343,7 @@ pub(super) fn focus_panel(props: FocusProps, actions: FocusActions) -> AnyElemen
     let details = details_panel(
         &rows,
         &active_facets,
-        details_value_width(details_w),
+        details_w,
         &details_ui.open,
         &details_ui.measure,
         actions.on_facet,
@@ -432,7 +460,7 @@ pub(super) fn stacked_details(props: StackedProps, actions: FocusActions) -> Div
     let details = details_panel(
         &rows,
         &active_facets,
-        details_value_width(width),
+        width,
         &details_ui.open,
         &details_ui.measure,
         actions.on_facet,
@@ -483,31 +511,40 @@ pub(super) struct ThemeParts {
 /// layout: each one only when `wanted` (the layout places it) and shown
 /// (Settings → Appearance → sections; How Long To Beat stays, as in the
 /// app's own layout).
-pub(super) fn theme_parts(p: PartsProps<'_>, actions: FocusActions, wanted: impl Fn(&str) -> bool) -> ThemeParts {
+pub(super) fn theme_parts(
+    p: PartsProps<'_>,
+    actions: FocusActions,
+    wanted: impl Fn(&str) -> bool,
+    bare: impl Fn(&str) -> bool,
+) -> ThemeParts {
     let look = theme::appearance().sections;
     let vm = p.vm;
     let overview = (wanted("game.overview") && look.shown(Section::Overview))
-        .then(|| self::overview(vm, &p.html_images, p.overview_w).into_any_element());
+        .then(|| with_bare_panels(bare("game.overview"), || self::overview(vm, &p.html_images, p.overview_w).into_any_element()));
     let details = (wanted("game.details") && look.shown(Section::Details)).then(|| {
-        let rows = shown_rows(&vm.details, &p.details_ui.hidden);
-        let panel = details_panel(
-            &rows,
-            &p.active_facets,
-            details_value_width(p.details_w),
-            &p.details_ui.open,
-            &p.details_ui.measure,
-            actions.on_facet.clone(),
-            actions.on_open_folder.clone(),
-            actions.on_expand_detail.clone(),
-        );
-        details_section(panel, p.details_ui.titles, &actions.on_title).into_any_element()
+        with_bare_panels(bare("game.details"), || {
+            let rows = shown_rows(&vm.details, &p.details_ui.hidden);
+            let panel = details_panel(
+                &rows,
+                &p.active_facets,
+                p.details_w,
+                &p.details_ui.open,
+                &p.details_ui.measure,
+                actions.on_facet.clone(),
+                actions.on_open_folder.clone(),
+                actions.on_expand_detail.clone(),
+            );
+            details_section(panel, p.details_ui.titles, &actions.on_title).into_any_element()
+        })
     });
     let hltb = wanted("game.hltb")
-        .then(|| hltb_section(vm, p.details_ui.titles, &actions.on_hltb, &actions.on_title))
+        .then(|| with_bare_panels(bare("game.hltb"), || hltb_section(vm, p.details_ui.titles, &actions.on_hltb, &actions.on_title)))
         .flatten()
         .map(IntoElement::into_any_element);
     let related = (wanted("game.related") && look.shown(Section::Related) && !vm.related.is_empty()).then(|| {
-        related_panel(&vm.related, p.related_ui, &p.cover_for, actions.on_select.clone(), actions.on_related.clone()).into_any_element()
+        with_bare_panels(bare("game.related"), || {
+            related_panel(&vm.related, p.related_ui, &p.cover_for, actions.on_select.clone(), actions.on_related.clone()).into_any_element()
+        })
     });
     ThemeParts { overview, details, hltb, related }
 }

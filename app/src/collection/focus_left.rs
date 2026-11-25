@@ -310,7 +310,10 @@ impl CollectionView {
                 .border_color(theme::accent_wash_border())
                 .cursor_pointer()
                 .hover(|s| s.bg(theme::accent_tint()))
-                .on_click(cx.listener(|this, _, _, cx| this.set_journal_view(true, cx)))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.focus_tab_for_widget("game.timeline");
+                    this.set_journal_view(true, cx);
+                }))
                 .child(caption)
                 .child(
                     div()
@@ -434,7 +437,7 @@ impl CollectionView {
                 None => row.into_any_element(),
             });
         }
-        let mut card = panel(true).pt(px(6.)).pb(px(6.));
+        let mut card = panel(true).when(!super::focus::bare_panels(), |d| d.pt(px(6.)).pb(px(6.)));
         let n = rows.len();
         for (i, r) in rows.into_iter().enumerate() {
             card = card.child(div().when(i + 1 < n, |d| d.border_b_1().border_color(theme::ink_a(0.08))).child(r));

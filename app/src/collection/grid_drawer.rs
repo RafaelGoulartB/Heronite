@@ -11,9 +11,9 @@ use heronite_images::Variant;
 use heronite_themes::layout::{LayoutTarget, LayoutTree};
 
 use super::grid::DRAWER_INSET;
-use super::render_focus::{page_scrollbar, stepped, GameWidgets, HERO_H};
+use super::render_focus::{stepped, GameWidgets, HERO_H};
 use super::resize::Panel;
-use super::theme_layout::{collect, measure, Drawn, Renderer};
+use super::theme_layout::{collect_with, measure_with, Drawn, Renderer};
 use super::vm::FocusVm;
 use super::{focus, whole_cover, CollectionView};
 use crate::theme;
@@ -28,7 +28,7 @@ const COVER_OVERLAP: f32 = 96.;
 impl CollectionView {
     /// The grid across the body, with the drawer over its right side.
     pub(super) fn render_grid_body(&mut self, grid_w: f32, vw: f32, vh: f32, scale: f32, cx: &mut Context<Self>) -> AnyElement {
-        let list = self.render_list_column(grid_w, cx);
+        let list = self.render_list_column(grid_w, super::list_view::ListSurface::Default, cx);
         let (drawer, edge) = if self.drawer_open() {
             let drawer = self.render_grid_drawer(self.panel_width(Panel::Drawer, vw), vw, vh, scale, cx);
             (drawer, Some(self.resize_handle(Panel::Drawer, vw, cx)))
@@ -95,8 +95,9 @@ impl CollectionView {
         ctx.game_favourite = vm.favourite;
         ctx.game_has_hero = self.theme_has_hero(&vm.key, stepped(width), HERO_H, scale);
         let root = tree.evaluate(&ctx);
-        let contents = collect(&root, LayoutTarget::Drawer, &self.theme_tabs);
-        let slots = measure(&root, width, LayoutTarget::Drawer, &self.theme_tabs);
+        let avail = self.available_game_widgets(vm, cx);
+        let contents = collect_with(&root, LayoutTarget::Drawer, &self.theme_tabs, Some(&avail));
+        let slots = measure_with(&root, width, LayoutTarget::Drawer, &self.theme_tabs, Some(&avail));
         let images = self.theme_game_images(drawn, vm, &contents, width, vh, scale);
         let widgets =
             self.theme_game_widgets(GameWidgets { vm, contents: &contents, slots: &slots, width, vw, vh, scale, hero_h, logo: None }, cx);
@@ -110,16 +111,9 @@ impl CollectionView {
         r.images = images;
         r.cover_aspect = self.cover_aspect;
         r.id_prefix = "drawer".into();
+        r.available_widgets = Some(avail);
         let el = r.render(&root);
-        div()
-            .relative()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h_0()
-            .child(el)
-            .children(page_scrollbar("grid-drawer-scrollbar", &scroll, on_scroll))
-            .into_any_element()
+        div().relative().flex().flex_col().flex_1().min_h_0().child(el).into_any_element()
     }
 
     /// The app's own drawer: the art and the title, then everything in one

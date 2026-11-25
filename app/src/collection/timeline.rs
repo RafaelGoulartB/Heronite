@@ -190,21 +190,31 @@ impl CollectionView {
             }
         };
         let switch = (!no_timeline).then(|| self.view_switch(journal, cx));
-        h3(if journal { tr!("Journal") } else { tr!("Timeline") }).flex().justify_between().items_center().gap(px(12.)).child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(12.))
-                .font_family(theme::font_body())
-                .text_size(px(12.5))
-                .font_weight(theme::W_REGULAR)
-                .text_color(theme::ink_a(0.52))
-                // The bars sit after the text, next to the switch, so a
-                // hovered day's (wider or narrower) text never moves them.
-                .child(meta)
-                .children(spark)
-                .children(switch),
-        )
+        h3(if journal { tr!("Journal") } else { tr!("Timeline") })
+            .flex()
+            .flex_wrap()
+            .justify_between()
+            .items_center()
+            .gap_x(px(12.))
+            .gap_y(px(6.))
+            .min_w_0()
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .min_w_0()
+                    .gap(px(10.))
+                    .font_family(theme::font_body())
+                    .text_size(px(12.5))
+                    .font_weight(theme::W_REGULAR)
+                    .text_color(theme::ink_a(0.52))
+                    // The bars sit after the text, next to the switch, so a
+                    // hovered day's (wider or narrower) text never moves them.
+                    .child(meta)
+                    .children(spark)
+                    .children(switch),
+            )
     }
 
     /// One bar per day of the last [`SPARK_DAYS`], as tall as the time played

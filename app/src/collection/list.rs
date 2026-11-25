@@ -77,5 +77,49 @@ pub(super) fn stuck_scrim_rows() -> Div {
     )
 }
 
+/// [`stuck_scrim`] over a desktop theme's solid library panel: covers the
+/// header cleanly in the panel's own colour so scrolling covers never bleed
+/// through the group title.
+pub(super) fn stuck_scrim_themed() -> Div {
+    let solid: Hsla = theme::background().into();
+    let clear = Hsla { a: 0., ..solid };
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .right_0()
+        .bottom(px(-10.))
+        .flex()
+        .flex_col()
+        .child(div().flex_1().bg(solid).border_b_1().border_color(theme::ink_a(0.08)))
+        .child(div().h(px(10.)).flex_none().bg(linear_gradient(
+            180.,
+            linear_color_stop(Hsla { a: 0.55, ..solid }, 0.),
+            linear_color_stop(clear, 1.),
+        )))
+}
+
+/// [`stuck_scrim`] over a desktop theme's frosted `<glass>` library rail:
+/// keeps the glass tint translucent instead of stamping an opaque `$panel` band.
+pub(super) fn stuck_scrim_glass() -> Div {
+    let tint: Hsla = theme::glass_fill();
+    let top = Hsla { a: (tint.a + 0.14).min(0.92), ..tint };
+    let clear = Hsla { a: 0., ..tint };
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .right_0()
+        .bottom(px(-10.))
+        .flex()
+        .flex_col()
+        .child(div().flex_1().bg(top).border_b_1().border_color(theme::ink_a(0.08)))
+        .child(div().h(px(10.)).flex_none().bg(linear_gradient(
+            180.,
+            linear_color_stop(Hsla { a: top.a * 0.6, ..tint }, 0.),
+            linear_color_stop(clear, 1.),
+        )))
+}
+
 /// Height of one group header row (padding + line).
 pub(super) const GROUP_HEADER_H: f32 = 6.4 * 2. + 15.6;

@@ -24,6 +24,17 @@ pub(super) const ROW_INSET: f32 = 4.;
 type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 type OnHover = Box<dyn Fn(&bool, &mut Window, &mut App)>;
 
+/// Backdrop style of the list column.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ListSurface {
+    /// Built-in Focus / Grid list column (paints the default stage gradient in Focus).
+    Default,
+    /// Placed inside a desktop theme's opaque `<panel>` (`library.panel`).
+    ThemedSolid,
+    /// Placed inside a desktop theme's translucent `<glass>` (`library.panel`).
+    ThemedGlass,
+}
+
 impl CollectionView {
     pub(super) fn list_column_width(viewport_w: f32) -> (f32, usize) {
         if viewport_w <= 780. {
@@ -158,7 +169,7 @@ impl CollectionView {
                     whole_cover::on().then(|| whole_cover::Shelf::of(arts.iter().map(|a| a.0.as_ref()), self.card_w, self.cover_h()));
                 // The desktop theme's card plan, cached per (theme, width, flags).
                 let vw = f32::from(crate::ui::content_size(window).width);
-                let has_theme_card = self.theme_card_cache.sync(self.card_w, vw, self.ui.grid_view);
+                let has_theme_card = self.theme_card_cache.sync(self.card_w, vw, self.ui.grid_view, card_look().radius);
                 for (c, (cover, no_art)) in cards.into_iter().zip(arts) {
                     let cover_box = shelf.map_or((self.card_w, self.cover_h()), |s| s.cover_box(cover.as_ref()));
                     row = row.child(self.render_card(c, cover, no_art, cover_box, scale, has_theme_card.then_some(vw), cx));
@@ -368,7 +379,8 @@ impl CollectionView {
 
     /// The list column: rows, smooth-wheel layer, pinned group header and
     /// scrollbar.
-    pub(super) fn render_list_column(&mut self, list_w: f32, cx: &mut Context<Self>) -> Div {
+    pub(super) fn render_list_column(&mut self, list_w: f32, surface: ListSurface, cx: &mut Context<Self>) -> Div {
+        let themed = surface != ListSurface::Default;
         // The list's padding lives inside each row: GPUI clips list content to
         // the list bounds, and the selection ring sits 2px outside the cover.
         let list_el = div().size_full().child(list(self.list_state.clone(), cx.processor(Self::render_item)).size_full());
@@ -412,19 +424,27 @@ impl CollectionView {
                 .right_0()
                 .pl(px(m.pad_l))
                 .pr(px(m.pad_r))
-                .child(if rows { list::stuck_scrim_rows() } else { list::stuck_scrim(grid) })
+                .child(if surface == ListSurface::ThemedGlass && !grid {
+                    list::stuck_scrim_glass()
+                } else if surface == ListSurface::ThemedSolid && !grid {
+                    list::stuck_scrim_themed()
+                } else if rows {
+                    list::stuck_scrim_rows()
+                } else {
+                    list::stuck_scrim(grid)
+                })
                 .child(list::group_header(&self.groups[g], pick))
         });
         div()
             .relative()
-            .w(px(list_w))
+            .when(themed, |d| d.flex_1().min_w_0().w_full())
+            .when(!themed, |d| d.w(px(list_w)).flex_none())
             .h_full()
-            .flex_none()
             // A pinned header pushed up by the next one stays in the column
             // (the list already clips its rows here).
             .overflow_hidden()
-            // The grid sits on the stage's own scrims.
-            .when(!grid, |d| {
+            // The grid sits on the stage's own scrims; a themed library panel paints its own.
+            .when(!grid && !themed, |d| {
                 d.bg(linear_gradient(
                     90.,
                     linear_color_stop(theme::stage_ink_a(0.28), 0.),

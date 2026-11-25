@@ -279,14 +279,25 @@ pub fn card(
 /// The cover's picture, `r` round: fading in once loaded, the title when
 /// the game has no art at all, a soft pulse while it loads.
 fn cover_picture(vm: &CardVm, cover: Option<ImageSource>, no_art: bool, grey: bool, r: f32) -> AnyElement {
+    cover_picture_corners(vm, cover, no_art, grey, r, false)
+}
+
+fn cover_picture_corners(vm: &CardVm, cover: Option<ImageSource>, no_art: bool, grey: bool, r: f32, top_only: bool) -> AnyElement {
     match cover {
         Some(src) => {
             // GPUI does not clip images to a parent's rounded corners: round the image itself.
-            let el = img(src).size_full().rounded(px(r)).object_fit(ObjectFit::Cover).grayscale(grey);
+            let el = img(src)
+                .size_full()
+                .when(top_only, |i| i.rounded_t(px(r)))
+                .when(!top_only, |i| i.rounded(px(r)))
+                .object_fit(ObjectFit::Cover)
+                .grayscale(grey);
             if theme::fades() {
                 el.with_animation(
                     ElementId::Name(format!("cover-in-{}", vm.key).into()),
-                    Animation::new(Duration::from_millis(500)),
+                    // Capped: a theme switch or a scroll fades a whole screen of
+                    // covers at once, and every frame redraws the window.
+                    Animation::new(Duration::from_millis(500)).with_max_fps(60.),
                     |el, t| el.opacity(t),
                 )
                 .into_any_element()
@@ -382,22 +393,34 @@ pub(super) fn theme_card(
         let el: Option<AnyElement> = match id.as_str() {
             "card.cover" => {
                 let cw = slots.get(id).map_or(s.width, |sl| sl.w);
-                // Round only a cover that reaches the card's sides.
-                let cr = if (cw - s.width).abs() < 0.5 { r } else { 0. };
+                let (cr, top_only) = plan.cover_corners;
+                // "Cover fit" → "Whole cover": the picture's own box (the
+                // shelf's, `whole_cover.rs`), centred in the cover's place
+                // at the layout's width; else the place itself.
+                let k = if s.width > 0. { cw / s.width } else { 1. };
+                let (bw, bh) = (s.cover_box.0 * k, s.cover_box.1 * k);
+                let whole = (bw - cw).abs() > 0.5 || (bh - cw * aspect).abs() > 0.5;
+                let picture = cover_picture_corners(vm, cover.take().flatten(), s.no_art, grey, cr, top_only && !whole);
                 Some(
                     div()
                         .relative()
                         .flex_none()
                         .w_full()
                         .h(px(cw * aspect))
-                        .bg(theme::ink_a(0.03))
-                        .child(div().size_full().when(vm.hidden && !s.hovered, |d| d.opacity(0.62)).child(cover_picture(
-                            vm,
-                            cover.take().flatten(),
-                            s.no_art,
-                            grey,
-                            cr,
-                        )))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .when(!whole, |d| d.bg(theme::ink_a(0.03)))
+                        .when(cr > 0. && top_only, |d| d.rounded_t(px(cr)))
+                        .when(cr > 0. && !top_only, |d| d.rounded(px(cr)))
+                        .child(
+                            div()
+                                .flex_none()
+                                .when(whole, |d| d.w(px(bw)).h(px(bh)))
+                                .when(!whole, |d| d.size_full())
+                                .when(vm.hidden && !s.hovered, |d| d.opacity(0.62))
+                                .child(picture),
+                        )
                         .when(glow, |d| d.child(div().absolute().inset_0().bg(theme::white_a(0.07))))
                         .when(vm.hidden || vm.family.is_some(), |d| d.child(top_badges(vm.hidden, false, vm.family.is_some())))
                         .children(s.pick.map(tick_circle))
@@ -424,18 +447,27 @@ pub(super) fn theme_card(
                 let over = slots.get(id).is_some_and(|sl| sl.placed);
                 caption_line(vm).w_full().min_w_0().when(over, |d| d.text_color(theme::white_a(0.8))).into_any_element()
             }),
-            "card.play_overlay" => show_bar_now(&s).then(|| on_play.take()).flatten().map(|on_play| {
-                let ic = if vm.playing {
-                    Icon::StopCircle
+            "card.play_overlay" => (s.pick.is_none() && s.hovered).then(|| on_play.take()).flatten().map(|on_play| {
+                let (bg, fg, ic, sz, nudge_l): (Hsla, Hsla, Icon, f32, f32) = if vm.playing {
+                    let danger = theme::danger();
+                    let lum = 0.2126 * danger.r + 0.7152 * danger.g + 0.0722 * danger.b;
+                    let stop_fg: Hsla = if lum > 0.42 { theme::rgb_a(18, 20, 24, 1.).into() } else { white() };
+                    (danger.into(), stop_fg, Icon::Stop, 20., 0.)
                 } else if vm.installed {
-                    Icon::PlayCircle
+                    (theme::play_fill().into(), theme::play_text().into(), Icon::PlayArrow, 24., 2.)
                 } else {
-                    Icon::InstallCircle
+                    (theme::accent().into(), theme::on_accent().into(), Icon::Download, 20., 0.)
                 };
                 div()
                     .id(SharedString::from(format!("play-{}", vm.key)))
-                    .size(px(44.))
+                    .size(px(42.))
                     .rounded_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(bg)
+                    .border_1()
+                    .border_color(theme::white_a(0.2))
                     .cursor_pointer()
                     .shadow(vec![BoxShadow {
                         color: theme::black_a(0.45),
@@ -448,7 +480,7 @@ pub(super) fn theme_card(
                         cx.stop_propagation();
                         on_play(e, w, cx)
                     })
-                    .child(img(ic.path()).size(px(44.)))
+                    .child(div().pl(px(nudge_l)).child(icon(ic, px(sz), fg)))
                     .into_any_element()
             }),
             "card.store_badges" => store_chip.take().map(IntoElement::into_any_element),
@@ -481,6 +513,8 @@ pub(super) fn theme_card(
     }
     let no_tabs = HashMap::new();
     let mut renderer = Renderer::new(t.drawn, LayoutTarget::Card, &no_tabs);
+    // `$tile` is the covers' corners of Settings → Appearance.
+    renderer.tile_radius = Some(look.radius);
     renderer.widgets = widgets;
     renderer.cover_aspect = aspect;
     renderer.id_prefix = vm.key.clone();

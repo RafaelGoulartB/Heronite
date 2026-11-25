@@ -385,6 +385,21 @@ impl CollectionView {
         }
     }
 
+    /// Cheap check for whether the Achievements section will render for `key`
+    /// (so themed `<tabs>` can hide empty Achievements tabs).
+    pub(super) fn has_achievements(&self, key: &str, cx: &mut App) -> bool {
+        if !crate::services::achievements::enabled() {
+            return false;
+        }
+        let Some(game) = self.lib.as_ref().and_then(|lib| lib.get(key)) else { return false };
+        let service = crate::services::achievements::get(cx);
+        let service = service.read(cx);
+        let Some(entry) = service.entry(&crate::services::achievements::key_of(&game.runner, &game.app_name)) else {
+            return false;
+        };
+        achievements::body_of(entry, |_| (Vec::new(), Vec::new())).is_some()
+    }
+
     /// The Achievements section.
     pub(super) fn focus_extras(&mut self, key: &str, scale: f32, cx: &mut Context<Self>) -> focus::FocusExtras {
         let mut extras = focus::FocusExtras::default();
