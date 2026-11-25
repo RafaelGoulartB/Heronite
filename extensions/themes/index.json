@@ -4,22 +4,20 @@
   "name": "Heronite",
   "themes": [
     {
-      "id": "cinema-hero",
-      "name": "CineDeck Hero",
+      "id": "bento",
+      "name": "Bento",
       "version": "1.0.0",
       "api": 1,
       "kind": "desktop",
-      "author": "Heronite Themes",
+      "author": "Heronite",
       "license": "MIT",
-      "homepage": "https://github.com/heronite-themes/cinema-hero",
-      "description": "A cinematic Focus view: the game's art fills a giant hero banner with its logo, play button and status laid over it, and the details sit in tabs below. Poster cards with a gradient title strip. Obsidian and cinema gold, or warm ivory and deep amber.",
+      "description": "The game page as a grid of tiles: the cover, the title and Play, the quick facts, the details and the screenshots each get their own box. Graphite and lime, in dark and light.",
       "tags": [
-        "cinematic",
-        "hero",
-        "gold",
+        "tiles",
+        "grid",
+        "bold",
         "dark",
-        "light",
-        "posters"
+        "light"
       ],
       "base": "dark",
       "schemes": [
@@ -28,90 +26,30 @@
       ],
       "variants": [
         {
-          "id": "crimson",
-          "name": "Crimson IMAX"
+          "id": "coral",
+          "name": "Coral"
         },
         {
-          "id": "emerald",
-          "name": "Emerald Lounge"
+          "id": "lilac",
+          "name": "Lilac"
         }
       ],
       "options": [
         {
-          "id": "compact_hero",
-          "label": "Compact hero banner",
+          "id": "library_right",
+          "label": "Library column on the right",
           "type": "switch",
           "default": false
         },
         {
-          "id": "show_hero_cover",
-          "label": "Show cover inside hero banner",
+          "id": "cover_tile",
+          "label": "Cover tile on the game page",
           "type": "switch",
           "default": true
-        }
-      ],
-      "layouts": [
-        "card",
-        "focus"
-      ],
-      "preview": {
-        "url": "https://raw.githubusercontent.com/RafaelGoulartB/Heronite/main/extensions/themes/cinema-hero/preview.webp",
-        "sha256": "b6cf76a6eae9cf22e4a619ba1ff65411623ec950bad36d0caaeb45eaff9226f0",
-        "size": 35092
-      },
-      "previewLight": {
-        "url": "https://raw.githubusercontent.com/RafaelGoulartB/Heronite/main/extensions/themes/cinema-hero/preview-light.webp",
-        "sha256": "79cf4082eee30a815df00bdd63f4f0e5f0c3c8d494aee2c6db25d7776fd57c47",
-        "size": 35020
-      },
-      "package": {
-        "url": "https://raw.githubusercontent.com/RafaelGoulartB/Heronite/main/extensions/themes/packages/cinema-hero-1.0.0.heronite-theme",
-        "sha256": "7aff3cca342e22597258ab583a7daf9ab9e1e9b84a8d27b001e5819e6a6d1a42",
-        "size": 75263
-      }
-    },
-    {
-      "id": "neon-arcade",
-      "name": "CyberGrid Neon",
-      "version": "1.0.0",
-      "api": 1,
-      "kind": "desktop",
-      "author": "Heronite Themes",
-      "license": "MIT",
-      "homepage": "https://github.com/heronite-themes/neon-arcade",
-      "description": "A synthwave arcade cabinet: deep violet glass over a glowing perspective grid, electric cyan borders and a hot magenta play button. Focus view moves the cover, play and quick facts into a command deck on the right; neon cartridge cards and a neon drawer.",
-      "tags": [
-        "neon",
-        "synthwave",
-        "cyberpunk",
-        "dark",
-        "arcade",
-        "wallpaper"
-      ],
-      "base": "dark",
-      "schemes": [
-        "dark"
-      ],
-      "variants": [
-        {
-          "id": "matrix",
-          "name": "Acid Matrix"
         },
         {
-          "id": "outrun",
-          "name": "Sunset Outrun"
-        }
-      ],
-      "options": [
-        {
-          "id": "hide_cover",
-          "label": "Art-first Focus (hide cover)",
-          "type": "switch",
-          "default": false
-        },
-        {
-          "id": "neon_borders",
-          "label": "Bright neon panel borders",
+          "id": "stats_tile",
+          "label": "Facts tile on the game page",
           "type": "switch",
           "default": true
         }
@@ -123,82 +61,152 @@
         "shell"
       ],
       "preview": {
-        "url": "https://raw.githubusercontent.com/RafaelGoulartB/Heronite/main/extensions/themes/neon-arcade/preview.webp",
-        "sha256": "522b93928206a49008620f96a221f625b377223a65fc2e7ddafa357652b206e9",
-        "size": 59620
+        "url": "https://raw.githubusercontent.com/RafaelGoulartB/Heronite/main/extensions/themes/bento/preview.webp",
+        "sha256": "072fd8579f1f25f62f621c32bd5184255c3283d3e8431f399926fb37f9f69d8b",
+        "size": 84798
+      },
+      "previewLight": {
+        "url": "https://raw.githubusercontent.com/RafaelGoulartB/Heronite/main/extensions/themes/bento/preview-light.webp",
+        "sha256": "85263cbbc23b59af0bb8baa1c12c72223c7f636405108842bc174ad9b18269c3",
+        "size": 83078
       },
       "package": {
-        "url": "https://raw.githubusercontent.com/RafaelGoulartB/Heronite/main/extensions/themes/packages/neon-arcade-1.0.0.heronite-theme",
-        "sha256": "830ab8156749864a88ee26f4428829b9fdeeafe7a2f7cd8932a7e3566834c601",
-        "size": 198035
+        "url": "https://raw.githubusercontent.com/RafaelGoulartB/Heronite/main/extensions/themes/packages/bento-1.0.0.heronite-theme",
+        "sha256": "851df60a3beca8d88b4acfd6f1c74eb33ac0d4f3979e20195c896698c9b9e06d",
+        "size": 175865
       }
     },
     {
-      "id": "paper-editorial",
-      "name": "Atelier Editorial",
+      "id": "geyser",
+      "name": "Geyser",
       "version": "1.0.0",
       "api": 1,
       "kind": "desktop",
-      "author": "Heronite Themes",
+      "author": "Heronite",
       "license": "MIT",
-      "homepage": "https://github.com/heronite-themes/paper-editorial",
-      "description": "A print-magazine desktop: warm paper, deep ink and terracotta, sharp architectural corners. The game page reads like a feature article on the left, the library sits framed on the right, and the header bar can move to the bottom of the window.",
+      "description": "The layout you know from the big PC game clients: a dark list of your games on the left, the game's art across the page with its logo, and a green Play button. Dark only.",
       "tags": [
-        "editorial",
-        "paper",
-        "light",
-        "minimal",
-        "serif",
-        "magazine"
+        "classic",
+        "sidebar",
+        "navy",
+        "dark"
       ],
-      "base": "light",
+      "base": "dark",
       "schemes": [
-        "light",
         "dark"
       ],
       "variants": [
         {
-          "id": "sage",
-          "name": "Sage Studio"
+          "id": "olive",
+          "name": "Olive"
         },
         {
-          "id": "cobalt",
-          "name": "Swiss Cobalt"
+          "id": "midnight",
+          "name": "Midnight"
         }
       ],
       "options": [
         {
-          "id": "bottom_bar",
-          "label": "Move header bar to bottom",
+          "id": "compact_hero",
+          "label": "Shorter hero art on the game page",
           "type": "switch",
           "default": false
         },
         {
-          "id": "card_footer",
-          "label": "Editorial footer strip on cards",
+          "id": "card_titles",
+          "label": "Titles under the covers",
+          "type": "switch",
+          "default": false
+        }
+      ],
+      "layouts": [
+        "card",
+        "drawer",
+        "focus",
+        "shell"
+      ],
+      "preview": {
+        "url": "https://raw.githubusercontent.com/RafaelGoulartB/Heronite/main/extensions/themes/geyser/preview.webp",
+        "sha256": "2cca2d1371bb89d1e9651a23d9ea7c73da71b059c5fcee4761a50dbe45b4d5cf",
+        "size": 53706
+      },
+      "package": {
+        "url": "https://raw.githubusercontent.com/RafaelGoulartB/Heronite/main/extensions/themes/packages/geyser-1.0.0.heronite-theme",
+        "sha256": "cb8012bc25b5df8903edd7eb1feeb42d1dbfe3f439bb4e5ec4ff3a204e21a694",
+        "size": 61359
+      }
+    },
+    {
+      "id": "sea-glass",
+      "name": "Sea Glass",
+      "version": "1.0.0",
+      "api": 1,
+      "kind": "desktop",
+      "author": "Heronite",
+      "license": "MIT",
+      "description": "Frosted glass panels float over the game's art. The game page opens with a large banner and the game's logo, and keeps its details in tabs. Teal and apricot, in dark and light.",
+      "tags": [
+        "glass",
+        "calm",
+        "banner",
+        "dark",
+        "light"
+      ],
+      "base": "dark",
+      "schemes": [
+        "dark",
+        "light"
+      ],
+      "variants": [
+        {
+          "id": "mint",
+          "name": "Mint"
+        },
+        {
+          "id": "rose",
+          "name": "Rose"
+        }
+      ],
+      "options": [
+        {
+          "id": "flush_panels",
+          "label": "Panels flush with the window edges",
+          "type": "switch",
+          "default": false
+        },
+        {
+          "id": "quiet_header",
+          "label": "Game page without the banner",
+          "type": "switch",
+          "default": false
+        },
+        {
+          "id": "cover_in_hero",
+          "label": "Show the cover in the banner",
           "type": "switch",
           "default": true
         }
       ],
       "layouts": [
         "card",
+        "drawer",
         "focus",
         "shell"
       ],
       "preview": {
-        "url": "https://raw.githubusercontent.com/RafaelGoulartB/Heronite/main/extensions/themes/paper-editorial/preview.webp",
-        "sha256": "a19a8d2c53540134b7613dbbd165d8b1700dd174fb184662305d3e920759fabb",
-        "size": 35462
+        "url": "https://raw.githubusercontent.com/RafaelGoulartB/Heronite/main/extensions/themes/sea-glass/preview.webp",
+        "sha256": "8acc73bf46709d6d4ddf0b7064c5991711a126d972785647a3d920faf725c99a",
+        "size": 73898
       },
       "previewLight": {
-        "url": "https://raw.githubusercontent.com/RafaelGoulartB/Heronite/main/extensions/themes/paper-editorial/preview-light.webp",
-        "sha256": "7ba9c4eea1db509612d522d2bd5d7bc7c5a14a76c7c341a818b66c88a7c86247",
-        "size": 36686
+        "url": "https://raw.githubusercontent.com/RafaelGoulartB/Heronite/main/extensions/themes/sea-glass/preview-light.webp",
+        "sha256": "b355af5db83bb9ba757cf90694a0dde81abb1bac40a564e8dd731eade5bdac14",
+        "size": 72034
       },
       "package": {
-        "url": "https://raw.githubusercontent.com/RafaelGoulartB/Heronite/main/extensions/themes/packages/paper-editorial-1.0.0.heronite-theme",
-        "sha256": "15c88830999a139dceb86dc03ff73b19852a1771c6525c5a2fc0a3ffa8ef43ae",
-        "size": 77870
+        "url": "https://raw.githubusercontent.com/RafaelGoulartB/Heronite/main/extensions/themes/packages/sea-glass-1.0.0.heronite-theme",
+        "sha256": "78fab6d88163895e8931f19a1949db6678dfa23ac6197fa91e56723b99566603",
+        "size": 154296
       }
     }
   ]

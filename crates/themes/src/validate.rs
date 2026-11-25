@@ -474,10 +474,11 @@ pub(crate) mod tests {
     fn the_real_pictures_pass() {
         let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../extensions/themes/");
         for rel in [
-            "neon-arcade/images/background.webp",
-            "neon-arcade/images/home.webp",
-            "cinema-hero/preview.webp",
-            "paper-editorial/preview-light.webp",
+            "sea-glass/preview.webp",
+            "sea-glass/preview-light.webp",
+            "bento/preview.webp",
+            "bento/preview-light.webp",
+            "geyser/preview.webp",
         ] {
             let bytes = std::fs::read(format!("{root}{rel}")).unwrap();
             let info = validate_image(&bytes, rel).unwrap();
@@ -625,7 +626,7 @@ pub(crate) mod tests {
         validate_svg(ICON.as_bytes(), "icons/play.svg").unwrap();
         let local = r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 24 24"><defs><linearGradient id="g"><stop offset="0" stop-color="#fff"/></linearGradient><path id="p" d="M0 0H4V4Z"/></defs><use xlink:href="#p"/><rect width="4" height="4" fill="url(#g)"/><style>path { fill: url( '#g'); }</style></svg>"##;
         validate_svg(local.as_bytes(), "icons/local.svg").unwrap();
-        for rel in ["neon-arcade/icons/play_arrow.svg", "paper-editorial/icons/settings.svg", "cinema-hero/icons/star.svg"] {
+        for rel in ["sea-glass/icons/settings.svg", "geyser/icons/play_arrow.svg", "bento/icons/grid_view.svg"] {
             let bytes = std::fs::read(format!("{}/../../extensions/themes/{rel}", env!("CARGO_MANIFEST_DIR"))).unwrap();
             validate_svg(&bytes, rel).unwrap();
         }

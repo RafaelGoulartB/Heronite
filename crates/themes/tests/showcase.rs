@@ -11,14 +11,14 @@ use heronite_data::paths::{AppPaths, DataPaths};
 use heronite_metadata::http::Http;
 use heronite_themes::layout::{EvalCtx, LayoutNode, LayoutTarget};
 use heronite_themes::lists::{Origin, ThemeLists};
-use heronite_themes::manifest::{BaseScheme, OptionSpec};
+use heronite_themes::manifest::{BaseScheme, OptionSpec, StartView};
 use heronite_themes::package::{self, ThemePackage};
 use heronite_themes::tokens::{parse_hex_rgba, Rgba8, TokenId};
 use heronite_themes::validate::{contrast_of, MIN_CONTRAST};
 use heronite_themes::{index, resolve, store};
 use serde_json::Value as Json;
 
-const THEMES: [&str; 3] = ["cinema-hero", "neon-arcade", "paper-editorial"];
+const THEMES: [&str; 3] = ["bento", "geyser", "sea-glass"];
 
 fn themes_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions/themes").canonicalize().unwrap()
@@ -61,6 +61,17 @@ fn widgets(node: &LayoutNode, out: &mut Vec<String>) {
     }
     for c in node.children() {
         widgets(c, out);
+    }
+}
+
+/// Whether the widget `id` sits inside a `<scroll>` (`None`: not placed).
+fn scrolls_with(node: &LayoutNode, id: &str, inside: bool) -> Option<bool> {
+    match node {
+        LayoutNode::Widget { id: w, .. } if w == id => Some(inside),
+        _ => {
+            let inside = inside || matches!(node, LayoutNode::Scroll { .. });
+            node.children().into_iter().find_map(|c| scrolls_with(c, id, inside))
+        }
     }
 }
 
@@ -120,7 +131,7 @@ fn every_variant_and_option_resolves_readable() {
                     // Every layout evaluates, in narrow and wide windows, with
                     // and without the game's art.
                     for (target, tree) in &pkg.layouts {
-                        for width in [900., 1300.] {
+                        for width in [900., 1080., 1200., 1280., 1300., 1360., 1440., 1600., 1640., 1680., 1920.] {
                             for art in [false, true] {
                                 let mut ctx = EvalCtx::new(&r.options);
                                 ctx.scheme = *scheme;
@@ -129,7 +140,8 @@ fn every_variant_and_option_resolves_readable() {
                                 ctx.game_has_hero = art;
                                 ctx.game_has_logo = art;
                                 let mut placed = Vec::new();
-                                widgets(&tree.evaluate(&ctx), &mut placed);
+                                let evaluated = tree.evaluate(&ctx);
+                                widgets(&evaluated, &mut placed);
                                 assert!(!placed.is_empty(), "{at} {target:?}");
                                 if *target == LayoutTarget::Shell {
                                     for needed in ["header.bar", "library.panel", "focus.panel"] {
@@ -139,6 +151,58 @@ fn every_variant_and_option_resolves_readable() {
                                 if *target == LayoutTarget::Focus {
                                     let titles = placed.iter().filter(|w| *w == "game.logo" || *w == "game.title").count();
                                     assert!(titles >= 1, "{at}: a title in every branch");
+                                    // Nothing of the game is lost at any width.
+                                    for needed in [
+                                        "game.play_button",
+                                        "game.status_picker",
+                                        "game.action_buttons",
+                                        "game.rating",
+                                        "game.left_off",
+                                        "game.copies",
+                                        "game.details",
+                                        "game.hltb",
+                                        "game.overview",
+                                        "game.screenshots",
+                                        "game.achievements",
+                                        "game.timeline",
+                                        "game.related",
+                                        "game.links",
+                                        "game.media",
+                                    ] {
+                                        assert!(placed.iter().any(|w| w == needed), "{at} {width}: {needed} in every branch");
+                                    }
+                                    if !options.get("stats_tile").is_some_and(|v| v == &Json::Bool(false)) {
+                                        assert!(placed.iter().any(|w| w == "game.quick_facts"), "{at} {width}: the quick facts");
+                                    }
+                                }
+                                if *target == LayoutTarget::Drawer {
+                                    // What the app's own drawer offers, each once.
+                                    for needed in [
+                                        "drawer.head",
+                                        "game.play_button",
+                                        "game.status_picker",
+                                        "game.action_buttons",
+                                        "game.rating",
+                                        "game.left_off",
+                                        "game.copies",
+                                        "game.quick_facts",
+                                        "game.overview",
+                                        "game.screenshots",
+                                        "game.details",
+                                        "game.hltb",
+                                        "game.achievements",
+                                        "game.timeline",
+                                        "game.open_page_button",
+                                    ] {
+                                        assert_eq!(
+                                            placed.iter().filter(|w| *w == needed).count(),
+                                            1,
+                                            "{at} {width}: {needed} in the drawer"
+                                        );
+                                    }
+                                    // The art and its close button stay put; the rest scrolls.
+                                    assert_eq!(scrolls_with(&evaluated, "drawer.head", false), Some(false), "{at}: a pinned drawer head");
+                                    assert_eq!(scrolls_with(&evaluated, "game.play_button", false), Some(true), "{at}");
                                 }
                             }
                         }
@@ -151,44 +215,65 @@ fn every_variant_and_option_resolves_readable() {
 
 #[test]
 fn what_each_showcase_theme_says() {
-    let neon = read("neon-arcade");
-    let plain = resolve(&neon, &ThemeOptionsState::default(), None);
-    assert!(plain.light.is_none());
+    let shell_order = |pkg: &ThemePackage, options: BTreeMap<String, Json>| {
+        let r = resolve(pkg, &ThemeOptionsState { variant: None, options }, None);
+        let mut ctx = EvalCtx::new(&r.options);
+        ctx.window_width = 1440.;
+        let mut placed = Vec::new();
+        widgets(&pkg.layouts[&LayoutTarget::Shell].evaluate(&ctx), &mut placed);
+        placed
+    };
+
+    let sea_glass = read("sea-glass");
+    let plain = resolve(&sea_glass, &ThemeOptionsState::default(), None);
+    assert_eq!(plain.base, BaseScheme::Dark);
+    assert_eq!(plain.radius_scale, 1.1);
     let dark = plain.dark.as_ref().unwrap();
-    assert_eq!(dark.token(TokenId::PlayFill), hex("#ff2e97"));
-    assert_eq!(dark.token(TokenId::OnSolidPill), hex("#1a0010"));
-    assert_eq!(dark.token(TokenId::CardBorder), hex("#00e5ff59"), "neon borders on by default");
-    assert!(TokenId::ALL.iter().all(|t| dark.explicit[t.index()]), "neon sets all 41 tokens");
-    assert_eq!(plain.background.image.as_deref(), Some("images/background.webp"));
-    assert_eq!(plain.background.vignette, 0.45);
-    assert_eq!(plain.background.gradient_stops, [hex("#120a2e"), hex("#080514")]);
-    assert_eq!(plain.radius_scale, 0.65);
-    assert_eq!(plain.icons.len(), 3);
-    let mut off = BTreeMap::new();
-    off.insert("neon_borders".to_owned(), Json::Bool(false));
-    let matrix = resolve(&neon, &ThemeOptionsState { variant: Some("matrix".into()), options: off }, None);
-    let dark = matrix.dark.as_ref().unwrap();
-    assert_eq!(dark.accent, hex("#39ff14"));
-    assert_eq!(dark.token(TokenId::PlayFill), hex("#39ff14"), "the variant's token");
-    assert_eq!(dark.token(TokenId::CardBorder), hex("#ffffff14"), "the option's token over the variant's");
-    assert_eq!(dark.token(TokenId::SegActive), hex("#39ff14"), "the variant's where the option says nothing");
+    assert_eq!(dark.accent, hex("#5fd0d6"));
+    assert_eq!(dark.token(TokenId::PlayFill), hex("#f2a65a"), "the play button follows the palette's play");
+    assert_eq!(plain.light.as_ref().unwrap().play, hex("#a8481a"));
+    assert_eq!(plain.background.vignette, 0.28);
+    assert_eq!(plain.background.gradient_stops, [hex("#5fd0d614"), hex("#00000000")]);
+    assert_eq!(plain.icons.len(), 7);
+    assert_eq!(plain.options["cover_in_hero"], Json::Bool(true));
+    assert!(plain.layouts.shell.is_some() && plain.layouts.drawer.is_some());
+    let mint = resolve(&sea_glass, &ThemeOptionsState { variant: Some("mint".into()), options: BTreeMap::new() }, None);
+    assert_eq!(mint.dark.as_ref().unwrap().play, hex("#b9a4ff"));
+    assert_eq!(mint.light.as_ref().unwrap().accent, hex("#17704c"));
+    assert_eq!(shell_order(&sea_glass, BTreeMap::new()), ["header.bar", "library.panel", "focus.panel"]);
 
-    let cinema = read("cinema-hero");
-    let crimson = resolve(&cinema, &ThemeOptionsState { variant: Some("crimson".into()), options: BTreeMap::new() }, None);
-    assert_eq!(crimson.light.as_ref().unwrap().accent, hex("#a8162e"));
-    assert_eq!(crimson.dark.as_ref().unwrap().token(TokenId::AccentWash), hex("#ff6b7d14"));
-    assert_eq!(crimson.dark.as_ref().unwrap().token(TokenId::ArtButtonFill), hex("#0000008c"), "the theme's token kept");
-    assert_eq!(crimson.options["show_hero_cover"], Json::Bool(true));
-    assert_eq!(crimson.glass.shadow_alpha, 0.65);
+    let bento = read("bento");
+    let plain = resolve(&bento, &ThemeOptionsState::default(), None);
+    assert_eq!(plain.dark.as_ref().unwrap().accent, hex("#c5f04a"));
+    assert_eq!(plain.light.as_ref().unwrap().accent, hex("#4a6a00"));
+    assert_eq!(plain.light.as_ref().unwrap().play, hex("#c5f04a"), "the chartreuse play key in both schemes");
+    assert_eq!(plain.look.cover_label, Some(heronite_data::appearance::CoverLabel::Status));
+    let coral = resolve(&bento, &ThemeOptionsState { variant: Some("coral".into()), options: BTreeMap::new() }, None);
+    assert_eq!(coral.light.as_ref().unwrap().accent, hex("#a83418"));
+    assert_eq!(coral.dark.as_ref().unwrap().play_text, hex("#2a0a02"));
+    assert_eq!(shell_order(&bento, BTreeMap::new()), ["header.bar", "library.panel", "focus.panel"]);
+    let mut right = BTreeMap::new();
+    right.insert("library_right".to_owned(), Json::Bool(true));
+    assert_eq!(shell_order(&bento, right), ["header.bar", "focus.panel", "library.panel"], "the library moves to the right");
 
-    let paper = read("paper-editorial");
-    let r = resolve(&paper, &ThemeOptionsState::default(), None);
-    assert_eq!(r.base, BaseScheme::Light);
-    assert_eq!(r.radius_scale, 0.25);
-    assert_eq!(r.glass.art_dim_bias, -0.05);
-    assert_eq!(r.light.as_ref().unwrap().play, hex("#1c1917"));
-    assert_eq!(r.look.cover_label, Some(heronite_data::appearance::CoverLabel::Playtime));
-    assert!(r.layouts.shell.is_some() && r.layouts.drawer.is_none());
+    let geyser = read("geyser");
+    let r = resolve(&geyser, &ThemeOptionsState::default(), None);
+    assert_eq!(r.base, BaseScheme::Dark);
+    assert!(r.light.is_none(), "dark only");
+    assert_eq!(r.radius_scale, 0.35);
+    let dark = r.dark.as_ref().unwrap();
+    assert_eq!(
+        (dark.page, dark.accent, dark.play),
+        (hex("#1b2838"), hex("#66c0f4"), hex("#3d8213")),
+        "navy, sky blue, a green play button"
+    );
+    assert_eq!(r.look.cover_label, Some(heronite_data::appearance::CoverLabel::Nothing), "covers only, as the client shows them");
+    assert!(r.layouts.shell.is_some() && r.layouts.drawer.is_some());
+    assert_eq!(shell_order(&geyser, BTreeMap::new()), ["header.bar", "library.panel", "focus.panel"], "the sidebar on the left");
+    assert_eq!(r.start, StartView { grid: Some(false), rows: Some(true) }, "opens on the game page with the list as rows");
+    let olive = resolve(&geyser, &ThemeOptionsState { variant: Some("olive".into()), options: BTreeMap::new() }, None);
+    assert_eq!(olive.dark.as_ref().unwrap().page, hex("#3a4232"));
+    assert_eq!(olive.dark.as_ref().unwrap().play, hex("#8fa83a"), "moss green, apart from the khaki accent");
 }
 
 #[test]
@@ -260,23 +345,27 @@ fn installing_through_the_repository_list() {
 fn a_working_copy_beside_a_list_without_its_package() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().join("themes");
-    std::fs::create_dir_all(root.join("paper-editorial/layouts")).unwrap();
-    std::fs::create_dir_all(root.join("paper-editorial/icons")).unwrap();
-    let src = themes_dir().join("paper-editorial");
+    std::fs::create_dir_all(root.join("geyser/layouts")).unwrap();
+    std::fs::create_dir_all(root.join("geyser/icons")).unwrap();
+    let src = themes_dir().join("geyser");
     for rel in [
         "theme.toml",
         "LICENSE",
         "README.md",
         "preview.webp",
-        "preview-light.webp",
         "layouts/card.xml",
+        "layouts/drawer.xml",
         "layouts/focus.xml",
         "layouts/shell.xml",
+        "icons/fa_search.svg",
+        "icons/grid_view.svg",
+        "icons/menu.svg",
         "icons/play_arrow.svg",
         "icons/settings.svg",
+        "icons/star.svg",
         "icons/tune.svg",
     ] {
-        std::fs::copy(src.join(rel), root.join("paper-editorial").join(rel)).unwrap();
+        std::fs::copy(src.join(rel), root.join("geyser").join(rel)).unwrap();
     }
     std::fs::copy(themes_dir().join("index.json"), root.join("index.json")).unwrap();
     let list = root.join("index.json").display().to_string();
@@ -287,25 +376,25 @@ fn a_working_copy_beside_a_list_without_its_package() {
     .clone()
     .unwrap();
     let data = DataPaths::at(tmp.path().join("data"));
-    let paper = lists.prepare(&data, &list, index.get("paper-editorial").unwrap()).unwrap();
-    assert!(paper.from.ends_with("paper-editorial"), "{}", paper.from);
+    let geyser = lists.prepare(&data, &list, index.get("geyser").unwrap()).unwrap();
+    assert!(geyser.from.ends_with("geyser"), "{}", geyser.from);
     // Another theme has neither its package nor its folder here.
-    assert!(lists.prepare(&data, &list, index.get("neon-arcade").unwrap()).is_err());
+    assert!(lists.prepare(&data, &list, index.get("bento").unwrap()).is_err());
     // A folder that says another version than the list is refused.
-    let toml = root.join("paper-editorial/theme.toml");
+    let toml = root.join("geyser/theme.toml");
     std::fs::write(&toml, std::fs::read_to_string(&toml).unwrap().replace("version = \"1.0.0\"", "version = \"1.0.1\"")).unwrap();
-    let e = lists.prepare(&data, &list, index.get("paper-editorial").unwrap()).unwrap_err();
+    let e = lists.prepare(&data, &list, index.get("geyser").unwrap()).unwrap_err();
     assert!(e.to_string().contains("version"), "{e}");
     // A link out of the list's folder is not followed.
     #[cfg(unix)]
     {
         std::fs::create_dir_all(root.join("packages")).unwrap();
         std::os::unix::fs::symlink(
-            themes_dir().join("packages/neon-arcade-1.0.0.heronite-theme"),
-            root.join("packages/neon-arcade-1.0.0.heronite-theme"),
+            themes_dir().join("packages/bento-1.0.0.heronite-theme"),
+            root.join("packages/bento-1.0.0.heronite-theme"),
         )
         .unwrap();
-        let e = lists.prepare(&data, &list, index.get("neon-arcade").unwrap()).unwrap_err();
+        let e = lists.prepare(&data, &list, index.get("bento").unwrap()).unwrap_err();
         assert!(e.to_string().contains("leaves"), "{e}");
     }
 }

@@ -618,14 +618,14 @@ mod tests {
             error: None,
         };
         let installed = vec![
-            theme("cinema-hero", "0.9.0", Some("https://a.org/i.json")),
-            theme("neon-arcade", "1.0.0", Some("https://a.org/i.json")),
+            theme("sea-glass", "0.9.0", Some("https://a.org/i.json")),
+            theme("bento", "1.0.0", Some("https://a.org/i.json")),
             theme("paper-editorial", "0.1.0", None),
             theme("missing", "0.1.0", Some("https://a.org/i.json")),
         ];
         let up = updates(&[copy], &installed);
         assert_eq!(up.len(), 1);
-        assert_eq!((up[0].id.as_str(), up[0].offered.to_string()), ("cinema-hero", "1.0.0".to_owned()));
+        assert_eq!((up[0].id.as_str(), up[0].offered.to_string()), ("sea-glass", "1.0.0".to_owned()));
     }
 
     #[test]
@@ -642,8 +642,8 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let (data, _) = paths(tmp.path());
         let body = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../extensions/themes/index.json")).unwrap();
-        let entry = index::parse(&body).unwrap().get("neon-arcade").unwrap().clone();
-        let preview = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../extensions/themes/neon-arcade/preview.webp")).unwrap();
+        let entry = index::parse(&body).unwrap().get("bento").unwrap().clone();
+        let preview = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../extensions/themes/bento/preview.webp")).unwrap();
         let dir = data.theme_lists_cache_dir().join("previews");
         std::fs::create_dir_all(&dir).unwrap();
         let kept = dir.join(format!("{}.webp", entry.preview.sha256));

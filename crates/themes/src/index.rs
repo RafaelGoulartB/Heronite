@@ -419,11 +419,14 @@ mod tests {
         let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../extensions/themes/index.json")).unwrap();
         let index = parse(&bytes).unwrap();
         let ids: Vec<&str> = index.entries.iter().map(|e| e.id.as_str()).collect();
-        assert_eq!(ids, ["cinema-hero", "neon-arcade", "paper-editorial"]);
-        let neon = index.get("neon-arcade").unwrap();
-        assert_eq!(neon.layouts, [LayoutTarget::Card, LayoutTarget::Drawer, LayoutTarget::Focus, LayoutTarget::Shell]);
-        assert!(neon.preview_light.is_none());
-        assert_eq!(index.get("paper-editorial").unwrap().base, BaseScheme::Light);
+        assert_eq!(ids, ["bento", "geyser", "sea-glass"]);
+        let sea_glass = index.get("sea-glass").unwrap();
+        assert_eq!(sea_glass.layouts, [LayoutTarget::Card, LayoutTarget::Drawer, LayoutTarget::Focus, LayoutTarget::Shell]);
+        assert!(sea_glass.preview_light.is_some() && index.get("bento").unwrap().preview_light.is_some(), "both schemes");
+        assert_eq!(sea_glass.base, BaseScheme::Dark);
+        let geyser = index.get("geyser").unwrap();
+        assert_eq!((geyser.base, geyser.schemes.as_slice()), (BaseScheme::Dark, [BaseScheme::Dark].as_slice()), "dark only");
+        assert!(geyser.preview_light.is_none());
         assert!(index.entries.iter().all(|e| e.supported() && e.license.as_deref() == Some("MIT")));
     }
 
