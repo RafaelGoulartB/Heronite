@@ -253,6 +253,9 @@ pub struct CollectionView {
     /// The panel whose edge is being dragged (`resize.rs`) and where the
     /// pointer grabbed it (pointer x − edge x).
     resizing: Option<(resize::Panel, f32)>,
+    /// Dragging a desktop theme's library edge: where it was grabbed (window
+    /// x) and the column's width then (`resize.rs`).
+    theme_resizing: Option<(f32, f32)>,
     list_state: ListState,
     /// The heights the list gives the rows it has not drawn (`list_heights.rs`).
     row_heights: list_heights::RowHeights,
@@ -478,6 +481,7 @@ impl CollectionView {
             look: Default::default(),
             home: Default::default(),
             resizing: None,
+            theme_resizing: None,
             list_state,
             row_heights: Default::default(),
             stuck_group: None,
@@ -849,6 +853,8 @@ struct ThemeShell {
     root: heronite_themes::LayoutNode,
     contents: theme_layout::Contents,
     slots: HashMap<String, theme_layout::Slot>,
+    /// The library's column, when the user can drag its width.
+    library: Option<theme_layout::LibraryColumn>,
 }
 
 impl CollectionView {
@@ -915,12 +921,17 @@ impl CollectionView {
             }
             tree.evaluate(&ctx)
         };
-        if self.ui.grid_view {
+        // The library's column at the width the user dragged it to, as the
+        // app's own list (one width for both, `ui-state.json`).
+        let library = if self.ui.grid_view {
             theme_layout::grid_body(&mut root);
-        }
+            None
+        } else {
+            theme_layout::size_library_column(&mut root, self.ui.list_column_w, resize::list_max_width(vw))
+        };
         let contents = theme_layout::collect(&root, LayoutTarget::Shell, &self.theme_tabs);
         let slots = theme_layout::measure(&root, vw, LayoutTarget::Shell, &self.theme_tabs);
-        Some(ThemeShell { drawn, root, contents, slots })
+        Some(ThemeShell { drawn, root, contents, slots, library })
     }
 
     /// The Focus list's columns and card width in a library panel `w` wide
@@ -1021,6 +1032,7 @@ impl CollectionView {
         }
         let on_tab = self.theme_tab_picker(cx);
         let mut r = theme_layout::Renderer::new(&sh.drawn, heronite_themes::LayoutTarget::Shell, &self.theme_tabs);
+        r.library_edge = sh.library.map(|col| (self.theme_list_handle(col, vw, cx).size_full().into_any_element(), col));
         r.on_tab = Some(on_tab);
         r.widgets = widgets;
         r.cover_aspect = self.cover_aspect;

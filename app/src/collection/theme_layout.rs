@@ -406,6 +406,63 @@ fn children_mut(node: &mut LayoutNode) -> Vec<&mut LayoutNode> {
     }
 }
 
+/// The library's column in an evaluated shell: the side of the `<split>`
+/// holding `library.panel` (next to `focus.panel`), with a width in px.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct LibraryColumn {
+    /// The theme's width: the default.
+    pub base: f32,
+    /// The narrowest it goes: the theme's `min-w`, at most `base`.
+    pub min: f32,
+    /// The width drawn: the user's (dragged), else `base`.
+    pub w: f32,
+    /// The library comes first, so its right edge is the one dragged.
+    pub right: bool,
+}
+
+fn style_mut(node: &mut LayoutNode) -> Option<&mut NodeStyle> {
+    match node {
+        LayoutNode::Row { style, .. }
+        | LayoutNode::Col { style, .. }
+        | LayoutNode::Stack { style, .. }
+        | LayoutNode::Scroll { style, .. }
+        | LayoutNode::Split { style, .. }
+        | LayoutNode::Tabs { style, .. }
+        | LayoutNode::Glass { style, .. }
+        | LayoutNode::Panel { style, .. }
+        | LayoutNode::Widget { style, .. } => Some(style),
+        _ => None,
+    }
+}
+
+/// Sizes the library's column of `root` (see [`LibraryColumn`]) to
+/// `wanted`, the width the user dragged it to (kept between its `min` and
+/// `max`), or leaves the theme's; `None` when the shell has no such column.
+pub(super) fn size_library_column(root: &mut LayoutNode, wanted: Option<f32>, max: f32) -> Option<LibraryColumn> {
+    fn find(node: &mut LayoutNode) -> Option<(&mut LayoutNode, bool)> {
+        if !(places(node, "library.panel") && places(node, "focus.panel")) {
+            return None;
+        }
+        if let LayoutNode::Split { first, second, .. } = node {
+            return Some(if places(first, "library.panel") { (first.as_mut(), true) } else { (second.as_mut(), false) });
+        }
+        children_mut(node).into_iter().find_map(find)
+    }
+    let (column, right) = find(root)?;
+    let style = style_mut(column)?;
+    let Some(Dim::Px(base)) = style.width else { return None };
+    let min = match style.min_w {
+        Some(Dim::Px(m)) => m.min(base),
+        _ => base,
+    };
+    let w = wanted.map_or(base, |w| w.min(max.max(base)).max(min));
+    style.width = Some(Dim::Px(w));
+    // The user's width wins over the theme's bounds.
+    style.min_w = None;
+    style.max_w = None;
+    Some(LibraryColumn { base, min, w, right })
+}
+
 /// The grid view in a shell (evaluated) made for the Focus view: the
 /// smallest element holding both the library and the Focus page becomes
 /// `library.body` (the grid across its width, the drawer over it), so the
@@ -676,6 +733,9 @@ pub(super) struct Renderer<'a> {
     clip_radius: Option<f32>,
     /// What `$tile` is instead of the theme's (a card: the Appearance corners).
     pub tile_radius: Option<f32>,
+    /// The library column's draggable edge (`size_library_column`), laid
+    /// over the `<split>` beside it, and the column it belongs to.
+    pub library_edge: Option<(AnyElement, LibraryColumn)>,
 }
 
 impl<'a> Renderer<'a> {
@@ -696,6 +756,7 @@ impl<'a> Renderer<'a> {
             scroll_bound: false,
             clip_radius: None,
             tile_radius: None,
+            library_edge: None,
         }
     }
 
@@ -776,10 +837,20 @@ impl<'a> Renderer<'a> {
             LayoutNode::Split { style, first, second } => {
                 let a = self.render_opt(first);
                 let b = self.render_opt(second);
+                let edge = if places(node, "library.panel") && places(node, "focus.panel") { self.library_edge.take() } else { None };
+                let edge = edge.map(|(handle, col)| {
+                    // Over the column's inner edge, a little into it: the
+                    // split's padding, then the column's width.
+                    let p = style.padding_edges();
+                    let at = col.w - EDGE_IN;
+                    let d = div().absolute().top_0().bottom_0().w(px(EDGE_W));
+                    if col.right { d.left(px(p.left + at)) } else { d.right(px(p.right + at)) }.child(handle)
+                });
                 Some(
                     self.styled(div().relative().flex().flex_row().size_full().min_h_0().min_w_0(), style)
                         .children(a)
                         .children(b)
+                        .children(edge)
                         .into_any_element(),
                 )
             }
@@ -1093,6 +1164,12 @@ impl<'a> Renderer<'a> {
         }
     }
 }
+
+/// The library column's drag target, px, and how far it reaches into the
+/// column (the rest lies over the gap or the page, clear of the list's
+/// scrollbar), as the app's own list edge (`resize.rs`).
+pub(super) const EDGE_W: f32 = 8.;
+const EDGE_IN: f32 = 2.;
 
 /// Width / height of a hero picture with no height of its own.
 const HERO_ASPECT: f32 = 3.1;
