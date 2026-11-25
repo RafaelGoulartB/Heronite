@@ -54,7 +54,9 @@ pub fn thumb_key(identity: &str, variant: Variant, tw: u32, th: u32, opts: &Opts
             h.update(crate::REFLECTION_PART.to_bits().to_le_bytes());
         }
         Variant::Fit { ink: Some(ink) } => {
-            h.update([5u8]);
+            // 7 (was 5): a logo with almost no light part is no longer
+            // inked (`fx::ink_light_parts`): the old inked thumbs are not reused.
+            h.update([7u8]);
             h.update(ink);
         }
         Variant::Stage { blur_px, saturation } => {

@@ -86,21 +86,40 @@ pub fn compress_highlights(buf: &mut [u8], knee: f32, cap: f32) {
 
 /// Turns the light, nearly colourless parts of straight-alpha RGBA pixels (the
 /// white of a logo) to `ink`, softly, so they read on a light surface; dark
-/// and coloured parts stay.
+/// and coloured parts stay. A logo with almost no light part (under 15 %: a
+/// gold or red one, whose pale bits are highlights) is left as it is; inking
+/// those would wear it away, and it reads on a light surface anyway. White
+/// lettering next to a coloured emblem or inside a dark outline still gets
+/// inked (measured on store logos: Dota 2 0.33, Counter-Strike 2 0.28, Luna
+/// Abyss 0.21; Elden Ring's gold 0.03).
 pub fn ink_light_parts(buf: &mut [u8], ink: (u8, u8, u8)) {
     let smooth = |e0: f32, e1: f32, x: f32| {
         let t = ((x - e0) / (e1 - e0)).clamp(0., 1.);
         t * t * (3. - 2. * t)
     };
+    // How much of a pixel is "the white of a logo" (0..=1).
+    let light = |p: &[u8; 4]| {
+        let (r, g, b) = (p[0] as f32, p[1] as f32, p[2] as f32);
+        let (hi, lo) = (r.max(g).max(b), r.min(g).min(b));
+        let l = (0.299 * r + 0.587 * g + 0.114 * b) / 255.;
+        let sat = if hi > 0. { (hi - lo) / hi } else { 0. };
+        smooth(0.62, 0.85, l) * (1. - smooth(0.18, 0.4, sat))
+    };
+    let (mut lit, mut all) = (0f32, 0f32);
+    for p in buf.as_chunks::<4>().0 {
+        let a = p[3] as f32 / 255.;
+        lit += a * light(p);
+        all += a;
+    }
+    if all <= 0. || lit / all < 0.15 {
+        return;
+    }
     for p in buf.as_chunks_mut::<4>().0 {
         if p[3] == 0 {
             continue;
         }
         let (r, g, b) = (p[0] as f32, p[1] as f32, p[2] as f32);
-        let (hi, lo) = (r.max(g).max(b), r.min(g).min(b));
-        let l = (0.299 * r + 0.587 * g + 0.114 * b) / 255.;
-        let sat = if hi > 0. { (hi - lo) / hi } else { 0. };
-        let w = smooth(0.62, 0.85, l) * (1. - smooth(0.18, 0.4, sat));
+        let w = light(p);
         if w > 0. {
             let mix = |c: f32, i: u8| (c + (i as f32 - c) * w).round() as u8;
             (p[0], p[1], p[2]) = (mix(r, ink.0), mix(g, ink.1), mix(b, ink.2));
@@ -255,12 +274,23 @@ mod tests {
 
     #[test]
     fn white_turns_to_ink_and_colour_stays() {
+        // A white wordmark beside a red emblem, in a dark outline (a third light).
         let mut px = [255, 255, 255, 255, 200, 30, 40, 255, 20, 20, 20, 255, 255, 255, 255, 0];
         ink_light_parts(&mut px, (10, 20, 30));
         assert_eq!(px[..4], [10, 20, 30, 255]);
-        assert_eq!(px[4..8], [200, 30, 40, 255]);
-        assert_eq!(px[8..12], [20, 20, 20, 255]);
-        assert_eq!(px[12..], [255, 255, 255, 0]);
+        assert_eq!(px[4..8], [200, 30, 40, 255], "colour stays");
+        assert_eq!(px[8..12], [20, 20, 20, 255], "dark stays");
+        assert_eq!(px[12..], [255, 255, 255, 0], "transparent stays");
+    }
+
+    #[test]
+    fn a_coloured_logo_keeps_its_highlights() {
+        // Gold with a few pale highlights (a tenth): they are not "the white of the logo".
+        let gold = [200, 160, 60, 255];
+        let mut px: Vec<u8> = [[gold; 9].concat(), vec![240, 236, 228, 255]].concat();
+        let before = px.clone();
+        ink_light_parts(&mut px, (10, 20, 30));
+        assert_eq!(px, before);
     }
 
     #[test]
