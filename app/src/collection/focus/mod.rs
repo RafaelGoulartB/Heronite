@@ -370,6 +370,7 @@ pub(super) fn focus_panel(props: FocusProps, actions: FocusActions) -> AnyElemen
         if lay.narrow { (None, Some(header), None, Some(div().mb(px(24.)).child(left))) } else { (Some(header), None, Some(left), None) };
 
     let on_scroll_wheel = on_scroll.clone();
+    let content_w = if lay.stacked { lay.main_w } else { lay.main_w + COL_GAP + lay.side_w };
     div()
         .id("focus")
         .relative()
@@ -422,8 +423,9 @@ pub(super) fn focus_panel(props: FocusProps, actions: FocusActions) -> AnyElemen
                                     div()
                                         .flex()
                                         .flex_col()
-                                        .w_full()
-                                        .max_w(px(1480.))
+                                        // `layout`'s width in px, not `min(1480px, 100%)`
+                                        // (see `body`).
+                                        .w(px(content_w))
                                         .when(lay.narrow, |d| d.mx_auto())
                                         .children(scrolled_header)
                                         .children(left_row)
@@ -661,7 +663,9 @@ fn body(lay: &Layout, s: Sections) -> Div {
         .into_iter()
         .filter(is_side)
         .fold(div().flex().flex_col().gap(px(24.)).min_w_0(), |col, section| col.children(side_part(section)));
-    div().flex().items_start().gap(px(COL_GAP)).child(main.flex_1()).child(side.w(px(lay.side_w)).flex_none())
+    // Both columns in px: a column left to stretch has everything in it
+    // measured again and again to find its width, every frame.
+    div().flex().items_start().gap(px(COL_GAP)).child(main.w(px(lay.main_w)).flex_none()).child(side.w(px(lay.side_w)).flex_none())
 }
 
 #[cfg(test)]

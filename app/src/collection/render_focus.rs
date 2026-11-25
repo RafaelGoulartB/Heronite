@@ -349,6 +349,16 @@ impl CollectionView {
                 }
             }
         }
+        // A widget that fills its place in a column gets that width in px.
+        // Left to stretch, the layout engine measures everything in it
+        // (wrapped chips, text, nested rows) again and again to find its
+        // width: a page of sections took 100 to 450 ms a frame that way, and
+        // takes a few with the width given.
+        for (id, el) in out.iter_mut() {
+            let Some(s) = p.slots.get(*id).copied().filter(|s| !s.inline && !s.placed && s.w > 0.) else { continue };
+            let placed = std::mem::replace(el, div().into_any_element());
+            *el = div().flex().flex_col().min_w_0().w(px(s.w)).child(placed).into_any_element();
+        }
         out
     }
 
