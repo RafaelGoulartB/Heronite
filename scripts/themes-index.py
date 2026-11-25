@@ -65,8 +65,8 @@ HEX68 = re.compile(r"^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$")
 
 TOP_KEYS = {
     "id", "name", "version", "api", "kind", "author", "license", "homepage", "description", "tags",
-    "base", "schemes", "palette", "glass", "geometry", "tokens", "background", "icons", "look",
-    "variants", "options",
+    "base", "schemes", "palette", "glass", "geometry", "tokens", "fonts", "background", "icons", "look",
+    "start", "variants", "options",
 }
 SCHEMES = ("dark", "light")
 PALETTE_REQUIRED = ("page", "panel", "lift", "text", "muted", "accent")
@@ -95,6 +95,10 @@ LOOK = {
     "cover_label": {"auto", "playtime", "lastPlayed", "status", "title", "none"},
     "cover_stores": bool,
     "cover_badges": bool,
+}
+START = {
+    "view": {"focus", "grid"},
+    "list": {"covers", "rows"},
 }
 
 # ---- layouts --------------------------------------------------------------
@@ -135,9 +139,10 @@ WIDGETS = {
         "card.copies_badge",
     },
     "drawer": {
-        "drawer.head", "game.play_button", "game.status_picker", "game.left_off", "game.quick_facts",
-        "game.rating", "game.details", "game.open_page_button", "game.overview", "game.screenshots",
-        "game.achievements", "game.timeline", "game.related",
+        "drawer.head", "game.play_button", "game.action_buttons", "game.status_picker", "game.left_off",
+        "game.copies", "game.quick_facts", "game.rating", "game.details", "game.hltb",
+        "game.open_page_button", "game.overview", "game.screenshots", "game.achievements",
+        "game.timeline", "game.related",
     },
 }
 NUMBER = re.compile(r"^-?\d+(\.\d+)?$")
@@ -553,7 +558,16 @@ def check_manifest(folder):
         elif value not in rule:
             fail(f"{tid}: look.{key} = {value!r}; one of {sorted(rule)}")
 
+    for key, value in m.get("start", {}).items():
+        rule = START.get(key)
+        if rule is None:
+            fail(f"{tid}: unknown start.{key}")
+        if value not in rule:
+            fail(f"{tid}: start.{key} = {value!r}; one of {sorted(rule)}")
+
     variants = m.get("variants", [])
+    if len(variants) > 16:
+        fail(f"{tid}: 16 variants at most")
     seen = set()
     for v in variants:
         vid = v.get("id", "")
@@ -571,24 +585,67 @@ def check_manifest(folder):
             check_contrast(f"{tid}: variant {vid} ({scheme})", merged)
         check_tokens(f"{tid}: variant {vid}.tokens", v.get("tokens", {}))
 
+    def check_patch(where, patch, extra=()):
+        """What a switch's state or a choice changes: colours (checked for
+        contrast over the theme's own) and tokens, as a variant does."""
+        if set(patch) - {"palette", "tokens", *extra}:
+            fail(f"{where}: only palette and tokens may change")
+        for scheme, sparse in patch.get("palette", {}).items():
+            if scheme not in schemes:
+                fail(f"{where}: the theme has no {scheme} scheme")
+            check_palette(f"{where}.palette.{scheme}", sparse, sparse=True)
+        for scheme in schemes:
+            merged = {**palette[scheme], **patch.get("palette", {}).get(scheme, {})}
+            check_contrast(f"{where} ({scheme})", merged)
+        check_tokens(f"{where}.tokens", patch.get("tokens", {}))
+
+    if len(m.get("options", [])) > 16:
+        fail(f"{tid}: 16 options at most")
     options = {}
     for o in m.get("options", []):
         oid = o.get("id", "")
         if not OPTION_ID.match(oid) or oid in options:
             fail(f"{tid}: option {oid!r} needs a unique snake_case id")
-        if o.get("type") != "switch" or not isinstance(o.get("default"), bool):
-            fail(f"{tid}: option {oid}: type must be \"switch\" with a true/false default")
         if not isinstance(o.get("label"), str) or not 0 < len(o["label"]) <= 60:
             fail(f"{tid}: option {oid}: needs a label of up to 60 characters")
-        if set(o) - {"id", "label", "type", "default", "on", "off"}:
-            fail(f"{tid}: option {oid}: unknown keys")
-        for state in ("on", "off"):
-            if state in o:
-                if set(o[state]) - {"tokens"}:
-                    fail(f"{tid}: option {oid}.{state}: only tokens may change")
-                check_tokens(f"{tid}: option {oid}.{state}.tokens", o[state].get("tokens", {}))
+        kind = o.get("type")
+        if kind == "switch":
+            if not isinstance(o.get("default"), bool):
+                fail(f"{tid}: option {oid}: a switch needs a true/false default")
+            if set(o) - {"id", "label", "type", "default", "on", "off"}:
+                fail(f"{tid}: option {oid}: unknown keys")
+            for state in ("on", "off"):
+                if state in o:
+                    check_patch(f"{tid}: option {oid}.{state}", o[state])
+        elif kind == "select":
+            if set(o) - {"id", "label", "type", "default", "choices"}:
+                fail(f"{tid}: option {oid}: unknown keys")
+            choices = o.get("choices")
+            if not isinstance(choices, list) or not 2 <= len(choices) <= 12:
+                fail(f"{tid}: option {oid}: choices must list 2 to 12 choices")
+            ids = []
+            for c in choices:
+                cid = c.get("id", "")
+                if not OPTION_ID.match(cid) or cid in ids:
+                    fail(f"{tid}: option {oid}: choice {cid!r} needs a unique snake_case id")
+                if not isinstance(c.get("label"), str) or not 0 < len(c["label"]) <= 60:
+                    fail(f"{tid}: option {oid}: choice {cid} needs a label of up to 60 characters")
+                ids.append(cid)
+                check_patch(f"{tid}: option {oid} choice {cid}", c, extra=("id", "label"))
+            if o.get("default") not in ids:
+                fail(f"{tid}: option {oid}: default must be one of its choices")
+        else:
+            fail(f"{tid}: option {oid}: type must be \"switch\" or \"select\"")
         options[oid] = o
     return m, schemes, variants, options
+
+
+def option_entry(o):
+    """An option as the list names it (a select with its choices)."""
+    out = {"id": o["id"], "label": o["label"], "type": o["type"], "default": o["default"]}
+    if o["type"] == "select":
+        out["choices"] = [{"id": c["id"], "label": c["label"]} for c in o["choices"]]
+    return out
 
 
 def entry(folder, base, package_base, pack_dir):
@@ -644,7 +701,7 @@ def entry(folder, base, package_base, pack_dir):
             "base": m.get("base", "dark"),
             "schemes": schemes,
             "variants": [{"id": v["id"], "name": v["name"]} for v in variants],
-            "options": [{"id": o["id"], "label": o["label"], "type": o["type"], "default": o["default"]} for o in options.values()],
+            "options": [option_entry(o) for o in options.values()],
             "layouts": sorted(layouts),
             "preview": ref(f"{base}{folder.name}/preview.webp", preview),
         }
