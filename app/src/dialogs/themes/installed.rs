@@ -1,9 +1,10 @@
 //! The "Installed" tab of the Themes modal: the themes installed on this PC
 //! (Heronite's own look first), each showing its real preview picture when
-//! available, a click to switch live; under the theme in use, its variant,
-//! its options, its recommended look and where it came from (Update, Reload,
-//! Unlink folder, Remove); and footer actions to install from a file or link
-//! a local theme folder being worked on.
+//! available, a click to switch live, and a "⋯" menu (Update, Open folder,
+//! Remove, which the card asks to confirm); under the theme in use, its
+//! variant, its options, its recommended look and where it came from
+//! (Update, Reload, Unlink folder); and footer actions to install from a
+//! file or link a local theme folder being worked on.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -22,6 +23,7 @@ use crate::icons::Icon;
 use crate::pages::settings::appearance::scheme::window_picture;
 use crate::theme::{self, Scheme};
 use crate::ui::controls::{button, button_sm, card, icon_action_button, icon_button_sm, row, tabs, toggle_row, ButtonKind};
+use crate::ui::dropdown::{menu_item, menu_panel, menu_separator};
 use crate::ui::fields::{choose_path, meta_text};
 use crate::ui::icon;
 
@@ -114,6 +116,8 @@ fn card_pill(text: String, fill: Hsla, ink: Hsla) -> Div {
 
 /// Width of a theme's card (and of the "Get more themes" tile).
 const CARD_W: f32 = 196.;
+/// Width of a card's "⋯" menu.
+const MENU_W: f32 = 210.;
 /// Height of a card's picture.
 const CARD_PICTURE_H: f32 = 112.;
 
@@ -130,6 +134,8 @@ fn theme_card(
     enabled: bool,
     clickable: bool,
     tooltip: Option<String>,
+    more: Option<Stateful<Div>>,
+    overlay: Option<Stateful<Div>>,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
     let picture = picture.unwrap_or_else(|| {
@@ -153,6 +159,7 @@ fn theme_card(
         .child(div().when(update, |d| d.child(card_pill(tr!("Update").into(), theme::warning().into(), theme::black_a(0.85)))));
     div()
         .id(id)
+        .relative()
         .flex()
         .flex_col()
         .w(px(CARD_W))
@@ -178,14 +185,69 @@ fn theme_card(
         .child(
             div()
                 .mt(px(8.))
-                .px(px(3.))
-                .text_size(px(13.5))
-                .font_weight(theme::W_500)
-                .text_color(theme::text_primary())
-                .truncate()
-                .child(name),
+                .pl(px(3.))
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(px(13.5))
+                        .font_weight(theme::W_500)
+                        .text_color(theme::text_primary())
+                        .truncate()
+                        .child(name),
+                )
+                .children(more),
         )
         .child(div().px(px(3.)).h(px(16.)).text_size(px(11.5)).text_color(theme::text_dim()).truncate().child(note))
+        .children(overlay)
+}
+
+/// A card's "⋯": opens its menu where it was clicked (not the card's click).
+fn more_button(id: SharedString, open: bool, on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(24.))
+        .rounded_full()
+        .cursor_pointer()
+        .when(open, |d| d.bg(theme::ink_a(0.1)))
+        .hover(|s| s.bg(theme::ink_a(0.1)))
+        .child(icon(Icon::MoreHoriz, px(16.), theme::text_muted()))
+        .on_click(move |ev, window, cx| {
+            cx.stop_propagation();
+            on_click(ev, window, cx);
+        })
+}
+
+/// Over a card whose Remove was picked: what removing does, Keep and Remove.
+fn remove_overlay(id: &str, text: String, keep: Stateful<Div>, remove: Stateful<Div>) -> Stateful<Div> {
+    let solid: Hsla = theme::background().into();
+    div()
+        .id(SharedString::from(format!("theme-card-remove-{id}")))
+        .absolute()
+        .inset_0()
+        .occlude()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(10.))
+        .p(px(12.))
+        .rounded(px(theme::R_ITEM + 3.))
+        .bg(Hsla { a: 0.94, ..solid })
+        .border_2()
+        .border_color(Hsla { a: 0.6, ..theme::danger().into() })
+        // A click beside the buttons is not the card's.
+        .on_click(|_, _, cx| cx.stop_propagation())
+        .child(icon(Icon::DeleteOutline, px(20.), theme::danger_text()))
+        .child(div().text_size(px(12.5)).line_height(px(17.)).text_center().text_color(theme::text_primary()).child(text))
+        .child(div().flex().gap(px(6.)).child(keep).child(remove))
 }
 
 /// The last card: more themes from the gallery.
@@ -438,37 +500,10 @@ impl ThemesDialog {
                 button_sm("theme-dev-unlink", ButtonKind::Ghost, tr!("Unlink folder"))
                     .on_click(move |_, _, cx| svc_unlink.update(cx, |s, cx| s.link_dev_folder(None, cx))),
             );
-        } else if installed.is_some() {
-            if self.confirm_remove.as_deref() == Some(id.as_str()) {
-                buttons.push(button_sm("theme-remove-keep", ButtonKind::Ghost, tr!("Keep")).on_click(cx.listener(|d, _, _, cx| {
-                    d.confirm_remove = None;
-                    cx.notify();
-                })));
-                let remove = id.clone();
-                buttons.push(button_sm("theme-remove-yes", ButtonKind::Danger, tr!("Remove")).on_click(cx.listener(move |d, _, _, cx| {
-                    d.confirm_remove = None;
-                    let remove = remove.clone();
-                    d.service.update(cx, |s, cx| s.remove_installed(&remove, cx));
-                })));
-            } else {
-                let ask = id.clone();
-                buttons.push(button_sm("theme-remove", ButtonKind::Ghost, tr!("Remove\u{2026}")).on_click(cx.listener(
-                    move |d, _, _, cx| {
-                        d.confirm_remove = Some(ask.clone());
-                        cx.notify();
-                    },
-                )));
-            }
         }
-        let asking = self.confirm_remove.as_deref() == Some(id.as_str()) && dev.is_none();
-        // The card above shows the version; this line says where it came from.
-        let line = if asking {
-            tr!("Remove {name}? Heronite's own look is used again.", name = name.clone())
-        } else if origin_text.is_empty() {
-            tr!("Version {version}", version = resolved.version.to_string())
-        } else {
-            origin_text
-        };
+        // The card above shows the version and has Remove in its menu; this
+        // line says where it came from.
+        let line = if origin_text.is_empty() { tr!("Version {version}", version = resolved.version.to_string()) } else { origin_text };
         // The theme's name, where it came from and what can be done with it
         // (update, reload, remove) head its options.
         let header = div()
@@ -491,13 +526,7 @@ impl ThemesDialog {
                             .truncate()
                             .child(tr!("Customize {name}", name)),
                     )
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .text_color(if asking { theme::text_primary() } else { theme::text_dim() })
-                            .truncate()
-                            .child(line),
-                    ),
+                    .child(div().text_size(px(12.)).text_color(theme::text_dim()).truncate().child(line)),
             )
             .child(div().flex().flex_none().items_center().gap(px(6.)).children(buttons));
         rows.insert(0, header.into_any_element());
@@ -595,8 +624,11 @@ impl ThemesDialog {
             true,
             true,
             None,
+            None,
+            None,
             cx.listener(|d, _, _, cx| {
                 d.confirm_remove = None;
+                d.card_remove = None;
                 d.service.update(cx, |s, cx| s.activate_theme(None, cx));
             }),
         ));
@@ -629,6 +661,42 @@ impl ThemesDialog {
             let id = t.id.clone();
             let broken = t.error.clone().map(|e| tr!("This theme does not read: {why}", why = e));
             let hint = broken.clone().or_else(|| update.then(|| tr!("A newer version is in Get more themes.").into()));
+            let more = {
+                let id = t.id.clone();
+                let open = self.card_menu.as_ref().is_some_and(|(m, _)| *m == id);
+                more_button(
+                    SharedString::from(format!("theme-card-more-{id}")),
+                    open,
+                    cx.listener(move |d, ev: &ClickEvent, _, cx| {
+                        d.card_remove = None;
+                        d.card_menu = (!open).then(|| (id.clone(), ev.position()));
+                        cx.notify();
+                    }),
+                )
+            };
+            let overlay = (self.card_remove.as_deref() == Some(t.id.as_str())).then(|| {
+                let text = if on {
+                    tr!("Remove {name}? Heronite's own look is used again.", name = t.name.clone())
+                } else {
+                    tr!("Remove {name}?", name = t.name.clone())
+                };
+                let keep = button_sm(SharedString::from(format!("theme-card-keep-{}", t.id)), ButtonKind::Glass, tr!("Keep")).on_click(
+                    cx.listener(|d, _, _, cx| {
+                        cx.stop_propagation();
+                        d.card_remove = None;
+                        cx.notify();
+                    }),
+                );
+                let remove_id = t.id.clone();
+                let remove = button_sm(SharedString::from(format!("theme-card-remove-yes-{}", t.id)), ButtonKind::Danger, tr!("Remove"))
+                    .on_click(cx.listener(move |d, _, _, cx| {
+                        cx.stop_propagation();
+                        d.card_remove = None;
+                        let remove_id = remove_id.clone();
+                        d.service.update(cx, |s, cx| s.remove_installed(&remove_id, cx));
+                    }));
+                remove_overlay(&t.id, text, keep, remove)
+            });
             cards = cards.child(theme_card(
                 SharedString::from(format!("theme-card-{}", t.id)),
                 picture,
@@ -639,8 +707,11 @@ impl ThemesDialog {
                 broken.is_none(),
                 broken.is_none(),
                 hint,
+                Some(more),
+                overlay,
                 cx.listener(move |d, _, _, cx| {
                     d.confirm_remove = None;
+                    d.card_remove = None;
                     let id = id.clone();
                     d.service.update(cx, |s, cx| s.activate_theme(Some(id), cx));
                 }),
@@ -667,6 +738,8 @@ impl ThemesDialog {
                 true,
                 false,
                 Some(dir.display().to_string()),
+                None,
+                None,
                 |_, _, _| {},
             ));
         }
@@ -787,9 +860,83 @@ impl ThemesDialog {
             .child(button("theme-installed-done", ButtonKind::Glass, tr!("Done")).on_click(cx.listener(|this, _, _, cx| this.close(cx))))
     }
 
+    /// The "⋯" menu of the card it was opened on, where it was clicked:
+    /// Update (when its list has a newer version), Open folder and Remove.
+    pub(super) fn render_card_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (id, at) = self.card_menu.clone()?;
+        let s = self.service.read(cx);
+        let t = s.snapshot().installed(&id)?.clone();
+        let update = s.snapshot().updates.iter().find(|u| u.id == id).map(|u| u.offered.to_string());
+        let offer = s
+            .snapshot()
+            .offers
+            .iter()
+            .find(|o| o.entry.id == id && matches!(o.state, crate::services::themes::ThemeOfferState::Update(_)))
+            .cloned();
+        let item = |key: &str, ic: Icon, label: SharedString| {
+            menu_item(SharedString::from(format!("theme-menu-{key}")), false)
+                .child(icon(ic, px(17.), theme::text_muted()))
+                .child(div().flex_1().min_w_0().truncate().child(label))
+        };
+        let mut panel = menu_panel(MENU_W);
+        if let (Some(version), Some(offer)) = (update, offer) {
+            panel = panel.child(item("update", Icon::Update, tr!("Update to {version}", version).into()).on_click(cx.listener(
+                move |d, _, _, cx| {
+                    d.card_menu = None;
+                    d.picked = Some(offer.entry.id.clone());
+                    d.open_community(cx);
+                    d.prepare(&offer, cx);
+                },
+            )));
+        }
+        let dir = t.dir.clone();
+        panel = panel.child(item("folder", Icon::FolderOpen, tr!("Open folder").into()).on_click(cx.listener(move |d, _, _, cx| {
+            d.card_menu = None;
+            if let Err(e) = heronite_platform::shell::open(&dir) {
+                log::warn!("opening {}: {e}", dir.display());
+            }
+            cx.notify();
+        })));
+        panel = panel.child(menu_separator()).child(
+            menu_item("theme-menu-remove", false)
+                .text_color(theme::danger_text())
+                .child(icon(Icon::DeleteOutline, px(17.), theme::danger_text()))
+                .child(div().flex_1().child(tr!("Remove\u{2026}")))
+                .on_click(cx.listener(move |d, _, _, cx| {
+                    d.card_menu = None;
+                    d.card_remove = Some(id.clone());
+                    cx.notify();
+                })),
+        );
+        let at = point(at.x - px(MENU_W - 24.), at.y + px(8.));
+        Some(
+            deferred(
+                div()
+                    .id("theme-menu-backdrop")
+                    .absolute()
+                    .inset_0()
+                    .occlude()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|d, _, _, cx| {
+                            d.card_menu = None;
+                            cx.notify();
+                        }),
+                    )
+                    .child(anchored().position(at).snap_to_window_with_margin(px(8.)).child(
+                        div().id("theme-menu").occlude().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(panel),
+                    )),
+            )
+            .with_priority(40)
+            .into_any_element(),
+        )
+    }
+
     /// Switches to the Community tab and ensures the lists have been read.
     pub(super) fn open_community(&mut self, cx: &mut Context<Self>) {
         self.confirm_remove = None;
+        self.card_menu = None;
+        self.card_remove = None;
         self.face = Face::Main(Tab::Community);
         self.lists_open = false;
         if self.service.read(cx).snapshot().read_at.is_some() {

@@ -3,8 +3,8 @@
 //!
 //! - **Installed** (`installed.rs`): installed themes with their real preview
 //!   pictures, live switching, active theme variant / options / recommended
-//!   look, origin & Remove, Install from a file…, and Link folder… for theme
-//!   development.
+//!   look, origin, a "⋯" menu on each card (Update, Open folder, Remove),
+//!   Install from a file…, and Link folder… for theme development.
 //! - **Get more themes** (`gallery.rs`): community gallery with search,
 //!   filters, previews, detail pane, Install / Update / Apply, and Lists…
 //!   (`lists_manager.rs`).
@@ -130,8 +130,12 @@ pub struct ThemesDialog {
     dev_preview: Option<(String, Option<Arc<RenderImage>>, Option<Arc<RenderImage>>)>,
     /// `sha256` of the linked dev preview currently decoding off the UI thread.
     dev_preview_loading: Option<String>,
-    /// The installed theme whose Remove asks to be confirmed.
+    /// The broken installed theme whose Remove asks to be confirmed.
     confirm_remove: Option<String>,
+    /// The installed theme whose "⋯" menu is open, and where it was clicked.
+    card_menu: Option<(String, Point<Pixels>)>,
+    /// The installed theme whose card asks to confirm its removal.
+    card_remove: Option<String>,
     /// The lists are read from the network once what was read before shows.
     network_pending: bool,
     scroll: ScrollHandle,
@@ -194,6 +198,8 @@ impl ThemesDialog {
             dev_preview: None,
             dev_preview_loading: None,
             confirm_remove: None,
+            card_menu: None,
+            card_remove: None,
             network_pending: false,
             scroll: ScrollHandle::new(),
             installed_scroll: ScrollHandle::new(),
@@ -251,7 +257,8 @@ impl ThemesDialog {
         this
     }
 
-    /// Esc cancels removal confirmation, goes back from the installer, and closes "Lists…".
+    /// Esc closes a card's menu, cancels a removal, goes back from the
+    /// installer, and closes "Lists…".
     pub fn on_escape(&mut self, cx: &mut Context<Self>) -> bool {
         match &self.face {
             Face::Confirm(c) if c.installing.is_none() => {
@@ -262,8 +269,14 @@ impl ThemesDialog {
                 }
                 false
             }
-            Face::Main(Tab::Installed) if self.confirm_remove.is_some() => {
+            Face::Main(Tab::Installed) if self.card_menu.is_some() => {
+                self.card_menu = None;
+                cx.notify();
+                true
+            }
+            Face::Main(Tab::Installed) if self.confirm_remove.is_some() || self.card_remove.is_some() => {
                 self.confirm_remove = None;
+                self.card_remove = None;
                 cx.notify();
                 true
             }
@@ -377,12 +390,15 @@ impl Render for ThemesDialog {
                 };
                 let top = div().flex().items_center().gap(px(12.)).child(switcher).child(div().flex_1()).child(make_your_own());
                 let body = div().flex().flex_col().gap(px(14.)).child(top).child(content);
-                dialog(
+                let main = dialog(
                     DialogProps { id: "themes".into(), title: tr!("Themes").into(), width: 1060f32.min(vw * 0.96), height: None },
                     body.into_any_element(),
                     Some(footer.into_any_element()),
                     on_close,
-                )
+                );
+                // A card's menu, over the dialog (the cards' scroll clips).
+                let menu = (tab == Tab::Installed).then(|| self.render_card_menu(cx)).flatten();
+                div().absolute().inset_0().child(main).children(menu).into_any_element()
             }
             Face::Confirm(c) => {
                 let back = c.return_to.is_some();
