@@ -899,6 +899,7 @@ impl CollectionView {
             ThemesRequest::Manage => cx.new(|cx| ThemesDialog::manage(window, cx)),
             ThemesRequest::Gallery { pick } => cx.new(|cx| ThemesDialog::gallery(pick, window, cx)),
             ThemesRequest::File(path) => cx.new(|cx| ThemesDialog::file(path, window, cx)),
+            ThemesRequest::Repo(address) => cx.new(|cx| ThemesDialog::repo(&address, window, cx)),
         };
         self.open_dialog(view, cx);
     }

@@ -293,6 +293,11 @@ The whole package can be 16 MB at most.
 ## Sharing
 
 - **A file**: send the `.heronite-theme` file that `theme pack` writes.
+- **A repository**: put the theme's folder in a public repository on
+  GitHub, GitLab, Codeberg or Bitbucket. Anyone can install it with **☰ →
+  Themes → From a repository…** and the repository's address. When the
+  repository holds several themes, give the address of the theme's folder
+  (`…/tree/main/my-theme`). Only the theme's files are taken.
 - **Your own list**: in a copy of the Heronite repository, keep only your
   folders in `extensions/themes/` and run
   `python3 scripts/themes-index.py --base <your https address> --pack-dir extensions/themes/packages`.

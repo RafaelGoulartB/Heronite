@@ -58,6 +58,9 @@ pub enum ThemesRequest {
     Gallery { pick: Option<String> },
     /// A package or folder to install (a file opened with the app, dropped).
     File(PathBuf),
+    /// "From a repository…" with this address, downloaded at once (empty:
+    /// the field, to fill).
+    Repo(String),
 }
 
 /// What a list's entry is to what is installed.

@@ -13,6 +13,7 @@
 //!   against a theme that crashes the app.
 //! - [`index`] and [`lists`]: lists of themes, kept offline, their updates
 //!   and installing an entry.
+//! - [`repo`]: a theme taken from a Git repository's address.
 
 pub mod error;
 pub mod index;
@@ -20,6 +21,7 @@ pub mod layout;
 pub mod lists;
 pub mod manifest;
 pub mod package;
+pub mod repo;
 pub mod resolve;
 pub mod store;
 pub mod tokens;

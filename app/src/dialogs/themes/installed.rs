@@ -1,10 +1,10 @@
 //! The "Installed" tab of the Themes modal: the themes installed on this PC
 //! (Heronite's own look first), each showing its real preview picture when
 //! available, a click to switch live, and a "⋯" menu (Update, Open folder,
-//! Remove, which the card asks to confirm); under the theme in use, its
-//! variant, its options, its recommended look and where it came from
-//! (Update, Reload, Unlink folder); and footer actions to install from a
-//! file or link a local theme folder being worked on.
+//! Open repository, Remove, which the card asks to confirm); under the theme
+//! in use, its variant, its options, its recommended look and where it came
+//! from (Update, Reload, Unlink folder); and footer actions to install from
+//! a file or a repository, or link a local theme folder being worked on.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -379,7 +379,8 @@ impl ThemesDialog {
             (None, Some(t)) => {
                 let in_use: Vec<(String, bool)> = s.snapshot().copies.iter().map(|c| (c.url.clone(), c.builtin)).collect();
                 let checkout = t.list().is_some_and(|l| s.is_checkout(l));
-                words::origin(&origin_among(s.lists(), &in_use, t.list()), checkout)
+                let repo = t.list().is_none().then(|| t.record.as_ref().and_then(|r| words::repo_origin(&r.from))).flatten();
+                repo.unwrap_or_else(|| words::origin(&origin_among(s.lists(), &in_use, t.list()), checkout))
             }
             (None, None) => String::new(),
         };
@@ -848,6 +849,16 @@ impl ThemesDialog {
             ))
             .child(
                 icon_action_button(
+                    "theme-installed-repo",
+                    ButtonKind::Ghost,
+                    Icon::CloudDownload,
+                    tr!("From a repository\u{2026}"),
+                    cx.listener(|this, _, window, cx| this.open_repo(window, cx)),
+                )
+                .tooltip(crate::ui::tooltip(tr!("Install a theme from its Git repository on GitHub, GitLab, Codeberg or Bitbucket."))),
+            )
+            .child(
+                icon_action_button(
                     "theme-installed-link",
                     ButtonKind::Ghost,
                     Icon::Link,
@@ -861,7 +872,8 @@ impl ThemesDialog {
     }
 
     /// The "⋯" menu of the card it was opened on, where it was clicked:
-    /// Update (when its list has a newer version), Open folder and Remove.
+    /// Update (when its list has a newer version), Open folder, Open
+    /// repository (when it came from one) and Remove.
     pub(super) fn render_card_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (id, at) = self.card_menu.clone()?;
         let s = self.service.read(cx);
@@ -873,6 +885,7 @@ impl ThemesDialog {
             .iter()
             .find(|o| o.entry.id == id && matches!(o.state, crate::services::themes::ThemeOfferState::Update(_)))
             .cloned();
+        let page = t.record.as_ref().map(|r| r.from.clone()).filter(|f| words::repo_origin(f).is_some());
         let item = |key: &str, ic: Icon, label: SharedString| {
             menu_item(SharedString::from(format!("theme-menu-{key}")), false)
                 .child(icon(ic, px(17.), theme::text_muted()))
@@ -897,6 +910,13 @@ impl ThemesDialog {
             }
             cx.notify();
         })));
+        if let Some(page) = page {
+            panel = panel.child(item("repo", Icon::OpenInNew, tr!("Open repository").into()).on_click(cx.listener(move |d, _, _, cx| {
+                d.card_menu = None;
+                crate::ui::open_external(&page);
+                cx.notify();
+            })));
+        }
         panel = panel.child(menu_separator()).child(
             menu_item("theme-menu-remove", false)
                 .text_color(theme::danger_text())

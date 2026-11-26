@@ -202,11 +202,17 @@ pub fn install(paths: &DataPaths, path: &Path, confirmed: bool) -> Result<Instal
 /// Installs the package at `path` the user approved after [`inspect`]
 /// showed `sha256`: refused when the file changed in between.
 pub fn install_approved(paths: &DataPaths, path: &Path, sha256: &str) -> Result<InstallOutcome, ThemeError> {
+    install_approved_as(paths, path, sha256, &path.display().to_string())
+}
+
+/// [`install_approved`], recording `from` as where the theme came from (a
+/// repository's page, for a theme taken from one into the cache).
+pub fn install_approved_as(paths: &DataPaths, path: &Path, sha256: &str, from: &str) -> Result<InstallOutcome, ThemeError> {
     let pkg = package::read(path)?;
     if pkg.sha256 != sha256 {
         return Err(ThemeError::Changed);
     }
-    install_package(paths, &pkg, &path.display().to_string(), None, true)
+    install_package(paths, &pkg, from, None, true)
 }
 
 /// Writes `pkg` as the installed theme of its id, replacing the one there.

@@ -175,7 +175,7 @@ fn send(http: &Http, url: &str, max: u64, public: bool) -> Result<Response, List
 /// GETs `url` (an entry's file, public addresses only), following up to
 /// [`MAX_PACKAGE_REDIRECTS`] redirects, each to an `https` address. What
 /// comes is checked against the list's SHA-256 anyway.
-fn get_following(http: &Http, url: &str, max: u64) -> Result<Vec<u8>, ListError> {
+pub(crate) fn get_following(http: &Http, url: &str, max: u64) -> Result<Vec<u8>, ListError> {
     if !https_url(url) {
         return Err(ListError::NotHttps);
     }

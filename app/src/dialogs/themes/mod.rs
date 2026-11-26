@@ -3,11 +3,14 @@
 //!
 //! - **Installed** (`installed.rs`): installed themes with their real preview
 //!   pictures, live switching, active theme variant / options / recommended
-//!   look, origin, a "⋯" menu on each card (Update, Open folder, Remove),
-//!   Install from a file…, and Link folder… for theme development.
+//!   look, origin, a "⋯" menu on each card (Update, Open folder, Open
+//!   repository, Remove), Install from a file…, From a repository… and Link
+//!   folder… for theme development.
 //! - **Get more themes** (`gallery.rs`): community gallery with search,
 //!   filters, previews, detail pane, Install / Update / Apply, and Lists…
 //!   (`lists_manager.rs`).
+//! - **From a repository** (`repo.rs`): the address of a Git repository,
+//!   whose theme is taken out and shown in the installer.
 //! - **Installer** (`confirm.rs`): package inspection, trust badge, changes
 //!   summary, and Cancel · Install only · Install and apply.
 //!
@@ -20,6 +23,7 @@ mod confirm;
 mod gallery;
 mod installed;
 mod lists_manager;
+mod repo;
 pub mod words;
 
 use std::collections::{HashMap, HashSet};
@@ -31,6 +35,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
 use heronite_themes::lists::Origin;
+use heronite_themes::repo::{clear_repo_copy, RepoAddress, RepoError};
 use heronite_themes::{PreparedTheme, ThemeError, ThemeInfo};
 
 use super::DialogEvent;
@@ -65,7 +70,25 @@ pub(crate) enum Filter {
 /// Where the package being confirmed comes from.
 enum Package {
     File(PathBuf),
-    List { prepared: Arc<PreparedTheme>, origin: Origin },
+    List {
+        prepared: Arc<PreparedTheme>,
+        origin: Origin,
+    },
+    /// A theme taken from a repository into the cache (`dir`).
+    Repo {
+        dir: PathBuf,
+        address: RepoAddress,
+    },
+}
+
+impl Package {
+    /// Where its files are read from (`None`: a list's, in memory).
+    fn path(&self) -> Option<&PathBuf> {
+        match self {
+            Self::File(path) | Self::Repo { dir: path, .. } => Some(path),
+            Self::List { .. } => None,
+        }
+    }
 }
 
 /// What the installer shows beside [`ThemeInfo`], read from the package.
@@ -98,6 +121,8 @@ struct Confirm {
 enum Face {
     Main(Tab),
     Confirm(Box<Confirm>),
+    /// The address of a repository to take a theme from.
+    Repo,
 }
 
 pub struct ThemesDialog {
@@ -136,6 +161,11 @@ pub struct ThemesDialog {
     card_menu: Option<(String, Point<Pixels>)>,
     /// The installed theme whose card asks to confirm its removal.
     card_remove: Option<String>,
+    /// "From a repository…": its address, why the last one failed, and
+    /// whether one is being downloaded.
+    repo_input: Entity<InputState>,
+    repo_error: Option<RepoError>,
+    repo_fetching: bool,
     /// The lists are read from the network once what was read before shows.
     network_pending: bool,
     scroll: ScrollHandle,
@@ -164,10 +194,13 @@ impl ThemesDialog {
         .detach();
         // The previews are GPU textures: dropping the last handle does not free
         // them, so a dialog opened again and again would keep every set.
-        cx.on_release_in(window, |d: &mut Self, window, _| {
+        cx.on_release_in(window, |d: &mut Self, window, cx| {
             for img in d.images() {
                 let _ = window.drop_image(img);
             }
+            // A theme taken from a repository and not installed.
+            let data = d.service.read(cx).data_paths().clone();
+            cx.background_executor().spawn(async move { clear_repo_copy(&data) }).detach();
         })
         .detach();
         let list_input = new_input(window, cx, "", "https://");
@@ -175,6 +208,13 @@ impl ThemesDialog {
             if matches!(ev, InputEvent::PressEnter { .. }) {
                 this.add_list(window, cx);
             }
+        })
+        .detach();
+        let repo_input = new_input(window, cx, "", "https://github.com/\u{2026}");
+        cx.subscribe_in(&repo_input, window, |this: &mut Self, _, ev: &InputEvent, _, cx| match ev {
+            InputEvent::PressEnter { .. } => this.fetch_repo(cx),
+            InputEvent::Change => cx.notify(),
+            _ => {}
         })
         .detach();
         Self {
@@ -200,6 +240,9 @@ impl ThemesDialog {
             confirm_remove: None,
             card_menu: None,
             card_remove: None,
+            repo_input,
+            repo_error: None,
+            repo_fetching: false,
             network_pending: false,
             scroll: ScrollHandle::new(),
             installed_scroll: ScrollHandle::new(),
@@ -257,8 +300,18 @@ impl ThemesDialog {
         this
     }
 
+    /// "From a repository…" with `address` typed and downloading (empty:
+    /// the field, to fill).
+    pub fn repo(address: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut this = Self::build(window, cx);
+        this.repo_input.update(cx, |s, cx| s.set_value(address.to_owned(), window, cx));
+        this.open_repo(window, cx);
+        this.fetch_repo(cx);
+        this
+    }
+
     /// Esc closes a card's menu, cancels a removal, goes back from the
-    /// installer, and closes "Lists…".
+    /// installer and from "From a repository…", and closes "Lists…".
     pub fn on_escape(&mut self, cx: &mut Context<Self>) -> bool {
         match &self.face {
             Face::Confirm(c) if c.installing.is_none() => {
@@ -268,6 +321,12 @@ impl ThemesDialog {
                     return true;
                 }
                 false
+            }
+            Face::Repo if !self.repo_fetching => {
+                self.repo_error = None;
+                self.face = Face::Main(Tab::Installed);
+                cx.notify();
+                true
             }
             Face::Main(Tab::Installed) if self.card_menu.is_some() => {
                 self.card_menu = None;
@@ -399,6 +458,29 @@ impl Render for ThemesDialog {
                 // A card's menu, over the dialog (the cards' scroll clips).
                 let menu = (tab == Tab::Installed).then(|| self.render_card_menu(cx)).flatten();
                 div().absolute().inset_0().child(main).children(menu).into_any_element()
+            }
+            Face::Repo => {
+                let props = DialogProps {
+                    id: "theme-repo".into(),
+                    title: tr!("Install from a repository").into(),
+                    width: 640f32.min(vw * 0.96),
+                    height: None,
+                };
+                let entity = cx.entity().downgrade();
+                dialog_scrolled_with_back(
+                    props,
+                    &self.scroll,
+                    self.render_repo().into_any_element(),
+                    Some(self.render_repo_footer(cx).into_any_element()),
+                    move |_, cx| {
+                        entity
+                            .update(cx, |d, cx| {
+                                d.on_escape(cx);
+                            })
+                            .ok();
+                    },
+                    on_close,
+                )
             }
             Face::Confirm(c) => {
                 let back = c.return_to.is_some();

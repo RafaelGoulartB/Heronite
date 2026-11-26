@@ -374,7 +374,8 @@ impl CollectionView {
             }
             // The Themes modal on its Installed tab (`themes-installed`), on
             // "Get more themes" (`themes:<id>` picks that entry) and the
-            // installer of a package (`theme-file:<path>`).
+            // installer of a package (`theme-file:<path>`) or of a
+            // repository's theme (`theme-repo:<address>`).
             "themes-installed" => self.open_themes(crate::services::themes::ThemesRequest::Manage, window, cx),
             w if w == "themes" || w.starts_with("themes:") => {
                 let pick = w.strip_prefix("themes:").map(str::to_owned);
@@ -383,6 +384,10 @@ impl CollectionView {
             w if w.starts_with("theme-file:") => {
                 let path = std::path::PathBuf::from(&w["theme-file:".len()..]);
                 self.open_themes(crate::services::themes::ThemesRequest::File(path), window, cx);
+            }
+            w if w.starts_with("theme-repo:") => {
+                let address = w["theme-repo:".len()..].to_owned();
+                self.open_themes(crate::services::themes::ThemesRequest::Repo(address), window, cx);
             }
             w if w.starts_with("launch-problem:") => self.debug_launch_problem(&w["launch-problem:".len()..], false, cx),
             w if w.starts_with("launch-problem-toast:") => self.debug_launch_problem(&w["launch-problem-toast:".len()..], true, cx),

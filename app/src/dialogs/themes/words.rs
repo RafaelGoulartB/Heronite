@@ -11,6 +11,7 @@
 use heronite_i18n::tr;
 use heronite_themes::index::IndexError;
 use heronite_themes::lists::{host_of, is_local, ListError, Origin};
+use heronite_themes::repo::{RepoAddress, RepoError};
 use heronite_themes::{BaseScheme, LayoutTarget, ThemeError, HERONITE_THEMES_LIST};
 
 /// What went wrong with a theme package, in a sentence.
@@ -80,6 +81,46 @@ pub fn list_origin(url: &str, builtin: bool) -> Origin {
     } else {
         Origin::List(url.to_owned())
     }
+}
+
+/// Why a theme could not be taken from a repository, in a sentence.
+pub fn repo_error(e: &RepoError) -> String {
+    match e {
+        RepoError::NotAnAddress => {
+            tr!("This is not the address of a repository. Paste the address of its page, like https://github.com/someone/theme.").into()
+        }
+        RepoError::Unreachable(_) => tr!("Could not reach the repository. Check your connection.").into(),
+        RepoError::NotFound => tr!("There is no public repository at this address.").into(),
+        RepoError::Status(status) => tr!("The repository's server answered with an error ({status}).", status),
+        RepoError::TooLarge => tr!("The repository is larger than 32 MB. Ask its author for the theme's file instead.").into(),
+        RepoError::NotAnArchive(_) => tr!("The server did not send the repository's files.").into(),
+        RepoError::NoTheme(Some(folder)) => tr!("There is no theme.toml in the folder {folder}.", folder = folder.clone()),
+        RepoError::NoTheme(None) => tr!("There is no theme in this repository (no theme.toml).").into(),
+        RepoError::SeveralThemes(folders) => tr!(
+            "This repository holds several themes ({folders}). Paste the address of the folder of the one you want.",
+            folders = folders.join(", ")
+        ),
+        RepoError::Theme(e) => error(e),
+        RepoError::Io(_) => tr!("It could not be saved in the data folder.").into(),
+    }
+}
+
+/// The engine's words under [`repo_error`], for the theme's author.
+pub fn repo_detail(e: &RepoError) -> Option<String> {
+    match e {
+        RepoError::Theme(e) => detail(e),
+        RepoError::Unreachable(m) | RepoError::NotAnArchive(m) | RepoError::Io(m) => Some(m.clone()),
+        _ => None,
+    }
+}
+
+/// Where an installed theme came from, when it was taken from a
+/// repository: `from` is the page its record keeps.
+pub fn repo_origin(from: &str) -> Option<String> {
+    if !from.starts_with("https://") {
+        return None;
+    }
+    RepoAddress::parse(from).ok().map(|a| tr!("From {host}", host = a.display()))
 }
 
 /// Where a theme comes from, in a few words. `checkout`: a list on this

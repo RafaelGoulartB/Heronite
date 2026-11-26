@@ -50,9 +50,15 @@ type Read = (ThemeInfo, Extras, Option<image::RgbaImage>);
 impl ThemesDialog {
     /// The installer of `path`, reading it off the UI thread.
     pub(super) fn open_file(&mut self, path: PathBuf, return_to: Option<Tab>, cx: &mut Context<Self>) {
-        let path = package_path(&path);
+        self.open_package(Package::File(package_path(&path)), return_to, cx);
+    }
+
+    /// The installer of a file or a theme taken from a repository, reading
+    /// it off the UI thread.
+    pub(super) fn open_package(&mut self, from: Package, return_to: Option<Tab>, cx: &mut Context<Self>) {
+        let Some(path) = from.path().cloned() else { return };
         self.face = Face::Confirm(Box::new(Confirm {
-            from: Package::File(path.clone()),
+            from,
             info: None,
             extras: Extras::default(),
             preview: None,
@@ -169,6 +175,17 @@ impl ThemesDialog {
             Package::File(path) => {
                 let (path, sha) = (path.clone(), info.sha256.clone());
                 Box::new(move || store::install_approved(&data, &path, &sha))
+            }
+            // Its page is kept as where it came from; the copy goes.
+            Package::Repo { dir, address } => {
+                let (dir, sha, page) = (dir.clone(), info.sha256.clone(), address.page.clone());
+                Box::new(move || {
+                    let out = store::install_approved_as(&data, &dir, &sha, &page);
+                    if out.is_ok() {
+                        heronite_themes::repo::clear_repo_copy(&data);
+                    }
+                    out
+                })
             }
             Package::List { prepared, .. } => {
                 let prepared = prepared.clone();

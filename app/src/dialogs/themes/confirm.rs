@@ -56,31 +56,39 @@ pub(super) fn install_labels(action: InstallAction) -> (&'static str, &'static s
     }
 }
 
-fn origin_of(c: &Confirm) -> Origin {
+/// Where the package comes from, what that guarantees, and whether it
+/// deserves the caution colour.
+fn origin_of(c: &Confirm, checkout: bool) -> (String, String, bool) {
+    let of = |o: Origin| (words::origin(&o, checkout), words::guarantee(&o), words::cautious(&o));
     match &c.from {
-        Package::File(_) => Origin::File,
-        Package::List { origin, .. } => origin.clone(),
+        Package::File(_) => of(Origin::File),
+        Package::List { origin, .. } => of(origin.clone()),
+        Package::Repo { address, .. } => (
+            tr!("From {host}", host = address.display()),
+            tr!("Nobody checked this repository. A theme only changes how Heronite looks: nothing in it runs.").into(),
+            true,
+        ),
     }
 }
 
-fn trust(origin: &Origin, checkout: bool) -> Div {
-    let c = if words::cautious(origin) { theme::readable(theme::warning()) } else { theme::text_muted().into() };
+fn trust((origin, guarantee, cautious): (String, String, bool)) -> Div {
+    let c = if cautious { theme::readable(theme::warning()) } else { theme::text_muted().into() };
     div()
         .flex()
         .items_start()
         .gap(px(10.))
         .p(px(12.))
         .rounded(px(12.))
-        .bg(if words::cautious(origin) { Hsla { a: 0.08, ..theme::warning().into() } } else { theme::ink_a(0.04) })
-        .child(div().pt(px(1.)).child(icon(if words::cautious(origin) { Icon::Warning } else { Icon::Check }, px(16.), c)))
+        .bg(if cautious { Hsla { a: 0.08, ..theme::warning().into() } } else { theme::ink_a(0.04) })
+        .child(div().pt(px(1.)).child(icon(if cautious { Icon::Warning } else { Icon::Check }, px(16.), c)))
         .child(
             div()
                 .flex()
                 .flex_col()
                 .gap(px(2.))
                 .min_w_0()
-                .child(div().text_size(px(13.)).text_color(theme::text_primary()).child(words::origin(origin, checkout)))
-                .child(div().text_size(px(12.)).line_height(px(16.)).text_color(theme::text_muted()).child(words::guarantee(origin))),
+                .child(div().text_size(px(13.)).text_color(theme::text_primary()).child(origin))
+                .child(div().text_size(px(12.)).line_height(px(16.)).text_color(theme::text_muted()).child(guarantee)),
         )
 }
 
@@ -217,14 +225,17 @@ impl ThemesDialog {
         match &c.info {
             None if c.error.is_none() => return col.child(meta_text(tr!("Reading the package\u{2026}"))),
             None => {
-                return col
-                    .children(c.error.as_ref().map(error_block))
-                    .child(meta_text(tr!("Nothing was installed. Choose another file, or ask the theme's author for one that works.")));
+                let help = if matches!(c.from, Package::Repo { .. }) {
+                    tr!("Nothing was installed. Try another address, or ask the theme's author for one that works.")
+                } else {
+                    tr!("Nothing was installed. Choose another file, or ask the theme's author for one that works.")
+                };
+                return col.children(c.error.as_ref().map(error_block)).child(meta_text(help));
             }
             Some(info) => {
                 let checkout = match &c.from {
                     Package::List { prepared, .. } => self.service.read(cx).is_checkout(&prepared.list),
-                    Package::File(_) => false,
+                    Package::File(_) | Package::Repo { .. } => false,
                 };
                 col = col.child(package(c, info));
                 let mut notes = Vec::new();
@@ -243,7 +254,7 @@ impl ThemesDialog {
                         .child(div().flex_1().min_w_0().child(meta_text(n)))
                 }));
                 col = col
-                    .child(trust(&origin_of(c), checkout))
+                    .child(trust(origin_of(c, checkout)))
                     .child(div().text_size(px(11.)).text_color(theme::text_dim()).child(tr!("SHA-256 {sha}", sha = info.sha256.clone())));
             }
         }
@@ -293,10 +304,17 @@ impl ThemesDialog {
             }
             None => {
                 let again = matches!(c.from, Package::File(_)) && c.error.is_some();
+                let other_repo = matches!(c.from, Package::Repo { .. }) && c.error.is_some();
                 row.when(again, |r| {
                     r.child(
                         button("theme-other-file", ButtonKind::Ghost, tr!("Choose another file\u{2026}"))
                             .on_click(cx.listener(move |this, _, window, cx| this.pick_file(return_to, window, cx))),
+                    )
+                })
+                .when(other_repo, |r| {
+                    r.child(
+                        button("theme-other-repo", ButtonKind::Ghost, tr!("Try another address\u{2026}"))
+                            .on_click(cx.listener(|this, _, window, cx| this.open_repo(window, cx))),
                     )
                 })
                 .child(cancel)
