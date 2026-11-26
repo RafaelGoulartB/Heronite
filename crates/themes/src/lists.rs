@@ -610,6 +610,7 @@ mod tests {
 
         let body = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/showcase/index.json")).unwrap();
         let index = index::parse(&body).unwrap();
+        let offered = index.get("frosted-glass").unwrap().version.to_string();
         let copy = ThemeListCopy { url: "https://a.org/i.json".into(), builtin: false, index: Some(index), read_at: None, error: None };
         let theme = |id: &str, version: &str, list: Option<&str>| InstalledTheme {
             id: id.into(),
@@ -627,7 +628,7 @@ mod tests {
         ];
         let up = updates(&[copy], &installed);
         assert_eq!(up.len(), 1);
-        assert_eq!((up[0].id.as_str(), up[0].offered.to_string()), ("frosted-glass", "1.0.0".to_owned()));
+        assert_eq!((up[0].id.as_str(), up[0].offered.to_string()), ("frosted-glass", offered));
     }
 
     #[test]

@@ -33,6 +33,44 @@ pub fn open_external(target: &str) {
     }
 }
 
+/// Where an add-on's code is, as a link: "Source code on github.com" over
+/// the repository (`owner/repo`), the whole address on hover; it opens in
+/// the browser.
+pub fn source_link(id: impl Into<ElementId>, url: &str) -> Stateful<Div> {
+    let target = url.to_owned();
+    let ink = theme::readable(theme::accent());
+    let (host, repo) = repo_name(url);
+    div()
+        .id(id)
+        .flex()
+        .flex_col()
+        .min_w_0()
+        .text_size(px(12.))
+        .line_height(px(16.))
+        .cursor_pointer()
+        .hover(|s| s.opacity(0.8))
+        .on_click(move |_, _, _| open_external(&target))
+        .child(div().text_color(theme::text_dim()).child(heronite_i18n::tr!("Source code on {host}", host)))
+        .child(div().flex().items_center().gap(px(4.)).min_w_0().child(div().min_w_0().truncate().text_color(ink).child(repo)).child(icon(
+            Icon::OpenInNew,
+            px(12.),
+            ink,
+        )))
+        .tooltip(tooltip(url.to_owned()))
+}
+
+/// The host and the repository (`owner/repo`) of the address of a
+/// repository or of a page in it (GitLab's groups nest: everything before
+/// its `/-/`).
+pub fn repo_name(url: &str) -> (String, String) {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    let mut parts = rest.split('/').filter(|p| !p.is_empty());
+    let host = parts.next().unwrap_or_default().trim_start_matches("www.").to_owned();
+    let path: Vec<&str> = parts.collect();
+    let keep = if host == "gitlab.com" { path.iter().position(|p| *p == "-").unwrap_or(path.len()) } else { path.len().min(2) };
+    (host, path[..keep].join("/"))
+}
+
 /// Monochrome icon tinted with `color` (the desktop theme's own drawing of
 /// it when the theme being drawn brings one).
 pub fn icon(icon: Icon, size: Pixels, color: impl Into<Hsla>) -> Svg {
@@ -141,5 +179,24 @@ impl Render for Tip {
             .line_height(px(17.))
             .text_color(theme::text_primary())
             .child(self.0.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // Not `super::*`: GPUI's own `test` macro would shadow `#[test]`.
+    use super::repo_name;
+
+    #[test]
+    fn a_source_is_named_by_its_repository() {
+        let named = |url: &str| {
+            let (host, repo) = repo_name(url);
+            format!("{host} {repo}")
+        };
+        let pinned = "https://github.com/RafaelGoulartB/heronite-addons-official/tree/6399fc05/themes/desktop/bento-grid";
+        assert_eq!(named(pinned), "github.com RafaelGoulartB/heronite-addons-official");
+        assert_eq!(named("https://www.github.com/me/nord"), "github.com me/nord");
+        assert_eq!(named("https://gitlab.com/group/sub/themes/-/tree/main/nord"), "gitlab.com group/sub/themes");
+        assert_eq!(named("https://codeberg.org/me/nord/src/commit/abc/nord"), "codeberg.org me/nord");
     }
 }

@@ -118,9 +118,14 @@ fn a_package_entry_reads_with_its_repo_and_licence() {
     assert_eq!(e.repo.as_deref(), Some("https://lists.example.org/me/wikipedia"));
     assert_eq!(e.license.as_deref(), Some("MIT"));
     assert_eq!((e.manifest.size, e.script.size), (0, 0), "no files of their own");
-    // The committed list names files, and nothing more.
-    let committed = index::parse(&std::fs::read(example("wikipedia").join("../index.json")).unwrap()).unwrap();
-    assert!(committed.entries.iter().all(|e| !e.is_package() && e.repo.is_none() && e.license.is_none()));
+    // The official list names files, and where their code is at that
+    // version (heronite-addons gives every entry its folder's page).
+    let official = index::parse(&std::fs::read(example("wikipedia").join("../index.json")).unwrap()).unwrap();
+    assert!(official.entries.iter().all(|e| !e.is_package() && e.license.is_none()));
+    assert!(official
+        .entries
+        .iter()
+        .all(|e| e.repo.as_deref().is_some_and(|r| r.starts_with("https://github.com/") && r.contains("/tree/"))));
 }
 
 #[test]

@@ -1,7 +1,7 @@
 # Frosted Glass: frosted glass panels over the game's art, in teal and apricot.
 id = "frosted-glass"
 name = "Frosted Glass"
-version = "1.0.0"
+version = "1.0.1"
 api = 1
 kind = "desktop"
 author = "Heronite"

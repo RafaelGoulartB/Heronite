@@ -208,7 +208,9 @@ impl ExtensionsDialog {
                     .gap(px(2.))
                     .min_w_0()
                     .child(div().text_size(px(12.5)).text_color(theme::text_primary()).child(words::origin(&origin)))
-                    .child(div().text_size(px(12.)).line_height(px(16.)).text_color(theme::text_dim()).child(words::guarantee(&origin))),
+                    .child(div().text_size(px(12.)).line_height(px(16.)).text_color(theme::text_dim()).child(words::guarantee(&origin)))
+                    // Where its code is, at the version listed.
+                    .children(e.repo.as_deref().map(|repo| crate::ui::source_link("ext-source", repo).mt(px(4.)))),
             );
         let homepage = e.homepage.clone().map(|link| {
             let shown = link.clone();

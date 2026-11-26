@@ -48,7 +48,8 @@
           "sha256": "d66624d83e12fe0384c53e12d297aee84deaa9923fdbfa664d54936e6fc3809f",
           "size": 5890
         }
-      }
+      },
+      "repo": "https://github.com/RafaelGoulartB/heronite-addons-official/tree/6399fc0569a2f8bf4b47e3cdb9d8bcd28ecba8bf/metadata/dlsite"
     },
     {
       "id": "vndb",
@@ -107,7 +108,8 @@
           "sha256": "7acdc1a6a4ca0a95e3b2298b82a64ddaf63aee2055750937f58b16b909a93832",
           "size": 11129
         }
-      }
+      },
+      "repo": "https://github.com/RafaelGoulartB/heronite-addons-official/tree/6399fc0569a2f8bf4b47e3cdb9d8bcd28ecba8bf/metadata/vndb"
     },
     {
       "id": "wikipedia",
@@ -143,7 +145,8 @@
           "sha256": "382556b0935ac6b7c20478b4fe0f1d55c4a039cc331f659d5c4482e3b1c4218e",
           "size": 3199
         }
-      }
+      },
+      "repo": "https://github.com/RafaelGoulartB/heronite-addons-official/tree/6399fc0569a2f8bf4b47e3cdb9d8bcd28ecba8bf/metadata/wikipedia"
     }
   ]
 }

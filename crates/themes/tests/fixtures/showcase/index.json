@@ -74,7 +74,8 @@
         "url": "https://raw.githubusercontent.com/RafaelGoulartB/heronite-addons-official/6399fc0569a2f8bf4b47e3cdb9d8bcd28ecba8bf/themes/desktop/packages/bento-grid-1.0.0.heronite-theme",
         "sha256": "dfbe05064476b178ce6d0238676fdd9f74f9360220aff9a588fcf05657296f83",
         "size": 175879
-      }
+      },
+      "repo": "https://github.com/RafaelGoulartB/heronite-addons-official/tree/6399fc0569a2f8bf4b47e3cdb9d8bcd28ecba8bf/themes/desktop/bento-grid"
     },
     {
       "id": "classic-client",
@@ -134,12 +135,13 @@
         "url": "https://raw.githubusercontent.com/RafaelGoulartB/heronite-addons-official/6399fc0569a2f8bf4b47e3cdb9d8bcd28ecba8bf/themes/desktop/packages/classic-client-1.0.0.heronite-theme",
         "sha256": "57bda830994abafaca6ebaed25bca45cf5aac86d02265e2d53410d08a4da783b",
         "size": 61398
-      }
+      },
+      "repo": "https://github.com/RafaelGoulartB/heronite-addons-official/tree/6399fc0569a2f8bf4b47e3cdb9d8bcd28ecba8bf/themes/desktop/classic-client"
     },
     {
       "id": "frosted-glass",
       "name": "Frosted Glass",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "api": 1,
       "kind": "desktop",
       "author": "Heronite",
@@ -194,20 +196,21 @@
         "shell"
       ],
       "preview": {
-        "url": "https://raw.githubusercontent.com/RafaelGoulartB/heronite-addons-official/6399fc0569a2f8bf4b47e3cdb9d8bcd28ecba8bf/themes/desktop/frosted-glass/preview.webp",
+        "url": "https://raw.githubusercontent.com/rafaelgoulartb/heronite-addons-official/e1a903cc59e945956652fccdcf78570c6f627931/themes/desktop/frosted-glass/preview.webp",
         "sha256": "8acc73bf46709d6d4ddf0b7064c5991711a126d972785647a3d920faf725c99a",
         "size": 73898
       },
       "previewLight": {
-        "url": "https://raw.githubusercontent.com/RafaelGoulartB/heronite-addons-official/6399fc0569a2f8bf4b47e3cdb9d8bcd28ecba8bf/themes/desktop/frosted-glass/preview-light.webp",
+        "url": "https://raw.githubusercontent.com/rafaelgoulartb/heronite-addons-official/e1a903cc59e945956652fccdcf78570c6f627931/themes/desktop/frosted-glass/preview-light.webp",
         "sha256": "b355af5db83bb9ba757cf90694a0dde81abb1bac40a564e8dd731eade5bdac14",
         "size": 72034
       },
       "package": {
-        "url": "https://raw.githubusercontent.com/RafaelGoulartB/heronite-addons-official/6399fc0569a2f8bf4b47e3cdb9d8bcd28ecba8bf/themes/desktop/packages/frosted-glass-1.0.0.heronite-theme",
-        "sha256": "7d1395ac50faf6bf41633e95344a11d079694ff042c7b4be8f759934a555bcb5",
-        "size": 154295
-      }
+        "url": "https://raw.githubusercontent.com/rafaelgoulartb/heronite-addons-official/e1a903cc59e945956652fccdcf78570c6f627931/themes/desktop/packages/frosted-glass-1.0.1.heronite-theme",
+        "sha256": "c7f46e1d08005989777c21871d2db29d045199bbcc0c41982cb9d4a1444548dc",
+        "size": 154283
+      },
+      "repo": "https://github.com/RafaelGoulartB/heronite-addons-official/tree/e1a903cc59e945956652fccdcf78570c6f627931/themes/desktop/frosted-glass"
     }
   ]
 }

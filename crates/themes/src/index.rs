@@ -89,6 +89,9 @@ pub struct ThemeIndexEntry {
     pub author: String,
     pub license: Option<String>,
     pub homepage: Option<String>,
+    /// `repo`: where its code is (`https`): the page of its folder at the
+    /// version listed, in heronite-addons' lists.
+    pub repo: Option<String>,
     pub description: String,
     pub tags: Vec<String>,
     pub base: BaseScheme,
@@ -213,6 +216,10 @@ fn entry(v: &Value, i: usize) -> Result<ThemeIndexEntry, IndexError> {
     if homepage.as_deref().is_some_and(|h| !https_url(h)) {
         return Err(e.err("homepage is not an https address"));
     }
+    let repo = e.opt_text("repo", 512, false)?;
+    if repo.as_deref().is_some_and(|r| !https_url(r)) {
+        return Err(e.err("repo is not an https address"));
+    }
     let mut tags: Vec<String> = Vec::new();
     for t in e.array("tags")? {
         let tag = t.as_str().filter(|t| valid_tag(t)).ok_or_else(|| e.err("tags must be short [a-z0-9-] words"))?;
@@ -297,6 +304,7 @@ fn entry(v: &Value, i: usize) -> Result<ThemeIndexEntry, IndexError> {
         version,
         api,
         homepage,
+        repo,
         tags,
         base,
         schemes,
@@ -378,6 +386,7 @@ mod tests {
                 "author": "Me",
                 "license": "MIT",
                 "homepage": "https://github.com/me/nord",
+                "repo": "https://github.com/me/nord/tree/0123456789abcdef0123456789abcdef01234567/nord",
                 "description": "Cold.\nAnd blue.",
                 "tags": ["cold", "dark"],
                 "base": "dark",
@@ -413,6 +422,7 @@ mod tests {
         assert_eq!(e.preview_for(BaseScheme::Light).url, "https://a.org/pl.webp");
         assert_eq!(e.preview_for(BaseScheme::Dark).url, "https://a.org/p.webp");
         assert_eq!(e.description, "Cold.\nAnd blue.");
+        assert_eq!(e.repo.as_deref(), Some("https://github.com/me/nord/tree/0123456789abcdef0123456789abcdef01234567/nord"));
     }
 
     #[test]
@@ -461,6 +471,7 @@ mod tests {
             (|v| v["themes"][0]["layouts"] = json!(["header"]), "layouts"),
             (|v| v["themes"][0]["name"] = json!("a\u{202e}b"), "invisible"),
             (|v| v["themes"][0]["homepage"] = json!("javascript:alert(1)"), "homepage"),
+            (|v| v["themes"][0]["repo"] = json!("http://github.com/me/nord"), "repo"),
             (|v| v["themes"][0]["tags"] = json!(["Bad Tag"]), "tags"),
             (
                 |v| {

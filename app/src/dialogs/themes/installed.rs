@@ -873,7 +873,7 @@ impl ThemesDialog {
 
     /// The "⋯" menu of the card it was opened on, where it was clicked:
     /// Update (when its list has a newer version), Open folder, Open
-    /// repository (when it came from one) and Remove.
+    /// repository (where its code is) and Remove.
     pub(super) fn render_card_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (id, at) = self.card_menu.clone()?;
         let s = self.service.read(cx);
@@ -885,7 +885,14 @@ impl ThemesDialog {
             .iter()
             .find(|o| o.entry.id == id && matches!(o.state, crate::services::themes::ThemeOfferState::Update(_)))
             .cloned();
-        let page = t.record.as_ref().map(|r| r.from.clone()).filter(|f| words::repo_origin(f).is_some());
+        // Where its code is: the repository it was installed from, else the
+        // one its list names.
+        let page = t
+            .record
+            .as_ref()
+            .map(|r| r.from.clone())
+            .filter(|f| words::repo_origin(f).is_some())
+            .or_else(|| s.snapshot().offers.iter().find(|o| o.entry.id == id).and_then(|o| o.entry.repo.clone()));
         let item = |key: &str, ic: Icon, label: SharedString| {
             menu_item(SharedString::from(format!("theme-menu-{key}")), false)
                 .child(icon(ic, px(17.), theme::text_muted()))
