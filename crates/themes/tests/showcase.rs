@@ -1,4 +1,6 @@
-//! The three showcase themes of the repository (`extensions/themes/`), read,
+//! The three official themes (a copy in `tests/fixtures/showcase/`, with
+//! heronite-addons' list of them: the themes live in
+//! heronite-addons-official), read,
 //! checked, resolved in every variant and option, packed and read back,
 //! and installed through the repository's own list as a list on this
 //! computer.
@@ -18,10 +20,10 @@ use heronite_themes::validate::{contrast_of, MIN_CONTRAST};
 use heronite_themes::{index, resolve, store};
 use serde_json::Value as Json;
 
-const THEMES: [&str; 3] = ["bento", "geyser", "sea-glass"];
+const THEMES: [&str; 3] = ["bento-grid", "classic-client", "frosted-glass"];
 
 fn themes_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions/themes").canonicalize().unwrap()
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/showcase").canonicalize().unwrap()
 }
 
 fn hex(s: &str) -> Rgba8 {
@@ -224,8 +226,8 @@ fn what_each_showcase_theme_says() {
         placed
     };
 
-    let sea_glass = read("sea-glass");
-    let plain = resolve(&sea_glass, &ThemeOptionsState::default(), None);
+    let frosted_glass = read("frosted-glass");
+    let plain = resolve(&frosted_glass, &ThemeOptionsState::default(), None);
     assert_eq!(plain.base, BaseScheme::Dark);
     assert_eq!(plain.radius_scale, 1.1);
     let dark = plain.dark.as_ref().unwrap();
@@ -237,12 +239,12 @@ fn what_each_showcase_theme_says() {
     assert_eq!(plain.icons.len(), 7);
     assert_eq!(plain.options["cover_in_hero"], Json::Bool(true));
     assert!(plain.layouts.shell.is_some() && plain.layouts.drawer.is_some());
-    let mint = resolve(&sea_glass, &ThemeOptionsState { variant: Some("mint".into()), options: BTreeMap::new() }, None);
+    let mint = resolve(&frosted_glass, &ThemeOptionsState { variant: Some("mint".into()), options: BTreeMap::new() }, None);
     assert_eq!(mint.dark.as_ref().unwrap().play, hex("#b9a4ff"));
     assert_eq!(mint.light.as_ref().unwrap().accent, hex("#17704c"));
-    assert_eq!(shell_order(&sea_glass, BTreeMap::new()), ["header.bar", "library.panel", "focus.panel"]);
+    assert_eq!(shell_order(&frosted_glass, BTreeMap::new()), ["header.bar", "library.panel", "focus.panel"]);
 
-    let bento = read("bento");
+    let bento = read("bento-grid");
     let plain = resolve(&bento, &ThemeOptionsState::default(), None);
     assert_eq!(plain.dark.as_ref().unwrap().accent, hex("#c5f04a"));
     assert_eq!(plain.light.as_ref().unwrap().accent, hex("#4a6a00"));
@@ -256,8 +258,8 @@ fn what_each_showcase_theme_says() {
     right.insert("library_right".to_owned(), Json::Bool(true));
     assert_eq!(shell_order(&bento, right), ["header.bar", "focus.panel", "library.panel"], "the library moves to the right");
 
-    let geyser = read("geyser");
-    let r = resolve(&geyser, &ThemeOptionsState::default(), None);
+    let classic = read("classic-client");
+    let r = resolve(&classic, &ThemeOptionsState::default(), None);
     assert_eq!(r.base, BaseScheme::Dark);
     assert!(r.light.is_none(), "dark only");
     assert_eq!(r.radius_scale, 0.35);
@@ -269,9 +271,9 @@ fn what_each_showcase_theme_says() {
     );
     assert_eq!(r.look.cover_label, Some(heronite_data::appearance::CoverLabel::Nothing), "covers only, as the client shows them");
     assert!(r.layouts.shell.is_some() && r.layouts.drawer.is_some());
-    assert_eq!(shell_order(&geyser, BTreeMap::new()), ["header.bar", "library.panel", "focus.panel"], "the sidebar on the left");
+    assert_eq!(shell_order(&classic, BTreeMap::new()), ["header.bar", "library.panel", "focus.panel"], "the sidebar on the left");
     assert_eq!(r.start, StartView { grid: Some(false), rows: Some(true) }, "opens on the game page with the list as rows");
-    let olive = resolve(&geyser, &ThemeOptionsState { variant: Some("olive".into()), options: BTreeMap::new() }, None);
+    let olive = resolve(&classic, &ThemeOptionsState { variant: Some("olive".into()), options: BTreeMap::new() }, None);
     assert_eq!(olive.dark.as_ref().unwrap().page, hex("#3a4232"));
     assert_eq!(olive.dark.as_ref().unwrap().play, hex("#8fa83a"), "moss green, apart from the khaki accent");
 }
@@ -345,9 +347,9 @@ fn installing_through_the_repository_list() {
 fn a_working_copy_beside_a_list_without_its_package() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().join("themes");
-    std::fs::create_dir_all(root.join("geyser/layouts")).unwrap();
-    std::fs::create_dir_all(root.join("geyser/icons")).unwrap();
-    let src = themes_dir().join("geyser");
+    std::fs::create_dir_all(root.join("classic-client/layouts")).unwrap();
+    std::fs::create_dir_all(root.join("classic-client/icons")).unwrap();
+    let src = themes_dir().join("classic-client");
     for rel in [
         "theme.toml",
         "LICENSE",
@@ -365,7 +367,7 @@ fn a_working_copy_beside_a_list_without_its_package() {
         "icons/star.svg",
         "icons/tune.svg",
     ] {
-        std::fs::copy(src.join(rel), root.join("geyser").join(rel)).unwrap();
+        std::fs::copy(src.join(rel), root.join("classic-client").join(rel)).unwrap();
     }
     std::fs::copy(themes_dir().join("index.json"), root.join("index.json")).unwrap();
     let list = root.join("index.json").display().to_string();
@@ -376,25 +378,25 @@ fn a_working_copy_beside_a_list_without_its_package() {
     .clone()
     .unwrap();
     let data = DataPaths::at(tmp.path().join("data"));
-    let geyser = lists.prepare(&data, &list, index.get("geyser").unwrap()).unwrap();
-    assert!(geyser.from.ends_with("geyser"), "{}", geyser.from);
+    let classic = lists.prepare(&data, &list, index.get("classic-client").unwrap()).unwrap();
+    assert!(classic.from.ends_with("classic-client"), "{}", classic.from);
     // Another theme has neither its package nor its folder here.
-    assert!(lists.prepare(&data, &list, index.get("bento").unwrap()).is_err());
+    assert!(lists.prepare(&data, &list, index.get("bento-grid").unwrap()).is_err());
     // A folder that says another version than the list is refused.
-    let toml = root.join("geyser/theme.toml");
+    let toml = root.join("classic-client/theme.toml");
     std::fs::write(&toml, std::fs::read_to_string(&toml).unwrap().replace("version = \"1.0.0\"", "version = \"1.0.1\"")).unwrap();
-    let e = lists.prepare(&data, &list, index.get("geyser").unwrap()).unwrap_err();
+    let e = lists.prepare(&data, &list, index.get("classic-client").unwrap()).unwrap_err();
     assert!(e.to_string().contains("version"), "{e}");
     // A link out of the list's folder is not followed.
     #[cfg(unix)]
     {
         std::fs::create_dir_all(root.join("packages")).unwrap();
         std::os::unix::fs::symlink(
-            themes_dir().join("packages/bento-1.0.0.heronite-theme"),
-            root.join("packages/bento-1.0.0.heronite-theme"),
+            themes_dir().join("packages/bento-grid-1.0.0.heronite-theme"),
+            root.join("packages/bento-grid-1.0.0.heronite-theme"),
         )
         .unwrap();
-        let e = lists.prepare(&data, &list, index.get("bento").unwrap()).unwrap_err();
+        let e = lists.prepare(&data, &list, index.get("bento-grid").unwrap()).unwrap_err();
         assert!(e.to_string().contains("leaves"), "{e}");
     }
 }

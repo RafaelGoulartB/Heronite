@@ -1,4 +1,4 @@
-//! The DLsite extension (`extensions/metadata/dlsite`) through the real
+//! The DLsite extension (its copy in `tests/fixtures/sources/dlsite`) through the real
 //! install and gather, against recorded DLsite answers: a game found by the
 //! product code in its title or folder (sure, whatever its name), what it
 //! fills, adult pictures flagged by the product's age category, only asked

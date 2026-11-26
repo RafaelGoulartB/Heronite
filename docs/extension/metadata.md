@@ -202,13 +202,13 @@ row is stopped until the user turns it on again.
   file…**.
 - **Your own list**: publish an `index.json` that names your sources. Users
   add its address with **Get more sources → Lists…**.
-  `python3 scripts/extensions-index.py --base <your address> --out index.json`
-  writes one.
-- **The Heronite list**: open a pull request that adds your folder to
-  `extensions/metadata/` and runs `python3 scripts/extensions-index.py`.
+- **The Heronite list**: keep your source in your own repository and open a
+  pull request on [heronite-addons](https://github.com/RafaelGoulartB/heronite-addons) that adds one small entry
+  pointing to it (its `CONTRIBUTING.md` shows how). After a review it
+  appears in **Get more sources**; every update is a new pull request.
 
-The repository's sources are working examples:
-[`wikipedia`](../../extensions/metadata/wikipedia) (simple) and
-[`vndb`](../../extensions/metadata/vndb) (settings, fallback, adult
+Heronite's own sources are working examples:
+[`wikipedia`](https://github.com/RafaelGoulartB/heronite-addons-official/tree/main/metadata/wikipedia) (simple) and
+[`vndb`](https://github.com/RafaelGoulartB/heronite-addons-official/tree/main/metadata/vndb) (settings, fallback, adult
 pictures). Every rule and limit is in the
 [full reference](../EXTENSIONS.md).

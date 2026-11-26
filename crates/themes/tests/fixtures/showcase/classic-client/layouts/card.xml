@@ -1,0 +1,33 @@
+<!-- Classic Client: a cover on the shelf, as the client shows it: just the art,
+     with small corners and a shadow, lifting under the pointer. The
+     favourite and copies sit small at its top right; the play bar and an
+     install's progress slide along its foot. "Titles under the
+     covers" adds the title, the caption and the status dot below it (in the
+     grid and in the sidebar). -->
+<col gap="7">
+  <stack radius="$tile" clip="true" shadow="md">
+    <widget id="card.cover" />
+    <row top="6" left="6" gap="4" align="center">
+      <widget id="card.store_badges" />
+    </row>
+    <row top="6" right="6" gap="4" align="center">
+      <widget id="card.copies_badge" />
+      <widget id="card.favourite_star" />
+    </row>
+    <col left="0" right="0" bottom="0">
+      <widget id="card.play_overlay" />
+    </col>
+    <col left="0" right="0" bottom="0">
+      <widget id="card.install_progress" />
+    </col>
+  </stack>
+  <when expr="option.card_titles">
+    <row px="2" gap="8" align="center">
+      <col flex="1" gap="1">
+        <widget id="card.title" />
+        <widget id="card.caption" />
+      </col>
+      <widget id="card.status_dot" />
+    </row>
+  </when>
+</col>

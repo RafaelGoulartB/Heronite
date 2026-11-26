@@ -1,4 +1,4 @@
-//! `HERONITE_DEBUG_DESKTOP=theme:geyser,focus,next,move:0.3:0.4,wheel:-3,...`:
+//! `HERONITE_DEBUG_DESKTOP=theme:classic-client,focus,next,move:0.3:0.4,wheel:-3,...`:
 //! a scripted run of the desktop Collection, so the cost of its views and
 //! desktop themes can be measured (the Wayland window logs its frame times,
 //! `HERONITE_FRAME_STATS_SECS`) on a hidden workspace, without a mouse.
@@ -148,9 +148,9 @@ mod tests {
 
     #[test]
     fn a_script_reads_its_steps_and_waits() {
-        let steps = parse("theme:geyser,wait:1000,focus,next,theme:none,move:0.5:0.25,wheel:-2,mark:focus page,bogus,quit");
+        let steps = parse("theme:classic-client,wait:1000,focus,next,theme:none,move:0.5:0.25,wheel:-2,mark:focus page,bogus,quit");
         let kinds: Vec<&Step> = steps.iter().map(|(_, s)| s).collect();
-        assert_eq!(kinds[0], &Step::Theme(Some("geyser".into())));
+        assert_eq!(kinds[0], &Step::Theme(Some("classic-client".into())));
         assert_eq!(kinds[1], &Step::Grid(false));
         assert_eq!(steps[1].0, Duration::from_millis(1400), "the wait goes to the next step");
         assert_eq!(kinds[3], &Step::Theme(None));

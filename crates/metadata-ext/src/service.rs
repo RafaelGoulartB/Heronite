@@ -294,7 +294,8 @@ fn installed_entry(service: &MetadataService, id: &str, dir: &Path) -> Installed
         kind: manifest.as_ref().map(|m| m.kind),
         installed_at: record.installed_at,
         from: record.from,
-        list: record.list,
+        // An earlier address of the app's own list is that list.
+        list: record.list.map(|l| crate::lists::current_address(&l).to_owned()),
         hosts: manifest.as_ref().map(|m| m.network.hosts.iter().map(|h| h.text()).collect()).unwrap_or_default(),
         image_hosts: manifest.as_ref().map(|m| m.network.images.iter().map(|h| h.text()).collect()).unwrap_or_default(),
         sha256: record.sha256,

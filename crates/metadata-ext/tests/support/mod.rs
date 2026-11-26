@@ -73,7 +73,9 @@ pub fn endpoints(server: &Server, hosts: &[&str]) -> Endpoints {
     e
 }
 
-/// The repository's `extensions/metadata/<name>` folder.
+/// A copy of the official source `<name>` (`tests/fixtures/sources/`, as
+/// heronite-addons lists them: the add-ons themselves live in
+/// heronite-addons-official).
 pub fn example(name: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../extensions/metadata").join(name)
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sources").join(name)
 }

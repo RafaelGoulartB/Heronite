@@ -561,12 +561,12 @@ mod tests {
     /// other files: what is taken reads as the theme's own folder does.
     #[test]
     fn a_theme_in_a_repository_reads_as_its_folder() {
-        let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../extensions/themes/geyser"));
+        let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/showcase/classic-client"));
         let theme = crate::package::read(root).unwrap();
         let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
         let opts = zip::write::SimpleFileOptions::default();
         for (rel, bytes) in &theme.files {
-            w.start_file(format!("Heronite-main/extensions/themes/geyser/{rel}"), opts).unwrap();
+            w.start_file(format!("Heronite-main/extensions/themes/classic-client/{rel}"), opts).unwrap();
             w.write_all(bytes).unwrap();
         }
         for (rel, text) in [("README.md", "# Heronite"), ("app/src/main.rs", "fn main() {}"), (".github/ci.yml", "on: push")] {
@@ -574,13 +574,13 @@ mod tests {
             w.write_all(text.as_bytes()).unwrap();
         }
         let zip = w.finish().unwrap().into_inner();
-        let address = RepoAddress::parse("https://github.com/someone/Heronite/tree/main/extensions/themes/geyser").unwrap();
+        let address = RepoAddress::parse("https://github.com/someone/Heronite/tree/main/extensions/themes/classic-client").unwrap();
         let (files, left_out) = theme_files(&zip, address.folder.as_deref()).unwrap();
         assert_eq!(left_out, 0);
         let dir = tempfile::tempdir().unwrap();
         super::write_folder(dir.path(), &files).unwrap();
         let read = crate::package::read(dir.path()).unwrap();
-        assert_eq!((read.manifest.id.as_str(), &read.sha256), ("geyser", &theme.sha256));
+        assert_eq!((read.manifest.id.as_str(), &read.sha256), ("classic-client", &theme.sha256));
         // Without the folder, the only theme is found.
         assert_eq!(theme_files(&zip, None).unwrap().0, files);
     }

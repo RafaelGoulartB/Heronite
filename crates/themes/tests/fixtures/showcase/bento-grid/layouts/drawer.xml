@@ -1,0 +1,38 @@
+<!-- Bento Grid: the grid's drawer as a narrow stack of tiles. The art, the
+     title and the close button stay pinned at the top; below them the stack
+     scrolls: a control tile (play, then status, favourite and game settings,
+     your rating on its own line), where you left off and the store copies,
+     the stats tile, then each section as its own tile; a section with
+     nothing to show leaves no tile. Related games live on the full game page
+     (the last button), where they get the width they need. -->
+<col flex="1" gap="0">
+  <widget id="drawer.head" />
+  <scroll flex="1">
+    <col px="18" pt="16" pb="28" gap="12">
+      <panel bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="16">
+        <col gap="12">
+          <widget id="game.play_button" />
+          <row gap="10" align="center" wrap="true">
+            <widget id="game.status_picker" />
+            <widget id="game.action_buttons" />
+          </row>
+          <row align="center">
+            <widget id="game.rating" />
+          </row>
+        </col>
+      </panel>
+      <widget id="game.left_off" />
+      <widget id="game.copies" bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="16" />
+      <widget id="game.quick_facts" bg="$lift" radius="$card" border="1" border-color="$ink/8" px="16" py="6" />
+      <widget id="game.overview" bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="18" />
+      <widget id="game.screenshots" bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="16" />
+      <widget id="game.details" bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="18" />
+      <widget id="game.hltb" bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="18" />
+      <widget id="game.achievements" bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="16" />
+      <widget id="game.timeline" bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="16" />
+      <col pt="4">
+        <widget id="game.open_page_button" />
+      </col>
+    </col>
+  </scroll>
+</col>

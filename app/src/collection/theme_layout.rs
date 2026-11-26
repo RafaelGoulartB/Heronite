@@ -516,7 +516,7 @@ pub(super) struct Slot {
     /// `padding`), so widgets that normally draw their own `focus::panel`
     /// card render bare inside it instead of nesting card-in-card.
     pub styled_box: bool,
-    /// It sits inside a `<glass>` ancestor (e.g. Sea Glass's glass library rail).
+    /// It sits inside a `<glass>` ancestor (e.g. Frosted Glass's glass library rail).
     pub in_glass: bool,
 }
 
@@ -1474,13 +1474,16 @@ mod tests {
 
     #[test]
     fn cover_corners_follow_enclosing_box_border_and_footer() {
-        let pkg = heronite_themes::package::read(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../extensions/themes/bento")))
-            .unwrap();
+        let pkg = heronite_themes::package::read(std::path::Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../crates/themes/tests/fixtures/showcase/bento-grid"
+        )))
+        .unwrap();
         let resolved = heronite_themes::resolve(&pkg, &heronite_data::appearance::ThemeOptionsState::default(), None);
         let options = BTreeMap::new();
         let ctx = EvalCtx::new(&options);
 
-        // Bordered tile with a footer strip beneath the cover (Bento):
+        // Bordered tile with a footer strip beneath the cover (Bento Grid):
         // top-only rounding inset by the 1px border.
         let bento = tree(
             LayoutTarget::Card,
@@ -1488,18 +1491,18 @@ mod tests {
             &[],
         );
         let (r, top_only) = super::cover_corners_of(&bento.evaluate(&ctx), &resolved, 10.);
-        assert!(r > 0. && top_only, "Bento cover rounds top corners only: ({r}, {top_only})");
+        assert!(r > 0. && top_only, "Bento Grid cover rounds top corners only: ({r}, {top_only})");
         assert_eq!(r, 9., "`$tile` is the Appearance corners (10), inside the 1px border");
         assert_eq!(super::cover_corners_of(&bento.evaluate(&ctx), &resolved, 0.), (0., true), "Square corners");
 
-        // Floating rounded cover with detached title below (Sea Glass): all 4 corners rounded.
-        let sea_glass = tree(
+        // Floating rounded cover with detached title below (Frosted Glass): all 4 corners rounded.
+        let frosted_glass = tree(
             LayoutTarget::Card,
             r#"<col gap="8"><stack radius="$tile" clip="true"><widget id="card.cover"/></stack><col><widget id="card.title"/></col></col>"#,
             &[],
         );
-        let (r, top_only) = super::cover_corners_of(&sea_glass.evaluate(&ctx), &resolved, 10.);
-        assert!(r > 0. && !top_only, "Sea Glass cover rounds all four corners: ({r}, {top_only})");
+        let (r, top_only) = super::cover_corners_of(&frosted_glass.evaluate(&ctx), &resolved, 10.);
+        assert!(r > 0. && !top_only, "Frosted Glass cover rounds all four corners: ({r}, {top_only})");
 
         // Matted print with padding around the cover (an editorial theme): sharp 0px cover.
         let atelier = tree(

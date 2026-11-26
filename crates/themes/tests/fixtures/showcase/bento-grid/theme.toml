@@ -1,0 +1,124 @@
+# Bento Grid: the game page as a grid of tiles, in graphite and lime.
+id = "bento-grid"
+name = "Bento Grid"
+version = "1.0.0"
+api = 1
+kind = "desktop"
+author = "Heronite"
+license = "MIT"
+description = "The game page as a grid of tiles: the cover, the title and Play, the quick facts, the details and the screenshots each get their own box. Graphite and lime, in dark and light."
+tags = ["tiles", "grid", "bold", "dark", "light"]
+base = "dark"
+schemes = ["dark", "light"]
+
+[palette.dark]
+page = "#101113"
+panel = "#16171a"
+lift = "#1d1f23"
+text = "#f1f1ee"
+muted = "#9fa2a8"
+accent = "#c5f04a"
+on_accent = "#172000"
+play = "#c5f04a"
+play_text = "#141c00"
+border = "#2a2c31"
+selection_ring = "#c5f04a"
+success = "#8fd98a"
+warning = "#f2c14e"
+danger = "#ff7a6b"
+
+[palette.light]
+page = "#e7e8e4"
+panel = "#f0f1ed"
+lift = "#fbfbf9"
+text = "#151618"
+muted = "#52555b"
+accent = "#4a6a00"
+on_accent = "#ffffff"
+play = "#c5f04a"
+play_text = "#141c00"
+border = "#d3d5cf"
+selection_ring = "#4a6a00"
+success = "#2e7a32"
+warning = "#8a5c00"
+danger = "#b3261e"
+
+[glass]
+tint_dark = "#16171a"
+tint_light = "#f6f7f3"
+border_alpha = 0.12
+highlight_alpha = 0.04
+shadow_alpha = 0.3
+art_dim_bias = 0.15
+
+[geometry]
+radius_scale = 1.0
+
+[icons]
+play_arrow = "icons/play_arrow.svg"
+settings = "icons/settings.svg"
+menu = "icons/menu.svg"
+fa_search = "icons/fa_search.svg"
+grid_view = "icons/grid_view.svg"
+star = "icons/star.svg"
+tune = "icons/tune.svg"
+
+[look]
+cover_corners = "soft"
+density = "comfortable"
+cover_hover = "lift"
+cover_label = "status"
+cover_stores = true
+cover_badges = false
+
+[[variants]]
+id = "coral"
+name = "Coral"
+
+[variants.palette.dark]
+accent = "#ff8466"
+on_accent = "#2a0a02"
+play = "#ff8466"
+play_text = "#2a0a02"
+selection_ring = "#ff8466"
+
+[variants.palette.light]
+accent = "#a83418"
+play = "#ff8466"
+play_text = "#2a0a02"
+selection_ring = "#a83418"
+
+[[variants]]
+id = "lilac"
+name = "Lilac"
+
+[variants.palette.dark]
+accent = "#c3a8ff"
+on_accent = "#1a0b3d"
+play = "#c3a8ff"
+play_text = "#1a0b3d"
+selection_ring = "#c3a8ff"
+
+[variants.palette.light]
+accent = "#5b3fb8"
+play = "#c3a8ff"
+play_text = "#1a0b3d"
+selection_ring = "#5b3fb8"
+
+[[options]]
+id = "library_right"
+label = "Library column on the right"
+type = "switch"
+default = false
+
+[[options]]
+id = "cover_tile"
+label = "Cover tile on the game page"
+type = "switch"
+default = true
+
+[[options]]
+id = "stats_tile"
+label = "Facts tile on the game page"
+type = "switch"
+default = true

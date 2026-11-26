@@ -279,7 +279,8 @@ A widget with nothing to show (no achievements, no screenshots…) takes no
 room. A box you style on the widget itself (`<widget id="game.details"
 bg="$lift" padding="16"/>`) disappears with it.
 
-Look at the themes in [`extensions/themes`](../../extensions/themes) for
+Look at Heronite's own themes in
+[heronite-addons-official](https://github.com/RafaelGoulartB/heronite-addons-official/tree/main/themes/desktop) for
 complete examples.
 
 ## Pictures
@@ -302,14 +303,14 @@ The whole package can be 16 MB at most.
   Themes → From a repository…** and the repository's address. When the
   repository holds several themes, give the address of the theme's folder
   (`…/tree/main/my-theme`). Only the theme's files are taken.
-- **Your own list**: in a copy of the Heronite repository, keep only your
-  folders in `extensions/themes/` and run
-  `python3 scripts/themes-index.py --base <your https address> --pack-dir extensions/themes/packages`.
-  Serve the `extensions/themes/` folder at that address. Users add
-  `<your address>index.json` with **Themes → Get more themes → Lists…**.
-- **The Heronite list**: open a pull request that adds your folder to
-  `extensions/themes/` and runs
-  `python3 scripts/themes-index.py --pack-dir extensions/themes/packages`.
+- **Your own list**: publish an `index.json` in Heronite's format (the
+  [full reference](../EXTENSIONS.md)) and serve it over https; users add
+  its address with **Themes → Get more themes → Lists…**.
+- **The Heronite list**: keep your theme in your own repository, commit its
+  package (`theme pack`) or attach it to a release, and open a pull request
+  on [heronite-addons](https://github.com/RafaelGoulartB/heronite-addons) that adds one small entry pointing to it
+  (its `CONTRIBUTING.md` shows how). After a review it appears in **Get
+  more themes**; every update is a new pull request.
 
 A list needs `license` in `theme.toml`, a 960 × 600 preview and readable
 colours.

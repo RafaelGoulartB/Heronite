@@ -1,8 +1,8 @@
 //! A list of extensions (`index.json`): a small JSON document naming
 //! extensions and where their files are, with the SHA-256 of each, so an
 //! entry is installed only when the files downloaded are the ones the list
-//! names. The repository's `extensions/metadata/index.json` is the app's own
-//! list (made by `scripts/extensions-index.py`); a user may add others.
+//! names. heronite-addons' `metadata/index.json` is the app's own
+//! list (built by `scripts/addons.py` there); a user may add others.
 //!
 //! A list says what kind of extensions it holds in `"type"`. Only
 //! `"metadata"` exists; a list without the key is read as one, so a

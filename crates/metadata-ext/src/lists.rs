@@ -7,9 +7,9 @@
 //! gallery opens offline with that copy.
 //!
 //! A list may also be a file on this computer ([`ListLocation::File`]: a
-//! debug build's own list is the repository's
-//! `extensions/metadata/index.json`, and `HERONITE_EXTENSIONS_INDEX` may
-//! name one). It is read as strictly, without the network and without a kept
+//! debug build's own list is `mirror/metadata/index.json` of a clone of
+//! heronite-addons next to the repository, and `HERONITE_EXTENSIONS_INDEX`
+//! may name one). It is read as strictly, without the network and without a kept
 //! copy, and its entries' files come from the folders beside it, never from
 //! their `url`s.
 //!
@@ -41,9 +41,25 @@ use crate::package::{self as pkg, MANIFEST, SCRIPT};
 use crate::service::{self, Approval, ExtensionsExt, InstallOutcome, InstalledExtension, PackageInfo};
 use crate::ExtensionError;
 
-/// The app's own list: `extensions/metadata/index.json` on the repository's
-/// main branch (`scripts/extensions-index.py` writes it).
-pub const HERONITE_LIST: &str = "https://raw.githubusercontent.com/RafaelGoulartB/Heronite/main/extensions/metadata/index.json";
+/// The app's own list: `metadata/index.json` of heronite-addons, Heronite's
+/// list of add-ons (an entry per add-on, its files pinned in its author's
+/// repository; `scripts/addons.py` there builds it).
+pub const HERONITE_LIST: &str = "https://raw.githubusercontent.com/RafaelGoulartB/heronite-addons/main/metadata/index.json";
+
+/// Where earlier builds read the app's own list (Heronite 1.7 and 1.8): an
+/// extension installed from there is from the Heronite list all the same,
+/// and gets its updates from it.
+pub const FORMER_HERONITE_LISTS: [&str; 1] =
+    ["https://raw.githubusercontent.com/RafaelGoulartB/Heronite/main/extensions/metadata/index.json"];
+
+/// `url`, or [`HERONITE_LIST`] for one of its [`FORMER_HERONITE_LISTS`].
+pub fn current_address(url: &str) -> &str {
+    if FORMER_HERONITE_LISTS.contains(&url) {
+        HERONITE_LIST
+    } else {
+        url
+    }
+}
 
 /// The longest a list or one of an entry's files may take to come.
 const TIMEOUT: Duration = Duration::from_secs(20);
@@ -138,7 +154,7 @@ impl Lists {
     /// Whether `url` is the app's own list (also its usual address when an
     /// environment switch replaced it).
     pub fn is_builtin(&self, url: &str) -> bool {
-        url == self.builtin || url == HERONITE_LIST
+        url == self.builtin || current_address(url) == HERONITE_LIST
     }
 
     /// The lists in use, the app's own first: `(address, builtin)`.
@@ -267,7 +283,7 @@ pub fn origin_among(lists: &Lists, in_use: &[(String, bool)], list: Option<&str>
         // Before the app's own: a debug build's own list is a file, and
         // what came from it is not from the Heronite list.
         Some(u) if is_local(u) => Origin::Local(u.to_owned()),
-        Some(HERONITE_LIST) => Origin::Heronite,
+        Some(u) if current_address(u) == HERONITE_LIST => Origin::Heronite,
         Some(u) if u == lists.builtin || in_use.iter().any(|(x, _)| x == u) => Origin::List(u.to_owned()),
         Some(u) => Origin::GoneList(u.to_owned()),
     }

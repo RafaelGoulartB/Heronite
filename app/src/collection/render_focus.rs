@@ -119,7 +119,7 @@ impl CollectionView {
 
     /// Switches the active Focus or Drawer `<tabs>` to whichever tab hosts
     /// `widget_id` (e.g. clicking "Where I left off" opens the Timeline tab in
-    /// Sea Glass's Focus view or its Grid drawer).
+    /// Frosted Glass's Focus view or its Grid drawer).
     pub(super) fn focus_tab_for_widget(&mut self, widget_id: &str) {
         let target = if self.ui.grid_view { LayoutTarget::Drawer } else { LayoutTarget::Focus };
         let Some((_, tree)) = super::theme_layout::layout_of(target) else { return };

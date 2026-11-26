@@ -1,5 +1,6 @@
-//! The lists of extensions: the committed `extensions/metadata/index.json`
-//! against its folders, and the client against the fixture server (fetch,
+//! The lists of extensions: the list of the official sources
+//! (`tests/fixtures/sources/index.json`, as heronite-addons builds it)
+//! against their files, and the client against the fixture server (fetch,
 //! the copy kept offline, what is refused, updates, a list removed,
 //! installing an entry through to a gather).
 
@@ -24,7 +25,7 @@ const OTHER: &str = "https://other.example.net/heronite.json";
 const FILES: &str = "https://lists.example.org/ext/";
 
 fn repo_extensions() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../extensions/metadata")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sources")
 }
 
 fn sha(bytes: &[u8]) -> String {
@@ -51,7 +52,7 @@ fn entry_mut<'a>(list: &'a mut Value, id: &str) -> &'a mut Value {
 #[test]
 fn the_committed_list_matches_the_folders() {
     let text = std::fs::read(repo_extensions().join("index.json")).unwrap();
-    let list = index::parse(&text).expect("extensions/metadata/index.json reads");
+    let list = index::parse(&text).expect("the official sources' list reads");
     let raw: Value = serde_json::from_slice(&text).unwrap();
     assert_eq!(raw["type"], "metadata", "the committed list says what it holds");
     let mut folders: Vec<PathBuf> =
@@ -59,12 +60,12 @@ fn the_committed_list_matches_the_folders() {
     folders.sort();
     let ids: Vec<String> = folders.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
     let listed: Vec<&str> = list.entries.iter().map(|e| e.id.as_str()).collect();
-    assert_eq!(listed, ids, "one entry per folder, in order: run python3 scripts/extensions-index.py");
+    assert_eq!(listed, ids, "one entry per folder, in order: rebuild it with heronite-addons' scripts/addons.py mirror");
     for (dir, entry) in folders.iter().zip(&list.entries) {
         let toml = std::fs::read(dir.join("source.toml")).unwrap();
         let js = std::fs::read(dir.join("source.js")).unwrap();
         let m = Manifest::parse(std::str::from_utf8(&toml).unwrap()).unwrap();
-        let stale = format!("{} is out of date: run python3 scripts/extensions-index.py", entry.id);
+        let stale = format!("{} is out of date: rebuild it with heronite-addons' scripts/addons.py mirror", entry.id);
         assert_eq!(entry.version, m.version, "{stale}");
         assert_eq!((entry.manifest.sha256.as_str(), entry.manifest.size), (sha(&toml).as_str(), toml.len() as u64), "{stale}");
         assert_eq!((entry.script.sha256.as_str(), entry.script.size), (sha(&js).as_str(), js.len() as u64), "{stale}");
@@ -73,19 +74,6 @@ fn the_committed_list_matches_the_folders() {
         assert_eq!((entry.kind, entry.adult, &entry.name), (m.kind, m.adult, &m.name), "{stale}");
         assert_eq!(entry.id_example, m.id_example, "{stale}");
         assert!(entry.manifest.url.starts_with("https://raw.githubusercontent.com/"), "{stale}");
-    }
-}
-
-#[test]
-// On Windows `python3` may be the Microsoft Store's stub, which only says
-// how to install Python; the Linux job runs the generator.
-#[cfg_attr(windows, ignore = "the generator runs on the Linux job")]
-fn the_generator_writes_the_committed_list() {
-    let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../scripts/extensions-index.py");
-    match std::process::Command::new("python3").arg(&script).arg("--check").output() {
-        Ok(out) => assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr)),
-        // Without Python the test above still compares the list with the folders.
-        Err(e) => eprintln!("python3 not found ({e}): the generator was not run"),
     }
 }
 
@@ -328,6 +316,35 @@ fn updates_are_flagged_from_the_list_an_extension_came_from_only() {
     assert_eq!((available[0].id.as_str(), available[0].installed.as_str()), ("wikipedia", "1.0.0"));
     assert_eq!(available[0].offered.to_string(), "1.1.0");
     assert_eq!(s.svc.installed_extensions()[1].version, "1.0.0", "nothing is updated by itself");
+}
+
+#[test]
+fn what_came_from_the_lists_former_address_is_from_the_heronite_list() {
+    // Heronite 1.7 and 1.8 read the app's own list from the app's repository;
+    // what they installed from it records that address.
+    let s = setup();
+    let prepared = lists::prepare(&s.svc, LIST, &s.entry("wikipedia")).unwrap();
+    lists::install_prepared(&s.svc, &prepared, false).unwrap();
+    let dir = s.paths.metadata_extensions_dir().join("wikipedia");
+    let mut record = heronite_metadata_ext::store::read_record(&dir).unwrap();
+    record.list = Some(lists::FORMER_HERONITE_LISTS[0].to_owned());
+    heronite_metadata_ext::store::write_record(&dir, &record).unwrap();
+
+    let installed = s.svc.installed_extensions();
+    assert_eq!(installed[0].list.as_deref(), Some(lists::HERONITE_LIST), "read as the list's address now");
+    assert_eq!(lists::origin_among(&Lists::default(), &[], Some(lists::FORMER_HERONITE_LISTS[0])), Origin::Heronite);
+    assert!(Lists::default().is_builtin(lists::FORMER_HERONITE_LISTS[0]));
+    assert_eq!(lists::current_address(OTHER), OTHER);
+
+    // So the Heronite list, at its address now, offers it its updates.
+    let mut list = list_json();
+    entry_mut(&mut list, "wikipedia")["version"] = json!("1.1.0");
+    *s.list.lock() = list;
+    let mut copies = s.lists.refresh(&s.svc);
+    copies[0].url = lists::HERONITE_LIST.to_owned();
+    let available = lists::updates(&copies, &installed);
+    assert_eq!(available.len(), 1, "{available:?}");
+    assert_eq!((available[0].id.as_str(), available[0].offered.to_string().as_str()), ("wikipedia", "1.1.0"));
 }
 
 #[test]

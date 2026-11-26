@@ -1,0 +1,19 @@
+<!-- Classic Client: the client's frame. A near-black top bar, a dark library
+     sidebar of 380 px on the left (two covers side by side, three when
+     small; the compact list reads as the classic list of names), and the
+     game page on the navy page colour beside it. Hairlines divide them. -->
+<col flex="1" bg="$page">
+  <panel bg="$panel" px="14" py="5" border-bottom="1" border-color="$ink/8">
+    <widget id="header.bar" />
+  </panel>
+  <split flex="1">
+    <panel width="380" bg="$panel" border-right="1" border-color="$ink/8">
+      <col flex="1" pt="6">
+        <widget id="library.panel" />
+      </col>
+    </panel>
+    <col flex="1" bg="$page">
+      <widget id="focus.panel" />
+    </col>
+  </split>
+</col>

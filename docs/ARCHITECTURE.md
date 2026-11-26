@@ -985,12 +985,14 @@ text size) and applies it.
   compared with the entry) and `install_prepared` / `install_approved`
   (records the list in `install.json`), `updates` (never applied by itself) and `Origin`
   (file, the app's list, a list added, a list removed).
-  `scripts/extensions-index.py` writes `extensions/metadata/index.json` from the
-  folders; `tests/lists.rs` fails when it is out of date. The app's
+  The list itself is built in heronite-addons (`scripts/addons.py`) from
+  entries pinned to each author's repository; `tests/lists.rs` checks the
+  list of the official sources against their copies. The app's
   screens are `app/src/dialogs/extensions/` (gallery and installer) and
   Settings → Metadata's `extension.rs` / `more.rs`. `examples/run.rs` runs an extension against a
-  title. The example extensions are in `extensions/metadata/` (Wikipedia, VNDB,
-  DLsite), each tested against recorded answers (`tests/examples.rs`,
+  title. The official sources live in heronite-addons-official; their
+  copies in `tests/fixtures/sources/` (Wikipedia, VNDB, DLsite) are each
+  tested against recorded answers (`tests/examples.rs`,
   `tests/vndb.rs`, `tests/dlsite.rs`).
 - **heronite-achievements:** every game's achievements, whatever its store.
   `target` says which sources a Collection game has (its store, its Steam

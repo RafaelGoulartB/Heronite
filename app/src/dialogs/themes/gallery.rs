@@ -596,15 +596,15 @@ mod tests {
     use crate::services::themes::{ThemeOffer, ThemeOfferState};
 
     fn offers() -> Vec<ThemeOffer> {
-        let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../extensions/themes/index.json")).unwrap();
+        let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/themes/tests/fixtures/showcase/index.json")).unwrap();
         index::parse(&bytes)
             .unwrap()
             .entries
             .into_iter()
             .map(|entry| {
                 let state = match entry.id.as_str() {
-                    "bento" => ThemeOfferState::Update("0.0.1".into()),
-                    "geyser" => ThemeOfferState::Installed,
+                    "bento-grid" => ThemeOfferState::Update("0.0.1".into()),
+                    "classic-client" => ThemeOfferState::Installed,
                     _ => ThemeOfferState::New,
                 };
                 ThemeOffer { list: HERONITE_THEMES_LIST.into(), builtin: true, entry, state }
@@ -619,10 +619,10 @@ mod tests {
     #[test]
     fn the_filters_and_the_search_narrow_the_themes() {
         assert_eq!(ids("", Filter::All).len(), 3);
-        assert_eq!(ids("", Filter::Updates), ["bento"]);
-        assert_eq!(ids("", Filter::Light), ["bento", "sea-glass"], "Geyser is dark only");
-        assert!(ids("", Filter::Layouts).contains(&"bento".to_owned()));
-        assert_eq!(ids("BENT", Filter::All), ["bento"], "the name, any case");
+        assert_eq!(ids("", Filter::Updates), ["bento-grid"]);
+        assert_eq!(ids("", Filter::Light), ["bento-grid", "frosted-glass"], "Classic Client is dark only");
+        assert!(ids("", Filter::Layouts).contains(&"bento-grid".to_owned()));
+        assert_eq!(ids("BENT", Filter::All), ["bento-grid"], "the name, any case");
         assert!(ids("bento nothing-like-this", Filter::All).is_empty(), "every word must match");
     }
 
@@ -639,9 +639,9 @@ mod tests {
     #[test]
     fn the_button_says_what_it_does() {
         let all = offers();
-        let geyser = all.iter().find(|o| o.entry.id == "geyser").unwrap();
-        assert_eq!(act_of(geyser, None), Act::Apply);
-        assert_eq!(act_of(geyser, Some("geyser")), Act::Active);
+        let classic = all.iter().find(|o| o.entry.id == "classic-client").unwrap();
+        assert_eq!(act_of(classic, None), Act::Apply);
+        assert_eq!(act_of(classic, Some("classic-client")), Act::Active);
         assert!(!act_label(&Act::Active).1);
         assert!(!act_label(&Act::Unsupported).1);
         assert_eq!(act_label(&Act::Install), ("Install".into(), true));

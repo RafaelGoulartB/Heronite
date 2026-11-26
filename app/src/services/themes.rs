@@ -126,8 +126,8 @@ pub struct ThemeService {
     data_paths: DataPaths,
     app_paths: AppPaths,
     lists: ThemeLists,
-    /// The app's own list when it is this repository's
-    /// `extensions/themes/index.json`, by its key.
+    /// The app's own list when it is the mirror of heronite-addons next to
+    /// this repository (`checkout_index`), by its key.
     checkout: Option<String>,
     snapshot: ThemeSnapshot,
     prefs: DesktopThemePrefs,
@@ -198,8 +198,9 @@ pub fn init_startup(data_paths: DataPaths, app_paths: AppPaths, safe_mode: bool,
 
 /// Where the app's own list is read from (as for metadata extensions):
 /// `HERONITE_THEMES_INDEX` when set (an `https` address or the path of an
-/// `index.json`), else in a debug build this repository's
-/// `extensions/themes/index.json` when it is there, else
+/// `index.json`), else in a debug build `mirror/themes/desktop/index.json`
+/// of a clone of heronite-addons next to this repository when it is there
+/// (`scripts/addons.py mirror mirror` writes it), else
 /// [`HERONITE_THEMES_LIST`].
 fn own_list(debug: bool, env: Option<String>, checkout_index: Option<PathBuf>) -> ListLocation {
     match (env, checkout_index) {
@@ -212,12 +213,13 @@ fn own_list(debug: bool, env: Option<String>, checkout_index: Option<PathBuf>) -
     }
 }
 
-/// The repository's `extensions/themes/index.json` beside the `app` crate
-/// this build was made from, when it is still there (never in a release
-/// build).
+/// `heronite-addons/mirror/themes/desktop/index.json` beside the folder of
+/// the repository this build was made from, when it is there (never in a
+/// release build).
 #[cfg(debug_assertions)]
 fn checkout_index() -> Option<PathBuf> {
-    Some(Path::new(env!("CARGO_MANIFEST_DIR")).parent()?.join("extensions").join("themes").join("index.json")).filter(|p| p.is_file())
+    let addons = Path::new(env!("CARGO_MANIFEST_DIR")).parent()?.parent()?.join("heronite-addons");
+    Some(addons.join("mirror").join("themes").join("desktop").join("index.json")).filter(|p| p.is_file())
 }
 
 #[cfg(not(debug_assertions))]
@@ -957,7 +959,7 @@ mod tests {
 
     #[test]
     fn offers_say_what_is_installed() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../extensions/themes/index.json");
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates/themes/tests/fixtures/showcase/index.json");
         let Ok((_, index)) = theme_lists::read_list_file(&dir) else { return };
         let Some(first) = index.entries.first().cloned() else { return };
         let copy = ThemeListCopy { url: "list".into(), builtin: true, index: Some(index), read_at: None, error: None };

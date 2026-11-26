@@ -138,9 +138,9 @@ pub struct ExtensionsState {
     pub reading: bool,
     /// `HERONITE_DEBUG_EXTENSIONS`: made-up lists (`fake.rs`).
     pub fake: Option<Fake>,
-    /// The app's own list when it is this repository's
-    /// `extensions/metadata/index.json` ([`own_list`]), by its key: the
-    /// gallery says it reads "this copy of the repository".
+    /// The app's own list when it is the mirror of heronite-addons next to
+    /// this repository ([`own_list`]), by its key: the gallery says it reads
+    /// "this copy of the repository".
     pub checkout: Option<String>,
     /// Bumped by each read, so an older one that ends later is dropped.
     generation: u64,
@@ -157,9 +157,10 @@ pub struct ExtensionsState {
 /// - `HERONITE_EXTENSIONS_INDEX` (`env`) when set: an `https` address or
 ///   the path of an `index.json` (a test list, a branch's list before it
 ///   is merged, an author's own);
-/// - else, in a debug build, the repository's
-///   `extensions/metadata/index.json` (`checkout_index`, when it is there),
-///   so its examples install before they are published;
+/// - else, in a debug build, `mirror/metadata/index.json` of a clone of
+///   heronite-addons next to this repository (`checkout_index`, when it is
+///   there: `scripts/addons.py mirror mirror` writes it), so the add-ons
+///   install before they are published;
 /// - else [`HERONITE_LIST`]: always in a release build.
 pub(crate) fn own_list(debug: bool, env: Option<String>, checkout_index: Option<PathBuf>) -> ListLocation {
     match (env, checkout_index) {
@@ -173,14 +174,28 @@ pub(crate) fn own_list(debug: bool, env: Option<String>, checkout_index: Option<
     }
 }
 
-/// The repository's `extensions/metadata/index.json`, beside the `app`
-/// crate this build was made from, when it is still there. A release build neither
-/// looks nor carries the path. Built from the crate's absolute folder,
-/// never canonicalized: on Windows that gives a `\\?\C:\…` path, shown in
-/// the gallery and recorded in `install.json`.
+/// The mirror of heronite-addons' metadata list (`mirror_index`) when it is
+/// there. A release build neither looks nor carries the path.
 #[cfg(debug_assertions)]
 fn checkout_index() -> Option<PathBuf> {
-    Some(Path::new(env!("CARGO_MANIFEST_DIR")).parent()?.join("extensions").join("metadata").join("index.json")).filter(|p| p.is_file())
+    mirror_index().filter(|p| p.is_file())
+}
+
+/// `heronite-addons/mirror/metadata/index.json` beside the folder of the
+/// repository this build was made from. Built from the crate's absolute
+/// folder, never canonicalized: on Windows that gives a `\\?\C:\…` path,
+/// shown in the gallery and recorded in `install.json`.
+#[cfg(debug_assertions)]
+fn mirror_index() -> Option<PathBuf> {
+    Some(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()?
+            .parent()?
+            .join("heronite-addons")
+            .join("mirror")
+            .join("metadata")
+            .join("index.json"),
+    )
 }
 
 #[cfg(not(debug_assertions))]
@@ -461,8 +476,8 @@ mod tests {
     #[test]
     fn the_checkouts_list_is_named_by_a_plain_absolute_path() {
         use std::path::Component;
-        let path = super::checkout_index().expect("this checkout has extensions/metadata/index.json");
-        assert!(path.is_absolute() && path.ends_with("extensions/metadata/index.json"), "{path:?}");
+        let path = super::mirror_index().expect("the repository has a parent folder");
+        assert!(path.is_absolute() && path.ends_with("heronite-addons/mirror/metadata/index.json"), "{path:?}");
         // No `..`, and no `\\?\` prefix on Windows (shown and recorded as is).
         assert!(
             path.components().all(|c| match c {

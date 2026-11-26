@@ -1,0 +1,172 @@
+<!-- Bento Grid: the game page as a bento mosaic of solid tiles, 14 px apart and
+     24 px clear of the page's edges (and of the scrollbar). Tiles in a row
+     stretch to the same height. Every tile is $lift with a 1 px rim.
+
+     - Window 1640 px and wider (a page of 1280+ px, so play, status and the
+       actions keep to one line in the title tile): cover | title and play |
+       quick facts; the store copies; overview | details (420, 370 px
+       inside); screenshots | HowLongToBeat; achievements | timeline; store
+       media; links; related.
+     - 1280 to 1640 px: cover | title and play; quick facts; the store
+       copies; details | HowLongToBeat (360, room for its three times);
+       then overview, screenshots, achievements | timeline, store media,
+       links and related, each a full row.
+     - Narrower: one column of tiles, a small cover in the title tile.
+
+     Your rating sits in a row of its own, so its label stays beside the
+     stars. The section tiles are the widgets' own boxes (the style sits on
+     the <widget>), so a section with nothing to show (no achievements, no
+     store media, a single copy) leaves no empty tile behind. "Cover tile"
+     and "Facts tile" drop those tiles. -->
+<scroll flex="1">
+  <col px="24" pt="22" pb="40" gap="14">
+    <widget id="game.left_off" />
+
+    <when expr="window.width >= 1640">
+      <row gap="14" align="stretch">
+        <when expr="option.cover_tile">
+          <panel width="236" bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="14">
+            <widget id="game.cover" />
+          </panel>
+        </when>
+        <panel flex="1" min-w="440" bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="28">
+          <col flex="1" gap="16" justify="between">
+            <col gap="12">
+              <row gap="5" align="center">
+                <panel width="9" height="9" radius="2" bg="$accent" />
+                <panel width="9" height="9" radius="2" bg="$ink/28" />
+                <panel width="9" height="9" radius="2" bg="$ink/12" />
+              </row>
+              <when expr="game.has_logo">
+                <widget id="game.logo" />
+              </when>
+              <when expr="!game.has_logo">
+                <widget id="game.title" />
+              </when>
+              <widget id="game.meta_line" />
+              <row align="center">
+                <widget id="game.rating" />
+              </row>
+            </col>
+            <row gap="10" align="center" wrap="true">
+              <widget id="game.play_button" />
+              <widget id="game.status_picker" />
+              <widget id="game.action_buttons" />
+            </row>
+          </col>
+        </panel>
+        <when expr="option.stats_tile">
+          <widget id="game.quick_facts" width="320" bg="$lift" radius="$card" border="1" border-color="$ink/8" px="20" py="12" />
+        </when>
+      </row>
+      <widget id="game.copies" bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="20" />
+      <row gap="14" align="stretch">
+        <widget id="game.overview" flex="1" min-w="440" bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="26" />
+        <widget id="game.details" width="420" bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="24" />
+      </row>
+      <row gap="14" align="stretch">
+        <widget id="game.screenshots" flex="1" min-w="440" bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="22" />
+        <widget id="game.hltb" width="420" bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="22" />
+      </row>
+      <row gap="14" align="stretch">
+        <widget id="game.achievements" flex="1" bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="22" />
+        <widget id="game.timeline" flex="1" bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="22" />
+      </row>
+      <widget id="game.media" bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="22" />
+      <widget id="game.links" bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="22" />
+      <widget id="game.related" bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="24" />
+    </when>
+
+    <when expr="window.width &lt; 1640 &amp;&amp; window.width >= 1280">
+      <row gap="14" align="stretch">
+        <when expr="option.cover_tile">
+          <panel width="204" bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="12">
+            <widget id="game.cover" />
+          </panel>
+        </when>
+        <panel flex="1" min-w="420" bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="26">
+          <col flex="1" gap="16" justify="between">
+            <col gap="12">
+              <row gap="5" align="center">
+                <panel width="9" height="9" radius="2" bg="$accent" />
+                <panel width="9" height="9" radius="2" bg="$ink/28" />
+                <panel width="9" height="9" radius="2" bg="$ink/12" />
+              </row>
+              <when expr="game.has_logo">
+                <widget id="game.logo" />
+              </when>
+              <when expr="!game.has_logo">
+                <widget id="game.title" />
+              </when>
+              <widget id="game.meta_line" />
+              <row align="center">
+                <widget id="game.rating" />
+              </row>
+            </col>
+            <row gap="10" align="center" wrap="true">
+              <widget id="game.play_button" />
+              <widget id="game.status_picker" />
+              <widget id="game.action_buttons" />
+            </row>
+          </col>
+        </panel>
+      </row>
+      <when expr="option.stats_tile">
+        <widget id="game.quick_facts" bg="$lift" radius="$card" border="1" border-color="$ink/8" px="20" py="8" />
+      </when>
+      <widget id="game.copies" bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="20" />
+      <row gap="14" align="stretch">
+        <widget id="game.details" flex="1" min-w="420" bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="24" />
+        <widget id="game.hltb" width="360" bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="20" />
+      </row>
+      <widget id="game.overview" bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="26" />
+      <widget id="game.screenshots" bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="22" />
+      <row gap="14" align="stretch">
+        <widget id="game.achievements" flex="1" bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="22" />
+        <widget id="game.timeline" flex="1" bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="22" />
+      </row>
+      <widget id="game.media" bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="22" />
+      <widget id="game.links" bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="22" />
+      <widget id="game.related" bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="24" />
+    </when>
+
+    <when expr="window.width &lt; 1280">
+      <panel bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="22">
+        <col gap="16">
+          <row gap="18" align="end">
+            <when expr="option.cover_tile">
+              <panel width="104" radius="$tile" clip="true">
+                <image source="game.cover" fit="cover" radius="$tile" />
+              </panel>
+            </when>
+            <col flex="1" gap="10">
+              <widget id="game.title" />
+              <widget id="game.meta_line" />
+              <row align="center">
+                <widget id="game.rating" />
+              </row>
+            </col>
+          </row>
+          <row gap="10" align="center" wrap="true">
+            <widget id="game.play_button" />
+            <widget id="game.status_picker" />
+            <widget id="game.action_buttons" />
+          </row>
+        </col>
+      </panel>
+      <when expr="option.stats_tile">
+        <widget id="game.quick_facts" bg="$lift" radius="$card" border="1" border-color="$ink/8" px="18" py="8" />
+      </when>
+      <widget id="game.copies" bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="18" />
+      <widget id="game.details" bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="20" />
+      <widget id="game.hltb" bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="20" />
+      <widget id="game.overview" bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="22" />
+      <widget id="game.screenshots" bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="20" />
+      <widget id="game.achievements" bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="20" />
+      <widget id="game.timeline" bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="20" />
+      <widget id="game.media" bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="20" />
+      <widget id="game.links" bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="20" />
+      <widget id="game.related" bg="$lift" radius="$card" border="1" border-color="$ink/8" padding="20" />
+    </when>
+  </col>
+</scroll>

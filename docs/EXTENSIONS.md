@@ -27,18 +27,23 @@ icon 256 KB, the zip 2 MB. In a zip the files sit at the top or in one
 folder at the top. Everything the app shows about an extension comes from
 the manifest; no script runs to draw a screen.
 
-Metadata extensions live under `extensions/metadata/` (in the repository
-and in the data folder) because other kinds of extensions may come later,
-each in a folder of its own.
+Installed metadata extensions live under `extensions/metadata/` in the
+data folder, because other kinds of add-ons may come later, each in a
+folder of its own.
 
-The repository has two examples maintained with Heronite:
-`extensions/metadata/wikipedia` (a details source asked as a fallback) and
-`extensions/metadata/vndb` (the Visual Novel Database: a details source
-asked as a fallback for visual novels, with settings, names in several
-scripts, pictures flagged adult one by one, and a service that asks clients
-to slow down), plus `extensions/metadata/dlsite` (unofficial, kept by a
-community member), which finds games only by a product code through an
-`[ids] pattern` and flags pictures adult by each product's age category.
+No add-on lives in this repository. Each lives in its author's
+repository, and Heronite's list,
+[heronite-addons](https://github.com/RafaelGoulartB/heronite-addons), names it by addresses pinned to a commit with
+their SHA-256 (see "Lists of extensions"). The project's own sources are in
+[heronite-addons-official](https://github.com/RafaelGoulartB/heronite-addons-official/tree/main/metadata):
+`wikipedia` (a details source asked as a fallback), `vndb` (the Visual
+Novel Database: a details source asked as a fallback for visual novels,
+with settings, names in several scripts, pictures flagged adult one by
+one, and a service that asks clients to slow down) and `dlsite`
+(unofficial, kept by a community member), which finds games only by a
+product code through an `[ids] pattern` and flags pictures adult by each
+product's age category. Copies of the three are the tests' fixtures
+(`crates/metadata-ext/tests/fixtures/sources/`).
 
 ## The manifest: `source.toml`
 
@@ -509,8 +514,10 @@ gallery of the lists, and "Install from a file…" takes a `.zip` or the
 
 The gallery ("Get more sources") reads lists: small JSON documents that
 name extensions and where their two files are. Heronite always reads its
-own list, `extensions/metadata/index.json` on the repository's main
-branch; you can add others by their address ("Lists…"), and remove them
+own list, `metadata/index.json` of [heronite-addons](https://github.com/RafaelGoulartB/heronite-addons) (Heronite
+1.7 and 1.8 read `extensions/metadata/index.json` of this repository, kept
+as a copy of it; what they installed from there counts as from the
+Heronite list); you can add others by their address ("Lists…"), and remove them
 (what you installed from a list stays installed). The last good copy of
 each list is kept in `store_cache/extensions/metadata/`, so the gallery
 opens offline with it and says how old it is.
@@ -567,12 +574,12 @@ a file was checked by nobody.
       "settings": [{ "label": "API key", "required": true }],
       "files": {
         "source.toml": {
-          "url": "https://raw.githubusercontent.com/RafaelGoulartB/Heronite/main/extensions/metadata/wikipedia/source.toml",
+          "url": "https://raw.githubusercontent.com/RafaelGoulartB/heronite-addons-official/<commit>/metadata/wikipedia/source.toml",
           "sha256": "5d12d1646140a78c7e9614f028aa98178db81d45df879e3f0e26248841e71c54",
           "size": 659
         },
         "source.js": {
-          "url": "https://raw.githubusercontent.com/RafaelGoulartB/Heronite/main/extensions/metadata/wikipedia/source.js",
+          "url": "https://raw.githubusercontent.com/RafaelGoulartB/heronite-addons-official/<commit>/metadata/wikipedia/source.js",
           "sha256": "382556b0935ac6b7c20478b4fe0f1d55c4a039cc331f659d5c4482e3b1c4218e",
           "size": 3199
         }
@@ -609,21 +616,18 @@ a file was checked by nobody.
 
 ### Getting listed
 
-Open a pull request on the repository that adds your extension's folder
-under `extensions/metadata/` (`source.toml`, `source.js`, a `README.md`;
-the folder named after the id) and regenerates the list:
+Your extension stays in your repository. Open a pull request on
+[heronite-addons](https://github.com/RafaelGoulartB/heronite-addons) that adds `metadata/entries/<id>.json`: its
+owner (your account), your repository, and its two files by an address
+pinned to a commit with their SHA-256 (its `CONTRIBUTING.md` shows one).
+Its checks download the files, check them and the rules (the owner, a
+higher version for an update), a maintainer reviews the script and the
+sites it reaches, and once merged the list is rebuilt. An update is the
+same pull request again, pinned to the new commit.
 
-```sh
-python3 scripts/extensions-index.py           # rewrites extensions/metadata/index.json
-python3 scripts/extensions-index.py --check   # what the tests check
-```
-
-The script reads each folder's `source.toml`, hashes the two files and
-builds their addresses from a base (`--base`, the raw files of the main
-branch by default). A test fails while `extensions/metadata/index.json` does not
-match the folders. To publish a list of your own, run the script with
-`--base <where your folders are served>` and `--out`, and serve the result
-over `https`.
+To publish a list of your own, write an `index.json` in this format and
+serve it over `https`; heronite-addons' `scripts/addons.py` builds one from
+entries.
 
 ## Trying an extension
 
@@ -646,17 +650,15 @@ name, read as the app's id) makes the game an emulated one, and `--file`
 gives its `fileName`. Set `RUST_LOG=info` to see the
 script's `ctx.log` lines and errors. The path may be the folder or its zip.
 
-To try it in the app, through the gallery as users will install it: a
-debug build (`cargo run -p heronite`) reads the repository's own
-`extensions/metadata/index.json` as the app's list, so the folders of
-`extensions/metadata/` install before they are merged (the gallery says
-"From this copy of the repository"; a release build always reads the list
-on GitHub). Add your
-folder and run `python3 scripts/extensions-index.py` first, or the list
-names other files and the install is refused. To read another list
-instead, in any build, set `HERONITE_EXTENSIONS_INDEX` to its `https`
-address or to the path of an `index.json` (one written with `--out`, its
-folders beside it).
+To try it in the app, through the gallery as users will install it: with
+a clone of heronite-addons next to this repository, `python3
+scripts/addons.py mirror mirror` there writes the lists with every file
+beside them, and a debug build (`cargo run -p heronite`) reads
+`mirror/metadata/index.json` as the app's list (the gallery says "From
+this copy of the repository"; a release build always reads the list on
+GitHub). To read another list instead, in any build, set
+`HERONITE_EXTENSIONS_INDEX` to its `https` address or to the path of an
+`index.json` (its folders beside it).
 
 For tests in this repository, `crates/metadata-ext/tests/examples.rs` shows
 how to serve recorded answers to an extension: the test HTTP client maps

@@ -6,7 +6,8 @@
 //! opens offline.
 //!
 //! A list may also be a file on this computer ([`ListLocation::File`]: a
-//! debug build reads the repository's `extensions/themes/index.json`). It is
+//! debug build reads `mirror/themes/desktop/index.json` of a clone of
+//! heronite-addons next to the repository). It is
 //! read as strictly, without the network and without a kept copy, and its
 //! entries' files come from beside it, never from their addresses: the
 //! package by its file name under `packages/` (or next to the list), else
@@ -41,9 +42,10 @@ use crate::package::{self, ThemePackage};
 use crate::store::{self, InstallOutcome, InstalledTheme, ThemeInfo};
 use crate::ThemeError;
 
-/// The app's own list: `extensions/themes/index.json` on the repository's
-/// main branch (`scripts/themes-index.py` writes it).
-pub const HERONITE_THEMES_LIST: &str = "https://raw.githubusercontent.com/RafaelGoulartB/Heronite/main/extensions/themes/index.json";
+/// The app's own list: `themes/desktop/index.json` of heronite-addons,
+/// Heronite's list of add-ons (an entry per theme, its package pinned in its
+/// author's repository; `scripts/addons.py` there builds it).
+pub const HERONITE_THEMES_LIST: &str = "https://raw.githubusercontent.com/RafaelGoulartB/heronite-addons/main/themes/desktop/index.json";
 
 /// The longest a list or a file of an entry may take to come.
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -606,7 +608,7 @@ mod tests {
         assert_eq!(origin_among(&lists, &in_use, Some("https://a.org/i.json")), Origin::List("https://a.org/i.json".into()));
         assert_eq!(origin_among(&lists, &in_use, Some("https://gone.org/i.json")), Origin::GoneList("https://gone.org/i.json".into()));
 
-        let body = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../extensions/themes/index.json")).unwrap();
+        let body = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/showcase/index.json")).unwrap();
         let index = index::parse(&body).unwrap();
         let copy = ThemeListCopy { url: "https://a.org/i.json".into(), builtin: false, index: Some(index), read_at: None, error: None };
         let theme = |id: &str, version: &str, list: Option<&str>| InstalledTheme {
@@ -618,14 +620,14 @@ mod tests {
             error: None,
         };
         let installed = vec![
-            theme("sea-glass", "0.9.0", Some("https://a.org/i.json")),
-            theme("bento", "1.0.0", Some("https://a.org/i.json")),
+            theme("frosted-glass", "0.9.0", Some("https://a.org/i.json")),
+            theme("bento-grid", "1.0.0", Some("https://a.org/i.json")),
             theme("paper-editorial", "0.1.0", None),
             theme("missing", "0.1.0", Some("https://a.org/i.json")),
         ];
         let up = updates(&[copy], &installed);
         assert_eq!(up.len(), 1);
-        assert_eq!((up[0].id.as_str(), up[0].offered.to_string()), ("sea-glass", "1.0.0".to_owned()));
+        assert_eq!((up[0].id.as_str(), up[0].offered.to_string()), ("frosted-glass", "1.0.0".to_owned()));
     }
 
     #[test]
@@ -641,9 +643,9 @@ mod tests {
     fn a_kept_preview_is_used_and_a_wrong_one_replaced() {
         let tmp = tempfile::tempdir().unwrap();
         let (data, _) = paths(tmp.path());
-        let body = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../extensions/themes/index.json")).unwrap();
-        let entry = index::parse(&body).unwrap().get("bento").unwrap().clone();
-        let preview = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../extensions/themes/bento/preview.webp")).unwrap();
+        let body = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/showcase/index.json")).unwrap();
+        let entry = index::parse(&body).unwrap().get("bento-grid").unwrap().clone();
+        let preview = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/showcase/bento-grid/preview.webp")).unwrap();
         let dir = data.theme_lists_cache_dir().join("previews");
         std::fs::create_dir_all(&dir).unwrap();
         let kept = dir.join(format!("{}.webp", entry.preview.sha256));

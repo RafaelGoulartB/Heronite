@@ -1,0 +1,113 @@
+<!-- Classic Client: the game page as the classic client draws it.
+
+     - The hero: the game's art across the whole page (340 px tall, the
+       height the app fetches it at, so it stays sharp; 240 with "Shorter
+       hero art"), fading into the navy at its
+       foot, with the game's logo (or its title) and the meta line at the
+       bottom left. Without art, a soft blue wash.
+     - The play bar right under it, on a darker strip: the green play
+       button, the status, then your rating and the favourite and game
+       settings at the far right.
+     - Then where you left off, and two columns from 1280 px: the activity
+       column (overview, screenshots, store media, timeline) beside a 340 px
+       column of dark side panels (quick facts, achievements, details,
+       HowLongToBeat, the store copies, links); related games across the
+       page below them. Narrower, one column.
+
+     The side panels are the widgets' own boxes, so a section with nothing to
+     show leaves no empty panel. 40 px clear on both sides keeps the content
+     away from the scrollbar. -->
+<scroll flex="1">
+  <col gap="0" pb="44">
+    <when expr="option.compact_hero">
+      <stack height="240" bg="$panel">
+        <when expr="game.has_hero">
+          <image source="game.hero" fit="cover" inset="0" />
+        </when>
+        <when expr="!game.has_hero">
+          <panel inset="0" bg="gradient(135deg, $accent/26, $page/0)" />
+        </when>
+        <panel inset="0" bg="gradient(180deg, $page/0, $page/0, $page/72, $page)" />
+        <col left="40" right="40" bottom="30" gap="10" align="start">
+          <when expr="game.has_logo">
+            <widget id="game.logo" />
+          </when>
+          <when expr="!game.has_logo">
+            <widget id="game.title" />
+          </when>
+          <widget id="game.meta_line" />
+        </col>
+      </stack>
+    </when>
+    <when expr="!option.compact_hero">
+      <stack height="340" bg="$panel">
+        <when expr="game.has_hero">
+          <image source="game.hero" fit="cover" inset="0" />
+        </when>
+        <when expr="!game.has_hero">
+          <panel inset="0" bg="gradient(135deg, $accent/26, $page/0)" />
+        </when>
+        <panel inset="0" bg="gradient(180deg, $page/0, $page/0, $page/72, $page)" />
+        <col left="40" right="40" bottom="30" gap="10" align="start">
+          <when expr="game.has_logo">
+            <widget id="game.logo" />
+          </when>
+          <when expr="!game.has_logo">
+            <widget id="game.title" />
+          </when>
+          <widget id="game.meta_line" />
+        </col>
+      </stack>
+    </when>
+
+    <panel bg="$panel/72" px="40" py="14" border-bottom="1" border-color="$ink/8">
+      <row gap="12" align="center" wrap="true">
+        <widget id="game.play_button" />
+        <widget id="game.status_picker" />
+        <spacer />
+        <widget id="game.rating" />
+        <widget id="game.action_buttons" />
+      </row>
+    </panel>
+
+    <col px="40" pt="22" gap="20">
+      <widget id="game.left_off" />
+
+      <when expr="window.width >= 1280">
+        <row gap="24" align="start">
+          <col flex="1" min-w="420" gap="20">
+            <widget id="game.overview" bg="$panel/55" radius="$tile" padding="20" />
+            <widget id="game.screenshots" bg="$panel/55" radius="$tile" padding="18" />
+            <widget id="game.media" bg="$panel/55" radius="$tile" padding="18" />
+            <widget id="game.timeline" bg="$panel/55" radius="$tile" padding="18" />
+          </col>
+          <col width="340" gap="14">
+            <widget id="game.quick_facts" bg="$panel/55" radius="$tile" px="16" py="8" />
+            <widget id="game.achievements" bg="$panel/55" radius="$tile" padding="16" />
+            <widget id="game.details" bg="$panel/55" radius="$tile" padding="16" />
+            <widget id="game.hltb" bg="$panel/55" radius="$tile" padding="16" />
+            <widget id="game.copies" bg="$panel/55" radius="$tile" padding="16" />
+            <widget id="game.links" bg="$panel/55" radius="$tile" padding="16" />
+          </col>
+        </row>
+        <widget id="game.related" bg="$panel/55" radius="$tile" padding="20" />
+      </when>
+
+      <when expr="window.width &lt; 1280">
+        <col gap="16">
+          <widget id="game.quick_facts" bg="$panel/55" radius="$tile" px="16" py="8" />
+          <widget id="game.overview" bg="$panel/55" radius="$tile" padding="18" />
+          <widget id="game.screenshots" bg="$panel/55" radius="$tile" padding="16" />
+          <widget id="game.achievements" bg="$panel/55" radius="$tile" padding="16" />
+          <widget id="game.details" bg="$panel/55" radius="$tile" padding="16" />
+          <widget id="game.hltb" bg="$panel/55" radius="$tile" padding="16" />
+          <widget id="game.copies" bg="$panel/55" radius="$tile" padding="16" />
+          <widget id="game.timeline" bg="$panel/55" radius="$tile" padding="16" />
+          <widget id="game.media" bg="$panel/55" radius="$tile" padding="16" />
+          <widget id="game.links" bg="$panel/55" radius="$tile" padding="16" />
+          <widget id="game.related" bg="$panel/55" radius="$tile" padding="18" />
+        </col>
+      </when>
+    </col>
+  </col>
+</scroll>

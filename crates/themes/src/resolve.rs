@@ -658,7 +658,7 @@ accent = "#ff2e97"
     #[test]
     fn round_buttons_follow_the_scheme() {
         let pkg =
-            crate::package::read(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../extensions/themes/bento"))).unwrap();
+            crate::package::read(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/showcase/bento-grid"))).unwrap();
         let r = resolve(&pkg, &heronite_data::appearance::ThemeOptionsState::default(), None);
         let (dark, light) = (r.dark.as_ref().unwrap(), r.light.as_ref().unwrap());
         assert_eq!(dark.token(TokenId::RoundIcon), Rgba8::WHITE);

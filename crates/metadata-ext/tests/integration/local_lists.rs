@@ -1,8 +1,8 @@
 //! A list on this computer (a debug build's own list, or one
 //! `HERONITE_EXTENSIONS_INDEX` names): read and checked like a downloaded
 //! one without the network, its entries' files read beside it and checked
-//! against it, nothing outside its folder read, and the repository's own
-//! `extensions/metadata/index.json` installing every example.
+//! against it, nothing outside its folder read, and the official sources'
+//! list (`tests/fixtures/sources/index.json`) installing every one.
 
 use std::path::{Path, PathBuf};
 
@@ -14,7 +14,7 @@ use heronite_metadata_ext::lists::{self, ListError, ListLocation, Lists, Origin}
 use heronite_metadata_ext::{ExtensionError, ExtensionsExt, InstallOutcome};
 
 fn repo_index() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../extensions/metadata/index.json").canonicalize().unwrap()
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sources/index.json").canonicalize().unwrap()
 }
 
 /// A service whose network answers nothing: the entries' `url`s (on
@@ -24,8 +24,8 @@ fn offline(data: &Path) -> MetadataService {
     MetadataService::with_endpoints(DataPaths::at(data), e)
 }
 
-/// A copy of the repository's `extensions/metadata/` (the list and its
-/// folders) in `dir`; returns the list's path.
+/// A copy of the official sources' list and its folders in `dir`; returns
+/// the list's path.
 fn copy_of_the_repository_list(dir: &Path) -> PathBuf {
     for id in ["dlsite", "vndb", "wikipedia"] {
         std::fs::create_dir_all(dir.join(id)).unwrap();
