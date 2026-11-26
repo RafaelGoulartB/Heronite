@@ -139,7 +139,8 @@ cover_badges = false
 ```
 
 `[start]` sets the view that opens when the user turns the theme on. After
-that, their own choices stay:
+that, their own choices stay, and when they turn the theme off (or pick
+another), the views it set go back to what they had:
 
 ```toml
 [start]
