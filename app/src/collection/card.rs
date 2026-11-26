@@ -161,7 +161,6 @@ pub fn card(
     let hovered = s.hovered;
     let show_bar = s.pick.is_none() && (s.hovered || s.leaving);
     let left_out = s.pick == Some(false) && !s.hovered;
-    const BAR_H: f32 = 24. + 2. * 5.6;
     let bar = div()
         .absolute()
         .left_0()
@@ -169,25 +168,25 @@ pub fn card(
         .bottom_0()
         .flex()
         .justify_end()
-        .p(px(5.6))
+        .p(px(PLAY_BAR_PAD))
         .bg(linear_gradient(180., linear_color_stop(theme::black_a(0.), 0.), linear_color_stop(theme::black_a(0.55), 1.)))
         .child(
             div()
                 .id(SharedString::from(format!("play-{}", vm.key)))
-                .size(px(24.))
+                .size(px(PLAY_SIZE))
                 .cursor_pointer()
                 .on_click(move |e, w, cx| {
                     cx.stop_propagation();
                     on_play(e, w, cx)
                 })
-                .child(img(play_icon.path()).size(px(24.))),
+                .child(img(play_icon.path()).size(px(PLAY_SIZE))),
         )
         .with_animation(
             ElementId::Name(bar_id.into()),
             Animation::new(Duration::from_millis(200)).with_easing(ease_in_out),
             move |el, t| {
                 let shown = if hovered { t } else { 1. - t };
-                el.bottom(px(-BAR_H * (1. - shown)))
+                el.bottom(px(-PLAY_BAR_H * (1. - shown)))
             },
         );
 
@@ -447,32 +446,33 @@ pub(super) fn theme_card(
                 let over = slots.get(id).is_some_and(|sl| sl.placed);
                 caption_line(vm).w_full().min_w_0().when(over, |d| d.text_color(theme::white_a(0.8))).into_any_element()
             }),
-            "card.play_overlay" => (s.pick.is_none() && s.hovered).then(|| on_play.take()).flatten().map(|on_play| {
+            // The app's own hover bar: it slides up along the cover's foot
+            // (where the layout places it) with Play at its right, in the
+            // theme's colours.
+            "card.play_overlay" => show_bar_now(&s).then(|| on_play.take()).flatten().map(|on_play| {
                 let (bg, fg, ic, sz, nudge_l): (Hsla, Hsla, Icon, f32, f32) = if vm.playing {
                     let danger = theme::danger();
                     let lum = 0.2126 * danger.r + 0.7152 * danger.g + 0.0722 * danger.b;
                     let stop_fg: Hsla = if lum > 0.42 { theme::rgb_a(18, 20, 24, 1.).into() } else { white() };
-                    (danger.into(), stop_fg, Icon::Stop, 20., 0.)
+                    (danger.into(), stop_fg, Icon::Stop, 12., 0.)
                 } else if vm.installed {
-                    (theme::play_fill().into(), theme::play_text().into(), Icon::PlayArrow, 24., 2.)
+                    (theme::play_fill().into(), theme::play_text().into(), Icon::PlayArrow, 16., 1.)
                 } else {
-                    (theme::accent().into(), theme::on_accent().into(), Icon::Download, 20., 0.)
+                    (theme::accent().into(), theme::on_accent().into(), Icon::Download, 13., 0.)
                 };
-                div()
+                let button = div()
                     .id(SharedString::from(format!("play-{}", vm.key)))
-                    .size(px(42.))
+                    .size(px(PLAY_SIZE))
                     .rounded_full()
                     .flex()
                     .items_center()
                     .justify_center()
                     .bg(bg)
-                    .border_1()
-                    .border_color(theme::white_a(0.2))
                     .cursor_pointer()
                     .shadow(vec![BoxShadow {
-                        color: theme::black_a(0.45),
-                        offset: point(px(0.), px(4.)),
-                        blur_radius: px(14.),
+                        color: theme::black_a(0.35),
+                        offset: point(px(0.), px(1.)),
+                        blur_radius: px(4.),
                         spread_radius: px(0.),
                         inset: false,
                     }])
@@ -480,7 +480,24 @@ pub(super) fn theme_card(
                         cx.stop_propagation();
                         on_play(e, w, cx)
                     })
-                    .child(div().pl(px(nudge_l)).child(icon(ic, px(sz), fg)))
+                    .child(div().pl(px(nudge_l)).child(icon(ic, px(sz), fg)));
+                let hovered = s.hovered;
+                div()
+                    .relative()
+                    .w_full()
+                    .flex()
+                    .justify_end()
+                    .p(px(PLAY_BAR_PAD))
+                    .bg(linear_gradient(180., linear_color_stop(theme::black_a(0.), 0.), linear_color_stop(theme::black_a(0.55), 1.)))
+                    .child(button)
+                    .with_animation(
+                        ElementId::Name(format!("theme-bar-{}-{hovered}", vm.key).into()),
+                        Animation::new(Duration::from_millis(200)).with_easing(ease_in_out).with_max_fps(60.),
+                        move |el, t| {
+                            let shown = if hovered { t } else { 1. - t };
+                            el.top(px(PLAY_BAR_H * (1. - shown)))
+                        },
+                    )
                     .into_any_element()
             }),
             "card.store_badges" => store_chip.take().map(IntoElement::into_any_element),
@@ -581,6 +598,12 @@ fn badge_tag() -> Div {
 fn show_bar_now(s: &CardState<'_>) -> bool {
     s.pick.is_none() && (s.hovered || s.leaving)
 }
+
+/// The Play button of the hover bar, and the bar's padding and height, px
+/// (as the app's own covers draw them).
+const PLAY_SIZE: f32 = 24.;
+const PLAY_BAR_PAD: f32 = 5.6;
+const PLAY_BAR_H: f32 = PLAY_SIZE + 2. * PLAY_BAR_PAD;
 
 /// How far a cover rises under the pointer ([`CoverHover::Lift`]), px.
 const LIFT: f32 = 4.;

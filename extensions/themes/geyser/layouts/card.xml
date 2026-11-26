@@ -1,7 +1,7 @@
 <!-- Geyser: a cover on the shelf, as the client shows it: just the art,
      with small corners and a shadow, lifting under the pointer. The
-     favourite and copies sit small at its top right, the play button over
-     its middle, an install's progress along its foot. "Titles under the
+     favourite and copies sit small at its top right; the play bar and an
+     install's progress slide along its foot. "Titles under the
      covers" adds the title, the caption and the status dot below it (in the
      grid and in the sidebar). -->
 <col gap="7">
@@ -14,7 +14,7 @@
       <widget id="card.copies_badge" />
       <widget id="card.favourite_star" />
     </row>
-    <col inset="0" align="center" justify="center">
+    <col left="0" right="0" bottom="0">
       <widget id="card.play_overlay" />
     </col>
     <col left="0" right="0" bottom="0">

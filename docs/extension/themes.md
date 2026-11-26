@@ -271,6 +271,10 @@ parentheses. In XML, write `&&` as `&amp;&amp;` and `<` as `&lt;`.
 | `card.xml` | `card.cover`, `card.title`, `card.caption`, `card.play_overlay`, `card.store_badges`, `card.category_badges`, `card.favourite_star`, `card.status_dot`, `card.install_progress`, `card.copies_badge` |
 | `drawer.xml` | `drawer.head` (the art, title and close button), `game.play_button`, `game.status_picker`, `game.action_buttons`, `game.rating`, `game.quick_facts`, `game.left_off`, `game.copies`, `game.overview`, `game.screenshots`, `game.details`, `game.hltb`, `game.achievements`, `game.timeline`, `game.related`, `game.open_page_button` |
 
+`card.play_overlay` is the bar that slides up under the pointer with Play
+at its right, as on Heronite's own covers: place it along the cover's foot,
+`<col left="0" right="0" bottom="0">` in the `<stack>` with `card.cover`.
+
 A widget with nothing to show (no achievements, no screenshots…) takes no
 room. A box you style on the widget itself (`<widget id="game.details"
 bg="$lift" padding="16"/>`) disappears with it.

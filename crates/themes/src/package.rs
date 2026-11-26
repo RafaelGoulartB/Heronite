@@ -341,7 +341,7 @@ const STARTER_CARD: &str = r#"<!-- A cover card. Move, restyle or remove what yo
       <widget id="card.copies_badge" />
       <widget id="card.favourite_star" />
     </row>
-    <col inset="0" align="center" justify="center">
+    <col left="0" right="0" bottom="0">
       <widget id="card.play_overlay" />
     </col>
     <col left="0" right="0" bottom="0">

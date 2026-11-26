@@ -72,8 +72,8 @@
       },
       "package": {
         "url": "https://raw.githubusercontent.com/RafaelGoulartB/Heronite/main/extensions/themes/packages/bento-1.0.0.heronite-theme",
-        "sha256": "851df60a3beca8d88b4acfd6f1c74eb33ac0d4f3979e20195c896698c9b9e06d",
-        "size": 175865
+        "sha256": "f611d0954c61f9ddda8ba9d2ce9c3e465a01523c22fa02438b83f0b7ecdb80e2",
+        "size": 175852
       }
     },
     {
@@ -132,8 +132,8 @@
       },
       "package": {
         "url": "https://raw.githubusercontent.com/RafaelGoulartB/Heronite/main/extensions/themes/packages/geyser-1.0.0.heronite-theme",
-        "sha256": "cb8012bc25b5df8903edd7eb1feeb42d1dbfe3f439bb4e5ec4ff3a204e21a694",
-        "size": 61359
+        "sha256": "c7e453f56088f0d947d1f5ee249fe713c716a3209d6fd43d0d2a00309c535205",
+        "size": 61338
       }
     },
     {
@@ -205,8 +205,8 @@
       },
       "package": {
         "url": "https://raw.githubusercontent.com/RafaelGoulartB/Heronite/main/extensions/themes/packages/sea-glass-1.0.0.heronite-theme",
-        "sha256": "78fab6d88163895e8931f19a1949db6678dfa23ac6197fa91e56723b99566603",
-        "size": 154296
+        "sha256": "8101f9cb0ab2794f2207d5f8a320b1ce0e13000f1e113309e7d9c3c63218fbab",
+        "size": 154288
       }
     }
   ]

@@ -1,7 +1,7 @@
 <!-- Sea Glass: a gallery card. The cover floats as a rounded print with a soft
      shadow (it reaches the card's sides, so its corners round); the title and caption rest beneath it
      on the pane, never over the art. Status and favourite sit top-right,
-     the store top-left, the play button centred on hover. -->
+     the store top-left; on hover, the play bar slides up along its foot. -->
 <col radius="$tile" gap="8" pb="4">
   <stack radius="$tile" clip="true" shadow="md">
     <widget id="card.cover" />
@@ -13,7 +13,7 @@
       <widget id="card.favourite_star" />
       <widget id="card.status_dot" />
     </row>
-    <col inset="0" align="center" justify="center">
+    <col left="0" right="0" bottom="0">
       <widget id="card.play_overlay" />
     </col>
     <col left="0" right="0" bottom="0">
