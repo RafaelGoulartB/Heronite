@@ -76,6 +76,14 @@ impl DataPaths {
     pub fn launcher_imports(&self) -> PathBuf {
         self.j("local_library/launcher-imports.json")
     }
+    /// External origins of imported store installs (`install_origins`).
+    pub fn install_origins(&self) -> PathBuf {
+        self.j("local_library/install-origins.json")
+    }
+    /// Last seen mount points of installed games (`install_health::MountCache`).
+    pub fn install_mounts(&self) -> PathBuf {
+        self.j("local_library/install-mounts.json")
+    }
     /// The store clients' games synced into the Collection (`clients::ClientPrefs`).
     pub fn clients(&self) -> PathBuf {
         self.j("local_library/clients.json")
@@ -232,6 +240,10 @@ impl DataPaths {
     /// When each Wine Manager source was last checked and GitHub's API budget.
     pub fn wine_release_checks(&self) -> PathBuf {
         self.j("store/wine-release-checks.json")
+    }
+    /// Custom GitHub Proton sources added in the Wine Manager.
+    pub fn wine_sources(&self) -> PathBuf {
+        self.j("store/wine-sources.json")
     }
     /// `store_cache/<name>.json`.
     pub fn store_cache(&self, name: &str) -> PathBuf {
