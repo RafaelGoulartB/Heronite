@@ -7,7 +7,7 @@
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::categories::{Categories, UNCATEGORIZED};
-use heronite_data::console_theme::{GridPanel, KeptFilters, TabSpec};
+use heronite_data::console_theme::{GridPanel, GridPanelArt, KeptFilters, TabSpec, TileShape};
 use heronite_data::{CollectionGame, Library};
 use heronite_i18n::{n_, tr};
 
@@ -476,12 +476,17 @@ impl CollectionView {
         grid.child(glide.driver())
     }
 
-    /// The focused game on the right of the grid: its wide art, name,
-    /// facts, when it was last played, time to beat, genres, overview.
+    /// The focused game on the right of the grid: its picture (background or
+    /// wide cover), name, facts, when it was last played, time to beat,
+    /// genres, overview.
     fn grid_panel(&mut self, g: &CollectionGame, w: f32, window: &Window) -> AnyElement {
         let theme = look::theme();
         let key = SharedString::from(g.key.clone());
-        let art = self.console_wide_art(&key, w, (w * 9. / 16.).round(), 200, window);
+        let h = (w * 9. / 16.).round();
+        let art = match theme.layouts.grid_panel_art {
+            GridPanelArt::Background => self.console_wide_art(&key, w, h, 200, window),
+            GridPanelArt::Wide => self.console_shaped_art(&key, TileShape::Landscape, w, h, 200, window).0,
+        };
         let size = HeroSize { title: 26., logo: (w, 64.), max_w: w, overview: 0 };
         let name = self.console_name(g, size, window);
         let last = self.console_last_played(g).as_deref().and_then(played_ago).unwrap_or_else(|| tr!("Never").to_string());

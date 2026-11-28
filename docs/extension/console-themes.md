@@ -101,7 +101,7 @@ in **All options** and export.
 | `controls` | `hints`, `hintStyle`, `colourGlyphs`, `sounds`, `soundStyle` |
 | `gamePage` | `classic`, `hero`, `tabs`, `sheet`, `showcase` |
 | `menu` | the ☰ menu: `style`, `side`, `items` |
-| `layouts` | each layout's own options (`gridPanel`, `carouselStyle`, `carouselReflect`, `spotlightSections`...) |
+| `layouts` | each layout's own options (`gridPanel`, `gridPanelArt`, `carouselStyle`, `carouselReflect`, `spotlightSections`...) |
 | `launch` | the screen while a game starts and the card when it ends |
 
 The layouts are `shelves`, `spotlight`, `cinema`, `dashboard`, `grid`,

@@ -193,6 +193,11 @@ fn layout_options_wait_for_a_tab_that_uses_them() {
     let mut p = classic();
     let row = |p: &ConsolePrefs, id: &str| rows_of(p, Card::Layouts).into_iter().find(|r| r.id.as_ref() == id).unwrap();
     assert!(row(&p, "layouts.jump_letters").enabled, "Classic has a grid");
+    assert!(!row(&p, "layouts.grid_panel_art").enabled, "needs the right-hand panel");
+    assert!(change(&mut p, "layouts.grid_panel", choice(1)));
+    assert!(row(&p, "layouts.grid_panel_art").enabled);
+    assert!(change(&mut p, "layouts.grid_panel_art", choice(1)));
+    assert_eq!(p.theme.layouts.grid_panel_art, GridPanelArt::Wide);
     assert!(!row(&p, "layouts.dashboard.week").enabled);
     change(&mut p, "tab.0.layout", choice(3));
     assert!(row(&p, "layouts.dashboard.week").enabled);

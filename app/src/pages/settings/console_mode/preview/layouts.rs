@@ -5,7 +5,8 @@
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::console_theme::{
-    CarouselStyle, FactStyle, GridPanel, Headings, HeroTitle, Layout, Size3, SpotActions, TileShape, TileSize, TileTitles, WheelItems,
+    CarouselStyle, FactStyle, GridPanel, GridPanelArt, Headings, HeroTitle, Layout, Size3, SpotActions, TileShape, TileSize, TileTitles,
+    WheelItems,
 };
 use heronite_i18n::tr;
 
@@ -536,7 +537,10 @@ fn grid(p: &mut Pic, layer: Div) -> Div {
     }
     out = out.child(p.at(26., top, rows));
     if panel {
-        let art = p.picture_box(0, true, 160., 90., 8.);
+        let art = match p.t.layouts.grid_panel_art {
+            GridPanelArt::Background => p.picture_box(0, true, 160., 90., 8.),
+            GridPanelArt::Wide => p.wide_cover_box(0, 160., 90., 8.),
+        };
         let side = div()
             .w(p.u(174.))
             .h(p.u(CANVAS_H - top - 30.))

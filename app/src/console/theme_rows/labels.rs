@@ -105,6 +105,7 @@ label_fn!(game_page_name, GamePage { Classic => n_!("Classic"), Hero => n_!("Her
 label_fn!(menu_style_name, MenuStyle { Sidebar => n_!("Sidebar"), Grid => n_!("Grid"), Dock => n_!("Dock"), Rail => n_!("Rail of icons") });
 label_fn!(side_name, Side { Left => n_!("Left"), Right => n_!("Right") });
 label_fn!(grid_panel_name, GridPanel { Title => n_!("Name above"), Right => n_!("Panel on the right") });
+label_fn!(grid_panel_art_name, GridPanelArt { Background => n_!("Background"), Wide => n_!("Wide cover") });
 label_fn!(wheel_items_name, WheelItems { Name => n_!("Name"), Logo => n_!("Logo") });
 label_fn!(launch_screen_name, LaunchScreen { ArtLogo => n_!("Art and logo"), Logo => n_!("Logo on black"), Off => n_!("Off") });
 label_fn!(launch_shade_name, LaunchShade { None => n_!("None"), Soft => n_!("Soft"), Dark => n_!("Dark") });

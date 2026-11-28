@@ -235,5 +235,8 @@
   "South (Xbox A, PlayStation ✕)": "Inferior (A de Xbox, ✕ de PlayStation)",
   "Everywhere: console mode, the overlay and Settings.": "En todas partes: modo consola, overlay y Ajustes.",
   "On an arc": "En arco",
-  "Covers across the screen on an arc, turned towards the focused one, its name on a plate under it.": "Portadas por toda la pantalla en arco, giradas hacia la enfocada, con su nombre en una placa debajo."
+  "Covers across the screen on an arc, turned towards the focused one, its name on a plate under it.": "Portadas por toda la pantalla en arco, giradas hacia la enfocada, con su nombre en una placa debajo.",
+  "Grid: panel picture": "Cuadrícula: imagen del panel",
+  "Wide cover falls back to the background when a game has none.": "La portada panorámica usa el fondo cuando un juego no tiene una.",
+  "Wide cover": "Portada panorámica"
 }
