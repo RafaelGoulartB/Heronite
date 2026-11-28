@@ -297,7 +297,7 @@ pub(super) static OPTS: &[Opt] = &[
         "controls.sound_style",
         Controls,
         n_!("Sound style"),
-        n_!("Classic is quick, short ticks. Soft is warm, low notes."),
+        n_!("Classic is quick, short ticks. Retro is low notes, like an old game console."),
         &[],
         SoundStyle,
         sound_style_name,

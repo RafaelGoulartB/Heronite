@@ -1447,8 +1447,8 @@ keeps its desktop render and, when `crate::console::active()`, returns its conso
   (Linux only). They come from JC Sounds' "UI Utility Pack Vol 1" (CC BY 4.0, credited in THIRD-PARTY-NOTICES.md), one set
   of the pack per style, cut, faded, low-passed (nothing sharp above ~4 kHz) and levelled by
   `scripts/console-sounds.py <the pack's folder>` into `app/assets/sounds/console/<style>-<sound>.wav`, embedded with
-  `include_bytes!`. `controls.soundStyle` is `classic` (the default: set 11, quick ticks and blips) or `soft` (set 1,
-  warm low notes); a style no longer offered reads as `classic`. The `classic-sounds` migration (`console.json`'s
+  `include_bytes!`. `controls.soundStyle` is `classic` (the default: set 11, quick ticks and blips) or `soft` (shown
+  as Retro: set 1, low notes like an old game console's); a style no longer offered reads as `classic`. The `classic-sounds` migration (`console.json`'s
   `migrated`) once turned the sounds on, in Classic, for the theme in use, whatever it had. `controls.soundVolume` is 10-100 % (a gain
   steeper than linear). Volume and style are in the Controls card under the switch (off while it is), and the switch
   and the volume are also in Settings → Console mode's Quick changes (the volume only while the sounds are on). The

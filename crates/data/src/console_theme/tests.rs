@@ -312,7 +312,7 @@ fn a_theme_that_does_not_name_the_sounds_has_them_on_classic_at_full_volume() {
     let text = json!({ "format": 1, "controls": { "sounds": false, "soundStyle": "soft", "soundVolume": 40 } }).to_string();
     let c = ConsoleTheme::from_json(&text).unwrap().controls;
     assert!(!c.sounds);
-    assert_eq!((c.sound_style, c.sound_volume), (SoundStyle::Soft, 40));
+    assert_eq!((c.sound_style, c.sound_volume), (SoundStyle::Retro, 40));
     // Styles no longer offered.
     for gone in ["airy", "crisp"] {
         let text = json!({ "format": 1, "controls": { "soundStyle": gone } }).to_string();
@@ -450,18 +450,18 @@ fn every_theme_in_use_moves_to_classic_sounds_once() {
     let paths = AppPaths { config: dir.path().join("config"), cache: dir.path().join("cache") };
     let mut old = presets::living_room();
     old.controls.sounds = false;
-    old.controls.sound_style = SoundStyle::Soft;
+    old.controls.sound_style = SoundStyle::Retro;
     ConsolePrefs { theme: old, extra: Map::new(), ..ConsolePrefs::default() }.save(&paths).unwrap();
     let mut p = ConsolePrefs::load(&paths);
     assert!(p.theme.controls.sounds);
     assert_eq!(p.theme.controls.sound_style, SoundStyle::Classic);
-    // Turned off and Soft again: it stays through the next start.
+    // Turned off and Retro again: it stays through the next start.
     p.theme.controls.sounds = false;
-    p.theme.controls.sound_style = SoundStyle::Soft;
+    p.theme.controls.sound_style = SoundStyle::Retro;
     p.save(&paths).unwrap();
     let p = ConsolePrefs::load(&paths);
     assert!(!p.theme.controls.sounds);
-    assert_eq!(p.theme.controls.sound_style, SoundStyle::Soft);
+    assert_eq!(p.theme.controls.sound_style, SoundStyle::Retro);
 }
 
 #[test]

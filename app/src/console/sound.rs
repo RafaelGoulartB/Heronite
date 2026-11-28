@@ -8,10 +8,11 @@
 //! THIRD-PARTY-NOTICES.md), cut, faded, low-passed and levelled by
 //! `scripts/console-sounds.py` into `assets/sounds/console`, a set per style
 //! (`controls.soundStyle`): Classic (quick ticks and blips, the default) and
-//! Soft (warm, low notes). The script sets how loud they are next to each
-//! other; the volume (`controls.soundVolume`) scales them all. The files are
-//! named after the style, the volume and [`VERSION`], so a change never plays
-//! a stale file and one nobody asked for is never written.
+//! Retro (low notes like an old game console's; `soft` in theme files). The
+//! script sets how loud they are next to each other; the volume
+//! (`controls.soundVolume`) scales them all. The files are named after the
+//! style, the volume and [`VERSION`], so a change never plays a stale file
+//! and one nobody asked for is never written.
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -69,7 +70,7 @@ impl Sound {
         }
         match style {
             SoundStyle::Classic => wav!("classic"),
-            SoundStyle::Soft => wav!("soft"),
+            SoundStyle::Retro => wav!("retro"),
         }
     }
 
@@ -350,7 +351,7 @@ mod tests {
 
     #[test]
     fn wav_keeps_the_header_valid_and_the_length() {
-        let r = Sound::Confirm.sample(SoundStyle::Soft);
+        let r = Sound::Confirm.sample(SoundStyle::Retro);
         let bytes = wav(r, 0.5);
         assert_eq!(bytes.len(), r.len());
         assert_eq!(&bytes[..HEADER - 8], &r[..HEADER - 8]);
@@ -391,7 +392,7 @@ mod tests {
 
     #[test]
     fn the_volume_scales_the_sound() {
-        let at = |v| peak(&make(SoundStyle::Soft, v, Sound::Confirm));
+        let at = |v| peak(&make(SoundStyle::Retro, v, Sound::Confirm));
         let (low, mid, full) = (at(SOUND_VOLUME.0), at(50), at(SOUND_VOLUME.1));
         assert!(0 < low && low < mid && mid < full, "{low} {mid} {full}");
         assert!(f32::from(low) < 0.1 * f32::from(full));
@@ -399,12 +400,12 @@ mod tests {
 
     #[test]
     fn files_are_named_after_the_style_the_volume_and_the_version() {
-        let soft = Settings { style: SoundStyle::Soft, volume: 100 };
+        let retro = Settings { style: SoundStyle::Retro, volume: 100 };
         let names = [
-            soft.file(Sound::Move),
-            Settings { volume: 60, ..soft }.file(Sound::Move),
-            Settings { style: SoundStyle::Classic, ..soft }.file(Sound::Move),
-            soft.file(Sound::Tab),
+            retro.file(Sound::Move),
+            Settings { volume: 60, ..retro }.file(Sound::Move),
+            Settings { style: SoundStyle::Classic, ..retro }.file(Sound::Move),
+            retro.file(Sound::Tab),
         ];
         let unique: std::collections::HashSet<_> = names.iter().collect();
         assert_eq!(unique.len(), names.len());
@@ -424,20 +425,20 @@ mod tests {
     #[test]
     fn each_setting_gets_its_own_files_and_old_ones_are_deleted() {
         let dir = tempfile::tempdir().unwrap();
-        let soft = Settings { style: SoundStyle::Soft, volume: 70 };
+        let retro = Settings { style: SoundStyle::Retro, volume: 70 };
         let classic = Settings { style: SoundStyle::Classic, volume: 70 };
-        write_files(dir.path(), soft).unwrap();
+        write_files(dir.path(), retro).unwrap();
         write_files(dir.path(), classic).unwrap();
         for s in Sound::ALL {
-            let a = std::fs::read(dir.path().join(soft.file(s))).unwrap();
+            let a = std::fs::read(dir.path().join(retro.file(s))).unwrap();
             let b = std::fs::read(dir.path().join(classic.file(s))).unwrap();
             assert_ne!(a, b);
         }
         // A file cut short is written again, whole.
-        let cut = dir.path().join(soft.file(Sound::Move));
+        let cut = dir.path().join(retro.file(Sound::Move));
         let whole = std::fs::read(&cut).unwrap();
         std::fs::write(&cut, &whole[..whole.len() / 2]).unwrap();
-        write_files(dir.path(), soft).unwrap();
+        write_files(dir.path(), retro).unwrap();
         assert_eq!(std::fs::read(&cut).unwrap(), whole);
         // What the first version wrote, a file of another version, a temporary file.
         let temp = dir.path().join("v1-soft-70-move.wav.1-0.tmp");

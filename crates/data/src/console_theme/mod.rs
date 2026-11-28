@@ -201,8 +201,8 @@ str_enum! {
 }
 str_enum! {
     /// What the navigation sounds are like: `classic` is quick ticks and
-    /// blips, `soft` warm, low notes.
-    pub enum SoundStyle { Classic = "classic", Soft = "soft" } default Classic
+    /// blips, `soft` (shown as Retro) low notes like an old game console's.
+    pub enum SoundStyle { Classic = "classic", Retro = "soft" } default Classic
 }
 str_enum! {
     pub enum Hints { Always = "always", Auto = "auto", Off = "off" } default Always
@@ -1024,7 +1024,7 @@ fn upgrade_living_room(p: &mut ConsolePrefs) {
 
 /// The navigation sounds were off by default and came in other styles; they
 /// are on by default now, in the Classic style. The theme in use moves to
-/// both once, whatever it had (the user can turn them off or pick Soft
+/// both once, whatever it had (the user can turn them off or pick Retro
 /// again afterwards).
 fn upgrade_sounds(p: &mut ConsolePrefs) {
     if !first_time(p, "classic-sounds") {

@@ -8,8 +8,8 @@ Two styles, each from one set of the pack so its four sounds belong
 together:
 
 * classic: set 11, tiny ticks and quick two-note blips (the default).
-* soft:    set 1, warm low notes (220-470 Hz) that rise for yes and fall for
-           back.
+* retro:   set 1, low notes (220-470 Hz) like an old game console's, that
+           rise for yes and fall for back.
 
 Every sound is cut to where it is heard, faded in and out (no click at
 either end), low-passed (nothing sharp above ~4 kHz) and set to the same
@@ -39,7 +39,7 @@ PICK = {
         "back": "Set 11/UI_TwoNote Down_Set 11_01.wav",
         "tab": "Set 11/UI_TwoNote Up_Set 11_02.wav",
     },
-    "soft": {
+    "retro": {
         "move": "Set 1/UI_Single_Set 1_01.wav",
         "confirm": "Set 1/UI_Flourish Up_Set 1_01.wav",
         "back": "Set 1/UI_Flourish Down_Set 1_01.wav",
@@ -48,7 +48,7 @@ PICK = {
 }
 
 # Where the highs are taken off, per style.
-LOW_PASS = {"classic": 4000.0, "soft": 3500.0}
+LOW_PASS = {"classic": 4000.0, "retro": 3500.0}
 
 # How loud each sound is next to the others (RMS of its loudest 30 ms, dB):
 # moving is heard most, so it is the quietest.
