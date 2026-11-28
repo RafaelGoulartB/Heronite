@@ -5,6 +5,9 @@ and, if you want, the layout of the library, the game page, the covers and
 the grid's side panel. A theme is a folder of text files and pictures.
 Nothing in it runs: Heronite only reads it.
 
+> Console mode has themes of its own, made in Settings → Console mode:
+> [Making a console theme](console-themes.md).
+
 ## Quick start
 
 ```sh

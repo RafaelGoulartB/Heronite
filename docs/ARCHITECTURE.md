@@ -67,7 +67,8 @@ app (bin heronite-rs) ── GPUI UI, desktop integration
  │                      zip extraction, atomic store, list index     → data
  ├─ heronite-themes     desktop community themes: theme.toml, XML
  │                      layouts (shell/focus/card/drawer), assets,
- │                      WCAG contrast guard, lists & crash guard     → data, package, images
+ │                      WCAG contrast guard, lists & crash guard;
+ │                      console theme packages (`console`)          → data, package, images
  ├─ heronite-achievements achievements of Steam (the client's files),
  │                      GOG, Epic and RetroAchievements (ROM hashes
  │                      by the vendored rcheevos), the trophies of
