@@ -18,8 +18,9 @@ use crate::ui::fields::meta_text;
 use crate::ui::icon;
 
 /// The options the "Quick changes" list offers, in its order: the ones that
-/// change the look most and need no knowledge of the layouts.
-const QUICK: [&str; 10] = [
+/// change the look most and need no knowledge of the layouts, and the
+/// navigation sounds (their volume only while they are on).
+const QUICK: [&str; 12] = [
     "interface.accent",
     "tiles.shape",
     "tiles.size",
@@ -30,6 +31,8 @@ const QUICK: [&str; 10] = [
     "interface.font",
     "controls.hints",
     "interface.scale",
+    "controls.sounds",
+    "controls.sound_volume",
 ];
 
 /// The sections of Spotlight's game page, offered in "Quick changes" while
@@ -906,6 +909,10 @@ fn quick_changes(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Set
         .child(div().pb(px(6.)).child(meta_text(tr!("The changes everyone makes. They show in console mode at once."))));
     for id in QUICK {
         let Some(r) = all.iter().find(|r| r.id.as_ref() == id) else { continue };
+        // The volume is disabled while the sounds are off: it only shows then.
+        if id == "controls.sound_volume" && !r.enabled {
+            continue;
+        }
         let control = if id == "interface.accent" {
             Some(super::colours::accent_dots(d, r, 26., cx).into_any_element())
         } else {
