@@ -209,6 +209,9 @@ impl ThemesDialog {
         let id = SharedString::from(format!("theme-{}-{}", if small { "row" } else { "go" }, o.entry.id));
         let go = cx.listener(move |this: &mut Self, _: &ClickEvent, _, cx| {
             cx.stop_propagation();
+            if !enabled {
+                return;
+            }
             this.picked = Some(offer.entry.id.clone());
             match act2 {
                 Act::Install | Act::Update(_) => this.prepare(&offer, cx),

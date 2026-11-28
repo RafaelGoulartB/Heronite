@@ -1049,11 +1049,20 @@ impl CollectionView {
                 widgets.insert(id.as_str(), el);
             }
         }
+        let mut images = HashMap::new();
+        for spec in &sh.contents.images {
+            if let heronite_themes::layout::ImageSourceSpec::Theme(rel) = spec {
+                if let Some(src) = self.theme_picture(&sh.drawn, rel, vw, vh.max(200.), scale) {
+                    images.insert(spec.clone(), src);
+                }
+            }
+        }
         let on_tab = self.theme_tab_picker(cx);
         let mut r = theme_layout::Renderer::new(&sh.drawn, heronite_themes::LayoutTarget::Shell, &self.theme_tabs);
         r.library_edge = sh.library.map(|col| (self.theme_list_handle(col, vw, cx).size_full().into_any_element(), col));
         r.on_tab = Some(on_tab);
         r.widgets = widgets;
+        r.images = images;
         r.cover_aspect = self.cover_aspect;
         r.id_prefix = "shell".into();
         r.render(&sh.root)

@@ -347,6 +347,8 @@ pub(super) struct ThemeCard<'a> {
     pub plan: &'a CardPlan,
     /// The colour of the game's status (`card.status_dot`).
     pub status: Option<Hsla>,
+    /// Pictures `<image>` nodes in `layouts/card.xml` refer to.
+    pub images: HashMap<heronite_themes::layout::ImageSourceSpec, ImageSource>,
 }
 
 /// [`card`] as the active theme's `layouts/card.xml` lays it out: its
@@ -533,6 +535,7 @@ pub(super) fn theme_card(
     // `$tile` is the covers' corners of Settings → Appearance.
     renderer.tile_radius = Some(look.radius);
     renderer.widgets = widgets;
+    renderer.images = t.images;
     renderer.cover_aspect = aspect;
     renderer.id_prefix = vm.key.clone();
     let body = renderer.render(&plan.root);

@@ -1158,7 +1158,7 @@ impl<'a> Renderer<'a> {
                 [a, b] => el.bg(two_stop(angle_deg, theme::rgba8_to_hsla(*a), theme::rgba8_to_hsla(*b))),
                 many => {
                     let colours: Vec<Hsla> = many.iter().map(|c| theme::rgba8_to_hsla(*c)).collect();
-                    el.bg(colours[0]).child(bands(angle_deg, &colours, radius))
+                    el.child(bands(angle_deg, &colours, radius))
                 }
             },
         }

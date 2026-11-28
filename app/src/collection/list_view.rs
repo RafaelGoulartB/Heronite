@@ -236,7 +236,20 @@ impl CollectionView {
         }) {
             Some((drawn, plan)) => {
                 let status = if plan.has_status_dot { self.card_status_colour(&key) } else { None };
-                let theme_card = card::ThemeCard { drawn: &drawn, plan: &plan, status };
+                let mut images = std::collections::HashMap::new();
+                for spec in &plan.contents.images {
+                    let src = match spec {
+                        heronite_themes::layout::ImageSourceSpec::Theme(rel) => {
+                            self.theme_picture(&drawn, rel, self.card_w, cover_h.max(64.), scale)
+                        }
+                        heronite_themes::layout::ImageSourceSpec::GameCover => state.cover.clone(),
+                        _ => None,
+                    };
+                    if let Some(src) = src {
+                        images.insert(spec.clone(), src);
+                    }
+                }
+                let theme_card = card::ThemeCard { drawn: &drawn, plan: &plan, status, images };
                 card::theme_card(state, theme_card, on_select, on_hover, on_play)
             }
             None => card::card(state, on_select, on_hover, on_play),

@@ -374,6 +374,7 @@ pub fn theme_files(bytes: &[u8], folder: Option<&str>) -> Result<(Vec<(String, V
         },
     };
     let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     let (mut total, mut left_out) = (0u64, 0usize);
     for (parts, i) in entries {
         let Some(rest) = parts[top..].strip_prefix(root.as_slice()) else { continue };
@@ -385,6 +386,9 @@ pub fn theme_files(bytes: &[u8], folder: Option<&str>) -> Result<(Vec<(String, V
             left_out += 1;
             continue;
         };
+        if !seen.insert(rel.to_ascii_lowercase()) {
+            return Err(ThemeError::UnsafePath(format!("{rel} (duplicate path)")).into());
+        }
         if let Some(bad) = rest.iter().find(|p| is_windows_reserved(p)) {
             return Err(ThemeError::UnsafePath(format!("{rel} (\"{bad}\" is a name Windows cannot hold)")).into());
         }

@@ -233,8 +233,8 @@ fn name_from(id: &str) -> String {
         .join(" ")
 }
 
-/// Prints what a package says of itself, its warnings and its contrast
-/// issues; the count of warnings and issues.
+/// Prints what a package says of itself and its warnings; returns the
+/// warning count.
 fn report(pkg: &heronite_themes::ThemePackage) -> usize {
     let m = &pkg.manifest;
     println!(
@@ -250,11 +250,7 @@ fn report(pkg: &heronite_themes::ThemePackage) -> usize {
     for w in &pkg.warnings {
         println!("warning: {w}");
     }
-    let issues = heronite_themes::validate::check_manifest_contrast(m);
-    for issue in &issues {
-        println!("contrast: {issue}");
-    }
-    pkg.warnings.len() + issues.len()
+    pkg.warnings.len()
 }
 
 /// Prints what a console theme package says of itself.
@@ -263,6 +259,16 @@ fn report_console(pkg: &heronite_themes::console::ConsolePackage) {
     let pictures = pkg.files.iter().filter(|(n, _)| n.starts_with("images/")).count();
     println!("{} ({}) {}: {} tab(s) ({}), {} picture(s)", t.name, t.id, pkg.version, t.tabs.len(), pkg.layouts().join(", "), pictures);
     println!("sha256 {}", pkg.sha256);
+}
+
+fn default_console_pack_out(path: &Path, id: &str, version: &semver::Version) -> PathBuf {
+    let folder = if path.file_name().is_some_and(|n| n == heronite_themes::console::MANIFEST) {
+        path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."))
+    } else {
+        path
+    };
+    let file = format!("{id}-{version}{}", heronite_themes::console::SUFFIX);
+    folder.parent().filter(|p| !p.as_os_str().is_empty()).map_or_else(|| PathBuf::from(&file), |p| p.join(&file))
 }
 
 /// `theme check` / `theme pack` of a console theme (`path` holds a
@@ -281,10 +287,7 @@ fn run_console_theme(sub: &str, path: &Path, out: Option<PathBuf>) -> i32 {
         println!("ok");
         return 0;
     }
-    let out = out.unwrap_or_else(|| {
-        let file = format!("{}-{}{}", pkg.id(), pkg.version, console::SUFFIX);
-        path.parent().map_or_else(|| PathBuf::from(&file), |p| p.join(&file))
-    });
+    let out = out.unwrap_or_else(|| default_console_pack_out(path, pkg.id(), &pkg.version));
     match console::pack_folder(path, &out) {
         Ok(sha) => {
             println!("packed {} (sha256 {sha})", out.display());
@@ -615,6 +618,23 @@ mod tests {
         assert_eq!(positional(&args(&["dir", "--id", "x", "--name=y"]), &["--id"]), ["dir"]);
         assert_eq!(flag_value(&args(&["--id", "x"]), "--id").as_deref(), Some("x"));
         assert_eq!(flag_value(&args(&["--name=Neon Arcade"]), "--name").as_deref(), Some("Neon Arcade"));
+        let v = semver::Version::new(1, 0, 0);
+        assert_eq!(
+            default_console_pack_out(Path::new("my-theme"), "night-shelf", &v),
+            PathBuf::from("night-shelf-1.0.0.heronite-console-theme")
+        );
+        assert_eq!(
+            default_console_pack_out(Path::new("my-theme/console-theme.json"), "night-shelf", &v),
+            PathBuf::from("night-shelf-1.0.0.heronite-console-theme")
+        );
+        assert_eq!(
+            default_console_pack_out(Path::new("a/b/my-theme/console-theme.json"), "night-shelf", &v),
+            Path::new("a").join("b").join("night-shelf-1.0.0.heronite-console-theme")
+        );
+        assert_eq!(
+            default_console_pack_out(Path::new("console-theme.json"), "night-shelf", &v),
+            PathBuf::from("night-shelf-1.0.0.heronite-console-theme")
+        );
     }
 
     #[test]

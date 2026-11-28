@@ -310,7 +310,16 @@ fn installing_through_the_repository_list() {
     for entry in &index.entries {
         let prepared = lists.prepare(&data, &list, entry).unwrap_or_else(|e| panic!("{}: {e}", entry.id));
         assert_eq!(prepared.package.sha256, entry.package.sha256, "{}: the committed package", entry.id);
-        assert!(prepared.from.ends_with(&format!("packages/{}-{}{}", entry.id, entry.version, package::SUFFIX)), "{}", prepared.from);
+        assert!(
+            std::path::Path::new(&prepared.from).ends_with(std::path::Path::new("packages").join(format!(
+                "{}-{}{}",
+                entry.id,
+                entry.version,
+                package::SUFFIX
+            ))),
+            "{}",
+            prepared.from
+        );
         assert_eq!(prepared.package.files, read(&entry.id).files, "{}: the package is the folder", entry.id);
         assert_eq!(prepared.info.action, store::InstallAction::New);
         let out = lists.install_prepared(&data, &prepared, false).unwrap();

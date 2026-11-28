@@ -384,7 +384,7 @@ impl ThemesDialog {
             }
             (None, None) => String::new(),
         };
-        let update = s.snapshot().updates.iter().find(|u| u.id == id).map(|u| u.offered.to_string());
+        let update = s.snapshot().updates.iter().find(|u| u.id == id).cloned();
         let svc = self.service.clone();
         let mut rows: Vec<AnyElement> = Vec::new();
 
@@ -470,7 +470,8 @@ impl ThemesDialog {
 
         let name = resolved.name.clone();
         let mut buttons: Vec<Stateful<Div>> = Vec::new();
-        if let Some(version) = update.filter(|_| dev.is_none()) {
+        if let Some(u) = update.filter(|_| dev.is_none()) {
+            let version = u.offered.to_string();
             let pick = id.clone();
             // The update's installer opens at once (from the gallery, which
             // shows it downloading, or why it could not).
@@ -478,7 +479,7 @@ impl ThemesDialog {
                 .snapshot()
                 .offers
                 .iter()
-                .find(|o| o.entry.id == id && matches!(o.state, crate::services::themes::ThemeOfferState::Update(_)))
+                .find(|o| o.entry.id == id && o.list == u.list && matches!(o.state, crate::services::themes::ThemeOfferState::Update(_)))
                 .cloned();
             buttons.push(button_sm("theme-update", ButtonKind::Primary, tr!("Update to {version}", version)).on_click(cx.listener(
                 move |this, _, _, cx| {
@@ -878,13 +879,14 @@ impl ThemesDialog {
         let (id, at) = self.card_menu.clone()?;
         let s = self.service.read(cx);
         let t = s.snapshot().installed(&id)?.clone();
-        let update = s.snapshot().updates.iter().find(|u| u.id == id).map(|u| u.offered.to_string());
-        let offer = s
-            .snapshot()
-            .offers
-            .iter()
-            .find(|o| o.entry.id == id && matches!(o.state, crate::services::themes::ThemeOfferState::Update(_)))
-            .cloned();
+        let update = s.snapshot().updates.iter().find(|u| u.id == id).cloned();
+        let offer = update.as_ref().and_then(|u| {
+            s.snapshot()
+                .offers
+                .iter()
+                .find(|o| o.entry.id == id && o.list == u.list && matches!(o.state, crate::services::themes::ThemeOfferState::Update(_)))
+                .cloned()
+        });
         // Where its code is: the repository it was installed from, else the
         // one its list names.
         let page = t
@@ -899,7 +901,8 @@ impl ThemesDialog {
                 .child(div().flex_1().min_w_0().truncate().child(label))
         };
         let mut panel = menu_panel(MENU_W);
-        if let (Some(version), Some(offer)) = (update, offer) {
+        if let (Some(u), Some(offer)) = (update, offer) {
+            let version = u.offered.to_string();
             panel = panel.child(item("update", Icon::Update, tr!("Update to {version}", version).into()).on_click(cx.listener(
                 move |d, _, _, cx| {
                     d.card_menu = None;

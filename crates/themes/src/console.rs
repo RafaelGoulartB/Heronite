@@ -142,7 +142,11 @@ pub fn is_console_package(path: &Path) -> bool {
 
 /// Reads the package at `path`: a folder, its `console-theme.json`, or a zip.
 pub fn read(path: &Path) -> Result<ConsolePackage, ThemeError> {
-    let path = if path.file_name().is_some_and(|n| n == MANIFEST) { path.parent().unwrap_or(path) } else { path };
+    let path = if path.file_name().is_some_and(|n| n == MANIFEST) {
+        path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."))
+    } else {
+        path
+    };
     let meta = std::fs::metadata(path).map_err(|e| ThemeError::NotAPackage(format!("{}: {e}", path.display())))?;
     if meta.is_dir() {
         let files = read_folder_as(path, &[RECORD], &FOLDERS, &cap)?;
@@ -363,7 +367,11 @@ pub fn load_installed(paths: &DataPaths, id: &str) -> Result<ConsolePackage, The
     if !dir.is_dir() {
         return Err(ThemeError::NotInstalled(id.to_owned()));
     }
-    read(&dir)
+    let pkg = read(&dir)?;
+    if pkg.id() != id {
+        return Err(ThemeError::Manifest(format!("the folder {id} holds the theme \"{}\"", pkg.id())));
+    }
+    Ok(pkg)
 }
 
 /// `theme` as console mode applies it from `dir`, the folder of its
@@ -503,7 +511,7 @@ pub fn pack_folder(dir: &Path, out_zip: &Path) -> Result<String, ThemeError> {
         std::io::Write::write_all(&mut w, bytes)?;
     }
     let bytes = w.finish().map_err(|e| ThemeError::Io(e.to_string()))?.into_inner();
-    if let Some(parent) = out_zip.parent() {
+    if let Some(parent) = out_zip.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent)?;
     }
     heronite_data::temps::write_atomic(out_zip, &bytes, None)?;
@@ -908,7 +916,22 @@ mod tests {
         assert_eq!((pkg.id(), pkg.version.to_string().as_str(), pkg.license.as_deref()), ("night-shelf", "1.0.0", Some("MIT")));
         assert_eq!(pkg.layouts(), ["carousel"]);
         let resolved = resolved(pkg.theme.clone(), Path::new("/data/extensions/console-themes/night-shelf"));
-        assert_eq!(resolved.background.image, "/data/extensions/console-themes/night-shelf/images/shelf.webp");
+        assert_eq!(
+            Path::new(&resolved.background.image),
+            Path::new("/data/extensions/console-themes/night-shelf").join("images").join("shelf.webp")
+        );
+    }
+
+    #[test]
+    fn load_installed_rejects_mismatched_folder_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = DataPaths::at(dir.path().join("data"));
+        let installed = root(&data).join("other-id");
+        std::fs::create_dir_all(&installed).unwrap();
+        std::fs::write(installed.join(MANIFEST), manifest("")).unwrap();
+        std::fs::write(installed.join(PREVIEW), PREVIEW_WEBP).unwrap();
+        let err = load_installed(&data, "other-id").unwrap_err().to_string();
+        assert!(err.contains("night-shelf"), "{err}");
     }
 
     #[test]

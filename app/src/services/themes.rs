@@ -615,14 +615,11 @@ impl ThemeService {
         cx.spawn(async move |this, cx| {
             let snapshot = cx.background_spawn(async move { read_snapshot(&lists, &data, &app, network) }).await;
             this.update(cx, |s, cx| {
-                if network {
-                    s.reading = false;
-                }
                 if generation != s.generation {
                     // A later read is coming; what this one found is older.
-                    cx.notify();
                     return;
                 }
+                s.reading = false;
                 s.snapshot = snapshot;
                 cx.emit(ThemeEvent::Changed);
                 cx.notify();

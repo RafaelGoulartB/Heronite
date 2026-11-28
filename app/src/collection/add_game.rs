@@ -34,7 +34,10 @@ impl CollectionView {
             return;
         }
         // A console theme: Settings → Console mode shows it before it is installed.
-        if heronite_themes::console::is_console_package(first) {
+        let is_console_theme = first.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("heronite-console-theme"))
+            || first.file_name().is_some_and(|n| n == heronite_themes::console::MANIFEST)
+            || (first.is_dir() && first.join(heronite_themes::console::MANIFEST).is_file());
+        if is_console_theme {
             crate::pages::settings::request_console_package(first.clone(), cx);
             self.navigate(crate::pages::Page::Settings, window, cx);
             return;

@@ -116,7 +116,7 @@ pub fn theme_gradient() -> Option<AnyElement> {
         match stops.as_slice() {
             [] | [_] => return None,
             [a, b] => layer.bg(linear_gradient(angle, linear_color_stop(*a, 0.), linear_color_stop(*b, 1.))),
-            many => layer.bg(many[0]).child(super::theme_layout::bands(angle, many, 0.)),
+            many => layer.child(super::theme_layout::bands(angle, many, 0.)),
         }
         .into_any_element(),
     )
