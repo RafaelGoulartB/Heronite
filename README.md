@@ -187,6 +187,12 @@ A controller-first layout for the couch or a TV. Turn it on from the ☰ menu, t
   </tr>
 </table>
 
+## Community add-ons
+
+Install desktop themes, console themes, and metadata sources made by the community from inside Heronite, or build your own and share them in [heronite-addons](https://github.com/RafaelGoulartB/heronite-addons).
+
+**Docs:** [Desktop themes](docs/extension/themes.md) · [Console themes](docs/extension/console-themes.md) · [Metadata sources](docs/extension/metadata.md) · Extensions *(coming soon)*
+
 ## Light on your PC
 
 A single native process drawn on the GPU, with no bundled browser like Electron-based launchers carry. The idle numbers come from [`scripts/idle-cost.sh`](scripts/idle-cost.sh), so you can check them on your own PC. Usage from a collection with 200 games.
