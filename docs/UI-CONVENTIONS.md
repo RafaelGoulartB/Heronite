@@ -1361,7 +1361,10 @@ keeps its desktop render and, when `crate::console::active()`, returns its conso
   first change switches to it), else a results grid over the tab (`ConsoleUi::results`, B leaves it), so every theme has them.
   Colours go through `theme::console_*` / `text_primary` / `text_muted`, which read the theme only while console
   mode is on. Change the theme only with `console::themes::update` (installs it live, saves off the UI thread);
-  Settings → Console mode and ☰ → Customize share their rows (`console::theme_rows`). On the desktop, Settings → Console
+  Settings → Console mode and ☰ → Customize share their rows (`console::theme_rows`). ☰ → Customize (`collection/console/
+  customize.rs`) is a side panel whose groups LB / RB switch: when they do not all fit across it, a ‹ / › on that side
+  says more are hidden (a click goes there), and a dot per group under them (the current one a longer pill in the focus
+  colour, a click goes to that group) says how many there are. On the desktop, Settings → Console
   mode (`pages/settings/console_mode/`) has three views: Home (the themes on one row that scrolls sideways, however many
   there are: ‹ › and the filters All / Built-in / Yours in its title, a swipe, or the mouse wheel while the row can
   still move, like Related; about three cards in view, the next one cut at the edge, and under the row a dot per page
