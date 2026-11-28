@@ -38,6 +38,12 @@ Heronite is licensed under the [GNU General Public License v3.0](LICENSE). It in
 |---|---|---|---|
 | [Xbox Series](https://zacksly.itch.io/xbox-series-button-icons-and-controls), [PS5](https://zacksly.itch.io/ps5-button-icons-and-controls) and [Switch](https://zacksly.itch.io/switch-button-icons-and-controls) Button Icons and Controls | the controllers drawn in Settings → Controller (`app/src/pages/settings/controls/pad/model.rs`: Xbox Series, DualSense, Switch Pro Controller): the outlines of their bodies, shoulder buttons, d-pads, sticks and buttons, without the makers' logos, with triggers added and recoloured | Zacksly | CC BY 3.0 ([`licenses/CC-BY-3.0-Zacksly.txt`](licenses/CC-BY-3.0-Zacksly.txt)) |
 
+## Sounds
+
+| Sounds | Files | Copyright | License |
+|---|---|---|---|
+| [UI Utility Pack Vol 1](https://opengameart.org/content/jc-sounds-ui-utility-pack-vol-1) | console mode's navigation sounds (`app/assets/sounds/console/*.wav`, made by `scripts/console-sounds.py`): sets 1 and 11 of the pack, mixed to mono, resampled, cut, faded, low-passed and levelled | JC Sounds | CC BY 4.0 ([`licenses/CC-BY-4.0-JC-Sounds.txt`](licenses/CC-BY-4.0-JC-Sounds.txt)) |
+
 ## Libraries in the AppImage
 
 The AppImage carries these libraries in `usr/lib` because not every system has them (`scripts/appimage.sh`). libxkbcommon is built unchanged from its release source (`scripts/xkbcommon.sh`); the others are taken unchanged from Ubuntu 22.04. The .deb, .rpm and Arch packages use the system's copies instead. Each one is a separate shared library: replace it in an extracted AppImage to use another build.

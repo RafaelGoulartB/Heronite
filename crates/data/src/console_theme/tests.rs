@@ -304,21 +304,27 @@ fn the_controller_options_leave_the_theme_and_keep_what_was_chosen() {
 }
 
 #[test]
-fn a_theme_from_before_the_sound_options_gets_the_soft_sound_at_full_volume() {
-    let text = json!({ "format": 1, "controls": { "hints": "off", "sounds": true } }).to_string();
+fn a_theme_that_does_not_name_the_sounds_has_them_on_classic_at_full_volume() {
+    let text = json!({ "format": 1, "controls": { "hints": "off" } }).to_string();
     let c = ConsoleTheme::from_json(&text).unwrap().controls;
     assert!(c.sounds);
-    assert_eq!((c.sound_style, c.sound_volume), (SoundStyle::Soft, 100));
-    let text = json!({ "format": 1, "controls": { "soundStyle": "classic", "soundVolume": 40 } }).to_string();
+    assert_eq!((c.sound_style, c.sound_volume), (SoundStyle::Classic, 100));
+    let text = json!({ "format": 1, "controls": { "sounds": false, "soundStyle": "soft", "soundVolume": 40 } }).to_string();
     let c = ConsoleTheme::from_json(&text).unwrap().controls;
-    assert_eq!((c.sound_style, c.sound_volume), (SoundStyle::Classic, 40));
+    assert!(!c.sounds);
+    assert_eq!((c.sound_style, c.sound_volume), (SoundStyle::Soft, 40));
+    // Styles no longer offered.
+    for gone in ["airy", "crisp"] {
+        let text = json!({ "format": 1, "controls": { "soundStyle": gone } }).to_string();
+        assert_eq!(ConsoleTheme::from_json(&text).unwrap().controls.sound_style, SoundStyle::Classic);
+    }
 }
 
 #[test]
 fn the_sound_style_and_volume_are_repaired() {
     let text = json!({ "format": 1, "controls": { "soundStyle": "loud", "soundVolume": 0 } }).to_string();
     let c = ConsoleTheme::from_json(&text).unwrap().normalized().controls;
-    assert_eq!((c.sound_style, c.sound_volume), (SoundStyle::Soft, SOUND_VOLUME.0));
+    assert_eq!((c.sound_style, c.sound_volume), (SoundStyle::Classic, SOUND_VOLUME.0));
     let text = json!({ "format": 1, "controls": { "soundVolume": 200 } }).to_string();
     assert_eq!(ConsoleTheme::from_json(&text).unwrap().normalized().controls.sound_volume, SOUND_VOLUME.1);
 }
@@ -436,6 +442,26 @@ fn a_migration_runs_once_so_the_user_can_pick_the_old_value_again() {
     p.theme.layouts.wheel_items = WheelItems::Logo;
     p.save(&paths).unwrap();
     assert_eq!(ConsolePrefs::load(&paths).theme.layouts.wheel_items, WheelItems::Logo);
+}
+
+#[test]
+fn every_theme_in_use_moves_to_classic_sounds_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = AppPaths { config: dir.path().join("config"), cache: dir.path().join("cache") };
+    let mut old = presets::living_room();
+    old.controls.sounds = false;
+    old.controls.sound_style = SoundStyle::Soft;
+    ConsolePrefs { theme: old, extra: Map::new(), ..ConsolePrefs::default() }.save(&paths).unwrap();
+    let mut p = ConsolePrefs::load(&paths);
+    assert!(p.theme.controls.sounds);
+    assert_eq!(p.theme.controls.sound_style, SoundStyle::Classic);
+    // Turned off and Soft again: it stays through the next start.
+    p.theme.controls.sounds = false;
+    p.theme.controls.sound_style = SoundStyle::Soft;
+    p.save(&paths).unwrap();
+    let p = ConsolePrefs::load(&paths);
+    assert!(!p.theme.controls.sounds);
+    assert_eq!(p.theme.controls.sound_style, SoundStyle::Soft);
 }
 
 #[test]

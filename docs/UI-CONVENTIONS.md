@@ -1442,13 +1442,19 @@ keeps its desktop render and, when `crate::console::active()`, returns its conso
   when a cover download finds every game with that cover (the hub's `nothing_to_download`). A job that brought nothing
   says "No new square covers" (never "0 updated"). `HERONITE_DEBUG_CONSOLE_ACTIVITY=metadata|download|many|done|error|nothing`
   shows made-up states (nothing runs); `=start:square|wide` starts the real download the Settings row starts.
-- Navigation sounds (`controls.sounds`, off by default; `console/sound.rs`): four short tones (move, confirm, back,
+- Navigation sounds (`controls.sounds`, on by default; `console/sound.rs`): four short sounds (move, confirm, back,
   tab) written as WAV files in `cache/console-sounds` and played by `pw-play`, `paplay` or `aplay` from a worker thread
-  (Linux only). `controls.soundStyle` is `soft` (the default: ~320-590 Hz with a round start, quiet) or `classic` (the
-  first one: a 1150 Hz tick); `controls.soundVolume` is 10-100 % (a gain steeper than linear). Both sit under the
-  switch in the Controls card, and are off while the switch is. The file names hold the style, the volume and a
-  version (`VERSION`, bumped when a tone changes; files of other versions are deleted), so a change never plays a
-  stale file. Switching the sounds on or changing the style or the volume plays a preview.
+  (Linux only). They come from JC Sounds' "UI Utility Pack Vol 1" (CC BY 4.0, credited in THIRD-PARTY-NOTICES.md), one set
+  of the pack per style, cut, faded, low-passed (nothing sharp above ~4 kHz) and levelled by
+  `scripts/console-sounds.py <the pack's folder>` into `app/assets/sounds/console/<style>-<sound>.wav`, embedded with
+  `include_bytes!`. `controls.soundStyle` is `classic` (the default: set 11, quick ticks and blips) or `soft` (set 1,
+  warm low notes); a style no longer offered reads as `classic`. The `classic-sounds` migration (`console.json`'s
+  `migrated`) once turned the sounds on, in Classic, for the theme in use, whatever it had. `controls.soundVolume` is 10-100 % (a gain
+  steeper than linear). Volume and style are in the Controls card under the switch (off while it is), and the switch
+  and the volume are also in Settings → Console mode's Quick changes (the volume only while the sounds are on). The
+  file names hold the style, the volume and a version (`VERSION`, bumped when a sound changes; files of other
+  versions are deleted), so a change never plays a stale file. Switching the sounds on or changing the style or the
+  volume plays a preview.
 - Debug: `HERONITE_DEBUG_CONSOLE=1` (or `=game:<key>` for a game page, `=menu`, `=customize`, `=filters`) starts in console mode
   without saving it; `HERONITE_DEBUG_CONSOLE_PRESET=<theme id>` / `HERONITE_DEBUG_CONSOLE_LAYOUT=<layout>` start with
   that theme / every tab in that layout (not saved); `HERONITE_DEBUG_IDLE_SECS=<n>` shows the idle screen sooner;

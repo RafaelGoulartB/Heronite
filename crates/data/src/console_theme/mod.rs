@@ -200,9 +200,9 @@ str_enum! {
     pub enum ConfirmButton { Auto = "auto", South = "south", East = "east" } default Auto
 }
 str_enum! {
-    /// What the navigation sounds are like: `soft` is low and round, `classic`
-    /// the first, higher one.
-    pub enum SoundStyle { Soft = "soft", Classic = "classic" } default Soft
+    /// What the navigation sounds are like: `classic` is quick ticks and
+    /// blips, `soft` warm, low notes.
+    pub enum SoundStyle { Classic = "classic", Soft = "soft" } default Classic
 }
 str_enum! {
     pub enum Hints { Always = "always", Auto = "auto", Off = "off" } default Always
@@ -490,7 +490,7 @@ pub struct ControlOptions {
 
 impl Default for ControlOptions {
     fn default() -> Self {
-        Self { hints: Hints::Always, sounds: false, sound_style: SoundStyle::Soft, sound_volume: SOUND_VOLUME.1 }
+        Self { hints: Hints::Always, sounds: true, sound_style: SoundStyle::Classic, sound_volume: SOUND_VOLUME.1 }
     }
 }
 
@@ -892,6 +892,7 @@ impl ConsolePrefs {
                 upgrade_cinema(&mut p);
                 upgrade_arcade(&mut p);
                 upgrade_living_room(&mut p);
+                upgrade_sounds(&mut p);
                 if let Some(old) = old {
                     p.controller = old;
                 }
@@ -965,7 +966,7 @@ fn upgrade_cinema(p: &mut ConsolePrefs) {
 const MIGRATED: &str = "migrated";
 /// Every once-only migration: prefs that start from the defaults (no file,
 /// or one that does not read) are already on today's presets.
-const MIGRATIONS: [&str; 3] = ["minimal-showcase", "arcade-covers", "living-room-badges"];
+const MIGRATIONS: [&str; 4] = ["minimal-showcase", "arcade-covers", "living-room-badges", "classic-sounds"];
 
 /// Whether `name` runs now (it is then marked as done).
 fn first_time(p: &mut ConsolePrefs, name: &str) -> bool {
@@ -1019,6 +1020,18 @@ fn upgrade_living_room(p: &mut ConsolePrefs) {
     if p.theme.id == "living-room" && p.theme.tiles.badges == Badges::All {
         p.theme.tiles.badges = presets::living_room().tiles.badges;
     }
+}
+
+/// The navigation sounds were off by default and came in other styles; they
+/// are on by default now, in the Classic style. The theme in use moves to
+/// both once, whatever it had (the user can turn them off or pick Soft
+/// again afterwards).
+fn upgrade_sounds(p: &mut ConsolePrefs) {
+    if !first_time(p, "classic-sounds") {
+        return;
+    }
+    p.theme.controls.sounds = true;
+    p.theme.controls.sound_style = SoundStyle::Classic;
 }
 
 /// `T` from `value`, leaving out what does not read: a value of the wrong

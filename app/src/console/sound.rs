@@ -1,13 +1,17 @@
-//! Console mode's UI sounds (`controls.sounds`): four short tones written as
+//! Console mode's UI sounds (`controls.sounds`): four short sounds written as
 //! WAV files in the cache folder and played by whatever player the system has
 //! (`pw-play`, `paplay`, `aplay`). A worker thread does all of it (finding the
 //! player, writing the files, starting the process), so a press never waits;
 //! the app has one such thread, started with the first sound.
 //!
-//! The tones depend on the style and the volume (`controls.soundStyle`,
-//! `controls.soundVolume`). The files are named after them and after
-//! [`VERSION`], so a change never plays a stale file and one nobody asked for
-//! is never written.
+//! The sounds come from "UI Utility Pack Vol 1" by JC Sounds (CC BY 4.0, see
+//! THIRD-PARTY-NOTICES.md), cut, faded, low-passed and levelled by
+//! `scripts/console-sounds.py` into `assets/sounds/console`, a set per style
+//! (`controls.soundStyle`): Classic (quick ticks and blips, the default) and
+//! Soft (warm, low notes). The script sets how loud they are next to each
+//! other; the volume (`controls.soundVolume`) scales them all. The files are
+//! named after the style, the volume and [`VERSION`], so a change never plays
+//! a stale file and one nobody asked for is never written.
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -21,9 +25,13 @@ use heronite_data::console_theme::{ControlOptions, SoundStyle, SOUND_VOLUME};
 
 use super::Pad;
 
-/// Part of every file name: bumped when the tones change, so the old files
+/// Part of every file name: bumped when the sounds change, so the old files
 /// are not played (and are deleted).
-const VERSION: u32 = 1;
+const VERSION: u32 = 5;
+
+/// The level the sounds play at, at full volume (the files peak at 0.6
+/// typically, never past 0.98).
+const LEVEL: f32 = 0.3;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Sound {
@@ -45,20 +53,23 @@ impl Sound {
         }
     }
 
-    /// The tones as (Hz, ms), played one after the other, and the level
-    /// (0..=1, at full volume).
-    fn tones(self, style: SoundStyle) -> (&'static [(f32, f32)], f32) {
-        match (style, self) {
-            (SoundStyle::Classic, Sound::Move) => (&[(1150., 26.)], 0.22),
-            (SoundStyle::Classic, Sound::Confirm) => (&[(660., 45.), (990., 80.)], 0.3),
-            (SoundStyle::Classic, Sound::Back) => (&[(720., 45.), (480., 80.)], 0.3),
-            (SoundStyle::Classic, Sound::Tab) => (&[(880., 34.), (1180., 52.)], 0.26),
-            // Low and round: a tick that dips a little, then rising (G4 to D5)
-            // and falling (A4 to E4) fifths for yes and back.
-            (SoundStyle::Soft, Sound::Move) => (&[(520., 60.)], 0.26),
-            (SoundStyle::Soft, Sound::Confirm) => (&[(392., 50.), (587., 110.)], 0.34),
-            (SoundStyle::Soft, Sound::Back) => (&[(440., 50.), (330., 100.)], 0.34),
-            (SoundStyle::Soft, Sound::Tab) => (&[(494., 38.), (587., 64.)], 0.3),
+    /// The sound as `style` has it: a 44.1 kHz mono 16-bit WAV.
+    fn sample(self, style: SoundStyle) -> &'static [u8] {
+        macro_rules! wav {
+            ($style:literal) => {
+                match self {
+                    Sound::Move => include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/sounds/console/", $style, "-move.wav")),
+                    Sound::Confirm => {
+                        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/sounds/console/", $style, "-confirm.wav"))
+                    }
+                    Sound::Back => include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/sounds/console/", $style, "-back.wav")),
+                    Sound::Tab => include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/sounds/console/", $style, "-tab.wav")),
+                }
+            };
+        }
+        match style {
+            SoundStyle::Classic => wav!("classic"),
+            SoundStyle::Soft => wav!("soft"),
         }
     }
 
@@ -80,29 +91,6 @@ pub fn for_pad(pad: Pad) -> Option<Sound> {
         Pad::B => Some(Sound::Back),
         Pad::LB | Pad::RB => Some(Sound::Tab),
         Pad::ScrollUp | Pad::ScrollDown | Pad::ScrollLeft | Pad::ScrollRight => None,
-    }
-}
-
-const RATE: u32 = 22_050;
-
-/// How a tone is shaped.
-struct Voice {
-    /// Seconds to reach full level (a raised cosine).
-    attack: f32,
-    /// The fade-out is `(1 - progress)` to this power.
-    decay: f32,
-    /// Level of the octave above, which rounds the tone (0 = a pure sine).
-    harmonic: f32,
-    /// Where the pitch ends, as a part of where it starts.
-    glide: f32,
-}
-
-impl Voice {
-    fn of(style: SoundStyle) -> Self {
-        match style {
-            SoundStyle::Classic => Voice { attack: 0.004, decay: 2., harmonic: 0., glide: 1. },
-            SoundStyle::Soft => Voice { attack: 0.008, decay: 2.5, harmonic: 0.3, glide: 0.97 },
-        }
     }
 }
 
@@ -129,25 +117,17 @@ impl Settings {
     }
 }
 
-/// A mono 16-bit WAV of the tones, none louder than `level` (0..=1).
-fn wav(tones: &[(f32, f32)], level: f32, voice: &Voice) -> Vec<u8> {
-    let mut samples: Vec<i16> = Vec::new();
-    for &(hz, ms) in tones {
-        let n = (RATE as f32 * ms / 1000.) as usize;
-        let mut phase = 0f32;
-        for i in 0..n {
-            let t = i as f32 / RATE as f32;
-            let progress = i as f32 / n as f32;
-            let attack = 0.5 - 0.5 * (std::f32::consts::PI * (t / voice.attack).min(1.)).cos();
-            let envelope = attack * (1. - progress).powf(voice.decay);
-            let now = hz * (1. + (voice.glide - 1.) * progress);
-            phase += std::f32::consts::TAU * now / RATE as f32;
-            let tone = (phase.sin() + voice.harmonic * (2. * phase).sin()) / (1. + voice.harmonic);
-            samples.push((tone * envelope * level * f32::from(i16::MAX)) as i16);
-        }
-    }
-    let data = samples.len() as u32 * 2;
-    let mut out = Vec::with_capacity(44 + data as usize);
+/// The recordings' rate.
+const RATE: u32 = 44_100;
+
+/// Where a WAV's samples start: the recordings have a plain 44-byte header.
+const HEADER: usize = 44;
+
+/// `recording` (a WAV of [`RATE`]) as a WAV scaled by `gain` (0..=1).
+fn wav(recording: &[u8], gain: f32) -> Vec<u8> {
+    let samples = recording.get(HEADER..).unwrap_or_default();
+    let data = (samples.len() / 2 * 2) as u32;
+    let mut out = Vec::with_capacity(HEADER + data as usize);
     out.extend_from_slice(b"RIFF");
     out.extend_from_slice(&(36 + data).to_le_bytes());
     out.extend_from_slice(b"WAVEfmt ");
@@ -160,8 +140,9 @@ fn wav(tones: &[(f32, f32)], level: f32, voice: &Voice) -> Vec<u8> {
     out.extend_from_slice(&16u16.to_le_bytes());
     out.extend_from_slice(b"data");
     out.extend_from_slice(&data.to_le_bytes());
-    for s in samples {
-        out.extend_from_slice(&s.to_le_bytes());
+    for c in samples.as_chunks::<2>().0 {
+        let s = f32::from(i16::from_le_bytes([c[0], c[1]])) * gain;
+        out.extend_from_slice(&(s.round() as i16).to_le_bytes());
     }
     out
 }
@@ -301,8 +282,7 @@ fn write_files(dir: &Path, settings: Settings) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     for s in Sound::ALL {
         let file = dir.join(settings.file(s));
-        let (tones, level) = s.tones(settings.style);
-        let bytes = wav(tones, level * settings.gain(), &Voice::of(settings.style));
+        let bytes = wav(s.sample(settings.style), LEVEL * settings.gain());
         if std::fs::metadata(&file).is_ok_and(|m| m.is_file() && m.len() == bytes.len() as u64) {
             continue;
         }
@@ -339,59 +319,74 @@ fn remove_stale(dir: &Path) -> std::io::Result<()> {
 mod tests {
     use super::*;
 
-    fn classic() -> Voice {
-        Voice::of(SoundStyle::Classic)
-    }
-
     fn peak(bytes: &[u8]) -> u16 {
-        bytes[44..].chunks(2).map(|c| i16::from_le_bytes([c[0], c[1]]).unsigned_abs()).max().unwrap()
+        bytes[HEADER..].chunks(2).map(|c| i16::from_le_bytes([c[0], c[1]]).unsigned_abs()).max().unwrap()
     }
 
     fn make(style: SoundStyle, volume: u8, sound: Sound) -> Vec<u8> {
         let settings = Settings { style, volume };
-        let (tones, level) = sound.tones(style);
-        wav(tones, level * settings.gain(), &Voice::of(style))
+        wav(sound.sample(style), LEVEL * settings.gain())
     }
 
     #[test]
-    fn wav_has_a_valid_header_and_the_right_length() {
-        let bytes = wav(&[(440., 100.)], 0.5, &classic());
-        let samples = (RATE as f32 * 0.1) as usize;
-        assert_eq!(&bytes[..4], b"RIFF");
-        assert_eq!(&bytes[8..16], b"WAVEfmt ");
-        assert_eq!(bytes.len(), 44 + samples * 2);
-        assert_eq!(u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize, bytes.len() - 8);
-        assert_eq!(u32::from_le_bytes(bytes[40..44].try_into().unwrap()) as usize, samples * 2);
-        assert_eq!(u32::from_le_bytes(bytes[24..28].try_into().unwrap()), RATE);
-    }
-
-    #[test]
-    fn every_sound_fades_out_and_stays_below_its_level() {
+    fn the_recordings_are_mono_16_bit_at_the_rate_with_a_plain_header() {
         for style in SoundStyle::ALL {
             for sound in Sound::ALL {
-                let (tones, level) = sound.tones(*style);
-                let bytes = make(*style, 100, sound);
-                let n = (bytes.len() - 44) / 2;
-                let last = i16::from_le_bytes([bytes[44 + (n - 1) * 2], bytes[45 + (n - 1) * 2]]);
-                let peak = f32::from(peak(&bytes));
-                assert!(peak > 0.5 * level * f32::from(i16::MAX), "{style:?} {sound:?} is too quiet: {peak}");
-                assert!(peak <= level * f32::from(i16::MAX), "{style:?} {sound:?} is above its level: {peak}");
-                assert!(last.unsigned_abs() < 50, "{style:?} {sound:?} ends with a click");
-                let first = i16::from_le_bytes([bytes[44], bytes[45]]);
-                assert!(first.unsigned_abs() < 50, "{style:?} {sound:?} starts with a click");
-                assert!(!tones.is_empty());
+                let r = sound.sample(*style);
+                assert_eq!(&r[..4], b"RIFF", "{style:?} {sound:?}");
+                assert_eq!(&r[8..16], b"WAVEfmt ");
+                assert_eq!(u16::from_le_bytes([r[20], r[21]]), 1, "PCM");
+                assert_eq!(u16::from_le_bytes([r[22], r[23]]), 1, "mono");
+                assert_eq!(u32::from_le_bytes(r[24..28].try_into().unwrap()), RATE);
+                assert_eq!(u16::from_le_bytes([r[34], r[35]]), 16);
+                assert_eq!(&r[36..40], b"data");
+                assert_eq!(u32::from_le_bytes(r[40..44].try_into().unwrap()) as usize, r.len() - HEADER);
+                // Short enough to never pile up while moving (a room's tail at most).
+                let limit = if sound == Sound::Move { 0.5 } else { 1.0 };
+                assert!(((r.len() - HEADER) as f32) < RATE as f32 * 2. * limit, "{style:?} {sound:?} is too long");
             }
         }
     }
 
     #[test]
-    fn soft_is_lower_and_quieter_than_classic() {
-        let top = |style| Sound::ALL.iter().flat_map(|s| s.tones(style).0.iter().map(|t| t.0)).fold(0f32, f32::max);
-        assert!(top(SoundStyle::Soft) <= 600. && top(SoundStyle::Classic) > 1000.);
-        for sound in Sound::ALL {
-            assert!(sound.tones(SoundStyle::Soft).1 <= 0.35);
+    fn wav_keeps_the_header_valid_and_the_length() {
+        let r = Sound::Confirm.sample(SoundStyle::Soft);
+        let bytes = wav(r, 0.5);
+        assert_eq!(bytes.len(), r.len());
+        assert_eq!(&bytes[..HEADER - 8], &r[..HEADER - 8]);
+        assert_eq!(u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize, bytes.len() - 8);
+    }
+
+    #[test]
+    fn every_sound_is_quiet_and_has_no_click_at_its_ends() {
+        for style in SoundStyle::ALL {
+            for sound in Sound::ALL {
+                let bytes = make(*style, 100, sound);
+                let n = (bytes.len() - HEADER) / 2;
+                let at = |i: usize| i16::from_le_bytes([bytes[HEADER + i * 2], bytes[HEADER + 1 + i * 2]]);
+                let peak = f32::from(peak(&bytes));
+                assert!(peak > 0.2 * LEVEL * f32::from(i16::MAX), "{style:?} {sound:?} is too quiet: {peak}");
+                assert!(peak <= LEVEL * f32::from(i16::MAX) + 1., "{style:?} {sound:?} is above the level: {peak}");
+                assert!(at(n - 1).unsigned_abs() < 50, "{style:?} {sound:?} ends with a click");
+                assert!(at(0).unsigned_abs() < 50, "{style:?} {sound:?} starts with a click");
+            }
         }
-        assert!(peak(&make(SoundStyle::Soft, 100, Sound::Move)) > 0);
+    }
+
+    #[test]
+    fn every_style_and_sound_has_its_own_file() {
+        let all: Vec<&[u8]> = SoundStyle::ALL.iter().flat_map(|st| Sound::ALL.map(|s| s.sample(*st))).collect();
+        for (i, a) in all.iter().enumerate() {
+            assert!(all[i + 1..].iter().all(|b| a != b), "sound {i} is used twice");
+        }
+    }
+
+    #[test]
+    fn moving_is_the_quietest() {
+        for style in SoundStyle::ALL {
+            let move_peak = peak(&make(*style, 100, Sound::Move));
+            assert!(peak(&make(*style, 100, Sound::Confirm)) > move_peak, "{style:?}");
+        }
     }
 
     #[test]
@@ -419,7 +414,7 @@ mod tests {
     #[test]
     fn the_settings_come_from_the_options_and_stay_in_range() {
         let mut c = ControlOptions::default();
-        assert_eq!(Settings::of(&c), Settings { style: SoundStyle::Soft, volume: 100 });
+        assert_eq!(Settings::of(&c), Settings { style: SoundStyle::Classic, volume: 100 });
         c.sound_volume = 0;
         assert_eq!(Settings::of(&c).volume, SOUND_VOLUME.0);
         c.sound_volume = 250;
@@ -454,6 +449,8 @@ mod tests {
         drop(old);
         std::fs::write(dir.path().join("move.wav"), b"x").unwrap();
         std::fs::write(dir.path().join("v0-soft-70-move.wav"), b"x").unwrap();
+        std::fs::write(dir.path().join("v1-soft-70-move.wav"), b"x").unwrap();
+        std::fs::write(dir.path().join("v2-classic-70-move.wav"), b"x").unwrap();
         remove_stale(dir.path()).unwrap();
         let mut left: Vec<_> = std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
         left.sort();
