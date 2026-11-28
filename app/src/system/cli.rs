@@ -177,6 +177,8 @@ const THEME_USAGE: &str = "\
 usage: heronite-rs theme new <dir> [--id <id>] [--name <name>] [--author <author>]
        heronite-rs theme check <dir|file> [--strict]
        heronite-rs theme pack <dir> [<out.heronite-theme>]
+A folder with a console-theme.json is a console theme: check and pack
+read it as one (pack writes <id>-<version>.heronite-console-theme).
 ";
 
 /// `--name value` or `--name=value` among `args`.
@@ -255,6 +257,46 @@ fn report(pkg: &heronite_themes::ThemePackage) -> usize {
     pkg.warnings.len() + issues.len()
 }
 
+/// Prints what a console theme package says of itself.
+fn report_console(pkg: &heronite_themes::console::ConsolePackage) {
+    let t = &pkg.theme;
+    let pictures = pkg.files.iter().filter(|(n, _)| n.starts_with("images/")).count();
+    println!("{} ({}) {}: {} tab(s) ({}), {} picture(s)", t.name, t.id, pkg.version, t.tabs.len(), pkg.layouts().join(", "), pictures);
+    println!("sha256 {}", pkg.sha256);
+}
+
+/// `theme check` / `theme pack` of a console theme (`path` holds a
+/// `console-theme.json`); `out` for pack.
+fn run_console_theme(sub: &str, path: &Path, out: Option<PathBuf>) -> i32 {
+    use heronite_themes::console;
+    let pkg = match console::read(path) {
+        Ok(pkg) => pkg,
+        Err(e) => {
+            eprintln!("heronite-rs theme: {e}");
+            return 1;
+        }
+    };
+    report_console(&pkg);
+    if sub == "check" {
+        println!("ok");
+        return 0;
+    }
+    let out = out.unwrap_or_else(|| {
+        let file = format!("{}-{}{}", pkg.id(), pkg.version, console::SUFFIX);
+        path.parent().map_or_else(|| PathBuf::from(&file), |p| p.join(&file))
+    });
+    match console::pack_folder(path, &out) {
+        Ok(sha) => {
+            println!("packed {} (sha256 {sha})", out.display());
+            0
+        }
+        Err(e) => {
+            eprintln!("heronite-rs theme: {e}");
+            1
+        }
+    }
+}
+
 /// `heronite-rs theme <new|check|pack> ...` (`args` without `theme`):
 /// prints what it did or why it could not, and gives the exit code.
 pub fn run_theme_command(args: &[String]) -> i32 {
@@ -290,6 +332,9 @@ pub fn run_theme_command(args: &[String]) -> i32 {
                 eprint!("{THEME_USAGE}");
                 return 2;
             };
+            if heronite_themes::console::is_console_package(Path::new(path)) {
+                return run_console_theme("check", Path::new(path), None);
+            }
             match package::read(Path::new(path)) {
                 Ok(pkg) => {
                     let warnings = report(&pkg);
@@ -315,6 +360,9 @@ pub fn run_theme_command(args: &[String]) -> i32 {
                 }
             };
             let dir = Path::new(dir);
+            if heronite_themes::console::is_console_package(dir) {
+                return run_console_theme("pack", dir, out);
+            }
             let pkg = match package::read(dir) {
                 Ok(pkg) => pkg,
                 Err(e) => return fail(&e),
