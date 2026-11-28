@@ -78,7 +78,10 @@ label_fn!(tab_bar_name, TabBar {
     Bottom => n_!("Along the bottom, with icons"),
     Title => n_!("Only the current one, centred"),
     Names => n_!("Names only, no buttons"),
+    Heading => n_!("Only the current one, large at the left"),
 });
+label_fn!(hint_style_name, HintStyle { Bar => n_!("A bar along the bottom"), Panel => n_!("A panel in the corner") });
+label_fn!(carousel_style_name, CarouselStyle { Flat => n_!("Side by side"), Arc => n_!("On an arc") });
 label_fn!(spot_actions_name, SpotActions { Full => n_!("Play, status, favourite, more"), Play => n_!("Play and more") });
 label_fn!(headings_name, Headings { Normal => n_!("As written"), Spaced => n_!("Spaced capitals") });
 label_fn!(clock_name, Clock { H24 => n_!("24 h"), H12 => n_!("12 h"), Off => n_!("Hidden") });

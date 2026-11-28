@@ -20,7 +20,7 @@ mod tile;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::console_theme::{
-    parse_hex, BackgroundSource, ConsoleFont, ConsoleTheme, Corners, GamePage, Hints, Side, TabBar, TileShape, TileSize,
+    parse_hex, BackgroundSource, ConsoleFont, ConsoleTheme, Corners, GamePage, HintStyle, Hints, Side, TabBar, TileShape, TileSize,
 };
 use heronite_data::Library;
 use heronite_images::ImageRef;
@@ -455,6 +455,29 @@ impl<'a, 'b> Pic<'a, 'b> {
         if bgd.dim > 0 {
             layer = layer.child(div().absolute().inset_0().rounded(r).bg(self.shade(f32::from(bgd.dim) / 100.)));
         }
+        // A huge, faint controller across the upper part, lit from above
+        // (`backdrop::silhouette`).
+        if bgd.silhouette {
+            let ink = |a: f32| -> Hsla {
+                if self.light {
+                    Rgba { a: a * 1.2, ..self.text }.into()
+                } else {
+                    theme::white_a(a)
+                }
+            };
+            let side = (w * 0.82).min(h * 1.45);
+            layer = layer
+                .child(div().absolute().top_0().left_0().right_0().h(relative(0.6)).bg(linear_gradient(
+                    180.,
+                    linear_color_stop(ink(0.07), 0.),
+                    linear_color_stop(ink(0.), 1.),
+                )))
+                .child(div().absolute().left(self.u((w - side) / 2.)).top(self.u(h * 0.34 - side / 2.)).child(crate::ui::icon(
+                    crate::icons::Icon::SportsEsports,
+                    self.u(side),
+                    ink(0.038),
+                )));
+        }
         layer
     }
 
@@ -500,7 +523,8 @@ impl<'a, 'b> Pic<'a, 'b> {
     /// Where the content must end (above the bottom bar or hint bar).
     pub fn bottom(&self) -> f32 {
         let bar = self.t.interface.tab_bar == TabBar::Bottom;
-        let hints = self.t.controls.hints == Hints::Always;
+        // The hint panel sits over the corner and takes no room.
+        let hints = self.t.controls.hints == Hints::Always && self.t.controls.hint_style == HintStyle::Bar;
         CANVAS_H
             - if bar {
                 40.

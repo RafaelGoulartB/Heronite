@@ -1,9 +1,13 @@
 {
   "12 h": "12 h",
   "24 h": "24 h",
+  "A bar along the bottom": "Eine Leiste unten",
   "A built-in theme. Change it here, or make a copy of your own.": "Ein integriertes Theme. Ändere es hier oder erstelle eine eigene Kopie.",
   "A colour as #rrggbb.": "Eine Farbe als #rrggbb.",
+  "A green, B red, X blue and Y yellow, when the buttons show letters.": "A grün, B rot, X blau und Y gelb, wenn die Buttons Buchstaben zeigen.",
+  "A large, faint controller behind the games.": "Ein großer, blasser Controller hinter den Spielen.",
   "A on a cover": "A auf einem Cover",
+  "A panel in the corner": "Ein Feld in der Ecke",
   "Add a shelf": "Regal hinzufügen",
   "Add a shelf…": "Regal hinzufügen…",
   "Add a tab": "Tab hinzufügen",
@@ -19,6 +23,13 @@
   "Badges": "Badges",
   "Blurred cover": "Unscharfes Cover",
   "Buttons drawn as": "Tastensymbole",
+  "Carousel: covers": "Karussell: Cover",
+  "Coloured buttons": "Farbige Buttons",
+  "Controller in the background": "Controller im Hintergrund",
+  "Hints as": "Hinweise als",
+  "Only the current one, large at the left": "Nur der aktuelle, groß links",
+  "Side by side": "Nebeneinander",
+  "The panel lists the buttons one per row and leaves the screen its room.": "Das Feld listet die Buttons zeilenweise und lässt dem Bildschirm seinen Platz.",
   "by {author}": "von {author}",
   "Cabin": "Cabin",
   "Carousel": "Karussell",
@@ -222,5 +233,7 @@
   "Automatic: east on Nintendo controllers (their A), south on the others.": "Automatisch: rechts bei Nintendo-Controllern (ihr A), unten bei den anderen.",
   "East (Nintendo A)": "Rechts (Nintendos A)",
   "South (Xbox A, PlayStation ✕)": "Unten (Xbox A, PlayStation ✕)",
-  "Everywhere: console mode, the overlay and Settings.": "Überall: Konsolenmodus, Overlay und Einstellungen."
+  "Everywhere: console mode, the overlay and Settings.": "Überall: Konsolenmodus, Overlay und Einstellungen.",
+  "On an arc": "Im Bogen",
+  "Covers across the screen on an arc, turned towards the focused one, its name on a plate under it.": "Cover über den ganzen Bildschirm im Bogen, zum fokussierten gedreht, sein Name auf einem Schild darunter."
 }

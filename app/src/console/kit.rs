@@ -324,7 +324,10 @@ pub fn glyph(btn: Btn) -> Div {
 
 fn draw(m: Mark) -> Div {
     match m {
-        Mark::Letter(text, _) => letter_button(text),
+        Mark::Letter(text, _) => match letter_colour(text).filter(|_| look::theme().controls.colour_glyphs) {
+            Some(fill) => colour_letter_button(text, fill),
+            None => letter_button(text),
+        },
         Mark::Shape(f) => shape_button(f),
         Mark::Cap(label) => key_cap(label),
         Mark::Menu => icon_disc(Icon::Menu),
@@ -351,6 +354,35 @@ fn round_button() -> Div {
 fn letter_button(text: &str) -> Div {
     let (fill, mark) = glyph_ink();
     round_button().bg(fill).text_size(u(11.)).font_weight(theme::W_BOLD).text_color(mark).child(text.to_string())
+}
+
+/// The classic colour of a face button by its letter (`controls.colourGlyphs`):
+/// A green, B red, X blue, Y yellow.
+pub(crate) fn letter_colour(text: &str) -> Option<Rgba> {
+    Some(match text {
+        "A" => rgb(0x5dc21e),
+        "B" => rgb(0xe2342c),
+        "X" => rgb(0x1c7ce8),
+        "Y" => rgb(0xf5c400),
+        _ => return None,
+    })
+}
+
+/// [`letter_button`] on its classic colour, the letter white.
+fn colour_letter_button(text: &str, fill: Rgba) -> Div {
+    round_button()
+        .bg(fill)
+        .shadow(vec![BoxShadow {
+            color: theme::black_a(0.35),
+            offset: point(px(0.), u(1.)),
+            blur_radius: u(2.),
+            spread_radius: px(0.),
+            inset: false,
+        }])
+        .text_size(u(11.))
+        .font_weight(theme::W_BOLD)
+        .text_color(white())
+        .child(text.to_string())
 }
 
 /// A disc holding an icon (Menu, ◀ ▶).
@@ -550,6 +582,69 @@ pub fn hint_bar_at(hints: &[Hint], live: bool, side: f32) -> Div {
     let bar = div().flex().flex_none().items_center().gap(u(30.)).h(u(60.)).px(u(side));
     let bar = if live { bar.eats_clicks() } else { bar };
     bar.children(hints.iter().filter(|h| system_hint(h.btn)).map(row)).child(div().flex_1()).children(actions.into_iter().map(row))
+}
+
+/// The order of the actions down the hint panel: A, B, X, Y, then ◀ ▶.
+fn panel_rank(btn: Btn) -> u8 {
+    match btn {
+        Btn::A => 0,
+        Btn::B => 1,
+        Btn::X => 2,
+        Btn::Y => 3,
+        Btn::LeftRight | Btn::Left | Btn::Right => 4,
+        _ => 5,
+    }
+}
+
+/// The hints as a small rounded box in the bottom-left corner
+/// (`controls.hintStyle: panel`): the actions one per row (A first), the
+/// system ones (menu, tabs) on a compact line under them. Placed absolutely,
+/// over the screen; it takes no room from it.
+pub fn hint_panel(hints: &[Hint]) -> Div {
+    hint_panel_at(hints, true, 46.)
+}
+
+/// [`hint_panel`]; `live` false takes no click (a panel faded out), `side`
+/// its distance from the window's left edge, design px.
+pub fn hint_panel_at(hints: &[Hint], live: bool, side: f32) -> Div {
+    let layer = div().absolute().left(u(side)).bottom(u(28.));
+    if hints.is_empty() {
+        return layer;
+    }
+    let keys = look::glyphs() == Glyphs::Keyboard;
+    let mut actions: Vec<&Hint> = hints.iter().filter(|h| !system_hint(h.btn)).collect();
+    actions.sort_by_key(|h| panel_rank(h.btn));
+    let system: Vec<&Hint> = hints.iter().filter(|h| system_hint(h.btn)).collect();
+    let both = !actions.is_empty() && !system.is_empty();
+    let mut fill = theme::console_sidebar();
+    fill.a = if light() { 0.9 } else { 0.84 };
+    let panel = div()
+        .flex()
+        .flex_col()
+        .gap(u(9.))
+        .min_w(u(170.))
+        .px(u(18.))
+        .py(u(14.))
+        .rounded(u(14.))
+        .bg(fill)
+        .border_1()
+        .border_color(ink(0.1))
+        .shadow(shadow(0.35, 6., 20.))
+        .children(actions.into_iter().map(|h| hint_row(h, keys, 14.5, 11., live)))
+        .when(both, |d| d.child(div().h(px(1.)).my(u(2.)).bg(ink(0.1))))
+        .when(!system.is_empty(), |d| {
+            d.child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(u(14.))
+                    .opacity(0.8)
+                    .children(system.into_iter().map(|h| hint_row(h, keys, 11.5, 7., live))),
+            )
+        });
+    let panel = if live { panel.eats_clicks() } else { panel };
+    layer.child(panel)
 }
 
 /// What a hint bar sits on: the bottom of the screen fading into the dark.
@@ -992,6 +1087,24 @@ pub fn tab_title(name: &str, ic: Icon, more: bool) -> Div {
                 .child(tab_label(text, 20., theme::text_primary(), true).font_family(heading_font())),
         )
         .when(more, |d| d.child(glyph(Btn::RB).on_pads([Pad::RB])))
+}
+
+/// The current tab's name as a large page heading at the top left
+/// (`tab_bar: heading`), written as the theme writes headings. It eases in
+/// when the tab changes.
+pub fn tab_heading(name: &str) -> Div {
+    let text = heading_text(name);
+    let id = SharedString::from(format!("tab-heading-{text}"));
+    let heading = div()
+        .relative()
+        .font_family(heading_font())
+        .font_weight(theme::W_REGULAR)
+        .text_size(u(40.))
+        .line_height(u(46.))
+        .text_color(theme::text_primary())
+        .whitespace_nowrap()
+        .child(text);
+    div().flex_none().child(motion::reveal(id, heading, 0, 220, -14., 0.))
 }
 
 /// "21:04" (or 12 h, with the date, or nothing: the console theme says).

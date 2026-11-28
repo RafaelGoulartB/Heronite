@@ -180,6 +180,9 @@ str_enum! {
         Title = "title",
         /// Their names alone, larger, without the LB / RB buttons.
         Names = "names",
+        /// Only the current tab's name, large, at the top left (a page
+        /// heading), without a strip of tabs.
+        Heading = "heading",
     } default Top
 }
 str_enum! {
@@ -206,6 +209,18 @@ str_enum! {
 }
 str_enum! {
     pub enum Hints { Always = "always", Auto = "auto", Off = "off" } default Always
+}
+str_enum! {
+    /// How the button hints are drawn: a bar along the bottom, or a small
+    /// rounded panel in the bottom-left corner listing the actions one per
+    /// row (it takes no room from the screen).
+    pub enum HintStyle { Bar = "bar", Panel = "panel" } default Bar
+}
+str_enum! {
+    /// How the Carousel lays out its covers: side by side with a gap
+    /// (`flat`), or on a gentle arc, overlapping behind the focused one, with
+    /// a title plate under it instead of the caption (`arc`).
+    pub enum CarouselStyle { Flat = "flat", Arc = "arc" } default Flat
 }
 str_enum! {
     /// `showcase`: the game's page full screen, its sections on glass (the
@@ -413,11 +428,14 @@ pub struct BackgroundOptions {
     pub motion: BackgroundMotion,
     /// [`BackgroundSource::Image`]: a file path or an http(s) URL.
     pub image: String,
+    /// A huge, very faint controller in the middle of the screen, behind
+    /// the games.
+    pub silhouette: bool,
 }
 
 impl Default for BackgroundOptions {
     fn default() -> Self {
-        Self { source: BackgroundSource::Art, dim: 0, blur: 0, motion: BackgroundMotion::Still, image: String::new() }
+        Self { source: BackgroundSource::Art, dim: 0, blur: 0, motion: BackgroundMotion::Still, image: String::new(), silhouette: false }
     }
 }
 
@@ -482,6 +500,10 @@ pub struct ColourOptions {
 #[serde(default, rename_all = "camelCase")]
 pub struct ControlOptions {
     pub hints: Hints,
+    pub hint_style: HintStyle,
+    /// Face buttons shown as letters drawn in their classic colours (A
+    /// green, B red, X blue, Y yellow) instead of monochrome discs.
+    pub colour_glyphs: bool,
     pub sounds: bool,
     pub sound_style: SoundStyle,
     /// Percent, [`SOUND_VOLUME`].
@@ -490,7 +512,14 @@ pub struct ControlOptions {
 
 impl Default for ControlOptions {
     fn default() -> Self {
-        Self { hints: Hints::Always, sounds: true, sound_style: SoundStyle::Classic, sound_volume: SOUND_VOLUME.1 }
+        Self {
+            hints: Hints::Always,
+            hint_style: HintStyle::Bar,
+            colour_glyphs: false,
+            sounds: true,
+            sound_style: SoundStyle::Classic,
+            sound_volume: SOUND_VOLUME.1,
+        }
     }
 }
 
@@ -640,6 +669,7 @@ pub struct LayoutOptions {
     pub spotlight_actions: SpotActions,
     pub spotlight_sections: SpotlightSections,
     pub carousel_reflect: bool,
+    pub carousel_style: CarouselStyle,
     /// Xbox: the shelves under the row of tiles.
     pub xbox_groups: bool,
     pub dashboard: DashboardWidgets,
@@ -658,6 +688,7 @@ impl Default for LayoutOptions {
             spotlight_actions: SpotActions::Full,
             spotlight_sections: SpotlightSections::default(),
             carousel_reflect: false,
+            carousel_style: CarouselStyle::Flat,
             xbox_groups: true,
             dashboard: DashboardWidgets::default(),
             showcase_glass: true,

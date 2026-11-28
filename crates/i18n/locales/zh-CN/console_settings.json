@@ -222,5 +222,18 @@
   "Automatic: east on Nintendo controllers (their A), south on the others.": "自动：Nintendo 手柄上为右侧（其 A），其他手柄上为下方。",
   "East (Nintendo A)": "右侧（Nintendo A）",
   "South (Xbox A, PlayStation ✕)": "下方（Xbox A、PlayStation ✕）",
-  "Everywhere: console mode, the overlay and Settings.": "所有位置：主机模式、覆盖层和设置。"
+  "Everywhere: console mode, the overlay and Settings.": "所有位置：主机模式、覆盖层和设置。",
+  "A bar along the bottom": "底部的提示栏",
+  "A green, B red, X blue and Y yellow, when the buttons show letters.": "按钮显示字母时，A 为绿色、B 为红色、X 为蓝色、Y 为黄色。",
+  "A large, faint controller behind the games.": "游戏后方有一个巨大而淡淡的手柄轮廓。",
+  "A panel in the corner": "角落里的面板",
+  "Carousel: covers": "轮播：封面",
+  "Coloured buttons": "彩色按钮",
+  "Controller in the background": "背景中的手柄",
+  "Hints as": "提示样式",
+  "On an arc": "弧形排列",
+  "Covers across the screen on an arc, turned towards the focused one, its name on a plate under it.": "封面沿弧线铺满整个屏幕，朝向焦点封面，其名称显示在下方的铭牌上。",
+  "Only the current one, large at the left": "仅显示当前标签页，大字显示在左侧",
+  "Side by side": "并排",
+  "The panel lists the buttons one per row and leaves the screen its room.": "面板每行列出一个按钮，不占用屏幕空间。"
 }

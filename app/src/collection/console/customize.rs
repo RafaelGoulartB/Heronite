@@ -31,7 +31,7 @@ pub(super) struct CustomizeNav {
     list: ListNav,
     state: ThemeState,
     /// Hidden with Y, to see the screen.
-    peek: bool,
+    pub(super) peek: bool,
 }
 
 impl Host for CollectionView {

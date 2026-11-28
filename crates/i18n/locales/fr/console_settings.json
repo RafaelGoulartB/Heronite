@@ -1,9 +1,13 @@
 {
   "12 h": "12 h",
   "24 h": "24 h",
+  "A bar along the bottom": "Une barre en bas",
   "A built-in theme. Change it here, or make a copy of your own.": "Un thème intégré. Modifiez-le ici ou créez votre propre copie.",
   "A colour as #rrggbb.": "Une couleur au format #rrggbb.",
+  "A green, B red, X blue and Y yellow, when the buttons show letters.": "A vert, B rouge, X bleu et Y jaune, quand les boutons affichent des lettres.",
+  "A large, faint controller behind the games.": "Une grande manette discrète derrière les jeux.",
   "A on a cover": "A sur une jaquette",
+  "A panel in the corner": "Un panneau dans le coin",
   "Add a shelf": "Ajouter une étagère",
   "Add a shelf…": "Ajouter une étagère…",
   "Add a tab": "Ajouter un onglet",
@@ -19,6 +23,13 @@
   "Badges": "Badges",
   "Blurred cover": "Jaquette floutée",
   "Buttons drawn as": "Apparence des boutons",
+  "Carousel: covers": "Carrousel : jaquettes",
+  "Coloured buttons": "Boutons colorés",
+  "Controller in the background": "Manette en arrière-plan",
+  "Hints as": "Indications en",
+  "Only the current one, large at the left": "Seulement l’actuel, en grand à gauche",
+  "Side by side": "Côte à côte",
+  "The panel lists the buttons one per row and leaves the screen its room.": "Le panneau liste les boutons un par ligne et laisse toute la place à l’écran.",
   "by {author}": "par {author}",
   "Cabin": "Cabin",
   "Carousel": "Carrousel",
@@ -222,5 +233,7 @@
   "Automatic: east on Nintendo controllers (their A), south on the others.": "Automatique : est sur les manettes Nintendo (leur A), sud sur les autres.",
   "East (Nintendo A)": "Est (A de Nintendo)",
   "South (Xbox A, PlayStation ✕)": "Sud (A de Xbox, ✕ de PlayStation)",
-  "Everywhere: console mode, the overlay and Settings.": "Partout : mode console, overlay et Paramètres."
+  "Everywhere: console mode, the overlay and Settings.": "Partout : mode console, overlay et Paramètres.",
+  "On an arc": "En arc",
+  "Covers across the screen on an arc, turned towards the focused one, its name on a plate under it.": "Des jaquettes sur tout l’écran en arc, tournées vers celle qui a le focus, son nom sur une plaque en dessous."
 }

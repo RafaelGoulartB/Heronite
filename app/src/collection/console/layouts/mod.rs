@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_data::console_theme::{GridPanel, Hints, KeptFilters, Layout, TabSpec};
+use heronite_data::console_theme::{GridPanel, HintStyle, Hints, KeptFilters, Layout, TabSpec};
 use heronite_data::CollectionGame;
 use heronite_i18n::tr;
 
@@ -303,11 +303,13 @@ pub(in crate::collection::console) fn body_width(window: &Window) -> f32 {
 }
 
 /// Height of the body under the shell's top bar (and above its hint bar), design px.
+/// The hint panel (`controls.hintStyle: panel`) takes no room: it sits over the corner.
 fn body_height(window: &Window, hints: bool) -> f32 {
     /// Height of the shell's top bar and hint bar around the body, design px.
     const TOP_BAR: f32 = 76.;
     const HINT_BAR: f32 = 60.;
-    f32::from(crate::ui::content_size(window).height) / kit::scale() - TOP_BAR - if hints { HINT_BAR } else { 0. }
+    let bar = hints && look::theme().controls.hint_style == HintStyle::Bar;
+    f32::from(crate::ui::content_size(window).height) / kit::scale() - TOP_BAR - if bar { HINT_BAR } else { 0. }
 }
 
 /// The `k` most recently played games, newest first (never-played ones

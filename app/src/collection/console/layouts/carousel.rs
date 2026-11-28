@@ -14,12 +14,20 @@
 //! from, then its facts and place. GPUI has no 3D transforms, so a cover's pose is its size,
 //! offset, opacity and shade, each cover on a spring of its own distance
 //! from the middle.
+//!
+//! `layouts.carouselStyle: arc` lays the covers on a gentle arc instead: the
+//! neighbours tuck behind the focused cover towards both edges, smaller and
+//! darker, their bottoms climbing a curve; a silver title plate under the
+//! focused cover holds its name and place, and the pills show only while ↑
+//! has put the focus on them (LB / RB still change them with a single tab).
 
 use std::time::{Duration, Instant};
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_data::console_theme::{HeroTitle, KeptFilters, Layout, TabBar, TabSpec, TileShape, TileSize, CAROUSEL_INSTALLED};
+use heronite_data::console_theme::{
+    CarouselStyle, HeroTitle, KeptFilters, Layout, TabBar, TabSpec, TileShape, TileSize, CAROUSEL_INSTALLED,
+};
 use heronite_data::CollectionGame;
 use heronite_i18n::{n_, tr};
 use heronite_images::{Variant, REFLECTION_PART};
@@ -96,6 +104,52 @@ const OFFSET: [f32; 6] = {
 /// Covers shrink towards this point of their height: the far ones' bottoms
 /// rise a little, like a floor seen in perspective.
 const ANCHOR: f32 = 0.78;
+
+/// The arc (`carouselStyle: arc`): a cover flow. The covers stand side by
+/// side on a curve that reaches both edges of the screen, as if each turned
+/// towards the middle: the farther, the shorter and the narrower (squeezed,
+/// [`ARC_WIDTH`], more than shrunk, [`ARC_SCALE`]), each tucked a hair
+/// under its nearer neighbour. Their tops stay almost level
+/// ([`ARC_ANCHOR`]), so their bottoms draw the arc. The poses of a cover 0
+/// to [`ARC_REACH`] places from the middle:
+const ARC_REACH: usize = 11;
+/// Height, in heights of the middle cover.
+const ARC_SCALE: [f32; 12] = [1., 0.74, 0.6, 0.52, 0.47, 0.43, 0.4, 0.38, 0.36, 0.345, 0.33, 0.32];
+/// Width, in widths of the middle cover.
+const ARC_WIDTH: [f32; 12] = [1., 0.7, 0.42, 0.26, 0.18, 0.14, 0.12, 0.105, 0.095, 0.085, 0.08, 0.075];
+const ARC_OPACITY: [f32; 12] = [1., 1., 1., 1., 1., 1., 1., 1., 1., 0.9, 0.6, 0.];
+const ARC_SHADE: [f32; 12] = [0., 0.06, 0.12, 0.18, 0.23, 0.28, 0.32, 0.36, 0.4, 0.44, 0.48, 0.52];
+/// How much of a neighbour hides under the nearer cover, in widths of the
+/// middle one.
+const ARC_TUCK: f32 = 0.01;
+/// The centre of each place: every cover right beside the nearer one.
+const ARC_OFFSET: [f32; 12] = {
+    let mut o = [0.; 12];
+    let mut i = 1;
+    while i < 12 {
+        o[i] = o[i - 1] + (ARC_WIDTH[i - 1] + ARC_WIDTH[i]) / 2. - ARC_TUCK;
+        i += 1;
+    }
+    o
+};
+/// The arc's covers shrink towards this point of their height (near the
+/// top): their tops stay almost level and their bottoms climb.
+const ARC_ANCHOR: f32 = 0.26;
+/// The middle cover is at most this part of the window wide on the arc, so
+/// the row ends at the edges of the screen.
+const ARC_MAX_W: f32 = 0.19;
+/// The edge of a side cover away from the middle darkens by this much: it
+/// is turned away from the light.
+const ARC_EDGE: f32 = 0.34;
+/// Opacity of the arc's reflections: a glossy floor.
+const ARC_FLOOR: f32 = 0.62;
+/// The case of a cover (`tiles.header` on the arc): its header strip and
+/// its frame, in heights of the cover.
+const CASE_STRIP: f32 = 0.072;
+const CASE_FRAME: f32 = 0.016;
+/// The title plate under the arc's focused cover, design px.
+const PLATE_H: f32 = 62.;
+const PLATE_GAP: f32 = 14.;
 /// Opacity of the reflections, and the part of one (of the cover's height)
 /// above the name: the name sits over its faded tail.
 const FLOOR: f32 = 0.3;
@@ -185,25 +239,95 @@ impl Nav {
 }
 
 /// `table` between its entries for a (fractional) distance `a` from the middle.
-fn at(table: &[f32; 6], a: f32) -> f32 {
-    let a = a.clamp(0., 5.);
-    let i = (a.floor() as usize).min(4);
+fn at<const N: usize>(table: &[f32; N], a: f32) -> f32 {
+    let a = a.clamp(0., (N - 1) as f32);
+    let i = (a.floor() as usize).min(N - 2);
     table[i] + (table[i + 1] - table[i]) * (a - i as f32)
 }
 
 /// The pose of a cover `d` places from the middle.
 #[derive(Clone, Copy, PartialEq, Debug)]
 struct Pose {
+    /// Its height, in heights of the middle cover.
     scale: f32,
+    /// Its width, in widths of the middle cover (the arc squeezes the far
+    /// ones; the flat row keeps their shape).
+    width: f32,
     /// In widths of the middle cover, with the side of `d`.
     offset: f32,
     opacity: f32,
     shade: f32,
 }
 
-fn pose(d: f32) -> Pose {
+fn pose(d: f32, style: CarouselStyle) -> Pose {
     let a = d.abs();
-    Pose { scale: at(&SCALE, a), offset: at(&OFFSET, a) * d.signum(), opacity: at(&OPACITY, a), shade: at(&SHADE, a) }
+    match style {
+        CarouselStyle::Flat => {
+            let scale = at(&SCALE, a);
+            Pose { scale, width: scale, offset: at(&OFFSET, a) * d.signum(), opacity: at(&OPACITY, a), shade: at(&SHADE, a) }
+        }
+        CarouselStyle::Arc => {
+            let a = a.min(ARC_REACH as f32);
+            Pose {
+                scale: at(&ARC_SCALE, a),
+                width: at(&ARC_WIDTH, a),
+                offset: at(&ARC_OFFSET, a) * d.signum(),
+                opacity: at(&ARC_OPACITY, a),
+                shade: at(&ARC_SHADE, a),
+            }
+        }
+    }
+}
+
+/// Covers drawn on each side of the middle one, and the point of their
+/// height they shrink towards, in `style`.
+fn reach_and_anchor(style: CarouselStyle) -> (usize, f32) {
+    match style {
+        CarouselStyle::Flat => (REACH, ANCHOR),
+        CarouselStyle::Arc => (ARC_REACH, ARC_ANCHOR),
+    }
+}
+
+/// The arc's title plate: a rounded bar of brushed silver under the focused
+/// cover, over its reflection, `w` design px wide, the game's name and its
+/// place in the list in dark ink.
+fn title_plate(id: SharedString, name: impl Into<SharedString>, index: usize, n: usize, from: f32, w: f32) -> Div {
+    let text = div()
+        .relative()
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(u(1.))
+        .child(
+            div()
+                .max_w(u(w - 40.))
+                .truncate()
+                .font_family(kit::heading_font())
+                .font_weight(theme::W_500)
+                .text_size(u(22.))
+                .line_height(u(27.))
+                .text_color(rgb(0x2a2d31))
+                .child(name.into()),
+        )
+        .child(div().text_size(u(13.5)).line_height(u(17.)).text_color(rgb(0x4a4f57)).child(tr!(
+            "{index} of {total}",
+            index = index + 1,
+            total = n
+        )));
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .h(u(PLATE_H))
+        .w(u(w))
+        .px(u(20.))
+        .rounded(u(10.))
+        .bg(linear_gradient(180., linear_color_stop(rgb(0xf4f5f7), 0.), linear_color_stop(rgb(0xb4b8be), 0.55)))
+        .border_1()
+        .border_color(rgba(0xffffffb3))
+        .shadow(kit::shadow(0.45, 6., 18.))
+        .child(motion::reveal(id, text, motion::NAME_HOLD, motion::NAME_FADE, SLIDE * 0.6 * from, 0.))
 }
 
 /// Size of the middle cover, design px: the theme's size (and shape), within
@@ -377,10 +501,11 @@ fn letter_flash(id: SharedString, letter: char) -> AnyElement {
 
 impl CollectionView {
     /// The carousel's pills sit in the top bar: a single tab (LB / RB are
-    /// theirs), whose bar has no centred title.
+    /// theirs), whose bar has no centred title, on a flat carousel (the arc
+    /// keeps its pills out of sight but while ↑ has put the focus on them).
     fn carousel_pills_in_bar(&self) -> bool {
         let theme = look::theme();
-        theme.tabs.len() < 2 && theme.interface.tab_bar != TabBar::Title
+        theme.tabs.len() < 2 && theme.interface.tab_bar != TabBar::Title && theme.layouts.carousel_style == CarouselStyle::Flat
     }
 
     /// The pills for the top bar, when the tab on screen is a carousel that
@@ -541,10 +666,14 @@ impl CollectionView {
         let focused = all.get(index).cloned();
         self.console_focus_game(focused.clone(), cx);
 
-        // In the top bar with a single tab, else a row above the covers.
+        // In the top bar with a single tab, else a row above the covers. The
+        // arc has no row: its pills show over the top only while they have
+        // the focus (↑, or an empty filter).
+        let style = theme.layouts.carousel_style;
+        let arc = style == CarouselStyle::Arc;
         let in_bar = self.carousel_pills_in_bar();
-        let pills = (!in_bar).then(|| filter_pills(tab, filter, pills_focus));
-        let pills_h = if in_bar { 0. } else { PILLS_H };
+        let pills = (!in_bar && (!arc || pills_focus)).then(|| filter_pills(tab, filter, pills_focus));
+        let pills_h = if in_bar || arc { 0. } else { PILLS_H };
         let Some(focused) = focused else {
             let empty = motion::fade_in(SharedString::from(format!("cr-empty-{tab}-{filter}")), self.carousel_empty(filter), 260);
             return div()
@@ -559,13 +688,19 @@ impl CollectionView {
         let k = kit::scale();
         let viewport = crate::ui::content_size(window);
         let (vw, dpr) = (f32::from(viewport.width), window.scale_factor());
-        let info_h = if theme.hero.title == HeroTitle::Logo { LOGO_H } else { NAME_H }
-            + if theme.hero.facts { FACTS_H + INFO_GAP } else { 0. }
-            + INFO_GAP
-            + PLACE_H
-            + INFO_PAD;
+        let info_h = if arc {
+            PLATE_GAP + PLATE_H + INFO_PAD
+        } else {
+            (if theme.hero.title == HeroTitle::Logo { LOGO_H } else { NAME_H })
+                + if theme.hero.facts { FACTS_H + INFO_GAP } else { 0. }
+                + INFO_GAP
+                + PLACE_H
+                + INFO_PAD
+        };
         let room = (super::body_height(window, self.hints_visible()) - pills_h - info_h) / (1. + FLOOR_ROOM);
-        let (cw, ch) = cover_size(theme.tiles.shape, theme.tiles.size, self.cover_aspect, vw / k * 0.42, room);
+        let max_w = vw / k * if arc { ARC_MAX_W } else { 0.42 };
+        let (cw, ch) = cover_size(theme.tiles.shape, theme.tiles.size, self.cover_aspect, max_w, room);
+        let (reach, anchor) = reach_and_anchor(style);
         let (cwp, chp) = (cw * k, ch * k);
         let (pw, ph) = ((cwp * dpr).round() as u32, (chp * dpr).round() as u32);
         let landscape = theme.tiles.shape == TileShape::Landscape;
@@ -573,9 +708,13 @@ impl CollectionView {
         let grey = theme.tiles.grey_uninstalled;
         let reflect = theme.layouts.carousel_reflect;
         let centre = vw / 2.;
+        // The arc's covers in cases (`tiles.header`): a frame of the focus
+        // colour with the store's name on its strip.
+        let case = arc && theme.tiles.header;
+        let accent: Hsla = theme::console_focus().into();
 
         // Far covers first, so the near ones paint over them.
-        let mut order: Vec<usize> = (index.saturating_sub(REACH)..=(index + REACH).min(n - 1)).collect();
+        let mut order: Vec<usize> = (index.saturating_sub(reach)..=(index + reach).min(n - 1)).collect();
         order.sort_by_key(|i| std::cmp::Reverse(i.abs_diff(index)));
         let mut stage = div().relative().flex_none().w_full().h(px(chp * (1. + FLOOR_ROOM)));
         for i in order {
@@ -584,8 +723,11 @@ impl CollectionView {
             let near = i.abs_diff(index);
             let priority = if near == 0 { 200 } else { 90 - 10 * near as i32 };
             let src = self.console_shaped_art(&key, theme.tiles.shape, cw, ch, priority, window).0;
-            let floor = (reflect && near <= 3).then(|| self.carousel_floor(&key, landscape, pw, ph, priority - 30)).flatten();
-            let ring = i == index && !pills_focus;
+            // The arc's floor shows every cover; the flat row only the near ones.
+            let floor = (reflect && (arc || near <= 3)).then(|| self.carousel_floor(&key, landscape, pw, ph, priority - 30)).flatten();
+            // The arc marks the focus by its size and its plate.
+            let ring = i == index && !pills_focus && !arc;
+            let store = case.then(|| g.source_label.to_uppercase());
             let grey = grey && !g.installed;
             let title = g.title.clone();
             let categories = self.console_categories(&key);
@@ -596,10 +738,19 @@ impl CollectionView {
             pads.extend(pointer::along(index, i, Pad::Left, Pad::Right));
             let pads = if pills_focus { pads } else { pointer::focus_or_activate(pads) };
             let cover = turn(SharedString::from(format!("cr-{tab}-{key}")), div().absolute().on_pads(pads), d, move |el, d| {
-                let p = pose(d);
-                let (w, h) = (cwp * p.scale, chp * p.scale);
-                let top = (chp - h) * ANCHOR;
+                let p = pose(d, style);
+                let (w, h) = (cwp * p.width, chp * p.scale);
+                let top = (chp - h) * anchor;
                 let near = (1. - d.abs()).clamp(0., 1.);
+                // The arc squeezes the art of a turned cover rather than crop it.
+                let fit = if arc { ObjectFit::Fill } else { ObjectFit::Cover };
+                // Turned away from the light: the side cover's outer edge darkens.
+                let edge = (arc && d.abs() > 0.01).then(|| {
+                    let dark = Hsla { h: 0., s: 0., l: 0., a: ARC_EDGE * d.abs().min(1.) };
+                    let clear = Hsla { a: 0., ..dark };
+                    let angle = if d > 0. { 90. } else { 270. };
+                    div().absolute().inset_0().bg(linear_gradient(angle, linear_color_stop(clear, 0.15), linear_color_stop(dark, 1.)))
+                });
                 let face = div()
                     .relative()
                     .size_full()
@@ -608,7 +759,7 @@ impl CollectionView {
                     .bg(kit::ink(0.08))
                     .shadow(kit::shadow(0.4 + 0.2 * near, 10. + 12. * near, 24. + 24. * near))
                     .child(match src {
-                        Some(s) => img(s).size_full().object_fit(ObjectFit::Cover).grayscale(grey).into_any_element(),
+                        Some(s) => img(s).size_full().object_fit(fit).grayscale(grey).into_any_element(),
                         None => div()
                             .size_full()
                             .flex()
@@ -624,7 +775,48 @@ impl CollectionView {
                         crate::collection::category_badges::overlay(*style, list, tile::category_area(cw, k * p.scale, dpr), false)
                     }))
                     .children(copies.map(|c| tile::copies_corner_at(c, k * p.scale)))
-                    .when(p.shade > 0.005, |f| f.child(div().absolute().inset_0().bg(kit::dim(p.shade))));
+                    .children(edge)
+                    // A case darkens as a whole, below.
+                    .when(p.shade > 0.005 && !case, |f| f.child(div().absolute().inset_0().bg(kit::dim(p.shade))));
+                // In its case: the art inside a frame of the focus colour, the
+                // store's name on the strip along its top.
+                let face = match store {
+                    Some(name) => {
+                        let (strip, frame) = (h * CASE_STRIP, (h * CASE_FRAME).max(1.5));
+                        // The strip in the focus colour, the frame below it deeper.
+                        let deep = Hsla { l: accent.l * 0.7, ..accent };
+                        let label = (w > 70. * k).then(|| {
+                            div()
+                                .absolute()
+                                .top_0()
+                                .left(px(frame * 2.))
+                                .right(px(frame * 2.))
+                                .h(px(strip))
+                                .flex()
+                                .items_center()
+                                .overflow_hidden()
+                                .text_size(px((strip * 0.56).max(6.)))
+                                .font_weight(theme::W_BOLD)
+                                .text_color(Hsla { h: 0., s: 0., l: 1., a: 0.94 })
+                                .child(div().truncate().child(name))
+                        });
+                        div()
+                            .relative()
+                            .size_full()
+                            .pt(px(strip))
+                            .px(px(frame))
+                            .pb(px(frame))
+                            .rounded(px(radius.max(3. * k)))
+                            .bg(linear_gradient(180., linear_color_stop(accent, CASE_STRIP), linear_color_stop(deep, CASE_STRIP + 0.08)))
+                            .shadow(kit::shadow(0.4 + 0.2 * near, 10. + 12. * near, 24. + 24. * near))
+                            .children(label)
+                            .child(face.rounded(px(2. * k)).shadow(Vec::new()))
+                            .when(p.shade > 0.005, |f| {
+                                f.child(div().absolute().inset_0().rounded(px(radius.max(3. * k))).bg(kit::dim(p.shade)))
+                            })
+                    }
+                    None => face,
+                };
                 // A thin ring a little way out from the cover.
                 let gap = 6. * k;
                 let ring_colour: Hsla = theme::console_focus().into();
@@ -636,15 +828,19 @@ impl CollectionView {
                     .h(px(h))
                     .opacity(p.opacity * fan_k)
                     .when_some(floor, |el, f| {
+                        // The arc's floor is glossy: the reflection right under
+                        // the cover, stronger.
+                        let (gap, strength) = if arc { (3. * k, ARC_FLOOR) } else { (8. * k, FLOOR) };
                         el.child(
                             img(f)
                                 .absolute()
                                 .left_0()
-                                .top(px(h + 8. * k))
+                                .top(px(h + gap))
                                 .w(px(w))
                                 .h(px(h * REFLECTION_PART))
+                                .object_fit(ObjectFit::Fill)
                                 .rounded(px(radius))
-                                .opacity(FLOOR * (1. - p.shade)),
+                                .opacity(strength * (1. - p.shade)),
                         )
                     })
                     .child(face)
@@ -671,7 +867,19 @@ impl CollectionView {
         }
 
         let g = self.lib.as_ref().and_then(|l| l.get(&focused)).cloned();
-        let info = g.map(|g| {
+        // The arc: a title plate instead of the caption.
+        let plate = g.as_ref().filter(|_| arc).map(|g| {
+            let id = SharedString::from(format!("cr-plate-{tab}-{}", g.key));
+            div().flex_none().pt(u(PLATE_GAP)).flex().justify_center().child(title_plate(
+                id,
+                g.title.clone(),
+                index,
+                n,
+                from,
+                (cw * 1.8).clamp(300., 680.),
+            ))
+        });
+        let info = g.filter(|_| !arc).map(|g| {
             let logo = theme.hero.title == HeroTitle::Logo;
             let name = if logo {
                 self.console_name(&g, HeroSize { title: 32., logo: (420., LOGO_H), max_w: 880., overview: 0 }, window)
@@ -714,13 +922,28 @@ impl CollectionView {
                 .children(facts)
                 .child(row(PLACE_H).child(place))
         });
-        div()
-            .flex()
-            .flex_col()
-            .size_full()
-            .children(pills)
-            .child(div().flex_1().min_h_0().flex().flex_col().justify_center().pb(u(INFO_PAD)).child(stage).children(info))
-            .into_any_element()
+        let body = div().flex_1().min_h_0().flex().flex_col().justify_center().pb(u(INFO_PAD)).child(stage).children(info).children(plate);
+        if arc {
+            // The glossy dark floor the covers stand on (from a little above
+            // their bottoms).
+            let clear = Hsla { h: 0., s: 0., l: 0., a: 0. };
+            let floor = div().absolute().bottom_0().left_0().right_0().h(relative(0.5)).bg(linear_gradient(
+                180.,
+                linear_color_stop(clear, 0.),
+                linear_color_stop(Hsla { a: 0.55, ..clear }, 0.7),
+            ));
+            // The pills, while they have the focus, over the top of the arc.
+            return div()
+                .relative()
+                .size_full()
+                .flex()
+                .flex_col()
+                .child(floor)
+                .child(body)
+                .children(pills.map(|p| div().absolute().top_0().left_0().right_0().child(p)))
+                .into_any_element();
+        }
+        div().flex().flex_col().size_full().children(pills).child(body).into_any_element()
     }
 
     pub(super) fn carousel_pad(&mut self, tab: usize, spec: &TabSpec, pad: Pad, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -881,7 +1104,8 @@ mod tests {
 
     #[test]
     fn poses_shrink_fade_and_mirror() {
-        assert_eq!(pose(0.), Pose { scale: 1., offset: 0., opacity: 1., shade: 0. });
+        let pose = |d: f32| pose(d, CarouselStyle::Flat);
+        assert_eq!(pose(0.), Pose { scale: 1., width: 1., offset: 0., opacity: 1., shade: 0. });
         let (p1, p2) = (pose(1.), pose(2.));
         assert!(p2.scale < p1.scale && p2.opacity < p1.opacity && p2.offset > p1.offset && p2.shade > p1.shade);
         assert_eq!(pose(-2.), Pose { offset: -p2.offset, ..p2 });
@@ -892,13 +1116,55 @@ mod tests {
 
     #[test]
     fn covers_keep_their_gap_while_they_turn() {
+        let pose = |d: f32| pose(d, CarouselStyle::Flat);
         // Two neighbours anywhere along the way: the same gap between them.
         for step in 0..40 {
             let d = step as f32 / 10.;
             let (a, b) = (pose(d), pose(d + 1.));
             let gap = (b.offset - b.scale / 2.) - (a.offset + a.scale / 2.);
             assert!((gap - GAP).abs() < 1e-4, "{d}: {gap}");
+            assert_eq!(a.width, a.scale, "the flat row keeps the covers' shape");
         }
+    }
+
+    /// The arc: the focused cover at full size; the others side by side
+    /// towards both edges, each tucked a hair under its nearer neighbour,
+    /// shorter, narrower still (turned) and a little darker than the one
+    /// before, the same on both sides; their tops nearly level, their
+    /// bottoms climbing.
+    #[test]
+    fn arc_covers_stand_side_by_side_shrink_and_mirror() {
+        let pose = |d: f32| pose(d, CarouselStyle::Arc);
+        assert_eq!(pose(0.), Pose { scale: 1., width: 1., offset: 0., opacity: 1., shade: 0. });
+        for step in 0..((ARC_REACH as i32 - 1) * 10) {
+            let d = step as f32 / 10.;
+            let (a, b) = (pose(d), pose(d + 1.));
+            let (a_right, b_left, b_right) = (a.offset + a.width / 2., b.offset - b.width / 2., b.offset + b.width / 2.);
+            assert!(b_left < a_right && a_right - b_left < 0.02, "{d}: right beside it, tucked a hair ({b_left} vs {a_right})");
+            assert!(b_right > a_right, "{d}: and beyond it");
+            assert!(b.scale < a.scale && b.width < a.width && b.offset > a.offset && b.shade > a.shade, "{d}");
+            assert!(b.width <= b.scale + 1e-6, "{d}: turned, so narrower than its height says");
+            assert!(b.opacity <= a.opacity, "{d}");
+            let m = pose(-(d + 1.));
+            assert_eq!(m, Pose { offset: -b.offset, ..b }, "{d}: mirrored");
+        }
+        // Past the end: out of sight, and no further.
+        assert_eq!(pose(ARC_REACH as f32).opacity, 0.);
+        assert_eq!(pose(ARC_REACH as f32 + 3.), pose(ARC_REACH as f32));
+        // The row reaches the edges: the last visible cover ends past 2.5
+        // widths of the middle one (the middle one is at most 0.19 of the
+        // window, so 2.5 of them is past its edge).
+        let last = pose(ARC_REACH as f32 - 1.);
+        assert!(last.offset + last.width / 2. > 2.5 && ARC_MAX_W * 2.5 > 0.47);
+        // The bottoms climb while the tops barely move.
+        let (top, bottom) = (|d: f32| (1. - pose(d).scale) * ARC_ANCHOR, |d: f32| (1. - pose(d).scale) * ARC_ANCHOR + pose(d).scale);
+        for d in 0..ARC_REACH {
+            assert!(bottom(d as f32 + 1.) < bottom(d as f32), "{d}");
+            assert!(top(d as f32 + 1.) - top(0.) < 0.2, "{d}");
+        }
+        // The flat row is not changed by the arc.
+        assert_eq!(reach_and_anchor(CarouselStyle::Flat), (REACH, ANCHOR));
+        assert_eq!(reach_and_anchor(CarouselStyle::Arc), (ARC_REACH, ARC_ANCHOR));
     }
 
     #[test]

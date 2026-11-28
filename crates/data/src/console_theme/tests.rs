@@ -474,3 +474,35 @@ fn prefs_that_start_from_the_defaults_keep_an_old_value_picked_again() {
     p.save(&paths).unwrap();
     assert_eq!(ConsolePrefs::load(&paths).theme.game_page, GamePage::Sheet);
 }
+
+#[test]
+fn the_arc_look_options_read_write_and_default_off() {
+    // Off in a theme that does not name them (every theme before them).
+    let t = ConsoleTheme::from_json(&json!({ "format": 1 }).to_string()).unwrap();
+    assert_eq!(t.layouts.carousel_style, CarouselStyle::Flat);
+    assert_eq!(t.controls.hint_style, HintStyle::Bar);
+    assert!(!t.controls.colour_glyphs && !t.background.silhouette);
+    let text = json!({
+        "format": 1,
+        "layouts": { "carouselStyle": "arc" },
+        "controls": { "hintStyle": "panel", "colourGlyphs": true },
+        "interface": { "tabBar": "heading" },
+        "background": { "silhouette": true },
+    })
+    .to_string();
+    let t = ConsoleTheme::from_json(&text).unwrap();
+    assert_eq!(t.layouts.carousel_style, CarouselStyle::Arc);
+    assert_eq!(t.controls.hint_style, HintStyle::Panel);
+    assert_eq!(t.interface.tab_bar, TabBar::Heading);
+    assert!(t.controls.colour_glyphs && t.background.silhouette);
+    let back: Value = serde_json::from_str(&t.to_json().unwrap()).unwrap();
+    assert_eq!(back["layouts"]["carouselStyle"], "arc");
+    assert_eq!(back["controls"]["hintStyle"], "panel");
+    assert_eq!(back["controls"]["colourGlyphs"], true);
+    assert_eq!(back["interface"]["tabBar"], "heading");
+    assert_eq!(back["background"]["silhouette"], true);
+    // An unknown value reads as the default.
+    let text = json!({ "format": 1, "layouts": { "carouselStyle": "spiral" }, "controls": { "hintStyle": "cloud" } }).to_string();
+    let t = ConsoleTheme::from_json(&text).unwrap();
+    assert_eq!((t.layouts.carousel_style, t.controls.hint_style), (CarouselStyle::Flat, HintStyle::Bar));
+}
