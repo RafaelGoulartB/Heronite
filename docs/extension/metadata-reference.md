@@ -1,7 +1,7 @@
-# Writing a metadata extension
+# Metadata extensions: the reference
 
 > New to extensions? Start with the shorter guide,
-> [Making a metadata source](extension/metadata.md). This page is the full
+> [Making a metadata source](metadata.md). This page is the full
 > reference: every rule and limit.
 
 An extension adds a metadata source to Heronite: a site or a database that
@@ -28,8 +28,9 @@ folder at the top. Everything the app shows about an extension comes from
 the manifest; no script runs to draw a screen.
 
 Installed metadata extensions live under `extensions/metadata/` in the
-data folder, because other kinds of add-ons may come later, each in a
-folder of its own.
+data folder; the other kinds of add-on have folders of their own there
+(`extensions/themes/` for desktop themes, `extensions/console-themes/` for
+console themes).
 
 No add-on lives in this repository. Each lives in its author's
 repository, and Heronite's list,
@@ -606,9 +607,12 @@ a file was checked by nobody.
   SHA-256 in lowercase hex, and the size in bytes (64 KB and 512 KB at
   most). Alternatively, decentralized extensions hosted in the author's
   own repository can use `package` (`{ "url", "sha256", "size" }` pointing
-  to a zip release asset up to 2 MB) together with optional `repo` and
-  `license` metadata fields; the app verifies the zip's SHA-256 before
-  unpacking and installing it. Both formats are supported side by side.
+  to a zip release asset up to 2 MB); the app verifies the zip's SHA-256
+  before unpacking and installing it. Both formats are supported side by
+  side.
+- `repo` (an `https` address: where the extension's code is) and `license`
+  are optional with either. The Heronite list always gives `repo`: the
+  extension's folder at the pinned commit, which the gallery links to.
 - The list is read strictly: every address must be `https`, ids must be
   valid and not a built-in source's, an id appears once, at most 500
   entries and 1 MB. One wrong entry refuses the whole list, with what is

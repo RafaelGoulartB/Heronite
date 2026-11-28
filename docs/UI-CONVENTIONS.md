@@ -152,7 +152,7 @@ what the Cover aspect asks for and the Cover shapes card counts it) and "Review 
   arrive" it has the same Cover shapes: a header, a switch per family (its aspects and who draws it in the description,
   locked while in use), the automatic download and a row per "Download <family> covers". The Settings search
   finds the sources, their options, "Get more sources" and "Order for one field (advanced)" and opens the row that holds them.
-  **Extensions** (sources the community writes, `docs/EXTENSIONS.md`; `extension.rs`, `more.rs`) are rows among the
+  **Extensions** (sources the community writes, `docs/extension/metadata-reference.md`; `extension.rs`, `more.rs`) are rows among the
   others, in the card of their kind, drawn from the same descriptor. After its name a row has a small grey pill,
   "Extension · 1.2.0" ("Extension" when the version is not known); a details extension has the drag handle and takes part
   in the order like a built-in one, and its fields feed the merge. Its open row adds, under "Fills": who made it ("Made by

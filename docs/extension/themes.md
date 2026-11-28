@@ -308,7 +308,9 @@ The whole package can be 16 MB at most.
   repository holds several themes, give the address of the theme's folder
   (`…/tree/main/my-theme`). Only the theme's files are taken.
 - **Your own list**: publish an `index.json` in Heronite's format (the
-  [full reference](../EXTENSIONS.md)) and serve it over https; users add
+  [heronite-addons](https://github.com/RafaelGoulartB/heronite-addons)
+  scripts build one from entries: `scripts/addons.py build`) and serve it
+  over https; users add
   its address with **Themes → Get more themes → Lists…**.
 - **The Heronite list**: keep your theme in your own repository, commit its
   package (`theme pack`) or attach it to a release, and open a pull request

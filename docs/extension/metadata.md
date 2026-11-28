@@ -211,4 +211,4 @@ Heronite's own sources are working examples:
 [`wikipedia`](https://github.com/RafaelGoulartB/heronite-addons-official/tree/main/metadata/wikipedia) (simple) and
 [`vndb`](https://github.com/RafaelGoulartB/heronite-addons-official/tree/main/metadata/vndb) (settings, fallback, adult
 pictures). Every rule and limit is in the
-[full reference](../EXTENSIONS.md).
+[full reference](metadata-reference.md).
