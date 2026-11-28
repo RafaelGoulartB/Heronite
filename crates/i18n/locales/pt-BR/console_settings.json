@@ -235,5 +235,8 @@
   "South (Xbox A, PlayStation ✕)": "Baixo (A do Xbox, ✕ do PlayStation)",
   "Everywhere: console mode, the overlay and Settings.": "Em todo lugar: modo console, overlay e Configurações.",
   "On an arc": "Em arco",
-  "Covers across the screen on an arc, turned towards the focused one, its name on a plate under it.": "Capas pela tela toda em arco, viradas para a capa em foco, com o nome dela numa placa embaixo."
+  "Covers across the screen on an arc, turned towards the focused one, its name on a plate under it.": "Capas pela tela toda em arco, viradas para a capa em foco, com o nome dela numa placa embaixo.",
+  "Grid: panel picture": "Grade: imagem do painel",
+  "Wide cover falls back to the background when a game has none.": "A capa panorâmica usa o fundo quando o jogo não tiver uma.",
+  "Wide cover": "Capa panorâmica"
 }

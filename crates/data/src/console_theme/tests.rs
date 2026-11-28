@@ -506,3 +506,18 @@ fn the_arc_look_options_read_write_and_default_off() {
     let t = ConsoleTheme::from_json(&text).unwrap();
     assert_eq!((t.layouts.carousel_style, t.controls.hint_style), (CarouselStyle::Flat, HintStyle::Bar));
 }
+
+#[test]
+fn grid_panel_art_defaults_to_background_and_round_trips() {
+    let t = ConsoleTheme::from_json(&json!({ "format": 1 }).to_string()).unwrap();
+    assert_eq!(t.layouts.grid_panel_art, GridPanelArt::Background);
+
+    let text = json!({ "format": 1, "layouts": { "gridPanel": "right", "gridPanelArt": "wide" } }).to_string();
+    let t = ConsoleTheme::from_json(&text).unwrap();
+    assert_eq!((t.layouts.grid_panel, t.layouts.grid_panel_art), (GridPanel::Right, GridPanelArt::Wide));
+    let back: Value = serde_json::from_str(&t.to_json().unwrap()).unwrap();
+    assert_eq!(back["layouts"]["gridPanelArt"], "wide");
+
+    let odd = ConsoleTheme::from_json(&json!({ "format": 1, "layouts": { "gridPanelArt": "tall" } }).to_string()).unwrap();
+    assert_eq!(odd.layouts.grid_panel_art, GridPanelArt::Background);
+}

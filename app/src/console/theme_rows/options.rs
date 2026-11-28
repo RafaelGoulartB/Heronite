@@ -364,6 +364,16 @@ pub(super) static OPTS: &[Opt] = &[
         grid_panel_name,
         theme.layouts.grid_panel
     ),
+    sel!(
+        "layouts.grid_panel_art",
+        Layouts,
+        n_!("Grid: panel picture"),
+        n_!("Wide cover falls back to the background when a game has none."),
+        &[Layout::Grid],
+        GridPanelArt,
+        grid_panel_art_name,
+        theme.layouts.grid_panel_art
+    ),
     tgl!(
         "layouts.jump_letters",
         Layouts,

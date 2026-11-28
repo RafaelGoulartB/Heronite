@@ -166,6 +166,7 @@ pub struct LibraryOffer {
     pub lib: Arc<Library>,
     pub chains: HashMap<SharedString, Vec<ImageRef>>,
     pub stages: HashMap<SharedString, Vec<ImageRef>>,
+    pub wide: HashMap<SharedString, Vec<ImageRef>>,
 }
 
 /// Called by the Collection right before it shows the Settings page.
@@ -256,7 +257,7 @@ impl SettingsPage {
         };
         let mut storage = storage::State::new(&ctx);
         if let Some(l) = library {
-            storage.set_library(l.lib, l.chains, l.stages);
+            storage.set_library(l.lib, l.chains, l.stages, l.wide);
         }
         let appearance = appearance::State::new(&ctx, &settings, chain, window, cx);
         let screenshots = screenshots::State::new(&ctx, &settings, window, cx);
@@ -402,7 +403,7 @@ impl SettingsPage {
             let offer = cx.remove_global::<Offer>();
             self.appearance.set_chain(offer.chain);
             if let Some(l) = offer.library {
-                self.storage.set_library(l.lib, l.chains, l.stages);
+                self.storage.set_library(l.lib, l.chains, l.stages, l.wide);
                 console_mode::library_changed(self);
             }
         }
@@ -440,7 +441,7 @@ impl SettingsPage {
     /// The Collection reloaded its library while the page is on screen (a
     /// game was uninstalled from Storage): Storage looks again.
     pub fn set_library(&mut self, offer: LibraryOffer, cx: &mut Context<Self>) {
-        let changed = self.storage.set_library(offer.lib, offer.chains, offer.stages);
+        let changed = self.storage.set_library(offer.lib, offer.chains, offer.stages, offer.wide);
         console_mode::library_changed(self);
         if changed {
             metadata::library_changed(self, cx);

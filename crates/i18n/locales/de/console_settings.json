@@ -235,5 +235,8 @@
   "South (Xbox A, PlayStation ✕)": "Unten (Xbox A, PlayStation ✕)",
   "Everywhere: console mode, the overlay and Settings.": "Überall: Konsolenmodus, Overlay und Einstellungen.",
   "On an arc": "Im Bogen",
-  "Covers across the screen on an arc, turned towards the focused one, its name on a plate under it.": "Cover über den ganzen Bildschirm im Bogen, zum fokussierten gedreht, sein Name auf einem Schild darunter."
+  "Covers across the screen on an arc, turned towards the focused one, its name on a plate under it.": "Cover über den ganzen Bildschirm im Bogen, zum fokussierten gedreht, sein Name auf einem Schild darunter.",
+  "Grid: panel picture": "Raster: Panelbild",
+  "Wide cover falls back to the background when a game has none.": "Breitbild-Cover fällt auf den Hintergrund zurück, wenn ein Spiel keines hat.",
+  "Wide cover": "Breitbild-Cover"
 }

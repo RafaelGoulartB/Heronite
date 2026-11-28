@@ -235,5 +235,8 @@
   "South (Xbox A, PlayStation ✕)": "Sud (A de Xbox, ✕ de PlayStation)",
   "Everywhere: console mode, the overlay and Settings.": "Partout : mode console, overlay et Paramètres.",
   "On an arc": "En arc",
-  "Covers across the screen on an arc, turned towards the focused one, its name on a plate under it.": "Des jaquettes sur tout l’écran en arc, tournées vers celle qui a le focus, son nom sur une plaque en dessous."
+  "Covers across the screen on an arc, turned towards the focused one, its name on a plate under it.": "Des jaquettes sur tout l’écran en arc, tournées vers celle qui a le focus, son nom sur une plaque en dessous.",
+  "Grid: panel picture": "Grille : image du panneau",
+  "Wide cover falls back to the background when a game has none.": "La jaquette large revient à l'arrière-plan quand un jeu n'en a pas.",
+  "Wide cover": "Jaquette large"
 }

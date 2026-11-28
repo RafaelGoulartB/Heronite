@@ -238,6 +238,12 @@ str_enum! {
     pub enum GridPanel { Title = "title", Right = "right" } default Title
 }
 str_enum! {
+    /// Which picture the Grid's right-hand panel shows: the game's background
+    /// (default), or its wide cover (falling back to the background, then the
+    /// tall cover).
+    pub enum GridPanelArt { Background = "background", Wide = "wide" } default Background
+}
+str_enum! {
     /// Spotlight's buttons: Play, status, favourite and more, or only a wide
     /// Play and more.
     pub enum SpotActions { Full = "full", Play = "play" } default Full
@@ -661,6 +667,9 @@ impl Default for LaunchOptions {
 #[serde(default, rename_all = "camelCase")]
 pub struct LayoutOptions {
     pub grid_panel: GridPanel,
+    /// Grid (`grid_panel == Right`): whether the side panel shows the game's
+    /// background or its wide cover.
+    pub grid_panel_art: GridPanelArt,
     /// Grid: LT / RT jump to the next / previous letter.
     pub jump_letters: bool,
     pub wheel_items: WheelItems,
@@ -682,6 +691,7 @@ impl Default for LayoutOptions {
     fn default() -> Self {
         Self {
             grid_panel: GridPanel::Title,
+            grid_panel_art: GridPanelArt::Background,
             jump_letters: false,
             wheel_items: WheelItems::Name,
             spotlight_cards: true,
