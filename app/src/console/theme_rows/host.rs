@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::*;
 use heronite_data::console_theme::{store, ConsolePrefs, ConsoleTheme};
-use heronite_data::paths::AppPaths;
+use heronite_data::paths::{AppPaths, DataPaths};
 use heronite_i18n::tr;
 
 use super::{activate, export_name, movable, removable, run, Arg, Command, Ctx, Data, Step, StoreOp};
@@ -63,6 +63,8 @@ impl ThemeState {
 
 pub trait Host: Sized + 'static {
     fn app(&self) -> AppPaths;
+    /// The data folder (installed console themes).
+    fn data(&self) -> DataPaths;
     /// `None` when the view is not showing the options any more (a job of
     /// the theme store may finish after it closed).
     fn theme_state(&mut self) -> Option<&mut ThemeState>;
@@ -98,14 +100,16 @@ pub trait Host: Sized + 'static {
     fn start_options_changed(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {}
 }
 
-/// Reads the saved themes off the UI thread.
+/// Reads the saved and the installed themes off the UI thread.
 pub fn load_saved<H: Host>(h: &mut H, cx: &mut Context<H>) {
-    let app = h.app();
+    let (app, data) = (h.app(), h.data());
     cx.spawn(async move |this, cx| {
-        let list = cx.background_spawn(async move { store::list(&app) }).await;
+        let (list, installed) =
+            cx.background_spawn(async move { (store::list(&app), heronite_themes::console::installed_looks(&data)) }).await;
         this.update(cx, |h, cx| {
             if let Some(st) = h.theme_state() {
                 st.data.saved = list;
+                st.data.installed = installed;
             }
             cx.notify();
         })
@@ -560,7 +564,7 @@ fn import_from<H: Host>(h: &mut H, path: PathBuf, cx: &mut Context<H>) {
         let res = cx.background_spawn(async move { store::import(&app, &path).map(|t| (t, store::list(&app))) }).await;
         this.update(cx, |h, cx| match res {
             // Unsaved changes on screen are never replaced: the theme waits in the list.
-            Ok((t, list)) if h.theme_state().is_some_and(|st| super::is_edited(&st.prefs, &st.data.saved)) => {
+            Ok((t, list)) if h.theme_state().is_some_and(|st| super::is_edited(&st.prefs, &st.data)) => {
                 if let Some(st) = h.theme_state() {
                     st.data.saved = list;
                     st.notice = Some((tr!("“{name}” is with your themes.", name = t.name), false));

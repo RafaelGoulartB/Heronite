@@ -197,22 +197,22 @@ fn apply(prefs: &mut ConsolePrefs, cmd: &Command, data: &Data) {
     let t = &mut prefs.theme;
     match (id, &cmd.arg) {
         ("theme.use", Arg::Value(Value::Choice { index, .. })) => {
-            let list = theme_list(&data.saved);
+            let list = theme_list(data);
             if let Some((tid, _)) = list.get(*index) {
-                if let Some(next) = presets::by_id(tid).or_else(|| data.saved.iter().find(|s| s.id == *tid).cloned()) {
+                if let Some(next) = find_theme(tid, data) {
                     prefs.theme = next;
                     prefs.based_on = tid.clone();
                 }
             }
         }
         ("theme.use", Arg::Pick(tid)) => {
-            if let Some(next) = presets::by_id(tid).or_else(|| data.saved.iter().find(|s| s.id == *tid).cloned()) {
+            if let Some(next) = find_theme(tid, data) {
                 prefs.theme = next;
                 prefs.based_on = tid.clone();
             }
         }
         ("theme.revert", Arg::Press) => {
-            if let Some(base) = base_theme(prefs, &data.saved) {
+            if let Some(base) = base_theme(prefs, data) {
                 prefs.theme = base;
             }
         }

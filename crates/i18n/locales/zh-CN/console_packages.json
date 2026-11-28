@@ -1,0 +1,20 @@
+{
+  "A console theme to install": "待安装的主机模式主题",
+  "An installed theme. Change it here, or make a copy of your own.": "已安装的主题。可以在这里修改，或复制一份自己的。",
+  "Console themes others made, to install.": "其他人制作的主机模式主题，可供安装。",
+  "From a file": "来自文件",
+  "Get more console themes": "获取更多主机模式主题",
+  "Installed ({n})": "已安装（{n}）",
+  "It is in use: console mode goes back to Heronite's own look.": "它正在使用中：主机模式会恢复为 Heronite 自带的外观。",
+  "It replaces version {installed}.": "它将替换 {installed} 版本。",
+  "Its console-theme.json has a mistake, so it cannot be used.": "它的 console-theme.json 有错误，因此无法使用。",
+  "Made one? How to share it here": "做好了？看看如何在这里分享",
+  "Reading the list…": "正在读取列表…",
+  "The theme is uninstalled.": "主题已卸载。",
+  "Themes others made for console mode. A theme only changes how console mode looks: nothing in it runs.": "其他人为主机模式制作的主题。主题只会改变主机模式的外观：其中的任何内容都不会运行。",
+  "There are no console themes in the list yet.": "列表中还没有主机模式主题。",
+  "This is not a console theme. Choose its .heronite-console-theme file, or the console-theme.json in its folder.": "这不是主机模式主题。请选择它的 .heronite-console-theme 文件，或其文件夹中的 console-theme.json。",
+  "Uninstall “{name}”?": "卸载“{name}”？",
+  "{error} The copy read before is shown.": "{error} 正在显示之前读取的副本。",
+  "“{name}” is installed.": "“{name}”已安装。"
+}

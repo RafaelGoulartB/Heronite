@@ -39,6 +39,10 @@ impl Host for CollectionView {
         self.app_paths.clone()
     }
 
+    fn data(&self) -> heronite_data::paths::DataPaths {
+        self.data_paths.clone()
+    }
+
     fn theme_state(&mut self) -> Option<&mut ThemeState> {
         self.console.customize.as_mut().map(|c| &mut c.state)
     }
@@ -116,11 +120,13 @@ const LABEL_GAP: f32 = 18.;
 const STRIP_ROOM: f32 = PANEL_W - 2. * (18. + 8.) - 2. * (30. + STRIP_GAP) - 2. * (MORE_W + STRIP_GAP);
 
 impl CollectionView {
-    /// Opens the panel: reads the saved themes (a few small files) and takes
-    /// the names the pickers offer from the loaded library.
+    /// Opens the panel: reads the saved and the installed themes (a few
+    /// small files each) and takes the names the pickers offer from the
+    /// loaded library.
     pub(super) fn open_console_customize(&mut self) {
         let mut state = ThemeState::new(&self.app_paths);
         state.data.saved = store::list(&self.app_paths);
+        state.data.installed = heronite_themes::console::installed_looks(&self.data_paths);
         if let Some(lib) = self.lib.as_ref() {
             let org = self.organize();
             state.data.facts = Facts::build(lib, &self.categories, &self.smart_groups, |g| org.platform(g));

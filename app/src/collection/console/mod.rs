@@ -248,10 +248,14 @@ impl CollectionView {
     fn enter_console(&mut self, go_fullscreen: bool, window: &mut Window, cx: &mut Context<Self>) {
         // The theme first: everything drawn from here on reads it.
         let mut prefs = console::themes::prefs(&self.app_paths);
-        // `HERONITE_DEBUG_CONSOLE_PRESET=<theme id>` / `HERONITE_DEBUG_CONSOLE_LAYOUT=<layout>`:
-        // start with that theme / every tab in that layout (not saved).
-        if let Some(t) = crate::env::value("HERONITE_DEBUG_CONSOLE_PRESET")
-            .and_then(|id| heronite_data::console_theme::store::find(&self.app_paths, &id))
+        // `HERONITE_DEBUG_CONSOLE_PRESET=<theme id>|package:<installed id>` /
+        // `HERONITE_DEBUG_CONSOLE_LAYOUT=<layout>`: start with that theme /
+        // every tab in that layout (not saved).
+        if let Some(t) =
+            crate::env::value("HERONITE_DEBUG_CONSOLE_PRESET").and_then(|id| match id.strip_prefix(crate::console::theme_rows::PACKAGE) {
+                Some(pkg) => heronite_themes::console::theme_of(&self.data_paths, pkg).ok(),
+                None => heronite_data::console_theme::store::find(&self.app_paths, &id),
+            })
         {
             prefs.theme = t;
         }

@@ -142,6 +142,14 @@ fn take_requested_section(cx: &mut App) -> Option<Section> {
     cx.has_global::<PendingSection>().then(|| cx.remove_global::<PendingSection>().0)
 }
 
+/// Makes the Settings page open on Console mode with the console theme
+/// package at `path` shown in its installer (a package dropped on the
+/// window); call before navigating to it.
+pub fn request_console_package(path: std::path::PathBuf, cx: &mut App) {
+    request_section(Section::ConsoleMode, cx);
+    console_mode::request_package(path, cx);
+}
+
 /// What the Collection hands over when it shows the page: the settings it
 /// already loaded (so the page does no file I/O to build its inputs), the
 /// stage artwork of the focused game (Appearance live preview), and the

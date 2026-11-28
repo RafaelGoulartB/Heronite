@@ -35,6 +35,7 @@ use heronite_data::console_theme::{
 use heronite_data::smart_groups::SmartGroups;
 use heronite_data::{CollectionGame, Library};
 use heronite_i18n::{n_, tr, trc};
+pub use heronite_themes::console::InstalledLook;
 
 use super::list::{Row, Value};
 use super::look::ACCENTS;
@@ -101,6 +102,27 @@ pub struct Data {
     pub facts: Facts,
     /// The user's saved themes.
     pub saved: Vec<ConsoleTheme>,
+    /// The themes installed as packages (`heronite_themes::console`), ready
+    /// to apply; picked as [`PACKAGE`]`<id>`.
+    pub installed: Vec<InstalledLook>,
+}
+
+/// The prefix of an installed theme's key in the pickers and in
+/// `based_on`: a package's id never clashes with a saved theme's.
+pub const PACKAGE: &str = "package:";
+
+/// The key the pickers and `based_on` use for `look`.
+pub fn package_key(look: &InstalledLook) -> String {
+    format!("{PACKAGE}{}", look.theme.id)
+}
+
+/// The theme of a key of [`theme_list`]: a preset's id, [`PACKAGE`]`<id>`
+/// for an installed one, or a saved theme's id.
+pub fn find_theme(key: &str, data: &Data) -> Option<ConsoleTheme> {
+    if let Some(id) = key.strip_prefix(PACKAGE) {
+        return data.installed.iter().find(|l| l.theme.id == id).map(|l| l.theme.clone());
+    }
+    presets::by_id(key).or_else(|| data.saved.iter().find(|t| t.id == key).cloned())
 }
 
 pub struct Ctx<'a> {
@@ -255,14 +277,15 @@ pub fn uses_shelves(theme: &ConsoleTheme) -> bool {
     SHELF_LAYOUTS.iter().any(|l| theme.uses(*l))
 }
 
-/// The theme in use differs from the preset or saved theme it started from.
-pub fn is_edited(prefs: &ConsolePrefs, saved: &[ConsoleTheme]) -> bool {
-    base_theme(prefs, saved).is_none_or(|b| b != prefs.theme)
+/// The theme in use differs from the theme it started from.
+pub fn is_edited(prefs: &ConsolePrefs, data: &Data) -> bool {
+    base_theme(prefs, data).is_none_or(|b| b != prefs.theme)
 }
 
-/// The preset or saved theme the prefs started from (`None` once it was deleted).
-pub fn base_theme(prefs: &ConsolePrefs, saved: &[ConsoleTheme]) -> Option<ConsoleTheme> {
-    presets::by_id(&prefs.based_on).or_else(|| saved.iter().find(|t| t.id == prefs.based_on).cloned())
+/// The preset, installed or saved theme the prefs started from (`None`
+/// once it was deleted or uninstalled).
+pub fn base_theme(prefs: &ConsolePrefs, data: &Data) -> Option<ConsoleTheme> {
+    find_theme(&prefs.based_on, data)
 }
 
 /// The saved theme the prefs are based on, when there is one.
@@ -270,26 +293,28 @@ pub fn based_on_saved<'a>(prefs: &ConsolePrefs, saved: &'a [ConsoleTheme]) -> Op
     saved.iter().find(|t| t.id == prefs.based_on)
 }
 
-/// Built-in themes, then the saved ones, as `(id, name)`.
-pub fn theme_list(saved: &[ConsoleTheme]) -> Vec<(String, String)> {
+/// Built-in themes, then the installed ones, then the saved ones, as
+/// `(key, name)` ([`find_theme`]).
+pub fn theme_list(data: &Data) -> Vec<(String, String)> {
     presets::all()
         .into_iter()
         .map(|t| (t.id.clone(), tr(&t.name).to_string()))
-        .chain(saved.iter().map(|t| (t.id.clone(), t.name.clone())))
+        .chain(data.installed.iter().map(|l| (package_key(l), l.theme.name.clone())))
+        .chain(data.saved.iter().map(|t| (t.id.clone(), t.name.clone())))
         .collect()
 }
 
 fn theme_rows(cx: &Ctx) -> Vec<Row> {
     let (p, saved) = (cx.prefs, &cx.data.saved);
-    let list = theme_list(saved);
-    let edited = is_edited(p, saved);
+    let list = theme_list(cx.data);
+    let edited = is_edited(p, cx.data);
     let current = list.iter().position(|(id, _)| *id == p.based_on).filter(|_| !edited);
     let mut names: Vec<SharedString> = list.iter().map(|(_, n)| SharedString::from(n.clone())).collect();
     if current.is_none() {
         names.push(tr!("Customised").into());
     }
     let index = current.unwrap_or(names.len() - 1);
-    let mut v = vec![Row::choice("theme.use", tr!("Theme"), names, index).desc(theme_note(p, saved, edited))];
+    let mut v = vec![Row::choice("theme.use", tr!("Theme"), names, index).desc(theme_note(p, cx.data, edited))];
     let own = based_on_saved(p, saved);
     if let Some(t) = own.filter(|_| edited) {
         v.push(Row::action("theme.save", tr!("Save changes to “{name}”", name = t.name)).icon(Icon::Save));
@@ -307,8 +332,8 @@ fn theme_rows(cx: &Ctx) -> Vec<Row> {
 }
 
 /// The line under the theme row: what it is, and whether it was changed.
-pub fn theme_note(p: &ConsolePrefs, saved: &[ConsoleTheme], edited: bool) -> String {
-    let base = base_theme(p, saved);
+pub fn theme_note(p: &ConsolePrefs, data: &Data, edited: bool) -> String {
+    let base = base_theme(p, data);
     let text = base.as_ref().map(|b| if b.description.is_empty() { String::new() } else { tr(&b.description).to_string() });
     match (edited, text) {
         (true, Some(t)) if !t.is_empty() => tr!("Changed from the theme it started from. {description}", description = t),

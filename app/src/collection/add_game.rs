@@ -33,6 +33,12 @@ impl CollectionView {
             self.open_themes(crate::services::themes::ThemesRequest::File(first.clone()), window, cx);
             return;
         }
+        // A console theme: Settings → Console mode shows it before it is installed.
+        if heronite_themes::console::is_console_package(first) {
+            crate::pages::settings::request_console_package(first.clone(), cx);
+            self.navigate(crate::pages::Page::Settings, window, cx);
+            return;
+        }
         if let Some(view) = self.open_add_game(window, cx) {
             view.update(cx, |d, cx| d.prefill_from_path(first, window, cx));
         }
