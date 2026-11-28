@@ -146,14 +146,33 @@ const FOLDERS: [&str; 4] = ["layouts", "icons", "images", "fonts"];
 /// The files of a theme's folder: hidden files (version control, editors)
 /// and `skip` (at the top) left out, no links, nothing a theme may not have.
 fn read_folder(dir: &Path, skip: &[&str]) -> Result<Vec<(String, Vec<u8>)>, ThemeError> {
+    read_folder_as(dir, skip, &FOLDERS, &cap)
+}
+
+/// [`read_folder`] for a package of another kind: the folders it may have
+/// and the largest each file may be (`None`: a file it may not have).
+pub(crate) fn read_folder_as(
+    dir: &Path,
+    skip: &[&str],
+    folders: &[&str],
+    cap: &dyn Fn(&str) -> Option<u64>,
+) -> Result<Vec<(String, Vec<u8>)>, ThemeError> {
     let mut files = Vec::new();
     let mut total = 0u64;
-    walk(dir, "", skip, &mut files, &mut total)?;
+    walk(dir, "", skip, folders, cap, &mut files, &mut total)?;
     files.sort_by(|a, b| a.0.cmp(&b.0));
     Ok(files)
 }
 
-fn walk(dir: &Path, prefix: &str, skip: &[&str], files: &mut Vec<(String, Vec<u8>)>, total: &mut u64) -> Result<(), ThemeError> {
+fn walk(
+    dir: &Path,
+    prefix: &str,
+    skip: &[&str],
+    folders: &[&str],
+    cap: &dyn Fn(&str) -> Option<u64>,
+    files: &mut Vec<(String, Vec<u8>)>,
+    total: &mut u64,
+) -> Result<(), ThemeError> {
     let not_package = |e: std::io::Error| ThemeError::NotAPackage(format!("{}: {e}", dir.display()));
     for entry in std::fs::read_dir(dir).map_err(not_package)? {
         let entry = entry.map_err(not_package)?;
@@ -170,10 +189,10 @@ fn walk(dir: &Path, prefix: &str, skip: &[&str], files: &mut Vec<(String, Vec<u8
             return Err(ThemeError::UnexpectedFile(format!("{rel} (a link)")));
         }
         if kind.is_dir() {
-            if !prefix.is_empty() || !FOLDERS.contains(&name.as_str()) {
-                return Err(ThemeError::UnexpectedFile(format!("{rel}/ (a theme's folders are {})", FOLDERS.join(", "))));
+            if !prefix.is_empty() || !folders.contains(&name.as_str()) {
+                return Err(ThemeError::UnexpectedFile(format!("{rel}/ (a theme's folders are {})", folders.join(", "))));
             }
-            walk(&entry.path(), &format!("{rel}/"), skip, files, total)?;
+            walk(&entry.path(), &format!("{rel}/"), skip, folders, cap, files, total)?;
             continue;
         }
         if !kind.is_file() {

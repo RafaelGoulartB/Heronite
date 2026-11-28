@@ -135,6 +135,12 @@ impl DataPaths {
     pub fn theme_extensions_dir(&self) -> PathBuf {
         self.j("extensions/themes")
     }
+    /// `extensions/console-themes/`: installed console mode themes, a folder
+    /// per theme id with its files, installed and replaced whole like the
+    /// desktop themes. Backed up with the settings.
+    pub fn console_theme_extensions_dir(&self) -> PathBuf {
+        self.j("extensions/console-themes")
+    }
     pub fn steam_details_dir(&self) -> PathBuf {
         self.j("local_library/steam-details")
     }
@@ -248,6 +254,11 @@ impl DataPaths {
     /// installing. A cache.
     pub fn theme_lists_cache_dir(&self) -> PathBuf {
         self.j("store_cache/extensions/themes")
+    }
+    /// `store_cache/extensions/console-themes/`: the last good copy of each
+    /// list of console themes, and their previews. A cache.
+    pub fn console_theme_lists_cache_dir(&self) -> PathBuf {
+        self.j("store_cache/extensions/console-themes")
     }
     /// `gog_store/<name>.json`.
     pub fn gog_store(&self, name: &str) -> PathBuf {

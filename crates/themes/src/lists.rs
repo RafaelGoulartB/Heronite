@@ -162,7 +162,7 @@ fn public_client() -> &'static Http {
     CLIENT.get_or_init(|| Http::default().public_only())
 }
 
-fn send(http: &Http, url: &str, max: u64, public: bool) -> Result<Response, ListError> {
+pub(crate) fn send(http: &Http, url: &str, max: u64, public: bool) -> Result<Response, ListError> {
     let (to, routed) = http.route(url);
     let client = if public && !routed { public_client() } else { http };
     client.get(to).header("User-Agent", APP_UA).max_bytes(max).timeout(TIMEOUT).no_redirects().send().map_err(|e| {
@@ -202,7 +202,7 @@ pub(crate) fn get_following(http: &Http, url: &str, max: u64) -> Result<Vec<u8>,
 
 /// Downloads `file` of a list (one byte over its size at most) and checks
 /// it is the file the list names.
-fn download(http: &Http, file: &IndexFile, name: &str) -> Result<Vec<u8>, ThemeError> {
+pub(crate) fn download(http: &Http, file: &IndexFile, name: &str) -> Result<Vec<u8>, ThemeError> {
     let bytes = match get_following(http, &file.url, file.size + 1) {
         Ok(b) => b,
         Err(ListError::TooLarge) => return Err(ThemeError::Checksum(name.to_owned())),
@@ -258,7 +258,7 @@ fn local_copy(url: &str, builtin: bool, path: &Path) -> ThemeListCopy {
 
 /// The last part of `url`'s path when it is a plain file name (letters,
 /// digits, `._-+`, not hidden, one a system can hold).
-fn file_name_of(url: &str) -> Option<String> {
+pub(crate) fn file_name_of(url: &str) -> Option<String> {
     let last = url::Url::parse(url).ok()?.path_segments()?.next_back()?.to_owned();
     let plain = (1..=128).contains(&last.len())
         && !last.starts_with('.')
@@ -269,14 +269,14 @@ fn file_name_of(url: &str) -> Option<String> {
 
 /// The folder of a list on this computer, links resolved: nothing outside
 /// it is read for the list.
-fn list_root(index: &Path) -> Result<PathBuf, ThemeError> {
+pub(crate) fn list_root(index: &Path) -> Result<PathBuf, ThemeError> {
     let index = std::path::absolute(index).unwrap_or_else(|_| index.to_path_buf());
     index.parent().and_then(|p| p.canonicalize().ok()).ok_or_else(|| ThemeError::MissingFile(index.display().to_string()))
 }
 
 /// `rel` (`/`-separated plain names) under `root`, when it is a plain file
 /// inside it, links resolved.
-fn inside(root: &Path, rel: &str) -> Result<Option<PathBuf>, ThemeError> {
+pub(crate) fn inside(root: &Path, rel: &str) -> Result<Option<PathBuf>, ThemeError> {
     let path = rel.split('/').fold(root.to_path_buf(), |p, part| p.join(part));
     if !path.exists() {
         return Ok(None);
@@ -290,7 +290,7 @@ fn inside(root: &Path, rel: &str) -> Result<Option<PathBuf>, ThemeError> {
 
 /// Reads the plain file `real` (inside the list's folder) and checks it is
 /// `file` of the list.
-fn read_checked(real: &Path, file: &IndexFile, name: &str) -> Result<Vec<u8>, ThemeError> {
+pub(crate) fn read_checked(real: &Path, file: &IndexFile, name: &str) -> Result<Vec<u8>, ThemeError> {
     if !real.metadata()?.is_file() {
         return Err(ThemeError::UnexpectedFile(real.display().to_string()));
     }

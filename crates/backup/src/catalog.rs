@@ -149,9 +149,10 @@ pub fn classify_data(rel: &str) -> Class {
     if LOGINS.contains(&rel) {
         return Class::In(Part::Logins);
     }
-    // The desktop themes installed: what the appearance settings point to,
-    // so they go with them (their lists' copies are under `store_cache/`).
-    if under(rel, "extensions/themes") {
+    // The desktop and console themes installed: what the appearance and
+    // console settings point to, so they go with them (their lists' copies
+    // are under `store_cache/`).
+    if under(rel, "extensions/themes") || under(rel, "extensions/console-themes") {
         return Class::In(Part::Settings);
     }
     if under(rel, "local_library/art") || under(rel, "local_library/metadata-art") {
@@ -303,6 +304,8 @@ mod tests {
             ("extensions/themes", In(Part::Settings)),
             ("extensions/themes/nord/theme.toml", In(Part::Settings)),
             ("extensions/themes/nord/fonts/x.ttf", In(Part::Settings)),
+            ("extensions/console-themes/blade/console-theme.json", In(Part::Settings)),
+            ("store_cache/extensions/console-themes/previews/0123.webp", Out(Left::Caches)),
             ("extensions/metadata/vndb/source.js", In(Part::Collection)),
             ("store_cache/extensions/themes/0123456789abcdef.json", Out(Left::Caches)),
             ("store_cache/extensions/themes/downloads/nord-1-2/nord.zip", Out(Left::Caches)),

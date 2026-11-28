@@ -14,7 +14,9 @@
 //! - [`index`] and [`lists`]: lists of themes, kept offline, their updates
 //!   and installing an entry.
 //! - [`repo`]: a theme taken from a Git repository's address.
+//! - [`console`]: console mode's themes as packages, installed and listed.
 
+pub mod console;
 pub mod error;
 pub mod index;
 pub mod layout;
