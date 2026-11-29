@@ -6,8 +6,11 @@
   "Mods apply only when the game is started from Heronite. Their files are put into the game's folder while it runs and taken out when it ends; what the game writes there goes to the mods' overwrite folder.": "仅当从 Heronite 启动游戏时模组才会生效。游戏运行时，模组文件会被放入游戏目录，结束后再取出；游戏写入该目录的内容会进入模组的覆盖文件夹。",
   "Need Developer Mode or an administrator. Not used.": "需要开发者模式或管理员权限。未使用。",
   "Projected File System": "Projected File System",
+  "Some files could not be put back yet ({errors}). Heronite finishes putting the game folder back at its next start or before the game's next launch.": "部分文件暂时无法还原（{errors}）。Heronite 会在下次启动时或游戏下次启动前完成游戏目录的还原。",
   "Symbolic links": "符号链接",
   "The game folder {path} is not there (an unplugged drive?)": "游戏目录 {path} 不存在（驱动器被拔出了？）",
   "The mods of an earlier run could not be taken out of the game folder: {error}": "上次运行留下的模组无法从游戏目录中取出：{error}",
-  "While the game runs, the mods' files are in its folder: linked when they are on the same drive as the mods, copied otherwise. The game's own files a mod replaces are set aside and put back when it ends, or at the next start after a crash.": "游戏运行时，模组文件位于游戏目录中：与模组在同一驱动器上时使用链接，否则复制。被模组替换的游戏原文件会被暂存，并在游戏结束或崩溃后下次启动时还原。"
+  "While the game runs, the mods' files are in its folder: linked when they are on the same drive as the mods, copied otherwise. The game's own files a mod replaces are set aside and put back when it ends, or at the next start after a crash.": "游戏运行时，模组文件位于游戏目录中：与模组在同一驱动器上时使用链接，否则复制。被模组替换的游戏原文件会被暂存，并在游戏结束或崩溃后下次启动时还原。",
+  "{file} and {count} more files in the game folder are still open in another program, so the mods were left in place. Close that program; Heronite takes the mods out at its next start or before the game's next launch.": "游戏目录中的 {file} 及另外 {count} 个文件仍被其他程序打开，因此模组保留在原处。请关闭该程序；Heronite 会在下次启动时或游戏下次启动前取出模组。",
+  "{file} in the game folder is still open in another program, so the mods were left in place. Close that program; Heronite takes the mods out at its next start or before the game's next launch.": "游戏目录中的 {file} 仍被其他程序打开，因此模组保留在原处。请关闭该程序；Heronite 会在下次启动时或游戏下次启动前取出模组。"
 }
