@@ -76,6 +76,14 @@ impl DataPaths {
     pub fn launcher_imports(&self) -> PathBuf {
         self.j("local_library/launcher-imports.json")
     }
+    /// External origins of imported store installs (`install_origins`).
+    pub fn install_origins(&self) -> PathBuf {
+        self.j("local_library/install-origins.json")
+    }
+    /// Last seen mount points of installed games (`install_health::MountCache`).
+    pub fn install_mounts(&self) -> PathBuf {
+        self.j("local_library/install-mounts.json")
+    }
     /// The store clients' games synced into the Collection (`clients::ClientPrefs`).
     pub fn clients(&self) -> PathBuf {
         self.j("local_library/clients.json")
@@ -128,6 +136,18 @@ impl DataPaths {
     /// own beside `metadata/`.
     pub fn metadata_extensions_dir(&self) -> PathBuf {
         self.j("extensions/metadata")
+    }
+    /// `extensions/themes/`: installed desktop themes, a folder per theme id
+    /// with its files (`heronite-package` installs and replaces them whole).
+    /// Backed up with the settings.
+    pub fn theme_extensions_dir(&self) -> PathBuf {
+        self.j("extensions/themes")
+    }
+    /// `extensions/console-themes/`: installed console mode themes, a folder
+    /// per theme id with its files, installed and replaced whole like the
+    /// desktop themes. Backed up with the settings.
+    pub fn console_theme_extensions_dir(&self) -> PathBuf {
+        self.j("extensions/console-themes")
     }
     pub fn steam_details_dir(&self) -> PathBuf {
         self.j("local_library/steam-details")
@@ -221,6 +241,10 @@ impl DataPaths {
     pub fn wine_release_checks(&self) -> PathBuf {
         self.j("store/wine-release-checks.json")
     }
+    /// Custom GitHub Proton sources added in the Wine Manager.
+    pub fn wine_sources(&self) -> PathBuf {
+        self.j("store/wine-sources.json")
+    }
     /// `store_cache/<name>.json`.
     pub fn store_cache(&self, name: &str) -> PathBuf {
         self.j("store_cache").join(format!("{name}.json"))
@@ -236,6 +260,17 @@ impl DataPaths {
     /// entry while it is checked before installing. A cache.
     pub fn extension_lists_cache_dir(&self) -> PathBuf {
         self.j("store_cache/extensions/metadata")
+    }
+    /// `store_cache/extensions/themes/`: the last good copy of each list of
+    /// desktop themes, and a theme's package while it is checked before
+    /// installing. A cache.
+    pub fn theme_lists_cache_dir(&self) -> PathBuf {
+        self.j("store_cache/extensions/themes")
+    }
+    /// `store_cache/extensions/console-themes/`: the last good copy of each
+    /// list of console themes, and their previews. A cache.
+    pub fn console_theme_lists_cache_dir(&self) -> PathBuf {
+        self.j("store_cache/extensions/console-themes")
     }
     /// `gog_store/<name>.json`.
     pub fn gog_store(&self, name: &str) -> PathBuf {
@@ -416,6 +451,12 @@ impl AppPaths {
     pub fn appearance(&self) -> PathBuf {
         self.config.join("appearance.json")
     }
+    /// The desktop theme being switched to, written before it is applied
+    /// and removed once it is: found at start, the switch did not finish
+    /// (the app falls back to the built-in look). Never backed up.
+    pub fn theme_activating(&self) -> PathBuf {
+        self.config.join("theme-activating.json")
+    }
     /// The picture of Settings → Appearance → Background → "Your own
     /// picture", copied here so it survives the original moving.
     pub fn custom_background(&self) -> PathBuf {
@@ -510,8 +551,9 @@ pub fn percent_decode(s: &str) -> String {
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
-                out.push(v);
+            let hex = |b: u8| (b as char).to_digit(16);
+            if let (Some(hi), Some(lo)) = (hex(bytes[i + 1]), hex(bytes[i + 2])) {
+                out.push((hi * 16 + lo) as u8);
                 i += 3;
                 continue;
             }
@@ -539,5 +581,12 @@ mod tests {
         );
         assert!(p.resolve_localart("localart://art/../../etc/passwd", None).is_none());
         assert!(p.resolve_localart("localart://screenshots/a.png", None).is_none());
+    }
+
+    #[test]
+    fn percent_decode_handles_utf8_after_percent() {
+        assert_eq!(percent_decode("100%–done"), "100%–done");
+        assert_eq!(percent_decode("%aé%41"), "%aéA");
+        assert_eq!(percent_decode("%+a"), "%+a");
     }
 }

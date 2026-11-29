@@ -64,10 +64,11 @@ enum Confirm {
 pub struct State {
     ctx: Ctx,
     inv: Option<Inventory>,
-    /// The library the Collection loaded, with its art (covers, wide art).
+    /// The library the Collection loaded, with its art (covers, wide art, wide covers).
     lib: Option<Arc<Library>>,
     chains: HashMap<SharedString, Vec<ImageRef>>,
     stages: HashMap<SharedString, Vec<ImageRef>>,
+    wide: HashMap<SharedString, Vec<ImageRef>>,
     /// Made the first time the section is shown.
     covers: Option<Covers>,
     /// Bumped to stop the scan running.
@@ -96,6 +97,7 @@ impl State {
             lib: None,
             chains: HashMap::new(),
             stages: HashMap::new(),
+            wide: HashMap::new(),
             covers: None,
             generation: Arc::default(),
             loading: false,
@@ -117,9 +119,11 @@ impl State {
         lib: Arc<Library>,
         chains: HashMap<SharedString, Vec<ImageRef>>,
         stages: HashMap<SharedString, Vec<ImageRef>>,
+        wide: HashMap<SharedString, Vec<ImageRef>>,
     ) -> bool {
         self.chains = chains;
         self.stages = stages;
+        self.wide = wide;
         if self.lib.as_ref().is_some_and(|l| Arc::ptr_eq(l, &lib)) {
             return false;
         }
@@ -127,12 +131,17 @@ impl State {
         true
     }
 
-    /// The library the Collection handed over with its cover and wide-art
-    /// chains (by game key), for the other sections' pictures.
+    /// The library the Collection handed over with its cover, background and
+    /// wide-cover chains (by game key), for the other sections' pictures.
     pub(in crate::pages::settings) fn library_art(
         &self,
-    ) -> Option<(&Library, &HashMap<SharedString, Vec<ImageRef>>, &HashMap<SharedString, Vec<ImageRef>>)> {
-        self.lib.as_deref().map(|l| (l, &self.chains, &self.stages))
+    ) -> Option<(
+        &Library,
+        &HashMap<SharedString, Vec<ImageRef>>,
+        &HashMap<SharedString, Vec<ImageRef>>,
+        &HashMap<SharedString, Vec<ImageRef>>,
+    )> {
+        self.lib.as_deref().map(|l| (l, &self.chains, &self.stages, &self.wide))
     }
 
     /// The library the Collection handed over, for work off the UI thread.

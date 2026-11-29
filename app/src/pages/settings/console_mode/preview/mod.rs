@@ -20,7 +20,7 @@ mod tile;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::console_theme::{
-    parse_hex, BackgroundSource, ConsoleFont, ConsoleTheme, Corners, GamePage, Hints, Side, TabBar, TileShape, TileSize,
+    parse_hex, BackgroundSource, ConsoleFont, ConsoleTheme, Corners, GamePage, HintStyle, Hints, Side, TabBar, TileShape, TileSize,
 };
 use heronite_data::Library;
 use heronite_images::ImageRef;
@@ -46,6 +46,8 @@ pub(super) struct Sample {
     title: SharedString,
     cover: Vec<ImageRef>,
     art: Vec<ImageRef>,
+    /// Own wide cover (with `art` behind it); empty when the game has none.
+    wide: Vec<ImageRef>,
 }
 
 /// The games the pictures show: the ones played last that have a cover,
@@ -54,6 +56,7 @@ pub(super) fn samples(
     lib: &Library,
     chains: &HashMap<SharedString, Vec<ImageRef>>,
     stages: &HashMap<SharedString, Vec<ImageRef>>,
+    wide_covers: &HashMap<SharedString, Vec<ImageRef>>,
 ) -> Vec<Sample> {
     let mut games: Vec<_> = lib
         .games
@@ -63,7 +66,8 @@ pub(super) fn samples(
             let key = SharedString::from(g.key.clone());
             let cover = chains.get(&key).filter(|c| !c.is_empty())?.clone();
             let art = stages.get(&key).filter(|c| !c.is_empty()).cloned().unwrap_or_else(|| cover.clone());
-            Some((g.last_played.clone().unwrap_or_default(), Sample { key, title: g.title.clone().into(), cover, art }))
+            let wide = wide_covers.get(&key).filter(|c| !c.is_empty()).map(|w| w.iter().chain(&art).cloned().collect()).unwrap_or_default();
+            Some((g.last_played.clone().unwrap_or_default(), Sample { key, title: g.title.clone().into(), cover, art, wide }))
         })
         .collect();
     // ISO dates: the latest sorts last.
@@ -164,6 +168,14 @@ fn round_sides<E: Styled>(e: E, top: bool, bottom: bool, r: Pixels) -> E {
     } else {
         e
     }
+}
+
+/// Which picture of a sample game a preview box draws.
+#[derive(Clone, Copy)]
+enum SampleArt {
+    Cover,
+    Background,
+    WideCover,
 }
 
 /// The theme's values, worked out once per picture.
@@ -368,8 +380,12 @@ impl<'a, 'b> Pic<'a, 'b> {
         (up(w), up(h))
     }
 
-    /// The cover (portrait, square) or wide art (landscape) of game `i`.
+    /// The cover (portrait, square) or background art of game `i`.
     fn image(&mut self, i: usize, wide: bool, w: f32, h: f32) -> Option<ImageSource> {
+        self.image_with(i, if wide { SampleArt::Background } else { SampleArt::Cover }, w, h)
+    }
+
+    fn image_with(&mut self, i: usize, kind: SampleArt, w: f32, h: f32) -> Option<ImageSource> {
         if self.n == 0 {
             return None;
         }
@@ -377,10 +393,11 @@ impl<'a, 'b> Pic<'a, 'b> {
         let scale = self.art.scale;
         let s = &self.art.samples[i % self.n];
         let covers = self.art.covers.as_mut()?;
-        if wide {
-            covers.get_art(&s.key, &s.art, tw, th, scale)
-        } else {
-            covers.get_chain(&s.key, &s.cover, tw, th, scale)
+        match kind {
+            SampleArt::Cover => covers.get_chain(&s.key, &s.cover, tw, th, scale),
+            SampleArt::Background => covers.get_art(&s.key, &s.art, tw, th, scale),
+            SampleArt::WideCover if !s.wide.is_empty() => covers.get_art(&format!("{}:w", s.key), &s.wide, tw, th, scale),
+            SampleArt::WideCover => covers.get_art(&s.key, &s.art, tw, th, scale),
         }
     }
 
@@ -389,10 +406,21 @@ impl<'a, 'b> Pic<'a, 'b> {
         self.picture_part(i, wide, w, h, r, (true, true), false)
     }
 
+    /// Game `i`'s wide cover (falling back to its background) in a `w` x `h`
+    /// box with corners `r`.
+    pub fn wide_cover_box(&mut self, i: usize, w: f32, h: f32, r: f32) -> Div {
+        let src = self.image_with(i, SampleArt::WideCover, w, h);
+        self.picture_frame(i, src, w, h, r, (true, true), false)
+    }
+
     /// [`Self::picture_box`] rounding only the top and/or the bottom corners
     /// (a strip joins the other side), in greys when `grey`.
     pub fn picture_part(&mut self, i: usize, wide: bool, w: f32, h: f32, r: f32, sides: (bool, bool), grey: bool) -> Div {
         let src = self.image(i, wide, w, h);
+        self.picture_frame(i, src, w, h, r, sides, grey)
+    }
+
+    fn picture_frame(&self, i: usize, src: Option<ImageSource>, w: f32, h: f32, r: f32, sides: (bool, bool), grey: bool) -> Div {
         let tint = rgb(TINTS[i % TINTS.len()]);
         let tint = if grey {
             let l = 0.3 * tint.r + 0.59 * tint.g + 0.11 * tint.b;
@@ -455,6 +483,29 @@ impl<'a, 'b> Pic<'a, 'b> {
         if bgd.dim > 0 {
             layer = layer.child(div().absolute().inset_0().rounded(r).bg(self.shade(f32::from(bgd.dim) / 100.)));
         }
+        // A huge, faint controller across the upper part, lit from above
+        // (`backdrop::silhouette`).
+        if bgd.silhouette {
+            let ink = |a: f32| -> Hsla {
+                if self.light {
+                    Rgba { a: a * 1.2, ..self.text }.into()
+                } else {
+                    theme::white_a(a)
+                }
+            };
+            let side = (w * 0.82).min(h * 1.45);
+            layer = layer
+                .child(div().absolute().top_0().left_0().right_0().h(relative(0.6)).bg(linear_gradient(
+                    180.,
+                    linear_color_stop(ink(0.07), 0.),
+                    linear_color_stop(ink(0.), 1.),
+                )))
+                .child(div().absolute().left(self.u((w - side) / 2.)).top(self.u(h * 0.34 - side / 2.)).child(crate::ui::icon(
+                    crate::icons::Icon::SportsEsports,
+                    self.u(side),
+                    ink(0.038),
+                )));
+        }
         layer
     }
 
@@ -500,7 +551,8 @@ impl<'a, 'b> Pic<'a, 'b> {
     /// Where the content must end (above the bottom bar or hint bar).
     pub fn bottom(&self) -> f32 {
         let bar = self.t.interface.tab_bar == TabBar::Bottom;
-        let hints = self.t.controls.hints == Hints::Always;
+        // The hint panel sits over the corner and takes no room.
+        let hints = self.t.controls.hints == Hints::Always && self.t.controls.hint_style == HintStyle::Bar;
         CANVAS_H
             - if bar {
                 40.

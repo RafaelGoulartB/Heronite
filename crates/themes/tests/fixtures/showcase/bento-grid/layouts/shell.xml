@@ -1,0 +1,33 @@
+<!-- Bento Grid: a flush, solid frame. A quiet header bar over the page colour,
+     a library column of 360 px (two covers, three when small) on the left,
+     or on the right with "Library column on the right", and the game page's
+     tile mosaic filling the rest. Hairlines in 8 % ink divide them. -->
+<col flex="1" bg="$page">
+  <panel bg="$page" px="18" py="6" border-bottom="1" border-color="$ink/8">
+    <widget id="header.bar" />
+  </panel>
+  <when expr="!option.library_right">
+    <split flex="1">
+      <panel width="360" min-w="320" max-w="420" bg="$panel" border-right="1" border-color="$ink/8">
+        <col flex="1" pt="6">
+          <widget id="library.panel" />
+        </col>
+      </panel>
+      <col flex="1" min-w="520" bg="$page">
+        <widget id="focus.panel" />
+      </col>
+    </split>
+  </when>
+  <when expr="option.library_right">
+    <split flex="1">
+      <col flex="1" min-w="520" bg="$page">
+        <widget id="focus.panel" />
+      </col>
+      <panel width="360" min-w="320" max-w="420" bg="$panel" border-left="1" border-color="$ink/8">
+        <col flex="1" pt="6">
+          <widget id="library.panel" />
+        </col>
+      </panel>
+    </split>
+  </when>
+</col>

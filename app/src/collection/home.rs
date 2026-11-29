@@ -113,7 +113,17 @@ impl CollectionView {
             path.exists().then(|| (format!("{id}{}", theme::custom_background_epoch()), vec![ImageRef::File(path)]))
         };
         match a.home_background {
+            // The active desktop theme's picture for the Home (its main one
+            // without); as Auto without either.
+            HomeBackground::Theme => match theme_home(true) {
+                Some(home) => Some(home),
+                None if a.background == BackgroundSource::Custom => file("custom", self.app_paths.custom_background()),
+                None => None,
+            },
             HomeBackground::Auto if a.background == BackgroundSource::Custom => file("custom", self.app_paths.custom_background()),
+            // The theme's own Home picture (its main one too when the
+            // background is the theme's).
+            HomeBackground::Auto if a.background != BackgroundSource::Solid => theme_home(a.background == BackgroundSource::Theme),
             HomeBackground::Auto | HomeBackground::Solid => None,
             HomeBackground::Custom => file("home", self.app_paths.home_background()),
             HomeBackground::RandomScreenshot if self.home.shot.is_some() => {
@@ -136,6 +146,16 @@ impl CollectionView {
             (None, h) => h == HomeBackground::Solid,
         }
     }
+}
+
+/// The active desktop theme's picture for the Home (`[background] home`),
+/// or with `or_main` its main one when it has none: an id for the texture
+/// cache and the file.
+fn theme_home(or_main: bool) -> Option<(String, Vec<ImageRef>)> {
+    let theme = theme::pack::active()?;
+    let bg = &theme.background;
+    let path = bg.home_path.clone().or_else(|| or_main.then(|| bg.image_path.clone()).flatten())?;
+    Some((format!("t:home:{}", theme.sha256), vec![ImageRef::File(path)]))
 }
 
 /// A random item of `items`, another one than `current` when there are two

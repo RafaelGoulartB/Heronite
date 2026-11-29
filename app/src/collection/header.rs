@@ -231,7 +231,8 @@ impl CollectionView {
         self.ui.active_filters() > 0 || self.ui.show_hidden
     }
 
-    pub(super) fn render_header(&mut self, list_w: f32, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    /// The View button and its menu (show / sort / group / filter).
+    fn view_dropdown(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let open = self.open_menu == Some(Menu::View);
         let view_btn =
             tool_button_base("btn-View", open).on_click(cx.listener(|this, _, window, cx| this.focus_view_search(window, cx))).child(icon(
@@ -245,7 +246,85 @@ impl CollectionView {
                     theme::tool_icon()
                 },
             ));
-        let view = self.hover_dropdown(Menu::View, view_btn, Align::Left, |this, cx| this.view_menu(cx), cx);
+        self.hover_dropdown(Menu::View, view_btn, Align::Left, |this, cx| this.view_menu(cx), cx)
+    }
+
+    /// The canvas that measures the lane of the quick toolbar (it notifies
+    /// only when the lane's width changes).
+    fn quick_lane_watch(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let measured = self.toolbar.width.clone();
+        let entity = cx.entity_id();
+        canvas(
+            move |bounds, _, cx| {
+                let width = f32::from(bounds.size.width).floor();
+                if measured.replace(Some(width)) != Some(width) {
+                    cx.notify(entity);
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full()
+    }
+
+    /// One piece of the header on its own, for a desktop theme's
+    /// `layouts/shell.xml` (`nav.menu_button`, `search.box`...), `w` px of
+    /// room. `None`: nothing to show now (no pill is up, no filter is set).
+    pub(super) fn header_widget(&mut self, id: &str, w: f32, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        Some(match id {
+            "nav.menu_button" => self.nav_dropdown(cx).into_any_element(),
+            "search.box" => div().flex().flex_none().w(px(w.clamp(180., 360.))).child(self.search_box(window, cx)).into_any_element(),
+            "view.filter_button" => self.view_dropdown(cx).into_any_element(),
+            "view.quick_toolbar" => {
+                let widths = self.quick_widths(window);
+                let shown = self.quick_fit(&widths, &self.chip_widths(window), 0.);
+                let quick = self.quick_toolbar(shown.controls, &widths, window, cx);
+                let pins = self.pinned_groups(shown.pins, &widths, window, cx);
+                div()
+                    .id("hdr-quick")
+                    .relative()
+                    .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .h(theme::HEADER_H)
+                    .items_center()
+                    .gap(px(super::toolbar::GAP))
+                    .overflow_hidden()
+                    .child(self.quick_lane_watch(cx))
+                    .children(quick)
+                    .children(pins)
+                    .into_any_element()
+            }
+            "view.filter_chips" => {
+                let widths = self.quick_widths(window);
+                let shown = self.quick_fit(&widths, &self.chip_widths(window), 0.);
+                let chips = self.filter_chips(shown, window, cx);
+                if chips.is_empty() {
+                    return None;
+                }
+                div().flex().flex_wrap().items_center().gap(px(6.)).min_w_0().children(chips).into_any_element()
+            }
+            "view.mode_switch" => self.view_mode_controls(window, cx).into_any_element(),
+            "status.pills" => {
+                let pills: Vec<AnyElement> =
+                    [self.ffmpeg_pill(cx), self.steam_pill(cx), self.update_pill(cx), self.downloads_pill(window, cx)]
+                        .into_iter()
+                        .flatten()
+                        .map(IntoElement::into_any_element)
+                        .chain(self.metadata_pill(window, cx).map(IntoElement::into_any_element))
+                        .collect();
+                if pills.is_empty() {
+                    return None;
+                }
+                div().flex().flex_none().items_center().gap(px(10.)).children(pills).into_any_element()
+            }
+            "window.controls" => window_controls::controls(window, cx)?.into_any_element(),
+            _ => return None,
+        })
+    }
+
+    pub(super) fn render_header(&mut self, list_w: f32, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let view = self.view_dropdown(cx);
         let view = self.view_button_group(view, cx);
         let (nav, search, onboarding) = (self.nav_dropdown(cx), self.search_box(window, cx), self.onboarding_button(cx));
         // Spans the list column (up to its border) so the search reads as
@@ -258,21 +337,9 @@ impl CollectionView {
         let chips = self.filter_chips(shown, window, cx);
         let quick = self.quick_toolbar(shown.controls, &widths, window, cx);
         let pins = self.pinned_groups(shown.pins, &widths, window, cx);
-        let measured = self.toolbar.width.clone();
-        let entity = cx.entity_id();
         // This flex lane has zero basis and min-width: its children cannot
         // change its allocation. Notify only when that allocation changes.
-        let watch = canvas(
-            move |bounds, _, cx| {
-                let width = f32::from(bounds.size.width).floor();
-                if measured.replace(Some(width)) != Some(width) {
-                    cx.notify(entity);
-                }
-            },
-            |_, _, _, _| {},
-        )
-        .absolute()
-        .size_full();
+        let watch = self.quick_lane_watch(cx);
 
         div()
             .relative()
@@ -441,6 +508,11 @@ impl CollectionView {
     /// The library and its art, for the Settings page's Storage section.
     pub(super) fn library_offer(&self) -> Option<crate::pages::settings::LibraryOffer> {
         let lib = self.lib.clone()?;
-        Some(crate::pages::settings::LibraryOffer { lib, chains: (*self.cover_chains).clone(), stages: self.stage_chains.clone() })
+        Some(crate::pages::settings::LibraryOffer {
+            lib,
+            chains: (*self.cover_chains).clone(),
+            stages: self.stage_chains.clone(),
+            wide: self.family_chains.wide.clone(),
+        })
     }
 }

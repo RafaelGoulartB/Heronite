@@ -41,7 +41,7 @@ const RADIUS: f32 = 26.;
 /// "Change pictures…"), the player's screenshots when there are some
 /// (`shots`), then "Full page".
 fn sheet_rows(all: Vec<Row>, shots: usize) -> Vec<Row> {
-    let mut rows: Vec<Row> = ["primary", "status", "favourite", "settings", "x:pictures", "achievements"]
+    let mut rows: Vec<Row> = ["primary", "copy-default", "status", "favourite", "settings", "x:pictures", "achievements"]
         .into_iter()
         .filter_map(|id| all.iter().find(|r| r.id.as_ref() == id).cloned())
         .collect();
@@ -180,7 +180,12 @@ impl CollectionView {
                     .child(div().text_size(u(13.5)).text_color(theme::text_muted()).child(Self::console_facts(&g)))
                     .children(self.console_status_badge(&g).map(|b| div().flex().child(b))),
             );
-        let body = div().flex().flex_col().size_full().child(head).child(div().flex_1().min_h_0().px(u(12.)).py(u(6.)).child(list));
+        let body = div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .child(head)
+            .child(div().flex().flex_col().flex_1().min_h_0().px(u(12.)).py(u(6.)).child(list.flex_1().min_h_0()));
         let sheet = floating_sheet("console-game-sheet-panel", body);
         // A screenshot opened from the sheet, over it.
         let viewer = self.shot_viewer().map(|v| div().absolute().inset_0().occlude().child(v));

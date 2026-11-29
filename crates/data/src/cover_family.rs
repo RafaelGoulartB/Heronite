@@ -19,7 +19,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::console_theme::{ConsolePrefs, ConsoleTheme, Layout, TileShape};
+use crate::console_theme::{ConsolePrefs, ConsoleTheme, GridPanel, GridPanelArt, Layout, TileShape};
 use crate::models::MetadataSettings;
 use crate::paths::{AppPaths, DataPaths};
 use crate::settings::CoverAspect;
@@ -108,11 +108,15 @@ impl TileShape {
 }
 
 /// The families a console theme draws: its tiles' shape, plus the tiles a
-/// layout draws in shapes of its own (Xbox: a wide tile and square ones).
+/// layout draws in shapes of its own (Xbox: a wide tile and square ones;
+/// Grid: a wide cover in its right-hand panel when chosen).
 pub fn console_families(theme: &ConsoleTheme) -> Vec<CoverFamily> {
     let mut out = vec![theme.tiles.shape.family()];
     if theme.uses(Layout::Xbox) {
         out.extend([CoverFamily::Wide, CoverFamily::Square, CoverFamily::Tall]);
+    }
+    if theme.uses(Layout::Grid) && theme.layouts.grid_panel == GridPanel::Right && theme.layouts.grid_panel_art == GridPanelArt::Wide {
+        out.push(CoverFamily::Wide);
     }
     out.sort();
     out.dedup();
@@ -287,6 +291,16 @@ mod tests {
         let f = CoverFamilies::compute(CoverAspect::Steam, &[], Some(&pulse));
         assert_eq!(f.in_use(), [Tall, Square]);
         assert_eq!(f.state(Square).used_by, [FamilyUser::Console { theme: pulse.name.clone() }]);
+        // Grid side panel with wide cover adds Wide only when a Grid tab shows the right panel.
+        let mut pulse_wide = pulse.clone();
+        pulse_wide.layouts.grid_panel_art = GridPanelArt::Wide;
+        assert_eq!(console_families(&pulse_wide), [Square, Wide]);
+        pulse_wide.layouts.grid_panel = GridPanel::Title;
+        assert_eq!(console_families(&pulse_wide), [Square]);
+        let mut no_grid = minimal.clone();
+        no_grid.layouts.grid_panel = GridPanel::Right;
+        no_grid.layouts.grid_panel_art = GridPanelArt::Wide;
+        assert_eq!(console_families(&no_grid), [Tall]);
         let living = presets::by_id("living-room").unwrap();
         assert_eq!(console_families(&living), [Tall, Square, Wide]);
         let f = CoverFamilies::compute(CoverAspect::Banner, &[Tall], None);

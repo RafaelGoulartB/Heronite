@@ -1,0 +1,149 @@
+# Making a console theme
+
+A console theme changes how console mode looks: its tabs and their layouts,
+the shelves, the covers, the background, the colours, the hints and the
+menu. It is one JSON file, `console-theme.json`, and optionally its own
+background picture. Nothing in it runs: Heronite only reads it.
+
+## Quick start
+
+You do not need to write the JSON by hand.
+
+1. Open **Settings → Console mode**, pick the theme closest to what you
+   want and press **All options**. Every change shows at once, in the
+   picture beside the options and on the TV.
+2. Press **New theme** to save it with a name, then **Export…** on its
+   card. That writes the whole theme as JSON.
+3. Make a folder named after your theme and turn the export into a
+   package:
+
+```text
+my-console-theme/
+  console-theme.json   required: the export, with the fields below
+  preview.webp         required: a picture of the theme, 960 × 540
+  images/              optional: its own background picture
+  README.md            optional
+  LICENSE              optional (or LICENSE.md, LICENSE.txt)
+```
+
+4. Check and pack it:
+
+```sh
+heronite-rs theme check my-console-theme   # lists anything wrong
+heronite-rs theme pack my-console-theme    # writes my-console-theme-1.0.0.heronite-console-theme
+```
+
+On Flatpak, write `flatpak run app.heronite.Heronite` in place of
+`heronite-rs`.
+
+Anyone can install that file: drop it on **Settings → Console mode** (or on
+the library), or choose it with **Import…** there. Heronite shows the theme,
+where it comes from and what it changes before anything is installed.
+
+[Dusk Shelves](https://github.com/RafaelGoulartB/heronite-addons-official/tree/main/themes/console/dusk-shelves)
+is a small complete example.
+
+## What the package adds to an export
+
+An export already holds the theme. A package needs these fields to be
+right:
+
+```json
+{
+  "format": 1,
+  "id": "my-console-theme",
+  "name": "My Console Theme",
+  "author": "Your name",
+  "version": "1.0.0",
+  "description": "What it looks like, in a sentence or two.",
+  "license": "MIT",
+  "homepage": "https://github.com/you/my-console-theme",
+  "tags": ["dark", "carousel"]
+}
+```
+
+- `id`: 2 to 40 lowercase letters, digits and dashes. Never change it: it
+  is how updates find the theme. It cannot be a built-in theme's id
+  (`classic`, `minimal`, `pulse`, `cinema`, `arcade`, `hub`,
+  `living-room`).
+- `name` up to 40 characters, `author` 64, `description` 300.
+- `version`: `1.0.0`, `1.0.1`, `1.1.0`... Raise it for every release.
+- `license` is required; `homepage` (https) and `tags` (up to 6 lowercase
+  words) are optional.
+
+### Its own background picture
+
+An export carries its picture inside the JSON. In a package the picture is
+a file: put it in `images/` and name it there, with the source set to the
+theme's own picture:
+
+```json
+"background": { "source": "image", "image": "images/sky.webp" }
+```
+
+WebP, PNG or JPEG, 4 MB and 4096 px a side at most. Only `images/` is read.
+
+## The options
+
+Every key is optional: one left out keeps console mode's own value. The
+editor writes them all, so the easiest way to learn a key is to change it
+in **All options** and export.
+
+| Key | What it sets |
+| --- | --- |
+| `tabs` | 1 to 6 tabs: `name`, `layout`, `source` (`all`, `installed`, `favourites`, `status:<id>`, `category:<name>`...) |
+| `shelves`, `shelfLimit`, `dimOthers` | the rows of covers of the Shelves, Cinema, Spotlight and Series X layouts |
+| `hero` | the focused game's name or logo, facts and overview |
+| `tiles` | the covers: `shape`, `size`, `titles`, `badges`, `corners`, `focus` |
+| `background` | `source` (`art`, `cover`, `screenshots`, `game-colour`, `solid`, `image`), `dim`, `blur`, `motion`, `image`, `silhouette` |
+| `interface` | `accent`, `font`, `scale`, `clock`, `date`, `tabBar`, `headings` |
+| `colors` | `background`, `panel`, `text`, `muted`, `focusText`, `on` (`#rrggbb`) |
+| `controls` | `hints`, `hintStyle`, `colourGlyphs`, `sounds`, `soundStyle` |
+| `gamePage` | `classic`, `hero`, `tabs`, `sheet`, `showcase` |
+| `menu` | the ☰ menu: `style`, `side`, `items` |
+| `layouts` | each layout's own options (`gridPanel`, `gridPanelArt`, `carouselStyle`, `carouselReflect`, `spotlightSections`...) |
+| `launch` | the screen while a game starts and the card when it ends |
+
+The layouts are `shelves`, `spotlight`, `cinema`, `dashboard`, `grid`,
+`wheel`, `carousel` and `xbox` (shown as Series X).
+
+A few options exist for themes that copy a console's look:
+
+- `layouts.carouselStyle: "arc"`: the carousel as a cover flow across the
+  screen, the covers turned towards the focused one, each with its
+  reflection, and a silver plate for its name; with `tiles.header`, every
+  cover sits in a case of the focus colour with its store on the strip;
+- `controls.hintStyle: "panel"`: the hints in a box in the bottom-left
+  corner instead of a bar;
+- `controls.colourGlyphs`: A, B, X and Y in their classic colours;
+- `interface.tabBar: "heading"`: the tab's name as the page's heading;
+- `background.silhouette`: a large, faint controller behind the games.
+
+[Green Arc](https://github.com/RafaelGoulartB/heronite-addons-official/tree/main/themes/console/green-arc)
+uses all five.
+
+## The preview
+
+`preview.webp`: a static WebP, exactly 960 × 540, 512 KB at most. Take a
+screenshot of console mode with your theme (a 16:9 window) and scale it
+down.
+
+## Limits
+
+At most 32 files and 24 MB in all; `console-theme.json` 256 KB. Nothing
+but the files above: no other folders, no links.
+
+## Sharing
+
+- **A file**: send the `.heronite-console-theme` file that `theme pack`
+  writes.
+- **The Heronite list**: keep the theme's folder and its package in your
+  own repository and open a pull request on
+  [heronite-addons](https://github.com/RafaelGoulartB/heronite-addons/tree/main/themes/console)
+  that adds one small entry pointing to them. After a review it appears in
+  **Settings → Console mode → Get more themes**; every update is a new
+  pull request.
+
+Heronite checks every package before installing it: its files and sizes,
+that its pictures are pictures, and that its id is not a built-in theme's.
+A console theme cannot run code, reach the network or read your files.

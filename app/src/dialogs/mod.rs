@@ -57,9 +57,11 @@ pub mod script_install;
 pub mod settings_panel;
 pub mod shortcuts;
 pub mod smart_group;
+pub mod srm_import;
 pub mod steamgrid_styles;
 pub mod store_import;
 pub mod store_install;
+pub mod themes;
 pub mod web_image;
 pub mod whats_new;
 
@@ -131,6 +133,9 @@ pub fn handle_escape(view: &AnyView, window: &mut Window, cx: &mut App) -> bool 
         return d.update(cx, |d, cx| d.on_escape(cx));
     }
     if let Ok(d) = view.clone().downcast::<extensions::ExtensionsDialog>() {
+        return d.update(cx, |d, cx| d.on_escape(cx));
+    }
+    if let Ok(d) = view.clone().downcast::<themes::ThemesDialog>() {
         return d.update(cx, |d, cx| d.on_escape(cx));
     }
     false

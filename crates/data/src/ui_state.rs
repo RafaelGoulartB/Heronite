@@ -92,6 +92,10 @@ pub struct UiState {
     /// Width the grid's drawer was dragged to, like
     /// [`list_column_w`](Self::list_column_w).
     pub grid_drawer_w: Option<f32>,
+    /// The user's views that the desktop theme in use replaced with its own
+    /// (`[start]`), given back when another theme (or Heronite's own look)
+    /// is turned on ([`UiState::start_theme`]).
+    pub view_before_theme: ViewBeforeTheme,
     /// `openIn` of `console.json`, mirrored here so the start does not read
     /// that file for users who never changed it. Read by [`UiState::load`];
     /// only [`set_console_open_in`] writes it ([`UiState::save`] does not, so
@@ -112,6 +116,39 @@ pub struct UiState {
     /// overlay draws the buttons and swaps confirm and back without reading
     /// that file.
     pub controller: ControllerPrefs,
+}
+
+/// A view a desktop theme set when it was turned on: the user's value
+/// before, and the theme's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReplacedView {
+    pub before: bool,
+    pub theme: bool,
+}
+
+/// The views the desktop theme in use set with its `[start]`
+/// ([`UiState::view_before_theme`]); `None`: it left that one alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ViewBeforeTheme {
+    /// [`UiState::grid_view`].
+    pub grid_view: Option<ReplacedView>,
+    /// [`UiState::focus_list`].
+    pub focus_list: Option<ReplacedView>,
+}
+
+impl ViewBeforeTheme {
+    fn from_value(v: Option<&Value>) -> Self {
+        let one = |key: &str| {
+            let o = v?.get(key)?;
+            Some(ReplacedView { before: o.get("before")?.as_bool()?, theme: o.get("theme")?.as_bool()? })
+        };
+        Self { grid_view: one("gridView"), focus_list: one("focusList") }
+    }
+
+    fn to_value(self) -> Value {
+        let one = |r: Option<ReplacedView>| r.map(|r| json!({"before": r.before, "theme": r.theme}));
+        json!({"gridView": one(self.grid_view), "focusList": one(self.focus_list)})
+    }
 }
 
 /// Range and default of [`UiState::grid_cover_w`].
@@ -217,6 +254,7 @@ impl Default for UiState {
             detail_rows_hidden: DETAIL_ROWS_HIDDEN_DEFAULT.iter().map(|k| (*k).to_owned()).collect(),
             list_column_w: None,
             grid_drawer_w: None,
+            view_before_theme: ViewBeforeTheme::default(),
             console_open_in: OpenIn::default(),
             console_auto: AutoConsole::default(),
             console_button: ConsoleButton::default(),
@@ -281,6 +319,7 @@ impl UiState {
         let width = |key: &str| value.get(key).and_then(Value::as_f64).filter(|w| w.is_finite() && *w > 0.).map(|w| w as f32);
         state.list_column_w = width("listColumnWidth");
         state.grid_drawer_w = width("gridDrawerWidth");
+        state.view_before_theme = ViewBeforeTheme::from_value(value.get("viewBeforeTheme"));
         state.console_open_in = value.get(CONSOLE_OPEN_IN).and_then(Value::as_str).and_then(OpenIn::parse).unwrap_or_default();
         state.console_auto = value.get(CONSOLE_AUTO).and_then(Value::as_str).and_then(AutoConsole::parse).unwrap_or_default();
         state.console_button = value.get(CONSOLE_BUTTON).and_then(Value::as_str).and_then(ConsoleButton::parse).unwrap_or_default();
@@ -315,6 +354,7 @@ impl UiState {
             "detailRowsHidden": self.detail_rows_hidden,
             "listColumnWidth": self.list_column_w,
             "gridDrawerWidth": self.grid_drawer_w,
+            "viewBeforeTheme": self.view_before_theme.to_value(),
         });
         if let (Value::Object(doc), Value::Object(view)) = (&mut doc, self.view_filters().to_value()) {
             doc.extend(view);
@@ -325,6 +365,32 @@ impl UiState {
             doc[CATEGORY_LOOKS] = Value::Object(looks);
         }
         doc
+    }
+
+    /// A desktop theme was turned on, with the views of its `[start]`
+    /// (`grid`: the grid or the Focus view; `rows`: the Focus list as rows
+    /// or covers; `None` for one it leaves, and for Heronite's own look).
+    /// First the views an earlier theme set come back to what the user had,
+    /// each one the user did not change since (a change made then is the
+    /// user's own); then this theme's are set, remembering what they replace.
+    pub fn start_theme(&mut self, grid: Option<bool>, rows: Option<bool>) {
+        let earlier = std::mem::take(&mut self.view_before_theme);
+        let give_back = |now: &mut bool, set: Option<ReplacedView>| {
+            if let Some(r) = set.filter(|r| *now == r.theme) {
+                *now = r.before;
+            }
+        };
+        give_back(&mut self.grid_view, earlier.grid_view);
+        give_back(&mut self.focus_list, earlier.focus_list);
+        let take = |now: &mut bool, theme: Option<bool>| {
+            theme.map(|theme| {
+                let replaced = ReplacedView { before: *now, theme };
+                *now = theme;
+                replaced
+            })
+        };
+        self.view_before_theme =
+            ViewBeforeTheme { grid_view: take(&mut self.grid_view, grid), focus_list: take(&mut self.focus_list, rows) };
     }
 
     /// Loads the state; a missing or unreadable file gives the defaults.
@@ -894,13 +960,16 @@ pub const WINDOW: &str = "window";
 /// same way. In the system's px (the interface zoom left out), so changing
 /// the zoom does not resize the window it reopens. The position and size are
 /// the window's own while maximized (the ones restoring it goes back to).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct WindowPlacement {
     pub x: f32,
     pub y: f32,
     pub width: f32,
     pub height: f32,
     pub maximized: bool,
+    /// The screen it was on (the app's key for it), when known. With screens
+    /// at different scales the position alone can be on two of them.
+    pub screen: Option<String>,
 }
 
 impl WindowPlacement {
@@ -912,18 +981,23 @@ impl WindowPlacement {
             width: num("width")?,
             height: num("height")?,
             maximized: value.get("maximized").and_then(Value::as_bool).unwrap_or(false),
+            screen: value.get("screen").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned),
         };
         (p.width >= 1. && p.height >= 1.).then_some(p)
     }
 
-    fn to_value(self) -> Value {
-        json!({
+    fn to_value(&self) -> Value {
+        let mut v = json!({
             "x": self.x.round(),
             "y": self.y.round(),
             "width": self.width.round(),
             "height": self.height.round(),
             "maximized": self.maximized,
-        })
+        });
+        if let Some(screen) = &self.screen {
+            v["screen"] = Value::String(screen.clone());
+        }
+        v
     }
 }
 
@@ -935,7 +1009,7 @@ pub fn window_placement(paths: &AppPaths) -> Option<WindowPlacement> {
 }
 
 /// Remembers the main window's placement.
-pub fn set_window_placement(paths: &AppPaths, placement: WindowPlacement) -> Result<()> {
+pub fn set_window_placement(paths: &AppPaths, placement: &WindowPlacement) -> Result<()> {
     json_store::update_value(&paths.ui_state(), |doc| {
         if !doc.is_object() {
             *doc = Value::Object(Default::default());
@@ -1079,6 +1153,47 @@ mod tests {
         assert_eq!(on_disk["categories"], json!([crate::categories::UNCATEGORIZED, "RPG"]));
         state.clear_facets();
         assert!(!state.facet_filters.is_active());
+    }
+
+    #[test]
+    fn a_themes_start_view_is_undone_when_it_is_turned_off() {
+        // The user's own: the Focus view with covers.
+        let mut s = UiState { grid_view: false, focus_list: false, ..Default::default() };
+        // A theme that opens in the Focus view with rows.
+        s.start_theme(Some(false), Some(true));
+        assert_eq!((s.grid_view, s.focus_list), (false, true));
+        // Heronite's own look again: the covers come back.
+        s.start_theme(None, None);
+        assert_eq!((s.grid_view, s.focus_list), (false, false));
+        assert_eq!(s.view_before_theme, ViewBeforeTheme::default());
+
+        // From one such theme to another, then off: the user's, not the first theme's.
+        let mut s = UiState { grid_view: true, focus_list: false, ..Default::default() };
+        s.start_theme(Some(false), Some(true));
+        s.start_theme(None, Some(true));
+        assert_eq!((s.grid_view, s.focus_list), (true, true), "the second theme leaves the view");
+        s.start_theme(None, None);
+        assert_eq!((s.grid_view, s.focus_list), (true, false));
+
+        // A view the user changed while the theme was on stays theirs.
+        let mut s = UiState { grid_view: true, focus_list: false, ..Default::default() };
+        s.start_theme(Some(false), Some(true));
+        s.grid_view = true;
+        s.start_theme(None, None);
+        assert_eq!((s.grid_view, s.focus_list), (true, false), "the grid, picked by hand, stays");
+    }
+
+    #[test]
+    fn the_views_a_theme_replaced_are_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = app_paths(dir.path());
+        let mut state = UiState { grid_view: true, focus_list: false, ..Default::default() };
+        state.start_theme(Some(false), Some(true));
+        state.save(&paths).unwrap();
+        let mut loaded = UiState::load(&paths);
+        assert_eq!(loaded.view_before_theme, state.view_before_theme);
+        loaded.start_theme(None, None);
+        assert_eq!((loaded.grid_view, loaded.focus_list), (true, false), "after a restart too");
     }
 
     #[test]
@@ -1396,10 +1511,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let paths = app_paths(dir.path());
         assert_eq!(window_placement(&paths), None);
-        let p = WindowPlacement { x: -1920., y: 40., width: 1600., height: 1000., maximized: true };
-        set_window_placement(&paths, p).unwrap();
+        let p = WindowPlacement { x: -1920., y: 40., width: 1600., height: 1000., maximized: true, screen: None };
+        set_window_placement(&paths, &p).unwrap();
         UiState::default().save(&paths).unwrap();
-        assert_eq!(window_placement(&paths), Some(p));
+        assert_eq!(window_placement(&paths), Some(p.clone()));
+        // With the screen it was on.
+        let on = WindowPlacement { screen: Some("92ad53a4".into()), ..p };
+        set_window_placement(&paths, &on).unwrap();
+        assert_eq!(window_placement(&paths), Some(on));
         // Unusable sizes or missing fields are no placement.
         std::fs::write(paths.ui_state(), r#"{"window":{"x":0,"y":0,"width":0,"height":600}}"#).unwrap();
         assert_eq!(window_placement(&paths), None);

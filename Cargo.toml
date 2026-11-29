@@ -4,7 +4,7 @@ members = ["app", "crates/*", "vendor/gpui-zoom"]
 
 [workspace.package]
 edition = "2021"
-version = "1.8.0"
+version = "2.0.0"
 license = "GPL-3.0-only"
 
 [workspace.dependencies]
@@ -89,6 +89,8 @@ opt-level = 2
 [profile.dev.package.heronite-images]
 opt-level = 2
 [profile.dev.package.heronite-media]
+opt-level = 2
+[profile.dev.package.heronite-themes]
 opt-level = 2
 
 # GPUI callbacks (`Rc<dyn Fn(.., &mut Window, &mut App)>`) and builder-style

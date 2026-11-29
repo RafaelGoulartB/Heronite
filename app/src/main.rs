@@ -34,6 +34,14 @@ fn main() {
         println!("{}", heronite_display::probe_json());
         return;
     }
+    // `theme new|check|pack ...`: a theme author's tools, headless.
+    {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        if system::cli::wants_theme_command(&args) {
+            heronite_platform::process::attach_parent_console();
+            std::process::exit(system::cli::run_theme_command(&args[1..]));
+        }
+    }
     let started = Instant::now();
     tune_allocator();
     // A restore asked for before a restart: copied before anything reads the
@@ -132,6 +140,12 @@ fn main() {
         .run(move |cx| {
             gpui_kit::init(cx);
             assets::load_fonts(cx);
+            // The desktop theme's fonts and tokens, before the first window.
+            {
+                let data_paths = heronite_data::DataPaths::detect();
+                let app_paths = heronite_data::AppPaths::for_data(&data_paths);
+                services::themes::init_startup(data_paths, app_paths, cli.safe_mode, cli.theme_dev.clone(), cx);
+            }
             theme::apply_component_theme(cx);
             system::init(cx, cli, started, messages, signals);
         });
@@ -341,9 +355,13 @@ fn env_logger_init() {
 /// crates at warn (zbus/wgpu/naga are very chatty at info/debug). GPUI's GPU
 /// choice is the exception: at info it names the compositor's GPU, the GPUs
 /// it found and the one it picked, once per GPU context, which is what a
-/// report of a slow interface needs.
+/// report of a slow interface needs; so are the window's frame times, logged
+/// only when frames run over the refresh.
 fn log_enabled(target: &str, record: log::Level, level: log::LevelFilter) -> bool {
-    let ours = target.starts_with("heronite") || target == "gpui_wgpu::wgpu_context" || target == "gpui_linux::gpu";
+    let ours = target.starts_with("heronite")
+        || target == "gpui_wgpu::wgpu_context"
+        || target == "gpui_linux::gpu"
+        || target == "gpui_linux::frames";
     record <= if ours { level } else { level.min(log::LevelFilter::Warn) }
 }
 
@@ -356,6 +374,7 @@ mod log_filter_tests {
     fn gpu_choice_is_logged_but_other_crates_stay_at_warn() {
         assert!(log_enabled("gpui_wgpu::wgpu_context", Level::Info, LevelFilter::Info));
         assert!(log_enabled("gpui_linux::gpu", Level::Info, LevelFilter::Info));
+        assert!(log_enabled("gpui_linux::frames", Level::Info, LevelFilter::Info));
         assert!(!log_enabled("gpui_linux::linux::platform", Level::Info, LevelFilter::Info));
         assert!(!log_enabled("gpui_wgpu::wgpu_context", Level::Debug, LevelFilter::Info));
         assert!(!log_enabled("gpui_wgpu::wgpu_renderer", Level::Info, LevelFilter::Info));

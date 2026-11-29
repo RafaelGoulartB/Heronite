@@ -104,24 +104,59 @@ pub(super) fn label_items() -> [(CoverLabel, &'static str); 6] {
     ]
 }
 
-pub(super) fn picture_items() -> [(BackgroundSource, &'static str); 5] {
+pub(super) fn picture_items() -> [(BackgroundSource, &'static str); 6] {
     [
         (BackgroundSource::GameArt, tr!("The game's artwork")),
         (BackgroundSource::Screenshot, tr!("One of your screenshots")),
         (BackgroundSource::Cover, tr!("The cover, blurred")),
         (BackgroundSource::Solid, tr!("Solid colour")),
         (BackgroundSource::Custom, tr!("Your own picture")),
+        (BackgroundSource::Theme, tr!("Theme background")),
     ]
 }
 
-pub(super) fn home_items() -> [(HomeBackground, &'static str); 5] {
+pub(super) fn home_items() -> [(HomeBackground, &'static str); 6] {
     [
         (HomeBackground::Auto, tr!("Same as the background")),
         (HomeBackground::RandomArt, tr!("A random game's artwork")),
         (HomeBackground::RandomScreenshot, tr!("A random screenshot")),
         (HomeBackground::Solid, tr!("Solid colour")),
         (HomeBackground::Custom, tr!("Your own picture")),
+        (HomeBackground::Theme, tr!("Theme background")),
     ]
+}
+
+/// Under "Theme background" while the theme in use brings no picture (or
+/// none is in use): what shows instead.
+fn theme_picture_note(home: bool) -> Option<AnyElement> {
+    let has = theme::pack::active().is_some_and(|t| {
+        if home {
+            t.background.home.is_some() || t.background.image.is_some()
+        } else {
+            t.background.image.is_some()
+        }
+    });
+    if has {
+        return None;
+    }
+    let text = if home {
+        tr!("The desktop theme in use brings no picture, so the same picture as the background shows.")
+    } else {
+        tr!("The desktop theme in use brings no picture, so the game's artwork shows.")
+    };
+    Some(
+        div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .py(px(8.))
+            .text_size(px(12.))
+            .line_height(px(16.))
+            .text_color(theme::text_dim())
+            .child(crate::ui::icon(Icon::InfoOutlined, px(14.), theme::text_dim()))
+            .child(text)
+            .into_any_element(),
+    )
 }
 
 pub(super) fn section_label(s: Section) -> &'static str {
@@ -298,7 +333,9 @@ fn accent_picker_rows(d: &SettingsPage) -> Vec<AnyElement> {
         return Vec::new();
     }
     vec![super::scheme::picker_row(
-        tr!("Drag on the square and the strip, or type a hex colour. Each theme shows it a little lighter or darker when it would be hard to read."),
+        tr!(
+            "Drag on the square and the strip, or type a hex colour. Each theme shows it a little lighter or darker when it would be hard to read."
+        ),
         a.accent_picker.clone(),
     )]
 }
@@ -634,6 +671,7 @@ pub(super) fn picture_row(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> A
             )
             .into_any_element(),
         ),
+        BackgroundSource::Theme => rows.extend(theme_picture_note(false)),
         _ => {}
     }
     with_sub_rows(picture, rows)
@@ -715,6 +753,9 @@ pub(super) fn home_row(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> AnyE
     )
     .into_any_element();
     let mut rows = Vec::new();
+    if a.home_background == HomeBackground::Theme {
+        rows.extend(theme_picture_note(true));
+    }
     if a.home_background == HomeBackground::Custom {
         rows.push(
             row(

@@ -304,21 +304,27 @@ fn the_controller_options_leave_the_theme_and_keep_what_was_chosen() {
 }
 
 #[test]
-fn a_theme_from_before_the_sound_options_gets_the_soft_sound_at_full_volume() {
-    let text = json!({ "format": 1, "controls": { "hints": "off", "sounds": true } }).to_string();
+fn a_theme_that_does_not_name_the_sounds_has_them_on_classic_at_full_volume() {
+    let text = json!({ "format": 1, "controls": { "hints": "off" } }).to_string();
     let c = ConsoleTheme::from_json(&text).unwrap().controls;
     assert!(c.sounds);
-    assert_eq!((c.sound_style, c.sound_volume), (SoundStyle::Soft, 100));
-    let text = json!({ "format": 1, "controls": { "soundStyle": "classic", "soundVolume": 40 } }).to_string();
+    assert_eq!((c.sound_style, c.sound_volume), (SoundStyle::Classic, 100));
+    let text = json!({ "format": 1, "controls": { "sounds": false, "soundStyle": "soft", "soundVolume": 40 } }).to_string();
     let c = ConsoleTheme::from_json(&text).unwrap().controls;
-    assert_eq!((c.sound_style, c.sound_volume), (SoundStyle::Classic, 40));
+    assert!(!c.sounds);
+    assert_eq!((c.sound_style, c.sound_volume), (SoundStyle::Retro, 40));
+    // Styles no longer offered.
+    for gone in ["airy", "crisp"] {
+        let text = json!({ "format": 1, "controls": { "soundStyle": gone } }).to_string();
+        assert_eq!(ConsoleTheme::from_json(&text).unwrap().controls.sound_style, SoundStyle::Classic);
+    }
 }
 
 #[test]
 fn the_sound_style_and_volume_are_repaired() {
     let text = json!({ "format": 1, "controls": { "soundStyle": "loud", "soundVolume": 0 } }).to_string();
     let c = ConsoleTheme::from_json(&text).unwrap().normalized().controls;
-    assert_eq!((c.sound_style, c.sound_volume), (SoundStyle::Soft, SOUND_VOLUME.0));
+    assert_eq!((c.sound_style, c.sound_volume), (SoundStyle::Classic, SOUND_VOLUME.0));
     let text = json!({ "format": 1, "controls": { "soundVolume": 200 } }).to_string();
     assert_eq!(ConsoleTheme::from_json(&text).unwrap().normalized().controls.sound_volume, SOUND_VOLUME.1);
 }
@@ -439,6 +445,26 @@ fn a_migration_runs_once_so_the_user_can_pick_the_old_value_again() {
 }
 
 #[test]
+fn every_theme_in_use_moves_to_classic_sounds_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = AppPaths { config: dir.path().join("config"), cache: dir.path().join("cache") };
+    let mut old = presets::living_room();
+    old.controls.sounds = false;
+    old.controls.sound_style = SoundStyle::Retro;
+    ConsolePrefs { theme: old, extra: Map::new(), ..ConsolePrefs::default() }.save(&paths).unwrap();
+    let mut p = ConsolePrefs::load(&paths);
+    assert!(p.theme.controls.sounds);
+    assert_eq!(p.theme.controls.sound_style, SoundStyle::Classic);
+    // Turned off and Retro again: it stays through the next start.
+    p.theme.controls.sounds = false;
+    p.theme.controls.sound_style = SoundStyle::Retro;
+    p.save(&paths).unwrap();
+    let p = ConsolePrefs::load(&paths);
+    assert!(!p.theme.controls.sounds);
+    assert_eq!(p.theme.controls.sound_style, SoundStyle::Retro);
+}
+
+#[test]
 fn prefs_that_start_from_the_defaults_keep_an_old_value_picked_again() {
     let dir = tempfile::tempdir().unwrap();
     let paths = AppPaths { config: dir.path().join("config"), cache: dir.path().join("cache") };
@@ -447,4 +473,51 @@ fn prefs_that_start_from_the_defaults_keep_an_old_value_picked_again() {
     p.theme.game_page = GamePage::Sheet;
     p.save(&paths).unwrap();
     assert_eq!(ConsolePrefs::load(&paths).theme.game_page, GamePage::Sheet);
+}
+
+#[test]
+fn the_arc_look_options_read_write_and_default_off() {
+    // Off in a theme that does not name them (every theme before them).
+    let t = ConsoleTheme::from_json(&json!({ "format": 1 }).to_string()).unwrap();
+    assert_eq!(t.layouts.carousel_style, CarouselStyle::Flat);
+    assert_eq!(t.controls.hint_style, HintStyle::Bar);
+    assert!(!t.controls.colour_glyphs && !t.background.silhouette);
+    let text = json!({
+        "format": 1,
+        "layouts": { "carouselStyle": "arc" },
+        "controls": { "hintStyle": "panel", "colourGlyphs": true },
+        "interface": { "tabBar": "heading" },
+        "background": { "silhouette": true },
+    })
+    .to_string();
+    let t = ConsoleTheme::from_json(&text).unwrap();
+    assert_eq!(t.layouts.carousel_style, CarouselStyle::Arc);
+    assert_eq!(t.controls.hint_style, HintStyle::Panel);
+    assert_eq!(t.interface.tab_bar, TabBar::Heading);
+    assert!(t.controls.colour_glyphs && t.background.silhouette);
+    let back: Value = serde_json::from_str(&t.to_json().unwrap()).unwrap();
+    assert_eq!(back["layouts"]["carouselStyle"], "arc");
+    assert_eq!(back["controls"]["hintStyle"], "panel");
+    assert_eq!(back["controls"]["colourGlyphs"], true);
+    assert_eq!(back["interface"]["tabBar"], "heading");
+    assert_eq!(back["background"]["silhouette"], true);
+    // An unknown value reads as the default.
+    let text = json!({ "format": 1, "layouts": { "carouselStyle": "spiral" }, "controls": { "hintStyle": "cloud" } }).to_string();
+    let t = ConsoleTheme::from_json(&text).unwrap();
+    assert_eq!((t.layouts.carousel_style, t.controls.hint_style), (CarouselStyle::Flat, HintStyle::Bar));
+}
+
+#[test]
+fn grid_panel_art_defaults_to_background_and_round_trips() {
+    let t = ConsoleTheme::from_json(&json!({ "format": 1 }).to_string()).unwrap();
+    assert_eq!(t.layouts.grid_panel_art, GridPanelArt::Background);
+
+    let text = json!({ "format": 1, "layouts": { "gridPanel": "right", "gridPanelArt": "wide" } }).to_string();
+    let t = ConsoleTheme::from_json(&text).unwrap();
+    assert_eq!((t.layouts.grid_panel, t.layouts.grid_panel_art), (GridPanel::Right, GridPanelArt::Wide));
+    let back: Value = serde_json::from_str(&t.to_json().unwrap()).unwrap();
+    assert_eq!(back["layouts"]["gridPanelArt"], "wide");
+
+    let odd = ConsoleTheme::from_json(&json!({ "format": 1, "layouts": { "gridPanelArt": "tall" } }).to_string()).unwrap();
+    assert_eq!(odd.layouts.grid_panel_art, GridPanelArt::Background);
 }

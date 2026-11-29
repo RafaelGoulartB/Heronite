@@ -150,7 +150,8 @@ fn package(info: &PackageInfo) -> Div {
     for f in &info.provides {
         fills = fills.child(tag_pill(labels::field_name(f)));
     }
-    let about = [Some(info.description.clone()), labels::when_asked(d)].into_iter().flatten();
+    let about =
+        [Some(info.description.clone()), info.id_example.as_deref().map(words::recognises), labels::when_asked(d)].into_iter().flatten();
     div()
         .flex()
         .flex_col()
@@ -289,7 +290,7 @@ mod tests {
     use super::{install_label, replacing, title_of, InstallAction, PackageInfo};
 
     fn info(action: InstallAction, installed: Option<&str>) -> PackageInfo {
-        let pkg = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../extensions/metadata/wikipedia");
+        let pkg = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../crates/metadata-ext/tests/fixtures/sources/wikipedia");
         let svc = heronite_metadata::MetadataService::new(heronite_data::paths::DataPaths::at(tempfile::tempdir().unwrap().path()));
         use heronite_metadata_ext::ExtensionsExt;
         let mut info = svc.inspect_extension(&pkg).unwrap();

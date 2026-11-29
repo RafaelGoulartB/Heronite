@@ -232,7 +232,7 @@ fn options(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<SettingsP
     let group = s.group.min(PANEL.len() - 1);
     let query = s.search.read(cx).value().trim().to_string();
     let search = s.search.clone();
-    let base = theme_rows::base_theme(&s.theme.prefs, &s.theme.data.saved);
+    let base = theme_rows::base_theme(&s.theme.prefs, &s.theme.data);
 
     let groups: Vec<(usize, String)> = PANEL
         .iter()

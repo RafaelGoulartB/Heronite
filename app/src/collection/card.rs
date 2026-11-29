@@ -4,15 +4,18 @@
 //! play button, the hover effect of [`CardLook`], the game's categories
 //! (`category_badges`) and its stores (`store_badges`).
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 use heronite_data::appearance::{CategoryStyle, CoverHover};
+use heronite_themes::layout::LayoutTarget;
 
 use super::category_badges::{self as cats, CategoryBadge};
 use super::store_badges as stores;
+use super::theme_layout::{CardPlan, Drawn, Renderer};
 use super::vm::CardVm;
 use crate::icons::Icon;
 use crate::theme;
@@ -144,55 +147,7 @@ pub fn card(
     };
     let copies = vm.copies > 1 && s.pick.is_none() && !copies_told;
     let copies_left = corner_taken && copies;
-    let cover_img = match s.cover {
-        Some(src) => {
-            // GPUI does not clip images to a parent's rounded corners: round the image itself.
-            let el = img(src).size_full().rounded(px(r)).object_fit(ObjectFit::Cover).grayscale(grey);
-            if theme::fades() {
-                el.with_animation(
-                    ElementId::Name(format!("cover-in-{}", vm.key).into()),
-                    Animation::new(Duration::from_millis(500)),
-                    |el, t| el.opacity(t),
-                )
-                .into_any_element()
-            } else {
-                el.into_any_element()
-            }
-        }
-        // No art at all: the title, so the card still says which game it is.
-        None if s.no_art => div()
-            .size_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .p(px(12.))
-            .bg(theme::ink_a(0.05))
-            .child(
-                div()
-                    .w_full()
-                    .text_center()
-                    .text_size(px(14.))
-                    .line_height(px(19.))
-                    .font_weight(theme::W_BOLD)
-                    .text_color(theme::ink_a(0.78))
-                    .child(vm.title.clone()),
-            )
-            .into_any_element(),
-        // Still loading: a soft pulse where the cover goes.
-        None => {
-            let wait = div().size_full().bg(theme::ink_a(0.08));
-            if theme::animations() {
-                wait.with_animation(
-                    ElementId::Name(format!("cover-wait-{}", vm.key).into()),
-                    Animation::new(Duration::from_millis(1400)).repeat().with_max_fps(30.),
-                    |el, t| el.opacity(0.35 + 0.65 * (1. - (2. * t - 1.).abs())),
-                )
-                .into_any_element()
-            } else {
-                wait.into_any_element()
-            }
-        }
-    };
+    let cover_img = cover_picture(vm, s.cover, s.no_art, grey, r);
 
     // Hover bar: slides up from translateY(100%) in 200ms.
     let bar_id = format!("bar-{}-{}", vm.key, s.hovered);
@@ -206,7 +161,6 @@ pub fn card(
     let hovered = s.hovered;
     let show_bar = s.pick.is_none() && (s.hovered || s.leaving);
     let left_out = s.pick == Some(false) && !s.hovered;
-    const BAR_H: f32 = 24. + 2. * 5.6;
     let bar = div()
         .absolute()
         .left_0()
@@ -214,25 +168,25 @@ pub fn card(
         .bottom_0()
         .flex()
         .justify_end()
-        .p(px(5.6))
+        .p(px(PLAY_BAR_PAD))
         .bg(linear_gradient(180., linear_color_stop(theme::black_a(0.), 0.), linear_color_stop(theme::black_a(0.55), 1.)))
         .child(
             div()
                 .id(SharedString::from(format!("play-{}", vm.key)))
-                .size(px(24.))
+                .size(px(PLAY_SIZE))
                 .cursor_pointer()
                 .on_click(move |e, w, cx| {
                     cx.stop_propagation();
                     on_play(e, w, cx)
                 })
-                .child(img(play_icon.path()).size(px(24.))),
+                .child(img(play_icon.path()).size(px(PLAY_SIZE))),
         )
         .with_animation(
             ElementId::Name(bar_id.into()),
             Animation::new(Duration::from_millis(200)).with_easing(ease_in_out),
             move |el, t| {
                 let shown = if hovered { t } else { 1. - t };
-                el.bottom(px(-BAR_H * (1. - shown)))
+                el.bottom(px(-PLAY_BAR_H * (1. - shown)))
             },
         );
 
@@ -321,11 +275,338 @@ pub fn card(
         .into_any_element()
 }
 
+/// The cover's picture, `r` round: fading in once loaded, the title when
+/// the game has no art at all, a soft pulse while it loads.
+fn cover_picture(vm: &CardVm, cover: Option<ImageSource>, no_art: bool, grey: bool, r: f32) -> AnyElement {
+    cover_picture_corners(vm, cover, no_art, grey, r, false)
+}
+
+fn cover_picture_corners(vm: &CardVm, cover: Option<ImageSource>, no_art: bool, grey: bool, r: f32, top_only: bool) -> AnyElement {
+    match cover {
+        Some(src) => {
+            // GPUI does not clip images to a parent's rounded corners: round the image itself.
+            let el = img(src)
+                .size_full()
+                .when(top_only, |i| i.rounded_t(px(r)))
+                .when(!top_only, |i| i.rounded(px(r)))
+                .object_fit(ObjectFit::Cover)
+                .grayscale(grey);
+            if theme::fades() {
+                el.with_animation(
+                    ElementId::Name(format!("cover-in-{}", vm.key).into()),
+                    // Capped: a theme switch or a scroll fades a whole screen of
+                    // covers at once, and every frame redraws the window.
+                    Animation::new(Duration::from_millis(500)).with_max_fps(60.),
+                    |el, t| el.opacity(t),
+                )
+                .into_any_element()
+            } else {
+                el.into_any_element()
+            }
+        }
+        // No art at all: the title, so the card still says which game it is.
+        None if no_art => div()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .p(px(12.))
+            .bg(theme::ink_a(0.05))
+            .child(
+                div()
+                    .w_full()
+                    .text_center()
+                    .text_size(px(14.))
+                    .line_height(px(19.))
+                    .font_weight(theme::W_BOLD)
+                    .text_color(theme::ink_a(0.78))
+                    .child(vm.title.clone()),
+            )
+            .into_any_element(),
+        // Still loading: a soft pulse where the cover goes.
+        None => {
+            let wait = div().size_full().bg(theme::ink_a(0.08));
+            if theme::animations() {
+                wait.with_animation(
+                    ElementId::Name(format!("cover-wait-{}", vm.key).into()),
+                    Animation::new(Duration::from_millis(1400)).repeat().with_max_fps(30.),
+                    |el, t| el.opacity(0.35 + 0.65 * (1. - (2. * t - 1.).abs())),
+                )
+                .into_any_element()
+            } else {
+                wait.into_any_element()
+            }
+        }
+    }
+}
+
+/// What a desktop theme's `layouts/card.xml` draws a card with besides
+/// its state (already evaluated, collected and measured in [`CardPlan`]).
+pub(super) struct ThemeCard<'a> {
+    pub drawn: &'a Drawn,
+    pub plan: &'a CardPlan,
+    /// The colour of the game's status (`card.status_dot`).
+    pub status: Option<Hsla>,
+    /// Pictures `<image>` nodes in `layouts/card.xml` refer to.
+    pub images: HashMap<heronite_themes::layout::ImageSourceSpec, ImageSource>,
+}
+
+/// [`card`] as the active theme's `layouts/card.xml` lays it out: its
+/// widgets (`card.cover`, `card.title`...) in its boxes, with the click,
+/// the hover, the selection ring and the play button of the app's own.
+pub(super) fn theme_card(
+    s: CardState<'_>,
+    t: ThemeCard<'_>,
+    on_select: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    on_hover: impl Fn(&bool, &mut Window, &mut App) + 'static,
+    on_play: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let vm = s.vm;
+    let look = s.look;
+    let lift = s.hovered && s.pick.is_none() && look.hover == CoverHover::Lift;
+    let glow = s.hovered && s.pick.is_none() && look.hover == CoverHover::Glow;
+    let halo = s.selected && !vm.playing;
+    let ring: Option<Rgba> = if vm.playing || s.pick == Some(true) {
+        Some(theme::accent())
+    } else if s.selected {
+        Some(theme::selected_ring())
+    } else if glow {
+        Some(theme::accent_alpha(0.7))
+    } else {
+        None
+    };
+    let grey = (s.grey_uninstalled && !vm.installed || vm.hidden) && !s.hovered;
+    let left_out = s.pick == Some(false) && !s.hovered;
+    let plan = t.plan;
+    let r = plan.radius;
+    let contents = &plan.contents;
+    let slots = &plan.slots;
+    let aspect = if s.width > 0. { s.cover_h / s.width } else { 1.5 };
+
+    let installing = s.epic.as_ref().is_some_and(|e| !e.label.is_empty());
+    let store_chip = if installing { None } else { stores::chip(&s.stores) };
+    let copies_told = store_chip.is_some() && s.stores.len() > 1 && s.stores.len() >= vm.copies;
+    let mut store_chip = store_chip;
+    let mut on_play = Some(on_play);
+    let mut cover = Some(s.cover.clone());
+    let mut widgets: HashMap<&str, AnyElement> = HashMap::with_capacity(contents.widgets.len());
+    for id in &contents.widgets {
+        let el: Option<AnyElement> = match id.as_str() {
+            "card.cover" => {
+                let cw = slots.get(id).map_or(s.width, |sl| sl.w);
+                let (cr, top_only) = plan.cover_corners;
+                // "Cover fit" → "Whole cover": the picture's own box (the
+                // shelf's, `whole_cover.rs`), centred in the cover's place
+                // at the layout's width; else the place itself.
+                let k = if s.width > 0. { cw / s.width } else { 1. };
+                let (bw, bh) = (s.cover_box.0 * k, s.cover_box.1 * k);
+                let whole = (bw - cw).abs() > 0.5 || (bh - cw * aspect).abs() > 0.5;
+                let picture = cover_picture_corners(vm, cover.take().flatten(), s.no_art, grey, cr, top_only && !whole);
+                Some(
+                    div()
+                        .relative()
+                        .flex_none()
+                        .w_full()
+                        .h(px(cw * aspect))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .when(!whole, |d| d.bg(theme::ink_a(0.03)))
+                        .when(cr > 0. && top_only, |d| d.rounded_t(px(cr)))
+                        .when(cr > 0. && !top_only, |d| d.rounded(px(cr)))
+                        .child(
+                            div()
+                                .flex_none()
+                                .when(whole, |d| d.w(px(bw)).h(px(bh)))
+                                .when(!whole, |d| d.size_full())
+                                .when(vm.hidden && !s.hovered, |d| d.opacity(0.62))
+                                .child(picture),
+                        )
+                        .when(glow, |d| d.child(div().absolute().inset_0().bg(theme::white_a(0.07))))
+                        .when(vm.hidden || vm.family.is_some(), |d| d.child(top_badges(vm.hidden, false, vm.family.is_some())))
+                        .children(s.pick.map(tick_circle))
+                        .into_any_element(),
+                )
+            }
+            // Over the cover (placed on it) the text is white, as on the
+            // dark strips themes lay there.
+            "card.title" => {
+                let over = slots.get(id).is_some_and(|sl| sl.placed);
+                Some(
+                    div()
+                        .w_full()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(13.))
+                        .font_weight(theme::W_500)
+                        .text_color(if over { theme::white_a(0.95) } else { theme::ink_a(0.92) })
+                        .child(vm.title.clone())
+                        .into_any_element(),
+                )
+            }
+            "card.caption" => look.caption.then(|| {
+                let over = slots.get(id).is_some_and(|sl| sl.placed);
+                caption_line(vm).w_full().min_w_0().when(over, |d| d.text_color(theme::white_a(0.8))).into_any_element()
+            }),
+            // The app's own hover bar: it slides up along the cover's foot
+            // (where the layout places it) with Play at its right, in the
+            // theme's colours.
+            "card.play_overlay" => show_bar_now(&s).then(|| on_play.take()).flatten().map(|on_play| {
+                let (bg, fg, ic, sz, nudge_l): (Hsla, Hsla, Icon, f32, f32) = if vm.playing {
+                    let danger = theme::danger();
+                    let lum = 0.2126 * danger.r + 0.7152 * danger.g + 0.0722 * danger.b;
+                    let stop_fg: Hsla = if lum > 0.42 { theme::rgb_a(18, 20, 24, 1.).into() } else { white() };
+                    (danger.into(), stop_fg, Icon::Stop, 12., 0.)
+                } else if vm.installed {
+                    (theme::play_fill().into(), theme::play_text().into(), Icon::PlayArrow, 16., 1.)
+                } else {
+                    (theme::accent().into(), theme::on_accent().into(), Icon::Download, 13., 0.)
+                };
+                let button = div()
+                    .id(SharedString::from(format!("play-{}", vm.key)))
+                    .size(px(PLAY_SIZE))
+                    .rounded_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(bg)
+                    .cursor_pointer()
+                    .shadow(vec![BoxShadow {
+                        color: theme::black_a(0.35),
+                        offset: point(px(0.), px(1.)),
+                        blur_radius: px(4.),
+                        spread_radius: px(0.),
+                        inset: false,
+                    }])
+                    .on_click(move |e, w, cx| {
+                        cx.stop_propagation();
+                        on_play(e, w, cx)
+                    })
+                    .child(div().pl(px(nudge_l)).child(icon(ic, px(sz), fg)));
+                let hovered = s.hovered;
+                div()
+                    .relative()
+                    .w_full()
+                    .flex()
+                    .justify_end()
+                    .p(px(PLAY_BAR_PAD))
+                    .bg(linear_gradient(180., linear_color_stop(theme::black_a(0.), 0.), linear_color_stop(theme::black_a(0.55), 1.)))
+                    .child(button)
+                    .with_animation(
+                        ElementId::Name(format!("theme-bar-{}-{hovered}", vm.key).into()),
+                        Animation::new(Duration::from_millis(200)).with_easing(ease_in_out).with_max_fps(60.),
+                        move |el, t| {
+                            let shown = if hovered { t } else { 1. - t };
+                            el.top(px(PLAY_BAR_H * (1. - shown)))
+                        },
+                    )
+                    .into_any_element()
+            }),
+            "card.store_badges" => store_chip.take().map(IntoElement::into_any_element),
+            "card.category_badges" => (look.categories.is_some() && !s.categories.is_empty()).then(|| inline_categories(&s.categories)),
+            "card.favourite_star" => vm
+                .favourite
+                .then(|| badge_tag().px(px(4.)).child(icon(Icon::Star, px(12.), theme::rgb_a(255, 209, 102, 1.))).into_any_element()),
+            "card.status_dot" => t.status.map(|c| {
+                div().flex_none().size(px(9.)).rounded_full().bg(c).border_1().border_color(theme::black_a(0.35)).into_any_element()
+            }),
+            "card.install_progress" => s.epic.as_ref().filter(|e| !e.label.is_empty()).map(|e| {
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .px(px(6.))
+                    .pt(px(14.))
+                    .pb(px(6.))
+                    .bg(linear_gradient(180., linear_color_stop(theme::black_a(0.), 0.), linear_color_stop(theme::black_a(0.78), 1.)))
+                    .child(div().text_size(px(11.5)).font_weight(theme::W_BOLD).text_color(white()).child(e.label.clone()))
+                    .child(crate::services::widgets::progress_bar(e.percent, 3., theme::accent()))
+                    .into_any_element()
+            }),
+            "card.copies_badge" => (vm.copies > 1 && s.pick.is_none() && !copies_told).then(|| copies_tag(vm.copies).into_any_element()),
+            _ => None,
+        };
+        if let Some(el) = el {
+            widgets.insert(id.as_str(), el);
+        }
+    }
+    let no_tabs = HashMap::new();
+    let mut renderer = Renderer::new(t.drawn, LayoutTarget::Card, &no_tabs);
+    // `$tile` is the covers' corners of Settings → Appearance.
+    renderer.tile_radius = Some(look.radius);
+    renderer.widgets = widgets;
+    renderer.images = t.images;
+    renderer.cover_aspect = aspect;
+    renderer.id_prefix = vm.key.clone();
+    let body = renderer.render(&plan.root);
+
+    let ring_box =
+        |inset: f32| div().absolute().top(px(-inset)).left(px(-inset)).right(px(-inset)).bottom(px(-inset)).rounded(px(r + inset));
+    div()
+        .id(ElementId::Name(format!("card-{}", vm.key).into()))
+        .relative()
+        .flex()
+        .flex_col()
+        .w(px(s.width))
+        .cursor_pointer()
+        .on_click(on_select)
+        .on_hover(on_hover)
+        .when(lift, |d| d.top(px(-LIFT)))
+        .when(left_out, |d| d.opacity(0.55))
+        .child(body)
+        .children(ring.map(|color| ring_box(2.).border_2().border_color(color)))
+        .when_some(ring.filter(|_| halo), |d, color| d.child(ring_box(5.).border(px(3.)).border_color(Rgba { a: 0.14, ..color })))
+        .into_any_element()
+}
+
+/// The game's categories in a row (two, then "+N"), for a theme's card.
+fn inline_categories(cats: &[CategoryBadge]) -> AnyElement {
+    const SHOWN: usize = 2;
+    div()
+        .flex()
+        .min_w_0()
+        .items_center()
+        .gap(px(3.))
+        .overflow_hidden()
+        .children(cats.iter().take(SHOWN).map(|c| {
+            badge_tag()
+                .min_w_0()
+                .flex_shrink(1.)
+                .child(div().flex_none().size(px(6.)).rounded_full().bg(c.color))
+                .child(div().min_w_0().truncate().child(c.name.clone()))
+        }))
+        .children(
+            (cats.len() > SHOWN).then(|| badge_tag().flex_none().text_color(theme::white_a(0.7)).child(format!("+{}", cats.len() - SHOWN))),
+        )
+        .into_any_element()
+}
+
+/// The little dark tag of the cover's badges.
+fn badge_tag() -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(3.))
+        .px(px(6.))
+        .py(px(2.))
+        .rounded(px(4.))
+        .bg(theme::black_a(0.62))
+        .text_size(px(10.5))
+        .font_weight(theme::W_BOLD)
+        .text_color(theme::white_a(0.9))
+}
+
 /// The play bar is up (or on its way down): the band of categories makes
 /// room for it.
 fn show_bar_now(s: &CardState<'_>) -> bool {
     s.pick.is_none() && (s.hovered || s.leaving)
 }
+
+/// The Play button of the hover bar, and the bar's padding and height, px
+/// (as the app's own covers draw them).
+const PLAY_SIZE: f32 = 24.;
+const PLAY_BAR_PAD: f32 = 5.6;
+const PLAY_BAR_H: f32 = PLAY_SIZE + 2. * PLAY_BAR_PAD;
 
 /// How far a cover rises under the pointer ([`CoverHover::Lift`]), px.
 const LIFT: f32 = 4.;
@@ -371,10 +652,12 @@ fn top_badges(hidden: bool, favourite: bool, family: bool) -> Div {
 /// The number of copies on the top-right of the cover of a game owned in
 /// several stores (the selection's tick takes that corner while picking).
 fn copies_badge(copies: usize) -> Div {
+    copies_tag(copies).absolute().top(px(6.)).right(px(6.))
+}
+
+/// The number of copies, not placed.
+fn copies_tag(copies: usize) -> Div {
     div()
-        .absolute()
-        .top(px(6.))
-        .right(px(6.))
         .flex()
         .items_center()
         .gap(px(3.))

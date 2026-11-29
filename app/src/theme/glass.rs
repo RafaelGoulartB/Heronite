@@ -10,9 +10,17 @@
 use gpui_kit::{px, Hsla};
 use heronite_data::appearance::{readable_on, Accent, Appearance, InterfaceMode, Palette, Rgb, SolidTint};
 
+use super::pack::{rgba8_at, with_scheme};
 use super::{black_a, custom_palette, ink_a, is_light, readable_on_light, rgba_hsla, shadow_a, white_a, with_alpha, LIGHT_PAGE};
 
 static APPEARANCE: std::sync::RwLock<Appearance> = std::sync::RwLock::new(Appearance::DEFAULT);
+static APPEARANCE_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+thread_local! {
+    /// Lock-free per-thread mirror of [`APPEARANCE`], refreshed only when
+    /// [`set_appearance`] bumps [`APPEARANCE_EPOCH`].
+    static APPEARANCE_CACHE: std::cell::Cell<(u64, Appearance)> = const { std::cell::Cell::new((0, Appearance::DEFAULT)) };
+}
 
 /// Colour of the selected game's art for [`Accent::Game`], and that colour
 /// darkened for the light theme; `None` while there is none (no game, art
@@ -56,12 +64,25 @@ pub fn desktop_panel() -> Option<Rgb> {
 
 /// The current appearance settings.
 pub fn appearance() -> Appearance {
-    *APPEARANCE.read().unwrap_or_else(|e| e.into_inner())
+    let now = APPEARANCE_EPOCH.load(std::sync::atomic::Ordering::Acquire);
+    APPEARANCE_CACHE.with(|c| {
+        let (epoch, val) = c.get();
+        if epoch == now {
+            val
+        } else {
+            let fresh = *APPEARANCE.read().unwrap_or_else(|e| e.into_inner());
+            c.set((now, fresh));
+            fresh
+        }
+    })
 }
 
 /// Replaces the appearance; out-of-range values are clamped on the way in.
 pub fn set_appearance(a: Appearance) {
-    *APPEARANCE.write().unwrap_or_else(|e| e.into_inner()) = a.normalized();
+    let a = a.normalized();
+    *APPEARANCE.write().unwrap_or_else(|e| e.into_inner()) = a;
+    let next = APPEARANCE_EPOCH.fetch_add(1, std::sync::atomic::Ordering::AcqRel) + 1;
+    APPEARANCE_CACHE.with(|c| c.set((next, a)));
 }
 
 static CUSTOM_BACKGROUND_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -121,6 +142,9 @@ pub fn look_accent(look: &Appearance) -> Option<Rgb> {
 /// The accent colour (Settings → Appearance → Accent colour), in the shade
 /// of the current theme.
 pub fn accent_rgb() -> (u8, u8, u8) {
+    if let Some(c) = with_scheme(|_, s| s.accent.to_rgb()) {
+        return c;
+    }
     if let Some(p) = custom_palette() {
         return p.accent;
     }
@@ -199,6 +223,9 @@ pub fn solid_tint() -> SolidTint {
 /// chosen and it has one for this side), the one picked by hand or the
 /// [`solid_tint`].
 pub fn panel_rgb() -> Rgb {
+    if let Some(c) = with_scheme(|_, s| s.panel.to_rgb()) {
+        return c;
+    }
     if let Some(p) = custom_palette() {
         return p.panel;
     }
@@ -208,6 +235,9 @@ pub fn panel_rgb() -> Rgb {
 }
 
 fn glass_tint(a: f32) -> Hsla {
+    if let Some(c) = with_scheme(|t, s| rgba8_at(t.glass.tint(s.scheme), a)) {
+        return c;
+    }
     // Transparent glass always uses Slate (Paper on the light theme); the
     // presets and a colour picked by hand are for Solid.
     let (r, g, b) = match (custom_palette().is_some() || solid_mode(), is_light()) {
@@ -238,6 +268,9 @@ pub fn glass_art_dim() -> Hsla {
     let o = panel_opacity();
     let t = ((o - DIM_KNEE) / (1. - DIM_KNEE)).clamp(0., 1.);
     let a = 0.5 + 0.5 * t;
+    if let Some(c) = with_scheme(|theme, s| rgba8_at(s.page, (a + theme.glass.art_dim_bias).clamp(0., 1.))) {
+        return c;
+    }
     if let Some(p) = custom_palette() {
         return with_alpha(p.page, a);
     }
@@ -258,6 +291,9 @@ pub fn page_backdrop() -> Hsla {
         0.35 + 0.20 * ((o - 0.5) / (DIM_KNEE - 0.5)).clamp(0., 1.)
     };
     // Solid: the plain page colour, no art behind the sheet.
+    if let Some(c) = with_scheme(|_, s| rgba8_at(s.page, a)) {
+        return c;
+    }
     if let Some(p) = custom_palette() {
         return with_alpha(p.page, a);
     }
@@ -270,19 +306,32 @@ pub fn page_backdrop() -> Hsla {
     rgba_hsla(r, g, b, a)
 }
 pub fn glass_border() -> Hsla {
-    match (is_light(), high_contrast()) {
+    let hc = high_contrast();
+    if let Some(c) = with_scheme(|t, s| rgba8_at(s.ink, (t.glass.border_alpha * if hc { 2. } else { 1. }).clamp(0., 1.))) {
+        return c;
+    }
+    match (is_light(), hc) {
         (false, hc) => white_a(if hc { 0.22 } else { 0.11 }),
         (true, hc) => ink_a(if hc { 0.2 } else { 0.1 }),
     }
 }
 /// 1px highlight along the top edge of a glass surface (inset shadow in CSS).
 pub fn glass_highlight() -> Hsla {
+    if let Some(a) = with_scheme(|t, _| t.glass.highlight_alpha) {
+        return white_a(a.clamp(0., 1.));
+    }
     white_a(if is_light() { 0.35 } else { 0.08 })
 }
+/// How much a desktop theme deepens the shadows: its `shadow_alpha` over
+/// its default (0.5); 1 with none.
+fn shadow_scale() -> f32 {
+    with_scheme(|t, _| t.glass.shadow_alpha / 0.5).unwrap_or(1.)
+}
+
 /// `0 30px 80px rgba(0,0,0,.45)`.
 pub fn glass_shadow() -> Vec<gpui_kit::BoxShadow> {
     vec![gpui_kit::BoxShadow {
-        color: shadow_a(0.45),
+        color: shadow_a((0.45 * shadow_scale()).clamp(0., 1.)),
         offset: gpui_kit::point(px(0.), px(30.)),
         blur_radius: px(80.),
         spread_radius: px(0.),
@@ -292,7 +341,7 @@ pub fn glass_shadow() -> Vec<gpui_kit::BoxShadow> {
 /// Smaller shadow of the compact menus (context menu, dropdown, select list).
 pub fn glass_shadow_sm() -> Vec<gpui_kit::BoxShadow> {
     vec![gpui_kit::BoxShadow {
-        color: shadow_a(0.42),
+        color: shadow_a((0.42 * shadow_scale()).clamp(0., 1.)),
         offset: gpui_kit::point(px(0.), px(14.)),
         blur_radius: px(36.),
         spread_radius: px(0.),
@@ -319,6 +368,7 @@ mod appearance_tests {
     /// One test only: the appearance is process-wide.
     #[test]
     fn glass_tokens_follow_the_appearance() {
+        let _lock = crate::theme::test_lock();
         set_appearance(Appearance::default());
         assert!((glass_fill().a - 0.95).abs() < 1e-6);
         assert!((glass_fill_solid().a - 0.95).abs() < 1e-6);

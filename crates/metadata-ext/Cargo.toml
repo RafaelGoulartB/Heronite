@@ -8,6 +8,8 @@ description = "Metadata sources the community writes: manifest, package, sandbox
 [dependencies]
 heronite-data = { path = "../data" }
 heronite-platform = { path = "../platform" }
+# Ids, safe zips, atomic installs and lists, shared with the desktop themes.
+heronite-package = { path = "../package" }
 heronite-metadata = { path = "../metadata" }
 # The public-only resolver every request and picture of an extension goes
 # through (`heronite_images::public`).
@@ -31,6 +33,16 @@ chrono = { version = "0.4", default-features = false, features = ["std", "clock"
 
 [dev-dependencies]
 tempfile = "3"
+
+[features]
+# Opt-in tests against the real services (`tests/live.rs`): built only
+# with `--features manual-tests`, so CI neither compiles nor links them.
+manual-tests = []
+
+[[test]]
+name = "live"
+path = "tests/live.rs"
+required-features = ["manual-tests"]
 
 [lints]
 workspace = true

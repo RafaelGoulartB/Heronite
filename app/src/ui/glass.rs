@@ -88,14 +88,22 @@ fn surface(radius: f32, shadow: Vec<BoxShadow>) -> Div {
 /// A big glass surface (popover, sheet, drawer, modal): border, big shadow
 /// and the glass layers. Children added by the caller paint above the layers.
 /// Corners are not clipped for children: give edge-to-edge children their own
-/// radius.
+/// radius. `radius` is the app's (`theme::R_*`): the desktop theme being
+/// drawn scales it (`theme::radius`).
 pub fn glass_panel(radius: f32) -> Div {
-    surface(radius, theme::glass_shadow())
+    glass_panel_px(theme::radius(radius))
 }
 
-/// Compact glass surface for menus and dropdown lists (smaller shadow).
+/// [`glass_panel`] with its corners `radius` px as they are (a radius the
+/// theme already scaled, such as a layout's `$card`).
+pub fn glass_panel_px(radius: f32) -> Div {
+    surface(radius.max(0.), theme::glass_shadow())
+}
+
+/// Compact glass surface for menus and dropdown lists (smaller shadow);
+/// `radius` scaled as [`glass_panel`]'s.
 pub fn glass_menu_surface(radius: f32) -> Div {
-    surface(radius, theme::glass_shadow_sm())
+    surface(theme::radius(radius), theme::glass_shadow_sm())
 }
 
 /// Target size (physical px) of the glass backdrop request for a window of

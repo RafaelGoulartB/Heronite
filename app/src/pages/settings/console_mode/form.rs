@@ -72,10 +72,10 @@ fn commit(d: &mut SettingsPage, key: &str, id: &str, text: String, window: &mut 
 /// the theme the one in use started from has it; `None` while it is the same.
 pub(super) fn reset_button(d: &SettingsPage, id: &str, cx: &mut Context<SettingsPage>) -> Option<Stateful<Div>> {
     let s = d.console_mode.as_ref()?;
-    let base = theme_rows::base_theme(&s.theme.prefs, &s.theme.data.saved)?;
+    let base = theme_rows::base_theme(&s.theme.prefs, &s.theme.data)?;
     let cmd = theme_rows::reset_command(id, &s.theme.prefs, &base).filter(|_| theme_rows::differs(id, &s.theme.prefs, &base))?;
     let hover = SharedString::from(format!("cm-reset-{id}"));
-    let name = theme_rows_name(&s.theme.prefs, &s.theme.data.saved);
+    let name = theme_rows_name(&s.theme.prefs, &s.theme.data);
     Some(
         div()
             .id(hover.clone())
@@ -101,8 +101,8 @@ pub(super) fn reset_button(d: &SettingsPage, id: &str, cx: &mut Context<Settings
 }
 
 /// The shown name of the theme the one in use started from.
-fn theme_rows_name(p: &heronite_data::console_theme::ConsolePrefs, saved: &[heronite_data::console_theme::ConsoleTheme]) -> String {
-    theme_rows::base_theme(p, saved).map(|b| super::home::shown_name(&b)).unwrap_or_default()
+fn theme_rows_name(p: &heronite_data::console_theme::ConsolePrefs, data: &theme_rows::Data) -> String {
+    theme_rows::base_theme(p, data).map(|b| super::home::shown_name(&b)).unwrap_or_default()
 }
 
 /// One option as a row of a card, with its ↺ while it differs from the

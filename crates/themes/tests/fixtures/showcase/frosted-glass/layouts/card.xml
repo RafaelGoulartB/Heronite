@@ -1,0 +1,26 @@
+<!-- Frosted Glass: a gallery card. The cover floats as a rounded print with a soft
+     shadow (it reaches the card's sides, so its corners round); the title and caption rest beneath it
+     on the pane, never over the art. The favourite and copies sit top-right,
+     the store top-left; on hover, the play bar slides up along its foot. -->
+<col radius="$tile" gap="8" pb="4">
+  <stack radius="$tile" clip="true" shadow="md">
+    <widget id="card.cover" />
+    <row top="8" left="8" gap="4" align="center">
+      <widget id="card.store_badges" />
+    </row>
+    <row top="8" right="8" gap="6" align="center">
+      <widget id="card.copies_badge" />
+      <widget id="card.favourite_star" />
+    </row>
+    <col left="0" right="0" bottom="0">
+      <widget id="card.play_overlay" />
+    </col>
+    <col left="0" right="0" bottom="0">
+      <widget id="card.install_progress" />
+    </col>
+  </stack>
+  <col px="3" gap="1">
+    <widget id="card.title" />
+    <widget id="card.caption" />
+  </col>
+</col>

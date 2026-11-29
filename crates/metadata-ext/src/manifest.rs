@@ -4,7 +4,7 @@
 //! Unknown keys are refused where the app must understand every key to stay
 //! safe (`[network]`, and `api` itself); anywhere else they are left out with
 //! a warning ([`Manifest::warnings`]), so a manifest written for a later
-//! minor contract still loads. See `docs/EXTENSIONS.md` for the reference.
+//! minor contract still loads. See `docs/extension/metadata-reference.md` for the reference.
 
 use std::time::Duration;
 
@@ -101,6 +101,9 @@ pub struct Manifest {
     /// `[ids] pattern`: the code it finds in a game's title or file name,
     /// passed to its script as `game.ids.<id>`.
     pub id_pattern: Option<IdPattern>,
+    /// `[ids] example`: a code the pattern finds (checked), in upper case,
+    /// shown in the installer ("Recognises codes like RJ01234567").
+    pub id_example: Option<String>,
     pub network: Network,
     pub settings: Vec<SourceOption>,
     /// Keys left out and other things worth a line in the log.
@@ -199,49 +202,12 @@ impl<'a> Keys<'a> {
 /// direction overrides and isolates, zero-width characters, soft hyphen,
 /// tags...) or a line or paragraph separator: text that shows differently
 /// from what it is, or breaks a line of the log.
-pub fn is_format_char(c: char) -> bool {
-    matches!(
-        c as u32,
-        0xad | 0x600..=0x605
-            | 0x61c
-            | 0x6dd
-            | 0x70f
-            | 0x890..=0x891
-            | 0x8e2
-            | 0x180e
-            | 0x200b..=0x200f
-            | 0x2028..=0x202e
-            | 0x2060..=0x2064
-            | 0x2066..=0x206f
-            | 0xfeff
-            | 0xfff9..=0xfffb
-            | 0x110bd
-            | 0x110cd
-            | 0x13430..=0x1343f
-            | 0x1bca0..=0x1bca3
-            | 0x1d173..=0x1d17a
-            | 0xe0001
-            | 0xe0020..=0xe007f
-    )
-}
+pub use heronite_package::id::is_format_char;
 
 /// Text of 1..=`max` characters, on one line (the `description` may have
 /// line breaks), without control or format characters.
 pub(crate) fn check_text(name: &str, value: &str, max: usize) -> Result<(), ExtensionError> {
-    if value.is_empty() {
-        return Err(err(format!("{name} is empty")));
-    }
-    if value.chars().count() > max {
-        return Err(err(format!("{name} is longer than {max} characters")));
-    }
-    let paragraph = name == "description";
-    if value.chars().any(|c| c.is_control() && !(paragraph && c == '\n')) {
-        return Err(err(format!("{name} has control characters or line breaks")));
-    }
-    if value.chars().any(is_format_char) {
-        return Err(err(format!("{name} has invisible formatting characters")));
-    }
-    Ok(())
+    heronite_package::id::check_text(name, value, max, name == "description").map_err(err)
 }
 
 /// `text` written by the author, as it may appear in the log: escaped, so
@@ -252,24 +218,11 @@ pub(crate) fn escaped(text: &str) -> String {
 
 /// `text` (an author's or a script's) on one line of the log: line breaks,
 /// other control and format characters written as escapes.
-pub fn one_line(text: &str) -> String {
-    text.chars()
-        .flat_map(|c| -> Box<dyn Iterator<Item = char>> {
-            if c.is_control() || is_format_char(c) {
-                Box::new(c.escape_debug())
-            } else {
-                Box::new(std::iter::once(c))
-            }
-        })
-        .collect()
-}
+pub use heronite_package::id::one_line;
 
 /// Whether `id` is lowercase letters and digits in groups joined by single
 /// dashes, 2 to 40 characters long.
-pub fn valid_id(id: &str) -> bool {
-    (2..=40).contains(&id.len())
-        && id.split('-').all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()))
-}
+pub use heronite_package::id::valid_id;
 
 pub(crate) fn http_url(name: &str, value: &str) -> Result<(), ExtensionError> {
     match url::Url::parse(value) {
@@ -344,7 +297,7 @@ impl Manifest {
 
         let provides = provides(&top, kind, &mut warnings)?;
         let (applies_to, asked, game_kind) = applies(&top, &mut warnings)?;
-        let id_pattern = id_pattern(&top, &mut warnings)?;
+        let (id_pattern, id_example) = id_pattern(&top, &mut warnings)?;
         let network = network(&top)?;
         let settings = settings(&table, &mut warnings)?;
         Ok(Self {
@@ -361,6 +314,7 @@ impl Manifest {
             asked,
             game_kind,
             id_pattern,
+            id_example,
             network,
             settings,
             warnings,
@@ -496,16 +450,25 @@ fn platform_ids(names: Vec<String>, warnings: &mut Vec<String>) -> Result<Vec<St
 }
 
 /// `[ids] pattern`, checked: a loose pattern would make guesses sure
-/// matches, so one that breaks a rule refuses the manifest.
-fn id_pattern(top: &Keys<'_>, warnings: &mut Vec<String>) -> Result<Option<IdPattern>, ExtensionError> {
-    let Some(table) = top.table("ids")? else { return Ok(None) };
-    let keys = Keys::new(table, "ids", &["pattern"]);
+/// matches, so one that breaks a rule refuses the manifest. Its `example`,
+/// when given, must be a code the pattern finds, else the manifest is
+/// refused too: the installer shows it as what the pattern recognises.
+fn id_pattern(top: &Keys<'_>, warnings: &mut Vec<String>) -> Result<(Option<IdPattern>, Option<String>), ExtensionError> {
+    let Some(table) = top.table("ids")? else { return Ok((None, None)) };
+    let keys = Keys::new(table, "ids", &["pattern", "example"]);
     warnings.extend(keys.unknown().into_iter().map(|k| format!("unknown key {k} left out")));
-    match keys.get("pattern") {
-        None => Ok(None),
-        Some(Value::String(text)) => IdPattern::parse(text).map(Some).map_err(err),
-        Some(_) => Err(err("ids.pattern must be text (one pattern)")),
-    }
+    let pattern = match keys.get("pattern") {
+        None => None,
+        Some(Value::String(text)) => Some(IdPattern::parse(text).map_err(err)?),
+        Some(_) => return Err(err("ids.pattern must be text (one pattern)")),
+    };
+    let example = match (keys.get("example"), &pattern) {
+        (None, _) => None,
+        (Some(Value::String(text)), Some(p)) => Some(p.check_example(text).map_err(err)?),
+        (Some(Value::String(_)), None) => return Err(err("ids.example needs ids.pattern, the pattern that finds it")),
+        (Some(_), _) => return Err(err("ids.example must be text (one code)")),
+    };
+    Ok((pattern, example))
 }
 
 fn network(top: &Keys<'_>) -> Result<Network, ExtensionError> {

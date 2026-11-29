@@ -78,7 +78,10 @@ label_fn!(tab_bar_name, TabBar {
     Bottom => n_!("Along the bottom, with icons"),
     Title => n_!("Only the current one, centred"),
     Names => n_!("Names only, no buttons"),
+    Heading => n_!("Only the current one, large at the left"),
 });
+label_fn!(hint_style_name, HintStyle { Bar => n_!("A bar along the bottom"), Panel => n_!("A panel in the corner") });
+label_fn!(carousel_style_name, CarouselStyle { Flat => n_!("Side by side"), Arc => n_!("On an arc") });
 label_fn!(spot_actions_name, SpotActions { Full => n_!("Play, status, favourite, more"), Play => n_!("Play and more") });
 label_fn!(headings_name, Headings { Normal => n_!("As written"), Spaced => n_!("Spaced capitals") });
 label_fn!(clock_name, Clock { H24 => n_!("24 h"), H12 => n_!("12 h"), Off => n_!("Hidden") });
@@ -96,12 +99,13 @@ label_fn!(confirm_name, ConfirmButton {
     South => n_!("South (Xbox A, PlayStation ✕)"),
     East => n_!("East (Nintendo A)"),
 });
-label_fn!(sound_style_name, SoundStyle { Soft => n_!("sound style|Soft"), Classic => n_!("Classic") });
+label_fn!(sound_style_name, SoundStyle { Classic => n_!("Classic"), Retro => n_!("sound style|Retro") });
 label_fn!(hints_name, Hints { Always => n_!("Always"), Auto => n_!("Fades by itself"), Off => n_!("Hidden") });
 label_fn!(game_page_name, GamePage { Classic => n_!("Classic"), Hero => n_!("Hero"), Tabs => n_!("Tabs"), Sheet => n_!("Sheet"), Showcase => n_!("Showcase") });
 label_fn!(menu_style_name, MenuStyle { Sidebar => n_!("Sidebar"), Grid => n_!("Grid"), Dock => n_!("Dock"), Rail => n_!("Rail of icons") });
 label_fn!(side_name, Side { Left => n_!("Left"), Right => n_!("Right") });
 label_fn!(grid_panel_name, GridPanel { Title => n_!("Name above"), Right => n_!("Panel on the right") });
+label_fn!(grid_panel_art_name, GridPanelArt { Background => n_!("Background"), Wide => n_!("Wide cover") });
 label_fn!(wheel_items_name, WheelItems { Name => n_!("Name"), Logo => n_!("Logo") });
 label_fn!(launch_screen_name, LaunchScreen { ArtLogo => n_!("Art and logo"), Logo => n_!("Logo on black"), Off => n_!("Off") });
 label_fn!(launch_shade_name, LaunchShade { None => n_!("None"), Soft => n_!("Soft"), Dark => n_!("Dark") });

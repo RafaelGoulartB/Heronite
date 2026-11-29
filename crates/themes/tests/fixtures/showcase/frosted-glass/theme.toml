@@ -1,0 +1,127 @@
+# Frosted Glass: frosted glass panels over the game's art, in teal and apricot.
+id = "frosted-glass"
+name = "Frosted Glass"
+version = "1.0.1"
+api = 1
+kind = "desktop"
+author = "Heronite"
+license = "MIT"
+description = "Frosted glass panels float over the game's art. The game page opens with a large banner and the game's logo, and keeps its details in tabs. Teal and apricot, in dark and light."
+tags = ["glass", "calm", "banner", "dark", "light"]
+base = "dark"
+schemes = ["dark", "light"]
+
+[palette.dark]
+page = "#0b1016"
+panel = "#111821"
+lift = "#18212c"
+text = "#e9eef3"
+muted = "#93a1b0"
+accent = "#5fd0d6"
+on_accent = "#04191b"
+play = "#f2a65a"
+play_text = "#1f1204"
+border = "#233040"
+selection_ring = "#5fd0d6"
+success = "#6fd3a0"
+warning = "#f2c36b"
+danger = "#f08a8a"
+
+[palette.light]
+page = "#e9eef1"
+panel = "#f3f6f8"
+lift = "#ffffff"
+text = "#10202b"
+muted = "#4a5a68"
+accent = "#0a6b74"
+on_accent = "#ffffff"
+play = "#a8481a"
+play_text = "#ffffff"
+border = "#cfd9e0"
+selection_ring = "#0a6b74"
+success = "#1d7a4e"
+warning = "#8f5b00"
+danger = "#b3261e"
+
+[glass]
+tint_dark = "#0f1620"
+tint_light = "#f6f9fb"
+border_alpha = 0.16
+highlight_alpha = 0.08
+shadow_alpha = 0.45
+art_dim_bias = 0.08
+
+[geometry]
+radius_scale = 1.1
+
+[background]
+vignette = 0.28
+gradient_angle = 160.0
+gradient_stops = ["#5fd0d614", "#00000000"]
+
+[icons]
+play_arrow = "icons/play_arrow.svg"
+settings = "icons/settings.svg"
+menu = "icons/menu.svg"
+fa_search = "icons/fa_search.svg"
+grid_view = "icons/grid_view.svg"
+star = "icons/star.svg"
+tune = "icons/tune.svg"
+
+[look]
+cover_corners = "round"
+density = "comfortable"
+cover_hover = "lift"
+cover_label = "auto"
+cover_stores = false
+cover_badges = false
+
+[[variants]]
+id = "mint"
+name = "Mint"
+
+[variants.palette.dark]
+accent = "#7fe0b2"
+on_accent = "#032014"
+play = "#b9a4ff"
+play_text = "#150b33"
+selection_ring = "#7fe0b2"
+
+[variants.palette.light]
+accent = "#17704c"
+play = "#5a3ec2"
+selection_ring = "#17704c"
+
+[[variants]]
+id = "rose"
+name = "Rose"
+
+[variants.palette.dark]
+accent = "#f2a7b8"
+on_accent = "#2a0911"
+play = "#ffd18a"
+play_text = "#2a1600"
+selection_ring = "#f2a7b8"
+
+[variants.palette.light]
+accent = "#a3304e"
+play = "#a3304e"
+selection_ring = "#a3304e"
+
+[[options]]
+id = "flush_panels"
+label = "Panels flush with the window edges"
+type = "switch"
+default = false
+
+[[options]]
+id = "quiet_header"
+label = "Game page without the banner"
+type = "switch"
+default = false
+
+[[options]]
+id = "cover_in_hero"
+label = "Show the cover in the banner"
+type = "switch"
+default = true

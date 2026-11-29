@@ -81,6 +81,9 @@ pub struct LauncherImports {
     pub in_collection: BTreeMap<Launcher, usize>,
     /// Importing (or removing) right now.
     pub busy: BTreeSet<Launcher>,
+    /// Launchers to import again once their import running now is done (it
+    /// read the choices before they changed).
+    again: BTreeSet<Launcher>,
     pub errors: BTreeMap<Launcher, String>,
     /// Games in the Collection twice (see [`Resolve`]).
     pub duplicates: Vec<Duplicate>,
@@ -113,6 +116,7 @@ impl LauncherImports {
             prefs,
             in_collection: BTreeMap::new(),
             busy: BTreeSet::new(),
+            again: BTreeSet::new(),
             errors: BTreeMap::new(),
             duplicates: Vec::new(),
             resolving: BTreeSet::new(),
@@ -326,6 +330,25 @@ impl LauncherImports {
         cx.notify();
     }
 
+    /// Picks whether `launcher`'s games start here or through it
+    /// ([`Launcher::can_start_here`]); while its import is on, they change
+    /// over now.
+    pub fn set_start_here(&mut self, launcher: Launcher, on: bool, cx: &mut Context<Self>) {
+        if !launcher.can_start_here() {
+            return;
+        }
+        if on {
+            self.prefs.start_here.insert(launcher);
+        } else {
+            self.prefs.start_here.remove(&launcher);
+        }
+        self.save(cx);
+        if self.prefs.enabled.contains(&launcher) {
+            self.import(launcher, cx);
+        }
+        cx.notify();
+    }
+
     fn save(&self, cx: &mut Context<Self>) {
         *self.saving.lock().unwrap() = self.prefs.clone();
         let (saving, paths) = (self.saving.clone(), self.paths.clone());
@@ -349,10 +372,21 @@ impl LauncherImports {
     /// Reads `launcher`'s library and brings its games in.
     pub fn import(&mut self, launcher: Launcher, cx: &mut Context<Self>) {
         if !self.busy.insert(launcher) {
+            self.again.insert(launcher);
             return;
         }
         let paths = self.paths.clone();
         let removed = self.prefs.removed.get(&launcher).cloned().unwrap_or_default();
+        let start_here = self.prefs.start_here.contains(&launcher);
+        // Skip games currently installing, updating, moving, verifying or running.
+        let active_apps: BTreeSet<String> = super::downloads_started(cx)
+            .map(|d| {
+                let d = d.read(cx);
+                let mut set: BTreeSet<String> = d.active_app_names();
+                set.extend(d.playing_app_names());
+                set
+            })
+            .unwrap_or_default();
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_spawn(async move {
@@ -361,19 +395,62 @@ impl LauncherImports {
                     if found.in_use {
                         return Err(heronite_i18n::tr!("Close {launcher} to bring its games in.", launcher = launcher.name()));
                     }
-                    let report = heronite_import::sync(&paths, &home(), &found, &removed).map_err(|e| format!("{e:#}"))?;
-                    Ok((report, found.count(), heronite_import::collection::counts(&paths)[&launcher]))
+                    let mut report = heronite_import::sync(&paths, &home(), &found, &removed, start_here).map_err(|e| format!("{e:#}"))?;
+                    // Reconcile Heroic store games that were uninstalled in Heroic.
+                    let mut store_reconciled = false;
+                    if let Some(heroic_lib) = &found.heroic {
+                        let mounts = heronite_data::install_health::Mounts::current();
+                        for (store, app) in heronite_import::heroic::gone_installs(&paths, heroic_lib, &mounts) {
+                            if active_apps.contains(&app) {
+                                continue;
+                            }
+                            let ok = match store {
+                                heronite_import::heroic::Store::Gog => match heronite_gog::ops::forget(&paths, &app) {
+                                    Ok(()) => true,
+                                    Err(err) => {
+                                        log::warn!("forgetting Heroic GOG game {app}: {err:#}");
+                                        false
+                                    }
+                                },
+                                heronite_import::heroic::Store::Amazon => match heronite_amazon::ops::forget(&paths, &app) {
+                                    Ok(()) => true,
+                                    Err(err) => {
+                                        log::warn!("forgetting Heroic Amazon game {app}: {err:#}");
+                                        false
+                                    }
+                                },
+                                heronite_import::heroic::Store::Epic => {
+                                    let r = heronite_epic::ops::forget(&paths, &app);
+                                    if !r.ok {
+                                        log::warn!("forgetting Heroic Epic game {app}: {}", r.message);
+                                    }
+                                    r.ok
+                                }
+                            };
+                            if ok {
+                                log::info!("Heroic uninstalled {} ({app}): marked as not installed", store.runner());
+                                report.updated += 1;
+                                store_reconciled = true;
+                            }
+                        }
+                    }
+                    Ok((report, found.count(), heronite_import::collection::counts(&paths)[&launcher], store_reconciled))
                 })
                 .await;
             this.update(cx, |this, cx| {
                 this.busy.remove(&launcher);
                 match res {
-                    Ok((report, games, in_collection)) => {
+                    Ok((report, games, in_collection, store_reconciled)) => {
                         this.errors.remove(&launcher);
                         let at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
                         this.prefs.last.insert(launcher, LastImport { at, games });
                         this.in_collection.insert(launcher, in_collection);
                         this.save(cx);
+                        if store_reconciled {
+                            if let Some(dl) = super::downloads_started(cx) {
+                                dl.update(cx, |d, cx| d.reload_local(cx));
+                            }
+                        }
                         if report.added > 0 || report.updated > 0 {
                             cx.emit(LauncherImportsEvent::Imported(launcher, report));
                         }
@@ -383,6 +460,9 @@ impl LauncherImports {
                         log::warn!("Importing from {}: {e}", launcher.name());
                         this.errors.insert(launcher, e);
                     }
+                }
+                if this.again.remove(&launcher) && this.prefs.enabled.contains(&launcher) {
+                    this.import(launcher, cx);
                 }
                 cx.notify();
             })
@@ -425,6 +505,9 @@ impl LauncherImports {
                     Err(e) => {
                         this.errors.insert(launcher, format!("{e:#}"));
                     }
+                }
+                if this.again.remove(&launcher) && this.prefs.enabled.contains(&launcher) {
+                    this.import(launcher, cx);
                 }
                 cx.notify();
             })

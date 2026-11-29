@@ -25,8 +25,9 @@ pub(super) fn theme_items() -> [(Theme, &'static str); 4] {
 }
 
 /// A small window in the colours of `scheme`, with the current accent and
-/// solid colour.
-fn window_picture(scheme: Scheme) -> Div {
+/// solid colour (and the desktop theme in use, or the one a
+/// [`theme::drawn_as_theme`] around it forces).
+pub(crate) fn window_picture(scheme: Scheme) -> Div {
     theme::drawn_as(scheme, || {
         let bar = |top: f32, w: f32, a: f32| {
             div().absolute().left(relative(0.34)).top(px(top)).w(relative(w)).h(px(6.)).rounded(px(3.)).bg(theme::ink_a(a))
@@ -88,6 +89,24 @@ pub(super) fn theme_row(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Any
                 .child(div().px(px(2.)).h(px(15.)).text_size(px(11.)).text_color(theme::text_dim()).children(note)),
         );
     }
+    // A desktop theme with one side shows it whatever is picked here.
+    let one_side = theme::pack::active().filter(|t| t.schemes.len() == 1).map(|t| {
+        let name = t.name.clone();
+        let text = if t.schemes[0].is_light() {
+            tr!("{name} has light colours only: Dark and System show it light.", name)
+        } else {
+            tr!("{name} has dark colours only: Light and System show it dark.", name)
+        };
+        div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .text_size(px(12.))
+            .line_height(px(16.))
+            .text_color(theme::text_dim())
+            .child(crate::ui::icon(Icon::InfoOutlined, px(14.), theme::text_dim()))
+            .child(text)
+    });
     div()
         .flex()
         .flex_col()
@@ -104,6 +123,7 @@ pub(super) fn theme_row(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Any
             .py_0(),
         )
         .child(cards)
+        .children(one_side)
         .into_any_element()
 }
 

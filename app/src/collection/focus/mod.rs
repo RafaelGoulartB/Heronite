@@ -11,15 +11,34 @@ pub use description::html_image_size;
 pub(in crate::collection) use panels::{format_hours as hltb_hours, hltb_marker, hltb_note_text, HLTB_COLOURS};
 pub(super) use panels::{RELATED_COVER_H, RELATED_COVER_W};
 
+use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
+
+thread_local! {
+    /// Set while building a Focus/drawer widget whose `<widget>` node in a
+    /// desktop theme already provides its own card surface (`bg`/`border`/`padding`),
+    /// so [`panel`] renders bare instead of nesting a card inside a card.
+    static BARE_PANELS: Cell<bool> = const { Cell::new(false) };
+}
+
+pub(in crate::collection) fn with_bare_panels<T>(bare: bool, f: impl FnOnce() -> T) -> T {
+    let prev = BARE_PANELS.replace(bare);
+    let out = f();
+    BARE_PANELS.set(prev);
+    out
+}
+
+pub(in crate::collection) fn bare_panels() -> bool {
+    BARE_PANELS.with(Cell::get)
+}
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::appearance::Section;
 
 use self::description::render_html;
-use self::panels::{details_panel, details_value_width, hltb_missing_panel, hltb_panel, related_panel};
+use self::panels::{details_panel, hltb_missing_panel, hltb_panel, related_panel};
 use super::vm::{DetailRow, FocusVm};
 use crate::icons::Icon;
 use crate::theme;
@@ -242,7 +261,7 @@ pub(super) fn small_tabs(
     active: usize,
     on_pick: Rc<dyn Fn(usize, &mut Window, &mut App)>,
 ) -> Div {
-    let mut bar = div().flex().flex_none().items_center().gap(px(2.)).p(px(2.)).rounded_full().bg(theme::seg_track());
+    let mut bar = div().flex().flex_wrap().max_w_full().items_center().gap(px(2.)).p(px(2.)).rounded(px(12.)).bg(theme::seg_track());
     for (i, label) in labels.iter().enumerate() {
         let on = i == active;
         let pick = on_pick.clone();
@@ -251,7 +270,7 @@ pub(super) fn small_tabs(
                 .id(SharedString::from(format!("{id}-{i}")))
                 .px(px(10.))
                 .py(px(2.))
-                .rounded_full()
+                .rounded(px(10.))
                 .cursor_pointer()
                 .text_size(px(12.))
                 .text_color(if on { theme::text_bright() } else { Hsla::from(theme::seg_text()) })
@@ -265,13 +284,22 @@ pub(super) fn small_tabs(
 }
 
 /// A section surface. Dense enough that its secondary text (labels at .52)
-/// keeps a 4.5:1 contrast over bright Collection art.
+/// keeps a 4.5:1 contrast over bright Collection art. Renders bare when a
+/// desktop theme's `<widget>` already supplies the surrounding card chrome.
 pub fn panel(facts: bool) -> Div {
-    let d = div().flex().flex_col().border_1();
+    if bare_panels() {
+        return div().flex().flex_col().min_w_0();
+    }
+    let d = div().flex().flex_col().min_w_0().overflow_hidden().border_1();
     if facts {
-        d.pt(px(10.4)).px(px(16.)).pb(px(12.8)).rounded(px(12.)).bg(theme::focus_card_fill(true)).border_color(theme::ink_a(0.1))
+        d.pt(px(10.4))
+            .px(px(16.))
+            .pb(px(12.8))
+            .rounded(px(theme::radius(12.)))
+            .bg(theme::focus_card_fill(true))
+            .border_color(theme::ink_a(0.1))
     } else {
-        d.py(px(15.2)).px(px(16.8)).rounded(px(10.)).bg(theme::focus_card_fill(false)).border_color(theme::ink_a(0.07))
+        d.py(px(15.2)).px(px(16.8)).rounded(px(theme::radius(10.))).bg(theme::focus_card_fill(false)).border_color(theme::ink_a(0.07))
     }
 }
 
@@ -315,7 +343,7 @@ pub(super) fn focus_panel(props: FocusProps, actions: FocusActions) -> AnyElemen
     let details = details_panel(
         &rows,
         &active_facets,
-        details_value_width(details_w),
+        details_w,
         &details_ui.open,
         &details_ui.measure,
         actions.on_facet,
@@ -342,6 +370,7 @@ pub(super) fn focus_panel(props: FocusProps, actions: FocusActions) -> AnyElemen
         if lay.narrow { (None, Some(header), None, Some(div().mb(px(24.)).child(left))) } else { (Some(header), None, Some(left), None) };
 
     let on_scroll_wheel = on_scroll.clone();
+    let content_w = if lay.stacked { lay.main_w } else { lay.main_w + COL_GAP + lay.side_w };
     div()
         .id("focus")
         .relative()
@@ -394,8 +423,9 @@ pub(super) fn focus_panel(props: FocusProps, actions: FocusActions) -> AnyElemen
                                     div()
                                         .flex()
                                         .flex_col()
-                                        .w_full()
-                                        .max_w(px(1480.))
+                                        // `layout`'s width in px, not `min(1480px, 100%)`
+                                        // (see `body`).
+                                        .w(px(content_w))
                                         .when(lay.narrow, |d| d.mx_auto())
                                         .children(scrolled_header)
                                         .children(left_row)
@@ -432,7 +462,7 @@ pub(super) fn stacked_details(props: StackedProps, actions: FocusActions) -> Div
     let details = details_panel(
         &rows,
         &active_facets,
-        details_value_width(width),
+        width,
         &details_ui.open,
         &details_ui.measure,
         actions.on_facet,
@@ -454,6 +484,86 @@ pub(super) fn stacked_details(props: StackedProps, actions: FocusActions) -> Div
             hltb: hltb_section(&vm, details_ui.titles, &actions.on_hltb, &actions.on_title),
         },
     )
+}
+
+/// What [`theme_parts`] builds the sections from.
+pub(super) struct PartsProps<'a> {
+    pub vm: &'a FocusVm,
+    pub cover_for: CoverFor,
+    pub html_images: CoverFor,
+    /// Width of the overview's column (its pictures are sized for it).
+    pub overview_w: f32,
+    /// Width of Details' column (its chips wrap at it).
+    pub details_w: f32,
+    pub active_facets: Vec<(&'static str, SharedString)>,
+    pub related_ui: RelatedUi,
+    pub details_ui: DetailsUi,
+}
+
+/// The sections of the details a desktop theme's layout places one by one.
+#[derive(Default)]
+pub(super) struct ThemeParts {
+    pub overview: Option<AnyElement>,
+    pub details: Option<AnyElement>,
+    pub hltb: Option<AnyElement>,
+    pub related: Option<AnyElement>,
+}
+
+/// The overview, Details, How Long To Beat and Related games of a theme's
+/// layout: each one only when `wanted` (the layout places it) and shown
+/// (Settings → Appearance → sections; How Long To Beat stays, as in the
+/// app's own layout).
+pub(super) fn theme_parts(
+    p: PartsProps<'_>,
+    actions: FocusActions,
+    wanted: impl Fn(&str) -> bool,
+    bare: impl Fn(&str) -> bool,
+) -> ThemeParts {
+    let look = theme::appearance().sections;
+    let vm = p.vm;
+    let overview = (wanted("game.overview") && look.shown(Section::Overview))
+        .then(|| with_bare_panels(bare("game.overview"), || self::overview(vm, &p.html_images, p.overview_w).into_any_element()));
+    let details = (wanted("game.details") && look.shown(Section::Details)).then(|| {
+        with_bare_panels(bare("game.details"), || {
+            let rows = shown_rows(&vm.details, &p.details_ui.hidden);
+            let panel = details_panel(
+                &rows,
+                &p.active_facets,
+                p.details_w,
+                &p.details_ui.open,
+                &p.details_ui.measure,
+                actions.on_facet.clone(),
+                actions.on_open_folder.clone(),
+                actions.on_expand_detail.clone(),
+            );
+            details_section(panel, p.details_ui.titles, &actions.on_title).into_any_element()
+        })
+    });
+    let hltb = wanted("game.hltb")
+        .then(|| with_bare_panels(bare("game.hltb"), || hltb_section(vm, p.details_ui.titles, &actions.on_hltb, &actions.on_title)))
+        .flatten()
+        .map(IntoElement::into_any_element);
+    let related = (wanted("game.related") && look.shown(Section::Related) && !vm.related.is_empty()).then(|| {
+        with_bare_panels(bare("game.related"), || {
+            related_panel(&vm.related, p.related_ui, &p.cover_for, actions.on_select.clone(), actions.on_related.clone()).into_any_element()
+        })
+    });
+    ThemeParts { overview, details, hltb, related }
+}
+
+/// Whether Settings → Appearance shows the section a theme's widget `id`
+/// stands for (`game.screenshots`, `game.timeline`...; the others: yes).
+pub(super) fn theme_section_shown(id: &str) -> bool {
+    let look = theme::appearance().sections;
+    let section = match id {
+        "game.screenshots" => Section::Screenshots,
+        "game.media" => Section::Media,
+        "game.timeline" => Section::Timeline,
+        "game.achievements" => Section::Achievements,
+        "game.links" => Section::Links,
+        _ => return true,
+    };
+    look.shown(section)
 }
 
 /// Title and meta line.
@@ -553,7 +663,9 @@ fn body(lay: &Layout, s: Sections) -> Div {
         .into_iter()
         .filter(is_side)
         .fold(div().flex().flex_col().gap(px(24.)).min_w_0(), |col, section| col.children(side_part(section)));
-    div().flex().items_start().gap(px(COL_GAP)).child(main.flex_1()).child(side.w(px(lay.side_w)).flex_none())
+    // Both columns in px: a column left to stretch has everything in it
+    // measured again and again to find its width, every frame.
+    div().flex().items_start().gap(px(COL_GAP)).child(main.w(px(lay.main_w)).flex_none()).child(side.w(px(lay.side_w)).flex_none())
 }
 
 #[cfg(test)]
@@ -562,24 +674,18 @@ mod tests {
     use crate::theme;
 
     #[test]
-    fn wide_panel_keeps_two_detail_columns() {
+    fn the_panel_width_picks_columns_stacked_or_narrow() {
+        // Wide: two detail columns.
         let lay = layout(1920. - theme::LIST_COL_W);
         assert!(!lay.narrow && !lay.stacked);
         assert!(lay.main_w >= MAIN_MIN_W);
         assert_eq!(lay.side_w, SIDE_MAX_W);
-    }
-
-    #[test]
-    fn medium_panel_stacks_the_side_sections() {
-        // 1600 px window next to the 3-cover list: two columns would leave
-        // the main one about 380 px wide.
+        // Medium: a 1600 px window next to the 3-cover list would leave the
+        // main column about 380 px wide, so the side sections stack.
         let lay = layout(1600. - theme::LIST_COL_W);
         assert!(!lay.narrow && lay.stacked);
         assert_eq!(lay.left_w, 232.);
-    }
-
-    #[test]
-    fn small_panel_is_narrow() {
+        // Small: narrow.
         let lay = layout(1000. - theme::LIST_COL_W_MD);
         assert!(lay.narrow && lay.stacked);
         assert_eq!(lay.left_w, 0.);

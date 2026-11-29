@@ -31,6 +31,13 @@
 //!
 //! `--no-gui` means "do not show the window". `--console` and `--fullscreen`
 //! show it in console mode and/or fullscreen.
+//!
+//! `--safe-mode` starts without the desktop theme; `--theme-dev <dir>` draws
+//! the theme folder `dir` and again each time it changes. `heronite-rs theme
+//! new|check|pack ...` makes, checks or packs a theme and exits
+//! ([`run_theme_command`]).
+
+use std::path::{Path, PathBuf};
 
 use heronite_data::clients::Client;
 
@@ -99,6 +106,11 @@ pub struct Cli {
     /// `--autostart`: started with the session (the autostart entry); only
     /// then does "Start minimized" apply.
     pub autostart: bool,
+    /// `--safe-mode`: no desktop theme for this run (the saved one stays).
+    pub safe_mode: bool,
+    /// `--theme-dev <dir>`: draw the theme folder `dir`, again each time it
+    /// changes.
+    pub theme_dev: Option<PathBuf>,
     pub help: bool,
     /// Problems worth telling the user (unusable `--launch`).
     pub errors: Vec<String>,
@@ -121,6 +133,14 @@ Usage:
   --autostart                         started with the system (\"Start minimized\" applies)
   --handoff                           start the instance detached and exit at once (Sunshine)
   --display-probe                     print the monitors, their modes and HDR as JSON, and exit
+  --safe-mode                         start without the desktop theme (it stays saved)
+  --theme-dev <dir>                   draw the theme folder <dir>, again each time a file in it changes
+  heronite-rs theme new <dir> [--id <id>] [--name <name>] [--author <author>]
+                                      write a starter desktop theme into <dir>
+  heronite-rs theme check <dir|file> [--strict]
+                                      check a theme folder or package (--strict: warnings fail too)
+  heronite-rs theme pack <dir> [<out.heronite-theme>]
+                                      check a theme folder and pack it to share
   -h, --help                          this text
 ";
 
@@ -141,6 +161,233 @@ pub const HANDOFF: &str = "--handoff";
 /// without [`HANDOFF`].
 pub fn without_handoff<I: IntoIterator<Item = std::ffi::OsString>>(args: I) -> Vec<std::ffi::OsString> {
     args.into_iter().filter(|a| a != HANDOFF).collect()
+}
+
+const THEME_DEV_USAGE: &str = "--theme-dev needs a theme folder: --theme-dev <dir>";
+
+/// The subcommand of [`run_theme_command`].
+pub const THEME_COMMAND: &str = "theme";
+
+/// Whether the command line is `theme ...` ([`run_theme_command`]).
+pub fn wants_theme_command(args: &[String]) -> bool {
+    args.first().is_some_and(|a| a == THEME_COMMAND)
+}
+
+const THEME_USAGE: &str = "\
+usage: heronite-rs theme new <dir> [--id <id>] [--name <name>] [--author <author>]
+       heronite-rs theme check <dir|file> [--strict]
+       heronite-rs theme pack <dir> [<out.heronite-theme>]
+A folder with a console-theme.json is a console theme: check and pack
+read it as one (pack writes <id>-<version>.heronite-console-theme).
+";
+
+/// `--name value` or `--name=value` among `args`.
+fn flag_value(args: &[String], name: &str) -> Option<String> {
+    let eq = format!("{name}=");
+    args.iter().enumerate().find_map(|(i, a)| match a.strip_prefix(&eq) {
+        Some(v) => Some(v.to_owned()),
+        None if a == name => args.get(i + 1).cloned(),
+        None => None,
+    })
+}
+
+/// The arguments that are not flags (nor a flag's value) among `args`.
+fn positional<'a>(args: &'a [String], with_value: &[&str]) -> Vec<&'a str> {
+    let mut out = Vec::new();
+    let mut skip = false;
+    for a in args {
+        if std::mem::take(&mut skip) {
+            continue;
+        }
+        if with_value.contains(&a.as_str()) {
+            skip = true;
+        } else if !a.starts_with("--") {
+            out.push(a.as_str());
+        }
+    }
+    out
+}
+
+/// `My cool-theme` → `my-cool-theme`: an id from a folder's name.
+fn id_from(name: &str) -> String {
+    let mut id = String::new();
+    for c in name.chars() {
+        if c.is_ascii_alphanumeric() {
+            id.push(c.to_ascii_lowercase());
+        } else if !id.is_empty() && !id.ends_with('-') {
+            id.push('-');
+        }
+    }
+    id.trim_end_matches('-').to_owned()
+}
+
+/// `my-cool-theme` → `My Cool Theme`.
+fn name_from(id: &str) -> String {
+    id.split('-')
+        .filter(|w| !w.is_empty())
+        .map(|w| {
+            let mut c = w.chars();
+            c.next().map(|f| f.to_ascii_uppercase().to_string() + c.as_str()).unwrap_or_default()
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Prints what a package says of itself and its warnings; returns the
+/// warning count.
+fn report(pkg: &heronite_themes::ThemePackage) -> usize {
+    let m = &pkg.manifest;
+    println!(
+        "{} ({}) {}: {} layout(s), {} icon(s), {} font file(s)",
+        m.name,
+        m.id,
+        m.version,
+        pkg.layouts.len(),
+        pkg.icons.len(),
+        pkg.fonts.len()
+    );
+    println!("sha256 {}", pkg.sha256);
+    for w in &pkg.warnings {
+        println!("warning: {w}");
+    }
+    pkg.warnings.len()
+}
+
+/// Prints what a console theme package says of itself.
+fn report_console(pkg: &heronite_themes::console::ConsolePackage) {
+    let t = &pkg.theme;
+    let pictures = pkg.files.iter().filter(|(n, _)| n.starts_with("images/")).count();
+    println!("{} ({}) {}: {} tab(s) ({}), {} picture(s)", t.name, t.id, pkg.version, t.tabs.len(), pkg.layouts().join(", "), pictures);
+    println!("sha256 {}", pkg.sha256);
+}
+
+fn default_console_pack_out(path: &Path, id: &str, version: &semver::Version) -> PathBuf {
+    let folder = if path.file_name().is_some_and(|n| n == heronite_themes::console::MANIFEST) {
+        path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."))
+    } else {
+        path
+    };
+    let file = format!("{id}-{version}{}", heronite_themes::console::SUFFIX);
+    folder.parent().filter(|p| !p.as_os_str().is_empty()).map_or_else(|| PathBuf::from(&file), |p| p.join(&file))
+}
+
+/// `theme check` / `theme pack` of a console theme (`path` holds a
+/// `console-theme.json`); `out` for pack.
+fn run_console_theme(sub: &str, path: &Path, out: Option<PathBuf>) -> i32 {
+    use heronite_themes::console;
+    let pkg = match console::read(path) {
+        Ok(pkg) => pkg,
+        Err(e) => {
+            eprintln!("heronite-rs theme: {e}");
+            return 1;
+        }
+    };
+    report_console(&pkg);
+    if sub == "check" {
+        println!("ok");
+        return 0;
+    }
+    let out = out.unwrap_or_else(|| default_console_pack_out(path, pkg.id(), &pkg.version));
+    match console::pack_folder(path, &out) {
+        Ok(sha) => {
+            println!("packed {} (sha256 {sha})", out.display());
+            0
+        }
+        Err(e) => {
+            eprintln!("heronite-rs theme: {e}");
+            1
+        }
+    }
+}
+
+/// `heronite-rs theme <new|check|pack> ...` (`args` without `theme`):
+/// prints what it did or why it could not, and gives the exit code.
+pub fn run_theme_command(args: &[String]) -> i32 {
+    use heronite_themes::package;
+    let fail = |e: &dyn std::fmt::Display| {
+        eprintln!("heronite-rs theme: {e}");
+        1
+    };
+    let sub = args.first().map(String::as_str);
+    let rest = args.get(1..).unwrap_or_default();
+    match sub {
+        Some("new") => {
+            let [dir] = positional(rest, &["--id", "--name", "--author"])[..] else {
+                eprint!("{THEME_USAGE}");
+                return 2;
+            };
+            let dir = Path::new(dir);
+            let folder = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let id = flag_value(rest, "--id").unwrap_or_else(|| id_from(&folder));
+            let name = flag_value(rest, "--name").unwrap_or_else(|| name_from(&id));
+            let author = flag_value(rest, "--author").unwrap_or_else(|| "Unknown".to_owned());
+            match package::scaffold_new(dir, &id, &name, &author, None) {
+                Ok(()) => {
+                    println!("wrote the theme \"{name}\" ({id}) into {}", dir.display());
+                    println!("try it: heronite-rs --theme-dev {}", dir.display());
+                    0
+                }
+                Err(e) => fail(&e),
+            }
+        }
+        Some("check") => {
+            let [path] = positional(rest, &[])[..] else {
+                eprint!("{THEME_USAGE}");
+                return 2;
+            };
+            if heronite_themes::console::is_console_package(Path::new(path)) {
+                return run_console_theme("check", Path::new(path), None);
+            }
+            match package::read(Path::new(path)) {
+                Ok(pkg) => {
+                    let warnings = report(&pkg);
+                    if !pkg.manifest.supported() {
+                        return fail(&format!("it needs a later Heronite (theme api {})", pkg.manifest.api));
+                    }
+                    if warnings > 0 && rest.iter().any(|a| a == "--strict") {
+                        return fail(&format!("{warnings} warning(s)"));
+                    }
+                    println!("ok");
+                    0
+                }
+                Err(e) => fail(&e),
+            }
+        }
+        Some("pack") => {
+            let (dir, out) = match positional(rest, &[])[..] {
+                [dir] => (dir, None),
+                [dir, out] => (dir, Some(PathBuf::from(out))),
+                _ => {
+                    eprint!("{THEME_USAGE}");
+                    return 2;
+                }
+            };
+            let dir = Path::new(dir);
+            if heronite_themes::console::is_console_package(dir) {
+                return run_console_theme("pack", dir, out);
+            }
+            let pkg = match package::read(dir) {
+                Ok(pkg) => pkg,
+                Err(e) => return fail(&e),
+            };
+            report(&pkg);
+            let out = out.unwrap_or_else(|| {
+                let file = format!("{}-{}{}", pkg.manifest.id, pkg.manifest.version, package::SUFFIX);
+                dir.parent().map_or_else(|| PathBuf::from(&file), |p| p.join(&file))
+            });
+            match package::pack_folder(dir, &out) {
+                Ok(sha) => {
+                    println!("packed {} (sha256 {sha})", out.display());
+                    0
+                }
+                Err(e) => fail(&e),
+            }
+        }
+        _ => {
+            eprint!("{THEME_USAGE}");
+            2
+        }
+    }
 }
 
 const OPEN_CLIENT_USAGE: &str = "--open-client needs a store client: battlenet, ea, ubisoft or rockstar";
@@ -242,6 +489,18 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Cli {
             "--autostart" => cli.autostart = true,
             "--screenshot" => cli.screenshot = true,
             "--quick-launch" => cli.quick_launch = true,
+            "--safe-mode" => cli.safe_mode = true,
+            "--theme-dev" => match args.get(i + 1).filter(|s| !s.starts_with("--")) {
+                Some(dir) => {
+                    cli.theme_dev = Some(PathBuf::from(dir));
+                    i += 1;
+                }
+                None => cli.errors.push(THEME_DEV_USAGE.into()),
+            },
+            _ if a.starts_with("--theme-dev=") => match &a["--theme-dev=".len()..] {
+                "" => cli.errors.push(THEME_DEV_USAGE.into()),
+                dir => cli.theme_dev = Some(PathBuf::from(dir)),
+            },
             "-h" | "--help" => cli.help = true,
             "--launch" => {
                 let first = args.get(i + 1).filter(|s| !s.starts_with("--"));
@@ -334,6 +593,48 @@ mod tests {
 
     fn req(runner: Option<&str>, app: &str) -> LaunchRequest {
         LaunchRequest { runner: runner.map(str::to_string), app_name: app.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn safe_mode_and_a_theme_folder() {
+        let c = p(&["--safe-mode", "--theme-dev", "/work/my-theme"]);
+        assert!(c.safe_mode);
+        assert_eq!(c.theme_dev, Some(PathBuf::from("/work/my-theme")));
+        assert!(c.errors.is_empty());
+        assert_eq!(p(&["--theme-dev=themes/neon"]).theme_dev, Some(PathBuf::from("themes/neon")));
+        assert_eq!(p(&["--theme-dev"]).errors.len(), 1);
+        assert_eq!(p(&["--theme-dev", "--console"]).errors.len(), 1);
+        assert!(!p(&[]).safe_mode);
+    }
+
+    #[test]
+    fn the_theme_subcommand() {
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(wants_theme_command(&args(&["theme", "check", "x"])));
+        assert!(!wants_theme_command(&args(&["--theme-dev", "x"])));
+        assert!(!wants_theme_command(&args(&[])));
+        assert_eq!(id_from("My cool_Theme 2"), "my-cool-theme-2");
+        assert_eq!(name_from("my-cool-theme"), "My Cool Theme");
+        assert_eq!(positional(&args(&["dir", "--id", "x", "--name=y"]), &["--id"]), ["dir"]);
+        assert_eq!(flag_value(&args(&["--id", "x"]), "--id").as_deref(), Some("x"));
+        assert_eq!(flag_value(&args(&["--name=Neon Arcade"]), "--name").as_deref(), Some("Neon Arcade"));
+        let v = semver::Version::new(1, 0, 0);
+        assert_eq!(
+            default_console_pack_out(Path::new("my-theme"), "night-shelf", &v),
+            PathBuf::from("night-shelf-1.0.0.heronite-console-theme")
+        );
+        assert_eq!(
+            default_console_pack_out(Path::new("my-theme/console-theme.json"), "night-shelf", &v),
+            PathBuf::from("night-shelf-1.0.0.heronite-console-theme")
+        );
+        assert_eq!(
+            default_console_pack_out(Path::new("a/b/my-theme/console-theme.json"), "night-shelf", &v),
+            Path::new("a").join("b").join("night-shelf-1.0.0.heronite-console-theme")
+        );
+        assert_eq!(
+            default_console_pack_out(Path::new("console-theme.json"), "night-shelf", &v),
+            PathBuf::from("night-shelf-1.0.0.heronite-console-theme")
+        );
     }
 
     #[test]

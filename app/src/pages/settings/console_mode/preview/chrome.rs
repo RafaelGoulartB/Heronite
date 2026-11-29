@@ -1,11 +1,12 @@
 //! The bars of a picture: the tabs, the clock and the status icons at the
 //! top (Spotlight's tabs as pills centred over the screen, its clock
 //! larger), the tab bar along the bottom, and the button hints (monochrome
-//! glyphs, the menu and the tabs on the left, the actions on the right).
+//! glyphs or the classic colours, the menu and the tabs on the left, the
+//! actions on the right; or the actions down a panel in the corner).
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_data::console_theme::{Clock, Glyphs, Hints, Layout, TabBar};
+use heronite_data::console_theme::{Clock, Glyphs, HintStyle, Hints, Layout, TabBar};
 use heronite_i18n::tr;
 
 use super::Pic;
@@ -59,6 +60,10 @@ impl Pic<'_, '_> {
     fn mono_glyph(&self, text: &'static str) -> Div {
         if text.chars().count() > 1 {
             return self.key(text);
+        }
+        // `controls.colourGlyphs`: the letters on their classic colours.
+        if let Some(fill) = crate::console::kit::letter_colour(text).filter(|_| self.t.controls.colour_glyphs) {
+            return self.glyph(text, fill).size(self.u(9.5)).min_w(self.u(9.5)).rounded_full().text_size(self.u(5.5));
         }
         div()
             .flex_none()
@@ -127,6 +132,11 @@ impl Pic<'_, '_> {
                         self.label(name.clone(), 11., if on { self.text } else { self.muted }).when(on, |d| d.font_weight(theme::W_BOLD)),
                     );
                 }
+            }
+            // The current tab's name, large, as the page's heading.
+            TabBar::Heading => {
+                let name = names.get(self.tab).cloned().unwrap_or_default();
+                left = left.child(self.heading(name, 19.).font_weight(theme::W_REGULAR));
             }
             TabBar::Title | TabBar::Bottom => {}
         }
@@ -227,37 +237,32 @@ impl Pic<'_, '_> {
             ));
         let tabs =
             (self.t.tabs.len() > 1).then(|| hint(div().flex().gap(self.u(2.)).child(self.key("LB")).child(self.key("RB")), tr!("Tabs")));
-        let left = div().flex().items_center().gap(self.u(12.)).child(hint(menu, tr!("Menu"))).children(tabs);
+        let system: Vec<Div> = std::iter::once(hint(menu, tr!("Menu"))).chain(tabs).collect();
         let cinema = self.t.tabs.get(self.tab).is_some_and(|t| t.layout == Layout::Cinema);
         // A and X as the theme's `nav.aButton` says, as on the console.
         let details_on_a = self.t.nav.a_button == heronite_data::console_theme::AButton::Details;
         // Cinema: Y the search, A / X the page and Play as the setting says;
         // Spotlight's row: A opens the actions, X plays; elsewhere A and B.
-        let right = if cinema {
-            div()
-                .flex()
-                .items_center()
-                .gap(self.u(12.))
-                .child(hint(self.mono_glyph(north), tr!("Search")))
-                .child(hint(self.mono_glyph(west), if details_on_a { tr!("Play") } else { tr!("Details") }))
-                .child(hint(self.mono_glyph(a), if details_on_a { tr!("Details") } else { tr!("Play") }))
+        // In the panel's order (A first); Cinema's bar ends with A instead.
+        let mut actions = if cinema {
+            vec![
+                hint(self.mono_glyph(a), if details_on_a { tr!("Details") } else { tr!("Play") }),
+                hint(self.mono_glyph(west), if details_on_a { tr!("Play") } else { tr!("Details") }),
+                hint(self.mono_glyph(north), tr!("Search")),
+            ]
         } else if self.spotlight_tab() {
-            div()
-                .flex()
-                .items_center()
-                .gap(self.u(12.))
-                .child(hint(self.mono_glyph(a), tr!("Actions")))
-                .child(hint(self.mono_glyph(west), tr!("Play")))
+            vec![hint(self.mono_glyph(a), tr!("Actions")), hint(self.mono_glyph(west), tr!("Play"))]
         } else {
-            div()
-                .flex()
-                .items_center()
-                .gap(self.u(12.))
-                .child(hint(self.mono_glyph(a), tr!("Select")))
-                .child(hint(self.mono_glyph(b), tr!("Back")))
+            vec![hint(self.mono_glyph(a), tr!("Select")), hint(self.mono_glyph(b), tr!("Back"))]
         };
         // Hints that fade by themselves show faint.
         let faint = c.hints == Hints::Auto;
+        if c.hint_style == HintStyle::Panel {
+            return Some(self.hint_panel(actions, system, bottom, faint));
+        }
+        if cinema {
+            actions.reverse();
+        }
         Some(
             div()
                 .absolute()
@@ -268,8 +273,32 @@ impl Pic<'_, '_> {
                 .items_center()
                 .justify_between()
                 .when(faint, |d| d.opacity(0.6))
-                .child(left)
-                .child(right),
+                .child(div().flex().items_center().gap(self.u(12.)).children(system))
+                .child(div().flex().items_center().gap(self.u(12.)).children(actions)),
         )
+    }
+
+    /// The hints as the console's panel (`controls.hintStyle: panel`): a
+    /// small rounded box in the bottom-left corner, the actions one per row
+    /// and the menu and tabs on a compact line under them.
+    fn hint_panel(&self, actions: Vec<Div>, system: Vec<Div>, bottom: f32, faint: bool) -> Div {
+        div()
+            .absolute()
+            .left(self.u(18. + self.inset.0))
+            .bottom(self.u(bottom + 4.))
+            .flex()
+            .flex_col()
+            .gap(self.u(4.5))
+            .min_w(self.u(70.))
+            .px(self.u(8.))
+            .py(self.u(6.5))
+            .rounded(self.u(6.))
+            .bg(self.panel)
+            .border(self.u(0.6))
+            .border_color(Rgba { a: 0.12, ..self.text })
+            .when(faint, |d| d.opacity(0.6))
+            .children(actions)
+            .child(div().h(self.u(0.6)).bg(Rgba { a: 0.12, ..self.text }))
+            .child(div().flex().items_center().gap(self.u(7.)).opacity(0.8).children(system))
     }
 }

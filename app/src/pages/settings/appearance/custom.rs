@@ -1,8 +1,9 @@
 //! Settings → Appearance → Custom theme: the six colours of the user's own
 //! theme, one picked at a time (a colour picker to drag on, a hex field,
 //! suggestions), a contrast check with a fix for the text colours, and the
-//! themes saved by name (apply, delete, export, import). Every change
-//! applies at once and is saved when the drag ends.
+//! themes saved by name (apply, delete, export, import), and the colours
+//! exported as a desktop theme package (`.heronite-theme`) to share or to
+//! build on. Every change applies at once and is saved when the drag ends.
 
 use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::*;
@@ -35,6 +36,8 @@ pub(super) struct Editor {
     /// The saved themes; `None` until read.
     saved: Option<Vec<CustomTheme>>,
     saved_task: Option<Task<()>>,
+    /// Where the last theme package was written, once it was.
+    packed: Option<String>,
 }
 
 impl Editor {
@@ -46,7 +49,14 @@ impl Editor {
             PickerEvent::Commit(c) => set_colour(d, c, true, cx),
         })
         .detach();
-        Self { role, picker, name: crate::ui::fields::new_input(window, cx, "", tr!("Theme name")), saved: None, saved_task: None }
+        Self {
+            role,
+            picker,
+            name: crate::ui::fields::new_input(window, cx, "", tr!("Theme name")),
+            saved: None,
+            saved_task: None,
+            packed: None,
+        }
     }
 }
 
@@ -344,6 +354,21 @@ fn saved_row(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> AnyElement {
     }));
     let export = button("custom-export", ButtonKind::Glass, tr!("Export…")).on_click(cx.listener(|d, _, _, cx| export(d, cx)));
     let import = button("custom-import", ButtonKind::Glass, tr!("Import…")).on_click(cx.listener(|_, _, _, cx| import(cx)));
+    let package = button("custom-package", ButtonKind::Glass, tr!("Export as theme package…"))
+        .tooltip(crate::ui::tooltip(tr!(
+            "A .heronite-theme file with these colours: install it, share it, or unpack it to build a theme on."
+        )))
+        .on_click(cx.listener(|d, _, _, cx| export_package(d, cx)));
+    let packed = d.appearance.custom_editor.packed.clone().map(|path| {
+        div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .text_size(px(12.))
+            .text_color(theme::text_dim())
+            .child(icon(Icon::Check, px(14.), theme::readable(theme::success())))
+            .child(div().min_w_0().truncate().child(tr!("Theme package saved to {path}", path)))
+    });
     let has_saved = d.appearance.custom_editor.saved.as_ref().is_some_and(|l| !l.is_empty());
     div()
         .flex()
@@ -365,8 +390,10 @@ fn saved_row(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> AnyElement {
                 .child(save)
                 .child(div().flex_1())
                 .child(export)
-                .child(import),
+                .child(import)
+                .child(package),
         )
+        .children(packed)
         .into_any_element()
 }
 
@@ -455,4 +482,92 @@ fn import(cx: &mut Context<SettingsPage>) {
         .ok();
     })
     .detach();
+}
+
+/// A theme id made of `name` (2 to 40 lowercase letters and digits,
+/// single dashes between), or `my-theme`.
+fn theme_id(name: &str) -> String {
+    let mut id = String::new();
+    for c in name.chars().flat_map(char::to_lowercase) {
+        if c.is_ascii_alphanumeric() {
+            id.push(c);
+        } else if !id.is_empty() && !id.ends_with('-') {
+            id.push('-');
+        }
+    }
+    let id: String = id.trim_end_matches('-').chars().take(40).collect();
+    let id = id.trim_end_matches('-').to_owned();
+    if id.len() < 2 {
+        "my-theme".to_owned()
+    } else {
+        id
+    }
+}
+
+/// Writes the colours on screen as a desktop theme package the user picks
+/// the place of: a starter theme made of them, packed.
+fn export_package(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
+    let palette = d.appearance.ui.custom;
+    let dir = dirs::download_dir().or_else(dirs::home_dir).unwrap_or_else(|| std::path::PathBuf::from("."));
+    let suggested = format!("my-theme{}", heronite_themes::package::SUFFIX);
+    let rx = cx.prompt_for_new_path(&dir, Some(&suggested));
+    cx.spawn(async move |this, cx| {
+        let Ok(Ok(Some(path))) = rx.await else { return };
+        let res = cx
+            .background_spawn(async move {
+                let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                let name: String = stem.trim().chars().take(40).collect();
+                let name = if name.trim().is_empty() { "My theme".to_owned() } else { name.trim().to_owned() };
+                let author = std::env::var("USER").or_else(|_| std::env::var("USERNAME")).ok().filter(|a| !a.trim().is_empty());
+                let author: String = author.unwrap_or_else(|| "Heronite".to_owned()).chars().take(80).collect();
+                let out = if path.extension().is_some() { path.clone() } else { path.with_extension("heronite-theme") };
+                let work = std::env::temp_dir().join(format!(
+                    "heronite-theme-export-{}-{}",
+                    std::process::id(),
+                    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos())
+                ));
+                let packed = heronite_themes::package::scaffold_new(&work, &theme_id(&name), &name, &author, Some(palette))
+                    .and_then(|()| heronite_themes::package::pack_folder(&work, &out));
+                let _ = std::fs::remove_dir_all(&work);
+                packed.map(|_| out)
+            })
+            .await;
+        this.update(cx, |d, cx| {
+            match res {
+                Ok(out) => {
+                    d.appearance.custom_editor.packed = Some(out.display().to_string());
+                    d.error = None;
+                }
+                Err(err) => d.error = Some(tr!("The theme package could not be written: {err}", err = err.to_string()).into()),
+            }
+            cx.notify();
+        })
+        .ok();
+    })
+    .detach();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::theme_id;
+
+    #[test]
+    fn a_theme_id_is_made_of_the_name() {
+        assert_eq!(theme_id("My Night Theme"), "my-night-theme");
+        assert_eq!(theme_id("  --Ocean__Blue!! "), "ocean-blue");
+        assert_eq!(theme_id("é"), "my-theme");
+        assert_eq!(theme_id(&"a".repeat(60)).len(), 40);
+    }
+
+    #[test]
+    fn the_colours_pack_as_a_theme() {
+        let dir = tempfile::tempdir().unwrap();
+        let work = dir.path().join("work");
+        let out = dir.path().join("mine.heronite-theme");
+        let palette = heronite_data::appearance::Palette::LIGHT;
+        heronite_themes::package::scaffold_new(&work, &theme_id("Mine"), "Mine", "Me", Some(palette)).unwrap();
+        heronite_themes::package::pack_folder(&work, &out).unwrap();
+        let pkg = heronite_themes::package::read(&out).unwrap();
+        assert_eq!(pkg.id(), "mine");
+    }
 }

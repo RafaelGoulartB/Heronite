@@ -14,6 +14,7 @@ fn data() -> Data {
             genres: vec!["Adventure".into()],
         },
         saved: Vec::new(),
+        installed: Vec::new(),
     }
 }
 
@@ -33,14 +34,6 @@ fn classic() -> ConsolePrefs {
 fn rows_of(prefs: &ConsolePrefs, card: Card) -> Vec<Row> {
     let d = data();
     rows(card, &Ctx { prefs, data: &d })
-}
-
-#[test]
-fn a_new_machine_starts_on_minimal_listed_first() {
-    let p = ConsolePrefs::default();
-    assert_eq!((p.theme.id.as_str(), p.based_on.as_str()), ("minimal", "minimal"));
-    assert_eq!(theme_list(&[])[0].0, "minimal");
-    assert!(!is_edited(&p, &[]));
 }
 
 #[test]
@@ -200,6 +193,11 @@ fn layout_options_wait_for_a_tab_that_uses_them() {
     let mut p = classic();
     let row = |p: &ConsolePrefs, id: &str| rows_of(p, Card::Layouts).into_iter().find(|r| r.id.as_ref() == id).unwrap();
     assert!(row(&p, "layouts.jump_letters").enabled, "Classic has a grid");
+    assert!(!row(&p, "layouts.grid_panel_art").enabled, "needs the right-hand panel");
+    assert!(change(&mut p, "layouts.grid_panel", choice(1)));
+    assert!(row(&p, "layouts.grid_panel_art").enabled);
+    assert!(change(&mut p, "layouts.grid_panel_art", choice(1)));
+    assert_eq!(p.theme.layouts.grid_panel_art, GridPanelArt::Wide);
     assert!(!row(&p, "layouts.dashboard.week").enabled);
     change(&mut p, "tab.0.layout", choice(3));
     assert!(row(&p, "layouts.dashboard.week").enabled);
@@ -216,10 +214,13 @@ fn layout_options_wait_for_a_tab_that_uses_them() {
 
 #[test]
 fn a_theme_is_edited_when_it_differs_from_its_base() {
+    // A new machine starts on Minimal, listed first, unedited.
     let mut p = ConsolePrefs::default();
-    assert!(!is_edited(&p, &[]));
+    assert_eq!((p.theme.id.as_str(), p.based_on.as_str()), ("minimal", "minimal"));
+    assert_eq!(theme_list(&Data::default())[0].0, "minimal");
+    assert!(!is_edited(&p, &Data::default()));
     change(&mut p, "nav.wrap", Value::Toggle(true));
-    assert!(is_edited(&p, &[]));
+    assert!(is_edited(&p, &Data::default()));
     let row = rows_of(&p, Card::Theme).into_iter().find(|r| r.id.as_ref() == "theme.use").unwrap();
     match row.value {
         Value::Choice { options, index } => assert_eq!(index, options.len() - 1, "shows Customised"),
@@ -230,12 +231,12 @@ fn a_theme_is_edited_when_it_differs_from_its_base() {
 #[test]
 fn picking_a_theme_replaces_the_theme_and_its_base() {
     let mut p = ConsolePrefs::default();
-    let list = theme_list(&[]);
+    let list = theme_list(&Data::default());
     let at = list.iter().position(|(id, _)| id == "cinema").unwrap();
     assert!(change(&mut p, "theme.use", choice(at)));
     assert_eq!(p.based_on, "cinema");
     assert_eq!(p.theme, presets::cinema());
-    assert!(!is_edited(&p, &[]));
+    assert!(!is_edited(&p, &Data::default()));
     assert!(run(&mut p, &Command::new("theme.reset", Arg::Press), &data()));
     assert_eq!(p.theme, presets::minimal());
     assert_eq!(p.based_on, "minimal");
@@ -328,15 +329,50 @@ fn export_names_follow_the_id() {
 }
 
 #[test]
+fn an_installed_theme_is_listed_and_picked_by_its_package_key() {
+    let mut theme = presets::cinema();
+    theme.id = "night-shelf".into();
+    theme.name = "Night Shelf".into();
+    let look = InstalledLook {
+        theme: theme.clone(),
+        version: "1.0.0".into(),
+        dir: PathBuf::from("/data/extensions/console-themes/night-shelf"),
+        preview: PathBuf::from("/data/extensions/console-themes/night-shelf/preview.webp"),
+        list: None,
+    };
+    // A saved theme with the same id stays its own.
+    let mut mine = presets::pulse();
+    mine.id = "night-shelf".into();
+    mine.name = "Mine".into();
+    let data = Data { installed: vec![look], saved: vec![mine.clone()], ..data() };
+    let list = theme_list(&data);
+    let keys: Vec<&str> = list.iter().map(|(k, _)| k.as_str()).collect();
+    let (pkg, own) =
+        (keys.iter().position(|k| *k == "package:night-shelf").unwrap(), keys.iter().position(|k| *k == "night-shelf").unwrap());
+    assert!(pkg > keys.iter().position(|k| *k == "living-room").unwrap() && own > pkg, "presets, installed, saved: {keys:?}");
+    let mut p = classic();
+    assert!(run(&mut p, &Command::new("theme.use", Arg::Pick("package:night-shelf".into())), &data));
+    assert_eq!((p.theme.name.as_str(), p.based_on.as_str()), ("Night Shelf", "package:night-shelf"));
+    assert!(!is_edited(&p, &data));
+    assert!(based_on_saved(&p, &data.saved).is_none(), "no save, rename or delete for a package");
+    assert!(run(&mut p, &Command::new("theme.use", Arg::Pick("night-shelf".into())), &data));
+    assert_eq!(p.theme, mine);
+    // Uninstalled: what is on screen stays, as Customised.
+    let gone = Data { installed: Vec::new(), ..data.clone() };
+    p.based_on = "package:night-shelf".into();
+    assert!(is_edited(&p, &gone));
+}
+
+#[test]
 fn a_theme_is_picked_by_id_and_changes_go_back_to_its_base() {
     let mut p = classic();
     assert!(run(&mut p, &Command::new("theme.use", Arg::Pick("pulse".into())), &data()));
     assert_eq!((p.theme.id.as_str(), p.based_on.as_str()), ("pulse", "pulse"));
     assert!(!run(&mut p, &Command::new("theme.use", Arg::Pick("nope".into())), &data()), "an unknown id changes nothing");
     assert!(change(&mut p, "nav.wrap", Value::Toggle(true)));
-    assert!(is_edited(&p, &[]));
+    assert!(is_edited(&p, &Data::default()));
     assert!(run(&mut p, &Command::new("theme.revert", Arg::Press), &data()));
-    assert!(!is_edited(&p, &[]));
+    assert!(!is_edited(&p, &Data::default()));
     assert_eq!(p.based_on, "pulse");
     p.based_on.clear();
     assert!(!run(&mut p, &Command::new("theme.revert", Arg::Press), &data()), "nothing to go back to");

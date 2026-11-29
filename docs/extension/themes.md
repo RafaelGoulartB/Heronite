@@ -1,0 +1,327 @@
+# Making a theme
+
+A theme changes how Heronite looks on the desktop: its colours, fonts, icons
+and, if you want, the layout of the library, the game page, the covers and
+the grid's side panel. A theme is a folder of text files and pictures.
+Nothing in it runs: Heronite only reads it.
+
+> Console mode has themes of its own, made in Settings → Console mode:
+> [Making a console theme](console-themes.md).
+
+## Quick start
+
+```sh
+heronite-rs theme new my-theme --name "My Theme" --author "Your name"
+heronite-rs --theme-dev my-theme
+```
+
+On Flatpak, write `flatpak run app.heronite.Heronite` in place of
+`heronite-rs`. (On Windows these commands print nothing yet: check and pack
+on Linux.)
+
+The first command writes a starter theme into `my-theme/`. The second opens
+Heronite drawing it. Every time you save a file in the folder, the window
+updates. You can also link the folder from Heronite: **☰ → Themes → Link
+folder…**.
+
+Change the colours in `theme.toml`, save, and watch. When you are happy:
+
+```sh
+heronite-rs theme check my-theme     # lists anything wrong
+heronite-rs theme pack my-theme      # writes my-theme-0.1.0.heronite-theme
+```
+
+Anyone can install that file with **☰ → Themes → Install from a file…**.
+
+## The folder
+
+```text
+my-theme/
+  theme.toml           required: name, colours and settings
+  preview.webp         required: a picture of the theme (dark scheme), 960 × 600
+  preview-light.webp   optional: the same in the light scheme
+  README.md            optional
+  LICENSE              optional
+  layouts/             optional: shell.xml, focus.xml, card.xml, drawer.xml
+  icons/               optional: SVG icons that replace the app's
+  fonts/               optional: .ttf or .otf files
+  images/              optional: background pictures
+```
+
+## theme.toml
+
+### About the theme
+
+```toml
+id = "my-theme"          # lowercase letters, digits and dashes; never change it
+name = "My Theme"        # 40 characters at most
+version = "0.1.0"        # raise it for each release: 0.1.1, 0.2.0, 1.0.0
+api = 1
+kind = "desktop"
+author = "Your name"
+license = "MIT"          # required to be in a list
+homepage = "https://…"   # optional
+description = "One or two sentences shown in the gallery."  # 300 characters at most
+tags = ["dark", "minimal"]   # optional, 6 at most
+base = "dark"            # used when the user's scheme is one the theme lacks
+schemes = ["dark", "light"]  # the schemes the theme supports
+```
+
+### Colours
+
+Give a `[palette.dark]` and/or a `[palette.light]`, one for each scheme you
+list. Colours are `#rrggbb`.
+
+```toml
+[palette.dark]
+page = "#1b2838"      # the window background
+panel = "#171d25"     # side panels and the header
+lift = "#2a3b4e"      # cards, buttons, raised surfaces
+text = "#dcdedf"      # main text
+muted = "#8f98a0"     # secondary text
+accent = "#66c0f4"    # links, selection, highlights
+play = "#3d8213"      # optional: the Play button
+play_text = "#ffffff" # optional: text on the Play button
+```
+
+Optional keys: `on_accent` (text on the accent colour), `border`,
+`selection_ring`, `success`, `warning`, `danger`.
+
+Text must stay readable: `text`, `muted` and `accent` need a contrast of at
+least 4.5:1 against `page` and `panel`, and so do `on_accent` against
+`accent` and `play_text` against `play`. Heronite shifts a colour that falls
+short, and a list refuses it. `theme check` tells you which pair fails.
+
+### Variants and options
+
+Variants are extra colour sets the user picks from. Each one changes only
+the keys it lists:
+
+```toml
+[[variants]]
+id = "midnight"
+name = "Midnight"
+
+[variants.palette.dark]
+page = "#121a23"
+accent = "#4fb3ff"
+```
+
+Options are switches or choices. Your layouts can read them (see
+[Conditions](#conditions)), and they can change colours like a variant:
+
+```toml
+[[options]]
+id = "warm"
+label = "Warm accent"
+type = "switch"
+default = false
+
+[options.on.palette.dark]     # the colours while it is on
+accent = "#ff8a3d"
+```
+
+A choice is `type = "select"` with a `default` and its `[[options.choices]]`,
+each an `id`, a `label` and, if you like, its own `palette`.
+
+Up to 16 variants and 16 options.
+
+### Recommended look and first view
+
+`[look]` is the cover style you designed the theme for. The user applies it
+with **Apply theme's recommended look**:
+
+```toml
+[look]
+cover_corners = "soft"     # square, soft, round
+density = "comfortable"    # comfortable, compact
+cover_hover = "lift"       # none, lift, glow
+cover_label = "none"       # auto, playtime, lastPlayed, status, title, none
+cover_stores = false
+cover_badges = false
+```
+
+`[start]` sets the view that opens when the user turns the theme on. After
+that, their own choices stay, and when they turn the theme off (or pick
+another), the views it set go back to what they had:
+
+```toml
+[start]
+view = "focus"   # focus or grid
+list = "rows"    # covers or rows
+```
+
+### Fonts, icons and background
+
+```toml
+[fonts]
+ui = { family = "Inter", file = "fonts/Inter.ttf" }
+display = { family = "Noto Serif", file = "fonts/NotoSerif-Bold.ttf" }   # titles
+
+[icons]
+play_arrow = "icons/play_arrow.svg"
+settings = "icons/settings.svg"
+
+[background]
+image = "images/background.webp"   # behind the window
+vignette = 0.3                     # darkens the edges, 0 to 1
+```
+
+- **Fonts**: `ui` (interface), `display` (titles), `mono` (code). Four files
+  at most, 2 MB each, static `.ttf` or `.otf` (not variable fonts). `family`
+  must be the name stored in the font file. Include the font's licence in
+  `LICENSE`.
+- **Icons**: the key is the name of an icon in
+  [`app/assets/icons`](../../app/assets/icons), with `_` instead of `-`. An
+  icon is a single-colour SVG, 64 KB at most; the app paints it in the
+  colour of the text around it.
+- **Glass and shape**: `[glass]` controls the frosted panels
+  (`border_alpha`, `highlight_alpha`, `shadow_alpha`). `[geometry]
+  radius_scale` (0 to 1.5) makes every corner sharper or rounder.
+
+## Layouts
+
+Without a `layouts/` folder, the theme uses Heronite's own layout with your
+colours. Each file you add replaces one part:
+
+| File | What it lays out |
+| --- | --- |
+| `shell.xml` | The window: header, library and game page |
+| `focus.xml` | The game page (Focus view) |
+| `card.xml` | One cover in the library |
+| `drawer.xml` | The game panel that opens in the grid |
+
+A layout arranges pieces the app draws. These pieces are called widgets:
+
+```xml
+<col flex="1" bg="$page">
+  <panel bg="$panel" px="14" py="5">
+    <widget id="header.bar" />
+  </panel>
+  <split flex="1">
+    <panel width="380" bg="$panel">
+      <widget id="library.panel" />
+    </panel>
+    <col flex="1">
+      <widget id="focus.panel" />
+    </col>
+  </split>
+</col>
+```
+
+### Elements
+
+| Element | Use |
+| --- | --- |
+| `<col>` `<row>` | Children in a column or a row |
+| `<stack>` | Children on top of each other (for art with text over it) |
+| `<panel>` `<glass>` | A box; `glass` is frosted |
+| `<scroll>` | Content that scrolls |
+| `<split>` | Library and game page side by side; the user can drag the library's edge |
+| `<tabs default="…">` `<tab id="…" label="@overview">` | Tabs; `@overview`, `@details`, `@screenshots`… use the app's translated names |
+| `<when expr="…">` | Its children show only when the condition is true |
+| `<widget id="…"/>` | A piece the app draws (see below) |
+| `<image source="game.hero"/>` | `game.hero`, `game.cover`, `game.logo` or `theme:images/file.webp` |
+| `<text value="…"/>` | Your own text (`size`, `weight="bold"`, `color`) |
+| `<spacer/>` `<divider/>` | Empty room, a thin line |
+
+### Attributes
+
+- **Size**: `width`, `height`, `min-w`, `max-w`, `min-h`, `max-h` in px or
+  `full`. `flex="1"` takes the room left.
+- **Spacing**: `gap`, `padding`, `px`, `py`, `pt`, `pb`, `pl`, `pr`.
+- **Alignment**: `align` (start, center, end, stretch), `justify` (start,
+  center, end, between), `wrap="true"`.
+- **Position** (inside a `<stack>`): `top`, `right`, `bottom`, `left`, or
+  `inset="0"` to fill it.
+- **Look**: `bg`, `border`, `border-top`…, `border-color`, `radius`,
+  `opacity`, `clip="true"`, `shadow` (sm, md, lg).
+
+**Colours** are your palette: `$page`, `$panel`, `$lift`, `$text`,
+`$muted`, `$accent`, `$play`, `$border`, plus `$ink` (the text colour, for
+faint lines) and `$bright` (white on dark, black on light). Add a
+transparency after a slash: `$panel/55` is 55 %. Gradients:
+`bg="gradient(180deg, $page/0, $page)"`.
+
+**Corners**: a number in px, or `$card`, `$item`, `$tile`, `$drawer`,
+`$full`. In `card.xml`, `$tile` follows the user's **Covers → Corners**
+setting.
+
+### Conditions
+
+```xml
+<when expr="window.width >= 1280 &amp;&amp; option.warm">
+```
+
+| Name | Value |
+| --- | --- |
+| `window.width` | The window's width in px |
+| `scheme` | `'dark'` or `'light'` |
+| `view.mode` | `'grid'` or `'list'` |
+| `variant` | The variant's id, `''` for none |
+| `option.<id>` | Your option's value |
+| `game.selected`, `game.installed`, `game.playing`, `game.favourite` | true or false |
+| `game.has_logo`, `game.has_hero` | The game has a logo, or hero art |
+
+Combine them with `==`, `!=`, `<`, `<=`, `>`, `>=`, `&&`, `||`, `!` and
+parentheses. In XML, write `&&` as `&amp;&amp;` and `<` as `&lt;`.
+
+### Widgets
+
+| File | Widgets |
+| --- | --- |
+| `shell.xml` | `header.bar` (or its parts: `nav.menu_button`, `search.box`, `view.filter_button`, `view.quick_toolbar`, `view.filter_chips`, `view.mode_switch`, `status.pills`, `window.controls`), `library.panel`, `focus.panel` |
+| `focus.xml` | `game.title`, `game.logo`, `game.meta_line`, `game.cover`, `game.hero_banner`, `game.play_button`, `game.status_picker`, `game.action_buttons`, `game.rating`, `game.quick_facts`, `game.left_off`, `game.copies`, `game.overview`, `game.screenshots`, `game.media`, `game.details`, `game.hltb`, `game.achievements`, `game.timeline`, `game.related`, `game.links`; `game.left_column` is the app's whole left column |
+| `card.xml` | `card.cover`, `card.title`, `card.caption`, `card.play_overlay`, `card.store_badges`, `card.category_badges`, `card.favourite_star`, `card.status_dot`, `card.install_progress`, `card.copies_badge` |
+| `drawer.xml` | `drawer.head` (the art, title and close button), `game.play_button`, `game.status_picker`, `game.action_buttons`, `game.rating`, `game.quick_facts`, `game.left_off`, `game.copies`, `game.overview`, `game.screenshots`, `game.details`, `game.hltb`, `game.achievements`, `game.timeline`, `game.related`, `game.open_page_button` |
+
+`card.play_overlay` is the bar that slides up under the pointer with Play
+at its right, as on Heronite's own covers: place it along the cover's foot,
+`<col left="0" right="0" bottom="0">` in the `<stack>` with `card.cover`.
+
+A widget with nothing to show (no achievements, no screenshots…) takes no
+room. A box you style on the widget itself (`<widget id="game.details"
+bg="$lift" padding="16"/>`) disappears with it.
+
+Look at Heronite's own themes in
+[heronite-addons-official](https://github.com/RafaelGoulartB/heronite-addons-official/tree/main/themes/desktop) for
+complete examples.
+
+## Pictures
+
+- `preview.webp`: a static WebP, 960 × 600, 512 KB at most. `theme new`
+  writes a placeholder: replace it with a screenshot of the theme
+  in use. `preview-light.webp` is the same in the light scheme. On Linux
+  with Hyprland, `scripts/theme-previews.sh <folder> <game>` captures both
+  from Heronite with your own library.
+- Images in `images/`: WebP, PNG or JPEG, 4 MB and 3840 × 2160 at most. No
+  animations.
+
+The whole package can be 16 MB at most.
+
+## Sharing
+
+- **A file**: send the `.heronite-theme` file that `theme pack` writes.
+- **A repository**: put the theme's folder in a public repository on
+  GitHub, GitLab, Codeberg or Bitbucket. Anyone can install it with **☰ →
+  Themes → From a repository…** and the repository's address. When the
+  repository holds several themes, give the address of the theme's folder
+  (`…/tree/main/my-theme`). Only the theme's files are taken.
+- **Your own list**: publish an `index.json` in Heronite's format (the
+  [heronite-addons](https://github.com/RafaelGoulartB/heronite-addons)
+  scripts build one from entries: `scripts/addons.py build`) and serve it
+  over https; users add
+  its address with **Themes → Get more themes → Lists…**.
+- **The Heronite list**: keep your theme in your own repository, commit its
+  package (`theme pack`) or attach it to a release, and open a pull request
+  on [heronite-addons](https://github.com/RafaelGoulartB/heronite-addons) that adds one small entry pointing to it
+  (its `CONTRIBUTING.md` shows how). After a review it appears in **Get
+  more themes**; every update is a new pull request.
+
+A list needs `license` in `theme.toml`, a 960 × 600 preview and readable
+colours.
+
+Heronite checks every package before installing it: its files, sizes and
+colours, that its layouts use only the elements above, and that its
+pictures and icons hold nothing else. A theme cannot run code, reach the
+network or read your files.

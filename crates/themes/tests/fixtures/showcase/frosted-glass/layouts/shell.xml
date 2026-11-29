@@ -1,0 +1,41 @@
+<!-- Frosted Glass: frosted panes floating 12 px apart over the game's art (the
+     stage shows through them): the header as a slim glass bar, the library
+     as a rail on the left (344 px: two covers, three when small), the Focus
+     page as one large pane. With "Panels flush with the window edges" the
+     same panes sit flush, divided by hairlines. -->
+<col flex="1">
+  <when expr="!option.flush_panels">
+    <col flex="1" padding="12" gap="12">
+      <glass radius="$card" px="12" py="4" shadow="md">
+        <widget id="header.bar" />
+      </glass>
+      <split flex="1" gap="12">
+        <glass width="344" min-w="320" max-w="400" radius="$card" clip="true" shadow="lg">
+          <col flex="1" pt="6">
+            <widget id="library.panel" />
+          </col>
+        </glass>
+        <glass flex="1" min-w="520" radius="$card" clip="true" shadow="lg">
+          <widget id="focus.panel" />
+        </glass>
+      </split>
+    </col>
+  </when>
+  <when expr="option.flush_panels">
+    <col flex="1" gap="0">
+      <glass radius="0" px="16" py="4" border-bottom="1" border-color="$ink/10">
+        <widget id="header.bar" />
+      </glass>
+      <split flex="1">
+        <glass width="344" min-w="320" max-w="400" radius="0" border-right="1" border-color="$ink/10">
+          <col flex="1" pt="6">
+            <widget id="library.panel" />
+          </col>
+        </glass>
+        <col flex="1" min-w="520">
+          <widget id="focus.panel" />
+        </col>
+      </split>
+    </col>
+  </when>
+</col>

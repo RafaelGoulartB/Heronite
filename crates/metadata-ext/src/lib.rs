@@ -18,7 +18,7 @@
 //! - [`ExtensionsExt`]: the entry points the app calls on the
 //!   `MetadataService` (load, inspect, install, remove, list).
 //!
-//! `docs/EXTENSIONS.md` is the authors' reference.
+//! `docs/extension/metadata-reference.md` is the authors' reference.
 
 pub mod engine;
 mod error;

@@ -33,7 +33,7 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_data::console_theme::{AButton, BackgroundSource, Clock, Hints, KeptFilters, Layout, StartOn, TabBar, TabSpec};
+use heronite_data::console_theme::{AButton, BackgroundSource, Clock, HintStyle, Hints, KeptFilters, Layout, StartOn, TabBar, TabSpec};
 use heronite_images::Variant;
 
 use super::CollectionView;
@@ -76,6 +76,8 @@ pub(super) struct ConsoleUi {
     pub tab_navs: Vec<layouts::TabNav>,
     /// Menu open, with its focused item.
     pub sidebar: Option<usize>,
+    /// The sidebar menu's scroll: on a short screen its focused item stays in view.
+    menu_scroll: ScrollHandle,
     /// Keyboard, picker or sheet over the current screen.
     pub overlay: Option<Overlay>,
     overlay_sub: Option<Subscription>,
@@ -135,14 +137,21 @@ pub(super) struct ConsoleUi {
 /// The hint bar over the bottom of the screen, on a fade of the background
 /// colour; it fades in and rises a little while `shown`, and back out.
 /// `side`: its distance from the window's edges, design px.
-fn floating_hints(hints: &[Hint], shown: bool, side: f32) -> AnyElement {
+/// The theme's hint panel (`hintStyle: panel`) in its place when `panel`.
+fn floating_hints(hints: &[Hint], shown: bool, side: f32, panel: bool) -> AnyElement {
     // Hidden, it is only faded out: it must not take clicks meant for what is under it.
-    let bar = kit::hint_bar_at(hints, shown, side).bg(kit::hint_shade());
+    let bar = if panel { kit::hint_panel_at(hints, shown, side) } else { kit::hint_bar_at(hints, shown, side).bg(kit::hint_shade()) };
     let layer = div().absolute().left_0().right_0().bottom_0();
     motion::spring("console-hints-float", layer.child(bar), motion::SOFT, shown, |d, k| {
         let k = k.clamp(0., 1.);
         d.opacity(k).bottom(u(-10. * (1. - k)))
     })
+}
+
+/// The theme draws its hints as a panel in the corner (`controls.hintStyle`),
+/// which takes no room from the screen, instead of a bar along the bottom.
+fn hint_panel() -> bool {
+    look::theme().controls.hint_style == HintStyle::Panel
 }
 
 /// A tab's name as shown (built-in themes name their tabs with English keys).
@@ -239,10 +248,14 @@ impl CollectionView {
     fn enter_console(&mut self, go_fullscreen: bool, window: &mut Window, cx: &mut Context<Self>) {
         // The theme first: everything drawn from here on reads it.
         let mut prefs = console::themes::prefs(&self.app_paths);
-        // `HERONITE_DEBUG_CONSOLE_PRESET=<theme id>` / `HERONITE_DEBUG_CONSOLE_LAYOUT=<layout>`:
-        // start with that theme / every tab in that layout (not saved).
-        if let Some(t) = crate::env::value("HERONITE_DEBUG_CONSOLE_PRESET")
-            .and_then(|id| heronite_data::console_theme::store::find(&self.app_paths, &id))
+        // `HERONITE_DEBUG_CONSOLE_PRESET=<theme id>|package:<installed id>` /
+        // `HERONITE_DEBUG_CONSOLE_LAYOUT=<layout>`: start with that theme /
+        // every tab in that layout (not saved).
+        if let Some(t) =
+            crate::env::value("HERONITE_DEBUG_CONSOLE_PRESET").and_then(|id| match id.strip_prefix(crate::console::theme_rows::PACKAGE) {
+                Some(pkg) => heronite_themes::console::theme_of(&self.data_paths, pkg).ok(),
+                None => heronite_data::console_theme::store::find(&self.app_paths, &id),
+            })
         {
             prefs.theme = t;
         }
@@ -858,8 +871,8 @@ impl CollectionView {
     /// Top bar: the theme's label (nothing unless it has one), then what
     /// `tab_bar` asks for: the tabs (`Top`), their names only (`Names`), only
     /// the current one's name, centred (`Title`) or nothing (`Bottom`: the
-    /// tabs go along the bottom, see `console_bottom_tabs`); status icons,
-    /// clock.
+    /// tabs go along the bottom, see `console_bottom_tabs`), the current
+    /// one's name large at the left (`Heading`); status icons, clock.
     /// `right`: the bar's right edge, design px from the window's (Cinema's
     /// lines up with its row), else the usual.
     fn console_top_bar(&self, right: Option<f32>) -> Div {
@@ -880,6 +893,7 @@ impl CollectionView {
             .when(!label.is_empty(), |d| d.child(kit::wordmark(&label)))
             .when(names.len() > 1 && tab_bar == TabBar::Top, |d| d.child(self.layout_tabs(&names, tab)))
             .when(names.len() > 1 && tab_bar == TabBar::Names, |d| d.child(kit::tab_names(&names, tab)))
+            .when_some(theme.tabs.get(tab).filter(|_| tab_bar == TabBar::Heading), |d, t| d.child(kit::tab_heading(&tab_label(t))))
             .children(self.layout_top_filters())
             .when_some(theme.tabs.get(tab).filter(|_| tab_bar == TabBar::Title), |d, t| {
                 let title = kit::tab_title(&tab_label(t), kit::tab_icon(&t.source, t.layout), names.len() > 1);
@@ -970,6 +984,13 @@ impl CollectionView {
         let float = ach || (!on_page && game_key.is_none() && layouts::hints_float(spec.layout));
         let hint_side = if !on_page && game_key.is_none() && !ach { self.layout_hint_side(window).unwrap_or(46.) } else { 46. };
         let hints = if hints_on || float { self.console_hints(cx) } else { Vec::new() };
+        // The bar takes its room at the bottom; the panel sits over the corner.
+        // A column over the screen (Customize, Filters, the menu) keeps room
+        // for the bar only: the bar shows while one is open.
+        let column_open =
+            self.console.customize.as_ref().is_some_and(|n| !n.peek) || self.console.filters.is_some() || self.console.sidebar.is_some();
+        let panel = hint_panel() && !column_open;
+        let bar_room = hints_on && !panel;
         let idle = self.render_idle(window, cx);
         let customize = self.render_console_customize();
         let filters = self.render_console_filters();
@@ -978,7 +999,7 @@ impl CollectionView {
             .as_ref()
             .filter(|_| !ach)
             .and_then(|k| self.render_console_game_layer(k, window, cx))
-            .map(|layer| div().absolute().top_0().left_0().right_0().bottom(if hints_on { u(60.) } else { px(0.) }).child(layer));
+            .map(|layer| div().absolute().top_0().left_0().right_0().bottom(if bar_room { u(60.) } else { px(0.) }).child(layer));
         let (_, body_font) = look::fonts();
         // A layer over the screen: nothing under it takes clicks.
         let over = |el: AnyElement| div().absolute().inset_0().occlude().child(el);
@@ -1018,7 +1039,7 @@ impl CollectionView {
                             .when(!self.body_in_focus(), |d| d.child(div().absolute().inset_0().occlude())),
                     )
                     .children(bottom_tabs)
-                    .when(hints_on && !float, |d| d.child(div().flex_none().h(u(60.)))),
+                    .when(bar_room && !float, |d| d.child(div().flex_none().h(u(60.)))),
             )
             .children(game_layer)
             .children(self.render_sidebar(cx))
@@ -1031,10 +1052,11 @@ impl CollectionView {
             }))
             .children(self.render_toast(cx))
             // Above the overlays: the hints of whatever has the focus.
-            .when(hints_on && !float, |d| {
+            .when(hints_on && !float && panel, |d| d.child(kit::hint_panel(&hints)))
+            .when(bar_room && !float, |d| {
                 d.child(div().absolute().left_0().right_0().bottom_0().child(kit::hint_bar(&hints).bg(kit::hint_shade())))
             })
-            .when(float, |d| d.child(floating_hints(&hints, hints_on, hint_side)))
+            .when(float, |d| d.child(floating_hints(&hints, hints_on, hint_side, panel)))
             .children(idle)
             .children(self.render_launch_layers(keeps_tabs, window, cx))
             .into_any_element()

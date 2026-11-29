@@ -5,10 +5,16 @@
 //! own theme ([`custom_palette`]) the tokens come from its six colours:
 //! surfaces and text as picked, lines and fills in its text colour, status
 //! colours moved until they read on its panels.
+//!
+//! While a desktop theme draws ([`super::pack`]), its scheme gives the
+//! surfaces, text and status colours and its tokens the fills; with none,
+//! every value here is the app's own.
 
 use gpui_kit::{hsla, rgb, rgba, Hsla, Rgba};
 use heronite_data::appearance::{contrast as contrast_of, mix, readable_on, Palette, Rgb};
+use heronite_themes::TokenId;
 
+use super::pack::{rgba8_at, rgba8_to_rgba, token, token_rgba, with_scheme};
 use super::{accent_rgb, contrast_a, custom_palette, high_contrast, is_light};
 
 /// The light theme's ink: its text, lines and faint fills are this colour,
@@ -54,6 +60,14 @@ fn status(dark: u32, light: u32) -> Rgba {
     }
 }
 
+/// A theme's muted text, `t` of the way to its text (high contrast).
+fn themed_muted(s: &heronite_themes::ResolvedScheme, t: f32) -> Rgba {
+    if t <= 0. {
+        return rgba8_to_rgba(s.muted);
+    }
+    solid(mix(s.muted.to_rgb(), s.text.to_rgb(), t))
+}
+
 fn to_rgb8(c: Rgba) -> Rgb {
     let to8 = |x: f32| (x * 255.).round().clamp(0., 255.) as u8;
     (to8(c.r), to8(c.g), to8(c.b))
@@ -83,6 +97,9 @@ pub fn rgba_hsla(r: u8, g: u8, b: u8, a: f32) -> Hsla {
 /// the light one. Faint fills, borders, hovers and lines of the surfaces;
 /// what sits on a picture keeps [`white_a`].
 pub fn ink_a(a: f32) -> Hsla {
+    if let Some(c) = with_scheme(|_, s| rgba8_at(s.ink, a)) {
+        return c;
+    }
     if let Some(p) = custom_palette() {
         return with_alpha(p.text, a);
     }
@@ -114,6 +131,9 @@ pub fn shadow_a(a: f32) -> Hsla {
 
 // Palette (`nord-dark` and its light counterpart).
 pub fn page_bg() -> Rgba {
+    if let Some(c) = with_scheme(|_, s| rgba8_to_rgba(s.page)) {
+        return c;
+    }
     if let Some(p) = custom_palette() {
         return solid(p.page);
     }
@@ -203,19 +223,34 @@ fn accent_a(a: f32) -> Hsla {
     accent_alpha(a).into()
 }
 pub fn navbar_background() -> Rgba {
+    if let Some(c) = with_scheme(|_, s| rgba8_to_rgba(s.lift)) {
+        return c;
+    }
     cpick(0x2e3440, 0xf1f3f6, |p| p.lift)
 }
 pub fn background() -> Rgba {
+    if let Some(c) = with_scheme(|_, s| rgba8_to_rgba(s.panel)) {
+        return c;
+    }
     cpick(0x191c22, 0xe8eaee, |p| p.panel)
 }
 pub fn success() -> Rgba {
+    if let Some(c) = with_scheme(|_, s| rgba8_to_rgba(s.success)) {
+        return c;
+    }
     status(0x94f1ab, 0x1a6946)
 }
 pub fn danger() -> Rgba {
+    if let Some(c) = with_scheme(|_, s| rgba8_to_rgba(s.danger)) {
+        return c;
+    }
     status(0xbf616a, 0x9a3e48)
 }
 /// Something the user may want to do, not an error ("Restart Steam once").
 pub fn warning() -> Rgba {
+    if let Some(c) = with_scheme(|_, s| rgba8_to_rgba(s.warning)) {
+        return c;
+    }
     status(0xf5cd5b, 0x745808)
 }
 /// The gold of the RetroAchievements card (Settings → Achievements): its
@@ -228,6 +263,9 @@ pub fn brand_gold_text() -> Rgba {
     rgb(0x2b1a07)
 }
 pub fn selected_ring() -> Rgba {
+    if let Some(c) = with_scheme(|_, s| rgba8_to_rgba(s.selection_ring)) {
+        return c;
+    }
     cpick(0xe8dcc0, 0x2a313b, |p| p.text)
 }
 
@@ -439,6 +477,9 @@ pub fn text_primary() -> Rgba {
     if let Some(c) = crate::console::active().then(crate::console::look::text).flatten() {
         return c;
     }
+    if let Some(c) = with_scheme(|_, s| rgba8_to_rgba(s.text)) {
+        return c;
+    }
     cpick(0xe8edf4, 0x20262f, |p| p.text)
 }
 /// Captions, leads, labels above fields (`#9aa6b6`).
@@ -446,7 +487,11 @@ pub fn text_muted() -> Rgba {
     if let Some(c) = crate::console::active().then(crate::console::look::muted).flatten() {
         return c;
     }
-    if high_contrast() {
+    let hc = high_contrast();
+    if let Some(c) = with_scheme(|_, s| themed_muted(s, if hc { 0.5 } else { 0. })) {
+        return c;
+    }
+    if hc {
         cpick(0xc8d0dc, 0x333b46, |p| mix(p.muted, p.text, 0.5))
     } else {
         cpick(0x9aa6b6, 0x475262, |p| p.muted)
@@ -458,7 +503,11 @@ pub fn text_dim() -> Rgba {
         // A step under the muted text, still readable on the light panels.
         return crate::console::motion::mix(text_muted(), console_bg(), 0.18);
     }
-    if high_contrast() {
+    let hc = high_contrast();
+    if let Some(c) = with_scheme(|_, s| themed_muted(s, if hc { 0.4 } else { 0. })) {
+        return c;
+    }
+    if hc {
         cpick(0xbcc6d3, 0x3c434e, |p| mix(p.muted, p.text, 0.4))
     } else {
         cpick(0x8c97a8, 0x545d6d, |p| p.muted)
@@ -469,6 +518,9 @@ pub fn text_dim() -> Rgba {
 pub fn text_bright() -> Hsla {
     if console_light() {
         return text_primary().into();
+    }
+    if let Some(c) = with_scheme(|_, s| rgba8_to_rgba(s.bright).into()) {
+        return c;
     }
     if let Some(p) = custom_palette() {
         return solid(p.text).into();
@@ -489,6 +541,9 @@ pub fn code_text() -> Rgba {
 }
 /// Text drawn on an accent fill.
 pub fn on_accent() -> Rgba {
+    if let Some(c) = with_scheme(|_, s| rgba8_to_rgba(s.on_accent)) {
+        return c;
+    }
     if custom_palette().is_some() {
         // Whichever of near black and white reads better on the accent.
         let a = accent_rgb();
@@ -500,30 +555,54 @@ pub fn on_accent() -> Rgba {
 
 // Card (a group of rows) and its rows.
 pub fn card_fill() -> Hsla {
+    if let Some(c) = token(TokenId::CardFill) {
+        return c;
+    }
     ink_a(0.05)
 }
 pub fn card_border() -> Hsla {
+    if let Some(c) = token(TokenId::CardBorder) {
+        return c;
+    }
     ink_a(if high_contrast() { 0.16 } else { 0.07 })
 }
 pub fn row_separator() -> Hsla {
+    if let Some(c) = token(TokenId::RowSeparator) {
+        return c;
+    }
     ink_a(if high_contrast() { 0.14 } else { 0.06 })
 }
 
 pub fn toggle_off() -> Hsla {
+    if let Some(c) = token(TokenId::ToggleOff) {
+        return c;
+    }
     ink_a(0.16)
 }
 
 // Buttons.
 pub fn button_fill() -> Hsla {
+    if let Some(c) = token(TokenId::ButtonFill) {
+        return c;
+    }
     ink_a(0.09)
 }
 pub fn button_fill_hover() -> Hsla {
+    if let Some(c) = token(TokenId::ButtonFillHover) {
+        return c;
+    }
     ink_a(0.14)
 }
 pub fn button_border() -> Hsla {
+    if let Some(c) = token(TokenId::ButtonBorder) {
+        return c;
+    }
     ink_a(if high_contrast() { 0.22 } else { 0.10 })
 }
 pub fn button_text() -> Rgba {
+    if let Some(c) = token_rgba(TokenId::ButtonText) {
+        return c;
+    }
     cpick(0xeef2f7, 0x222831, |p| p.text)
 }
 pub fn danger_fill() -> Hsla {
@@ -538,10 +617,16 @@ pub fn danger_text() -> Rgba {
 
 // Segmented tabs.
 pub fn seg_track() -> Hsla {
+    if let Some(c) = token(TokenId::SegTrack) {
+        return c;
+    }
     recess_a(0.28)
 }
 /// The active tab, lifted off the track (white on the light theme).
 pub fn seg_active() -> Hsla {
+    if let Some(c) = token(TokenId::SegActive) {
+        return c;
+    }
     if let Some(p) = custom_palette() {
         return with_alpha(p.lift, 0.95);
     }
@@ -552,6 +637,9 @@ pub fn seg_active() -> Hsla {
     }
 }
 pub fn seg_text() -> Rgba {
+    if let Some(c) = token_rgba(TokenId::SegText) {
+        return c;
+    }
     if high_contrast() {
         cpick(0xdde3eb, 0x252c35, |p| mix(p.muted, p.text, 0.7))
     } else {
@@ -562,6 +650,9 @@ pub fn seg_text() -> Rgba {
 // Inputs and selects: a dark well on the dark theme, a white field on the
 // light one.
 pub fn input_fill() -> Hsla {
+    if let Some(c) = token(TokenId::InputFill) {
+        return c;
+    }
     if is_light() {
         with_alpha(custom_palette().map_or(LIGHT_LIFT, |p| p.lift), 0.6)
     } else {
@@ -569,6 +660,9 @@ pub fn input_fill() -> Hsla {
     }
 }
 pub fn input_border() -> Hsla {
+    if let Some(c) = token(TokenId::InputBorder) {
+        return c;
+    }
     match (is_light(), high_contrast()) {
         (false, hc) => white_a(if hc { 0.2 } else { 0.08 }),
         (true, hc) => ink_a(if hc { 0.3 } else { 0.14 }),
@@ -576,12 +670,18 @@ pub fn input_border() -> Hsla {
 }
 /// Border of a focused input: the accent at 60%.
 pub fn input_border_focus() -> Hsla {
+    if let Some(c) = token(TokenId::InputBorderFocus) {
+        return c;
+    }
     let a = accent();
     Rgba { a: 0.6, ..a }.into()
 }
 
 // Side navigation pills and the accent tint of active items.
 pub fn nav_text() -> Rgba {
+    if let Some(c) = token_rgba(TokenId::NavText) {
+        return c;
+    }
     if high_contrast() {
         cpick(0xe2e7ee, 0x181d25, |p| p.text)
     } else {
@@ -589,39 +689,69 @@ pub fn nav_text() -> Rgba {
     }
 }
 pub fn accent_tint() -> Hsla {
+    if let Some(c) = token(TokenId::AccentTint) {
+        return c;
+    }
     accent_a(0.16)
 }
 pub fn accent_tint_border() -> Hsla {
+    if let Some(c) = token(TokenId::AccentTintBorder) {
+        return c;
+    }
     accent_a(0.40)
 }
 /// Fill and border of the journal's "Where I left off" card.
 pub fn accent_wash() -> Hsla {
+    if let Some(c) = token(TokenId::AccentWash) {
+        return c;
+    }
     accent_a(0.06)
 }
 pub fn accent_wash_border() -> Hsla {
+    if let Some(c) = token(TokenId::AccentWashBorder) {
+        return c;
+    }
     accent_a(0.2)
 }
 pub fn menu_item_hover() -> Hsla {
+    if let Some(c) = token(TokenId::MenuItemHover) {
+        return c;
+    }
     ink_a(0.07)
 }
 
 // Collection header: icons, search pill and filter chips stay faint over the art.
 pub fn tool_icon() -> Hsla {
+    if let Some(c) = token(TokenId::HeaderToolIcon) {
+        return c;
+    }
     ink_a(contrast_a(0.55))
 }
 pub fn search_fill() -> Hsla {
+    if let Some(c) = token(TokenId::HeaderSearchFill) {
+        return c;
+    }
     ink_a(0.06)
 }
 pub fn search_fill_hover() -> Hsla {
+    if let Some(c) = token(TokenId::HeaderSearchFillHover) {
+        return c;
+    }
     ink_a(0.09)
 }
 pub fn chip_fill() -> Hsla {
+    if let Some(c) = token(TokenId::ChipFill) {
+        return c;
+    }
     ink_a(0.07)
 }
 
 /// The Collection's scrims over the art at alpha `a`: the dark page colour,
 /// or the light one (the light theme fades the art instead of darkening it).
 pub fn stage_ink_a(a: f32) -> Hsla {
+    if let Some(c) = with_scheme(|_, s| rgba8_at(s.page, a)) {
+        return c;
+    }
     if let Some(p) = custom_palette() {
         return with_alpha(p.page, a);
     }
@@ -635,6 +765,9 @@ pub fn stage_ink_a(a: f32) -> Hsla {
 /// The strongest pill: white on the dark theme, ink on the light one (Play,
 /// the active half of the Focus / Grid switch).
 pub fn solid_pill() -> Hsla {
+    if let Some(c) = token(TokenId::SolidPill) {
+        return c;
+    }
     if let Some(p) = custom_palette() {
         return with_alpha(p.text, 0.88);
     }
@@ -646,6 +779,9 @@ pub fn solid_pill() -> Hsla {
 }
 /// Text on a [`solid_pill`].
 pub fn on_solid_pill() -> Rgba {
+    if let Some(c) = token_rgba(TokenId::OnSolidPill) {
+        return c;
+    }
     cpick(0x0b0e13, 0xffffff, |p| p.panel)
 }
 
@@ -663,6 +799,9 @@ pub fn preview_glass() -> Hsla {
 
 /// An opaque card straight on the Collection (the welcome's load error).
 pub fn opaque_card() -> Hsla {
+    if let Some(c) = token(TokenId::OpaqueCard) {
+        return c;
+    }
     if let Some(p) = custom_palette() {
         return with_alpha(p.panel, 0.96);
     }
@@ -675,6 +814,9 @@ pub fn opaque_card() -> Hsla {
 
 /// A toast at the bottom of the Collection.
 pub fn toast_fill() -> Hsla {
+    if let Some(c) = token(TokenId::ToastFill) {
+        return c;
+    }
     if let Some(p) = custom_palette() {
         return with_alpha(p.lift, 0.96);
     }
@@ -687,11 +829,22 @@ pub fn toast_fill() -> Hsla {
 
 /// The title of a ☰ page.
 pub fn page_title() -> Rgba {
+    if let Some(c) = token_rgba(TokenId::PageTitle) {
+        return c;
+    }
     cpick(0xcaf3fd, 0x20262f, |p| p.text)
 }
 
 /// What the grid drawer's art fades into (its glass, nearly opaque).
 pub fn drawer_fade(a: f32) -> Hsla {
+    // The theme's colour at its own alpha scaled as the caller's is (0.94 by
+    // default: the fade's stops).
+    if let Some(c) = with_scheme(|_, s| {
+        let t = s.token(TokenId::DrawerFade);
+        rgba8_at(t, (t.alpha() * a / 0.94).clamp(0., 1.))
+    }) {
+        return c;
+    }
     if let Some(p) = custom_palette() {
         return with_alpha(p.panel, a);
     }
@@ -704,6 +857,9 @@ pub fn drawer_fade(a: f32) -> Hsla {
 
 /// A button sitting on a picture (the grid drawer's close button).
 pub fn art_button_fill() -> Hsla {
+    if let Some(c) = token(TokenId::ArtButtonFill) {
+        return c;
+    }
     if let Some(p) = custom_palette() {
         return with_alpha(p.lift, 0.85);
     }
@@ -718,20 +874,35 @@ pub fn art_button_fill() -> Hsla {
 // the details.
 /// The Play button: a light pill on the dark theme, an ink one on the light.
 pub fn play_fill() -> Rgba {
+    if let Some(c) = token_rgba(TokenId::PlayFill) {
+        return c;
+    }
     cpick(0xf3f5f7, 0x2a313b, |p| p.text)
 }
 pub fn play_fill_hover() -> Rgba {
+    if let Some(c) = token_rgba(TokenId::PlayFillHover) {
+        return c;
+    }
     cpick(0xffffff, 0x20262f, |p| mix(p.text, if p.light { (0, 0, 0) } else { (255, 255, 255) }, 0.15))
 }
 pub fn play_text() -> Rgba {
+    if let Some(c) = token_rgba(TokenId::PlayText) {
+        return c;
+    }
     cpick(0x161616, 0xffffff, |p| p.panel)
 }
 /// The launch option after Play's label.
 pub fn play_note() -> Rgba {
+    if let Some(c) = token_rgba(TokenId::PlayNote) {
+        return c;
+    }
     cpick(0x5a5f66, 0xb4bcc8, |p| mix(p.panel, p.text, 0.35))
 }
 /// A card of the focus panel over the art (`dense`: the facts card).
 pub fn focus_card_fill(dense: bool) -> Hsla {
+    if let Some(c) = token(if dense { TokenId::FocusCardDense } else { TokenId::FocusCard }) {
+        return c;
+    }
     if let Some(p) = custom_palette() {
         return with_alpha(if p.light { p.lift } else { p.panel }, if dense { 0.6 } else { 0.5 });
     }
@@ -744,6 +915,13 @@ pub fn focus_card_fill(dense: bool) -> Hsla {
 }
 /// Fill of a round button at `a` (`rgba(16,18,22,a)`; white on the light theme).
 pub fn round_fill(a: f32) -> Hsla {
+    // The theme's colour at its own alpha scaled as the caller's is (0.4 by default).
+    if let Some(c) = with_scheme(|_, s| {
+        let t = s.token(TokenId::RoundFill);
+        rgba8_at(t, (t.alpha() * a / 0.4).clamp(0., 1.))
+    }) {
+        return c;
+    }
     if let Some(p) = custom_palette() {
         return with_alpha(p.lift, a);
     }
@@ -754,6 +932,9 @@ pub fn round_fill(a: f32) -> Hsla {
     }
 }
 pub fn round_fill_hover() -> Hsla {
+    if let Some(c) = token(TokenId::RoundFillHover) {
+        return c;
+    }
     if let Some(p) = custom_palette() {
         return with_alpha(mix(p.lift, p.text, 0.06), 0.95);
     }
@@ -764,9 +945,15 @@ pub fn round_fill_hover() -> Hsla {
     }
 }
 pub fn round_icon() -> Rgba {
+    if let Some(c) = token_rgba(TokenId::RoundIcon) {
+        return c;
+    }
     cpick(0xf4f6f8, 0x20262f, |p| p.text)
 }
 pub fn focus_chip_fill() -> Hsla {
+    if let Some(c) = token(TokenId::FocusChip) {
+        return c;
+    }
     if is_light() {
         ink_a(0.08)
     } else {
@@ -777,6 +964,112 @@ pub fn focus_chip_fill() -> Hsla {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::theme::{glass_border, glass_highlight, glass_shadow, panel_rgb, set_appearance, set_dark_only};
+    use heronite_data::appearance::{Accent, Appearance, SolidTint, Theme};
+
+    /// With no desktop theme, every token is the app's own, value for value
+    /// (the dark theme, then the light one, at the default appearance).
+    #[test]
+    fn golden_token_table() {
+        let _lock = crate::theme::test_lock();
+        set_appearance(Appearance::default());
+        set_dark_only(false);
+        assert!(crate::theme::pack::active().is_none());
+        let h = |c: Rgba| -> Hsla { c.into() };
+        let ice = Accent::Ice.rgb().unwrap();
+        let dark: Vec<(&str, Hsla, Hsla)> = vec![
+            ("page_bg", h(page_bg()), h(rgb(0x07090c))),
+            ("background", h(background()), h(rgb(0x191c22))),
+            ("navbar_background", h(navbar_background()), h(rgb(0x2e3440))),
+            ("accent", h(accent()), h(rgb_a(ice.0, ice.1, ice.2, 1.))),
+            ("on_accent", h(on_accent()), h(rgb(0x0c1a20))),
+            ("selected_ring", h(selected_ring()), h(rgb(0xe8dcc0))),
+            ("success", h(success()), h(rgb(0x94f1ab))),
+            ("warning", h(warning()), h(rgb(0xf5cd5b))),
+            ("danger", h(danger()), h(rgb(0xbf616a))),
+            ("text_primary", h(text_primary()), h(rgb(0xe8edf4))),
+            ("text_muted", h(text_muted()), h(rgb(0x9aa6b6))),
+            ("text_dim", h(text_dim()), h(rgb(0x8c97a8))),
+            ("text_bright", text_bright(), white_a(1.)),
+            ("ink_a", ink_a(0.3), white_a(0.3)),
+            ("play_fill", h(play_fill()), h(rgb(0xf3f5f7))),
+            ("play_fill_hover", h(play_fill_hover()), h(rgb(0xffffff))),
+            ("play_text", h(play_text()), h(rgb(0x161616))),
+            ("play_note", h(play_note()), h(rgb(0x5a5f66))),
+            ("focus_card_fill", focus_card_fill(false), rgba_hsla(12, 14, 18, 0.5)),
+            ("focus_card_fill dense", focus_card_fill(true), rgba_hsla(18, 22, 28, 0.45)),
+            ("focus_chip_fill", focus_chip_fill(), black_a(0.48)),
+            ("card_fill", card_fill(), white_a(0.05)),
+            ("card_border", card_border(), white_a(0.07)),
+            ("row_separator", row_separator(), white_a(0.06)),
+            ("button_fill", button_fill(), white_a(0.09)),
+            ("button_fill_hover", button_fill_hover(), white_a(0.14)),
+            ("button_border", button_border(), white_a(0.10)),
+            ("button_text", h(button_text()), h(rgb(0xeef2f7))),
+            ("seg_track", seg_track(), black_a(0.28)),
+            ("seg_active", seg_active(), white_a(0.14)),
+            ("seg_text", h(seg_text()), h(rgb(0xb5bfcc))),
+            ("input_fill", input_fill(), black_a(0.25)),
+            ("input_border", input_border(), white_a(0.08)),
+            ("input_border_focus", input_border_focus(), h(rgb_a(ice.0, ice.1, ice.2, 0.6))),
+            ("nav_text", h(nav_text()), h(rgb(0xc3cbd8))),
+            ("accent_tint", accent_tint(), h(rgb_a(ice.0, ice.1, ice.2, 0.16))),
+            ("accent_tint_border", accent_tint_border(), h(rgb_a(ice.0, ice.1, ice.2, 0.40))),
+            ("accent_wash", accent_wash(), h(rgb_a(ice.0, ice.1, ice.2, 0.06))),
+            ("accent_wash_border", accent_wash_border(), h(rgb_a(ice.0, ice.1, ice.2, 0.2))),
+            ("menu_item_hover", menu_item_hover(), white_a(0.07)),
+            ("tool_icon", tool_icon(), white_a(0.55)),
+            ("search_fill", search_fill(), white_a(0.06)),
+            ("search_fill_hover", search_fill_hover(), white_a(0.09)),
+            ("chip_fill", chip_fill(), white_a(0.07)),
+            ("solid_pill", solid_pill(), white_a(0.9)),
+            ("on_solid_pill", h(on_solid_pill()), h(rgb(0x0b0e13))),
+            ("toast_fill", toast_fill(), rgba_hsla(18, 22, 28, 0.94)),
+            ("page_title", h(page_title()), h(rgb(0xcaf3fd))),
+            ("drawer_fade", drawer_fade(0.5), rgba_hsla(16, 20, 27, 0.5)),
+            ("art_button_fill", art_button_fill(), black_a(0.45)),
+            ("round_fill", round_fill(0.4), rgba_hsla(16, 18, 22, 0.4)),
+            ("round_fill_hover", round_fill_hover(), rgba_hsla(10, 12, 14, 0.9)),
+            ("round_icon", h(round_icon()), h(rgb(0xf4f6f8))),
+            ("opaque_card", opaque_card(), rgba_hsla(14, 18, 24, 0.96)),
+            ("toggle_off", toggle_off(), white_a(0.16)),
+            ("stage_ink_a", stage_ink_a(0.3), rgba_hsla(7, 9, 12, 0.3)),
+            ("glass_border", glass_border(), white_a(0.11)),
+            ("glass_highlight", glass_highlight(), white_a(0.08)),
+            ("glass_shadow", glass_shadow()[0].color, black_a(0.45)),
+        ];
+        for (name, got, want) in dark {
+            assert_eq!(got, want, "dark {name}");
+        }
+        assert_eq!(panel_rgb(), SolidTint::Slate.rgb());
+        assert_eq!(crate::theme::radius_scale(), 1.);
+        assert_eq!(crate::theme::r_card(), crate::theme::R_CARD);
+        assert_eq!(crate::theme::r_item(), crate::theme::R_ITEM);
+        assert_eq!(crate::theme::font_body(), "Cabin");
+        assert_eq!(crate::theme::font_heading(), "Rubik");
+        assert_eq!(crate::theme::font_mono(), crate::theme::FONT_MONO);
+        assert_eq!(crate::theme::icon_path(crate::icons::Icon::PlayArrow), "icons/play-arrow.svg");
+
+        set_appearance(Appearance { theme: Theme::Light, ..Appearance::default() });
+        let light: Vec<(&str, Hsla, Hsla)> = vec![
+            ("page_bg", h(page_bg()), with_alpha(LIGHT_PAGE, 1.)),
+            ("background", h(background()), h(rgb(0xe8eaee))),
+            ("navbar_background", h(navbar_background()), h(rgb(0xf1f3f6))),
+            ("text_primary", h(text_primary()), h(rgb(0x20262f))),
+            ("text_bright", text_bright(), h(rgb(0x171c23))),
+            ("ink_a", ink_a(0.3), rgba_hsla(INK_LIGHT.0, INK_LIGHT.1, INK_LIGHT.2, 0.3)),
+            ("on_accent", h(on_accent()), h(rgb(0xffffff))),
+            ("seg_active", seg_active(), with_alpha(LIGHT_LIFT, 0.95)),
+            ("input_fill", input_fill(), with_alpha(LIGHT_LIFT, 0.6)),
+            ("solid_pill", solid_pill(), ink_a(0.85)),
+            ("glass_border", glass_border(), ink_a(0.1)),
+            ("glass_highlight", glass_highlight(), white_a(0.35)),
+        ];
+        for (name, got, want) in light {
+            assert_eq!(got, want, "light {name}");
+        }
+        set_appearance(Appearance::default());
+    }
 
     #[test]
     fn a_cover_accent_is_darkened_for_the_light_theme() {

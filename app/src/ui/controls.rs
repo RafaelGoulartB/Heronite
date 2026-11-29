@@ -163,8 +163,8 @@ fn row_with(label: SharedString, description: Option<&str>, after_label: Option<
         .child(div().flex_none().max_w_full().child(control))
 }
 
-/// The styled container of a [`card`] without rows (fill, border, radius 16,
-/// padding 4px 16px) for custom content.
+/// The styled container of a [`card`] without rows (fill, border, radius 16
+/// as the desktop theme scales it, padding 4px 16px) for custom content.
 pub fn card_box() -> Div {
     div()
         .flex()
@@ -172,7 +172,7 @@ pub fn card_box() -> Div {
         .w_full()
         .px(px(16.))
         .py(px(4.))
-        .rounded(px(theme::R_CARD))
+        .rounded(px(theme::r_card()))
         .bg(theme::card_fill())
         .border_1()
         .border_color(theme::card_border())

@@ -143,11 +143,17 @@ pub fn classify_data(rel: &str) -> Class {
     if ["images-cache", "local_library/heroes", "local_library/screenshot-thumbnails"].iter().any(|d| under(rel, d)) {
         return Class::Out(Left::Images);
     }
-    if is_temp(rel) || rel == "local_library/running.json" {
+    if is_temp(rel) || rel == "local_library/running.json" || rel == "local_library/install-mounts.json" {
         return Class::Out(Left::Temp);
     }
     if LOGINS.contains(&rel) {
         return Class::In(Part::Logins);
+    }
+    // The desktop and console themes installed: what the appearance and
+    // console settings point to, so they go with them (their lists' copies
+    // are under `store_cache/`).
+    if under(rel, "extensions/themes") || under(rel, "extensions/console-themes") {
+        return Class::In(Part::Settings);
     }
     if under(rel, "local_library/art") || under(rel, "local_library/metadata-art") {
         return Class::In(Part::Art);
@@ -178,7 +184,8 @@ pub fn classify_config(rel: &str) -> Class {
     if under(rel, "logs") {
         return Class::Out(Left::Logs);
     }
-    if is_temp(rel) || ["epic-move.json", crate::restore::PENDING_FILE, "wine-releases-fetched"].contains(&rel) {
+    // `theme-activating.json`: a desktop theme switch in progress.
+    if is_temp(rel) || ["epic-move.json", crate::restore::PENDING_FILE, "wine-releases-fetched", "theme-activating.json"].contains(&rel) {
         return Class::Out(Left::Temp);
     }
     // The library sync's cloud account.
@@ -294,6 +301,15 @@ mod tests {
             ("local_library/statuses.json.bak-before-unnumber", Out(Left::Temp)),
             ("sideload_apps/library.json.bak-bloodborne-20261007011623", Out(Left::Temp)),
             ("store/.config.json.heronite-rs-12-1.tmp", Out(Left::Temp)),
+            ("extensions/themes", In(Part::Settings)),
+            ("extensions/themes/nord/theme.toml", In(Part::Settings)),
+            ("extensions/themes/nord/fonts/x.ttf", In(Part::Settings)),
+            ("extensions/console-themes/blade/console-theme.json", In(Part::Settings)),
+            ("store_cache/extensions/console-themes/previews/0123.webp", Out(Left::Caches)),
+            ("extensions/metadata/vndb/source.js", In(Part::Collection)),
+            ("store_cache/extensions/themes/0123456789abcdef.json", Out(Left::Caches)),
+            ("store_cache/extensions/themes/downloads/nord-1-2/nord.zip", Out(Left::Caches)),
+            ("local_library/install-mounts.json", Out(Left::Temp)),
         ] {
             assert_eq!(classify_data(rel), want, "{rel}");
         }
@@ -301,6 +317,7 @@ mod tests {
         assert_eq!(classify_data("toolsy.json"), In(Part::Collection));
         assert_eq!(classify_data("local_library/art.json"), In(Part::Collection));
         assert_eq!(classify_data("GamesConfig/logs.json"), In(Part::Collection));
+        assert_eq!(classify_data("extensions/themes.json"), In(Part::Collection));
     }
 
     #[test]
@@ -309,6 +326,7 @@ mod tests {
         assert_eq!(classify_config("appearance.json"), Class::In(Part::Settings));
         assert_eq!(classify_config("logs/x.log"), Class::Out(Left::Logs));
         assert_eq!(classify_config("epic-move.json"), Class::Out(Left::Temp));
+        assert_eq!(classify_config("theme-activating.json"), Class::Out(Left::Temp));
         assert_eq!(classify_config(crate::restore::PENDING_FILE), Class::Out(Left::Temp));
         assert_eq!(classify_config("rclone.conf"), Class::In(Part::Logins));
         assert_eq!(classify_data("local_library/sync-before/local_library-sessions.json"), Class::Out(Left::Caches));

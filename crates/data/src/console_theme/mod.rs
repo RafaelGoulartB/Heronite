@@ -180,6 +180,9 @@ str_enum! {
         Title = "title",
         /// Their names alone, larger, without the LB / RB buttons.
         Names = "names",
+        /// Only the current tab's name, large, at the top left (a page
+        /// heading), without a strip of tabs.
+        Heading = "heading",
     } default Top
 }
 str_enum! {
@@ -200,12 +203,24 @@ str_enum! {
     pub enum ConfirmButton { Auto = "auto", South = "south", East = "east" } default Auto
 }
 str_enum! {
-    /// What the navigation sounds are like: `soft` is low and round, `classic`
-    /// the first, higher one.
-    pub enum SoundStyle { Soft = "soft", Classic = "classic" } default Soft
+    /// What the navigation sounds are like: `classic` is quick ticks and
+    /// blips, `soft` (shown as Retro) low notes like an old game console's.
+    pub enum SoundStyle { Classic = "classic", Retro = "soft" } default Classic
 }
 str_enum! {
     pub enum Hints { Always = "always", Auto = "auto", Off = "off" } default Always
+}
+str_enum! {
+    /// How the button hints are drawn: a bar along the bottom, or a small
+    /// rounded panel in the bottom-left corner listing the actions one per
+    /// row (it takes no room from the screen).
+    pub enum HintStyle { Bar = "bar", Panel = "panel" } default Bar
+}
+str_enum! {
+    /// How the Carousel lays out its covers: side by side with a gap
+    /// (`flat`), or on a gentle arc, overlapping behind the focused one, with
+    /// a title plate under it instead of the caption (`arc`).
+    pub enum CarouselStyle { Flat = "flat", Arc = "arc" } default Flat
 }
 str_enum! {
     /// `showcase`: the game's page full screen, its sections on glass (the
@@ -221,6 +236,12 @@ str_enum! {
 }
 str_enum! {
     pub enum GridPanel { Title = "title", Right = "right" } default Title
+}
+str_enum! {
+    /// Which picture the Grid's right-hand panel shows: the game's background
+    /// (default), or its wide cover (falling back to the background, then the
+    /// tall cover).
+    pub enum GridPanelArt { Background = "background", Wide = "wide" } default Background
 }
 str_enum! {
     /// Spotlight's buttons: Play, status, favourite and more, or only a wide
@@ -413,11 +434,14 @@ pub struct BackgroundOptions {
     pub motion: BackgroundMotion,
     /// [`BackgroundSource::Image`]: a file path or an http(s) URL.
     pub image: String,
+    /// A huge, very faint controller in the middle of the screen, behind
+    /// the games.
+    pub silhouette: bool,
 }
 
 impl Default for BackgroundOptions {
     fn default() -> Self {
-        Self { source: BackgroundSource::Art, dim: 0, blur: 0, motion: BackgroundMotion::Still, image: String::new() }
+        Self { source: BackgroundSource::Art, dim: 0, blur: 0, motion: BackgroundMotion::Still, image: String::new(), silhouette: false }
     }
 }
 
@@ -482,6 +506,10 @@ pub struct ColourOptions {
 #[serde(default, rename_all = "camelCase")]
 pub struct ControlOptions {
     pub hints: Hints,
+    pub hint_style: HintStyle,
+    /// Face buttons shown as letters drawn in their classic colours (A
+    /// green, B red, X blue, Y yellow) instead of monochrome discs.
+    pub colour_glyphs: bool,
     pub sounds: bool,
     pub sound_style: SoundStyle,
     /// Percent, [`SOUND_VOLUME`].
@@ -490,7 +518,14 @@ pub struct ControlOptions {
 
 impl Default for ControlOptions {
     fn default() -> Self {
-        Self { hints: Hints::Always, sounds: false, sound_style: SoundStyle::Soft, sound_volume: SOUND_VOLUME.1 }
+        Self {
+            hints: Hints::Always,
+            hint_style: HintStyle::Bar,
+            colour_glyphs: false,
+            sounds: true,
+            sound_style: SoundStyle::Classic,
+            sound_volume: SOUND_VOLUME.1,
+        }
     }
 }
 
@@ -632,6 +667,9 @@ impl Default for LaunchOptions {
 #[serde(default, rename_all = "camelCase")]
 pub struct LayoutOptions {
     pub grid_panel: GridPanel,
+    /// Grid (`grid_panel == Right`): whether the side panel shows the game's
+    /// background or its wide cover.
+    pub grid_panel_art: GridPanelArt,
     /// Grid: LT / RT jump to the next / previous letter.
     pub jump_letters: bool,
     pub wheel_items: WheelItems,
@@ -640,6 +678,7 @@ pub struct LayoutOptions {
     pub spotlight_actions: SpotActions,
     pub spotlight_sections: SpotlightSections,
     pub carousel_reflect: bool,
+    pub carousel_style: CarouselStyle,
     /// Xbox: the shelves under the row of tiles.
     pub xbox_groups: bool,
     pub dashboard: DashboardWidgets,
@@ -652,12 +691,14 @@ impl Default for LayoutOptions {
     fn default() -> Self {
         Self {
             grid_panel: GridPanel::Title,
+            grid_panel_art: GridPanelArt::Background,
             jump_letters: false,
             wheel_items: WheelItems::Name,
             spotlight_cards: true,
             spotlight_actions: SpotActions::Full,
             spotlight_sections: SpotlightSections::default(),
             carousel_reflect: false,
+            carousel_style: CarouselStyle::Flat,
             xbox_groups: true,
             dashboard: DashboardWidgets::default(),
             showcase_glass: true,
@@ -892,6 +933,7 @@ impl ConsolePrefs {
                 upgrade_cinema(&mut p);
                 upgrade_arcade(&mut p);
                 upgrade_living_room(&mut p);
+                upgrade_sounds(&mut p);
                 if let Some(old) = old {
                     p.controller = old;
                 }
@@ -965,7 +1007,7 @@ fn upgrade_cinema(p: &mut ConsolePrefs) {
 const MIGRATED: &str = "migrated";
 /// Every once-only migration: prefs that start from the defaults (no file,
 /// or one that does not read) are already on today's presets.
-const MIGRATIONS: [&str; 3] = ["minimal-showcase", "arcade-covers", "living-room-badges"];
+const MIGRATIONS: [&str; 4] = ["minimal-showcase", "arcade-covers", "living-room-badges", "classic-sounds"];
 
 /// Whether `name` runs now (it is then marked as done).
 fn first_time(p: &mut ConsolePrefs, name: &str) -> bool {
@@ -1019,6 +1061,18 @@ fn upgrade_living_room(p: &mut ConsolePrefs) {
     if p.theme.id == "living-room" && p.theme.tiles.badges == Badges::All {
         p.theme.tiles.badges = presets::living_room().tiles.badges;
     }
+}
+
+/// The navigation sounds were off by default and came in other styles; they
+/// are on by default now, in the Classic style. The theme in use moves to
+/// both once, whatever it had (the user can turn them off or pick Retro
+/// again afterwards).
+fn upgrade_sounds(p: &mut ConsolePrefs) {
+    if !first_time(p, "classic-sounds") {
+        return;
+    }
+    p.theme.controls.sounds = true;
+    p.theme.controls.sound_style = SoundStyle::Classic;
 }
 
 /// `T` from `value`, leaving out what does not read: a value of the wrong

@@ -5,7 +5,8 @@
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::console_theme::{
-    FactStyle, GridPanel, Headings, HeroTitle, Layout, Size3, SpotActions, TileShape, TileSize, TileTitles, WheelItems,
+    CarouselStyle, FactStyle, GridPanel, GridPanelArt, Headings, HeroTitle, Layout, Size3, SpotActions, TileShape, TileSize, TileTitles,
+    WheelItems,
 };
 use heronite_i18n::tr;
 
@@ -337,7 +338,114 @@ fn spotlight(p: &mut Pic, layer: Div) -> Div {
     out.child(fade)
 }
 
+/// The carousel on an arc (`carouselStyle: arc`), as console mode draws it
+/// (`layouts/carousel.rs`): a cover flow across the whole width, the far
+/// covers shorter and squeezed narrower, their tops almost level, each with
+/// its reflection; in cases of the focus colour with `tiles.header`; a
+/// silver plate under the focused cover holds its name and its place.
+fn carousel_arc(p: &mut Pic, layer: Div) -> Div {
+    const SCALE: [f32; 12] = [1., 0.74, 0.6, 0.52, 0.47, 0.43, 0.4, 0.38, 0.36, 0.345, 0.33, 0.32];
+    const WIDTH: [f32; 12] = [1., 0.7, 0.42, 0.26, 0.18, 0.14, 0.12, 0.105, 0.095, 0.085, 0.08, 0.075];
+    const SHADE: [f32; 12] = [0., 0.06, 0.12, 0.18, 0.23, 0.28, 0.32, 0.36, 0.4, 0.44, 0.48, 0.52];
+    let w = (p.width() * 0.19).min(118. * p.size());
+    let h = w / p.aspect(p.t.tiles.shape);
+    let top = p.top() + 12.;
+    let reflect = p.t.layouts.carousel_reflect;
+    let case = p.t.tiles.header;
+    let accent = p.accent;
+    let mut offset = [0_f32; 12];
+    for d in 1..12 {
+        offset[d] = offset[d - 1] + (WIDTH[d - 1] + WIDTH[d]) / 2. - 0.01;
+    }
+    let mut out = layer.child(p.scrim_bottom(0.5));
+    // From the far ones in, so each paints over the one behind it.
+    for d in (0..SCALE.len() - 1).rev() {
+        for side in [-1_f32, 1.] {
+            if d == 0 && side > 0. {
+                continue;
+            }
+            let (ch, cw) = (h * SCALE[d], w * WIDTH[d]);
+            let x = p.width() / 2. + side * offset[d] * w - cw / 2.;
+            let y = top + (h - ch) * 0.26;
+            let i = ((side as i32) * d as i32).rem_euclid(12) as usize;
+            let r = p.radius(ch).min(3.);
+            let mut cover = if case {
+                let (strip, frame) = (ch * 0.072, (ch * 0.016).max(0.8));
+                div()
+                    .relative()
+                    .w(p.u(cw))
+                    .h(p.u(ch))
+                    .pt(p.u(strip))
+                    .px(p.u(frame))
+                    .pb(p.u(frame))
+                    .rounded(p.u(r.max(1.5)))
+                    .bg(linear_gradient(
+                        180.,
+                        linear_color_stop(accent, 0.072),
+                        linear_color_stop(Rgba { r: accent.r * 0.62, g: accent.g * 0.62, b: accent.b * 0.62, a: 1. }, 0.15),
+                    ))
+                    .child(p.picture_box(i, false, cw - 2. * frame, ch - strip - frame, 1.))
+            } else {
+                p.picture_box(i, false, cw, ch, r)
+            };
+            // The outer edge of a turned cover is darker.
+            if d > 0 {
+                let dark = Rgba { r: 0., g: 0., b: 0., a: 0.34 };
+                let angle = if side > 0. { 90. } else { 270. };
+                cover = cover
+                    .child(div().absolute().inset_0().bg(linear_gradient(
+                        angle,
+                        linear_color_stop(Rgba { a: 0., ..dark }, 0.15),
+                        linear_color_stop(dark, 1.),
+                    )))
+                    .child(div().absolute().inset_0().rounded(p.u(r)).bg(p.shade(SHADE[d])));
+            }
+            out = out.child(p.at(x, y, cover));
+            if reflect {
+                out = out.child(p.at(
+                    x,
+                    y + ch + 1.5,
+                    div().w(p.u(cw)).h(p.u(ch * 0.3)).rounded(p.u(r)).bg(linear_gradient(
+                        180.,
+                        linear_color_stop(Rgba { a: 0.18 * (1. - SHADE[d]), ..p.text }, 0.),
+                        linear_color_stop(Rgba { a: 0., ..p.text }, 1.),
+                    )),
+                ));
+            }
+        }
+    }
+    let ink = rgb(0x2a2d31);
+    let name = match p.title(0) {
+        Some(t) => p.label(t, 10., ink).font_family(p.head_font).max_w(p.u(w * 1.6)),
+        None => div().w(p.u(80.)).h(p.u(6.)).rounded(p.u(3.)).bg(Rgba { a: 0.7, ..ink }),
+    };
+    let plate = div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .w(p.u(w * 1.8))
+        .py(p.u(4.5))
+        .rounded(p.u(5.))
+        .bg(linear_gradient(180., linear_color_stop(rgb(0xf4f5f7), 0.), linear_color_stop(rgb(0xb4b8be), 0.55)))
+        .border(p.u(0.6))
+        .border_color(Rgba { a: 0.7, ..rgb(0xffffff) })
+        .shadow(vec![BoxShadow {
+            color: Rgba { a: 0.4, ..rgb(0x000000) }.into(),
+            offset: point(px(0.), p.u(2.)),
+            blur_radius: p.u(6.),
+            spread_radius: px(0.),
+            inset: false,
+        }])
+        .child(name)
+        .child(p.label(tr!("{index} of {total}", index = 1, total = 12), 6., rgb(0x4a4f57)));
+    let under = top + h + h * 0.18;
+    out.child(div().absolute().left_0().right_0().top(p.u(under)).flex().justify_center().child(plate))
+}
+
 fn carousel(p: &mut Pic, layer: Div) -> Div {
+    if p.t.layouts.carousel_style == CarouselStyle::Arc {
+        return carousel_arc(p, layer);
+    }
     let h = (150. * p.size()).min(200.);
     let shape = p.t.tiles.shape;
     let w = h * p.aspect(shape);
@@ -429,7 +537,10 @@ fn grid(p: &mut Pic, layer: Div) -> Div {
     }
     out = out.child(p.at(26., top, rows));
     if panel {
-        let art = p.picture_box(0, true, 160., 90., 8.);
+        let art = match p.t.layouts.grid_panel_art {
+            GridPanelArt::Background => p.picture_box(0, true, 160., 90., 8.),
+            GridPanelArt::Wide => p.wide_cover_box(0, 160., 90., 8.),
+        };
         let side = div()
             .w(p.u(174.))
             .h(p.u(CANVAS_H - top - 30.))

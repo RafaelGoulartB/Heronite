@@ -8,9 +8,12 @@ use std::rc::Rc;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_images::Variant;
+use heronite_themes::layout::{LayoutTarget, LayoutTree};
 
 use super::grid::DRAWER_INSET;
+use super::render_focus::{stepped, GameWidgets, HERO_H};
 use super::resize::Panel;
+use super::theme_layout::{collect_with, measure_with, Drawn, Renderer};
 use super::vm::FocusVm;
 use super::{focus, whole_cover, CollectionView};
 use crate::theme;
@@ -25,9 +28,9 @@ const COVER_OVERLAP: f32 = 96.;
 impl CollectionView {
     /// The grid across the body, with the drawer over its right side.
     pub(super) fn render_grid_body(&mut self, grid_w: f32, vw: f32, vh: f32, scale: f32, cx: &mut Context<Self>) -> AnyElement {
-        let list = self.render_list_column(grid_w, cx);
+        let list = self.render_list_column(grid_w, super::list_view::ListSurface::Default, cx);
         let (drawer, edge) = if self.drawer_open() {
-            let drawer = self.render_grid_drawer(self.panel_width(Panel::Drawer, vw), vh, scale, cx);
+            let drawer = self.render_grid_drawer(self.panel_width(Panel::Drawer, vw), vw, vh, scale, cx);
             (drawer, Some(self.resize_handle(Panel::Drawer, vw, cx)))
         } else {
             (None, None)
@@ -35,16 +38,94 @@ impl CollectionView {
         div().relative().size_full().flex().child(list).children(drawer).children(edge).into_any_element()
     }
 
-    fn render_grid_drawer(&mut self, width: f32, vh: f32, scale: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// `vw`: the window's width (the layout's `window.width`).
+    fn render_grid_drawer(&mut self, width: f32, vw: f32, vh: f32, scale: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
         let vm = self.with_folder_rows(self.focus.clone()?);
-        let inner_w = width - 2. * PAD;
         // Shorter art on short windows, so the controls stay in sight.
         let hero_h = (vh * 0.22).clamp(150., 220.);
+        let content = match super::theme_layout::layout_of(LayoutTarget::Drawer) {
+            Some((drawn, tree)) => vec![self.render_theme_drawer(&drawn, &tree, &vm, (width, vw), vh, hero_h, scale, cx)],
+            None => self.drawer_content(vm, width, vh, hero_h, scale, cx),
+        };
+        let panel = crate::ui::glass::glass_panel(theme::R_DRAWER)
+            .id("grid-drawer")
+            .occlude()
+            .absolute()
+            .top_0()
+            .right(px(DRAWER_INSET))
+            .bottom(px(DRAWER_INSET))
+            .w(px(width))
+            .flex()
+            .flex_col()
+            .text_color(theme::text_primary())
+            .children(content);
+        Some(if theme::animations() {
+            panel
+                .with_animation(
+                    "grid-drawer-in",
+                    Animation::new(std::time::Duration::from_millis(220)).with_easing(ease_in_out),
+                    |el, t| el.opacity(t).right(px(DRAWER_INSET - 28. * (1. - t))),
+                )
+                .into_any_element()
+        } else {
+            panel.into_any_element()
+        })
+    }
+
+    /// The drawer for the active theme's `layouts/drawer.xml`, `width` wide
+    /// in a window `vw` wide.
+    #[allow(clippy::too_many_arguments, reason = "the drawer's sizes, as `render_grid_drawer` has them")]
+    fn render_theme_drawer(
+        &mut self,
+        drawn: &Drawn,
+        tree: &LayoutTree,
+        vm: &FocusVm,
+        (width, vw): (f32, f32),
+        vh: f32,
+        hero_h: f32,
+        scale: f32,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let mut ctx = drawn.eval_ctx();
+        ctx.window_width = vw;
+        ctx.is_grid = true;
+        ctx.game_selected = true;
+        ctx.game_installed = vm.installed;
+        ctx.game_playing = vm.playing;
+        ctx.game_favourite = vm.favourite;
+        ctx.game_has_hero = self.theme_has_hero(&vm.key, stepped(width), HERO_H, scale);
+        let root = tree.evaluate(&ctx);
+        let avail = self.available_game_widgets(vm, cx);
+        let contents = collect_with(&root, LayoutTarget::Drawer, &self.theme_tabs, Some(&avail));
+        let slots = measure_with(&root, width, LayoutTarget::Drawer, &self.theme_tabs, Some(&avail));
+        let images = self.theme_game_images(drawn, vm, &contents, width, vh, scale);
+        let widgets =
+            self.theme_game_widgets(GameWidgets { vm, contents: &contents, slots: &slots, width, vw, vh, scale, hero_h, logo: None }, cx);
+        let on_tab = self.theme_tab_picker(cx);
+        let on_scroll = self.notify_fn(cx);
+        let scroll = self.focus_scroll.clone();
+        let mut r = Renderer::new(drawn, LayoutTarget::Drawer, &self.theme_tabs);
+        r.on_tab = Some(on_tab);
+        r.scroll = Some((scroll.clone(), on_scroll.clone()));
+        r.widgets = widgets;
+        r.images = images;
+        r.cover_aspect = self.cover_aspect;
+        r.id_prefix = "drawer".into();
+        r.available_widgets = Some(avail);
+        let el = r.render(&root);
+        div().relative().flex().flex_col().flex_1().min_h_0().child(el).into_any_element()
+    }
+
+    /// The app's own drawer: the art and the title, then everything in one
+    /// scrolling column.
+    fn drawer_content(&mut self, vm: FocusVm, width: f32, vh: f32, hero_h: f32, scale: f32, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let inner_w = width - 2. * PAD;
         let head = self.drawer_head(&vm, width, hero_h, scale, cx);
 
         // The store's progress and Update of the copy Play acts on (`vm.installed` is its).
         let epic = self.epic_focus(&self.acting_key(&vm.key), vm.installed, cx);
         let play = self.play_area(&vm, epic, cx);
+        let health = self.install_health_card(&vm.key, cx);
         let status = self.focus_status_row(&vm, vh, cx);
         let left_off = self.left_off_card(&vm.key, cx);
         let numbers = self.drawer_numbers(&vm);
@@ -112,6 +193,7 @@ impl CollectionView {
                             .flex_col()
                             .gap(px(12.))
                             .child(play)
+                            .children(health)
                             .child(status)
                             .children(left_off)
                             .child(numbers)
@@ -123,37 +205,13 @@ impl CollectionView {
                     ),
             )
             .children(scrollbar);
-
-        let panel = crate::ui::glass::glass_panel(theme::R_DRAWER)
-            .id("grid-drawer")
-            .occlude()
-            .absolute()
-            .top_0()
-            .right(px(DRAWER_INSET))
-            .bottom(px(DRAWER_INSET))
-            .w(px(width))
-            .flex()
-            .flex_col()
-            .text_color(theme::text_primary())
-            .child(head)
-            .child(body);
-        Some(if theme::animations() {
-            panel
-                .with_animation(
-                    "grid-drawer-in",
-                    Animation::new(std::time::Duration::from_millis(220)).with_easing(ease_in_out),
-                    |el, t| el.opacity(t).right(px(DRAWER_INSET - 28. * (1. - t))),
-                )
-                .into_any_element()
-        } else {
-            panel.into_any_element()
-        })
+        vec![head.into_any_element(), body.into_any_element()]
     }
 
     /// The game's art with a close button, then the cover reaching into it
     /// next to the title and the meta line.
-    fn drawer_head(&mut self, vm: &FocusVm, width: f32, hero_h: f32, scale: f32, cx: &mut Context<Self>) -> Div {
-        let r = px(theme::R_DRAWER);
+    pub(super) fn drawer_head(&mut self, vm: &FocusVm, width: f32, hero_h: f32, scale: f32, cx: &mut Context<Self>) -> Div {
+        let r = px(theme::r_drawer());
         let hero = self.drawer_art(&vm.key, width, hero_h, scale);
         let cover_h = COVER_W * self.cover_aspect;
         let whole = whole_cover::on();
@@ -254,9 +312,9 @@ impl CollectionView {
     }
 
     /// The selected game's hero art, sharp, cut to the drawer's top.
-    fn drawer_art(&mut self, key: &SharedString, w: f32, h: f32, scale: f32) -> Option<ImageSource> {
+    pub(super) fn drawer_art(&mut self, key: &SharedString, w: f32, h: f32, scale: f32) -> Option<ImageSource> {
         let (pw, ph) = ((w * scale).round() as u32, (h * scale).round() as u32);
-        let id: SharedString = format!("d:{key}:{pw}x{ph}").into();
+        let id = drawer_art_id(key, pw, ph);
         let chains = &self.stage_chains;
         self.images
             .get_or_request(&id, || chains.get(key).cloned().unwrap_or_default(), pw, ph, Variant::Cover, 300)
@@ -274,6 +332,11 @@ impl CollectionView {
             .child(number_tile(tr!("Last played"), last))
             .child(number_tile(tr!("Sessions"), sessions.unwrap_or_else(|| "—".into()).into()))
     }
+}
+
+/// The texture id of a game's hero art at a physical size.
+pub(super) fn drawer_art_id(key: &SharedString, pw: u32, ph: u32) -> SharedString {
+    format!("d:{key}:{pw}x{ph}").into()
 }
 
 fn number_tile(label: &'static str, value: SharedString) -> Div {

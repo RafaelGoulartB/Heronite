@@ -65,3 +65,15 @@ impl std::fmt::Display for ExtensionError {
 }
 
 impl std::error::Error for ExtensionError {}
+
+impl From<heronite_package::ArchiveError> for ExtensionError {
+    fn from(e: heronite_package::ArchiveError) -> Self {
+        use heronite_package::ArchiveError as A;
+        match e {
+            A::NotAnArchive(m) => Self::NotAPackage(m),
+            A::TooLarge(m) => Self::TooLarge(m),
+            A::UnexpectedFile(m) => Self::UnexpectedFile(m),
+            A::UnsafePath(m) => Self::UnsafePath(m),
+        }
+    }
+}

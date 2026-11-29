@@ -2,6 +2,7 @@
 //! found by row id.
 
 use super::*;
+use heronite_data::console_theme::{CarouselStyle, HintStyle};
 
 pub(super) enum Kind {
     Toggle {
@@ -215,6 +216,14 @@ pub(super) static OPTS: &[Opt] = &[
     num!("background.dim", Background, n_!("Darken"), "", 0, 90, 10, "%", u8, theme.background.dim),
     num!("background.blur", Background, n_!("Blur"), "", 0, 40, 4, " px", u8, theme.background.blur),
     sel!("background.motion", Background, n_!("Motion"), "", &[], BackgroundMotion, bg_motion_name, theme.background.motion),
+    tgl!(
+        "background.silhouette",
+        Background,
+        n_!("Controller in the background"),
+        n_!("A large, faint controller behind the games."),
+        &[],
+        theme.background.silhouette
+    ),
     sel!("interface.font", Interface, n_!("Font"), "", &[], ConsoleFont, font_name, theme.interface.font),
     num!(
         "interface.scale",
@@ -292,12 +301,30 @@ pub(super) static OPTS: &[Opt] = &[
         controller.confirm
     ),
     sel!("controls.hints", Controls, n_!("Hint bar"), "", &[], Hints, hints_name, theme.controls.hints),
+    sel!(
+        "controls.hint_style",
+        Controls,
+        n_!("Hints as"),
+        n_!("The panel lists the buttons one per row and leaves the screen its room."),
+        &[],
+        HintStyle,
+        hint_style_name,
+        theme.controls.hint_style
+    ),
+    tgl!(
+        "controls.colour_glyphs",
+        Controls,
+        n_!("Coloured buttons"),
+        n_!("A green, B red, X blue and Y yellow, when the buttons show letters."),
+        &[],
+        theme.controls.colour_glyphs
+    ),
     tgl!("controls.sounds", Controls, n_!("Navigation sounds"), "", &[], theme.controls.sounds),
     sel!(
         "controls.sound_style",
         Controls,
         n_!("Sound style"),
-        n_!("Soft is low and round. Classic is the first, higher one."),
+        n_!("Classic is quick, short ticks. Retro is low notes, like an old game console."),
         &[],
         SoundStyle,
         sound_style_name,
@@ -336,6 +363,16 @@ pub(super) static OPTS: &[Opt] = &[
         GridPanel,
         grid_panel_name,
         theme.layouts.grid_panel
+    ),
+    sel!(
+        "layouts.grid_panel_art",
+        Layouts,
+        n_!("Grid: panel picture"),
+        n_!("Wide cover falls back to the background when a game has none."),
+        &[Layout::Grid],
+        GridPanelArt,
+        grid_panel_art_name,
+        theme.layouts.grid_panel_art
     ),
     tgl!(
         "layouts.jump_letters",
@@ -422,6 +459,16 @@ pub(super) static OPTS: &[Opt] = &[
         theme.layouts.spotlight_actions
     ),
     tgl!("layouts.carousel_reflect", Layouts, n_!("Carousel: reflection"), "", &[Layout::Carousel], theme.layouts.carousel_reflect),
+    sel!(
+        "layouts.carousel_style",
+        Layouts,
+        n_!("Carousel: covers"),
+        n_!("Covers across the screen on an arc, turned towards the focused one, its name on a plate under it."),
+        &[Layout::Carousel],
+        CarouselStyle,
+        carousel_style_name,
+        theme.layouts.carousel_style
+    ),
     tgl!("layouts.xbox_groups", Layouts, n_!("Series X: groups under the tiles"), "", &[Layout::Xbox], theme.layouts.xbox_groups),
     tgl!("layouts.dashboard.week", Layouts, n_!("Dashboard: this week"), "", &[Layout::Dashboard], theme.layouts.dashboard.week),
     tgl!("layouts.dashboard.downloads", Layouts, n_!("Dashboard: downloads"), "", &[Layout::Dashboard], theme.layouts.dashboard.downloads),

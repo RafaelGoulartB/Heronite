@@ -1,0 +1,108 @@
+# Classic Client: a game client's classic layout, inspired by the Steam library, in deep navy.
+id = "classic-client"
+name = "Classic Client"
+version = "1.0.0"
+api = 1
+kind = "desktop"
+author = "Heronite"
+license = "MIT"
+description = "Inspired by the Steam library: a dark list of your games on the left, the game's art across the page with its logo, and a green Play button. Dark only."
+tags = ["classic", "sidebar", "navy", "dark"]
+base = "dark"
+schemes = ["dark"]
+
+[palette.dark]
+page = "#1b2838"
+panel = "#171d25"
+lift = "#2a3b4e"
+text = "#dcdedf"
+muted = "#8f98a0"
+accent = "#66c0f4"
+on_accent = "#0b1a26"
+play = "#3d8213"
+play_text = "#ffffff"
+border = "#2f3d4c"
+selection_ring = "#66c0f4"
+success = "#a4d007"
+warning = "#e5b143"
+danger = "#ff6b5b"
+
+[glass]
+tint_dark = "#171d25"
+tint_light = "#f3f5f7"
+border_alpha = 0.10
+highlight_alpha = 0.04
+shadow_alpha = 0.4
+art_dim_bias = 0.1
+
+[geometry]
+radius_scale = 0.35
+
+[icons]
+play_arrow = "icons/play_arrow.svg"
+settings = "icons/settings.svg"
+menu = "icons/menu.svg"
+fa_search = "icons/fa_search.svg"
+grid_view = "icons/grid_view.svg"
+star = "icons/star.svg"
+tune = "icons/tune.svg"
+
+[look]
+cover_corners = "soft"
+density = "comfortable"
+cover_hover = "lift"
+cover_label = "none"
+cover_stores = false
+cover_badges = false
+
+# Turned on, it opens on the game page with the library as a list of names,
+# as the client does; your own choices stay after that.
+[start]
+view = "focus"
+list = "rows"
+
+[[variants]]
+id = "olive"
+name = "Olive"
+
+[variants.palette.dark]
+page = "#3a4232"
+panel = "#2f3629"
+lift = "#4a5440"
+text = "#e3e8dc"
+muted = "#b3bca6"
+accent = "#d2c25a"
+on_accent = "#1e2316"
+play = "#8fa83a"
+play_text = "#1a1f0c"
+border = "#55604a"
+selection_ring = "#d2c25a"
+
+[[variants]]
+id = "midnight"
+name = "Midnight"
+
+[variants.palette.dark]
+page = "#121a23"
+panel = "#0a0e13"
+lift = "#1b2633"
+text = "#e6e9ec"
+muted = "#8a96a3"
+accent = "#4fb3ff"
+on_accent = "#04121f"
+play = "#2f6fd6"
+play_text = "#ffffff"
+border = "#1f2a36"
+selection_ring = "#4fb3ff"
+
+[[options]]
+id = "compact_hero"
+label = "Shorter hero art on the game page"
+type = "switch"
+default = false
+
+[[options]]
+id = "card_titles"
+label = "Titles under the covers"
+type = "switch"
+default = false

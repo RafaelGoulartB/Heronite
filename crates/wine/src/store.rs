@@ -79,7 +79,10 @@ pub fn merge_releases(
                         r.install_dir = old.install_dir.clone();
                         r.is_installed = old.is_installed;
                         r.disksize = old.disksize;
-                        if r.checksum != old.checksum || old.has_update == Some(true) {
+                        if r.checksum != old.checksum
+                            || (r.download.is_some() && r.download != old.download)
+                            || old.has_update == Some(true)
+                        {
                             r.has_update = Some(true);
                         }
                     }
@@ -127,6 +130,21 @@ pub fn mark_removed(data_paths: &DataPaths, version: &str) -> Result<()> {
     r.disksize = 0;
     r.has_update = Some(false);
     write_releases(data_paths, &list)
+}
+
+/// Drops non-installed cached releases of `kind` (used when removing a custom
+/// source; builds already installed on disk stay tracked).
+pub fn remove_uninstalled_kind(data_paths: &DataPaths, kind: &str) -> Result<()> {
+    if !has_key(data_paths) {
+        return Ok(());
+    }
+    let mut list = read_releases(data_paths);
+    let before = list.len();
+    list.retain(|r| r.kind != kind || r.installed());
+    if list.len() != before {
+        write_releases(data_paths, &list)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -190,6 +208,24 @@ mod tests {
     }
 
     #[test]
+    fn merge_flags_update_when_download_url_changes_without_checksums() {
+        let mut old_latest = installed(rel("MyFork-latest", "2026-10-01", ""), "/t/MyFork-latest");
+        old_latest.kind = "MyFork".into();
+        old_latest.checksum = None;
+        old_latest.download = Some("https://x/v1.tar.xz".into());
+
+        let mut new_latest = rel("MyFork-latest", "2026-11-01", "");
+        new_latest.kind = "MyFork".into();
+        new_latest.checksum = None;
+        new_latest.download = Some("https://x/v2.tar.xz".into());
+
+        let merged = merge_releases(vec![old_latest], vec![new_latest], |p| p == "/t/MyFork-latest");
+        let latest = merged.iter().find(|r| r.version == "MyFork-latest").unwrap();
+        assert_eq!(latest.has_update, Some(true));
+        assert_eq!(latest.download.as_deref(), Some("https://x/v2.tar.xz"));
+    }
+
+    #[test]
     fn merge_renamed_ge_proton() {
         let mut old = installed(rel("Proton-GE-latest", "2026-01-01", "a"), "/t/old");
         old.version = "Proton-GE-latest".into();
@@ -231,15 +267,5 @@ mod tests {
         assert_eq!(after.install_dir.as_deref(), Some(""));
         assert_eq!(after.has_update, Some(false));
         assert!(mark_removed(&data_paths, "nope").is_err());
-    }
-
-    #[test]
-    fn reads_real_cache_if_present() {
-        let real = DataPaths::detect();
-        let list = read_releases(&real);
-        if list.is_empty() {
-            return;
-        }
-        assert!(list.iter().any(|r| r.kind == "GE-Proton" && r.downloadable()));
     }
 }

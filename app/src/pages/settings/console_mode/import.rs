@@ -39,8 +39,13 @@ pub(super) fn choose(cx: &mut Context<SettingsPage>) {
     .detach();
 }
 
-/// Reads `path` off the UI thread and shows it.
+/// Reads `path` off the UI thread and shows it; a console theme package
+/// goes to its installer instead.
 pub(super) fn read(d: &mut SettingsPage, path: PathBuf, cx: &mut Context<SettingsPage>) {
+    if super::packages::is_package(&path) {
+        super::packages::read(d, path, cx);
+        return;
+    }
     let app = d.ctx.app.clone();
     cx.spawn(async move |this, cx| {
         let res = cx
@@ -56,6 +61,7 @@ pub(super) fn read(d: &mut SettingsPage, path: PathBuf, cx: &mut Context<Setting
             match res {
                 Ok(imp) => {
                     s.importing = Some(imp);
+                    s.installing = None;
                     s.view = View::Home;
                     s.theme.notice = None;
                     d.error = None;
@@ -89,7 +95,7 @@ fn finish(d: &mut SettingsPage, use_it: bool, replace: bool, cx: &mut Context<Se
                     let replaced_in_use = replace
                         && d.console_mode
                             .as_ref()
-                            .is_some_and(|s| s.theme.prefs.based_on == t.id && !theme_rows::is_edited(&s.theme.prefs, &s.theme.data.saved));
+                            .is_some_and(|s| s.theme.prefs.based_on == t.id && !theme_rows::is_edited(&s.theme.prefs, &s.theme.data));
                     if let Some(s) = d.console_mode.as_mut() {
                         s.theme.data.saved = list;
                     }

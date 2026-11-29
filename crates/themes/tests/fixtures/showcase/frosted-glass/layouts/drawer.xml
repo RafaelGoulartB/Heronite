@@ -1,0 +1,42 @@
+<!-- Frosted Glass: the grid's drawer as a calm sheet. The art, the title and the
+     close button stay pinned at the top; below them the sheet scrolls: play,
+     then status, favourite and game settings, your rating on its own line,
+     where you left off and the store copies, the quick facts on a soft card,
+     then overview and screenshots, details and HowLongToBeat, achievements,
+     and the timeline in tabs so the sheet stays short. Related games live on the full game page (the last button),
+     where they get the width they need. -->
+<col flex="1" gap="0">
+  <widget id="drawer.head" />
+  <scroll flex="1">
+    <col px="20" pt="16" pb="28" gap="14">
+      <widget id="game.play_button" />
+      <row gap="10" align="center" wrap="true">
+        <widget id="game.status_picker" />
+        <widget id="game.action_buttons" />
+      </row>
+      <row align="center">
+        <widget id="game.rating" />
+      </row>
+      <widget id="game.left_off" />
+      <widget id="game.copies" />
+      <widget id="game.quick_facts" bg="$lift/60" radius="$card" border="1" border-color="$bright/8" px="16" py="6" />
+      <tabs default="about">
+        <tab id="about" label="@overview" pt="16" gap="20">
+          <widget id="game.overview" />
+          <widget id="game.screenshots" />
+        </tab>
+        <tab id="details" label="@details" pt="16" gap="14">
+          <widget id="game.details" bg="$lift/60" radius="$card" border="1" border-color="$bright/8" padding="18" />
+          <widget id="game.hltb" bg="$lift/60" radius="$card" border="1" border-color="$bright/8" padding="18" />
+        </tab>
+        <tab id="achievements" label="@achievements" pt="16" gap="20">
+          <widget id="game.achievements" />
+        </tab>
+        <tab id="timeline" label="@timeline" pt="16" gap="20">
+          <widget id="game.timeline" />
+        </tab>
+      </tabs>
+      <widget id="game.open_page_button" />
+    </col>
+  </scroll>
+</col>

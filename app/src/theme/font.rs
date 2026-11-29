@@ -1,26 +1,44 @@
-//! Font families and weights.
+//! Font families and weights. A desktop theme that brings its own fonts
+//! (`[fonts]`, registered with GPUI before it is drawn) replaces the app's.
 
+use gpui_kit::SharedString;
 use heronite_data::appearance::FontChoice;
 
 /// GPUI's name for the desktop's interface font.
 const SYSTEM_FONT: &str = ".SystemUIFont";
 
 /// Family of the text (Settings → Appearance → Font).
-pub fn font_body() -> &'static str {
+pub fn font_body() -> SharedString {
+    if let Some(f) = super::pack::font_ui() {
+        return f;
+    }
     match super::appearance().font {
         FontChoice::Default => "Cabin",
         FontChoice::Rubik => "Rubik",
         FontChoice::System => SYSTEM_FONT,
     }
+    .into()
 }
 
 /// Family of the titles.
-pub fn font_heading() -> &'static str {
+pub fn font_heading() -> SharedString {
+    if let Some(f) = super::pack::font_display() {
+        return f;
+    }
     match super::appearance().font {
         FontChoice::Default | FontChoice::Rubik => "Rubik",
         FontChoice::System => SYSTEM_FONT,
     }
+    .into()
 }
+
+/// Family of figures, logs and keyboard hints: the theme's mono font, else
+/// [`FONT_MONO`].
+#[allow(dead_code, reason = "read by the Appearance page and the themes dialog")]
+pub fn font_mono() -> SharedString {
+    super::pack::font_mono().unwrap_or(SharedString::new_static(FONT_MONO))
+}
+
 /// Keyboard hint chips, logs and the console's Mono font. Bundled (400 and 600,
 /// `assets/fonts/`): Windows has no Noto Sans Mono and GPUI would fall back to
 /// Segoe UI, which is not monospaced and sits the glyphs low in their line.

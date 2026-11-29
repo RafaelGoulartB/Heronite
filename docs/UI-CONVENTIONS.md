@@ -152,7 +152,7 @@ what the Cover aspect asks for and the Cover shapes card counts it) and "Review 
   arrive" it has the same Cover shapes: a header, a switch per family (its aspects and who draws it in the description,
   locked while in use), the automatic download and a row per "Download <family> covers". The Settings search
   finds the sources, their options, "Get more sources" and "Order for one field (advanced)" and opens the row that holds them.
-  **Extensions** (sources the community writes, `docs/EXTENSIONS.md`; `extension.rs`, `more.rs`) are rows among the
+  **Extensions** (sources the community writes, `docs/extension/metadata-reference.md`; `extension.rs`, `more.rs`) are rows among the
   others, in the card of their kind, drawn from the same descriptor. After its name a row has a small grey pill,
   "Extension · 1.2.0" ("Extension" when the version is not known); a details extension has the drag handle and takes part
   in the order like a built-in one, and its fields feed the merge. Its open row adds, under "Fills": who made it ("Made by
@@ -442,7 +442,17 @@ with its icon, a line on where it stands (its games, "Not logged in", "Not set u
 signed in / set up, amber something to do, accent working, ring not used), then a dashed "Other launchers" link at the
 bottom that opens Settings → Other launchers; on the right the store's name, its lead and its page (LB / RB switch
 stores in console mode, whose pages keep their tabs). The list reads the services and repaints only when what it shows
-changes (`stores::watch`); the row (and the console sidebar's) opens the store shown last. A client's page
+changes (`stores::watch`); the row (and the console sidebar's) opens the store shown last. Epic Games, GOG and
+Amazon Games split the account (name, Log out) from the library (counts, Refresh, Import) on the left; the right
+column holds the "Install folder" card, then the EOS Overlay (Epic) or the achievements switch (GOG), then About.
+The "Install folder" card (`pages::store_folder`, one entity per page, also its console rows) shows where the store's
+new games go: the default install folder ("Default install folder, from Settings → General", Change…) until one is
+chosen, then that folder ("Only for <store>", Open, Change…, Use default); the install dialogs start in it. Under
+Wine a client's page has it under its installed games ("Inside its Wine prefix", Choose…; chosen, also "Path in
+<client>" with the `Z:\` path and Copy), and the note says whether Heronite sets it in the client (EA app, Ubisoft
+Connect) or the client asks for each game (Battle.net, Rockstar Games); changed while the client is open, it says to
+close and reopen it (`HERONITE_DEBUG_STORE_FOLDER=reopen` with `HERONITE_DEBUG_CLIENT=<id>:running`). Steam and Xbox
+have none. A client's page
 (`pages/clients/`, one `ClientPage<K>` for the four) is a card with the client's state and its main action (Set up, the
 setup's step with Cancel, Open, Close), its prefix and Wine with "Wine settings" (`dialogs/client_settings`: the game
 settings panel bound to the client's own settings), the sign-in the client's files show, on Linux its Shortcuts (a
@@ -539,14 +549,16 @@ the cards from the last one clicked, Ctrl A selects every card on screen, and th
 games are selected do the cards get a round tick on the top-right (filled = selected, the others dimmed, no play bar),
 a plain click ticks or unticks, group headers get "Select group", the grid's drawer steps aside, and the dock floats at
 the bottom: × (or Esc) ends it, the count and "Select all N", Status ▾ and Categories ▾ (popovers above the dock),
-Favourite, Hide, Metadata ▾ (a popover above the dock, see below) and Edit (F3). Right-clicking a selected card opens
+Favourite, Hide, Metadata ▾ (a popover above the dock, see below), Edit (F3) and, with two or more, Merge ("Link as
+copies of one game": romhacks, regions or editions become one card; its toast's Undo, also Ctrl Z while it shows, puts
+the copies back as they were). Right-clicking a selected card opens
 the same actions as a menu, its Metadata row a flyout with the popover's rows. Categories have three states (round tick: all, dash: some, ring: none); each click moves
 some → all → none → as it was (Playnite's assign / remove / leave alone), the next step shows under the pointer. Every
 batch change writes off the UI thread and its toast offers Undo (also Ctrl Z, 20 steps). F3 opens
 `dialogs/batch_edit.rs`: a drawer with the series and the tag fields of all the selected games; a tag only some have is
 dashed with "3/7" (click: give it to all), × takes one out of all, typing + Enter adds one to all; nothing is written
 until "Apply". Debug: `HERONITE_DEBUG_MULTI=<n>`, `HERONITE_DEBUG_DOCK=status|categories|metadata`,
-`HERONITE_DEBUG_DIALOG=batchedit`, `HERONITE_DEBUG_BATCH=status:<id>,cat:<name>,fav,hide,undo` (data copy only),
+`HERONITE_DEBUG_DIALOG=batchedit`, `HERONITE_DEBUG_BATCH=status:<id>,cat:<name>,fav,hide,undo,merge,undo-copies` (data copy only),
 `HERONITE_DEBUG_MENU_METADATA=1` (with `HERONITE_DEBUG_MENU` on a selected game: the batch menu's Metadata flyout).
 
 The **Metadata popover** (`collection/metadata_menu.rs`, 300px, above the dock's Metadata button; the dock's button
@@ -1140,7 +1152,7 @@ Statistics performance: the page renders again on every scroll frame and mouse m
   cell under the cursor comes from its rectangle). The month strip builds only the cards in view.
 - Lists are capped: Journeys lanes by 40 with "Show more", "Show all" games at 100, the Backlog's covers at the latest 60.
 - `crates/data/tests/stats_scale.rs` times every period function on 3,000 games and ~180,000 sessions
-  (`cargo test --release -p heronite-data --test stats_scale -- --ignored --nocapture`).
+  (`cargo test --release -p heronite-data --features manual-tests --test stats_scale -- --ignored --nocapture`).
 
 **Console mode** (`app/src/console/`, shell in `collection/console/`): an extra controller-first TV mode
 entered from ☰ › Console mode or the palette,
@@ -1349,7 +1361,10 @@ keeps its desktop render and, when `crate::console::active()`, returns its conso
   first change switches to it), else a results grid over the tab (`ConsoleUi::results`, B leaves it), so every theme has them.
   Colours go through `theme::console_*` / `text_primary` / `text_muted`, which read the theme only while console
   mode is on. Change the theme only with `console::themes::update` (installs it live, saves off the UI thread);
-  Settings → Console mode and ☰ → Customize share their rows (`console::theme_rows`). On the desktop, Settings → Console
+  Settings → Console mode and ☰ → Customize share their rows (`console::theme_rows`). ☰ → Customize (`collection/console/
+  customize.rs`) is a side panel whose groups LB / RB switch: when they do not all fit across it, a ‹ / › on that side
+  says more are hidden (a click goes there), and a dot per group under them (the current one a longer pill in the focus
+  colour, a click goes to that group) says how many there are. On the desktop, Settings → Console
   mode (`pages/settings/console_mode/`) has three views: Home (the themes on one row that scrolls sideways, however many
   there are: ‹ › and the filters All / Built-in / Yours in its title, a swipe, or the mouse wheel while the row can
   still move, like Related; about three cards in view, the next one cut at the edge, and under the row a dot per page
@@ -1427,17 +1442,23 @@ keeps its desktop render and, when `crate::console::active()`, returns its conso
   when a cover download finds every game with that cover (the hub's `nothing_to_download`). A job that brought nothing
   says "No new square covers" (never "0 updated"). `HERONITE_DEBUG_CONSOLE_ACTIVITY=metadata|download|many|done|error|nothing`
   shows made-up states (nothing runs); `=start:square|wide` starts the real download the Settings row starts.
-- Navigation sounds (`controls.sounds`, off by default; `console/sound.rs`): four short tones (move, confirm, back,
+- Navigation sounds (`controls.sounds`, on by default; `console/sound.rs`): four short sounds (move, confirm, back,
   tab) written as WAV files in `cache/console-sounds` and played by `pw-play`, `paplay` or `aplay` from a worker thread
-  (Linux only). `controls.soundStyle` is `soft` (the default: ~320-590 Hz with a round start, quiet) or `classic` (the
-  first one: a 1150 Hz tick); `controls.soundVolume` is 10-100 % (a gain steeper than linear). Both sit under the
-  switch in the Controls card, and are off while the switch is. The file names hold the style, the volume and a
-  version (`VERSION`, bumped when a tone changes; files of other versions are deleted), so a change never plays a
-  stale file. Switching the sounds on or changing the style or the volume plays a preview.
+  (Linux only). They come from JC Sounds' "UI Utility Pack Vol 1" (CC BY 4.0, credited in THIRD-PARTY-NOTICES.md), one set
+  of the pack per style, cut, faded, low-passed (nothing sharp above ~4 kHz) and levelled by
+  `scripts/console-sounds.py <the pack's folder>` into `app/assets/sounds/console/<style>-<sound>.wav`, embedded with
+  `include_bytes!`. `controls.soundStyle` is `classic` (the default: set 11, quick ticks and blips) or `soft` (shown
+  as Retro: set 1, low notes like an old game console's); a style no longer offered reads as `classic`. The `classic-sounds` migration (`console.json`'s
+  `migrated`) once turned the sounds on, in Classic, for the theme in use, whatever it had. `controls.soundVolume` is 10-100 % (a gain
+  steeper than linear). Volume and style are in the Controls card under the switch (off while it is), and the switch
+  and the volume are also in Settings → Console mode's Quick changes (the volume only while the sounds are on). The
+  file names hold the style, the volume and a version (`VERSION`, bumped when a sound changes; files of other
+  versions are deleted), so a change never plays a stale file. Switching the sounds on or changing the style or the
+  volume plays a preview.
 - Debug: `HERONITE_DEBUG_CONSOLE=1` (or `=game:<key>` for a game page, `=menu`, `=customize`, `=filters`) starts in console mode
   without saving it; `HERONITE_DEBUG_CONSOLE_PRESET=<theme id>` / `HERONITE_DEBUG_CONSOLE_LAYOUT=<layout>` start with
   that theme / every tab in that layout (not saved); `HERONITE_DEBUG_IDLE_SECS=<n>` shows the idle screen sooner;
-  `HERONITE_NO_GAMEPAD=1` ignores controllers (test copies must not follow the one in use; `shot.sh` and `idle-cost.sh` set it); `HERONITE_DEBUG_PAD=down,a,wait:500,b` plays presses (`up down left right a b x y lb rb lt rt start select sup sdown`); `HERONITE_DEBUG_MOUSE=click:0.5:0.4,wheel:-1,right` plays mouse events (points as fractions of the window; on a
+  `HERONITE_NO_GAMEPAD=1` ignores controllers (test copies must not follow the one in use; `shot.sh` and `idle-cost.sh` set it); `HERONITE_DEBUG_PAD=down,a,wait:500,b` plays presses (`up down left right a b x y lb rb lt rt start select sup sdown sleft sright`); `HERONITE_DEBUG_MOUSE=click:0.5:0.4,wheel:-1,right` plays mouse events (points as fractions of the window; on a
   hidden workspace keep capturing it with `grim -T`, or the clicks hit the last frame it presented).
 
 **Do not** use uppercase labels, outlined buttons, underlined tabs, square
@@ -1510,7 +1531,18 @@ limiting") starts with that switch off. Home's rows scroll to keep the focus in
 sight when the panel is short for them. Home's captures share one "Capture" row (by user decision: option B2): a round button each
 for the screenshot, the replay (while it records) and the moment (with a journal), ◀ ▶ choose one, A runs it and the
 description and the A hint name it; a click on a button runs that one. With only the screenshot it is a plain "Take
-screenshot" row. The Screenshots and Notes tabs keep their own rows. "Back to game" comes before "Back to Heronite" only
+screenshot" row. Home (under the mixer) and Audio (first, over it) have a media row while a media player is there (`panel/media.rs`,
+`heronite_overlay::media`: MPRIS players on Linux, the system media controls on Windows; read when the panel opens and
+every 2 s while Home or Audio shows, the focus kept on its row when the media row comes or goes): the cover (44 px,
+rounded; a note, or a globe for a browser, without one), the title (else the app's name) over "Paused · artist · app",
+and round ⏮ ⏯ ⏭ buttons like the "Capture" row's: ◀ ▶ choose (skipping the ones the player does not take, drawn faded),
+A runs it, the A hint names it (Play / Pause, Next, Previous). With several players, dots under the row show which one it
+is (the one shown longer): ◀ ▶ past the first or last button go to the player before or after (landing on the button
+they came in by), the right stick ← → too (Play / Pause chosen), a click on a dot shows that one, and Y ("Other player")
+goes to the next, round. Playing players come first, then the others; within each, the one used last leads (a command
+from the overlay, playing or pausing since the last read, Windows' current session). A command keeps its player on the
+row. Like apps playing, the media row takes
+the room of Home's recent captures. The Screenshots and Notes tabs keep their own rows. "Back to game" comes before "Back to Heronite" only
 while the game has a window and another one has the focus (`heronite_overlay::game_window`, read when the panel opens):
 it gives that window the focus and closes the panel. Only Hyprland can be asked (`hyprctl clients -j` has each window's
 pid); elsewhere the row never shows. The game's panel has the same, as a round → button beside Stop (where Play has its
@@ -1548,6 +1580,9 @@ it (no layer-shell): Settings says so. Debug: `HERONITE_DEBUG_OVERLAY=window[:<a
 window (`app.heronite.overlay`) as if the game ran (Hyprland ignores its size requests there; audio changes are skipped
 under any `HERONITE_DEBUG_OVERLAY`), `=layer` the real surface; `HERONITE_DEBUG_OVERLAY_PAD=rb,down,a`
 plays presses, then `HERONITE_DEBUG_OVERLAY_MOUSE` mouse events (as `HERONITE_DEBUG_MOUSE`); `HERONITE_DEBUG_OVERLAY_NOTICE=volume|shot|replay` adds a notice (`app.heronite.overlay-notice`), `=achievement|achievement-queue` one or six made-up achievement notices (icon from `HERONITE_DEBUG_OVERLAY_NOTICE_ICON`);
+`HERONITE_DEBUG_OVERLAY_MEDIA=playing|paused|browser|two|none` shows made-up players (cover from
+`HERONITE_DEBUG_OVERLAY_MEDIA_ART`, a file or URL; presses change them in place), `=live` the real ones and sends them
+the presses (otherwise nothing is sent under the debug hooks);
 `HERONITE_DEBUG_OVERLAY_FPS=<limit>` shows the FPS limit row as gamescope's, `=mangohud:<limit>` (or `mangohud-hidden:<limit>`) MangoHud's two rows (nothing applied); `HERONITE_DEBUG_OVERLAY=window:none` opens it with no game;
 `HERONITE_DEBUG_OVERLAY_KEYBOARD=1` opens
 it as the keyboard shortcut does, `=shortcut` registers the real shortcut instead; `HERONITE_DEBUG_OVERLAY_DISPLAY=<px>` stands in for the display height (800 for a Steam Deck, 2160 for 4K), and
@@ -1591,8 +1626,9 @@ Replay controls, live Linux FPS controls and Bluetooth disconnect are hidden.
   (word order differs); never translate ids, keys or values that are saved or
   parsed. Add the Portuguese to `crates/i18n/locales/pt-BR/<area>.json`, the
   Spanish to `crates/i18n/locales/es/<area>.json`, the German to
-  `crates/i18n/locales/de/<area>.json` and the French (`vous`) to
-  `crates/i18n/locales/fr/<area>.json`;
+  `crates/i18n/locales/de/<area>.json`, the French (`vous`) to
+  `crates/i18n/locales/fr/<area>.json` and the Chinese to
+  `crates/i18n/locales/zh-CN/<area>.json`;
   `cargo test -p heronite-i18n` fails on a missing or unused key in any.
   Community terms stay in English in every language (Wine, Proton, DXVK,
   shaders, frame generation, overlay, runner, launcher, preset, backlog,
@@ -1694,9 +1730,9 @@ Replay controls, live Linux FPS controls and Bluetooth disconnect are hidden.
   (the "Lists…" manager open), `pick:<id>`, `busy` / `error` (the picked entry installing, or its install failed;
   installing from a made-up list always fails as a download would). `HERONITE_EXTENSIONS_INDEX=<https address|path
   of an index.json>` replaces the app's own list in any build (an entry of a list on this computer is read from
-  `<its folder>/<id>/`). Without it a debug build reads the repository's `extensions/metadata/index.json` (found from the `app`
+  `<its folder>/<id>/`). Without it a debug build reads `heronite-addons/mirror/metadata/index.json` beside the repository (found from the `app`
   crate's folder; "From this copy of the repository") and a release build
-  `heronite_metadata_ext::lists::HERONITE_LIST` (which answers 404 until the list is published on the main branch);
+  `heronite_metadata_ext::lists::HERONITE_LIST` (heronite-addons' `metadata/index.json`);
   with `HERONITE_DEBUG_EXTENSIONS` the made-up lists stand for that one.
 - Main Collection screen: compare with the reference PNG (crop the same region with PIL, view both). Dialogs/menus/settings: one sanity check is enough — they need to work and be consistent, not pixel-identical (user decision).
 - Anything that WRITES data must be exercised only against a copy:

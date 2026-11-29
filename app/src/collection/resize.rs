@@ -8,6 +8,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 use super::grid::{drawer_min_width, drawer_width, DRAWER_INSET};
+use super::theme_layout::LibraryColumn;
 use super::CollectionView;
 use crate::theme;
 use crate::ui::NoDragView;
@@ -33,6 +34,14 @@ pub(super) enum Panel {
 /// Marker for the active drag of a panel edge.
 struct EdgeDrag(Panel);
 
+/// Marker for the active drag of a desktop theme's library edge.
+struct ThemeEdgeDrag;
+
+/// The widest the Focus list gets in a window `vw` wide.
+pub(super) fn list_max_width(vw: f32) -> f32 {
+    vw - FOCUS_MIN_W
+}
+
 /// Narrowest, default and widest width of a panel.
 #[derive(Clone, Copy)]
 struct Range {
@@ -52,7 +61,7 @@ impl CollectionView {
         let (min, base, max) = match panel {
             Panel::List => {
                 let base = Self::list_column_width(vw).0;
-                (base, base, vw - FOCUS_MIN_W)
+                (base, base, list_max_width(vw))
             }
             Panel::Drawer => (drawer_min_width(vw), drawer_width(vw), vw - 2. * DRAWER_INSET - GRID_MIN_W),
         };
@@ -170,6 +179,52 @@ impl CollectionView {
             }))
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, cx| this.end_resize(cx)))
             .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, cx| this.end_resize(cx)))
+    }
+}
+
+impl CollectionView {
+    /// The draggable edge of a desktop theme's library column `col` (the
+    /// theme lays it over its `<split>`): the same list width as the app's
+    /// own edge, dragged from where it was grabbed, so the column may sit on
+    /// either side and anywhere in the window. Near the theme's width it
+    /// snaps back to it; a double click returns to it.
+    pub(super) fn theme_list_handle(&self, col: LibraryColumn, vw: f32, cx: &mut Context<Self>) -> Stateful<Div> {
+        let dir = if col.right { 1. } else { -1. };
+        let max = list_max_width(vw).max(col.base);
+        div()
+            .id("theme-list-resize")
+            .cursor_col_resize()
+            .block_mouse_except_scroll()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    if ev.click_count >= 2 {
+                        this.theme_resizing = None;
+                        this.ui.list_column_w = None;
+                        this.save_ui();
+                        cx.notify();
+                        return;
+                    }
+                    this.theme_resizing = Some((f32::from(ev.position.x), col.w));
+                }),
+            )
+            .on_drag(ThemeEdgeDrag, |_, _, _, cx| cx.new(|_| NoDragView))
+            .on_drag_move::<ThemeEdgeDrag>(cx.listener(move |this, ev: &DragMoveEvent<ThemeEdgeDrag>, _, cx| {
+                let Some((x0, w0)) = this.theme_resizing else { return };
+                let w = (w0 + dir * (f32::from(ev.event.position.x) - x0)).min(max).max(col.min);
+                this.ui.list_column_w = ((w - col.base).abs() >= SNAP_W).then_some(w);
+                cx.notify();
+            }))
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, cx| this.end_theme_resize(cx)))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, cx| this.end_theme_resize(cx)))
+    }
+
+    fn end_theme_resize(&mut self, cx: &mut Context<Self>) {
+        if self.theme_resizing.take().is_some() {
+            self.save_ui();
+            cx.notify();
+        }
     }
 }
 

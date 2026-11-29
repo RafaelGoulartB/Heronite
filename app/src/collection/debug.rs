@@ -254,6 +254,14 @@ impl CollectionView {
                         _ if step == "undo" => {
                             this.undo_batch(cx);
                         }
+                        // The dock's Merge, then its toast's Undo.
+                        _ if step == "merge" => this.link_selected_copies(cx),
+                        _ if step == "undo-copies" => {
+                            if let Some(super::ToastAction::UndoCopies(before)) = this.toast_action.clone() {
+                                this.toast = None;
+                                this.undo_copies(&before, cx);
+                            }
+                        }
                         _ => {}
                     }
                     cx.notify();
@@ -317,9 +325,19 @@ impl CollectionView {
             // play-choice:<key>: "Choose how to start the game" of that game, with
             // its actions that count as playing (two made up when it has none).
             w if w.starts_with("play-choice:") => self.debug_play_choice(&w["play-choice:".len()..], cx),
-            // What Play shows for a store game whose folder is gone.
+            // version:<key>: "Choose version" of that grouped ROM, as Play asks it.
+            w if w.starts_with("version:") => {
+                self.ask_which_version(&w["version:".len()..], cx);
+            }
+            // What Play shows for a store game whose folder is gone, incomplete, or offline.
             w if w.starts_with("folder-missing:") => {
                 self.epic.pending = Some(super::epic::Request::FolderMissing(w["folder-missing:".len()..].to_string()));
+            }
+            w if w.starts_with("drive-offline:") => {
+                self.epic.pending = Some(super::epic::Request::StorageUnavailable(w["drive-offline:".len()..].to_string()));
+            }
+            w if w.starts_with("files-incomplete:") => {
+                self.epic.pending = Some(super::epic::Request::FilesIncomplete(w["files-incomplete:".len()..].to_string()));
             }
             w if w == "onboarding" || w.starts_with("onboarding:") => {
                 let step = w.strip_prefix("onboarding:").and_then(crate::dialogs::onboarding::Step::parse);
@@ -371,6 +389,23 @@ impl CollectionView {
             w if w.starts_with("extension-file:") => {
                 let path = std::path::PathBuf::from(&w["extension-file:".len()..]);
                 self.open_sources(crate::dialogs::extensions::SourcesRequest::File(path), window, cx);
+            }
+            // The Themes modal on its Installed tab (`themes-installed`), on
+            // "Get more themes" (`themes:<id>` picks that entry) and the
+            // installer of a package (`theme-file:<path>`) or of a
+            // repository's theme (`theme-repo:<address>`).
+            "themes-installed" => self.open_themes(crate::services::themes::ThemesRequest::Manage, window, cx),
+            w if w == "themes" || w.starts_with("themes:") => {
+                let pick = w.strip_prefix("themes:").map(str::to_owned);
+                self.open_themes(crate::services::themes::ThemesRequest::Gallery { pick }, window, cx);
+            }
+            w if w.starts_with("theme-file:") => {
+                let path = std::path::PathBuf::from(&w["theme-file:".len()..]);
+                self.open_themes(crate::services::themes::ThemesRequest::File(path), window, cx);
+            }
+            w if w.starts_with("theme-repo:") => {
+                let address = w["theme-repo:".len()..].to_owned();
+                self.open_themes(crate::services::themes::ThemesRequest::Repo(address), window, cx);
             }
             w if w.starts_with("launch-problem:") => self.debug_launch_problem(&w["launch-problem:".len()..], false, cx),
             w if w.starts_with("launch-problem-toast:") => self.debug_launch_problem(&w["launch-problem-toast:".len()..], true, cx),

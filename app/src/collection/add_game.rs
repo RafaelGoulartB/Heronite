@@ -29,6 +29,19 @@ impl CollectionView {
             return;
         }
         let Some(first) = paths.paths().first() else { return };
+        if first.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("heronite-theme")) {
+            self.open_themes(crate::services::themes::ThemesRequest::File(first.clone()), window, cx);
+            return;
+        }
+        // A console theme: Settings → Console mode shows it before it is installed.
+        let is_console_theme = first.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("heronite-console-theme"))
+            || first.file_name().is_some_and(|n| n == heronite_themes::console::MANIFEST)
+            || (first.is_dir() && first.join(heronite_themes::console::MANIFEST).is_file());
+        if is_console_theme {
+            crate::pages::settings::request_console_package(first.clone(), cx);
+            self.navigate(crate::pages::Page::Settings, window, cx);
+            return;
+        }
         if let Some(view) = self.open_add_game(window, cx) {
             view.update(cx, |d, cx| d.prefill_from_path(first, window, cx));
         }

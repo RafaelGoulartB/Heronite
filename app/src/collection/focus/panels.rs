@@ -18,10 +18,41 @@ const CHIP_GAP: f32 = 5.12;
 const DETAIL_LABEL_W: f32 = 134.4;
 const DETAIL_GAP: f32 = 13.6;
 
-/// Width the values of Details get in a column `column_w` wide (`panel(true)`
-/// pads 16 and has a 1px border on each side).
-pub(super) fn details_value_width(column_w: f32) -> f32 {
-    column_w - 2. * 17. - DETAIL_LABEL_W - DETAIL_GAP
+/// Label width and value width of Details in a column `column_w` wide
+/// (`panel(true)` pads 16 and has a 1px border on each side when not bare).
+/// Below 310px rows stack label above value so nothing clips.
+fn details_geometry(column_w: f32) -> (Option<f32>, f32) {
+    let chrome = if super::bare_panels() { 0. } else { 2. * 17. };
+    let inner = (column_w - chrome).max(80.);
+    if column_w < 310. {
+        (None, inner)
+    } else {
+        let label_w = if column_w < 380. { (column_w * 0.34).clamp(90., DETAIL_LABEL_W) } else { DETAIL_LABEL_W };
+        (Some(label_w), (inner - label_w - DETAIL_GAP).max(80.))
+    }
+}
+
+/// Keeps the meaningful trailing folder segments visible when a path is long
+/// (the full path stays on the tooltip).
+fn compact_path(path: &str, value_w: f32) -> String {
+    let max_chars = ((value_w / 7.2).floor() as usize).max(16);
+    if path.chars().count() <= max_chars {
+        return path.to_owned();
+    }
+    let sep = if path.contains('\\') && !path.contains('/') { '\\' } else { '/' };
+    let parts: Vec<&str> = path.split(sep).filter(|p| !p.is_empty()).collect();
+    if parts.len() <= 2 {
+        return path.to_owned();
+    }
+    let mut tail = parts[parts.len() - 1].to_owned();
+    for seg in parts[..parts.len() - 1].iter().rev() {
+        let candidate = format!("{seg}{sep}{tail}");
+        if candidate.chars().count() + 2 > max_chars {
+            break;
+        }
+        tail = candidate;
+    }
+    format!("\u{2026}{sep}{tail}")
 }
 
 /// How many of the chips (text widths `widths`) fit on one line `room` wide,
@@ -46,31 +77,34 @@ fn chips_on_one_line(widths: &[f32], room: f32, plus_w: impl Fn(usize) -> f32) -
 
 /// The rows of Details. Chip rows keep to one line, the rest behind "+N";
 /// clicking it (`on_expand` with the row's label) shows them all, for the
-/// rows in `open`. `measure` gives a chip text's width, `value_w` the room.
+/// rows in `open`. `measure` gives a chip text's width, `column_w` the
+/// column's width.
 pub(super) fn details_panel(
     rows: &[DetailRow],
     active: &[(&'static str, SharedString)],
-    value_w: f32,
+    column_w: f32,
     open: &[SharedString],
     measure: &MeasureChip,
     on_facet: Rc<dyn Fn(&'static str, SharedString, &mut Window, &mut App)>,
     on_open_folder: Rc<dyn Fn(SharedString, &mut Window, &mut App)>,
     on_expand: Rc<dyn Fn(SharedString, &mut Window, &mut App)>,
 ) -> Div {
+    let (label_w, value_w) = details_geometry(column_w);
     let mut p = panel(true);
     for (ri, row) in rows.iter().enumerate() {
         let label = div()
-            .w(px(DETAIL_LABEL_W))
-            .flex_none()
+            .when_some(label_w, |d, w| d.w(px(w)).flex_none())
+            .when(label_w.is_none(), |d| d.text_size(px(11.5)))
             .flex()
             .items_center()
             .gap(px(6.4))
+            .min_w_0()
             .line_height(px(18.2))
             .text_color(theme::ink_a(0.66))
             .when(matches!(row.value, DetailValue::Folder { .. }), |d| d.child(icon(Icon::FolderOpen, px(15.2), theme::ink_a(0.66 * 0.72))))
-            .child(row.label.clone());
+            .child(div().min_w_0().truncate().child(row.label.clone()));
         let value: AnyElement = match &row.value {
-            DetailValue::Text(t) => div().line_height(px(18.2)).child(t.clone()).into_any_element(),
+            DetailValue::Text(t) => div().min_w_0().overflow_hidden().line_height(px(18.2)).child(t.clone()).into_any_element(),
             DetailValue::Chips { values, facet } => {
                 let shown = if open.contains(&row.label) {
                     values.len()
@@ -78,10 +112,10 @@ pub(super) fn details_panel(
                     let widths: Vec<f32> = values.iter().map(|v| measure(v)).collect();
                     chips_on_one_line(&widths, value_w, |n| measure(&format!("+{n}")))
                 };
-                let mut wrap = div().flex().flex_wrap().gap(px(CHIP_GAP));
+                let mut wrap = div().flex().flex_wrap().min_w_0().max_w_full().gap(px(CHIP_GAP));
                 for (ci, v) in values[..shown].iter().enumerate() {
                     let is_active = facet.is_some_and(|f| active.iter().any(|(af, av)| *af == f && av == v));
-                    let mut c = chip(v.clone());
+                    let mut c = chip(v.clone()).max_w_full().overflow_hidden();
                     if is_active {
                         c = c.bg(theme::accent()).text_color(theme::on_accent());
                     }
@@ -116,30 +150,38 @@ pub(super) fn details_panel(
             DetailValue::Folder { path, size } => div()
                 .flex()
                 .flex_col()
+                .min_w_0()
+                .overflow_hidden()
                 .gap(px(2.4))
                 .child({
-                    let (open_dir, target) = (on_open_folder.clone(), path.clone());
+                    let (open_dir, target, tip) = (on_open_folder.clone(), path.clone(), path.clone());
+                    let shown = compact_path(path, value_w);
                     div()
                         .id(SharedString::from(format!("focus-folder-{ri}")))
+                        .min_w_0()
+                        .truncate()
                         .line_height(px(18.2))
                         .cursor_pointer()
                         .hover(|s| s.text_color(theme::accent()))
+                        .tooltip(crate::ui::tooltip(tip))
                         .on_click(move |_, w, cx| open_dir(target.clone(), w, cx))
-                        .child(path.clone())
+                        .child(shown)
                 })
                 .children(size.clone().map(|s| div().text_size(px(12.)).text_color(theme::ink_a(0.62)).child(s)))
                 .into_any_element(),
         };
+        let row_box = if label_w.is_some() {
+            div().flex().items_start().gap(px(DETAIL_GAP)).min_w_0()
+        } else {
+            div().flex().flex_col().gap(px(3.)).min_w_0()
+        };
         p = p.child(
-            div()
-                .flex()
-                .items_start()
-                .gap(px(DETAIL_GAP))
+            row_box
                 .py(px(6.08))
                 .text_size(px(13.))
                 .when(row.split, |d| d.mt(px(6.4)).pt(px(11.2)).border_t_1().border_color(theme::ink_a(0.12)))
                 .child(label)
-                .child(div().flex_1().min_w_0().text_color(theme::ink_a(0.94)).child(value)),
+                .child(div().flex_1().min_w_0().overflow_hidden().text_color(theme::ink_a(0.94)).child(value)),
         );
     }
     p
@@ -221,7 +263,17 @@ pub(super) fn hltb_panel(h: &HltbVm) -> Div {
             .flex_col()
             .items_center()
             .gap(px(6.4))
-            .child(div().text_size(px(12.)).line_height(px(15.)).text_color(theme::ink_a(0.52)).child(label))
+            .child(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .text_center()
+                    .truncate()
+                    .text_size(px(12.))
+                    .line_height(px(15.))
+                    .text_color(theme::ink_a(0.52))
+                    .child(label),
+            )
             .child(
                 div()
                     .w_full()
@@ -229,7 +281,7 @@ pub(super) fn hltb_panel(h: &HltbVm) -> Div {
                     .justify_center()
                     .py(px(6.72))
                     .px(px(5.6))
-                    .rounded(px(8.))
+                    .rounded(px(theme::radius(8.)))
                     .bg(theme::focus_chip_fill())
                     .text_size(px(13.))
                     .line_height(px(15.6))
@@ -283,11 +335,14 @@ pub(super) fn related_panel(
     } else {
         div().text_size(px(12.5)).text_color(theme::ink_a(0.52)).child(g.title.clone()).into_any_element()
     };
-    let title = h3(tr!("Related games")).flex().justify_between().items_center().gap(px(12.)).child(
+    let title = h3(tr!("Related games")).flex().flex_wrap().justify_between().items_center().gap_x(px(12.)).gap_y(px(8.)).min_w_0().child(
         div()
             .flex()
+            .flex_wrap()
             .items_center()
-            .gap(px(10.))
+            .min_w_0()
+            .max_w_full()
+            .gap(px(8.))
             .font_family(theme::font_body())
             .font_weight(theme::W_REGULAR)
             .children(scroll_arrows(&scroll))

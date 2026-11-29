@@ -1,0 +1,35 @@
+[package]
+name = "heronite-themes"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Desktop themes: manifest, layouts and their expressions, assets checks, packages, resolving, installed themes and lists (no GPUI)"
+
+[dependencies]
+heronite-data = { path = "../data" }
+# Ids, safe zips, atomic installs and lists, shared with metadata extensions.
+heronite-package = { path = "../package" }
+# `Http`, the app's user agent and the size cap of a body.
+heronite-metadata = { path = "../metadata" }
+# The public-only resolver a list's files are fetched through.
+heronite-images = { path = "../images" }
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+log.workspace = true
+toml = "0.8"
+semver = "1"
+sha2 = "0.10"
+url = "2"
+roxmltree = "0.21"
+ttf-parser = "0.25"
+usvg = { version = "0.46.0", default-features = false }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+zip = { version = "9.1.3", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

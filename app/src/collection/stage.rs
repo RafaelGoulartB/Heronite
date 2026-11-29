@@ -86,7 +86,7 @@ pub fn stage(art: Option<ImageSource>, art_id: SharedString, s: Scrim, opacity: 
             if crate::theme::fades() {
                 el.with_animation(
                     ElementId::Name(format!("stage-{art_id}").into()),
-                    Animation::new(std::time::Duration::from_millis(500)),
+                    Animation::new(std::time::Duration::from_millis(500)).with_max_fps(60.),
                     move |el, t| el.opacity(t * opacity),
                 )
                 .into_any_element()
@@ -96,4 +96,54 @@ pub fn stage(art: Option<ImageSource>, art_id: SharedString, s: Scrim, opacity: 
         })
         .child(scrim_layers(s))
         .into_any_element()
+}
+
+/// The active desktop theme's `[background]` gradient (two stops or more)
+/// under the stage: what shows with no picture, and through a picture
+/// shown at less than full opacity. `None` without a theme or a gradient.
+pub fn theme_gradient() -> Option<AnyElement> {
+    let (angle, stops) = crate::theme::pack::with_scheme(|theme, _| {
+        let bg = &theme.background;
+        if bg.gradient_stops.len() < 2 {
+            return None;
+        }
+        let stops: Vec<Hsla> = bg.gradient_stops.iter().map(|c| crate::theme::rgba8_to_hsla(*c)).collect();
+        Some((bg.gradient_angle, stops))
+    })
+    .flatten()?;
+    let layer = div().absolute().inset_0();
+    Some(
+        match stops.as_slice() {
+            [] | [_] => return None,
+            [a, b] => layer.bg(linear_gradient(angle, linear_color_stop(*a, 0.), linear_color_stop(*b, 1.))),
+            many => layer.child(super::theme_layout::bands(angle, many, 0.)),
+        }
+        .into_any_element(),
+    )
+}
+
+/// Share of the width (and of the height) the vignette's fade covers from
+/// each edge.
+const VIGNETTE_REACH: f32 = 0.24;
+
+/// The active desktop theme's `[background] vignette`: the edges of the
+/// stage darkened (towards the page colour), `strength` 0-1 at the very
+/// edge. `None` without a theme or at 0.
+pub fn vignette() -> Option<AnyElement> {
+    let v = crate::theme::pack::with_scheme(|theme, _| theme.background.vignette.clamp(0., 1.))?;
+    if v <= 0.01 {
+        return None;
+    }
+    let edge = |angle: f32| linear_gradient(angle, linear_color_stop(ink(v * 0.85), 0.), linear_color_stop(ink(0.), 1.));
+    let reach = relative(VIGNETTE_REACH);
+    Some(
+        div()
+            .absolute()
+            .inset_0()
+            .child(div().absolute().top_0().left_0().right_0().h(reach).bg(edge(180.)))
+            .child(div().absolute().bottom_0().left_0().right_0().h(reach).bg(edge(0.)))
+            .child(div().absolute().top_0().bottom_0().left_0().w(reach).bg(edge(90.)))
+            .child(div().absolute().top_0().bottom_0().right_0().w(reach).bg(edge(270.)))
+            .into_any_element(),
+    )
 }

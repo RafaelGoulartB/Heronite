@@ -968,6 +968,8 @@ impl WaylandWindowStatePtr {
         self.update_ime_enabled();
         drop(callbacks);
 
+        let refresh_interval = self.state.borrow().refresh_interval;
+        frame_stats::note(tick_started_at.elapsed(), refresh_interval);
         self.complete_frame(tick_started_at);
     }
 
@@ -985,6 +987,15 @@ impl WaylandWindowStatePtr {
             // refresh, halving the frame rate. The added quarter refresh keeps the timer
             // from firing just before a callback that is on time.
             let deadline = tick_started_at + refresh_interval + refresh_interval / 4;
+            // A frame that ran past the deadline would arm a timer that is already due
+            // and start the next frame at once: a run of slow frames (a theme switch
+            // redrawing the whole window, a burst of animations at a high refresh rate)
+            // then draws back to back with no idle time, starving the compositor and
+            // the rest of the desktop. The compositor's callback paces it instead.
+            if Instant::now() >= deadline {
+                self.frame_loop.set(FrameLoop::AwaitingCallback);
+                return;
+            }
             self.frame_loop
                 .set(FrameLoop::AwaitingCallbackUntil(deadline));
             let surface_id = state.surface.id();
@@ -2062,7 +2073,10 @@ impl PlatformWindow for WaylandWindow {
         {
             presentation.feedback(&state.surface, &state.globals.qh, state.surface.id());
         }
-        if renderer.draw(scene) {
+        let draw_started = Instant::now();
+        let drawn = renderer.draw(scene);
+        frame_stats::note_renderer(draw_started.elapsed());
+        if drawn {
             state.presentation = PresentationState::Presented;
             if frame_callback_pending {
                 state.frame_callback = FrameCallback::PendingBehindNewerFrame;
@@ -2435,4 +2449,85 @@ fn inset_by_tiling(mut bounds: Bounds<Pixels>, inset: Pixels, tiling: Tiling) ->
     }
 
     bounds
+}
+
+
+/// How long this thread's frames take (layout, paint and the renderer's
+/// submission), logged at most every few seconds and only when a quarter of
+/// them took longer than a refresh: the frame rate a window really gets is
+/// otherwise invisible from the application.
+mod frame_stats {
+    use std::cell::RefCell;
+    use std::time::{Duration, Instant};
+
+    /// `HERONITE_FRAME_STATS_SECS=<n>`: every `n` seconds, slow frames or not.
+    fn every() -> (Duration, bool) {
+        static EVERY: std::sync::OnceLock<(Duration, bool)> = std::sync::OnceLock::new();
+        *EVERY.get_or_init(|| match std::env::var("HERONITE_FRAME_STATS_SECS").ok().and_then(|v| v.parse::<f32>().ok()) {
+            Some(secs) if secs > 0. => (Duration::from_secs_f32(secs), true),
+            _ => (Duration::from_secs(5), false),
+        })
+    }
+
+    struct Stats {
+        since: Instant,
+        frames: u32,
+        slow: u32,
+        total: Duration,
+        worst: Duration,
+        /// Of `total`, in the renderer (building and submitting to the GPU).
+        renderer: Duration,
+    }
+
+    thread_local! {
+        static STATS: RefCell<Stats> = RefCell::new(Stats {
+            since: Instant::now(),
+            frames: 0,
+            slow: 0,
+            total: Duration::ZERO,
+            worst: Duration::ZERO,
+            renderer: Duration::ZERO,
+        });
+    }
+
+    pub(super) fn note_renderer(took: Duration) {
+        STATS.with_borrow_mut(|s| s.renderer += took);
+    }
+
+    pub(super) fn note(took: Duration, refresh_interval: Option<Duration>) {
+        let budget = refresh_interval.unwrap_or(Duration::from_micros(16_667));
+        STATS.with_borrow_mut(|s| {
+            s.frames += 1;
+            s.total += took;
+            s.worst = s.worst.max(took);
+            if took > budget {
+                s.slow += 1;
+            }
+            let (every, always) = every();
+            if s.since.elapsed() < every {
+                return;
+            }
+            if s.slow * 4 >= s.frames.max(1) || always {
+                log::info!(
+                    target: "gpui_linux::frames",
+                    "frames: {} in {:.1}s, {} over the {:.1} ms refresh, average {:.2} ms, worst {:.2} ms, renderer {:.2} ms",
+                    s.frames,
+                    s.since.elapsed().as_secs_f32(),
+                    s.slow,
+                    budget.as_secs_f32() * 1000.,
+                    s.total.as_secs_f32() * 1000. / s.frames as f32,
+                    s.worst.as_secs_f32() * 1000.,
+                    s.renderer.as_secs_f32() * 1000. / s.frames as f32,
+                );
+            }
+            *s = Stats {
+                since: Instant::now(),
+                frames: 0,
+                slow: 0,
+                total: Duration::ZERO,
+                worst: Duration::ZERO,
+                renderer: Duration::ZERO,
+            };
+        });
+    }
 }

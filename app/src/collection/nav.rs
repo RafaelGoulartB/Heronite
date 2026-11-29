@@ -330,6 +330,11 @@ impl CollectionView {
                     // Steam has no login of its own here.
                     n => tr!("{n} of {total} signed in", n, total = Store::ALL.len() + 1 + Client::ALL.len()),
                 };
+                let themes_svc = crate::services::themes(cx);
+                let themes_svc = themes_svc.read(cx);
+                let theme_updates = themes_svc.snapshot().updates.len();
+                let theme_label = themes_svc.active_resolved().map_or_else(|| "Heronite".to_string(), |t| t.name.clone());
+                let themes_trailing = Trailing::Meta(theme_label, theme_updates > 0);
                 let mut refresh = this.nav_refresh_button(cx);
                 let mut trailing = |page: Page| match page {
                     Page::Collection => match refresh.take() {
@@ -422,6 +427,12 @@ impl CollectionView {
                         nav_row("nav-console".into(), Icon::Tv, tr!("Console mode"), Trailing::None, false)
                             .on_click(cx.listener(|this, _, window, cx| this.set_console(true, window, cx))),
                     )
+                    .child(nav_row("nav-themes".into(), Icon::Palette, tr!("Themes"), themes_trailing, false).on_click(cx.listener(
+                        |this, _, window, cx| {
+                            this.open_menu = None;
+                            this.open_themes(crate::services::themes::ThemesRequest::Manage, window, cx);
+                        },
+                    )))
                     .child(menu_separator())
                     .child(
                         nav_row(
@@ -563,6 +574,22 @@ impl CollectionView {
             Page::Ea => set_client_shown::<pages::clients::EaKind>(&p.ea, true, cx),
             Page::Ubisoft => set_client_shown::<pages::clients::UbisoftKind>(&p.ubisoft, true, cx),
             Page::Rockstar => set_client_shown::<pages::clients::RockstarKind>(&p.rockstar, true, cx),
+            // The default install folder may have changed in Settings.
+            Page::Epic => {
+                if let Some(v) = p.epic.clone().and_then(|v| v.downcast::<pages::epic::EpicPage>().ok()) {
+                    v.update(cx, |p, cx| p.shown(cx));
+                }
+            }
+            Page::Gog => {
+                if let Some(v) = p.gog.clone().and_then(|v| v.downcast::<pages::store::GogPage>().ok()) {
+                    v.update(cx, |p, cx| p.shown(cx));
+                }
+            }
+            Page::Amazon => {
+                if let Some(v) = p.amazon.clone().and_then(|v| v.downcast::<pages::store::AmazonPage>().ok()) {
+                    v.update(cx, |p, cx| p.shown(cx));
+                }
+            }
             _ => {}
         }
     }

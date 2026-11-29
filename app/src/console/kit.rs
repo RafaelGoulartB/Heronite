@@ -30,11 +30,13 @@ thread_local! {
     static PILLS: Cell<u32> = const { Cell::new(0) };
 }
 
-/// Scales the design to the window: `height / 800`, between 1 and 2. Runs
-/// once at the start of every console frame.
+/// Scales the design to the window: `height / 800`, at most 2. Runs once at
+/// the start of every console frame. It goes below 1 so the design always
+/// fits: a screen whose scale leaves fewer than 800 px of height (SteamOS'
+/// Game Mode on a 1920×1200 handheld) would else cut off its bottom.
 pub fn set_scale(window: &Window) {
     let size = crate::ui::content_size(window);
-    let scale = (f32::from(size.height) / 800.).clamp(1., 2.) * look::scale();
+    let scale = (f32::from(size.height) / 800.).clamp(0.5, 2.) * look::scale();
     SCALE.store(scale.to_bits(), Ordering::Relaxed);
     VW.store((f32::from(size.width) / scale).to_bits(), Ordering::Relaxed);
     PILLS.with(|c| c.set(0));
@@ -322,7 +324,10 @@ pub fn glyph(btn: Btn) -> Div {
 
 fn draw(m: Mark) -> Div {
     match m {
-        Mark::Letter(text, _) => letter_button(text),
+        Mark::Letter(text, _) => match letter_colour(text).filter(|_| look::theme().controls.colour_glyphs) {
+            Some(fill) => colour_letter_button(text, fill),
+            None => letter_button(text),
+        },
         Mark::Shape(f) => shape_button(f),
         Mark::Cap(label) => key_cap(label),
         Mark::Menu => icon_disc(Icon::Menu),
@@ -349,6 +354,35 @@ fn round_button() -> Div {
 fn letter_button(text: &str) -> Div {
     let (fill, mark) = glyph_ink();
     round_button().bg(fill).text_size(u(11.)).font_weight(theme::W_BOLD).text_color(mark).child(text.to_string())
+}
+
+/// The classic colour of a face button by its letter (`controls.colourGlyphs`):
+/// A green, B red, X blue, Y yellow.
+pub(crate) fn letter_colour(text: &str) -> Option<Rgba> {
+    Some(match text {
+        "A" => rgb(0x5dc21e),
+        "B" => rgb(0xe2342c),
+        "X" => rgb(0x1c7ce8),
+        "Y" => rgb(0xf5c400),
+        _ => return None,
+    })
+}
+
+/// [`letter_button`] on its classic colour, the letter white.
+fn colour_letter_button(text: &str, fill: Rgba) -> Div {
+    round_button()
+        .bg(fill)
+        .shadow(vec![BoxShadow {
+            color: theme::black_a(0.35),
+            offset: point(px(0.), u(1.)),
+            blur_radius: u(2.),
+            spread_radius: px(0.),
+            inset: false,
+        }])
+        .text_size(u(11.))
+        .font_weight(theme::W_BOLD)
+        .text_color(white())
+        .child(text.to_string())
 }
 
 /// A disc holding an icon (Menu, ◀ ▶).
@@ -548,6 +582,69 @@ pub fn hint_bar_at(hints: &[Hint], live: bool, side: f32) -> Div {
     let bar = div().flex().flex_none().items_center().gap(u(30.)).h(u(60.)).px(u(side));
     let bar = if live { bar.eats_clicks() } else { bar };
     bar.children(hints.iter().filter(|h| system_hint(h.btn)).map(row)).child(div().flex_1()).children(actions.into_iter().map(row))
+}
+
+/// The order of the actions down the hint panel: A, B, X, Y, then ◀ ▶.
+fn panel_rank(btn: Btn) -> u8 {
+    match btn {
+        Btn::A => 0,
+        Btn::B => 1,
+        Btn::X => 2,
+        Btn::Y => 3,
+        Btn::LeftRight | Btn::Left | Btn::Right => 4,
+        _ => 5,
+    }
+}
+
+/// The hints as a small rounded box in the bottom-left corner
+/// (`controls.hintStyle: panel`): the actions one per row (A first), the
+/// system ones (menu, tabs) on a compact line under them. Placed absolutely,
+/// over the screen; it takes no room from it.
+pub fn hint_panel(hints: &[Hint]) -> Div {
+    hint_panel_at(hints, true, 46.)
+}
+
+/// [`hint_panel`]; `live` false takes no click (a panel faded out), `side`
+/// its distance from the window's left edge, design px.
+pub fn hint_panel_at(hints: &[Hint], live: bool, side: f32) -> Div {
+    let layer = div().absolute().left(u(side)).bottom(u(28.));
+    if hints.is_empty() {
+        return layer;
+    }
+    let keys = look::glyphs() == Glyphs::Keyboard;
+    let mut actions: Vec<&Hint> = hints.iter().filter(|h| !system_hint(h.btn)).collect();
+    actions.sort_by_key(|h| panel_rank(h.btn));
+    let system: Vec<&Hint> = hints.iter().filter(|h| system_hint(h.btn)).collect();
+    let both = !actions.is_empty() && !system.is_empty();
+    let mut fill = theme::console_sidebar();
+    fill.a = if light() { 0.9 } else { 0.84 };
+    let panel = div()
+        .flex()
+        .flex_col()
+        .gap(u(9.))
+        .min_w(u(170.))
+        .px(u(18.))
+        .py(u(14.))
+        .rounded(u(14.))
+        .bg(fill)
+        .border_1()
+        .border_color(ink(0.1))
+        .shadow(shadow(0.35, 6., 20.))
+        .children(actions.into_iter().map(|h| hint_row(h, keys, 14.5, 11., live)))
+        .when(both, |d| d.child(div().h(px(1.)).my(u(2.)).bg(ink(0.1))))
+        .when(!system.is_empty(), |d| {
+            d.child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(u(14.))
+                    .opacity(0.8)
+                    .children(system.into_iter().map(|h| hint_row(h, keys, 11.5, 7., live))),
+            )
+        });
+    let panel = if live { panel.eats_clicks() } else { panel };
+    layer.child(panel)
 }
 
 /// What a hint bar sits on: the bottom of the screen fading into the dark.
@@ -992,6 +1089,24 @@ pub fn tab_title(name: &str, ic: Icon, more: bool) -> Div {
         .when(more, |d| d.child(glyph(Btn::RB).on_pads([Pad::RB])))
 }
 
+/// The current tab's name as a large page heading at the top left
+/// (`tab_bar: heading`), written as the theme writes headings. It eases in
+/// when the tab changes.
+pub fn tab_heading(name: &str) -> Div {
+    let text = heading_text(name);
+    let id = SharedString::from(format!("tab-heading-{text}"));
+    let heading = div()
+        .relative()
+        .font_family(heading_font())
+        .font_weight(theme::W_REGULAR)
+        .text_size(u(40.))
+        .line_height(u(46.))
+        .text_color(theme::text_primary())
+        .whitespace_nowrap()
+        .child(text);
+    div().flex_none().child(motion::reveal(id, heading, 0, 220, -14., 0.))
+}
+
 /// "21:04" (or 12 h, with the date, or nothing: the console theme says).
 pub fn clock() -> Div {
     div().text_size(u(16.)).text_color(theme::text_primary()).children(look::clock_text(chrono::Local::now()))
@@ -1002,7 +1117,7 @@ pub fn heading_font() -> SharedString {
     if super::active() {
         look::fonts().0.into()
     } else {
-        theme::font_heading().into()
+        theme::font_heading()
     }
 }
 
@@ -1110,40 +1225,37 @@ mod tests {
     }
 
     #[test]
-    fn xbox_and_deck_name_the_buttons_by_letter() {
-        assert_eq!(mark(Glyphs::Xbox, Btn::A, false), Mark::Letter("A", Face::South));
-        assert_eq!(mark(Glyphs::Deck, Btn::Y, false), Mark::Letter("Y", Face::North));
-        assert_eq!(mark(Glyphs::Xbox, Btn::Bumpers, false), Mark::Pair("LB", "RB"));
-        assert_eq!(mark(Glyphs::Deck, Btn::LB, false), Mark::Cap("L1"));
-        assert_eq!(mark(Glyphs::Deck, Btn::Start, false), Mark::Menu);
-    }
-
-    #[test]
-    fn nintendo_labels_follow_the_positions() {
-        // Confirm is the south button, which Nintendo calls B.
-        assert_eq!(mark(Glyphs::Nintendo, Btn::A, false), Mark::Letter("B", Face::South));
-        assert_eq!(mark(Glyphs::Nintendo, Btn::B, false), Mark::Letter("A", Face::East));
-        assert_eq!(mark(Glyphs::Nintendo, Btn::X, false), Mark::Letter("Y", Face::West));
-        assert_eq!(mark(Glyphs::Nintendo, Btn::Y, false), Mark::Letter("X", Face::North));
-        assert_eq!(mark(Glyphs::Nintendo, Btn::LT, false), Mark::Cap("ZL"));
-        assert_eq!(mark(Glyphs::Nintendo, Btn::Start, false), Mark::Cap("+"));
-    }
-
-    #[test]
-    fn playstation_draws_symbols_and_names_l1_r1() {
-        assert_eq!(mark(Glyphs::PlayStation, Btn::A, false), Mark::Shape(Face::South));
-        assert_eq!(mark(Glyphs::PlayStation, Btn::B, false), Mark::Shape(Face::East));
-        assert_eq!(mark(Glyphs::PlayStation, Btn::RB, false), Mark::Cap("R1"));
-        assert_eq!(mark(Glyphs::PlayStation, Btn::Start, false), Mark::Cap("Options"));
-    }
-
-    #[test]
-    fn swapping_a_and_b_moves_confirm_to_the_east_button() {
-        assert_eq!(mark(Glyphs::Xbox, Btn::A, true), Mark::Letter("B", Face::East));
-        assert_eq!(mark(Glyphs::Xbox, Btn::B, true), Mark::Letter("A", Face::South));
-        assert_eq!(mark(Glyphs::Nintendo, Btn::A, true), Mark::Letter("A", Face::East));
-        assert_eq!(mark(Glyphs::PlayStation, Btn::A, true), Mark::Shape(Face::East));
-        // X and Y stay where they are.
-        assert_eq!(mark(Glyphs::Xbox, Btn::X, true), Mark::Letter("X", Face::West));
+    fn each_controller_family_marks_its_buttons() {
+        use Face::*;
+        use Glyphs::*;
+        use Mark::*;
+        for (glyphs, btn, swapped, want) in [
+            // Xbox and Deck name the buttons by letter.
+            (Xbox, Btn::A, false, Letter("A", South)),
+            (Deck, Btn::Y, false, Letter("Y", North)),
+            (Xbox, Btn::Bumpers, false, Pair("LB", "RB")),
+            (Deck, Btn::LB, false, Cap("L1")),
+            (Deck, Btn::Start, false, Menu),
+            // Nintendo's labels follow the positions: confirm is the south button, which it calls B.
+            (Nintendo, Btn::A, false, Letter("B", South)),
+            (Nintendo, Btn::B, false, Letter("A", East)),
+            (Nintendo, Btn::X, false, Letter("Y", West)),
+            (Nintendo, Btn::Y, false, Letter("X", North)),
+            (Nintendo, Btn::LT, false, Cap("ZL")),
+            (Nintendo, Btn::Start, false, Cap("+")),
+            // PlayStation draws symbols and names L1 / R1.
+            (PlayStation, Btn::A, false, Shape(South)),
+            (PlayStation, Btn::B, false, Shape(East)),
+            (PlayStation, Btn::RB, false, Cap("R1")),
+            (PlayStation, Btn::Start, false, Cap("Options")),
+            // Swapping A and B moves confirm to the east button; X and Y stay where they are.
+            (Xbox, Btn::A, true, Letter("B", East)),
+            (Xbox, Btn::B, true, Letter("A", South)),
+            (Nintendo, Btn::A, true, Letter("A", East)),
+            (PlayStation, Btn::A, true, Shape(East)),
+            (Xbox, Btn::X, true, Letter("X", West)),
+        ] {
+            assert_eq!(mark(glyphs, btn, swapped), want, "{glyphs:?} {btn:?} swapped: {swapped}");
+        }
     }
 }

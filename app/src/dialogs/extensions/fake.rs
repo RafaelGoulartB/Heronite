@@ -3,7 +3,7 @@
 //! Nothing is downloaded; installing an entry fails as a download would.
 //!
 //! - `list` (or nothing else): the app's list, read now, with the two
-//!   examples of `extensions/metadata/` and made-up sources (one adult, one made
+//!   official sources (their copies in `crates/metadata-ext/tests/fixtures/sources/`) and made-up sources (one adult, one made
 //!   for a newer Heronite).
 //! - `update`: the installed extensions count as installed from the app's
 //!   list, which offers Wikipedia 1.1.0.
@@ -68,6 +68,7 @@ pub(super) const MADE_UP: &str = r#"{
       "description": "Doujin games and visual novels, found by the code in the folder name. Reads the public product page.",
       "fields": ["description", "releaseDate", "genres", "cover", "hero"],
       "applies": { "to": "pc", "asked": "fallback", "game_kind": { "name": "Visual novels", "signals": ["Visual Novel"] } },
+      "ids": { "example": "RJ01234567" },
       "hosts": ["www.doujin.example.org"],
       "images": ["img.doujin.example.org"],
       "files": {

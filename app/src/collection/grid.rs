@@ -147,6 +147,26 @@ impl CollectionView {
         true
     }
 
+    /// A desktop theme was turned on (or Heronite's own look): the views an
+    /// earlier theme set come back to the user's, then this one's `[start]`
+    /// views are set ([`heronite_data::ui_state::UiState::start_theme`]).
+    pub(super) fn start_theme(&mut self, start: heronite_themes::manifest::StartView, cx: &mut Context<Self>) {
+        let (grid, rows) = (self.ui.grid_view, self.ui.focus_list);
+        self.ui.start_theme(start.grid, start.rows);
+        let (to_grid, to_rows) = (self.ui.grid_view, self.ui.focus_list);
+        if to_grid != grid {
+            self.ui.grid_view = grid;
+            self.show_grid_view(to_grid, cx);
+        }
+        if to_rows != rows {
+            // The rows change height even when the columns stay the same.
+            self.rebuild_items();
+            self.grid.reveal = true;
+        }
+        self.save_ui();
+        cx.notify();
+    }
+
     /// The Focus list as rows or as covers.
     pub(super) fn set_focus_list(&mut self, on: bool, cx: &mut Context<Self>) {
         if self.ui.focus_list == on {

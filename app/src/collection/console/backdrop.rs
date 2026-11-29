@@ -1,7 +1,8 @@
 //! The picture behind console mode, as the theme's `background` says: the
 //! focused game's wide art, its cover blurred, one of its screenshots, a
 //! gradient of its colour, a plain colour or the theme's own picture; then
-//! the extra darkening and the shading the current screen wants ([`Scrim`]).
+//! the extra darkening and the shading the current screen wants ([`Scrim`]),
+//! and, when the theme asks for it, a faint controller over it all.
 //! The art follows the focus after a short pause ([`ART_SETTLE`], so a held
 //! stick does not load every game it passes) and cross-fades ([`ArtLayers`]).
 
@@ -455,11 +456,36 @@ impl CollectionView {
         }
         let dim = f32::from(theme.background.dim) / 100.;
         let wash = if look::light() { light_wash(scrim) } else { 0. };
+        // Pages keep their plain backing.
+        let silhouette = (theme.background.silhouette && scrim != Scrim::Page).then(|| silhouette(window));
         layer
             .when(dim > 0., |d| d.child(div().absolute().inset_0().bg(backing(dim))))
             .when(wash > 0., |d| d.child(div().absolute().inset_0().bg(backing(wash))))
             .children(scrim_layers(scrim))
+            .children(silhouette)
     }
+}
+
+/// `background.silhouette`: the wall of a console's dashboard. A huge
+/// controller, a faint shape of the console's ink across the upper part of
+/// the screen behind the games, lit from above.
+fn silhouette(window: &Window) -> Div {
+    let size = crate::ui::content_size(window);
+    let (w, h) = (f32::from(size.width), f32::from(size.height));
+    let side = (w * 0.82).min(h * 1.45);
+    let ink = crate::console::kit::ink;
+    let light = div().absolute().top_0().left_0().right_0().h(relative(0.6)).bg(linear_gradient(
+        180.,
+        linear_color_stop(ink(0.07), 0.),
+        linear_color_stop(ink(0.), 1.),
+    ));
+    div().absolute().inset_0().child(light).child(
+        div().absolute().left(px((w - side) / 2.)).top(px(h * 0.34 - side / 2.)).child(crate::ui::icon(
+            crate::icons::Icon::SportsEsports,
+            px(side),
+            ink(0.038),
+        )),
+    )
 }
 
 #[cfg(test)]

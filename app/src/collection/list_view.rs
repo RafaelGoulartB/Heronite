@@ -24,6 +24,17 @@ pub(super) const ROW_INSET: f32 = 4.;
 type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 type OnHover = Box<dyn Fn(&bool, &mut Window, &mut App)>;
 
+/// Backdrop style of the list column.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ListSurface {
+    /// Built-in Focus / Grid list column (paints the default stage gradient in Focus).
+    Default,
+    /// Placed inside a desktop theme's opaque `<panel>` (`library.panel`).
+    ThemedSolid,
+    /// Placed inside a desktop theme's translucent `<glass>` (`library.panel`).
+    ThemedGlass,
+}
+
 impl CollectionView {
     pub(super) fn list_column_width(viewport_w: f32) -> (f32, usize) {
         if viewport_w <= 780. {
@@ -114,17 +125,10 @@ impl CollectionView {
                 let g = &self.groups[group];
                 let gid = g.id.clone();
                 let pick = self.group_pick(&gid, cx);
-                let header = list::group_header(g, pick).id(SharedString::from(format!("group-{gid}"))).cursor_pointer().on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        this.ui.toggle_group(&gid);
-                        this.save_ui();
-                        if let Some(g) = this.groups.iter_mut().find(|g| g.id == gid) {
-                            g.collapsed = !g.collapsed;
-                        }
-                        this.rebuild_items();
-                        cx.notify();
-                    }),
-                );
+                let header = list::group_header(g, pick)
+                    .id(SharedString::from(format!("group-{gid}")))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_group_fold(&gid, cx)));
                 let m = self.list_metrics();
                 // Pinned: the copy over the list stands in for it, otherwise
                 // both show, a few pixels apart, while it scrolls under.
@@ -156,9 +160,12 @@ impl CollectionView {
                 // "Whole cover": the row's covers of a family share a height.
                 let shelf =
                     whole_cover::on().then(|| whole_cover::Shelf::of(arts.iter().map(|a| a.0.as_ref()), self.card_w, self.cover_h()));
+                // The desktop theme's card plan, cached per (theme, width, flags).
+                let vw = f32::from(crate::ui::content_size(window).width);
+                let has_theme_card = self.theme_card_cache.sync(self.card_w, vw, self.ui.grid_view, card_look().radius);
                 for (c, (cover, no_art)) in cards.into_iter().zip(arts) {
                     let cover_box = shelf.map_or((self.card_w, self.cover_h()), |s| s.cover_box(cover.as_ref()));
-                    row = row.child(self.render_card(c, cover, no_art, cover_box, scale, cx));
+                    row = row.child(self.render_card(c, cover, no_art, cover_box, scale, has_theme_card.then_some(vw), cx));
                 }
                 row.into_any_element()
             }
@@ -179,6 +186,8 @@ impl CollectionView {
         (cover, failed)
     }
 
+    /// `theme_vw`: `Some(vw)` when the active desktop theme provides a card layout.
+    #[allow(clippy::too_many_arguments, reason = "the card's picture and place, as the row has them")]
     fn render_card(
         &mut self,
         c: Arc<CardVm>,
@@ -186,6 +195,7 @@ impl CollectionView {
         no_art: bool,
         cover_box: (f32, f32),
         scale: f32,
+        theme_vw: Option<f32>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let key = c.key.clone();
@@ -201,31 +211,59 @@ impl CollectionView {
             a.cover_label == CoverLabel::Title
         };
         let (on_select, on_hover, on_play) = self.card_listeners(&key, cx);
-        let el = card::card(
-            card::CardState {
-                vm: &c,
-                cover,
-                no_art,
-                width: self.card_w,
-                cover_h,
-                cover_box,
-                title,
-                selected: self.selected.as_ref() == Some(&key),
-                hovered: self.hovered.as_ref() == Some(&key),
-                leaving: self.leaving.as_ref() == Some(&key),
-                grey_uninstalled: self.grey_uninstalled,
-                pick: self.sel.active().then(|| self.sel.contains(&key)),
-                epic: self.epic_card(&key, cx),
-                categories: if look.categories.is_some() { self.card_categories(&key) } else { Vec::new() },
-                stores: if look.stores { self.card_stores(&key) } else { Vec::new() },
-                look,
-                scale,
-            },
-            on_select,
-            on_hover,
-            on_play,
-        );
+        let selected = self.selected.as_ref() == Some(&key);
+        let state = card::CardState {
+            vm: &c,
+            cover,
+            no_art,
+            width: self.card_w,
+            cover_h,
+            cover_box,
+            title,
+            selected,
+            hovered: self.hovered.as_ref() == Some(&key),
+            leaving: self.leaving.as_ref() == Some(&key),
+            grey_uninstalled: self.grey_uninstalled,
+            pick: self.sel.active().then(|| self.sel.contains(&key)),
+            epic: self.epic_card(&key, cx),
+            categories: if look.categories.is_some() { self.card_categories(&key) } else { Vec::new() },
+            stores: if look.stores { self.card_stores(&key) } else { Vec::new() },
+            look,
+            scale,
+        };
+        let el = match theme_vw.and_then(|vw| {
+            self.theme_card_cache.plan(self.card_w, vw, self.ui.grid_view, look.radius, selected, c.installed, c.playing, c.favourite)
+        }) {
+            Some((drawn, plan)) => {
+                let status = if plan.has_status_dot { self.card_status_colour(&key) } else { None };
+                let mut images = std::collections::HashMap::new();
+                for spec in &plan.contents.images {
+                    let src = match spec {
+                        heronite_themes::layout::ImageSourceSpec::Theme(rel) => {
+                            self.theme_picture(&drawn, rel, self.card_w, cover_h.max(64.), scale)
+                        }
+                        heronite_themes::layout::ImageSourceSpec::GameCover => state.cover.clone(),
+                        _ => None,
+                    };
+                    if let Some(src) = src {
+                        images.insert(spec.clone(), src);
+                    }
+                }
+                let theme_card = card::ThemeCard { drawn: &drawn, plan: &plan, status, images };
+                card::theme_card(state, theme_card, on_select, on_hover, on_play)
+            }
+            None => card::card(state, on_select, on_hover, on_play),
+        };
         self.with_context_menu(key, el, cx)
+    }
+
+    /// The colour of the status of the game under `key` (a theme's
+    /// `card.status_dot`).
+    fn card_status_colour(&self, key: &str) -> Option<Hsla> {
+        let lib = self.lib.as_ref()?;
+        let game = lib.get(key)?;
+        let status = heronite_data::status::display_status(game.status_raw.as_deref(), &lib.statuses)?;
+        Some(theme::status_color(&status.slug).into())
     }
 
     /// The logos of the stores of the game under `key`, its emulator's for
@@ -347,7 +385,8 @@ impl CollectionView {
 
     /// The list column: rows, smooth-wheel layer, pinned group header and
     /// scrollbar.
-    pub(super) fn render_list_column(&mut self, list_w: f32, cx: &mut Context<Self>) -> Div {
+    pub(super) fn render_list_column(&mut self, list_w: f32, surface: ListSurface, cx: &mut Context<Self>) -> Div {
+        let themed = surface != ListSurface::Default;
         // The list's padding lives inside each row: GPUI clips list content to
         // the list bounds, and the selection ring sits 2px outside the cover.
         let list_el = div().size_full().child(list(self.list_state.clone(), cx.processor(Self::render_item)).size_full());
@@ -383,7 +422,17 @@ impl CollectionView {
         let sticky = self.sticky();
         self.stuck_group = sticky.map(|(g, _)| g);
         let sticky = sticky.map(|(g, shift)| {
-            let pick = self.group_pick(&self.groups[g].id.clone(), cx);
+            let gid = self.groups[g].id.clone();
+            let pick = self.group_pick(&gid, cx);
+            // Clickable like the header it stands in for, which is out of
+            // reach above the list; the shade under it is not. Clicks stop
+            // here (not on the card or the hidden header under it); the
+            // wheel goes through to the list.
+            let header = list::group_header(&self.groups[g], pick)
+                .id(SharedString::from(format!("group-pinned-{gid}")))
+                .block_mouse_except_scroll()
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, _, cx| this.toggle_group_fold(&gid, cx)));
             div()
                 .absolute()
                 .top(px(shift))
@@ -391,19 +440,27 @@ impl CollectionView {
                 .right_0()
                 .pl(px(m.pad_l))
                 .pr(px(m.pad_r))
-                .child(if rows { list::stuck_scrim_rows() } else { list::stuck_scrim(grid) })
-                .child(list::group_header(&self.groups[g], pick))
+                .child(if surface == ListSurface::ThemedGlass && !grid {
+                    list::stuck_scrim_glass()
+                } else if surface == ListSurface::ThemedSolid && !grid {
+                    list::stuck_scrim_themed()
+                } else if rows {
+                    list::stuck_scrim_rows()
+                } else {
+                    list::stuck_scrim(grid)
+                })
+                .child(header)
         });
         div()
             .relative()
-            .w(px(list_w))
+            .when(themed, |d| d.flex_1().min_w_0().w_full())
+            .when(!themed, |d| d.w(px(list_w)).flex_none())
             .h_full()
-            .flex_none()
             // A pinned header pushed up by the next one stays in the column
             // (the list already clips its rows here).
             .overflow_hidden()
-            // The grid sits on the stage's own scrims.
-            .when(!grid, |d| {
+            // The grid sits on the stage's own scrims; a themed library panel paints its own.
+            .when(!grid && !themed, |d| {
                 d.bg(linear_gradient(
                     90.,
                     linear_color_stop(theme::stage_ink_a(0.28), 0.),

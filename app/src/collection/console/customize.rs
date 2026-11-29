@@ -21,7 +21,9 @@ use crate::console::pointer::{self, Clickable};
 use crate::console::sheet::{Sheet, SheetEvent};
 use crate::console::theme_rows::{self, Extra, Facts, Host, ThemeState, PANEL};
 use crate::console::{hint, Btn, Hint, Pad};
+use crate::icons::Icon;
 use crate::theme;
+use crate::ui::icon;
 
 /// The panel's focus.
 pub(super) struct CustomizeNav {
@@ -29,12 +31,16 @@ pub(super) struct CustomizeNav {
     list: ListNav,
     state: ThemeState,
     /// Hidden with Y, to see the screen.
-    peek: bool,
+    pub(super) peek: bool,
 }
 
 impl Host for CollectionView {
     fn app(&self) -> AppPaths {
         self.app_paths.clone()
+    }
+
+    fn data(&self) -> heronite_data::paths::DataPaths {
+        self.data_paths.clone()
     }
 
     fn theme_state(&mut self) -> Option<&mut ThemeState> {
@@ -103,13 +109,24 @@ impl Host for CollectionView {
 
 /// Width of the panel, design px.
 const PANEL_W: f32 = 470.;
+/// Width of the ‹ / › beside the groups when some are out of view.
+const MORE_W: f32 = 18.;
+/// Between the items of the groups' strip (LB, ‹, the groups, ›, RB).
+const STRIP_GAP: f32 = 10.;
+/// The least room between two groups' names.
+const LABEL_GAP: f32 = 18.;
+/// Room for the groups' names: the panel without its padding (18 + 8 on each
+/// side), LB and RB (~30 each), the ‹ / › slots and the gaps between them.
+const STRIP_ROOM: f32 = PANEL_W - 2. * (18. + 8.) - 2. * (30. + STRIP_GAP) - 2. * (MORE_W + STRIP_GAP);
 
 impl CollectionView {
-    /// Opens the panel: reads the saved themes (a few small files) and takes
-    /// the names the pickers offer from the loaded library.
+    /// Opens the panel: reads the saved and the installed themes (a few
+    /// small files each) and takes the names the pickers offer from the
+    /// loaded library.
     pub(super) fn open_console_customize(&mut self) {
         let mut state = ThemeState::new(&self.app_paths);
         state.data.saved = store::list(&self.app_paths);
+        state.data.installed = heronite_themes::console::installed_looks(&self.data_paths);
         if let Some(lib) = self.lib.as_ref() {
             let org = self.organize();
             state.data.facts = Facts::build(lib, &self.categories, &self.smart_groups, |g| org.platform(g));
@@ -121,13 +138,26 @@ impl CollectionView {
         let nav = self.console.customize.as_mut().filter(|n| !n.peek)?;
         let rows = theme_rows::group_rows(nav.group, &nav.state.ctx());
         let groups: Vec<SharedString> = PANEL.iter().map(|(g, _)| SharedString::from(tr(g))).collect();
-        let mut strip = div().flex().items_center().gap(u(14.)).child(kit::glyph(Btn::LB).on_pads([Pad::LB]));
-        // The groups that fit across the panel (beside LB and RB), around the current one.
+        let n = groups.len();
+        // LB and RB at the edges, a slot for ‹ / › inside each (kept while
+        // empty, so nothing moves from one group to the next), and between
+        // them as many groups as fit around the current one, spread over
+        // the whole width. A ‹ / › says groups are hidden on that side; the
+        // dots below count them all.
         let widths: Vec<f32> = groups.iter().map(|g| kit::text_w(g.chars().count(), 14.)).collect();
-        let (first, last) = kit::fit_row(&widths, 14., nav.group, PANEL_W - 2. * 18. - 2. * (30. + 14.));
-        for (i, g) in groups.iter().enumerate().skip(first).take(last - first) {
-            let on = i == nav.group;
-            strip = strip.child(
+        let (first, last) = kit::fit_row(&widths, LABEL_GAP, nav.group, STRIP_ROOM);
+        let more = |icon_name: Icon, to: Option<usize>| {
+            let slot = div().flex_none().w(u(MORE_W)).flex().justify_center();
+            match to {
+                Some(to) => {
+                    slot.on_pads(pointer::along(nav.group, to, Pad::LB, Pad::RB)).child(icon(icon_name, u(MORE_W), theme::text_muted()))
+                }
+                None => slot,
+            }
+        };
+        let labels = div().flex_1().min_w_0().flex().items_center().justify_between().children(
+            groups.iter().enumerate().skip(first).take(last - first).map(|(i, g)| {
+                let on = i == nav.group;
                 div()
                     .on_pads(pointer::along(nav.group, i, Pad::LB, Pad::RB))
                     .flex()
@@ -142,10 +172,31 @@ impl CollectionView {
                             .font_weight(if on { theme::W_BOLD } else { theme::W_REGULAR })
                             .child(g.clone()),
                     )
-                    .child(div().h(u(2.)).w(u(if on { 22. } else { 0. })).rounded_full().bg(theme::console_focus())),
-            );
-        }
-        strip = strip.child(kit::glyph(Btn::RB).on_pads([Pad::RB]));
+                    .child(div().h(u(2.)).w(u(if on { 22. } else { 0. })).rounded_full().bg(theme::console_focus()))
+            }),
+        );
+        let strip = div()
+            .w_full()
+            .flex()
+            .items_center()
+            .gap(u(STRIP_GAP))
+            .child(kit::glyph(Btn::LB).flex_none().on_pads([Pad::LB]))
+            .child(more(Icon::ChevronLeft, first.checked_sub(1)))
+            .child(labels)
+            .child(more(Icon::ChevronRight, (last < n).then_some(last)))
+            .child(kit::glyph(Btn::RB).flex_none().on_pads([Pad::RB]));
+        // A dot per group, the current one a longer pill: how many there are
+        // and where this one is among them.
+        let dots = div().flex().justify_center().items_center().gap(u(6.)).children((0..n).map(|i| {
+            let on = i == nav.group;
+            div().on_pads(pointer::along(nav.group, i, Pad::LB, Pad::RB)).py(u(3.)).child(
+                div().h(u(6.)).w(u(if on { 20. } else { 6. })).rounded_full().bg(if on {
+                    Hsla::from(theme::console_focus())
+                } else {
+                    kit::ink(0.25)
+                }),
+            )
+        }));
         let notice = nav
             .state
             .notice
@@ -170,7 +221,7 @@ impl CollectionView {
             .shadow(kit::shadow(0.5, 0., 40.))
             .eats_clicks()
             .child(div().px(u(8.)).child(kit::title(tr!("Customize"), 30.)))
-            .child(div().px(u(8.)).child(strip))
+            .child(div().px(u(8.)).flex().flex_col().gap(u(8.)).child(strip).child(dots))
             .child(list)
             .children(notice);
         // The screen beside it shows the changes; it takes no clicks.

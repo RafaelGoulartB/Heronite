@@ -8,7 +8,10 @@
 //!   across them, Undo / Redo, and beside them the live picture of the
 //!   screen being changed with the theme's name, author, description and
 //!   version;
-//! - New theme (`editor.rs`): where to start from and a name.
+//! - New theme (`editor.rs`): where to start from and a name;
+//! - Get more themes (`packages.rs`): the console themes of the Heronite
+//!   list, to install; a theme package chosen or dropped is shown there
+//!   or on Home before it is installed.
 //!
 //! The options are the console rows of `console::theme_rows`, drawn here as
 //! cards (`form.rs`) and on the TV as one list, so each is written once; the
@@ -28,6 +31,7 @@ mod editors;
 mod form;
 mod home;
 mod import;
+mod packages;
 mod preview;
 mod thumbs;
 
@@ -59,6 +63,7 @@ pub(super) enum View {
     Home,
     Editor,
     Create,
+    Online,
 }
 
 pub struct State {
@@ -91,6 +96,10 @@ pub struct State {
     pub(super) slide: home::SlideCell,
     /// A theme file read and shown before it is imported.
     pub(super) importing: Option<import::Import>,
+    /// A console theme package read and shown before it is installed.
+    pub(super) installing: Option<packages::Installing>,
+    /// Get more themes: the list and its pictures.
+    pub(super) online: packages::Online,
     pub(super) view: View,
     /// A theme clicked while the one in use has changes no saved theme
     /// holds: it waits for "Switch anyway".
@@ -142,6 +151,8 @@ impl State {
             reveal: true,
             slide: Default::default(),
             importing: None,
+            installing: None,
+            online: packages::Online::default(),
             view: View::Home,
             pending: None,
             confirm_delete: None,
@@ -153,9 +164,32 @@ impl State {
     }
 }
 
+/// A console theme package handed over before the section shows
+/// ([`request_package`]).
+struct PendingPackage(PathBuf);
+impl Global for PendingPackage {}
+
+/// Shows the package at `path` in the installer the next time the section
+/// is shown.
+pub(super) fn request_package(path: PathBuf, cx: &mut App) {
+    cx.set_global(PendingPackage(path));
+}
+
 /// The section is on screen: creates the state (once) and reads the saved
-/// themes and the library's names for the pickers, off the UI thread.
+/// themes and the library's names for the pickers, off the UI thread; a
+/// package handed over goes to the installer.
 pub(super) fn shown(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<SettingsPage>) {
+    create(d, window, cx);
+    if cx.has_global::<PendingPackage>() {
+        let PendingPackage(path) = cx.remove_global::<PendingPackage>();
+        if let Some(s) = d.console_mode.as_mut() {
+            s.view = View::Home;
+        }
+        packages::read(d, path, cx);
+    }
+}
+
+fn create(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<SettingsPage>) {
     if d.console_mode.is_some() {
         return;
     }
@@ -166,7 +200,7 @@ pub(super) fn shown(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<
             p.console_mode.as_mut().and_then(|s| s.covers.as_mut()).expect("made before any picture is drawn")
         }));
     }
-    // `HERONITE_DEBUG_CONSOLE_SETTINGS=editor[:<group>]|search:<text>|colour:<row id>|create|pending:<theme id>|import:<file>`
+    // `HERONITE_DEBUG_CONSOLE_SETTINGS=editor[:<group>]|search:<text>|colour:<row id>|create|pending:<theme id>|import:<file>|install:<package>|online`
     // opens that view (screenshots).
     let debug = crate::env::value("HERONITE_DEBUG_CONSOLE_SETTINGS");
     let debug = debug.as_deref().map(|v| v.split_once(':').unwrap_or((v, "")));
@@ -191,6 +225,8 @@ pub(super) fn shown(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<
             }
         }
         Some(("import", file)) => import::read(d, PathBuf::from(file), cx),
+        Some(("install", file)) => packages::read(d, PathBuf::from(file), cx),
+        Some(("online", _)) => packages::open_online(d, cx),
         _ => {}
     }
     library_changed(d);
@@ -211,7 +247,7 @@ pub(super) fn shown(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<
 
 /// The Collection handed over its library: the pictures pick their games again.
 pub(super) fn library_changed(d: &mut SettingsPage) {
-    let samples = d.storage.library_art().map(|(lib, chains, stages)| preview::samples(lib, chains, stages));
+    let samples = d.storage.library_art().map(|(lib, chains, stages, wide)| preview::samples(lib, chains, stages, wide));
     if let (Some(s), Some(samples)) = (d.console_mode.as_mut(), samples) {
         s.samples = samples;
     }
@@ -242,6 +278,10 @@ impl HasLayer for SettingsPage {
 impl Host for SettingsPage {
     fn app(&self) -> AppPaths {
         self.ctx.app.clone()
+    }
+
+    fn data(&self) -> heronite_data::paths::DataPaths {
+        self.ctx.data_paths.clone()
     }
 
     fn theme_state(&mut self) -> Option<&mut ThemeState> {
@@ -347,6 +387,7 @@ pub(super) fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context
         View::Home => home::render(d, window, cx),
         View::Editor => return editor::render(d, window, cx).into_any_element(),
         View::Create => editor::render_create(d, window, cx),
+        View::Online => packages::render_online(d, window, cx),
     };
     SettingsPage::collection_section(body.into_any_element(), d.error.clone())
 }

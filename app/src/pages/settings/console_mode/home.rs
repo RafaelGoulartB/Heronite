@@ -1,7 +1,7 @@
 //! The section's first view: the themes as cards with their pictures (the
-//! built-in ones, the user's, and "Create a new theme"), the theme in use
-//! with a few quick changes next to its live picture, and the startup
-//! options of this PC (not part of a theme).
+//! built-in ones, the installed ones others made, the user's, and "Create a
+//! new theme"), the theme in use with a few quick changes next to its live
+//! picture, and the startup options of this PC (not part of a theme).
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -10,7 +10,7 @@ use heronite_i18n::{tr, trn};
 
 use super::preview::{self, Art};
 use super::{card_rows, column_width, form, SettingsPage, Shown, View};
-use crate::console::theme_rows::{self, Arg, Card, Command, StoreOp};
+use crate::console::theme_rows::{self, Arg, Card, Command, StoreOp, PACKAGE};
 use crate::icons::Icon;
 use crate::theme;
 use crate::ui::controls::{button_sm, caption, card, card_box, icon_button, icon_button_sm, ButtonKind};
@@ -18,8 +18,9 @@ use crate::ui::fields::meta_text;
 use crate::ui::icon;
 
 /// The options the "Quick changes" list offers, in its order: the ones that
-/// change the look most and need no knowledge of the layouts.
-const QUICK: [&str; 10] = [
+/// change the look most and need no knowledge of the layouts, and the
+/// navigation sounds (their volume only while they are on).
+const QUICK: [&str; 12] = [
     "interface.accent",
     "tiles.shape",
     "tiles.size",
@@ -30,6 +31,8 @@ const QUICK: [&str; 10] = [
     "interface.font",
     "controls.hints",
     "interface.scale",
+    "controls.sounds",
+    "controls.sound_volume",
 ];
 
 /// The sections of Spotlight's game page, offered in "Quick changes" while
@@ -70,6 +73,8 @@ pub(super) struct Status {
     pub own: Option<ConsoleTheme>,
     /// The name of the theme it started from (`None` once that was deleted).
     pub base_name: Option<String>,
+    /// It started from an installed theme (a package).
+    pub installed: bool,
     pub saved: Vec<ConsoleTheme>,
 }
 
@@ -77,12 +82,13 @@ impl Status {
     pub fn of(d: &SettingsPage) -> Option<Self> {
         let s = d.console_mode.as_ref()?;
         let (p, saved) = (&s.theme.prefs, &s.theme.data.saved);
-        let base = theme_rows::base_theme(p, saved);
+        let base = theme_rows::base_theme(p, &s.theme.data);
         Some(Self {
             theme: p.theme.clone(),
             based_on: p.based_on.clone(),
-            edited: theme_rows::is_edited(p, saved),
+            edited: theme_rows::is_edited(p, &s.theme.data),
             own: theme_rows::based_on_saved(p, saved).cloned(),
+            installed: p.based_on.starts_with(PACKAGE) && base.is_some(),
             base_name: base.map(|b| shown_name(&b)),
             saved: saved.clone(),
         })
@@ -276,7 +282,26 @@ pub(in crate::pages::settings) enum Gallery {
     #[default]
     All,
     BuiltIn,
+    Installed,
     Yours,
+}
+
+/// Where a theme of the gallery comes from.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Kind {
+    BuiltIn,
+    /// A package someone made, installed.
+    Installed,
+    Yours,
+}
+
+/// A card of the gallery: the key that picks it (`package:<id>` for an
+/// installed theme), and its preview file when it has one.
+struct Entry {
+    key: String,
+    theme: ConsoleTheme,
+    kind: Kind,
+    preview: Option<std::path::PathBuf>,
 }
 
 /// One more of the gallery's cards is cut off at the right edge: there are more.
@@ -332,18 +357,33 @@ fn themes(d: &mut SettingsPage, st: &Status, col_w: f32, window: &mut Window, cx
     step_slide(&scroll, &sliding, window);
 
     let yours_n = st.saved.len();
-    let filter = if filter == Gallery::Yours && yours_n == 0 { Gallery::All } else { filter };
-    let mut list: Vec<(ConsoleTheme, bool)> = Vec::new();
-    if filter != Gallery::Yours {
-        list.extend(presets::all().into_iter().map(|t| (t, false)));
+    let installed = s.theme.data.installed.clone();
+    let installed_n = installed.len();
+    let filter = match filter {
+        Gallery::Yours if yours_n == 0 => Gallery::All,
+        Gallery::Installed if installed_n == 0 => Gallery::All,
+        f => f,
+    };
+    let shows = |k: Gallery| filter == Gallery::All || filter == k;
+    let mut list: Vec<Entry> = Vec::new();
+    if shows(Gallery::BuiltIn) {
+        list.extend(presets::all().into_iter().map(|t| Entry { key: t.id.clone(), theme: t, kind: Kind::BuiltIn, preview: None }));
     }
-    if filter != Gallery::BuiltIn {
+    if shows(Gallery::Installed) {
+        list.extend(installed.iter().map(|l| Entry {
+            key: theme_rows::package_key(l),
+            theme: l.theme.clone(),
+            kind: Kind::Installed,
+            preview: Some(l.preview.clone()).filter(|p| p.is_file()),
+        }));
+    }
+    if shows(Gallery::Yours) {
         // The user's own first in "All" would hide the built-in ones a new user looks for.
-        list.extend(st.saved.iter().cloned().map(|t| (t, true)));
+        list.extend(st.saved.iter().cloned().map(|t| Entry { key: t.id.clone(), theme: t, kind: Kind::Yours, preview: None }));
     }
     if reveal {
         // Opened, or another filter: the theme in use comes into view.
-        if let Some(i) = list.iter().position(|(t, _)| t.id == st.based_on) {
+        if let Some(i) = list.iter().position(|e| e.key == st.based_on) {
             scroll.scroll_to_item(i);
         }
         if let Some(s) = d.console_mode.as_mut() {
@@ -376,11 +416,16 @@ fn themes(d: &mut SettingsPage, st: &Status, col_w: f32, window: &mut Window, cx
                 }
             }
         });
-    for (t, yours) in list {
-        let current = t.id == st.based_on;
-        let deleting = confirm.as_deref() == Some(t.id.as_str());
-        let pic = picture(d, &t, card_w - 12., window);
-        row = row.child(theme_card(t, yours, current, current && st.edited, deleting, pic, card_w, cx));
+    for e in list {
+        let current = e.key == st.based_on;
+        let deleting = confirm.as_deref() == Some(e.key.as_str());
+        // An installed theme's own picture shows what its author meant; the
+        // live one stands in when it has none.
+        let pic = match &e.preview {
+            Some(path) => super::packages::picture(d, Some(path), card_w - 12., window),
+            None => picture(d, &e.theme, card_w - 12., window),
+        };
+        row = row.child(theme_card(e, current, current && st.edited, deleting, pic, card_w, cx));
     }
 
     let pages = Pages::of(&scroll, card_w + TILE_GAP, col_w);
@@ -391,6 +436,13 @@ fn themes(d: &mut SettingsPage, st: &Status, col_w: f32, window: &mut Window, cx
         }
     })
     .tooltip(crate::ui::tooltip(tr!("Choose a theme file, or drop one on the themes.")));
+    let more = icon_button_sm("cm-get-more", ButtonKind::Ghost, Icon::Storefront, tr!("Get more themes"), true, {
+        let entity = cx.entity().downgrade();
+        move |_, _, cx| {
+            entity.update(cx, super::packages::open_online).ok();
+        }
+    })
+    .tooltip(crate::ui::tooltip(tr!("Console themes others made, to install.")));
     let create = icon_button_sm("cm-theme-create", ButtonKind::Glass, Icon::Add, tr!("New theme"), true, {
         let entity = cx.entity().downgrade();
         move |_, window, cx| {
@@ -402,6 +454,9 @@ fn themes(d: &mut SettingsPage, st: &Status, col_w: f32, window: &mut Window, cx
     )));
 
     let mut filters = vec![(Gallery::All, tr!("All").to_string()), (Gallery::BuiltIn, tr!("Built-in").to_string())];
+    if installed_n > 0 {
+        filters.push((Gallery::Installed, tr!("Installed ({n})", n = installed_n)));
+    }
     if yours_n > 0 {
         filters.push((Gallery::Yours, tr!("Yours ({n})", n = yours_n)));
     }
@@ -442,8 +497,10 @@ fn themes(d: &mut SettingsPage, st: &Status, col_w: f32, window: &mut Window, cx
         .child(div().flex_1())
         .children(pages.map(|p| p.arrows(&scroll, &sliding)))
         .child(create)
-        .child(import);
+        .child(import)
+        .child(more);
     let importing = super::import::render(d, st, col_w, window, cx);
+    let installing = super::packages::render_installing(d, st, col_w, window, cx);
     div()
         .id("cm-themes")
         .flex()
@@ -451,11 +508,16 @@ fn themes(d: &mut SettingsPage, st: &Status, col_w: f32, window: &mut Window, cx
         .rounded(px(theme::R_CARD))
         .drag_over::<ExternalPaths>(|s, _, _, _| s.bg(theme::accent_alpha(0.06)))
         .on_drop(cx.listener(|d, paths: &ExternalPaths, _, cx| {
-            if let Some(p) = paths.paths().iter().find(|p| p.extension().is_some_and(|x| x == "json")) {
+            // A package someone made (its file, its folder or its
+            // console-theme.json), else a theme file.
+            if let Some(p) = paths.paths().iter().find(|p| super::packages::is_package(p)) {
+                super::packages::read(d, p.clone(), cx);
+            } else if let Some(p) = paths.paths().iter().find(|p| p.extension().is_some_and(|x| x == "json")) {
                 super::import::read(d, p.clone(), cx);
             }
         }))
         .child(bar)
+        .children(installing)
         .children(importing)
         .children(pending.map(|id| pending_banner(st, &id, cx)))
         .child(row)
@@ -634,20 +696,15 @@ pub(super) fn pill(text: impl Into<SharedString>, strong: bool) -> Div {
         .child(text.into())
 }
 
-fn theme_card(
-    t: ConsoleTheme,
-    yours: bool,
-    current: bool,
-    changed: bool,
-    deleting: bool,
-    pic: Div,
-    w: f32,
-    cx: &mut Context<SettingsPage>,
-) -> Stateful<Div> {
-    let id = t.id.clone();
+fn theme_card(e: Entry, current: bool, changed: bool, deleting: bool, pic: Div, w: f32, cx: &mut Context<SettingsPage>) -> Stateful<Div> {
+    let Entry { key, theme: t, kind, .. } = e;
+    let yours = kind == Kind::Yours;
+    // The element ids: a package's key has a colon.
+    let slug = key.replace(':', "-");
+    let id = key.clone();
     let name = shown_name(&t);
     let about = description(&t);
-    let by = (yours && !t.author.is_empty()).then(|| tr!("by {author}", author = t.author.clone()));
+    let by = (kind != Kind::BuiltIn && !t.author.is_empty()).then(|| tr!("by {author}", author = t.author.clone()));
     let mut badges = div().flex().items_center().gap(px(6.));
     if current {
         badges = badges.child(pill(tr!("In use"), true));
@@ -658,10 +715,10 @@ fn theme_card(
         badges = badges.child(pill(tr!("Yours"), false));
     }
     // Over the picture: what can be done with the theme besides using it.
-    let group = SharedString::from(format!("cm-theme-card-{}", t.id));
+    let group = SharedString::from(format!("cm-theme-card-{slug}"));
     let tool = |key: &str, ic: Icon, tip: &'static str| {
         div()
-            .id(SharedString::from(format!("cm-theme-{}-{key}", t.id)))
+            .id(SharedString::from(format!("cm-theme-{slug}-{key}")))
             .size(px(24.))
             .flex()
             .items_center()
@@ -700,9 +757,10 @@ fn theme_card(
         cx.stop_propagation();
         export(shared.clone(), cx);
     })));
-    if yours {
+    if kind != Kind::BuiltIn {
         let id = id.clone();
-        tools = tools.child(tool("delete", Icon::DeleteOutline, tr!("Delete")).on_click(cx.listener(move |d, _, _, cx| {
+        let (ic, tip) = if yours { (Icon::DeleteOutline, tr!("Delete")) } else { (Icon::DeleteOutline, tr!("Uninstall")) };
+        tools = tools.child(tool("delete", ic, tip).on_click(cx.listener(move |d, _, _, cx| {
             cx.stop_propagation();
             if let Some(s) = d.console_mode.as_mut() {
                 s.confirm_delete = Some(id.clone());
@@ -712,22 +770,40 @@ fn theme_card(
     }
     let footer = if deleting {
         let id = id.clone();
+        let (question, yes) = if yours {
+            (tr!("Delete “{name}”?", name = name.clone()), tr!("Delete it"))
+        } else {
+            (tr!("Uninstall “{name}”?", name = name.clone()), tr!("Uninstall"))
+        };
+        // Its picture goes with its folder: console mode goes back to the default look.
+        let note = (kind == Kind::Installed && current).then(|| {
+            div()
+                .w_full()
+                .text_size(px(11.5))
+                .line_height(px(15.))
+                .text_color(theme::text_dim())
+                .child(tr!("It is in use: console mode goes back to Heronite's own look."))
+        });
         div()
             .flex()
             .flex_wrap()
             .items_center()
             .gap(px(8.))
-            .child(div().w_full().text_size(px(12.5)).text_color(theme::text_primary()).child(tr!("Delete “{name}”?", name = name.clone())))
-            .child(button_sm(SharedString::from(format!("cm-theme-{id}-delete-yes")), ButtonKind::Danger, tr!("Delete it")).on_click(
-                cx.listener(move |d, _, window, cx| {
+            .child(div().w_full().text_size(px(12.5)).text_color(theme::text_primary()).child(question))
+            .children(note)
+            .child(button_sm(SharedString::from(format!("cm-theme-{slug}-delete-yes")), ButtonKind::Danger, yes).on_click(cx.listener(
+                move |d, _, window, cx| {
                     cx.stop_propagation();
                     if let Some(s) = d.console_mode.as_mut() {
                         s.confirm_delete = None;
                     }
-                    theme_rows::store_op(d, StoreOp::DeleteSaved(id.clone()), window, cx);
-                }),
-            ))
-            .child(button_sm(SharedString::from(format!("cm-theme-{}-delete-no", t.id)), ButtonKind::Ghost, tr!("Cancel")).on_click(
+                    match id.strip_prefix(PACKAGE) {
+                        Some(pkg) => super::packages::uninstall(d, pkg, cx),
+                        None => theme_rows::store_op(d, StoreOp::DeleteSaved(id.clone()), window, cx),
+                    }
+                },
+            )))
+            .child(button_sm(SharedString::from(format!("cm-theme-{slug}-delete-no")), ButtonKind::Ghost, tr!("Cancel")).on_click(
                 cx.listener(|d, _, _, cx| {
                     cx.stop_propagation();
                     if let Some(s) = d.console_mode.as_mut() {
@@ -742,7 +818,7 @@ fn theme_card(
         let tip =
             [Some(about.clone()), Some(tabs_line(&t)), by].into_iter().flatten().filter(|x| !x.is_empty()).collect::<Vec<_>>().join("\n");
         div()
-            .id(SharedString::from(format!("cm-theme-{}-about", t.id)))
+            .id(SharedString::from(format!("cm-theme-{slug}-about")))
             .text_size(px(11.5))
             .line_height(px(15.))
             .h(px(30.))
@@ -816,6 +892,7 @@ fn in_use(d: &mut SettingsPage, st: &Status, col_w: f32, window: &mut Window, cx
     let status = match (&st.own, st.edited, &st.base_name) {
         (Some(_), false, _) => tr!("Your theme, saved on this PC.").to_string(),
         (Some(_), true, _) => tr!("Changed since it was saved.").to_string(),
+        (None, false, Some(_)) if st.installed => tr!("An installed theme. Change it here, or make a copy of your own.").to_string(),
         (None, false, Some(_)) => tr!("A built-in theme. Change it here, or make a copy of your own.").to_string(),
         (None, true, Some(b)) => tr!("Changed from {name}. Save it as a theme to keep these changes.", name = b.clone()),
         (None, _, None) => tr!("Not saved as a theme.").to_string(),
@@ -906,6 +983,10 @@ fn quick_changes(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Set
         .child(div().pb(px(6.)).child(meta_text(tr!("The changes everyone makes. They show in console mode at once."))));
     for id in QUICK {
         let Some(r) = all.iter().find(|r| r.id.as_ref() == id) else { continue };
+        // The volume is disabled while the sounds are off: it only shows then.
+        if id == "controls.sound_volume" && !r.enabled {
+            continue;
+        }
         let control = if id == "interface.accent" {
             Some(super::colours::accent_dots(d, r, 26., cx).into_any_element())
         } else {

@@ -49,6 +49,13 @@ use smallvec::smallvec;
 use super::CollectionView;
 use crate::dialogs::metadata_wizard::{hub, HubGlobal};
 
+impl StoreMediaUi {
+    /// Whether the focused game currently has ready store media to show.
+    pub(in crate::collection) fn has_ready(&self) -> bool {
+        matches!(self.list, List::Ready(_))
+    }
+}
+
 /// Frames of a playing trailer, and their size (480p, the stream's).
 const FPS: u32 = 30;
 const FRAME_W: u32 = 854;

@@ -1,0 +1,172 @@
+<!-- Frosted Glass: the Focus pane as a quiet sanctuary.
+
+     - A hero window inset 20 px in the pane (300 px tall, 340 from 1680 px):
+       the game's hero art fading into the page colour (a stronger veil by
+       day, so the dark title and inked logo stay crisp over dark art), the cover and the
+       logo (or title) with the meta line resting on it. "Game page
+       without the banner" swaps it for a plain title block.
+     - A calm action strip below it: play, status, actions, rating.
+     - Tabs (overview, achievements, timeline, store media, related games).
+       The overview tab is responsive: from 1440 px a reading column beside
+       a 416 px side column (details 366 px inside its card, HowLongToBeat,
+       the quick facts, the store copies, links); 1200 to 1440 px details
+       beside a 340 px column of HowLongToBeat and the quick facts under the
+       overview; narrower, one column.
+
+     The pane keeps 32 px clear on both sides, so related games get the
+     whole width (836 px in a 1280 px window) away from the scrollbar. -->
+<scroll flex="1">
+  <col gap="0" pb="40">
+    <when expr="!option.quiet_header">
+      <col px="20" pt="20">
+        <when expr="window.width >= 1680">
+          <stack height="340" radius="$card" clip="true" bg="$lift">
+            <when expr="game.has_hero">
+              <image source="game.hero" fit="cover" inset="0" radius="$card" />
+            </when>
+            <when expr="!game.has_hero">
+              <panel inset="0" radius="$card" bg="gradient(135deg, $accent/28, $lift/0)" />
+            </when>
+            <when expr="scheme != 'light'">
+              <panel inset="0" radius="$card" bg="gradient(180deg, $page/0, $page/55, $page/97)" />
+            </when>
+            <when expr="scheme == 'light'">
+              <panel inset="0" radius="$card" bg="gradient(180deg, $page/0, $page/50, $page/84, $page/98)" />
+            </when>
+            <row left="32" right="32" bottom="28" gap="22" align="end">
+              <when expr="option.cover_in_hero">
+                <panel width="128" radius="$tile" clip="true" shadow="lg" border="1" border-color="$bright/14">
+                  <image source="game.cover" fit="cover" radius="$tile" />
+                </panel>
+              </when>
+              <col flex="1" gap="10" align="start">
+                <when expr="game.has_logo">
+                  <widget id="game.logo" />
+                </when>
+                <when expr="!game.has_logo">
+                  <widget id="game.title" />
+                </when>
+                <widget id="game.meta_line" />
+              </col>
+            </row>
+          </stack>
+        </when>
+        <when expr="window.width &lt; 1680">
+          <stack height="300" radius="$card" clip="true" bg="$lift">
+            <when expr="game.has_hero">
+              <image source="game.hero" fit="cover" inset="0" radius="$card" />
+            </when>
+            <when expr="!game.has_hero">
+              <panel inset="0" radius="$card" bg="gradient(135deg, $accent/28, $lift/0)" />
+            </when>
+            <when expr="scheme != 'light'">
+              <panel inset="0" radius="$card" bg="gradient(180deg, $page/0, $page/55, $page/97)" />
+            </when>
+            <when expr="scheme == 'light'">
+              <panel inset="0" radius="$card" bg="gradient(180deg, $page/0, $page/50, $page/84, $page/98)" />
+            </when>
+            <row left="28" right="28" bottom="24" gap="20" align="end">
+              <when expr="option.cover_in_hero">
+                <panel width="112" radius="$tile" clip="true" shadow="lg" border="1" border-color="$bright/14">
+                  <image source="game.cover" fit="cover" radius="$tile" />
+                </panel>
+              </when>
+              <col flex="1" gap="10" align="start">
+                <when expr="game.has_logo">
+                  <widget id="game.logo" />
+                </when>
+                <when expr="!game.has_logo">
+                  <widget id="game.title" />
+                </when>
+                <widget id="game.meta_line" />
+              </col>
+            </row>
+          </stack>
+        </when>
+      </col>
+    </when>
+
+    <when expr="option.quiet_header">
+      <row px="32" pt="30" gap="22" align="end">
+        <when expr="option.cover_in_hero">
+          <panel width="96" radius="$tile" clip="true" shadow="md" border="1" border-color="$bright/12">
+            <image source="game.cover" fit="cover" radius="$tile" />
+          </panel>
+        </when>
+        <col flex="1" gap="10" align="start">
+          <widget id="game.title" />
+          <widget id="game.meta_line" />
+        </col>
+      </row>
+    </when>
+
+    <row px="32" pt="18" gap="12" align="center" wrap="true">
+      <widget id="game.play_button" />
+      <widget id="game.status_picker" />
+      <widget id="game.action_buttons" />
+      <spacer />
+      <widget id="game.rating" />
+    </row>
+
+    <col px="32" pt="18" gap="18">
+      <widget id="game.left_off" />
+      <tabs default="overview">
+        <tab id="overview" label="@overview" pt="18">
+          <when expr="window.width >= 1440">
+            <row gap="28" align="start">
+              <col flex="1" min-w="460" gap="26">
+                <widget id="game.overview" />
+                <widget id="game.screenshots" />
+              </col>
+              <col width="416" gap="14">
+                <widget id="game.details" bg="$lift/60" radius="$card" border="1" border-color="$bright/8" padding="24" />
+                <widget id="game.hltb" bg="$lift/60" radius="$card" border="1" border-color="$bright/8" padding="20" />
+                <widget id="game.quick_facts" bg="$lift/60" radius="$card" border="1" border-color="$bright/8" px="20" py="8" />
+                <widget id="game.copies" />
+                <widget id="game.links" />
+              </col>
+            </row>
+          </when>
+          <when expr="window.width &lt; 1440 &amp;&amp; window.width >= 1200">
+            <col gap="24">
+              <widget id="game.overview" />
+              <row gap="14" align="start">
+                <widget id="game.details" flex="1" min-w="380" bg="$lift/60" radius="$card" border="1" border-color="$bright/8" padding="24" />
+                <col width="340" gap="14">
+                  <widget id="game.hltb" bg="$lift/60" radius="$card" border="1" border-color="$bright/8" padding="20" />
+                  <widget id="game.quick_facts" bg="$lift/60" radius="$card" border="1" border-color="$bright/8" px="20" py="8" />
+                </col>
+              </row>
+              <widget id="game.copies" />
+              <widget id="game.screenshots" />
+              <widget id="game.links" />
+            </col>
+          </when>
+          <when expr="window.width &lt; 1200">
+            <col gap="22">
+              <widget id="game.overview" />
+              <widget id="game.details" bg="$lift/60" radius="$card" border="1" border-color="$bright/8" padding="22" />
+              <widget id="game.hltb" bg="$lift/60" radius="$card" border="1" border-color="$bright/8" padding="20" />
+              <widget id="game.quick_facts" bg="$lift/60" radius="$card" border="1" border-color="$bright/8" px="20" py="8" />
+              <widget id="game.copies" />
+              <widget id="game.screenshots" />
+              <widget id="game.links" />
+            </col>
+          </when>
+        </tab>
+        <tab id="achievements" label="@achievements" pt="18">
+          <widget id="game.achievements" />
+        </tab>
+        <tab id="timeline" label="@timeline" pt="18">
+          <widget id="game.timeline" />
+        </tab>
+        <tab id="media" label="@media" pt="18">
+          <widget id="game.media" />
+        </tab>
+        <tab id="related" label="@related" pt="18">
+          <widget id="game.related" />
+        </tab>
+      </tabs>
+    </col>
+  </col>
+</scroll>

@@ -211,7 +211,7 @@ fn pattern_id<'a>(manifest: &Manifest, texts: impl IntoIterator<Item = &'a str>)
     (codes.len() == 1).then(|| (manifest.id.clone(), codes.remove(0)))
 }
 
-/// The game as `manifest`'s script sees it (see `docs/EXTENSIONS.md`).
+/// The game as `manifest`'s script sees it (see `docs/extension/metadata-reference.md`).
 pub fn game_json(game: &SourceGame, manifest: &Manifest) -> Value {
     let mut ids = Map::new();
     let texts = [Some(game.title.as_str()), game.file_name.as_deref()];
@@ -251,6 +251,13 @@ pub fn game_json(game: &SourceGame, manifest: &Manifest) -> Value {
 impl MetadataSource for ScriptSource {
     fn descriptor(&self) -> &SourceDescriptor {
         &self.descriptor
+    }
+
+    /// Exactly one code of its `[ids] pattern` in the title or file name,
+    /// the code its script would get.
+    fn claims(&self, game: &SourceGame) -> bool {
+        let texts = [Some(game.title.as_str()), game.file_name.as_deref()];
+        self.manifest.id_pattern.as_ref().is_some_and(|p| p.find(texts.into_iter().flatten()).is_some())
     }
 
     fn lookup(&self, ctx: &SourceContext<'_>, game: &SourceGame) -> Lookup<MetadataCandidate> {
