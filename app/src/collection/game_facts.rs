@@ -50,6 +50,12 @@ impl Facts {
     pub fn key(&self) -> Option<&SharedString> {
         self.key.as_ref()
     }
+
+    /// Reads the facts of the focused game again on the next render (after a
+    /// setting they come from changed).
+    pub fn forget(&mut self) {
+        self.key = None;
+    }
 }
 
 impl Linux {
@@ -200,7 +206,7 @@ impl CollectionView {
             let (local, net) = cx
                 .background_spawn(async move {
                     let enabled = heronite_platform::supported(heronite_platform::Feature::SaveBackups)
-                        && settings::load(&paths).map(|s| s.ludusavi.enabled).unwrap_or(false);
+                        && settings::load(&paths).map(|s| s.ludusavi.auto_backup_for(&game.runner, &game.app_name)).unwrap_or(false);
                     let backup = if !enabled {
                         Backup::Off
                     } else {

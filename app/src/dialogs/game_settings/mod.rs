@@ -219,6 +219,7 @@ impl GameSettingsDialog {
         let backups = save_backups::has_tab(&game).then(|| {
             let view = cx.new(|_| SaveBackupsView::new(ctx.data_paths.clone(), &game));
             cx.observe(&view, |_, _, cx| cx.notify()).detach();
+            cx.subscribe(&view, |_, _, &(), cx| cx.emit(DialogEvent::Changed)).detach();
             view
         });
         let has = |s: Section| panel.as_ref().is_some_and(|(_, secs)| secs.contains(&s));

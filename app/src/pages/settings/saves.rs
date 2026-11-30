@@ -279,6 +279,8 @@ pub fn render(d: &mut SettingsPage, _window: &mut Window, cx: &mut Context<Setti
 
     // Without Ludusavi there is nothing to run: the switch can only go off.
     let can_switch = !d.saves.missing() || l.enabled;
+    let can_notify = !d.saves.missing() || l.notify_only_on_failure;
+    let any_auto = l.any_auto_backup();
     let enable = card([
         div()
             .when(!can_switch, |d| d.opacity(0.5))
@@ -286,13 +288,34 @@ pub fn render(d: &mut SettingsPage, _window: &mut Window, cx: &mut Context<Setti
                 toggle_row(
                     "ludusavi-enabled",
                     tr!("Back up saves when a game closes"),
-                    (!can_switch).then(|| tr!("Install Ludusavi first: see how below.")),
+                    Some(if !can_switch {
+                        tr!("Install Ludusavi first: see how below.")
+                    } else {
+                        tr!("Default for every game. You can still turn it on or off per game.")
+                    }),
                     l.enabled,
                 )
                 .when(can_switch, |c| {
                     c.on_click(cx.listener(move |d, _, _, cx| {
                         let on = !d.settings.ludusavi.enabled;
                         save(d, LudusaviSettingsPatch { enabled: Some(on), ..Default::default() }, cx);
+                    }))
+                }),
+            )
+            .into_any_element(),
+        div()
+            .when(!can_notify, |d| d.opacity(0.5))
+            .child(
+                toggle_row(
+                    "ludusavi-notify-failures",
+                    tr!("Only notify when a backup fails"),
+                    Some(tr!("Hide notifications when an automatic save backup succeeds.")),
+                    l.notify_only_on_failure,
+                )
+                .when(can_notify, |c| {
+                    c.on_click(cx.listener(move |d, _, _, cx| {
+                        let on = !d.settings.ludusavi.notify_only_on_failure;
+                        save(d, LudusaviSettingsPatch { notify_only_on_failure: Some(on), ..Default::default() }, cx);
                     }))
                 }),
             )
@@ -323,8 +346,8 @@ pub fn render(d: &mut SettingsPage, _window: &mut Window, cx: &mut Context<Setti
             "ludusavi-interval",
             Some(tr!("Also back up while playing")),
             interval_label(l.interval_minutes),
-            !l.enabled,
-            d.saves.interval_open && l.enabled,
+            !any_auto,
+            d.saves.interval_open && any_auto,
             INTERVALS.iter().map(|(m, lbl)| (tr(lbl).into(), *m == l.interval_minutes)).collect(),
             cx,
             |d: &mut SettingsPage, _, cx| {
@@ -376,15 +399,17 @@ pub(super) fn console_rows(d: &SettingsPage, cx: &App) -> Vec<crate::console::li
     let mut rows = vec![
         Row::header(tr!("Save backups (Ludusavi)")),
         Row::toggle("lu-enabled", tr!("Back up saves when a game closes"), l.enabled).enabled(!d.saves.missing() || l.enabled).desc(found),
+        Row::toggle("lu-notify-failures", tr!("Only notify when a backup fails"), l.notify_only_on_failure)
+            .enabled(!d.saves.missing() || l.notify_only_on_failure)
+            .desc(tr!("Hide notifications when an automatic save backup succeeds.")),
         Row::choice(
             "lu-interval",
             tr!("Also back up while playing"),
             INTERVALS.iter().map(|(_, x)| SharedString::from(tr(x))).collect(),
             INTERVALS.iter().position(|(m, _)| *m == l.interval_minutes).unwrap_or(0),
         )
-        .enabled(l.enabled)
-        .desc(tr(INTERVAL_HELP))
-        .child_of("lu-enabled"),
+        .enabled(l.any_auto_backup())
+        .desc(tr(INTERVAL_HELP)),
         Row::toggle("lu-config", tr!("Use Ludusavi's own settings"), l.use_installed_config)
             .enabled(config_known)
             .desc(tr!("Path, zip and compression come from Ludusavi's configuration")),
@@ -426,6 +451,9 @@ pub(super) fn console_apply(
         Outcome::Changed(id, Value::Toggle(on)) => match id.as_ref() {
             // Only off while Ludusavi is missing.
             "lu-enabled" if !*on || !d.saves.missing() => save(d, LudusaviSettingsPatch { enabled: Some(*on), ..Default::default() }, cx),
+            "lu-notify-failures" if !*on || !d.saves.missing() => {
+                save(d, LudusaviSettingsPatch { notify_only_on_failure: Some(*on), ..Default::default() }, cx)
+            }
             "lu-config" => save(d, LudusaviSettingsPatch { use_installed_config: Some(*on), ..Default::default() }, cx),
             _ => {}
         },

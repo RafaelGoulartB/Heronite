@@ -40,7 +40,7 @@ pub fn last_backup(
     rom_path: Option<&str>,
 ) -> Option<LastBackup> {
     let settings = heronite_data::settings::load(paths).ok()?.ludusavi;
-    if !settings.enabled {
+    if !settings.any_auto_backup() {
         return None;
     }
     let naming = super::backup::emulator_naming(paths, emulator_id);

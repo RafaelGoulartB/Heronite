@@ -35,6 +35,8 @@ pub struct LudusaviSettingsPatch {
     /// Minutes between backups while a game runs; `Some(None)` turns them off.
     #[serde(default)]
     pub interval_minutes: Option<Option<u32>>,
+    #[serde(default)]
+    pub notify_only_on_failure: Option<bool>,
 }
 
 fn current_ludusavi(paths: &DataPaths) -> Result<LudusaviSettings> {
@@ -80,6 +82,9 @@ pub fn set_ludusavi_settings(paths: &DataPaths, patch: &LudusaviSettingsPatch) -
     if let Some(v) = patch.interval_minutes {
         next.interval_minutes = settings::as_ludusavi_interval(v);
     }
+    if let Some(v) = patch.notify_only_on_failure {
+        next.notify_only_on_failure = v;
+    }
     json_store::update::<CollectionSettingsFile, _>(&paths.collection_settings(), |f| {
         f.ludusavi = Some(next);
         Ok(())
@@ -87,19 +92,31 @@ pub fn set_ludusavi_settings(paths: &DataPaths, patch: &LudusaviSettingsPatch) -
     settings::load(paths)
 }
 
-/// Leaves one game out of the after-play backup (`on: false`) or puts it
-/// back in.
-pub fn set_auto_backup(paths: &DataPaths, runner: &str, app_name: &str, on: bool) -> Result<()> {
+/// Sets one game's automatic-backup override: `Some(true)` = always on even
+/// when global backup is off, `Some(false)` = always off, `None` = follow the
+/// global setting.
+pub fn set_auto_backup_override(paths: &DataPaths, runner: &str, app_name: &str, choice: Option<bool>) -> Result<()> {
     let mut next = current_ludusavi(paths)?;
     let key = heronite_data::models::game_key(runner, app_name);
     next.auto_backup_off.retain(|k| *k != key);
-    if !on {
-        next.auto_backup_off.push(key);
+    next.auto_backup_on.retain(|k| *k != key);
+    match choice {
+        Some(true) => next.auto_backup_on.push(key),
+        Some(false) => next.auto_backup_off.push(key),
+        None => {}
     }
     json_store::update::<CollectionSettingsFile, _>(&paths.collection_settings(), |f| {
         f.ludusavi = Some(next);
         Ok(())
     })
+}
+
+/// Turns after-play backup on or off for one game, clearing its override when
+/// it matches the global setting.
+pub fn set_auto_backup(paths: &DataPaths, runner: &str, app_name: &str, on: bool) -> Result<()> {
+    let next = current_ludusavi(paths)?;
+    let choice = (on != next.enabled).then_some(on);
+    set_auto_backup_override(paths, runner, app_name, choice)
 }
 
 /// Outcome of a Ludusavi save backup to record.
@@ -237,5 +254,40 @@ mod tests {
         set_auto_backup(&paths, "gog", "123", true).unwrap();
         let raw = json_store::read_value(&paths.collection_settings()).unwrap();
         assert!(raw["ludusavi"].get("autoBackupOff").is_none());
+        assert!(raw["ludusavi"].get("autoBackupOn").is_none());
+    }
+
+    #[test]
+    fn auto_backup_can_be_on_for_one_game_when_global_is_off() {
+        let d = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(d.path());
+        std::fs::create_dir_all(paths.local_library()).unwrap();
+        std::fs::write(paths.collection_settings(), r#"{"ludusavi":{"enabled":false,"backupPath":"/b"}}"#).unwrap();
+        set_auto_backup(&paths, "gog", "123", true).unwrap();
+        let l = settings::load(&paths).unwrap().ludusavi;
+        assert_eq!(l.auto_backup_on, ["gog:123"]);
+        assert!(l.auto_backup_off.is_empty());
+        assert!(l.any_auto_backup());
+        assert!(l.auto_backup_for("gog", "123"));
+        assert!(!l.auto_backup_for("legendary", "123"));
+        // Turning it off again clears the override because global is off.
+        set_auto_backup(&paths, "gog", "123", false).unwrap();
+        let raw = json_store::read_value(&paths.collection_settings()).unwrap();
+        assert!(raw["ludusavi"].get("autoBackupOn").is_none());
+        assert!(raw["ludusavi"].get("autoBackupOff").is_none());
+        // Explicit 3-state override keeps its choice even if it matches global.
+        set_auto_backup_override(&paths, "gog", "123", Some(false)).unwrap();
+        assert_eq!(settings::load(&paths).unwrap().ludusavi.auto_backup_override("gog", "123"), Some(false));
+        set_auto_backup_override(&paths, "gog", "123", None).unwrap();
+        assert_eq!(settings::load(&paths).unwrap().ludusavi.auto_backup_override("gog", "123"), None);
+        // Notification filter round-trips.
+        let eff =
+            set_ludusavi_settings(&paths, &LudusaviSettingsPatch { notify_only_on_failure: Some(true), ..Default::default() }).unwrap();
+        assert!(eff.ludusavi.notify_only_on_failure);
+        let eff =
+            set_ludusavi_settings(&paths, &LudusaviSettingsPatch { notify_only_on_failure: Some(false), ..Default::default() }).unwrap();
+        assert!(!eff.ludusavi.notify_only_on_failure);
+        let raw = json_store::read_value(&paths.collection_settings()).unwrap();
+        assert!(raw["ludusavi"].get("notifyOnlyOnFailure").is_none());
     }
 }
