@@ -94,6 +94,14 @@ pub struct LudusaviSettings {
     /// backup; a backup by hand still runs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub auto_backup_off: Vec<String>,
+    /// Games (`runner:appName`, `game_key`) backed up after play even when
+    /// `enabled` is off.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub auto_backup_on: Vec<String>,
+    /// Only announce automatic save backup failures (hide success toasts and
+    /// desktop notifications).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub notify_only_on_failure: bool,
     /// Minutes between backups while a game runs, on top of the after-play
     /// one; `None` = only after play.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -150,9 +158,27 @@ pub struct ScreenshotsSettings {
 }
 
 impl LudusaviSettings {
+    /// This game's own automatic-backup override: `Some(true)` = always on,
+    /// `Some(false)` = always off, `None` = follow `enabled`.
+    pub fn auto_backup_override(&self, runner: &str, app_name: &str) -> Option<bool> {
+        let key = super::game_key(runner, app_name);
+        if self.auto_backup_off.contains(&key) {
+            Some(false)
+        } else if self.auto_backup_on.contains(&key) {
+            Some(true)
+        } else {
+            None
+        }
+    }
+
     /// Whether a session of this game ends with a backup.
     pub fn auto_backup_for(&self, runner: &str, app_name: &str) -> bool {
-        self.enabled && !self.auto_backup_off.contains(&super::game_key(runner, app_name))
+        self.auto_backup_override(runner, app_name).unwrap_or(self.enabled)
+    }
+
+    /// Whether automatic backups can run for at least one game.
+    pub fn any_auto_backup(&self) -> bool {
+        self.enabled || !self.auto_backup_on.is_empty()
     }
 
     /// Time between backups while this game runs, when it gets any.

@@ -274,7 +274,10 @@ impl Session {
                     let runner = SystemRunner::default();
                     let env = LudusaviEnv { paths: &paths, runner: &runner, probe: &SystemProbe };
                     let tick = periodic_backup(&env, &game, current);
-                    if let Some(n) = tick.result.as_ref().and_then(|r| periodic_notice(r, &game.title)) {
+                    let only_failures = heronite_data::settings::load(&paths).map(|s| s.ludusavi.notify_only_on_failure).unwrap_or(false);
+                    if let Some(n) =
+                        tick.result.as_ref().and_then(|r| periodic_notice(r, &game.title)).filter(|n| !only_failures || n.error)
+                    {
                         // Fails only once the Session is gone: nobody to tell.
                         let _ = tx.unbounded_send(n);
                     }
@@ -371,11 +374,15 @@ pub fn after_play(
     probe: &dyn Probe,
 ) -> Option<Notice> {
     // A setting restored from Linux does not run it where it is off.
-    let ludusavi = match heronite_data::settings::load(paths) {
-        Ok(s) => s.ludusavi.enabled && heronite_platform::supported(heronite_platform::Feature::SaveBackups),
+    let (ludusavi, only_failures) = match heronite_data::settings::load(paths) {
+        Ok(s) => (
+            s.ludusavi.auto_backup_for(&info.runner, &info.app_name)
+                && heronite_platform::supported(heronite_platform::Feature::SaveBackups),
+            s.ludusavi.notify_only_on_failure,
+        ),
         Err(e) => {
             log::warn!("reading the settings after the game: {e:#}");
-            false
+            (false, false)
         }
     };
     if info.is_emulator {
@@ -398,7 +405,7 @@ pub fn after_play(
             elapsed_seconds: elapsed.as_secs(),
         },
     )?;
-    backup_notice(&result, &info.title)
+    backup_notice(&result, &info.title).filter(|n| !only_failures || n.error)
 }
 
 /// Saved backups are announced on the desktop; problems show in the
@@ -510,6 +517,25 @@ mod tests {
         let (_d2, paths2) = data_dir(ENABLED);
         assert_eq!(after_play(&paths2, &info(), Duration::from_secs(2), &runner, &probe), None);
         assert!(runner.0.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn opt_in_game_backs_up_when_global_is_off_and_respects_notify_only_on_failure() {
+        let _turn = turn();
+        let (_d, paths) = data_dir(
+            r#"{"ludusavi":{"enabled":false,"useInstalledConfig":false,"binaryPath":"","backupPath":"/backups","format":"zip","compression":"zstd","autoBackupOn":["sideload:hades"],"notifyOnlyOnFailure":true}}"#,
+        );
+        let runner = FakeLudusavi::default();
+        let probe = FakeProbe::new("/h").with_bin("ludusavi", "/usr/bin/ludusavi");
+        let n = after_play(&paths, &info(), Duration::from_secs(120), &runner, &probe);
+        assert_eq!(n, None, "success notice is hidden when notifyOnlyOnFailure is on");
+        if heronite_platform::supported(heronite_platform::Feature::SaveBackups) {
+            assert!(runner.0.lock().unwrap().iter().any(|c| c.starts_with("backup")));
+            // Failure notice still shows even when notifyOnlyOnFailure is on.
+            let err = after_play(&paths, &info(), Duration::from_secs(120), &runner, &FakeProbe::new("/h"));
+            let err = err.expect("failure notice is never hidden");
+            assert!(err.error);
+        }
     }
 
     #[test]

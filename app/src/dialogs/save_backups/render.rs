@@ -8,11 +8,11 @@ use heronite_data::maintenance::human_size;
 use heronite_emulation::ludusavi::restore::{BackupEntry, Change, FileKind, PlannedFile, RestorePlan, RestoreTarget, SourceKind};
 use heronite_i18n::{tr, trn};
 
-use super::{BackupKey, Load, Loaded, SaveBackupsView, Stage};
+use super::{auto_backup_label, BackupKey, Load, Loaded, SaveBackupsView, Stage, AUTO_BACKUP_CHOICES};
 use crate::icons::Icon;
 use crate::pages::settings::format_time;
 use crate::theme;
-use crate::ui::controls::{action_button, button_sm, caption, card_box, help_text, mini_checkbox, ButtonKind};
+use crate::ui::controls::{action_button, button_sm, caption, card_box, help_text, mini_checkbox, row, tabs, ButtonKind};
 use crate::ui::fields::{choose_path, input_box, meta_text, select_field};
 use crate::ui::{icon, tool_button};
 
@@ -403,10 +403,18 @@ impl SaveBackupsView {
             )
         });
 
+        let view = cx.entity().downgrade();
+        let auto_items: Vec<(Option<bool>, &'static str)> = AUTO_BACKUP_CHOICES.iter().map(|c| (*c, auto_backup_label(*c))).collect();
+        let auto_control = tabs("sb-auto-backup", &auto_items, self.auto_backup, move |c, _, cx| {
+            view.update(cx, |v, cx| v.set_auto_backup_choice(c, cx)).ok();
+        });
+        let auto_card = card_box().py(px(6.)).child(row(tr!("Automatic backup"), Some(self.auto_backup_summary()), auto_control));
+
         div()
             .flex()
             .flex_col()
             .child(target)
+            .child(div().mt(px(12.)).child(auto_card))
             .child(div().mt(px(12.)).child(folder))
             .child(caption(tr!("Backups")))
             .child(list)

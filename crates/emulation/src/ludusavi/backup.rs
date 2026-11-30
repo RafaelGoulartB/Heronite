@@ -263,12 +263,14 @@ pub(super) fn backup_for_game_within(env: &LudusaviEnv, game: &LudusaviGame, rea
 
 fn backup_inner(env: &LudusaviEnv, game: &LudusaviGame, reason: BackupReason) -> Result<LudusaviBackupResult> {
     let cfg = settings::load(env.paths)?.ludusavi;
-    if reason.automatic() && !cfg.enabled {
-        return Ok(LudusaviBackupResult { skipped_reason: Some("disabled".into()), ..Default::default() });
-    }
     if reason.automatic() && !cfg.auto_backup_for(&game.runner, &game.app_name) {
-        log::info!("Ludusavi auto backup is off for {}", game.title);
-        return Ok(LudusaviBackupResult { skipped_reason: Some("off-for-game".into()), ..Default::default() });
+        let skipped = if cfg.enabled {
+            log::info!("Ludusavi auto backup is off for {}", game.title);
+            "off-for-game"
+        } else {
+            "disabled"
+        };
+        return Ok(LudusaviBackupResult { skipped_reason: Some(skipped.into()), ..Default::default() });
     }
     let preferred = Some(cfg.binary_path.as_str()).filter(|p| !p.is_empty());
     let detected = detect_ludusavi(env.runner, env.probe, preferred);

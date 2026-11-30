@@ -553,10 +553,10 @@ impl SettingsPage {
         div().flex().flex_col().gap(px(16.)).child(bar).child(panel).into_any_element()
     }
 
-    /// `body` under the row saying whether it goes to the cloud account
+    /// `body` above the row saying whether it goes to the cloud account
     /// (Backups, Saves, Screenshots).
     fn with_cloud_row(&self, upload: Upload, body: AnyElement, cx: &mut Context<Self>) -> AnyElement {
-        div().flex().flex_col().gap(px(18.)).child(cloud::link_row(self, upload, cx)).child(body).into_any_element()
+        div().flex().flex_col().gap(px(18.)).child(body).child(cloud::link_row(self, upload, cx)).into_any_element()
     }
 
     /// Body of a Collection section plus the last write error, if any.

@@ -31,10 +31,14 @@ impl CollectionView {
                     this.dialog = None;
                     this.dialog_sub = None;
                 }
-                DialogEvent::Changed => this.reload(cx),
+                DialogEvent::Changed => {
+                    this.facts.forget();
+                    this.reload(cx);
+                }
                 DialogEvent::ChangedAndClose => {
                     this.dialog = None;
                     this.dialog_sub = None;
+                    this.facts.forget();
                     this.reload(cx);
                 }
             }

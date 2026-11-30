@@ -642,24 +642,28 @@ impl CollectionView {
         if !open {
             return Some(row);
         }
-        let enabled = self.lib.as_ref().is_some_and(|l| l.settings.ludusavi.enabled);
+        let global_enabled = self.lib.as_ref().is_some_and(|l| l.settings.ludusavi.enabled);
         let rows = actions.into_iter().map(|a| match a.action {
             GameAction::AutoBackup { on } => {
                 let k = key.clone();
+                let current_on = !on;
+                let desc = match (global_enabled, current_on) {
+                    (true, true) => tr!("After each session of this game"),
+                    (true, false) => tr!("Off for this game"),
+                    (false, true) => tr!("On for this game"),
+                    (false, false) => tr!("Off by default; turn on for this game"),
+                };
                 item(SharedString::from(format!("cm-{}", a.id)))
                     .py(px(8.))
-                    .child(crate::ui::controls::mini_checkbox("cm-auto-backup-sw", !on, !enabled).mt(px(0.)))
-                    .child(div().flex().flex_col().child(tr!("Automatic backup")).child(
-                        div().text_size(px(12.)).text_color(theme::text_dim()).child(if enabled {
-                            tr!("After each session of this game")
-                        } else {
-                            tr!("Off for every game: open Settings")
-                        }),
-                    ))
+                    .child(crate::ui::controls::mini_checkbox("cm-auto-backup-sw", current_on, false).mt(px(0.)))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .child(tr!("Automatic backup"))
+                            .child(div().text_size(px(12.)).text_color(theme::text_dim()).child(desc)),
+                    )
                     .on_click(cx.listener(move |this, _, window, cx| {
-                        if !enabled {
-                            this.close_context_menu(cx);
-                        }
                         this.set_auto_backup(&k, on, window, cx);
                     }))
             }

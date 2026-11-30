@@ -257,6 +257,8 @@ impl EffectiveSettings {
                 full_limit: ludusavi.full_limit.filter(|n| *n >= 1),
                 differential_limit: ludusavi.differential_limit,
                 auto_backup_off: ludusavi.auto_backup_off,
+                auto_backup_on: ludusavi.auto_backup_on,
+                notify_only_on_failure: ludusavi.notify_only_on_failure,
                 interval_minutes: as_ludusavi_interval(ludusavi.interval_minutes),
                 last_backup_at: ludusavi.last_backup_at,
                 last_backup_game: ludusavi.last_backup_game,
@@ -772,6 +774,16 @@ mod tests {
         assert_eq!(l.periodic_interval_for("sideload", "g"), None, "a game left out of the after-play backup is left out too");
         assert_eq!(read(r#"{"ludusavi":{"enabled":false,"intervalMinutes":30}}"#).periodic_interval_for("sideload", "h"), None);
         assert_eq!(read(r#"{"ludusavi":{"enabled":true}}"#).periodic_interval_for("sideload", "h"), None);
+        let opt_in =
+            read(r#"{"ludusavi":{"enabled":false,"intervalMinutes":30,"autoBackupOn":["sideload:g"],"notifyOnlyOnFailure":true}}"#);
+        assert!(opt_in.any_auto_backup());
+        assert!(opt_in.notify_only_on_failure);
+        assert_eq!(opt_in.auto_backup_override("sideload", "g"), Some(true));
+        assert_eq!(opt_in.auto_backup_override("sideload", "h"), None);
+        assert!(opt_in.auto_backup_for("sideload", "g"));
+        assert!(!opt_in.auto_backup_for("sideload", "h"));
+        assert_eq!(opt_in.periodic_interval_for("sideload", "g"), Some(std::time::Duration::from_secs(30 * 60)));
+        assert_eq!(opt_in.periodic_interval_for("sideload", "h"), None);
     }
 
     #[test]
