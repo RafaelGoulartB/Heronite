@@ -1,8 +1,9 @@
 //! Console mode's UI sounds (`controls.sounds`): four short sounds written as
 //! WAV files in the cache folder and played by whatever player the system has
-//! (`pw-play`, `paplay`, `aplay`). A worker thread does all of it (finding the
-//! player, writing the files, starting the process), so a press never waits;
-//! the app has one such thread, started with the first sound.
+//! (`pw-play`, `paplay`, `aplay`) on Linux, and by winmm's `PlaySound` on
+//! Windows. A worker thread does all of it (finding the player, writing the
+//! files, starting the sound), so a press never waits; the app has one such
+//! thread, started with the first sound.
 //!
 //! The sounds come from "UI Utility Pack Vol 1" by JC Sounds (CC BY 4.0, see
 //! THIRD-PARTY-NOTICES.md), cut, faded, low-passed and levelled by
@@ -14,8 +15,10 @@
 //! style, the volume and [`VERSION`], so a change never plays a stale file
 //! and one nobody asked for is never written.
 
+#[cfg(not(windows))]
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
+#[cfg(not(windows))]
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
@@ -150,6 +153,7 @@ fn wav(recording: &[u8], gain: f32) -> Vec<u8> {
 
 /// The first player found on `path`, with the arguments that make it quiet
 /// and play one file.
+#[cfg(not(windows))]
 fn pick_player(path: &OsStr, exists: impl Fn(&Path) -> bool) -> Option<(PathBuf, &'static [&'static str])> {
     const PLAYERS: [(&str, &[&str]); 3] = [("pw-play", &[]), ("paplay", &[]), ("aplay", &["-q"])];
     PLAYERS.iter().find_map(|(name, args)| std::env::split_paths(path).map(|d| d.join(name)).find(|p| exists(p)).map(|p| (p, *args)))
@@ -165,6 +169,7 @@ struct Request {
 }
 
 /// A sound this young is the press's, for a preview to cut.
+#[cfg(not(windows))]
 const PRESS_WINDOW: Duration = Duration::from_millis(100);
 
 /// Plays the sounds from a worker thread, one for the whole app.
@@ -214,41 +219,129 @@ pub fn preview(cache: &Path, sound: Sound, settings: Settings) {
     send(cache, sound, settings, true);
 }
 
+/// What plays the files on Linux: a player process per sound.
+#[cfg(not(windows))]
+struct Output {
+    player: PathBuf,
+    args: &'static [&'static str],
+    running: Vec<(Child, Instant)>,
+}
+
+#[cfg(not(windows))]
+impl Output {
+    fn open() -> Option<Self> {
+        let Some((player, args)) = std::env::var_os("PATH").and_then(|p| pick_player(&p, |f| f.is_file())) else {
+            log::info!("console sounds: no pw-play, paplay or aplay found");
+            return None;
+        };
+        Some(Self { player, args, running: Vec::new() })
+    }
+
+    /// While a sound plays, the worker wakes up this often to reap it (no
+    /// zombies left behind).
+    fn poll(&self) -> Option<Duration> {
+        (!self.running.is_empty()).then_some(Duration::from_millis(250))
+    }
+
+    fn reap(&mut self) {
+        self.running.retain_mut(|(c, _)| matches!(c.try_wait(), Ok(None)));
+    }
+
+    /// Stops the sound the press that made a change just started.
+    fn cut_press(&mut self) {
+        for (c, started) in &mut self.running {
+            if started.elapsed() < PRESS_WINDOW {
+                c.kill().ok();
+            }
+        }
+    }
+
+    /// A burst never piles up processes.
+    fn full(&self) -> bool {
+        self.running.len() >= 4
+    }
+
+    fn play(&mut self, file: &Path) {
+        match Command::new(&self.player).args(self.args).arg(file).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
+        {
+            Ok(child) => self.running.push((child, Instant::now())),
+            Err(e) => log::debug!("console sounds: {e}"),
+        }
+    }
+
+    fn close(self) {
+        for (mut c, _) in self.running {
+            c.wait().ok();
+        }
+    }
+}
+
+/// What plays the files on Windows: winmm's `PlaySound`, which needs no
+/// process. It plays one sound at a time: a new one stops the one playing,
+/// so a burst never piles up and a preview cuts the press's sound by itself.
+#[cfg(windows)]
+struct Output;
+
+#[cfg(windows)]
+impl Output {
+    fn open() -> Option<Self> {
+        Some(Self)
+    }
+
+    fn poll(&self) -> Option<Duration> {
+        None
+    }
+
+    fn reap(&mut self) {}
+
+    fn cut_press(&mut self) {}
+
+    fn full(&self) -> bool {
+        false
+    }
+
+    fn play(&mut self, file: &Path) {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_FILENAME, SND_NODEFAULT};
+
+        let name: Vec<u16> = file.as_os_str().encode_wide().chain(Some(0)).collect();
+        // SAFETY: `name` is a NUL-terminated wide string that lives through
+        // the call; with SND_FILENAME the module handle is not read.
+        // SND_NODEFAULT: a missing file stays silent instead of the system's
+        // default beep.
+        let ok = unsafe { PlaySoundW(name.as_ptr(), std::ptr::null_mut(), SND_FILENAME | SND_ASYNC | SND_NODEFAULT) };
+        if ok == 0 {
+            log::debug!("console sounds: PlaySound failed for {}", file.display());
+        }
+    }
+
+    fn close(self) {}
+}
+
 fn work(dir: &Path, rx: Receiver<Request>) {
-    let Some((player, args)) = std::env::var_os("PATH").and_then(|p| pick_player(&p, |f| f.is_file())) else {
-        log::info!("console sounds: no pw-play, paplay or aplay found");
-        return;
-    };
+    let Some(mut out) = Output::open() else { return };
     if let Err(e) = remove_stale(dir) {
         log::warn!("console sounds: {e}");
     }
     let mut ready: Option<Settings> = None;
-    let mut running: Vec<(Child, Instant)> = Vec::new();
     loop {
-        // While a sound plays, wake up to reap it (no zombies left behind).
-        let next = if running.is_empty() {
-            match rx.recv() {
+        let next = match out.poll() {
+            None => match rx.recv() {
                 Ok(r) => Some(r),
                 Err(_) => break,
-            }
-        } else {
-            match rx.recv_timeout(Duration::from_millis(250)) {
+            },
+            Some(every) => match rx.recv_timeout(every) {
                 Ok(r) => Some(r),
                 Err(RecvTimeoutError::Timeout) => None,
                 Err(RecvTimeoutError::Disconnected) => break,
-            }
+            },
         };
-        running.retain_mut(|(c, _)| matches!(c.try_wait(), Ok(None)));
+        out.reap();
         let Some(Request { sound, settings, replaces_press }) = next else { continue };
         if replaces_press {
-            for (c, started) in &mut running {
-                if started.elapsed() < PRESS_WINDOW {
-                    c.kill().ok();
-                }
-            }
+            out.cut_press();
         }
-        // A burst never piles up processes.
-        if running.len() >= 4 {
+        if out.full() {
             continue;
         }
         if ready != Some(settings) {
@@ -258,21 +351,9 @@ fn work(dir: &Path, rx: Receiver<Request>) {
             }
             ready = Some(settings);
         }
-        match Command::new(&player)
-            .args(args)
-            .arg(dir.join(settings.file(sound)))
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-        {
-            Ok(child) => running.push((child, Instant::now())),
-            Err(e) => log::debug!("console sounds: {e}"),
-        }
+        out.play(&dir.join(settings.file(sound)));
     }
-    for (mut c, _) in running {
-        c.wait().ok();
-    }
+    out.close();
 }
 
 /// Writes the four files of `settings` that are not there yet, or are not
@@ -469,6 +550,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(windows))]
     fn the_first_player_on_the_path_wins() {
         let path = std::env::join_paths(["/a", "/b"]).unwrap();
         let has = |p: &Path| p == Path::new("/b/aplay") || p == Path::new("/a/paplay");

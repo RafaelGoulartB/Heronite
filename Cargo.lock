@@ -3573,6 +3573,7 @@ dependencies = [
  "tempfile",
  "trash",
  "usvg 0.46.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
