@@ -1,0 +1,405 @@
+//! Process isolation for untrusted helper binaries (such as `heronite-ext-host`):
+//! no network access, no home directory, and bounded lifetime / memory.
+//!
+//! * **Linux (inside Flatpak):** wraps with `flatpak-spawn --sandbox --no-network
+//!   --die-with-parent`.
+//! * **Linux (outside Flatpak):** wraps with bubblewrap (`bwrap --unshare-all
+//!   --die-with-parent`) exposing only read-only system libraries and the
+//!   helper's directory, with an empty environment. Falls back to a direct
+//!   command with `env_clear()` (logging a warning) if `bwrap` or unprivileged
+//!   user namespaces are unavailable.
+//! * **Windows:** starts the helper with `CREATE_NO_WINDOW` and attaches a Win32
+//!   Job Object ([`attach_job_object`]) with `KILL_ON_JOB_CLOSE` and an optional
+//!   per-process memory cap.
+
+use std::io;
+use std::path::PathBuf;
+use std::process::{Child, Command};
+
+/// Specification for launching an isolated helper binary.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostSandboxSpec {
+    pub binary: PathBuf,
+    pub args: Vec<String>,
+    /// Optional per-process memory cap in bytes (enforced by a Job Object on
+    /// Windows and polled via [`process_rss_bytes`] by the supervisor).
+    pub memory_limit_bytes: Option<u64>,
+}
+
+/// Builds a [`Command`] configured to run `spec.binary` with as much OS-level
+/// isolation as the current environment supports.
+pub fn build_isolated_command(spec: &HostSandboxSpec) -> io::Result<Command> {
+    if spec.binary.as_os_str().is_empty() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "sandbox binary path must not be empty"));
+    }
+    sys::build_isolated_command(spec)
+}
+
+/// Keeps a child process bound to its sandbox job object on Windows. Dropping
+/// the guard closes the job handle and terminates all processes in the job.
+/// A no-op on Unix (where `--die-with-parent` handles child lifetime).
+#[derive(Debug)]
+pub struct JobGuard(sys::JobHandle);
+
+/// Attaches `child` to a new job object configured with `KILL_ON_JOB_CLOSE`
+/// and an optional `memory_limit_bytes` cap on Windows. A no-op on Unix.
+pub fn attach_job_object(child: &Child, memory_limit_bytes: Option<u64>) -> io::Result<JobGuard> {
+    sys::attach_job_object(child, memory_limit_bytes).map(JobGuard)
+}
+
+/// Resident set size (working set on Windows) of `pid` in bytes, or `None` if
+/// unavailable or the process is gone.
+pub fn process_rss_bytes(pid: u32) -> Option<u64> {
+    if pid == 0 {
+        return None;
+    }
+    sys::process_rss_bytes(pid)
+}
+
+#[cfg(target_os = "linux")]
+fn parse_statm_rss_bytes(statm: &str, page_size: u64) -> Option<u64> {
+    let resident_pages: u64 = statm.split_whitespace().nth(1)?.parse().ok()?;
+    resident_pages.checked_mul(page_size)
+}
+
+#[cfg(target_os = "linux")]
+mod sys {
+    use super::{parse_statm_rss_bytes, HostSandboxSpec};
+    use std::io;
+    use std::path::{Path, PathBuf};
+    use std::process::{Child, Command, Stdio};
+    use std::sync::OnceLock;
+
+    #[derive(Debug)]
+    pub(super) struct JobHandle;
+
+    pub(super) fn attach_job_object(_child: &Child, _memory_limit_bytes: Option<u64>) -> io::Result<JobHandle> {
+        Ok(JobHandle)
+    }
+
+    pub(super) fn build_isolated_command(spec: &HostSandboxSpec) -> io::Result<Command> {
+        if crate::flatpak::active() {
+            return Ok(flatpak_spawn_command(spec));
+        }
+        if let Some(bwrap) = available_bwrap() {
+            return Ok(bwrap_command(bwrap, spec));
+        }
+        log::warn!("sandbox: bubblewrap with --unshare-all is unavailable; launching {} without OS sandbox", spec.binary.display());
+        Ok(direct_command(spec))
+    }
+
+    pub(super) fn flatpak_spawn_command(spec: &HostSandboxSpec) -> Command {
+        let mut cmd = Command::new("flatpak-spawn");
+        cmd.args(["--sandbox", "--no-network", "--die-with-parent"]);
+        cmd.arg(&spec.binary);
+        cmd.args(&spec.args);
+        cmd
+    }
+
+    pub(super) fn bwrap_command(bwrap: &Path, spec: &HostSandboxSpec) -> Command {
+        let mut cmd = Command::new(bwrap);
+        cmd.args([
+            "--unshare-all",
+            "--die-with-parent",
+            "--ro-bind",
+            "/usr",
+            "/usr",
+            "--ro-bind-try",
+            "/lib",
+            "/lib",
+            "--ro-bind-try",
+            "/lib64",
+            "/lib64",
+            "--ro-bind-try",
+            "/bin",
+            "/bin",
+        ]);
+        if let Some(dir) = spec.binary.parent().filter(|p| !p.as_os_str().is_empty() && *p != Path::new("/")) {
+            cmd.arg("--ro-bind").arg(dir).arg(dir);
+        }
+        cmd.args(["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--clearenv", "--"]);
+        cmd.arg(&spec.binary);
+        cmd.args(&spec.args);
+        cmd
+    }
+
+    pub(super) fn direct_command(spec: &HostSandboxSpec) -> Command {
+        let mut cmd = Command::new(&spec.binary);
+        cmd.args(&spec.args);
+        cmd.env_clear();
+        cmd
+    }
+
+    fn available_bwrap() -> Option<&'static Path> {
+        static BWRAP: OnceLock<Option<PathBuf>> = OnceLock::new();
+        BWRAP.get_or_init(probe_bwrap).as_deref()
+    }
+
+    fn probe_bwrap() -> Option<PathBuf> {
+        let path = find_in_path("bwrap")?;
+        let true_bin = ["/usr/bin/true", "/bin/true"].into_iter().find(|p| Path::new(p).is_file())?;
+        let status = Command::new(&path)
+            .args([
+                "--unshare-all",
+                "--die-with-parent",
+                "--ro-bind",
+                "/usr",
+                "/usr",
+                "--ro-bind-try",
+                "/lib",
+                "/lib",
+                "--ro-bind-try",
+                "/lib64",
+                "/lib64",
+                "--ro-bind-try",
+                "/bin",
+                "/bin",
+                "--proc",
+                "/proc",
+                "--dev",
+                "/dev",
+                "--tmpfs",
+                "/tmp",
+                "--clearenv",
+                "--",
+                true_bin,
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .ok()?;
+        status.success().then_some(path)
+    }
+
+    fn find_in_path(name: &str) -> Option<PathBuf> {
+        let path_var = std::env::var_os("PATH")?;
+        for dir in std::env::split_paths(&path_var) {
+            let candidate = dir.join(name);
+            if let Ok(meta) = std::fs::metadata(&candidate) {
+                if crate::fs::is_executable(&candidate, &meta) {
+                    return Some(candidate);
+                }
+            }
+        }
+        None
+    }
+
+    pub(super) fn process_rss_bytes(pid: u32) -> Option<u64> {
+        let text = std::fs::read_to_string(format!("/proc/{pid}/statm")).ok()?;
+        // SAFETY: sysconf(_SC_PAGESIZE) has no preconditions.
+        let raw_page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+        let page_size = u64::try_from(raw_page).ok().filter(|&p| p > 0).unwrap_or(4096);
+        parse_statm_rss_bytes(&text, page_size)
+    }
+}
+
+#[cfg(windows)]
+mod sys {
+    use super::HostSandboxSpec;
+    use std::io;
+    use std::os::windows::io::AsRawHandle;
+    use std::os::windows::process::CommandExt;
+    use std::process::{Child, Command};
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
+    };
+    use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    use windows_sys::Win32::System::Threading::{OpenProcess, CREATE_NO_WINDOW, PROCESS_QUERY_LIMITED_INFORMATION};
+
+    #[derive(Debug)]
+    pub(super) struct JobHandle(HANDLE);
+
+    // SAFETY: a Win32 job handle may be moved across threads and closed from any thread.
+    unsafe impl Send for JobHandle {}
+
+    impl Drop for JobHandle {
+        fn drop(&mut self) {
+            // SAFETY: the handle is owned by this guard and closed once.
+            unsafe { CloseHandle(self.0) };
+        }
+    }
+
+    pub(super) fn build_isolated_command(spec: &HostSandboxSpec) -> io::Result<Command> {
+        let mut cmd = Command::new(&spec.binary);
+        cmd.args(&spec.args);
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        Ok(cmd)
+    }
+
+    pub(super) fn attach_job_object(child: &Child, memory_limit_bytes: Option<u64>) -> io::Result<JobHandle> {
+        // SAFETY: anonymous job object with default security descriptor; null indicates failure.
+        let raw = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+        if raw.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        let guard = JobHandle(raw);
+
+        // SAFETY: zeroed is a valid initial state for this plain Win32 C struct.
+        let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        if let Some(limit) = memory_limit_bytes.filter(|&b| b > 0) {
+            info.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+            info.ProcessMemoryLimit = usize::try_from(limit).unwrap_or(usize::MAX);
+        }
+
+        // SAFETY: `guard.0` is an open job handle and `info` matches `JobObjectExtendedLimitInformation`.
+        let ok = unsafe {
+            SetInformationJobObject(
+                guard.0,
+                JobObjectExtendedLimitInformation,
+                (&info as *const JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(),
+                std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            )
+        };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+
+        // SAFETY: both handles are open; `child`'s raw handle stays valid for the call.
+        if unsafe { AssignProcessToJobObject(guard.0, child.as_raw_handle() as HANDLE) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(guard)
+    }
+
+    pub(super) fn process_rss_bytes(pid: u32) -> Option<u64> {
+        // SAFETY: OpenProcess has no preconditions; null indicates failure.
+        let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if handle.is_null() {
+            return None;
+        }
+        let mut counters = PROCESS_MEMORY_COUNTERS { cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32, ..Default::default() };
+        // SAFETY: `handle` is open and `counters` is sized via `cb`.
+        let ok = unsafe { K32GetProcessMemoryInfo(handle, &mut counters, counters.cb) };
+        // SAFETY: closed once.
+        unsafe { CloseHandle(handle) };
+        (ok != 0).then_some(counters.WorkingSetSize as u64)
+    }
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+mod sys {
+    use super::HostSandboxSpec;
+    use std::io;
+    use std::process::{Child, Command};
+
+    #[derive(Debug)]
+    pub(super) struct JobHandle;
+
+    pub(super) fn attach_job_object(_child: &Child, _memory_limit_bytes: Option<u64>) -> io::Result<JobHandle> {
+        Ok(JobHandle)
+    }
+
+    pub(super) fn build_isolated_command(spec: &HostSandboxSpec) -> io::Result<Command> {
+        log::warn!("sandbox: OS process isolation is unavailable on this platform; launching {} directly", spec.binary.display());
+        let mut cmd = Command::new(&spec.binary);
+        cmd.args(&spec.args);
+        cmd.env_clear();
+        Ok(cmd)
+    }
+
+    pub(super) fn process_rss_bytes(_pid: u32) -> Option<u64> {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spec(binary: &str, args: &[&str]) -> HostSandboxSpec {
+        HostSandboxSpec {
+            binary: PathBuf::from(binary),
+            args: args.iter().map(|s| s.to_string()).collect(),
+            memory_limit_bytes: Some(256 * 1024 * 1024),
+        }
+    }
+
+    #[test]
+    fn empty_binary_is_rejected() {
+        let err = build_isolated_command(&spec("", &[])).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn flatpak_and_bwrap_commands_carry_expected_isolation_flags() {
+        let s = spec("/opt/heronite/heronite-ext-host", &["--stdio"]);
+
+        let fp = sys::flatpak_spawn_command(&s);
+        assert_eq!(fp.get_program(), "flatpak-spawn");
+        let fp_args: Vec<&str> = fp.get_args().map(|a| a.to_str().unwrap()).collect();
+        assert_eq!(fp_args, ["--sandbox", "--no-network", "--die-with-parent", "/opt/heronite/heronite-ext-host", "--stdio"]);
+
+        let bw = sys::bwrap_command(std::path::Path::new("/usr/bin/bwrap"), &s);
+        assert_eq!(bw.get_program(), "/usr/bin/bwrap");
+        let bw_args: Vec<&str> = bw.get_args().map(|a| a.to_str().unwrap()).collect();
+        assert_eq!(
+            bw_args,
+            [
+                "--unshare-all",
+                "--die-with-parent",
+                "--ro-bind",
+                "/usr",
+                "/usr",
+                "--ro-bind-try",
+                "/lib",
+                "/lib",
+                "--ro-bind-try",
+                "/lib64",
+                "/lib64",
+                "--ro-bind-try",
+                "/bin",
+                "/bin",
+                "--ro-bind",
+                "/opt/heronite",
+                "/opt/heronite",
+                "--proc",
+                "/proc",
+                "--dev",
+                "/dev",
+                "--tmpfs",
+                "/tmp",
+                "--clearenv",
+                "--",
+                "/opt/heronite/heronite-ext-host",
+                "--stdio",
+            ]
+        );
+
+        let direct = sys::direct_command(&s);
+        assert_eq!(direct.get_program(), "/opt/heronite/heronite-ext-host");
+        let direct_args: Vec<&str> = direct.get_args().map(|a| a.to_str().unwrap()).collect();
+        assert_eq!(direct_args, ["--stdio"]);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn statm_parsing_converts_resident_pages_to_bytes() {
+        assert_eq!(parse_statm_rss_bytes("12345 1000 500 10 0 800 0\n", 4096), Some(4_096_000));
+        assert_eq!(parse_statm_rss_bytes("invalid", 4096), None);
+        assert_eq!(parse_statm_rss_bytes("", 4096), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn build_isolated_command_runs_true_cleanly() {
+        let true_bin = ["/usr/bin/true", "/bin/true"].into_iter().find(|p| std::path::Path::new(p).is_file()).unwrap();
+        let mut cmd = build_isolated_command(&spec(true_bin, &[])).unwrap();
+        let status = cmd.status().unwrap();
+        assert!(status.success(), "isolated command failed: {status}");
+    }
+
+    #[test]
+    fn process_rss_bytes_reports_current_process_and_rejects_zero() {
+        assert_eq!(process_rss_bytes(0), None);
+        #[cfg(any(target_os = "linux", windows))]
+        {
+            let rss = process_rss_bytes(std::process::id()).expect("current process RSS");
+            assert!(rss > 0, "expected positive RSS, got {rss}");
+        }
+    }
+}

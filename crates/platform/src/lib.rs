@@ -50,6 +50,7 @@ pub mod fs;
 pub mod net;
 pub mod packages;
 pub mod process;
+pub mod sandbox;
 pub mod scoop;
 pub mod secret;
 pub mod shell;

@@ -1,11 +1,21 @@
-//! Data only this Windows user can read back: DPAPI (`CryptProtectData`,
-//! bound to the user's logon credentials). Other systems have no such store
-//! here: protecting fails, so nothing secret is written in the clear.
+//! Protected storage for user secrets (tokens, cookies, extension credentials).
+//!
+//! * [`protect`] / [`unprotect`]: DPAPI (`CryptProtectData`, bound to the
+//!   Windows user's logon credentials). Unsupported on other systems, so
+//!   nothing secret is ever written in the clear.
+//! * [`store_secret`] / [`load_secret`] / [`delete_secret`]: keyed secret
+//!   storage across platforms. On Linux this talks to the desktop keyring
+//!   (`oo7`, using the Secret Service D-Bus API or the Flatpak Secret portal);
+//!   on Windows it seals each entry with DPAPI via [`SealedFileStore`].
 
-use std::io;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
-/// Purpose text mixed into the protection, so a blob made for something
-/// else does not open here.
+use sha2::{Digest, Sha256};
+
+/// Purpose text mixed into DPAPI protection, so a blob made for something else
+/// does not open here.
 #[cfg(windows)]
 const ENTROPY: &[u8] = b"Heronite secret v1";
 
@@ -86,10 +96,287 @@ pub fn unprotect(data: &[u8]) -> io::Result<Vec<u8>> {
     imp::unprotect(data)
 }
 
-#[cfg(all(test, windows))]
+fn validate_key(service: &str, key: &str) -> io::Result<()> {
+    if service.is_empty() || key.is_empty() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "secret service and key must not be empty"));
+    }
+    Ok(())
+}
+
+/// Keyed secret store backed by private files sealed with [`protect`] /
+/// [`unprotect`] (DPAPI on Windows). Each `(service, key)` maps to a
+/// collision-free hashed filename written atomically with owner-only
+/// permissions.
+#[derive(Debug, Clone)]
+pub struct SealedFileStore {
+    dir: PathBuf,
+}
+
+impl SealedFileStore {
+    pub fn new(dir: PathBuf) -> Self {
+        Self { dir }
+    }
+
+    /// Default per-user directory (`<heronite data>/secrets`).
+    pub fn default_store() -> io::Result<Self> {
+        let dir = crate::dirs::data("heronite")
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "could not locate Heronite data directory"))?
+            .join("secrets");
+        Ok(Self { dir })
+    }
+
+    /// Stores `value` sealed under `(service, key)`, replacing any prior entry.
+    pub fn store(&self, service: &str, key: &str, value: &[u8]) -> io::Result<()> {
+        self.store_with(service, key, value, protect)
+    }
+
+    /// Loads and unseals `(service, key)`, returning `Ok(None)` when absent.
+    pub fn load(&self, service: &str, key: &str) -> io::Result<Option<Vec<u8>>> {
+        self.load_with(service, key, unprotect)
+    }
+
+    /// Removes `(service, key)`. Succeeds if already absent.
+    pub fn delete(&self, service: &str, key: &str) -> io::Result<()> {
+        validate_key(service, key)?;
+        let path = self.entry_path(service, key);
+        match std::fs::remove_file(&path) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+
+    fn store_with(&self, service: &str, key: &str, value: &[u8], seal: impl FnOnce(&[u8]) -> io::Result<Vec<u8>>) -> io::Result<()> {
+        validate_key(service, key)?;
+        let sealed = seal(value)?;
+        std::fs::create_dir_all(&self.dir)?;
+        let _ = crate::fs::make_private(&self.dir);
+        let target = self.entry_path(service, key);
+        write_private_atomic(&target, &sealed)
+    }
+
+    fn load_with(&self, service: &str, key: &str, unseal: impl FnOnce(&[u8]) -> io::Result<Vec<u8>>) -> io::Result<Option<Vec<u8>>> {
+        validate_key(service, key)?;
+        let path = self.entry_path(service, key);
+        let sealed = match std::fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        unseal(&sealed).map(Some)
+    }
+
+    fn entry_path(&self, service: &str, key: &str) -> PathBuf {
+        self.dir.join(format!("{}.bin", secret_digest(service, key)))
+    }
+}
+
+/// Collision-free hex digest of `(service, key)` (length-prefixed so
+/// `("ab", "c")` and `("a", "bc")` never collide).
+fn secret_digest(service: &str, key: &str) -> String {
+    let mut h = Sha256::new();
+    h.update((service.len() as u64).to_le_bytes());
+    h.update(service.as_bytes());
+    h.update((key.len() as u64).to_le_bytes());
+    h.update(key.as_bytes());
+    let digest = h.finalize();
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(digest.len() * 2);
+    for b in digest {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    out
+}
+
+fn write_private_atomic(target: &Path, bytes: &[u8]) -> io::Result<()> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let dir = target.parent().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "secret path has no parent directory"))?;
+    let tmp = dir.join(format!(".tmp-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    let res = (|| -> io::Result<()> {
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut file = opts.open(&tmp)?;
+        file.write_all(bytes)?;
+        file.flush()?;
+        drop(file);
+        crate::fs::make_private(&tmp)?;
+        crate::fs::rename_replacing(&tmp, target)
+    })();
+    if res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    res
+}
+
+#[cfg(target_os = "linux")]
+mod keyring_imp {
+    use super::validate_key;
+    use std::io;
+
+    fn attrs<'a>(service: &'a str, key: &'a str) -> [(&'static str, &'a str); 3] {
+        [("application", "heronite"), ("service", service), ("key", key)]
+    }
+
+    fn map_err(e: oo7::Error) -> io::Error {
+        io::Error::other(e.to_string())
+    }
+
+    pub fn store_secret(service: &str, key: &str, value: &[u8]) -> io::Result<()> {
+        validate_key(service, key)?;
+        let label = format!("{service}: {key}");
+        let attributes = attrs(service, key);
+        pollster::block_on(async {
+            let keyring = oo7::Keyring::new().await.map_err(map_err)?;
+            if keyring.is_locked().await.map_err(map_err)? {
+                keyring.unlock().await.map_err(map_err)?;
+            }
+            keyring.create_item(&label, &attributes, oo7::Secret::blob(value), true).await.map_err(map_err)
+        })
+    }
+
+    pub fn load_secret(service: &str, key: &str) -> io::Result<Option<Vec<u8>>> {
+        validate_key(service, key)?;
+        let attributes = attrs(service, key);
+        pollster::block_on(async {
+            let keyring = oo7::Keyring::new().await.map_err(map_err)?;
+            if keyring.is_locked().await.map_err(map_err)? {
+                keyring.unlock().await.map_err(map_err)?;
+            }
+            let items = keyring.search_items(&attributes).await.map_err(map_err)?;
+            let Some(item) = items.into_iter().next() else {
+                return Ok(None);
+            };
+            if item.is_locked().await.map_err(map_err)? {
+                item.unlock().await.map_err(map_err)?;
+            }
+            let secret = item.secret().await.map_err(map_err)?;
+            Ok(Some(secret.as_bytes().to_vec()))
+        })
+    }
+
+    pub fn delete_secret(service: &str, key: &str) -> io::Result<()> {
+        validate_key(service, key)?;
+        let attributes = attrs(service, key);
+        pollster::block_on(async {
+            let keyring = oo7::Keyring::new().await.map_err(map_err)?;
+            if keyring.is_locked().await.map_err(map_err)? {
+                keyring.unlock().await.map_err(map_err)?;
+            }
+            keyring.delete(&attributes).await.map_err(map_err)
+        })
+    }
+}
+
+#[cfg(windows)]
+mod keyring_imp {
+    use super::SealedFileStore;
+    use std::io;
+
+    pub fn store_secret(service: &str, key: &str, value: &[u8]) -> io::Result<()> {
+        SealedFileStore::default_store()?.store(service, key, value)
+    }
+
+    pub fn load_secret(service: &str, key: &str) -> io::Result<Option<Vec<u8>>> {
+        SealedFileStore::default_store()?.load(service, key)
+    }
+
+    pub fn delete_secret(service: &str, key: &str) -> io::Result<()> {
+        SealedFileStore::default_store()?.delete(service, key)
+    }
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+mod keyring_imp {
+    use super::validate_key;
+    use std::io;
+
+    pub fn store_secret(service: &str, key: &str, _value: &[u8]) -> io::Result<()> {
+        validate_key(service, key)?;
+        Err(io::Error::new(io::ErrorKind::Unsupported, "no secret store on this system"))
+    }
+
+    pub fn load_secret(service: &str, key: &str) -> io::Result<Option<Vec<u8>>> {
+        validate_key(service, key)?;
+        Err(io::Error::new(io::ErrorKind::Unsupported, "no secret store on this system"))
+    }
+
+    pub fn delete_secret(service: &str, key: &str) -> io::Result<()> {
+        validate_key(service, key)?;
+        Err(io::Error::new(io::ErrorKind::Unsupported, "no secret store on this system"))
+    }
+}
+
+/// Stores `value` under `(service, key)` in the OS secret store, replacing any
+/// existing secret for that pair.
+pub fn store_secret(service: &str, key: &str, value: &[u8]) -> io::Result<()> {
+    keyring_imp::store_secret(service, key, value)
+}
+
+/// Loads the secret stored under `(service, key)`, or `Ok(None)` when absent.
+pub fn load_secret(service: &str, key: &str) -> io::Result<Option<Vec<u8>>> {
+    keyring_imp::load_secret(service, key)
+}
+
+/// Deletes the secret stored under `(service, key)`. Succeeds if absent.
+pub fn delete_secret(service: &str, key: &str) -> io::Result<()> {
+    keyring_imp::delete_secret(service, key)
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
+    #[test]
+    fn empty_service_or_key_is_rejected() {
+        assert_eq!(validate_key("", "k").unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(validate_key("svc", "").unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(store_secret("", "k", b"x").unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(load_secret("svc", "").unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(delete_secret("", "k").unwrap_err().kind(), io::ErrorKind::InvalidInput);
+    }
+
+    #[test]
+    fn digest_avoids_boundary_collisions_and_path_traversal() {
+        assert_ne!(secret_digest("ab", "c"), secret_digest("a", "bc"));
+        let d = secret_digest("../etc/passwd", "a/b\\c");
+        assert_eq!(d.len(), 64);
+        assert!(d.chars().all(|c| c.is_ascii_hexdigit()));
+    }
+
+    #[test]
+    fn sealed_file_store_round_trips_overwrites_and_deletes() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SealedFileStore::new(dir.path().join("secrets"));
+        let xor_seal = |b: &[u8]| Ok(b.iter().map(|x| x ^ 0x5A).collect::<Vec<u8>>());
+
+        assert_eq!(store.load_with("ext.demo", "token", xor_seal).unwrap(), None);
+        store.store_with("ext.demo", "token", b"secret-1", xor_seal).unwrap();
+        let path = store.entry_path("ext.demo", "token");
+        let raw = std::fs::read(&path).unwrap();
+        assert_ne!(raw, b"secret-1", "must not write plaintext");
+        #[cfg(unix)]
+        {
+            let mode = crate::fs::mode(&std::fs::metadata(&path).unwrap()).unwrap();
+            assert_eq!(mode, 0o600, "secret file must be owner-only");
+        }
+        assert_eq!(store.load_with("ext.demo", "token", xor_seal).unwrap().as_deref(), Some(b"secret-1".as_slice()));
+
+        store.store_with("ext.demo", "token", b"secret-2", xor_seal).unwrap();
+        assert_eq!(store.load_with("ext.demo", "token", xor_seal).unwrap().as_deref(), Some(b"secret-2".as_slice()));
+
+        store.delete("ext.demo", "token").unwrap();
+        assert_eq!(store.load_with("ext.demo", "token", xor_seal).unwrap(), None);
+        // Deleting a missing entry succeeds.
+        store.delete("ext.demo", "token").unwrap();
+    }
+
+    #[cfg(windows)]
     #[test]
     fn round_trips_and_refuses_what_it_did_not_seal() {
         let sealed = protect(b"refresh token").unwrap();
