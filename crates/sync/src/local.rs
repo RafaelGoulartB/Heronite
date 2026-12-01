@@ -79,6 +79,30 @@ pub fn storable_group(id: &str, value: &Value) -> bool {
     value.is_null() || SmartGroup::from_value(value).is_some_and(|g| g.id == id)
 }
 
+/// What the extensions keep that syncs (`[[data]] sync = true`), as this PC
+/// has it: keys written `ext:<id>/<key>`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LocalExt {
+    /// Extension-wide keys.
+    pub global: BTreeMap<String, Value>,
+    /// By Collection game key, then key.
+    pub per_game: BTreeMap<String, BTreeMap<String, Value>>,
+}
+
+/// [`read`], with what the extensions keep that syncs (`ext`): the values
+/// go to [`LocalLibrary::ext`] and each game's [`LocalGame::ext_fields`]
+/// (one of a game this PC does not have is left out).
+pub fn read_with_ext(paths: &DataPaths, ext: LocalExt) -> Result<LocalLibrary> {
+    let mut library = read(paths)?;
+    library.ext = ext.global;
+    for (key, fields) in ext.per_game {
+        if let Some(game) = library.games.get_mut(&key) {
+            game.ext_fields = fields;
+        }
+    }
+    Ok(library)
+}
+
 /// Reads the Collection (hidden games too).
 pub fn read(paths: &DataPaths) -> Result<LocalLibrary> {
     let lib = Library::load_with(paths, true)?;
@@ -187,6 +211,17 @@ pub struct Changes {
 }
 
 impl Changes {
+    /// What the other PCs brought for extensions, as plain values for
+    /// `heronite_ext::ExtManager::apply_synced`: extension-wide
+    /// `(ext:<id>/<key>, value)` and per game `(game key, ext:<id>/<key>, value)`.
+    /// [`write`] leaves these to the extensions' own store.
+    #[allow(clippy::type_complexity)]
+    pub fn ext_updates(&self) -> (Vec<(String, Value)>, Vec<(String, String, Value)>) {
+        let global = self.ext.iter().map(|c| (c.key.clone(), c.value.clone())).collect();
+        let per_game = self.ext_game_fields.iter().map(|c| (c.game_key.clone(), c.key.clone(), c.value.clone())).collect();
+        (global, per_game)
+    }
+
     pub fn is_empty(&self) -> bool {
         self.fields.is_empty()
             && self.sessions.is_empty()
@@ -413,6 +448,34 @@ mod tests {
         write(&paths, &Changes { categories: vec![change("RPG", false), change("Souls", true)], ..Default::default() }).unwrap();
         assert_eq!(Categories::load(&paths).of_game("legendary", "a"), ["Souls"]);
     }
+    #[test]
+    fn extension_values_are_read_and_handed_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let ext = LocalExt {
+            global: BTreeMap::from([("ext:aniki/theme".to_owned(), json!("neon"))]),
+            per_game: BTreeMap::from([("nobody".to_owned(), BTreeMap::from([("ext:aniki/rank".to_owned(), json!(1))]))]),
+        };
+        let library = read_with_ext(&paths, ext).unwrap();
+        assert_eq!(library.ext["ext:aniki/theme"], json!("neon"));
+        assert!(library.games.is_empty(), "a game this PC does not have is left out");
+
+        let changes = Changes {
+            ext: vec![ExtChange { key: "ext:aniki/theme".into(), value: json!("calm") }],
+            ext_game_fields: vec![ExtGameFieldChange {
+                game_key: "g".into(),
+                runner: "r".into(),
+                app_name: "a".into(),
+                key: "ext:aniki/rank".into(),
+                value: Value::Null,
+            }],
+            ..Default::default()
+        };
+        let (global, per_game) = changes.ext_updates();
+        assert_eq!(global, [("ext:aniki/theme".to_owned(), json!("calm"))]);
+        assert_eq!(per_game, [("g".to_owned(), "ext:aniki/rank".to_owned(), Value::Null)]);
+    }
+
     use crate::format::Stamp;
     use heronite_data::models::LocalGameMeta;
     use heronite_data::xbox::{played, MINUTES_KEY, SOURCE};

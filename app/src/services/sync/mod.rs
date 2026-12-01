@@ -214,8 +214,17 @@ impl LibrarySync {
         self.running = true;
         cx.notify();
         let (data, app) = (self.data_paths.clone(), self.app_paths.clone());
+        // Extension values marked `sync = true` travel with the rest.
+        let bridge = crate::services::extensions::extensions_started(cx).and_then(|e| e.read(cx).manager().cloned()).map(ExtSync);
         cx.spawn(async move |this, cx| {
-            let result = cx.background_spawn(async move { heronite_sync::run(&data, &app, manual) }).await;
+            let result = cx
+                .background_spawn(async move {
+                    match &bridge {
+                        Some(b) => heronite_sync::run_with_ext(&data, &app, manual, b),
+                        None => heronite_sync::run(&data, &app, manual),
+                    }
+                })
+                .await;
             this.update(cx, |s, cx| {
                 s.running = false;
                 s.changed();
@@ -316,5 +325,23 @@ impl LibrarySync {
             .ok();
         })
         .detach();
+    }
+}
+
+/// The general extensions' `[[data]]` values with `sync = true`, as
+/// `heronite-sync` reads and writes them.
+struct ExtSync(Arc<heronite_ext::ExtManager>);
+
+impl heronite_sync::ExtBridge for ExtSync {
+    fn local(&self) -> heronite_sync::local::LocalExt {
+        let v = self.0.synced_values();
+        heronite_sync::local::LocalExt { global: v.global, per_game: v.per_game }
+    }
+
+    fn apply(&self, global: &[(String, serde_json::Value)], per_game: &[(String, String, serde_json::Value)]) {
+        let taken = self.0.apply_synced(global, per_game);
+        if taken > 0 {
+            log::info!("sync: {taken} extension values taken from the other computers");
+        }
     }
 }

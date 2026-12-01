@@ -112,6 +112,28 @@ pub struct Report {
     pub devices: Vec<SeenDevice>,
 }
 
+/// How the extensions' synced data (`[[data]] sync = true`) meets a sync: this
+/// crate knows nothing of extensions, so the app gives it one. See
+/// [`run_with_ext`].
+pub trait ExtBridge {
+    /// What the extensions have now, as `ext:<id>/<key>` keys.
+    fn local(&self) -> local::LocalExt;
+    /// What the other PCs brought for extensions: extension-wide
+    /// `(ext:<id>/<key>, value)` and per game `(game key, ext:<id>/<key>,
+    /// value)`, `null` meaning deleted ([`local::Changes::ext_updates`]).
+    fn apply(&self, global: &[(String, serde_json::Value)], per_game: &[(String, String, serde_json::Value)]);
+}
+
+/// No extension data: what [`run`] syncs with.
+struct NoExt;
+
+impl ExtBridge for NoExt {
+    fn local(&self) -> local::LocalExt {
+        local::LocalExt::default()
+    }
+    fn apply(&self, _: &[(String, serde_json::Value)], _: &[(String, String, serde_json::Value)]) {}
+}
+
 /// One sync at a time per process.
 static BUSY: Mutex<()> = Mutex::new(());
 
@@ -119,8 +141,15 @@ static BUSY: Mutex<()> = Mutex::new(());
 /// Collection and publishes this PC's file. The result (or the error) is
 /// kept in `sync.json` for Settings → Sync.
 pub fn run(data: &DataPaths, app: &AppPaths, manual: bool) -> Result<Report, SyncError> {
+    run_with_ext(data, app, manual, &NoExt)
+}
+
+/// [`run`], also syncing what the extensions keep under `sync = true`
+/// `[[data]]` keys: `ext.local()` is what this PC has, and what the other PCs
+/// brought is handed to `ext.apply(..)` after the Collection is written.
+pub fn run_with_ext(data: &DataPaths, app: &AppPaths, manual: bool, ext: &dyn ExtBridge) -> Result<Report, SyncError> {
     let Ok(_guard) = BUSY.try_lock() else { return Err(SyncError::Busy) };
-    let result = run_locked(data, app, manual);
+    let result = run_locked(data, app, manual, ext);
     let now = now();
     let saved = prefs::update(app, |p| match &result {
         Ok(report) => {
@@ -140,7 +169,7 @@ pub fn run(data: &DataPaths, app: &AppPaths, manual: bool) -> Result<Report, Syn
     result
 }
 
-fn run_locked(data: &DataPaths, app: &AppPaths, manual: bool) -> Result<Report, SyncError> {
+fn run_locked(data: &DataPaths, app: &AppPaths, manual: bool, ext: &dyn ExtBridge) -> Result<Report, SyncError> {
     let data_error = |e: anyhow::Error| SyncError::Data(format!("{e:#}"));
     let prefs = prefs::load(app).map_err(data_error)?;
     if !prefs.library.allows(manual) || !prefs.ready() {
@@ -148,7 +177,7 @@ fn run_locked(data: &DataPaths, app: &AppPaths, manual: bool) -> Result<Report, 
     }
     let place = transport::place(data, app, &prefs)?;
     let remotes = place.pull(app)?;
-    let local = local::read(data).map_err(data_error)?;
+    let local = local::read_with_ext(data, ext.local()).map_err(data_error)?;
     let ledger = ledger::load(data).unwrap_or_else(|e| {
         log::warn!("sync: the ledger could not be read, starting over: {e:#}");
         Default::default()
@@ -163,6 +192,10 @@ fn run_locked(data: &DataPaths, app: &AppPaths, manual: bool) -> Result<Report, 
     if !outcome.changes.is_empty() {
         keep_copies(data);
         local::write(data, &outcome.changes).map_err(data_error)?;
+        let (global, per_game) = outcome.changes.ext_updates();
+        if !global.is_empty() || !per_game.is_empty() {
+            ext.apply(&global, &per_game);
+        }
     }
     ledger::save(data, &outcome.ledger).map_err(data_error)?;
     place.push(app, &outcome.own)?;
