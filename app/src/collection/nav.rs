@@ -527,9 +527,11 @@ impl CollectionView {
                         nav_row("nav-console".into(), Icon::Tv, tr!("Console mode"), Trailing::None, false)
                             .on_click(cx.listener(|this, _, window, cx| this.set_console(true, window, cx))),
                     )
-                    // Add-ons: one row with everything that extends the app in its flyout.
+                    // Add-ons (managing what extends the app, in its flyout),
+                    // then what the extensions add to the menu.
                     .child(menu_separator())
-                    .child(this.nav_addons_row(themes_trailing, extensions_trailing, sidebar_rows, cx))
+                    .child(this.nav_addons_row(themes_trailing, extensions_trailing, cx))
+                    .children(sidebar_rows)
                     .child(menu_separator())
                     .child(
                         nav_row(
@@ -553,17 +555,11 @@ impl CollectionView {
         )
     }
 
-    /// "Add-ons", with its flyout: the extensions, desktop themes, console
-    /// themes and metadata sources, then what the extensions add to the
-    /// menu. It opens when the pointer is on the row and stays while it is
-    /// on the row or the flyout (which keeps the ☰ menu open too).
-    fn nav_addons_row(
-        &self,
-        themes_trailing: Trailing,
-        extensions_trailing: Trailing,
-        ext_rows: Vec<AnyElement>,
-        cx: &mut Context<Self>,
-    ) -> Div {
+    /// "Add-ons", with its flyout: where the extensions, desktop themes,
+    /// console themes and metadata sources are managed. It opens when the
+    /// pointer is on the row and stays while it is on the row or the flyout
+    /// (which keeps the ☰ menu open too).
+    fn nav_addons_row(&self, themes_trailing: Trailing, extensions_trailing: Trailing, cx: &mut Context<Self>) -> Div {
         let open = self.nav_addons != 0;
         let active = match &extensions_trailing {
             Trailing::Meta(text, live) => Trailing::MetaWith(
@@ -582,7 +578,7 @@ impl CollectionView {
         if !open {
             return wrap;
         }
-        let mut fly = glass::glass_panel(theme::R_POPOVER)
+        let fly = glass::glass_panel(theme::R_POPOVER)
             .id("nav-addons-flyout")
             .w(px(280.))
             .p(px(6.))
@@ -618,9 +614,6 @@ impl CollectionView {
                     this.open_sources(crate::dialogs::extensions::SourcesRequest::Gallery { pick: None }, window, cx);
                 }),
             ));
-        if !ext_rows.is_empty() {
-            fly = fly.child(menu_separator()).children(ext_rows);
-        }
         wrap = wrap.child(super::context_menu::place_flyout(div().absolute().top(px(-6.)).occlude().child(fly), false));
         wrap
     }
