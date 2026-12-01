@@ -246,7 +246,7 @@ impl Render for ExtensionsManagerDialog {
                     )
                 };
 
-                // The note under the tabs takes its room from the list, so the
+                // The note at the foot takes its room from the list, so the
                 // dialog is as tall as the other add-on dialogs.
                 let body_h = crate::ui::dialog::addons_list_height(vh) - STABILITY_NOTE_H;
                 let (header_actions, content, footer): (Div, AnyElement, Div) = match tab {
@@ -268,7 +268,7 @@ impl Render for ExtensionsManagerDialog {
                         EXTENSIONS_GUIDE,
                         tr!("An extension is a folder with an extension.toml and a script. heronite-rs ext new makes one to start from; the guide shows the rest."),
                     ));
-                let area = div().flex().flex_col().gap(px(12.)).child(stability_note()).child(content);
+                let area = div().flex().flex_col().gap(px(10.)).child(content).child(stability_note());
                 let body = div().flex().flex_col().gap(px(14.)).child(top).child(crate::ui::dialog::addons_tab_area(vh, area));
                 dialog(
                     DialogProps {
@@ -357,32 +357,26 @@ impl Render for ExtensionsManagerDialog {
     }
 }
 
-/// What [`stability_note`] and its gap take above a tab's list.
-const STABILITY_NOTE_H: f32 = 64.;
+/// What [`stability_note`] and its gap take under a tab's list.
+const STABILITY_NOTE_H: f32 = 26.;
 
 /// The guide to making an extension, in the repository's docs.
 const EXTENSIONS_GUIDE: &str = "https://github.com/RafaelGoulartB/Heronite/blob/main/docs/extension/extensions.md";
 
-/// The one reminder of what extensions are, under the tabs: who makes them,
-/// that they run apart, and that a faulty one can still make Heronite
-/// unstable (and where to turn it off). In the warning colour, once.
+/// The one reminder of what extensions are, at the foot of the tab (and of
+/// the install confirmation): a quiet line, the warning colour only on its
+/// small icon.
 pub(crate) fn stability_note() -> Div {
     use crate::icons::Icon;
     use crate::theme;
     use crate::ui::icon;
-    let tint = theme::readable(theme::warning());
     div()
         .flex()
+        .flex_none()
         .items_center()
-        .gap(px(8.))
-        .px(px(12.))
-        .py(px(8.))
-        .rounded(px(10.))
-        .bg(Hsla { a: 0.07, ..theme::warning().into() })
-        .border_1()
-        .border_color(Hsla { a: 0.25, ..theme::warning().into() })
-        .child(icon(Icon::Warning, px(15.), tint))
-        .child(div().flex_1().min_w_0().text_size(px(12.5)).line_height(px(17.)).text_color(theme::text_primary()).child(tr!(
-            "Extensions are made by their authors, not by Heronite. They run apart from your files and accounts, but one can still make Heronite unstable: if something misbehaves, turn it off in Extensions."
+        .gap(px(6.))
+        .child(icon(Icon::Warning, px(13.), theme::readable(theme::warning())))
+        .child(div().flex_1().min_w_0().text_size(px(12.)).line_height(px(16.)).text_color(theme::text_dim()).child(tr!(
+            "Extensions are made by their authors, not by Heronite. A faulty one can make Heronite unstable; if something misbehaves, turn it off in Extensions."
         )))
 }
