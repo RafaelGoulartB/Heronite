@@ -60,11 +60,24 @@ app (bin heronite-rs) ── GPUI UI, desktop integration
  │                      the review of unsure matches, artwork, the
  │                      stores' trailers and screenshots
  │                      (`store_media`: list, HLS, kept starts)      → data, images
+ ├─ heronite-ext-runtime shared QuickJS (`rquickjs`) sandbox: one-shot
+ │                      and persistent event-loop modes, HTML/XML
+ │                      parsers, in-memory package module loader,
+ │                      RPC protocol (`proto`)                       → package
+ ├─ heronite-ext        general & store extensions: `extension.toml`,
+ │                      Settings Schema v2, permissions & update diff,
+ │                      grants, revocation, out-of-process supervisor
+ │                      (`bwrap`/Flatpak/JobObject + SIGKILL watchdog),
+ │                      HTTP public/local (`pin-first-use`), confined
+ │                      handles + Trash, KV SQLite + Undo, HUI AST,
+ │                      `ExtDataStore` (`Arc<ExtSnapshot>`), EventBus
+ │                      & `LibraryHost`                              → data, platform, package, images, ext-runtime
  ├─ heronite-metadata-ext metadata sources as extensions: manifest,
  │                      package (folder / zip), installed ones, the
- │                      QuickJS sandbox that runs their scripts      → data, metadata, images, package
+ │                      QuickJS sandbox that runs their scripts      → data, metadata, images, package, ext-runtime
  ├─ heronite-package    shared extension/theme packaging: ids, safe
- │                      zip extraction, atomic store, list index     → data
+ │                      zip extraction, atomic store, list index,
+ │                      URL/host rules (`net`) & revocation          → data
  ├─ heronite-themes     desktop community themes: theme.toml, XML
  │                      layouts (shell/focus/card/drawer), assets,
  │                      WCAG contrast guard, lists & crash guard;
@@ -97,8 +110,11 @@ app (bin heronite-rs) ── GPUI UI, desktop integration
  │                      Moonlight; only entries marked as Heronite's  → data, platform
  └─ heronite-update     app updates: release check, signed download,
                         AppImage swap / package install, relaunch   → data
+heronite-ext-host (bin) isolated stdio QuickJS host (one per active
+                        general extension; no GPUI, no net, no fs)   → ext-runtime
 epic-login (bin)        WebKit window for the Epic, GOG (`--store gog`), Amazon
-                        (`--store amazon --url ..`), Xbox and EA (`--store ea`) logins
+                        (`--store amazon --url ..`), Xbox, EA (`--store ea`)
+                        and isolated extension (`--store ext`) logins
                         (keeps a web engine out of the app)
 ```
 
