@@ -965,12 +965,7 @@ fn the_library_exporter_writes_the_library() {
     let msg = |state: &Value, msg: Value| json!({ "surface": "export", "phase": "update", "state": state, "msg": msg });
     let v = r
         .manager
-        .invoke(
-            "library-exporter",
-            "onSurface",
-            msg(&state, json!({ "action": "format", "name": "format", "value": "json" })),
-            opts,
-        )
+        .invoke("library-exporter", "onSurface", msg(&state, json!({ "action": "format", "name": "format", "value": "json" })), opts)
         .unwrap();
     assert_eq!(v["state"]["format"], "json");
     let out = r.dir.path().join("library.csv");
