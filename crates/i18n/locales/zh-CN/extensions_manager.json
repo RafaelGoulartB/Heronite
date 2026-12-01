@@ -46,7 +46,7 @@
   "Extensions": "扩展",
   "Extensions add new tools, integrations, widgets, and library automations while running in a strict sandbox.": "扩展在严格沙盒中运行，可为你的游戏库添加新工具、集成、小组件和自动化功能。",
   "Extensions are disabled for this session.": "当前会话已禁用扩展。",
-  "Extensions are made by their authors, not by Heronite. A faulty one can make Heronite unstable; if something misbehaves, turn it off in Extensions.": "扩展由其作者制作，而非 Heronite。有问题的扩展可能让 Heronite 不稳定；如果出现异常，请在“扩展”中将其关闭。",
+  "Extensions are made by their authors, not by Heronite; a faulty one can make it unstable.": "扩展由其作者制作，而非 Heronite；有问题的扩展可能让它不稳定。",
   "Fix the highlighted fields before saving.": "保存前请修正高亮字段。",
   "For: {purposes}": "用途：{purposes}",
   "Game menu": "游戏菜单",

@@ -246,30 +246,24 @@ impl Render for ExtensionsManagerDialog {
                     )
                 };
 
-                // The note at the foot takes its room from the list, so the
-                // dialog is as tall as the other add-on dialogs.
-                let body_h = crate::ui::dialog::addons_list_height(vh) - STABILITY_NOTE_H;
-                let (header_actions, content, footer): (Div, AnyElement, Div) = match tab {
-                    ExtensionsModalTab::Installed => (
-                        self.render_installed_header_actions(cx),
-                        self.render_installed(body_h, cx).into_any_element(),
-                        self.render_installed_footer(cx),
-                    ),
-                    ExtensionsModalTab::Browse => (div(), self.render_browse(body_h, cx).into_any_element(), self.render_browse_footer(cx)),
+                let body_h = crate::ui::dialog::addons_list_height(vh);
+                let (content, footer): (AnyElement, Div) = match tab {
+                    ExtensionsModalTab::Installed => {
+                        (self.render_installed(body_h, cx).into_any_element(), self.render_installed_footer(cx))
+                    }
+                    ExtensionsModalTab::Browse => (self.render_browse(body_h, cx).into_any_element(), self.render_browse_footer(cx)),
                 };
 
                 let top = crate::ui::dialog::addons_top_row()
                     .child(switcher)
                     .child(div().flex_1())
-                    .child(header_actions)
                     .child(crate::ui::dialog::make_your_own(
                         "ext-make-your-own",
                         tr!("Make your own extension"),
                         EXTENSIONS_GUIDE,
                         tr!("An extension is a folder with an extension.toml and a script. heronite-rs ext new makes one to start from; the guide shows the rest."),
                     ));
-                let area = div().flex().flex_col().gap(px(10.)).child(content).child(stability_note());
-                let body = div().flex().flex_col().gap(px(14.)).child(top).child(crate::ui::dialog::addons_tab_area(vh, area));
+                let body = div().flex().flex_col().gap(px(14.)).child(top).child(crate::ui::dialog::addons_tab_area(vh, content));
                 dialog(
                     DialogProps {
                         id: "extensions-manager".into(),
@@ -357,26 +351,23 @@ impl Render for ExtensionsManagerDialog {
     }
 }
 
-/// What [`stability_note`] and its gap take under a tab's list.
-const STABILITY_NOTE_H: f32 = 26.;
-
 /// The guide to making an extension, in the repository's docs.
 const EXTENSIONS_GUIDE: &str = "https://github.com/RafaelGoulartB/Heronite/blob/main/docs/extension/extensions.md";
 
-/// The one reminder of what extensions are, at the foot of the tab (and of
-/// the install confirmation): a quiet line, the warning colour only on its
-/// small icon.
+/// The one reminder of what extensions are, in the dialog's footer beside
+/// its buttons (and in the install confirmation): a quiet line that wraps
+/// when the footer is narrow, the warning colour only on its small icon.
 pub(crate) fn stability_note() -> Div {
     use crate::icons::Icon;
     use crate::theme;
     use crate::ui::icon;
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(px(6.))
-        .child(icon(Icon::Warning, px(13.), theme::readable(theme::warning())))
-        .child(div().flex_1().min_w_0().text_size(px(12.)).line_height(px(16.)).text_color(theme::text_dim()).child(tr!(
-            "Extensions are made by their authors, not by Heronite. A faulty one can make Heronite unstable; if something misbehaves, turn it off in Extensions."
-        )))
+    div().flex().flex_1().min_w_0().items_center().gap(px(6.)).child(icon(Icon::Warning, px(13.), theme::readable(theme::warning()))).child(
+        div()
+            .flex_1()
+            .min_w_0()
+            .text_size(px(12.))
+            .line_height(px(16.))
+            .text_color(theme::text_dim())
+            .child(tr!("Extensions are made by their authors, not by Heronite; a faulty one can make it unstable.")),
+    )
 }

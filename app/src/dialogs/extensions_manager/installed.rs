@@ -19,32 +19,6 @@ use crate::ui::fields::meta_text;
 use crate::ui::icon;
 
 impl ExtensionsManagerDialog {
-    pub(super) fn render_installed_header_actions(&self, cx: &mut Context<Self>) -> Div {
-        div()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .child(icon_button_sm(
-                "ext-inst-from-file",
-                ButtonKind::Glass,
-                Icon::FolderOpen,
-                tr!("Install from file\u{2026}"),
-                true,
-                cx.listener(|this, _, window, cx| this.pick_file(ExtensionsModalTab::Installed, window, cx)),
-            ))
-            .child(icon_button_sm(
-                "ext-inst-lists",
-                ButtonKind::Ghost,
-                Icon::Link,
-                tr!("Lists\u{2026}"),
-                true,
-                cx.listener(|this, _, _, cx| {
-                    this.face = Face::Lists { return_to: ExtensionsModalTab::Installed };
-                    cx.notify();
-                }),
-            ))
-    }
-
     pub(super) fn render_installed(&self, height: f32, cx: &mut Context<Self>) -> Div {
         let (installed, updates, disabled, loading) = {
             let s = self.service.read(cx);
@@ -394,10 +368,29 @@ impl ExtensionsManagerDialog {
         div()
             .flex()
             .flex_1()
+            .min_w_0()
             .items_center()
-            .justify_between()
             .gap(px(8.))
-            .child(div().text_size(px(12.)).text_color(theme::text_dim()).child(summary))
+            .child(div().flex_none().text_size(px(12.)).text_color(theme::text_dim()).child(summary))
+            .child(div().flex_none().w(px(10.)))
+            .child(super::stability_note())
+            .child(icon_action_button(
+                "ext-inst-from-file",
+                ButtonKind::Ghost,
+                Icon::FolderOpen,
+                tr!("Install from file\u{2026}"),
+                cx.listener(|this, _, window, cx| this.pick_file(ExtensionsModalTab::Installed, window, cx)),
+            ))
+            .child(icon_action_button(
+                "ext-inst-lists",
+                ButtonKind::Ghost,
+                Icon::Link,
+                tr!("Lists\u{2026}"),
+                cx.listener(|this, _, _, cx| {
+                    this.face = Face::Lists { return_to: ExtensionsModalTab::Installed };
+                    cx.notify();
+                }),
+            ))
             .child(button("ext-inst-done", ButtonKind::Glass, tr!("Done")).on_click(cx.listener(|this, _, _, cx| this.close(cx))))
     }
 }

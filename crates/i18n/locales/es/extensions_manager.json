@@ -46,7 +46,7 @@
   "Extensions": "Extensiones",
   "Extensions add new tools, integrations, widgets, and library automations while running in a strict sandbox.": "Las extensiones añaden nuevas herramientas, integraciones, widgets y automatizaciones de biblioteca dentro de un entorno aislado estricto.",
   "Extensions are disabled for this session.": "Las extensiones están desactivadas para esta sesión.",
-  "Extensions are made by their authors, not by Heronite. A faulty one can make Heronite unstable; if something misbehaves, turn it off in Extensions.": "Las extensiones las hacen sus autores, no Heronite. Una defectuosa puede volver inestable a Heronite; si algo falla, desactívala en Extensiones.",
+  "Extensions are made by their authors, not by Heronite; a faulty one can make it unstable.": "Las extensiones las hacen sus autores, no Heronite; una defectuosa puede volverlo inestable.",
   "Fix the highlighted fields before saving.": "Corrige los campos resaltados antes de guardar.",
   "For: {purposes}": "Para: {purposes}",
   "Game menu": "Menú de juego",

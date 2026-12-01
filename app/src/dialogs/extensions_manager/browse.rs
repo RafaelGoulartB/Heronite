@@ -627,7 +627,10 @@ impl ExtensionsManagerDialog {
             .flex_1()
             .items_center()
             .gap(px(8.))
-            .child(div().flex_1().min_w_0().truncate().text_size(px(12.)).text_color(theme::text_dim()).child(status))
+            .min_w_0()
+            .child(div().flex_none().text_size(px(12.)).text_color(theme::text_dim()).child(status))
+            .child(div().flex_none().w(px(10.)))
+            .child(super::stability_note())
             .child(
                 icon_action_button(
                     "ext-browse-refresh",
