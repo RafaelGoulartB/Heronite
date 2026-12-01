@@ -8,6 +8,7 @@
 
 mod dialog;
 pub mod effects;
+pub mod image;
 pub mod render;
 mod render_collections;
 mod render_inputs;

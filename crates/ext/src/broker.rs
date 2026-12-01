@@ -663,6 +663,15 @@ impl RuntimeBroker {
         }
     }
 
+    /// A HUI `http` effect of `ext_id`'s surface: the same request a script's
+    /// `http.fetch` sends (`{ url, method?, headers?, body?, timeoutMs? }`),
+    /// under the same hosts, rate and budget, answered as
+    /// `{ status, headers, body, url }`. Blocking: a worker thread's.
+    pub fn effect_http(&self, ext_id: &str, request: Value) -> Result<Value, String> {
+        let ctx = self.context(ext_id).ok_or_else(|| format!("{ext_id} is not enabled"))?;
+        self.handle_http(&ctx, None, request, false)
+    }
+
     fn handle_http(&self, ctx: &ExtRuntimeContext, forced_method: Option<HttpMethod>, args: Value, local: bool) -> Result<Value, String> {
         let url = args.as_str().or_else(|| opt_str(&args, "url")).ok_or_else(|| "http call requires \"url\"".to_owned())?.to_owned();
         let method = match forced_method {
