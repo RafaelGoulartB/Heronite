@@ -47,9 +47,12 @@ impl CollectionView {
             Some((drawn, tree)) => vec![self.render_theme_drawer(&drawn, &tree, &vm, (width, vw), vh, hero_h, scale, cx)],
             None => self.drawer_content(vm, width, vh, hero_h, scale, cx),
         };
+        // Floating over the cards (`DrawerMode::Overlay`), a shadow sets it apart from them.
+        let overlay = self.drawer_overlays();
         let panel = crate::ui::glass::glass_panel(theme::R_DRAWER)
             .id("grid-drawer")
             .occlude()
+            .when(overlay, |d| d.shadow_lg())
             .absolute()
             .top_0()
             .right(px(DRAWER_INSET))
@@ -86,6 +89,7 @@ impl CollectionView {
         scale: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let drawn = &drawn.clone().for_game(&vm.key);
         let mut ctx = drawn.eval_ctx();
         ctx.window_width = vw;
         ctx.is_grid = true;

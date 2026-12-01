@@ -191,6 +191,7 @@ impl CollectionView {
         // Sunshine's list follows the installed games (when that is on).
         crate::services::sunshine::library_loaded(&lib, cx);
         self.lib = Some(lib);
+        self.ext_library_loaded(cx);
         if first {
             let notice = crate::services::upkeep::take_restore_notice().or_else(crate::system::interface_gpu::take_notice);
             if let Some((text, error)) = notice {

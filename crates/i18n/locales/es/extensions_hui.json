@@ -1,0 +1,23 @@
+{
+  "Chart": "Gráfico",
+  "Could not read the sign-in session.": "No se pudo leer la sesión de inicio de sesión.",
+  "Extension · {name}": "Extensión · {name}",
+  "Finish": "Finalizar",
+  "Folder": "Carpeta",
+  "Installed extensions, permissions and settings": "Extensiones instaladas, permisos y configuración",
+  "More extension actions": "Más acciones de extensiones",
+  "No file selected": "Ningún archivo seleccionado",
+  "No folder selected": "Ninguna carpeta seleccionada",
+  "No items": "Sin elementos",
+  "Nothing to show.": "Nada que mostrar.",
+  "Progress": "Progreso",
+  "Select file": "Seleccionar archivo",
+  "Select folder": "Seleccionar carpeta",
+  "Signed in to {name}": "Sesión iniciada en {name}",
+  "Tab": "Pestaña",
+  "The login window needs WebKitGTK 4.1, which is not installed.": "La ventana de inicio de sesión necesita WebKitGTK 4.1, que no está instalado.",
+  "The login window stopped unexpectedly.": "La ventana de inicio de sesión se cerró inesperadamente.",
+  "Unsupported component: {kind}": "Componente no compatible: {kind}",
+  "{name} — Sign in": "{name} — Iniciar sesión",
+  "{name}: {err}": "{name}: {err}"
+}

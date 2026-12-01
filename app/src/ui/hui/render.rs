@@ -1,0 +1,539 @@
+//! Pure, total desktop GPUI rendering of all ~34 HUI [`HuiNode`] variants.
+//!
+//! Layout, content, and collection nodes live here; interactive input controls
+//! live in `render_inputs.rs`. Every colour comes from `theme::*` tokens (zero
+//! hard-coded hex values) and malformed or empty nodes never panic.
+
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+
+use gpui_kit::component::input::InputState;
+use gpui_kit::prelude::*;
+use gpui_kit::*;
+use heronite_ext::hui::{Gap, HuiNode, Size, TabItem, Tone};
+use heronite_i18n::tr;
+use serde_json::{json, Value};
+
+use super::render_collections;
+use super::render_inputs;
+use super::{ext_icon, tone_colors};
+use crate::icons::Icon;
+use crate::theme;
+use crate::ui::controls::{button_sm, ButtonKind};
+use crate::ui::icon;
+
+/// Callbacks emitted by interactive HUI nodes back to the surface host.
+#[derive(Clone)]
+pub struct HuiCallbacks {
+    /// Sends a structured JSON message to `onSurface(phase = "update")`.
+    pub send: Rc<dyn Fn(Value, &mut Window, &mut App)>,
+    /// Local tab selection change for a `HuiNode::Tabs` (node id, tab id).
+    pub pick_tab: Rc<dyn Fn(String, String, &mut Window, &mut App)>,
+    /// Toggles an inline `HuiNode::Select` popup (node id).
+    pub toggle_select: Rc<dyn Fn(String, &mut Window, &mut App)>,
+    /// Launches a native folder or file picker (`pick_id`, `directory`, `on_pick`).
+    pub pick_path: Rc<dyn Fn(String, bool, String, &mut Window, &mut App)>,
+    /// Requests confirmation before firing a `Button` with `confirm: Some(...)`.
+    pub request_confirm: Rc<dyn Fn(String, String, String, &mut Window, &mut App)>,
+}
+
+/// Read-only view of retained local widget state owned by `HuiSurfaceView`.
+pub struct RenderState<'a> {
+    pub inputs: &'a HashMap<String, Entity<InputState>>,
+    pub tabs: &'a HashMap<String, String>,
+    pub open_selects: &'a HashSet<String>,
+    pub busy: bool,
+    pub cb: Option<HuiCallbacks>,
+}
+
+/// Renders a list of HUI nodes statically (e.g. inline Focus / Drawer widgets
+/// without an interactive dialog host).
+pub fn render_static_nodes(nodes: &[HuiNode]) -> AnyElement {
+    let inputs = HashMap::new();
+    let tabs = HashMap::new();
+    let open_selects = HashSet::new();
+    let st = RenderState { inputs: &inputs, tabs: &tabs, open_selects: &open_selects, busy: false, cb: None };
+    render_nodes(nodes, Gap::Normal, &st)
+}
+
+/// Renders `nodes` inside a vertical flex column with semantic `gap`.
+pub fn render_nodes(nodes: &[HuiNode], gap: Gap, st: &RenderState<'_>) -> AnyElement {
+    div().flex().flex_col().min_w_0().w_full().gap(gap_px(gap)).children(nodes.iter().map(|n| render_node(n, st))).into_any_element()
+}
+
+pub(super) fn gap_px(g: Gap) -> Pixels {
+    match g {
+        Gap::Tight => px(6.),
+        Gap::Normal => px(12.),
+        Gap::Loose => px(20.),
+    }
+}
+
+pub(super) fn size_text_px(s: Size) -> f32 {
+    match s {
+        Size::Sm => 12.,
+        Size::Md => 13.5,
+        Size::Lg => 16.5,
+    }
+}
+
+pub(super) fn size_icon_px(s: Size) -> Pixels {
+    match s {
+        Size::Sm => px(14.),
+        Size::Md => px(18.),
+        Size::Lg => px(24.),
+    }
+}
+
+pub(super) fn size_image_px(s: Size) -> f32 {
+    match s {
+        Size::Sm => 48.,
+        Size::Md => 96.,
+        Size::Lg => 180.,
+    }
+}
+
+/// Total renderer for a single [`HuiNode`] (never panics).
+pub fn render_node(node: &HuiNode, st: &RenderState<'_>) -> AnyElement {
+    match node {
+        // -- Layout --
+        HuiNode::Stack { id, gap, children } => div()
+            .id(SharedString::from(id.clone()))
+            .flex()
+            .flex_col()
+            .min_w_0()
+            .w_full()
+            .gap(gap_px(*gap))
+            .children(children.iter().map(|c| render_node(c, st)))
+            .into_any_element(),
+        HuiNode::Row { id, gap, wrap, children } => div()
+            .id(SharedString::from(id.clone()))
+            .flex()
+            .flex_row()
+            .items_center()
+            .min_w_0()
+            .w_full()
+            .gap(gap_px(*gap))
+            .when(*wrap, |d| d.flex_wrap())
+            .children(children.iter().map(|c| render_node(c, st)))
+            .into_any_element(),
+        HuiNode::Section { id, title, description, children } => div()
+            .id(SharedString::from(id.clone()))
+            .flex()
+            .flex_col()
+            .min_w_0()
+            .w_full()
+            .gap(px(8.))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .child(div().text_size(px(14.)).font_weight(theme::W_BOLD).text_color(theme::text_bright()).child(title.clone()))
+                    .children(
+                        description
+                            .as_ref()
+                            .map(|d| div().text_size(px(12.5)).line_height(px(17.)).text_color(theme::text_muted()).child(d.clone())),
+                    ),
+            )
+            .children(children.iter().map(|c| render_node(c, st)))
+            .into_any_element(),
+        HuiNode::Card { id, title, tone, children } => {
+            let (fg, bg, border) = tone_colors(*tone);
+            let fill = if *tone == Tone::Neutral { theme::card_fill() } else { bg };
+            let bdr = if *tone == Tone::Neutral { theme::card_border() } else { border };
+            div()
+                .id(SharedString::from(id.clone()))
+                .flex()
+                .flex_col()
+                .min_w_0()
+                .w_full()
+                .gap(px(10.))
+                .p(px(14.))
+                .rounded(px(theme::r_card()))
+                .bg(fill)
+                .border_1()
+                .border_color(bdr)
+                .children(title.as_ref().map(|t| div().text_size(px(14.)).font_weight(theme::W_BOLD).text_color(fg).child(t.clone())))
+                .children(children.iter().map(|c| render_node(c, st)))
+                .into_any_element()
+        }
+        HuiNode::Tabs { id, active, tabs } => render_tabs(id, active.as_deref(), tabs, st),
+        HuiNode::Divider { .. } => div().w_full().h(px(1.)).bg(theme::row_separator()).into_any_element(),
+        HuiNode::Spacer { size, .. } => {
+            let h = match size {
+                Size::Sm => 6.,
+                Size::Md => 12.,
+                Size::Lg => 24.,
+            };
+            div().h(px(h)).w(px(h)).flex_none().into_any_element()
+        }
+
+        // -- Content --
+        HuiNode::Text { id, text, tone, size, bold } => {
+            let (fg, _, _) = tone_colors(*tone);
+            let px_size = size_text_px(*size);
+            div()
+                .id(SharedString::from(id.clone()))
+                .min_w_0()
+                .text_size(px(px_size))
+                .line_height(px(px_size * 1.4))
+                .text_color(fg)
+                .when(*bold, |d| d.font_weight(theme::W_BOLD))
+                .child(text.clone())
+                .into_any_element()
+        }
+        HuiNode::Rich { id, markdown } => render_rich(id, markdown),
+        HuiNode::Image { id, src, alt, size } => render_image(id, src, alt.as_deref(), *size),
+        HuiNode::Icon { name, tone, size, .. } => {
+            let (fg, _, _) = tone_colors(*tone);
+            icon(ext_icon(name), size_icon_px(*size), fg).into_any_element()
+        }
+        HuiNode::Badge { text, tone, icon: ic, .. } => render_badge(text, *tone, ic.as_deref()),
+        HuiNode::Kv { id, items } => {
+            let rows = items.iter().map(|kv| {
+                let (fg, _, _) = tone_colors(kv.tone);
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(12.))
+                    .py(px(6.))
+                    .border_b_1()
+                    .border_color(theme::row_separator())
+                    .child(div().text_size(px(13.)).text_color(theme::text_muted()).child(kv.label.clone()))
+                    .child(div().min_w_0().truncate().text_size(px(13.)).font_weight(theme::W_500).text_color(fg).child(kv.value.clone()))
+            });
+            div().id(SharedString::from(id.clone())).flex().flex_col().w_full().children(rows).into_any_element()
+        }
+        HuiNode::Stat { id, label, value, detail, tone } => {
+            let (fg, _, _) = tone_colors(*tone);
+            div()
+                .id(SharedString::from(id.clone()))
+                .flex()
+                .flex_col()
+                .gap(px(3.))
+                .px(px(14.))
+                .py(px(10.))
+                .rounded(px(theme::r_item()))
+                .bg(theme::card_fill())
+                .border_1()
+                .border_color(theme::card_border())
+                .child(div().text_size(px(11.5)).text_color(theme::text_muted()).child(label.clone()))
+                .child(
+                    div()
+                        .font_family(theme::font_heading())
+                        .text_size(px(20.))
+                        .font_weight(theme::W_BOLD)
+                        .text_color(fg)
+                        .child(value.clone()),
+                )
+                .children(detail.as_ref().map(|d| div().text_size(px(11.5)).text_color(theme::text_dim()).child(d.clone())))
+                .into_any_element()
+        }
+        HuiNode::Banner { id, title, text, tone, icon: ic } => {
+            let (fg, bg, border) = tone_colors(*tone);
+            let ic = ic.as_deref().map(ext_icon).unwrap_or(match tone {
+                Tone::Danger | Tone::Warning => Icon::Warning,
+                Tone::Success => Icon::Check,
+                _ => Icon::InfoOutlined,
+            });
+            div()
+                .id(SharedString::from(id.clone()))
+                .flex()
+                .items_start()
+                .gap(px(10.))
+                .w_full()
+                .px(px(12.))
+                .py(px(10.))
+                .rounded(px(theme::r_item()))
+                .bg(bg)
+                .border_1()
+                .border_color(border)
+                .child(div().pt(px(1.)).child(icon(ic, px(16.), fg)))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_w_0()
+                        .gap(px(2.))
+                        .children(
+                            title.as_ref().map(|t| div().text_size(px(13.)).font_weight(theme::W_BOLD).text_color(fg).child(t.clone())),
+                        )
+                        .child(div().text_size(px(12.5)).line_height(px(17.)).text_color(theme::text_primary()).child(text.clone())),
+                )
+                .into_any_element()
+        }
+        HuiNode::Empty { id, title, detail, icon: ic, action_label, action } => {
+            let ic = ic.as_deref().map(ext_icon).unwrap_or(Icon::Inbox);
+            let btn = match (action_label, action) {
+                (Some(lbl), Some(act)) => {
+                    let act = act.clone();
+                    let cb = st.cb.clone();
+                    let busy = st.busy;
+                    Some(button_sm(SharedString::from(format!("{id}-act")), ButtonKind::Primary, lbl.clone()).when(!busy, |b| {
+                        b.on_click(move |_, w, cx| {
+                            if let Some(cb) = &cb {
+                                (cb.send)(json!({ "action": act }), w, cx);
+                            }
+                        })
+                    }))
+                }
+                _ => None,
+            };
+            div()
+                .id(SharedString::from(id.clone()))
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(8.))
+                .w_full()
+                .py(px(24.))
+                .px(px(16.))
+                .rounded(px(theme::r_card()))
+                .bg(theme::card_fill())
+                .child(icon(ic, px(28.), theme::text_dim()))
+                .child(div().text_size(px(14.)).font_weight(theme::W_BOLD).text_color(theme::text_primary()).child(title.clone()))
+                .children(detail.as_ref().map(|d| div().text_center().text_size(px(12.5)).text_color(theme::text_muted()).child(d.clone())))
+                .children(btn)
+                .into_any_element()
+        }
+        HuiNode::Progress { id, label, value, indeterminate } => {
+            let pct = if *indeterminate { 0.35 } else { value.unwrap_or(0.0).clamp(0.0, 1.0) as f32 };
+            div()
+                .id(SharedString::from(id.clone()))
+                .flex()
+                .flex_col()
+                .w_full()
+                .gap(px(6.))
+                .children(label.as_ref().map(|l| {
+                    div()
+                        .flex()
+                        .justify_between()
+                        .text_size(px(12.5))
+                        .text_color(theme::text_muted())
+                        .child(l.clone())
+                        .when(!indeterminate && value.is_some(), |d| d.child(format!("{}%", (pct * 100.0).round() as u32)))
+                }))
+                .child(
+                    div()
+                        .w_full()
+                        .h(px(6.))
+                        .rounded_full()
+                        .bg(theme::ink_a(0.10))
+                        .overflow_hidden()
+                        .child(div().h_full().w(relative(pct)).rounded_full().bg(theme::accent())),
+                )
+                .into_any_element()
+        }
+
+        // -- Collections --
+        HuiNode::List { id, items } => render_collections::render_list(id, items, st),
+        HuiNode::Table { id, columns, rows } => render_collections::render_table(id, columns, rows, st),
+        HuiNode::GameGrid { id, game_keys, on_select } => render_collections::render_game_grid(id, game_keys, on_select.as_deref(), st),
+        HuiNode::ExternalGrid { id, items, on_select } => render_collections::render_external_grid(id, items, on_select.as_deref(), st),
+        HuiNode::Chart { id, kind, title, series } => render_collections::render_chart(id, *kind, title.as_deref(), series),
+        HuiNode::Diff { id, items } => render_collections::render_diff(id, items),
+
+        // -- Inputs --
+        HuiNode::TextInput { .. }
+        | HuiNode::Search { .. }
+        | HuiNode::Number { .. }
+        | HuiNode::Switch { .. }
+        | HuiNode::Select { .. }
+        | HuiNode::Segmented { .. }
+        | HuiNode::Checkbox { .. }
+        | HuiNode::FolderPicker { .. }
+        | HuiNode::FilePicker { .. }
+        | HuiNode::Button { .. }
+        | HuiNode::Link { .. } => render_inputs::render_input(node, st),
+
+        // -- Forward-compatible unknown node --
+        HuiNode::Unsupported { id, raw_type } => div()
+            .id(SharedString::from(id.clone()))
+            .px(px(10.))
+            .py(px(6.))
+            .rounded(px(theme::r_item()))
+            .bg(theme::ink_a(0.04))
+            .border_1()
+            .border_color(theme::ink_a(0.08))
+            .text_size(px(12.))
+            .text_color(theme::text_dim())
+            .child(tr!("Unsupported component: {kind}", kind = raw_type))
+            .into_any_element(),
+    }
+}
+
+pub(super) fn render_badge(text: &str, tone: Tone, ic: Option<&str>) -> AnyElement {
+    let (fg, bg, border) = tone_colors(tone);
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(4.))
+        .px(px(8.))
+        .py(px(2.))
+        .rounded_full()
+        .bg(bg)
+        .border_1()
+        .border_color(border)
+        .text_size(px(11.5))
+        .font_weight(theme::W_500)
+        .text_color(fg)
+        .children(ic.map(|name| icon(ext_icon(name), px(12.), fg)))
+        .child(text.to_owned())
+        .into_any_element()
+}
+
+fn render_tabs(id: &str, active: Option<&str>, tabs: &[TabItem], st: &RenderState<'_>) -> AnyElement {
+    if tabs.is_empty() {
+        return div().into_any_element();
+    }
+    let current_id = st.tabs.get(id).map(String::as_str).or(active).unwrap_or_else(|| tabs[0].id.as_str());
+    let current = tabs.iter().find(|t| t.id == current_id).unwrap_or(&tabs[0]);
+    let mut bar = div().flex().flex_wrap().items_center().gap(px(2.)).p(px(3.)).rounded(px(14.)).bg(theme::seg_track());
+    for tab in tabs {
+        let on = tab.id == current.id;
+        let node_id = id.to_owned();
+        let tab_id = tab.id.clone();
+        let cb = st.cb.clone();
+        bar = bar.child(
+            div()
+                .id(SharedString::from(format!("{id}-tab-{}", tab.id)))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .px(px(12.))
+                .py(px(5.))
+                .rounded(px(11.))
+                .cursor_pointer()
+                .text_size(px(13.))
+                .font_weight(if on { theme::W_BOLD } else { theme::W_500 })
+                .text_color(if on { theme::text_bright() } else { Hsla::from(theme::seg_text()) })
+                .when(on, |d| d.bg(theme::seg_active()))
+                .when(!on, |d| d.hover(|s| s.text_color(theme::text_bright())))
+                .on_click(move |_, w, cx| {
+                    if let Some(cb) = &cb {
+                        (cb.pick_tab)(node_id.clone(), tab_id.clone(), w, cx);
+                    }
+                })
+                .children(
+                    tab.icon
+                        .as_deref()
+                        .map(|ic| icon(ext_icon(ic), px(14.), if on { theme::text_bright() } else { theme::text_muted().into() })),
+                )
+                .child(tab.label.clone()),
+        );
+    }
+    div()
+        .id(SharedString::from(id.to_owned()))
+        .flex()
+        .flex_col()
+        .gap(px(10.))
+        .w_full()
+        .min_w_0()
+        .child(div().flex().child(bar))
+        .child(render_nodes(&current.body, Gap::Normal, st))
+        .into_any_element()
+}
+
+fn render_rich(id: &str, markdown: &str) -> AnyElement {
+    let mut out = div().id(SharedString::from(id.to_owned())).flex().flex_col().gap(px(6.)).w_full().min_w_0();
+    let mut in_code = false;
+    let mut code_buf = Vec::new();
+    for line in markdown.lines() {
+        let trimmed = line.trim_end();
+        if trimmed.starts_with("```") {
+            if in_code {
+                out = out.child(
+                    div()
+                        .w_full()
+                        .p(px(10.))
+                        .rounded(px(theme::r_item()))
+                        .bg(theme::recess_a(0.32))
+                        .font_family(theme::FONT_MONO)
+                        .text_size(px(12.))
+                        .text_color(theme::code_text())
+                        .child(code_buf.join("\n")),
+                );
+                code_buf.clear();
+            }
+            in_code = !in_code;
+            continue;
+        }
+        if in_code {
+            code_buf.push(trimmed.to_owned());
+            continue;
+        }
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let Some(h) = trimmed.strip_prefix("### ") {
+            out = out.child(div().text_size(px(14.)).font_weight(theme::W_BOLD).text_color(theme::text_bright()).child(h.to_owned()));
+        } else if let Some(h) = trimmed.strip_prefix("## ") {
+            out = out.child(div().text_size(px(15.5)).font_weight(theme::W_BOLD).text_color(theme::text_bright()).child(h.to_owned()));
+        } else if let Some(h) = trimmed.strip_prefix("# ") {
+            out = out.child(div().text_size(px(18.)).font_weight(theme::W_BOLD).text_color(theme::text_bright()).child(h.to_owned()));
+        } else if let Some(b) = trimmed.strip_prefix("- ").or_else(|| trimmed.strip_prefix("* ")) {
+            out = out.child(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap(px(8.))
+                    .pl(px(4.))
+                    .text_size(px(13.))
+                    .line_height(px(18.))
+                    .text_color(theme::text_primary())
+                    .child(div().text_color(theme::text_muted()).child("\u{2022}"))
+                    .child(div().flex_1().min_w_0().child(b.to_owned())),
+            );
+        } else {
+            out = out.child(div().text_size(px(13.)).line_height(px(18.5)).text_color(theme::text_primary()).child(trimmed.to_owned()));
+        }
+    }
+    if !code_buf.is_empty() {
+        out = out.child(
+            div()
+                .w_full()
+                .p(px(10.))
+                .rounded(px(theme::r_item()))
+                .bg(theme::recess_a(0.32))
+                .font_family(theme::FONT_MONO)
+                .text_size(px(12.))
+                .text_color(theme::code_text())
+                .child(code_buf.join("\n")),
+        );
+    }
+    out.into_any_element()
+}
+
+fn render_image(id: &str, src: &str, alt: Option<&str>, size: Size) -> AnyElement {
+    let px_sz = size_image_px(size);
+    let label = alt.filter(|a| !a.is_empty()).unwrap_or(src);
+    // Remote URLs render safely as a compact placeholder unless resolved locally
+    // by the host image cache, avoiding unproxied network fetches inside render.
+    let frame = div()
+        .id(SharedString::from(id.to_owned()))
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(px(6.))
+        .w(px(px_sz * 1.4))
+        .h(px(px_sz))
+        .rounded(px(theme::r_item()))
+        .bg(theme::ink_a(0.06))
+        .border_1()
+        .border_color(theme::card_border())
+        .overflow_hidden();
+    if let Some(path) = src.strip_prefix("file://").map(std::path::PathBuf::from).filter(|p| p.is_file()) {
+        frame.child(img(path).size_full().object_fit(ObjectFit::Cover)).into_any_element()
+    } else {
+        frame
+            .px(px(8.))
+            .child(icon(Icon::Image, px(18.), theme::text_muted()))
+            .child(div().min_w_0().truncate().text_size(px(11.5)).text_color(theme::text_muted()).child(label.to_owned()))
+            .into_any_element()
+    }
+}

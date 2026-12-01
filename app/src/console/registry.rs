@@ -40,6 +40,7 @@ pub fn hook_for(view: &AnyView) -> Option<PadHook> {
         crate::dialogs::play_choice::PlayChoiceDialog,
         crate::dialogs::launch_state::LaunchStateDialog,
         crate::dialogs::launch_problem::LaunchProblemDialog,
+        crate::console::ext_surface::ExtSurfaceView,
     );
     None
 }

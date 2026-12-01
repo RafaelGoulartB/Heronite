@@ -196,6 +196,9 @@ pub fn init(
     if let Some(link) = cli.mod_link {
         crate::services::mods::open_link(cx, link);
     }
+    if let Some(uri) = cli.ext_uri {
+        super::events::open_ext_uri(cx, uri);
+    }
     if let Some(client) = cli.open_client {
         open_client(cx, client, true);
     }

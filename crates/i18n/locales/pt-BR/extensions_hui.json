@@ -1,0 +1,23 @@
+{
+  "Chart": "Gráfico",
+  "Could not read the sign-in session.": "Não foi possível ler a sessão de login.",
+  "Extension · {name}": "Extensão · {name}",
+  "Finish": "Concluir",
+  "Folder": "Pasta",
+  "Installed extensions, permissions and settings": "Extensões instaladas, permissões e configurações",
+  "More extension actions": "Mais ações de extensões",
+  "No file selected": "Nenhum arquivo selecionado",
+  "No folder selected": "Nenhuma pasta selecionada",
+  "No items": "Nenhum item",
+  "Nothing to show.": "Nada para mostrar.",
+  "Progress": "Progresso",
+  "Select file": "Selecionar arquivo",
+  "Select folder": "Selecionar pasta",
+  "Signed in to {name}": "Conectado a {name}",
+  "Tab": "Aba",
+  "The login window needs WebKitGTK 4.1, which is not installed.": "A janela de login precisa do WebKitGTK 4.1, que não está instalado.",
+  "The login window stopped unexpectedly.": "A janela de login fechou inesperadamente.",
+  "Unsupported component: {kind}": "Componente sem suporte: {kind}",
+  "{name} — Sign in": "{name} — Entrar",
+  "{name}: {err}": "{name}: {err}"
+}

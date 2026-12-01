@@ -17,6 +17,10 @@
 //!   it in the desktop's settings stands in for that shortcut where Heronite
 //!   cannot register one (a desktop without a global shortcuts portal).
 //!
+//! * `heronite://ext/<id>/<path>?<query>` goes to the general extension
+//!   `<id>` (an OAuth callback, a link of its own) when it handles addresses;
+//!   it never counts as the user's gesture: any program can open it.
+//!
 //! * `heronite://quick-launch` (or `--quick-launch`) opens the quick launcher,
 //!   or closes it when it is open: a key bound to it in the desktop's
 //!   settings stands in for its shortcut. With no instance running, one
@@ -63,6 +67,22 @@ pub struct LaunchRequest {
     pub gui_false: bool,
 }
 
+/// `heronite://ext/<id>/<path>?<query>`: an address for a general extension.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ExtUri {
+    /// A valid extension id (`heronite_package::id::valid_id`).
+    pub ext_id: String,
+    /// The rest of the path, without its leading `/` (`callback`, `auth/done`; may be empty).
+    pub path: String,
+    /// The query, decoded; a name given twice keeps its last value.
+    pub query: std::collections::BTreeMap<String, String>,
+}
+
+/// The longest path and query an extension address may have.
+const MAX_EXT_URI: usize = 4096;
+/// The most query parameters an extension address may have.
+const MAX_EXT_PARAMS: usize = 64;
+
 /// What a `heronite://` URL asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UrlAction {
@@ -73,6 +93,8 @@ pub enum UrlAction {
     Screenshot,
     /// Open (or close) the quick launcher.
     QuickLaunch,
+    /// An address for a general extension.
+    Ext(ExtUri),
     Ping,
 }
 
@@ -92,6 +114,8 @@ pub struct Cli {
     /// `--quick-launch` or `heronite://quick-launch`: open (or close) the
     /// quick launcher.
     pub quick_launch: bool,
+    /// `heronite://ext/...`: for a general extension.
+    pub ext_uri: Option<ExtUri>,
     /// `--no-gui`.
     pub no_gui: bool,
     /// `--console`: switch to console mode.
@@ -445,6 +469,7 @@ pub fn parse_url(url: &str) -> Option<UrlAction> {
 
     match host.to_ascii_lowercase().as_str() {
         "ping" => Some(UrlAction::Ping),
+        "ext" => parse_ext_uri(path, query).map(UrlAction::Ext),
         "screenshot" => Some(UrlAction::Screenshot),
         "quick-launch" => Some(UrlAction::QuickLaunch),
         host @ ("launch" | "stop") => {
@@ -467,6 +492,38 @@ pub fn parse_url(url: &str) -> Option<UrlAction> {
         }
         _ => None,
     }
+}
+
+/// The extension address `/<id>/<path>` with `query`: `None` when the id is
+/// not one, the path leaves its folder or holds a control character, or it
+/// is too long.
+fn parse_ext_uri(path: &str, query: &str) -> Option<ExtUri> {
+    if path.len() + query.len() > MAX_EXT_URI {
+        return None;
+    }
+    let rest = path.strip_prefix('/')?;
+    let (id, sub) = rest.split_once('/').unwrap_or((rest, ""));
+    let id = percent_decode(id);
+    if !heronite_package::id::valid_id(&id) {
+        return None;
+    }
+    let segs: Vec<String> = sub.split('/').filter(|s| !s.is_empty()).map(heronite_data::paths::percent_decode).collect();
+    if segs.iter().any(|s| s == "." || s == ".." || s.contains('/') || s.chars().any(char::is_control)) {
+        return None;
+    }
+    let mut params = std::collections::BTreeMap::new();
+    for pair in query.split('&').filter(|p| !p.is_empty()) {
+        let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+        let (k, v) = (percent_decode(k), percent_decode(v));
+        if k.is_empty() || k.chars().chain(v.chars()).any(char::is_control) {
+            return None;
+        }
+        params.insert(k, v);
+        if params.len() > MAX_EXT_PARAMS {
+            return None;
+        }
+    }
+    Some(ExtUri { ext_id: id, path: segs.join("/"), query: params })
 }
 
 /// `nxm://…` (Nexus Mods) or `ror2mm://…` (Thunderstore).
@@ -553,6 +610,7 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Cli {
                     Some(UrlAction::Stop(req)) => cli.stop = Some(req),
                     Some(UrlAction::Screenshot) => cli.screenshot = true,
                     Some(UrlAction::QuickLaunch) => cli.quick_launch = true,
+                    Some(UrlAction::Ext(uri)) => cli.ext_uri = Some(uri),
                     _ => {}
                 }
             }
@@ -593,6 +651,37 @@ mod tests {
 
     fn req(runner: Option<&str>, app: &str) -> LaunchRequest {
         LaunchRequest { runner: runner.map(str::to_string), app_name: app.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn extension_addresses() {
+        let Some(UrlAction::Ext(uri)) = parse_url("heronite://ext/backloggd/callback?code=123") else { panic!() };
+        assert_eq!(uri.ext_id, "backloggd");
+        assert_eq!(uri.path, "callback");
+        assert_eq!(uri.query.get("code").map(String::as_str), Some("123"));
+        assert_eq!(p(&["heronite://ext/backloggd/callback?code=123"]).ext_uri, Some(uri));
+
+        let Some(UrlAction::Ext(deep)) = parse_url("heronite://ext/romm-sync/auth/done/?state=a%20b&x") else { panic!() };
+        assert_eq!((deep.path.as_str(), deep.query["state"].as_str(), deep.query["x"].as_str()), ("auth/done", "a b", ""));
+        let Some(UrlAction::Ext(bare)) = parse_url("heronite://ext/aniki") else { panic!() };
+        assert!(bare.path.is_empty() && bare.query.is_empty());
+
+        for bad in [
+            "heronite://ext/",
+            "heronite://ext",
+            "heronite://ext/Bad_Id/callback",
+            "heronite://ext/../etc/passwd",
+            "heronite://ext/backloggd/../../x",
+            "heronite://ext/backloggd/%2e%2e/x",
+            "heronite://ext/backloggd/a%2Fb",
+            "heronite://ext/backloggd/cb?=1",
+            "heronite://ext/backloggd/cb?code=%0a",
+        ] {
+            assert_eq!(parse_url(bad), None, "{bad}");
+        }
+        let long = format!("heronite://ext/backloggd/cb?code={}", "x".repeat(MAX_EXT_URI));
+        assert_eq!(parse_url(&long), None);
+        assert_eq!(p(&["heronite://ext/../x"]).ext_uri, None);
     }
 
     #[test]

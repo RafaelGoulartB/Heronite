@@ -591,5 +591,13 @@
   "{n} shows a crop on the desktop": "{n} mostra um recorte no modo desktop",
   "{n} show a crop on the desktop": "{n} mostram um recorte no modo desktop",
   "{n} shows another picture on the desktop": "{n} mostra outra imagem no desktop",
-  "{n} show another picture on the desktop": "{n} mostram outra imagem no desktop"
+  "{n} show another picture on the desktop": "{n} mostram outra imagem no desktop",
+  "Columns": "Colunas",
+  "Auto": "Auto",
+  "Spacing": "Espaçamento",
+  "Tight": "Justo",
+  "Normal": "Normal",
+  "Loose": "Amplo",
+  "Details drawer": "Painel de detalhes",
+  "Push": "Empurrar"
 }

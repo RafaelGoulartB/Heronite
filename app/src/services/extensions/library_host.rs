@@ -1,0 +1,397 @@
+//! [`AppLibraryHost`]: the app's side of `heronite_ext::LibraryHost`. Every
+//! call comes from a worker thread answering an extension's host call, so
+//! reading files here is fine; the interface's part (dialogs, toasts, the
+//! grid, launching) goes to the UI thread as an [`ExtAppAction`].
+//!
+//! Reads use the library the Collection loaded last (handed over by
+//! `ExtensionsService::library_loaded`); before the first load one is read
+//! here. Categories, ratings and smart groups are read when asked: they
+//! change without a reload of the library. Writes are `library_write.rs`.
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, RwLock};
+use std::time::{Duration, Instant};
+
+use futures::channel::mpsc::UnboundedSender;
+use heronite_data::categories::Categories;
+use heronite_data::library::{CollectionGame, Library};
+use heronite_data::smart_groups::{Facts, SmartGroups};
+use heronite_data::DataPaths;
+use heronite_ext::hui::Tone;
+use heronite_ext::library_host::{
+    AchievementRecord, GameQuery, GameRecord, GridPolicyPatch, LibraryChange, LibraryHost, NamedItem, NotificationRequest, PeriodStats,
+    SessionRecord, SideloadSpec, WebLoginRequest,
+};
+use heronite_ext::store_sync::{StoreGameEntry, StoreSyncReport};
+use heronite_ext::{EventCause, UndoEntry};
+use serde_json::Value;
+
+use super::{ExtAppAction, GridProposal};
+
+/// How long a write of an extension names it as the cause of the change the
+/// next library load sees (the Collection reloads within a few seconds).
+const CAUSE_TTL: Duration = Duration::from_secs(60);
+
+/// The metadata fields an extension may read and write (`metadata.<key>`),
+/// as `metadata.json` names them.
+pub(super) const METADATA_FIELDS: &[&str] = &[
+    "title",
+    "sortName",
+    "description",
+    "releaseDate",
+    "series",
+    "developers",
+    "publishers",
+    "genres",
+    "themes",
+    "gameModes",
+    "platforms",
+    "features",
+];
+
+/// See the module.
+pub struct AppLibraryHost {
+    pub(super) paths: DataPaths,
+    library: RwLock<Option<Arc<Library>>>,
+    actions: UnboundedSender<ExtAppAction>,
+    /// `(game key, field)` → the extension that wrote it, and when.
+    recent: std::sync::Mutex<HashMap<(String, String), (String, Instant)>>,
+}
+
+impl AppLibraryHost {
+    pub fn new(paths: DataPaths, actions: UnboundedSender<ExtAppAction>) -> Self {
+        Self { paths, library: RwLock::new(None), actions, recent: Default::default() }
+    }
+
+    /// Keeps `lib` as the library reads use; gives the one it replaces.
+    pub fn set_library(&self, lib: Arc<Library>) -> Option<Arc<Library>> {
+        self.library.write().unwrap_or_else(|e| e.into_inner()).replace(lib)
+    }
+
+    /// The library as loaded last, else read now.
+    pub(super) fn library(&self) -> Result<Arc<Library>, String> {
+        if let Some(lib) = self.library.read().unwrap_or_else(|e| e.into_inner()).clone() {
+            return Ok(lib);
+        }
+        let lib = Arc::new(Library::load(&self.paths).map_err(|e| format!("the library could not be read: {e:#}"))?);
+        Ok(self.library.write().unwrap_or_else(|e| e.into_inner()).get_or_insert(lib).clone())
+    }
+
+    pub(super) fn game(&self, key: &str) -> Result<Arc<CollectionGame>, String> {
+        self.library()?.get(key).cloned().ok_or_else(|| format!("no game {key} in the library"))
+    }
+
+    pub(super) fn send(&self, action: ExtAppAction) -> Result<(), String> {
+        self.actions.unbounded_send(action).map_err(|_| "the app is closing".to_owned())
+    }
+
+    /// Notes that `ext_id` wrote `field` of `key` (see [`Self::cause_of`]).
+    pub(super) fn note_write(&self, ext_id: &str, key: &str, field: &str) {
+        let mut recent = self.recent.lock().unwrap_or_else(|e| e.into_inner());
+        recent.retain(|_, (_, at)| at.elapsed() < CAUSE_TTL);
+        recent.insert((key.to_owned(), field.to_owned()), (ext_id.to_owned(), Instant::now()));
+    }
+
+    /// Who changed `field` of `key`: the extension that wrote it a moment
+    /// ago (taken, so the change is told once), else the user. An extension
+    /// never hears of its own changes (`ExtEvent::should_deliver_to`).
+    pub fn cause_of(&self, key: &str, field: &str) -> EventCause {
+        let mut recent = self.recent.lock().unwrap_or_else(|e| e.into_inner());
+        match recent.remove(&(key.to_owned(), field.to_owned())) {
+            Some((ext, at)) if at.elapsed() < CAUSE_TTL => EventCause::Ext(ext),
+            _ => EventCause::User,
+        }
+    }
+
+    fn record(&self, g: &CollectionGame, cats: &Categories, ratings: &HashMap<String, u8>) -> GameRecord {
+        let md = g.metadata.as_ref().and_then(|m| serde_json::to_value(m.as_ref()).ok());
+        let metadata: BTreeMap<String, Value> = METADATA_FIELDS
+            .iter()
+            .filter_map(|k| md.as_ref()?.get(*k).filter(|v| !v.is_null()).map(|v| ((*k).to_owned(), v.clone())))
+            .collect();
+        GameRecord {
+            key: g.key.clone(),
+            app_name: g.app_name.clone(),
+            store: store_of(g),
+            title: g.title.clone(),
+            status: g.status_raw.clone(),
+            categories: cats.of_game(&g.runner, &g.app_name).into_iter().map(str::to_owned).collect(),
+            platforms: g.metadata.as_ref().map(|m| m.platforms.clone()).unwrap_or_default(),
+            favourite: g.favourite,
+            rating: ratings.get(&g.key).map(|s| f32::from(*s)),
+            hidden: g.hidden,
+            installed: g.installed,
+            playtime_mins: Some(g.playtime_minutes),
+            last_played: g.last_played.clone(),
+            notes: g.details.notes.clone(),
+            install_path: g.game.install.install_path.clone().filter(|p| !p.is_empty()),
+            cover_path: local_cover(g).map(|p| p.to_string_lossy().into_owned()),
+            metadata,
+        }
+    }
+}
+
+/// Where a game comes from, as extensions see it: the overlay's `source`
+/// (`steam`, `epic`, `ext:<store>`, ...), else its runner.
+fn store_of(g: &CollectionGame) -> String {
+    g.meta.as_ref().map(|m| m.source.clone()).filter(|s| !s.is_empty()).unwrap_or_else(|| g.runner.clone())
+}
+
+/// The game's cover when it is a file on this computer.
+fn local_cover(g: &CollectionGame) -> Option<PathBuf> {
+    let url = g.art.as_ref()?.cover_url.as_deref()?;
+    let path = url.strip_prefix("file://").unwrap_or(url);
+    let path = Path::new(path);
+    (path.is_absolute() && path.is_file()).then(|| path.to_path_buf())
+}
+
+/// Whether `g` passes `filter` (`installed`, `favourite`, `hidden`,
+/// `status`, `store`, `category`, `platform`, `search`, `keys`; a key not
+/// given does not filter).
+pub(super) fn matches_filter(rec: &GameRecord, filter: &Value) -> bool {
+    let Some(f) = filter.as_object() else { return true };
+    let flag = |k: &str, v: bool| f.get(k).and_then(Value::as_bool).is_none_or(|want| want == v);
+    let text = |k: &str| f.get(k).and_then(Value::as_str);
+    flag("installed", rec.installed)
+        && flag("favourite", rec.favourite)
+        && flag("hidden", rec.hidden)
+        && text("status").is_none_or(|s| rec.status.as_deref() == Some(s))
+        && text("store").is_none_or(|s| rec.store.eq_ignore_ascii_case(s))
+        && text("category").is_none_or(|c| rec.categories.iter().any(|x| x == c))
+        && text("platform").is_none_or(|p| rec.platforms.iter().any(|x| x.eq_ignore_ascii_case(p)))
+        && text("search").is_none_or(|q| rec.title.to_lowercase().contains(&q.trim().to_lowercase()))
+        && f.get("keys").and_then(Value::as_array).is_none_or(|keys| keys.iter().any(|k| k.as_str() == Some(rec.key.as_str())))
+}
+
+/// Keeps only the fields `projection` names (the key, title, app name and
+/// store always stay); `metadata.<key>` keeps one metadata field.
+pub(super) fn project(rec: &mut GameRecord, projection: &[String]) {
+    let has = |f: &str| projection.iter().any(|p| p == f);
+    if !has("status") {
+        rec.status = None;
+    }
+    if !has("categories") {
+        rec.categories.clear();
+    }
+    if !has("platforms") {
+        rec.platforms.clear();
+    }
+    if !has("rating") {
+        rec.rating = None;
+    }
+    if !has("playtimeMins") {
+        rec.playtime_mins = None;
+    }
+    if !has("lastPlayed") {
+        rec.last_played = None;
+    }
+    if !has("notes") {
+        rec.notes = None;
+    }
+    if !has("installPath") {
+        rec.install_path = None;
+    }
+    if !has("coverPath") {
+        rec.cover_path = None;
+    }
+    if !has("metadata") {
+        rec.metadata.retain(|k, _| has(&format!("metadata.{k}")));
+    }
+}
+
+fn session_record(s: &heronite_data::models::LocalGameSession) -> SessionRecord {
+    SessionRecord {
+        started_at: s.started_at.clone(),
+        ended_at: (!s.ended_at.is_empty()).then(|| s.ended_at.clone()),
+        duration_secs: s.elapsed_seconds.get().max(0.) as u64,
+    }
+}
+
+impl LibraryHost for AppLibraryHost {
+    fn get_game(&self, key: &str) -> Result<Option<GameRecord>, String> {
+        let lib = self.library()?;
+        let Some(g) = lib.get(key) else { return Ok(None) };
+        let (cats, ratings) = (Categories::load(&self.paths), heronite_data::ratings::load(&self.paths));
+        Ok(Some(self.record(g, &cats, &ratings)))
+    }
+
+    fn query_games(&self, query: &GameQuery) -> Result<Vec<GameRecord>, String> {
+        let lib = self.library()?;
+        let (cats, ratings) = (Categories::load(&self.paths), heronite_data::ratings::load(&self.paths));
+        let groups = query.smart_group.as_ref().map(|_| SmartGroups::load(&self.paths));
+        let group = match (&query.smart_group, &groups) {
+            (Some(id), Some(groups)) => Some(groups.get(id).ok_or_else(|| format!("no smart group {id}"))?),
+            _ => None,
+        };
+        let facts = Facts {
+            organize: heronite_data::organize::Organize {
+                extras: None,
+                ratings: Some(&ratings),
+                categories: Some(&cats),
+                statuses: &lib.statuses,
+            },
+            wiki: None,
+            updates: None,
+            today: chrono::Local::now().date_naive(),
+        };
+        let filter = query.filter.clone().unwrap_or(Value::Null);
+        let mut out = Vec::new();
+        let mut skipped = 0;
+        for g in &lib.games {
+            if group.is_some_and(|grp| !grp.matches(g, &facts)) {
+                continue;
+            }
+            let mut rec = self.record(g, &cats, &ratings);
+            if !matches_filter(&rec, &filter) {
+                continue;
+            }
+            if skipped < query.offset {
+                skipped += 1;
+                continue;
+            }
+            if let Some(projection) = &query.projection {
+                project(&mut rec, projection);
+            }
+            out.push(rec);
+            if out.len() >= query.limit {
+                break;
+            }
+        }
+        Ok(out)
+    }
+
+    fn list_statuses(&self) -> Result<Vec<NamedItem>, String> {
+        let statuses = heronite_data::status::load_statuses(&self.paths).map_err(|e| format!("{e:#}"))?;
+        Ok(statuses.into_iter().map(|s| NamedItem { name: heronite_data::status::status_label(&s.name).to_owned(), id: s.id }).collect())
+    }
+
+    fn list_categories(&self) -> Result<Vec<NamedItem>, String> {
+        Ok(Categories::load(&self.paths).names().map(|n| NamedItem { id: n.to_owned(), name: n.to_owned() }).collect())
+    }
+
+    fn list_smart_groups(&self) -> Result<Vec<NamedItem>, String> {
+        Ok(SmartGroups::load(&self.paths).groups.into_iter().map(|g| NamedItem { id: g.id, name: g.name }).collect())
+    }
+
+    fn game_sessions(&self, key: &str) -> Result<Vec<SessionRecord>, String> {
+        let g = self.game(key)?;
+        Ok(g.sessions.as_ref().map(|list| list.iter().map(session_record).collect()).unwrap_or_default())
+    }
+
+    fn game_achievements(&self, _key: &str) -> Result<Vec<AchievementRecord>, String> {
+        // The achievements service keeps them per store account; none are offered yet.
+        Ok(Vec::new())
+    }
+
+    fn stats_period(&self, days: u32) -> Result<PeriodStats, String> {
+        let lib = self.library()?;
+        let since = chrono::Utc::now() - chrono::Duration::days(i64::from(days));
+        let mut stats = PeriodStats { days, ..Default::default() };
+        let mut by_game: Vec<(String, u64)> = Vec::new();
+        for g in &lib.games {
+            let Some(sessions) = &g.sessions else { continue };
+            let mut secs = 0u64;
+            for s in sessions.iter() {
+                let started = chrono::DateTime::parse_from_rfc3339(&s.started_at).ok();
+                if started.is_some_and(|t| t >= since) {
+                    secs += session_record(s).duration_secs;
+                    stats.sessions += 1;
+                }
+            }
+            if secs > 0 {
+                by_game.push((g.key.clone(), secs / 60));
+            }
+        }
+        stats.games_played = by_game.len() as u32;
+        stats.total_minutes = by_game.iter().map(|(_, m)| m).sum();
+        by_game.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        by_game.truncate(10);
+        stats.top_games = by_game;
+        Ok(stats)
+    }
+
+    fn cover_path(&self, key: &str) -> Result<Option<PathBuf>, String> {
+        Ok(local_cover(self.game(key)?.as_ref()))
+    }
+
+    fn launch_command(&self, key: &str) -> Result<(), String> {
+        self.game(key)?;
+        self.send(ExtAppAction::Launch(key.to_owned()))
+    }
+
+    fn stop_command(&self, key: &str) -> Result<(), String> {
+        self.game(key)?;
+        self.send(ExtAppAction::Stop(key.to_owned()))
+    }
+
+    fn apply_batch(&self, ext_id: &str, label: &str, changes: Vec<LibraryChange>) -> Result<UndoEntry, String> {
+        let entry = self.write_batch(ext_id, label, changes)?;
+        self.send(ExtAppAction::ReloadLibrary)?;
+        Ok(entry)
+    }
+
+    fn undo_batch(&self, ext_id: &str, entry: &UndoEntry) -> Result<(), String> {
+        self.revert_batch(ext_id, entry)?;
+        self.send(ExtAppAction::ReloadLibrary)
+    }
+
+    fn add_local_game(&self, ext_id: &str, spec: SideloadSpec) -> Result<String, String> {
+        let key = self.write_local_game(ext_id, spec)?;
+        self.send(ExtAppAction::ReloadLibrary)?;
+        Ok(key)
+    }
+
+    fn sync_store_games(&self, ext_id: &str, store: &str, games: Vec<StoreGameEntry>) -> Result<StoreSyncReport, String> {
+        let report = self.write_store_games(ext_id, store, games)?;
+        if report.added + report.updated > 0 {
+            self.send(ExtAppAction::ReloadLibrary)?;
+        }
+        Ok(report)
+    }
+
+    fn remove_owned_games(&self, ext_id: &str, keys: Vec<String>) -> Result<usize, String> {
+        let removed = self.delete_owned_games(ext_id, &keys)?;
+        if removed > 0 {
+            self.send(ExtAppAction::ReloadLibrary)?;
+        }
+        Ok(removed)
+    }
+
+    fn open_metadata_editor(&self, key: &str) -> Result<(), String> {
+        self.game(key)?;
+        self.send(ExtAppAction::OpenMetadataEditor(key.to_owned()))
+    }
+
+    fn open_covers(&self, key: &str) -> Result<(), String> {
+        self.game(key)?;
+        self.send(ExtAppAction::OpenCovers(key.to_owned()))
+    }
+
+    fn open_game_settings(&self, key: &str) -> Result<(), String> {
+        self.game(key)?;
+        self.send(ExtAppAction::OpenGameSettings { key: key.to_owned(), tab: None })
+    }
+
+    fn fetch_metadata(&self, key: &str) -> Result<(), String> {
+        self.game(key)?;
+        self.send(ExtAppAction::FetchMetadata(key.to_owned()))
+    }
+
+    fn notify(&self, ext_id: &str, req: NotificationRequest) -> Result<(), String> {
+        let error = matches!(req.tone, Tone::Danger | Tone::Warning);
+        self.send(ExtAppAction::Notify { ext_id: ext_id.to_owned(), title: req.title, body: req.message, error })
+    }
+
+    fn navigate(&self, route: &str) -> Result<(), String> {
+        self.send(ExtAppAction::Navigate(route.to_owned()))
+    }
+
+    fn set_grid_policy(&self, ext_id: &str, patch: GridPolicyPatch) -> Result<(), String> {
+        self.send(ExtAppAction::SetGridPolicy { ext_id: ext_id.to_owned(), policy: GridProposal::from_patch(&patch) })
+    }
+
+    fn start_web_login(&self, ext_id: &str, req: WebLoginRequest) -> Result<(), String> {
+        self.send(ExtAppAction::RequestWebLogin { ext_id: ext_id.to_owned(), spec: req })
+    }
+}

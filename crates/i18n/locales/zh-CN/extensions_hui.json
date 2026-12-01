@@ -1,0 +1,23 @@
+{
+  "Chart": "图表",
+  "Could not read the sign-in session.": "无法读取登录会话。",
+  "Extension · {name}": "扩展 · {name}",
+  "Finish": "完成",
+  "Folder": "文件夹",
+  "Installed extensions, permissions and settings": "已安装的扩展、权限和设置",
+  "More extension actions": "更多扩展操作",
+  "No file selected": "未选择文件",
+  "No folder selected": "未选择文件夹",
+  "No items": "没有项目",
+  "Nothing to show.": "暂无内容。",
+  "Progress": "进度",
+  "Select file": "选择文件",
+  "Select folder": "选择文件夹",
+  "Signed in to {name}": "已登录 {name}",
+  "Tab": "标签页",
+  "The login window needs WebKitGTK 4.1, which is not installed.": "登录窗口需要 WebKitGTK 4.1，但尚未安装。",
+  "The login window stopped unexpectedly.": "登录窗口意外关闭。",
+  "Unsupported component: {kind}": "不支持的组件：{kind}",
+  "{name} — Sign in": "{name} — 登录",
+  "{name}: {err}": "{name}：{err}"
+}

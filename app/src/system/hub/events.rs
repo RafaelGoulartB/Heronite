@@ -273,6 +273,14 @@ fn take_screenshot(cx: &mut App) {
     .detach();
 }
 
+/// `heronite://ext/<id>/...`: handed to the extension `id` as a `uri`
+/// event (never as a user's gesture). The window stays as it is.
+pub(super) fn open_ext_uri(cx: &mut App, uri: crate::system::cli::ExtUri) {
+    log::info!("address for the extension {}: /{}", uri.ext_id, uri.path);
+    let service = crate::services::extensions::extensions_service(cx);
+    service.update(cx, |s, cx| s.open_uri(&uri.ext_id, &uri.path, uri.query, cx));
+}
+
 /// A second invocation reached this instance.
 pub(super) fn on_message(cx: &mut App, msg: Message) {
     if hub(cx).0.borrow().quitting {
@@ -291,6 +299,12 @@ pub(super) fn on_message(cx: &mut App, msg: Message) {
     if msg.quick_launch {
         // An older instance reads this as a plain start and shows its window.
         crate::quick_launch::toggle_with(cx, msg.activation_token.clone());
+        if msg.launch.is_none() && msg.open_client.is_none() {
+            return;
+        }
+    }
+    if let Some(uri) = msg.ext_uri.clone() {
+        open_ext_uri(cx, uri);
         if msg.launch.is_none() && msg.open_client.is_none() {
             return;
         }

@@ -40,6 +40,7 @@ mod cloud;
 mod console;
 mod console_mode;
 mod controls;
+pub(crate) mod extensions;
 mod integrations;
 mod launchers;
 mod library;
@@ -198,6 +199,7 @@ pub struct SettingsPage {
     overlay: overlay::State,
     replay: replay::State,
     quick_launch: quick_launch::State,
+    extensions: extensions::State,
     mods: mods::State,
     storage: storage::State,
     advanced: advanced::State,
@@ -303,6 +305,7 @@ impl SettingsPage {
             overlay: overlay::State::new(&ctx, cx),
             replay: replay::State::new(&ctx, cx),
             quick_launch: quick_launch::State::new(cx),
+            extensions: Default::default(),
             mods: mods::State::new(window, cx),
             storage,
             advanced: advanced::State::default(),
@@ -514,6 +517,7 @@ impl SettingsPage {
             Section::Backups => backup::shown(self, cx),
             Section::Cloud => cloud::shown(self, window, cx),
             Section::ConsoleMode => console_mode::shown(self, window, cx),
+            Section::Extensions => extensions::shown(self, window, cx),
             Section::Metadata => metadata::shown(self, window, cx),
             _ => {}
         }
@@ -921,6 +925,7 @@ impl SettingsPage {
             Section::Integrations => integrations::render(self, window, cx),
             Section::Replay => replay::render(self, window, cx),
             Section::QuickLauncher => quick_launch::render(self, window, cx),
+            Section::Extensions => extensions::render(self, window, cx),
             Section::Appearance => Self::collection_section(appearance::render(self, window, cx), self.error.clone()),
             Section::Metadata => Self::collection_section(metadata::render(self, window, cx), self.error.clone()),
             Section::Achievements => achievements::render(self, window, cx),
@@ -980,6 +985,7 @@ impl Render for SettingsPage {
             Section::Logs => px(1400.),
             Section::Storage => px(storage::MAX_W),
             Section::Replay => px(replay::MAX_W),
+            Section::Extensions => px(1020.),
             Section::ConsoleMode if studio => px(console_mode::STUDIO_MAX_W),
             _ => px(880.),
         };

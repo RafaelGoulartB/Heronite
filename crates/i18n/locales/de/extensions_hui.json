@@ -1,0 +1,23 @@
+{
+  "Chart": "Diagramm",
+  "Could not read the sign-in session.": "Die Anmeldesitzung konnte nicht gelesen werden.",
+  "Extension · {name}": "Erweiterung · {name}",
+  "Finish": "Fertigstellen",
+  "Folder": "Ordner",
+  "Installed extensions, permissions and settings": "Installierte Erweiterungen, Berechtigungen und Einstellungen",
+  "More extension actions": "Weitere Erweiterungsaktionen",
+  "No file selected": "Keine Datei ausgewählt",
+  "No folder selected": "Kein Ordner ausgewählt",
+  "No items": "Keine Einträge",
+  "Nothing to show.": "Nichts anzuzeigen.",
+  "Progress": "Fortschritt",
+  "Select file": "Datei auswählen",
+  "Select folder": "Ordner auswählen",
+  "Signed in to {name}": "Bei {name} angemeldet",
+  "Tab": "Tab",
+  "The login window needs WebKitGTK 4.1, which is not installed.": "Das Anmeldefenster benötigt WebKitGTK 4.1, das nicht installiert ist.",
+  "The login window stopped unexpectedly.": "Das Anmeldefenster wurde unerwartet beendet.",
+  "Unsupported component: {kind}": "Nicht unterstützte Komponente: {kind}",
+  "{name} — Sign in": "{name} — Anmelden",
+  "{name}: {err}": "{name}: {err}"
+}

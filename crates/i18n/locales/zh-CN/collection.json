@@ -591,5 +591,13 @@
   "{n} shows a crop on the desktop": "{n} 个在桌面中显示裁剪",
   "{n} show a crop on the desktop": "{n} 个在桌面中显示裁剪",
   "{n} shows another picture on the desktop": "{n} 个在桌面中显示另一张图片",
-  "{n} show another picture on the desktop": "{n} 个在桌面中显示另一张图片"
+  "{n} show another picture on the desktop": "{n} 个在桌面中显示另一张图片",
+  "Columns": "列数",
+  "Auto": "自动",
+  "Spacing": "间距",
+  "Tight": "紧密",
+  "Normal": "正常",
+  "Loose": "宽松",
+  "Details drawer": "详情面板",
+  "Push": "推开"
 }

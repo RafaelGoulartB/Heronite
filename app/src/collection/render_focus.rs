@@ -142,6 +142,8 @@ impl CollectionView {
     ) -> AnyElement {
         let Some(vm) = self.focus.clone() else { return no_game_selected() };
         let vm = self.with_folder_rows(vm);
+        // The extensions' values of this game for `ext.*`, `$ext.*` and `{ext.*}`.
+        let drawn = &drawn.clone().for_game(&vm.key);
         let logo = if tree.uses_logo() { self.theme_logo(drawn, &vm.key, LOGO_W, LOGO_H, scale) } else { None };
         let mut ctx = drawn.eval_ctx();
         ctx.window_width = vw;
@@ -152,8 +154,14 @@ impl CollectionView {
         ctx.game_favourite = vm.favourite;
         ctx.game_has_logo = logo.is_some();
         ctx.game_has_hero = self.theme_has_hero(&vm.key, stepped(panel_w), HERO_H, scale);
-        let root = tree.evaluate(&ctx);
-        let avail = self.available_game_widgets(&vm, cx);
+        let mut root = tree.evaluate(&ctx);
+        let injected = super::theme_layout::inject_ext_widgets_for(&mut root, LayoutTarget::Focus, &drawn.theme, Some(&self.ui.ext_slots));
+        let mut avail = self.available_game_widgets(&vm, cx);
+        avail.extend(injected);
+        let ext_widgets = self.build_ext_widgets(heronite_ext::manifest::WidgetTarget::Focus, &vm.key, cx);
+        for id in ext_widgets.keys() {
+            avail.insert(id.clone());
+        }
         let contents = collect_with(&root, LayoutTarget::Focus, &self.theme_tabs, Some(&avail));
         let slots = measure_with(&root, panel_w, LayoutTarget::Focus, &self.theme_tabs, Some(&avail));
         let images = self.theme_game_images(drawn, &vm, &contents, panel_w, vh, scale);
@@ -168,6 +176,7 @@ impl CollectionView {
         r.on_tab = Some(on_tab);
         r.scroll = Some((scroll.clone(), on_scroll.clone()));
         r.widgets = widgets;
+        r.ext_widgets = ext_widgets;
         r.images = images;
         r.cover_aspect = self.cover_aspect;
         r.id_prefix = "focus".into();
@@ -376,7 +385,17 @@ impl CollectionView {
         let timeline = self.timeline_section(&vm.key, lay.main_w, scale, cx);
         let mut focus_extras = self.focus_extras(&vm.key, scale, cx);
         focus_extras.media = self.store_media_section(lay.main_w, scale, cx);
-        focus_extras.links = self.links_section(&vm.key, cx);
+        let links = self.links_section(&vm.key, cx);
+        let ext_panels = self.build_ext_widgets(heronite_ext::manifest::WidgetTarget::Focus, &vm.key, cx);
+        focus_extras.links = if ext_panels.is_empty() {
+            links
+        } else {
+            let mut col = div().flex().flex_col().gap(px(16.)).w_full().children(links);
+            for (_, panel) in ext_panels {
+                col = col.child(panel);
+            }
+            Some(col.into_any_element())
+        };
         focus::focus_panel(
             focus::FocusProps {
                 vm,

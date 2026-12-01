@@ -9,6 +9,7 @@ pub mod fields;
 pub mod find;
 pub mod game_actions;
 pub mod glass;
+pub mod hui;
 pub mod lsfg;
 pub mod ludusavi;
 pub mod release_notes;

@@ -418,6 +418,7 @@ pub fn kind_label(kind: &str, status_name: impl Fn(&str) -> String) -> String {
         "status" => status_name(value),
         "category" if value == UNCATEGORIZED => tr!("Uncategorized").into(),
         "smart" => status_name(kind),
+        "ext" => super::ext_surface::ext_shelf_label(kind).unwrap_or_else(|| value.to_string()),
         _ => value.to_string(),
     }
 }
@@ -436,6 +437,7 @@ pub fn kind_group(kind: &str) -> &'static str {
         "store" => tr!("Store"),
         "genre" => tr!("Genre"),
         "category" => tr!("Category"),
+        "ext" => tr!("Extension"),
         _ => "",
     }
 }
@@ -477,6 +479,7 @@ pub fn addable_kinds(cx: &Ctx) -> Vec<(&'static str, String, String)> {
     out.extend(f.genres.iter().map(|n| (tr!("Genre"), format!("genre:{n}"), n.clone())));
     out.extend(f.categories.iter().map(|n| (tr!("Category"), format!("category:{n}"), n.clone())));
     out.extend(f.smart.iter().map(|(id, n)| (tr!("Smart category"), format!("smart:{id}"), n.clone())));
+    out.extend(super::ext_surface::ext_console_shelves().into_iter().map(|(k, label)| (tr!("Extension"), k, label)));
     out.retain(|(_, k, _)| !have.contains(k.as_str()));
     out
 }
@@ -545,8 +548,15 @@ fn menu_rows(cx: &Ctx) -> Vec<Row> {
         .enumerate()
         .map(|(i, m)| {
             let id = format!("menu.{i}");
+            let ext_label = super::ext_surface::ext_menu_item_label(&m.item);
             let name = menu_item_name(&m.item);
-            let name = if name.is_empty() { m.item.as_str() } else { name };
+            let name = if let Some(lbl) = ext_label.as_deref() {
+                lbl
+            } else if name.is_empty() {
+                m.item.as_str()
+            } else {
+                name
+            };
             if m.item == "separator" {
                 Row::info(id, name, "")
             } else if MENU_LOCKED.contains(&m.item.as_str()) {

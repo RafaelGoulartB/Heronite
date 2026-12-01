@@ -195,11 +195,13 @@ impl CollectionView {
             }
             LaunchEvent::Running { app_name, pid } => {
                 log::info!("{app_name} running as pid {pid}");
+                self.ext_launch_event(&app_name, None, cx);
                 self.preparing.remove(&app_name);
                 self.playing.insert(app_name, true);
             }
             LaunchEvent::Exited { app_name, elapsed, exit, stopped, .. } => {
                 log::info!("{app_name} exited after {elapsed:?}");
+                self.ext_launch_event(&app_name, Some(elapsed), cx);
                 self.preparing.remove(&app_name);
                 self.playing.remove(&app_name);
                 // Ended at once on its own, badly: maybe it could not start.

@@ -1,0 +1,23 @@
+{
+  "Chart": "Graphique",
+  "Could not read the sign-in session.": "Impossible de lire la session de connexion.",
+  "Extension · {name}": "Extension · {name}",
+  "Finish": "Terminer",
+  "Folder": "Dossier",
+  "Installed extensions, permissions and settings": "Extensions installées, autorisations et paramètres",
+  "More extension actions": "Plus d’actions d’extensions",
+  "No file selected": "Aucun fichier sélectionné",
+  "No folder selected": "Aucun dossier sélectionné",
+  "No items": "Aucun élément",
+  "Nothing to show.": "Rien à afficher.",
+  "Progress": "Progression",
+  "Select file": "Sélectionner un fichier",
+  "Select folder": "Sélectionner un dossier",
+  "Signed in to {name}": "Connecté à {name}",
+  "Tab": "Onglet",
+  "The login window needs WebKitGTK 4.1, which is not installed.": "La fenêtre de connexion nécessite WebKitGTK 4.1, qui n’est pas installé.",
+  "The login window stopped unexpectedly.": "La fenêtre de connexion s’est arrêtée de manière inattendue.",
+  "Unsupported component: {kind}": "Composant non pris en charge : {kind}",
+  "{name} — Sign in": "{name} — Connexion",
+  "{name}: {err}": "{name} : {err}"
+}

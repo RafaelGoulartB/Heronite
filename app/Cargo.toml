@@ -42,6 +42,8 @@ heronite-import = { path = "../crates/import" }
 heronite-installer = { path = "../crates/installer" }
 heronite-wine = { path = "../crates/wine" }
 heronite-epic = { path = "../crates/epic" }
+# General extensions (extension.toml): installed packages, their processes and brokers.
+heronite-ext = { path = "../crates/ext" }
 heronite-gog = { path = "../crates/gog" }
 heronite-amazon = { path = "../crates/amazon" }
 heronite-update = { path = "../crates/update" }

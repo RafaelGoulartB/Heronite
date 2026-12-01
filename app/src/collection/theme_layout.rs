@@ -14,35 +14,49 @@
 //! Nothing here panics: a widget or a picture the view does not give is
 //! left out, an odd size is clamped.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use heronite_data::ui_state::ExtSlotPrefs;
+use heronite_ext::manifest::WidgetTarget;
 use heronite_themes::layout::{
-    Align, ColorExpr, ColorVars, Dim, EvalCtx, ImageFit, ImageSourceSpec, Justify, LayoutNode, LayoutTarget, LayoutTree, NodeStyle, Paint,
-    RadiusExpr, ShadowLevel, TabLabel, TabNode,
+    inject_ext_widgets, Align, ColorExpr, ColorVars, Dim, EvalCtx, ExtWidgetPlacement, ImageFit, ImageSourceSpec, Justify, LayoutNode,
+    LayoutTarget, LayoutTree, NodeStyle, Paint, RadiusExpr, ShadowLevel, TabLabel, TabNode,
 };
-use heronite_themes::{BaseScheme, ResolvedTheme};
+use heronite_themes::{resolve_ext_templates, BaseScheme, ExtThemeData, ResolvedTheme};
 
 use super::CollectionView;
 use crate::theme;
 use heronite_i18n::tr;
 
 /// The active desktop theme while this window draws it (not in a window
-/// that stays dark), with the colours of the scheme being drawn.
+/// that stays dark), with the colours of the scheme being drawn and what
+/// the general extensions publish (`$ext.*`, `{ext.*}`, `ext.*` in a
+/// `<when>`).
 #[derive(Clone)]
 pub(super) struct Drawn {
     pub theme: Arc<ResolvedTheme>,
     pub vars: ColorVars,
     pub scheme: BaseScheme,
+    /// The extensions' global values (and the game's, after
+    /// [`Self::for_game`]); `None` with no extension installed.
+    pub ext: Option<Arc<ExtThemeData>>,
 }
 
 impl Drawn {
     pub fn get() -> Option<Self> {
         let (theme, vars, scheme) = theme::pack::active_vars()?;
-        Some(Self { vars, scheme, theme })
+        Some(Self { vars, scheme, theme, ext: crate::services::extensions::theme_data(None) })
+    }
+
+    /// The extensions' values of the game `key` on top of their global ones
+    /// (cached per game until an extension publishes something new).
+    pub fn for_game(mut self, key: &str) -> Self {
+        self.ext = crate::services::extensions::theme_data(Some(key));
+        self
     }
 
     /// The theme's layout of `target`, if it has one.
@@ -52,7 +66,7 @@ impl Drawn {
 
     /// What a `<when>` reads, with the window and the game unknown.
     pub fn eval_ctx(&self) -> EvalCtx<'_> {
-        self.theme.eval_ctx(self.scheme)
+        self.theme.eval_ctx(self.scheme).with_ext(self.ext.as_deref())
     }
 }
 
@@ -83,7 +97,8 @@ pub(super) struct CardPlan {
 /// shared by every card across every frame.
 #[derive(Default)]
 pub(super) struct CardPlanCache {
-    key: Option<(u64, BaseScheme, u32, u32, bool, u32)>,
+    /// The theme's epoch, the extensions' data epoch, the scheme and the card geometry.
+    key: Option<(u64, u64, BaseScheme, u32, u32, bool, u32)>,
     drawn: Option<Drawn>,
     tree: Option<Arc<LayoutTree>>,
     flag_mask: u8,
@@ -110,7 +125,16 @@ impl CardPlanCache {
             }
             return false;
         };
-        let key = (theme::pack::epoch(), drawn.scheme, card_w.to_bits(), vw.to_bits(), grid, tile.to_bits());
+        // Cards share one plan, so they read only the extensions' global values.
+        let key = (
+            theme::pack::epoch(),
+            crate::services::extensions::epoch(),
+            drawn.scheme,
+            card_w.to_bits(),
+            vw.to_bits(),
+            grid,
+            tile.to_bits(),
+        );
         if self.key != Some(key) {
             self.key = Some(key);
             self.flag_mask = tree.card_flag_mask();
@@ -697,9 +721,146 @@ fn flex_of(node: &LayoutNode) -> Option<f32> {
     }
 }
 
-/// The colour of `c` with the theme's colours.
-pub(super) fn solid(c: &ColorExpr, vars: &ColorVars) -> Hsla {
-    theme::rgba8_to_hsla(c.solid(vars))
+/// The colour of `c` with the theme's colours (and the extensions' for `$ext.*`).
+pub(super) fn solid(c: &ColorExpr, vars: &ColorVars, ext: Option<&ExtThemeData>) -> Hsla {
+    theme::rgba8_to_hsla(c.solid_with_ext(vars, ext))
+}
+
+/// Whether `id` is a widget an extension draws (`ext:<id>.<name>`) or a
+/// region extensions fill (`ext.region.*`, `ext.header_actions`).
+fn is_ext_widget(id: &str) -> bool {
+    id.starts_with("ext:") || id.starts_with("ext.")
+}
+
+/// Collects enabled extension widget placements targeting `target` (respecting
+/// `UiState.ext_slots` hidden & order) and runs the 3-tier
+/// [`inject_ext_widgets`] rule on `root` (respecting `[extensions] auto_place`).
+pub(super) fn inject_ext_widgets_for(
+    root: &mut LayoutNode,
+    target: LayoutTarget,
+    theme: &ResolvedTheme,
+    ext_slots: Option<&BTreeMap<String, ExtSlotPrefs>>,
+) -> Vec<String> {
+    let want = match target {
+        LayoutTarget::Focus => WidgetTarget::Focus,
+        LayoutTarget::Drawer => WidgetTarget::Drawer,
+        LayoutTarget::Shell => WidgetTarget::Shell,
+        LayoutTarget::Card => return Vec::new(),
+    };
+    let (slot_key, region) = match target {
+        LayoutTarget::Focus => ("focus.panels", "focus_panels"),
+        LayoutTarget::Drawer => ("drawer.panels", "drawer_panels"),
+        LayoutTarget::Shell => ("shell.header.actions", "header_actions"),
+        LayoutTarget::Card => return Vec::new(),
+    };
+    let prefs = ext_slots.and_then(|m| m.get(slot_key));
+    let mut placements: Vec<ExtWidgetPlacement> = Vec::new();
+    for m in crate::ui::hui::cached_manifests() {
+        for w in &m.contributes.widgets {
+            if !w.targets.contains(&want) {
+                continue;
+            }
+            let full_id = format!("ext:{}.{}", m.id, w.id);
+            if prefs.is_some_and(|p| p.hidden.iter().any(|h| h == &full_id)) {
+                continue;
+            }
+            placements.push(ExtWidgetPlacement { id: full_id, region: region.to_owned(), default_anchor: w.default_anchor.clone() });
+        }
+    }
+    if let Some(p) = prefs.filter(|p| !p.order.is_empty()) {
+        placements.sort_by_key(|w| p.order.iter().position(|o| o == &w.id).unwrap_or(usize::MAX));
+    }
+    if placements.is_empty() {
+        return Vec::new();
+    }
+    let ids: Vec<String> = placements.iter().map(|p| p.id.clone()).collect();
+    let mut list = vec![std::mem::replace(root, LayoutNode::Spacer { flex: 0. })];
+    inject_ext_widgets(&mut list, target, &placements, theme.extensions.auto_place);
+    *root = if list.len() == 1 { list.pop().unwrap() } else { LayoutNode::Col { style: NodeStyle::default(), children: list } };
+    ids
+}
+
+/// Renders up to 3 derived extension badges for `game_key` in 0 ms from
+/// `ExtSnapshot::card_badges` (zero JS on card render).
+pub(super) fn render_card_ext_badges(game_key: &str) -> Option<AnyElement> {
+    let badges = crate::ui::hui::cached_snapshot().card_badges(game_key);
+    if badges.is_empty() {
+        return None;
+    }
+    let row = div().flex().flex_wrap().items_center().gap(px(4.)).min_w_0().children(
+        badges.into_iter().take(heronite_ext::data_store::MAX_CARD_BADGES_PER_GAME).map(|b| {
+            let tone = crate::ui::hui::badge_tone(b.tone);
+            let (fg, bg, border) = crate::ui::hui::tone_colors(tone);
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(3.))
+                .px(px(6.))
+                .py(px(2.))
+                .rounded(px(4.))
+                .bg(bg)
+                .border_1()
+                .border_color(border)
+                .text_size(px(10.5))
+                .font_weight(theme::W_BOLD)
+                .text_color(fg)
+                .children(b.icon.as_deref().map(|ic| crate::ui::icon(crate::ui::hui::ext_icon(ic), px(11.), fg)))
+                .child(div().max_w(px(96.)).truncate().child(b.text))
+        }),
+    );
+    Some(row.into_any_element())
+}
+
+/// Renders a lightweight 0 ms fallback extension widget card when `ext:<id>.<w>`
+/// is placed in a Drawer / Focus layout without a caller-provided surface.
+fn render_cached_ext_widget(widget_id: &str, ext: Option<&ExtThemeData>) -> Option<AnyElement> {
+    let (ext_id, widget_name) = heronite_themes::layout::parse_ext_widget_id(widget_id)?;
+    let manifest = crate::ui::hui::cached_manifests().into_iter().find(|m| m.id == ext_id)?;
+    let spec = manifest.contributes.widgets.iter().find(|w| w.id == widget_name)?;
+    let title = spec.label.clone().unwrap_or_else(|| manifest.name.clone());
+    let mut rows: Vec<heronite_ext::hui::KvPair> = Vec::new();
+    if let Some(data) = ext {
+        let prefix = format!("{ext_id}.");
+        for (k, v) in data.game.iter().chain(data.global.iter()) {
+            if let Some(short) = k.strip_prefix(&prefix) {
+                if rows.iter().any(|r| r.label == short) {
+                    continue;
+                }
+                let text = match v {
+                    serde_json::Value::String(s) => s.clone(),
+                    serde_json::Value::Bool(b) => b.to_string(),
+                    serde_json::Value::Number(n) => n.to_string(),
+                    _ => continue,
+                };
+                rows.push(heronite_ext::hui::KvPair { label: short.to_owned(), value: text, tone: heronite_ext::hui::Tone::Neutral });
+                if rows.len() >= 4 {
+                    break;
+                }
+            }
+        }
+    }
+    let nodes = if rows.is_empty() {
+        vec![heronite_ext::hui::HuiNode::Text {
+            id: format!("ext:{ext_id}:widget:{widget_name}:title"),
+            text: title,
+            tone: heronite_ext::hui::Tone::Muted,
+            size: heronite_ext::hui::Size::Sm,
+            bold: false,
+        }]
+    } else {
+        vec![
+            heronite_ext::hui::HuiNode::Text {
+                id: format!("ext:{ext_id}:widget:{widget_name}:h"),
+                text: title,
+                tone: heronite_ext::hui::Tone::Neutral,
+                size: heronite_ext::hui::Size::Md,
+                bold: true,
+            },
+            heronite_ext::hui::HuiNode::Kv { id: format!("ext:{ext_id}:widget:{widget_name}:kv"), items: rows },
+        ]
+    };
+    Some(crate::ui::hui::render_widget_nodes(&manifest.name, &nodes))
 }
 
 /// Turns `when`-free layout nodes into elements.
@@ -736,6 +897,11 @@ pub(super) struct Renderer<'a> {
     /// The library column's draggable edge (`size_library_column`), laid
     /// over the `<split>` beside it, and the column it belongs to.
     pub library_edge: Option<(AnyElement, LibraryColumn)>,
+    /// What `$ext.*` colours and `{ext.*}` texts read.
+    pub ext: Option<Arc<ExtThemeData>>,
+    /// The extensions' widgets and regions, by layout id (`ext:<id>.<name>`,
+    /// `ext.region.*`); one missing draws nothing.
+    pub ext_widgets: HashMap<String, AnyElement>,
 }
 
 impl<'a> Renderer<'a> {
@@ -757,6 +923,8 @@ impl<'a> Renderer<'a> {
             clip_radius: None,
             tile_radius: None,
             library_edge: None,
+            ext: drawn.ext.clone(),
+            ext_widgets: HashMap::new(),
         }
     }
 
@@ -767,6 +935,13 @@ impl<'a> Renderer<'a> {
 
     /// `node` (evaluated, see [`LayoutTree::evaluate`]) as an element.
     pub fn render(&mut self, node: &LayoutNode) -> AnyElement {
+        if self.target == LayoutTarget::Drawer && self.ext_widgets.is_empty() {
+            let mut cloned = node.clone();
+            let ids = inject_ext_widgets_for(&mut cloned, LayoutTarget::Drawer, self.theme, None);
+            if !ids.is_empty() {
+                return self.render_opt(&cloned).unwrap_or_else(|| div().into_any_element());
+            }
+        }
         self.render_opt(node).unwrap_or_else(|| div().into_any_element())
     }
 
@@ -860,7 +1035,16 @@ impl<'a> Renderer<'a> {
                 Some(self.styled(div().flex_none().w_full().h(px(1.)).bg(theme::row_separator()), style).into_any_element())
             }
             LayoutNode::Widget { id, style } => {
-                let el = self.widgets.remove(id.as_str())?;
+                let el = match self.widgets.remove(id.as_str()) {
+                    Some(el) => el,
+                    None if id == "card.ext_badges" && self.target == LayoutTarget::Card => {
+                        render_card_ext_badges(self.id_prefix.as_ref())?
+                    }
+                    None if is_ext_widget(id) => {
+                        self.ext_widgets.remove(id.as_str()).or_else(|| render_cached_ext_widget(id, self.ext.as_deref()))?
+                    }
+                    None => return None,
+                };
                 if *style == NodeStyle::default() {
                     Some(el)
                 } else {
@@ -903,13 +1087,15 @@ impl<'a> Renderer<'a> {
             }
             LayoutNode::Text { value, size, bold, color, style } => {
                 let size = size.unwrap_or(13.).clamp(6., 96.);
-                let colour = color.as_ref().map_or(theme::text_bright(), |c| solid(c, &self.vars));
+                let colour = color.as_ref().map_or(theme::text_bright(), |c| solid(c, &self.vars, self.ext.as_deref()));
+                // `{ext.<id>.<key>}` placeholders; a text without one is kept as it is.
+                let value = if value.contains("{ext.") { resolve_ext_templates(value, self.ext.as_deref()) } else { value.clone() };
                 let text = div()
                     .text_size(px(size))
                     .line_height(px(size * 1.3))
                     .text_color(colour)
                     .when(*bold, |d| d.font_weight(theme::W_BOLD))
-                    .child(SharedString::from(value.clone()));
+                    .child(SharedString::from(value));
                 Some(self.styled(text, style).into_any_element())
             }
             // Gone once evaluated; drawn as the column it stands for.
@@ -1127,10 +1313,10 @@ impl<'a> Renderer<'a> {
         let b = style.border_edges();
         if b.top > 0. || b.right > 0. || b.bottom > 0. || b.left > 0. {
             el = el.border_t(px(b.top)).border_r(px(b.right)).border_b(px(b.bottom)).border_l(px(b.left));
-            el = el.border_color(style.border_color.as_ref().map_or(theme::card_border(), |c| solid(c, &self.vars)));
+            el = el.border_color(style.border_color.as_ref().map_or(theme::card_border(), |c| solid(c, &self.vars, self.ext.as_deref())));
         } else if let Some(c) = &style.border_color {
             // A colour for the border an element already has (glass).
-            el = el.border_color(solid(c, &self.vars));
+            el = el.border_color(solid(c, &self.vars, self.ext.as_deref()));
         }
         if let Some(bg) = &style.bg {
             el = self.paint(el, bg, r.unwrap_or(0.));
@@ -1150,7 +1336,7 @@ impl<'a> Renderer<'a> {
     /// `bg` behind `el`'s children: a colour, a two-stop gradient, or the
     /// bands of a longer one (GPUI gradients take two stops).
     fn paint<E: Styled + ParentElement>(&self, el: E, bg: &ColorExpr, radius: f32) -> E {
-        match bg.resolve(&self.vars) {
+        match bg.resolve_with_ext(&self.vars, self.ext.as_deref()) {
             Paint::Solid(c) => el.bg(theme::rgba8_to_hsla(c)),
             Paint::Gradient { angle_deg, stops } => match stops.as_slice() {
                 [] => el,

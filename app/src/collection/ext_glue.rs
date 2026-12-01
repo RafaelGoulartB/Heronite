@@ -1,0 +1,198 @@
+//! The Collection's side of the general extensions: what they ask of the
+//! interface (`ExtAppAction`), HUI surface hosting (`OpenSurface` /
+//! `CloseSurface`), `heronite-epic-login --store ext` web-login bridge,
+//! library/launch events, slot preference ordering, and grid policy proposals.
+
+use gpui_kit::*;
+use heronite_ext::library_host::WebLoginRequest;
+use heronite_i18n::tr;
+use serde_json::Value;
+
+use super::CollectionView;
+use crate::console::ext_surface::ExtSurfaceView;
+use crate::services::extensions::{self, ActiveSurfaceId, ExtAppAction, ExtensionsEvent};
+use crate::ui::hui::effects::{spawn_web_login, WebLoginOutcome};
+use crate::ui::hui::{ext_display_name, sync_ext_cache, HuiSurfaceView};
+
+impl CollectionView {
+    /// Starts the extensions service (it reads the installed extensions off
+    /// the UI thread), mirrors its snapshot/manifests into the 0 ms UI cache,
+    /// and acts on what extensions ask.
+    pub(super) fn init_extensions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let service = extensions::extensions_service(cx);
+        {
+            let read = service.read(cx);
+            sync_ext_cache(read.snapshot(), read.installed());
+        }
+        cx.subscribe_in(&service, window, |this, svc, ev: &ExtensionsEvent, window, cx| match ev {
+            ExtensionsEvent::Changed => {
+                let (proposal, snap, installed) = {
+                    let read = svc.read(cx);
+                    (read.grid_proposal().map(|(_, p)| *p).unwrap_or_default(), read.snapshot(), read.installed().to_vec())
+                };
+                sync_ext_cache(snap, &installed);
+                if proposal != this.ext_grid {
+                    this.ext_grid = proposal;
+                    this.grid.reveal = true;
+                }
+                cx.notify();
+            }
+            ExtensionsEvent::Notice(text) => this.show_toast(text.clone(), false, cx),
+            ExtensionsEvent::Action(action) => this.on_ext_action(action.clone(), window, cx),
+        })
+        .detach();
+    }
+
+    fn on_ext_action(&mut self, action: ExtAppAction, window: &mut Window, cx: &mut Context<Self>) {
+        match action {
+            ExtAppAction::OpenMetadataEditor(key) => self.open_metadata_for(&key, window, cx),
+            ExtAppAction::OpenCovers(key) => self.open_covers_for(&key, window, cx),
+            ExtAppAction::OpenGameSettings { key, .. } => {
+                self.select(key.into(), false);
+                self.open_game_settings(window, cx);
+            }
+            // The idle fill's next pass looks the game up (with the others that have none).
+            ExtAppAction::FetchMetadata(_) => self.fill_metadata_now(cx),
+            ExtAppAction::Navigate(route) => match crate::pages::Page::from_debug(&route) {
+                Some(page) => self.navigate(page, window, cx),
+                None => log::info!("an extension asked for the unknown page {route:?}"),
+            },
+            ExtAppAction::Notify { title, body, error, .. } => {
+                let text = match title.filter(|t| !t.is_empty()) {
+                    Some(t) => format!("{t}: {body}"),
+                    None => body,
+                };
+                self.show_toast(text, error, cx);
+            }
+            ExtAppAction::SetGridPolicy { policy, .. } => {
+                if policy != self.ext_grid {
+                    self.ext_grid = policy;
+                    self.grid.reveal = true;
+                }
+            }
+            ExtAppAction::Launch(key) => {
+                if let Some(game) = self.game_for(&key) {
+                    crate::system::play_game(cx, game);
+                }
+            }
+            ExtAppAction::Stop(key) => {
+                if let Some(game) = self.game_for(&key) {
+                    crate::system::stop_running(cx, &game.app_name);
+                }
+            }
+            ExtAppAction::ReloadLibrary => self.reload(cx),
+            ExtAppAction::OpenSurface(surface_id) => self.open_ext_surface(surface_id, window, cx),
+            ExtAppAction::CloseSurface(surface_id) => self.close_ext_surface(surface_id, cx),
+            ExtAppAction::RequestWebLogin { ext_id, spec } => self.start_ext_web_login(ext_id, spec, cx),
+        }
+        cx.notify();
+    }
+
+    fn open_ext_surface(&mut self, surface_id: ActiveSurfaceId, window: &mut Window, cx: &mut Context<Self>) {
+        // Inline `HuiSurface::Widget` surfaces render inside Focus / Drawer panels,
+        // never hijacking the modal dialog slot.
+        let is_inline_widget = extensions::extensions_started(cx)
+            .and_then(|svc| {
+                svc.read(cx)
+                    .surface(surface_id)
+                    .and_then(|s| s.surface.as_ref())
+                    .map(|t| matches!(t, heronite_ext::hui::HuiSurface::Widget { .. }))
+            })
+            .unwrap_or(false);
+        if is_inline_widget {
+            cx.notify();
+            return;
+        }
+        if crate::console::active() {
+            let view = cx.new(|cx| ExtSurfaceView::new(surface_id, cx));
+            self.open_dialog(view, cx);
+        } else {
+            let view = cx.new(|cx| HuiSurfaceView::new(surface_id, window, cx));
+            self.open_dialog(view, cx);
+        }
+    }
+
+    fn close_ext_surface(&mut self, surface_id: ActiveSurfaceId, cx: &mut Context<Self>) {
+        let matches_open = self.dialog.as_ref().is_some_and(|view| {
+            view.clone().downcast::<HuiSurfaceView>().ok().is_some_and(|v| v.read(cx).surface_id() == surface_id)
+                || view.clone().downcast::<ExtSurfaceView>().ok().is_some_and(|v| v.read(cx).surface_id() == surface_id)
+        });
+        if matches_open {
+            self.dialog = None;
+            self.dialog_sub = None;
+            self.dialog_hook = None;
+            cx.notify();
+        }
+    }
+
+    fn start_ext_web_login(&mut self, ext_id: String, spec: WebLoginRequest, cx: &mut Context<Self>) {
+        let Some(svc) = extensions::extensions_started(cx) else { return };
+        let Some(manager) = svc.read(cx).manager().cloned() else { return };
+        let ext_name = ext_display_name(&ext_id);
+        let task = spawn_web_login(ext_id.clone(), ext_name.clone(), spec, self.data_paths.clone(), manager, cx);
+        cx.spawn(async move |this, cx| {
+            let outcome = task.await;
+            this.update(cx, |this, cx| match outcome {
+                WebLoginOutcome::SignedIn { .. } => {
+                    this.show_toast(tr!("Signed in to {name}", name = ext_name), false, cx);
+                }
+                WebLoginOutcome::Cancelled => {}
+                WebLoginOutcome::Failed(err) => {
+                    this.show_toast(tr!("{name}: {err}", name = ext_name, err = err), true, cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Invokes a contributed extension command with `with_gesture = true` and
+    /// surfaces any failure as a toast.
+    pub(super) fn invoke_ext_command(&mut self, ext_id: String, command: String, args: Value, cx: &mut Context<Self>) {
+        let Some(svc) = extensions::extensions_started(cx) else { return };
+        let ext_name = ext_display_name(&ext_id);
+        let task = svc.update(cx, |s, cx| s.invoke_command(&ext_id, &command, args, true, cx));
+        cx.spawn(async move |this, cx| {
+            if let Err(err) = task.await {
+                this.update(cx, |this, cx| {
+                    this.show_toast(tr!("{name}: {err}", name = ext_name, err = err), true, cx);
+                })
+                .ok();
+            }
+        })
+        .detach();
+    }
+
+    /// Applies `UiState.ext_slots` visibility (`hidden`) and custom ordering
+    /// (`order`) to a list of `(item_key, T)` contributions for `slot_id`.
+    pub(super) fn ext_slot_filter_and_order<T>(&self, slot_id: &str, items: Vec<(String, T)>) -> Vec<(String, T)> {
+        let Some(prefs) = self.ui.ext_slots.get(slot_id) else {
+            return items;
+        };
+        let mut kept: Vec<(String, T)> = items.into_iter().filter(|(k, _)| !prefs.hidden.iter().any(|h| h == k)).collect();
+        if !prefs.order.is_empty() {
+            kept.sort_by_key(|(k, _)| prefs.order.iter().position(|o| o == k).unwrap_or(usize::MAX));
+        }
+        kept
+    }
+
+    /// Hands a freshly loaded library to the extensions (`library.loaded`,
+    /// then what changed at each reload).
+    pub(super) fn ext_library_loaded(&mut self, cx: &mut Context<Self>) {
+        let (Some(lib), Some(service)) = (self.lib.clone(), extensions::extensions_started(cx)) else { return };
+        service.update(cx, |s, cx| s.library_loaded(lib, cx));
+    }
+
+    /// `app_name` started or ended (`elapsed` given): `game.started` /
+    /// `game.stopped` with the game's key.
+    pub(super) fn ext_launch_event(&mut self, app_name: &str, elapsed: Option<std::time::Duration>, cx: &mut Context<Self>) {
+        let Some(service) = extensions::extensions_started(cx) else { return };
+        let Some(key) = self.lib.as_ref().and_then(|l| l.games.iter().find(|g| g.app_name == app_name)).map(|g| g.key.clone()) else {
+            return;
+        };
+        service.update(cx, |s, cx| match elapsed {
+            None => s.game_started(&key, cx),
+            Some(d) => s.game_stopped(&key, d.as_secs(), cx),
+        });
+    }
+}

@@ -40,13 +40,15 @@ pub(super) enum Flyout {
     Help,
     /// "Metadata" of a selection (`metadata_menu.rs`).
     Metadata,
+    /// One extension `game_menu` nested submenu (max 1 flyout level).
+    Ext(usize),
 }
 
 /// Groups of a game's context menu, in order: play, organize (status,
 /// categories, favourite, hidden), the game, its installation, what is added
 /// to the game (mods, ReShade), shortcuts,
-/// removing it, the log, then "Select multiple".
-const GROUPS: usize = 9;
+/// removing it, the log, extension items, then "Select multiple".
+const GROUPS: usize = 10;
 
 /// The store's install actions (verify, modify, move...): one "Manage
 /// installation" row with a flyout.
@@ -283,6 +285,7 @@ impl CollectionView {
                 groups[group].push(row.into_any_element());
             }
         }
+        groups[GROUPS - 2].extend(self.ext_game_menu_rows(&game, &key, playing, open, flyout_left, cx));
         groups[GROUPS - 1].push(self.select_row(&card_key, cx).into_any_element());
         let mut menu = paper().min_w(px(240.));
         for (i, rows) in groups.into_iter().filter(|g| !g.is_empty()).enumerate() {
@@ -683,6 +686,110 @@ impl CollectionView {
             .child(icon(a.icon, px(18.), theme::text_muted()))
             .child(a.label)
             .on_click(cx.listener(move |this, _, window, cx| this.run_game_action(&k, &action, window, cx)))
+    }
+
+    /// Extension-contributed `game_menu` rows for `game`, evaluated in 0 ms
+    /// against `ExtThemeData` / `ExtSnapshot` (zero JS on menu open), with `✓`
+    /// checkmarks and up to 1 nested flyout level.
+    fn ext_game_menu_rows(
+        &self,
+        game: &CollectionGame,
+        key: &SharedString,
+        playing: bool,
+        open: Option<Flyout>,
+        flyout_left: bool,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        use crate::ui::hui::{cached_manifests, eval_ext_when, ext_icon, ExtWhenGame};
+        let manifests = cached_manifests();
+        if manifests.is_empty() {
+            return Vec::new();
+        }
+        let ext_data = crate::services::extensions::theme_data(Some(&game.key));
+        let gctx = ExtWhenGame { selected: true, installed: game.installed, playing, favourite: game.favourite };
+        let mut candidates = Vec::new();
+        for m in manifests {
+            for mi in &m.contributes.game_menu {
+                if let Some(expr) = &mi.when {
+                    if !eval_ext_when(expr, &m.id, ext_data.as_deref(), gctx) {
+                        continue;
+                    }
+                }
+                let slot_key = format!("ext:{}.{}", m.id, mi.id);
+                candidates.push((slot_key, (m.id.clone(), mi.clone())));
+            }
+        }
+        let ordered = self.ext_slot_filter_and_order("game_menu", candidates);
+        let mut rows = Vec::new();
+        for (idx, (_, (ext_id, mi))) in ordered.into_iter().enumerate() {
+            let ic = mi.icon.as_deref().map(ext_icon).unwrap_or(Icon::Extension);
+            if !mi.items.is_empty() {
+                // Max 1 nested flyout level: leaf sub-items only.
+                let sub_items: Vec<_> = mi
+                    .items
+                    .iter()
+                    .filter(|sub| sub.command.is_some())
+                    .filter(|sub| sub.when.as_deref().is_none_or(|e| eval_ext_when(e, &ext_id, ext_data.as_deref(), gctx)))
+                    .collect();
+                if sub_items.is_empty() {
+                    continue;
+                }
+                let flyout = Flyout::Ext(idx);
+                let mut wrap = div().relative().child(
+                    item(SharedString::from(format!("cm-ext-{idx}")))
+                        .child(icon(ic, px(18.), theme::text_muted()))
+                        .child(mi.label.clone())
+                        .child(div().flex_1())
+                        .child(icon(Icon::ChevronRight, px(18.), theme::text_muted()))
+                        .on_hover(cx.listener(move |this, h: &bool, _, cx| {
+                            if *h {
+                                this.show_flyout(Some(flyout), cx);
+                            }
+                        })),
+                );
+                if open == Some(flyout) {
+                    let mut fly = paper().min_w(px(230.));
+                    for (si, sub) in sub_items.into_iter().enumerate() {
+                        let Some(cmd) = sub.command.clone() else { continue };
+                        let checked = sub.checked.as_deref().is_some_and(|e| eval_ext_when(e, &ext_id, ext_data.as_deref(), gctx));
+                        let sub_ic = sub.icon.as_deref().map(ext_icon);
+                        let eid = ext_id.clone();
+                        let gkey = key.to_string();
+                        fly = fly.child(
+                            item(SharedString::from(format!("cm-ext-{idx}-sub-{si}")))
+                                .children(sub_ic.map(|i| icon(i, px(18.), theme::text_muted())))
+                                .child(sub.label.clone())
+                                .when(checked, |d| d.child(div().flex_1()).child(icon(Icon::Check, px(18.), theme::accent())))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.close_context_menu(cx);
+                                    this.invoke_ext_command(eid.clone(), cmd.clone(), serde_json::json!({ "gameKey": gkey }), cx);
+                                })),
+                        );
+                    }
+                    wrap = wrap.child(place_flyout(div().absolute().top(px(-6.)).occlude().child(fly), flyout_left));
+                }
+                rows.push(wrap.into_any_element());
+            } else if let Some(cmd) = mi.command {
+                let checked = mi.checked.as_deref().is_some_and(|e| eval_ext_when(e, &ext_id, ext_data.as_deref(), gctx));
+                let eid = ext_id.clone();
+                let gkey = key.to_string();
+                let row = item(SharedString::from(format!("cm-ext-{idx}")))
+                    .on_hover(cx.listener(|this, h: &bool, _, cx| {
+                        if *h {
+                            this.show_flyout(None, cx);
+                        }
+                    }))
+                    .child(icon(ic, px(18.), theme::text_muted()))
+                    .child(mi.label.clone())
+                    .when(checked, |d| d.child(div().flex_1()).child(icon(Icon::Check, px(18.), theme::accent())))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.close_context_menu(cx);
+                        this.invoke_ext_command(eid.clone(), cmd.clone(), serde_json::json!({ "gameKey": gkey }), cx);
+                    }));
+                rows.push(row.into_any_element());
+            }
+        }
+        rows
     }
 
     /// Full-window click catcher that closes the menu, with `menu` anchored at `position`.

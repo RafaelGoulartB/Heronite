@@ -76,6 +76,11 @@ pub(crate) enum Act {
     Game(String, GameAction),
     /// Lists every action of the game (the palette's second level).
     GameActions(String),
+    /// A command contributed by an installed general extension (`palette.commands`).
+    ExtCommand {
+        ext_id: String,
+        command: String,
+    },
 }
 
 impl Act {
@@ -238,6 +243,7 @@ fn section_help(s: Section) -> &'static str {
         Section::Overlay => crate::overlay::labels::palette_help(),
         Section::Replay => tr!("Last seconds of a game, saved with Guide + X"),
         Section::Metadata => tr!("Sources of details and pictures, their order and keys"),
+        Section::Extensions => tr!("Installed extensions, permissions and settings"),
         Section::Achievements => tr!("RetroAchievements account, Steam key, notifications"),
         Section::Screenshots => tr!("Folder, capture shortcut, preview cache"),
         Section::Saves => tr!("Ludusavi save backups and restoring them"),
@@ -746,6 +752,29 @@ pub(super) fn view_entries(ui: &UiState, facets: &FacetOptions, categories: &Cat
         }
     }
     v
+}
+
+/// One entry for every command contributed by an installed enabled general
+/// extension (`contributes.commands` in `extension.toml`).
+pub(super) fn ext_command_entries() -> Vec<Entry> {
+    let mut out = Vec::new();
+    for m in crate::ui::hui::cached_manifests() {
+        for cmd in &m.contributes.commands {
+            let ic = cmd.icon.as_deref().map(crate::ui::hui::ext_icon).unwrap_or(Icon::Extension);
+            let id = format!("ext:{}:{}", m.id, cmd.id);
+            let kw = format!("{} {} extension", m.name, cmd.id);
+            out.push(Entry::new(
+                Kind::Action,
+                Act::ExtCommand { ext_id: m.id.clone(), command: cmd.id.clone() },
+                id,
+                &cmd.label,
+                &m.name,
+                ic,
+                &kw,
+            ));
+        }
+    }
+    out
 }
 
 /// A page's palette command.

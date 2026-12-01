@@ -335,6 +335,15 @@ impl CollectionView {
                 let theme_updates = themes_svc.snapshot().updates.len();
                 let theme_label = themes_svc.active_resolved().map_or_else(|| "Heronite".to_string(), |t| t.name.clone());
                 let themes_trailing = Trailing::Meta(theme_label, theme_updates > 0);
+                let extensions_trailing = match crate::services::extensions::extensions_started(cx) {
+                    Some(svc) => {
+                        let s = svc.read(cx);
+                        let active = s.installed().iter().filter(|e| e.enabled() && e.error.is_none() && e.stopped().is_none()).count();
+                        let label = if active == 0 { tr!("None").to_string() } else { trn!(active, "{n} active", "{n} active") };
+                        Trailing::Meta(label, !s.updates().is_empty())
+                    }
+                    None => Trailing::Meta(tr!("None").to_string(), false),
+                };
                 let mut refresh = this.nav_refresh_button(cx);
                 let mut trailing = |page: Page| match page {
                     Page::Collection => match refresh.take() {
@@ -433,6 +442,12 @@ impl CollectionView {
                             this.open_themes(crate::services::themes::ThemesRequest::Manage, window, cx);
                         },
                     )))
+                    .child(nav_row("nav-extensions".into(), Icon::Extension, tr!("Extensions"), extensions_trailing, false).on_click(
+                        cx.listener(|this, _, window, cx| {
+                            this.open_menu = None;
+                            this.open_extensions_manager(crate::dialogs::extensions_manager::ExtensionsModalTab::Installed, window, cx);
+                        }),
+                    ))
                     .child(menu_separator())
                     .child(
                         nav_row(

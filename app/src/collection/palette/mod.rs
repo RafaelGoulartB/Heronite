@@ -70,6 +70,7 @@ pub(crate) fn global_entries(cx: &App) -> Vec<Entry> {
     if let Some(e) = v.iter_mut().find(|e| e.act == Act::ReviewMatches).filter(|_| !waiting) {
         e.disable(tr!("No game waits for review"));
     }
+    v.extend(sources::ext_command_entries());
     v
 }
 
@@ -379,6 +380,10 @@ impl CollectionView {
             Act::GameActions(_) => {}
             // Run with the palette open (`on_palette_event`).
             Act::Random(_) => {}
+            Act::ExtCommand { ext_id, command } => {
+                let args = self.selected.as_deref().map(|k| serde_json::json!({ "gameKey": k })).unwrap_or(serde_json::Value::Null);
+                self.invoke_ext_command(ext_id, command, args, cx);
+            }
         }
     }
 

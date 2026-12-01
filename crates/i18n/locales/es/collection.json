@@ -591,5 +591,13 @@
   "{n} shows a crop on the desktop": "{n} muestra un recorte en el modo escritorio",
   "{n} show a crop on the desktop": "{n} muestran un recorte en el modo escritorio",
   "{n} shows another picture on the desktop": "{n} muestra otra imagen en el escritorio",
-  "{n} show another picture on the desktop": "{n} muestran otra imagen en el escritorio"
+  "{n} show another picture on the desktop": "{n} muestran otra imagen en el escritorio",
+  "Columns": "Columnas",
+  "Auto": "Auto",
+  "Spacing": "Espaciado",
+  "Tight": "Ajustado",
+  "Normal": "Normal",
+  "Loose": "Amplio",
+  "Details drawer": "Panel de detalles",
+  "Push": "Empujar"
 }

@@ -23,7 +23,7 @@ use serde_json::{json, Value};
 
 use heronite_data::clients::Client;
 
-use super::cli::LaunchRequest;
+use super::cli::{ExtUri, LaunchRequest};
 
 mod transport;
 
@@ -41,6 +41,8 @@ pub struct Message {
     pub screenshot: bool,
     /// Open or close the quick launcher (`heronite://quick-launch`).
     pub quick_launch: bool,
+    /// An address for a general extension (`heronite://ext/...`).
+    pub ext_uri: Option<ExtUri>,
     /// The second invocation's `XDG_ACTIVATION_TOKEN` (Wayland), which lets
     /// the quick launcher it opens take the focus (GNOME refuses it a window
     /// opened without one).
@@ -85,6 +87,9 @@ impl Message {
         if self.quick_launch {
             line["quickLaunch"] = true.into();
         }
+        if let Some(uri) = &self.ext_uri {
+            line["extUri"] = json!({ "id": uri.ext_id, "path": uri.path, "query": uri.query });
+        }
         if let Some(token) = &self.activation_token {
             line["activationToken"] = token.as_str().into();
         }
@@ -110,6 +115,25 @@ impl Message {
         let flag = |k: &str| v.get(k).and_then(Value::as_bool).unwrap_or(false);
         let mod_link = v.get("modLink").and_then(Value::as_str).filter(|l| super::cli::is_mod_link(l)).map(str::to_string);
         let open_client = v.get("openClient").and_then(Value::as_str).and_then(Client::from_id);
+        // Checked again as an address: the line comes from another process.
+        let ext_uri = v.get("extUri").and_then(|u| {
+            let id = u.get("id")?.as_str()?;
+            let path = u.get("path").and_then(Value::as_str).unwrap_or("");
+            let query: Vec<String> = u
+                .get("query")
+                .and_then(Value::as_object)
+                .map(|q| q.iter().filter_map(|(k, v)| Some(format!("{}={}", encode(k), encode(v.as_str()?)))).collect())
+                .unwrap_or_default();
+            match super::cli::parse_url(&format!(
+                "heronite://ext/{}/{}?{}",
+                encode(id),
+                path.split('/').map(encode).collect::<Vec<_>>().join("/"),
+                query.join("&")
+            )) {
+                Some(super::cli::UrlAction::Ext(uri)) => Some(uri),
+                _ => None,
+            }
+        });
         Some(Message {
             launch: request("launch"),
             open_client,
@@ -117,12 +141,20 @@ impl Message {
             stop: request("stop"),
             screenshot: flag("screenshot"),
             quick_launch: flag("quickLaunch"),
+            ext_uri,
             activation_token: v.get("activationToken").and_then(Value::as_str).filter(|t| !t.is_empty()).map(str::to_string),
             no_gui: flag("noGui"),
             console: flag("console"),
             fullscreen: flag("fullscreen"),
         })
     }
+}
+
+/// `s` with every byte but unreserved ones percent-encoded.
+fn encode(s: &str) -> String {
+    s.bytes()
+        .map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") })
+        .collect()
 }
 
 /// FNV-1a 64 of the data folder path: short and stable across runs.
@@ -341,6 +373,11 @@ mod tests {
             stop: None,
             screenshot: false,
             quick_launch: false,
+            ext_uri: Some(super::super::cli::ExtUri {
+                ext_id: "backloggd".into(),
+                path: "auth/callback".into(),
+                query: [("code".to_owned(), "a b&c=d".to_owned())].into(),
+            }),
             activation_token: Some("gnome-shell/Heronite/1234-0-host_TIME5678".into()),
             no_gui: true,
             console: true,

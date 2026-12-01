@@ -7,8 +7,9 @@
 use gpui_kit::component::slider::SliderState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_data::ui_state::FocusCoverSize;
+use heronite_data::ui_state::{DrawerMode, FocusCoverSize, GridPolicy, GRID_COVER_W};
 
+use super::grid_policy;
 use super::vm::ListItem;
 use super::CollectionView;
 use crate::theme;
@@ -67,14 +68,29 @@ pub(super) fn drawer_min_width(viewport_w: f32) -> f32 {
 }
 
 impl CollectionView {
-    /// Settings → Appearance → Density "Compact" halves the gaps.
+    /// Settings → Appearance → Density "Compact" halves the gaps; the grid's
+    /// spacing ([`GridPolicy::gap`]) scales them again.
     pub(super) fn list_metrics(&self) -> ListMetrics {
         let k = if theme::appearance().density == heronite_data::appearance::Density::Compact { 0.5 } else { 1. };
         if self.ui.grid_view {
+            let k = k * grid_policy::gap_factor(self.grid_policy().gap);
             ListMetrics { pad_l: GRID_PAD, pad_r: GRID_PAD, gap_x: GRID_GAP_X * k, gap_y: GRID_GAP_Y * k }
         } else {
             ListMetrics { pad_l: 13.6, pad_r: 16., gap_x: theme::CARD_GAP_X * k, gap_y: theme::CARD_GAP_Y * k }
         }
+    }
+
+    /// The grid's columns, spacing and drawer mode in effect (see
+    /// `grid_policy.rs`). Reads no file: the theme is the one drawn and the
+    /// extension's proposal is the one last announced.
+    pub(super) fn grid_policy(&self) -> GridPolicy {
+        let theme = theme::pack::active();
+        grid_policy::effective(&self.ui, theme.as_ref().map(|t| &t.grid), &self.ext_grid)
+    }
+
+    /// The drawer floats over the grid instead of taking its room.
+    pub(super) fn drawer_overlays(&self) -> bool {
+        self.grid_policy().drawer == DrawerMode::Overlay
     }
 
     pub(super) fn drawer_open(&self) -> bool {
@@ -96,12 +112,20 @@ impl CollectionView {
             self.card_w = card;
             return (w, cols);
         }
-        let w = if self.drawer_open() {
+        let policy = self.grid_policy();
+        // An overlaid drawer floats over the cards: the grid keeps its columns.
+        let w = if self.drawer_open() && policy.drawer == DrawerMode::Reflow {
             viewport_w - self.panel_width(super::resize::Panel::Drawer, viewport_w) - 2. * DRAWER_INSET
         } else {
             viewport_w
         };
-        let (cols, card) = grid_columns(w, self.ui.grid_cover_w * self.card_widen(), self.list_metrics().gap_x);
+        let gap = self.list_metrics().gap_x;
+        let widen = self.card_widen();
+        let fixed = policy.columns.and_then(|n| {
+            let avail = (w - 2. * GRID_PAD).max(0.);
+            grid_policy::fixed_card_width(avail, n, gap, GRID_COVER_W.0 * widen, GRID_COVER_W.1 * widen).map(|card| (usize::from(n), card))
+        });
+        let (cols, card) = fixed.unwrap_or_else(|| grid_columns(w, self.ui.grid_cover_w * widen, gap));
         self.card_w = card;
         (w, cols)
     }
@@ -281,6 +305,99 @@ impl CollectionView {
             (next, col.min(len(next) - 1))
         };
         Some(card(ri, col))
+    }
+
+    /// Builds inline HUI widget elements (`ext:<id>.<widget>`) for Focus or
+    /// Drawer layouts from active `HuiSurface::Widget` frames (or 0 ms
+    /// published snapshot data fallback), respecting `UiState.ext_slots`.
+    pub(super) fn build_ext_widgets(
+        &self,
+        target: heronite_ext::manifest::WidgetTarget,
+        game_key: &str,
+        cx: &App,
+    ) -> std::collections::HashMap<String, AnyElement> {
+        use heronite_ext::hui::HuiSurface;
+        use heronite_ext::manifest::WidgetTarget;
+        let slot_key = match target {
+            WidgetTarget::Focus => "focus.panels",
+            WidgetTarget::Drawer => "drawer.panels",
+            WidgetTarget::Shell => "shell.header.actions",
+            WidgetTarget::Console => "console.widgets",
+        };
+        let mut items = Vec::new();
+        for m in crate::ui::hui::cached_manifests() {
+            for w in &m.contributes.widgets {
+                if w.targets.contains(&target) {
+                    let full_id = format!("ext:{}.{}", m.id, w.id);
+                    items.push((full_id, (m.clone(), w.clone())));
+                }
+            }
+        }
+        let ordered = self.ext_slot_filter_and_order(slot_key, items);
+        if ordered.is_empty() {
+            return std::collections::HashMap::new();
+        }
+        let svc = crate::services::extensions::extensions_started(cx);
+        let ext_data = crate::services::extensions::theme_data(Some(game_key));
+        let mut out = std::collections::HashMap::with_capacity(ordered.len());
+        for (full_id, (manifest, spec)) in ordered {
+            // Prefer a live `HuiSurface::Widget` frame if the extension opened one.
+            let live_nodes = spec.surface.as_deref().and_then(|surf_id| {
+                svc.as_ref().and_then(|s| {
+                    s.read(cx).surfaces().find_map(|active| {
+                        if active.ext_id == manifest.id && active.surface_id == surf_id {
+                            if let Some(HuiSurface::Widget { body }) = &active.surface {
+                                return Some(body.clone());
+                            }
+                        }
+                        None
+                    })
+                })
+            });
+            let el = if let Some(nodes) = live_nodes {
+                crate::ui::hui::render_widget_nodes(&manifest.name, &nodes)
+            } else {
+                let mut pairs = Vec::new();
+                if let Some(data) = ext_data.as_deref() {
+                    let prefix = format!("{}.", manifest.id);
+                    for (k, v) in data.game.iter().chain(data.global.iter()) {
+                        if let Some(short) = k.strip_prefix(&prefix) {
+                            if pairs.iter().any(|p: &heronite_ext::hui::KvPair| p.label == short) {
+                                continue;
+                            }
+                            let text = match v {
+                                serde_json::Value::String(s) => s.clone(),
+                                serde_json::Value::Bool(b) => b.to_string(),
+                                serde_json::Value::Number(n) => n.to_string(),
+                                _ => continue,
+                            };
+                            pairs.push(heronite_ext::hui::KvPair {
+                                label: short.to_owned(),
+                                value: text,
+                                tone: heronite_ext::hui::Tone::Neutral,
+                            });
+                            if pairs.len() >= 4 {
+                                break;
+                            }
+                        }
+                    }
+                }
+                let title = spec.label.clone().unwrap_or_else(|| manifest.name.clone());
+                let mut nodes = vec![heronite_ext::hui::HuiNode::Text {
+                    id: format!("ext:{}:w:{}:title", manifest.id, spec.id),
+                    text: title,
+                    tone: heronite_ext::hui::Tone::Neutral,
+                    size: heronite_ext::hui::Size::Md,
+                    bold: true,
+                }];
+                if !pairs.is_empty() {
+                    nodes.push(heronite_ext::hui::HuiNode::Kv { id: format!("ext:{}:w:{}:kv", manifest.id, spec.id), items: pairs });
+                }
+                crate::ui::hui::render_widget_nodes(&manifest.name, &nodes)
+            };
+            out.insert(full_id, el);
+        }
+        out
     }
 }
 

@@ -18,7 +18,7 @@ use heronite_data::appearance::{
 };
 use heronite_data::models::BackgroundSettings;
 use heronite_data::settings::{self, CoverAspect, PartialBackground};
-use heronite_data::ui_state::{FocusCoverSize, GridLabel, GRID_COVER_W};
+use heronite_data::ui_state::{DrawerMode, FocusCoverSize, GridGap, GridLabel, GRID_COVER_W};
 
 use super::header::Menu;
 use super::list_view::card_aspect;
@@ -380,12 +380,58 @@ impl CollectionView {
                 this.save_ui();
                 this.relayout_cards(cx);
             })))
+            .child(self.grid_layout_options(cx))
             .child(
                 option_row(tr!("Open details on select"), toggle("grid-open-sw", open, false))
                     .id("grid-open")
                     .cursor_pointer()
                     .on_click(cx.listener(|this, _, _, cx| this.set_open_on_select(!this.ui.grid_open_on_select, cx))),
             )
+    }
+
+    /// The grid's columns (Auto fits them to the cover size), spacing and
+    /// whether the details drawer pushes the grid aside or floats over it.
+    /// They show the user's own choices; a theme's `[grid]` or an
+    /// extension fills in those left at Auto / Normal / Push.
+    fn grid_layout_options(&mut self, cx: &mut Context<Self>) -> Div {
+        let columns: [(Option<u8>, &'static str); 8] = [
+            (None, tr!("Auto")),
+            (Some(4), "4"),
+            (Some(5), "5"),
+            (Some(6), "6"),
+            (Some(7), "7"),
+            (Some(8), "8"),
+            (Some(10), "10"),
+            (Some(12), "12"),
+        ];
+        let gaps = [(GridGap::Tight, tr!("Tight")), (GridGap::Normal, tr!("Normal")), (GridGap::Loose, tr!("Loose"))];
+        let drawers = [(DrawerMode::Reflow, tr!("Push")), (DrawerMode::Overlay, tr!("Overlay"))];
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .child(group(tr!("Columns")).child(segments("grid-columns", &columns, self.ui.grid_columns, true, cx, |this, n, cx| {
+                this.ui.grid_columns = n;
+                this.save_ui();
+                this.relayout_cards(cx);
+            })))
+            .child(group(tr!("Spacing")).child(segments("grid-gap", &gaps, self.ui.grid_gap, true, cx, |this, gap, cx| {
+                this.ui.grid_gap = gap;
+                this.save_ui();
+                this.relayout_cards(cx);
+            })))
+            .child(group(tr!("Details drawer")).child(segments(
+                "grid-drawer",
+                &drawers,
+                self.ui.grid_drawer_mode,
+                true,
+                cx,
+                |this, mode, cx| {
+                    this.ui.grid_drawer_mode = mode;
+                    this.save_ui();
+                    this.relayout_cards(cx);
+                },
+            )))
     }
 
     /// The covers' look, shared by both modes.
@@ -776,7 +822,12 @@ impl CollectionView {
         let panels =
             a.interface_mode == d.interface_mode && a.interface_opacity == d.interface_opacity && a.interface_blur == d.interface_blur;
         let mode = if self.ui.grid_view {
-            self.ui.grid_cover_w == GRID_COVER_W.2 && self.ui.grid_label == GridLabel::default() && self.ui.grid_open_on_select
+            self.ui.grid_cover_w == GRID_COVER_W.2
+                && self.ui.grid_label == GridLabel::default()
+                && self.ui.grid_open_on_select
+                && self.ui.grid_columns.is_none()
+                && self.ui.grid_gap == GridGap::default()
+                && self.ui.grid_drawer_mode == DrawerMode::default()
         } else {
             !self.ui.focus_list
                 && self.ui.focus_cover_size == FocusCoverSize::default()
@@ -796,6 +847,9 @@ impl CollectionView {
                 slider.update(cx, |s, cx| s.set_value(GRID_COVER_W.2, window, cx));
             }
             self.ui.grid_label = GridLabel::default();
+            self.ui.grid_columns = None;
+            self.ui.grid_gap = GridGap::default();
+            self.ui.grid_drawer_mode = DrawerMode::default();
             self.set_open_on_select(true, cx);
         } else {
             self.ui.focus_list = false;

@@ -10,6 +10,7 @@
 //! [`pointer`] (the mouse, as presses).
 
 pub mod browser;
+pub mod ext_surface;
 pub mod input;
 pub mod kit;
 pub mod layers;

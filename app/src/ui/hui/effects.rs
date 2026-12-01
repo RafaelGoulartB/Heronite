@@ -1,0 +1,349 @@
+//! HUI declarative side-effect executor and `heronite-epic-login --store ext`
+//! web-login bridge.
+//!
+//! All file pickers, web-login child processes, timers, and background jobs
+//! execute off the UI thread and deliver their results back into the active
+//! surface via `ExtensionsService::send_surface_msg` (or show a toast for
+//! standalone `RequestWebLogin` actions).
+
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::sync::Arc;
+use std::time::Duration;
+
+use gpui_kit::*;
+use heronite_data::DataPaths;
+use heronite_ext::hui::HuiEffect;
+use heronite_ext::library_host::WebLoginRequest;
+use heronite_ext::net_broker::StoredCookie;
+use heronite_ext::ExtManager;
+use heronite_i18n::tr;
+use serde_json::{json, Value};
+
+use super::{ext_display_name, finish_active_job, register_active_job, ActiveExtJob};
+use crate::pages::store::{login_helper, no_webview_notice, LOGIN_NO_WEBVIEW};
+use crate::services::extensions::{self, ActiveSurfaceId, ExtensionsService};
+
+/// Maximum timer delay an extension's `Schedule` effect may request (60 s).
+const MAX_SCHEDULE_MS: u64 = 60_000;
+
+/// Exit code `heronite-epic-login` returns when the user closes the window.
+const LOGIN_CLOSED: i32 = 4;
+
+fn parse_captured_cookies(raw: &str) -> Result<Vec<StoredCookie>, String> {
+    let doc: Value = serde_json::from_str(raw.trim()).map_err(|e| e.to_string())?;
+    let arr = doc.get("cookies").and_then(Value::as_array).ok_or_else(|| "missing cookies array".to_owned())?;
+    let mut out = Vec::with_capacity(arr.len());
+    for item in arr {
+        let Some(obj) = item.as_object() else { continue };
+        let (Some(name), Some(value)) = (obj.get("name").and_then(Value::as_str), obj.get("value").and_then(Value::as_str)) else {
+            continue;
+        };
+        if name.is_empty() {
+            continue;
+        }
+        out.push(StoredCookie {
+            name: name.to_owned(),
+            value: value.to_owned(),
+            domain: obj.get("domain").and_then(Value::as_str).map(str::to_owned),
+            path: obj.get("path").and_then(Value::as_str).unwrap_or("/").to_owned(),
+            secure: obj.get("secure").and_then(Value::as_bool).unwrap_or(true),
+            http_only: obj.get("http_only").or_else(|| obj.get("httpOnly")).and_then(Value::as_bool).unwrap_or(false),
+            expires_at: None,
+        });
+    }
+    Ok(out)
+}
+
+/// Outcome of running `heronite-epic-login --store ext` and storing the
+/// captured cookies into the extension's sealed [`CookieJarStore`].
+#[derive(Clone, Debug)]
+pub enum WebLoginOutcome {
+    SignedIn { count: usize },
+    Cancelled,
+    Failed(String),
+}
+
+/// Spawns `heronite-epic-login --store ext` on a background thread with an
+/// isolated profile directory, parses the captured cookies JSON from stdout,
+/// and seals them into `manager.cookies()` (never exposing cookies to JS).
+pub fn spawn_web_login(
+    ext_id: String,
+    ext_name: String,
+    spec: WebLoginRequest,
+    data_paths: DataPaths,
+    manager: Arc<ExtManager>,
+    cx: &App,
+) -> Task<WebLoginOutcome> {
+    let Some(helper) = login_helper() else {
+        return Task::ready(WebLoginOutcome::Failed(
+            tr!("The login window (heronite-epic-login) was not found next to the app.").to_string(),
+        ));
+    };
+    let profile = data_paths.general_extensions_cache_dir().join("web-login").join(&ext_id).join(&spec.login_id);
+    let title = tr!("{name} \u{2014} Sign in", name = ext_name);
+    cx.background_spawn(async move { run_web_login_blocking(helper, profile, title, ext_id, spec, manager) })
+}
+
+fn run_web_login_blocking(
+    helper: PathBuf,
+    profile: PathBuf,
+    title: String,
+    ext_id: String,
+    spec: WebLoginRequest,
+    manager: Arc<ExtManager>,
+) -> WebLoginOutcome {
+    let mut cmd = Command::new(helper);
+    cmd.arg("--store")
+        .arg("ext")
+        .arg("--url")
+        .arg(&spec.start_url)
+        .arg("--cookies-for")
+        .arg(&spec.session_for)
+        .arg("--profile")
+        .arg(&profile)
+        .arg("--title")
+        .arg(&title);
+    if !spec.done_url.trim().is_empty() {
+        cmd.arg("--done-prefix").arg(&spec.done_url);
+    }
+    cmd.stdin(Stdio::null());
+    let output = match heronite_data::proc::guard(&mut cmd).output() {
+        Ok(o) => o,
+        Err(err) => return WebLoginOutcome::Failed(tr!("Could not open the login window: {err}", err).to_string()),
+    };
+    if output.status.code() == Some(LOGIN_CLOSED) {
+        return WebLoginOutcome::Cancelled;
+    }
+    if !cfg!(windows) && output.status.code() == Some(127) {
+        return WebLoginOutcome::Failed(tr!("The login window needs WebKitGTK 4.1, which is not installed.").to_string());
+    }
+    if cfg!(windows) && output.status.code() == Some(LOGIN_NO_WEBVIEW) {
+        return WebLoginOutcome::Failed(no_webview_notice().to_string());
+    }
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        log::warn!("extension {ext_id}: login helper failed ({}): {stderr}", output.status);
+        return WebLoginOutcome::Failed(tr!("The login window stopped unexpectedly.").to_string());
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let cookies = match parse_captured_cookies(&stdout) {
+        Ok(c) => c,
+        Err(err) => {
+            log::warn!("extension {ext_id}: invalid cookie JSON from login helper: {err}");
+            return WebLoginOutcome::Failed(tr!("Could not read the sign-in session.").to_string());
+        }
+    };
+    let count = cookies.len();
+    match manager.cookies().save_session(&ext_id, &spec.login_id, &spec.session_for, cookies) {
+        Ok(()) => WebLoginOutcome::SignedIn { count },
+        Err(err) => WebLoginOutcome::Failed(err.to_string()),
+    }
+}
+
+/// Drains and executes any pending renderer-side [`HuiEffect`]s queued on
+/// `surface_id` (pickers, `AuthWebSignIn`, `Schedule`, `StartJob`, `Http`).
+pub fn drain_pending_effects(surface_id: ActiveSurfaceId, svc: &Entity<ExtensionsService>, cx: &mut App) {
+    let (ext_id, effects) = svc.update(cx, |s, _| {
+        let ext_id = s.surface(surface_id).map(|a| a.ext_id.clone());
+        let effects = s.take_pending_effects(surface_id);
+        (ext_id, effects)
+    });
+    let Some(ext_id) = ext_id else { return };
+    for effect in effects {
+        execute_effect(surface_id, &ext_id, effect, svc, cx);
+    }
+}
+
+/// Launches a native folder or file picker, grants the chosen path via
+/// `grant_folder_or_file`, and sends the opaque handle id back to `surface_id`.
+pub fn trigger_path_pick(
+    surface_id: ActiveSurfaceId,
+    ext_id: String,
+    pick_id: String,
+    directory: bool,
+    on_result: String,
+    svc: Entity<ExtensionsService>,
+    cx: &mut App,
+) {
+    let prompt = if directory { tr!("Select folder") } else { tr!("Select file") };
+    let rx =
+        cx.prompt_for_paths(PathPromptOptions { files: !directory, directories: directory, multiple: false, prompt: Some(prompt.into()) });
+    cx.spawn(async move |cx| {
+        let picked = rx.await.ok().and_then(Result::ok).flatten().and_then(|mut v| v.drain(..).next());
+        let Some(path) = picked else {
+            svc.update(cx, |s, cx| {
+                let _ = s.send_surface_msg(surface_id, json!({ "action": on_result, "pickId": pick_id, "cancelled": true }), cx);
+            });
+            return;
+        };
+        let display = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.to_string_lossy().into_owned());
+        let grant_task = svc.update(cx, |s, cx| s.grant_folder_or_file(&ext_id, &pick_id, path, None, None, cx));
+        let res = grant_task.await;
+        let msg = match res {
+            Ok(handle) => json!({
+                "action": on_result,
+                "pickId": pick_id,
+                "handleId": handle.0,
+                "display": display,
+            }),
+            Err(err) => json!({
+                "action": on_result,
+                "pickId": pick_id,
+                "error": err,
+            }),
+        };
+        svc.update(cx, |s, cx| {
+            let _ = s.send_surface_msg(surface_id, msg, cx);
+        });
+    })
+    .detach();
+}
+
+fn execute_effect(surface_id: ActiveSurfaceId, ext_id: &str, effect: HuiEffect, svc: &Entity<ExtensionsService>, cx: &mut App) {
+    match effect {
+        HuiEffect::PickFolder { pick_id, on_result } => {
+            trigger_path_pick(surface_id, ext_id.to_owned(), pick_id, true, on_result, svc.clone(), cx);
+        }
+        HuiEffect::PickFile { pick_id, on_result, .. } => {
+            trigger_path_pick(surface_id, ext_id.to_owned(), pick_id, false, on_result, svc.clone(), cx);
+        }
+        HuiEffect::AuthWebSignIn { login_id, on_complete } => {
+            let read = svc.read(cx);
+            let spec = read.installed_ext(ext_id).and_then(|e| e.manifest.as_ref()).and_then(|m| {
+                m.permissions.auth.web_login.iter().find(|w| w.id == login_id).map(|w| WebLoginRequest {
+                    login_id: w.id.clone(),
+                    start_url: w.start.clone(),
+                    done_url: w.done.clone(),
+                    session_for: w.session_for.clone(),
+                })
+            });
+            let data_paths = read.data_paths().clone();
+            let manager = read.manager().cloned();
+            let (Some(spec), Some(manager)) = (spec, manager) else {
+                svc.update(cx, |s, cx| {
+                    let _ = s.send_surface_msg(
+                        surface_id,
+                        json!({ "action": on_complete, "loginId": login_id, "ok": false, "error": "web login is not declared" }),
+                        cx,
+                    );
+                });
+                return;
+            };
+            let ext_name = ext_display_name(ext_id);
+            let task = spawn_web_login(ext_id.to_owned(), ext_name, spec, data_paths, manager, cx);
+            let svc = svc.clone();
+            cx.spawn(async move |cx| {
+                let outcome = task.await;
+                let msg = match outcome {
+                    WebLoginOutcome::SignedIn { count } => {
+                        json!({ "action": on_complete, "loginId": login_id, "ok": true, "cookies": count })
+                    }
+                    WebLoginOutcome::Cancelled => {
+                        json!({ "action": on_complete, "loginId": login_id, "ok": false, "cancelled": true })
+                    }
+                    WebLoginOutcome::Failed(err) => {
+                        json!({ "action": on_complete, "loginId": login_id, "ok": false, "error": err })
+                    }
+                };
+                svc.update(cx, |s, cx| {
+                    let _ = s.send_surface_msg(surface_id, msg, cx);
+                });
+            })
+            .detach();
+        }
+        HuiEffect::Schedule { delay_ms, action } => {
+            let delay = Duration::from_millis(delay_ms.min(MAX_SCHEDULE_MS));
+            let svc = svc.clone();
+            cx.spawn(async move |cx| {
+                cx.background_executor().timer(delay).await;
+                svc.update(cx, |s, cx| {
+                    if s.surface(surface_id).is_some() {
+                        let _ = s.send_surface_msg(surface_id, json!({ "action": action }), cx);
+                    }
+                });
+            })
+            .detach();
+        }
+        HuiEffect::StartJob { job_id, handler, args } => {
+            let ext_id = ext_id.to_owned();
+            let ext_name = ext_display_name(&ext_id);
+            register_active_job(ActiveExtJob {
+                ext_id: ext_id.clone(),
+                ext_name: ext_name.clone(),
+                job_id: job_id.clone(),
+                label: handler.clone(),
+            });
+            let manager = svc.read(cx).manager().cloned();
+            let svc = svc.clone();
+            cx.spawn(async move |cx| {
+                let result = match manager {
+                    Some(m) => {
+                        let (eid, h) = (ext_id.clone(), handler.clone());
+                        cx.background_spawn(async move {
+                            m.invoke(&eid, &h, args, heronite_ext::supervisor::InvokeOptions::job()).map_err(|e| e.to_string())
+                        })
+                        .await
+                    }
+                    None => Err("extensions are disabled".into()),
+                };
+                finish_active_job(&ext_id, &job_id);
+                svc.update(cx, |s, cx| {
+                    if s.surface(surface_id).is_some() {
+                        let msg = match result {
+                            Ok(val) => json!({ "action": format!("job:{job_id}"), "jobId": job_id, "ok": true, "result": val }),
+                            Err(err) => json!({ "action": format!("job:{job_id}"), "jobId": job_id, "ok": false, "error": err }),
+                        };
+                        let _ = s.send_surface_msg(surface_id, msg, cx);
+                    }
+                    cx.emit(extensions::ExtensionsEvent::Changed);
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+        HuiEffect::Http { request_id, .. } => {
+            log::debug!("extension {ext_id}: ignoring direct HUI http effect {request_id:?} (use ctx.http inside handler)");
+        }
+        // Handled immediately by `ExtensionsService::apply_effects`.
+        HuiEffect::Toast { .. }
+        | HuiEffect::Close
+        | HuiEffect::Navigate { .. }
+        | HuiEffect::OpenMetadataEditor { .. }
+        | HuiEffect::OpenCovers { .. }
+        | HuiEffect::OpenGameSettings { .. }
+        | HuiEffect::OpenSurface { .. } => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_captured_cookies;
+
+    #[test]
+    fn parse_captured_cookies_maps_fields_and_skips_empty_names() {
+        let json = r#"{"cookies":[
+            {"name":"sid","value":"abc","domain":"example.com","path":"/app","secure":true,"http_only":true},
+            {"name":"","value":"ignored","domain":"example.com"}
+        ]}"#;
+        let out = parse_captured_cookies(json).expect("valid payload");
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].name, "sid");
+        assert_eq!(out[0].value, "abc");
+        assert_eq!(out[0].domain.as_deref(), Some("example.com"));
+        assert_eq!(out[0].path, "/app");
+        assert!(out[0].secure);
+        assert!(out[0].http_only);
+    }
+
+    #[test]
+    fn parse_captured_cookies_applies_sensible_defaults() {
+        let json = r#"{"cookies":[{"name":"tok","value":"xyz","httpOnly":true}]}"#;
+        let out = parse_captured_cookies(json).expect("valid payload");
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].domain, None);
+        assert_eq!(out[0].path, "/");
+        assert!(out[0].secure);
+        assert!(out[0].http_only);
+    }
+}

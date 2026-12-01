@@ -20,6 +20,7 @@ mod dock;
 mod downloads_pill;
 mod emulation;
 mod epic;
+mod ext_glue;
 mod extras;
 mod family_art;
 mod ffmpeg_pill;
@@ -30,6 +31,7 @@ pub(crate) mod game_actions;
 mod game_facts;
 mod grid;
 mod grid_drawer;
+mod grid_policy;
 mod header;
 mod hltb_ui;
 mod home;
@@ -161,6 +163,9 @@ pub struct CollectionView {
     /// The focused game changed and is not saved yet; `ui_save` writes it a
     /// moment later (holding an arrow key selects many games a second).
     ui_focus_dirty: bool,
+    /// The grid policy an extension with `ui.layout` proposed last
+    /// (`ext_glue.rs`); the user's and the theme's choices come first.
+    ext_grid: crate::services::extensions::GridProposal,
     ui_save: Option<Task<()>>,
     /// Custom categories (`games.customCategories`), loaded with the library.
     categories: heronite_data::categories::Categories,
@@ -439,6 +444,7 @@ impl CollectionView {
             hltb_tried: Default::default(),
             ui,
             ui_focus_dirty: false,
+            ext_grid: Default::default(),
             ui_save: None,
             categories: Default::default(),
             smart_groups: Default::default(),
@@ -542,6 +548,7 @@ impl CollectionView {
         this.watch_library_sync(cx);
         this.init_metadata(window, cx);
         this.init_themes(window, cx);
+        this.init_extensions(window, cx);
         this.init_mods(window, cx);
         this.spawn_disk_watch(cx);
         this.spawn_debug_browse(cx);
@@ -917,6 +924,18 @@ impl CollectionView {
         self.open_dialog(view, cx);
     }
 
+    /// Extensions manager modal (installed extensions, browse gallery, confirm install, lists, settings).
+    pub(super) fn open_extensions_manager(
+        &mut self,
+        tab: crate::dialogs::extensions_manager::ExtensionsModalTab,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::dialogs::extensions_manager::ExtensionsManagerDialog;
+        let view = cx.new(|cx| ExtensionsManagerDialog::open(tab, window, cx));
+        self.open_dialog(view, cx);
+    }
+
     /// The active theme's shell for a window `vw` wide, when it has one and
     /// there is a library to show (the welcome and a load error keep the
     /// app's own frame). In the grid view the grid takes the place of the
@@ -927,6 +946,10 @@ impl CollectionView {
             return None;
         }
         let (drawn, tree) = theme_layout::layout_of(LayoutTarget::Shell)?;
+        let drawn = match &self.focus {
+            Some(f) => drawn.for_game(&f.key),
+            None => drawn,
+        };
         let mut root = {
             let mut ctx = drawn.eval_ctx();
             ctx.window_width = vw;

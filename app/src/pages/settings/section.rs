@@ -12,6 +12,8 @@ pub enum Section {
     Appearance,
     /// The quick launcher's shortcut (`crate::quick_launch`).
     QuickLauncher,
+    /// Installed general extensions, their settings, permissions, grants and activity.
+    Extensions,
     /// Console mode's themes and options (also ☰ → Customize).
     ConsoleMode,
     Advanced,
@@ -53,7 +55,10 @@ pub enum Section {
 impl Section {
     /// Left navigation: caption + sections (the caption is translated when drawn).
     pub const GROUPS: [(&'static str, &'static [Section]); 6] = [
-        (n_!("App"), &[Section::General, Section::Appearance, Section::ConsoleMode, Section::Controls, Section::QuickLauncher]),
+        (
+            n_!("App"),
+            &[Section::General, Section::Appearance, Section::ConsoleMode, Section::Controls, Section::QuickLauncher, Section::Extensions],
+        ),
         (n_!("Games"), &[Section::GameDefaults, Section::Downloads, Section::Launchers, Section::Integrations, Section::Mods]),
         (n_!("Collection"), &[Section::Library, Section::Metadata, Section::Achievements]),
         (n_!("While playing"), &[Section::Overlay, Section::Screenshots, Section::Replay]),
@@ -62,12 +67,13 @@ impl Section {
     ];
 
     /// Same order as [`Section::GROUPS`].
-    pub const ALL: [Section; 23] = [
+    pub const ALL: [Section; 24] = [
         Section::General,
         Section::Appearance,
         Section::ConsoleMode,
         Section::Controls,
         Section::QuickLauncher,
+        Section::Extensions,
         Section::GameDefaults,
         Section::Downloads,
         Section::Launchers,
@@ -112,6 +118,7 @@ impl Section {
             Section::General => tr!("General"),
             Section::Appearance => tr!("Appearance"),
             Section::QuickLauncher => tr!("Quick launcher"),
+            Section::Extensions => tr!("Extensions"),
             Section::ConsoleMode => tr!("Console mode"),
             Section::Advanced => tr!("Advanced"),
             Section::GameDefaults => tr!("Game defaults"),
@@ -140,6 +147,7 @@ impl Section {
             Section::General => Icon::Settings,
             Section::Appearance => Icon::Visibility,
             Section::QuickLauncher => Icon::FaSearch,
+            Section::Extensions => Icon::Extension,
             Section::ConsoleMode => Icon::Tv,
             Section::Advanced => Icon::Build,
             Section::GameDefaults => Icon::Tune,
@@ -169,6 +177,7 @@ impl Section {
             Section::General => tr!("Language, folders, the tray, shortcuts and where Wine and Proton are looked for."),
             Section::Appearance => tr!("Profiles, the theme and its colours, menus and panels, the picture behind the Collection, covers, text and layout."),
             Section::QuickLauncher => tr!("The command palette in a small window of its own: open it from anywhere with a key, type a few letters and press Enter to play, without opening Heronite."),
+            Section::Extensions => tr!("Installed add-ons, their configuration, permissions, runtime grants and activity."),
             Section::ConsoleMode => tr!("The controller-first TV mode: its themes, tabs and shelves, covers, background, interface and controls. Changes show at once; ☰ → Customize in console mode has the same options."),
             Section::Advanced => tr!("Logs, folders and cache."),
             Section::GameDefaults => tr!("What new games start with. To change a game you already have, open its own settings."),
@@ -201,6 +210,7 @@ impl Section {
             Section::General => "general folders tray shortcuts wine proton language theme geral pastas bandeja atalhos idioma tema",
             Section::Appearance => "appearance background blur dim darkening saturation cover aspect grey uninstalled artwork glass opacity transparent transparency solid interface panels menus dialogs colour tint collection accent contrast zoom scale scaling size bigger smaller larger dpi hidpi 4k tv accessibility font density corners badges categories category tags ribbon strip bookmarks hover screenshot slideshow picture animations motion layout sections profile theme light dark mode system import export aparencia plano de fundo desfoque escurecer saturacao capa cinza nao instalados arte vidro opacidade transparente transparencia solido paineis cor colecao destaque contraste zoom escala tamanho maior menor ampliar aumentar diminuir acessibilidade fonte densidade cantos selos categorias categoria etiquetas fita faixa marcadores estrela animacoes movimento secoes perfil tema claro escuro modo sistema importar exportar imagem",
             Section::QuickLauncher => "quick launcher launch run play search spotlight palette command global shortcut hotkey key anywhere tray lancador rapido iniciar jogar buscar paleta comando atalho global tecla",
+            Section::Extensions => "extensions addons add-ons plugins scripts settings permissions grants revoke activity undo extensoes complementos",
             Section::ConsoleMode => "console mode tv couch controller gamepad theme themes tabs shelves layout covers background font scale clock accent colours glyphs hints menu startup customize export import preset modo console televisao sofa controle tema temas abas prateleiras capas fundo fonte tamanho relogio destaque cores botoes dicas menu personalizar exportar importar perfil",
             Section::Advanced => "advanced cache folders copy settings avancado pastas copiar configuracoes",
             Section::GameDefaults => "game defaults wine proton version prefix dxvk nvapi esync fsync sync wayland wow64 gpu performance fps gamescope launch options new games padroes dos jogos versao prefixo desempenho opcoes de inicializacao novos jogos",
@@ -238,6 +248,7 @@ impl Section {
             "general" => Some(Section::General),
             "appearance" => Some(Section::Appearance),
             "quick-launcher" | "quick-launch" => Some(Section::QuickLauncher),
+            "extensions" | "addons" | "plugins" => Some(Section::Extensions),
             "console-mode" | "console" => Some(Section::ConsoleMode),
             "advanced" => Some(Section::Advanced),
             "defaults" => Some(Section::GameDefaults),
