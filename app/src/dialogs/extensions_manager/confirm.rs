@@ -9,14 +9,15 @@
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_ext::permissions::{ItemKind, PermissionDiff, PermissionItem};
+use heronite_ext::permissions::{ItemKind, PermissionDiff};
 use heronite_ext::store::InstallOrigin;
-use heronite_ext::RiskLevel;
 use heronite_i18n::tr;
 
 use super::{ConfirmState, ExtensionsManagerDialog, Face};
 use crate::icons::Icon;
-use crate::pages::settings::extensions::{origin_badge_text, render_permission_row, risk_pill};
+use crate::pages::settings::extensions::{
+    combined_note_text, merge_items, origin_badge_text, permission_rows, render_attention, risk_pill,
+};
 use crate::pages::tag_pill;
 use crate::theme;
 use crate::ui::controls::{action_button, button, card, checkbox, ButtonKind};
@@ -110,7 +111,7 @@ impl ExtensionsManagerDialog {
                         .items_center()
                         .gap(px(8.))
                         .child(div().text_size(px(17.)).font_weight(theme::W_BOLD).text_color(theme::text_primary()).child(m.name.clone()))
-                        .child(risk_pill(insp.risk_level)),
+                        .children(risk_pill(insp.risk_level)),
                 )
                 .child(
                     div()
@@ -159,51 +160,20 @@ impl ExtensionsManagerDialog {
             col = col.child(self.render_keep_settings_box(c.keep_settings, false, cx));
         }
 
-        // Risk-tiered permissions summary.
-        let perms: Vec<&PermissionItem> = insp.permissions_summary.iter().filter(|i| i.kind == ItemKind::Permission).collect();
-        let contribs: Vec<&PermissionItem> = insp.permissions_summary.iter().filter(|i| i.kind == ItemKind::Contribution).collect();
-
-        if perms.is_empty() {
-            col = col.child(
-                div().flex().flex_col().gap(px(6.)).child(field_label(tr!("Permissions"))).child(card([meta_text(tr!(
-                    "This extension requests no special permissions."
-                ))
-                .py(px(10.))
-                .into_any_element()])),
-            );
+        // What it can access (sensitive access called out first) and what it adds.
+        let items = merge_items(&insp.permissions_summary);
+        let perms: Vec<_> = items.iter().filter(|i| i.item.kind == ItemKind::Permission).collect();
+        let contribs: Vec<_> = items.iter().filter(|i| i.item.kind == ItemKind::Contribution).collect();
+        let note = heronite_ext::permissions::combined_note(m).map(|_| combined_note_text());
+        col = col.children(render_attention(&perms, note));
+        col = col.child(div().flex().flex_col().gap(px(6.)).child(field_label(tr!("What it can access"))).child(if perms.is_empty() {
+            card([meta_text(tr!("Nothing beyond its own settings and storage.")).py(px(10.)).into_any_element()])
         } else {
-            for level in [RiskLevel::High, RiskLevel::Medium, RiskLevel::Low] {
-                let items: Vec<&PermissionItem> = perms.iter().copied().filter(|p| p.level == level).collect();
-                if items.is_empty() {
-                    continue;
-                }
-                let (title, border, bg): (&str, Hsla, Hsla) = match level {
-                    RiskLevel::High => (
-                        tr!("High-risk permissions"),
-                        Hsla { a: 0.4, ..theme::danger().into() },
-                        Hsla { a: 0.06, ..theme::danger().into() },
-                    ),
-                    RiskLevel::Medium => (
-                        tr!("Medium-risk permissions"),
-                        Hsla { a: 0.35, ..theme::warning().into() },
-                        Hsla { a: 0.05, ..theme::warning().into() },
-                    ),
-                    RiskLevel::Low => (tr!("Low-risk permissions"), theme::card_border(), theme::card_fill()),
-                };
-                let mut group = div().flex().flex_col().px(px(14.)).py(px(4.)).rounded(px(12.)).bg(bg).border_1().border_color(border);
-                for (i, item) in items.into_iter().enumerate() {
-                    if i > 0 {
-                        group = group.child(div().h(px(1.)).w_full().bg(theme::row_separator()));
-                    }
-                    group = group.child(render_permission_row(item));
-                }
-                col = col.child(div().flex().flex_col().gap(px(6.)).child(field_label(title)).child(group));
-            }
-        }
-
+            card(permission_rows(&perms))
+        }));
         if !contribs.is_empty() {
-            let rows: Vec<AnyElement> = contribs.into_iter().map(|i| render_permission_row(i).into_any_element()).collect();
-            col = col.child(div().flex().flex_col().gap(px(6.)).child(field_label(tr!("Interface additions"))).child(card(rows)));
+            col = col
+                .child(div().flex().flex_col().gap(px(6.)).child(field_label(tr!("What it adds"))).child(card(permission_rows(&contribs))));
         }
 
         // Package SHA-256 digest.

@@ -764,22 +764,25 @@ impl ExtensionSettingsPanel {
     /// Allows or takes back the optional permission `key` (the manager
     /// does it off the UI thread; an optional `background` joins or leaves
     /// the schedule with it).
-    pub(super) fn set_optional(&mut self, key: String, allow: bool, cx: &mut Context<Self>) {
-        if self.grants_busy.is_some() {
+    pub(super) fn set_optional(&mut self, keys: Vec<String>, allow: bool, cx: &mut Context<Self>) {
+        if self.grants_busy.is_some() || keys.is_empty() {
             return;
         }
         let Some(manager) = self.service.read(cx).manager().cloned() else { return };
-        self.grants_busy = Some(format!("optional:{key}"));
+        self.grants_busy = Some(format!("optional:{}", keys[0]));
         self.action_feedback = None;
         let ext_id = self.ext_id.clone();
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_spawn(async move {
-                    if allow {
-                        manager.approve_optional(&ext_id, &key).map_err(|e| e.to_string())
-                    } else {
-                        manager.revoke_grant(&ext_id, &format!("optional:{key}")).map(|_| ()).map_err(|e| e.to_string())
+                    for key in keys {
+                        if allow {
+                            manager.approve_optional(&ext_id, &key).map_err(|e| e.to_string())?;
+                        } else {
+                            manager.revoke_grant(&ext_id, &format!("optional:{key}")).map_err(|e| e.to_string())?;
+                        }
                     }
+                    Ok::<(), String>(())
                 })
                 .await;
             this.update(cx, |panel, cx| {
@@ -962,7 +965,7 @@ impl ExtensionSettingsPanel {
                                     .child(ext.name().to_owned()),
                             )
                             .child(status_badge)
-                            .child(risk_badge),
+                            .children(risk_badge),
                     )
                     .child(
                         div()
@@ -1149,12 +1152,11 @@ pub(crate) fn origin_badge_text(origin: &InstallOrigin) -> String {
     }
 }
 
-pub(crate) fn risk_pill(level: RiskLevel) -> Div {
-    match level {
-        RiskLevel::High => status_pill(tr!("High risk"), theme::danger()),
-        RiskLevel::Medium => status_pill(tr!("Medium risk"), theme::warning()),
-        RiskLevel::Low => tag_pill(tr!("Low risk")),
-    }
+/// The badge of an extension (or a list's entry) whose access deserves a
+/// look: only sensitive access has one, in the warning colour. Ordinary and
+/// worth-knowing access shows none, so the badge keeps its meaning.
+pub(crate) fn risk_pill(level: RiskLevel) -> Option<Div> {
+    (level == RiskLevel::High).then(|| status_pill(tr!("Sensitive access"), theme::warning()))
 }
 
 pub(crate) fn format_origin_valid(addr: &str) -> Option<String> {

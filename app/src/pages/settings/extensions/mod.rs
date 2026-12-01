@@ -14,7 +14,7 @@ mod validate;
 pub(in crate::pages::settings) use console::{console_apply, console_rows};
 pub(crate) use panel::{origin_badge_text, risk_pill};
 pub use panel::{ExtensionSettingsPanel, PanelEvent};
-pub(crate) use permissions_tab::render_permission_row;
+pub(crate) use permissions_tab::{area_icon, combined_note_text, merge_items, permission_rows, render_attention};
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;

@@ -51,9 +51,7 @@ fn matches_filter(o: &BrowseOffer, query: &str, filter: BrowseFilter) -> bool {
     let by_filter = match filter {
         BrowseFilter::All => true,
         BrowseFilter::Updates => o.has_update,
-        BrowseFilter::LowRisk => o.risk() == RiskLevel::Low,
-        BrowseFilter::MediumRisk => o.risk() == RiskLevel::Medium,
-        BrowseFilter::HighRisk => o.risk() == RiskLevel::High,
+        BrowseFilter::Installed => o.installed_version.is_some(),
     };
     if !by_filter {
         return false;
@@ -243,14 +241,13 @@ impl ExtensionsManagerDialog {
 
     fn render_browse_filters(&self, offers: &[BrowseOffer], cx: &mut Context<Self>) -> Div {
         let updates = offers.iter().filter(|o| o.has_update).count();
-        let mut pills: Vec<(BrowseFilter, String)> = vec![
-            (BrowseFilter::All, tr!("All {n}", n = offers.len())),
-            (BrowseFilter::LowRisk, tr!("Low risk").into()),
-            (BrowseFilter::MediumRisk, tr!("Medium risk").into()),
-            (BrowseFilter::HighRisk, tr!("High risk").into()),
-        ];
+        let installed = offers.iter().filter(|o| o.installed_version.is_some()).count();
+        let mut pills: Vec<(BrowseFilter, String)> = vec![(BrowseFilter::All, tr!("All {n}", n = offers.len()))];
         if updates > 0 {
-            pills.insert(1, (BrowseFilter::Updates, tr!("Updates {n}", n = updates)));
+            pills.push((BrowseFilter::Updates, tr!("Updates {n}", n = updates)));
+        }
+        if installed > 0 {
+            pills.push((BrowseFilter::Installed, tr!("Installed {n}", n = installed)));
         }
         let mut row = div().flex().flex_wrap().items_center().gap(px(4.));
         for (i, (f, label)) in pills.into_iter().enumerate() {
@@ -297,7 +294,7 @@ impl ExtensionsManagerDialog {
             (tr!("Install").into(), self.downloading.is_none(), ButtonKind::Glass)
         };
 
-        let mut badges = div().mt(px(4.)).flex().flex_wrap().items_center().gap(px(6.)).child(risk_pill(o.risk()));
+        let mut badges = div().mt(px(4.)).flex().flex_wrap().items_center().gap(px(6.)).children(risk_pill(o.risk()));
         if let Some(ver) = &o.installed_version {
             badges = badges.child(if o.has_update {
                 status_pill(tr!("v{ver} installed", ver = ver.clone()), theme::warning())
@@ -379,6 +376,23 @@ impl ExtensionsManagerDialog {
                     this.download_entry(lk_dl.clone(), id_dl.clone(), ExtensionsModalTab::Browse, cx);
                 }),
             ))
+            // Installed: Remove beside it, asking in the detail panel first.
+            .when(o.installed_version.is_some(), |d| {
+                let (lk_rm, id_rm) = (o.list_key.clone(), e.id.clone());
+                d.child(action_button(
+                    SharedString::from(format!("ext-offer-rm-{}", e.id)),
+                    ButtonKind::Ghost,
+                    tr!("Remove"),
+                    !self.remove_busy,
+                    cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.picked = Some((lk_rm.clone(), id_rm.clone()));
+                        this.remove_target = Some(id_rm.clone());
+                        this.remove_keep_settings = true;
+                        cx.notify();
+                    }),
+                ))
+            })
     }
 
     fn render_browse_detail(&self, o: &BrowseOffer, cx: &mut Context<Self>) -> Div {
@@ -396,18 +410,27 @@ impl ExtensionsManagerDialog {
             p
         };
 
+        // What the list says it can access: the same line once, sensitive
+        // access marked (the installer shows the package's own, in full).
         let risk_items = (!e.risk_summary.items.is_empty()).then(|| {
-            let mut box_div = div().flex().flex_col().gap(px(4.)).child(field_label(tr!("Declared capabilities")));
-            for item in &e.risk_summary.items {
+            let mut seen = std::collections::HashSet::new();
+            let mut box_div = div().flex().flex_col().gap(px(6.)).child(field_label(tr!("What it can access")));
+            for item in e.risk_summary.items.iter().filter(|i| seen.insert(i.title.clone())) {
+                let sensitive = item.level == RiskLevel::High;
                 box_div = box_div.child(
                     div()
                         .flex()
                         .items_center()
                         .gap(px(6.))
-                        .text_size(px(12.))
-                        .text_color(theme::text_muted())
-                        .child(risk_pill(item.level))
-                        .child(div().flex_1().min_w_0().child(item.title.clone())),
+                        .text_size(px(12.5))
+                        .text_color(theme::text_primary())
+                        .child(icon(
+                            Icon::Check,
+                            px(13.),
+                            if sensitive { theme::readable(theme::warning()) } else { theme::text_muted().into() },
+                        ))
+                        .child(div().flex_1().min_w_0().child(item.title.clone()))
+                        .when(sensitive, |d| d.child(status_pill(tr!("Sensitive"), theme::warning()))),
                 );
             }
             box_div
@@ -471,7 +494,12 @@ impl ExtensionsManagerDialog {
                     .child(div().text_size(px(12.)).text_color(theme::text_dim()).child(format!("{} \u{b7} v{}", e.author, e.version))),
             )
             .child(
-                div().flex().flex_wrap().gap(px(6.)).child(risk_pill(o.risk())).children(e.license.as_ref().map(|l| tag_pill(l.clone()))),
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(6.))
+                    .children(risk_pill(o.risk()))
+                    .children(e.license.as_ref().map(|l| tag_pill(l.clone()))),
             )
             .when(!e.description.is_empty(), |d| {
                 d.child(div().text_size(px(13.)).line_height(px(19.)).text_color(theme::text_primary()).child(e.description.clone()))
@@ -527,16 +555,45 @@ impl ExtensionsManagerDialog {
                     .items_center()
                     .justify_between()
                     .gap(px(10.))
-                    .child(action_button(
-                        "ext-detail-install",
-                        ButtonKind::Primary,
-                        btn_label,
-                        btn_enabled,
-                        cx.listener(move |this, _, _, cx| {
-                            this.download_entry(lk_dl.clone(), id_dl.clone(), ExtensionsModalTab::Browse, cx);
-                        }),
-                    ))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(action_button(
+                                "ext-detail-install",
+                                ButtonKind::Primary,
+                                btn_label,
+                                btn_enabled,
+                                cx.listener(move |this, _, _, cx| {
+                                    this.download_entry(lk_dl.clone(), id_dl.clone(), ExtensionsModalTab::Browse, cx);
+                                }),
+                            ))
+                            // Installed: it can be removed from here too.
+                            .when(o.installed_version.is_some(), |d| {
+                                let id_rm = e.id.clone();
+                                d.child(action_button(
+                                    "ext-detail-remove",
+                                    ButtonKind::Ghost,
+                                    tr!("Remove"),
+                                    !self.remove_busy,
+                                    cx.listener(move |this, _, _, cx| {
+                                        if this.remove_target.as_deref() == Some(id_rm.as_str()) {
+                                            this.remove_target = None;
+                                        } else {
+                                            this.remove_target = Some(id_rm.clone());
+                                            this.remove_keep_settings = true;
+                                        }
+                                        cx.notify();
+                                    }),
+                                ))
+                            }),
+                    )
                     .children(homepage),
+            )
+            .children(
+                (o.installed_version.is_some() && self.remove_target.as_deref() == Some(e.id.as_str()))
+                    .then(|| self.render_remove_confirm(&e.id, cx)),
             )
             .children(self.browse_error.as_ref().map(|err| div().text_size(px(12.)).text_color(theme::danger_text()).child(err.clone())));
 

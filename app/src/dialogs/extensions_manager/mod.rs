@@ -49,9 +49,7 @@ pub enum ExtensionsModalTab {
 pub(super) enum BrowseFilter {
     All,
     Updates,
-    LowRisk,
-    MediumRisk,
-    HighRisk,
+    Installed,
 }
 
 /// State of Face 2 (Confirm install / update permission diff).

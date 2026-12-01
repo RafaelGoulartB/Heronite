@@ -8,7 +8,7 @@ use std::time::SystemTime;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_ext::permissions::{GrantEntry, ItemKind};
+use heronite_ext::permissions::{merged, GrantEntry, ItemKind};
 use heronite_ext::schema::FieldKind;
 use heronite_ext::supervisor::{ExtStatus, InvokeOptions};
 use heronite_ext::RiskLevel;
@@ -24,6 +24,7 @@ use crate::console::layers::{open_browser, open_osk, open_sheet};
 use crate::console::list::{ListNav, Outcome, Row, RowStyle, Value as RowValue};
 use crate::console::{hint, Btn, Hint, Pad};
 use crate::icons::Icon;
+use crate::pages::settings::extensions::{area_icon, combined_note_text};
 use crate::services::extensions::{InstalledExtSummary, SettingsView};
 use crate::ui::open_external;
 
@@ -247,34 +248,36 @@ impl Detail {
 }
 
 fn permission_rows(page: &mut Page, ext: &InstalledExtSummary, grants: &[GrantEntry]) {
-    let perms: Vec<_> = ext.permissions_summary.iter().filter(|i| i.kind == ItemKind::Permission).collect();
-    if perms.is_empty() {
-        page.rows.push(message_row("noperms", tr!("This extension requests no special permissions.")));
+    let items = merged(&ext.permissions_summary);
+    let perms: Vec<_> = items.iter().filter(|i| i.item.kind == ItemKind::Permission).collect();
+    // What deserves a look first, on its own (only sensitive access).
+    let note = ext.manifest.as_deref().and_then(heronite_ext::permissions::combined_note).map(|_| combined_note_text());
+    let sensitive: Vec<_> = perms.iter().filter(|p| p.item.level == RiskLevel::High).collect();
+    if !sensitive.is_empty() || note.is_some() {
+        page.rows.push(Row::header(tr!("Worth a look")));
+        for p in &sensitive {
+            page.rows.push(Row::info(format!("look:{}", p.item.key), p.item.title.clone(), "").icon(Icon::InfoOutlined));
+        }
+        if let Some(n) = note {
+            page.rows.push(message_row("look:combined", n));
+        }
     }
-    for level in [RiskLevel::High, RiskLevel::Medium, RiskLevel::Low] {
-        let items: Vec<_> = perms.iter().filter(|p| p.level == level).collect();
-        if items.is_empty() {
-            continue;
-        }
-        page.rows.push(Row::header(match level {
-            RiskLevel::High => tr!("High-risk permissions"),
-            RiskLevel::Medium => tr!("Medium-risk permissions"),
-            RiskLevel::Low => tr!("Low-risk permissions"),
-        }));
-        for p in items {
-            let ic = match level {
-                RiskLevel::High => Icon::Warning,
-                RiskLevel::Medium => Icon::InfoOutlined,
-                RiskLevel::Low => Icon::Check,
-            };
-            let desc = [
-                Some(p.detail.clone()).filter(|d| !d.is_empty()),
-                p.purpose.clone().map(|why| tr!("Author's reason: {purpose}", purpose = why)),
-            ];
-            let desc = desc.into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} ");
-            let value = if p.optional { tr!("Optional").to_owned() } else { String::new() };
-            page.rows.push(Row::info(format!("perm:{}", p.key), p.title.clone(), value).icon(ic).desc(desc));
-        }
+    page.rows.push(Row::header(tr!("What it can access")));
+    if perms.is_empty() {
+        page.rows.push(message_row("noperms", tr!("Nothing beyond its own settings and storage.")));
+    }
+    for p in perms {
+        let desc = [
+            Some(p.item.detail.clone()).filter(|d| !d.is_empty()),
+            (!p.purposes.is_empty()).then(|| tr!("For: {purposes}", purposes = p.purposes.join(" \u{b7} ")).to_owned()),
+        ];
+        let desc = desc.into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} ");
+        let value = match (p.item.level == RiskLevel::High, p.item.optional) {
+            (true, _) => tr!("Sensitive").to_owned(),
+            (false, true) => tr!("Asked when used").to_owned(),
+            (false, false) => String::new(),
+        };
+        page.rows.push(Row::info(format!("perm:{}", p.item.key), p.item.title.clone(), value).icon(area_icon(p.area)).desc(desc));
     }
     page.rows.push(Row::header(tr!("Active runtime grants")));
     if grants.is_empty() {

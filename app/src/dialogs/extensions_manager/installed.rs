@@ -244,7 +244,7 @@ impl ExtensionsManagerDialog {
                                     .child(ext.name().to_owned()),
                             )
                             .child(status_badge)
-                            .child(risk_pill(ext.risk_level)),
+                            .children(risk_pill(ext.risk_level)),
                     )
                     .child(
                         div()
@@ -301,67 +301,7 @@ impl ExtensionsManagerDialog {
                     )),
             );
 
-        let remove_confirm = asking_remove.then(|| {
-            let keep = self.remove_keep_settings;
-            let rm_id = ext.id.clone();
-            div()
-                .mt(px(10.))
-                .pt(px(10.))
-                .border_t_1()
-                .border_color(theme::row_separator())
-                .flex()
-                .flex_col()
-                .gap(px(8.))
-                .child(
-                    checkbox(
-                        SharedString::from(format!("ext-row-rm-keep-{}", ext.id)),
-                        keep,
-                        tr!("Keep settings and data for a later reinstall"),
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.remove_keep_settings = !this.remove_keep_settings;
-                        cx.notify();
-                    })),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(10.))
-                        .child(div().flex_1().min_w_0().text_size(px(12.)).text_color(theme::text_dim()).child(if keep {
-                            tr!("Settings and data stay on disk; uninstalling deletes the extension's scripts.")
-                        } else {
-                            tr!("All settings, saved secrets, login cookies, grants, and undo history will be permanently deleted.")
-                        }))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_none()
-                                .gap(px(8.))
-                                .child(
-                                    button_sm(SharedString::from(format!("ext-row-rm-no-{}", ext.id)), ButtonKind::Glass, tr!("Cancel"))
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.remove_target = None;
-                                            cx.notify();
-                                        })),
-                                )
-                                .child(action_button(
-                                    SharedString::from(format!("ext-row-rm-yes-{}", ext.id)),
-                                    ButtonKind::Danger,
-                                    if self.remove_busy {
-                                        tr!("Removing\u{2026}")
-                                    } else if keep {
-                                        tr!("Remove (keep settings)")
-                                    } else {
-                                        tr!("Remove all data & secrets")
-                                    },
-                                    !self.remove_busy,
-                                    cx.listener(move |this, _, _, cx| this.remove_ext(rm_id.clone(), keep, cx)),
-                                )),
-                        ),
-                )
-        });
+        let remove_confirm = asking_remove.then(|| self.render_remove_confirm(&ext.id, cx));
 
         div()
             .flex()
@@ -373,6 +313,70 @@ impl ExtensionsManagerDialog {
             .border_color(theme::ink_a(0.08))
             .child(main_row)
             .children(remove_confirm)
+    }
+
+    /// What removing `ext_id` asks first (keep its settings, or wipe
+    /// everything), under its row here and under the store's detail.
+    pub(super) fn render_remove_confirm(&self, ext_id: &str, cx: &mut Context<Self>) -> Div {
+        let keep = self.remove_keep_settings;
+        let rm_id = ext_id.to_owned();
+        div()
+            .mt(px(10.))
+            .pt(px(10.))
+            .border_t_1()
+            .border_color(theme::row_separator())
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(
+                checkbox(
+                    SharedString::from(format!("ext-row-rm-keep-{}", ext_id)),
+                    keep,
+                    tr!("Keep settings and data for a later reinstall"),
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.remove_keep_settings = !this.remove_keep_settings;
+                    cx.notify();
+                })),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(10.))
+                    .child(div().flex_1().min_w_0().text_size(px(12.)).text_color(theme::text_dim()).child(if keep {
+                        tr!("Settings and data stay on disk; uninstalling deletes the extension's scripts.")
+                    } else {
+                        tr!("All settings, saved secrets, login cookies, grants, and undo history will be permanently deleted.")
+                    }))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_none()
+                            .gap(px(8.))
+                            .child(
+                                button_sm(SharedString::from(format!("ext-row-rm-no-{}", ext_id)), ButtonKind::Glass, tr!("Cancel"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.remove_target = None;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(action_button(
+                                SharedString::from(format!("ext-row-rm-yes-{}", ext_id)),
+                                ButtonKind::Danger,
+                                if self.remove_busy {
+                                    tr!("Removing\u{2026}")
+                                } else if keep {
+                                    tr!("Remove (keep settings)")
+                                } else {
+                                    tr!("Remove all data & secrets")
+                                },
+                                !self.remove_busy,
+                                cx.listener(move |this, _, _, cx| this.remove_ext(rm_id.clone(), keep, cx)),
+                            )),
+                    ),
+            )
     }
 
     pub(super) fn render_installed_footer(&self, cx: &mut Context<Self>) -> Div {

@@ -1,14 +1,20 @@
 //! Host-owned `Permissions & Access` tab of [`ExtensionSettingsPanel`]:
-//! declared permissions grouped by [`RiskLevel`], plus every active runtime
-//! grant (`extensions_service(cx).grants(id)`) with a working Revoke button.
+//! what the extension can access, in plain words and grouped by what it is
+//! about, with what deserves a look called out on its own; then every
+//! active runtime grant with a working Revoke button. The same rows are the
+//! installer's and the store's.
+//!
+//! Most access is ordinary (a file you pick, its own settings): it is only
+//! listed, with no warning. Only sensitive access ([`RiskLevel::High`]) is
+//! marked, so the mark keeps its meaning.
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_ext::permissions::{GrantEntry, ItemKind, PermissionItem};
+use heronite_ext::permissions::{merged, Area, GrantEntry, ItemKind, MergedItem, PermissionItem};
 use heronite_ext::RiskLevel;
 use heronite_i18n::tr;
 
-use super::panel::{risk_pill, ExtensionSettingsPanel};
+use super::panel::ExtensionSettingsPanel;
 use crate::icons::Icon;
 use crate::pages::{status_pill, tag_pill};
 use crate::services::extensions::InstalledExtSummary;
@@ -22,33 +28,24 @@ impl ExtensionSettingsPanel {
         let mut col = div().flex().flex_col().gap(px(14.));
 
         let grants_now = self.service.read(cx).grants(&ext.id);
-        // 1. Declared permissions grouped by RiskLevel.
-        let perms: Vec<&PermissionItem> = ext.permissions_summary.iter().filter(|i| i.kind == ItemKind::Permission).collect();
+        let items = merged(&ext.permissions_summary);
+        let perms: Vec<&MergedItem> = items.iter().filter(|i| i.item.kind == ItemKind::Permission).collect();
+        let note = ext.manifest.as_deref().and_then(heronite_ext::permissions::combined_note).map(|_| combined_note_text());
+        col = col.children(render_attention(&perms, note));
         if perms.is_empty() {
             col = col.child(
-                div().flex().flex_col().child(caption(tr!("Declared permissions"))).child(card([meta_text(tr!(
-                    "This extension requests no special permissions."
+                div().flex().flex_col().child(caption(tr!("What it can access"))).child(card([meta_text(tr!(
+                    "Nothing beyond its own settings and storage."
                 ))
                 .py(px(12.))
                 .into_any_element()])),
             );
         } else {
-            for level in [RiskLevel::High, RiskLevel::Medium, RiskLevel::Low] {
-                let items: Vec<&PermissionItem> = perms.iter().copied().filter(|p| p.level == level).collect();
-                if items.is_empty() {
-                    continue;
-                }
-                let heading = match level {
-                    RiskLevel::High => tr!("High-risk permissions"),
-                    RiskLevel::Medium => tr!("Medium-risk permissions"),
-                    RiskLevel::Low => tr!("Low-risk permissions"),
-                };
-                let rows: Vec<AnyElement> = items.into_iter().map(|p| self.permission_row(p, &grants_now, cx)).collect();
-                col = col.child(div().flex().flex_col().child(caption(heading)).child(card(rows)));
-            }
+            let rows: Vec<AnyElement> = perms.iter().map(|p| self.permission_row(p, &grants_now, cx)).collect();
+            col = col.child(div().flex().flex_col().child(caption(tr!("What it can access"))).child(card(rows)));
         }
 
-        // 2. Active runtime grants with per-grant Revoke button.
+        // Active runtime grants with per-grant Revoke button.
         let grants = self.service.read(cx).grants(&ext.id);
         let grants_block = if grants.is_empty() {
             card([meta_text(tr!("No folders, files, local addresses, or hosts have been granted to this extension yet."))
@@ -65,15 +62,14 @@ impl ExtensionSettingsPanel {
 
     /// A declared permission; an optional one also says whether it is allowed
     /// and has the button that allows or takes it back.
-    fn permission_row(&self, p: &PermissionItem, grants: &[GrantEntry], cx: &mut Context<Self>) -> AnyElement {
+    fn permission_row(&self, p: &MergedItem, grants: &[GrantEntry], cx: &mut Context<Self>) -> AnyElement {
         let row = render_permission_row(p);
-        if !p.optional {
+        if !p.item.optional {
             return row.into_any_element();
         }
-        let grant_id = format!("optional:{}", p.key);
-        let allowed = grants.iter().any(|g| g.id == grant_id);
-        let busy = self.grants_busy.as_deref() == Some(grant_id.as_str());
-        let key = p.key.clone();
+        let allowed = p.keys.iter().all(|k| grants.iter().any(|g| g.id == format!("optional:{k}")));
+        let busy = p.keys.iter().any(|k| self.grants_busy.as_deref() == Some(format!("optional:{k}").as_str()));
+        let keys = p.keys.clone();
         let control = div()
             .flex()
             .flex_none()
@@ -81,7 +77,7 @@ impl ExtensionSettingsPanel {
             .gap(px(8.))
             .child(if allowed { status_pill(tr!("Allowed"), theme::success()) } else { tag_pill(tr!("Not allowed")) })
             .child(action_button(
-                SharedString::from(format!("ext-opt-{}", p.key)),
+                SharedString::from(format!("ext-opt-{}", p.item.key)),
                 if allowed { ButtonKind::Danger } else { ButtonKind::Primary },
                 match (allowed, busy) {
                     (true, true) => tr!("Revoking\u{2026}"),
@@ -90,7 +86,7 @@ impl ExtensionSettingsPanel {
                     (false, false) => tr!("Allow"),
                 },
                 self.grants_busy.is_none(),
-                cx.listener(move |this, _, _, cx| this.set_optional(key.clone(), !allowed, cx)),
+                cx.listener(move |this, _, _, cx| this.set_optional(keys.clone(), !allowed, cx)),
             ));
         div().flex().items_center().gap(px(12.)).child(div().flex_1().min_w_0().child(row)).child(control).into_any_element()
     }
@@ -124,8 +120,7 @@ impl ExtensionSettingsPanel {
                             .flex_wrap()
                             .items_center()
                             .gap(px(6.))
-                            .child(div().text_size(px(13.5)).text_color(theme::text_primary()).child(g.title.clone()))
-                            .child(risk_pill(g.level)),
+                            .child(div().text_size(px(13.5)).text_color(theme::text_primary()).child(g.title.clone())),
                     )
                     .when(!g.detail.is_empty(), |d| {
                         d.child(div().text_size(px(12.)).line_height(px(16.)).text_color(theme::text_dim()).child(g.detail.clone()))
@@ -141,12 +136,72 @@ impl ExtensionSettingsPanel {
     }
 }
 
-pub(crate) fn render_permission_row(item: &PermissionItem) -> Div {
-    let (ic, tint): (Icon, Hsla) = match item.level {
-        RiskLevel::High => (Icon::Warning, theme::danger_text().into()),
-        RiskLevel::Medium => (Icon::InfoOutlined, theme::readable(theme::warning())),
-        RiskLevel::Low => (Icon::Check, theme::text_muted().into()),
-    };
+/// The icon of what a permission is about.
+pub(crate) fn area_icon(area: Area) -> Icon {
+    match area {
+        Area::Files => Icon::Folder,
+        Area::Internet => Icon::Language,
+        Area::Library => Icon::Collections,
+        Area::Games => Icon::SportsEsports,
+        Area::Accounts => Icon::AccountCircle,
+        Area::Background => Icon::AccessTime,
+        Area::Interface => Icon::Extension,
+    }
+}
+
+/// The sentence for an extension whose whole is sensitive though no single
+/// permission is (`permissions::combined_note`).
+pub(crate) fn combined_note_text() -> String {
+    tr!("It reads personal data from your library and can reach the internet, so that data could leave this computer.").to_owned()
+}
+
+/// "Worth a look": what is sensitive, on its own above the list, in the
+/// warning colour (never the danger one: nothing here is an error). `None`
+/// when nothing is.
+pub(crate) fn render_attention(items: &[&MergedItem], note: Option<String>) -> Option<Div> {
+    let sensitive: Vec<&&MergedItem> = items.iter().filter(|i| i.item.level == RiskLevel::High).collect();
+    if sensitive.is_empty() && note.is_none() {
+        return None;
+    }
+    let tint = theme::readable(theme::warning());
+    let mut body = div()
+        .flex()
+        .flex_col()
+        .gap(px(4.))
+        .flex_1()
+        .min_w_0()
+        .child(div().text_size(px(13.5)).font_weight(theme::W_BOLD).text_color(theme::text_primary()).child(tr!("Worth a look")));
+    for i in sensitive {
+        body = body.child(
+            div().text_size(px(12.5)).line_height(px(17.)).text_color(theme::text_primary()).child(format!("\u{2022} {}", i.item.title)),
+        );
+    }
+    if let Some(n) = note {
+        body = body.child(div().text_size(px(12.5)).line_height(px(17.)).text_color(theme::text_dim()).child(n));
+    }
+    Some(
+        div()
+            .flex()
+            .items_start()
+            .gap(px(10.))
+            .p(px(12.))
+            .rounded(px(12.))
+            .bg(Hsla { a: 0.07, ..theme::warning().into() })
+            .border_1()
+            .border_color(Hsla { a: 0.3, ..theme::warning().into() })
+            .child(div().pt(px(1.)).child(icon(Icon::InfoOutlined, px(16.), tint)))
+            .child(body),
+    )
+}
+
+/// One thing the extension can access (or adds): its area's icon, what it
+/// is in plain words, and why the author asks for it. Sensitive access
+/// carries a small mark; nothing else does.
+pub(crate) fn render_permission_row(m: &MergedItem) -> Div {
+    let item = &m.item;
+    let sensitive = item.level == RiskLevel::High;
+    let tint: Hsla = if sensitive { theme::readable(theme::warning()) } else { theme::text_muted().into() };
+    let ic = if item.kind == ItemKind::Contribution { Icon::Extension } else { area_icon(m.area) };
     div().flex().items_start().gap(px(10.)).py(px(10.)).child(div().pt(px(2.)).child(icon(ic, px(15.), tint))).child(
         div()
             .flex()
@@ -161,20 +216,31 @@ pub(crate) fn render_permission_row(item: &PermissionItem) -> Div {
                     .items_center()
                     .gap(px(6.))
                     .child(div().text_size(px(13.5)).text_color(theme::text_primary()).child(item.title.clone()))
-                    .when(item.optional, |d| d.child(tag_pill(tr!("Optional")))),
+                    .when(sensitive, |d| d.child(status_pill(tr!("Sensitive"), theme::warning())))
+                    .when(item.optional, |d| d.child(tag_pill(tr!("Asked when used")))),
             )
             .when(!item.detail.is_empty(), |d| {
                 d.child(div().text_size(px(12.)).line_height(px(16.)).text_color(theme::text_dim()).child(item.detail.clone()))
             })
-            .when_some(item.purpose.as_ref(), |d, purpose| {
+            .when(!m.purposes.is_empty(), |d| {
                 d.child(
                     div()
                         .mt(px(2.))
                         .text_size(px(12.))
                         .line_height(px(16.))
                         .text_color(theme::text_muted())
-                        .child(tr!("Author's reason: {purpose}", purpose = purpose.clone())),
+                        .child(tr!("For: {purposes}", purposes = m.purposes.join(" \u{b7} "))),
                 )
             }),
     )
+}
+
+/// `items` merged, as rows for a card.
+pub(crate) fn permission_rows(items: &[&MergedItem]) -> Vec<AnyElement> {
+    items.iter().map(|m| render_permission_row(m).into_any_element()).collect()
+}
+
+/// A plain [`PermissionItem`] list merged (what a list's entry declares).
+pub(crate) fn merge_items(items: &[PermissionItem]) -> Vec<MergedItem> {
+    merged(items)
 }

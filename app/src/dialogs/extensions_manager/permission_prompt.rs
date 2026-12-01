@@ -70,8 +70,8 @@ impl Render for PermissionPromptDialog {
                     .gap(px(10.))
                     .p(px(12.))
                     .rounded(px(12.))
-                    .bg(if high { Hsla { a: 0.08, ..theme::danger().into() } } else { theme::ink_a(0.04) })
-                    .child(risk_pill(self.req.risk))
+                    .bg(if high { Hsla { a: 0.08, ..theme::warning().into() } } else { theme::ink_a(0.04) })
+                    .children(risk_pill(self.req.risk))
                     .child(
                         div()
                             .flex_1()
