@@ -1,0 +1,1353 @@
+//! HUI (Heronite UI) declarative UI AST and strict off-UI-thread validator.
+//!
+//! Extensions NEVER touch GPUI or raw pixel/colour styling. Instead, their
+//! `view()` / `update()` handlers return pure JSON describing a [`HuiSurface`]
+//! composed of ~34 semantic [`HuiNode`] components and optional [`HuiEffect`]
+//! requests. [`parse_hui_surface`] validates the tree off the UI thread with
+//! strict bounds (depth, node count, state size, unique namespaced IDs, text
+//! length caps, icon allowlist) and turns unknown node `type` strings into
+//! [`HuiNode::Unsupported`] for forward compatibility.
+
+use std::collections::HashSet;
+
+use heronite_package::id::{https_url, is_format_char, one_line};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::ExtError;
+
+/// Current HUI schema version.
+pub const HUI_VERSION: u32 = 1;
+/// Maximum nesting depth of a HUI node tree.
+pub const MAX_HUI_DEPTH: usize = 24;
+/// Maximum number of nodes across a single HUI surface.
+pub const MAX_HUI_NODES: usize = 4_000;
+/// Maximum serialized byte size of a HUI surface's `state` payload (256 KiB).
+pub const MAX_HUI_STATE_BYTES: usize = 256 * 1024;
+/// Maximum characters in titles, labels, and headings.
+pub const MAX_TITLE_CHARS: usize = 120;
+/// Maximum characters in body text fields.
+pub const MAX_TEXT_CHARS: usize = 4_000;
+/// Maximum characters in `Rich` markdown blocks.
+pub const MAX_RICH_CHARS: usize = 32_768;
+/// Maximum wizard steps in a `Wizard` surface.
+pub const MAX_WIZARD_STEPS: usize = 16;
+
+// ---------------------------------------------------------------------------
+// Semantic enums (no raw pixels or hex colours).
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Tone {
+    #[default]
+    Neutral,
+    Accent,
+    Success,
+    Warning,
+    Danger,
+    Muted,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Size {
+    Sm,
+    #[default]
+    Md,
+    Lg,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Gap {
+    Tight,
+    #[default]
+    Normal,
+    Loose,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DialogWidth {
+    Narrow,
+    #[default]
+    Normal,
+    Wide,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ButtonVariant {
+    Primary,
+    #[default]
+    Secondary,
+    Danger,
+    Ghost,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ChartKind {
+    #[default]
+    Bar,
+    Line,
+    Donut,
+}
+
+// ---------------------------------------------------------------------------
+// Surface, nodes, and effects.
+
+/// Top-level HUI surface rendered by Desktop or Console host views.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum HuiSurface {
+    Dialog { title: String, width: DialogWidth, body: Vec<HuiNode>, footer: Vec<HuiNode> },
+    Wizard { title: String, steps: Vec<WizardStep>, current_step: usize },
+    Page { title: String, body: Vec<HuiNode> },
+    Sheet { title: String, body: Vec<HuiNode> },
+    Widget { body: Vec<HuiNode> },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WizardStep {
+    pub id: String,
+    pub title: String,
+    pub body: Vec<HuiNode>,
+    pub footer: Vec<HuiNode>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TabItem {
+    pub id: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    pub body: Vec<HuiNode>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KvPair {
+    pub label: String,
+    pub value: String,
+    #[serde(default)]
+    pub tone: Tone,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListItem {
+    pub id: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subtitle: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub badge: Option<String>,
+    #[serde(default)]
+    pub tone: Tone,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TableColumn {
+    pub key: String,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TableRow {
+    pub id: String,
+    pub cells: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExternalGridItem {
+    pub id: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subtitle: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub badge: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChartSeries {
+    pub label: String,
+    pub points: Vec<(String, f64)>,
+    #[serde(default)]
+    pub tone: Tone,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiffItem {
+    pub label: String,
+    pub before: String,
+    pub after: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SelectOption {
+    pub value: String,
+    pub label: String,
+}
+
+/// Validated semantic HUI node. Every `id` is namespaced as `ext:<ext_id>:<surface>:<node>`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum HuiNode {
+    Stack {
+        id: String,
+        gap: Gap,
+        children: Vec<HuiNode>,
+    },
+    Row {
+        id: String,
+        gap: Gap,
+        wrap: bool,
+        children: Vec<HuiNode>,
+    },
+    Section {
+        id: String,
+        title: String,
+        description: Option<String>,
+        children: Vec<HuiNode>,
+    },
+    Card {
+        id: String,
+        title: Option<String>,
+        tone: Tone,
+        children: Vec<HuiNode>,
+    },
+    Tabs {
+        id: String,
+        active: Option<String>,
+        tabs: Vec<TabItem>,
+    },
+    Divider {
+        id: String,
+    },
+    Spacer {
+        id: String,
+        size: Size,
+    },
+    Text {
+        id: String,
+        text: String,
+        tone: Tone,
+        size: Size,
+        bold: bool,
+    },
+    Rich {
+        id: String,
+        markdown: String,
+    },
+    Image {
+        id: String,
+        src: String,
+        alt: Option<String>,
+        size: Size,
+    },
+    Icon {
+        id: String,
+        name: String,
+        tone: Tone,
+        size: Size,
+    },
+    Badge {
+        id: String,
+        text: String,
+        tone: Tone,
+        icon: Option<String>,
+    },
+    Kv {
+        id: String,
+        items: Vec<KvPair>,
+    },
+    Stat {
+        id: String,
+        label: String,
+        value: String,
+        detail: Option<String>,
+        tone: Tone,
+    },
+    Banner {
+        id: String,
+        title: Option<String>,
+        text: String,
+        tone: Tone,
+        icon: Option<String>,
+    },
+    Empty {
+        id: String,
+        title: String,
+        detail: Option<String>,
+        icon: Option<String>,
+        action_label: Option<String>,
+        action: Option<String>,
+    },
+    Progress {
+        id: String,
+        label: Option<String>,
+        /// Normalized `0.0..=1.0`, or `None` when indeterminate.
+        value: Option<f64>,
+        indeterminate: bool,
+    },
+    List {
+        id: String,
+        items: Vec<ListItem>,
+    },
+    Table {
+        id: String,
+        columns: Vec<TableColumn>,
+        rows: Vec<TableRow>,
+    },
+    GameGrid {
+        id: String,
+        game_keys: Vec<String>,
+        on_select: Option<String>,
+    },
+    ExternalGrid {
+        id: String,
+        items: Vec<ExternalGridItem>,
+        on_select: Option<String>,
+    },
+    Chart {
+        id: String,
+        kind: ChartKind,
+        title: Option<String>,
+        series: Vec<ChartSeries>,
+    },
+    Diff {
+        id: String,
+        items: Vec<DiffItem>,
+    },
+    TextInput {
+        id: String,
+        name: String,
+        label: Option<String>,
+        value: String,
+        placeholder: Option<String>,
+        disabled: bool,
+        on_change: Option<String>,
+    },
+    Search {
+        id: String,
+        name: String,
+        value: String,
+        placeholder: Option<String>,
+        on_change: Option<String>,
+        on_submit: Option<String>,
+    },
+    Number {
+        id: String,
+        name: String,
+        label: Option<String>,
+        value: f64,
+        min: Option<f64>,
+        max: Option<f64>,
+        step: Option<f64>,
+        disabled: bool,
+        on_change: Option<String>,
+    },
+    Switch {
+        id: String,
+        name: String,
+        label: String,
+        checked: bool,
+        disabled: bool,
+        on_change: Option<String>,
+    },
+    Select {
+        id: String,
+        name: String,
+        label: Option<String>,
+        value: Option<String>,
+        options: Vec<SelectOption>,
+        disabled: bool,
+        on_change: Option<String>,
+    },
+    Segmented {
+        id: String,
+        name: String,
+        value: Option<String>,
+        options: Vec<SelectOption>,
+        disabled: bool,
+        on_change: Option<String>,
+    },
+    Checkbox {
+        id: String,
+        name: String,
+        label: String,
+        checked: bool,
+        disabled: bool,
+        on_change: Option<String>,
+    },
+    FolderPicker {
+        id: String,
+        name: String,
+        label: Option<String>,
+        pick_id: String,
+        handle_id: Option<String>,
+        display: Option<String>,
+        on_pick: Option<String>,
+    },
+    FilePicker {
+        id: String,
+        name: String,
+        label: Option<String>,
+        pick_id: String,
+        handle_id: Option<String>,
+        display: Option<String>,
+        filters: Vec<String>,
+        on_pick: Option<String>,
+    },
+    Button {
+        id: String,
+        label: String,
+        variant: ButtonVariant,
+        icon: Option<String>,
+        disabled: bool,
+        action: String,
+        confirm: Option<String>,
+    },
+    Link {
+        id: String,
+        label: String,
+        url: String,
+        icon: Option<String>,
+    },
+    /// Forward-compatible placeholder for unknown future node types.
+    Unsupported {
+        id: String,
+        raw_type: String,
+    },
+}
+
+/// Declarative side-effects a HUI `update()` handler may request the host to perform.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "effect", rename_all = "camelCase")]
+pub enum HuiEffect {
+    Http {
+        request_id: String,
+        method: String,
+        url: String,
+        #[serde(default)]
+        headers: std::collections::BTreeMap<String, String>,
+        #[serde(default)]
+        body: Option<String>,
+        #[serde(default)]
+        local: bool,
+    },
+    PickFolder {
+        pick_id: String,
+        on_result: String,
+    },
+    PickFile {
+        pick_id: String,
+        #[serde(default)]
+        filters: Vec<String>,
+        on_result: String,
+    },
+    Schedule {
+        delay_ms: u64,
+        action: String,
+    },
+    StartJob {
+        job_id: String,
+        handler: String,
+        #[serde(default)]
+        args: Value,
+    },
+    Toast {
+        message: String,
+        #[serde(default)]
+        tone: Tone,
+    },
+    Close,
+    Navigate {
+        route: String,
+    },
+    OpenMetadataEditor {
+        game_key: String,
+    },
+    OpenCovers {
+        game_key: String,
+    },
+    OpenGameSettings {
+        game_key: String,
+    },
+    OpenSurface {
+        surface: String,
+        #[serde(default)]
+        args: Value,
+    },
+    AuthWebSignIn {
+        login_id: String,
+        on_complete: String,
+    },
+}
+
+/// Complete response of a HUI `view()` or `update()` turn: surface + optional
+/// persisted state (capped at 256 KiB) + optional effects.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HuiFrame {
+    pub version: u32,
+    pub surface: HuiSurface,
+    #[serde(default)]
+    pub state: Value,
+    #[serde(default)]
+    pub effects: Vec<HuiEffect>,
+}
+
+// ---------------------------------------------------------------------------
+// Icon allowlist.
+
+const ALLOWED_ICONS: &[&str] = &[
+    "activity",
+    "alert",
+    "alert-circle",
+    "alert-triangle",
+    "archive",
+    "arrow-down",
+    "arrow-left",
+    "arrow-right",
+    "arrow-up",
+    "award",
+    "bell",
+    "bookmark",
+    "box",
+    "calendar",
+    "cast",
+    "check",
+    "check-circle",
+    "chevron-down",
+    "chevron-left",
+    "chevron-right",
+    "chevron-up",
+    "clock",
+    "cloud",
+    "code",
+    "cog",
+    "compass",
+    "copy",
+    "database",
+    "download",
+    "edit",
+    "external-link",
+    "eye",
+    "file",
+    "filter",
+    "flag",
+    "folder",
+    "folder-open",
+    "folder-plus",
+    "gamepad",
+    "globe",
+    "grid",
+    "hard-drive",
+    "heart",
+    "help",
+    "home",
+    "image",
+    "inbox",
+    "info",
+    "key",
+    "layers",
+    "library",
+    "link",
+    "list",
+    "lock",
+    "log-in",
+    "log-out",
+    "menu",
+    "minus",
+    "monitor",
+    "news",
+    "package",
+    "palette",
+    "pause",
+    "pin",
+    "play",
+    "plus",
+    "puzzle",
+    "refresh",
+    "rss",
+    "save",
+    "search",
+    "server",
+    "settings",
+    "share",
+    "shield",
+    "sliders",
+    "sparkle",
+    "star",
+    "stop",
+    "sync",
+    "tag",
+    "terminal",
+    "trash",
+    "trophy",
+    "undo",
+    "unlock",
+    "upload",
+    "user",
+    "wifi",
+    "wrench",
+    "x",
+    "x-circle",
+    "zap",
+];
+
+/// Whether `name` is an allowed semantic icon name for HUI nodes.
+pub fn is_allowed_icon(name: &str) -> bool {
+    ALLOWED_ICONS.contains(&name)
+}
+
+// ---------------------------------------------------------------------------
+// Strict off-UI-thread parser & validator.
+
+struct Validator<'a> {
+    ext_id: &'a str,
+    surface_id: &'a str,
+    seen_ids: HashSet<String>,
+    node_count: usize,
+    auto_seq: usize,
+}
+
+impl<'a> Validator<'a> {
+    fn new(ext_id: &'a str, surface_id: &'a str) -> Self {
+        Self { ext_id, surface_id, seen_ids: HashSet::new(), node_count: 0, auto_seq: 0 }
+    }
+
+    fn next_id(&mut self, explicit: Option<&str>) -> Result<String, ExtError> {
+        let local = match explicit {
+            Some(raw) => {
+                let trimmed = raw.trim();
+                if trimmed.is_empty() || trimmed.len() > 64 || !trimmed.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.:".contains(&b)) {
+                    return Err(ExtError::Hui(format!("invalid node id \"{}\"", one_line(trimmed))));
+                }
+                trimmed.to_owned()
+            }
+            None => {
+                self.auto_seq += 1;
+                format!("_n{}", self.auto_seq)
+            }
+        };
+        let namespaced = format!("ext:{}:{}:{}", self.ext_id, self.surface_id, local);
+        if !self.seen_ids.insert(namespaced.clone()) {
+            return Err(ExtError::Hui(format!("duplicate node id \"{namespaced}\"")));
+        }
+        Ok(namespaced)
+    }
+
+    fn count_node(&mut self, depth: usize) -> Result<(), ExtError> {
+        if depth > MAX_HUI_DEPTH {
+            return Err(ExtError::Hui(format!("HUI tree exceeds maximum depth of {MAX_HUI_DEPTH}")));
+        }
+        self.node_count += 1;
+        if self.node_count > MAX_HUI_NODES {
+            return Err(ExtError::Hui(format!("HUI tree exceeds maximum of {MAX_HUI_NODES} nodes")));
+        }
+        Ok(())
+    }
+
+    fn parse_nodes(&mut self, value: Option<&Value>, depth: usize) -> Result<Vec<HuiNode>, ExtError> {
+        let Some(v) = value else { return Ok(Vec::new()) };
+        let arr = v.as_array().ok_or_else(|| ExtError::Hui("node list must be a JSON array".into()))?;
+        let mut out = Vec::with_capacity(arr.len());
+        for item in arr {
+            out.push(self.parse_node(item, depth)?);
+        }
+        Ok(out)
+    }
+
+    fn parse_node(&mut self, value: &Value, depth: usize) -> Result<HuiNode, ExtError> {
+        self.count_node(depth)?;
+        let obj = value.as_object().ok_or_else(|| ExtError::Hui("HUI node must be a JSON object".into()))?;
+        let raw_type =
+            obj.get("type").and_then(Value::as_str).ok_or_else(|| ExtError::Hui("HUI node is missing string \"type\"".into()))?;
+        let id = self.next_id(obj.get("id").and_then(Value::as_str))?;
+
+        let node = match raw_type {
+            "stack" => HuiNode::Stack { id, gap: opt_gap(obj.get("gap"))?, children: self.parse_nodes(obj.get("children"), depth + 1)? },
+            "row" => HuiNode::Row {
+                id,
+                gap: opt_gap(obj.get("gap"))?,
+                wrap: opt_bool(obj, "wrap", false),
+                children: self.parse_nodes(obj.get("children"), depth + 1)?,
+            },
+            "section" => HuiNode::Section {
+                id,
+                title: req_text(obj, "title", MAX_TITLE_CHARS, false)?,
+                description: opt_text(obj, "description", MAX_TEXT_CHARS, true)?,
+                children: self.parse_nodes(obj.get("children"), depth + 1)?,
+            },
+            "card" => HuiNode::Card {
+                id,
+                title: opt_text(obj, "title", MAX_TITLE_CHARS, false)?,
+                tone: opt_tone(obj.get("tone"))?,
+                children: self.parse_nodes(obj.get("children"), depth + 1)?,
+            },
+            "tabs" => {
+                let raw_tabs =
+                    obj.get("tabs").and_then(Value::as_array).ok_or_else(|| ExtError::Hui("tabs node requires a \"tabs\" array".into()))?;
+                let mut tabs = Vec::with_capacity(raw_tabs.len());
+                for t in raw_tabs {
+                    let tobj = t.as_object().ok_or_else(|| ExtError::Hui("tab entry must be an object".into()))?;
+                    let tid = req_ident(tobj, "id")?;
+                    let label = req_text(tobj, "label", MAX_TITLE_CHARS, false)?;
+                    let icon = opt_icon(tobj.get("icon"))?;
+                    let body = self.parse_nodes(tobj.get("body"), depth + 1)?;
+                    tabs.push(TabItem { id: tid, label, icon, body });
+                }
+                HuiNode::Tabs { id, active: opt_ident(obj, "active")?, tabs }
+            }
+            "divider" => HuiNode::Divider { id },
+            "spacer" => HuiNode::Spacer { id, size: opt_size(obj.get("size"))? },
+            "text" => HuiNode::Text {
+                id,
+                text: req_text(obj, "text", MAX_TEXT_CHARS, true)?,
+                tone: opt_tone(obj.get("tone"))?,
+                size: opt_size(obj.get("size"))?,
+                bold: opt_bool(obj, "bold", false),
+            },
+            "rich" => HuiNode::Rich { id, markdown: req_text(obj, "markdown", MAX_RICH_CHARS, true)? },
+            "image" => {
+                let src = req_text(obj, "src", 2048, false)?;
+                if !(https_url(&src) || src.starts_with("game-art:") || src.starts_with("ext-asset:")) {
+                    return Err(ExtError::Hui("image src must be https://, game-art:, or ext-asset:".into()));
+                }
+                HuiNode::Image { id, src, alt: opt_text(obj, "alt", MAX_TITLE_CHARS, false)?, size: opt_size(obj.get("size"))? }
+            }
+            "icon" => {
+                let name = req_icon(obj.get("name"))?;
+                HuiNode::Icon { id, name, tone: opt_tone(obj.get("tone"))?, size: opt_size(obj.get("size"))? }
+            }
+            "badge" => HuiNode::Badge {
+                id,
+                text: req_text(obj, "text", 64, false)?,
+                tone: opt_tone(obj.get("tone"))?,
+                icon: opt_icon(obj.get("icon"))?,
+            },
+            "kv" => {
+                let arr = obj.get("items").and_then(Value::as_array).ok_or_else(|| ExtError::Hui("kv node requires \"items\"".into()))?;
+                let mut items = Vec::with_capacity(arr.len());
+                for it in arr {
+                    let io = it.as_object().ok_or_else(|| ExtError::Hui("kv item must be an object".into()))?;
+                    items.push(KvPair {
+                        label: req_text(io, "label", MAX_TITLE_CHARS, false)?,
+                        value: req_text(io, "value", MAX_TEXT_CHARS, false)?,
+                        tone: opt_tone(io.get("tone"))?,
+                    });
+                }
+                HuiNode::Kv { id, items }
+            }
+            "stat" => HuiNode::Stat {
+                id,
+                label: req_text(obj, "label", MAX_TITLE_CHARS, false)?,
+                value: req_text(obj, "value", 64, false)?,
+                detail: opt_text(obj, "detail", MAX_TITLE_CHARS, false)?,
+                tone: opt_tone(obj.get("tone"))?,
+            },
+            "banner" => HuiNode::Banner {
+                id,
+                title: opt_text(obj, "title", MAX_TITLE_CHARS, false)?,
+                text: req_text(obj, "text", MAX_TEXT_CHARS, true)?,
+                tone: opt_tone(obj.get("tone"))?,
+                icon: opt_icon(obj.get("icon"))?,
+            },
+            "empty" => HuiNode::Empty {
+                id,
+                title: req_text(obj, "title", MAX_TITLE_CHARS, false)?,
+                detail: opt_text(obj, "detail", MAX_TEXT_CHARS, true)?,
+                icon: opt_icon(obj.get("icon"))?,
+                action_label: opt_text(obj, "actionLabel", 64, false)?,
+                action: opt_ident(obj, "action")?,
+            },
+            "progress" => {
+                let value = obj.get("value").and_then(Value::as_f64).map(|v| v.clamp(0.0, 1.0));
+                let indeterminate = opt_bool(obj, "indeterminate", value.is_none());
+                HuiNode::Progress { id, label: opt_text(obj, "label", MAX_TITLE_CHARS, false)?, value, indeterminate }
+            }
+            "list" => {
+                let arr = obj.get("items").and_then(Value::as_array).ok_or_else(|| ExtError::Hui("list node requires \"items\"".into()))?;
+                let mut items = Vec::with_capacity(arr.len());
+                for it in arr {
+                    let io = it.as_object().ok_or_else(|| ExtError::Hui("list item must be an object".into()))?;
+                    items.push(ListItem {
+                        id: req_ident(io, "id")?,
+                        title: req_text(io, "title", MAX_TITLE_CHARS, false)?,
+                        subtitle: opt_text(io, "subtitle", 300, false)?,
+                        badge: opt_text(io, "badge", 40, false)?,
+                        tone: opt_tone(io.get("tone"))?,
+                        icon: opt_icon(io.get("icon"))?,
+                        action: opt_ident(io, "action")?,
+                    });
+                }
+                HuiNode::List { id, items }
+            }
+            "table" => {
+                let cols =
+                    obj.get("columns").and_then(Value::as_array).ok_or_else(|| ExtError::Hui("table requires \"columns\"".into()))?;
+                let mut columns = Vec::with_capacity(cols.len());
+                for c in cols {
+                    let co = c.as_object().ok_or_else(|| ExtError::Hui("table column must be an object".into()))?;
+                    columns.push(TableColumn { key: req_ident(co, "key")?, label: req_text(co, "label", 64, false)? });
+                }
+                let raw_rows = obj.get("rows").and_then(Value::as_array).cloned().unwrap_or_default();
+                let mut rows = Vec::with_capacity(raw_rows.len());
+                for r in &raw_rows {
+                    let ro = r.as_object().ok_or_else(|| ExtError::Hui("table row must be an object".into()))?;
+                    let cells_arr =
+                        ro.get("cells").and_then(Value::as_array).ok_or_else(|| ExtError::Hui("table row requires \"cells\"".into()))?;
+                    let mut cells = Vec::with_capacity(cells_arr.len());
+                    for cell in cells_arr {
+                        let s = cell.as_str().ok_or_else(|| ExtError::Hui("table cell must be a string".into()))?;
+                        cells.push(clean_text("cell", s, 300, false)?);
+                    }
+                    rows.push(TableRow { id: req_ident(ro, "id")?, cells, action: opt_ident(ro, "action")? });
+                }
+                HuiNode::Table { id, columns, rows }
+            }
+            "gameGrid" => {
+                let keys =
+                    obj.get("gameKeys").and_then(Value::as_array).ok_or_else(|| ExtError::Hui("gameGrid requires \"gameKeys\"".into()))?;
+                let mut game_keys = Vec::with_capacity(keys.len());
+                for k in keys {
+                    let s = k.as_str().ok_or_else(|| ExtError::Hui("gameKey must be a string".into()))?;
+                    game_keys.push(clean_text("gameKey", s, 128, false)?);
+                }
+                HuiNode::GameGrid { id, game_keys, on_select: opt_ident(obj, "onSelect")? }
+            }
+            "externalGrid" => {
+                let arr =
+                    obj.get("items").and_then(Value::as_array).ok_or_else(|| ExtError::Hui("externalGrid requires \"items\"".into()))?;
+                let mut items = Vec::with_capacity(arr.len());
+                for it in arr {
+                    let io = it.as_object().ok_or_else(|| ExtError::Hui("externalGrid item must be an object".into()))?;
+                    let image = opt_text(io, "image", 2048, false)?;
+                    if let Some(ref img) = image {
+                        if !https_url(img) {
+                            return Err(ExtError::Hui("externalGrid item image must be https://".into()));
+                        }
+                    }
+                    items.push(ExternalGridItem {
+                        id: req_ident(io, "id")?,
+                        title: req_text(io, "title", MAX_TITLE_CHARS, false)?,
+                        subtitle: opt_text(io, "subtitle", 200, false)?,
+                        image,
+                        badge: opt_text(io, "badge", 40, false)?,
+                    });
+                }
+                HuiNode::ExternalGrid { id, items, on_select: opt_ident(obj, "onSelect")? }
+            }
+            "chart" => {
+                let kind = match obj.get("kind").and_then(Value::as_str).unwrap_or("bar") {
+                    "bar" => ChartKind::Bar,
+                    "line" => ChartKind::Line,
+                    "donut" => ChartKind::Donut,
+                    other => return Err(ExtError::Hui(format!("unknown chart kind \"{}\"", one_line(other)))),
+                };
+                let raw_series =
+                    obj.get("series").and_then(Value::as_array).ok_or_else(|| ExtError::Hui("chart requires \"series\"".into()))?;
+                let mut series = Vec::with_capacity(raw_series.len());
+                for s in raw_series {
+                    let so = s.as_object().ok_or_else(|| ExtError::Hui("chart series must be an object".into()))?;
+                    let raw_pts = so
+                        .get("points")
+                        .and_then(Value::as_array)
+                        .ok_or_else(|| ExtError::Hui("chart series requires \"points\"".into()))?;
+                    let mut points = Vec::with_capacity(raw_pts.len());
+                    for pt in raw_pts {
+                        let pair = pt.as_array().ok_or_else(|| ExtError::Hui("chart point must be [label, number]".into()))?;
+                        if pair.len() != 2 {
+                            return Err(ExtError::Hui("chart point must have 2 elements".into()));
+                        }
+                        let lbl = pair[0].as_str().ok_or_else(|| ExtError::Hui("chart point label must be string".into()))?;
+                        let val = pair[1]
+                            .as_f64()
+                            .filter(|v| v.is_finite())
+                            .ok_or_else(|| ExtError::Hui("chart point value must be finite number".into()))?;
+                        points.push((clean_text("point", lbl, 64, false)?, val));
+                    }
+                    series.push(ChartSeries { label: req_text(so, "label", 64, false)?, points, tone: opt_tone(so.get("tone"))? });
+                }
+                HuiNode::Chart { id, kind, title: opt_text(obj, "title", MAX_TITLE_CHARS, false)?, series }
+            }
+            "diff" => {
+                let arr = obj.get("items").and_then(Value::as_array).ok_or_else(|| ExtError::Hui("diff requires \"items\"".into()))?;
+                let mut items = Vec::with_capacity(arr.len());
+                for it in arr {
+                    let io = it.as_object().ok_or_else(|| ExtError::Hui("diff item must be an object".into()))?;
+                    items.push(DiffItem {
+                        label: req_text(io, "label", MAX_TITLE_CHARS, false)?,
+                        before: req_text(io, "before", 500, false)?,
+                        after: req_text(io, "after", 500, false)?,
+                    });
+                }
+                HuiNode::Diff { id, items }
+            }
+            "textInput" => HuiNode::TextInput {
+                id,
+                name: req_ident(obj, "name")?,
+                label: opt_text(obj, "label", MAX_TITLE_CHARS, false)?,
+                value: opt_text(obj, "value", MAX_TEXT_CHARS, false)?.unwrap_or_default(),
+                placeholder: opt_text(obj, "placeholder", MAX_TITLE_CHARS, false)?,
+                disabled: opt_bool(obj, "disabled", false),
+                on_change: opt_ident(obj, "onChange")?,
+            },
+            "search" => HuiNode::Search {
+                id,
+                name: req_ident(obj, "name")?,
+                value: opt_text(obj, "value", 300, false)?.unwrap_or_default(),
+                placeholder: opt_text(obj, "placeholder", MAX_TITLE_CHARS, false)?,
+                on_change: opt_ident(obj, "onChange")?,
+                on_submit: opt_ident(obj, "onSubmit")?,
+            },
+            "number" => HuiNode::Number {
+                id,
+                name: req_ident(obj, "name")?,
+                label: opt_text(obj, "label", MAX_TITLE_CHARS, false)?,
+                value: obj.get("value").and_then(Value::as_f64).filter(|v| v.is_finite()).unwrap_or(0.0),
+                min: obj.get("min").and_then(Value::as_f64).filter(|v| v.is_finite()),
+                max: obj.get("max").and_then(Value::as_f64).filter(|v| v.is_finite()),
+                step: obj.get("step").and_then(Value::as_f64).filter(|v| v.is_finite() && *v > 0.0),
+                disabled: opt_bool(obj, "disabled", false),
+                on_change: opt_ident(obj, "onChange")?,
+            },
+            "switch" => HuiNode::Switch {
+                id,
+                name: req_ident(obj, "name")?,
+                label: req_text(obj, "label", MAX_TITLE_CHARS, false)?,
+                checked: opt_bool(obj, "checked", false),
+                disabled: opt_bool(obj, "disabled", false),
+                on_change: opt_ident(obj, "onChange")?,
+            },
+            "select" => HuiNode::Select {
+                id,
+                name: req_ident(obj, "name")?,
+                label: opt_text(obj, "label", MAX_TITLE_CHARS, false)?,
+                value: opt_text(obj, "value", 128, false)?,
+                options: parse_select_options(obj.get("options"))?,
+                disabled: opt_bool(obj, "disabled", false),
+                on_change: opt_ident(obj, "onChange")?,
+            },
+            "segmented" => HuiNode::Segmented {
+                id,
+                name: req_ident(obj, "name")?,
+                value: opt_text(obj, "value", 128, false)?,
+                options: parse_select_options(obj.get("options"))?,
+                disabled: opt_bool(obj, "disabled", false),
+                on_change: opt_ident(obj, "onChange")?,
+            },
+            "checkbox" => HuiNode::Checkbox {
+                id,
+                name: req_ident(obj, "name")?,
+                label: req_text(obj, "label", MAX_TITLE_CHARS, false)?,
+                checked: opt_bool(obj, "checked", false),
+                disabled: opt_bool(obj, "disabled", false),
+                on_change: opt_ident(obj, "onChange")?,
+            },
+            "folderPicker" => HuiNode::FolderPicker {
+                id,
+                name: req_ident(obj, "name")?,
+                label: opt_text(obj, "label", MAX_TITLE_CHARS, false)?,
+                pick_id: req_ident(obj, "pickId")?,
+                handle_id: opt_text(obj, "handleId", 64, false)?,
+                display: opt_text(obj, "display", 200, false)?,
+                on_pick: opt_ident(obj, "onPick")?,
+            },
+            "filePicker" => {
+                let filters = obj
+                    .get("filters")
+                    .and_then(Value::as_array)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(Value::as_str)
+                            .map(|s| s.trim().trim_start_matches('.').to_ascii_lowercase())
+                            .filter(|s| !s.is_empty() && s.len() <= 16)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                HuiNode::FilePicker {
+                    id,
+                    name: req_ident(obj, "name")?,
+                    label: opt_text(obj, "label", MAX_TITLE_CHARS, false)?,
+                    pick_id: req_ident(obj, "pickId")?,
+                    handle_id: opt_text(obj, "handleId", 64, false)?,
+                    display: opt_text(obj, "display", 200, false)?,
+                    filters,
+                    on_pick: opt_ident(obj, "onPick")?,
+                }
+            }
+            "button" => HuiNode::Button {
+                id,
+                label: req_text(obj, "label", 64, false)?,
+                variant: opt_button_variant(obj.get("variant"))?,
+                icon: opt_icon(obj.get("icon"))?,
+                disabled: opt_bool(obj, "disabled", false),
+                action: req_ident(obj, "action")?,
+                confirm: opt_text(obj, "confirm", 300, false)?,
+            },
+            "link" => {
+                let url = req_text(obj, "url", 2048, false)?;
+                if !https_url(&url) {
+                    return Err(ExtError::Hui("link url must be an https:// address".into()));
+                }
+                HuiNode::Link { id, label: req_text(obj, "label", MAX_TITLE_CHARS, false)?, url, icon: opt_icon(obj.get("icon"))? }
+            }
+            unknown => HuiNode::Unsupported { id, raw_type: one_line(&unknown.chars().take(64).collect::<String>()) },
+        };
+        Ok(node)
+    }
+}
+
+/// Validates and parses a JSON HUI surface document off the UI thread.
+pub fn parse_hui_surface(ext_id: &str, surface_id: &str, value: Value) -> Result<HuiSurface, ExtError> {
+    let obj = value.as_object().ok_or_else(|| ExtError::Hui("HUI surface must be a JSON object".into()))?;
+    if let Some(ver) = obj.get("version") {
+        let v = ver.as_u64().ok_or_else(|| ExtError::Hui("HUI version must be an integer".into()))?;
+        if v != u64::from(HUI_VERSION) {
+            return Err(ExtError::Hui(format!("unsupported HUI version {v} (expected {HUI_VERSION})")));
+        }
+    }
+    if let Some(state) = obj.get("state") {
+        validate_state_size(state)?;
+    }
+
+    let kind = obj
+        .get("kind")
+        .or_else(|| obj.get("surface"))
+        .and_then(Value::as_str)
+        .ok_or_else(|| ExtError::Hui("HUI surface is missing \"kind\" (dialog, wizard, page, sheet, widget)".into()))?;
+
+    let mut v = Validator::new(ext_id, surface_id);
+    match kind {
+        "dialog" => Ok(HuiSurface::Dialog {
+            title: req_text(obj, "title", MAX_TITLE_CHARS, false)?,
+            width: opt_dialog_width(obj.get("width"))?,
+            body: v.parse_nodes(obj.get("body"), 1)?,
+            footer: v.parse_nodes(obj.get("footer"), 1)?,
+        }),
+        "wizard" => {
+            let raw_steps = obj
+                .get("steps")
+                .and_then(Value::as_array)
+                .ok_or_else(|| ExtError::Hui("wizard requires a non-empty \"steps\" array".into()))?;
+            if raw_steps.is_empty() || raw_steps.len() > MAX_WIZARD_STEPS {
+                return Err(ExtError::Hui(format!("wizard must have 1 to {MAX_WIZARD_STEPS} steps")));
+            }
+            let mut steps = Vec::with_capacity(raw_steps.len());
+            let mut step_ids = HashSet::new();
+            for s in raw_steps {
+                let so = s.as_object().ok_or_else(|| ExtError::Hui("wizard step must be an object".into()))?;
+                let sid = req_ident(so, "id")?;
+                if !step_ids.insert(sid.clone()) {
+                    return Err(ExtError::Hui(format!("duplicate wizard step id \"{sid}\"")));
+                }
+                steps.push(WizardStep {
+                    id: sid,
+                    title: req_text(so, "title", MAX_TITLE_CHARS, false)?,
+                    body: v.parse_nodes(so.get("body"), 1)?,
+                    footer: v.parse_nodes(so.get("footer"), 1)?,
+                });
+            }
+            let current_step = obj.get("currentStep").and_then(Value::as_u64).unwrap_or(0) as usize;
+            if current_step >= steps.len() {
+                return Err(ExtError::Hui(format!("wizard currentStep {current_step} is out of range")));
+            }
+            Ok(HuiSurface::Wizard { title: req_text(obj, "title", MAX_TITLE_CHARS, false)?, steps, current_step })
+        }
+        "page" => Ok(HuiSurface::Page { title: req_text(obj, "title", MAX_TITLE_CHARS, false)?, body: v.parse_nodes(obj.get("body"), 1)? }),
+        "sheet" => {
+            Ok(HuiSurface::Sheet { title: req_text(obj, "title", MAX_TITLE_CHARS, false)?, body: v.parse_nodes(obj.get("body"), 1)? })
+        }
+        "widget" => Ok(HuiSurface::Widget { body: v.parse_nodes(obj.get("body"), 1)? }),
+        other => Err(ExtError::Hui(format!("unknown HUI surface kind \"{}\"", one_line(other)))),
+    }
+}
+
+/// Validates a full HUI frame (`{ version?, surface | kind..., state?, effects? }`).
+pub fn parse_hui_frame(ext_id: &str, surface_id: &str, value: Value) -> Result<HuiFrame, ExtError> {
+    let obj = value.as_object().ok_or_else(|| ExtError::Hui("HUI frame must be a JSON object".into()))?;
+    let state = obj.get("state").cloned().unwrap_or(Value::Null);
+    validate_state_size(&state)?;
+    let effects: Vec<HuiEffect> = match obj.get("effects") {
+        Some(v) => serde_json::from_value(v.clone()).map_err(|e| ExtError::Hui(format!("invalid HUI effects: {e}")))?,
+        None => Vec::new(),
+    };
+    let surface_val = obj.get("surface").cloned().unwrap_or_else(|| value.clone());
+    let surface = parse_hui_surface(ext_id, surface_id, surface_val)?;
+    Ok(HuiFrame { version: HUI_VERSION, surface, state, effects })
+}
+
+/// Enforces the [`MAX_HUI_STATE_BYTES`] (256 KiB) cap on a surface's `state` JSON.
+pub fn validate_state_size(state: &Value) -> Result<(), ExtError> {
+    let encoded = serde_json::to_vec(state).map_err(|e| ExtError::Hui(e.to_string()))?;
+    if encoded.len() > MAX_HUI_STATE_BYTES {
+        return Err(ExtError::Hui(format!("HUI state exceeds {} bytes (got {})", MAX_HUI_STATE_BYTES, encoded.len())));
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Field validation helpers.
+
+fn clean_text(field: &str, value: &str, max_chars: usize, allow_newlines: bool) -> Result<String, ExtError> {
+    if value.chars().count() > max_chars {
+        return Err(ExtError::Hui(format!("{field} exceeds {max_chars} characters")));
+    }
+    if value.chars().any(|c| (c.is_control() && !(allow_newlines && (c == '\n' || c == '\t'))) || is_format_char(c)) {
+        return Err(ExtError::Hui(format!("{field} contains disallowed control or invisible characters")));
+    }
+    Ok(value.to_owned())
+}
+
+fn req_text(obj: &serde_json::Map<String, Value>, key: &str, max_chars: usize, allow_newlines: bool) -> Result<String, ExtError> {
+    let s = obj.get(key).and_then(Value::as_str).ok_or_else(|| ExtError::Hui(format!("missing required string field \"{key}\"")))?;
+    clean_text(key, s, max_chars, allow_newlines)
+}
+
+fn opt_text(obj: &serde_json::Map<String, Value>, key: &str, max_chars: usize, allow_newlines: bool) -> Result<Option<String>, ExtError> {
+    match obj.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => Ok(Some(clean_text(key, s, max_chars, allow_newlines)?)),
+        Some(_) => Err(ExtError::Hui(format!("field \"{key}\" must be a string"))),
+    }
+}
+
+fn req_ident(obj: &serde_json::Map<String, Value>, key: &str) -> Result<String, ExtError> {
+    let s = obj.get(key).and_then(Value::as_str).ok_or_else(|| ExtError::Hui(format!("missing required identifier \"{key}\"")))?;
+    let trimmed = s.trim();
+    if trimmed.is_empty() || trimmed.len() > 128 || !trimmed.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.:".contains(&b)) {
+        return Err(ExtError::Hui(format!("invalid identifier \"{}\" for \"{key}\"", one_line(trimmed))));
+    }
+    Ok(trimmed.to_owned())
+}
+
+fn opt_ident(obj: &serde_json::Map<String, Value>, key: &str) -> Result<Option<String>, ExtError> {
+    match obj.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(_) => Ok(Some(req_ident(obj, key)?)),
+    }
+}
+
+fn opt_bool(obj: &serde_json::Map<String, Value>, key: &str, default: bool) -> bool {
+    obj.get(key).and_then(Value::as_bool).unwrap_or(default)
+}
+
+fn opt_tone(val: Option<&Value>) -> Result<Tone, ExtError> {
+    match val {
+        None | Some(Value::Null) => Ok(Tone::Neutral),
+        Some(Value::String(s)) => match s.as_str() {
+            "neutral" => Ok(Tone::Neutral),
+            "accent" => Ok(Tone::Accent),
+            "success" => Ok(Tone::Success),
+            "warning" => Ok(Tone::Warning),
+            "danger" => Ok(Tone::Danger),
+            "muted" => Ok(Tone::Muted),
+            other => Err(ExtError::Hui(format!("unknown tone \"{}\"", one_line(other)))),
+        },
+        Some(_) => Err(ExtError::Hui("tone must be a string".into())),
+    }
+}
+
+fn opt_size(val: Option<&Value>) -> Result<Size, ExtError> {
+    match val {
+        None | Some(Value::Null) => Ok(Size::Md),
+        Some(Value::String(s)) => match s.as_str() {
+            "sm" => Ok(Size::Sm),
+            "md" => Ok(Size::Md),
+            "lg" => Ok(Size::Lg),
+            other => Err(ExtError::Hui(format!("unknown size \"{}\"", one_line(other)))),
+        },
+        Some(_) => Err(ExtError::Hui("size must be a string".into())),
+    }
+}
+
+fn opt_gap(val: Option<&Value>) -> Result<Gap, ExtError> {
+    match val {
+        None | Some(Value::Null) => Ok(Gap::Normal),
+        Some(Value::String(s)) => match s.as_str() {
+            "tight" => Ok(Gap::Tight),
+            "normal" => Ok(Gap::Normal),
+            "loose" => Ok(Gap::Loose),
+            other => Err(ExtError::Hui(format!("unknown gap \"{}\"", one_line(other)))),
+        },
+        Some(_) => Err(ExtError::Hui("gap must be a string".into())),
+    }
+}
+
+fn opt_dialog_width(val: Option<&Value>) -> Result<DialogWidth, ExtError> {
+    match val {
+        None | Some(Value::Null) => Ok(DialogWidth::Normal),
+        Some(Value::String(s)) => match s.as_str() {
+            "narrow" => Ok(DialogWidth::Narrow),
+            "normal" => Ok(DialogWidth::Normal),
+            "wide" => Ok(DialogWidth::Wide),
+            other => Err(ExtError::Hui(format!("unknown dialog width \"{}\"", one_line(other)))),
+        },
+        Some(_) => Err(ExtError::Hui("width must be a string".into())),
+    }
+}
+
+fn opt_button_variant(val: Option<&Value>) -> Result<ButtonVariant, ExtError> {
+    match val {
+        None | Some(Value::Null) => Ok(ButtonVariant::Secondary),
+        Some(Value::String(s)) => match s.as_str() {
+            "primary" => Ok(ButtonVariant::Primary),
+            "secondary" => Ok(ButtonVariant::Secondary),
+            "danger" => Ok(ButtonVariant::Danger),
+            "ghost" => Ok(ButtonVariant::Ghost),
+            other => Err(ExtError::Hui(format!("unknown button variant \"{}\"", one_line(other)))),
+        },
+        Some(_) => Err(ExtError::Hui("variant must be a string".into())),
+    }
+}
+
+fn req_icon(val: Option<&Value>) -> Result<String, ExtError> {
+    let s = val.and_then(Value::as_str).ok_or_else(|| ExtError::Hui("icon name must be a string".into()))?;
+    if !is_allowed_icon(s) {
+        return Err(ExtError::Hui(format!("icon \"{}\" is not in the HUI allowlist", one_line(s))));
+    }
+    Ok(s.to_owned())
+}
+
+fn opt_icon(val: Option<&Value>) -> Result<Option<String>, ExtError> {
+    match val {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => Ok(Some(req_icon(Some(v))?)),
+    }
+}
+
+fn parse_select_options(val: Option<&Value>) -> Result<Vec<SelectOption>, ExtError> {
+    let arr = val.and_then(Value::as_array).ok_or_else(|| ExtError::Hui("options must be an array".into()))?;
+    let mut out = Vec::with_capacity(arr.len());
+    for opt in arr {
+        if let Some(s) = opt.as_str() {
+            let clean = clean_text("option", s, 128, false)?;
+            out.push(SelectOption { value: clean.clone(), label: clean });
+        } else if let Some(o) = opt.as_object() {
+            let value = req_text(o, "value", 128, false)?;
+            let label = opt_text(o, "label", 128, false)?.unwrap_or_else(|| value.clone());
+            out.push(SelectOption { value, label });
+        } else {
+            return Err(ExtError::Hui("select option must be a string or { value, label }".into()));
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn validates_wizard_and_dialog_and_namespaces_node_ids() {
+        let wizard = json!({
+            "version": 1,
+            "kind": "wizard",
+            "title": "Import Downloaded Game",
+            "currentStep": 0,
+            "steps": [
+                {
+                    "id": "pick",
+                    "title": "Select Folder",
+                    "body": [
+                        { "id": "src", "type": "folderPicker", "name": "source", "pickId": "source", "label": "Downloads" },
+                        { "id": "note", "type": "banner", "text": "Pick a folder to scan", "tone": "accent", "icon": "folder-plus" }
+                    ],
+                    "footer": [
+                        { "id": "next", "type": "button", "label": "Scan", "variant": "primary", "action": "scan" }
+                    ]
+                }
+            ]
+        });
+
+        let parsed = parse_hui_surface("custom-importer", "importWizard", wizard).unwrap();
+        match parsed {
+            HuiSurface::Wizard { title, steps, current_step } => {
+                assert_eq!(title, "Import Downloaded Game");
+                assert_eq!(current_step, 0);
+                assert_eq!(steps.len(), 1);
+                match &steps[0].body[0] {
+                    HuiNode::FolderPicker { id, pick_id, .. } => {
+                        assert_eq!(id, "ext:custom-importer:importWizard:src");
+                        assert_eq!(pick_id, "source");
+                    }
+                    other => panic!("unexpected node: {other:?}"),
+                }
+            }
+            other => panic!("unexpected surface: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn rejects_duplicate_ids_depth_overflow_bad_icons_and_oversized_state() {
+        let dup = json!({
+            "kind": "dialog",
+            "title": "Dup",
+            "body": [
+                { "id": "same", "type": "text", "text": "a" },
+                { "id": "same", "type": "text", "text": "b" }
+            ]
+        });
+        assert!(matches!(parse_hui_surface("demo", "dlg", dup), Err(ExtError::Hui(m)) if m.contains("duplicate")));
+
+        // Build depth 26 (> MAX_HUI_DEPTH = 24).
+        let mut deep = json!({ "type": "text", "text": "leaf" });
+        for _ in 0..26 {
+            deep = json!({ "type": "stack", "children": [deep] });
+        }
+        let deep_surface = json!({ "kind": "widget", "body": [deep] });
+        assert!(matches!(parse_hui_surface("demo", "w", deep_surface), Err(ExtError::Hui(m)) if m.contains("depth")));
+
+        // Disallowed icon name.
+        let bad_icon = json!({ "kind": "widget", "body": [{ "type": "icon", "name": "../../etc/passwd" }] });
+        assert!(matches!(parse_hui_surface("demo", "w", bad_icon), Err(ExtError::Hui(m)) if m.contains("allowlist")));
+
+        // State > 256 KiB.
+        let huge_state = json!({
+            "kind": "widget",
+            "body": [],
+            "state": { "blob": "a".repeat(MAX_HUI_STATE_BYTES + 10) }
+        });
+        assert!(matches!(parse_hui_surface("demo", "w", huge_state), Err(ExtError::Hui(m)) if m.contains("state")));
+    }
+
+    #[test]
+    fn unknown_node_types_become_unsupported_for_forward_compat() {
+        let doc = json!({
+            "kind": "page",
+            "title": "Future Page",
+            "body": [
+                { "id": "x1", "type": "hologram3d", "glow": 9000 }
+            ]
+        });
+        let parsed = parse_hui_surface("demo", "p", doc).unwrap();
+        match parsed {
+            HuiSurface::Page { body, .. } => {
+                assert_eq!(body, vec![HuiNode::Unsupported { id: "ext:demo:p:x1".into(), raw_type: "hologram3d".into() }]);
+            }
+            other => panic!("unexpected surface: {other:?}"),
+        }
+    }
+}

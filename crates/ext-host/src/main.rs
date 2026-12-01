@@ -1,0 +1,195 @@
+//! `heronite-ext-host`: the process one general extension runs in.
+//!
+//! The app (the host, `heronite-ext`'s supervisor) starts it with nothing:
+//! no network, no files, an empty environment, under bubblewrap, a Flatpak
+//! subsandbox or a Windows job object. Everything the extension may do it
+//! asks the host for over the pipes, one JSON message per line each way
+//! ([`heronite_ext_runtime::proto`]).
+//!
+//! The protocol, as this loop keeps it:
+//!
+//! 1. The first line must be [`HostToGuest::Activate`]; the answer is
+//!    [`GuestToHost::Ready`] (or [`GuestToHost::Error`], and the process
+//!    ends with code 1).
+//! 2. Every later line is one turn of the engine: what the turn sends
+//!    (host calls, results, errors), then one [`GuestToHost::Heartbeat`].
+//!    The host's watchdog counts the lines it sent and the heartbeats that
+//!    came back: a turn whose heartbeat does not come in time is a process
+//!    stuck where nothing could interrupt it, and is killed.
+//! 3. Timers run when they are due, between lines; what they send is
+//!    written as it comes (no heartbeat: no line asked for it).
+//! 4. [`HostToGuest::Shutdown`], or the end of stdin, ends the process
+//!    with code 0.
+//!
+//! stdin is read on a thread of its own, so the engine's thread can wake
+//! for the next timer while no line comes. The engine is not `Send` and
+//! never leaves the main thread.
+
+use std::io::{self, BufRead, Read, Write};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::time::Instant;
+
+use heronite_ext_runtime::proto::{self, GuestToHost, HostToGuest, MAX_LINE};
+use heronite_ext_runtime::PersistentEngine;
+
+/// What the reader thread passes on.
+enum Incoming {
+    Message(HostToGuest),
+    /// A line that is no message: answered with an error, the loop goes on.
+    Unreadable(String),
+    /// A line over [`MAX_LINE`]: the process ends.
+    TooLong,
+    /// stdin closed (or cannot be read).
+    End,
+}
+
+fn main() {
+    let (tx, rx) = mpsc::channel();
+    // Ends with the process: it blocks on stdin, which the host owns.
+    std::thread::Builder::new().name("ext-host-stdin".into()).spawn(move || read_lines(io::stdin().lock(), &tx)).expect("stdin thread");
+    let code = run(&rx, &mut io::stdout().lock());
+    std::process::exit(code);
+}
+
+/// Reads `input` line by line into `tx` until it ends.
+fn read_lines(mut input: impl BufRead, tx: &Sender<Incoming>) {
+    loop {
+        let mut line = Vec::new();
+        let read = (&mut input).take(MAX_LINE as u64 + 1).read_until(b'\n', &mut line);
+        let incoming = match read {
+            Ok(0) | Err(_) => Incoming::End,
+            Ok(_) if line.len() > MAX_LINE => Incoming::TooLong,
+            Ok(_) => match std::str::from_utf8(&line) {
+                Ok(text) if text.trim().is_empty() => continue,
+                Ok(text) => match proto::decode::<HostToGuest>(text) {
+                    Ok(message) => Incoming::Message(message),
+                    Err(e) => Incoming::Unreadable(e),
+                },
+                Err(_) => Incoming::Unreadable("a line that is not UTF-8".into()),
+            },
+        };
+        let last = matches!(incoming, Incoming::End | Incoming::TooLong);
+        if tx.send(incoming).is_err() || last {
+            return;
+        }
+    }
+}
+
+/// Writes `messages`, one per line, and flushes; `false` once the host is
+/// gone (the pipe closed).
+fn write_all(out: &mut impl Write, messages: &[GuestToHost]) -> bool {
+    for message in messages {
+        if writeln!(out, "{}", proto::encode(message)).is_err() {
+            return false;
+        }
+    }
+    out.flush().is_ok()
+}
+
+/// The loop (see the module docs); returns the process's exit code.
+fn run(rx: &Receiver<Incoming>, out: &mut impl Write) -> i32 {
+    let first = match rx.recv() {
+        Ok(Incoming::Message(message)) => message,
+        Ok(Incoming::Unreadable(e)) => {
+            write_all(out, &[GuestToHost::Error { message: e }]);
+            return 1;
+        }
+        Ok(Incoming::TooLong) => {
+            write_all(out, &[too_long()]);
+            return 2;
+        }
+        Ok(Incoming::End) | Err(_) => return 0,
+    };
+    let (engine, answer) = PersistentEngine::start(first);
+    if !write_all(out, &[answer]) {
+        return 0;
+    }
+    let Some(mut engine) = engine else { return 1 };
+    loop {
+        let incoming = match engine.next_timer() {
+            Some(due) => match rx.recv_timeout(due.saturating_duration_since(Instant::now())) {
+                Ok(incoming) => incoming,
+                Err(RecvTimeoutError::Timeout) => {
+                    let sent = engine.run_timers();
+                    if !sent.is_empty() && !write_all(out, &sent) {
+                        return 0;
+                    }
+                    continue;
+                }
+                Err(RecvTimeoutError::Disconnected) => Incoming::End,
+            },
+            None => rx.recv().unwrap_or(Incoming::End),
+        };
+        let mut sent = match incoming {
+            Incoming::Message(message) => engine.handle(message),
+            Incoming::Unreadable(e) => vec![GuestToHost::Error { message: e }],
+            Incoming::TooLong => {
+                write_all(out, &[too_long()]);
+                return 2;
+            }
+            Incoming::End => return 0,
+        };
+        sent.push(engine.heartbeat());
+        if !write_all(out, &sent) || engine.is_shut_down() {
+            return 0;
+        }
+    }
+}
+
+fn too_long() -> GuestToHost {
+    GuestToHost::Error { message: format!("a message longer than {MAX_LINE} bytes") }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lines(out: &[u8]) -> Vec<GuestToHost> {
+        String::from_utf8_lossy(out).lines().map(|l| proto::decode(l).unwrap()).collect()
+    }
+
+    #[test]
+    fn reader_skips_blank_lines_and_flags_bad_ones() {
+        let (tx, rx) = mpsc::channel();
+        let input = "\n{\"type\":\"shutdown\"}\nnot json\n";
+        read_lines(io::Cursor::new(input), &tx);
+        let got: Vec<Incoming> = rx.try_iter().collect();
+        assert!(matches!(got.as_slice(), [Incoming::Message(HostToGuest::Shutdown), Incoming::Unreadable(_), Incoming::End]));
+    }
+
+    #[test]
+    fn a_first_message_that_is_not_activate_ends_with_an_error() {
+        let (tx, rx) = mpsc::channel();
+        tx.send(Incoming::Message(HostToGuest::Shutdown)).unwrap();
+        let mut out = Vec::new();
+        assert_eq!(run(&rx, &mut out), 1);
+        assert!(matches!(lines(&out).as_slice(), [GuestToHost::Error { .. }]));
+    }
+
+    #[test]
+    fn every_line_ends_with_a_heartbeat() {
+        let (tx, rx) = mpsc::channel();
+        let files = [("main.js".to_owned(), "export function hi(a) { return 'hi ' + a; }".to_owned())].into_iter().collect();
+        tx.send(Incoming::Message(HostToGuest::Activate {
+            files,
+            entry: "main.js".into(),
+            memory_limit: 8 << 20,
+            granted_modules: vec![],
+        }))
+        .unwrap();
+        tx.send(Incoming::Message(HostToGuest::Invoke { req_id: 1, handler: "hi".into(), args: "you".into(), turn_budget_ms: 500 }))
+            .unwrap();
+        tx.send(Incoming::Unreadable("nope".into())).unwrap();
+        tx.send(Incoming::Message(HostToGuest::Shutdown)).unwrap();
+        let mut out = Vec::new();
+        assert_eq!(run(&rx, &mut out), 0);
+        let got = lines(&out);
+        assert!(matches!(&got[0], GuestToHost::Ready { exports, .. } if exports == &["hi"]));
+        assert!(matches!(&got[1], GuestToHost::InvokeResult { req_id: 1, result: Ok(v), .. } if v == "hi you"));
+        assert!(matches!(got[2], GuestToHost::Heartbeat { .. }));
+        assert!(matches!(&got[3], GuestToHost::Error { message } if message == "nope"));
+        assert!(matches!(got[4], GuestToHost::Heartbeat { .. }));
+        assert!(matches!(got[5], GuestToHost::Heartbeat { .. }), "shutdown: its turn's heartbeat, then the end");
+        assert_eq!(got.len(), 6);
+    }
+}

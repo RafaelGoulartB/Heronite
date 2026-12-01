@@ -3534,6 +3534,7 @@ dependencies = [
  "heronite-display",
  "heronite-emulation",
  "heronite-epic",
+ "heronite-ext",
  "heronite-gog",
  "heronite-i18n",
  "heronite-images",
@@ -3746,6 +3747,58 @@ dependencies = [
 ]
 
 [[package]]
+name = "heronite-ext"
+version = "2.0.0"
+dependencies = [
+ "chrono",
+ "heronite-data",
+ "heronite-ext-runtime",
+ "heronite-images",
+ "heronite-package",
+ "heronite-platform",
+ "log",
+ "parking_lot",
+ "regex",
+ "regex-syntax",
+ "rusqlite",
+ "rustls",
+ "rustls-pki-types",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "toml 0.8.23",
+ "trash",
+ "ureq",
+ "url",
+ "zip",
+]
+
+[[package]]
+name = "heronite-ext-host"
+version = "2.0.0"
+dependencies = [
+ "heronite-ext",
+ "heronite-ext-runtime",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "heronite-ext-runtime"
+version = "2.0.0"
+dependencies = [
+ "dom_query",
+ "log",
+ "parking_lot",
+ "quick-xml",
+ "rquickjs",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "heronite-gog"
 version = "2.0.0"
 dependencies = [
@@ -3911,8 +3964,8 @@ version = "2.0.0"
 dependencies = [
  "anyhow",
  "chrono",
- "dom_query",
  "heronite-data",
+ "heronite-ext-runtime",
  "heronite-images",
  "heronite-metadata",
  "heronite-package",
@@ -3992,8 +4045,10 @@ dependencies = [
  "dirs 6.0.0",
  "libc",
  "log",
+ "oo7",
  "pollster 0.4.0",
  "sdl3-sys",
+ "sha2 0.10.9",
  "tempfile",
  "windows 0.62.2",
  "windows-core 0.62.2",

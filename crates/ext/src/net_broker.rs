@@ -1,0 +1,1463 @@
+//! Network brokers for general extensions:
+//!
+//! - [`UreqListFetcher`]: HTTPS-only fetcher implementing [`crate::lists::ListFetcher`]
+//!   over [`heronite_images::public`], used to read extension lists and download packages.
+//! - [`PublicHttpBroker`]: enforces `[permissions.network] hosts` (and dynamically
+//!   granted `url` setting hosts), [`RateLimiter`], public-only DNS/IP resolution,
+//!   per-redirect re-checks, response/call byte caps, request budgets, scrubbed errors,
+//!   and sealed cookie-jar injection.
+//! - [`LocalHttpBroker`]: enforces `[permissions.network] local` (Apollo/RomM/Home
+//!   Assistant): only origins granted in [`GrantStore`], strict inverse IP check
+//!   (loopback, RFC 1918, IPv6 ULA only; refuses public, link-local, multicast, and
+//!   blocked ports), same-origin redirects, and `pin-first-use` TLS certificate pinning.
+//! - [`CookieJarStore`]: sealed per-`(ext_id, session_id)` cookies stored via
+//!   [`heronite_platform::secret`] (or an injectable backend for tests) and attached only
+//!   to `session_for` and its subdomains; never exposed to guest JS.
+
+use std::collections::{BTreeMap, HashMap};
+use std::fmt;
+use std::io::{self, Read, Write};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use heronite_images::public::{agent as public_agent, not_public};
+use heronite_package::id::{https_url, sha256_hex};
+use heronite_package::net::{check as check_host_rules, scrub, shown, HostRule, RateLimiter};
+use parking_lot::Mutex;
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::crypto::{verify_tls12_signature, verify_tls13_signature};
+use rustls::{ClientConfig, ClientConnection, DigitallySignedStruct, SignatureScheme, StreamOwned};
+use rustls_pki_types::{CertificateDer, ServerName, UnixTime};
+use serde::{Deserialize, Serialize};
+use ureq::http::Uri;
+use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
+use ureq::unversioned::transport::{
+    Buffers, ConnectionDetails, Connector, Either, LazyBuffers, NextTimeout, TcpConnector, Transport, TransportAdapter,
+};
+use ureq::Agent;
+use url::Url;
+
+use crate::lists::ListFetcher;
+use crate::manifest::{Manifest, TlsPolicy};
+use crate::permissions::{origin_of, GrantStore};
+use crate::ExtError;
+
+/// Maximum bytes accepted in a single HTTP response (2 MiB).
+pub const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
+/// Maximum cumulative response bytes accepted across one host invocation (6 MiB).
+pub const MAX_CALL_BYTES: usize = 6 * 1024 * 1024;
+/// Default maximum HTTP requests allowed within one invocation budget.
+pub const DEFAULT_MAX_REQUESTS_PER_CALL: u32 = 32;
+/// Maximum HTTP redirects followed per request.
+pub const MAX_REDIRECTS: u32 = 5;
+/// Maximum request body size sent by an extension (2 MiB).
+pub const MAX_REQUEST_BODY_BYTES: usize = 2 * 1024 * 1024;
+/// Default request timeout.
+pub const DEFAULT_HTTP_TIMEOUT: Duration = Duration::from_secs(20);
+/// Maximum wait allowed for a rate-limit slot before rejecting the call.
+pub const MAX_RATE_WAIT: Duration = Duration::from_secs(15);
+
+/// Secret-store service name for sealed extension cookie jars.
+pub const COOKIE_SECRET_SERVICE: &str = "heronite-ext-cookies";
+
+// ---------------------------------------------------------------------------
+// UreqListFetcher (HTTPS-only public fetcher for extension lists & packages).
+
+/// Concrete [`ListFetcher`] backed by [`heronite_images::public::agent`],
+/// enforcing HTTPS-only URLs, public IPs only (no proxies, no private ranges),
+/// redirect re-checks, and strict byte caps.
+#[derive(Debug, Clone)]
+pub struct UreqListFetcher {
+    timeout: Duration,
+}
+
+impl Default for UreqListFetcher {
+    fn default() -> Self {
+        Self { timeout: Duration::from_secs(30) }
+    }
+}
+
+impl UreqListFetcher {
+    pub fn new(timeout: Duration) -> Self {
+        Self { timeout }
+    }
+
+    fn shared_agent() -> &'static Agent {
+        static AGENT: OnceLock<Agent> = OnceLock::new();
+        AGENT.get_or_init(|| {
+            public_agent(
+                Agent::config_builder()
+                    .http_status_as_error(false)
+                    .max_redirects(0)
+                    .max_redirects_will_error(false)
+                    .user_agent("heronite-ext/1"),
+            )
+        })
+    }
+}
+
+impl ListFetcher for UreqListFetcher {
+    fn fetch(&self, url: &str, max_bytes: u64) -> Result<Vec<u8>, String> {
+        let mut current = Url::parse(url).map_err(|_| "not an address".to_owned())?;
+        let agent = Self::shared_agent();
+        for _ in 0..=MAX_REDIRECTS {
+            current.set_fragment(None);
+            if !https_url(current.as_str()) {
+                return Err(format!("{}: only https addresses without credentials are allowed", shown(current.as_str())));
+            }
+            let req = agent.get(current.as_str()).config().timeout_global(Some(self.timeout)).build();
+            let mut resp = req.call().map_err(|e| match not_public(&e) {
+                Some(n) => n.to_string(),
+                None => scrub(&format!("{}: {e}", shown(current.as_str()))),
+            })?;
+            let status = resp.status().as_u16();
+            if (300..400).contains(&status) {
+                let loc = resp
+                    .headers()
+                    .get("location")
+                    .and_then(|v| v.to_str().ok())
+                    .ok_or_else(|| format!("{}: HTTP {status}", shown(current.as_str())))?;
+                current = current.join(loc).map_err(|_| format!("{}: invalid redirect target", shown(current.as_str())))?;
+                continue;
+            }
+            if !(200..300).contains(&status) {
+                return Err(format!("{}: HTTP {status}", shown(current.as_str())));
+            }
+            let mut bytes = Vec::new();
+            resp.body_mut()
+                .as_reader()
+                .take(max_bytes.saturating_add(1))
+                .read_to_end(&mut bytes)
+                .map_err(|e| scrub(&format!("{}: {e}", shown(current.as_str()))))?;
+            if bytes.len() as u64 > max_bytes {
+                return Err(format!("{}: larger than {max_bytes} bytes", shown(current.as_str())));
+            }
+            return Ok(bytes);
+        }
+        Err(format!("{}: more than {MAX_REDIRECTS} redirects", shown(current.as_str())))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Shared HTTP request/response types and per-call budgets.
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum HttpMethod {
+    Get,
+    Post,
+    Put,
+    Patch,
+    Delete,
+    Head,
+}
+
+impl HttpMethod {
+    pub fn parse(s: &str) -> Result<Self, String> {
+        match s.trim().to_ascii_uppercase().as_str() {
+            "GET" => Ok(Self::Get),
+            "POST" => Ok(Self::Post),
+            "PUT" => Ok(Self::Put),
+            "PATCH" => Ok(Self::Patch),
+            "DELETE" => Ok(Self::Delete),
+            "HEAD" => Ok(Self::Head),
+            other => Err(format!("unsupported HTTP method \"{}\"", crate::manifest::shown(other))),
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Get => "GET",
+            Self::Post => "POST",
+            Self::Put => "PUT",
+            Self::Patch => "PATCH",
+            Self::Delete => "DELETE",
+            Self::Head => "HEAD",
+        }
+    }
+
+    fn has_body(self) -> bool {
+        matches!(self, Self::Post | Self::Put | Self::Patch | Self::Delete)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct HttpRequest {
+    pub method: HttpMethod,
+    pub url: String,
+    pub headers: BTreeMap<String, String>,
+    pub body: Option<Vec<u8>>,
+    /// Optional sealed cookie jar session id (e.g. from `auth.web_login`).
+    pub session_id: Option<String>,
+    pub timeout: Option<Duration>,
+}
+
+impl HttpRequest {
+    pub fn get(url: impl Into<String>) -> Self {
+        Self { method: HttpMethod::Get, url: url.into(), headers: BTreeMap::new(), body: None, session_id: None, timeout: None }
+    }
+
+    pub fn post(url: impl Into<String>, body: Vec<u8>) -> Self {
+        Self { method: HttpMethod::Post, url: url.into(), headers: BTreeMap::new(), body: Some(body), session_id: None, timeout: None }
+    }
+}
+
+/// Safe HTTP response returned to guest JS (never contains `Cookie` or `Set-Cookie`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HttpResponse {
+    pub status: u16,
+    pub headers: BTreeMap<String, String>,
+    pub body: Vec<u8>,
+    pub url: String,
+}
+
+impl HttpResponse {
+    pub fn body_text(&self) -> String {
+        String::from_utf8_lossy(&self.body).into_owned()
+    }
+}
+
+/// Tracks cumulative bytes and request count across a single invocation/job.
+#[derive(Debug)]
+pub struct CallBudget {
+    max_requests: u32,
+    max_response_bytes: usize,
+    max_total_bytes: usize,
+    requests_used: AtomicU32,
+    bytes_used: AtomicUsize,
+}
+
+impl Default for CallBudget {
+    fn default() -> Self {
+        Self::new(DEFAULT_MAX_REQUESTS_PER_CALL, MAX_RESPONSE_BYTES, MAX_CALL_BYTES)
+    }
+}
+
+impl CallBudget {
+    pub fn new(max_requests: u32, max_response_bytes: usize, max_total_bytes: usize) -> Self {
+        Self { max_requests, max_response_bytes, max_total_bytes, requests_used: AtomicU32::new(0), bytes_used: AtomicUsize::new(0) }
+    }
+
+    pub fn take_request(&self) -> Result<(), String> {
+        let prev = self.requests_used.fetch_add(1, Ordering::SeqCst);
+        if prev >= self.max_requests {
+            self.requests_used.fetch_sub(1, Ordering::SeqCst);
+            return Err(format!("request budget exceeded (max {} requests per call)", self.max_requests));
+        }
+        Ok(())
+    }
+
+    pub fn remaining_bytes_for_response(&self) -> Result<usize, String> {
+        let used = self.bytes_used.load(Ordering::SeqCst);
+        if used >= self.max_total_bytes {
+            return Err(format!("response byte budget exceeded (max {} bytes per call)", self.max_total_bytes));
+        }
+        Ok((self.max_total_bytes - used).min(self.max_response_bytes))
+    }
+
+    pub fn record_bytes(&self, n: usize) -> Result<(), String> {
+        let prev = self.bytes_used.fetch_add(n, Ordering::SeqCst);
+        if prev.saturating_add(n) > self.max_total_bytes {
+            return Err(format!("response byte budget exceeded (max {} bytes per call)", self.max_total_bytes));
+        }
+        Ok(())
+    }
+
+    pub fn requests_used(&self) -> u32 {
+        self.requests_used.load(Ordering::SeqCst)
+    }
+
+    pub fn bytes_used(&self) -> usize {
+        self.bytes_used.load(Ordering::SeqCst)
+    }
+}
+
+fn is_forbidden_request_header(name: &str) -> bool {
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "host" | "cookie" | "content-length" | "transfer-encoding" | "connection" | "proxy-authorization" | "proxy-connection"
+    )
+}
+
+fn is_hidden_response_header(name: &str) -> bool {
+    matches!(name.to_ascii_lowercase().as_str(), "set-cookie" | "set-cookie2" | "cookie")
+}
+
+// ---------------------------------------------------------------------------
+// Sealed SecretBackend & CookieJarStore.
+
+/// Keyed secret persistence backend (OS keyring in production, in-memory/file in tests).
+pub trait SecretBackend: Send + Sync {
+    fn store(&self, service: &str, key: &str, value: &[u8]) -> io::Result<()>;
+    fn load(&self, service: &str, key: &str) -> io::Result<Option<Vec<u8>>>;
+    fn delete(&self, service: &str, key: &str) -> io::Result<()>;
+}
+
+/// Default backend delegating to [`heronite_platform::secret`].
+#[derive(Debug, Default)]
+pub struct OsSecretBackend;
+
+impl SecretBackend for OsSecretBackend {
+    fn store(&self, service: &str, key: &str, value: &[u8]) -> io::Result<()> {
+        heronite_platform::secret::store_secret(service, key, value)
+    }
+
+    fn load(&self, service: &str, key: &str) -> io::Result<Option<Vec<u8>>> {
+        heronite_platform::secret::load_secret(service, key)
+    }
+
+    fn delete(&self, service: &str, key: &str) -> io::Result<()> {
+        heronite_platform::secret::delete_secret(service, key)
+    }
+}
+
+/// In-memory secret backend for tests and headless environments without a system keyring.
+#[derive(Debug, Default)]
+pub struct MemorySecretBackend {
+    entries: Mutex<HashMap<(String, String), Vec<u8>>>,
+}
+
+impl MemorySecretBackend {
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+impl SecretBackend for MemorySecretBackend {
+    fn store(&self, service: &str, key: &str, value: &[u8]) -> io::Result<()> {
+        if service.is_empty() || key.is_empty() {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "empty service or key"));
+        }
+        self.entries.lock().insert((service.to_owned(), key.to_owned()), value.to_vec());
+        Ok(())
+    }
+
+    fn load(&self, service: &str, key: &str) -> io::Result<Option<Vec<u8>>> {
+        if service.is_empty() || key.is_empty() {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "empty service or key"));
+        }
+        Ok(self.entries.lock().get(&(service.to_owned(), key.to_owned())).cloned())
+    }
+
+    fn delete(&self, service: &str, key: &str) -> io::Result<()> {
+        if service.is_empty() || key.is_empty() {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "empty service or key"));
+        }
+        self.entries.lock().remove(&(service.to_owned(), key.to_owned()));
+        Ok(())
+    }
+}
+
+/// One cookie kept sealed inside [`CookieJarStore`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StoredCookie {
+    pub name: String,
+    pub value: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub domain: Option<String>,
+    #[serde(default = "default_cookie_path")]
+    pub path: String,
+    #[serde(default)]
+    pub secure: bool,
+    #[serde(default)]
+    pub http_only: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<u64>,
+}
+
+fn default_cookie_path() -> String {
+    "/".to_owned()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SealedCookieJar {
+    /// Host boundary: cookies are sent ONLY to `session_for` and its subdomains.
+    session_for: String,
+    cookies: Vec<StoredCookie>,
+}
+
+/// Whether `host` equals `domain` or is a strict subdomain of `domain`
+/// (case-insensitive, never suffix-matching `evilbackloggd.com` against `backloggd.com`).
+pub fn host_matches_domain(host: &str, domain: &str) -> bool {
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    let domain = domain.trim_start_matches('.').trim_end_matches('.').to_ascii_lowercase();
+    if host.is_empty() || domain.is_empty() {
+        return false;
+    }
+    host == domain || host.strip_suffix(&domain).is_some_and(|head| head.ends_with('.'))
+}
+
+fn now_unix_secs() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+/// Sealed per-`(ext_id, session_id)` cookie store.
+///
+/// Cookies are persisted via [`SecretBackend`] (`heronite_platform::secret` by default)
+/// and NEVER returned to guest JavaScript.
+pub struct CookieJarStore {
+    backend: Arc<dyn SecretBackend>,
+    lock: Mutex<()>,
+}
+
+impl CookieJarStore {
+    pub fn new(backend: Arc<dyn SecretBackend>) -> Self {
+        Self { backend, lock: Mutex::new(()) }
+    }
+
+    pub fn os_default() -> Self {
+        Self::new(Arc::new(OsSecretBackend))
+    }
+
+    fn key(ext_id: &str, session_id: &str) -> String {
+        format!("{ext_id}:{session_id}")
+    }
+
+    /// Replaces the sealed cookie jar for `(ext_id, session_id)` bound to `session_for`.
+    pub fn save_session(&self, ext_id: &str, session_id: &str, session_for: &str, cookies: Vec<StoredCookie>) -> Result<(), ExtError> {
+        let _g = self.lock.lock();
+        let jar = SealedCookieJar { session_for: session_for.to_ascii_lowercase(), cookies };
+        let bytes = serde_json::to_vec(&jar).map_err(|e| ExtError::Io(e.to_string()))?;
+        self.backend.store(COOKIE_SECRET_SERVICE, &Self::key(ext_id, session_id), &bytes)?;
+        Ok(())
+    }
+
+    /// Removes the sealed cookie jar for `(ext_id, session_id)`.
+    pub fn clear_session(&self, ext_id: &str, session_id: &str) -> Result<(), ExtError> {
+        let _g = self.lock.lock();
+        self.backend.delete(COOKIE_SECRET_SERVICE, &Self::key(ext_id, session_id))?;
+        Ok(())
+    }
+
+    fn load_jar(&self, ext_id: &str, session_id: &str) -> Option<SealedCookieJar> {
+        let bytes = self.backend.load(COOKIE_SECRET_SERVICE, &Self::key(ext_id, session_id)).ok()??;
+        serde_json::from_slice(&bytes).ok()
+    }
+
+    /// Builds the `Cookie` request header for `target_url`, ONLY if `target_url`'s
+    /// host matches `session_for` (exact or subdomain).
+    pub fn cookie_header_for(&self, ext_id: &str, session_id: &str, target_url: &Url) -> Option<String> {
+        let _g = self.lock.lock();
+        let jar = self.load_jar(ext_id, session_id)?;
+        let host = target_url.host_str()?;
+        if !host_matches_domain(host, &jar.session_for) {
+            return None;
+        }
+        let is_https = target_url.scheme() == "https";
+        let path = target_url.path();
+        let now = now_unix_secs();
+        let mut pairs = Vec::new();
+        for c in &jar.cookies {
+            if c.secure && !is_https {
+                continue;
+            }
+            if c.expires_at.is_some_and(|exp| exp <= now) {
+                continue;
+            }
+            if let Some(d) = &c.domain {
+                if !host_matches_domain(host, d) {
+                    continue;
+                }
+            }
+            if !path.starts_with(&c.path) {
+                continue;
+            }
+            pairs.push(format!("{}={}", c.name, c.value));
+        }
+        if pairs.is_empty() {
+            None
+        } else {
+            Some(pairs.join("; "))
+        }
+    }
+
+    /// Parses and merges `Set-Cookie` headers received from `target_url` into the
+    /// sealed jar when `target_url` is within `session_for`.
+    pub fn capture_set_cookies(&self, ext_id: &str, session_id: &str, session_for: &str, target_url: &Url, set_cookies: &[String]) {
+        let Some(host) = target_url.host_str() else { return };
+        if !host_matches_domain(host, session_for) || set_cookies.is_empty() {
+            return;
+        }
+        let _g = self.lock.lock();
+        let mut jar = self
+            .load_jar(ext_id, session_id)
+            .unwrap_or_else(|| SealedCookieJar { session_for: session_for.to_ascii_lowercase(), cookies: Vec::new() });
+        let now = now_unix_secs();
+        let mut changed = false;
+        for raw in set_cookies {
+            if let Some(parsed) = parse_set_cookie(raw, host, session_for, now) {
+                jar.cookies.retain(|c| !(c.name == parsed.name && c.domain == parsed.domain && c.path == parsed.path));
+                if !parsed.expires_at.is_some_and(|exp| exp <= now) {
+                    jar.cookies.push(parsed);
+                }
+                changed = true;
+            }
+        }
+        if changed {
+            if let Ok(bytes) = serde_json::to_vec(&jar) {
+                let _ = self.backend.store(COOKIE_SECRET_SERVICE, &Self::key(ext_id, session_id), &bytes);
+            }
+        }
+    }
+}
+
+fn parse_set_cookie(raw: &str, request_host: &str, session_for: &str, now: u64) -> Option<StoredCookie> {
+    let mut parts = raw.split(';');
+    let first = parts.next()?.trim();
+    let (name, value) = first.split_once('=')?;
+    let name = name.trim();
+    let value = value.trim();
+    if name.is_empty() || name.chars().any(|c| c.is_control() || c.is_whitespace()) || value.chars().any(char::is_control) {
+        return None;
+    }
+    let mut domain: Option<String> = None;
+    let mut path = "/".to_owned();
+    let mut secure = false;
+    let mut http_only = false;
+    let mut expires_at = None;
+    for attr in parts {
+        let attr = attr.trim();
+        if attr.eq_ignore_ascii_case("secure") {
+            secure = true;
+        } else if attr.eq_ignore_ascii_case("httponly") {
+            http_only = true;
+        } else if let Some((k, v)) = attr.split_once('=') {
+            let k = k.trim();
+            let v = v.trim();
+            if k.eq_ignore_ascii_case("domain") {
+                let d = v.trim_start_matches('.').to_ascii_lowercase();
+                if host_matches_domain(request_host, &d) && host_matches_domain(&d, session_for) {
+                    domain = Some(d);
+                } else {
+                    return None;
+                }
+            } else if k.eq_ignore_ascii_case("path") && v.starts_with('/') {
+                path = v.to_owned();
+            } else if k.eq_ignore_ascii_case("max-age") {
+                if let Ok(secs) = v.parse::<i64>() {
+                    expires_at = Some(if secs <= 0 { 0 } else { now.saturating_add(secs as u64) });
+                }
+            }
+        }
+    }
+    Some(StoredCookie { name: name.to_owned(), value: value.to_owned(), domain, path, secure, http_only, expires_at })
+}
+
+// ---------------------------------------------------------------------------
+// PublicHttpBroker.
+
+/// Public-internet HTTP broker for one extension.
+pub struct PublicHttpBroker {
+    ext_id: String,
+    host_rules: Vec<HostRule>,
+    web_login_domains: HashMap<String, String>,
+    allow_cookies: bool,
+    rate: RateLimiter,
+    grants: Arc<GrantStore>,
+    cookies: Arc<CookieJarStore>,
+    on_request: Option<Arc<dyn Fn(&str) + Send + Sync>>,
+}
+
+impl PublicHttpBroker {
+    pub fn from_manifest(
+        manifest: &Manifest,
+        grants: Arc<GrantStore>,
+        cookies: Arc<CookieJarStore>,
+        on_request: Option<Arc<dyn Fn(&str) + Send + Sync>>,
+    ) -> Self {
+        let web_login_domains =
+            manifest.permissions.auth.web_login.iter().map(|w| (w.id.clone(), w.session_for.to_ascii_lowercase())).collect();
+        Self {
+            ext_id: manifest.id.clone(),
+            host_rules: manifest.permissions.network.hosts.clone(),
+            web_login_domains,
+            allow_cookies: manifest.permissions.network.cookies,
+            rate: RateLimiter::new(manifest.permissions.network.rate.interval()),
+            grants,
+            cookies,
+            on_request,
+        }
+    }
+
+    fn effective_rules(&self) -> Vec<HostRule> {
+        let mut rules = self.host_rules.clone();
+        for host in self.grants.snapshot().hosts.keys() {
+            if let Ok(r) = HostRule::parse(host) {
+                if !rules.contains(&r) {
+                    rules.push(r);
+                }
+            }
+        }
+        rules
+    }
+
+    /// Validates `url` against manifest + granted host rules without issuing a request.
+    pub fn check_url(&self, url: &str) -> Result<Url, String> {
+        let rules = self.effective_rules();
+        check_host_rules(url, &rules).map_err(|d| scrub(&d.to_string()))
+    }
+
+    fn shared_agent() -> &'static Agent {
+        static AGENT: OnceLock<Agent> = OnceLock::new();
+        AGENT.get_or_init(|| {
+            public_agent(
+                Agent::config_builder()
+                    .http_status_as_error(false)
+                    .max_redirects(0)
+                    .max_redirects_will_error(false)
+                    .user_agent("heronite-ext/1"),
+            )
+        })
+    }
+
+    fn session_domain(&self, req: &HttpRequest, url: &Url) -> Option<(String, String)> {
+        if let Some(sid) = &req.session_id {
+            if let Some(domain) = self.web_login_domains.get(sid) {
+                return Some((sid.clone(), domain.clone()));
+            }
+            if self.allow_cookies {
+                let host = url.host_str()?.to_ascii_lowercase();
+                return Some((sid.clone(), host));
+            }
+            return None;
+        }
+        if self.allow_cookies {
+            let host = url.host_str()?.to_ascii_lowercase();
+            return Some(("default".to_owned(), host));
+        }
+        None
+    }
+
+    /// Executes a public HTTP request with host checks, rate limiting, public-IP
+    /// enforcement, redirect re-checks, byte/count budgets, and sealed cookies.
+    pub fn send(&self, req: &HttpRequest, budget: &CallBudget) -> Result<HttpResponse, String> {
+        if let Some(body) = &req.body {
+            if body.len() > MAX_REQUEST_BODY_BYTES {
+                return Err(format!("request body exceeds {MAX_REQUEST_BODY_BYTES} bytes"));
+            }
+        }
+        let rules = self.effective_rules();
+        let mut current = check_host_rules(&req.url, &rules).map_err(|d| scrub(&d.to_string()))?;
+        let initial_host = current.host_str().unwrap_or("").to_ascii_lowercase();
+        let timeout = req.timeout.unwrap_or(DEFAULT_HTTP_TIMEOUT).min(Duration::from_secs(60));
+        let agent = Self::shared_agent();
+
+        for hop in 0..=MAX_REDIRECTS {
+            budget.take_request()?;
+            let max_resp = budget.remaining_bytes_for_response()?;
+
+            let deadline = Instant::now() + MAX_RATE_WAIT;
+            let Some(slot) = self.rate.slot(deadline) else {
+                return Err("rate limit exceeded for this extension".to_owned());
+            };
+            if let Some(wait) = slot.checked_duration_since(Instant::now()) {
+                std::thread::sleep(wait);
+            }
+
+            if let (Some(cb), Some(host)) = (&self.on_request, current.host_str()) {
+                cb(host);
+            }
+
+            let method = if hop == 0 { req.method } else { HttpMethod::Get };
+            let same_host = current.host_str().is_some_and(|h| h.eq_ignore_ascii_case(&initial_host));
+            let session = self.session_domain(req, &current);
+            let cookie_header = session.as_ref().and_then(|(sid, _)| self.cookies.cookie_header_for(&self.ext_id, sid, &current));
+
+            let mut resp = execute_ureq(
+                agent,
+                method,
+                current.as_str(),
+                &req.headers,
+                same_host,
+                cookie_header.as_deref(),
+                if hop == 0 && method.has_body() { req.body.as_deref() } else { None },
+                timeout,
+            )
+            .map_err(|e| match not_public(&e) {
+                Some(n) => n.to_string(),
+                None => scrub(&format!("{}: {e}", shown(current.as_str()))),
+            })?;
+
+            // Capture sealed cookies before stripping them from the response.
+            if let Some((sid, domain)) = &session {
+                let set_cookies: Vec<String> =
+                    resp.headers().get_all("set-cookie").iter().filter_map(|v| v.to_str().ok().map(str::to_owned)).collect();
+                if !set_cookies.is_empty() {
+                    self.cookies.capture_set_cookies(&self.ext_id, sid, domain, &current, &set_cookies);
+                }
+            }
+
+            let status = resp.status().as_u16();
+            if (300..400).contains(&status) {
+                if let Some(loc) = resp.headers().get("location").and_then(|v| v.to_str().ok()) {
+                    let next = current.join(loc).map_err(|_| format!("{}: invalid redirect address", shown(current.as_str())))?;
+                    current = check_host_rules(next.as_str(), &rules).map_err(|d| scrub(&format!("redirect refused: {d}")))?;
+                    continue;
+                }
+            }
+
+            let headers = safe_response_headers(&resp);
+            let body = if method == HttpMethod::Head { Vec::new() } else { read_capped_body(&mut resp, max_resp, current.as_str())? };
+            budget.record_bytes(body.len())?;
+
+            return Ok(HttpResponse { status, headers, body, url: shown(current.as_str()) });
+        }
+
+        Err(format!("{}: more than {MAX_REDIRECTS} redirects", shown(current.as_str())))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// LocalHttpBroker (strict inverse IP check, same-origin redirects, TLS pinning).
+
+/// Blocked local/system ports that local-network extensions may never target.
+const BLOCKED_LOCAL_PORTS: &[u16] = &[
+    21,    // FTP
+    22,    // SSH
+    23,    // Telnet
+    25,    // SMTP
+    53,    // DNS
+    110,   // POP3
+    111,   // SunRPC
+    135,   // MSRPC
+    137,   // NetBIOS
+    138,   // NetBIOS
+    139,   // NetBIOS
+    143,   // IMAP
+    389,   // LDAP
+    445,   // SMB
+    465,   // SMTPS
+    587,   // Submission
+    636,   // LDAPS
+    993,   // IMAPS
+    995,   // POP3S
+    1433,  // MSSQL
+    1521,  // Oracle
+    2049,  // NFS
+    2375,  // Docker unencrypted API
+    2376,  // Docker TLS API
+    3306,  // MySQL
+    3389,  // RDP
+    5432,  // PostgreSQL
+    5900,  // VNC
+    5985,  // WinRM
+    5986,  // WinRM TLS
+    6379,  // Redis
+    9222,  // Chrome/Electron DevTools
+    9229,  // Node Inspector
+    11211, // Memcached
+    27017, // MongoDB
+];
+
+/// Strict **inverse** IP check for [`LocalHttpBroker`]:
+///
+/// Accepts ONLY:
+/// - IPv4 loopback (`127.0.0.0/8`)
+/// - IPv4 RFC 1918 private (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`)
+/// - IPv6 loopback (`::1`)
+/// - IPv6 ULA (`fc00::/7`)
+/// - IPv4-mapped IPv6 (`::ffff:0:0/96`) whose embedded IPv4 satisfies the above
+///
+/// Refuses public IPs, link-local (`169.254.0.0/16`, `fe80::/10`), multicast,
+/// CGNAT (`100.64.0.0/10`), `0.0.0.0/8`, and every other special/global range.
+pub fn is_allowed_local_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(a) => is_allowed_local_v4(a),
+        IpAddr::V6(a) => is_allowed_local_v6(a),
+    }
+}
+
+fn is_allowed_local_v4(a: Ipv4Addr) -> bool {
+    let [o0, o1, _, _] = a.octets();
+    o0 == 127 // 127.0.0.0/8 loopback
+        || o0 == 10 // 10.0.0.0/8 RFC 1918
+        || (o0 == 172 && (o1 & 0xf0) == 16) // 172.16.0.0/12 RFC 1918
+        || (o0 == 192 && o1 == 168) // 192.168.0.0/16 RFC 1918
+}
+
+fn is_allowed_local_v6(a: Ipv6Addr) -> bool {
+    if let Some(v4) = a.to_ipv4_mapped() {
+        return is_allowed_local_v4(v4);
+    }
+    if a.is_loopback() {
+        return true;
+    }
+    let s0 = a.segments()[0];
+    // fc00::/7 Unique Local Addresses (fc00..=fdff)
+    (s0 & 0xfe00) == 0xfc00
+}
+
+/// Whether `port` is on the local-network blocklist.
+pub fn is_blocked_local_port(port: u16) -> bool {
+    port == 0 || BLOCKED_LOCAL_PORTS.contains(&port)
+}
+
+/// Structured error returned by [`LocalHttpBroker`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LocalHttpError {
+    NotPermitted(String),
+    OriginNotGranted(String),
+    AddressNotLocal(String),
+    PortBlocked(u16),
+    CrossOriginRedirect {
+        from: String,
+        to: String,
+    },
+    /// Server presented an unseen or changed TLS certificate under `pin-first-use`.
+    /// The UI should prompt the user with `origin` and `fingerprint` (SHA-256 hex)
+    /// and call [`GrantStore::approve_certificate`] on confirmation.
+    TlsPinRequired {
+        origin: String,
+        fingerprint: String,
+        pinned: Option<String>,
+    },
+    BudgetExceeded(String),
+    RateLimited(String),
+    RequestFailed(String),
+}
+
+impl fmt::Display for LocalHttpError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotPermitted(m) => write!(f, "local network not permitted: {m}"),
+            Self::OriginNotGranted(o) => write!(f, "local origin {o} is not granted"),
+            Self::AddressNotLocal(m) => write!(f, "address is not on this computer or a private local network: {m}"),
+            Self::PortBlocked(p) => write!(f, "local port {p} is blocked"),
+            Self::CrossOriginRedirect { from, to } => write!(f, "redirect from {from} to {to} leaves the granted local origin"),
+            Self::TlsPinRequired { origin, fingerprint, pinned: None } => {
+                write!(f, "TLS_PIN_REQUIRED:{origin}:{fingerprint} (unseen certificate for {origin})")
+            }
+            Self::TlsPinRequired { origin, fingerprint, pinned: Some(old) } => {
+                write!(f, "TLS_PIN_REQUIRED:{origin}:{fingerprint} (certificate for {origin} changed from {old})")
+            }
+            Self::BudgetExceeded(m) => write!(f, "{m}"),
+            Self::RateLimited(m) => write!(f, "{m}"),
+            Self::RequestFailed(m) => write!(f, "{m}"),
+        }
+    }
+}
+
+impl std::error::Error for LocalHttpError {}
+
+#[derive(Debug, Clone)]
+struct NotLocalError(String);
+
+impl fmt::Display for NotLocalError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} does not resolve to a local/private address", self.0)
+    }
+}
+
+impl std::error::Error for NotLocalError {}
+
+#[derive(Debug, Default)]
+struct LocalResolver;
+
+impl Resolver for LocalResolver {
+    fn resolve(&self, uri: &Uri, config: &ureq::config::Config, timeout: NextTimeout) -> Result<ResolvedSocketAddrs, ureq::Error> {
+        let addrs = DefaultResolver::default().resolve(uri, config, timeout)?;
+        if addrs.is_empty() || addrs.iter().any(|a| !is_allowed_local_ip(a.ip())) {
+            let host = uri.host().unwrap_or("").to_owned();
+            return Err(ureq::Error::Io(io::Error::new(io::ErrorKind::PermissionDenied, NotLocalError(host))));
+        }
+        Ok(addrs)
+    }
+}
+
+#[derive(Debug)]
+struct PinningCertVerifier {
+    expected_sha256: Option<String>,
+    observed_sha256: Arc<Mutex<Option<String>>>,
+}
+
+impl ServerCertVerifier for PinningCertVerifier {
+    fn verify_server_cert(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        _intermediates: &[CertificateDer<'_>],
+        _server_name: &ServerName<'_>,
+        _ocsp_response: &[u8],
+        _now: UnixTime,
+    ) -> Result<ServerCertVerified, rustls::Error> {
+        let fp = sha256_hex(end_entity.as_ref());
+        *self.observed_sha256.lock() = Some(fp.clone());
+        match &self.expected_sha256 {
+            Some(expected) if *expected == fp => Ok(ServerCertVerified::assertion()),
+            _ => Err(rustls::Error::General("local TLS certificate pin required".into())),
+        }
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        verify_tls12_signature(message, cert, dss, &rustls::crypto::ring::default_provider().signature_verification_algorithms)
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        verify_tls13_signature(message, cert, dss, &rustls::crypto::ring::default_provider().signature_verification_algorithms)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        rustls::crypto::ring::default_provider().signature_verification_algorithms.supported_schemes()
+    }
+}
+
+struct PinningTlsTransport {
+    buffers: LazyBuffers,
+    stream: StreamOwned<ClientConnection, TransportAdapter>,
+}
+
+impl fmt::Debug for PinningTlsTransport {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PinningTlsTransport").finish()
+    }
+}
+
+impl Transport for PinningTlsTransport {
+    fn buffers(&mut self) -> &mut dyn Buffers {
+        &mut self.buffers
+    }
+
+    fn transmit_output(&mut self, amount: usize, timeout: NextTimeout) -> Result<(), ureq::Error> {
+        self.stream.get_mut().set_timeout(timeout);
+        let output = &self.buffers.output()[..amount];
+        self.stream.write_all(output)?;
+        Ok(())
+    }
+
+    fn await_input(&mut self, timeout: NextTimeout) -> Result<bool, ureq::Error> {
+        self.stream.get_mut().set_timeout(timeout);
+        let input = self.buffers.input_append_buf();
+        let amount = self.stream.read(input)?;
+        self.buffers.input_appended(amount);
+        Ok(amount > 0)
+    }
+
+    fn is_open(&mut self) -> bool {
+        self.stream.get_mut().get_mut().is_open()
+    }
+
+    fn is_tls(&self) -> bool {
+        true
+    }
+}
+
+#[derive(Debug)]
+struct PinningTlsConnector {
+    config: Arc<ClientConfig>,
+}
+
+impl PinningTlsConnector {
+    fn new(expected_sha256: Option<String>, observed_sha256: Arc<Mutex<Option<String>>>) -> Result<Self, LocalHttpError> {
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let verifier = Arc::new(PinningCertVerifier { expected_sha256, observed_sha256 });
+        let config = ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .map_err(|e| LocalHttpError::RequestFailed(e.to_string()))?
+            .dangerous()
+            .with_custom_certificate_verifier(verifier)
+            .with_no_client_auth();
+        Ok(Self { config: Arc::new(config) })
+    }
+}
+
+impl<In: Transport> Connector<In> for PinningTlsConnector {
+    type Out = Either<In, PinningTlsTransport>;
+
+    fn connect(&self, details: &ConnectionDetails, chained: Option<In>) -> Result<Option<Self::Out>, ureq::Error> {
+        let Some(transport) = chained else {
+            return Err(ureq::Error::ConnectionFailed);
+        };
+        if !details.needs_tls() || transport.is_tls() {
+            return Ok(Some(Either::A(transport)));
+        }
+        let host = details.uri.host().ok_or(ureq::Error::BadUri("missing host".into()))?;
+        let bare = host.trim_matches(['[', ']']);
+        let server_name: ServerName<'_> = bare.try_into().map_err(|_| ureq::Error::Tls("invalid TLS server name"))?;
+        let mut conn = ClientConnection::new(self.config.clone(), server_name.to_owned())?;
+        let mut sock = TransportAdapter::new(transport.boxed());
+        sock.set_timeout(details.timeout);
+        conn.complete_io(&mut sock)?;
+        let stream = StreamOwned { conn, sock };
+        let buffers = LazyBuffers::new(details.config.input_buffer_size(), details.config.output_buffer_size());
+        Ok(Some(Either::B(PinningTlsTransport { buffers, stream })))
+    }
+}
+
+/// Local-network HTTP broker for one extension (`[permissions.network] local`).
+pub struct LocalHttpBroker {
+    ext_id: String,
+    tls_policy: Option<TlsPolicy>,
+    allow_cookies: bool,
+    rate: RateLimiter,
+    grants: Arc<GrantStore>,
+    cookies: Arc<CookieJarStore>,
+    on_request: Option<Arc<dyn Fn(&str) + Send + Sync>>,
+}
+
+impl LocalHttpBroker {
+    pub fn from_manifest(
+        manifest: &Manifest,
+        grants: Arc<GrantStore>,
+        cookies: Arc<CookieJarStore>,
+        on_request: Option<Arc<dyn Fn(&str) + Send + Sync>>,
+    ) -> Self {
+        Self {
+            ext_id: manifest.id.clone(),
+            tls_policy: manifest.permissions.network.local.as_ref().map(|l| l.tls),
+            allow_cookies: manifest.permissions.network.cookies,
+            rate: RateLimiter::new(manifest.permissions.network.rate.interval()),
+            grants,
+            cookies,
+            on_request,
+        }
+    }
+
+    /// Validates `url` against local-network permissions, granted origins, port
+    /// blocklist, and literal IP checks (DNS-resolved IPs are also checked by
+    /// `LocalResolver` at connect time).
+    pub fn validate_url(&self, raw_url: &str) -> Result<(Url, String), LocalHttpError> {
+        if self.tls_policy.is_none() {
+            return Err(LocalHttpError::NotPermitted("manifest does not declare [permissions.network] local".into()));
+        }
+        let url = Url::parse(raw_url).map_err(|_| LocalHttpError::RequestFailed("not a valid URL".into()))?;
+        if !matches!(url.scheme(), "http" | "https") {
+            return Err(LocalHttpError::RequestFailed("only http and https addresses are allowed".into()));
+        }
+        if !url.username().is_empty() || url.password().is_some() {
+            return Err(LocalHttpError::RequestFailed("addresses with embedded credentials are not allowed".into()));
+        }
+        let port = url.port_or_known_default().unwrap_or(0);
+        if is_blocked_local_port(port) {
+            return Err(LocalHttpError::PortBlocked(port));
+        }
+        let origin = origin_of(url.as_str()).map_err(|e| LocalHttpError::RequestFailed(e.to_string()))?;
+        if self.grants.local_origin(&origin).is_none() {
+            return Err(LocalHttpError::OriginNotGranted(origin));
+        }
+        match url.host() {
+            Some(url::Host::Ipv4(ip)) => {
+                if !is_allowed_local_ip(IpAddr::V4(ip)) {
+                    return Err(LocalHttpError::AddressNotLocal(ip.to_string()));
+                }
+            }
+            Some(url::Host::Ipv6(ip)) => {
+                if !is_allowed_local_ip(IpAddr::V6(ip)) {
+                    return Err(LocalHttpError::AddressNotLocal(ip.to_string()));
+                }
+            }
+            Some(url::Host::Domain(_)) => {}
+            None => return Err(LocalHttpError::RequestFailed("missing host".into())),
+        }
+        Ok((url, origin))
+    }
+
+    /// Checks a presented certificate SHA-256 fingerprint for `origin` under
+    /// `pin-first-use`. Returns `Ok(())` when it matches the pinned fingerprint,
+    /// or `Err(LocalHttpError::TlsPinRequired { .. })` when unseen or changed.
+    pub fn check_tls_pin(&self, origin: &str, presented_sha256: &str) -> Result<(), LocalHttpError> {
+        let origin = origin_of(origin).map_err(|e| LocalHttpError::RequestFailed(e.to_string()))?;
+        let grant = self.grants.local_origin(&origin).ok_or_else(|| LocalHttpError::OriginNotGranted(origin.clone()))?;
+        let normalized = presented_sha256.trim().to_ascii_lowercase().replace(':', "");
+        match grant.tls_sha256 {
+            Some(ref pinned) if *pinned == normalized => Ok(()),
+            pinned => Err(LocalHttpError::TlsPinRequired { origin, fingerprint: normalized, pinned }),
+        }
+    }
+
+    /// Executes a local-network HTTP request with origin grant verification, inverse
+    /// IP enforcement, same-origin redirects, and `pin-first-use` TLS verification.
+    pub fn send(&self, req: &HttpRequest, budget: &CallBudget) -> Result<HttpResponse, LocalHttpError> {
+        if let Some(body) = &req.body {
+            if body.len() > MAX_REQUEST_BODY_BYTES {
+                return Err(LocalHttpError::BudgetExceeded(format!("request body exceeds {MAX_REQUEST_BODY_BYTES} bytes")));
+            }
+        }
+        let tls_policy =
+            self.tls_policy.ok_or_else(|| LocalHttpError::NotPermitted("manifest does not declare [permissions.network] local".into()))?;
+        let (mut current, granted_origin) = self.validate_url(&req.url)?;
+        let timeout = req.timeout.unwrap_or(DEFAULT_HTTP_TIMEOUT).min(Duration::from_secs(60));
+
+        let grant = self.grants.local_origin(&granted_origin).ok_or_else(|| LocalHttpError::OriginNotGranted(granted_origin.clone()))?;
+
+        let observed_fp = Arc::new(Mutex::new(None::<String>));
+        let agent = match (current.scheme(), tls_policy) {
+            ("https", TlsPolicy::PinFirstUse) => {
+                let pin_connector = PinningTlsConnector::new(grant.tls_sha256.clone(), observed_fp.clone())?;
+                let connector = TcpConnector::default().chain(pin_connector);
+                Agent::with_parts(
+                    Agent::config_builder()
+                        .proxy(None)
+                        .http_status_as_error(false)
+                        .max_redirects(0)
+                        .max_redirects_will_error(false)
+                        .user_agent("heronite-ext/1")
+                        .build(),
+                    connector,
+                    LocalResolver,
+                )
+            }
+            _ => Agent::with_parts(
+                Agent::config_builder()
+                    .proxy(None)
+                    .http_status_as_error(false)
+                    .max_redirects(0)
+                    .max_redirects_will_error(false)
+                    .user_agent("heronite-ext/1")
+                    .build(),
+                ureq::unversioned::transport::DefaultConnector::default(),
+                LocalResolver,
+            ),
+        };
+
+        for hop in 0..=MAX_REDIRECTS {
+            budget.take_request().map_err(LocalHttpError::BudgetExceeded)?;
+            let max_resp = budget.remaining_bytes_for_response().map_err(LocalHttpError::BudgetExceeded)?;
+
+            let deadline = Instant::now() + MAX_RATE_WAIT;
+            let Some(slot) = self.rate.slot(deadline) else {
+                return Err(LocalHttpError::RateLimited("rate limit exceeded for this extension".into()));
+            };
+            if let Some(wait) = slot.checked_duration_since(Instant::now()) {
+                std::thread::sleep(wait);
+            }
+
+            if let (Some(cb), Some(host)) = (&self.on_request, current.host_str()) {
+                cb(host);
+            }
+
+            let method = if hop == 0 { req.method } else { HttpMethod::Get };
+            let session_id = req.session_id.as_deref().or(if self.allow_cookies { Some("local") } else { None });
+            let cookie_header = session_id.and_then(|sid| self.cookies.cookie_header_for(&self.ext_id, sid, &current));
+
+            let mut resp = execute_ureq(
+                &agent,
+                method,
+                current.as_str(),
+                &req.headers,
+                true,
+                cookie_header.as_deref(),
+                if hop == 0 && method.has_body() { req.body.as_deref() } else { None },
+                timeout,
+            )
+            .map_err(|e| {
+                if let Some(fp) = observed_fp.lock().clone() {
+                    if grant.tls_sha256.as_deref() != Some(fp.as_str()) {
+                        return LocalHttpError::TlsPinRequired {
+                            origin: granted_origin.clone(),
+                            fingerprint: fp,
+                            pinned: grant.tls_sha256.clone(),
+                        };
+                    }
+                }
+                if let ureq::Error::Io(ref io_err) = e {
+                    if let Some(nl) = io_err.get_ref().and_then(|i| i.downcast_ref::<NotLocalError>()) {
+                        return LocalHttpError::AddressNotLocal(nl.0.clone());
+                    }
+                }
+                LocalHttpError::RequestFailed(scrub(&format!("{}: {e}", shown(current.as_str()))))
+            })?;
+
+            if let (Some(sid), Some(host)) = (session_id, current.host_str()) {
+                let set_cookies: Vec<String> =
+                    resp.headers().get_all("set-cookie").iter().filter_map(|v| v.to_str().ok().map(str::to_owned)).collect();
+                if !set_cookies.is_empty() {
+                    self.cookies.capture_set_cookies(&self.ext_id, sid, host, &current, &set_cookies);
+                }
+            }
+
+            let status = resp.status().as_u16();
+            if (300..400).contains(&status) {
+                if let Some(loc) = resp.headers().get("location").and_then(|v| v.to_str().ok()) {
+                    let next = current
+                        .join(loc)
+                        .map_err(|_| LocalHttpError::RequestFailed(format!("{}: invalid redirect address", shown(current.as_str()))))?;
+                    let next_origin = origin_of(next.as_str()).map_err(|e| LocalHttpError::RequestFailed(e.to_string()))?;
+                    if next_origin != granted_origin {
+                        return Err(LocalHttpError::CrossOriginRedirect { from: granted_origin, to: next_origin });
+                    }
+                    current = next;
+                    continue;
+                }
+            }
+
+            let headers = safe_response_headers(&resp);
+            let body = if method == HttpMethod::Head {
+                Vec::new()
+            } else {
+                read_capped_body(&mut resp, max_resp, current.as_str()).map_err(LocalHttpError::BudgetExceeded)?
+            };
+            budget.record_bytes(body.len()).map_err(LocalHttpError::BudgetExceeded)?;
+            return Ok(HttpResponse { status, headers, body, url: shown(current.as_str()) });
+        }
+
+        Err(LocalHttpError::RequestFailed(format!("{}: more than {MAX_REDIRECTS} redirects", shown(current.as_str()))))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Internal ureq helpers.
+
+fn execute_ureq(
+    agent: &Agent,
+    method: HttpMethod,
+    url: &str,
+    headers: &BTreeMap<String, String>,
+    allow_auth: bool,
+    cookie_header: Option<&str>,
+    body: Option<&[u8]>,
+    timeout: Duration,
+) -> Result<ureq::http::Response<ureq::Body>, ureq::Error> {
+    macro_rules! apply_headers {
+        ($req:expr) => {{
+            let mut r = $req;
+            for (k, v) in headers {
+                if is_forbidden_request_header(k) {
+                    continue;
+                }
+                if !allow_auth && k.eq_ignore_ascii_case("authorization") {
+                    continue;
+                }
+                r = r.header(k.as_str(), v.as_str());
+            }
+            if let Some(cookie) = cookie_header {
+                r = r.header("Cookie", cookie);
+            }
+            r.config().timeout_global(Some(timeout)).build()
+        }};
+    }
+
+    match method {
+        HttpMethod::Get => apply_headers!(agent.get(url)).call(),
+        HttpMethod::Head => apply_headers!(agent.head(url)).call(),
+        HttpMethod::Delete => apply_headers!(agent.delete(url)).call(),
+        HttpMethod::Post => apply_headers!(agent.post(url)).send(body.unwrap_or(&[])),
+        HttpMethod::Put => apply_headers!(agent.put(url)).send(body.unwrap_or(&[])),
+        HttpMethod::Patch => apply_headers!(agent.patch(url)).send(body.unwrap_or(&[])),
+    }
+}
+
+fn safe_response_headers(resp: &ureq::http::Response<ureq::Body>) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for (k, v) in resp.headers() {
+        let name = k.as_str();
+        if is_hidden_response_header(name) {
+            continue;
+        }
+        if let Ok(val) = v.to_str() {
+            out.insert(name.to_ascii_lowercase(), val.to_owned());
+        }
+    }
+    out
+}
+
+fn read_capped_body(resp: &mut ureq::http::Response<ureq::Body>, max_bytes: usize, url: &str) -> Result<Vec<u8>, String> {
+    let mut buf = Vec::new();
+    let cap = max_bytes as u64;
+    resp.body_mut().as_reader().take(cap.saturating_add(1)).read_to_end(&mut buf).map_err(|e| scrub(&format!("{}: {e}", shown(url))))?;
+    if buf.len() > max_bytes {
+        return Err(format!("{}: response exceeds {max_bytes} bytes", shown(url)));
+    }
+    Ok(buf)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    use super::*;
+    use crate::fixtures::{APOLLO_SYNC, BACKLOGGD_STATUS};
+    use crate::manifest::parse;
+
+    #[test]
+    fn inverse_ip_check_allows_only_loopback_rfc1918_and_ula() {
+        for ok in [
+            "127.0.0.1",
+            "127.255.255.254",
+            "10.0.0.1",
+            "10.255.255.255",
+            "172.16.0.1",
+            "172.31.255.254",
+            "192.168.0.1",
+            "192.168.1.10",
+            "::1",
+            "fc00::1",
+            "fd12:3456:789a::1",
+            "::ffff:127.0.0.1",
+            "::ffff:192.168.1.5",
+        ] {
+            assert!(is_allowed_local_ip(ok.parse().unwrap()), "expected local IP allowed: {ok}");
+        }
+
+        for bad in [
+            "8.8.8.8",
+            "1.1.1.1",
+            "93.184.216.34",
+            "169.254.169.254", // cloud metadata / link-local
+            "169.254.0.1",
+            "0.0.0.0",
+            "100.64.0.1", // CGNAT
+            "172.15.0.1",
+            "172.32.0.1",
+            "224.0.0.1", // multicast
+            "255.255.255.255",
+            "fe80::1", // IPv6 link-local
+            "ff02::1", // IPv6 multicast
+            "2001:4860:4860::8888",
+            "::",
+            "::ffff:8.8.8.8",
+            "::ffff:169.254.169.254",
+        ] {
+            assert!(!is_allowed_local_ip(bad.parse().unwrap()), "expected IP refused: {bad}");
+        }
+    }
+
+    #[test]
+    fn local_broker_rejects_public_link_local_ungranted_and_blocked_ports() {
+        let dir = tempfile::tempdir().unwrap();
+        let grants = Arc::new(GrantStore::open(dir.path()));
+        let cookies = Arc::new(CookieJarStore::new(Arc::new(MemorySecretBackend::new())));
+        let m = parse(APOLLO_SYNC).unwrap();
+        let broker = LocalHttpBroker::from_manifest(&m, grants.clone(), cookies, None);
+
+        // Ungranted origin rejected even if local IP.
+        assert!(matches!(broker.validate_url("http://127.0.0.1:47990/api"), Err(LocalHttpError::OriginNotGranted(_))));
+
+        // Grant public IP & cloud metadata IP in store to prove inverse IP check still blocks them!
+        grants.grant_local_origin("http://8.8.8.8:8080", "apolloUrl").unwrap();
+        grants.grant_local_origin("http://169.254.169.254", "apolloUrl").unwrap();
+        grants.grant_local_origin("http://127.0.0.1:22", "apolloUrl").unwrap();
+        grants.grant_local_origin("http://192.168.1.10:8123", "apolloUrl").unwrap();
+        grants.grant_local_origin("https://127.0.0.1:47990", "apolloUrl").unwrap();
+
+        assert!(matches!(broker.validate_url("http://8.8.8.8:8080/x"), Err(LocalHttpError::AddressNotLocal(_))));
+        assert!(matches!(broker.validate_url("http://169.254.169.254/latest/meta-data/"), Err(LocalHttpError::AddressNotLocal(_))));
+        assert!(matches!(broker.validate_url("http://127.0.0.1:22/"), Err(LocalHttpError::PortBlocked(22))));
+        assert!(broker.validate_url("http://192.168.1.10:8123/api/states").is_ok());
+        assert!(broker.validate_url("https://127.0.0.1:47990/api/apps").is_ok());
+
+        // TLS pin-first-use: unseen -> TlsPinRequired, approved -> Ok, changed -> TlsPinRequired with pinned.
+        let fp_a = "aa".repeat(32);
+        let fp_b = "bb".repeat(32);
+        assert_eq!(
+            broker.check_tls_pin("https://127.0.0.1:47990", &fp_a),
+            Err(LocalHttpError::TlsPinRequired { origin: "https://127.0.0.1:47990".into(), fingerprint: fp_a.clone(), pinned: None })
+        );
+        grants.approve_certificate("https://127.0.0.1:47990", &fp_a).unwrap();
+        assert!(broker.check_tls_pin("https://127.0.0.1:47990", &fp_a).is_ok());
+        assert_eq!(
+            broker.check_tls_pin("https://127.0.0.1:47990", &fp_b),
+            Err(LocalHttpError::TlsPinRequired { origin: "https://127.0.0.1:47990".into(), fingerprint: fp_b, pinned: Some(fp_a) })
+        );
+    }
+
+    #[test]
+    fn local_broker_succeeds_on_loopback_and_blocks_cross_origin_redirect() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let origin = format!("http://127.0.0.1:{port}");
+        let srv = std::thread::spawn(move || {
+            for _ in 0..2 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut buf = [0u8; 2048];
+                let n = stream.read(&mut buf).unwrap();
+                let req = String::from_utf8_lossy(&buf[..n]);
+                if req.starts_with("GET /ok ") {
+                    let body = b"{\"ok\":true}";
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nSet-Cookie: sid=secret123; HttpOnly\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    stream.write_all(resp.as_bytes()).unwrap();
+                    stream.write_all(body).unwrap();
+                } else if req.starts_with("GET /redirect ") {
+                    let resp =
+                        "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:1/escape\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                    stream.write_all(resp.as_bytes()).unwrap();
+                }
+            }
+        });
+
+        let dir = tempfile::tempdir().unwrap();
+        let grants = Arc::new(GrantStore::open(dir.path()));
+        grants.grant_local_origin(&origin, "apolloUrl").unwrap();
+        let cookies = Arc::new(CookieJarStore::new(Arc::new(MemorySecretBackend::new())));
+        let m = parse(APOLLO_SYNC).unwrap();
+        let broker = LocalHttpBroker::from_manifest(&m, grants, cookies, None);
+        let budget = CallBudget::default();
+
+        let resp = broker.send(&HttpRequest::get(format!("{origin}/ok")), &budget).unwrap();
+        assert_eq!(resp.status, 200);
+        assert_eq!(resp.body_text(), "{\"ok\":true}");
+        assert!(!resp.headers.contains_key("set-cookie"), "Set-Cookie must never be exposed to JS");
+
+        let err = broker.send(&HttpRequest::get(format!("{origin}/redirect")), &budget).unwrap_err();
+        assert!(matches!(err, LocalHttpError::CrossOriginRedirect { .. }), "{err:?}");
+        srv.join().unwrap();
+    }
+
+    #[test]
+    fn sealed_cookie_jar_attaches_only_to_session_domain_and_subdomains() {
+        let store = CookieJarStore::new(Arc::new(MemorySecretBackend::new()));
+        store
+            .save_session(
+                "backloggd-status",
+                "backloggd",
+                "backloggd.com",
+                vec![StoredCookie {
+                    name: "_session".into(),
+                    value: "tok123".into(),
+                    domain: None,
+                    path: "/".into(),
+                    secure: true,
+                    http_only: true,
+                    expires_at: None,
+                }],
+            )
+            .unwrap();
+
+        let exact = Url::parse("https://backloggd.com/u/me").unwrap();
+        let sub = Url::parse("https://www.backloggd.com/u/me").unwrap();
+        let plain = Url::parse("http://backloggd.com/u/me").unwrap();
+        let evil = Url::parse("https://evilbackloggd.com/u/me").unwrap();
+        let other = Url::parse("https://example.org/").unwrap();
+
+        assert_eq!(store.cookie_header_for("backloggd-status", "backloggd", &exact).as_deref(), Some("_session=tok123"));
+        assert_eq!(store.cookie_header_for("backloggd-status", "backloggd", &sub).as_deref(), Some("_session=tok123"));
+        assert_eq!(store.cookie_header_for("backloggd-status", "backloggd", &plain), None, "secure cookie not sent over http");
+        assert_eq!(store.cookie_header_for("backloggd-status", "backloggd", &evil), None);
+        assert_eq!(store.cookie_header_for("backloggd-status", "backloggd", &other), None);
+    }
+
+    #[test]
+    fn public_broker_enforces_manifest_hosts_and_granted_hosts() {
+        let dir = tempfile::tempdir().unwrap();
+        let grants = Arc::new(GrantStore::open(dir.path()));
+        let cookies = Arc::new(CookieJarStore::new(Arc::new(MemorySecretBackend::new())));
+        let m = parse(BACKLOGGD_STATUS).unwrap();
+        let broker = PublicHttpBroker::from_manifest(&m, grants.clone(), cookies, None);
+
+        assert!(broker.check_url("https://backloggd.com/games/hades").is_ok());
+        assert!(broker.check_url("https://www.backloggd.com/").is_ok());
+        assert!(broker.check_url("https://evil.example.org/").is_err());
+        assert!(broker.check_url("http://backloggd.com/").is_err());
+        assert!(broker.check_url("https://127.0.0.1/").is_err());
+
+        grants.grant_host("https://feed.example.org/rss", "rssUrl").unwrap();
+        assert!(broker.check_url("https://feed.example.org/rss").is_ok());
+    }
+}

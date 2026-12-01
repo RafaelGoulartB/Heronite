@@ -1,0 +1,71 @@
+//! General extensions (`extension.toml`, `api = 1`): what they are, what
+//! they may do, where they are installed, where they come from, the processes
+//! they run in, and the brokers that answer every host call. No GPUI: the app
+//! calls this from worker threads.
+//!
+//! - [`manifest`] and [`schema`]: `extension.toml` read strictly
+//!   (permissions, contributions, `[[data]]`, `[library]`, Settings
+//!   Schema v2).
+//! - [`permissions`]: risk levels and plain-words summaries, the
+//!   permissions digest, the update gate ([`PermissionDiff`]), the
+//!   `heronite:<module>` imports a manifest opens, and the run-time grants
+//!   ([`GrantStore`]).
+//! - [`package`]: a `.heronite-ext` zip or its folder, checked.
+//! - [`store`]: installed packages, their records, kept settings and data
+//!   folders.
+//! - [`index`] and [`lists`]: `extensions/index.json`, offline copies,
+//!   updates and revocations.
+//! - [`supervisor`]: the `heronite-ext-host` processes, the watchdog and
+//!   the circuit breaker; host calls go to a [`HostBroker`].
+//! - [`net_broker`]: `UreqListFetcher`, `PublicHttpBroker`, `LocalHttpBroker`,
+//!   and sealed `CookieJarStore`.
+//! - [`fs_broker`]: `ConfinedFsBroker` and `GestureGuard`.
+//! - [`storage`]: `ExtKvStore` (SQLite), `ExtSettingsStore`, and `UndoJournal`.
+//! - [`hui`]: declarative HUI surface AST and strict off-UI-thread validator.
+//! - [`data_store`]: `ExtDataStore` and immutable `ExtSnapshot` publishing.
+//! - [`library_host`], [`events`], [`store_sync`], [`broker`], [`manager`]:
+//!   domain `LibraryHost` trait, coalescing `EventBus`, `Scheduler`,
+//!   store-sync helpers, unified `RuntimeBroker`, and top-level `ExtManager`.
+
+pub mod broker;
+pub mod data_store;
+mod error;
+pub mod events;
+#[cfg(test)]
+mod fixtures;
+pub mod fs_broker;
+pub mod hui;
+pub mod index;
+pub mod library_host;
+pub mod lists;
+pub mod manager;
+pub mod manifest;
+pub mod net_broker;
+pub mod package;
+pub mod permissions;
+pub mod schema;
+pub mod storage;
+pub mod store;
+pub mod store_sync;
+pub mod supervisor;
+
+pub use broker::{ExtRuntimeContext, RuntimeBroker};
+pub use data_store::{ExtCardBadge, ExtDataStore, ExtSnapshot};
+pub use error::ExtError;
+pub use events::{EventBus, EventCause, ExtEvent, Scheduler};
+pub use fs_broker::{ConfinedFsBroker, FsEntry, FsEntryKind, FsStat, GestureGuard, ListOptions, ProgramCandidate, UserGesture};
+pub use hui::{parse_hui_frame, parse_hui_surface, HuiEffect, HuiFrame, HuiNode, HuiSurface, HUI_VERSION};
+pub use index::{Index, IndexEntry};
+pub use library_host::{GameQuery, GameRecord, LibraryChange, LibraryHost, NoopLibraryHost, SideloadSpec};
+pub use manager::ExtManager;
+pub use manifest::{Manifest, API_VERSION, MANIFEST_FILE};
+pub use net_broker::{
+    CallBudget, CookieJarStore, HttpMethod, HttpRequest, HttpResponse, LocalHttpBroker, LocalHttpError, MemorySecretBackend,
+    OsSecretBackend, PublicHttpBroker, SecretBackend, StoredCookie, UreqListFetcher,
+};
+pub use package::ExtPackage;
+pub use permissions::{GrantStore, HandleId, PermissionDiff, PermissionItem, RiskLevel};
+pub use storage::{ExtKvStore, ExtSettingsStore, FieldDelta, UndoEntry, UndoJournal};
+pub use store::{ExtStore, InstallOrigin, InstallRecord, Kept};
+pub use store_sync::{ext_store_app_name, InstallPlan, RemovedStoreGames, StoreGameEntry, StoreLaunchKind, StoreSyncReport};
+pub use supervisor::{ActivityStats, ExtStatus, ExtensionSupervisor, HostBroker, InvokeOptions, LaunchSpec, SupervisorConfig};

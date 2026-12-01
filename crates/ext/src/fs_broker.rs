@@ -1,0 +1,1018 @@
+//! Confined filesystem broker for general extensions.
+//!
+//! Every operation operates ONLY on a [`HandleId`] previously granted by the user
+//! in [`GrantStore`] — never on arbitrary paths. Every relative path is validated
+//! component-by-component to prevent `..` traversal, absolute paths, NUL bytes,
+//! Windows reserved names, and symlink escapes (including `O_NOFOLLOW` on Unix).
+//!
+//! Destructive or mutating operations (`move_dir`, `trash_path`, and overwriting
+//! an existing file in `write_text`) additionally require an active, host-minted
+//! [`UserGesture`] token via [`GestureGuard`], so background events, timers, and
+//! URI handlers can never move, trash, or overwrite user files.
+
+use std::collections::HashMap;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant, UNIX_EPOCH};
+
+use heronite_package::id::is_windows_reserved;
+use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::manifest::{FileAccess, PickKind};
+use crate::permissions::{FileGrant, GrantStore, HandleId};
+use crate::ExtError;
+
+/// Maximum bytes read by `read_text` / `read_json` (4 MiB).
+pub const MAX_READ_BYTES: usize = 4 * 1024 * 1024;
+/// Maximum bytes written by `write_text` (16 MiB).
+pub const MAX_WRITE_BYTES: usize = 16 * 1024 * 1024;
+/// Maximum traversal depth for `list`.
+pub const MAX_LIST_DEPTH: usize = 6;
+/// Maximum entries returned by `list`.
+pub const MAX_LIST_ENTRIES: usize = 5000;
+/// Maximum traversal depth for `find_programs`.
+pub const MAX_PROGRAM_DEPTH: usize = 4;
+/// Default lifetime of a minted user gesture token.
+pub const DEFAULT_GESTURE_TTL: Duration = Duration::from_secs(120);
+
+// ---------------------------------------------------------------------------
+// GestureGuard & UserGesture.
+
+/// A host-minted token proving an action was initiated by an explicit user gesture
+/// (clicking a menu item, button, or command — never a background event, timer, or URI).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct UserGesture {
+    id: u64,
+    ext_id: String,
+    expires_at: Instant,
+}
+
+impl UserGesture {
+    pub fn ext_id(&self) -> &str {
+        &self.ext_id
+    }
+
+    pub fn is_valid_for(&self, ext_id: &str) -> bool {
+        self.ext_id == ext_id && Instant::now() <= self.expires_at
+    }
+}
+
+/// Tracks active user-gesture tokens per extension across host invocations.
+#[derive(Debug, Default)]
+pub struct GestureGuard {
+    next_id: AtomicU64,
+    active: Mutex<HashMap<String, UserGesture>>,
+}
+
+impl GestureGuard {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Mints and activates a user-gesture token for `ext_id`.
+    pub fn mint(&self, ext_id: &str, ttl: Duration) -> UserGesture {
+        let id = self.next_id.fetch_add(1, Ordering::SeqCst) + 1;
+        let token = UserGesture { id, ext_id: ext_id.to_owned(), expires_at: Instant::now() + ttl };
+        self.active.lock().insert(ext_id.to_owned(), token.clone());
+        token
+    }
+
+    /// Returns the currently active, unexpired gesture token for `ext_id`, if any.
+    pub fn current(&self, ext_id: &str) -> Option<UserGesture> {
+        let mut active = self.active.lock();
+        match active.get(ext_id) {
+            Some(tok) if tok.is_valid_for(ext_id) => Some(tok.clone()),
+            Some(_) => {
+                active.remove(ext_id);
+                None
+            }
+            None => None,
+        }
+    }
+
+    /// Revokes the active gesture token for `ext_id` (e.g., when a command finishes).
+    pub fn clear(&self, ext_id: &str) {
+        self.active.lock().remove(ext_id);
+    }
+
+    /// Verifies that `gesture` is present and valid for `ext_id`.
+    pub fn require<'a>(&self, ext_id: &str, gesture: Option<&'a UserGesture>, op: &str) -> Result<&'a UserGesture, ExtError> {
+        match gesture {
+            Some(g) if g.is_valid_for(ext_id) => Ok(g),
+            _ => Err(ExtError::Permission(format!("{op} requires an active user gesture"))),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Data types returned by filesystem operations.
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListOptions {
+    #[serde(default)]
+    pub glob: Option<String>,
+    #[serde(default = "default_list_depth")]
+    pub depth: usize,
+    #[serde(default = "default_list_max")]
+    pub max: usize,
+}
+
+fn default_list_depth() -> usize {
+    1
+}
+
+fn default_list_max() -> usize {
+    500
+}
+
+impl Default for ListOptions {
+    fn default() -> Self {
+        Self { glob: None, depth: 1, max: 500 }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FsEntryKind {
+    File,
+    Dir,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FsEntry {
+    /// Forward-slash relative path inside the handle root.
+    pub rel: String,
+    pub name: String,
+    pub kind: FsEntryKind,
+    pub size: u64,
+    pub modified_at: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FsStat {
+    pub rel: String,
+    pub kind: FsEntryKind,
+    pub size: u64,
+    pub modified_at: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProgramCandidate {
+    /// Relative path inside the handle root (forward slashes).
+    pub rel: String,
+    pub name: String,
+    pub size: u64,
+    pub depth: usize,
+}
+
+// ---------------------------------------------------------------------------
+// ConfinedFsBroker.
+
+/// Confined filesystem broker bound to one extension's [`GrantStore`].
+pub struct ConfinedFsBroker {
+    ext_id: String,
+    grants: Arc<GrantStore>,
+}
+
+impl ConfinedFsBroker {
+    pub fn new(ext_id: impl Into<String>, grants: Arc<GrantStore>) -> Self {
+        Self { ext_id: ext_id.into(), grants }
+    }
+
+    /// Resolves `handle` and verifies it exists in [`GrantStore`].
+    fn resolve_grant(&self, handle: &HandleId) -> Result<FileGrant, ExtError> {
+        self.grants.handle(handle).ok_or_else(|| ExtError::Permission(format!("unknown or revoked file handle \"{handle}\"")))
+    }
+
+    /// Resolves `(handle, rel)` to a confined absolute path inside `handle`'s root.
+    /// Rejects traversal, absolute paths, NUL bytes, Windows reserved names, and
+    /// any symlink along the path (or escaping outside the canonicalized root).
+    pub fn resolve_confined_path(&self, handle: &HandleId, rel: &str, must_exist: bool) -> Result<(FileGrant, PathBuf), ExtError> {
+        let grant = self.resolve_grant(handle)?;
+        let components = parse_relative_components(rel)?;
+        if grant.kind == PickKind::File && !components.is_empty() {
+            return Err(ExtError::Permission("cannot traverse inside a single-file handle".into()));
+        }
+        let root_canon = fs::canonicalize(&grant.path).map_err(|e| ExtError::Io(format!("handle root is not accessible: {e}")))?;
+
+        let mut current = root_canon.clone();
+        for (idx, comp) in components.iter().enumerate() {
+            let next = current.join(comp);
+            match fs::symlink_metadata(&next) {
+                Ok(meta) => {
+                    if meta.file_type().is_symlink() {
+                        return Err(ExtError::Permission(format!("symbolic links are refused: \"{comp}\"")));
+                    }
+                    let canon =
+                        fs::canonicalize(&next).map_err(|e| ExtError::Io(format!("cannot resolve path component \"{comp}\": {e}")))?;
+                    if !canon.starts_with(&root_canon) {
+                        return Err(ExtError::Permission("path escapes granted folder".into()));
+                    }
+                    current = canon;
+                }
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                    if must_exist {
+                        return Err(ExtError::Io(format!("not found: {}", components.join("/"))));
+                    }
+                    // Remaining components do not exist yet; append them safely (already validated).
+                    current = next;
+                    for tail in &components[idx + 1..] {
+                        current = current.join(tail);
+                    }
+                    return Ok((grant, current));
+                }
+                Err(e) => return Err(ExtError::Io(e.to_string())),
+            }
+        }
+
+        if !current.starts_with(&root_canon) {
+            return Err(ExtError::Permission("path escapes granted folder".into()));
+        }
+        Ok((grant, current))
+    }
+
+    /// Lists entries under `(handle, rel)` up to `opts.depth` (capped at [`MAX_LIST_DEPTH`])
+    /// and `opts.max` (capped at [`MAX_LIST_ENTRIES`]), skipping symlinks.
+    pub fn list(&self, handle: &HandleId, rel: &str, opts: ListOptions) -> Result<Vec<FsEntry>, ExtError> {
+        let (grant, target) = self.resolve_confined_path(handle, rel, true)?;
+        if grant.kind != PickKind::Folder || !target.is_dir() {
+            return Err(ExtError::Permission("list requires a folder".into()));
+        }
+        let root_canon = fs::canonicalize(&grant.path)?;
+        let max_depth = opts.depth.clamp(1, MAX_LIST_DEPTH);
+        let max_entries = opts.max.clamp(1, MAX_LIST_ENTRIES);
+        let matcher = opts.glob.as_deref().map(compile_glob).transpose()?;
+
+        let mut out = Vec::new();
+        walk_dir(&root_canon, &target, 1, max_depth, max_entries, matcher.as_ref(), &mut out)?;
+        out.sort_by(|a, b| a.rel.cmp(&b.rel));
+        Ok(out)
+    }
+
+    /// Returns metadata for `(handle, rel)`.
+    pub fn stat(&self, handle: &HandleId, rel: &str) -> Result<FsStat, ExtError> {
+        let (_grant, target) = self.resolve_confined_path(handle, rel, true)?;
+        let meta = fs::symlink_metadata(&target)?;
+        if meta.file_type().is_symlink() {
+            return Err(ExtError::Permission("symbolic links are refused".into()));
+        }
+        let kind = if meta.is_dir() { FsEntryKind::Dir } else { FsEntryKind::File };
+        Ok(FsStat {
+            rel: normalize_rel_display(rel),
+            kind,
+            size: if kind == FsEntryKind::File { meta.len() } else { 0 },
+            modified_at: modified_unix(&meta),
+        })
+    }
+
+    /// Reads UTF-8 text from `(handle, rel)`, capped at [`MAX_READ_BYTES`] (4 MiB).
+    pub fn read_text(&self, handle: &HandleId, rel: &str) -> Result<String, ExtError> {
+        let (_grant, target) = self.resolve_confined_path(handle, rel, true)?;
+        let meta = fs::symlink_metadata(&target)?;
+        if meta.file_type().is_symlink() {
+            return Err(ExtError::Permission("symbolic links are refused".into()));
+        }
+        if !meta.is_file() {
+            return Err(ExtError::Io("target is not a regular file".into()));
+        }
+        if meta.len() as usize > MAX_READ_BYTES {
+            return Err(ExtError::Quota(format!("file exceeds {MAX_READ_BYTES} byte read limit")));
+        }
+        let file = open_readonly_nofollow(&target)?;
+        let mut buf = Vec::new();
+        file.take(MAX_READ_BYTES as u64 + 1).read_to_end(&mut buf)?;
+        if buf.len() > MAX_READ_BYTES {
+            return Err(ExtError::Quota(format!("file exceeds {MAX_READ_BYTES} byte read limit")));
+        }
+        String::from_utf8(buf).map_err(|_| ExtError::Io("file is not valid UTF-8".into()))
+    }
+
+    /// Reads and parses JSON from `(handle, rel)`, capped at [`MAX_READ_BYTES`].
+    pub fn read_json(&self, handle: &HandleId, rel: &str) -> Result<Value, ExtError> {
+        let text = self.read_text(handle, rel)?;
+        serde_json::from_str(&text).map_err(|e| ExtError::Io(format!("invalid JSON: {e}")))
+    }
+
+    /// Writes UTF-8 text to `(handle, rel)`.
+    ///
+    /// Requires `FileAccess::ReadWrite` and caps content at [`MAX_WRITE_BYTES`] (16 MiB).
+    /// Create-only by default; overwriting an existing file requires `overwrite == true`
+    /// AND an active [`UserGesture`] token.
+    pub fn write_text(
+        &self,
+        handle: &HandleId,
+        rel: &str,
+        content: &str,
+        overwrite: bool,
+        gesture: Option<&UserGesture>,
+    ) -> Result<usize, ExtError> {
+        if content.len() > MAX_WRITE_BYTES {
+            return Err(ExtError::Quota(format!("write exceeds {MAX_WRITE_BYTES} byte limit")));
+        }
+        let (grant, target) = self.resolve_confined_path(handle, rel, false)?;
+        if grant.access != FileAccess::ReadWrite {
+            return Err(ExtError::Permission("write_text requires read-write access on this handle".into()));
+        }
+        if target.exists() || fs::symlink_metadata(&target).is_ok() {
+            let meta = fs::symlink_metadata(&target)?;
+            if meta.file_type().is_symlink() {
+                return Err(ExtError::Permission("refusing to write through a symbolic link".into()));
+            }
+            if !overwrite {
+                return Err(ExtError::Permission("file already exists (overwrite not confirmed)".into()));
+            }
+            require_gesture(&self.ext_id, gesture, "overwriting an existing file")?;
+        }
+        if let Some(parent) = target.parent() {
+            if !parent.is_dir() {
+                return Err(ExtError::Io("parent folder does not exist".into()));
+            }
+        }
+        let mut opts = OpenOptions::new();
+        opts.write(true);
+        if overwrite {
+            opts.create(true).truncate(true);
+        } else {
+            opts.create_new(true);
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.custom_flags(libc_o_nofollow());
+        }
+        let mut file = opts.open(&target)?;
+        file.write_all(content.as_bytes())?;
+        file.flush()?;
+        Ok(content.len())
+    }
+
+    /// Creates a directory (and any missing confined parent segments) inside a `ReadWrite` handle.
+    pub fn mkdir(&self, handle: &HandleId, rel: &str) -> Result<(), ExtError> {
+        let (grant, target) = self.resolve_confined_path(handle, rel, false)?;
+        if grant.kind != PickKind::Folder {
+            return Err(ExtError::Permission("mkdir requires a folder handle".into()));
+        }
+        if grant.access != FileAccess::ReadWrite {
+            return Err(ExtError::Permission("mkdir requires read-write access on this handle".into()));
+        }
+        if let Ok(meta) = fs::symlink_metadata(&target) {
+            if meta.file_type().is_symlink() {
+                return Err(ExtError::Permission("symbolic links are refused".into()));
+            }
+            if meta.is_dir() {
+                return Ok(());
+            }
+            return Err(ExtError::Io("a file already exists at that path".into()));
+        }
+        fs::create_dir_all(&target)?;
+        Ok(())
+    }
+
+    /// Scans a granted folder (up to `depth <= 4`) for candidate game executables
+    /// (`.exe` on all platforms, plus executable Linux ELF binaries), filtering out
+    /// common installers, uninstallers, crash handlers, and redistributables.
+    pub fn find_programs(&self, handle: &HandleId, rel: &str, depth: usize) -> Result<Vec<ProgramCandidate>, ExtError> {
+        let (grant, target) = self.resolve_confined_path(handle, rel, true)?;
+        if grant.kind != PickKind::Folder || !target.is_dir() {
+            return Err(ExtError::Permission("find_programs requires a folder".into()));
+        }
+        let root_canon = fs::canonicalize(&grant.path)?;
+        let max_depth = depth.clamp(1, MAX_PROGRAM_DEPTH);
+        let mut out = Vec::new();
+        walk_programs(&root_canon, &target, 1, max_depth, &mut out)?;
+        out.sort_by(|a, b| a.depth.cmp(&b.depth).then_with(|| b.size.cmp(&a.size)).then_with(|| a.rel.cmp(&b.rel)));
+        Ok(out)
+    }
+
+    /// Moves a directory from `(src_handle, src_rel)` into `(dest_handle, dest_name)`.
+    ///
+    /// Requires `ReadWrite` on `dest_handle`, `ReadWrite` or `ReadTrash` on `src_handle`,
+    /// and an active [`UserGesture`] token. Uses atomic `fs::rename` on the same device
+    /// and falls back to a journaled copy-verify-remove across devices.
+    pub fn move_dir(
+        &self,
+        src_handle: &HandleId,
+        src_rel: &str,
+        dest_handle: &HandleId,
+        dest_name: &str,
+        gesture: Option<&UserGesture>,
+    ) -> Result<String, ExtError> {
+        require_gesture(&self.ext_id, gesture, "move_dir")?;
+        let (src_grant, src_path) = self.resolve_confined_path(src_handle, src_rel, true)?;
+        if src_grant.kind != PickKind::Folder || !src_path.is_dir() {
+            return Err(ExtError::Permission("move_dir source must be a directory inside a folder handle".into()));
+        }
+        if src_grant.access == FileAccess::Read {
+            return Err(ExtError::Permission("move_dir requires read-write or read+trash access on the source handle".into()));
+        }
+        // Refuse moving the granted root folder itself.
+        let src_root = fs::canonicalize(&src_grant.path)?;
+        if src_path == src_root {
+            return Err(ExtError::Permission("cannot move the granted root folder itself".into()));
+        }
+
+        let dest_parts = parse_relative_components(dest_name)?;
+        if dest_parts.is_empty() {
+            return Err(ExtError::Permission("destination name must not be empty".into()));
+        }
+        let (dest_grant, dest_path) = self.resolve_confined_path(dest_handle, dest_name, false)?;
+        if dest_grant.kind != PickKind::Folder {
+            return Err(ExtError::Permission("move_dir destination must be a folder handle".into()));
+        }
+        if dest_grant.access != FileAccess::ReadWrite {
+            return Err(ExtError::Permission("move_dir requires read-write access on the destination handle".into()));
+        }
+        if dest_path.exists() || fs::symlink_metadata(&dest_path).is_ok() {
+            return Err(ExtError::Permission("destination already exists".into()));
+        }
+        if dest_path.starts_with(&src_path) {
+            return Err(ExtError::Permission("cannot move a directory inside itself".into()));
+        }
+        if let Some(parent) = dest_path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+
+        // Fast path: atomic rename on the same filesystem.
+        match fs::rename(&src_path, &dest_path) {
+            Ok(()) => return Ok(dest_parts.join("/")),
+            Err(e) if is_cross_device(&e) => {}
+            Err(e) => return Err(ExtError::Io(format!("move failed: {e}"))),
+        }
+
+        // Cross-device fallback: journaled copy -> verify -> remove source.
+        cross_device_move_dir(&src_path, &dest_path)?;
+        Ok(dest_parts.join("/"))
+    }
+
+    /// Sends `(handle, rel)` to the system trash via [`trash::delete`] — NEVER
+    /// permanently deletes files. Requires `ReadTrash` or `ReadWrite` and an active
+    /// [`UserGesture`] token.
+    pub fn trash_path(&self, handle: &HandleId, rel: &str, gesture: Option<&UserGesture>) -> Result<(), ExtError> {
+        require_gesture(&self.ext_id, gesture, "trash_path")?;
+        let (grant, target) = self.resolve_confined_path(handle, rel, true)?;
+        if !matches!(grant.access, FileAccess::ReadTrash | FileAccess::ReadWrite) {
+            return Err(ExtError::Permission("trash_path requires read+trash or read-write access".into()));
+        }
+        if grant.kind == PickKind::Folder {
+            let root_canon = fs::canonicalize(&grant.path)?;
+            if target == root_canon {
+                return Err(ExtError::Permission("cannot trash the granted root folder itself".into()));
+            }
+        }
+        trash::delete(&target).map_err(|e| ExtError::Io(format!("could not move item to trash: {e}")))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Path confinement, globbing, program filtering, and cross-device move helpers.
+
+fn require_gesture<'a>(ext_id: &str, gesture: Option<&'a UserGesture>, op: &str) -> Result<&'a UserGesture, ExtError> {
+    match gesture {
+        Some(g) if g.is_valid_for(ext_id) => Ok(g),
+        _ => Err(ExtError::Permission(format!("{op} requires an active user gesture"))),
+    }
+}
+
+/// Parses and validates a relative path inside a granted handle.
+/// Empty string `""` or `"."` refers to the handle root itself.
+pub fn parse_relative_components(rel: &str) -> Result<Vec<String>, ExtError> {
+    if rel.contains('\0') {
+        return Err(ExtError::Permission("path contains NUL byte".into()));
+    }
+    if rel.starts_with('/') || rel.starts_with('\\') {
+        return Err(ExtError::Permission("absolute paths are not allowed".into()));
+    }
+    // Reject Windows drive prefixes like `C:...` or UNC paths.
+    let bytes = rel.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return Err(ExtError::Permission("drive-qualified paths are not allowed".into()));
+    }
+    if rel.contains('\\') {
+        return Err(ExtError::Permission("backslashes are not allowed in relative paths; use '/'".into()));
+    }
+    let trimmed = rel.trim();
+    if trimmed.is_empty() || trimmed == "." {
+        return Ok(Vec::new());
+    }
+    let mut parts = Vec::new();
+    for seg in trimmed.split('/') {
+        if seg.is_empty() || seg == "." {
+            continue;
+        }
+        if seg == ".." {
+            return Err(ExtError::Permission("parent traversal ('..') is not allowed".into()));
+        }
+        if is_windows_reserved(seg) {
+            return Err(ExtError::Permission(format!("reserved or invalid path segment \"{}\"", crate::manifest::shown(seg))));
+        }
+        parts.push(seg.to_owned());
+    }
+    Ok(parts)
+}
+
+fn normalize_rel_display(rel: &str) -> String {
+    parse_relative_components(rel).map(|p| p.join("/")).unwrap_or_default()
+}
+
+fn modified_unix(meta: &fs::Metadata) -> Option<u64> {
+    meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs())
+}
+
+fn compile_glob(pattern: &str) -> Result<regex::Regex, ExtError> {
+    if pattern.len() > 200 {
+        return Err(ExtError::Permission("glob pattern is too long".into()));
+    }
+    let mut re = String::from("^");
+    let chars: Vec<char> = pattern.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        match chars[i] {
+            '*' if i + 1 < chars.len() && chars[i + 1] == '*' => {
+                re.push_str(".*");
+                i += 2;
+            }
+            '*' => {
+                re.push_str("[^/]*");
+                i += 1;
+            }
+            '?' => {
+                re.push_str("[^/]");
+                i += 1;
+            }
+            c => {
+                re.push_str(&regex::escape(&c.to_string()));
+                i += 1;
+            }
+        }
+    }
+    re.push('$');
+    regex::RegexBuilder::new(&re)
+        .case_insensitive(true)
+        .size_limit(1 << 20)
+        .build()
+        .map_err(|e| ExtError::Permission(format!("invalid glob: {e}")))
+}
+
+fn rel_from_root(root_canon: &Path, path: &Path) -> Option<String> {
+    let rel = path.strip_prefix(root_canon).ok()?;
+    let mut parts = Vec::new();
+    for c in rel.components() {
+        parts.push(c.as_os_str().to_str()?.to_owned());
+    }
+    Some(parts.join("/"))
+}
+
+fn walk_dir(
+    root_canon: &Path,
+    dir: &Path,
+    depth: usize,
+    max_depth: usize,
+    max_entries: usize,
+    glob: Option<&regex::Regex>,
+    out: &mut Vec<FsEntry>,
+) -> Result<(), ExtError> {
+    if out.len() >= max_entries {
+        return Ok(());
+    }
+    let rd = fs::read_dir(dir)?;
+    for entry in rd {
+        if out.len() >= max_entries {
+            break;
+        }
+        let Ok(entry) = entry else { continue };
+        let path = entry.path();
+        let Ok(meta) = fs::symlink_metadata(&path) else { continue };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        let Ok(canon) = fs::canonicalize(&path) else { continue };
+        if !canon.starts_with(root_canon) {
+            continue;
+        }
+        let Some(rel) = rel_from_root(root_canon, &canon) else { continue };
+        let Some(name) = canon.file_name().and_then(|n| n.to_str()).map(str::to_owned) else { continue };
+        let kind = if meta.is_dir() { FsEntryKind::Dir } else { FsEntryKind::File };
+        let matches = glob.is_none_or(|re| re.is_match(&rel) || re.is_match(&name));
+        if matches {
+            out.push(FsEntry {
+                rel,
+                name,
+                kind,
+                size: if kind == FsEntryKind::File { meta.len() } else { 0 },
+                modified_at: modified_unix(&meta),
+            });
+        }
+        if kind == FsEntryKind::Dir && depth < max_depth && out.len() < max_entries {
+            let _ = walk_dir(root_canon, &canon, depth + 1, max_depth, max_entries, glob, out);
+        }
+    }
+    Ok(())
+}
+
+/// Returns `true` if `file_name` looks like a common installer, uninstaller,
+/// redistributable, or crash handler rather than a game executable.
+pub fn is_excluded_program_name(file_name: &str) -> bool {
+    let lower = file_name.to_ascii_lowercase();
+    let stem = lower.strip_suffix(".exe").or_else(|| lower.strip_suffix(".bin")).unwrap_or(&lower);
+    const PREFIXES: &[&str] = &[
+        "unins",
+        "uninstall",
+        "vcredist",
+        "vc_redist",
+        "dxsetup",
+        "dxwebsetup",
+        "redist",
+        "crashhandler",
+        "unitycrashhandler",
+        "crashreport",
+        "ue4prereq",
+        "ueprereq",
+        "dotnetfx",
+        "ndp4",
+        "physx",
+        "oalinst",
+        "directx",
+    ];
+    if PREFIXES.iter().any(|p| stem.starts_with(p)) {
+        return true;
+    }
+    const CONTAINS: &[&str] = &["vcredist", "vc_redist", "crashhandler", "crashreporter", "prereqsetup", "uninstaller"];
+    CONTAINS.iter().any(|sub| stem.contains(sub))
+}
+
+fn is_program_binary(path: &Path, name: &str, meta: &fs::Metadata) -> bool {
+    if is_excluded_program_name(name) {
+        return false;
+    }
+    let lower = name.to_ascii_lowercase();
+    if lower.ends_with(".exe") {
+        return true;
+    }
+    // Skip obvious non-binary extensions even if executable bit is set (e.g. on FAT/NTFS mounts).
+    if let Some(ext) = Path::new(&lower).extension().and_then(|e| e.to_str()) {
+        if matches!(
+            ext,
+            "dll"
+                | "so"
+                | "dylib"
+                | "txt"
+                | "md"
+                | "json"
+                | "toml"
+                | "ini"
+                | "cfg"
+                | "xml"
+                | "html"
+                | "js"
+                | "css"
+                | "png"
+                | "jpg"
+                | "jpeg"
+                | "webp"
+                | "svg"
+                | "ogg"
+                | "mp3"
+                | "wav"
+                | "pak"
+                | "zip"
+                | "7z"
+                | "rar"
+                | "dat"
+                | "log"
+                | "bat"
+                | "cmd"
+                | "ps1"
+                | "pdf"
+        ) {
+            return false;
+        }
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let is_exec = (meta.permissions().mode() & 0o111) != 0;
+        if !is_exec {
+            return false;
+        }
+        // Check ELF magic or `#!` script header so data files on chmod-777 mounts aren't false positives.
+        if let Ok(mut f) = open_readonly_nofollow(path) {
+            let mut magic = [0u8; 4];
+            if f.read_exact(&mut magic).is_ok() {
+                return magic == [0x7f, b'E', b'L', b'F'] || (magic[0] == b'#' && magic[1] == b'!');
+            }
+        }
+        false
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (path, meta);
+        false
+    }
+}
+
+fn walk_programs(root_canon: &Path, dir: &Path, depth: usize, max_depth: usize, out: &mut Vec<ProgramCandidate>) -> Result<(), ExtError> {
+    if out.len() >= 256 {
+        return Ok(());
+    }
+    let rd = fs::read_dir(dir)?;
+    for entry in rd {
+        if out.len() >= 256 {
+            break;
+        }
+        let Ok(entry) = entry else { continue };
+        let path = entry.path();
+        let Ok(meta) = fs::symlink_metadata(&path) else { continue };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        let Ok(canon) = fs::canonicalize(&path) else { continue };
+        if !canon.starts_with(root_canon) {
+            continue;
+        }
+        let Some(name) = canon.file_name().and_then(|n| n.to_str()).map(str::to_owned) else { continue };
+        if meta.is_dir() {
+            let lower = name.to_ascii_lowercase();
+            // Skip known redistributable directories.
+            if matches!(lower.as_str(), "_commonredist" | "redist" | "directx" | "vcredist") {
+                continue;
+            }
+            if depth < max_depth {
+                let _ = walk_programs(root_canon, &canon, depth + 1, max_depth, out);
+            }
+        } else if meta.is_file() && is_program_binary(&canon, &name, &meta) {
+            if let Some(rel) = rel_from_root(root_canon, &canon) {
+                out.push(ProgramCandidate { rel, name, size: meta.len(), depth });
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn libc_o_nofollow() -> i32 {
+    // O_NOFOLLOW across Linux (0x20000 on x86_64/aarch64; use target-checked constant).
+    #[cfg(any(target_arch = "aarch64", target_arch = "arm"))]
+    {
+        0o100000
+    }
+    #[cfg(not(any(target_arch = "aarch64", target_arch = "arm")))]
+    {
+        0o400000
+    }
+}
+
+fn open_readonly_nofollow(path: &Path) -> io::Result<fs::File> {
+    let mut opts = OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc_o_nofollow());
+    }
+    opts.open(path)
+}
+
+fn is_cross_device(err: &io::Error) -> bool {
+    #[cfg(unix)]
+    {
+        err.raw_os_error() == Some(18) // EXDEV
+    }
+    #[cfg(windows)]
+    {
+        err.raw_os_error() == Some(17) // ERROR_NOT_SAME_DEVICE
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = err;
+        false
+    }
+}
+
+/// Journaled copy -> verify -> remove fallback when `fs::rename` crosses devices.
+fn cross_device_move_dir(src: &Path, dst: &Path) -> Result<(), ExtError> {
+    let parent = dst.parent().ok_or_else(|| ExtError::Io("destination has no parent".into()))?;
+    let name = dst.file_name().and_then(|n| n.to_str()).unwrap_or("move");
+    let journal = parent.join(format!(".heronite-move-{name}.journal"));
+    let staging = parent.join(format!(".heronite-move-{name}.staging"));
+    if staging.exists() {
+        let _ = fs::remove_dir_all(&staging);
+    }
+    let journal_body = serde_json::json!({
+        "src": src.to_string_lossy(),
+        "dst": dst.to_string_lossy(),
+        "stage": "copying",
+    });
+    fs::write(&journal, journal_body.to_string())?;
+
+    let copy_res = (|| -> Result<(u64, u64), ExtError> {
+        let mut src_files = 0u64;
+        let mut src_bytes = 0u64;
+        copy_dir_no_symlinks(src, &staging, &mut src_files, &mut src_bytes)?;
+        let mut dst_files = 0u64;
+        let mut dst_bytes = 0u64;
+        measure_dir_no_symlinks(&staging, &mut dst_files, &mut dst_bytes)?;
+        if src_files != dst_files || src_bytes != dst_bytes {
+            return Err(ExtError::Io("cross-device move verification mismatch".into()));
+        }
+        Ok((dst_files, dst_bytes))
+    })();
+
+    if let Err(e) = copy_res {
+        let _ = fs::remove_dir_all(&staging);
+        let _ = fs::remove_file(&journal);
+        return Err(e);
+    }
+
+    fs::rename(&staging, dst)?;
+    if let Err(e) = fs::remove_dir_all(src) {
+        let _ = fs::remove_file(&journal);
+        return Err(ExtError::Io(format!("copied to destination, but could not remove source: {e}")));
+    }
+    let _ = fs::remove_file(&journal);
+    Ok(())
+}
+
+fn copy_dir_no_symlinks(src: &Path, dst: &Path, files: &mut u64, bytes: &mut u64) -> Result<(), ExtError> {
+    fs::create_dir_all(dst)?;
+    for entry in fs::read_dir(src)? {
+        let entry = entry?;
+        let path = entry.path();
+        let meta = fs::symlink_metadata(&path)?;
+        if meta.file_type().is_symlink() {
+            return Err(ExtError::Permission("refusing to move directory containing symbolic links".into()));
+        }
+        let target = dst.join(entry.file_name());
+        if meta.is_dir() {
+            copy_dir_no_symlinks(&path, &target, files, bytes)?;
+        } else if meta.is_file() {
+            let copied = fs::copy(&path, &target)?;
+            *files += 1;
+            *bytes += copied;
+        }
+    }
+    Ok(())
+}
+
+fn measure_dir_no_symlinks(dir: &Path, files: &mut u64, bytes: &mut u64) -> Result<(), ExtError> {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        let meta = fs::symlink_metadata(&path)?;
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        if meta.is_dir() {
+            measure_dir_no_symlinks(&path, files, bytes)?;
+        } else if meta.is_file() {
+            *files += 1;
+            *bytes += meta.len();
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fixtures::CUSTOM_IMPORTER;
+    use crate::manifest::parse;
+
+    fn setup() -> (tempfile::TempDir, Arc<GrantStore>, ConfinedFsBroker, HandleId, HandleId) {
+        let dir = tempfile::tempdir().unwrap();
+        let data_dir = dir.path().join("data");
+        let downloads = dir.path().join("Downloads");
+        let storage = dir.path().join("Games");
+        fs::create_dir_all(&downloads).unwrap();
+        fs::create_dir_all(&storage).unwrap();
+
+        let grants = Arc::new(GrantStore::open(&data_dir));
+        let m = parse(CUSTOM_IMPORTER).unwrap();
+        let src_h = grants.grant_handle(&m, "source", &downloads, None, Some("source")).unwrap();
+        let dst_h = grants.grant_handle(&m, "storage", &storage, None, None).unwrap();
+        let broker = ConfinedFsBroker::new(&m.id, grants.clone());
+        (dir, grants, broker, src_h, dst_h)
+    }
+
+    #[test]
+    fn path_confinement_blocks_traversal_absolute_nul_and_windows_reserved() {
+        let (_dir, _grants, broker, src_h, _) = setup();
+        for bad in [
+            "../etc/passwd",
+            "sub/../../escape",
+            "/etc/passwd",
+            "\\windows\\system32",
+            "C:/Windows",
+            "foo\0bar",
+            "CON",
+            "sub/nul.txt",
+            "COM1",
+            "a\\b",
+        ] {
+            assert!(
+                matches!(broker.resolve_confined_path(&src_h, bad, false), Err(ExtError::Permission(_))),
+                "expected refusal for {bad:?}"
+            );
+        }
+        assert!(broker.resolve_confined_path(&HandleId("bogus".into()), "", false).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_escape_is_refused() {
+        let (dir, _grants, broker, src_h, _) = setup();
+        let outside = dir.path().join("secret.txt");
+        fs::write(&outside, "top secret").unwrap();
+        let link = dir.path().join("Downloads/escape.txt");
+        std::os::unix::fs::symlink(&outside, &link).unwrap();
+
+        assert!(matches!(broker.read_text(&src_h, "escape.txt"), Err(ExtError::Permission(_))));
+        assert!(matches!(broker.stat(&src_h, "escape.txt"), Err(ExtError::Permission(_))));
+        let listed = broker.list(&src_h, "", ListOptions::default()).unwrap();
+        assert!(listed.is_empty(), "symlinks must not appear in list");
+    }
+
+    #[test]
+    fn list_read_write_mkdir_and_gesture_enforcement() {
+        let (dir, _grants, broker, src_h, dst_h) = setup();
+        let guard = GestureGuard::new();
+
+        // mkdir & write_text require ReadWrite; src_h is ReadTrash -> refused.
+        assert!(matches!(broker.mkdir(&src_h, "sub"), Err(ExtError::Permission(_))));
+        assert!(matches!(broker.write_text(&src_h, "a.txt", "hi", false, None), Err(ExtError::Permission(_))));
+
+        // dst_h is ReadWrite -> succeeds for new file.
+        broker.mkdir(&dst_h, "game-a/config").unwrap();
+        assert_eq!(broker.write_text(&dst_h, "game-a/config/info.json", "{\"ok\":true}", false, None).unwrap(), 11);
+        assert_eq!(broker.read_json(&dst_h, "game-a/config/info.json").unwrap(), serde_json::json!({"ok": true}));
+
+        // Overwrite without gesture fails; with gesture succeeds.
+        assert!(matches!(broker.write_text(&dst_h, "game-a/config/info.json", "{}", false, None), Err(ExtError::Permission(_))));
+        assert!(matches!(broker.write_text(&dst_h, "game-a/config/info.json", "{}", true, None), Err(ExtError::Permission(_))));
+        let gesture = guard.mint("custom-importer", DEFAULT_GESTURE_TTL);
+        broker.write_text(&dst_h, "game-a/config/info.json", "{\"v\":2}", true, Some(&gesture)).unwrap();
+        assert_eq!(broker.read_text(&dst_h, "game-a/config/info.json").unwrap(), "{\"v\":2}");
+
+        // List with glob and depth.
+        let entries = broker.list(&dst_h, "", ListOptions { glob: Some("*.json".into()), depth: 4, max: 100 }).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].rel, "game-a/config/info.json");
+
+        // move_dir requires gesture, then moves directory cleanly.
+        let src_game = dir.path().join("Downloads/MyGame");
+        fs::create_dir_all(&src_game).unwrap();
+        fs::write(src_game.join("MyGame.exe"), b"MZ").unwrap();
+        assert!(matches!(broker.move_dir(&src_h, "MyGame", &dst_h, "MyGameMoved", None), Err(ExtError::Permission(_))));
+        let moved_rel = broker.move_dir(&src_h, "MyGame", &dst_h, "MyGameMoved", Some(&gesture)).unwrap();
+        assert_eq!(moved_rel, "MyGameMoved");
+        assert!(!src_game.exists());
+        assert!(dir.path().join("Games/MyGameMoved/MyGame.exe").is_file());
+
+        // trash_path without gesture fails.
+        fs::write(dir.path().join("Downloads/leftover.txt"), b"x").unwrap();
+        assert!(matches!(broker.trash_path(&src_h, "leftover.txt", None), Err(ExtError::Permission(_))));
+    }
+
+    #[test]
+    fn find_programs_filters_installers_and_redistributables() {
+        let (dir, _grants, broker, src_h, _) = setup();
+        let game = dir.path().join("Downloads/Hades");
+        fs::create_dir_all(game.join("_CommonRedist")).unwrap();
+        fs::create_dir_all(game.join("bin")).unwrap();
+        fs::write(game.join("Hades.exe"), vec![0u8; 4096]).unwrap();
+        fs::write(game.join("unins000.exe"), vec![0u8; 2048]).unwrap();
+        fs::write(game.join("vcredist_x64.exe"), vec![0u8; 2048]).unwrap();
+        fs::write(game.join("DXSETUP.exe"), vec![0u8; 1024]).unwrap();
+        fs::write(game.join("UnityCrashHandler64.exe"), vec![0u8; 1024]).unwrap();
+        fs::write(game.join("_CommonRedist/helper.exe"), vec![0u8; 1024]).unwrap();
+        fs::write(game.join("readme.txt"), b"hello").unwrap();
+
+        let progs = broker.find_programs(&src_h, "Hades", 4).unwrap();
+        assert_eq!(progs.len(), 1, "got: {progs:?}");
+        assert_eq!(progs[0].name, "Hades.exe");
+        assert_eq!(progs[0].rel, "Hades/Hades.exe");
+    }
+
+    #[test]
+    fn cross_device_move_dir_copies_verifies_and_removes_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("src_game");
+        let dst = dir.path().join("dst_game");
+        fs::create_dir_all(src.join("bin")).unwrap();
+        fs::write(src.join("bin/game.exe"), b"hello-game").unwrap();
+        fs::write(src.join("data.pak"), b"0123456789").unwrap();
+
+        cross_device_move_dir(&src, &dst).unwrap();
+        assert!(!src.exists());
+        assert_eq!(fs::read(dst.join("bin/game.exe")).unwrap(), b"hello-game");
+        assert_eq!(fs::read(dst.join("data.pak")).unwrap(), b"0123456789");
+    }
+}

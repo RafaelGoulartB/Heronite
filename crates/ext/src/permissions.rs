@@ -1,0 +1,781 @@
+//! What an extension may do, as the user sees it and approves it:
+//!
+//! - [`summary`]: each permission (and contribution) of a manifest in plain
+//!   words with its [`RiskLevel`], for the installer and the Permissions
+//!   tab;
+//! - [`permissions_digest`]: the digest a list gives of an entry's
+//!   permissions, so an update asking for more is noticed before download;
+//! - [`PermissionDiff`]: what an update adds or drops, and whether it must
+//!   wait for the user ([`PermissionDiff::needs_approval`]);
+//! - [`granted_modules`]: the `heronite:<module>` imports a manifest's
+//!   permissions open;
+//! - [`GrantStore`]: what the user granted at run time (folders and files
+//!   picked, local origins and their pinned certificates, optional
+//!   permissions, hosts typed into a setting), each revocable.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
+
+use crate::manifest::{enum_text, FileAccess, LibraryReadScope, LibraryWriteScope, Manifest, PickKind, TlsPolicy, DEFAULT_MEMORY};
+use crate::schema::FieldKind;
+use crate::ExtError;
+
+/// How much a permission lets an extension do: what the installer groups
+/// by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RiskLevel {
+    /// Interface contributions, its own storage, light work.
+    Low,
+    /// Public hosts, reading the library, observing launches.
+    Medium,
+    /// The local network, folders and the trash, adding games, signing in,
+    /// running while playing, installation paths.
+    High,
+}
+
+/// Whether an item is something it may do, or only something it adds to
+/// the interface.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ItemKind {
+    Permission,
+    Contribution,
+}
+
+/// One line of the installer and of the Permissions tab.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PermissionItem {
+    /// Stable: what diffs compare and the interface translates by
+    /// (`network.hosts.api.example.org`, `files.pick.source:read+trash`).
+    pub key: String,
+    pub kind: ItemKind,
+    pub level: RiskLevel,
+    /// English, for the log and as the interface's fallback.
+    pub title: String,
+    pub detail: String,
+    /// The author's reason, when the manifest gives one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub purpose: Option<String>,
+    /// Asked only when the user uses the feature.
+    #[serde(default)]
+    pub optional: bool,
+}
+
+fn item(key: impl Into<String>, level: RiskLevel, title: impl Into<String>, detail: impl Into<String>) -> PermissionItem {
+    PermissionItem {
+        key: key.into(),
+        kind: ItemKind::Permission,
+        level,
+        title: title.into(),
+        detail: detail.into(),
+        purpose: None,
+        optional: false,
+    }
+}
+
+fn contribution(key: &str, title: String) -> PermissionItem {
+    PermissionItem {
+        key: key.to_owned(),
+        kind: ItemKind::Contribution,
+        level: RiskLevel::Low,
+        title,
+        detail: String::new(),
+        purpose: None,
+        optional: false,
+    }
+}
+
+fn plural(n: usize, one: &str, many: &str) -> String {
+    if n == 1 {
+        format!("1 {one}")
+    } else {
+        format!("{n} {many}")
+    }
+}
+
+/// Every permission and contribution of `m`, the riskiest first (the
+/// manifest's order within a level).
+pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
+    use RiskLevel::*;
+    let p = &m.permissions;
+    let mut out = Vec::new();
+    for h in &p.network.hosts {
+        let what = if h.subdomains { format!("any address under {}", h.host) } else { h.host.clone() };
+        let detail = if h.http { "the public internet, also over plain http" } else { "the public internet, https only" };
+        out.push(item(format!("network.hosts.{}", h.text()), Medium, format!("Connects to {what}"), format!("{detail}; {}", rate_text(m))));
+    }
+    if p.network.cookies {
+        out.push(item(
+            "network.cookies",
+            Low,
+            "Keeps cookies for the hosts it connects to",
+            "kept sealed by Heronite, never given to its script",
+        ));
+    }
+    if let Some(local) = &p.network.local {
+        let labels: Vec<String> =
+            local.origins_from.iter().map(|k| m.settings.field(k).and_then(|f| f.label.clone()).unwrap_or_else(|| k.clone())).collect();
+        let tls = match local.tls {
+            TlsPolicy::System => "certificates checked by the system",
+            TlsPolicy::PinFirstUse => "a self-signed certificate is shown to you and pinned on first use",
+        };
+        out.push(item(
+            format!("network.local:{}", enum_text(&local.tls)),
+            High,
+            "Connects to addresses on this computer or your local network",
+            format!("only the address you type in {}; {tls}", labels.join(", ")),
+        ));
+    }
+    for pick in &p.files.pick {
+        let what = match pick.kind {
+            PickKind::Folder => "a folder",
+            PickKind::File => "a file",
+        };
+        let title = match pick.access {
+            FileAccess::Read => format!("Reads {what} you choose"),
+            FileAccess::ReadWrite => format!("Reads, changes and moves things in {what} you choose"),
+            FileAccess::ReadTrash => format!("Reads {what} you choose and sends items in it to the trash"),
+        };
+        let mut i =
+            item(format!("files.pick.{}:{}", pick.id, pick.access.text()), High, title, "only what you pick, revocable at any time");
+        i.purpose = Some(pick.purpose.clone());
+        out.push(i);
+    }
+    if p.files.export {
+        out.push(item("files.export", Low, "Saves files where you choose", "you pick each file's place"));
+    }
+    for scope in &p.library.read {
+        let (level, what) = match scope {
+            LibraryReadScope::Games => (Medium, "your library's games (titles, platforms, statuses)"),
+            LibraryReadScope::Playtime => (Medium, "how long you played each game"),
+            LibraryReadScope::Art => (Low, "your games' pictures"),
+            LibraryReadScope::Activity => (High, "when you played (your activity history)"),
+            LibraryReadScope::Notes => (High, "your notes on games"),
+            LibraryReadScope::Paths => (High, "where your games are installed"),
+            LibraryReadScope::Hidden => (High, "the games you hid"),
+        };
+        out.push(item(format!("library.read.{}", enum_text(scope)), level, format!("Reads {what}"), "from Heronite's library"));
+    }
+    for scope in &p.library.write {
+        let what = match scope {
+            LibraryWriteScope::Status => "games' statuses",
+            LibraryWriteScope::Categories => "games' categories",
+            LibraryWriteScope::Metadata => "games' details (titles, descriptions, pictures)",
+            LibraryWriteScope::Favourite => "which games are favourites",
+            LibraryWriteScope::Rating => "games' ratings",
+            LibraryWriteScope::Notes => "your notes on games",
+        };
+        out.push(item(
+            format!("library.write.{}", enum_text(scope)),
+            Medium,
+            format!("Changes {what}"),
+            "never what runs a game; each change can be undone",
+        ));
+    }
+    for scope in &p.library.create {
+        out.push(item(
+            format!("library.create.{}", enum_text(scope)),
+            High,
+            "Adds games to your library",
+            "only programs inside folders you picked, each confirmed by you",
+        ));
+    }
+    if p.library.store {
+        let name = m.library.as_ref().map_or("a store", |l| l.name.as_str());
+        out.push(item("library.store", High, format!("Adds the games of {name} to your library"), "as a store of their own"));
+    }
+    for (on, key, level, title) in [
+        (p.launch.observe, "launch.observe", Medium, "Knows when you start and stop games"),
+        (p.launch.hook, "launch.hook", High, "Runs before a game starts"),
+        (p.launch.veto, "launch.veto", High, "May cancel a game's launch"),
+        (p.launch.control, "launch.control", High, "Starts and stops games"),
+    ] {
+        if on {
+            out.push(item(key, level, title, ""));
+        }
+    }
+    for w in &p.auth.web_login {
+        out.push(item(
+            format!("auth.web_login.{}", w.id),
+            High,
+            format!("Signs you in to {}", w.session_for),
+            "in a window of Heronite; the session's cookies stay with Heronite and go only to that site",
+        ));
+    }
+    if p.auth.secrets {
+        out.push(item("auth.secrets", Medium, "Keeps passwords or keys in your system's keyring", "never in a file or a log"));
+    }
+    if p.auth.oauth {
+        out.push(item("auth.oauth", High, "Signs you in to an account (OAuth)", "in your browser"));
+    }
+    if p.images.render {
+        out.push(item("images.render", Low, "Makes pictures from your games' art", "with Heronite's own image tools"));
+    }
+    if p.images.palette {
+        out.push(item("images.palette", Low, "Reads colours from your games' art", "with Heronite's own image tools"));
+    }
+    if let Some(b) = &p.background {
+        out.push(item("background", Medium, format!("Runs in the background every {}", duration_text(b.every)), "paused while you play"));
+        if b.while_playing {
+            out.push(item("background.while_playing", High, "Also runs while you play", "may use the computer during games"));
+        }
+    }
+    if p.ui.layout {
+        out.push(item("ui.layout", Low, "Changes how the library is laid out", "grid and view options"));
+    }
+    if m.memory > DEFAULT_MEMORY {
+        out.push(item("memory", Low, format!("Uses up to {} MB of memory", m.memory / (1024 * 1024)), "more than the usual 32 MB"));
+    }
+    for f in m.settings.all_fields() {
+        if let FieldKind::Url { grants_host: true } = f.kind {
+            let label = f.label.clone().unwrap_or_else(|| f.key.clone());
+            out.push(item(
+                format!("settings.url.{}", f.key),
+                Medium,
+                format!("May connect to the address you type in \"{label}\""),
+                "after you confirm its host",
+            ));
+        }
+    }
+    let c = &m.contributes;
+    let menu_items = c.sidebar.len() + c.library_add_menu.len() + c.header_actions.len() + c.game_menu.len();
+    if menu_items > 0 {
+        out.push(contribution("contributes.menus", format!("Adds {} to menus", plural(menu_items, "item", "items"))));
+    }
+    if !c.commands.is_empty() {
+        out.push(contribution(
+            "contributes.commands",
+            format!("Adds {} to the command palette", plural(c.commands.len(), "command", "commands")),
+        ));
+    }
+    if !c.nav_pages.is_empty() {
+        out.push(contribution("contributes.nav_pages", format!("Adds {} to the navigation", plural(c.nav_pages.len(), "page", "pages"))));
+    }
+    if !c.widgets.is_empty() || !c.console_shelves.is_empty() || !c.card_badges.is_empty() {
+        let n = c.widgets.len() + c.console_shelves.len() + c.card_badges.len();
+        out.push(contribution("contributes.widgets", format!("Shows {} in game pages and cards", plural(n, "widget", "widgets"))));
+    }
+    if c.uri {
+        out.push(contribution("contributes.uri", "Opens heronite://ext links".to_owned()));
+    }
+    for i in &mut out {
+        i.optional = is_optional(&m.permissions.optional, &i.key);
+    }
+    out.sort_by_key(|i| std::cmp::Reverse(i.level));
+    out
+}
+
+/// Whether item `key` is covered by an `optional` entry (`files.pick.x`
+/// covers `files.pick.x:read`; `network.hosts` covers every host).
+fn is_optional(optional: &[String], key: &str) -> bool {
+    let base = key.split(':').next().unwrap_or(key);
+    optional.iter().any(|o| o == base || (o == "network.hosts" && base.starts_with("network.hosts.")))
+}
+
+fn rate_text(m: &Manifest) -> String {
+    let r = m.permissions.network.rate;
+    format!("at most {}", r.text())
+}
+
+fn duration_text(d: std::time::Duration) -> String {
+    let s = d.as_secs();
+    match s {
+        s if s % 86_400 == 0 => plural((s / 86_400) as usize, "day", "days"),
+        s if s % 3600 == 0 => plural((s / 3600) as usize, "hour", "hours"),
+        s => plural((s / 60) as usize, "minute", "minutes"),
+    }
+}
+
+/// The riskiest level of `m`'s permissions (`Low` with none).
+pub fn risk_level(m: &Manifest) -> RiskLevel {
+    summary(m).iter().filter(|i| i.kind == ItemKind::Permission).map(|i| i.level).max().unwrap_or(RiskLevel::Low)
+}
+
+/// The digest a list writes as an entry's `permissionsDigest`:
+/// `heronite_package::revocation::permissions_digest` of `[permissions]`
+/// as written (`{}` when absent).
+pub fn permissions_digest(m: &Manifest) -> String {
+    heronite_package::revocation::sha256_canonical_json(&m.permissions_json)
+}
+
+/// The `heronite:<module>` names `m` may import: what every extension has
+/// (its own settings, storage, published data, dialogs, log) and what its
+/// permissions open. The host still checks every call.
+pub fn granted_modules(m: &Manifest) -> Vec<String> {
+    let p = &m.permissions;
+    let mut out: Vec<&str> = vec!["settings", "storage", "data", "ui", "log"];
+    let net = &p.network;
+    if !net.hosts.is_empty()
+        || net.local.is_some()
+        || m.settings.all_fields().any(|f| matches!(f.kind, FieldKind::Url { grants_host: true }))
+    {
+        out.push("http");
+    }
+    if !p.files.pick.is_empty() || p.files.export {
+        out.push("files");
+    }
+    if !p.library.read.is_empty() || !p.library.write.is_empty() || !p.library.create.is_empty() {
+        out.push("library");
+    }
+    if p.library.store {
+        out.push("store");
+    }
+    if p.launch != Default::default() {
+        out.push("launch");
+    }
+    if !p.auth.web_login.is_empty() || p.auth.oauth {
+        out.push("auth");
+    }
+    if p.auth.secrets {
+        out.push("secrets");
+    }
+    if p.images.render || p.images.palette {
+        out.push("images");
+    }
+    if p.ui.layout {
+        out.push("layout");
+    }
+    out.into_iter().map(str::to_owned).collect()
+}
+
+/// What an update changes in what an extension may do.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PermissionDiff {
+    /// In the new version only.
+    pub added: Vec<PermissionItem>,
+    /// In the old version only.
+    pub removed: Vec<PermissionItem>,
+    /// The author is someone else: settings and secrets are not carried
+    /// over unless the user says so.
+    pub author_changed: bool,
+}
+
+impl PermissionDiff {
+    /// `old` → `new` of the same extension.
+    pub fn between(old: &Manifest, new: &Manifest) -> Self {
+        let before = summary(old);
+        let after = summary(new);
+        Self {
+            added: after.iter().filter(|a| !before.iter().any(|b| b.key == a.key)).cloned().collect(),
+            removed: before.iter().filter(|b| !after.iter().any(|a| a.key == b.key)).cloned().collect(),
+            author_changed: old.author != new.author,
+        }
+    }
+
+    /// What a later install of `new` adds to what was kept of a removed
+    /// one (its author and hosts, `.kept/<id>.json`).
+    pub fn from_kept(author: &str, hosts: &[String], new: &Manifest) -> Self {
+        let added = summary(new)
+            .into_iter()
+            .filter(|i| i.key.strip_prefix("network.hosts.").is_some_and(|h| !hosts.iter().any(|k| k == h)))
+            .collect();
+        Self { added, removed: Vec::new(), author_changed: author != new.author }
+    }
+
+    /// Whether the update must wait for the user: a new permission (a
+    /// host, a local origin, a folder, a scope...) or another author. An
+    /// update that keeps or drops permissions, or only adds to the
+    /// interface, goes on by itself.
+    pub fn needs_approval(&self) -> bool {
+        self.author_changed || self.added.iter().any(|i| i.kind == ItemKind::Permission)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.added.is_empty() && self.removed.is_empty() && !self.author_changed
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Grants.
+
+/// The file a [`GrantStore`] is kept in, inside the extension's data folder.
+pub const GRANTS_FILE: &str = "grants.json";
+
+/// The id of a picked folder or file: what the script is given, never the
+/// path.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct HandleId(pub String);
+
+impl std::fmt::Display for HandleId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// A folder or file the user picked for one of the manifest's picks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileGrant {
+    /// The `[permissions.files] pick` id.
+    pub pick: String,
+    pub path: PathBuf,
+    pub kind: PickKind,
+    pub access: FileAccess,
+    pub purpose: String,
+    /// The setting it was picked for, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setting: Option<String>,
+    pub granted_at: u64,
+}
+
+/// A local origin the user typed, and the certificate pinned for it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OriginGrant {
+    pub setting: String,
+    /// SHA-256 of the certificate, lowercase hex (`pin-first-use`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_sha256: Option<String>,
+    pub granted_at: u64,
+}
+
+/// A public host the user approved for a `url` setting (`grants_host`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostGrant {
+    pub setting: String,
+    pub granted_at: u64,
+}
+
+/// What `grants.json` holds.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Grants {
+    #[serde(default)]
+    pub handles: BTreeMap<HandleId, FileGrant>,
+    /// By origin (`https://192.168.1.5:47990`).
+    #[serde(default)]
+    pub local_origins: BTreeMap<String, OriginGrant>,
+    /// Optional permissions the user approved (key → when).
+    #[serde(default)]
+    pub optional: BTreeMap<String, u64>,
+    #[serde(default)]
+    pub hosts: BTreeMap<String, HostGrant>,
+}
+
+/// What pinning a certificate found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PinOutcome {
+    /// None was pinned: this one is now.
+    Pinned,
+    /// The pinned one.
+    Same,
+    /// Another one is pinned: nothing changed; the user must approve the
+    /// new one ([`GrantStore::approve_certificate`]).
+    Changed { pinned: String },
+}
+
+/// One revocable grant, for the Permissions tab.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GrantEntry {
+    /// What [`GrantStore::revoke`] takes: `handle:<id>`, `origin:<origin>`,
+    /// `optional:<key>` or `host:<host>`.
+    pub id: String,
+    pub level: RiskLevel,
+    pub title: String,
+    pub detail: String,
+}
+
+fn now_secs() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+/// `text` as an origin (`scheme://host:port`), for `http`/`https` only.
+pub fn origin_of(text: &str) -> Result<String, ExtError> {
+    let url = url::Url::parse(text.trim())
+        .map_err(|_| ExtError::Permission(format!("\"{}\" is not an address", crate::manifest::shown(text))))?;
+    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() || !url.username().is_empty() || url.password().is_some() {
+        return Err(ExtError::Permission(format!("\"{}\" is not an http(s) origin", crate::manifest::shown(text))));
+    }
+    Ok(url.origin().ascii_serialization())
+}
+
+/// The run-time grants of one extension, kept in `<data_dir>/grants.json`
+/// (written atomically, readable only by the user).
+pub struct GrantStore {
+    file: PathBuf,
+    grants: Mutex<Grants>,
+}
+
+impl GrantStore {
+    /// The grants kept in `data_dir` (none yet when there is no file; a file
+    /// that cannot be read grants nothing).
+    pub fn open(data_dir: &Path) -> Self {
+        let file = data_dir.join(GRANTS_FILE);
+        let grants = match std::fs::read_to_string(&file) {
+            Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
+                log::warn!("extensions: {} cannot be read ({e}); no grants kept", file.display());
+                Grants::default()
+            }),
+            Err(_) => Grants::default(),
+        };
+        Self { file, grants: Mutex::new(grants) }
+    }
+
+    /// A copy of every grant.
+    pub fn snapshot(&self) -> Grants {
+        self.grants.lock().clone()
+    }
+
+    fn change<T>(&self, f: impl FnOnce(&mut Grants) -> T) -> Result<T, ExtError> {
+        let mut grants = self.grants.lock();
+        let mut next = grants.clone();
+        let out = f(&mut next);
+        if next != *grants {
+            save(&self.file, &next)?;
+            *grants = next;
+        }
+        Ok(out)
+    }
+
+    /// Grants the folder or file `path` the user picked for pick `pick_id`
+    /// of `m` (with the pick's access, or less), for `setting` if any.
+    pub fn grant_handle(
+        &self,
+        m: &Manifest,
+        pick_id: &str,
+        path: &Path,
+        access: Option<FileAccess>,
+        setting: Option<&str>,
+    ) -> Result<HandleId, ExtError> {
+        let pick = m
+            .permissions
+            .files
+            .pick(pick_id)
+            .ok_or_else(|| ExtError::Permission(format!("the manifest declares no pick \"{}\"", crate::manifest::shown(pick_id))))?;
+        let access = access.unwrap_or(pick.access);
+        if !pick.access.covers(access) {
+            return Err(ExtError::Permission(format!("pick \"{pick_id}\" allows {}, not {}", pick.access.text(), access.text())));
+        }
+        if !path.is_absolute() {
+            return Err(ExtError::Permission(format!("{} is not an absolute path", path.display())));
+        }
+        let granted_at = now_secs();
+        self.change(|g| {
+            // The same pick of the same path (and setting) is one handle.
+            if let Some((id, existing)) =
+                g.handles.iter_mut().find(|(_, h)| h.pick == pick.id && h.path == path && h.setting.as_deref() == setting)
+            {
+                existing.access = access;
+                return id.clone();
+            }
+            let seed = format!("{}\0{}\0{}\0{}", pick.id, path.display(), granted_at, g.handles.len());
+            let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+            let id = HandleId(format!("h{}", &heronite_package::id::sha256_hex(format!("{seed}\0{nanos}").as_bytes())[..16]));
+            g.handles.insert(
+                id.clone(),
+                FileGrant {
+                    pick: pick.id.clone(),
+                    path: path.to_path_buf(),
+                    kind: pick.kind,
+                    access,
+                    purpose: pick.purpose.clone(),
+                    setting: setting.map(str::to_owned),
+                    granted_at,
+                },
+            );
+            id
+        })
+    }
+
+    pub fn handle(&self, id: &HandleId) -> Option<FileGrant> {
+        self.grants.lock().handles.get(id).cloned()
+    }
+
+    /// Approves the local origin of `address` the user typed into `setting`.
+    pub fn grant_local_origin(&self, address: &str, setting: &str) -> Result<String, ExtError> {
+        let origin = origin_of(address)?;
+        let granted_at = now_secs();
+        self.change(|g| {
+            g.local_origins.entry(origin.clone()).and_modify(|o| o.setting = setting.to_owned()).or_insert(OriginGrant {
+                setting: setting.to_owned(),
+                tls_sha256: None,
+                granted_at,
+            });
+        })?;
+        Ok(origin)
+    }
+
+    pub fn local_origin(&self, address: &str) -> Option<OriginGrant> {
+        let origin = origin_of(address).ok()?;
+        self.grants.lock().local_origins.get(&origin).cloned()
+    }
+
+    /// Pins `sha256` (the certificate the origin showed) on first use.
+    pub fn pin_certificate(&self, address: &str, sha256: &str) -> Result<PinOutcome, ExtError> {
+        let origin = origin_of(address)?;
+        let sha = check_fingerprint(sha256)?;
+        self.change(|g| match g.local_origins.get_mut(&origin) {
+            None => Err(ExtError::Permission(format!("{origin} is not an approved local origin"))),
+            Some(o) => match &o.tls_sha256 {
+                None => {
+                    o.tls_sha256 = Some(sha);
+                    Ok(PinOutcome::Pinned)
+                }
+                Some(p) if *p == sha => Ok(PinOutcome::Same),
+                Some(p) => Ok(PinOutcome::Changed { pinned: p.clone() }),
+            },
+        })?
+    }
+
+    /// The user approved another certificate for an origin.
+    pub fn approve_certificate(&self, address: &str, sha256: &str) -> Result<(), ExtError> {
+        let origin = origin_of(address)?;
+        let sha = check_fingerprint(sha256)?;
+        self.change(|g| match g.local_origins.get_mut(&origin) {
+            Some(o) => {
+                o.tls_sha256 = Some(sha);
+                Ok(())
+            }
+            None => Err(ExtError::Permission(format!("{origin} is not an approved local origin"))),
+        })?
+    }
+
+    /// The user approved optional permission `key` of `m`.
+    pub fn approve_optional(&self, m: &Manifest, key: &str) -> Result<(), ExtError> {
+        if !m.permissions.is_optional(key) {
+            return Err(ExtError::Permission(format!("\"{}\" is not an optional permission of the manifest", crate::manifest::shown(key))));
+        }
+        let at = now_secs();
+        self.change(|g| {
+            g.optional.entry(key.to_owned()).or_insert(at);
+        })
+    }
+
+    pub fn is_optional_approved(&self, key: &str) -> bool {
+        self.grants.lock().optional.contains_key(key)
+    }
+
+    /// The user approved the public host of the address typed in `setting`
+    /// (a `url` field with `grants_host`).
+    pub fn grant_host(&self, address: &str, setting: &str) -> Result<String, ExtError> {
+        let url = url::Url::parse(address.trim()).map_err(|_| ExtError::Permission("not an address".into()))?;
+        let host = url.host_str().filter(|_| url.scheme() == "https").map(str::to_ascii_lowercase);
+        let rule = host
+            .as_deref()
+            .map(heronite_package::net::HostRule::parse)
+            .and_then(Result::ok)
+            .ok_or_else(|| ExtError::Permission("only an https address on a named host can be granted".into()))?;
+        let at = now_secs();
+        self.change(|g| {
+            g.hosts.insert(rule.host.clone(), HostGrant { setting: setting.to_owned(), granted_at: at });
+        })?;
+        Ok(rule.host)
+    }
+
+    pub fn is_host_granted(&self, host: &str) -> bool {
+        self.grants.lock().hosts.contains_key(&host.to_ascii_lowercase())
+    }
+
+    /// Every grant, for the Permissions tab.
+    pub fn entries(&self) -> Vec<GrantEntry> {
+        let g = self.grants.lock();
+        let mut out = Vec::new();
+        for (id, h) in &g.handles {
+            let what = match h.kind {
+                PickKind::Folder => "Folder",
+                PickKind::File => "File",
+            };
+            out.push(GrantEntry {
+                id: format!("handle:{id}"),
+                level: RiskLevel::High,
+                title: format!("{what}: {}", h.path.display()),
+                detail: format!("{} — {}", h.access.text(), h.purpose),
+            });
+        }
+        for (origin, o) in &g.local_origins {
+            out.push(GrantEntry {
+                id: format!("origin:{origin}"),
+                level: RiskLevel::High,
+                title: format!("Local address: {origin}"),
+                detail: match &o.tls_sha256 {
+                    Some(sha) => format!("certificate pinned (SHA-256 {}…)", &sha[..16]),
+                    None => "no certificate pinned".into(),
+                },
+            });
+        }
+        for key in g.optional.keys() {
+            out.push(GrantEntry {
+                id: format!("optional:{key}"),
+                level: RiskLevel::Medium,
+                title: format!("Approved: {key}"),
+                detail: String::new(),
+            });
+        }
+        for (host, h) in &g.hosts {
+            out.push(GrantEntry {
+                id: format!("host:{host}"),
+                level: RiskLevel::Medium,
+                title: format!("Connects to {host}"),
+                detail: format!("typed in setting {}", h.setting),
+            });
+        }
+        out
+    }
+
+    /// Revokes one grant ([`GrantEntry::id`]); `false` when there was none.
+    pub fn revoke(&self, grant_id: &str) -> Result<bool, ExtError> {
+        let Some((kind, key)) = grant_id.split_once(':') else { return Ok(false) };
+        self.change(|g| match kind {
+            "handle" => g.handles.remove(&HandleId(key.to_owned())).is_some(),
+            "origin" => g.local_origins.remove(key).is_some(),
+            "optional" => g.optional.remove(key).is_some(),
+            "host" => g.hosts.remove(key).is_some(),
+            _ => false,
+        })
+    }
+
+    /// Revokes everything.
+    pub fn revoke_all(&self) -> Result<(), ExtError> {
+        self.change(|g| *g = Grants::default())
+    }
+
+    /// Drops the grants a new version of the manifest no longer allows
+    /// (picks it no longer declares or allows less of, optional permissions
+    /// it no longer has, local origins when it has no `local` any more).
+    pub fn retain_allowed(&self, m: &Manifest) -> Result<(), ExtError> {
+        self.change(|g| {
+            g.handles.retain(|_, h| m.permissions.files.pick(&h.pick).is_some_and(|p| p.kind == h.kind && p.access.covers(h.access)));
+            g.optional.retain(|k, _| m.permissions.is_optional(k));
+            if m.permissions.network.local.is_none() {
+                g.local_origins.clear();
+            }
+            let url_settings: Vec<&str> = m
+                .settings
+                .all_fields()
+                .filter(|f| matches!(f.kind, FieldKind::Url { grants_host: true }))
+                .map(|f| f.key.as_str())
+                .collect();
+            g.hosts.retain(|_, h| url_settings.contains(&h.setting.as_str()));
+        })
+    }
+}
+
+fn check_fingerprint(sha256: &str) -> Result<String, ExtError> {
+    let sha = sha256.trim().to_ascii_lowercase().replace(':', "");
+    if heronite_package::id::is_sha256(&sha) {
+        Ok(sha)
+    } else {
+        Err(ExtError::Permission("a certificate fingerprint is a SHA-256 in hex".into()))
+    }
+}
+
+fn save(file: &Path, grants: &Grants) -> Result<(), ExtError> {
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let text = serde_json::to_string_pretty(grants).map_err(|e| ExtError::Io(e.to_string()))?;
+    heronite_data::temps::write_atomic(file, text.as_bytes(), Some(0o600))?;
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "permissions_tests.rs"]
+mod tests;

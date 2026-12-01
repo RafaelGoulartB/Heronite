@@ -1,0 +1,22 @@
+[package]
+name = "heronite-ext-host"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The process one general extension runs in: a QuickJS event loop (heronite-ext-runtime) over stdin/stdout, with no network, no files and no GPUI; started and watched by heronite-ext's supervisor"
+
+[[bin]]
+name = "heronite-ext-host"
+path = "src/main.rs"
+
+[dependencies]
+heronite-ext-runtime = { path = "../ext-runtime" }
+
+[dev-dependencies]
+# The supervisor's tests run against this very binary.
+heronite-ext = { path = "../ext" }
+tempfile = "3"
+serde_json.workspace = true
+
+[lints]
+workspace = true
