@@ -351,6 +351,20 @@ impl ExtManager {
         Ok(pkg.manifest)
     }
 
+    /// The file a `video` (or other media) node of registered extension
+    /// `ext_id` names: `ext-asset:<name>` in its package's `assets/`, or
+    /// `handle:<id>` a file the user granted it. `None` for anything else,
+    /// a folder, or a file that is not there.
+    pub fn media_path(&self, ext_id: &str, src: &str) -> Option<PathBuf> {
+        let ctx = self.broker.context(ext_id)?;
+        if let Some(name) = src.strip_prefix("ext-asset:") {
+            return package::asset_path(ctx.package_dir.as_deref()?, name);
+        }
+        let handle = src.strip_prefix("handle:")?;
+        let grant = ctx.grants.handle(&crate::permissions::HandleId(handle.to_owned()))?;
+        (grant.kind == crate::manifest::PickKind::File && grant.path.is_file()).then_some(grant.path)
+    }
+
     /// The manifest of registered extension `id`.
     pub fn manifest(&self, id: &str) -> Option<Manifest> {
         self.manifests.read().get(id).cloned()

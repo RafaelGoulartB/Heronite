@@ -276,6 +276,9 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
     if c.uri {
         out.push(contribution("contributes.uri", "Opens heronite://ext links".to_owned()));
     }
+    if c.moments.iter().any(|m| m.on == crate::manifest::MomentKind::Boot) {
+        out.push(contribution("contributes.moments", "Shows a full-screen intro when Heronite starts".to_owned()));
+    }
     for i in &mut out {
         i.optional = is_optional(&m.permissions.optional, &i.key);
     }

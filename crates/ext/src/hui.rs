@@ -101,11 +101,59 @@ pub enum ChartKind {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum HuiSurface {
-    Dialog { title: String, width: DialogWidth, body: Vec<HuiNode>, footer: Vec<HuiNode> },
-    Wizard { title: String, steps: Vec<WizardStep>, current_step: usize },
-    Page { title: String, body: Vec<HuiNode> },
-    Sheet { title: String, body: Vec<HuiNode> },
-    Widget { body: Vec<HuiNode> },
+    /// Covers the whole window, above everything, on black (an intro, a
+    /// screensaver). The user ends it with any key, click or controller
+    /// button when `dismissible`; `on_dismiss` is then sent as `{ action }`.
+    Overlay {
+        body: Vec<HuiNode>,
+        dismissible: bool,
+        on_dismiss: Option<String>,
+    },
+    Dialog {
+        title: String,
+        width: DialogWidth,
+        body: Vec<HuiNode>,
+        footer: Vec<HuiNode>,
+    },
+    Wizard {
+        title: String,
+        steps: Vec<WizardStep>,
+        current_step: usize,
+    },
+    Page {
+        title: String,
+        body: Vec<HuiNode>,
+    },
+    Sheet {
+        title: String,
+        body: Vec<HuiNode>,
+    },
+    Widget {
+        body: Vec<HuiNode>,
+    },
+}
+
+/// How a video fills its box.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum VideoFit {
+    /// All of it, with bars.
+    #[default]
+    Contain,
+    /// The whole box, cropping what is past it.
+    Cover,
+}
+
+/// Whether `src` is a source a `video` node may name.
+pub fn video_src_ok(src: &str) -> bool {
+    if let Some(name) = src.strip_prefix("ext-asset:") {
+        return heronite_ext_runtime::loader::check_path(name).is_ok()
+            && crate::package::AssetKind::of(name) == Some(crate::package::AssetKind::Video);
+    }
+    if let Some(handle) = src.strip_prefix("handle:") {
+        return (1..=128).contains(&handle.len()) && handle.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b));
+    }
+    false
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -261,6 +309,23 @@ pub enum HuiNode {
         src: String,
         alt: Option<String>,
         size: Size,
+    },
+    /// A video the host plays (ffmpeg), with its sound where the system can.
+    /// `src` is `ext-asset:<name>` (a video of the package's `assets/`) or
+    /// `handle:<id>` (a file the user picked for it). In an `overlay` it fills
+    /// the window; elsewhere it is a 16:9 box of `size`.
+    Video {
+        id: String,
+        src: String,
+        size: Size,
+        autoplay: bool,
+        looped: bool,
+        muted: bool,
+        /// `0.0..=1.0`.
+        volume: f32,
+        fit: VideoFit,
+        /// Sent as `{ action }` when it plays to its end or cannot play.
+        on_end: Option<String>,
     },
     Icon {
         id: String,
@@ -737,6 +802,32 @@ impl<'a> Validator<'a> {
                 }
                 HuiNode::Image { id, src, alt: opt_text(obj, "alt", MAX_TITLE_CHARS, false)?, size: opt_size(obj.get("size"))? }
             }
+            "video" => {
+                let src = req_text(obj, "src", 512, false)?;
+                if !video_src_ok(&src) {
+                    return Err(ExtError::Hui("video src must be ext-asset:<a video in assets/> or handle:<id>".into()));
+                }
+                let volume = obj.get("volume").and_then(Value::as_f64).unwrap_or(1.0);
+                if !(0.0..=1.0).contains(&volume) {
+                    return Err(ExtError::Hui("video volume must be from 0 to 1".into()));
+                }
+                let fit = match obj.get("fit").and_then(Value::as_str) {
+                    None | Some("contain") => VideoFit::Contain,
+                    Some("cover") => VideoFit::Cover,
+                    Some(other) => return Err(ExtError::Hui(format!("video fit \"{}\" is not contain or cover", one_line(other)))),
+                };
+                HuiNode::Video {
+                    id,
+                    src,
+                    size: opt_size(obj.get("size"))?,
+                    autoplay: opt_bool(obj, "autoplay", true),
+                    looped: opt_bool(obj, "loop", false),
+                    muted: opt_bool(obj, "muted", false),
+                    volume: volume as f32,
+                    fit,
+                    on_end: opt_ident(obj, "onEnd")?,
+                }
+            }
             "icon" => {
                 let name = req_icon(obj.get("name"))?;
                 HuiNode::Icon { id, name, tone: opt_tone(obj.get("tone"))?, size: opt_size(obj.get("size"))? }
@@ -1038,7 +1129,7 @@ pub fn parse_hui_surface(ext_id: &str, surface_id: &str, value: Value) -> Result
         .get("kind")
         .or_else(|| obj.get("surface"))
         .and_then(Value::as_str)
-        .ok_or_else(|| ExtError::Hui("HUI surface is missing \"kind\" (dialog, wizard, page, sheet, widget)".into()))?;
+        .ok_or_else(|| ExtError::Hui("HUI surface is missing \"kind\" (dialog, wizard, page, sheet, widget, overlay)".into()))?;
 
     let mut v = Validator::new(ext_id, surface_id);
     match kind {
@@ -1082,6 +1173,11 @@ pub fn parse_hui_surface(ext_id: &str, surface_id: &str, value: Value) -> Result
             Ok(HuiSurface::Sheet { title: req_text(obj, "title", MAX_TITLE_CHARS, false)?, body: v.parse_nodes(obj.get("body"), 1)? })
         }
         "widget" => Ok(HuiSurface::Widget { body: v.parse_nodes(obj.get("body"), 1)? }),
+        "overlay" => Ok(HuiSurface::Overlay {
+            body: v.parse_nodes(obj.get("body"), 1)?,
+            dismissible: opt_bool(obj, "dismissible", true),
+            on_dismiss: opt_ident(obj, "onDismiss")?,
+        }),
         other => Err(ExtError::Hui(format!("unknown HUI surface kind \"{}\"", one_line(other)))),
     }
 }
@@ -1238,6 +1334,39 @@ pub fn parse_hui_frame(ext_id: &str, surface_id: &str, value: Value) -> Result<H
     let surface_val = obj.get("surface").cloned().unwrap_or_else(|| value.clone());
     let surface = parse_hui_surface(ext_id, surface_id, surface_val)?;
     Ok(HuiFrame { version: HUI_VERSION, surface, state, effects })
+}
+
+/// What one `onSurface` answer asks for: a new frame, or only effects
+/// and/or state (`{ effects: [{ type: "close" }] }`), the surface on screen
+/// staying as it is.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HuiUpdate {
+    /// `None`: the answer has no `surface` (nor a bare surface's `kind`).
+    pub surface: Option<HuiSurface>,
+    /// `None`: the answer has no `state` (the one kept stays).
+    pub state: Option<Value>,
+    pub effects: Vec<HuiEffect>,
+}
+
+/// Reads an `onSurface` answer that may leave the surface as it is
+/// ([`HuiUpdate`]); one with a surface is read as [`parse_hui_frame`] does.
+pub fn parse_hui_update(ext_id: &str, surface_id: &str, value: Value) -> Result<HuiUpdate, ExtError> {
+    let obj = value.as_object().ok_or_else(|| ExtError::Hui("HUI frame must be a JSON object".into()))?;
+    if obj.contains_key("surface") || obj.contains_key("kind") {
+        let has_state = obj.contains_key("state");
+        let frame = parse_hui_frame(ext_id, surface_id, value)?;
+        return Ok(HuiUpdate { surface: Some(frame.surface), state: has_state.then_some(frame.state), effects: frame.effects });
+    }
+    let state = obj.get("state").cloned();
+    if let Some(s) = &state {
+        validate_state_size(s)?;
+    }
+    let effects: Vec<HuiEffect> = match obj.get("effects") {
+        Some(v) => serde_json::from_value(v.clone()).map_err(|e| ExtError::Hui(format!("invalid HUI effects: {e}")))?,
+        None => Vec::new(),
+    };
+    validate_effects(&effects)?;
+    Ok(HuiUpdate { surface: None, state, effects })
 }
 
 /// Enforces the [`MAX_HUI_STATE_BYTES`] (256 KiB) cap on a surface's `state` JSON.
@@ -1558,5 +1687,18 @@ mod tests {
             }
             other => panic!("unexpected surface: {other:?}"),
         }
+    }
+
+    #[test]
+    fn an_answer_may_keep_the_surface_and_only_ask_for_effects() {
+        let u = parse_hui_update("x", "s", json!({ "effects": [{ "effect": "close" }] })).unwrap();
+        assert!(u.surface.is_none() && u.state.is_none());
+        assert_eq!(u.effects, vec![HuiEffect::Close]);
+        let u = parse_hui_update("x", "s", json!({ "state": { "n": 1 } })).unwrap();
+        assert_eq!(u.state, Some(json!({ "n": 1 })));
+        let u = parse_hui_update("x", "s", json!({ "surface": { "kind": "overlay", "body": [] } })).unwrap();
+        assert!(matches!(u.surface, Some(HuiSurface::Overlay { dismissible: true, .. })) && u.state.is_none());
+        assert!(parse_hui_update("x", "s", json!({ "effects": [{ "effect": "nope" }] })).is_err());
+        assert!(parse_hui_update("x", "s", json!([1])).is_err());
     }
 }

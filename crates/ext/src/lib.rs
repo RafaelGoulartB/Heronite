@@ -44,6 +44,7 @@ pub mod library_host;
 pub mod lists;
 pub mod manager;
 pub mod manifest;
+pub mod moments;
 pub mod net_broker;
 pub mod ops;
 pub mod package;
@@ -60,7 +61,10 @@ pub use data_store::{ExtCardBadge, ExtDataStore, ExtSnapshot};
 pub use error::ExtError;
 pub use events::{EventBus, EventCause, ExtEvent, Scheduler};
 pub use fs_broker::{ConfinedFsBroker, FsEntry, FsEntryKind, FsStat, GestureGuard, ListOptions, ProgramCandidate, UserGesture};
-pub use hui::{parse_hui_frame, parse_hui_surface, validate_effects, HuiEffect, HuiFrame, HuiNode, HuiSurface, HUI_VERSION};
+pub use hui::{
+    parse_hui_frame, parse_hui_surface, parse_hui_update, validate_effects, HuiEffect, HuiFrame, HuiNode, HuiSurface, HuiUpdate,
+    HUI_VERSION,
+};
 pub use index::{Index, IndexEntry};
 pub use library_host::{
     GameQuery, GameRecord, LibraryChange, LibraryHost, NoopLibraryHost, PermissionRequest, PickRequest, SaveAsRequest, SideloadSpec,

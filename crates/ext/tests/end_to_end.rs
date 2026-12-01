@@ -770,3 +770,165 @@ fn an_optional_background_waits_for_the_users_approval() {
     assert!(r.manager.approve_optional("bg-demo", "launch.control").is_err(), "not a permission of the manifest");
     r.manager.supervisor().shutdown_all();
 }
+
+/// The boot-video example: a boot moment answered with an overlay playing
+/// the built-in intro (console) or the chosen file (desktop), closed when
+/// the video ends. Its manifest and script are the add-on's own.
+#[test]
+fn a_boot_moment_answers_an_overlay_with_its_video() {
+    use heronite_ext::hui::{parse_hui_frame, HuiEffect, HuiNode, HuiSurface};
+    use heronite_ext::manifest::MomentMode;
+    let r = rig();
+    let folder = r.dir.path().join("boot-video");
+    std::fs::create_dir_all(folder.join("assets")).unwrap();
+    std::fs::write(folder.join("extension.toml"), manifest_of("boot-video", BOOT_VIDEO_MANIFEST)).unwrap();
+    std::fs::write(folder.join("main.js"), BOOT_VIDEO_SCRIPT).unwrap();
+    std::fs::write(folder.join("assets/boot-console.mp4"), b"\x00\x00\x00\x18ftypmp42").unwrap();
+    r.manager.register_dev(&folder).unwrap();
+
+    // Due in console mode (on by default), not on the desktop (no file chosen).
+    let root = r.dir.path().join("root");
+    let dev = [folder.clone()];
+    assert_eq!(heronite_ext::moments::boot_moments(&root, &dev, MomentMode::Console).len(), 1);
+    assert!(heronite_ext::moments::boot_moments(&root, &dev, MomentMode::Desktop).is_empty());
+
+    let open = |mode: &str| {
+        let payload = json!({ "surface": "intro", "phase": "open", "props": { "moment": "boot", "mode": mode } });
+        let value = r.manager.invoke("boot-video", "onSurface", payload, InvokeOptions::interactive()).unwrap();
+        parse_hui_frame("boot-video", "intro", value).unwrap()
+    };
+    let frame = open("console");
+    let HuiSurface::Overlay { body, dismissible: true, .. } = &frame.surface else { panic!("{:?}", frame.surface) };
+    let [HuiNode::Video { src, on_end, muted: false, .. }] = &body[..] else { panic!("{body:?}") };
+    assert_eq!(src, "ext-asset:boot-console.mp4");
+    assert_eq!(on_end.as_deref(), Some("ended"));
+    assert_eq!(r.manager.media_path("boot-video", src), Some(std::fs::canonicalize(&folder).unwrap().join("assets/boot-console.mp4")));
+    assert_eq!(r.manager.media_path("boot-video", "ext-asset:missing.mp4"), None);
+    assert_eq!(r.manager.media_path("boot-video", "handle:nope"), None);
+
+    // The desktop has no video chosen: it closes at once (nothing shows).
+    let value = r
+        .manager
+        .invoke(
+            "boot-video",
+            "onSurface",
+            json!({ "surface": "intro", "phase": "open", "props": { "mode": "desktop" } }),
+            InvokeOptions::interactive(),
+        )
+        .unwrap();
+    assert_eq!(value["effects"], json!([{ "effect": "close" }]));
+
+    // The video ended: closed.
+    let ended = json!({ "surface": "intro", "phase": "update", "msg": { "action": "ended" } });
+    let value = r.manager.invoke("boot-video", "onSurface", ended, InvokeOptions::interactive()).unwrap();
+    assert_eq!(value["effects"], json!([{ "effect": "close" }]));
+    let _ = HuiEffect::Close;
+    r.manager.supervisor().shutdown_all();
+}
+
+const BOOT_VIDEO_MANIFEST: &str = r##"
+
+# The videos you choose: read only, and only the file you pick.
+[permissions.files]
+pick = [
+  { id = "console-video", kind = "file", access = "read", purpose = "The video played when Heronite starts in console mode" },
+  { id = "desktop-video", kind = "file", access = "read", purpose = "The video played when Heronite starts on the desktop" },
+]
+
+# When Heronite starts, its window stays black until this extension's
+# "intro" surface shows; then the app appears when the video ends.
+[[contributes.moments]]
+on = "boot"
+surface = "intro"
+modes = ["console"]
+when_setting = "playInConsole"
+
+[[contributes.moments]]
+on = "boot"
+surface = "intro"
+modes = ["desktop"]
+when_setting = "desktopVideo"
+
+[[settings]]
+key = "playInConsole"
+type = "switch"
+label = "Play when Heronite starts in console mode"
+default = true
+
+[[settings]]
+key = "consoleVideo"
+type = "file"
+label = "Console mode video"
+help = "Leave it empty for the built-in intro."
+pick = "console-video"
+filters = ["mp4", "webm", "mkv"]
+
+[[settings]]
+key = "desktopVideo"
+type = "file"
+label = "Desktop video"
+help = "Plays only when you choose one."
+pick = "desktop-video"
+filters = ["mp4", "webm", "mkv"]
+
+[[settings]]
+key = "sound"
+type = "switch"
+label = "Play its sound"
+default = true
+
+[[settings]]
+key = "skippable"
+type = "switch"
+label = "Skip with any key, click or controller button"
+default = true
+"##;
+
+const BOOT_VIDEO_SCRIPT: &str = r##"// Boot Video: answers Heronite's boot moment with a full-window overlay
+// that plays the chosen video (or the built-in intro in console mode),
+// and closes it when the video ends, cannot play, or is skipped.
+
+const BUILT_IN = "ext-asset:boot-console.mp4";
+
+async function setting(ctx, key) {
+  return await ctx.call("settings.get", { key });
+}
+
+// The video for `mode` ("console" or "desktop"): the file chosen in the
+// settings (a handle Heronite granted), else the built-in intro in console
+// mode; null when there is nothing to play.
+async function videoFor(ctx, mode) {
+  if (mode === "console") {
+    if ((await setting(ctx, "playInConsole")) === false) return null;
+    const chosen = await setting(ctx, "consoleVideo");
+    return chosen ? `handle:${chosen}` : BUILT_IN;
+  }
+  const chosen = await setting(ctx, "desktopVideo");
+  return chosen ? `handle:${chosen}` : null;
+}
+
+export async function onSurface({ surface, phase, props, msg }, ctx) {
+  if (surface !== "intro") return { effects: [{ effect: "close" }] };
+
+  if (phase === "open") {
+    const src = await videoFor(ctx, props?.mode === "console" ? "console" : "desktop");
+    if (!src) return { effects: [{ effect: "close" }] };
+    const sound = (await setting(ctx, "sound")) !== false;
+    const skippable = (await setting(ctx, "skippable")) !== false;
+    return {
+      surface: {
+        kind: "overlay",
+        dismissible: skippable,
+        body: [{ type: "video", id: "intro", src, fit: "cover", muted: !sound, onEnd: "ended" }],
+      },
+    };
+  }
+
+  // The video ended or could not play: the app shows.
+  if (msg?.action === "ended") {
+    if (msg.error) await ctx.call("log.info", { message: `intro video: ${msg.error}` });
+    return { effects: [{ effect: "close" }] };
+  }
+  return {};
+}
+"##;

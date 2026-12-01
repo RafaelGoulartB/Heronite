@@ -694,6 +694,50 @@ pub struct CardBadge {
     pub text: Option<String>,
 }
 
+/// When a [`Moment`] happens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MomentKind {
+    /// The app starts: before its first window shows anything else.
+    Boot,
+}
+
+/// Which interface a [`Moment`] is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MomentMode {
+    Desktop,
+    Console,
+}
+
+/// `[[contributes.moments]]`: a time in the app's life when the host opens
+/// one of the extension's surfaces by itself (an `overlay` frame covers the
+/// whole window). At `boot` the window shows nothing but black until the
+/// surface's first frame, so the app never flashes before it; a surface
+/// that answers no frame in time, or closes, lets the app show.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Moment {
+    pub on: MomentKind,
+    /// The surface opened (`onSurface` with `props.moment` and `props.mode`).
+    pub surface: String,
+    /// Only in these interfaces; empty: both.
+    #[serde(default)]
+    pub modes: Vec<MomentMode>,
+    /// Only when this setting has a value (a switch that is on, a text or a
+    /// file that is set), its default counting: the host checks it without
+    /// starting the extension.
+    #[serde(default)]
+    pub when_setting: Option<String>,
+}
+
+impl Moment {
+    /// Whether it is for `mode`.
+    pub fn for_mode(&self, mode: MomentMode) -> bool {
+        self.modes.is_empty() || self.modes.contains(&mode)
+    }
+}
+
 /// `[contributes]`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -719,6 +763,8 @@ pub struct Contributes {
     /// Handles `heronite://ext/<id>/...`.
     #[serde(default)]
     pub uri: bool,
+    #[serde(default)]
+    pub moments: Vec<Moment>,
 }
 
 impl Contributes {
@@ -1128,6 +1174,7 @@ pub fn parse(text: &str) -> Result<Manifest, ExtError> {
         None => SettingsSchema::default(),
     };
     check_cross(&permissions, &settings, &data)?;
+    check_moments(&contributes, &settings)?;
 
     Ok(Manifest {
         api,
@@ -1475,6 +1522,35 @@ fn check_status_binds(settings: &SettingsSchema, data: &[DataKey]) -> Result<(),
 
 /// What ties permissions and settings: every local origin a setting, every
 /// `local-origin` setting covered by `[permissions.network] local`.
+/// The most moments a manifest may declare.
+const MAX_MOMENTS: usize = 4;
+
+/// Each moment names a surface and, with `when_setting`, a setting that has a
+/// value; one moment per time and interface.
+fn check_moments(c: &Contributes, settings: &SettingsSchema) -> Result<(), ExtError> {
+    if c.moments.len() > MAX_MOMENTS {
+        return Err(err(format!("contributes.moments lists more than {MAX_MOMENTS} moments")));
+    }
+    let mut seen = std::collections::HashSet::new();
+    for (i, m) in c.moments.iter().enumerate() {
+        let at = format!("contributes.moments[{i}]");
+        handler_name(&format!("{at}.surface"), &m.surface)?;
+        if let Some(key) = &m.when_setting {
+            match settings.field(key) {
+                Some(f) if f.kind.has_value() && f.kind != schema::FieldKind::Secret => {}
+                _ => return Err(err(format!("{at}.when_setting: \"{}\" is no setting with a value", shown(key)))),
+            }
+        }
+        let modes = if m.modes.is_empty() { vec![MomentMode::Desktop, MomentMode::Console] } else { m.modes.clone() };
+        for mode in modes {
+            if !seen.insert((m.on, mode)) {
+                return Err(err(format!("{at}: another moment is already for {:?} in {:?} mode", m.on, mode).to_lowercase()));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn check_cross(permissions: &Permissions, settings: &SettingsSchema, data: &[DataKey]) -> Result<(), ExtError> {
     check_status_binds(settings, data)?;
     let origins: Vec<&str> =
