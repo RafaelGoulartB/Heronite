@@ -52,6 +52,8 @@ const MAX_PENDING_CALLS: usize = 256;
 const MAX_PENDING_REQUESTS: usize = 64;
 /// Listeners `ctx.on` keeps.
 const MAX_LISTENERS: usize = 64;
+/// The export that hears every event (besides the `ctx.on` listeners).
+pub const EVENT_HANDLER: &str = "onEvent";
 /// Bytes of an operation's name, and of an event's.
 const MAX_NAME: usize = 128;
 /// The engine's stack; the process's main thread has more.
@@ -529,6 +531,11 @@ impl PersistentEngine {
         self.finish(results)
     }
 
+    /// Whether the entry module exports a function `handler`.
+    fn has_export(&self, ctx: &Ctx<'_>, handler: &str) -> bool {
+        self.namespace.clone().restore(ctx).ok().and_then(|ns| ns.get::<_, Option<Function>>(handler).ok().flatten()).is_some()
+    }
+
     fn call_export<'js>(&self, ctx: &Ctx<'js>, handler: &str, args: &serde_json::Value) -> Result<Value<'js>, String> {
         let fail = |e: rquickjs::Error| self.turn_error(ctx, e);
         let namespace = self.namespace.clone().restore(ctx).map_err(fail)?;
@@ -567,6 +574,15 @@ impl PersistentEngine {
                         failed = Some(self.turn_error(&ctx, e));
                         break;
                     }
+                }
+            }
+            // An exported `onEvent({ name, payload }, ctx)` hears every event
+            // too: a process started by the event itself has had no turn
+            // yet to register listeners with `ctx.on`.
+            if failed.is_none() && self.has_export(&ctx, EVENT_HANDLER) {
+                match self.call_export(&ctx, EVENT_HANDLER, &serde_json::json!({ "name": name, "payload": payload })) {
+                    Ok(v) => values.push(Persistent::save(&ctx, v)),
+                    Err(e) => failed = Some(e),
                 }
             }
             match failed {

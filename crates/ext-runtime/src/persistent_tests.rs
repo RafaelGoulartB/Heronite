@@ -167,6 +167,28 @@ fn events_reach_their_listeners() {
 }
 
 #[test]
+fn an_exported_on_event_hears_every_event_without_registering() {
+    // A process started by the event itself: no handler ran before it.
+    let mut engine = engine(
+        &[(
+            "main.js",
+            "let seen = [];\nexport async function onEvent({ name, payload }, ctx) { seen.push(name + ':' + (payload?.key ?? '')); }\nexport function log() { return seen; }",
+        )],
+        &[],
+    );
+    let out = engine.handle(HostToGuest::Event {
+        req_id: 1,
+        name: "game.started".into(),
+        payload: json!({ "key": "steam_1" }),
+        turn_budget_ms: 200,
+    });
+    assert_eq!(result_of(&out, 1), Some(Ok(json!(null))));
+    let out = engine.handle(HostToGuest::Event { req_id: 2, name: "startup".into(), payload: json!(null), turn_budget_ms: 200 });
+    assert_eq!(result_of(&out, 2), Some(Ok(json!(null))));
+    assert_eq!(result_of(&engine.handle(invoke(3, "log", json!(null))), 3), Some(Ok(json!(["game.started:steam_1", "startup:"]))));
+}
+
+#[test]
 fn timers_wait_at_least_their_floor_and_are_capped() {
     let mut engine = engine(
         &[(
