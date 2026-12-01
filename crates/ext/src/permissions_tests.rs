@@ -21,8 +21,8 @@ fn the_summary_groups_by_risk() {
     assert_eq!(pick.level, RiskLevel::High);
     assert!(pick.title.contains("trash"));
     assert_eq!(pick.purpose.as_deref(), Some("Scan downloads and send leftovers to the trash"));
-    assert_eq!(items.iter().find(|i| i.key == "library.read.paths").unwrap().level, RiskLevel::High);
-    assert_eq!(items.iter().find(|i| i.key == "library.read.games").unwrap().level, RiskLevel::Medium);
+    assert_eq!(items.iter().find(|i| i.key == "library.read.paths").unwrap().level, RiskLevel::Medium);
+    assert_eq!(items.iter().find(|i| i.key == "library.read.games").unwrap().level, RiskLevel::Low);
     assert!(items.iter().any(|i| i.key == "library.create.sideload" && i.level == RiskLevel::High));
     let menus = items.iter().find(|i| i.key == "contributes.menus").unwrap();
     assert_eq!((menus.kind, menus.level), (ItemKind::Contribution, RiskLevel::Low));
@@ -38,7 +38,10 @@ fn the_summary_groups_by_risk() {
     assert!(keys(&items).contains(&"memory"));
     assert!(keys(&items).contains(&"settings.url.rssUrl"));
     assert!(keys(&items).contains(&"network.hosts.*.steamstatic.com"));
-    assert!(items.iter().any(|i| i.key == "library.read.activity" && i.level == RiskLevel::High));
+    assert!(items.iter().any(|i| i.key == "library.read.activity" && i.level == RiskLevel::Medium));
+    // Its activity with the internet: as a whole, sensitive, and it says why.
+    assert_eq!(risk_level(&a), RiskLevel::High);
+    assert!(combined_note(&a).is_some());
 
     let apollo = parse(APOLLO_SYNC).unwrap();
     let local = summary(&apollo).into_iter().find(|i| i.key.starts_with("network.local")).unwrap();
@@ -337,4 +340,37 @@ fn optional_permissions_cover_one_host_and_are_listed_and_revoked() {
     assert!(store.revoke("optional:network.cookies").unwrap());
     assert!(!GrantStore::open(dir.path()).is_optional_approved("network.cookies"));
     assert!(GrantStore::open(dir.path()).is_optional_approved("network.hosts.backloggd.com"));
+}
+
+#[test]
+fn ordinary_access_is_not_called_risky() {
+    // A file picked to be read, an intro at boot: nothing to warn about.
+    let m = parse(
+        r#"api = 1
+id = "intro"
+name = "Intro"
+version = "1.0.0"
+author = "Someone"
+main = "main.js"
+[permissions.files]
+pick = [
+  { id = "a", kind = "file", access = "read", purpose = "Console video" },
+  { id = "b", kind = "file", access = "read", purpose = "Desktop video" },
+]
+[[contributes.moments]]
+on = "boot"
+surface = "intro"
+"#,
+    )
+    .unwrap();
+    assert_eq!(risk_level(&m), RiskLevel::Low);
+    assert!(combined_note(&m).is_none());
+    // The two picks read the same: one line, both reasons.
+    let merged = merged(&summary(&m));
+    let files: Vec<&MergedItem> = merged.iter().filter(|i| i.area == Area::Files).collect();
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0].keys.len(), 2);
+    assert_eq!(files[0].purposes, ["Console video", "Desktop video"]);
+    assert_eq!(Area::of("network.hosts.x"), Area::Internet);
+    assert_eq!(Area::of("contributes.moments"), Area::Interface);
 }

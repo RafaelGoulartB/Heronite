@@ -311,10 +311,11 @@ pub fn pack(dir: &Path, out_dir: &Path) -> Result<PathBuf, ExtError> {
 /// object [`crate::index::parse`] accepts.
 pub fn index_entry(pkg: &ExtPackage, package_url: &str, sha256: &str, size: u64) -> Value {
     let m = &pkg.manifest;
-    let items: Vec<Value> = permissions::summary(m)
+    // One line per thing it can access (two picks of a file are one line).
+    let items: Vec<Value> = permissions::merged(&permissions::summary(m))
         .into_iter()
-        .filter(|i| i.kind == ItemKind::Permission)
-        .map(|i| json!({ "level": i.level, "title": i.title }))
+        .filter(|i| i.item.kind == ItemKind::Permission)
+        .map(|i| json!({ "level": i.item.level, "title": i.item.title }))
         .collect();
     let mut entry = json!({
         "id": m.id,

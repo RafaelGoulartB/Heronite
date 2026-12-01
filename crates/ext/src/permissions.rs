@@ -24,18 +24,54 @@ use crate::manifest::{enum_text, FileAccess, LibraryReadScope, LibraryWriteScope
 use crate::schema::FieldKind;
 use crate::ExtError;
 
-/// How much a permission lets an extension do: what the installer groups
-/// by.
+/// How much a permission deserves the user's attention. Most of what an
+/// extension does is ordinary and is only listed (`Low`); what reaches past
+/// Heronite or touches the user's own data is worth knowing (`Medium`); only
+/// what could do real harm in the wrong hands is sensitive (`High`). The
+/// interface shows a badge for `High` alone, so it keeps its meaning.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RiskLevel {
-    /// Interface contributions, its own storage, light work.
+    /// Ordinary: what stays inside Heronite or what the user picks each
+    /// time (a file opened read-only, a place to save, its own settings,
+    /// the interface it adds).
     Low,
-    /// Public hosts, reading the library, observing launches.
+    /// Worth knowing: the internet, the user's personal library data,
+    /// changes to the library, running before a game or in the background.
     Medium,
-    /// The local network, folders and the trash, adding games, signing in,
-    /// running while playing, installation paths.
+    /// Sensitive: accounts and sessions, changing or deleting the user's
+    /// files, adding programs that run, running while a game plays, or
+    /// personal library data together with the internet.
     High,
+}
+
+/// What a permission is about, for grouping and an icon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Area {
+    Files,
+    Internet,
+    Library,
+    Games,
+    Accounts,
+    Background,
+    Interface,
+}
+
+impl Area {
+    /// The area of an item `key`.
+    pub fn of(key: &str) -> Self {
+        let head = key.split(['.', ':']).next().unwrap_or(key);
+        match head {
+            "files" => Self::Files,
+            "network" | "settings" => Self::Internet,
+            "library" => Self::Library,
+            "launch" => Self::Games,
+            "auth" => Self::Accounts,
+            "background" | "memory" => Self::Background,
+            _ => Self::Interface,
+        }
+    }
 }
 
 /// Whether an item is something it may do, or only something it adds to
@@ -127,7 +163,7 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
         };
         out.push(item(
             format!("network.local:{}", enum_text(&local.tls)),
-            High,
+            Medium,
             "Connects to addresses on this computer or your local network",
             format!("only the address you type in {}; {tls}", labels.join(", ")),
         ));
@@ -142,8 +178,10 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
             FileAccess::ReadWrite => format!("Reads, changes and moves things in {what} you choose"),
             FileAccess::ReadTrash => format!("Reads {what} you choose and sends items in it to the trash"),
         };
+        // Read-only is what opening a file does: the user picks it each time.
+        let level = if pick.access == FileAccess::Read { Low } else { High };
         let mut i =
-            item(format!("files.pick.{}:{}", pick.id, pick.access.text()), High, title, "only what you pick, revocable at any time");
+            item(format!("files.pick.{}:{}", pick.id, pick.access.text()), level, title, "only what you pick, revocable at any time");
         i.purpose = Some(pick.purpose.clone());
         out.push(i);
     }
@@ -152,13 +190,13 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
     }
     for scope in &p.library.read {
         let (level, what) = match scope {
-            LibraryReadScope::Games => (Medium, "your library's games (titles, platforms, statuses)"),
-            LibraryReadScope::Playtime => (Medium, "how long you played each game"),
+            LibraryReadScope::Games => (Low, "your library's games (titles, platforms, statuses)"),
+            LibraryReadScope::Playtime => (Low, "how long you played each game"),
             LibraryReadScope::Art => (Low, "your games' pictures"),
-            LibraryReadScope::Activity => (High, "when you played (your activity history)"),
-            LibraryReadScope::Notes => (High, "your notes on games"),
-            LibraryReadScope::Paths => (High, "where your games are installed"),
-            LibraryReadScope::Hidden => (High, "the games you hid"),
+            LibraryReadScope::Activity => (Medium, "when you played (your activity history)"),
+            LibraryReadScope::Notes => (Medium, "your notes on games"),
+            LibraryReadScope::Paths => (Medium, "where your games are installed"),
+            LibraryReadScope::Hidden => (Medium, "the games you hid"),
         };
         out.push(item(format!("library.read.{}", enum_text(scope)), level, format!("Reads {what}"), "from Heronite's library"));
     }
@@ -191,22 +229,22 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
         out.push(item("library.store", High, format!("Adds the games of {name} to your library"), "as a store of their own"));
     }
     for (on, key, level, title, detail) in [
-        (p.launch.observe, "launch.observe", Medium, "Knows when you start and stop games", ""),
+        (p.launch.observe, "launch.observe", Low, "Knows when you start and stop games", ""),
         (
             p.launch.hook,
             "launch.hook",
-            High,
-            "Runs before a game starts",
-            "its onBeforeLaunch({ game, key }) answers { env: { NAME: value } } to add environment variables (never PATH, LD_*, WINE*, PROTON*, STEAM*, DXVK*, VKD3D*, HOME, USER, DISPLAY, XDG_*); at most 3 seconds, and it never holds the launch",
+            Medium,
+            "Adjusts how a game starts",
+            "it may add options to the game's environment, never the system's own; it never holds the launch for more than a few seconds",
         ),
         (
             p.launch.veto,
             "launch.veto",
-            High,
-            "May cancel a game's launch",
-            "its onBeforeLaunch answers { cancel: true, reason } and the game does not start; a slow or failing extension never blocks it",
+            Medium,
+            "May stop a game from starting",
+            "it tells you why; a slow or failing extension never blocks a launch",
         ),
-        (p.launch.control, "launch.control", High, "Starts and stops games", "only from something you click"),
+        (p.launch.control, "launch.control", Medium, "Starts and stops games", "only from something you click"),
     ] {
         if on {
             out.push(item(key, level, title, detail));
@@ -221,10 +259,15 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
         ));
     }
     if p.auth.secrets {
-        out.push(item("auth.secrets", Medium, "Keeps passwords or keys in your system's keyring", "never in a file or a log"));
+        out.push(item("auth.secrets", Low, "Keeps passwords or keys in your system's keyring", "never in a file or a log"));
     }
     if p.auth.oauth {
-        out.push(item("auth.oauth", High, "Signs you in to an account (OAuth)", "in your browser"));
+        out.push(item(
+            "auth.oauth",
+            Medium,
+            "Connects to an account you sign in to",
+            "you sign in in your own browser; Heronite never sees your password",
+        ));
     }
     if p.images.render {
         out.push(item("images.render", Low, "Makes pictures from your games' art", "with Heronite's own image tools"));
@@ -233,9 +276,9 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
         out.push(item("images.palette", Low, "Reads colours from your games' art", "with Heronite's own image tools"));
     }
     if let Some(b) = &p.background {
-        out.push(item("background", Medium, format!("Runs in the background every {}", duration_text(b.every)), "paused while you play"));
+        out.push(item("background", Low, format!("Runs in the background every {}", duration_text(b.every)), "paused while you play"));
         if b.while_playing {
-            out.push(item("background.while_playing", High, "Also runs while you play", "may use the computer during games"));
+            out.push(item("background.while_playing", Medium, "Also runs while you play", "may use the computer during games"));
         }
     }
     if p.ui.layout {
@@ -249,7 +292,7 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
             let label = f.label.clone().unwrap_or_else(|| f.key.clone());
             out.push(item(
                 format!("settings.url.{}", f.key),
-                Medium,
+                Low,
                 format!("May connect to the address you type in \"{label}\""),
                 "after you confirm its host",
             ));
@@ -313,9 +356,71 @@ fn duration_text(d: std::time::Duration) -> String {
     }
 }
 
-/// The riskiest level of `m`'s permissions (`Low` with none).
+/// How much `m` as a whole deserves attention: its most sensitive
+/// permission, raised to `High` when it reads the user's personal library
+/// data (activity, notes, install paths, hidden games) and can reach the
+/// internet, since that data could then leave the computer.
 pub fn risk_level(m: &Manifest) -> RiskLevel {
-    summary(m).iter().filter(|i| i.kind == ItemKind::Permission).map(|i| i.level).max().unwrap_or(RiskLevel::Low)
+    let items = summary(m);
+    let most = items.iter().filter(|i| i.kind == ItemKind::Permission).map(|i| i.level).max().unwrap_or(RiskLevel::Low);
+    let personal =
+        m.permissions.library.read.iter().any(|s| {
+            matches!(s, LibraryReadScope::Activity | LibraryReadScope::Notes | LibraryReadScope::Paths | LibraryReadScope::Hidden)
+        });
+    let internet = !m.permissions.network.hosts.is_empty() || m.permissions.auth.oauth || !m.permissions.auth.web_login.is_empty();
+    if personal && internet {
+        RiskLevel::High
+    } else {
+        most
+    }
+}
+
+/// Why [`risk_level`] is `High` when no single permission is: the sentence
+/// the installer shows above the list.
+pub fn combined_note(m: &Manifest) -> Option<&'static str> {
+    let most = summary(m).iter().filter(|i| i.kind == ItemKind::Permission).map(|i| i.level).max().unwrap_or(RiskLevel::Low);
+    (most < RiskLevel::High && risk_level(m) == RiskLevel::High)
+        .then_some("It reads personal data from your library and can reach the internet, so that data could leave this computer.")
+}
+
+/// [`summary`] items that read the same (a title, a level and a detail),
+/// merged into one: two files picked for two reasons are one line with two
+/// reasons. Their keys stay apart in `keys`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MergedItem {
+    pub item: PermissionItem,
+    pub keys: Vec<String>,
+    /// Every reason the author gave, in order, without repeats.
+    pub purposes: Vec<String>,
+    pub area: Area,
+}
+
+/// `items` with the ones that read the same merged, in their order.
+pub fn merged(items: &[PermissionItem]) -> Vec<MergedItem> {
+    let mut out: Vec<MergedItem> = Vec::new();
+    for i in items {
+        let same = out
+            .iter_mut()
+            .find(|m| m.item.title == i.title && m.item.level == i.level && m.item.detail == i.detail && m.item.kind == i.kind);
+        match same {
+            Some(m) => {
+                m.keys.push(i.key.clone());
+                m.item.optional &= i.optional;
+                if let Some(p) = &i.purpose {
+                    if !m.purposes.contains(p) {
+                        m.purposes.push(p.clone());
+                    }
+                }
+            }
+            None => out.push(MergedItem {
+                item: i.clone(),
+                keys: vec![i.key.clone()],
+                purposes: i.purpose.iter().cloned().collect(),
+                area: Area::of(&i.key),
+            }),
+        }
+    }
+    out
 }
 
 /// The digest a list writes as an entry's `permissionsDigest`:
