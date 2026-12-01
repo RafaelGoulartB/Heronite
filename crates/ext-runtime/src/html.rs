@@ -5,13 +5,15 @@
 //! A node (the document too) has `text(selector?)`, `attr(selector, name)`
 //! or `attr(name)`, `all(selector)` and `html()`.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use dom_query::{Document, NodeId, Selection};
 use rquickjs::function::Opt;
 use rquickjs::{Array, Ctx, Function, Object, Value};
 
-use super::convert::text_within;
-use super::host::{type_error, Host};
-use std::rc::Rc;
+use crate::convert::text_within;
+use crate::type_error;
 
 /// A document larger than this is refused (what the call downloaded is
 /// capped anyway; this bounds a string the script built).
@@ -29,17 +31,29 @@ const MAX_ALL: usize = 500;
 const MAX_NODES: usize = 20_000;
 
 /// The documents of the current call and the nodes handed to the script.
+/// A one-shot session starts each call with a new one; a persistent engine
+/// [`Docs::reset`]s it when it is idle.
 #[derive(Default)]
-pub(super) struct Docs {
+pub struct Docs {
     docs: Vec<Document>,
     nodes: Vec<(usize, NodeId)>,
     /// Bytes and tags parsed in the call.
     bytes: usize,
     tags: usize,
+    /// Bumped by `reset`: a handle made before reads nothing.
+    generation: u64,
 }
 
 impl Docs {
-    fn node(&self, handle: usize) -> Option<Selection<'_>> {
+    /// Drops every document and handle, and starts the budgets again.
+    pub fn reset(&mut self) {
+        *self = Self { generation: self.generation + 1, ..Self::default() };
+    }
+
+    fn node(&self, generation: u64, handle: usize) -> Option<Selection<'_>> {
+        if generation != self.generation {
+            return None;
+        }
         let (doc, id) = *self.nodes.get(handle)?;
         self.docs.get(doc)?.tree.get(&id).map(Selection::from)
     }
@@ -56,10 +70,18 @@ fn squash(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-pub(super) fn parse<'js>(ctx: &Ctx<'js>, host: &Rc<Host>, text: &rquickjs::String<'js>) -> rquickjs::Result<Value<'js>> {
+/// The `html` object of `ctx`: `{ parse(text) }`, its documents in `docs`.
+pub fn api<'js>(ctx: &Ctx<'js>, docs: &Rc<RefCell<Docs>>) -> rquickjs::Result<Object<'js>> {
+    let html = Object::new(ctx.clone())?;
+    let d = docs.clone();
+    html.set("parse", Function::new(ctx.clone(), move |ctx: Ctx<'js>, text: rquickjs::String<'js>| parse(&ctx, &d, &text))?)?;
+    Ok(html)
+}
+
+fn parse<'js>(ctx: &Ctx<'js>, docs: &Rc<RefCell<Docs>>, text: &rquickjs::String<'js>) -> rquickjs::Result<Value<'js>> {
     let text = text_within(text, MAX_HTML)?.ok_or_else(|| type_error(ctx, "the document is too large"))?;
-    let handle = {
-        let mut docs = host.docs.borrow_mut();
+    let (generation, handle) = {
+        let mut docs = docs.borrow_mut();
         if docs.docs.len() >= MAX_DOCS {
             return Err(type_error(ctx, &format!("more than {MAX_DOCS} documents in one call")));
         }
@@ -73,10 +95,10 @@ pub(super) fn parse<'js>(ctx: &Ctx<'js>, host: &Rc<Host>, text: &rquickjs::Strin
         let root = doc.root().id;
         docs.docs.push(doc);
         let index = docs.docs.len() - 1;
-        docs.add(index, root)
+        (docs.generation, docs.add(index, root))
     };
     match handle {
-        Some(h) => node_object(ctx, host, h),
+        Some(h) => node_object(ctx, docs, generation, h),
         None => Err(type_error(ctx, "too many nodes in one call")),
     }
 }
@@ -98,21 +120,21 @@ fn pick<'a>(ctx: &Ctx<'_>, node: Selection<'a>, selector: Option<&str>) -> rquic
     }
 }
 
-fn node_object<'js>(ctx: &Ctx<'js>, host: &Rc<Host>, handle: usize) -> rquickjs::Result<Value<'js>> {
+fn node_object<'js>(ctx: &Ctx<'js>, docs: &Rc<RefCell<Docs>>, generation: u64, handle: usize) -> rquickjs::Result<Value<'js>> {
     let obj = Object::new(ctx.clone())?;
 
-    let h = host.clone();
+    let h = docs.clone();
     let text = Function::new(ctx.clone(), move |ctx: Ctx<'js>, selector: Opt<String>| -> rquickjs::Result<Option<String>> {
-        let docs = h.docs.borrow();
-        let Some(node) = docs.node(handle) else { return Ok(None) };
+        let docs = h.borrow();
+        let Some(node) = docs.node(generation, handle) else { return Ok(None) };
         Ok(pick(&ctx, node, selector.0.as_deref())?.map(|s| squash(&s.text())))
     })?;
     obj.set("text", text)?;
 
-    let h = host.clone();
+    let h = docs.clone();
     let attr = Function::new(ctx.clone(), move |ctx: Ctx<'js>, a: String, b: Opt<String>| -> rquickjs::Result<Option<String>> {
-        let docs = h.docs.borrow();
-        let Some(node) = docs.node(handle) else { return Ok(None) };
+        let docs = h.borrow();
+        let Some(node) = docs.node(generation, handle) else { return Ok(None) };
         let (selector, name) = match b.0 {
             Some(name) => (Some(a.as_str()), name),
             None => (None, a.clone()),
@@ -121,19 +143,19 @@ fn node_object<'js>(ctx: &Ctx<'js>, host: &Rc<Host>, handle: usize) -> rquickjs:
     })?;
     obj.set("attr", attr)?;
 
-    let h = host.clone();
+    let h = docs.clone();
     let html = Function::new(ctx.clone(), move || -> Option<String> {
-        let docs = h.docs.borrow();
-        docs.node(handle).map(|s| s.html().to_string())
+        let docs = h.borrow();
+        docs.node(generation, handle).map(|s| s.html().to_string())
     })?;
     obj.set("html", html)?;
 
-    let h = host.clone();
+    let h = docs.clone();
     let all = Function::new(ctx.clone(), move |ctx: Ctx<'js>, selector: String| -> rquickjs::Result<Array<'js>> {
         let handles: Vec<usize> = {
-            let mut docs = h.docs.borrow_mut();
+            let mut docs = h.borrow_mut();
             let Some((doc, _)) = docs.nodes.get(handle).copied() else { return Array::new(ctx) };
-            let ids: Vec<NodeId> = match docs.node(handle) {
+            let ids: Vec<NodeId> = match docs.node(generation, handle) {
                 Some(node) => match node.try_select(&selector) {
                     Some(found) => found.nodes().iter().take(MAX_ALL).map(|n| n.id).collect(),
                     None if dom_query::Matcher::new(&selector).is_err() => {
@@ -147,7 +169,7 @@ fn node_object<'js>(ctx: &Ctx<'js>, host: &Rc<Host>, handle: usize) -> rquickjs:
         };
         let out = Array::new(ctx.clone())?;
         for (i, handle) in handles.into_iter().enumerate() {
-            out.set(i, node_object(&ctx, &h, handle)?)?;
+            out.set(i, node_object(&ctx, &h, generation, handle)?)?;
         }
         Ok(out)
     })?;

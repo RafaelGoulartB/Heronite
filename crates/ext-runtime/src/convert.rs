@@ -8,7 +8,7 @@ use rquickjs::{Ctx, Type, Value};
 /// `None`. The length is read before anything is copied out of the engine:
 /// the engine's own UTF-8 copy, if it needs one, counts against its memory
 /// limit.
-pub(super) fn text_within(s: &rquickjs::String<'_>, max: usize) -> rquickjs::Result<Option<String>> {
+pub fn text_within(s: &rquickjs::String<'_>, max: usize) -> rquickjs::Result<Option<String>> {
     let c = s.clone().to_cstring()?;
     Ok((c.len() <= max).then(|| c.as_str().to_owned()))
 }
@@ -20,7 +20,8 @@ const MAX_VALUES: usize = 100_000;
 /// Characters of all its strings together.
 const MAX_TEXT: usize = 8 * 1024 * 1024;
 
-pub(super) fn from_json<'js>(ctx: &Ctx<'js>, value: &serde_json::Value) -> rquickjs::Result<Value<'js>> {
+/// `value` made in `ctx` by the engine's own `JSON.parse`.
+pub fn from_json<'js>(ctx: &Ctx<'js>, value: &serde_json::Value) -> rquickjs::Result<Value<'js>> {
     ctx.json_parse(serde_json::to_string(value).unwrap_or_else(|_| "null".into()))
 }
 
@@ -42,7 +43,7 @@ impl Budget {
 
 /// `value` as JSON. `Err` when it is larger than a source may return, or a
 /// getter of it throws.
-pub(super) fn to_json(value: &Value<'_>) -> Result<serde_json::Value, String> {
+pub fn to_json(value: &Value<'_>) -> Result<serde_json::Value, String> {
     walk(value, 0, &mut Budget { values: 0, text: 0 }).map(|v| v.unwrap_or(serde_json::Value::Null))
 }
 

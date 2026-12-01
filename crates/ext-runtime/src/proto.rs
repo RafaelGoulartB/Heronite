@@ -1,0 +1,131 @@
+//! The messages between an extension process (`heronite-ext-host`, the
+//! guest) and the app (the host): one JSON object per line, each way.
+//! The guest never reaches the network, files or the library itself; it
+//! asks the host with [`GuestToHost::Call`] and gets a
+//! [`HostToGuest::CallReply`] later, while its event loop runs on.
+//!
+//! `Result`s are written `{"Ok": value}` or `{"Err": "message"}`.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+/// The longest line either side reads; a longer one ends the process
+/// (a package's files are capped well below it).
+pub const MAX_LINE: usize = 32 * 1024 * 1024;
+
+/// What the host sends.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum HostToGuest {
+    /// The first message: the package's checked files (path → text), the
+    /// module to start from, the engine's memory limit (bytes) and the
+    /// `heronite:<module>` names it may import.
+    Activate {
+        files: BTreeMap<String, String>,
+        entry: String,
+        memory_limit: usize,
+        granted_modules: Vec<String>,
+    },
+    /// Calls export `handler` with `args` and the `ctx` object.
+    Invoke {
+        req_id: u64,
+        handler: String,
+        args: serde_json::Value,
+        turn_budget_ms: u64,
+    },
+    /// Delivers event `name` to the listeners the extension registered.
+    Event {
+        req_id: u64,
+        name: String,
+        payload: serde_json::Value,
+        turn_budget_ms: u64,
+    },
+    /// The answer to [`GuestToHost::Call`] `call_id`.
+    CallReply {
+        call_id: u64,
+        result: Result<serde_json::Value, String>,
+    },
+    Shutdown,
+}
+
+/// What the guest sends.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum GuestToHost {
+    /// The package loaded: the functions its entry module exports.
+    Ready {
+        exports: Vec<String>,
+        heap_bytes: usize,
+    },
+    /// The script asks the host for `op` (`library.get`, `http.get`...).
+    Call {
+        call_id: u64,
+        op: String,
+        args: serde_json::Value,
+    },
+    /// What request `req_id` (an invoke or an event) settled to.
+    InvokeResult {
+        req_id: u64,
+        result: Result<serde_json::Value, String>,
+        heap_bytes: usize,
+    },
+    Heartbeat {
+        heap_bytes: usize,
+    },
+    /// Something that is no request's answer went wrong (activation, a
+    /// message it cannot read).
+    Error {
+        message: String,
+    },
+}
+
+/// `message` as one line.
+pub fn encode<T: Serialize>(message: &T) -> String {
+    // Plain enums of strings, numbers and JSON values: writing cannot fail.
+    serde_json::to_string(message).unwrap_or_default()
+}
+
+/// A line read back as a message.
+pub fn decode<T: for<'de> Deserialize<'de>>(line: &str) -> Result<T, String> {
+    if line.len() > MAX_LINE {
+        return Err(format!("a message longer than {MAX_LINE} bytes"));
+    }
+    serde_json::from_str(line.trim_end()).map_err(|e| format!("not a message: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn messages_are_tagged_camel_case_lines() {
+        let invoke = HostToGuest::Invoke { req_id: 7, handler: "find".into(), args: json!({ "q": 1 }), turn_budget_ms: 250 };
+        let line = encode(&invoke);
+        assert!(!line.contains('\n'));
+        let value: serde_json::Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(value, json!({ "type": "invoke", "reqId": 7, "handler": "find", "args": { "q": 1 }, "turnBudgetMs": 250 }));
+        assert_eq!(decode::<HostToGuest>(&line).unwrap(), invoke);
+
+        let reply = HostToGuest::CallReply { call_id: 3, result: Err("denied".into()) };
+        assert_eq!(serde_json::to_value(&reply).unwrap(), json!({ "type": "callReply", "callId": 3, "result": { "Err": "denied" } }));
+        assert_eq!(decode::<HostToGuest>(&format!("{}\n", encode(&reply))).unwrap(), reply);
+        assert_eq!(encode(&HostToGuest::Shutdown), r#"{"type":"shutdown"}"#);
+
+        let result = GuestToHost::InvokeResult { req_id: 7, result: Ok(json!([1, 2])), heap_bytes: 1024 };
+        assert_eq!(
+            serde_json::to_value(&result).unwrap(),
+            json!({ "type": "invokeResult", "reqId": 7, "result": { "Ok": [1, 2] }, "heapBytes": 1024 })
+        );
+        let activate = HostToGuest::Activate {
+            files: BTreeMap::from([("main.js".into(), "export {}".into())]),
+            entry: "main.js".into(),
+            memory_limit: 1 << 24,
+            granted_modules: vec!["library".into()],
+        };
+        assert_eq!(decode::<HostToGuest>(&encode(&activate)).unwrap(), activate);
+        assert!(decode::<GuestToHost>(r#"{"type":"teleport"}"#).is_err());
+        assert!(decode::<GuestToHost>("not json").is_err());
+    }
+}

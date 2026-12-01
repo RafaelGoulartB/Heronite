@@ -1,0 +1,631 @@
+//! The engine of an extension process: one runtime for the life of the
+//! extension, on the process's one thread. The package's modules are
+//! loaded from memory ([`crate::loader`]); the host then sends messages
+//! ([`HostToGuest`]) and each is a turn: a handler invoked, an event
+//! delivered, a host call answered, or due timers run. A turn ends when
+//! the job queue is empty, and never later than its budget: the interrupt
+//! handler stops the script's code there, and every request still pending
+//! then fails (the engine itself goes on).
+//!
+//! The script never waits for the host: `ctx.call(op, args)` (and the
+//! `heronite:<module>` modules) send [`GuestToHost::Call`] and return a
+//! promise, settled by the turn that brings its [`HostToGuest::CallReply`].
+//! A request ([`HostToGuest::Invoke`] or [`HostToGuest::Event`]) answers
+//! with [`GuestToHost::InvokeResult`] in the turn its promise settles.
+//!
+//! `setTimeout` waits at least [`MIN_TIMER_DELAY`], at most [`MAX_TIMERS`]
+//! at once; the process's loop asks [`PersistentEngine::next_timer`] when
+//! to call [`PersistentEngine::run_timers`].
+//!
+//! When no request or host call is pending, the documents of
+//! `ctx.html`/`ctx.xml` are dropped and the collector runs.
+
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, HashMap};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use rquickjs::function::Opt;
+use rquickjs::promise::PromiseState;
+use rquickjs::{Coerced, Context, Ctx, Exception, Function, Module, Object, Persistent, Promise, Runtime, Value};
+
+use crate::loader::{self, Bridge, Modules, PackageLoader, PackageResolver};
+use crate::proto::{GuestToHost, HostToGuest};
+use crate::{arrays, convert, describe, html, type_error, xml, Intrinsics};
+
+/// The time the package's modules have to load.
+pub const ACTIVATE_BUDGET: Duration = Duration::from_secs(5);
+/// The least a timer waits.
+pub const MIN_TIMER_DELAY: Duration = Duration::from_millis(100);
+/// Timers waiting at once.
+pub const MAX_TIMERS: usize = 32;
+/// The most a timer waits.
+const MAX_TIMER_DELAY: Duration = Duration::from_secs(24 * 60 * 60);
+/// The budget of a turn that no request names (a reply, timers) before any
+/// request came, and the most any request may ask for.
+const DEFAULT_TURN_BUDGET: Duration = Duration::from_secs(1);
+const MAX_TURN_BUDGET: Duration = Duration::from_secs(60);
+/// Host calls waiting for their reply at once.
+const MAX_PENDING_CALLS: usize = 256;
+/// Requests pending at once.
+const MAX_PENDING_REQUESTS: usize = 64;
+/// Listeners `ctx.on` keeps.
+const MAX_LISTENERS: usize = 64;
+/// Bytes of an operation's name, and of an event's.
+const MAX_NAME: usize = 128;
+/// The engine's stack; the process's main thread has more.
+const STACK: usize = 1024 * 1024;
+/// The least memory an engine is given, whatever the host asks.
+const MIN_MEMORY: usize = 4 * 1024 * 1024;
+
+type Handles = (Persistent<Function<'static>>, Persistent<Function<'static>>);
+
+struct Timer {
+    id: u32,
+    due: Instant,
+    callback: Persistent<Function<'static>>,
+}
+
+/// The state the script's functions share with the engine.
+#[derive(Default)]
+struct State {
+    /// When the running turn must end; `None` between turns.
+    deadline: Cell<Option<Instant>>,
+    /// The turn went over its deadline.
+    over: Cell<bool>,
+    next_call: Cell<u64>,
+    /// Resolve and reject of each host call waiting, by call id.
+    calls: RefCell<HashMap<u64, Handles>>,
+    /// What the turn sends the host, in order.
+    outbox: RefCell<Vec<GuestToHost>>,
+    timers: RefCell<Vec<Timer>>,
+    next_timer: Cell<u32>,
+    listeners: RefCell<Vec<(String, Persistent<Function<'static>>)>>,
+    html: Rc<RefCell<html::Docs>>,
+    xml: Rc<RefCell<xml::XmlDocs>>,
+}
+
+impl State {
+    fn begin_turn(&self, budget: Duration) {
+        self.deadline.set(Some(Instant::now() + budget));
+        self.over.set(false);
+    }
+
+    fn end_turn(&self) {
+        self.deadline.set(None);
+        self.over.set(false);
+    }
+
+    /// The interrupt handler: whether the running turn is over its budget.
+    fn should_stop(&self) -> bool {
+        let over = self.deadline.get().is_some_and(|d| Instant::now() >= d);
+        if over {
+            self.over.set(true);
+        }
+        over || self.over.get()
+    }
+
+    /// Drops every handle into the engine: done before the engine goes, as
+    /// a handle must not outlive its runtime.
+    fn clear(&self) {
+        self.calls.borrow_mut().clear();
+        self.timers.borrow_mut().clear();
+        self.listeners.borrow_mut().clear();
+    }
+}
+
+/// A name of an operation or an event: `[A-Za-z0-9._:-]`, at most
+/// [`MAX_NAME`] bytes.
+fn valid_name(name: &str) -> bool {
+    !name.is_empty() && name.len() <= MAX_NAME && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"._:-".contains(&b))
+}
+
+/// `value` as JSON for the host: [`convert::to_json`], with every whole
+/// number the engine keeps as a double (`3.0`, after arithmetic or an
+/// `await`) written as an integer, as JavaScript shows it.
+fn host_json(value: &Value<'_>) -> Result<serde_json::Value, String> {
+    fn whole(v: serde_json::Value) -> serde_json::Value {
+        use serde_json::Value as J;
+        // 2^53: past it a double holds no exact integer to write.
+        const EXACT: f64 = 9_007_199_254_740_992.0;
+        match v {
+            J::Number(n) => match n.as_f64() {
+                Some(f) if n.is_f64() && f.fract() == 0.0 && f.abs() <= EXACT => J::from(f as i64),
+                _ => J::Number(n),
+            },
+            J::Array(items) => J::Array(items.into_iter().map(whole).collect()),
+            J::Object(map) => J::Object(map.into_iter().map(|(k, v)| (k, whole(v))).collect()),
+            other => other,
+        }
+    }
+    convert::to_json(value).map(whole)
+}
+
+/// Sends host call `op` with `args` and returns the promise of its answer.
+fn start_call<'js>(ctx: &Ctx<'js>, state: &State, op: &str, args: Option<Value<'js>>) -> rquickjs::Result<Promise<'js>> {
+    if !valid_name(op) {
+        return Err(type_error(ctx, &format!("\"{}\" is not an operation name", op.chars().take(80).collect::<String>())));
+    }
+    if state.calls.borrow().len() >= MAX_PENDING_CALLS {
+        return Err(type_error(ctx, &format!("more than {MAX_PENDING_CALLS} host calls waiting at once")));
+    }
+    let args = match args {
+        Some(v) => host_json(&v).map_err(|m| type_error(ctx, &m))?,
+        None => serde_json::Value::Null,
+    };
+    let (promise, resolve, reject) = ctx.promise()?;
+    let call_id = state.next_call.get() + 1;
+    state.next_call.set(call_id);
+    state.calls.borrow_mut().insert(call_id, (Persistent::save(ctx, resolve), Persistent::save(ctx, reject)));
+    state.outbox.borrow_mut().push(GuestToHost::Call { call_id, op: op.to_owned(), args });
+    Ok(promise)
+}
+
+impl Bridge for Rc<State> {
+    fn call_function<'js>(&self, ctx: &Ctx<'js>, module: &str) -> rquickjs::Result<Function<'js>> {
+        let (state, module) = (self.clone(), module.to_owned());
+        Function::new(ctx.clone(), move |ctx: Ctx<'js>, method: Coerced<String>, args: Opt<Value<'js>>| {
+            start_call(&ctx, &state, &format!("{module}.{}", method.0), args.0)
+        })
+    }
+}
+
+/// `ctx`: the second argument of every handler and listener.
+fn api<'js>(ctx: &Ctx<'js>, state: &Rc<State>) -> rquickjs::Result<Object<'js>> {
+    let api = Object::new(ctx.clone())?;
+    let s = state.clone();
+    api.set(
+        "call",
+        Function::new(ctx.clone(), move |ctx: Ctx<'js>, op: Coerced<String>, args: Opt<Value<'js>>| start_call(&ctx, &s, &op.0, args.0))?,
+    )?;
+    let s = state.clone();
+    api.set(
+        "on",
+        Function::new(ctx.clone(), move |ctx: Ctx<'js>, name: Coerced<String>, listener: Value<'js>| -> rquickjs::Result<()> {
+            let Some(listener) = listener.into_function() else { return Err(type_error(&ctx, "a listener is a function")) };
+            if !valid_name(&name.0) {
+                return Err(type_error(&ctx, "not an event name"));
+            }
+            let mut listeners = s.listeners.borrow_mut();
+            if listeners.len() >= MAX_LISTENERS {
+                return Err(type_error(&ctx, &format!("more than {MAX_LISTENERS} listeners")));
+            }
+            listeners.push((name.0, Persistent::save(&ctx, listener)));
+            Ok(())
+        })?,
+    )?;
+    api.set("html", html::api(ctx, &state.html)?)?;
+    api.set("xml", xml::api(ctx, &state.xml)?)?;
+    Ok(api)
+}
+
+/// `setTimeout(callback, ms)` and `clearTimeout(id)`, on the global object.
+fn install_timers<'js>(ctx: &Ctx<'js>, state: &Rc<State>) -> rquickjs::Result<()> {
+    let s = state.clone();
+    let set = Function::new(ctx.clone(), move |ctx: Ctx<'js>, callback: Value<'js>, ms: Opt<Coerced<f64>>| -> rquickjs::Result<u32> {
+        let Some(callback) = callback.into_function() else { return Err(type_error(&ctx, "setTimeout needs a function")) };
+        let mut timers = s.timers.borrow_mut();
+        if timers.len() >= MAX_TIMERS {
+            return Err(Exception::throw_range(&ctx, &format!("more than {MAX_TIMERS} timers at once")));
+        }
+        let ms = ms.0.map_or(0.0, |m| m.0);
+        let wait = if ms.is_finite() && ms > 0.0 {
+            Duration::from_secs_f64((ms / 1000.0).min(MAX_TIMER_DELAY.as_secs_f64()))
+        } else {
+            Duration::ZERO
+        };
+        let id = match s.next_timer.get().wrapping_add(1) {
+            0 => 1,
+            n => n,
+        };
+        s.next_timer.set(id);
+        timers.push(Timer { id, due: Instant::now() + wait.max(MIN_TIMER_DELAY), callback: Persistent::save(&ctx, callback) });
+        Ok(id)
+    })?;
+    let s = state.clone();
+    let clear = Function::new(ctx.clone(), move |id: Opt<Coerced<f64>>| {
+        if let Some(id) = id.0 {
+            s.timers.borrow_mut().retain(|t| f64::from(t.id) != id.0);
+        }
+    })?;
+    let global = ctx.globals();
+    global.set("setTimeout", set)?;
+    global.set("clearTimeout", clear)?;
+    Ok(())
+}
+
+/// A request waiting for its promises.
+struct Request {
+    req_id: u64,
+    /// What the handler or each listener returned.
+    values: Vec<Persistent<Value<'static>>>,
+    /// An event answers `null`; an invoke what its one value settles to.
+    event: bool,
+}
+
+/// One of a request's values: `None` while it is a pending promise.
+fn settled<'js>(ctx: &Ctx<'js>, value: Value<'js>) -> Option<Result<Value<'js>, String>> {
+    let Some(promise) = value.as_promise() else { return Some(Ok(value)) };
+    match promise.state() {
+        PromiseState::Pending => None,
+        PromiseState::Resolved | PromiseState::Rejected => Some(match promise.result::<Value>() {
+            Some(Ok(v)) => Ok(v),
+            Some(Err(e)) => Err(describe(ctx, e)),
+            None => Err("the promise did not settle".into()),
+        }),
+    }
+}
+
+impl Request {
+    /// What the request answers, once it can.
+    fn outcome(&self, ctx: &Ctx<'_>) -> Option<Result<serde_json::Value, String>> {
+        let mut last = None;
+        for value in &self.values {
+            match settled(ctx, value.clone().restore(ctx).ok()?)? {
+                Ok(v) => last = Some(v),
+                Err(e) => return Some(Err(e)),
+            }
+        }
+        if self.event {
+            return Some(Ok(serde_json::Value::Null));
+        }
+        Some(last.map_or(Ok(serde_json::Value::Null), |v| host_json(&v)))
+    }
+}
+
+/// The engine of one extension (see the module docs). Not `Send`: it lives
+/// on the thread that made it.
+pub struct PersistentEngine {
+    // Dropped in this order: every handle into the engine before the
+    // context and the runtime, the bytecode after them.
+    state: Rc<State>,
+    api: Persistent<Object<'static>>,
+    namespace: Persistent<Object<'static>>,
+    requests: Vec<Request>,
+    exports: Vec<String>,
+    turn_budget: Duration,
+    shut_down: bool,
+    context: Context,
+    rt: Runtime,
+    /// The modules' bytecode, which the runtime keeps pointing into.
+    _modules: Arc<Modules>,
+}
+
+impl Drop for PersistentEngine {
+    fn drop(&mut self) {
+        self.requests.clear();
+        self.state.clear();
+    }
+}
+
+impl PersistentEngine {
+    /// Starts from an [`HostToGuest::Activate`]: the engine and its
+    /// [`GuestToHost::Ready`], or the [`GuestToHost::Error`] that tells why
+    /// it did not start (also for any other first message).
+    pub fn start(message: HostToGuest) -> (Option<Self>, GuestToHost) {
+        let HostToGuest::Activate { files, entry, memory_limit, granted_modules } = message else {
+            return (None, GuestToHost::Error { message: "the first message must activate the extension".into() });
+        };
+        match Self::activate(&files, &entry, memory_limit, &granted_modules) {
+            Ok(engine) => {
+                let ready = engine.ready();
+                (Some(engine), ready)
+            }
+            Err(message) => (None, GuestToHost::Error { message }),
+        }
+    }
+
+    /// Compiles the modules of `files` (path → text), loads `entry` and
+    /// what it imports within [`ACTIVATE_BUDGET`], in an engine of
+    /// `memory_limit` bytes that may import `heronite:<m>` for each `m` of
+    /// `granted`. A host call cannot be awaited while the modules load.
+    pub fn activate(files: &BTreeMap<String, String>, entry: &str, memory_limit: usize, granted: &[String]) -> Result<Self, String> {
+        loader::check_path(entry)?;
+        if !loader::is_module_path(entry) || !files.contains_key(entry) {
+            return Err(format!("the entry {entry} is not a module of the package"));
+        }
+        let modules = Arc::new(loader::compile_package(files, granted)?);
+        let engine = |e: rquickjs::Error| format!("engine: {e}");
+        let rt = Runtime::new().map_err(engine)?;
+        rt.set_memory_limit(memory_limit.max(MIN_MEMORY));
+        rt.set_max_stack_size(STACK);
+        let state = Rc::new(State::default());
+        let stop = state.clone();
+        rt.set_interrupt_handler(Some(Box::new(move || stop.should_stop())));
+        rt.set_loader(PackageResolver::new(&modules, granted), PackageLoader::new(modules.clone(), state.clone()));
+        let context = Context::custom::<Intrinsics>(&rt).map_err(engine)?;
+        state.begin_turn(ACTIVATE_BUDGET);
+        let loaded = context.with(|ctx| -> Result<_, String> {
+            let fail = |e: rquickjs::Error| load_error(&ctx, &state, e);
+            let guarded = arrays::guard(&ctx).map_err(fail)?;
+            wait_loaded(&ctx, &state, guarded.into_value())?;
+            install_timers(&ctx, &state).map_err(fail)?;
+            let api = api(&ctx, &state).map_err(fail)?;
+            let bytes = modules.get(entry).ok_or("the entry did not compile")?;
+            // SAFETY: the bytes are what `compile_package` compiled in
+            // memory with this build's engine, never read from disk; they
+            // live in `modules`, which outlives the runtime.
+            let module = unsafe { Module::load(ctx.clone(), bytes) }.map_err(fail)?;
+            let (module, done) = module.eval().map_err(fail)?;
+            wait_loaded(&ctx, &state, done.into_value())?;
+            let namespace = module.namespace().map_err(fail)?;
+            let mut exports = Vec::new();
+            for key in namespace.keys::<String>().flatten() {
+                if namespace.get::<_, Value>(&key).is_ok_and(|v| v.is_function()) {
+                    exports.push(key);
+                }
+            }
+            Ok((Persistent::save(&ctx, api), Persistent::save(&ctx, namespace), exports))
+        });
+        state.end_turn();
+        match loaded {
+            Ok((api, namespace, exports)) => Ok(Self {
+                state,
+                api,
+                namespace,
+                requests: Vec::new(),
+                exports,
+                turn_budget: DEFAULT_TURN_BUDGET,
+                shut_down: false,
+                context,
+                rt,
+                _modules: modules,
+            }),
+            Err(e) => {
+                state.clear();
+                Err(e)
+            }
+        }
+    }
+
+    /// The functions the entry module exports.
+    pub fn exports(&self) -> &[String] {
+        &self.exports
+    }
+
+    /// The engine's memory in use, in bytes.
+    pub fn heap_bytes(&self) -> usize {
+        usize::try_from(self.rt.memory_usage().malloc_size).unwrap_or(0)
+    }
+
+    pub fn ready(&self) -> GuestToHost {
+        GuestToHost::Ready { exports: self.exports.clone(), heap_bytes: self.heap_bytes() }
+    }
+
+    pub fn heartbeat(&self) -> GuestToHost {
+        GuestToHost::Heartbeat { heap_bytes: self.heap_bytes() }
+    }
+
+    /// After [`HostToGuest::Shutdown`]: the process ends.
+    pub fn is_shut_down(&self) -> bool {
+        self.shut_down
+    }
+
+    /// When the next timer is due, if one waits.
+    pub fn next_timer(&self) -> Option<Instant> {
+        self.state.timers.borrow().iter().map(|t| t.due).min()
+    }
+
+    /// Handles one message of the host; returns what to send it, in order.
+    pub fn handle(&mut self, message: HostToGuest) -> Vec<GuestToHost> {
+        if self.shut_down {
+            return Vec::new();
+        }
+        match message {
+            HostToGuest::Activate { .. } => vec![GuestToHost::Error { message: "the extension is already active".into() }],
+            HostToGuest::Invoke { req_id, handler, args, turn_budget_ms } => self.invoke(req_id, &handler, &args, turn_budget_ms),
+            HostToGuest::Event { req_id, name, payload, turn_budget_ms } => self.event(req_id, &name, &payload, turn_budget_ms),
+            HostToGuest::CallReply { call_id, result } => self.reply(call_id, result),
+            HostToGuest::Shutdown => {
+                self.shut_down = true;
+                let results = self.requests.drain(..).map(|r| (r.req_id, Err("the extension is shutting down".to_owned()))).collect();
+                self.state.clear();
+                self.finish(results)
+            }
+        }
+    }
+
+    /// Runs the timers that are due; returns what to send the host.
+    pub fn run_timers(&mut self) -> Vec<GuestToHost> {
+        let now = Instant::now();
+        let mut due: Vec<Timer> = {
+            let mut timers = self.state.timers.borrow_mut();
+            let (due, waiting) = std::mem::take(&mut *timers).into_iter().partition(|t| t.due <= now);
+            *timers = waiting;
+            due
+        };
+        if due.is_empty() || self.shut_down {
+            return Vec::new();
+        }
+        due.sort_by_key(|t| (t.due, t.id));
+        self.state.begin_turn(self.turn_budget);
+        let context = self.context.clone();
+        let mut results = Vec::new();
+        context.with(|ctx| {
+            for timer in due {
+                // A timer due in a turn already over its budget is dropped.
+                if self.state.should_stop() {
+                    break;
+                }
+                if let Ok(callback) = timer.callback.restore(&ctx) {
+                    if let Err(e) = callback.call::<_, ()>(()) {
+                        log::debug!("extension timer threw: {}", describe(&ctx, e));
+                    }
+                }
+            }
+            self.after(&ctx, &mut results);
+        });
+        self.finish(results)
+    }
+
+    fn begin(&mut self, turn_budget_ms: u64) {
+        self.turn_budget = Duration::from_millis(turn_budget_ms).clamp(Duration::from_millis(1), MAX_TURN_BUDGET);
+        self.state.begin_turn(self.turn_budget);
+    }
+
+    fn invoke(&mut self, req_id: u64, handler: &str, args: &serde_json::Value, turn_budget_ms: u64) -> Vec<GuestToHost> {
+        if self.requests.len() >= MAX_PENDING_REQUESTS {
+            return self.finish(vec![(req_id, Err(format!("more than {MAX_PENDING_REQUESTS} requests pending")))]);
+        }
+        self.begin(turn_budget_ms);
+        let context = self.context.clone();
+        let mut results = Vec::new();
+        context.with(|ctx| {
+            match self.call_export(&ctx, handler, args) {
+                Ok(value) => self.requests.push(Request { req_id, values: vec![Persistent::save(&ctx, value)], event: false }),
+                Err(e) => results.push((req_id, Err(e))),
+            }
+            self.after(&ctx, &mut results);
+        });
+        self.finish(results)
+    }
+
+    fn call_export<'js>(&self, ctx: &Ctx<'js>, handler: &str, args: &serde_json::Value) -> Result<Value<'js>, String> {
+        let fail = |e: rquickjs::Error| self.turn_error(ctx, e);
+        let namespace = self.namespace.clone().restore(ctx).map_err(fail)?;
+        let func = namespace
+            .get::<_, Option<Function>>(handler)
+            .ok()
+            .flatten()
+            .ok_or_else(|| format!("the extension does not export a function {handler}"))?;
+        let api = self.api.clone().restore(ctx).map_err(fail)?;
+        let args = convert::from_json(ctx, args).map_err(fail)?;
+        func.call::<_, Value>((args, api)).map_err(fail)
+    }
+
+    fn event(&mut self, req_id: u64, name: &str, payload: &serde_json::Value, turn_budget_ms: u64) -> Vec<GuestToHost> {
+        if self.requests.len() >= MAX_PENDING_REQUESTS {
+            return self.finish(vec![(req_id, Err(format!("more than {MAX_PENDING_REQUESTS} requests pending")))]);
+        }
+        self.begin(turn_budget_ms);
+        let context = self.context.clone();
+        let mut results = Vec::new();
+        context.with(|ctx| {
+            let listeners: Vec<_> = self.state.listeners.borrow().iter().filter(|(n, _)| n == name).map(|(_, l)| l.clone()).collect();
+            let mut values = Vec::new();
+            let mut failed = None;
+            for listener in listeners {
+                let called = (|| {
+                    let listener = listener.restore(&ctx)?;
+                    let api = self.api.clone().restore(&ctx)?;
+                    let payload = convert::from_json(&ctx, payload)?;
+                    listener.call::<_, Value>((payload, api))
+                })();
+                match called {
+                    Ok(v) => values.push(Persistent::save(&ctx, v)),
+                    Err(e) => {
+                        failed = Some(self.turn_error(&ctx, e));
+                        break;
+                    }
+                }
+            }
+            match failed {
+                Some(e) => results.push((req_id, Err(e))),
+                None => self.requests.push(Request { req_id, values, event: true }),
+            }
+            self.after(&ctx, &mut results);
+        });
+        self.finish(results)
+    }
+
+    fn reply(&mut self, call_id: u64, result: Result<serde_json::Value, String>) -> Vec<GuestToHost> {
+        let Some((resolve, reject)) = self.state.calls.borrow_mut().remove(&call_id) else {
+            return vec![GuestToHost::Error { message: format!("no host call {call_id} is waiting") }];
+        };
+        self.state.begin_turn(self.turn_budget);
+        let context = self.context.clone();
+        let mut results = Vec::new();
+        context.with(|ctx| {
+            let settled = (|| match result {
+                Ok(value) => resolve.restore(&ctx)?.call::<_, ()>((convert::from_json(&ctx, &value)?,)),
+                Err(message) => reject.restore(&ctx)?.call::<_, ()>((Exception::from_message(ctx.clone(), &message)?,)),
+            })();
+            if let Err(e) = settled {
+                log::debug!("extension host call {call_id}: {}", describe(&ctx, e));
+            }
+            self.after(&ctx, &mut results);
+        });
+        self.finish(results)
+    }
+
+    /// What `e` means in a turn: over its budget, or the script's error.
+    fn turn_error(&self, ctx: &Ctx<'_>, e: rquickjs::Error) -> String {
+        let text = describe(ctx, e);
+        if self.state.over.get() || text.contains("interrupted") {
+            return self.over_budget();
+        }
+        text
+    }
+
+    fn over_budget(&self) -> String {
+        format!("ran longer than its turn budget ({} ms)", self.turn_budget.as_millis())
+    }
+
+    /// The end of a turn's work: runs the job queue within the budget and
+    /// collects the requests that settled (all pending ones fail when the
+    /// turn went over).
+    fn after(&mut self, ctx: &Ctx<'_>, results: &mut Vec<(u64, Result<serde_json::Value, String>)>) {
+        while !self.state.should_stop() && ctx.execute_pending_job() {}
+        if self.state.should_stop() {
+            let why = self.over_budget();
+            results.extend(self.requests.drain(..).map(|r| (r.req_id, Err(why.clone()))));
+            return;
+        }
+        let mut i = 0;
+        while i < self.requests.len() {
+            match self.requests[i].outcome(ctx) {
+                Some(result) => {
+                    let request = self.requests.remove(i);
+                    results.push((request.req_id, result));
+                }
+                None => i += 1,
+            }
+        }
+    }
+
+    /// Ends the turn: what it sends, then the answers of `results`. When
+    /// nothing is pending the documents go and the collector runs.
+    fn finish(&mut self, results: Vec<(u64, Result<serde_json::Value, String>)>) -> Vec<GuestToHost> {
+        self.state.end_turn();
+        let mut out = std::mem::take(&mut *self.state.outbox.borrow_mut());
+        let heap_bytes = self.heap_bytes();
+        out.extend(results.into_iter().map(|(req_id, result)| GuestToHost::InvokeResult { req_id, result, heap_bytes }));
+        if self.requests.is_empty() && self.state.calls.borrow().is_empty() {
+            self.state.html.borrow_mut().reset();
+            self.state.xml.borrow_mut().reset();
+            self.rt.run_gc();
+        }
+        out
+    }
+}
+
+/// Why loading the modules failed, given the engine's error `e`.
+fn load_error(ctx: &Ctx<'_>, state: &State, e: rquickjs::Error) -> String {
+    let text = describe(ctx, e);
+    if state.over.get() || text.contains("interrupted") {
+        return format!("its modules took longer than {ACTIVATE_BUDGET:?} to load");
+    }
+    text
+}
+
+/// Runs the job queue until `value`, a module's promise, settles.
+fn wait_loaded<'js>(ctx: &Ctx<'js>, state: &State, value: Value<'js>) -> Result<(), String> {
+    loop {
+        match settled(ctx, value.clone()) {
+            Some(Ok(_)) => return Ok(()),
+            Some(Err(e)) => {
+                return Err(if state.over.get() { format!("its modules took longer than {ACTIVATE_BUDGET:?} to load") } else { e })
+            }
+            None if state.should_stop() => return Err(format!("its modules took longer than {ACTIVATE_BUDGET:?} to load")),
+            None if !ctx.execute_pending_job() => {
+                return Err("its modules wait for something while they load (a host call cannot be awaited there)".into())
+            }
+            None => {}
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "persistent_tests.rs"]
+mod tests;

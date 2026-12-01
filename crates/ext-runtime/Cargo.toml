@@ -1,0 +1,18 @@
+[package]
+name = "heronite-ext-runtime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The sandboxed QuickJS engine every kind of extension runs in: one-shot sessions, a persistent event loop, an in-memory module loader, HTML and XML readers, and the host protocol (no GPUI, no network, no files)"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+log.workspace = true
+parking_lot = "0.12"
+rquickjs = { version = "=0.14.0", default-features = false, features = ["std", "loader"] }
+dom_query = { version = "0.27", default-features = false }
+quick-xml = "0.41"
+
+[lints]
+workspace = true

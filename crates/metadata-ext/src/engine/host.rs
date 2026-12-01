@@ -9,13 +9,15 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 
+use std::time::Duration;
+
+use heronite_ext_runtime::{convert, describe, html, type_error, CallError, Limit, SessionHost, Watch};
 use heronite_metadata::util::normalize_title;
 use heronite_metadata::Http;
 use rquickjs::function::Opt;
-use rquickjs::promise::PromiseState;
 use rquickjs::{Ctx, Exception, Function, Object, Value};
 
-use super::{convert, describe, html, request, CallError, Limit, Watch};
+use super::request;
 use crate::limits::Limits;
 use crate::net::{scrub, HostRule, RateLimiter};
 
@@ -58,7 +60,7 @@ pub(super) struct Host {
     pub(super) requests: Cell<u32>,
     pub(super) bytes: Cell<u64>,
     logs: Cell<u32>,
-    pub(super) docs: RefCell<html::Docs>,
+    docs: Rc<RefCell<html::Docs>>,
 }
 
 impl Host {
@@ -74,31 +76,12 @@ impl Host {
             requests: Cell::new(0),
             bytes: Cell::new(0),
             logs: Cell::new(0),
-            docs: RefCell::new(html::Docs::default()),
+            docs: Rc::new(RefCell::new(html::Docs::default())),
         }
-    }
-
-    /// A new call: its own time and budgets.
-    pub(super) fn begin(&self) {
-        self.deadline.set(Instant::now() + self.env.limits.time);
-        self.watch.set_deadline(self.deadline.get());
-        self.stopped.set(false);
-        self.abort.replace(None);
-        self.unreachable.replace(None);
-        self.declared.replace(Vec::new());
-        self.requests.set(0);
-        self.bytes.set(0);
-        self.logs.set(0);
-        self.docs.replace(html::Docs::default());
     }
 
     pub(super) fn deadline(&self) -> Instant {
         self.deadline.get()
-    }
-
-    /// The interrupt handler: whether the running script must stop.
-    pub(super) fn should_stop(&self) -> bool {
-        self.stopped.get() || Instant::now() >= self.deadline.get()
     }
 
     /// Ends the call with `e` (the first reason wins); the script may catch
@@ -111,17 +94,9 @@ impl Host {
         self.stopped.set(true);
     }
 
-    pub(super) fn aborted(&self) -> Option<CallError> {
-        self.abort.borrow().clone()
-    }
-
     /// A request got no answer for `why`; it threw an error with `message`.
     pub(super) fn set_unreachable(&self, why: String, message: String) {
         self.unreachable.replace(Some((why, message)));
-    }
-
-    pub(super) fn unreachable(&self) -> Option<String> {
-        self.unreachable.borrow().as_ref().map(|(why, _)| why.clone())
     }
 
     /// `ctx.unreachable(message)`: the script says the service cannot be
@@ -141,12 +116,53 @@ impl Host {
         line
     }
 
+    fn log(&self, message: &str) {
+        let n = self.logs.get() + 1;
+        self.logs.set(n);
+        if n > self.env.limits.log_lines {
+            return;
+        }
+        // No control or format characters: a line of the log stays one
+        // line, read in the order it is written.
+        let line: String = message.chars().filter(|c| !c.is_control() && !crate::manifest::is_format_char(*c)).take(500).collect();
+        let line = crate::net::scrub(&line);
+        log::info!("[extension {}] {line}", self.env.id);
+        if n == self.env.limits.log_lines {
+            log::info!("[extension {}] more lines of this call are left out", self.env.id);
+        }
+    }
+}
+
+impl SessionHost for Host {
+    /// A new call: its own time and budgets.
+    fn begin(&self) {
+        self.deadline.set(Instant::now() + self.env.limits.time);
+        self.watch.set_deadline(self.deadline.get());
+        self.stopped.set(false);
+        self.abort.replace(None);
+        self.unreachable.replace(None);
+        self.declared.replace(Vec::new());
+        self.requests.set(0);
+        self.bytes.set(0);
+        self.logs.set(0);
+        self.docs.replace(html::Docs::default());
+    }
+
+    /// The interrupt handler: whether the running script must stop.
+    fn should_stop(&self) -> bool {
+        self.stopped.get() || Instant::now() >= self.deadline.get()
+    }
+
+    fn aborted(&self) -> Option<CallError> {
+        self.abort.borrow().clone()
+    }
+
     /// What ended the call, given the engine's error `e`. It is unreachable
     /// only when the error is the one a request threw for it, even if the
     /// wait for that request used up the call's time: an error of the
     /// script's own after it, or code run until the time limit, is the
     /// script's failure.
-    pub(super) fn error(&self, ctx: &Ctx<'_>, e: rquickjs::Error) -> CallError {
+    fn error(&self, ctx: &Ctx<'_>, e: rquickjs::Error) -> CallError {
         let text = describe(ctx, e);
         if let Some(a) = self.aborted() {
             return a;
@@ -177,140 +193,95 @@ impl Host {
         CallError::Script(text)
     }
 
-    /// `value`, or what it settles to when it is a promise: runs the job
-    /// queue until it settles. A promise left pending with no job to run
-    /// can never settle (there are no timers).
-    pub(super) fn settle<'js>(&self, ctx: &Ctx<'js>, value: Value<'js>) -> Result<Value<'js>, CallError> {
-        let Some(promise) = value.as_promise().cloned() else { return Ok(value) };
-        loop {
-            match promise.state() {
-                PromiseState::Resolved | PromiseState::Rejected => {
-                    return match promise.result::<Value>() {
-                        Some(Ok(v)) => Ok(v),
-                        Some(Err(e)) => Err(self.error(ctx, e)),
-                        None => Err(CallError::Script("the promise did not settle".into())),
-                    };
-                }
-                PromiseState::Pending => {
-                    if let Some(a) = self.aborted() {
-                        return Err(a);
-                    }
-                    if self.should_stop() {
-                        return Err(CallError::Limit(Limit::Time, format!("ran longer than {:?}", self.env.limits.time)));
-                    }
-                    if !ctx.execute_pending_job() {
-                        return Err(CallError::Limit(Limit::NeverSettled, "it waits for something that never comes".into()));
-                    }
-                }
-            }
-        }
+    fn time_limit(&self) -> Duration {
+        self.env.limits.time
     }
 
-    fn log(&self, message: &str) {
-        let n = self.logs.get() + 1;
-        self.logs.set(n);
-        if n > self.env.limits.log_lines {
-            return;
-        }
-        // No control or format characters: a line of the log stays one
-        // line, read in the order it is written.
-        let line: String = message.chars().filter(|c| !c.is_control() && !crate::manifest::is_format_char(*c)).take(500).collect();
-        let line = crate::net::scrub(&line);
-        log::info!("[extension {}] {line}", self.env.id);
-        if n == self.env.limits.log_lines {
-            log::info!("[extension {}] more lines of this call are left out", self.env.id);
-        }
+    fn unreachable(&self) -> Option<String> {
+        self.unreachable.borrow().as_ref().map(|(why, _)| why.clone())
     }
-}
 
-/// `ctx`, the second argument of `find` and `fetch` and the only one of
-/// `test`.
-pub(super) fn api<'js>(ctx: &Ctx<'js>, host: &Rc<Host>) -> rquickjs::Result<Object<'js>> {
-    let api = Object::new(ctx.clone())?;
+    /// `ctx`, the second argument of `find` and `fetch` and the only one of
+    /// `test`.
+    fn api<'js>(host: &Rc<Self>, ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>> {
+        let api = Object::new(ctx.clone())?;
 
-    let http = Object::new(ctx.clone())?;
-    for post in [false, true] {
+        let http = Object::new(ctx.clone())?;
+        for post in [false, true] {
+            let h = host.clone();
+            let f = Function::new(ctx.clone(), move |ctx: Ctx<'js>, url: rquickjs::String<'js>, opts: Opt<Object<'js>>| {
+                request::send(&ctx, &h, post, url, opts.0)
+            })?;
+            http.set(if post { "post" } else { "get" }, f)?;
+        }
+        api.set("http", http)?;
+
+        api.set("html", html::api(ctx, &host.docs)?)?;
+
+        let settings = Object::new(ctx.clone())?;
         let h = host.clone();
-        let f = Function::new(ctx.clone(), move |ctx: Ctx<'js>, url: rquickjs::String<'js>, opts: Opt<Object<'js>>| {
-            request::send(&ctx, &h, post, url, opts.0)
+        let get = Function::new(ctx.clone(), move |ctx: Ctx<'js>, key: rquickjs::String<'js>| -> rquickjs::Result<Value<'js>> {
+            match short(&key, 100)?.and_then(|key| h.env.settings.get(&key)) {
+                Some(v) => convert::from_json(&ctx, v),
+                None => Ok(Value::new_undefined(ctx)),
+            }
         })?;
-        http.set(if post { "post" } else { "get" }, f)?;
+        settings.set("get", get)?;
+        api.set("settings", settings)?;
+
+        let date = Object::new(ctx.clone())?;
+        date.set(
+            "parse",
+            Function::new(ctx.clone(), |text: rquickjs::String<'js>| -> rquickjs::Result<Option<String>> {
+                Ok(short(&text, 200)?.and_then(|t| crate::record::parse_date(&t)))
+            })?,
+        )?;
+        api.set("date", date)?;
+
+        let h = host.clone();
+        api.set(
+            "log",
+            Function::new(ctx.clone(), move |message: rquickjs::Coerced<rquickjs::String<'js>>| -> rquickjs::Result<()> {
+                // Only the start of a long message is copied out (a line keeps 500).
+                let c = message.0.to_cstring()?;
+                let text = c.as_str();
+                let end = (0..=text.len().min(2048)).rev().find(|i| text.is_char_boundary(*i)).unwrap_or(0);
+                h.log(&text[..end]);
+                Ok(())
+            })?,
+        )?;
+        api.set(
+            "normalize",
+            Function::new(ctx.clone(), |ctx: Ctx<'js>, title: rquickjs::String<'js>| -> rquickjs::Result<String> {
+                let title = short(&title, 2000)?.ok_or_else(|| type_error(&ctx, "the title is too long"))?;
+                Ok(normalize_title(&title))
+            })?,
+        )?;
+        let h = host.clone();
+        api.set(
+            "unreachable",
+            Function::new(
+                ctx.clone(),
+                move |ctx: Ctx<'js>, message: Opt<rquickjs::Coerced<rquickjs::String<'js>>>| -> rquickjs::Result<Value<'js>> {
+                    let text = match message.0 {
+                        Some(m) => {
+                            let c = m.0.to_cstring()?;
+                            let text = c.as_str();
+                            let end = (0..=text.len().min(2048)).rev().find(|i| text.is_char_boundary(*i)).unwrap_or(0);
+                            h.declare_unreachable(&text[..end])
+                        }
+                        None => h.declare_unreachable(""),
+                    };
+                    Ok(Exception::from_message(ctx, &text)?.into_value())
+                },
+            )?,
+        )?;
+        api.set("language", host.env.language.clone())?;
+        Ok(api)
     }
-    api.set("http", http)?;
-
-    let html_api = Object::new(ctx.clone())?;
-    let h = host.clone();
-    html_api.set("parse", Function::new(ctx.clone(), move |ctx: Ctx<'js>, text: rquickjs::String<'js>| html::parse(&ctx, &h, &text))?)?;
-    api.set("html", html_api)?;
-
-    let settings = Object::new(ctx.clone())?;
-    let h = host.clone();
-    let get = Function::new(ctx.clone(), move |ctx: Ctx<'js>, key: rquickjs::String<'js>| -> rquickjs::Result<Value<'js>> {
-        match short(&key, 100)?.and_then(|key| h.env.settings.get(&key)) {
-            Some(v) => convert::from_json(&ctx, v),
-            None => Ok(Value::new_undefined(ctx)),
-        }
-    })?;
-    settings.set("get", get)?;
-    api.set("settings", settings)?;
-
-    let date = Object::new(ctx.clone())?;
-    date.set(
-        "parse",
-        Function::new(ctx.clone(), |text: rquickjs::String<'js>| -> rquickjs::Result<Option<String>> {
-            Ok(short(&text, 200)?.and_then(|t| crate::record::parse_date(&t)))
-        })?,
-    )?;
-    api.set("date", date)?;
-
-    let h = host.clone();
-    api.set(
-        "log",
-        Function::new(ctx.clone(), move |message: rquickjs::Coerced<rquickjs::String<'js>>| -> rquickjs::Result<()> {
-            // Only the start of a long message is copied out (a line keeps 500).
-            let c = message.0.to_cstring()?;
-            let text = c.as_str();
-            let end = (0..=text.len().min(2048)).rev().find(|i| text.is_char_boundary(*i)).unwrap_or(0);
-            h.log(&text[..end]);
-            Ok(())
-        })?,
-    )?;
-    api.set(
-        "normalize",
-        Function::new(ctx.clone(), |ctx: Ctx<'js>, title: rquickjs::String<'js>| -> rquickjs::Result<String> {
-            let title = short(&title, 2000)?.ok_or_else(|| type_error(&ctx, "the title is too long"))?;
-            Ok(normalize_title(&title))
-        })?,
-    )?;
-    let h = host.clone();
-    api.set(
-        "unreachable",
-        Function::new(
-            ctx.clone(),
-            move |ctx: Ctx<'js>, message: Opt<rquickjs::Coerced<rquickjs::String<'js>>>| -> rquickjs::Result<Value<'js>> {
-                let text = match message.0 {
-                    Some(m) => {
-                        let c = m.0.to_cstring()?;
-                        let text = c.as_str();
-                        let end = (0..=text.len().min(2048)).rev().find(|i| text.is_char_boundary(*i)).unwrap_or(0);
-                        h.declare_unreachable(&text[..end])
-                    }
-                    None => h.declare_unreachable(""),
-                };
-                Ok(Exception::from_message(ctx, &text)?.into_value())
-            },
-        )?,
-    )?;
-    api.set("language", host.env.language.clone())?;
-    Ok(api)
 }
 
 /// `s` copied out when it is at most `max` bytes, else `None`.
 fn short(s: &rquickjs::String<'_>, max: usize) -> rquickjs::Result<Option<String>> {
     convert::text_within(s, max)
-}
-
-/// Throws a `TypeError` with `message`.
-pub(super) fn type_error(ctx: &Ctx<'_>, message: &str) -> rquickjs::Error {
-    Exception::throw_type(ctx, message)
 }

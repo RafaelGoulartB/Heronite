@@ -9,10 +9,11 @@ use heronite_metadata::http::{BodyTooLarge, APP_UA};
 use rquickjs::{Coerced, Ctx, Exception, Function, Object, Value};
 use url::Url;
 
+use heronite_ext_runtime::convert::text_within;
+use heronite_ext_runtime::type_error;
 use heronite_images::public::NotPublic;
 
-use super::convert::text_within;
-use super::host::{type_error, Host};
+use super::host::Host;
 use super::{CallError, Limit};
 use crate::net::{self, Denied};
 

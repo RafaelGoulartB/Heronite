@@ -14,6 +14,8 @@ heronite-metadata = { path = "../metadata" }
 # The public-only resolver every request and picture of an extension goes
 # through (`heronite_images::public`).
 heronite-images = { path = "../images" }
+# The sandbox (QuickJS) every call of a script runs in.
+heronite-ext-runtime = { path = "../ext-runtime" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 anyhow = "1"
@@ -25,7 +27,6 @@ toml = "0.8"
 zip = { version = "9.1.3", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 sha2 = "0.10"
 semver = "1"
-dom_query = { version = "0.27", default-features = false }
 # `[ids] pattern`: checked through its syntax tree, then matched.
 regex = "1"
 regex-syntax = "0.8"

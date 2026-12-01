@@ -8,7 +8,8 @@
 //!
 //! A first line only: a `length` that changes between this check and the
 //! method's own read, or another built-in that loops the same way, still
-//! gets through; the session's time limit ([`super::session`]) is what
+//! gets through; the session's time limit ([`crate::session`]) or the turn budget
+//! ([`crate::PersistentEngine`]) is what
 //! keeps the caller from being blocked.
 
 use std::sync::OnceLock;
@@ -53,7 +54,7 @@ fn bytecode() -> &'static [u8] {
 }
 
 /// Wraps the methods in `ctx`; returns the module's promise.
-pub(super) fn guard<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<Promise<'js>> {
+pub(crate) fn guard<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<Promise<'js>> {
     // SAFETY: the bytes are what `bytecode` compiled with this build's
     // engine; they live as long as the process.
     let module = unsafe { Module::load(ctx.clone(), bytecode()) }?;
