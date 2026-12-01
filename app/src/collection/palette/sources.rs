@@ -272,6 +272,7 @@ fn page_name_en(p: Page) -> &'static str {
         Page::Emulators => "emulators",
         Page::Statistics => "statistics",
         Page::Settings => "settings",
+        Page::Ext(_) => "extension",
     }
 }
 
@@ -760,6 +761,11 @@ pub(super) fn ext_command_entries() -> Vec<Entry> {
     let mut out = Vec::new();
     for m in crate::ui::hui::cached_manifests() {
         for cmd in &m.contributes.commands {
+            // Switched off in Settings → Extensions → UI & Activity.
+            let (slot, item) = crate::ui::hui::contribution_slot(crate::ui::hui::Contribution::Command, &m.id, &cmd.id);
+            if crate::ui::hui::slots::is_hidden(slot, &item) {
+                continue;
+            }
             let ic = cmd.icon.as_deref().map(crate::ui::hui::ext_icon).unwrap_or(Icon::Extension);
             let id = format!("ext:{}:{}", m.id, cmd.id);
             let kw = format!("{} {} extension", m.name, cmd.id);

@@ -1,0 +1,11 @@
+{
+  "Allowed": "已允许",
+  "Allowing…": "正在允许…",
+  "Game not in the library": "游戏不在游戏库中",
+  "Must be a multiple of {step}.": "必须是 {step} 的倍数。",
+  "Not allowed": "未允许",
+  "Pick a file, not a folder.": "请选择文件，而不是文件夹。",
+  "Pick a folder, not a file.": "请选择文件夹，而不是文件。",
+  "This option is no longer available.": "此选项已不可用。",
+  "This page is not available.": "此页面不可用。"
+}

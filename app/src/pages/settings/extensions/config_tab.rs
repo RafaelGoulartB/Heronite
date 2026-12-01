@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 use super::panel::{extract_https_host, format_origin_valid, ExtensionSettingsPanel};
 use super::sources::resolve_choices;
-use super::validate::{format_num, is_enabled, is_visible};
+use super::validate::{self, format_num, is_enabled, is_visible};
 use crate::icons::Icon;
 use crate::pages::{status_pill, tag_pill};
 use crate::services::extensions::InstalledExtSummary;
@@ -105,8 +105,8 @@ impl ExtensionSettingsPanel {
                                 cx.notify();
                             })))
                             .child(button_sm("ext-act-confirm", ButtonKind::Primary, tr!("Continue")).on_click(cx.listener(
-                                move |this, _, _, cx| {
-                                    this.run_action(action.clone(), cx);
+                                move |this, _, window, cx| {
+                                    this.run_action(action.clone(), window, cx);
                                 },
                             ))),
                     ),
@@ -240,7 +240,8 @@ impl ExtensionSettingsPanel {
 
     fn render_field(&self, field: &SettingField, disabled: bool, snapshot: &ExtSnapshot, cx: &mut Context<Self>) -> Div {
         let label = field.label.clone().unwrap_or_else(|| field.key.clone());
-        let err = self.errors.get(&field.key).cloned();
+        // A saved choice the options no longer have shows as invalid at once.
+        let err = self.errors.get(&field.key).cloned().or_else(|| validate::stale_option(field, self.values.get(&field.key)));
 
         let body = match &field.kind {
             FieldKind::Text => {
@@ -388,12 +389,12 @@ impl ExtensionSettingsPanel {
                         kind,
                         if running { tr!("Running\u{2026}").into() } else { label },
                         !disabled && self.action_running.is_none(),
-                        cx.listener(move |this, _, _, cx| {
+                        cx.listener(move |this, _, window, cx| {
                             if let Some(prompt) = &confirm {
                                 this.pending_confirm_action = Some((act.clone(), prompt.clone()));
                                 cx.notify();
                             } else {
-                                this.run_action(act.clone(), cx);
+                                this.run_action(act.clone(), window, cx);
                             }
                         }),
                     ),

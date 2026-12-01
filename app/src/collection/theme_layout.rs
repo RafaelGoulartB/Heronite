@@ -747,26 +747,28 @@ pub(super) fn inject_ext_widgets_for(
         LayoutTarget::Shell => WidgetTarget::Shell,
         LayoutTarget::Card => return Vec::new(),
     };
-    let (slot_key, region) = match target {
-        LayoutTarget::Focus => ("focus.panels", "focus_panels"),
-        LayoutTarget::Drawer => ("drawer.panels", "drawer_panels"),
-        LayoutTarget::Shell => ("shell.header.actions", "header_actions"),
+    let region = match target {
+        LayoutTarget::Focus => "focus_panels",
+        LayoutTarget::Drawer => "drawer_panels",
+        LayoutTarget::Shell => "header_actions",
         LayoutTarget::Card => return Vec::new(),
     };
-    let prefs = ext_slots.and_then(|m| m.get(slot_key));
+    let mut slot_key = "";
     let mut placements: Vec<ExtWidgetPlacement> = Vec::new();
     for m in crate::ui::hui::cached_manifests() {
         for w in &m.contributes.widgets {
             if !w.targets.contains(&want) {
                 continue;
             }
-            let full_id = format!("ext:{}.{}", m.id, w.id);
-            if prefs.is_some_and(|p| p.hidden.iter().any(|h| h == &full_id)) {
+            let (slot, full_id) = crate::ui::hui::contribution_slot(crate::ui::hui::Contribution::Widget(want), &m.id, &w.id);
+            slot_key = slot;
+            if ext_slots.and_then(|m| m.get(slot)).is_some_and(|p| p.hidden.iter().any(|h| h == &full_id)) {
                 continue;
             }
             placements.push(ExtWidgetPlacement { id: full_id, region: region.to_owned(), default_anchor: w.default_anchor.clone() });
         }
     }
+    let prefs = ext_slots.and_then(|m| m.get(slot_key));
     if let Some(p) = prefs.filter(|p| !p.order.is_empty()) {
         placements.sort_by_key(|w| p.order.iter().position(|o| o == &w.id).unwrap_or(usize::MAX));
     }
@@ -783,7 +785,14 @@ pub(super) fn inject_ext_widgets_for(
 /// Renders up to 3 derived extension badges for `game_key` in 0 ms from
 /// `ExtSnapshot::card_badges` (zero JS on card render).
 pub(super) fn render_card_ext_badges(game_key: &str) -> Option<AnyElement> {
-    let badges = crate::ui::hui::cached_snapshot().card_badges(game_key);
+    let badges: Vec<_> = crate::ui::hui::cached_snapshot()
+        .card_badges(game_key)
+        .into_iter()
+        .filter(|b| {
+            let (slot, item) = crate::ui::hui::contribution_slot(crate::ui::hui::Contribution::CardBadge, &b.ext_id, &b.key);
+            !crate::ui::hui::slots::is_hidden(slot, &item)
+        })
+        .collect();
     if badges.is_empty() {
         return None;
     }
@@ -810,6 +819,15 @@ pub(super) fn render_card_ext_badges(game_key: &str) -> Option<AnyElement> {
         }),
     );
     Some(row.into_any_element())
+}
+
+/// The extensions' badges of `game_key` laid over the top-right of a cover,
+/// for the cards that do not place `card.ext_badges` themselves (the app's
+/// own card, a theme's layout without it). Never over the selection's tick:
+/// that one only shows in pick mode, and then so do these, below it.
+pub(super) fn card_ext_badges_overlay(game_key: &str) -> Option<AnyElement> {
+    let row = render_card_ext_badges(game_key)?;
+    Some(div().absolute().top(px(6.)).right(px(6.)).max_w_full().flex().justify_end().child(row).into_any_element())
 }
 
 /// Renders a lightweight 0 ms fallback extension widget card when `ext:<id>.<w>`
@@ -935,13 +953,6 @@ impl<'a> Renderer<'a> {
 
     /// `node` (evaluated, see [`LayoutTree::evaluate`]) as an element.
     pub fn render(&mut self, node: &LayoutNode) -> AnyElement {
-        if self.target == LayoutTarget::Drawer && self.ext_widgets.is_empty() {
-            let mut cloned = node.clone();
-            let ids = inject_ext_widgets_for(&mut cloned, LayoutTarget::Drawer, self.theme, None);
-            if !ids.is_empty() {
-                return self.render_opt(&cloned).unwrap_or_else(|| div().into_any_element());
-            }
-        }
         self.render_opt(node).unwrap_or_else(|| div().into_any_element())
     }
 

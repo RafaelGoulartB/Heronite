@@ -1,0 +1,11 @@
+{
+  "Allowed": "Autorisé",
+  "Allowing…": "Autorisation…",
+  "Game not in the library": "Jeu absent de la bibliothèque",
+  "Must be a multiple of {step}.": "Doit être un multiple de {step}.",
+  "Not allowed": "Non autorisé",
+  "Pick a file, not a folder.": "Choisissez un fichier, pas un dossier.",
+  "Pick a folder, not a file.": "Choisissez un dossier, pas un fichier.",
+  "This option is no longer available.": "Cette option n'est plus disponible.",
+  "This page is not available.": "Cette page n'est pas disponible."
+}

@@ -328,6 +328,14 @@ impl CollectionView {
     }
 
     pub(super) fn render_header(&mut self, list_w: f32, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        // What Settings → Extensions switched on or off lives in one place;
+        // the Collection's copy follows it (what it saves keeps the change).
+        crate::ui::hui::slots::seed_prefs(&self.ui.ext_slots);
+        let shared = crate::ui::hui::slots::prefs();
+        if self.ui.ext_slots != shared {
+            self.ui.ext_slots = shared;
+        }
+        crate::ui::hui::pictures::sync_library(self.lib.as_ref(), &self.cover_chains, cx);
         let view = self.view_dropdown(cx);
         let view = self.view_button_group(view, cx);
         let (nav, search, onboarding) = (self.nav_dropdown(cx), self.search_box(window, cx), self.onboarding_button(cx));
@@ -394,11 +402,12 @@ impl CollectionView {
     /// Extension `shell.header.actions`: capped at 2 visible icon buttons, with
     /// an overflow `…` dropdown when more actions are contributed.
     fn ext_header_actions_row(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        use crate::ui::hui::{cached_manifests, eval_ext_when, ext_icon, ExtWhenGame};
+        use crate::ui::hui::{cached_manifests, contribution_slot, eval_ext_when, ext_icon, Contribution, ExtWhenGame};
         let manifests = cached_manifests();
         if manifests.is_empty() {
             return None;
         }
+        let mut slot_key = "";
         let sel_key = self.selected.as_deref();
         let ext_data = crate::services::extensions::theme_data(sel_key);
         let gctx = self
@@ -414,17 +423,20 @@ impl CollectionView {
                         continue;
                     }
                 }
-                let slot_key = format!("ext:{}.{}", m.id, act.id);
-                items.push((slot_key, (m.id.clone(), act.clone())));
+                let (slot, item_id) = contribution_slot(Contribution::HeaderAction, &m.id, &act.id);
+                slot_key = slot;
+                items.push((item_id, (m.id.clone(), act.clone())));
             }
         }
-        let ordered = self.ext_slot_filter_and_order("shell.header.actions", items);
+        let ordered = crate::ui::hui::slots::filter_and_order(slot_key, items);
+        let shell_widgets = self.ext_shell_widgets(cx);
         if ordered.is_empty() {
-            return None;
+            return (!shell_widgets.is_empty())
+                .then(|| div().flex().flex_none().items_center().gap(px(6.)).children(shell_widgets).into_any_element());
         }
         const MAX_VISIBLE: usize = 2;
         let selected_arg = self.selected.as_deref().map(|k| serde_json::json!({ "gameKey": k })).unwrap_or(serde_json::Value::Null);
-        let mut row = div().flex().flex_none().items_center().gap(px(4.));
+        let mut row = div().flex().flex_none().items_center().gap(px(4.)).children(shell_widgets);
         for (i, (_, (ext_id, act))) in ordered.iter().take(MAX_VISIBLE).enumerate() {
             let ic = act.icon.as_deref().map(ext_icon).unwrap_or(Icon::Extension);
             let eid = ext_id.clone();
@@ -474,6 +486,33 @@ impl CollectionView {
             row = row.child(dd);
         }
         Some(row.into_any_element())
+    }
+
+    /// The `shell` widgets of the extensions, live (their surface), each in
+    /// a compact box of the header's height and at most a pill wide: they sit
+    /// with the header actions, where a theme's shell has its
+    /// `ext.region.header_actions` (or the app's own header).
+    fn ext_shell_widgets(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        use crate::ui::hui::{cached_manifests, contribution_slot, widgets::widget_view, Contribution};
+        use heronite_ext::manifest::WidgetTarget;
+        let mut slot_key = "";
+        let mut items = Vec::new();
+        for m in cached_manifests() {
+            for w in m.contributes.widgets.iter().filter(|w| w.targets.contains(&WidgetTarget::Shell)) {
+                let (slot, item_id) = contribution_slot(Contribution::Widget(WidgetTarget::Shell), &m.id, &w.id);
+                slot_key = slot;
+                items.push((item_id, (m.id.clone(), w.clone())));
+            }
+        }
+        let game = self.selected.clone();
+        crate::ui::hui::slots::filter_and_order(slot_key, items)
+            .into_iter()
+            .filter_map(|(_, (ext_id, w))| {
+                let surface = w.surface.as_deref()?;
+                let el = widget_view(&ext_id, &w.id, surface, WidgetTarget::Shell, game.as_deref(), cx)?;
+                Some(div().flex_none().max_w(px(360.)).max_h(theme::HEADER_H).overflow_hidden().child(el).into_any_element())
+            })
+            .collect()
     }
 
     /// Extension `shell.status.pills`: compact header pills for active

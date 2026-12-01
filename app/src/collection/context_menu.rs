@@ -700,11 +700,12 @@ impl CollectionView {
         flyout_left: bool,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        use crate::ui::hui::{cached_manifests, eval_ext_when, ext_icon, ExtWhenGame};
+        use crate::ui::hui::{cached_manifests, contribution_slot, eval_ext_when, ext_icon, Contribution, ExtWhenGame};
         let manifests = cached_manifests();
         if manifests.is_empty() {
             return Vec::new();
         }
+        let mut slot_key = "";
         let ext_data = crate::services::extensions::theme_data(Some(&game.key));
         let gctx = ExtWhenGame { selected: true, installed: game.installed, playing, favourite: game.favourite };
         let mut candidates = Vec::new();
@@ -715,11 +716,12 @@ impl CollectionView {
                         continue;
                     }
                 }
-                let slot_key = format!("ext:{}.{}", m.id, mi.id);
-                candidates.push((slot_key, (m.id.clone(), mi.clone())));
+                let (slot, item_id) = contribution_slot(Contribution::GameMenu, &m.id, &mi.id);
+                slot_key = slot;
+                candidates.push((item_id, (m.id.clone(), mi.clone())));
             }
         }
-        let ordered = self.ext_slot_filter_and_order("game_menu", candidates);
+        let ordered = crate::ui::hui::slots::filter_and_order(slot_key, candidates);
         let mut rows = Vec::new();
         for (idx, (_, (ext_id, mi))) in ordered.into_iter().enumerate() {
             let ic = mi.icon.as_deref().map(ext_icon).unwrap_or(Icon::Extension);

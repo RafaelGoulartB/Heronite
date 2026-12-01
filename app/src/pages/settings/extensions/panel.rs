@@ -192,7 +192,9 @@ impl ExtensionSettingsPanel {
                 }
                 panel.loading = false;
                 panel.catalog = catalog;
-                panel.ext_slots = slots;
+                // One copy for every place that draws (see `ui::hui::slots`).
+                crate::ui::hui::slots::seed_prefs(&slots);
+                panel.ext_slots = crate::ui::hui::slots::prefs();
                 match loaded {
                     Ok(view) => {
                         panel.apply_loaded_view(view, window, cx);
@@ -444,15 +446,33 @@ impl ExtensionSettingsPanel {
         cx: &mut Context<Self>,
     ) {
         let prompt = if is_dir { tr!("Choose a folder") } else { tr!("Choose a file") };
+        // The field, to check the pick against (`must_exist`, `ext`, filters).
+        let field = self.pick_field(&setting_key, list_target.as_ref());
         choose_path(window, cx, is_dir, prompt, move |panel: &mut Self, chosen, _, cx| {
             let path = PathBuf::from(&chosen);
             let ext_id = panel.ext_id.clone();
             let grant_setting = setting_key.clone();
-            let task =
-                panel.service.update(cx, |s, cx| s.grant_folder_or_file(&ext_id, &pick_id, path, Some(access), Some(grant_setting), cx));
             let list_target = list_target.clone();
             let setting_key = setting_key.clone();
+            let pick_id = pick_id.clone();
+            let probe = path.clone();
             cx.spawn(async move |this, cx| {
+                // What the path is, off the UI thread; a handle hides it afterwards.
+                let (path_is_dir, path_is_file) = cx.background_spawn(async move { (probe.is_dir(), probe.is_file()) }).await;
+                let problem = field.as_ref().and_then(|f| validate::pick_problem(f, path_is_dir, path_is_file, &path));
+                let task = this.update(cx, |panel, cx| {
+                    if let Some(msg) = &problem {
+                        panel.errors.insert(setting_key.clone(), msg.clone());
+                        cx.notify();
+                        return None;
+                    }
+                    Some(
+                        panel
+                            .service
+                            .update(cx, |s, cx| s.grant_folder_or_file(&ext_id, &pick_id, path, Some(access), Some(grant_setting), cx)),
+                    )
+                });
+                let Ok(Some(task)) = task else { return };
                 let res = task.await;
                 this.update(cx, |panel, cx| {
                     match res {
@@ -478,7 +498,31 @@ impl ExtensionSettingsPanel {
         });
     }
 
+    /// The folder or file field a pick is for (a list's item field when
+    /// `list_target` names one).
+    fn pick_field(&self, setting_key: &str, list_target: Option<&(String, usize, String)>) -> Option<heronite_ext::schema::SettingField> {
+        let schema = &self.loaded.as_ref()?.schema;
+        match list_target {
+            Some((list_key, _, sub_key)) => match &schema.field(list_key)?.kind {
+                FieldKind::List { item, .. } => item.iter().find(|f| &f.key == sub_key).cloned(),
+                _ => None,
+            },
+            None => schema.field(setting_key).cloned(),
+        }
+    }
+
+    /// Whether what is on screen differs from what is saved.
+    pub(super) fn has_pending_edits(&self) -> bool {
+        !self.secret_edits.is_empty() || self.loaded.as_ref().is_some_and(|l| l.values != self.values)
+    }
+
     pub(super) fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.save_then(None, window, cx);
+    }
+
+    /// Saves, and when that went well runs the button `after` (its handler
+    /// reads the saved settings, so it must see what is on screen).
+    fn save_then(&mut self, after: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         if self.save_busy {
             return;
         }
@@ -557,6 +601,9 @@ impl ExtensionSettingsPanel {
                         panel.save_feedback = Some((false, tr!("Settings saved.").into()));
                         panel.service.update(cx, |s, cx| s.refresh_installed(cx));
                         panel.load_all(window, cx);
+                        if let Some(action) = after {
+                            panel.start_action(action, cx);
+                        }
                     }
                     Err(e) => {
                         panel.save_feedback = Some((true, e));
@@ -600,7 +647,21 @@ impl ExtensionSettingsPanel {
         cx.notify();
     }
 
-    pub(super) fn run_action(&mut self, action: String, cx: &mut Context<Self>) {
+    /// Runs a button's handler; edits not saved yet are saved first (when
+    /// they are valid), so the handler sees them.
+    pub(super) fn run_action(&mut self, action: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.action_running.is_some() {
+            return;
+        }
+        self.pending_confirm_action = None;
+        if self.has_pending_edits() {
+            self.save_then(Some(action), window, cx);
+        } else {
+            self.start_action(action, cx);
+        }
+    }
+
+    fn start_action(&mut self, action: String, cx: &mut Context<Self>) {
         if self.action_running.is_some() {
             return;
         }
@@ -700,6 +761,41 @@ impl ExtensionSettingsPanel {
         cx.notify();
     }
 
+    /// Allows or takes back the optional permission `key` (the manager
+    /// does it off the UI thread; an optional `background` joins or leaves
+    /// the schedule with it).
+    pub(super) fn set_optional(&mut self, key: String, allow: bool, cx: &mut Context<Self>) {
+        if self.grants_busy.is_some() {
+            return;
+        }
+        let Some(manager) = self.service.read(cx).manager().cloned() else { return };
+        self.grants_busy = Some(format!("optional:{key}"));
+        self.action_feedback = None;
+        let ext_id = self.ext_id.clone();
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_spawn(async move {
+                    if allow {
+                        manager.approve_optional(&ext_id, &key).map_err(|e| e.to_string())
+                    } else {
+                        manager.revoke_grant(&ext_id, &format!("optional:{key}")).map(|_| ()).map_err(|e| e.to_string())
+                    }
+                })
+                .await;
+            this.update(cx, |panel, cx| {
+                panel.grants_busy = None;
+                if let Err(e) = res {
+                    panel.action_feedback = Some((true, e));
+                }
+                panel.service.update(cx, |s, cx| s.refresh_installed(cx));
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
     pub(super) fn reenable_ext(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.reenable_busy {
             return;
@@ -755,17 +851,23 @@ impl ExtensionSettingsPanel {
         self.ext_slots.get(slot).is_some_and(|p| p.hidden.iter().any(|h| h == item_id))
     }
 
-    pub(super) fn toggle_slot_visibility(&mut self, slot: String, item_id: String, cx: &mut Context<Self>) {
-        let entry = self.ext_slots.entry(slot.clone()).or_default();
-        if let Some(pos) = entry.hidden.iter().position(|h| h == &item_id) {
-            entry.hidden.remove(pos);
-        } else {
-            entry.hidden.push(item_id);
-        }
-        if entry.is_empty() {
-            self.ext_slots.remove(&slot);
+    /// Shows the contribution that is (even in one place) hidden, hides the
+    /// one that is shown; in every place it appears in.
+    pub(super) fn toggle_slots_visibility(&mut self, places: &[(String, String)], cx: &mut Context<Self>) {
+        let show = places.iter().any(|(slot, id)| self.is_slot_hidden(slot, id));
+        for (slot, item_id) in places {
+            let entry = self.ext_slots.entry(slot.clone()).or_default();
+            entry.hidden.retain(|h| h != item_id);
+            if !show {
+                entry.hidden.push(item_id.clone());
+            }
+            if entry.is_empty() {
+                self.ext_slots.remove(slot);
+            }
         }
         let slots = self.ext_slots.clone();
+        // The places that draw it read this at once, no restart.
+        crate::ui::hui::slots::set_prefs(slots.clone());
         let app_paths = self.app_paths.clone();
         cx.background_spawn(async move {
             let mut ui = UiState::load(&app_paths);

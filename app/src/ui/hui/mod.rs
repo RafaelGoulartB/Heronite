@@ -9,12 +9,17 @@
 mod dialog;
 pub mod effects;
 pub mod image;
+mod markdown;
+pub mod pictures;
 pub mod render;
 mod render_collections;
 mod render_inputs;
+pub mod slots;
+mod walk;
+pub mod widgets;
 
-use std::collections::BTreeMap;
-use std::sync::{Arc, RwLock};
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Mutex, RwLock};
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -29,6 +34,7 @@ use crate::services::extensions::InstalledExtSummary;
 use crate::theme;
 
 pub use dialog::HuiSurfaceView;
+pub use slots::{contribution_slot, widget_slots, Contribution};
 
 /// Running background job reported by an extension (displayed in `shell.status.pills`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -124,6 +130,7 @@ pub fn eval_ext_when(expr: &str, ext_id: &str, ext_data: Option<&ExtThemeData>, 
     }
     let normalized = normalize_ext_expr(trimmed, ext_id);
     let Ok(parsed) = WhenExpr::parse(&normalized, &[]) else {
+        report_bad_when(expr, ext_id);
         return false;
     };
     let options = BTreeMap::new();
@@ -133,6 +140,15 @@ pub fn eval_ext_when(expr: &str, ext_id: &str, ext_data: Option<&ExtThemeData>, 
     ctx.game_playing = game.playing;
     ctx.game_favourite = game.favourite;
     parsed.eval(&ctx)
+}
+
+/// Says once per expression that it does not parse (it hides what it guards).
+fn report_bad_when(expr: &str, ext_id: &str) {
+    static SEEN: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    if seen.len() < 256 && seen.insert(format!("{ext_id}\u{0}{expr}")) {
+        log::debug!("extension {ext_id}: the expression {expr:?} does not parse, so it is false");
+    }
 }
 
 fn normalize_ext_expr(expr: &str, ext_id: &str) -> String {
@@ -265,10 +281,15 @@ pub fn badge_tone(t: BadgeTone) -> Tone {
     }
 }
 
-/// Renders an inline `HuiSurface::Widget` (or fallback card) for Focus / Drawer
-/// panels and tabs without panicking on empty or malformed trees.
+/// A static card of `nodes` (no callbacks, no pictures): what a widget shows
+/// before its surface has a first frame, from the published data.
 pub fn render_widget_nodes(ext_name: &str, nodes: &[HuiNode]) -> AnyElement {
-    let body = render::render_static_nodes(nodes);
+    let inputs = std::collections::HashMap::new();
+    let tabs = std::collections::HashMap::new();
+    let open_selects = std::collections::HashSet::new();
+    let pictures = pictures::FramePictures::default();
+    let st = render::RenderState { inputs: &inputs, tabs: &tabs, open_selects: &open_selects, busy: false, cb: None, pictures: &pictures };
+    let body = render::render_nodes(nodes, heronite_ext::hui::Gap::Normal, &st);
     div()
         .flex()
         .flex_col()

@@ -98,8 +98,13 @@ impl CollectionView {
         ctx.game_playing = vm.playing;
         ctx.game_favourite = vm.favourite;
         ctx.game_has_hero = self.theme_has_hero(&vm.key, stepped(width), HERO_H, scale);
-        let root = tree.evaluate(&ctx);
-        let avail = self.available_game_widgets(vm, cx);
+        let mut root = tree.evaluate(&ctx);
+        let prefs = crate::ui::hui::slots::prefs();
+        let injected = super::theme_layout::inject_ext_widgets_for(&mut root, LayoutTarget::Drawer, &drawn.theme, Some(&prefs));
+        let mut avail = self.available_game_widgets(vm, cx);
+        avail.extend(injected);
+        let ext_widgets = self.build_ext_widgets(heronite_ext::manifest::WidgetTarget::Drawer, &vm.key, cx);
+        avail.extend(ext_widgets.keys().cloned());
         let contents = collect_with(&root, LayoutTarget::Drawer, &self.theme_tabs, Some(&avail));
         let slots = measure_with(&root, width, LayoutTarget::Drawer, &self.theme_tabs, Some(&avail));
         let images = self.theme_game_images(drawn, vm, &contents, width, vh, scale);
@@ -112,6 +117,7 @@ impl CollectionView {
         r.on_tab = Some(on_tab);
         r.scroll = Some((scroll.clone(), on_scroll.clone()));
         r.widgets = widgets;
+        r.ext_widgets = ext_widgets;
         r.images = images;
         r.cover_aspect = self.cover_aspect;
         r.id_prefix = "drawer".into();
@@ -123,6 +129,10 @@ impl CollectionView {
     /// The app's own drawer: the art and the title, then everything in one
     /// scrolling column.
     fn drawer_content(&mut self, vm: FocusVm, width: f32, vh: f32, hero_h: f32, scale: f32, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        // The extensions' drawer widgets, interactive, after the details.
+        let mut ext_panels: Vec<(String, AnyElement)> =
+            self.build_ext_widgets(heronite_ext::manifest::WidgetTarget::Drawer, &vm.key, cx).into_iter().collect();
+        ext_panels.sort_by(|a, b| a.0.cmp(&b.0));
         let inner_w = width - 2. * PAD;
         let head = self.drawer_head(&vm, width, hero_h, scale, cx);
 
@@ -205,6 +215,7 @@ impl CollectionView {
                             .child(facts)
                             .children(copies)
                             .child(div().mt(px(14.)).child(details))
+                            .children(ext_panels.into_iter().map(|(_, el)| el))
                             .child(div().mt(px(10.)).flex().justify_center().child(open_page)),
                     ),
             )

@@ -10,7 +10,7 @@ use heronite_i18n::tr;
 
 use super::panel::{risk_pill, ExtensionSettingsPanel};
 use crate::icons::Icon;
-use crate::pages::tag_pill;
+use crate::pages::{status_pill, tag_pill};
 use crate::services::extensions::InstalledExtSummary;
 use crate::theme;
 use crate::ui::controls::{action_button, caption, card, ButtonKind};
@@ -21,6 +21,7 @@ impl ExtensionSettingsPanel {
     pub(super) fn render_permissions_tab(&self, ext: &InstalledExtSummary, cx: &mut Context<Self>) -> Div {
         let mut col = div().flex().flex_col().gap(px(14.));
 
+        let grants_now = self.service.read(cx).grants(&ext.id);
         // 1. Declared permissions grouped by RiskLevel.
         let perms: Vec<&PermissionItem> = ext.permissions_summary.iter().filter(|i| i.kind == ItemKind::Permission).collect();
         if perms.is_empty() {
@@ -42,7 +43,7 @@ impl ExtensionSettingsPanel {
                     RiskLevel::Medium => tr!("Medium-risk permissions"),
                     RiskLevel::Low => tr!("Low-risk permissions"),
                 };
-                let rows: Vec<AnyElement> = items.into_iter().map(|p| render_permission_row(p).into_any_element()).collect();
+                let rows: Vec<AnyElement> = items.into_iter().map(|p| self.permission_row(p, &grants_now, cx)).collect();
                 col = col.child(div().flex().flex_col().child(caption(heading)).child(card(rows)));
             }
         }
@@ -60,6 +61,38 @@ impl ExtensionSettingsPanel {
         col = col.child(div().flex().flex_col().child(caption(tr!("Active runtime grants"))).child(grants_block));
 
         col
+    }
+
+    /// A declared permission; an optional one also says whether it is allowed
+    /// and has the button that allows or takes it back.
+    fn permission_row(&self, p: &PermissionItem, grants: &[GrantEntry], cx: &mut Context<Self>) -> AnyElement {
+        let row = render_permission_row(p);
+        if !p.optional {
+            return row.into_any_element();
+        }
+        let grant_id = format!("optional:{}", p.key);
+        let allowed = grants.iter().any(|g| g.id == grant_id);
+        let busy = self.grants_busy.as_deref() == Some(grant_id.as_str());
+        let key = p.key.clone();
+        let control = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(8.))
+            .child(if allowed { status_pill(tr!("Allowed"), theme::success()) } else { tag_pill(tr!("Not allowed")) })
+            .child(action_button(
+                SharedString::from(format!("ext-opt-{}", p.key)),
+                if allowed { ButtonKind::Danger } else { ButtonKind::Primary },
+                match (allowed, busy) {
+                    (true, true) => tr!("Revoking\u{2026}"),
+                    (true, false) => tr!("Revoke"),
+                    (false, true) => tr!("Allowing\u{2026}"),
+                    (false, false) => tr!("Allow"),
+                },
+                self.grants_busy.is_none(),
+                cx.listener(move |this, _, _, cx| this.set_optional(key.clone(), !allowed, cx)),
+            ));
+        div().flex().items_center().gap(px(12.)).child(div().flex_1().min_w_0().child(row)).child(control).into_any_element()
     }
 
     fn render_grant_row(&self, g: &GrantEntry, cx: &mut Context<Self>) -> Div {

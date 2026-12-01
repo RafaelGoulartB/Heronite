@@ -6,7 +6,7 @@
 //! surface via `ExtensionsService::send_surface_msg` (or show a toast for
 //! standalone `RequestWebLogin` actions).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
@@ -155,6 +155,27 @@ pub fn drain_pending_effects(surface_id: ActiveSurfaceId, svc: &Entity<Extension
     }
 }
 
+/// Whether the picked `path` is what the pick asked for: a folder for a
+/// folder pick, a file (with one of the `filters` extensions, when it has any)
+/// for a file pick. `None` when it is; else what to tell the surface.
+pub fn pick_problem(is_dir: bool, is_file: bool, directory: bool, filters: &[String], path: &Path) -> Option<String> {
+    if directory {
+        return (!is_dir).then(|| tr!("Pick a folder, not a file.").to_string());
+    }
+    if !is_file {
+        return Some(tr!("Pick a file, not a folder.").to_string());
+    }
+    if filters.is_empty() {
+        return None;
+    }
+    let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    let ok = filters.iter().any(|f| {
+        let f = f.trim().trim_start_matches('.').trim_start_matches("*.");
+        f == "*" || f.eq_ignore_ascii_case(&ext)
+    });
+    (!ok).then(|| tr!("Allowed file types: {types}", types = filters.join(", ")).to_string())
+}
+
 /// Launches a native folder or file picker, grants the chosen path via
 /// `grant_folder_or_file`, and sends the opaque handle id back to `surface_id`.
 pub fn trigger_path_pick(
@@ -166,6 +187,29 @@ pub fn trigger_path_pick(
     svc: Entity<ExtensionsService>,
     cx: &mut App,
 ) {
+    trigger_path_pick_with(surface_id, ext_id, pick_id, directory, Vec::new(), on_result, svc, cx);
+}
+
+/// [`trigger_path_pick`] for a file pick with `filters` (extensions): the
+/// native dialog cannot filter, so what is picked is checked afterwards and
+/// a path of another kind is answered as an error, never granted.
+#[allow(clippy::too_many_arguments)]
+pub fn trigger_path_pick_with(
+    surface_id: ActiveSurfaceId,
+    ext_id: String,
+    pick_id: String,
+    directory: bool,
+    filters: Vec<String>,
+    on_result: String,
+    svc: Entity<ExtensionsService>,
+    cx: &mut App,
+) {
+    // The system's chooser cannot be driven by a controller: console mode's
+    // surface opens its own browser and grants what is picked.
+    if crate::console::active() {
+        crate::console::ext_surface::picks::request_pick(surface_id, ext_id, pick_id, directory, filters, on_result, svc, cx);
+        return;
+    }
     let prompt = if directory { tr!("Select folder") } else { tr!("Select file") };
     let rx =
         cx.prompt_for_paths(PathPromptOptions { files: !directory, directories: directory, multiple: false, prompt: Some(prompt.into()) });
@@ -173,31 +217,66 @@ pub fn trigger_path_pick(
         let picked = rx.await.ok().and_then(Result::ok).flatten().and_then(|mut v| v.drain(..).next());
         let Some(path) = picked else {
             svc.update(cx, |s, cx| {
-                let _ = s.send_surface_msg(surface_id, json!({ "action": on_result, "pickId": pick_id, "cancelled": true }), cx);
+                let _ = s.send_surface_event(surface_id, json!({ "action": on_result, "pickId": pick_id, "cancelled": true }), false, cx);
             });
             return;
         };
         let display = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.to_string_lossy().into_owned());
-        let grant_task = svc.update(cx, |s, cx| s.grant_folder_or_file(&ext_id, &pick_id, path, None, None, cx));
-        let res = grant_task.await;
-        let msg = match res {
-            Ok(handle) => json!({
-                "action": on_result,
-                "pickId": pick_id,
-                "handleId": handle.0,
-                "display": display,
-            }),
-            Err(err) => json!({
-                "action": on_result,
-                "pickId": pick_id,
-                "error": err,
-            }),
+        // What the path is, off the UI thread.
+        let kind_path = path.clone();
+        let (is_dir, is_file) = cx.background_spawn(async move { (kind_path.is_dir(), kind_path.is_file()) }).await;
+        let msg = match pick_problem(is_dir, is_file, directory, &filters, &path) {
+            Some(error) => json!({ "action": on_result, "pickId": pick_id, "error": error }),
+            None => {
+                let grant_task = svc.update(cx, |s, cx| s.grant_folder_or_file(&ext_id, &pick_id, path, None, None, cx));
+                match grant_task.await {
+                    Ok(handle) => json!({
+                        "action": on_result,
+                        "pickId": pick_id,
+                        "handleId": handle.0,
+                        "display": display,
+                    }),
+                    Err(err) => json!({
+                        "action": on_result,
+                        "pickId": pick_id,
+                        "error": err,
+                    }),
+                }
+            }
         };
         svc.update(cx, |s, cx| {
-            let _ = s.send_surface_msg(surface_id, msg, cx);
+            let _ = s.send_surface_event(surface_id, msg, true, cx);
         });
     })
     .detach();
+}
+
+/// The `action` of the message that answers the `http` effect `request_id`.
+pub fn http_result_action(request_id: &str) -> String {
+    format!("http:{request_id}")
+}
+
+/// The message that answers an `http` effect: `{ ok, status, headers, body,
+/// url }`, or `{ ok: false, error }`.
+pub fn http_result_msg(request_id: &str, result: Result<Value, String>) -> Value {
+    let mut msg = json!({ "action": http_result_action(request_id), "requestId": request_id });
+    let fields = match result {
+        Ok(resp) => {
+            let status = resp.get("status").and_then(Value::as_u64).unwrap_or(0);
+            json!({
+                "ok": (200..300).contains(&status),
+                "status": status,
+                "headers": resp.get("headers").cloned().unwrap_or_else(|| json!({})),
+                "body": resp.get("body").cloned().unwrap_or(Value::Null),
+                "url": resp.get("url").cloned().unwrap_or(Value::Null),
+            })
+        }
+        Err(error) => json!({ "ok": false, "error": error }),
+    };
+    if let (Some(m), Some(f)) = (msg.as_object_mut(), fields.as_object()) {
+        m.extend(f.clone());
+    }
+    msg
 }
 
 fn execute_effect(surface_id: ActiveSurfaceId, ext_id: &str, effect: HuiEffect, svc: &Entity<ExtensionsService>, cx: &mut App) {
@@ -205,8 +284,8 @@ fn execute_effect(surface_id: ActiveSurfaceId, ext_id: &str, effect: HuiEffect, 
         HuiEffect::PickFolder { pick_id, on_result } => {
             trigger_path_pick(surface_id, ext_id.to_owned(), pick_id, true, on_result, svc.clone(), cx);
         }
-        HuiEffect::PickFile { pick_id, on_result, .. } => {
-            trigger_path_pick(surface_id, ext_id.to_owned(), pick_id, false, on_result, svc.clone(), cx);
+        HuiEffect::PickFile { pick_id, on_result, filters } => {
+            trigger_path_pick_with(surface_id, ext_id.to_owned(), pick_id, false, filters, on_result, svc.clone(), cx);
         }
         HuiEffect::AuthWebSignIn { login_id, on_complete } => {
             let read = svc.read(cx);
@@ -222,9 +301,10 @@ fn execute_effect(surface_id: ActiveSurfaceId, ext_id: &str, effect: HuiEffect, 
             let manager = read.manager().cloned();
             let (Some(spec), Some(manager)) = (spec, manager) else {
                 svc.update(cx, |s, cx| {
-                    let _ = s.send_surface_msg(
+                    let _ = s.send_surface_event(
                         surface_id,
                         json!({ "action": on_complete, "loginId": login_id, "ok": false, "error": "web login is not declared" }),
+                        false,
                         cx,
                     );
                 });
@@ -235,6 +315,8 @@ fn execute_effect(surface_id: ActiveSurfaceId, ext_id: &str, effect: HuiEffect, 
             let svc = svc.clone();
             cx.spawn(async move |cx| {
                 let outcome = task.await;
+                // The user finished the sign-in herself: that is a gesture.
+                let gesture = matches!(outcome, WebLoginOutcome::SignedIn { .. });
                 let msg = match outcome {
                     WebLoginOutcome::SignedIn { count } => {
                         json!({ "action": on_complete, "loginId": login_id, "ok": true, "cookies": count })
@@ -247,7 +329,7 @@ fn execute_effect(surface_id: ActiveSurfaceId, ext_id: &str, effect: HuiEffect, 
                     }
                 };
                 svc.update(cx, |s, cx| {
-                    let _ = s.send_surface_msg(surface_id, msg, cx);
+                    let _ = s.send_surface_event(surface_id, msg, gesture, cx);
                 });
             })
             .detach();
@@ -259,7 +341,7 @@ fn execute_effect(surface_id: ActiveSurfaceId, ext_id: &str, effect: HuiEffect, 
                 cx.background_executor().timer(delay).await;
                 svc.update(cx, |s, cx| {
                     if s.surface(surface_id).is_some() {
-                        let _ = s.send_surface_msg(surface_id, json!({ "action": action }), cx);
+                        let _ = s.send_surface_event(surface_id, json!({ "action": action }), false, cx);
                     }
                 });
             })
@@ -294,7 +376,7 @@ fn execute_effect(surface_id: ActiveSurfaceId, ext_id: &str, effect: HuiEffect, 
                             Ok(val) => json!({ "action": format!("job:{job_id}"), "jobId": job_id, "ok": true, "result": val }),
                             Err(err) => json!({ "action": format!("job:{job_id}"), "jobId": job_id, "ok": false, "error": err }),
                         };
-                        let _ = s.send_surface_msg(surface_id, msg, cx);
+                        let _ = s.send_surface_event(surface_id, msg, false, cx);
                     }
                     cx.emit(extensions::ExtensionsEvent::Changed);
                     cx.notify();
@@ -302,8 +384,25 @@ fn execute_effect(surface_id: ActiveSurfaceId, ext_id: &str, effect: HuiEffect, 
             })
             .detach();
         }
-        HuiEffect::Http { request_id, .. } => {
-            log::debug!("extension {ext_id}: ignoring direct HUI http effect {request_id:?} (use ctx.http inside handler)");
+        HuiEffect::Http { request_id, method, url, headers, body, local, .. } => {
+            let manager = svc.read(cx).manager().cloned();
+            let ext_id = ext_id.to_owned();
+            let svc = svc.clone();
+            cx.spawn(async move |cx| {
+                let result = match manager {
+                    _ if local => Err("a surface cannot reach the local network".to_owned()),
+                    None => Err("extensions are disabled".to_owned()),
+                    Some(m) => {
+                        let request = json!({ "url": url, "method": method, "headers": headers, "body": body });
+                        cx.background_spawn(async move { m.broker().effect_http(&ext_id, request) }).await
+                    }
+                };
+                let msg = http_result_msg(&request_id, result);
+                svc.update(cx, |s, cx| {
+                    let _ = s.send_surface_event(surface_id, msg, false, cx);
+                });
+            })
+            .detach();
         }
         // Handled immediately by `ExtensionsService::apply_effects`.
         HuiEffect::Toast { .. }
@@ -318,7 +417,39 @@ fn execute_effect(surface_id: ActiveSurfaceId, ext_id: &str, effect: HuiEffect, 
 
 #[cfg(test)]
 mod tests {
-    use super::parse_captured_cookies;
+    use std::path::Path;
+
+    use serde_json::json;
+
+    use super::{http_result_msg, parse_captured_cookies, pick_problem};
+
+    #[test]
+    fn a_pick_must_be_of_the_kind_asked() {
+        let p = Path::new("/x/save.JSON");
+        assert!(pick_problem(false, true, false, &[], p).is_none());
+        assert!(pick_problem(false, true, false, &["json".into()], p).is_none());
+        assert!(pick_problem(false, true, false, &[".json".into()], p).is_none());
+        assert!(pick_problem(false, true, false, &["png".into(), "jpg".into()], p).is_some());
+        assert!(pick_problem(true, false, false, &[], Path::new("/x")).is_some(), "a folder for a file pick");
+        assert!(pick_problem(false, true, true, &[], p).is_some(), "a file for a folder pick");
+        assert!(pick_problem(true, false, true, &[], Path::new("/x")).is_none());
+    }
+
+    #[test]
+    fn http_answers_carry_the_outcome() {
+        let ok = http_result_msg("r1", Ok(json!({ "status": 200, "headers": { "a": "b" }, "body": "hi", "url": "https://x/" })));
+        assert_eq!(ok["action"], "http:r1");
+        assert_eq!(ok["ok"], true);
+        assert_eq!(ok["status"], 200);
+        assert_eq!(ok["body"], "hi");
+        let not_found = http_result_msg("r2", Ok(json!({ "status": 404, "headers": {}, "body": "" })));
+        assert_eq!(not_found["ok"], false);
+        assert_eq!(not_found["status"], 404);
+        let err = http_result_msg("r3", Err("host not allowed".into()));
+        assert_eq!(err["ok"], false);
+        assert_eq!(err["error"], "host not allowed");
+        assert!(err.get("status").is_none());
+    }
 
     #[test]
     fn parse_captured_cookies_maps_fields_and_skips_empty_names() {

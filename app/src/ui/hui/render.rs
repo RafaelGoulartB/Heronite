@@ -14,6 +14,8 @@ use heronite_ext::hui::{Gap, HuiNode, Size, TabItem, Tone};
 use heronite_i18n::tr;
 use serde_json::{json, Value};
 
+use super::markdown::{self, Block, Span, SpanKind};
+use super::pictures::FramePictures;
 use super::render_collections;
 use super::render_inputs;
 use super::{ext_icon, tone_colors};
@@ -31,10 +33,21 @@ pub struct HuiCallbacks {
     pub pick_tab: Rc<dyn Fn(String, String, &mut Window, &mut App)>,
     /// Toggles an inline `HuiNode::Select` popup (node id).
     pub toggle_select: Rc<dyn Fn(String, &mut Window, &mut App)>,
-    /// Launches a native folder or file picker (`pick_id`, `directory`, `on_pick`).
-    pub pick_path: Rc<dyn Fn(String, bool, String, &mut Window, &mut App)>,
+    /// Launches a native folder or file picker.
+    pub pick_path: Rc<dyn Fn(PickRequest, &mut Window, &mut App)>,
     /// Requests confirmation before firing a `Button` with `confirm: Some(...)`.
     pub request_confirm: Rc<dyn Fn(String, String, String, &mut Window, &mut App)>,
+}
+
+/// A folder or file pick a node asks for.
+#[derive(Clone, Debug)]
+pub struct PickRequest {
+    pub pick_id: String,
+    pub directory: bool,
+    /// Extensions a file may have (empty: any).
+    pub filters: Vec<String>,
+    /// The action that answers.
+    pub on_pick: String,
 }
 
 /// Read-only view of retained local widget state owned by `HuiSurfaceView`.
@@ -44,16 +57,8 @@ pub struct RenderState<'a> {
     pub open_selects: &'a HashSet<String>,
     pub busy: bool,
     pub cb: Option<HuiCallbacks>,
-}
-
-/// Renders a list of HUI nodes statically (e.g. inline Focus / Drawer widgets
-/// without an interactive dialog host).
-pub fn render_static_nodes(nodes: &[HuiNode]) -> AnyElement {
-    let inputs = HashMap::new();
-    let tabs = HashMap::new();
-    let open_selects = HashSet::new();
-    let st = RenderState { inputs: &inputs, tabs: &tabs, open_selects: &open_selects, busy: false, cb: None };
-    render_nodes(nodes, Gap::Normal, &st)
+    /// The pictures of the frame that are ready (see `pictures::collect`).
+    pub pictures: &'a FramePictures,
 }
 
 /// Renders `nodes` inside a vertical flex column with semantic `gap`.
@@ -183,8 +188,8 @@ pub fn render_node(node: &HuiNode, st: &RenderState<'_>) -> AnyElement {
                 .child(text.clone())
                 .into_any_element()
         }
-        HuiNode::Rich { id, markdown } => render_rich(id, markdown),
-        HuiNode::Image { id, src, alt, size } => render_image(id, src, alt.as_deref(), *size),
+        HuiNode::Rich { id, markdown } => render_rich(id, markdown, st),
+        HuiNode::Image { id, src, alt, size } => render_image(id, src, alt.as_deref(), *size, st),
         HuiNode::Icon { name, tone, size, .. } => {
             let (fg, _, _) = tone_colors(*tone);
             icon(ext_icon(name), size_icon_px(*size), fg).into_any_element()
@@ -439,101 +444,140 @@ fn render_tabs(id: &str, active: Option<&str>, tabs: &[TabItem], st: &RenderStat
         .into_any_element()
 }
 
-fn render_rich(id: &str, markdown: &str) -> AnyElement {
-    let mut out = div().id(SharedString::from(id.to_owned())).flex().flex_col().gap(px(6.)).w_full().min_w_0();
-    let mut in_code = false;
-    let mut code_buf = Vec::new();
-    for line in markdown.lines() {
-        let trimmed = line.trim_end();
-        if trimmed.starts_with("```") {
-            if in_code {
-                out = out.child(
-                    div()
-                        .w_full()
-                        .p(px(10.))
-                        .rounded(px(theme::r_item()))
-                        .bg(theme::recess_a(0.32))
-                        .font_family(theme::FONT_MONO)
-                        .text_size(px(12.))
-                        .text_color(theme::code_text())
-                        .child(code_buf.join("\n")),
-                );
-                code_buf.clear();
+fn code_block(text: &str) -> Div {
+    div()
+        .w_full()
+        .p(px(10.))
+        .rounded(px(theme::r_item()))
+        .bg(theme::recess_a(0.32))
+        .font_family(theme::FONT_MONO)
+        .text_size(px(12.))
+        .text_color(theme::code_text())
+        .child(text.to_owned())
+}
+
+/// The text of `spans` with its marks (bold, italic, code, links); the links
+/// open in the browser (only `https` ones are links, see `markdown`).
+fn spans_text(id: SharedString, spans: &[Span]) -> AnyElement {
+    let mut text = String::new();
+    let mut highlights = Vec::new();
+    let mut links: Vec<(std::ops::Range<usize>, String)> = Vec::new();
+    for s in spans {
+        let start = text.len();
+        text.push_str(&s.text);
+        let range = start..text.len();
+        match &s.kind {
+            SpanKind::Plain => {}
+            SpanKind::Bold => highlights.push((range, HighlightStyle { font_weight: Some(theme::W_BOLD), ..Default::default() })),
+            SpanKind::Italic => highlights.push((range, HighlightStyle { font_style: Some(FontStyle::Italic), ..Default::default() })),
+            SpanKind::Code => highlights.push((
+                range,
+                HighlightStyle {
+                    color: Some(theme::code_text().into()),
+                    background_color: Some(theme::recess_a(0.32)),
+                    ..Default::default()
+                },
+            )),
+            SpanKind::Link(url) => {
+                highlights.push((
+                    range.clone(),
+                    HighlightStyle {
+                        color: Some(theme::readable(theme::accent())),
+                        underline: Some(UnderlineStyle { thickness: px(1.), color: None, wavy: false }),
+                        ..Default::default()
+                    },
+                ));
+                links.push((range, url.clone()));
             }
-            in_code = !in_code;
-            continue;
-        }
-        if in_code {
-            code_buf.push(trimmed.to_owned());
-            continue;
-        }
-        if trimmed.is_empty() {
-            continue;
-        }
-        if let Some(h) = trimmed.strip_prefix("### ") {
-            out = out.child(div().text_size(px(14.)).font_weight(theme::W_BOLD).text_color(theme::text_bright()).child(h.to_owned()));
-        } else if let Some(h) = trimmed.strip_prefix("## ") {
-            out = out.child(div().text_size(px(15.5)).font_weight(theme::W_BOLD).text_color(theme::text_bright()).child(h.to_owned()));
-        } else if let Some(h) = trimmed.strip_prefix("# ") {
-            out = out.child(div().text_size(px(18.)).font_weight(theme::W_BOLD).text_color(theme::text_bright()).child(h.to_owned()));
-        } else if let Some(b) = trimmed.strip_prefix("- ").or_else(|| trimmed.strip_prefix("* ")) {
-            out = out.child(
-                div()
-                    .flex()
-                    .items_start()
-                    .gap(px(8.))
-                    .pl(px(4.))
-                    .text_size(px(13.))
-                    .line_height(px(18.))
-                    .text_color(theme::text_primary())
-                    .child(div().text_color(theme::text_muted()).child("\u{2022}"))
-                    .child(div().flex_1().min_w_0().child(b.to_owned())),
-            );
-        } else {
-            out = out.child(div().text_size(px(13.)).line_height(px(18.5)).text_color(theme::text_primary()).child(trimmed.to_owned()));
         }
     }
-    if !code_buf.is_empty() {
-        out = out.child(
-            div()
-                .w_full()
-                .p(px(10.))
-                .rounded(px(theme::r_item()))
-                .bg(theme::recess_a(0.32))
-                .font_family(theme::FONT_MONO)
-                .text_size(px(12.))
-                .text_color(theme::code_text())
-                .child(code_buf.join("\n")),
-        );
+    let styled = StyledText::new(text).with_highlights(highlights);
+    if links.is_empty() {
+        return styled.into_any_element();
+    }
+    let ranges: Vec<_> = links.iter().map(|(r, _)| r.clone()).collect();
+    let urls: Vec<String> = links.into_iter().map(|(_, u)| u).collect();
+    InteractiveText::new(id, styled)
+        .on_click(ranges, move |i, _, _| {
+            if let Some(url) = urls.get(i) {
+                crate::ui::open_external(url);
+            }
+        })
+        .into_any_element()
+}
+
+fn render_rich(id: &str, source: &str, _st: &RenderState<'_>) -> AnyElement {
+    let mut out = div().id(SharedString::from(id.to_owned())).flex().flex_col().gap(px(6.)).w_full().min_w_0();
+    for (i, block) in markdown::parse(source).iter().enumerate() {
+        let sid = SharedString::from(format!("{id}-b{i}"));
+        out = out.child(match block {
+            Block::Heading(level, spans) => {
+                let size = match level {
+                    1 => 18.,
+                    2 => 15.5,
+                    _ => 14.,
+                };
+                div()
+                    .text_size(px(size))
+                    .font_weight(theme::W_BOLD)
+                    .text_color(theme::text_bright())
+                    .child(spans_text(sid, spans))
+                    .into_any_element()
+            }
+            Block::Paragraph(spans) => div()
+                .text_size(px(13.))
+                .line_height(px(18.5))
+                .text_color(theme::text_primary())
+                .child(spans_text(sid, spans))
+                .into_any_element(),
+            Block::Bullet(spans) => list_row("\u{2022}".to_owned(), sid, spans),
+            Block::Numbered(n, spans) => list_row(format!("{n}."), sid, spans),
+            Block::Code(text) => code_block(text).into_any_element(),
+        });
     }
     out.into_any_element()
 }
 
-fn render_image(id: &str, src: &str, alt: Option<&str>, size: Size) -> AnyElement {
-    let px_sz = size_image_px(size);
-    let label = alt.filter(|a| !a.is_empty()).unwrap_or(src);
-    // Remote URLs render safely as a compact placeholder unless resolved locally
-    // by the host image cache, avoiding unproxied network fetches inside render.
+fn list_row(marker: String, id: SharedString, spans: &[Span]) -> AnyElement {
+    div()
+        .flex()
+        .items_start()
+        .gap(px(8.))
+        .pl(px(4.))
+        .text_size(px(13.))
+        .line_height(px(18.))
+        .text_color(theme::text_primary())
+        .child(div().flex_none().min_w(px(14.)).text_color(theme::text_muted()).child(marker))
+        .child(div().flex_1().min_w_0().child(spans_text(id, spans)))
+        .into_any_element()
+}
+
+fn render_image(id: &str, src: &str, alt: Option<&str>, size: Size, st: &RenderState<'_>) -> AnyElement {
+    let h = size_image_px(size);
+    let w = h * 1.4;
     let frame = div()
         .id(SharedString::from(id.to_owned()))
         .flex()
         .items_center()
         .justify_center()
         .gap(px(6.))
-        .w(px(px_sz * 1.4))
-        .h(px(px_sz))
+        .w(px(w))
+        .h(px(h))
         .rounded(px(theme::r_item()))
         .bg(theme::ink_a(0.06))
         .border_1()
         .border_color(theme::card_border())
         .overflow_hidden();
-    if let Some(path) = src.strip_prefix("file://").map(std::path::PathBuf::from).filter(|p| p.is_file()) {
-        frame.child(img(path).size_full().object_fit(ObjectFit::Cover)).into_any_element()
-    } else {
-        frame
+    match st.pictures.picture(src, w, h) {
+        Some(tex) => frame.child(img(tex).size_full().object_fit(ObjectFit::Cover)).into_any_element(),
+        // While it loads (or when it cannot): the description, never the address.
+        None => frame
             .px(px(8.))
             .child(icon(Icon::Image, px(18.), theme::text_muted()))
-            .child(div().min_w_0().truncate().text_size(px(11.5)).text_color(theme::text_muted()).child(label.to_owned()))
-            .into_any_element()
+            .children(
+                alt.filter(|a| !a.is_empty())
+                    .map(|a| div().min_w_0().truncate().text_size(px(11.5)).text_color(theme::text_muted()).child(a.to_owned())),
+            )
+            .into_any_element(),
     }
 }

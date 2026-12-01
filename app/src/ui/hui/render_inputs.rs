@@ -9,7 +9,7 @@ use heronite_i18n::tr;
 use serde_json::json;
 
 use super::ext_icon;
-use super::render::RenderState;
+use super::render::{PickRequest, RenderState};
 use crate::icons::Icon;
 use crate::theme;
 use crate::ui::controls::{action_button, button_sm, checkbox, icon_action_button, toggle, ButtonKind};
@@ -21,7 +21,7 @@ pub(super) fn render_input(node: &HuiNode, st: &RenderState<'_>) -> AnyElement {
     match node {
         HuiNode::TextInput { id, label, disabled, .. } => {
             let input_el = match st.inputs.get(id) {
-                Some(entity) => input_box(entity, *disabled || st.busy),
+                Some(entity) => input_box(entity, *disabled),
                 None => div().text_size(px(13.)).text_color(theme::text_dim()).child(tr!("Loading…")),
             };
             div()
@@ -42,7 +42,7 @@ pub(super) fn render_input(node: &HuiNode, st: &RenderState<'_>) -> AnyElement {
         }
         HuiNode::Number { id, name, label, value, min, max, step, disabled, on_change } => {
             let step = step.unwrap_or(1.0);
-            let can_act = !disabled && !st.busy;
+            let can_act = !disabled;
             let dec_val = min.map_or(value - step, |lo| (value - step).max(lo));
             let inc_val = max.map_or(value + step, |hi| (value + step).min(hi));
             let act = on_change.clone().unwrap_or_else(|| name.clone());
@@ -101,7 +101,7 @@ pub(super) fn render_input(node: &HuiNode, st: &RenderState<'_>) -> AnyElement {
             let act = on_change.clone().unwrap_or_else(|| name.clone());
             let name = name.clone();
             let cb = st.cb.clone();
-            let off = *disabled || st.busy;
+            let off = *disabled;
             div()
                 .id(SharedString::from(id.clone()))
                 .flex()
@@ -126,7 +126,7 @@ pub(super) fn render_input(node: &HuiNode, st: &RenderState<'_>) -> AnyElement {
             let act = on_change.clone().unwrap_or_else(|| name.clone());
             let name = name.clone();
             let cb = st.cb.clone();
-            let off = *disabled || st.busy;
+            let off = *disabled;
             checkbox(SharedString::from(id.clone()), *checked, label.clone())
                 .when(off, |d| d.opacity(0.45))
                 .when(!off, |d| {
@@ -140,7 +140,7 @@ pub(super) fn render_input(node: &HuiNode, st: &RenderState<'_>) -> AnyElement {
         }
         HuiNode::Select { id, name, label, value, options, disabled, on_change } => {
             let open = st.open_selects.contains(id);
-            let off = *disabled || st.busy;
+            let off = *disabled;
             let shown = value
                 .as_deref()
                 .and_then(|v| options.iter().find(|o| o.value == v).map(|o| o.label.as_str()))
@@ -206,8 +206,8 @@ pub(super) fn render_input(node: &HuiNode, st: &RenderState<'_>) -> AnyElement {
                 .children(menu)
                 .into_any_element()
         }
-        HuiNode::Segmented { id, name, value, options, disabled, on_change } => {
-            let off = *disabled || st.busy;
+        HuiNode::Segmented { id, name, value, options, disabled, on_change, .. } => {
+            let off = *disabled;
             let mut track = div()
                 .id(SharedString::from(format!("{id}-seg")))
                 .flex()
@@ -247,10 +247,10 @@ pub(super) fn render_input(node: &HuiNode, st: &RenderState<'_>) -> AnyElement {
             div().flex().min_w_0().child(track).into_any_element()
         }
         HuiNode::FolderPicker { id, name, label, pick_id, display, on_pick, .. } => {
-            render_picker(id, label.as_deref(), display.as_deref(), true, pick_id, on_pick.as_deref().unwrap_or(name), st)
+            render_picker(id, label.as_deref(), display.as_deref(), true, &[], pick_id, on_pick.as_deref().unwrap_or(name), st)
         }
-        HuiNode::FilePicker { id, name, label, pick_id, display, on_pick, .. } => {
-            render_picker(id, label.as_deref(), display.as_deref(), false, pick_id, on_pick.as_deref().unwrap_or(name), st)
+        HuiNode::FilePicker { id, name, label, pick_id, display, filters, on_pick, .. } => {
+            render_picker(id, label.as_deref(), display.as_deref(), false, filters, pick_id, on_pick.as_deref().unwrap_or(name), st)
         }
         HuiNode::Button { id, label, variant, icon: ic, disabled, action, confirm } => {
             let kind = match variant {
@@ -259,7 +259,7 @@ pub(super) fn render_input(node: &HuiNode, st: &RenderState<'_>) -> AnyElement {
                 ButtonVariant::Danger => ButtonKind::Danger,
                 ButtonVariant::Ghost => ButtonKind::Ghost,
             };
-            let enabled = !disabled && !st.busy;
+            let enabled = !disabled;
             let act = action.clone();
             let confirm = confirm.clone();
             let lbl = label.clone();
@@ -301,19 +301,21 @@ pub(super) fn render_input(node: &HuiNode, st: &RenderState<'_>) -> AnyElement {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_picker(
     id: &str,
     label: Option<&str>,
     display: Option<&str>,
     directory: bool,
+    filters: &[String],
     pick_id: &str,
     on_pick: &str,
     st: &RenderState<'_>,
 ) -> AnyElement {
+    let filters = filters.to_vec();
     let pick_id = pick_id.to_owned();
     let on_pick = on_pick.to_owned();
     let cb = st.cb.clone();
-    let busy = st.busy;
     let shown =
         display.filter(|s| !s.is_empty()).unwrap_or_else(|| if directory { tr!("No folder selected") } else { tr!("No file selected") });
     let btn_label = tr!("Browse");
@@ -337,12 +339,14 @@ fn render_picker(
                 .border_color(theme::input_border())
                 .child(icon(if directory { Icon::Folder } else { Icon::Description }, px(16.), theme::text_muted()))
                 .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).text_color(theme::text_primary()).child(shown.to_owned()))
-                .child(button_sm(SharedString::from(format!("{id}-pick")), ButtonKind::Glass, btn_label).when(!busy, |b| {
-                    b.on_click(move |_, w, cx| {
-                        if let Some(cb) = &cb {
-                            (cb.pick_path)(pick_id.clone(), directory, on_pick.clone(), w, cx);
-                        }
-                    })
+                .child(button_sm(SharedString::from(format!("{id}-pick")), ButtonKind::Glass, btn_label).on_click(move |_, w, cx| {
+                    if let Some(cb) = &cb {
+                        (cb.pick_path)(
+                            PickRequest { pick_id: pick_id.clone(), directory, filters: filters.clone(), on_pick: on_pick.clone() },
+                            w,
+                            cx,
+                        );
+                    }
                 })),
         )
         .into_any_element()

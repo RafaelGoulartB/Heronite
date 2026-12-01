@@ -307,55 +307,44 @@ impl CollectionView {
         Some(card(ri, col))
     }
 
-    /// Builds inline HUI widget elements (`ext:<id>.<widget>`) for Focus or
-    /// Drawer layouts from active `HuiSurface::Widget` frames (or 0 ms
-    /// published snapshot data fallback), respecting `UiState.ext_slots`.
+    /// Builds the inline HUI widgets (`ext:<id>.<widget>`) of `target` for
+    /// the game `game_key`: each is its `Widget` surface, opened once and
+    /// started again as the focus moves (`ui::hui::widgets`), drawn
+    /// interactively; until its first frame, a card of the published data.
+    /// Respects `UiState.ext_slots` (hidden and order).
     pub(super) fn build_ext_widgets(
         &self,
         target: heronite_ext::manifest::WidgetTarget,
         game_key: &str,
-        cx: &App,
+        cx: &mut Context<Self>,
     ) -> std::collections::HashMap<String, AnyElement> {
-        use heronite_ext::hui::HuiSurface;
-        use heronite_ext::manifest::WidgetTarget;
-        let slot_key = match target {
-            WidgetTarget::Focus => "focus.panels",
-            WidgetTarget::Drawer => "drawer.panels",
-            WidgetTarget::Shell => "shell.header.actions",
-            WidgetTarget::Console => "console.widgets",
-        };
+        use crate::ui::hui::{contribution_slot, Contribution};
+        let mut slot_key = "";
         let mut items = Vec::new();
         for m in crate::ui::hui::cached_manifests() {
             for w in &m.contributes.widgets {
                 if w.targets.contains(&target) {
-                    let full_id = format!("ext:{}.{}", m.id, w.id);
-                    items.push((full_id, (m.clone(), w.clone())));
+                    let (slot, item_id) = contribution_slot(Contribution::Widget(target), &m.id, &w.id);
+                    slot_key = slot;
+                    items.push((item_id, (m.clone(), w.clone())));
                 }
             }
         }
-        let ordered = self.ext_slot_filter_and_order(slot_key, items);
+        let ordered = crate::ui::hui::slots::filter_and_order(slot_key, items);
+        crate::ui::hui::pictures::sync_library(self.lib.as_ref(), &self.cover_chains, cx);
         if ordered.is_empty() {
             return std::collections::HashMap::new();
         }
-        let svc = crate::services::extensions::extensions_started(cx);
         let ext_data = crate::services::extensions::theme_data(Some(game_key));
         let mut out = std::collections::HashMap::with_capacity(ordered.len());
         for (full_id, (manifest, spec)) in ordered {
-            // Prefer a live `HuiSurface::Widget` frame if the extension opened one.
-            let live_nodes = spec.surface.as_deref().and_then(|surf_id| {
-                svc.as_ref().and_then(|s| {
-                    s.read(cx).surfaces().find_map(|active| {
-                        if active.ext_id == manifest.id && active.surface_id == surf_id {
-                            if let Some(HuiSurface::Widget { body }) = &active.surface {
-                                return Some(body.clone());
-                            }
-                        }
-                        None
-                    })
-                })
-            });
-            let el = if let Some(nodes) = live_nodes {
-                crate::ui::hui::render_widget_nodes(&manifest.name, &nodes)
+            // The widget's own surface, live.
+            let live = spec
+                .surface
+                .as_deref()
+                .and_then(|surf| crate::ui::hui::widgets::widget_view(&manifest.id, &spec.id, surf, target, Some(game_key), cx));
+            let el = if let Some(el) = live {
+                el
             } else {
                 let mut pairs = Vec::new();
                 if let Some(data) = ext_data.as_deref() {

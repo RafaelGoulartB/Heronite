@@ -256,6 +256,7 @@ pub fn card(
                     .when(show_bar, |d| d.child(div().absolute().inset_0().rounded(px(r)).overflow_hidden().child(bar)))
                     .children(category_overlay)
                     .children(store_overlay)
+                    .children(super::theme_layout::card_ext_badges_overlay(&vm.key))
                     .children(s.pick.map(tick_circle)),
             ),
         )
@@ -424,6 +425,12 @@ pub(super) fn theme_card(
                         )
                         .when(glow, |d| d.child(div().absolute().inset_0().bg(theme::white_a(0.07))))
                         .when(vm.hidden || vm.family.is_some(), |d| d.child(top_badges(vm.hidden, false, vm.family.is_some())))
+                        // The layout did not place the extensions' badges: they go on the cover.
+                        .children(
+                            (!contents.widgets.iter().any(|w| w == "card.ext_badges"))
+                                .then(|| super::theme_layout::card_ext_badges_overlay(&vm.key))
+                                .flatten(),
+                        )
                         .children(s.pick.map(tick_circle))
                         .into_any_element(),
                 )

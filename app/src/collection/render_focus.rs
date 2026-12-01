@@ -155,7 +155,8 @@ impl CollectionView {
         ctx.game_has_logo = logo.is_some();
         ctx.game_has_hero = self.theme_has_hero(&vm.key, stepped(panel_w), HERO_H, scale);
         let mut root = tree.evaluate(&ctx);
-        let injected = super::theme_layout::inject_ext_widgets_for(&mut root, LayoutTarget::Focus, &drawn.theme, Some(&self.ui.ext_slots));
+        let prefs = crate::ui::hui::slots::prefs();
+        let injected = super::theme_layout::inject_ext_widgets_for(&mut root, LayoutTarget::Focus, &drawn.theme, Some(&prefs));
         let mut avail = self.available_game_widgets(&vm, cx);
         avail.extend(injected);
         let ext_widgets = self.build_ext_widgets(heronite_ext::manifest::WidgetTarget::Focus, &vm.key, cx);

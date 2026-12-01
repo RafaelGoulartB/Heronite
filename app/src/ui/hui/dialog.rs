@@ -15,8 +15,10 @@ use heronite_ext::hui::{DialogWidth, Gap, HuiNode, HuiSurface, Tone, WizardStep}
 use heronite_i18n::tr;
 use serde_json::{json, Value};
 
-use super::effects::{drain_pending_effects, trigger_path_pick};
+use super::effects::{drain_pending_effects, trigger_path_pick_with};
+use super::pictures;
 use super::render::{render_nodes, HuiCallbacks, RenderState};
+use super::walk::each_surface_node;
 use super::{ext_display_name, host_badge, surface_title, tone_colors};
 use crate::dialogs::DialogEvent;
 use crate::icons::Icon;
@@ -59,12 +61,52 @@ pub struct HuiSurfaceView {
     confirm: Option<PendingConfirm>,
     /// Last known surface tree (kept visible if a later turn fails).
     last_good: Option<HuiSurface>,
+    /// The text of each input the script last was told (by a change, a submit
+    /// or the `values` of a click), or set itself: a frame whose value
+    /// differs sets the field only if the user has not typed since.
+    sent: HashMap<String, String>,
+    /// The `name` each retained input reports under.
+    input_names: HashMap<String, String>,
+    /// The `active` each `Tabs` node had in the last frame: when the script
+    /// changes it, it wins over the tab the user picked.
+    tabs_seen: HashMap<String, Option<String>>,
+    /// The click in flight (a second identical one waits for the answer).
+    last_click: Option<Value>,
+    mode: Mode,
+}
+
+/// Where the view is drawn.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    /// A dialog, wizard, sheet or page over the Collection.
+    Dialog,
+    /// A widget inside a panel, not a dialog of its own.
+    Inline,
+    /// The body of a navigable page (`Page::Ext`).
+    Page,
 }
 
 impl EventEmitter<DialogEvent> for HuiSurfaceView {}
 
 impl HuiSurfaceView {
-    pub fn new(surface_id: ActiveSurfaceId, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(surface_id: ActiveSurfaceId, _window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::build(surface_id, Mode::Dialog, cx)
+    }
+
+    /// A `Widget` surface drawn inline (Focus and Drawer panels, the shell):
+    /// interactive, with its callbacks routed to the surface.
+    pub fn new_inline(surface_id: ActiveSurfaceId, cx: &mut Context<Self>) -> Self {
+        Self::build(surface_id, Mode::Inline, cx)
+    }
+
+    /// A `Page` surface as the body of a navigable page.
+    pub fn new_page(surface_id: ActiveSurfaceId, cx: &mut Context<Self>) -> Self {
+        Self::build(surface_id, Mode::Page, cx)
+    }
+
+    /// The fields and tabs follow the frame when the view draws (it has the
+    /// window then), so a view needs none to be made.
+    fn build(surface_id: ActiveSurfaceId, mode: Mode, cx: &mut Context<Self>) -> Self {
         let svc = extensions::extensions_service(cx);
         let (ext_id, initial) = {
             let read = svc.read(cx);
@@ -72,19 +114,18 @@ impl HuiSurfaceView {
             (s.map(|a| a.ext_id.clone()).unwrap_or_default(), s.and_then(|a| a.surface.clone()))
         };
         let ext_name = ext_display_name(&ext_id);
-        cx.subscribe_in(&svc, window, |this, svc, ev: &ExtensionsEvent, window, cx| match ev {
+        cx.subscribe(&svc, |this, svc, ev: &ExtensionsEvent, cx| match ev {
             ExtensionsEvent::Action(extensions::ExtAppAction::CloseSurface(id)) if *id == this.surface_id => {
                 cx.emit(DialogEvent::Close);
             }
             ExtensionsEvent::Changed => {
-                this.sync_from_service(window, cx);
-                drain_pending_effects(this.surface_id, svc, cx);
+                drain_pending_effects(this.surface_id, &svc, cx);
                 cx.notify();
             }
             _ => {}
         })
         .detach();
-        let mut this = Self {
+        let this = Self {
             surface_id,
             ext_id,
             ext_name,
@@ -98,8 +139,12 @@ impl HuiSurfaceView {
             last_msg: None,
             confirm: None,
             last_good: initial,
+            sent: HashMap::new(),
+            input_names: HashMap::new(),
+            tabs_seen: HashMap::new(),
+            last_click: None,
+            mode,
         };
-        this.sync_from_service(window, cx);
         drain_pending_effects(surface_id, &svc, cx);
         this
     }
@@ -109,31 +154,65 @@ impl HuiSurfaceView {
     }
 
     fn sync_from_service(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let surface = self.svc.read(cx).surface(self.surface_id).and_then(|a| a.surface.clone());
+        let (surface, idle) = {
+            let read = self.svc.read(cx);
+            match read.surface(self.surface_id) {
+                Some(a) => (a.surface.clone(), !a.busy && a.queue.is_empty()),
+                None => (None, false),
+            }
+        };
+        if idle {
+            self.last_click = None;
+        }
         if let Some(tree) = surface {
-            self.ensure_retained_inputs(&tree, window, cx);
+            self.sync_tabs(&tree);
+            self.ensure_retained_inputs(&tree, idle, window, cx);
             self.last_good = Some(tree);
         }
     }
 
+    /// A `Tabs` whose `active` the script changed leaves the tab the user
+    /// picked: the script's wins.
+    fn sync_tabs(&mut self, surface: &HuiSurface) {
+        let mut live = HashSet::new();
+        each_surface_node(surface, &mut |node| {
+            if let HuiNode::Tabs { id, active, .. } = node {
+                live.insert(id.clone());
+                if self.tabs_seen.get(id) != Some(active) {
+                    if self.tabs_seen.contains_key(id) {
+                        self.tabs.remove(id);
+                    }
+                    self.tabs_seen.insert(id.clone(), active.clone());
+                }
+            }
+        });
+        self.tabs_seen.retain(|k, _| live.contains(k));
+        self.tabs.retain(|k, _| live.contains(k));
+    }
+
     /// Creates retained `InputState` entities for every `TextInput` / `Search`
     /// node in `tree` (keyed by namespaced node ID) so caret & IME never reset.
-    fn ensure_retained_inputs(&mut self, surface: &HuiSurface, window: &mut Window, cx: &mut Context<Self>) {
+    fn ensure_retained_inputs(&mut self, surface: &HuiSurface, idle: bool, window: &mut Window, cx: &mut Context<Self>) {
         let mut live = HashSet::new();
-        for_each_surface_node(surface, &mut |node| match node {
+        let mut inputs: Vec<(String, String, String, Option<String>, Option<String>, Option<String>)> = Vec::new();
+        each_surface_node(surface, &mut |node| match node {
             HuiNode::TextInput { id, name, value, placeholder, on_change, .. } => {
-                live.insert(id.clone());
-                self.ensure_input(id, name, value, placeholder.as_deref(), on_change.as_deref(), None, window, cx);
+                inputs.push((id.clone(), name.clone(), value.clone(), placeholder.clone(), on_change.clone(), None));
             }
             HuiNode::Search { id, name, value, placeholder, on_change, on_submit } => {
-                live.insert(id.clone());
-                self.ensure_input(id, name, value, placeholder.as_deref(), on_change.as_deref(), on_submit.as_deref(), window, cx);
+                inputs.push((id.clone(), name.clone(), value.clone(), placeholder.clone(), on_change.clone(), on_submit.clone()));
             }
             _ => {}
         });
+        for (id, name, value, placeholder, on_change, on_submit) in inputs {
+            live.insert(id.clone());
+            self.ensure_input(&id, &name, &value, placeholder.as_deref(), on_change.as_deref(), on_submit.as_deref(), idle, window, cx);
+        }
         self.inputs.retain(|k, _| live.contains(k));
         self.input_subs.retain(|k, _| live.contains(k));
         self.debounce.retain(|k, _| live.contains(k));
+        self.sent.retain(|k, _| live.contains(k));
+        self.input_names.retain(|k, _| live.contains(k));
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -145,14 +224,26 @@ impl HuiSurfaceView {
         placeholder: Option<&str>,
         on_change: Option<&str>,
         on_submit: Option<&str>,
+        idle: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.inputs.contains_key(id) {
+        self.input_names.insert(id.to_owned(), name.to_owned());
+        if let Some(entity) = self.inputs.get(id).cloned() {
+            // The script changed the value (a clear button, a suggestion): the
+            // field follows, unless it is the last word of an older turn or
+            // the user has typed since the script was told.
+            let known = self.sent.get(id).map_or("", String::as_str);
+            if idle && value != known && entity.read(cx).value().as_ref() == known {
+                self.sent.insert(id.to_owned(), value.to_owned());
+                let text = value.to_owned();
+                entity.update(cx, |s, cx| s.set_value(text, window, cx));
+            }
             return;
         }
         let ph = placeholder.unwrap_or("").to_owned();
         let initial = value.to_owned();
+        self.sent.insert(id.to_owned(), initial.clone());
         let entity = cx.new(|cx| {
             let mut s = InputState::new(window, cx);
             if !ph.is_empty() {
@@ -169,17 +260,26 @@ impl HuiSurfaceView {
         let submit_act = on_submit.map(str::to_owned);
         let sub = cx.subscribe_in(&entity, window, move |this, state, ev: &InputEvent, _, cx| {
             let current = state.read(cx).value().to_string();
+            let known = this.sent.get(&node_id).map_or("", String::as_str).to_owned();
             match ev {
                 InputEvent::PressEnter { .. } => {
                     this.debounce.remove(&node_id);
                     let act = submit_act.as_deref().unwrap_or(&change_act);
-                    this.dispatch(json!({ "action": act, "name": field_name, "value": current }), cx);
+                    this.send_field(&node_id, act, &field_name, current, cx);
                 }
                 InputEvent::Blur => {
                     this.debounce.remove(&node_id);
-                    this.dispatch(json!({ "action": change_act, "name": field_name, "value": current }), cx);
+                    // Leaving the field tells the script what it holds, once.
+                    if current != known {
+                        this.send_field(&node_id, &change_act, &field_name, current, cx);
+                    }
                 }
                 InputEvent::Change => {
+                    if current == known {
+                        // The echo of a value the script set, or typing undone.
+                        this.debounce.remove(&node_id);
+                        return;
+                    }
                     let act = change_act.clone();
                     let fname = field_name.clone();
                     let nid = node_id.clone();
@@ -187,7 +287,7 @@ impl HuiSurfaceView {
                         cx.background_executor().timer(INPUT_DEBOUNCE).await;
                         this.update(cx, |this, cx| {
                             this.debounce.remove(&nid);
-                            this.dispatch(json!({ "action": act, "name": fname, "value": current }), cx);
+                            this.send_field(&nid, &act, &fname, current, cx);
                         })
                         .ok();
                     });
@@ -200,10 +300,47 @@ impl HuiSurfaceView {
         self.input_subs.insert(id.to_owned(), sub);
     }
 
-    fn dispatch(&mut self, msg: Value, cx: &mut Context<Self>) {
+    /// Tells the script what the field `name` (node `node_id`) holds now.
+    fn send_field(&mut self, node_id: &str, action: &str, name: &str, value: String, cx: &mut Context<Self>) {
+        self.sent.insert(node_id.to_owned(), value.clone());
+        self.dispatch(json!({ "action": action, "name": name, "value": value }), cx);
+    }
+
+    /// What every text field holds now, by name: sent with what the user
+    /// clicks, so a click right after typing never acts on older text.
+    fn field_values(&mut self, cx: &mut Context<Self>) -> Option<Value> {
+        if self.inputs.is_empty() {
+            return None;
+        }
+        let mut values = serde_json::Map::new();
+        for (id, entity) in &self.inputs {
+            let text = entity.read(cx).value().to_string();
+            self.sent.insert(id.clone(), text.clone());
+            let name = self.input_names.get(id).cloned().unwrap_or_else(|| id.clone());
+            values.insert(name, Value::String(text));
+        }
+        // They were just told: the typing that waited need not repeat it.
+        self.debounce.clear();
+        Some(Value::Object(values))
+    }
+
+    /// Sends what the user did. A field's own message carries its value;
+    /// any other (a click, a choice) carries `values` of the text fields.
+    fn dispatch(&mut self, mut msg: Value, cx: &mut Context<Self>) {
+        let id = self.surface_id;
+        if msg.get("name").is_none() {
+            // The same click again while it is being answered is the same click.
+            let in_flight = self.svc.read(cx).surface(id).is_some_and(|a| a.busy);
+            if in_flight && self.last_click.as_ref() == Some(&msg) {
+                return;
+            }
+            self.last_click = Some(msg.clone());
+            if let (Some(values), Some(obj)) = (self.field_values(cx), msg.as_object_mut()) {
+                obj.insert("values".into(), values);
+            }
+        }
         self.confirm = None;
         self.last_msg = Some(msg.clone());
-        let id = self.surface_id;
         self.svc.update(cx, |s, cx| {
             let _ = s.send_surface_msg(id, msg, cx);
         });
@@ -244,10 +381,11 @@ impl HuiSurfaceView {
                     })
                     .ok();
             }),
-            pick_path: Rc::new(move |pick_id, dir, on_pick, _, cx| {
+            pick_path: Rc::new(move |req, _, cx| {
                 weak_pick
                     .update(cx, |this, cx| {
-                        trigger_path_pick(this.surface_id, this.ext_id.clone(), pick_id, dir, on_pick, this.svc.clone(), cx);
+                        let (id, ext) = (this.surface_id, this.ext_id.clone());
+                        trigger_path_pick_with(id, ext, req.pick_id, req.directory, req.filters, req.on_pick, this.svc.clone(), cx);
                     })
                     .ok();
             }),
@@ -386,41 +524,9 @@ fn check_step_node(node: &HuiNode, ok: &mut bool) {
     }
 }
 
-fn for_each_surface_node(surface: &HuiSurface, f: &mut impl FnMut(&HuiNode)) {
-    fn walk(nodes: &[HuiNode], f: &mut impl FnMut(&HuiNode)) {
-        for n in nodes {
-            f(n);
-            match n {
-                HuiNode::Stack { children, .. }
-                | HuiNode::Row { children, .. }
-                | HuiNode::Section { children, .. }
-                | HuiNode::Card { children, .. } => walk(children, f),
-                HuiNode::Tabs { tabs, .. } => {
-                    for t in tabs {
-                        walk(&t.body, f);
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-    match surface {
-        HuiSurface::Dialog { body, footer, .. } => {
-            walk(body, f);
-            walk(footer, f);
-        }
-        HuiSurface::Wizard { steps, current_step, .. } => {
-            if let Some(step) = steps.get(*current_step).or_else(|| steps.first()) {
-                walk(&step.body, f);
-                walk(&step.footer, f);
-            }
-        }
-        HuiSurface::Page { body, .. } | HuiSurface::Sheet { body, .. } | HuiSurface::Widget { body } => walk(body, f),
-    }
-}
-
 impl Render for HuiSurfaceView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_from_service(window, cx);
         let (busy, error, active_tree) = {
             let read = self.svc.read(cx);
             match read.surface(self.surface_id) {
@@ -431,8 +537,15 @@ impl Render for HuiSurfaceView {
         let Some(surface) = active_tree.or_else(|| self.last_good.clone()) else {
             return div().into_any_element();
         };
-        let st =
-            RenderState { inputs: &self.inputs, tabs: &self.tabs, open_selects: &self.open_selects, busy, cb: Some(self.callbacks(cx)) };
+        let frame_pictures = pictures::collect(&self.ext_id, |f| each_surface_node(&surface, f), window, cx);
+        let st = RenderState {
+            inputs: &self.inputs,
+            tabs: &self.tabs,
+            open_selects: &self.open_selects,
+            busy,
+            cb: Some(self.callbacks(cx)),
+            pictures: &frame_pictures,
+        };
         let badge_row = div()
             .flex()
             .items_center()
@@ -443,6 +556,24 @@ impl Render for HuiSurfaceView {
             .when(busy, |d| d.child(div().text_size(px(12.)).text_color(theme::text_muted()).child(tr!("Working…"))));
         let err_el = error.as_deref().map(|e| self.render_error_banner(e, cx));
         let confirm_el = self.confirm.as_ref().map(|c| self.render_confirm_banner(c, cx));
+        if self.mode == Mode::Inline {
+            let HuiSurface::Widget { body } = &surface else { return div().into_any_element() };
+            return div()
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .w_full()
+                .p(px(14.))
+                .rounded(px(theme::r_card()))
+                .bg(theme::card_fill())
+                .border_1()
+                .border_color(theme::card_border())
+                .child(host_badge(&self.ext_name))
+                .children(err_el)
+                .children(confirm_el)
+                .child(render_nodes(body, Gap::Normal, &st))
+                .into_any_element();
+        }
         let weak_close = cx.entity().downgrade();
         let on_close = move |_: &mut Window, cx: &mut App| {
             weak_close.update(cx, |this, cx| this.close(cx)).ok();
@@ -595,6 +726,9 @@ impl Render for HuiSurfaceView {
                     close,
                     content,
                 );
+                if self.mode == Mode::Page {
+                    return sheet.into_any_element();
+                }
                 deferred(div().id("hui-page-overlay").absolute().inset_0().occlude().bg(theme::glass_backdrop_veil()).child(sheet))
                     .with_priority(30)
                     .into_any_element()

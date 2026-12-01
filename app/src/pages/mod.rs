@@ -12,6 +12,7 @@ pub mod commands;
 pub mod downloads;
 pub mod emulators;
 pub mod epic;
+pub mod ext_page;
 pub mod methods;
 pub mod settings;
 pub mod side_nav;
@@ -56,6 +57,8 @@ pub enum Page {
     Statistics,
     /// Global settings (☰ → Settings, listed last).
     Settings,
+    /// A page an extension contributes (`nav_pages`): its surface fills the page.
+    Ext(ext_page::ExtPage),
 }
 
 impl Page {
@@ -77,6 +80,7 @@ impl Page {
             Page::Emulators => tr!("Emulators"),
             Page::Statistics => tr!("Statistics"),
             Page::Settings => tr!("Settings"),
+            Page::Ext(p) => p.title(),
         }
     }
 
@@ -97,6 +101,7 @@ impl Page {
             Page::Emulators => Icon::SportsEsports,
             Page::Statistics => Icon::BarChart,
             Page::Settings => Icon::Settings,
+            Page::Ext(p) => p.icon(),
         }
     }
 
@@ -113,6 +118,7 @@ impl Page {
             Page::BattleNet | Page::Ea | Page::Ubisoft | Page::Rockstar => supported(Feature::StoreClients),
             Page::WineManager => supported(Feature::Wine),
             Page::Emulators => supported(Feature::Emulation),
+            Page::Ext(p) => p.available(),
         }
     }
 
@@ -147,6 +153,8 @@ impl Page {
             s if s == "stats" || s.starts_with("stats:") => Some(Page::Statistics),
             // `settings[:section[:tab]]`, see `settings::SettingsPage`.
             s if s == "settings" || s.starts_with("settings:") => Some(Page::Settings),
+            // `ext:<extension id>/<page id>`: a page an extension contributes.
+            s if s.starts_with("ext:") => ext_page::ExtPage::from_route(s).map(Page::Ext),
             _ => None,
         }
     }
@@ -193,6 +201,9 @@ pub enum PageEvent {
     /// Settings → Console mode changed how the app opens or what a controller
     /// connecting does: the Collection starts or stops its controller watcher.
     ConsoleStartOptionsChanged,
+    /// Console mode's Settings → Extensions: open the console Extensions
+    /// screen (installed ones, their commands, settings and permissions).
+    OpenConsoleExtensions,
 }
 
 /// Round close button of a [`sheet`]: goes back to the Collection.

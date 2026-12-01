@@ -21,12 +21,14 @@ use crate::services::extensions::InstalledExtSummary;
 use crate::theme;
 use crate::ui::controls::{action_button, caption, card, row, toggle_row, ButtonKind};
 use crate::ui::fields::meta_text;
+use crate::ui::hui::{contribution_slot, widget_slots, Contribution};
 use crate::ui::icon;
 
-/// One toggleable UI contribution entry.
+/// One toggleable UI contribution entry. Its places are named by
+/// `ui::hui::contribution_slot`, the same function the places that draw it
+/// read (a widget has one for each place it can be drawn in).
 struct UiContribItem {
-    slot: String,
-    item_id: String,
+    slots: Vec<(&'static str, String)>,
     kind_label: &'static str,
     title: String,
     detail: Option<String>,
@@ -42,11 +44,11 @@ fn widget_target_name(t: WidgetTarget) -> &'static str {
 }
 
 fn collect_contributions(ext_id: &str, c: &Contributes) -> Vec<UiContribItem> {
+    let one = |kind: Contribution, local: &str| vec![contribution_slot(kind, ext_id, local)];
     let mut out = Vec::new();
     for cmd in &c.commands {
         out.push(UiContribItem {
-            slot: "ext.contributions".into(),
-            item_id: format!("ext:{ext_id}.command.{}", cmd.id),
+            slots: one(Contribution::Command, &cmd.id),
             kind_label: tr!("Command palette"),
             title: cmd.label.clone(),
             detail: Some(cmd.id.clone()),
@@ -54,8 +56,7 @@ fn collect_contributions(ext_id: &str, c: &Contributes) -> Vec<UiContribItem> {
     }
     for act in &c.header_actions {
         out.push(UiContribItem {
-            slot: "ext.contributions".into(),
-            item_id: format!("ext:{ext_id}.header.{}", act.id),
+            slots: one(Contribution::HeaderAction, &act.id),
             kind_label: tr!("Header action"),
             title: act.label.clone(),
             detail: Some(act.command.clone()),
@@ -63,8 +64,7 @@ fn collect_contributions(ext_id: &str, c: &Contributes) -> Vec<UiContribItem> {
     }
     for act in &c.sidebar {
         out.push(UiContribItem {
-            slot: "ext.contributions".into(),
-            item_id: format!("ext:{ext_id}.sidebar.{}", act.id),
+            slots: one(Contribution::Sidebar, &act.id),
             kind_label: tr!("Sidebar action"),
             title: act.label.clone(),
             detail: Some(act.command.clone()),
@@ -72,8 +72,7 @@ fn collect_contributions(ext_id: &str, c: &Contributes) -> Vec<UiContribItem> {
     }
     for act in &c.library_add_menu {
         out.push(UiContribItem {
-            slot: "ext.contributions".into(),
-            item_id: format!("ext:{ext_id}.add_menu.{}", act.id),
+            slots: one(Contribution::AddMenu, &act.id),
             kind_label: tr!("Add-game menu"),
             title: act.label.clone(),
             detail: Some(act.command.clone()),
@@ -81,8 +80,7 @@ fn collect_contributions(ext_id: &str, c: &Contributes) -> Vec<UiContribItem> {
     }
     for item in &c.game_menu {
         out.push(UiContribItem {
-            slot: "ext.contributions".into(),
-            item_id: format!("ext:{ext_id}.game_menu.{}", item.id),
+            slots: one(Contribution::GameMenu, &item.id),
             kind_label: tr!("Game menu"),
             title: item.label.clone(),
             detail: item.command.clone(),
@@ -90,11 +88,9 @@ fn collect_contributions(ext_id: &str, c: &Contributes) -> Vec<UiContribItem> {
     }
     for w in &c.widgets {
         let anchor = w.default_anchor.as_deref().unwrap_or("default");
-        let target = w.targets.first().copied().map(widget_target_name).unwrap_or("focus");
         let targets: Vec<&str> = w.targets.iter().copied().map(widget_target_name).collect();
         out.push(UiContribItem {
-            slot: format!("{target}.{anchor}"),
-            item_id: format!("ext:{ext_id}.{}", w.id),
+            slots: widget_slots(ext_id, &w.id, &w.targets),
             kind_label: tr!("Widget"),
             title: w.label.clone().unwrap_or_else(|| w.id.clone()),
             detail: Some(format!("{} \u{b7} {anchor}", targets.join(", "))),
@@ -102,8 +98,7 @@ fn collect_contributions(ext_id: &str, c: &Contributes) -> Vec<UiContribItem> {
     }
     for p in &c.nav_pages {
         out.push(UiContribItem {
-            slot: "ext.contributions".into(),
-            item_id: format!("ext:{ext_id}.nav_page.{}", p.id),
+            slots: one(Contribution::NavPage, &p.id),
             kind_label: tr!("Navigation page"),
             title: p.label.clone(),
             detail: Some(p.surface.clone()),
@@ -111,8 +106,7 @@ fn collect_contributions(ext_id: &str, c: &Contributes) -> Vec<UiContribItem> {
     }
     for s in &c.console_shelves {
         out.push(UiContribItem {
-            slot: "ext.contributions".into(),
-            item_id: format!("ext:{ext_id}.console_shelf.{}", s.id),
+            slots: one(Contribution::ConsoleShelf, &s.id),
             kind_label: tr!("Console shelf"),
             title: s.label.clone(),
             detail: Some(s.id.clone()),
@@ -120,8 +114,7 @@ fn collect_contributions(ext_id: &str, c: &Contributes) -> Vec<UiContribItem> {
     }
     for b in &c.card_badges {
         out.push(UiContribItem {
-            slot: "ext.contributions".into(),
-            item_id: format!("ext:{ext_id}.card_badge.{}", b.from),
+            slots: one(Contribution::CardBadge, &b.from),
             kind_label: tr!("Card badge"),
             title: b.text.clone().unwrap_or_else(|| b.from.clone()),
             detail: Some(b.from.clone()),
@@ -231,16 +224,15 @@ impl ExtensionSettingsPanel {
                 .into_iter()
                 .enumerate()
                 .map(|(i, item)| {
-                    let visible = !self.is_slot_hidden(&item.slot, &item.item_id);
+                    let visible = item.slots.iter().all(|(slot, id)| !self.is_slot_hidden(slot, id));
                     let desc = match item.detail {
                         Some(d) => format!("{} \u{b7} {d}", item.kind_label),
                         None => item.kind_label.to_owned(),
                     };
-                    let slot = item.slot.clone();
-                    let item_id = item.item_id.clone();
+                    let slots: Vec<(String, String)> = item.slots.iter().map(|(s, id)| ((*s).to_owned(), id.clone())).collect();
                     toggle_row(SharedString::from(format!("ext-slot-vis-{i}")), item.title, Some(&desc), visible)
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.toggle_slot_visibility(slot.clone(), item_id.clone(), cx);
+                            this.toggle_slots_visibility(&slots, cx);
                         }))
                         .into_any_element()
                 })

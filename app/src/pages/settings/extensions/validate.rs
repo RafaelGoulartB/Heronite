@@ -91,18 +91,19 @@ pub(super) fn validate_field(field: &SettingField, value: Option<&Value>) -> Opt
             }
             validate_text_rules(field, s, false)
         }
-        FieldKind::Number { min, max, .. } => {
+        FieldKind::Number { min, max, step } => {
+            let step = *step;
             let lo = min.or(field.validate.min);
             let hi = max.or(field.validate.max);
             match value {
                 None | Some(Value::Null) => field.validate.required.then(|| tr!("This field is required.").into()),
                 Some(Value::String(s)) if s.trim().is_empty() => field.validate.required.then(|| tr!("This field is required.").into()),
                 Some(Value::String(s)) => match s.trim().parse::<f64>() {
-                    Ok(n) if n.is_finite() => check_number_bounds(n, lo, hi),
+                    Ok(n) if n.is_finite() => check_number(n, lo, hi, step),
                     _ => Some(tr!("Enter a valid number.").into()),
                 },
                 Some(Value::Number(n)) => match n.as_f64() {
-                    Some(n) if n.is_finite() => check_number_bounds(n, lo, hi),
+                    Some(n) if n.is_finite() => check_number(n, lo, hi, step),
                     _ => Some(tr!("Enter a valid number.").into()),
                 },
                 _ => Some(tr!("Enter a valid number.").into()),
@@ -114,14 +115,15 @@ pub(super) fn validate_field(field: &SettingField, value: Option<&Value>) -> Opt
             if field.validate.required && s.is_empty() {
                 return Some(tr!("Choose an option.").into());
             }
-            None
+            stale_option(field, value)
         }
         FieldKind::Multiselect { .. } => {
-            let len = value.and_then(Value::as_array).map_or(0, Vec::len);
-            if field.validate.required && len == 0 {
+            let selected: Vec<&str> =
+                value.and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+            if field.validate.required && selected.is_empty() {
                 return Some(tr!("Select at least one option.").into());
             }
-            None
+            stale_option(field, value)
         }
         FieldKind::Folder { .. } | FieldKind::File { .. } => {
             let s = value.and_then(Value::as_str).unwrap_or("").trim();
@@ -181,6 +183,74 @@ pub(super) fn validate_field(field: &SettingField, value: Option<&Value>) -> Opt
         }
         FieldKind::Button { .. } | FieldKind::Status { .. } | FieldKind::Info | FieldKind::Link { .. } | FieldKind::View { .. } => None,
     }
+}
+
+/// What is wrong with the path the user picked for the folder or file field
+/// `field` (`None` when it is fine): a handle id hides the path afterwards, so
+/// `must_exist`, `ext` and the file `filters` are checked here, at pick time.
+/// `is_dir` / `is_file` are what the path is on disk.
+pub(super) fn pick_problem(field: &SettingField, is_dir: bool, is_file: bool, path: &Path) -> Option<String> {
+    match &field.kind {
+        FieldKind::Folder { .. } => {
+            if is_file {
+                return Some(tr!("Pick a folder, not a file.").into());
+            }
+            (field.validate.must_exist && !is_dir).then(|| tr!("The selected path does not exist.").into())
+        }
+        FieldKind::File { filters, .. } => {
+            if is_dir {
+                return Some(tr!("Pick a file, not a folder.").into());
+            }
+            if !is_file {
+                return field.validate.must_exist.then(|| tr!("The selected path does not exist.").into());
+            }
+            let mut allowed: Vec<String> =
+                filters.iter().chain(&field.validate.ext).map(|e| e.trim().trim_start_matches('.').to_ascii_lowercase()).collect();
+            allowed.retain(|e| !e.is_empty());
+            allowed.dedup();
+            if allowed.is_empty() {
+                return None;
+            }
+            let ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
+            (!allowed.contains(&ext)).then(|| tr!("Allowed file types: {types}", types = allowed.join(", ")))
+        }
+        _ => None,
+    }
+}
+
+/// A saved choice the (listed) options no longer have: invalid until the
+/// user picks again. Options read from the host catalog are not checked here.
+pub(super) fn stale_option(field: &SettingField, value: Option<&Value>) -> Option<String> {
+    let (options, options_from) = match &field.kind {
+        FieldKind::Select { options, options_from } | FieldKind::Multiselect { options, options_from } => (options, options_from),
+        _ => return None,
+    };
+    if options_from.is_some() || options.is_empty() {
+        return None;
+    }
+    let chosen: Vec<&str> = match value {
+        Some(Value::String(s)) if !s.trim().is_empty() => vec![s.trim()],
+        Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).collect(),
+        _ => Vec::new(),
+    };
+    chosen.iter().any(|c| !options.iter().any(|o| o.value == *c)).then(|| tr!("This option is no longer available.").into())
+}
+
+/// Bounds, then the step: the value is a whole number of steps from the
+/// minimum (from 0 without one).
+fn check_number(n: f64, lo: Option<f64>, hi: Option<f64>, step: Option<f64>) -> Option<String> {
+    if let Some(err) = check_number_bounds(n, lo, hi) {
+        return Some(err);
+    }
+    let step = step.filter(|s| s.is_finite() && *s > 0.0)?;
+    (!on_step(n, lo.unwrap_or(0.0), step)).then(|| tr!("Must be a multiple of {step}.", step = format_num(step)))
+}
+
+/// Whether `n` is `base` plus a whole number of `step`s (floating point
+/// error of a few ulps allowed).
+pub(super) fn on_step(n: f64, base: f64, step: f64) -> bool {
+    let k = (n - base) / step;
+    (k - k.round()).abs() < 1e-9 * k.abs().max(1.0)
 }
 
 fn check_number_bounds(n: f64, lo: Option<f64>, hi: Option<f64>) -> Option<String> {
@@ -814,7 +884,7 @@ mod tests {
     use heronite_ext::ExtSnapshot;
     use serde_json::json;
 
-    use super::{eval_when, matches_pattern};
+    use super::{eval_when, matches_pattern, on_step};
 
     #[test]
     fn pattern_matcher_handles_fixture_patterns() {
@@ -827,6 +897,16 @@ mod tests {
         assert!(matches_pattern(r"^\d{1,3}\.\d{1,3}$", "12.345"));
         assert!(matches_pattern("^(foo|bar)+$", "foobarfoo"));
         assert!(!matches_pattern("^(foo|bar)+$", "baz"));
+    }
+
+    #[test]
+    fn numbers_must_sit_on_the_step() {
+        assert!(on_step(10.0, 0.0, 5.0));
+        assert!(!on_step(12.0, 0.0, 5.0));
+        assert!(on_step(2.5, 1.0, 0.5));
+        assert!(on_step(0.3, 0.0, 0.1), "0.1 steps survive floating point");
+        assert!(on_step(-4.0, -10.0, 2.0));
+        assert!(!on_step(7.0, 2.0, 2.0));
     }
 
     #[test]
