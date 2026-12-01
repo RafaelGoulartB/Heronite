@@ -1,20 +1,64 @@
 //! Host events for the extensions: the library loaded and what changed in
-//! it since the last load, games started and stopped, settings changed,
-//! `heronite://ext/...` addresses. Events are queued on the coalescing bus
-//! and delivered off the UI thread a moment later.
+//! it since the last load, games started and stopped, the selection,
+//! achievements, settings changed, `heronite://ext/...` addresses. Events
+//! are queued on the coalescing bus and delivered off the UI thread a moment
+//! later.
+//!
+//! The games' events come from `services::session` (the hub feeds it every
+//! launch event, window or not), never from a view, so each goes out once.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use futures::channel::mpsc::{unbounded, UnboundedReceiver, UnboundedSender};
+use futures::StreamExt;
 use gpui_kit::*;
 use heronite_data::library::Library;
 use heronite_ext::{EventCause, ExtEvent};
 
-use super::{ExtensionsService, STARTUP_DELAY};
+use super::{extensions_started, lifecycle, ExtensionsService, STARTUP_DELAY};
 
 /// Events of a burst (a batch edit, a reload) go out together.
 const FLUSH_SETTLE: Duration = Duration::from_millis(60);
+/// The selection moves with each arrow key: `selection.changed` goes out once it rests this long.
+const SELECTION_SETTLE: Duration = Duration::from_millis(300);
+/// The most unlocks told to the extensions at once.
+const MAX_UNLOCKS: usize = 20;
+/// A name an extension is given is at most this long (characters).
+const MAX_NAME: usize = 200;
+
+/// The selection as the Collection reports it, and how to wake the service.
+struct SelectionSlot {
+    latest: Option<String>,
+    wake: Option<UnboundedSender<()>>,
+}
+
+static SELECTION: Mutex<SelectionSlot> = Mutex::new(SelectionSlot { latest: None, wake: None });
+
+/// The Collection selected the game `key` (`selection.changed`, once it rests).
+/// Cheap and callable from anywhere: the service reads it a moment later.
+pub fn selection_changed(key: &str) {
+    let mut slot = SELECTION.lock().unwrap_or_else(|e| e.into_inner());
+    if slot.latest.as_deref() == Some(key) {
+        return;
+    }
+    slot.latest = Some(key.to_owned());
+    if let Some(wake) = &slot.wake {
+        let _ = wake.unbounded_send(());
+    }
+}
+
+/// New achievements unlocked in the game `key` (`achievement.unlocked`):
+/// `(id, name)` each.
+pub fn achievements_unlocked(cx: &mut App, key: &str, unlocks: &[(String, String)]) {
+    let Some(service) = extensions_started(cx) else { return };
+    service.update(cx, |s, cx| s.achievements_unlocked(key, unlocks, cx));
+}
+
+fn short(text: &str) -> String {
+    text.chars().take(MAX_NAME).collect()
+}
 
 impl ExtensionsService {
     /// Queues `event` for the extensions that listen for it. A `heronite://`
@@ -31,6 +75,7 @@ impl ExtensionsService {
             return;
         }
         self.flush_scheduled = true;
+        let deliver = self.deliver.clone();
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(FLUSH_SETTLE).await;
             // Cleared before the queue is drained: an event queued while it
@@ -38,21 +83,45 @@ impl ExtensionsService {
             if this.update(cx, |s, _| s.flush_scheduled = false).is_err() {
                 return;
             }
-            cx.background_spawn(async move {
-                for (id, outcome) in manager.flush_events() {
-                    if let Err(e) = outcome {
-                        log::info!("extension {id}: event: {e}");
-                    }
-                }
-            })
-            .await;
+            cx.background_spawn(async move { lifecycle::deliver_queued(&manager, &deliver) }).await;
         })
         .detach();
     }
 
-    /// The Collection loaded the library (each reload too). The first load
-    /// sends `library.loaded`, and `startup` [`STARTUP_DELAY`] later; the
-    /// next ones send what changed since the one before.
+    /// Passes the selection to the extensions once it rests (see [`selection_changed`]).
+    pub(super) fn pump_selection(cx: &mut Context<Self>) {
+        let (wake, mut woken): (UnboundedSender<()>, UnboundedReceiver<()>) = unbounded();
+        SELECTION.lock().unwrap_or_else(|e| e.into_inner()).wake = Some(wake);
+        cx.spawn(async move |this, cx| {
+            let mut told: Option<String> = None;
+            while woken.next().await.is_some() {
+                cx.background_executor().timer(SELECTION_SETTLE).await;
+                while woken.try_recv().is_ok() {}
+                let now = SELECTION.lock().unwrap_or_else(|e| e.into_inner()).latest.clone();
+                if now == told {
+                    continue;
+                }
+                told = now.clone();
+                let Some(key) = now else { continue };
+                if this.update(cx, |s, cx| s.dispatch_event(ExtEvent::SelectionChanged { keys: vec![key] }, cx)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// New unlocks of the game `key`.
+    fn achievements_unlocked(&mut self, key: &str, unlocks: &[(String, String)], cx: &mut Context<Self>) {
+        for (id, name) in unlocks.iter().take(MAX_UNLOCKS) {
+            let event = ExtEvent::AchievementUnlocked { key: key.to_owned(), achievement_id: short(id), name: short(name) };
+            self.dispatch_event(event, cx);
+        }
+    }
+
+    /// The library was loaded (by the Collection, each reload too). The first
+    /// load sends `library.loaded`, and `startup` [`STARTUP_DELAY`] later;
+    /// the next ones send what changed since the one before.
     pub fn library_loaded(&mut self, lib: Arc<Library>, cx: &mut Context<Self>) {
         let previous = self.host.set_library(lib.clone());
         if self.manager.is_none() {
@@ -60,12 +129,12 @@ impl ExtensionsService {
         }
         if !self.library_seen {
             self.library_seen = true;
-            self.dispatch_event(ExtEvent::LibraryLoaded, cx);
-            cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(STARTUP_DELAY).await;
-                this.update(cx, |s, cx| s.dispatch_event(ExtEvent::Startup, cx)).ok();
-            })
-            .detach();
+            // The extensions are still being read: they would miss it.
+            if self.loading {
+                self.library_pending = true;
+            } else {
+                self.announce_library(cx);
+            }
             return;
         }
         let Some(previous) = previous else { return };
@@ -83,15 +152,30 @@ impl ExtensionsService {
         .detach();
     }
 
+    /// `library.loaded` now, `startup` after [`STARTUP_DELAY`].
+    pub(super) fn announce_library(&mut self, cx: &mut Context<Self>) {
+        self.dispatch_event(ExtEvent::LibraryLoaded, cx);
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(STARTUP_DELAY).await;
+            this.update(cx, |s, cx| {
+                s.startup_sent = true;
+                s.dispatch_event(ExtEvent::Startup, cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     /// A game started (its process runs).
     pub fn game_started(&mut self, key: &str, cx: &mut Context<Self>) {
         self.dispatch_event(ExtEvent::GameStarted { key: key.to_owned() }, cx);
     }
 
-    /// A game ended after `duration_secs`.
-    pub fn game_stopped(&mut self, key: &str, duration_secs: u64, cx: &mut Context<Self>) {
+    /// A game ended after `duration_secs`; `recorded`: its session was
+    /// written (a game that failed to start is not).
+    pub fn game_stopped(&mut self, key: &str, duration_secs: u64, recorded: bool, cx: &mut Context<Self>) {
         self.dispatch_event(ExtEvent::GameStopped { key: key.to_owned(), duration_secs }, cx);
-        if duration_secs > 0 {
+        if recorded && duration_secs > 0 {
             self.dispatch_event(ExtEvent::SessionRecorded { key: key.to_owned(), duration_secs }, cx);
         }
     }

@@ -30,10 +30,15 @@
 #![allow(dead_code, reason = "the API of the extensions dialog, Settings → Extensions and the HUI renderers")]
 
 mod data;
+mod dev;
 mod events;
+mod interaction;
+mod launch;
 mod library_host;
 mod library_write;
+mod lifecycle;
 mod lists;
+mod revocations;
 mod settings;
 mod surfaces;
 
@@ -48,15 +53,20 @@ use futures::StreamExt;
 use gpui_kit::*;
 use heronite_data::ui_state::{DrawerMode, GridGap};
 use heronite_data::DataPaths;
-use heronite_ext::library_host::{GridPolicyPatch, WebLoginRequest};
+use heronite_ext::library_host::{GridPolicyPatch, PermissionRequest, PickRequest, SaveAsRequest, WebLoginRequest};
 use heronite_ext::manifest::Manifest;
 use heronite_ext::permissions::{self, PermissionItem};
 use heronite_ext::store::InstallRecord;
 use heronite_ext::supervisor::{ActivityStats, ExtStatus, SupervisorConfig};
 use heronite_ext::{ExtManager, OsSecretBackend, RiskLevel};
 use heronite_package::revocation::RevokedEntry;
+use serde_json::Value;
 
 pub use data::{epoch, theme_data};
+pub use dev::set_dev_folders;
+pub use events::{achievements_unlocked, selection_changed};
+pub use interaction::Reply;
+pub use launch::before_launch;
 pub use library_host::AppLibraryHost;
 #[allow(unused_imports, reason = "the extensions dialog and Settings → Extensions reach these through here")]
 pub use lists::{Inspected, ListsState};
@@ -143,6 +153,33 @@ pub enum ExtAppAction {
     Stop(String),
     /// An extension changed the library: read it again.
     ReloadLibrary,
+    /// `ext_id` opens its HUI surface `surface` (`ui.openSurface`). The
+    /// service handles it, so it is never announced to the views.
+    OpenSurfaceFor {
+        ext_id: String,
+        surface: String,
+        props: Value,
+    },
+    /// `files.pick`: the service shows the file chooser and answers. Never announced.
+    PickPath {
+        ext_id: String,
+        req: PickRequest,
+        reply: Reply<Result<Option<PathBuf>, String>>,
+    },
+    /// `files.saveAs`: the service shows the save dialog and answers. Never announced.
+    SaveAs {
+        ext_id: String,
+        req: SaveAsRequest,
+        reply: Reply<Result<Option<PathBuf>, String>>,
+    },
+    /// An optional permission `ext_id` asks for now: the Collection asks the
+    /// user and answers `reply` (`true`: allowed). Never reaches the views
+    /// when no window is open: it is refused at once.
+    RequestPermission {
+        ext_id: String,
+        req: PermissionRequest,
+        reply: Reply<bool>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -220,6 +257,18 @@ pub struct ExtensionsService {
     /// `heronite://ext/...` addresses that came while the installed
     /// extensions were still being read (at startup).
     pending_uris: Vec<heronite_ext::ExtEvent>,
+    /// The watchers of the `--ext-dev` folders.
+    dev_watches: Vec<dev::DevWatch>,
+    /// The first library load came while the installed extensions were still
+    /// being read: `library.loaded` goes out once they are.
+    library_pending: bool,
+    /// `startup` went out.
+    startup_sent: bool,
+    /// The lists are read from the network now and then ([`Self::start_background`]).
+    background: bool,
+    /// Held while queued events are delivered, so a flush that finds the
+    /// queue empty still waits for the one that is delivering.
+    deliver: Arc<std::sync::Mutex<()>>,
 }
 
 impl EventEmitter<ExtensionsEvent> for ExtensionsService {}
@@ -243,20 +292,61 @@ pub fn extensions_service(cx: &mut App) -> Entity<ExtensionsService> {
     entity
 }
 
+/// Starts the service with the app, window or not: it hears the games start
+/// and stop and runs the background schedules. With `background`, the lists
+/// are read from the network soon after and every 12 hours, and the library
+/// is read for the extensions when no window does (a one-shot launch has no
+/// use for them).
+pub fn init(cx: &mut App, background: bool) -> Entity<ExtensionsService> {
+    let entity = extensions_service(cx);
+    if background {
+        entity.update(cx, |s, cx| s.start_background(cx));
+    }
+    entity
+}
+
+/// Delivers the queued events now; the task ends once they are delivered
+/// (the post-game work of a headless launch waits for it before the app exits).
+pub fn flush_events(cx: &mut App) -> Option<Task<()>> {
+    let service = extensions_started(cx)?;
+    Some(service.update(cx, |s, cx| s.flush_now(cx)))
+}
+
 /// The manager to end at quit ([`shutdown_blocking`]), when the service runs.
 pub fn shutdown_handle(cx: &App) -> Option<Arc<ExtManager>> {
     extensions_started(cx).and_then(|e| e.read(cx).manager.clone())
 }
 
+/// How long the extensions get, all together, to hear the app quits.
+const SHUTDOWN_CAP: Duration = Duration::from_secs(6);
+
 /// Tells the running extensions the app quits (`shutdown`, the events'
-/// budget each), then stops every process. Blocking: a worker thread's.
-/// Extensions not running are not started for it.
-pub fn shutdown_blocking(manager: &ExtManager) {
+/// budget each, all at once, [`SHUTDOWN_CAP`] in all), then stops every
+/// process. Blocking: a worker thread's. Extensions not running are not
+/// started for it.
+pub fn shutdown_blocking(manager: &Arc<ExtManager>) {
     let running: Vec<String> = data::registered_ids(manager).into_iter().filter(|id| manager.supervisor().is_running(id)).collect();
-    let event = heronite_ext::ExtEvent::Shutdown;
+    let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+    let mut waiting = 0;
     for id in running {
-        if let Err(e) = manager.supervisor().event(&id, event.name(), event.payload(), heronite_ext::supervisor::InvokeOptions::event()) {
-            log::info!("extension {id}: shutdown: {e}");
+        let (manager, done) = (manager.clone(), done_tx.clone());
+        let spawned = std::thread::Builder::new().name(format!("ext-shutdown-{id}")).spawn(move || {
+            let event = heronite_ext::ExtEvent::Shutdown;
+            if let Err(e) = manager.supervisor().event(&id, event.name(), event.payload(), heronite_ext::supervisor::InvokeOptions::event())
+            {
+                log::info!("extension {id}: shutdown: {e}");
+            }
+            let _ = done.send(());
+        });
+        waiting += usize::from(spawned.is_ok());
+    }
+    drop(done_tx);
+    let deadline = std::time::Instant::now() + SHUTDOWN_CAP;
+    for _ in 0..waiting {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        if done_rx.recv_timeout(left).is_err() {
+            log::warn!("some extensions did not answer shutdown in {SHUTDOWN_CAP:?}");
+            break;
         }
     }
     manager.supervisor().shutdown_all();
@@ -309,6 +399,11 @@ impl ExtensionsService {
             generation: 0,
             seen_epoch: Cell::new(0),
             pending_uris: Vec::new(),
+            dev_watches: Vec::new(),
+            library_pending: false,
+            startup_sent: false,
+            background: false,
+            deliver: Default::default(),
         };
         Self::pump_actions(actions_rx, cx);
         if let Some(manager) = service.manager.clone() {
@@ -336,26 +431,39 @@ impl ExtensionsService {
                     let manager = loader;
                     async move {
                         let revoked = lists.cached_revocations(&data);
+                        // The folders being worked on first: the installed copy of the same id stays off.
+                        let (dev, dev_problems) = dev::register_all(&manager, &dev::folders());
                         for (id, outcome) in manager.load_installed(&revoked) {
                             if let Err(e) = outcome {
                                 log::warn!("extension {id} was not started: {e}");
                             }
                         }
                         let installed = data::summaries(&manager, &revoked);
-                        (revoked, installed)
+                        (revoked, installed, dev, dev_problems)
                     }
                 })
                 .await;
             this.update(cx, |s, cx| {
-                let (revoked, installed) = loaded;
+                let (revoked, installed, dev, dev_problems) = loaded;
                 log::info!("general extensions: {} installed", installed.len());
+                for (id, dir) in dev {
+                    s.watch_dev(id, dir, cx);
+                }
+                for problem in dev_problems {
+                    cx.emit(ExtensionsEvent::Notice(problem));
+                }
                 s.revoked = Arc::new(revoked);
                 s.installed = installed;
                 s.loading = false;
+                s.installed_changed(cx);
+                s.apply_revocations(cx);
                 for ev in std::mem::take(&mut s.pending_uris) {
                     if let heronite_ext::ExtEvent::Uri { ext_id, path, query } = ev {
                         s.open_uri(&ext_id, &path, query, cx);
                     }
+                }
+                if std::mem::take(&mut s.library_pending) {
+                    s.announce_library(cx);
                 }
                 cx.emit(ExtensionsEvent::Changed);
                 cx.notify();
@@ -365,6 +473,7 @@ impl ExtensionsService {
         .detach();
         Self::pump_stats(stats_rx, cx);
         Self::poll_epoch(cx);
+        Self::pump_selection(cx);
         self.tick_scheduler(manager, cx);
     }
 
@@ -382,10 +491,22 @@ impl ExtensionsService {
     }
 
     fn on_action(&mut self, action: ExtAppAction, cx: &mut Context<Self>) {
-        if let ExtAppAction::SetGridPolicy { ext_id, policy } = &action {
-            self.grid = (!policy.is_empty()).then(|| (ext_id.clone(), *policy));
+        match action {
+            ExtAppAction::SetGridPolicy { ext_id, policy } => {
+                self.grid = (!policy.is_empty()).then(|| (ext_id.clone(), policy));
+                cx.emit(ExtensionsEvent::Action(ExtAppAction::SetGridPolicy { ext_id, policy }));
+            }
+            ExtAppAction::OpenSurfaceFor { ext_id, surface, props } => {
+                if let Err(e) = self.open_surface(&ext_id, &surface, props, cx) {
+                    log::info!("extension {ext_id}: could not open its surface {surface}: {e}");
+                }
+            }
+            ExtAppAction::PickPath { req, reply, .. } => self.pick_path(req, reply, cx),
+            ExtAppAction::SaveAs { req, reply, .. } => self.save_as(req, reply, cx),
+            // Without a window nobody can answer: refused (the extension may ask again).
+            ExtAppAction::RequestPermission { reply, .. } if !crate::system::has_window(cx) => reply.send(false),
+            other => cx.emit(ExtensionsEvent::Action(other)),
         }
-        cx.emit(ExtensionsEvent::Action(action));
     }
 
     /// Refreshes each extension's activity after the supervisor reports it.
@@ -469,6 +590,7 @@ impl ExtensionsService {
                     return;
                 }
                 s.installed = installed;
+                s.installed_changed(cx);
                 cx.emit(ExtensionsEvent::Changed);
                 cx.notify();
             })
@@ -518,22 +640,27 @@ impl ExtensionsService {
     }
 
     /// Turns `id` on (registered, started when needed) or off (its process
-    /// stopped, its published data and grid proposal gone).
+    /// stopped, its published data and grid proposal gone). A version a list
+    /// revokes stays off.
     pub fn set_enabled(&mut self, id: &str, enabled: bool, cx: &mut Context<Self>) -> Task<Result<(), String>> {
         let Some(manager) = self.manager.clone() else { return Task::ready(Err(disabled_error())) };
         let (id, revoked) = (id.to_owned(), self.revoked.clone());
+        let (library_seen, startup_sent) = (self.library_seen, self.startup_sent);
         if !enabled {
             self.forget_ext(&id, cx);
         }
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
-                    manager.store().set_enabled(&id, enabled).map_err(|e| e.to_string())?;
                     if enabled {
+                        // Read first: a revoked or damaged extension is never marked enabled.
                         let installed = manager.store().load(&id, &revoked).map_err(|e| e.to_string())?;
+                        manager.store().set_enabled(&id, true).map_err(|e| e.to_string())?;
                         manager.register_installed(&installed).map_err(|e| e.to_string())?;
                         manager.supervisor().reenable(&id);
+                        lifecycle::catch_up(&manager, &installed.package.manifest, library_seen, startup_sent);
                     } else {
+                        manager.store().set_enabled(&id, false).map_err(|e| e.to_string())?;
                         manager.unregister(&id);
                     }
                     Ok(())

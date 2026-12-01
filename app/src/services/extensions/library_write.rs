@@ -2,7 +2,8 @@
 //! the Collection's own multi-selection: statuses, favourites, categories,
 //! ratings, notes and metadata, each recorded with its value before
 //! ([`FieldDelta`]) so an undo writes those back; games added from a granted
-//! folder; the games of a store extension (`source = "ext:<store>"`).
+//! folder; the games of a store extension (`source = "ext:<store>"`) with
+//! their installed flag, play time and install plan.
 //!
 //! Blocking: called from the worker threads that answer host calls.
 
@@ -18,7 +19,8 @@ use heronite_data::models::{CompletionStatus, LocalMetaFile};
 use heronite_data::sideload::{self, SideloadPlatform};
 use heronite_data::status::SetStatusExtras;
 use heronite_ext::library_host::{LibraryChange, SideloadSpec};
-use heronite_ext::store_sync::{StoreGameEntry, StoreLaunchKind, StoreSyncReport};
+use heronite_ext::manifest::PlaytimePolicy;
+use heronite_ext::store_sync::{InstallPlan, StoreGameEntry, StoreLaunchKind, StoreSyncReport};
 use heronite_ext::{FieldDelta, UndoEntry};
 use heronite_metadata::types::DetailsPatch;
 use serde_json::{json, Value};
@@ -27,6 +29,11 @@ use super::library_host::{AppLibraryHost, METADATA_FIELDS};
 
 /// The most games one `store.sync` call may write.
 const MAX_SYNC_GAMES: usize = 5_000;
+
+/// The key of a store game's entry in the overlay file (`local_library/library.json`)
+/// that holds its [`InstallPlan`] while the game is not installed: what the
+/// Install action of the game reads to hand off to the store.
+pub const INSTALL_PLAN_KEY: &str = "extInstallPlan";
 
 /// Metadata fields that are lists of names (the others are text).
 const LIST_FIELDS: &[&str] = &["developers", "publishers", "genres", "themes", "gameModes", "platforms", "features"];
@@ -262,7 +269,12 @@ impl AppLibraryHost {
         let data_spec = sideload_spec(&app_name, &spec.title, &spec.exe_path, platform, spec.work_dir.as_deref().unwrap_or(""));
         let data_spec = sideload::SideloadSpec { art_square: spec.cover_path.clone().unwrap_or_default(), ..data_spec };
         sideload::save_games(&self.paths, &[data_spec]).map_err(err)?;
-        tag_owned(&self.paths, &[(app_name.clone(), spec.title.clone(), None)], ext_id, None)?;
+        tag_owned(
+            &self.paths,
+            &[OwnedGame { app_name: app_name.clone(), title: spec.title.clone(), store_game_id: None, install_plan: None }],
+            ext_id,
+            None,
+        )?;
         Ok(format!("sideload_{app_name}"))
     }
 
@@ -283,6 +295,7 @@ impl AppLibraryHost {
         let mut report = StoreSyncReport::default();
         let mut specs = Vec::with_capacity(games.len());
         let mut owned = Vec::with_capacity(games.len());
+        let mut times = Vec::new();
         for entry in &games {
             let app_name = entry.app_name(&store);
             if known.contains(app_name.as_str()) {
@@ -309,11 +322,32 @@ impl AppLibraryHost {
             };
             let cover = entry.cover_url.clone().filter(|u| u.starts_with("https://")).unwrap_or_default();
             specs.push(sideload::SideloadSpec { art_square: cover, ..spec });
-            owned.push((app_name, entry.title.clone(), Some(entry.store_game_id.clone())));
+            owned.push(OwnedGame {
+                app_name: app_name.clone(),
+                title: entry.title.clone(),
+                store_game_id: Some(entry.store_game_id.clone()),
+                install_plan: install_plan_value(entry),
+            });
+            if let Some(minutes) = entry.playtime_mins.filter(|m| *m > 0) {
+                times.push((app_name, entry.title.clone(), minutes));
+            }
         }
         sideload::save_games(&self.paths, &specs).map_err(err)?;
+        set_installed(&self.paths, games.iter().map(|g| (g.app_name(&store), g.installed)))?;
         tag_owned(&self.paths, &owned, ext_id, Some(&store))?;
+        apply_playtime(&self.paths, self.playtime_policy(ext_id), &times)?;
         Ok(report)
+    }
+
+    /// How the store extension `ext_id` wants its play time to meet the
+    /// library's (`[library] playtime`); [`PlaytimePolicy::Raise`] when its
+    /// manifest cannot be read.
+    fn playtime_policy(&self, ext_id: &str) -> PlaytimePolicy {
+        let store = heronite_ext::ExtStore::new(&self.paths.root);
+        heronite_ext::package::read_installed(&store.packages_dir().join(ext_id))
+            .ok()
+            .and_then(|p| p.manifest.library.map(|l| l.playtime))
+            .unwrap_or_default()
     }
 
     /// Removes the games `ext_id` added that `keys` name (a game key, an app
@@ -391,34 +425,114 @@ fn sideload_spec(app_name: &str, title: &str, exe: &str, platform: SideloadPlatf
     }
 }
 
-/// Marks the overlay entries of `games` (`(app name, title, store game id)`)
-/// as `ext_id`'s, from the store `store` when given (`source = "ext:<store>"`).
-/// A game with nothing to run has no entry yet: it gets one, as the
-/// overlay makes them (`playniteId = heroic_<appName>`).
-fn tag_owned(
-    paths: &heronite_data::DataPaths,
-    games: &[(String, String, Option<String>)],
-    ext_id: &str,
-    store: Option<&str>,
-) -> Result<(), String> {
+/// A game a store extension or a folder scan added, as the overlay file notes it.
+struct OwnedGame {
+    app_name: String,
+    title: String,
+    store_game_id: Option<String>,
+    /// How to install it while it is not installed ([`INSTALL_PLAN_KEY`]).
+    install_plan: Option<Value>,
+}
+
+/// `entry`'s install plan as the overlay keeps it: only a game that is not
+/// installed has one.
+fn install_plan_value(entry: &StoreGameEntry) -> Option<Value> {
+    let plan: &InstallPlan = entry.install_plan.as_ref().filter(|_| !entry.installed)?;
+    serde_json::to_value(plan).ok()
+}
+
+/// Marks the overlay entries of `games` as `ext_id`'s, from the store
+/// `store` when given (`source = "ext:<store>"`). A game with nothing to run
+/// has no entry yet: it gets one, as the overlay makes them (`playniteId =
+/// heroic_<appName>`). A store game keeps its install plan while it is not
+/// installed and loses it once it is.
+fn tag_owned(paths: &heronite_data::DataPaths, games: &[OwnedGame], ext_id: &str, store: Option<&str>) -> Result<(), String> {
     json_store::update::<LocalMetaFile, _>(&paths.local_meta(), |file| {
-        for (app, title, store_game_id) in games {
+        for g in games {
+            let app = &g.app_name;
             let m = file.games.entry(app.clone()).or_insert_with(|| heronite_data::models::LocalGameMeta {
                 app_name: app.clone(),
                 runner: "sideload".into(),
                 playnite_id: format!("heroic_{app}"),
-                title: title.clone(),
+                title: g.title.clone(),
                 ..Default::default()
             });
             m.plugin_id = Some(ext_id.to_owned());
             if let Some(store) = store {
                 m.source = format!("ext:{store}");
-                m.store_game_id = store_game_id.clone();
+                m.store_game_id = g.store_game_id.clone();
+                match &g.install_plan {
+                    Some(plan) => m.extra.insert(INSTALL_PLAN_KEY.to_owned(), plan.clone()),
+                    None => m.extra.remove(INSTALL_PLAN_KEY),
+                };
             }
         }
         Ok(())
     })
     .map_err(err)
+}
+
+/// Sets `is_installed` of the sideload entries `flags` name (`(app name,
+/// installed)`): a store game the store has not installed is listed, with
+/// Install in place of Play. Save-game merges write it as installed.
+fn set_installed(paths: &heronite_data::DataPaths, flags: impl Iterator<Item = (String, bool)>) -> Result<(), String> {
+    let flags: HashMap<String, bool> = flags.collect();
+    json_store::update_value(&paths.sideload_library(), |doc| {
+        if let Some(list) = doc.get_mut("games").and_then(Value::as_array_mut) {
+            for g in list.iter_mut().filter_map(Value::as_object_mut) {
+                let installed = g.get("app_name").and_then(Value::as_str).and_then(|a| flags.get(a)).copied();
+                if let Some(installed) = installed {
+                    g.insert("is_installed".into(), Value::Bool(installed));
+                }
+            }
+        }
+        Ok(())
+    })
+    .map_err(err)
+}
+
+/// Writes the play time a store counted (`(app name, title, minutes)`) the
+/// way the extension's `[library] playtime` says: [`PlaytimePolicy::Raise`]
+/// takes the store's when it is larger than what the library has,
+/// [`PlaytimePolicy::Initial`] only for a game never played here. A game
+/// that gets time moves from "Not played" to "Played".
+fn apply_playtime(paths: &heronite_data::DataPaths, policy: PlaytimePolicy, times: &[(String, String, u64)]) -> Result<(), String> {
+    if times.is_empty() {
+        return Ok(());
+    }
+    let changed: Vec<String> = match policy {
+        PlaytimePolicy::Initial => {
+            let items: Vec<heronite_data::playtime::StorePlaytime> = times
+                .iter()
+                .map(|(app, _, minutes)| heronite_data::playtime::StorePlaytime { app_name: app.clone(), minutes: *minutes })
+                .collect();
+            heronite_data::playtime::import_store_playtime(paths, &items).map_err(err)?
+        }
+        PlaytimePolicy::Raise => json_store::update_value(&paths.timestamps(), |root| {
+            Ok(times.iter().filter(|(app, _, minutes)| raise_playtime(root, app, *minutes)).map(|(app, ..)| app.clone()).collect())
+        })
+        .map_err(err)?,
+    };
+    for (app, title, minutes) in times.iter().filter(|(app, ..)| changed.contains(app)) {
+        heronite_data::playtime::promote_after_edit(paths, app, "sideload", title, *minutes);
+    }
+    Ok(())
+}
+
+/// Raises the minutes of `app` in the timestamps document `root` to
+/// `minutes`; false when it has as many or more.
+fn raise_playtime(root: &mut Value, app: &str, minutes: u64) -> bool {
+    if !root.is_object() {
+        *root = Value::Object(serde_json::Map::new());
+    }
+    let map = root.as_object_mut().expect("object");
+    let entry = map.entry(app.to_owned()).or_insert_with(|| json!({"firstPlayed": "", "lastPlayed": "", "totalPlayed": 0}));
+    let Some(entry) = entry.as_object_mut() else { return false };
+    if entry.get("totalPlayed").and_then(Value::as_f64).unwrap_or(0.) >= minutes as f64 {
+        return false;
+    }
+    entry.insert("totalPlayed".into(), json!(minutes));
+    true
 }
 
 #[cfg(test)]
@@ -562,5 +676,54 @@ mod tests {
         let lib = Library::load(&host.paths).unwrap();
         assert!(lib.games.iter().all(|g| !g.app_name.starts_with("ext-romm-")));
         assert!(lib.get("sideload_Quail").is_some(), "the user's own game stays");
+    }
+
+    #[test]
+    fn a_store_game_keeps_its_installed_flag_play_time_and_install_plan() {
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = host_with_game(dir.path());
+        let mut entry = StoreGameEntry {
+            store_game_id: "7".into(),
+            title: "Game 7".into(),
+            installed: false,
+            install_path: None,
+            playtime_mins: Some(120),
+            cover_url: None,
+            platform: None,
+            launch: StoreLaunchKind::Uri { uri: "shop://play/7".into() },
+            install_plan: Some(InstallPlan::Handoff { uri: "shop://install/7".into(), label: None }),
+            extra: BTreeMap::new(),
+        };
+        host.write_store_games("shop-ext", "shop", vec![entry.clone()]).unwrap();
+        let app = heronite_ext::ext_store_app_name("shop", "7");
+        let lib = Library::load(&host.paths).unwrap();
+        let game = lib.games.iter().find(|g| g.app_name == app).unwrap();
+        assert!(!game.installed);
+        assert_eq!(game.playtime_minutes, 120);
+        let meta: LocalMetaFile = json_store::read(&host.paths.local_meta()).unwrap();
+        assert_eq!(meta.games[&app].extra[INSTALL_PLAN_KEY]["kind"], "handoff");
+
+        // The store counts less now (the library keeps its own) and the game got installed.
+        entry.installed = true;
+        entry.playtime_mins = Some(30);
+        host.write_store_games("shop-ext", "shop", vec![entry]).unwrap();
+        let lib = Library::load(&host.paths).unwrap();
+        let game = lib.games.iter().find(|g| g.app_name == app).unwrap();
+        assert!(game.installed);
+        assert_eq!(game.playtime_minutes, 120);
+        let meta: LocalMetaFile = json_store::read(&host.paths.local_meta()).unwrap();
+        assert!(!meta.games[&app].extra.contains_key(INSTALL_PLAN_KEY), "an installed game has no plan");
+    }
+
+    #[test]
+    fn the_stores_play_time_only_raises_the_librarys() {
+        let mut root = json!({"a": {"firstPlayed": "x", "lastPlayed": "y", "totalPlayed": 60}});
+        assert!(!raise_playtime(&mut root, "a", 60));
+        assert!(!raise_playtime(&mut root, "a", 10));
+        assert!(raise_playtime(&mut root, "a", 90));
+        assert_eq!(root["a"]["totalPlayed"], 90);
+        assert_eq!(root["a"]["firstPlayed"], "x");
+        assert!(raise_playtime(&mut root, "new", 5));
+        assert_eq!(root["new"]["totalPlayed"], 5);
     }
 }

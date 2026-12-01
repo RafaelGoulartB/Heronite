@@ -138,8 +138,44 @@ pub(super) fn summaries(manager: &ExtManager, revoked: &[RevokedEntry]) -> Vec<I
             }
         })
         .collect();
+    // The folders being worked on (`--ext-dev`), in place of an installed copy.
+    for (id, dir) in manager.dev_extensions() {
+        let Some(m) = manager.manifest(&id) else { continue };
+        out.retain(|e| e.id != id);
+        out.push(dev_summary(manager, id, &dir, m));
+    }
     out.sort_by_cached_key(|e| e.name().to_lowercase());
     out
+}
+
+/// A development extension as the dialog and Settings show it: always on,
+/// "installed" from its folder (a local origin), never damaged.
+fn dev_summary(manager: &ExtManager, id: String, dir: &std::path::Path, m: heronite_ext::Manifest) -> InstalledExtSummary {
+    let stats = manager.supervisor().stats(&id);
+    let status = stats.as_ref().map_or(ExtStatus::Idle, |s| s.status.clone());
+    let grants_count = manager.grants(&id).map_or(0, |g| g.entries().len());
+    let (risk_level, permissions_summary) = super::describe(&m);
+    let record = heronite_ext::InstallRecord {
+        from: dir.display().to_string(),
+        origin: heronite_ext::InstallOrigin::Local(dir.display().to_string()),
+        version: m.version.to_string(),
+        author: m.author.clone(),
+        permissions_digest: heronite_ext::permissions::permissions_digest(&m),
+        enabled: true,
+        ..Default::default()
+    };
+    InstalledExtSummary {
+        id,
+        has_settings: !m.settings.is_empty(),
+        manifest: Some(Arc::new(m)),
+        record: Some(record),
+        error: None,
+        status,
+        stats,
+        risk_level,
+        permissions_summary,
+        grants_count,
+    }
 }
 
 #[cfg(test)]

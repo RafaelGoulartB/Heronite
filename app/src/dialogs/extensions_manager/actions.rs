@@ -152,7 +152,7 @@ impl ExtensionsManagerDialog {
         c.installing = true;
         c.error = None;
         let keep = c.keep_settings;
-        let task = self.service.update(cx, |s, cx| s.install_approved(insp.package, insp.origin, keep, cx));
+        let task = self.service.update(cx, |s, cx| s.install_approved(insp, keep, cx));
         cx.spawn(async move |this, cx| {
             let res = task.await;
             this.update(cx, |d, cx| {

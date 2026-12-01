@@ -18,9 +18,9 @@
 //!   entries of other sources (`steam_owned`): those get a [`SteamLink`],
 //!   and a Steam entry this app added that nobody used yet gives way to them.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 use std::time::SystemTime;
 
 use anyhow::Result;
@@ -137,10 +137,46 @@ pub(crate) struct BuildInputs<'a> {
 /// in English like the other store names).
 pub const FAMILY_LABEL: &str = "Steam Family";
 
+/// The names of the store extensions (`ext:<store>` sources), by store: the
+/// app fills it from their manifests, so this crate needs no extension crate.
+static EXT_STORE_LABELS: RwLock<BTreeMap<String, &'static str>> = RwLock::new(BTreeMap::new());
+
+/// Sets the name shown for the games of each store extension (`(store, name)`;
+/// the source of its games is `ext:<store>`), replacing the earlier ones.
+/// True when something changed, so the library has to be built again to show it.
+pub fn set_ext_store_labels(labels: &[(String, String)]) -> bool {
+    let mut map = EXT_STORE_LABELS.write().unwrap_or_else(|e| e.into_inner());
+    let mut next: BTreeMap<String, &'static str> = BTreeMap::new();
+    for (store, name) in labels {
+        let name = name.trim();
+        if name.is_empty() {
+            continue;
+        }
+        // The same name is not leaked again at each call.
+        let label = match map.get(store) {
+            Some(old) if *old == name => *old,
+            _ => Box::leak(name.to_owned().into_boxed_str()),
+        };
+        next.insert(store.clone(), label);
+    }
+    let changed = *map != next;
+    *map = next;
+    changed
+}
+
+/// The name of the store extension `store` (`ext:<store>` sources).
+fn ext_store_label(source: &str) -> Option<&'static str> {
+    let store = source.strip_prefix("ext:")?;
+    EXT_STORE_LABELS.read().unwrap_or_else(|e| e.into_inner()).get(store).copied()
+}
+
 /// `libraryLabel` of the Focus panel (the `SOURCE_LABELS` table, then the
 /// runner, then "Local").
 fn source_label(meta: Option<&LocalGameMeta>, runner: &str) -> &'static str {
     if let Some(source) = meta.map(|m| m.source.as_str()) {
+        if let Some(label) = ext_store_label(source) {
+            return label;
+        }
         match source {
             "steam" => return "Steam",
             "epic" => return "Epic",
@@ -211,6 +247,8 @@ impl CollectionGame {
         let mut facets = game_facets(&game, metadata.as_deref());
         facets[crate::collection::FacetKind::Store.index()] = if family.is_some() {
             crate::collection::items(vec![FAMILY_LABEL.to_string()])
+        } else if let Some(label) = meta.as_deref().and_then(|m| ext_store_label(&m.source)) {
+            crate::collection::items(vec![label.to_string()])
         } else {
             crate::collection::store_facet(
                 meta.as_deref().map(|m| m.source.as_str()),
@@ -1052,6 +1090,17 @@ mod tests {
         assert_eq!(labels, ["Battle.net", "EA", "Ubisoft", "Rockstar"]);
         assert_eq!(source_label(Some(&meta("lutris")), "sideload"), "Lutris");
         assert_eq!(source_label(Some(&meta("")), "legendary"), "Epic");
+    }
+
+    #[test]
+    fn a_store_extension_names_its_games_library() {
+        let meta = |source: &str| LocalGameMeta { source: source.into(), ..Default::default() };
+        assert_eq!(source_label(Some(&meta("ext:itch")), "sideload"), "Local", "unknown until the app names it");
+        assert!(set_ext_store_labels(&[("itch".into(), "itch.io".into())]));
+        assert_eq!(source_label(Some(&meta("ext:itch")), "sideload"), "itch.io");
+        assert!(!set_ext_store_labels(&[("itch".into(), "itch.io".into())]), "the same labels change nothing");
+        assert!(set_ext_store_labels(&[]));
+        assert_eq!(source_label(Some(&meta("ext:itch")), "sideload"), "Local");
     }
 
     #[test]

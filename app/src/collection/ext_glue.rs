@@ -4,13 +4,14 @@
 //! library/launch events, slot preference ordering, and grid policy proposals.
 
 use gpui_kit::*;
-use heronite_ext::library_host::WebLoginRequest;
+use heronite_ext::library_host::{PermissionRequest, WebLoginRequest};
 use heronite_i18n::tr;
 use serde_json::Value;
 
 use super::CollectionView;
 use crate::console::ext_surface::ExtSurfaceView;
-use crate::services::extensions::{self, ActiveSurfaceId, ExtAppAction, ExtensionsEvent};
+use crate::dialogs::extensions_manager::PermissionPromptDialog;
+use crate::services::extensions::{self, ActiveSurfaceId, ExtAppAction, ExtensionsEvent, Reply};
 use crate::ui::hui::effects::{spawn_web_login, WebLoginOutcome};
 use crate::ui::hui::{ext_display_name, sync_ext_cache, HuiSurfaceView};
 
@@ -84,8 +85,33 @@ impl CollectionView {
             ExtAppAction::OpenSurface(surface_id) => self.open_ext_surface(surface_id, window, cx),
             ExtAppAction::CloseSurface(surface_id) => self.close_ext_surface(surface_id, cx),
             ExtAppAction::RequestWebLogin { ext_id, spec } => self.start_ext_web_login(ext_id, spec, cx),
+            ExtAppAction::RequestPermission { ext_id, req, reply } => self.ask_ext_permission(&ext_id, req, reply, cx),
+            // The service answers these itself.
+            ExtAppAction::OpenSurfaceFor { .. } | ExtAppAction::PickPath { .. } | ExtAppAction::SaveAs { .. } => {}
         }
         cx.notify();
+    }
+
+    /// Asks the user whether `ext_id` may have the optional permission `req`
+    /// (the extension waits for `reply`). The question comes over whatever
+    /// dialog is open, the extension's own surface included, which is shown
+    /// again once the question is answered.
+    fn ask_ext_permission(&mut self, ext_id: &str, req: PermissionRequest, reply: Reply<bool>, cx: &mut Context<Self>) {
+        let prompt = cx.new(|_| PermissionPromptDialog::new(ext_display_name(ext_id), req, reply));
+        let behind = (self.dialog.take(), self.dialog_sub.take(), self.dialog_hook.take());
+        self.open_dialog(prompt.clone(), cx);
+        let mut behind = Some(behind).filter(|(dialog, ..)| dialog.is_some());
+        cx.observe_release(&prompt, move |this, _, cx| {
+            // Closed (answered, Esc or X): what was open before comes back,
+            // unless something else was opened meanwhile.
+            if let Some((dialog, sub, hook)) = behind.take() {
+                if this.dialog.is_none() {
+                    (this.dialog, this.dialog_sub, this.dialog_hook) = (dialog, sub, hook);
+                    cx.notify();
+                }
+            }
+        })
+        .detach();
     }
 
     fn open_ext_surface(&mut self, surface_id: ActiveSurfaceId, window: &mut Window, cx: &mut Context<Self>) {
@@ -181,18 +207,5 @@ impl CollectionView {
     pub(super) fn ext_library_loaded(&mut self, cx: &mut Context<Self>) {
         let (Some(lib), Some(service)) = (self.lib.clone(), extensions::extensions_started(cx)) else { return };
         service.update(cx, |s, cx| s.library_loaded(lib, cx));
-    }
-
-    /// `app_name` started or ended (`elapsed` given): `game.started` /
-    /// `game.stopped` with the game's key.
-    pub(super) fn ext_launch_event(&mut self, app_name: &str, elapsed: Option<std::time::Duration>, cx: &mut Context<Self>) {
-        let Some(service) = extensions::extensions_started(cx) else { return };
-        let Some(key) = self.lib.as_ref().and_then(|l| l.games.iter().find(|g| g.app_name == app_name)).map(|g| g.key.clone()) else {
-            return;
-        };
-        service.update(cx, |s, cx| match elapsed {
-            None => s.game_started(&key, cx),
-            Some(d) => s.game_stopped(&key, d.as_secs(), cx),
-        });
     }
 }

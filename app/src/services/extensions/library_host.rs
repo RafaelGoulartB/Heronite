@@ -21,12 +21,13 @@ use heronite_data::DataPaths;
 use heronite_ext::hui::Tone;
 use heronite_ext::library_host::{
     AchievementRecord, GameQuery, GameRecord, GridPolicyPatch, LibraryChange, LibraryHost, NamedItem, NotificationRequest, PeriodStats,
-    SessionRecord, SideloadSpec, WebLoginRequest,
+    PermissionRequest, PickRequest, SaveAsRequest, SessionRecord, SideloadSpec, WebLoginRequest,
 };
 use heronite_ext::store_sync::{StoreGameEntry, StoreSyncReport};
 use heronite_ext::{EventCause, UndoEntry};
 use serde_json::Value;
 
+use super::interaction::{wait, Reply, Unanswered};
 use super::{ExtAppAction, GridProposal};
 
 /// How long a write of an extension names it as the cause of the change the
@@ -84,6 +85,19 @@ impl AppLibraryHost {
 
     pub(super) fn send(&self, action: ExtAppAction) -> Result<(), String> {
         self.actions.unbounded_send(action).map_err(|_| "the app is closing".to_owned())
+    }
+
+    /// Asks the interface a question and waits for its answer (at most five
+    /// minutes): `make` builds the action around the [`Reply`]. `Ok(None)`
+    /// when whoever was to answer let go of it without answering.
+    fn ask<T>(&self, make: impl FnOnce(Reply<T>) -> ExtAppAction) -> Result<Option<T>, String> {
+        let (reply, rx) = Reply::channel();
+        self.send(make(reply))?;
+        match wait(&rx) {
+            Ok(answer) => Ok(Some(answer)),
+            Err(Unanswered::Dismissed) => Ok(None),
+            Err(Unanswered::TimedOut) => Err("the user did not answer in time".to_owned()),
+        }
     }
 
     /// Notes that `ext_id` wrote `field` of `key` (see [`Self::cause_of`]).
@@ -279,9 +293,9 @@ impl LibraryHost for AppLibraryHost {
         Ok(g.sessions.as_ref().map(|list| list.iter().map(session_record).collect()).unwrap_or_default())
     }
 
-    fn game_achievements(&self, _key: &str) -> Result<Vec<AchievementRecord>, String> {
-        // The achievements service keeps them per store account; none are offered yet.
-        Ok(Vec::new())
+    fn game_achievements(&self, key: &str) -> Result<Vec<AchievementRecord>, String> {
+        let g = self.game(key)?;
+        Ok(achievements_of(&self.paths, &g))
     }
 
     fn stats_period(&self, days: u32) -> Result<PeriodStats, String> {
@@ -394,4 +408,50 @@ impl LibraryHost for AppLibraryHost {
     fn start_web_login(&self, ext_id: &str, req: WebLoginRequest) -> Result<(), String> {
         self.send(ExtAppAction::RequestWebLogin { ext_id: ext_id.to_owned(), spec: req })
     }
+
+    fn open_surface(&self, ext_id: &str, surface: &str, props: Value) -> Result<(), String> {
+        self.send(ExtAppAction::OpenSurfaceFor { ext_id: ext_id.to_owned(), surface: surface.to_owned(), props })
+    }
+
+    fn open_url(&self, ext_id: &str, url: &str) -> Result<(), String> {
+        if !heronite_package::id::https_url(url) {
+            return Err("only https addresses open in the browser".to_owned());
+        }
+        log::info!("extension {ext_id} opens {} in the browser", heronite_package::net::shown(url));
+        heronite_platform::shell::open(url).map_err(|e| format!("the browser could not be opened: {e}"))
+    }
+
+    fn pick_path(&self, ext_id: &str, req: PickRequest) -> Result<Option<PathBuf>, String> {
+        let answer = self.ask(|reply| ExtAppAction::PickPath { ext_id: ext_id.to_owned(), req, reply })?;
+        answer.unwrap_or_else(|| Err("the file chooser could not be shown".to_owned()))
+    }
+
+    fn save_as(&self, ext_id: &str, req: SaveAsRequest) -> Result<Option<PathBuf>, String> {
+        let answer = self.ask(|reply| ExtAppAction::SaveAs { ext_id: ext_id.to_owned(), req, reply })?;
+        answer.unwrap_or_else(|| Err("the save dialog could not be shown".to_owned()))
+    }
+
+    fn request_permission(&self, ext_id: &str, req: PermissionRequest) -> Result<bool, String> {
+        // Nobody to answer (no window): not allowed this time.
+        Ok(self.ask(|reply| ExtAppAction::RequestPermission { ext_id: ext_id.to_owned(), req, reply })?.unwrap_or(false))
+    }
+}
+
+/// The achievements of `g` as the last read left them (the achievements
+/// service keeps them per game on disk): its first source with any. The
+/// name of a secret one is kept back until it is unlocked.
+fn achievements_of(paths: &DataPaths, g: &CollectionGame) -> Vec<AchievementRecord> {
+    let prefs = heronite_achievements::prefs::read(&heronite_data::AppPaths::for_data(paths));
+    let order = heronite_achievements::target::order_of(&heronite_achievements::targets_with(g, &prefs));
+    let copy = heronite_achievements::store::read(paths, &g.runner, &g.app_name);
+    let Some(set) = copy.primary(&order) else { return Vec::new() };
+    set.achievements
+        .iter()
+        .map(|a| AchievementRecord {
+            id: a.id.clone(),
+            name: if a.hidden && !a.unlocked { String::new() } else { a.name.clone() },
+            unlocked: a.unlocked,
+            unlocked_at: a.unlocked_at.map(|t| t.to_rfc3339()),
+        })
+        .collect()
 }

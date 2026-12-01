@@ -195,13 +195,11 @@ impl CollectionView {
             }
             LaunchEvent::Running { app_name, pid } => {
                 log::info!("{app_name} running as pid {pid}");
-                self.ext_launch_event(&app_name, None, cx);
                 self.preparing.remove(&app_name);
                 self.playing.insert(app_name, true);
             }
             LaunchEvent::Exited { app_name, elapsed, exit, stopped, .. } => {
                 log::info!("{app_name} exited after {elapsed:?}");
-                self.ext_launch_event(&app_name, Some(elapsed), cx);
                 self.preparing.remove(&app_name);
                 self.playing.remove(&app_name);
                 // Ended at once on its own, badly: maybe it could not start.
@@ -462,6 +460,7 @@ impl CollectionView {
         if self.selected.as_ref() != Some(&key) {
             self.focus_scroll.set_offset(point(px(0.), px(0.)));
         }
+        crate::services::extensions::selection_changed(&key);
         self.selected = Some(key.clone());
         // Off, the drawer stays as it is: closed until a double click opens it.
         if self.ui.grid_open_on_select {

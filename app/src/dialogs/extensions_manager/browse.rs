@@ -34,6 +34,11 @@ struct BrowseOffer {
     installed_version: Option<String>,
     has_update: bool,
     runs_here: bool,
+    /// Why the list revokes this version, one line: it is not offered.
+    revoked: Option<String>,
+    /// The list is a file on this computer: an installed version can be
+    /// installed again (the author's own iteration).
+    local: bool,
 }
 
 impl BrowseOffer {
@@ -90,6 +95,14 @@ impl ExtensionsManagerDialog {
                 });
                 let has_update = updates.iter().any(|u| u.id == entry.id);
                 let runs_here = entry.runs_here();
+                let revoked = index.revocation(&entry.id, &entry.version.to_string()).map(|r| {
+                    let reason = heronite_package::id::one_line(&r.reason);
+                    if reason.is_empty() {
+                        tr!("withdrawn by its list").to_owned()
+                    } else {
+                        reason
+                    }
+                });
                 out.push(BrowseOffer {
                     list_key: copy.key.clone(),
                     list_name: list_name.clone(),
@@ -98,6 +111,8 @@ impl ExtensionsManagerDialog {
                     installed_version,
                     has_update,
                     runs_here,
+                    revoked,
+                    local: heronite_package::lists::is_local(&copy.key),
                 });
             }
         }
@@ -140,6 +155,7 @@ impl ExtensionsManagerDialog {
             let selected = picked.as_ref().is_some_and(|p| p.list_key == o.list_key && p.entry.id == o.entry.id);
             list = list.child(self.render_browse_row(o, selected, cx));
         }
+        list = list.children(self.render_list_warnings(cx));
 
         let detail = picked.as_ref().map(|o| self.render_browse_detail(o, cx).w(px(DETAIL_W)).flex_none());
 
@@ -188,6 +204,41 @@ impl ExtensionsManagerDialog {
         col.child(icon(Icon::Inbox, px(28.), theme::text_dim()))
             .child(div().text_size(px(15.)).text_color(theme::text_primary()).child(tr!("No extensions listed yet")))
             .child(meta_text(tr!("The extension lists currently in use contain no entries. Add another list or install from a file.")))
+            .children(self.render_list_warnings(cx))
+    }
+
+    /// What the lists left out of themselves (entries that did not check),
+    /// so a missing extension is not a mystery.
+    fn render_list_warnings(&self, cx: &App) -> Option<Div> {
+        let s = self.service.read(cx);
+        let own_key = s.lists().own_key();
+        let mut out = div().flex().flex_col().gap(px(8.)).p(px(14.)).rounded(px(12.)).bg(Hsla { a: 0.08, ..theme::warning().into() });
+        let mut any = false;
+        for copy in &s.lists().copies {
+            let Some(index) = copy.index.as_ref().filter(|i| !i.warnings.is_empty()) else { continue };
+            let name =
+                index.name.clone().unwrap_or_else(|| if copy.key == own_key { tr!("The Heronite list").into() } else { copy.key.clone() });
+            any = true;
+            out = out.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .text_size(px(12.5))
+                            .font_weight(theme::W_500)
+                            .text_color(theme::readable(theme::warning()))
+                            .child(icon(Icon::Warning, px(14.), theme::readable(theme::warning())))
+                            .child(tr!("Left out of {list}", list = name)),
+                    )
+                    .children(index.warnings.iter().map(|w| meta_text(w.clone()))),
+            );
+        }
+        any.then_some(out)
     }
 
     fn render_browse_filters(&self, offers: &[BrowseOffer], cx: &mut Context<Self>) -> Div {
@@ -232,10 +283,14 @@ impl ExtensionsManagerDialog {
 
         let (btn_label, btn_enabled, btn_kind): (String, bool, ButtonKind) = if busy {
             (tr!("Downloading\u{2026}").into(), false, ButtonKind::Glass)
+        } else if o.revoked.is_some() {
+            (tr!("Revoked").into(), false, ButtonKind::Ghost)
         } else if !o.runs_here {
             (tr!("Incompatible").into(), false, ButtonKind::Ghost)
         } else if o.has_update {
             (tr!("Update").into(), self.downloading.is_none(), ButtonKind::Primary)
+        } else if o.installed_version.is_some() && o.local {
+            (tr!("Reinstall").into(), self.downloading.is_none(), ButtonKind::Glass)
         } else if o.installed_version.is_some() {
             (tr!("Installed").into(), false, ButtonKind::Ghost)
         } else {
@@ -249,6 +304,9 @@ impl ExtensionsManagerDialog {
             } else {
                 status_pill(tr!("Installed"), theme::success())
             });
+        }
+        if o.revoked.is_some() {
+            badges = badges.child(status_pill(tr!("Revoked"), theme::danger()));
         }
         if !o.runs_here {
             badges = badges.child(status_pill(tr!("Unsupported OS or API"), theme::danger()));
@@ -366,6 +424,8 @@ impl ExtensionsManagerDialog {
 
         let (btn_label, btn_enabled) = if busy {
             (tr!("Downloading\u{2026}").into(), false)
+        } else if o.revoked.is_some() {
+            (tr!("Revoked").into(), false)
         } else if !o.runs_here {
             (tr!("Incompatible").into(), false)
         } else if o.has_update {
@@ -416,6 +476,24 @@ impl ExtensionsManagerDialog {
             .when(!e.description.is_empty(), |d| {
                 d.child(div().text_size(px(13.)).line_height(px(19.)).text_color(theme::text_primary()).child(e.description.clone()))
             })
+            .children(o.revoked.as_ref().map(|reason| {
+                div()
+                    .flex()
+                    .items_start()
+                    .gap(px(10.))
+                    .p(px(12.))
+                    .rounded(px(12.))
+                    .bg(Hsla { a: 0.1, ..theme::danger().into() })
+                    .child(icon(Icon::Warning, px(16.), theme::danger_text()))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(px(12.5))
+                            .text_color(theme::danger_text())
+                            .child(tr!("Its list revoked this version: {reason}", reason = reason.clone())),
+                    )
+            }))
             .child(div().flex().flex_col().gap(px(4.)).child(field_label(tr!("Compatibility"))).child(os_pills))
             .children(risk_items)
             .children(hosts);

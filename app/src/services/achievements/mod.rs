@@ -340,6 +340,7 @@ impl Achievements {
             None => Vec::new(),
         };
         self.announce(&title, &out.new_unlocks, &over_game, cx);
+        tell_extensions(key, &out.new_unlocks, cx);
         cx.notify();
         self.run_waiting_refresh(key, cx);
         self.next_in_queue(cx);
@@ -539,6 +540,7 @@ impl Achievements {
             over_game = self::over_game(&game, in_session(&out.new_unlocks, l.since, &l.sources));
         }
         self.announce(&title, &out.new_unlocks, &over_game, cx);
+        tell_extensions(key, &out.new_unlocks, cx);
         cx.notify();
         // Before the live check asked again: that one then waits for it.
         self.run_waiting_refresh(key, cx);
@@ -844,6 +846,15 @@ pub fn notify_test(n: usize) {
         .map(|name| (Source::Steam, Achievement { name: name.to_string(), unlocked: true, ..Default::default() }))
         .collect();
     notify_unlocks(tr!("Heronite (test)"), &unlocks);
+}
+
+/// `achievement.unlocked` for the extensions: each new unlock of the game `key`.
+fn tell_extensions(key: &str, unlocks: &[(Source, Achievement)], cx: &mut App) {
+    if unlocks.is_empty() {
+        return;
+    }
+    let told: Vec<(String, String)> = unlocks.iter().map(|(_, a)| (a.id.clone(), a.name.clone())).collect();
+    crate::services::extensions::achievements_unlocked(cx, key, &told);
 }
 
 fn notify_unlocks(title: &str, unlocks: &[(Source, Achievement)]) {

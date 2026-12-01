@@ -1,6 +1,9 @@
-//! The launch hook: puts a game's mods in place when it starts from Heronite
-//! and takes them away when the session ends (`heronite_launch::GameMods`).
-//! It runs on the launcher's session thread: no GPUI in here.
+//! The launch hook: asks the extensions with `launch.hook` / `launch.veto`
+//! before a game starts (one may stop it, others add variables to its
+//! process), puts the game's mods in place when it starts from Heronite and
+//! takes them away when the session ends (`heronite_launch::GameMods`, the
+//! launcher's one hook before a game starts). It runs on the launcher's
+//! session thread: no GPUI in here.
 
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
@@ -28,12 +31,32 @@ impl ModsLaunch {
 
 impl GameMods for ModsLaunch {
     fn apply(&self, app_name: &str, runner: &str, status: &mut dyn FnMut(&str)) -> Result<Option<AppliedMods>, String> {
-        apply_to(&self.paths, &format!("{runner}_{app_name}"), status)
+        // An extension's veto comes first: nothing is put in place for a launch it stops.
+        let hook = crate::services::extensions::before_launch(runner, app_name)?;
+        let mods = if super::available() { apply_to(&self.paths, &format!("{runner}_{app_name}"), status)? } else { None };
+        Ok(with_extension_env(mods, hook.env))
     }
 
     fn release(&self, app_name: &str, runner: &str) {
-        release_of(&self.paths, &format!("{runner}_{app_name}"));
+        if super::available() {
+            release_of(&self.paths, &format!("{runner}_{app_name}"));
+        }
     }
+}
+
+/// `mods` with the variables the extensions added to the game's process.
+fn with_extension_env(mods: Option<AppliedMods>, env: Vec<(String, String)>) -> Option<AppliedMods> {
+    if env.is_empty() {
+        return mods;
+    }
+    let names = env.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>().join(", ");
+    Some(match mods {
+        Some(mut applied) => {
+            applied.env.extend(env);
+            applied
+        }
+        None => AppliedMods { env, summary: format!("Extensions added to the environment: {names}"), guard: Box::new(()) },
+    })
 }
 
 /// Takes away the mods a game kept when the app that applied them quit before
@@ -132,6 +155,19 @@ mod tests {
 
     fn paths(t: &tempfile::TempDir) -> DataPaths {
         DataPaths { root: t.path().to_path_buf() }
+    }
+
+    #[test]
+    fn what_extensions_add_joins_the_mods_variables() {
+        let env = vec![("FOO".to_owned(), "1".to_owned())];
+        assert!(with_extension_env(None, Vec::new()).is_none());
+        let only = with_extension_env(None, env.clone()).unwrap();
+        assert_eq!(only.env, env);
+        assert!(only.summary.contains("FOO"));
+        let mods = AppliedMods { env: vec![("WINEDLLOVERRIDES".into(), "x=n".into())], summary: "mods".into(), guard: Box::new(()) };
+        let both = with_extension_env(Some(mods), env).unwrap();
+        assert_eq!(both.env.len(), 2);
+        assert_eq!(both.summary, "mods");
     }
 
     #[test]

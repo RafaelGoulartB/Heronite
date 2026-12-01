@@ -153,8 +153,8 @@ impl ExtensionsService {
         cx.spawn(async move |this, cx| {
             let revoked = cx
                 .background_spawn(async move {
-                    let grants = manager.grants(&id).ok_or_else(|| format!("{id} is not enabled"))?;
-                    grants.revoke(&grant_id).map_err(|e| e.to_string())
+                    // The manager's, so an optional background schedule stops too.
+                    manager.revoke_grant(&id, &grant_id).map_err(|e| e.to_string())
                 })
                 .await;
             this.update(cx, |s, cx| s.refresh_installed(cx)).ok();

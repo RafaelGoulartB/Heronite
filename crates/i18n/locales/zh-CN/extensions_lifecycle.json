@@ -1,0 +1,12 @@
+{
+  "Allow": "允许",
+  "It would like to:": "它希望:",
+  "Its list revoked this version: {reason}": "其列表已撤销此版本:{reason}",
+  "Left out of {list}": "{list} 中被忽略的条目",
+  "Not now": "暂不",
+  "Revoked": "已撤销",
+  "You can take this permission back in the extension's settings.": "你可以在扩展的设置中收回此权限。",
+  "withdrawn by its list": "已被其列表撤回",
+  "{extension} asks for a permission": "{extension} 请求一项权限",
+  "{extension} stopped the launch: {reason}": "{extension} 已阻止启动:{reason}"
+}

@@ -886,7 +886,7 @@ fn newest_change(dir: &Path) -> Option<SystemTime> {
 /// Sends on `tx` each time something under `dir` changes (once things
 /// settle), until `stop` or the receiver is gone. Polls the folder where
 /// its events do not come (a Flatpak, a watch refused).
-fn watch_folder(dir: &Path, tx: &UnboundedSender<()>, stop: &AtomicBool) {
+pub(crate) fn watch_folder(dir: &Path, tx: &UnboundedSender<()>, stop: &AtomicBool) {
     use notify::{RecursiveMode, Watcher};
     let alive = || !stop.load(Ordering::Relaxed) && !tx.is_closed();
     let (events_tx, events) = std::sync::mpsc::channel();
@@ -897,12 +897,12 @@ fn watch_folder(dir: &Path, tx: &UnboundedSender<()>, stop: &AtomicBool) {
             Ok(mut w) => match w.watch(dir, RecursiveMode::Recursive) {
                 Ok(()) => Some(w),
                 Err(e) => {
-                    log::info!("watching the theme folder {}: {e}; looking at it every second", dir.display());
+                    log::info!("watching the folder {}: {e}; looking at it every second", dir.display());
                     None
                 }
             },
             Err(e) => {
-                log::info!("watching the theme folder: {e}; looking at it every second");
+                log::info!("watching the folder {}: {e}; looking at it every second", dir.display());
                 None
             }
         }

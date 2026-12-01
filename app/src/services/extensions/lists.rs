@@ -3,11 +3,14 @@
 //! installing, installing what the user approved, and removing.
 //!
 //! The app's own list is `HERONITE_GENERAL_EXTENSIONS_INDEX` when set (an
-//! `https` address or the path of an `index.json`), else
+//! `https` address or the path of an `index.json`), else, in a debug build,
+//! `mirror/extensions/index.json` of a clone of heronite-addons (or
+//! heronite-addons-official) next to this repository when it is there, else
 //! [`HERONITE_GENERAL_EXTENSIONS_LIST`]. The lists the user added are kept in
 //! `extensions/general/.lists.json` (with the installed extensions, so a
 //! backup keeps them). A list is read from the network only by
-//! [`ExtensionsService::fetch_lists`]; startup reads its offline copy.
+//! [`ExtensionsService::fetch_lists`] (when the dialog opens, soon after
+//! startup, then every 12 hours); startup reads its offline copy.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -17,6 +20,7 @@ use gpui_kit::*;
 use heronite_data::DataPaths;
 use heronite_ext::index::{self, IndexEntry};
 use heronite_ext::lists::{self, Available, InstalledVersion, ListCopy};
+use heronite_ext::manifest::Manifest;
 use heronite_ext::package::{self, ExtPackage};
 use heronite_ext::permissions::{PermissionDiff, PermissionItem};
 use heronite_ext::store::{InstallOrigin, InstallRecord};
@@ -25,7 +29,8 @@ use heronite_package::lists::{delete_cached_body, read_cached_body, ListLocation
 use heronite_package::revocation::RevokedEntry;
 use serde_json::{json, Value};
 
-use super::{disabled_error, ExtensionsEvent, ExtensionsService, HERONITE_GENERAL_EXTENSIONS_LIST};
+use super::revocations::merge_revoked;
+use super::{disabled_error, lifecycle, ExtensionsEvent, ExtensionsService, HERONITE_GENERAL_EXTENSIONS_LIST};
 
 const LISTS_FILE: &str = ".lists.json";
 
@@ -48,15 +53,38 @@ fn lists_file(data: &DataPaths) -> PathBuf {
     data.general_extensions_dir().join(LISTS_FILE)
 }
 
-/// The app's own list (see the module).
-fn own_list(env: Option<String>) -> ListLocation {
-    match env {
-        Some(text) => match ListLocation::of(&text) {
+/// The app's own list (see the module): `env` wins, then the clone of
+/// heronite-addons next to this repository (`checkout`, debug builds only).
+fn own_list(env: Option<String>, checkout: Option<PathBuf>) -> ListLocation {
+    match (env, checkout) {
+        (Some(text), _) => match ListLocation::of(&text) {
+            // A relative path is taken from where the app was started.
             ListLocation::File(path) => ListLocation::File(std::path::absolute(&path).unwrap_or(path)),
             address => address,
         },
-        None => ListLocation::Address(HERONITE_GENERAL_EXTENSIONS_LIST.to_owned()),
+        (None, Some(index)) => ListLocation::File(index),
+        (None, None) => ListLocation::Address(HERONITE_GENERAL_EXTENSIONS_LIST.to_owned()),
     }
+}
+
+/// The folders next to this repository that may hold a clone of the add-ons.
+#[cfg(debug_assertions)]
+const ADDONS_CHECKOUTS: [&str; 2] = ["heronite-addons", "heronite-addons-official"];
+
+/// `mirror/extensions/index.json` of the add-ons' clone next to the folder of
+/// the repository this build was made from, when it is there (never in a
+/// release build). Built from the crate's absolute folder, never
+/// canonicalized: on Windows that gives a `\\?\C:\…` path, shown in the
+/// gallery and recorded in `install.json`.
+#[cfg(debug_assertions)]
+fn checkout_index() -> Option<PathBuf> {
+    let beside = Path::new(env!("CARGO_MANIFEST_DIR")).parent()?.parent()?;
+    ADDONS_CHECKOUTS.iter().map(|name| beside.join(name).join("mirror").join("extensions").join("index.json")).find(|p| p.is_file())
+}
+
+#[cfg(not(debug_assertions))]
+fn checkout_index() -> Option<PathBuf> {
+    None
 }
 
 impl ListsState {
@@ -68,7 +96,7 @@ impl ListsState {
             .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
             .unwrap_or_default();
         Self {
-            own: own_list(crate::env::value("HERONITE_GENERAL_EXTENSIONS_INDEX")),
+            own: own_list(crate::env::value("HERONITE_GENERAL_EXTENSIONS_INDEX"), checkout_index()),
             extra,
             copies: Vec::new(),
             available: Vec::new(),
@@ -120,6 +148,8 @@ impl ListsState {
 pub struct Inspected {
     pub package: Arc<ExtPackage>,
     pub origin: InstallOrigin,
+    /// The file, folder or list it was read from (written in its install record).
+    pub from: String,
     pub risk_level: RiskLevel,
     pub permissions_summary: Vec<PermissionItem>,
     /// The version installed now, when this replaces it.
@@ -131,13 +161,13 @@ pub struct Inspected {
     pub has_kept_settings: bool,
 }
 
-fn inspected(manager: &ExtManager, pkg: ExtPackage, origin: InstallOrigin) -> Inspected {
+fn inspected(manager: &ExtManager, pkg: ExtPackage, origin: InstallOrigin, from: String) -> Inspected {
     let m = &pkg.manifest;
     let (risk_level, permissions_summary) = super::describe(m);
     let replaces = manager.store().read_record(&m.id).map(|r| r.version);
     let kept = manager.store().read_kept(&m.id);
     let diff = manager.store().update_diff(m).or_else(|| kept.as_ref().map(|k| PermissionDiff::from_kept(&k.author, &k.hosts, m)));
-    Inspected { risk_level, permissions_summary, replaces, diff, has_kept_settings: kept.is_some(), origin, package: Arc::new(pkg) }
+    Inspected { risk_level, permissions_summary, replaces, diff, has_kept_settings: kept.is_some(), origin, from, package: Arc::new(pkg) }
 }
 
 fn installed_versions(manager: &ExtManager, own_key: &str, revoked: &[RevokedEntry]) -> Vec<InstalledVersion> {
@@ -150,7 +180,8 @@ fn installed_versions(manager: &ExtManager, own_key: &str, revoked: &[RevokedEnt
             let list = match &rec.origin {
                 InstallOrigin::List(key) => Some(key.clone()),
                 InstallOrigin::Heronite => Some(own_key.to_owned()),
-                InstallOrigin::File | InstallOrigin::Local(_) => None,
+                InstallOrigin::Local(key) => Some(key.clone()),
+                InstallOrigin::File => None,
             };
             Some(InstalledVersion {
                 id,
@@ -162,12 +193,15 @@ fn installed_versions(manager: &ExtManager, own_key: &str, revoked: &[RevokedEnt
         .collect()
 }
 
-/// What an install records it came from.
-fn origin_text(origin: &InstallOrigin) -> String {
-    match origin {
-        InstallOrigin::File => "file".into(),
-        InstallOrigin::Heronite => HERONITE_GENERAL_EXTENSIONS_LIST.into(),
-        InstallOrigin::List(key) | InstallOrigin::Local(key) => key.clone(),
+/// What an install of an entry of the list `key` records it came from, and its origin:
+/// a list on this computer is [`InstallOrigin::Local`], the app's own address
+/// [`InstallOrigin::Heronite`], any other address a list the user added.
+fn origin_of_list(location: &ListLocation, own_key: &str) -> (InstallOrigin, String) {
+    let key = location.key();
+    match location {
+        ListLocation::File(_) => (InstallOrigin::Local(key.clone()), key),
+        ListLocation::Address(_) if key == own_key => (InstallOrigin::Heronite, HERONITE_GENERAL_EXTENSIONS_LIST.to_owned()),
+        ListLocation::Address(_) => (InstallOrigin::List(key.clone()), key),
     }
 }
 
@@ -181,25 +215,26 @@ impl ExtensionsService {
         &self.lists.available
     }
 
-    /// Reads every list from the network (each keeps its offline copy),
-    /// finds updates, and stops the installed extensions a list revoked.
+    /// Reads every list from the network (each keeps its offline copy; one
+    /// that cannot be read keeps what was known of it), finds updates, and
+    /// stops the installed extensions a list revoked
+    /// ([`Self::apply_revocations`]).
     pub fn fetch_lists(&mut self, cx: &mut Context<Self>) {
         let Some(manager) = self.manager.clone() else { return };
+        if self.lists.reading {
+            return;
+        }
         self.lists.reading = true;
         cx.notify();
         let (locations, own_key, cache) = (self.lists.locations(), self.lists.own_key(), self.data_paths.general_extensions_cache_dir());
+        let before = self.revoked.clone();
         cx.spawn(async move |this, cx| {
             let (copies, revoked, available) = cx
                 .background_spawn(async move {
                     let fetcher = UreqListFetcher::default();
                     let copies: Vec<ListCopy> = locations.iter().map(|loc| lists::read_list(&fetcher, &cache, loc)).collect();
-                    let revoked = lists::all_revoked(&copies);
+                    let revoked = merge_revoked(&before, &copies);
                     let installed = installed_versions(&manager, &own_key, &[]);
-                    let pairs: Vec<(String, String)> = installed.iter().map(|i| (i.id.clone(), i.version.to_string())).collect();
-                    for (id, entry) in lists::revocations(&copies, &pairs) {
-                        log::warn!("extension {id} was revoked: {}", entry.reason);
-                        manager.unregister(&id);
-                    }
                     let available = lists::updates(&copies, &installed);
                     (copies, revoked, available)
                 })
@@ -210,6 +245,7 @@ impl ExtensionsService {
                 s.lists.reading = false;
                 s.lists.read_at = Some(SystemTime::now());
                 s.revoked = Arc::new(revoked);
+                s.apply_revocations(cx);
                 s.refresh_installed(cx);
                 cx.emit(ExtensionsEvent::Changed);
                 cx.notify();
@@ -276,7 +312,7 @@ impl ExtensionsService {
         let Some(manager) = self.manager.clone() else { return Task::ready(Err(disabled_error())) };
         cx.background_spawn(async move {
             let pkg = package::read(&path).map_err(|e| e.to_string())?;
-            Ok(inspected(&manager, pkg, InstallOrigin::File))
+            Ok(inspected(&manager, pkg, InstallOrigin::File, path.display().to_string()))
         })
     }
 
@@ -285,55 +321,65 @@ impl ExtensionsService {
     pub fn download_entry(&mut self, key: &str, id: &str, cx: &mut Context<Self>) -> Task<Result<Inspected, String>> {
         let Some(manager) = self.manager.clone() else { return Task::ready(Err(disabled_error())) };
         let Some((location, entry)) = self.lists.entry(key, id) else { return Task::ready(Err(format!("{id} is not in the list {key}"))) };
-        let origin = if key == self.lists.own_key() { InstallOrigin::Heronite } else { InstallOrigin::List(key.to_owned()) };
+        let (origin, from) = origin_of_list(&location, &self.lists.own_key());
         cx.background_spawn(async move {
             let pkg = lists::download(&UreqListFetcher::default(), &location, &entry).map_err(|e| e.to_string())?;
-            Ok(inspected(&manager, pkg, origin))
+            Ok(inspected(&manager, pkg, origin, from))
         })
     }
 
-    /// Installs `pkg` the user approved (replacing the installed version),
-    /// carrying over the settings kept from an earlier install only when
-    /// `keep_settings`, then starts it when it is enabled.
+    /// Installs what the user approved (replacing the installed version),
+    /// carrying over the settings of an earlier install only when
+    /// `keep_settings`, then starts it when it is enabled. Without
+    /// `keep_settings` everything the earlier install kept goes: its data
+    /// folder (settings, grants, storage, cookies), its secrets and its
+    /// undo journal, whoever made the new version.
+    ///
+    /// The installed version is replaced in one step: when the install
+    /// fails it stays registered as it was.
     pub fn install_approved(
         &mut self,
-        pkg: Arc<ExtPackage>,
-        origin: InstallOrigin,
+        approved: Inspected,
         keep_settings: bool,
         cx: &mut Context<Self>,
     ) -> Task<Result<InstallRecord, String>> {
         let Some(manager) = self.manager.clone() else { return Task::ready(Err(disabled_error())) };
+        let Inspected { package: pkg, origin, from, .. } = approved;
         let revoked = self.revoked.clone();
+        let (library_seen, startup_sent) = (self.library_seen, self.startup_sent);
         let id = pkg.manifest.id.clone();
-        self.forget_ext(&id, cx);
         cx.spawn(async move |this, cx| {
             let outcome = cx
                 .background_spawn(async move {
                     let m = &pkg.manifest;
+                    // Read before the swap: what the installed version keeps in
+                    // the keyring and the cookie jar is named by its manifest.
+                    let old = package::read_installed(&manager.store().packages_dir().join(&m.id)).ok();
+                    let out = manager.store().install(&pkg, &from, origin, &revoked).map_err(|e| e.to_string())?;
                     manager.unregister(&m.id);
-                    if !keep_settings && manager.store().read_record(&m.id).is_none() {
-                        manager.store().delete_kept(&m.id);
-                        if let Ok(dir) = manager.store().data_dir(&m.id) {
-                            if dir.exists() {
-                                std::fs::remove_dir_all(&dir).map_err(|e| e.to_string())?;
-                            }
-                        }
-                    }
-                    let out = manager.store().install(&pkg, &origin_text(&origin), origin.clone(), &revoked).map_err(|e| e.to_string())?;
                     manager.store().delete_kept(&m.id);
+                    if !keep_settings {
+                        let manifests: Vec<&Manifest> = old.iter().map(|p| &p.manifest).chain([m]).collect();
+                        wipe_private(&manager, &m.id, &manifests)?;
+                    }
                     if out.installed.record.enabled {
                         manager.register_installed(&out.installed).map_err(|e| e.to_string())?;
                         // An update may ask for less: grants it no longer may use go.
                         if let Some(grants) = manager.grants(&m.id) {
                             grants.retain_allowed(m).map_err(|e| e.to_string())?;
                         }
+                        lifecycle::catch_up(&manager, m, library_seen, startup_sent);
                     }
                     Ok(out.installed.record)
                 })
                 .await;
             this.update(cx, |s, cx| {
                 match &outcome {
-                    Ok(r) => cx.emit(ExtensionsEvent::Notice(format!("{id} {} installed", r.version))),
+                    Ok(r) => {
+                        // What the replaced version showed goes with it.
+                        s.forget_ext(&id, cx);
+                        cx.emit(ExtensionsEvent::Notice(format!("{id} {} installed", r.version)));
+                    }
                     Err(e) => cx.emit(ExtensionsEvent::Notice(format!("{id} could not be installed: {e}"))),
                 }
                 s.refresh_installed(cx);
@@ -373,16 +419,19 @@ impl ExtensionsService {
         let Some(manager) = self.manager.clone() else { return Task::ready(Err(disabled_error())) };
         let id = id.to_owned();
         self.forget_ext(&id, cx);
-        let local = self.data_paths.general_extensions_local_dir();
         cx.spawn(async move |this, cx| {
             let removed = cx
                 .background_spawn({
                     let id = id.clone();
                     async move {
-                        if !keep_settings {
-                            wipe_private(&manager, &id, &local);
-                        }
+                        // Read first: even a folder that does not load names its secrets.
+                        let old = package::read_installed(&manager.store().packages_dir().join(&id)).ok();
+                        // Its process ends before its data goes.
                         manager.unregister(&id);
+                        if !keep_settings {
+                            let manifests: Vec<&Manifest> = old.iter().map(|p| &p.manifest).collect();
+                            wipe_private(&manager, &id, &manifests)?;
+                        }
                         manager.store().remove(&id, keep_settings).map_err(|e| e.to_string())
                     }
                 })
@@ -393,36 +442,64 @@ impl ExtensionsService {
     }
 }
 
-/// Deletes what `id` keeps outside its data folder: its secrets in the
-/// keyring, its sealed login cookies, its grants and its undo journal.
-fn wipe_private(manager: &ExtManager, id: &str, local: &Path) {
-    let manifest = manager.store().load(id, &[]).ok().map(|i| i.package.manifest);
-    // A disabled extension is not registered: its keyring entries are reached directly.
-    let settings = manager.settings(id).or_else(|| {
-        let dir = manager.store().data_dir(id).ok()?;
-        Some(Arc::new(heronite_ext::ExtSettingsStore::open_os(id, &dir)))
-    });
-    if let (Some(settings), Some(m)) = (settings, &manifest) {
+/// Deletes everything `id` keeps outside its package folder: its data folder
+/// (settings, grants, storage, caches), its secrets in the keyring, its
+/// sealed login cookies, its undo journal and what is kept of an earlier
+/// removal. `manifests` are the versions that may have written secrets and
+/// logins (the installed one and the new one): read from the folder as it
+/// is, so a damaged, changed or revoked extension is wiped as well. Blocking.
+fn wipe_private(manager: &ExtManager, id: &str, manifests: &[&Manifest]) -> Result<(), String> {
+    // A registered one's grants are in memory too.
+    if let Some(grants) = manager.grants(id) {
+        let _ = grants.revoke_all();
+    }
+    // The secrets every version given here declares (the old one's and the
+    // new one's on an update): the keyring cannot be listed.
+    let data_dir = manager.store().data_dir(id).map_err(|e| e.to_string())?;
+    let settings = manager.settings(id).unwrap_or_else(|| Arc::new(heronite_ext::ExtSettingsStore::open_os(id, &data_dir)));
+    for m in manifests {
         if let Err(e) = settings.delete_all_secrets(&m.settings) {
             log::warn!("extension {id}: its secrets could not be deleted: {e}");
         }
     }
-    if let Some(m) = &manifest {
-        for login in &m.permissions.auth.web_login {
-            if let Err(e) = manager.cookies().clear_session(id, &login.id) {
-                log::warn!("extension {id}: its {} session could not be deleted: {e}", login.id);
-            }
-        }
+    // Then the rest: the secrets it wrote itself, its cookie jars, its data
+    // folder, undo journal and kept record, without its package having to load.
+    manager.forget_private(id).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use heronite_ext::store::InstallOrigin;
+    use heronite_package::lists::ListLocation;
+
+    use super::{origin_of_list, own_list, HERONITE_GENERAL_EXTENSIONS_LIST};
+
+    #[test]
+    fn the_environment_names_the_list_before_a_checkout_does() {
+        let checkout = Some(PathBuf::from("/code/heronite-addons/mirror/extensions/index.json"));
+        assert_eq!(
+            own_list(Some("https://example.org/index.json".into()), checkout.clone()),
+            ListLocation::Address("https://example.org/index.json".into())
+        );
+        assert_eq!(own_list(None, checkout), ListLocation::File(PathBuf::from("/code/heronite-addons/mirror/extensions/index.json")));
+        assert_eq!(own_list(None, None), ListLocation::Address(HERONITE_GENERAL_EXTENSIONS_LIST.into()));
     }
-    if let Some(grants) = manager.grants(id) {
-        let _ = grants.revoke_all();
+
+    #[test]
+    fn a_list_on_this_computer_is_a_local_origin_even_as_the_apps_own() {
+        let own = ListLocation::File(PathBuf::from("/x/index.json"));
+        let (origin, from) = origin_of_list(&own, &own.key());
+        assert_eq!(origin, InstallOrigin::Local("/x/index.json".into()));
+        assert_eq!(from, "/x/index.json");
     }
-    if heronite_package::id::valid_id(id) {
-        let journal = local.join(id);
-        if journal.is_dir() {
-            if let Err(e) = std::fs::remove_dir_all(&journal) {
-                log::warn!("extension {id}: its undo journal could not be deleted: {e}");
-            }
-        }
+
+    #[test]
+    fn an_address_is_heronite_only_when_it_is_the_apps_own() {
+        let own = ListLocation::Address(HERONITE_GENERAL_EXTENSIONS_LIST.into());
+        assert_eq!(origin_of_list(&own, &own.key()).0, InstallOrigin::Heronite);
+        let other = ListLocation::Address("https://example.org/index.json".into());
+        assert_eq!(origin_of_list(&other, &own.key()), (InstallOrigin::List(other.key()), other.key()));
     }
 }

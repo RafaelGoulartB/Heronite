@@ -53,6 +53,11 @@ pub fn init(
     let summoning = runtime.clone();
     // Post-game work (backup, capture session) runs here, with or without a window.
     crate::services::session::init(cx, data_paths.clone(), runtime.clone());
+    // The general extensions hear the games start and stop and run their
+    // background schedules with or without a window; `--ext-dev` folders are
+    // registered with them.
+    crate::services::extensions::set_dev_folders(cli.ext_dev.clone());
+    crate::services::extensions::init(cx, false);
     crate::overlay::init(cx, data_paths.clone(), runtime.clone());
     crate::services::replay::init(cx, data_paths.clone(), runtime.clone());
     // The app's Wine Manager, and the automatic update of the -latest builds.
@@ -159,6 +164,8 @@ pub fn init(
         crate::services::update::init(cx, heronite_data::AppPaths::for_data(&data_paths));
         crate::services::upkeep::init(cx, data_paths.clone());
         crate::services::sync::init(cx, data_paths.clone());
+        // The extension lists (their revocations) are read from the network now and then.
+        crate::services::extensions::init(cx, true);
     }
     // Its keyboard shortcut works while the app runs: in the tray, and in a
     // one-shot launch too, which takes the other invocations' requests (the

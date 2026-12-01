@@ -120,11 +120,12 @@ impl Session {
                 self.tell_client(app_name, true, cx);
                 crate::services::sync::game_started(cx);
             }
-            LaunchEvent::Exited { app_name, elapsed, .. } => {
+            LaunchEvent::Exited { app_name, elapsed, record, .. } => {
                 self.running.remove(app_name);
                 self.end_capture(app_name);
                 // Before the session is taken out.
                 self.tell_client(app_name, false, cx);
+                self.tell_extensions(app_name, Some((*elapsed, record.is_some())), cx);
                 let periodic = self.periodic.remove(app_name);
                 self.game_ended(app_name, *elapsed, periodic, cx);
             }
@@ -141,9 +142,25 @@ impl Session {
                 self.begin_periodic(app_name, cx);
                 self.tell_client(app_name, true, cx);
                 crate::services::sync::game_started(cx);
+                self.tell_extensions(app_name, None, cx);
             }
-            LaunchEvent::Running { .. } | LaunchEvent::Status { .. } | LaunchEvent::Preparing { .. } => {}
+            LaunchEvent::Running { app_name, .. } => self.tell_extensions(app_name, None, cx),
+            LaunchEvent::Status { .. } | LaunchEvent::Preparing { .. } => {}
         }
+    }
+
+    /// `game.started` (`ended` none) or `game.stopped` / `session.recorded`
+    /// (`ended`: how long it ran, and whether its session was written) of the
+    /// game the launch event is about. The one place they come from: the
+    /// hub feeds this with or without a window. Before the session is taken out.
+    fn tell_extensions(&mut self, app_name: &str, ended: Option<(Duration, bool)>, cx: &mut Context<Self>) {
+        let Some(info) = self.runtime.session_info(app_name) else { return };
+        let Some(service) = crate::services::extensions::extensions_started(cx) else { return };
+        let key = format!("{}_{}", info.runner, info.app_name);
+        service.update(cx, |s, cx| match ended {
+            None => s.game_started(&key, cx),
+            Some((elapsed, recorded)) => s.game_stopped(&key, elapsed.as_secs(), recorded, cx),
+        });
     }
 
     /// A game started through a store client (Battle.net...) began or ended:
@@ -334,6 +351,10 @@ impl Session {
                 }
             })
             .ok();
+            // The extensions hear the game ended before a headless launch exits.
+            if let Some(delivered) = cx.update(crate::services::extensions::flush_events) {
+                delivered.await;
+            }
             PENDING.fetch_sub(1, Ordering::SeqCst);
             log::info!("post-game work of the session ended (result shown: {had_notice})");
             cx.update(crate::services::sync::after_game);

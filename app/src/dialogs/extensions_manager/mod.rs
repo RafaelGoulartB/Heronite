@@ -18,6 +18,7 @@ mod browse;
 mod confirm;
 mod installed;
 mod lists_manager;
+mod permission_prompt;
 
 use std::sync::Arc;
 
@@ -26,6 +27,8 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::AppPaths;
 use heronite_i18n::tr;
+
+pub use permission_prompt::PermissionPromptDialog;
 
 use super::DialogEvent;
 use crate::pages::settings::extensions::{ExtensionSettingsPanel, PanelEvent};
