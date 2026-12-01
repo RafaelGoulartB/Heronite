@@ -10,11 +10,16 @@
 //! the branches of its `<when>`s.
 
 pub mod expr;
+pub mod ext_data;
 pub mod parser;
 
 use std::collections::BTreeSet;
 
 pub use expr::{Align, CmpOp, ColorExpr, ColorVar, ColorVars, Dim, EvalCtx, Justify, Paint, RadiusExpr, ShadowLevel, WhenExpr, WhenVar};
+pub use ext_data::{
+    inject_ext_widgets, is_valid_ext_ident, is_valid_ext_widget_id, parse_ext_widget_id, resolve_ext_templates, ExtThemeData,
+    ExtWidgetPlacement,
+};
 pub use parser::parse_layout;
 
 /// The deepest a layout may nest.
@@ -74,7 +79,7 @@ impl LayoutTarget {
     }
 
     pub fn allows_widget(self, id: &str) -> bool {
-        self.widgets().contains(&id)
+        self.widgets().contains(&id) || is_valid_ext_widget_id(id)
     }
 }
 
@@ -91,6 +96,8 @@ pub const SHELL_WIDGETS: &[&str] = &[
     "library.panel",
     "focus.panel",
     "library.body",
+    "ext.header_actions",
+    "ext.region.header_actions",
 ];
 
 pub const FOCUS_WIDGETS: &[&str] = &[
@@ -116,6 +123,8 @@ pub const FOCUS_WIDGETS: &[&str] = &[
     "game.related",
     "game.media",
     "game.links",
+    "ext.region.focus_panels",
+    "ext.region.focus_tabs",
 ];
 
 pub const CARD_WIDGETS: &[&str] = &[
@@ -129,6 +138,7 @@ pub const CARD_WIDGETS: &[&str] = &[
     "card.status_dot",
     "card.install_progress",
     "card.copies_badge",
+    "card.ext_badges",
 ];
 
 pub const DRAWER_WIDGETS: &[&str] = &[
@@ -148,6 +158,8 @@ pub const DRAWER_WIDGETS: &[&str] = &[
     "game.achievements",
     "game.timeline",
     "game.related",
+    "ext.region.drawer_panels",
+    "ext.region.drawer_tabs",
 ];
 
 /// The app's own tab labels (`label="@overview"`).

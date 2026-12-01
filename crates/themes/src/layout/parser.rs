@@ -580,4 +580,35 @@ mod tests {
         assert_eq!(style.bg.as_ref().unwrap().resolve(&vars), Paint::Solid(Rgba8 { r: 255, g: 255, b: 255, a: 26 }));
         assert_eq!(style.border_color.as_ref().unwrap().solid(&vars), Rgba8::rgb(1, 2, 3));
     }
+
+    #[test]
+    fn ext_widgets_and_named_regions_are_checked_per_target() {
+        assert!(parse(
+            LayoutTarget::Shell,
+            r#"<col><widget id="header.bar"/><widget id="ext.header_actions"/><widget id="ext.region.header_actions"/><widget id="ext:aniki.toolbar"/><widget id="library.body"/></col>"#
+        )
+        .is_ok());
+        assert!(parse(
+            LayoutTarget::Focus,
+            r#"<scroll><widget id="ext.region.focus_panels"/><widget id="ext.region.focus_tabs"/><widget id="ext:aniki-pro.stats_card"/></scroll>"#
+        )
+        .is_ok());
+        assert!(parse(
+            LayoutTarget::Drawer,
+            r#"<scroll><widget id="ext.region.drawer_panels"/><widget id="ext.region.drawer_tabs"/><widget id="ext:aniki.drawer_card"/></scroll>"#
+        )
+        .is_ok());
+        assert!(card(r#"<widget id="card.ext_badges"/><widget id="ext:aniki.badge"/>"#).is_ok());
+
+        // Cross-target regions and malformed ext: ids are refused.
+        assert!(card(r#"<widget id="ext.region.focus_panels"/>"#).is_err());
+        assert!(parse(LayoutTarget::Focus, r#"<col><widget id="ext.region.drawer_panels"/></col>"#).is_err());
+        assert!(card(r#"<widget id="ext:BadUpper.badge"/>"#).is_err());
+        assert!(card(r#"<widget id="ext:aniki.a.b"/>"#).is_err());
+        assert!(card(r#"<widget id="ext:aniki"/>"#).is_err());
+
+        // Extension colors and <when> expressions in XML.
+        let xml = r#"<col bg="$ext.aniki.bg/40"><when expr="ext.aniki.installed &amp;&amp; ext.aniki.score >= 80"><text value="{ext.aniki.score|number}" color="$ext.aniki.accent"/></when></col>"#;
+        assert!(parse(LayoutTarget::Focus, xml).is_ok());
+    }
 }

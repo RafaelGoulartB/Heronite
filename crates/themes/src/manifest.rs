@@ -10,10 +10,12 @@
 use std::collections::BTreeMap;
 
 use heronite_data::appearance::{Corners, CoverHover, CoverLabel, Density};
+use heronite_data::ui_state::{DrawerMode, GridGap, GRID_COLUMNS};
 use heronite_package::id::{check_text, https_url, valid_id};
 use serde_json::Value as Json;
 use toml::{Table, Value};
 
+use crate::layout::is_valid_ext_ident;
 use crate::tokens::{parse_hex_rgba, Rgba8, TokenId};
 use crate::ThemeError;
 
@@ -334,6 +336,30 @@ pub struct StartView {
     pub rows: Option<bool>,
 }
 
+/// `[grid]`: optional grid column, gap and drawer policy suggested by a theme.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct ThemeGridConfig {
+    /// Fixed column count, `2..=16`, when set.
+    pub columns: Option<u8>,
+    /// `"tight"`, `"normal"`, or `"loose"`.
+    pub gap: Option<String>,
+    /// `"reflow"` or `"overlay"`.
+    pub drawer: Option<String>,
+}
+
+/// `[extensions]`: extension compatibility and widget auto-placement settings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ThemeExtensionsConfig {
+    pub supports: Vec<String>,
+    pub auto_place: bool,
+}
+
+impl Default for ThemeExtensionsConfig {
+    fn default() -> Self {
+        Self { supports: Vec::new(), auto_place: true }
+    }
+}
+
 /// What a variant or an option's state changes: colours of a scheme and
 /// tokens.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
@@ -453,6 +479,8 @@ pub struct ThemeManifest {
     pub icons: BTreeMap<String, String>,
     pub look: LookPreset,
     pub start: StartView,
+    pub grid: ThemeGridConfig,
+    pub extensions: ThemeExtensionsConfig,
     pub variants: Vec<VariantSpec>,
     pub options: Vec<OptionSpec>,
 }
@@ -538,6 +566,8 @@ const TOP_KEYS: &[&str] = &[
     "icons",
     "look",
     "start",
+    "grid",
+    "extensions",
     "variants",
     "options",
 ];
@@ -763,6 +793,14 @@ impl Reader {
             Some(v) => self.start(as_table(v, "start")?)?,
             None => StartView::default(),
         };
+        let grid = match t.get("grid") {
+            Some(v) => self.grid(as_table(v, "grid")?)?,
+            None => ThemeGridConfig::default(),
+        };
+        let extensions = match t.get("extensions") {
+            Some(v) => self.extensions(as_table(v, "extensions")?)?,
+            None => ThemeExtensionsConfig::default(),
+        };
 
         let variants = match t.get("variants") {
             None => Vec::new(),
@@ -823,6 +861,8 @@ impl Reader {
             icons,
             look,
             start,
+            grid,
+            extensions,
             variants,
             options,
         })
@@ -1046,6 +1086,67 @@ impl Reader {
             }
         };
         Ok(StartView { grid: pick("view", "focus", "grid")?, rows: pick("list", "covers", "rows")? })
+    }
+
+    fn grid(&mut self, t: &Table) -> Result<ThemeGridConfig, ThemeError> {
+        self.unknown(t, "grid", &["columns", "gap", "drawer"]);
+        let columns = match t.get("columns") {
+            None => None,
+            Some(Value::Integer(n)) if (i64::from(GRID_COLUMNS.0)..=i64::from(GRID_COLUMNS.1)).contains(n) => Some(*n as u8),
+            Some(_) => return Err(bad(format!("grid.columns must be a whole number from {} to {}", GRID_COLUMNS.0, GRID_COLUMNS.1))),
+        };
+        let gap = match t.get("gap") {
+            None => None,
+            Some(v) => {
+                let s = as_str(v, "grid.gap")?;
+                if GridGap::parse(s).is_none() {
+                    let names: Vec<&str> = GridGap::ALL.iter().map(|g| g.as_str()).collect();
+                    return Err(bad(format!("grid.gap = \"{s}\"; one of {}", names.join(", "))));
+                }
+                Some(s.to_owned())
+            }
+        };
+        let drawer = match t.get("drawer") {
+            None => None,
+            Some(v) => {
+                let s = as_str(v, "grid.drawer")?;
+                if DrawerMode::parse(s).is_none() {
+                    let names: Vec<&str> = DrawerMode::ALL.iter().map(|m| m.as_str()).collect();
+                    return Err(bad(format!("grid.drawer = \"{s}\"; one of {}", names.join(", "))));
+                }
+                Some(s.to_owned())
+            }
+        };
+        Ok(ThemeGridConfig { columns, gap, drawer })
+    }
+
+    fn extensions(&mut self, t: &Table) -> Result<ThemeExtensionsConfig, ThemeError> {
+        self.unknown(t, "extensions", &["supports", "auto_place"]);
+        let supports = match t.get("supports") {
+            None => Vec::new(),
+            Some(Value::Array(items)) => {
+                if items.len() > 64 {
+                    return Err(bad("extensions.supports: at most 64 entries"));
+                }
+                let mut out: Vec<String> = Vec::new();
+                for v in items {
+                    let id = as_str(v, "extensions.supports")?;
+                    if !is_valid_ext_ident(id) {
+                        return Err(bad(format!("extensions.supports: \"{id}\" is not a valid extension id")));
+                    }
+                    if !out.iter().any(|existing| existing == id) {
+                        out.push(id.to_owned());
+                    }
+                }
+                out
+            }
+            Some(_) => return Err(bad("extensions.supports must be a list of extension ids")),
+        };
+        let auto_place = match t.get("auto_place") {
+            None => true,
+            Some(v) => as_bool(v, "extensions.auto_place")?,
+        };
+        Ok(ThemeExtensionsConfig { supports, auto_place })
     }
 
     fn look(&mut self, t: &Table) -> Result<LookPreset, ThemeError> {
@@ -1308,5 +1409,38 @@ label = "Sharp"
         ] {
             assert!(!asset_path(bad, "icons/", &["svg"]), "{bad}");
         }
+    }
+
+    #[test]
+    fn grid_and_extensions_sections() {
+        // Defaults when omitted.
+        let bare = parse(MINIMAL).unwrap();
+        assert_eq!(bare.grid, ThemeGridConfig::default());
+        assert_eq!(bare.extensions, ThemeExtensionsConfig { supports: Vec::new(), auto_place: true });
+
+        // Valid [grid] and [extensions].
+        let m = parse(&with(
+            r#"
+[grid]
+columns = 6
+gap = "tight"
+drawer = "overlay"
+
+[extensions]
+supports = ["aniki", "hltb-pro", "aniki"]
+auto_place = false
+"#,
+        ))
+        .unwrap();
+        assert_eq!(m.grid, ThemeGridConfig { columns: Some(6), gap: Some("tight".into()), drawer: Some("overlay".into()) });
+        assert_eq!(m.extensions, ThemeExtensionsConfig { supports: vec!["aniki".into(), "hltb-pro".into()], auto_place: false });
+
+        // Invalid values are refused.
+        assert!(parse(&with("[grid]\ncolumns = 1\n")).is_err());
+        assert!(parse(&with("[grid]\ncolumns = 17\n")).is_err());
+        assert!(parse(&with("[grid]\ngap = \"huge\"\n")).is_err());
+        assert!(parse(&with("[grid]\ndrawer = \"slide\"\n")).is_err());
+        assert!(parse(&with("[extensions]\nsupports = [\"BadUpper\"]\n")).is_err());
+        assert!(parse(&with("[extensions]\nauto_place = \"no\"\n")).is_err());
     }
 }

@@ -31,9 +31,9 @@ pub mod validate;
 
 pub use error::ThemeError;
 pub use index::{ThemeIndex, ThemeIndexEntry};
-pub use layout::{LayoutNode, LayoutTarget, LayoutTree};
+pub use layout::{inject_ext_widgets, resolve_ext_templates, ExtThemeData, ExtWidgetPlacement, LayoutNode, LayoutTarget, LayoutTree};
 pub use lists::{PreparedTheme, ThemeListCopy, ThemeLists, HERONITE_THEMES_LIST};
-pub use manifest::{BaseScheme, ThemeManifest, API_VERSION};
+pub use manifest::{BaseScheme, ThemeExtensionsConfig, ThemeGridConfig, ThemeManifest, API_VERSION};
 pub use package::ThemePackage;
 pub use resolve::{resolve, ResolvedScheme, ResolvedTheme};
 pub use store::{InstallOutcome, InstalledTheme, ThemeInfo, ThemeInstallRecord};

@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 
 use serde_json::Value as Json;
 
+use super::ext_data::{parse_ext_path, ExtThemeData};
 use crate::manifest::BaseScheme;
 use crate::tokens::{parse_hex_rgba, Rgba8};
 
@@ -95,7 +96,7 @@ impl ColorVars {
 }
 
 /// A colour as a layout writes it: `$accent`, `$ink/14` (14 % of it),
-/// `#rrggbb`, `#rrggbbaa`, `transparent`, or
+/// `$ext.<id>.<key>[/NN]`, `#rrggbb`, `#rrggbbaa`, `transparent`, or
 /// `gradient(<deg>deg, <colour>, <colour>[, <colour>[, <colour>]])`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ColorExpr {
@@ -105,6 +106,12 @@ pub enum ColorExpr {
     Var {
         var: ColorVar,
         alpha_pct: Option<u8>,
+    },
+    /// Extension-provided colour (`$ext.<id>.<key>[/NN]`), falling back to `$accent`.
+    Ext {
+        ext: String,
+        key: String,
+        alpha: Option<u8>,
     },
     /// 2 to 4 stops, none of them a gradient.
     Gradient {
@@ -149,7 +156,6 @@ impl ColorExpr {
                 Some((n, a)) => (n, Some(a)),
                 None => (rest, None),
             };
-            let var = ColorVar::parse(name).ok_or_else(|| format!("${name} is not a colour of the theme"))?;
             let alpha_pct = match alpha {
                 None => None,
                 Some(a) => {
@@ -158,6 +164,12 @@ impl ColorExpr {
                     Some(pct.filter(|p| *p <= 100).ok_or_else(|| format!("\"{s}\": /{a} is not a percentage from 0 to 100"))?)
                 }
             };
+            if name.starts_with("ext.") {
+                let (ext, key) =
+                    parse_ext_path(name).ok_or_else(|| format!("${name} is not a valid extension colour ($ext.<id>.<key>)"))?;
+                return Ok(Self::Ext { ext: ext.to_owned(), key: key.to_owned(), alpha: alpha_pct });
+            }
+            let var = ColorVar::parse(name).ok_or_else(|| format!("${name} is not a colour of the theme"))?;
             return Ok(Self::Var { var, alpha_pct });
         }
         if s.starts_with('#') && matches!(s.len(), 7 | 9) {
@@ -174,6 +186,12 @@ impl ColorExpr {
 
     /// The colour against `vars`; a gradient gives its first stop.
     pub fn solid(&self, vars: &ColorVars) -> Rgba8 {
+        self.solid_with_ext(vars, None)
+    }
+
+    /// The colour against `vars` and optional extension colour data (`$ext.*`
+    /// falls back to `$accent` when missing).
+    pub fn solid_with_ext(&self, vars: &ColorVars, ext: Option<&ExtThemeData>) -> Rgba8 {
         match self {
             Self::Transparent => Rgba8::TRANSPARENT,
             Self::Hex(c) => *c,
@@ -184,16 +202,27 @@ impl ColorExpr {
                     None => c,
                 }
             }
-            Self::Gradient { stops, .. } => stops.first().map_or(Rgba8::TRANSPARENT, |s| s.solid(vars)),
+            Self::Ext { ext: ext_id, key, alpha } => {
+                let c = ext.and_then(|d| d.get_color(ext_id, key)).unwrap_or(vars.accent);
+                match alpha {
+                    Some(p) => c.with_alpha(*p as f32 / 100.),
+                    None => c,
+                }
+            }
+            Self::Gradient { stops, .. } => stops.first().map_or(Rgba8::TRANSPARENT, |s| s.solid_with_ext(vars, ext)),
         }
     }
 
     pub fn resolve(&self, vars: &ColorVars) -> Paint {
+        self.resolve_with_ext(vars, None)
+    }
+
+    pub fn resolve_with_ext(&self, vars: &ColorVars, ext: Option<&ExtThemeData>) -> Paint {
         match self {
             Self::Gradient { angle_deg, stops } => {
-                Paint::Gradient { angle_deg: *angle_deg, stops: stops.iter().map(|s| s.solid(vars)).collect() }
+                Paint::Gradient { angle_deg: *angle_deg, stops: stops.iter().map(|s| s.solid_with_ext(vars, ext)).collect() }
             }
-            other => Paint::Solid(other.solid(vars)),
+            other => Paint::Solid(other.solid_with_ext(vars, ext)),
         }
     }
 }
@@ -321,6 +350,8 @@ pub struct EvalCtx<'a> {
     pub game_has_hero: bool,
     pub game_playing: bool,
     pub game_favourite: bool,
+    /// Optional extension state for `ext.<id>.*` expressions.
+    pub ext: Option<&'a ExtThemeData>,
 }
 
 impl<'a> EvalCtx<'a> {
@@ -338,7 +369,14 @@ impl<'a> EvalCtx<'a> {
             game_has_hero: false,
             game_playing: false,
             game_favourite: false,
+            ext: None,
         }
+    }
+
+    /// Attaches extension state for `ext.<id>.*` expressions.
+    pub fn with_ext(mut self, ext: Option<&'a ExtThemeData>) -> Self {
+        self.ext = ext;
+        self
     }
 }
 
@@ -351,6 +389,11 @@ pub enum WhenVar {
     Variant,
     /// `option.<id>`.
     Option(String),
+    /// `ext.<id>.installed` or `ext.<id>.<key>`.
+    Ext {
+        ext: String,
+        path: String,
+    },
     GameSelected,
     GameInstalled,
     GameHasLogo,
@@ -372,7 +415,13 @@ impl WhenVar {
             "game.has_hero" => Self::GameHasHero,
             "game.playing" => Self::GamePlaying,
             "game.favourite" => Self::GameFavourite,
-            other => Self::Option(other.strip_prefix("option.")?.to_owned()),
+            other => {
+                if let Some((ext, path)) = parse_ext_path(other) {
+                    Self::Ext { ext: ext.to_owned(), path: path.to_owned() }
+                } else {
+                    Self::Option(other.strip_prefix("option.")?.to_owned())
+                }
+            }
         })
     }
 }
@@ -393,6 +442,7 @@ pub enum CmpOp {
 /// [`WhenVar`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum WhenExpr {
+    Null,
     Bool(bool),
     Num(f64),
     Str(String),
@@ -407,7 +457,7 @@ impl WhenExpr {
     /// Calls `f` on every variable referenced by this expression.
     pub fn visit_vars(&self, f: &mut impl FnMut(&WhenVar)) {
         match self {
-            Self::Bool(_) | Self::Num(_) | Self::Str(_) => {}
+            Self::Null | Self::Bool(_) | Self::Num(_) | Self::Str(_) => {}
             Self::Var(v) => f(v),
             Self::Not(inner) => inner.visit_vars(f),
             Self::And(a, b) | Self::Or(a, b) | Self::Cmp(a, _, b) => {
@@ -469,7 +519,7 @@ fn lex(s: &str) -> Result<Vec<Tok>, String> {
                 (Tok::Num(n as f64), len)
             }
             (c, _) if c.is_ascii_alphabetic() || c == b'_' => {
-                let len = b[i..].iter().take_while(|c| c.is_ascii_alphanumeric() || **c == b'_' || **c == b'.').count();
+                let len = b[i..].iter().take_while(|c| c.is_ascii_alphanumeric() || matches!(**c, b'_' | b'.' | b'-')).count();
                 (Tok::Ident(s[i..i + len].to_owned()), len)
             }
             _ => return Err(format!("can't read \"{}\"", &s[i..])),
@@ -559,6 +609,7 @@ impl Parser<'_> {
             Some(Tok::Num(n)) => Ok(WhenExpr::Num(n)),
             Some(Tok::Str(s)) => Ok(WhenExpr::Str(s)),
             Some(Tok::Ident(name)) => match name.as_str() {
+                "null" => Ok(WhenExpr::Null),
                 "true" => Ok(WhenExpr::Bool(true)),
                 "false" => Ok(WhenExpr::Bool(false)),
                 _ => {
@@ -579,6 +630,7 @@ impl Parser<'_> {
 
 #[derive(Clone, Debug, PartialEq)]
 enum Val {
+    Null,
     Bool(bool),
     Num(f64),
     Str(String),
@@ -587,6 +639,7 @@ enum Val {
 impl Val {
     fn truthy(&self) -> bool {
         match self {
+            Self::Null => false,
             Self::Bool(b) => *b,
             Self::Num(n) => *n != 0.,
             Self::Str(s) => !s.is_empty(),
@@ -642,6 +695,7 @@ impl WhenExpr {
 
     fn value(&self, ctx: &EvalCtx) -> Val {
         match self {
+            Self::Null => Val::Null,
             Self::Bool(b) => Val::Bool(*b),
             Self::Num(n) => Val::Num(*n),
             Self::Str(s) => Val::Str(s.clone()),
@@ -656,6 +710,18 @@ impl WhenExpr {
                     Some(Json::Number(n)) => Val::Num(n.as_f64().unwrap_or(0.)),
                     _ => Val::Bool(false),
                 },
+                WhenVar::Ext { ext, path } => {
+                    if path == "installed" {
+                        Val::Bool(ctx.ext.is_some_and(|d| d.is_installed(ext)))
+                    } else {
+                        match ctx.ext.and_then(|d| d.get(ext, path)) {
+                            Some(Json::Bool(b)) => Val::Bool(*b),
+                            Some(Json::String(s)) => Val::Str(s.clone()),
+                            Some(Json::Number(n)) => n.as_f64().filter(|f| f.is_finite()).map_or(Val::Null, Val::Num),
+                            _ => Val::Null,
+                        }
+                    }
+                }
                 WhenVar::GameSelected => Val::Bool(ctx.game_selected),
                 WhenVar::GameInstalled => Val::Bool(ctx.game_installed),
                 WhenVar::GameHasLogo => Val::Bool(ctx.game_has_logo),
@@ -669,6 +735,7 @@ impl WhenExpr {
             Self::Cmp(a, op, b) => {
                 let (a, b) = (a.value(ctx), b.value(ctx));
                 let same = match (&a, &b) {
+                    (Val::Null, Val::Null) => Some(true),
                     (Val::Bool(x), Val::Bool(y)) => Some(x == y),
                     (Val::Str(x), Val::Str(y)) => Some(x == y),
                     (Val::Num(x), Val::Num(y)) => Some(x == y),
@@ -839,5 +906,53 @@ mod tests {
             WhenExpr::parse("option.compact_hero || !option.compact_hero", &["compact_hero"]).unwrap().options(),
             ["compact_hero", "compact_hero"]
         );
+    }
+
+    #[test]
+    fn ext_colors_and_when_expressions() {
+        use serde_json::json;
+        use std::collections::BTreeSet;
+
+        let ext = ExtThemeData {
+            installed: BTreeSet::from(["aniki-pro".into()]),
+            global: BTreeMap::from([("aniki-pro.mode".into(), json!("compact"))]),
+            game: BTreeMap::from([("aniki-pro.score".into(), json!(92)), ("aniki-pro.verified".into(), json!(true))]),
+            colors: BTreeMap::from([("aniki-pro.accent".into(), "#ff2e97".into())]),
+        };
+
+        // $ext.<id>.<key>[/NN] parsing, resolution, and fallback to $accent.
+        let c = ColorExpr::parse("$ext.aniki-pro.accent/50").unwrap();
+        assert_eq!(c, ColorExpr::Ext { ext: "aniki-pro".into(), key: "accent".into(), alpha: Some(50) });
+        let v = vars();
+        assert_eq!(c.solid_with_ext(&v, Some(&ext)), Rgba8::rgb(0xff, 0x2e, 0x97).with_alpha(0.5));
+        assert_eq!(c.solid(&v), v.accent.with_alpha(0.5), "missing ext data falls back to $accent");
+        let missing = ColorExpr::parse("$ext.aniki-pro.missing").unwrap();
+        assert_eq!(missing.solid_with_ext(&v, Some(&ext)), v.accent, "missing key falls back to $accent");
+        let grad = ColorExpr::parse("gradient(90deg, $ext.aniki-pro.accent, $ext.missing.bg/20)").unwrap();
+        let Paint::Gradient { stops, .. } = grad.resolve_with_ext(&v, Some(&ext)) else { panic!() };
+        assert_eq!(stops, [Rgba8::rgb(0xff, 0x2e, 0x97), v.accent.with_alpha(0.2)]);
+        for bad in ["$ext.", "$ext.only", "$ext..key", "$ext.Bad.key", "$ext.aniki.accent/101"] {
+            assert!(ColorExpr::parse(bad).is_err(), "{bad}");
+        }
+
+        // WhenVar::Ext evaluation: installed, game/global keys, missing -> false/null.
+        let opts = BTreeMap::new();
+        let ctx = EvalCtx::new(&opts).with_ext(Some(&ext));
+        let run = |s: &str, c: &EvalCtx| WhenExpr::parse(s, &[]).unwrap().eval(c);
+        assert!(run("ext.aniki-pro.installed", &ctx));
+        assert!(!run("ext.other.installed", &ctx));
+        assert!(run("ext.other.installed == false", &ctx));
+        assert!(run("ext.aniki-pro.score >= 90 && ext.aniki-pro.verified", &ctx));
+        assert!(run("ext.aniki-pro.mode == 'compact'", &ctx));
+        assert!(!run("ext.aniki-pro.missing", &ctx));
+        assert!(run("!ext.aniki-pro.missing", &ctx));
+        assert!(run("ext.aniki-pro.missing == null", &ctx));
+        assert!(!run("ext.aniki-pro.missing > 0", &ctx));
+
+        // Without ext data at all: everything evaluates safely to false/null.
+        let bare = EvalCtx::new(&opts);
+        assert!(!run("ext.aniki-pro.installed", &bare));
+        assert!(!run("ext.aniki-pro.score > 0", &bare));
+        assert!(run("ext.aniki-pro.score == null", &bare));
     }
 }
