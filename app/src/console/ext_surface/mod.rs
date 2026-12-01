@@ -1,55 +1,45 @@
-//! Console-mode HUI surface renderer ([`ExtSurfaceView`]) and extension
-//! shelf / menu helpers.
+//! Console-mode HUI surface renderer ([`ExtSurfaceView`]) and what
+//! extensions add to other console screens (`contrib`).
 //!
 //! Maps any validated `heronite_ext::hui::HuiSurface` (`Dialog`, `Wizard`,
 //! `Page`, `Sheet`, `Widget`) and its `HuiNode` tree onto Console's native
 //! `list::Row` / `Value` / `ListNav` + `Osk` controls, giving automatic
 //! gamepad parity (`A` confirm/edit, `B` back/close, `X`/`Y` footer actions,
-//! `LB`/`RB` tabs & wizard steps, `◀ ▶` toggles/selects/numbers) for every
+//! `LB`/`RB` tabs and wizard steps, `◀ ▶` toggles/selects/numbers) for every
 //! extension surface.
 
+mod contrib;
+mod flatten;
+pub mod picks;
+mod text;
+
 use std::collections::HashMap;
+use std::path::Path;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_data::console_theme::parse_ext_ref;
-use heronite_ext::hui::{ButtonVariant, HuiNode, HuiSurface};
+use heronite_ext::hui::HuiSurface;
 use heronite_i18n::tr;
 use serde_json::{json, Value as Json};
 
+pub use contrib::{
+    ext_console_shelves, ext_menu_entries, ext_menu_entry, ext_menu_item_label, ext_shelf_game_keys, ext_shelf_label, ext_shelf_surface,
+    ExtMenuEntry, ExtTarget,
+};
+use flatten::{flatten, Ctx, Flat, RowBinding};
+
 use super::kit::{self, u};
+use super::layers::{open_osk, open_sheet, HasLayer};
 use super::list::{ListNav, Outcome, Row, RowStyle, Value};
-use super::osk::{Osk, OskEvent};
 use super::{hint, Btn, Hint, Layer, Pad, PadTarget};
 use crate::dialogs::DialogEvent;
 use crate::icons::Icon;
 use crate::services::extensions::{self, ActiveSurfaceId, ExtensionsEvent, ExtensionsService};
 use crate::theme;
-use crate::ui::hui::effects::{drain_pending_effects, trigger_path_pick};
-use crate::ui::hui::{cached_manifests, cached_snapshot, eval_ext_when, ext_display_name, ext_icon, surface_title, ExtWhenGame};
+use crate::ui::hui::effects::drain_pending_effects;
+use crate::ui::hui::ext_display_name;
+use crate::ui::hui::pictures::pictures;
 use crate::ui::open_external;
-
-/// Metadata about what activating or editing a flattened console row does.
-#[derive(Clone, Debug)]
-enum RowBinding {
-    Retry,
-    Action(Json),
-    Toggle { action: String, name: String },
-    Choice { action: String, name: String, values: Vec<String> },
-    Number { action: String, name: String },
-    Text { action: String, name: String, label: String, current: String },
-    Pick { pick_id: String, directory: bool, on_pick: String },
-    Link(String),
-}
-
-struct Flattened {
-    tabs: Vec<(String, String)>,
-    active_tab: usize,
-    rows: Vec<Row>,
-    bindings: HashMap<String, RowBinding>,
-    primary_action: Option<(String, Json)>,
-    secondary_action: Option<(String, Json)>,
-}
 
 /// Console-mode gamepad view for an active extension HUI surface.
 pub struct ExtSurfaceView {
@@ -59,12 +49,23 @@ pub struct ExtSurfaceView {
     svc: Entity<ExtensionsService>,
     nav: ListNav,
     layer: Layer,
-    active_tab: usize,
+    /// The tab each `Tabs` node shows (by node id).
+    tabs: HashMap<String, usize>,
+    /// Folder / file pickers an effect asked for, waiting for the browser.
+    picks: Vec<picks::PickRequest>,
+    /// What the last press could not do (a number that is not one).
+    notice: Option<String>,
     last_msg: Option<Json>,
     last_good: Option<HuiSurface>,
 }
 
 impl EventEmitter<DialogEvent> for ExtSurfaceView {}
+
+impl HasLayer for ExtSurfaceView {
+    fn layer_mut(&mut self) -> &mut Layer {
+        &mut self.layer
+    }
+}
 
 impl ExtSurfaceView {
     pub fn new(surface_id: ActiveSurfaceId, cx: &mut Context<Self>) -> Self {
@@ -84,15 +85,30 @@ impl ExtSurfaceView {
                     this.last_good = Some(tree);
                 }
                 drain_pending_effects(this.surface_id, &svc, cx);
+                let asked = picks::take(this.surface_id, cx);
+                this.picks.extend(asked);
                 cx.notify();
             }
             _ => {}
         })
         .detach();
         drain_pending_effects(surface_id, &svc, cx);
+        let picks = picks::take(surface_id, cx);
         let mut nav = ListNav::default();
         nav.set_style(RowStyle::Card);
-        Self { surface_id, ext_id, ext_name, svc, nav, layer: Layer::default(), active_tab: 0, last_msg: None, last_good: initial }
+        Self {
+            surface_id,
+            ext_id,
+            ext_name,
+            svc,
+            nav,
+            layer: Layer::default(),
+            tabs: HashMap::new(),
+            picks,
+            notice: None,
+            last_msg: None,
+            last_good: initial,
+        }
     }
 
     pub fn surface_id(&self) -> ActiveSurfaceId {
@@ -107,7 +123,24 @@ impl ExtSurfaceView {
         }
     }
 
-    fn dispatch(&mut self, msg: Json, cx: &mut Context<Self>) {
+    /// The surface as rows, with the pictures and titles the store knows.
+    fn flat(&self, surface: &HuiSurface, error: Option<&str>, cx: &mut App) -> Flat {
+        let store = pictures(cx);
+        let app: &App = cx;
+        let pics = store.as_ref().map(|p| p.read(app));
+        let ctx = Ctx { ext_id: &self.ext_id, tabs: &self.tabs, app: Some(app), pics };
+        flatten(surface, error, &self.ext_name, &ctx)
+    }
+
+    /// Sends what the user did; a click or choice carries the text fields'
+    /// values, as on the desktop.
+    fn dispatch(&mut self, mut msg: Json, values: &serde_json::Map<String, Json>, cx: &mut Context<Self>) {
+        if msg.get("name").is_none() && !values.is_empty() {
+            if let Some(obj) = msg.as_object_mut() {
+                obj.insert("values".into(), Json::Object(values.clone()));
+            }
+        }
+        self.notice = None;
         self.last_msg = Some(msg.clone());
         let id = self.surface_id;
         self.svc.update(cx, |s, cx| {
@@ -122,360 +155,151 @@ impl ExtSurfaceView {
         cx.emit(DialogEvent::Close);
     }
 
-    fn open_osk(&mut self, title: String, initial: String, action: String, name: String, cx: &mut Context<Self>) {
-        let osk = cx.new(|_| Osk::new(title, &initial));
-        let sub = cx.subscribe(&osk, move |this, _, ev: &OskEvent, cx| {
-            this.layer.close();
-            if let OskEvent::Done(text) = ev {
-                this.dispatch(json!({ "action": action, "name": name, "value": text }), cx);
-            }
-            cx.notify();
-        });
-        self.layer.open(&osk, sub);
-        cx.notify();
+    /// Opens the keyboard on `initial`; `done` gets the typed text.
+    fn ask_text(
+        &mut self,
+        title: &str,
+        initial: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        done: impl Fn(&mut Self, String, &mut Context<Self>) + 'static,
+    ) {
+        open_osk(&mut self.layer, title, initial, window, cx, move |this, text, _, cx| done(this, text, cx));
     }
 
-    fn flatten(&self, surface: &HuiSurface, error: Option<&str>) -> Flattened {
-        let mut tabs = Vec::new();
-        let mut rows = Vec::new();
-        let mut bindings = HashMap::new();
-        let mut primary_action = None;
-        let mut secondary_action = None;
-
-        if let Some(err) = error {
-            rows.push(Row::action("hui:retry", tr!("Retry")).icon(Icon::Refresh).desc(err.to_owned()).danger());
-            bindings.insert("hui:retry".into(), RowBinding::Retry);
-        }
-
-        let (body, footer): (&[HuiNode], &[HuiNode]) = match surface {
-            HuiSurface::Dialog { body, footer, .. } => (body, footer),
-            HuiSurface::Wizard { steps, current_step, .. } => {
-                for s in steps {
-                    tabs.push((s.id.clone(), s.title.clone()));
-                }
-                let idx = (*current_step).min(steps.len().saturating_sub(1));
-                let is_last = idx + 1 >= steps.len();
-                let step_id = steps.get(idx).map(|s| s.id.clone()).unwrap_or_default();
-                primary_action = Some((
-                    if is_last { tr!("Finish").to_owned() } else { tr!("Next").to_owned() },
-                    json!({ "action": if is_last { "wizard:finish" } else { "wizard:next" }, "step": idx, "stepId": step_id }),
-                ));
-                if idx > 0 {
-                    secondary_action = Some((tr!("Back").to_owned(), json!({ "action": "wizard:back", "step": idx - 1 })));
-                }
-                match steps.get(idx) {
-                    Some(s) => (&s.body, &s.footer),
-                    None => (&[], &[]),
-                }
-            }
-            HuiSurface::Page { body, .. } | HuiSurface::Sheet { body, .. } | HuiSurface::Widget { body } => (body, &[]),
-        };
-
-        let active_tab = if !tabs.is_empty() {
-            match surface {
-                HuiSurface::Wizard { current_step, .. } => (*current_step).min(tabs.len().saturating_sub(1)),
-                _ => self.active_tab.min(tabs.len().saturating_sub(1)),
-            }
+    /// The folder or file browser for `pick_id`; what is picked is granted
+    /// to the extension and its handle goes back as `on_result` says.
+    fn ask_path(
+        &mut self,
+        pick_id: String,
+        directory: bool,
+        filters: Vec<String>,
+        on_result: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let kind = if directory {
+            super::browser::PickKind::Folder
         } else {
-            self.active_tab
+            super::browser::PickKind::File(filters.iter().map(|f| f.trim_start_matches('.').to_ascii_lowercase()).collect())
         };
-
-        flatten_nodes(body, active_tab, &mut tabs, &mut rows, &mut bindings);
-
-        if !footer.is_empty() {
-            rows.push(Row::header(tr!("Actions")));
-            for node in footer {
-                if let HuiNode::Button { label, variant, disabled, action, .. } = node {
-                    if !disabled {
-                        let msg = json!({ "action": action });
-                        if *variant == ButtonVariant::Primary && primary_action.is_none() {
-                            primary_action = Some((label.clone(), msg.clone()));
-                        } else if secondary_action.is_none() {
-                            secondary_action = Some((label.clone(), msg.clone()));
-                        }
-                    }
-                }
-                flatten_node(node, active_tab, &mut tabs, &mut rows, &mut bindings);
-            }
-        }
-
-        if rows.is_empty() {
-            rows.push(Row::info("hui:empty", tr!("No items"), ""));
-        }
-
-        Flattened { tabs, active_tab, rows, bindings, primary_action, secondary_action }
+        let title = if directory { tr!("Select folder") } else { tr!("Select file") };
+        super::layers::open_browser(&mut self.layer, title, kind, None::<&Path>, window, cx, move |this, path, _, cx| {
+            this.grant_pick(pick_id.clone(), on_result.clone(), path, cx);
+        });
     }
-}
 
-fn flatten_nodes(
-    nodes: &[HuiNode],
-    active_tab: usize,
-    tabs: &mut Vec<(String, String)>,
-    rows: &mut Vec<Row>,
-    bindings: &mut HashMap<String, RowBinding>,
-) {
-    for n in nodes {
-        flatten_node(n, active_tab, tabs, rows, bindings);
-    }
-}
-
-fn flatten_node(
-    node: &HuiNode,
-    active_tab: usize,
-    tabs: &mut Vec<(String, String)>,
-    rows: &mut Vec<Row>,
-    bindings: &mut HashMap<String, RowBinding>,
-) {
-    match node {
-        HuiNode::Stack { children, .. } | HuiNode::Row { children, .. } => flatten_nodes(children, active_tab, tabs, rows, bindings),
-        HuiNode::Section { title, description, children, .. } => {
-            rows.push(Row::header(title.clone()));
-            if let Some(desc) = description.as_ref().filter(|d| !d.is_empty()) {
-                rows.push(Row::info(format!("desc:{title}"), desc.clone(), ""));
-            }
-            flatten_nodes(children, active_tab, tabs, rows, bindings);
-        }
-        HuiNode::Card { title, children, .. } => {
-            if let Some(t) = title.as_ref().filter(|t| !t.is_empty()) {
-                rows.push(Row::header(t.clone()));
-            }
-            flatten_nodes(children, active_tab, tabs, rows, bindings);
-        }
-        HuiNode::Tabs { tabs: items, .. } => {
-            if tabs.is_empty() {
-                for t in items {
-                    tabs.push((t.id.clone(), t.label.clone()));
-                }
-            }
-            let idx = active_tab.min(items.len().saturating_sub(1));
-            if let Some(tab) = items.get(idx) {
-                flatten_nodes(&tab.body, active_tab, tabs, rows, bindings);
-            }
-        }
-        HuiNode::Text { id, text, .. } => rows.push(Row::info(id.clone(), text.clone(), "")),
-        HuiNode::Rich { id, markdown } => {
-            let summary = markdown.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim_start_matches('#').trim();
-            rows.push(Row::info(id.clone(), summary.to_owned(), ""));
-        }
-        HuiNode::Badge { id, text, icon: ic, .. } => {
-            let mut r = Row::info(id.clone(), text.clone(), "");
-            if let Some(name) = ic {
-                r = r.icon(ext_icon(name));
-            }
-            rows.push(r);
-        }
-        HuiNode::Kv { id, items } => {
-            for (i, kv) in items.iter().enumerate() {
-                rows.push(Row::info(format!("{id}-kv-{i}"), kv.label.clone(), kv.value.clone()));
-            }
-        }
-        HuiNode::Stat { id, label, value, detail, .. } => {
-            let mut r = Row::info(id.clone(), label.clone(), value.clone());
-            if let Some(d) = detail {
-                r = r.desc(d.clone());
-            }
-            rows.push(r);
-        }
-        HuiNode::Banner { id, title, text, icon: ic, .. } => {
-            let mut r = Row::info(id.clone(), title.clone().unwrap_or_else(|| text.clone()), "");
-            if title.is_some() {
-                r = r.desc(text.clone());
-            }
-            if let Some(name) = ic {
-                r = r.icon(ext_icon(name));
-            }
-            rows.push(r);
-        }
-        HuiNode::Empty { id, title, detail, action_label, action, .. } => {
-            if let (Some(lbl), Some(act)) = (action_label, action) {
-                let mut r = Row::action(id.clone(), lbl.clone());
-                r = r.desc(detail.clone().unwrap_or_else(|| title.clone()));
-                rows.push(r);
-                bindings.insert(id.clone(), RowBinding::Action(json!({ "action": act })));
-            } else {
-                let mut r = Row::info(id.clone(), title.clone(), "");
-                if let Some(d) = detail {
-                    r = r.desc(d.clone());
-                }
-                rows.push(r);
-            }
-        }
-        HuiNode::Progress { id, label, value, indeterminate } => {
-            let pct = if *indeterminate {
-                tr!("Working…").to_owned()
-            } else {
-                format!("{}%", (value.unwrap_or(0.0).clamp(0.0, 1.0) * 100.0).round() as u32)
+    fn grant_pick(&mut self, pick_id: String, on_result: String, path: std::path::PathBuf, cx: &mut Context<Self>) {
+        let display = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.to_string_lossy().into_owned());
+        let ext_id = self.ext_id.clone();
+        let task = self.svc.update(cx, |s, cx| s.grant_folder_or_file(&ext_id, &pick_id, path, None, None, cx));
+        cx.spawn(async move |this, cx| {
+            let msg = match task.await {
+                Ok(handle) => json!({ "action": on_result, "pickId": pick_id, "handleId": handle.0, "display": display }),
+                Err(err) => json!({ "action": on_result, "pickId": pick_id, "error": err }),
             };
-            rows.push(Row::info(id.clone(), label.clone().unwrap_or_else(|| tr!("Progress").to_owned()), pct));
-        }
-        HuiNode::List { id, items } => {
-            for it in items {
-                let rid = format!("{id}:{}", it.id);
-                let mut r = if it.action.is_some() {
-                    Row::action(rid.clone(), it.title.clone())
-                } else {
-                    Row::info(rid.clone(), it.title.clone(), it.badge.clone().unwrap_or_default())
-                };
-                if let Some(sub) = &it.subtitle {
-                    r = r.desc(sub.clone());
+            this.update(cx, |this, cx| this.dispatch(msg, &serde_json::Map::new(), cx)).ok();
+        })
+        .detach();
+    }
+
+    /// A button that asks first: a sheet with the question.
+    fn ask_confirm(&mut self, label: String, prompt: String, msg: Json, window: &mut Window, cx: &mut Context<Self>) {
+        let rows = vec![Row::action("yes", label).danger().icon(Icon::Check), Row::action("no", tr!("Cancel")).icon(Icon::Close)];
+        open_sheet(&mut self.layer, tr!("Are you sure?"), Some(prompt), rows, window, cx, move |this, id, _, cx| {
+            if id == "yes" {
+                this.dispatch(msg.clone(), &serde_json::Map::new(), cx);
+            }
+        });
+    }
+
+    fn set_tab(&mut self, node: &str, ids: &[String], index: usize, values: &serde_json::Map<String, Json>, cx: &mut Context<Self>) {
+        let Some(tab) = ids.get(index) else { return };
+        self.tabs.insert(node.to_owned(), index);
+        self.dispatch(json!({ "action": "tab", "tab": tab }), values, cx);
+    }
+
+    /// LB / RB: another tab of the `Tabs` the focus is in (the first one
+    /// when it is in none).
+    fn shift_tab(&mut self, flat: &Flat, forward: bool, cx: &mut Context<Self>) -> bool {
+        let at = |id: &str| flat.rows.iter().position(|r| r.id.as_ref() == id).unwrap_or(0);
+        let Some(id) = flat.tab_rows.iter().rev().find(|id| at(id) <= self.nav.focus).or(flat.tab_rows.first()) else { return false };
+        let Some(RowBinding::Tab { node, ids }) = flat.bindings.get(id) else { return false };
+        let current = self.tabs.get(node).copied().or_else(|| {
+            flat.rows.iter().find_map(|r| match &r.value {
+                Value::Choice { index, .. } if r.id.as_ref() == id.as_str() => Some(*index),
+                _ => None,
+            })
+        });
+        let len = ids.len();
+        let from = current.unwrap_or(0);
+        let next = if forward { (from + 1) % len } else { (from + len - 1) % len };
+        let (node, ids) = (node.clone(), ids.clone());
+        self.set_tab(&node, &ids, next, &flat.values, cx);
+        true
+    }
+
+    fn activate(&mut self, flat: &Flat, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        match flat.bindings.get(id).cloned() {
+            Some(RowBinding::Retry) => {
+                let msg = self.last_msg.clone().unwrap_or_else(|| json!({ "action": "retry" }));
+                self.dispatch(msg, &flat.values, cx);
+            }
+            Some(RowBinding::Action(msg)) => self.dispatch(msg, &flat.values, cx),
+            Some(RowBinding::Button { label, action, confirm }) => {
+                let msg = json!({ "action": action });
+                match confirm {
+                    Some(prompt) => self.ask_confirm(label, prompt, msg, window, cx),
+                    None => self.dispatch(msg, &flat.values, cx),
                 }
-                if let Some(ic) = &it.icon {
-                    r = r.icon(ext_icon(ic));
+            }
+            Some(RowBinding::Text { action, name, label, current }) => {
+                self.ask_text(&label, &current, window, cx, move |this, text, cx| {
+                    this.dispatch(json!({ "action": action, "name": name, "value": text }), &serde_json::Map::new(), cx);
+                });
+            }
+            Some(RowBinding::NumberText { action, name, label, spec }) => {
+                let current = flat.rows.iter().find(|r| r.id.as_ref() == id).map(|r| match &r.value {
+                    Value::Text(t) => t.to_string(),
+                    _ => String::new(),
+                });
+                self.ask_text(&label, &current.unwrap_or_default(), window, cx, move |this, text, cx| match spec.parse(&text) {
+                    Some(v) => {
+                        this.dispatch(json!({ "action": action, "name": name, "value": spec.to_json(v) }), &serde_json::Map::new(), cx)
+                    }
+                    None => {
+                        this.notice = Some(tr!("Enter a valid number.").to_owned());
+                        cx.notify();
+                    }
+                });
+            }
+            Some(RowBinding::Pick { pick_id, directory, filters, on_pick }) => {
+                picks::request_pick(self.surface_id, self.ext_id.clone(), pick_id, directory, filters, on_pick, self.svc.clone(), cx);
+            }
+            Some(RowBinding::Link(url)) => open_external(&url),
+            _ => {}
+        }
+    }
+
+    fn changed(&mut self, flat: &Flat, id: &str, value: Value, cx: &mut Context<Self>) {
+        let none = serde_json::Map::new();
+        match (flat.bindings.get(id).cloned(), value) {
+            (Some(RowBinding::Toggle { action, name }), Value::Toggle(on)) => {
+                self.dispatch(json!({ "action": action, "name": name, "value": on }), &none, cx);
+            }
+            (Some(RowBinding::Choice { action, name, values }), Value::Choice { index, .. }) => {
+                if let Some(v) = values.get(index) {
+                    self.dispatch(json!({ "action": action, "name": name, "value": v }), &none, cx);
                 }
-                if let Some(act) = &it.action {
-                    bindings.insert(rid, RowBinding::Action(json!({ "action": act, "id": it.id })));
+            }
+            (Some(RowBinding::Number { action, name, spec }), value) => {
+                if let Some(v) = spec.read(&value) {
+                    self.dispatch(json!({ "action": action, "name": name, "value": spec.to_json(v) }), &none, cx);
                 }
-                rows.push(r);
             }
+            (Some(RowBinding::Tab { node, ids }), Value::Choice { index, .. }) => self.set_tab(&node, &ids, index, &flat.values, cx),
+            _ => {}
         }
-        HuiNode::Table { id, rows: trows, .. } => {
-            for tr_row in trows {
-                let rid = format!("{id}:{}", tr_row.id);
-                let label = tr_row.cells.first().cloned().unwrap_or_else(|| tr_row.id.clone());
-                let val = tr_row.cells.get(1..).map(|rest| rest.join(" \u{b7} ")).unwrap_or_default();
-                let r = if let Some(act) = &tr_row.action {
-                    bindings.insert(rid.clone(), RowBinding::Action(json!({ "action": act, "id": tr_row.id })));
-                    Row::action(rid, label).desc(val)
-                } else {
-                    Row::info(rid, label, val)
-                };
-                rows.push(r);
-            }
-        }
-        HuiNode::GameGrid { id, game_keys, on_select } => {
-            for (i, key) in game_keys.iter().enumerate() {
-                let rid = format!("{id}:g:{i}");
-                let r = if let Some(act) = on_select {
-                    bindings.insert(rid.clone(), RowBinding::Action(json!({ "action": act, "gameKey": key })));
-                    Row::action(rid, key.clone()).icon(Icon::SportsEsports)
-                } else {
-                    Row::info(rid, key.clone(), "").icon(Icon::SportsEsports)
-                };
-                rows.push(r);
-            }
-        }
-        HuiNode::ExternalGrid { id, items, on_select } => {
-            for it in items {
-                let rid = format!("{id}:eg:{}", it.id);
-                let mut r = if let Some(act) = on_select {
-                    bindings.insert(rid.clone(), RowBinding::Action(json!({ "action": act, "id": it.id })));
-                    Row::action(rid, it.title.clone())
-                } else {
-                    Row::info(rid, it.title.clone(), it.badge.clone().unwrap_or_default())
-                };
-                if let Some(sub) = &it.subtitle {
-                    r = r.desc(sub.clone());
-                }
-                rows.push(r);
-            }
-        }
-        HuiNode::Diff { id, items } => {
-            for (i, d) in items.iter().enumerate() {
-                rows.push(Row::info(format!("{id}:d:{i}"), d.label.clone(), format!("{} \u{2192} {}", d.before, d.after)));
-            }
-        }
-        HuiNode::TextInput { id, name, label, value, disabled, on_change, .. } => {
-            let lbl = label.clone().unwrap_or_else(|| name.clone());
-            rows.push(Row::text(id.clone(), lbl.clone(), value.clone()).enabled(!disabled));
-            bindings.insert(
-                id.clone(),
-                RowBinding::Text {
-                    action: on_change.clone().unwrap_or_else(|| name.clone()),
-                    name: name.clone(),
-                    label: lbl,
-                    current: value.clone(),
-                },
-            );
-        }
-        HuiNode::Search { id, name, value, on_submit, on_change, .. } => {
-            let lbl = tr!("Search").to_owned();
-            rows.push(Row::text(id.clone(), lbl.clone(), value.clone()).icon(Icon::FaSearch));
-            bindings.insert(
-                id.clone(),
-                RowBinding::Text {
-                    action: on_submit.clone().or_else(|| on_change.clone()).unwrap_or_else(|| name.clone()),
-                    name: name.clone(),
-                    label: lbl,
-                    current: value.clone(),
-                },
-            );
-        }
-        HuiNode::Number { id, name, label, value, min, max, step, disabled, on_change } => {
-            let lo = min.map(|v| v.round() as i64).unwrap_or(-100_000);
-            let hi = max.map(|v| v.round() as i64).unwrap_or(100_000);
-            let st = step.map(|v| v.round().max(1.0) as i64).unwrap_or(1);
-            rows.push(
-                Row::number(id.clone(), label.clone().unwrap_or_else(|| name.clone()), value.round() as i64, lo, hi, st, "")
-                    .enabled(!disabled),
-            );
-            bindings
-                .insert(id.clone(), RowBinding::Number { action: on_change.clone().unwrap_or_else(|| name.clone()), name: name.clone() });
-        }
-        HuiNode::Switch { id, name, label, checked, disabled, on_change }
-        | HuiNode::Checkbox { id, name, label, checked, disabled, on_change } => {
-            rows.push(Row::toggle(id.clone(), label.clone(), *checked).enabled(!disabled));
-            bindings
-                .insert(id.clone(), RowBinding::Toggle { action: on_change.clone().unwrap_or_else(|| name.clone()), name: name.clone() });
-        }
-        HuiNode::Select { id, name, label, value, options, disabled, on_change } => {
-            let labels: Vec<SharedString> = options.iter().map(|o| SharedString::from(o.label.clone())).collect();
-            let values: Vec<String> = options.iter().map(|o| o.value.clone()).collect();
-            let idx = value.as_deref().and_then(|v| values.iter().position(|x| x == v)).unwrap_or(0);
-            rows.push(Row::choice(id.clone(), label.clone().unwrap_or_else(|| name.clone()), labels, idx).enabled(!disabled));
-            bindings.insert(
-                id.clone(),
-                RowBinding::Choice { action: on_change.clone().unwrap_or_else(|| name.clone()), name: name.clone(), values },
-            );
-        }
-        HuiNode::Segmented { id, name, value, options, disabled, on_change } => {
-            let labels: Vec<SharedString> = options.iter().map(|o| SharedString::from(o.label.clone())).collect();
-            let values: Vec<String> = options.iter().map(|o| o.value.clone()).collect();
-            let idx = value.as_deref().and_then(|v| values.iter().position(|x| x == v)).unwrap_or(0);
-            rows.push(Row::choice(id.clone(), name.clone(), labels, idx).enabled(!disabled));
-            bindings.insert(
-                id.clone(),
-                RowBinding::Choice { action: on_change.clone().unwrap_or_else(|| name.clone()), name: name.clone(), values },
-            );
-        }
-        HuiNode::FolderPicker { id, name, label, pick_id, display, on_pick, .. } => {
-            let shown = display.clone().unwrap_or_else(|| tr!("No folder selected").to_owned());
-            rows.push(Row::action(id.clone(), label.clone().unwrap_or_else(|| tr!("Folder").to_owned())).icon(Icon::Folder).desc(shown));
-            bindings.insert(
-                id.clone(),
-                RowBinding::Pick { pick_id: pick_id.clone(), directory: true, on_pick: on_pick.clone().unwrap_or_else(|| name.clone()) },
-            );
-        }
-        HuiNode::FilePicker { id, name, label, pick_id, display, on_pick, .. } => {
-            let shown = display.clone().unwrap_or_else(|| tr!("No file selected").to_owned());
-            rows.push(Row::action(id.clone(), label.clone().unwrap_or_else(|| tr!("File").to_owned())).icon(Icon::Description).desc(shown));
-            bindings.insert(
-                id.clone(),
-                RowBinding::Pick { pick_id: pick_id.clone(), directory: false, on_pick: on_pick.clone().unwrap_or_else(|| name.clone()) },
-            );
-        }
-        HuiNode::Button { id, label, variant, icon: ic, disabled, action, .. } => {
-            let mut r = Row::action(id.clone(), label.clone()).enabled(!disabled);
-            if *variant == ButtonVariant::Danger {
-                r = r.danger();
-            }
-            if let Some(name) = ic {
-                r = r.icon(ext_icon(name));
-            }
-            rows.push(r);
-            bindings.insert(id.clone(), RowBinding::Action(json!({ "action": action })));
-        }
-        HuiNode::Link { id, label, url, icon: ic } => {
-            rows.push(Row::action(id.clone(), label.clone()).icon(ic.as_deref().map(ext_icon).unwrap_or(Icon::OpenInNew)));
-            bindings.insert(id.clone(), RowBinding::Link(url.clone()));
-        }
-        HuiNode::Chart { id, title, series, .. } => {
-            let summary = series.first().map(|s| format!("{}: {}", s.label, s.points.len())).unwrap_or_default();
-            rows.push(Row::info(id.clone(), title.clone().unwrap_or_else(|| tr!("Chart").to_owned()), summary).icon(Icon::BarChart));
-        }
-        HuiNode::Unsupported { id, raw_type } => {
-            rows.push(Row::info(id.clone(), tr!("Unsupported component: {kind}", kind = raw_type), ""));
-        }
-        HuiNode::Divider { .. } | HuiNode::Spacer { .. } | HuiNode::Image { .. } | HuiNode::Icon { .. } => {}
     }
 }
 
@@ -491,58 +315,37 @@ impl PadTarget for ExtSurfaceView {
             return true;
         }
         let Some(surface) = surface else { return true };
-        let flat = self.flatten(&surface, error.as_deref());
-        if !flat.tabs.is_empty() && matches!(pad, Pad::LB | Pad::RB) {
-            let len = flat.tabs.len();
-            let next = if pad == Pad::RB { (flat.active_tab + 1) % len } else { (flat.active_tab + len - 1) % len };
-            self.active_tab = next;
-            self.nav.reset();
-            if let Some((tab_id, _)) = flat.tabs.get(next) {
-                self.dispatch(json!({ "action": "tab", "tab": tab_id }), cx);
+        let flat = self.flat(&surface, error.as_deref(), cx);
+        if matches!(pad, Pad::LB | Pad::RB) {
+            let forward = pad == Pad::RB;
+            // A wizard's bumpers are Back and Next; elsewhere they turn the tabs.
+            let step = if forward { &flat.primary } else { &flat.secondary };
+            if flat.wizard.is_some() {
+                if let (Some((_, msg)), false) = (step, busy) {
+                    self.dispatch(msg.clone(), &flat.values, cx);
+                }
+                return true;
             }
-            cx.notify();
-            return true;
+            if self.shift_tab(&flat, forward, cx) {
+                self.nav.reset();
+                return true;
+            }
         }
         if !busy && pad == Pad::X {
-            if let Some((_, msg)) = flat.primary_action {
-                self.dispatch(msg, cx);
+            if let Some((_, msg)) = flat.primary.clone() {
+                self.dispatch(msg, &flat.values, cx);
                 return true;
             }
         }
         if !busy && pad == Pad::Y {
-            if let Some((_, msg)) = flat.secondary_action {
-                self.dispatch(msg, cx);
+            if let Some((_, msg)) = flat.secondary.clone() {
+                self.dispatch(msg, &flat.values, cx);
                 return true;
             }
         }
         match self.nav.on_pad(pad, &flat.rows) {
-            Outcome::Activate(id) if !busy => match flat.bindings.get(id.as_ref()).cloned() {
-                Some(RowBinding::Retry) => {
-                    let msg = self.last_msg.clone().unwrap_or_else(|| json!({ "action": "retry" }));
-                    self.dispatch(msg, cx);
-                }
-                Some(RowBinding::Action(msg)) => self.dispatch(msg, cx),
-                Some(RowBinding::Text { action, name, label, current }) => self.open_osk(label, current, action, name, cx),
-                Some(RowBinding::Pick { pick_id, directory, on_pick }) => {
-                    trigger_path_pick(self.surface_id, self.ext_id.clone(), pick_id, directory, on_pick, self.svc.clone(), cx);
-                }
-                Some(RowBinding::Link(url)) => open_external(&url),
-                _ => {}
-            },
-            Outcome::Changed(id, val) if !busy => match (flat.bindings.get(id.as_ref()).cloned(), val) {
-                (Some(RowBinding::Toggle { action, name }), Value::Toggle(on)) => {
-                    self.dispatch(json!({ "action": action, "name": name, "value": on }), cx);
-                }
-                (Some(RowBinding::Choice { action, name, values }), Value::Choice { index, .. }) => {
-                    if let Some(v) = values.get(index) {
-                        self.dispatch(json!({ "action": action, "name": name, "value": v }), cx);
-                    }
-                }
-                (Some(RowBinding::Number { action, name }), Value::Number { value, .. }) => {
-                    self.dispatch(json!({ "action": action, "name": name, "value": value }), cx);
-                }
-                _ => {}
-            },
+            Outcome::Activate(id) if !busy => self.activate(&flat, &id, window, cx),
+            Outcome::Changed(id, val) if !busy => self.changed(&flat, &id, val, cx),
             Outcome::Moved | Outcome::Edge(_) | Outcome::Ignored | Outcome::Activate(_) | Outcome::Changed(_, _) => {}
         }
         cx.notify();
@@ -556,14 +359,16 @@ impl PadTarget for ExtSurfaceView {
         let (surface, error, _) = self.current_surface(cx);
         let mut h = vec![hint(Btn::A, tr!("Select"))];
         if let Some(surface) = surface {
-            let flat = self.flatten(&surface, error.as_deref());
-            if flat.tabs.len() > 1 {
-                h.push(hint(Btn::Bumpers, tr!("Tab")));
+            // Hints read the rows only for their labels: no picture is asked for.
+            let ctx = Ctx { ext_id: &self.ext_id, tabs: &self.tabs, app: Some(cx), pics: None };
+            let flat = flatten(&surface, error.as_deref(), &self.ext_name, &ctx);
+            if flat.wizard.is_some() || !flat.tab_rows.is_empty() {
+                h.push(hint(Btn::Bumpers, if flat.wizard.is_some() { tr!("Step") } else { tr!("Tab") }));
             }
-            if let Some((lbl, _)) = flat.primary_action {
+            if let Some((lbl, _)) = flat.primary {
                 h.push(hint(Btn::X, lbl));
             }
-            if let Some((lbl, _)) = flat.secondary_action {
+            if let Some((lbl, _)) = flat.secondary {
                 h.push(hint(Btn::Y, lbl));
             }
         }
@@ -572,38 +377,36 @@ impl PadTarget for ExtSurfaceView {
     }
 }
 
+/// The step names of a wizard as pills, the current one lit.
+fn stepper(steps: &flatten::Steps) -> Div {
+    div().flex().flex_wrap().gap(u(8.)).children(steps.titles.iter().enumerate().map(|(i, title)| {
+        let on = i == steps.current;
+        div()
+            .px(u(14.))
+            .py(u(6.))
+            .rounded_full()
+            .bg(if on { theme::console_focus().into() } else { kit::ink(0.08) })
+            .text_size(u(14.))
+            .font_weight(if on { theme::W_BOLD } else { theme::W_500 })
+            .text_color(if on { theme::console_on_focus() } else { theme::text_muted() })
+            .child(format!("{}. {title}", i + 1))
+    }))
+}
+
 impl Render for ExtSurfaceView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if !self.layer.is_open() && !self.picks.is_empty() {
+            let ask = self.picks.remove(0);
+            self.ask_path(ask.pick_id, ask.directory, ask.filters, ask.on_result, window, cx);
+        }
         let (surface, error, busy) = self.current_surface(cx);
-        let (title, flat) = match &surface {
-            Some(s) => (surface_title(s, &self.ext_name).to_owned(), self.flatten(s, error.as_deref())),
-            None => (
-                self.ext_name.clone(),
-                Flattened {
-                    tabs: Vec::new(),
-                    active_tab: 0,
-                    rows: Vec::new(),
-                    bindings: HashMap::new(),
-                    primary_action: None,
-                    secondary_action: None,
-                },
-            ),
+        let flat = surface.as_ref().map(|s| self.flat(s, error.as_deref(), cx));
+        let full = matches!(surface, Some(HuiSurface::Page { .. }));
+        let (title, rows, steps) = match flat {
+            Some(f) => (f.title, f.rows, f.steps),
+            None => (self.ext_name.clone(), Vec::new(), None),
         };
-        let list = self.nav.render("console-ext-surface", &flat.rows, !self.layer.is_open());
-        let tab_bar = (!flat.tabs.is_empty()).then(|| {
-            div().flex().flex_wrap().gap(u(8.)).children(flat.tabs.iter().enumerate().map(|(i, (_, lbl))| {
-                let on = i == flat.active_tab;
-                div()
-                    .px(u(14.))
-                    .py(u(6.))
-                    .rounded_full()
-                    .bg(if on { theme::console_focus().into() } else { kit::ink(0.08) })
-                    .text_size(u(14.))
-                    .font_weight(if on { theme::W_BOLD } else { theme::W_500 })
-                    .text_color(if on { theme::console_on_focus() } else { theme::text_muted() })
-                    .child(lbl.clone())
-            }))
-        });
+        let list = self.nav.render("console-ext-surface", &rows, !self.layer.is_open());
         div()
             .absolute()
             .inset_0()
@@ -612,8 +415,8 @@ impl Render for ExtSurfaceView {
                 div().absolute().inset_0().flex().items_center().justify_center().child(kit::panel_in(
                     "console-ext-panel",
                     div()
-                        .w(u(820.))
-                        .max_h(u(720.))
+                        .w(u(if full { 1180. } else { 820. }))
+                        .max_h(u(if full { 740. } else { 720. }))
                         .flex()
                         .flex_col()
                         .gap(u(14.))
@@ -633,12 +436,15 @@ impl Render for ExtSurfaceView {
                                         .text_size(u(13.))
                                         .font_weight(theme::W_500)
                                         .text_color(theme::accent())
-                                        .child(tr!("Extension \u{b7} {name}", name = self.ext_name)),
+                                        .child(tr!("Extension \u{b7} {name}", name = self.ext_name.clone())),
                                 )
-                                .when(busy, |d| d.child(div().text_size(u(13.)).text_color(theme::text_muted()).child(tr!("Working…")))),
+                                .when(busy, |d| {
+                                    d.child(div().text_size(u(13.)).text_color(theme::text_muted()).child(tr!("Working\u{2026}")))
+                                }),
                         )
                         .child(kit::title(title, 28.))
-                        .children(tab_bar)
+                        .children(steps.as_ref().map(stepper))
+                        .children(self.notice.clone().map(|n| div().text_size(u(14.)).text_color(theme::danger_text()).child(n)))
                         .child(list.flex_1().min_h_0()),
                 )),
             )
@@ -646,128 +452,39 @@ impl Render for ExtSurfaceView {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Console extension shelves (`ext:<id>.<shelf>`) & menu items (`ext:<id>.<item>`).
-
-/// Resolves an extension shelf's display label for `"ext:<id>.<shelf>"`.
-pub fn ext_shelf_label(kind: &str) -> Option<String> {
-    let (ext_id, shelf_id) = parse_ext_ref(kind)?;
-    let manifests = cached_manifests();
-    manifests
-        .iter()
-        .find(|m| m.id == ext_id)
-        .and_then(|m| m.contributes.console_shelves.iter().find(|s| s.id == shelf_id))
-        .map(|s| s.label.clone())
-        .or_else(|| Some(format!("{ext_id} \u{b7} {shelf_id}")))
-}
-
-/// Lists all enabled extensions' contributed console shelves as `(kind, label)`.
-pub fn ext_console_shelves() -> Vec<(String, String)> {
-    let mut out = Vec::new();
-    for m in cached_manifests() {
-        for shelf in &m.contributes.console_shelves {
-            out.push((format!("ext:{}.{}", m.id, shelf.id), shelf.label.clone()));
-        }
-    }
-    out
-}
-
-/// Reads the published game keys for `"ext:<id>.<shelf>"` in 0 ms from `ExtSnapshot::game_lists`.
-#[allow(dead_code, reason = "console shelf helper for console shell integration")]
-pub fn ext_shelf_game_keys(kind: &str) -> Vec<String> {
-    let Some((ext_id, shelf_id)) = parse_ext_ref(kind) else { return Vec::new() };
-    cached_snapshot().get_list(ext_id, shelf_id).map(|s| s.to_vec()).unwrap_or_default()
-}
-
-/// Resolves a Console sidebar menu item `"ext:<id>.<item>"` to `(label, icon, command_or_surface)`.
-pub fn ext_menu_item_label(item: &str) -> Option<String> {
-    let (ext_id, item_id) = parse_ext_ref(item)?;
-    let manifests = cached_manifests();
-    let m = manifests.iter().find(|m| m.id == ext_id)?;
-    m.contributes
-        .sidebar
-        .iter()
-        .find(|a| a.id == item_id)
-        .map(|a| a.label.clone())
-        .or_else(|| m.contributes.nav_pages.iter().find(|p| p.id == item_id).map(|p| p.label.clone()))
-}
-
-/// Builds Console game-page rows for installed extensions' `contributes.game_menu`
-/// items (0 ms `when` / `checked` evaluation against `ExtSnapshot`).
-#[allow(dead_code, reason = "console game-action helper for console shell integration")]
-pub fn ext_game_action_rows(game_key: &str, game: ExtWhenGame) -> Vec<(Row, String, String)> {
-    let ext_data = crate::services::extensions::theme_data(Some(game_key));
-    let mut out = Vec::new();
-    for m in cached_manifests() {
-        for item in &m.contributes.game_menu {
-            if let Some(expr) = &item.when {
-                if !eval_ext_when(expr, &m.id, ext_data.as_deref(), game) {
-                    continue;
-                }
-            }
-            if let Some(cmd) = &item.command {
-                let checked = item.checked.as_deref().is_some_and(|e| eval_ext_when(e, &m.id, ext_data.as_deref(), game));
-                let row_id = format!("ext:{}:{}", m.id, item.id);
-                let ic = item.icon.as_deref().map(ext_icon).unwrap_or(Icon::Extension);
-                let row = if item.checked.is_some() {
-                    Row::toggle(row_id, item.label.clone(), checked).icon(ic)
-                } else {
-                    Row::action(row_id, item.label.clone()).icon(ic)
-                };
-                out.push((row, m.id.clone(), cmd.clone()));
-            }
-            for sub in &item.items {
-                let Some(cmd) = &sub.command else { continue };
-                if let Some(expr) = &sub.when {
-                    if !eval_ext_when(expr, &m.id, ext_data.as_deref(), game) {
-                        continue;
-                    }
-                }
-                let checked = sub.checked.as_deref().is_some_and(|e| eval_ext_when(e, &m.id, ext_data.as_deref(), game));
-                let row_id = format!("ext:{}:{}:{}", m.id, item.id, sub.id);
-                let label = format!("{} \u{b7} {}", item.label, sub.label);
-                let ic = sub.icon.as_deref().or(item.icon.as_deref()).map(ext_icon).unwrap_or(Icon::Extension);
-                let row =
-                    if sub.checked.is_some() { Row::toggle(row_id, label, checked).icon(ic) } else { Row::action(row_id, label).icon(ic) };
-                out.push((row, m.id.clone(), cmd.clone()));
-            }
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
 
-    use heronite_ext::hui::HuiNode;
+    use heronite_ext::hui::{ButtonVariant, HuiNode, HuiSurface, TabItem, WizardStep};
+    use serde_json::json;
 
-    use super::{ext_shelf_game_keys, flatten_nodes, parse_ext_ref, RowBinding};
+    use super::flatten::{flatten, step_valid, Ctx, RowBinding};
+    use crate::console::list::Value;
 
-    #[test]
-    fn parse_ext_ref_splits_valid_and_rejects_malformed() {
-        assert_eq!(parse_ext_ref("ext:backloggd-status.shelf_a"), Some(("backloggd-status", "shelf_a")));
-        assert_eq!(parse_ext_ref("ext:simple.item"), Some(("simple", "item")));
-        assert_eq!(parse_ext_ref("favorites"), None);
-        assert_eq!(parse_ext_ref("ext:nodot"), None);
-        assert_eq!(parse_ext_ref("ext:.empty"), None);
-        assert_eq!(parse_ext_ref("ext:empty."), None);
-        assert_eq!(parse_ext_ref("ext:a.b.c"), None);
+    fn page(body: Vec<HuiNode>) -> HuiSurface {
+        HuiSurface::Page { title: "T".into(), body }
+    }
+
+    fn button(confirm: Option<&str>) -> HuiNode {
+        HuiNode::Button {
+            id: "b".into(),
+            label: "Delete".into(),
+            variant: ButtonVariant::Danger,
+            icon: None,
+            disabled: false,
+            action: "del".into(),
+            confirm: confirm.map(Into::into),
+        }
     }
 
     #[test]
-    fn ext_shelf_game_keys_handles_missing_shelf_gracefully() {
-        assert!(ext_shelf_game_keys("ext:nonexistent.shelf").is_empty());
-        assert!(ext_shelf_game_keys("not-ext").is_empty());
-    }
-
-    #[test]
-    fn flatten_nodes_maps_controls_and_unsupported_without_panicking() {
-        let nodes = vec![
+    fn controls_map_to_rows_with_their_bindings() {
+        let body = vec![
             HuiNode::Switch {
                 id: "sw".into(),
                 name: "autoSync".into(),
-                label: "Auto-sync".into(),
+                label: "Auto".into(),
                 checked: true,
                 on_change: Some("toggle".into()),
                 disabled: false,
@@ -784,14 +501,94 @@ mod tests {
                 disabled: false,
             },
             HuiNode::Unsupported { id: "unk".into(), raw_type: "futureWidget".into() },
+            button(Some("Sure?")),
         ];
-        let mut tabs = Vec::new();
-        let mut rows = Vec::new();
-        let mut bindings = HashMap::new();
-        flatten_nodes(&nodes, 0, &mut tabs, &mut rows, &mut bindings);
-        assert_eq!(rows.len(), 3);
-        assert!(matches!(bindings.get("sw"), Some(RowBinding::Toggle { action, name }) if action == "toggle" && name == "autoSync"));
-        assert!(matches!(bindings.get("num"), Some(RowBinding::Number { action, name }) if action == "set_limit" && name == "limit"));
-        assert!(!bindings.contains_key("unk"));
+        {
+            let tabs = HashMap::new();
+            let ctx = Ctx { ext_id: "x", tabs: &tabs, app: None, pics: None };
+            let flat = flatten(&page(body), None, "Ext", &ctx);
+            assert_eq!(flat.rows.len(), 4);
+            assert!(
+                matches!(flat.bindings.get("sw"), Some(RowBinding::Toggle { action, name }) if action == "toggle" && name == "autoSync")
+            );
+            assert!(matches!(flat.bindings.get("num"), Some(RowBinding::Number { action, .. }) if action == "set_limit"));
+            assert!(matches!(flat.bindings.get("b"), Some(RowBinding::Button { confirm: Some(c), .. }) if c == "Sure?"));
+            assert!(!flat.bindings.contains_key("unk"));
+        }
+    }
+
+    #[test]
+    fn each_tabs_node_keeps_its_own_tab() {
+        let tabs_node = |id: &str| HuiNode::Tabs {
+            id: id.into(),
+            active: None,
+            tabs: ["a", "b"]
+                .map(|t| TabItem {
+                    id: t.into(),
+                    label: t.to_uppercase(),
+                    icon: None,
+                    body: vec![HuiNode::Text {
+                        id: format!("{id}-{t}"),
+                        text: format!("{id}{t}"),
+                        tone: Default::default(),
+                        size: Default::default(),
+                        bold: false,
+                    }],
+                })
+                .to_vec(),
+        };
+        {
+            let tabs = HashMap::from([("one".to_owned(), 1)]);
+            let ctx = Ctx { ext_id: "x", tabs: &tabs, app: None, pics: None };
+            let flat = flatten(&page(vec![tabs_node("one"), tabs_node("two")]), None, "Ext", &ctx);
+            let texts: Vec<_> = flat.rows.iter().filter(|r| matches!(r.value, Value::Info(_))).map(|r| r.label.to_string()).collect();
+            assert_eq!(texts, ["oneb", "twoa"]);
+            assert_eq!(flat.tab_rows, ["tab:one", "tab:two"]);
+        }
+    }
+
+    #[test]
+    fn a_wizard_step_waits_for_its_required_pickers() {
+        let picker = |display: Option<&str>| HuiNode::FolderPicker {
+            id: "p".into(),
+            name: "dir".into(),
+            label: None,
+            pick_id: "games".into(),
+            handle_id: None,
+            display: display.map(Into::into),
+            on_pick: None,
+        };
+        let step = |body| WizardStep { id: "s".into(), title: "S".into(), body, footer: Vec::new() };
+        assert!(!step_valid(&step(vec![picker(None)])));
+        assert!(step_valid(&step(vec![picker(Some("Games"))])));
+        let surface = |body| HuiSurface::Wizard { title: "W".into(), steps: vec![step(body)], current_step: 0 };
+        {
+            let tabs = HashMap::new();
+            let ctx = Ctx { ext_id: "x", tabs: &tabs, app: None, pics: None };
+            let blocked = flatten(&surface(vec![picker(None)]), None, "Ext", &ctx);
+            assert!(blocked.primary.is_none());
+            let open = flatten(&surface(vec![picker(Some("Games"))]), None, "Ext", &ctx);
+            assert_eq!(open.primary.map(|(_, m)| m["action"].clone()), Some(json!("wizard:finish")));
+        }
+    }
+
+    #[test]
+    fn chart_rows_draw_bars() {
+        use heronite_ext::hui::{ChartKind, ChartSeries};
+        let chart = HuiNode::Chart {
+            id: "c".into(),
+            kind: ChartKind::Bar,
+            title: Some("Hours".into()),
+            series: vec![ChartSeries { label: "h".into(), points: vec![("a".into(), 2.0), ("b".into(), 4.0)], tone: Default::default() }],
+        };
+        {
+            let tabs = HashMap::new();
+            let ctx = Ctx { ext_id: "x", tabs: &tabs, app: None, pics: None };
+            let flat = flatten(&page(vec![chart]), None, "Ext", &ctx);
+            let values: Vec<_> =
+                flat.rows.iter().filter_map(|r| if let Value::Info(v) = &r.value { Some(v.to_string()) } else { None }).collect();
+            assert_eq!(values.len(), 2);
+            assert!(values[1].starts_with('\u{2588}') && values[1].ends_with(" 4"));
+        }
     }
 }

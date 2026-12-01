@@ -57,6 +57,11 @@ impl Default for GameNav {
     }
 }
 
+/// A row an extension added to the game's page.
+fn is_ext_row(id: &str) -> bool {
+    id.starts_with("ext:") || id.starts_with("wgt:")
+}
+
 fn detail_text(v: &DetailValue) -> String {
     match v {
         DetailValue::Text(t) => t.to_string(),
@@ -229,6 +234,14 @@ impl CollectionView {
         }
         rows.push(Row::header(tr!("Manage")));
         rows.extend(manage);
+        // What the installed extensions add: their game menu and widgets.
+        let ext_rows = self.console_ext_game_rows(g, playing);
+        let widgets = self.console_widget_rows();
+        if !ext_rows.is_empty() || !widgets.is_empty() {
+            rows.push(Row::header(tr!("Extensions")));
+            rows.extend(ext_rows.into_iter().map(|e| e.row));
+            rows.extend(widgets);
+        }
         rows
     }
 
@@ -548,6 +561,7 @@ impl CollectionView {
                     }
                 });
             }
+            Outcome::Activate(id) | Outcome::Changed(id, _) if is_ext_row(&id) => self.run_ext_game_row(&g, &id, cx),
             Outcome::Activate(id) if id.starts_with("ua:") => self.run_user_action(key, &id["ua:".len()..], cx),
             Outcome::Activate(id) => match id.as_ref() {
                 "primary" => self.install_or_play(key, window, cx),

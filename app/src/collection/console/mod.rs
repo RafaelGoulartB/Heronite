@@ -17,6 +17,7 @@ mod art;
 mod backdrop;
 mod controls;
 mod customize;
+mod ext;
 mod filters;
 mod game;
 mod hero;
@@ -186,7 +187,7 @@ impl CollectionView {
         }
         self.debug_console_achievements(cx);
         if debug.as_deref() == Some("menu") {
-            self.open_sidebar();
+            self.open_sidebar(cx);
         }
         if debug.as_deref() == Some("customize") {
             self.open_console_customize();
@@ -614,7 +615,7 @@ impl CollectionView {
             if self.page != Page::Collection && self.pages.hook(self.page).is_some_and(|h| h.pad(pad, window, cx)) {
                 return;
             }
-            self.open_sidebar();
+            self.open_sidebar(cx);
             return;
         }
         if self.page != Page::Collection {
@@ -642,7 +643,7 @@ impl CollectionView {
                 Pad::LB => self.switch_tab(-1),
                 Pad::RB => self.switch_tab(1),
                 Pad::B if self.console.results => self.console.results = false,
-                Pad::B => self.open_sidebar(),
+                Pad::B => self.open_sidebar(cx),
                 _ => {}
             }
         }
@@ -705,8 +706,8 @@ impl CollectionView {
         }
     }
 
-    fn open_sidebar(&mut self) {
-        self.console.sidebar = Some(self.sidebar_current());
+    fn open_sidebar(&mut self, cx: &App) {
+        self.console.sidebar = Some(self.sidebar_current(cx));
     }
 
     pub(super) fn open_game_page(&mut self, key: SharedString) {

@@ -10,6 +10,8 @@ use heronite_data::appearance::CategoryStyle;
 use heronite_data::art::CoverOrigin;
 use heronite_data::console_theme::{Badges, FocusStyle, TileShape, TileTitles};
 use heronite_data::cover_family::CoverFamily;
+use heronite_ext::data_store::ExtCardBadge;
+use heronite_ext::manifest::Tone;
 use heronite_i18n::tr;
 use heronite_images::Variant;
 
@@ -22,6 +24,7 @@ use crate::console::look;
 use crate::console::motion;
 use crate::icons::Icon;
 use crate::theme;
+use crate::ui::hui::{cached_snapshot, ext_icon};
 
 /// How much the focused cover grows (each side, share of its size).
 const LIFT: f32 = 0.045;
@@ -207,6 +210,8 @@ impl CollectionView {
             categories,
             category_style,
             scale: window.scale_factor(),
+            // Like the desktop's card badges: from the published data, drawn with the theme's badges.
+            ext_badges: if theme.tiles.badges == Badges::Off { Vec::new() } else { cached_snapshot().card_badges(key) },
         };
         let store = has_header.then(|| game.as_ref().map_or(String::new(), |g| g.source_label.to_uppercase()));
         let name_under = match theme.tiles.titles {
@@ -286,6 +291,8 @@ struct TileArt {
     category_style: Option<CategoryStyle>,
     /// The window's scale factor.
     scale: f32,
+    /// The badges extensions put on the game (at most three).
+    ext_badges: Vec<ExtCardBadge>,
 }
 
 impl TileArt {
@@ -406,10 +413,45 @@ impl TileArt {
             }))
             .children(overlay)
             .children(stack)
+            .children((!self.ext_badges.is_empty()).then(|| ext_badge_stack(&self.ext_badges, bottom_lift)))
             .when(self.new && !corner_taken, |d| d.child(new_badge(if top_r { inner } else { px(0.) })))
             .when(self.favourite && !corner_taken, |d| d.child(favourite_badge(self.new)))
             .children(copies.filter(|_| moved_copies.is_none()).map(|n| copies_badge(n).absolute().top(u(8.)).right(u(8.))))
     }
+}
+
+/// The colour an extension badge of `tone` is filled with.
+fn ext_tone_fill(tone: Tone) -> Rgba {
+    match tone {
+        Tone::Accent | Tone::Info => theme::accent(),
+        Tone::Success => theme::success(),
+        Tone::Warning => theme::warning(),
+        Tone::Danger => theme::danger(),
+        Tone::Muted => theme::console_btn_a(),
+    }
+}
+
+/// The badges extensions put on a cover, stacked at its bottom-right corner
+/// (`lift` clears the categories drawn there).
+fn ext_badge_stack(badges: &[ExtCardBadge], lift: f32) -> Div {
+    div().absolute().right(u(8.)).bottom(u(8. + lift)).flex().flex_col().items_end().gap(u(4.)).children(badges.iter().map(|b| {
+        let fill = ext_tone_fill(b.tone);
+        let ink: Hsla = kit::on_fill(fill).into();
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(u(4.))
+            .px(u(8.))
+            .py(u(3.))
+            .rounded_full()
+            .bg(Hsla::from(fill))
+            .text_size(u(12.))
+            .font_weight(theme::W_BOLD)
+            .text_color(ink)
+            .children(b.icon.as_deref().map(|name| crate::ui::icon(ext_icon(name), u(13.), ink)))
+            .child(div().max_w(u(110.)).truncate().child(b.text.clone()))
+    }))
 }
 
 impl CollectionView {

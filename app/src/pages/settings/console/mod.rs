@@ -25,8 +25,8 @@ use gpui_kit::*;
 use heronite_i18n::{n_, tr};
 
 use super::{
-    about, advanced, backup, console_mode, launchers, library, logs, metadata, mods, overlay, replay, saves, screenshots, storage, Section,
-    SettingsPage,
+    about, advanced, backup, console_mode, extensions, launchers, library, logs, metadata, mods, overlay, replay, saves, screenshots,
+    storage, Section, SettingsPage,
 };
 use crate::console::kit::{self, u};
 use crate::console::list::{Outcome, Row, RowStyle};
@@ -67,7 +67,16 @@ const GROUPS: [(&str, &[CSec]); 7] = [
     (n_!("Collection"), &[CSec::Rows(Section::Library), CSec::Rows(Section::Metadata)]),
     (n_!("While playing"), &[CSec::Rows(Section::Overlay), CSec::Rows(Section::Screenshots), CSec::Rows(Section::Replay)]),
     (n_!("Data"), &[CSec::Rows(Section::Storage), CSec::Rows(Section::Saves), CSec::Rows(Section::Backups)]),
-    (n_!("System"), &[CSec::Panel(Section::Advanced), CSec::Extras, CSec::Rows(Section::Logs), CSec::Rows(Section::About)]),
+    (
+        n_!("System"),
+        &[
+            CSec::Panel(Section::Advanced),
+            CSec::Extras,
+            CSec::Rows(Section::Extensions),
+            CSec::Rows(Section::Logs),
+            CSec::Rows(Section::About),
+        ],
+    ),
 ];
 
 impl CSec {
@@ -250,6 +259,7 @@ impl SettingsPage {
             CSec::Rows(Section::Screenshots) => screenshots::console_rows(self, cx),
             CSec::Rows(Section::Saves) => saves::console_rows(self, cx),
             CSec::Rows(Section::Backups) => backup::console_rows(self, cx),
+            CSec::Rows(Section::Extensions) => extensions::console_rows(cx),
             _ => Vec::new(),
         }
     }
@@ -257,6 +267,7 @@ impl SettingsPage {
     fn console_apply(&mut self, sec: CSec, outcome: Outcome, window: &mut Window, cx: &mut Context<Self>) {
         match sec {
             CSec::Extras => advanced::console_apply(self, outcome, cx),
+            CSec::Rows(Section::Extensions) => extensions::console_apply(outcome, cx),
             CSec::Rows(Section::Library) => library::console_apply(self, outcome, cx),
             CSec::Rows(Section::Launchers) => launchers::console_apply(self, outcome, cx),
             CSec::Rows(Section::Storage) => storage::console_apply(self, outcome, cx),

@@ -10,6 +10,7 @@
 //! [`pointer`] (the mouse, as presses).
 
 pub mod browser;
+pub mod ext_settings;
 pub mod ext_surface;
 pub mod input;
 pub mod kit;
@@ -17,6 +18,7 @@ pub mod layers;
 pub mod list;
 pub mod look;
 pub mod motion;
+pub mod number;
 pub mod osk;
 pub mod pointer;
 pub mod registry;

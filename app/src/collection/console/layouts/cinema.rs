@@ -505,7 +505,7 @@ impl CollectionView {
                 }
                 if shelf.cut() {
                     let c = shelf.keys.len();
-                    let tile = super::shelves::more_tile(("cinema-more", si), level == lv && cols[lv] == c, shelf.total, sw, sh);
+                    let tile = super::shelves::more_tile(("cinema-more", si), level == lv && cols[lv] == c, shelf, sw, sh);
                     line = line.child(tile.on_pads(super::shelf_click(level, &cols, lv, c)));
                 }
             }

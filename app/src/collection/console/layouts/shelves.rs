@@ -57,8 +57,9 @@ fn text_shade(hero_h: f32) -> Div {
     }])
 }
 
-/// The tile at the end of a cut shelf: "View all" and how many games it has.
-pub(super) fn more_tile(id: impl Into<ElementId>, focused: bool, total: usize, w: f32, h: f32) -> Div {
+/// The tile at the end of a cut shelf: "View all" and how many games it has
+/// ("More" for the surface an extension shelf offers).
+pub(super) fn more_tile(id: impl Into<ElementId>, focused: bool, shelf: &Shelf, w: f32, h: f32) -> Div {
     let radius = u(look::tile_radius());
     let (disc, mark) = if focused {
         (Hsla::from(theme::console_focus()), Hsla::from(theme::console_on_focus()))
@@ -78,8 +79,15 @@ pub(super) fn more_tile(id: impl Into<ElementId>, focused: bool, total: usize, w
         .gap(u(10.))
         .px(u(10.))
         .child(div().size(u(58.)).rounded_full().bg(disc).flex().items_center().justify_center().child(icon(Icon::GridView, u(26.), mark)))
-        .child(div().pt(u(4.)).text_size(u(16.)).font_weight(theme::W_BOLD).text_color(theme::text_primary()).child(tr!("View all")))
-        .child(div().text_size(u(13.)).text_color(theme::text_muted()).child(trn!(total, "{n} game", "{n} games")));
+        .child(
+            div()
+                .pt(u(4.))
+                .text_size(u(16.))
+                .font_weight(theme::W_BOLD)
+                .text_color(theme::text_primary())
+                .child(if shelf.surface.is_some() { tr!("More") } else { tr!("View all") }),
+        )
+        .child(div().text_size(u(13.)).text_color(theme::text_muted()).child(trn!(shelf.total, "{n} game", "{n} games")));
     div().flex_none().relative().w(u(w)).h(u(h)).child(focus_frame(id, focused, w, h, face))
 }
 
@@ -94,7 +102,7 @@ fn shelf_summary(shelf: &Shelf, si: usize, how: HeroMotion) -> AnyElement {
         .max_w(u(760.))
         .child(kit::title(kit::heading_text(&shelf.title), 46.))
         .child(div().text_size(u(16.)).text_color(theme::text_muted()).child(trn!(shelf.total, "{n} game", "{n} games")))
-        .child(kit::body_text(tr!("Press A to see them all.")));
+        .child(kit::body_text(if shelf.surface.is_some() { tr!("Press A to open it.") } else { tr!("Press A to see them all.") }));
     let (dx, dy) = how.slide;
     motion::enter_from(SharedString::from(format!("hero-more-{si}-{}", how.replay)), block, 300, dx, dy, 0.25)
 }
@@ -143,7 +151,7 @@ impl CollectionView {
             }
             if shelf.cut() {
                 let c = shelf.keys.len();
-                let tile = more_tile(("shelf-more", i), i == si && cols[i] == c, shelf.total, tw, th);
+                let tile = more_tile(("shelf-more", i), i == si && cols[i] == c, shelf, tw, th);
                 row = row.child(tile.on_pads(super::shelf_click(si, &cols, i, c)));
             }
             row = row.child(rows[i].driver());

@@ -15,9 +15,12 @@ use heronite_data::hltb::WikiCache;
 use heronite_data::organize::{GameExtras, Organize};
 use heronite_data::smart_groups::SmartGroups;
 use heronite_data::{CollectionGame, Library};
+use heronite_ext::ExtSnapshot;
 
 use super::super::CollectionView;
+use crate::console::ext_surface::{ext_shelf_game_keys, ext_shelf_surface};
 use crate::console::theme_rows;
+use crate::ui::hui::cached_snapshot;
 
 /// One row of covers.
 #[derive(Clone)]
@@ -28,12 +31,16 @@ pub(crate) struct Shelf {
     pub total: usize,
     /// What it shows (`ShelfSpec::kind`, `statuses` already split into `status:<id>`).
     pub kind: SharedString,
+    /// An extension shelf's surface `(extension id, surface)`: its last tile
+    /// opens it.
+    pub surface: Option<(String, String)>,
 }
 
 impl Shelf {
-    /// The theme's limit left games out of it.
+    /// A last tile follows its games: the theme's limit left some out, or
+    /// the extension has a surface for more.
     pub fn cut(&self) -> bool {
-        self.total > self.keys.len()
+        self.total > self.keys.len() || self.surface.is_some()
     }
 }
 
@@ -106,6 +113,8 @@ struct Inputs {
     /// The smart categories' rules (their games follow from them).
     smart: SmartGroups,
     epoch: u64,
+    /// What the extensions published (the lists of their shelves).
+    ext: Arc<ExtSnapshot>,
     day: i64,
     /// "Group copies of a game" (one cover per game, as on the desktop).
     group_copies: bool,
@@ -126,12 +135,13 @@ impl SourceCache {
     /// (the libraries and caches are compared by identity, held so that an
     /// address cannot be reused while it is remembered).
     fn check(&mut self, view: &CollectionView, lib: &Arc<Library>) {
-        let (epoch, day) = (crate::console::look::epoch(), today());
+        let (epoch, day, ext) = (crate::console::look::epoch(), today(), cached_snapshot());
         let same = self.built_from.as_ref().is_some_and(|b| {
             Arc::ptr_eq(&b.lib, lib)
                 && Arc::ptr_eq(&b.extras, &view.game_extras)
                 && Arc::ptr_eq(&b.wiki, &view.wiki)
                 && b.epoch == epoch
+                && Arc::ptr_eq(&b.ext, &ext)
                 && b.day == day
                 && b.categories == view.categories
                 && b.smart == view.smart_groups
@@ -148,6 +158,7 @@ impl SourceCache {
                 categories: view.categories.clone(),
                 smart: view.smart_groups.clone(),
                 epoch,
+                ext,
                 day,
                 group_copies: view.ui.group_copies,
             });
@@ -188,6 +199,8 @@ impl CollectionView {
             "smart" => self.in_smart(value, g),
             "store" => g.source_label == value,
             "platform" => self.organize().platform(g) == value,
+            // The games an extension published for `ext:<id>.<name>`.
+            "ext" => ext_shelf_game_keys(source).contains(&g.key),
             _ => true,
         }
     }
@@ -302,7 +315,7 @@ impl CollectionView {
         let specs: Vec<ShelfSpec> = theme
             .shelves
             .iter()
-            .filter(|s| s.on)
+            .filter(|s| s.on && !self.ext_shelf_hidden(&s.kind))
             .flat_map(|s| {
                 if s.kind == "statuses" {
                     lib.statuses.iter().map(|st| ShelfSpec::new(&format!("status:{}", st.id), true)).collect()
@@ -322,9 +335,17 @@ impl CollectionView {
                     keys,
                     total,
                     kind: spec.kind.clone().into(),
+                    surface: ext_shelf_surface(&spec.kind),
                 })
             })
             .collect()
+    }
+
+    /// `kind` is an extension's shelf the user switched off (Settings → Extensions).
+    fn ext_shelf_hidden(&self, kind: &str) -> bool {
+        let Some((ext_id, shelf_id)) = heronite_data::console_theme::parse_ext_ref(kind) else { return false };
+        let (slot, key) = crate::ui::hui::contribution_slot(crate::ui::hui::Contribution::ConsoleShelf, ext_id, shelf_id);
+        self.ui.ext_slots.get(slot).is_some_and(|p| p.hidden.contains(&key))
     }
 
     fn shelf_games<'a>(&self, lib: &Library, games: &[&'a CollectionGame], kind: &str) -> Vec<&'a CollectionGame> {
@@ -379,6 +400,12 @@ impl CollectionView {
             "genre" => by_last_played(pick(&|g| g.metadata.as_ref().is_some_and(|m| m.genres.iter().any(|x| x == value)))),
             "category" => by_last_played(pick(&|g| self.categories.contains(value, &g.runner, &g.app_name))),
             "smart" => by_last_played(pick(&|g| self.in_smart(value, g))),
+            // In the order the extension published them.
+            "ext" => {
+                let published = ext_shelf_game_keys(kind);
+                let by_key: HashMap<&str, &'a CollectionGame> = games.iter().map(|g| (g.key.as_str(), *g)).collect();
+                self.collapse_copies(lib, published.iter().filter_map(|k| by_key.get(k.as_str()).copied()).collect())
+            }
             _ => Vec::new(),
         }
     }

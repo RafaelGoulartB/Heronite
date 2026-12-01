@@ -5,11 +5,13 @@
 mod activity_tab;
 mod config_collections;
 mod config_tab;
+mod console;
 mod panel;
 mod permissions_tab;
 mod sources;
 mod validate;
 
+pub(in crate::pages::settings) use console::{console_apply, console_rows};
 pub(crate) use panel::{origin_badge_text, risk_pill};
 pub use panel::{ExtensionSettingsPanel, PanelEvent};
 pub(crate) use permissions_tab::render_permission_row;
@@ -24,20 +26,6 @@ use crate::services::extensions::{extensions_service, ExtensionsEvent};
 use crate::theme;
 use crate::ui::controls::{card, nav_pill};
 use crate::ui::fields::meta_text;
-
-/// Extension id requested by another view before opening Settings → Extensions.
-struct PendingExtension(String);
-impl Global for PendingExtension {}
-
-/// Selects `ext_id` the next time Settings → Extensions is shown.
-#[allow(dead_code, reason = "entry point for jumping directly to an extension's settings")]
-pub fn request_extension(ext_id: String, cx: &mut App) {
-    cx.set_global(PendingExtension(ext_id));
-}
-
-fn take_requested_extension(cx: &mut App) -> Option<String> {
-    cx.has_global::<PendingExtension>().then(|| cx.remove_global::<PendingExtension>().0)
-}
 
 #[derive(Default)]
 pub struct State {
@@ -56,9 +44,6 @@ pub(super) fn shown(page: &mut SettingsPage, window: &mut Window, cx: &mut Conte
                 cx.notify();
             }
         }));
-    }
-    if let Some(req) = take_requested_extension(cx) {
-        page.extensions.selected = Some(req);
     }
     sync_selection(page, window, cx);
 }
