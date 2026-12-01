@@ -57,8 +57,8 @@ use wry::{
 };
 
 use super::{
-    code_from_page_text, ea_cookies_json, ea_page, ea_token_in, parse_args, EaPage, Store, CLOSED, EA_COOKIES_URL, EA_DONE, EA_MAX_RETURNS,
-    EA_READ_SCRIPT, EA_TOKEN_URL, EPIC_USER_AGENT,
+    code_from_page_text, ea_cookies_json, ea_page, ea_token_in, ext_cookies_json, ext_window_title, parse_args, CapturedCookie, EaPage,
+    ExtConfig, Store, CLOSED, EA_COOKIES_URL, EA_DONE, EA_MAX_RETURNS, EA_READ_SCRIPT, EA_TOKEN_URL, EPIC_USER_AGENT, EXT_DONE,
 };
 
 /// Exit status when the WebView2 runtime is not installed (the app tells the
@@ -72,6 +72,9 @@ const WM_LOGIN_DONE: u32 = WM_APP + 1;
 /// `--smoke`: how long the window stays open.
 const SMOKE_TIMER: usize = 1;
 const SMOKE_MS: u32 = 15_000;
+/// `--store ext`: periodic check for `--done-cookie` or a matched `--done-prefix`.
+const EXT_POLL_TIMER: usize = 2;
+const EXT_POLL_MS: u32 = 700;
 
 /// The window's client area at 100 % scale; the smallest it can be resized to.
 const SIZE: (i32, i32) = (520, 720);
@@ -93,20 +96,38 @@ const SMOKE_PAGE: &str = "<html><body style='font-family:\"Segoe UI\",sans-serif
 fn user_agent(store: Store) -> Option<&'static str> {
     match store {
         Store::Epic => Some(EPIC_USER_AGENT),
-        Store::Gog | Store::Amazon | Store::Xbox | Store::Ea => None,
+        Store::Gog | Store::Amazon | Store::Xbox | Store::Ea | Store::Ext => None,
     }
+}
+
+fn set_window_title(hwnd: HWND, title: &str) {
+    let title: Vec<u16> = title.encode_utf16().chain([0]).collect();
+    // SAFETY: our window handle; a stale handle simply fails.
+    unsafe { SetWindowTextW(hwnd, title.as_ptr()) };
 }
 
 pub(crate) fn main() -> ! {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let smoke = args.iter().any(|a| a == "--smoke");
-    let (store, start_url) = match parse_args(&args) {
+    let config = match parse_args(&args) {
         Ok(v) => v,
         Err(e) => {
             eprintln!("{e}");
             std::process::exit(FAILED);
         }
     };
+    let store = config.store;
+    let start_url = config.url.clone();
+    let ext = config.ext.clone();
+    let initial_title = config.initial_title();
+
+    if let Some(ref ext) = ext {
+        if let Err(e) = std::fs::create_dir_all(&ext.profile) {
+            eprintln!("could not create profile directory {}: {e}", ext.profile.display());
+            std::process::exit(FAILED);
+        }
+    }
+
     match wry::webview_version() {
         Ok(version) => eprintln!("WebView2 runtime {version}"),
         Err(e) => {
@@ -116,7 +137,7 @@ pub(crate) fn main() -> ! {
     }
     let parent = Parent::watch();
 
-    let hwnd = match create_window(store.title(), SIZE, None) {
+    let hwnd = match create_window(&initial_title, SIZE, None) {
         Ok(hwnd) => hwnd,
         Err(e) => {
             eprintln!("could not create the window: {e}");
@@ -124,7 +145,10 @@ pub(crate) fn main() -> ! {
         }
     };
     MAIN.set(hwnd);
-    let data_dir = data_folder();
+    let data_dir = match ext.as_ref() {
+        Some(ext) => ext.profile.clone(),
+        None => data_folder(),
+    };
     let mut context = WebContext::new(Some(data_dir));
 
     let (tx, rx) = mpsc::channel::<String>();
@@ -142,27 +166,46 @@ pub(crate) fn main() -> ! {
         unsafe { PostMessageW(hwnd_value as HWND, WM_LOGIN_DONE, 0, 0) };
     };
     let view: Rc<RefCell<Option<WebView>>> = Rc::default();
+    let ext_prefix_hit = Rc::new(Cell::new(false));
 
     let done_nav = done.clone();
     let done_popup = done.clone();
+    let ext_nav = ext.clone();
+    let hit_nav = ext_prefix_hit.clone();
+    let ext_popup = ext.clone();
+    let hit_popup = ext_prefix_hit.clone();
     let mut builder = WebViewBuilder::new_with_web_context(&mut context)
         .with_incognito(true)
         // The page that carries the code is not loaded: take the code and stop there.
-        .with_navigation_handler(move |url| match store.code_from_url(&url) {
-            Some(code) => {
-                done_nav(code);
-                false
+        .with_navigation_handler(move |url| {
+            if let Some(ref ext) = ext_nav {
+                set_window_title(hwnd_value as HWND, &ext_window_title(ext.title.as_deref(), &url));
+                if ext.matches_done_prefix(&url) {
+                    hit_nav.set(true);
+                }
+                return true;
             }
-            None => true,
+            match store.code_from_url(&url) {
+                Some(code) => {
+                    done_nav(code);
+                    false
+                }
+                None => true,
+            }
         })
         // "Sign in with Google" and the like may open a popup.
-        .with_new_window_req_handler(move |_, features| open_popup(store, features, done_popup.clone()));
+        .with_new_window_req_handler(move |_, features| {
+            open_popup(store, ext_popup.clone(), hit_popup.clone(), features, done_popup.clone())
+        });
     if let Some(agent) = user_agent(store) {
         builder = builder.with_user_agent(agent);
     }
     builder = if smoke { builder.with_html(SMOKE_PAGE) } else { builder.with_url(&start_url) };
     let page_view = view.clone();
     let ea_returns = Cell::new(0u32);
+    let ext_load = ext.clone();
+    let hit_load = ext_prefix_hit.clone();
+    let done_load = done.clone();
     let built = builder
         .with_on_page_load_handler(move |event, url| {
             if !matches!(event, PageLoadEvent::Finished) {
@@ -173,8 +216,15 @@ pub(crate) fn main() -> ! {
                 let _ = std::io::stdout().flush();
                 return;
             }
+            if let Some(ref ext) = ext_load {
+                set_window_title(hwnd_value as HWND, &ext_window_title(ext.title.as_deref(), &url));
+                if (ext.matches_done_prefix(&url) || hit_load.get()) && ext.done_cookie.is_none() {
+                    done_load(EXT_DONE.to_string());
+                }
+                return;
+            }
             if let Some(code) = store.code_from_url(&url) {
-                done(code);
+                done_load(code);
                 return;
             }
             // EA answers its token as JSON on connect/auth; another page of
@@ -183,7 +233,7 @@ pub(crate) fn main() -> ! {
                 match ea_page(&url) {
                     EaPage::Token => {
                         if let Some(view) = page_view.borrow().as_ref() {
-                            let done = done.clone();
+                            let done = done_load.clone();
                             let _ = view.evaluate_script_with_callback(EA_READ_SCRIPT, move |text| {
                                 if ea_token_in(&text) {
                                     done(EA_DONE.to_string());
@@ -205,7 +255,7 @@ pub(crate) fn main() -> ! {
             // (in a <pre> of its own when Edge's JSON viewer formats it).
             if store == Store::Epic && url.contains("/id/api/redirect") {
                 if let Some(view) = page_view.borrow().as_ref() {
-                    let done = done.clone();
+                    let done = done_load.clone();
                     let _ = view.evaluate_script_with_callback(
                         "(function(){var p=document.querySelector('pre');return p?p.innerText:(document.body?document.body.innerText:'');})()",
                         move |text| {
@@ -235,11 +285,63 @@ pub(crate) fn main() -> ! {
         SetForegroundWindow(hwnd);
         if smoke {
             SetTimer(hwnd, SMOKE_TIMER, SMOKE_MS, None);
+        } else if store == Store::Ext {
+            SetTimer(hwnd, EXT_POLL_TIMER, EXT_POLL_MS, None);
         }
     }
 
-    let mut status = run_loop(parent.as_ref().map(|p| p.0));
+    let poll_view = view.clone();
+    let ext_poll = ext.clone();
+    let hit_poll = ext_prefix_hit.clone();
+    let done_poll = done.clone();
+    let mut status = run_loop(parent.as_ref().map(|p| p.0), || {
+        let Some(ref ext) = ext_poll else { return };
+        if let Some(ref cookie_name) = ext.done_cookie {
+            if let Some(v) = poll_view.borrow().as_ref() {
+                if let Ok(cookies) = v.cookies_for_url(&ext.cookies_url()) {
+                    if cookies.iter().any(|c| c.name() == cookie_name && !c.value().is_empty()) {
+                        done_poll(EXT_DONE.to_string());
+                    }
+                }
+            }
+        } else if hit_poll.get() {
+            done_poll(EXT_DONE.to_string());
+        }
+    });
     let mut code = rx.try_recv().ok();
+    if let Some(ref ext) = ext {
+        if code.is_some() {
+            // SAFETY: our window.
+            unsafe { ShowWindow(hwnd, SW_HIDE) };
+            let cookies = view.borrow().as_ref().map(|v| v.cookies_for_url(&ext.cookies_url()));
+            code = match cookies {
+                Some(Ok(c)) => {
+                    let captured: Vec<CapturedCookie> = c
+                        .iter()
+                        .map(|c| CapturedCookie {
+                            name: c.name().to_string(),
+                            value: c.value().to_string(),
+                            domain: c.domain().map(str::to_string),
+                            path: c.path().map(str::to_string),
+                            secure: c.secure(),
+                            http_only: c.http_only(),
+                        })
+                        .collect();
+                    Some(ext_cookies_json(&captured))
+                }
+                other => {
+                    let why = match other {
+                        Some(Err(e)) => e.to_string(),
+                        None => "no view".into(),
+                        Some(Ok(_)) => unreachable!(),
+                    };
+                    eprintln!("could not read cookies for {} ({why})", ext.cookies_for);
+                    status = 1;
+                    None
+                }
+            };
+        }
+    }
     // EA's token came: what is handed over is the session, the view's
     // cookies. The window goes first: a close meanwhile would end the read.
     if store == Store::Ea && code.is_some() {
@@ -282,7 +384,13 @@ pub(crate) fn main() -> ! {
 /// Opens the popup a page asked for in a window of ours, over the login
 /// window, with a view of the same WebView2 environment and InPrivate
 /// profile (WebView2 needs both). A code it navigates to counts too.
-fn open_popup(store: Store, features: NewWindowFeatures, done: impl Fn(String) + Clone + 'static) -> NewWindowResponse {
+fn open_popup(
+    store: Store,
+    ext: Option<ExtConfig>,
+    ext_prefix_hit: Rc<Cell<bool>>,
+    features: NewWindowFeatures,
+    done: impl Fn(String) + Clone + 'static,
+) -> NewWindowResponse {
     let size = features.size.map(|s| (s.width as i32, s.height as i32)).filter(|&(w, h)| w >= 200 && h >= 200).unwrap_or(POPUP_SIZE);
     let hwnd = match create_window("", size, Some(MAIN.get())) {
         Ok(hwnd) => hwnd,
@@ -295,17 +403,27 @@ fn open_popup(store: Store, features: NewWindowFeatures, done: impl Fn(String) +
     let mut builder = WebViewBuilder::new()
         .with_environment(features.opener.environment)
         .with_incognito(true)
-        .with_navigation_handler(move |url| match store.code_from_url(&url) {
-            Some(code) => {
-                done(code);
-                false
+        .with_navigation_handler(move |url| {
+            if let Some(ref ext) = ext {
+                set_window_title(hwnd_value as HWND, &ext_window_title(ext.title.as_deref(), &url));
+                if ext.matches_done_prefix(&url) {
+                    ext_prefix_hit.set(true);
+                }
+                return true;
             }
-            None => true,
+            match store.code_from_url(&url) {
+                Some(code) => {
+                    done(code);
+                    false
+                }
+                None => true,
+            }
         })
         .with_document_title_changed_handler(move |title| {
-            let title: Vec<u16> = title.encode_utf16().chain([0]).collect();
-            // SAFETY: our popup window (a stale handle only fails).
-            unsafe { SetWindowTextW(hwnd_value as HWND, title.as_ptr()) };
+            if store == Store::Ext {
+                return;
+            }
+            set_window_title(hwnd_value as HWND, &title);
         })
         .with_new_window_req_handler(|_, _| NewWindowResponse::Deny);
     if let Some(agent) = user_agent(store) {
@@ -349,7 +467,7 @@ fn json_in(text: &str) -> Option<String> {
 /// Runs the window's messages until the loop is told to quit (its status:
 /// 0 with a code, [`CLOSED`] when the user closed the window) or the
 /// program that started the helper exits ([`CLOSED`] too).
-fn run_loop(parent: Option<HANDLE>) -> i32 {
+fn run_loop(parent: Option<HANDLE>, mut on_ext_poll: impl FnMut()) -> i32 {
     let handles: Vec<HANDLE> = parent.into_iter().collect();
     loop {
         // SAFETY: the handles stay open while we wait.
@@ -365,6 +483,10 @@ fn run_loop(parent: Option<HANDLE>) -> i32 {
         while unsafe { PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) } != 0 {
             if msg.message == WM_QUIT {
                 return msg.wParam as i32;
+            }
+            if msg.message == WM_TIMER && msg.wParam == EXT_POLL_TIMER {
+                on_ext_poll();
+                continue;
             }
             // SAFETY: a message we just took from the queue.
             unsafe {
