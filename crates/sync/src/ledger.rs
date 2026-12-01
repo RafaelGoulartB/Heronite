@@ -28,6 +28,10 @@ pub struct Ledger {
     /// [`DeviceFile::groups`](crate::format::DeviceFile::groups)).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub groups: BTreeMap<String, Stamped>,
+    /// Extension-wide synced keys (`ext:<id>/<key>`), as last published or
+    /// taken in (see [`DeviceFile::ext`](crate::format::DeviceFile::ext)).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub ext: BTreeMap<String, Stamped>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

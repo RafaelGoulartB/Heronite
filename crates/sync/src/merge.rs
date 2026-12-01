@@ -24,9 +24,9 @@ use heronite_data::models::LocalGameSession;
 
 use serde_json::Value;
 
-use crate::format::{category_of, DeviceFile, DeviceInfo, Field, GameState, Playtime, Stamp, Stamped, CATEGORY_PREFIX, FORMAT};
+use crate::format::{category_of, ext_key_of, DeviceFile, DeviceInfo, Field, GameState, Playtime, Stamp, Stamped, CATEGORY_PREFIX, FORMAT};
 use crate::ledger::{Ledger, LedgerGame};
-use crate::local::{CategoryChange, Changes, FieldChange, GroupChange, LocalGame, LocalLibrary};
+use crate::local::{CategoryChange, Changes, ExtChange, ExtGameFieldChange, FieldChange, GroupChange, LocalGame, LocalLibrary};
 
 /// What a sync did, for Settings → Sync.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -69,6 +69,7 @@ pub fn merge(local: &LocalLibrary, mut ledger: Ledger, remotes: &[DeviceFile], m
     for r in &remotes {
         ledger.clock = ledger.clock.max(r.clock);
         take_newer(&mut ledger.groups, &r.groups);
+        take_newer_ext(&mut ledger.ext, &r.ext);
     }
 
     let mut changes = Changes::default();
@@ -111,6 +112,18 @@ pub fn merge(local: &LocalLibrary, mut ledger: Ledger, remotes: &[DeviceFile], m
                 }
                 continue;
             }
+            if ext_key_of(field_key).is_some() {
+                if g.ext_fields.get(field_key).unwrap_or(&Value::Null) != &stamped.value {
+                    changes.ext_game_fields.push(ExtGameFieldChange {
+                        game_key: key.clone(),
+                        runner: g.runner.clone(),
+                        app_name: g.app_name.clone(),
+                        key: field_key.clone(),
+                        value: stamped.value.clone(),
+                    });
+                }
+                continue;
+            }
             let Some(field) = Field::parse(field_key) else { continue };
             if stamped.value != g.value(field) {
                 changes.fields.push(FieldChange {
@@ -141,7 +154,12 @@ pub fn merge(local: &LocalLibrary, mut ledger: Ledger, remotes: &[DeviceFile], m
             changes.groups.push(GroupChange { id: id.clone(), value: stamped.value.clone() });
         }
     }
-    summary.fields = changes.fields.len() + changes.categories.len();
+    for (key, stamped) in &ledger.ext {
+        if ext_key_of(key).is_some() && local.ext.get(key).unwrap_or(&Value::Null) != &stamped.value {
+            changes.ext.push(ExtChange { key: key.clone(), value: stamped.value.clone() });
+        }
+    }
+    summary.fields = changes.fields.len() + changes.categories.len() + changes.ext_game_fields.len() + changes.ext.len();
     summary.playtime = changes.playtime.len();
     summary.groups = changes.groups.len();
 
@@ -160,6 +178,7 @@ pub fn merge(local: &LocalLibrary, mut ledger: Ledger, remotes: &[DeviceFile], m
     if !publish_edits {
         own.statuses.clear();
         own.groups.clear();
+        own.ext.clear();
         for g in own.games.values_mut() {
             g.fields.clear();
             if let Some(p) = &mut g.playtime {
@@ -174,7 +193,7 @@ pub fn merge(local: &LocalLibrary, mut ledger: Ledger, remotes: &[DeviceFile], m
 /// Gives the fields changed here since the last sync a new stamp (the
 /// weakest of all when this PC does not publish them).
 fn stamp_local_changes(local: &LocalLibrary, ledger: &mut Ledger, me: &DeviceInfo, now: &str, publish_edits: bool) {
-    let Ledger { clock, games, groups } = ledger;
+    let Ledger { clock, games, groups, ext } = ledger;
     let fresh = |clock: &mut u64| {
         *clock += 1;
         Stamp { clock: *clock, at: now.to_owned(), device: me.id.clone() }
@@ -193,6 +212,13 @@ fn stamp_local_changes(local: &LocalLibrary, ledger: &mut Ledger, me: &DeviceInf
             groups.insert(id, Stamped { value, stamp });
         }
     }
+    let ext_keys: BTreeSet<String> = local.ext.keys().chain(ext.keys()).filter(|k| ext_key_of(k).is_some()).cloned().collect();
+    for key in ext_keys {
+        let value = local.ext.get(&key).cloned().unwrap_or(Value::Null);
+        if let Some(stamp) = restamp(ext.get(&key), &value, publish_edits, || fresh(clock), &me.id) {
+            ext.insert(key, Stamped { value, stamp });
+        }
+    }
     for (key, g) in &local.games {
         let lg = games.entry(key.clone()).or_default();
         let names: BTreeSet<String> =
@@ -202,6 +228,14 @@ fn stamp_local_changes(local: &LocalLibrary, ledger: &mut Ledger, me: &DeviceInf
             let key = format!("{CATEGORY_PREFIX}{name}");
             if let Some(stamp) = restamp(lg.fields.get(&key), &value, publish_edits, || fresh(clock), &me.id) {
                 lg.fields.insert(key, Stamped { value, stamp });
+            }
+        }
+        let game_ext_keys: BTreeSet<String> =
+            g.ext_fields.keys().chain(lg.fields.keys()).filter(|k| ext_key_of(k).is_some()).cloned().collect();
+        for ext_key in game_ext_keys {
+            let value = g.ext_fields.get(&ext_key).cloned().unwrap_or(Value::Null);
+            if let Some(stamp) = restamp(lg.fields.get(&ext_key), &value, publish_edits, || fresh(clock), &me.id) {
+                lg.fields.insert(ext_key, Stamped { value, stamp });
             }
         }
         lg.runner.clone_from(&g.runner);
@@ -258,9 +292,20 @@ fn take_newer(mine: &mut BTreeMap<String, Stamped>, theirs: &BTreeMap<String, St
     }
 }
 
+fn take_newer_ext(mine: &mut BTreeMap<String, Stamped>, theirs: &BTreeMap<String, Stamped>) {
+    for (key, t) in theirs {
+        if ext_key_of(key).is_none() {
+            continue;
+        }
+        if mine.get(key).is_none_or(|m| t.stamp > m.stamp) {
+            mine.insert(key.clone(), t.clone());
+        }
+    }
+}
+
 fn take_fields(lg: &mut LedgerGame, rg: &GameState) {
     for (key, theirs) in &rg.fields {
-        if Field::parse(key).is_none() && category_of(key).is_none() {
+        if Field::parse(key).is_none() && category_of(key).is_none() && ext_key_of(key).is_none() {
             continue;
         }
         let newer = lg.fields.get(key).is_none_or(|mine| theirs.stamp > mine.stamp);
@@ -334,6 +379,7 @@ fn own_file(local: &LocalLibrary, ledger: &Ledger, playtimes: &BTreeMap<String, 
         games,
         statuses: local.custom_statuses.clone(),
         groups: ledger.groups.clone(),
+        ext: ledger.ext.clone(),
     }
 }
 

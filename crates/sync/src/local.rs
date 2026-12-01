@@ -32,6 +32,8 @@ pub struct LocalGame {
     pub sessions: Vec<LocalGameSession>,
     /// The custom categories it is in.
     pub categories: BTreeSet<String>,
+    /// Per-game extension synced fields (`ext:<id>/<key>`).
+    pub ext_fields: BTreeMap<String, Value>,
 }
 
 impl LocalGame {
@@ -57,6 +59,8 @@ pub struct LocalLibrary {
     pub custom_statuses: Vec<CompletionStatus>,
     /// Smart groups by id, as they sync ([`shared_group`]).
     pub groups: BTreeMap<String, Value>,
+    /// Extension-wide synced keys (`ext:<id>/<key>`).
+    pub ext: BTreeMap<String, Value>,
 }
 
 /// A smart group as the PCs share it: as stored, without `pinned` (each PC
@@ -109,13 +113,14 @@ pub fn read(paths: &DataPaths) -> Result<LocalLibrary> {
                 },
                 sessions: g.sessions.as_ref().map(|s| s.as_ref().clone()).unwrap_or_default(),
                 categories: cats.of_game(&g.runner, &g.app_name).into_iter().map(str::to_owned).collect(),
+                ext_fields: BTreeMap::new(),
             },
         );
     }
     let builtin: HashSet<String> = status::default_statuses().into_iter().map(|s| s.id).collect();
     let custom_statuses = lib.statuses.iter().filter(|s| !builtin.contains(&s.id)).cloned().collect();
     let groups = SmartGroups::load(paths).groups.iter().map(|g| (g.id.clone(), shared_group(g))).collect();
-    Ok(LocalLibrary { games, custom_statuses, groups })
+    Ok(LocalLibrary { games, custom_statuses, groups, ext: BTreeMap::new() })
 }
 
 /// One field of one game to change here.
@@ -148,6 +153,23 @@ pub struct GroupChange {
     pub value: Value,
 }
 
+/// One per-game extension field (`ext:<id>/<key>`) to store or delete (`null`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExtGameFieldChange {
+    pub game_key: String,
+    pub runner: String,
+    pub app_name: String,
+    pub key: String,
+    pub value: Value,
+}
+
+/// One extension-wide synced key (`ext:<id>/<key>`) to store or delete (`null`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExtChange {
+    pub key: String,
+    pub value: Value,
+}
+
 /// What the other PCs bring to this one.
 #[derive(Debug, Clone, Default)]
 pub struct Changes {
@@ -160,6 +182,8 @@ pub struct Changes {
     pub statuses: Vec<CompletionStatus>,
     pub categories: Vec<CategoryChange>,
     pub groups: Vec<GroupChange>,
+    pub ext_game_fields: Vec<ExtGameFieldChange>,
+    pub ext: Vec<ExtChange>,
 }
 
 impl Changes {
@@ -170,6 +194,8 @@ impl Changes {
             && self.statuses.is_empty()
             && self.categories.is_empty()
             && self.groups.is_empty()
+            && self.ext_game_fields.is_empty()
+            && self.ext.is_empty()
     }
 }
 

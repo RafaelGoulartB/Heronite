@@ -77,6 +77,21 @@ impl Pc {
                 self.local.groups.insert(c.id.clone(), c.value.clone());
             }
         }
+        for c in &out.changes.ext_game_fields {
+            let g = self.local.games.get_mut(&c.game_key).unwrap();
+            if c.value.is_null() {
+                g.ext_fields.remove(&c.key);
+            } else {
+                g.ext_fields.insert(c.key.clone(), c.value.clone());
+            }
+        }
+        for c in &out.changes.ext {
+            if c.value.is_null() {
+                self.local.ext.remove(&c.key);
+            } else {
+                self.local.ext.insert(c.key.clone(), c.value.clone());
+            }
+        }
         for g in self.local.games.values_mut() {
             if let Some(new) = out.changes.sessions.get(&g.app_name) {
                 g.sessions.extend(new.iter().cloned());
@@ -456,4 +471,62 @@ fn a_newer_conditions_key_survives_a_round_trip_through_an_older_pc() {
     windows.sync(&[&linux], "2026-11-01T12:00:00.000Z");
     linux.sync(&[&windows], "2026-11-01T13:00:00.000Z");
     assert_eq!(linux.local.groups["g1"], newer);
+}
+
+#[test]
+fn ext_game_fields_merge_lww_without_bumping_format() {
+    let (mut linux, mut windows) = dual_boot();
+    linux.game(ELDEN).ext_fields.insert("ext:aniki/tier".into(), json!("S"));
+    linux.sync(&[], "2026-11-01T10:00:00.000Z");
+    assert_eq!(linux.own.as_ref().unwrap().format, FORMAT);
+    assert_eq!(linux.own.as_ref().unwrap().games[ELDEN].fields["ext:aniki/tier"].value, json!("S"));
+
+    let s = windows.sync(&[&linux], "2026-11-01T11:00:00.000Z");
+    assert!(s.changed());
+    assert_eq!(windows.local.games[ELDEN].ext_fields["ext:aniki/tier"], json!("S"));
+
+    // Windows updates the key later -> LWW wins on Linux.
+    windows.game(ELDEN).ext_fields.insert("ext:aniki/tier".into(), json!("S+"));
+    windows.sync(&[&linux], "2026-11-02T10:00:00.000Z");
+    linux.sync(&[&windows], "2026-11-02T11:00:00.000Z");
+    assert_eq!(linux.local.games[ELDEN].ext_fields["ext:aniki/tier"], json!("S+"));
+
+    // Linux deletes the key -> stays deleted on both PCs.
+    linux.game(ELDEN).ext_fields.remove("ext:aniki/tier");
+    linux.sync(&[&windows], "2026-11-03T10:00:00.000Z");
+    windows.sync(&[&linux], "2026-11-03T11:00:00.000Z");
+    assert!(!windows.local.games[ELDEN].ext_fields.contains_key("ext:aniki/tier"));
+    assert_eq!(linux.own.as_ref().unwrap().games[ELDEN].fields["ext:aniki/tier"].value, Value::Null);
+}
+
+#[test]
+fn device_file_ext_merges_lww_across_pcs() {
+    let (mut linux, mut windows) = dual_boot();
+    linux.local.ext.insert("ext:aniki/profile".into(), json!({"sort": "rating"}));
+    linux.sync(&[], "2026-11-01T10:00:00.000Z");
+    assert_eq!(linux.own.as_ref().unwrap().format, 1);
+
+    let s = windows.sync(&[&linux], "2026-11-01T11:00:00.000Z");
+    assert!(s.changed());
+    assert_eq!(windows.local.ext["ext:aniki/profile"], json!({"sort": "rating"}));
+
+    // Windows updates it -> wins on Linux via LWW.
+    windows.local.ext.insert("ext:aniki/profile".into(), json!({"sort": "recent"}));
+    windows.sync(&[&linux], "2026-11-02T10:00:00.000Z");
+    linux.sync(&[&windows], "2026-11-02T11:00:00.000Z");
+    assert_eq!(linux.local.ext["ext:aniki/profile"], json!({"sort": "recent"}));
+
+    // Deletion propagates and is not undone by the other PC.
+    linux.local.ext.remove("ext:aniki/profile");
+    linux.sync(&[&windows], "2026-11-03T10:00:00.000Z");
+    windows.sync(&[&linux], "2026-11-03T11:00:00.000Z");
+    linux.sync(&[&windows], "2026-11-03T12:00:00.000Z");
+    assert!(windows.local.ext.is_empty());
+    assert!(linux.local.ext.is_empty());
+
+    // A play-only PC does not publish ext keys.
+    windows.play_only = true;
+    windows.local.ext.insert("ext:aniki/local_only".into(), json!(true));
+    windows.sync(&[&linux], "2026-11-04T10:00:00.000Z");
+    assert!(windows.own.as_ref().unwrap().ext.is_empty());
 }

@@ -42,6 +42,10 @@ pub struct DeviceFile {
     /// PC that still has it. Older versions skip the key.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub groups: BTreeMap<String, Stamped>,
+    /// Extension-wide synced keys (`ext:<id>/<key>`), each as last written
+    /// wins (`null` for one deleted). Older versions skip the key.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub ext: BTreeMap<String, Stamped>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -82,6 +86,21 @@ pub const CATEGORY_PREFIX: &str = "category:";
 /// The category a field key stands for.
 pub fn category_of(key: &str) -> Option<&str> {
     key.strip_prefix(CATEGORY_PREFIX).filter(|n| !n.is_empty())
+}
+
+/// Prefix of an extension's synced field key (`ext:<id>/<key>`), both
+/// per-game (in [`GameState::fields`]) and extension-wide (in
+/// [`DeviceFile::ext`]). Older versions skip these keys.
+pub const EXT_PREFIX: &str = "ext:";
+
+/// `(ext_id, key)` of an extension synced key (`ext:<id>/<key>`).
+pub fn ext_key_of(key: &str) -> Option<(&str, &str)> {
+    let rest = key.strip_prefix(EXT_PREFIX)?;
+    let (ext, sub) = rest.split_once('/')?;
+    if ext.is_empty() || sub.is_empty() {
+        return None;
+    }
+    Some((ext, sub))
 }
 
 /// The fields that sync, each kept as last written wins.
@@ -207,5 +226,40 @@ mod tests {
         file.format = FORMAT + 1;
         assert!(DeviceFile::parse(&file.to_bytes()).is_none());
         assert!(DeviceFile::parse(b"{\"format\":1,\"dev").is_none());
+    }
+
+    #[test]
+    fn device_file_ext_is_backward_compatible_and_round_trips() {
+        // Older v1 file without `ext` parses cleanly with an empty map and
+        // omits `ext` when serialized back.
+        let legacy = br#"{"format":1,"device":{"id":"pc1","name":"PC","os":"linux"},"writtenAt":"2026-11-01T00:00:00Z"}"#;
+        let parsed = DeviceFile::parse(legacy).unwrap();
+        assert_eq!(parsed.format, FORMAT);
+        assert!(parsed.ext.is_empty());
+        let serialized: Value = serde_json::from_slice(&parsed.to_bytes()).unwrap();
+        assert!(serialized.get("ext").is_none());
+
+        // File with `ext` and per-game `ext:<id>/<key>` fields round-trips under FORMAT = 1.
+        let mut with_ext = parsed;
+        let s = stamp(3, "2026-11-02T10:00:00Z", "pc1");
+        with_ext.ext.insert("ext:aniki/theme_preset".into(), Stamped { value: serde_json::json!("neon"), stamp: s.clone() });
+        with_ext.games.insert(
+            "sideload_steam_1".into(),
+            GameState {
+                runner: "sideload".into(),
+                app_name: "steam_1".into(),
+                title: "Game".into(),
+                fields: BTreeMap::from([("ext:aniki/rank".into(), Stamped { value: serde_json::json!(1), stamp: s })]),
+                ..Default::default()
+            },
+        );
+        let back = DeviceFile::parse(&with_ext.to_bytes()).unwrap();
+        assert_eq!(back.format, 1);
+        assert_eq!(back.ext["ext:aniki/theme_preset"].value, serde_json::json!("neon"));
+        assert_eq!(back.games["sideload_steam_1"].fields["ext:aniki/rank"].value, serde_json::json!(1));
+        assert_eq!(ext_key_of("ext:aniki/rank"), Some(("aniki", "rank")));
+        assert_eq!(ext_key_of("ext:aniki"), None);
+        assert_eq!(ext_key_of("ext:/rank"), None);
+        assert_eq!(ext_key_of("ext:aniki/"), None);
     }
 }
