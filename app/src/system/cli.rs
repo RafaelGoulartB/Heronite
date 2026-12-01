@@ -39,7 +39,10 @@
 //! `--safe-mode` starts without the desktop theme; `--theme-dev <dir>` draws
 //! the theme folder `dir` and again each time it changes. `heronite-rs theme
 //! new|check|pack ...` makes, checks or packs a theme and exits
-//! ([`run_theme_command`]).
+//! ([`run_theme_command`]). `--ext-dev <dir>` (repeatable) runs the
+//! unpacked extension in `dir`; `heronite-rs ext new|check|pack|list ...`
+//! makes, checks and packs an extension, or builds a list of them on this
+//! computer ([`run_ext_command`]).
 
 use std::path::{Path, PathBuf};
 
@@ -135,6 +138,9 @@ pub struct Cli {
     /// `--theme-dev <dir>`: draw the theme folder `dir`, again each time it
     /// changes.
     pub theme_dev: Option<PathBuf>,
+    /// `--ext-dev <dir>` (repeatable): run the unpacked general extension in
+    /// `dir`, read again when it asks to be reloaded.
+    pub ext_dev: Vec<PathBuf>,
     pub help: bool,
     /// Problems worth telling the user (unusable `--launch`).
     pub errors: Vec<String>,
@@ -165,6 +171,14 @@ Usage:
                                       check a theme folder or package (--strict: warnings fail too)
   heronite-rs theme pack <dir> [<out.heronite-theme>]
                                       check a theme folder and pack it to share
+  --ext-dev <dir>                     run the unpacked extension in <dir> (repeat for more)
+  heronite-rs ext new <dir> [--id <id>] [--name <name>]
+                                      write a starter extension into <dir>
+  heronite-rs ext check <dir>         read an extension folder as an install does, and list what it asks for
+  heronite-rs ext pack <dir> [<out-dir>]
+                                      pack it to <out-dir>/<id>-<version>.heronite-ext (the same bytes each time)
+  heronite-rs ext list <out-dir> <ext-dir>... [--name <list name>]
+                                      build a list of extensions on this computer to add in Settings
   -h, --help                          this text
 ";
 
@@ -188,6 +202,7 @@ pub fn without_handoff<I: IntoIterator<Item = std::ffi::OsString>>(args: I) -> V
 }
 
 const THEME_DEV_USAGE: &str = "--theme-dev needs a theme folder: --theme-dev <dir>";
+const EXT_DEV_USAGE: &str = "--ext-dev needs an extension folder: --ext-dev <dir>";
 
 /// The subcommand of [`run_theme_command`].
 pub const THEME_COMMAND: &str = "theme";
@@ -414,6 +429,115 @@ pub fn run_theme_command(args: &[String]) -> i32 {
     }
 }
 
+/// The subcommand of [`run_ext_command`].
+pub const EXT_COMMAND: &str = "ext";
+
+/// Whether the command line is `ext ...` ([`run_ext_command`]).
+pub fn wants_ext_command(args: &[String]) -> bool {
+    args.first().is_some_and(|a| a == EXT_COMMAND)
+}
+
+const EXT_USAGE: &str = "\
+usage: heronite-rs ext new <dir> [--id <id>] [--name <name>]
+       heronite-rs ext check <dir>
+       heronite-rs ext pack <dir> [<out-dir>]
+       heronite-rs ext list <out-dir> <ext-dir>... [--name <list name>]
+";
+
+/// `heronite-rs ext <new|check|pack|list> ...` (`args` without `ext`): an
+/// extension author's tools ([`heronite_ext::devtools`]). Prints what it did
+/// or why it could not, and gives the exit code.
+pub fn run_ext_command(args: &[String]) -> i32 {
+    use heronite_ext::devtools;
+    let fail = |e: &dyn std::fmt::Display| {
+        eprintln!("heronite-rs ext: {e}");
+        1
+    };
+    let sub = args.first().map(String::as_str);
+    let rest = args.get(1..).unwrap_or_default();
+    match sub {
+        Some("new") => {
+            let [dir] = positional(rest, &["--id", "--name"])[..] else {
+                eprint!("{EXT_USAGE}");
+                return 2;
+            };
+            let dir = Path::new(dir);
+            let folder = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let id = flag_value(rest, "--id").unwrap_or_else(|| id_from(&folder));
+            let name = flag_value(rest, "--name").unwrap_or_else(|| name_from(&id));
+            match devtools::new_extension(dir, &id, &name) {
+                Ok(_) => {
+                    println!("wrote the extension \"{name}\" ({id}) into {}", dir.display());
+                    println!("check it: heronite-rs ext check {}", dir.display());
+                    println!("run it:   heronite-rs --ext-dev {}", dir.display());
+                    0
+                }
+                Err(e) => fail(&e),
+            }
+        }
+        Some("check") => {
+            let [dir] = positional(rest, &[])[..] else {
+                eprint!("{EXT_USAGE}");
+                return 2;
+            };
+            let report = devtools::check(Path::new(dir));
+            print!("{}", report.render());
+            i32::from(!report.ok())
+        }
+        Some("pack") => {
+            let (dir, out) = match positional(rest, &[])[..] {
+                [dir] => (dir, PathBuf::from(".")),
+                [dir, out] => (dir, PathBuf::from(out)),
+                _ => {
+                    eprint!("{EXT_USAGE}");
+                    return 2;
+                }
+            };
+            let report = devtools::check(Path::new(dir));
+            if !report.ok() {
+                print!("{}", report.render());
+                return 1;
+            }
+            match devtools::pack(Path::new(dir), &out) {
+                Ok(file) => {
+                    let sha = std::fs::read(&file).map(|b| heronite_package::id::sha256_hex(&b)).unwrap_or_default();
+                    println!("packed {} (sha256 {sha})", file.display());
+                    0
+                }
+                Err(e) => fail(&e),
+            }
+        }
+        Some("list") => {
+            let pos = positional(rest, &["--name"]);
+            let [out, dirs @ ..] = &pos[..] else {
+                eprint!("{EXT_USAGE}");
+                return 2;
+            };
+            if dirs.is_empty() {
+                eprint!("{EXT_USAGE}");
+                return 2;
+            }
+            let name = flag_value(rest, "--name").unwrap_or_else(|| "My extensions".to_owned());
+            let dirs: Vec<PathBuf> = dirs.iter().map(PathBuf::from).collect();
+            match devtools::write_local_list(Path::new(out), &dirs, &name) {
+                Ok(index) => {
+                    println!("wrote the list \"{name}\" with {} extension(s): {}", dirs.len(), index.display());
+                    println!("add it: menu > Extensions > Lists... > Add an extension list, then paste");
+                    println!("        {}", index.display());
+                    println!("or start Heronite with it as its own list:");
+                    println!("        HERONITE_GENERAL_EXTENSIONS_INDEX={} heronite-rs", index.display());
+                    0
+                }
+                Err(e) => fail(&e),
+            }
+        }
+        _ => {
+            eprint!("{EXT_USAGE}");
+            2
+        }
+    }
+}
+
 const OPEN_CLIENT_USAGE: &str = "--open-client needs a store client: battlenet, ea, ubisoft or rockstar";
 
 fn is_runner(s: &str) -> bool {
@@ -558,6 +682,17 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Cli {
                 "" => cli.errors.push(THEME_DEV_USAGE.into()),
                 dir => cli.theme_dev = Some(PathBuf::from(dir)),
             },
+            "--ext-dev" => match args.get(i + 1).filter(|s| !s.starts_with("--")) {
+                Some(dir) => {
+                    cli.ext_dev.push(PathBuf::from(dir));
+                    i += 1;
+                }
+                None => cli.errors.push(EXT_DEV_USAGE.into()),
+            },
+            _ if a.starts_with("--ext-dev=") => match &a["--ext-dev=".len()..] {
+                "" => cli.errors.push(EXT_DEV_USAGE.into()),
+                dir => cli.ext_dev.push(PathBuf::from(dir)),
+            },
             "-h" | "--help" => cli.help = true,
             "--launch" => {
                 let first = args.get(i + 1).filter(|s| !s.starts_with("--"));
@@ -694,6 +829,42 @@ mod tests {
         assert_eq!(p(&["--theme-dev"]).errors.len(), 1);
         assert_eq!(p(&["--theme-dev", "--console"]).errors.len(), 1);
         assert!(!p(&[]).safe_mode);
+    }
+
+    #[test]
+    fn extension_folders_for_development() {
+        let c = p(&["--ext-dev", "/work/a", "--safe-mode", "--ext-dev=b/c"]);
+        assert_eq!(c.ext_dev, [PathBuf::from("/work/a"), PathBuf::from("b/c")]);
+        assert!(c.safe_mode && c.errors.is_empty());
+        assert!(p(&[]).ext_dev.is_empty());
+        assert_eq!(p(&["--ext-dev"]).errors.len(), 1);
+        assert_eq!(p(&["--ext-dev", "--console"]).errors.len(), 1);
+        assert_eq!(p(&["--ext-dev="]).errors.len(), 1);
+        assert!(HELP.contains("--ext-dev <dir>") && HELP.contains("ext list <out-dir>"));
+    }
+
+    #[test]
+    fn the_ext_subcommand_makes_checks_packs_and_lists() {
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(wants_ext_command(&args(&["ext", "check", "x"])));
+        assert!(!wants_ext_command(&args(&["theme", "check", "x"])));
+        let dir = tempfile::tempdir().unwrap();
+        let ext = dir.path().join("Demo Ext");
+        let path = |p: &Path| p.display().to_string();
+        assert_eq!(run_ext_command(&args(&["new", &path(&ext)])), 0);
+        assert!(ext.join("extension.toml").is_file());
+        assert_eq!(run_ext_command(&args(&["new", &path(&ext)])), 1, "not over what is there");
+        assert_eq!(run_ext_command(&args(&["check", &path(&ext)])), 0);
+        let dist = dir.path().join("dist");
+        assert_eq!(run_ext_command(&args(&["pack", &path(&ext), &path(&dist)])), 0);
+        assert!(dist.join("demo-ext-0.1.0.heronite-ext").is_file());
+        let list = dir.path().join("list");
+        assert_eq!(run_ext_command(&args(&["list", &path(&list), &path(&ext), "--name", "Mine"])), 0);
+        assert!(list.join("index.json").is_file());
+        assert_eq!(run_ext_command(&args(&["list", &path(&list)])), 2, "a list needs a folder");
+        assert_eq!(run_ext_command(&args(&["check"])), 2);
+        assert_eq!(run_ext_command(&args(&["nope"])), 2);
+        assert_eq!(run_ext_command(&args(&["check", &path(&dir.path().join("missing"))])), 1);
     }
 
     #[test]

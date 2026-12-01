@@ -42,6 +42,14 @@ fn main() {
             std::process::exit(system::cli::run_theme_command(&args[1..]));
         }
     }
+    // `ext new|check|pack|list ...`: an extension author's tools, headless.
+    {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        if system::cli::wants_ext_command(&args) {
+            heronite_platform::process::attach_parent_console();
+            std::process::exit(system::cli::run_ext_command(&args[1..]));
+        }
+    }
     let started = Instant::now();
     tune_allocator();
     // A restore asked for before a restart: copied before anything reads the
