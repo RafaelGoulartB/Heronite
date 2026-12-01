@@ -138,6 +138,11 @@ impl CollectionView {
                     Some(Menu::View)
                 }
                 "nav" => Some(Menu::Nav),
+                // The ☰ menu with its Add-ons flyout open.
+                "nav-addons" => {
+                    self.nav_addons = 1;
+                    Some(Menu::Nav)
+                }
                 "downloads" => Some(Menu::Downloads),
                 "update" => Some(Menu::Update),
                 "steam" => Some(Menu::Steam),

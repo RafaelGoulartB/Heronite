@@ -180,6 +180,16 @@ fn update_meta(cx: &App) -> Option<String> {
 
 /// One row of the ☰ menu: icon in a small rounded square, title, and on
 /// the right a one-line meta (accent when `live`) or a key hint.
+/// The parts of the Add-ons row and its flyout the pointer can be on.
+const NAV_ADDONS_ROW: u8 = 1;
+const NAV_ADDONS_FLYOUT: u8 = 2;
+/// Neither, for the moment before the flyout closes.
+const NAV_ADDONS_LEAVING: u8 = 4;
+/// The ☰ menu's own hover part for the flyout (beside its button and panel).
+const NAV_ADDONS_MENU_PART: u8 = 4;
+/// How long the flyout waits after the pointer left it and its row.
+const NAV_ADDONS_CLOSE_DELAY: std::time::Duration = std::time::Duration::from_millis(250);
+
 fn nav_row(id: SharedString, ic: Icon, title: &str, trailing: Trailing, active: bool) -> Stateful<Div> {
     let trailing = match trailing {
         Trailing::None => None,
@@ -517,19 +527,9 @@ impl CollectionView {
                         nav_row("nav-console".into(), Icon::Tv, tr!("Console mode"), Trailing::None, false)
                             .on_click(cx.listener(|this, _, window, cx| this.set_console(true, window, cx))),
                     )
-                    .child(nav_row("nav-themes".into(), Icon::Palette, tr!("Themes"), themes_trailing, false).on_click(cx.listener(
-                        |this, _, window, cx| {
-                            this.open_menu = None;
-                            this.open_themes(crate::services::themes::ThemesRequest::Manage, window, cx);
-                        },
-                    )))
-                    .child(nav_row("nav-extensions".into(), Icon::Extension, tr!("Extensions"), extensions_trailing, false).on_click(
-                        cx.listener(|this, _, window, cx| {
-                            this.open_menu = None;
-                            this.open_extensions_manager(crate::dialogs::extensions_manager::ExtensionsModalTab::Installed, window, cx);
-                        }),
-                    ))
-                    .children(sidebar_rows)
+                    // Add-ons: one row with everything that extends the app in its flyout.
+                    .child(menu_separator())
+                    .child(this.nav_addons_row(themes_trailing, extensions_trailing, sidebar_rows, cx))
                     .child(menu_separator())
                     .child(
                         nav_row(
@@ -551,6 +551,113 @@ impl CollectionView {
             },
             cx,
         )
+    }
+
+    /// "Add-ons", with its flyout: the extensions, desktop themes, console
+    /// themes and metadata sources, then what the extensions add to the
+    /// menu. It opens when the pointer is on the row and stays while it is
+    /// on the row or the flyout (which keeps the ☰ menu open too).
+    fn nav_addons_row(
+        &self,
+        themes_trailing: Trailing,
+        extensions_trailing: Trailing,
+        ext_rows: Vec<AnyElement>,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let open = self.nav_addons != 0;
+        let active = match &extensions_trailing {
+            Trailing::Meta(text, live) => Trailing::MetaWith(
+                text.clone(),
+                icon(Icon::ChevronRight, px(16.), if *live { theme::accent() } else { theme::text_muted() }).into_any_element(),
+            ),
+            _ => Trailing::MetaWith(String::new(), icon(Icon::ChevronRight, px(16.), theme::text_muted()).into_any_element()),
+        };
+        let row = nav_row("nav-addons".into(), Icon::Extension, tr!("Add-ons"), active, open)
+            .on_hover(cx.listener(|this, h: &bool, _, cx| this.nav_addons_hover(NAV_ADDONS_ROW, *h, cx)))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.nav_addons |= NAV_ADDONS_ROW;
+                cx.notify();
+            }));
+        let mut wrap = div().relative().child(row);
+        if !open {
+            return wrap;
+        }
+        let mut fly = glass::glass_panel(theme::R_POPOVER)
+            .id("nav-addons-flyout")
+            .w(px(280.))
+            .p(px(6.))
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .on_hover(cx.listener(|this, h: &bool, _, cx| {
+                this.nav_addons_hover(NAV_ADDONS_FLYOUT, *h, cx);
+                // The ☰ menu stays open while the pointer is here.
+                this.menu_hover(Menu::Nav, NAV_ADDONS_MENU_PART, *h, cx);
+            }))
+            .child(nav_row("nav-extensions".into(), Icon::Extension, tr!("Extensions"), extensions_trailing, false).on_click(cx.listener(
+                |this, _, window, cx| {
+                    this.close_nav_menu(cx);
+                    this.open_extensions_manager(crate::dialogs::extensions_manager::ExtensionsModalTab::Installed, window, cx);
+                },
+            )))
+            .child(nav_row("nav-themes".into(), Icon::Palette, tr!("Themes"), themes_trailing, false).on_click(cx.listener(
+                |this, _, window, cx| {
+                    this.close_nav_menu(cx);
+                    this.open_themes(crate::services::themes::ThemesRequest::Manage, window, cx);
+                },
+            )))
+            .child(nav_row("nav-console-themes".into(), Icon::Tv, tr!("Console themes"), Trailing::None, false).on_click(cx.listener(
+                |this, _, window, cx| {
+                    this.close_nav_menu(cx);
+                    this.open_settings_section(crate::pages::settings::Section::ConsoleMode, window, cx);
+                },
+            )))
+            .child(nav_row("nav-metadata-sources".into(), Icon::TravelExplore, tr!("Metadata sources"), Trailing::None, false).on_click(
+                cx.listener(|this, _, window, cx| {
+                    this.close_nav_menu(cx);
+                    this.open_sources(crate::dialogs::extensions::SourcesRequest::Gallery { pick: None }, window, cx);
+                }),
+            ));
+        if !ext_rows.is_empty() {
+            fly = fly.child(menu_separator()).children(ext_rows);
+        }
+        wrap = wrap.child(super::context_menu::place_flyout(div().absolute().top(px(-6.)).occlude().child(fly), false));
+        wrap
+    }
+
+    /// The pointer entered or left part `part` of the Add-ons row and flyout:
+    /// the flyout opens at once and closes a moment after it left both.
+    fn nav_addons_hover(&mut self, part: u8, hovered: bool, cx: &mut Context<Self>) {
+        if hovered {
+            self.nav_addons = (self.nav_addons & !NAV_ADDONS_LEAVING) | part;
+            self.nav_addons_close = None;
+            cx.notify();
+            return;
+        }
+        self.nav_addons &= !part;
+        if self.nav_addons != 0 {
+            return;
+        }
+        // Back on for a moment, so moving from the row to the flyout keeps it.
+        self.nav_addons = NAV_ADDONS_LEAVING;
+        self.nav_addons_close = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(NAV_ADDONS_CLOSE_DELAY).await;
+            this.update(cx, |this, cx| {
+                if this.nav_addons == NAV_ADDONS_LEAVING {
+                    this.nav_addons = 0;
+                    cx.notify();
+                }
+            })
+            .ok();
+        }));
+    }
+
+    /// Closes the ☰ menu and its flyout (a row of it was picked).
+    fn close_nav_menu(&mut self, cx: &mut Context<Self>) {
+        self.open_menu = None;
+        self.nav_addons = 0;
+        self.nav_addons_close = None;
+        cx.notify();
     }
 
     /// The Collection row's refresh: shown while the pointer is on the row,

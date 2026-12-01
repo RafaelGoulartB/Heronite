@@ -99,6 +99,8 @@ impl CollectionView {
         if self.open_menu != Some(menu) {
             self.open_menu = Some(menu);
             self.menu_parts = PART_BUTTON;
+            self.nav_addons = 0;
+            self.nav_addons_close = None;
             // A menu closed under the pointer saw no hover end.
             self.pages.collection_hovered = false;
         }

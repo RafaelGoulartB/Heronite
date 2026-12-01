@@ -197,6 +197,10 @@ pub struct CollectionView {
     search: String,
     search_input: Entity<InputState>,
     open_menu: Option<Menu>,
+    /// The ☰ menu's "Add-ons" flyout: what the pointer is on (its row, its
+    /// flyout) and the close waiting for it to leave both (`nav.rs`).
+    nav_addons: u8,
+    nav_addons_close: Option<Task<()>>,
     /// Pending hover-intent open of a header menu.
     menu_open: Option<Task<()>>,
     menu_close: Option<Task<()>>,
@@ -467,6 +471,8 @@ impl CollectionView {
             search: String::new(),
             search_input,
             open_menu: None,
+            nav_addons: 0,
+            nav_addons_close: None,
             toolbar: toolbar::State::default(),
             menu_open: None,
             menu_close: None,
