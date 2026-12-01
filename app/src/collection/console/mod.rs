@@ -553,6 +553,10 @@ impl CollectionView {
     /// Routes one press.
     pub(super) fn console_pad(&mut self, pad: Pad, window: &mut Window, cx: &mut Context<Self>) {
         cx.notify();
+        // An extension's overlay (an intro) takes every press.
+        if !matches!(pad, Pad::ScrollUp | Pad::ScrollDown) && self.dismiss_ext_overlay(cx) {
+            return;
+        }
         // The launch screen takes every press (B puts it away).
         if self.launch_screen_pad(pad, cx) {
             return;

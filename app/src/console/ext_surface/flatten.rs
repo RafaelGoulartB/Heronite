@@ -179,6 +179,8 @@ pub(super) fn flatten(surface: &HuiSurface, error: Option<&str>, fallback_title:
             step.map_or((empty, empty), |s| (&s.body[..], &s.footer[..]))
         }
         HuiSurface::Page { body, .. } | HuiSurface::Sheet { body, .. } | HuiSurface::Widget { body } => (body, empty),
+        // Drawn full-screen by the Collection (`HuiSurfaceView`), never as rows.
+        HuiSurface::Overlay { body, .. } => (body, empty),
     };
 
     nodes(&mut out, body);
@@ -272,6 +274,8 @@ fn node_row(out: &mut Out, node: &HuiNode) {
         }
         HuiNode::Text { id, text, .. } => out.rows.extend(markdown_rows(id, text)),
         HuiNode::Rich { id, markdown } => out.rows.extend(markdown_rows(id, markdown)),
+        // A video plays only in an overlay (drawn full-screen, not as rows).
+        HuiNode::Video { .. } => {}
         HuiNode::Image { id, src, alt, .. } => {
             let label = alt.clone().filter(|a| !a.is_empty()).unwrap_or_else(|| tr!("Picture").to_owned());
             match pic(out.cx, src) {

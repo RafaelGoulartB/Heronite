@@ -29,6 +29,7 @@
 // The extensions dialog, Settings → Extensions and the HUI renderers use most of this.
 #![allow(dead_code, reason = "the API of the extensions dialog, Settings → Extensions and the HUI renderers")]
 
+mod boot;
 mod data;
 mod dev;
 mod events;
@@ -63,7 +64,7 @@ use heronite_package::revocation::RevokedEntry;
 use serde_json::Value;
 
 pub use data::{epoch, theme_data};
-pub use dev::set_dev_folders;
+pub use dev::{dev_folders, set_dev_folders};
 pub use events::{achievements_unlocked, selection_changed};
 pub use interaction::Reply;
 pub use launch::before_launch;
@@ -153,6 +154,10 @@ pub enum ExtAppAction {
     Stop(String),
     /// An extension changed the library: read it again.
     ReloadLibrary,
+    /// The boot moment asked for ([`ExtensionsService::request_boot_moment`])
+    /// will show nothing: its extension did not load, or its surface
+    /// answered no frame. The window may show the app.
+    BootMomentEnded,
     /// `ext_id` opens its HUI surface `surface` (`ui.openSurface`). The
     /// service handles it, so it is never announced to the views.
     OpenSurfaceFor {
@@ -259,6 +264,10 @@ pub struct ExtensionsService {
     pending_uris: Vec<heronite_ext::ExtEvent>,
     /// The watchers of the `--ext-dev` folders.
     dev_watches: Vec<dev::DevWatch>,
+    /// The boot moment waiting for the installed extensions to load.
+    boot_request: Option<boot::BootRequest>,
+    /// The surface opened for the boot moment.
+    boot_surface: Option<ActiveSurfaceId>,
     /// The first library load came while the installed extensions were still
     /// being read: `library.loaded` goes out once they are.
     library_pending: bool,
@@ -400,6 +409,8 @@ impl ExtensionsService {
             seen_epoch: Cell::new(0),
             pending_uris: Vec::new(),
             dev_watches: Vec::new(),
+            boot_request: None,
+            boot_surface: None,
             library_pending: false,
             startup_sent: false,
             background: false,
@@ -455,6 +466,9 @@ impl ExtensionsService {
                 s.revoked = Arc::new(revoked);
                 s.installed = installed;
                 s.loading = false;
+                if let Some(req) = s.boot_request.take() {
+                    s.open_boot_moment(req, cx);
+                }
                 s.installed_changed(cx);
                 s.apply_revocations(cx);
                 for ev in std::mem::take(&mut s.pending_uris) {

@@ -59,6 +59,9 @@ pub struct RenderState<'a> {
     pub cb: Option<HuiCallbacks>,
     /// The pictures of the frame that are ready (see `pictures::collect`).
     pub pictures: &'a FramePictures,
+    /// The players of the frame's `video` nodes, by node id (the view that
+    /// hosts the surface keeps them; none: a placeholder).
+    pub videos: &'a HashMap<String, AnyView>,
 }
 
 /// Renders `nodes` inside a vertical flex column with semantic `gap`.
@@ -190,6 +193,7 @@ pub fn render_node(node: &HuiNode, st: &RenderState<'_>) -> AnyElement {
         }
         HuiNode::Rich { id, markdown } => render_rich(id, markdown, st),
         HuiNode::Image { id, src, alt, size } => render_image(id, src, alt.as_deref(), *size, st),
+        HuiNode::Video { id, size, .. } => render_video(id, *size, st),
         HuiNode::Icon { name, tone, size, .. } => {
             let (fg, _, _) = tone_colors(*tone);
             icon(ext_icon(name), size_icon_px(*size), fg).into_any_element()
@@ -580,4 +584,24 @@ fn render_image(id: &str, src: &str, alt: Option<&str>, size: Size, st: &RenderS
             )
             .into_any_element(),
     }
+}
+
+/// A `video` node in a 16:9 box of `size` (a full-window one is the
+/// overlay's, see `dialog.rs`): its player, else black while it starts.
+fn render_video(id: &str, size: Size, st: &RenderState<'_>) -> AnyElement {
+    let w = match size {
+        Size::Sm => 320.,
+        Size::Md => 560.,
+        Size::Lg => 840.,
+    };
+    div()
+        .id(SharedString::from(format!("hui-video-{id}")))
+        .w(px(w))
+        .max_w_full()
+        .h(px(w * 9. / 16.))
+        .rounded(px(theme::r_item()))
+        .overflow_hidden()
+        .bg(gpui_kit::black())
+        .children(st.videos.get(id).cloned())
+        .into_any_element()
 }

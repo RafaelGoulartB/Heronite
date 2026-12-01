@@ -288,7 +288,16 @@ pub fn render_widget_nodes(ext_name: &str, nodes: &[HuiNode]) -> AnyElement {
     let tabs = std::collections::HashMap::new();
     let open_selects = std::collections::HashSet::new();
     let pictures = pictures::FramePictures::default();
-    let st = render::RenderState { inputs: &inputs, tabs: &tabs, open_selects: &open_selects, busy: false, cb: None, pictures: &pictures };
+    let videos = std::collections::HashMap::new();
+    let st = render::RenderState {
+        inputs: &inputs,
+        tabs: &tabs,
+        open_selects: &open_selects,
+        busy: false,
+        cb: None,
+        pictures: &pictures,
+        videos: &videos,
+    };
     let body = render::render_nodes(nodes, heronite_ext::hui::Gap::Normal, &st);
     div()
         .flex()

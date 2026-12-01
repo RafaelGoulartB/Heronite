@@ -301,18 +301,24 @@ impl ExtensionsService {
                         manager.invoke(&ext_id, SURFACE_HANDLER, payload, opts)
                     }
                     .map_err(|e| e.to_string())?;
-                    hui::parse_hui_frame(&ext_id, &surface_id, value).map_err(|e| e.to_string())
+                    hui::parse_hui_update(&ext_id, &surface_id, value).map_err(|e| e.to_string())
                 })
                 .await;
             this.update(cx, |svc, cx| {
                 let Some(s) = svc.surfaces.get_mut(&id) else { return };
                 s.busy = false;
                 let effects = match frame {
-                    Ok(frame) => {
-                        s.state = frame.state;
-                        s.surface = Some(frame.surface);
+                    // An answer with no surface keeps the one on screen (only
+                    // its effects, and its state when it gives one).
+                    Ok(update) => {
+                        if let Some(state) = update.state {
+                            s.state = state;
+                        }
+                        if let Some(surface) = update.surface {
+                            s.surface = Some(surface);
+                        }
                         s.error = None;
-                        frame.effects
+                        update.effects
                     }
                     Err(e) => {
                         log::info!("extension {}: surface {}: {e}", s.ext_id, s.surface_id);
@@ -329,6 +335,9 @@ impl ExtensionsService {
                 } else if first {
                     // Nothing to show: the surface never opened.
                     svc.surfaces.remove(&id);
+                    if svc.boot_surface == Some(id) {
+                        cx.emit(ExtensionsEvent::Action(ExtAppAction::BootMomentEnded));
+                    }
                 }
                 svc.apply_effects(id, &ext_id, effects, cx);
                 // What waited for this turn goes on, in order.

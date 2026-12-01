@@ -5,6 +5,7 @@ mod actions;
 mod add_game;
 mod age_rows;
 mod backdrop;
+mod boot;
 mod card;
 pub(crate) mod category_badges;
 mod category_kinds;
@@ -166,6 +167,11 @@ pub struct CollectionView {
     /// The grid policy an extension with `ui.layout` proposed last
     /// (`ext_glue.rs`); the user's and the theme's choices come first.
     ext_grid: crate::services::extensions::GridProposal,
+    /// The window is black for an extension's boot moment (`boot.rs`).
+    boot_cover: Option<boot::BootCover>,
+    /// An extension's `overlay` surface over everything (`boot.rs`).
+    ext_overlay: Option<Entity<crate::ui::hui::HuiSurfaceView>>,
+    ext_overlay_sub: Option<Subscription>,
     ui_save: Option<Task<()>>,
     /// Custom categories (`games.customCategories`), loaded with the library.
     categories: heronite_data::categories::Categories,
@@ -445,6 +451,9 @@ impl CollectionView {
             ui,
             ui_focus_dirty: false,
             ext_grid: Default::default(),
+            boot_cover: None,
+            ext_overlay: None,
+            ext_overlay_sub: None,
             ui_save: None,
             categories: Default::default(),
             smart_groups: Default::default(),
@@ -549,6 +558,8 @@ impl CollectionView {
         this.init_metadata(window, cx);
         this.init_themes(window, cx);
         this.init_extensions(window, cx);
+        // Before the first frame: a boot moment covers the window from it.
+        this.start_boot_moment(cx);
         this.init_mods(window, cx);
         this.spawn_disk_watch(cx);
         this.spawn_debug_browse(cx);
@@ -683,6 +694,11 @@ impl CollectionView {
     }
 
     fn on_key_down(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // An extension's overlay (an intro) takes every key.
+        if self.dismiss_ext_overlay(cx) {
+            cx.stop_propagation();
+            return;
+        }
         if ev.keystroke.key != "escape" {
             if let Some(dialog) = self.dialog.clone() {
                 if crate::dialogs::handle_key(&dialog, ev, window, cx) {
@@ -729,9 +745,13 @@ impl CollectionView {
 
 impl Render for CollectionView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.boot_cover_active() {
+            return self.render_boot_cover(cx);
+        }
         self.schedule_ui_save(cx);
         self.ensure_hltb_for_focus(cx);
-        self.render_desktop(window, cx)
+        let main = self.render_desktop(window, cx);
+        self.with_ext_overlay(main)
     }
 }
 

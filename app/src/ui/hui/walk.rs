@@ -34,7 +34,9 @@ pub fn each_surface_node(surface: &HuiSurface, f: &mut dyn FnMut(&HuiNode)) {
                 each_node(&step.footer, f);
             }
         }
-        HuiSurface::Page { body, .. } | HuiSurface::Sheet { body, .. } | HuiSurface::Widget { body } => each_node(body, f),
+        HuiSurface::Page { body, .. } | HuiSurface::Sheet { body, .. } | HuiSurface::Widget { body } | HuiSurface::Overlay { body, .. } => {
+            each_node(body, f)
+        }
     }
 }
 

@@ -1,0 +1,146 @@
+//! The extensions' full-window layer: an `overlay` surface drawn over
+//! everything ([`CollectionView::show_ext_overlay`]), and the boot moment.
+//!
+//! At the first window of a run, the moments due at boot are looked for
+//! before anything is drawn (`heronite_ext::moments::boot_moments`: a few
+//! small files). When one is, the window draws black from its very first
+//! frame ([`CollectionView::boot_cover_active`]) and the extension's surface
+//! is asked for; its overlay is the first thing seen, and the app shows when
+//! it closes (its video ended, or the user pressed a key, clicked or pressed
+//! a controller button). An extension that does not load, answers nothing,
+//! or takes longer than [`FIRST_FRAME_WAIT`] never holds the app back.
+//! Without such an extension nothing here runs and the app opens as before.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use gpui_kit::*;
+use heronite_ext::manifest::MomentMode;
+
+use super::CollectionView;
+use crate::dialogs::DialogEvent;
+use crate::services::extensions::{self, ActiveSurfaceId};
+use crate::ui::hui::HuiSurfaceView;
+
+/// The longest the window stays black waiting for the boot moment's frame.
+const FIRST_FRAME_WAIT: Duration = Duration::from_millis(3500);
+
+/// Whether this run looked for its boot moment already (a window reopened
+/// from the tray does not play it again).
+static LOOKED: AtomicBool = AtomicBool::new(false);
+
+/// The black window of a boot moment, until its overlay closes.
+pub(super) struct BootCover {
+    /// Its overlay showed (from then on, only its closing ends the cover).
+    pub(super) shown: bool,
+}
+
+impl CollectionView {
+    /// Looks for a boot moment (once a run) and, when one is due, covers the
+    /// window and asks for its surface.
+    pub(super) fn start_boot_moment(&mut self, cx: &mut Context<Self>) {
+        if LOOKED.swap(true, Ordering::SeqCst) || crate::env::flag("HERONITE_DISABLE_EXTENSIONS") {
+            return;
+        }
+        let console = crate::console::active();
+        let mode = if console { MomentMode::Console } else { MomentMode::Desktop };
+        let root = heronite_data::DataPaths::detect().root;
+        let due = heronite_ext::moments::boot_moments(&root, &extensions::dev_folders(), mode);
+        let Some(moment) = due.into_iter().next() else { return };
+        log::info!("boot moment of extension {}: surface {}", moment.ext_id, moment.surface);
+        self.boot_cover = Some(BootCover { shown: false });
+        let svc = extensions::extensions_service(cx);
+        svc.update(cx, |s, cx| s.request_boot_moment(&moment.ext_id, &moment.surface, console, cx));
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(FIRST_FRAME_WAIT).await;
+            this.update(cx, |this, cx| {
+                if this.boot_cover.as_ref().is_some_and(|b| !b.shown) {
+                    log::info!("boot moment: no frame in time, the app shows");
+                    this.end_boot_cover(cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// The window is black for a boot moment (nothing of the app is drawn).
+    pub(super) fn boot_cover_active(&self) -> bool {
+        self.boot_cover.is_some()
+    }
+
+    pub(super) fn end_boot_cover(&mut self, cx: &mut Context<Self>) {
+        if self.boot_cover.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// Shows the `overlay` surface `surface_id` over everything (one at a time).
+    pub(super) fn show_ext_overlay(&mut self, surface_id: ActiveSurfaceId, cx: &mut Context<Self>) {
+        let view = cx.new(|cx| HuiSurfaceView::new_overlay(surface_id, cx));
+        self.ext_overlay_sub = Some(cx.subscribe(&view, move |this, _, ev: &DialogEvent, cx| {
+            if matches!(ev, DialogEvent::Close | DialogEvent::ChangedAndClose) {
+                this.close_ext_overlay(surface_id, cx);
+            }
+        }));
+        if let Some(old) = self.ext_overlay.replace(view) {
+            old.update(cx, |v, cx| {
+                v.dismiss(cx);
+            });
+        }
+        if let Some(b) = self.boot_cover.as_mut() {
+            b.shown = true;
+        }
+        cx.notify();
+    }
+
+    /// The overlay `surface_id` closed: the app shows again. `false` when
+    /// it is not the one shown.
+    pub(super) fn close_ext_overlay(&mut self, surface_id: ActiveSurfaceId, cx: &mut Context<Self>) -> bool {
+        if !self.ext_overlay.as_ref().is_some_and(|v| v.read(cx).surface_id() == surface_id) {
+            return false;
+        }
+        self.ext_overlay = None;
+        self.ext_overlay_sub = None;
+        self.end_boot_cover(cx);
+        cx.notify();
+        true
+    }
+
+    /// A key, click or controller button while an overlay shows: it is
+    /// dismissed when it may be. `true` when an overlay took the press.
+    pub(super) fn dismiss_ext_overlay(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(view) = self.ext_overlay.clone() else { return self.boot_cover_active() };
+        view.update(cx, |v, cx| {
+            v.dismiss(cx);
+        });
+        true
+    }
+
+    /// `main` with the overlay over it, when one shows.
+    pub(super) fn with_ext_overlay(&self, main: AnyElement) -> AnyElement {
+        match self.ext_overlay.clone() {
+            Some(overlay) => div()
+                .relative()
+                .size_full()
+                .child(main)
+                .child(deferred(div().absolute().inset_0().child(overlay)).with_priority(2000))
+                .into_any_element(),
+            None => main,
+        }
+    }
+
+    /// The window while a boot moment is due: black, with its overlay once
+    /// it has a frame. Keys reach the Collection (they dismiss the overlay).
+    pub(super) fn render_boot_cover(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .id("collection")
+            .track_focus(&self.focus_handle)
+            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| this.on_key_down(ev, window, cx)))
+            .relative()
+            .size_full()
+            .bg(gpui_kit::black())
+            .children(self.ext_overlay.clone().map(|o| div().absolute().inset_0().child(o)))
+            .into_any_element()
+    }
+}

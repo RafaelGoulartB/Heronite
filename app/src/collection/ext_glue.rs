@@ -82,6 +82,7 @@ impl CollectionView {
                 }
             }
             ExtAppAction::ReloadLibrary => self.reload(cx),
+            ExtAppAction::BootMomentEnded => self.end_boot_cover(cx),
             ExtAppAction::OpenSurface(surface_id) => self.open_ext_surface(surface_id, window, cx),
             ExtAppAction::CloseSurface(surface_id) => self.close_ext_surface(surface_id, cx),
             ExtAppAction::RequestWebLogin { ext_id, spec } => self.start_ext_web_login(ext_id, spec, cx),
@@ -115,6 +116,19 @@ impl CollectionView {
     }
 
     fn open_ext_surface(&mut self, surface_id: ActiveSurfaceId, window: &mut Window, cx: &mut Context<Self>) {
+        // An overlay covers the whole window, above dialogs, in both modes.
+        let is_overlay = extensions::extensions_started(cx)
+            .and_then(|svc| {
+                svc.read(cx)
+                    .surface(surface_id)
+                    .and_then(|s| s.surface.as_ref())
+                    .map(|t| matches!(t, heronite_ext::hui::HuiSurface::Overlay { .. }))
+            })
+            .unwrap_or(false);
+        if is_overlay {
+            self.show_ext_overlay(surface_id, cx);
+            return;
+        }
         // Inline `HuiSurface::Widget` surfaces render inside Focus / Drawer panels,
         // never hijacking the modal dialog slot.
         let is_inline_widget = extensions::extensions_started(cx)
@@ -139,6 +153,9 @@ impl CollectionView {
     }
 
     fn close_ext_surface(&mut self, surface_id: ActiveSurfaceId, cx: &mut Context<Self>) {
+        if self.close_ext_overlay(surface_id, cx) {
+            return;
+        }
         let matches_open = self.dialog.as_ref().is_some_and(|view| {
             view.clone().downcast::<HuiSurfaceView>().ok().is_some_and(|v| v.read(cx).surface_id() == surface_id)
                 || view.clone().downcast::<ExtSurfaceView>().ok().is_some_and(|v| v.read(cx).surface_id() == surface_id)

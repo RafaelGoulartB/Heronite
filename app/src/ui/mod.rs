@@ -14,6 +14,7 @@ pub mod lsfg;
 pub mod ludusavi;
 pub mod release_notes;
 mod scrollbar;
+pub mod video;
 mod window_area;
 pub mod window_controls;
 

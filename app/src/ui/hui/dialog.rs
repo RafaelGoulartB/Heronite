@@ -11,7 +11,7 @@ use std::time::Duration;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_ext::hui::{DialogWidth, Gap, HuiNode, HuiSurface, Tone, WizardStep};
+use heronite_ext::hui::{DialogWidth, Gap, HuiNode, HuiSurface, Tone, VideoFit, WizardStep};
 use heronite_i18n::tr;
 use serde_json::{json, Value};
 
@@ -27,6 +27,7 @@ use crate::theme;
 use crate::ui::controls::{action_button, button_sm, close_button, dialog_title, ButtonKind};
 use crate::ui::dialog::{dialog_scrolled, drawer, DialogProps, DrawerProps};
 use crate::ui::icon;
+use crate::ui::video::{VideoEvent, VideoOptions, VideoPlayer};
 
 /// Debounce delay before `TextInput` / `Search` changes dispatch `onSurface`.
 const INPUT_DEBOUNCE: Duration = Duration::from_millis(250);
@@ -73,6 +74,13 @@ pub struct HuiSurfaceView {
     /// The click in flight (a second identical one waits for the answer).
     last_click: Option<Value>,
     mode: Mode,
+    /// The players of the frame's `video` nodes: node id → (its `src`, player).
+    videos: HashMap<String, (String, Entity<VideoPlayer>)>,
+    video_subs: HashMap<String, Subscription>,
+    /// `video` nodes whose source could not be found, already told.
+    dead_videos: HashSet<String>,
+    /// The overlay was dismissed (its close is on its way).
+    dismissed: bool,
 }
 
 /// Where the view is drawn.
@@ -84,6 +92,8 @@ enum Mode {
     Inline,
     /// The body of a navigable page (`Page::Ext`).
     Page,
+    /// An `overlay` over the whole window (the Collection's top layer).
+    Overlay,
 }
 
 impl EventEmitter<DialogEvent> for HuiSurfaceView {}
@@ -102,6 +112,11 @@ impl HuiSurfaceView {
     /// A `Page` surface as the body of a navigable page.
     pub fn new_page(surface_id: ActiveSurfaceId, cx: &mut Context<Self>) -> Self {
         Self::build(surface_id, Mode::Page, cx)
+    }
+
+    /// An `Overlay` surface drawn over the whole window by the Collection.
+    pub fn new_overlay(surface_id: ActiveSurfaceId, cx: &mut Context<Self>) -> Self {
+        Self::build(surface_id, Mode::Overlay, cx)
     }
 
     /// The fields and tabs follow the frame when the view draws (it has the
@@ -144,6 +159,10 @@ impl HuiSurfaceView {
             tabs_seen: HashMap::new(),
             last_click: None,
             mode,
+            videos: HashMap::new(),
+            video_subs: HashMap::new(),
+            dead_videos: HashSet::new(),
+            dismissed: false,
         };
         drain_pending_effects(surface_id, &svc, cx);
         this
@@ -167,8 +186,135 @@ impl HuiSurfaceView {
         if let Some(tree) = surface {
             self.sync_tabs(&tree);
             self.ensure_retained_inputs(&tree, idle, window, cx);
+            self.sync_videos(&tree, window, cx);
             self.last_good = Some(tree);
         }
+    }
+
+    /// One player per `video` node of the frame, started when it first
+    /// appears (or its `src` changes) and stopped when it leaves. A source
+    /// that cannot be found, a video that ends or cannot play sends the
+    /// node's `onEnd`.
+    fn sync_videos(&mut self, surface: &HuiSurface, window: &mut Window, cx: &mut Context<Self>) {
+        struct Wanted {
+            id: String,
+            src: String,
+            size: heronite_ext::hui::Size,
+            looped: bool,
+            muted: bool,
+            volume: f32,
+            fill: bool,
+            on_end: Option<String>,
+        }
+        let mut wanted = Vec::new();
+        each_surface_node(surface, &mut |node| {
+            if let HuiNode::Video { id, src, size, autoplay: true, looped, muted, volume, fit, on_end } = node {
+                wanted.push(Wanted {
+                    id: id.clone(),
+                    src: src.clone(),
+                    size: *size,
+                    looped: *looped,
+                    muted: *muted,
+                    volume: *volume,
+                    fill: *fit == VideoFit::Cover,
+                    on_end: on_end.clone(),
+                });
+            }
+        });
+        let live: HashSet<String> = wanted.iter().map(|w| w.id.clone()).collect();
+        self.videos.retain(|id, (_, player)| {
+            let keep = live.contains(id);
+            if !keep {
+                player.update(cx, |p, _| p.stop());
+            }
+            keep
+        });
+        self.video_subs.retain(|id, _| live.contains(id));
+        self.dead_videos.retain(|id| live.contains(id));
+        let scale = window.scale_factor();
+        let viewport = window.viewport_size();
+        for w in wanted {
+            if self.videos.get(&w.id).is_some_and(|(src, _)| *src == w.src) || self.dead_videos.contains(&w.id) {
+                continue;
+            }
+            let path = self.svc.read(cx).manager().and_then(|m| m.media_path(&self.ext_id, &w.src));
+            let Some(path) = path else {
+                log::info!("extension {}: video {}: {} cannot be found", self.ext_id, w.id, w.src);
+                self.dead_videos.insert(w.id.clone());
+                self.video_ended(w.on_end.clone(), Some("not found"), cx);
+                continue;
+            };
+            let (width, height) = if self.mode == Mode::Overlay {
+                (f32::from(viewport.width) * scale, f32::from(viewport.height) * scale)
+            } else {
+                let box_w = match w.size {
+                    heronite_ext::hui::Size::Sm => 320.,
+                    heronite_ext::hui::Size::Md => 560.,
+                    heronite_ext::hui::Size::Lg => 840.,
+                } * scale;
+                (box_w, box_w * 9. / 16.)
+            };
+            let opts = VideoOptions {
+                path,
+                width: width.max(2.) as u32,
+                height: height.max(2.) as u32,
+                sound: !w.muted,
+                volume: w.volume,
+                looped: w.looped,
+                fill: w.fill,
+            };
+            let player = cx.new(|cx| VideoPlayer::new(opts, cx));
+            let on_end = w.on_end.clone();
+            let sub = cx.subscribe(&player, move |this, _, ev: &VideoEvent, cx| {
+                let error = match ev {
+                    VideoEvent::Ended => None,
+                    VideoEvent::Failed(_) => Some("cannot play"),
+                };
+                this.video_ended(on_end.clone(), error, cx);
+            });
+            self.video_subs.insert(w.id.clone(), sub);
+            self.videos.insert(w.id, (w.src, player));
+        }
+    }
+
+    /// Sends a `video` node's `onEnd` (after this draw: never from inside it).
+    fn video_ended(&mut self, on_end: Option<String>, error: Option<&'static str>, cx: &mut Context<Self>) {
+        let Some(action) = on_end else { return };
+        cx.spawn(async move |this, cx| {
+            this.update(cx, |this, cx| {
+                let mut msg = json!({ "action": action });
+                if let Some(e) = error {
+                    msg["error"] = json!(e);
+                }
+                this.dispatch(msg, cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// The user pressed a key, clicked or pressed a controller button over an
+    /// overlay: a dismissible one sends its `onDismiss` and closes at once
+    /// (its videos stop). `false` when it is not dismissible.
+    pub fn dismiss(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(HuiSurface::Overlay { dismissible, on_dismiss, .. }) = self.last_good.clone() else { return false };
+        if !dismissible {
+            return false;
+        }
+        if std::mem::replace(&mut self.dismissed, true) {
+            return true;
+        }
+        for (_, player) in self.videos.values() {
+            player.update(cx, |p, _| p.stop());
+        }
+        if let Some(action) = on_dismiss {
+            let id = self.surface_id;
+            self.svc.update(cx, |s, cx| {
+                let _ = s.send_surface_msg(id, json!({ "action": action }), cx);
+            });
+        }
+        self.close(cx);
+        true
     }
 
     /// A `Tabs` whose `active` the script changed leaves the tab the user
@@ -524,6 +670,46 @@ fn check_step_node(node: &HuiNode, ok: &mut bool) {
     }
 }
 
+impl HuiSurfaceView {
+    /// An `overlay`: black over the whole window, its videos filling it and
+    /// the rest of its nodes centred above them. A click dismisses it (keys
+    /// and controller buttons reach it through the Collection).
+    fn render_overlay(
+        &self,
+        body: &[HuiNode],
+        videos: &HashMap<String, AnyView>,
+        st: &RenderState<'_>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let (layers, rest): (Vec<&HuiNode>, Vec<&HuiNode>) = body.iter().partition(|n| matches!(n, HuiNode::Video { .. }));
+        let layers = layers.into_iter().filter_map(|n| match n {
+            HuiNode::Video { id, .. } => videos.get(id).cloned().map(|v| div().absolute().inset_0().child(v)),
+            _ => None,
+        });
+        let rest: Vec<HuiNode> = rest.into_iter().cloned().collect();
+        div()
+            .id(SharedString::from(format!("hui-overlay-{}", self.surface_id.0)))
+            .relative()
+            .size_full()
+            .bg(gpui_kit::black())
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.dismiss(cx);
+                }),
+            )
+            .children(layers)
+            .when(!rest.is_empty(), |d| {
+                d.child(div().absolute().inset_0().flex().items_center().justify_center().p(px(32.)).child(render_nodes(
+                    &rest,
+                    Gap::Normal,
+                    st,
+                )))
+            })
+            .into_any_element()
+    }
+}
+
 impl Render for HuiSurfaceView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_from_service(window, cx);
@@ -538,6 +724,8 @@ impl Render for HuiSurfaceView {
             return div().into_any_element();
         };
         let frame_pictures = pictures::collect(&self.ext_id, |f| each_surface_node(&surface, f), window, cx);
+        let video_views: HashMap<String, AnyView> = self.videos.iter().map(|(id, (_, p))| (id.clone(), p.clone().into())).collect();
+
         let st = RenderState {
             inputs: &self.inputs,
             tabs: &self.tabs,
@@ -545,7 +733,11 @@ impl Render for HuiSurfaceView {
             busy,
             cb: Some(self.callbacks(cx)),
             pictures: &frame_pictures,
+            videos: &video_views,
         };
+        if let HuiSurface::Overlay { body, .. } = &surface {
+            return self.render_overlay(body, &video_views, &st, cx);
+        }
         let badge_row = div()
             .flex()
             .items_center()
@@ -580,6 +772,8 @@ impl Render for HuiSurfaceView {
         };
 
         match &surface {
+            // Drawn above (`render_overlay`).
+            HuiSurface::Overlay { .. } => div().into_any_element(),
             HuiSurface::Dialog { title, width, body, footer } => {
                 let px_w = match width {
                     DialogWidth::Narrow => 520.,

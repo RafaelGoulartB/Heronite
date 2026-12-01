@@ -28,6 +28,10 @@ pub fn set_dev_folders(dirs: Vec<PathBuf>) {
 }
 
 /// The `--ext-dev` folders.
+pub fn dev_folders() -> Vec<PathBuf> {
+    folders()
+}
+
 pub(super) fn folders() -> Vec<PathBuf> {
     FOLDERS.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
