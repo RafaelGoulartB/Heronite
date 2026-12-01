@@ -19,6 +19,8 @@
 pub mod presets;
 pub mod store;
 
+use std::collections::BTreeMap;
+
 use anyhow::Result;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -38,6 +40,27 @@ pub const DIM_MAX: u8 = 90;
 /// Console sounds' volume, percent.
 pub const SOUND_VOLUME: (u8, u8) = (10, 100);
 pub const BLUR_MAX: u8 = 40;
+
+/// Whether `s` is a valid extension identifier segment (`[a-z0-9_-]`,
+/// starting with a lowercase letter or digit, 1..=64 bytes).
+fn is_valid_ext_ident(s: &str) -> bool {
+    (1..=64).contains(&s.len())
+        && (s.as_bytes()[0].is_ascii_lowercase() || s.as_bytes()[0].is_ascii_digit())
+        && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+}
+
+/// Parses an extension slot/source/token reference of the form
+/// `"ext:<ext-id>.<name>"` into `(<ext-id>, <name>)`.
+pub fn parse_ext_ref(s: &str) -> Option<(&str, &str)> {
+    let rest = s.strip_prefix("ext:")?;
+    let (ext_id, name) = rest.split_once('.')?;
+    (is_valid_ext_ident(ext_id) && is_valid_ext_ident(name)).then_some((ext_id, name))
+}
+
+/// Whether `s` is a safe `"ext:<ext-id>.<name>"` reference.
+pub fn is_valid_ext_ref(s: &str) -> bool {
+    parse_ext_ref(s).is_some()
+}
 
 /// The named focus colours (`interface.accent`); anything else is `#rrggbb`.
 pub const ACCENT_NAMES: [&str; 7] = ["white", "game", "ice", "green", "amber", "pink", "violet"];
@@ -307,7 +330,7 @@ pub struct TabSpec {
     pub layout: Layout,
     /// Which games: `all`, `installed`, `not-installed`, `favourites`, `pc`,
     /// `emulated`, `status:<id>`, `category:<name>`, `store:<label>`,
-    /// `platform:<name>`. Unknown values show every game.
+    /// `platform:<name>`, or `ext:<ext-id>.<name>`. Unknown values show every game.
     pub source: String,
 }
 
@@ -330,7 +353,8 @@ pub struct ShelfSpec {
     /// `recent`, `favourites`, `installed`, `added`, `backlog-short`,
     /// `random`, `forgotten`, `statuses` (one shelf per status of the
     /// library), `status:<id>`, `store:<label>`,
-    /// `platform:<name>`, `genre:<name>`, `category:<name>`.
+    /// `platform:<name>`, `genre:<name>`, `category:<name>`, or
+    /// `ext:<ext-id>.<name>`.
     pub kind: String,
     pub on: bool,
     /// Shown instead of the kind's own name when not empty.
@@ -569,7 +593,7 @@ impl ControllerPrefs {
 pub struct MenuItemSpec {
     /// `collection`, `downloads`, `wine-manager`, `stores`, `emulators`,
     /// `statistics`, `separator`, `add-game`, `customize`, `settings`,
-    /// `desktop`, `power`.
+    /// `desktop`, `power`, or `ext:<ext-id>.<name>`.
     pub item: String,
     pub on: bool,
 }
@@ -737,6 +761,14 @@ pub struct ConsoleTheme {
     pub menu: MenuOptions,
     pub layouts: LayoutOptions,
     pub launch: LaunchOptions,
+    /// Ordered extension widgets/sections (`"ext:<ext-id>.<name>"`) shown
+    /// alongside the built-in Dashboard widgets / Spotlight sections.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ext_widgets: Vec<String>,
+    /// Optional theme token bindings to extension-provided values
+    /// (e.g. `"accent": "ext:aniki.accent"`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub ext_tokens: BTreeMap<String, String>,
     /// Keys this app does not know, kept as they are.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -796,12 +828,14 @@ impl ConsoleTheme {
             if t.name.trim().is_empty() {
                 t.name = format!("{}", i + 1);
             }
-            if t.source.trim().is_empty() {
+            if t.source.trim().is_empty() || (t.source.starts_with("ext:") && !is_valid_ext_ref(&t.source)) {
                 t.source = "all".into();
             }
         }
         let mut kinds = std::collections::HashSet::new();
-        self.shelves.retain(|s| !s.kind.trim().is_empty() && kinds.insert(s.kind.clone()));
+        self.shelves.retain(|s| {
+            !s.kind.trim().is_empty() && (!s.kind.starts_with("ext:") || is_valid_ext_ref(&s.kind)) && kinds.insert(s.kind.clone())
+        });
         self.background.dim = self.background.dim.min(DIM_MAX);
         self.background.blur = self.background.blur.min(BLUR_MAX);
         self.interface.scale = self.interface.scale.clamp(SCALE_RANGE.0, SCALE_RANGE.1);
@@ -810,13 +844,21 @@ impl ConsoleTheme {
         if !ACCENT_NAMES.contains(&accent) && parse_hex(accent).is_none() {
             self.interface.accent = "white".into();
         }
-        self.menu.items.retain(|m| !m.item.trim().is_empty());
+        self.menu.items.retain(|m| !m.item.trim().is_empty() && (!m.item.starts_with("ext:") || is_valid_ext_ref(&m.item)));
         for locked in MENU_LOCKED {
             match self.menu.items.iter_mut().find(|m| m.item == locked) {
                 Some(m) => m.on = true,
                 None => self.menu.items.push(MenuItemSpec::new(locked)),
             }
         }
+        let mut seen_widgets = std::collections::HashSet::new();
+        self.ext_widgets.retain(|w| is_valid_ext_ref(w) && seen_widgets.insert(w.clone()));
+        self.ext_tokens.retain(|k, v| {
+            !k.is_empty()
+                && k.len() <= 64
+                && k.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+                && is_valid_ext_ref(v)
+        });
         self
     }
 

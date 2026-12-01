@@ -149,6 +149,21 @@ impl DataPaths {
     pub fn console_theme_extensions_dir(&self) -> PathBuf {
         self.j("extensions/console-themes")
     }
+    /// `extensions/general/`: installed general extensions, one folder per id.
+    /// Backed up with the settings.
+    pub fn general_extensions_dir(&self) -> PathBuf {
+        self.j("extensions/general")
+    }
+    /// `extensions/data/`: per-extension runtime data (`settings.json`,
+    /// secrets, webview storage, caches).
+    pub fn general_extensions_data_dir(&self) -> PathBuf {
+        self.j("extensions/data")
+    }
+    /// `local_library/extensions/`: per-library extension data stored with the
+    /// Collection.
+    pub fn general_extensions_local_dir(&self) -> PathBuf {
+        self.j("local_library/extensions")
+    }
     pub fn steam_details_dir(&self) -> PathBuf {
         self.j("local_library/steam-details")
     }
@@ -271,6 +286,11 @@ impl DataPaths {
     /// list of console themes, and their previews. A cache.
     pub fn console_theme_lists_cache_dir(&self) -> PathBuf {
         self.j("store_cache/extensions/console-themes")
+    }
+    /// `store_cache/extensions/general/`: cached general extension lists and
+    /// package downloads while checked before installing. A cache.
+    pub fn general_extensions_cache_dir(&self) -> PathBuf {
+        self.j("store_cache/extensions/general")
     }
     /// `gog_store/<name>.json`.
     pub fn gog_store(&self, name: &str) -> PathBuf {
@@ -588,5 +608,14 @@ mod tests {
         assert_eq!(percent_decode("100%–done"), "100%–done");
         assert_eq!(percent_decode("%aé%41"), "%aéA");
         assert_eq!(percent_decode("%+a"), "%+a");
+    }
+
+    #[test]
+    fn general_extension_paths_match_layout() {
+        let p = DataPaths::at("/data");
+        assert_eq!(p.general_extensions_dir(), PathBuf::from("/data/extensions/general"));
+        assert_eq!(p.general_extensions_data_dir(), PathBuf::from("/data/extensions/data"));
+        assert_eq!(p.general_extensions_local_dir(), PathBuf::from("/data/local_library/extensions"));
+        assert_eq!(p.general_extensions_cache_dir(), PathBuf::from("/data/store_cache/extensions/general"));
     }
 }

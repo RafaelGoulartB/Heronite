@@ -9,6 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::Result;
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{json, Map, Value};
 
 use crate::age_rating::AgeFilter;
@@ -76,6 +77,14 @@ pub struct UiState {
     /// Selecting a game in the grid opens its drawer; off, the drawer opens
     /// on a double click or Enter and the grid keeps the whole width.
     pub grid_open_on_select: bool,
+    /// Fixed grid column count (`2..=16`), or `None` to fit by cover width.
+    pub grid_columns: Option<u8>,
+    /// Spacing between grid cards.
+    pub grid_gap: GridGap,
+    /// Whether opening the grid's game drawer reflows the grid or overlays it.
+    pub grid_drawer_mode: DrawerMode,
+    /// User ordering and visibility overrides for extension UI slots, by slot id.
+    pub ext_slots: BTreeMap<String, ExtSlotPrefs>,
     /// The Focus list shows one game per row (thumbnail, title, playtime)
     /// instead of its covers.
     pub focus_list: bool,
@@ -156,6 +165,143 @@ impl ViewBeforeTheme {
 pub const DETAIL_ROWS_HIDDEN_DEFAULT: &[&str] = &["ageRating"];
 
 pub const GRID_COVER_W: (f32, f32, f32) = (110., 240., 150.);
+
+/// Valid range of fixed grid column counts (`2..=16`).
+pub const GRID_COLUMNS: (u8, u8) = (2, 16);
+
+/// Spacing between cards in the Collection grid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GridGap {
+    Tight,
+    #[default]
+    Normal,
+    Loose,
+}
+
+impl GridGap {
+    pub const ALL: [GridGap; 3] = [Self::Tight, Self::Normal, Self::Loose];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Tight => "tight",
+            Self::Normal => "normal",
+            Self::Loose => "loose",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|g| g.as_str() == value)
+    }
+
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// How the grid's game drawer shares space with the grid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DrawerMode {
+    #[default]
+    Reflow,
+    Overlay,
+}
+
+impl DrawerMode {
+    pub const ALL: [DrawerMode; 2] = [Self::Reflow, Self::Overlay];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Reflow => "reflow",
+            Self::Overlay => "overlay",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|m| m.as_str() == value)
+    }
+
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+fn deserialize_clamped_columns<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Option<u8>, D::Error> {
+    let raw = Option::<u64>::deserialize(d)?;
+    Ok(raw.map(clamp_grid_columns_u64))
+}
+
+fn clamp_grid_columns_u64(n: u64) -> u8 {
+    n.clamp(u64::from(GRID_COLUMNS.0), u64::from(GRID_COLUMNS.1)) as u8
+}
+
+/// Effective grid column, spacing and drawer policy (combining theme defaults
+/// and user overrides).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct GridPolicy {
+    /// Fixed column count, clamped to `2..=16` when `Some`.
+    #[serde(deserialize_with = "deserialize_clamped_columns", skip_serializing_if = "Option::is_none")]
+    pub columns: Option<u8>,
+    #[serde(skip_serializing_if = "GridGap::is_default")]
+    pub gap: GridGap,
+    #[serde(skip_serializing_if = "DrawerMode::is_default")]
+    pub drawer: DrawerMode,
+}
+
+impl GridPolicy {
+    pub fn clamp_columns(columns: u8) -> u8 {
+        columns.clamp(GRID_COLUMNS.0, GRID_COLUMNS.1)
+    }
+
+    pub fn new(columns: Option<u8>, gap: GridGap, drawer: DrawerMode) -> Self {
+        Self { columns: columns.map(Self::clamp_columns), gap, drawer }
+    }
+
+    pub fn normalized(self) -> Self {
+        Self { columns: self.columns.map(Self::clamp_columns), ..self }
+    }
+}
+
+/// User ordering and visibility overrides for extension widgets in one UI slot.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ExtSlotPrefs {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub order: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub hidden: Vec<String>,
+}
+
+impl ExtSlotPrefs {
+    pub fn is_empty(&self) -> bool {
+        self.order.is_empty() && self.hidden.is_empty()
+    }
+
+    fn from_value(v: &Value) -> Option<Self> {
+        let obj = v.as_object()?;
+        let strings = |key: &str| -> Vec<String> {
+            obj.get(key)
+                .and_then(Value::as_array)
+                .map(|list| list.iter().filter_map(|item| item.as_str().filter(|s| !s.trim().is_empty()).map(str::to_owned)).collect())
+                .unwrap_or_default()
+        };
+        let prefs = Self { order: strings("order"), hidden: strings("hidden") };
+        (!prefs.is_empty()).then_some(prefs)
+    }
+
+    fn to_value(&self) -> Value {
+        let mut obj = Map::new();
+        if !self.order.is_empty() {
+            obj.insert("order".into(), json!(self.order));
+        }
+        if !self.hidden.is_empty() {
+            obj.insert("hidden".into(), json!(self.hidden));
+        }
+        Value::Object(obj)
+    }
+}
 
 /// What the grid shows under each cover: the title, the info line of
 /// Settings → Appearance → "Under the cover" (playtime, last played,
@@ -248,6 +394,10 @@ impl Default for UiState {
             grid_cover_w: GRID_COVER_W.2,
             grid_label: GridLabel::default(),
             grid_open_on_select: true,
+            grid_columns: None,
+            grid_gap: GridGap::default(),
+            grid_drawer_mode: DrawerMode::default(),
+            ext_slots: BTreeMap::new(),
             focus_list: false,
             focus_cover_size: FocusCoverSize::default(),
             journal_view: false,
@@ -310,6 +460,16 @@ impl UiState {
             None => GridLabel::Info,
         };
         state.grid_open_on_select = value.get("gridOpenOnSelect").and_then(Value::as_bool).unwrap_or(true);
+        state.grid_columns = value.get(GRID_COLUMNS_KEY).and_then(Value::as_u64).map(clamp_grid_columns_u64);
+        state.grid_gap = value.get(GRID_GAP_KEY).and_then(Value::as_str).and_then(GridGap::parse).unwrap_or_default();
+        state.grid_drawer_mode = value.get(GRID_DRAWER_MODE_KEY).and_then(Value::as_str).and_then(DrawerMode::parse).unwrap_or_default();
+        if let Some(slots) = value.get(EXT_SLOTS_KEY).and_then(Value::as_object) {
+            state.ext_slots = slots
+                .iter()
+                .filter(|(slot, _)| !slot.trim().is_empty())
+                .filter_map(|(slot, v)| Some((slot.clone(), ExtSlotPrefs::from_value(v)?)))
+                .collect();
+        }
         state.focus_list = flag("focusList");
         state.focus_cover_size = value.get("focusCoverSize").and_then(Value::as_str).and_then(FocusCoverSize::parse).unwrap_or_default();
         state.journal_view = flag("journalView");
@@ -364,7 +524,30 @@ impl UiState {
         if !looks.is_empty() {
             doc[CATEGORY_LOOKS] = Value::Object(looks);
         }
+        if let Some(cols) = self.grid_columns {
+            doc[GRID_COLUMNS_KEY] = json!(GridPolicy::clamp_columns(cols));
+        }
+        if self.grid_gap != GridGap::default() {
+            doc[GRID_GAP_KEY] = json!(self.grid_gap.as_str());
+        }
+        if self.grid_drawer_mode != DrawerMode::default() {
+            doc[GRID_DRAWER_MODE_KEY] = json!(self.grid_drawer_mode.as_str());
+        }
+        let ext_slots: Map<String, Value> = self
+            .ext_slots
+            .iter()
+            .filter(|(slot, prefs)| !slot.trim().is_empty() && !prefs.is_empty())
+            .map(|(slot, prefs)| (slot.clone(), prefs.to_value()))
+            .collect();
+        if !ext_slots.is_empty() {
+            doc[EXT_SLOTS_KEY] = Value::Object(ext_slots);
+        }
         doc
+    }
+
+    /// Grid layout policy derived from this state's grid preferences.
+    pub fn grid_policy(&self) -> GridPolicy {
+        GridPolicy::new(self.grid_columns, self.grid_gap, self.grid_drawer_mode)
     }
 
     /// A desktop theme was turned on, with the views of its `[start]`
@@ -415,9 +598,11 @@ impl UiState {
             if !known.contains_key("smartGroups") {
                 obj.remove("smartGroups");
             }
-            // Likewise: the last look taken off leaves no key behind.
-            if !known.contains_key(CATEGORY_LOOKS) {
-                obj.remove(CATEGORY_LOOKS);
+            // Likewise: optional keys return to absent when reset to default.
+            for optional in [CATEGORY_LOOKS, GRID_COLUMNS_KEY, GRID_GAP_KEY, GRID_DRAWER_MODE_KEY, EXT_SLOTS_KEY] {
+                if !known.contains_key(optional) {
+                    obj.remove(optional);
+                }
             }
             for (k, v) in known {
                 obj.insert(k, v);
@@ -762,6 +947,10 @@ impl ViewFilters {
 
 /// Key of [`UiState::category_looks`] in the file.
 const CATEGORY_LOOKS: &str = "categoryLooks";
+const GRID_COLUMNS_KEY: &str = "gridColumns";
+const GRID_GAP_KEY: &str = "gridGap";
+const GRID_DRAWER_MODE_KEY: &str = "gridDrawerMode";
+const EXT_SLOTS_KEY: &str = "extSlots";
 
 /// How a manual category shows: its colour (`None`: the one its place in
 /// the list picks) and whether it is pinned to the Collection header.
@@ -1594,5 +1783,57 @@ mod tests {
         assert!(state.category_look("RPG").is_plain());
         state.save(&paths).unwrap();
         assert!(json_store::read_value(&paths.ui_state()).unwrap().get("categoryLooks").is_none());
+    }
+
+    #[test]
+    fn grid_policy_and_ext_slots_round_trip_and_stay_absent_when_default() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = app_paths(dir.path());
+        // Default state writes none of the new optional keys.
+        let default = UiState::default();
+        default.save(&paths).unwrap();
+        let on_disk = json_store::read_value(&paths.ui_state()).unwrap();
+        for key in [GRID_COLUMNS_KEY, GRID_GAP_KEY, GRID_DRAWER_MODE_KEY, EXT_SLOTS_KEY] {
+            assert!(on_disk.get(key).is_none(), "{key} must be omitted when default");
+        }
+        assert_eq!(default.grid_policy(), GridPolicy::default());
+
+        // Clamping via UiState::from_value and GridPolicy serde.
+        assert_eq!(UiState::from_value(&json!({ "gridColumns": 1 })).grid_columns, Some(2));
+        assert_eq!(UiState::from_value(&json!({ "gridColumns": 99 })).grid_columns, Some(16));
+        assert_eq!(UiState::from_value(&json!({ "gridColumns": "six" })).grid_columns, None);
+        assert_eq!(UiState::from_value(&json!({ "gridGap": "huge", "gridDrawerMode": "slide" })).grid_policy(), GridPolicy::default());
+        let policy: GridPolicy = serde_json::from_str(r#"{"columns":1,"gap":"tight","drawer":"overlay"}"#).unwrap();
+        assert_eq!(policy, GridPolicy { columns: Some(2), gap: GridGap::Tight, drawer: DrawerMode::Overlay });
+        let policy_hi: GridPolicy = serde_json::from_str(r#"{"columns":40}"#).unwrap();
+        assert_eq!(policy_hi, GridPolicy { columns: Some(16), gap: GridGap::Normal, drawer: DrawerMode::Reflow });
+        assert_eq!(serde_json::to_string(&GridPolicy::default()).unwrap(), "{}");
+
+        // Full save/load round-trip.
+        let mut state = UiState {
+            grid_columns: Some(6),
+            grid_gap: GridGap::Loose,
+            grid_drawer_mode: DrawerMode::Overlay,
+            ext_slots: BTreeMap::from([(
+                "focus_panels".into(),
+                ExtSlotPrefs { order: vec!["ext:aniki.stats".into(), "ext:hltb.extra".into()], hidden: vec!["ext:noise.card".into()] },
+            )]),
+            ..Default::default()
+        };
+        state.save(&paths).unwrap();
+        let loaded = UiState::load(&paths);
+        assert_eq!(loaded, state);
+        assert_eq!(loaded.grid_policy(), GridPolicy { columns: Some(6), gap: GridGap::Loose, drawer: DrawerMode::Overlay });
+
+        // Resetting back to defaults removes the optional keys cleanly.
+        state.grid_columns = None;
+        state.grid_gap = GridGap::Normal;
+        state.grid_drawer_mode = DrawerMode::Reflow;
+        state.ext_slots.clear();
+        state.save(&paths).unwrap();
+        let on_disk = json_store::read_value(&paths.ui_state()).unwrap();
+        for key in [GRID_COLUMNS_KEY, GRID_GAP_KEY, GRID_DRAWER_MODE_KEY, EXT_SLOTS_KEY] {
+            assert!(on_disk.get(key).is_none(), "{key} removed when reset to default");
+        }
     }
 }

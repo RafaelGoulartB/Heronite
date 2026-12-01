@@ -73,6 +73,8 @@ pub fn classic() -> ConsoleTheme {
         menu: MenuOptions { style: MenuStyle::Sidebar, side: Side::Left, items: default_menu() },
         layouts: LayoutOptions::default(),
         launch: LaunchOptions::default(),
+        ext_widgets: Vec::new(),
+        ext_tokens: std::collections::BTreeMap::new(),
         extra: Map::new(),
     }
 }

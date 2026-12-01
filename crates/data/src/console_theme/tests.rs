@@ -521,3 +521,72 @@ fn grid_panel_art_defaults_to_background_and_round_trips() {
     let odd = ConsoleTheme::from_json(&json!({ "format": 1, "layouts": { "gridPanelArt": "tall" } }).to_string()).unwrap();
     assert_eq!(odd.layouts.grid_panel_art, GridPanelArt::Background);
 }
+
+#[test]
+fn ext_refs_round_trip_and_old_themes_stay_compatible() {
+    // Old console themes without ext fields deserialize cleanly and omit empty ext keys.
+    let old_text = json!({
+        "format": 1,
+        "name": "Legacy",
+        "layouts": {
+            "dashboard": { "week": true, "downloads": false },
+            "spotlightSections": { "media": false, "about": true }
+        }
+    })
+    .to_string();
+    let old = ConsoleTheme::from_json(&old_text).unwrap();
+    assert!(old.ext_widgets.is_empty());
+    assert!(old.ext_tokens.is_empty());
+    assert!(old.layouts.dashboard.week && !old.layouts.dashboard.downloads);
+    assert!(!old.layouts.spotlight_sections.media && old.layouts.spotlight_sections.about);
+    let old_out: Value = serde_json::from_str(&old.to_json().unwrap()).unwrap();
+    assert!(old_out.get("extWidgets").is_none());
+    assert!(old_out.get("extTokens").is_none());
+
+    // Valid ext:<id>.<name> references in tabs, shelves, menu, ext_widgets and ext_tokens round-trip.
+    let new_text = json!({
+        "format": 1,
+        "name": "Ext Console",
+        "tabs": [
+            { "name": "Deck", "layout": "shelves", "source": "ext:aniki-pro.curated_list" },
+            { "name": "Bad", "layout": "grid", "source": "ext:../evil.tab" }
+        ],
+        "shelves": [
+            { "kind": "recent", "on": true },
+            { "kind": "ext:hltb.quick_picks", "on": true, "title": "Quick Picks" },
+            { "kind": "ext:BadUpper.shelf", "on": true }
+        ],
+        "menu": {
+            "items": [
+                { "item": "collection", "on": true },
+                { "item": "ext:aniki.tools_page", "on": true },
+                { "item": "ext:broken", "on": true }
+            ]
+        },
+        "extWidgets": ["ext:aniki.week_card", "ext:aniki.week_card", "ext:invalid..id", "plain"],
+        "extTokens": {
+            "accent": "ext:aniki.accent",
+            "badToken": "not-an-ext-ref",
+            "bad/key": "ext:aniki.accent"
+        }
+    })
+    .to_string();
+    let theme = ConsoleTheme::from_json(&new_text).unwrap();
+    assert_eq!(theme.tabs[0].source, "ext:aniki-pro.curated_list");
+    assert_eq!(theme.tabs[1].source, "all", "invalid ext: source falls back to all");
+    let shelf_kinds: Vec<&str> = theme.shelves.iter().map(|s| s.kind.as_str()).collect();
+    assert_eq!(shelf_kinds, ["recent", "ext:hltb.quick_picks"]);
+    let menu_items: Vec<&str> = theme.menu.items.iter().map(|m| m.item.as_str()).collect();
+    assert!(menu_items.contains(&"ext:aniki.tools_page"));
+    assert!(!menu_items.contains(&"ext:broken"));
+    assert_eq!(theme.ext_widgets, ["ext:aniki.week_card"]);
+    assert_eq!(theme.ext_tokens.get("accent").map(String::as_str), Some("ext:aniki.accent"));
+    assert_eq!(theme.ext_tokens.len(), 1);
+
+    let back = ConsoleTheme::from_json(&theme.to_json().unwrap()).unwrap();
+    assert_eq!(back, theme);
+    assert_eq!(parse_ext_ref("ext:aniki-pro.week_card"), Some(("aniki-pro", "week_card")));
+    assert!(!is_valid_ext_ref("ext:aniki.a.b"));
+    assert!(!is_valid_ext_ref("ext:-bad.name"));
+    assert!(!is_valid_ext_ref("ext:ok."));
+}
