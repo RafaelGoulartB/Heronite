@@ -12,7 +12,9 @@
 //!
 //! A virtual module exports `call(method, args)` and a `default` object
 //! whose every method `m` is `args => call("m", args)`; both ask the host
-//! for `<module>.<method>` and return a promise of its answer.
+//! for `<module>.<method>` and return a promise of its answer. When the
+//! host named the operations the module answers, any other method name
+//! throws a `TypeError` that lists the ones it has.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -30,16 +32,31 @@ pub const VIRTUAL: &str = "heronite:";
 /// Bytes of a package path.
 const MAX_PATH: usize = 255;
 
-/// The source of every virtual module. `import.meta.call` is set by the
-/// loader, so only this module's code can reach it.
+/// The source of every virtual module. `import.meta.call` and
+/// `import.meta.methods` are set by the loader, so only this module's code
+/// can reach them. `methods` lists what the module answers (`get`,
+/// `game.get`...) or is empty when any name is let through: a name that is
+/// not in it throws a `TypeError` naming the ones that are, at the call
+/// (a name with dots, as `store.game`, is a namespace of those that start
+/// with it).
 const VIRTUAL_SOURCE: &str = r#"
 const call = import.meta.call;
+const methods = import.meta.methods;
+const name = import.meta.module;
 export { call };
-export default new Proxy(Object.freeze({}), {
-  get(_, key) {
-    return typeof key === "string" && key !== "then" ? (args) => call(key, args) : undefined;
-  },
-});
+function namespace(prefix) {
+  return new Proxy(Object.freeze({}), {
+    get(_, key) {
+      if (typeof key !== "string" || key === "then") return undefined;
+      const path = prefix + key;
+      if (methods.length === 0 || methods.includes(path)) return (args) => call(path, args);
+      if (methods.some((m) => m.startsWith(path + "."))) return namespace(path + ".");
+      const known = methods.filter((m) => m.startsWith(prefix)).map((m) => m.slice(prefix.length)).join(", ");
+      throw new TypeError("heronite:" + name + " has no method \"" + path + "\" (it has: " + known + ")");
+    },
+  });
+}
+export default namespace("");
 "#;
 
 /// Whether `path` names a module (`.js` or `.mjs`); other files of a
@@ -209,6 +226,12 @@ impl Loader for SourceLoader {
 /// `(method, args) => Promise` that asks the host.
 pub(crate) trait Bridge: 'static {
     fn call_function<'js>(&self, ctx: &Ctx<'js>, module: &str) -> rquickjs::Result<Function<'js>>;
+
+    /// The methods `module` answers; `None`: any name is let through.
+    fn methods(&self, module: &str) -> Option<Vec<String>> {
+        let _ = module;
+        None
+    }
 }
 
 /// The engine's resolver: [`resolve`] over the package's modules.
@@ -260,7 +283,10 @@ impl<B: Bridge> Loader for PackageLoader<B> {
         // pointing into them).
         let module = unsafe { Module::load(ctx.clone(), bytes) }?;
         if let Some(virtual_name) = name.strip_prefix(VIRTUAL) {
-            module.meta()?.set("call", self.bridge.call_function(ctx, virtual_name)?)?;
+            let meta = module.meta()?;
+            meta.set("call", self.bridge.call_function(ctx, virtual_name)?)?;
+            meta.set("methods", self.bridge.methods(virtual_name).unwrap_or_default())?;
+            meta.set("module", virtual_name)?;
         }
         Ok(module)
     }

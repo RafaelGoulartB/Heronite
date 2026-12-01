@@ -384,6 +384,8 @@ pub enum HuiNode {
     Segmented {
         id: String,
         name: String,
+        /// What its row is called where a row needs a name (console mode).
+        label: Option<String>,
         value: Option<String>,
         options: Vec<SelectOption>,
         disabled: bool,
@@ -951,6 +953,7 @@ impl<'a> Validator<'a> {
             "segmented" => HuiNode::Segmented {
                 id,
                 name: req_ident(obj, "name")?,
+                label: opt_text(obj, "label", MAX_TITLE_CHARS, false)?,
                 value: opt_text(obj, "value", 128, false)?,
                 options: parse_select_options(obj.get("options"))?,
                 disabled: opt_bool(obj, "disabled", false),
@@ -1083,6 +1086,145 @@ pub fn parse_hui_surface(ext_id: &str, surface_id: &str, value: Value) -> Result
     }
 }
 
+/// The most effects one frame may ask for.
+pub const MAX_EFFECTS: usize = 32;
+/// The most `schedule` effects (timers) in one frame.
+pub const MAX_SCHEDULES: usize = 8;
+/// The most `startJob` effects in one frame.
+pub const MAX_JOBS: usize = 8;
+/// The shortest and longest a `schedule` waits.
+pub const MIN_SCHEDULE_MS: u64 = 100;
+pub const MAX_SCHEDULE_MS: u64 = 60 * 60 * 1000;
+/// The longest a toast's message, a route and a game key may be.
+pub const MAX_TOAST_CHARS: usize = 500;
+pub const MAX_ROUTE_CHARS: usize = 256;
+/// The largest an effect's JSON arguments or request body may be.
+pub const MAX_EFFECT_ARGS_BYTES: usize = 64 * 1024;
+pub const MAX_EFFECT_BODY_BYTES: usize = 256 * 1024;
+const MAX_EFFECT_HEADERS: usize = 16;
+const MAX_URL_CHARS: usize = 2048;
+
+/// Checks every effect of a frame (serde only reads their shape): how many
+/// there are, the length and characters of every text, the range of a
+/// `schedule`, a request's method and address (`https`, or any `http(s)` host
+/// for a local one, which the broker then checks against the manifest's hosts
+/// and the user's local origins), names and sizes. A frame that fails is
+/// refused whole.
+pub fn validate_effects(effects: &[HuiEffect]) -> Result<(), ExtError> {
+    let bad = |m: String| Err(ExtError::Hui(format!("effect: {m}")));
+    if effects.len() > MAX_EFFECTS {
+        return bad(format!("a frame may ask for at most {MAX_EFFECTS} effects, it has {}", effects.len()));
+    }
+    let count = |f: fn(&HuiEffect) -> bool| effects.iter().filter(|e| f(e)).count();
+    if count(|e| matches!(e, HuiEffect::Schedule { .. })) > MAX_SCHEDULES {
+        return bad(format!("more than {MAX_SCHEDULES} schedules in a frame"));
+    }
+    if count(|e| matches!(e, HuiEffect::StartJob { .. })) > MAX_JOBS {
+        return bad(format!("more than {MAX_JOBS} jobs in a frame"));
+    }
+    let ident = |what: &str, v: &str| -> Result<(), ExtError> {
+        if v.is_empty() || v.len() > 128 || !v.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.:".contains(&b)) {
+            return Err(ExtError::Hui(format!("effect: {what} \"{}\" is not a name", one_line(&v.chars().take(40).collect::<String>()))));
+        }
+        Ok(())
+    };
+    let json_size = |what: &str, v: &Value, max: usize| -> Result<(), ExtError> {
+        if serde_json::to_vec(v).map_or(true, |b| b.len() > max) {
+            return Err(ExtError::Hui(format!("effect: {what} is larger than {max} bytes")));
+        }
+        Ok(())
+    };
+    for effect in effects {
+        match effect {
+            HuiEffect::Http { request_id, method, url, headers, body, local } => {
+                ident("request id", request_id)?;
+                if !matches!(method.as_str(), "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD") {
+                    return bad(format!(
+                        "method \"{}\" is not GET, POST, PUT, PATCH, DELETE or HEAD",
+                        one_line(&method.chars().take(16).collect::<String>())
+                    ));
+                }
+                let parsed = (url.chars().count() <= MAX_URL_CHARS).then(|| url::Url::parse(url).ok()).flatten();
+                let ok = parsed.as_ref().is_some_and(|u| {
+                    let scheme_ok = u.scheme() == "https" || (*local && u.scheme() == "http");
+                    scheme_ok && u.host_str().is_some() && u.username().is_empty() && u.password().is_none()
+                });
+                if !ok {
+                    return bad(if *local {
+                        "a local request needs an http(s) address with a host and no user name".into()
+                    } else {
+                        "a request needs an https address with a host and no user name".into()
+                    });
+                }
+                if headers.len() > MAX_EFFECT_HEADERS {
+                    return bad(format!("more than {MAX_EFFECT_HEADERS} headers"));
+                }
+                for (k, v) in headers {
+                    let name_ok = !k.is_empty() && k.len() <= 64 && k.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b));
+                    if !name_ok || v.len() > 1024 || v.chars().any(char::is_control) {
+                        return bad(format!("header \"{}\" is not valid", one_line(&k.chars().take(40).collect::<String>())));
+                    }
+                }
+                if body.as_ref().is_some_and(|b| b.len() > MAX_EFFECT_BODY_BYTES) {
+                    return bad(format!("a request body larger than {MAX_EFFECT_BODY_BYTES} bytes"));
+                }
+            }
+            HuiEffect::PickFolder { pick_id, on_result } => {
+                ident("pick id", pick_id)?;
+                ident("onResult", on_result)?;
+            }
+            HuiEffect::PickFile { pick_id, filters, on_result } => {
+                ident("pick id", pick_id)?;
+                ident("onResult", on_result)?;
+                let ok = filters.len() <= 16
+                    && filters.iter().all(|f| (1..=10).contains(&f.len()) && f.bytes().all(|b| b.is_ascii_alphanumeric()));
+                if !ok {
+                    return bad("filters are at most 16 file extensions such as \"zip\"".into());
+                }
+            }
+            HuiEffect::Schedule { delay_ms, action } => {
+                ident("action", action)?;
+                if !(MIN_SCHEDULE_MS..=MAX_SCHEDULE_MS).contains(delay_ms) {
+                    return bad(format!("a schedule waits {MIN_SCHEDULE_MS} ms to {MAX_SCHEDULE_MS} ms, not {delay_ms}"));
+                }
+            }
+            HuiEffect::StartJob { job_id, handler, args } => {
+                ident("job id", job_id)?;
+                ident("handler", handler)?;
+                json_size("job arguments", args, MAX_EFFECT_ARGS_BYTES)?;
+            }
+            HuiEffect::Toast { message, .. } => {
+                if message.trim().is_empty() {
+                    return bad("a toast has no message".into());
+                }
+                clean_text("toast message", message, MAX_TOAST_CHARS, false)?;
+            }
+            HuiEffect::Close => {}
+            HuiEffect::Navigate { route } => {
+                if route.trim().is_empty() {
+                    return bad("a route is empty".into());
+                }
+                clean_text("route", route, MAX_ROUTE_CHARS, false)?;
+            }
+            HuiEffect::OpenMetadataEditor { game_key } | HuiEffect::OpenCovers { game_key } | HuiEffect::OpenGameSettings { game_key } => {
+                if game_key.trim().is_empty() {
+                    return bad("a game key is empty".into());
+                }
+                clean_text("game key", game_key, 256, false)?;
+            }
+            HuiEffect::OpenSurface { surface, args } => {
+                ident("surface", surface)?;
+                json_size("surface arguments", args, MAX_EFFECT_ARGS_BYTES)?;
+            }
+            HuiEffect::AuthWebSignIn { login_id, on_complete } => {
+                ident("login id", login_id)?;
+                ident("onComplete", on_complete)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Validates a full HUI frame (`{ version?, surface | kind..., state?, effects? }`).
 pub fn parse_hui_frame(ext_id: &str, surface_id: &str, value: Value) -> Result<HuiFrame, ExtError> {
     let obj = value.as_object().ok_or_else(|| ExtError::Hui("HUI frame must be a JSON object".into()))?;
@@ -1092,6 +1234,7 @@ pub fn parse_hui_frame(ext_id: &str, surface_id: &str, value: Value) -> Result<H
         Some(v) => serde_json::from_value(v.clone()).map_err(|e| ExtError::Hui(format!("invalid HUI effects: {e}")))?,
         None => Vec::new(),
     };
+    validate_effects(&effects)?;
     let surface_val = obj.get("surface").cloned().unwrap_or_else(|| value.clone());
     let surface = parse_hui_surface(ext_id, surface_id, surface_val)?;
     Ok(HuiFrame { version: HUI_VERSION, surface, state, effects })
@@ -1259,6 +1402,72 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    fn frame_with(effects: Value) -> Result<HuiFrame, ExtError> {
+        parse_hui_frame("ext-a", "home", json!({ "surface": { "kind": "widget", "body": [] }, "effects": effects }))
+    }
+
+    #[test]
+    fn effects_are_validated_not_only_read() {
+        // A good frame of every kind.
+        let good = json!([
+            { "effect": "http", "request_id": "r1", "method": "GET", "url": "https://api.example.org/x?a=1", "headers": { "Accept": "application/json" } },
+            { "effect": "http", "request_id": "r2", "method": "POST", "url": "http://192.168.1.5:8080/x", "local": true, "body": "{}" },
+            { "effect": "pickFolder", "pick_id": "work", "on_result": "picked" },
+            { "effect": "pickFile", "pick_id": "archive", "filters": ["zip", "7z"], "on_result": "picked" },
+            { "effect": "schedule", "delay_ms": 1000, "action": "tick" },
+            { "effect": "startJob", "job_id": "sync", "handler": "syncAll", "args": { "full": true } },
+            { "effect": "toast", "message": "Done", "tone": "success" },
+            { "effect": "navigate", "route": "/library" },
+            { "effect": "openMetadataEditor", "game_key": "steam:1" },
+            { "effect": "openSurface", "surface": "details", "args": { "a": 1 } },
+            { "effect": "authWebSignIn", "login_id": "backloggd", "on_complete": "signedIn" },
+            { "effect": "close" },
+        ]);
+        assert_eq!(frame_with(good).unwrap().effects.len(), 12);
+        let refused = |effect: Value, why: &str| {
+            let e = frame_with(json!([effect.clone()])).unwrap_err().to_string();
+            assert!(e.contains(why), "{effect}: expected \"{why}\" in {e}");
+        };
+        refused(json!({ "effect": "http", "request_id": "r", "method": "TRACE", "url": "https://a.org/" }), "method");
+        refused(json!({ "effect": "http", "request_id": "r", "method": "GET", "url": "http://a.org/" }), "https");
+        refused(json!({ "effect": "http", "request_id": "r", "method": "GET", "url": "https://u:p@a.org/" }), "https");
+        refused(json!({ "effect": "http", "request_id": "r", "method": "GET", "url": "file:///etc/passwd", "local": true }), "http(s)");
+        refused(json!({ "effect": "http", "request_id": "bad id", "method": "GET", "url": "https://a.org/" }), "request id");
+        refused(
+            json!({ "effect": "http", "request_id": "r", "method": "GET", "url": "https://a.org/", "headers": { "X\nY": "1" } }),
+            "header",
+        );
+        refused(
+            json!({ "effect": "http", "request_id": "r", "method": "POST", "url": "https://a.org/", "body": "x".repeat(300_000) }),
+            "body",
+        );
+        refused(json!({ "effect": "schedule", "delay_ms": 5, "action": "a" }), "a schedule waits");
+        refused(json!({ "effect": "schedule", "delay_ms": 999_999_999, "action": "a" }), "a schedule waits");
+        refused(json!({ "effect": "toast", "message": "x".repeat(501) }), "exceeds 500");
+        refused(json!({ "effect": "toast", "message": "  " }), "no message");
+        refused(json!({ "effect": "toast", "message": "a\u{202e}b" }), "invisible");
+        refused(json!({ "effect": "navigate", "route": "r".repeat(300) }), "exceeds 256");
+        refused(json!({ "effect": "navigate", "route": "a\nb" }), "control");
+        refused(json!({ "effect": "openSurface", "surface": "../x" }), "surface");
+        refused(json!({ "effect": "openSurface", "surface": "ok", "args": "x".repeat(70_000) }), "larger");
+        refused(json!({ "effect": "startJob", "job_id": "j", "handler": "h h" }), "handler");
+        refused(json!({ "effect": "pickFile", "pick_id": "p", "filters": ["a/b"], "on_result": "r" }), "filters");
+        refused(json!({ "effect": "openCovers", "game_key": "" }), "game key");
+        // Counts per frame.
+        let many = |n: usize, one: Value| Value::Array(vec![one; n]);
+        assert!(frame_with(many(32, json!({ "effect": "close" }))).is_ok());
+        assert!(frame_with(many(33, json!({ "effect": "close" }))).unwrap_err().to_string().contains("at most 32"));
+        assert!(frame_with(many(9, json!({ "effect": "schedule", "delay_ms": 1000, "action": "a" })))
+            .unwrap_err()
+            .to_string()
+            .contains("schedules"));
+        assert!(frame_with(many(8, json!({ "effect": "schedule", "delay_ms": 1000, "action": "a" }))).is_ok());
+        assert!(frame_with(many(9, json!({ "effect": "startJob", "job_id": "j", "handler": "h" })))
+            .unwrap_err()
+            .to_string()
+            .contains("jobs"));
+    }
 
     #[test]
     fn validates_wizard_and_dialog_and_namespaces_node_ids() {

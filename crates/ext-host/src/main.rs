@@ -175,6 +175,7 @@ mod tests {
             entry: "main.js".into(),
             memory_limit: 8 << 20,
             granted_modules: vec![],
+            ops: vec![],
         }))
         .unwrap();
         tx.send(Incoming::Message(HostToGuest::Invoke { req_id: 1, handler: "hi".into(), args: "you".into(), turn_budget_ms: 500 }))

@@ -423,10 +423,17 @@ pub struct LaunchPermission {
     /// Games started and stopped, sessions recorded.
     #[serde(default)]
     pub observe: bool,
-    /// Runs before a game starts (safe environment, companions).
+    /// Runs before a game starts (safe environment, companions): the
+    /// extension exports `onBeforeLaunch({ game, key })` and may answer
+    /// `{ env: { NAME: "value" } }`, environment variables added to the
+    /// game's process (`[A-Z_][A-Z0-9_]{0,63}`, one line of at most 1024
+    /// characters, never `PATH`, `LD_*`, `WINE*`, `PROTON*`, `STEAM*`,
+    /// `DXVK*`, `VKD3D*`, `HOME`, `USER`, `DISPLAY`, `WAYLAND_DISPLAY` or
+    /// `XDG_*`). It has 3 seconds, and never holds the launch back.
     #[serde(default)]
     pub hook: bool,
-    /// May cancel a launch (asked separately).
+    /// May cancel a launch (asked separately; needs `hook`): its
+    /// `onBeforeLaunch` answers `{ cancel: true, reason: "..." }`.
     #[serde(default)]
     pub veto: bool,
     /// Starts and stops games.
@@ -551,6 +558,12 @@ impl Permissions {
     /// Whether `key` (one of [`Self::keys`]) is asked only at run time.
     pub fn is_optional(&self, key: &str) -> bool {
         self.optional.iter().any(|o| o == key)
+    }
+
+    /// Whether `key` is asked at run time: listed in `optional`, or one host
+    /// (`network.hosts.<host>`) while `network.hosts` as a whole is listed.
+    pub fn covers_optional(&self, key: &str) -> bool {
+        self.is_optional(key) || (key.starts_with("network.hosts.") && self.is_optional("network.hosts"))
     }
 }
 
@@ -732,6 +745,9 @@ pub enum DataType {
     Enum,
     Color,
     List,
+    /// `{ tone, text }`: a banner (a `status` setting binds to one). `tone` is
+    /// neutral, accent, info, success, warning, danger or muted.
+    Status,
 }
 
 /// `[[data]]`: a typed value the extension publishes for themes, menus and
@@ -1111,7 +1127,7 @@ pub fn parse(text: &str) -> Result<Manifest, ExtError> {
         Some(value) => schema::parse(value, &schema::Context { permissions: &permissions, homepage: homepage.as_deref() })?,
         None => SettingsSchema::default(),
     };
-    check_cross(&permissions, &settings)?;
+    check_cross(&permissions, &settings, &data)?;
 
     Ok(Manifest {
         api,
@@ -1409,6 +1425,11 @@ fn check_contributes(c: &Contributes, data: &[DataKey]) -> Result<(), ExtError> 
     }
     for s in &c.console_shelves {
         local_id("contributes.console_shelves.id", &s.id)?;
+        // The list a shelf shows is published under its id (`publish_list`
+        // takes lowercase ids only).
+        if s.id.bytes().any(|b| b.is_ascii_uppercase()) {
+            return Err(err(format!("contributes.console_shelves.{}: a shelf id is lowercase (letters, digits, - and _)", shown(&s.id))));
+        }
         line(&format!("contributes.console_shelves.{}.label", s.id), &s.label, 40)?;
         if let Some(surface) = &s.surface {
             handler_name(&format!("contributes.console_shelves.{}.surface", s.id), surface)?;
@@ -1432,9 +1453,30 @@ fn check_contributes(c: &Contributes, data: &[DataKey]) -> Result<(), ExtError> 
     Ok(())
 }
 
+/// Every `status` setting binds to a global `[[data]]` key (`data:<key>`) of
+/// type `status` (a `{ tone, text }`) or `string` (the text, neutral).
+fn check_status_binds(settings: &SettingsSchema, data: &[DataKey]) -> Result<(), ExtError> {
+    for f in settings.all_fields() {
+        let schema::FieldKind::Status { bind } = &f.kind else { continue };
+        let key = bind.strip_prefix("data:").unwrap_or(bind);
+        match data.iter().find(|d| d.key == key) {
+            None => return Err(err(format!("setting {}: bind \"{}\" names no [[data]] key", f.key, shown(bind)))),
+            Some(d) if d.scope != DataScope::Global => {
+                return Err(err(format!("setting {}: bind \"{}\" must be a [[data]] key with scope = \"global\"", f.key, shown(bind))))
+            }
+            Some(d) if !matches!(d.kind, DataType::Status | DataType::String) => {
+                return Err(err(format!("setting {}: bind \"{}\" must be a [[data]] key of type status (or string)", f.key, shown(bind))))
+            }
+            Some(_) => {}
+        }
+    }
+    Ok(())
+}
+
 /// What ties permissions and settings: every local origin a setting, every
 /// `local-origin` setting covered by `[permissions.network] local`.
-fn check_cross(permissions: &Permissions, settings: &SettingsSchema) -> Result<(), ExtError> {
+fn check_cross(permissions: &Permissions, settings: &SettingsSchema, data: &[DataKey]) -> Result<(), ExtError> {
+    check_status_binds(settings, data)?;
     let origins: Vec<&str> =
         settings.all_fields().filter(|f| matches!(f.kind, schema::FieldKind::LocalOrigin)).map(|f| f.key.as_str()).collect();
     match &permissions.network.local {

@@ -557,6 +557,9 @@ pub struct PublicHttpBroker {
     host_rules: Vec<HostRule>,
     web_login_domains: HashMap<String, String>,
     allow_cookies: bool,
+    /// `[permissions] optional`: hosts and cookies in it are used only once
+    /// the user approved them ([`GrantStore::approve_optional`]).
+    optional: Vec<String>,
     rate: RateLimiter,
     grants: Arc<GrantStore>,
     cookies: Arc<CookieJarStore>,
@@ -577,6 +580,7 @@ impl PublicHttpBroker {
             host_rules: manifest.permissions.network.hosts.clone(),
             web_login_domains,
             allow_cookies: manifest.permissions.network.cookies,
+            optional: manifest.permissions.optional.clone(),
             rate: RateLimiter::new(manifest.permissions.network.rate.interval()),
             grants,
             cookies,
@@ -584,8 +588,39 @@ impl PublicHttpBroker {
         }
     }
 
+    /// The permission key of host rule `rule` when the manifest makes it
+    /// optional and the user has not approved it yet.
+    fn unapproved_key(&self, rule: &HostRule) -> Option<String> {
+        let key = format!("network.hosts.{}", rule.text());
+        let covered = self.optional.iter().any(|o| *o == key || o == "network.hosts");
+        (covered && !self.grants.is_optional_approved(&key) && !self.grants.is_optional_approved("network.hosts")).then_some(key)
+    }
+
+    /// The permission key to ask the user for before sending to `url`: the
+    /// first optional host of the manifest that would allow it and is not
+    /// approved yet (`None` when `url` is allowed already, or by no host).
+    pub fn optional_key_for(&self, url: &str) -> Option<String> {
+        if check_host_rules(url, &self.effective_rules()).is_ok() {
+            return None;
+        }
+        self.host_rules
+            .iter()
+            .find(|r| self.unapproved_key(r).is_some() && check_host_rules(url, std::slice::from_ref(r)).is_ok())
+            .and_then(|r| self.unapproved_key(r))
+    }
+
+    /// Whether the manifest keeps cookies but makes it optional and the user
+    /// has not approved it: requests go without a jar until they do.
+    pub fn cookies_pending(&self) -> bool {
+        self.allow_cookies && self.optional.iter().any(|o| o == "network.cookies") && !self.grants.is_optional_approved("network.cookies")
+    }
+
+    fn cookies_on(&self) -> bool {
+        self.allow_cookies && !self.cookies_pending()
+    }
+
     fn effective_rules(&self) -> Vec<HostRule> {
-        let mut rules = self.host_rules.clone();
+        let mut rules: Vec<HostRule> = self.host_rules.iter().filter(|r| self.unapproved_key(r).is_none()).cloned().collect();
         for host in self.grants.snapshot().hosts.keys() {
             if let Ok(r) = HostRule::parse(host) {
                 if !rules.contains(&r) {
@@ -620,13 +655,13 @@ impl PublicHttpBroker {
             if let Some(domain) = self.web_login_domains.get(sid) {
                 return Some((sid.clone(), domain.clone()));
             }
-            if self.allow_cookies {
+            if self.cookies_on() {
                 let host = url.host_str()?.to_ascii_lowercase();
                 return Some((sid.clone(), host));
             }
             return None;
         }
-        if self.allow_cookies {
+        if self.cookies_on() {
             let host = url.host_str()?.to_ascii_lowercase();
             return Some(("default".to_owned(), host));
         }
@@ -1002,6 +1037,8 @@ pub struct LocalHttpBroker {
     ext_id: String,
     tls_policy: Option<TlsPolicy>,
     allow_cookies: bool,
+    /// Whether the cookie jar is optional, and so used once approved.
+    cookies_optional: bool,
     rate: RateLimiter,
     grants: Arc<GrantStore>,
     cookies: Arc<CookieJarStore>,
@@ -1019,11 +1056,23 @@ impl LocalHttpBroker {
             ext_id: manifest.id.clone(),
             tls_policy: manifest.permissions.network.local.as_ref().map(|l| l.tls),
             allow_cookies: manifest.permissions.network.cookies,
+            cookies_optional: manifest.permissions.optional.iter().any(|o| o == "network.cookies"),
             rate: RateLimiter::new(manifest.permissions.network.rate.interval()),
             grants,
             cookies,
             on_request,
         }
+    }
+
+    /// Whether the manifest keeps cookies but makes it optional and the
+    /// user has not approved it: requests go without a jar until they do.
+    pub fn cookies_pending(&self) -> bool {
+        self.allow_cookies && !self.cookies_on()
+    }
+
+    /// Whether the jar is on: declared, and approved when it is optional.
+    fn cookies_on(&self) -> bool {
+        self.allow_cookies && (!self.cookies_optional || self.grants.is_optional_approved("network.cookies"))
     }
 
     /// Validates `url` against local-network permissions, granted origins, port
@@ -1140,7 +1189,8 @@ impl LocalHttpBroker {
             }
 
             let method = if hop == 0 { req.method } else { HttpMethod::Get };
-            let session_id = req.session_id.as_deref().or(if self.allow_cookies { Some("local") } else { None });
+            let pending = self.allow_cookies && !self.cookies_on();
+            let session_id = req.session_id.as_deref().filter(|_| !pending).or(if self.cookies_on() { Some("local") } else { None });
             let cookie_header = session_id.and_then(|sid| self.cookies.cookie_header_for(&self.ext_id, sid, &current));
 
             let mut resp = execute_ureq(

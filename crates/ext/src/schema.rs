@@ -725,6 +725,179 @@ fn check_default(at: &str, kind: &FieldKind, value: &serde_json::Value, validate
     Ok(())
 }
 
+/// The most bytes a setting's value may be as JSON.
+pub const MAX_VALUE_BYTES: usize = 256 * 1024;
+/// The most rows a `table` setting may hold.
+pub const MAX_TABLE_ROWS: usize = 1000;
+
+/// Whether `value` is one the user may save in `field`: its type, bounds,
+/// length, pattern, options (when they are static), the size of a list and the
+/// shape of its records or of a table. `null` is always fine (it clears the
+/// value). The host checks this before anything is stored, whatever drew
+/// the control.
+pub fn check_value(field: &SettingField, value: &serde_json::Value) -> Result<(), ExtError> {
+    if value.is_null() {
+        return Ok(());
+    }
+    let size = serde_json::to_vec(value).map_or(usize::MAX, |b| b.len());
+    if size > MAX_VALUE_BYTES {
+        return Err(bad_value(field, format!("is larger than {MAX_VALUE_BYTES} bytes")));
+    }
+    check_typed(field, value, 0)
+}
+
+fn bad_value(field: &SettingField, why: impl std::fmt::Display) -> ExtError {
+    ExtError::Permission(format!("setting \"{}\" {why}", shown(&field.key)))
+}
+
+fn check_typed(field: &SettingField, value: &serde_json::Value, depth: usize) -> Result<(), ExtError> {
+    use serde_json::Value as J;
+    let v = &field.validate;
+    let text = |value: &J| -> Result<(), ExtError> {
+        let J::String(s) = value else { return Err(bad_value(field, format!("must be text (a {} field)", field.kind.name()))) };
+        let len = s.chars().count();
+        if v.required && s.trim().is_empty() {
+            return Err(bad_value(field, "is required"));
+        }
+        if len > v.max_len.unwrap_or(MAX_TEXT) as usize {
+            return Err(bad_value(field, format!("is longer than {} characters", v.max_len.unwrap_or(MAX_TEXT))));
+        }
+        if v.min_len.is_some_and(|m| (len as u32) < m) && !(s.is_empty() && !v.required) {
+            return Err(bad_value(field, format!("is shorter than {} characters", v.min_len.unwrap_or(0))));
+        }
+        if let Some(pattern) = &v.pattern {
+            if !s.is_empty() || v.required {
+                let re =
+                    regex::Regex::new(&format!("^(?:{pattern})$")).map_err(|_| bad_value(field, "has a pattern that cannot be used"))?;
+                if !re.is_match(s) {
+                    return Err(bad_value(field, "does not match the pattern it must follow"));
+                }
+            }
+        }
+        Ok(())
+    };
+    let in_options = |s: &str, options: &[Choice], from: &Option<OptionsSource>| from.is_some() || options.iter().any(|c| c.value == s);
+    match (&field.kind, value) {
+        (FieldKind::Text | FieldKind::Secret, _) => text(value),
+        (FieldKind::Url { .. }, J::String(s)) => {
+            text(value)?;
+            if !s.is_empty()
+                && (s.len() > 2048
+                    || !url::Url::parse(s.trim()).is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some()))
+            {
+                return Err(bad_value(field, "must be an http or https address"));
+            }
+            Ok(())
+        }
+        (FieldKind::LocalOrigin, J::String(s)) => {
+            text(value)?;
+            if !s.is_empty() && crate::permissions::origin_of(s).is_err() {
+                return Err(bad_value(field, "must be an http or https address"));
+            }
+            Ok(())
+        }
+        (FieldKind::Folder { .. } | FieldKind::File { .. }, J::String(s)) => {
+            if s.len() > 4096 {
+                return Err(bad_value(field, "is too long"));
+            }
+            Ok(())
+        }
+        (FieldKind::Switch, J::Bool(_)) => Ok(()),
+        (FieldKind::Number { min, max, .. }, J::Number(n)) => {
+            let n = n.as_f64().filter(|n| n.is_finite()).ok_or_else(|| bad_value(field, "must be a finite number"))?;
+            if min.or(v.min).is_some_and(|l| n < l) || max.or(v.max).is_some_and(|h| n > h) {
+                return Err(bad_value(field, format!("is outside {} to {}", fmt_bound(min.or(v.min)), fmt_bound(max.or(v.max)))));
+            }
+            Ok(())
+        }
+        (FieldKind::Select { options, options_from }, J::String(s)) => {
+            if in_options(s, options, options_from) {
+                Ok(())
+            } else {
+                Err(bad_value(field, format!("\"{}\" is not one of its options", shown(s))))
+            }
+        }
+        (FieldKind::Multiselect { options, options_from }, J::Array(items)) => {
+            if items.len() > MAX_OPTIONS.max(MAX_LIST_ITEMS as usize) {
+                return Err(bad_value(field, "has too many choices"));
+            }
+            let mut seen = std::collections::HashSet::new();
+            for item in items {
+                let s = item.as_str().ok_or_else(|| bad_value(field, "must be a list of texts"))?;
+                if !in_options(s, options, options_from) {
+                    return Err(bad_value(field, format!("\"{}\" is not one of its options", shown(s))));
+                }
+                if !seen.insert(s) {
+                    return Err(bad_value(field, format!("lists \"{}\" twice", shown(s))));
+                }
+            }
+            if v.required && items.is_empty() {
+                return Err(bad_value(field, "is required"));
+            }
+            Ok(())
+        }
+        (FieldKind::List { min, max, item }, J::Array(records)) => {
+            if depth > 0 {
+                return Err(bad_value(field, "cannot hold a list in a list"));
+            }
+            if records.len() > *max as usize || records.len() < *min as usize {
+                return Err(bad_value(field, format!("needs {min} to {max} records, it has {}", records.len())));
+            }
+            for (i, record) in records.iter().enumerate() {
+                check_record(field, item, record, &format!("record {}", i + 1))?;
+            }
+            Ok(())
+        }
+        (FieldKind::Table { column, .. }, J::Object(rows)) => {
+            if rows.len() > MAX_TABLE_ROWS {
+                return Err(bad_value(field, format!("has more than {MAX_TABLE_ROWS} rows")));
+            }
+            for (row, record) in rows {
+                check_record(field, column, record, &format!("row \"{}\"", shown(row)))?;
+            }
+            Ok(())
+        }
+        (kind, other) => Err(bad_value(field, format!("does not fit a {} field (got {})", kind.name(), json_kind(other)))),
+    }
+}
+
+/// One record of a list or row of a table: an object of `fields` (no other
+/// key), each value fitting its field, the required ones present.
+fn check_record(parent: &SettingField, fields: &[SettingField], record: &serde_json::Value, at: &str) -> Result<(), ExtError> {
+    let Some(map) = record.as_object() else { return Err(bad_value(parent, format!("{at} must be an object"))) };
+    if let Some(extra) = map.keys().find(|k| !fields.iter().any(|f| &f.key == *k)) {
+        return Err(bad_value(parent, format!("{at} has no field \"{}\"", shown(extra))));
+    }
+    for f in fields {
+        match map.get(&f.key) {
+            None | Some(serde_json::Value::Null) if f.validate.required && f.default.is_none() => {
+                return Err(bad_value(parent, format!("{at}: \"{}\" is required", shown(&f.key))));
+            }
+            None | Some(serde_json::Value::Null) => {}
+            Some(value) => check_typed(f, value, 1).map_err(|e| match e {
+                ExtError::Permission(m) => ExtError::Permission(format!("{} ({at})", m.replacen("setting", "field", 1))),
+                other => other,
+            })?,
+        }
+    }
+    Ok(())
+}
+
+fn fmt_bound(b: Option<f64>) -> String {
+    b.map_or_else(|| "any".to_owned(), |b| b.to_string())
+}
+
+fn json_kind(v: &serde_json::Value) -> &'static str {
+    match v {
+        serde_json::Value::Null => "null",
+        serde_json::Value::Bool(_) => "a switch",
+        serde_json::Value::Number(_) => "a number",
+        serde_json::Value::String(_) => "text",
+        serde_json::Value::Array(_) => "a list",
+        serde_json::Value::Object(_) => "an object",
+    }
+}
+
 fn field(raw: RawField, place: Place<'_>, cx: &Context<'_>) -> Result<SettingField, ExtError> {
     let key = raw.key.trim().to_owned();
     if !valid_key(&key) {

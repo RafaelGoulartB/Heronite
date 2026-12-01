@@ -19,10 +19,16 @@
 //!   [`Limit::Stuck`] recorded. Its resident memory is checked too (the
 //!   engine's limit and [`RSS_HEADROOM`]).
 //! - **Failures**: a crash, a kill, a request that went over its time,
-//!   start failing: each counts; the extension is not started again
-//!   before an exponential backoff, and after
+//!   start failing: each counts (a turn over its budget is known by the
+//!   process saying so, never by its error's text); the extension is not
+//!   started again before an exponential backoff, and after
 //!   [`SupervisorConfig::max_failures`] in a row it is stopped until the
-//!   user enables it again ([`ExtensionSupervisor::reenable`]).
+//!   user enables it again ([`ExtensionSupervisor::reenable`]). Who keeps the
+//!   count across restarts hears each failure and stop
+//!   ([`ExtensionSupervisor::set_failure_hook`]).
+//! - **Requests**: each has an invocation id ([`next_invocation`]); the
+//!   host calls it makes carry it to the [`HostBroker`], which keeps a
+//!   user's gesture and a call budget per invocation.
 //! - **Activity** ([`ActivityStats`]): when it last ran, its host calls by
 //!   operation, its requests by host, its recent errors, its status.
 //!
@@ -55,6 +61,56 @@ pub trait HostBroker: Send + Sync {
     /// Called on a worker thread for `op` (`library.get`, `http.get`...)
     /// of extension `ext_id`; the error is the message the script sees.
     fn handle_call(&self, ext_id: &str, op: &str, args: Value) -> Result<Value, String>;
+
+    /// [`Self::handle_call`] for a call that belongs to request `invocation`
+    /// (see [`next_invocation`]; `0`: none): what a broker keeps per
+    /// request, a user's gesture and its call budget, is looked up by it.
+    fn handle_call_in(&self, ext_id: &str, op: &str, args: Value, invocation: u64) -> Result<Value, String> {
+        let _ = invocation;
+        self.handle_call(ext_id, op, args)
+    }
+
+    /// Request `invocation` of `ext_id` is over: whatever was kept for it can go.
+    fn invocation_ended(&self, ext_id: &str, invocation: u64) {
+        let _ = (ext_id, invocation);
+    }
+}
+
+static INVOCATIONS: AtomicU64 = AtomicU64::new(0);
+
+/// A new invocation id (never `0`): one per request to an extension. A
+/// caller that needs the broker to know something about a request before
+/// it runs (a user's gesture) takes one, tells the broker, and passes it
+/// to [`ExtensionSupervisor::invoke_as`].
+pub fn next_invocation() -> u64 {
+    INVOCATIONS.fetch_add(1, Ordering::SeqCst) + 1
+}
+
+/// What the supervisor tells whoever persists the circuit breaker
+/// ([`ExtensionSupervisor::set_failure_hook`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FailureNote {
+    /// One line, addresses without their queries.
+    pub reason: String,
+    /// What kind of failure it was.
+    pub kind: FailureKind,
+    /// Failures in a row, this one included.
+    pub in_a_row: u32,
+    /// It failed too often: stopped until the user enables it again.
+    pub stopped: bool,
+}
+
+/// Why a request or a process failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FailureKind {
+    /// A turn went over its time budget, or a request over its timeout.
+    Time,
+    /// The process used more memory than it may.
+    Memory,
+    /// The process stopped answering and was killed.
+    Stuck,
+    /// The process ended by itself or could not start.
+    Crash,
 }
 
 /// A broker that refuses everything.
@@ -138,26 +194,10 @@ impl LaunchSpec {
         }
     }
 
-    /// Whether host call `op` is in a module it was granted.
+    /// Whether host call `op` is in a module it was granted
+    /// ([`crate::ops::allowed`]).
     pub fn allows(&self, op: &str) -> bool {
-        if op == "notify" {
-            return self.granted_modules.iter().any(|m| m == "ui");
-        }
-        let Some((prefix, rest)) = op.split_once('.') else {
-            return false;
-        };
-        if rest.is_empty() {
-            return false;
-        }
-        let required = match prefix {
-            "games" | "stats" => "library",
-            "fs" => "files",
-            "ids" => "storage",
-            "store" if rest.starts_with("game.") => "storage",
-            "text" | "app" | "notify" => "ui",
-            other => other,
-        };
-        self.granted_modules.iter().any(|m| m == required)
+        crate::ops::allowed(&self.granted_modules, op)
     }
 }
 
@@ -285,7 +325,10 @@ impl ActivityStats {
 /// Why a request got no result.
 #[derive(Debug, Clone)]
 enum Failure {
+    /// What the script threw.
     Script(String),
+    /// A turn went over its budget (the process said so, not its text).
+    Budget(String),
     Stuck,
     Memory,
     ShuttingDown,
@@ -307,7 +350,8 @@ struct Watchdog {
     front_since: Instant,
 }
 
-type Job = (u64, String, Value);
+/// A host call to answer: its id, operation, arguments and request.
+type Job = (u64, String, Value, u64);
 
 struct HostProcess {
     ext_id: String,
@@ -316,6 +360,8 @@ struct HostProcess {
     child: Mutex<Child>,
     stdin: Mutex<Option<ChildStdin>>,
     pending: Mutex<HashMap<u64, mpsc::Sender<Result<Value, Failure>>>>,
+    /// The invocation of each request in flight, by request id.
+    invocations: Mutex<HashMap<u64, u64>>,
     ready: Mutex<Option<mpsc::Sender<Result<(Vec<String>, usize), String>>>>,
     next_req: AtomicU64,
     watchdog: Mutex<Watchdog>,
@@ -427,6 +473,7 @@ fn teardown(procs: &[Arc<HostProcess>], graceful: bool) {
 // The supervisor.
 
 struct Entry {
+    id: String,
     spec: Arc<LaunchSpec>,
     process: Option<Arc<HostProcess>>,
     starting: bool,
@@ -460,6 +507,8 @@ struct State {
 }
 
 type Listener = Arc<dyn Fn(&str, &ActivityStats) + Send + Sync>;
+type FailureHook = Arc<dyn Fn(&str, &FailureNote) + Send + Sync>;
+type SuccessHook = Arc<dyn Fn(&str) + Send + Sync>;
 
 struct Inner {
     config: SupervisorConfig,
@@ -469,6 +518,8 @@ struct Inner {
     threads_alive: Arc<AtomicUsize>,
     stop: AtomicBool,
     listener: Mutex<Option<Listener>>,
+    failure_hook: Mutex<Option<FailureHook>>,
+    success_hook: Mutex<Option<SuccessHook>>,
 }
 
 /// Counts a thread for [`ExtensionSupervisor::live_threads`] while it runs.
@@ -515,25 +566,39 @@ impl Inner {
     }
 
     /// Counts a failure of `e`: the backoff, or stopped at the limit.
-    /// Returns whether it is now stopped.
-    fn fail(&self, e: &mut Entry, reason: &str, limit: Option<Limit>) -> bool {
+    /// Returns whether it is now stopped. The failure hook hears of it.
+    fn fail(&self, e: &mut Entry, kind: FailureKind, reason: &str, limit: Option<Limit>) -> bool {
         e.stats.error(reason);
         e.stats.failures_in_a_row = e.stats.failures_in_a_row.saturating_add(1);
         if limit.is_some() {
             e.stats.last_limit = limit;
         }
-        if e.stats.failures_in_a_row >= self.config.max_failures {
-            e.stopped = Some(e.stats.errors.back().map_or_else(|| reason.to_owned(), |x| x.message.clone()));
-            true
+        let stopped = e.stats.failures_in_a_row >= self.config.max_failures;
+        let shown = e.stats.errors.back().map_or_else(|| reason.to_owned(), |x| x.message.clone());
+        if stopped {
+            e.stopped = Some(shown.clone());
         } else {
             e.backoff_until = Some(Instant::now() + self.config.backoff(e.stats.failures_in_a_row));
-            false
         }
+        let hook = self.failure_hook.lock().clone();
+        if let Some(hook) = hook {
+            hook(&e.id, &FailureNote { reason: shown, kind, in_a_row: e.stats.failures_in_a_row, stopped });
+        }
+        stopped
     }
 
-    fn succeed(e: &mut Entry) {
+    /// A request went well (or the user enabled `e` again): the failures
+    /// in a row start again.
+    fn succeed(&self, e: &mut Entry) {
+        let had_failures = e.stats.failures_in_a_row > 0 || e.stopped.is_some();
         e.stats.failures_in_a_row = 0;
         e.backoff_until = None;
+        if had_failures {
+            let hook = self.success_hook.lock().clone();
+            if let Some(hook) = hook {
+                hook(&e.id);
+            }
+        }
     }
 
     /// The running process of `id`, started if need be.
@@ -555,7 +620,7 @@ impl Inner {
                     // Ended before the watchdog saw it: a crash.
                     e.process = None;
                     retired.push(p);
-                    if self.fail(e, "the extension process ended unexpectedly", None) {
+                    if self.fail(e, FailureKind::Crash, "the extension process ended unexpectedly", None) {
                         break Err(ExtError::Stopped("the extension process ended unexpectedly".into()));
                     }
                 }
@@ -612,7 +677,8 @@ impl Inner {
                             if limit.is_some() {
                                 e.stats.kills += 1;
                             }
-                            if self.fail(e, &err.to_string(), limit) {
+                            let kind = if limit.is_some() { FailureKind::Stuck } else { FailureKind::Crash };
+                            if self.fail(e, kind, &err.to_string(), limit) {
                                 Err(ExtError::Stopped(err.to_string()))
                             } else {
                                 Err(err)
@@ -668,6 +734,7 @@ impl Inner {
             child: Mutex::new(child),
             stdin: Mutex::new(Some(stdin)),
             pending: Mutex::new(HashMap::new()),
+            invocations: Mutex::new(HashMap::new()),
             ready: Mutex::new(None),
             next_req: AtomicU64::new(0),
             watchdog: Mutex::new(Watchdog { turns: VecDeque::new(), front_since: Instant::now() }),
@@ -708,6 +775,7 @@ impl Inner {
             entry: spec.entry.clone(),
             memory_limit: usize::try_from(spec.memory_limit).unwrap_or(usize::MAX),
             granted_modules: spec.granted_modules.clone(),
+            ops: crate::ops::ops_for(&spec.granted_modules),
         };
         if let Err(e) = proc.send(&activate, ACTIVATE_BUDGET) {
             teardown(&[proc], false);
@@ -745,7 +813,7 @@ impl Inner {
                 let Some(p) = e.process.clone() else { continue };
                 if p.has_ended() {
                     e.process = None;
-                    self.fail(e, "the extension process ended unexpectedly", None);
+                    self.fail(e, FailureKind::Crash, "the extension process ended unexpectedly", None);
                     killed.push(p);
                     changed.push(id.clone());
                 } else if p.overdue(grace) {
@@ -754,7 +822,7 @@ impl Inner {
                     e.stats.kills += 1;
                     let budget = p.watchdog.lock().turns.front().copied().unwrap_or_default();
                     let why = format!("a turn of {} ms got no answer within {} ms more (stuck)", budget.as_millis(), grace.as_millis());
-                    self.fail(e, &why, Some(Limit::Stuck));
+                    self.fail(e, FailureKind::Stuck, &why, Some(Limit::Stuck));
                     killed.push(p);
                     changed.push(id.clone());
                 } else if check_rss {
@@ -765,7 +833,7 @@ impl Inner {
                         e.process = None;
                         e.stats.kills += 1;
                         let why = format!("it used {} MB, more than {} MB", rss.unwrap_or(0) >> 20, p.memory_cap >> 20);
-                        self.fail(e, &why, Some(Limit::Memory));
+                        self.fail(e, FailureKind::Memory, &why, Some(Limit::Memory));
                         killed.push(p);
                         changed.push(id.clone());
                     }
@@ -838,17 +906,19 @@ fn read_output(p: &Arc<HostProcess>, out: ChildStdout, calls: &mpsc::Sender<Job>
                     None => note(&|s| s.error(&message)),
                 }
             }
-            GuestToHost::Call { call_id, op, args } => {
+            GuestToHost::Call { call_id, op, args, req_id } => {
                 p.inflight_calls.fetch_add(1, Ordering::SeqCst);
                 note(&|s| *s.calls_by_op.entry(op.clone()).or_default() += 1);
-                if calls.send((call_id, op, args)).is_err() {
+                // The request it belongs to, if it is still running.
+                let invocation = p.invocations.lock().get(&req_id).copied().unwrap_or(0);
+                if calls.send((call_id, op, args, invocation)).is_err() {
                     p.inflight_calls.fetch_sub(1, Ordering::SeqCst);
                 }
             }
-            GuestToHost::InvokeResult { req_id, result, heap_bytes } => {
+            GuestToHost::InvokeResult { req_id, result, heap_bytes, over_budget } => {
                 p.heap_bytes.store(heap_bytes, Ordering::Relaxed);
                 if let Some(tx) = p.pending.lock().remove(&req_id) {
-                    let _ = tx.send(result.map_err(Failure::Script));
+                    let _ = tx.send(result.map_err(|m| if over_budget { Failure::Budget(m) } else { Failure::Script(m) }));
                 }
             }
             GuestToHost::Heartbeat { heap_bytes } => {
@@ -876,9 +946,9 @@ fn read_output(p: &Arc<HostProcess>, out: ChildStdout, calls: &mpsc::Sender<Job>
 fn answer_calls(p: &Arc<HostProcess>, rx: &Mutex<mpsc::Receiver<Job>>, broker: &dyn HostBroker) {
     loop {
         let job = rx.lock().recv();
-        let Ok((call_id, op, args)) = job else { return };
+        let Ok((call_id, op, args, invocation)) = job else { return };
         let result = if p.spec.allows(&op) {
-            std::panic::catch_unwind(AssertUnwindSafe(|| broker.handle_call(&p.ext_id, &op, args)))
+            std::panic::catch_unwind(AssertUnwindSafe(|| broker.handle_call_in(&p.ext_id, &op, args, invocation)))
                 .unwrap_or_else(|_| Err(format!("{op}: the host failed")))
         } else {
             Err(format!("{op}: not granted by the extension's manifest"))
@@ -905,6 +975,8 @@ impl ExtensionSupervisor {
             threads_alive: Arc::new(AtomicUsize::new(0)),
             stop: AtomicBool::new(false),
             listener: Mutex::new(None),
+            failure_hook: Mutex::new(None),
+            success_hook: Mutex::new(None),
         });
         let weak = Arc::downgrade(&inner);
         let monitor = spawn_counted(&inner.threads_alive, "ext-watchdog".into(), move || {
@@ -953,8 +1025,9 @@ impl ExtensionSupervisor {
                 }
                 None => {
                     st.exts.insert(
-                        id,
+                        id.clone(),
                         Entry {
+                            id,
                             spec: Arc::new(spec),
                             process: None,
                             starting: false,
@@ -1001,7 +1074,15 @@ impl ExtensionSupervisor {
     /// Calls `handler` (an export of its entry module) with `args`; waits
     /// for what it settles to, within `opts.timeout`.
     pub fn invoke(&self, id: &str, handler: &str, args: Value, opts: InvokeOptions) -> Result<Value, ExtError> {
-        self.request(id, opts, false, |req_id, turn_budget_ms| HostToGuest::Invoke {
+        self.invoke_as(id, handler, args, opts, next_invocation())
+    }
+
+    /// [`Self::invoke`] as request `invocation` (from [`next_invocation`]):
+    /// the host calls the handler makes reach the broker with it, so what
+    /// the caller told the broker about it (a gesture) applies to them
+    /// alone.
+    pub fn invoke_as(&self, id: &str, handler: &str, args: Value, opts: InvokeOptions, invocation: u64) -> Result<Value, ExtError> {
+        self.request(id, opts, false, invocation, |req_id, turn_budget_ms| HostToGuest::Invoke {
             req_id,
             handler: handler.to_owned(),
             args,
@@ -1012,15 +1093,30 @@ impl ExtensionSupervisor {
     /// Delivers event `name` to the listeners `id` registered; waits until
     /// they settle.
     pub fn event(&self, id: &str, name: &str, payload: Value, opts: InvokeOptions) -> Result<(), ExtError> {
-        self.request(id, opts, true, |req_id, turn_budget_ms| HostToGuest::Event { req_id, name: name.to_owned(), payload, turn_budget_ms })
-            .map(|_| ())
+        self.request(id, opts, true, next_invocation(), |req_id, turn_budget_ms| HostToGuest::Event {
+            req_id,
+            name: name.to_owned(),
+            payload,
+            turn_budget_ms,
+        })
+        .map(|_| ())
     }
 
-    fn request(&self, id: &str, opts: InvokeOptions, event: bool, make: impl FnOnce(u64, u64) -> HostToGuest) -> Result<Value, ExtError> {
+    fn request(
+        &self,
+        id: &str,
+        opts: InvokeOptions,
+        event: bool,
+        invocation: u64,
+        make: impl FnOnce(u64, u64) -> HostToGuest,
+    ) -> Result<Value, ExtError> {
         let proc = self.inner.ensure_running(id)?;
         let (tx, rx) = mpsc::channel();
         let req_id = proc.next_req.fetch_add(1, Ordering::SeqCst) + 1;
         proc.pending.lock().insert(req_id, tx);
+        proc.invocations.lock().insert(req_id, invocation);
+        // However this ends, the invocation's host calls stop being its own.
+        let _ended = InvocationEnd { proc: proc.clone(), req_id, broker: self.inner.broker.clone(), invocation };
         if proc.has_ended() {
             proc.pending.lock().remove(&req_id);
             return Err(ExtError::Runtime("the extension process ended".into()));
@@ -1043,16 +1139,17 @@ impl ExtensionSupervisor {
             proc.pending.lock().remove(&req_id);
         }
         // What to count, and the answer.
-        let (failure, answer): (Option<(String, Option<Limit>)>, Result<Value, ExtError>) = match outcome {
+        type Counted = (String, FailureKind, Option<Limit>);
+        let (failure, answer): (Option<Counted>, Result<Value, ExtError>) = match outcome {
             Ok(Ok(value)) => (None, Ok(value)),
+            Ok(Err(Failure::Budget(message))) => {
+                let message = heronite_package::net::scrub(&message);
+                (Some((message.clone(), FailureKind::Time, Some(Limit::Time))), Err(ExtError::Script(message)))
+            }
             Ok(Err(Failure::Script(message))) => {
                 let message = heronite_package::net::scrub(&message);
-                if message.contains("turn budget") {
-                    (Some((message.clone(), Some(Limit::Time))), Err(ExtError::Script(message)))
-                } else {
-                    self.inner.note(id, |s| s.error(&message));
-                    return Err(ExtError::Script(message));
-                }
+                self.inner.note(id, |s| s.error(&message));
+                return Err(ExtError::Script(message));
             }
             // Counted by the watchdog when it killed it.
             Ok(Err(Failure::Stuck)) => return Err(ExtError::Stuck("its process stopped answering and was killed".into())),
@@ -1064,7 +1161,7 @@ impl ExtensionSupervisor {
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 let why = format!("it did not finish within {} s", opts.timeout.as_secs_f32());
-                (Some((why.clone(), Some(Limit::Time))), Err(ExtError::Runtime(why)))
+                (Some((why.clone(), FailureKind::Time, Some(Limit::Time))), Err(ExtError::Runtime(why)))
             }
         };
         let mut stop = None;
@@ -1072,9 +1169,9 @@ impl ExtensionSupervisor {
             let mut st = self.inner.state.lock();
             if let Some(e) = st.exts.get_mut(id) {
                 match &failure {
-                    None => Inner::succeed(e),
-                    Some((why, limit)) => {
-                        if self.inner.fail(e, why, *limit) {
+                    None => self.inner.succeed(e),
+                    Some((why, kind, limit)) => {
+                        if self.inner.fail(e, *kind, why, *limit) {
                             stop = e.process.take();
                         }
                     }
@@ -1091,6 +1188,28 @@ impl ExtensionSupervisor {
         answer
     }
 
+    /// Hears every failure the circuit breaker counts (and the stop it
+    /// ends in): where it is made to last across restarts. Called on
+    /// whichever thread noticed, with the supervisor's state held: it must
+    /// be quick and must not call back into the supervisor.
+    pub fn set_failure_hook(&self, hook: impl Fn(&str, &FailureNote) + Send + Sync + 'static) {
+        *self.inner.failure_hook.lock() = Some(Arc::new(hook));
+    }
+
+    /// Hears that an extension that had failures (or was stopped) went well
+    /// or was enabled again. Same rules as [`Self::set_failure_hook`].
+    pub fn set_success_hook(&self, hook: impl Fn(&str) + Send + Sync + 'static) {
+        *self.inner.success_hook.lock() = Some(Arc::new(hook));
+    }
+
+    /// Starts `id`'s failures in a row at `n`: what an earlier run persisted
+    /// (call after [`Self::register`]), so the limit counts across restarts.
+    pub fn seed_failures(&self, id: &str, n: u32) {
+        if let Some(e) = self.inner.state.lock().exts.get_mut(id) {
+            e.stats.failures_in_a_row = n;
+        }
+    }
+
     /// Counts the crash of `proc` (the process of `id` that ended under a
     /// request) unless the watchdog already did.
     fn retire_crashed(&self, id: &str, proc: &Arc<HostProcess>) {
@@ -1099,7 +1218,7 @@ impl ExtensionSupervisor {
             match st.exts.get_mut(id) {
                 Some(e) if e.process.as_ref().is_some_and(|p| Arc::ptr_eq(p, proc)) => {
                     e.process = None;
-                    self.inner.fail(e, "the extension process ended unexpectedly", None);
+                    self.inner.fail(e, FailureKind::Crash, "the extension process ended unexpectedly", None);
                     true
                 }
                 _ => false,
@@ -1140,7 +1259,7 @@ impl ExtensionSupervisor {
     pub fn reenable(&self, id: &str) {
         if let Some(e) = self.inner.state.lock().exts.get_mut(id) {
             e.stopped = None;
-            Inner::succeed(e);
+            self.inner.succeed(e);
         }
         self.inner.changed.notify_all();
         self.inner.notify(id);
@@ -1158,6 +1277,22 @@ impl ExtensionSupervisor {
     /// leaked by.
     pub fn live_threads(&self) -> usize {
         self.inner.threads_alive.load(Ordering::SeqCst)
+    }
+}
+
+/// Ends a request's invocation when the request's call returns, however it
+/// returns.
+struct InvocationEnd {
+    proc: Arc<HostProcess>,
+    req_id: u64,
+    broker: Arc<dyn HostBroker>,
+    invocation: u64,
+}
+
+impl Drop for InvocationEnd {
+    fn drop(&mut self) {
+        self.proc.invocations.lock().remove(&self.req_id);
+        self.broker.invocation_ended(&self.proc.ext_id, self.invocation);
     }
 }
 

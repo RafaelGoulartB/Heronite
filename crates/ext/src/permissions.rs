@@ -190,14 +190,26 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
         let name = m.library.as_ref().map_or("a store", |l| l.name.as_str());
         out.push(item("library.store", High, format!("Adds the games of {name} to your library"), "as a store of their own"));
     }
-    for (on, key, level, title) in [
-        (p.launch.observe, "launch.observe", Medium, "Knows when you start and stop games"),
-        (p.launch.hook, "launch.hook", High, "Runs before a game starts"),
-        (p.launch.veto, "launch.veto", High, "May cancel a game's launch"),
-        (p.launch.control, "launch.control", High, "Starts and stops games"),
+    for (on, key, level, title, detail) in [
+        (p.launch.observe, "launch.observe", Medium, "Knows when you start and stop games", ""),
+        (
+            p.launch.hook,
+            "launch.hook",
+            High,
+            "Runs before a game starts",
+            "its onBeforeLaunch({ game, key }) answers { env: { NAME: value } } to add environment variables (never PATH, LD_*, WINE*, PROTON*, STEAM*, DXVK*, VKD3D*, HOME, USER, DISPLAY, XDG_*); at most 3 seconds, and it never holds the launch",
+        ),
+        (
+            p.launch.veto,
+            "launch.veto",
+            High,
+            "May cancel a game's launch",
+            "its onBeforeLaunch answers { cancel: true, reason } and the game does not start; a slow or failing extension never blocks it",
+        ),
+        (p.launch.control, "launch.control", High, "Starts and stops games", "only from something you click"),
     ] {
         if on {
-            out.push(item(key, level, title, ""));
+            out.push(item(key, level, title, detail));
         }
     }
     for w in &p.auth.web_login {
@@ -305,11 +317,13 @@ pub fn permissions_digest(m: &Manifest) -> String {
 }
 
 /// The `heronite:<module>` names `m` may import: what every extension has
-/// (its own settings, storage, published data, dialogs, log) and what its
-/// permissions open. The host still checks every call.
+/// (its own settings, storage, published data, dialogs, log, its package's
+/// assets, text helpers) and what its permissions open. Every operation
+/// family the broker answers ([`crate::ops::OPS`]) is importable by its
+/// own name. The host still checks every call.
 pub fn granted_modules(m: &Manifest) -> Vec<String> {
     let p = &m.permissions;
-    let mut out: Vec<&str> = vec!["settings", "storage", "data", "ui", "log"];
+    let mut out: Vec<&str> = vec!["settings", "storage", "data", "ui", "log", "ids", "text", "app", "notify", "assets"];
     let net = &p.network;
     if !net.hosts.is_empty()
         || net.local.is_some()
@@ -319,9 +333,12 @@ pub fn granted_modules(m: &Manifest) -> Vec<String> {
     }
     if !p.files.pick.is_empty() || p.files.export {
         out.push("files");
+        out.push("fs");
     }
     if !p.library.read.is_empty() || !p.library.write.is_empty() || !p.library.create.is_empty() {
         out.push("library");
+        out.push("games");
+        out.push("stats");
     }
     if p.library.store {
         out.push("store");
@@ -344,6 +361,83 @@ pub fn granted_modules(m: &Manifest) -> Vec<String> {
     out.into_iter().map(str::to_owned).collect()
 }
 
+/// What `new` allows more of than `old` under a permission both have (see
+/// [`PermissionDiff::between`]).
+fn escalations(old: &Manifest, new: &Manifest) -> Vec<PermissionItem> {
+    use RiskLevel::*;
+    let (o, n) = (&old.permissions, &new.permissions);
+    let mut out = Vec::new();
+    if let (Some(a), Some(b)) = (&o.background, &n.background) {
+        if b.every < a.every {
+            let title =
+                format!("Runs in the background more often: every {} (was every {})", duration_text(b.every), duration_text(a.every));
+            out.push(item(format!("background.every:{}", b.every.as_secs()), Medium, title, "paused while you play"));
+        }
+    }
+    if !n.network.hosts.is_empty() && n.network.rate.interval() < o.network.rate.interval() {
+        let title = format!("Sends requests faster: at most {} (was {})", n.network.rate.text(), o.network.rate.text());
+        out.push(item(format!("network.rate:{}", n.network.rate.text()), Medium, title, "to the hosts it may connect to"));
+    }
+    if let (Some(a), Some(b)) = (&o.network.local, &n.network.local) {
+        for key in b.origins_from.iter().filter(|k| !a.origins_from.contains(k)) {
+            let label = new.settings.field(key).and_then(|f| f.label.clone()).unwrap_or_else(|| key.clone());
+            out.push(item(
+                format!("network.local.origin.{key}"),
+                High,
+                format!("Connects to one more local address: the one you type in {label}"),
+                "on this computer or your local network",
+            ));
+        }
+    }
+    for w in &n.auth.web_login {
+        if o.auth.web_login.iter().any(|x| x.id == w.id && x != w) {
+            out.push(item(
+                format!("auth.web_login.{}:changed", w.id),
+                High,
+                format!("Signs you in somewhere else: {}", w.session_for),
+                "its sign-in page or where its cookies go changed",
+            ));
+        }
+    }
+    for p in &n.files.pick {
+        if o.files.pick(&p.id).is_some_and(|q| q.kind != p.kind) {
+            let what = if p.kind == PickKind::Folder { "a folder" } else { "a file" };
+            out.push(item(
+                format!("files.pick.{}:kind", p.id),
+                High,
+                format!("Now asks for {what} to choose in \"{}\"", p.id),
+                p.purpose.clone(),
+            ));
+        }
+    }
+    if let (Some(a), Some(b)) = (&old.library, &new.library) {
+        if n.library.store && (a.store != b.store || a.name != b.name) {
+            out.push(item(
+                format!("library.store:{}", b.store),
+                High,
+                format!("Adds the games of {} to your library", b.name),
+                "as a store of their own",
+            ));
+        }
+    }
+    if new.memory > old.memory && new.memory > DEFAULT_MEMORY {
+        out.push(item(
+            format!("memory:{}", new.memory / (1024 * 1024)),
+            Low,
+            format!("Uses up to {} MB of memory", new.memory / (1024 * 1024)),
+            "more than before",
+        ));
+    }
+    // What was asked at run time is now asked at install: more than before.
+    let now = summary(new);
+    for key in o.optional.iter().filter(|k| !n.optional.contains(k)) {
+        if let Some(i) = now.iter().find(|i| i.key.split(':').next() == Some(key.as_str())) {
+            out.push(item(format!("optional.required:{key}"), i.level, format!("{} (no longer asked later)", i.title), i.detail.clone()));
+        }
+    }
+    out
+}
+
 /// What an update changes in what an extension may do.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PermissionDiff {
@@ -357,12 +451,24 @@ pub struct PermissionDiff {
 }
 
 impl PermissionDiff {
-    /// `old` → `new` of the same extension.
+    /// `old` → `new` of the same extension: the items that are only in one
+    /// of them, and what the same permission now allows more of (a
+    /// background run more often, faster requests, a new local origin, a
+    /// changed sign-in, a pick for another kind, a bigger memory, another
+    /// store, a permission that is no longer optional): each of those is an
+    /// added item of its own, so the update waits for the user.
     pub fn between(old: &Manifest, new: &Manifest) -> Self {
         let before = summary(old);
+        let mut added: Vec<PermissionItem> = summary(new).into_iter().filter(|a| !before.iter().any(|b| b.key == a.key)).collect();
         let after = summary(new);
+        for item in escalations(old, new) {
+            if !added.iter().any(|a| a.key == item.key) {
+                added.push(item);
+            }
+        }
+        added.sort_by_key(|i| std::cmp::Reverse(i.level));
         Self {
-            added: after.iter().filter(|a| !before.iter().any(|b| b.key == a.key)).cloned().collect(),
+            added,
             removed: before.iter().filter(|b| !after.iter().any(|a| a.key == b.key)).cloned().collect(),
             author_changed: old.author != new.author,
         }
@@ -640,7 +746,7 @@ impl GrantStore {
 
     /// The user approved optional permission `key` of `m`.
     pub fn approve_optional(&self, m: &Manifest, key: &str) -> Result<(), ExtError> {
-        if !m.permissions.is_optional(key) {
+        if !m.permissions.covers_optional(key) {
             return Err(ExtError::Permission(format!("\"{}\" is not an optional permission of the manifest", crate::manifest::shown(key))));
         }
         let at = now_secs();
@@ -743,7 +849,7 @@ impl GrantStore {
     pub fn retain_allowed(&self, m: &Manifest) -> Result<(), ExtError> {
         self.change(|g| {
             g.handles.retain(|_, h| m.permissions.files.pick(&h.pick).is_some_and(|p| p.kind == h.kind && p.access.covers(h.access)));
-            g.optional.retain(|k, _| m.permissions.is_optional(k));
+            g.optional.retain(|k, _| m.permissions.covers_optional(k));
             if m.permissions.network.local.is_none() {
                 g.local_origins.clear();
             }

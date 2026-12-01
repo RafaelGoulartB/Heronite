@@ -22,7 +22,7 @@ fn invoke(req_id: u64, handler: &str, args: serde_json::Value) -> HostToGuest {
 /// The result of request `req_id` among `out`.
 fn result_of(out: &[GuestToHost], req_id: u64) -> Option<Result<serde_json::Value, String>> {
     out.iter().find_map(|m| match m {
-        GuestToHost::InvokeResult { req_id: r, result, heap_bytes } if *r == req_id => {
+        GuestToHost::InvokeResult { req_id: r, result, heap_bytes, .. } if *r == req_id => {
             assert!(*heap_bytes > 0);
             Some(result.clone())
         }
@@ -37,6 +37,7 @@ fn start_answers_ready_with_the_exports() {
         entry: "main.js".into(),
         memory_limit: 8 * 1024 * 1024,
         granted_modules: Vec::new(),
+        ops: Vec::new(),
     };
     let (engine, ready) = PersistentEngine::start(activate);
     match ready {
@@ -93,7 +94,7 @@ fn a_host_call_round_trips_without_blocking() {
         &[],
     );
     let out = engine.handle(invoke(7, "hello", json!({ "id": "g1" })));
-    let [GuestToHost::Call { call_id, op, args }] = out.as_slice() else { panic!("{out:?}") };
+    let [GuestToHost::Call { call_id, op, args, .. }] = out.as_slice() else { panic!("{out:?}") };
     assert_eq!((op.as_str(), args), ("library.get", &json!({ "id": "g1" })));
     let call_id = *call_id;
     // Another request runs while the first waits for the host.
@@ -115,7 +116,7 @@ fn a_granted_module_asks_the_host() {
         &["library"],
     );
     let out = engine.handle(invoke(1, "run", json!(null)));
-    let [GuestToHost::Call { call_id, op, args }] = out.as_slice() else { panic!("{out:?}") };
+    let [GuestToHost::Call { call_id, op, args, .. }] = out.as_slice() else { panic!("{out:?}") };
     assert_eq!((op.as_str(), args), ("library.get", &json!({ "id": 1 })));
     let out = engine.handle(HostToGuest::CallReply { call_id: *call_id, result: Ok(json!("game")) });
     let [GuestToHost::Call { call_id, op, .. }] = out.as_slice() else { panic!("{out:?}") };
@@ -248,4 +249,88 @@ fn the_persistent_sandbox_has_no_eval_and_imports_only_its_package() {
     assert_eq!(result_of(&engine.handle(invoke(2, "lazy", json!(null))), 2), Some(Ok(json!("loaded later"))));
     let out = result_of(&engine.handle(invoke(3, "outside", json!(null))), 3).unwrap().unwrap();
     assert!(out.as_str().unwrap().contains("leaves the package"), "{out}");
+}
+
+/// The request a call of `out` belongs to.
+fn call_req(out: &[GuestToHost]) -> Vec<(u64, String)> {
+    out.iter()
+        .filter_map(|m| match m {
+            GuestToHost::Call { req_id, op, .. } => Some((*req_id, op.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_host_call_names_the_request_it_belongs_to_even_after_an_await() {
+    let mut engine = engine(
+        &[(
+            "main.js",
+            "export async function flow(_, ctx) {\n  await ctx.call('a.first');\n  await new Promise((r) => setTimeout(r, 100));\n  await ctx.call('a.second');\n  return 'done';\n}\nexport async function other(_, ctx) { await ctx.call('b.only'); }\nexport function ping(_, ctx) { ctx.call('c.sync'); }",
+        )],
+        &[],
+    );
+    let out = engine.handle(invoke(11, "flow", json!(null)));
+    assert_eq!(call_req(&out), [(11, "a.first".to_owned())]);
+    let first = match &out[0] {
+        GuestToHost::Call { call_id, .. } => *call_id,
+        other => panic!("{other:?}"),
+    };
+    // Another request calls in between: its own number.
+    let out = engine.handle(invoke(12, "other", json!(null)));
+    assert_eq!(call_req(&out), [(12, "b.only".to_owned())]);
+    // The answer wakes request 11; its next call (after a timer) is still 11's.
+    assert!(call_req(&engine.handle(HostToGuest::CallReply { call_id: first, result: Ok(json!(1)) })).is_empty());
+    std::thread::sleep(Duration::from_millis(150));
+    let out = engine.run_timers();
+    assert_eq!(call_req(&out), [(11, "a.second".to_owned())]);
+    // A call made in a synchronous handler.
+    assert_eq!(call_req(&engine.handle(invoke(13, "ping", json!(null)))), [(13, "c.sync".to_owned())]);
+}
+
+#[test]
+fn a_module_refuses_a_method_the_host_did_not_list() {
+    let files = package(&[(
+        "main.js",
+        "import library from 'heronite:library';\nimport store from 'heronite:store';\nexport async function good() { return await library.get({ id: 1 }); }\nexport async function nested() { return await store.game.get({ key: 'k' }); }\nexport async function bad() { return await library.explode({}); }\nexport async function worse() { return await store.game.explode({}); }",
+    )]);
+    let granted = vec!["library".to_owned(), "store".to_owned()];
+    let ops = vec!["library.get".to_owned(), "library.query".to_owned(), "store.game.get".to_owned(), "store.sync".to_owned()];
+    let mut engine = PersistentEngine::activate_with_ops(&files, "main.js", 16 << 20, &granted, &ops).unwrap();
+    let out = engine.handle(invoke(1, "good", json!(null)));
+    assert_eq!(call_req(&out), [(1, "library.get".to_owned())]);
+    let out = engine.handle(invoke(2, "nested", json!(null)));
+    assert_eq!(call_req(&out), [(2, "store.game.get".to_owned())]);
+    let out = engine.handle(invoke(3, "bad", json!(null)));
+    let Some(Err(e)) = result_of(&out, 3) else { panic!("{out:?}") };
+    assert!(e.contains("heronite:library has no method \"explode\"") && e.contains("get, query"), "{e}");
+    assert!(call_req(&out).is_empty(), "nothing was sent to the host");
+    let out = engine.handle(invoke(4, "worse", json!(null)));
+    let Some(Err(e)) = result_of(&out, 4) else { panic!("{out:?}") };
+    assert!(e.contains("has no method \"game.explode\""), "{e}");
+    // Without a list (an older host) any method goes through, as before.
+    let mut open = PersistentEngine::activate(&files, "main.js", 16 << 20, &granted).unwrap();
+    assert_eq!(call_req(&open.handle(invoke(5, "bad", json!(null)))), [(5, "library.explode".to_owned())]);
+}
+
+#[test]
+fn a_turn_over_budget_is_flagged_for_the_host() {
+    let mut engine = engine(
+        &[(
+            "main.js",
+            "export function spin() { for (;;) {} }\nexport function oops() { throw new Error('ran longer than its turn budget'); }",
+        )],
+        &[],
+    );
+    let flag = |out: &[GuestToHost], id: u64| {
+        out.iter().find_map(|m| match m {
+            GuestToHost::InvokeResult { req_id, over_budget, .. } if *req_id == id => Some(*over_budget),
+            _ => None,
+        })
+    };
+    assert_eq!(
+        flag(&engine.handle(HostToGuest::Invoke { req_id: 1, handler: "spin".into(), args: json!(null), turn_budget_ms: 60 }), 1),
+        Some(true)
+    );
+    assert_eq!(flag(&engine.handle(invoke(2, "oops", json!(null))), 2), Some(false), "what a script says is not the engine's word");
 }

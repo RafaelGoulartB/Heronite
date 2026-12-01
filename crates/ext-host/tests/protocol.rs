@@ -76,6 +76,7 @@ fn activate(main: &str) -> HostToGuest {
         entry: "main.js".into(),
         memory_limit: 16 << 20,
         granted_modules: vec!["library".into()],
+        ops: Vec::new(),
     }
 }
 
@@ -92,8 +93,9 @@ fn activate_invoke_call_reply_and_shutdown() {
     assert_eq!(exports, ["hello", "later", "spin"]);
 
     host.send(&invoke(1, "hello", json!({ "id": "g1" }), 500));
-    let GuestToHost::Call { call_id, op, args } = host.next() else { panic!("no call") };
+    let GuestToHost::Call { call_id, op, args, req_id } = host.next() else { panic!("no call") };
     assert_eq!((op.as_str(), args), ("library.get", json!({ "id": "g1" })));
+    assert_eq!(req_id, 1, "a host call belongs to the request that made it");
     assert!(matches!(host.next(), GuestToHost::Heartbeat { heap_bytes } if heap_bytes > 0));
 
     host.send(&HostToGuest::CallReply { call_id, result: Ok(json!({ "title": "Portal" })) });
@@ -117,7 +119,10 @@ fn activate_invoke_call_reply_and_shutdown() {
     let started = Instant::now();
     host.send(&invoke(3, "spin", json!(null), 100));
     match host.next() {
-        GuestToHost::InvokeResult { req_id: 3, result: Err(e), .. } => assert!(e.contains("turn budget"), "{e}"),
+        GuestToHost::InvokeResult { req_id: 3, result: Err(e), over_budget, .. } => {
+            assert!(e.contains("turn budget"), "{e}");
+            assert!(over_budget, "an over-budget turn is flagged, not guessed from its text");
+        }
         other => panic!("{other:?}"),
     }
     assert!(started.elapsed() < Duration::from_secs(2));

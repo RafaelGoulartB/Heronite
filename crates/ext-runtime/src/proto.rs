@@ -26,6 +26,12 @@ pub enum HostToGuest {
         entry: String,
         memory_limit: usize,
         granted_modules: Vec<String>,
+        /// Every operation (`library.get`) the granted modules answer. When
+        /// it is not empty, `heronite:<module>` refuses a method that is
+        /// not in it, with a message that names the ones it has; empty
+        /// (an older host) keeps any method name.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        ops: Vec<String>,
     },
     /// Calls export `handler` with `args` and the `ctx` object.
     Invoke {
@@ -63,12 +69,22 @@ pub enum GuestToHost {
         call_id: u64,
         op: String,
         args: serde_json::Value,
+        /// The request (an invoke or an event) this call belongs to: the
+        /// one running when it was made, or whose host call's answer led
+        /// to it; `0` when none (a timer set at load, a stray promise).
+        /// The host keeps a user's gesture and a call budget per request.
+        #[serde(default, skip_serializing_if = "is_zero")]
+        req_id: u64,
     },
     /// What request `req_id` (an invoke or an event) settled to.
     InvokeResult {
         req_id: u64,
         result: Result<serde_json::Value, String>,
         heap_bytes: usize,
+        /// The request failed because its turn went over its time budget
+        /// (as opposed to an error the script threw).
+        #[serde(default, skip_serializing_if = "is_false")]
+        over_budget: bool,
     },
     Heartbeat {
         heap_bytes: usize,
@@ -78,6 +94,14 @@ pub enum GuestToHost {
     Error {
         message: String,
     },
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 /// `message` as one line.
@@ -113,7 +137,7 @@ mod tests {
         assert_eq!(decode::<HostToGuest>(&format!("{}\n", encode(&reply))).unwrap(), reply);
         assert_eq!(encode(&HostToGuest::Shutdown), r#"{"type":"shutdown"}"#);
 
-        let result = GuestToHost::InvokeResult { req_id: 7, result: Ok(json!([1, 2])), heap_bytes: 1024 };
+        let result = GuestToHost::InvokeResult { req_id: 7, result: Ok(json!([1, 2])), heap_bytes: 1024, over_budget: false };
         assert_eq!(
             serde_json::to_value(&result).unwrap(),
             json!({ "type": "invokeResult", "reqId": 7, "result": { "Ok": [1, 2] }, "heapBytes": 1024 })
@@ -123,8 +147,14 @@ mod tests {
             entry: "main.js".into(),
             memory_limit: 1 << 24,
             granted_modules: vec!["library".into()],
+            ops: vec!["library.get".into()],
         };
         assert_eq!(decode::<HostToGuest>(&encode(&activate)).unwrap(), activate);
+        // An older host's activation has no `ops`; a call without `reqId` is request 0.
+        let older = r#"{"type":"activate","files":{},"entry":"main.js","memoryLimit":1,"grantedModules":[]}"#;
+        assert!(matches!(decode::<HostToGuest>(older).unwrap(), HostToGuest::Activate { ops, .. } if ops.is_empty()));
+        let call = r#"{"type":"call","callId":1,"op":"log.info","args":null}"#;
+        assert!(matches!(decode::<GuestToHost>(call).unwrap(), GuestToHost::Call { req_id: 0, .. }));
         assert!(decode::<GuestToHost>(r#"{"type":"teleport"}"#).is_err());
         assert!(decode::<GuestToHost>("not json").is_err());
     }

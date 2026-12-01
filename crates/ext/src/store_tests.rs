@@ -113,6 +113,26 @@ fn failures_stop_it_until_enabled_again() {
 }
 
 #[test]
+fn a_stop_is_written_and_cleared_by_enabling() {
+    let (_dir, store) = store();
+    store.install(&package_of(CUSTOM_IMPORTER), "x", InstallOrigin::File, &[]).unwrap();
+    store.record_stopped("custom-importer", "it hung at https://x.org/?token=1").unwrap();
+    let r = store.read_record("custom-importer").unwrap();
+    assert_eq!(r.stopped_reason.as_deref(), Some("it hung at https://x.org/"));
+    store.record_stopped("custom-importer", "another reason").unwrap();
+    assert_eq!(
+        store.read_record("custom-importer").unwrap().stopped_reason.as_deref(),
+        Some("it hung at https://x.org/"),
+        "the first reason stays"
+    );
+    assert!(store.record_stopped("not-installed", "x").is_err());
+    store.set_enabled("custom-importer", true).unwrap();
+    assert!(store.read_record("custom-importer").unwrap().stopped_reason.is_none());
+    assert_eq!(store.read_installed_manifest("custom-importer").unwrap().id, "custom-importer");
+    assert!(store.read_installed_manifest("nobody").is_none());
+}
+
+#[test]
 fn the_update_diff_is_against_what_is_installed() {
     let (_dir, store) = store();
     store.install(&package_of(BACKLOGGD_STATUS), "x", InstallOrigin::File, &[]).unwrap();

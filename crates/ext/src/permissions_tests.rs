@@ -134,19 +134,29 @@ fn a_reinstall_after_a_kept_removal_compares_author_and_hosts() {
 
 #[test]
 fn modules_follow_the_permissions() {
-    assert_eq!(granted_modules(&parse(CUSTOM_IMPORTER).unwrap()), ["settings", "storage", "data", "ui", "log", "files", "library"]);
-    assert_eq!(
-        granted_modules(&parse(BACKLOGGD_STATUS).unwrap()),
-        ["settings", "storage", "data", "ui", "log", "http", "library", "auth", "secrets"]
-    );
-    assert_eq!(
-        granted_modules(&parse(ANIKI_HELPER).unwrap()),
-        ["settings", "storage", "data", "ui", "log", "http", "library", "images", "layout"]
-    );
-    assert_eq!(
-        granted_modules(&parse(APOLLO_SYNC).unwrap()),
-        ["settings", "storage", "data", "ui", "log", "http", "library", "secrets", "images"]
-    );
+    const BASE: [&str; 10] = ["settings", "storage", "data", "ui", "log", "ids", "text", "app", "notify", "assets"];
+    let with = |extra: &[&str]| BASE.iter().chain(extra).map(|m| (*m).to_owned()).collect::<Vec<_>>();
+    assert_eq!(granted_modules(&parse(CUSTOM_IMPORTER).unwrap()), with(&["files", "fs", "library", "games", "stats"]));
+    assert_eq!(granted_modules(&parse(BACKLOGGD_STATUS).unwrap()), with(&["http", "library", "games", "stats", "auth", "secrets"]));
+    assert_eq!(granted_modules(&parse(ANIKI_HELPER).unwrap()), with(&["http", "library", "games", "stats", "images", "layout"]));
+    assert_eq!(granted_modules(&parse(APOLLO_SYNC).unwrap()), with(&["http", "library", "games", "stats", "secrets", "images"]));
+}
+
+#[test]
+fn every_operation_the_broker_answers_is_importable_with_the_right_permissions() {
+    // A manifest that asks for everything opens every module of the table.
+    let all = ["library", "http", "files", "store", "launch", "auth", "secrets", "images", "layout"];
+    let mut granted: Vec<String> =
+        ["settings", "storage", "data", "ui", "log", "ids", "text", "app", "notify", "assets"].iter().map(|m| (*m).to_owned()).collect();
+    granted.extend(all.iter().map(|m| (*m).to_owned()));
+    granted.extend(["fs", "games", "stats"].iter().map(|m| (*m).to_owned()));
+    for op in crate::ops::OPS {
+        assert!(crate::ops::allowed(&granted, op), "{op}");
+    }
+    // The real manifests only open what they ask for.
+    let importer = granted_modules(&parse(CUSTOM_IMPORTER).unwrap());
+    assert!(crate::ops::allowed(&importer, "games.get") && crate::ops::allowed(&importer, "fs.list"));
+    assert!(!crate::ops::allowed(&importer, "http.get") && !crate::ops::allowed(&importer, "launch.start"));
 }
 
 #[test]
@@ -236,4 +246,95 @@ fn a_broken_grants_file_grants_nothing() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join(GRANTS_FILE), "{ not json").unwrap();
     assert_eq!(GrantStore::open(dir.path()).snapshot(), Grants::default());
+}
+
+/// What an update to `new` adds, as keys.
+fn added(old: &str, from: &str, to: &str) -> (Vec<String>, bool) {
+    let diff = PermissionDiff::between(&parse(old).unwrap(), &edit(old, from, to));
+    (diff.added.iter().map(|i| i.key.clone()).collect(), diff.needs_approval())
+}
+
+#[test]
+fn an_update_that_widens_a_permission_is_held() {
+    // The background run more often.
+    let (keys, needs) = added(ANIKI_HELPER, "every = \"1h\"", "every = \"30m\"");
+    assert_eq!(keys, ["background.every:1800"]);
+    assert!(needs);
+    // Less often is fine.
+    assert_eq!(added(ANIKI_HELPER, "every = \"1h\"", "every = \"2h\""), (Vec::new(), false));
+    // Running while playing, cookies, a new library scope, images, layout and launch show as new items.
+    assert_eq!(added(ANIKI_HELPER, "while_playing = false", "while_playing = true").0, ["background.while_playing"]);
+    let (keys, needs) = added(BACKLOGGD_STATUS, "write = [\"status\"]", "write = [\"status\", \"notes\"]");
+    assert_eq!((keys.as_slice(), needs), (["library.write.notes".to_owned()].as_slice(), true));
+    assert_eq!(
+        added(
+            BACKLOGGD_STATUS,
+            "[permissions.optional]",
+            "[permissions.launch]\nobserve = true\nhook = true\nveto = true\n\n[permissions.optional]"
+        )
+        .0
+        .len(),
+        3
+    );
+    // Requests faster than before.
+    let (keys, needs) = added(BACKLOGGD_STATUS, "rate = \"1/2s\"", "rate = \"2/s\"");
+    assert_eq!(keys, ["network.rate:2/s"]);
+    assert!(needs);
+    assert_eq!(added(BACKLOGGD_STATUS, "rate = \"1/2s\"", "rate = \"1/5s\"").0.len(), 0);
+    // A sign-in that goes somewhere else keeps its id and changes what it is.
+    let (keys, needs) =
+        added(BACKLOGGD_STATUS, "start = \"https://backloggd.com/users/sign_in\"", "start = \"https://www.backloggd.com/users/sign_in\"");
+    assert_eq!(keys, ["auth.web_login.backloggd:changed"]);
+    assert!(needs);
+    // What was asked later is now asked at install.
+    let (keys, needs) = added(BACKLOGGD_STATUS, "list = [\"auth.web_login.backloggd\"]", "list = []");
+    assert_eq!(keys, ["optional.required:auth.web_login.backloggd"]);
+    assert!(needs);
+    // A pick for another kind of thing, and more memory.
+    let pick = "api = 1\nid = \"pick-ext\"\nname = \"Pick\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n[permissions.files]\npick = [{ id = \"x\", kind = \"folder\", access = \"read\", purpose = \"p\" }]\n";
+    let (keys, _) = added(pick, "kind = \"folder\"", "kind = \"file\"");
+    assert_eq!(keys, ["files.pick.x:kind"]);
+    let with_memory = ANIKI_HELPER.replacen("main = \"main.js\"", "main = \"main.js\"\nmemory = \"64MB\"", 1);
+    let (keys, needs) = added(&with_memory, "memory = \"64MB\"", "memory = \"96MB\"");
+    assert_eq!(keys, ["memory:96"]);
+    assert!(needs);
+    // And nothing changed adds nothing.
+    let same = PermissionDiff::between(&parse(CUSTOM_IMPORTER).unwrap(), &parse(CUSTOM_IMPORTER).unwrap());
+    assert!(same.is_empty() && !same.needs_approval());
+}
+
+#[test]
+fn a_new_local_origin_and_a_new_store_are_held() {
+    let two = APOLLO_SYNC.replacen("origins_from = [\"apolloUrl\"]", "origins_from = [\"apolloUrl\", \"backupUrl\"]", 1)
+        + "\n[[settings]]\nkey = \"backupUrl\"\nlabel = \"Backup address\"\ntype = \"local-origin\"\n";
+    let diff = PermissionDiff::between(&parse(APOLLO_SYNC).unwrap(), &parse(&two).unwrap());
+    assert_eq!(keys(&diff.added), ["network.local.origin.backupUrl"]);
+    assert!(diff.needs_approval());
+    // A store that is another store.
+    let store = |id: &str| {
+        format!("api = 1\nid = \"store-ext\"\nname = \"Store\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n[permissions.library]\nstore = true\n[library]\nstore = \"{id}\"\nname = \"Shop\"\n")
+    };
+    let diff = PermissionDiff::between(&parse(&store("shop-one")).unwrap(), &parse(&store("shop-two")).unwrap());
+    assert_eq!(keys(&diff.added), ["library.store:shop-two"]);
+}
+
+#[test]
+fn optional_permissions_cover_one_host_and_are_listed_and_revoked() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = GrantStore::open(dir.path());
+    let m = parse(&BACKLOGGD_STATUS.replacen(
+        "list = [\"auth.web_login.backloggd\"]",
+        "list = [\"auth.web_login.backloggd\", \"network.hosts\", \"network.cookies\"]",
+        1,
+    ))
+    .unwrap();
+    assert!(m.permissions.covers_optional("network.hosts.backloggd.com") && m.permissions.covers_optional("network.cookies"));
+    assert!(!m.permissions.covers_optional("library.read.games"));
+    store.approve_optional(&m, "network.hosts.backloggd.com").unwrap();
+    store.approve_optional(&m, "network.cookies").unwrap();
+    let entries = store.entries();
+    assert!(entries.iter().any(|e| e.id == "optional:network.hosts.backloggd.com"));
+    assert!(store.revoke("optional:network.cookies").unwrap());
+    assert!(!GrantStore::open(dir.path()).is_optional_approved("network.cookies"));
+    assert!(GrantStore::open(dir.path()).is_optional_approved("network.hosts.backloggd.com"));
 }

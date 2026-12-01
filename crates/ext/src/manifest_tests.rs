@@ -80,7 +80,7 @@ fn backloggd_status_parses() {
     assert!(m.permissions.auth.secrets);
     assert_eq!(m.permissions.optional, ["auth.web_login.backloggd"]);
     assert!(m.permissions.is_optional("auth.web_login.backloggd"));
-    assert_eq!(m.data.len(), 4);
+    assert_eq!(m.data.len(), 5);
     assert_eq!(m.data_key("played").unwrap().values.len(), 6);
     assert!(m.data_key("slug").unwrap().sync);
     assert_eq!(m.activation.len(), 5);
@@ -388,4 +388,73 @@ fn rates_and_durations_read_back() {
     assert_eq!(parse_duration("2d"), Some(Duration::from_secs(172_800)));
     assert_eq!(parse_duration("15"), None);
     assert_eq!(parse_duration(""), None);
+}
+
+#[test]
+fn a_console_shelf_id_is_lowercase_like_its_published_list() {
+    let shelf = |id: &str| {
+        with(ANIKI_HELPER, "").replacen("console_shelves = [{ id = \"suggested\"", &format!("console_shelves = [{{ id = \"{id}\""), 1)
+    };
+    assert!(parse(&shelf("suggested")).is_ok());
+    assert!(parse(&shelf("play-next_2")).is_ok());
+    assert_refused(&shelf("PlayNext"), "a shelf id is lowercase");
+    // What a shelf is named is a list `publish_list` takes.
+    let store = crate::data_store::ExtDataStore::new();
+    store.register_manifest(&parse(&shelf("play-next_2")).unwrap());
+    assert!(store.publish_list("aniki-helper", "play-next_2", vec!["g".into()]).is_ok());
+}
+
+#[test]
+fn a_status_setting_binds_to_a_declared_global_status_key() {
+    let m = parse(BACKLOGGD_STATUS).unwrap();
+    assert_eq!(m.data_key("account").unwrap().kind, DataType::Status);
+    assert_refused(&edit(BACKLOGGD_STATUS, "bind = \"data:account\"", "bind = \"data:nobody\""), "names no [[data]] key");
+    assert_refused(&edit(BACKLOGGD_STATUS, "bind = \"data:account\"", "bind = \"data:slug\""), "scope = \"global\"");
+    assert_refused(&edit(BACKLOGGD_STATUS, "bind = \"data:account\"", "bind = \"data:played\""), "scope = \"global\"");
+    // A string key is a banner of text only.
+    let string = edit(
+        BACKLOGGD_STATUS,
+        "key = \"account\"\nscope = \"global\"\ntype = \"status\"",
+        "key = \"account\"\nscope = \"global\"\ntype = \"string\"",
+    );
+    assert!(parse(&string).is_ok());
+    let number = edit(
+        BACKLOGGD_STATUS,
+        "key = \"account\"\nscope = \"global\"\ntype = \"status\"",
+        "key = \"account\"\nscope = \"global\"\ntype = \"number\"",
+    );
+    assert_refused(&number, "type status");
+}
+
+#[test]
+fn a_status_value_is_a_tone_and_a_line_of_text() {
+    use serde_json::json;
+    let store = crate::data_store::ExtDataStore::new();
+    store.register_manifest(&parse(BACKLOGGD_STATUS).unwrap());
+    let set = |v: serde_json::Value| store.set_global("backloggd-status", "account", v);
+    assert!(set(json!({ "tone": "success", "text": "Signed in as rafa" })).is_ok());
+    assert!(set(json!({ "text": "No tone is neutral" })).is_ok());
+    for bad in [
+        json!("text only"),
+        json!({ "tone": "purple", "text": "x" }),
+        json!({ "tone": "info" , "text": "a\nb" }),
+        json!({ "tone": "info" }),
+        json!({ "tone": "info", "text": "x", "icon": "star" }),
+        json!({ "tone": 3, "text": "x" }),
+        json!({ "text": "x".repeat(201) }),
+    ] {
+        assert!(set(bad.clone()).is_err(), "{bad}");
+    }
+    assert_eq!(store.snapshot().get_global("backloggd-status", "account"), Some(&json!({ "text": "No tone is neutral" })));
+}
+
+#[test]
+fn a_badge_needs_no_expose() {
+    // `has_update` of aniki-helper is not exposed to themes, and its badge shows.
+    let m = parse(ANIKI_HELPER).unwrap();
+    assert!(!m.data_key("has_update").unwrap().expose);
+    let store = crate::data_store::ExtDataStore::new();
+    store.register_manifest(&m);
+    store.set_game("aniki-helper", "g", "has_update", serde_json::json!(true)).unwrap();
+    assert_eq!(store.snapshot().card_badges("g")[0].text, "Updated");
 }

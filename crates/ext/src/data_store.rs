@@ -65,8 +65,7 @@ pub struct ExtSnapshot {
 }
 
 impl ExtSnapshot {
-    /// Returns the card badges for `game_key` (derived strictly from `expose = true`
-    /// game-scoped keys and manifest `contributes.card_badges`, capped at 3).
+    /// Returns the card badges for `game_key` (derived from game-scoped keys and manifest `contributes.card_badges`, capped at 3).
     pub fn card_badges(&self, game_key: &str) -> Vec<ExtCardBadge> {
         self.badges_by_game.get(game_key).cloned().unwrap_or_default()
     }
@@ -325,6 +324,23 @@ fn validate_value(spec: &DataKey, value: &Value) -> Result<(), ExtError> {
                 )));
             }
         }
+        DataType::Status => {
+            const TONES: [&str; 7] = ["neutral", "accent", "info", "success", "warning", "danger", "muted"];
+            let bad = |why: &str| Err(ExtError::Permission(format!("data \"{}\" expects {{ tone, text }}: {why}", spec.key)));
+            let Some(map) = value.as_object() else { return bad("not an object") };
+            if let Some(extra) = map.keys().find(|k| *k != "tone" && *k != "text") {
+                return bad(&format!("no field \"{}\"", crate::manifest::shown(extra)));
+            }
+            match map.get("tone") {
+                None | Some(Value::Null) => {}
+                Some(Value::String(t)) if TONES.contains(&t.as_str()) => {}
+                Some(_) => return bad("tone is neutral, accent, info, success, warning, danger or muted"),
+            }
+            match map.get("text") {
+                Some(Value::String(t)) if t.chars().count() <= 200 && !t.chars().any(char::is_control) => {}
+                _ => return bad("text is one line of at most 200 characters"),
+            }
+        }
         DataType::List => {
             if !value.is_array() {
                 return Err(ExtError::Permission(format!("data \"{}\" expects a JSON array", spec.key)));
@@ -376,8 +392,9 @@ fn recompute_badges(schemas: &BTreeMap<String, RegisteredExt>, snapshot: &mut Ex
         'outer: for (ext_id, reg) in schemas {
             for spec in &reg.card_badges {
                 let Some(data_key) = reg.data_keys.get(&spec.from) else { continue };
-                // Strictly derive card badges ONLY from `expose = true` game-scoped keys.
-                if data_key.scope != DataScope::Game || !data_key.expose {
+                // A badge reads a game-scoped key whether or not it is exposed
+                // to themes (`expose` is about themes and smart groups).
+                if data_key.scope != DataScope::Game {
                     continue;
                 }
                 let full = format!("{ext_id}.{}", spec.from);
@@ -447,8 +464,8 @@ mod tests {
             Err(ExtError::Quota(_))
         ));
 
-        // Card badge derivation: backloggd-status.playing has expose=true -> produces badge!
-        // aniki-helper.has_update has expose=false -> does NOT produce badge!
+        // Card badge derivation: backloggd-status.playing has expose=true -> produces badge.
+        // aniki-helper.has_update has expose=false -> produces a badge too.
         store.set_game("backloggd-status", "steam:100", "playing", json!(true)).unwrap();
         store.set_game("aniki-helper", "steam:100", "has_update", json!(true)).unwrap();
 
@@ -461,12 +478,16 @@ mod tests {
         assert_eq!(snap.colors_for(Some("steam:100")).get("aniki-helper.accent").map(String::as_str), Some("#33aaff"));
         assert_eq!(snap.get_list("aniki-helper", "suggested"), Some(&["steam:100".to_owned(), "gog:200".to_owned()][..]));
 
+        // A badge reads its key whether or not it is `expose`d to themes: aniki-helper's
+        // `has_update` (expose = false) shows too.
         let badges = snap.card_badges("steam:100");
-        assert_eq!(badges.len(), 1);
-        assert_eq!(badges[0].ext_id, "backloggd-status");
-        assert_eq!(badges[0].text, "Playing");
-        assert_eq!(badges[0].icon.as_deref(), Some("play"));
-        assert_eq!(badges[0].tone, Tone::Accent);
+        assert_eq!(badges.len(), 2);
+        assert_eq!(badges[0].ext_id, "aniki-helper");
+        assert_eq!(badges[0].text, "Updated");
+        assert_eq!(badges[1].ext_id, "backloggd-status");
+        assert_eq!(badges[1].text, "Playing");
+        assert_eq!(badges[1].icon.as_deref(), Some("play"));
+        assert_eq!(badges[1].tone, Tone::Accent);
     }
 
     #[test]

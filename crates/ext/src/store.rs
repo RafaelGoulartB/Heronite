@@ -252,6 +252,25 @@ impl ExtStore {
         })
     }
 
+    /// Marks `id` stopped with `reason` (the circuit breaker's end): it is not
+    /// loaded again until the user enables it ([`Self::set_enabled`]).
+    pub fn record_stopped(&self, id: &str, reason: &str) -> Result<(), ExtError> {
+        let reason = heronite_package::net::scrub(&heronite_package::id::one_line(reason));
+        self.update_record(id, |r| {
+            if r.stopped_reason.is_none() {
+                r.stopped_reason = Some(reason);
+            }
+        })
+        .map(|_| ())
+    }
+
+    /// The manifest of installed `id`, read leniently (`None` when it is not
+    /// there or cannot be read: nothing is checked against the record), for
+    /// cleaning up after an extension that no longer loads.
+    pub fn read_installed_manifest(&self, id: &str) -> Option<Manifest> {
+        package::read_installed(&self.package_dir(id).ok()?).ok().map(|p| p.manifest)
+    }
+
     /// A run went well: the count of failures in a row starts again.
     pub fn record_success(&self, id: &str) -> Result<(), ExtError> {
         if self.read_record(id).is_some_and(|r| r.failures_in_a_row == 0) {

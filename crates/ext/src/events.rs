@@ -2,14 +2,14 @@
 //! background scheduler (15-minute floor, paused while playing unless opted in).
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::manifest::{ActivationEvent, BackgroundPermission, Manifest, MIN_BACKGROUND_EVERY};
+use crate::manifest::{ActivationEvent, BackgroundPermission, LibraryReadScope, Manifest, MIN_BACKGROUND_EVERY};
 
 /// Who caused a library mutation (used to suppress extension echo loops).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -112,8 +112,56 @@ impl ExtEvent {
         }
     }
 
+    /// Whether the event is about games of the library (so an extension needs
+    /// `library.read.games` to hear it). Startup, shutdown, its own settings
+    /// and its addresses are not.
+    pub fn carries_games(&self) -> bool {
+        !matches!(self, Self::Startup | Self::Shutdown | Self::SettingsChanged { .. } | Self::Uri { .. })
+    }
+
+    /// The game keys the event names (none for the ones that carry no game).
+    pub fn game_keys(&self) -> Vec<&str> {
+        match self {
+            Self::GamesChanged { keys, .. } | Self::SelectionChanged { keys } => keys.iter().map(String::as_str).collect(),
+            Self::GameStatusChanged { key, .. }
+            | Self::GameInstalled { key }
+            | Self::GameUninstalled { key }
+            | Self::GameStarted { key }
+            | Self::GameStopped { key, .. }
+            | Self::SessionRecorded { key, .. }
+            | Self::AchievementUnlocked { key, .. } => vec![key.as_str()],
+            _ => Vec::new(),
+        }
+    }
+
+    /// The event as an extension that may not see some games should hear it:
+    /// games for which `visible` is `false` are left out of a list of keys,
+    /// and `None` when nothing is left (or the event is about one game that
+    /// may not be seen). Events with no game are returned as they are.
+    pub fn visible_to(&self, visible: &dyn Fn(&str) -> bool) -> Option<ExtEvent> {
+        match self {
+            Self::GamesChanged { keys, changed, cause } => {
+                if keys.is_empty() {
+                    return Some(self.clone());
+                }
+                let keys: Vec<String> = keys.iter().filter(|k| visible(k)).cloned().collect();
+                (!keys.is_empty()).then(|| Self::GamesChanged { keys, changed: changed.clone(), cause: cause.clone() })
+            }
+            // A selection with some games hidden is a shorter selection; an
+            // empty one is not worth a delivery.
+            Self::SelectionChanged { keys } => {
+                let keys: Vec<String> = keys.iter().filter(|k| visible(k)).cloned().collect();
+                (!keys.is_empty() || self.game_keys().is_empty()).then_some(Self::SelectionChanged { keys })
+            }
+            other => other.game_keys().iter().all(|k| visible(k)).then(|| other.clone()),
+        }
+    }
+
     /// Whether `manifest` is eligible to receive `self` (activation, permissions,
-    /// targeting, and echo-loop suppression).
+    /// targeting, and echo-loop suppression). An event about games needs
+    /// `library.read.games`; one about launches (`game.started`,
+    /// `game.stopped`, `session.recorded`) `launch.observe`, as before. Hidden
+    /// games are left out by [`Self::visible_to`], which needs the library.
     pub fn should_deliver_to(&self, manifest: &Manifest) -> bool {
         // Targeted events only go to their owning extension.
         match self {
@@ -136,6 +184,12 @@ impl ExtEvent {
         if matches!(self, Self::GameStarted { .. } | Self::GameStopped { .. } | Self::SessionRecorded { .. })
             && !manifest.permissions.launch.observe
         {
+            return false;
+        }
+
+        // Games of the library: only for an extension that may read them.
+        let launch = matches!(self, Self::GameStarted { .. } | Self::GameStopped { .. } | Self::SessionRecorded { .. });
+        if self.carries_games() && !launch && !manifest.permissions.library.read.contains(&LibraryReadScope::Games) {
             return false;
         }
 
@@ -227,7 +281,8 @@ struct ScheduleEntry {
 /// Periodic background task scheduler for extensions declaring `[permissions.background]`.
 pub struct Scheduler {
     entries: Mutex<BTreeMap<String, ScheduleEntry>>,
-    game_running: AtomicBool,
+    /// Games running now (more than one can).
+    games_running: AtomicUsize,
 }
 
 impl Default for Scheduler {
@@ -238,7 +293,7 @@ impl Default for Scheduler {
 
 impl Scheduler {
     pub fn new() -> Self {
-        Self { entries: Mutex::new(BTreeMap::new()), game_running: AtomicBool::new(false) }
+        Self { entries: Mutex::new(BTreeMap::new()), games_running: AtomicUsize::new(0) }
     }
 
     /// Registers an extension's background schedule (enforcing the 15-minute floor).
@@ -251,14 +306,34 @@ impl Scheduler {
         self.entries.lock().remove(ext_id);
     }
 
-    /// Updates whether any game is currently running. Background extensions with
-    /// `while_playing = false` are paused while this is `true`.
+    /// Sets whether any game is running: one game, or none. Prefer
+    /// [`Self::game_started`] and [`Self::game_stopped`], which count games
+    /// (two at once, one of them ends: a game is still running).
     pub fn set_game_running(&self, running: bool) {
-        self.game_running.store(running, Ordering::SeqCst);
+        self.games_running.store(usize::from(running), Ordering::SeqCst);
+    }
+
+    /// A game started. Background extensions with `while_playing = false` are
+    /// paused while any game runs.
+    pub fn game_started(&self) {
+        self.games_running.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// A game stopped (never below none).
+    pub fn game_stopped(&self) {
+        let mut now = self.games_running.load(Ordering::SeqCst);
+        while let Err(seen) = self.games_running.compare_exchange(now, now.saturating_sub(1), Ordering::SeqCst, Ordering::SeqCst) {
+            now = seen;
+        }
+    }
+
+    /// Games running now.
+    pub fn games_running(&self) -> usize {
+        self.games_running.load(Ordering::SeqCst)
     }
 
     pub fn is_game_running(&self) -> bool {
-        self.game_running.load(Ordering::SeqCst)
+        self.games_running() > 0
     }
 
     /// Returns extension IDs whose periodic background run is due at `now`,
@@ -317,6 +392,91 @@ mod tests {
         };
         assert!(from_user.should_deliver_to(&m));
         assert!(!from_self.should_deliver_to(&m));
+    }
+
+    #[test]
+    fn events_about_games_need_the_games_scope_and_launch_ones_launch_observe() {
+        let on = |events: &str, perms: &str| {
+            parse(&format!(
+                "api = 1\nid = \"ev-demo\"\nname = \"Ev\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n[activation]\non = [{events}]\n{perms}"
+            ))
+            .unwrap()
+        };
+        let all = "\"startup\", \"event:games.changed\", \"event:game.status_changed\", \"event:game.installed\", \"event:game.uninstalled\", \"event:library.loaded\", \"event:game.started\", \"event:game.stopped\", \"event:session.recorded\", \"event:selection.changed\", \"event:achievement.unlocked\"";
+        let events = [
+            ExtEvent::GamesChanged { keys: vec!["g".into()], changed: vec![], cause: EventCause::User },
+            ExtEvent::GameStatusChanged { key: "g".into(), from: None, to: None, cause: EventCause::User },
+            ExtEvent::GameInstalled { key: "g".into() },
+            ExtEvent::GameUninstalled { key: "g".into() },
+            ExtEvent::LibraryLoaded,
+            ExtEvent::SelectionChanged { keys: vec!["g".into()] },
+            ExtEvent::AchievementUnlocked { key: "g".into(), achievement_id: "a".into(), name: "A".into() },
+        ];
+        let listening_only = on(all, "");
+        let reading = on(all, "[permissions.library]\nread = [\"games\"]\n");
+        for e in &events {
+            assert!(e.carries_games());
+            assert!(!e.should_deliver_to(&listening_only), "{}: listening is not reading", e.name());
+            assert!(e.should_deliver_to(&reading), "{}", e.name());
+        }
+        // Launch events: launch.observe, as before (and not the games scope alone).
+        let launch = [
+            ExtEvent::GameStarted { key: "g".into() },
+            ExtEvent::GameStopped { key: "g".into(), duration_secs: 1 },
+            ExtEvent::SessionRecorded { key: "g".into(), duration_secs: 1 },
+        ];
+        let observing = on(all, "[permissions.launch]\nobserve = true\n");
+        for e in &launch {
+            assert!(!e.should_deliver_to(&reading), "{}", e.name());
+            assert!(e.should_deliver_to(&observing), "{}", e.name());
+        }
+        // Startup and shutdown are not about games.
+        assert!(ExtEvent::Startup.should_deliver_to(&listening_only) && ExtEvent::Shutdown.should_deliver_to(&listening_only));
+    }
+
+    #[test]
+    fn hidden_games_are_left_out_of_what_an_extension_hears() {
+        let hidden = |k: &str| k != "h";
+        let changed = ExtEvent::GamesChanged {
+            keys: vec!["a".into(), "h".into(), "b".into()],
+            changed: vec!["status".into()],
+            cause: EventCause::Sync,
+        };
+        assert_eq!(
+            changed.visible_to(&hidden),
+            Some(ExtEvent::GamesChanged { keys: vec!["a".into(), "b".into()], changed: vec!["status".into()], cause: EventCause::Sync })
+        );
+        assert_eq!(ExtEvent::GamesChanged { keys: vec!["h".into()], changed: vec![], cause: EventCause::User }.visible_to(&hidden), None);
+        assert!(ExtEvent::GamesChanged { keys: vec![], changed: vec![], cause: EventCause::User }.visible_to(&hidden).is_some());
+        assert_eq!(ExtEvent::GameStarted { key: "h".into() }.visible_to(&hidden), None);
+        assert!(ExtEvent::GameStarted { key: "a".into() }.visible_to(&hidden).is_some());
+        assert_eq!(
+            ExtEvent::SelectionChanged { keys: vec!["h".into(), "a".into()] }.visible_to(&hidden),
+            Some(ExtEvent::SelectionChanged { keys: vec!["a".into()] })
+        );
+        assert_eq!(ExtEvent::SelectionChanged { keys: vec!["h".into()] }.visible_to(&hidden), None);
+        assert!(ExtEvent::SelectionChanged { keys: vec![] }.visible_to(&hidden).is_some(), "clearing the selection is not a game");
+        assert!(ExtEvent::LibraryLoaded.visible_to(&hidden).is_some());
+        assert_eq!(ExtEvent::GameInstalled { key: "x".into() }.game_keys(), ["x"]);
+    }
+
+    #[test]
+    fn the_scheduler_counts_the_games_running() {
+        let sched = Scheduler::new();
+        assert!(!sched.is_game_running());
+        sched.game_started();
+        sched.game_started();
+        sched.game_stopped();
+        assert!(sched.is_game_running(), "one of two games is still running");
+        assert_eq!(sched.games_running(), 1);
+        sched.game_stopped();
+        sched.game_stopped();
+        assert!(!sched.is_game_running() && sched.games_running() == 0, "never below none");
+        // The older way still works.
+        sched.set_game_running(true);
+        assert!(sched.is_game_running());
+        sched.set_game_running(false);
+        assert!(!sched.is_game_running());
     }
 
     #[test]

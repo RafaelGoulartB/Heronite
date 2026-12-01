@@ -111,6 +111,11 @@ web_login = [
 list = ["auth.web_login.backloggd"]
 
 [[data]]
+key = "account"
+scope = "global"
+type = "status"
+
+[[data]]
 key = "slug"
 scope = "game"
 type = "string"

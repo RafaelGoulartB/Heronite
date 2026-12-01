@@ -49,6 +49,8 @@ pub const DEFAULT_GESTURE_TTL: Duration = Duration::from_secs(120);
 pub struct UserGesture {
     id: u64,
     ext_id: String,
+    /// The request it belongs to (`0`: the extension's, any request).
+    invocation: u64,
     expires_at: Instant,
 }
 
@@ -57,16 +59,28 @@ impl UserGesture {
         &self.ext_id
     }
 
+    /// The request the gesture was given to (`0`: none in particular).
+    pub fn invocation(&self) -> u64 {
+        self.invocation
+    }
+
     pub fn is_valid_for(&self, ext_id: &str) -> bool {
         self.ext_id == ext_id && Instant::now() <= self.expires_at
     }
 }
 
-/// Tracks active user-gesture tokens per extension across host invocations.
+/// Tracks active user-gesture tokens. A token is given to one request
+/// (an invocation, [`crate::supervisor::next_invocation`]) of one extension,
+/// and only the host calls that request makes see it: another request of
+/// the same extension, running at the same time or later, does not, and the
+/// end of one request does not take another's gesture with it.
 #[derive(Debug, Default)]
 pub struct GestureGuard {
     next_id: AtomicU64,
+    /// Tokens of the extension as a whole (older callers: [`Self::mint`]).
     active: Mutex<HashMap<String, UserGesture>>,
+    /// Tokens of one request, by extension and invocation.
+    per_invocation: Mutex<HashMap<(String, u64), UserGesture>>,
 }
 
 impl GestureGuard {
@@ -77,9 +91,42 @@ impl GestureGuard {
     /// Mints and activates a user-gesture token for `ext_id`.
     pub fn mint(&self, ext_id: &str, ttl: Duration) -> UserGesture {
         let id = self.next_id.fetch_add(1, Ordering::SeqCst) + 1;
-        let token = UserGesture { id, ext_id: ext_id.to_owned(), expires_at: Instant::now() + ttl };
+        let token = UserGesture { id, ext_id: ext_id.to_owned(), invocation: 0, expires_at: Instant::now() + ttl };
         self.active.lock().insert(ext_id.to_owned(), token.clone());
         token
+    }
+
+    /// Mints a token for request `invocation` of `ext_id` only.
+    pub fn mint_for(&self, ext_id: &str, invocation: u64, ttl: Duration) -> UserGesture {
+        let id = self.next_id.fetch_add(1, Ordering::SeqCst) + 1;
+        let token = UserGesture { id, ext_id: ext_id.to_owned(), invocation, expires_at: Instant::now() + ttl };
+        let mut map = self.per_invocation.lock();
+        // Tokens nobody cleared (a request that never started) do not pile up.
+        map.retain(|_, t| Instant::now() <= t.expires_at);
+        map.insert((ext_id.to_owned(), invocation), token.clone());
+        token
+    }
+
+    /// The unexpired token of request `invocation` of `ext_id`, if it has one.
+    pub fn current_for(&self, ext_id: &str, invocation: u64) -> Option<UserGesture> {
+        if invocation == 0 {
+            return None;
+        }
+        let mut map = self.per_invocation.lock();
+        let key = (ext_id.to_owned(), invocation);
+        match map.get(&key) {
+            Some(tok) if tok.is_valid_for(ext_id) => Some(tok.clone()),
+            Some(_) => {
+                map.remove(&key);
+                None
+            }
+            None => None,
+        }
+    }
+
+    /// Ends the token of request `invocation` of `ext_id`.
+    pub fn clear_for(&self, ext_id: &str, invocation: u64) {
+        self.per_invocation.lock().remove(&(ext_id.to_owned(), invocation));
     }
 
     /// Returns the currently active, unexpired gesture token for `ext_id`, if any.
@@ -95,9 +142,11 @@ impl GestureGuard {
         }
     }
 
-    /// Revokes the active gesture token for `ext_id` (e.g., when a command finishes).
+    /// Revokes every gesture token of `ext_id`: its own and its requests'
+    /// (when it is stopped or removed).
     pub fn clear(&self, ext_id: &str) {
         self.active.lock().remove(ext_id);
+        self.per_invocation.lock().retain(|(id, _), _| id != ext_id);
     }
 
     /// Verifies that `gesture` is present and valid for `ext_id`.
@@ -1014,5 +1063,28 @@ mod tests {
         assert!(!src.exists());
         assert_eq!(fs::read(dst.join("bin/game.exe")).unwrap(), b"hello-game");
         assert_eq!(fs::read(dst.join("data.pak")).unwrap(), b"0123456789");
+    }
+
+    #[test]
+    fn a_gesture_belongs_to_one_invocation_of_one_extension() {
+        let guard = GestureGuard::new();
+        let a = guard.mint_for("ext-a", 1, DEFAULT_GESTURE_TTL);
+        assert_eq!((a.invocation(), a.ext_id()), (1, "ext-a"));
+        assert!(guard.current_for("ext-a", 1).is_some());
+        assert!(guard.current_for("ext-a", 2).is_none(), "another request of the same extension");
+        assert!(guard.current_for("ext-b", 1).is_none(), "another extension");
+        assert!(guard.current_for("ext-a", 0).is_none(), "no request, no gesture");
+        guard.mint_for("ext-a", 2, DEFAULT_GESTURE_TTL);
+        guard.clear_for("ext-a", 1);
+        assert!(guard.current_for("ext-a", 1).is_none() && guard.current_for("ext-a", 2).is_some(), "one ending leaves the other");
+        // The extension-wide token is a different one, and clear takes all of an extension's.
+        guard.mint("ext-a", DEFAULT_GESTURE_TTL);
+        assert!(guard.current("ext-a").is_some() && guard.current_for("ext-a", 3).is_none());
+        guard.clear("ext-a");
+        assert!(guard.current("ext-a").is_none() && guard.current_for("ext-a", 2).is_none());
+        // Expired ones are not given.
+        guard.mint_for("ext-a", 9, Duration::ZERO);
+        std::thread::sleep(Duration::from_millis(5));
+        assert!(guard.current_for("ext-a", 9).is_none());
     }
 }

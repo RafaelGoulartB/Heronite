@@ -21,6 +21,7 @@ use heronite_package::revocation::RevokedEntry;
 use crate::index::{self, EntryFiles, Index, IndexEntry, MAX_INDEX_BYTES};
 use crate::package::{self, ExtPackage, PACKAGE_EXTENSION};
 use crate::permissions::permissions_digest;
+use crate::store::InstallOrigin;
 use crate::ExtError;
 
 /// Heronite's own list of general extensions.
@@ -102,6 +103,18 @@ pub fn read_list(fetcher: &dyn ListFetcher, cache_dir: &Path, location: &ListLoc
     }
 }
 
+/// Where an extension installed from the list at `location` is said to have
+/// come from ([`InstallRecord::origin`](crate::store::InstallRecord)): a list
+/// on this computer is [`InstallOrigin::Local`] (its path), Heronite's own is
+/// [`InstallOrigin::Heronite`], any other address [`InstallOrigin::List`].
+pub fn install_origin(location: &ListLocation) -> InstallOrigin {
+    match location {
+        ListLocation::File(path) => InstallOrigin::Local(path.display().to_string()),
+        ListLocation::Address(url) if url == HERONITE_LIST => InstallOrigin::Heronite,
+        ListLocation::Address(url) => InstallOrigin::List(url.clone()),
+    }
+}
+
 /// An installed extension, as the update check needs it.
 #[derive(Debug, Clone)]
 pub struct InstalledVersion {
@@ -162,10 +175,24 @@ pub fn revocations(copies: &[ListCopy], installed: &[(String, String)]) -> Vec<(
         .collect()
 }
 
+/// What differs between `file` (what the list says) and `bytes` (what came).
+fn checksum_detail(name: &str, file: &IndexFile, bytes: &[u8]) -> String {
+    let got = heronite_package::id::sha256_hex(bytes);
+    let short = |h: &str| h.chars().take(12).collect::<String>();
+    let mut why = Vec::new();
+    if bytes.len() as u64 != file.size {
+        why.push(format!("the list says {} bytes, it has {}", file.size, bytes.len()));
+    }
+    if got != file.sha256 {
+        why.push(format!("the list says SHA-256 {}…, it is {}…", short(&file.sha256), short(&got)));
+    }
+    format!("{name} ({})", why.join("; "))
+}
+
 fn fetch_checked(fetcher: &dyn ListFetcher, file: &IndexFile, name: &str) -> Result<Vec<u8>, ExtError> {
     let bytes = fetcher.fetch(&file.url, file.size).map_err(|e| ExtError::Download(format!("{name}: {e}")))?;
     if !file.matches(&bytes) {
-        return Err(ExtError::Checksum(name.to_owned()));
+        return Err(ExtError::Checksum(checksum_detail(name, file, &bytes)));
     }
     Ok(bytes)
 }
@@ -184,7 +211,7 @@ pub fn download(fetcher: &dyn ListFetcher, location: &ListLocation, entry: &Inde
                 let bytes = std::fs::read(&zip)?;
                 if let EntryFiles::Package(file) = &entry.files {
                     if !file.matches(&bytes) {
-                        return Err(ExtError::Checksum(zip.display().to_string()));
+                        return Err(ExtError::Checksum(checksum_detail(&zip.display().to_string(), file, &bytes)));
                     }
                 }
                 package::read_zip(&bytes)?
@@ -212,11 +239,18 @@ pub fn download(fetcher: &dyn ListFetcher, location: &ListLocation, entry: &Inde
     }
     let digest = permissions_digest(m);
     if digest != entry.permissions_digest {
-        return Err(ExtError::NotAsListed("its permissions are not the ones the list shows".into()));
+        return Err(ExtError::NotAsListed(format!(
+            "its permissions are not the ones the list shows (the list's digest is {}…, the package's {}…)",
+            entry.permissions_digest.chars().take(12).collect::<String>(),
+            digest.chars().take(12).collect::<String>()
+        )));
     }
     let hosts: Vec<String> = m.permissions.network.hosts.iter().map(|h| h.text()).collect();
     if let Some(extra) = hosts.iter().find(|h| !entry.hosts.contains(h)) {
-        return Err(ExtError::NotAsListed(format!("it connects to {extra}, which the list does not show")));
+        return Err(ExtError::NotAsListed(format!(
+            "it connects to {extra}, which the list does not show (the list shows: {})",
+            if entry.hosts.is_empty() { "no hosts".to_owned() } else { entry.hosts.join(", ") }
+        )));
     }
     Ok(pkg)
 }

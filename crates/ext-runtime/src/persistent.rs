@@ -65,6 +65,8 @@ struct Timer {
     id: u32,
     due: Instant,
     callback: Persistent<Function<'static>>,
+    /// The request that was running when it was set (see [`State::current`]).
+    owner: u64,
 }
 
 /// The state the script's functions share with the engine.
@@ -75,8 +77,19 @@ struct State {
     /// The turn went over its deadline.
     over: Cell<bool>,
     next_call: Cell<u64>,
-    /// Resolve and reject of each host call waiting, by call id.
-    calls: RefCell<HashMap<u64, Handles>>,
+    /// The request the running code belongs to: the one whose handler runs,
+    /// or whose host call's answer woke it, or whose timer fired; `0` when
+    /// none. Host calls carry it, so the host can keep a gesture and a
+    /// budget per request across `await`s.
+    current: Cell<u64>,
+    /// Requests that failed this turn because it went over its budget.
+    over_ids: RefCell<Vec<u64>>,
+    /// Resolve and reject of each host call waiting, by call id, and the
+    /// request each belongs to.
+    calls: RefCell<HashMap<u64, (Handles, u64)>>,
+    /// The operations each `heronite:<module>` has (`module` → methods,
+    /// `store` → `game.get`...); empty: any method is let through.
+    methods: RefCell<BTreeMap<String, Vec<String>>>,
     /// What the turn sends the host, in order.
     outbox: RefCell<Vec<GuestToHost>>,
     timers: RefCell<Vec<Timer>>,
@@ -95,6 +108,7 @@ impl State {
     fn end_turn(&self) {
         self.deadline.set(None);
         self.over.set(false);
+        self.current.set(0);
     }
 
     /// The interrupt handler: whether the running turn is over its budget.
@@ -157,12 +171,17 @@ fn start_call<'js>(ctx: &Ctx<'js>, state: &State, op: &str, args: Option<Value<'
     let (promise, resolve, reject) = ctx.promise()?;
     let call_id = state.next_call.get() + 1;
     state.next_call.set(call_id);
-    state.calls.borrow_mut().insert(call_id, (Persistent::save(ctx, resolve), Persistent::save(ctx, reject)));
-    state.outbox.borrow_mut().push(GuestToHost::Call { call_id, op: op.to_owned(), args });
+    let req_id = state.current.get();
+    state.calls.borrow_mut().insert(call_id, ((Persistent::save(ctx, resolve), Persistent::save(ctx, reject)), req_id));
+    state.outbox.borrow_mut().push(GuestToHost::Call { call_id, op: op.to_owned(), args, req_id });
     Ok(promise)
 }
 
 impl Bridge for Rc<State> {
+    fn methods(&self, module: &str) -> Option<Vec<String>> {
+        self.methods.borrow().get(module).cloned()
+    }
+
     fn call_function<'js>(&self, ctx: &Ctx<'js>, module: &str) -> rquickjs::Result<Function<'js>> {
         let (state, module) = (self.clone(), module.to_owned());
         Function::new(ctx.clone(), move |ctx: Ctx<'js>, method: Coerced<String>, args: Opt<Value<'js>>| {
@@ -220,7 +239,12 @@ fn install_timers<'js>(ctx: &Ctx<'js>, state: &Rc<State>) -> rquickjs::Result<()
             n => n,
         };
         s.next_timer.set(id);
-        timers.push(Timer { id, due: Instant::now() + wait.max(MIN_TIMER_DELAY), callback: Persistent::save(&ctx, callback) });
+        timers.push(Timer {
+            id,
+            due: Instant::now() + wait.max(MIN_TIMER_DELAY),
+            callback: Persistent::save(&ctx, callback),
+            owner: s.current.get(),
+        });
         Ok(id)
     })?;
     let s = state.clone();
@@ -304,10 +328,10 @@ impl PersistentEngine {
     /// [`GuestToHost::Ready`], or the [`GuestToHost::Error`] that tells why
     /// it did not start (also for any other first message).
     pub fn start(message: HostToGuest) -> (Option<Self>, GuestToHost) {
-        let HostToGuest::Activate { files, entry, memory_limit, granted_modules } = message else {
+        let HostToGuest::Activate { files, entry, memory_limit, granted_modules, ops } = message else {
             return (None, GuestToHost::Error { message: "the first message must activate the extension".into() });
         };
-        match Self::activate(&files, &entry, memory_limit, &granted_modules) {
+        match Self::activate_with_ops(&files, &entry, memory_limit, &granted_modules, &ops) {
             Ok(engine) => {
                 let ready = engine.ready();
                 (Some(engine), ready)
@@ -321,6 +345,18 @@ impl PersistentEngine {
     /// `memory_limit` bytes that may import `heronite:<m>` for each `m` of
     /// `granted`. A host call cannot be awaited while the modules load.
     pub fn activate(files: &BTreeMap<String, String>, entry: &str, memory_limit: usize, granted: &[String]) -> Result<Self, String> {
+        Self::activate_with_ops(files, entry, memory_limit, granted, &[])
+    }
+
+    /// [`Self::activate`], with the operations (`library.get`) the granted
+    /// modules answer: `heronite:<module>` refuses any other method.
+    pub fn activate_with_ops(
+        files: &BTreeMap<String, String>,
+        entry: &str,
+        memory_limit: usize,
+        granted: &[String],
+        ops: &[String],
+    ) -> Result<Self, String> {
         loader::check_path(entry)?;
         if !loader::is_module_path(entry) || !files.contains_key(entry) {
             return Err(format!("the entry {entry} is not a module of the package"));
@@ -331,6 +367,11 @@ impl PersistentEngine {
         rt.set_memory_limit(memory_limit.max(MIN_MEMORY));
         rt.set_max_stack_size(STACK);
         let state = Rc::new(State::default());
+        for op in ops {
+            if let Some((module, method)) = op.split_once('.') {
+                state.methods.borrow_mut().entry(module.to_owned()).or_default().push(method.to_owned());
+            }
+        }
         let stop = state.clone();
         rt.set_interrupt_handler(Some(Box::new(move || stop.should_stop())));
         rt.set_loader(PackageResolver::new(&modules, granted), PackageLoader::new(modules.clone(), state.clone()));
@@ -449,6 +490,7 @@ impl PersistentEngine {
                     break;
                 }
                 if let Ok(callback) = timer.callback.restore(&ctx) {
+                    self.state.current.set(timer.owner);
                     if let Err(e) = callback.call::<_, ()>(()) {
                         log::debug!("extension timer threw: {}", describe(&ctx, e));
                     }
@@ -469,12 +511,18 @@ impl PersistentEngine {
             return self.finish(vec![(req_id, Err(format!("more than {MAX_PENDING_REQUESTS} requests pending")))]);
         }
         self.begin(turn_budget_ms);
+        self.state.current.set(req_id);
         let context = self.context.clone();
         let mut results = Vec::new();
         context.with(|ctx| {
             match self.call_export(&ctx, handler, args) {
                 Ok(value) => self.requests.push(Request { req_id, values: vec![Persistent::save(&ctx, value)], event: false }),
-                Err(e) => results.push((req_id, Err(e))),
+                Err(e) => {
+                    if self.state.over.get() {
+                        self.state.over_ids.borrow_mut().push(req_id);
+                    }
+                    results.push((req_id, Err(e)));
+                }
             }
             self.after(&ctx, &mut results);
         });
@@ -499,6 +547,7 @@ impl PersistentEngine {
             return self.finish(vec![(req_id, Err(format!("more than {MAX_PENDING_REQUESTS} requests pending")))]);
         }
         self.begin(turn_budget_ms);
+        self.state.current.set(req_id);
         let context = self.context.clone();
         let mut results = Vec::new();
         context.with(|ctx| {
@@ -521,7 +570,12 @@ impl PersistentEngine {
                 }
             }
             match failed {
-                Some(e) => results.push((req_id, Err(e))),
+                Some(e) => {
+                    if self.state.over.get() {
+                        self.state.over_ids.borrow_mut().push(req_id);
+                    }
+                    results.push((req_id, Err(e)));
+                }
                 None => self.requests.push(Request { req_id, values, event: true }),
             }
             self.after(&ctx, &mut results);
@@ -530,10 +584,11 @@ impl PersistentEngine {
     }
 
     fn reply(&mut self, call_id: u64, result: Result<serde_json::Value, String>) -> Vec<GuestToHost> {
-        let Some((resolve, reject)) = self.state.calls.borrow_mut().remove(&call_id) else {
+        let Some(((resolve, reject), owner)) = self.state.calls.borrow_mut().remove(&call_id) else {
             return vec![GuestToHost::Error { message: format!("no host call {call_id} is waiting") }];
         };
         self.state.begin_turn(self.turn_budget);
+        self.state.current.set(owner);
         let context = self.context.clone();
         let mut results = Vec::new();
         context.with(|ctx| {
@@ -569,7 +624,9 @@ impl PersistentEngine {
         while !self.state.should_stop() && ctx.execute_pending_job() {}
         if self.state.should_stop() {
             let why = self.over_budget();
-            results.extend(self.requests.drain(..).map(|r| (r.req_id, Err(why.clone()))));
+            let drained: Vec<u64> = self.requests.drain(..).map(|r| r.req_id).collect();
+            self.state.over_ids.borrow_mut().extend(&drained);
+            results.extend(drained.into_iter().map(|id| (id, Err(why.clone()))));
             return;
         }
         let mut i = 0;
@@ -590,7 +647,11 @@ impl PersistentEngine {
         self.state.end_turn();
         let mut out = std::mem::take(&mut *self.state.outbox.borrow_mut());
         let heap_bytes = self.heap_bytes();
-        out.extend(results.into_iter().map(|(req_id, result)| GuestToHost::InvokeResult { req_id, result, heap_bytes }));
+        let over_ids = std::mem::take(&mut *self.state.over_ids.borrow_mut());
+        out.extend(results.into_iter().map(|(req_id, result)| {
+            let over_budget = result.is_err() && over_ids.contains(&req_id);
+            GuestToHost::InvokeResult { req_id, result, heap_bytes, over_budget }
+        }));
         if self.requests.is_empty() && self.state.calls.borrow().is_empty() {
             self.state.html.borrow_mut().reset();
             self.state.xml.borrow_mut().reset();

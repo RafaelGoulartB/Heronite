@@ -11,7 +11,7 @@
 //! - [`UndoJournal`]: persists the last 5 batch mutations per extension in
 //!   `<local_library_ext_dir>/<id>/undo.json` so "Undo last batch" survives restarts.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -32,6 +32,8 @@ pub const KV_FILE: &str = "kv.sqlite";
 pub const SETTINGS_FILE: &str = "settings.json";
 /// Undo journal filename inside `<local_library_ext_dir>/<id>/`.
 pub const UNDO_FILE: &str = "undo.json";
+/// Names of the secrets and cookie sessions an extension made, inside `<data_dir>`.
+pub const SECRET_REGISTRY_FILE: &str = "secrets.json";
 /// OS keyring service name for extension secret settings and `ctx.secrets`.
 pub const EXT_SECRET_SERVICE: &str = "heronite-ext";
 
@@ -342,6 +344,85 @@ fn validate_kv_key(key: &str) -> Result<(), ExtError> {
 }
 
 // ---------------------------------------------------------------------------
+// SecretRegistry (which secrets and cookie sessions an extension made).
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct RegistryData {
+    #[serde(default)]
+    secrets: BTreeSet<String>,
+    #[serde(default)]
+    sessions: BTreeSet<String>,
+}
+
+/// The names (never the values) of the keyring secrets and sealed cookie
+/// sessions an extension wrote, kept in `<data_dir>/secrets.json`. The
+/// keyring cannot be listed, and `ctx.secrets.set` takes any key, so
+/// without this a removed extension's secrets would stay behind
+/// ([`crate::manager::ExtManager::forget_private`] deletes every one).
+pub struct SecretRegistry {
+    file: PathBuf,
+    known_sessions: Mutex<BTreeSet<String>>,
+}
+
+/// Several handles on one file (the settings store's, the broker's) change it
+/// one at a time, each re-reading it first.
+static REGISTRY_WRITE: Mutex<()> = Mutex::new(());
+
+impl SecretRegistry {
+    pub fn open(data_dir: &Path) -> Self {
+        let file = data_dir.join(SECRET_REGISTRY_FILE);
+        let known = Self::read(&file).sessions;
+        Self { file, known_sessions: Mutex::new(known) }
+    }
+
+    fn read(file: &Path) -> RegistryData {
+        std::fs::read_to_string(file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    }
+
+    fn change(&self, f: impl FnOnce(&mut RegistryData) -> bool) -> Result<(), ExtError> {
+        let _one = REGISTRY_WRITE.lock();
+        let mut data = Self::read(&self.file);
+        if !f(&mut data) {
+            return Ok(());
+        }
+        if let Some(dir) = self.file.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let text = serde_json::to_string_pretty(&data).map_err(|e| ExtError::Io(e.to_string()))?;
+        write_atomic(&self.file, text.as_bytes(), Some(0o600))?;
+        Ok(())
+    }
+
+    /// Notes that secret `key` was written.
+    pub fn add_secret(&self, key: &str) -> Result<(), ExtError> {
+        self.change(|d| d.secrets.insert(key.to_owned()))
+    }
+
+    /// Notes that secret `key` was deleted.
+    pub fn remove_secret(&self, key: &str) -> Result<(), ExtError> {
+        self.change(|d| d.secrets.remove(key))
+    }
+
+    /// Notes that cookie session `id` may hold sealed cookies.
+    pub fn add_session(&self, id: &str) -> Result<(), ExtError> {
+        if !self.known_sessions.lock().insert(id.to_owned()) {
+            return Ok(());
+        }
+        self.change(|d| d.sessions.insert(id.to_owned()))
+    }
+
+    /// Every secret name noted.
+    pub fn secrets(&self) -> Vec<String> {
+        Self::read(&self.file).secrets.into_iter().collect()
+    }
+
+    /// Every cookie session id noted.
+    pub fn sessions(&self) -> Vec<String> {
+        Self::read(&self.file).sessions.into_iter().collect()
+    }
+}
+
+// ---------------------------------------------------------------------------
 // ExtSettingsStore (atomic JSON for non-secret settings + keyring for secrets).
 
 /// Settings and secrets store for one extension.
@@ -355,6 +436,7 @@ pub struct ExtSettingsStore {
     file: PathBuf,
     secrets: Arc<dyn SecretBackend>,
     values: Mutex<BTreeMap<String, Value>>,
+    registry: SecretRegistry,
 }
 
 impl ExtSettingsStore {
@@ -363,7 +445,7 @@ impl ExtSettingsStore {
         let file = data_dir.join(SETTINGS_FILE);
         let values: BTreeMap<String, Value> =
             std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-        Self { ext_id, file, secrets, values: Mutex::new(values) }
+        Self { ext_id, file, secrets, values: Mutex::new(values), registry: SecretRegistry::open(data_dir) }
     }
 
     pub fn open_os(ext_id: impl Into<String>, data_dir: &Path) -> Self {
@@ -420,6 +502,7 @@ impl ExtSettingsStore {
         if !field.kind.has_value() {
             return Err(ExtError::Permission(format!("setting \"{key}\" does not store a value")));
         }
+        crate::schema::check_value(field, &value)?;
         if field.kind == FieldKind::Secret {
             let s = match value {
                 Value::Null => {
@@ -450,6 +533,8 @@ impl ExtSettingsStore {
     /// Stores a secret directly in the OS keyring (`service = "heronite-ext"`, `key = "{ext_id}:{key}"`).
     pub fn set_secret(&self, key: &str, value: &str) -> Result<(), ExtError> {
         validate_kv_key(key)?;
+        // Noted first: a secret stored and not noted could never be forgotten.
+        self.registry.add_secret(key)?;
         self.secrets.store(EXT_SECRET_SERVICE, &self.secret_key(key), value.as_bytes())?;
         Ok(())
     }
@@ -471,15 +556,33 @@ impl ExtSettingsStore {
     pub fn delete_secret(&self, key: &str) -> Result<(), ExtError> {
         validate_kv_key(key)?;
         self.secrets.delete(EXT_SECRET_SERVICE, &self.secret_key(key))?;
+        let _ = self.registry.remove_secret(key);
         Ok(())
     }
 
-    /// Deletes every secret declared in `schema` (for clean uninstall).
+    /// Deletes every secret of the extension: the ones `schema` declares and
+    /// every one it wrote with `ctx.secrets.set` ([`SecretRegistry`]), for a
+    /// clean uninstall. A secret that cannot be deleted is an error naming it
+    /// (the rest are still deleted).
     pub fn delete_all_secrets(&self, schema: &SettingsSchema) -> Result<(), ExtError> {
-        for key in schema.secret_keys() {
-            let _ = self.delete_secret(key);
+        let mut keys: BTreeSet<String> = schema.secret_keys().into_iter().map(str::to_owned).collect();
+        keys.extend(self.registry.secrets());
+        let mut failed = Vec::new();
+        for key in &keys {
+            if self.delete_secret(key).is_err() {
+                failed.push(key.clone());
+            }
         }
-        Ok(())
+        if failed.is_empty() {
+            Ok(())
+        } else {
+            Err(ExtError::Store(format!("could not delete the secrets {}", failed.join(", "))))
+        }
+    }
+
+    /// The names of the secrets the extension wrote (never their values).
+    pub fn registered_secrets(&self) -> Vec<String> {
+        self.registry.secrets()
     }
 }
 
@@ -638,6 +741,95 @@ mod tests {
         assert_eq!(view.get("months"), Some(&json!(6)));
         assert_eq!(view.get("accentFrom"), Some(&json!("vibrant")), "default included in view");
         assert!(matches!(store.get(&m.settings, "steamKey"), Err(ExtError::Permission(_))));
+    }
+
+    fn settings_store(toml: &str) -> (tempfile::TempDir, crate::manifest::Manifest, ExtSettingsStore) {
+        let dir = tempfile::tempdir().unwrap();
+        let m = parse(toml).unwrap();
+        let store = ExtSettingsStore::open(&m.id, dir.path(), Arc::new(MemorySecretBackend::new()));
+        (dir, m, store)
+    }
+
+    fn refused(store: &ExtSettingsStore, m: &crate::manifest::Manifest, key: &str, value: Value, why: &str) {
+        let e = store.set(&m.settings, key, value.clone()).unwrap_err().to_string();
+        assert!(e.contains(why), "{key} = {value}: expected \"{why}\" in: {e}");
+        assert!(store.get(&m.settings, key).map_or(true, |v| v != Some(value)), "a refused value is not stored");
+    }
+
+    #[test]
+    fn settings_are_validated_before_they_are_stored() {
+        use crate::fixtures::{ANIKI_HELPER, CUSTOM_IMPORTER};
+        let (_d, m, store) = settings_store(ANIKI_HELPER);
+        // Type and bounds of a number.
+        store.set(&m.settings, "months", json!(24)).unwrap();
+        refused(&store, &m, "months", json!(25), "outside 1 to 24");
+        refused(&store, &m, "months", json!(0), "outside 1 to 24");
+        refused(&store, &m, "months", json!("six"), "does not fit a number");
+        // A select takes one of its static options only.
+        store.set(&m.settings, "accentFrom", json!("dominant")).unwrap();
+        refused(&store, &m, "accentFrom", json!("neon"), "not one of its options");
+        refused(&store, &m, "accentFrom", json!(3), "does not fit a select");
+        // A multiselect from the host's ids takes any text, but only a list, once each.
+        store.set(&m.settings, "groups", json!(["a", "b"])).unwrap();
+        refused(&store, &m, "groups", json!(["a", "a"]), "twice");
+        refused(&store, &m, "groups", json!("a"), "does not fit a multiselect");
+        refused(&store, &m, "groups", json!([1]), "list of texts");
+        // A secret is text.
+        refused(&store, &m, "steamKey", json!(12), "must be text");
+        // Null clears whatever it is, and an unknown key is refused.
+        store.set(&m.settings, "months", Value::Null).unwrap();
+        assert!(store.set(&m.settings, "nope", json!(1)).is_err());
+
+        let (_d, m, store) = settings_store(CUSTOM_IMPORTER);
+        // Length, pattern, a switch.
+        store.set(&m.settings, "namePattern", json!("{title} ({year})")).unwrap();
+        refused(&store, &m, "namePattern", json!("a/b"), "pattern");
+        refused(&store, &m, "namePattern", json!("x".repeat(81)), "longer than 80");
+        refused(&store, &m, "openMetadata", json!("yes"), "does not fit a switch");
+        // A list: its size, and the shape of its records.
+        let good = json!([{ "name": "Fast SSD", "path": "h1" }]);
+        store.set(&m.settings, "storage", good.clone()).unwrap();
+        refused(&store, &m, "storage", json!([]), "needs 1 to 32 records");
+        refused(&store, &m, "storage", json!([{ "name": "", "path": "h1" }]), "is required");
+        refused(&store, &m, "storage", json!([{ "name": "x", "path": "h1", "extra": 1 }]), "no field \"extra\"");
+        refused(&store, &m, "storage", json!([{ "name": 5 }]), "must be text");
+        refused(&store, &m, "storage", json!(["not a record"]), "must be an object");
+        refused(&store, &m, "storage", json!({ "name": "x" }), "does not fit a list");
+        assert_eq!(store.get(&m.settings, "storage").unwrap(), Some(good), "the last good value stays");
+        let big: Vec<Value> = (0..40).map(|i| json!({ "name": format!("n{i}"), "path": "h" })).collect();
+        refused(&store, &m, "storage", Value::Array(big), "needs 1 to 32 records");
+    }
+
+    #[test]
+    fn a_table_is_checked_row_by_row() {
+        use crate::fixtures::BACKLOGGD_STATUS;
+        let (_d, m, store) = settings_store(BACKLOGGD_STATUS);
+        store.set(&m.settings, "map", json!({ "playing": { "playing": "on", "played": "played" } })).unwrap();
+        refused(&store, &m, "map", json!({ "playing": { "playing": "maybe" } }), "not one of its options");
+        refused(&store, &m, "map", json!({ "playing": { "colour": "red" } }), "no field \"colour\"");
+        refused(&store, &m, "map", json!({ "playing": "on" }), "must be an object");
+        refused(&store, &m, "map", json!(["playing"]), "does not fit a table");
+    }
+
+    #[test]
+    fn the_secret_registry_remembers_names_never_values() {
+        let (dir, m, store) = settings_store(crate::fixtures::ANIKI_HELPER);
+        store.set_secret("adhoc", "value-that-must-not-be-written").unwrap();
+        store.set(&m.settings, "steamKey", json!("0123456789ABCDEF0123456789ABCDEF")).unwrap();
+        let raw = std::fs::read_to_string(dir.path().join(SECRET_REGISTRY_FILE)).unwrap();
+        assert!(raw.contains("adhoc") && raw.contains("steamKey"));
+        assert!(!raw.contains("must-not-be-written") && !raw.contains("0123456789"));
+        // Reopened: still known, and `delete_all_secrets` deletes the undeclared one too.
+        let backend = Arc::new(MemorySecretBackend::new());
+        let reopened = ExtSettingsStore::open(&m.id, dir.path(), backend.clone());
+        reopened.set_secret("adhoc", "x").unwrap();
+        assert_eq!(reopened.registered_secrets(), ["adhoc", "steamKey"]);
+        reopened.delete_all_secrets(&m.settings).unwrap();
+        assert!(!reopened.has_secret("adhoc").unwrap());
+        assert!(reopened.registered_secrets().is_empty());
+        let registry = SecretRegistry::open(dir.path());
+        registry.add_session("web").unwrap();
+        assert_eq!(registry.sessions(), ["web"]);
     }
 
     #[test]

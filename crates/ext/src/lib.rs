@@ -15,6 +15,9 @@
 //!   folders.
 //! - [`index`] and [`lists`]: `extensions/index.json`, offline copies,
 //!   updates and revocations.
+//! - [`ops`]: the host operations and the `heronite:<module>` each belongs to.
+//! - [`devtools`]: what an extension's author uses (`heronite-rs ext ...`).
+//! - [`synced`]: what an extension publishes under `sync = true` keys, kept.
 //! - [`supervisor`]: the `heronite-ext-host` processes, the watchdog and
 //!   the circuit breaker; host calls go to a [`HostBroker`].
 //! - [`net_broker`]: `UreqListFetcher`, `PublicHttpBroker`, `LocalHttpBroker`,
@@ -29,6 +32,7 @@
 
 pub mod broker;
 pub mod data_store;
+pub mod devtools;
 mod error;
 pub mod events;
 #[cfg(test)]
@@ -41,6 +45,7 @@ pub mod lists;
 pub mod manager;
 pub mod manifest;
 pub mod net_broker;
+pub mod ops;
 pub mod package;
 pub mod permissions;
 pub mod schema;
@@ -48,18 +53,19 @@ pub mod storage;
 pub mod store;
 pub mod store_sync;
 pub mod supervisor;
+pub mod synced;
 
 pub use broker::{ExtRuntimeContext, RuntimeBroker};
 pub use data_store::{ExtCardBadge, ExtDataStore, ExtSnapshot};
 pub use error::ExtError;
 pub use events::{EventBus, EventCause, ExtEvent, Scheduler};
 pub use fs_broker::{ConfinedFsBroker, FsEntry, FsEntryKind, FsStat, GestureGuard, ListOptions, ProgramCandidate, UserGesture};
-pub use hui::{parse_hui_frame, parse_hui_surface, HuiEffect, HuiFrame, HuiNode, HuiSurface, HUI_VERSION};
+pub use hui::{parse_hui_frame, parse_hui_surface, validate_effects, HuiEffect, HuiFrame, HuiNode, HuiSurface, HUI_VERSION};
 pub use index::{Index, IndexEntry};
 pub use library_host::{
     GameQuery, GameRecord, LibraryChange, LibraryHost, NoopLibraryHost, PermissionRequest, PickRequest, SaveAsRequest, SideloadSpec,
 };
-pub use manager::{BeforeLaunch, ExtManager};
+pub use manager::{BeforeLaunch, ExtManager, SyncedValues};
 pub use manifest::{Manifest, API_VERSION, MANIFEST_FILE};
 pub use net_broker::{
     CallBudget, CookieJarStore, HttpMethod, HttpRequest, HttpResponse, LocalHttpBroker, LocalHttpError, MemorySecretBackend,
@@ -67,7 +73,10 @@ pub use net_broker::{
 };
 pub use package::{asset_path, AssetKind, ExtPackage};
 pub use permissions::{GrantStore, HandleId, PermissionDiff, PermissionItem, RiskLevel};
-pub use storage::{ExtKvStore, ExtSettingsStore, FieldDelta, UndoEntry, UndoJournal};
+pub use storage::{ExtKvStore, ExtSettingsStore, FieldDelta, SecretRegistry, UndoEntry, UndoJournal};
 pub use store::{ExtStore, InstallOrigin, InstallRecord, Kept};
 pub use store_sync::{ext_store_app_name, InstallPlan, RemovedStoreGames, StoreGameEntry, StoreLaunchKind, StoreSyncReport};
-pub use supervisor::{ActivityStats, ExtStatus, ExtensionSupervisor, HostBroker, InvokeOptions, LaunchSpec, SupervisorConfig};
+pub use supervisor::{
+    next_invocation, ActivityStats, ExtStatus, ExtensionSupervisor, FailureKind, FailureNote, HostBroker, InvokeOptions, LaunchSpec,
+    SupervisorConfig,
+};
