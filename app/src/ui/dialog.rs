@@ -321,3 +321,58 @@ pub fn drawer(
     .with_priority(30)
     .into_any_element()
 }
+
+// ---------------------------------------------------------------------------
+// The add-on dialogs (Themes, Extensions, Get more sources) share one look:
+// one width, one height whatever their tab shows (switching tabs or dialogs
+// never makes them jump), and a "Make your own …" link beside their tabs.
+
+/// Their width (narrower windows take 96 % of theirs).
+pub const ADDONS_DIALOG_WIDTH: f32 = 1060.;
+/// What a tab's search row (field and filters) takes above its list.
+const ADDONS_SEARCH_ROW: f32 = 58.;
+
+/// The height a tab's list gets in a window `vh` tall.
+pub fn addons_list_height(vh: f32) -> f32 {
+    (vh * 0.62).clamp(340., 580.)
+}
+
+/// A tab's whole area: always as tall as a list with its search row above,
+/// so a short tab (a few installed themes) keeps the dialog's size.
+pub fn addons_tab_area(vh: f32, content: impl IntoElement) -> Div {
+    div().h(px(addons_area_height(vh))).min_h_0().flex().flex_col().overflow_hidden().child(content)
+}
+
+/// The height of [`addons_tab_area`].
+pub fn addons_area_height(vh: f32) -> f32 {
+    addons_list_height(vh) + ADDONS_SEARCH_ROW
+}
+
+/// The row of tabs (and "Make your own …") above a tab's area: one height
+/// in every add-on dialog, with tabs or without.
+pub fn addons_top_row() -> Div {
+    div().h(px(36.)).flex_none().flex().items_center().gap(px(12.))
+}
+
+/// "Make your own …": a quiet link to an author's guide, beside the tabs.
+pub fn make_your_own(id: &'static str, label: &str, url: &'static str, tip: &str) -> Stateful<Div> {
+    let ink = theme::text_dim();
+    div()
+        .id(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(6.))
+        .px(px(8.))
+        .py(px(5.))
+        .rounded(px(8.))
+        .text_size(px(12.5))
+        .text_color(ink)
+        .cursor_pointer()
+        .hover(|s| s.bg(theme::ink_a(0.05)).text_color(theme::text_primary()))
+        .on_click(move |_, _, _| crate::ui::open_external(url))
+        .child(icon(Icon::Edit, px(14.), ink))
+        .child(label.to_owned())
+        .child(icon(Icon::OpenInNew, px(12.), ink))
+        .tooltip(crate::ui::tooltip(tip.to_owned()))
+}

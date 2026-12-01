@@ -176,6 +176,9 @@ impl ExtensionsManagerDialog {
                 .child(div().flex().flex_col().gap(px(6.)).child(field_label(tr!("What it adds"))).child(card(permission_rows(&contribs))));
         }
 
+        // Once, at the moment of choosing: what installing an extension means.
+        col = col.child(super::stability_note());
+
         // Package SHA-256 digest.
         col = col.child(
             div()

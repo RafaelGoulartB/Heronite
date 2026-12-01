@@ -193,13 +193,20 @@ impl Render for ExtensionsDialog {
         };
         match &self.face {
             Face::Gallery => {
-                let body = self.render_gallery((vh * 0.62).clamp(320., 540.), cx);
+                let gallery = self.render_gallery(crate::ui::dialog::addons_list_height(vh), cx);
+                let top = crate::ui::dialog::addons_top_row().child(div().flex_1()).child(crate::ui::dialog::make_your_own(
+                    "sources-make-your-own",
+                    tr!("Make your own source"),
+                    SOURCES_GUIDE,
+                    tr!("A metadata source is a source.toml and a script that finds a game and gives its details. The guide shows how."),
+                ));
+                let body = div().flex().flex_col().gap(px(14.)).child(top).child(crate::ui::dialog::addons_tab_area(vh, gallery));
                 let footer = self.render_gallery_footer(cx);
                 dialog(
                     DialogProps {
                         id: "extensions".into(),
                         title: tr!("Get more sources").into(),
-                        width: 1020f32.min(vw * 0.96),
+                        width: crate::ui::dialog::ADDONS_DIALOG_WIDTH.min(vw * 0.96),
                         height: None,
                     },
                     body.into_any_element(),
@@ -242,3 +249,6 @@ impl Render for ExtensionsDialog {
         }
     }
 }
+
+/// The guide to making a metadata source, in the repository's docs.
+const SOURCES_GUIDE: &str = "https://github.com/RafaelGoulartB/Heronite/blob/main/docs/extension/metadata.md";

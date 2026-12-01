@@ -39,13 +39,10 @@ use heronite_themes::repo::{clear_repo_copy, RepoAddress, RepoError};
 use heronite_themes::{PreparedTheme, ThemeError, ThemeInfo};
 
 use super::DialogEvent;
-use crate::icons::Icon;
 use crate::services::themes::ThemeService;
-use crate::theme;
 use crate::ui::controls::tabs;
 use crate::ui::dialog::{dialog, dialog_scrolled_with_back, DialogProps};
 use crate::ui::fields::new_input;
-use crate::ui::icon;
 
 /// Which top-level tab of the Themes modal is shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -384,27 +381,12 @@ const THEMES_GUIDE: &str = "https://github.com/RafaelGoulartB/Heronite/blob/main
 
 /// "Make your own theme": a quiet link to the guide, next to the tabs.
 fn make_your_own() -> Stateful<Div> {
-    let ink = theme::text_dim();
-    div()
-        .id("theme-make-your-own")
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(px(6.))
-        .px(px(8.))
-        .py(px(5.))
-        .rounded(px(8.))
-        .text_size(px(12.5))
-        .text_color(ink)
-        .cursor_pointer()
-        .hover(|s| s.bg(theme::ink_a(0.05)).text_color(theme::text_primary()))
-        .on_click(|_, _, _| crate::ui::open_external(THEMES_GUIDE))
-        .child(icon(Icon::Edit, px(14.), ink))
-        .child(tr!("Make your own theme"))
-        .child(icon(Icon::OpenInNew, px(12.), ink))
-        .tooltip(crate::ui::tooltip(tr!(
-            "A theme is a folder with a theme.toml: colours first, then icons, fonts and layouts if you like. The guide shows how."
-        )))
+    crate::ui::dialog::make_your_own(
+        "theme-make-your-own",
+        tr!("Make your own theme"),
+        THEMES_GUIDE,
+        tr!("A theme is a folder with a theme.toml: colours first, then icons, fonts and layouts if you like. The guide shows how."),
+    )
 }
 
 impl Render for ThemesDialog {
@@ -442,15 +424,20 @@ impl Render for ThemesDialog {
                         },
                     )
                 };
-                let body_h = (vh * 0.62).clamp(340., 580.);
+                let body_h = crate::ui::dialog::addons_list_height(vh);
                 let (content, footer): (AnyElement, Div) = match tab {
                     Tab::Installed => (self.render_installed(body_h, cx).into_any_element(), self.render_installed_footer(cx)),
                     Tab::Community => (self.render_gallery(body_h, cx).into_any_element(), self.render_gallery_footer(cx)),
                 };
-                let top = div().flex().items_center().gap(px(12.)).child(switcher).child(div().flex_1()).child(make_your_own());
-                let body = div().flex().flex_col().gap(px(14.)).child(top).child(content);
+                let top = crate::ui::dialog::addons_top_row().child(switcher).child(div().flex_1()).child(make_your_own());
+                let body = div().flex().flex_col().gap(px(14.)).child(top).child(crate::ui::dialog::addons_tab_area(vh, content));
                 let main = dialog(
-                    DialogProps { id: "themes".into(), title: tr!("Themes").into(), width: 1060f32.min(vw * 0.96), height: None },
+                    DialogProps {
+                        id: "themes".into(),
+                        title: tr!("Themes").into(),
+                        width: crate::ui::dialog::ADDONS_DIALOG_WIDTH.min(vw * 0.96),
+                        height: None,
+                    },
                     body.into_any_element(),
                     Some(footer.into_any_element()),
                     on_close,

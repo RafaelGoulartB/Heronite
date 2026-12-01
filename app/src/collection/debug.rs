@@ -400,6 +400,9 @@ impl CollectionView {
             // installer of a package (`theme-file:<path>`) or of a
             // repository's theme (`theme-repo:<address>`).
             "themes-installed" => self.open_themes(crate::services::themes::ThemesRequest::Manage, window, cx),
+            // extensions | extensions-browse: the Extensions dialog on that tab.
+            "extensions" => self.open_extensions_manager(crate::dialogs::extensions_manager::ExtensionsModalTab::Installed, window, cx),
+            "extensions-browse" => self.open_extensions_manager(crate::dialogs::extensions_manager::ExtensionsModalTab::Browse, window, cx),
             w if w == "themes" || w.starts_with("themes:") => {
                 let pick = w.strip_prefix("themes:").map(str::to_owned);
                 self.open_themes(crate::services::themes::ThemesRequest::Gallery { pick }, window, cx);

@@ -246,7 +246,9 @@ impl Render for ExtensionsManagerDialog {
                     )
                 };
 
-                let body_h = (vh * 0.62).clamp(340., 580.);
+                // The note under the tabs takes its room from the list, so the
+                // dialog is as tall as the other add-on dialogs.
+                let body_h = crate::ui::dialog::addons_list_height(vh) - STABILITY_NOTE_H;
                 let (header_actions, content, footer): (Div, AnyElement, Div) = match tab {
                     ExtensionsModalTab::Installed => (
                         self.render_installed_header_actions(cx),
@@ -256,13 +258,23 @@ impl Render for ExtensionsManagerDialog {
                     ExtensionsModalTab::Browse => (div(), self.render_browse(body_h, cx).into_any_element(), self.render_browse_footer(cx)),
                 };
 
-                let top = div().flex().items_center().justify_between().gap(px(12.)).child(switcher).child(header_actions);
-                let body = div().flex().flex_col().gap(px(14.)).child(top).child(content);
+                let top = crate::ui::dialog::addons_top_row()
+                    .child(switcher)
+                    .child(div().flex_1())
+                    .child(header_actions)
+                    .child(crate::ui::dialog::make_your_own(
+                        "ext-make-your-own",
+                        tr!("Make your own extension"),
+                        EXTENSIONS_GUIDE,
+                        tr!("An extension is a folder with an extension.toml and a script. heronite-rs ext new makes one to start from; the guide shows the rest."),
+                    ));
+                let area = div().flex().flex_col().gap(px(12.)).child(stability_note()).child(content);
+                let body = div().flex().flex_col().gap(px(14.)).child(top).child(crate::ui::dialog::addons_tab_area(vh, area));
                 dialog(
                     DialogProps {
                         id: "extensions-manager".into(),
                         title: tr!("Extensions").into(),
-                        width: 1060f32.min(vw * 0.96),
+                        width: crate::ui::dialog::ADDONS_DIALOG_WIDTH.min(vw * 0.96),
                         height: None,
                     },
                     body.into_any_element(),
@@ -343,4 +355,34 @@ impl Render for ExtensionsManagerDialog {
             }
         }
     }
+}
+
+/// What [`stability_note`] and its gap take above a tab's list.
+const STABILITY_NOTE_H: f32 = 64.;
+
+/// The guide to making an extension, in the repository's docs.
+const EXTENSIONS_GUIDE: &str = "https://github.com/RafaelGoulartB/Heronite/blob/main/docs/extension/extensions.md";
+
+/// The one reminder of what extensions are, under the tabs: who makes them,
+/// that they run apart, and that a faulty one can still make Heronite
+/// unstable (and where to turn it off). In the warning colour, once.
+pub(crate) fn stability_note() -> Div {
+    use crate::icons::Icon;
+    use crate::theme;
+    use crate::ui::icon;
+    let tint = theme::readable(theme::warning());
+    div()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .px(px(12.))
+        .py(px(8.))
+        .rounded(px(10.))
+        .bg(Hsla { a: 0.07, ..theme::warning().into() })
+        .border_1()
+        .border_color(Hsla { a: 0.25, ..theme::warning().into() })
+        .child(icon(Icon::Warning, px(15.), tint))
+        .child(div().flex_1().min_w_0().text_size(px(12.5)).line_height(px(17.)).text_color(theme::text_primary()).child(tr!(
+            "Extensions are made by their authors, not by Heronite. They run apart from your files and accounts, but one can still make Heronite unstable: if something misbehaves, turn it off in Extensions."
+        )))
 }
