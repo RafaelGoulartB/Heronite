@@ -149,11 +149,30 @@ pub fn classify_data(rel: &str) -> Class {
     if LOGINS.contains(&rel) {
         return Class::In(Part::Logins);
     }
-    // The desktop and console themes installed: what the appearance and
-    // console settings point to, so they go with them (their lists' copies
-    // are under `store_cache/`).
-    if under(rel, "extensions/themes") || under(rel, "extensions/console-themes") {
+    // The desktop themes, console themes, and general extensions installed go
+    // with the settings (their cached lists live under `store_cache/`).
+    if under(rel, "extensions/themes") || under(rel, "extensions/console-themes") || under(rel, "extensions/general") {
         return Class::In(Part::Settings);
+    }
+    // Per-extension runtime data: exclude webview/cache directories, guard
+    // secrets and binary credential stores in Logins, and keep settings.json
+    // with Settings.
+    if let Some(rest) = rel.strip_prefix("extensions/data/") {
+        if let Some((_id, sub)) = rest.split_once('/') {
+            if under(sub, "webview") || under(sub, "cache") {
+                return Class::Out(Left::Caches);
+            }
+            let file_name = sub.rsplit('/').next().unwrap_or(sub);
+            if under(sub, "secrets") || sub.starts_with("secrets") || file_name.starts_with("secrets") || file_name.ends_with(".bin") {
+                return Class::In(Part::Logins);
+            }
+            if sub == "settings.json" {
+                return Class::In(Part::Settings);
+            }
+        }
+    }
+    if under(rel, "local_library/extensions") {
+        return Class::In(Part::Collection);
     }
     if under(rel, "local_library/art") || under(rel, "local_library/metadata-art") {
         return Class::In(Part::Art);
@@ -307,6 +326,22 @@ mod tests {
             ("extensions/console-themes/blade/console-theme.json", In(Part::Settings)),
             ("store_cache/extensions/console-themes/previews/0123.webp", Out(Left::Caches)),
             ("extensions/metadata/vndb/source.js", In(Part::Collection)),
+            ("extensions/general", In(Part::Settings)),
+            ("extensions/general/aniki/manifest.toml", In(Part::Settings)),
+            ("extensions/general/aniki/ext.wasm", In(Part::Settings)),
+            ("extensions/data/aniki/settings.json", In(Part::Settings)),
+            ("extensions/data/aniki/webview", Out(Left::Caches)),
+            ("extensions/data/aniki/webview/IndexedDB/0001.ldb", Out(Left::Caches)),
+            ("extensions/data/aniki/webview/cache.bin", Out(Left::Caches)),
+            ("extensions/data/aniki/cache", Out(Left::Caches)),
+            ("extensions/data/aniki/cache/thumbs/a.webp", Out(Left::Caches)),
+            ("extensions/data/aniki/secrets.json", In(Part::Logins)),
+            ("extensions/data/aniki/secrets.bin", In(Part::Logins)),
+            ("extensions/data/aniki/secrets/oauth.json", In(Part::Logins)),
+            ("extensions/data/aniki/token.bin", In(Part::Logins)),
+            ("local_library/extensions/aniki/data.json", In(Part::Collection)),
+            ("store_cache/extensions/general/index.json", Out(Left::Caches)),
+            ("store_cache/extensions/general/downloads/aniki.zip", Out(Left::Caches)),
             ("store_cache/extensions/themes/0123456789abcdef.json", Out(Left::Caches)),
             ("store_cache/extensions/themes/downloads/nord-1-2/nord.zip", Out(Left::Caches)),
             ("local_library/install-mounts.json", Out(Left::Temp)),
@@ -352,5 +387,34 @@ mod tests {
         rels.sort();
         assert_eq!(rels, ["local_library/library.json", "store_cache/gog_library.json", "store_cache/x.json"]);
         assert_eq!(walk(d.path(), Side::Data, true).len(), 4);
+    }
+
+    #[test]
+    fn walk_skips_extension_caches_and_keeps_settings_and_logins() {
+        let d = tempfile::tempdir().unwrap();
+        for p in [
+            "extensions/general/aniki/manifest.toml",
+            "extensions/data/aniki/settings.json",
+            "extensions/data/aniki/secrets.bin",
+            "extensions/data/aniki/webview/cookies.db",
+            "extensions/data/aniki/cache/http.bin",
+            "local_library/extensions/aniki/state.json",
+            "store_cache/extensions/general/index.json",
+        ] {
+            let f = d.path().join(p);
+            fs::create_dir_all(f.parent().unwrap()).unwrap();
+            fs::write(f, "x").unwrap();
+        }
+        let mut found: Vec<(String, Class)> = walk(d.path(), Side::Data, false).into_iter().map(|f| (f.rel, f.class)).collect();
+        found.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(
+            found,
+            [
+                ("extensions/data/aniki/secrets.bin".into(), Class::In(Part::Logins)),
+                ("extensions/data/aniki/settings.json".into(), Class::In(Part::Settings)),
+                ("extensions/general/aniki/manifest.toml".into(), Class::In(Part::Settings)),
+                ("local_library/extensions/aniki/state.json".into(), Class::In(Part::Collection)),
+            ]
+        );
     }
 }
