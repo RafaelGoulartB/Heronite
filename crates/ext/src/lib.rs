@@ -56,14 +56,16 @@ pub use events::{EventBus, EventCause, ExtEvent, Scheduler};
 pub use fs_broker::{ConfinedFsBroker, FsEntry, FsEntryKind, FsStat, GestureGuard, ListOptions, ProgramCandidate, UserGesture};
 pub use hui::{parse_hui_frame, parse_hui_surface, HuiEffect, HuiFrame, HuiNode, HuiSurface, HUI_VERSION};
 pub use index::{Index, IndexEntry};
-pub use library_host::{GameQuery, GameRecord, LibraryChange, LibraryHost, NoopLibraryHost, SideloadSpec};
-pub use manager::ExtManager;
+pub use library_host::{
+    GameQuery, GameRecord, LibraryChange, LibraryHost, NoopLibraryHost, PermissionRequest, PickRequest, SaveAsRequest, SideloadSpec,
+};
+pub use manager::{BeforeLaunch, ExtManager};
 pub use manifest::{Manifest, API_VERSION, MANIFEST_FILE};
 pub use net_broker::{
     CallBudget, CookieJarStore, HttpMethod, HttpRequest, HttpResponse, LocalHttpBroker, LocalHttpError, MemorySecretBackend,
     OsSecretBackend, PublicHttpBroker, SecretBackend, StoredCookie, UreqListFetcher,
 };
-pub use package::ExtPackage;
+pub use package::{asset_path, AssetKind, ExtPackage};
 pub use permissions::{GrantStore, HandleId, PermissionDiff, PermissionItem, RiskLevel};
 pub use storage::{ExtKvStore, ExtSettingsStore, FieldDelta, UndoEntry, UndoJournal};
 pub use store::{ExtStore, InstallOrigin, InstallRecord, Kept};

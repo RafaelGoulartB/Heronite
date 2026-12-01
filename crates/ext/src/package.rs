@@ -1,10 +1,16 @@
 //! A general extension's package: a `.heronite-ext` zip, or its folder
 //! unpacked. It holds `extension.toml`, the modules (`.js`/`.mjs`, in
-//! folders too), and optionally `icon.png` or `icon.svg`, `README.md` and
-//! a licence; nothing else. Every file is checked before anything runs:
-//! the paths ([`heronite_package::archive`] for a zip), the sizes (all the
-//! modules together at most [`MAX_SCRIPTS`]), the modules' text (UTF-8),
-//! the manifest, and its `main` among the modules.
+//! folders too), optionally `icon.png` or `icon.svg`, `README.md` and a
+//! licence, and its assets under `assets/` (pictures, sounds, videos,
+//! fonts and data files, see [`AssetKind`]); nothing else. Every file is
+//! checked before anything runs: the paths ([`heronite_package::archive`]
+//! for a zip), the sizes (all the modules together at most
+//! [`MAX_SCRIPTS`], each asset at most [`MAX_ASSET`] and all of them
+//! [`MAX_ASSETS`]), the modules' and data files' text (UTF-8), a picture's
+//! signature, the manifest, and its `main` among the modules.
+//!
+//! An asset is named by its path under `assets/`: `ext-asset:logo.png` in a
+//! HUI frame is `assets/logo.png` ([`asset_path`]).
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -25,8 +31,14 @@ pub const LICENSES: [&str; 3] = ["LICENSE", "LICENSE.md", "LICENSE.txt"];
 pub const RECORD: &str = "install.json";
 /// All the modules together.
 pub const MAX_SCRIPTS: u64 = 4 * 1024 * 1024;
+/// The folder the assets are in.
+pub const ASSETS_DIR: &str = "assets";
+/// The largest one asset may be.
+pub const MAX_ASSET: u64 = 24 * 1024 * 1024;
+/// All the assets together.
+pub const MAX_ASSETS: u64 = 40 * 1024 * 1024;
 /// The largest zip read.
-pub const MAX_ARCHIVE: u64 = 6 * 1024 * 1024;
+pub const MAX_ARCHIVE: u64 = 48 * 1024 * 1024;
 const MAX_MANIFEST: u64 = 64 * 1024;
 const MAX_TEXT_FILE: u64 = 64 * 1024;
 const MAX_ICON: u64 = 256 * 1024;
@@ -35,16 +47,73 @@ const MAX_DEPTH: usize = 8;
 
 const ZIP_LIMITS: ZipLimits = ZipLimits {
     max_archive_bytes: MAX_ARCHIVE,
-    max_uncompressed_bytes: MAX_SCRIPTS + 1024 * 1024,
+    max_uncompressed_bytes: MAX_SCRIPTS + MAX_ASSETS + 1024 * 1024,
     max_entries: MAX_FILES,
     max_compression_ratio: 1000,
 };
+
+/// What an asset is, by its file's extension.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AssetKind {
+    /// `png`, `jpg`/`jpeg`, `webp`, `gif`, `svg`, `avif`.
+    Image,
+    /// `ogg`, `opus`, `mp3`, `wav`, `flac`, `m4a`.
+    Audio,
+    /// `mp4`, `webm`, `mkv`.
+    Video,
+    /// `ttf`, `otf`, `woff2`.
+    Font,
+    /// `json`, `txt`, `csv`, `xml`, `md` (UTF-8 text).
+    Data,
+}
+
+impl AssetKind {
+    /// The kind of the file at `path` (its extension, any case).
+    pub fn of(path: &str) -> Option<Self> {
+        let ext = path.rsplit_once('.')?.1.to_ascii_lowercase();
+        Some(match ext.as_str() {
+            "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg" | "avif" => Self::Image,
+            "ogg" | "opus" | "mp3" | "wav" | "flac" | "m4a" => Self::Audio,
+            "mp4" | "webm" | "mkv" => Self::Video,
+            "ttf" | "otf" | "woff2" => Self::Font,
+            "json" | "txt" | "csv" | "xml" | "md" => Self::Data,
+            _ => return None,
+        })
+    }
+}
+
+/// The kind of the package file `path` when it is an asset
+/// (`assets/<path>` with a known extension).
+pub fn asset_kind(path: &str) -> Option<AssetKind> {
+    let rest = path.strip_prefix(ASSETS_DIR)?.strip_prefix('/')?;
+    if rest.is_empty() {
+        return None;
+    }
+    AssetKind::of(rest)
+}
+
+/// The file of asset `name` (its path under `assets/`, as `ext-asset:`
+/// names it) in the installed package folder `dir`, when the name is a safe
+/// path of a known kind and the file is there. Nothing outside `assets/` is
+/// ever given.
+pub fn asset_path(dir: &Path, name: &str) -> Option<std::path::PathBuf> {
+    let name = name.trim_start_matches('/');
+    heronite_ext_runtime::loader::check_path(name).ok()?;
+    let rel = format!("{ASSETS_DIR}/{name}");
+    asset_kind(&rel)?;
+    let path = rel.split('/').fold(dir.to_path_buf(), |p, part| p.join(part));
+    let meta = std::fs::symlink_metadata(&path).ok()?;
+    meta.is_file().then_some(path)
+}
 
 /// The largest a file of `path` may be, or `None` for a file a package may
 /// not have.
 fn cap(path: &str) -> Option<u64> {
     if heronite_ext_runtime::loader::check_path(path).is_err() {
         return None;
+    }
+    if path.starts_with("assets/") {
+        return asset_kind(path).map(|_| MAX_ASSET);
     }
     match path {
         MANIFEST_FILE => Some(MAX_MANIFEST),
@@ -67,6 +136,8 @@ pub struct ExtPackage {
     pub license: Option<(String, String)>,
     /// `icon.png` or `icon.svg` and its bytes.
     pub icon: Option<(String, Vec<u8>)>,
+    /// The assets: package path (`assets/...`) → bytes.
+    pub assets: BTreeMap<String, Vec<u8>>,
     /// SHA-256 (hex) of the zip as given; for a folder,
     /// [`content_digest`] of its files.
     pub sha256: String,
@@ -89,7 +160,13 @@ impl ExtPackage {
         if let Some((name, bytes)) = &self.icon {
             out.push((name.clone(), bytes.clone()));
         }
+        out.extend(self.assets.iter().map(|(p, b)| (p.clone(), b.clone())));
         out
+    }
+
+    /// The assets' total size, bytes.
+    pub fn assets_bytes(&self) -> u64 {
+        self.assets.values().map(|b| b.len() as u64).sum()
     }
 
     /// The modules' total size, bytes.
@@ -200,7 +277,13 @@ fn assemble(files: Vec<(String, Vec<u8>)>, sha256: String) -> Result<ExtPackage,
     let mut readme = None;
     let mut license = None;
     let mut icon = None;
+    let mut assets = BTreeMap::new();
     for (path, bytes) in files {
+        if let Some(kind) = asset_kind(&path) {
+            check_asset(&path, kind, &bytes)?;
+            assets.insert(path, bytes);
+            continue;
+        }
         match path.as_str() {
             MANIFEST_FILE => manifest_text = Some(text(&path, bytes)?),
             README => readme = Some(text(&path, bytes)?),
@@ -239,7 +322,39 @@ fn assemble(files: Vec<(String, Vec<u8>)>, sha256: String) -> Result<ExtPackage,
     if !scripts.contains_key(&manifest.main) {
         return Err(ExtError::Package(format!("main {} is not in the package", manifest.main)));
     }
-    Ok(ExtPackage { manifest, manifest_text, scripts, readme, license, icon, sha256, content_sha256 })
+    let assets_total: u64 = assets.values().map(|b: &Vec<u8>| b.len() as u64).sum();
+    if assets_total > MAX_ASSETS {
+        return Err(ExtError::Package(format!("its assets are larger than {MAX_ASSETS} bytes together")));
+    }
+    Ok(ExtPackage { manifest, manifest_text, scripts, readme, license, icon, assets, sha256, content_sha256 })
+}
+
+/// An asset's bytes are what its name says: a picture starts with its
+/// format's signature, a data file is UTF-8 text. Sounds, videos and fonts
+/// are only size-checked here (their players read them defensively).
+fn check_asset(path: &str, kind: AssetKind, bytes: &[u8]) -> Result<(), ExtError> {
+    let bad = |what: &str| Err(ExtError::Package(format!("{path} is not {what}")));
+    match kind {
+        AssetKind::Image => {
+            let ext = path.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+            let ok = match ext.as_str() {
+                "png" => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+                "jpg" | "jpeg" => bytes.starts_with(&[0xFF, 0xD8, 0xFF]),
+                "gif" => bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a"),
+                "webp" => bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP",
+                "avif" => bytes.len() >= 12 && &bytes[4..8] == b"ftyp",
+                "svg" => std::str::from_utf8(bytes).is_ok_and(|s| s.contains("<svg")),
+                _ => false,
+            };
+            if ok {
+                Ok(())
+            } else {
+                bad(&format!("a {} picture", ext.to_ascii_uppercase()))
+            }
+        }
+        AssetKind::Data if std::str::from_utf8(bytes).is_err() => bad("UTF-8 text"),
+        _ => Ok(()),
+    }
 }
 
 #[cfg(test)]

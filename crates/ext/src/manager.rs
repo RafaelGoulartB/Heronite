@@ -24,6 +24,22 @@ use crate::store::{ExtStore, Installed};
 use crate::supervisor::{ExtensionSupervisor, InvokeOptions, LaunchSpec, SupervisorConfig};
 use crate::ExtError;
 
+/// What the extensions with `launch.hook` / `launch.veto` answered before a
+/// game starts ([`ExtManager::before_launch`]).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct BeforeLaunch {
+    /// The first veto: the extension's id and its reason (one line, scrubbed).
+    /// Only an extension with `launch.veto` (approved) can cancel.
+    pub cancelled: Option<(String, String)>,
+    /// Environment variables to add to the game's process (`launch.hook`),
+    /// already checked: names `[A-Z_][A-Z0-9_]*`, values one line, never a
+    /// variable the launcher owns (`PATH`, `LD_PRELOAD`, `WINE*`...).
+    pub env: BTreeMap<String, String>,
+    /// Per extension that ran: its id and how it went (`Ok` or the error),
+    /// for the activity log.
+    pub ran: Vec<(String, Result<(), String>)>,
+}
+
 /// Top-level coordinator wiring [`ExtStore`], [`ExtensionSupervisor`],
 /// [`ExtDataStore`], [`EventBus`], [`Scheduler`], and [`RuntimeBroker`].
 pub struct ExtManager {
@@ -246,6 +262,16 @@ impl ExtManager {
             outcomes.push((ext_id, res));
         }
         outcomes
+    }
+
+    /// Asks every registered extension with `launch.hook` or `launch.veto`
+    /// about the game `game_key` about to start (`onBeforeLaunch`), each within
+    /// a short budget; blocking (a worker thread's). A slow or failing
+    /// extension never blocks the launch: it is skipped and noted in `ran`.
+    pub fn before_launch(&self, game_key: &str) -> BeforeLaunch {
+        // Implemented by the extension crate's launch hook work package.
+        let _ = game_key;
+        BeforeLaunch::default()
     }
 
     /// Undoes the most recent library batch mutation persisted for `ext_id`.

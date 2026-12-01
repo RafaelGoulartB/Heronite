@@ -77,3 +77,46 @@ fn a_folder_with_a_link_is_refused() {
     std::os::unix::fs::symlink("/etc/passwd", dir.path().join("main.js")).unwrap();
     assert!(read(dir.path()).unwrap_err().to_string().contains("a link"));
 }
+
+#[test]
+fn assets_travel_with_the_package() {
+    let png = b"\x89PNG\r\n\x1a\nrest";
+    let zip = zip_of(&[
+        ("extension.toml", CUSTOM_IMPORTER.as_bytes()),
+        ("main.js", MAIN),
+        ("assets/logo.png", png),
+        ("assets/media/intro.webm", b"\x1aE\xdf\xa3 webm"),
+        ("assets/data/table.json", b"{\"a\":1}"),
+    ]);
+    let pkg = read_zip(&zip).unwrap();
+    assert_eq!(pkg.assets.keys().collect::<Vec<_>>(), ["assets/data/table.json", "assets/logo.png", "assets/media/intro.webm"]);
+    assert!(pkg.files().iter().any(|(p, _)| p == "assets/media/intro.webm"));
+
+    let dir = tempfile::tempdir().unwrap();
+    for (name, bytes) in pkg.files() {
+        let path = dir.path().join(&name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+    }
+    assert_eq!(read(dir.path()).unwrap().content_sha256, pkg.content_sha256);
+    assert_eq!(asset_path(dir.path(), "logo.png"), Some(dir.path().join("assets").join("logo.png")));
+    assert!(asset_path(dir.path(), "media/intro.webm").is_some());
+    for bad in ["../extension.toml", "missing.png", "main.js", "", "media/../logo.png", "C:/x.png"] {
+        assert_eq!(asset_path(dir.path(), bad), None, "{bad}");
+    }
+}
+
+#[test]
+fn assets_are_checked() {
+    let manifest = CUSTOM_IMPORTER.as_bytes();
+    for (files, why) in [
+        (vec![("extension.toml", manifest), ("main.js", MAIN), ("assets/tool.exe", b"MZ" as &[u8])], "unexpected file"),
+        (vec![("extension.toml", manifest), ("main.js", MAIN), ("assets/x.js", HELPER)], "unexpected file"),
+        (vec![("extension.toml", manifest), ("main.js", MAIN), ("assets/fake.png", b"GIF89a")], "not a PNG"),
+        (vec![("extension.toml", manifest), ("main.js", MAIN), ("assets/t.json", b"\xff\xfe")], "UTF-8"),
+        (vec![("extension.toml", manifest), ("main.js", MAIN), ("logo.png", b"\x89PNG\r\n\x1a\n")], "unexpected file"),
+    ] {
+        let e = read_zip(&zip_of(&files)).unwrap_err().to_string();
+        assert!(e.contains(why), "{why}: {e}");
+    }
+}

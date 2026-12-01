@@ -198,7 +198,51 @@ pub struct WebLoginRequest {
     pub session_for: String,
 }
 
+/// A folder or file the script asks the user to choose (`files.pick`, a
+/// HUI picker): the pick it is granted under, and what the dialog offers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PickRequest {
+    /// A `[permissions.files] pick` id.
+    pub pick_id: String,
+    pub kind: crate::manifest::PickKind,
+    /// File extensions offered (`zip`, lowercase, no dot); empty: any.
+    #[serde(default)]
+    pub filters: Vec<String>,
+    /// The dialog's title (one line, already scrubbed).
+    #[serde(default)]
+    pub title: Option<String>,
+}
+
+/// Where to save a file the script exports (`files.saveAs`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveAsRequest {
+    /// The name offered (a file name, no folder).
+    pub suggested_name: String,
+    #[serde(default)]
+    pub filters: Vec<String>,
+    #[serde(default)]
+    pub title: Option<String>,
+}
+
+/// A run-time question for an optional permission (`[permissions.optional]`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PermissionRequest {
+    /// The permission key (`network.hosts.api.example.org`, `files.pick.source`...).
+    pub key: String,
+    /// What it allows, in plain words (from `permissions::summary`).
+    pub title: String,
+    pub risk: crate::permissions::RiskLevel,
+}
+
 /// Domain bridge between `heronite-ext` and the host application (`app`).
+///
+/// Every method is called from a broker worker thread, never the UI thread;
+/// the ones that ask the user something (`pick_path`, `save_as`,
+/// `request_permission`) block until the user answers (or the host gives up)
+/// and must not be called while holding locks the UI needs.
 pub trait LibraryHost: Send + Sync {
     // -- Read --
     fn get_game(&self, key: &str) -> Result<Option<GameRecord>, String>;
@@ -229,6 +273,35 @@ pub trait LibraryHost: Send + Sync {
     fn navigate(&self, route: &str) -> Result<(), String>;
     fn set_grid_policy(&self, ext_id: &str, patch: GridPolicyPatch) -> Result<(), String>;
     fn start_web_login(&self, ext_id: &str, req: WebLoginRequest) -> Result<(), String>;
+
+    // -- Interface asked by a script (default: unavailable) --
+
+    /// Opens the extension's HUI surface `surface` with `props` (`ui.openSurface`).
+    fn open_surface(&self, ext_id: &str, surface: &str, props: Value) -> Result<(), String> {
+        let _ = (ext_id, surface, props);
+        Err("open_surface unavailable".into())
+    }
+    /// Opens an `https` address in the user's browser (`auth.openBrowser`,
+    /// the OAuth flow; its answer comes back as a `heronite://ext/<id>/...` URI).
+    fn open_url(&self, ext_id: &str, url: &str) -> Result<(), String> {
+        let _ = (ext_id, url);
+        Err("open_url unavailable".into())
+    }
+    /// Asks the user for a folder or file; `None` when they cancel.
+    fn pick_path(&self, ext_id: &str, req: PickRequest) -> Result<Option<PathBuf>, String> {
+        let _ = (ext_id, req);
+        Err("pick_path unavailable".into())
+    }
+    /// Asks the user where to save a file; `None` when they cancel.
+    fn save_as(&self, ext_id: &str, req: SaveAsRequest) -> Result<Option<PathBuf>, String> {
+        let _ = (ext_id, req);
+        Err("save_as unavailable".into())
+    }
+    /// Asks the user to allow an optional permission now; `Ok(true)` when allowed.
+    fn request_permission(&self, ext_id: &str, req: PermissionRequest) -> Result<bool, String> {
+        let _ = (ext_id, req);
+        Ok(false)
+    }
 }
 
 /// Default empty [`LibraryHost`] returning empty reads and refusing writes/actions.
