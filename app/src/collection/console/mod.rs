@@ -292,6 +292,8 @@ impl CollectionView {
                 self.go_fullscreen(window);
             }
         }
+        // An extension's intro for entering console mode (`collection/boot.rs`).
+        self.start_console_enter_moment(cx);
         if let Some((thread, rx)) = input::start() {
             self.console.thread = Some(thread);
             Self::spawn_pad_pump(rx, window, cx);

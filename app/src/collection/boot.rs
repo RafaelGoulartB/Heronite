@@ -10,12 +10,16 @@
 //! a controller button). An extension that does not load, answers nothing,
 //! or takes longer than [`FIRST_FRAME_WAIT`] never holds the app back.
 //! Without such an extension nothing here runs and the app opens as before.
+//!
+//! Entering console mode while the app runs is a moment too
+//! (`console_enter`): the window goes black at once and the extension's
+//! overlay follows, the same way.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use gpui_kit::*;
-use heronite_ext::manifest::MomentMode;
+use heronite_ext::manifest::{MomentKind, MomentMode};
 
 use super::CollectionView;
 use crate::dialogs::DialogEvent;
@@ -39,29 +43,47 @@ impl CollectionView {
     /// Looks for a boot moment (once a run) and, when one is due, covers the
     /// window and asks for its surface.
     pub(super) fn start_boot_moment(&mut self, cx: &mut Context<Self>) {
-        if LOOKED.swap(true, Ordering::SeqCst) || crate::env::flag("HERONITE_DISABLE_EXTENSIONS") {
+        if LOOKED.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        self.start_moment(MomentKind::Boot, cx);
+    }
+
+    /// Console mode was entered while the app shows: its moment, if one is due.
+    /// At startup (nothing drawn yet) the boot moment is the one.
+    pub(super) fn start_console_enter_moment(&mut self, cx: &mut Context<Self>) {
+        if !self.first_frame_logged || self.boot_cover.is_some() || self.ext_overlay.is_some() {
+            return;
+        }
+        self.start_moment(MomentKind::ConsoleEnter, cx);
+    }
+
+    /// When a `kind` moment is due: covers the window and asks for its surface.
+    fn start_moment(&mut self, kind: MomentKind, cx: &mut Context<Self>) {
+        if crate::env::flag("HERONITE_DISABLE_EXTENSIONS") {
             return;
         }
         let console = crate::console::active();
         let mode = if console { MomentMode::Console } else { MomentMode::Desktop };
         let root = heronite_data::DataPaths::detect().root;
-        let due = heronite_ext::moments::boot_moments(&root, &extensions::dev_folders(), mode);
+        let due = heronite_ext::moments::due_moments(&root, &extensions::dev_folders(), kind, mode);
         let Some(moment) = due.into_iter().next() else { return };
-        log::info!("boot moment of extension {}: surface {}", moment.ext_id, moment.surface);
+        log::info!("{} moment of extension {}: surface {}", kind.text(), moment.ext_id, moment.surface);
         self.boot_cover = Some(BootCover { shown: false });
         let svc = extensions::extensions_service(cx);
-        svc.update(cx, |s, cx| s.request_boot_moment(&moment.ext_id, &moment.surface, console, cx));
+        svc.update(cx, |s, cx| s.request_moment(&moment.ext_id, &moment.surface, kind.text(), console, cx));
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(FIRST_FRAME_WAIT).await;
             this.update(cx, |this, cx| {
                 if this.boot_cover.as_ref().is_some_and(|b| !b.shown) {
-                    log::info!("boot moment: no frame in time, the app shows");
+                    log::info!("moment: no frame in time, the app shows");
                     this.end_boot_cover(cx);
                 }
             })
             .ok();
         })
         .detach();
+        cx.notify();
     }
 
     /// The window is black for a boot moment (nothing of the app is drawn).

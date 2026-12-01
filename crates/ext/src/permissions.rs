@@ -276,8 +276,14 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
     if c.uri {
         out.push(contribution("contributes.uri", "Opens heronite://ext links".to_owned()));
     }
-    if c.moments.iter().any(|m| m.on == crate::manifest::MomentKind::Boot) {
-        out.push(contribution("contributes.moments", "Shows a full-screen intro when Heronite starts".to_owned()));
+    if !c.moments.is_empty() {
+        let console = c.moments.iter().any(|m| m.on == crate::manifest::MomentKind::ConsoleEnter);
+        let text = if console {
+            "Shows a full-screen intro when Heronite starts or enters console mode"
+        } else {
+            "Shows a full-screen intro when Heronite starts"
+        };
+        out.push(contribution("contributes.moments", text.to_owned()));
     }
     for i in &mut out {
         i.optional = is_optional(&m.permissions.optional, &i.key);

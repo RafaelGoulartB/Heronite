@@ -22,10 +22,15 @@ pub struct DueMoment {
     pub surface: String,
 }
 
-/// The `boot` moments for `mode` of the extensions installed under the data
+/// The `boot` moments for `mode` (see [`due_moments`]).
+pub fn boot_moments(root: &Path, dev: &[PathBuf], mode: MomentMode) -> Vec<DueMoment> {
+    due_moments(root, dev, MomentKind::Boot, mode)
+}
+
+/// The moments `kind` for `mode` of the extensions installed under the data
 /// folder `root` (enabled, not stopped) and of the development folders
 /// `dev` (which win over an installed copy of the same id), in id order.
-pub fn boot_moments(root: &Path, dev: &[PathBuf], mode: MomentMode) -> Vec<DueMoment> {
+pub fn due_moments(root: &Path, dev: &[PathBuf], kind: MomentKind, mode: MomentMode) -> Vec<DueMoment> {
     let mut found: Vec<(String, Manifest)> = Vec::new();
     for dir in dev {
         if let Some(m) = read_manifest(dir) {
@@ -56,7 +61,7 @@ pub fn boot_moments(root: &Path, dev: &[PathBuf], mode: MomentMode) -> Vec<DueMo
         if !m.supports_current_os() {
             continue;
         }
-        let due = m.contributes.moments.iter().find(|x| x.on == MomentKind::Boot && x.for_mode(mode));
+        let due = m.contributes.moments.iter().find(|x| x.on == kind && (kind == MomentKind::ConsoleEnter || x.for_mode(mode)));
         let Some(moment) = due else { continue };
         if let Some(key) = &moment.when_setting {
             if !setting_set(&root.join(DATA_DIR).join(&id), &m, key) {
@@ -150,6 +155,23 @@ when_setting = "desktopVideo"
         settings(t.path(), r#"{"desktopVideo":"h1","console":false}"#);
         assert!(boot_moments(t.path(), &[], MomentMode::Console).is_empty());
         assert_eq!(boot_moments(t.path(), &[], MomentMode::Desktop), vec![DueMoment { ext_id: "intro".into(), surface: "intro".into() }]);
+    }
+
+    #[test]
+    fn entering_console_mode_is_a_moment_of_its_own() {
+        let t = tempfile::tempdir().unwrap();
+        let dir = t.path().join(PACKAGES_DIR).join("intro");
+        std::fs::create_dir_all(&dir).unwrap();
+        let manifest = format!("{MANIFEST}\n[[contributes.moments]]\non = \"console_enter\"\nsurface = \"intro\"\n");
+        std::fs::write(dir.join(manifest::MANIFEST_FILE), manifest).unwrap();
+        let record = InstallRecord { enabled: true, version: "1.0.0".into(), ..Default::default() };
+        std::fs::write(dir.join(RECORD), serde_json::to_string(&record).unwrap()).unwrap();
+        assert_eq!(due_moments(t.path(), &[], MomentKind::ConsoleEnter, MomentMode::Console).len(), 1);
+        assert_eq!(boot_moments(t.path(), &[], MomentMode::Console).len(), 1);
+        assert!(
+            due_moments(t.path(), &[], MomentKind::ConsoleEnter, MomentMode::Desktop).len() == 1,
+            "console_enter is console's whatever the mode asked"
+        );
     }
 
     #[test]

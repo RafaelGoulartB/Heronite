@@ -700,6 +700,20 @@ pub struct CardBadge {
 pub enum MomentKind {
     /// The app starts: before its first window shows anything else.
     Boot,
+    /// Console mode is entered while the app runs (a controller connected,
+    /// the menu's switch); at startup in console mode it is `boot`'s.
+    #[serde(rename = "console_enter")]
+    ConsoleEnter,
+}
+
+impl MomentKind {
+    /// As written in a manifest and given to the surface (`props.moment`).
+    pub fn text(self) -> &'static str {
+        match self {
+            Self::Boot => "boot",
+            Self::ConsoleEnter => "console_enter",
+        }
+    }
 }
 
 /// Which interface a [`Moment`] is for.
@@ -1541,10 +1555,15 @@ fn check_moments(c: &Contributes, settings: &SettingsSchema) -> Result<(), ExtEr
                 _ => return Err(err(format!("{at}.when_setting: \"{}\" is no setting with a value", shown(key)))),
             }
         }
-        let modes = if m.modes.is_empty() { vec![MomentMode::Desktop, MomentMode::Console] } else { m.modes.clone() };
+        // Entering console mode only ever happens in console mode.
+        let modes = match (m.on, m.modes.is_empty()) {
+            (MomentKind::ConsoleEnter, _) => vec![MomentMode::Console],
+            (_, true) => vec![MomentMode::Desktop, MomentMode::Console],
+            (_, false) => m.modes.clone(),
+        };
         for mode in modes {
             if !seen.insert((m.on, mode)) {
-                return Err(err(format!("{at}: another moment is already for {:?} in {:?} mode", m.on, mode).to_lowercase()));
+                return Err(err(format!("{at}: another moment is already for {} in {:?} mode", m.on.text(), mode).to_lowercase()));
             }
         }
     }
