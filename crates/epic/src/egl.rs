@@ -268,9 +268,11 @@ pub fn reconcile_uninstalled_from(data_paths: &DataPaths, dir: &Path, mounts: &h
     let present: std::collections::HashSet<String> = launcher_games(dir).into_iter().map(|g| g.app_name).collect();
     let installed = library::installed_games(data_paths);
     let cache = MountCache::load(data_paths);
+    // A game being moved across drives is left alone: its folder and record change under the move.
+    let moving = crate::moves::pending_move(data_paths).map(|j| j.app_name);
     let mut removed = 0;
     for (runner, app, origin_path) in install_origins::by_origin(data_paths, Origin::EpicLauncher) {
-        if runner != "legendary" {
+        if runner != "legendary" || moving.as_deref() == Some(app.as_str()) {
             continue;
         }
         let Some(entry) = installed.get(&app) else {
@@ -290,6 +292,10 @@ pub fn reconcile_uninstalled_from(data_paths: &DataPaths, dir: &Path, mounts: &h
             continue;
         }
         let folder = Path::new(&current_path);
+        // The launcher is staging an update: its files come and go.
+        if update_in_progress(folder) {
+            continue;
+        }
         let exec = text(entry, "executable");
         let exec_missing = !exec.is_empty() && !heronite_data::install_health::exists_relative_ci(folder, &exec);
         if !folder.is_dir() || std::fs::read_dir(folder).is_ok_and(|mut rd| rd.next().is_none()) || exec_missing {
@@ -603,6 +609,54 @@ mod tests {
         assert!(!remaining.contains_key("Fortnite"));
         assert!(remaining.contains_key("IntactGame"));
         assert!(library::updates_available(&data_paths).is_empty());
+    }
+
+    #[test]
+    fn reconcile_uninstalled_skips_a_game_being_moved_or_updated() {
+        use crate::moves::{self, MoveJournal, Phase};
+        use heronite_data::install_health::{MountPoint, Mounts};
+        use heronite_data::install_origins::{self, Origin};
+
+        let dir = tempfile::tempdir().unwrap();
+        let data_paths = DataPaths::at(dir.path().join("h"));
+        let manifests = dir.path().join("manifests");
+        std::fs::create_dir_all(&manifests).unwrap();
+        let root_mount = if cfg!(windows) { r"C:\" } else { "/" };
+
+        // Neither game is in the launcher's manifests, and both executables are gone.
+        let moving_dir = dir.path().join("Games").join("Moving");
+        std::fs::create_dir_all(&moving_dir).unwrap();
+        let updating_dir = dir.path().join("Games").join("Updating");
+        std::fs::create_dir_all(updating_dir.join(".egstore").join("bps")).unwrap();
+        let exe = |folder: &Path| json!({"version": "1", "platform": "Windows", "install_path": folder.to_string_lossy(), "executable": r"Bin\Game.exe", "egl_guid": ""});
+        legendary_has(&data_paths, json!({"Moving": exe(&moving_dir), "Updating": exe(&updating_dir)}), &[]);
+        install_origins::record(&data_paths, "legendary", "Moving", Origin::EpicLauncher, &moving_dir.to_string_lossy()).unwrap();
+        install_origins::record(&data_paths, "legendary", "Updating", Origin::EpicLauncher, &updating_dir.to_string_lossy()).unwrap();
+
+        let new_parent = dir.path().join("Other");
+        let journal = MoveJournal {
+            app_name: "Moving".into(),
+            source: moving_dir.to_string_lossy().into_owned(),
+            destination: new_parent.join("Moving").to_string_lossy().into_owned(),
+            new_parent: new_parent.to_string_lossy().into_owned(),
+            phase: Phase::Copying,
+        };
+        heronite_data::json_store::write(&moves::journal_path(&data_paths), &journal).unwrap();
+        assert_eq!(moves::pending_move(&data_paths).map(|j| j.app_name).as_deref(), Some("Moving"));
+
+        let mounts =
+            Mounts::from_entries(vec![MountPoint { point: PathBuf::from(root_mount), fs: "ext4".into(), source: "/dev/root".into() }]);
+        assert_eq!(reconcile_uninstalled_from(&data_paths, &manifests, &mounts), 0);
+        let remaining = library::installed_games(&data_paths);
+        assert!(remaining.contains_key("Moving") && remaining.contains_key("Updating"));
+        let origins: Vec<String> =
+            install_origins::by_origin(&data_paths, Origin::EpicLauncher).into_iter().map(|(_, app, _)| app).collect();
+        assert!(origins.contains(&"Moving".to_string()) && origins.contains(&"Updating".to_string()), "{origins:?}");
+
+        // Once the move and the update are over, both are forgotten.
+        std::fs::remove_file(moves::journal_path(&data_paths)).unwrap();
+        std::fs::remove_dir_all(updating_dir.join(".egstore")).unwrap();
+        assert_eq!(reconcile_uninstalled_from(&data_paths, &manifests, &mounts), 2);
     }
 
     /// Read-only look at this PC's launcher, if it has one:

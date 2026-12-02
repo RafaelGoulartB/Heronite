@@ -313,7 +313,20 @@ pub fn remove_installed_record(data_paths: &DataPaths, app_name: &str) -> Result
 /// `forceUninstall`: forget the install in `installed.json` but keep the files.
 /// Falls back to removing the record directly if `legendary` fails.
 pub fn force_uninstall(data_paths: &DataPaths, legendary: &Legendary, app_name: &str) -> OpResult {
-    match legendary.run(&["uninstall", app_name, "-y", "--keep-files"], &[]) {
+    drop_install(data_paths, legendary, app_name, &[])
+}
+
+/// [`force_uninstall`] that never runs the game's own uninstaller
+/// (`--skip-uninstaller`): what is left in the folder stays as it is.
+pub fn forget_with(data_paths: &DataPaths, legendary: &Legendary, app_name: &str) -> OpResult {
+    drop_install(data_paths, legendary, app_name, &["--skip-uninstaller"])
+}
+
+/// `legendary uninstall <app> -y --keep-files <extra>`, else drops the record directly.
+fn drop_install(data_paths: &DataPaths, legendary: &Legendary, app_name: &str, extra: &[&str]) -> OpResult {
+    let mut args = vec!["uninstall", app_name, "-y", "--keep-files"];
+    args.extend_from_slice(extra);
+    match legendary.run(&args, &[]) {
         Ok(out) if out.success() => {
             let _ = library::write_library(data_paths);
             heronite_launch::native_setup::forget(data_paths, "legendary", app_name);
@@ -334,11 +347,12 @@ pub fn force_uninstall(data_paths: &DataPaths, legendary: &Legendary, app_name: 
 }
 
 /// Forgets an installed Epic game without requiring `legendary` to be installed
-/// (tries `legendary uninstall --keep-files` when available, else edits
-/// `installed.json` directly).
+/// (tries `legendary uninstall --keep-files --skip-uninstaller` when
+/// available, else edits `installed.json` directly). The game's own
+/// uninstaller never runs.
 pub fn forget(data_paths: &DataPaths, app_name: &str) -> OpResult {
     match Legendary::locate(data_paths) {
-        Ok(lg) => force_uninstall(data_paths, &lg, app_name),
+        Ok(lg) => forget_with(data_paths, &lg, app_name),
         Err(_) => match remove_installed_record(data_paths, app_name) {
             Ok(()) => OpResult::ok(tr!("Removed from the installed games")),
             Err(err) => OpResult::err(format!("{err:#}")),
@@ -705,6 +719,7 @@ mod tests {
         let (job, data_paths, tool) = job(dir.path(), fake_tool(dir.path()));
         assert!(uninstall(&data_paths, &job.legendary, "Calluna").ok);
         assert!(force_uninstall(&data_paths, &job.legendary, "Calluna").ok);
+        assert!(forget_with(&data_paths, &job.legendary, "Calluna").ok);
         let game_dir = dir.path().join("game");
         std::fs::create_dir_all(&game_dir).unwrap();
         assert!(import_game(&data_paths, &job.legendary, "Calluna", game_dir.to_str().unwrap(), "Windows").ok);
@@ -712,7 +727,8 @@ mod tests {
         let c = tool.calls();
         assert_eq!(c[0], "uninstall Calluna -y");
         assert_eq!(c[1], "uninstall Calluna -y --keep-files");
-        assert_eq!(c[2], format!("import Calluna {} --with-dlcs --platform Windows", game_dir.display()));
+        assert_eq!(c[2], "uninstall Calluna -y --keep-files --skip-uninstaller");
+        assert_eq!(c[3], format!("import Calluna {} --with-dlcs --platform Windows", game_dir.display()));
     }
 
     #[test]
