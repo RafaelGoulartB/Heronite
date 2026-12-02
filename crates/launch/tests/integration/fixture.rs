@@ -37,6 +37,7 @@ fn context(root: &Path) -> PlanContext {
 fn describe(plan: &LaunchPlan) -> String {
     match plan {
         LaunchPlan::SteamUri { uri, .. } => format!("steam      {uri}"),
+        LaunchPlan::Browser { url } => format!("browser    {url}"),
         LaunchPlan::Unavailable(r) => format!("UNAVAILABLE {r}"),
         other => {
             let p = other.process().unwrap();

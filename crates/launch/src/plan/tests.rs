@@ -793,11 +793,58 @@ fn exe_emulators_run_through_wine() {
 }
 
 #[test]
-fn browser_and_unknown_runners_are_unavailable() {
-    let mut browser = sideload("b", "", "Browser");
-    browser.install.platform = Some("Browser".into());
-    let plan = build_plan_with_settings(&ctx(json!({})), &FakeProbe::new("/h"), &browser, None, &settings(json!({})), &Default::default());
-    assert!(plan.unavailable_reason().unwrap().contains("Browser"));
+fn browser_games_build_a_browser_plan_and_validate_url() {
+    let probe = FakeProbe::new("/h");
+    let c = ctx(json!({}));
+    let s = settings(json!({}));
+
+    let mut game = sideload("b", "", "Browser");
+    game.rest.insert("browserUrl".into(), json!("https://example.com/play"));
+    assert_eq!(
+        build_plan_with_settings(&c, &probe, &game, None, &s, &Default::default()),
+        LaunchPlan::Browser { url: "https://example.com/play".into() }
+    );
+
+    // Browser games have no Sandbox tab, so a leftover sandbox flag (e.g. after
+    // switching an existing game to Browser) must not block opening the URL.
+    let sandboxed = settings(json!({ "heroniteSandbox": { "enabled": true } }));
+    assert_eq!(
+        build_plan_with_settings(&c, &probe, &game, None, &sandboxed, &Default::default()),
+        LaunchPlan::Browser { url: "https://example.com/play".into() }
+    );
+
+    // Lowercase platform and http:// URL work too.
+    let mut http = sideload("b2", "", "browser");
+    http.rest.insert("browserUrl".into(), json!("http://localhost:8080/game"));
+    assert_eq!(
+        build_plan_with_settings(&c, &probe, &http, None, &s, &Default::default()),
+        LaunchPlan::Browser { url: "http://localhost:8080/game".into() }
+    );
+
+    // Bare host/path (e.g. from a script or manual edit) defaults to https://.
+    let mut bare = sideload("b3", "", "Browser");
+    bare.rest.insert("browserUrl".into(), json!("example.com/play"));
+    assert_eq!(
+        build_plan_with_settings(&c, &probe, &bare, None, &s, &Default::default()),
+        LaunchPlan::Browser { url: "https://example.com/play".into() }
+    );
+
+    // Missing URL is reported clearly.
+    let missing = sideload("b4", "", "Browser");
+    let plan = build_plan_with_settings(&c, &probe, &missing, None, &s, &Default::default());
+    assert!(plan.unavailable_reason().unwrap().contains("URL"), "{plan:?}");
+
+    // Non-http(s) schemes are refused before reaching the desktop opener.
+    for bad in ["file:///etc/passwd", "javascript:alert(1)", "https://", "-flag"] {
+        let mut g = sideload("b5", "", "Browser");
+        g.rest.insert("browserUrl".into(), json!(bad));
+        let plan = build_plan_with_settings(&c, &probe, &g, None, &s, &Default::default());
+        assert!(plan.unavailable_reason().is_some(), "expected {bad} to be rejected, got {plan:?}");
+    }
+}
+
+#[test]
+fn unknown_runners_and_uninstalled_store_games_are_unavailable() {
     let zoom = GameInfo { runner: "zoom".into(), app_name: "x".into(), ..Default::default() };
     let plan = build_plan_with_settings(&ctx(json!({})), &FakeProbe::new("/h"), &zoom, None, &settings(json!({})), &Default::default());
     assert!(plan.unavailable_reason().unwrap().contains("zoom"));

@@ -131,10 +131,23 @@ pub(super) fn run_session(shared: Arc<Shared>, req: LaunchRequest, control: Arc<
     // write into the game folder must land there, not in the overwrite folder.
     match &req.plan {
         LaunchPlan::SteamUri { app_id, uri, extras } => run_steam(&shared, &log, &req, &control, app_id, uri, extras),
+        LaunchPlan::Browser { url } => run_browser(&shared, &log, &req, &control, url),
         other => run_process(&shared, &log, &req, &control, other.process().expect("process plan")),
     }
     // Every path above closed it already; this covers a panic-free early return.
     log.close();
+}
+
+/// Opens a browser game in the user's default browser. The browser owns the
+/// tab and usually hands off to an already-running window, so there is no
+/// child process to follow or playtime to record.
+fn run_browser(shared: &Shared, log: &GameLog, req: &LaunchRequest, control: &Control, url: &str) {
+    log.info(&format!("Opening in browser: {url}"));
+    if let Err(err) = shared.spawner.open_uri(url) {
+        let message = tr!("Could not open the browser: {err}", err);
+        return fail(shared, log, req, Notice::warn(message, format!("open_uri {url}: {err}")));
+    }
+    finish(shared, log, req, control, Duration::ZERO, None);
 }
 
 /// Puts the game's mods in place (see [`super::GameMods`]); the result is held
@@ -196,14 +209,17 @@ fn open_game_log(shared: &Shared, req: &LaunchRequest) -> Arc<GameLog> {
         return log;
     }
     let process = req.plan.process();
-    let native = matches!(req.plan, LaunchPlan::Native(_) | LaunchPlan::Emulator { .. } | LaunchPlan::SteamUri { .. })
-        // An Epic game on Windows: no Wine.
-        || process.is_some_and(|p| p.ask_legendary);
+    let native = matches!(req.plan, LaunchPlan::Native(_) | LaunchPlan::Emulator { .. } | LaunchPlan::SteamUri { .. } | LaunchPlan::Browser { .. })
+            // An Epic game on Windows: no Wine.
+            || process.is_some_and(|p| p.ask_legendary);
     let system_info = shared.system_info.lock().unwrap().clone().map(|f| f());
     let settings_path = shared.paths.game_config(&req.app_name);
     let mut notes = process.map(|p| p.notes.clone()).unwrap_or_default();
     if let LaunchPlan::SteamUri { uri, .. } = &req.plan {
         notes.push(format!("Steam game, opened through {uri}"));
+    }
+    if let LaunchPlan::Browser { url } = &req.plan {
+        notes.push(format!("Browser game, opened in the default browser: {url}"));
     }
     let installed_in = process.and_then(|p| p.command.cwd.clone());
     log_writer::write_launch_header(

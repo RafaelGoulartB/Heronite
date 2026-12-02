@@ -46,8 +46,9 @@ pub fn build_plan_with_settings(
         other => LaunchPlan::Unavailable(tr!("Launching {other} games is not supported yet", other)),
     };
     // Every way to start a game puts it in the sandbox itself; one that does
-    // not (Steam, or a new one that forgot) never runs outside instead. A
-    // system without the sandbox ignores the setting (a restored backup).
+    // not (Steam, or a new one that forgot) never runs outside instead. Browser
+    // games only open a URL in the desktop's browser (and have no Sandbox tab).
+    // A system without the sandbox ignores the setting (a restored backup).
     let outside = match &plan {
         LaunchPlan::SteamUri { .. } => true,
         p => p.process().is_some_and(|p| !p.sandboxed),
@@ -77,8 +78,30 @@ pub fn build_plan_with_settings(
     plan
 }
 
+fn browser_url(game: &GameInfo) -> Option<&str> {
+    game.rest.get("browserUrl").and_then(serde_json::Value::as_str).map(str::trim).filter(|u| !u.is_empty())
+}
+
 fn is_browser_game(game: &GameInfo) -> bool {
-    game.rest.get("browserUrl").map(|v| !v.is_null() && v != "").unwrap_or(false) || game.install.platform.as_deref() == Some("Browser")
+    browser_url(game).is_some() || game.install.platform.as_deref().is_some_and(|p| p.eq_ignore_ascii_case("browser"))
+}
+
+fn build_browser(game: &GameInfo) -> LaunchPlan {
+    let Some(raw) = browser_url(game) else {
+        return LaunchPlan::Unavailable(tr!("No URL is configured for this browser game").into());
+    };
+    let lower = raw.to_ascii_lowercase();
+    let url = if let Some(rest) = lower.strip_prefix("https://").or_else(|| lower.strip_prefix("http://")) {
+        if rest.is_empty() {
+            return LaunchPlan::Unavailable(tr!("Unsupported browser game URL: {url}", url = raw));
+        }
+        raw.to_string()
+    } else if !raw.contains("://") && !raw.contains(':') && !raw.starts_with('/') && !raw.starts_with('-') {
+        format!("https://{raw}")
+    } else {
+        return LaunchPlan::Unavailable(tr!("Unsupported browser game URL: {url}", url = raw));
+    };
+    LaunchPlan::Browser { url }
 }
 
 fn build_sideload(
@@ -115,7 +138,7 @@ fn build_sideload(
     // 2. Local executables (tryLaunchNativeLocalGame, else Heroic's launchGame).
     if is_executable_game(game, meta) {
         if is_browser_game(game) {
-            return LaunchPlan::Unavailable(tr!("Browser games are not supported").into());
+            return build_browser(game);
         }
         return executable_plan(ctx, probe, game, meta, settings, opts);
     }
