@@ -8,7 +8,9 @@ answers every request it makes after checking its permissions.
 
 The extensions in [heronite-addons-official](https://github.com/RafaelGoulartB/heronite-addons-official/tree/main/extensions)
 are complete examples: **Library Exporter** (a command, a dialog, saving a
-file) and **Boot Video** (an intro at startup: moments, an overlay, a video).
+file), **Boot Video** (an intro at startup: moments, an overlay, a video) and
+**Steam News** (a widget that follows the game, an `http` effect, a card
+badge, a background check).
 
 ## Start
 
@@ -95,7 +97,7 @@ with the internet) get a "Sensitive access" badge. Ask only for what you use.
 | `header_actions` | buttons beside the search field |
 | `nav_pages` | a page of its own (`surface` draws it) |
 | `game_menu` | items of a game's context menu, with `when`, `checked` and one level of sub-items |
-| `widgets` | panels on a game's page (`targets = ["focus","drawer","shell","console"]`) |
+| `widgets` | panels on a game's page (`targets = ["focus","drawer","shell","console"]`); a frame with an empty `body` takes no room |
 | `console_shelves` | shelves of console mode fed by `data.publishList` |
 | `card_badges` | a badge on game cards from a game-scoped `[[data]]` key |
 | `moments` | a surface opened by Heronite itself: `on = "boot"` (when it starts) or `"console_enter"` |
@@ -139,6 +141,11 @@ Events: `startup`, `shutdown`, `library.loaded`, `games.changed`,
 `selection.changed`, `settings.changed`, `uri`. Listeners can also be added
 with `ctx.on(name, fn)` from any handler.
 
+A game, as `games.get` and `games.query` give it: `key`, `title`, `store`,
+`appName`, `steamAppId` (its own, or the one its metadata matched),
+`installed`, `favourite`, `status`, `categories`, `platforms`, `rating`, and
+what the read scopes add (`playtimeMins`, `lastPlayed`, `notes`, ...).
+
 Host calls (the permission each needs is in the table above):
 `games.get/query/statuses/categories/smartGroups/sessions/achievements/applyBatch/addLocal`,
 `stats.period`, `http.get/post/request/local`, `files.pick/saveAs/list/stat/readText/readJson/writeText/mkdir/findPrograms/moveDir/trash`,
@@ -177,7 +184,10 @@ export function onSurface({ surface, phase, state, msg }, ctx) {
 ```
 
 - **Kinds**: `dialog`, `wizard`, `page`, `sheet`, `widget`, `overlay` (the
-  whole window, dismissed by any key, click or controller button).
+  whole window, dismissed by any key, click or controller button). A
+  `widget` opens with `props: { target, gameKey }` and opens again for each
+  game the focus rests on; answer at once (from a cache, or "loading" with
+  an `http` effect) so the last game's frame does not linger.
 - **Nodes**: `stack`, `row`, `section`, `card`, `tabs`, `divider`, `spacer`,
   `text`, `rich` (markdown), `image` (`ext-asset:`, `game-art:<key>`,
   `https://`), `video` (`ext-asset:` or `handle:<picked file>`, `onEnd`),
