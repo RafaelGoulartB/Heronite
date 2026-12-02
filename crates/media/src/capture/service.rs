@@ -9,7 +9,7 @@
 
 use super::portal::PortalShortcut;
 use super::{
-    capture_folder, current_game, feedback, grim, hyprland, kde, portal, temporary_name, to_hyprland_binding, to_portal_trigger,
+    capture_folder, current_game, feedback, grim, hyprland, kde, portal, sway, temporary_name, to_hyprland_binding, to_portal_trigger,
     unique_screenshot_path, ActiveGame, Asked, CaptureConfig, CaptureEvent, CaptureOutcome, CaptureStatus, ServiceOptions, ShortcutBackend,
     SkipReason,
 };
@@ -405,7 +405,8 @@ impl CaptureService {
         std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
         let target = unique_screenshot_path(&folder, chrono::Local::now().naive_local());
         let temporary = folder.join(temporary_name(&game.app_name));
-        let captured = capture_display_png(self.inner.options.portal_app_id.as_deref(), &folder)?;
+        let game_output = || self.inner.options.game_output.as_ref().and_then(|find| (find.0)(game));
+        let captured = capture_display_png(self.inner.options.portal_app_id.as_deref(), &folder, &game_output)?;
         std::fs::write(&temporary, &captured.png).map_err(|e| e.to_string())?;
         std::fs::rename(&temporary, &target).map_err(|e| {
             let _ = std::fs::remove_file(&temporary);
@@ -446,20 +447,33 @@ struct Captured {
 }
 
 /// PNG bytes of the screen.
-/// - Hyprland: the display under the pointer with `grim`, else the portal.
+/// - Hyprland: the display of the game's window (`game_output`), else the
+///   one under the pointer, with `grim`; else the portal.
+/// - Sway: the display of the game's window, else the focused one, with
+///   `grim`; else the portal, else `grim` with every display.
 /// - KDE Plasma: the active monitor via KWin `ScreenShot2` (else Spectacle),
 ///   else the portal.
 /// - Elsewhere: the portal, else `grim` with every display (wlroots / niri
 ///   sessions without a Screenshot portal).
-fn capture_display_png(portal_app_id: Option<&str>, host_fallback_dir: &Path) -> Result<Captured, String> {
+fn capture_display_png(
+    portal_app_id: Option<&str>,
+    host_fallback_dir: &Path,
+    game_output: &dyn Fn() -> Option<String>,
+) -> Result<Captured, String> {
     let hyprland = hyprland::is_hyprland_session();
-    if hyprland {
-        match hyprland::output_under_pointer().and_then(|name| grim::capture_png(Some(&name))) {
+    let sway = !hyprland && sway::is_sway_session();
+    if hyprland || sway {
+        let (desktop, output) = match game_output() {
+            Some(name) => (if hyprland { "Hyprland" } else { "Sway" }, Ok(name)),
+            None if hyprland => ("Hyprland", hyprland::output_under_pointer()),
+            None => ("Sway", sway::focused_output()),
+        };
+        match output.and_then(|name| grim::capture_png(Some(&name))) {
             Ok(png) => return Ok(Captured { png, cleanup: None }),
-            Err(e) => log::warn!("Native Hyprland screenshot failed; trying the portal: {e}"),
+            Err(e) => log::warn!("Native {desktop} screenshot failed; trying the portal: {e}"),
         }
     }
-    let kde = !hyprland && kde::is_kde_session();
+    let kde = !hyprland && !sway && kde::is_kde_session();
     if kde {
         match kde::capture_active_screen_png(host_fallback_dir) {
             Ok(png) => return Ok(Captured { png, cleanup: None }),

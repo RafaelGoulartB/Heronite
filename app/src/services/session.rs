@@ -25,7 +25,7 @@ use heronite_emulation::{remember_save_state_key, HostEnv};
 use heronite_i18n::tr;
 use heronite_launch::probe::Probe;
 use heronite_launch::{LaunchEvent, SystemProbe};
-use heronite_media::capture::{ActiveGame, CaptureConfig, CaptureEvent, CaptureService, ServiceOptions};
+use heronite_media::capture::{ActiveGame, CaptureConfig, CaptureEvent, CaptureService, GameOutput, ServiceOptions};
 
 use crate::runtime::{GameRuntime, SessionInfo};
 
@@ -188,7 +188,15 @@ impl Session {
             }
         })
         .detach();
-        let svc = CaptureService::new(std_tx, ServiceOptions { portal_app_id: Some("app.heronite.Heronite".into()), ..Default::default() });
+        // The display of the game's window (Hyprland, Sway), once its pid is known.
+        let runtime = self.runtime.clone();
+        let game_output = GameOutput(Arc::new(move |game: &ActiveGame| {
+            runtime.pid_of(&game.app_name).filter(|pid| *pid > 1).and_then(heronite_overlay::game_window::monitor)
+        }));
+        let svc = CaptureService::new(
+            std_tx,
+            ServiceOptions { portal_app_id: Some("app.heronite.Heronite".into()), game_output: Some(game_output), ..Default::default() },
+        );
         if let Some(cfg) = self.capture_cfg.clone() {
             svc.set_config(cfg);
         }

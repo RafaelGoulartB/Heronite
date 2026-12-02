@@ -102,6 +102,23 @@ pub fn supported() -> bool {
     desktop().is_some()
 }
 
+/// The monitor (output name, `DP-1`) the game's window is on: a fullscreen
+/// one first, else the one focused last. `None` when the game has no window
+/// (or only a hidden one) or the desktop cannot say (all but Hyprland and
+/// Sway). Blocking.
+pub fn monitor(game_pid: u32) -> Option<String> {
+    let is_game = |pid: u32| belongs_to(pid, game_pid);
+    match desktop()? {
+        Desktop::Hyprland => {
+            let clients = hyprctl(&["clients", "-j"]).ok()?;
+            let monitors = hyprctl(&["monitors", "-j"]).ok()?;
+            hyprland_game_monitor(&clients, &monitors, is_game)
+        }
+        Desktop::Sway => sway_game_output(&swaymsg(&["-t", "get_tree"]).ok()?, is_game),
+        Desktop::X11 | Desktop::Windows => None,
+    }
+}
+
 fn focus_hyprland(game_pid: u32) -> Result<(), String> {
     let clients = hyprctl(&["clients", "-j"])?;
     let windows = game_windows(&clients, |pid| belongs_to(pid, game_pid));
@@ -214,6 +231,40 @@ fn sway_window(tree: &str, is_game: impl Fn(u32) -> bool) -> Option<i64> {
         children.into_iter().find_map(|c| walk(c, is_game))
     }
     walk(&serde_json::from_str::<Value>(tree).ok()?, &is_game)
+}
+
+/// The output (`DP-1`) holding the game's window in `swaymsg -t get_tree`,
+/// the same window [`sway_window`] picks. `None` for a window in the
+/// scratchpad (sway's hidden `__i3` output).
+fn sway_game_output(tree: &str, is_game: impl Fn(u32) -> bool) -> Option<String> {
+    fn walk<'a>(node: &'a Value, output: Option<&'a str>, is_game: &dyn Fn(u32) -> bool) -> Option<Option<&'a str>> {
+        let output = if node["type"].as_str() == Some("output") { node["name"].as_str() } else { output };
+        let pid = node["pid"].as_u64().and_then(|pid| u32::try_from(pid).ok()).filter(|pid| *pid > 0);
+        if pid.is_some_and(is_game) {
+            return Some(output);
+        }
+        let focus: Vec<i64> = node["focus"].as_array().map(|f| f.iter().filter_map(Value::as_i64).collect()).unwrap_or_default();
+        let mut children: Vec<&Value> = ["nodes", "floating_nodes"].iter().filter_map(|k| node[*k].as_array()).flatten().collect();
+        children.sort_by_key(|c| c["id"].as_i64().and_then(|id| focus.iter().position(|f| *f == id)).unwrap_or(usize::MAX));
+        children.into_iter().find_map(|c| walk(c, output, is_game))
+    }
+    let tree = serde_json::from_str::<Value>(tree).ok()?;
+    walk(&tree, None, &is_game).flatten().filter(|name| !name.starts_with("__")).map(str::to_string)
+}
+
+/// The monitor (its name) of the game's window in `hyprctl clients -j`: a
+/// fullscreen one first, else the one focused last. Unmapped and hidden
+/// windows (another workspace's tab group) are not on screen.
+fn hyprland_game_monitor(clients: &str, monitors: &str, is_game: impl Fn(u32) -> bool) -> Option<String> {
+    let Ok(Value::Array(clients)) = serde_json::from_str::<Value>(clients) else { return None };
+    let Ok(Value::Array(monitors)) = serde_json::from_str::<Value>(monitors) else { return None };
+    let window = clients
+        .iter()
+        .filter(|c| c["mapped"].as_bool().unwrap_or(true) && !c["hidden"].as_bool().unwrap_or(false))
+        .filter(|c| c["pid"].as_u64().and_then(|pid| u32::try_from(pid).ok()).is_some_and(|pid| pid > 0 && is_game(pid)))
+        .min_by_key(|c| (c["fullscreen"].as_i64().unwrap_or(0) <= 0, c["focusHistoryID"].as_i64().unwrap_or(i64::MAX)))?;
+    let id = window["monitor"].as_i64()?;
+    monitors.iter().find(|m| m["id"].as_i64() == Some(id)).and_then(|m| m["name"].as_str()).map(str::to_string)
 }
 
 /// `swaymsg`'s answer to a command: `[{"success": true}]`, or the error.
@@ -350,6 +401,54 @@ mod tests {
         assert_eq!(sway_window(SWAY_TREE, |pid| pid == 300), Some(20));
         assert_eq!(sway_window(SWAY_TREE, |_| false), None);
         assert_eq!(sway_window("not json", game), None);
+    }
+
+    #[test]
+    fn finds_the_output_of_the_games_sway_window() {
+        let tree = r#"{"id": 1, "type": "root", "focus": [3, 2, 4], "nodes": [
+            {"id": 4, "type": "output", "name": "__i3", "focus": [], "nodes": [
+                {"id": 40, "type": "workspace", "name": "__i3_scratch", "focus": [], "nodes": [], "floating_nodes": [
+                    {"id": 41, "type": "floating_con", "pid": 400, "focus": [], "nodes": []}
+                ]}
+            ]},
+            {"id": 2, "type": "output", "name": "DP-1", "focus": [], "nodes": [
+                {"id": 20, "type": "workspace", "name": "1", "focus": [], "nodes": [
+                    {"id": 21, "type": "con", "pid": 300, "focus": [], "nodes": []}
+                ]}
+            ]},
+            {"id": 3, "type": "output", "name": "HDMI-A-1", "focus": [30], "nodes": [
+                {"id": 30, "type": "workspace", "name": "2", "focus": [31], "nodes": [
+                    {"id": 31, "type": "con", "pid": 200, "focus": [], "nodes": []}
+                ]}
+            ]}
+        ]}"#;
+        assert_eq!(sway_game_output(tree, |pid| pid == 300).as_deref(), Some("DP-1"));
+        assert_eq!(sway_game_output(tree, |pid| pid == 200).as_deref(), Some("HDMI-A-1"));
+        // Windows on both: the output focused last.
+        assert_eq!(sway_game_output(tree, |pid| pid == 200 || pid == 300).as_deref(), Some("HDMI-A-1"));
+        assert_eq!(sway_game_output(tree, |pid| pid == 400), None, "the scratchpad is not on screen");
+        assert_eq!(sway_game_output(tree, |_| false), None);
+        assert_eq!(sway_game_output("not json", |_| true), None);
+    }
+
+    #[test]
+    fn finds_the_monitor_of_the_games_hyprland_window() {
+        let monitors = r#"[{"id": 0, "name": "DP-1"}, {"id": 1, "name": "HDMI-A-1"}]"#;
+        let clients = r#"[
+            {"address": "0xa", "mapped": true, "hidden": false, "pid": 100, "monitor": 0, "focusHistoryID": 0, "fullscreen": 0},
+            {"address": "0xb", "mapped": true, "hidden": false, "pid": 200, "monitor": 0, "focusHistoryID": 1, "fullscreen": 0},
+            {"address": "0xc", "mapped": true, "hidden": false, "pid": 201, "monitor": 1, "focusHistoryID": 3, "fullscreen": 2},
+            {"address": "0xd", "mapped": true, "hidden": true, "pid": 300, "monitor": 1, "focusHistoryID": 2, "fullscreen": 0},
+            {"address": "0xe", "mapped": false, "pid": 400, "monitor": 1, "focusHistoryID": 4, "fullscreen": 0}
+        ]"#;
+        let found = |is_game: fn(u32) -> bool| hyprland_game_monitor(clients, monitors, is_game);
+        assert_eq!(found(|pid| pid == 200 || pid == 201).as_deref(), Some("HDMI-A-1"), "the fullscreen window first");
+        assert_eq!(found(|pid| pid == 100 || pid == 200).as_deref(), Some("DP-1"));
+        assert_eq!(found(|pid| pid == 300), None, "a hidden window is not on screen");
+        assert_eq!(found(|pid| pid == 400), None, "nor an unmapped one");
+        assert_eq!(found(|_| false), None);
+        assert_eq!(hyprland_game_monitor(clients, "[]", |pid| pid == 200), None, "a monitor Hyprland no longer lists");
+        assert_eq!(hyprland_game_monitor("nope", monitors, |_| true), None);
     }
 
     #[test]
