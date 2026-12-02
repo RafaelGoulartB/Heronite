@@ -18,6 +18,7 @@ use crate::console::{hint, Btn, Hint, Pad, PadTarget};
 use crate::icons::Icon;
 use crate::pages::store_folder::StoreFolder;
 use crate::pages::{stores, PageEvent};
+use crate::services::downloads::Store;
 
 impl<K: StoreKind> HasLayer for StorePage<K> {
     fn layer_mut(&mut self) -> &mut Layer {
@@ -100,6 +101,14 @@ impl<K: StoreKind> StorePage<K> {
         if let Some((text, _)) = &self.notice {
             rows.push(Row::info("notice", text.clone(), ""));
         }
+        if store == Store::Gog {
+            rows.push(Row::header(tr!("Playtime")));
+            rows.push(
+                Row::toggle("playtime-sync", tr!("Sync playtime with GOG"), self.gog_playtime_sync).desc(tr!(
+                    "Send your play sessions to your GOG account when a GOG game closes (updating your profile playtime and activity feed, queuing offline sessions for later) and import GOG playtime for games not played here yet."
+                )),
+            );
+        }
         rows.extend(self.folder.read(cx).console_rows());
         rows
     }
@@ -128,6 +137,7 @@ impl<K: StoreKind> StorePage<K> {
             "import" => self.open_import(window, cx),
             "amazon-app" => self.import_app_games(cx),
             "galaxy" => self.import_galaxy_games(cx),
+            "playtime-sync" => self.toggle_gog_playtime_sync(cx),
             "logout" => self.confirm_logout_sheet(cx),
             "login-window" => self.start_window_login(cx),
             "browser" => self.with_login_url(Then::Browser, cx),

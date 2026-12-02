@@ -120,13 +120,13 @@ impl Session {
                 self.tell_client(app_name, true, cx);
                 crate::services::sync::game_started(cx);
             }
-            LaunchEvent::Exited { app_name, elapsed, .. } => {
+            LaunchEvent::Exited { app_name, elapsed, record, .. } => {
                 self.running.remove(app_name);
                 self.end_capture(app_name);
                 // Before the session is taken out.
                 self.tell_client(app_name, false, cx);
                 let periodic = self.periodic.remove(app_name);
-                self.game_ended(app_name, *elapsed, periodic, cx);
+                self.game_ended(app_name, *elapsed, record.is_some(), periodic, cx);
             }
             LaunchEvent::Error { app_name, .. } => {
                 self.running.remove(app_name);
@@ -313,12 +313,23 @@ impl Session {
     /// desktop notification (backup saved always; failures when no window).
     /// Periodic backups stop first; one still copying is waited for, so the
     /// after-play backup is the last one of the session.
-    fn game_ended(&mut self, app_name: &str, elapsed: Duration, periodic: Option<PeriodicBackups>, cx: &mut Context<Self>) {
+    fn game_ended(&mut self, app_name: &str, elapsed: Duration, recorded: bool, periodic: Option<PeriodicBackups>, cx: &mut Context<Self>) {
         if let Some(p) = &periodic {
             p.cancel();
         }
         let Some(info) = self.runtime.take_session(app_name) else { return };
+        let exited_at = SystemTime::now();
         let paths = self.data_paths.clone();
+        let gog_sync = (info.runner == "gog" && recorded)
+            .then(|| {
+                exited_at
+                    .checked_sub(elapsed)
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_secs() as i64)
+                    .filter(|&s| s > 0)
+                    .map(|started_unix| (paths.clone(), info.app_name.clone(), started_unix))
+            })
+            .flatten();
         PENDING.fetch_add(1, Ordering::SeqCst);
         cx.spawn(async move |this, cx| {
             let notice = cx
@@ -337,6 +348,15 @@ impl Session {
                 }
             })
             .ok();
+            // Runs after the backup notice so slow GOG auth/network never
+            // delays save-backup feedback, while still holding `PENDING` for
+            // headless launches.
+            if let Some((gog_paths, gog_app, started_unix)) = gog_sync {
+                cx.background_spawn(async move {
+                    heronite_gog::playtime::sync_session(&gog_paths, &gog_app, started_unix, elapsed);
+                })
+                .await;
+            }
             PENDING.fetch_sub(1, Ordering::SeqCst);
             log::info!("post-game work of the session ended (result shown: {had_notice})");
             cx.update(crate::services::sync::after_game);

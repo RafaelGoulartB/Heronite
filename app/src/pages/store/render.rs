@@ -270,6 +270,24 @@ impl<K: StoreKind> StorePage<K> {
         }));
         Some(div().child(caption(tr!("Achievements"))).child(card([switch.into_any_element()])))
     }
+
+    /// GOG: the switch for syncing play sessions to the GOG account
+    /// (`disablePlaytimeSync` in `config.json`), on by default.
+    fn render_playtime_sync(&self, cx: &mut Context<Self>) -> Option<Div> {
+        if self.store() != Store::Gog {
+            return None;
+        }
+        let switch = toggle_row(
+            self.id("playtime-sync"),
+            tr!("Sync playtime with GOG"),
+            Some(tr!(
+                "Send your play sessions to your GOG account when a GOG game closes (updating your profile playtime and activity feed, queuing offline sessions for later) and import GOG playtime for games not played here yet."
+            )),
+            self.gog_playtime_sync,
+        )
+        .on_click(cx.listener(|this, _, _, cx| this.toggle_gog_playtime_sync(cx)));
+        Some(div().child(caption(tr!("Playtime"))).child(card([switch.into_any_element()])))
+    }
 }
 
 impl<K: StoreKind> Render for StorePage<K> {
@@ -302,7 +320,11 @@ impl<K: StoreKind> Render for StorePage<K> {
         // Wide: the account and library on the left; where games go,
         // achievements and how it works on the right.
         let wide = stores::content_width(window) >= 1000.;
-        let side = div().child(self.folder.clone()).children(self.render_comet(cx)).child(self.render_about());
+        let side = div()
+            .child(self.folder.clone())
+            .children(self.render_comet(cx))
+            .children(self.render_playtime_sync(cx))
+            .child(self.render_about());
         let body = columns(wide, [column, side]);
         div()
             .size_full()
