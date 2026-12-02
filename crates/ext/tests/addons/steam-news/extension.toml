@@ -1,0 +1,101 @@
+# Steam News: the latest announcements and patch notes of a game, from its
+# Steam page, on the game's page (and in console mode), and an "Updated"
+# badge on the cards of games patched lately. Only Steam app ids are sent,
+# to Steam's public news API; no account, no key.
+api = 1
+id = "steam-news"
+name = "Steam News"
+version = "1.0.0"
+author = "Heronite"
+license = "MIT"
+homepage = "https://github.com/RafaelGoulartB/heronite-addons-official/tree/main/extensions/steam-news"
+description = "The latest news and patch notes of your games from Steam, on each game's page, and an \"Updated\" badge on the cards of games patched lately."
+main = "main.js"
+
+# The badges are published again from what was checked before when
+# Heronite starts, and when the settings change.
+[activation]
+on = ["startup", "event:settings.changed"]
+
+[permissions.network]
+hosts = ["api.steampowered.com"]
+rate = "4/s"
+
+[permissions.library]
+read = ["games"]
+
+# Checks the installed games a few at a time, so the badges stay current.
+[permissions.background]
+every = "30m"
+
+# A game's badge: true while its last update is recent. Also a field for
+# smart groups ("updated lately").
+[[data]]
+key = "updated"
+scope = "game"
+type = "bool"
+expose = true
+
+# The line under "Last check" in the settings.
+[[data]]
+key = "status"
+scope = "global"
+type = "status"
+
+[[contributes.widgets]]
+id = "news"
+label = "Steam news"
+targets = ["focus", "drawer", "console"]
+surface = "news"
+
+[[contributes.card_badges]]
+from = "updated"
+icon = "refresh"
+tone = "info"
+text = "Updated"
+
+[[settings]]
+key = "count"
+type = "select"
+label = "News shown on a game's page"
+default = "3"
+options = [
+  { value = "1", label = "1" },
+  { value = "3", label = "3" },
+  { value = "5", label = "5" },
+]
+
+[[settings]]
+key = "onlyUpdates"
+type = "switch"
+label = "Only updates and patch notes"
+default = false
+
+[[settings]]
+key = "badges"
+type = "switch"
+label = "Mark installed games updated lately"
+default = true
+
+[[settings]]
+key = "days"
+type = "select"
+label = "Lately means"
+default = "7"
+options = [
+  { value = "3", label = "The last 3 days" },
+  { value = "7", label = "The last 7 days" },
+  { value = "14", label = "The last 14 days" },
+]
+
+[[settings]]
+key = "lastCheck"
+type = "status"
+label = "Last check"
+bind = "data:status"
+
+[[settings]]
+key = "checkNow"
+type = "button"
+label = "Check now"
+action = "checkNow"
