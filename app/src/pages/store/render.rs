@@ -82,7 +82,7 @@ impl<K: StoreKind> StorePage<K> {
         }
         let account = div().child(caption(tr!("Account"))).child(card(rows));
         let mut rows: Vec<AnyElement> = Vec::new();
-        let updates = state.updates.len();
+        let updates = self.svc.read(cx).store_updates_count(store);
         let line = format!(
             "{}  \u{b7}  {}  \u{b7}  {}",
             trn!(state.owned, "{n} game in your library", "{n} games in your library"),

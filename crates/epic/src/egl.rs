@@ -289,7 +289,10 @@ pub fn reconcile_uninstalled_from(data_paths: &DataPaths, dir: &Path, mounts: &h
         if is_path_storage_unavailable(Path::new(&current_path), cache.get(&key), mounts) {
             continue;
         }
-        if !Path::new(&current_path).is_dir() || std::fs::read_dir(&current_path).is_ok_and(|mut rd| rd.next().is_none()) {
+        let folder = Path::new(&current_path);
+        let exec = text(entry, "executable");
+        let exec_missing = !exec.is_empty() && !heronite_data::install_health::exists_relative_ci(folder, &exec);
+        if !folder.is_dir() || std::fs::read_dir(folder).is_ok_and(|mut rd| rd.next().is_none()) || exec_missing {
             let res = crate::ops::forget(data_paths, &app);
             if res.ok {
                 install_origins::forget(data_paths, "legendary", &app);
@@ -547,6 +550,59 @@ mod tests {
         assert!(!remaining.contains_key("GoneGame"));
         assert!(remaining.contains_key("KeptGame"));
         assert!(remaining.contains_key("OfflineGame"));
+    }
+
+    #[test]
+    fn reconcile_uninstalled_forgets_removed_egl_game_with_leftover_files_when_exec_is_gone() {
+        use heronite_data::install_health::{MountPoint, Mounts};
+        use heronite_data::install_origins::{self, Origin};
+
+        let dir = tempfile::tempdir().unwrap();
+        let data_paths = DataPaths::at(dir.path().join("h"));
+        let manifests = dir.path().join("manifests");
+        std::fs::create_dir_all(&manifests).unwrap();
+        let root_mount = if cfg!(windows) { r"C:\" } else { "/" };
+
+        // Leftover files remain after EGL uninstall, but the game's executable is gone.
+        let leftover_dir = dir.path().join("Fortnite");
+        std::fs::create_dir_all(leftover_dir.join("Logs")).unwrap();
+        std::fs::write(leftover_dir.join("Logs").join("crash.log"), "x").unwrap();
+
+        // Still has its executable: should not be forgotten even without an EGL manifest.
+        let intact_dir = dir.path().join("IntactGame");
+        std::fs::create_dir_all(intact_dir.join("Bin")).unwrap();
+        std::fs::write(intact_dir.join("Bin").join("Game.exe"), "x").unwrap();
+
+        legendary_has(
+            &data_paths,
+            json!({
+                "Fortnite": {
+                    "version": "1",
+                    "platform": "Windows",
+                    "install_path": leftover_dir.to_string_lossy(),
+                    "executable": r"Bin\Fortnite.exe",
+                    "egl_guid": ""
+                },
+                "IntactGame": {
+                    "version": "1",
+                    "platform": "Windows",
+                    "install_path": intact_dir.to_string_lossy(),
+                    "executable": r"Bin\Game.exe",
+                    "egl_guid": ""
+                }
+            }),
+            &[("Fortnite", "2")],
+        );
+        install_origins::record(&data_paths, "legendary", "Fortnite", Origin::EpicLauncher, &leftover_dir.to_string_lossy()).unwrap();
+        install_origins::record(&data_paths, "legendary", "IntactGame", Origin::EpicLauncher, &intact_dir.to_string_lossy()).unwrap();
+
+        let mounts =
+            Mounts::from_entries(vec![MountPoint { point: PathBuf::from(root_mount), fs: "ext4".into(), source: "/dev/root".into() }]);
+        assert_eq!(reconcile_uninstalled_from(&data_paths, &manifests, &mounts), 1);
+        let remaining = library::installed_games(&data_paths);
+        assert!(!remaining.contains_key("Fortnite"));
+        assert!(remaining.contains_key("IntactGame"));
+        assert!(library::updates_available(&data_paths).is_empty());
     }
 
     /// Read-only look at this PC's launcher, if it has one:
