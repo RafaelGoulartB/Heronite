@@ -252,6 +252,8 @@ impl PrepSpec {
 pub enum LaunchPlan {
     /// Open `steam://rungameid/<id>`; the game process is found in Steam's logs.
     SteamUri { app_id: String, uri: String, extras: SteamExtras },
+    /// Open a web page in the user's default browser.
+    Browser { url: String },
     /// A Linux program started directly (with Heroic's wrappers and env).
     Native(ProcessPlan),
     /// A Windows program through umu/Proton/Wine.
@@ -271,7 +273,7 @@ impl LaunchPlan {
             | LaunchPlan::Wine { process: p, .. }
             | LaunchPlan::Emulator { process: p, .. }
             | LaunchPlan::Legendary { process: p, .. } => Some(p),
-            LaunchPlan::SteamUri { .. } | LaunchPlan::Unavailable(_) => None,
+            LaunchPlan::SteamUri { .. } | LaunchPlan::Browser { .. } | LaunchPlan::Unavailable(_) => None,
         }
     }
 
@@ -281,7 +283,7 @@ impl LaunchPlan {
             | LaunchPlan::Wine { process: p, .. }
             | LaunchPlan::Emulator { process: p, .. }
             | LaunchPlan::Legendary { process: p, .. } => Some(p),
-            LaunchPlan::SteamUri { .. } | LaunchPlan::Unavailable(_) => None,
+            LaunchPlan::SteamUri { .. } | LaunchPlan::Browser { .. } | LaunchPlan::Unavailable(_) => None,
         }
     }
 
@@ -296,6 +298,7 @@ impl LaunchPlan {
     pub fn kind(&self) -> &'static str {
         match self {
             LaunchPlan::SteamUri { .. } => "steam",
+            LaunchPlan::Browser { .. } => "browser",
             LaunchPlan::Native(_) => "native",
             LaunchPlan::Wine { .. } => "wine",
             LaunchPlan::Emulator { .. } => "emulator",

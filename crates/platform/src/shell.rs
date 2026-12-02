@@ -108,7 +108,8 @@ mod imp {
     use super::ElevatedError;
 
     pub(super) fn open(target: &OsStr) -> io::Result<()> {
-        let mut child = Command::new("xdg-open").arg(target).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
+        let program = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+        let mut child = Command::new(program).arg(target).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
         std::thread::spawn(move || {
             let _ = child.wait();
         });
