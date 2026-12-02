@@ -74,6 +74,26 @@ pub fn get_json(url: &str, token: &str) -> Result<serde_json::Value> {
     serde_json::from_str(&resp.body).with_context(|| format!("invalid JSON from {url}"))
 }
 
+/// Bearer POST with a JSON body; non-2xx statuses are returned in [`Response`].
+pub fn post_json(url: &str, token: &str, body: &serde_json::Value) -> Result<Response> {
+    let auth = bearer(token);
+    let payload = serde_json::to_string(body).context("encoding JSON request body")?;
+    let mut resp = agent()
+        .post(url)
+        .header("Authorization", &auth)
+        .header("Content-Type", "application/json")
+        .config()
+        .http_status_as_error(false)
+        .timeout_global(Some(Duration::from_secs(20)))
+        .build()
+        .send(payload.as_str())
+        .with_context(|| format!("POST {url}"))?;
+    let status = resp.status().as_u16();
+    let etag = etag_of(&resp);
+    let body = resp.body_mut().with_config().limit(64 * 1024).read_to_string().unwrap_or_default();
+    Ok(Response { status, etag, body })
+}
+
 /// Percent-encodes a query value.
 pub fn percent_encode(text: &str) -> String {
     let mut out = String::with_capacity(text.len());

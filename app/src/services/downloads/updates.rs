@@ -44,12 +44,18 @@ impl Downloads {
         let move_first = heronite_platform::supported(heronite_platform::Feature::EpicStore) && self.resume_interrupted_move(cx);
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_secs(5)).await;
+            if heronite_platform::supported(heronite_platform::Feature::GogStore) {
+                heronite_gog::playtime::flush_queue_in_background(&data_paths);
+            }
             if !move_first && this.update(cx, |this, cx| this.start_queue_when_online(cx)).is_err() {
                 return;
             }
             cx.background_executor().timer(Duration::from_secs(15)).await;
             let mut first = true;
             loop {
+                if !first && heronite_platform::supported(heronite_platform::Feature::GogStore) {
+                    heronite_gog::playtime::flush_queue_in_background(&data_paths);
+                }
                 let h = data_paths.clone();
                 let (on_startup, auto) = cx.background_spawn(async move { update_settings(&h) }).await;
                 // The startup check is what `checkForUpdatesOnStartup` asks

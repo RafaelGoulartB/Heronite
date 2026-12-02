@@ -91,5 +91,7 @@
   "Reading your Steam library is off. Turn it on in the Stores, on the Steam page.": "读取你的 Steam 库已关闭。请在“商店”中的 Steam 页面开启。",
   "{n} Steam game is running and stays. Remove it once it closes.": "{n} 个 Steam 游戏正在运行，会保留。请在关闭后移除。",
   "{n} Steam games are running and stay. Remove them once they close.": "{n} 个 Steam 游戏正在运行，会保留。请在关闭后移除。",
-  "Could not tell which games are running.": "无法判断哪些游戏正在运行。"
+  "Could not tell which games are running.": "无法判断哪些游戏正在运行。",
+  "Sync playtime with GOG": "与 GOG 同步游玩时长",
+  "Send your play sessions to your GOG account when a GOG game closes (updating your profile playtime and activity feed, queuing offline sessions for later) and import GOG playtime for games not played here yet.": "在 GOG 游戏关闭时将你的游玩记录发送到你的 GOG 账户（更新个人资料中的游玩时长和动态，离线记录会排队稍后发送），并为尚未在此游玩过的游戏导入 GOG 游玩时长。"
 }

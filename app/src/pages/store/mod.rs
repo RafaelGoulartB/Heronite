@@ -67,6 +67,8 @@ pub struct StorePage<K: StoreKind> {
     amazon_app: bool,
     /// GOG: GOG Galaxy has games on this PC (Windows).
     galaxy: bool,
+    /// GOG: sync play sessions with `gameplay.gog.com` (`disablePlaytimeSync != true`).
+    gog_playtime_sync: bool,
     notice: Option<(SharedString, bool)>,
     dialog: Option<AnyView>,
     dialog_sub: Option<Subscription>,
@@ -138,6 +140,7 @@ impl<K: StoreKind> StorePage<K> {
         let paths = ctx.data_paths.clone();
         let folder = cx.new(|cx| StoreFolder::new(paths, Owner::Store(K::STORE.folder_key(), K::STORE.name()), cx));
         cx.observe(&folder, |_, _, cx| cx.notify()).detach();
+        let gog_playtime_sync = K::STORE == Store::Gog && heronite_gog::playtime::sync_enabled(&ctx.data_paths);
         let mut this = Self {
             ctx,
             svc,
@@ -148,6 +151,7 @@ impl<K: StoreKind> StorePage<K> {
             login_url: None,
             amazon_app: K::STORE == Store::Amazon && heronite_amazon::amazon_app::database().is_some(),
             galaxy: K::STORE == Store::Gog && heronite_gog::galaxy::has_games(),
+            gog_playtime_sync,
             notice: None,
             dialog: None,
             dialog_sub: None,
@@ -171,7 +175,25 @@ impl<K: StoreKind> StorePage<K> {
 
     /// The page came on screen: the default install folder may have changed.
     pub fn shown(&mut self, cx: &mut Context<Self>) {
+        if self.store() == Store::Gog {
+            self.gog_playtime_sync = heronite_gog::playtime::sync_enabled(&self.ctx.data_paths);
+        }
         self.folder.update(cx, |f, cx| f.reload(cx));
+    }
+
+    pub(super) fn toggle_gog_playtime_sync(&mut self, cx: &mut Context<Self>) {
+        let next = !self.gog_playtime_sync;
+        let home = dirs::home_dir().map(|h| h.to_string_lossy().into_owned()).unwrap_or_default();
+        match heronite_gog::playtime::set_sync_enabled(&self.ctx.data_paths, &home, next) {
+            Ok(()) => {
+                self.gog_playtime_sync = next;
+                if next {
+                    heronite_gog::playtime::flush_queue_in_background(&self.ctx.data_paths);
+                }
+            }
+            Err(err) => log::warn!("gog: saving playtime sync setting: {err:#}"),
+        }
+        cx.notify();
     }
 
     /// The page of this store.
