@@ -45,6 +45,7 @@ Terminal=false
 Categories=Game;
 MimeType=x-scheme-handler/heronite;x-scheme-handler/heronite-rs;
 StartupWMClass=app.heronite.Heronite
+X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2
 DESKTOP
 
 # heronite:// links, and heronite-rs:// from before the rename (heroic:// stays with Heroic).
