@@ -16,11 +16,15 @@
 //!    `signal-hook` thread turns it into a capture. Elsewhere, and on a
 //!    Hyprland that cannot be asked, the XDG GlobalShortcuts portal (`ashpd`)
 //!    delivers the activation.
-//! 3. On Hyprland the display under the pointer is captured with `grim`;
-//!    elsewhere the portal's Screenshot method gives what the desktop
-//!    captures (as a rule every display), and `grim` stands in where there
-//!    is no such portal. The PNG goes into the game's matched folder (or
-//!    `<root>/<sanitized title>`) and a [`CaptureEvent::Saved`] is sent.
+//! 3. On Hyprland the display under the pointer is captured with `grim`; on
+//!    KDE Plasma the active monitor is captured through KWin's `ScreenShot2`
+//!    D-Bus interface (falling back to Spectacle on older Plasma when KWin
+//!    refuses restricted interfaces); elsewhere the portal's Screenshot
+//!    method gives what the desktop captures (as a rule every display), and
+//!    `grim` stands in where there is no such portal. Any file the portal
+//!    wrote for the request is removed once the PNG is saved into the game's
+//!    matched folder (or `<root>/<sanitized title>`) and a
+//!    [`CaptureEvent::Saved`] is sent.
 //!
 //! A desktop without a way to give an app a shortcut still captures: a key
 //! bound in its own settings to `heronite-rs --screenshot` reaches
@@ -48,6 +52,8 @@ mod grim;
 mod hotkey;
 #[cfg(target_os = "linux")]
 mod hyprland;
+#[cfg(target_os = "linux")]
+mod kde;
 #[cfg(target_os = "linux")]
 mod portal;
 #[cfg(target_os = "linux")]
