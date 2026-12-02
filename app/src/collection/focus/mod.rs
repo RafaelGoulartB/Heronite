@@ -147,6 +147,9 @@ pub(super) struct FocusExtras {
     pub media: Option<AnyElement>,
     /// "Links": the store pages and sites, as icons.
     pub links: Option<AnyElement>,
+    /// The extensions' panels (their widgets): at the foot of the side
+    /// column, whether "Links" is shown or not.
+    pub ext_panels: Option<AnyElement>,
 }
 
 pub(super) struct FocusActions {
@@ -359,6 +362,7 @@ pub(super) fn focus_panel(props: FocusProps, actions: FocusActions) -> AnyElemen
         achievements: extras.achievements,
         media: extras.media,
         links: extras.links,
+        ext_panels: extras.ext_panels,
         details: details_section(details, details_ui.titles, &actions.on_title),
         hltb: hltb_section(&vm, details_ui.titles, &actions.on_hltb, &actions.on_title),
     };
@@ -480,6 +484,7 @@ pub(super) fn stacked_details(props: StackedProps, actions: FocusActions) -> Div
             achievements: extras.achievements,
             media: extras.media,
             links: extras.links,
+            ext_panels: extras.ext_panels,
             details: details_section(details, details_ui.titles, &actions.on_title),
             hltb: hltb_section(&vm, details_ui.titles, &actions.on_hltb, &actions.on_title),
         },
@@ -595,6 +600,7 @@ struct Sections {
     achievements: Option<AnyElement>,
     media: Option<AnyElement>,
     links: Option<AnyElement>,
+    ext_panels: Option<AnyElement>,
     details: Div,
     hltb: Option<Div>,
 }
@@ -617,9 +623,10 @@ fn overview(vm: &FocusVm, html_images: &CoverFor, column_w: f32) -> Div {
 /// sections come from Settings → Appearance (by default the short side
 /// sections come right after the overview when stacked, so a long timeline
 /// does not push them out of sight). How Long To Beat travels with
-/// "Details" but stays when it is hidden.
+/// "Details" but stays when it is hidden. The extensions' panels close the
+/// side column (the page, when stacked).
 fn body(lay: &Layout, s: Sections) -> Div {
-    let Sections { screenshots, overview, timeline, related, achievements, media, links, details, hltb } = s;
+    let Sections { screenshots, overview, timeline, related, achievements, media, links, ext_panels, details, hltb } = s;
     let look = theme::appearance().sections;
     let mut main_parts = [
         (Section::Screenshots, screenshots),
@@ -652,7 +659,7 @@ fn body(lay: &Layout, s: Sections) -> Div {
                 col
             };
         }
-        return col;
+        return col.children(ext_panels);
     }
     let main = look
         .visible()
@@ -662,7 +669,8 @@ fn body(lay: &Layout, s: Sections) -> Div {
         .order()
         .into_iter()
         .filter(is_side)
-        .fold(div().flex().flex_col().gap(px(24.)).min_w_0(), |col, section| col.children(side_part(section)));
+        .fold(div().flex().flex_col().gap(px(24.)).min_w_0(), |col, section| col.children(side_part(section)))
+        .children(ext_panels);
     // Both columns in px: a column left to stretch has everything in it
     // measured again and again to find its width, every frame.
     div().flex().items_start().gap(px(COL_GAP)).child(main.w(px(lay.main_w)).flex_none()).child(side.w(px(lay.side_w)).flex_none())

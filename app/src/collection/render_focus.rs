@@ -387,16 +387,14 @@ impl CollectionView {
         let mut focus_extras = self.focus_extras(&vm.key, scale, cx);
         focus_extras.media = self.store_media_section(lay.main_w, scale, cx);
         let links = self.links_section(&vm.key, cx);
-        let ext_panels = self.build_ext_widgets(heronite_ext::manifest::WidgetTarget::Focus, &vm.key, cx);
-        focus_extras.links = if ext_panels.is_empty() {
-            links
-        } else {
-            let mut col = div().flex().flex_col().gap(px(16.)).w_full().children(links);
-            for (_, panel) in ext_panels {
-                col = col.child(panel);
-            }
-            Some(col.into_any_element())
-        };
+        // The extensions' widgets: their own block, not tied to "Links"
+        // (off by default).
+        let mut ext_panels: Vec<(String, AnyElement)> =
+            self.build_ext_widgets(heronite_ext::manifest::WidgetTarget::Focus, &vm.key, cx).into_iter().collect();
+        ext_panels.sort_by(|a, b| a.0.cmp(&b.0));
+        focus_extras.links = links;
+        focus_extras.ext_panels = (!ext_panels.is_empty())
+            .then(|| div().flex().flex_col().gap(px(16.)).w_full().children(ext_panels.into_iter().map(|(_, el)| el)).into_any_element());
         focus::focus_panel(
             focus::FocusProps {
                 vm,
