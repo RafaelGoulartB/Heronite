@@ -67,6 +67,7 @@ impl MockLibraryHost {
                 app_name: "1145360".into(),
                 store: "steam".into(),
                 title: "Hades".into(),
+                steam_app_id: Some("1145360".into()),
                 status: Some("backlog".into()),
                 categories: vec!["Roguelike".into()],
                 platforms: vec!["Linux".into()],

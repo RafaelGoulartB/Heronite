@@ -129,6 +129,7 @@ impl AppLibraryHost {
             app_name: g.app_name.clone(),
             store: store_of(g),
             title: g.title.clone(),
+            steam_app_id: g.tag_steam_id().map(str::to_owned),
             status: g.status_raw.clone(),
             categories: cats.of_game(&g.runner, &g.app_name).into_iter().map(str::to_owned).collect(),
             platforms: g.metadata.as_ref().map(|m| m.platforms.clone()).unwrap_or_default(),
@@ -178,8 +179,8 @@ pub(super) fn matches_filter(rec: &GameRecord, filter: &Value) -> bool {
         && f.get("keys").and_then(Value::as_array).is_none_or(|keys| keys.iter().any(|k| k.as_str() == Some(rec.key.as_str())))
 }
 
-/// Keeps only the fields `projection` names (the key, title, app name and
-/// store always stay); `metadata.<key>` keeps one metadata field.
+/// Keeps only the fields `projection` names (the key, title, app name,
+/// store and Steam app id always stay); `metadata.<key>` keeps one metadata field.
 pub(super) fn project(rec: &mut GameRecord, projection: &[String]) {
     let has = |f: &str| projection.iter().any(|p| p == f);
     if !has("status") {

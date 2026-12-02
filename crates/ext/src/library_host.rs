@@ -27,6 +27,11 @@ pub struct GameRecord {
     pub app_name: String,
     pub store: String,
     pub title: String,
+    /// The game's Steam app id: its own (a Steam game, or one joined to its
+    /// Steam copy), else the one its metadata matched (a game from another
+    /// store that is also on Steam). Kept by every projection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub steam_app_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<String>,
     #[serde(default)]
