@@ -223,4 +223,33 @@ mod tests {
         assert!(out.new_unlocks.is_empty());
         assert!(out.game.sets[0].achievements.iter().any(|a| a.id == "A" && a.unlocked && a.noticed_at.is_none()));
     }
+
+    #[test]
+    fn refresh_stamps_the_language_and_relocalizes_on_language_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path().join("Game");
+        let settings = game.join("steam_settings");
+        std::fs::create_dir_all(&settings).unwrap();
+        std::fs::write(settings.join("steam_appid.txt"), "3999992").unwrap();
+        std::fs::write(
+            settings.join("achievements.json"),
+            r#"[{"name":"A","displayName":{"english":"Written in the Stars","schinese":"夜观星象","french":"Écrit dans les étoiles"},"unlock_percentage":50}]"#,
+        )
+        .unwrap();
+        let targets = vec![SourceTarget::Local(LocalTarget { app_name: "g".into(), folders: vec![game], ..Default::default() })];
+        let paths = DataPaths::at(dir.path().join("data"));
+        let (http, accounts) = (Http::default(), Accounts::default());
+
+        let en = refresh(&Ctx { paths: &paths, http: &http, accounts: &accounts, lang: "en" }, "sideload", "g", &targets);
+        assert_eq!(en.game.sets[0].lang.as_deref(), Some("en"));
+        assert_eq!(en.game.sets[0].achievements[0].name, "Written in the Stars");
+
+        let zh = refresh(&Ctx { paths: &paths, http: &http, accounts: &accounts, lang: "zh-CN" }, "sideload", "g", &targets);
+        assert_eq!(zh.game.sets[0].lang.as_deref(), Some("zh-CN"));
+        assert_eq!(zh.game.sets[0].achievements[0].name, "夜观星象");
+
+        let fr = refresh(&Ctx { paths: &paths, http: &http, accounts: &accounts, lang: "fr" }, "sideload", "g", &targets);
+        assert_eq!(fr.game.sets[0].lang.as_deref(), Some("fr"));
+        assert_eq!(fr.game.sets[0].achievements[0].name, "Écrit dans les étoiles");
+    }
 }

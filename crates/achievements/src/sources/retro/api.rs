@@ -272,6 +272,7 @@ pub fn parse_set(doc: &Value, game_id: u32, now: DateTime<Utc>) -> Option<Achiev
         external_id: game_id.to_string(),
         title: Some(text(doc, "Title")).filter(|t| !t.is_empty()),
         fetched_at: now,
+        lang: None,
         achievements: items.into_iter().map(|(_, _, a)| a).collect(),
         groups: Vec::new(),
         unknown: Default::default(),

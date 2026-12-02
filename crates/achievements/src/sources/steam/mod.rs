@@ -194,6 +194,7 @@ pub(crate) fn build(
         external_id: app_id.into(),
         title: None,
         fetched_at: Utc::now(),
+        lang: None,
         achievements,
         groups: schema.groups.clone(),
         unknown: Default::default(),

@@ -174,6 +174,7 @@ mod tests {
             external_id: "1".into(),
             title: None,
             fetched_at: Utc::now(),
+            lang: None,
             groups: Vec::new(),
             unknown: Default::default(),
             achievements: vec![
@@ -268,6 +269,7 @@ mod tests {
             external_id: "1".into(),
             title: None,
             fetched_at: Utc::now(),
+            lang: None,
             groups: Vec::new(),
             unknown: Default::default(),
             achievements: vec![Achievement { id: "a".into(), unlocked: true, ..Default::default() }],
@@ -292,6 +294,7 @@ mod tests {
             external_id: "480".into(),
             title: None,
             fetched_at: Utc::now(),
+            lang: None,
             achievements: vec![Achievement { id: "a".into(), unlocked: true, ..Default::default() }],
             groups: Vec::new(),
             unknown: Default::default(),
