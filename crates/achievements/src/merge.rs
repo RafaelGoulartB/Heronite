@@ -134,6 +134,7 @@ mod tests {
             external_id: "1".into(),
             title: None,
             fetched_at: at(1),
+            lang: None,
             achievements: items,
             groups: Vec::new(),
             unknown: Default::default(),

@@ -70,6 +70,7 @@ pub fn parse(product_id: &str, doc: &Value) -> Option<AchievementSet> {
         external_id: product_id.into(),
         title: None,
         fetched_at: Utc::now(),
+        lang: None,
         achievements,
         groups: Vec::new(),
         unknown: Default::default(),
@@ -78,11 +79,19 @@ pub fn parse(product_id: &str, doc: &Value) -> Option<AchievementSet> {
 
 /// `X-Gog-Lc` for the interface language.
 fn locale(lang: &str) -> &'static str {
-    match lang {
-        l if l.starts_with("pt") => "pt-BR",
-        l if l.starts_with("es") => "es-ES",
-        l if l.starts_with("de") => "de-DE",
-        _ => "en-US",
+    let lang = lang.to_ascii_lowercase();
+    if lang.starts_with("pt") {
+        "pt-BR"
+    } else if lang.starts_with("es") {
+        "es-ES"
+    } else if lang.starts_with("de") {
+        "de-DE"
+    } else if lang.starts_with("fr") {
+        "fr-FR"
+    } else if lang.starts_with("zh") {
+        "zh-Hans"
+    } else {
+        "en-US"
     }
 }
 
@@ -143,6 +152,8 @@ mod tests {
         assert_eq!(locale("pt-BR"), "pt-BR");
         assert_eq!(locale("es"), "es-ES");
         assert_eq!(locale("de"), "de-DE");
+        assert_eq!(locale("fr"), "fr-FR");
+        assert_eq!(locale("zh-CN"), "zh-Hans");
         assert_eq!(locale("en"), "en-US");
     }
 }

@@ -336,6 +336,7 @@ pub fn read(gpd: &Path, title_id: u32, icons: &Path) -> Fetch {
         external_id: format!("{title_id:08X}"),
         title: None,
         fetched_at: Utc::now(),
+        lang: None,
         achievements,
         groups: Vec::new(),
         unknown: Map::new(),

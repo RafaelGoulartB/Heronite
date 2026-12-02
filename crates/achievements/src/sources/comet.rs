@@ -136,6 +136,7 @@ fn with_unlocks(product_id: &str, old: Option<&AchievementSet>, rows: &[Row]) ->
             external_id: product_id.into(),
             title: None,
             fetched_at: Utc::now(),
+            lang: None,
             achievements: rows.iter().map(Row::achievement).collect(),
             groups: Vec::new(),
             unknown: Default::default(),
@@ -229,6 +230,7 @@ mod tests {
             external_id: "42".into(),
             title: None,
             fetched_at: Utc::now() - chrono::Duration::days(1),
+            lang: None,
             achievements: vec![
                 Achievement { id: "WIN".into(), name: "Gewinnen".into(), ..Default::default() },
                 Achievement {

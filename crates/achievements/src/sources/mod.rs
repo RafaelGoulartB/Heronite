@@ -22,8 +22,8 @@ pub struct Ctx<'a> {
     pub paths: &'a DataPaths,
     pub http: &'a Http,
     pub accounts: &'a Accounts,
-    /// The interface language (`pt-BR`, `es`, `en`), for the sources that
-    /// translate names and descriptions.
+    /// The interface language (`en`, `pt-BR`, `es`, `de`, `fr`, `zh-CN`),
+    /// for the sources that translate names and descriptions.
     pub lang: &'a str,
 }
 
@@ -47,12 +47,19 @@ pub enum Fetch {
 }
 
 pub fn fetch(ctx: &Ctx, target: &SourceTarget) -> Fetch {
-    match target {
+    let fetched = match target {
         SourceTarget::Steam { app_id } => steam::fetch(ctx, app_id),
         SourceTarget::Gog { product_id } => gog::fetch(ctx, product_id),
         SourceTarget::Epic { app_name } => epic::fetch(ctx, app_name),
         SourceTarget::Retro(t) => retro::fetch(ctx, t),
         SourceTarget::Local(t) => local::fetch(ctx, t),
         SourceTarget::Trophies(t) => trophies::fetch(ctx, t),
+    };
+    match fetched {
+        Fetch::Set(mut set) if set.source.is_localized() => {
+            set.lang = Some(ctx.lang.to_string());
+            Fetch::Set(set)
+        }
+        other => other,
     }
 }
