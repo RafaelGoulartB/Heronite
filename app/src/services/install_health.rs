@@ -89,6 +89,11 @@ impl InstallHealth {
         self.states.get(key).cloned().unwrap_or(InstallPresence::Present)
     }
 
+    /// Collection keys (`runner_appName`) currently known to be missing or offline.
+    pub fn unhealthy_keys(&self) -> HashSet<String> {
+        self.states.keys().cloned().collect()
+    }
+
     /// Fresh single-game presence check for the Play click / launch path
     /// (never call from `render`). Updates the cache if the state changed.
     pub fn check_one(&mut self, game: &heronite_data::CollectionGame, cx: &mut Context<Self>) -> InstallPresence {

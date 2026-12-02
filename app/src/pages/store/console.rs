@@ -29,8 +29,9 @@ impl<K: StoreKind> HasLayer for StorePage<K> {
 impl<K: StoreKind> StorePage<K> {
     fn console_rows(&self, cx: &App) -> Vec<Row> {
         let store = self.store();
-        let state = self.svc.read(cx).store(store).clone();
-        let updates = state.updates.len();
+        let s = self.svc.read(cx);
+        let state = s.store(store).clone();
+        let updates = s.store_updates_count(store);
         let mut rows = vec![Row::header(tr!("Account"))];
         if state.account.logged_in {
             rows.push(Row::info("account", state.account.name.clone(), tr!("Signed in")).icon(Icon::AccountCircle));

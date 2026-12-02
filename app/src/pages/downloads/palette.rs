@@ -35,6 +35,23 @@ impl PaletteCommands for DownloadsPage {
         let updates = s.updates_count();
         v.push(
             PageCommand::new(
+                "check-updates",
+                tr!("Check for updates"),
+                tr!("Refresh signed-in store libraries for new updates"),
+                Icon::Refresh,
+            )
+            .keywords(tr!("refresh rescan library epic gog amazon"))
+            .disabled(if !s.can_refresh_any() {
+                Some(tr!("No store signed in"))
+            } else if s.is_refreshing_any() {
+                Some(tr!("Checking\u{2026}"))
+            } else {
+                None
+            })
+            .stay(),
+        );
+        v.push(
+            PageCommand::new(
                 "update-all",
                 tr!("Update all games"),
                 trn!(updates, "{n} update available", "{n} updates available"),
@@ -59,6 +76,7 @@ impl PaletteCommands for DownloadsPage {
             "resume" => self.svc.update(cx, |s, _| s.resume()),
             // The page's own question: keep the files or delete them.
             "stop" => self.confirm_stop = self.svc.read(cx).snapshot().queue.first().map(|e| e.params.app_name.clone()),
+            "check-updates" => self.svc.update(cx, |s, cx| s.refresh_all_stores(cx)),
             "update-all" => self.svc.update(cx, |s, cx| s.update_all(cx)),
             "clear" => self.svc.update(cx, |s, _| s.clear_finished()),
             _ => {}

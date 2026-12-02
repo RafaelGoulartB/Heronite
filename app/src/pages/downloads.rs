@@ -393,9 +393,29 @@ impl Render for DownloadsPage {
                 .child(div().mt(px(8.)).child(columns(wide, [queue, history])))
                 .children(self.disk_note())
         };
+        let (can_refresh, refreshing) = {
+            let s = self.svc.read(cx);
+            (s.can_refresh_any(), s.is_refreshing_any())
+        };
+        let actions = can_refresh.then(|| {
+            icon_button_sm(
+                "dm-check-updates",
+                ButtonKind::Glass,
+                Icon::Refresh,
+                if refreshing { tr!("Checking\u{2026}") } else { tr!("Check for updates") },
+                !refreshing,
+                {
+                    let svc = self.svc.downgrade();
+                    move |_, _, cx| {
+                        svc.update(cx, |s, cx| s.refresh_all_stores(cx)).ok();
+                    }
+                },
+            )
+            .into_any_element()
+        });
         let _ = &self.ctx;
         // No title: the slim header above names the page already.
-        sheet("page-downloads", "", Some(lead.into()), None, MAX_W, window, page_close(cx), column).into_any_element()
+        sheet("page-downloads", "", Some(lead.into()), actions, MAX_W, window, page_close(cx), column).into_any_element()
     }
 }
 

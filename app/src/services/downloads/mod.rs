@@ -78,6 +78,9 @@ pub struct Downloads {
     /// Games whose automatic update failed: not retried until the next start
     /// (the periodic check would otherwise fail again every few hours).
     auto_failed: HashSet<String>,
+    /// Collection keys (`runner_appName`) currently missing or on an offline
+    /// drive, mirrored from `InstallHealth` so stale updates are hidden.
+    unhealthy: HashSet<String>,
     pub logging_in: bool,
     /// An Epic logout runs: the account going away is not an expired sign-in.
     logging_out: bool,
@@ -125,6 +128,17 @@ impl Downloads {
         })
         .detach();
 
+        let health = crate::services::install_health(cx);
+        let unhealthy = health.read(cx).unhealthy_keys();
+        cx.subscribe(&health, |this, health, _: &crate::services::install_health::InstallHealthEvent, cx| {
+            let next = health.read(cx).unhealthy_keys();
+            if this.unhealthy != next {
+                this.unhealthy = next;
+                cx.notify();
+            }
+        })
+        .detach();
+
         let snapshot = manager.snapshot();
         let mut this = Self {
             data_paths,
@@ -144,6 +158,7 @@ impl Downloads {
             playing: HashSet::new(),
             deferred: HashSet::new(),
             auto_failed: HashSet::new(),
+            unhealthy,
             logging_in: false,
             logging_out: false,
             last_error: None,
@@ -190,35 +205,59 @@ impl Downloads {
         self.stats.flags.get(app_name).copied().unwrap_or_default()
     }
 
+    fn is_healthy(&self, runner: &str, app_name: &str) -> bool {
+        is_healthy_in(&self.unhealthy, runner, app_name)
+    }
+
+    pub(super) fn healthy_epic_updates(&self) -> impl Iterator<Item = &String> {
+        self.updates.iter().filter(|a| self.is_healthy("legendary", a))
+    }
+
+    pub(super) fn healthy_store_updates(&self, store: Store) -> impl Iterator<Item = &String> {
+        let runner = store.runner();
+        self.store(store).updates.iter().filter(move |a| self.is_healthy(runner, a))
+    }
+
+    /// Updates of `store` whose install is currently present on disk.
+    pub fn store_updates_count(&self, store: Store) -> usize {
+        self.healthy_store_updates(store).count()
+    }
+
     pub fn has_update(&self, app_name: &str) -> bool {
-        self.updates.contains(app_name)
-            || self.gog.updates.contains(app_name)
-            || self.amazon.updates.contains(app_name)
-            || self.fake_update.as_deref() == Some(app_name)
+        self.has_real_update(app_name) || self.fake_update.as_deref() == Some(app_name)
     }
 
     /// Updates of every store.
     pub fn updates_count(&self) -> usize {
-        self.updates.len()
-            + self.gog.updates.len()
-            + self.amazon.updates.len()
+        self.healthy_epic_updates().count()
+            + self.store_updates_count(Store::Gog)
+            + self.store_updates_count(Store::Amazon)
             + usize::from(self.fake_update.as_ref().is_some_and(|a| !self.has_real_update(a)))
     }
 
     /// App names of every game with an update waiting (any store).
     pub fn update_apps(&self) -> HashSet<String> {
-        let mut all: HashSet<String> = self.updates.iter().chain(&self.gog.updates).chain(&self.amazon.updates).cloned().collect();
+        let mut all: HashSet<String> = self
+            .healthy_epic_updates()
+            .chain(self.healthy_store_updates(Store::Gog))
+            .chain(self.healthy_store_updates(Store::Amazon))
+            .cloned()
+            .collect();
         all.extend(self.fake_update.clone());
         all
     }
 
     fn has_real_update(&self, app_name: &str) -> bool {
-        self.updates.contains(app_name) || self.gog.updates.contains(app_name) || self.amazon.updates.contains(app_name)
+        (self.updates.contains(app_name) && self.is_healthy("legendary", app_name))
+            || (self.gog.updates.contains(app_name) && self.is_healthy("gog", app_name))
+            || (self.amazon.updates.contains(app_name) && self.is_healthy("nile", app_name))
     }
 
     /// Epic's updates only (the Epic page).
     pub fn epic_updates_count(&self) -> usize {
-        self.updates.len() + usize::from(self.fake_update.as_ref().is_some_and(|a| !self.updates.contains(a)))
+        let n = self.healthy_epic_updates().count();
+        let fake = self.fake_update.as_ref().is_some_and(|a| !(self.updates.contains(a) && self.is_healthy("legendary", a)));
+        n + usize::from(fake)
     }
 
     pub fn busy_of(&self, app_name: &str) -> Option<&Busy> {
@@ -327,5 +366,31 @@ impl Downloads {
             self.toast(cx, message, true);
         }
         cx.notify();
+    }
+}
+
+/// Whether `(runner, app_name)` is not currently flagged as missing or offline
+/// by `InstallHealth`.
+fn is_healthy_in(unhealthy: &HashSet<String>, runner: &str, app_name: &str) -> bool {
+    if unhealthy.is_empty() {
+        return true;
+    }
+    !unhealthy.contains(&format!("{runner}_{app_name}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::is_healthy_in;
+
+    #[test]
+    fn unhealthy_keys_filter_only_matching_runner_and_app() {
+        let unhealthy = HashSet::from(["legendary_Fortnite".to_string(), "gog_1234".to_string()]);
+        assert!(!is_healthy_in(&unhealthy, "legendary", "Fortnite"));
+        assert!(is_healthy_in(&unhealthy, "legendary", "Calluna"));
+        assert!(!is_healthy_in(&unhealthy, "gog", "1234"));
+        assert!(is_healthy_in(&unhealthy, "nile", "1234"));
+        assert!(is_healthy_in(&HashSet::new(), "legendary", "Fortnite"));
     }
 }

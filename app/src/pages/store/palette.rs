@@ -24,10 +24,11 @@ impl<K: StoreKind> PaletteCommands for StorePage<K> {
         let store = K::STORE;
         let name = store.name();
         let Some(svc) = crate::services::downloads_started(cx) else { return Vec::new() };
-        let state = svc.read(cx).store(store);
+        let s = svc.read(cx);
+        let state = s.store(store);
         let logged_in = state.account.logged_in;
         let first = || logged_in.not().then(|| tr!("Log in to {store} first", store = name));
-        let updates = state.updates.len();
+        let updates = s.store_updates_count(store);
         let name_of = state.account.name.clone();
         vec![
             PageCommand::new("login", tr!("Log in to {store}", store = name), tr!("Opens the login window"), Icon::AccountCircle)

@@ -301,10 +301,11 @@ pub fn refresh(data_paths: &DataPaths, legendary: &Legendary) -> Result<RefreshR
     if let Some(e) = &list_error {
         log::error!("Failed to refresh library: {e}");
     }
-    // Windows: reconcile games uninstalled in the Epic Games Launcher, update
-    // ones it patched, then take in new ones.
+    // Windows: reconcile games uninstalled in the Epic Games Launcher (local
+    // only, safe even when `legendary list` fails), then update ones it patched
+    // and take in new ones.
+    crate::egl::reconcile_uninstalled(data_paths);
     if list_error.is_none() {
-        crate::egl::reconcile_uninstalled(data_paths);
         crate::egl::retake_updated(data_paths, legendary);
     }
     let launcher_import = if list_error.is_none() { crate::egl::import_new(data_paths, legendary) } else { None };
