@@ -4,11 +4,14 @@
 //! game (once the focus rests, so scrolling a grid does not run the script for
 //! every card it passes) and the last frame stays up meanwhile. The surface is
 //! drawn by an inline [`HuiSurfaceView`], whose callbacks go to the surface.
+//! A frame with an empty body says the widget has nothing for this game: it
+//! takes no room ([`WidgetShown::Empty`]).
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use gpui_kit::*;
+use heronite_ext::hui::HuiSurface;
 use heronite_ext::manifest::WidgetTarget;
 use serde_json::{json, Value};
 
@@ -29,6 +32,9 @@ enum Entry {
         /// The game it will be started for when the focus rests.
         wanted: Option<String>,
         follow: Option<Task<()>>,
+        /// It has had a frame (a surface that closes before its first one
+        /// is not opened again at once: see [`widget_view`]).
+        shown: bool,
     },
     /// The surface did not open (the extension is not enabled, no such
     /// surface): tried again after [`RETRY_AFTER`], not every frame.
@@ -67,9 +73,18 @@ pub fn widget_props(target: WidgetTarget, game_key: Option<&str>) -> Value {
     json!({ "target": target_name(target), "gameKey": game_key })
 }
 
+/// What a widget has to draw (see [`widget_view`]).
+pub enum WidgetShown {
+    /// Its surface's frame, live.
+    Live(AnyElement),
+    /// Its frame has an empty body: nothing for this game, no room taken.
+    Empty,
+    /// No frame yet (the caller may draw the published data meanwhile).
+    Pending,
+}
+
 /// The widget `widget_id` of `ext_id`, live: its surface `surface_name` for
-/// `game_key`. `None` until the surface has a first frame (the caller draws
-/// the data card meanwhile).
+/// `game_key`.
 #[allow(clippy::too_many_arguments)]
 pub fn widget_view(
     ext_id: &str,
@@ -78,8 +93,8 @@ pub fn widget_view(
     target: WidgetTarget,
     game_key: Option<&str>,
     cx: &mut App,
-) -> Option<AnyElement> {
-    let service = extensions_started(cx)?;
+) -> WidgetShown {
+    let Some(service) = extensions_started(cx) else { return WidgetShown::Pending };
     let key = format!("{ext_id}|{widget_id}|{}", target_name(target));
     let widgets = store(cx);
 
@@ -90,17 +105,26 @@ pub fn widget_view(
             w.entries.remove(&key);
         });
     }
-    // The surface may have been closed (its extension went away).
+    // The surface may have been closed (its extension went away, or it
+    // answered no frame at all): opened again at once when it had shown one,
+    // else after a while (not on every draw).
     let alive = |cx: &App, id: ActiveSurfaceId| service.read(cx).surface(id).is_some();
-    let stale = matches!(widgets.read(cx).entries.get(&key), Some(Entry::Open { surface, .. }) if !alive(cx, *surface));
-    if stale {
+    let stale = match widgets.read(cx).entries.get(&key) {
+        Some(Entry::Open { surface, shown, .. }) if !alive(cx, *surface) => Some(*shown),
+        _ => None,
+    };
+    if let Some(shown) = stale {
         widgets.update(cx, |w, _| {
-            w.entries.remove(&key);
+            if shown {
+                w.entries.remove(&key);
+            } else {
+                w.entries.insert(key.clone(), Entry::Failed(Instant::now()));
+            }
         });
     }
 
     let known = widgets.read(cx).entries.get(&key).map(|e| match e {
-        Entry::Open { surface, view, wanted, .. } => Some((*surface, view.clone(), wanted.clone())),
+        Entry::Open { surface, view, wanted, shown, .. } => Some((*surface, view.clone(), wanted.clone(), *shown)),
         Entry::Failed(_) => None,
     });
     match known {
@@ -112,7 +136,7 @@ pub fn widget_view(
                     let view = cx.new(|cx| HuiSurfaceView::new_inline(surface, cx));
                     let game = game_key.map(str::to_owned);
                     widgets.update(cx, |w, _| {
-                        w.entries.insert(key, Entry::Open { surface, view, game: game.clone(), wanted: game, follow: None });
+                        w.entries.insert(key, Entry::Open { surface, view, game: game.clone(), wanted: game, follow: None, shown: false });
                     });
                 }
                 Err(e) => {
@@ -122,10 +146,10 @@ pub fn widget_view(
                     });
                 }
             }
-            None
+            WidgetShown::Pending
         }
-        Some(None) => None,
-        Some(Some((surface, view, wanted))) => {
+        Some(None) => WidgetShown::Pending,
+        Some(Some((surface, view, wanted, shown))) => {
             if wanted.as_deref() != game_key {
                 // The focus moved: follow once it rests.
                 let (widgets_for_task, key_for_task) = (widgets.clone(), key.clone());
@@ -148,8 +172,26 @@ pub fn widget_view(
                     }
                 });
             }
-            let has_frame = service.read(cx).surface(surface).is_some_and(|s| s.surface.is_some());
-            has_frame.then(|| view.into_any_element())
+            // `Some(empty)` once it has a frame.
+            let frame = service.read(cx).surface(surface).and_then(|s| {
+                s.surface.as_ref().map(|f| match f {
+                    HuiSurface::Widget { body } => body.is_empty(),
+                    // Not a widget's frame: the inline view draws nothing of it.
+                    _ => true,
+                })
+            });
+            if frame.is_some() && !shown {
+                widgets.update(cx, |w, _| {
+                    if let Some(Entry::Open { shown, .. }) = w.entries.get_mut(&key) {
+                        *shown = true;
+                    }
+                });
+            }
+            match frame {
+                None => WidgetShown::Pending,
+                Some(true) => WidgetShown::Empty,
+                Some(false) => WidgetShown::Live(view.into_any_element()),
+            }
         }
     }
 }

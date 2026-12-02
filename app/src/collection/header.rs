@@ -495,7 +495,8 @@ impl CollectionView {
     /// with the header actions, where a theme's shell has its
     /// `ext.region.header_actions` (or the app's own header).
     fn ext_shell_widgets(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        use crate::ui::hui::{cached_manifests, contribution_slot, widgets::widget_view, Contribution};
+        use crate::ui::hui::widgets::{widget_view, WidgetShown};
+        use crate::ui::hui::{cached_manifests, contribution_slot, Contribution};
         use heronite_ext::manifest::WidgetTarget;
         let mut slot_key = "";
         let mut items = Vec::new();
@@ -511,7 +512,9 @@ impl CollectionView {
             .into_iter()
             .filter_map(|(_, (ext_id, w))| {
                 let surface = w.surface.as_deref()?;
-                let el = widget_view(&ext_id, &w.id, surface, WidgetTarget::Shell, game.as_deref(), cx)?;
+                let WidgetShown::Live(el) = widget_view(&ext_id, &w.id, surface, WidgetTarget::Shell, game.as_deref(), cx) else {
+                    return None;
+                };
                 Some(div().flex_none().max_w(px(360.)).max_h(theme::HEADER_H).overflow_hidden().child(el).into_any_element())
             })
             .collect()

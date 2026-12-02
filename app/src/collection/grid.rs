@@ -339,12 +339,16 @@ impl CollectionView {
         let mut out = std::collections::HashMap::with_capacity(ordered.len());
         for (full_id, (manifest, spec)) in ordered {
             // The widget's own surface, live.
-            let live = spec
-                .surface
-                .as_deref()
-                .and_then(|surf| crate::ui::hui::widgets::widget_view(&manifest.id, &spec.id, surf, target, Some(game_key), cx));
-            let el = if let Some(el) = live {
+            use crate::ui::hui::widgets::{widget_view, WidgetShown};
+            let live = match spec.surface.as_deref() {
+                Some(surf) => widget_view(&manifest.id, &spec.id, surf, target, Some(game_key), cx),
+                None => WidgetShown::Pending,
+            };
+            let el = if let WidgetShown::Live(el) = live {
                 el
+            } else if matches!(live, WidgetShown::Empty) {
+                // Nothing for this game: no room taken.
+                continue;
             } else {
                 let mut pairs = Vec::new();
                 if let Some(data) = ext_data.as_deref() {
