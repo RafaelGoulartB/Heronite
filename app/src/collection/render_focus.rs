@@ -412,6 +412,7 @@ impl CollectionView {
             measure,
             titles: self.facts.titles,
             hidden: self.ui.detail_rows_hidden.clone(),
+            overview_open: self.facts.overview_open,
         }
     }
 
@@ -462,6 +463,16 @@ impl CollectionView {
                 })
                 .ok();
             }),
+            on_overview: {
+                let weak = cx.entity().downgrade();
+                Rc::new(move |open, _, cx| {
+                    weak.update(cx, |this, cx| {
+                        this.facts.overview_open = open;
+                        cx.notify();
+                    })
+                    .ok();
+                })
+            },
             on_related: Rc::new(move |related, _, cx| {
                 w4.update(cx, |this, cx| {
                     this.facts.related = related;

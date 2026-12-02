@@ -37,11 +37,12 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::appearance::Section;
 
-use self::description::render_html;
+use self::description::{estimated_html_height, estimated_text_height, render_html, LINE_H};
 use self::panels::{details_panel, hltb_missing_panel, hltb_panel, related_panel};
 use super::vm::{DetailRow, FocusVm};
 use crate::icons::Icon;
 use crate::theme;
+use crate::ui::controls::{button_sm, ButtonKind};
 use heronite_i18n::tr;
 
 pub(super) type CoverFor = Rc<dyn Fn(&str) -> Option<ImageSource>>;
@@ -58,6 +59,8 @@ pub(super) struct DetailsUi {
     pub titles: TitleState,
     /// Keys of the rows the user turned off (`UiState::detail_rows_hidden`).
     pub hidden: BTreeSet<String>,
+    /// The overview shows all of a long text ("Show more" was clicked).
+    pub overview_open: bool,
 }
 
 /// Widths of the focus panel's columns, in logical px.
@@ -157,6 +160,8 @@ pub(super) struct FocusActions {
     pub on_open_folder: Rc<dyn Fn(SharedString, &mut Window, &mut App)>,
     /// Shows every value of a chip row of Details (by its label).
     pub on_expand_detail: Rc<dyn Fn(SharedString, &mut Window, &mut App)>,
+    /// "Show more" (`true`) and "Show less" of a long overview.
+    pub on_overview: OnOverview,
     /// Picks the group of "Related games".
     pub on_related: Rc<dyn Fn(RelatedUi, &mut Window, &mut App)>,
     /// The items of "How Long To Beat"'s menu.
@@ -352,7 +357,7 @@ pub(super) fn focus_panel(props: FocusProps, actions: FocusActions) -> AnyElemen
     );
     let sections = Sections {
         screenshots,
-        overview: overview(&vm, &html_images, main_column_width(panel_w)),
+        overview: overview(&vm, &html_images, main_column_width(panel_w), details_ui.overview_open, &actions.on_overview),
         timeline,
         related: (!vm.related.is_empty())
             .then(|| related_panel(&vm.related, related_ui, &cover_for, actions.on_select, actions.on_related)),
@@ -473,7 +478,7 @@ pub(super) fn stacked_details(props: StackedProps, actions: FocusActions) -> Div
         &lay,
         Sections {
             screenshots,
-            overview: overview(&vm, &html_images, width),
+            overview: overview(&vm, &html_images, width, details_ui.overview_open, &actions.on_overview),
             timeline,
             related: (!vm.related.is_empty())
                 .then(|| related_panel(&vm.related, related_ui, &cover_for, actions.on_select, actions.on_related)),
@@ -521,8 +526,11 @@ pub(super) fn theme_parts(
 ) -> ThemeParts {
     let look = theme::appearance().sections;
     let vm = p.vm;
-    let overview = (wanted("game.overview") && look.shown(Section::Overview))
-        .then(|| with_bare_panels(bare("game.overview"), || self::overview(vm, &p.html_images, p.overview_w).into_any_element()));
+    let overview = (wanted("game.overview") && look.shown(Section::Overview)).then(|| {
+        with_bare_panels(bare("game.overview"), || {
+            self::overview(vm, &p.html_images, p.overview_w, p.details_ui.overview_open, &actions.on_overview).into_any_element()
+        })
+    });
     let details = (wanted("game.details") && look.shown(Section::Details)).then(|| {
         with_bare_panels(bare("game.details"), || {
             let rows = shown_rows(&vm.details, &p.details_ui.hidden);
@@ -599,17 +607,43 @@ struct Sections {
     hltb: Option<Div>,
 }
 
-/// `column_w`: width the description images are sized for.
-fn overview(vm: &FocusVm, html_images: &CoverFor, column_w: f32) -> Div {
-    div().flex().flex_col().child(h3(tr!("Overview"))).child(match &vm.overview_html {
-        Some(blocks) => render_html(blocks, &**html_images, column_w).into_any_element(),
+type OnOverview = Rc<dyn Fn(bool, &mut Window, &mut App)>;
+
+/// Lines a long overview shows until "Show more" (an IGDB summary fits).
+const OVERVIEW_LINES: f32 = 8.;
+
+/// `column_w`: width the description images are sized for. A text much
+/// longer than [`OVERVIEW_LINES`] (a store page's whole "About this game")
+/// is cut there unless `open`, with "Show more" / "Show less" under it.
+fn overview(vm: &FocusVm, html_images: &CoverFor, column_w: f32, open: bool, on_toggle: &OnOverview) -> Div {
+    let text = vm.overview.clone().unwrap_or_else(|| tr!("No description available").into());
+    let height = match &vm.overview_html {
+        Some(blocks) => estimated_html_height(blocks, column_w),
+        None => estimated_text_height(&text, column_w),
+    };
+    let max_h = OVERVIEW_LINES * LINE_H;
+    // A text only a little longer shows whole: "Show more" would add a line or two.
+    let long = height > max_h * 1.25;
+    let cut = long && !open;
+    let body = match &vm.overview_html {
+        Some(blocks) => render_html(blocks, &**html_images, column_w, cut.then_some(max_h)).into_any_element(),
         None => div()
             .text_size(px(15.2))
-            .line_height(px(15.2 * 1.65))
+            .line_height(px(LINE_H))
             .text_color(theme::ink_a(0.92))
-            .child(vm.overview.clone().unwrap_or_else(|| tr!("No description available").into()))
+            .when(cut, |d| d.line_clamp(OVERVIEW_LINES as usize).text_ellipsis())
+            .child(text)
             .into_any_element(),
-    })
+    };
+    let toggle = long.then(|| {
+        let on = on_toggle.clone();
+        let label = if open { tr!("Show less") } else { tr!("Show more") };
+        div()
+            .flex()
+            .mt(px(6.))
+            .child(button_sm("overview-more", ButtonKind::Ghost, label).on_click(move |_, window, cx| on(!open, window, cx)))
+    });
+    div().flex().flex_col().child(h3(tr!("Overview"))).child(body).children(toggle)
 }
 
 /// Two columns (screenshots, store media, overview, timeline, related |
