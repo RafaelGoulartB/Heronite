@@ -188,8 +188,10 @@ pub fn prelude(
     owner: Owner,
     req: &Request,
 ) -> Result<Option<Vec<String>>, String> {
-    // Inside the Flatpak bubblewrap cannot run: the setting is ignored.
-    if !settings.sandbox.enabled || heronite_platform::flatpak::active() {
+    // Inside the Flatpak bubblewrap cannot run, and Windows has no sandbox
+    // (settings brought from Linux): the setting is ignored.
+    let here = !heronite_platform::flatpak::active() && heronite_platform::supported(heronite_platform::Feature::Sandbox);
+    if !settings.sandbox.enabled || !here {
         return Ok(None);
     }
     if let Some(why) = unavailable(probe) {

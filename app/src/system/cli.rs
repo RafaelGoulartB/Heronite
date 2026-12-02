@@ -417,6 +417,19 @@ fn gui_false(v: &str) -> bool {
     matches!(v, "false" | "0" | "no")
 }
 
+/// A full path on this computer: `/…`, or on Windows one on a drive
+/// (`C:\…`); never a network share (`\\server\share`), which a link from a
+/// web page could name.
+fn local_full_path(p: &str) -> bool {
+    use std::path::{Component, Path, Prefix};
+    let path = Path::new(p);
+    match path.components().next() {
+        Some(Component::Prefix(d)) => path.is_absolute() && matches!(d.kind(), Prefix::Disk(_)),
+        // `//server/share` names a share on Windows too.
+        _ => p.starts_with('/') && !(cfg!(windows) && p[1..].starts_with(['/', '\\'])),
+    }
+}
+
 /// Parses `heronite://...` (or `heronite-rs://...`); `None` for other
 /// strings, other schemes and unknown hosts.
 pub fn parse_url(url: &str) -> Option<UrlAction> {
@@ -459,7 +472,7 @@ pub fn parse_url(url: &str) -> Option<UrlAction> {
                 app_name = param("appName");
                 runner = param("runner");
                 req.args = params.iter().filter(|(k, _)| k == "arg").map(|(_, v)| v.clone()).collect();
-                req.alt_exe = param("altExe").filter(|p| p.starts_with('/'));
+                req.alt_exe = param("altExe").filter(|p| local_full_path(p));
             }
             req.app_name = app_name.filter(|a| !a.is_empty())?;
             req.runner = runner.filter(|r| is_runner(r));
@@ -747,6 +760,12 @@ mod tests {
         assert!(!l("heronite://launch?appName=a&gui=true").gui_false);
         // relative altExe is refused
         assert!(l("heronite://launch?appName=a&altExe=x.exe").alt_exe.is_none());
+        // a Windows drive's path is kept there, a network share never
+        let drive = l("heronite://launch?appName=a&altExe=C%3A%5CGames%5Cx.exe").alt_exe;
+        assert_eq!(drive.as_deref(), cfg!(windows).then_some(r"C:\Games\x.exe"));
+        assert!(l("heronite://launch?appName=a&altExe=%5C%5Cserver%5Cshare%5Cx.exe").alt_exe.is_none());
+        let slashes = l("heronite://launch?appName=a&altExe=%2F%2Fserver%2Fshare%2Fx.exe").alt_exe;
+        assert_eq!(slashes.is_some(), !cfg!(windows), "a share on Windows, a path on Linux");
         // fragment is ignored
         assert_eq!(l("heronite://launch?appName=a#frag").app_name, "a");
     }

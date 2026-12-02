@@ -96,7 +96,7 @@ pub(super) struct State {
 }
 
 fn home() -> String {
-    std::env::var("HOME").unwrap_or_else(|_| "/".into())
+    crate::env::home().unwrap_or_else(|| "/".into())
 }
 
 impl State {

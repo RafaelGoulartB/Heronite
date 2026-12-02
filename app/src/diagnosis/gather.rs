@@ -28,9 +28,12 @@ pub fn reads(game: &CollectionGame) -> bool {
 
 /// Diagnoses the last launch of `game` (`log`: another log file to read,
 /// for the debug hooks). `None`: a game this cannot help with ([`reads`]),
-/// or one with no log that says how it runs and no Wine or Proton set.
+/// or one with no log that says how it runs and no Wine or Proton set. Its
+/// causes and fixes are Linux's (Proton, DXVK, winetricks, the distribution):
+/// none where there is no Wine (Windows, whose failed launches get the plain
+/// message).
 pub fn gather(paths: &DataPaths, game: &CollectionGame, ended: Option<Ended>, log: Option<&Path>) -> Option<Report> {
-    if !reads(game) {
+    if !reads(game) || !heronite_platform::supported(heronite_platform::Feature::Wine) {
         return None;
     }
     let path =

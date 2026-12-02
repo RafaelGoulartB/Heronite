@@ -195,12 +195,14 @@ impl CollectionView {
     }
 
     /// A launch/install failed: a missing Steam client gets Heronite's
-    /// "Steam not found" message, everything else a toast.
+    /// "Steam not found" message, a missing Wine "Proton is needed" (where
+    /// Wine is: never on Windows, which has no Wine Manager), everything
+    /// else a toast.
     pub(super) fn report_launch_error(&mut self, error: String, cx: &mut Context<Self>) {
         if is_steam_missing(&error) {
             self.extras.steam_missing = true;
             cx.notify();
-        } else if heronite_launch::wine::is_no_wine_error(&error) {
+        } else if heronite_platform::supported(heronite_platform::Feature::Wine) && heronite_launch::wine::is_no_wine_error(&error) {
             self.extras.wine_missing = true;
             cx.notify();
         } else {

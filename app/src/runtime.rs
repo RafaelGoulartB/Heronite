@@ -225,7 +225,8 @@ impl GameRuntime {
                 match &plan {
                     // No default Wine yet: pick one found on this PC and try again.
                     LaunchPlan::Unavailable(reason)
-                        if heronite_launch::wine::is_no_wine_error(reason)
+                        if heronite_platform::supported(heronite_platform::Feature::Wine)
+                            && heronite_launch::wine::is_no_wine_error(reason)
                             && heronite_wine::default::ensure_default(&self.paths).is_some() =>
                     {
                         build_plan(&PlanContext::load(&self.paths), probe, &game.game, game.meta.as_deref(), &opts)
@@ -283,7 +284,7 @@ impl GameRuntime {
                 });
                 Ok(())
             }
-            ActionRun::Spawn(c) => spawn_detached(&c),
+            ActionRun::Spawn(c) => start_action(&c),
             ActionRun::Play(plan) => self.start(game, *plan).map(|_| ()),
         }
     }
@@ -584,6 +585,37 @@ fn spawn_tools_update(paths: DataPaths) {
 
 /// Starts `c` without waiting for it; a thread reaps it when it exits.
 pub(crate) fn spawn_detached(c: &heronite_launch::Command) -> Result<(), String> {
+    start_detached(c).map_err(|e| tr!("Could not start {program}: {error}", program = c.program, error = e))
+}
+
+/// Windows' "The requested operation requires elevation": the program's
+/// manifest asks for administrator rights, which starting it as a process
+/// does not ask the user for (a double click does).
+const ELEVATION_REQUIRED: i32 = 740;
+
+/// Starts one of a game's actions ([`spawn_detached`]). A program that asks
+/// for administrator rights (a settings tool) gets Windows' prompt, as a
+/// double click gives it; the prompt waits for the user, so on a thread of
+/// its own. Started that way it gets the arguments and folder, not the
+/// game's variables (the shell passes none). Never on Linux, where no
+/// program asks that way.
+fn start_action(c: &heronite_launch::Command) -> Result<(), String> {
+    match start_detached(c) {
+        Err(e) if e.raw_os_error() == Some(ELEVATION_REQUIRED) => {
+            let c = c.clone();
+            std::thread::spawn(move || {
+                let dir = c.cwd.as_deref().map(std::path::Path::new);
+                if let Err(e) = heronite_platform::shell::run_elevated(std::path::Path::new(&c.program), &c.args, dir) {
+                    log::warn!("{}: {e}", c.program);
+                }
+            });
+            Ok(())
+        }
+        started => started.map_err(|e| tr!("Could not start {program}: {error}", program = c.program, error = e)),
+    }
+}
+
+fn start_detached(c: &heronite_launch::Command) -> std::io::Result<()> {
     let mut cmd = std::process::Command::new(&c.program);
     heronite_launch::wine::drop_host_certs(c, &mut cmd);
     cmd.args(&c.args)
@@ -594,7 +626,7 @@ pub(crate) fn spawn_detached(c: &heronite_launch::Command) -> Result<(), String>
     if let Some(dir) = &c.cwd {
         cmd.current_dir(dir);
     }
-    let mut child = cmd.spawn().map_err(|e| tr!("Could not start {program}: {error}", program = c.program, error = e))?;
+    let mut child = cmd.spawn()?;
     std::thread::spawn(move || {
         let _ = child.wait();
     });

@@ -185,7 +185,7 @@ impl<K: ClientKind> ClientPage<K> {
 }
 
 fn home() -> String {
-    std::env::var("HOME").unwrap_or_default()
+    crate::env::home().unwrap_or_default()
 }
 
 impl<K: ClientKind> PadTarget for ClientPage<K> {

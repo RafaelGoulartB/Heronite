@@ -166,7 +166,11 @@ impl SettingsPage {
         let folders = card([
             row(
                 tr!("Data folder"),
-                Some(tr!("Library, settings, logins, Wine tools and logs.")),
+                Some(if heronite_platform::supported(heronite_platform::Feature::Wine) {
+                    tr!("Library, settings, logins, Wine tools and logs.")
+                } else {
+                    tr!("Library, settings, logins and logs.")
+                }),
                 action_button(
                     "adv-open-config",
                     ButtonKind::Glass,
@@ -267,7 +271,7 @@ impl SettingsPage {
                 if copied { tr!("Copied to clipboard!") } else { tr!("Copy to clipboard") },
                 true,
                 cx.listener(|this, _, _, cx| {
-                    let text = settings_json(&this.ctx.data_paths, &std::env::var("HOME").unwrap_or_default());
+                    let text = settings_json(&this.ctx.data_paths, &crate::env::home().unwrap_or_default());
                     cx.write_to_clipboard(ClipboardItem::new_string(text));
                     this.advanced.copied = true;
                     cx.notify();
@@ -450,9 +454,13 @@ pub(super) fn console_rows(p: &SettingsPage) -> Vec<crate::console::list::Row> {
     let has_cache = a.size.is_some_and(|r| r.files > 0);
     let mut rows = vec![
         Row::header(tr!("Folders")),
-        Row::action("open-config", tr!("Open the data folder"))
-            .icon(Icon::FolderOpen)
-            .desc(tr!("Library, settings, logins, Wine tools and logs")),
+        Row::action("open-config", tr!("Open the data folder")).icon(Icon::FolderOpen).desc(
+            if heronite_platform::supported(heronite_platform::Feature::Wine) {
+                tr!("Library, settings, logins, Wine tools and logs")
+            } else {
+                tr!("Library, settings, logins and logs")
+            },
+        ),
         Row::action("open-logs", tr!("Open the logs folder")).icon(Icon::FolderOpen).enabled(logs_dir(&p.ctx.data_paths).is_some()),
         Row::action("open-app", tr!("Open the settings folder")).icon(Icon::FolderOpen),
         Row::header(tr!("Cache")),
@@ -507,7 +515,7 @@ pub(super) fn console_apply(p: &mut SettingsPage, outcome: crate::console::list:
         "cache-no" => p.advanced.confirm = false,
         "cache-yes" => p.clear_cache(cx),
         "copy" => {
-            let text = settings_json(&p.ctx.data_paths, &std::env::var("HOME").unwrap_or_default());
+            let text = settings_json(&p.ctx.data_paths, &crate::env::home().unwrap_or_default());
             cx.write_to_clipboard(ClipboardItem::new_string(text));
             p.advanced.copied = true;
         }

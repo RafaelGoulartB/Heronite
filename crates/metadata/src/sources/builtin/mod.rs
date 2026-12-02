@@ -318,7 +318,12 @@ fn descriptors() -> Vec<SourceDescriptor> {
             }],
             ..source(STEAM_TAGS, n_!("Steam tags"), Extras, &[STEAM_TAGS_FIELD])
         },
-        SourceDescriptor { finds_by: vec![SteamId, ExactTitle], ..source(PROTONDB, "ProtonDB", Extras, &[LINUX_RATING]) },
+        // How well a game runs on Linux (through Proton): nothing to say elsewhere.
+        SourceDescriptor {
+            finds_by: vec![SteamId, ExactTitle],
+            only_on: strings(&["linux"]),
+            ..source(PROTONDB, "ProtonDB", Extras, &[LINUX_RATING])
+        },
     ]
 }
 

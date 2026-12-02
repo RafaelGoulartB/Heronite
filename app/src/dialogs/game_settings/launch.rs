@@ -63,12 +63,13 @@ impl LaunchState {
         }
         let exe = Self::text(&self.executable, cx);
         let file = Path::new(&exe).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(exe);
+        // On Windows a game still saved as Linux (brought from Linux) does not
+        // start until Play is saved again (`editable_run_as`): say so.
+        let effective = if !linux_options() && self.initial_run_as == "linux" { Platform::Linux } else { self.effective };
         let how = if !self.exists {
-            tr!("File not found")
-        } else if self.effective == Platform::Linux {
-            tr!("Runs natively on Linux")
+            tr!("File not found").to_string()
         } else {
-            tr!("Runs through Wine/Proton")
+            runs_here(effective).unwrap_or_else(|| tr!("Windows program").into())
         };
         format!("{file} \u{b7} {how}")
     }
@@ -99,6 +100,32 @@ pub(super) fn detect(path: &str) -> (bool, ExecutableKind) {
     (!path.is_empty() && Path::new(path).exists(), detect_executable_kind(path, &SystemProbe))
 }
 
+/// Whether Play's editor offers what only Linux runs: a command in the
+/// game's folder and "Run as" (Linux native or Wine). Windows runs Windows
+/// programs alone, as they are.
+pub(super) fn linux_options() -> bool {
+    !cfg!(windows)
+}
+
+/// The "Run as" the editor starts from. Windows has no "Run as": a game set
+/// to run as Linux (brought from Linux) goes back to what its file is, which
+/// leaves the editor ready to save it.
+fn editable_run_as(stored: &str) -> String {
+    if !linux_options() && stored == "linux" { "auto" } else { stored }.to_string()
+}
+
+/// How a program made for `platform` runs here, for the user; `None` when
+/// there is nothing to add to "Windows program" (it runs as it is: Windows).
+pub(super) fn runs_here(platform: Platform) -> Option<String> {
+    use heronite_launch::host::{run_mode, unavailable_reason, RunMode};
+    match (platform, run_mode(platform.into())) {
+        (Platform::Linux, RunMode::Native) => Some(tr!("Runs natively on Linux").into()),
+        (_, RunMode::Wine) => Some(tr!("Runs through Wine/Proton").into()),
+        (_, RunMode::Native) => None,
+        (_, RunMode::Unavailable) => Some(unavailable_reason(platform.into())),
+    }
+}
+
 impl GameSettingsDialog {
     pub(super) fn build_launch(game: &Game, window: &mut Window, cx: &mut Context<Self>) -> Option<LaunchState> {
         // A game started by a command is edited in "Edit game" (folder and
@@ -117,7 +144,8 @@ impl GameSettingsDialog {
             );
         show_launch.then(|| {
             let exe = game.game.install.executable.clone().unwrap_or_default();
-            let run_as = game.meta.as_deref().and_then(|m| m.run_as.clone()).unwrap_or_else(|| "auto".into());
+            let stored = game.meta.as_deref().and_then(|m| m.run_as.clone()).unwrap_or_else(|| "auto".into());
+            let run_as = editable_run_as(&stored);
             let input = new_input(window, cx, &exe, "");
             cx.subscribe_in(&input, window, |this, input, ev: &InputEvent, _, cx| {
                 if matches!(ev, InputEvent::Change) {
@@ -152,7 +180,9 @@ impl GameSettingsDialog {
                 })
                 .detach();
             }
-            let by_command = !command.is_empty();
+            // A command (brought from Linux) does not run on Windows: Play
+            // is edited as an executable there, and saving one drops it.
+            let by_command = !command.is_empty() && linux_options();
             let mut state = LaunchState {
                 by_command,
                 folder: folder_in,
@@ -164,7 +194,7 @@ impl GameSettingsDialog {
                 run_as: run_as.clone(),
                 run_as_open: crate::env::flag("HERONITE_DEBUG_SELECT_OPEN"),
                 initial_exe: exe.clone(),
-                initial_run_as: run_as,
+                initial_run_as: stored,
                 exists: false,
                 detected: ExecutableKind::Unknown,
                 effective: Platform::Windows,
@@ -307,7 +337,7 @@ impl GameSettingsDialog {
         let Some(l) = self.launch.as_mut().filter(|l| l.open) else { return };
         l.open = false;
         l.run_as_open = false;
-        l.run_as = l.initial_run_as.clone();
+        l.run_as = editable_run_as(&l.initial_run_as);
         l.by_command = l.initial_by_command;
         let exe = l.initial_exe.clone();
         for (input, value) in [(&l.executable, &l.initial_exe), (&l.folder, &l.initial_folder), (&l.command, &l.initial_command)] {
@@ -338,7 +368,8 @@ impl GameSettingsDialog {
                 },
             ),
         );
-        let mut col = div().flex().flex_col().gap(px(14.)).pt(px(2.)).pb(px(14.)).child(start);
+        // Windows starts a game by its executable alone.
+        let mut col = div().flex().flex_col().gap(px(14.)).pt(px(2.)).pb(px(14.)).when(linux_options(), |d| d.child(start));
         if by_command {
             let problem = l.command_problem(cx);
             col = col
@@ -371,7 +402,7 @@ impl GameSettingsDialog {
                 ExecutableKind::Windows => tr!("Windows program"),
                 ExecutableKind::Unknown => tr!("Unknown file type"),
             };
-            let effective = if l.effective == Platform::Linux { tr!("Runs natively on Linux") } else { tr!("Runs through Wine/Proton") };
+            let effective = runs_here(l.effective);
             let run_as =
                 [("auto", tr!("Automatic (from the file)")), ("linux", tr!("Linux native")), ("windows", tr!("Windows (Wine/Proton)"))];
             let current_label = run_as.iter().find(|(v, _)| *v == l.run_as).map(|(_, t)| *t).unwrap_or_default();
@@ -408,7 +439,10 @@ impl GameSettingsDialog {
                 .gap(px(4.))
                 .text_size(px(12.))
                 .text_color(theme::text_dim())
-                .child(format!("{detected} \u{b7} {effective}"))
+                .child(match effective {
+                    Some(effective) => format!("{detected} \u{b7} {effective}"),
+                    None => detected.to_string(),
+                })
                 .when(!l.exists, |d| d.child(div().text_color(theme::danger_text()).child(tr!(" (file not found)"))));
             col = col
                 .child(labeled(
@@ -423,7 +457,8 @@ impl GameSettingsDialog {
                         ),
                     ),
                 ))
-                .child(div().flex().flex_col().gap(px(6.)).child(select).child(found));
+                // "Run as" picks Linux or Wine: only where both run (not Windows).
+                .child(div().flex().flex_col().gap(px(6.)).when(linux_options(), |d| d.child(select)).child(found));
         }
         col.child(
             div()

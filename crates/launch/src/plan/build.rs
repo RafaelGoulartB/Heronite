@@ -8,7 +8,7 @@ use super::{Command, LaunchOptions, LaunchPlan, PlanContext, PrepSpec, ProcessPl
 use crate::args::{split_args, split_args_for};
 use crate::emulators::{node_basename, node_dirname};
 use crate::env::{build_wrappers_in, setup_env_vars, setup_wrapper_env_vars};
-use crate::host::{run_mode, unavailable_reason, RunMode};
+use crate::host::{run_mode, unavailable_reason, Os, RunMode};
 use crate::native::{effective_platform, is_executable_game, Platform};
 use crate::probe::Probe;
 use crate::settings::{load_game_settings, GameSettings};
@@ -147,7 +147,7 @@ fn build_sideload(
     if let Some(m) = meta.filter(|m| m.launch_kind == "steam-uri") {
         if let Some(app_id) = m.steam_app_id.as_deref().filter(|s| !s.is_empty()) {
             if steam::find_steam_binary(probe).is_none() {
-                return LaunchPlan::Unavailable(tr!("Steam client was not found on PATH").into());
+                return LaunchPlan::Unavailable(steam::not_found_message());
             }
             let uri = steam::steam_uri("rungameid", app_id);
             return LaunchPlan::SteamUri { app_id: app_id.to_string(), uri, extras: Default::default() };
@@ -206,6 +206,10 @@ fn executable_plan(
     // A Linux game started by a command in its folder (targetExe still wins).
     if settings.target_exe.is_empty() {
         if let Some((command, folder)) = heronite_data::sideload::command_of(game) {
+            // The command is a line for a Linux shell (`sh -c`): not on Windows.
+            if run_mode(Os::Linux) != RunMode::Native {
+                return LaunchPlan::Unavailable(unavailable_reason(Os::Linux));
+            }
             let mut extra = split_args(&settings.launcher_args);
             extra.extend(opts.extra_args.iter().cloned());
             return command_plan(ctx, probe, game, settings, command, folder, extra);
@@ -252,14 +256,26 @@ pub(crate) fn windows_plan(
     if !probe.exists(executable) {
         return LaunchPlan::Unavailable(tr!("Executable not found: {executable}", executable));
     }
-    let path = std::path::Path::new(executable);
+    // Windows does not start a shortcut as a program: what it names, with
+    // its arguments, in its folder.
+    let (program, extra, link_folder) = if crate::native::is_shortcut(executable) {
+        match crate::native::read_shortcut(executable, probe) {
+            Some(s) => (s.program, s.args.into_iter().chain(extra).collect(), s.folder),
+            None => {
+                return LaunchPlan::Unavailable(tr!("This shortcut does not start a program. Choose the program it opens instead.").into())
+            }
+        }
+    } else {
+        (executable.to_string(), extra, None)
+    };
+    let path = std::path::Path::new(&program);
     let own = heronite_data::sideload::working_dir_of(game).filter(|d| probe.exists(d)).map(str::to_owned);
-    let folder = own.or_else(|| path.parent().map(|d| d.to_string_lossy().into_owned()).filter(|d| !d.is_empty()));
+    let folder = own.or(link_folder).or_else(|| path.parent().map(|d| d.to_string_lossy().into_owned()).filter(|d| !d.is_empty()));
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let mut env = setup_wrapper_env_vars(&game.app_name, runner);
     env.extend(settings.env_options.iter().cloned());
     LaunchPlan::Native(ProcessPlan {
-        command: Command { program: executable.to_string(), args: extra, env, cwd: folder },
+        command: Command { program, args: extra, env, cwd: folder },
         stop: StopSpec { kill_patterns: vec![name].into_iter().filter(|n| !n.is_empty()).collect(), commands: vec![] },
         ..Default::default()
     })

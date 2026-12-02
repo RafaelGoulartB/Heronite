@@ -184,7 +184,7 @@ impl EventEmitter<ClientsEvent> for Clients {}
 
 /// `$HOME`, the way the clients' functions want it.
 fn home() -> String {
-    std::env::var("HOME").unwrap_or_else(|_| "/".into())
+    crate::env::home().unwrap_or_else(|| "/".into())
 }
 
 /// What one look found.

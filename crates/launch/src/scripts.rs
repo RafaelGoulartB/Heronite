@@ -38,8 +38,10 @@ pub(crate) fn game_env(game: &GameInfo, settings: &GameSettings, extra: &[(&str,
         ("RUNNER", game.runner.clone()),
         ("TITLE", game.title.clone()),
     ];
+    // Windows has no Wine prefix: its value there is a folder that does not exist.
+    let values = values.into_iter().filter(|(key, _)| !(cfg!(windows) && *key == "PREFIX"));
     let mut env = Env::new();
-    for (key, value) in values.iter().cloned().chain(extra.iter().cloned()) {
+    for (key, value) in values.chain(extra.iter().cloned()) {
         env.insert(format!("HEROIC_GAME_{key}"), value.clone());
         env.insert(format!("HERONITE_GAME_{key}"), value);
     }
@@ -101,7 +103,9 @@ mod tests {
         assert_eq!(cmd.env["HEROIC_GAME_APP_NAME"], "g1");
         assert_eq!(cmd.env["HEROIC_GAME_EXEC"], "/games/one/run.exe");
         assert_eq!(cmd.env["HEROIC_GAME_PLATFORM"], "Windows");
-        assert_eq!(cmd.env["HEROIC_GAME_PREFIX"], "/pfx");
+        // Windows has no prefix to name.
+        assert_eq!(cmd.env.get("HEROIC_GAME_PREFIX").map(String::as_str), (!cfg!(windows)).then_some("/pfx"));
+        assert_eq!(cmd.env.contains_key("HERONITE_GAME_PREFIX"), !cfg!(windows));
         assert_eq!(cmd.env["HEROIC_GAME_RUNNER"], "sideload");
         assert_eq!(cmd.env["HEROIC_GAME_SCRIPT_TYPE"], "before");
         assert_eq!(cmd.env["HERONITE_GAME_TITLE"], "Game One");

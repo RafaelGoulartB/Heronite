@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_data::game_actions::Action;
+use heronite_data::game_actions::{Action, ActionKind};
 use heronite_i18n::tr;
 
 use super::context_menu::{item, place_flyout};
@@ -142,7 +142,8 @@ fn ways_to_ask(installed: bool, busy: bool, actions: &[Action]) -> Vec<Action> {
     if !installed || busy {
         return Vec::new();
     }
-    actions.iter().filter(|a| a.plays()).cloned().collect()
+    // A command runs in a Linux shell: not offered on Windows (one brought from Linux).
+    actions.iter().filter(|a| a.plays() && !(cfg!(windows) && a.kind == ActionKind::Command)).cloned().collect()
 }
 
 /// The rows of "Choose how to start the game": the game's own Play (named
@@ -209,7 +210,8 @@ mod tests {
         ];
         let ids = |v: Vec<Action>| v.into_iter().map(|a| a.id).collect::<Vec<_>>();
         // Only the actions that start the game, in the user's order.
-        assert_eq!(ids(ways_to_ask(true, false, &list)), ["recomp", "online"]);
+        let commands = if cfg!(windows) { vec![] } else { vec!["online"] };
+        assert_eq!(ids(ways_to_ask(true, false, &list)), [vec!["recomp"], commands].concat());
         // Not installed, or running / starting: Play as usual.
         assert!(ways_to_ask(false, false, &list).is_empty());
         assert!(ways_to_ask(true, true, &list).is_empty());

@@ -19,10 +19,17 @@ impl SettingsPanel {
     /// game (Steam keeps the computer awake itself).
     pub(super) fn c_system(&self, steam: bool) -> Vec<Item> {
         let disabled = steam && !self.steam_fields_editable();
-        let mut v = vec![
-            Self::c_header(tr!("System")),
-            self.c_toggle("useGameMode", false, "GameMode", Some(tr!("System tweaks while the game runs (needs GameMode)")), disabled),
-        ];
+        let mut v = vec![Self::c_header(tr!("System"))];
+        // GameMode is one of Linux's wrappers (not on Windows).
+        if logic::wrappers() {
+            v.push(self.c_toggle(
+                "useGameMode",
+                false,
+                "GameMode",
+                Some(tr!("System tweaks while the game runs (needs GameMode)")),
+                disabled,
+            ));
+        }
         if !steam {
             v.push(self.c_toggle(
                 heronite_launch::keep_awake::KEY,

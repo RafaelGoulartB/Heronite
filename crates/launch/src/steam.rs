@@ -143,6 +143,16 @@ fn windows_roots() -> Vec<PathBuf> {
     roots
 }
 
+/// Why a game Steam starts cannot start: no Steam client. Linux looks for
+/// `steam` on the `PATH`; Windows in Steam's own folder ([`find_steam_binary`]).
+pub fn not_found_message() -> String {
+    if cfg!(windows) {
+        tr!("Steam client was not found").into()
+    } else {
+        tr!("Steam client was not found on PATH").into()
+    }
+}
+
 /// Opens `steam://install/<id>` or `steam://uninstall/<id>` in the Steam client.
 pub fn open_steam_client_uri(spawner: &dyn Spawner, probe: &dyn Probe, action: SteamAction, app_id: &str) -> Result<(), String> {
     if find_steam_binary(probe).is_none() {

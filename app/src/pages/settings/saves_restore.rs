@@ -115,7 +115,7 @@ fn label(d: &SettingsPage, kind: SourceKind) -> &'static str {
 
 /// Adds a folder to restore from (a folder already listed is left alone).
 pub(super) fn add_folder(d: &mut SettingsPage, path: String, cx: &mut Context<SettingsPage>) {
-    let home = std::env::var("HOME").unwrap_or_default();
+    let home = crate::env::home().unwrap_or_default();
     let at = normalized(&path, &home);
     if folders(d).folders.iter().any(|f| normalized(&f.path.to_string_lossy(), &home) == at) {
         return;
@@ -189,7 +189,7 @@ fn folders(d: &SettingsPage) -> Listed {
     if let Some((_, list)) = cache.as_ref().filter(|(k, _)| *k == key) {
         return list.clone();
     }
-    let home = std::env::var("HOME").unwrap_or_default();
+    let home = crate::env::home().unwrap_or_default();
     let folders: Vec<Folder> = restore_sources(l, detected, &home, None)
         .into_iter()
         .map(|s| {
