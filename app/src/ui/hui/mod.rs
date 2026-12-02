@@ -283,7 +283,7 @@ pub fn badge_tone(t: BadgeTone) -> Tone {
 
 /// A static card of `nodes` (no callbacks, no pictures): what a widget shows
 /// before its surface has a first frame, from the published data.
-pub fn render_widget_nodes(ext_name: &str, nodes: &[HuiNode]) -> AnyElement {
+pub fn render_widget_nodes(nodes: &[HuiNode]) -> AnyElement {
     let inputs = std::collections::HashMap::new();
     let tabs = std::collections::HashMap::new();
     let open_selects = std::collections::HashSet::new();
@@ -298,20 +298,7 @@ pub fn render_widget_nodes(ext_name: &str, nodes: &[HuiNode]) -> AnyElement {
         pictures: &pictures,
         videos: &videos,
     };
-    let body = render::render_nodes(nodes, heronite_ext::hui::Gap::Normal, &st);
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(8.))
-        .w_full()
-        .p(px(14.))
-        .rounded(px(theme::r_card()))
-        .bg(theme::card_fill())
-        .border_1()
-        .border_color(theme::card_border())
-        .child(host_badge(ext_name))
-        .child(body)
-        .into_any_element()
+    div().flex().flex_col().w_full().child(render::render_nodes(nodes, heronite_ext::hui::Gap::Normal, &st)).into_any_element()
 }
 
 /// Non-spoofable host chrome badge shown at the top of extension dialogs,

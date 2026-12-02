@@ -310,14 +310,16 @@ impl CollectionView {
     /// Builds the inline HUI widgets (`ext:<id>.<widget>`) of `target` for
     /// the game `game_key`: each is its `Widget` surface, opened once and
     /// started again as the focus moves (`ui::hui::widgets`), drawn
-    /// interactively; until its first frame, a card of the published data.
+    /// interactively; until its first frame, the published data (none: not
+    /// yet shown). A widget with nothing for the game is left out. The page
+    /// frames each as one of its sections ([`focus::ext_section`]).
     /// Respects `UiState.ext_slots` (hidden and order).
     pub(super) fn build_ext_widgets(
         &self,
         target: heronite_ext::manifest::WidgetTarget,
         game_key: &str,
         cx: &mut Context<Self>,
-    ) -> std::collections::HashMap<String, AnyElement> {
+    ) -> std::collections::HashMap<String, ExtWidgetPart> {
         use crate::ui::hui::{contribution_slot, Contribution};
         let mut slot_key = "";
         let mut items = Vec::new();
@@ -344,54 +346,55 @@ impl CollectionView {
                 Some(surf) => widget_view(&manifest.id, &spec.id, surf, target, Some(game_key), cx),
                 None => WidgetShown::Pending,
             };
-            let el = if let WidgetShown::Live(el) = live {
-                el
-            } else if matches!(live, WidgetShown::Empty) {
+            let body = match live {
+                WidgetShown::Live(el) => el,
                 // Nothing for this game: no room taken.
-                continue;
-            } else {
-                let mut pairs = Vec::new();
-                if let Some(data) = ext_data.as_deref() {
-                    let prefix = format!("{}.", manifest.id);
-                    for (k, v) in data.game.iter().chain(data.global.iter()) {
-                        if let Some(short) = k.strip_prefix(&prefix) {
-                            if pairs.iter().any(|p: &heronite_ext::hui::KvPair| p.label == short) {
-                                continue;
-                            }
-                            let text = match v {
-                                serde_json::Value::String(s) => s.clone(),
-                                serde_json::Value::Bool(b) => b.to_string(),
-                                serde_json::Value::Number(n) => n.to_string(),
-                                _ => continue,
-                            };
-                            pairs.push(heronite_ext::hui::KvPair {
-                                label: short.to_owned(),
-                                value: text,
-                                tone: heronite_ext::hui::Tone::Neutral,
-                            });
-                            if pairs.len() >= 4 {
-                                break;
-                            }
-                        }
-                    }
-                }
-                let title = spec.label.clone().unwrap_or_else(|| manifest.name.clone());
-                let mut nodes = vec![heronite_ext::hui::HuiNode::Text {
-                    id: format!("ext:{}:w:{}:title", manifest.id, spec.id),
-                    text: title,
-                    tone: heronite_ext::hui::Tone::Neutral,
-                    size: heronite_ext::hui::Size::Md,
-                    bold: true,
-                }];
-                if !pairs.is_empty() {
-                    nodes.push(heronite_ext::hui::HuiNode::Kv { id: format!("ext:{}:w:{}:kv", manifest.id, spec.id), items: pairs });
-                }
-                crate::ui::hui::render_widget_nodes(&manifest.name, &nodes)
+                WidgetShown::Empty => continue,
+                WidgetShown::Pending => match ext_data_rows(&manifest.id, ext_data.as_deref()) {
+                    Some(rows) => rows,
+                    None => continue,
+                },
             };
-            out.insert(full_id, el);
+            let title = spec.label.clone().unwrap_or_else(|| manifest.name.clone()).into();
+            out.insert(full_id, ExtWidgetPart { title, body });
         }
         out
     }
+}
+
+/// An extension's widget for a game page: its title and its content, which
+/// the page frames as one of its own sections ([`focus::ext_section`]).
+pub(super) struct ExtWidgetPart {
+    pub title: SharedString,
+    pub body: AnyElement,
+}
+
+/// Up to four values `ext_id` published (for the game, then global), as a
+/// widget's content until its surface draws; `None` when there are none.
+pub(super) fn ext_data_rows(ext_id: &str, data: Option<&heronite_themes::ExtThemeData>) -> Option<AnyElement> {
+    let mut pairs: Vec<heronite_ext::hui::KvPair> = Vec::new();
+    let prefix = format!("{ext_id}.");
+    for (k, v) in data.iter().flat_map(|d| d.game.iter().chain(d.global.iter())) {
+        let Some(short) = k.strip_prefix(&prefix) else { continue };
+        if pairs.iter().any(|p| p.label == short) {
+            continue;
+        }
+        let text = match v {
+            serde_json::Value::String(s) => s.clone(),
+            serde_json::Value::Bool(b) => b.to_string(),
+            serde_json::Value::Number(n) => n.to_string(),
+            _ => continue,
+        };
+        pairs.push(heronite_ext::hui::KvPair { label: short.to_owned(), value: text, tone: heronite_ext::hui::Tone::Neutral });
+        if pairs.len() >= 4 {
+            break;
+        }
+    }
+    if pairs.is_empty() {
+        return None;
+    }
+    let nodes = [heronite_ext::hui::HuiNode::Kv { id: format!("ext:{ext_id}:data"), items: pairs }];
+    Some(crate::ui::hui::render_widget_nodes(&nodes))
 }
 
 #[cfg(test)]

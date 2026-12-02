@@ -245,6 +245,13 @@ pub(super) struct RelatedUi {
     pub scroll: ScrollHandle,
 }
 
+/// An extension's widget drawn as one of the page's own sections: its title,
+/// then its content on a section surface ([`panel`], bare where a theme's
+/// box already frames it).
+pub(in crate::collection) fn ext_section(part: super::grid::ExtWidgetPart) -> AnyElement {
+    div().flex().flex_col().min_w_0().child(h3(part.title)).child(panel(true).child(part.body)).into_any_element()
+}
+
 pub(super) fn h3(text: impl Into<SharedString>) -> Div {
     div()
         .mb(px(8.8))

@@ -749,18 +749,13 @@ impl Render for HuiSurfaceView {
         let err_el = error.as_deref().map(|e| self.render_error_banner(e, cx));
         let confirm_el = self.confirm.as_ref().map(|c| self.render_confirm_banner(c, cx));
         if self.mode == Mode::Inline {
+            // The content only: the page frames it as one of its sections.
             let HuiSurface::Widget { body } = &surface else { return div().into_any_element() };
             return div()
                 .flex()
                 .flex_col()
                 .gap(px(8.))
                 .w_full()
-                .p(px(14.))
-                .rounded(px(theme::r_card()))
-                .bg(theme::card_fill())
-                .border_1()
-                .border_color(theme::card_border())
-                .child(host_badge(&self.ext_name))
                 .children(err_el)
                 .children(confirm_el)
                 .child(render_nodes(body, Gap::Normal, &st))

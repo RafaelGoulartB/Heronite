@@ -830,55 +830,16 @@ pub(super) fn card_ext_badges_overlay(game_key: &str) -> Option<AnyElement> {
     Some(div().absolute().top(px(6.)).right(px(6.)).max_w_full().flex().justify_end().child(row).into_any_element())
 }
 
-/// Renders a lightweight 0 ms fallback extension widget card when `ext:<id>.<w>`
-/// is placed in a Drawer / Focus layout without a caller-provided surface.
-fn render_cached_ext_widget(widget_id: &str, ext: Option<&ExtThemeData>) -> Option<AnyElement> {
+/// An extension's widget a layout places but that has no part built (it
+/// has no surface, or it did not draw yet): the values it published, under
+/// its label; nothing when it published none.
+fn render_cached_ext_widget(widget_id: &str, ext: Option<&ExtThemeData>) -> Option<super::grid::ExtWidgetPart> {
     let (ext_id, widget_name) = heronite_themes::layout::parse_ext_widget_id(widget_id)?;
     let manifest = crate::ui::hui::cached_manifests().into_iter().find(|m| m.id == ext_id)?;
     let spec = manifest.contributes.widgets.iter().find(|w| w.id == widget_name)?;
-    let title = spec.label.clone().unwrap_or_else(|| manifest.name.clone());
-    let mut rows: Vec<heronite_ext::hui::KvPair> = Vec::new();
-    if let Some(data) = ext {
-        let prefix = format!("{ext_id}.");
-        for (k, v) in data.game.iter().chain(data.global.iter()) {
-            if let Some(short) = k.strip_prefix(&prefix) {
-                if rows.iter().any(|r| r.label == short) {
-                    continue;
-                }
-                let text = match v {
-                    serde_json::Value::String(s) => s.clone(),
-                    serde_json::Value::Bool(b) => b.to_string(),
-                    serde_json::Value::Number(n) => n.to_string(),
-                    _ => continue,
-                };
-                rows.push(heronite_ext::hui::KvPair { label: short.to_owned(), value: text, tone: heronite_ext::hui::Tone::Neutral });
-                if rows.len() >= 4 {
-                    break;
-                }
-            }
-        }
-    }
-    let nodes = if rows.is_empty() {
-        vec![heronite_ext::hui::HuiNode::Text {
-            id: format!("ext:{ext_id}:widget:{widget_name}:title"),
-            text: title,
-            tone: heronite_ext::hui::Tone::Muted,
-            size: heronite_ext::hui::Size::Sm,
-            bold: false,
-        }]
-    } else {
-        vec![
-            heronite_ext::hui::HuiNode::Text {
-                id: format!("ext:{ext_id}:widget:{widget_name}:h"),
-                text: title,
-                tone: heronite_ext::hui::Tone::Neutral,
-                size: heronite_ext::hui::Size::Md,
-                bold: true,
-            },
-            heronite_ext::hui::HuiNode::Kv { id: format!("ext:{ext_id}:widget:{widget_name}:kv"), items: rows },
-        ]
-    };
-    Some(crate::ui::hui::render_widget_nodes(&manifest.name, &nodes))
+    let title = spec.label.clone().unwrap_or_else(|| manifest.name.clone()).into();
+    let body = super::grid::ext_data_rows(ext_id, ext)?;
+    Some(super::grid::ExtWidgetPart { title, body })
 }
 
 /// Turns `when`-free layout nodes into elements.
@@ -919,7 +880,7 @@ pub(super) struct Renderer<'a> {
     pub ext: Option<Arc<ExtThemeData>>,
     /// The extensions' widgets and regions, by layout id (`ext:<id>.<name>`,
     /// `ext.region.*`); one missing draws nothing.
-    pub ext_widgets: HashMap<String, AnyElement>,
+    pub ext_widgets: HashMap<String, super::grid::ExtWidgetPart>,
 }
 
 impl<'a> Renderer<'a> {
@@ -1052,7 +1013,9 @@ impl<'a> Renderer<'a> {
                         render_card_ext_badges(self.id_prefix.as_ref())?
                     }
                     None if is_ext_widget(id) => {
-                        self.ext_widgets.remove(id.as_str()).or_else(|| render_cached_ext_widget(id, self.ext.as_deref()))?
+                        let part = self.ext_widgets.remove(id.as_str()).or_else(|| render_cached_ext_widget(id, self.ext.as_deref()))?;
+                        // Framed as the page's own sections, bare in a box of the theme's.
+                        super::focus::with_bare_panels(has_box_chrome(style), || super::focus::ext_section(part))
                     }
                     None => return None,
                 };
