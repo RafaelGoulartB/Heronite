@@ -268,6 +268,9 @@ struct Request {
     values: Vec<Persistent<Value<'static>>>,
     /// An event answers `null`; an invoke what its one value settles to.
     event: bool,
+    /// Its own turn budget: every turn that goes on with it (a host call's
+    /// answer, a timer of its) gets this one, not the last request's.
+    budget: Duration,
 }
 
 /// One of a request's values: `None` while it is a pending promise.
@@ -482,6 +485,9 @@ impl PersistentEngine {
             return Vec::new();
         }
         due.sort_by_key(|t| (t.due, t.id));
+        // The turn has the budget of the first due timer's request.
+        let first = due.first().map_or(0, |t| t.owner);
+        self.use_budget_of(first);
         self.state.begin_turn(self.turn_budget);
         let context = self.context.clone();
         let mut results = Vec::new();
@@ -503,6 +509,14 @@ impl PersistentEngine {
         self.finish(results)
     }
 
+    /// Makes the budget of request `owner` the running one (a request no
+    /// longer pending keeps the last).
+    fn use_budget_of(&mut self, owner: u64) {
+        if let Some(budget) = self.requests.iter().find(|r| r.req_id == owner).map(|r| r.budget) {
+            self.turn_budget = budget;
+        }
+    }
+
     fn begin(&mut self, turn_budget_ms: u64) {
         self.turn_budget = Duration::from_millis(turn_budget_ms).clamp(Duration::from_millis(1), MAX_TURN_BUDGET);
         self.state.begin_turn(self.turn_budget);
@@ -518,7 +532,12 @@ impl PersistentEngine {
         let mut results = Vec::new();
         context.with(|ctx| {
             match self.call_export(&ctx, handler, args) {
-                Ok(value) => self.requests.push(Request { req_id, values: vec![Persistent::save(&ctx, value)], event: false }),
+                Ok(value) => self.requests.push(Request {
+                    req_id,
+                    values: vec![Persistent::save(&ctx, value)],
+                    event: false,
+                    budget: self.turn_budget,
+                }),
                 Err(e) => {
                     if self.state.over.get() {
                         self.state.over_ids.borrow_mut().push(req_id);
@@ -592,7 +611,7 @@ impl PersistentEngine {
                     }
                     results.push((req_id, Err(e)));
                 }
-                None => self.requests.push(Request { req_id, values, event: true }),
+                None => self.requests.push(Request { req_id, values, event: true, budget: self.turn_budget }),
             }
             self.after(&ctx, &mut results);
         });
@@ -603,6 +622,7 @@ impl PersistentEngine {
         let Some(((resolve, reject), owner)) = self.state.calls.borrow_mut().remove(&call_id) else {
             return vec![GuestToHost::Error { message: format!("no host call {call_id} is waiting") }];
         };
+        self.use_budget_of(owner);
         self.state.begin_turn(self.turn_budget);
         self.state.current.set(owner);
         let context = self.context.clone();
@@ -634,15 +654,21 @@ impl PersistentEngine {
     }
 
     /// The end of a turn's work: runs the job queue within the budget and
-    /// collects the requests that settled (all pending ones fail when the
-    /// turn went over).
+    /// collects the requests that settled. A turn that went over fails the
+    /// request it was running for, not the others pending (a slow page of a
+    /// widget does not take a background job down with it).
     fn after(&mut self, ctx: &Ctx<'_>, results: &mut Vec<(u64, Result<serde_json::Value, String>)>) {
         while !self.state.should_stop() && ctx.execute_pending_job() {}
         if self.state.should_stop() {
             let why = self.over_budget();
-            let drained: Vec<u64> = self.requests.drain(..).map(|r| r.req_id).collect();
-            self.state.over_ids.borrow_mut().extend(&drained);
-            results.extend(drained.into_iter().map(|id| (id, Err(why.clone()))));
+            let owner = self.state.current.get();
+            let failed: Vec<u64> = match self.requests.iter().position(|r| r.req_id == owner) {
+                Some(i) => vec![self.requests.remove(i).req_id],
+                // Run for no request still pending: nothing to blame.
+                None => Vec::new(),
+            };
+            self.state.over_ids.borrow_mut().extend(&failed);
+            results.extend(failed.into_iter().map(|id| (id, Err(why.clone()))));
             return;
         }
         let mut i = 0;

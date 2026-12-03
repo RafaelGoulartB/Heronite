@@ -149,6 +149,47 @@ fn an_async_loop_is_interrupted_too() {
 }
 
 #[test]
+fn a_turn_over_budget_fails_only_its_own_request() {
+    let mut engine = engine(
+        &[("main.js", "export async function job(_, ctx) { await ctx.call('x.y'); return 'done'; }\nexport async function slow(_, ctx) { await ctx.call('x.z'); for (;;) {} }")],
+        &[],
+    );
+    // A job waits on the host with a long budget...
+    let out = engine.handle(HostToGuest::Invoke { req_id: 1, handler: "job".into(), args: json!(null), turn_budget_ms: 2000 });
+    let [GuestToHost::Call { call_id: job_call, .. }] = out.as_slice() else { panic!("{out:?}") };
+    let job_call = *job_call;
+    // ...while a surface's step with a short one runs over.
+    let out = engine.handle(HostToGuest::Invoke { req_id: 2, handler: "slow".into(), args: json!(null), turn_budget_ms: 50 });
+    let [GuestToHost::Call { call_id: slow_call, .. }] = out.as_slice() else { panic!("{out:?}") };
+    let out = engine.handle(HostToGuest::CallReply { call_id: *slow_call, result: Ok(json!(null)) });
+    assert!(matches!(result_of(&out, 2), Some(Err(m)) if m.contains("turn budget (50 ms)")), "{out:?}");
+    assert_eq!(result_of(&out, 1), None, "the job is still pending: {out:?}");
+    // The job goes on, with its own budget.
+    let out = engine.handle(HostToGuest::CallReply { call_id: job_call, result: Ok(json!(null)) });
+    assert_eq!(result_of(&out, 1), Some(Ok(json!("done"))));
+}
+
+#[test]
+fn a_host_answer_runs_with_its_requests_budget() {
+    // 120 ms of work after the answer: within the job's 2 s, past the
+    // 50 ms of the request invoked last.
+    let mut engine = engine(
+        &[(
+            "main.js",
+            "export async function job(_, ctx) { await ctx.call('x.y'); const t = Date.now(); while (Date.now() - t < 120) {} return 'done'; }\nexport function quick() { return 1; }",
+        )],
+        &[],
+    );
+    let out = engine.handle(HostToGuest::Invoke { req_id: 1, handler: "job".into(), args: json!(null), turn_budget_ms: 2000 });
+    let [GuestToHost::Call { call_id, .. }] = out.as_slice() else { panic!("{out:?}") };
+    let call_id = *call_id;
+    let out = engine.handle(HostToGuest::Invoke { req_id: 2, handler: "quick".into(), args: json!(null), turn_budget_ms: 50 });
+    assert_eq!(result_of(&out, 2), Some(Ok(json!(1))));
+    let out = engine.handle(HostToGuest::CallReply { call_id, result: Ok(json!(null)) });
+    assert_eq!(result_of(&out, 1), Some(Ok(json!("done"))), "{out:?}");
+}
+
+#[test]
 fn events_reach_their_listeners() {
     let mut engine = engine(
         &[(
