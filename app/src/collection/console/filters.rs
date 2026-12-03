@@ -126,9 +126,11 @@ impl CollectionView {
         let i = nav.focus.min(items.len() - 1);
         match pad {
             Pad::B | Pad::Y | Pad::Start => return false,
-            Pad::Up | Pad::Down => {
+            // The right stick and Page Up / Down step the focus too.
+            Pad::Up | Pad::Down | Pad::ScrollUp | Pad::ScrollDown => {
                 nav.focus = layouts::step(i, items.len(), pad.dir(), false);
-                nav.reveal = true;
+                // A hover does not scroll the rows under the pointer.
+                nav.reveal = !pointer::hovering();
                 return true;
             }
             Pad::A if items[i] == Item::Search => {
@@ -277,7 +279,8 @@ impl CollectionView {
             let value = kit::choice_clickable(
                 self.pick_text(p, &f, &values),
                 on,
-                i > 0,
+                // A name picked that the games no longer have: ◀ clears it.
+                i > 0 || p.active(&f),
                 i + 1 < values.len(),
                 120.,
                 to(item, &[Pad::Left]),

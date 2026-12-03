@@ -206,7 +206,7 @@ impl Nav {
             .into_iter()
             .map(|chip| match chip {
                 Chip::Show => (tr!("Show").into(), show.clone().into()),
-                Chip::Sort => (tr!("Sort").into(), heronite_i18n::tr(SORT[f.sort.min(SORT.len() - 1)]).into()),
+                Chip::Sort => (tr!("Sort").into(), heronite_i18n::tr(SORT[f.sort]).into()),
                 Chip::Status => (tr!("Status").into(), status.get(f.status).cloned().unwrap_or_default()),
                 Chip::Category => (tr!("Category").into(), category.clone().into()),
                 Chip::More => (tr!("Filters").into(), more.join(" \u{b7} ").into()),
@@ -641,9 +641,15 @@ impl CollectionView {
     }
 
     pub(super) fn grid_hints(&self, tab: usize, _spec: &TabSpec) -> Vec<Hint> {
-        if self.console.tab_navs.get(tab).is_some_and(|n| n.grid.toolbar.is_some()) {
+        if let Some((nav, at)) = self.console.tab_navs.get(tab).and_then(|n| Some((&n.grid, n.grid.toolbar?))) {
+            let chips = Chip::all(&nav.filters);
+            // Sort, Status and Category list their values.
+            let a = match chips[at.min(chips.len() - 1)] {
+                Chip::Sort | Chip::Status | Chip::Category => tr!("Choose"),
+                _ => tr!("Change"),
+            };
             let mut h = vec![
-                crate::console::hint(Btn::A, tr!("Change")),
+                crate::console::hint(Btn::A, a),
                 crate::console::hint(Btn::X, tr!("Reset")),
                 crate::console::hint(Btn::Y, tr!("Search")),
             ];

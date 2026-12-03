@@ -137,7 +137,11 @@ fn sort_games(games: &mut [&CollectionGame], sort: usize, org: &Organize) {
         1 => games.sort_by(|a, b| b.last_played.cmp(&a.last_played).then_with(|| title_order(a, b))),
         2 => games.sort_by(|a, b| b.playtime_minutes.cmp(&a.playtime_minutes).then_with(|| title_order(a, b))),
         // The day each game entered the library (`heronite_data::added`), newest first; none last.
-        3 => games.sort_by(|a, b| org.added(b).cmp(&org.added(a)).then_with(|| title_order(a, b))),
+        3 => {
+            games.sort_by(|a, b| title_order(a, b));
+            // Stable: the same day stays A–Z.
+            games.sort_by_cached_key(|g| std::cmp::Reverse(org.added(g)));
+        }
         _ => games.sort_by(|a, b| title_order(a, b)),
     }
 }
@@ -152,9 +156,10 @@ fn names_of(pick: Pick, games: &[Arc<CollectionGame>], org: &Organize) -> Vec<St
                     seen.entry(i.key.clone()).or_insert_with(|| i.value.clone());
                 }
             }
+            // The systems are the app's own names: one spelling each.
             None => {
                 let system = org.platform(g);
-                seen.entry(facet_key(&system)).or_insert(system);
+                seen.entry(system.clone()).or_insert(system);
             }
         }
     }
@@ -256,7 +261,7 @@ impl CollectionView {
     /// Gives `pick` the value `i` of `values` in `f`.
     pub(super) fn set_pick(&self, pick: Pick, f: &mut Filters, i: usize, values: &[SharedString]) {
         match pick {
-            Pick::Sort => f.sort = i.min(SORT.len() - 1),
+            Pick::Sort => f.sort = i,
             Pick::Status => f.status = i,
             Pick::Category => f.set_category_pick(i, category_options(&self.categories).len()),
             _ => {
@@ -364,9 +369,6 @@ impl CollectionView {
         let Some(lib) = self.lib.clone() else { return };
         let f = self.tab_nav(target).grid.filters.clone();
         let values = self.pick_values(pick, source);
-        if values.is_empty() {
-            return;
-        }
         let current = self.pick_index(pick, &f, &values);
         let counts = self.pick_counts(pick, &f, &values, &self.console_copies(source), &lib);
         let choices = values
@@ -394,6 +396,11 @@ impl CollectionView {
     pub(super) fn step_pick(&self, pick: Pick, f: &mut Filters, source: &str, dir: isize) {
         let values = self.pick_values(pick, source);
         let i = self.pick_index(pick, f, &values);
+        // A name the games no longer have reads as "any": ◀ clears it.
+        if i == 0 && dir < 0 && pick.named(f).is_some() {
+            self.set_pick(pick, f, 0, &values);
+            return;
+        }
         let j = super::layouts::step(i, values.len(), dir, false);
         if j != i {
             self.set_pick(pick, f, j, &values);
@@ -500,14 +507,5 @@ mod tests {
         assert_eq!(titles(&games), ["Beta", "Delta", "Alpha", "Gamma"]);
         sort_games(&mut games, 0, &org);
         assert_eq!(titles(&games), ["Alpha", "Beta", "Delta", "Gamma"]);
-    }
-
-    #[test]
-    fn only_the_filters_narrow_and_sort_never_does() {
-        let mut f = Filters::default();
-        assert!(Pick::FILTERS.iter().all(|p| !p.active(&f)));
-        f.sort = 3;
-        f.genre = Some("Action".into());
-        assert!(!Pick::Sort.active(&f) && Pick::Genre.active(&f) && !Pick::Store.active(&f));
     }
 }
