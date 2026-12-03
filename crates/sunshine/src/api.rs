@@ -118,6 +118,16 @@ pub enum Dialect {
     Apollo,
 }
 
+impl Dialect {
+    /// The host's name, as its users know it (not translated).
+    pub fn name(self) -> &'static str {
+        match self {
+            Dialect::Sunshine => "Sunshine",
+            Dialect::Apollo => "Apollo",
+        }
+    }
+}
+
 /// How requests sign in, which is also which dialect the host speaks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Auth {
