@@ -201,3 +201,32 @@ fn a_turn_the_interrupt_cannot_stop_ends_the_process() {
     // The timer's turn has 1 s, then 2 s more.
     assert!(started.elapsed() >= Duration::from_secs(2), "{:?}", started.elapsed());
 }
+
+#[test]
+fn running_out_of_memory_fails_the_request_within_bounds() {
+    let mut host = Host::start();
+    let grow = "const a = []; for (;;) a.push('x'.repeat(10000) + a.length);";
+    let mut activate = activate(&format!(
+        "export function grow() {{ {grow} }}\nexport function wait() {{ return new Promise((resolve) => setTimeout(() => {{ {grow} resolve(); }}, 0)); }}"
+    ));
+    if let HostToGuest::Activate { memory_limit, .. } = &mut activate {
+        *memory_limit = 8 << 20;
+    }
+    host.send(&activate);
+    assert!(matches!(host.next(), GuestToHost::Ready { .. }));
+    let started = Instant::now();
+    host.send(&invoke(1, "grow", json!(null), 2000));
+    assert!(matches!(host.next(), GuestToHost::InvokeResult { req_id: 1, result: Err(e), .. } if e.contains("out of memory")));
+    assert!(matches!(host.next(), GuestToHost::Heartbeat { .. }));
+    // In a timer's turn, with nothing else waiting.
+    host.send(&invoke(2, "wait", json!(null), 2000));
+    assert!(matches!(host.next(), GuestToHost::Heartbeat { .. }));
+    match host.next() {
+        GuestToHost::InvokeResult { req_id: 2, result: Err(e), .. } => assert!(e.contains("out of memory"), "{e}"),
+        other => panic!("{other:?}"),
+    }
+    assert!(started.elapsed() < Duration::from_secs(10), "{:?}", started.elapsed());
+    host.send(&HostToGuest::Shutdown);
+    assert!(matches!(host.next(), GuestToHost::Heartbeat { .. }));
+    assert_eq!(host.exit_code(), Some(0));
+}

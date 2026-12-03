@@ -602,6 +602,9 @@ impl Inner {
             Some(proto::EXIT_POISONED) => {
                 self.fail(e, FailureKind::Time, "it left work that does not end (a promise chain that feeds itself)", Some(Limit::Time))
             }
+            Some(proto::EXIT_OUT_OF_MEMORY) => {
+                self.fail(e, FailureKind::Memory, "it ran out of memory where it could not go on", Some(Limit::Memory))
+            }
             Some(proto::EXIT_OVERRUN) => {
                 self.fail(e, FailureKind::Stuck, "a turn ran on past its budget where it could not be stopped", Some(Limit::Stuck))
             }

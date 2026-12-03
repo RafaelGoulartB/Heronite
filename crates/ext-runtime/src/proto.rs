@@ -27,6 +27,9 @@ pub const EXIT_OVERRUN: i32 = 81;
 /// The exit code of a guest whose engine was poisoned by a turn that
 /// failed no request (a timer whose request was gone).
 pub const EXIT_POISONED: i32 = 82;
+/// The exit code of a guest whose engine ran out of memory where it could
+/// not even fail a request.
+pub const EXIT_OUT_OF_MEMORY: i32 = 83;
 
 /// What the host sends.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -26,6 +26,12 @@
 //! process's to end: [`TurnClock`] tells its watcher how late the running
 //! turn is.
 //!
+//! Out of memory, a request fails rather than waits: a host call whose
+//! answer does not fit fails with an "out of memory" error (the script can
+//! catch it), and a timer that runs out of memory fails its request (the
+//! wait it was to settle is lost). An engine without the memory even to
+//! fail a host call shuts down ([`proto::EXIT_OUT_OF_MEMORY`]).
+//!
 //! The script never waits for the host: `ctx.call(op, args)` (and the
 //! `heronite:<module>` modules) send [`GuestToHost::Call`] and return a
 //! promise, settled by the turn that brings its [`HostToGuest::CallReply`].
@@ -389,6 +395,9 @@ pub struct PersistentEngine {
     /// A turn over its budget left jobs that would not run out: the engine
     /// shuts down when the turn ends.
     jobs_left: bool,
+    /// Out of memory even to fail a host call: the engine shuts down when
+    /// the turn ends.
+    no_memory: bool,
     /// What the process ends with once poisoned (`0` while it is not).
     exit_code: i32,
     context: Context,
@@ -496,6 +505,7 @@ impl PersistentEngine {
                 turn_budget: DEFAULT_TURN_BUDGET,
                 shut_down: false,
                 jobs_left: false,
+                no_memory: false,
                 exit_code: 0,
                 context,
                 rt,
@@ -532,14 +542,16 @@ impl PersistentEngine {
     }
 
     /// Shut down because a turn left jobs that would not run out (see the
-    /// module docs): the process ends as failed.
+    /// module docs), or the engine had no memory left to go on: the process
+    /// ends as failed.
     pub fn is_poisoned(&self) -> bool {
         self.exit_code != 0
     }
 
     /// What the process ends with: `0`, or once poisoned
     /// [`proto::EXIT_POISONED_COUNTED`] when the turn's request failed over
-    /// its budget (the host counted that), else [`proto::EXIT_POISONED`].
+    /// its budget (the host counted that), else [`proto::EXIT_POISONED`];
+    /// [`proto::EXIT_OUT_OF_MEMORY`] when it had no memory left to go on.
     pub fn exit_code(&self) -> i32 {
         self.exit_code
     }
@@ -605,7 +617,13 @@ impl PersistentEngine {
         context.with(|ctx| {
             if let Ok(callback) = timer.callback.restore(&ctx) {
                 if let Err(e) = callback.call::<_, ()>(()) {
-                    log::debug!("extension timer threw: {}", describe(&ctx, e));
+                    let text = describe(&ctx, e);
+                    log::debug!("extension timer threw: {text}");
+                    // What the timer was to do (settle a wait) is lost: its
+                    // request would wait for ever.
+                    if out_of_memory(&text) {
+                        self.fail_request(timer.owner, OUT_OF_MEMORY, &mut results);
+                    }
                 }
             }
             self.after(&ctx, &mut results);
@@ -745,16 +763,41 @@ impl PersistentEngine {
         let context = self.context.clone();
         let mut results = Vec::new();
         context.with(|ctx| {
-            let settled = (|| match result {
-                Ok(value) => resolve.restore(&ctx)?.call::<_, ()>((convert::from_json(&ctx, &value)?,)),
-                Err(message) => reject.restore(&ctx)?.call::<_, ()>((Exception::from_message(ctx.clone(), &message)?,)),
-            })();
+            let answer = match result {
+                Ok(value) => convert::from_json(&ctx, &value).map_err(|e| {
+                    // The answer did not fit (out of memory): the call fails
+                    // instead, so what waits on it goes on.
+                    let text = describe(&ctx, e);
+                    if out_of_memory(&text) {
+                        format!("{OUT_OF_MEMORY}: the host's answer did not fit")
+                    } else {
+                        text
+                    }
+                }),
+                Err(message) => Err(message),
+            };
+            let settled = match answer {
+                Ok(value) => resolve.restore(&ctx).and_then(|f| f.call::<_, ()>((value,))),
+                Err(message) => reject_call(&ctx, reject, &message),
+            };
             if let Err(e) = settled {
+                // Its promise cannot settle: nothing that waits on it can
+                // go on, and the engine has not even the memory to fail.
                 log::debug!("extension host call {call_id}: {}", describe(&ctx, e));
+                self.fail_request(owner, OUT_OF_MEMORY, &mut results);
+                self.no_memory = true;
             }
             self.after(&ctx, &mut results);
         });
         self.finish(results)
+    }
+
+    /// Fails request `req_id` with `why` if it is still pending.
+    fn fail_request(&mut self, req_id: u64, why: &str, results: &mut Vec<(u64, Result<serde_json::Value, String>)>) {
+        if let Some(i) = self.requests.iter().position(|r| r.req_id == req_id) {
+            self.requests.remove(i);
+            results.push((req_id, Err(why.to_owned())));
+        }
     }
 
     /// What `e` means in a turn: over its budget, or the script's error.
@@ -855,12 +898,22 @@ impl PersistentEngine {
     /// every request still pending fails, an error follows, and the engine
     /// shuts down.
     fn finish(&mut self, mut results: Vec<(u64, Result<serde_json::Value, String>)>) -> Vec<GuestToHost> {
-        let poisoned = std::mem::take(&mut self.jobs_left) && !self.shut_down;
+        let jobs_left = std::mem::take(&mut self.jobs_left);
+        let no_memory = std::mem::take(&mut self.no_memory);
+        let poisoned = (jobs_left || no_memory) && !self.shut_down;
+        let why = if no_memory {
+            "the extension ran out of memory and cannot go on; it is started again"
+        } else {
+            "the extension left work that does not end; it is started again"
+        };
         if poisoned {
             self.shut_down = true;
             let counted = !self.state.over_ids.borrow().is_empty();
-            self.exit_code = if counted { proto::EXIT_POISONED_COUNTED } else { proto::EXIT_POISONED };
-            let why = "the extension left work that does not end; it is started again";
+            self.exit_code = match (no_memory, counted) {
+                (true, _) => proto::EXIT_OUT_OF_MEMORY,
+                (false, true) => proto::EXIT_POISONED_COUNTED,
+                (false, false) => proto::EXIT_POISONED,
+            };
             results.extend(self.requests.drain(..).map(|r| (r.req_id, Err(why.to_owned()))));
         }
         self.state.end_turn();
@@ -873,10 +926,12 @@ impl PersistentEngine {
         }));
         if poisoned {
             self.state.clear();
-            out.push(GuestToHost::Error {
-                message: "a turn over its budget left jobs that do not run out (a promise chain that feeds itself): the engine stopped"
-                    .into(),
-            });
+            let message = if no_memory {
+                "the engine ran out of memory where it could not fail a request: the engine stopped"
+            } else {
+                "a turn over its budget left jobs that do not run out (a promise chain that feeds itself): the engine stopped"
+            };
+            out.push(GuestToHost::Error { message: message.into() });
         }
         if self.requests.is_empty() && self.state.calls.borrow().is_empty() {
             self.state.html.borrow_mut().reset();
@@ -884,6 +939,25 @@ impl PersistentEngine {
             self.rt.run_gc();
         }
         out
+    }
+}
+
+/// How a request fails when the engine ran out of memory for it.
+const OUT_OF_MEMORY: &str = "out of memory: the extension used all the memory it may";
+
+/// Whether `text` (a thrown value, described) is the engine out of memory:
+/// its error, or `null` when it had no memory even for that.
+fn out_of_memory(text: &str) -> bool {
+    text.contains("out of memory") || text == "null" || text.contains("Allocation failed")
+}
+
+/// Rejects a host call's promise with an error of `message`, or with
+/// `null` when there is no memory for the error.
+fn reject_call<'js>(ctx: &Ctx<'js>, reject: Persistent<Function<'static>>, message: &str) -> rquickjs::Result<()> {
+    let reject = reject.restore(ctx)?;
+    match Exception::from_message(ctx.clone(), message) {
+        Ok(error) => reject.call::<_, ()>((error,)),
+        Err(_) => reject.call::<_, ()>((Value::new_null(ctx.clone()),)),
     }
 }
 

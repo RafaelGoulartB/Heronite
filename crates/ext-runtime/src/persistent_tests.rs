@@ -697,3 +697,60 @@ fn a_lone_surrogate_leaves_the_engine_as_a_replacement_character() {
     let [GuestToHost::Call { args, .. }, ..] = out.as_slice() else { panic!("{out:?}") };
     assert_eq!(args, &json!(["\u{FFFD}"]));
 }
+
+/// A small engine (8 MB) for running out of memory.
+fn small_engine(main: &str) -> PersistentEngine {
+    PersistentEngine::activate(&package(&[("main.js", main)]), "main.js", 8 << 20, &[]).unwrap()
+}
+
+/// A script line that allocates until the engine has no memory left.
+const GROW: &str = "const a = []; for (;;) a.push('x'.repeat(10000) + a.length);";
+
+#[test]
+fn a_host_answer_that_does_not_fit_fails_the_call() {
+    // Pages kept until the next one no longer fits: the call that brings
+    // it fails, and the script can still answer.
+    let mut engine = small_engine(
+        "export async function run(_, ctx) { const all = []; try { for (;;) all.push(await ctx.call('q.page')); } catch (e) { all.length = 0; return 'caught ' + e; } }",
+    );
+    let page: Vec<_> = (0..500).map(|i| json!({ "t": format!("title {i} ").repeat(200), "k": i })).collect();
+    let started = Instant::now();
+    let mut out = engine.handle(invoke(1, "run", json!(null)));
+    for _ in 0..100 {
+        if let Some(result) = result_of(&out, 1) {
+            assert!(matches!(&result, Ok(v) if v.as_str().unwrap().contains("out of memory")), "{result:?}");
+            assert!(started.elapsed() < Duration::from_secs(10));
+            assert!(!engine.is_poisoned());
+            return;
+        }
+        let [GuestToHost::Call { call_id, .. }] = out.as_slice() else { panic!("no call and no answer: {out:?}") };
+        out = engine.handle(HostToGuest::CallReply { call_id: *call_id, result: Ok(json!(page)) });
+    }
+    panic!("request 1 never answered");
+}
+
+#[test]
+fn a_handler_out_of_memory_fails_its_request() {
+    let mut engine = small_engine(&format!("export function grow() {{ {GROW} }}\nexport async function later() {{ await null; {GROW} }}\nexport function ok() {{ return 'ok'; }}"));
+    for (id, handler) in [(1, "grow"), (2, "later")] {
+        let out = engine.handle(invoke(id, handler, json!(null)));
+        assert!(matches!(result_of(&out, id), Some(Err(m)) if out_of_memory(&m)), "{handler}: {out:?}");
+    }
+    assert_eq!(result_of(&engine.handle(invoke(3, "ok", json!(null))), 3), Some(Ok(json!("ok"))), "the engine goes on");
+}
+
+#[test]
+fn a_timer_out_of_memory_fails_its_request() {
+    // The timer was to settle the wait; it ran out of memory first.
+    let mut engine = small_engine(&format!(
+        "export function wait() {{ return new Promise((resolve) => setTimeout(() => {{ {GROW} resolve(); }}, 0)); }}\nexport function ok() {{ return 'ok'; }}"
+    ));
+    assert!(engine.handle(invoke(1, "wait", json!(null))).is_empty());
+    wait_for_timers(&engine);
+    let started = Instant::now();
+    let out = run_due_timers(&mut engine);
+    assert!(matches!(result_of(&out, 1), Some(Err(m)) if m.contains("out of memory")), "{out:?}");
+    assert!(started.elapsed() < Duration::from_secs(10));
+    assert!(engine.requests.is_empty());
+    assert_eq!(result_of(&engine.handle(invoke(2, "ok", json!(null))), 2), Some(Ok(json!("ok"))));
+}
