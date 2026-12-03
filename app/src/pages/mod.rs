@@ -215,6 +215,9 @@ pub enum PageEvent {
     /// Open the Extensions window (Settings → Extensions while they are off
     /// for the run: it lists them, to turn one off for the next start).
     OpenExtensions,
+    /// Open the Extensions window on its gallery (Settings → Extensions with
+    /// none installed).
+    BrowseExtensions,
 }
 
 /// Round close button of a [`sheet`]: goes back to the Collection.

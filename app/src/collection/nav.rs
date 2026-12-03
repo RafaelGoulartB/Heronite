@@ -1221,6 +1221,9 @@ impl CollectionView {
             PageEvent::OpenExtensions => {
                 self.open_extensions_manager(crate::dialogs::extensions_manager::ExtensionsModalTab::Installed, window, cx)
             }
+            PageEvent::BrowseExtensions => {
+                self.open_extensions_manager(crate::dialogs::extensions_manager::ExtensionsModalTab::Browse, window, cx)
+            }
             PageEvent::ScanRoms(initial) => self.open_scan_roms(initial.clone(), window, cx),
             PageEvent::ShowHidden(on) => self.set_show_hidden(*on, cx),
             PageEvent::HiddenPin(mode) => self.open_hidden_pin(*mode, cx),

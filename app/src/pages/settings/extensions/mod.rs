@@ -25,7 +25,7 @@ use crate::icons::Icon;
 use crate::pages::PageEvent;
 use crate::services::extensions::{extensions_service, ExtensionsEvent};
 use crate::theme;
-use crate::ui::controls::{button_sm, card, nav_pill, ButtonKind};
+use crate::ui::controls::{button_sm, card, icon_button_sm, nav_pill, ButtonKind};
 use crate::ui::fields::meta_text;
 
 #[derive(Default)]
@@ -102,13 +102,30 @@ pub(super) fn render(page: &mut SettingsPage, window: &mut Window, cx: &mut Cont
     }
 
     if installed.is_empty() {
+        // The way to the gallery, right here.
         return card([div()
             .flex()
-            .flex_col()
-            .gap(px(6.))
+            .items_center()
+            .gap(px(16.))
             .py(px(16.))
-            .child(div().text_size(px(14.)).text_color(theme::text_primary()).child(tr!("No extensions installed yet")))
-            .child(meta_text(tr!("Open Extensions from the ☰ menu to browse the gallery or install an extension from a file.")))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .child(div().text_size(px(14.)).text_color(theme::text_primary()).child(tr!("No extensions installed yet")))
+                    .child(meta_text(tr!("Browse the gallery, or install an extension from a file."))),
+            )
+            .child(icon_button_sm(
+                "settings-ext-browse",
+                ButtonKind::Primary,
+                Icon::Add,
+                tr!("Browse extensions"),
+                true,
+                cx.listener(|_, _, _, cx| cx.emit(PageEvent::BrowseExtensions)),
+            ))
             .into_any_element()])
         .into_any_element();
     }
