@@ -3,8 +3,10 @@
   Builds Heronite's Windows release files in dist\:
     Heronite-Portable-x86_64.zip  one Heronite\ folder: heronite.exe (the cargo build's heronite-rs.exe),
                                   helpers\heronite-epic-login.exe (the
-                                  stores' login window, out of the way of
-                                  the program the user starts),
+                                  stores' login window) and
+                                  helpers\heronite-ext-host.exe (the
+                                  extension host), out of the way of the
+                                  program the user starts,
                                   portable.txt (keeps the data in that folder)
                                   and LICENSE
     Heronite-Setup-x86_64.exe     the per-user installer (Inno Setup 6,
@@ -14,8 +16,8 @@
 
   Authenticode: when a certificate is configured (WINDOWS_SIGN_COMMAND or
   WINDOWS_SIGN_PFX, see sign.ps1), heronite-rs.exe, heronite-epic-login.exe,
-  the setup and its uninstaller are signed; otherwise they are not, and
-  SmartScreen warns.
+  heronite-ext-host.exe, the setup and its uninstaller are signed; otherwise
+  they are not, and SmartScreen warns.
 
   Needs: Rust (MSVC), Inno Setup 6.3 or later (ISCC.exe: -Iscc, the ISCC variable,
   PATH, or its usual install folders). Windows PowerShell 5.1 or pwsh.
@@ -23,7 +25,8 @@
 .PARAMETER Version
   The release version (X.Y.Z). Default: the workspace version in Cargo.toml.
 .PARAMETER NoBuild
-  Package the heronite-rs.exe and heronite-epic-login.exe already built in
+  Package the heronite-rs.exe, heronite-epic-login.exe and
+  heronite-ext-host.exe already built in
   target\<profile> (target\release by default).
 .PARAMETER CargoProfile
   The Cargo profile to build and package: release (the default, what
@@ -102,7 +105,7 @@ Write-Host "ISCC: $IsccExe"
 Push-Location $Root
 try {
     if (-not $NoBuild) {
-        & cargo build --profile $CargoProfile -p heronite -p heronite-epic-login --locked
+        & cargo build --profile $CargoProfile -p heronite -p heronite-epic-login -p heronite-ext-host --locked
         if ($LASTEXITCODE -ne 0) { Fail "cargo build failed ($LASTEXITCODE)" }
     }
     $meta = & cargo metadata --format-version 1 --no-deps --locked | ConvertFrom-Json
@@ -113,14 +116,15 @@ try {
 $BinDir = Join-Path $meta.target_directory $CargoProfile
 $Exe = Join-Path $BinDir 'heronite-rs.exe'
 $LoginExe = Join-Path $BinDir 'heronite-epic-login.exe'
-foreach ($f in @($Exe, $LoginExe)) {
+$ExtHostExe = Join-Path $BinDir 'heronite-ext-host.exe'
+foreach ($f in @($Exe, $LoginExe, $ExtHostExe)) {
     if (-not (Test-Path -LiteralPath $f)) { Fail "$f not found (build it, or drop -NoBuild)" }
 }
 
 $Signing = Test-Signing
 $SignScript = Join-Path $PSScriptRoot 'sign.ps1'
 if ($Signing) {
-    foreach ($f in @($Exe, $LoginExe)) {
+    foreach ($f in @($Exe, $LoginExe, $ExtHostExe)) {
         & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $SignScript $f
         if ($LASTEXITCODE -ne 0) { Fail "signing $(Split-Path -Leaf $f) failed" }
     }
@@ -143,10 +147,11 @@ Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $ZipPath = Join-Path $Dist $ZipName
 $entries = [ordered]@{
-    'Heronite/heronite.exe'            = $Exe
+    'Heronite/heronite.exe'                    = $Exe
     'Heronite/helpers/heronite-epic-login.exe' = $LoginExe
-    'Heronite/portable.txt'            = (Join-Path $Packaging 'portable.txt')
-    'Heronite/LICENSE'                 = (Join-Path $Root 'LICENSE')
+    'Heronite/helpers/heronite-ext-host.exe'   = $ExtHostExe
+    'Heronite/portable.txt'                    = (Join-Path $Packaging 'portable.txt')
+    'Heronite/LICENSE'                         = (Join-Path $Root 'LICENSE')
 }
 $zip = [System.IO.Compression.ZipFile]::Open($ZipPath, [System.IO.Compression.ZipArchiveMode]::Create)
 try {

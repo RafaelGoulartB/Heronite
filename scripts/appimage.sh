@@ -3,12 +3,15 @@
 # in-app updater and AppImageUpdate look for in the latest release) and
 # dist/Heronite-x86_64.AppImage.zsync. The name carries no version, so the
 # README and every release link to the same file.
-# The two binaries go in with the libraries the app links that a system may
+# The binaries go in with the libraries the app links that a system may
 # lack (BUNDLED_LIBS: not on the AppImage excludelist, so a clean system, like
 # the AppImageHub test, has none of them). The rest comes from the system:
 # glibc, libxcb and the libraries loaded at run time (Vulkan, Wayland,
 # fontconfig). The Epic login window also uses the system's WebKitGTK 4.1;
-# without it the app offers the browser login.
+# without it the app offers the browser login. The extension host
+# (heronite-ext-host, which runs general extensions) links only glibc: it
+# runs in a sandbox that shows it the system's /usr, not the AppImage's lib
+# folder.
 # The AppImage carries update information, so AppImageUpdate-based tools
 # (Gear Lever, AppImageLauncher) update it from the .zsync of the latest
 # release, downloading only the changed blocks.
@@ -33,7 +36,8 @@ NAME=Heronite-$ARCH.AppImage
 UPDATE_INFO=${UPDATE_INFO-"gh-releases-zsync|RafaelGoulartB|Heronite|latest|$NAME.zsync"}
 XKBCOMMON=${XKBCOMMON-$(scripts/xkbcommon.sh)}
 
-[[ -x $BIN/heronite-rs && -x $BIN/heronite-epic-login ]] || cargo build --release -p heronite -p heronite-epic-login
+[[ -x $BIN/heronite-rs && -x $BIN/heronite-epic-login && -x $BIN/heronite-ext-host ]] ||
+  cargo build --release -p heronite -p heronite-epic-login -p heronite-ext-host
 
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
@@ -48,6 +52,8 @@ SYSTEM_LIBS=" ld-linux-x86-64.so.2 libc.so.6 libm.so.6 libdl.so.2 libpthread.so.
 
 install -Dm755 $BIN/heronite-rs "$APPDIR/usr/bin/heronite-rs"
 install -Dm755 $BIN/heronite-epic-login "$APPDIR/usr/bin/heronite-epic-login"
+# Found next to heronite-rs by the extensions service.
+install -Dm755 $BIN/heronite-ext-host "$APPDIR/usr/bin/heronite-ext-host"
 
 # The bundled libraries are found through RUNPATH, not LD_LIBRARY_PATH, which
 # would leak into the games the app launches. Only heronite-rs uses them: the
@@ -62,6 +68,8 @@ done
 patchelf --set-rpath '$ORIGIN/../lib' "$APPDIR/usr/bin/heronite-rs"
 # Fails when the app starts linking a library that is neither bundled nor on
 # every system, which would make the AppImage quit at start on some of them.
+# The extension host may link only system libraries: its sandbox cannot see
+# the bundled ones.
 for elf in "$APPDIR/usr/bin/heronite-rs" "$APPDIR"/usr/lib/*; do
   for lib in $(readelf -d "$elf" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'); do
     [[ -f $APPDIR/usr/lib/$lib || $SYSTEM_LIBS == *" $lib "* ]] || {
@@ -69,6 +77,12 @@ for elf in "$APPDIR/usr/bin/heronite-rs" "$APPDIR"/usr/lib/*; do
       exit 1
     }
   done
+done
+for lib in $(readelf -d "$APPDIR/usr/bin/heronite-ext-host" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'); do
+  [[ $SYSTEM_LIBS == *" $lib "* ]] || {
+    echo "appimage.sh: usr/bin/heronite-ext-host links $lib, which its sandbox cannot see in the AppImage" >&2
+    exit 1
+  }
 done
 
 install -Dm644 packaging/linux/$ID.desktop "$APPDIR/usr/share/applications/$ID.desktop"

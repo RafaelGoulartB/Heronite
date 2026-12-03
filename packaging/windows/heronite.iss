@@ -85,7 +85,7 @@ ShowLanguageDialog=yes
 #ifdef Sign
 ; package.ps1 defines the "heronite" sign tool (ISCC /Sheronite=...) when a
 ; code signing certificate is configured; Setup and the uninstaller are then
-; signed like heronite-rs.exe and heronite-epic-login.exe.
+; signed like heronite-rs.exe, heronite-epic-login.exe and heronite-ext-host.exe.
 SignTool=heronite
 SignedUninstaller=yes
 #endif
@@ -128,6 +128,8 @@ Source: "{#BinDir}\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
 ; The stores' login window, in a subfolder so heronite-rs.exe is the only
 ; program at the top (the app looks for it there).
 Source: "{#BinDir}\heronite-epic-login.exe"; DestDir: "{app}\helpers"; Flags: ignoreversion
+; The extension host, which runs general extensions; also looked for there.
+Source: "{#BinDir}\heronite-ext-host.exe"; DestDir: "{app}\helpers"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "package-format"; DestDir: "{app}"; Flags: ignoreversion
 

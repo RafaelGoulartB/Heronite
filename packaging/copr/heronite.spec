@@ -55,7 +55,8 @@ Requires:       hicolor-icon-theme
 Recommends:     %{name}-epic-login%{?_isa} = %{version}-%{release}
 Recommends:     mesa-vulkan-drivers
 Recommends:     xdg-utils
-# Runs games in the sandbox; without it the sandbox says so.
+# Runs games and the extension host in the sandbox; without it the sandbox
+# says so.
 Recommends:     bubblewrap
 
 %description
@@ -79,12 +80,14 @@ so that WebKitGTK stays optional.
 
 %build
 export CARGO_HOME="$PWD/.cargo-home"
-cargo build --release --locked -p heronite -p heronite-epic-login
+cargo build --release --locked -p heronite -p heronite-epic-login -p heronite-ext-host
 
 %install
 install -Dm0755 target/release/heronite-rs %{buildroot}%{_bindir}/heronite-rs
 # Found next to heronite-rs by the Epic page.
 install -Dm0755 target/release/heronite-epic-login %{buildroot}%{_bindir}/heronite-epic-login
+# Runs the general extensions, found next to heronite-rs.
+install -Dm0755 target/release/heronite-ext-host %{buildroot}%{_bindir}/heronite-ext-host
 install -Dm0644 packaging/linux/app.heronite.Heronite.desktop \
     %{buildroot}%{_datadir}/applications/app.heronite.Heronite.desktop
 install -Dm0644 packaging/linux/app.heronite.Heronite.png \
@@ -103,6 +106,7 @@ appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/app.heronite.H
 %license LICENSE licenses/
 %doc THIRD-PARTY-NOTICES.md
 %{_bindir}/heronite-rs
+%{_bindir}/heronite-ext-host
 %{_datadir}/applications/app.heronite.Heronite.desktop
 %{_datadir}/icons/hicolor/256x256/apps/app.heronite.Heronite.png
 %{_metainfodir}/app.heronite.Heronite.metainfo.xml

@@ -17,7 +17,8 @@ NFPM=${NFPM:-nfpm}
 BIN=${BIN:-target/release}
 [[ $BIN == /* ]] || BIN="$ROOT/$BIN"
 
-[[ -x $BIN/heronite-rs && -x $BIN/heronite-epic-login ]] || cargo build --release -p heronite -p heronite-epic-login
+[[ -x $BIN/heronite-rs && -x $BIN/heronite-epic-login && -x $BIN/heronite-ext-host ]] ||
+  cargo build --release -p heronite -p heronite-epic-login -p heronite-ext-host
 
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT

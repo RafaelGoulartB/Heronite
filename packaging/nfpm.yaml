@@ -31,6 +31,10 @@ contents:
   - src: ${BIN}/heronite-epic-login
     dst: /usr/bin/heronite-epic-login
     file_info: { mode: 0755 }
+  # Runs the general extensions, found next to heronite-rs.
+  - src: ${BIN}/heronite-ext-host
+    dst: /usr/bin/heronite-ext-host
+    file_info: { mode: 0755 }
   - src: packaging/linux/app.heronite.Heronite.desktop
     dst: /usr/share/applications/app.heronite.Heronite.desktop
   - src: packaging/linux/app.heronite.Heronite.png
@@ -62,7 +66,8 @@ contents:
 # Linked: libudev, libxcb, libxkbcommon(-x11). Loaded at run time: Vulkan,
 # Wayland, fontconfig. The Epic login window links WebKitGTK 4.1; without it
 # the app offers the browser login, so it is only recommended. bubblewrap runs
-# games in the sandbox; without it the sandbox says so.
+# games and the extension host (heronite-ext-host) in the sandbox; without it
+# the sandbox says so.
 overrides:
   deb:
     depends:

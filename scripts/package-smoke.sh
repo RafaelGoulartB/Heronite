@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Installs the packages in dist/ on clean containers of the oldest and newest
 # supported systems and checks that every library resolves, the app starts
-# (`--help`) and the update marker is in place. The AppImage gets the same
+# (`--help`), the extension host starts (and ends at the end of its input)
+# and the update marker is in place. The AppImage gets the same
 # check on systems with only the libraries it may expect (glibc, libxcb), like
 # the AppImageHub test. Needs docker.
 #   usage: scripts/package-smoke.sh [deb|rpm|arch|appimage ...]   (default: all)
@@ -17,13 +18,16 @@ formats=("$@")
 # installs recommended packages (apt, dnf).
 CHECK='
 set -e
-missing=$(ldd /usr/bin/heronite-rs | grep "not found" || true)
-[ -z "$missing" ] || { echo "heronite-rs: $missing"; exit 1; }
+for bin in heronite-rs heronite-ext-host; do
+  missing=$(ldd /usr/bin/$bin | grep "not found" || true)
+  [ -z "$missing" ] || { echo "$bin: $missing"; exit 1; }
+done
 if [ "$2" = with-recommends ]; then
   missing=$(ldd /usr/bin/heronite-epic-login | grep "not found" || true)
   [ -z "$missing" ] || { echo "heronite-epic-login: $missing"; exit 1; }
 fi
 heronite-rs --help | head -1
+heronite-ext-host </dev/null
 [ "$(cat /usr/share/heronite/package-format)" = "$1" ]
 echo "ok: $1 on $(. /etc/os-release; echo "$PRETTY_NAME")"
 '
@@ -32,9 +36,12 @@ echo "ok: $1 on $(. /etc/os-release; echo "$PRETTY_NAME")"
 APPIMAGE_CHECK='
 set -e
 cd /tmp && /dist/Heronite-x86_64.AppImage --appimage-extract >/dev/null
-missing=$(ldd squashfs-root/usr/bin/heronite-rs | grep "not found" || true)
-[ -z "$missing" ] || { echo "AppImage: $missing"; exit 1; }
+for bin in heronite-rs heronite-ext-host; do
+  missing=$(ldd squashfs-root/usr/bin/$bin | grep "not found" || true)
+  [ -z "$missing" ] || { echo "AppImage $bin: $missing"; exit 1; }
+done
 squashfs-root/AppRun --help | head -1
+squashfs-root/usr/bin/heronite-ext-host </dev/null
 echo "ok: AppImage on $(. /etc/os-release; echo "$PRETTY_NAME")"
 '
 

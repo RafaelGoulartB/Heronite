@@ -9,7 +9,8 @@
 #     --dir DIR  where the fresh home lives (default /tmp/heronite-fresh)
 #
 # Without a binary it builds and runs `target/quick/heronite-rs`, with the
-# login window (`heronite-epic-login`) it finds next to it.
+# login window (`heronite-epic-login`) and the extension host
+# (`heronite-ext-host`) it finds next to it.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -30,7 +31,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ -z $BIN ]]; then
-  (cd "$ROOT" && cargo build --profile quick -p heronite -p heronite-epic-login)
+  (cd "$ROOT" && cargo build --profile quick -p heronite -p heronite-epic-login -p heronite-ext-host)
   BIN="$ROOT/target/quick/heronite-rs"
 fi
 BIN=$(realpath "$BIN")

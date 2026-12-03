@@ -114,7 +114,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Build
-        run: cargo build --release --locked -p heronite -p heronite-epic-login
+        run: cargo build --release --locked -p heronite -p heronite-epic-login -p heronite-ext-host
       - name: appimagetool and nfpm
         run: |
           sudo curl -fsSL -o /usr/local/bin/appimagetool \
@@ -208,9 +208,10 @@ jobs:
           if ($p.ExitCode -ne 0) { throw "Inno Setup installer failed ($($p.ExitCode))" }
       # Authenticode, once there is a certificate: the secrets
       # WINDOWS_SIGN_PFX_BASE64 (a base64 .pfx) and WINDOWS_SIGN_PASSWORD
-      # sign heronite-rs.exe, heronite-epic-login.exe, the setup and its
-      # uninstaller (see scripts/windows/sign.ps1, which also takes a
-      # WINDOWS_SIGN_COMMAND, for Azure Trusted Signing for example).
+      # sign heronite-rs.exe, heronite-epic-login.exe, heronite-ext-host.exe,
+      # the setup and its uninstaller (see scripts/windows/sign.ps1, which
+      # also takes a WINDOWS_SIGN_COMMAND, for Azure Trusted Signing for
+      # example).
       # Without them nothing is signed and the release notes warn about
       # SmartScreen.
       - name: Code signing certificate

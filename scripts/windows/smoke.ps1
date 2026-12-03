@@ -2,10 +2,13 @@
 .SYNOPSIS
   Checks the Windows packages that package.ps1 wrote to dist\:
   - the portable zip holds exactly Heronite/heronite.exe,
-    Heronite/helpers/heronite-epic-login.exe, Heronite/portable.txt and
+    Heronite/helpers/heronite-epic-login.exe,
+    Heronite/helpers/heronite-ext-host.exe, Heronite/portable.txt and
     Heronite/LICENSE;
   - the login window of the unpacked zip starts (--smoke: a local page)
     and keeps WebView2's files in that copy's cache folder;
+  - the extension host of the unpacked zip starts and ends with 0 at the
+    end of its input;
   - the setup installs silently into a temporary folder (files, the
     package-format marker, no portable.txt, the Start menu shortcut, the
     uninstall entry), installs again over it the way the app updates itself
@@ -97,7 +100,7 @@ try {
 } finally {
     $archive.Dispose()
 }
-$expected = @('Heronite/heronite.exe', 'Heronite/helpers/heronite-epic-login.exe', 'Heronite/portable.txt', 'Heronite/LICENSE' | Sort-Object)
+$expected = @('Heronite/heronite.exe', 'Heronite/helpers/heronite-epic-login.exe', 'Heronite/helpers/heronite-ext-host.exe', 'Heronite/portable.txt', 'Heronite/LICENSE' | Sort-Object)
 Check (($names -join '|') -eq ($expected -join '|')) "zip holds exactly $($expected -join ', ') (has: $($names -join ', '))"
 
 $work = Join-Path ([IO.Path]::GetTempPath()) ('heronite-smoke-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
@@ -124,6 +127,16 @@ if ($login.ExitCode -eq 5) {
     Check (-not (Test-Path (Join-Path $copy 'helpers\heronite-epic-login.exe.WebView2'))) 'none next to the program'
 }
 
+# The extension host of the unpacked portable copy starts (no missing DLL)
+# and ends with 0 when its input ends: an empty file.
+$empty = Join-Path $work 'empty.in'
+New-Item -ItemType File -Force $empty | Out-Null
+$extHost = Start-Process -FilePath (Join-Path $copy 'helpers\heronite-ext-host.exe') -PassThru -NoNewWindow `
+    -RedirectStandardInput $empty -RedirectStandardOutput "$work\ext-host.out" -RedirectStandardError "$work\ext-host.err"
+$null = $extHost.Handle
+if (-not $extHost.WaitForExit(30000)) { Stop-Process -Id $extHost.Id -Force; $extHost.WaitForExit() }
+Check ($extHost.ExitCode -eq 0) "extension host exits with 0 at the end of its input (got $($extHost.ExitCode))"
+
 # Saves what the app registered before the test, to put it back afterwards.
 $dir = Join-Path $work 'Heronite Test'
 $runBefore = (Get-ItemProperty -Path $RunKey -Name Heronite -ErrorAction SilentlyContinue)
@@ -140,6 +153,7 @@ try {
     Check ($code -eq 0) "silent install exits with 0 (got $code)"
     Check (Test-Path (Join-Path $dir 'heronite-rs.exe')) 'heronite-rs.exe installed'
     Check (Test-Path (Join-Path $dir 'helpers\heronite-epic-login.exe')) 'helpers\heronite-epic-login.exe (the login window) installed'
+    Check (Test-Path (Join-Path $dir 'helpers\heronite-ext-host.exe')) 'helpers\heronite-ext-host.exe (the extension host) installed'
     Check (-not (Test-Path (Join-Path $dir 'heronite-epic-login.exe'))) 'heronite-rs.exe is the only program at the top'
     Check (Test-Path (Join-Path $dir 'LICENSE')) 'LICENSE installed'
     Check (Test-Path (Join-Path $dir 'unins000.exe')) 'uninstaller installed'

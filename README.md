@@ -215,8 +215,8 @@ A single native process drawn on the GPU, with no bundled browser like Electron-
 You need stable Rust. On Linux, also `clang` and `lld`, a Vulkan driver, and GTK/WebKitGTK; on Windows, the Visual Studio Build Tools ("Desktop development with C++") and [CMake](https://cmake.org) on the `PATH` (it builds SDL, which reads the controllers in console mode). Heronite downloads legendary, gogdl, and nile itself; [Ludusavi](https://github.com/mtkennerly/ludusavi) is optional.
 
 ```bash
-# quick build (the login window is its own binary, so build it too)
-cargo build --profile quick -p heronite-epic-login && cargo run --profile quick -p heronite
+# quick build (the login window and the extension host are their own binaries, so build them too)
+cargo build --profile quick -p heronite-epic-login -p heronite-ext-host && cargo run --profile quick -p heronite
 
 # release build, installed for the current user (Linux)
 scripts/install.sh
