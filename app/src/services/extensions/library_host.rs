@@ -8,7 +8,7 @@
 //! here. Categories, ratings and smart groups are read when asked: they
 //! change without a reload of the library. Writes are `library_write.rs`.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
@@ -119,7 +119,22 @@ impl AppLibraryHost {
     }
 
     fn record(&self, g: &CollectionGame, cats: &Categories, ratings: &HashMap<String, u8>) -> GameRecord {
-        let md = g.metadata.as_ref().and_then(|m| serde_json::to_value(m.as_ref()).ok());
+        self.record_for(g, cats, ratings, None)
+    }
+
+    /// The record of `g`, leaving out the costly parts (metadata, categories,
+    /// the cover's file) when `projection` would drop them anyway: what
+    /// [`project`] keeps of it is the same.
+    fn record_for(
+        &self,
+        g: &CollectionGame,
+        cats: &Categories,
+        ratings: &HashMap<String, u8>,
+        projection: Option<&[String]>,
+    ) -> GameRecord {
+        let wants = |f: &str| projection.is_none_or(|p| p.iter().any(|x| x == f));
+        let wants_metadata = projection.is_none_or(|p| p.iter().any(|x| x == "metadata" || x.starts_with("metadata.")));
+        let md = g.metadata.as_ref().filter(|_| wants_metadata).and_then(|m| serde_json::to_value(m.as_ref()).ok());
         let metadata: BTreeMap<String, Value> = METADATA_FIELDS
             .iter()
             .filter_map(|k| md.as_ref()?.get(*k).filter(|v| !v.is_null()).map(|v| ((*k).to_owned(), v.clone())))
@@ -131,7 +146,11 @@ impl AppLibraryHost {
             title: g.title.clone(),
             steam_app_id: g.tag_steam_id().map(str::to_owned),
             status: g.status_raw.clone(),
-            categories: cats.of_game(&g.runner, &g.app_name).into_iter().map(str::to_owned).collect(),
+            categories: if wants("categories") {
+                cats.of_game(&g.runner, &g.app_name).into_iter().map(str::to_owned).collect()
+            } else {
+                Vec::new()
+            },
             platforms: g.metadata.as_ref().map(|m| m.platforms.clone()).unwrap_or_default(),
             favourite: g.favourite,
             rating: ratings.get(&g.key).map(|s| f32::from(*s)),
@@ -141,7 +160,7 @@ impl AppLibraryHost {
             last_played: g.last_played.clone(),
             notes: g.details.notes.clone(),
             install_path: g.game.install.install_path.clone().filter(|p| !p.is_empty()),
-            cover_path: local_cover(g).map(|p| p.to_string_lossy().into_owned()),
+            cover_path: wants("coverPath").then(|| local_cover(g)).flatten().map(|p| p.to_string_lossy().into_owned()),
             metadata,
         }
     }
@@ -150,7 +169,11 @@ impl AppLibraryHost {
 /// Where a game comes from, as extensions see it: the overlay's `source`
 /// (`steam`, `epic`, `ext:<store>`, ...), else its runner.
 fn store_of(g: &CollectionGame) -> String {
-    g.meta.as_ref().map(|m| m.source.clone()).filter(|s| !s.is_empty()).unwrap_or_else(|| g.runner.clone())
+    store_str(g).to_owned()
+}
+
+fn store_str(g: &CollectionGame) -> &str {
+    g.meta.as_ref().map(|m| m.source.as_str()).filter(|s| !s.is_empty()).unwrap_or(&g.runner)
 }
 
 /// The game's cover when it is a file on this computer.
@@ -161,22 +184,56 @@ fn local_cover(g: &CollectionGame) -> Option<PathBuf> {
     (path.is_absolute() && path.is_file()).then(|| path.to_path_buf())
 }
 
-/// Whether `g` passes `filter` (`installed`, `favourite`, `hidden`,
-/// `status`, `store`, `category`, `platform`, `search`, `keys`; a key not
-/// given does not filter).
-pub(super) fn matches_filter(rec: &GameRecord, filter: &Value) -> bool {
-    let Some(f) = filter.as_object() else { return true };
-    let flag = |k: &str, v: bool| f.get(k).and_then(Value::as_bool).is_none_or(|want| want == v);
-    let text = |k: &str| f.get(k).and_then(Value::as_str);
-    flag("installed", rec.installed)
-        && flag("favourite", rec.favourite)
-        && flag("hidden", rec.hidden)
-        && text("status").is_none_or(|s| rec.status.as_deref() == Some(s))
-        && text("store").is_none_or(|s| rec.store.eq_ignore_ascii_case(s))
-        && text("category").is_none_or(|c| rec.categories.iter().any(|x| x == c))
-        && text("platform").is_none_or(|p| rec.platforms.iter().any(|x| x.eq_ignore_ascii_case(p)))
-        && text("search").is_none_or(|q| rec.title.to_lowercase().contains(&q.trim().to_lowercase()))
-        && f.get("keys").and_then(Value::as_array).is_none_or(|keys| keys.iter().any(|k| k.as_str() == Some(rec.key.as_str())))
+/// A query's `filter` (`installed`, `favourite`, `hidden`, `status`,
+/// `store`, `category`, `platform`, `search`, `keys`; a key not given, or not
+/// of its type, does not filter), read once and checked against the game
+/// itself: a page then builds the records of its own games only.
+#[derive(Default)]
+struct GameFilter<'a> {
+    installed: Option<bool>,
+    favourite: Option<bool>,
+    hidden: Option<bool>,
+    status: Option<&'a str>,
+    /// Against [`store_of`], ignoring ASCII case.
+    store: Option<&'a str>,
+    category: Option<&'a str>,
+    /// Against the metadata's platforms, ignoring ASCII case.
+    platform: Option<&'a str>,
+    /// Trimmed and lowercased: found in the lowercased title.
+    search: Option<String>,
+    keys: Option<HashSet<&'a str>>,
+}
+
+impl<'a> GameFilter<'a> {
+    fn new(filter: Option<&'a Value>) -> Self {
+        let Some(f) = filter.and_then(Value::as_object) else { return Self::default() };
+        let flag = |k: &str| f.get(k).and_then(Value::as_bool);
+        let text = |k: &str| f.get(k).and_then(Value::as_str);
+        Self {
+            installed: flag("installed"),
+            favourite: flag("favourite"),
+            hidden: flag("hidden"),
+            status: text("status"),
+            store: text("store"),
+            category: text("category"),
+            platform: text("platform"),
+            search: text("search").map(|q| q.trim().to_lowercase()),
+            keys: f.get("keys").and_then(Value::as_array).map(|keys| keys.iter().filter_map(Value::as_str).collect()),
+        }
+    }
+
+    fn matches(&self, g: &CollectionGame, cats: &Categories) -> bool {
+        let flag = |want: Option<bool>, v: bool| want.is_none_or(|want| want == v);
+        flag(self.installed, g.installed)
+            && flag(self.favourite, g.favourite)
+            && flag(self.hidden, g.hidden)
+            && self.status.is_none_or(|s| g.status_raw.as_deref() == Some(s))
+            && self.store.is_none_or(|s| store_str(g).eq_ignore_ascii_case(s))
+            && self.category.is_none_or(|c| cats.contains(c, &g.runner, &g.app_name))
+            && self.platform.is_none_or(|p| g.metadata.as_ref().is_some_and(|m| m.platforms.iter().any(|x| x.eq_ignore_ascii_case(p))))
+            && self.search.as_deref().is_none_or(|q| g.title.to_lowercase().contains(q))
+            && self.keys.as_ref().is_none_or(|keys| keys.contains(g.key.as_str()))
+    }
 }
 
 /// Keeps only the fields `projection` names (the key, title, app name,
@@ -250,21 +307,20 @@ impl LibraryHost for AppLibraryHost {
             updates: None,
             today: chrono::Local::now().date_naive(),
         };
-        let filter = query.filter.clone().unwrap_or(Value::Null);
+        // Games before `offset` are only counted: a page builds the records
+        // of its own games, not of every game before it.
+        let filter = GameFilter::new(query.filter.as_ref());
         let mut out = Vec::new();
         let mut skipped = 0;
         for g in &lib.games {
-            if group.is_some_and(|grp| !grp.matches(g, &facts)) {
-                continue;
-            }
-            let mut rec = self.record(g, &cats, &ratings);
-            if !matches_filter(&rec, &filter) {
+            if !filter.matches(g, &cats) || group.is_some_and(|grp| !grp.matches(g, &facts)) {
                 continue;
             }
             if skipped < query.offset {
                 skipped += 1;
                 continue;
             }
+            let mut rec = self.record_for(g, &cats, &ratings, query.projection.as_deref());
             if let Some(projection) = &query.projection {
                 project(&mut rec, projection);
             }
@@ -456,3 +512,7 @@ fn achievements_of(paths: &DataPaths, g: &CollectionGame) -> Vec<AchievementReco
         })
         .collect()
 }
+
+#[cfg(test)]
+#[path = "library_host_tests.rs"]
+mod tests;
