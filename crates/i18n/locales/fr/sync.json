@@ -74,6 +74,7 @@
   "None in the cloud": "Aucun élément dans le cloud",
   "Not connected. Your browser opens to sign in; rclone is downloaded first if it is not installed.": "Non connecté. Votre navigateur s’ouvre pour vous connecter ; rclone est d’abord téléchargé s’il n’est pas installé.",
   "Not in the cloud yet: {list}.": "Pas encore dans le cloud : {list}.",
+  "Not synced: extensions are off for this run.": "Non synchronisé : les extensions sont désactivées pour ce lancement.",
   "Nothing goes to the cloud yet: choose below what does.": "Rien n’est encore envoyé dans le cloud : choisissez les éléments ci-dessous.",
   "Nothing goes to the cloud yet: choose what goes below.": "Rien n’est encore envoyé dans le cloud : choisissez ci-dessous les éléments à envoyer.",
   "Nothing in the cloud yet.": "Rien dans le cloud pour le moment.",

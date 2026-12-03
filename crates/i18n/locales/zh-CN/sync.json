@@ -74,6 +74,7 @@
   "None in the cloud": "云备份中没有",
   "Not connected. Your browser opens to sign in; rclone is downloaded first if it is not installed.": "未连接。浏览器会打开以供登录；若 rclone 未安装，会先下载它。",
   "Not in the cloud yet: {list}.": "尚未在云备份中：{list}。",
+  "Not synced: extensions are off for this run.": "未同步：本次运行已关闭扩展。",
   "Nothing goes to the cloud yet: choose below what does.": "目前还没有内容发送到云备份：请在下方选择要发送的内容。",
   "Nothing goes to the cloud yet: choose what goes below.": "目前还没有内容发送到云备份：请在下方选择要发送的内容。",
   "Nothing in the cloud yet.": "云备份中还没有内容。",

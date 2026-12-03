@@ -297,7 +297,10 @@ fn summary_lines(s: &LastSummary) -> Vec<String> {
 
 /// How the last library sync went.
 fn render_sync_result(p: &SyncPrefs) -> Div {
+    // The library sync waits while the extensions are off for this run (see `services::sync`).
+    let off = p.library.is_on() && crate::services::extensions::off_for_this_run().is_some();
     let (lines, error): (Vec<String>, bool) = match (&p.last_error, &p.last_summary) {
+        _ if off => (vec![tr!("Not synced: extensions are off for this run.").to_owned()], true),
         (Some(e), _) => (vec![e.clone()], true),
         (None, Some(s)) if p.last_sync_at.is_some() && p.library.is_on() => (summary_lines(s), false),
         _ => (Vec::new(), false),

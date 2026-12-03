@@ -211,6 +211,21 @@ impl LibrarySync {
         if self.running {
             return;
         }
+        // With the extensions off for this run (safe mode, a start that
+        // failed), their values with `sync = true` would read as cleared
+        // and be cleared on the other PCs too: the sync waits for a run
+        // with them on. Settings → Cloud says so while this run lasts
+        // (nothing is saved: the next run syncs as usual).
+        if crate::services::extensions::off_for_this_run().is_some() {
+            static LOGGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+            if !LOGGED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                log::info!("sync: waits for a run with the extensions on (they are off for this one)");
+            }
+            if manual {
+                cx.notify();
+            }
+            return;
+        }
         self.running = true;
         cx.notify();
         let (data, app) = (self.data_paths.clone(), self.app_paths.clone());
