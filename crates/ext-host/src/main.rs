@@ -16,10 +16,17 @@
 //!    The host's watchdog counts the lines it sent and the heartbeats that
 //!    came back: a turn whose heartbeat does not come in time is a process
 //!    stuck where nothing could interrupt it, and is killed.
-//! 3. Timers run when they are due, between lines; what they send is
-//!    written as it comes (no heartbeat: no line asked for it).
+//! 3. Timers run when they are due, one a turn, between lines (a line
+//!    that came first goes first); what they send is written as it comes
+//!    (no heartbeat: no line asked for it).
 //! 4. [`HostToGuest::Shutdown`], or the end of stdin, ends the process
 //!    with code 0.
+//! 5. An engine poisoned by jobs that do not run out sends its
+//!    [`GuestToHost::Error`] and the process ends with [`POISONED`]. A turn
+//!    still running [`HARD_STOP`] past its deadline (code the interrupt
+//!    cannot stop) ends it with [`OVERRUN`], from a watcher thread: this
+//!    holds while the host waits for nothing, which its watchdog cannot see.
+//!    The host takes either as a crash and starts the extension again.
 //!
 //! stdin is read on a thread of its own, so the engine's thread can wake
 //! for the next timer while no line comes. The engine is not `Send` and
@@ -27,10 +34,20 @@
 
 use std::io::{self, BufRead, Read, Write};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::time::Instant;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use heronite_ext_runtime::proto::{self, GuestToHost, HostToGuest, MAX_LINE};
-use heronite_ext_runtime::PersistentEngine;
+use heronite_ext_runtime::{PersistentEngine, TurnClock};
+
+/// How long a turn may run past its deadline before the process ends.
+const HARD_STOP: Duration = Duration::from_secs(2);
+/// How often the watcher looks at the running turn.
+const WATCH_EVERY: Duration = Duration::from_millis(100);
+/// The exit code of a process whose engine was poisoned.
+const POISONED: i32 = 3;
+/// The exit code of a process whose turn ran [`HARD_STOP`] past its deadline.
+const OVERRUN: i32 = 4;
 
 /// What the reader thread passes on.
 enum Incoming {
@@ -105,14 +122,16 @@ fn run(rx: &Receiver<Incoming>, out: &mut impl Write) -> i32 {
         return 0;
     }
     let Some(mut engine) = engine else { return 1 };
+    watch(engine.turn_clock());
+    let end = |engine: &PersistentEngine| if engine.is_poisoned() { POISONED } else { 0 };
     loop {
         let incoming = match engine.next_timer() {
             Some(due) => match rx.recv_timeout(due.saturating_duration_since(Instant::now())) {
                 Ok(incoming) => incoming,
                 Err(RecvTimeoutError::Timeout) => {
                     let sent = engine.run_timers();
-                    if !sent.is_empty() && !write_all(out, &sent) {
-                        return 0;
+                    if (!sent.is_empty() && !write_all(out, &sent)) || engine.is_shut_down() {
+                        return end(&engine);
                     }
                     continue;
                 }
@@ -131,9 +150,25 @@ fn run(rx: &Receiver<Incoming>, out: &mut impl Write) -> i32 {
         };
         sent.push(engine.heartbeat());
         if !write_all(out, &sent) || engine.is_shut_down() {
-            return 0;
+            return end(&engine);
         }
     }
+}
+
+/// Ends the process when a turn runs [`HARD_STOP`] past its deadline (see
+/// the module docs). The watcher goes when the engine does.
+fn watch(clock: Arc<TurnClock>) {
+    let spawned = std::thread::Builder::new().name("ext-host-watch".into()).spawn(move || {
+        while Arc::strong_count(&clock) > 1 {
+            std::thread::sleep(WATCH_EVERY);
+            if clock.overrun(Instant::now(), HARD_STOP) {
+                eprintln!("a turn ran {HARD_STOP:?} past its deadline: the extension is ended");
+                std::process::exit(OVERRUN);
+            }
+        }
+    });
+    // Without a watcher the host's watchdog still ends a turn it waits for.
+    drop(spawned);
 }
 
 fn too_long() -> GuestToHost {

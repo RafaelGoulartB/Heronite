@@ -30,7 +30,7 @@ use rquickjs::context::intrinsic;
 use rquickjs::{Ctx, Exception, Object, Value};
 
 pub use limits::Limits;
-pub use persistent::{PersistentEngine, ACTIVATE_BUDGET, MAX_TIMERS, MIN_TIMER_DELAY};
+pub use persistent::{PersistentEngine, TurnClock, ACTIVATE_BUDGET, DEFAULT_TURN_BUDGET, MAX_TIMERS, MIN_TIMER_DELAY};
 pub use session::{session, stuck, CallError, Calls, Limit, Script, SessionHost, Watch, GRACE, MAX_STUCK, MAX_STUCK_PER_EXTENSION};
 
 /// What a context offers besides the base objects: no `eval` (nor the

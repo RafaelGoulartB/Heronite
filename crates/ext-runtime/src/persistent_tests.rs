@@ -468,17 +468,109 @@ fn a_due_timer_waits_for_the_next_run_when_one_before_it_ran_over() {
     let mut engine = engine(
         &[(
             "main.js",
-            "let fired = false;\nexport function arm() { setTimeout(() => { for (;;) {} }, 0); setTimeout(() => { fired = true; }, 0); }\nexport function read() { return fired; }",
+            "let fired = false;\nexport function arm() { setTimeout(() => { for (;;) {} }, 0); setTimeout(() => { fired = true; }, 0); return new Promise(() => {}); }\nexport function read() { return fired; }",
         )],
         &[],
     );
     engine.handle(HostToGuest::Invoke { req_id: 1, handler: "arm".into(), args: json!(null), turn_budget_ms: 50 });
     wait_for_timers(&engine);
-    engine.run_timers();
+    let out = engine.run_timers();
+    assert!(matches!(result_of(&out, 1), Some(Err(m)) if m.contains("turn budget (50 ms)")), "{out:?}");
     assert!(engine.next_timer().is_some_and(|t| t <= Instant::now()), "the second timer is still due");
     engine.run_timers();
     assert!(engine.next_timer().is_none());
     assert_eq!(result_of(&engine.handle(invoke(2, "read", json!(null))), 2), Some(Ok(json!(true))));
+}
+
+#[test]
+fn a_run_of_timers_runs_one() {
+    // A host line waiting is read between two timers, not after them all.
+    let mut engine = engine(
+        &[("main.js", "let fired = 0;\nexport function arm() { for (let i = 0; i < 3; i++) setTimeout(() => { fired++; }, 0); }\nexport function read() { return fired; }")],
+        &[],
+    );
+    engine.handle(invoke(1, "arm", json!(null)));
+    wait_for_timers(&engine);
+    engine.run_timers();
+    assert_eq!(result_of(&engine.handle(invoke(2, "read", json!(null))), 2), Some(Ok(json!(1))));
+    run_due_timers(&mut engine);
+    assert_eq!(result_of(&engine.handle(invoke(3, "read", json!(null))), 3), Some(Ok(json!(3))));
+}
+
+#[test]
+fn a_timer_whose_request_is_gone_has_the_default_budget() {
+    // 120 ms of work: past the 50 ms of the request that set the timer
+    // (gone by then), within the default.
+    let mut engine = engine(
+        &[("main.js", "let done = false;\nexport function arm() { setTimeout(() => { const t = Date.now(); while (Date.now() - t < 120) {} done = true; }, 0); }\nexport function read() { return done; }")],
+        &[],
+    );
+    engine.handle(HostToGuest::Invoke { req_id: 1, handler: "arm".into(), args: json!(null), turn_budget_ms: 50 });
+    wait_for_timers(&engine);
+    engine.run_timers();
+    assert_eq!(result_of(&engine.handle(invoke(2, "read", json!(null))), 2), Some(Ok(json!(true))));
+}
+
+#[test]
+fn a_cancelled_request_leaves_with_its_timers_and_host_calls() {
+    let mut engine = engine(
+        &[(
+            "main.js",
+            "let ticks = 0;\nexport function poll(_, ctx) { const tick = () => { ticks++; setTimeout(tick, 0); }; setTimeout(tick, 0); ctx.call('x.y'); return new Promise(() => {}); }\nexport function count() { return ticks; }\nexport function other() { setTimeout(() => {}, 0); }",
+        )],
+        &[],
+    );
+    engine.handle(invoke(2, "other", json!(null)));
+    let out = engine.handle(invoke(1, "poll", json!(null)));
+    let [GuestToHost::Call { call_id, .. }] = out.as_slice() else { panic!("{out:?}") };
+    let call_id = *call_id;
+    assert!(engine.handle(HostToGuest::Cancel { req_id: 1 }).is_empty());
+    assert!(engine.requests.is_empty());
+    assert_eq!(engine.state.timers.borrow().iter().map(|t| t.owner).collect::<Vec<_>>(), [2], "another request's timer stays");
+    assert!(engine.state.calls.borrow().is_empty());
+    // Its call's answer, when it comes, is let go quietly.
+    assert!(engine.handle(HostToGuest::CallReply { call_id, result: Ok(json!(null)) }).is_empty());
+    assert!(matches!(engine.handle(HostToGuest::CallReply { call_id, result: Ok(json!(null)) }).as_slice(), [GuestToHost::Error { .. }]));
+    run_due_timers(&mut engine);
+    assert_eq!(result_of(&engine.handle(invoke(3, "count", json!(null))), 3), Some(Ok(json!(0))));
+}
+
+#[test]
+fn jobs_that_do_not_run_out_poison_the_engine() {
+    let mut engine = engine(
+        &[(
+            "main.js",
+            "// One chain more every 256 steps: more than the interrupt stops.\nlet n = 0;\nconst f = () => { n++; Promise.resolve().then(f); if ((n & 255) === 0) Promise.resolve().then(f); };\nexport function storm() { f(); for (;;) {} }\nexport function wait(_, ctx) { return ctx.call('x.y'); }\nexport function quick() { return 'ok'; }",
+        )],
+        &[],
+    );
+    engine.handle(invoke(1, "wait", json!(null)));
+    let out = engine.handle(HostToGuest::Invoke { req_id: 2, handler: "storm".into(), args: json!(null), turn_budget_ms: 50 });
+    assert!(matches!(result_of(&out, 2), Some(Err(m)) if m.contains("turn budget (50 ms)")), "{out:?}");
+    assert_eq!(over_budget_of(&out, 2), Some(true));
+    assert!(matches!(result_of(&out, 1), Some(Err(m)) if m.contains("started again")), "{out:?}");
+    assert_eq!(over_budget_of(&out, 1), Some(false), "it did not run over");
+    assert!(matches!(out.last(), Some(GuestToHost::Error { message }) if message.contains("do not run out")), "{out:?}");
+    assert!(engine.is_poisoned() && engine.is_shut_down());
+    assert!(engine.handle(invoke(3, "quick", json!(null))).is_empty(), "no next request fails on its time");
+}
+
+#[test]
+fn the_turn_clock_tells_how_late_a_turn_is() {
+    let clock = TurnClock::default();
+    assert!(!clock.overrun(Instant::now() + Duration::from_secs(60), Duration::from_secs(2)), "no turn");
+    let deadline = Instant::now() + Duration::from_millis(50);
+    clock.set(Some(deadline));
+    assert!(clock.deadline().is_some_and(|d| d.saturating_duration_since(deadline) < Duration::from_micros(1)));
+    assert!(!clock.overrun(deadline, Duration::from_secs(2)));
+    assert!(!clock.overrun(deadline + Duration::from_secs(1), Duration::from_secs(2)));
+    assert!(clock.overrun(deadline + Duration::from_secs(3), Duration::from_secs(2)));
+    clock.set(None);
+    assert!(!clock.overrun(deadline + Duration::from_secs(3), Duration::from_secs(2)));
+    // The engine's clock runs only during a turn.
+    let mut engine = engine(&[("main.js", "export function ok() { return 1; }")], &[]);
+    engine.handle(invoke(1, "ok", json!(null)));
+    assert_eq!(engine.turn_clock().deadline(), None);
 }
 
 #[test]

@@ -160,3 +160,44 @@ fn a_package_that_does_not_load_ends_with_an_error() {
     assert!(matches!(host.next(), GuestToHost::Error { message } if message.contains("first message")));
     assert_eq!(host.exit_code(), Some(1));
 }
+
+#[test]
+fn a_promise_chain_that_feeds_itself_ends_the_process() {
+    let mut host = Host::start();
+    host.send(&activate(
+        "// One chain more every 256 steps: more than the interrupt stops.\nlet n = 0;\nconst f = () => { n++; Promise.resolve().then(f); if ((n & 255) === 0) Promise.resolve().then(f); };\nexport function storm() { f(); for (;;) {} }\nexport function wait(_, ctx) { return ctx.call('library.get'); }",
+    ));
+    assert!(matches!(host.next(), GuestToHost::Ready { .. }));
+    host.send(&invoke(1, "wait", json!(null), 500));
+    assert!(matches!(host.next(), GuestToHost::Call { .. }));
+    assert!(matches!(host.next(), GuestToHost::Heartbeat { .. }));
+    host.send(&invoke(2, "storm", json!(null), 50));
+    let mut answered = Vec::new();
+    loop {
+        match host.next() {
+            GuestToHost::InvokeResult { req_id, result: Err(_), over_budget, .. } => answered.push((req_id, over_budget)),
+            GuestToHost::Error { message } => assert!(message.contains("do not run out"), "{message}"),
+            GuestToHost::Heartbeat { .. } => break,
+            other => panic!("{other:?}"),
+        }
+    }
+    answered.sort_unstable();
+    assert_eq!(answered, [(1, false), (2, true)], "the turn's request ran over; the other fails with the engine");
+    assert_eq!(host.exit_code(), Some(3));
+}
+
+#[test]
+fn a_turn_the_interrupt_cannot_stop_ends_the_process() {
+    // The `Promise` executor catches the interrupt, so the loop goes on; it
+    // runs in a timer's turn, while the host waits for nothing.
+    let mut host = Host::start();
+    host.send(&activate("export function arm() { setTimeout(() => { for (;;) { new Promise(() => { for (;;) {} }); } }, 0); }"));
+    assert!(matches!(host.next(), GuestToHost::Ready { .. }));
+    host.send(&invoke(1, "arm", json!(null), 100));
+    assert!(matches!(host.next(), GuestToHost::InvokeResult { req_id: 1, result: Ok(_), .. }));
+    assert!(matches!(host.next(), GuestToHost::Heartbeat { .. }));
+    let started = Instant::now();
+    assert_eq!(host.exit_code(), Some(4));
+    // The timer's turn has 1 s, then 2 s more.
+    assert!(started.elapsed() >= Duration::from_secs(2), "{:?}", started.elapsed());
+}

@@ -278,3 +278,18 @@ fn a_package_runs_under_the_sandbox() {
     let r = sup.invoke("sandboxed", "hello", json!({ "id": 7 }), InvokeOptions::command()).unwrap();
     assert_eq!(r, json!({ "title": "Portal", "id": 7 }));
 }
+
+#[test]
+fn a_request_that_times_out_is_cancelled_in_the_process() {
+    let main = "let ticks = 0;\nexport function poll() { const tick = () => { ticks++; setTimeout(tick, 0); }; setTimeout(tick, 0); return new Promise(() => {}); }\nexport function count() { return ticks; }";
+    let sup = ExtensionSupervisor::new(config(), Arc::new(Library::default()));
+    sup.register(spec("poller", main));
+    let r = sup.invoke("poller", "poll", json!(null), InvokeOptions::new(Duration::from_millis(100), Duration::from_millis(350)));
+    assert!(matches!(&r, Err(ExtError::Runtime(m)) if m.contains("did not finish")), "{r:?}");
+    // The process forgot it, and its timers with it.
+    let before = sup.invoke("poller", "count", json!(null), InvokeOptions::command()).unwrap();
+    assert!(before.as_u64().unwrap() >= 1, "it ticked while it ran: {before}");
+    std::thread::sleep(Duration::from_millis(350));
+    assert_eq!(sup.invoke("poller", "count", json!(null), InvokeOptions::command()).unwrap(), before);
+    assert_eq!(sup.stats("poller").unwrap().spawns, 1, "the same process went on");
+}

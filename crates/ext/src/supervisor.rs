@@ -46,7 +46,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
 
 use heronite_ext_runtime::proto::{self, GuestToHost, HostToGuest, MAX_LINE};
-use heronite_ext_runtime::{Limit, ACTIVATE_BUDGET, GRACE};
+use heronite_ext_runtime::{Limit, ACTIVATE_BUDGET, DEFAULT_TURN_BUDGET, GRACE};
 use heronite_platform::sandbox::{attach_job_object, build_isolated_command, process_rss_bytes, HostSandboxSpec, JobGuard};
 use parking_lot::{Condvar, Mutex};
 use serde_json::Value;
@@ -367,7 +367,6 @@ struct HostProcess {
     ready: Mutex<Option<mpsc::Sender<Result<(Vec<String>, usize), String>>>>,
     next_req: AtomicU64,
     watchdog: Mutex<Watchdog>,
-    last_budget: Mutex<Duration>,
     last_activity: Mutex<Instant>,
     inflight_calls: AtomicUsize,
     /// Its output ended (it exited or was killed).
@@ -740,7 +739,6 @@ impl Inner {
             ready: Mutex::new(None),
             next_req: AtomicU64::new(0),
             watchdog: Mutex::new(Watchdog { turns: VecDeque::new(), front_since: Instant::now() }),
-            last_budget: Mutex::new(TURN_BUDGET_EVENT),
             last_activity: Mutex::new(Instant::now()),
             inflight_calls: AtomicUsize::new(0),
             ended: AtomicBool::new(false),
@@ -913,9 +911,9 @@ fn read_output(p: &Arc<HostProcess>, out: ChildStdout, calls: &mpsc::Sender<Job>
                 note(&|s| *s.calls_by_op.entry(op.clone()).or_default() += 1);
                 // The request it belongs to, if it is still running: its
                 // answer runs with that request's budget, as the guest's
-                // turn does (else the last one's).
+                // turn does (else the guest's default).
                 let request = p.invocations.lock().get(&req_id).copied();
-                let (invocation, budget) = request.unwrap_or_else(|| (0, *p.last_budget.lock()));
+                let (invocation, budget) = request.unwrap_or((0, DEFAULT_TURN_BUDGET));
                 if calls.send((call_id, op, args, invocation, budget)).is_err() {
                     p.inflight_calls.fetch_sub(1, Ordering::SeqCst);
                 }
@@ -1125,7 +1123,6 @@ impl ExtensionSupervisor {
             proc.pending.lock().remove(&req_id);
             return Err(ExtError::Runtime("the extension process ended".into()));
         }
-        *proc.last_budget.lock() = opts.turn_budget;
         self.inner.note(id, |s| {
             s.last_run = Some(SystemTime::now());
             if event {
@@ -1138,9 +1135,13 @@ impl ExtensionSupervisor {
             proc.pending.lock().remove(&req_id);
             return Err(ExtError::Runtime(format!("cannot reach the extension process: {e}")));
         }
-        let outcome = rx.recv_timeout(opts.timeout);
+        let mut outcome = rx.recv_timeout(opts.timeout);
         if outcome.is_err() {
             proc.pending.lock().remove(&req_id);
+            // A result the reader sent before the entry went still counts.
+            if let Ok(late) = rx.try_recv() {
+                outcome = Ok(late);
+            }
         }
         if matches!(outcome, Err(mpsc::RecvTimeoutError::Timeout)) {
             // The guest forgets it too: a request whose work was stopped

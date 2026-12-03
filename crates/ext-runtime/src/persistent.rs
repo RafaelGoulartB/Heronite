@@ -2,13 +2,27 @@
 //! extension, on the process's one thread. The package's modules are
 //! loaded from memory ([`crate::loader`]); the host then sends messages
 //! ([`HostToGuest`]) and each is a turn: a handler invoked, an event
-//! delivered, a host call answered, or a due timer run. Each turn runs for
-//! one request (see [`State::current`]), with that request's budget. A turn
-//! ends when the job queue is empty, and never later than its budget: the
-//! interrupt handler stops the script's code there, the request the turn
-//! ran for fails, and the jobs the turn left are dropped, so the next turn
-//! starts with an empty queue (the engine itself goes on). A request the
-//! host gave up on ([`HostToGuest::Cancel`]) is forgotten.
+//! delivered, a host call answered, or a due timer run. Each turn is begun
+//! for one request (see [`State::current`]), with that request's budget
+//! (an ownerless one, [`DEFAULT_TURN_BUDGET`]). A turn ends when the job
+//! queue is empty, and never later than its budget: the interrupt handler
+//! stops the script's code there, the request the turn was begun for fails,
+//! and the jobs the turn left are run out with the interrupt raised, so the
+//! next turn starts with an empty queue (the engine itself goes on).
+//!
+//! What runs in a turn is what its start set off, not one request's code
+//! alone: when requests share a promise (a cached host call), the turn that
+//! settles it also runs the others' steps that waited on it, on its own
+//! budget, and their host calls carry its request. If such a step runs over,
+//! the turn's request is the one that fails; the other's `async` function
+//! was stopped and can never settle, and leaves when the host cancels it
+//! ([`HostToGuest::Cancel`], on its timeout), with its timers and host
+//! calls. Jobs that will not run out (a promise chain that feeds itself)
+//! poison the engine: every pending request fails, the engine sends an
+//! [`GuestToHost::Error`] and shuts down, and the host starts the extension
+//! again. Code the interrupt cannot stop (the `Promise` executor catches
+//! it) is the process's to end: [`TurnClock`] tells its watcher how late
+//! the running turn is.
 //!
 //! The script never waits for the host: `ctx.call(op, args)` (and the
 //! `heronite:<module>` modules) send [`GuestToHost::Call`] and return a
@@ -18,15 +32,16 @@
 //!
 //! `setTimeout` waits at least [`MIN_TIMER_DELAY`], at most [`MAX_TIMERS`]
 //! at once; the process's loop asks [`PersistentEngine::next_timer`] when
-//! to call [`PersistentEngine::run_timers`]. Each due timer is a turn of
-//! its own, for the request that set it.
+//! to call [`PersistentEngine::run_timers`], which runs one due timer, as a
+//! turn of its own for the request that set it.
 //!
 //! When no request or host call is pending, the documents of
 //! `ctx.html`/`ctx.xml` are dropped and the collector runs.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -46,19 +61,19 @@ pub const MIN_TIMER_DELAY: Duration = Duration::from_millis(100);
 pub const MAX_TIMERS: usize = 32;
 /// The most a timer waits.
 const MAX_TIMER_DELAY: Duration = Duration::from_secs(24 * 60 * 60);
-/// The budget of a turn that no request names (a reply, timers) before any
-/// request came, and the most any request may ask for.
-const DEFAULT_TURN_BUDGET: Duration = Duration::from_secs(1);
+/// The budget of a turn whose request is no longer pending (a timer set at
+/// load, a host call answered after its request ended).
+pub const DEFAULT_TURN_BUDGET: Duration = Duration::from_secs(1);
+/// The most any request may ask for.
 const MAX_TURN_BUDGET: Duration = Duration::from_secs(60);
 /// Host calls waiting for their reply at once.
 const MAX_PENDING_CALLS: usize = 256;
 /// Requests pending at once.
 const MAX_PENDING_REQUESTS: usize = 64;
-/// How long one [`PersistentEngine::run_timers`] goes on starting turns;
-/// the timers still due then wait for the next call.
-const TIMER_RUN: Duration = Duration::from_secs(1);
 /// The most time spent on the jobs a turn over its budget left.
 const LEFTOVER_JOBS: Duration = Duration::from_millis(10);
+/// Host calls of cancelled requests whose answers are still awaited.
+const MAX_FORGOTTEN_CALLS: usize = 1024;
 /// Listeners `ctx.on` keeps.
 const MAX_LISTENERS: usize = 64;
 /// The export that hears every event (besides the `ctx.on` listeners).
@@ -80,18 +95,59 @@ struct Timer {
     owner: u64,
 }
 
+/// When the running turn must end, for another thread to read: the
+/// process's watcher ends a process whose turn the interrupt did not stop
+/// (see the module docs).
+#[derive(Debug)]
+pub struct TurnClock {
+    origin: Instant,
+    /// Nanoseconds from `origin` to the deadline, plus one; `0` between
+    /// turns.
+    deadline: AtomicU64,
+}
+
+impl Default for TurnClock {
+    fn default() -> Self {
+        Self { origin: Instant::now(), deadline: AtomicU64::new(0) }
+    }
+}
+
+impl TurnClock {
+    fn set(&self, deadline: Option<Instant>) {
+        let nanos = deadline.map_or(0, |d| u64::try_from(d.saturating_duration_since(self.origin).as_nanos()).unwrap_or(u64::MAX - 1) + 1);
+        self.deadline.store(nanos, Ordering::Release);
+    }
+
+    /// When the running turn must end; `None` between turns.
+    pub fn deadline(&self) -> Option<Instant> {
+        match self.deadline.load(Ordering::Acquire) {
+            0 => None,
+            n => Some(self.origin + Duration::from_nanos(n - 1)),
+        }
+    }
+
+    /// Whether, at `now`, a turn has run past its deadline by more than
+    /// `cap`.
+    pub fn overrun(&self, now: Instant, cap: Duration) -> bool {
+        self.deadline().is_some_and(|d| now.saturating_duration_since(d) > cap)
+    }
+}
+
 /// The state the script's functions share with the engine.
 #[derive(Default)]
 struct State {
     /// When the running turn must end; `None` between turns.
     deadline: Cell<Option<Instant>>,
+    /// The same, for the process's watcher.
+    clock: Arc<TurnClock>,
     /// The turn went over its deadline.
     over: Cell<bool>,
     next_call: Cell<u64>,
-    /// The request the running code belongs to: the one whose handler runs,
-    /// or whose host call's answer woke it, or whose timer fired; `0` when
-    /// none. Host calls carry it, so the host can keep a gesture and a
-    /// budget per request across `await`s.
+    /// The request the running turn was begun for: the one whose handler
+    /// runs, or whose host call's answer woke it, or whose timer fired; `0`
+    /// when none. Host calls carry it, so the host can keep a gesture and a
+    /// budget per request across `await`s. Another request's step that
+    /// waited on a promise this turn settles runs under it too.
     current: Cell<u64>,
     /// Requests that failed this turn because it went over its budget.
     over_ids: RefCell<Vec<u64>>,
@@ -112,12 +168,15 @@ struct State {
 
 impl State {
     fn begin_turn(&self, budget: Duration) {
-        self.deadline.set(Some(Instant::now() + budget));
+        let deadline = Instant::now() + budget;
+        self.deadline.set(Some(deadline));
+        self.clock.set(Some(deadline));
         self.over.set(false);
     }
 
     fn end_turn(&self) {
         self.deadline.set(None);
+        self.clock.set(None);
         self.over.set(false);
         self.current.set(0);
     }
@@ -324,6 +383,10 @@ pub struct PersistentEngine {
     exports: Vec<String>,
     turn_budget: Duration,
     shut_down: bool,
+    /// Jobs were left that would not run out: the engine shuts down.
+    poisoned: bool,
+    /// Host calls of cancelled requests: their answers are let go quietly.
+    forgotten_calls: HashSet<u64>,
     context: Context,
     rt: Runtime,
     /// The modules' bytecode, which the runtime keeps pointing into.
@@ -423,6 +486,8 @@ impl PersistentEngine {
                 exports,
                 turn_budget: DEFAULT_TURN_BUDGET,
                 shut_down: false,
+                poisoned: false,
+                forgotten_calls: HashSet::new(),
                 context,
                 rt,
                 _modules: modules,
@@ -452,9 +517,20 @@ impl PersistentEngine {
         GuestToHost::Heartbeat { heap_bytes: self.heap_bytes() }
     }
 
-    /// After [`HostToGuest::Shutdown`]: the process ends.
+    /// After [`HostToGuest::Shutdown`], or once poisoned: the process ends.
     pub fn is_shut_down(&self) -> bool {
         self.shut_down
+    }
+
+    /// Shut down because a turn left jobs that would not run out (see the
+    /// module docs): the process ends as failed.
+    pub fn is_poisoned(&self) -> bool {
+        self.poisoned
+    }
+
+    /// The running turn's deadline, for a watcher on another thread.
+    pub fn turn_clock(&self) -> Arc<TurnClock> {
+        self.state.clock.clone()
     }
 
     /// When the next timer is due, if one waits.
@@ -472,10 +548,7 @@ impl PersistentEngine {
             HostToGuest::Invoke { req_id, handler, args, turn_budget_ms } => self.invoke(req_id, &handler, &args, turn_budget_ms),
             HostToGuest::Event { req_id, name, payload, turn_budget_ms } => self.event(req_id, &name, &payload, turn_budget_ms),
             HostToGuest::CallReply { call_id, result } => self.reply(call_id, result),
-            HostToGuest::Cancel { req_id } => {
-                self.requests.retain(|r| r.req_id != req_id);
-                self.finish(Vec::new())
-            }
+            HostToGuest::Cancel { req_id } => self.cancel(req_id),
             HostToGuest::Shutdown => {
                 self.shut_down = true;
                 let results = self.requests.drain(..).map(|r| (r.req_id, Err("the extension is shutting down".to_owned()))).collect();
@@ -485,23 +558,18 @@ impl PersistentEngine {
         }
     }
 
-    /// Runs the timers that are due, each as a turn of its own with the
-    /// budget of the request that set it; returns what to send the host.
-    /// A run starts no new turn once it has lasted [`TIMER_RUN`] or a turn
-    /// of it went over its budget: the timers left are still due, and run
-    /// on the next call, after any message the host sent meanwhile.
+    /// Runs the first timer that is due (the earliest set first), as a turn
+    /// of its own with the budget of the request that set it; returns what
+    /// to send the host. One timer a call: the process's loop calls again
+    /// while one is due, and lets a message the host sent go first.
     pub fn run_timers(&mut self) -> Vec<GuestToHost> {
-        let started = Instant::now();
-        let mut out = Vec::new();
-        while !self.shut_down {
-            let Some(timer) = self.take_due(started) else { break };
-            let (sent, over) = self.run_timer(timer);
-            out.extend(sent);
-            if over || started.elapsed() >= TIMER_RUN {
-                break;
-            }
+        if self.shut_down {
+            return Vec::new();
         }
-        out
+        match self.take_due(Instant::now()) {
+            Some(timer) => self.run_timer(timer),
+            None => Vec::new(),
+        }
     }
 
     /// The first timer due by `now` (the earliest set first), taken out.
@@ -511,31 +579,43 @@ impl PersistentEngine {
         Some(timers.remove(i))
     }
 
-    /// The turn of one timer, for its request; what it sends, and whether
-    /// it went over its budget.
-    fn run_timer(&mut self, timer: Timer) -> (Vec<GuestToHost>, bool) {
+    /// The turn of one timer, for its request; what it sends.
+    fn run_timer(&mut self, timer: Timer) -> Vec<GuestToHost> {
         self.use_budget_of(timer.owner);
         self.state.begin_turn(self.turn_budget);
         self.state.current.set(timer.owner);
         let context = self.context.clone();
         let mut results = Vec::new();
-        let over = context.with(|ctx| {
+        context.with(|ctx| {
             if let Ok(callback) = timer.callback.restore(&ctx) {
                 if let Err(e) = callback.call::<_, ()>(()) {
                     log::debug!("extension timer threw: {}", describe(&ctx, e));
                 }
             }
-            self.after(&ctx, &mut results)
+            self.after(&ctx, &mut results);
         });
-        (self.finish(results), over)
+        self.finish(results)
     }
 
-    /// Makes the budget of request `owner` the running one (a request no
-    /// longer pending keeps the last).
+    /// The host gave up on request `req_id`: it is forgotten, with its
+    /// timers and the host calls it waits for (their answers are let go).
+    fn cancel(&mut self, req_id: u64) -> Vec<GuestToHost> {
+        self.requests.retain(|r| r.req_id != req_id);
+        self.state.timers.borrow_mut().retain(|t| t.owner != req_id);
+        self.state.calls.borrow_mut().retain(|call_id, (_, owner)| {
+            let keep = *owner != req_id;
+            if !keep && self.forgotten_calls.len() < MAX_FORGOTTEN_CALLS {
+                self.forgotten_calls.insert(*call_id);
+            }
+            keep
+        });
+        self.finish(Vec::new())
+    }
+
+    /// Makes the budget of request `owner` the running one
+    /// ([`DEFAULT_TURN_BUDGET`] for a request no longer pending).
     fn use_budget_of(&mut self, owner: u64) {
-        if let Some(budget) = self.requests.iter().find(|r| r.req_id == owner).map(|r| r.budget) {
-            self.turn_budget = budget;
-        }
+        self.turn_budget = self.requests.iter().find(|r| r.req_id == owner).map_or(DEFAULT_TURN_BUDGET, |r| r.budget);
     }
 
     fn begin(&mut self, turn_budget_ms: u64) {
@@ -641,6 +721,9 @@ impl PersistentEngine {
 
     fn reply(&mut self, call_id: u64, result: Result<serde_json::Value, String>) -> Vec<GuestToHost> {
         let Some(((resolve, reject), owner)) = self.state.calls.borrow_mut().remove(&call_id) else {
+            if self.forgotten_calls.remove(&call_id) {
+                return Vec::new();
+            }
             return vec![GuestToHost::Error { message: format!("no host call {call_id} is waiting") }];
         };
         self.use_budget_of(owner);
@@ -675,12 +758,13 @@ impl PersistentEngine {
     }
 
     /// The end of a turn's work: runs the job queue within the budget and
-    /// collects the requests that settled; returns whether the turn went
-    /// over its budget. A turn that went over fails the request it ran
-    /// for, not the others pending (a slow page of a widget does not take a
-    /// background job down with it), and drops the jobs it left (see
-    /// [`Self::drop_leftover_jobs`]); the others that settled are answered.
-    fn after(&mut self, ctx: &Ctx<'_>, results: &mut Vec<(u64, Result<serde_json::Value, String>)>) -> bool {
+    /// collects the requests that settled. A turn that went over fails the
+    /// request it was begun for, not the others pending (a slow page of a
+    /// widget does not take a background job down with it), and runs out
+    /// the jobs it left (see [`Self::drop_leftover_jobs`]); the others that
+    /// settled are answered (jobs still left poison the engine, see
+    /// [`Self::finish`]).
+    fn after(&mut self, ctx: &Ctx<'_>, results: &mut Vec<(u64, Result<serde_json::Value, String>)>) {
         let over = loop {
             if self.state.should_stop() {
                 break true;
@@ -710,23 +794,33 @@ impl PersistentEngine {
                 None => i += 1,
             }
         }
-        over
     }
 
     /// Runs the jobs a turn over its budget left, its interrupt still
     /// raised: a short one ends, a long one is stopped at the engine's next
     /// check (for at most [`LEFTOVER_JOBS`] in all). So the next turn starts
     /// with an empty queue: no job of this turn runs on its time or is
-    /// blamed on its request. An `async` function stopped here never
-    /// settles, and its request only ends when the host cancels it.
+    /// blamed on its request (jobs that outlast it poison the engine). An
+    /// `async` function stopped here never settles, and its request only
+    /// ends when the host cancels it.
     fn drop_leftover_jobs(ctx: &Ctx<'_>) {
         let until = Instant::now() + LEFTOVER_JOBS;
         while Instant::now() < until && ctx.execute_pending_job() {}
     }
 
     /// Ends the turn: what it sends, then the answers of `results`. When
-    /// nothing is pending the documents go and the collector runs.
-    fn finish(&mut self, results: Vec<(u64, Result<serde_json::Value, String>)>) -> Vec<GuestToHost> {
+    /// nothing is pending the documents go and the collector runs. A turn
+    /// that leaves jobs (only one over its budget can) poisons the engine:
+    /// every request still pending fails, an error follows, and the engine
+    /// shuts down.
+    fn finish(&mut self, mut results: Vec<(u64, Result<serde_json::Value, String>)>) -> Vec<GuestToHost> {
+        let poisoned = !self.shut_down && self.rt.is_job_pending();
+        if poisoned {
+            self.poisoned = true;
+            self.shut_down = true;
+            let why = "the extension left work that does not end; it is started again";
+            results.extend(self.requests.drain(..).map(|r| (r.req_id, Err(why.to_owned()))));
+        }
         self.state.end_turn();
         let mut out = std::mem::take(&mut *self.state.outbox.borrow_mut());
         let heap_bytes = self.heap_bytes();
@@ -735,6 +829,13 @@ impl PersistentEngine {
             let over_budget = result.is_err() && over_ids.contains(&req_id);
             GuestToHost::InvokeResult { req_id, result, heap_bytes, over_budget }
         }));
+        if poisoned {
+            self.state.clear();
+            out.push(GuestToHost::Error {
+                message: "a turn over its budget left jobs that do not run out (a promise chain that feeds itself): the engine stopped"
+                    .into(),
+            });
+        }
         if self.requests.is_empty() && self.state.calls.borrow().is_empty() {
             self.state.html.borrow_mut().reset();
             self.state.xml.borrow_mut().reset();

@@ -78,6 +78,8 @@ pub enum GuestToHost {
         /// The request (an invoke or an event) this call belongs to: the
         /// one running when it was made, or whose host call's answer led
         /// to it; `0` when none (a timer set at load, a stray promise).
+        /// A request's step woken by a promise another request settled
+        /// (one cached host call) carries that other request.
         /// The host keeps a user's gesture and a call budget per request.
         #[serde(default, skip_serializing_if = "is_zero")]
         req_id: u64,
