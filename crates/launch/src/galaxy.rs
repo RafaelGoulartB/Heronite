@@ -437,9 +437,20 @@ mod tests {
 
     #[test]
     fn a_free_port_is_found_and_a_taken_one_waited_for() {
-        // Another test, or a real Comet, may hold the port: only check the
-        // answer agrees with a bind made right after.
-        let taken = port_taken();
-        assert_eq!(wait_for_port(Duration::ZERO, &|| false), !taken);
+        // The test holds the port itself, so nothing else can flip the
+        // answer between two looks. A real Comet or GOG Galaxy of this
+        // computer may hold it already: nothing to check then.
+        let Ok(held) = std::net::TcpListener::bind(("127.0.0.1", PORT)) else {
+            return;
+        };
+        assert!(port_taken());
+        assert!(!wait_for_port(Duration::ZERO, &|| false), "taken, and no time to wait");
+        assert!(!wait_for_port(Duration::from_secs(30), &|| true), "a cancel stops the wait");
+        let freed = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            drop(held);
+        });
+        assert!(wait_for_port(Duration::from_secs(30), &|| false), "freed while it waited");
+        freed.join().unwrap();
     }
 }
