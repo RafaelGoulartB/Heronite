@@ -129,7 +129,8 @@ impl CollectionView {
     /// The app's own drawer: the art and the title, then everything in one
     /// scrolling column.
     fn drawer_content(&mut self, vm: FocusVm, width: f32, vh: f32, hero_h: f32, scale: f32, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        // The extensions' drawer widgets, interactive, after the details.
+        // The extensions' drawer widgets, interactive, after the details; by
+        // id, as Settings lists those never placed.
         let mut ext_panels: Vec<_> =
             self.build_ext_widgets(heronite_ext::manifest::WidgetTarget::Drawer, &vm.key, cx).into_iter().collect();
         ext_panels.sort_by(|a, b| a.0.cmp(&b.0));

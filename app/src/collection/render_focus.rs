@@ -388,7 +388,8 @@ impl CollectionView {
         focus_extras.media = self.store_media_section(lay.main_w, scale, cx);
         let links = self.links_section(&vm.key, cx);
         // The extensions' widgets: sections of their own, placed among the
-        // page's (not tied to "Links", off by default).
+        // page's (not tied to "Links", off by default). By id, as Settings
+        // lists those never placed.
         let mut ext_sections: Vec<_> = self
             .build_ext_widgets(heronite_ext::manifest::WidgetTarget::Focus, &vm.key, cx)
             .into_iter()

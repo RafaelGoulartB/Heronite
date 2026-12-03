@@ -23,7 +23,8 @@ use crate::ui::controls::{button, card, icon_button, row, tabs, toggle, toggle_r
 use crate::ui::fields::select_field;
 
 /// The extensions' sections a game's page can show (their widgets for the
-/// page or the grid's panel): `(id, label, extension's name)`.
+/// page or the grid's panel): `(id, label, extension's name)`, by id, as
+/// the page orders those never placed.
 fn ext_section_labels() -> Vec<(String, String, String)> {
     use heronite_ext::manifest::WidgetTarget;
     let mut out: Vec<(String, String, String)> = Vec::new();
@@ -36,6 +37,7 @@ fn ext_section_labels() -> Vec<(String, String, String)> {
             }
         }
     }
+    out.sort_by(|a, b| a.0.cmp(&b.0));
     out
 }
 
