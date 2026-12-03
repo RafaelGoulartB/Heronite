@@ -240,7 +240,7 @@ or show "loading" and continue with a `schedule` effect.
 | Network, per call | 32 requests and 6 MB of answers (2 MB each) |
 | `storage` | 5 MB per extension, 1 MB per entry |
 | HUI text | 4,000 characters (`rich` markdown 32,768); titles and most labels 120; button labels, `badge` text and `stat` values 64 (a list item's badge 40); a toast 500; no control or invisible characters (zero-width spaces, direction marks): a frame with one is refused whole |
-| `files.saveAs` | 16 MB |
+| Text in one host call or answer (so a file `files.saveAs` writes, as `text` or base64 `bytes`) | 8 MB |
 
 Text from the web (a post, a description) should be cut before it is
 cleaned, and cleaned of invisible characters before it reaches a frame.
