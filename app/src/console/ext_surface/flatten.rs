@@ -178,7 +178,9 @@ pub(super) fn flatten(surface: &HuiSurface, error: Option<&str>, fallback_title:
             }
             step.map_or((empty, empty), |s| (&s.body[..], &s.footer[..]))
         }
-        HuiSurface::Page { body, .. } | HuiSurface::Sheet { body, .. } | HuiSurface::Widget { body } => (body, empty),
+        HuiSurface::Page { body, .. } | HuiSurface::Sheet { body, .. } => (body, empty),
+        // Its title's actions are rows under it.
+        HuiSurface::Widget { body, actions } => (&body[..], &actions[..]),
         // Drawn full-screen by the Collection (`HuiSurfaceView`), never as rows.
         HuiSurface::Overlay { body, .. } => (body, empty),
     };

@@ -187,7 +187,10 @@ export function onSurface({ surface, phase, state, msg }, ctx) {
   whole window, dismissed by any key, click or controller button). A
   `widget` opens with `props: { target, gameKey }` and opens again for each
   game the focus rests on; answer at once (from a cache, or "loading" with
-  an `http` effect) so the last game's frame does not linger.
+  an `http` effect) so the last game's frame does not linger. Heronite
+  draws it as one of the page's sections, under its `label`; its
+  `actions` (up to three `button`s with an `icon`, the label as tooltip)
+  sit at the right of that title, like a refresh.
 - **Nodes**: `stack`, `row`, `section`, `card`, `tabs`, `divider`, `spacer`,
   `text`, `rich` (markdown), `image` (`ext-asset:`, `game-art:<key>`,
   `https://`), `video` (`ext-asset:` or `handle:<picked file>`, `onEnd`),

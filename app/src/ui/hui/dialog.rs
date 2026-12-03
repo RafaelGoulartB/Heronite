@@ -750,7 +750,7 @@ impl Render for HuiSurfaceView {
         let confirm_el = self.confirm.as_ref().map(|c| self.render_confirm_banner(c, cx));
         if self.mode == Mode::Inline {
             // The content only: the page frames it as one of its sections.
-            let HuiSurface::Widget { body } = &surface else { return div().into_any_element() };
+            let HuiSurface::Widget { body, .. } = &surface else { return div().into_any_element() };
             return div()
                 .flex()
                 .flex_col()
@@ -922,7 +922,7 @@ impl Render for HuiSurfaceView {
                     .with_priority(30)
                     .into_any_element()
             }
-            HuiSurface::Widget { body } => {
+            HuiSurface::Widget { body, actions } => {
                 let title = surface_title(&surface, &self.ext_name).to_owned();
                 let content = div()
                     .flex()
@@ -932,6 +932,9 @@ impl Render for HuiSurfaceView {
                     .children(err_el)
                     .children(confirm_el)
                     .child(render_nodes(body, Gap::Normal, &st))
+                    .when(!actions.is_empty(), |d| {
+                        d.child(div().flex().flex_wrap().gap(px(8.)).child(render_nodes(actions, Gap::Tight, &st)))
+                    })
                     .into_any_element();
                 dialog_scrolled(
                     DialogProps {

@@ -249,7 +249,20 @@ pub(super) struct RelatedUi {
 /// then its content on a section surface ([`panel`], bare where a theme's
 /// box already frames it).
 pub(in crate::collection) fn ext_section(part: super::grid::ExtWidgetPart) -> AnyElement {
-    div().flex().flex_col().min_w_0().child(h3(part.title)).child(panel(true).child(part.body)).into_any_element()
+    let title = if part.actions.is_empty() {
+        h3(part.title)
+    } else {
+        // Its actions at the title's right, on its line.
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(8.))
+            .mb(px(4.))
+            .child(h3(part.title).mb(px(0.)).min_w_0())
+            .child(div().flex().flex_none().items_center().gap(px(2.)).mt(px(-4.)).children(part.actions))
+    };
+    div().flex().flex_col().min_w_0().child(title).child(panel(true).child(part.body)).into_any_element()
 }
 
 pub(super) fn h3(text: impl Into<SharedString>) -> Div {

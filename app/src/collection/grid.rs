@@ -346,17 +346,17 @@ impl CollectionView {
                 Some(surf) => widget_view(&manifest.id, &spec.id, surf, target, Some(game_key), cx),
                 None => WidgetShown::Pending,
             };
-            let body = match live {
-                WidgetShown::Live(el) => el,
+            let (body, actions) = match live {
+                WidgetShown::Live { body, actions } => (body, actions),
                 // Nothing for this game: no room taken.
                 WidgetShown::Empty => continue,
                 WidgetShown::Pending => match ext_data_rows(&manifest.id, ext_data.as_deref()) {
-                    Some(rows) => rows,
+                    Some(rows) => (rows, Vec::new()),
                     None => continue,
                 },
             };
             let title = spec.label.clone().unwrap_or_else(|| manifest.name.clone()).into();
-            out.insert(full_id, ExtWidgetPart { title, body });
+            out.insert(full_id, ExtWidgetPart { title, body, actions });
         }
         out
     }
@@ -367,6 +367,8 @@ impl CollectionView {
 pub(super) struct ExtWidgetPart {
     pub title: SharedString,
     pub body: AnyElement,
+    /// Its title's icon buttons (a refresh), at the title's right.
+    pub actions: Vec<AnyElement>,
 }
 
 /// Up to four values `ext_id` published (for the game, then global), as a

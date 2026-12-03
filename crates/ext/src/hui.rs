@@ -130,6 +130,10 @@ pub enum HuiSurface {
     },
     Widget {
         body: Vec<HuiNode>,
+        /// Small icon buttons at the right of the widget's title (a
+        /// refresh): `button` nodes with an `icon`; the label is their
+        /// tooltip. At most [`MAX_WIDGET_ACTIONS`].
+        actions: Vec<HuiNode>,
     },
 }
 
@@ -1172,7 +1176,16 @@ pub fn parse_hui_surface(ext_id: &str, surface_id: &str, value: Value) -> Result
         "sheet" => {
             Ok(HuiSurface::Sheet { title: req_text(obj, "title", MAX_TITLE_CHARS, false)?, body: v.parse_nodes(obj.get("body"), 1)? })
         }
-        "widget" => Ok(HuiSurface::Widget { body: v.parse_nodes(obj.get("body"), 1)? }),
+        "widget" => {
+            let actions = v.parse_nodes(obj.get("actions"), 1)?;
+            if actions.len() > MAX_WIDGET_ACTIONS {
+                return Err(ExtError::Hui(format!("a widget has at most {MAX_WIDGET_ACTIONS} actions")));
+            }
+            if !actions.iter().all(|a| matches!(a, HuiNode::Button { icon: Some(_), confirm: None, .. })) {
+                return Err(ExtError::Hui("a widget's actions are buttons with an icon (and no confirm)".into()));
+            }
+            Ok(HuiSurface::Widget { body: v.parse_nodes(obj.get("body"), 1)?, actions })
+        }
         "overlay" => Ok(HuiSurface::Overlay {
             body: v.parse_nodes(obj.get("body"), 1)?,
             dismissible: opt_bool(obj, "dismissible", true),
@@ -1181,6 +1194,9 @@ pub fn parse_hui_surface(ext_id: &str, surface_id: &str, value: Value) -> Result
         other => Err(ExtError::Hui(format!("unknown HUI surface kind \"{}\"", one_line(other)))),
     }
 }
+
+/// The most actions a widget's title has.
+pub const MAX_WIDGET_ACTIONS: usize = 3;
 
 /// The most effects one frame may ask for.
 pub const MAX_EFFECTS: usize = 32;
@@ -1649,6 +1665,19 @@ mod tests {
             ]
         });
         assert!(matches!(parse_hui_surface("demo", "dlg", dup), Err(ExtError::Hui(m)) if m.contains("duplicate")));
+
+        // A widget's title actions: buttons with an icon, at most three.
+        let refresh = json!({ "type": "button", "label": "Refresh", "icon": "refresh", "action": "refresh" });
+        let ok = json!({ "kind": "widget", "body": [], "actions": [refresh] });
+        assert!(matches!(parse_hui_surface("demo", "w", ok), Ok(HuiSurface::Widget { ref actions, .. }) if actions.len() == 1));
+        for (actions, why) in [
+            (json!([{ "type": "button", "label": "Go", "action": "go" }]), "icon"),
+            (json!([{ "type": "text", "text": "a" }]), "icon"),
+            (json!([refresh, refresh, refresh, refresh]), "at most"),
+        ] {
+            let w = json!({ "kind": "widget", "body": [], "actions": actions });
+            assert!(matches!(parse_hui_surface("demo", "w", w), Err(ExtError::Hui(m)) if m.contains(why)), "{why}");
+        }
 
         // Build depth 26 (> MAX_HUI_DEPTH = 24).
         let mut deep = json!({ "type": "text", "text": "leaf" });

@@ -1007,7 +1007,7 @@ fn steam_news_shows_a_games_news_and_marks_it_updated() {
     });
     let (request_id, url) = asked.expect("an http effect");
     assert!(url.starts_with("https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/?appid=1145360&"), "{url}");
-    assert!(matches!(frame.surface, Some(HuiSurface::Widget { ref body }) if !body.is_empty()));
+    assert!(matches!(frame.surface, Some(HuiSurface::Widget { ref body, .. }) if !body.is_empty()));
 
     // Steam's answer: a patch two days ago and an older post.
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
@@ -1020,11 +1020,16 @@ fn steam_news_shows_a_games_news_and_marks_it_updated() {
     let msg = json!({ "surface": "news", "phase": "update", "state": state, "msg": answer });
     let v = r.manager.invoke(id, "onSurface", msg, opts).unwrap();
     let frame = parse_hui_update(id, "news", v.clone()).unwrap();
-    let Some(HuiSurface::Widget { body }) = frame.surface else { panic!("a widget: {v}") };
+    let Some(HuiSurface::Widget { body, actions }) = frame.surface else { panic!("a widget: {v}") };
     let text = serde_json::to_string(&body).unwrap();
     assert!(text.contains("Patch 1.2 is out") && text.contains("\"Fixes crashes · and more\""), "{text}");
     assert!(text.contains("https://store.steampowered.com/news/app/1145360/view/11"), "{text}");
-    assert!(matches!(body.first(), Some(HuiNode::Badge { text, .. }) if text == "Updated 2 days ago"), "{text}");
+    // Its title's refresh asks Steam again.
+    assert!(matches!(actions.as_slice(), [HuiNode::Button { action, icon: Some(_), .. }] if action == "refresh"), "{actions:?}");
+    let state_now = v["state"].clone();
+    let again = json!({ "surface": "news", "phase": "update", "state": state_now, "msg": { "action": "refresh" } });
+    let refreshed = parse_hui_update(id, "news", r.manager.invoke(id, "onSurface", again, opts).unwrap()).unwrap();
+    assert!(refreshed.effects.iter().any(|e| matches!(e, HuiEffect::Http { .. })));
     let badge = || r.manager.snapshot().get_game("steam:1145360", id, "updated").cloned();
     assert_eq!(badge(), Some(json!(true)));
 
@@ -1057,11 +1062,11 @@ fn steam_news_shows_a_games_news_and_marks_it_updated() {
     // A game it cannot see (or with no Steam id): an empty widget, no room.
     let open = json!({ "surface": "news", "phase": "open", "props": { "target": "focus", "gameKey": "steam:hidden" } });
     let frame = parse_hui_update(id, "news", r.manager.invoke(id, "onSurface", open, opts).unwrap()).unwrap();
-    assert!(matches!(frame.surface, Some(HuiSurface::Widget { ref body }) if body.is_empty()));
+    assert!(matches!(frame.surface, Some(HuiSurface::Widget { ref body, .. }) if body.is_empty()));
     // In console mode, opened from a row, it says why.
     let open = json!({ "surface": "news", "phase": "open", "props": { "target": "console", "gameKey": "steam:hidden" } });
     let frame = parse_hui_update(id, "news", r.manager.invoke(id, "onSurface", open, opts).unwrap()).unwrap();
-    assert!(matches!(frame.surface, Some(HuiSurface::Widget { ref body }) if body.len() == 1));
+    assert!(matches!(frame.surface, Some(HuiSurface::Widget { ref body, .. }) if body.len() == 1));
     r.manager.supervisor().shutdown_all();
 }
 

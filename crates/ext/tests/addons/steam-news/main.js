@@ -251,7 +251,7 @@ export async function onSurface({ surface, phase, props, state, msg }, ctx) {
   const action = msg?.action ?? "";
   // An answer for the game shown (one for a game left behind is dropped).
   if (s.appId && action === `http:${requestId(s.appId)}`) return await received(s, msg, ctx);
-  if (action === "retry" && s.appId) return asking(s, s.items);
+  if (action === "refresh" && s.appId) return asking(s, s.items);
   return {};
 }
 
@@ -318,7 +318,10 @@ function frame(s) {
 }
 
 function widget(s) {
-  return { kind: "widget", body: body(s) };
+  // The refresh at the right of the section's title (nothing to refresh
+  // for a game with no Steam page).
+  const actions = s.appId ? [{ type: "button", label: "Refresh", icon: "refresh", action: "refresh", disabled: s.loading === true }] : [];
+  return { kind: "widget", body: body(s), actions };
 }
 
 function body(s) {
@@ -329,7 +332,7 @@ function body(s) {
   if (shown.length === 0) {
     if (s.loading) return [muted("Reading the news from Steam…")];
     if (s.error) {
-      return [muted(`Could not read the news: ${s.error}`), { type: "button", label: "Try again", action: "retry", variant: "ghost", icon: "refresh" }];
+      return [muted(`Could not read the news: ${s.error}`), { type: "button", label: "Try again", action: "refresh", variant: "ghost", icon: "refresh" }];
     }
     // Nothing to tell: on a game's page it takes no room.
     if (!s.console) return [];
@@ -338,10 +341,6 @@ function body(s) {
 
   const now = Date.now();
   const out = [];
-  const last = lastUpdate(s.items);
-  if (recent(last, s.opts.days, now)) {
-    out.push({ type: "badge", text: `Updated ${ago(last, now).toLowerCase()}`, tone: "success", icon: "refresh" });
-  }
   shown.forEach((n, i) => {
     if (i > 0) out.push({ type: "divider" });
     const meta = [ago(n.date, now), n.update ? "Update" : null].filter(Boolean).join(" · ");

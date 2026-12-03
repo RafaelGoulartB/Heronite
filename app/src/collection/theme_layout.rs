@@ -839,7 +839,7 @@ fn render_cached_ext_widget(widget_id: &str, ext: Option<&ExtThemeData>) -> Opti
     let spec = manifest.contributes.widgets.iter().find(|w| w.id == widget_name)?;
     let title = spec.label.clone().unwrap_or_else(|| manifest.name.clone()).into();
     let body = super::grid::ext_data_rows(ext_id, ext)?;
-    Some(super::grid::ExtWidgetPart { title, body })
+    Some(super::grid::ExtWidgetPart { title, body, actions: Vec::new() })
 }
 
 /// Turns `when`-free layout nodes into elements.

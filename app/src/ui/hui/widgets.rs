@@ -10,6 +10,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_ext::hui::HuiSurface;
 use heronite_ext::manifest::WidgetTarget;
@@ -75,8 +76,9 @@ pub fn widget_props(target: WidgetTarget, game_key: Option<&str>) -> Value {
 
 /// What a widget has to draw (see [`widget_view`]).
 pub enum WidgetShown {
-    /// Its surface's frame, live.
-    Live(AnyElement),
+    /// Its surface's frame, live, and the icon buttons of its title (none:
+    /// empty).
+    Live { body: AnyElement, actions: Vec<AnyElement> },
     /// Its frame has an empty body: nothing for this game, no room taken.
     Empty,
     /// No frame yet (the caller may draw the published data meanwhile).
@@ -172,12 +174,12 @@ pub fn widget_view(
                     }
                 });
             }
-            // `Some(empty)` once it has a frame.
+            // `Some((empty, its title's actions))` once it has a frame.
             let frame = service.read(cx).surface(surface).and_then(|s| {
                 s.surface.as_ref().map(|f| match f {
-                    HuiSurface::Widget { body } => body.is_empty(),
+                    HuiSurface::Widget { body, actions } => (body.is_empty(), actions.clone()),
                     // Not a widget's frame: the inline view draws nothing of it.
-                    _ => true,
+                    _ => (true, Vec::new()),
                 })
             });
             if frame.is_some() && !shown {
@@ -187,13 +189,43 @@ pub fn widget_view(
                     }
                 });
             }
+            let busy = service.read(cx).surface(surface).is_some_and(|s| s.busy);
             match frame {
                 None => WidgetShown::Pending,
-                Some(true) => WidgetShown::Empty,
-                Some(false) => WidgetShown::Live(view.into_any_element()),
+                Some((true, _)) => WidgetShown::Empty,
+                Some((false, actions)) => WidgetShown::Live {
+                    body: view.into_any_element(),
+                    actions: actions.iter().filter_map(|a| title_action(a, surface, busy, &service)).collect(),
+                },
             }
         }
     }
+}
+
+/// A widget's title action: its icon, small, with its label as tooltip;
+/// a click sends `{ action }` to the surface, as a button does (not while a
+/// turn of it runs).
+fn title_action(
+    node: &heronite_ext::hui::HuiNode,
+    surface: ActiveSurfaceId,
+    busy: bool,
+    service: &Entity<crate::services::extensions::ExtensionsService>,
+) -> Option<AnyElement> {
+    let heronite_ext::hui::HuiNode::Button { id, label, icon: Some(name), disabled, action, .. } = node else { return None };
+    let enabled = !disabled && !busy;
+    let (action, service) = (action.clone(), service.clone());
+    Some(
+        crate::ui::controls::icon_button(SharedString::from(id.clone()), super::ext_icon(name), 16., enabled)
+            .tooltip(crate::ui::tooltip(label.clone()))
+            .when(enabled, |d| {
+                d.on_click(move |_, _, cx| {
+                    service.update(cx, |s, cx| {
+                        let _ = s.send_surface_msg(surface, json!({ "action": action }), cx);
+                    });
+                })
+            })
+            .into_any_element(),
+    )
 }
 
 #[cfg(test)]

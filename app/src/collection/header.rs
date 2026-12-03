@@ -512,7 +512,8 @@ impl CollectionView {
             .into_iter()
             .filter_map(|(_, (ext_id, w))| {
                 let surface = w.surface.as_deref()?;
-                let WidgetShown::Live(el) = widget_view(&ext_id, &w.id, surface, WidgetTarget::Shell, game.as_deref(), cx) else {
+                let WidgetShown::Live { body: el, .. } = widget_view(&ext_id, &w.id, surface, WidgetTarget::Shell, game.as_deref(), cx)
+                else {
                     return None;
                 };
                 Some(div().flex_none().max_w(px(360.)).max_h(theme::HEADER_H).overflow_hidden().child(el).into_any_element())
