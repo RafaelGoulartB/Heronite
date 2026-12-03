@@ -299,9 +299,17 @@ impl Client {
             None => {
                 let basic = Auth::Basic(self.basic.clone());
                 let resp = make(&basic);
-                if status(&resp) != Some(401) {
-                    *self.auth.lock().unwrap() = Some(basic);
-                    return answer(resp);
+                match status(&resp) {
+                    Some(401) => {}
+                    // Basic auth went through: Sunshine.
+                    Some(200..=299) => {
+                        *self.auth.lock().unwrap() = Some(basic);
+                        return answer(resp);
+                    }
+                    // Nothing answered, or an answer both give before
+                    // looking at the sign-in (a 403 for the address, the
+                    // redirect to `/welcome`): still unknown.
+                    _ => return answer(resp),
                 }
                 // Not Sunshine's answer to basic auth: maybe Apollo. A
                 // login that fails in a way only a non-Apollo explains

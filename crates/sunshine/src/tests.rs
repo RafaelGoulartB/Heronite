@@ -360,6 +360,28 @@ fn sunshine_is_found_out_on_the_first_read() {
     assert_eq!(client.dialect(), Some(Dialect::Sunshine));
 }
 
+#[test]
+fn a_host_that_does_not_let_the_request_through_stays_unknown() {
+    // Nothing answering, or an answer Sunshine and Apollo both give before
+    // looking at the sign-in, says nothing about which one it is.
+    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let gone = Client::new(&format!("http://127.0.0.1:{port}"), USER, PASS).unwrap();
+    assert!(matches!(gone.apps(), Err(Error::Unreachable(_))));
+    assert_eq!(gone.dialect(), None);
+
+    let mock = Mock::start(users_apps());
+    let client = mock.client();
+    mock.force(307);
+    assert_eq!(client.apps(), Err(Error::NotSetUp));
+    mock.force(403);
+    assert_eq!(client.apps(), Err(Error::Forbidden));
+    assert_eq!(client.dialect(), None);
+    // Once the host lets a request through, the same client finds out.
+    mock.state.lock().unwrap().force = None;
+    client.apps().unwrap();
+    assert_eq!(client.dialect(), Some(Dialect::Sunshine));
+}
+
 /// The user's own applications on an Apollo: every one carries a `uuid`.
 fn apollo_users_apps() -> Vec<Value> {
     vec![
