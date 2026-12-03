@@ -41,12 +41,15 @@ pub fn build_isolated_command(spec: &HostSandboxSpec) -> io::Result<Command> {
 /// the guard closes the job handle and terminates all processes in the job.
 /// A no-op on Unix (where `--die-with-parent` handles child lifetime).
 #[derive(Debug)]
-pub struct JobGuard(sys::JobHandle);
+pub struct JobGuard {
+    /// Held only to be closed when the guard drops.
+    _job: sys::JobHandle,
+}
 
 /// Attaches `child` to a new job object configured with `KILL_ON_JOB_CLOSE`
 /// and an optional `memory_limit_bytes` cap on Windows. A no-op on Unix.
 pub fn attach_job_object(child: &Child, memory_limit_bytes: Option<u64>) -> io::Result<JobGuard> {
-    sys::attach_job_object(child, memory_limit_bytes).map(JobGuard)
+    sys::attach_job_object(child, memory_limit_bytes).map(|job| JobGuard { _job: job })
 }
 
 /// Resident set size (working set on Windows) of `pid` in bytes, or `None` if
