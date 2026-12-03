@@ -779,9 +779,10 @@ fn an_optional_background_waits_for_the_users_approval() {
     r.manager.supervisor().shutdown_all();
 }
 
-/// The boot-video example: a boot moment answered with an overlay playing
-/// the built-in intro (console) or the chosen file (desktop), closed when
-/// the video ends. Its manifest and script are the add-on's own.
+/// The boot-video example: a boot moment, due only once a video is chosen
+/// for its mode, answered with an overlay playing that file, closed when
+/// the video ends (with a notice when it could not play). Its manifest and
+/// script are the add-on's own (`tests/addons/boot-video`).
 #[test]
 fn a_boot_moment_plays_the_chosen_video_and_nothing_without_one() {
     use heronite_ext::hui::{parse_hui_frame, HuiNode, HuiSurface};
@@ -831,20 +832,26 @@ fn a_boot_moment_plays_the_chosen_video_and_nothing_without_one() {
     let ended = json!({ "surface": "intro", "phase": "update", "msg": { "action": "ended" } });
     let value = r.manager.invoke("boot-video", "onSurface", ended, InvokeOptions::interactive()).unwrap();
     assert_eq!(value["effects"], json!([{ "effect": "close" }]));
+    // It could not play: closed, saying why.
+    let failed = json!({ "surface": "intro", "phase": "update", "msg": { "action": "ended", "error": "cannot play" } });
+    let value = r.manager.invoke("boot-video", "onSurface", failed, InvokeOptions::interactive()).unwrap();
+    assert_eq!(value["effects"][0]["effect"], "toast");
+    assert_eq!(value["effects"][1], json!({ "effect": "close" }));
     r.manager.supervisor().shutdown_all();
 }
 
 /// The library-exporter example: its dialog reads, and Export writes the
-/// whole library as CSV where the user chose. Its manifest and script are
-/// the add-on's own.
+/// whole library (hidden games aside) as CSV or JSON where the user chose.
+/// Its manifest and script are the add-on's own
+/// (`tests/addons/library-exporter`).
 #[test]
 fn the_library_exporter_writes_the_library() {
     use heronite_ext::hui::{parse_hui_update, HuiSurface};
     let r = rig();
     let folder = r.dir.path().join("library-exporter");
     std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(folder.join("extension.toml"), manifest_of("library-exporter", EXPORTER_MANIFEST)).unwrap();
-    std::fs::write(folder.join("main.js"), EXPORTER_SCRIPT).unwrap();
+    std::fs::write(folder.join("extension.toml"), include_str!("addons/library-exporter/extension.toml")).unwrap();
+    std::fs::write(folder.join("main.js"), include_str!("addons/library-exporter/main.js")).unwrap();
     r.manager.register_dev(&folder).unwrap();
 
     let opts = InvokeOptions::interactive();
@@ -868,7 +875,20 @@ fn the_library_exporter_writes_the_library() {
     assert_eq!(v["effects"], json!([{ "effect": "close" }]), "{v}");
     let csv = std::fs::read_to_string(&out).unwrap();
     assert!(csv.starts_with("\u{feff}Title,Store,Platforms,Status"), "{csv}");
-    assert!(csv.contains("Hades,steam,Linux,Backlog,Roguelike"), "{csv}");
+    assert!(csv.contains("Hades,Steam,Linux,Backlog,Roguelike"), "{csv}");
+    assert!(!csv.contains("Hidden Game"), "a hidden game is left out: {csv}");
+
+    // JSON, for other programs: ids and minutes as well.
+    let out = r.dir.path().join("library.json");
+    *SAVE_TO.lock() = Some(out.clone());
+    let json_state = json!({ "format": "json", "onlyInstalled": false, "note": null });
+    let v = r.manager.invoke_with_gesture("library-exporter", "onSurface", msg(&json_state, json!({ "action": "export" })), opts).unwrap();
+    assert_eq!(v["effects"], json!([{ "effect": "close" }]), "{v}");
+    let doc: Value = serde_json::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
+    assert_eq!(doc["format"], "heronite-library");
+    assert_eq!(doc["games"][0]["key"], "steam:1145360");
+    assert_eq!(doc["games"][0]["statusId"], "backlog");
+    assert_eq!(doc["games"][0]["playtimeMins"], 420);
     r.manager.supervisor().shutdown_all();
 }
 
@@ -905,7 +925,7 @@ fn steam_news_shows_a_games_news_and_marks_it_updated() {
     // Steam's answer: a patch two days ago and an older post.
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
     let steam = json!({ "appnews": { "appid": 1145360, "newsitems": [
-        { "gid": "11", "title": "Patch 1.2 [b]is out[/b]", "contents": "[img src=\"{STEAM_CLAN_IMAGE}/1/a.png\"][/img][p]Fixes <i>crashes</i>[/p][list][*]and more[/*][/list]", "date": now - 2 * 86400, "appid": 1145360, "tags": ["patchnotes"] },
+        { "gid": "11", "title": "Patch 1.2 [b]is out[/b]", "contents": "[img src=\"{STEAM_CLAN_IMAGE}/1/a.png\"][/img]{STEAM_CLAN_LOC_IMAGE}/2/b.jpg[p]Fixes <i>crashes</i>\u{200B}[/p][list][*]and more[/*][/list]", "date": now - 2 * 86400, "appid": 1145360, "tags": ["patchnotes"] },
         { "gid": "10", "title": "A year of Hades", "contents": "Thank you!", "date": now - 40 * 86400, "appid": 1145360 }
     ] } });
     let answer =
@@ -952,6 +972,15 @@ fn steam_news_shows_a_games_news_and_marks_it_updated() {
     let kept = parse_hui_update(id, "news", v).unwrap();
     assert!(kept.surface.is_none() && kept.effects.is_empty());
 
+    // Steam keeps a tool's news private (403 and `{}`): no news, no room.
+    let open = json!({ "surface": "news", "phase": "open", "props": { "target": "focus", "gameKey": "steam:1145360" } });
+    let state = r.manager.invoke(id, "onSurface", open, opts).unwrap()["state"].clone();
+    let private = json!({ "action": format!("http:{request_id}"), "requestId": request_id, "ok": false, "status": 403, "body": "{}" });
+    let v =
+        r.manager.invoke(id, "onSurface", json!({ "surface": "news", "phase": "update", "state": state, "msg": private }), opts).unwrap();
+    let frame = parse_hui_update(id, "news", v.clone()).unwrap();
+    assert!(matches!(frame.surface, Some(HuiSurface::Widget { ref body, .. }) if body.is_empty()), "{v}");
+
     // A game it cannot see (or with no Steam id): an empty widget, no room.
     let open = json!({ "surface": "news", "phase": "open", "props": { "target": "focus", "gameKey": "steam:hidden" } });
     let frame = parse_hui_update(id, "news", r.manager.invoke(id, "onSurface", open, opts).unwrap()).unwrap();
@@ -962,211 +991,3 @@ fn steam_news_shows_a_games_news_and_marks_it_updated() {
     assert!(matches!(frame.surface, Some(HuiSurface::Widget { ref body, .. }) if body.len() == 1));
     r.manager.supervisor().shutdown_all();
 }
-
-const EXPORTER_MANIFEST: &str = r##"
-
-[permissions.library]
-read = ["games", "playtime"]
-
-[permissions.files]
-export = true
-
-[[contributes.commands]]
-id = "export"
-label = "Export library…"
-icon = "download"
-
-[[contributes.sidebar]]
-id = "export"
-label = "Export library"
-icon = "download"
-command = "export"
-
-[[settings]]
-key = "format"
-type = "select"
-label = "Format"
-default = "csv"
-options = [
-  { value = "csv", label = "CSV (spreadsheets)" },
-  { value = "json", label = "JSON (other programs)" },
-  { value = "html", label = "HTML (a page to read or print)" },
-]
-
-[[settings]]
-key = "onlyInstalled"
-type = "switch"
-label = "Only installed games"
-default = false
-"##;
-
-const EXPORTER_SCRIPT: &str = r##"// Library Exporter: a dialog to pick the format, then the whole library
-// (read in pages) written as CSV, JSON or HTML and saved where the user
-// chooses. Nothing is sent anywhere.
-
-const PAGE = 500;
-const FORMATS = {
-  csv: { label: "CSV (spreadsheets)", ext: "csv" },
-  json: { label: "JSON (other programs)", ext: "json" },
-  html: { label: "HTML (a page to read or print)", ext: "html" },
-};
-const PROJECTION = ["status", "categories", "platforms", "rating", "playtimeMins"];
-
-// The palette's "Export library…" and the menu entry open the dialog.
-export async function onCommand({ command }, ctx) {
-  if (command === "export") await ctx.call("ui.openSurface", { surface: "export" });
-  return { ok: true };
-}
-
-export async function onSurface({ surface, phase, state, msg }, ctx) {
-  if (surface !== "export") return { effects: [{ effect: "close" }] };
-
-  if (phase === "open") {
-    const format = (await ctx.call("settings.get", { key: "format" })) ?? "csv";
-    const onlyInstalled = (await ctx.call("settings.get", { key: "onlyInstalled" })) === true;
-    const next = { format: FORMATS[format] ? format : "csv", onlyInstalled, note: null };
-    return frame(next);
-  }
-
-  const s = { ...state };
-  switch (msg?.action) {
-    case "format":
-      if (FORMATS[msg.value]) s.format = msg.value;
-      return frame(s);
-    case "installed":
-      s.onlyInstalled = msg.value === true;
-      return frame(s);
-    case "cancel":
-      return { effects: [{ effect: "close" }] };
-    case "export":
-      return await exportNow(s, ctx);
-    default:
-      return frame(s);
-  }
-}
-
-function frame(s) {
-  return {
-    surface: {
-      kind: "dialog",
-      title: "Export library",
-      width: "narrow",
-      body: [
-        { type: "text", text: "Your games' titles, stores, platforms, statuses, categories, ratings and play time, in one file saved where you choose." },
-        {
-          type: "select",
-          name: "format",
-          label: "Format",
-          value: s.format,
-          options: Object.entries(FORMATS).map(([value, f]) => ({ value, label: f.label })),
-          onChange: "format",
-        },
-        { type: "checkbox", name: "installed", label: "Only installed games", checked: s.onlyInstalled, onChange: "installed" },
-        ...(s.note ? [{ type: "banner", tone: s.note.tone, text: s.note.text }] : []),
-      ],
-      footer: [
-        { type: "button", label: "Cancel", action: "cancel", variant: "ghost" },
-        { type: "button", label: "Export", action: "export", variant: "primary", icon: "download" },
-      ],
-    },
-    state: s,
-  };
-}
-
-// Reads every game (in pages), writes the file and asks where to save it.
-async function exportNow(s, ctx) {
-  const filter = s.onlyInstalled ? { installed: true } : {};
-  const games = [];
-  for (let offset = 0; ; offset += PAGE) {
-    const page = await ctx.call("games.query", { filter, projection: PROJECTION, limit: PAGE, offset });
-    games.push(...page);
-    if (page.length < PAGE) break;
-  }
-  const statuses = Object.fromEntries((await ctx.call("games.statuses", {})).map((st) => [st.id, st.name]));
-  const rows = games
-    .map((g) => ({
-      title: g.title,
-      store: g.store,
-      platforms: g.platforms ?? [],
-      status: g.status ? statuses[g.status] ?? g.status : "",
-      categories: g.categories ?? [],
-      favourite: !!g.favourite,
-      installed: !!g.installed,
-      rating: g.rating ?? null,
-      hoursPlayed: g.playtimeMins != null ? Math.round((g.playtimeMins / 60) * 10) / 10 : null,
-    }))
-    .sort((a, b) => a.title.localeCompare(b.title));
-
-  const day = new Date().toISOString().slice(0, 10);
-  const text = s.format === "json" ? toJson(rows) : s.format === "html" ? toHtml(rows, day) : toCsv(rows);
-  const saved = await ctx.call("files.saveAs", {
-    suggestedName: `heronite-library-${day}.${FORMATS[s.format].ext}`,
-    text,
-    filters: [FORMATS[s.format].ext],
-    title: "Save the library",
-  });
-  if (!saved) return frame({ ...s, note: null }); // The user cancelled the dialog.
-  await ctx.call("ui.notify", { title: "Library exported", message: `${rows.length} games saved to ${saved.name}` });
-  return { effects: [{ effect: "close" }] };
-}
-
-const COLUMNS = [
-  ["Title", (r) => r.title],
-  ["Store", (r) => r.store],
-  ["Platforms", (r) => r.platforms.join("; ")],
-  ["Status", (r) => r.status],
-  ["Categories", (r) => r.categories.join("; ")],
-  ["Favourite", (r) => (r.favourite ? "yes" : "")],
-  ["Installed", (r) => (r.installed ? "yes" : "")],
-  ["Rating", (r) => (r.rating ?? "")],
-  ["Hours played", (r) => (r.hoursPlayed ?? "")],
-];
-
-function csvCell(v) {
-  const s = String(v);
-  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-}
-
-// With a byte-order mark, so spreadsheet programs read accents right.
-function toCsv(rows) {
-  const lines = [COLUMNS.map(([h]) => h).join(",")];
-  for (const r of rows) lines.push(COLUMNS.map(([, f]) => csvCell(f(r))).join(","));
-  return "﻿" + lines.join("\r\n") + "\r\n";
-}
-
-function toJson(rows) {
-  return JSON.stringify({ exportedAt: new Date().toISOString(), games: rows }, null, 2) + "\n";
-}
-
-function esc(s) {
-  return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-}
-
-function toHtml(rows, day) {
-  const head = COLUMNS.map(([h]) => `<th>${esc(h)}</th>`).join("");
-  const body = rows.map((r) => `<tr>${COLUMNS.map(([, f]) => `<td>${esc(f(r))}</td>`).join("")}</tr>`).join("\n");
-  const hours = Math.round(rows.reduce((t, r) => t + (r.hoursPlayed ?? 0), 0));
-  return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>My game library</title>
-<style>
-  body { font: 14px/1.45 system-ui, sans-serif; margin: 32px; color: #1d2230; }
-  h1 { font-size: 22px; margin: 0 0 4px; } p { color: #5b6275; margin: 0 0 20px; }
-  table { border-collapse: collapse; width: 100%; }
-  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid #e3e6ee; vertical-align: top; }
-  th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #5b6275; }
-  tr:nth-child(even) td { background: #f7f8fb; }
-  @media (prefers-color-scheme: dark) {
-    body { background: #12151d; color: #e6e8ef; } p, th { color: #9aa1b4; }
-    th, td { border-color: #262b38; } tr:nth-child(even) td { background: #171b25; }
-  }
-</style></head><body>
-<h1>My game library</h1>
-<p>${rows.length} games · ${hours} hours played · exported ${esc(day)} from Heronite</p>
-<table><thead><tr>${head}</tr></thead><tbody>
-${body}
-</tbody></table>
-</body></html>
-`;
-}
-"##;

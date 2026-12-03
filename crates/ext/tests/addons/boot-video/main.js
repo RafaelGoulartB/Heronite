@@ -20,20 +20,24 @@ export async function onSurface({ surface, phase, props, msg }, ctx) {
     const src = await videoFor(ctx, props?.mode === "console" ? "console" : "desktop");
     if (!src) return { effects: [{ effect: "close" }] };
     const sound = (await setting(ctx, "sound")) !== false;
-    const skippable = (await setting(ctx, "skippable")) !== false;
     return {
       surface: {
+        // Always skippable: a long video never keeps Heronite away.
         kind: "overlay",
-        dismissible: skippable,
-        body: [{ type: "video", id: "intro", src, fit: "cover", muted: !sound, onEnd: "ended" }],
+        dismissible: true,
+        // All of the video, with bars where its shape is not the window's.
+        body: [{ type: "video", id: "intro", src, muted: !sound, onEnd: "ended" }],
       },
     };
   }
 
-  // The video ended or could not play: the app shows.
+  // The video ended or could not play: the app shows (saying why it did
+  // not play, rather than a black flash and nothing).
   if (msg?.action === "ended") {
-    if (msg.error) await ctx.call("log.info", { message: `intro video: ${msg.error}` });
-    return { effects: [{ effect: "close" }] };
+    if (!msg.error) return { effects: [{ effect: "close" }] };
+    await ctx.call("log.info", { message: `intro video: ${msg.error}` });
+    const message = "Boot Video: the video could not play. Is ffmpeg installed, and is the file still there?";
+    return { effects: [{ effect: "toast", message, tone: "warning" }, { effect: "close" }] };
   }
   return {};
 }

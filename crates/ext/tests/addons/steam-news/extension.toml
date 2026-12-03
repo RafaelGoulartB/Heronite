@@ -5,7 +5,7 @@
 api = 1
 id = "steam-news"
 name = "Steam News"
-version = "1.0.1"
+version = "1.0.2"
 author = "Heronite"
 license = "MIT"
 homepage = "https://github.com/RafaelGoulartB/heronite-addons-official/tree/main/extensions/steam-news"
@@ -28,13 +28,11 @@ read = ["games"]
 [permissions.background]
 every = "30m"
 
-# A game's badge: true while its last update is recent. Also a field for
-# smart groups ("updated lately").
+# A game's badge: true while its last update is recent.
 [[data]]
 key = "updated"
 scope = "game"
 type = "bool"
-expose = true
 
 # The line under "Last check" in the settings.
 [[data]]

@@ -1,0 +1,48 @@
+# Library Exporter: your library as a CSV, JSON or HTML file, saved where
+# you choose. Reads your games and how long you played them; nothing leaves
+# your computer.
+api = 1
+id = "library-exporter"
+name = "Library Exporter"
+version = "1.0.1"
+author = "Heronite"
+license = "MIT"
+homepage = "https://github.com/RafaelGoulartB/heronite-addons-official/tree/main/extensions/library-exporter"
+description = "Exports your library to a CSV, JSON or HTML file: titles, stores, platforms, statuses, categories, ratings and play time."
+main = "main.js"
+# Room for a large library: every game is held while the file is written.
+memory = "64MB"
+
+[permissions.library]
+read = ["games", "playtime"]
+
+[permissions.files]
+export = true
+
+[[contributes.commands]]
+id = "export"
+label = "Export library…"
+icon = "download"
+
+[[contributes.sidebar]]
+id = "export"
+label = "Export library"
+icon = "download"
+command = "export"
+
+[[settings]]
+key = "format"
+type = "select"
+label = "Format"
+default = "csv"
+options = [
+  { value = "csv", label = "CSV (spreadsheets)" },
+  { value = "json", label = "JSON (other programs)" },
+  { value = "html", label = "HTML (a page to read or print)" },
+]
+
+[[settings]]
+key = "onlyInstalled"
+type = "switch"
+label = "Only installed games"
+default = false

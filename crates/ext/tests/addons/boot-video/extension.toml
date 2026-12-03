@@ -8,13 +8,13 @@ version = "1.0.2"
 author = "Heronite"
 license = "MIT"
 homepage = "https://github.com/RafaelGoulartB/heronite-addons-official/tree/main/extensions/boot-video"
-description = "Plays a video of yours when Heronite starts, like a console booting up: one for console mode, one for the desktop. Any key, click or controller button skips it."
+description = "Plays a video of yours when Heronite starts, like a console booting up: one for console mode, one for the desktop. Any key or click (or a controller button in console mode) skips it."
 main = "main.js"
 
 # The videos you choose: read only, and only the file you pick.
 [permissions.files]
 pick = [
-  { id = "console-video", kind = "file", access = "read", purpose = "The video played when Heronite starts in console mode" },
+  { id = "console-video", kind = "file", access = "read", purpose = "The video played when Heronite starts in or enters console mode" },
   { id = "desktop-video", kind = "file", access = "read", purpose = "The video played when Heronite starts on the desktop" },
 ]
 
@@ -43,26 +43,21 @@ when_setting = "consoleVideo"
 key = "consoleVideo"
 type = "file"
 label = "Console mode video"
-help = "Plays when Heronite starts in or enters console mode, only when you choose one."
+help = "Plays when Heronite starts in or enters console mode. Needs ffmpeg."
 pick = "console-video"
-filters = ["mp4", "webm", "mkv"]
+filters = ["mp4", "webm", "mkv", "mov", "m4v"]
 
 [[settings]]
 key = "desktopVideo"
 type = "file"
 label = "Desktop video"
-help = "Plays only when you choose one."
+help = "Plays when Heronite starts on the desktop. Needs ffmpeg."
 pick = "desktop-video"
-filters = ["mp4", "webm", "mkv"]
+filters = ["mp4", "webm", "mkv", "mov", "m4v"]
 
 [[settings]]
 key = "sound"
 type = "switch"
-label = "Play its sound"
-default = true
-
-[[settings]]
-key = "skippable"
-type = "switch"
-label = "Skip with any key, click or controller button"
+label = "Play the video's sound"
+help = "Sound plays on Linux; elsewhere the video plays silent."
 default = true
