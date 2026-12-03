@@ -231,7 +231,7 @@ pub struct SettingsPanel {
 
 impl SettingsPanel {
     pub fn new(paths: DataPaths, target: Target, section: Section, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
+        let home = crate::env::home().unwrap_or_else(|| "/".into());
         let steam_app = match &target {
             Target::Game(f) => f.steam_app_id.clone(),
             Target::Defaults => None,

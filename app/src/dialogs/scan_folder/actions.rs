@@ -174,7 +174,7 @@ fn spec_for(g: &FoundGame) -> SideloadSpec {
 fn add_games(paths: &DataPaths, games: &[FoundGame], own_prefixes: bool) -> anyhow::Result<()> {
     let specs: Vec<SideloadSpec> = games.iter().map(spec_for).collect();
     sideload::save_games(paths, &specs)?;
-    let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
+    let home = crate::env::home().unwrap_or_else(|| "/".into());
     let windows: Vec<&SideloadSpec> = specs.iter().filter(|s| s.platform == SideloadPlatform::Windows).collect();
     if !windows.is_empty() && heronite_platform::supported(heronite_platform::Feature::Wine) {
         let global = game_config::load_global(paths, &home);

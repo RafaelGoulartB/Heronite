@@ -91,6 +91,10 @@ pub fn language_keys(lang: &str) -> Vec<&'static str> {
         keys.extend(["latam", "spanish"]);
     } else if lang.starts_with("de") {
         keys.push("german");
+    } else if lang.starts_with("fr") {
+        keys.push("french");
+    } else if lang.starts_with("zh") {
+        keys.push("schinese");
     }
     keys.push("english");
     keys
@@ -217,9 +221,11 @@ mod tests {
                             ("brazilian", "Primeira"),
                             ("LATAM", "Primera"),
                             ("spanish", "Primera (ES)"),
+                            ("french", "Première"),
+                            ("schinese", "夜观星象"),
                             ("token", "T_NAME"),
                         ]),
-                        group("desc", &[string("english", "Do it"), string("brazilian", "Faca isso")]),
+                        group("desc", &[string("english", "Do it"), string("brazilian", "Faca isso"), string("schinese", "完成它")]),
                         int("hidden", 0),
                         string("icon", "first.jpg"),
                         string("icon_gray", "first_bw.jpg"),
@@ -271,6 +277,10 @@ mod tests {
         assert_eq!((first.icon.as_str(), first.icon_gray.as_str(), first.hidden), ("first.jpg", "first_bw.jpg", false));
         assert_eq!(first.slot, Some(("1".into(), 0)));
         assert_eq!(parse_schema(&bytes, "es").unwrap().entries[0].name, "Primera");
+        assert_eq!(parse_schema(&bytes, "fr").unwrap().entries[0].name, "Première");
+        let zh = parse_schema(&bytes, "zh-CN").unwrap();
+        assert_eq!((zh.entries[0].name.as_str(), zh.entries[0].description.as_str()), ("夜观星象", "完成它"));
+        assert_eq!(zh.entries[1].name, "Count", "missing zh-CN translation falls back to English");
         let en = parse_schema(&bytes, "en").unwrap();
         assert_eq!(en.entries[0].name, "First");
         let counted = &en.entries[1];
@@ -352,7 +362,11 @@ mod tests {
         assert_eq!(language_keys("pt-BR"), ["brazilian", "portuguese", "english"]);
         assert_eq!(language_keys("es-MX"), ["latam", "spanish", "english"]);
         assert_eq!(language_keys("de"), ["german", "english"]);
+        assert_eq!(language_keys("fr"), ["french", "english"]);
+        assert_eq!(language_keys("zh-CN"), ["schinese", "english"]);
         assert_eq!(language_keys("en"), ["english"]);
         assert_eq!(web_language("es"), "latam");
+        assert_eq!(web_language("fr"), "french");
+        assert_eq!(web_language("zh-CN"), "schinese");
     }
 }

@@ -9,7 +9,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::sideload::SideloadPlatform;
 
-use super::logic::clean_title;
+use super::logic::{clean_title, platforms};
 use super::{AddGameDialog, Mode};
 
 /// What a dropped path is.
@@ -48,6 +48,11 @@ fn rom_extensions() -> &'static HashSet<String> {
             .filter(|e| !NOT_ROM.contains(&e.as_str()))
             .collect()
     })
+}
+
+/// Whether Linux games can be added here (not on Windows, see [`platforms`]).
+fn linux_here() -> bool {
+    platforms().contains(&SideloadPlatform::Linux)
 }
 
 /// The program kind a file name says it is (`None`: not a program by name).
@@ -202,17 +207,21 @@ impl AddGameDialog {
                 set(&self.exe, exe.clone(), window, cx);
                 match exe_kind {
                     Kind::Windows => self.set_platform(SideloadPlatform::Windows, cx),
-                    Kind::Linux => self.set_platform(SideloadPlatform::Linux, cx),
-                    Kind::Rom | Kind::Folder | Kind::Other => self.executable_changed(&exe),
+                    Kind::Linux if linux_here() => self.set_platform(SideloadPlatform::Linux, cx),
+                    // A Linux program where Linux programs do not run (Windows):
+                    // the platform stays one this system has.
+                    Kind::Linux | Kind::Rom | Kind::Folder | Kind::Other => self.executable_changed(&exe),
                 }
                 self.fill_folder_from(&exe, window, cx);
             }
-            None => {
-                // A folder without a clear program: start it with a command in it.
+            // A folder without a clear program: start it with a command in it
+            // (Linux; on Windows the user picks its program).
+            None if linux_here() => {
                 self.by_command = true;
                 set(&self.folder, path.to_string_lossy().into_owned(), window, cx);
                 self.set_platform(SideloadPlatform::Linux, cx);
             }
+            None => {}
         }
         self.title_changed(window, cx);
         self.auto_find_art(window, cx);

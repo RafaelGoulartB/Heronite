@@ -91,5 +91,7 @@
   "Reading your Steam library is off. Turn it on in the Stores, on the Steam page.": "La lecture de votre bibliothèque Steam est désactivée. Activez-la dans Boutiques, sur la page Steam.",
   "{n} Steam game is running and stays. Remove it once it closes.": "{n} jeu Steam est en cours d’exécution et reste. Retirez-le une fois fermé.",
   "{n} Steam games are running and stay. Remove them once they close.": "{n} jeux Steam sont en cours d’exécution et restent. Retirez-les une fois fermés.",
-  "Could not tell which games are running.": "Impossible de savoir quels jeux sont en cours d’exécution."
+  "Could not tell which games are running.": "Impossible de savoir quels jeux sont en cours d’exécution.",
+  "Sync playtime with GOG": "Synchroniser le temps de jeu avec GOG",
+  "Send your play sessions to your GOG account when a GOG game closes (updating your profile playtime and activity feed, queuing offline sessions for later) and import GOG playtime for games not played here yet.": "Envoie vos sessions de jeu à votre compte GOG lorsqu’un jeu GOG se ferme (mettant à jour le temps de jeu de votre profil et votre fil d’activité, et mettant les sessions hors ligne en attente pour plus tard) et importe le temps de jeu GOG des jeux pas encore joués ici."
 }

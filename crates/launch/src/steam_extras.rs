@@ -12,7 +12,6 @@
 //! Proton prefix: there the plan stays bare.
 
 use heronite_data::models::GameInfo;
-use heronite_i18n::tr;
 use heronite_platform::Feature;
 
 use crate::plan::{CompanionPlan, LaunchPlan, SteamExtras};
@@ -29,7 +28,7 @@ pub fn supported() -> bool {
 /// The plan that has Steam start `app_id`, with the game's extras.
 pub fn plan(probe: &dyn Probe, game: &GameInfo, settings: &GameSettings, app_id: &str) -> LaunchPlan {
     if steam::find_steam_binary(probe).is_none() {
-        return LaunchPlan::Unavailable(tr!("Steam client was not found on PATH").into());
+        return LaunchPlan::Unavailable(steam::not_found_message());
     }
     let mut plan =
         LaunchPlan::SteamUri { app_id: app_id.to_string(), uri: steam::steam_uri("rungameid", app_id), extras: SteamExtras::default() };

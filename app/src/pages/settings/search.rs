@@ -285,6 +285,8 @@ const INDEX: &[(Section, &[&str])] = &[
         &[
             "Save backups (Ludusavi)",
             "Back up saves when a game closes",
+            "Only notify when a backup fails",
+            "Also back up while playing",
             "Use installed Ludusavi settings",
             "Ludusavi binary",
             "Save backup folder",

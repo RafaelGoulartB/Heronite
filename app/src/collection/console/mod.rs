@@ -15,6 +15,7 @@ mod actions;
 mod activity;
 mod art;
 mod backdrop;
+mod choices;
 mod controls;
 mod customize;
 mod ext;

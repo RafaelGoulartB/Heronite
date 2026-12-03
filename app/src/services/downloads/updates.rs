@@ -44,12 +44,18 @@ impl Downloads {
         let move_first = heronite_platform::supported(heronite_platform::Feature::EpicStore) && self.resume_interrupted_move(cx);
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_secs(5)).await;
+            if heronite_platform::supported(heronite_platform::Feature::GogStore) {
+                heronite_gog::playtime::flush_queue_in_background(&data_paths);
+            }
             if !move_first && this.update(cx, |this, cx| this.start_queue_when_online(cx)).is_err() {
                 return;
             }
             cx.background_executor().timer(Duration::from_secs(15)).await;
             let mut first = true;
             loop {
+                if !first && heronite_platform::supported(heronite_platform::Feature::GogStore) {
+                    heronite_gog::playtime::flush_queue_in_background(&data_paths);
+                }
                 let h = data_paths.clone();
                 let (on_startup, auto) = cx.background_spawn(async move { update_settings(&h) }).await;
                 // The startup check is what `checkForUpdatesOnStartup` asks
@@ -105,7 +111,7 @@ impl Downloads {
                                 );
                             }
                             None => {
-                                let n = this.updates.len();
+                                let n = this.healthy_epic_updates().count();
                                 let msg = if n > 0 {
                                     trn!(n, "Epic library refreshed: {n} update available", "Epic library refreshed: {n} updates available")
                                 } else {
@@ -149,10 +155,35 @@ impl Downloads {
 
     /// Queues an update for every installed Epic game that has one.
     pub fn update_all_epic(&mut self, cx: &mut Context<Self>) {
-        let apps: Vec<String> = self.updates.iter().cloned().collect();
+        let apps: Vec<String> = self.healthy_epic_updates().cloned().collect();
         for app in self.updatable(apps, cx) {
             if let Some(info) = library_entry(&self.data_paths, &app) {
                 self.queue_update(info, cx);
+            }
+        }
+    }
+
+    /// Whether at least one supported store is signed in and can be refreshed.
+    pub fn can_refresh_any(&self) -> bool {
+        (self.account.logged_in && heronite_platform::supported(heronite_platform::Feature::EpicStore))
+            || Store::ALL.into_iter().any(|s| s.available() && self.store(s).account.logged_in)
+    }
+
+    /// Whether any store library refresh is currently running.
+    pub fn is_refreshing_any(&self) -> bool {
+        self.refreshing || Store::ALL.into_iter().any(|s| self.store(s).refreshing)
+    }
+
+    /// Refreshes every signed-in store library (manual trigger from Downloads).
+    pub fn refresh_all_stores(&mut self, cx: &mut Context<Self>) {
+        if !self.refreshing && self.account.logged_in && heronite_platform::supported(heronite_platform::Feature::EpicStore) {
+            self.quiet_refresh = false;
+            self.auto_update_after_refresh = false;
+            self.refresh_library(cx);
+        }
+        for store in Store::ALL {
+            if store.available() && self.store(store).account.logged_in && !self.store(store).refreshing {
+                self.store_refresh(store, false, false, cx);
             }
         }
     }
@@ -227,10 +258,9 @@ impl Downloads {
     pub(super) fn queue_auto_updates(&mut self, only: Option<String>, cx: &mut Context<Self>) {
         let data_paths = self.data_paths.clone();
         let apps: Vec<String> = self
-            .updates
-            .iter()
-            .chain(&self.gog.updates)
-            .chain(&self.amazon.updates)
+            .healthy_epic_updates()
+            .chain(self.healthy_store_updates(Store::Gog))
+            .chain(self.healthy_store_updates(Store::Amazon))
             .filter(|a| only.as_ref().is_none_or(|o| o == *a) && !self.auto_failed.contains(*a))
             .cloned()
             .collect();

@@ -25,7 +25,7 @@ use heronite_emulation::{remember_save_state_key, HostEnv};
 use heronite_i18n::tr;
 use heronite_launch::probe::Probe;
 use heronite_launch::{LaunchEvent, SystemProbe};
-use heronite_media::capture::{ActiveGame, CaptureConfig, CaptureEvent, CaptureService, ServiceOptions};
+use heronite_media::capture::{ActiveGame, CaptureConfig, CaptureEvent, CaptureService, GameOutput, ServiceOptions};
 
 use crate::runtime::{GameRuntime, SessionInfo};
 
@@ -127,7 +127,7 @@ impl Session {
                 self.tell_client(app_name, false, cx);
                 self.tell_extensions(app_name, Some((*elapsed, record.is_some())), cx);
                 let periodic = self.periodic.remove(app_name);
-                self.game_ended(app_name, *elapsed, periodic, cx);
+                self.game_ended(app_name, *elapsed, record.is_some(), periodic, cx);
             }
             LaunchEvent::Error { app_name, .. } => {
                 self.running.remove(app_name);
@@ -205,7 +205,15 @@ impl Session {
             }
         })
         .detach();
-        let svc = CaptureService::new(std_tx, ServiceOptions { portal_app_id: Some("app.heronite.Heronite".into()), ..Default::default() });
+        // The display of the game's window (Hyprland, Sway), once its pid is known.
+        let runtime = self.runtime.clone();
+        let game_output = GameOutput(Arc::new(move |game: &ActiveGame| {
+            runtime.pid_of(&game.app_name).filter(|pid| *pid > 1).and_then(heronite_overlay::game_window::monitor)
+        }));
+        let svc = CaptureService::new(
+            std_tx,
+            ServiceOptions { portal_app_id: Some("app.heronite.Heronite".into()), game_output: Some(game_output), ..Default::default() },
+        );
         if let Some(cfg) = self.capture_cfg.clone() {
             svc.set_config(cfg);
         }
@@ -291,7 +299,10 @@ impl Session {
                     let runner = SystemRunner::default();
                     let env = LudusaviEnv { paths: &paths, runner: &runner, probe: &SystemProbe };
                     let tick = periodic_backup(&env, &game, current);
-                    if let Some(n) = tick.result.as_ref().and_then(|r| periodic_notice(r, &game.title)) {
+                    let only_failures = heronite_data::settings::load(&paths).map(|s| s.ludusavi.notify_only_on_failure).unwrap_or(false);
+                    if let Some(n) =
+                        tick.result.as_ref().and_then(|r| periodic_notice(r, &game.title)).filter(|n| !only_failures || n.error)
+                    {
                         // Fails only once the Session is gone: nobody to tell.
                         let _ = tx.unbounded_send(n);
                     }
@@ -327,12 +338,23 @@ impl Session {
     /// desktop notification (backup saved always; failures when no window).
     /// Periodic backups stop first; one still copying is waited for, so the
     /// after-play backup is the last one of the session.
-    fn game_ended(&mut self, app_name: &str, elapsed: Duration, periodic: Option<PeriodicBackups>, cx: &mut Context<Self>) {
+    fn game_ended(&mut self, app_name: &str, elapsed: Duration, recorded: bool, periodic: Option<PeriodicBackups>, cx: &mut Context<Self>) {
         if let Some(p) = &periodic {
             p.cancel();
         }
         let Some(info) = self.runtime.take_session(app_name) else { return };
+        let exited_at = SystemTime::now();
         let paths = self.data_paths.clone();
+        let gog_sync = (info.runner == "gog" && recorded)
+            .then(|| {
+                exited_at
+                    .checked_sub(elapsed)
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_secs() as i64)
+                    .filter(|&s| s > 0)
+                    .map(|started_unix| (paths.clone(), info.app_name.clone(), started_unix))
+            })
+            .flatten();
         PENDING.fetch_add(1, Ordering::SeqCst);
         cx.spawn(async move |this, cx| {
             let notice = cx
@@ -354,6 +376,15 @@ impl Session {
             // The extensions hear the game ended before a headless launch exits.
             if let Some(delivered) = cx.update(crate::services::extensions::flush_events) {
                 delivered.await;
+            }
+            // Runs after the backup notice so slow GOG auth/network never
+            // delays save-backup feedback, while still holding `PENDING` for
+            // headless launches.
+            if let Some((gog_paths, gog_app, started_unix)) = gog_sync {
+                cx.background_spawn(async move {
+                    heronite_gog::playtime::sync_session(&gog_paths, &gog_app, started_unix, elapsed);
+                })
+                .await;
             }
             PENDING.fetch_sub(1, Ordering::SeqCst);
             log::info!("post-game work of the session ended (result shown: {had_notice})");
@@ -392,11 +423,15 @@ pub fn after_play(
     probe: &dyn Probe,
 ) -> Option<Notice> {
     // A setting restored from Linux does not run it where it is off.
-    let ludusavi = match heronite_data::settings::load(paths) {
-        Ok(s) => s.ludusavi.enabled && heronite_platform::supported(heronite_platform::Feature::SaveBackups),
+    let (ludusavi, only_failures) = match heronite_data::settings::load(paths) {
+        Ok(s) => (
+            s.ludusavi.auto_backup_for(&info.runner, &info.app_name)
+                && heronite_platform::supported(heronite_platform::Feature::SaveBackups),
+            s.ludusavi.notify_only_on_failure,
+        ),
         Err(e) => {
             log::warn!("reading the settings after the game: {e:#}");
-            false
+            (false, false)
         }
     };
     if info.is_emulator {
@@ -419,7 +454,7 @@ pub fn after_play(
             elapsed_seconds: elapsed.as_secs(),
         },
     )?;
-    backup_notice(&result, &info.title)
+    backup_notice(&result, &info.title).filter(|n| !only_failures || n.error)
 }
 
 /// Saved backups are announced on the desktop; problems show in the
@@ -531,6 +566,25 @@ mod tests {
         let (_d2, paths2) = data_dir(ENABLED);
         assert_eq!(after_play(&paths2, &info(), Duration::from_secs(2), &runner, &probe), None);
         assert!(runner.0.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn opt_in_game_backs_up_when_global_is_off_and_respects_notify_only_on_failure() {
+        let _turn = turn();
+        let (_d, paths) = data_dir(
+            r#"{"ludusavi":{"enabled":false,"useInstalledConfig":false,"binaryPath":"","backupPath":"/backups","format":"zip","compression":"zstd","autoBackupOn":["sideload:hades"],"notifyOnlyOnFailure":true}}"#,
+        );
+        let runner = FakeLudusavi::default();
+        let probe = FakeProbe::new("/h").with_bin("ludusavi", "/usr/bin/ludusavi");
+        let n = after_play(&paths, &info(), Duration::from_secs(120), &runner, &probe);
+        assert_eq!(n, None, "success notice is hidden when notifyOnlyOnFailure is on");
+        if heronite_platform::supported(heronite_platform::Feature::SaveBackups) {
+            assert!(runner.0.lock().unwrap().iter().any(|c| c.starts_with("backup")));
+            // Failure notice still shows even when notifyOnlyOnFailure is on.
+            let err = after_play(&paths, &info(), Duration::from_secs(120), &runner, &FakeProbe::new("/h"));
+            let err = err.expect("failure notice is never hidden");
+            assert!(err.error);
+        }
     }
 
     #[test]

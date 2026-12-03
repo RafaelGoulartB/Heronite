@@ -148,6 +148,53 @@ fn a_linux_game_started_by_a_command_runs_it_in_its_folder() {
     assert!(p.command.program.ends_with("other"));
 }
 
+// Windows cannot start a `.lnk` as a program: the plan starts what it names,
+// with its arguments (then the game's), and follows it by its own name.
+#[cfg(windows)]
+#[test]
+fn a_shortcut_game_starts_the_program_it_names() {
+    use heronite_platform::shortcut::{write, Link};
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Hades");
+    let exe = folder.join("Hades.exe");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(&exe, b"MZ").unwrap();
+    let lnk = dir.path().join("Hades.lnk");
+    let link =
+        Link { target: exe.clone(), arguments: r#"-windowed "a b""#.into(), working_dir: Some(folder.clone()), ..Default::default() };
+    write(&lnk, &link).unwrap();
+    let lnk = lnk.to_string_lossy().into_owned();
+    let probe = crate::probe::SystemProbe;
+    let plan = build::windows_plan(&probe, &sideload("g", &lnk, "Windows"), &settings(json!({})), &lnk, vec!["-x".into()], "sideload");
+    let LaunchPlan::Native(p) = plan else { panic!("{plan:?}") };
+    let same = |a: &str, b: &std::path::Path| std::fs::canonicalize(a).unwrap() == std::fs::canonicalize(b).unwrap();
+    assert!(same(&p.command.program, &exe), "{}", p.command.program);
+    assert_eq!(p.command.args, ["-windowed", "a b", "-x"]);
+    assert!(same(p.command.cwd.as_deref().unwrap(), &folder));
+    assert_eq!(p.stop.kill_patterns, ["Hades.exe"]);
+    // One that names no program (a document): the shell's, not a game's.
+    let doc = dir.path().join("Manual.lnk");
+    std::fs::write(folder.join("manual.txt"), b"x").unwrap();
+    write(&doc, &Link { target: folder.join("manual.txt"), ..Default::default() }).unwrap();
+    let doc = doc.to_string_lossy().into_owned();
+    let plan = build::windows_plan(&probe, &sideload("g", &doc, "Windows"), &settings(json!({})), &doc, vec![], "sideload");
+    assert!(matches!(plan, LaunchPlan::Unavailable(_)), "{plan:?}");
+}
+
+// A Linux game's command (brought from Linux) is a line for a shell Windows
+// does not have: it does not start there, and never through `/bin/sh`.
+#[cfg(windows)]
+#[test]
+fn a_linux_game_started_by_a_command_does_not_run_on_windows() {
+    let mut game = sideload("g", "", "linux");
+    game.install.install_path = Some(r"C:\Games\gow3".into());
+    game.rest.insert(heronite_data::sideload::COMMAND_KEY.into(), json!(r".\gow3.bat --fullscreen"));
+    let probe = FakeProbe::new(r"C:\Users\u").with_path(r"C:\Games\gow3").with_path(r"C:\Games\gow3\gow3.bat");
+    let plan =
+        build_plan_with_settings(&ctx(json!({})), &probe, &game, Some(&meta("executable")), &settings(json!({})), &Default::default());
+    assert_eq!(plan, LaunchPlan::Unavailable("Linux programs do not run on Windows".into()));
+}
+
 // A Windows program reads its arguments the Windows way (a backslash is a
 // path separator), a Linux one the shell's way, and neither is cut at a quote
 // that is never closed.
@@ -377,7 +424,9 @@ fn steam_games_become_uris_when_steam_exists() {
         LaunchPlan::SteamUri { app_id: "400".into(), uri: "steam://rungameid/400".into(), extras: Default::default() }
     );
     let plan = build_plan_with_settings(&ctx(json!({})), &FakeProbe::new("/h"), &game, Some(&m), &settings(json!({})), &Default::default());
-    assert_eq!(plan, LaunchPlan::Unavailable("Steam client was not found on PATH".into()));
+    assert_eq!(plan, LaunchPlan::Unavailable(crate::steam::not_found_message()));
+    // Windows looks in Steam's folder, not on the PATH.
+    assert_eq!(crate::steam::not_found_message().ends_with("on PATH"), !cfg!(windows));
 }
 
 #[test]
@@ -793,11 +842,58 @@ fn exe_emulators_run_through_wine() {
 }
 
 #[test]
-fn browser_and_unknown_runners_are_unavailable() {
-    let mut browser = sideload("b", "", "Browser");
-    browser.install.platform = Some("Browser".into());
-    let plan = build_plan_with_settings(&ctx(json!({})), &FakeProbe::new("/h"), &browser, None, &settings(json!({})), &Default::default());
-    assert!(plan.unavailable_reason().unwrap().contains("Browser"));
+fn browser_games_build_a_browser_plan_and_validate_url() {
+    let probe = FakeProbe::new("/h");
+    let c = ctx(json!({}));
+    let s = settings(json!({}));
+
+    let mut game = sideload("b", "", "Browser");
+    game.rest.insert("browserUrl".into(), json!("https://example.com/play"));
+    assert_eq!(
+        build_plan_with_settings(&c, &probe, &game, None, &s, &Default::default()),
+        LaunchPlan::Browser { url: "https://example.com/play".into() }
+    );
+
+    // Browser games have no Sandbox tab, so a leftover sandbox flag (e.g. after
+    // switching an existing game to Browser) must not block opening the URL.
+    let sandboxed = settings(json!({ "heroniteSandbox": { "enabled": true } }));
+    assert_eq!(
+        build_plan_with_settings(&c, &probe, &game, None, &sandboxed, &Default::default()),
+        LaunchPlan::Browser { url: "https://example.com/play".into() }
+    );
+
+    // Lowercase platform and http:// URL work too.
+    let mut http = sideload("b2", "", "browser");
+    http.rest.insert("browserUrl".into(), json!("http://localhost:8080/game"));
+    assert_eq!(
+        build_plan_with_settings(&c, &probe, &http, None, &s, &Default::default()),
+        LaunchPlan::Browser { url: "http://localhost:8080/game".into() }
+    );
+
+    // Bare host/path (e.g. from a script or manual edit) defaults to https://.
+    let mut bare = sideload("b3", "", "Browser");
+    bare.rest.insert("browserUrl".into(), json!("example.com/play"));
+    assert_eq!(
+        build_plan_with_settings(&c, &probe, &bare, None, &s, &Default::default()),
+        LaunchPlan::Browser { url: "https://example.com/play".into() }
+    );
+
+    // Missing URL is reported clearly.
+    let missing = sideload("b4", "", "Browser");
+    let plan = build_plan_with_settings(&c, &probe, &missing, None, &s, &Default::default());
+    assert!(plan.unavailable_reason().unwrap().contains("URL"), "{plan:?}");
+
+    // Non-http(s) schemes are refused before reaching the desktop opener.
+    for bad in ["file:///etc/passwd", "javascript:alert(1)", "https://", "-flag"] {
+        let mut g = sideload("b5", "", "Browser");
+        g.rest.insert("browserUrl".into(), json!(bad));
+        let plan = build_plan_with_settings(&c, &probe, &g, None, &s, &Default::default());
+        assert!(plan.unavailable_reason().is_some(), "expected {bad} to be rejected, got {plan:?}");
+    }
+}
+
+#[test]
+fn unknown_runners_and_uninstalled_store_games_are_unavailable() {
     let zoom = GameInfo { runner: "zoom".into(), app_name: "x".into(), ..Default::default() };
     let plan = build_plan_with_settings(&ctx(json!({})), &FakeProbe::new("/h"), &zoom, None, &settings(json!({})), &Default::default());
     assert!(plan.unavailable_reason().unwrap().contains("zoom"));

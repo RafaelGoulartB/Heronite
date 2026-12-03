@@ -59,7 +59,10 @@ pub fn setup_wrapper_env_vars(app_name: &str, runner: &str) -> Env {
     let mut ret = Env::new();
     ret.insert("HEROIC_APP_NAME".into(), app_name.into());
     ret.insert("HEROIC_APP_RUNNER".into(), runner.into());
-    ret.insert("GAMEID".into(), "umu-0".into());
+    // umu's game id: umu (Proton's launcher) is Linux's.
+    if !cfg!(windows) {
+        ret.insert("GAMEID".into(), "umu-0".into());
+    }
     let (source, store) = match runner {
         "gog" => (Some("gog"), Some("gog")),
         "legendary" => (Some("epic"), Some("egs")),
@@ -621,6 +624,6 @@ mod tests {
         let we = setup_wrapper_env_vars("Calluna", "legendary");
         assert_eq!(we["STORE"], "egs");
         assert_eq!(we["HEROIC_APP_SOURCE"], "epic");
-        assert_eq!(we["GAMEID"], "umu-0");
+        assert_eq!(we.get("GAMEID").map(String::as_str), (!cfg!(windows)).then_some("umu-0"));
     }
 }

@@ -219,6 +219,7 @@ impl GameSettingsDialog {
         let backups = save_backups::has_tab(&game).then(|| {
             let view = cx.new(|_| SaveBackupsView::new(ctx.data_paths.clone(), &game));
             cx.observe(&view, |_, _, cx| cx.notify()).detach();
+            cx.subscribe(&view, |_, _, &(), cx| cx.emit(DialogEvent::Changed)).detach();
             view
         });
         let has = |s: Section| panel.as_ref().is_some_and(|(_, secs)| secs.contains(&s));
@@ -523,7 +524,7 @@ const DRAWER_W: f32 = 580.;
 
 /// The game's settings have the sandbox on (a tiny read of its config).
 fn sandboxed(ctx: &DialogCtx, app_name: &str) -> bool {
-    let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
+    let home = crate::env::home().unwrap_or_else(|| "/".into());
     let settings = heronite_data::game_config::load_game(&ctx.data_paths, app_name, &home);
     heronite_launch::sandbox::Sandbox::from_map(&settings).enabled
 }

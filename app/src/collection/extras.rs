@@ -195,12 +195,14 @@ impl CollectionView {
     }
 
     /// A launch/install failed: a missing Steam client gets Heronite's
-    /// "Steam not found" message, everything else a toast.
+    /// "Steam not found" message, a missing Wine "Proton is needed" (where
+    /// Wine is: never on Windows, which has no Wine Manager), everything
+    /// else a toast.
     pub(super) fn report_launch_error(&mut self, error: String, cx: &mut Context<Self>) {
         if is_steam_missing(&error) {
             self.extras.steam_missing = true;
             cx.notify();
-        } else if heronite_launch::wine::is_no_wine_error(&error) {
+        } else if heronite_platform::supported(heronite_platform::Feature::Wine) && heronite_launch::wine::is_no_wine_error(&error) {
             self.extras.wine_missing = true;
             cx.notify();
         } else {
@@ -348,15 +350,11 @@ impl CollectionView {
         self.lib.as_ref().is_some_and(|l| l.settings.ludusavi.auto_backup_for(&game.runner, &game.app_name))
     }
 
-    /// Leaves the game out of the after-play backup or puts it back in. While
-    /// that backup is off for every game, opens Settings → Saves instead.
-    pub(super) fn set_auto_backup(&mut self, key: &str, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+    /// Turns after-play backup on or off for this game, independent of the
+    /// global default in Settings → Saves.
+    pub(super) fn set_auto_backup(&mut self, key: &str, on: bool, _window: &mut Window, cx: &mut Context<Self>) {
         let Some(lib) = self.lib.clone() else { return };
         let Some(game) = lib.get(key) else { return };
-        if !lib.settings.ludusavi.enabled {
-            self.open_settings_section(crate::pages::settings::Section::Saves, window, cx);
-            return;
-        }
         let (paths, runner, app_name) = (self.data_paths.clone(), game.runner.clone(), game.app_name.clone());
         cx.spawn(async move |this, cx| {
             let res = cx.background_spawn(async move { set_auto_backup(&paths, &runner, &app_name, on) }).await;
@@ -364,6 +362,7 @@ impl CollectionView {
                 if let Err(err) = res {
                     this.show_toast(tr!("Could not save the setting: {error}", error = format!("{err:#}")), true, cx);
                 }
+                this.facts.forget();
                 this.reload(cx);
             })
             .ok();

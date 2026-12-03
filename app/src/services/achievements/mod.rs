@@ -157,6 +157,44 @@ pub fn key_of(runner: &str, app_name: &str) -> String {
     format!("{runner}_{app_name}")
 }
 
+/// The interface language changed: refresh the loaded games whose sources
+/// localize (ignoring `MIN_GAP`) so their titles and descriptions follow.
+pub fn on_language_changed(cx: &mut App) {
+    if !enabled() {
+        return;
+    }
+    let Some(entity) = cx.try_global::<AchievementsGlobal>().map(|g| g.0.clone()) else { return };
+    entity.update(cx, |this, cx| {
+        let keys: Vec<String> = this
+            .games
+            .iter_mut()
+            .filter(|(_, e)| e.order.iter().any(|s| s.is_localized()))
+            .filter_map(|(k, e)| {
+                e.refreshed_at = None;
+                if e.refreshing {
+                    e.refresh_after = true;
+                    None
+                } else {
+                    Some(k.clone())
+                }
+            })
+            .collect();
+        for key in keys {
+            this.refresh(&key, cx);
+        }
+    });
+}
+
+/// Whether any source of `order` in `copy` needs a refresh (too old, or
+/// fetched in another interface language for a localized source).
+fn is_stale(copy: &GameAchievements, order: &[Source], lang: &str, now: DateTime<Utc>) -> bool {
+    order.iter().any(|s| match (copy.set(*s), copy.empty_at.get(s)) {
+        (Some(set), _) => now - set.fetched_at > STALE || (s.is_localized() && set.lang.as_deref() != Some(lang)),
+        (None, Some(at)) => now - *at > STALE_NONE,
+        (None, None) => true,
+    })
+}
+
 impl Achievements {
     fn new(data_paths: DataPaths, app_paths: AppPaths, cx: &mut Context<Self>) -> Self {
         let accounts = accounts::read(&data_paths);
@@ -270,11 +308,8 @@ impl Achievements {
             this.update(cx, |this, cx| {
                 let Some(entry) = this.games.get_mut(&key) else { return };
                 let now = Utc::now();
-                let stale = entry.order.iter().any(|s| match (copy.set(*s), copy.empty_at.get(s)) {
-                    (Some(set), _) => now - set.fetched_at > STALE,
-                    (None, Some(at)) => now - *at > STALE_NONE,
-                    (None, None) => true,
-                });
+                let lang = heronite_i18n::current().code();
+                let stale = is_stale(&copy, &entry.order, lang, now);
                 entry.game = Arc::new(copy);
                 entry.loaded = true;
                 cx.notify();
@@ -962,6 +997,7 @@ mod tests {
             external_id: "1".into(),
             title: None,
             fetched_at: Utc::now(),
+            lang: None,
             achievements,
             groups,
             unknown: Default::default(),
@@ -990,5 +1026,25 @@ mod tests {
         // Another source's sets say nothing about this one.
         let u = over_game(&GameAchievements::default(), vec![(Source::Steam, in_group("b", "7"))]);
         assert_eq!(u[0].group, None);
+    }
+
+    #[test]
+    fn localized_sets_are_stale_when_the_language_changes() {
+        let now = Utc::now();
+        let mut steam = set(Source::Steam, vec![], vec![]);
+        steam.fetched_at = now;
+        // Legacy copy without `lang` triggers a refresh for localized sources.
+        let game = GameAchievements { sets: vec![steam.clone()], ..Default::default() };
+        assert!(super::is_stale(&game, &[Source::Steam], "zh-CN", now));
+        // Matching language is fresh; switching language marks it stale.
+        steam.lang = Some("zh-CN".into());
+        let game = GameAchievements { sets: vec![steam], ..Default::default() };
+        assert!(!super::is_stale(&game, &[Source::Steam], "zh-CN", now));
+        assert!(super::is_stale(&game, &[Source::Steam], "fr", now));
+        // Unlocalized sources never go stale on language change.
+        let mut retro = set(Source::RetroAchievements, vec![], vec![]);
+        retro.fetched_at = now;
+        let game = GameAchievements { sets: vec![retro], ..Default::default() };
+        assert!(!super::is_stale(&game, &[Source::RetroAchievements], "zh-CN", now));
     }
 }

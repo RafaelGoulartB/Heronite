@@ -21,6 +21,7 @@ use heronite_emulation::ludusavi::restore::{
     FileKind, GameBackups, RestoreOutcome, RestorePlan, RestoreRequest, RestoreTarget, Tool, ToolError,
 };
 use heronite_emulation::ludusavi::{backup_for_game, game_wine_prefix, BackupReason, LudusaviEnv, LudusaviGame, SystemRunner};
+use heronite_emulation::settings_ext::set_auto_backup_override;
 use heronite_i18n::tr;
 use heronite_launch::settings::GlobalSettings;
 use heronite_launch::steam::SteamLocator;
@@ -141,6 +142,20 @@ pub struct SaveBackupsView {
     console_list: crate::console::list::ListNav,
     /// Console mode: the on-screen keyboard for the name.
     layer: crate::console::Layer,
+    /// Global `ludusavi.enabled` and this game's own override (`None` = follow Settings).
+    auto_backup_global: bool,
+    auto_backup: Option<bool>,
+}
+
+/// The per-game automatic backup choices: as in Settings, on, off.
+pub(super) const AUTO_BACKUP_CHOICES: [Option<bool>; 3] = [None, Some(true), Some(false)];
+
+pub(super) fn auto_backup_label(choice: Option<bool>) -> &'static str {
+    match choice {
+        None => tr!("As in Settings"),
+        Some(true) => tr!("On"),
+        Some(false) => tr!("Off"),
+    }
 }
 
 impl EventEmitter<()> for SaveBackupsView {}
@@ -199,6 +214,9 @@ impl SaveBackupsView {
         let run_kind = save_kind(game).unwrap_or(RunKind::None);
         let steam_app_id = if run_kind == RunKind::Steam { game.steam_launch_id.clone().filter(|s| !s.is_empty()) } else { None };
         let install_dir = game.game.install.install_path.as_deref().filter(|p| !p.is_empty()).map(PathBuf::from);
+        let (auto_backup_global, auto_backup) = heronite_data::settings::load(&paths)
+            .map(|s| (s.ludusavi.enabled, s.ludusavi.auto_backup_override(&game.runner, &game.app_name)))
+            .unwrap_or((false, None));
         Self {
             paths,
             game: LudusaviGame {
@@ -227,7 +245,42 @@ impl SaveBackupsView {
             console_backup: None,
             console_list: Default::default(),
             layer: Default::default(),
+            auto_backup_global,
+            auto_backup,
         }
+    }
+
+    pub(super) fn auto_backup_summary(&self) -> &'static str {
+        match (self.auto_backup, self.auto_backup_global) {
+            (None, true) => tr!("On, as in Settings → Saves."),
+            (None, false) => tr!("Off, as in Settings → Saves."),
+            (Some(true), _) => tr!("On for this game, whatever Settings → Saves says."),
+            (Some(false), _) => tr!("Off for this game, whatever Settings → Saves says."),
+        }
+    }
+
+    pub(super) fn set_auto_backup_choice(&mut self, choice: Option<bool>, cx: &mut Context<Self>) {
+        if self.auto_backup == choice {
+            return;
+        }
+        let prev = self.auto_backup;
+        self.auto_backup = choice;
+        cx.notify();
+        let (paths, runner, app_name) = (self.paths.clone(), self.game.runner.clone(), self.game.app_name.clone());
+        cx.spawn(async move |this, cx| {
+            let res = cx.background_spawn(async move { set_auto_backup_override(&paths, &runner, &app_name, choice) }).await;
+            this.update(cx, |v, cx| {
+                if let Err(err) = res {
+                    v.auto_backup = prev;
+                    v.notice = Some((tr!("Could not save the setting: {error}", error = format!("{err:#}")), true));
+                } else {
+                    cx.emit(());
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// The tab became visible: reads the backups the first time.

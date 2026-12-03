@@ -16,11 +16,17 @@
 //!    `signal-hook` thread turns it into a capture. Elsewhere, and on a
 //!    Hyprland that cannot be asked, the XDG GlobalShortcuts portal (`ashpd`)
 //!    delivers the activation.
-//! 3. On Hyprland the display under the pointer is captured with `grim`;
-//!    elsewhere the portal's Screenshot method gives what the desktop
-//!    captures (as a rule every display), and `grim` stands in where there
-//!    is no such portal. The PNG goes into the game's matched folder (or
-//!    `<root>/<sanitized title>`) and a [`CaptureEvent::Saved`] is sent.
+//! 3. On Hyprland and Sway one output is captured with `grim`: the one the
+//!    game's window is on ([`ServiceOptions::game_output`]), else the one
+//!    under the pointer (Hyprland) or the focused one (Sway); on
+//!    KDE Plasma the active monitor is captured through KWin's `ScreenShot2`
+//!    D-Bus interface (falling back to Spectacle on older Plasma when KWin
+//!    refuses restricted interfaces); elsewhere the portal's Screenshot
+//!    method gives what the desktop captures (as a rule every display), and
+//!    `grim` stands in where there is no such portal. Any file the portal
+//!    wrote for the request is removed once the PNG is saved into the game's
+//!    matched folder (or `<root>/<sanitized title>`) and a
+//!    [`CaptureEvent::Saved`] is sent.
 //!
 //! A desktop without a way to give an app a shortcut still captures: a key
 //! bound in its own settings to `heronite-rs --screenshot` reaches
@@ -49,9 +55,13 @@ mod hotkey;
 #[cfg(target_os = "linux")]
 mod hyprland;
 #[cfg(target_os = "linux")]
+mod kde;
+#[cfg(target_os = "linux")]
 mod portal;
 #[cfg(target_os = "linux")]
 mod service;
+#[cfg(target_os = "linux")]
+mod sway;
 #[cfg(not(any(target_os = "linux", windows)))]
 mod unsupported;
 #[cfg(windows)]
@@ -287,6 +297,17 @@ pub struct CaptureStatus {
     pub desktop_trigger: Option<String>,
 }
 
+/// The output (connector name, `DP-1`) a running game's window is on, when
+/// the desktop can say. Blocking; called on the capture's thread.
+#[derive(Clone)]
+pub struct GameOutput(pub std::sync::Arc<dyn Fn(&ActiveGame) -> Option<String> + Send + Sync>);
+
+impl std::fmt::Debug for GameOutput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("GameOutput(..)")
+    }
+}
+
 /// [`CaptureService`] construction options.
 #[derive(Debug, Clone, Default)]
 pub struct ServiceOptions {
@@ -296,6 +317,10 @@ pub struct ServiceOptions {
     /// refuses global shortcuts to an app it cannot name.
     pub portal_app_id: Option<String>,
     pub messages: CaptureMessages,
+    /// Where the game's window is, so a capture on Hyprland or Sway shows
+    /// the game's display; without it (or an answer), the pointer's
+    /// (Hyprland) or the focused one (Sway).
+    pub game_output: Option<GameOutput>,
 }
 
 /// A [`GlobalHotkey`] to register.

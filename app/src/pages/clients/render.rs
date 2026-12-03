@@ -16,7 +16,7 @@ use crate::ui::controls::{action_button, button, button_sm, button_sm_enabled, c
 use crate::ui::icon;
 
 fn home() -> String {
-    std::env::var("HOME").unwrap_or_default()
+    crate::env::home().unwrap_or_default()
 }
 
 /// The click handler of a button that runs `$action` of

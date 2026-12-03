@@ -1,5 +1,7 @@
 //! The game's public achievements page on Steam Community
-//! (`/stats/<appid>/achievements/`): its list without a key, for the games
+//! (`/achievements/<appid>`, which `/stats/<appid>/achievements/` redirects
+//! to — hitting the final URL directly keeps the `Steam_Language` cookie
+//! intact): its list without a key, for the games
 //! the client keeps no stats files of (never played on this PC). The page
 //! is rendered on the server with its data as JSON in
 //! `<script id="valve-ssr-data">`, whose `renderContext.queryData` (JSON in a
@@ -81,7 +83,7 @@ fn parse_schema(schema: &Value) -> Option<Schema> {
 
 /// The game's list in `lang` (Steam's language name, `brazilian`).
 pub fn schema(http: &Http, base: &str, app_id: &str, lang: &str) -> Result<Schema, String> {
-    let url = format!("{base}/stats/{app_id}/achievements/");
+    let url = format!("{base}/achievements/{app_id}");
     let response = http.get(url).header("Cookie", &format!("Steam_Language={lang}")).send().map_err(|e| format!("{e:#}"))?;
     if !response.ok() {
         return Err(format!("HTTP {}", response.status));
@@ -208,5 +210,36 @@ mod tests {
     fn a_page_without_data_has_no_schema() {
         assert!(parse_page("<html>nothing</html>").is_none());
         assert!(parse_page(&page(json!(null))).is_none());
+    }
+
+    #[test]
+    fn schema_requests_final_achievements_url_with_language_cookie() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let body = page_with(
+            "schema_v2",
+            json!({"appid": 3280350, "language": "schinese", "groups": [{"id": 0, "achievements": [
+                {"api_name": "trophy_000", "name": "夜观星象", "description": "描述"}]}]}),
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let n = stream.read(&mut buf).unwrap();
+            let req = String::from_utf8_lossy(&buf[..n]).into_owned();
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            req
+        });
+        let got = schema(&Http::default(), &format!("http://{addr}"), "3280350", "schinese").unwrap();
+        let req = server.join().unwrap();
+        assert!(req.starts_with("GET /achievements/3280350 "), "{req}");
+        assert!(req.to_ascii_lowercase().contains("cookie: steam_language=schinese"), "{req}");
+        assert_eq!(got.entries[0].name, "夜观星象");
     }
 }

@@ -223,7 +223,16 @@ pub fn build(
         }
     }
     let title = Some(conf.title.clone()).filter(|t| !t.is_empty() && !super::same_title(t, game_title));
-    AchievementSet { source, external_id: conf.npcommid.clone(), title, fetched_at: Utc::now(), achievements, groups, unknown: Map::new() }
+    AchievementSet {
+        source,
+        external_id: conf.npcommid.clone(),
+        title,
+        fetched_at: Utc::now(),
+        lang: None,
+        achievements,
+        groups,
+        unknown: Map::new(),
+    }
 }
 
 /// A trophy's picture in a trophy folder: `TROP000.PNG`, when it is there.

@@ -7,7 +7,9 @@
 //! limit, gamescope, scripts and programs alongside) and the runtime tracks it
 //! as the game's session. Other actions are plain processes: a Linux program
 //! or a command with the game's `HEROIC_GAME_*` variables, a Windows program
-//! in the game's prefix with its Wine.
+//! in the game's prefix with its Wine. On Windows a Windows program runs as
+//! it is (a shortcut or an installer through the shell, as a double click
+//! does), and Linux programs and commands do not run.
 
 use heronite_data::game_actions::{Action, ActionKind};
 use heronite_data::models::{GameInfo, LocalGameMeta};
@@ -15,6 +17,7 @@ use heronite_i18n::tr;
 use serde_json::Value;
 
 use crate::emulators::node_dirname;
+use crate::host::{run_mode, unavailable_reason, Os, RunMode};
 use crate::native::{detect_executable_kind, ExecutableKind};
 use crate::plan::{build_plan_with_settings, Command, LaunchOptions, LaunchPlan, PlanContext};
 use crate::probe::Probe;
@@ -43,9 +46,30 @@ pub fn game_folder(game: &GameInfo, probe: &dyn Probe) -> String {
         .unwrap_or_else(|| probe.home())
 }
 
+/// The system actions start on, and how it runs a program made for each
+/// system ([`run_mode`]); tests pretend to be another.
+#[derive(Clone, Copy)]
+struct Host {
+    os: Os,
+    mode: fn(Os) -> RunMode,
+}
+
+const THIS: Host = Host { os: Os::HOST, mode: run_mode };
+
 /// `settings`: the game's effective settings; a Steam game's Windows programs
 /// need Steam's prefix and Proton in them (see the app's runtime).
 pub fn build(ctx: &PlanContext, probe: &dyn Probe, game: &GameInfo, settings: &GameSettings, action: &Action) -> Result<ActionRun, String> {
+    build_on(THIS, ctx, probe, game, settings, action)
+}
+
+fn build_on(
+    host: Host,
+    ctx: &PlanContext,
+    probe: &dyn Probe,
+    game: &GameInfo,
+    settings: &GameSettings,
+    action: &Action,
+) -> Result<ActionRun, String> {
     let target = action.target.trim();
     if target.is_empty() {
         return Err(tr!("This action has nothing to start.").into());
@@ -56,34 +80,78 @@ pub fn build(ctx: &PlanContext, probe: &dyn Probe, game: &GameInfo, settings: &G
     if action.kind == ActionKind::Program && !probe.exists(target) {
         return Err(tr!("File not found: {exe}", exe = target));
     }
+    // A command is a line for a Linux shell (`sh -c`), which Windows does not have.
+    if action.kind == ActionKind::Command && (host.mode)(Os::Linux) != RunMode::Native {
+        return Err(tr!("Commands run in a Linux terminal, which Windows does not have: make this action a program instead.").into());
+    }
     if action.plays() {
         return play_plan(ctx, probe, game, settings, action).map(|p| ActionRun::Play(Box::new(p)));
     }
-    let windows = action.kind == ActionKind::Program && detect_executable_kind(target, probe) == ExecutableKind::Windows;
-    let args = crate::args::split_args_for(windows, &action.args);
-    match action.kind {
-        ActionKind::Program if windows => {
-            crate::wine_tools::run_exe_command(ctx, probe, settings, target, &args).map(|c| ActionRun::Spawn(c.command))
-        }
-        ActionKind::Program => confined(
-            ctx,
-            probe,
-            game,
-            settings,
-            Command { program: target.to_string(), args, env: game_env(game, settings, &[]), cwd: Some(node_dirname(target)) },
-        ),
-        _ => confined(
-            ctx,
-            probe,
-            game,
-            settings,
-            Command {
-                program: "/bin/sh".into(),
-                args: vec!["-c".into(), target.to_string()],
-                env: game_env(game, settings, &[]),
-                cwd: Some(game_folder(game, probe)),
-            },
-        ),
+    if action.kind == ActionKind::Program {
+        return program(host, ctx, probe, game, settings, target, &action.args);
+    }
+    confined(
+        ctx,
+        probe,
+        game,
+        settings,
+        Command {
+            program: "/bin/sh".into(),
+            args: vec!["-c".into(), target.to_string()],
+            env: game_env(game, settings, &[]),
+            cwd: Some(game_folder(game, probe)),
+        },
+    )
+}
+
+/// A program that does not count as playing, started the way the system it
+/// is made for runs here ([`crate::host`]): Linux runs a Windows program in
+/// the game's prefix with its Wine, Windows runs it as it is. A file that
+/// does not say its system is taken for this one's, as before.
+fn program(
+    host: Host,
+    ctx: &PlanContext,
+    probe: &dyn Probe,
+    game: &GameInfo,
+    settings: &GameSettings,
+    target: &str,
+    args: &str,
+) -> Result<ActionRun, String> {
+    let os = match detect_executable_kind(target, probe) {
+        ExecutableKind::Windows => Os::Windows,
+        ExecutableKind::Linux => Os::Linux,
+        ExecutableKind::Unknown => host.os,
+    };
+    // A Windows program (under Wine, or on Windows) reads its arguments the Windows way.
+    let args = crate::args::split_args_for(os == Os::Windows, args);
+    let direct = |program: &str, args: Vec<String>, cwd: String| Command {
+        program: program.to_string(),
+        args,
+        env: game_env(game, settings, &[]),
+        cwd: Some(cwd),
+    };
+    match (host.mode)(os) {
+        RunMode::Wine => crate::wine_tools::run_exe_command(ctx, probe, settings, target, &args).map(|c| ActionRun::Spawn(c.command)),
+        // Windows cannot start these as programs. A shortcut starts what it
+        // names; the shell opens one that names no program, as a double
+        // click does (without the action's arguments). A script or a
+        // package goes to its host, as the game's own scripts do.
+        RunMode::Native if os == Os::Windows && crate::native::is_shortcut(target) => match crate::native::read_shortcut(target, probe) {
+            Some(s) => {
+                let cwd = s.folder.unwrap_or_else(|| node_dirname(&s.program));
+                Ok(ActionRun::Spawn(direct(&s.program, s.args.into_iter().chain(args).collect(), cwd)))
+            }
+            None => Ok(ActionRun::Open(target.to_string())),
+        },
+        RunMode::Native if os == Os::Windows => match crate::runtime::script_host(target) {
+            Some((host_program, before)) => {
+                let parts = before.iter().map(|a| a.to_string()).chain([target.to_string()]).chain(args).collect();
+                Ok(ActionRun::Spawn(direct(host_program, parts, node_dirname(target))))
+            }
+            None => confined(ctx, probe, game, settings, direct(target, args, node_dirname(target))),
+        },
+        RunMode::Native => confined(ctx, probe, game, settings, direct(target, args, node_dirname(target))),
+        RunMode::Unavailable => Err(unavailable_reason(os)),
     }
 }
 
@@ -113,6 +181,9 @@ fn play_plan(
     info.runner = "sideload".into();
     info.is_installed = true;
     info.rest.shift_remove(heronite_data::sideload::COMMAND_KEY);
+    // The game's own working folder is not the action's (Windows starts a
+    // program there, `heronite_data::sideload::WORKING_DIR_KEY`).
+    info.rest.shift_remove(heronite_data::sideload::WORKING_DIR_KEY);
     let target = action.target.trim().to_string();
     match action.kind {
         ActionKind::Command => {
@@ -168,6 +239,15 @@ mod tests {
         let s = GameSettings::default();
         let open = build(&ctx, &probe, &game(), &s, &action(ActionKind::Open, " https://wiki.example "));
         assert_eq!(open, Ok(ActionRun::Open("https://wiki.example".into())));
+        // A command is a line for Linux's shell: Windows has none, playing or not.
+        if cfg!(windows) {
+            for plays in [false, true] {
+                let a = Action { counts_as_playing: plays, ..action(ActionKind::Command, "./tool.sh --x") };
+                let err = build(&ctx, &probe, &game(), &s, &a).unwrap_err();
+                assert!(err.contains("Windows does not have"), "{err}");
+            }
+            return;
+        }
         let Ok(ActionRun::Spawn(c)) = build(&ctx, &probe, &game(), &s, &action(ActionKind::Command, "./tool.sh --x")) else { panic!() };
         assert_eq!(
             (c.program.as_str(), c.args.clone(), c.cwd.as_deref()),
@@ -186,6 +266,11 @@ mod tests {
         let (_d, ctx) = ctx();
         let probe = FakeProbe::new("/h").with_path("/tools/mods.sh");
         let a = Action { args: "--profile 'My mods'".into(), ..action(ActionKind::Program, "/tools/mods.sh") };
+        if cfg!(windows) {
+            let err = build(&ctx, &probe, &game(), &GameSettings::default(), &a).unwrap_err();
+            assert_eq!(err, unavailable_reason(Os::Linux));
+            return;
+        }
         let Ok(ActionRun::Spawn(c)) = build(&ctx, &probe, &game(), &GameSettings::default(), &a) else { panic!() };
         assert_eq!(
             (c.program.as_str(), c.args.clone(), c.cwd.as_deref()),
@@ -193,6 +278,73 @@ mod tests {
         );
         let missing = build(&ctx, &FakeProbe::new("/h"), &game(), &GameSettings::default(), &a);
         assert!(missing.unwrap_err().contains("/tools/mods.sh"));
+    }
+
+    /// Windows, as actions see it (any build).
+    const WINDOWS: Host = Host { os: Os::Windows, mode: |build| crate::host::run_mode_on(Os::Windows, false, build) };
+
+    // Issue #494: on Windows a Windows program runs as it is, never through
+    // Wine (there is none to ask for), with its arguments read the Windows way.
+    #[test]
+    fn on_windows_a_windows_program_runs_as_it_is() {
+        let (_d, ctx) = ctx();
+        let exe = r"C:\Games\Control\Tools\settings.exe";
+        let probe = FakeProbe::new(r"C:\Users\u").with_path(exe).with_path(r"C:\Games\Control\Tools\noext");
+        // Settings brought from Linux (Proton, a prefix) are left aside.
+        let linux = json!({"wineVersion": {"bin": "/p/GE/proton", "type": "proton"}, "winePrefix": "/pfx"});
+        for s in [GameSettings::default(), GameSettings::from_map(linux.as_object().unwrap(), "/h")] {
+            let a = Action { args: r#"-config C:\Users\u\cfg.ini -x "a b""#.into(), ..action(ActionKind::Program, exe) };
+            let Ok(ActionRun::Spawn(c)) = build_on(WINDOWS, &ctx, &probe, &game(), &s, &a) else { panic!("{s:?}") };
+            assert_eq!(c.program, exe);
+            assert_eq!(c.args, [r"-config", r"C:\Users\u\cfg.ini", "-x", "a b"]);
+            assert_eq!(c.env["HERONITE_GAME_APP_NAME"], "Calluna");
+            assert!(!c.env.contains_key("WINEPREFIX") && !c.env.contains_key("PROTON_VERB"), "{:?}", c.env);
+        }
+        // A file that does not say its system is taken for Windows' there.
+        let a = Action { args: r"C:\a\b".into(), ..action(ActionKind::Program, r"C:\Games\Control\Tools\noext") };
+        let Ok(ActionRun::Spawn(c)) = build_on(WINDOWS, &ctx, &probe, &game(), &GameSettings::default(), &a) else { panic!() };
+        assert_eq!(c.args, [r"C:\a\b"]);
+    }
+
+    // The real Windows: no sandbox there, whatever the settings brought from Linux say.
+    #[cfg(windows)]
+    #[test]
+    fn on_windows_the_sandbox_setting_of_linux_is_ignored() {
+        let (_d, ctx) = ctx();
+        let exe = r"C:\Games\Control\Tools\settings.exe";
+        let probe = FakeProbe::new(r"C:\Users\u").with_path(exe);
+        let s = GameSettings::from_map(json!({"heroniteSandbox": {"enabled": true}}).as_object().unwrap(), r"C:\Users\u");
+        let Ok(ActionRun::Spawn(c)) = build(&ctx, &probe, &game(), &s, &action(ActionKind::Program, exe)) else { panic!() };
+        assert_eq!(c.program, exe);
+        // Playing, it starts from its own folder, not the game's (Playnite's games have one).
+        let mut game = game();
+        game.rest.insert(heronite_data::sideload::WORKING_DIR_KEY.into(), json!(r"C:\Games\Control"));
+        let probe = probe.with_path(r"C:\Games\Control");
+        let plays = Action { counts_as_playing: true, ..action(ActionKind::Program, exe) };
+        let Ok(ActionRun::Play(plan)) = build(&ctx, &probe, &game, &s, &plays) else { panic!() };
+        let LaunchPlan::Native(p) = *plan else { panic!() };
+        assert_eq!((p.command.program.as_str(), p.command.cwd.as_deref()), (exe, Some(r"C:\Games\Control\Tools")));
+    }
+
+    #[test]
+    fn on_windows_shortcuts_and_installers_go_through_the_shell_and_linux_programs_do_not_run() {
+        let (_d, ctx) = ctx();
+        let (lnk, msi, sh, ps1) = (r"C:\Users\u\Desktop\Mods.lnk", r"C:\Setup\Patch.MSI", r"C:\Tools\patch.sh", r"C:\Tools\fix.ps1");
+        let probe = FakeProbe::new(r"C:\Users\u").with_path(lnk).with_path(msi).with_path(sh).with_path(ps1);
+        let s = GameSettings::default();
+        let run = |target: &str, args: &str| {
+            build_on(WINDOWS, &ctx, &probe, &game(), &s, &Action { args: args.into(), ..action(ActionKind::Program, target) })
+        };
+        assert_eq!(run(lnk, ""), Ok(ActionRun::Open(lnk.into())));
+        let Ok(ActionRun::Spawn(c)) = run(msi, "/quiet") else { panic!() };
+        assert_eq!((c.program.as_str(), c.args.as_slice()), ("msiexec.exe", &["/i".to_string(), msi.into(), "/quiet".into()][..]));
+        // A script goes to its host, as the game's own scripts do.
+        let Ok(ActionRun::Spawn(c)) = run(ps1, "-x") else { panic!() };
+        assert_eq!(c.program, "powershell.exe");
+        assert!(c.args.ends_with(&["-File".to_string(), ps1.into(), "-x".into()]), "{:?}", c.args);
+        assert!(run(sh, "").is_err(), "a Linux program does not run on Windows");
+        let command = build_on(WINDOWS, &ctx, &probe, &game(), &s, &action(ActionKind::Command, "patch.bat --all"));
+        assert!(command.unwrap_err().contains("Windows does not have"));
     }
 
     // A Windows program runs under the game's Wine: Linux only.

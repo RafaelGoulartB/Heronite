@@ -52,8 +52,10 @@ impl Editor {
     }
 }
 
-/// The kinds, in the editor's order.
-pub(super) const KINDS: [ActionKind; 3] = [ActionKind::Program, ActionKind::Command, ActionKind::Open];
+/// The kinds, in the editor's order. A command runs in a Linux shell, which
+/// Windows does not have (`heronite_launch::actions` refuses one there).
+pub(super) const KINDS: &[ActionKind] =
+    if cfg!(windows) { &[ActionKind::Program, ActionKind::Open] } else { &[ActionKind::Program, ActionKind::Command, ActionKind::Open] };
 
 /// How Play starts this game (it cannot change here except for local programs).
 pub(super) fn play_summary(game: &Game) -> String {
@@ -92,7 +94,9 @@ impl GameSettingsDialog {
             })
             .detach();
         }
-        self.actions.editor = Some(Editor { id, name, kind: current.kind, target, args, plays: current.counts_as_playing });
+        // A command brought from Linux is edited into a program on Windows.
+        let kind = if KINDS.contains(&current.kind) { current.kind } else { ActionKind::Program };
+        self.actions.editor = Some(Editor { id, name, kind, target, args, plays: current.counts_as_playing });
         self.actions.deleting = None;
         self.close_play(window, cx);
         cx.notify();
@@ -366,7 +370,7 @@ impl GameSettingsDialog {
 
     /// No actions yet: what they are for and a shortcut per common kind.
     fn empty_menu(&self, free: bool, cx: &mut Context<Self>) -> Div {
-        let shortcuts = TEMPLATES.iter().enumerate().map(|(i, t)| {
+        let shortcuts = TEMPLATES.iter().enumerate().filter(|(_, t)| KINDS.contains(&t.kind)).map(|(i, t)| {
             let (kind, name, plays) = (t.kind, t.name, t.plays);
             icon_button_sm(
                 SharedString::from(format!("gs-action-tpl-{i}")),
@@ -391,7 +395,8 @@ impl GameSettingsDialog {
     fn action_editor(&self, cx: &mut Context<Self>) -> Div {
         let Some(e) = self.actions.editor.as_ref() else { return div() };
         let weak = cx.entity().downgrade();
-        let kind_tabs = tabs("gs-action-kind", &KINDS.map(|k| (k, kind_label(k))), e.kind, move |k, _, cx| {
+        let kinds: Vec<_> = KINDS.iter().map(|&k| (k, kind_label(k))).collect();
+        let kind_tabs = tabs("gs-action-kind", &kinds, e.kind, move |k, _, cx| {
             weak.update(cx, |this, cx| {
                 if let Some(e) = this.actions.editor.as_mut() {
                     e.kind = k;
@@ -401,6 +406,8 @@ impl GameSettingsDialog {
             .ok();
         });
         let (target_label, target_help, browse) = match e.kind {
+            // Windows runs its programs as they are: no Wine there.
+            ActionKind::Program if cfg!(windows) => (tr!("Program"), tr!("Runs the program from its folder."), true),
             ActionKind::Program => {
                 (tr!("Program"), tr!("Linux programs run directly; .exe files run with this game's Wine or Proton."), true)
             }

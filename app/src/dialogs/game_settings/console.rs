@@ -111,19 +111,31 @@ impl GameSettingsDialog {
                     ExecutableKind::Windows => tr!("Windows program"),
                     ExecutableKind::Unknown => tr!("Unknown file type"),
                 };
-                let effective =
-                    if l.effective == Platform::Linux { tr!("runs natively on Linux") } else { tr!("runs through Wine / Proton") };
-                let index = RUN_AS.iter().position(|(v, _)| *v == l.run_as).unwrap_or(0);
-                vec![
-                    start,
-                    Row::text("exe", tr!("Executable"), exe.clone()).icon(Icon::Description).desc(if l.exists {
+                use heronite_launch::host::{run_mode, unavailable_reason, RunMode};
+                // Windows runs a Windows program as it is: nothing to add.
+                let desc = match (l.exists, l.effective, run_mode(l.effective.into())) {
+                    (false, ..) => tr!("File not found").into(),
+                    (_, Platform::Linux, RunMode::Native) => {
+                        let effective = tr!("runs natively on Linux");
                         tr!("{detected}, {effective}", detected, effective)
-                    } else {
-                        tr!("File not found").into()
-                    }),
-                    Row::choice("run-as", tr!("Run as"), RUN_AS.iter().map(|(_, t)| SharedString::from(tr(t))).collect(), index),
-                    save,
-                ]
+                    }
+                    (_, _, RunMode::Wine) => {
+                        let effective = tr!("runs through Wine / Proton");
+                        tr!("{detected}, {effective}", detected, effective)
+                    }
+                    (_, _, RunMode::Native) => detected.to_string(),
+                    (_, platform, RunMode::Unavailable) => unavailable_reason(platform.into()),
+                };
+                let index = RUN_AS.iter().position(|(v, _)| *v == l.run_as).unwrap_or(0);
+                // A command and "Run as" are Linux's (see `launch::linux_options`).
+                let linux = super::launch::linux_options();
+                let mut rows: Vec<Row> = linux.then_some(start).into_iter().collect();
+                rows.push(Row::text("exe", tr!("Executable"), exe.clone()).icon(Icon::Description).desc(desc));
+                if linux {
+                    rows.push(Row::choice("run-as", tr!("Run as"), RUN_AS.iter().map(|(_, t)| SharedString::from(tr(t))).collect(), index));
+                }
+                rows.push(save);
+                rows
             }
         }
     }

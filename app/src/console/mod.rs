@@ -20,6 +20,7 @@ pub mod look;
 pub mod motion;
 pub mod number;
 pub mod osk;
+pub mod picker;
 pub mod pointer;
 pub mod registry;
 pub mod sheet;

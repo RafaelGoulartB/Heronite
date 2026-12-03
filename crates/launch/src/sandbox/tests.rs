@@ -3,7 +3,9 @@ use super::*;
 use crate::plan::WineRuntime;
 #[cfg(unix)]
 use crate::plan::{build_plan_with_settings, LaunchOptions, LaunchPlan};
+#[cfg(unix)]
 use crate::probe::FakeProbe;
+#[cfg(unix)]
 use crate::wine_tools::{build_tool_command, kill_prefix_command, wait_prefix_command, WineTool};
 #[cfg(unix)]
 use heronite_data::models::LocalGameMeta;
@@ -11,10 +13,12 @@ use heronite_data::models::LocalGameMeta;
 use heronite_data::models::{GameInfo, InstallInfo};
 use serde_json::json;
 
+#[cfg(unix)]
 const UMU: &str = "/hr/tools/runtimes/umu/umu_run.py";
 #[cfg(unix)]
 const PRIVATE: &str = "/hr/sandbox/prefix-pfx-";
 
+#[cfg(unix)]
 fn ctx() -> PlanContext {
     PlanContext::load(&DataPaths::at("/hr"))
 }
@@ -56,6 +60,7 @@ fn meta() -> LocalGameMeta {
 
 /// umu with its Steam runtime downloaded (used outside the sandbox only),
 /// Winetricks, bubblewrap 0.11.
+#[cfg(unix)]
 fn probe() -> FakeProbe {
     FakeProbe::new("/home/u")
         .with_path("/p/GE/proton")
@@ -74,6 +79,7 @@ fn plan(probe: &FakeProbe, s: &GameSettings, g: &GameInfo) -> LaunchPlan {
 }
 
 /// The program of a wrapped command (`sh -c <program>`).
+#[cfg(unix)]
 fn program(c: &Command) -> &str {
     assert!(is_wrapped(c), "{c:?}");
     &c.args[1]
@@ -235,6 +241,8 @@ fn every_way_to_start_a_game_or_a_tool_runs_inside() {
 }
 
 /// `msiexec /i ~/setup.msi`: the file is shown, not the whole home.
+// bubblewrap: Linux only (Windows ignores the setting).
+#[cfg(unix)]
 #[test]
 fn a_file_in_the_home_folder_is_shown_alone() {
     let s = windows_settings(json!({"enabled": true}));
@@ -293,6 +301,8 @@ fn emulators_are_not_run_in_the_sandbox() {
     assert!(p.unavailable_reason().is_some_and(|r| r.contains("emulators")));
 }
 
+// bubblewrap: Linux only (Windows ignores the setting).
+#[cfg(unix)]
 #[test]
 fn prefix_tools_run_in_the_sandbox() {
     let s = windows_settings(json!({"enabled": true}));

@@ -47,6 +47,11 @@ impl Source {
             Source::Xenia => "Xenia",
         }
     }
+
+    /// Whether this source reads names and descriptions in the interface language.
+    pub fn is_localized(self) -> bool {
+        matches!(self, Source::Steam | Source::Gog | Source::Epic | Source::Local | Source::ShadPs4)
+    }
 }
 
 /// A PlayStation trophy's grade.
@@ -245,6 +250,10 @@ pub struct AchievementSet {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     pub fetched_at: DateTime<Utc>,
+    /// Interface language this set was fetched in (`None` for older copies
+    /// or unlocalized sources).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lang: Option<String>,
     /// In the source's order.
     pub achievements: Vec<Achievement>,
     /// The developer's groups, in display order; empty when the source has
@@ -527,6 +536,7 @@ mod tests {
             external_id: "1".into(),
             title: None,
             fetched_at: Utc::now(),
+            lang: None,
             achievements: items,
             groups: Vec::new(),
             unknown: Map::new(),

@@ -448,7 +448,8 @@ mod tests {
         assert_eq!(c.env["PROTON_VERB"], "run");
         assert_eq!(c.env[UMU_NSENTER], "1");
         assert_eq!(c.env["WINEPREFIX"], "/pfx/bnet");
-        assert_eq!(c.env["GAMEID"], "umu-0");
+        // umu's id is Linux's (this Wine plan is built on any system).
+        assert_eq!(c.env.get("GAMEID").map(String::as_str), (!cfg!(windows)).then_some("umu-0"));
         assert!(process.wait_after_exit.is_none());
         assert_eq!(process.stop, StopSpec::default(), "stopping the game never touches the client or its prefix");
         assert!(!process.sandboxed);

@@ -434,13 +434,19 @@ pub fn expand_template(value: &str, vars: &LaunchVars) -> String {
     result
 }
 
-/// shlex-splits the template, expands each part and drops empty ones.
+/// Splits the template, expands each part and drops empty ones. Linux
+/// splits it like a shell (shlex); Windows like a command line, where `\` is
+/// a path separator (`--config C:\Emu\cfg.ini`), not an escape.
 pub fn expand_argv(template: &str, vars: &LaunchVars) -> Vec<String> {
     let source = template.trim();
     if source.is_empty() {
         return Vec::new();
     }
-    let parts = shlex::split(source).unwrap_or_else(|| source.split_whitespace().map(str::to_string).collect());
+    let parts = if cfg!(windows) {
+        crate::args::split_windows_args(source)
+    } else {
+        shlex::split(source).unwrap_or_else(|| source.split_whitespace().map(str::to_string).collect())
+    };
     parts.into_iter().map(|p| expand_template(&p, vars)).filter(|p| !p.is_empty()).collect()
 }
 
@@ -491,6 +497,17 @@ mod tests {
         let none = vars_for_rom("/roms/a.iso", None, None, "A");
         assert_eq!(expand_argv("-L {CorePath} {ImagePath}", &none), vec!["-L", "{CorePath}", "/roms/a.iso"]);
         assert!(expand_argv("   ", &none).is_empty());
+    }
+
+    // Windows reads a template like a command line: `\` is a path separator there.
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_template_keeps_its_backslashes() {
+        let v = vars_for_rom(r"D:\Roms\Zelda (USA).sfc", None, None, "Zelda");
+        assert_eq!(
+            expand_argv(r#"--config C:\Emu\cfg.ini -x 'a b' "{ImagePath}""#, &v),
+            ["--config", r"C:\Emu\cfg.ini", "-x", "a b", r"D:\Roms\Zelda (USA).sfc"]
+        );
     }
 
     #[test]

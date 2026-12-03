@@ -69,7 +69,7 @@ pub fn run_mode(build: Os) -> RunMode {
     run_mode_on(Os::HOST, heronite_platform::supported(heronite_platform::Feature::Wine), build)
 }
 
-fn run_mode_on(host: Os, wine: bool, build: Os) -> RunMode {
+pub(crate) fn run_mode_on(host: Os, wine: bool, build: Os) -> RunMode {
     if build == host {
         RunMode::Native
     } else if build == Os::Windows && wine {

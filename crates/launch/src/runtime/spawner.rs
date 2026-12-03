@@ -266,14 +266,19 @@ impl SystemSpawner {
 
 /// The program that runs the script `path` on Windows, with its arguments
 /// before the script: PowerShell for `.ps1`, Windows Script Host for `.vbs`,
-/// `.js` and `.wsf`. `None` for what starts on its own (programs, and batch
-/// files, which the standard library hands to `cmd.exe`).
-fn script_host(path: &str) -> Option<(&'static str, &'static [&'static str])> {
+/// `.js` and `.wsf`, and Windows Installer for a `.msi` package, which
+/// Windows cannot start as a program. `None` for what starts on its own
+/// (programs, and batch files, which the standard library hands to `cmd.exe`).
+/// A `.lnk` shortcut is followed to its program when the plan is made
+/// (`crate::native::read_shortcut`).
+pub(crate) fn script_host(path: &str) -> Option<(&'static str, &'static [&'static str])> {
     const POWERSHELL: &[&str] = &["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"];
     const CSCRIPT: &[&str] = &["//NoLogo"];
+    const MSIEXEC: &[&str] = &["/i"];
     match extension(path).as_str() {
         "ps1" => Some(("powershell.exe", POWERSHELL)),
         "vbs" | "js" | "wsf" => Some(("cscript.exe", CSCRIPT)),
+        "msi" => Some(("msiexec.exe", MSIEXEC)),
         _ => None,
     }
 }
@@ -450,6 +455,13 @@ fn open_uri_system(uri: &str) -> io::Result<()> {
     if cfg!(windows) {
         return heronite_platform::shell::open(uri);
     }
+    if cfg!(target_os = "macos") {
+        let mut child = spawn_detached(&["open".to_string()], &[], uri)?;
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+        return Ok(());
+    }
     let steam = is_steam_uri(uri);
     let mut child = match spawn_detached(&["xdg-open".to_string()], &[], uri) {
         Ok(child) => child,
@@ -457,6 +469,10 @@ fn open_uri_system(uri: &str) -> io::Result<()> {
             log::warn!("could not run xdg-open for {uri} ({e}); asking the Steam client directly");
             return open_with_steam_client(uri, std::time::Instant::now())
                 .map_err(|e2| io::Error::new(e2.kind(), format!("xdg-open: {e}; Steam client: {e2}")));
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            // Minimal Linux setups without `xdg-utils` may still have `gio`.
+            spawn_detached(&["gio".to_string(), "open".to_string()], &[], uri).map_err(|_| e)?
         }
         Err(e) => return Err(e),
     };
@@ -470,12 +486,16 @@ fn open_uri_system(uri: &str) -> io::Result<()> {
     std::thread::spawn(move || {
         let status = child.wait();
         let failed = !status.as_ref().is_ok_and(|s| s.success());
-        if steam && failed && started.elapsed() < XDG_OPEN_QUICK_FAILURE {
+        if failed && started.elapsed() < XDG_OPEN_QUICK_FAILURE {
             // xdg-open exits with 3 without a tool to open with, 4 when opening failed.
             let how = status.map_or_else(|e| e.to_string(), |s| s.to_string());
-            log::warn!("xdg-open could not open {uri} ({how}); asking the Steam client directly");
-            if let Err(e) = open_with_steam_client(&uri, started) {
-                log::warn!("could not ask the Steam client to open {uri}: {e}");
+            if steam {
+                log::warn!("xdg-open could not open {uri} ({how}); asking the Steam client directly");
+                if let Err(e) = open_with_steam_client(&uri, started) {
+                    log::warn!("could not ask the Steam client to open {uri}: {e}");
+                }
+            } else {
+                log::warn!("xdg-open could not open {uri} ({how})");
             }
         }
     });
@@ -547,6 +567,8 @@ mod tests {
         assert_eq!(args.last(), Some(&"-File"), "the script comes right after");
         assert_eq!(script_host("/s/trainer.vbs").unwrap().0, "cscript.exe");
         assert_eq!(script_host("tool.wsf").unwrap().0, "cscript.exe");
+        // Windows cannot start a package as a program: Windows Installer does.
+        assert_eq!(script_host(r"C:\Setup\Tool.MSI"), Some(("msiexec.exe", &["/i"][..])));
         for starts_alone in [r"C:\Scripts\before.bat", "after.CMD", "trainer.exe", "/s/before.sh", "noext"] {
             assert!(script_host(starts_alone).is_none(), "{starts_alone}");
         }

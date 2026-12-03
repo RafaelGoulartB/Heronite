@@ -145,19 +145,28 @@ fn build_set(namespace: &str, defs: Vec<Definition>, mut earned: HashMap<String,
         external_id: namespace.into(),
         title: None,
         fetched_at: Utc::now(),
+        lang: None,
         achievements,
         groups: Vec::new(),
         unknown: Default::default(),
     }
 }
 
-/// `en-US`, `pt-BR`, `es-ES` or `de-DE` for the interface language.
+/// Epic Store locale for the interface language.
 fn locale(lang: &str) -> &'static str {
-    match lang {
-        l if l.starts_with("pt") => "pt-BR",
-        l if l.starts_with("es") => "es-ES",
-        l if l.starts_with("de") => "de-DE",
-        _ => "en-US",
+    let lang = lang.to_ascii_lowercase();
+    if lang.starts_with("pt") {
+        "pt-BR"
+    } else if lang.starts_with("es") {
+        "es-ES"
+    } else if lang.starts_with("de") {
+        "de-DE"
+    } else if lang.starts_with("fr") {
+        "fr-FR"
+    } else if lang.starts_with("zh") {
+        "zh-CN"
+    } else {
+        "en-US"
     }
 }
 
@@ -332,6 +341,8 @@ mod tests {
         assert_eq!(locale("pt-BR"), "pt-BR");
         assert_eq!(locale("es"), "es-ES");
         assert_eq!(locale("de"), "de-DE");
+        assert_eq!(locale("fr"), "fr-FR");
+        assert_eq!(locale("zh-CN"), "zh-CN");
         assert_eq!(locale("en"), "en-US");
     }
 

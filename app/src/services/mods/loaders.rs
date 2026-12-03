@@ -90,7 +90,7 @@ impl ModsService {
             let result = cx
                 .background_spawn(async move {
                     let before = current_target(&paths, &app_name);
-                    let home = std::env::var("HOME").unwrap_or_default();
+                    let home = crate::env::home().unwrap_or_default();
                     set_game_setting(&paths, &app_name, &home, KEY, Value::String(value)).map(|_| before).map_err(|e| format!("{e:#}"))
                 })
                 .await;

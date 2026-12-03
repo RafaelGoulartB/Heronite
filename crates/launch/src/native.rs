@@ -124,10 +124,125 @@ pub fn effective_platform(game: &GameInfo, meta: Option<&LocalGameMeta>, executa
     }
 }
 
+/// What a `.lnk` shortcut starts. Windows cannot start a shortcut as a
+/// program: Heronite starts what it names instead, which the session then
+/// follows by its own name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Shortcut {
+    /// The program, its `%VARIABLES%` expanded.
+    pub program: String,
+    /// The arguments the shortcut gives it.
+    pub args: Vec<String>,
+    /// The folder it starts in ("Start in"), when it names one that is there.
+    pub folder: Option<String>,
+}
+
+/// Whether `path` is a `.lnk` shortcut, by its name.
+pub fn is_shortcut(path: &str) -> bool {
+    std::path::Path::new(path).extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk"))
+}
+
+/// The program the shortcut `path` starts. `None` off Windows, or when it
+/// names no program that is there (a shortcut to a document or a folder, or
+/// the "advertised" kind installers make): only the shell can open those.
+pub fn read_shortcut(path: &str, probe: &dyn Probe) -> Option<Shortcut> {
+    #[cfg(windows)]
+    {
+        let link = heronite_platform::shortcut::read(std::path::Path::new(path)).ok()?;
+        let folder = link.working_dir.as_deref().map(|d| d.to_string_lossy().into_owned());
+        shortcut_of(&link.target.to_string_lossy(), &link.arguments, folder.as_deref(), probe)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (path, probe);
+        None
+    }
+}
+
+/// [`read_shortcut`] once the file is read: its target, arguments and folder.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn shortcut_of(target: &str, arguments: &str, folder: Option<&str>, probe: &dyn Probe) -> Option<Shortcut> {
+    const PROGRAMS: [&str; 4] = ["exe", "com", "bat", "cmd"];
+    let program = expand_vars(target.trim(), probe);
+    let named = std::path::Path::new(&program).extension().is_some_and(|e| PROGRAMS.iter().any(|p| e.eq_ignore_ascii_case(p)));
+    // An installer's "advertised" shortcut names the icon it keeps in
+    // Windows Installer's folder, not its program.
+    let installer = probe.env_var("SystemRoot").is_some_and(|root| {
+        let root = format!("{}\\installer\\", root.trim_end_matches(['\\', '/']).to_lowercase());
+        program.to_lowercase().replace('/', "\\").starts_with(&root)
+    });
+    if !named || installer || !probe.exists(&program) {
+        return None;
+    }
+    let folder = folder.map(|d| expand_vars(d.trim(), probe)).filter(|d| !d.is_empty() && probe.exists(d));
+    Some(Shortcut { program, args: crate::args::split_windows_args(arguments), folder })
+}
+
+/// `%NAME%` replaced by the variable's value, as Windows reads a shortcut's
+/// paths (`ExpandEnvironmentStrings`): a name it does not know stays as it
+/// is written, and its closing `%` may open the next name.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn expand_vars(text: &str, probe: &dyn Probe) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find('%') {
+        let after = &rest[start + 1..];
+        let Some(end) = after.find('%') else { break };
+        let name = &after[..end];
+        match probe.env_var(name).filter(|_| !name.is_empty()) {
+            Some(value) => {
+                out.push_str(&rest[..start]);
+                out.push_str(&value);
+            }
+            None => {
+                out.push_str(&rest[..start + 1 + end]);
+                rest = &after[end..];
+                continue;
+            }
+        }
+        rest = &after[end + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::probe::FakeProbe;
+
+    #[test]
+    fn a_shortcut_starts_the_program_it_names() {
+        let probe = FakeProbe::new(r"C:\Users\u")
+            .with_env("ProgramFiles", r"C:\Program Files")
+            .with_path(r"C:\Program Files\Mods\mods.exe")
+            .with_path(r"C:\Program Files\Mods");
+        let s = shortcut_of(r"%ProgramFiles%\Mods\mods.exe", r#"-profile "My mods" C:\cfg"#, Some(r"%ProgramFiles%\Mods"), &probe).unwrap();
+        assert_eq!(s.program, r"C:\Program Files\Mods\mods.exe");
+        assert_eq!(s.args, ["-profile", "My mods", r"C:\cfg"]);
+        assert_eq!(s.folder.as_deref(), Some(r"C:\Program Files\Mods"));
+        // A folder that is not there is left out.
+        assert_eq!(shortcut_of(r"%ProgramFiles%\Mods\mods.exe", "", Some(r"D:\gone"), &probe).unwrap().folder, None);
+        // A document, a program that is not there, an installer's shortcut: the shell's.
+        assert!(shortcut_of(r"C:\Docs\manual.pdf", "", None, &probe).is_none());
+        assert!(shortcut_of(r"C:\Gone\game.exe", "", None, &probe).is_none());
+        assert!(shortcut_of("", "", None, &probe).is_none());
+        // An installer's advertised shortcut names its icon, not its program.
+        let probe = probe.with_env("SystemRoot", r"C:\Windows").with_path(r"C:\Windows\Installer\{1A2B}\icon.exe");
+        assert!(shortcut_of(r"%SystemRoot%\Installer\{1A2B}\icon.exe", "", None, &probe).is_none());
+        assert!(is_shortcut(r"C:\Users\u\Desktop\Game.LNK") && !is_shortcut(r"C:\Games\game.exe"));
+    }
+
+    #[test]
+    fn shortcut_paths_expand_the_variables_windows_knows() {
+        let probe = FakeProbe::new("/h").with_env("A", "x").with_env("WINDIR", r"C:\Windows");
+        assert_eq!(expand_vars(r"%WINDIR%\a %A%%A% 100% %UNKNOWN%\b %", &probe), r"C:\Windows\a xx 100% %UNKNOWN%\b %");
+        assert_eq!(expand_vars("%A%-%NOPE%-%A%", &probe), "x-%NOPE%-x");
+        // The `%` closing a name it does not know opens the next one.
+        assert_eq!(expand_vars("%NOPE%A%", &probe), "%NOPEx");
+        assert_eq!(expand_vars(r"50% %WINDIR%\x", &probe), r"50% C:\Windows\x");
+        assert_eq!(expand_vars("plain", &probe), "plain");
+    }
 
     #[test]
     fn detects_by_extension_then_header_then_extension() {

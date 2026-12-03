@@ -48,10 +48,10 @@ pub fn file_url(path: &str) -> String {
 
 /// What goes into `art_square` / `art_cover` for a text typed or picked in an
 /// art field: URLs and `file:` URLs stay as they are, a plain absolute path
-/// becomes a `file://` URL.
+/// (`/…`, or `C:\…` on Windows) becomes a `file://` URL.
 pub fn art_value(text: &str) -> String {
     let t = text.trim();
-    if t.starts_with('/') {
+    if t.starts_with('/') || Path::new(t).is_absolute() {
         file_url(t)
     } else {
         t.to_string()

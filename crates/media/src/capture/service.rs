@@ -9,7 +9,7 @@
 
 use super::portal::PortalShortcut;
 use super::{
-    capture_folder, current_game, feedback, grim, hyprland, portal, temporary_name, to_hyprland_binding, to_portal_trigger,
+    capture_folder, current_game, feedback, grim, hyprland, kde, portal, sway, temporary_name, to_hyprland_binding, to_portal_trigger,
     unique_screenshot_path, ActiveGame, Asked, CaptureConfig, CaptureEvent, CaptureOutcome, CaptureStatus, ServiceOptions, ShortcutBackend,
     SkipReason,
 };
@@ -17,10 +17,11 @@ use crate::list::resolve_path;
 use heronite_i18n::tr;
 use signal_hook::consts::signal::SIGUSR2;
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, Weak};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 #[derive(Default)]
 struct State {
@@ -144,10 +145,18 @@ impl CaptureService {
         let _ = self.inner.events.lock().unwrap().send(event);
     }
 
-    /// Applies new settings (`screenshots.*`) and re-registers the shortcut.
+    /// Applies new settings (`screenshots.*`) and re-registers the shortcut
+    /// when its toggle or key combination changed.
     pub fn set_config(&self, config: CaptureConfig) {
-        self.inner.state.lock().unwrap().config = config;
-        self.request_reconfigure();
+        let needs_reconfigure = {
+            let mut st = self.inner.state.lock().unwrap();
+            let changed = st.config.enabled != config.enabled || st.config.accelerator != config.accelerator;
+            st.config = config;
+            changed
+        };
+        if needs_reconfigure {
+            self.request_reconfigure();
+        }
     }
 
     /// A game launched: it receives captures until [`end_session`](Self::end_session).
@@ -396,12 +405,21 @@ impl CaptureService {
         std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
         let target = unique_screenshot_path(&folder, chrono::Local::now().naive_local());
         let temporary = folder.join(temporary_name(&game.app_name));
-        let png = capture_display_png(self.inner.options.portal_app_id.as_deref())?;
-        std::fs::write(&temporary, &png).map_err(|e| e.to_string())?;
+        let game_output = || self.inner.options.game_output.as_ref().and_then(|find| (find.0)(game));
+        let captured = capture_display_png(self.inner.options.portal_app_id.as_deref(), &folder, &game_output)?;
+        std::fs::write(&temporary, &captured.png).map_err(|e| e.to_string())?;
         std::fs::rename(&temporary, &target).map_err(|e| {
             let _ = std::fs::remove_file(&temporary);
             e.to_string()
         })?;
+        // Remove the portal's copy only once ours is safely in place.
+        if let Some(cleanup) = captured.cleanup {
+            if !same_path(&cleanup, &target) {
+                if let Err(e) = std::fs::remove_file(&cleanup) {
+                    log::debug!("could not remove portal screenshot {}: {e}", cleanup.display());
+                }
+            }
+        }
         Ok(target)
     }
 }
@@ -421,45 +439,117 @@ impl Drop for Inner {
     }
 }
 
-/// PNG bytes of the screen. Hyprland: the display under the pointer with
-/// `grim`, else the Screenshot portal. Elsewhere: the portal, else `grim`
-/// with every display, which the compositors of the wlroots family and niri
-/// take where they have no Screenshot portal.
-fn capture_display_png(portal_app_id: Option<&str>) -> Result<Vec<u8>, String> {
+struct Captured {
+    png: Vec<u8>,
+    /// File the Screenshot portal wrote for us, to remove once `png` is saved
+    /// to its final destination.
+    cleanup: Option<PathBuf>,
+}
+
+/// PNG bytes of the screen.
+/// - Hyprland: the display of the game's window (`game_output`), else the
+///   one under the pointer, with `grim`; else the portal.
+/// - Sway: the display of the game's window, else the focused one, with
+///   `grim`; else the portal, else `grim` with every display.
+/// - KDE Plasma: the active monitor via KWin `ScreenShot2` (else Spectacle),
+///   else the portal.
+/// - Elsewhere: the portal, else `grim` with every display (wlroots / niri
+///   sessions without a Screenshot portal).
+fn capture_display_png(
+    portal_app_id: Option<&str>,
+    host_fallback_dir: &Path,
+    game_output: &dyn Fn() -> Option<String>,
+) -> Result<Captured, String> {
     let hyprland = hyprland::is_hyprland_session();
-    if hyprland {
-        match hyprland::output_under_pointer().and_then(|name| grim::capture_png(Some(&name))) {
-            Ok(png) => return Ok(png),
-            Err(e) => log::warn!("Native Hyprland screenshot failed; trying the portal: {e}"),
+    let sway = !hyprland && sway::is_sway_session();
+    if hyprland || sway {
+        let (desktop, output) = match game_output() {
+            Some(name) => (if hyprland { "Hyprland" } else { "Sway" }, Ok(name)),
+            None if hyprland => ("Hyprland", hyprland::output_under_pointer()),
+            None => ("Sway", sway::focused_output()),
+        };
+        match output.and_then(|name| grim::capture_png(Some(&name))) {
+            Ok(png) => return Ok(Captured { png, cleanup: None }),
+            Err(e) => log::warn!("Native {desktop} screenshot failed; trying the portal: {e}"),
+        }
+    }
+    let kde = !hyprland && !sway && kde::is_kde_session();
+    if kde {
+        match kde::capture_active_screen_png(host_fallback_dir) {
+            Ok(png) => return Ok(Captured { png, cleanup: None }),
+            Err(e) => log::warn!("Native KDE screenshot failed; trying the portal: {e}"),
         }
     }
     let portal_error = match portal_png(portal_app_id) {
-        Ok(png) => return Ok(png),
+        Ok(captured) => return Ok(captured),
         Err(e) => e,
     };
-    if hyprland {
+    if hyprland || kde {
         return Err(portal_error);
     }
     log::warn!("The screenshot portal failed; trying grim: {portal_error}");
-    grim::capture_png(None).map_err(|e| {
+    grim::capture_png(None).map(|png| Captured { png, cleanup: None }).map_err(|e| {
         log::warn!("grim failed too: {e}");
         portal_error
     })
 }
 
+/// Grace window before the portal call for filesystem mtime granularity
+/// (FAT/exFAT 2 s steps, FUSE/document portal) when deciding whether the
+/// returned file was created by this request.
+const PORTAL_MTIME_SLACK: Duration = Duration::from_secs(2);
+
 /// PNG bytes from the Screenshot portal, which writes a file.
-fn portal_png(portal_app_id: Option<&str>) -> Result<Vec<u8>, String> {
+fn portal_png(portal_app_id: Option<&str>) -> Result<Captured, String> {
+    let before = SystemTime::now();
     let path = portal::screenshot(portal_app_id)?;
+    let cleanup = should_remove_portal_file(&path, before);
     let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()));
-    // The portal leaves its file behind; remove it when it lives in a temp dir.
-    if is_temporary(&path) {
-        let _ = std::fs::remove_file(&path);
+    let bytes = match bytes {
+        Ok(b) if !b.is_empty() => b,
+        res => {
+            if cleanup {
+                let _ = std::fs::remove_file(&path);
+            }
+            res?;
+            return Err("the screenshot portal returned an empty image".into());
+        }
+    };
+    Ok(Captured { png: bytes, cleanup: cleanup.then_some(path) })
+}
+
+/// Whether `path` returned by a non-interactive Screenshot portal call was
+/// created for this request and should be cleaned up after saving our copy.
+///
+/// Inside Flatpak `xdg-desktop-portal` exposes the screenshot through the
+/// Document Portal under `$XDG_RUNTIME_DIR` with `XDP_DOCUMENT_FLAG_DELETABLE`;
+/// outside a sandbox, backends like `xdg-desktop-portal-kde` and
+/// `xdg-desktop-portal-gnome` write directly into `~/Pictures` (or
+/// `~/Pictures/Screenshots`). Checking that the file is a regular file (not a
+/// symlink) modified around or after `before` lets us clean up those copies
+/// without risking an unrelated pre-existing user file.
+fn should_remove_portal_file(path: &Path, before: SystemTime) -> bool {
+    is_temporary(path) || is_fresh_regular_file(path, before)
+}
+
+fn is_fresh_regular_file(path: &Path, before: SystemTime) -> bool {
+    let Ok(meta) = std::fs::symlink_metadata(path) else { return false };
+    if !meta.file_type().is_file() {
+        return false;
     }
-    let bytes = bytes?;
-    if bytes.is_empty() {
-        return Err("the screenshot portal returned an empty image".into());
+    let Ok(modified) = meta.modified() else { return false };
+    let earliest = before.checked_sub(PORTAL_MTIME_SLACK).unwrap_or(UNIX_EPOCH);
+    modified >= earliest
+}
+
+fn same_path(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
     }
-    Ok(bytes)
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(ca), Ok(cb)) => ca == cb,
+        _ => false,
+    }
 }
 
 fn is_temporary(path: &Path) -> bool {
@@ -486,6 +576,28 @@ mod tests {
     fn our_binds() -> Vec<String> {
         let ours = |b: &HyprlandBind| b.description.as_deref() == Some(BIND_DESCRIPTION);
         hyprland::binds().unwrap().iter().filter(|b| ours(b)).filter_map(HyprlandBind::keys).collect()
+    }
+
+    #[test]
+    fn removes_only_fresh_portal_files_or_temp_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let before = SystemTime::now();
+        let fresh = dir.path().join("Screenshot_20261202_140000.png");
+        std::fs::write(&fresh, b"png").unwrap();
+        assert!(should_remove_portal_file(&fresh, before), "fresh file created after portal call");
+
+        // `tempfile::tempdir()` lives under `std::env::temp_dir()`, so exercise
+        // the non-temp branch (`is_fresh_regular_file`) directly.
+        assert!(!is_fresh_regular_file(&fresh, before + Duration::from_secs(10)), "old pre-existing file must not be removed");
+        assert!(is_fresh_regular_file(&fresh, before), "file written at/after call time");
+        assert!(is_fresh_regular_file(&fresh, before + Duration::from_secs(1)), "within 2 s mtime slack");
+
+        let link = dir.path().join("link.png");
+        std::os::unix::fs::symlink(&fresh, &link).unwrap();
+        assert!(!is_fresh_regular_file(&link, before), "symlinks must not be removed");
+
+        assert!(!is_fresh_regular_file(dir.path(), before), "directories must not be removed");
+        assert!(!is_fresh_regular_file(&dir.path().join("missing.png"), before));
     }
 
     /// The whole way on a Hyprland session: the shortcut is bound without

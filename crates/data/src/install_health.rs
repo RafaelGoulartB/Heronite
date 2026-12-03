@@ -484,7 +484,7 @@ fn check_emulator(game: &CollectionGame, mounts: &Mounts, cache: &mut MountCache
 
 /// Checks whether a relative path like `Bin\Game.exe` exists under `base`,
 /// falling back to a case-insensitive walk on case-sensitive filesystems.
-fn exists_relative_ci(base: &Path, rel: &str) -> bool {
+pub fn exists_relative_ci(base: &Path, rel: &str) -> bool {
     let cleaned = rel.replace('\\', "/");
     let direct = base.join(&cleaned);
     if direct.exists() {

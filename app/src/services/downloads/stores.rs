@@ -322,7 +322,7 @@ impl Downloads {
                 match res {
                     Ok(local) => {
                         this.apply_local(store, local);
-                        let n = this.store(store).updates.len();
+                        let n = this.store_updates_count(store);
                         let msg = if n > 0 {
                             trn!(
                                 n,
@@ -360,7 +360,7 @@ impl Downloads {
 
     /// Queues an update for every game of `store` that has one.
     pub fn store_update_all(&mut self, store: Store, cx: &mut Context<Self>) {
-        let apps: Vec<String> = self.store(store).updates.iter().cloned().collect();
+        let apps: Vec<String> = self.healthy_store_updates(store).cloned().collect();
         self.queue_updates_of(apps, cx);
     }
 

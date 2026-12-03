@@ -140,14 +140,13 @@ fn config_override(value: &str, working_dir: Option<&Path>) -> Result<PathBuf, S
     } else {
         return Err("RetroArch's relative config path needs a fixed absolute working folder; use an absolute config path".into());
     };
-    // On Windows a drive without a root (`C:x.cfg`, what an unquoted
-    // `C:\x.cfg` becomes once the arguments are split) replaces the working
+    // On Windows a drive without a root (`C:x.cfg`, as typed) replaces the working
     // folder in `join` and is relative to that drive's current folder: the
     // result must have both a drive and a root, which `is_absolute` checks.
     if path.is_absolute() {
         Ok(path)
     } else {
-        Err(format!("RetroArch's config path {value} is relative to a drive's current folder; quote the full path"))
+        Err(format!("RetroArch's config path {value} is relative to a drive's current folder; use the full path (C:\\…)"))
     }
 }
 
@@ -225,12 +224,17 @@ mod tests {
         let mut probe = FakeProbe::new(home.to_str().unwrap());
         put(&mut probe, &program, "");
         put(&mut probe, &local, "");
-        for arguments in [
+        let mut forms = vec![
             format!("-c \"{}\"", custom.display()),
             format!("--config=\"{}\"", custom.display()),
             format!("-c '{}'", custom.display()),
-            format!("-c {}", custom.to_string_lossy().replace('\\', "\\\\").replace(' ', "\\ ")),
-        ] {
+        ];
+        // Escaped like a shell line: Linux reads templates that way, Windows
+        // like a command line (`\` is a path separator there).
+        if !cfg!(windows) {
+            forms.push(format!("-c {}", custom.to_string_lossy().replace('\\', "\\\\").replace(' ', "\\ ")));
+        }
+        for arguments in forms {
             let registered = EmulatorsFile { emulators: vec![emulator(&program, &arguments)], ..Default::default() };
             // "Open" starts it without `-c`: its default config stays.
             assert_eq!(ConfigPaths::windows(&registered, &probe).candidates(Emulator::RetroArch), [local.clone(), custom.clone()]);

@@ -7,7 +7,7 @@ use heronite_emulation::ludusavi::restore::FileKind;
 use heronite_i18n::{tr, trn};
 
 use super::render::{backup_line, group_facts, group_help, group_title, overwrite_line, short_path, source_name, target_line};
-use super::{BackupKey, Load, SaveBackupsView, Stage};
+use super::{auto_backup_label, BackupKey, Load, SaveBackupsView, Stage, AUTO_BACKUP_CHOICES};
 use crate::console::list::{Outcome, Row, Value};
 use crate::console::osk::{Osk, OskEvent};
 use crate::console::{hint, Btn, Hint, Pad};
@@ -44,6 +44,15 @@ impl SaveBackupsView {
 
         match &self.stage {
             Stage::List | Stage::Planning => {
+                rows.push(
+                    Row::choice(
+                        "sb-auto-backup",
+                        tr!("Automatic backup"),
+                        AUTO_BACKUP_CHOICES.iter().map(|c| SharedString::from(auto_backup_label(*c))).collect(),
+                        AUTO_BACKUP_CHOICES.iter().position(|c| *c == self.auto_backup).unwrap_or(0),
+                    )
+                    .desc(self.auto_backup_summary()),
+                );
                 if !l.sources.is_empty() {
                     let options = l
                         .sources
@@ -225,6 +234,9 @@ impl SaveBackupsView {
         }
         let rows = self.console_rows();
         match self.console_list.on_pad(pad, &rows) {
+            Outcome::Changed(id, Value::Choice { index, .. }) if id.as_ref() == "sb-auto-backup" => {
+                self.set_auto_backup_choice(AUTO_BACKUP_CHOICES.get(index).copied().flatten(), cx);
+            }
             Outcome::Changed(id, Value::Choice { index, .. }) if id.as_ref() == "sb-folder" => self.pick_source(index, cx),
             Outcome::Changed(id, Value::Toggle(_)) => match id.as_ref() {
                 "sb-m-lock" => {

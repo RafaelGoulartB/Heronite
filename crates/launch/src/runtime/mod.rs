@@ -38,6 +38,7 @@ use state::{Control, Ledger, Shared};
 
 pub use adopt::AdoptedGame;
 pub use fake::{FakeHandleState, FakeSpawner};
+pub(crate) use spawner::script_host;
 pub use spawner::{ExitInfo, ProcessHandle, Spawner, SystemSpawner};
 pub use types::{
     failed_launch, AppliedMods, GameMods, HandoffConfig, LaunchError, LaunchEvent, LaunchRequest, LauncherConfig, PrepServices,

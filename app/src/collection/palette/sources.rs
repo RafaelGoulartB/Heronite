@@ -223,6 +223,7 @@ impl Entry {
 /// Settings sections the palette opens directly: (section, one-line help).
 fn section_help(s: Section) -> &'static str {
     match s {
+        Section::General if !heronite_platform::supported(heronite_platform::Feature::Wine) => tr!("Folders, tray and shortcuts"),
         Section::General => tr!("Folders, tray, Wine and Proton lookup"),
         Section::Appearance => tr!("Page background, blur, covers"),
         Section::QuickLauncher => tr!("Shortcut that opens the launcher from anywhere"),
@@ -359,14 +360,17 @@ pub(super) fn static_entries() -> Vec<Entry> {
         Icon::FolderOpen,
         "scan folder import many bulk escanear pasta importar varios jogos",
     ));
-    v.push(action(
-        Act::InstallScript,
-        "install-script",
-        tr!("Install from script\u{2026}"),
-        tr!("Install a game from a YAML install script"),
-        Icon::Description,
-        "yaml yml script installer instalar roteiro wine setup",
-    ));
+    // Install scripts set games up in a Wine prefix: where Wine is (as Add game does).
+    if heronite_platform::supported(heronite_platform::Feature::Wine) {
+        v.push(action(
+            Act::InstallScript,
+            "install-script",
+            tr!("Install from script\u{2026}"),
+            tr!("Install a game from a YAML install script"),
+            Icon::Description,
+            "yaml yml script installer instalar roteiro wine setup",
+        ));
+    }
     v.push(
         action(
             Act::Refresh,
@@ -855,7 +859,12 @@ pub(super) fn game_verbs(title: &str, bits: &GameBits) -> Vec<Entry> {
         mk(GameAction::Primary, "primary", tr!("Install {title}", title), tr!("Install the game"), Icon::Download)
     });
     if bits.installed && !bits.playing {
-        v.push(mk(GameAction::Settings, "settings", tr!("{title} settings", title), tr!("Wine, launch options, art\u{2026}"), Icon::Tune));
+        let what = if heronite_platform::supported(heronite_platform::Feature::Wine) {
+            tr!("Wine, launch options, art\u{2026}")
+        } else {
+            tr!("Launch options, art\u{2026}")
+        };
+        v.push(mk(GameAction::Settings, "settings", tr!("{title} settings", title), what, Icon::Tune));
     }
     if bits.has_folder {
         v.push(mk(

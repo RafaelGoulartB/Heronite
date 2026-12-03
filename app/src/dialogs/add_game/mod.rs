@@ -171,7 +171,7 @@ fn extra_str(g: &GameInfo, key: &str) -> String {
 
 impl AddGameDialog {
     pub fn new(ctx: DialogCtx, mode: Mode, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
+        let home = crate::env::home().unwrap_or_else(|| "/".into());
         let global = game_config::load_global(&ctx.data_paths, &home);
         let edited: Option<Game> = match &mode {
             Mode::Edit(app) => ctx.lib.games.iter().find(|g| &g.app_name == app && g.runner == "sideload").cloned(),
@@ -213,8 +213,9 @@ impl AddGameDialog {
             };
         }
         if let Mode::Install(p) = &mode {
-            // A port usually runs natively; picking a Windows program switches it.
-            if p.convert {
+            // A port usually runs natively; picking a Windows program switches
+            // it. On Windows a PC game is a Windows program (Linux ones do not run).
+            if p.convert && logic::platforms().contains(&SideloadPlatform::Linux) {
                 platform = SideloadPlatform::Linux;
             }
             title = p.title.clone();
@@ -461,6 +462,10 @@ impl AddGameDialog {
             Mode::Edit(_) => None,
             Mode::Install(Prefill { convert: true, .. }) => Some(tr!(
                 "Play this game as a PC game (a native port or a PC version) instead of through its emulator: choose how it starts. Its playtime, status and art stay."
+            )),
+            // Windows has no "Run installer first" (it runs in a Wine prefix).
+            Mode::Install(_) if !uses_wine() => Some(tr!(
+                "Install this game without its store: run its setup program, then select the installed game's executable. Or select the executable of a copy you already have."
             )),
             Mode::Install(_) => Some(tr!(
                 "Install this game without its store: use Run installer first to run its setup program in the game's Wine prefix, then select the installed game's executable. Or select the executable of a copy you already have."

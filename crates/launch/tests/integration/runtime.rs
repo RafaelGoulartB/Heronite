@@ -2103,3 +2103,38 @@ fn a_gpu_preference_of_a_game_that_ended_while_the_app_was_closed_goes_back_at_s
     assert_eq!(again.adopt(&mut |_| {}), 0);
     assert_eq!(reg.get(GPU_GAME).as_deref(), Some("GpuPreference=1;"));
 }
+
+#[test]
+fn browser_games_open_in_the_default_browser_without_recording_playtime() {
+    let r = rig();
+    let plan = LaunchPlan::Browser { url: "https://example.com/play".into() };
+    r.launcher.launch(request("web_game", plan)).unwrap();
+    assert_eq!(next(&r.rx), LaunchEvent::Launching { app_name: "web_game".into() });
+    let LaunchEvent::Exited { app_name, elapsed, exit, stopped, record } = next(&r.rx) else {
+        panic!("expected Exited");
+    };
+    assert_eq!(app_name, "web_game");
+    assert_eq!(elapsed, Duration::ZERO);
+    assert_eq!(exit, None);
+    assert!(!stopped);
+    assert!(record.is_none());
+    assert_eq!(r.spawner.uris(), ["https://example.com/play"]);
+    assert!(r.spawner.spawned().is_empty());
+    assert!(!r.launcher.is_running("web_game"));
+    assert!(!r.paths.timestamps().exists());
+}
+
+#[test]
+fn browser_game_launch_reports_an_error_when_the_browser_cannot_open() {
+    let r = rig();
+    r.spawner.fail_next_uri("xdg-open: not found");
+    let plan = LaunchPlan::Browser { url: "https://example.com/play".into() };
+    r.launcher.launch(request("web_game", plan)).unwrap();
+    assert_eq!(next(&r.rx), LaunchEvent::Launching { app_name: "web_game".into() });
+    let LaunchEvent::Error { app_name, message } = next(&r.rx) else {
+        panic!("expected Error");
+    };
+    assert_eq!(app_name, "web_game");
+    assert!(message.contains("xdg-open: not found"), "{message}");
+    assert!(!r.launcher.is_running("web_game"));
+}
