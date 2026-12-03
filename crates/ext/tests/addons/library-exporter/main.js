@@ -16,11 +16,16 @@ const PAGE = 500;
  * pause (a timer) waits at least 100 ms.
  */
 const SLICE_MS = 10;
+/** Items done between two looks at the clock (a look is not free). */
+const CLOCK_EVERY = 32;
 /** Sort keys sorted natively in one turn (a few ms); more are merged runs. */
 const RUN = 20000;
 const NOT_PLAYED = "not-played";
-/** The most `files.saveAs` writes (Heronite's guide, "Limits"): 16 MB. */
-const MAX_SAVE = 16 * 1024 * 1024;
+/**
+ * The most text a host call carries, so the most `files.saveAs` saves
+ * (Heronite's guide, "Limits"): 8 MiB, of UTF-8.
+ */
+const MAX_SAVE = 8 * 1024 * 1024;
 const FORMATS = {
   csv: { label: "CSV (spreadsheets)", ext: "csv" },
   json: { label: "JSON (other programs)", ext: "json" },
@@ -60,11 +65,11 @@ const STORES = {
 const NOT_PLAYED_NAME = "Not Played";
 
 /**
- * When this turn's work began: at each pause, and after each host answer
- * (`turnStarts()`), so slices in a row share one clock.
+ * When this turn's work began: set by `newTurn()` at each pause and after
+ * each host answer, so slices in a row share one clock.
  */
 let turnStart = Date.now();
-const turnStarts = () => {
+const newTurn = () => {
   turnStart = Date.now();
 };
 /** Whether this turn has had its slice of work. */
@@ -74,7 +79,7 @@ const sliceDone = () => Date.now() - turnStart >= SLICE_MS;
 const pause = () =>
   new Promise((resolve) =>
     setTimeout(() => {
-      turnStarts();
+      newTurn();
       resolve();
     }, 0),
   );
@@ -86,7 +91,7 @@ const pause = () =>
 async function inSlices(items, fn, ending) {
   for (let i = 0; i < items.length; i++) {
     fn(items[i], i);
-    if ((i & 31) === 31 && sliceDone()) {
+    if ((i + 1) % CLOCK_EVERY === 0 && sliceDone()) {
       ending?.();
       await pause();
     }
@@ -106,14 +111,14 @@ export async function onSurface({ surface, phase, state, msg }, ctx) {
   if (phase === "open") {
     const format = (await ctx.call("settings.get", { key: "format" })) ?? "csv";
     const onlyInstalled = (await ctx.call("settings.get", { key: "onlyInstalled" })) === true;
-    const next = { format: FORMATS[format] ? format : "csv", onlyInstalled, note: null };
+    const next = { format: Object.hasOwn(FORMATS, format) ? format : "csv", onlyInstalled, note: null };
     return frame(next);
   }
 
   const s = { ...state };
   switch (msg?.action) {
     case "format":
-      if (FORMATS[msg.value]) s.format = msg.value;
+      if (Object.hasOwn(FORMATS, msg.value)) s.format = msg.value;
       return frame({ ...s, note: null });
     case "installed":
       s.onlyInstalled = msg.value === true;
@@ -197,20 +202,25 @@ function sortKey(title) {
  * their order) and the hours played of them all.
  */
 async function readLines(filter, line, ctx) {
-  const statuses = Object.fromEntries((await ctx.call("games.statuses", {})).map((st) => [st.id, st.name]));
-  turnStarts();
+  // A Map: an id is only ever a status ("constructor" is not a function).
+  const statuses = new Map((await ctx.call("games.statuses", {})).map((st) => [st.id, st.name]));
+  newTurn();
   const seen = new Set();
   const lines = [];
   const keys = [];
   let played = 0;
   for (let offset = 0; ; offset += PAGE) {
     const page = await ctx.call("games.query", { filter, projection: PROJECTION, limit: PAGE, offset });
-    turnStarts();
+    newTurn();
     // A game is listed once, even if the library changes while it is read.
     await inSlices(page, (g) => {
       if (seen.has(g.key)) return;
       seen.add(g.key);
       const row = rowOf(g, statuses);
+      // The folded title, then the line's place: \u0000 sorts before any
+      // character, so a title sorts before longer ones it begins, and the
+      // place (zero-padded, so it sorts as a number) keeps equal titles in
+      // the order read and says which line the key is for.
       keys.push(`${sortKey(row.title)}\u0000${String(lines.length).padStart(7, "0")}`);
       lines.push(line(row));
       played += row.hoursPlayed ?? 0;
@@ -223,13 +233,13 @@ async function readLines(filter, line, ctx) {
 /** A game as it is written, as Heronite shows it. */
 function rowOf(g, statuses) {
   // A game with no status, or one no longer defined, is "Not Played".
-  const statusId = g.status && statuses[g.status] ? g.status : NOT_PLAYED;
+  const statusId = g.status && statuses.has(g.status) ? g.status : NOT_PLAYED;
   return {
     key: g.key,
     title: g.title,
-    store: STORES[g.store] ?? g.store,
+    store: Object.hasOwn(STORES, g.store) ? STORES[g.store] : g.store,
     platforms: g.platforms ?? [],
-    status: statuses[statusId] || NOT_PLAYED_NAME,
+    status: statuses.get(statusId) || NOT_PLAYED_NAME,
     statusId,
     categories: g.categories ?? [],
     favourite: !!g.favourite,
@@ -265,7 +275,7 @@ async function merge(a, b) {
   let j = 0;
   for (let k = 0; k < out.length; k++) {
     out[k] = j >= b.length || (i < a.length && a[i] < b[j]) ? a[i++] : b[j++];
-    if ((k & 255) === 255 && sliceDone()) await pause();
+    if ((k + 1) % CLOCK_EVERY === 0 && sliceDone()) await pause();
   }
   return out;
 }
@@ -308,7 +318,9 @@ async function exportNow(s, ctx) {
   const day = localDay();
   let parts = writer.file(body, { count, hours, day });
   body = null;
-  // A character is at least a byte: past this, the file cannot be saved.
+  // A character is at least a byte: past this, the file cannot be saved,
+  // so it is not joined. (A file just under it with many accents can still
+  // be past it in bytes: the host's refusal is told the same way.)
   if (parts.reduce((n, p) => n + p.length, 0) > MAX_SAVE) throw Object.assign(new Error("the file is too large to save"), { tooLarge: true });
   // The file in one join, of the few dozen pieces the slices made, and
   // handed over in a turn of its own (the host copies it out then).
