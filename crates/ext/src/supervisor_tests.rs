@@ -1,4 +1,6 @@
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(unix)]
+use std::time::Instant;
 
 use serde_json::json;
 
@@ -24,6 +26,7 @@ fn config(binary: impl Into<std::path::PathBuf>) -> SupervisorConfig {
 }
 
 /// Waits up to 5 s for `done`.
+#[cfg(unix)]
 fn wait_for(done: impl Fn() -> bool, what: &str) {
     let deadline = Instant::now() + Duration::from_secs(5);
     while !done() {
