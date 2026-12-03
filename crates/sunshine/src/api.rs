@@ -326,12 +326,7 @@ impl Client {
         let resp = self.agent.post(&url).header("Content-Type", "application/json").send(body);
         let resp = resp.map_err(transport)?;
         let status = resp.status().as_u16();
-        let cookie = resp
-            .headers()
-            .get_all("set-cookie")
-            .iter()
-            .filter_map(|v| v.to_str().ok())
-            .find_map(session_cookie);
+        let cookie = resp.headers().get_all("set-cookie").iter().filter_map(|v| v.to_str().ok()).find_map(session_cookie);
         match status {
             200..=299 => {}
             401 => return Err(Error::Unauthorized),
