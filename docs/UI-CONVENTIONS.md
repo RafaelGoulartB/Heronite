@@ -1355,10 +1355,21 @@ keeps its desktop render and, when `crate::console::active()`, returns its conso
   close it. The wheel and the right stick scroll the list, and the next arrow brings the focus back into view. A ROM
   without the RetroAchievements account, an unmatched ROM, loading and an empty game each get a message.
   `HERONITE_DEBUG_CONSOLE_ACH=<game key or app name>[:detail]` opens it at start (with the card).
-  Y on any tab opens the Filters panel along the right edge (`collection/console/filters.rs`): the search field first
-  and focused (A opens the keyboard, a physical keyboard types into it), Show with counts, Sort, Favourites only,
-  Status, Category and Smart group (every group, by name; the grid's Show chip then reads "<group> · <show>"); X resets them. They edit the filters of the tab's grid, else the theme's first Grid tab (the
-  first change switches to it), else a results grid over the tab (`ConsoleUi::results`, B leaves it), so every theme has them.
+  Y on any tab opens the Filters panel along the right edge (`collection/console/filters.rs`), "<shown> of <total> games"
+  beside its title: the search field first and focused (A opens the keyboard, a physical keyboard types into it); under
+  Show, the All / Installed / Not installed segments with counts, "Favourites only" and Sort (A–Z, Last played, Most
+  played, Recently added: by the day the game entered the library, `heronite_data::added`); under "Filter by", Status,
+  Category (manual categories, then smart ones), Store (the desktop's Store filter), System (the emulated system, else
+  Linux, Mac or PC, as Group by Platform) and Genre, each only when it has two values or more (or one is picked). ◀ ▶
+  step a value; A on Sort or a filter opens a list of all its values over a dim (`console::picker`, built in
+  `collection/console/choices.rs`): the current one checked and focused, each filter value with the games it would show
+  with the other filters and the search as they are (0 faded); A picks, B or the dim closes it. A filter letting every
+  game through has its value faded. The body scrolls when the interface is too tall for it, bringing the focus into
+  view. X resets them. They edit the filters of the tab's grid, else the theme's first Grid tab (the first change
+  switches to it), else a results grid over the tab (`ConsoleUi::results`, B leaves it), so every theme has them. The
+  Grid's Sort, Status and Category chips open the same lists on A; while a Store, System or Genre is picked, a
+  "Filters" chip before Search names them (A opens the panel, X clears them). Store, System and Genre are not kept for
+  the next start, like Status and Category.
   Colours go through `theme::console_*` / `text_primary` / `text_muted`, which read the theme only while console
   mode is on. Change the theme only with `console::themes::update` (installs it live, saves off the UI thread);
   Settings → Console mode and ☰ → Customize share their rows (`console::theme_rows`). ☰ → Customize (`collection/console/
