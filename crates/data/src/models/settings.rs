@@ -278,7 +278,7 @@ pub struct MetadataSettings {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SourcePrefs {
-    /// `None` = on.
+    /// `None` = the source's default (`source_prefs::is_on`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub enabled: Option<bool>,
     /// The source's own options by key (a string or a bool each).

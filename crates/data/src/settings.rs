@@ -80,7 +80,7 @@ pub const STORE_MEDIA: &str = "storeMedia";
 /// `MetadataSourceId`: the built-in ids of a `fieldPriority`. Every one but
 /// `manual` is a details source of `heronite_metadata::sources` (its tests
 /// check the two agree). A saved list keeps other ids too.
-pub const SOURCE_IDS: [&str; 7] = ["igdb", "steam", "store", "playnite", "lutris", "launchbox", "manual"];
+pub const SOURCE_IDS: [&str; 8] = ["igdb", "steam", "store", "playnite", "lutris", "launchbox", "manual", "gamedb"];
 
 /// Sources added after `fieldPriority` lists were already saved in
 /// every settings file (the lists are written whole), to some fields or
@@ -89,7 +89,7 @@ pub const SOURCE_IDS: [&str; 7] = ["igdb", "steam", "store", "playnite", "lutris
 /// default, and a list the user set that lacks one gets it at the end
 /// where the default names it (see `heronite_metadata::sources::order`),
 /// so a new source fills those fields without a migration of the file.
-pub const ADDED_SOURCES: [&str; 2] = ["launchbox", "libretro"];
+pub const ADDED_SOURCES: [&str; 3] = ["launchbox", "libretro", "gamedb"];
 
 /// Ids of extensions that the default lists of some saved files name, as
 /// the builds that wrote them had the source built in (VNDB): last of the
@@ -106,19 +106,20 @@ pub const DEFAULT_LISTED_EXTENSIONS: [&str; 1] = ["vndb"];
 /// emulated games they find surely, see `heronite_metadata::sources::order`).
 pub fn default_field_priority(field: &str) -> Vec<String> {
     let list: &[&str] = match field {
-        "description" | "releaseDate" => &["igdb", "steam", "store", "lutris", "playnite", "launchbox"],
-        "developers" | "genres" => &["igdb", "steam", "store", "playnite", "lutris", "launchbox"],
+        "description" | "releaseDate" => &["igdb", "gamedb", "steam", "store", "lutris", "playnite", "launchbox"],
+        "developers" | "genres" => &["igdb", "gamedb", "steam", "store", "playnite", "lutris", "launchbox"],
         "publishers" => &["igdb", "steam", "store", "playnite", "launchbox"],
-        "themes" => &["igdb", "playnite"],
-        "series" => &["igdb", "playnite"],
-        "gameModes" => &["igdb", "launchbox"],
-        "platforms" => &["igdb", "store", "playnite", "lutris", "launchbox"],
+        "themes" => &["igdb", "gamedb", "playnite"],
+        "series" => &["igdb", "gamedb", "playnite"],
+        "gameModes" => &["igdb", "gamedb", "launchbox"],
+        "platforms" => &["igdb", "gamedb", "store", "playnite", "lutris", "launchbox"],
         "features" => &["igdb", "steam", "playnite"],
-        "criticScore" => &["igdb", "steam", "playnite", "launchbox"],
+        "criticScore" => &["igdb", "gamedb", "steam", "playnite", "launchbox"],
         // Both are read: the first fills the boards it has, the next the rest.
-        "ageRatings" => &["igdb", "steam"],
-        "cover" => &["igdb", "steam", "lutris", "playnite", "store", "launchbox", "libretro"],
-        "hero" => &["igdb", "steam", "lutris", "playnite", "launchbox"],
+        "ageRatings" => &["igdb", "gamedb", "steam"],
+        "cover" => &["igdb", "gamedb", "steam", "lutris", "playnite", "store", "launchbox", "libretro"],
+        // Steam’s native library backgrounds generally suit the wide hero better.
+        "hero" => &["igdb", "steam", "gamedb", "lutris", "playnite", "launchbox"],
         "coverSquare" => &["steamgriddb", "launchbox", "libretro"],
         // Official art first (Steam's header, the store's wide box art,
         // LaunchBox's landscape boxes), then SteamGridDB's.
@@ -128,7 +129,7 @@ pub fn default_field_priority(field: &str) -> Vec<String> {
         // (`crate::console_art`).
         "logo" => &["steamgriddb", "launchbox", "libretro"],
         // Steam first: its trailers; the others have screenshots only.
-        STORE_MEDIA => &["steam", "igdb", "store", "launchbox", "libretro"],
+        STORE_MEDIA => &["steam", "igdb", "gamedb", "store", "launchbox", "libretro"],
         _ => &[],
     };
     list.iter().map(|s| s.to_string()).collect()
@@ -727,7 +728,7 @@ mod tests {
         assert_eq!(s.cover_aspect, CoverAspect::Steam);
         assert!(s.metadata.auto_fill_missing);
         assert!(!s.metadata.download_images);
-        assert_eq!(s.metadata.field_priority["cover"], ["igdb", "steam", "lutris", "playnite", "store", "launchbox", "libretro"]);
+        assert_eq!(s.metadata.field_priority["cover"], ["igdb", "gamedb", "steam", "lutris", "playnite", "store", "launchbox", "libretro"]);
         assert!(!s.metadata.allow_adult_covers);
         assert_eq!(s.metadata.field_priority["coverSquare"], ["steamgriddb", "launchbox", "libretro"]);
         assert!(s.metadata.keep_cover_families.is_empty() && !s.metadata.fill_cover_families);
@@ -865,7 +866,7 @@ mod tests {
         assert_eq!(s.cover_aspect, CoverAspect::Dvd);
         // An id this build does not know is kept (it never answers).
         assert_eq!(s.metadata.field_priority["cover"], ["steam", "bogus"]);
-        assert_eq!(s.metadata.field_priority["hero"], ["igdb", "steam", "lutris", "playnite", "launchbox"]);
+        assert_eq!(s.metadata.field_priority["hero"], ["igdb", "steam", "gamedb", "lutris", "playnite", "launchbox"]);
     }
 
     #[test]

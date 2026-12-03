@@ -18,6 +18,7 @@ pub mod art;
 pub mod confidence;
 pub mod covers;
 pub mod edit;
+mod gamedb;
 pub mod hltb;
 pub mod http;
 pub mod igdb;

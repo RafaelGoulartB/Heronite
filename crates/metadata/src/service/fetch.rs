@@ -291,7 +291,13 @@ impl MetadataService {
         let preserve_manual = if has_picks { false } else { args.preserve_manual.unwrap_or(args.overwrite_existing == Some(false)) };
         let settings = self.metadata_settings();
         let priority = with_preferred_source(&self.game_orders(sources, args, current, candidates, &settings), args.source.as_deref());
-        let usable = Self::usable(&settings, candidates);
+        let mut usable = Self::usable(&settings, candidates);
+        let series_pick = args.field_picks.as_ref().and_then(|p| p.get("series"));
+        for (source, md) in &mut usable {
+            if candidates.iter().any(|c| c.source == *source && c.series_needs_review) && series_pick != Some(source) {
+                clear_field(md, "series");
+            }
+        }
         let merge_candidates: Vec<MergeCandidate<'_>> = usable.iter().map(|(source, md)| MergeCandidate { source, metadata: md }).collect();
         // A field the user picked a source for is merged, kept family or not.
         let mut fields = self.fetch_fields(args);

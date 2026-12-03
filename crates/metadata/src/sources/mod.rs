@@ -366,6 +366,7 @@ impl SourceRegistry {
             stores: Arc::new(crate::providers::StoreLibraries::default()),
             playnite: Arc::new(parking_lot::RwLock::new(None)),
             launchbox: Arc::new(crate::launchbox::LaunchBox::new()),
+            gamedb: Arc::new(crate::gamedb::GameDbState::default()),
         })
     }
 

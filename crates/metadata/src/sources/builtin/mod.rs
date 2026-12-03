@@ -5,7 +5,7 @@ use std::sync::{Arc, LazyLock};
 
 use heronite_data::models::CollectionGameMetadata;
 use heronite_data::settings::STORE_MEDIA;
-use heronite_data::source_prefs::ids::{HOW_LONG_TO_BEAT, PROTONDB, STEAMGRIDDB, STEAM_TAGS, WEB_IMAGES};
+use heronite_data::source_prefs::ids::{GAMEDB, HOW_LONG_TO_BEAT, PROTONDB, STEAMGRIDDB, STEAM_TAGS, WEB_IMAGES};
 use heronite_i18n::n_;
 use parking_lot::RwLock;
 
@@ -19,6 +19,7 @@ use super::{
 use crate::covers::{
     find_steamgrid_game, search_steam, steam_id_alone, steam_id_in, steamgrid_api_key, steamgrid_pictures, strict_steam_score,
 };
+use crate::gamedb::{GameDbSource, GameDbState};
 use crate::igdb::{Igdb, IgdbCredentials};
 use crate::launchbox::{self, map as lb_map, LaunchBox};
 use crate::libretro;
@@ -66,6 +67,22 @@ const IGDB_FIELDS: [&str; 14] = [
     "hero",
 ];
 
+// The static GameDB catalogue omits publisher roles and does not provide features.
+const GAMEDB_FIELDS: [&str; 12] = [
+    "description",
+    "releaseDate",
+    "developers",
+    "genres",
+    "themes",
+    "gameModes",
+    "platforms",
+    "series",
+    "criticScore",
+    "ageRatings",
+    "cover",
+    "hero",
+];
+
 /// The service's state the adapters share with its other entry points
 /// (IGDB token and queue, Steam caches, parsed store libraries, Playnite).
 pub(crate) struct Shared {
@@ -74,6 +91,7 @@ pub(crate) struct Shared {
     pub stores: Arc<StoreLibraries>,
     pub playnite: Arc<RwLock<Option<Arc<dyn PlayniteSource>>>>,
     pub launchbox: Arc<LaunchBox>,
+    pub gamedb: Arc<GameDbState>,
 }
 
 fn strings(list: &[&str]) -> Vec<String> {
@@ -118,7 +136,7 @@ fn key(key: &str, label: &str, kind: OptionKind, help: Option<&str>, link: Optio
 /// The sources that give the Store media (`STORE_MEDIA`, not a field of
 /// the record): Steam's trailers and screenshots, the others' screenshots
 /// ([`crate::store_media::shots`]).
-const STORE_MEDIA_SOURCES: [&str; 5] = [STEAM, IGDB, STORE, LAUNCHBOX, LIBRETRO];
+const STORE_MEDIA_SOURCES: [&str; 6] = [STEAM, IGDB, GAMEDB, STORE, LAUNCHBOX, LIBRETRO];
 
 static BUILTIN: LazyLock<Vec<SourceDescriptor>> = LazyLock::new(|| {
     let mut list = descriptors();
@@ -324,6 +342,13 @@ fn descriptors() -> Vec<SourceDescriptor> {
             only_on: strings(&["linux"]),
             ..source(PROTONDB, "ProtonDB", Extras, &[LINUX_RATING])
         },
+        SourceDescriptor {
+            applies_to: AppliesTo::Pc,
+            finds_by: vec![SourceId, SteamId, Game, ExactTitle, FuzzyTitle],
+            searchable: true,
+            about: Some(n_!("Data from IGDB via LizardByte GameDB. Experimental keyless PC game metadata, matched by store ID or exact title and release year when known.").into()),
+            ..source(GAMEDB, "LizardByte GameDB", Details, &GAMEDB_FIELDS)
+        },
     ]
 }
 
@@ -352,6 +377,7 @@ pub(super) fn registry(shared: Shared) -> SourceRegistry {
         .map(|d| match d.id.as_str() {
             IGDB => Entry::Lookup(Arc::new(IgdbSource { d, igdb: shared.igdb.clone() })),
             STEAM => Entry::Lookup(Arc::new(SteamSource { d, state: shared.steam.clone() })),
+            GAMEDB => Entry::Lookup(Arc::new(GameDbSource::new(d, shared.gamedb.clone()))),
             STORE => Entry::Lookup(Arc::new(StoreSource { d, stores: shared.stores.clone() })),
             LUTRIS => Entry::Lookup(Arc::new(LutrisSource { d })),
             PLAYNITE => Entry::Lookup(Arc::new(PlayniteDump { d, source: shared.playnite.clone() })),
@@ -636,6 +662,8 @@ impl MetadataSource for SteamGridSource {
                 match_id: Some(found.id.to_string()),
                 metadata: md,
                 adult_pictures: Vec::new(),
+                series_options: Vec::new(),
+                series_needs_review: false,
             }
         })
     }

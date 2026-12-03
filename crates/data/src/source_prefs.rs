@@ -17,7 +17,8 @@
 //! }
 //! ```
 //!
-//! - `sources.<id>.enabled`: absent = on. Steam tags and HowLongToBeat keep
+//! - `sources.<id>.enabled`: absent = on, except experimental GameDB (off).
+//!   Steam tags and HowLongToBeat keep
 //!   their switches in `steamTags` and `howLongToBeat` (older builds and
 //!   other PCs read those), never here.
 //! - `sources.<id>.options`: the source's own options. IGDB's client id and
@@ -43,6 +44,7 @@ pub mod ids {
     pub const HOW_LONG_TO_BEAT: &str = "howlongtobeat";
     pub const STEAM_TAGS: &str = "steamtags";
     pub const PROTONDB: &str = "protondb";
+    pub const GAMEDB: &str = "gamedb";
 }
 
 /// Whether source `id` may be asked.
@@ -50,6 +52,7 @@ pub fn is_on(m: &MetadataSettings, id: &str) -> bool {
     match id {
         ids::STEAM_TAGS => m.steam_tags,
         ids::HOW_LONG_TO_BEAT => m.how_long_to_beat,
+        ids::GAMEDB => m.sources.get(id).and_then(|p| p.enabled) == Some(true),
         _ => m.sources.get(id).and_then(|p| p.enabled) != Some(false),
     }
 }
@@ -58,6 +61,8 @@ pub fn set_on(m: &mut MetadataSettings, id: &str, on: bool) {
     match id {
         ids::STEAM_TAGS => m.steam_tags = on,
         ids::HOW_LONG_TO_BEAT => m.how_long_to_beat = on,
+        // The experimental third-party service is asked only with opt-in.
+        ids::GAMEDB => edit(m, id, |p| p.enabled = on.then_some(true)),
         // On is the default: nothing to store.
         _ => edit(m, id, |p| p.enabled = (!on).then_some(false)),
     }
@@ -250,6 +255,24 @@ mod tests {
         assert_eq!(m.sources["steam"].fields_off, ["cover"]);
         set_field_on(&mut m, "steam", "cover", true);
         assert!(m.sources.is_empty());
+    }
+
+    #[test]
+    fn gamedb_is_an_explicit_opt_in() {
+        let mut m = read("{}");
+        assert!(!is_on(&m, ids::GAMEDB));
+        assert!(!is_field_customised(&m, "series"));
+        set_on(&mut m, ids::GAMEDB, true);
+        assert!(is_on(&m, ids::GAMEDB));
+        assert_eq!(write(&m)["sources"][ids::GAMEDB]["enabled"], json!(true));
+        let persisted = serde_json::from_value(write(&m)).unwrap();
+        let mut m = normalize_metadata(Some(&persisted));
+        assert!(is_on(&m, ids::GAMEDB));
+        set_field_on(&mut m, ids::GAMEDB, "releaseDate", false);
+        set_on(&mut m, ids::GAMEDB, false);
+        assert!(!is_on(&m, ids::GAMEDB) && !is_field_on(&m, ids::GAMEDB, "releaseDate"));
+        set_field_on(&mut m, ids::GAMEDB, "releaseDate", true);
+        assert!(m.sources.is_empty(), "returning to defaults does not need a saved entry");
     }
 
     #[test]

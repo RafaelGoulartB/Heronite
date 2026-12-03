@@ -342,12 +342,20 @@ impl CollectionView {
         let matched = |source: &str| {
             copies.iter().find_map(|g| source_match(g.metadata.as_ref()?, source)).and_then(|m| m.id.trim().parse::<i64>().ok())
         };
+        let gamedb_id = copies
+            .iter()
+            .filter(|g| !g.meta.as_ref().is_some_and(|m| m.launch_kind == "emulator" || m.source == "emulator"))
+            .find_map(|g| {
+                let md = g.metadata.as_ref()?;
+                source_match(md, "gamedb").or_else(|| source_match(md, "igdb"))?.id.parse::<u64>().ok().filter(|id| *id != 0)
+            });
         let boxart = copies.iter().find_map(|g| {
             let md = g.metadata.as_ref()?;
             [&md.cover_url, &md.cover_square_url, &md.cover_wide_url].into_iter().flatten().find(|u| u.contains("/Named_Boxarts/")).cloned()
         });
         ShotsGame {
             igdb_id: matched("igdb"),
+            gamedb_id,
             gog_id: copies.iter().find(|g| g.runner == "gog").map(|g| g.app_name.clone()),
             store_shots: copies
                 .iter()

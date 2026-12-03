@@ -6,6 +6,7 @@
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use heronite_data::source_prefs::ids::GAMEDB;
 use heronite_i18n::tr;
 use heronite_metadata::sources::{OptionKind, OptionValue, SourceKind, SourceStatus};
 
@@ -36,6 +37,7 @@ pub(in crate::pages::settings) fn console_rows(d: &SettingsPage, _cx: &App) -> V
             let id = &r.descriptor.id;
             let name = labels::name(&r.descriptor.name);
             let desc = format!("{} \u{b7} {}", labels::status_word(r.status), labels::audience(&r.descriptor));
+            let desc = if id.as_str() == GAMEDB { format!("{} \u{b7} {desc}", labels::gamedb_attribution()) } else { desc };
             // The source is a group: its switch on top, its options, place and test inside.
             let parent = format!("on:{id}");
             rows.push(Row::toggle(parent.clone(), name, r.enabled).desc(desc).enabled(r.status != SourceStatus::Unavailable));
