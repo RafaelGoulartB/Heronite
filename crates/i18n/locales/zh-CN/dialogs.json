@@ -435,7 +435,7 @@
   "Take away the link to {source}": "移除与 {source} 的关联",
   "Off: {sources}": "关闭：{sources}",
   "Nothing found for “{query}”.": "未找到“{query}”的相关内容。",
-  "Only one source found a game for this name, and its name is not quite the same.": "只有一个来源为此名称找到游戏，且其名称并不完全相同。",
+  "Only one independent source supports this title match.": "只有一个独立来源支持此标题匹配。",
   "Open Settings → Metadata": "打开 设置 → 元数据",
   "Pinned: every update uses this game": "已固定：每次更新都会使用此游戏",
   "Reading what the sources proposed…": "正在读取来源的推荐…",

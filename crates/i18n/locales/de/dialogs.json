@@ -435,7 +435,7 @@
   "Take away the link to {source}": "Verknüpfung mit {source} entfernen",
   "Off: {sources}": "Aus: {sources}",
   "Nothing found for “{query}”.": "Nichts gefunden für „{query}“.",
-  "Only one source found a game for this name, and its name is not quite the same.": "Nur eine Quelle hat zu diesem Namen ein Spiel gefunden, und dessen Name ist nicht ganz derselbe.",
+  "Only one independent source supports this title match.": "Nur eine unabhängige Quelle bestätigt diese Titelzuordnung.",
   "Open Settings → Metadata": "Einstellungen → Metadaten öffnen",
   "Pinned: every update uses this game": "Angeheftet: Jedes Update verwendet dieses Spiel",
   "Reading what the sources proposed…": "Vorschläge der Quellen werden gelesen…",
