@@ -312,9 +312,17 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
     if !c.nav_pages.is_empty() {
         out.push(contribution("contributes.nav_pages", format!("Adds {} to the navigation", plural(c.nav_pages.len(), "page", "pages"))));
     }
-    if !c.widgets.is_empty() || !c.console_shelves.is_empty() || !c.card_badges.is_empty() {
-        let n = c.widgets.len() + c.console_shelves.len() + c.card_badges.len();
-        out.push(contribution("contributes.widgets", format!("Shows {} in game pages and cards", plural(n, "widget", "widgets"))));
+    if !c.widgets.is_empty() {
+        out.push(contribution("contributes.widgets", format!("Shows {} on game pages", plural(c.widgets.len(), "widget", "widgets"))));
+    }
+    if !c.console_shelves.is_empty() {
+        out.push(contribution(
+            "contributes.console_shelves",
+            format!("Adds {} to console mode", plural(c.console_shelves.len(), "shelf", "shelves")),
+        ));
+    }
+    if !c.card_badges.is_empty() {
+        out.push(contribution("contributes.card_badges", format!("Adds {} to game cards", plural(c.card_badges.len(), "badge", "badges"))));
     }
     if c.uri {
         out.push(contribution("contributes.uri", "Opens heronite://ext links".to_owned()));
