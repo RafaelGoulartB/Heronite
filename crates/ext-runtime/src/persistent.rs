@@ -18,7 +18,11 @@
 //! was stopped and can never settle, and leaves when the host cancels it
 //! ([`HostToGuest::Cancel`], on its timeout). Its timers and host calls
 //! stay, ownerless: other requests may wait on them too (a cached call, a
-//! queue of steps). Jobs that will not run out after a turn over its
+//! queue of steps). Ownerless work (turns no pending request waits for)
+//! has a share: [`OWNERLESS_CALLS`] host calls and [`OWNERLESS_TIME`] in
+//! any [`OWNERLESS_WINDOW`], and no turn over its budget; past that it
+//! poisons the engine (a cancelled request's loop, a stray timer that
+//! spins). Jobs that will not run out after a turn over its
 //! budget (a promise chain that feeds itself) poison the engine: every
 //! pending request fails, the engine sends an [`GuestToHost::Error`] and
 //! shuts down, and the host starts the extension again. Code the
@@ -80,9 +84,12 @@ const MAX_PENDING_CALLS: usize = 256;
 const MAX_PENDING_REQUESTS: usize = 64;
 /// The most time spent on the jobs a turn over its budget left.
 const LEFTOVER_JOBS: Duration = Duration::from_millis(10);
-/// Times a turn runs the jobs that reading its results queued (a getter
-/// of a result that awaits): the ones still left wait for the next turn.
-const SETTLE_ROUNDS: usize = 3;
+/// The window ownerless work is measured over (see the module docs).
+const OWNERLESS_WINDOW: Duration = Duration::from_secs(10);
+/// Host calls ownerless turns may make in a window.
+const OWNERLESS_CALLS: usize = 100;
+/// Time ownerless turns may take in a window.
+const OWNERLESS_TIME: Duration = Duration::from_secs(2);
 /// Listeners `ctx.on` keeps.
 const MAX_LISTENERS: usize = 64;
 /// The export that hears every event (besides the `ctx.on` listeners).
@@ -338,6 +345,63 @@ fn install_timers<'js>(ctx: &Ctx<'js>, state: &Rc<State>) -> rquickjs::Result<()
     Ok(())
 }
 
+/// Why an engine cannot go on.
+enum Poison {
+    /// A turn over its budget left jobs that would not run out.
+    JobsLeft,
+    /// Out of memory even to fail a host call.
+    NoMemory,
+    /// Work no request waits for ran over its budget, or past its share.
+    Ownerless(String),
+}
+
+impl Poison {
+    /// How the requests still pending fail.
+    fn request_error(&self) -> &str {
+        match self {
+            Self::JobsLeft => "the extension left work that does not end; it is started again",
+            Self::NoMemory => "the extension ran out of memory and cannot go on; it is started again",
+            Self::Ownerless(_) => "the extension ran work no request waits for past its share; it is started again",
+        }
+    }
+
+    /// What the engine tells the host as it stops.
+    fn message(&self) -> String {
+        match self {
+            Self::JobsLeft => {
+                "a turn over its budget left jobs that do not run out (a promise chain that feeds itself): the engine stopped".into()
+            }
+            Self::NoMemory => "the engine ran out of memory where it could not fail a request: the engine stopped".into(),
+            Self::Ownerless(why) => format!("{why}: the engine stopped"),
+        }
+    }
+}
+
+/// Ownerless work since `since` (see the module docs).
+#[derive(Default)]
+struct Ownerless {
+    since: Option<Instant>,
+    calls: usize,
+    time: Duration,
+}
+
+impl Ownerless {
+    /// Adds a turn of `time` that made `calls` host calls, at `now`; why it
+    /// is past its share, if it is.
+    fn add(&mut self, now: Instant, calls: usize, time: Duration) -> Option<String> {
+        if self.since.is_none_or(|s| now.saturating_duration_since(s) > OWNERLESS_WINDOW) {
+            *self = Self { since: Some(now), calls: 0, time: Duration::ZERO };
+        }
+        self.calls += calls;
+        self.time += time;
+        if self.calls > OWNERLESS_CALLS {
+            return Some(format!("work no request waits for made more than {OWNERLESS_CALLS} host calls in {OWNERLESS_WINDOW:?}"));
+        }
+        (self.time > OWNERLESS_TIME)
+            .then(|| format!("work no request waits for ran longer than {OWNERLESS_TIME:?} in {OWNERLESS_WINDOW:?}"))
+    }
+}
+
 /// A request waiting for its promises.
 struct Request {
     req_id: u64,
@@ -392,12 +456,12 @@ pub struct PersistentEngine {
     exports: Vec<String>,
     turn_budget: Duration,
     shut_down: bool,
-    /// A turn over its budget left jobs that would not run out: the engine
-    /// shuts down when the turn ends.
-    jobs_left: bool,
-    /// Out of memory even to fail a host call: the engine shuts down when
-    /// the turn ends.
-    no_memory: bool,
+    /// Why the engine cannot go on: it shuts down when the turn ends.
+    poison: Option<Poison>,
+    /// When the running turn began, if no pending request owns it.
+    ownerless_turn: Option<Instant>,
+    /// Ownerless work in the current window.
+    ownerless: Ownerless,
     /// What the process ends with once poisoned (`0` while it is not).
     exit_code: i32,
     context: Context,
@@ -481,8 +545,15 @@ impl PersistentEngine {
             let (module, done) = module.eval().map_err(fail)?;
             wait_loaded(&ctx, &state, done.into_value())?;
             // What loading set off runs out here, not in the first request.
-            while !state.should_stop() && ctx.execute_pending_job() {}
-            if state.should_stop() || state.over.get() {
+            let drained = loop {
+                if state.should_stop() {
+                    break false;
+                }
+                if !ctx.execute_pending_job() {
+                    break true;
+                }
+            };
+            if !drained || state.over.get() {
                 return Err(format!("its modules left work running for longer than {ACTIVATE_BUDGET:?} after they loaded"));
             }
             let namespace = module.namespace().map_err(fail)?;
@@ -504,8 +575,9 @@ impl PersistentEngine {
                 exports,
                 turn_budget: DEFAULT_TURN_BUDGET,
                 shut_down: false,
-                jobs_left: false,
-                no_memory: false,
+                poison: None,
+                ownerless_turn: None,
+                ownerless: Ownerless::default(),
                 exit_code: 0,
                 context,
                 rt,
@@ -646,10 +718,13 @@ impl PersistentEngine {
         self.finish(Vec::new())
     }
 
-    /// Makes the budget of request `owner` the running one
-    /// ([`DEFAULT_TURN_BUDGET`] for a request no longer pending).
+    /// Makes the budget of request `owner` the running one, for a turn
+    /// about to begin ([`DEFAULT_TURN_BUDGET`] for a request no longer
+    /// pending: the turn is ownerless, and counted as such).
     fn use_budget_of(&mut self, owner: u64) {
-        self.turn_budget = self.requests.iter().find(|r| r.req_id == owner).map_or(DEFAULT_TURN_BUDGET, |r| r.budget);
+        let budget = self.requests.iter().find(|r| r.req_id == owner).map(|r| r.budget);
+        self.turn_budget = budget.unwrap_or(DEFAULT_TURN_BUDGET);
+        self.ownerless_turn = budget.is_none().then(Instant::now);
     }
 
     fn begin(&mut self, turn_budget_ms: u64) {
@@ -785,7 +860,7 @@ impl PersistentEngine {
                 // go on, and the engine has not even the memory to fail.
                 log::debug!("extension host call {call_id}: {}", describe(&ctx, e));
                 self.fail_request(owner, OUT_OF_MEMORY, &mut results);
-                self.no_memory = true;
+                self.poison.get_or_insert(Poison::NoMemory);
             }
             self.after(&ctx, &mut results);
         });
@@ -815,29 +890,39 @@ impl PersistentEngine {
 
     /// The end of a turn's work: runs the job queue within the budget and
     /// collects the requests that settled. Reading what they settled to
-    /// runs the script's getters, which may queue jobs: those run too, for
-    /// at most [`SETTLE_ROUNDS`] in all. A turn that went over fails the
-    /// request it was begun for, not the others pending (a slow page of a
-    /// widget does not take a background job down with it), and runs out
-    /// the jobs it left (see [`Self::drop_leftover_jobs`]); the others that
-    /// settled are answered.
+    /// runs the script's getters, which may queue jobs: those run too, until
+    /// a round runs none (each round past the first needs a request that
+    /// settled in the one before, so there are at most as many as pending
+    /// requests). A turn that went over fails the request it was begun for,
+    /// not the others pending (a slow page of a widget does not take a
+    /// background job down with it), and runs out the jobs it left (see
+    /// [`Self::drop_leftover_jobs`]); the others that settled are answered.
+    /// A turn over its budget that blames no request poisons the engine.
     fn after(&mut self, ctx: &Ctx<'_>, results: &mut Vec<(u64, Result<serde_json::Value, String>)>) {
-        for round in 0..SETTLE_ROUNDS {
+        let mut first = true;
+        loop {
             let (ran, over) = self.run_jobs(ctx);
             if over {
                 let owner = self.state.current.get();
-                // Run for no request still pending: nothing to blame.
                 if let Some(i) = self.requests.iter().position(|r| r.req_id == owner) {
                     self.requests.remove(i);
                     self.state.over_ids.borrow_mut().push(owner);
                     results.push((owner, Err(self.over_budget())));
                 }
-                self.jobs_left = Self::drop_leftover_jobs(ctx);
+                if Self::drop_leftover_jobs(ctx) {
+                    self.poison.get_or_insert(Poison::JobsLeft);
+                }
+                if self.state.over_ids.borrow().is_empty() {
+                    // Run for no request still pending: nothing to blame,
+                    // and nothing would ever count it.
+                    self.poison.get_or_insert(Poison::Ownerless("a turn no request waits for ran over its budget".into()));
+                }
             }
-            if round > 0 && !ran && !over {
+            if !first && !ran && !over {
                 // Nothing ran since the last reading.
                 break;
             }
+            first = false;
             self.collect(ctx, results);
             if over {
                 break;
@@ -898,23 +983,22 @@ impl PersistentEngine {
     /// every request still pending fails, an error follows, and the engine
     /// shuts down.
     fn finish(&mut self, mut results: Vec<(u64, Result<serde_json::Value, String>)>) -> Vec<GuestToHost> {
-        let jobs_left = std::mem::take(&mut self.jobs_left);
-        let no_memory = std::mem::take(&mut self.no_memory);
-        let poisoned = (jobs_left || no_memory) && !self.shut_down;
-        let why = if no_memory {
-            "the extension ran out of memory and cannot go on; it is started again"
-        } else {
-            "the extension left work that does not end; it is started again"
-        };
-        if poisoned {
+        if let Some(started) = self.ownerless_turn.take() {
+            let calls = self.state.outbox.borrow().iter().filter(|m| matches!(m, GuestToHost::Call { .. })).count();
+            if let Some(why) = self.ownerless.add(Instant::now(), calls, started.elapsed()) {
+                self.poison.get_or_insert(Poison::Ownerless(why));
+            }
+        }
+        let poison = self.poison.take().filter(|_| !self.shut_down);
+        if let Some(poison) = &poison {
             self.shut_down = true;
             let counted = !self.state.over_ids.borrow().is_empty();
-            self.exit_code = match (no_memory, counted) {
-                (true, _) => proto::EXIT_OUT_OF_MEMORY,
-                (false, true) => proto::EXIT_POISONED_COUNTED,
-                (false, false) => proto::EXIT_POISONED,
+            self.exit_code = match poison {
+                Poison::NoMemory => proto::EXIT_OUT_OF_MEMORY,
+                Poison::JobsLeft if counted => proto::EXIT_POISONED_COUNTED,
+                Poison::JobsLeft | Poison::Ownerless(_) => proto::EXIT_POISONED,
             };
-            results.extend(self.requests.drain(..).map(|r| (r.req_id, Err(why.to_owned()))));
+            results.extend(self.requests.drain(..).map(|r| (r.req_id, Err(poison.request_error().to_owned()))));
         }
         self.state.end_turn();
         let mut out = std::mem::take(&mut *self.state.outbox.borrow_mut());
@@ -924,14 +1008,11 @@ impl PersistentEngine {
             let over_budget = result.is_err() && over_ids.contains(&req_id);
             GuestToHost::InvokeResult { req_id, result, heap_bytes, over_budget }
         }));
-        if poisoned {
+        if let Some(poison) = poison {
             self.state.clear();
-            let message = if no_memory {
-                "the engine ran out of memory where it could not fail a request: the engine stopped"
-            } else {
-                "a turn over its budget left jobs that do not run out (a promise chain that feeds itself): the engine stopped"
-            };
-            out.push(GuestToHost::Error { message: message.into() });
+            // What the turn would have sent on is of no use now.
+            out.retain(|m| !matches!(m, GuestToHost::Call { .. }));
+            out.push(GuestToHost::Error { message: poison.message() });
         }
         if self.requests.is_empty() && self.state.calls.borrow().is_empty() {
             self.state.html.borrow_mut().reset();

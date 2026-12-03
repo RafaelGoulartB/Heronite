@@ -335,3 +335,40 @@ fn a_poisoned_engine_is_counted_once_and_started_again() {
     assert_eq!(sup.invoke("storm", "ok", json!(null), InvokeOptions::command()).unwrap(), "ok");
     assert_eq!(sup.stats("storm").unwrap().spawns, 2);
 }
+
+#[test]
+fn a_cancelled_requests_own_loop_ends_and_is_counted() {
+    let main =
+        "export async function poll(_, ctx) { for (;;) await ctx.call('library.get', { id: 1 }); }\nexport function ok() { return 'ok'; }";
+    let broker = Arc::new(Library::default());
+    let sup = ExtensionSupervisor::new(config(), broker.clone());
+    sup.register(spec("poller", main));
+    let r = sup.invoke("poller", "poll", json!(null), InvokeOptions::new(Duration::from_millis(50), Duration::from_millis(200)));
+    assert!(matches!(&r, Err(ExtError::Runtime(m)) if m.contains("did not finish")), "{r:?}");
+    // Past its share of ownerless calls the engine stops, and the process
+    // is retired and counted.
+    wait_for(|| sup.pid("poller").is_none(), "the process is retired");
+    let calls = broker.calls.load(Ordering::SeqCst);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(broker.calls.load(Ordering::SeqCst), calls, "the loop ended");
+    let stats = sup.stats("poller").unwrap();
+    assert_eq!((stats.failures_in_a_row, stats.last_limit), (2, Some(Limit::Time)), "the timeout and the loop: {:?}", stats.errors);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(sup.invoke("poller", "ok", json!(null), InvokeOptions::command()).unwrap(), "ok");
+}
+
+#[test]
+fn work_no_request_waits_for_does_not_keep_a_process_running() {
+    // A slow loop of a cancelled request, well within its share: the
+    // process goes idle all the same.
+    let main = "const sleep = (ms) => new Promise((r) => setTimeout(r, ms));\nexport async function poll(_, ctx) { for (;;) { await ctx.call('library.get', { id: 1 }); await sleep(200); } }";
+    let broker = Arc::new(Library::default());
+    let mut c = config();
+    c.idle_timeout = Duration::from_millis(500);
+    let sup = ExtensionSupervisor::new(c, broker.clone());
+    sup.register(spec("slow-poller", main));
+    let r = sup.invoke("slow-poller", "poll", json!(null), InvokeOptions::new(Duration::from_millis(50), Duration::from_millis(100)));
+    assert!(matches!(&r, Err(ExtError::Runtime(_))), "{r:?}");
+    wait_for(|| !sup.is_running("slow-poller"), "stopped when idle");
+    assert_eq!(sup.stats("slow-poller").unwrap().status, ExtStatus::Idle);
+}

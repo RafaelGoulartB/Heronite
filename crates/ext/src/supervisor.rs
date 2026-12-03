@@ -344,15 +344,17 @@ enum Death {
 }
 
 struct Watchdog {
-    /// The budget of each line sent and not yet answered by a heartbeat.
-    turns: VecDeque<Duration>,
+    /// The budget of each line sent and not yet answered by a heartbeat,
+    /// and whether a request in flight owns it.
+    turns: VecDeque<(Duration, bool)>,
     /// When the first of them started (the turn before it ended).
     front_since: Instant,
 }
 
 /// A host call to answer: its id, operation, arguments, request, and the
-/// turn budget its answer runs with.
-type Job = (u64, String, Value, u64, Duration);
+/// turn budget its answer runs with (`None`: no request in flight owns it,
+/// and its answer has the guest's default).
+type Job = (u64, String, Value, u64, Option<Duration>);
 
 struct HostProcess {
     ext_id: String,
@@ -382,6 +384,14 @@ struct HostProcess {
 
 impl HostProcess {
     fn send(&self, message: &HostToGuest, budget: Duration) -> Result<(), String> {
+        self.send_as(message, budget, true)
+    }
+
+    /// Sends `message`, a turn of `budget`. A turn no request in flight
+    /// owns (`owned` false: a cancelled request's work, a stray timer's)
+    /// neither counts as activity nor keeps the process busy, so a process
+    /// left with only such work is stopped when idle.
+    fn send_as(&self, message: &HostToGuest, budget: Duration, owned: bool) -> Result<(), String> {
         let line = proto::encode(message);
         let mut stdin = self.stdin.lock();
         let Some(w) = stdin.as_mut() else { return Err("its input is closed".into()) };
@@ -390,28 +400,35 @@ impl HostProcess {
             if wd.turns.is_empty() {
                 wd.front_since = Instant::now();
             }
-            wd.turns.push_back(budget);
+            wd.turns.push_back((budget, owned));
         }
-        *self.last_activity.lock() = Instant::now();
+        if owned {
+            *self.last_activity.lock() = Instant::now();
+        }
         w.write_all(line.as_bytes()).and_then(|()| w.write_all(b"\n")).and_then(|()| w.flush()).map_err(|e| e.to_string())
     }
 
     fn turn_ended(&self) {
         let mut wd = self.watchdog.lock();
-        wd.turns.pop_front();
+        let owned = wd.turns.pop_front().is_none_or(|(_, owned)| owned);
         wd.front_since = Instant::now();
         drop(wd);
-        *self.last_activity.lock() = Instant::now();
+        if owned {
+            *self.last_activity.lock() = Instant::now();
+        }
     }
 
     /// Whether its oldest turn went past its budget and `grace`.
     fn overdue(&self, grace: Duration) -> bool {
         let wd = self.watchdog.lock();
-        wd.turns.front().is_some_and(|budget| wd.front_since.elapsed() > *budget + grace)
+        wd.turns.front().is_some_and(|(budget, _)| wd.front_since.elapsed() > *budget + grace)
     }
 
+    /// Whether a request in flight, or work one owns, is under way.
     fn busy(&self) -> bool {
-        !self.pending.lock().is_empty() || !self.watchdog.lock().turns.is_empty() || self.inflight_calls.load(Ordering::SeqCst) > 0
+        !self.pending.lock().is_empty()
+            || self.watchdog.lock().turns.iter().any(|(_, owned)| *owned)
+            || self.inflight_calls.load(Ordering::SeqCst) > 0
     }
 
     fn idle_for(&self) -> Duration {
@@ -846,7 +863,7 @@ impl Inner {
                     p.kill(Death::Stuck);
                     e.process = None;
                     e.stats.kills += 1;
-                    let budget = p.watchdog.lock().turns.front().copied().unwrap_or_default();
+                    let budget = p.watchdog.lock().turns.front().map(|(b, _)| *b).unwrap_or_default();
                     let why = format!("a turn of {} ms got no answer within {} ms more (stuck)", budget.as_millis(), grace.as_millis());
                     self.fail(e, FailureKind::Stuck, &why, Some(Limit::Stuck));
                     killed.push(p);
@@ -933,14 +950,16 @@ fn read_output(p: &Arc<HostProcess>, out: ChildStdout, calls: &mpsc::Sender<Job>
                 }
             }
             GuestToHost::Call { call_id, op, args, req_id } => {
-                p.inflight_calls.fetch_add(1, Ordering::SeqCst);
                 note(&|s| *s.calls_by_op.entry(op.clone()).or_default() += 1);
                 // The request it belongs to, if it is still running: its
                 // answer runs with that request's budget, as the guest's
-                // turn does (else the guest's default).
+                // turn does. Else it is ownerless (see `send_as`).
                 let request = p.invocations.lock().get(&req_id).copied();
-                let (invocation, budget) = request.unwrap_or((0, DEFAULT_TURN_BUDGET));
-                if calls.send((call_id, op, args, invocation, budget)).is_err() {
+                let (invocation, budget) = request.map_or((0, None), |(i, b)| (i, Some(b)));
+                if budget.is_some() {
+                    p.inflight_calls.fetch_add(1, Ordering::SeqCst);
+                }
+                if calls.send((call_id, op, args, invocation, budget)).is_err() && budget.is_some() {
                     p.inflight_calls.fetch_sub(1, Ordering::SeqCst);
                 }
             }
@@ -978,7 +997,9 @@ fn read_output(p: &Arc<HostProcess>, out: ChildStdout, calls: &mpsc::Sender<Job>
 /// moment to exit after that); `None` when it does not tell.
 fn exit_code(p: &HostProcess) -> Option<i32> {
     for _ in 0..40 {
-        match p.child.lock().try_wait() {
+        // Not held while it sleeps: teardown may want the child meanwhile.
+        let status = p.child.lock().try_wait();
+        match status {
             Ok(Some(status)) => return status.code(),
             Ok(None) => std::thread::sleep(Duration::from_millis(5)),
             Err(_) => return None,
@@ -998,8 +1019,11 @@ fn answer_calls(p: &Arc<HostProcess>, rx: &Mutex<mpsc::Receiver<Job>>, broker: &
         } else {
             Err(format!("{op}: not granted by the extension's manifest"))
         };
-        let _ = p.send(&HostToGuest::CallReply { call_id, result }, budget);
-        p.inflight_calls.fetch_sub(1, Ordering::SeqCst);
+        let owned = budget.is_some();
+        let _ = p.send_as(&HostToGuest::CallReply { call_id, result }, budget.unwrap_or(DEFAULT_TURN_BUDGET), owned);
+        if owned {
+            p.inflight_calls.fetch_sub(1, Ordering::SeqCst);
+        }
     }
 }
 
@@ -1188,7 +1212,7 @@ impl ExtensionSupervisor {
         if matches!(outcome, Err(mpsc::RecvTimeoutError::Timeout)) {
             // The guest forgets it too: a request whose work was stopped
             // mid-way never settles, and would stay there.
-            let _ = proc.send(&HostToGuest::Cancel { req_id }, opts.turn_budget);
+            let _ = proc.send_as(&HostToGuest::Cancel { req_id }, opts.turn_budget, false);
         }
         // What to count, and the answer.
         type Counted = (String, FailureKind, Option<Limit>);

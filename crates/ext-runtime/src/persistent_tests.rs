@@ -754,3 +754,83 @@ fn a_timer_out_of_memory_fails_its_request() {
     assert!(engine.requests.is_empty());
     assert_eq!(result_of(&engine.handle(invoke(2, "ok", json!(null))), 2), Some(Ok(json!("ok"))));
 }
+
+#[test]
+fn a_cancelled_requests_own_loop_is_stopped_past_its_share() {
+    let mut engine = engine(&[("main.js", "export async function loop(_, ctx) { for (;;) await ctx.call('x.y'); }")], &[]);
+    let mut ids = call_ids(&engine.handle(invoke(1, "loop", json!(null))));
+    engine.handle(HostToGuest::Cancel { req_id: 1 });
+    let mut replies = 0;
+    while let [call_id] = ids.as_slice() {
+        let out = engine.handle(HostToGuest::CallReply { call_id: *call_id, result: Ok(json!(1)) });
+        replies += 1;
+        assert!(replies <= OWNERLESS_CALLS + 1, "the loop went on");
+        assert!(call_req(&out).iter().all(|(req, _)| *req == 0), "as no request's: {out:?}");
+        ids = call_ids(&out);
+        if ids.is_empty() {
+            assert!(matches!(out.last(), Some(GuestToHost::Error { message }) if message.contains("host calls")), "{out:?}");
+        }
+    }
+    assert!(engine.is_poisoned());
+    assert_eq!(engine.exit_code(), proto::EXIT_POISONED);
+}
+
+#[test]
+fn an_ownerless_turn_over_its_budget_poisons_the_engine() {
+    // A timer whose request is gone spins: nothing would ever count it.
+    let mut engine = engine(
+        &[(
+            "main.js",
+            "function t() { setTimeout(t, 0); for (;;) {} }\nexport function start() { setTimeout(t, 0); return new Promise(() => {}); }",
+        )],
+        &[],
+    );
+    engine.handle(invoke(1, "start", json!(null)));
+    engine.handle(HostToGuest::Cancel { req_id: 1 });
+    wait_for_timers(&engine);
+    let out = engine.run_timers();
+    assert!(matches!(out.last(), Some(GuestToHost::Error { message }) if message.contains("no request waits for")), "{out:?}");
+    assert_eq!(engine.exit_code(), proto::EXIT_POISONED);
+    assert!(engine.next_timer().is_none(), "its timers went with it");
+}
+
+#[test]
+fn ownerless_work_within_its_share_goes_on() {
+    // Timers that outlive their request and ask the host now and then.
+    let mut engine = engine(
+        &[(
+            "main.js",
+            "let n = 0;\nexport function start(_, ctx) { const t = () => { n++; ctx.call('x.tick'); if (n < 5) setTimeout(t, 0); }; setTimeout(t, 0); }\nexport function count() { return n; }",
+        )],
+        &[],
+    );
+    assert_eq!(result_of(&engine.handle(invoke(1, "start", json!(null))), 1), Some(Ok(json!(null))));
+    let mut calls = Vec::new();
+    while engine.next_timer().is_some() {
+        wait_for_timers(&engine);
+        calls.extend(call_req(&run_due_timers(&mut engine)));
+    }
+    assert_eq!(calls.len(), 5);
+    assert!(!engine.is_poisoned());
+    assert_eq!(result_of(&engine.handle(invoke(2, "count", json!(null))), 2), Some(Ok(json!(5))));
+}
+
+#[test]
+fn results_whose_getters_settle_the_next_all_answer_in_one_turn() {
+    // Each result's getter settles the next request's wait: four rounds.
+    let mut engine = engine(
+        &[(
+            "main.js",
+            "const gate = () => { let open; const p = new Promise((r) => { open = r; }); return [p, open]; };\nconst [pB, oB] = gate(), [pC, oC] = gate(), [pD, oD] = gate();\nconst after = (open, v) => ({ get v() { Promise.resolve().then(() => open && open()); return v; } });\nexport function a() { return after(oB, 'a'); }\nexport function b() { return pB.then(() => after(oC, 'b')); }\nexport function c() { return pC.then(() => after(oD, 'c')); }\nexport function d() { return pD.then(() => after(null, 'd')); }",
+        )],
+        &[],
+    );
+    for (id, handler) in [(2, "b"), (3, "c"), (4, "d")] {
+        assert!(engine.handle(invoke(id, handler, json!(null))).is_empty());
+    }
+    let out = engine.handle(invoke(1, "a", json!(null)));
+    for (id, v) in [(1, "a"), (2, "b"), (3, "c"), (4, "d")] {
+        assert_eq!(result_of(&out, id), Some(Ok(json!({ "v": v }))), "{out:?}");
+    }
+    assert!(!engine.rt.is_job_pending(), "nothing is left for the next request");
+}
