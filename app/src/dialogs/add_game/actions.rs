@@ -145,6 +145,7 @@ impl AddGameDialog {
             self.remove_prefix_too && self.removable_prefix.is_some() && self.prefix_shared.is_none(),
         );
         let launcher = crate::dialogs::remove_game::launcher_of(&self.ctx.lib, &app);
+        let kept = launcher.as_ref().map(|o| crate::dialogs::remove_game::removed_game(o, &app, &self.title.read(cx).value()));
         let removed = app.clone();
         cx.spawn(async move |this, cx| {
             let res = cx
@@ -163,6 +164,7 @@ impl AddGameDialog {
                             log::warn!("Wine prefix kept: {why}");
                         }
                         crate::dialogs::remove_game::note_removed(launcher, &removed, cx);
+                        crate::dialogs::remove_game::remember_removed(this.ctx.data_paths.clone(), kept.into_iter().collect(), cx);
                         cx.emit(DialogEvent::ChangedAndClose);
                     }
                     Err(err) => this.error = tr!("Could not remove the game: {error}", error = format!("{err:#}")),

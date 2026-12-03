@@ -179,6 +179,9 @@ pub enum PageEvent {
     /// Settings → Library: open the PIN dialog of hidden games (set, change
     /// or turn off the PIN).
     HiddenPin(crate::dialogs::hidden_pin::PinMode),
+    /// Settings → Library: open "Removed games" to bring back games of a
+    /// store or launcher taken out of the Collection.
+    RestoreRemoved,
     /// Open the store page shown last (the Emulators page's link).
     OpenStores,
     /// Select this game (`CollectionGame::key`) on the Collection.

@@ -7,6 +7,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::clients::{self, Client};
 use heronite_data::launchers::Launcher;
+use heronite_data::removed_games::{self, Origin, RemovedGame};
 use heronite_data::{DataPaths, Library};
 use heronite_i18n::{tr, trn};
 use heronite_metadata::remove::{remove_collection_game, RemoveOutcome, ShortcutDirs};
@@ -94,28 +95,44 @@ pub fn remove_from_collection(paths: &DataPaths, runner: &str, app_name: &str) -
     remove_collection_game(paths, &ShortcutDirs::none(), app_name, runner)
 }
 
-/// Who brought a game into the Collection and keeps it in sync.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Origin {
-    Launcher(Launcher),
-    Client(Client),
-    /// The Xbox app (Microsoft Store and PC Game Pass games).
-    Xbox,
+/// `app_name` (titled `title`, brought in from `origin`) as Settings →
+/// Library lists it to bring it back.
+pub fn removed_game(origin: &Origin, app_name: &str, title: &str) -> RemovedGame {
+    let title = Some(title.trim().to_string()).filter(|t| !t.is_empty());
+    RemovedGame { app_name: app_name.to_string(), title, origin: origin.clone() }
 }
 
-/// The launcher (Heroic, Lutris, Bottles, Faugus, Playnite) or the store client a game
-/// of `lib` was brought in from, whose import must leave it out once it is
-/// removed.
+/// Keeps `games`, just taken out of the Collection, for Settings → Library
+/// to bring back. Off the UI thread; a failure only logs.
+pub fn remember_removed(paths: DataPaths, games: Vec<RemovedGame>, cx: &mut App) {
+    if games.is_empty() {
+        return;
+    }
+    cx.background_spawn(async move {
+        if let Err(e) = removed_games::record(&paths, &games) {
+            log::warn!("keeping the removed games for Settings → Library: {e:#}");
+        }
+    })
+    .detach();
+}
+
+/// The launcher (Heroic, Lutris, Bottles, Faugus, Playnite), the store
+/// client, the Xbox app or the Steam library a game of `lib` was brought in
+/// from, whose import must leave it out once it is removed.
 pub fn launcher_of(lib: &Library, app_name: &str) -> Option<Origin> {
     let game = lib.games.iter().find(|g| g.app_name == app_name)?;
     let meta = game.meta.as_ref()?;
     if meta.launch_kind == heronite_data::xbox::LAUNCH_KIND {
         return Some(Origin::Xbox);
     }
-    match Client::from_id(&meta.source).filter(|_| meta.launch_kind == clients::LAUNCH_KIND) {
-        Some(client) => Some(Origin::Client(client)),
-        None => Launcher::from_source(&meta.source).map(Origin::Launcher),
+    if let Some(client) = Client::from_id(&meta.source).filter(|_| meta.launch_kind == clients::LAUNCH_KIND) {
+        return Some(Origin::Client(client));
     }
+    if let Some(launcher) = Launcher::from_source(&meta.source) {
+        return Some(Origin::Launcher(launcher));
+    }
+    let steam_id = meta.steam_app_id.as_deref().filter(|id| !id.is_empty());
+    steam_id.filter(|_| meta.launch_kind == "steam-uri" && meta.source == "steam").map(|id| Origin::Steam(id.to_string()))
 }
 
 /// Tells the import of the launcher, or the sync of the store client, that
@@ -134,7 +151,7 @@ pub fn note_removed(origin: Option<Origin>, app_name: &str, cx: &mut App) {
             let svc = crate::services::xbox_library(cx);
             svc.update(cx, |s, cx| s.note_removed(app_name, cx));
         }
-        None => {}
+        Some(Origin::Steam(_)) | None => {}
     }
 }
 
@@ -196,15 +213,20 @@ impl RemoveGameDialog {
                 }
                 let mut failed = Vec::new();
                 let mut first_error = None;
+                let mut kept = Vec::new();
                 for ((target, origin), result) in this.targets.iter().zip(origins).zip(results) {
                     match result {
-                        Ok(()) => note_removed(origin, &target.app_name, cx),
+                        Ok(()) => {
+                            kept.extend(origin.as_ref().map(|o| removed_game(o, &target.app_name, &target.title)));
+                            note_removed(origin, &target.app_name, cx);
+                        }
                         Err(message) => {
                             first_error.get_or_insert(message);
                             failed.push(target.clone());
                         }
                     }
                 }
+                remember_removed(this.ctx.data_paths.clone(), kept, cx);
                 let Some(message) = first_error else {
                     cx.emit(DialogEvent::ChangedAndClose);
                     return;

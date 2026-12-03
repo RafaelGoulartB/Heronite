@@ -607,5 +607,16 @@
   "Heronite now draws with the graphics card you chose. If it looks right, keep it in Settings → Advanced; otherwise the next start goes back to Automatic.": "Heronite dessine maintenant avec la carte graphique choisie. Si tout s’affiche bien, conservez-la dans Paramètres → Avancé ; sinon, le prochain démarrage revient à Automatique.",
   "Keep this card?": "Conserver cette carte ?",
   "Heronite is drawing with it now. If it looks right, keep it; otherwise the next start goes back to Automatic.": "Heronite dessine avec elle en ce moment. Si tout s’affiche bien, conservez-la ; sinon, le prochain démarrage revient à Automatique.",
-  "Keep this card": "Conserver cette carte"
+  "Keep this card": "Conserver cette carte",
+  "Could not restore {title}: {error}": "Impossible de restaurer {title} : {error}",
+  "Games of a store or launcher you removed from the Collection. A restored game comes back from its store; its status and Collection images start over.": "Les jeux d’une boutique ou d’un launcher que vous avez retirés de la Collection. Un jeu restauré revient depuis sa boutique ; son statut et ses images de la Collection repartent de zéro.",
+  "Games removed from the Collection": "Jeux retirés de la Collection",
+  "No removed games. Games of a store or launcher you remove from the Collection show here.": "Aucun jeu retiré. Les jeux d’une boutique ou d’un launcher que vous retirez de la Collection apparaissent ici.",
+  "None: games of a store or launcher you remove from the Collection show here": "Aucun : les jeux d’une boutique ou d’un launcher que vous retirez de la Collection apparaissent ici",
+  "Removed games": "Jeux retirés",
+  "Removed games…": "Jeux retirés…",
+  "Restored {title}.": "{title} restauré.",
+  "Restoring…": "Restauration…",
+  "{n} game of a store or launcher to bring back": "{n} jeu d’une boutique ou d’un launcher à récupérer",
+  "{n} games of a store or launcher to bring back": "{n} jeux d’une boutique ou d’un launcher à récupérer"
 }

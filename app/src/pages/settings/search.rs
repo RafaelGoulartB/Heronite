@@ -134,7 +134,10 @@ const INDEX: &[(Section, &[&str])] = &[
             "Add Heronite console mode",
         ],
     ),
-    (Section::Library, &["Show hidden games", "Recent games", "Recent games to show", "Clear recent games"]),
+    (
+        Section::Library,
+        &["Show hidden games", "Recent games", "Recent games to show", "Clear recent games", "Games removed from the Collection"],
+    ),
     (
         Section::Metadata,
         &[

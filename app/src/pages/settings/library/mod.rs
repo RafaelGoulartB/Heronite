@@ -1,5 +1,6 @@
 //! Settings → Library: "Show hidden games", the hidden/favourite/recent
-//! lists of `store/config.json` (`games.*`) and `maxRecentGames`.
+//! lists of `store/config.json` (`games.*`), `maxRecentGames` and the
+//! button that opens "Removed games" (`dialogs::restore_removed`).
 //!
 //! "Show hidden games" is a UI flag owned by the Collection (ui-state); the
 //! page only asks for it with `PageEvent::ShowHidden` and mirrors it. Behind
@@ -37,6 +38,9 @@ struct Snapshot {
     favourites: Entries,
     recent: Entries,
     max_recent: i64,
+    /// Games of a store or launcher taken out of the Collection
+    /// (`heronite_data::removed_games`).
+    removed: usize,
 }
 
 /// Heroic: `maxRecentGames` defaults to 5 (and 0 means "use the default").
@@ -54,6 +58,7 @@ fn read_snapshot(data_paths: &DataPaths, app: &AppPaths, home: &str) -> Snapshot
         favourites: config_games::list_entries(data_paths, "favourites"),
         recent: config_games::list_entries(data_paths, "recent"),
         max_recent,
+        removed: heronite_data::removed_games::list(data_paths).len(),
     }
 }
 
@@ -229,6 +234,16 @@ impl SettingsPage {
         cx.emit(PageEvent::HiddenPin(crate::dialogs::hidden_pin::PinMode::Change));
     }
 
+    pub(super) fn open_restore_removed(&mut self, cx: &mut Context<Self>) {
+        cx.emit(PageEvent::RestoreRemoved);
+    }
+
+    /// "Removed games" restored a game or closed: the count is read again.
+    pub fn removed_games_changed(&mut self, cx: &mut Context<Self>) {
+        let ctx = self.ctx.clone();
+        self.library.reload(&ctx, cx);
+    }
+
     /// The Collection's "Show hidden games" after the PIN was typed, set or
     /// turned off: the switch follows it and the lists are read again.
     pub fn hidden_lock_changed(&mut self, on: bool, cx: &mut Context<Self>) {
@@ -327,10 +342,20 @@ pub(super) fn console_rows(p: &SettingsPage) -> Vec<crate::console::list::Row> {
         }
         rows.push(row);
     }
+    rows.push(Row::action("restore-removed", tr!("Removed games\u{2026}")).desc(removed_summary(s.removed)).enabled(s.removed > 0));
     if let Some((text, _)) = &p.library.notice {
         rows.push(Row::info("notice", text.clone(), ""));
     }
     rows
+}
+
+/// Under "Removed games": how many there are to bring back.
+fn removed_summary(n: usize) -> String {
+    if n == 0 {
+        tr!("None: games of a store or launcher you remove from the Collection show here").to_string()
+    } else {
+        trn!(n, "{n} game of a store or launcher to bring back", "{n} games of a store or launcher to bring back").to_string()
+    }
 }
 
 pub(super) fn console_apply(p: &mut SettingsPage, outcome: crate::console::list::Outcome, cx: &mut Context<SettingsPage>) {
@@ -346,6 +371,7 @@ pub(super) fn console_apply(p: &mut SettingsPage, outcome: crate::console::list:
             "fav-clear" => p.console_clear(Clear::Favourites, asked, cx),
             "recent-clear" => p.console_clear(Clear::Recent, asked, cx),
             "hidden-pin-change" => p.change_hidden_pin(cx),
+            "restore-removed" => p.open_restore_removed(cx),
             id => {
                 if let Some(app) = id.strip_prefix("h:") {
                     p.library_unhide(app.to_string(), cx);
