@@ -42,7 +42,7 @@ use std::path::{Path, PathBuf};
 use heronite_data::clients::Client;
 
 /// Runners Heroic's protocol accepts; we also know `zoom`.
-pub const RUNNERS: [&str; 5] = ["legendary", "gog", "nile", "sideload", "zoom"];
+pub const RUNNERS: [&str; 6] = ["legendary", "gog", "nile", "itch", "sideload", "zoom"];
 
 /// The URL scheme we handle.
 pub const SCHEME: &str = "heronite";

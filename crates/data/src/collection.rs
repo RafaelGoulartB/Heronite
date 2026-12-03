@@ -345,6 +345,7 @@ pub fn store_facet(source: Option<&str>, runner: &str, steam_entry: bool, also_o
         ("epic", _) | (_, "legendary") => "Epic Games",
         ("gog", _) | (_, "gog") => "GOG",
         ("amazon", _) | (_, "nile") => "Amazon Games",
+        ("itch", _) | (_, "itch") => "itch.io",
         ("xbox", _) => "Xbox",
         (_, "zoom") => "Zoom Platform",
         ("emulator", _) => heronite_i18n::tr!("Emulated"),

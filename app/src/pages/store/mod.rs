@@ -1,7 +1,8 @@
-//! GOG and Amazon Games pages: log in (the embedded login window, or the
-//! browser plus the pasted code), account, library refresh and importing an
-//! installed game. One view serves both stores; the store is a type
-//! parameter so each page has its own palette commands.
+//! GOG, Amazon Games and itch.io pages: log in (the embedded login window,
+//! or the browser plus the pasted code; itch.io: an API key made on its site),
+//! account, library refresh and importing an installed game (not itch.io).
+//! One view serves every store; the store is a type parameter so each page
+//! has its own palette commands.
 
 mod console;
 mod palette;
@@ -31,6 +32,7 @@ pub trait StoreKind: 'static {
 
 pub struct GogStore;
 pub struct AmazonStore;
+pub struct ItchStore;
 
 impl StoreKind for GogStore {
     const STORE: Store = Store::Gog;
@@ -40,8 +42,13 @@ impl StoreKind for AmazonStore {
     const STORE: Store = Store::Amazon;
 }
 
+impl StoreKind for ItchStore {
+    const STORE: Store = Store::Itch;
+}
+
 pub type GogPage = StorePage<GogStore>;
 pub type AmazonPage = StorePage<AmazonStore>;
+pub type ItchPage = StorePage<ItchStore>;
 
 /// What to do with the store's sign-in page address once it is known.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -136,7 +143,16 @@ impl<K: StoreKind> StorePage<K> {
         })
         .detach();
         super::stores::watch(cx);
-        let code = new_input(window, cx, "", tr!("Paste the address of the page or its code"));
+        let code = if K::STORE == Store::Itch {
+            let placeholder = tr!("Paste your API key");
+            cx.new(|cx| {
+                let mut s = InputState::new(window, cx).masked(true);
+                s.set_placeholder(placeholder, window, cx);
+                s
+            })
+        } else {
+            new_input(window, cx, "", tr!("Paste the address of the page or its code"))
+        };
         let paths = ctx.data_paths.clone();
         let folder = cx.new(|cx| StoreFolder::new(paths, Owner::Store(K::STORE.folder_key(), K::STORE.name()), cx));
         cx.observe(&folder, |_, _, cx| cx.notify()).detach();
@@ -201,6 +217,7 @@ impl<K: StoreKind> StorePage<K> {
         match K::STORE {
             Store::Gog => crate::pages::Page::Gog,
             Store::Amazon => crate::pages::Page::Amazon,
+            Store::Itch => crate::pages::Page::Itch,
         }
     }
 
@@ -258,6 +275,11 @@ impl<K: StoreKind> StorePage<K> {
     /// Opens the login window (the store's own page, typing the password
     /// needs a keyboard).
     fn start_window_login(&mut self, cx: &mut Context<Self>) {
+        // itch.io has no sign-in page to show: its API keys page opens instead.
+        if self.store() == Store::Itch {
+            self.open_browser(heronite_itch::user::KEYS_URL, cx);
+            return;
+        }
         if self.helper_or_notice(cx).is_none() {
             return;
         }
@@ -271,6 +293,11 @@ impl<K: StoreKind> StorePage<K> {
         let store = self.store();
         if store == Store::Gog {
             self.url_ready(Ok(Some(heronite_gog::user::LOGIN_URL.to_string())), then, cx);
+            return;
+        }
+        if store == Store::Itch {
+            let then = if then == Then::Window { Then::Browser } else { then };
+            self.url_ready(Ok(Some(heronite_itch::user::KEYS_URL.to_string())), then, cx);
             return;
         }
         if then != Then::Window {
@@ -384,7 +411,7 @@ impl<K: StoreKind> StorePage<K> {
     /// Whether a pasted code can be used now (Amazon needs its sign-in page
     /// opened first: the code is checked against that request).
     fn can_submit(&self) -> bool {
-        self.store() == Store::Gog || self.login_url.is_some()
+        matches!(self.store(), Store::Gog | Store::Itch) || self.login_url.is_some()
     }
 
     fn submit_code(&mut self, text: String, cx: &mut Context<Self>) {

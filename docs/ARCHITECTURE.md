@@ -39,6 +39,9 @@ app (bin heronite-rs) ── GPUI UI, desktop integration
  │                      library, installs, updates, cloud saves      → data, launch, epic
  ├─ heronite-amazon     nile CLI: Amazon Games account, library,
  │                      installs, updates                            → data, launch, epic
+ ├─ heronite-itch       butler (itch.io's tool, its daemon over
+ │                      JSON-RPC): itch.io account, library,
+ │                      installs, updates                            → data, launch, epic
  ├─ heronite-clients    store clients (Battle.net, EA app, Ubisoft
  │                      Connect, Rockstar Games Launcher), under Wine
  │                      on Linux, as they are on Windows:
@@ -313,6 +316,26 @@ text size) and applies it.
   Wine/Proton plan of local games (`galaxy.rs`: Comet, GOG Galaxy's service
   for the games' achievements, runs beside a GOG game's Windows build); the first launch in a prefix runs the
   store's installers (`first_launch::StoreSetup`, Amazon's `PostInstall`).
+- **heronite-itch:** itch.io through butler, itch's own tool, downloaded
+  into `<data>/tools/butler/<version>` from itch's server (one pinned
+  version, checked against its SHA-256; `HERONITE_BUTLER` points at another
+  one). Every operation starts `butler daemon` on this app's own database
+  (`itch_config/butler.db`, never the itch app's) and talks JSON-RPC 2.0
+  with it over a local TCP connection (`butler.rs`): sign-in with an API
+  key the user makes on itch.io (`Profile.LoginWithAPIKey`; butler keeps the
+  key), the owned games (`Fetch.ProfileOwnedKeys`), installs and updates as
+  download queue jobs (`Install.Queue` / `Install.Perform`, its `Progress`
+  notifications, `Install.Cancel`), the update check (`CheckUpdate`) and
+  uninstalls (`Uninstall.Perform`). The account, owned games and installs
+  are read straight from that database (`db.rs`) into
+  `store_cache/itch_library.json` (runner `itch`, the itch.io game id as
+  `app_name`; web games, soundtracks, books and assets left out), read by
+  the Collection like the other stores'. An installed game's program is the
+  one butler's verdict names for this system; on Linux a Windows-only game
+  has none there (the itch app runs none), so `butler configure` is asked
+  for its Windows program, which runs under Wine. Launching goes through the
+  plan of a game added by hand (`plan/build.rs`, `build_itch`). Import,
+  verify and move are not offered: butler has none of them.
 
 - **heronite-import:** the other launchers: Linux's, and Heroic and Playnite
   on Windows (`Launcher::here`). `detect` finds Heroic,

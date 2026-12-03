@@ -1,7 +1,8 @@
-//! GOG and Amazon Games: accounts, library refreshes and update checks, and
-//! the one-off operations on their games (verify, uninstall, move, import).
-//! Installs and updates run in the shared download queue (`queue.rs`), which
-//! hands their elements to gogdl / nile.
+//! GOG, Amazon Games and itch.io: accounts, library refreshes and update
+//! checks, and the one-off operations on their games (verify, uninstall,
+//! move, import; itch.io has only uninstall). Installs and updates run in the
+//! shared download queue (`queue.rs`), which hands their elements to gogdl /
+//! nile / butler.
 
 use gpui_kit::*;
 use heronite_amazon::cmd::Nile;
@@ -10,6 +11,7 @@ use heronite_epic::cmd::Cancel;
 use heronite_epic::ops::{self as epic_ops, OpResult};
 use heronite_gog::cmd::Gogdl;
 use heronite_i18n::{tr, trn};
+use heronite_itch::butler::Butler;
 use serde_json::Value;
 
 use super::{Account, Downloads, DownloadsEvent, Store, StoreState};
@@ -50,6 +52,19 @@ fn read_local(paths: &DataPaths, store: Store) -> Local {
                 updates: heronite_amazon::updates::cached_updates(paths),
             }
         }
+        Store::Itch => {
+            let stats = heronite_itch::library::stats(paths);
+            Local {
+                account: heronite_itch::user::account(paths).map(|a| Account {
+                    logged_in: true,
+                    name: a.name().to_string(),
+                    expired: false,
+                }),
+                owned: stats.owned,
+                installed: stats.installed,
+                updates: heronite_itch::ops::cached_updates(paths),
+            }
+        }
     }
 }
 
@@ -76,6 +91,13 @@ fn refresh_blocking(paths: &DataPaths, store: Store) -> anyhow::Result<Local> {
                 log::warn!("amazon: checking for updates: {err:#}");
             }
         }
+        Store::Itch => {
+            let butler = Butler::locate_or_install(paths)?;
+            heronite_itch::library::refresh(paths, &butler)?;
+            if let Err(err) = heronite_itch::ops::check_updates(paths, &butler) {
+                log::warn!("itch: checking for updates: {err:#}");
+            }
+        }
     }
     Ok(read_local(paths, store))
 }
@@ -97,11 +119,12 @@ fn ended(result: anyhow::Result<()>, cancel: &Cancel, message: &str) -> OpResult
     }
 }
 
-/// The library entry of a game of any store (Epic, GOG, Amazon).
+/// The library entry of a game of any store (Epic, GOG, Amazon, itch.io).
 pub fn any_library_entry(paths: &DataPaths, app_name: &str) -> Option<Value> {
     super::library_entry(paths, app_name)
         .or_else(|| heronite_gog::library::game_info(paths, app_name))
         .or_else(|| heronite_amazon::library::game_info(paths, app_name))
+        .or_else(|| heronite_itch::library::game_info(paths, app_name))
 }
 
 impl Downloads {
@@ -109,6 +132,7 @@ impl Downloads {
         match store {
             Store::Gog => &self.gog,
             Store::Amazon => &self.amazon,
+            Store::Itch => &self.itch,
         }
     }
 
@@ -116,6 +140,7 @@ impl Downloads {
         match store {
             Store::Gog => &mut self.gog,
             Store::Amazon => &mut self.amazon,
+            Store::Itch => &mut self.itch,
         }
     }
 
@@ -197,7 +222,7 @@ impl Downloads {
             return;
         }
         let request = match store {
-            Store::Gog => None,
+            Store::Gog | Store::Itch => None,
             Store::Amazon => match self.amazon_login.clone() {
                 Some(r) => Some(r),
                 None => {
@@ -218,6 +243,10 @@ impl Downloads {
                         (Store::Amazon, Some(request)) => {
                             let nile = Nile::locate_or_install(&paths)?;
                             heronite_amazon::user::register(&paths, &nile, &request, &input)?.name
+                        }
+                        (Store::Itch, _) => {
+                            let butler = Butler::locate_or_install(&paths)?;
+                            heronite_itch::user::login(&paths, &butler, &input)?.name().to_string()
                         }
                         _ => {
                             let gogdl = Gogdl::locate_or_install(&paths)?;
@@ -275,6 +304,7 @@ impl Downloads {
                             let nile = Nile::locate(&paths)?;
                             heronite_amazon::user::logout(&paths, &nile)
                         }
+                        Store::Itch => heronite_itch::user::logout(&paths),
                     }
                 })
                 .await;
@@ -402,6 +432,8 @@ impl Downloads {
                     Store::Amazon => {
                         Nile::locate(paths).and_then(|n| heronite_amazon::ops::verify(paths, &n, &app, cancel, &mut on_percent))
                     }
+                    // butler has no check of an install's files (the menu does not offer it).
+                    Store::Itch => Err(anyhow::anyhow!(tr!("itch.io games cannot be verified"))),
                 };
                 ended(res, cancel, tr!("Finished repairing"))
             },
@@ -421,6 +453,7 @@ impl Downloads {
                 let res = match store {
                     Store::Gog => heronite_gog::ops::uninstall(paths, &app),
                     Store::Amazon => Nile::locate(paths).and_then(|n| heronite_amazon::ops::uninstall(paths, &n, &app)),
+                    Store::Itch => heronite_itch::ops::uninstall(paths, &app).map(|()| None),
                 };
                 // What did not go as asked, for the toast.
                 let mut problems: Vec<String> = match res {
@@ -460,6 +493,8 @@ impl Downloads {
                 let res = match store {
                     Store::Gog => heronite_gog::ops::move_install(paths, &app, &to, cancel, &mut on_percent),
                     Store::Amazon => heronite_amazon::ops::move_install(paths, &app, &to, cancel, &mut on_percent),
+                    // The menu does not offer it: butler keeps its installs where it put them.
+                    Store::Itch => Err(anyhow::anyhow!(tr!("itch.io games cannot be moved"))),
                 };
                 ended(res.map(|_| ()), cancel, tr!("Game moved"))
             },
@@ -493,6 +528,7 @@ impl Downloads {
                         Nile::locate_or_install(paths).and_then(|n| heronite_amazon::ops::import(paths, &n, &app, &folder)).map(|_| app)
                     }
                     (Store::Amazon, None) => Err(anyhow::anyhow!(tr!("Choose the game to import"))),
+                    (Store::Itch, _) => Err(anyhow::anyhow!(tr!("itch.io games cannot be imported"))),
                 };
                 let app = match res {
                     Ok(app) => app,

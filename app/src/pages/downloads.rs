@@ -89,6 +89,7 @@ fn meta_line(el: &DmElement) -> String {
     let store = match el.params.runner.as_str() {
         "gog" => "GOG",
         "nile" => "Amazon",
+        "itch" => "itch.io",
         _ => "Epic",
     };
     // GOG names its platforms in lower case.

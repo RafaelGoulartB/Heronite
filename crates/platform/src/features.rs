@@ -27,6 +27,9 @@ pub enum Feature {
     GogStore,
     /// Amazon Games through nile: its page, login, library and installs.
     AmazonStore,
+    /// itch.io through butler: its page, sign-in with an API key, library,
+    /// installs and uninstalls.
+    ItchStore,
     /// Battle.net, the EA app, Ubisoft Connect and the Rockstar Games
     /// Launcher (under Wine on Linux, as they are on Windows).
     StoreClients,
@@ -86,11 +89,12 @@ pub enum Feature {
 }
 
 impl Feature {
-    pub const ALL: [Feature; 23] = [
+    pub const ALL: [Feature; 24] = [
         Feature::Wine,
         Feature::EpicStore,
         Feature::GogStore,
         Feature::AmazonStore,
+        Feature::ItchStore,
         Feature::StoreClients,
         Feature::LauncherImports,
         Feature::HeroicMigration,
@@ -119,6 +123,7 @@ impl Feature {
             Feature::EpicStore => "epic",
             Feature::GogStore => "gog",
             Feature::AmazonStore => "amazon",
+            Feature::ItchStore => "itch",
             Feature::StoreClients => "store-clients",
             Feature::LauncherImports => "launcher-imports",
             Feature::HeroicMigration => "heroic-migration",
@@ -164,7 +169,7 @@ const fn off_in_flatpak(feature: Feature) -> bool {
 /// Whether any of the stores Heronite signs in to is on: what they share
 /// (the Downloads page, Settings → Downloads, the download queue) shows then.
 pub fn any_store() -> bool {
-    [Feature::EpicStore, Feature::GogStore, Feature::AmazonStore].into_iter().any(supported)
+    [Feature::EpicStore, Feature::GogStore, Feature::AmazonStore, Feature::ItchStore].into_iter().any(supported)
 }
 
 /// What this system has, without `HERONITE_FEATURES`.
@@ -185,6 +190,7 @@ const fn built_in(feature: Feature) -> bool {
         | Feature::EpicStore
         | Feature::GogStore
         | Feature::AmazonStore
+        | Feature::ItchStore
         | Feature::Storage
         | Feature::LaunchExtras
         | Feature::StoreClients

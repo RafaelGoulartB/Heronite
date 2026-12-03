@@ -90,6 +90,7 @@ pub struct Downloads {
     eos_games: HashMap<String, EosEntry>,
     gog: StoreState,
     amazon: StoreState,
+    itch: StoreState,
     /// The Amazon sign-in in progress (nile's verifier, needed to register).
     amazon_login: Option<heronite_amazon::user::LoginRequest>,
     /// Games of the Amazon Games app are being brought in (`amazon_app`).
@@ -166,6 +167,7 @@ impl Downloads {
             eos_games: HashMap::new(),
             gog: StoreState::default(),
             amazon: StoreState::default(),
+            itch: StoreState::default(),
             amazon_login: None,
             amazon_app_importing: false,
             gog_galaxy_importing: false,
@@ -232,6 +234,7 @@ impl Downloads {
         self.healthy_epic_updates().count()
             + self.store_updates_count(Store::Gog)
             + self.store_updates_count(Store::Amazon)
+            + self.store_updates_count(Store::Itch)
             + usize::from(self.fake_update.as_ref().is_some_and(|a| !self.has_real_update(a)))
     }
 
@@ -241,6 +244,7 @@ impl Downloads {
             .healthy_epic_updates()
             .chain(self.healthy_store_updates(Store::Gog))
             .chain(self.healthy_store_updates(Store::Amazon))
+            .chain(self.healthy_store_updates(Store::Itch))
             .cloned()
             .collect();
         all.extend(self.fake_update.clone());
@@ -251,6 +255,7 @@ impl Downloads {
         (self.updates.contains(app_name) && self.is_healthy("legendary", app_name))
             || (self.gog.updates.contains(app_name) && self.is_healthy("gog", app_name))
             || (self.amazon.updates.contains(app_name) && self.is_healthy("nile", app_name))
+            || (self.itch.updates.contains(app_name) && self.is_healthy("itch", app_name))
     }
 
     /// Epic's updates only (the Epic page).

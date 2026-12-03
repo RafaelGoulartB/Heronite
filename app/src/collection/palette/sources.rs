@@ -258,6 +258,7 @@ fn page_name_en(p: Page) -> &'static str {
         Page::Epic => "epic games",
         Page::Gog => "gog",
         Page::Amazon => "amazon games",
+        Page::Itch => "itch.io",
         Page::Steam => "steam",
         Page::Xbox => "xbox microsoft store",
         Page::BattleNet => "battle.net",
@@ -297,6 +298,12 @@ pub(super) fn static_entries() -> Vec<Entry> {
     v.push(page(Page::Epic, tr!("Account and library"), "Ctrl 4", "epic games store account login legendary loja conta entrar biblioteca"));
     v.push(page(Page::Gog, tr!("Account and library"), "", "gog galaxy store account login gogdl loja conta entrar biblioteca"));
     v.push(page(Page::Amazon, tr!("Account and library"), "", "amazon prime gaming store account login nile loja conta entrar biblioteca"));
+    v.push(page(
+        Page::Itch,
+        tr!("Account and library"),
+        "",
+        "itch itchio indie store account login butler api key loja conta entrar biblioteca",
+    ));
     v.push(page(Page::Steam, tr!("Your Steam library"), "", "steam valve store library import loja biblioteca importar"));
     v.push(page(Page::Xbox, tr!("Microsoft Store and PC Game Pass games"), "", "xbox microsoft store game pass gamepass loja jogos"));
     // On Windows the clients run as they are.

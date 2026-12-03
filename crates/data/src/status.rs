@@ -374,7 +374,7 @@ fn own_not_played_and_played(statuses: &[CompletionStatus]) -> Option<(String, S
 }
 
 /// The overlay "source" of a game that has no entry yet, by its runner: the
-/// store's for Epic, GOG and Amazon, "manual" for a local game (what adding
+/// store's for Epic, GOG, Amazon and itch.io, "manual" for a local game (what adding
 /// one writes). The entry keeps the label and Store filter of its runner
 /// whichever path made it.
 fn source_of_runner(runner: Option<&str>) -> &'static str {
@@ -382,13 +382,14 @@ fn source_of_runner(runner: Option<&str>) -> &'static str {
         Some("legendary") => "epic",
         Some("gog") => "gog",
         Some("nile") => "amazon",
+        Some("itch") => "itch",
         _ => "manual",
     }
 }
 
-/// Epic, GOG or Amazon: the runners whose games often have no overlay entry.
+/// Epic, GOG, Amazon or itch.io: the runners whose games often have no overlay entry.
 fn is_store_runner(runner: Option<&str>) -> bool {
-    matches!(runner, Some("legendary" | "gog" | "nile"))
+    matches!(runner, Some("legendary" | "gog" | "nile" | "itch"))
 }
 
 /// Set (`true`) in the overlay entry that [`promote_played`] makes for a game
