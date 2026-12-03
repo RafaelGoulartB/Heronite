@@ -17,6 +17,13 @@
 //! Which of the two answers is found out on the first request ([`Client`]):
 //! basic auth first; a 401 there and a working login means Apollo.
 //!
+//! Apollo keeps a single session for the whole server: a login ends the
+//! one before it. Each sync signs in anew (the app makes a [`Client`] per
+//! sync), so it signs out a browser that was on Apollo's web UI; a browser
+//! signing in ends the client's session in turn, which [`Client`] renews
+//! once before giving up. Syncs are rare (Heronite's start, a change in
+//! the picked games), so this is left as it is.
+//!
 //! A 401 is a wrong user name or password; a redirect (to `/welcome`)
 //! means the host has no account yet; a 403 means the address does not
 //! accept this computer (`origin_web_ui_allowed`). POST and DELETE check a
@@ -235,27 +242,33 @@ impl Client {
         }
     }
 
-    /// Saves `app` where `at` says (`None`: as a new application). On
-    /// Apollo the application itself carries the `uuid` of the one it
-    /// replaces, so an update must pass the stored application with the
-    /// changes applied to it, not a fresh one.
+    /// Saves `app` where `at` says (`None`: as a new application): by its
+    /// index on Sunshine, by its `uuid` on Apollo. The application is sent
+    /// as it is otherwise, so an update passes the stored application with
+    /// the changes applied to it, keeping the keys the user added.
     pub fn save(&self, app: &Value, at: Option<&Place>) -> Result<(), Error> {
         if !app.is_object() {
             return Err(Error::Api("an application must be an object".into()));
         }
-        let app = app.clone();
-        let at = at.cloned();
+        if self.dialect() == Some(Dialect::Apollo) && at.is_some_and(|p| p.uuid().is_none()) {
+            return Err(Error::Api("the application has no uuid to save by".into()));
+        }
         self.execute(|auth| {
             let mut body = app.clone();
             let obj = body.as_object_mut().expect("checked above");
             match auth {
-                // Sunshine replaces by index (`-1` appends); Apollo saves
-                // by the `uuid` the application already carries.
+                // Sunshine replaces by index (`-1` appends).
                 Auth::Basic(_) => {
-                    obj.insert("index".into(), at.as_ref().map_or(json!(-1), |p| json!(p.index())));
+                    obj.insert("index".into(), at.map_or(json!(-1), |p| json!(p.index())));
                 }
+                // Apollo replaces the application of that `uuid`; without
+                // one it adds a new application (and gives it a `uuid`).
                 Auth::Session(_) => {
                     obj.remove("index");
+                    match at.and_then(Place::uuid) {
+                        Some(uuid) => obj.insert("uuid".into(), json!(uuid)),
+                        None => obj.remove("uuid"),
+                    };
                 }
             }
             let (name, value) = auth.header();
@@ -270,7 +283,6 @@ impl Client {
         if self.dialect() == Some(Dialect::Apollo) && at.uuid().is_none() {
             return Err(Error::Api("the application has no uuid to delete by".into()));
         }
-        let at = at.clone();
         self.execute(|auth| {
             let (name, value) = auth.header();
             match auth {

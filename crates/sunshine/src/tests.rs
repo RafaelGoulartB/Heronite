@@ -2,7 +2,10 @@
 //! auth, the list sorted by name after a save, deletions by index, the
 //! `index` key taken off what is stored and unknown keys kept. In its
 //! Apollo flavour it refuses basic auth, signs in with `POST /api/login`
-//! (a session cookie) and saves and deletes applications by `uuid`.
+//! (a session cookie) and saves and deletes applications by `uuid`. It is
+//! stricter than Apollo 0.4.6 on purpose: it refuses an `index` (Apollo
+//! drops it) and sorts the list by name like Sunshine (Apollo appends), so
+//! an application addressed by index by mistake lands somewhere else.
 
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -11,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use base64::Engine;
 use serde_json::{json, Value};
 
-use crate::api::{Client, Dialect, Error};
+use crate::api::{Client, Dialect, Error, Place};
 use crate::entry::{Entry, MARKER};
 use crate::sync::{remove_all, sync, Report};
 
@@ -441,6 +444,28 @@ fn apollo_updates_and_removals_go_by_uuid() {
     assert_eq!(remove_all(&client).unwrap(), 1);
     assert_eq!(mock.names(), ["Desktop", "Steam Big Picture"]);
     assert!(mock.log().iter().any(|l| l == "POST /api/apps/delete"));
+}
+
+#[test]
+fn apollo_saves_by_the_place_not_by_what_the_application_carries() {
+    let mock = Mock::start_apollo(apollo_users_apps());
+    let client = mock.client();
+    let apps = client.apps().unwrap();
+    // An application without its `uuid` still replaces the one at its place.
+    client.save(&json!({ "name": "My Desktop" }), Some(&Place::of(0, &apps[0]))).unwrap();
+    // A copy that carries a `uuid`, saved as a new one, leaves the original alone.
+    client.save(&apps[1], None).unwrap();
+    let after = mock.apps();
+    assert_eq!(after.len(), 3);
+    assert!(after.iter().any(|a| a["name"] == "My Desktop" && a["uuid"] == apps[0]["uuid"]));
+    assert!(!after.iter().any(|a| a["name"] == "Desktop"));
+    let steam: Vec<&Value> = after.iter().filter(|a| a["name"] == "Steam Big Picture").collect();
+    assert_eq!(steam.len(), 2);
+    assert_ne!(steam[0]["uuid"], steam[1]["uuid"]);
+    // A place without a `uuid` is refused rather than saved as a new application.
+    let nowhere = Place::of(0, &json!({ "name": "Desktop" }));
+    assert!(matches!(client.save(&json!({ "name": "X" }), Some(&nowhere)), Err(Error::Api(_))));
+    assert_eq!(mock.apps().len(), 3);
 }
 
 #[test]
