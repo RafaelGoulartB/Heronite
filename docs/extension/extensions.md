@@ -242,6 +242,12 @@ or show "loading" and continue with a `schedule` effect.
 | HUI text | 4,000 characters (`rich` markdown 32,768); titles and most labels 120; button labels, `badge` text and `stat` values 64 (a list item's badge 40); a toast 500; no control or invisible characters (zero-width spaces, direction marks): a frame with one is refused whole |
 | Text in one host call or answer (so a file `files.saveAs` writes, as `text` or base64 `bytes`) | 8 MB |
 
+Work that runs while no call is waiting for it (a timer set when the
+module loads, a loop left running after its call returned or timed out)
+may make 100 host calls and take 2 s of work in each 10 s; past that, or
+with a turn over its budget, the extension is started again and a failure
+is counted.
+
 Text from the web (a post, a description) should be cut before it is
 cleaned, and cleaned of invisible characters before it reaches a frame.
 
