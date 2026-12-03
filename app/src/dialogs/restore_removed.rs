@@ -252,7 +252,8 @@ impl crate::console::PadTarget for RestoreRemovedDialog {
         match self.console_list.on_pad(pad, &rows) {
             Outcome::Activate(id) => match id.strip_prefix("g:") {
                 Some(app) => self.restore(app, cx),
-                None => cx.emit(DialogEvent::Close),
+                None if id.as_ref() == "close" => cx.emit(DialogEvent::Close),
+                None => {}
             },
             Outcome::Ignored => return false,
             _ => {}

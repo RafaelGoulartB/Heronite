@@ -145,7 +145,7 @@ impl AddGameDialog {
             self.remove_prefix_too && self.removable_prefix.is_some() && self.prefix_shared.is_none(),
         );
         let launcher = crate::dialogs::remove_game::launcher_of(&self.ctx.lib, &app);
-        let kept = launcher.as_ref().map(|o| o.removed_game(&app, &self.title.read(cx).value()));
+        let kept = launcher.as_ref().map(|o| crate::dialogs::remove_game::removed_game(o, &app, &self.title.read(cx).value()));
         let removed = app.clone();
         cx.spawn(async move |this, cx| {
             let res = cx

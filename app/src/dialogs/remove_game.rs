@@ -7,7 +7,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::clients::{self, Client};
 use heronite_data::launchers::Launcher;
-use heronite_data::removed_games::{self, RemovedGame};
+use heronite_data::removed_games::{self, Origin, RemovedGame};
 use heronite_data::{DataPaths, Library};
 use heronite_i18n::{tr, trn};
 use heronite_metadata::remove::{remove_collection_game, RemoveOutcome, ShortcutDirs};
@@ -95,32 +95,11 @@ pub fn remove_from_collection(paths: &DataPaths, runner: &str, app_name: &str) -
     remove_collection_game(paths, &ShortcutDirs::none(), app_name, runner)
 }
 
-/// Who brought a game into the Collection and keeps it in sync.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Origin {
-    Launcher(Launcher),
-    Client(Client),
-    /// The Xbox app (Microsoft Store and PC Game Pass games).
-    Xbox,
-    /// The Steam library (its app id): nothing keeps the game out, but a
-    /// game the Collection has from another store too comes back only as
-    /// that entry's twin.
-    Steam(String),
-}
-
-impl Origin {
-    /// `app_name` (titled `title`) as Settings → Library lists it to bring
-    /// it back.
-    pub fn removed_game(&self, app_name: &str, title: &str) -> RemovedGame {
-        let origin = match self {
-            Origin::Launcher(l) => removed_games::Origin::Launcher(*l),
-            Origin::Client(c) => removed_games::Origin::Client(*c),
-            Origin::Xbox => removed_games::Origin::Xbox,
-            Origin::Steam(id) => removed_games::Origin::Steam(id.clone()),
-        };
-        let title = Some(title.trim().to_string()).filter(|t| !t.is_empty());
-        RemovedGame { app_name: app_name.to_string(), title, origin }
-    }
+/// `app_name` (titled `title`, brought in from `origin`) as Settings →
+/// Library lists it to bring it back.
+pub fn removed_game(origin: &Origin, app_name: &str, title: &str) -> RemovedGame {
+    let title = Some(title.trim().to_string()).filter(|t| !t.is_empty());
+    RemovedGame { app_name: app_name.to_string(), title, origin: origin.clone() }
 }
 
 /// Keeps `games`, just taken out of the Collection, for Settings → Library
@@ -238,7 +217,7 @@ impl RemoveGameDialog {
                 for ((target, origin), result) in this.targets.iter().zip(origins).zip(results) {
                     match result {
                         Ok(()) => {
-                            kept.extend(origin.as_ref().map(|o| o.removed_game(&target.app_name, &target.title)));
+                            kept.extend(origin.as_ref().map(|o| removed_game(o, &target.app_name, &target.title)));
                             note_removed(origin, &target.app_name, cx);
                         }
                         Err(message) => {

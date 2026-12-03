@@ -174,7 +174,8 @@ pub fn list(paths: &DataPaths) -> Vec<RemovedGame> {
         }
         match origin {
             Origin::Steam(id) => !steam_entries.contains(id.as_str()),
-            Origin::Launcher(l) => imports.removed.get(l).is_some_and(|s| s.contains(app)),
+            // Only while its import is on: turning it on brings every game back.
+            Origin::Launcher(l) => imports.enabled.contains(l) && imports.removed.get(l).is_some_and(|s| s.contains(app)),
             Origin::Client(c) => [clients.removed.get(c), clients.removed_owned.get(c)].into_iter().flatten().any(|s| s.contains(app)),
             Origin::Xbox => xbox.removed.contains(app) || xbox.removed_titles.contains(app),
         }
@@ -226,7 +227,10 @@ mod tests {
     fn lists_the_games_their_source_keeps_out_by_title() {
         let (_dir, paths) = paths();
         let mut imports = ImportPrefs::default();
+        imports.enabled.insert(Launcher::Lutris);
         imports.removed.entry(Launcher::Lutris).or_default().extend(["lutris_1".to_string(), "lutris_9".to_string()]);
+        // Its import is off: nothing would bring it back.
+        imports.removed.entry(Launcher::Bottles).or_default().insert("bottles_3".into());
         imports.save(&paths).unwrap();
         let mut clients = ClientPrefs::default();
         clients.removed.entry(Client::Ea).or_default().insert("ea_7".into());
@@ -306,6 +310,7 @@ mod tests {
         )
         .unwrap();
         let mut imports = ImportPrefs::default();
+        imports.enabled.insert(Launcher::Lutris);
         imports.removed.entry(Launcher::Lutris).or_default().insert("lutris_1".into());
         imports.save(&paths).unwrap();
         assert_eq!(list(&paths).len(), 1);
