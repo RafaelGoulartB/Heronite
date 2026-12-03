@@ -11,7 +11,8 @@ on:
       - "scripts/windows/**"
       - "app/build.rs"
       - "crates/epic-login/**"
-      - "crates/ext-host/Cargo.toml"
+      - "crates/ext-host/**"
+      - "crates/ext-runtime/**"
       - ".github/workflows/windows-packages.yml"
   workflow_dispatch:
 
