@@ -10,8 +10,9 @@ license = "MIT"
 homepage = "https://github.com/RafaelGoulartB/heronite-addons-official/tree/main/extensions/library-exporter"
 description = "Exports your library to a CSV, JSON or HTML file: titles, stores, platforms, statuses, categories, ratings and play time."
 main = "main.js"
-# Room for a large library: every game is held while the file is written.
-memory = "64MB"
+# Room for a large library: every game is held while the file is written,
+# and a title outside Latin-1 makes the file's text two bytes a character.
+memory = "128MB"
 
 [permissions.library]
 read = ["games", "playtime"]

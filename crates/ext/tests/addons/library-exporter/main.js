@@ -2,47 +2,96 @@
 // (read in pages) written as CSV, JSON or HTML and saved where the user
 // chooses. Nothing is sent anywhere.
 //
-// A dialog's step has 50 ms of work at a time (Heronite's guide, "Limits"):
-// the rows are made and written a block at a time, with a pause between
-// blocks, so a library of any size exports.
+// A dialog's turn has 50 ms of work (Heronite's guide, "Limits"): the work
+// is done in slices of a few milliseconds with a pause between them. Each
+// game becomes its line of the file as it is read (only text is kept, not
+// the games); the lines are put in order by title, joined a slice at a
+// time, and the file is made of those few dozen pieces in one join. What is
+// done with is let go as it goes, and a library too large to export is
+// told so, not half saved.
 
 const PAGE = 500;
-/** Games handled between two pauses (well within a step's 50 ms). */
-const BLOCK = 1000;
+/**
+ * Work between two pauses: well within a turn's 50 ms, and full, since a
+ * pause (a timer) waits at least 100 ms.
+ */
+const SLICE_MS = 10;
+/** Sort keys sorted natively in one turn (a few ms); more are merged runs. */
+const RUN = 20000;
 const NOT_PLAYED = "not-played";
+/** The most `files.saveAs` writes (Heronite's guide, "Limits"): 16 MB. */
+const MAX_SAVE = 16 * 1024 * 1024;
 const FORMATS = {
   csv: { label: "CSV (spreadsheets)", ext: "csv" },
   json: { label: "JSON (other programs)", ext: "json" },
   html: { label: "HTML (a page to read or print)", ext: "html" },
 };
 const PROJECTION = ["status", "categories", "platforms", "rating", "playtimeMins"];
-/** Store ids as people know them (others are shown as they are). */
+/**
+ * A game's store as Heronite's Store filter names it. Heronite gives the
+ * game's source (where it was imported from) or, without one, its runner
+ * (legendary, gog, nile, sideload, zoom); a store extension's games
+ * (`ext:<store>`) and anything else are shown as they are.
+ */
 const STORES = {
   steam: "Steam",
   epic: "Epic Games",
+  legendary: "Epic Games",
   gog: "GOG",
-  amazon: "Amazon",
+  amazon: "Amazon Games",
+  nile: "Amazon Games",
   xbox: "Xbox",
-  ea: "EA",
-  ubisoft: "Ubisoft",
+  zoom: "Zoom Platform",
   battlenet: "Battle.net",
-  rockstar: "Rockstar",
-  itch: "itch.io",
-  emulator: "Emulator",
-  local: "Local",
+  ea: "EA app",
+  ubisoft: "Ubisoft Connect",
+  rockstar: "Rockstar Games",
+  emulator: "Emulated",
+  heroic: "Heroic",
+  lutris: "Lutris",
+  bottles: "Bottles",
+  faugus: "Faugus",
+  playnite: "Playnite",
+  other: "Other",
+  manual: "Added manually",
+  sideload: "Added manually",
 };
+/** The name of a game with no status, when the user's statuses lack one. */
+const NOT_PLAYED_NAME = "Not Played";
 
-/** A pause: the next block runs in a step of its own. */
-const pause = () => new Promise((resolve) => setTimeout(resolve, 0));
+/**
+ * When this turn's work began: at each pause, and after each host answer
+ * (`turnStarts()`), so slices in a row share one clock.
+ */
+let turnStart = Date.now();
+const turnStarts = () => {
+  turnStart = Date.now();
+};
+/** Whether this turn has had its slice of work. */
+const sliceDone = () => Date.now() - turnStart >= SLICE_MS;
 
-/** `fn` over `items` a block at a time, pausing between blocks. */
-async function inBlocks(items, fn) {
-  const out = [];
-  for (let i = 0; i < items.length; i += BLOCK) {
-    if (i > 0) await pause();
-    for (const item of items.slice(i, i + BLOCK)) out.push(fn(item));
+/** A pause: what follows runs in a turn of its own. */
+const pause = () =>
+  new Promise((resolve) =>
+    setTimeout(() => {
+      turnStarts();
+      resolve();
+    }, 0),
+  );
+
+/**
+ * `fn(item, i)` for every item, a slice at a time; `ending`, if given, is
+ * called as each slice ends, before its pause (and after the last).
+ */
+async function inSlices(items, fn, ending) {
+  for (let i = 0; i < items.length; i++) {
+    fn(items[i], i);
+    if ((i & 31) === 31 && sliceDone()) {
+      ending?.();
+      await pause();
+    }
   }
-  return out;
+  ending?.();
 }
 
 // The palette's "Export library…" and the menu entry open the dialog.
@@ -75,12 +124,31 @@ export async function onSurface({ surface, phase, state, msg }, ctx) {
       try {
         return await exportNow(s, ctx);
       } catch (e) {
+        // What the export held is let go by now, so this can still answer.
         await ctx.call("log.warn", { message: `export: ${e}` });
-        return frame({ ...s, note: { tone: "danger", text: `The library could not be exported: ${oneLine(e)}` } });
+        const text = tooLarge(e) ? TOO_LARGE[s.format] : `The library could not be exported: ${oneLine(e)}`;
+        return frame({ ...s, note: { tone: "danger", text } });
       }
     default:
       return frame(s);
   }
+}
+
+/** What to try when the library does not fit (in memory, or in one file). */
+const TOO_LARGE = {
+  csv: "Your library is too large to export at once; try Only installed games.",
+  json: "Your library is too large to export as JSON; try CSV, or Only installed games.",
+  html: "Your library is too large to export as HTML; try CSV, or Only installed games.",
+};
+
+/**
+ * Whether `e` is the library not fitting: the file past what can be saved,
+ * the engine out of memory, the host unable to copy the file's text, or
+ * that text past the most a call may carry.
+ */
+function tooLarge(e) {
+  // The engine, out of memory even for its error, throws `null`.
+  return e == null || e.tooLarge === true || /out of memory|unknown error|more than \d+ bytes/i.test(String(e.message ?? e));
 }
 
 function oneLine(e) {
@@ -123,60 +191,138 @@ function sortKey(title) {
   return String(title).normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 }
 
-// Reads every game (in pages), writes the file and asks where to save it.
-async function exportNow(s, ctx) {
-  const filter = s.onlyInstalled ? { installed: true } : {};
+/**
+ * Every game the filter lets through (read in pages) as its `line`, with
+ * its sort key (its title folded, then its place, so equal titles keep
+ * their order) and the hours played of them all.
+ */
+async function readLines(filter, line, ctx) {
+  const statuses = Object.fromEntries((await ctx.call("games.statuses", {})).map((st) => [st.id, st.name]));
+  turnStarts();
   const seen = new Set();
-  const games = [];
+  const lines = [];
+  const keys = [];
+  let played = 0;
   for (let offset = 0; ; offset += PAGE) {
     const page = await ctx.call("games.query", { filter, projection: PROJECTION, limit: PAGE, offset });
+    turnStarts();
     // A game is listed once, even if the library changes while it is read.
-    for (const g of page) {
-      if (!seen.has(g.key)) {
-        seen.add(g.key);
-        games.push(g);
-      }
-    }
+    await inSlices(page, (g) => {
+      if (seen.has(g.key)) return;
+      seen.add(g.key);
+      const row = rowOf(g, statuses);
+      keys.push(`${sortKey(row.title)}\u0000${String(lines.length).padStart(7, "0")}`);
+      lines.push(line(row));
+      played += row.hoursPlayed ?? 0;
+    });
     if (page.length === 0 || page.length < PAGE) break;
   }
-  const statuses = Object.fromEntries((await ctx.call("games.statuses", {})).map((st) => [st.id, st.name]));
+  return { lines, keys, hours: Math.round(played) };
+}
 
-  // As Heronite shows them: a game with no status, or one no longer
-  // defined, is "Not Played".
-  const rows = await inBlocks(games, (g) => {
-    const statusId = g.status && statuses[g.status] ? g.status : NOT_PLAYED;
-    return {
-      key: g.key,
-      title: g.title,
-      store: STORES[g.store] ?? g.store,
-      platforms: g.platforms ?? [],
-      status: statuses[statusId] ?? "",
-      statusId,
-      categories: g.categories ?? [],
-      favourite: !!g.favourite,
-      installed: !!g.installed,
-      rating: g.rating ?? null,
-      playtimeMins: g.playtimeMins ?? null,
-      hoursPlayed: g.playtimeMins != null ? Math.round((g.playtimeMins / 60) * 10) / 10 : null,
-    };
-  });
-  // By title, accents and letter case aside: folded keys sorted natively.
-  await pause();
-  const keys = await inBlocks(rows.map((r, i) => [r, i]), ([r, i]) => `${sortKey(r.title)}\u0000${String(i).padStart(7, "0")}`);
-  await pause();
-  keys.sort();
-  const sorted = keys.map((k) => rows[Number(k.slice(k.lastIndexOf("\u0000") + 1))]);
+/** A game as it is written, as Heronite shows it. */
+function rowOf(g, statuses) {
+  // A game with no status, or one no longer defined, is "Not Played".
+  const statusId = g.status && statuses[g.status] ? g.status : NOT_PLAYED;
+  return {
+    key: g.key,
+    title: g.title,
+    store: STORES[g.store] ?? g.store,
+    platforms: g.platforms ?? [],
+    status: statuses[statusId] || NOT_PLAYED_NAME,
+    statusId,
+    categories: g.categories ?? [],
+    favourite: !!g.favourite,
+    installed: !!g.installed,
+    rating: g.rating ?? null,
+    playtimeMins: g.playtimeMins ?? null,
+    hoursPlayed: g.playtimeMins != null ? Math.round((g.playtimeMins / 60) * 10) / 10 : null,
+  };
+}
+
+/**
+ * `keys` sorted (by UTF-16 code units, as `sort()` does): a run of RUN at a
+ * time natively, each in a turn of its own, then the runs merged in slices.
+ */
+async function sortKeys(keys) {
+  let runs = [];
+  for (let i = 0; i < keys.length; i += RUN) {
+    await pause();
+    runs.push(keys.slice(i, i + RUN).sort());
+  }
+  while (runs.length > 1) {
+    const next = [];
+    for (let i = 0; i < runs.length; i += 2) next.push(i + 1 < runs.length ? await merge(runs[i], runs[i + 1]) : runs[i]);
+    runs = next;
+  }
+  return runs[0] ?? [];
+}
+
+/** Sorted `a` and `b` as one sorted list, a slice at a time. */
+async function merge(a, b) {
+  const out = new Array(a.length + b.length);
+  let i = 0;
+  let j = 0;
+  for (let k = 0; k < out.length; k++) {
+    out[k] = j >= b.length || (i < a.length && a[i] < b[j]) ? a[i++] : b[j++];
+    if ((k & 255) === 255 && sliceDone()) await pause();
+  }
+  return out;
+}
+
+/**
+ * `lines` in the order of their sorted keys (each ends with its line's
+ * place), `sep` between them, joined a slice at a time: the strings those
+ * slices made. Each line and key is let go once used.
+ */
+async function inOrder(lines, keys, sep) {
+  const out = [];
+  let slice = [];
+  await inSlices(
+    keys,
+    (k, i) => {
+      const at = Number(k.slice(k.lastIndexOf("\u0000") + 1));
+      slice.push(i > 0 && sep ? sep + lines[at] : lines[at]);
+      lines[at] = null;
+      keys[i] = null;
+    },
+    () => {
+      if (slice.length > 0) out.push(slice.join(""));
+      slice = [];
+    },
+  );
+  return out;
+}
+
+// Reads every game, writes the file and asks where to save it.
+async function exportNow(s, ctx) {
+  const writer = WRITERS[s.format];
+  let { lines, keys, hours } = await readLines(s.onlyInstalled ? { installed: true } : {}, writer.line, ctx);
+  const count = lines.length;
+
+  // By title, accents and letter case aside: the folded keys sorted.
+  keys = await sortKeys(keys);
+  let body = await inOrder(lines, keys, writer.sep);
+  lines = keys = null;
 
   const day = localDay();
+  let parts = writer.file(body, { count, hours, day });
+  body = null;
+  // A character is at least a byte: past this, the file cannot be saved.
+  if (parts.reduce((n, p) => n + p.length, 0) > MAX_SAVE) throw Object.assign(new Error("the file is too large to save"), { tooLarge: true });
+  // The file in one join, of the few dozen pieces the slices made, and
+  // handed over in a turn of its own (the host copies it out then).
   await pause();
-  const text = s.format === "json" ? await toJson(sorted) : s.format === "html" ? await toHtml(sorted, day) : await toCsv(sorted);
+  const text = parts.join("");
+  parts = null;
+  await pause();
   const saved = await ctx.call("files.saveAs", {
     suggestedName: `heronite-library-${day}.${FORMATS[s.format].ext}`,
     text,
     filters: [FORMATS[s.format].ext],
   });
   if (!saved) return frame({ ...s, note: null }); // The user cancelled the dialog.
-  await ctx.call("ui.notify", { title: "Library exported", message: `${sorted.length} games saved to ${saved.name}` });
+  await ctx.call("ui.notify", { title: "Library exported", message: `${count} games saved to ${saved.name}` });
   return { effects: [{ effect: "close" }] };
 }
 
@@ -210,28 +356,39 @@ function csvCell(v) {
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
+// Each format: a game's line, what goes between two lines, and the file's
+// pieces around its body (joined once by the caller).
+
 // With a byte-order mark, so spreadsheet programs read accents right.
-async function toCsv(rows) {
-  const lines = await inBlocks(rows, (r) => COLUMNS.map(([, f]) => csvCell(f(r))).join(","));
-  return "﻿" + [COLUMNS.map(([h]) => h).join(","), ...lines].join("\r\n") + "\r\n";
+function csvLine(r) {
+  return `${COLUMNS.map(([, f]) => csvCell(f(r))).join(",")}\r\n`;
+}
+
+function csvFile(body) {
+  return [`\uFEFF${COLUMNS.map(([h]) => h).join(",")}\r\n`, ...body];
 }
 
 // For other programs: ids as well as names, minutes as well as hours.
-async function toJson(rows) {
-  const games = await inBlocks(rows, (r) => "    " + JSON.stringify(r));
+function jsonLine(r) {
+  return `    ${JSON.stringify(r)}`;
+}
+
+function jsonFile(body) {
   const head = `{\n  "format": "heronite-library",\n  "version": 1,\n  "exportedAt": ${JSON.stringify(new Date().toISOString())},\n  "games": [\n`;
-  return head + games.join(",\n") + "\n  ]\n}\n";
+  return [head, ...body, "\n  ]\n}\n"];
 }
 
 function esc(s) {
   return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 }
 
-async function toHtml(rows, day) {
+function htmlLine(r) {
+  return `<tr>${COLUMNS.map(([, f]) => `<td>${esc(f(r))}</td>`).join("")}</tr>\n`;
+}
+
+function htmlFile(body, { count, hours, day }) {
   const head = COLUMNS.map(([h]) => `<th>${esc(h)}</th>`).join("");
-  const body = await inBlocks(rows, (r) => `<tr>${COLUMNS.map(([, f]) => `<td>${esc(f(r))}</td>`).join("")}</tr>`);
-  const hours = Math.round(rows.reduce((t, r) => t + (r.hoursPlayed ?? 0), 0));
-  return `<!doctype html>
+  const top = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>My game library</title>
 <style>
@@ -247,10 +404,14 @@ async function toHtml(rows, day) {
   }
 </style></head><body>
 <h1>My game library</h1>
-<p>${rows.length} games · ${hours} hours played · exported ${esc(day)} from Heronite</p>
+<p>${count} games · ${hours} hours played · exported ${esc(day)} from Heronite</p>
 <table><thead><tr>${head}</tr></thead><tbody>
-${body.join("\n")}
-</tbody></table>
-</body></html>
 `;
+  return [top, ...body, "</tbody></table>\n</body></html>\n"];
 }
+
+const WRITERS = {
+  csv: { line: csvLine, sep: "", file: csvFile },
+  json: { line: jsonLine, sep: ",\n", file: jsonFile },
+  html: { line: htmlLine, sep: "", file: htmlFile },
+};
