@@ -1,0 +1,68 @@
+# Boot Video: a video of yours when Heronite starts, like a console booting
+# up: one for console mode, one for the desktop, each played only once you
+# choose it.
+api = 1
+id = "boot-video"
+name = "Boot Video"
+version = "1.0.2"
+author = "Heronite"
+license = "MIT"
+homepage = "https://github.com/RafaelGoulartB/heronite-addons-official/tree/main/extensions/boot-video"
+description = "Plays a video of yours when Heronite starts, like a console booting up: one for console mode, one for the desktop. Any key, click or controller button skips it."
+main = "main.js"
+
+# The videos you choose: read only, and only the file you pick.
+[permissions.files]
+pick = [
+  { id = "console-video", kind = "file", access = "read", purpose = "The video played when Heronite starts in console mode" },
+  { id = "desktop-video", kind = "file", access = "read", purpose = "The video played when Heronite starts on the desktop" },
+]
+
+# When Heronite starts, its window stays black until this extension's
+# "intro" surface shows; then the app appears when the video ends.
+[[contributes.moments]]
+on = "boot"
+surface = "intro"
+modes = ["console"]
+when_setting = "consoleVideo"
+
+[[contributes.moments]]
+on = "boot"
+surface = "intro"
+modes = ["desktop"]
+when_setting = "desktopVideo"
+
+# Also when console mode is entered while Heronite runs (a controller
+# connected, the menu's switch).
+[[contributes.moments]]
+on = "console_enter"
+surface = "intro"
+when_setting = "consoleVideo"
+
+[[settings]]
+key = "consoleVideo"
+type = "file"
+label = "Console mode video"
+help = "Plays when Heronite starts in or enters console mode, only when you choose one."
+pick = "console-video"
+filters = ["mp4", "webm", "mkv"]
+
+[[settings]]
+key = "desktopVideo"
+type = "file"
+label = "Desktop video"
+help = "Plays only when you choose one."
+pick = "desktop-video"
+filters = ["mp4", "webm", "mkv"]
+
+[[settings]]
+key = "sound"
+type = "switch"
+label = "Play its sound"
+default = true
+
+[[settings]]
+key = "skippable"
+type = "switch"
+label = "Skip with any key, click or controller button"
+default = true
