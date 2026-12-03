@@ -18,9 +18,9 @@
 //! was stopped and can never settle, and leaves when the host cancels it
 //! ([`HostToGuest::Cancel`], on its timeout). Its timers and host calls
 //! stay, ownerless: other requests may wait on them too (a cached call, a
-//! queue of steps). Ownerless work (turns no pending request waits for)
+//! queue of steps). Ownerless work (turns run while no request is pending)
 //! has a share: [`OWNERLESS_CALLS`] host calls and [`OWNERLESS_TIME`] in
-//! any [`OWNERLESS_WINDOW`], and no turn over its budget; past that it
+//! each [`OWNERLESS_WINDOW`], and no turn over its budget; past that it
 //! poisons the engine (a cancelled request's loop, a stray timer that
 //! spins). Jobs that will not run out after a turn over its
 //! budget (a promise chain that feeds itself) poison the engine: every
@@ -720,11 +720,13 @@ impl PersistentEngine {
 
     /// Makes the budget of request `owner` the running one, for a turn
     /// about to begin ([`DEFAULT_TURN_BUDGET`] for a request no longer
-    /// pending: the turn is ownerless, and counted as such).
+    /// pending). The turn is ownerless, and counted as such, only when no
+    /// request at all is pending: a live request may be waiting on work an
+    /// ended one started (a shared queue, a cached call).
     fn use_budget_of(&mut self, owner: u64) {
         let budget = self.requests.iter().find(|r| r.req_id == owner).map(|r| r.budget);
         self.turn_budget = budget.unwrap_or(DEFAULT_TURN_BUDGET);
-        self.ownerless_turn = budget.is_none().then(Instant::now);
+        self.ownerless_turn = self.requests.is_empty().then(Instant::now);
     }
 
     fn begin(&mut self, turn_budget_ms: u64) {
@@ -912,9 +914,9 @@ impl PersistentEngine {
                 if Self::drop_leftover_jobs(ctx) {
                     self.poison.get_or_insert(Poison::JobsLeft);
                 }
-                if self.state.over_ids.borrow().is_empty() {
-                    // Run for no request still pending: nothing to blame,
-                    // and nothing would ever count it.
+                if self.state.over_ids.borrow().is_empty() && self.ownerless_turn.is_some() {
+                    // Run with no request pending: nothing to blame, and
+                    // nothing would ever count it.
                     self.poison.get_or_insert(Poison::Ownerless("a turn no request waits for ran over its budget".into()));
                 }
             }
