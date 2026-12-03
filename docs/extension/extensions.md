@@ -251,6 +251,39 @@ is counted.
 Text from the web (a post, a description) should be cut before it is
 cleaned, and cleaned of invisible characters before it reaches a frame.
 
+## If an extension breaks Heronite
+
+An extension runs in a process of its own, but one can still keep
+Heronite from opening (an intro that never ends, a surface that hangs the
+window). Both ways out leave every extension installed, and on or off as
+it was:
+
+- **Safe mode.** `heronite-rs --safe-mode` starts without extensions (and
+  without the desktop theme) for that run; `--ext-dev` folders do not run
+  either. Metadata sources and console themes still do. ☰ → Add-ons →
+  Extensions still lists what is installed (Settings → Extensions says why
+  they are off and opens it): turn off the one at fault, and it stays off
+  from the next start.
+- **The start guard.** When a start with extensions on does not stay up,
+  and one of them can still run, the next start runs without them and says
+  so, with a button to Extensions. Not staying up means Heronite crashed,
+  froze and was closed, or was ended by force before it had been up about
+  20 seconds after its window showed and 20 seconds after the extensions
+  got `startup`; or it was quit while an extension's boot intro that
+  cannot be skipped still covered the window. Any other quit, a restart for an update included,
+  or a start that stays up clears it: the following start is a normal
+  one. Runs with `HERONITE_NO_SINGLE_INSTANCE` (the screenshot scripts)
+  never use it.
+
+`HERONITE_DISABLE_EXTENSIONS=1` also turns them off for a run (for tests).
+
+To remove an extension by hand, close Heronite and delete its folder,
+`extensions/general/<id>` in the data folder (`~/.local/share/heronite` on
+Linux, `%APPDATA%\heronite\data` on Windows, `data` next to a portable
+copy). What it keeps (settings, storage, grants) is in
+`extensions/data/<id>`: delete it too to remove everything. Secrets it
+saved stay in the system's keyring.
+
 ## Sharing it
 
 ```sh

@@ -194,6 +194,8 @@ Install desktop themes, console themes, metadata sources and extensions made by 
 
 **Docs:** [Desktop themes](docs/extension/themes.md) · [Console themes](docs/extension/console-themes.md) · [Metadata sources](docs/extension/metadata.md) · [Extensions](docs/extension/extensions.md)
 
+If an add-on keeps Heronite from opening, start it with `--safe-mode`: it starts without the desktop theme and the general extensions for that run (metadata sources and console themes still run), and both stay installed. After a start that does not stay up, Heronite also turns extensions off for the next start by itself and says so ([more](docs/extension/extensions.md#if-an-extension-breaks-heronite)).
+
 ## Light on your PC
 
 A single native process drawn on the GPU, with no bundled browser like Electron-based launchers carry. The idle numbers come from [`scripts/idle-cost.sh`](scripts/idle-cost.sh), so you can check them on your own PC. Usage from a collection with 200 games.
