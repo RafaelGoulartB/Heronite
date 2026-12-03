@@ -339,7 +339,14 @@ impl CollectionView {
         }
         let ext_data = crate::services::extensions::theme_data(Some(game_key));
         let mut out = std::collections::HashMap::with_capacity(ordered.len());
+        let places = crate::theme::ext_sections();
         for (full_id, (manifest, spec)) in ordered {
+            // Switched off in Settings → Appearance → Game sections: not run.
+            if matches!(target, heronite_ext::manifest::WidgetTarget::Focus | heronite_ext::manifest::WidgetTarget::Drawer)
+                && places.hidden(&full_id)
+            {
+                continue;
+            }
             // The widget's own surface, live.
             use crate::ui::hui::widgets::{widget_view, WidgetShown};
             let live = match spec.surface.as_deref() {

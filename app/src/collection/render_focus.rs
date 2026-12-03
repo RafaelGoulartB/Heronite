@@ -387,20 +387,16 @@ impl CollectionView {
         let mut focus_extras = self.focus_extras(&vm.key, scale, cx);
         focus_extras.media = self.store_media_section(lay.main_w, scale, cx);
         let links = self.links_section(&vm.key, cx);
-        // The extensions' widgets: their own block, not tied to "Links"
-        // (off by default).
-        let mut ext_panels: Vec<_> = self.build_ext_widgets(heronite_ext::manifest::WidgetTarget::Focus, &vm.key, cx).into_iter().collect();
-        ext_panels.sort_by(|a, b| a.0.cmp(&b.0));
+        // The extensions' widgets: sections of their own, placed among the
+        // page's (not tied to "Links", off by default).
+        let mut ext_sections: Vec<_> = self
+            .build_ext_widgets(heronite_ext::manifest::WidgetTarget::Focus, &vm.key, cx)
+            .into_iter()
+            .map(|(id, part)| (id, focus::ext_section(part)))
+            .collect();
+        ext_sections.sort_by(|a, b| a.0.cmp(&b.0));
         focus_extras.links = links;
-        focus_extras.ext_panels = (!ext_panels.is_empty()).then(|| {
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(24.))
-                .w_full()
-                .children(ext_panels.into_iter().map(|(_, part)| focus::ext_section(part)))
-                .into_any_element()
-        });
+        focus_extras.ext_sections = ext_sections;
         focus::focus_panel(
             focus::FocusProps {
                 vm,

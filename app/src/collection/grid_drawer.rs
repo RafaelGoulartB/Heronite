@@ -154,6 +154,8 @@ impl CollectionView {
         let mut extras = self.focus_extras(&vm.key, scale, cx);
         extras.media = self.store_media_section(inner_w, scale, cx);
         extras.links = self.links_section(&vm.key, cx);
+        // The extensions' sections, among the details' as Settings orders them.
+        extras.ext_sections = ext_panels.into_iter().map(|(id, part)| (id, super::focus::ext_section(part))).collect();
         let details = focus::stacked_details(
             focus::StackedProps {
                 vm,
@@ -215,7 +217,6 @@ impl CollectionView {
                             .child(facts)
                             .children(copies)
                             .child(div().mt(px(14.)).child(details))
-                            .children(ext_panels.into_iter().map(|(_, part)| div().mt(px(14.)).child(super::focus::ext_section(part))))
                             .child(div().mt(px(10.)).flex().justify_center().child(open_page)),
                     ),
             )

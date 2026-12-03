@@ -6,8 +6,8 @@ use gpui_kit::component::slider::Slider;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::appearance::{
-    Accent, Appearance, BackgroundSource, CategoryStyle, Corners, CoverFit, CoverHover, CoverLabel, Density, FontChoice, HomeBackground,
-    Motion, Section, StartView, Theme,
+    Accent, Appearance, BackgroundSource, Block, CategoryStyle, Corners, CoverFit, CoverHover, CoverLabel, Density, ExtSections,
+    FontChoice, HomeBackground, Motion, Section, StartView, Theme,
 };
 use heronite_i18n::tr;
 
@@ -21,6 +21,36 @@ use crate::theme;
 use crate::ui::colour_picker::{ColourPicker, PickerEvent};
 use crate::ui::controls::{button, card, icon_button, row, tabs, toggle, toggle_row, with_sub_rows, ButtonKind};
 use crate::ui::fields::select_field;
+
+/// The extensions' sections a game's page can show (their widgets for the
+/// page or the grid's panel): `(id, label, extension's name)`.
+fn ext_section_labels() -> Vec<(String, String, String)> {
+    use heronite_ext::manifest::WidgetTarget;
+    let mut out: Vec<(String, String, String)> = Vec::new();
+    for m in crate::ui::hui::cached_manifests() {
+        for w in m.contributes.widgets.iter().filter(|w| w.targets.iter().any(|t| matches!(t, WidgetTarget::Focus | WidgetTarget::Drawer)))
+        {
+            let (_, id) = crate::ui::hui::contribution_slot(crate::ui::hui::Contribution::Widget(WidgetTarget::Focus), &m.id, &w.id);
+            if !out.iter().any(|(x, _, _)| *x == id) {
+                out.push((id, w.label.clone().unwrap_or_else(|| m.name.clone()), m.name.clone()));
+            }
+        }
+    }
+    out
+}
+
+/// Places the extensions' sections, applies it and saves it (its own key of
+/// `appearance.json`).
+fn set_ext_sections(d: &mut SettingsPage, ext: ExtSections, cx: &mut Context<SettingsPage>) {
+    theme::set_ext_sections(ext.clone());
+    let app = d.ctx.app.clone();
+    cx.background_spawn(async move {
+        if let Err(err) = ext.save(&app) {
+            log::warn!("saving appearance.json: {err:#}");
+        }
+    })
+    .detach();
+}
 
 /// Changes the look, applies it and saves it.
 pub(in crate::pages::settings) fn set_look(d: &mut SettingsPage, cx: &mut Context<SettingsPage>, edit: impl FnOnce(&mut Appearance)) {
@@ -875,15 +905,32 @@ pub(super) fn layout_group(d: &SettingsPage, window_w: f32, cx: &mut Context<Set
             .into_any_element();
     let mut rows = Vec::new();
     let sections = a.sections;
-    let order = sections.order();
-    for (i, section) in order.into_iter().enumerate() {
-        let shown = sections.shown(section);
-        let id = section.as_str();
+    // The page's own sections and the installed extensions' (their widgets
+    // on a game's page), in one order.
+    let ext_ids: Vec<(String, String, String)> = ext_section_labels();
+    let ids: Vec<String> = ext_ids.iter().map(|(id, _, _)| id.clone()).collect();
+    let places = theme::ext_sections();
+    let blocks = places.blocks(&sections, &ids);
+    let last = blocks.len().saturating_sub(1);
+    for (i, block) in blocks.iter().enumerate() {
+        let (key, label, from, shown) = match block {
+            Block::Own(section) => (section.as_str().to_owned(), section_label(*section).to_owned(), None, sections.shown(*section)),
+            Block::Ext(id) => {
+                let (_, label, ext_name) = ext_ids.iter().find(|(x, _, _)| x == id).cloned().unwrap_or_default();
+                (id.clone(), label, Some(ext_name), !places.hidden(id))
+            }
+        };
         let arrow = |dir: &'static str, ic: Icon, delta: i32, enabled: bool| {
-            icon_button(SharedString::from(format!("sec-{id}-{dir}")), ic, 18., enabled).when(enabled, |b| {
-                b.on_click(cx.listener(move |d, _, _, cx| set_look(d, cx, |a| a.sections = a.sections.moved(section, delta))))
+            let (block, ids) = (block.clone(), ids.clone());
+            icon_button(SharedString::from(format!("sec-{key}-{dir}")), ic, 18., enabled).when(enabled, |b| {
+                b.on_click(cx.listener(move |d, _, _, cx| {
+                    let (own, ext) = theme::ext_sections().moved(&theme::appearance().sections, &ids, &block, delta);
+                    set_ext_sections(d, ext, cx);
+                    set_look(d, cx, |a| a.sections = own);
+                }))
             })
         };
+        let toggle_block = block.clone();
         rows.push(
             div()
                 .flex()
@@ -894,19 +941,43 @@ pub(super) fn layout_group(d: &SettingsPage, window_w: f32, cx: &mut Context<Set
                 .child(
                     div()
                         .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
                         .text_size(px(14.))
                         .text_color(if shown { theme::text_primary().into() } else { theme::ink_a(0.4) })
-                        .child(section_label(section)),
+                        .child(label)
+                        // An extension's: whose it is, quietly.
+                        .children(from.map(|name| {
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(4.))
+                                .text_size(px(12.))
+                                .text_color(theme::text_dim())
+                                .child(crate::ui::icon(Icon::Extension, px(13.), theme::text_dim()))
+                                .child(name)
+                        })),
                 )
                 .child(arrow("up", Icon::ArrowUpward, -1, i > 0))
-                .child(arrow("down", Icon::ArrowDownward, 1, i + 1 < order.len()))
-                .child(
-                    toggle(SharedString::from(format!("sec-{id}-shown")), shown, false)
-                        .on_click(cx.listener(move |d, _, _, cx| set_look(d, cx, |a| a.sections = a.sections.toggled(section)))),
-                )
+                .child(arrow("down", Icon::ArrowDownward, 1, i < last))
+                .child(toggle(SharedString::from(format!("sec-{key}-shown")), shown, false).on_click(cx.listener(move |d, _, _, cx| {
+                    match &toggle_block {
+                        Block::Own(section) => {
+                            let section = *section;
+                            set_look(d, cx, |a| a.sections = a.sections.toggled(section));
+                        }
+                        Block::Ext(id) => {
+                            let ext = theme::ext_sections().toggled(id);
+                            set_ext_sections(d, ext, cx);
+                            set_look(d, cx, |_| {});
+                        }
+                    }
+                })))
                 .into_any_element(),
         );
-        if section == Section::Media && shown {
+        if *block == Block::Own(Section::Media) && shown {
             rows.push(media_kinds_row(d, cx));
             if d.settings.store_media_kinds.videos() {
                 rows.push(autoplay_row(d, cx));

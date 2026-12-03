@@ -85,6 +85,18 @@ pub fn set_appearance(a: Appearance) {
     APPEARANCE_CACHE.with(|c| c.set((next, a)));
 }
 
+static EXT_SECTIONS: std::sync::RwLock<Option<std::sync::Arc<heronite_data::appearance::ExtSections>>> = std::sync::RwLock::new(None);
+
+/// Where the extensions' sections sit on a game's page, and which are off
+/// (Settings → Appearance → Game sections).
+pub fn ext_sections() -> std::sync::Arc<heronite_data::appearance::ExtSections> {
+    EXT_SECTIONS.read().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default()
+}
+
+pub fn set_ext_sections(e: heronite_data::appearance::ExtSections) {
+    *EXT_SECTIONS.write().unwrap_or_else(|e| e.into_inner()) = Some(std::sync::Arc::new(e));
+}
+
 static CUSTOM_BACKGROUND_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Changes when the user picks another background picture (it is always

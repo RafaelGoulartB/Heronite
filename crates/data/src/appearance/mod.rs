@@ -21,11 +21,13 @@
 mod choices;
 mod custom;
 mod desktop_theme;
+mod ext_sections;
 mod profiles;
 
 pub use choices::*;
 pub use custom::*;
 pub use desktop_theme::*;
+pub use ext_sections::{Block, ExtPlace, ExtSections};
 pub use profiles::*;
 
 use anyhow::Result;

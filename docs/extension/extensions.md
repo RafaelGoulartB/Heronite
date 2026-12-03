@@ -190,7 +190,9 @@ export function onSurface({ surface, phase, state, msg }, ctx) {
   an `http` effect) so the last game's frame does not linger. Heronite
   draws it as one of the page's sections, under its `label`; its
   `actions` (up to three `button`s with an `icon`, the label as tooltip)
-  sit at the right of that title, like a refresh.
+  sit at the right of that title, like a refresh. Users place it among the
+  page's own sections, or switch it off, in Settings → Appearance → Game
+  sections (by default it follows Achievements).
 - **Nodes**: `stack`, `row`, `section`, `card`, `tabs`, `divider`, `spacer`,
   `text`, `rich` (markdown), `image` (`ext-asset:`, `game-art:<key>`,
   `https://`), `video` (`ext-asset:` or `handle:<picked file>`, `onEnd`),
