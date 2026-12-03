@@ -372,6 +372,8 @@ struct HostProcess {
     /// Its output ended (it exited or was killed).
     ended: AtomicBool,
     death: Mutex<Option<Death>>,
+    /// The code it exited with, when it ended by itself.
+    exit_code: Mutex<Option<i32>>,
     heap_bytes: AtomicUsize,
     threads: Mutex<Vec<JoinHandle<()>>>,
     memory_cap: u64,
@@ -588,6 +590,25 @@ impl Inner {
         stopped
     }
 
+    /// Counts the end of process `p` of `e`, which ended by itself, once:
+    /// by the code it exited with. Whether `e` is stopped now.
+    fn count_end(&self, e: &mut Entry, p: &HostProcess) -> bool {
+        match *p.exit_code.lock() {
+            // Counted already, with the request whose turn ran over.
+            Some(proto::EXIT_POISONED_COUNTED) => {
+                e.stats.error("it left work that does not end, and was started again");
+                false
+            }
+            Some(proto::EXIT_POISONED) => {
+                self.fail(e, FailureKind::Time, "it left work that does not end (a promise chain that feeds itself)", Some(Limit::Time))
+            }
+            Some(proto::EXIT_OVERRUN) => {
+                self.fail(e, FailureKind::Stuck, "a turn ran on past its budget where it could not be stopped", Some(Limit::Stuck))
+            }
+            _ => self.fail(e, FailureKind::Crash, "the extension process ended unexpectedly", None),
+        }
+    }
+
     /// A request went well (or the user enabled `e` again): the failures
     /// in a row start again.
     fn succeed(&self, e: &mut Entry) {
@@ -618,11 +639,12 @@ impl Inner {
                     if !p.has_ended() {
                         break Ok(Err(p));
                     }
-                    // Ended before the watchdog saw it: a crash.
+                    // Ended before the watchdog saw it.
                     e.process = None;
+                    let stopped = self.count_end(e, &p);
                     retired.push(p);
-                    if self.fail(e, FailureKind::Crash, "the extension process ended unexpectedly", None) {
-                        break Err(ExtError::Stopped("the extension process ended unexpectedly".into()));
+                    if stopped {
+                        break Err(ExtError::Stopped(e.stopped.clone().unwrap_or_default()));
                     }
                 }
                 if e.starting || spawning >= max {
@@ -743,6 +765,7 @@ impl Inner {
             inflight_calls: AtomicUsize::new(0),
             ended: AtomicBool::new(false),
             death: Mutex::new(None),
+            exit_code: Mutex::new(None),
             heap_bytes: AtomicUsize::new(0),
             threads: Mutex::new(Vec::new()),
             memory_cap: cap,
@@ -813,7 +836,7 @@ impl Inner {
                 let Some(p) = e.process.clone() else { continue };
                 if p.has_ended() {
                     e.process = None;
-                    self.fail(e, FailureKind::Crash, "the extension process ended unexpectedly", None);
+                    self.count_end(e, &p);
                     killed.push(p);
                     changed.push(id.clone());
                 } else if p.overdue(grace) {
@@ -930,6 +953,9 @@ fn read_output(p: &Arc<HostProcess>, out: ChildStdout, calls: &mpsc::Sender<Job>
             }
         }
     }
+    if p.death.lock().is_none() {
+        *p.exit_code.lock() = exit_code(p);
+    }
     p.ended.store(true, Ordering::SeqCst);
     let why = match *p.death.lock() {
         Some(Death::Stuck) => Failure::Stuck,
@@ -943,6 +969,19 @@ fn read_output(p: &Arc<HostProcess>, out: ChildStdout, calls: &mpsc::Sender<Job>
     if let Some(tx) = p.ready.lock().take() {
         let _ = tx.send(Err("the process ended before it was ready".into()));
     }
+}
+
+/// The code process `p` exited with, once its output ended (it may take a
+/// moment to exit after that); `None` when it does not tell.
+fn exit_code(p: &HostProcess) -> Option<i32> {
+    for _ in 0..40 {
+        match p.child.lock().try_wait() {
+            Ok(Some(status)) => return status.code(),
+            Ok(None) => std::thread::sleep(Duration::from_millis(5)),
+            Err(_) => return None,
+        }
+    }
+    None
 }
 
 /// Answers host calls of process `p` until its output ends.
@@ -1228,7 +1267,7 @@ impl ExtensionSupervisor {
             match st.exts.get_mut(id) {
                 Some(e) if e.process.as_ref().is_some_and(|p| Arc::ptr_eq(p, proc)) => {
                     e.process = None;
-                    self.inner.fail(e, FailureKind::Crash, "the extension process ended unexpectedly", None);
+                    self.inner.count_end(e, proc);
                     true
                 }
                 _ => false,

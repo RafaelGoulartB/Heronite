@@ -14,6 +14,20 @@ use serde::{Deserialize, Serialize};
 /// (a package's files are capped well below it).
 pub const MAX_LINE: usize = 32 * 1024 * 1024;
 
+// A guest's exit codes that tell the host how it ended; none of them is
+// one a crash or a panic (101) gives.
+
+/// The exit code of a guest whose engine was poisoned (jobs that would not
+/// run out after a turn over its budget) when that turn's request failed
+/// over its budget: the host counted the incident with that request.
+pub const EXIT_POISONED_COUNTED: i32 = 80;
+/// The exit code of a guest whose turn ran too long past its deadline for
+/// the interrupt to stop it (code that catches the interrupt).
+pub const EXIT_OVERRUN: i32 = 81;
+/// The exit code of a guest whose engine was poisoned by a turn that
+/// failed no request (a timer whose request was gone).
+pub const EXIT_POISONED: i32 = 82;
+
 /// What the host sends.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]

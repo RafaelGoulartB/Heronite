@@ -511,28 +511,96 @@ fn a_timer_whose_request_is_gone_has_the_default_budget() {
     assert_eq!(result_of(&engine.handle(invoke(2, "read", json!(null))), 2), Some(Ok(json!(true))));
 }
 
+/// The ids of the host calls among `out`.
+fn call_ids(out: &[GuestToHost]) -> Vec<u64> {
+    out.iter()
+        .filter_map(|m| match m {
+            GuestToHost::Call { call_id, .. } => Some(*call_id),
+            _ => None,
+        })
+        .collect()
+}
+
 #[test]
-fn a_cancelled_request_leaves_with_its_timers_and_host_calls() {
+fn a_cancelled_requests_host_call_still_answers_the_others_waiting_on_it() {
     let mut engine = engine(
         &[(
             "main.js",
-            "let ticks = 0;\nexport function poll(_, ctx) { const tick = () => { ticks++; setTimeout(tick, 0); }; setTimeout(tick, 0); ctx.call('x.y'); return new Promise(() => {}); }\nexport function count() { return ticks; }\nexport function other() { setTimeout(() => {}, 0); }",
+            "let cache;\nconst lib = (ctx) => (cache ??= ctx.call('library.get'));\nexport async function a(_, ctx) { return (await lib(ctx)).n; }\nexport async function b(_, ctx) { return (await lib(ctx)).n + 1; }",
         )],
         &[],
     );
-    engine.handle(invoke(2, "other", json!(null)));
-    let out = engine.handle(invoke(1, "poll", json!(null)));
-    let [GuestToHost::Call { call_id, .. }] = out.as_slice() else { panic!("{out:?}") };
-    let call_id = *call_id;
+    let ids = call_ids(&engine.handle(invoke(1, "a", json!(null))));
+    assert_eq!(ids.len(), 1);
+    assert!(call_ids(&engine.handle(invoke(2, "b", json!(null)))).is_empty(), "it shares the cached call");
     assert!(engine.handle(HostToGuest::Cancel { req_id: 1 }).is_empty());
+    assert_eq!(engine.requests.iter().map(|r| r.req_id).collect::<Vec<_>>(), [2], "request 1 is gone");
+    assert_eq!(engine.state.calls.borrow().values().map(|(_, owner)| *owner).collect::<Vec<_>>(), [0], "its call is ownerless");
+    let out = engine.handle(HostToGuest::CallReply { call_id: ids[0], result: Ok(json!({ "n": 41 })) });
+    assert_eq!(result_of(&out, 2), Some(Ok(json!(42))), "{out:?}");
+    assert_eq!(result_of(&out, 1), None, "nothing is sent for a cancelled request");
+    assert_eq!(result_of(&engine.handle(invoke(3, "b", json!(null))), 3), Some(Ok(json!(42))));
+}
+
+#[test]
+fn a_cancelled_requests_timer_still_runs_for_the_others_behind_it() {
+    // A queue of steps, each after a wait: request 2's step comes after the
+    // timer request 1 set.
+    let mut engine = engine(
+        &[("main.js", &format!("{SLEEP}let chain = Promise.resolve();\nconst limited = (f) => (chain = chain.then(() => sleep(100)).then(f));\nexport function go(n) {{ return limited(() => n); }}"))],
+        &[],
+    );
+    engine.handle(invoke(1, "go", json!(1)));
+    engine.handle(invoke(2, "go", json!(2)));
+    engine.handle(HostToGuest::Cancel { req_id: 1 });
+    assert!(engine.state.timers.borrow().iter().all(|t| t.owner == 0), "its timer is ownerless");
+    let mut out = Vec::new();
+    while engine.next_timer().is_some() {
+        wait_for_timers(&engine);
+        out.extend(run_due_timers(&mut engine));
+    }
+    assert_eq!(result_of(&out, 2), Some(Ok(json!(2))), "{out:?}");
+    assert_eq!(result_of(&out, 1), None);
     assert!(engine.requests.is_empty());
-    assert_eq!(engine.state.timers.borrow().iter().map(|t| t.owner).collect::<Vec<_>>(), [2], "another request's timer stays");
-    assert!(engine.state.calls.borrow().is_empty());
-    // Its call's answer, when it comes, is let go quietly.
-    assert!(engine.handle(HostToGuest::CallReply { call_id, result: Ok(json!(null)) }).is_empty());
-    assert!(matches!(engine.handle(HostToGuest::CallReply { call_id, result: Ok(json!(null)) }).as_slice(), [GuestToHost::Error { .. }]));
-    run_due_timers(&mut engine);
-    assert_eq!(result_of(&engine.handle(invoke(3, "count", json!(null))), 3), Some(Ok(json!(0))));
+}
+
+#[test]
+fn reading_a_result_that_queues_jobs_does_not_poison_the_engine() {
+    let mut engine = engine(
+        &[(
+            "main.js",
+            "let open;\nconst gate = new Promise((r) => { open = r; });\nexport function wait(_, ctx) { return ctx.call('x.y'); }\nexport async function opened() { await gate; return 'opened'; }\nexport function view() { return { get items() { Promise.resolve().then(() => {}); open(); return [1, 2]; } }; }\nexport async function bad() { const e = new Error('x'); Object.defineProperty(e, 'message', { get() { Promise.resolve().then(() => {}); return 'm'; } }); throw e; }",
+        )],
+        &[],
+    );
+    engine.handle(invoke(1, "wait", json!(null)));
+    engine.handle(invoke(2, "opened", json!(null)));
+    let out = engine.handle(invoke(3, "view", json!(null)));
+    assert_eq!(result_of(&out, 3), Some(Ok(json!({ "items": [1, 2] }))));
+    assert_eq!(result_of(&out, 2), Some(Ok(json!("opened"))), "what the getter set off ran in the same turn: {out:?}");
+    let out = engine.handle(invoke(4, "bad", json!(null)));
+    assert!(matches!(result_of(&out, 4), Some(Err(m)) if m.contains('m')), "{out:?}");
+    assert!(!engine.is_poisoned());
+    assert_eq!(engine.requests.iter().map(|r| r.req_id).collect::<Vec<_>>(), [1], "the request waiting on the host is untouched");
+}
+
+#[test]
+fn work_left_running_after_loading_fails_activation() {
+    let e = PersistentEngine::activate(
+        &package(&[("main.js", "const f = () => { Promise.resolve().then(f); };\nf();\nexport function quick() { return 'ok'; }")]),
+        "main.js",
+        16 << 20,
+        &[],
+    )
+    .err()
+    .unwrap();
+    assert!(e.contains("after they loaded"), "{e}");
+    // A load that sets off a few steps is fine; they ran before any request.
+    let mut engine = engine(
+        &[("main.js", "let ready = false;\nPromise.resolve().then(() => { ready = true; });\nexport function read() { return ready; }")],
+        &[],
+    );
+    assert_eq!(result_of(&engine.handle(invoke(1, "read", json!(null))), 1), Some(Ok(json!(true))));
 }
 
 #[test]
@@ -552,6 +620,7 @@ fn jobs_that_do_not_run_out_poison_the_engine() {
     assert_eq!(over_budget_of(&out, 1), Some(false), "it did not run over");
     assert!(matches!(out.last(), Some(GuestToHost::Error { message }) if message.contains("do not run out")), "{out:?}");
     assert!(engine.is_poisoned() && engine.is_shut_down());
+    assert_eq!(engine.exit_code(), proto::EXIT_POISONED_COUNTED, "request 2 failed over its budget");
     assert!(engine.handle(invoke(3, "quick", json!(null))).is_empty(), "no next request fails on its time");
 }
 

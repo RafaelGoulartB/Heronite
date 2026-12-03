@@ -16,17 +16,20 @@
 //!    The host's watchdog counts the lines it sent and the heartbeats that
 //!    came back: a turn whose heartbeat does not come in time is a process
 //!    stuck where nothing could interrupt it, and is killed.
-//! 3. Timers run when they are due, one a turn, between lines (a line
-//!    that came first goes first); what they send is written as it comes
-//!    (no heartbeat: no line asked for it).
+//! 3. Timers run when they are due, one a turn, between lines: a due
+//!    timer and a waiting line take turns, so neither starves the other.
+//!    What a timer sends is written as it comes (no heartbeat: no line
+//!    asked for it).
 //! 4. [`HostToGuest::Shutdown`], or the end of stdin, ends the process
 //!    with code 0.
 //! 5. An engine poisoned by jobs that do not run out sends its
-//!    [`GuestToHost::Error`] and the process ends with [`POISONED`]. A turn
-//!    still running [`HARD_STOP`] past its deadline (code the interrupt
-//!    cannot stop) ends it with [`OVERRUN`], from a watcher thread: this
-//!    holds while the host waits for nothing, which its watchdog cannot see.
-//!    The host takes either as a crash and starts the extension again.
+//!    [`GuestToHost::Error`] and the process ends with
+//!    [`PersistentEngine::exit_code`]. A turn still running [`HARD_STOP`]
+//!    past its deadline (code the interrupt cannot stop) ends it with
+//!    [`proto::EXIT_OVERRUN`], from a watcher thread: this holds while the
+//!    host waits for nothing, which its watchdog cannot see. The host
+//!    reads the code, counts the incident once, and starts the extension
+//!    again.
 //!
 //! stdin is read on a thread of its own, so the engine's thread can wake
 //! for the next timer while no line comes. The engine is not `Send` and
@@ -44,10 +47,6 @@ use heronite_ext_runtime::{PersistentEngine, TurnClock};
 const HARD_STOP: Duration = Duration::from_secs(2);
 /// How often the watcher looks at the running turn.
 const WATCH_EVERY: Duration = Duration::from_millis(100);
-/// The exit code of a process whose engine was poisoned.
-const POISONED: i32 = 3;
-/// The exit code of a process whose turn ran [`HARD_STOP`] past its deadline.
-const OVERRUN: i32 = 4;
 
 /// What the reader thread passes on.
 enum Incoming {
@@ -123,15 +122,27 @@ fn run(rx: &Receiver<Incoming>, out: &mut impl Write) -> i32 {
     }
     let Some(mut engine) = engine else { return 1 };
     watch(engine.turn_clock());
-    let end = |engine: &PersistentEngine| if engine.is_poisoned() { POISONED } else { 0 };
+    // A line was handled last: a due timer goes before the next one.
+    let mut timer_owed = false;
     loop {
-        let incoming = match engine.next_timer() {
+        let due = engine.next_timer();
+        let timer = |engine: &mut PersistentEngine, out: &mut _| {
+            let sent = engine.run_timers();
+            (sent.is_empty() || write_all(out, &sent)) && !engine.is_shut_down()
+        };
+        if timer_owed && due.is_some_and(|d| d <= Instant::now()) {
+            timer_owed = false;
+            if !timer(&mut engine, out) {
+                return engine.exit_code();
+            }
+            continue;
+        }
+        let incoming = match due {
             Some(due) => match rx.recv_timeout(due.saturating_duration_since(Instant::now())) {
                 Ok(incoming) => incoming,
                 Err(RecvTimeoutError::Timeout) => {
-                    let sent = engine.run_timers();
-                    if (!sent.is_empty() && !write_all(out, &sent)) || engine.is_shut_down() {
-                        return end(&engine);
+                    if !timer(&mut engine, out) {
+                        return engine.exit_code();
                     }
                     continue;
                 }
@@ -139,6 +150,7 @@ fn run(rx: &Receiver<Incoming>, out: &mut impl Write) -> i32 {
             },
             None => rx.recv().unwrap_or(Incoming::End),
         };
+        timer_owed = true;
         let mut sent = match incoming {
             Incoming::Message(message) => engine.handle(message),
             Incoming::Unreadable(e) => vec![GuestToHost::Error { message: e }],
@@ -150,7 +162,7 @@ fn run(rx: &Receiver<Incoming>, out: &mut impl Write) -> i32 {
         };
         sent.push(engine.heartbeat());
         if !write_all(out, &sent) || engine.is_shut_down() {
-            return end(&engine);
+            return engine.exit_code();
         }
     }
 }
@@ -163,7 +175,7 @@ fn watch(clock: Arc<TurnClock>) {
             std::thread::sleep(WATCH_EVERY);
             if clock.overrun(Instant::now(), HARD_STOP) {
                 eprintln!("a turn ran {HARD_STOP:?} past its deadline: the extension is ended");
-                std::process::exit(OVERRUN);
+                std::process::exit(proto::EXIT_OVERRUN);
             }
         }
     });
@@ -199,6 +211,38 @@ mod tests {
         let mut out = Vec::new();
         assert_eq!(run(&rx, &mut out), 1);
         assert!(matches!(lines(&out).as_slice(), [GuestToHost::Error { .. }]));
+    }
+
+    #[test]
+    fn a_due_timer_and_waiting_lines_take_turns() {
+        let (tx, rx) = mpsc::channel();
+        let main = "let fired = false;\nexport function arm() { setTimeout(() => { fired = true; }, 0); }\nexport function slow() { const t = Date.now(); while (Date.now() - t < 200) {} }\nexport function read() { return fired; }";
+        let files = [("main.js".to_owned(), main.to_owned())].into_iter().collect();
+        tx.send(Incoming::Message(HostToGuest::Activate {
+            files,
+            entry: "main.js".into(),
+            memory_limit: 8 << 20,
+            granted_modules: vec![],
+            ops: vec![],
+        }))
+        .unwrap();
+        let invoke = |req_id, handler: &str| {
+            Incoming::Message(HostToGuest::Invoke { req_id, handler: handler.into(), args: serde_json::Value::Null, turn_budget_ms: 500 })
+        };
+        // The timer is due while `slow` runs, and two lines wait behind it.
+        for (id, handler) in [(1, "arm"), (2, "slow"), (3, "read"), (4, "read")] {
+            tx.send(invoke(id, handler)).unwrap();
+        }
+        tx.send(Incoming::Message(HostToGuest::Shutdown)).unwrap();
+        let mut out = Vec::new();
+        assert_eq!(run(&rx, &mut out), 0);
+        let read = |id| {
+            lines(&out).into_iter().find_map(|m| match m {
+                GuestToHost::InvokeResult { req_id, result, .. } if req_id == id => Some(result),
+                _ => None,
+            })
+        };
+        assert_eq!(read(3), Some(Ok(serde_json::Value::Bool(true))), "the timer went before the next line");
     }
 
     #[test]

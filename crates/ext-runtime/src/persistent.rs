@@ -16,13 +16,15 @@
 //! budget, and their host calls carry its request. If such a step runs over,
 //! the turn's request is the one that fails; the other's `async` function
 //! was stopped and can never settle, and leaves when the host cancels it
-//! ([`HostToGuest::Cancel`], on its timeout), with its timers and host
-//! calls. Jobs that will not run out (a promise chain that feeds itself)
-//! poison the engine: every pending request fails, the engine sends an
-//! [`GuestToHost::Error`] and shuts down, and the host starts the extension
-//! again. Code the interrupt cannot stop (the `Promise` executor catches
-//! it) is the process's to end: [`TurnClock`] tells its watcher how late
-//! the running turn is.
+//! ([`HostToGuest::Cancel`], on its timeout). Its timers and host calls
+//! stay, ownerless: other requests may wait on them too (a cached call, a
+//! queue of steps). Jobs that will not run out after a turn over its
+//! budget (a promise chain that feeds itself) poison the engine: every
+//! pending request fails, the engine sends an [`GuestToHost::Error`] and
+//! shuts down, and the host starts the extension again. Code the
+//! interrupt cannot stop (the `Promise` executor catches it) is the
+//! process's to end: [`TurnClock`] tells its watcher how late the running
+//! turn is.
 //!
 //! The script never waits for the host: `ctx.call(op, args)` (and the
 //! `heronite:<module>` modules) send [`GuestToHost::Call`] and return a
@@ -39,7 +41,7 @@
 //! `ctx.html`/`ctx.xml` are dropped and the collector runs.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -50,7 +52,7 @@ use rquickjs::promise::PromiseState;
 use rquickjs::{Coerced, Context, Ctx, Exception, Function, Module, Object, Persistent, Promise, Runtime, Value};
 
 use crate::loader::{self, Bridge, Modules, PackageLoader, PackageResolver};
-use crate::proto::{GuestToHost, HostToGuest};
+use crate::proto::{self, GuestToHost, HostToGuest};
 use crate::{arrays, convert, describe, html, type_error, xml, Intrinsics};
 
 /// The time the package's modules have to load.
@@ -72,8 +74,9 @@ const MAX_PENDING_CALLS: usize = 256;
 const MAX_PENDING_REQUESTS: usize = 64;
 /// The most time spent on the jobs a turn over its budget left.
 const LEFTOVER_JOBS: Duration = Duration::from_millis(10);
-/// Host calls of cancelled requests whose answers are still awaited.
-const MAX_FORGOTTEN_CALLS: usize = 1024;
+/// Times a turn runs the jobs that reading its results queued (a getter
+/// of a result that awaits): the ones still left wait for the next turn.
+const SETTLE_ROUNDS: usize = 3;
 /// Listeners `ctx.on` keeps.
 const MAX_LISTENERS: usize = 64;
 /// The export that hears every event (besides the `ctx.on` listeners).
@@ -383,10 +386,11 @@ pub struct PersistentEngine {
     exports: Vec<String>,
     turn_budget: Duration,
     shut_down: bool,
-    /// Jobs were left that would not run out: the engine shuts down.
-    poisoned: bool,
-    /// Host calls of cancelled requests: their answers are let go quietly.
-    forgotten_calls: HashSet<u64>,
+    /// A turn over its budget left jobs that would not run out: the engine
+    /// shuts down when the turn ends.
+    jobs_left: bool,
+    /// What the process ends with once poisoned (`0` while it is not).
+    exit_code: i32,
     context: Context,
     rt: Runtime,
     /// The modules' bytecode, which the runtime keeps pointing into.
@@ -467,6 +471,11 @@ impl PersistentEngine {
             let module = unsafe { Module::load(ctx.clone(), bytes) }.map_err(fail)?;
             let (module, done) = module.eval().map_err(fail)?;
             wait_loaded(&ctx, &state, done.into_value())?;
+            // What loading set off runs out here, not in the first request.
+            while !state.should_stop() && ctx.execute_pending_job() {}
+            if state.should_stop() || state.over.get() {
+                return Err(format!("its modules left work running for longer than {ACTIVATE_BUDGET:?} after they loaded"));
+            }
             let namespace = module.namespace().map_err(fail)?;
             let mut exports = Vec::new();
             for key in namespace.keys::<String>().flatten() {
@@ -486,8 +495,8 @@ impl PersistentEngine {
                 exports,
                 turn_budget: DEFAULT_TURN_BUDGET,
                 shut_down: false,
-                poisoned: false,
-                forgotten_calls: HashSet::new(),
+                jobs_left: false,
+                exit_code: 0,
                 context,
                 rt,
                 _modules: modules,
@@ -525,7 +534,14 @@ impl PersistentEngine {
     /// Shut down because a turn left jobs that would not run out (see the
     /// module docs): the process ends as failed.
     pub fn is_poisoned(&self) -> bool {
-        self.poisoned
+        self.exit_code != 0
+    }
+
+    /// What the process ends with: `0`, or once poisoned
+    /// [`proto::EXIT_POISONED_COUNTED`] when the turn's request failed over
+    /// its budget (the host counted that), else [`proto::EXIT_POISONED`].
+    pub fn exit_code(&self) -> i32 {
+        self.exit_code
     }
 
     /// The running turn's deadline, for a watcher on another thread.
@@ -597,18 +613,18 @@ impl PersistentEngine {
         self.finish(results)
     }
 
-    /// The host gave up on request `req_id`: it is forgotten, with its
-    /// timers and the host calls it waits for (their answers are let go).
+    /// The host gave up on request `req_id`: it is forgotten. Its timers
+    /// and host calls stay, ownerless (other requests may wait on them,
+    /// see the module docs): they run with [`DEFAULT_TURN_BUDGET`], at most
+    /// [`MAX_TIMERS`] and [`MAX_PENDING_CALLS`] of them.
     fn cancel(&mut self, req_id: u64) -> Vec<GuestToHost> {
         self.requests.retain(|r| r.req_id != req_id);
-        self.state.timers.borrow_mut().retain(|t| t.owner != req_id);
-        self.state.calls.borrow_mut().retain(|call_id, (_, owner)| {
-            let keep = *owner != req_id;
-            if !keep && self.forgotten_calls.len() < MAX_FORGOTTEN_CALLS {
-                self.forgotten_calls.insert(*call_id);
-            }
-            keep
-        });
+        for timer in self.state.timers.borrow_mut().iter_mut().filter(|t| t.owner == req_id) {
+            timer.owner = 0;
+        }
+        for (_, owner) in self.state.calls.borrow_mut().values_mut().filter(|(_, owner)| *owner == req_id) {
+            *owner = 0;
+        }
         self.finish(Vec::new())
     }
 
@@ -721,9 +737,6 @@ impl PersistentEngine {
 
     fn reply(&mut self, call_id: u64, result: Result<serde_json::Value, String>) -> Vec<GuestToHost> {
         let Some(((resolve, reject), owner)) = self.state.calls.borrow_mut().remove(&call_id) else {
-            if self.forgotten_calls.remove(&call_id) {
-                return Vec::new();
-            }
             return vec![GuestToHost::Error { message: format!("no host call {call_id} is waiting") }];
         };
         self.use_budget_of(owner);
@@ -758,32 +771,55 @@ impl PersistentEngine {
     }
 
     /// The end of a turn's work: runs the job queue within the budget and
-    /// collects the requests that settled. A turn that went over fails the
+    /// collects the requests that settled. Reading what they settled to
+    /// runs the script's getters, which may queue jobs: those run too, for
+    /// at most [`SETTLE_ROUNDS`] in all. A turn that went over fails the
     /// request it was begun for, not the others pending (a slow page of a
     /// widget does not take a background job down with it), and runs out
     /// the jobs it left (see [`Self::drop_leftover_jobs`]); the others that
-    /// settled are answered (jobs still left poison the engine, see
-    /// [`Self::finish`]).
+    /// settled are answered.
     fn after(&mut self, ctx: &Ctx<'_>, results: &mut Vec<(u64, Result<serde_json::Value, String>)>) {
-        let over = loop {
+        for round in 0..SETTLE_ROUNDS {
+            let (ran, over) = self.run_jobs(ctx);
+            if over {
+                let owner = self.state.current.get();
+                // Run for no request still pending: nothing to blame.
+                if let Some(i) = self.requests.iter().position(|r| r.req_id == owner) {
+                    self.requests.remove(i);
+                    self.state.over_ids.borrow_mut().push(owner);
+                    results.push((owner, Err(self.over_budget())));
+                }
+                self.jobs_left = Self::drop_leftover_jobs(ctx);
+            }
+            if round > 0 && !ran && !over {
+                // Nothing ran since the last reading.
+                break;
+            }
+            self.collect(ctx, results);
+            if over {
+                break;
+            }
+        }
+    }
+
+    /// Runs the job queue until it is empty or the turn is over its
+    /// budget; whether a job ran, and whether the turn went over.
+    fn run_jobs(&self, ctx: &Ctx<'_>) -> (bool, bool) {
+        let mut ran = false;
+        loop {
             if self.state.should_stop() {
-                break true;
+                return (ran, true);
             }
             if !ctx.execute_pending_job() {
                 // The queue is empty; the turn's own call may have run over.
-                break self.state.over.get();
+                return (ran, self.state.over.get());
             }
-        };
-        if over {
-            let owner = self.state.current.get();
-            // Run for no request still pending: nothing to blame.
-            if let Some(i) = self.requests.iter().position(|r| r.req_id == owner) {
-                self.requests.remove(i);
-                self.state.over_ids.borrow_mut().push(owner);
-                results.push((owner, Err(self.over_budget())));
-            }
-            Self::drop_leftover_jobs(ctx);
+            ran = true;
         }
+    }
+
+    /// Moves the requests that settled from the pending ones to `results`.
+    fn collect(&mut self, ctx: &Ctx<'_>, results: &mut Vec<(u64, Result<serde_json::Value, String>)>) {
         let mut i = 0;
         while i < self.requests.len() {
             match self.requests[i].outcome(ctx) {
@@ -800,24 +836,30 @@ impl PersistentEngine {
     /// raised: a short one ends, a long one is stopped at the engine's next
     /// check (for at most [`LEFTOVER_JOBS`] in all). So the next turn starts
     /// with an empty queue: no job of this turn runs on its time or is
-    /// blamed on its request (jobs that outlast it poison the engine). An
-    /// `async` function stopped here never settles, and its request only
-    /// ends when the host cancels it.
-    fn drop_leftover_jobs(ctx: &Ctx<'_>) {
+    /// blamed on its request. An `async` function stopped here never
+    /// settles, and its request only ends when the host cancels it. Returns
+    /// whether jobs are still left: then the engine is poisoned.
+    fn drop_leftover_jobs(ctx: &Ctx<'_>) -> bool {
         let until = Instant::now() + LEFTOVER_JOBS;
-        while Instant::now() < until && ctx.execute_pending_job() {}
+        while Instant::now() < until {
+            if !ctx.execute_pending_job() {
+                return false;
+            }
+        }
+        ctx.execute_pending_job()
     }
 
     /// Ends the turn: what it sends, then the answers of `results`. When
     /// nothing is pending the documents go and the collector runs. A turn
-    /// that leaves jobs (only one over its budget can) poisons the engine:
+    /// over its budget whose jobs would not run out poisons the engine:
     /// every request still pending fails, an error follows, and the engine
     /// shuts down.
     fn finish(&mut self, mut results: Vec<(u64, Result<serde_json::Value, String>)>) -> Vec<GuestToHost> {
-        let poisoned = !self.shut_down && self.rt.is_job_pending();
+        let poisoned = std::mem::take(&mut self.jobs_left) && !self.shut_down;
         if poisoned {
-            self.poisoned = true;
             self.shut_down = true;
+            let counted = !self.state.over_ids.borrow().is_empty();
+            self.exit_code = if counted { proto::EXIT_POISONED_COUNTED } else { proto::EXIT_POISONED };
             let why = "the extension left work that does not end; it is started again";
             results.extend(self.requests.drain(..).map(|r| (r.req_id, Err(why.to_owned()))));
         }

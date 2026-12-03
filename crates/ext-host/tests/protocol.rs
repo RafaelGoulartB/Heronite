@@ -183,7 +183,7 @@ fn a_promise_chain_that_feeds_itself_ends_the_process() {
     }
     answered.sort_unstable();
     assert_eq!(answered, [(1, false), (2, true)], "the turn's request ran over; the other fails with the engine");
-    assert_eq!(host.exit_code(), Some(3));
+    assert_eq!(host.exit_code(), Some(proto::EXIT_POISONED_COUNTED));
 }
 
 #[test]
@@ -197,7 +197,7 @@ fn a_turn_the_interrupt_cannot_stop_ends_the_process() {
     assert!(matches!(host.next(), GuestToHost::InvokeResult { req_id: 1, result: Ok(_), .. }));
     assert!(matches!(host.next(), GuestToHost::Heartbeat { .. }));
     let started = Instant::now();
-    assert_eq!(host.exit_code(), Some(4));
+    assert_eq!(host.exit_code(), Some(proto::EXIT_OVERRUN));
     // The timer's turn has 1 s, then 2 s more.
     assert!(started.elapsed() >= Duration::from_secs(2), "{:?}", started.elapsed());
 }
