@@ -350,8 +350,9 @@ struct Watchdog {
     front_since: Instant,
 }
 
-/// A host call to answer: its id, operation, arguments and request.
-type Job = (u64, String, Value, u64);
+/// A host call to answer: its id, operation, arguments, request, and the
+/// turn budget its answer runs with.
+type Job = (u64, String, Value, u64, Duration);
 
 struct HostProcess {
     ext_id: String,
@@ -360,8 +361,9 @@ struct HostProcess {
     child: Mutex<Child>,
     stdin: Mutex<Option<ChildStdin>>,
     pending: Mutex<HashMap<u64, mpsc::Sender<Result<Value, Failure>>>>,
-    /// The invocation of each request in flight, by request id.
-    invocations: Mutex<HashMap<u64, u64>>,
+    /// The invocation and turn budget of each request in flight, by
+    /// request id.
+    invocations: Mutex<HashMap<u64, (u64, Duration)>>,
     ready: Mutex<Option<mpsc::Sender<Result<(Vec<String>, usize), String>>>>,
     next_req: AtomicU64,
     watchdog: Mutex<Watchdog>,
@@ -909,9 +911,12 @@ fn read_output(p: &Arc<HostProcess>, out: ChildStdout, calls: &mpsc::Sender<Job>
             GuestToHost::Call { call_id, op, args, req_id } => {
                 p.inflight_calls.fetch_add(1, Ordering::SeqCst);
                 note(&|s| *s.calls_by_op.entry(op.clone()).or_default() += 1);
-                // The request it belongs to, if it is still running.
-                let invocation = p.invocations.lock().get(&req_id).copied().unwrap_or(0);
-                if calls.send((call_id, op, args, invocation)).is_err() {
+                // The request it belongs to, if it is still running: its
+                // answer runs with that request's budget, as the guest's
+                // turn does (else the last one's).
+                let request = p.invocations.lock().get(&req_id).copied();
+                let (invocation, budget) = request.unwrap_or_else(|| (0, *p.last_budget.lock()));
+                if calls.send((call_id, op, args, invocation, budget)).is_err() {
                     p.inflight_calls.fetch_sub(1, Ordering::SeqCst);
                 }
             }
@@ -946,14 +951,13 @@ fn read_output(p: &Arc<HostProcess>, out: ChildStdout, calls: &mpsc::Sender<Job>
 fn answer_calls(p: &Arc<HostProcess>, rx: &Mutex<mpsc::Receiver<Job>>, broker: &dyn HostBroker) {
     loop {
         let job = rx.lock().recv();
-        let Ok((call_id, op, args, invocation)) = job else { return };
+        let Ok((call_id, op, args, invocation, budget)) = job else { return };
         let result = if p.spec.allows(&op) {
             std::panic::catch_unwind(AssertUnwindSafe(|| broker.handle_call_in(&p.ext_id, &op, args, invocation)))
                 .unwrap_or_else(|_| Err(format!("{op}: the host failed")))
         } else {
             Err(format!("{op}: not granted by the extension's manifest"))
         };
-        let budget = *p.last_budget.lock();
         let _ = p.send(&HostToGuest::CallReply { call_id, result }, budget);
         p.inflight_calls.fetch_sub(1, Ordering::SeqCst);
     }
@@ -1114,7 +1118,7 @@ impl ExtensionSupervisor {
         let (tx, rx) = mpsc::channel();
         let req_id = proc.next_req.fetch_add(1, Ordering::SeqCst) + 1;
         proc.pending.lock().insert(req_id, tx);
-        proc.invocations.lock().insert(req_id, invocation);
+        proc.invocations.lock().insert(req_id, (invocation, opts.turn_budget));
         // However this ends, the invocation's host calls stop being its own.
         let _ended = InvocationEnd { proc: proc.clone(), req_id, broker: self.inner.broker.clone(), invocation };
         if proc.has_ended() {
@@ -1137,6 +1141,11 @@ impl ExtensionSupervisor {
         let outcome = rx.recv_timeout(opts.timeout);
         if outcome.is_err() {
             proc.pending.lock().remove(&req_id);
+        }
+        if matches!(outcome, Err(mpsc::RecvTimeoutError::Timeout)) {
+            // The guest forgets it too: a request whose work was stopped
+            // mid-way never settles, and would stay there.
+            let _ = proc.send(&HostToGuest::Cancel { req_id }, opts.turn_budget);
         }
         // What to count, and the answer.
         type Counted = (String, FailureKind, Option<Limit>);

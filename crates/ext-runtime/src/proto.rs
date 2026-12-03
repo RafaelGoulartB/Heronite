@@ -52,6 +52,12 @@ pub enum HostToGuest {
         call_id: u64,
         result: Result<serde_json::Value, String>,
     },
+    /// The host gave up on request `req_id` (it timed it out): the guest
+    /// forgets it and sends no answer for it. A request whose work was
+    /// stopped mid-way can never settle; this is how it leaves the guest.
+    Cancel {
+        req_id: u64,
+    },
     Shutdown,
 }
 
@@ -136,6 +142,7 @@ mod tests {
         assert_eq!(serde_json::to_value(&reply).unwrap(), json!({ "type": "callReply", "callId": 3, "result": { "Err": "denied" } }));
         assert_eq!(decode::<HostToGuest>(&format!("{}\n", encode(&reply))).unwrap(), reply);
         assert_eq!(encode(&HostToGuest::Shutdown), r#"{"type":"shutdown"}"#);
+        assert_eq!(encode(&HostToGuest::Cancel { req_id: 4 }), r#"{"type":"cancel","reqId":4}"#);
 
         let result = GuestToHost::InvokeResult { req_id: 7, result: Ok(json!([1, 2])), heap_bytes: 1024, over_budget: false };
         assert_eq!(

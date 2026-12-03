@@ -397,3 +397,126 @@ fn a_turn_over_budget_is_flagged_for_the_host() {
     );
     assert_eq!(flag(&engine.handle(invoke(2, "oops", json!(null))), 2), Some(false), "what a script says is not the engine's word");
 }
+
+/// `sleep(ms)` for the scripts below: a promise a timer settles.
+const SLEEP: &str = "const sleep = (ms) => new Promise((r) => setTimeout(r, ms));\n";
+
+/// Waits until every timer set so far is due.
+fn wait_for_timers(engine: &PersistentEngine) {
+    let last = engine.state.timers.borrow().iter().map(|t| t.due).max().unwrap();
+    std::thread::sleep(last.saturating_duration_since(Instant::now()) + Duration::from_millis(10));
+}
+
+/// Runs timers while one is due, as the process's loop does.
+fn run_due_timers(engine: &mut PersistentEngine) -> Vec<GuestToHost> {
+    let mut out = Vec::new();
+    while engine.next_timer().is_some_and(|t| t <= Instant::now()) {
+        out.extend(engine.run_timers());
+    }
+    out
+}
+
+/// Whether the answer of `req_id` among `out` says it ran over its budget.
+fn over_budget_of(out: &[GuestToHost], id: u64) -> Option<bool> {
+    out.iter().find_map(|m| match m {
+        GuestToHost::InvokeResult { req_id, over_budget, .. } if *req_id == id => Some(*over_budget),
+        _ => None,
+    })
+}
+
+#[test]
+fn a_timer_that_runs_over_fails_its_own_request_only() {
+    let mut engine = engine(
+        &[(
+            "main.js",
+            &format!("{SLEEP}export async function culprit() {{ await sleep(100); for (;;) {{}} }}\nexport async function innocent() {{ await sleep(100); return 'ok'; }}"),
+        )],
+        &[],
+    );
+    // The culprit's timer is due first, the innocent's right after.
+    engine.handle(HostToGuest::Invoke { req_id: 1, handler: "culprit".into(), args: json!(null), turn_budget_ms: 50 });
+    engine.handle(HostToGuest::Invoke { req_id: 2, handler: "innocent".into(), args: json!(null), turn_budget_ms: 500 });
+    wait_for_timers(&engine);
+    let out = run_due_timers(&mut engine);
+    assert!(matches!(result_of(&out, 1), Some(Err(m)) if m.contains("turn budget (50 ms)")), "{out:?}");
+    assert_eq!(over_budget_of(&out, 1), Some(true));
+    assert_eq!(result_of(&out, 2), Some(Ok(json!("ok"))), "{out:?}");
+    assert!(engine.requests.is_empty(), "nothing is left pending");
+}
+
+#[test]
+fn each_timer_runs_with_its_requests_budget() {
+    // 120 ms of work after the timer: within the job's 2 s, past the 50 ms
+    // of the request whose timer is due first.
+    let mut engine = engine(
+        &[(
+            "main.js",
+            &format!("{SLEEP}export async function quick() {{ await sleep(100); return 'quick'; }}\nexport async function job() {{ await sleep(100); const t = Date.now(); while (Date.now() - t < 120) {{}} return 'done'; }}"),
+        )],
+        &[],
+    );
+    engine.handle(HostToGuest::Invoke { req_id: 1, handler: "quick".into(), args: json!(null), turn_budget_ms: 50 });
+    engine.handle(HostToGuest::Invoke { req_id: 2, handler: "job".into(), args: json!(null), turn_budget_ms: 2000 });
+    wait_for_timers(&engine);
+    let out = run_due_timers(&mut engine);
+    assert_eq!(result_of(&out, 1), Some(Ok(json!("quick"))), "{out:?}");
+    assert_eq!(result_of(&out, 2), Some(Ok(json!("done"))), "{out:?}");
+}
+
+#[test]
+fn a_due_timer_waits_for_the_next_run_when_one_before_it_ran_over() {
+    let mut engine = engine(
+        &[(
+            "main.js",
+            "let fired = false;\nexport function arm() { setTimeout(() => { for (;;) {} }, 0); setTimeout(() => { fired = true; }, 0); }\nexport function read() { return fired; }",
+        )],
+        &[],
+    );
+    engine.handle(HostToGuest::Invoke { req_id: 1, handler: "arm".into(), args: json!(null), turn_budget_ms: 50 });
+    wait_for_timers(&engine);
+    engine.run_timers();
+    assert!(engine.next_timer().is_some_and(|t| t <= Instant::now()), "the second timer is still due");
+    engine.run_timers();
+    assert!(engine.next_timer().is_none());
+    assert_eq!(result_of(&engine.handle(invoke(2, "read", json!(null))), 2), Some(Ok(json!(true))));
+}
+
+#[test]
+fn host_calls_after_timers_name_their_own_requests() {
+    let mut engine = engine(
+        &[(
+            "main.js",
+            &format!("{SLEEP}export async function one(_, ctx) {{ await sleep(100); await ctx.call('a.one'); }}\nexport async function two(_, ctx) {{ await sleep(100); await ctx.call('b.two'); }}"),
+        )],
+        &[],
+    );
+    engine.handle(invoke(1, "one", json!(null)));
+    engine.handle(invoke(2, "two", json!(null)));
+    wait_for_timers(&engine);
+    let out = run_due_timers(&mut engine);
+    assert_eq!(call_req(&out), [(1, "a.one".to_owned()), (2, "b.two".to_owned())]);
+}
+
+#[test]
+fn a_request_stopped_in_another_turn_ends_when_the_host_cancels_it() {
+    // Both wait on one promise; the turn that opens it runs the first one's
+    // loop, the second one's short step, and goes over.
+    let mut engine = engine(
+        &[(
+            "main.js",
+            "let open;\nconst gate = new Promise((r) => { open = r; });\nexport async function spin() { await gate; for (;;) {} }\nexport async function wait() { await gate; return 'ok'; }\nexport function opens() { open(); }",
+        )],
+        &[],
+    );
+    engine.handle(invoke(1, "spin", json!(null)));
+    engine.handle(invoke(2, "wait", json!(null)));
+    let out = engine.handle(HostToGuest::Invoke { req_id: 3, handler: "opens".into(), args: json!(null), turn_budget_ms: 50 });
+    assert!(matches!(result_of(&out, 3), Some(Err(m)) if m.contains("turn budget (50 ms)")), "the turn's request: {out:?}");
+    assert_eq!(result_of(&out, 2), Some(Ok(json!("ok"))), "the step left in the queue still ran: {out:?}");
+    // The loop was stopped: request 1 can no longer settle.
+    assert_eq!(result_of(&out, 1), None);
+    assert_eq!(engine.requests.iter().map(|r| r.req_id).collect::<Vec<_>>(), [1]);
+    assert!(engine.handle(HostToGuest::Cancel { req_id: 1 }).is_empty());
+    assert!(engine.requests.is_empty());
+    assert!(engine.handle(HostToGuest::Cancel { req_id: 9 }).is_empty(), "a request it does not know");
+}

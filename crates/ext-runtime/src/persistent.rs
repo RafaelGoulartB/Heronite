@@ -2,10 +2,13 @@
 //! extension, on the process's one thread. The package's modules are
 //! loaded from memory ([`crate::loader`]); the host then sends messages
 //! ([`HostToGuest`]) and each is a turn: a handler invoked, an event
-//! delivered, a host call answered, or due timers run. A turn ends when
-//! the job queue is empty, and never later than its budget: the interrupt
-//! handler stops the script's code there, and every request still pending
-//! then fails (the engine itself goes on).
+//! delivered, a host call answered, or a due timer run. Each turn runs for
+//! one request (see [`State::current`]), with that request's budget. A turn
+//! ends when the job queue is empty, and never later than its budget: the
+//! interrupt handler stops the script's code there, the request the turn
+//! ran for fails, and the jobs the turn left are dropped, so the next turn
+//! starts with an empty queue (the engine itself goes on). A request the
+//! host gave up on ([`HostToGuest::Cancel`]) is forgotten.
 //!
 //! The script never waits for the host: `ctx.call(op, args)` (and the
 //! `heronite:<module>` modules) send [`GuestToHost::Call`] and return a
@@ -15,7 +18,8 @@
 //!
 //! `setTimeout` waits at least [`MIN_TIMER_DELAY`], at most [`MAX_TIMERS`]
 //! at once; the process's loop asks [`PersistentEngine::next_timer`] when
-//! to call [`PersistentEngine::run_timers`].
+//! to call [`PersistentEngine::run_timers`]. Each due timer is a turn of
+//! its own, for the request that set it.
 //!
 //! When no request or host call is pending, the documents of
 //! `ctx.html`/`ctx.xml` are dropped and the collector runs.
@@ -50,6 +54,11 @@ const MAX_TURN_BUDGET: Duration = Duration::from_secs(60);
 const MAX_PENDING_CALLS: usize = 256;
 /// Requests pending at once.
 const MAX_PENDING_REQUESTS: usize = 64;
+/// How long one [`PersistentEngine::run_timers`] goes on starting turns;
+/// the timers still due then wait for the next call.
+const TIMER_RUN: Duration = Duration::from_secs(1);
+/// The most time spent on the jobs a turn over its budget left.
+const LEFTOVER_JOBS: Duration = Duration::from_millis(10);
 /// Listeners `ctx.on` keeps.
 const MAX_LISTENERS: usize = 64;
 /// The export that hears every event (besides the `ctx.on` listeners).
@@ -463,6 +472,10 @@ impl PersistentEngine {
             HostToGuest::Invoke { req_id, handler, args, turn_budget_ms } => self.invoke(req_id, &handler, &args, turn_budget_ms),
             HostToGuest::Event { req_id, name, payload, turn_budget_ms } => self.event(req_id, &name, &payload, turn_budget_ms),
             HostToGuest::CallReply { call_id, result } => self.reply(call_id, result),
+            HostToGuest::Cancel { req_id } => {
+                self.requests.retain(|r| r.req_id != req_id);
+                self.finish(Vec::new())
+            }
             HostToGuest::Shutdown => {
                 self.shut_down = true;
                 let results = self.requests.drain(..).map(|r| (r.req_id, Err("the extension is shutting down".to_owned()))).collect();
@@ -472,41 +485,49 @@ impl PersistentEngine {
         }
     }
 
-    /// Runs the timers that are due; returns what to send the host.
+    /// Runs the timers that are due, each as a turn of its own with the
+    /// budget of the request that set it; returns what to send the host.
+    /// A run starts no new turn once it has lasted [`TIMER_RUN`] or a turn
+    /// of it went over its budget: the timers left are still due, and run
+    /// on the next call, after any message the host sent meanwhile.
     pub fn run_timers(&mut self) -> Vec<GuestToHost> {
-        let now = Instant::now();
-        let mut due: Vec<Timer> = {
-            let mut timers = self.state.timers.borrow_mut();
-            let (due, waiting) = std::mem::take(&mut *timers).into_iter().partition(|t| t.due <= now);
-            *timers = waiting;
-            due
-        };
-        if due.is_empty() || self.shut_down {
-            return Vec::new();
+        let started = Instant::now();
+        let mut out = Vec::new();
+        while !self.shut_down {
+            let Some(timer) = self.take_due(started) else { break };
+            let (sent, over) = self.run_timer(timer);
+            out.extend(sent);
+            if over || started.elapsed() >= TIMER_RUN {
+                break;
+            }
         }
-        due.sort_by_key(|t| (t.due, t.id));
-        // The turn has the budget of the first due timer's request.
-        let first = due.first().map_or(0, |t| t.owner);
-        self.use_budget_of(first);
+        out
+    }
+
+    /// The first timer due by `now` (the earliest set first), taken out.
+    fn take_due(&self, now: Instant) -> Option<Timer> {
+        let mut timers = self.state.timers.borrow_mut();
+        let i = timers.iter().enumerate().filter(|(_, t)| t.due <= now).min_by_key(|(_, t)| (t.due, t.id)).map(|(i, _)| i)?;
+        Some(timers.remove(i))
+    }
+
+    /// The turn of one timer, for its request; what it sends, and whether
+    /// it went over its budget.
+    fn run_timer(&mut self, timer: Timer) -> (Vec<GuestToHost>, bool) {
+        self.use_budget_of(timer.owner);
         self.state.begin_turn(self.turn_budget);
+        self.state.current.set(timer.owner);
         let context = self.context.clone();
         let mut results = Vec::new();
-        context.with(|ctx| {
-            for timer in due {
-                // A timer due in a turn already over its budget is dropped.
-                if self.state.should_stop() {
-                    break;
-                }
-                if let Ok(callback) = timer.callback.restore(&ctx) {
-                    self.state.current.set(timer.owner);
-                    if let Err(e) = callback.call::<_, ()>(()) {
-                        log::debug!("extension timer threw: {}", describe(&ctx, e));
-                    }
+        let over = context.with(|ctx| {
+            if let Ok(callback) = timer.callback.restore(&ctx) {
+                if let Err(e) = callback.call::<_, ()>(()) {
+                    log::debug!("extension timer threw: {}", describe(&ctx, e));
                 }
             }
-            self.after(&ctx, &mut results);
+            self.after(&ctx, &mut results)
         });
-        self.finish(results)
+        (self.finish(results), over)
     }
 
     /// Makes the budget of request `owner` the running one (a request no
@@ -654,22 +675,30 @@ impl PersistentEngine {
     }
 
     /// The end of a turn's work: runs the job queue within the budget and
-    /// collects the requests that settled. A turn that went over fails the
-    /// request it was running for, not the others pending (a slow page of a
-    /// widget does not take a background job down with it).
-    fn after(&mut self, ctx: &Ctx<'_>, results: &mut Vec<(u64, Result<serde_json::Value, String>)>) {
-        while !self.state.should_stop() && ctx.execute_pending_job() {}
-        if self.state.should_stop() {
-            let why = self.over_budget();
+    /// collects the requests that settled; returns whether the turn went
+    /// over its budget. A turn that went over fails the request it ran
+    /// for, not the others pending (a slow page of a widget does not take a
+    /// background job down with it), and drops the jobs it left (see
+    /// [`Self::drop_leftover_jobs`]); the others that settled are answered.
+    fn after(&mut self, ctx: &Ctx<'_>, results: &mut Vec<(u64, Result<serde_json::Value, String>)>) -> bool {
+        let over = loop {
+            if self.state.should_stop() {
+                break true;
+            }
+            if !ctx.execute_pending_job() {
+                // The queue is empty; the turn's own call may have run over.
+                break self.state.over.get();
+            }
+        };
+        if over {
             let owner = self.state.current.get();
-            let failed: Vec<u64> = match self.requests.iter().position(|r| r.req_id == owner) {
-                Some(i) => vec![self.requests.remove(i).req_id],
-                // Run for no request still pending: nothing to blame.
-                None => Vec::new(),
-            };
-            self.state.over_ids.borrow_mut().extend(&failed);
-            results.extend(failed.into_iter().map(|id| (id, Err(why.clone()))));
-            return;
+            // Run for no request still pending: nothing to blame.
+            if let Some(i) = self.requests.iter().position(|r| r.req_id == owner) {
+                self.requests.remove(i);
+                self.state.over_ids.borrow_mut().push(owner);
+                results.push((owner, Err(self.over_budget())));
+            }
+            Self::drop_leftover_jobs(ctx);
         }
         let mut i = 0;
         while i < self.requests.len() {
@@ -681,6 +710,18 @@ impl PersistentEngine {
                 None => i += 1,
             }
         }
+        over
+    }
+
+    /// Runs the jobs a turn over its budget left, its interrupt still
+    /// raised: a short one ends, a long one is stopped at the engine's next
+    /// check (for at most [`LEFTOVER_JOBS`] in all). So the next turn starts
+    /// with an empty queue: no job of this turn runs on its time or is
+    /// blamed on its request. An `async` function stopped here never
+    /// settles, and its request only ends when the host cancels it.
+    fn drop_leftover_jobs(ctx: &Ctx<'_>) {
+        let until = Instant::now() + LEFTOVER_JOBS;
+        while Instant::now() < until && ctx.execute_pending_job() {}
     }
 
     /// Ends the turn: what it sends, then the answers of `results`. When
