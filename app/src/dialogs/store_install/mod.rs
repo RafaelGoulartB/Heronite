@@ -146,6 +146,8 @@ impl StoreInstallDialog {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        // butler cannot import a copy already on disk.
+        let mode = if store == Store::Itch { StoreInstallMode::Install } else { mode };
         let app_name = game.get("app_name").and_then(Value::as_str).unwrap_or_default().to_string();
         let title = game.get("title").and_then(Value::as_str).unwrap_or(&app_name).to_string();
         // Windows has no `HOME` of its own: the user's folder.

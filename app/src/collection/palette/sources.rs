@@ -970,6 +970,7 @@ mod tests {
                 "Epic Games",
                 "GOG",
                 "Amazon Games",
+                "itch.io",
                 "Steam",
                 "Battle.net",
                 "EA app",

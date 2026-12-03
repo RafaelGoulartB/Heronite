@@ -299,7 +299,7 @@ impl CollectionGame {
     /// The store records the game's own install at a folder that is no
     /// longer there (deleted, moved or renamed outside the app). One `stat`.
     pub fn install_folder_missing(&self) -> bool {
-        matches!(self.runner.as_str(), "legendary" | "gog" | "nile")
+        matches!(self.runner.as_str(), "legendary" | "gog" | "nile" | "itch")
             && self.store_installed()
             && self.game.install.install_path.as_deref().map(str::trim).is_some_and(|p| !p.is_empty() && !std::path::Path::new(p).exists())
     }

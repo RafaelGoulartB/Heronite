@@ -26,6 +26,8 @@ impl CollectionView {
         // Moving or verifying the files of a running game would pull them from under it.
         let playing = self.playing.contains_key(&game.app_name);
         let flags = svc.read(cx).game_flags(&game.app_name);
+        // butler cannot import, verify, move or relocate an itch.io game.
+        let itch = game.runner == "itch";
         let mut rows = Vec::new();
         if queued {
             rows.push(Row::action("epic:downloads", tr!("Show in Downloads")).icon(Icon::Downloading));
@@ -33,7 +35,7 @@ impl CollectionView {
         // EA app / Ubisoft Connect keep their games: legendary cannot import,
         // update, verify or move them (Heroic hides these too).
         if !game.store_installed() {
-            if !flags.third_party {
+            if !flags.third_party && !itch {
                 rows.push(Row::action("epic:import", tr!("Import an existing install")).icon(Icon::FolderOpen));
             }
             return rows;
@@ -43,20 +45,24 @@ impl CollectionView {
         }
         match crate::services::launch_blocker::game_presence(cx, game) {
             heronite_data::install_health::InstallPresence::StorageUnavailable { .. } => {
-                rows.push(
-                    Row::action("epic:relocate", tr!("Change install location\u{2026}"))
-                        .icon(Icon::FolderOpen)
-                        .desc(tr!("Drive unavailable")),
-                );
+                if !itch {
+                    rows.push(
+                        Row::action("epic:relocate", tr!("Change install location\u{2026}"))
+                            .icon(Icon::FolderOpen)
+                            .desc(tr!("Drive unavailable")),
+                    );
+                }
                 rows.push(Row::action("epic:forget", tr!("Remove from installed games\u{2026}")).icon(Icon::DeleteOutline).danger());
                 return rows;
             }
             heronite_data::install_health::InstallPresence::Missing(heronite_data::install_health::MissingReason::FolderGone) => {
-                rows.push(
-                    Row::action("epic:relocate", tr!("Change install location\u{2026}"))
-                        .icon(Icon::FolderOpen)
-                        .desc(tr!("The game's folder is missing")),
-                );
+                if !itch {
+                    rows.push(
+                        Row::action("epic:relocate", tr!("Change install location\u{2026}"))
+                            .icon(Icon::FolderOpen)
+                            .desc(tr!("The game's folder is missing")),
+                    );
+                }
                 rows.push(Row::action("epic:forget", tr!("Remove from installed games\u{2026}")).icon(Icon::DeleteOutline).danger());
                 return rows;
             }
@@ -78,7 +84,7 @@ impl CollectionView {
             if update {
                 rows.push(Row::action("epic:update", tr!("Update")).icon(Icon::Update));
             }
-            if !playing {
+            if !playing && !itch {
                 rows.push(Row::action("epic:verify", tr!("Verify and repair")).icon(Icon::Build));
                 rows.push(Row::action("epic:move", tr!("Move install")).icon(Icon::Folder));
                 rows.push(Row::action("epic:relocate", tr!("Change install location\u{2026}")).icon(Icon::FolderOpen));

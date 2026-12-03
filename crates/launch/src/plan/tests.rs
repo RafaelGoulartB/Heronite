@@ -928,6 +928,7 @@ fn itch_games_start_the_program_butler_found() {
     let LaunchPlan::Native(p) = plan else { panic!("{plan:?}") };
     assert_eq!(p.command.program, "/games/itch/child/bin/child");
     assert_eq!(p.command.cwd.as_deref(), Some("/games/itch/child/bin"));
+    assert_eq!((p.command.env["HEROIC_APP_RUNNER"].as_str(), p.command.env["STORE"].as_str()), ("itch", "itchio"));
 
     let mut windows = store_game("itch", "5305075", "/games/itch/child", "Windows");
     windows.install.executable = Some("/games/itch/child/Child.exe".into());

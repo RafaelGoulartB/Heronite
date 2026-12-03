@@ -106,6 +106,7 @@ impl StoreLibraries {
             "legendary" => (paths.legendary_library(), "library"),
             "gog" => (paths.gog_library(), "games"),
             "nile" => (paths.nile_library(), "library"),
+            "itch" => (paths.itch_library(), "library"),
             _ => (paths.sideload_library(), "games"),
         };
         let games = self.games(&file, key);

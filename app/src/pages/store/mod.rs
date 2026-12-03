@@ -135,9 +135,13 @@ pub(crate) fn not_installed_count(n: usize) -> String {
 impl<K: StoreKind> StorePage<K> {
     pub fn new(ctx: PageCtx, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let svc = services::downloads(cx);
-        cx.observe(&svc, |this, svc, cx| {
+        cx.observe_in(&svc, window, |this, svc, window, cx| {
             if svc.read(cx).store(K::STORE).account.logged_in {
                 this.login_url = None;
+                // The itch.io API key is not left in the field.
+                if !this.code.read(cx).value().is_empty() {
+                    this.code.update(cx, |s, cx| s.set_value("", window, cx));
+                }
             }
             cx.notify();
         })

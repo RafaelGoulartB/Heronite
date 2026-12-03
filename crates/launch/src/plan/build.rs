@@ -243,8 +243,9 @@ fn executable_plan(
     extra.extend(opts.extra_args.iter().cloned());
 
     match (run_mode(platform.into()), platform) {
-        (RunMode::Native, Platform::Windows) => windows_plan(probe, game, settings, &executable, extra, "sideload"),
-        (RunMode::Native, Platform::Linux) => native_plan(ctx, probe, game, settings, &executable, extra, "sideload"),
+        // An itch.io game's own runner (`build_itch`).
+        (RunMode::Native, Platform::Windows) => windows_plan(probe, game, settings, &executable, extra, &game.runner),
+        (RunMode::Native, Platform::Linux) => native_plan(ctx, probe, game, settings, &executable, extra, &game.runner),
         (RunMode::Wine, _) => crate::wine::build_wine_plan(ctx, probe, game, settings, &executable, &extra),
         (RunMode::Unavailable, _) => LaunchPlan::Unavailable(unavailable_reason(platform.into())),
     }

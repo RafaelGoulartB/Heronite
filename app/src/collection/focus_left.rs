@@ -214,6 +214,13 @@ impl CollectionView {
                 };
                 (Icon::FaHardDrive, theme::accent().into(), tr!("Drive unavailable"), body, theme::accent_alpha(0.32).into())
             }
+            InstallPresence::Missing(MissingReason::FolderGone) if is_store && game.runner == "itch" => (
+                Icon::Warning,
+                theme::readable(theme::warning()),
+                tr!("Folder not found"),
+                tr!("Remove it from installed games, then install it again.").to_string(),
+                Rgba { a: 0.36, ..theme::warning() }.into(),
+            ),
             InstallPresence::Missing(MissingReason::FolderGone) if is_store => (
                 Icon::Warning,
                 theme::readable(theme::warning()),
@@ -275,15 +282,20 @@ impl CollectionView {
             InstallPresence::Missing(MissingReason::FolderGone) if is_store => {
                 let k1 = target_key.clone();
                 let k2 = target_key.clone();
-                actions = actions
-                    .child(pill("health-locate", tr!("Locate\u{2026}"), true).on_click(cx.listener(move |this, _, _, cx| {
-                        this.epic.pending = Some(super::epic::Request::FolderMissing(k1.clone()));
-                        cx.notify();
-                    })))
-                    .child(pill("health-forget", tr!("Remove"), false).on_click(cx.listener(move |this, _, _, cx| {
+                // butler keeps its installs where it put them: no locating an itch.io game.
+                if game.runner != "itch" {
+                    actions =
+                        actions.child(pill("health-locate", tr!("Locate\u{2026}"), true).on_click(cx.listener(move |this, _, _, cx| {
+                            this.epic.pending = Some(super::epic::Request::FolderMissing(k1.clone()));
+                            cx.notify();
+                        })));
+                }
+                actions = actions.child(pill("health-forget", tr!("Remove"), game.runner == "itch").on_click(cx.listener(
+                    move |this, _, _, cx| {
                         this.epic.pending = Some(super::epic::Request::Forget(k2.clone()));
                         cx.notify();
-                    })));
+                    },
+                )));
             }
             InstallPresence::Missing(MissingReason::Incomplete) if is_store => {
                 if !third_party {

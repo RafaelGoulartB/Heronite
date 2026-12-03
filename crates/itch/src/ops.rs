@@ -75,25 +75,29 @@ impl ItchJob {
             Some(("Install.Cancel", json!({ "id": id }))),
         );
         if done.is_err() && !staging.is_empty() {
-            // A new attempt downloads into a folder of its own.
+            // A new attempt downloads into a folder of its own; butler's
+            // `downloads` folder goes too once empty.
             let _ = std::fs::remove_dir_all(&staging);
+            if let Some(parent) = Path::new(&staging).parent().filter(|p| p.ends_with("downloads")) {
+                let _ = std::fs::remove_dir(parent);
+            }
         }
         done.map(|_| ())
     }
 }
 
-/// Queues the best download of `game_id` for this system into `folder`.
+/// Queues the download of `game_id` butler plans for this system (the one
+/// the install dialog showed, [`install_info`]) into `folder`.
 fn queue_install(daemon: &mut Daemon, game_id: i64, profile_id: i64, folder: &Path) -> Result<Value> {
     std::fs::create_dir_all(folder).with_context(|| format!("creating {}", folder.display()))?;
     let location = install_location(daemon, folder)?;
-    let game = daemon.call("Fetch.Game", json!({ "gameId": game_id }))?.get("game").cloned().context("itch.io has no such game")?;
-    let uploads = daemon.call("Install.GetUploads", json!({ "gameId": game_id, "profileId": profile_id }))?;
-    let Some(upload) = uploads.get("uploads").and_then(Value::as_array).and_then(|u| u.first()).cloned() else {
-        bail!(tr!("This game has no download for this system"));
-    };
+    let plan = daemon.call("Install.Plan", json!({ "gameId": game_id, "profileId": profile_id }))?;
+    plan_info(&plan)?;
+    let game = plan.get("game").filter(|g| !g.is_null()).cloned().context("itch.io has no such game")?;
+    let build = plan.pointer("/info/build").cloned().unwrap_or(Value::Null);
     daemon.call(
         "Install.Queue",
-        json!({ "game": game, "upload": upload, "installLocationId": location, "reason": "install", "profileId": profile_id }),
+        json!({ "game": game, "upload": plan["info"]["upload"], "build": build, "installLocationId": location, "reason": "install", "profileId": profile_id }),
     )
 }
 
@@ -253,6 +257,15 @@ pub fn check_updates(paths: &DataPaths, butler: &Butler) -> Result<Vec<String>> 
     Ok(games)
 }
 
+/// No update is known any more (signed out).
+pub(crate) fn forget_updates(paths: &DataPaths) {
+    if updates_file(paths).exists() {
+        if let Err(err) = json_store::write(&updates_file(paths), &json!([])) {
+            log::warn!("itch: clearing the updates: {err:#}");
+        }
+    }
+}
+
 fn forget_update(paths: &DataPaths, app_name: &str) {
     let mut games = cached_updates(paths);
     if games.iter().any(|g| g == app_name) {
@@ -264,7 +277,7 @@ fn forget_update(paths: &DataPaths, app_name: &str) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -285,6 +298,10 @@ mod tests {
         assert_eq!((info.disk_size, info.windows), (10, cfg!(windows)));
         assert!(plan_info(&json!({"info": null})).is_err());
         assert!(plan_info(&json!({"info": {"errorMessage": "No compatible uploads"}})).unwrap_err().to_string().contains("No compatible"));
+    }
+
+    pub(crate) fn write_updates(paths: &DataPaths, games: &[&str]) {
+        json_store::write(&updates_file(paths), &json!(games)).unwrap();
     }
 
     #[test]

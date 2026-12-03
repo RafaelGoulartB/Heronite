@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 
 use crate::butler::{Butler, Daemon};
 use crate::db::{self, Account};
+use crate::library;
 
 /// Where the user makes an API key.
 pub const KEYS_URL: &str = "https://itch.io/user/settings/api-keys";
@@ -51,16 +52,18 @@ fn profiles(daemon: &mut Daemon) -> Result<Vec<i64>> {
     Ok(list.get("profiles").and_then(Value::as_array).into_iter().flatten().filter_map(|p| p.get("id").and_then(Value::as_i64)).collect())
 }
 
-/// Signs out: butler forgets the key. The installed games stay.
+/// Signs out: butler forgets the key, and the library keeps only the
+/// installed games (their files stay), with no updates.
 pub fn logout(paths: &DataPaths) -> Result<()> {
-    let Some(butler) = Butler::locate(paths) else { return Ok(()) };
-    if db::account(paths).is_none() {
-        return Ok(());
+    if db::account(paths).is_some() {
+        let butler = Butler::locate_or_install(paths)?;
+        let mut daemon = butler.start(paths)?;
+        for id in profiles(&mut daemon)? {
+            daemon.call("Profile.Forget", json!({ "profileId": id }))?;
+        }
     }
-    let mut daemon = butler.start(paths)?;
-    for id in profiles(&mut daemon)? {
-        daemon.call("Profile.Forget", json!({ "profileId": id }))?;
-    }
+    crate::ops::forget_updates(paths);
+    library::write_library(paths)?;
     Ok(())
 }
 

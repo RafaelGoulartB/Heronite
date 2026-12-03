@@ -1,6 +1,7 @@
 {
   "1. Make an API key": "1. 创建 API 密钥",
   "2. Paste the API key": "2. 粘贴 API 密钥",
+  "API key": "API 密钥",
   "butler did not start": "butler 未能启动",
   "butler stopped": "butler 已停止",
   "Could not download butler, the tool that installs itch.io games": "无法下载 butler（安装 itch.io 游戏的工具）",
@@ -20,6 +21,7 @@
   "Opens itch.io's API keys page": "打开 itch.io 的 API 密钥页面",
   "Paste your API key": "粘贴你的 API 密钥",
   "Paste your itch.io API key": "粘贴你的 itch.io API 密钥",
+  "Remove it from installed games, then install it again.": "将其从已安装的游戏中移除，然后重新安装。",
   "Starts the program itch.io installed.": "启动 itch.io 安装的程序。",
   "The game's folder is still there: uninstall the game instead": "游戏文件夹仍然存在：请改为卸载游戏",
   "This game has no download for this system": "此游戏没有适用于此系统的下载",

@@ -155,7 +155,8 @@ impl<K: StoreKind> StorePage<K> {
             "login-window" => self.start_window_login(cx),
             "browser" => self.with_login_url(Then::Browser, cx),
             "code" => {
-                let osk = cx.new(|_| Osk::new(tr!("Code or page address"), ""));
+                let title = if self.store() == Store::Itch { tr!("API key") } else { tr!("Code or page address") };
+                let osk = cx.new(|_| Osk::new(title, ""));
                 let sub = cx.subscribe(&osk, |this, _, ev: &OskEvent, cx| {
                     if let OskEvent::Done(text) = ev {
                         this.submit_code(text.trim().to_string(), cx);

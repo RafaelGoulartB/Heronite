@@ -108,14 +108,26 @@ fn account_in(conn: &Connection) -> Result<Option<Account>> {
 /// The games `user_id` owns (its download keys) that are games or tools,
 /// by title.
 pub fn owned(conn: &Connection, user_id: i64) -> Result<Vec<Owned>> {
-    let mut stmt = conn.prepare(
-        "SELECT DISTINCT g.id, g.title, g.url, g.cover_url, g.short_text, g.windows, g.linux FROM download_keys k
-         JOIN games g ON g.id = k.game_id
-         WHERE k.owner_id = ?1 AND COALESCE(g.classification, 'game') IN ('game', 'tool')
-         ORDER BY g.title COLLATE NOCASE, g.id",
-    )?;
+    games(
+        conn,
+        "FROM download_keys k JOIN games g ON g.id = k.game_id
+         WHERE k.owner_id = ?1 AND COALESCE(g.classification, 'game') IN ('game', 'tool')",
+        [user_id],
+    )
+}
+
+/// The installed games (signed out, they stay: their files are on disk), by title.
+pub fn installed(conn: &Connection) -> Result<Vec<Owned>> {
+    games(conn, "FROM games g WHERE g.id IN (SELECT game_id FROM caves)", [])
+}
+
+/// The games `from` (an SQL `FROM ... WHERE ...` naming them `g`) selects.
+fn games(conn: &Connection, from: &str, params: impl rusqlite::Params) -> Result<Vec<Owned>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT DISTINCT g.id, g.title, g.url, g.cover_url, g.short_text, g.windows, g.linux {from} ORDER BY g.title COLLATE NOCASE, g.id"
+    ))?;
     let text = |row: &Row, i: usize| row.get::<_, Option<String>>(i).map(|t| t.unwrap_or_default().trim().to_string());
-    let rows = stmt.query_map([user_id], |row| {
+    let rows = stmt.query_map(params, |row| {
         Ok(Owned {
             id: row.get(0)?,
             title: text(row, 1)?,
@@ -191,8 +203,10 @@ fn program(verdict: &Value) -> Option<(String, bool)> {
                 Some("386") => 1,
                 _ => 2,
             };
-            // Never out of the game's folder.
-            let inside = !path.is_empty() && Path::new(path).is_relative() && !path.split('/').any(|p| p == "..");
+            // Never out of the game's folder (whichever separator it has).
+            let inside = !path.is_empty()
+                && Path::new(path).components().all(|c| matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir))
+                && !path.split(['/', '\\']).any(|p| p == "..");
             inside.then(|| ((rank, arch), (path.to_string(), flavor == "windows")))
         })
         .min_by_key(|(rank, _)| *rank)

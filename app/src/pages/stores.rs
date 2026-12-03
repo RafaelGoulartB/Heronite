@@ -276,7 +276,8 @@ mod tests {
         let switch = |active, pad| super::switch_in(&PAGES, active, pad);
         assert_eq!(switch(Page::Steam, Pad::RB), Some(Page::Epic));
         assert_eq!(switch(Page::Epic, Pad::RB), Some(Page::Gog));
-        assert_eq!(switch(Page::Amazon, Pad::RB), Some(Page::Xbox));
+        assert_eq!(switch(Page::Amazon, Pad::RB), Some(Page::Itch));
+        assert_eq!(switch(Page::Itch, Pad::RB), Some(Page::Xbox));
         assert_eq!(switch(Page::Xbox, Pad::RB), Some(Page::BattleNet));
         assert_eq!(switch(Page::Rockstar, Pad::RB), Some(Page::Steam));
         assert_eq!(switch(Page::Steam, Pad::LB), Some(Page::Rockstar));

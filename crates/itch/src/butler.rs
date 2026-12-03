@@ -4,7 +4,8 @@
 //! per line. The daemon prints where it listens and a secret on stdout
 //! (`butlerd/listen-notification`); the first call is `Meta.Authenticate`
 //! with that secret. While a call runs, butler sends notifications
-//! (`Progress`, `Log`, ...) and may ask the client things (`PickUpload`).
+//! (`Progress`, `Log`, ...) and may ask the client things (a license to
+//! accept); those are refused, which fails the operation.
 //! Its database is this app's own (`--dbpath`), never the itch app's.
 
 use std::fs;
@@ -100,7 +101,6 @@ impl Butler {
     pub fn configure(&self, folder: &Path, os: &str) -> Result<Value> {
         let mut cmd = Command::new(&self.bin);
         cmd.arg("configure").arg("--json").arg("--os-filter").arg(os).arg("--arch-filter").arg("amd64").arg(folder);
-        heronite_data::proc::guard(&mut cmd);
         let out = heronite_data::proc::output(&mut cmd).with_context(|| format!("running {}", self.bin.display()))?;
         let stdout = out.stdout_text();
         let result = stdout
@@ -153,8 +153,16 @@ impl Butler {
                 bail!(tr!("butler did not start"));
             }
         };
-        let stream = TcpStream::connect(&address).with_context(|| format!("connecting to butler at {address}"))?;
-        let mut daemon = Daemon { child, reader: BufReader::new(stream.try_clone()?), writer: stream, next_id: 0, line: Vec::new() };
+        let connected = TcpStream::connect(&address).and_then(|s| Ok((s.try_clone()?, s)));
+        let (reader, writer) = match connected {
+            Ok(both) => both,
+            Err(err) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(err).with_context(|| format!("connecting to butler at {address}"));
+            }
+        };
+        let mut daemon = Daemon { child, reader: BufReader::new(reader), writer, next_id: 0, line: Vec::new() };
         daemon.call("Meta.Authenticate", json!({ "secret": secret }))?;
         Ok(daemon)
     }
@@ -270,14 +278,11 @@ impl Daemon {
             let Some(msg) = self.read()? else { continue };
             let has_id = msg.get("id").is_some_and(|i| !i.is_null());
             match (msg.get("method").and_then(Value::as_str), has_id) {
-                // butler asks something.
+                // butler asks something (a license, what to do when a
+                // prerequisite failed): refused, the operation fails.
                 (Some(asked), true) => {
-                    let answer = answer(asked);
-                    let reply = match answer {
-                        Ok(result) => json!({ "jsonrpc": "2.0", "id": msg["id"], "result": result }),
-                        Err(message) => json!({ "jsonrpc": "2.0", "id": msg["id"], "error": { "code": -32601, "message": message } }),
-                    };
-                    self.write(&reply)?;
+                    let message = format!("{asked} is not supported");
+                    self.write(&json!({ "jsonrpc": "2.0", "id": msg["id"], "error": { "code": -32601, "message": message } }))?;
                 }
                 (Some(note), false) => listener.notified(note, msg.get("params").unwrap_or(&Value::Null)),
                 (None, true) if msg["id"] == json!(id) => {
@@ -323,16 +328,6 @@ impl Daemon {
     }
 }
 
-/// The answer to what butler asks: the first upload when several fit
-/// (butler lists the best first); anything else (a license to accept, a
-/// prerequisite that failed) is refused, which fails the operation.
-fn answer(method: &str) -> std::result::Result<Value, String> {
-    match method {
-        "PickUpload" => Ok(json!({ "index": 0 })),
-        other => Err(format!("{other} is not supported")),
-    }
-}
-
 impl Drop for Daemon {
     fn drop(&mut self) {
         let _ = self.send("Meta.Shutdown", json!({}));
@@ -372,12 +367,6 @@ mod tests {
         assert_eq!(listen_notification(line), Some(("127.0.0.1:34741".into(), "s3cr3t".into())));
         assert_eq!(listen_notification(r#"{"level":"info","message":"butlerd: creating new DB","type":"log"}"#), None);
         assert_eq!(listen_notification("not json"), None);
-    }
-
-    #[test]
-    fn only_an_upload_pick_is_answered() {
-        assert_eq!(answer("PickUpload"), Ok(json!({ "index": 0 })));
-        assert!(answer("AcceptLicense").is_err());
     }
 
     #[test]

@@ -1,6 +1,7 @@
 {
   "1. Make an API key": "1. Einen API-Schlüssel erstellen",
   "2. Paste the API key": "2. Den API-Schlüssel einfügen",
+  "API key": "API-Schlüssel",
   "butler did not start": "butler wurde nicht gestartet",
   "butler stopped": "butler wurde beendet",
   "Could not download butler, the tool that installs itch.io games": "butler, das Werkzeug, das itch.io-Spiele installiert, konnte nicht heruntergeladen werden",
@@ -20,6 +21,7 @@
   "Opens itch.io's API keys page": "Öffnet die Seite für API-Schlüssel von itch.io",
   "Paste your API key": "Füge deinen API-Schlüssel ein",
   "Paste your itch.io API key": "Füge deinen itch.io-API-Schlüssel ein",
+  "Remove it from installed games, then install it again.": "Entferne es aus den installierten Spielen und installiere es erneut.",
   "Starts the program itch.io installed.": "Startet das Programm, das itch.io installiert hat.",
   "The game's folder is still there: uninstall the game instead": "Der Ordner des Spiels ist noch da: deinstalliere das Spiel stattdessen",
   "This game has no download for this system": "Dieses Spiel hat keinen Download für dieses System",

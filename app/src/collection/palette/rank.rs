@@ -477,7 +477,7 @@ mod tests {
         assert_eq!(captions(&r), ["Recently played", "Go to"]);
         assert_eq!(titles(&e, &r)[..4], ["Control", "Wine Quest", "Cyberpunk 2077", "Collection"]);
         // Settings sections are not listed unless asked for.
-        assert_eq!(r.groups[1].items.len(), 14);
+        assert_eq!(r.groups[1].items.len(), 15);
     }
 
     // The Linux page and section list: other systems hide what they lack (`Feature`).
@@ -486,7 +486,7 @@ mod tests {
     fn empty_query_filters() {
         let e = corpus();
         let pages = search(&e, "", Filter::Pages, &[]);
-        assert_eq!(pages.count(), 14 + crate::pages::settings::Section::ALL.len());
+        assert_eq!(pages.count(), 15 + crate::pages::settings::Section::ALL.len());
         let actions = search(&e, "", Filter::Actions, &[]);
         assert_eq!(actions.count(), 18);
         let games = search(&e, "", Filter::Games, &[]);

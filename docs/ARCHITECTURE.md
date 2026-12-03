@@ -329,8 +329,9 @@ text size) and applies it.
   uninstalls (`Uninstall.Perform`). The account, owned games and installs
   are read straight from that database (`db.rs`) into
   `store_cache/itch_library.json` (runner `itch`, the itch.io game id as
-  `app_name`; web games, soundtracks, books and assets left out), read by
-  the Collection like the other stores'. An installed game's program is the
+  `app_name`; web games, soundtracks, books and assets left out; signed out,
+  the installed ones stay), read by the Collection like the other stores'.
+  butler's database holds the API key: backups count it with the logins. An installed game's program is the
   one butler's verdict names for this system; on Linux a Windows-only game
   has none there (the itch app runs none), so `butler configure` is asked
   for its Windows program, which runs under Wine. Launching goes through the

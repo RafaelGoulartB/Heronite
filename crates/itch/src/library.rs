@@ -20,8 +20,6 @@ use crate::db::{self, Account, Cave, Owned};
 
 const CACHE: &str = "itch_library";
 const KEY: &str = "library";
-/// Owned games asked of butler at a time.
-const PAGE: u32 = 50;
 
 fn store(paths: &DataPaths) -> CacheStore<'_> {
     CacheStore::new(paths, CACHE, None)
@@ -38,22 +36,13 @@ pub(crate) fn signed_in(paths: &DataPaths, butler: &Butler) -> Result<(Daemon, A
     Ok((daemon, account))
 }
 
-/// Asks itch.io for the games the account owns (butler keeps them in its
-/// database), then rebuilds the library file. Returns the number of games.
+/// Asks itch.io for the games the account owns, then rebuilds the library
+/// file. Returns the number of games. A `fresh` call has butler fetch every
+/// page of them into its database, which the library is built from; the
+/// page it answers with is not needed.
 pub fn refresh(paths: &DataPaths, butler: &Butler) -> Result<usize> {
     let (mut daemon, account) = signed_in(paths, butler)?;
-    let mut cursor: Option<Value> = None;
-    loop {
-        let mut params = json!({ "profileId": account.profile_id, "fresh": true, "limit": PAGE });
-        if let Some(c) = cursor.take() {
-            params["cursor"] = c;
-        }
-        let page = daemon.call("Fetch.ProfileOwnedKeys", params)?;
-        match page.get("nextCursor") {
-            Some(next) if !next.is_null() && next != "" => cursor = Some(next.clone()),
-            _ => break,
-        }
-    }
+    daemon.call("Fetch.ProfileOwnedKeys", json!({ "profileId": account.profile_id, "fresh": true, "limit": 1 }))?;
     drop(daemon);
     write_library(paths)
 }
@@ -68,7 +57,7 @@ pub fn write_library(paths: &DataPaths) -> Result<usize> {
 }
 
 fn build(paths: &DataPaths) -> Result<Vec<Value>> {
-    let (Some(conn), Some(account)) = (db::open(paths)?, db::account(paths)) else { return Ok(Vec::new()) };
+    let Some(conn) = db::open(paths)? else { return Ok(Vec::new()) };
     let mut caves: HashMap<i64, Cave> = db::caves(&conn)?.into_iter().map(|c| (c.game_id, c)).collect();
     // butler on Linux keeps no program for a Windows-only game (the itch app
     // runs none): it is asked for the Windows one, to run under Wine.
@@ -82,7 +71,18 @@ fn build(paths: &DataPaths) -> Result<Vec<Value>> {
             }
         }
     }
-    Ok(db::owned(&conn, account.user_id)?
+    // The account's games and, signed in or out, the installed ones.
+    let mut games = match db::account(paths) {
+        Some(account) => db::owned(&conn, account.user_id)?,
+        None => Vec::new(),
+    };
+    for game in db::installed(&conn)? {
+        if !games.iter().any(|g| g.id == game.id) {
+            games.push(game);
+        }
+    }
+    games.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()).then(a.id.cmp(&b.id)));
+    Ok(games
         .iter()
         .filter(|g| g.windows || (g.linux && !cfg!(windows)) || caves.contains_key(&g.id))
         .map(|g| to_game_info(g, caves.get(&g.id)))
@@ -228,5 +228,13 @@ mod tests {
         assert_eq!(stats(&paths), Stats { owned: expected.len(), installed: 2 });
         assert_eq!(game_info(&paths, "20").unwrap()["title"], "Penguin: Story");
         assert!(game_info(&paths, "40").is_none());
+
+        // Signed out (no butler: nothing to forget), the installed games stay.
+        conn.execute("DELETE FROM profiles", []).unwrap();
+        crate::ops::tests::write_updates(&paths, &["20"]);
+        crate::user::logout(&paths).unwrap();
+        let titles: Vec<String> = cached(&paths).iter().map(|g| g["title"].as_str().unwrap().to_string()).collect();
+        assert_eq!(titles, ["Linux Only", "Penguin: Story"]);
+        assert!(crate::ops::cached_updates(&paths).is_empty());
     }
 }
