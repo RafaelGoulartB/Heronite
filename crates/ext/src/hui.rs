@@ -1177,6 +1177,9 @@ pub fn parse_hui_surface(ext_id: &str, surface_id: &str, value: Value) -> Result
             Ok(HuiSurface::Sheet { title: req_text(obj, "title", MAX_TITLE_CHARS, false)?, body: v.parse_nodes(obj.get("body"), 1)? })
         }
         "widget" => {
+            // The body first: its nodes' automatic ids do not change with the
+            // number of actions.
+            let body = v.parse_nodes(obj.get("body"), 1)?;
             let actions = v.parse_nodes(obj.get("actions"), 1)?;
             if actions.len() > MAX_WIDGET_ACTIONS {
                 return Err(ExtError::Hui(format!("a widget has at most {MAX_WIDGET_ACTIONS} actions")));
@@ -1184,7 +1187,7 @@ pub fn parse_hui_surface(ext_id: &str, surface_id: &str, value: Value) -> Result
             if !actions.iter().all(|a| matches!(a, HuiNode::Button { icon: Some(_), confirm: None, .. })) {
                 return Err(ExtError::Hui("a widget's actions are buttons with an icon (and no confirm)".into()));
             }
-            Ok(HuiSurface::Widget { body: v.parse_nodes(obj.get("body"), 1)?, actions })
+            Ok(HuiSurface::Widget { body, actions })
         }
         "overlay" => Ok(HuiSurface::Overlay {
             body: v.parse_nodes(obj.get("body"), 1)?,
@@ -1678,6 +1681,18 @@ mod tests {
             let w = json!({ "kind": "widget", "body": [], "actions": actions });
             assert!(matches!(parse_hui_surface("demo", "w", w), Err(ExtError::Hui(m)) if m.contains(why)), "{why}");
         }
+        // The body's automatic ids are the same whatever the number of actions.
+        let body_id = |actions: Value| {
+            let w = json!({ "kind": "widget", "body": [{ "type": "text", "text": "a" }], "actions": actions });
+            match parse_hui_surface("demo", "w", w) {
+                Ok(HuiSurface::Widget { body, .. }) => match &body[0] {
+                    HuiNode::Text { id, .. } => id.clone(),
+                    other => panic!("{other:?}"),
+                },
+                other => panic!("{other:?}"),
+            }
+        };
+        assert_eq!(body_id(json!([])), body_id(json!([refresh, refresh])));
 
         // Build depth 26 (> MAX_HUI_DEPTH = 24).
         let mut deep = json!({ "type": "text", "text": "leaf" });
