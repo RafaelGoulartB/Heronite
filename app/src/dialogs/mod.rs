@@ -48,6 +48,7 @@ pub mod pick_rom;
 pub mod play_choice;
 pub mod quit_confirm;
 pub mod remove_game;
+pub mod restore_removed;
 pub mod rom_folder;
 pub mod save_backups;
 pub mod scan_folder;

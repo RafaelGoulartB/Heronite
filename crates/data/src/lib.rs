@@ -53,6 +53,7 @@ pub mod overlay_prefs;
 pub mod playtime;
 pub mod quick_launch_prefs;
 pub mod ratings;
+pub mod removed_games;
 pub mod replay_prefs;
 pub mod screenshot_prefs;
 pub mod sessions;

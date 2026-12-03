@@ -303,6 +303,7 @@ impl CollectionView {
             }
             w if w.starts_with("mod") && self.mods_debug_dialog(w, window, cx) => {}
             "statuses" => self.open_manage_statuses(window, cx),
+            "restore-removed" => self.open_restore_removed(cx),
             // hidden-pin:<unlock|set|change|remove>
             w if w.starts_with("hidden-pin:") => {
                 if let Some(mode) = crate::dialogs::hidden_pin::PinMode::parse(&w["hidden-pin:".len()..]) {

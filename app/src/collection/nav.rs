@@ -954,6 +954,23 @@ impl CollectionView {
         view.update(cx, |p, cx| p.hidden_lock_changed(on, cx));
     }
 
+    /// "Removed games" over the page; Settings → Library counts them again
+    /// after each restore and once it closes.
+    pub(super) fn open_restore_removed(&mut self, cx: &mut Context<Self>) {
+        use crate::dialogs::restore_removed::RestoreRemovedDialog;
+        let paths = self.data_paths.clone();
+        let view = cx.new(|cx| RestoreRemovedDialog::new(paths, cx));
+        cx.subscribe(&view, |this, _, ev: &crate::dialogs::DialogEvent, cx| {
+            if matches!(ev, crate::dialogs::DialogEvent::Close | crate::dialogs::DialogEvent::Changed) {
+                let Some(page) = this.pages.settings.clone() else { return };
+                let Ok(page) = page.downcast::<pages::settings::SettingsPage>() else { return };
+                page.update(cx, |p, cx| p.removed_games_changed(cx));
+            }
+        })
+        .detach();
+        self.open_dialog(view, cx);
+    }
+
     /// Gives the Statistics page the current library (it skips the work
     /// when the library did not change).
     pub(super) fn offer_stats_data(&self, cx: &mut Context<Self>) {
@@ -989,6 +1006,7 @@ impl CollectionView {
             PageEvent::ScanRoms(initial) => self.open_scan_roms(initial.clone(), window, cx),
             PageEvent::ShowHidden(on) => self.set_show_hidden(*on, cx),
             PageEvent::HiddenPin(mode) => self.open_hidden_pin(*mode, cx),
+            PageEvent::RestoreRemoved => self.open_restore_removed(cx),
             PageEvent::ShowGame(key) => self.show_game(key, window, cx),
             PageEvent::Play(key) => {
                 if self.lib.as_ref().and_then(|l| l.get(key)).is_some_and(|g| g.installed) {

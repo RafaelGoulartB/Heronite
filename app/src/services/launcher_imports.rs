@@ -480,6 +480,23 @@ impl LauncherImports {
         }
     }
 
+    /// Settings → Library brought back `app_name`, a game of `launcher` the
+    /// user took out: its import brings it in again, now.
+    pub fn restore(&mut self, launcher: Launcher, app_name: &str, cx: &mut Context<Self>) {
+        let Some(set) = self.prefs.removed.get_mut(&launcher) else { return };
+        if !set.remove(app_name) {
+            return;
+        }
+        if set.is_empty() {
+            self.prefs.removed.remove(&launcher);
+        }
+        self.save(cx);
+        if self.prefs.enabled.contains(&launcher) {
+            self.import(launcher, cx);
+        }
+        cx.notify();
+    }
+
     /// Takes `launcher`'s games out of the Collection.
     pub fn remove(&mut self, launcher: Launcher, cx: &mut Context<Self>) {
         if !self.busy.insert(launcher) {

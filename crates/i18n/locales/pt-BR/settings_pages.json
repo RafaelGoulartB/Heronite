@@ -607,5 +607,16 @@
   "Heronite now draws with the graphics card you chose. If it looks right, keep it in Settings → Advanced; otherwise the next start goes back to Automatic.": "O Heronite agora desenha com a placa de vídeo que você escolheu. Se estiver tudo certo, mantenha-a em Configurações → Avançado; senão, o próximo início volta para Automático.",
   "Keep this card?": "Manter esta placa?",
   "Heronite is drawing with it now. If it looks right, keep it; otherwise the next start goes back to Automatic.": "O Heronite está desenhando com ela agora. Se estiver tudo certo, mantenha; senão, o próximo início volta para Automático.",
-  "Keep this card": "Manter esta placa"
+  "Keep this card": "Manter esta placa",
+  "Could not restore {title}: {error}": "Não foi possível restaurar {title}: {error}",
+  "Games of a store or launcher you removed from the Collection. A restored game comes back from its store; its status and Collection images start over.": "Jogos de uma loja ou launcher que você removeu da Coleção. Um jogo restaurado volta da sua loja; o status e as imagens da Coleção começam do zero.",
+  "Games removed from the Collection": "Jogos removidos da Coleção",
+  "No removed games. Games of a store or launcher you remove from the Collection show here.": "Nenhum jogo removido. Os jogos de uma loja ou launcher que você remover da Coleção aparecem aqui.",
+  "None: games of a store or launcher you remove from the Collection show here": "Nenhum: os jogos de uma loja ou launcher que você remover da Coleção aparecem aqui",
+  "Removed games": "Jogos removidos",
+  "Removed games…": "Jogos removidos…",
+  "Restored {title}.": "{title} restaurado.",
+  "Restoring…": "Restaurando…",
+  "{n} game of a store or launcher to bring back": "{n} jogo de uma loja ou launcher para trazer de volta",
+  "{n} games of a store or launcher to bring back": "{n} jogos de uma loja ou launcher para trazer de volta"
 }

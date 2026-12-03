@@ -332,6 +332,14 @@ impl XboxLibrary {
         cx.notify();
     }
 
+    /// Settings → Library brought back one of the Xbox app's games
+    /// (`removed_games::release` already let it in): the installed games and
+    /// the account are read now.
+    pub fn restored(&mut self, cx: &mut Context<Self>) {
+        self.sync_quietly(cx);
+        self.sync_account(true, cx);
+    }
+
     /// The user took one of the Xbox app's games out of the Collection.
     pub fn note_removed(&mut self, app_name: &str, cx: &mut Context<Self>) {
         let (paths, app_name) = (self.paths.clone(), app_name.to_string());
