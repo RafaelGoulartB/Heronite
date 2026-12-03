@@ -1,6 +1,8 @@
 //! How a source reads on screen: its tile (logo or monogram), its status
 //! words, the games it is for, what it gives, and a line about it.
 
+use std::sync::Arc;
+
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::source_prefs::ids;
@@ -24,23 +26,33 @@ pub(crate) fn gamedb_attribution() -> &'static str {
     tr!("Data from IGDB via LizardByte GameDB")
 }
 
-/// The store or brand mark of a source that has one in the app's icons.
-fn logo(id: &str) -> Option<Icon> {
+enum Logo {
+    Icon(Icon),
+    LizardByte,
+}
+
+/// Keep the official logo in colour; the ordinary icon renderer is a
+/// monochrome mask. The picture is reused across source badges.
+const LIZARDBYTE_LOGO_SVG: &[u8] = include_bytes!("../../../../assets/icons/brand-lizardbyte.svg");
+
+thread_local! {
+    static LIZARDBYTE_LOGO: Arc<Image> = Arc::new(Image::from_bytes(ImageFormat::Svg, LIZARDBYTE_LOGO_SVG.to_vec()));
+}
+
+/// The store or brand mark of a source that has one in the app's assets.
+fn logo(id: &str) -> Option<Logo> {
     Some(match id {
-        "steam" | ids::STEAM_TAGS => Icon::BrandSteam,
-        "store" => Icon::Storefront,
-        ids::WEB_IMAGES => Icon::Language,
+        "steam" | ids::STEAM_TAGS => Logo::Icon(Icon::BrandSteam),
+        "store" => Logo::Icon(Icon::Storefront),
+        ids::WEB_IMAGES => Logo::Icon(Icon::Language),
+        ids::GAMEDB => Logo::LizardByte,
         _ => return None,
     })
 }
 
 /// Two letters for a source without a logo: the capitals of its name
-/// ("SteamGridDB" → "SG"), else its first two letters. GameDB's explicit
-/// mark keeps it distinct from LaunchBox, which would otherwise share LB.
-fn monogram(id: &str, name: &str) -> String {
-    if id == ids::GAMEDB {
-        return "GD".into();
-    }
+/// ("SteamGridDB" → "SG"), else its first two letters.
+fn monogram(name: &str) -> String {
     let caps: String = name.chars().filter(|c| c.is_uppercase()).take(2).collect();
     if caps.chars().count() == 2 {
         return caps;
@@ -60,7 +72,10 @@ pub(super) fn tile(id: &str, name: &str) -> Div {
 pub(crate) fn mark(id: &str, name: &str, size: f32) -> Div {
     let base = div().flex().flex_none().items_center().justify_center().size(px(size)).rounded(px(size * 0.28));
     match logo(id) {
-        Some(ic) => base.bg(theme::ink_a(0.07)).child(icon(ic, px(size * 0.53), theme::text_primary())),
+        Some(Logo::Icon(ic)) => base.bg(theme::ink_a(0.07)).child(icon(ic, px(size * 0.53), theme::text_primary())),
+        Some(Logo::LizardByte) => base
+            .bg(theme::ink_a(0.07))
+            .child(LIZARDBYTE_LOGO.with(|image| img(image.clone()).size(px(size * 0.68)).flex_none().object_fit(ObjectFit::Contain))),
         None => {
             let c: Hsla = theme::source_colour(id).into();
             base.bg(Hsla { a: 0.16, ..c })
@@ -69,7 +84,7 @@ pub(crate) fn mark(id: &str, name: &str, size: f32) -> Div {
                 .text_size(px((size * 0.34).max(8.)))
                 .font_weight(theme::W_BOLD)
                 .text_color(theme::readable(c))
-                .child(monogram(id, name))
+                .child(monogram(name))
         }
     }
 }
@@ -266,29 +281,35 @@ mod tests {
 
     use heronite_metadata::sources::builtin_descriptors;
 
-    use super::{gives, logo, monogram, name};
+    use super::{gives, logo, monogram, name, Logo, LIZARDBYTE_LOGO_SVG};
 
     #[test]
     fn monograms_take_the_capitals_else_the_first_letters() {
-        assert_eq!(monogram("steamgriddb", "SteamGridDB"), "SG");
-        assert_eq!(monogram("howlongtobeat", "HowLongToBeat"), "HL");
-        assert_eq!(monogram("igdb", "IGDB"), "IG");
-        assert_eq!(monogram("protondb", "ProtonDB"), "PD");
-        assert_eq!(monogram("lutris", "Lutris"), "Lu");
-        assert_eq!(monogram("novels", "novels"), "No");
+        assert_eq!(monogram("SteamGridDB"), "SG");
+        assert_eq!(monogram("HowLongToBeat"), "HL");
+        assert_eq!(monogram("IGDB"), "IG");
+        assert_eq!(monogram("ProtonDB"), "PD");
+        assert_eq!(monogram("Lutris"), "Lu");
+        assert_eq!(monogram("novels"), "No");
     }
 
     #[test]
     fn built_in_source_monograms_are_distinct() {
         let mut marks = BTreeMap::new();
-        // Sources drawn with an actual icon do not display a monogram.
+        // Sources drawn with an actual icon or logo do not display a monogram.
         for d in builtin_descriptors().iter().filter(|d| logo(&d.id).is_none()) {
-            let mark = monogram(&d.id, name(&d.name));
+            let mark = monogram(name(&d.name));
             let previous = marks.insert(mark.clone(), d.id.as_str());
             assert!(previous.is_none(), "{mark} is shared by {previous:?} and {}", d.id);
         }
-        assert_eq!(marks.get("GD").copied(), Some("gamedb"));
         assert_eq!(marks.get("LB").copied(), Some("launchbox"));
+    }
+
+    #[test]
+    fn gamedb_uses_the_official_lizardbyte_logo() {
+        assert!(matches!(logo("gamedb"), Some(Logo::LizardByte)));
+        let svg = usvg::Tree::from_data(LIZARDBYTE_LOGO_SVG, &usvg::Options::default()).unwrap();
+        assert!(!svg.root().children().is_empty());
     }
 
     #[test]
