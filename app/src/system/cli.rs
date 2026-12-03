@@ -36,7 +36,8 @@
 //! `--no-gui` means "do not show the window". `--console` and `--fullscreen`
 //! show it in console mode and/or fullscreen.
 //!
-//! `--safe-mode` starts without the desktop theme; `--theme-dev <dir>` draws
+//! `--safe-mode` starts without the desktop theme and without extensions
+//! (both stay installed and chosen for the next start); `--theme-dev <dir>` draws
 //! the theme folder `dir` and again each time it changes. `heronite-rs theme
 //! new|check|pack ...` makes, checks or packs a theme and exits
 //! ([`run_theme_command`]). `--ext-dev <dir>` (repeatable) runs the
@@ -133,7 +134,9 @@ pub struct Cli {
     /// `--autostart`: started with the session (the autostart entry); only
     /// then does "Start minimized" apply.
     pub autostart: bool,
-    /// `--safe-mode`: no desktop theme for this run (the saved one stays).
+    /// `--safe-mode`: no desktop theme and no general extensions for this
+    /// run (the saved theme, and the installed extensions with whether each
+    /// is on, stay for the next start).
     pub safe_mode: bool,
     /// `--theme-dev <dir>`: draw the theme folder `dir`, again each time it
     /// changes.
@@ -163,7 +166,7 @@ Usage:
   --autostart                         started with the system (\"Start minimized\" applies)
   --handoff                           start the instance detached and exit at once (Sunshine)
   --display-probe                     print the monitors, their modes and HDR as JSON, and exit
-  --safe-mode                         start without the desktop theme (it stays saved)
+  --safe-mode                         start without the desktop theme and extensions (they stay installed)
   --theme-dev <dir>                   draw the theme folder <dir>, again each time a file in it changes
   heronite-rs theme new <dir> [--id <id>] [--name <name>] [--author <author>]
                                       write a starter desktop theme into <dir>
@@ -842,6 +845,17 @@ mod tests {
         assert_eq!(p(&["--theme-dev"]).errors.len(), 1);
         assert_eq!(p(&["--theme-dev", "--console"]).errors.len(), 1);
         assert!(!p(&[]).safe_mode);
+    }
+
+    #[test]
+    fn safe_mode_goes_with_any_start() {
+        let c = p(&["--console", "--safe-mode", "--launch", "legendary_Fortnite"]);
+        assert!(c.safe_mode && c.console && c.errors.is_empty());
+        assert_eq!(c.launch, Some(req(Some("legendary"), "Fortnite")));
+        assert!(p(&["--safe-mode", "--no-gui"]).safe_mode);
+        // It is a flag, not a URL's: a heronite:// address never turns it on.
+        assert!(!p(&["heronite://launch/Fortnite?safe-mode=1"]).safe_mode);
+        assert!(HELP.contains("--safe-mode") && HELP.contains("without the desktop theme and extensions"));
     }
 
     #[test]

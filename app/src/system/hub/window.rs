@@ -401,6 +401,8 @@ pub(super) fn on_window_closed(cx: &mut App, id: WindowId) {
     };
     if keep {
         log::info!("window closed, staying in the tray");
+        // Past an extension's boot intro, with the app still up.
+        crate::system::start_guard::boot_cover_ended(cx);
         // The Collection, its textures and caches were just dropped; the
         // glass backdrop it published goes too.
         crate::ui::glass::set_backdrop(None);

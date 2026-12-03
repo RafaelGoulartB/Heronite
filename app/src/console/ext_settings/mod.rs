@@ -95,6 +95,21 @@ impl ExtensionsConsole {
     /// The rows of the list the screen shows, and what each does.
     fn list(&self, cx: &App) -> (Vec<Row>, HashMap<String, Pick>) {
         let (mut rows, mut picks) = (Vec::new(), HashMap::new());
+        if self.svc.read(cx).disabled() {
+            // Off for this run (the reason is above the list): what is
+            // installed, each turned on or off for the next start.
+            for ext in self.svc.read(cx).off_list() {
+                let id = format!("e:{}", ext.id);
+                let state = if ext.enabled { tr!("Enabled") } else { tr!("Disabled") };
+                let version = if ext.version.is_empty() { String::new() } else { format!("v{} \u{b7} ", ext.version) };
+                rows.push(Row::action(id.clone(), ext.name.clone()).icon(Icon::Extension).desc(format!("{version}{state}")).verb(state));
+                picks.insert(id, Pick::Extension(ext.id.clone()));
+            }
+            if rows.is_empty() {
+                rows.push(Row::info("none", tr!("No extensions installed yet"), ""));
+            }
+            return (rows, picks);
+        }
         let installed = self.installed(cx);
         match self.top {
             Top::Commands => {
@@ -179,7 +194,15 @@ impl ExtensionsConsole {
     }
 
     fn toggle_enabled(&mut self, ext_id: &str, cx: &mut Context<Self>) {
-        let Some(on) = self.svc.read(cx).installed_ext(ext_id).map(|e| !(e.enabled() && e.stopped().is_none())) else { return };
+        let on = {
+            let s = self.svc.read(cx);
+            if s.disabled() {
+                s.off_list().iter().find(|e| e.id == ext_id).map(|e| !e.enabled)
+            } else {
+                s.installed_ext(ext_id).map(|e| !(e.enabled() && e.stopped().is_none()))
+            }
+        };
+        let Some(on) = on else { return };
         let task = self.svc.update(cx, |s, cx| s.set_enabled(ext_id, on, cx));
         cx.spawn(async move |this, cx| {
             if let Err(e) = task.await {
@@ -197,6 +220,8 @@ impl ExtensionsConsole {
         let (rows, picks) = self.list(cx);
         let focused = self.nav.focused(&rows).and_then(|r| picks.get(r.id.as_ref()).cloned());
         match pad {
+            // Off for this run: only what is installed (no commands to run).
+            Pad::LB | Pad::RB if self.svc.read(cx).disabled() => {}
             Pad::LB | Pad::RB => {
                 self.top = if self.top == Top::Commands { Top::Installed } else { Top::Commands };
                 self.nav.reset();
@@ -214,6 +239,8 @@ impl ExtensionsConsole {
                             self.notice = Some((true, e));
                         }
                     }
+                    // Off for this run: no page to open, A turns it on or off for the next start.
+                    Some(Pick::Extension(id)) if self.svc.read(cx).disabled() => self.toggle_enabled(&id, cx),
                     Some(Pick::Extension(id)) => self.open_detail(id, cx),
                     None => {}
                 },
@@ -252,6 +279,9 @@ impl PadTarget for ExtensionsConsole {
         if self.detail.is_some() {
             return self.detail_hints();
         }
+        if self.svc.read(cx).disabled() {
+            return vec![hint(Btn::A, tr!("Turn on or off")), hint(Btn::B, tr!("Back"))];
+        }
         let mut h = vec![hint(Btn::A, if self.top == Top::Commands { tr!("Run") } else { tr!("Open") }), hint(Btn::Bumpers, tr!("Tab"))];
         if self.top == Top::Installed {
             h.push(hint(Btn::X, tr!("Turn on or off")));
@@ -271,17 +301,26 @@ impl Render for ExtensionsConsole {
                 let page = d.page(ext.as_ref(), &read.grants(&d.ext_id), read.undo_entries(&d.ext_id).len(), &read.snapshot());
                 (ext.map_or_else(|| d.ext_id.clone(), |e| e.name().to_owned()), d.tab_names(), d.tab, page.rows)
             }
+            // Off for this run: the installed ones only.
+            None if self.svc.read(cx).disabled() => (tr!("Extensions").to_owned(), Vec::new(), 0, self.list(cx).0),
             None => {
                 let names: Vec<SharedString> = vec![tr!("Commands").into(), tr!("Installed").into()];
                 (tr!("Extensions").to_owned(), names, usize::from(self.top == Top::Installed), self.list(cx).0)
             }
         };
-        let tabs = kit::tabs_within(&tab_names, at, 900.);
+        // Off for this run: one list, no tabs to turn between.
+        let tabs = (!tab_names.is_empty()).then(|| kit::tabs_within(&tab_names, at, 900.));
         let body = match self.detail.as_mut() {
             Some(d) => d.nav.render("console-ext-detail", &rows, active),
             None => self.nav.render("console-ext-list", &rows, active),
         };
-        let count = self.svc.read(cx).installed().len();
+        let (count, off) = {
+            let s = self.svc.read(cx);
+            match s.off_reason() {
+                Some(off) => (s.off_list().len(), Some(off)),
+                None => (s.installed().len(), None),
+            }
+        };
         div()
             .absolute()
             .inset_0()
@@ -304,7 +343,20 @@ impl Render for ExtensionsConsole {
                         .child(div().flex().items_center().justify_between().child(kit::title(title, 28.)).child(
                             div().text_size(u(13.)).text_color(theme::text_muted()).child(trn!(count, "{n} extension", "{n} extensions")),
                         ))
-                        .child(tabs)
+                        .children(tabs)
+                        .children(off.map(|off| {
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(u(4.))
+                                .child(div().text_size(u(15.)).text_color(theme::text_primary()).child(off.text()))
+                                .child(
+                                    div()
+                                        .text_size(u(13.))
+                                        .text_color(theme::text_muted())
+                                        .child(tr!("They stay installed. What you turn on or off here applies from the next start.")),
+                                )
+                        }))
                         .children(self.notice.clone().map(|(error, text)| {
                             div().text_size(u(14.)).text_color(if error { theme::danger_text() } else { theme::text_muted() }).child(text)
                         }))

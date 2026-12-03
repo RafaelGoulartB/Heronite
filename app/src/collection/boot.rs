@@ -19,6 +19,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use gpui_kit::*;
+use heronite_ext::hui::HuiSurface;
 use heronite_ext::manifest::{MomentKind, MomentMode};
 
 use super::CollectionView;
@@ -60,7 +61,8 @@ impl CollectionView {
 
     /// When a `kind` moment is due: covers the window and asks for its surface.
     fn start_moment(&mut self, kind: MomentKind, cx: &mut Context<Self>) {
-        if crate::env::flag("HERONITE_DISABLE_EXTENSIONS") {
+        // Off for this run (safe mode, a start that failed): nothing of theirs plays.
+        if extensions::off_for_this_run().is_some() {
             return;
         }
         let console = crate::console::active();
@@ -70,6 +72,10 @@ impl CollectionView {
         let Some(moment) = due.into_iter().next() else { return };
         log::info!("{} moment of extension {}: surface {}", kind.text(), moment.ext_id, moment.surface);
         self.boot_cover = Some(BootCover { shown: false });
+        // Until it ends, this start does not count as one that worked (`system::start_guard`).
+        if kind == MomentKind::Boot {
+            crate::system::start_guard::boot_cover_started();
+        }
         let svc = extensions::extensions_service(cx);
         svc.update(cx, |s, cx| s.request_moment(&moment.ext_id, &moment.surface, kind.text(), console, cx));
         cx.spawn(async move |this, cx| {
@@ -77,6 +83,8 @@ impl CollectionView {
             this.update(cx, |this, cx| {
                 if this.boot_cover.as_ref().is_some_and(|b| !b.shown) {
                     log::info!("moment: no frame in time, the app shows");
+                    // Its frame, if it ever comes, is not shown over the app.
+                    extensions::extensions_service(cx).update(cx, |s, cx| s.moment_timed_out(cx));
                     this.end_boot_cover(cx);
                 }
             })
@@ -92,6 +100,7 @@ impl CollectionView {
     }
 
     pub(super) fn end_boot_cover(&mut self, cx: &mut Context<Self>) {
+        crate::system::start_guard::boot_cover_ended(cx);
         if self.boot_cover.take().is_some() {
             cx.notify();
         }
@@ -113,7 +122,27 @@ impl CollectionView {
         if let Some(b) = self.boot_cover.as_mut() {
             b.shown = true;
         }
+        self.note_boot_intro(cx);
         cx.notify();
+    }
+
+    /// Tells the start guard whether the intro covering the window can be
+    /// dismissed (its latest frame says; called again as frames come).
+    pub(super) fn note_boot_intro(&self, cx: &App) {
+        let (Some(cover), Some(view)) = (self.boot_cover.as_ref(), self.ext_overlay.as_ref()) else { return };
+        if !cover.shown {
+            return;
+        }
+        let id = view.read(cx).surface_id();
+        let dismissible = extensions::extensions_started(cx)
+            .and_then(|svc| {
+                svc.read(cx)
+                    .surface(id)
+                    .and_then(|s| s.surface.as_ref())
+                    .map(|t| matches!(t, HuiSurface::Overlay { dismissible: true, .. }))
+            })
+            .unwrap_or(true);
+        crate::system::start_guard::boot_intro_dismissible(dismissible);
     }
 
     /// The overlay `surface_id` closed: the app shows again. `false` when

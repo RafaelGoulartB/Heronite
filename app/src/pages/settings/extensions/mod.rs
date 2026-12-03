@@ -22,9 +22,10 @@ use heronite_i18n::tr;
 
 use super::SettingsPage;
 use crate::icons::Icon;
+use crate::pages::PageEvent;
 use crate::services::extensions::{extensions_service, ExtensionsEvent};
 use crate::theme;
-use crate::ui::controls::{card, nav_pill};
+use crate::ui::controls::{button_sm, card, nav_pill, ButtonKind};
 use crate::ui::fields::meta_text;
 
 #[derive(Default)]
@@ -78,13 +79,26 @@ fn sync_selection(page: &mut SettingsPage, window: &mut Window, cx: &mut Context
 
 pub(super) fn render(page: &mut SettingsPage, window: &mut Window, cx: &mut Context<SettingsPage>) -> AnyElement {
     let service = extensions_service(cx);
-    let (installed, disabled) = {
+    let (installed, off) = {
         let s = service.read(cx);
-        (s.installed().to_vec(), s.disabled())
+        (s.installed().to_vec(), s.off_reason())
     };
 
-    if disabled {
-        return card([meta_text(tr!("Extensions are disabled for this session.")).py(px(14.)).into_any_element()]).into_any_element();
+    if let Some(off) = off {
+        // Off for this run: why, and the way to the Extensions window, which lists them to turn one off.
+        return card([div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(12.))
+            .py(px(14.))
+            .child(div().flex_1().min_w_0().child(meta_text(off.text())))
+            .child(
+                button_sm("settings-ext-open", ButtonKind::Glass, tr!("Open Extensions"))
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(PageEvent::OpenExtensions))),
+            )
+            .into_any_element()])
+        .into_any_element();
     }
 
     if installed.is_empty() {

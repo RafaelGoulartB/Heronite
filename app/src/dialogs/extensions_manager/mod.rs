@@ -97,6 +97,8 @@ impl EventEmitter<DialogEvent> for ExtensionsManagerDialog {}
 impl ExtensionsManagerDialog {
     pub fn open(tab: ExtensionsModalTab, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let service = extensions_service(cx);
+        // Off for this run: nothing to browse or install, only what is installed.
+        let tab = if service.read(cx).disabled() { ExtensionsModalTab::Installed } else { tab };
         cx.observe(&service, |_, _, cx| cx.notify()).detach();
 
         let query = new_input(window, cx, "", tr!("Search extensions"));
@@ -219,31 +221,31 @@ impl Render for ExtensionsManagerDialog {
                 let tab = *tab;
                 let updates = self.service.read(cx).updates().len();
                 let browse_label = if updates > 0 { format!("{} ({updates})", tr!("Browse")) } else { tr!("Browse").to_owned() };
+                // Off for this run: no Browse tab (nothing can be installed).
+                let mut tab_list = vec![(ExtensionsModalTab::Installed, tr!("Installed").to_owned())];
+                if !self.service.read(cx).disabled() {
+                    tab_list.push((ExtensionsModalTab::Browse, browse_label));
+                }
                 let switcher = {
                     let entity = cx.entity().downgrade();
-                    tabs(
-                        "ext-modal-tabs",
-                        &[(ExtensionsModalTab::Installed, tr!("Installed").to_owned()), (ExtensionsModalTab::Browse, browse_label)],
-                        tab,
-                        move |next, _, cx| {
-                            entity
-                                .update(cx, |d, cx| {
-                                    d.face = Face::Main(next);
-                                    d.browse_error = None;
-                                    if next == ExtensionsModalTab::Browse {
-                                        let need_fetch = {
-                                            let s = d.service.read(cx);
-                                            s.lists().read_at.is_none() && !s.lists().reading
-                                        };
-                                        if need_fetch {
-                                            d.service.update(cx, |s, cx| s.fetch_lists(cx));
-                                        }
+                    tabs("ext-modal-tabs", &tab_list, tab, move |next, _, cx| {
+                        entity
+                            .update(cx, |d, cx| {
+                                d.face = Face::Main(next);
+                                d.browse_error = None;
+                                if next == ExtensionsModalTab::Browse {
+                                    let need_fetch = {
+                                        let s = d.service.read(cx);
+                                        s.lists().read_at.is_none() && !s.lists().reading
+                                    };
+                                    if need_fetch {
+                                        d.service.update(cx, |s, cx| s.fetch_lists(cx));
                                     }
-                                    cx.notify();
-                                })
-                                .ok();
-                        },
-                    )
+                                }
+                                cx.notify();
+                            })
+                            .ok();
+                    })
                 };
 
                 let body_h = crate::ui::dialog::addons_list_height(vh);

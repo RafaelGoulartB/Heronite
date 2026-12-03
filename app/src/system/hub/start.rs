@@ -84,6 +84,9 @@ pub fn init(
     // Nothing would keep the app reachable: show the window after all.
     let one_shot = cli.launch.is_some() || cli.open_client.is_some();
     let unreachable = !want_window && !tray_alive && !one_shot && !debug_hidden && !quick_launch;
+    // Without a tray the quick launcher's start ends with it (or with the
+    // game it started).
+    let exit_when_idle = (one_shot || (quick_launch && !tray_alive)) && !want_window && !start_in_tray;
 
     cx.set_global(Hub(Rc::new(RefCell::new(State {
         data_paths: data_paths.clone(),
@@ -94,9 +97,7 @@ pub fn init(
         steps: HashMap::new(),
         tray,
         fake_tray,
-        // Without a tray the quick launcher's start ends with it (or with the
-        // game it started).
-        exit_when_idle: (one_shot || (quick_launch && !tray_alive)) && !want_window && !start_in_tray,
+        exit_when_idle,
         clients_followed: 0,
         hiding: false,
         hidden_for_game: false,
@@ -150,6 +151,14 @@ pub fn init(
     }
 
     cx.on_window_closed(on_window_closed).detach();
+    // Windows ends the process right after these callbacks at log-off or
+    // shutdown, without the graceful quit: the start guard's file goes here
+    // too (the same rule as any quit).
+    cx.on_app_quit(|_| {
+        crate::system::start_guard::quit("the app quit");
+        async {}
+    })
+    .detach();
 
     // The Epic service (download queue, startup update check, auto-updates),
     // the capture compression, the app's own updates and the scheduled
@@ -190,6 +199,11 @@ pub fn init(
     // `--console` opens the window the way console mode wants it (fullscreen)
     // instead of switching it while it is still being mapped.
     let opened = (want_window || unreachable) && show_window_for(cx, cli.console && !hide).is_some();
+    // The start guard's file goes once this start has stayed up: from the
+    // window's first frame, or from now when no window opened. A start that
+    // ends with its launch never reads the library, so its extensions get no
+    // `startup` to wait for.
+    crate::system::start_guard::watch(cx, opened, !exit_when_idle);
     if !hide {
         apply_window_flags(cx, cli.console, false, opened);
     }

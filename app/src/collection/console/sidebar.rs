@@ -239,9 +239,14 @@ fn navigate(style: MenuStyle, side: Side, items: &[Item], cur: usize, pad: Pad) 
 impl CollectionView {
     /// The menu: the theme's items and what extensions add.
     fn menu_items(&self, cx: &App) -> Vec<Item> {
+        // Off for this run: the Extensions screen still lists them, to turn one off for the next start.
         let show = crate::services::extensions::extensions_started(cx).is_some_and(|s| {
             let s = s.read(cx);
-            !s.disabled() && !s.installed().is_empty()
+            if s.disabled() {
+                !s.off_list().is_empty()
+            } else {
+                !s.installed().is_empty()
+            }
         });
         items(&self.ui.ext_slots, show)
     }

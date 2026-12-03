@@ -152,16 +152,23 @@ impl ExtensionsService {
         .detach();
     }
 
-    /// `library.loaded` now, `startup` after [`STARTUP_DELAY`].
+    /// `library.loaded` now, `startup` after [`STARTUP_DELAY`]. Once
+    /// `startup` is delivered, the start guard is told (a run with
+    /// extensions counts as a start that worked a while after it).
     pub(super) fn announce_library(&mut self, cx: &mut Context<Self>) {
         self.dispatch_event(ExtEvent::LibraryLoaded, cx);
+        crate::system::start_guard::startup_scheduled(cx);
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(STARTUP_DELAY).await;
-            this.update(cx, |s, cx| {
+            let delivered = this.update(cx, |s, cx| {
                 s.startup_sent = true;
                 s.dispatch_event(ExtEvent::Startup, cx);
-            })
-            .ok();
+                s.flush_now(cx)
+            });
+            if let Ok(delivered) = delivered {
+                delivered.await;
+                cx.update(crate::system::start_guard::startup_delivered);
+            }
         })
         .detach();
     }

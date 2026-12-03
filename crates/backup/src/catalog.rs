@@ -210,8 +210,12 @@ pub fn classify_config(rel: &str) -> Class {
     if under(rel, "logs") {
         return Class::Out(Left::Logs);
     }
-    // `theme-activating.json`: a desktop theme switch in progress.
-    if is_temp(rel) || ["epic-move.json", crate::restore::PENDING_FILE, "wine-releases-fetched", "theme-activating.json"].contains(&rel) {
+    // `theme-activating.json`: a desktop theme switch in progress;
+    // `start-guard.json`: the start in progress (restored, it would read as a failed one).
+    if is_temp(rel)
+        || ["epic-move.json", crate::restore::PENDING_FILE, "wine-releases-fetched", "theme-activating.json", "start-guard.json"]
+            .contains(&rel)
+    {
         return Class::Out(Left::Temp);
     }
     // The library sync's cloud account.
@@ -372,6 +376,7 @@ mod tests {
         assert_eq!(classify_config("logs/x.log"), Class::Out(Left::Logs));
         assert_eq!(classify_config("epic-move.json"), Class::Out(Left::Temp));
         assert_eq!(classify_config("theme-activating.json"), Class::Out(Left::Temp));
+        assert_eq!(classify_config("start-guard.json"), Class::Out(Left::Temp));
         assert_eq!(classify_config(crate::restore::PENDING_FILE), Class::Out(Left::Temp));
         assert_eq!(classify_config("rclone.conf"), Class::In(Part::Logins));
         assert_eq!(classify_data("local_library/sync-before/local_library-sessions.json"), Class::Out(Left::Caches));

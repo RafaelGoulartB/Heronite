@@ -212,6 +212,9 @@ pub enum PageEvent {
     /// Console mode's Settings → Extensions: open the console Extensions
     /// screen (installed ones, their commands, settings and permissions).
     OpenConsoleExtensions,
+    /// Open the Extensions window (Settings → Extensions while they are off
+    /// for the run: it lists them, to turn one off for the next start).
+    OpenExtensions,
 }
 
 /// Round close button of a [`sheet`]: goes back to the Collection.

@@ -197,8 +197,13 @@ impl ExtensionsManagerDialog {
     pub(super) fn toggle_enabled(&mut self, id: String, enabled: bool, cx: &mut Context<Self>) {
         let task = self.service.update(cx, |s, cx| s.set_enabled(&id, enabled, cx));
         cx.spawn(async move |this, cx| {
-            let _ = task.await;
-            this.update(cx, |_, cx| cx.notify()).ok();
+            let result = task.await;
+            this.update(cx, |this, cx| {
+                // Shown above the list (a revoked or damaged extension cannot be turned on).
+                this.browse_error = result.err();
+                cx.notify();
+            })
+            .ok();
         })
         .detach();
     }

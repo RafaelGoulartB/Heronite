@@ -3,6 +3,9 @@
 //! `CloseSurface`), `heronite-epic-login --store ext` web-login bridge,
 //! library/launch events, slot preference ordering, and grid policy proposals.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
 use gpui_kit::*;
 use heronite_ext::library_host::{PermissionRequest, WebLoginRequest};
 use heronite_i18n::tr;
@@ -14,6 +17,9 @@ use crate::dialogs::extensions_manager::PermissionPromptDialog;
 use crate::services::extensions::{self, ActiveSurfaceId, ExtAppAction, ExtensionsEvent, Reply};
 use crate::ui::hui::effects::{spawn_web_login, WebLoginOutcome};
 use crate::ui::hui::{ext_display_name, sync_ext_cache, HuiSurfaceView};
+
+/// How long the toast that says the extensions are off after a failed start stays.
+const EXTENSIONS_OFF_TOAST: Duration = Duration::from_secs(15);
 
 impl CollectionView {
     /// Starts the extensions service (it reads the installed extensions off
@@ -32,6 +38,7 @@ impl CollectionView {
                     (read.grid_proposal().map(|(_, p)| *p).unwrap_or_default(), read.snapshot(), read.installed().to_vec())
                 };
                 sync_ext_cache(snap, &installed);
+                this.note_boot_intro(cx);
                 if proposal != this.ext_grid {
                     this.ext_grid = proposal;
                     this.grid.reveal = true;
@@ -42,6 +49,25 @@ impl CollectionView {
             ExtensionsEvent::Action(action) => this.on_ext_action(action.clone(), window, cx),
         })
         .detach();
+        self.tell_extensions_off_after_failed_start(cx);
+    }
+
+    /// The start guard turned the extensions off for this run: said once,
+    /// in the first window of the run, with a way to the Extensions window.
+    fn tell_extensions_off_after_failed_start(&mut self, cx: &mut Context<Self>) {
+        static TOLD: AtomicBool = AtomicBool::new(false);
+        if extensions::off_for_this_run() != Some(extensions::OffReason::PreviousStartFailed) || TOLD.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        self.show_toast_for(
+            tr!(
+                "Heronite did not open properly last time, so extensions are off for now. If an extension caused it, turn it off in Extensions."
+            ),
+            false,
+            EXTENSIONS_OFF_TOAST,
+            cx,
+        );
+        self.toast_action = Some(super::ToastAction::OpenExtensions);
     }
 
     fn on_ext_action(&mut self, action: ExtAppAction, window: &mut Window, cx: &mut Context<Self>) {
@@ -116,6 +142,11 @@ impl CollectionView {
     }
 
     fn open_ext_surface(&mut self, surface_id: ActiveSurfaceId, window: &mut Window, cx: &mut Context<Self>) {
+        // Closed meanwhile (a moment that answered too late): nothing to show.
+        if !extensions::extensions_started(cx).is_some_and(|svc| svc.read(cx).surface(surface_id).is_some()) {
+            log::info!("extension surface {}: closed before it could show", surface_id.0);
+            return;
+        }
         // An overlay covers the whole window, above dialogs, in both modes.
         let is_overlay = extensions::extensions_started(cx)
             .and_then(|svc| {

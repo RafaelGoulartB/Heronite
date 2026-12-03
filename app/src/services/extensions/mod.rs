@@ -20,8 +20,11 @@
 //!   (`phase` `"open"` then `"update"`), which answers a HUI frame
 //!   (`{ surface, state, effects }`, see `heronite_ext::hui`).
 //!
-//! `HERONITE_DISABLE_EXTENSIONS` turns them all off for the run (tests,
-//! screenshot captures): nothing is loaded or started.
+//! They can be off for the run ([`off_for_this_run`]: `HERONITE_DISABLE_EXTENSIONS`,
+//! `--safe-mode`, or a previous start that did not stay up): nothing is
+//! loaded or started, and the Extensions window lists what is installed
+//! from disk ([`ExtensionsService::off_list`]) so one can be turned off for
+//! the next start.
 //!
 //! The texts of [`ExtensionsEvent::Notice`] are English: whoever shows them
 //! translates them.
@@ -39,6 +42,7 @@ mod library_host;
 mod library_write;
 mod lifecycle;
 mod lists;
+mod off;
 mod revocations;
 mod settings;
 mod surfaces;
@@ -71,6 +75,7 @@ pub use launch::before_launch;
 pub use library_host::AppLibraryHost;
 #[allow(unused_imports, reason = "the extensions dialog and Settings → Extensions reach these through here")]
 pub use lists::{Inspected, ListsState};
+pub use off::{any_enabled, off_for_this_run, set_off_for_this_run, OffExt, OffReason, DISABLE_ENV};
 #[allow(unused_imports, reason = "Settings → Extensions reaches it through here")]
 pub use settings::SettingsView;
 pub use surfaces::{ActiveSurface, ActiveSurfaceId};
@@ -237,8 +242,12 @@ impl InstalledExtSummary {
 /// See the module.
 pub struct ExtensionsService {
     data_paths: DataPaths,
-    /// `None` when [`HERONITE_DISABLE_EXTENSIONS`](self) is set.
+    /// `None` when they are off for this run ([`off_for_this_run`]).
     manager: Option<Arc<ExtManager>>,
+    /// Why they are off for this run.
+    off: Option<OffReason>,
+    /// While they are off: what is installed, read from disk.
+    off_list: Vec<OffExt>,
     host: Arc<AppLibraryHost>,
     installed: Vec<InstalledExtSummary>,
     /// The installed extensions are being read (the first time, or again).
@@ -381,8 +390,8 @@ impl ExtensionsService {
     fn new(data_paths: DataPaths, cx: &mut Context<Self>) -> Self {
         let (actions_tx, actions_rx) = unbounded();
         let host = Arc::new(AppLibraryHost::new(data_paths.clone(), actions_tx));
-        let disabled = crate::env::flag("HERONITE_DISABLE_EXTENSIONS");
-        let manager = (!disabled).then(|| {
+        let off = off_for_this_run();
+        let manager = off.is_none().then(|| {
             Arc::new(ExtManager::with_paths(
                 data_paths.root.clone(),
                 data_paths.general_extensions_local_dir(),
@@ -395,6 +404,8 @@ impl ExtensionsService {
         let mut service = Self {
             data_paths,
             manager,
+            off,
+            off_list: Vec::new(),
             host,
             installed: Vec::new(),
             loading: false,
@@ -421,9 +432,48 @@ impl ExtensionsService {
             data::set_active(Some(manager.data_store().clone()));
             service.start(manager, cx);
         } else {
-            log::info!("general extensions are off for this run (HERONITE_DISABLE_EXTENSIONS)");
+            if !dev::folders().is_empty() {
+                log::info!("the --ext-dev folders are not run: extensions are off for this run");
+            }
+            service.read_off_list(cx);
         }
         service
+    }
+
+    /// Reads what is installed for the Extensions window while they are off
+    /// for the run (nothing is started), then [`ExtensionsEvent::Changed`].
+    fn read_off_list(&mut self, cx: &mut Context<Self>) {
+        let root = self.data_paths.root.clone();
+        cx.spawn(async move |this, cx| {
+            let list = cx.background_spawn(async move { off::read_off_list(&root) }).await;
+            this.update(cx, |s, cx| {
+                s.off_list = list;
+                cx.emit(ExtensionsEvent::Changed);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// While they are off for the run: turns `id` on or off for the next
+    /// start (only its install record changes; nothing starts or stops).
+    fn set_enabled_while_off(&mut self, id: &str, enabled: bool, cx: &mut Context<Self>) -> Task<Result<(), String>> {
+        let (id, root, lists, data) = (id.to_owned(), self.data_paths.root.clone(), self.lists.clone(), self.data_paths.clone());
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_spawn(async move {
+                    let store = heronite_ext::ExtStore::new(&root);
+                    if enabled {
+                        // As when they run: a revoked or damaged extension is never marked enabled.
+                        store.load(&id, &lists.cached_revocations(&data)).map_err(|e| e.to_string())?;
+                    }
+                    store.set_enabled(&id, enabled).map(|_| ()).map_err(|e| e.to_string())
+                })
+                .await;
+            this.update(cx, |s, cx| s.read_off_list(cx)).ok();
+            result
+        })
     }
 
     /// Reads the cached lists' revocations and the installed extensions,
@@ -617,9 +667,19 @@ impl ExtensionsService {
         &self.data_paths
     }
 
-    /// Off for this run ([`HERONITE_DISABLE_EXTENSIONS`](self)).
+    /// Off for this run ([`off_for_this_run`]).
     pub fn disabled(&self) -> bool {
         self.manager.is_none()
+    }
+
+    /// Why they are off for this run, if they are.
+    pub fn off_reason(&self) -> Option<OffReason> {
+        self.off
+    }
+
+    /// While they are off for the run: what is installed (empty otherwise).
+    pub fn off_list(&self) -> &[OffExt] {
+        &self.off_list
     }
 
     pub fn manager(&self) -> Option<&Arc<ExtManager>> {
@@ -656,8 +716,10 @@ impl ExtensionsService {
     /// Turns `id` on (registered, started when needed) or off (its process
     /// stopped, its published data and grid proposal gone). A version a list
     /// revokes stays off.
+    /// While they are off for the run, only whether it runs from the next
+    /// start changes.
     pub fn set_enabled(&mut self, id: &str, enabled: bool, cx: &mut Context<Self>) -> Task<Result<(), String>> {
-        let Some(manager) = self.manager.clone() else { return Task::ready(Err(disabled_error())) };
+        let Some(manager) = self.manager.clone() else { return self.set_enabled_while_off(id, enabled, cx) };
         let (id, revoked) = (id.to_owned(), self.revoked.clone());
         let (library_seen, startup_sent) = (self.library_seen, self.startup_sent);
         if !enabled {

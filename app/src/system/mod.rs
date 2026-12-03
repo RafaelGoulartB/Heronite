@@ -19,6 +19,7 @@ pub mod settings;
 pub mod shortcuts;
 pub mod signals;
 pub mod single_instance;
+pub mod start_guard;
 pub mod tray;
 pub mod ui_scale;
 

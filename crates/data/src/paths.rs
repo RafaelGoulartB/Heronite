@@ -490,6 +490,12 @@ impl AppPaths {
     pub fn theme_activating(&self) -> PathBuf {
         self.config.join("theme-activating.json")
     }
+    /// Written as the app starts and removed once it has stayed up or quit:
+    /// found at start, the previous start failed (the app's start guard
+    /// turns the extensions off for the run). Never backed up.
+    pub fn start_guard(&self) -> PathBuf {
+        self.config.join("start-guard.json")
+    }
     /// The picture of Settings → Appearance → Background → "Your own
     /// picture", copied here so it survives the original moving.
     pub fn custom_background(&self) -> PathBuf {

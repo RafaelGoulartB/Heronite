@@ -147,6 +147,8 @@ enum ToastAction {
     UndoMetadata,
     /// Puts back the copies as they were before a link (Merge).
     UndoCopies(std::sync::Arc<heronite_data::copies::CopiesFile>),
+    /// Opens the Extensions window (they are off for this run).
+    OpenExtensions,
 }
 
 pub struct CollectionView {
@@ -580,6 +582,8 @@ impl CollectionView {
         let action = self.toast_action.clone().filter(|a| match a {
             ToastAction::Undo => self.sel.can_undo(),
             ToastAction::UndoMetadata => metadata_undo,
+            // A desktop window: console mode has its own Extensions screen.
+            ToastAction::OpenExtensions => !crate::console::active(),
             _ => true,
         });
         self.toast.clone().map(|(text, error)| {
@@ -633,6 +637,7 @@ impl CollectionView {
                                     heronite_i18n::tr!("How to fix")
                                 }
                                 ToastAction::LaunchProblem(_) => heronite_i18n::tr!("Details"),
+                                ToastAction::OpenExtensions => heronite_i18n::tr!("Extensions"),
                             })
                             .when(matches!(action, ToastAction::Undo | ToastAction::UndoCopies(_)), |d| {
                                 d.child(crate::ui::controls::kbd("Ctrl Z"))
@@ -678,6 +683,14 @@ impl CollectionView {
                                     ToastAction::UndoMetadata => {
                                         this.toast = None;
                                         crate::dialogs::metadata_update::hub::hub(cx).update(cx, |h, cx| h.undo(cx));
+                                    }
+                                    ToastAction::OpenExtensions => {
+                                        this.toast = None;
+                                        this.open_extensions_manager(
+                                            crate::dialogs::extensions_manager::ExtensionsModalTab::Installed,
+                                            window,
+                                            cx,
+                                        );
                                     }
                                 }
                                 cx.notify();
@@ -779,6 +792,7 @@ impl CollectionView {
         if !self.first_frame_logged {
             self.first_frame_logged = true;
             log::info!("first render after {:?}", self.started.elapsed());
+            crate::system::start_guard::first_frame(cx);
         }
         self.desktop_script(window, cx);
         self.images.drop_evicted(window);

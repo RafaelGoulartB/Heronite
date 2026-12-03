@@ -402,6 +402,8 @@ impl CollectionView {
                 let theme_label = themes_svc.active_resolved().map_or_else(|| "Heronite".to_string(), |t| t.name.clone());
                 let themes_trailing = Trailing::Meta(theme_label, theme_updates > 0);
                 let extensions_trailing = match crate::services::extensions::extensions_started(cx) {
+                    // Off for this run (safe mode, a start that failed).
+                    Some(svc) if svc.read(cx).disabled() => Trailing::Meta(tr!("Off").to_string(), false),
                     Some(svc) => {
                         let s = svc.read(cx);
                         let active = s.installed().iter().filter(|e| e.enabled() && e.error.is_none() && e.stopped().is_none()).count();
@@ -1216,6 +1218,9 @@ impl CollectionView {
             PageEvent::Navigate(page) => self.navigate(*page, window, cx),
             PageEvent::OpenStores => self.navigate(self.pages.stores_page(), window, cx),
             PageEvent::OpenConsoleExtensions => self.open_console_extensions(cx),
+            PageEvent::OpenExtensions => {
+                self.open_extensions_manager(crate::dialogs::extensions_manager::ExtensionsModalTab::Installed, window, cx)
+            }
             PageEvent::ScanRoms(initial) => self.open_scan_roms(initial.clone(), window, cx),
             PageEvent::ShowHidden(on) => self.set_show_hidden(*on, cx),
             PageEvent::HiddenPin(mode) => self.open_hidden_pin(*mode, cx),

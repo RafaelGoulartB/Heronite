@@ -214,6 +214,10 @@ pub(super) fn graceful_quit(cx: &mut App) {
         (s.runtime.clone(), s.tray.take())
     };
     log::info!("quitting");
+    // A quit (a restart for an update too) is no failed start, however soon
+    // it comes: the start guard's file goes before anything that may hang
+    // (unless an extension's boot intro has covered the window all along).
+    crate::system::start_guard::quit("quitting");
     // The window stays open while the app quits: a move or resize still
     // waiting for its timer is written now.
     save_placement(cx);

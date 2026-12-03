@@ -132,6 +132,7 @@ fn main() {
         }
         SingleInstance::Primary { server, messages } => (server, messages),
     };
+    services::extensions::set_off_for_this_run(extensions_off(&cli, server.is_some()));
     // SIGTERM / SIGINT / SIGHUP are a quit (see `system::signals`).
     let signals = system::signals::spawn();
     // Temp files of writes cut short by a crash or kill (only ours, by name).
@@ -158,6 +159,9 @@ fn main() {
             system::init(cx, cli, started, messages, signals);
         });
 
+    // The loop ended: whatever ended it, this start did not fail (unless an
+    // extension's boot intro covered the window all along).
+    system::start_guard::quit("the event loop ended");
     // Removes the socket of the single-instance server.
     drop(server);
     // "Restart now" after an update: the new version takes over the socket.
@@ -187,6 +191,26 @@ fn migrate_from_heroic() -> heronite_data::migrate::Outcome {
             std::process::exit(1);
         }
     }
+}
+
+/// Why the general extensions are off for this run, if they are:
+/// `HERONITE_DISABLE_EXTENSIONS`, `--safe-mode`, or the start guard (the
+/// previous start did not stay up). Only the instance (`holds_lock`: it
+/// holds the single-instance lock) reads and arms the guard's file, see
+/// `system::start_guard`.
+fn extensions_off(cli: &system::cli::Cli, holds_lock: bool) -> Option<services::extensions::OffReason> {
+    use services::extensions::OffReason;
+    let env = env::flag(services::extensions::DISABLE_ENV);
+    if !holds_lock {
+        return OffReason::choose(env, cli.safe_mode, false);
+    }
+    let data_paths = heronite_data::DataPaths::detect();
+    let file = heronite_data::AppPaths::for_data(&data_paths).start_guard();
+    let can_run = !cli.ext_dev.is_empty() || services::extensions::any_enabled(&data_paths.root);
+    let failed = system::start_guard::previous_start_failed(&file, can_run);
+    let off = OffReason::choose(env, cli.safe_mode, failed);
+    system::start_guard::arm(file, off.is_none(), can_run);
+    off
 }
 
 enum SingleInstance {

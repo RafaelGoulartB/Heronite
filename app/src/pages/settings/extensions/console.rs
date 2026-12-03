@@ -18,7 +18,9 @@ pub(in crate::pages::settings) fn console_rows(cx: &App) -> Vec<Row> {
             (s.installed().iter().filter(|e| e.enabled()).count(), s.installed().len())
         })
         .unwrap_or_default();
-    let desc = if installed == 0 {
+    let desc = if let Some(off) = crate::services::extensions::off_for_this_run() {
+        off.text().to_string()
+    } else if installed == 0 {
         tr!("No extension is installed yet. Install them from the desktop's Extensions window.").to_string()
     } else {
         format!("{} · {}", trn!(installed, "{n} extension installed", "{n} extensions installed"), tr!("{enabled} on", enabled))

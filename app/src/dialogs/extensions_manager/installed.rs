@@ -12,7 +12,7 @@ use super::{ExtensionsManagerDialog, ExtensionsModalTab, Face};
 use crate::icons::Icon;
 use crate::pages::settings::extensions::{origin_badge_text, risk_pill};
 use crate::pages::{status_pill, tag_pill};
-use crate::services::extensions::InstalledExtSummary;
+use crate::services::extensions::{InstalledExtSummary, OffExt, OffReason};
 use crate::theme;
 use crate::ui::controls::{action_button, button, button_sm, checkbox, icon_action_button, icon_button_sm, toggle, ButtonKind};
 use crate::ui::fields::meta_text;
@@ -20,21 +20,14 @@ use crate::ui::icon;
 
 impl ExtensionsManagerDialog {
     pub(super) fn render_installed(&self, height: f32, cx: &mut Context<Self>) -> Div {
-        let (installed, updates, disabled, loading) = {
+        let (installed, updates, off, loading) = {
             let s = self.service.read(cx);
-            (s.installed().to_vec(), s.updates().to_vec(), s.disabled(), s.loading())
+            let off = s.off_reason().map(|r| (r, s.off_list().to_vec()));
+            (s.installed().to_vec(), s.updates().to_vec(), off, s.loading())
         };
 
-        if disabled {
-            return div()
-                .h(px(height))
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_center()
-                .gap(px(10.))
-                .child(icon(Icon::Extension, px(30.), theme::text_dim()))
-                .child(div().text_size(px(15.)).text_color(theme::text_primary()).child(tr!("Extensions are disabled for this session.")));
+        if let Some((reason, list)) = off {
+            return self.render_off(reason, list, height, cx);
         }
 
         if loading && installed.is_empty() {
@@ -123,6 +116,82 @@ impl ExtensionsManagerDialog {
         }
 
         div().child(list)
+    }
+
+    /// Off for this run: why, and what is installed, each with its switch
+    /// for the next start (nothing starts now).
+    fn render_off(&self, reason: OffReason, list: Vec<OffExt>, height: f32, cx: &mut Context<Self>) -> Div {
+        let head = div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(10.))
+            .py(px(18.))
+            .px(px(40.))
+            .child(icon(Icon::Extension, px(30.), theme::text_dim()))
+            .child(div().text_size(px(15.)).text_color(theme::text_primary()).text_center().child(reason.text()))
+            .when(!list.is_empty(), |d| {
+                d.child(
+                    div()
+                        .max_w(px(460.))
+                        .text_center()
+                        .child(meta_text(tr!("They stay installed. What you turn on or off here applies from the next start."))),
+                )
+            });
+        let error = self.browse_error.clone().map(|err| {
+            div()
+                .mb(px(8.))
+                .p(px(10.))
+                .rounded(px(10.))
+                .bg(Hsla { a: 0.1, ..theme::danger().into() })
+                .text_size(px(12.5))
+                .text_color(theme::danger_text())
+                .child(err)
+        });
+        if list.is_empty() {
+            return div().h(px(height)).flex().flex_col().justify_center().child(head);
+        }
+        let mut rows = div().id("ext-off-list").flex_1().min_h_0().overflow_y_scroll().flex().flex_col().gap(px(8.)).pr(px(4.));
+        for ext in list {
+            let (id, on) = (ext.id.clone(), ext.enabled);
+            rows = rows.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(14.))
+                    .p(px(12.))
+                    .rounded(px(14.))
+                    .bg(theme::ink_a(0.03))
+                    .border_1()
+                    .border_color(theme::ink_a(0.08))
+                    .child(icon(Icon::Extension, px(20.), if on { theme::accent() } else { theme::text_muted() }))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .gap(px(2.))
+                            .child(
+                                div()
+                                    .text_size(px(14.5))
+                                    .font_weight(theme::W_500)
+                                    .text_color(theme::text_primary())
+                                    .truncate()
+                                    .child(ext.name),
+                            )
+                            .when(!ext.version.is_empty(), |d| {
+                                d.child(div().text_size(px(12.)).text_color(theme::text_dim()).child(format!("v{}", ext.version)))
+                            }),
+                    )
+                    .child(toggle(SharedString::from(format!("ext-off-toggle-{}", ext.id)), on, false).on_click(cx.listener(
+                        move |this, _, _, cx| {
+                            this.toggle_enabled(id.clone(), !on, cx);
+                        },
+                    ))),
+            );
+        }
+        div().h(px(height)).flex().flex_col().child(head).children(error).child(rows)
     }
 
     fn render_installed_row(
@@ -354,11 +423,16 @@ impl ExtensionsManagerDialog {
     }
 
     pub(super) fn render_installed_footer(&self, cx: &mut Context<Self>) -> Div {
-        let (total, active) = {
+        let (total, active, off) = {
             let s = self.service.read(cx);
-            let total = s.installed().len();
-            let active = s.installed().iter().filter(|e| e.enabled() && e.error.is_none() && e.stopped().is_none()).count();
-            (total, active)
+            if s.disabled() {
+                // Off for this run: installed, none running.
+                (s.off_list().len(), 0, true)
+            } else {
+                let total = s.installed().len();
+                let active = s.installed().iter().filter(|e| e.enabled() && e.error.is_none() && e.stopped().is_none()).count();
+                (total, active, false)
+            }
         };
         let summary = if total == 0 {
             tr!("No extensions installed").into()
@@ -374,23 +448,26 @@ impl ExtensionsManagerDialog {
             .child(div().flex_none().text_size(px(12.)).text_color(theme::text_dim()).child(summary))
             .child(div().flex_none().w(px(10.)))
             .child(super::stability_note())
-            .child(icon_action_button(
-                "ext-inst-from-file",
-                ButtonKind::Ghost,
-                Icon::FolderOpen,
-                tr!("Install from file\u{2026}"),
-                cx.listener(|this, _, window, cx| this.pick_file(ExtensionsModalTab::Installed, window, cx)),
-            ))
-            .child(icon_action_button(
-                "ext-inst-lists",
-                ButtonKind::Ghost,
-                Icon::Link,
-                tr!("Lists\u{2026}"),
-                cx.listener(|this, _, _, cx| {
-                    this.face = Face::Lists { return_to: ExtensionsModalTab::Installed };
-                    cx.notify();
-                }),
-            ))
+            // Off for this run: nothing can be installed or added.
+            .when(!off, |d| {
+                d.child(icon_action_button(
+                    "ext-inst-from-file",
+                    ButtonKind::Ghost,
+                    Icon::FolderOpen,
+                    tr!("Install from file\u{2026}"),
+                    cx.listener(|this, _, window, cx| this.pick_file(ExtensionsModalTab::Installed, window, cx)),
+                ))
+                .child(icon_action_button(
+                    "ext-inst-lists",
+                    ButtonKind::Ghost,
+                    Icon::Link,
+                    tr!("Lists\u{2026}"),
+                    cx.listener(|this, _, _, cx| {
+                        this.face = Face::Lists { return_to: ExtensionsModalTab::Installed };
+                        cx.notify();
+                    }),
+                ))
+            })
             .child(button("ext-inst-done", ButtonKind::Glass, tr!("Done")).on_click(cx.listener(|this, _, _, cx| this.close(cx))))
     }
 }
