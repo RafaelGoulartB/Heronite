@@ -164,18 +164,18 @@ pub(super) fn items(ext_slots: &BTreeMap<String, ExtSlotPrefs>, show_extensions:
     out
 }
 
+/// The next item up or down, past the separators: past the last item it goes
+/// back to the first, and above the first to the last.
 fn step(items: &[Item], from: usize, down: bool) -> usize {
+    let n = items.len();
     let mut i = from;
-    loop {
-        let next = if down { i + 1 } else { i.wrapping_sub(1) };
-        if next >= items.len() {
-            return from;
-        }
-        i = next;
+    for _ in 0..n {
+        i = if down { (i + 1) % n } else { (i + n - 1) % n };
         if items[i] != Item::Separator {
             return i;
         }
     }
+    from
 }
 
 /// Width of the sidebar (design px).
@@ -640,13 +640,20 @@ mod tests {
     use heronite_data::console_theme::{MenuStyle, Side};
 
     #[test]
-    fn steps_skip_separators_and_stop_at_the_ends() {
+    fn steps_skip_separators_and_wrap_at_the_ends() {
         let items = items(&Default::default(), false);
         let add = items.iter().position(|i| *i == Item::AddGame).unwrap();
+        let last = items.len() - 1;
+        assert_eq!(items[0], Item::Go(crate::pages::Page::Collection));
+        assert_eq!(items[last], Item::Power);
         assert_eq!(step(&items, add - 2, true), add);
         assert_eq!(step(&items, add, false), add - 2);
-        assert_eq!(step(&items, 0, false), 0);
-        assert_eq!(step(&items, items.len() - 1, true), items.len() - 1);
+        assert_eq!(step(&items, 0, false), last);
+        assert_eq!(step(&items, last, true), 0);
+        let nav = |cur, pad| navigate(MenuStyle::Sidebar, Side::Left, &items, cur, pad);
+        assert_eq!(nav(0, Pad::Up), Move::To(last));
+        assert_eq!(nav(last, Pad::Down), Move::To(0));
+        assert_eq!(navigate(MenuStyle::Rail, Side::Left, &items, 0, Pad::Up), Move::To(last));
     }
 
     #[test]
