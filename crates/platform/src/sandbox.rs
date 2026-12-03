@@ -2,10 +2,12 @@
 //! no network access, no home directory, and bounded lifetime / memory.
 //!
 //! * **Linux (inside Flatpak):** wraps with `flatpak-spawn --sandbox --no-network
-//!   --die-with-parent`.
+//!   --die-with-parent` (bubblewrap cannot make namespaces inside Flatpak's
+//!   own sandbox). When that subsandbox cannot be made (no Flatpak portal),
+//!   the helper is not started: [`build_isolated_command`] fails saying why.
 //! * **Linux (outside Flatpak):** wraps with bubblewrap (`bwrap --unshare-all
 //!   --die-with-parent`) exposing only read-only system libraries and the
-//!   helper's directory, with an empty environment. Falls back to a direct
+//!   helper binary itself, with an empty environment. Falls back to a direct
 //!   command with `env_clear()` (logging a warning) if `bwrap` or unprivileged
 //!   user namespaces are unavailable.
 //! * **Windows:** starts the helper with `CREATE_NO_WINDOW` and attaches a Win32
@@ -79,7 +81,10 @@ mod sys {
 
     pub(super) fn build_isolated_command(spec: &HostSandboxSpec) -> io::Result<Command> {
         if crate::flatpak::active() {
-            return Ok(flatpak_spawn_command(spec));
+            return match flatpak_subsandbox() {
+                Ok(()) => Ok(flatpak_spawn_command(spec)),
+                Err(why) => Err(io::Error::new(io::ErrorKind::Unsupported, why.clone())),
+            };
         }
         if let Some(bwrap) = available_bwrap() {
             return Ok(bwrap_command(bwrap, spec));
@@ -114,13 +119,58 @@ mod sys {
             "/bin",
             "/bin",
         ]);
-        if let Some(dir) = spec.binary.parent().filter(|p| !p.as_os_str().is_empty() && *p != Path::new("/")) {
-            cmd.arg("--ro-bind").arg(dir).arg(dir);
+        cmd.args(["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]);
+        // The binary alone, not its folder (which may be a home folder, or
+        // /tmp with the session's sockets), and after the tmpfs: the
+        // AppImage runs from a FUSE mount under /tmp (/tmp/.mount_*), which
+        // the tmpfs would otherwise hide. A bare name is looked up on the
+        // sandbox's PATH.
+        let binary = sandbox_path(&spec.binary);
+        if binary.parent().is_some_and(|p| !p.as_os_str().is_empty()) {
+            cmd.arg("--ro-bind").arg(&binary).arg(&binary);
         }
-        cmd.args(["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--clearenv", "--"]);
-        cmd.arg(&spec.binary);
+        cmd.args(["--clearenv", "--"]);
+        cmd.arg(&binary);
         cmd.args(&spec.args);
         cmd
+    }
+
+    /// `binary` as the sandbox binds and runs it: absolute, without
+    /// symlinks (a link's target may be outside what the sandbox shows). A
+    /// bare name stays as it is.
+    fn sandbox_path(binary: &Path) -> PathBuf {
+        if binary.parent().is_none_or(|p| p.as_os_str().is_empty()) {
+            return binary.to_path_buf();
+        }
+        std::fs::canonicalize(binary).or_else(|_| std::path::absolute(binary)).unwrap_or_else(|_| binary.to_path_buf())
+    }
+
+    /// Whether `flatpak-spawn --sandbox` works here (it needs the Flatpak
+    /// portal on the host), found out once; else why not, logged once.
+    fn flatpak_subsandbox() -> Result<(), &'static String> {
+        static PROBE: OnceLock<Result<(), String>> = OnceLock::new();
+        PROBE
+            .get_or_init(|| {
+                let probe = Command::new("flatpak-spawn")
+                    .args(["--sandbox", "--no-network", "--die-with-parent", "true"])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::piped())
+                    .output();
+                let result = match probe {
+                    Ok(out) if out.status.success() => Ok(()),
+                    Ok(out) => {
+                        Err(format!("flatpak-spawn --sandbox failed ({}): {}", out.status, String::from_utf8_lossy(&out.stderr).trim()))
+                    }
+                    Err(e) => Err(format!("flatpak-spawn cannot be started: {e}")),
+                };
+                if let Err(why) = &result {
+                    log::error!("sandbox: {why}; sandboxed helpers are not started inside Flatpak without it");
+                }
+                result
+            })
+            .as_ref()
+            .map(|_| ())
     }
 
     pub(super) fn direct_command(spec: &HostSandboxSpec) -> Command {
@@ -354,15 +404,15 @@ mod tests {
                 "--ro-bind-try",
                 "/bin",
                 "/bin",
-                "--ro-bind",
-                "/opt/heronite",
-                "/opt/heronite",
                 "--proc",
                 "/proc",
                 "--dev",
                 "/dev",
                 "--tmpfs",
                 "/tmp",
+                "--ro-bind",
+                "/opt/heronite/heronite-ext-host",
+                "/opt/heronite/heronite-ext-host",
                 "--clearenv",
                 "--",
                 "/opt/heronite/heronite-ext-host",
@@ -391,6 +441,27 @@ mod tests {
         let mut cmd = build_isolated_command(&spec(true_bin, &[])).unwrap();
         let status = cmd.status().unwrap();
         assert!(status.success(), "isolated command failed: {status}");
+    }
+
+    /// A helper under /tmp, like the AppImage's (its FUSE mount is
+    /// /tmp/.mount_*), is not hidden by the sandbox's own /tmp, and the rest
+    /// of its folder stays out of the sandbox.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_helper_under_tmp_runs_and_its_folder_stays_hidden() {
+        let sh = ["/usr/bin/sh", "/bin/sh"].into_iter().find(|p| std::path::Path::new(p).is_file()).unwrap();
+        let dir = tempfile::Builder::new().prefix(".mount_test").tempdir_in("/tmp").unwrap();
+        let helper = dir.path().join("helper");
+        std::fs::copy(sh, &helper).unwrap();
+        std::fs::write(dir.path().join("secret"), "x").unwrap();
+        let mut script = format!("test -x {}/helper", dir.path().display());
+        let probe = build_isolated_command(&spec(helper.to_str().unwrap(), &[])).unwrap();
+        if probe.get_program().to_string_lossy().ends_with("bwrap") {
+            script += &format!(" && ! test -e {}/secret", dir.path().display());
+        }
+        let mut cmd = build_isolated_command(&spec(helper.to_str().unwrap(), &["-c", &script])).unwrap();
+        let status = cmd.status().unwrap();
+        assert!(status.success(), "isolated helper under /tmp failed: {status}");
     }
 
     #[test]

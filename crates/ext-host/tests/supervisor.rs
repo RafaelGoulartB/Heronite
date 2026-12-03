@@ -279,6 +279,25 @@ fn a_package_runs_under_the_sandbox() {
     assert_eq!(r, json!({ "title": "Portal", "id": 7 }));
 }
 
+/// The AppImage runs from a FUSE mount under /tmp (/tmp/.mount_*): the
+/// sandbox's own empty /tmp must not hide the host binary there.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_host_binary_under_tmp_runs_under_the_sandbox() {
+    let mount = tempfile::Builder::new().prefix(".mount_Heronite").tempdir_in("/tmp").unwrap();
+    let bin = mount.path().join("usr/bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let host = bin.join("heronite-ext-host");
+    std::fs::copy(env!("CARGO_BIN_EXE_heronite-ext-host"), &host).unwrap();
+    let mut c = config();
+    c.host_binary = host;
+    c.sandboxed = true;
+    let sup = ExtensionSupervisor::new(c, Arc::new(Library::default()));
+    sup.register(spec("from-tmp", MAIN));
+    let r = sup.invoke("from-tmp", "hello", json!({ "id": 3 }), InvokeOptions::command()).unwrap();
+    assert_eq!(r, json!({ "title": "Portal", "id": 3 }));
+}
+
 #[test]
 fn a_request_that_times_out_is_cancelled_in_the_process() {
     // `a` starts a slow host call that `b` shares; `a` times out first.
