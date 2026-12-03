@@ -17,7 +17,7 @@ pub fn load_game(paths: &DataPaths, app_name: &str) -> Option<LoadedGame> {
     let meta = metas.games.get(app_name).cloned();
     let runners: Vec<String> = match &meta {
         Some(m) => vec![m.runner.clone()],
-        None => vec!["sideload".into(), "legendary".into(), "gog".into(), "nile".into()],
+        None => vec!["sideload".into(), "legendary".into(), "gog".into(), "nile".into(), "itch".into()],
     };
     for runner in runners {
         if let Some(info) = find_in_library(paths, &runner, app_name) {
@@ -33,10 +33,11 @@ pub fn find_in_library(paths: &DataPaths, runner: &str, app_name: &str) -> Optio
             let lib: SideloadLibraryFile = json_store::read(&paths.sideload_library()).ok()?;
             lib.games.into_iter().find(|g| g.app_name == app_name)
         }
-        "legendary" | "gog" | "nile" => {
+        "legendary" | "gog" | "nile" | "itch" => {
             let path = match runner {
                 "legendary" => paths.legendary_library(),
                 "gog" => paths.gog_library(),
+                "itch" => paths.itch_library(),
                 _ => paths.nile_library(),
             };
             let lib: StoreLibraryFile = json_store::read(&path).ok()?;

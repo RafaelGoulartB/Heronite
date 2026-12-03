@@ -35,6 +35,7 @@ enum Loaded {
     Gog(GogInfo),
     /// `(download, disk)` bytes.
     Amazon(heronite_amazon::info::InstallInfo),
+    Itch(heronite_itch::ops::InstallInfo),
 }
 
 pub struct StoreInstallDialog {
@@ -145,6 +146,8 @@ impl StoreInstallDialog {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        // butler cannot import a copy already on disk.
+        let mode = if store == Store::Itch { StoreInstallMode::Install } else { mode };
         let app_name = game.get("app_name").and_then(Value::as_str).unwrap_or_default().to_string();
         let title = game.get("title").and_then(Value::as_str).unwrap_or(&app_name).to_string();
         // Windows has no `HOME` of its own: the user's folder.
@@ -223,6 +226,11 @@ impl StoreInstallDialog {
         self.mode == StoreInstallMode::Import
     }
 
+    /// butler cannot import a copy already on disk.
+    fn can_import(&self) -> bool {
+        self.store != Store::Itch
+    }
+
     /// Wine settings apply to Windows builds on Linux; an imported copy's
     /// platform is unknown, so they are offered too.
     fn wine_applies(&self) -> bool {
@@ -265,6 +273,7 @@ impl StoreInstallDialog {
                             let nile = Nile::locate_or_install(&data_paths)?;
                             heronite_amazon::info::install_info(&data_paths, &nile, &app).map(Loaded::Amazon)
                         }
+                        Store::Itch => heronite_itch::ops::install_info(&data_paths, &app).map(Loaded::Itch),
                     }
                 })
                 .await;
@@ -291,6 +300,11 @@ impl StoreInstallDialog {
             if !i.languages.contains(&self.language) {
                 self.language = if i.languages.is_empty() { String::new() } else { i.default_language(ui_language()) };
             }
+        }
+        if let Loaded::Itch(i) = &loaded {
+            // butler picks the download: the Wine choices show for a Windows one.
+            self.platform = if i.windows { "Windows" } else { "linux" }.into();
+            self.platforms = vec![self.platform.clone()];
         }
         self.info = Some(loaded);
         self.info_error = None;
@@ -356,6 +370,7 @@ impl StoreInstallDialog {
                 (download as f64, disk as f64)
             }
             Loaded::Amazon(i) => (i.download_size as f64, i.disk_size as f64),
+            Loaded::Itch(i) => (i.download_size as f64, i.disk_size as f64),
         })
     }
 

@@ -1,5 +1,7 @@
-//! Settings → Integrations → Sunshine: keeps the picked games in Sunshine's
-//! application list (`heronite_sunshine`), so Moonlight can start them.
+//! Settings → Integrations → Sunshine: keeps the picked games in the
+//! application list of Sunshine or its fork Apollo (`heronite_sunshine`),
+//! so Moonlight can start them. Which of the two answers is found out by
+//! the sync and kept for the texts ([`Sunshine::host_name`]).
 //!
 //! A sync runs when the Collection loads a library whose picked games
 //! differ from the last synced ones ([`library_loaded`], a few seconds after
@@ -18,7 +20,7 @@ use gpui_kit::*;
 use heronite_data::{AppPaths, DataPaths, Library};
 use heronite_i18n::tr;
 use heronite_sunshine::prefs::Prefs;
-use heronite_sunshine::{install, Client, Error, Report};
+use heronite_sunshine::{install, Client, Dialect, Error, Report};
 
 /// Wait after a library change before syncing (installs come in bursts).
 const SETTLE: Duration = Duration::from_secs(3);
@@ -56,21 +58,21 @@ impl Problem {
         }
     }
 
-    /// For the Settings card.
-    pub fn text(&self) -> String {
+    /// For the Settings card. `host`: what to call the host ([`Sunshine::host_name`]).
+    pub fn text(&self, host: &str) -> String {
         match self {
-            Problem::NoPassword => tr!("Type Sunshine's user name and password, then Connect.").into(),
+            Problem::NoPassword => tr!("Type the user name and password of {host}, then Connect.", host),
             Problem::Secret(e) => tr!("The password could not be kept safely: {error}", error = e.as_str()),
-            Problem::BadAddress => tr!("That is not a Sunshine address. It looks like https://localhost:47990.").into(),
+            Problem::BadAddress => tr!("That is not a web address. It looks like https://localhost:47990.").into(),
             Problem::NotThisComputer => {
-                tr!("Sunshine has to run on this computer, where your games and their covers are. Use https://localhost:47990.").into()
+                tr!("{host} has to run on this computer, where your games and their covers are. Use https://localhost:47990.", host)
             }
-            Problem::NotInstalled => tr!("Sunshine is not installed on this computer, or it is not at this address.").into(),
-            Problem::NotRunning => tr!("Sunshine is not running, or it is not at this address. Start it and try again.").into(),
-            Problem::Unauthorized => tr!("Sunshine refused the user name or password.").into(),
-            Problem::NotSetUp => tr!("Sunshine has no account yet: open its web page once to create one.").into(),
-            Problem::Forbidden => tr!("Sunshine does not accept this computer at this address.").into(),
-            Problem::Other(e) => tr!("Sunshine answered with an error: {error}", error = e.as_str()),
+            Problem::NotInstalled => tr!("{host} is not installed on this computer, or it is not at this address.", host),
+            Problem::NotRunning => tr!("{host} is not running, or it is not at this address. Start it and try again.", host),
+            Problem::Unauthorized => tr!("{host} refused the user name or password.", host),
+            Problem::NotSetUp => tr!("{host} has no account yet: open its web page once to create one.", host),
+            Problem::Forbidden => tr!("{host} does not accept this computer at this address.", host),
+            Problem::Other(e) => tr!("{host} answered with an error: {error}", host, error = e.as_str()),
         }
     }
 }
@@ -113,6 +115,9 @@ pub struct Sunshine {
     pending: Option<Task<()>>,
     /// The last problem written to the log.
     logged: Option<Problem>,
+    /// Which host answers at the address (Sunshine or its fork Apollo), as
+    /// the last sync that got that far found out; `None` until then.
+    host: Option<Dialect>,
 }
 
 struct SunshineGlobal(Entity<Sunshine>);
@@ -137,6 +142,7 @@ pub fn get(cx: &mut App) -> Entity<Sunshine> {
         again: None,
         pending: None,
         logged: None,
+        host: None,
     });
     cx.set_global(SunshineGlobal(entity.clone()));
     entity
@@ -154,6 +160,12 @@ impl Sunshine {
 
     pub fn status(&self) -> &Status {
         &self.status
+    }
+
+    /// What the texts call the host: the one found at the address, or
+    /// "Sunshine or Apollo" while none has answered yet.
+    pub fn host_name(&self) -> String {
+        self.host.map_or_else(|| tr!("Sunshine or Apollo").to_string(), |d| d.name().to_string())
     }
 
     /// A password is kept (on Windows; elsewhere the keyring is only read
@@ -210,6 +222,10 @@ impl Sunshine {
     /// and syncs.
     pub fn connect(&mut self, address: String, username: String, password: String, cx: &mut Context<Self>) {
         let address = heronite_sunshine::api::normalize_address(&address).unwrap_or(address);
+        if address != self.prefs.address {
+            // Another address may be another host.
+            self.host = None;
+        }
         self.prefs.address = address;
         self.prefs.username = username;
         self.prefs.enabled = true;
@@ -251,7 +267,7 @@ impl Sunshine {
 
     fn fail(&mut self, problem: Problem, cx: &mut Context<Self>) {
         if self.logged.as_ref() != Some(&problem) {
-            log::warn!("Sunshine: {}", problem.text());
+            log::warn!("Sunshine: {}", problem.text(&self.host_name()));
             self.logged = Some(problem.clone());
         }
         // "Not installed" is a guess from the usual install places (a build
@@ -293,7 +309,8 @@ impl Sunshine {
                 match result {
                     Ok((password, done)) => {
                         s.password = Some(password);
-                        s.finish(job, done, cx);
+                        let (done, host) = done;
+                        s.finish(job, done, host, cx);
                     }
                     Err(problem) => s.fail(problem, cx),
                 }
@@ -306,12 +323,17 @@ impl Sunshine {
         .detach();
     }
 
-    fn finish(&mut self, job: Job, done: Result<(Report, usize), Problem>, cx: &mut Context<Self>) {
+    /// `host`: who answered, when the job got far enough to find out.
+    fn finish(&mut self, job: Job, done: Result<(Report, usize), Problem>, host: Option<Dialect>, cx: &mut Context<Self>) {
+        if host.is_some() {
+            self.host = host;
+        }
         match done {
             Ok((report, entries)) => {
                 if report.changed() {
                     log::info!(
-                        "Sunshine: {} added, {} updated, {} removed ({entries} entries)",
+                        "{}: {} added, {} updated, {} removed ({entries} entries)",
+                        self.host_name(),
                         report.added,
                         report.updated,
                         report.removed
@@ -331,20 +353,27 @@ impl Sunshine {
 }
 
 /// The blocking part of a job: read the library, build the entries and
-/// bring Sunshine in line. Returns what changed and how many entries
-/// Heronite has there now.
-fn run(data_paths: &DataPaths, prefs: &Prefs, password: &str, job: Job) -> Result<(Report, usize), Problem> {
-    let client = Client::new(&prefs.address, &prefs.username, password).map_err(Problem::from_api)?;
+/// bring Sunshine (or Apollo) in line. Returns what changed and how many
+/// entries Heronite has there now, and which host answered when the job
+/// got far enough to find out (even if it failed later).
+fn run(data_paths: &DataPaths, prefs: &Prefs, password: &str, job: Job) -> (Result<(Report, usize), Problem>, Option<Dialect>) {
+    match Client::new(&prefs.address, &prefs.username, password) {
+        Ok(client) => (work(&client, data_paths, prefs, job), client.dialect()),
+        Err(e) => (Err(Problem::from_api(e)), None),
+    }
+}
+
+fn work(client: &Client, data_paths: &DataPaths, prefs: &Prefs, job: Job) -> Result<(Report, usize), Problem> {
     if job == Job::Clear {
-        let removed = heronite_sunshine::sync::remove_all(&client).map_err(Problem::from_api)?;
+        let removed = heronite_sunshine::sync::remove_all(client).map_err(Problem::from_api)?;
         return Ok((Report { removed, ..Default::default() }, 0));
     }
-    // Reach Sunshine before the covers are rendered: a wrong password or a
-    // stopped Sunshine is told at once.
+    // Reach the host before the covers are rendered: a wrong password or a
+    // stopped host is told at once.
     client.apps().map_err(Problem::from_api)?;
     let lib = Library::load(data_paths).map_err(|e| Problem::Other(format!("{e:#}")))?;
     let entries = wanted::entries(data_paths, &lib, prefs);
-    let report = heronite_sunshine::sync(&client, &entries).map_err(Problem::from_api)?;
+    let report = heronite_sunshine::sync(client, &entries).map_err(Problem::from_api)?;
     wanted::remove_stale_covers(data_paths, &entries);
     Ok((report, entries.len()))
 }

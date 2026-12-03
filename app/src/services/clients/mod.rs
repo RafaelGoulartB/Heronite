@@ -386,6 +386,17 @@ impl Clients {
         cx.notify();
     }
 
+    /// Settings → Library brought back `app_name`, a game of `client` the
+    /// user took out (`removed_games::release` already let it in): the
+    /// client syncs now, and for EA the account's library is read again.
+    pub fn restored(&mut self, client: Client, app_name: &str, cx: &mut Context<Self>) {
+        self.state_mut(client).removed.remove(app_name);
+        self.sync(client, cx);
+        if client == Client::Ea {
+            self.read_ea(true, cx);
+        }
+    }
+
     /// Looks at `clients` (files only) and, with `sync`, brings the games of
     /// the installed ones into the Collection. A look asked while one runs
     /// is done once it ends.

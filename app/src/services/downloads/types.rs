@@ -42,22 +42,25 @@ pub struct GameFlags {
     pub third_party: bool,
 }
 
-/// The stores besides Epic: their games install through gogdl / nile but
-/// share the download queue, the Collection glue and the pages with Epic.
+/// The stores besides Epic: their games install through gogdl / nile /
+/// butler but share the download queue, the Collection glue and the pages
+/// with Epic.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Store {
     Gog,
     Amazon,
+    Itch,
 }
 
 impl Store {
-    pub const ALL: [Store; 2] = [Store::Gog, Store::Amazon];
+    pub const ALL: [Store; 3] = [Store::Gog, Store::Amazon, Store::Itch];
 
     /// The part of the app it is (`heronite_platform::features`).
     pub fn feature(self) -> heronite_platform::Feature {
         match self {
             Store::Gog => heronite_platform::Feature::GogStore,
             Store::Amazon => heronite_platform::Feature::AmazonStore,
+            Store::Itch => heronite_platform::Feature::ItchStore,
         }
     }
 
@@ -71,6 +74,7 @@ impl Store {
         match self {
             Store::Gog => "gog",
             Store::Amazon => "nile",
+            Store::Itch => "itch",
         }
     }
 
@@ -78,6 +82,7 @@ impl Store {
         match runner {
             "gog" => Some(Store::Gog),
             "nile" => Some(Store::Amazon),
+            "itch" => Some(Store::Itch),
             _ => None,
         }
     }
@@ -87,6 +92,7 @@ impl Store {
         match self {
             Store::Gog => "GOG",
             Store::Amazon => "Amazon Games",
+            Store::Itch => "itch.io",
         }
     }
 
@@ -95,6 +101,7 @@ impl Store {
         match self {
             Store::Gog => heronite_data::store_folders::GOG,
             Store::Amazon => heronite_data::store_folders::AMAZON,
+            Store::Itch => heronite_data::store_folders::ITCH,
         }
     }
 }

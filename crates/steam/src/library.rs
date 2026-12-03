@@ -354,6 +354,63 @@ pub fn import_from(paths: &DataPaths, read: LibraryRead, steam_bin: Option<&str>
     Ok(report)
 }
 
+/// Writes again the Steam entry of `app_id` the user took out of the
+/// Collection (`heronite_data::removed_games`): a game the Collection also
+/// has from another store would otherwise only come back as that entry's
+/// twin. The entry is not marked as added by this app
+/// ([`heronite_data::steam_owned::AUTO_KEY`]), so it stays apart from such a
+/// twin. Install state, play time and the Family mark come from the cached
+/// library; `title` stands in for a game it no longer lists. False when the
+/// Collection has a Steam entry of the game already. Blocking.
+pub fn restore(paths: &DataPaths, app_id: &str, title: &str, steam_bin: Option<&str>) -> Result<bool> {
+    let metas: LocalMetaFile = json_store::read(&paths.local_meta())?;
+    let app_name = format!("steam_{app_id}");
+    let present = metas.games.contains_key(&app_name)
+        || metas.games.values().any(|m| m.launch_kind == "steam-uri" && m.steam_app_id.as_deref() == Some(app_id));
+    if present {
+        return Ok(false);
+    }
+    let cached = SteamOwnedFile::read(paths);
+    let owned = cached.owned_or_shared(app_id);
+    let statuses = heronite_data::status::load_statuses(paths).unwrap_or_else(|_| heronite_data::status::default_statuses());
+    let minutes = owned.map_or(0, |g| g.playtime_minutes);
+    let status = heronite_data::status::inferred_status_id(minutes as f64, &statuses);
+    let name = owned.map(|g| g.name.clone()).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| title.to_string());
+    let (mut info, mut meta) = steam_sideload_entry(&SteamInstalledGame { app_id: app_id.to_string(), name }, steam_bin, &status);
+    meta.extra.remove(heronite_data::steam_owned::AUTO_KEY);
+    if !owned.is_some_and(|g| g.installed) {
+        info.is_installed = false;
+        info.install.executable = Some(String::new());
+    }
+    if owned.is_some_and(|g| g.share.is_some()) {
+        meta.extra.insert(FAMILY_KEY.into(), Value::Bool(true));
+    }
+    json_store::update::<LocalMetaFile, _>(&paths.local_meta(), |file| {
+        file.games.entry(meta.app_name.clone()).or_insert_with(|| meta.clone());
+        Ok(())
+    })?;
+    json_store::update_value(&paths.sideload_library(), |doc| {
+        if !doc.is_object() {
+            *doc = Value::Object(Map::new());
+        }
+        let obj = doc.as_object_mut().expect("object");
+        let games = obj.entry("games").or_insert_with(|| Value::Array(Vec::new()));
+        if !games.is_array() {
+            *games = Value::Array(Vec::new());
+        }
+        let list = games.as_array_mut().expect("array");
+        if !list.iter().any(|g| g.get("app_name").and_then(Value::as_str) == Some(app_name.as_str())) {
+            list.push(serde_json::to_value(&info)?);
+        }
+        Ok(())
+    })?;
+    if let Some(g) = owned {
+        sync_playtime(paths, &[(app_name, g)])?;
+    }
+    log::info!("Put the Steam entry of {app_id} back in the Collection");
+    Ok(true)
+}
+
 /// Raises `totalPlayed` / `lastPlayed` of each entry to Steam's when Steam's
 /// is ahead. How many entries changed.
 fn sync_playtime(paths: &DataPaths, entries: &[(String, &SteamOwnedGame)]) -> Result<usize> {
@@ -447,6 +504,49 @@ mod tests {
     fn w(p: PathBuf, s: &str) {
         fs::create_dir_all(p.parent().unwrap()).unwrap();
         fs::write(p, s).unwrap();
+    }
+
+    /// A Steam copy taken out of the Collection while the Collection has the
+    /// game from Epic too comes back only as the Epic entry's twin; restoring
+    /// writes its own entry again, which later reads keep.
+    #[test]
+    fn a_removed_steam_copy_of_a_game_from_another_store_is_restored() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        w(
+            paths.legendary_library(),
+            r#"{"library":[{"runner":"legendary","app_name":"ctl","title":"Control","install":{}}],"__timestamp":{"library":"x"}}"#,
+        );
+        w(paths.sideload_library(), r#"{"games":[]}"#);
+        w(paths.local_meta(), r#"{"games":{}}"#);
+        let games = vec![owned("870780", "Control", true, 45, Some(1_499_373_907))];
+        import_owned(&paths, games.clone(), Some("/usr/bin/steam")).unwrap();
+        let keys = |paths: &DataPaths| -> Vec<String> { Library::load(paths).unwrap().games.iter().map(|g| g.key.clone()).collect() };
+        // Read again after the removal: still only the twin.
+        assert_eq!(keys(&paths), ["legendary_ctl"]);
+
+        assert!(restore(&paths, "870780", "Control", Some("/usr/bin/steam")).unwrap());
+        assert!(!restore(&paths, "870780", "Control", Some("/usr/bin/steam")).unwrap(), "once");
+        let lib = Library::load(&paths).unwrap();
+        let steam = lib.get("sideload_steam_870780").expect("the Steam entry is back");
+        assert!(steam.installed);
+        assert_eq!(steam.playtime_minutes, 45);
+        assert!(lib.get("legendary_ctl").unwrap().steam_link.is_none(), "the Steam copy is its own entry again");
+        let meta: LocalMetaFile = json_store::read(&paths.local_meta()).unwrap();
+        assert!(!meta.games["steam_870780"].extra.contains_key(heronite_data::steam_owned::AUTO_KEY));
+
+        import_owned(&paths, games, Some("/usr/bin/steam")).unwrap();
+        assert_eq!(keys(&paths), ["sideload_steam_870780", "legendary_ctl"]);
+    }
+
+    #[test]
+    fn restores_a_game_the_cache_no_longer_lists_as_not_installed() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        assert!(restore(&paths, "42", "Old Game", None).unwrap());
+        let lib = Library::load(&paths).unwrap();
+        let g = lib.get("sideload_steam_42").unwrap();
+        assert_eq!((g.title.as_str(), g.installed), ("Old Game", false));
     }
 
     #[test]

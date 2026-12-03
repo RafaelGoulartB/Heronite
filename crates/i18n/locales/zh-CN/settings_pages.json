@@ -607,5 +607,16 @@
   "Heronite now draws with the graphics card you chose. If it looks right, keep it in Settings → Advanced; otherwise the next start goes back to Automatic.": "Heronite 现在使用你选择的显卡绘制。如果显示正常，请在 设置 → 高级 中保留；否则下次启动会回到“自动”。",
   "Keep this card?": "保留此显卡？",
   "Heronite is drawing with it now. If it looks right, keep it; otherwise the next start goes back to Automatic.": "Heronite 正在使用它绘制。如果显示正常，请保留；否则下次启动会回到“自动”。",
-  "Keep this card": "保留此显卡"
+  "Keep this card": "保留此显卡",
+  "Could not restore {title}: {error}": "无法还原 {title}：{error}",
+  "Games of a store or launcher you removed from the Collection. A restored game comes back from its store; its status and Collection images start over.": "你从合集中移除的商店或 launcher 游戏。还原的游戏会从其商店重新加入；其状态和合集图片将重新开始。",
+  "Games removed from the Collection": "从合集中移除的游戏",
+  "No removed games. Games of a store or launcher you remove from the Collection show here.": "没有已移除的游戏。你从合集中移除的商店或 launcher 游戏会显示在这里。",
+  "None: games of a store or launcher you remove from the Collection show here": "无：你从合集中移除的商店或 launcher 游戏会显示在这里",
+  "Removed games": "已移除的游戏",
+  "Removed games…": "已移除的游戏…",
+  "Restored {title}.": "已还原 {title}。",
+  "Restoring…": "正在还原…",
+  "{n} game of a store or launcher to bring back": "{n} 个可找回的商店或 launcher 游戏",
+  "{n} games of a store or launcher to bring back": "{n} 个可找回的商店或 launcher 游戏"
 }

@@ -44,6 +44,8 @@ pub(super) fn store_install_label(game: &CollectionGame) -> Option<&'static str>
         Some(tr!("Install with GOG"))
     } else if game.runner == "nile" {
         Some(tr!("Install with Amazon Games"))
+    } else if game.runner == "itch" {
+        Some(tr!("Install with itch.io"))
     } else if game.steam_app_id.as_deref().is_some_and(|id| !id.is_empty()) {
         Some(tr!("Install with Steam"))
     } else {

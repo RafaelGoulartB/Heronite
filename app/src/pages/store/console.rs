@@ -50,11 +50,14 @@ impl<K: StoreKind> StorePage<K> {
             if updates > 0 {
                 rows.push(Row::action("update-all", tr!("Update all ({updates})", updates)).icon(Icon::Update));
             }
-            rows.push(
-                Row::action("import", tr!("Import an installed game"))
-                    .desc(tr!("Add a game already on this PC without downloading it again"))
-                    .icon(Icon::FolderOpen),
-            );
+            // butler cannot import a copy already on disk.
+            if store != Store::Itch {
+                rows.push(
+                    Row::action("import", tr!("Import an installed game"))
+                        .desc(tr!("Add a game already on this PC without downloading it again"))
+                        .icon(Icon::FolderOpen),
+                );
+            }
             if self.amazon_app {
                 let busy = self.svc.read(cx).amazon_app_importing();
                 rows.push(
@@ -74,6 +77,15 @@ impl<K: StoreKind> StorePage<K> {
                 );
             }
             rows.push(Row::action("logout", tr!("Log out\u{2026}")).icon(Icon::Logout).danger());
+        } else if store == Store::Itch {
+            // An API key made on itch.io's site, typed or pasted.
+            rows.push(Row::action("browser", tr!("Open itch.io's API keys page")).icon(Icon::OpenInNew));
+            rows.push(
+                Row::action("code", tr!("Enter the API key"))
+                    .desc(tr!("Generate a key on itch.io's API keys page, then enter it here"))
+                    .icon(Icon::Edit)
+                    .enabled(!state.logging_in),
+            );
         } else {
             let busy = self.window_open || self.fetching_url || state.logging_in;
             rows.push(
@@ -143,7 +155,8 @@ impl<K: StoreKind> StorePage<K> {
             "login-window" => self.start_window_login(cx),
             "browser" => self.with_login_url(Then::Browser, cx),
             "code" => {
-                let osk = cx.new(|_| Osk::new(tr!("Code or page address"), ""));
+                let title = if self.store() == Store::Itch { tr!("API key") } else { tr!("Code or page address") };
+                let osk = cx.new(|_| Osk::new(title, ""));
                 let sub = cx.subscribe(&osk, |this, _, ev: &OskEvent, cx| {
                     if let OskEvent::Done(text) = ev {
                         this.submit_code(text.trim().to_string(), cx);

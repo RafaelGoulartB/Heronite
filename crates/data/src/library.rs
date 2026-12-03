@@ -189,6 +189,7 @@ fn source_label(meta: Option<&LocalGameMeta>, runner: &str) -> &'static str {
             "bottles" => return "Bottles",
             "faugus" => return "Faugus",
             "playnite" => return "Playnite",
+            "itch" => return "itch.io",
             "manual" => return tr!("Local"),
             "other" => return tr!("Other"),
             other => {
@@ -202,6 +203,7 @@ fn source_label(meta: Option<&LocalGameMeta>, runner: &str) -> &'static str {
         "legendary" => "Epic",
         "gog" => "GOG",
         "nile" => "Amazon",
+        "itch" => "itch.io",
         _ => tr!("Local"),
     }
 }
@@ -335,7 +337,7 @@ impl CollectionGame {
     /// The store records the game's own install at a folder that is no
     /// longer there (deleted, moved or renamed outside the app). One `stat`.
     pub fn install_folder_missing(&self) -> bool {
-        matches!(self.runner.as_str(), "legendary" | "gog" | "nile")
+        matches!(self.runner.as_str(), "legendary" | "gog" | "nile" | "itch")
             && self.store_installed()
             && self.game.install.install_path.as_deref().map(str::trim).is_some_and(|p| !p.is_empty() && !std::path::Path::new(p).exists())
     }
@@ -527,6 +529,7 @@ fn stamp_files(paths: &DataPaths) -> Vec<PathBuf> {
         paths.legendary_library(),
         paths.gog_library(),
         paths.nile_library(),
+        paths.itch_library(),
         paths.zoom_library(),
         paths.gog_installed(),
         paths.zoom_installed(),
@@ -720,6 +723,7 @@ impl Library {
                 let config: StoreConfigFile = json_store::read(&paths.store_config())?;
                 let sideload: RawStore = json_store::read(&paths.sideload_library())?;
                 let nile: RawStore = json_store::read(&paths.nile_library())?;
+                let itch: RawStore = json_store::read(&paths.itch_library())?;
                 let gog: RawStore = json_store::read(&paths.gog_library())?;
                 let gog_installed: InstalledGamesFile = json_store::read(&paths.gog_installed())?;
                 let overrides: GameOverridesFile = json_store::read(&paths.game_overrides())?;
@@ -727,7 +731,7 @@ impl Library {
                 let timestamps: TimestampFile = json_store::read(&paths.timestamps())?;
                 let statuses: StatusesFile = json_store::read(&paths.statuses())?;
                 let settings: CollectionSettingsFile = json_store::read(&paths.collection_settings())?;
-                Ok((config, sideload, nile, gog, gog_installed, overrides, art, timestamps, statuses, settings))
+                Ok((config, sideload, nile, itch, gog, gog_installed, overrides, art, timestamps, statuses, settings))
             })();
             (
                 legendary.join().expect("legendary thread"),
@@ -737,7 +741,7 @@ impl Library {
                 rest,
             )
         });
-        let (config, sideload, nile, gog, mut gog_installed, overrides, art, timestamps, statuses_file, settings_file) = rest?;
+        let (config, sideload, nile, itch, gog, mut gog_installed, overrides, art, timestamps, statuses_file, settings_file) = rest?;
         let legendary = legendary?;
         let metadata_file = metadata_file?;
         let sessions_file = sessions_file?;
@@ -783,6 +787,7 @@ impl Library {
             .chain(cache_list(legendary, "library"))
             .chain(gog_games)
             .chain(cache_list(nile, "library"))
+            .chain(cache_list(itch, "library"))
             .chain(zoom_games);
 
         let mut seen: HashSet<String> = HashSet::new();

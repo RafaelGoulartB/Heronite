@@ -287,6 +287,7 @@ pub fn check_game_presence(
         "gog" => check_gog(paths, game, home, mounts, cache),
         "legendary" => check_epic(paths, game, home, mounts, cache),
         "nile" => check_amazon(paths, game, home, mounts, cache),
+        "itch" => check_itch(game, mounts, cache),
         "sideload" => check_sideload(paths, game, home, mounts, cache),
         _ => InstallPresence::Present,
     }
@@ -360,6 +361,24 @@ fn check_epic(paths: &DataPaths, game: &CollectionGame, home: &str, mounts: &Mou
     } else {
         InstallPresence::Missing(MissingReason::Incomplete)
     }
+}
+
+/// An itch.io game: its folder. butler has no check of the files inside
+/// it, so it is never `Incomplete` (whose fix is a verify).
+fn check_itch(game: &CollectionGame, mounts: &Mounts, cache: &mut MountCache) -> InstallPresence {
+    let Some(raw) = game.game.install.install_path.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+        return InstallPresence::Present;
+    };
+    let dir = Path::new(raw);
+    match check_path(dir, cache.get(&game.key), mounts, MissingReason::FolderGone) {
+        InstallPresence::Present => {}
+        other => return other,
+    }
+    if !dir.is_dir() {
+        return InstallPresence::Missing(MissingReason::FolderGone);
+    }
+    cache.observe(&game.key, dir, mounts);
+    InstallPresence::Present
 }
 
 fn check_amazon(paths: &DataPaths, game: &CollectionGame, home: &str, mounts: &Mounts, cache: &mut MountCache) -> InstallPresence {
@@ -779,5 +798,29 @@ mod tests {
         std::fs::write(nile_dir.join("fuel.json"), "{}").unwrap();
         assert_eq!(check_game_presence(&paths, lib.get("gog_123").unwrap(), "/tmp", &mounts, &mut cache), InstallPresence::Present);
         assert_eq!(check_game_presence(&paths, lib.get("nile_amzn1.a").unwrap(), "/tmp", &mounts, &mut cache), InstallPresence::Present);
+    }
+
+    /// An itch.io game is there while its folder is: butler has no files to check it against.
+    #[cfg(unix)]
+    #[test]
+    fn an_itch_game_is_missing_only_when_its_folder_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path().join("data"));
+        let folder = dir.path().join("Games/child");
+        std::fs::create_dir_all(&folder).unwrap();
+        json_store::write(
+            &paths.itch_library(),
+            &json!({"library":[{"runner":"itch","app_name":"5305075","title":"Child","is_installed":true,"install":{"platform":"Windows","install_path":folder}}],"__timestamp":{"library":"x"}}),
+        )
+        .unwrap();
+        let lib = Library::load(&paths).unwrap();
+        let game = lib.get("itch_5305075").unwrap();
+        let mounts = Mounts::current();
+        let mut cache = MountCache::default();
+        assert_eq!(check_game_presence(&paths, game, "/tmp", &mounts, &mut cache), InstallPresence::Present);
+        assert!(!game.install_folder_missing());
+        std::fs::remove_dir(&folder).unwrap();
+        assert_eq!(check_game_presence(&paths, game, "/tmp", &mounts, &mut cache), InstallPresence::Missing(MissingReason::FolderGone));
+        assert!(game.install_folder_missing());
     }
 }

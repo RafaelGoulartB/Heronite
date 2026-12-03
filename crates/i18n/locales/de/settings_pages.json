@@ -607,5 +607,16 @@
   "Heronite now draws with the graphics card you chose. If it looks right, keep it in Settings → Advanced; otherwise the next start goes back to Automatic.": "Heronite zeichnet jetzt mit der gewählten Grafikkarte. Wenn alles richtig aussieht, behalte sie unter Einstellungen → Erweitert; sonst kehrt der nächste Start zu Automatisch zurück.",
   "Keep this card?": "Diese Karte behalten?",
   "Heronite is drawing with it now. If it looks right, keep it; otherwise the next start goes back to Automatic.": "Heronite zeichnet gerade damit. Wenn alles richtig aussieht, behalte sie; sonst kehrt der nächste Start zu Automatisch zurück.",
-  "Keep this card": "Diese Karte behalten"
+  "Keep this card": "Diese Karte behalten",
+  "Could not restore {title}: {error}": "{title} konnte nicht wiederhergestellt werden: {error}",
+  "Games of a store or launcher you removed from the Collection. A restored game comes back from its store; its status and Collection images start over.": "Spiele eines Stores oder Launchers, die du aus der Sammlung entfernt hast. Ein wiederhergestelltes Spiel kommt aus seinem Store zurück; Status und Sammlungsbilder beginnen von vorn.",
+  "Games removed from the Collection": "Aus der Sammlung entfernte Spiele",
+  "No removed games. Games of a store or launcher you remove from the Collection show here.": "Keine entfernten Spiele. Spiele eines Stores oder Launchers, die du aus der Sammlung entfernst, erscheinen hier.",
+  "None: games of a store or launcher you remove from the Collection show here": "Keine: Spiele eines Stores oder Launchers, die du aus der Sammlung entfernst, erscheinen hier",
+  "Removed games": "Entfernte Spiele",
+  "Removed games…": "Entfernte Spiele…",
+  "Restored {title}.": "{title} wiederhergestellt.",
+  "Restoring…": "Wird wiederhergestellt…",
+  "{n} game of a store or launcher to bring back": "{n} Spiel eines Stores oder Launchers zum Zurückholen",
+  "{n} games of a store or launcher to bring back": "{n} Spiele eines Stores oder Launchers zum Zurückholen"
 }

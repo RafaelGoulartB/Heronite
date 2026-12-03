@@ -117,6 +117,7 @@ fn store_name(id: &str) -> &str {
         "legendary" | "epic" => "Epic Games",
         "gog" => "GOG",
         "nile" | "amazon" => "Amazon Games",
+        "itch" => "itch.io",
         "steam" => "Steam",
         "sideload" => tr!("Added by hand"),
         other => other,

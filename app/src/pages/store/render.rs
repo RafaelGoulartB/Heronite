@@ -1,4 +1,4 @@
-//! Desktop layout of the GOG / Amazon Games pages.
+//! Desktop layout of the GOG / Amazon Games / itch.io pages.
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -110,15 +110,18 @@ impl<K: StoreKind> StorePage<K> {
             }),
         ));
         rows.push(row(tr!("Your games"), Some(&line), lib_actions).into_any_element());
-        rows.push(
-            row(
-                tr!("Import an installed game"),
-                Some(tr!("Add a game that is already on this PC without downloading it again.")),
-                button(self.id("import"), ButtonKind::Glass, tr!("Import game"))
-                    .on_click(cx.listener(|this, _, window, cx| this.open_import(window, cx))),
-            )
-            .into_any_element(),
-        );
+        // butler cannot import a copy already on disk.
+        if store != Store::Itch {
+            rows.push(
+                row(
+                    tr!("Import an installed game"),
+                    Some(tr!("Add a game that is already on this PC without downloading it again.")),
+                    button(self.id("import"), ButtonKind::Glass, tr!("Import game"))
+                        .on_click(cx.listener(|this, _, window, cx| this.open_import(window, cx))),
+                )
+                .into_any_element(),
+            );
+        }
         if self.amazon_app {
             let busy = self.svc.read(cx).amazon_app_importing();
             rows.push(
@@ -178,14 +181,20 @@ impl<K: StoreKind> StorePage<K> {
                 cx.listener(|this, _, _, cx| this.start_window_login(cx)),
             ),
         );
-        let mut column = div().child(caption(tr!("Account"))).child(card([login.into_any_element()]));
+        // itch.io signs in with an API key alone: no window.
+        let mut column = div();
+        if store != Store::Itch {
+            column = column.child(caption(tr!("Account"))).child(card([login.into_any_element()]));
+        }
 
         let hint = match store {
             Store::Gog => tr!("Sign in to GOG, then copy the address of the page you land on (it contains code=...)."),
             Store::Amazon => tr!("Sign in to Amazon, then copy the address of the amazon.com page you land on."),
+            Store::Itch => tr!("On itch.io's API keys page, generate a new key (any name), then copy it."),
         };
+        let itch = store == Store::Itch;
         let step1 = row(
-            tr!("1. Open the login page"),
+            if itch { tr!("1. Make an API key") } else { tr!("1. Open the login page") },
             Some(hint),
             div()
                 .flex()
@@ -204,7 +213,8 @@ impl<K: StoreKind> StorePage<K> {
                 ),
         );
         let can_submit = !state.logging_in && self.can_submit() && !self.code.read(cx).value().trim().is_empty();
-        let step2 = div().flex().flex_col().gap(px(10.)).py(px(12.)).child(div().text_size(px(14.)).child(tr!("2. Paste the code"))).child(
+        let step2_label = if itch { tr!("2. Paste the API key") } else { tr!("2. Paste the code") };
+        let step2 = div().flex().flex_col().gap(px(10.)).py(px(12.)).child(div().text_size(px(14.)).child(step2_label)).child(
             div().flex().items_center().gap(px(10.)).child(div().flex_1().min_w_0().child(input_box(&self.code, false))).child(
                 action_button(
                     self.id("login-code"),
@@ -218,11 +228,12 @@ impl<K: StoreKind> StorePage<K> {
                 ),
             ),
         );
-        column =
-            column.child(caption(tr!("Or log in with your browser"))).child(card([step1.into_any_element(), step2.into_any_element()]));
+        let browser = if itch { tr!("Log in with an API key") } else { tr!("Or log in with your browser") };
+        column = column.child(caption(browser)).child(card([step1.into_any_element(), step2.into_any_element()]));
         let shown = match store {
             Store::Gog => Some(heronite_gog::user::LOGIN_URL.to_string()),
             Store::Amazon => self.login_url.clone(),
+            Store::Itch => Some(heronite_itch::user::KEYS_URL.to_string()),
         };
         column.children(shown.map(|url| div().mt(px(8.)).mx(px(6.)).child(meta_text(url))))
     }
@@ -235,6 +246,9 @@ impl<K: StoreKind> StorePage<K> {
             }
             Store::Amazon => {
                 tr!("Games are downloaded and verified with nile. After you log in, your whole Amazon Games library, including the Prime Gaming games you claimed, shows in your Collection, and you install games from there.")
+            }
+            Store::Itch => {
+                tr!("Games are downloaded and installed with butler, itch.io's own tool. After you log in, the games your itch.io account bought or claimed show in your Collection, and you install them from there. Web games, which only play in the browser, are left out.")
             }
         };
         div().child(caption(tr!("About"))).child(card([div()

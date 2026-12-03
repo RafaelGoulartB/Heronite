@@ -1,8 +1,9 @@
-//! Settings → Integrations: Sunshine. The switch, the web UI's
-//! address, user name and password (typed once, kept encrypted), which
-//! games go there, and the two extras: quitting the stream closes the game,
-//! and an entry that opens console mode. Everything goes through
-//! `services::sunshine`, which saves it and syncs.
+//! Settings → Integrations: Sunshine, or its fork Apollo. The switch, the
+//! web UI's address, user name and password (typed once, kept encrypted),
+//! which games go there, and the two extras: quitting the stream closes the
+//! game, and an entry that opens console mode. Everything goes through
+//! `services::sunshine`, which saves it and syncs. The texts name the host
+//! the sync found ("Sunshine or Apollo" until one answers).
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
@@ -31,7 +32,7 @@ impl State {
         cx.observe(&svc, |_, _, cx| cx.notify()).detach();
         let prefs = svc.read(cx).prefs().clone();
         let address = new_input(window, cx, &prefs.address, heronite_sunshine::api::DEFAULT_ADDRESS);
-        let username = new_input(window, cx, &prefs.username, tr!("Sunshine's user name"));
+        let username = new_input(window, cx, &prefs.username, tr!("The web page's user name"));
         let password = cx.new(|cx| InputState::new(window, cx).masked(true));
         cx.subscribe_in(&password, window, |d: &mut SettingsPage, _, ev: &InputEvent, window, cx| {
             if matches!(ev, InputEvent::PressEnter { .. }) {
@@ -57,8 +58,9 @@ fn set(cx: &mut Context<SettingsPage>, change: impl FnOnce(&mut heronite_sunshin
     service::get(cx).update(cx, |s, cx| s.set_prefs(change, cx));
 }
 
-/// The pill next to the name, and the line under the form.
-fn status_parts(status: &Status, enabled: bool) -> (SharedString, Rgba, Option<(String, bool)>) {
+/// The pill next to the name, and the line under the form. `host`: what
+/// the texts call the host.
+fn status_parts(status: &Status, enabled: bool, host: &str) -> (SharedString, Rgba, Option<(String, bool)>) {
     let off = (SharedString::from(tr!("Off")), theme::text_dim(), None);
     if !enabled {
         return off;
@@ -70,25 +72,25 @@ fn status_parts(status: &Status, enabled: bool) -> (SharedString, Rgba, Option<(
             tr!("Connected").into(),
             theme::status_color("playing"),
             Some((
-                trn!(*entries, "Up to date: {n} entry of Heronite's in Sunshine.", "Up to date: {n} entries of Heronite's in Sunshine."),
+                trn!(*entries, "Up to date: {n} entry of Heronite's in {host}.", "Up to date: {n} entries of Heronite's in {host}.", host),
                 false,
             )),
         ),
-        Status::Failed(p) => (tr!("Not connected").into(), theme::status_color("abandoned"), Some((p.text(), true))),
+        Status::Failed(p) => (tr!("Not connected").into(), theme::status_color("abandoned"), Some((p.text(host), true))),
     }
 }
 
 fn account_card(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
-    let (prefs, status, has_password) = {
+    let (prefs, status, has_password, host) = {
         let svc = service::get(cx);
         let svc = svc.read(cx);
-        (svc.prefs().clone(), svc.status().clone(), svc.has_password())
+        (svc.prefs().clone(), svc.status().clone(), svc.has_password(), svc.host_name())
     };
-    let (pill, colour, line) = status_parts(&status, prefs.enabled);
+    let (pill, colour, line) = status_parts(&status, prefs.enabled, &host);
     let busy = status == Status::Syncing;
     let main = row_lead(
         icon_badge(Icon::Tv),
-        tr!("Keep my games in Sunshine"),
+        tr!("Keep my games in Sunshine or Apollo"),
         Some(tr!("Moonlight can then start them from a phone, a TV or another computer.")),
         div().flex().items_center().gap(px(10.)).child(status_pill(pill, colour)).child(toggle(
             "sunshine-enabled-sw",
@@ -106,7 +108,7 @@ fn account_card(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
         .flex_col()
         .gap(px(12.))
         .py(px(12.))
-        .child(labeled(tr!("Address of Sunshine's web page"), input_box(&s.address, busy)))
+        .child(labeled(tr!("Address of the web page"), input_box(&s.address, busy)))
         .child(
             div()
                 .flex()
@@ -144,7 +146,7 @@ fn account_card(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
                         .text_color(theme::accent())
                         .cursor_pointer()
                         .hover(|s| s.opacity(0.85))
-                        .child(tr!("Open Sunshine"))
+                        .child(tr!("Open the web page"))
                         .child(icon(Icon::OpenInNew, px(13.), theme::accent()))
                         .on_click({
                             let address = prefs.address.clone();
@@ -160,12 +162,12 @@ fn account_card(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
                 .text_size(px(12.))
                 .text_color(theme::text_dim())
                 .child(icon(Icon::Lock, px(13.), theme::text_dim()))
-                .child(tr!("The password is kept encrypted on this computer and only goes to Sunshine.")),
+                .child(tr!("The password is kept encrypted on this computer and only goes to {host}.", host = &host)),
         );
     card([main.into_any_element(), form.into_any_element()])
 }
 
-fn options_card(cx: &mut Context<SettingsPage>) -> Div {
+fn options_card(host: &str, cx: &mut Context<SettingsPage>) -> Div {
     let prefs = service::get(cx).read(cx).prefs().clone();
     let games = segmented(
         "sunshine-games",
@@ -176,8 +178,10 @@ fn options_card(cx: &mut Context<SettingsPage>) -> Div {
             service::get(cx).update(cx, |s, cx| s.set_prefs(|p| p.games = g, cx));
         },
     );
+    let games_note = tr!("Games leave {host} again when they are uninstalled.", host);
+    let console_note = tr!("One more application in {host} that opens Heronite in console mode, for the couch.", host);
     let rows = [
-        row(tr!("Games in Sunshine"), Some(tr!("Games leave Sunshine again when they are uninstalled.")), games).into_any_element(),
+        row(tr!("Games to stream"), Some(&games_note), games).into_any_element(),
         toggle_row(
             "sunshine-stop",
             tr!("Quitting in Moonlight closes the game"),
@@ -186,28 +190,25 @@ fn options_card(cx: &mut Context<SettingsPage>) -> Div {
         )
         .on_click(cx.listener(|_, _, _, cx| set(cx, |p| p.stop_on_quit = !p.stop_on_quit)))
         .into_any_element(),
-        toggle_row(
-            "sunshine-console",
-            tr!("Add Heronite console mode"),
-            Some(tr!("One more application in Sunshine that opens Heronite in console mode, for the couch.")),
-            prefs.console_entry,
-        )
-        .on_click(cx.listener(|_, _, _, cx| set(cx, |p| p.console_entry = !p.console_entry)))
-        .into_any_element(),
+        toggle_row("sunshine-console", tr!("Add Heronite console mode"), Some(&console_note), prefs.console_entry)
+            .on_click(cx.listener(|_, _, _, cx| set(cx, |p| p.console_entry = !p.console_entry)))
+            .into_any_element(),
     ];
     card(rows).when(!prefs.enabled, |c| c.opacity(0.42))
 }
 
 pub fn render(d: &mut SettingsPage, _window: &mut Window, cx: &mut Context<SettingsPage>) -> AnyElement {
+    let host = service::get(cx).read(cx).host_name();
     div()
         .flex()
         .flex_col()
         .gap(px(12.))
-        .child(caption("Sunshine"))
+        .child(caption(host.clone()))
         .child(account_card(d, cx))
-        .child(options_card(cx))
+        .child(options_card(&host, cx))
         .child(help_text(tr!(
-            "Heronite only changes the applications it added to Sunshine; your own stay as they are. Turning this off removes Heronite's applications."
+            "Heronite only changes the applications it added to {host}; your own stay as they are. Turning this off removes Heronite's applications.",
+            host
         )))
         .into_any_element()
 }

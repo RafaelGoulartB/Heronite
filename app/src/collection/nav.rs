@@ -33,6 +33,7 @@ pub struct Pages {
     epic: Option<AnyView>,
     gog: Option<AnyView>,
     amazon: Option<AnyView>,
+    itch: Option<AnyView>,
     steam: Option<AnyView>,
     xbox: Option<AnyView>,
     battlenet: Option<AnyView>,
@@ -443,6 +444,7 @@ impl CollectionView {
                     Page::Epic
                     | Page::Gog
                     | Page::Amazon
+                    | Page::Itch
                     | Page::Steam
                     | Page::Xbox
                     | Page::BattleNet
@@ -750,7 +752,7 @@ impl CollectionView {
             Page::Ea => set_client_shown::<pages::clients::EaKind>(&p.ea, false, cx),
             Page::Ubisoft => set_client_shown::<pages::clients::UbisoftKind>(&p.ubisoft, false, cx),
             Page::Rockstar => set_client_shown::<pages::clients::RockstarKind>(&p.rockstar, false, cx),
-            Page::Collection | Page::Epic | Page::Gog | Page::Amazon | Page::Steam | Page::Xbox | Page::Ext(_) => {}
+            Page::Collection | Page::Epic | Page::Gog | Page::Amazon | Page::Itch | Page::Steam | Page::Xbox | Page::Ext(_) => {}
         }
     }
 
@@ -784,6 +786,11 @@ impl CollectionView {
             }
             Page::Amazon => {
                 if let Some(v) = p.amazon.clone().and_then(|v| v.downcast::<pages::store::AmazonPage>().ok()) {
+                    v.update(cx, |p, cx| p.shown(cx));
+                }
+            }
+            Page::Itch => {
+                if let Some(v) = p.itch.clone().and_then(|v| v.downcast::<pages::store::ItchPage>().ok()) {
                     v.update(cx, |p, cx| p.shown(cx));
                 }
             }
@@ -825,6 +832,7 @@ impl CollectionView {
             Page::Epic => self.pages.epic.is_none(),
             Page::Gog => self.pages.gog.is_none(),
             Page::Amazon => self.pages.amazon.is_none(),
+            Page::Itch => self.pages.itch.is_none(),
             Page::Steam => self.pages.steam.is_none(),
             Page::Xbox => self.pages.xbox.is_none(),
             Page::BattleNet => self.pages.battlenet.is_none(),
@@ -876,6 +884,12 @@ impl CollectionView {
                 self.pages.subs.push(cx.subscribe_in(&v, window, Self::on_page_event));
                 self.pages.hooks.insert(Page::Amazon, crate::console::PadHook::new(&v));
                 self.pages.amazon = Some(v.into());
+            }
+            Page::Itch => {
+                let v = cx.new(|cx| pages::store::ItchPage::new(ctx, window, cx));
+                self.pages.subs.push(cx.subscribe_in(&v, window, Self::on_page_event));
+                self.pages.hooks.insert(Page::Itch, crate::console::PadHook::new(&v));
+                self.pages.itch = Some(v.into());
             }
             Page::Steam => {
                 let v = cx.new(|cx| pages::steam::SteamPage::new(ctx, window, cx));
@@ -954,6 +968,7 @@ impl CollectionView {
         list::<pages::epic::EpicPage>(Page::Epic, &p.epic, &ctx, cx, &mut out);
         list::<pages::store::GogPage>(Page::Gog, &p.gog, &ctx, cx, &mut out);
         list::<pages::store::AmazonPage>(Page::Amazon, &p.amazon, &ctx, cx, &mut out);
+        list::<pages::store::ItchPage>(Page::Itch, &p.itch, &ctx, cx, &mut out);
         list::<pages::steam::SteamPage>(Page::Steam, &p.steam, &ctx, cx, &mut out);
         if Page::Xbox.available() {
             list::<pages::xbox::XboxPage>(Page::Xbox, &p.xbox, &ctx, cx, &mut out);
@@ -989,6 +1004,7 @@ impl CollectionView {
             Page::Epic => run::<pages::epic::EpicPage>(&p.epic, id, window, cx),
             Page::Gog => run::<pages::store::GogPage>(&p.gog, id, window, cx),
             Page::Amazon => run::<pages::store::AmazonPage>(&p.amazon, id, window, cx),
+            Page::Itch => run::<pages::store::ItchPage>(&p.itch, id, window, cx),
             Page::Steam => run::<pages::steam::SteamPage>(&p.steam, id, window, cx),
             Page::Xbox => run::<pages::xbox::XboxPage>(&p.xbox, id, window, cx),
             Page::BattleNet => run::<pages::clients::BattleNetPage>(&p.battlenet, id, window, cx),
@@ -1017,6 +1033,7 @@ impl CollectionView {
             Page::Epic => modal::<pages::epic::EpicPage>(&p.epic, cx),
             Page::Gog => modal::<pages::store::GogPage>(&p.gog, cx),
             Page::Amazon => modal::<pages::store::AmazonPage>(&p.amazon, cx),
+            Page::Itch => modal::<pages::store::ItchPage>(&p.itch, cx),
             Page::Steam => modal::<pages::steam::SteamPage>(&p.steam, cx),
             Page::Xbox => modal::<pages::xbox::XboxPage>(&p.xbox, cx),
             Page::BattleNet => modal::<pages::clients::BattleNetPage>(&p.battlenet, cx),
@@ -1075,6 +1092,7 @@ impl CollectionView {
             Page::Epic => close::<pages::epic::EpicPage>(&p.epic, window, cx),
             Page::Gog => close::<pages::store::GogPage>(&p.gog, window, cx),
             Page::Amazon => close::<pages::store::AmazonPage>(&p.amazon, window, cx),
+            Page::Itch => close::<pages::store::ItchPage>(&p.itch, window, cx),
             Page::Steam => close::<pages::steam::SteamPage>(&p.steam, window, cx),
             Page::Xbox => close::<pages::xbox::XboxPage>(&p.xbox, window, cx),
             Page::BattleNet => close::<pages::clients::BattleNetPage>(&p.battlenet, window, cx),
@@ -1148,6 +1166,23 @@ impl CollectionView {
         view.update(cx, |p, cx| p.hidden_lock_changed(on, cx));
     }
 
+    /// "Removed games" over the page; Settings → Library counts them again
+    /// after each restore and once it closes.
+    pub(super) fn open_restore_removed(&mut self, cx: &mut Context<Self>) {
+        use crate::dialogs::restore_removed::RestoreRemovedDialog;
+        let paths = self.data_paths.clone();
+        let view = cx.new(|cx| RestoreRemovedDialog::new(paths, cx));
+        cx.subscribe(&view, |this, _, ev: &crate::dialogs::DialogEvent, cx| {
+            if matches!(ev, crate::dialogs::DialogEvent::Close | crate::dialogs::DialogEvent::Changed) {
+                let Some(page) = this.pages.settings.clone() else { return };
+                let Ok(page) = page.downcast::<pages::settings::SettingsPage>() else { return };
+                page.update(cx, |p, cx| p.removed_games_changed(cx));
+            }
+        })
+        .detach();
+        self.open_dialog(view, cx);
+    }
+
     /// Gives the Statistics page the current library (it skips the work
     /// when the library did not change).
     pub(super) fn offer_stats_data(&self, cx: &mut Context<Self>) {
@@ -1184,6 +1219,7 @@ impl CollectionView {
             PageEvent::ScanRoms(initial) => self.open_scan_roms(initial.clone(), window, cx),
             PageEvent::ShowHidden(on) => self.set_show_hidden(*on, cx),
             PageEvent::HiddenPin(mode) => self.open_hidden_pin(*mode, cx),
+            PageEvent::RestoreRemoved => self.open_restore_removed(cx),
             PageEvent::ShowGame(key) => self.show_game(key, window, cx),
             PageEvent::Play(key) => {
                 if self.lib.as_ref().and_then(|l| l.get(key)).is_some_and(|g| g.installed) {
@@ -1208,6 +1244,7 @@ impl CollectionView {
             Page::Epic => self.pages.epic.clone(),
             Page::Gog => self.pages.gog.clone(),
             Page::Amazon => self.pages.amazon.clone(),
+            Page::Itch => self.pages.itch.clone(),
             Page::Steam => self.pages.steam.clone(),
             Page::Xbox => self.pages.xbox.clone(),
             Page::BattleNet => self.pages.battlenet.clone(),
@@ -1231,6 +1268,7 @@ impl CollectionView {
             Page::Epic => self.pages.epic.clone(),
             Page::Gog => self.pages.gog.clone(),
             Page::Amazon => self.pages.amazon.clone(),
+            Page::Itch => self.pages.itch.clone(),
             Page::Steam => self.pages.steam.clone(),
             Page::Xbox => self.pages.xbox.clone(),
             Page::BattleNet => self.pages.battlenet.clone(),

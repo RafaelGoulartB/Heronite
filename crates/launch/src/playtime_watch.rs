@@ -1191,6 +1191,11 @@ mod tests {
         let (p2, c2, ct2, cfg2) = (procs.clone(), console.clone(), content.clone(), cfg.clone());
         let c_marks = LogMarks::capture(std::slice::from_ref(&console));
         let ct_marks = LogMarks::capture(std::slice::from_ref(&content));
+        // Logged after the launch mark but before the wait starts, so the wait
+        // sees Steam preparing on its first poll however late this thread runs.
+        append(&console, "[t] GameAction [AppID 400, ActionID 2] : LaunchApp changed task to DownloadingDepots with \"\"\n");
+        append(&content, "[t] AppID 400 state changed : Update Required,Fully Installed,Update Queued,Update Running,\n");
+        let (seen_tx, seen_rx) = std::sync::mpsc::channel();
         let handle = std::thread::spawn(move || {
             let sources = SteamWaitSources {
                 console_logs: &|| vec![c2.clone()],
@@ -1208,20 +1213,23 @@ mod tests {
                 &AtomicBool::new(false),
                 &Wake::default(),
                 &Mutex::new(BTreeSet::new()),
-                &mut |_| {},
+                &mut |pid| {
+                    let _ = seen_tx.send(pid);
+                },
                 &mut |_| {},
                 &mut || {},
             )
         });
-        std::thread::sleep(Duration::from_millis(30));
-        append(&console, "[t] GameAction [AppID 400, ActionID 2] : LaunchApp changed task to DownloadingDepots with \"\"\n");
-        append(&content, "[t] AppID 400 state changed : Update Required,Fully Installed,Update Queued,Update Running,\n");
         // Wait well past the 120ms start_timeout while Steam is updating.
         std::thread::sleep(Duration::from_millis(260));
-        append(&content, "[t] AppID 400 state changed : Fully Installed,\n[t] AppID 400 scheduler finished : removed from schedule (result No Error, state 0xc)\n");
+        // The game shows up before the update's end is logged, so no idle
+        // start_timeout can run out between the two writes.
         procs.start(4242, "reaper", None);
         append(&console, "[t] Game process added : AppID 400 x ProcID 4242\n");
-        std::thread::sleep(Duration::from_millis(40));
+        append(&content, "[t] AppID 400 state changed : Fully Installed,\n[t] AppID 400 scheduler finished : removed from schedule (result No Error, state 0xc)\n");
+        // End the game only once the wait follows it: a pid already gone when
+        // its log line is read is ignored, and the wait would time out.
+        assert_eq!(seen_rx.recv_timeout(Duration::from_secs(5)), Ok(4242));
         procs.exit(4242);
         assert_eq!(handle.join().unwrap(), SteamWaitOutcome::Finished);
 

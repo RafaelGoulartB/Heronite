@@ -46,6 +46,7 @@ heronite-epic = { path = "../crates/epic" }
 heronite-ext = { path = "../crates/ext" }
 heronite-gog = { path = "../crates/gog" }
 heronite-amazon = { path = "../crates/amazon" }
+heronite-itch = { path = "../crates/itch" }
 heronite-update = { path = "../crates/update" }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "ico"] }
 smallvec = "1"

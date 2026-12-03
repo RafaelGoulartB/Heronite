@@ -43,6 +43,7 @@ pub fn build_plan_with_settings(
         "legendary" => crate::legendary::build(ctx, probe, game, settings, opts),
         "gog" => crate::gog::build(ctx, probe, game, settings, opts),
         "nile" => crate::nile::build(ctx, probe, game, settings, opts),
+        "itch" => build_itch(ctx, probe, game, settings, opts),
         other => LaunchPlan::Unavailable(tr!("Launching {other} games is not supported yet", other)),
     };
     // Every way to start a game puts it in the sandbox itself; one that does
@@ -102,6 +103,16 @@ fn build_browser(game: &GameInfo) -> LaunchPlan {
         return LaunchPlan::Unavailable(tr!("Unsupported browser game URL: {url}", url = raw));
     };
     LaunchPlan::Browser { url }
+}
+
+/// An itch.io game: the program butler found in its folder (in
+/// `install.executable`, `heronite_itch::library`), started like a game
+/// added by hand: as it is, or a Windows one under Wine on Linux.
+fn build_itch(ctx: &PlanContext, probe: &dyn Probe, game: &GameInfo, settings: &GameSettings, opts: &LaunchOptions) -> LaunchPlan {
+    if !game.is_installed {
+        return LaunchPlan::Unavailable(tr!("This itch.io game is not installed").into());
+    }
+    executable_plan(ctx, probe, game, None, settings, opts)
 }
 
 fn build_sideload(
@@ -232,8 +243,9 @@ fn executable_plan(
     extra.extend(opts.extra_args.iter().cloned());
 
     match (run_mode(platform.into()), platform) {
-        (RunMode::Native, Platform::Windows) => windows_plan(probe, game, settings, &executable, extra, "sideload"),
-        (RunMode::Native, Platform::Linux) => native_plan(ctx, probe, game, settings, &executable, extra, "sideload"),
+        // An itch.io game's own runner (`build_itch`).
+        (RunMode::Native, Platform::Windows) => windows_plan(probe, game, settings, &executable, extra, &game.runner),
+        (RunMode::Native, Platform::Linux) => native_plan(ctx, probe, game, settings, &executable, extra, &game.runner),
         (RunMode::Wine, _) => crate::wine::build_wine_plan(ctx, probe, game, settings, &executable, &extra),
         (RunMode::Unavailable, _) => LaunchPlan::Unavailable(unavailable_reason(platform.into())),
     }

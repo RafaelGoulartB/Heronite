@@ -3540,6 +3540,7 @@ dependencies = [
  "heronite-images",
  "heronite-import",
  "heronite-installer",
+ "heronite-itch",
  "heronite-launch",
  "heronite-media",
  "heronite-metadata",
@@ -3880,6 +3881,24 @@ dependencies = [
  "shlex 1.3.0",
  "tempfile",
  "ureq",
+]
+
+[[package]]
+name = "heronite-itch"
+version = "2.0.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "heronite-data",
+ "heronite-epic",
+ "heronite-i18n",
+ "heronite-launch",
+ "log",
+ "rusqlite",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "zip",
 ]
 
 [[package]]

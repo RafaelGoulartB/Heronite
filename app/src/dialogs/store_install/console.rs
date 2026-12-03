@@ -102,7 +102,9 @@ impl StoreInstallDialog {
             rows.push(Row::action("mode", tr!("Download and install instead")).icon(Icon::Download));
         } else {
             rows.push(Row::action("install", tr!("Install")).icon(Icon::Download).enabled(self.can_install(cx)));
-            rows.push(Row::action("mode", tr!("Import an existing install instead")).icon(Icon::FolderOpen));
+            if self.can_import() {
+                rows.push(Row::action("mode", tr!("Import an existing install instead")).icon(Icon::FolderOpen));
+            }
         }
         rows.push(Row::action("cancel", tr!("Cancel")));
         rows

@@ -85,7 +85,7 @@ fn check_presence_fresh(cx: &mut App, game: &CollectionGame) -> InstallPresence 
 /// game so an external uninstall within the focus cooldown is caught before
 /// launching.
 pub fn launch_blocker(cx: &mut App, game: &CollectionGame) -> Option<Blocker> {
-    let is_store = matches!(game.runner.as_str(), "legendary" | "gog" | "nile");
+    let is_store = matches!(game.runner.as_str(), "legendary" | "gog" | "nile" | "itch");
     let downloads = is_store.then(|| super::try_downloads(cx)).flatten();
     if let Some(d) = downloads.as_ref().map(|d| d.read(cx)) {
         if d.queued(&game.app_name).is_some() {

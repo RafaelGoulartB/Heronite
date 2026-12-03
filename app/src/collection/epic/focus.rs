@@ -156,6 +156,8 @@ impl CollectionView {
         // The Collection's game model leaves these out; the service read them from the library file.
         let flags = svc.read(cx).game_flags(&game.app_name);
         let (third_party, has_dlcs) = (flags.third_party, flags.has_dlcs);
+        // butler cannot import, verify, move or relocate an itch.io game.
+        let itch = game.runner == "itch";
         let item = |a: EpicAction, id: &str, ic: Icon, label: &str, kw: &'static str| {
             GameActionItem::new(GameAction::Epic(a), format!("epic-{id}"), label.to_string(), ic, kw)
         };
@@ -172,7 +174,7 @@ impl CollectionView {
         // update, verify or move them (Heroic hides these too).
         if !game.store_installed() {
             // Otherwise it is in the Install submenu (`install_options`).
-            if !third_party && !crate::collection::install_options::has_more_ways(game) {
+            if !third_party && !itch && !crate::collection::install_options::has_more_ways(game) {
                 v.push(item(
                     EpicAction::Import,
                     "import",
@@ -191,13 +193,15 @@ impl CollectionView {
             | heronite_data::install_health::InstallPresence::Missing(heronite_data::install_health::MissingReason::FolderGone) => {
                 // The folder is gone or its drive is offline: offer non-destructive
                 // Relocate / Forget (keep files) while hiding Verify, Move, and Uninstall.
-                v.push(item(
-                    EpicAction::Relocate,
-                    "relocate",
-                    Icon::FolderOpen,
-                    tr!("Change install location\u{2026}"),
-                    "locate path moved renamed folder missing localizar caminho movido renomeado pasta sumiu",
-                ));
+                if !itch {
+                    v.push(item(
+                        EpicAction::Relocate,
+                        "relocate",
+                        Icon::FolderOpen,
+                        tr!("Change install location\u{2026}"),
+                        "locate path moved renamed folder missing localizar caminho movido renomeado pasta sumiu",
+                    ));
+                }
                 v.push(item(
                     EpicAction::Forget,
                     "forget",
@@ -208,7 +212,7 @@ impl CollectionView {
                 return v;
             }
             heronite_data::install_health::InstallPresence::Missing(heronite_data::install_health::MissingReason::Incomplete) => {
-                if !third_party && !playing {
+                if !third_party && !itch && !playing {
                     v.push(item(
                         EpicAction::Verify,
                         "verify",
@@ -217,13 +221,15 @@ impl CollectionView {
                         "check fix integrity verificar reparar integridade",
                     ));
                 }
-                v.push(item(
-                    EpicAction::Relocate,
-                    "relocate",
-                    Icon::FolderOpen,
-                    tr!("Change install location\u{2026}"),
-                    "locate path moved renamed folder missing localizar caminho movido renomeado pasta sumiu",
-                ));
+                if !itch {
+                    v.push(item(
+                        EpicAction::Relocate,
+                        "relocate",
+                        Icon::FolderOpen,
+                        tr!("Change install location\u{2026}"),
+                        "locate path moved renamed folder missing localizar caminho movido renomeado pasta sumiu",
+                    ));
+                }
                 v.push(item(
                     EpicAction::Forget,
                     "forget",
@@ -239,7 +245,7 @@ impl CollectionView {
             if update {
                 v.push(item(EpicAction::Update, "update", Icon::Update, tr!("Update"), "upgrade patch atualizar atualizacao"));
             }
-            if !playing {
+            if !playing && !itch {
                 v.push(item(
                     EpicAction::Verify,
                     "verify",

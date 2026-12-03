@@ -1,0 +1,240 @@
+//! The itch.io library: the games the account owns, joined with the
+//! installed ones, written as `store_cache/itch_library.json`
+//! (`{"library": [GameInfo], "__timestamp": {...}}`) for the Collection.
+//! A game's `app_name` is its itch.io id. Only games with a download for
+//! this system are listed (on Linux, a Windows one runs under Wine); web
+//! games, soundtracks, books and assets are left out.
+
+use std::collections::HashMap;
+
+use anyhow::{anyhow, Result};
+use heronite_data::DataPaths;
+use heronite_epic::cache_store::CacheStore;
+use heronite_epic::session::SessionExpired;
+use heronite_epic::util::{file_size, remove_special_characters};
+use heronite_i18n::tr;
+use serde_json::{json, Value};
+
+use crate::butler::{Butler, Daemon};
+use crate::db::{self, Account, Cave, Owned};
+
+const CACHE: &str = "itch_library";
+const KEY: &str = "library";
+
+fn store(paths: &DataPaths) -> CacheStore<'_> {
+    CacheStore::new(paths, CACHE, None)
+}
+
+/// Starts butler with the account's key checked: a key itch.io refuses is
+/// an expired sign-in.
+pub(crate) fn signed_in(paths: &DataPaths, butler: &Butler) -> Result<(Daemon, Account)> {
+    let account = db::account(paths).ok_or_else(|| anyhow!(SessionExpired).context(tr!("You are not signed in to itch.io")))?;
+    let mut daemon = butler.start(paths)?;
+    if let Err(err) = daemon.call("Profile.UseSavedLogin", json!({ "profileId": account.profile_id })) {
+        return Err(err.context(SessionExpired).context(tr!("itch.io refused the API key: sign in again")));
+    }
+    Ok((daemon, account))
+}
+
+/// Asks itch.io for the games the account owns, then rebuilds the library
+/// file. Returns the number of games. A `fresh` call has butler fetch every
+/// page of them into its database, which the library is built from; the
+/// page it answers with is not needed.
+pub fn refresh(paths: &DataPaths, butler: &Butler) -> Result<usize> {
+    let (mut daemon, account) = signed_in(paths, butler)?;
+    daemon.call("Fetch.ProfileOwnedKeys", json!({ "profileId": account.profile_id, "fresh": true, "limit": 1 }))?;
+    drop(daemon);
+    write_library(paths)
+}
+
+/// Rebuilds `store_cache/itch_library.json` from butler's database, without
+/// the network. Returns the number of games.
+pub fn write_library(paths: &DataPaths) -> Result<usize> {
+    let games = build(paths)?;
+    let count = games.len();
+    store(paths).set(KEY, Value::Array(games))?;
+    Ok(count)
+}
+
+fn build(paths: &DataPaths) -> Result<Vec<Value>> {
+    let Some(conn) = db::open(paths)? else { return Ok(Vec::new()) };
+    let mut caves: HashMap<i64, Cave> = db::caves(&conn)?.into_iter().map(|c| (c.game_id, c)).collect();
+    // butler on Linux keeps no program for a Windows-only game (the itch app
+    // runs none): it is asked for the Windows one, to run under Wine.
+    if !cfg!(windows) && caves.values().any(|c| c.program.is_none()) {
+        if let Some(butler) = Butler::locate(paths) {
+            for cave in caves.values_mut().filter(|c| c.program.is_none() && c.folder.is_dir()) {
+                match butler.configure(&cave.folder, "windows") {
+                    Ok(verdict) => cave.program = db::program_in(&verdict, &cave.folder).filter(|p| p.windows),
+                    Err(err) => log::warn!("itch: looking for the program in {}: {err:#}", cave.folder.display()),
+                }
+            }
+        }
+    }
+    // The account's games and, signed in or out, the installed ones.
+    let mut games = match db::account(paths) {
+        Some(account) => db::owned(&conn, account.user_id)?,
+        None => Vec::new(),
+    };
+    for game in db::installed(&conn)? {
+        if !games.iter().any(|g| g.id == game.id) {
+            games.push(game);
+        }
+    }
+    games.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()).then(a.id.cmp(&b.id)));
+    Ok(games
+        .iter()
+        .filter(|g| g.windows || (g.linux && !cfg!(windows)) || caves.contains_key(&g.id))
+        .map(|g| to_game_info(g, caves.get(&g.id)))
+        .collect())
+}
+
+/// One owned game (and its install) as a `GameInfo`.
+pub(crate) fn to_game_info(game: &Owned, cave: Option<&Cave>) -> Value {
+    let title = if game.title.is_empty() { "???" } else { game.title.as_str() };
+    let linux_build = game.linux && !cfg!(windows);
+    let (is_installed, install, linux) = match cave {
+        Some(c) => {
+            // Without a program found, the game settings can name one.
+            let linux = c.program.as_ref().map_or(linux_build && !game.windows, |p| !p.windows);
+            let mut install = json!({
+                "install_path": c.folder.to_string_lossy(),
+                "install_size": file_size(c.size as f64),
+                "platform": if linux { "linux" } else { "Windows" },
+                "is_dlc": false,
+            });
+            if let Some(p) = &c.program {
+                install["executable"] = json!(p.path.to_string_lossy());
+            }
+            (true, install, linux)
+        }
+        None => (false, json!({}), linux_build),
+    };
+    // butler names a new install's folder after the last part of the game's
+    // page address: "Stop, delete files" deletes that one.
+    let slug = game.url.trim_end_matches('/').rsplit('/').next().filter(|s| !s.is_empty() && !s.contains(':'));
+    let folder = cave
+        .and_then(|c| c.folder.file_name().map(|f| f.to_string_lossy().into_owned()))
+        .or_else(|| slug.map(str::to_string))
+        .unwrap_or_else(|| remove_special_characters(title));
+    json!({
+        "runner": "itch",
+        "app_name": game.id.to_string(),
+        "title": title,
+        // itch.io has one picture of a game, 315 × 250.
+        "art_cover": game.cover,
+        "art_square": game.cover,
+        "description": game.short_text,
+        "is_installed": is_installed,
+        "install": install,
+        "folder_name": if folder.is_empty() { game.id.to_string() } else { folder },
+        "is_linux_native": linux,
+        "is_mac_native": false,
+        "cloud_save_enabled": false,
+        "canRunOffline": true,
+        "extra": {
+            "about": { "description": game.short_text },
+            "storeUrl": game.url,
+        },
+    })
+}
+
+fn cached(paths: &DataPaths) -> Vec<Value> {
+    match store(paths).get(KEY) {
+        Some(Value::Array(list)) => list,
+        _ => build(paths).unwrap_or_default(),
+    }
+}
+
+pub fn game_info(paths: &DataPaths, app_name: &str) -> Option<Value> {
+    cached(paths).into_iter().find(|g| g.get("app_name").and_then(Value::as_str) == Some(app_name))
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Stats {
+    pub owned: usize,
+    pub installed: usize,
+}
+
+pub fn stats(paths: &DataPaths) -> Stats {
+    let games = cached(paths);
+    Stats { owned: games.len(), installed: games.iter().filter(|g| g.get("is_installed").and_then(Value::as_bool) == Some(true)).count() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::tests::{cave, library, verdict};
+    use heronite_data::json_store;
+
+    #[test]
+    fn owned_games_with_their_installs_become_the_library() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        assert_eq!(write_library(&paths).unwrap(), 0, "no database yet");
+        let conn = library(&paths);
+        let games = dir.path().join("Games");
+        conn.execute("INSERT INTO install_locations (id, path) VALUES ('heronite', ?1)", [games.to_string_lossy()]).unwrap();
+        conn.execute_batch(
+            "INSERT INTO profiles (id, api_key, user_id) VALUES (7, 'key', 7);
+             INSERT INTO games (id, title, url, cover_url, short_text, classification, windows, linux) VALUES
+               (10, 'Celeste Classic', 'https://maddy.itch.io/celeste', 'https://img.itch.zone/c.png', 'Climb', 'game', 'all', 'all'),
+               (20, 'Penguin: Story', '', '', '', 'game', 'amd64', NULL),
+               (30, 'Linux Only', '', '', '', 'game', NULL, 'all'),
+               (40, 'Web Only', '', '', '', 'game', NULL, NULL);
+             INSERT INTO download_keys (id, game_id, owner_id) VALUES (1, 10, 7), (2, 20, 7), (3, 30, 7), (4, 40, 7);",
+        )
+        .unwrap();
+        cave(&conn, "c1", 20, ("penguin-story", ""), &verdict(&[("Penguin.exe", "windows", "amd64")]), "2026-01-01T00:00:00Z");
+
+        // Installed, with no program butler found for this system.
+        cave(&conn, "c2", 30, ("linux-only", ""), &json!({"candidates": null}).to_string(), "2026-01-01T00:00:00Z");
+
+        let expected: &[&str] = &["Celeste Classic", "Linux Only", "Penguin: Story"];
+        assert_eq!(write_library(&paths).unwrap(), expected.len());
+        let raw = json_store::read_value(&paths.itch_library()).unwrap();
+        assert!(raw["__timestamp"]["library"].is_string(), "the Collection reads a library only with its timestamp");
+        let list = raw["library"].as_array().unwrap();
+        let titles: Vec<_> = list.iter().map(|g| g["title"].as_str().unwrap()).collect();
+        assert_eq!(titles, expected);
+
+        let celeste = &list[0];
+        assert_eq!((celeste["runner"].as_str(), celeste["app_name"].as_str()), (Some("itch"), Some("10")));
+        assert_eq!((celeste["is_installed"].as_bool(), &celeste["install"]), (Some(false), &json!({})));
+        assert_eq!(celeste["art_cover"], "https://img.itch.zone/c.png");
+        assert_eq!(celeste["extra"]["storeUrl"], "https://maddy.itch.io/celeste");
+        assert_eq!(celeste["folder_name"], "celeste", "the folder butler makes");
+        assert_eq!(celeste["is_linux_native"], !cfg!(windows));
+
+        let penguin = list.iter().find(|g| g["app_name"] == "20").unwrap();
+        assert_eq!(penguin["is_installed"], true);
+        assert_eq!(penguin["folder_name"], "penguin-story");
+        assert_eq!(penguin["install"]["install_path"].as_str(), Some(games.join("penguin-story").to_string_lossy().as_ref()));
+        assert_eq!(
+            penguin["install"]["executable"].as_str(),
+            Some(games.join("penguin-story").join("Penguin.exe").to_string_lossy().as_ref())
+        );
+        assert_eq!(
+            (penguin["install"]["platform"].as_str(), penguin["install"]["install_size"].as_str()),
+            (Some("Windows"), Some("2 KiB"))
+        );
+        assert_eq!(penguin["is_linux_native"], false);
+
+        let linux_only = list.iter().find(|g| g["app_name"] == "30").unwrap();
+        assert_eq!(linux_only["is_installed"], true);
+        assert!(linux_only["install"].get("executable").is_none(), "the game settings can name one");
+        assert_eq!(linux_only["install"]["platform"], if cfg!(windows) { "Windows" } else { "linux" });
+
+        assert_eq!(stats(&paths), Stats { owned: expected.len(), installed: 2 });
+        assert_eq!(game_info(&paths, "20").unwrap()["title"], "Penguin: Story");
+        assert!(game_info(&paths, "40").is_none());
+
+        // Signed out (no butler: nothing to forget), the installed games stay.
+        conn.execute("DELETE FROM profiles", []).unwrap();
+        crate::ops::tests::write_updates(&paths, &["20"]);
+        crate::user::logout(&paths).unwrap();
+        let titles: Vec<String> = cached(&paths).iter().map(|g| g["title"].as_str().unwrap().to_string()).collect();
+        assert_eq!(titles, ["Linux Only", "Penguin: Story"]);
+        assert!(crate::ops::cached_updates(&paths).is_empty());
+    }
+}

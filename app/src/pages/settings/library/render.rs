@@ -1,5 +1,6 @@
 //! Rendering of Settings → Library: the "Show hidden games" switch, the
-//! hidden and favourite lists with their pagers, and the recent games.
+//! hidden and favourite lists with their pagers, the recent games and
+//! "Removed games".
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -7,7 +8,7 @@ use heronite_data::config_games;
 use heronite_i18n::{tr, trn};
 
 use super::pager::{ListKind, Pager, COLLAPSED_ROWS};
-use super::{Clear, SettingsPage, Snapshot};
+use super::{removed_summary, Clear, SettingsPage, Snapshot};
 use crate::icons::Icon;
 use crate::pages::{caption_with, empty_row, icon_action};
 use crate::theme;
@@ -24,9 +25,18 @@ impl SettingsPage {
         let hidden = self.render_hidden(&snap, cx);
         let favourites = self.render_favourites(&snap, cx);
         let recent = self.render_recent(&snap, cx);
+        let removed = self.render_removed(&snap, cx);
 
-        let mut col =
-            div().flex().flex_col().child(show).children(hidden).children(favourites).child(caption(tr!("Recent games"))).child(recent);
+        let mut col = div()
+            .flex()
+            .flex_col()
+            .child(show)
+            .children(hidden)
+            .children(favourites)
+            .child(caption(tr!("Recent games")))
+            .child(recent)
+            .child(caption(tr!("Removed games")))
+            .child(removed);
         if let Some((text, error)) = self.library.notice.clone() {
             col = col.child(notice_line(text, error));
         }
@@ -195,6 +205,18 @@ impl SettingsPage {
             .into_any_element(),
             self.recent_clear_row(snap, cx),
         ])
+    }
+
+    /// The row that opens "Removed games", with how many there are.
+    fn render_removed(&self, snap: &Snapshot, cx: &mut Context<Self>) -> Div {
+        let open = action_button(
+            "lib-restore-removed",
+            ButtonKind::Glass,
+            tr!("Restore\u{2026}"),
+            snap.removed > 0,
+            cx.listener(|this, _, _, cx| this.open_restore_removed(cx)),
+        );
+        card([row(tr!("Games removed from the Collection"), Some(&removed_summary(snap.removed)), open).into_any_element()])
     }
 
     /// "Clear recent games" with its count, or the question that replaces it.

@@ -92,6 +92,10 @@ impl DataPaths {
     pub fn xbox(&self) -> PathBuf {
         self.j("local_library/xbox.json")
     }
+    /// Games of a store or launcher taken out of the Collection (`removed_games`).
+    pub fn removed_games(&self) -> PathBuf {
+        self.j("local_library/removed-games.json")
+    }
     pub fn sessions(&self) -> PathBuf {
         self.j("local_library/sessions.json")
     }
@@ -231,6 +235,10 @@ impl DataPaths {
     pub fn nile_library(&self) -> PathBuf {
         self.j("store_cache/nile_library.json")
     }
+    /// itch.io's games as the Collection shows them (`heronite_itch::library`).
+    pub fn itch_library(&self) -> PathBuf {
+        self.j("store_cache/itch_library.json")
+    }
     /// The Steam library as the client last showed it (`steam_owned`).
     pub fn steam_owned(&self) -> PathBuf {
         self.j("store_cache/steam_library.json")
@@ -329,6 +337,11 @@ impl DataPaths {
     /// `NILE_CONFIG_PATH`: nile keeps its files in `nile/` under it.
     pub fn nile_config_dir(&self) -> PathBuf {
         self.j("nile_config")
+    }
+    /// butler's own database (`--dbpath`): the itch.io account, the owned
+    /// games' keys and what it installed.
+    pub fn itch_db(&self) -> PathBuf {
+        self.j("itch_config/butler.db")
     }
     /// `nile_store/<name>.json`.
     pub fn nile_store(&self, name: &str) -> PathBuf {

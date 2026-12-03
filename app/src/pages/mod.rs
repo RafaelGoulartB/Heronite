@@ -42,6 +42,7 @@ pub enum Page {
     Epic,
     Gog,
     Amazon,
+    Itch,
     /// The Steam page of the Stores (the library read from the Steam client).
     Steam,
     /// The Xbox page of the Stores (Windows): the Microsoft Store and PC Game
@@ -71,6 +72,7 @@ impl Page {
             // Brands: not translated.
             Page::Gog => "GOG",
             Page::Amazon => "Amazon Games",
+            Page::Itch => "itch.io",
             Page::Steam => "Steam",
             Page::Xbox => "Xbox",
             Page::BattleNet => "Battle.net",
@@ -92,6 +94,7 @@ impl Page {
             Page::Epic => Icon::BrandEpicGames,
             Page::Gog => Icon::BrandGog,
             Page::Amazon => Icon::BrandAmazon,
+            Page::Itch => Icon::BrandItch,
             Page::Steam => Icon::BrandSteam,
             Page::Xbox => Icon::ShoppingBag,
             Page::BattleNet => Icon::BrandBattleNet,
@@ -114,6 +117,7 @@ impl Page {
             Page::Epic => supported(Feature::EpicStore),
             Page::Gog => supported(Feature::GogStore),
             Page::Amazon => supported(Feature::AmazonStore),
+            Page::Itch => supported(Feature::ItchStore),
             Page::Xbox => supported(Feature::XboxStore),
             Page::BattleNet | Page::Ea | Page::Ubisoft | Page::Rockstar => supported(Feature::StoreClients),
             Page::WineManager => supported(Feature::Wine),
@@ -142,6 +146,7 @@ impl Page {
             "epic" => Some(Page::Epic),
             "gog" => Some(Page::Gog),
             "amazon" => Some(Page::Amazon),
+            "itch" => Some(Page::Itch),
             "steam" => Some(Page::Steam),
             "xbox" => Some(Page::Xbox),
             "battlenet" => Some(Page::BattleNet),
@@ -182,6 +187,9 @@ pub enum PageEvent {
     /// Settings → Library: open the PIN dialog of hidden games (set, change
     /// or turn off the PIN).
     HiddenPin(crate::dialogs::hidden_pin::PinMode),
+    /// Settings → Library: open "Removed games" to bring back games of a
+    /// store or launcher taken out of the Collection.
+    RestoreRemoved,
     /// Open the store page shown last (the Emulators page's link).
     OpenStores,
     /// Select this game (`CollectionGame::key`) on the Collection.
