@@ -1,4 +1,4 @@
-//! Steam, Epic Games, GOG, Amazon Games, Xbox (Windows) and the stores that
+//! Steam, Epic Games, GOG, Amazon Games, itch.io, Xbox (Windows) and the stores that
 //! run their own program (Battle.net, the EA app, Ubisoft Connect, Rockstar
 //! Games) share one entry ("Stores") in the ☰ menu, the console sidebar and
 //! the welcome card: each store keeps its own page, laid out by [`sheet`]
@@ -25,13 +25,13 @@ use crate::services::steam_library::{SteamState, Summary};
 use crate::services::xbox_library::Found;
 
 /// The store pages, in the order of the list (and of LB / RB).
-pub const PAGES: [Page; 9] =
-    [Page::Steam, Page::Epic, Page::Gog, Page::Amazon, Page::Xbox, Page::BattleNet, Page::Ea, Page::Ubisoft, Page::Rockstar];
+pub const PAGES: [Page; 10] =
+    [Page::Steam, Page::Epic, Page::Gog, Page::Amazon, Page::Itch, Page::Xbox, Page::BattleNet, Page::Ea, Page::Ubisoft, Page::Rockstar];
 
 /// The list's groups: the stores Heronite signs in to or reads, then the
 /// ones whose own program runs (under Wine on Linux).
 const GROUPS: [(&str, &[Page]); 2] = [
-    (n_!("Stores"), &[Page::Steam, Page::Epic, Page::Gog, Page::Amazon, Page::Xbox]),
+    (n_!("Stores"), &[Page::Steam, Page::Epic, Page::Gog, Page::Amazon, Page::Itch, Page::Xbox]),
     (n_!("Store apps"), &[Page::BattleNet, Page::Ea, Page::Ubisoft, Page::Rockstar]),
 ];
 
@@ -65,7 +65,7 @@ fn counts(games: usize, installed: usize) -> String {
     format!("{} \u{b7} {}", trn!(games, "{n} game", "{n} games"), super::store::installed_count(installed))
 }
 
-/// A store Heronite signs in to (Epic Games, GOG, Amazon Games).
+/// A store Heronite signs in to (Epic Games, GOG, Amazon Games, itch.io).
 fn account_glance(logged_in: bool, expired: bool, owned: usize, installed: usize) -> Glance {
     if logged_in {
         glance(Dot::On, counts(owned, installed))
@@ -141,6 +141,7 @@ fn glance_of(page: Page, cx: &App) -> Glance {
         }),
         Page::Gog => store(Store::Gog),
         Page::Amazon => store(Store::Amazon),
+        Page::Itch => store(Store::Itch),
         Page::Steam => crate::services::steam_library_started(cx).map_or_else(unknown, |s| {
             let s = s.read(cx);
             steam_glance(s.state(), &s.summary)
@@ -275,7 +276,8 @@ mod tests {
         let switch = |active, pad| super::switch_in(&PAGES, active, pad);
         assert_eq!(switch(Page::Steam, Pad::RB), Some(Page::Epic));
         assert_eq!(switch(Page::Epic, Pad::RB), Some(Page::Gog));
-        assert_eq!(switch(Page::Amazon, Pad::RB), Some(Page::Xbox));
+        assert_eq!(switch(Page::Amazon, Pad::RB), Some(Page::Itch));
+        assert_eq!(switch(Page::Itch, Pad::RB), Some(Page::Xbox));
         assert_eq!(switch(Page::Xbox, Pad::RB), Some(Page::BattleNet));
         assert_eq!(switch(Page::Rockstar, Pad::RB), Some(Page::Steam));
         assert_eq!(switch(Page::Steam, Pad::LB), Some(Page::Rockstar));

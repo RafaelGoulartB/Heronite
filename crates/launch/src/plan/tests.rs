@@ -898,7 +898,7 @@ fn unknown_runners_and_uninstalled_store_games_are_unavailable() {
     let plan = build_plan_with_settings(&ctx(json!({})), &FakeProbe::new("/h"), &zoom, None, &settings(json!({})), &Default::default());
     assert!(plan.unavailable_reason().unwrap().contains("zoom"));
     // Store games that are not installed say so.
-    for runner in ["gog", "nile"] {
+    for runner in ["gog", "nile", "itch"] {
         let game = GameInfo { runner: runner.into(), app_name: "x".into(), ..Default::default() };
         let plan = build_plan_with_settings(&ctx(json!({})), &FakeProbe::new("/h"), &game, None, &settings(json!({})), &Default::default());
         assert!(plan.unavailable_reason().unwrap().contains("not installed"), "{runner}");
@@ -914,6 +914,40 @@ fn store_game(runner: &str, app: &str, path: &str, platform: &str) -> GameInfo {
         install: InstallInfo { install_path: Some(path.into()), platform: Some(platform.into()), ..Default::default() },
         ..Default::default()
     }
+}
+
+/// An itch.io game starts the program butler found, like a game added by
+/// hand: a Linux one as it is, a Windows one under Wine.
+#[cfg(unix)]
+#[test]
+fn itch_games_start_the_program_butler_found() {
+    let mut game = store_game("itch", "5305075", "/games/itch/child", "linux");
+    game.install.executable = Some("/games/itch/child/bin/child".into());
+    let probe = FakeProbe::new("/home/u").with_path("/games/itch/child").with_file("/games/itch/child/bin/child", b"\x7fELF");
+    let plan = build_plan_with_settings(&ctx(json!({})), &probe, &game, None, &settings(json!({})), &Default::default());
+    let LaunchPlan::Native(p) = plan else { panic!("{plan:?}") };
+    assert_eq!(p.command.program, "/games/itch/child/bin/child");
+    assert_eq!(p.command.cwd.as_deref(), Some("/games/itch/child/bin"));
+    assert_eq!((p.command.env["HEROIC_APP_RUNNER"].as_str(), p.command.env["STORE"].as_str()), ("itch", "itchio"));
+
+    let mut windows = store_game("itch", "5305075", "/games/itch/child", "Windows");
+    windows.install.executable = Some("/games/itch/child/Child.exe".into());
+    let probe = proton_probe().with_path("/games/itch/child").with_path("/games/itch/child/Child.exe");
+    let plan = build_plan_with_settings(&ctx(json!({})), &probe, &windows, None, &proton_settings(), &Default::default());
+    let LaunchPlan::Wine { process, .. } = plan else { panic!("{plan:?}") };
+    assert!(process.command.args.iter().any(|a| a == "/games/itch/child/Child.exe"), "{:?}", process.command.args);
+}
+
+#[cfg(windows)]
+#[test]
+fn itch_games_run_as_they_are_on_windows() {
+    let mut game = store_game("itch", "5305075", r"D:\itch\child", "Windows");
+    game.install.executable = Some(r"D:\itch\child\Child.exe".into());
+    let probe = FakeProbe::new(r"C:\Users\u").with_path(r"D:\itch\child").with_path(r"D:\itch\child\Child.exe");
+    let plan = build_plan_with_settings(&ctx(json!({})), &probe, &game, None, &settings(json!({})), &Default::default());
+    let LaunchPlan::Native(p) = plan else { panic!("{plan:?}") };
+    assert_eq!(p.command.program, r"D:\itch\child\Child.exe");
+    assert_eq!(p.command.cwd.as_deref(), Some(r"D:\itch\child"));
 }
 
 // Wine and Linux builds: Linux (GOG on Windows is in `crate::gog`).

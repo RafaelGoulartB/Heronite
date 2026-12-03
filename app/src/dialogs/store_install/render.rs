@@ -338,9 +338,11 @@ impl Render for StoreInstallDialog {
                 cx.listener(|this, _, _, cx| this.install(cx)),
             )
         };
-        let switch = button("store-switch-mode", ButtonKind::Glass, if importing { tr!("Install") } else { tr!("Import game") })
-            .on_click(cx.listener(|this, _, _, cx| this.toggle_mode(cx)));
-        let footer = div().flex().gap(px(10.)).child(switch).child(primary).into_any_element();
+        let switch = self.can_import().then(|| {
+            button("store-switch-mode", ButtonKind::Glass, if importing { tr!("Install") } else { tr!("Import game") })
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_mode(cx)))
+        });
+        let footer = div().flex().gap(px(10.)).children(switch).child(primary).into_any_element();
         let entity = cx.entity().downgrade();
         dialog(
             DialogProps { id: "store-install".into(), title: self.title.clone().into(), width: 600., height: None },

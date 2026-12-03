@@ -137,7 +137,7 @@ impl Downloads {
                             self.auto_failed.insert(element.params.app_name.clone());
                         }
                         let why = error.unwrap_or_default();
-                        let legendary = !matches!(element.params.runner.as_str(), "gog" | "nile");
+                        let legendary = !matches!(element.params.runner.as_str(), "gog" | "nile" | "itch");
                         if legendary && heronite_epic::session::legendary_expired(&why) && !self.account.expired {
                             // Its message says what to do; the history keeps legendary's.
                             self.mark_expired(None, cx);
@@ -477,7 +477,8 @@ fn add_install(manager: &DownloadManager, data_paths: &DataPaths, mut base: Inst
     }
 }
 
-/// Locates the element's tool (legendary, gogdl or nile) when it runs (cheap
+/// Locates the element's tool (legendary, gogdl or nile; itch.io's job finds
+/// butler itself) when it runs (cheap
 /// to create, and picks up a binary changed in the settings).
 pub(super) struct LazyJob {
     pub(super) data_paths: DataPaths,
@@ -496,6 +497,7 @@ impl Job for LazyJob {
                 Ok(nile) => NileJob { paths, nile }.run(element, cancel, on_progress),
                 Err(err) => failed(err),
             },
+            "itch" => heronite_itch::ops::ItchJob { paths }.run(element, cancel, on_progress),
             _ => match Legendary::locate(&paths) {
                 Ok(legendary) => LegendaryJob { data_paths: paths, legendary }.run(element, cancel, on_progress),
                 Err(err) => failed(err),

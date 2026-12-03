@@ -28,6 +28,8 @@ impl Downloads {
                 "nile" => {
                     heronite_amazon::ops::relocate(paths, &app, &folder).map_or_else(failed, |_| done(tr!("Install location changed")))
                 }
+                // butler keeps its installs where it put them (the menu does not offer this).
+                "itch" => failed(anyhow::anyhow!(tr!("itch.io games cannot be moved"))),
                 _ => match Legendary::locate(paths) {
                     Ok(lg) => epic_ops::relocate(paths, &lg, &app, &folder),
                     Err(err) => failed(err),
@@ -51,6 +53,9 @@ impl Downloads {
                     "gog" => heronite_gog::ops::forget(paths, &app).map_or_else(failed, |_| done(tr!("Removed from the installed games"))),
                     "nile" => {
                         heronite_amazon::ops::forget(paths, &app).map_or_else(failed, |_| done(tr!("Removed from the installed games")))
+                    }
+                    "itch" => {
+                        heronite_itch::ops::forget(paths, &app).map_or_else(failed, |_| done(tr!("Removed from the installed games")))
                     }
                     _ => epic_ops::forget(paths, &app),
                 };

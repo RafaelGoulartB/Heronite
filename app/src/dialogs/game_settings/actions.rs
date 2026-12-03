@@ -68,6 +68,7 @@ pub(super) fn play_summary(game: &Game) -> String {
         ("legendary", _) => tr!("Starts through Epic Games."),
         ("gog", _) => tr!("Starts through GOG."),
         ("nile", _) => tr!("Starts through Amazon Games."),
+        ("itch", _) => tr!("Starts the program itch.io installed."),
         _ => tr!("Starts the game's program."),
     }
     .to_string()

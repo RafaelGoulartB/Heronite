@@ -261,6 +261,7 @@ impl Downloads {
             .healthy_epic_updates()
             .chain(self.healthy_store_updates(Store::Gog))
             .chain(self.healthy_store_updates(Store::Amazon))
+            .chain(self.healthy_store_updates(Store::Itch))
             .filter(|a| only.as_ref().is_none_or(|o| o == *a) && !self.auto_failed.contains(*a))
             .cloned()
             .collect();

@@ -67,6 +67,7 @@ pub fn setup_wrapper_env_vars(app_name: &str, runner: &str) -> Env {
         "gog" => (Some("gog"), Some("gog")),
         "legendary" => (Some("epic"), Some("egs")),
         "nile" => (Some("amazon"), Some("amazon")),
+        "itch" => (Some("itch"), Some("itchio")),
         "sideload" => (Some("sideload"), None),
         "zoom" => (Some("zoom"), Some("zoomplatform")),
         _ => (None, None),

@@ -130,12 +130,12 @@ fn queue_verb(kind: Option<ElementKind>, paused: bool) -> &'static str {
 
 /// The app name of a store game's key (`<runner>_<appName>`).
 fn app_of(key: &str) -> Option<&str> {
-    ["legendary_", "gog_", "nile_"].iter().find_map(|prefix| key.strip_prefix(prefix))
+    ["legendary_", "gog_", "nile_", "itch_"].iter().find_map(|prefix| key.strip_prefix(prefix))
 }
 
 /// Games of a store that installs through the download queue.
 pub(super) fn is_store_runner(runner: &str) -> bool {
-    matches!(runner, "legendary" | "gog" | "nile")
+    matches!(runner, "legendary" | "gog" | "nile" | "itch")
 }
 
 /// Top-right cover pill for an unhealthy or offline install.
@@ -332,6 +332,10 @@ impl CollectionView {
             Request::UpdatePrompt(key) => self.epic_open_update_prompt(&key, window, cx),
             Request::Modify(key) => self.epic_open_modify(&key, cx),
             Request::Relocate(key) => self.epic_open_relocate(&key, false, window, cx),
+            // butler keeps its installs where it put them: an itch.io game can only be removed.
+            Request::FolderMissing(key) if self.epic_game(&key).is_some_and(|g| g.runner == "itch") => {
+                self.epic_open_forget(&key, window, cx)
+            }
             Request::FolderMissing(key) => self.epic_open_relocate(&key, true, window, cx),
             Request::StorageUnavailable(key) => self.epic_open_storage_unavailable(&key, window, cx),
             Request::FilesIncomplete(key) => self.epic_open_incomplete(&key, window, cx),
@@ -364,7 +368,8 @@ impl CollectionView {
     /// The store can import an existing install of `game` (not EA app /
     /// Ubisoft Connect games, which live in their store's prefix).
     pub(super) fn epic_can_import(&mut self, game: &CollectionGame, cx: &mut Context<Self>) -> bool {
-        if !is_store_runner(&game.runner) || game.store_installed() {
+        // butler cannot import a copy already on disk.
+        if !is_store_runner(&game.runner) || game.runner == "itch" || game.store_installed() {
             return false;
         }
         let svc = self.epic_service(cx);

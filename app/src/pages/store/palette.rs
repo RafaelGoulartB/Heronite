@@ -1,4 +1,4 @@
-//! Command palette commands of the GOG / Amazon Games pages (see
+//! Command palette commands of the GOG / Amazon Games / itch.io pages (see
 //! `pages/commands.rs`): log in / out, refresh, update all, import.
 
 use std::ops::Not;
@@ -16,6 +16,7 @@ fn keywords(store: Store) -> &'static str {
     match store {
         Store::Gog => "gog galaxy gogdl account login library conta entrar biblioteca",
         Store::Amazon => "amazon prime gaming nile account login library conta entrar biblioteca",
+        Store::Itch => "itch itchio butler indie api key account login library conta entrar biblioteca chave",
     }
 }
 
@@ -30,10 +31,15 @@ impl<K: StoreKind> PaletteCommands for StorePage<K> {
         let first = || logged_in.not().then(|| tr!("Log in to {store} first", store = name));
         let updates = s.store_updates_count(store);
         let name_of = state.account.name.clone();
-        vec![
-            PageCommand::new("login", tr!("Log in to {store}", store = name), tr!("Opens the login window"), Icon::AccountCircle)
-                .keywords(keywords(store))
-                .disabled(if logged_in { Some(tr!("Already logged in")) } else { state.logging_in.then(|| tr!("Logging in...")) }),
+        let mut commands = vec![
+            PageCommand::new(
+                "login",
+                tr!("Log in to {store}", store = name),
+                if store == Store::Itch { tr!("Opens itch.io's API keys page") } else { tr!("Opens the login window") },
+                Icon::AccountCircle,
+            )
+            .keywords(keywords(store))
+            .disabled(if logged_in { Some(tr!("Already logged in")) } else { state.logging_in.then(|| tr!("Logging in...")) }),
             PageCommand::new(
                 "refresh",
                 tr!("Refresh the {store} library", store = name),
@@ -63,14 +69,19 @@ impl<K: StoreKind> PaletteCommands for StorePage<K> {
             )
             .keywords(keywords(store))
             .disabled(logged_in.not().then(|| tr!("Not logged in"))),
-        ]
+        ];
+        // butler cannot import a copy already on disk.
+        if store == Store::Itch {
+            commands.retain(|c| c.id != "import");
+        }
+        commands
     }
 
     fn run_palette_command(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let store = self.store();
         match id {
             // Without the helper the page shows the browser method.
-            "login" if login_helper().is_some() => self.start_window_login(cx),
+            "login" if store == Store::Itch || login_helper().is_some() => self.start_window_login(cx),
             "logout" => self.confirm_logout = true,
             "refresh" => self.svc.update(cx, |s, cx| s.store_refresh(store, false, false, cx)),
             "update-all" => self.svc.update(cx, |s, cx| s.store_update_all(store, cx)),

@@ -252,7 +252,7 @@ impl Facts {
         Self {
             steam_games: count(&|g| g.steam_app_id.is_some()),
             steam_read: heronite_data::steam_owned::SteamOwnedFile::read(data_paths).known(),
-            store_games: count(&|g| matches!(g.runner.as_str(), "legendary" | "gog" | "nile")),
+            store_games: count(&|g| matches!(g.runner.as_str(), "legendary" | "gog" | "nile" | "itch")),
             emulated_games: count(&|g| g.launch_kind.as_deref() == Some("emulator")),
             proton: heronite_wine::default::current(data_paths).map(|w| w.name),
             overlay: OverlayPrefs::load(app),

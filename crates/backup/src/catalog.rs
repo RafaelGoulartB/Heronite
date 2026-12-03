@@ -103,8 +103,14 @@ impl Side {
 /// Store files under `store_cache/` this app cannot fetch again on its own
 /// (`heronite_data::maintenance` keeps them too), or that hold work not yet
 /// sent (GOG play time).
-const KEPT_STORE_CACHE: [&str; 5] =
-    ["gog_library.json", "nile_library.json", "steam_library.json", "gog_playtime_sync_queue.json", "gog_playtime_import.json"];
+const KEPT_STORE_CACHE: [&str; 6] = [
+    "gog_library.json",
+    "nile_library.json",
+    "itch_library.json",
+    "steam_library.json",
+    "gog_playtime_sync_queue.json",
+    "gog_playtime_import.json",
+];
 
 const LOGINS: [&str; 7] = [
     "legendaryConfig/legendary/user.json",
@@ -146,7 +152,8 @@ pub fn classify_data(rel: &str) -> Class {
     if is_temp(rel) || rel == "local_library/running.json" || rel == "local_library/install-mounts.json" {
         return Class::Out(Left::Temp);
     }
-    if LOGINS.contains(&rel) {
+    // butler's database holds the itch.io API key (with what it installed).
+    if LOGINS.contains(&rel) || under(rel, "itch_config") {
         return Class::In(Part::Logins);
     }
     // The desktop and console themes installed: what the appearance and
@@ -272,6 +279,9 @@ mod tests {
             ("legendaryConfig/legendary/user.json", In(Part::Logins)),
             ("gog_store/auth.json", In(Part::Logins)),
             ("nile_config/nile/user.json", In(Part::Logins)),
+            ("itch_config/butler.db", In(Part::Logins)),
+            ("itch_config/butler.db-wal", In(Part::Logins)),
+            ("store_cache/itch_library.json", In(Part::Collection)),
             ("local_library/achievement-accounts.json", In(Part::Logins)),
             ("local_library/steam-account.json", In(Part::Logins)),
             ("local_library/ea-account.bin", In(Part::Logins)),

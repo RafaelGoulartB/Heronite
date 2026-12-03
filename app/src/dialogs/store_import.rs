@@ -40,6 +40,8 @@ fn importable(paths: &DataPaths, store: Store) -> Vec<Value> {
     let mut list = match store {
         Store::Gog => heronite_gog::library::not_installed(paths),
         Store::Amazon => heronite_amazon::library::not_installed(paths),
+        // butler cannot import a copy already on disk (the page does not offer it).
+        Store::Itch => Vec::new(),
     };
     list.retain(|g| !g.pointer("/install/is_dlc").and_then(Value::as_bool).unwrap_or(false));
     list.sort_by_key(|g| title_of(g).to_lowercase());
