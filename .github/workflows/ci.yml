@@ -76,7 +76,6 @@ jobs:
     if: needs.plan.outputs.run_rust == 'true'
     runs-on: ubuntu-24.04
     env:
-      RUSTC_WRAPPER: sccache
       SCCACHE_GHA_ENABLED: "true"
     steps:
       - uses: actions/checkout@v4
@@ -85,6 +84,16 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Setup sccache
         uses: mozilla-actions/sccache-action@v0.0.11
+      # sccache will not start while the Actions cache does not answer (a 503
+      # from its storage failed every rustc call), so build without it then.
+      # Decided before rust-cache, whose key includes RUSTC_WRAPPER.
+      - name: Use sccache if the Actions cache answers
+        run: |
+          if sccache --start-server; then
+            echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
+          else
+            echo "::warning::sccache could not reach the Actions cache; building without it"
+          fi
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
