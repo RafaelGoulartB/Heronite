@@ -227,7 +227,9 @@ failure; after 5 failures in a row the extension is stopped until the user
 turns it on again. Long work goes in chunks:
 `await new Promise((r) => setTimeout(r, 0))` between them gives each chunk
 a turn of its own, within the same call (a click's permission to open a
-dialog is kept). Answer a surface at once and fetch with an `http` effect,
+dialog is kept; a timer waits at least 100 ms, so make chunks of a few
+milliseconds of work rather than many tiny ones). Library Exporter writes
+its file this way. Answer a surface at once and fetch with an `http` effect,
 or show "loading" and continue with a `schedule` effect.
 
 | What | Limit |
