@@ -127,6 +127,31 @@ fn contribution(key: &str, title: String) -> PermissionItem {
     }
 }
 
+/// "Shows N widgets" and where: game pages, the top bar, console mode (each
+/// place a widget targets).
+fn widgets_text(widgets: &[crate::manifest::Widget]) -> String {
+    use crate::manifest::WidgetTarget as T;
+    let targets = || widgets.iter().flat_map(|w| w.targets.iter());
+    let places: Vec<&str> = [
+        (targets().any(|t| matches!(t, T::Focus | T::Drawer)), "on game pages"),
+        (targets().any(|t| *t == T::Shell), "in the top bar"),
+        (targets().any(|t| *t == T::Console), "in console mode"),
+    ]
+    .into_iter()
+    .filter_map(|(on, place)| on.then_some(place))
+    .collect();
+    let mut text = format!("Shows {}", plural(widgets.len(), "widget", "widgets"));
+    for (i, place) in places.iter().enumerate() {
+        text.push_str(match i {
+            0 => " ",
+            _ if i + 1 == places.len() => " and ",
+            _ => ", ",
+        });
+        text.push_str(place);
+    }
+    text
+}
+
 fn plural(n: usize, one: &str, many: &str) -> String {
     if n == 1 {
         format!("1 {one}")
@@ -313,7 +338,7 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
         out.push(contribution("contributes.nav_pages", format!("Adds {} to the navigation", plural(c.nav_pages.len(), "page", "pages"))));
     }
     if !c.widgets.is_empty() {
-        out.push(contribution("contributes.widgets", format!("Shows {} on game pages", plural(c.widgets.len(), "widget", "widgets"))));
+        out.push(contribution("contributes.widgets", widgets_text(&c.widgets)));
     }
     if !c.console_shelves.is_empty() {
         out.push(contribution(
@@ -1007,3 +1032,23 @@ fn save(file: &Path, grants: &Grants) -> Result<(), ExtError> {
 #[cfg(test)]
 #[path = "permissions_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod widgets_text_tests {
+    use super::widgets_text;
+    use crate::manifest::{Widget, WidgetTarget as T};
+
+    fn w(targets: &[T]) -> Widget {
+        Widget { id: "w".into(), label: None, targets: targets.to_vec(), default_anchor: None, surface: None }
+    }
+
+    #[test]
+    fn says_where_the_widgets_show() {
+        assert_eq!(widgets_text(&[w(&[T::Focus, T::Drawer])]), "Shows 1 widget on game pages");
+        assert_eq!(widgets_text(&[w(&[T::Shell]), w(&[T::Console])]), "Shows 2 widgets in the top bar and in console mode");
+        assert_eq!(
+            widgets_text(&[w(&[T::Drawer, T::Shell, T::Console])]),
+            "Shows 1 widget on game pages, in the top bar and in console mode"
+        );
+    }
+}
