@@ -4,7 +4,9 @@
 // current by a background check of a few games at a time.
 //
 // What is kept:
-//   storage.game "news"  an installed game's last answer, so its page opens at once
+//   storage.game "news"  { v, appId, at, items }: an installed game's last
+//                        answer, so its page opens at once (news kept by an
+//                        older version, another v, is asked again)
 //   storage "checks"     { [gameKey]: { appId, at, last } } of the installed
 //                        games checked: when, and their last update's date
 //   data "updated"       a game's badge (published again at every start)
@@ -35,6 +37,8 @@ const REQUEST_MS = 8000;
 const MARGIN_MS = 1500;
 const DAY_MS = 86400e3;
 const PAGE = 500;
+/** The kept news' version: news cleaned by older rules is asked again. */
+const NEWS_V = 2;
 
 const EMPTY = { surface: { kind: "widget", body: [] } };
 
@@ -48,20 +52,22 @@ function newsUrl(appId) {
 
 /**
  * Steam's answer as news: a list (empty when the app has none Steam will
- * show: it answers 403 or 404 for tools and apps that are not public), or
- * `null` when it could not be read (an error worth telling, or retrying).
+ * show: it answers `{}`, with 403 or 404 for tools and apps that are not
+ * public), or `null` when it could not be read (an error worth telling, or
+ * retrying: any other 403, such as a proxy's page, is one).
  */
 function newsOf(status, body) {
-  if (status === 403 || status === 404) return [];
-  if (status !== 200) return null;
+  if (status !== 200 && status !== 403 && status !== 404) return null;
   let data;
   try {
     data = JSON.parse(body);
   } catch {
     return null;
   }
+  const none = data !== null && typeof data === "object" && !Array.isArray(data) && Object.keys(data).length === 0;
+  if (status !== 200) return none ? [] : null;
   const raw = data?.appnews?.newsitems;
-  if (!Array.isArray(raw)) return data && typeof data === "object" && Object.keys(data).length === 0 ? [] : null;
+  if (!Array.isArray(raw)) return none ? [] : null;
   return raw.slice(0, FETCH).map((n) => ({
     gid: String(n.gid ?? ""),
     title: clip(clean(String(n.title ?? "").slice(0, 300)), 110) || "Untitled",
@@ -79,7 +85,9 @@ function newsOf(status, body) {
  */
 function isUpdate(n) {
   const tags = Array.isArray(n.tags) ? n.tags : [];
-  if (tags.some((t) => /beta|preview|test/i.test(String(t)))) return false;
+  // Steam's branch tags ("beta", "betachannel", "public_test"), not words
+  // that hold one ("latest", "contest").
+  if (tags.some((t) => /(?:^|_)(?:beta|preview|test)(?:_|channel|$)/i.test(String(t)))) return false;
   if (tags.includes("patchnotes")) return true;
   const title = String(n.title ?? "");
   return /\b(patch|hotfix|hot-fix|changelog)\b/i.test(title) || /\bupdate\s+v?\d/i.test(title) || /\bv?\d+\.\d+(\.\d+)*\b/.test(title);
@@ -89,8 +97,11 @@ function isUpdate(n) {
 const TAG = /\[\/?(?:b|i|u|s|strike|spoiler|noparse|url|img|h[1-6]|list|olist|\*|p|quote|code|table|tr|td|th|hr|previewyoutube|video|carousel|expand|dynamiclink|emoticon)(?=[\]= ])[^\]]*\]/gi;
 /** Where a paragraph, a heading or a list item ends. */
 const BREAK = /\[\/?(?:p|\*|h[1-6]|list|olist|quote|code|table|tr)\]|\[hr\]|<\/?(?:p|li|ul|ol|h[1-6]|div)>|<br\s*\/?>/gi;
-/** What Heronite refuses in a frame: control and invisible characters. */
-const INVISIBLE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
+/**
+ * What Heronite refuses in a frame: control and invisible characters, and
+ * half an emoji (a lone surrogate, as a raw cut may leave).
+ */
+const INVISIBLE = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/gu;
 
 /**
  * A post's text on one line: markup, images, links and invisible characters
@@ -111,8 +122,10 @@ function clean(text) {
   return parts.reduce((out, p) => (out === "" ? p : /[.!?:;]$/.test(out) ? `${out} ${p}` : `${out} · ${p}`), "");
 }
 
+/** `text` in at most `max` characters, cut between them (never in an emoji). */
 function clip(text, max) {
-  return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
+  const cs = Array.from(text);
+  return cs.length > max ? `${cs.slice(0, max - 1).join("").trimEnd()}…` : text;
 }
 
 /** The date (in seconds) of the last update among `items`, 0 if none. */
@@ -158,7 +171,12 @@ function changeChecks(ctx, edit) {
   const run = checksQueue.then(async () => {
     const checks = await loadChecks(ctx);
     await edit(checks);
-    await ctx.call("storage.set", { key: "checks", value: checks });
+    // A full storage loses the save, not the caller's answer.
+    try {
+      await ctx.call("storage.set", { key: "checks", value: checks });
+    } catch (e) {
+      await ctx.call("log.warn", { message: `keeping the checks: ${e}` });
+    }
     return checks;
   });
   checksQueue = run.catch(() => {});
@@ -168,7 +186,7 @@ function changeChecks(ctx, edit) {
 /** A game's news kept for its page; a full storage only loses the cache. */
 async function keepNews(ctx, gameKey, value) {
   try {
-    await ctx.call("storage.game.set", { gameKey, key: "news", value });
+    await ctx.call("storage.game.set", { gameKey, key: "news", value: { ...value, v: NEWS_V } });
   } catch (e) {
     await ctx.call("log.warn", { message: `keeping the news: ${e}` });
   }
@@ -189,7 +207,13 @@ async function publishStatus(ctx, checks, s, now, failed = 0) {
   if (!s.badges) {
     value = { tone: "muted", text: "Badges are off: news shows on each game's page only." };
   } else if (all.length === 0) {
-    value = { tone: "neutral", text: "Not checked yet: installed games are checked a few at a time, starting 30 minutes after Heronite starts." };
+    // Only failed checks, if any: say so rather than "not checked".
+    const tried = Object.keys(checks).length;
+    const games = tried === 1 ? "1 installed game" : `${tried} installed games`;
+    value =
+      tried > 0
+        ? { tone: "neutral", text: `${games} on Steam could not be reached; ${tried === 1 ? "it is" : "they are"} tried again within the hour.` }
+        : { tone: "neutral", text: "Not checked yet: installed games are checked a few at a time, starting 30 minutes after Heronite starts." };
   } else {
     const updated = all.filter((c) => recent(c.last, s.days, now)).length;
     const games = all.length === 1 ? "1 installed game" : `${all.length} installed games`;
@@ -340,7 +364,8 @@ async function open({ target, gameKey }, ctx) {
     opts: await readSettings(ctx),
   };
   const cached = s.installed ? await ctx.call("storage.game.get", { gameKey, key: "news" }) : null;
-  const mine = cached?.appId === s.appId ? cached : null;
+  // News kept by an older version is asked again, cleaned by today's rules.
+  const mine = cached?.v === NEWS_V && cached.appId === s.appId ? cached : null;
   if (mine && Date.now() - mine.at < FRESH_MS) {
     s.items = mine.items;
     return frame(s);
