@@ -520,3 +520,19 @@ fn a_request_stopped_in_another_turn_ends_when_the_host_cancels_it() {
     assert!(engine.requests.is_empty());
     assert!(engine.handle(HostToGuest::Cancel { req_id: 9 }).is_empty(), "a request it does not know");
 }
+
+#[test]
+fn a_lone_surrogate_leaves_the_engine_as_a_replacement_character() {
+    let mut engine = engine(
+        &[(
+            "main.js",
+            "const half = '😀'.slice(0, 1);\nexport function text() { return { text: half + 'x😀', ['k' + '😀'.slice(1)]: 1 }; }\nexport function send(_, ctx) { ctx.call('x.y', [half]); }",
+        )],
+        &[],
+    );
+    let out = engine.handle(invoke(1, "text", json!(null)));
+    assert_eq!(result_of(&out, 1), Some(Ok(json!({ "text": "\u{FFFD}x😀", "k\u{FFFD}": 1 }))), "{out:?}");
+    let out = engine.handle(invoke(2, "send", json!(null)));
+    let [GuestToHost::Call { args, .. }, ..] = out.as_slice() else { panic!("{out:?}") };
+    assert_eq!(args, &json!(["\u{FFFD}"]));
+}

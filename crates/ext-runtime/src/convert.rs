@@ -10,7 +10,34 @@ use rquickjs::{Ctx, Type, Value};
 /// limit.
 pub fn text_within(s: &rquickjs::String<'_>, max: usize) -> rquickjs::Result<Option<String>> {
     let c = s.clone().to_cstring()?;
-    Ok((c.len() <= max).then(|| c.as_str().to_owned()))
+    Ok((c.len() <= max).then(|| engine_text(&c)))
+}
+
+/// The text of `c` as Rust text. The engine keeps a lone surrogate
+/// (`"😀".slice(0, 1)`) as its three bytes, which are not UTF-8: each
+/// becomes one U+FFFD (as does any other byte that is not UTF-8).
+pub fn engine_text(c: &rquickjs::CString<'_>) -> String {
+    // SAFETY: `c` holds `c.len()` bytes at `c.as_ptr()` while it lives.
+    let mut rest = unsafe { std::slice::from_raw_parts(c.as_ptr().cast::<u8>(), c.len()) };
+    let mut out = String::with_capacity(rest.len());
+    loop {
+        match std::str::from_utf8(rest) {
+            Ok(text) => {
+                out.push_str(text);
+                return out;
+            }
+            Err(e) => {
+                let (good, bad) = rest.split_at(e.valid_up_to());
+                out.push_str(std::str::from_utf8(good).unwrap_or_default());
+                out.push(char::REPLACEMENT_CHARACTER);
+                let skip = match bad {
+                    [0xED, 0xA0..=0xBF, 0x80..=0xBF, ..] => 3,
+                    _ => e.error_len().unwrap_or(bad.len()),
+                };
+                rest = &bad[skip..];
+            }
+        }
+    }
 }
 
 /// Depth of nested arrays and objects a script may return.

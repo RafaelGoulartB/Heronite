@@ -243,8 +243,8 @@ impl SessionHost for Host {
             "log",
             Function::new(ctx.clone(), move |message: rquickjs::Coerced<rquickjs::String<'js>>| -> rquickjs::Result<()> {
                 // Only the start of a long message is copied out (a line keeps 500).
-                let c = message.0.to_cstring()?;
-                let text = c.as_str();
+                // Read lossily: a lone surrogate is not valid UTF-8.
+                let text = heronite_ext_runtime::convert::engine_text(&message.0.to_cstring()?);
                 let end = (0..=text.len().min(2048)).rev().find(|i| text.is_char_boundary(*i)).unwrap_or(0);
                 h.log(&text[..end]);
                 Ok(())
@@ -265,8 +265,7 @@ impl SessionHost for Host {
                 move |ctx: Ctx<'js>, message: Opt<rquickjs::Coerced<rquickjs::String<'js>>>| -> rquickjs::Result<Value<'js>> {
                     let text = match message.0 {
                         Some(m) => {
-                            let c = m.0.to_cstring()?;
-                            let text = c.as_str();
+                            let text = heronite_ext_runtime::convert::engine_text(&m.0.to_cstring()?);
                             let end = (0..=text.len().min(2048)).rev().find(|i| text.is_char_boundary(*i)).unwrap_or(0);
                             h.declare_unreachable(&text[..end])
                         }
