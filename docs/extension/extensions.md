@@ -208,6 +208,39 @@ export function onSurface({ surface, phase, state, msg }, ctx) {
   `openMetadataEditor`, `openCovers`, `openGameSettings`. An answer may hold
   only effects or state: the surface on screen stays as it is.
 
+## Limits
+
+An extension runs in a process of its own, and Heronite keeps it from
+slowing the app. A **turn** is the script running without waiting (from a
+call or an `await`ed answer to the next `await`); host calls and the
+network are not counted in it, only the work in between.
+
+| Handler | Each turn | The whole call |
+| --- | --- | --- |
+| `onSurface` (dialogs, pages, widgets, overlays) | 50 ms | 120 s |
+| `onCommand` (commands, menu items, settings buttons) | 500 ms | 30 s |
+| `onEvent` | 500 ms | 3 s |
+| `backgroundTick` | 500 ms | 300 s |
+
+A turn that runs over fails its call (only that one) and counts as a
+failure; after 5 failures in a row the extension is stopped until the user
+turns it on again. Long work goes in chunks:
+`await new Promise((r) => setTimeout(r, 0))` between them gives each chunk
+a turn of its own, within the same call (a click's permission to open a
+dialog is kept). Answer a surface at once and fetch with an `http` effect,
+or show "loading" and continue with a `schedule` effect.
+
+| What | Limit |
+| --- | --- |
+| Memory | 32 MB (`memory = "64MB"`, up to 128 MB) |
+| Network, per call | 32 requests and 6 MB of answers (2 MB each) |
+| `storage` | 5 MB per extension, 1 MB per entry |
+| HUI text | 4,000 characters, titles and labels 120; no control or invisible characters (zero-width spaces, direction marks): a frame with one is refused whole |
+| `files.saveAs` | 16 MB |
+
+Text from the web (a post, a description) should be cut before it is
+cleaned, and cleaned of invisible characters before it reaches a frame.
+
 ## Sharing it
 
 ```sh
