@@ -90,7 +90,7 @@ fn account_card(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
     let busy = status == Status::Syncing;
     let main = row_lead(
         icon_badge(Icon::Tv),
-        tr!("Keep my games in {host}", host = &host),
+        tr!("Keep my games in Sunshine or Apollo"),
         Some(tr!("Moonlight can then start them from a phone, a TV or another computer.")),
         div().flex().items_center().gap(px(10.)).child(status_pill(pill, colour)).child(toggle(
             "sunshine-enabled-sw",
@@ -108,7 +108,7 @@ fn account_card(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
         .flex_col()
         .gap(px(12.))
         .py(px(12.))
-        .child(labeled(tr!("Address of the {host} web page", host = &host), input_box(&s.address, busy)))
+        .child(labeled(tr!("Address of the web page"), input_box(&s.address, busy)))
         .child(
             div()
                 .flex()
@@ -181,7 +181,7 @@ fn options_card(host: &str, cx: &mut Context<SettingsPage>) -> Div {
     let games_note = tr!("Games leave {host} again when they are uninstalled.", host);
     let console_note = tr!("One more application in {host} that opens Heronite in console mode, for the couch.", host);
     let rows = [
-        row(tr!("Games in {host}", host), Some(&games_note), games).into_any_element(),
+        row(tr!("Games to stream"), Some(&games_note), games).into_any_element(),
         toggle_row(
             "sunshine-stop",
             tr!("Quitting in Moonlight closes the game"),

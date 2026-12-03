@@ -127,9 +127,9 @@ const INDEX: &[(Section, &[&str])] = &[
     (
         Section::Integrations,
         &[
-            "Keep my games in Sunshine",
-            "Address of Sunshine's web page",
-            "Games in Sunshine",
+            "Keep my games in Sunshine or Apollo",
+            "Address of the web page",
+            "Games to stream",
             "Quitting in Moonlight closes the game",
             "Add Heronite console mode",
         ],
