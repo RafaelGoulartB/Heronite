@@ -303,9 +303,11 @@ pub(super) fn stays_note() -> Div {
         .mt(px(8.))
         .mx(px(6.))
         .child(div().flex_none().pt(px(1.)).child(icon(Icon::InfoOutlined, px(14.), theme::text_dim())))
-        .child(div().text_size(px(12.)).line_height(px(16.)).text_color(theme::text_dim()).child(tr!(
-            "Automatic never sends during a game. Installed games, Wine prefixes, game settings and store sign-ins always stay on each PC."
-        )))
+        .child(div().text_size(px(12.)).line_height(px(16.)).text_color(theme::text_dim()).child(if heronite_platform::supported(heronite_platform::Feature::Wine) {
+            tr!("Automatic never sends during a game. Installed games, Wine prefixes, game settings and store sign-ins always stay on each PC.")
+        } else {
+            tr!("Automatic never sends during a game. Installed games, game settings and store sign-ins always stay on each PC.")
+        }))
 }
 
 fn library_row(d: &SettingsPage, p: &SyncPrefs, cx: &mut Context<SettingsPage>) -> AnyElement {

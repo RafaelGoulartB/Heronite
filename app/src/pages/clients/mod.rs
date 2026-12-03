@@ -154,7 +154,7 @@ impl<K: ClientKind> ClientPage<K> {
         cx.spawn(async move |this, cx| {
             let name = cx
                 .background_spawn(async move {
-                    let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
+                    let home = crate::env::home().unwrap_or_else(|| "/".into());
                     let settings = heronite_data::game_config::load_game(&paths, K::CLIENT.config_app(), &home);
                     crate::dialogs::settings_panel::logic::display_wine_name(
                         &crate::dialogs::settings_panel::logic::wine_of(&settings).name,

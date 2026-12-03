@@ -291,7 +291,8 @@ mod tests {
         );
         // A pictures source's covers are not switched per field; its Store media are.
         assert_eq!(libretro.fields.iter().filter(|f| f.switchable).map(|f| f.field.as_str()).collect::<Vec<_>>(), [STORE_MEDIA]);
-        assert_eq!(status("protondb"), SourceStatus::On);
+        // How well a game runs on Linux: not asked elsewhere.
+        assert_eq!(status("protondb"), if cfg!(target_os = "linux") { SourceStatus::On } else { SourceStatus::Unavailable });
         let steam = row(&rows, "steam");
         assert!(steam.fields.iter().all(|f| f.switchable && f.on == (f.field != "cover")));
         let tags = row(&rows, "steamtags");

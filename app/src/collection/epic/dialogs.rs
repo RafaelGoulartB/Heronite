@@ -99,7 +99,7 @@ impl CollectionView {
             self.show_toast(tr!("{title} is running. Close the game to uninstall it.", title = game.title), true, cx);
             return;
         }
-        let home = std::env::var("HOME").unwrap_or_default();
+        let home = crate::env::home().unwrap_or_default();
         let settings = game_config::load_game(&self.data_paths, &game.app_name, &home);
         let global = game_config::load_global(&self.data_paths, &home);
         let prefix = settings.get("winePrefix").and_then(Value::as_str).unwrap_or_default().to_string();

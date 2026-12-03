@@ -1,7 +1,7 @@
 //! `HERONITE_*` environment switches: the `HERONITE_DEBUG_*` hooks open a
 //! given state for screenshots and tests, the others turn background work off
 //! in fixtures. Every read goes through here so they all agree on what "set"
-//! means.
+//! means. Also the user's folder ([`home`]), which Windows names otherwise.
 
 use std::str::FromStr;
 
@@ -18,6 +18,17 @@ pub fn flag(name: &str) -> bool {
 /// `name` parsed as `T` (unset, empty or unparsable: `None`).
 pub fn parse<T: FromStr>(name: &str) -> Option<T> {
     value(name)?.parse().ok()
+}
+
+/// The user's folder, for `~` and the folders made from it: `HOME` on
+/// Linux; on Windows, which sets no `HOME` of its own, the profile folder
+/// (`C:\Users\<name>`).
+pub fn home() -> Option<String> {
+    if cfg!(windows) {
+        heronite_platform::dirs::home().map(|h| h.to_string_lossy().into_owned()).filter(|h| !h.is_empty())
+    } else {
+        std::env::var("HOME").ok()
+    }
 }
 
 #[cfg(test)]

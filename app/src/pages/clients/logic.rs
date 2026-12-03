@@ -150,7 +150,8 @@ pub(super) fn shows_games_folder(st: &ClientState) -> bool {
 /// `path` with the home folder written `~`.
 pub(super) fn tilde(path: &Path, home: &str) -> String {
     match path.strip_prefix(home) {
-        Ok(rest) if !home.is_empty() && home != "/" => {
+        // `~` is Linux's way: Windows writes its paths whole.
+        Ok(rest) if !cfg!(windows) && !home.is_empty() && home != "/" => {
             if rest.as_os_str().is_empty() {
                 "~".to_string()
             } else {
@@ -344,6 +345,10 @@ mod tests {
 
     #[test]
     fn paths_under_home_are_written_with_a_tilde() {
+        if cfg!(windows) {
+            assert_eq!(tilde(Path::new(r"C:\Users\ana\Games\x"), r"C:\Users\ana"), r"C:\Users\ana\Games\x", "not on Windows");
+            return;
+        }
         assert_eq!(tilde(Path::new("/home/ana/Games/x"), "/home/ana"), "~/Games/x");
         assert_eq!(tilde(Path::new("/home/ana"), "/home/ana"), "~");
         assert_eq!(tilde(Path::new("/mnt/x"), "/home/ana"), "/mnt/x");

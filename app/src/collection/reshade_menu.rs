@@ -32,7 +32,7 @@ fn check(paths: &DataPaths, game: &Game) -> bool {
     let steam = game.steam_launch_id.as_deref().filter(|_| matches!(facts.run_kind, RunKind::Steam | RunKind::SteamDirect));
     // A Steam game's Linux build is a Linux game: no ReShade.
     let Some(place) = Place::find(paths, steam, install.install_path.clone(), install.executable.clone(), wine) else { return false };
-    let home = std::env::var("HOME").unwrap_or_default();
+    let home = crate::env::home().unwrap_or_default();
     let settings = heronite_data::game_config::load_game(paths, &game.app_name, &home);
     let rs = reshade::ReShade::from_map(&settings);
     let target_exe = settings.get("targetExe").and_then(|v| v.as_str()).unwrap_or("").to_string();

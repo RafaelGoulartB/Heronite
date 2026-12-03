@@ -114,7 +114,7 @@ impl ScriptInstallDialog {
     }
 
     fn build(ctx: DialogCtx, file: Option<PathBuf>, show_last: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
+        let home = crate::env::home().unwrap_or_else(|| "/".into());
         let global = game_config::load_global(&ctx.data_paths, &home);
         let service = script_install::get(cx);
         // A finished install from before is not shown again, unless asked.

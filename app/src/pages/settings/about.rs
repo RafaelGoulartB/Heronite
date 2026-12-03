@@ -174,25 +174,38 @@ impl SettingsPage {
     pub(super) fn about_section(&mut self, cx: &mut Context<Self>) -> Div {
         let a = &self.about;
         let s = &a.system;
-        let app = card([
-            info_row(tr!("Version"), format!("Heronite {}", env!("CARGO_PKG_VERSION"))),
-            info_row(
-                "Legendary",
-                a.legendary
-                    .clone()
-                    .unwrap_or_else(|| if a.loaded && a.wine_count.is_some() { tr!("not found").into() } else { "...".into() }),
-            ),
+        // Windows has no Wine or Proton to count.
+        let wine = heronite_platform::supported(heronite_platform::Feature::Wine).then(|| {
             info_row(
                 tr!("Wine / Proton found"),
                 match (a.wine_count, a.proton_count) {
                     (Some(wine), Some(proton)) => tr!("{wine} Wine, {proton} Proton", wine, proton),
                     _ => "...".into(),
                 },
-            ),
-            info_row(tr!("Data folder"), self.ctx.data_paths.root.display().to_string()),
-            info_row(tr!("Settings folder"), self.ctx.app.config.display().to_string()),
-            info_row(tr!("Cache folder"), self.ctx.app.cache.display().to_string()),
-        ]);
+            )
+        });
+        let app = card(
+            [
+                info_row(tr!("Version"), format!("Heronite {}", env!("CARGO_PKG_VERSION"))),
+                info_row(
+                    "Legendary",
+                    a.legendary.clone().unwrap_or_else(|| {
+                        if a.loaded && a.wine_count.is_some() {
+                            tr!("not found").into()
+                        } else {
+                            "...".into()
+                        }
+                    }),
+                ),
+            ]
+            .into_iter()
+            .chain(wine)
+            .chain([
+                info_row(tr!("Data folder"), self.ctx.data_paths.root.display().to_string()),
+                info_row(tr!("Settings folder"), self.ctx.app.config.display().to_string()),
+                info_row(tr!("Cache folder"), self.ctx.app.cache.display().to_string()),
+            ]),
+        );
 
         let feedback = card(Link::ALL.map(|link| {
             let (ic, label) = link.button();
@@ -288,16 +301,19 @@ pub(super) fn console_rows(p: &SettingsPage, cx: &App) -> Vec<crate::console::li
         Row::header("Heronite"),
         Row::info("i:version", tr!("Version"), format!("Heronite {}", env!("CARGO_PKG_VERSION"))),
         Row::info("i:legendary", "Legendary", a.legendary.clone().unwrap_or_else(|| "\u{2026}".into())),
-        Row::info(
+    ]);
+    // Windows has no Wine or Proton to count.
+    if heronite_platform::supported(heronite_platform::Feature::Wine) {
+        rows.push(Row::info(
             "i:wine",
             tr!("Wine / Proton found"),
             match (a.wine_count, a.proton_count) {
                 (Some(wine), Some(proton)) => tr!("{wine} Wine, {proton} Proton", wine, proton),
                 _ => "\u{2026}".into(),
             },
-        ),
-        Row::info("i:config", tr!("Data folder"), p.ctx.data_paths.root.display().to_string()),
-    ]);
+        ));
+    }
+    rows.push(Row::info("i:config", tr!("Data folder"), p.ctx.data_paths.root.display().to_string()));
     if s.os.is_empty() {
         rows.push(Row::header(tr!("System")));
         rows.push(Row::info("i:reading", tr!("Reading system information\u{2026}"), ""));

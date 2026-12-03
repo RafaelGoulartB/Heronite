@@ -266,14 +266,19 @@ impl SystemSpawner {
 
 /// The program that runs the script `path` on Windows, with its arguments
 /// before the script: PowerShell for `.ps1`, Windows Script Host for `.vbs`,
-/// `.js` and `.wsf`. `None` for what starts on its own (programs, and batch
-/// files, which the standard library hands to `cmd.exe`).
-fn script_host(path: &str) -> Option<(&'static str, &'static [&'static str])> {
+/// `.js` and `.wsf`, and Windows Installer for a `.msi` package, which
+/// Windows cannot start as a program. `None` for what starts on its own
+/// (programs, and batch files, which the standard library hands to `cmd.exe`).
+/// A `.lnk` shortcut is followed to its program when the plan is made
+/// (`crate::native::read_shortcut`).
+pub(crate) fn script_host(path: &str) -> Option<(&'static str, &'static [&'static str])> {
     const POWERSHELL: &[&str] = &["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"];
     const CSCRIPT: &[&str] = &["//NoLogo"];
+    const MSIEXEC: &[&str] = &["/i"];
     match extension(path).as_str() {
         "ps1" => Some(("powershell.exe", POWERSHELL)),
         "vbs" | "js" | "wsf" => Some(("cscript.exe", CSCRIPT)),
+        "msi" => Some(("msiexec.exe", MSIEXEC)),
         _ => None,
     }
 }
@@ -562,6 +567,8 @@ mod tests {
         assert_eq!(args.last(), Some(&"-File"), "the script comes right after");
         assert_eq!(script_host("/s/trainer.vbs").unwrap().0, "cscript.exe");
         assert_eq!(script_host("tool.wsf").unwrap().0, "cscript.exe");
+        // Windows cannot start a package as a program: Windows Installer does.
+        assert_eq!(script_host(r"C:\Setup\Tool.MSI"), Some(("msiexec.exe", &["/i"][..])));
         for starts_alone in [r"C:\Scripts\before.bat", "after.CMD", "trainer.exe", "/s/before.sh", "noext"] {
             assert!(script_host(starts_alone).is_none(), "{starts_alone}");
         }

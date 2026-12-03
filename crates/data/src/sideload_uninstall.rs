@@ -282,10 +282,21 @@ fn folder_blocked(folder: &Path, taken: &[PathBuf], others: &[PathBuf], home: &P
     if !meta.is_dir() {
         return Some(tr!("Can't delete {path}: not a folder", path = shown));
     }
-    if folder.parent().is_none() || inside(home, folder) {
+    // Windows compares paths in any case (`c:\users\me` is `C:\Users\me`).
+    let (holds_home, under_home) = if cfg!(windows) {
+        (holds(folder, home), folder.parent().is_some_and(|p| holds(p, home) && holds(home, p)))
+    } else {
+        (inside(home, folder), folder.parent() == Some(home))
+    };
+    if folder.parent().is_none() || holds_home {
         return Some(tr!("Won't delete {path}: it contains your home folder", path = shown));
     }
-    if folder.parent() == Some(home) || folder.components().count() < 3 {
+    // Right under the root (`/games`), and Windows' own folders
+    // (`C:\Windows` and what is in it, `C:\Program Files`); a game's own
+    // folder right under a drive (`D:\Hades`) or in `C:\Program Files` is not
+    // refused.
+    let in_windows = system_root().is_some_and(|root| holds(&root, folder));
+    if under_home || folder.components().count() < 3 || in_windows || system_folders().iter().any(|s| holds(folder, s)) {
         return Some(tr!("Won't delete {path}: it is a top-level folder. Delete the game by hand", path = shown));
     }
     if is_mount_point(folder) {
@@ -301,6 +312,32 @@ fn folder_blocked(folder: &Path, taken: &[PathBuf], others: &[PathBuf], home: &P
         return Some(tr!("Won't delete {path}: another game is installed in it", path = shown));
     }
     None
+}
+
+/// `C:\Windows` (`SystemRoot`), where no game's folder is (none elsewhere).
+fn system_root() -> Option<PathBuf> {
+    std::env::var_os("SystemRoot").map(PathBuf::from).filter(|p| cfg!(windows) && p.is_absolute())
+}
+
+/// Windows' own folders, which no game's folder is (none elsewhere).
+fn system_folders() -> Vec<PathBuf> {
+    if !cfg!(windows) {
+        return Vec::new();
+    }
+    ["SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "ProgramData"]
+        .iter()
+        .filter_map(std::env::var_os)
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .collect()
+}
+
+/// `folder` is `other` or holds it, letters compared in any case (Windows'
+/// paths: `C:\program files` is `C:\Program Files`).
+fn holds(folder: &Path, other: &Path) -> bool {
+    let parts = |p: &Path| p.components().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect::<Vec<_>>();
+    let (folder, other) = (parts(folder), parts(other));
+    !folder.is_empty() && other.starts_with(&folder)
 }
 
 /// `path` is `dir` or below it.
@@ -540,6 +577,36 @@ mod tests {
         e.set_prefix("a", &prefix);
         let p = plan(&e.paths, &UninstallInput { app_name: "a", home: e.home(), folder: None, windows: false, others: &[] });
         assert_eq!(p.prefix, None);
+    }
+
+    // Windows' own folders are refused, whatever the case of the letters.
+    #[cfg(windows)]
+    #[test]
+    fn windows_own_folders_are_refused() {
+        let e = env();
+        let system = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+        let lower = PathBuf::from(system.to_string_lossy().to_lowercase());
+        let inside = system.join("System32");
+        for folder in [system, lower, inside] {
+            let blocked = e.plan(Some(&folder), &[]).files.unwrap().blocked.unwrap();
+            assert!(blocked.contains("top-level"), "{blocked}");
+        }
+        // The user's folder in any case (`c:\users\me` is `C:\Users\me`).
+        let lowered = |p: &Path| PathBuf::from(p.to_string_lossy().to_lowercase());
+        let home = e.plan(Some(&lowered(&e.home)), &[]).files.unwrap().blocked.unwrap();
+        assert!(home.contains("home folder"), "{home}");
+        let under = e.plan(Some(&lowered(&e.home.join("Games"))), &[]).files.unwrap().blocked.unwrap();
+        assert!(under.contains("top-level"), "{under}");
+    }
+
+    #[test]
+    fn a_folder_holds_itself_and_what_is_below_it_in_any_case() {
+        assert!(holds(Path::new("/Games/A"), Path::new("/games/a")));
+        assert!(holds(Path::new("/games"), Path::new("/Games/A/b")));
+        assert!(!holds(Path::new("/games/a"), Path::new("/games")));
+        assert!(!holds(Path::new("/games/ab"), Path::new("/games/a")));
+        assert!(system_folders().is_empty() || cfg!(windows));
+        assert!(system_root().is_none() || cfg!(windows));
     }
 
     #[test]

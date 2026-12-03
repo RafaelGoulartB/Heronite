@@ -90,7 +90,7 @@ fn job_for(lib: &Library, game: &CollectionGame) -> Job {
         app_name: game.app_name.clone(),
         runner: game.runner.clone(),
         title: game.title.clone(),
-        home: std::env::var("HOME").unwrap_or_default(),
+        home: crate::env::home().unwrap_or_default(),
         folder,
         windows,
         others: other_paths(lib, &game.app_name),

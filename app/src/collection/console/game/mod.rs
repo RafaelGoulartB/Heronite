@@ -138,11 +138,13 @@ impl CollectionView {
             rows.push(Row::choice("launch-option", tr!("Start with"), names, index).icon(Icon::PlayArrow));
         }
         if g.installed {
-            rows.push(
-                Row::action("settings", tr!("Game settings"))
-                    .icon(Icon::Tune)
-                    .desc(tr!("Wine / Proton, launch options, Gamescope\u{2026}")),
-            );
+            rows.push(Row::action("settings", tr!("Game settings")).icon(Icon::Tune).desc(
+                if heronite_platform::supported(heronite_platform::Feature::Wine) {
+                    tr!("Wine / Proton, launch options, Gamescope\u{2026}")
+                } else {
+                    tr!("Launch options, art\u{2026}")
+                },
+            ));
         }
         rows.extend(self.achievements_row(g, cx));
         if !playing {

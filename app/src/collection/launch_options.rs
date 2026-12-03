@@ -37,7 +37,7 @@ pub(super) fn options_of(paths: &heronite_data::DataPaths, game: &CollectionGame
     if options.is_empty() {
         return (options, None);
     }
-    let home = std::env::var("HOME").unwrap_or_default();
+    let home = crate::env::home().unwrap_or_default();
     let current = heronite_data::game_config::load_game(paths, &game.app_name, &home)
         .get(KEY)
         .and_then(LaunchOption::from_value)
@@ -78,7 +78,7 @@ impl CollectionView {
     pub(super) fn set_launch_option(&mut self, key: &str, choice: Option<LaunchOption>, cx: &mut Context<Self>) {
         let Some(game) = self.lib.as_ref().and_then(|l| l.get(key)).cloned() else { return };
         let value = choice.as_ref().map(LaunchOption::to_value).unwrap_or(serde_json::Value::Null);
-        let home = std::env::var("HOME").unwrap_or_default();
+        let home = crate::env::home().unwrap_or_default();
         if let Err(err) = heronite_data::game_config::set_game_settings(&self.data_paths, &game.app_name, &home, &[(KEY.into(), value)]) {
             self.show_toast(format!("{err:#}"), true, cx);
             return;

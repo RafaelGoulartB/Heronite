@@ -85,7 +85,7 @@ fn client_of(p: &Prefix) -> Option<Client> {
 }
 
 fn home() -> String {
-    std::env::var("HOME").unwrap_or_else(|_| "/".into())
+    crate::env::home().unwrap_or_else(|| "/".into())
 }
 
 fn open_folder(path: &std::path::Path) {

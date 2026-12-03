@@ -166,6 +166,7 @@ impl Section {
     /// Short description under the section title.
     pub(super) fn blurb(self) -> &'static str {
         match self {
+            Section::General if !heronite_platform::supported(heronite_platform::Feature::Wine) => tr!("Language, folders, the tray and shortcuts."),
             Section::General => tr!("Language, folders, the tray, shortcuts and where Wine and Proton are looked for."),
             Section::Appearance => tr!("Profiles, the theme and its colours, menus and panels, the picture behind the Collection, covers, text and layout."),
             Section::QuickLauncher => tr!("The command palette in a small window of its own: open it from anywhere with a key, type a few letters and press Enter to play, without opening Heronite."),

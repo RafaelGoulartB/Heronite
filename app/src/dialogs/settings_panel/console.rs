@@ -196,6 +196,11 @@ impl SettingsPanel {
             Section::Launch if self.is_steam() => self.c_steam_advanced(cx),
             Section::Gpu if self.is_steam() => self.c_steam_gpu(),
             Section::Compatibility => self.c_wine(cx),
+            // Windows: no Linux tools (MangoHud, gamescope, GameMode...), and
+            // ReShade is set on the desktop. Keeping the computer awake is all.
+            Section::Performance if !logic::wrappers() && self.facts().is_some_and(|f| logic::reshade_only(f.run_kind)) => {
+                self.c_system(false)
+            }
             Section::Performance => self.c_other(cx),
             Section::Gpu => self.c_gpu(false),
             Section::Launch => self.c_advanced(cx),

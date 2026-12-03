@@ -12,7 +12,7 @@ use heronite_wine::prefixes::{self, Prefix, PrefixKind};
 use super::SettingsPanel;
 
 fn home() -> String {
-    std::env::var("HOME").unwrap_or_else(|_| "/".into())
+    crate::env::home().unwrap_or_else(|| "/".into())
 }
 
 /// A folder name from a game title: no `/`, no leading dots, at most 60 characters.

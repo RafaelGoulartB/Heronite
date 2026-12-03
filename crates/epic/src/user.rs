@@ -39,8 +39,12 @@ pub fn is_logged_in(data_paths: &DataPaths) -> bool {
     user_json(data_paths).exists()
 }
 
+/// The account's name on this computer (`USERNAME` on Windows, which sets
+/// neither `USER` nor `LOGNAME`).
 fn os_user() -> String {
-    std::env::var("USER").or_else(|_| std::env::var("LOGNAME")).unwrap_or_default()
+    let user = std::env::var("USER").or_else(|_| std::env::var("LOGNAME"));
+    let user = if cfg!(windows) { user.or_else(|_| std::env::var("USERNAME")) } else { user };
+    user.unwrap_or_default()
 }
 
 /// Account name and id from legendary's `user.json` (tokens are never read
