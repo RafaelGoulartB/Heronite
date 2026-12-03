@@ -1,17 +1,20 @@
-//! Brings Sunshine's application list in line with the entries Heronite
+//! Brings the host's application list in line with the entries Heronite
 //! wants there. Only applications with Heronite's marker are changed or
 //! removed; the user's own are never touched.
 //!
-//! Sunshine addresses applications by their place in the list and sorts the
-//! list by name after every save, so the list is read again before each
-//! change that needs an index. Deletions go last and from the highest index
-//! down: a deletion keeps the order of the rest.
+//! Sunshine addresses applications by their place in the list and sorts
+//! the list by name after every save, so the list is read again before
+//! each change that needs an index. Apollo addresses them by `uuid`,
+//! which travels with the application, so the same reads are harmless
+//! there. Either way the changes are addressed by [`Place`], deletions
+//! go last and from the highest index down: a deletion keeps the order
+//! of the rest.
 
 use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 
-use crate::api::{Client, Error};
+use crate::api::{Client, Error, Place};
 use crate::entry::{marker, Entry};
 
 /// What a sync changed.
@@ -59,9 +62,10 @@ pub fn sync(client: &Client, wanted: &[Entry]) -> Result<Report, Error> {
             apps = client.apps()?;
         }
         let Some(i) = find(&apps, &e.id) else { continue };
+        let place = Place::of(i, &apps[i]);
         let mut app = apps[i].as_object().cloned().unwrap_or_default();
         e.apply_to(&mut app);
-        client.save(&Value::Object(app), Some(i))?;
+        client.save(&Value::Object(app), Some(&place))?;
         stale = true;
         report.updated += 1;
     }
@@ -76,18 +80,18 @@ pub fn sync(client: &Client, wanted: &[Entry]) -> Result<Report, Error> {
     }
     let keep: HashSet<&str> = wanted.iter().map(|e| e.id.as_str()).collect();
     let mut kept = HashSet::new();
-    let mut doomed: Vec<usize> = apps
+    let mut doomed: Vec<Place> = apps
         .iter()
         .enumerate()
         .filter_map(|(i, a)| {
             let id = marker(a)?;
             // A second copy of one of ours goes too.
-            (!keep.contains(id) || !kept.insert(id)).then_some(i)
+            (!keep.contains(id) || !kept.insert(id)).then(|| Place::of(i, a))
         })
         .collect();
-    doomed.sort_unstable_by(|a, b| b.cmp(a));
-    for i in doomed {
-        client.delete(i)?;
+    doomed.sort_unstable_by_key(|p| std::cmp::Reverse(p.index()));
+    for place in &doomed {
+        client.delete(place)?;
         report.removed += 1;
     }
     Ok(report)
