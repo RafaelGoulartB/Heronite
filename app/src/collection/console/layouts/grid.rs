@@ -1,5 +1,6 @@
 //! Grid: every game of the tab in a cover grid, with Show / Sort / Status /
-//! Category / Search filters on top (↑ from the first row; Y opens them all
+//! Category / Search filters on top, and the Store, System and Genre picked
+//! in one chip while there are some (↑ from the first row; Y opens them all
 //! in the Filters panel, `super::super::filters`). Its filters are
 //! console-only state: they never change the desktop Collection's filters.
 //! Show, Sort and Favourites outlast console mode (`Filters::keep_in`).
@@ -12,8 +13,8 @@ use heronite_data::{CollectionGame, Library};
 use heronite_i18n::{n_, tr};
 
 use super::super::super::CollectionView;
+use super::super::choices::Pick;
 use super::super::hero::{clip, HeroSize};
-use super::super::sources::keys;
 use super::super::tile::label_room;
 use crate::collection::data::played_ago;
 use crate::collection::view_filters::category_label;
@@ -63,6 +64,11 @@ pub(crate) struct Filters {
     /// At most one of `category` and `group` is set: the Category chip and
     /// row go through the manual choices, then the smart ones.
     pub group: usize,
+    /// The store, system and genre picked, by the name the Filters panel
+    /// lists (`None` = any; see `super::super::choices`).
+    pub store: Option<String>,
+    pub system: Option<String>,
+    pub genre: Option<String>,
 }
 
 impl Filters {
@@ -101,17 +107,51 @@ impl Filters {
 impl Default for Filters {
     /// Every game, the one played last first.
     fn default() -> Self {
-        Self { show: 0, favourites: false, sort: heronite_data::console_theme::SORT_LAST_PLAYED, status: 0, category: 0, group: 0 }
+        Self {
+            show: 0,
+            favourites: false,
+            sort: heronite_data::console_theme::SORT_LAST_PLAYED,
+            status: 0,
+            category: 0,
+            group: 0,
+            store: None,
+            system: None,
+            genre: None,
+        }
     }
 }
 
 pub(crate) const SHOW: [&str; 3] = [n_!("All games"), n_!("Installed"), n_!("Not installed")];
-const SORT: [&str; 3] = [n_!("A\u{2013}Z"), n_!("Last played"), n_!("Most played")];
+/// The orders of `Filters::sort`; the last one is by the day the game
+/// entered the library, newest first.
+pub(crate) const SORT: [&str; 4] = [n_!("A\u{2013}Z"), n_!("Last played"), n_!("Most played"), n_!("Recently added")];
 /// The steps of the Show chip (`show`, `favourites`): all, installed,
 /// favourites, not installed.
 const SHOW_STEPS: [(usize, bool); 4] = [(0, false), (1, false), (0, true), (2, false)];
-/// Chips of the filter bar (the last one is Search).
-const CHIPS: usize = 5;
+/// A chip of the filter bar.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Chip {
+    Show,
+    Sort,
+    Status,
+    Category,
+    /// The Store, System and Genre picked in the Filters panel, together;
+    /// only while one is.
+    More,
+    Search,
+}
+
+impl Chip {
+    /// The chips of the bar over `f`.
+    fn all(f: &Filters) -> Vec<Chip> {
+        let mut v = vec![Chip::Show, Chip::Sort, Chip::Status, Chip::Category];
+        if f.store.is_some() || f.system.is_some() || f.genre.is_some() {
+            v.push(Chip::More);
+        }
+        v.push(Chip::Search);
+        v
+    }
+}
 
 /// The Category chip's values: any, each category, then the games in none
 /// (only "any" while there are no categories).
@@ -140,50 +180,15 @@ impl Nav {
             favourites: kind == "favourites",
             sort: 1,
             status: status.map_or(0, |i| i + 1),
-            category: 0,
-            group: 0,
+            ..Filters::default()
         };
         self.index = 0;
         self.toolbar = None;
         self.restart = true;
     }
 
-    /// The games the grid shows, in order (best search matches first).
-    fn keys(&self, games: &[std::sync::Arc<CollectionGame>], lib: &Library, cats: &Categories, search: &str) -> Vec<SharedString> {
-        let f = &self.filters;
-        let folded = heronite_data::fuzzy::fold(search.trim());
-        let tokens = heronite_data::fuzzy::tokens(&folded);
-        let status = f.status.checked_sub(1).and_then(|i| lib.statuses.get(i)).map(|s| s.id.clone());
-        let category: std::collections::BTreeSet<String> = category_options(cats).get(f.category).cloned().flatten().into_iter().collect();
-        let mut games: Vec<&CollectionGame> = games
-            .iter()
-            .map(|g| g.as_ref())
-            .filter(|g| match f.show {
-                1 => g.installed,
-                2 => !g.installed,
-                _ => true,
-            })
-            .filter(|g| !f.favourites || g.favourite)
-            .filter(|g| status.as_ref().is_none_or(|s| &g.status_id == s))
-            .filter(|g| cats.matches(&category, &g.runner, &g.app_name))
-            .collect();
-        match f.sort {
-            1 => games.sort_by(|a, b| b.last_played.cmp(&a.last_played).then_with(|| heronite_data::organize::title_order(a, b))),
-            2 => games.sort_by(|a, b| b.playtime_minutes.cmp(&a.playtime_minutes).then_with(|| heronite_data::organize::title_order(a, b))),
-            _ => games.sort_by(|a, b| heronite_data::organize::title_order(a, b)),
-        }
-        if !tokens.is_empty() {
-            // Same search as the desktop Collection; stable, so the sort orders ties.
-            let mut scored: Vec<(i32, &CollectionGame)> =
-                games.into_iter().filter_map(|g| heronite_data::collection::search_score(g, &tokens).map(|s| (s, g))).collect();
-            scored.sort_by_key(|s| std::cmp::Reverse(s.0));
-            games = scored.into_iter().map(|(_, g)| g).collect();
-        }
-        keys(games)
-    }
-
     /// `group`: the name of the smart category picked, shown in the Category chip.
-    fn chips(&self, lib: &Library, cats: &Categories, search: &str, group: Option<&str>) -> [(SharedString, SharedString); CHIPS] {
+    fn chips(&self, lib: &Library, cats: &Categories, search: &str, group: Option<&str>) -> Vec<(SharedString, SharedString)> {
         let f = &self.filters;
         let status = status_options(lib);
         let category = match (group, category_options(cats).get(f.category).cloned().flatten()) {
@@ -196,13 +201,18 @@ impl Nav {
             (s, true) => format!("{} \u{b7} {}", heronite_i18n::tr(SHOW[s]), tr!("Favourites")),
             (s, false) => heronite_i18n::tr(SHOW[s]).to_string(),
         };
-        [
-            (tr!("Show").into(), show.into()),
-            (tr!("Sort").into(), heronite_i18n::tr(SORT[f.sort]).into()),
-            (tr!("Status").into(), status.get(f.status).cloned().unwrap_or_default()),
-            (tr!("Category").into(), category.into()),
-            (tr!("Search").into(), if search.is_empty() { "\u{2014}".into() } else { search.to_string().into() }),
-        ]
+        let more: Vec<&str> = [&f.store, &f.system, &f.genre].into_iter().flatten().map(String::as_str).collect();
+        Chip::all(f)
+            .into_iter()
+            .map(|chip| match chip {
+                Chip::Show => (tr!("Show").into(), show.clone().into()),
+                Chip::Sort => (tr!("Sort").into(), heronite_i18n::tr(SORT[f.sort]).into()),
+                Chip::Status => (tr!("Status").into(), status.get(f.status).cloned().unwrap_or_default()),
+                Chip::Category => (tr!("Category").into(), category.clone().into()),
+                Chip::More => (tr!("Filters").into(), more.join(" \u{b7} ").into()),
+                Chip::Search => (tr!("Search").into(), if search.is_empty() { "\u{2014}".into() } else { search.to_string().into() }),
+            })
+            .collect()
     }
 }
 
@@ -287,16 +297,9 @@ impl CollectionView {
         let Some(lib) = self.lib.clone() else { return Vec::new() };
         // Every copy, so a filter that only one copy of a game passes
         // ("Installed", a store's smart category) still shows that copy.
-        let mut games = self.console_copies(&spec.source);
-        let group = self.console.tab_navs.get(tab).map_or(0, |n| n.grid.filters.group);
-        if let Some(group) = group.checked_sub(1).and_then(|i| self.smart_groups.groups.get(i)) {
-            let facts = self.group_facts(&lib.statuses);
-            games.retain(|g| group.matches(g, &facts));
-        }
-        let search = self.console.search.clone();
-        let cats = std::mem::take(&mut self.categories);
-        let keys = self.tab_nav(tab).grid.keys(&games, &lib, &cats, &search);
-        self.categories = cats;
+        let games = self.console_copies(&spec.source);
+        let filters = self.tab_nav(tab).grid.filters.clone();
+        let keys = self.filtered_keys(&filters, &games, &lib);
         self.collapse_keys(&lib, keys)
     }
 
@@ -535,30 +538,48 @@ impl CollectionView {
 
     pub(super) fn grid_pad(&mut self, tab: usize, spec: &TabSpec, pad: Pad, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(lib) = self.lib.clone() else { return false };
+        let nav = &self.tab_nav(tab).grid;
+        let chips = Chip::all(&nav.filters);
+        let chip = nav.toolbar.map(|i| chips[i.min(chips.len() - 1)]);
+        // A on Sort, Status or Category lists their values; on the Store,
+        // System and Genre picked, the Filters panel.
+        let pick = match chip {
+            Some(Chip::Sort) => Some(Pick::Sort),
+            Some(Chip::Status) => Some(Pick::Status),
+            Some(Chip::Category) => Some(Pick::Category),
+            _ => None,
+        };
+        if pad == Pad::A && chip == Some(Chip::More) {
+            self.open_console_filters(window, cx);
+            return true;
+        }
+        if let Some(pick) = pick.filter(|_| pad == Pad::A) {
+            let restart = |this: &mut Self, tab: usize| {
+                let nav = &mut this.tab_nav(tab).grid;
+                nav.index = 0;
+                nav.restart = true;
+            };
+            self.open_pick(pick, tab, &spec.source, restart, window, cx);
+            return true;
+        }
         let keys = self.grid_keys(tab, spec);
-        let status_n = lib.statuses.len() + 1;
-        let category_n = category_options(&self.categories).len();
-        let pick_n = category_n + self.smart_groups.groups.len();
         let wrap = look::theme().nav.wrap;
         let by_letter = self.grid_letters(tab);
         let nav = &mut self.tab_nav(tab).grid;
         let cols = nav.cols.max(1);
         let before = (nav.filters.show, nav.filters.favourites);
-        if let Some(chip) = nav.toolbar {
+        if let (Some(at), Some(chip)) = (nav.toolbar, chip) {
             match pad {
-                Pad::Left => nav.toolbar = Some(chip.saturating_sub(1)),
-                Pad::Right => nav.toolbar = Some((chip + 1).min(CHIPS - 1)),
+                Pad::Left => nav.toolbar = Some(at.min(chips.len() - 1).saturating_sub(1)),
+                Pad::Right => nav.toolbar = Some((at + 1).min(chips.len() - 1)),
                 Pad::Down if !keys.is_empty() => nav.toolbar = None,
                 Pad::A => {
                     let f = &mut nav.filters;
                     match chip {
-                        0 => {
+                        Chip::Show => {
                             let at = SHOW_STEPS.iter().position(|s| *s == (f.show, f.favourites)).map_or(0, |i| i + 1);
                             (f.show, f.favourites) = SHOW_STEPS[at % SHOW_STEPS.len()];
                         }
-                        1 => f.sort = (f.sort + 1) % SORT.len(),
-                        2 => f.status = (f.status + 1) % status_n,
-                        3 => f.set_category_pick((f.category_pick(category_n) + 1) % pick_n, category_n),
                         _ => {
                             self.console_search(window, cx);
                             return true;
@@ -568,11 +589,12 @@ impl CollectionView {
                 Pad::X => {
                     let f = &mut nav.filters;
                     match chip {
-                        0 => (f.show, f.favourites) = (0, false),
-                        1 => f.sort = 0,
-                        2 => f.status = 0,
-                        3 => (f.category, f.group) = (0, 0),
-                        _ => self.console.search.clear(),
+                        Chip::Show => (f.show, f.favourites) = (0, false),
+                        Chip::Sort => f.sort = 0,
+                        Chip::Status => f.status = 0,
+                        Chip::Category => (f.category, f.group) = (0, 0),
+                        Chip::More => (f.store, f.system, f.genre) = (None, None, None),
+                        Chip::Search => self.console.search.clear(),
                     }
                 }
                 Pad::Y => {
@@ -619,9 +641,15 @@ impl CollectionView {
     }
 
     pub(super) fn grid_hints(&self, tab: usize, _spec: &TabSpec) -> Vec<Hint> {
-        if self.console.tab_navs.get(tab).is_some_and(|n| n.grid.toolbar.is_some()) {
+        if let Some((nav, at)) = self.console.tab_navs.get(tab).and_then(|n| Some((&n.grid, n.grid.toolbar?))) {
+            let chips = Chip::all(&nav.filters);
+            // Sort, Status and Category list their values.
+            let a = match chips[at.min(chips.len() - 1)] {
+                Chip::Sort | Chip::Status | Chip::Category => tr!("Choose"),
+                _ => tr!("Change"),
+            };
             let mut h = vec![
-                crate::console::hint(Btn::A, tr!("Change")),
+                crate::console::hint(Btn::A, a),
                 crate::console::hint(Btn::X, tr!("Reset")),
                 crate::console::hint(Btn::Y, tr!("Search")),
             ];
@@ -663,16 +691,17 @@ mod tests {
     // `gpui_kit::*` above brings gpui's own `test` macro.
     use core::prelude::v1::test;
 
-    /// Show, Sort and Favourites outlast console mode; Status and Category
-    /// start from "any"; a value out of range reads as the first.
+    /// Show, Sort and Favourites outlast console mode; Status, Category,
+    /// Store, System and Genre start from "any"; a value out of range reads
+    /// as the first.
     #[test]
     fn kept_filters_round_trip() {
-        let f = Filters { show: 1, sort: 2, favourites: true, status: 3, category: 2, group: 0 };
+        let f = Filters { show: 1, sort: 3, favourites: true, status: 3, category: 2, genre: Some("RPG".into()), ..Filters::default() };
         // The carousel's part stays as it was.
         let mut k = KeptFilters { carousel: 2, ..KeptFilters::default() };
         f.keep_in(&mut k);
-        assert_eq!(k, KeptFilters { show: 1, sort: 2, favourites: true, carousel: 2 });
-        assert_eq!(Filters::from_kept(k), Filters { status: 0, category: 0, ..f.clone() });
+        assert_eq!(k, KeptFilters { show: 1, sort: 3, favourites: true, carousel: 2 });
+        assert_eq!(Filters::from_kept(k), Filters { status: 0, category: 0, genre: None, ..f.clone() });
         assert_eq!(Filters::from_kept(KeptFilters::default()), Filters::default());
         let odd = Filters::from_kept(KeptFilters { show: 9, sort: 7, ..KeptFilters::default() });
         assert_eq!((odd.show, odd.sort), (0, 0));

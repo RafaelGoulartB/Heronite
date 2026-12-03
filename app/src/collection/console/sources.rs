@@ -119,6 +119,9 @@ pub(super) struct SourceCache {
     view: Option<Arc<Vec<Arc<CollectionGame>>>>,
     games: HashMap<String, Arc<Vec<Arc<CollectionGame>>>>,
     shelves: HashMap<String, Arc<Vec<Shelf>>>,
+    /// Lists worked out from a source's games (the Filters panel's stores,
+    /// systems and genres), by a key naming the list and the source.
+    values: HashMap<String, Arc<Vec<String>>>,
 }
 
 impl SourceCache {
@@ -141,6 +144,7 @@ impl SourceCache {
             self.view = None;
             self.games.clear();
             self.shelves.clear();
+            self.values.clear();
             self.built_from = Some(Inputs {
                 lib: lib.clone(),
                 extras: view.game_extras.clone(),
@@ -271,6 +275,23 @@ impl CollectionView {
         let games: Vec<&CollectionGame> = keys.iter().filter_map(|k| lib.get(k).map(|g| g.as_ref())).collect();
         let kept: std::collections::HashSet<String> = lib.copies.collapse(games).into_iter().map(|g| g.key.clone()).collect();
         keys.into_iter().filter(|k| kept.contains(k.as_ref())).collect()
+    }
+
+    /// `build`'s list, kept under `key` while the games of the sources stay
+    /// the same ([`SourceCache`]).
+    pub(super) fn cached_values(&self, key: String, build: impl FnOnce() -> Vec<String>) -> Arc<Vec<String>> {
+        let Some(lib) = self.lib.as_ref() else { return Arc::default() };
+        {
+            let mut cache = self.console.sources.borrow_mut();
+            cache.check(self, lib);
+            if let Some(values) = cache.values.get(&key) {
+                return values.clone();
+            }
+        }
+        // Not borrowed while it builds: `build` reads the sources' games.
+        let values = Arc::new(build());
+        self.console.sources.borrow_mut().values.insert(key, values.clone());
+        values
     }
 
     /// The theme's shelves over `source`, empty ones left out.
