@@ -12,7 +12,7 @@
 //! `https`, an id that is not valid or is a built-in source's, a file over
 //! its size, or an entry repeated refuses the whole list. Unknown keys are
 //! left out, so a later minor addition still reads. The format is
-//! documented in `docs/extension/metadata-reference.md`.
+//! documented in `docs/extension/metadata.md`.
 //!
 //! An entry names its files one of two ways:
 //!

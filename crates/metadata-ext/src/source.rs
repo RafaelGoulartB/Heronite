@@ -211,7 +211,7 @@ fn pattern_id<'a>(manifest: &Manifest, texts: impl IntoIterator<Item = &'a str>)
     (codes.len() == 1).then(|| (manifest.id.clone(), codes.remove(0)))
 }
 
-/// The game as `manifest`'s script sees it (see `docs/extension/metadata-reference.md`).
+/// The game as `manifest`'s script sees it (see `docs/extension/metadata.md`).
 pub fn game_json(game: &SourceGame, manifest: &Manifest) -> Value {
     let mut ids = Map::new();
     let texts = [Some(game.title.as_str()), game.file_name.as_deref()];

@@ -4,7 +4,7 @@
 //! match, so the pattern is checked before anything runs: a loose one would
 //! turn guesses into sure matches.
 //!
-//! The rules (see `docs/extension/metadata-reference.md`):
+//! The rules (see `docs/extension/metadata.md`):
 //! - it is a word-bounded sequence: `\b` (or another word-boundary
 //!   assertion) first and last, around everything else;
 //! - it starts with a literal prefix of at least two ASCII letters (`RJ`,

@@ -4,7 +4,7 @@
 //! Unknown keys are refused where the app must understand every key to stay
 //! safe (`[network]`, and `api` itself); anywhere else they are left out with
 //! a warning ([`Manifest::warnings`]), so a manifest written for a later
-//! minor contract still loads. See `docs/extension/metadata-reference.md` for the reference.
+//! minor contract still loads. See `docs/extension/metadata.md` for the reference.
 
 use std::time::Duration;
 

@@ -1,7 +1,7 @@
 //! "What it is allowed to do": the same short list in the gallery's panel
 //! and in the installer, built from what the list or the package says.
-//! Each line is what the sandbox enforces (`docs/extension/metadata-reference.md`, "What an
-//! extension can and cannot do"), nothing more.
+//! Each line is what the sandbox enforces (`docs/extension/metadata.md`, "What a
+//! source can and cannot do"), nothing more.
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;

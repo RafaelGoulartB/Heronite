@@ -983,7 +983,7 @@ text size) and applies it.
      download), offline, and the debug states that show it in a capture
      (`dialogs/metadata/fake.rs`, `HERONITE_DEBUG_SOURCE_DOWNLOAD`).
 - **heronite-metadata-ext:** metadata sources the community writes
-  (`docs/extension/metadata-reference.md` is the authors' reference). `manifest` parses and
+  (`docs/extension/metadata.md` is the authors' reference). `manifest` parses and
   checks `source.toml` into the `SourceDescriptor` (contract version
   `API_VERSION`; unknown keys refused in `[network]`, left out with a
   warning elsewhere; `[applies]` gives `applies_to` — `pc` is
