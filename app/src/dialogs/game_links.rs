@@ -141,8 +141,9 @@ impl GameLinksDialog {
         cx.notify();
     }
 
-    fn row(&self, id: SharedString, link: &GameLink, removable: Option<usize>, cx: &mut Context<Self>) -> Div {
+    fn row(&self, id: SharedString, link: &GameLink, removable: Option<usize>, cx: &mut Context<Self>) -> Stateful<Div> {
         let mut row = div()
+            .id(SharedString::from(format!("{id}-row")))
             .flex()
             .items_center()
             .gap(px(12.))
