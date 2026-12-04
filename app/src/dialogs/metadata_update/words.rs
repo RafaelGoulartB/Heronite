@@ -111,7 +111,7 @@ pub(crate) fn review_short(r: ReviewReason) -> &'static str {
 /// Why a game is asked about, as "Review matches" says it.
 pub(crate) fn review_why(r: ReviewReason) -> &'static str {
     match r {
-        ReviewReason::LoneGuess => tr!("Only one source found a game for this name, and its name is not quite the same."),
+        ReviewReason::LoneGuess => tr!("Only one independent source supports this title match."),
         ReviewReason::SourcesDisagree => tr!("The sources found different games for this name."),
         ReviewReason::Requested => tr!("You asked to check which game this is."),
         ReviewReason::Other => tr!("The sources were not sure which game this is."),

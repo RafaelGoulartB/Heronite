@@ -1,5 +1,6 @@
 //! Age ratings for games whose metadata was stored before ratings were read:
-//! only the ratings are asked for (IGDB in batches, the Steam store page),
+//! only the ratings are asked for (IGDB in batches, cached GameDB records,
+//! the Steam store page),
 //! the rest of each record stays as it is.
 
 use std::collections::HashMap;
@@ -16,6 +17,7 @@ use super::MetadataService;
 use crate::igdb::{IgdbCredentials, RATINGS_BATCH};
 use crate::merge::{AGE_CHECKED, AGE_RATINGS};
 use crate::record;
+use crate::sources::SourceContext;
 use crate::steam;
 use crate::store::get_all_game_metadata;
 use crate::types::Lookup;
@@ -24,6 +26,7 @@ use crate::util::now_iso;
 /// Steam store pages read per pass (the store answers about 200 requests
 /// in five minutes, and the Focus panel asks it too).
 const STEAM_PER_PASS: usize = 100;
+const GAMEDB_PER_PASS: usize = 100;
 const STEAM_GAP: Duration = Duration::from_millis(400);
 
 /// A record never asked for its ratings that has an id to ask with (and
@@ -33,11 +36,15 @@ fn needs_age_ratings(md: &CollectionGameMetadata) -> bool {
         && !md.extra.contains_key(AGE_CHECKED)
         && md.field_sources.get(AGE_RATINGS).map(String::as_str) != Some("manual")
         && !record::is_locked(md, AGE_RATINGS)
-        && (igdb_id(md).is_some() || md.steam_app_id.as_deref().is_some_and(|s| !s.is_empty()))
+        && (igdb_id(md).is_some() || gamedb_id(md).is_some() || md.steam_app_id.as_deref().is_some_and(|s| !s.is_empty()))
 }
 
 fn igdb_id(md: &CollectionGameMetadata) -> Option<i64> {
     md.igdb_id.map(|i| i.get() as i64).filter(|i| *i != 0)
+}
+
+fn gamedb_id(md: &CollectionGameMetadata) -> Option<u64> {
+    record::source_match(md, crate::gamedb::ID).and_then(|m| m.id.parse().ok()).filter(|id| *id != 0)
 }
 
 impl MetadataService {
@@ -61,15 +68,23 @@ impl MetadataService {
         if !settings.auto_fill_missing {
             return Ok(0);
         }
-        // The sources age ratings are taken from, in order: IGDB and Steam
+        // The sources age ratings are taken from, in order: IGDB, GameDB and Steam
         // unless the user turned them, or their age ratings, off.
         let order = self.sources().field_order(&settings, AGE_RATINGS);
         let (ask_igdb, ask_steam) = (order.iter().any(|s| s == "igdb"), order.iter().any(|s| s == "steam"));
-        if !ask_igdb && !ask_steam {
+        let ask_gamedb = order.iter().any(|s| s == crate::gamedb::ID);
+        if !ask_igdb && !ask_steam && !ask_gamedb {
             return Ok(0);
         }
-        let todo: Vec<(String, CollectionGameMetadata)> =
-            get_all_game_metadata(&self.paths)?.into_iter().filter(|(_, md)| needs_age_ratings(md)).collect();
+        let todo: Vec<(String, CollectionGameMetadata)> = get_all_game_metadata(&self.paths)?
+            .into_iter()
+            .filter(|(_, md)| {
+                needs_age_ratings(md)
+                    && (igdb_id(md).is_some()
+                        || md.steam_app_id.as_deref().is_some_and(|s| !s.is_empty())
+                        || (ask_gamedb && gamedb_id(md).is_some()))
+            })
+            .collect();
         if todo.is_empty() {
             return Ok(0);
         }
@@ -97,6 +112,8 @@ impl MetadataService {
 
         let mut found: Vec<(String, Option<(String, Vec<AgeRating>)>)> = Vec::new();
         let mut steam_asked = 0;
+        let mut gamedb_asked = 0;
+        let ctx = SourceContext::new(&self.paths, &self.http);
         for (key, md) in &todo {
             if should_stop() {
                 break;
@@ -105,6 +122,19 @@ impl MetadataService {
                 Some(_) if creds.configured() && !igdb_answered => continue,
                 Some(id) if creds.configured() => Some(from_igdb.get(&id).cloned().unwrap_or_default()),
                 _ => None,
+            };
+            let gamedb = match gamedb_id(md).filter(|_| ask_gamedb) {
+                Some(_) if gamedb_asked >= GAMEDB_PER_PASS => continue,
+                Some(id) => {
+                    gamedb_asked += 1;
+                    match self.gamedb.age_ratings(&ctx, id) {
+                        Lookup::Found(ratings) => Some(ratings),
+                        Lookup::NotFound => Some(Vec::new()),
+                        Lookup::Unreachable => continue,
+                        Lookup::Skipped => None,
+                    }
+                }
+                None => None,
             };
             let steam = match md.steam_app_id.as_deref().filter(|s| ask_steam && !s.is_empty()) {
                 Some(_) if steam_asked >= STEAM_PER_PASS => continue,
@@ -122,11 +152,15 @@ impl MetadataService {
                 }
                 None => None,
             };
+            if igdb.is_none() && steam.is_none() && gamedb.is_none() {
+                continue;
+            }
             let lists: Vec<(&str, Vec<AgeRating>)> = order
                 .iter()
                 .filter_map(|source| match source.as_str() {
                     "igdb" => igdb.clone().map(|l| ("igdb", l)),
                     "steam" => steam.clone().map(|l| ("steam", l)),
+                    crate::gamedb::ID => gamedb.clone().map(|l| (crate::gamedb::ID, l)),
                     _ => None,
                 })
                 .filter(|(_, l)| !l.is_empty())

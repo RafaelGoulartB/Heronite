@@ -7,6 +7,7 @@ mod common;
 
 mod bulk_jobs;
 mod cover_families;
+mod gamedb;
 mod launchbox;
 mod libretro;
 mod pipeline;

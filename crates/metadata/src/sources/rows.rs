@@ -270,11 +270,13 @@ mod tests {
                 "howlongtobeat",
                 "steamtags",
                 "protondb",
+                "gamedb",
                 TEST_FALLBACK
             ]
         );
         let status = |id| row(&rows, id).status;
         assert_eq!(status("steam"), SourceStatus::On);
+        assert_eq!(status("gamedb"), SourceStatus::Off);
         assert_eq!(status(TEST_FALLBACK), SourceStatus::On);
         let fallback = row(&rows, TEST_FALLBACK);
         assert!(fallback.reorderable && !fallback.can_test && fallback.fields.iter().all(|f| f.switchable && f.on));

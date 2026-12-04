@@ -104,6 +104,7 @@ The Windows files are not code-signed yet, so SmartScreen may warn about them: c
 - **Bulk edits:** change many games at once, with undo.
 - **Command palette:** <kbd>Ctrl</kbd> <kbd>K</kbd> opens any page, action, or game.
 - **Add any game:** programs, browser games, scripts, or ROM folders, with art from Steam, SteamGridDB, IGDB, and more.
+- **Experimental PC metadata:** opt-in, keyless PC metadata and artwork from IGDB via LizardByte GameDB, with verified store IDs where available.
 
 <table>
   <tr>

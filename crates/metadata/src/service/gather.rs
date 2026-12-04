@@ -248,7 +248,10 @@ impl MetadataService {
                 if !source.health().is_ok() {
                     return Plan::Not(NotAsked::Failing);
                 }
-                if !Self::wanted(d, game, game_view) {
+                if !Self::wanted(d, game, game_view)
+                    || (d.id == crate::gamedb::ID
+                        && !fields.iter().any(|f| d.provides(f) && crate::sources::is_field_on(settings, &d.id, f)))
+                {
                     return Plan::Not(NotAsked::NotChosen);
                 }
                 let linkable = d.searchable && d.link_for.as_ref().is_some_and(|a| a.matches(game_view));

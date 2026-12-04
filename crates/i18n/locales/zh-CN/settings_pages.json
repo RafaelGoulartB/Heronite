@@ -618,5 +618,7 @@
   "Restored {title}.": "已还原 {title}。",
   "Restoring…": "正在还原…",
   "{n} game of a store or launcher to bring back": "{n} 个可找回的商店或 launcher 游戏",
-  "{n} games of a store or launcher to bring back": "{n} 个可找回的商店或 launcher 游戏"
+  "{n} games of a store or launcher to bring back": "{n} 个可找回的商店或 launcher 游戏",
+  "Data from IGDB via LizardByte GameDB. Experimental keyless PC game metadata, matched by store ID or exact title and release year when known.": "数据来自 IGDB，由 LizardByte GameDB 提供。实验性 PC 游戏元数据，无需 API 密钥；通过商店 ID 或精确标题及已知的发行年份匹配。",
+  "Data from IGDB via LizardByte GameDB": "数据来自 IGDB，由 LizardByte GameDB 提供"
 }

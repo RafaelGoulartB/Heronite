@@ -618,5 +618,7 @@
   "Restored {title}.": "{title} restaurado.",
   "Restoring…": "Restaurando…",
   "{n} game of a store or launcher to bring back": "{n} jogo de uma loja ou launcher para trazer de volta",
-  "{n} games of a store or launcher to bring back": "{n} jogos de uma loja ou launcher para trazer de volta"
+  "{n} games of a store or launcher to bring back": "{n} jogos de uma loja ou launcher para trazer de volta",
+  "Data from IGDB via LizardByte GameDB. Experimental keyless PC game metadata, matched by store ID or exact title and release year when known.": "Dados do IGDB via LizardByte GameDB. Metadados experimentais de jogos de PC, sem chave de API, identificados pelo ID da loja ou pelo título exato e ano de lançamento quando conhecido.",
+  "Data from IGDB via LizardByte GameDB": "Dados do IGDB via LizardByte GameDB"
 }

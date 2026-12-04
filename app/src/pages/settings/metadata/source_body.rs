@@ -6,6 +6,7 @@
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use heronite_data::source_prefs::ids::GAMEDB;
 use heronite_i18n::tr;
 use heronite_metadata::sources::{OptionKind, OptionRow, OptionValue, SourceRow};
 
@@ -29,6 +30,21 @@ pub(super) fn body(d: &SettingsPage, r: &SourceRow, indent: f32, cx: &mut Contex
         [labels::about(&r.descriptor).map(str::to_owned), labels::when_asked(&r.descriptor)].into_iter().flatten().collect::<Vec<_>>();
     if !about.is_empty() {
         col = col.child(div().flex().flex_col().gap(px(4.)).children(about.into_iter().map(meta_text)));
+    }
+    if id == GAMEDB {
+        col = col.child(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(px(12.))
+                .child(external_link("md-gamedb-igdb", "igdb.com", "https://www.igdb.com/".into(), Some(Icon::BrandIgdb)))
+                .child(external_link(
+                    "md-gamedb-project",
+                    "github.com/LizardByte/GameDB",
+                    "https://github.com/LizardByte/GameDB".into(),
+                    None,
+                )),
+        );
     }
     col = col.children(extension::problem_block(r, cx));
     if let Some(row) = &r.download {
@@ -63,27 +79,28 @@ fn help(o: &OptionRow) -> Option<AnyElement> {
     match (o.option.link.clone(), text) {
         (Some(link), text) => {
             let text = text.unwrap_or_else(|| link.clone());
-            Some(
-                div()
-                    .id(SharedString::from(format!("md-link-{}", o.option.key)))
-                    .flex()
-                    .items_center()
-                    .gap(px(4.))
-                    .mt(px(6.))
-                    .text_size(px(12.))
-                    .line_height(px(16.))
-                    .text_color(theme::readable(theme::accent()))
-                    .cursor_pointer()
-                    .hover(|s| s.opacity(0.8))
-                    .on_click(move |_, _, _| crate::ui::open_external(&link))
-                    .child(div().min_w_0().child(text))
-                    .child(icon(Icon::OpenInNew, px(13.), theme::readable(theme::accent())))
-                    .into_any_element(),
-            )
+            Some(external_link(SharedString::from(format!("md-link-{}", o.option.key)), text, link, None).mt(px(6.)).into_any_element())
         }
         (None, Some(text)) => Some(meta_text(text).mt(px(6.)).into_any_element()),
         (None, None) => None,
     }
+}
+
+fn external_link(id: impl Into<ElementId>, text: impl Into<SharedString>, link: String, brand: Option<Icon>) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap(px(4.))
+        .text_size(px(12.))
+        .line_height(px(16.))
+        .text_color(theme::readable(theme::accent()))
+        .cursor_pointer()
+        .hover(|s| s.opacity(0.8))
+        .on_click(move |_, _, _| crate::ui::open_external(&link))
+        .children(brand.map(|ic| icon(ic, px(16.), theme::readable(theme::accent()))))
+        .child(div().min_w_0().child(text.into()))
+        .child(icon(Icon::OpenInNew, px(13.), theme::readable(theme::accent())))
 }
 
 fn text_option(d: &SettingsPage, id: &str, o: &OptionRow) -> Div {

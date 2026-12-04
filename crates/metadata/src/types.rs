@@ -127,6 +127,13 @@ pub struct MetadataCandidate {
     /// ([`MetadataCandidate::drop_adult`]) so the next source fills them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub adult_pictures: Vec<String>,
+    /// Documented series labels; only a unique, supported choice is merged.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub series_options: Vec<String>,
+    /// A proposed series may be selected explicitly, but never saved by an
+    /// unattended refresh without corroboration.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub series_needs_review: bool,
 }
 
 impl MetadataCandidate {
@@ -142,6 +149,8 @@ impl MetadataCandidate {
             match_id: None,
             metadata,
             adult_pictures: Vec::new(),
+            series_options: Vec::new(),
+            series_needs_review: false,
         }
     }
 

@@ -27,6 +27,8 @@ pub struct Endpoints {
     /// The Steam Web API (keyless store services: tags).
     pub steam_api: String,
     pub steam_community: String,
+    /// LizardByte's static IGDB-derived game catalogue.
+    pub gamedb: String,
     pub lutris: String,
     /// The LaunchBox Games Database (its archive, `/Metadata.zip`).
     pub launchbox: String,
@@ -60,6 +62,7 @@ impl Default for Endpoints {
             steam_store: "https://store.steampowered.com".into(),
             steam_api: "https://api.steampowered.com".into(),
             steam_community: "https://steamcommunity.com".into(),
+            gamedb: "https://app.lizardbyte.dev/GameDB".into(),
             lutris: "https://lutris.net".into(),
             launchbox: "https://gamesdb.launchbox-app.com".into(),
             launchbox_images: "https://images.launchbox-app.com".into(),

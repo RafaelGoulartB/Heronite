@@ -60,6 +60,7 @@ fn stage_button(id: impl Into<ElementId>, ic: Icon, d: f32) -> Stateful<Div> {
 fn source_label(source: &str) -> (Icon, &'static str) {
     match source {
         "igdb" => (Icon::BrandIgdb, "IGDB"),
+        "gamedb" => (Icon::Image, "LizardByte GameDB"),
         "gog" => (Icon::BrandGog, "GOG"),
         "amazon" => (Icon::BrandAmazon, "Amazon"),
         "launchbox" => (Icon::Image, "LaunchBox"),
