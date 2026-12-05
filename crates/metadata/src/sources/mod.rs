@@ -199,10 +199,12 @@ pub struct SourceRegistry {
 }
 
 /// Whether `id` is a built-in source's, or a value the saved settings give
-/// a meaning of their own (`manual`, `keep`, `auto`): an extension cannot
-/// take it.
+/// a meaning of their own (`manual`, `keep`, `auto`, `clear`): an extension
+/// cannot take it.
 pub fn is_reserved_id(id: &str) -> bool {
-    builtin_descriptors().iter().any(|d| d.id == id) || settings::SOURCE_IDS.contains(&id) || matches!(id, "keep" | "auto")
+    builtin_descriptors().iter().any(|d| d.id == id)
+        || settings::SOURCE_IDS.contains(&id)
+        || matches!(id, "keep" | "auto" | crate::merge::CLEAR)
 }
 
 impl SourceRegistry {

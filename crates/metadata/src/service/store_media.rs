@@ -6,14 +6,14 @@ use std::path::Path;
 use heronite_data::settings::STORE_MEDIA;
 
 use super::MetadataService;
-use crate::store_media::{kept_or_fetched, shots, steam_for, MediaGame, StoreMedia};
+use crate::store_media::{kept_or_fetched, shots, steam_for, MediaGame, SteamTarget, StoreMedia};
 use crate::types::Lookup;
 
 impl MetadataService {
     /// The trailers and screenshots of `game` from the first source of the
     /// "Store media" field's order (the user's, else Steam, IGDB, the store,
     /// LaunchBox, libretro) that is on, is not switched off for the field,
-    /// and has anything the section shows: only one source is ever shown.
+    /// is not one the game is not on, and has anything the section shows: only one source is ever shown.
     /// Steam's app id comes with its media. Each other source answers for the
     /// game its record matched ([`shots`]) and has screenshots only. The
     /// lists of the sources asked over the network are kept under `dir`.
@@ -23,6 +23,10 @@ impl MetadataService {
         let o = &game.others;
         let mut unreachable = false;
         for id in self.sources().field_order(&m, STORE_MEDIA) {
+            // Unlinked by the user, but Steam by the game's own app id (a game is always on its own page).
+            if game.not_on.contains(&id) && !(id == crate::record::STEAM && matches!(game.steam, Some(SteamTarget::Id(_)))) {
+                continue;
+            }
             let found = match id.as_str() {
                 "steam" => match &game.steam {
                     Some(target) => steam_for(&self.http, &self.paths, dir, target).map(|(id, m)| (Some(id), m)),

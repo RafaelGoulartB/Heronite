@@ -891,11 +891,14 @@ text size) and applies it.
   the join with a copy of the same game the user owns on Steam ("Also on
   Steam", `steam_joins`: the record's id counts there as an IGDB-found one
   does; nothing joins when the account does not own the app).
-  "Unlink" (a `None` pin of a `link_for` source on a game with no Steam id of
-  its own) clears the id and the match and marks the game as not on that
-  source (`record::unlink`, the record's `notOn` list; `unlink_sources` when
-  no source found anything to save with it). A game so marked is not
-  searched on that source by name again; linking it by hand clears the mark.
+  "Unlink" (`MetadataApplyArgs::unlinks`, for any searchable source but
+  Steam on a game with a Steam id of its own; a `None` pin of a `link_for`
+  source does the same) clears the id and the match and marks the game as
+  not on that source (`record::unlink`, the record's `notOn` list;
+  `unlink_sources` when no source found anything to save with it). A game
+  so marked is not asked on that source, nor known by that Steam id to the
+  others (SteamGridDB) or the Store media; picking one of its games clears
+  the mark.
   Steam's option "Find games not on Steam by name" (`byName`, off by default,
   `also_for` `Pc`) makes `lookup` of a game with no id search the store by
   the exact title (`steam_name`: the strict search, then only a game whose

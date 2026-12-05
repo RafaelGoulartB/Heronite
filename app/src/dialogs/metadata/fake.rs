@@ -62,8 +62,8 @@ impl FakePreview {
         MetadataCandidate::new(source, md, Some(by)).with_id(Some(id.into()))
     }
 
-    /// The preview, with the pins changed in the dialog applied.
-    pub(super) fn preview(&self, game: &Game, pins: &IndexMap<String, Option<String>>) -> MetadataPreview {
+    /// The preview, with the pins and unlinks changed in the dialog applied.
+    pub(super) fn preview(&self, game: &Game, pins: &IndexMap<String, Option<String>>, unlinks: &[String]) -> MetadataPreview {
         let t = game.title.as_str();
         let mut current = game.metadata.as_deref().cloned().unwrap_or_else(|| blank(game));
         let nothing = matches!(self.state.as_str(), "none" | "offline");
@@ -179,12 +179,14 @@ impl FakePreview {
             }
             candidates.retain(|c| c.source != "steam");
         }
-        let unlinked = matches!(self.state.as_str(), "link" | "link-change") && pins.get("steam").is_none_or(Option::is_none);
-        if unlinked {
-            if let Some(steam) = sources.iter_mut().find(|s| s.source == "steam") {
-                steam.answer = SourceAnswer::NotAsked { why: NotAsked::NotLinked };
+        let steam_unlinked = matches!(self.state.as_str(), "link" | "link-change") && pins.get("steam").is_none_or(Option::is_none);
+        let mut unlinked: Vec<&str> = unlinks.iter().map(String::as_str).collect();
+        unlinked.extend(steam_unlinked.then_some("steam"));
+        for id in unlinked {
+            if let Some(source) = sources.iter_mut().find(|s| s.source == id) {
+                source.answer = SourceAnswer::NotAsked { why: NotAsked::NotLinked };
             }
-            candidates.retain(|c| c.source != "steam");
+            candidates.retain(|c| c.source != id);
         }
         let mut proposed = current.clone();
         if let Some(igdb) = candidates.first() {

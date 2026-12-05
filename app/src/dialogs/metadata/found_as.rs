@@ -132,10 +132,16 @@ impl MetadataDialog {
             SourceAnswer::NotAsked { why: NotAsked::Fallback } => {
                 (tr!("Not asked: the others found it").into(), String::new(), false, searchable.then_some(tr!("Search")))
             }
-            // A page the user can link the game to: the row stays, to pick it.
+            // A page the user can link the game to, or a source the game was unlinked from: the
+            // row stays, to pick its game.
             SourceAnswer::NotAsked { why: NotAsked::NotLinked } => (
                 tr!("Not linked").into(),
-                tr!("Pick this game's page to get its details from there.").into(),
+                if descriptor.is_some_and(|d| d.link_for.is_some()) {
+                    tr!("Pick this game's page to get its details from there.")
+                } else {
+                    tr!("Unlinked: pick its game to use this source again.")
+                }
+                .into(),
                 false,
                 searchable.then_some(tr!("Link")),
             ),

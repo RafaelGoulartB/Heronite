@@ -1,7 +1,7 @@
 //! What the dialog asks and saves, all off the UI thread: the search of the
-//! picked slot, a picture picked, a file, a screenshot, Reset, and keeping a
-//! family. Each save takes the game's pictures as saved (`art.json`), builds
-//! the slots again and announces `DialogEvent::Changed`.
+//! picked slot, a picture picked, a file, a screenshot, Reset, Remove, and
+//! keeping a family. Each save takes the game's pictures as saved
+//! (`art.json`), builds the slots again and announces `DialogEvent::Changed`.
 
 use heronite_data::cover_family::CoverFamily;
 use heronite_data::models::CollectionGameArt;
@@ -212,6 +212,67 @@ impl CoversDialog {
     pub(super) fn reset(&mut self, cx: &mut Context<Self>) {
         let kind = self.kind();
         self.save(move |s, runner, app| s.reset_art(runner, app, kind), move |art| *kind.of_art_mut(art) = None, cx);
+    }
+
+    /// "Remove": the slot keeps no picture of its own, neither the one set
+    /// here nor the one the sources gave (emptied in the game's metadata, as
+    /// the Metadata dialog's "Empty" does, so updates that keep the user's
+    /// values leave it empty).
+    pub(super) fn remove(&mut self, cx: &mut Context<Self>) {
+        if self.busy.is_some() {
+            return;
+        }
+        let kind = self.kind();
+        if self.fake.is_some() {
+            let md = self.game.metadata.as_deref().map(|m| {
+                let mut m = m.clone();
+                *kind.of_record_mut(&mut m) = None;
+                m
+            });
+            self.set_metadata(md);
+            let mut art = self.art.clone();
+            *kind.of_art_mut(&mut art) = None;
+            self.saved(Ok(art), cx);
+            return;
+        }
+        self.busy = Some(Busy::Saving);
+        self.error.clear();
+        let (service, runner, app) = (self.service.clone(), self.runner.clone(), self.game.app_name.clone());
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_spawn(async move {
+                    let md = service.clear_fields(&runner, &app, &[kind.as_str().to_owned()])?;
+                    service.reset_art(&runner, &app, kind).map(|art| (art, md))
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                let res = res.map(|(art, md)| {
+                    this.set_metadata(md);
+                    art
+                });
+                this.saved(res, cx);
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// The game's metadata as saved (`None`: no record, nothing changes).
+    fn set_metadata(&mut self, md: Option<heronite_data::models::CollectionGameMetadata>) {
+        if let Some(md) = md {
+            let mut game = (*self.game).clone();
+            game.metadata = Some(std::sync::Arc::new(md));
+            self.game = std::sync::Arc::new(game);
+        }
+    }
+
+    /// Whether the slot has a picture "Remove" takes away: one set here, or
+    /// the sources'.
+    pub(super) fn removable(&self) -> bool {
+        let kind = self.kind();
+        let set = |u: Option<&str>| u.is_some_and(|u| !u.is_empty());
+        set(kind.of_art(&self.art)) || set(self.game.metadata.as_deref().and_then(|m| kind.of_record(m)))
     }
 
     pub(super) fn open_screenshot(&mut self, cx: &mut Context<Self>) {

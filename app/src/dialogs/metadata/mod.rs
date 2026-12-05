@@ -5,12 +5,14 @@
 //!   game it matched (pinned or left out because it is another game), or
 //!   that it found nothing, could not be reached or was not asked (folded
 //!   into one line per reason). "Change" (`change.rs`) searches one source
-//!   and pins the game picked; "Automatic" unpins it.
+//!   and pins the game picked; "Automatic" unpins it, "Unlink" says the
+//!   game is not on that source.
 //! - Right (`fields.rs`): a row per field with a value: the pictures first,
 //!   each source's as a tile in the picture's shape with its size and what
 //!   to know before picking it (`pictures.rs`); then what will be saved of
 //!   the other fields, where it comes from (segments with the source names
-//!   when sources differ, else a line) and a lock.
+//!   when sources differ, else a line), a button that empties it and a
+//!   lock.
 //! - Footer: "Everything from…", Close and Apply, which saves the picks,
 //!   pins and locks of what is on screen without asking the sources again
 //!   (`actions.rs`).
@@ -111,6 +113,8 @@ fn is_picture(field: &str) -> bool {
 
 /// The pick that keeps what the game has.
 const KEEP: &str = "keep";
+/// The pick that empties the field (a picture's kept copy goes too).
+const CLEAR: &str = heronite_metadata::merge::CLEAR;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Busy {
@@ -131,11 +135,13 @@ pub struct MetadataDialog {
     preview: Option<MetadataPreview>,
     busy: Option<Busy>,
     error: Option<String>,
-    /// The user's picks: field -> source id or [`KEEP`]. A field not here
+    /// The user's picks: field -> source id, [`KEEP`] or [`CLEAR`]. A field not here
     /// takes what the merge proposes ([`Self::default_pick`]).
     chosen: IndexMap<String, String>,
     /// Pins changed here: source -> its game, or `None` for "Automatic".
     pins: IndexMap<String, Option<String>>,
+    /// The sources unlinked here ("Unlink"): the game is not on them.
+    unlinks: Vec<String>,
     /// Locks changed here.
     locks: IndexMap<String, bool>,
     /// "Change": the search of one source.
@@ -206,6 +212,7 @@ impl MetadataDialog {
             error: None,
             chosen: IndexMap::new(),
             pins: IndexMap::new(),
+            unlinks: Vec::new(),
             locks: IndexMap::new(),
             change: None,
             everything_open: false,
