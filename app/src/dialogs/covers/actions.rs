@@ -225,7 +225,9 @@ impl CoversDialog {
         if self.fake.is_some() {
             let md = self.game.metadata.as_deref().map(|m| {
                 let mut m = m.clone();
-                *kind.of_record_mut(&mut m) = None;
+                if !heronite_metadata::record::is_locked(&m, kind.as_str()) {
+                    *kind.of_record_mut(&mut m) = None;
+                }
                 m
             });
             self.set_metadata(md);
@@ -267,11 +269,17 @@ impl CoversDialog {
     }
 
     /// Whether the slot has a picture "Remove" takes away: one set here, or
-    /// the sources'.
+    /// the sources' (unless that metadata field is locked).
     pub(super) fn removable(&self) -> bool {
         let kind = self.kind();
         let set = |u: Option<&str>| u.is_some_and(|u| !u.is_empty());
-        set(kind.of_art(&self.art)) || set(self.game.metadata.as_deref().and_then(|m| kind.of_record(m)))
+        let unlocked_source = self
+            .game
+            .metadata
+            .as_deref()
+            .filter(|m| !heronite_metadata::record::is_locked(m, kind.as_str()))
+            .and_then(|m| kind.of_record(m));
+        set(kind.of_art(&self.art)) || set(unlocked_source)
     }
 
     pub(super) fn open_screenshot(&mut self, cx: &mut Context<Self>) {

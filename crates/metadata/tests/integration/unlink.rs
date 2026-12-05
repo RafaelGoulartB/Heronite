@@ -273,4 +273,16 @@ fn fields_and_pictures_picked_empty_are_saved_empty() {
     assert!(!md.field_sources.contains_key("notAField"));
     assert!(!art.join("hero.png").exists() && !art.join("logo.png").exists());
     assert!(s.svc.clear_fields("sideload", "missing", &["hero".into()]).unwrap().is_none(), "creates no record");
+
+    // Locked fields and their cached pictures are never emptied by clear_fields.
+    fs::write(art.join("hero.png"), b"locked").unwrap();
+    let mut locked = get(&s.svc);
+    locked.hero_url = Some("localart://metadata-art/sideload_p2/hero.png".into());
+    locked.field_sources.insert("hero".into(), "igdb".into());
+    record::set_locked(&mut locked, "hero", true);
+    put(&s.paths, &locked);
+    let md = s.svc.clear_fields("sideload", "p2", &["hero".into()]).unwrap().unwrap();
+    assert_eq!(md.hero_url.as_deref(), Some("localart://metadata-art/sideload_p2/hero.png"));
+    assert_eq!(md.field_sources.get("hero").map(String::as_str), Some("igdb"));
+    assert!(art.join("hero.png").exists(), "a locked picture's copy stays");
 }
