@@ -20,7 +20,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
-use crate::manifest::{enum_text, FileAccess, LibraryReadScope, LibraryWriteScope, Manifest, PickKind, TlsPolicy, DEFAULT_MEMORY};
+use crate::manifest::{
+    enum_text, FileAccess, FileGrantTarget, FilePick, LibraryReadScope, LibraryWriteScope, Manifest, PickKind, TlsPolicy, DEFAULT_MEMORY,
+};
 use crate::schema::FieldKind;
 use crate::ExtError;
 
@@ -194,19 +196,30 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
         ));
     }
     for pick in &p.files.pick {
-        let what = match pick.kind {
-            PickKind::Folder => "a folder",
-            PickKind::File => "a file",
+        let parent = pick.grant == FileGrantTarget::Parent;
+        let what = match (pick.kind, parent) {
+            (PickKind::Folder, _) => "a folder you choose",
+            (PickKind::File, false) => "a file you choose",
+            (PickKind::File, true) => "the whole folder of a file you choose",
         };
         let title = match pick.access {
-            FileAccess::Read => format!("Reads {what} you choose"),
-            FileAccess::ReadWrite => format!("Reads, changes and moves things in {what} you choose"),
-            FileAccess::ReadTrash => format!("Reads {what} you choose and sends items in it to the trash"),
+            FileAccess::Read => format!("Reads {what}"),
+            FileAccess::ReadWrite => format!("Reads, changes and moves things in {what}"),
+            FileAccess::ReadTrash => format!("Reads {what} and sends items in it to the trash"),
         };
         // Read-only is what opening a file does: the user picks it each time.
+        // A parent grant is a folder's, so it is ranked as one.
         let level = if pick.access == FileAccess::Read { Low } else { High };
-        let mut i =
-            item(format!("files.pick.{}:{}", pick.id, pick.access.text()), level, title, "only what you pick, revocable at any time");
+        // Its own key: a pick that starts granting the parent is a new permission.
+        let key = match parent {
+            false => format!("files.pick.{}:{}", pick.id, pick.access.text()),
+            true => format!("files.pick.{}:parent:{}", pick.id, pick.access.text()),
+        };
+        let detail = match parent {
+            false => "only what you pick, revocable at any time",
+            true => "everything beside the file you pick (never your home folder or a drive), revocable at any time",
+        };
+        let mut i = item(key, level, title, detail);
         i.purpose = Some(pick.purpose.clone());
         out.push(i);
     }
@@ -790,6 +803,8 @@ impl GrantStore {
 
     /// Grants the folder or file `path` the user picked for pick `pick_id`
     /// of `m` (with the pick's access, or less), for `setting` if any.
+    /// For a `grant = "parent"` pick, `path` is the chosen file and its
+    /// folder is granted ([`Self::grant_pick`] also gives the file's name).
     pub fn grant_handle(
         &self,
         m: &Manifest,
@@ -798,6 +813,19 @@ impl GrantStore {
         access: Option<FileAccess>,
         setting: Option<&str>,
     ) -> Result<HandleId, ExtError> {
+        self.grant_pick(m, pick_id, path, access, setting).map(|g| g.handle)
+    }
+
+    /// [`Self::grant_handle`], with the chosen file's name inside the
+    /// granted folder for a `grant = "parent"` pick.
+    pub fn grant_pick(
+        &self,
+        m: &Manifest,
+        pick_id: &str,
+        chosen: &Path,
+        access: Option<FileAccess>,
+        setting: Option<&str>,
+    ) -> Result<GrantedPick, ExtError> {
         let pick = m
             .permissions
             .files
@@ -807,9 +835,21 @@ impl GrantStore {
         if !pick.access.covers(access) {
             return Err(ExtError::Permission(format!("pick \"{pick_id}\" allows {}, not {}", pick.access.text(), access.text())));
         }
-        if !path.is_absolute() {
-            return Err(ExtError::Permission(format!("{} is not an absolute path", path.display())));
+        if !chosen.is_absolute() {
+            return Err(ExtError::Permission(format!("{} is not an absolute path", chosen.display())));
         }
+        let (path, rel) = match pick.grant {
+            FileGrantTarget::Parent => {
+                let (folder, name) = parent_grant_target(chosen)?;
+                (folder, Some(name))
+            }
+            FileGrantTarget::Self_ => (chosen.to_path_buf(), None),
+        };
+        let handle = self.insert_handle(pick, &path, access, setting)?;
+        Ok(GrantedPick { handle, rel })
+    }
+
+    fn insert_handle(&self, pick: &FilePick, path: &Path, access: FileAccess, setting: Option<&str>) -> Result<HandleId, ExtError> {
         let granted_at = now_secs();
         self.change(|g| {
             // The same pick of the same path (and setting) is one handle.
@@ -827,7 +867,7 @@ impl GrantStore {
                 FileGrant {
                     pick: pick.id.clone(),
                     path: path.to_path_buf(),
-                    kind: pick.kind,
+                    kind: pick.granted_kind(),
                     access,
                     purpose: pick.purpose.clone(),
                     setting: setting.map(str::to_owned),
@@ -995,7 +1035,8 @@ impl GrantStore {
     /// it no longer has, local origins when it has no `local` any more).
     pub fn retain_allowed(&self, m: &Manifest) -> Result<(), ExtError> {
         self.change(|g| {
-            g.handles.retain(|_, h| m.permissions.files.pick(&h.pick).is_some_and(|p| p.kind == h.kind && p.access.covers(h.access)));
+            g.handles
+                .retain(|_, h| m.permissions.files.pick(&h.pick).is_some_and(|p| p.granted_kind() == h.kind && p.access.covers(h.access)));
             g.optional.retain(|k, _| m.permissions.covers_optional(k));
             if m.permissions.network.local.is_none() {
                 g.local_origins.clear();
@@ -1009,6 +1050,51 @@ impl GrantStore {
             g.hosts.retain(|_, h| url_settings.contains(&h.setting.as_str()));
         })
     }
+}
+
+/// What [`GrantStore::grant_pick`] granted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GrantedPick {
+    pub handle: HandleId,
+    /// For a `grant = "parent"` pick: the chosen file's name inside the
+    /// granted folder (one path segment).
+    pub rel: Option<String>,
+}
+
+/// The folder a `grant = "parent"` pick grants for the chosen `file`, and
+/// the file's name in it. Refuses a file whose folder is a drive or
+/// filesystem root or the user's home folder: one file there must not open
+/// everything else.
+pub fn parent_grant_target(file: &Path) -> Result<(PathBuf, String), ExtError> {
+    let canon = std::fs::canonicalize(file).map_err(|e| ExtError::Io(format!("the chosen file cannot be used: {e}")))?;
+    if !canon.is_file() {
+        return Err(ExtError::Permission("this pick grants the folder of a file: choose a file".into()));
+    }
+    let folder = canon.parent().ok_or_else(|| ExtError::Permission("the chosen file has no folder".into()))?;
+    let home = dirs::home_dir().and_then(|h| std::fs::canonicalize(h).ok());
+    check_parent_folder(folder, home.as_deref())?;
+    let name = canon.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+    match crate::fs_broker::parse_relative_components(name) {
+        Ok(parts) if parts.len() == 1 => Ok((folder.to_path_buf(), name.to_owned())),
+        _ => Err(ExtError::Permission(format!("\"{}\" cannot be used as a file name here", crate::manifest::shown(name)))),
+    }
+}
+
+/// Refuses `folder` (canonical) when it is a filesystem root (`/`, `C:\`)
+/// or `home`.
+fn check_parent_folder(folder: &Path, home: Option<&Path>) -> Result<(), ExtError> {
+    if folder.parent().is_none() {
+        return Err(ExtError::Permission(format!(
+            "the file is at the top of a drive ({}): its whole folder cannot be granted; move it into a folder of its own",
+            folder.display()
+        )));
+    }
+    if home.is_some_and(|h| h == folder) {
+        return Err(ExtError::Permission(
+            "the file is directly in your home folder: its whole folder cannot be granted; move it into a folder of its own".into(),
+        ));
+    }
+    Ok(())
 }
 
 fn check_fingerprint(sha256: &str) -> Result<String, ExtError> {

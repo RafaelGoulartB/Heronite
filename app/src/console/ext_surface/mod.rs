@@ -36,7 +36,7 @@ use crate::dialogs::DialogEvent;
 use crate::icons::Icon;
 use crate::services::extensions::{self, ActiveSurfaceId, ExtensionsEvent, ExtensionsService};
 use crate::theme;
-use crate::ui::hui::effects::drain_pending_effects;
+use crate::ui::hui::effects::{drain_pending_effects, pick_grants_parent, pick_prompt, pick_result_msg};
 use crate::ui::hui::ext_display_name;
 use crate::ui::hui::pictures::pictures;
 use crate::ui::open_external;
@@ -183,7 +183,7 @@ impl ExtSurfaceView {
         } else {
             super::browser::PickKind::File(filters.iter().map(|f| f.trim_start_matches('.').to_ascii_lowercase()).collect())
         };
-        let title = if directory { tr!("Select folder") } else { tr!("Select file") };
+        let title = pick_prompt(directory, !directory && pick_grants_parent(&self.svc, &self.ext_id, &pick_id, cx));
         super::layers::open_browser(&mut self.layer, title, kind, None::<&Path>, window, cx, move |this, path, _, cx| {
             this.grant_pick(pick_id.clone(), on_result.clone(), path, cx);
         });
@@ -194,10 +194,7 @@ impl ExtSurfaceView {
         let ext_id = self.ext_id.clone();
         let task = self.svc.update(cx, |s, cx| s.grant_folder_or_file(&ext_id, &pick_id, path, None, None, cx));
         cx.spawn(async move |this, cx| {
-            let msg = match task.await {
-                Ok(handle) => json!({ "action": on_result, "pickId": pick_id, "handleId": handle.0, "display": display }),
-                Err(err) => json!({ "action": on_result, "pickId": pick_id, "error": err }),
-            };
+            let msg = pick_result_msg(&on_result, &pick_id, &display, task.await);
             this.update(cx, |this, cx| this.dispatch(msg, &serde_json::Map::new(), cx)).ok();
         })
         .detach();

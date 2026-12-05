@@ -374,3 +374,70 @@ surface = "intro"
     assert_eq!(Area::of("network.hosts.x"), Area::Internet);
     assert_eq!(Area::of("contributes.moments"), Area::Interface);
 }
+
+const PICK_STORAGE: &str =
+    r#"{ id = "storage", kind = "folder", access = "read-write", purpose = "Move the game's folder to its storage location" },"#;
+
+fn with_exe_pick(grant: &str) -> Manifest {
+    let exe = format!(r#"{{ id = "exe", kind = "file", access = "read-write",{grant} purpose = "The game's executable" }},"#);
+    edit(CUSTOM_IMPORTER, PICK_STORAGE, &format!("{PICK_STORAGE}\n  {exe}"))
+}
+
+#[test]
+fn a_parent_pick_is_shown_ranked_and_diffed_as_a_folder() {
+    let parent = with_exe_pick(r#" grant = "parent","#);
+    let own = with_exe_pick("");
+    let item = summary(&parent).into_iter().find(|i| i.key == "files.pick.exe:parent:read-write").unwrap();
+    assert_eq!(item.level, RiskLevel::High);
+    assert!(item.title.contains("whole folder of a file you choose"), "{}", item.title);
+    assert!(item.detail.contains("home folder"), "{}", item.detail);
+    let item = summary(&own).into_iter().find(|i| i.key == "files.pick.exe:read-write").unwrap();
+    assert_eq!(item.title, "Reads, changes and moves things in a file you choose");
+    // The digest and an update see the change.
+    assert_ne!(permissions_digest(&parent), permissions_digest(&own));
+    let diff = PermissionDiff::between(&own, &parent);
+    assert!(diff.needs_approval());
+    assert!(keys(&diff.added).contains(&"files.pick.exe:parent:read-write"));
+}
+
+#[test]
+fn a_parent_pick_grants_the_chosen_files_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let (parent, own) = (with_exe_pick(r#" grant = "parent","#), with_exe_pick(""));
+    let game = dir.path().join("Games/Hades");
+    std::fs::create_dir_all(&game).unwrap();
+    std::fs::write(game.join("Hades.exe"), "MZ").unwrap();
+    let store = GrantStore::open(&dir.path().join("data"));
+    let granted = store.grant_pick(&parent, "exe", &game.join("Hades.exe"), None, None).unwrap();
+    assert_eq!(granted.rel.as_deref(), Some("Hades.exe"));
+    let grant = store.handle(&granted.handle).unwrap();
+    assert_eq!((grant.kind, grant.path), (PickKind::Folder, std::fs::canonicalize(&game).unwrap()));
+    // A folder, or a file that is not there, is not a file to take the folder of.
+    assert!(store.grant_pick(&parent, "exe", &game, None, None).is_err());
+    assert!(store.grant_pick(&parent, "exe", &game.join("gone.exe"), None, None).is_err());
+    // The plain pick grants the file itself.
+    let file = store.grant_pick(&own, "exe", &game.join("Hades.exe"), None, None).unwrap();
+    assert_eq!((file.rel, store.handle(&file.handle).unwrap().kind), (None, PickKind::File));
+    // A manifest that no longer grants the parent drops the folder grant.
+    store.retain_allowed(&parent).unwrap();
+    assert!(store.handle(&granted.handle).is_some() && store.handle(&file.handle).is_none());
+    store.retain_allowed(&own).unwrap();
+    assert!(store.handle(&granted.handle).is_none());
+}
+
+#[test]
+fn a_parent_grant_refuses_a_drive_root_and_the_home_folder() {
+    let root = if cfg!(windows) { Path::new("C:\\") } else { Path::new("/") };
+    assert!(matches!(check_parent_folder(root, None), Err(ExtError::Permission(m)) if m.contains("top of a drive")));
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    assert!(matches!(check_parent_folder(home, Some(home)), Err(ExtError::Permission(m)) if m.contains("home folder")));
+    assert!(check_parent_folder(&home.join("Games"), Some(home)).is_ok());
+    // Through the real thing: a file in the home folder.
+    if let Some(home) = dirs::home_dir().and_then(|h| std::fs::canonicalize(h).ok()) {
+        let probe = std::fs::read_dir(&home).ok().into_iter().flatten().flatten().map(|e| e.path()).find(|p| p.is_file());
+        if let Some(file) = probe {
+            assert!(parent_grant_target(&file).unwrap_err().to_string().contains("home folder"));
+        }
+    }
+}

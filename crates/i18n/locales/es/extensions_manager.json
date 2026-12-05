@@ -171,5 +171,8 @@
   "{n} extensions": "{n} extensiones",
   "{n} request": "{n} petición",
   "{n} requests": "{n} peticiones",
-  "{row} ({label}): {err}": "{row} ({label}): {err}"
+  "{row} ({label}): {err}": "{row} ({label}): {err}",
+  "Documents": "Documentos",
+  "Home folder": "Carpeta personal",
+  "Use {folder}": "Usar {folder}"
 }

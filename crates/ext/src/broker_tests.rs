@@ -341,6 +341,32 @@ fn files_pick_grants_a_handle_of_the_right_kind() {
 }
 
 #[test]
+fn a_parent_pick_grants_the_files_folder_and_says_where_the_file_is() {
+    let r = rig(r#"
+[permissions.files]
+pick = [{ id = "exe", kind = "file", access = "read", grant = "parent", purpose = "The game's executable" }]
+"#);
+    r.with_gesture(1);
+    let game = r.dir.path().join("Games/Hades");
+    std::fs::create_dir_all(&game).unwrap();
+    std::fs::write(game.join("Hades.exe"), "MZ").unwrap();
+    std::fs::write(game.join("data.pak"), "pak").unwrap();
+    *r.host.pick_answer.lock() = Some(game.join("Hades.exe"));
+    let got = r.call("files.pick", json!({ "pickId": "exe", "title": "Pick it" }), 1).unwrap();
+    assert_eq!((got["kind"].as_str(), got["rel"].as_str(), got["name"].as_str()), (Some("folder"), Some("Hades.exe"), Some("Hades")));
+    assert_eq!(got["access"], "read");
+    let seen = r.host.picks.lock().last().cloned().unwrap();
+    assert!(seen.grant_parent && seen.kind == PickKind::File, "the dialog is told the folder is shared");
+    // The whole folder is reachable through the handle, the file by `rel`.
+    let handle = got["handle"].clone();
+    assert_eq!(r.call("files.readText", json!({ "handle": handle, "rel": "data.pak" }), 1).unwrap(), json!("pak"));
+    assert_eq!(r.call("files.readText", json!({ "handle": handle, "rel": got["rel"] }), 1).unwrap(), json!("MZ"));
+    // A folder chosen for it is still refused.
+    *r.host.pick_answer.lock() = Some(game.clone());
+    assert!(r.call("files.pick", json!({ "pickId": "exe" }), 1).unwrap_err().contains("is for a file"));
+}
+
+#[test]
 fn save_as_needs_export_and_writes_where_the_user_chose() {
     let r = rig(PICK);
     r.with_gesture(1);

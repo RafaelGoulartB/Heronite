@@ -14,7 +14,6 @@ use std::time::Duration;
 use gpui_kit::*;
 use heronite_ext::library_host::{PickRequest, SaveAsRequest};
 use heronite_ext::manifest::PickKind;
-use heronite_i18n::tr;
 
 use super::ExtensionsService;
 
@@ -100,10 +99,10 @@ impl ExtensionsService {
     /// Shows the platform's folder or file chooser for `req` and answers `reply`.
     pub(super) fn pick_path(&mut self, req: PickRequest, reply: Reply<Result<Option<PathBuf>, String>>, cx: &mut Context<Self>) {
         let directory = req.kind == PickKind::Folder;
-        let prompt = match req.title.clone().filter(|t| !t.is_empty()) {
+        // A parent grant always says so: the script's title cannot hide it.
+        let prompt = match req.title.clone().filter(|t| !t.is_empty() && !req.grant_parent) {
             Some(t) => t,
-            None if directory => tr!("Select folder").to_owned(),
-            None => tr!("Select file").to_owned(),
+            None => crate::ui::hui::effects::pick_prompt(directory, req.grant_parent).to_owned(),
         };
         let rx = cx.prompt_for_paths(PathPromptOptions {
             files: !directory,

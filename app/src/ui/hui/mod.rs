@@ -10,6 +10,7 @@ mod dialog;
 pub mod effects;
 pub mod image;
 mod markdown;
+mod moves;
 pub mod pictures;
 pub mod render;
 mod render_collections;

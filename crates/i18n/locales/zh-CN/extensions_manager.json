@@ -171,5 +171,8 @@
   "{n} extensions": "{n} 个扩展",
   "{n} request": "{n} 次请求",
   "{n} requests": "{n} 次请求",
-  "{row} ({label}): {err}": "{row}（{label}）：{err}"
+  "{row} ({label}): {err}": "{row}（{label}）：{err}",
+  "Documents": "文档",
+  "Home folder": "主文件夹",
+  "Use {folder}": "使用{folder}"
 }

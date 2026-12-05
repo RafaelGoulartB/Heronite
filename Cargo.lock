@@ -3809,6 +3809,7 @@ version = "2.1.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
+ "dirs 6.0.0",
  "heronite-data",
  "heronite-ext-runtime",
  "heronite-images",
