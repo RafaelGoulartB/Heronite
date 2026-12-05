@@ -16,6 +16,7 @@ mod gather;
 mod job_run;
 mod launchbox_art;
 mod picture_sizes;
+mod record_edits;
 mod review;
 mod source_settings;
 mod store_media;

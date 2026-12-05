@@ -31,7 +31,6 @@ use std::collections::HashSet;
 use anyhow::{bail, Result};
 use heronite_data::cover_family::CoverFamilies;
 use heronite_data::field_names::NameRules;
-use heronite_data::json_store;
 use heronite_data::library::metadata_key;
 use heronite_data::models::{CollectionGameMetadata, MetadataSettings};
 use heronite_data::settings::{ALL_FIELDS, METADATA_FIELDS};
@@ -515,35 +514,6 @@ impl MetadataService {
         let saved = upsert_game_metadata(&self.paths, self.persist_images(proposed, download))?;
         self.unqueue(&metadata_key(&args.runner, &args.app_name))?;
         Ok(saved)
-    }
-
-    /// Locks or unlocks fields of a stored record (`field -> locked`),
-    /// without fetching. Creates no record.
-    pub fn set_field_locks(&self, runner: &str, app_name: &str, locks: &IndexMap<String, bool>) -> Result<Option<CollectionGameMetadata>> {
-        let key = metadata_key(as_runner(runner), app_name);
-        json_store::update::<heronite_data::models::MetadataFile, _>(&self.paths.metadata(), |file| {
-            let Some(md) = file.games.get_mut(&key) else { return Ok(None) };
-            for (field, locked) in locks {
-                record::set_locked(md, field, *locked);
-            }
-            Ok(Some(md.clone()))
-        })
-    }
-}
-
-impl MetadataService {
-    /// Takes away the links of a stored record to `sources` (the games the
-    /// user linked it to by hand), without asking any source. Creates no
-    /// record; the fields the sources gave stay.
-    pub fn unlink_sources(&self, runner: &str, app_name: &str, sources: &[String]) -> Result<Option<CollectionGameMetadata>> {
-        let key = metadata_key(as_runner(runner), app_name);
-        json_store::update::<heronite_data::models::MetadataFile, _>(&self.paths.metadata(), |file| {
-            let Some(md) = file.games.get_mut(&key) else { return Ok(None) };
-            for source in sources {
-                record::unlink(md, source);
-            }
-            Ok(Some(md.clone()))
-        })
     }
 }
 
