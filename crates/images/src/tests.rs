@@ -54,6 +54,23 @@ fn bgra_layout_and_straight_alpha() {
 }
 
 #[test]
+fn avif_named_jpg_loads_by_its_bytes() {
+    use crate::avif::fixtures::{ALPHA_4X3, ALPHA_4X3_PIXELS};
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("cover.jpg");
+    std::fs::write(&p, ALPHA_4X3).unwrap();
+    let mut o = opts(dir.path());
+    o.thumbs_dir = None;
+    let d = load_cover(&[ImageRef::File(p)], 4, 3, &o).unwrap();
+    assert_eq!((d.width, d.height), (4, 3));
+    for (got, [r, g, b, a]) in d.bgra.as_chunks::<4>().0.iter().zip(ALPHA_4X3_PIXELS) {
+        // Straight alpha survives the resize; a clear pixel's colour does not matter.
+        let want = if a == 0 { [got[0], got[1], got[2], 0] } else { [b, g, r, a] };
+        assert!(got.iter().zip(want).all(|(&x, y)| x.abs_diff(y) <= 1), "{got:?} vs {want:?}");
+    }
+}
+
+#[test]
 fn jpeg_cover_quadrants_survive_scaled_decode() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("q.jpg");

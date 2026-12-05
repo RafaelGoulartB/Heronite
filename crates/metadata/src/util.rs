@@ -188,7 +188,9 @@ pub fn local_art_url(kind: &str, segments: &[&str]) -> String {
 }
 
 /// Image type from the first bytes. `extended` also knows gif and avif
-/// (`art.ts`); the narrower form is `metadata/images.ts`.
+/// (`art.ts`'s form; `metadata/images.ts` has the narrower one). AVIF is an
+/// ISO media file with an AVIF brand ([`heronite_images::is_avif`]), not
+/// any `ftyp` file: an MP4 is none.
 pub fn sniff_image_ext(bytes: &[u8], extended: bool) -> Option<&'static str> {
     if bytes.len() >= 3 && bytes[0] == 0xff && bytes[1] == 0xd8 {
         return Some("jpg");
@@ -202,7 +204,7 @@ pub fn sniff_image_ext(bytes: &[u8], extended: bool) -> Option<&'static str> {
     if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
         return Some("webp");
     }
-    if extended && bytes.len() >= 12 && &bytes[4..8] == b"ftyp" {
+    if extended && heronite_images::is_avif(bytes) {
         return Some("avif");
     }
     None
@@ -310,5 +312,9 @@ mod tests {
         assert_eq!(sniff_image_ext(&[0xff, 0xd8, 0xff], false), Some("jpg"));
         assert_eq!(sniff_image_ext(b"GIF89a", false), None);
         assert_eq!(sniff_image_ext(b"GIF89a", true), Some("gif"));
+        let avif = include_bytes!("../../images/tests/fixtures/alpha-4x3.avif");
+        assert_eq!(sniff_image_ext(avif, true), Some("avif"));
+        assert_eq!(sniff_image_ext(avif, false), None);
+        assert_eq!(sniff_image_ext(b"\0\0\0\x18ftypisom\0\0\x02\0isomiso2", true), None, "an MP4");
     }
 }

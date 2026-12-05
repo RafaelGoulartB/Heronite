@@ -19,6 +19,7 @@
 //! same 0.25 line GPUI uses, so the types are identical).
 
 pub mod animation;
+mod avif;
 mod decode;
 mod error;
 mod fetch;
@@ -31,6 +32,7 @@ pub mod render;
 mod resize;
 pub mod thumbs;
 
+pub use avif::is_avif;
 pub use error::{ImageError, Result};
 pub use fetch::{cache_path, url_digest};
 pub use loader::{LoadResult, Loader, LoaderConfig, Request, RequestKey};

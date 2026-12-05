@@ -10,6 +10,11 @@ license.workspace = true
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
 # Scaled-on-decode JPEG (DCT 1/2, 1/4, 1/8). rayon disabled: no hidden thread pool.
 jpeg-decoder = { version = "0.3", default-features = false }
+# AVIF: the container (avif-parse) and AV1 (rav1d, a Rust port of dav1d).
+# Without rav1d's default `asm` feature: its x86 assembly needs nasm, which
+# the Windows and Flatpak builds do not have.
+avif-parse = "2"
+rav1d = { version = "1.1", default-features = false, features = ["bitdepth_8", "bitdepth_16"] }
 fast_image_resize = "6"
 lz4_flex = { version = "0.11", default-features = false, features = ["std", "safe-encode", "safe-decode"] }
 sha2 = "0.10"

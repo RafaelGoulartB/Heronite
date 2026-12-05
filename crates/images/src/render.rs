@@ -325,4 +325,19 @@ mod tests {
         // Only src.png and cover.png exist (no temp files left behind).
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
     }
+
+    #[test]
+    fn renders_an_avif_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("cover.jpg");
+        let dst = dir.path().join("out.png");
+        std::fs::write(&src, crate::avif::fixtures::OPAQUE_6X4).unwrap();
+        let spec = RenderSpec { width: 6, height: 4, fit: RenderFit::Cover, background: [0, 0, 0, 255], format: RenderFormat::Png };
+        let out = render_to_file(&src, &dst, &spec).unwrap();
+        assert_eq!((out.width, out.height), (6, 4));
+        let decoded = image::open(&dst).unwrap().to_rgba8();
+        let near = |p: [u8; 4], want: [u8; 4]| p.iter().zip(want).all(|(&x, y)| x.abs_diff(y) <= 12);
+        assert!(near(decoded.get_pixel(0, 0).0, [200, 40, 40, 255]), "{:?}", decoded.get_pixel(0, 0));
+        assert!(near(decoded.get_pixel(5, 3).0, [40, 40, 200, 255]), "{:?}", decoded.get_pixel(5, 3));
+    }
 }

@@ -92,6 +92,10 @@ opt-level = 2
 opt-level = 2
 [profile.dev.package.heronite-themes]
 opt-level = 2
+# A truncated AVIF trips a `debug_assert` in its parser (release returns an
+# error): a broken download must not panic a loader thread in a dev build.
+[profile.dev.package.avif-parse]
+debug-assertions = false
 
 # GPUI callbacks (`Rc<dyn Fn(.., &mut Window, &mut App)>`) and builder-style
 # render helpers trip these on nearly every view.

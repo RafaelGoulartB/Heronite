@@ -337,4 +337,15 @@ mod tests {
         assert_eq!(p.vibrant_hex(), "#1ea0e6");
         assert!(p.accent[2] > p.accent[0], "{:?}", p.accent);
     }
+
+    #[test]
+    fn extract_from_path_reads_avif_whatever_its_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("cover.jpg");
+        std::fs::write(&file, crate::avif::fixtures::OPAQUE_6X4).unwrap();
+        let p = extract_from_path(&file).unwrap();
+        // Half red (200, 40, 40), half blue (40, 40, 200).
+        let near = |c: [u8; 3], want: [u8; 3]| c.iter().zip(want).all(|(&x, y)| x.abs_diff(y) <= 40);
+        assert!(near(p.dominant, [200, 40, 40]) || near(p.dominant, [40, 40, 200]), "{:?}", p.dominant);
+    }
 }

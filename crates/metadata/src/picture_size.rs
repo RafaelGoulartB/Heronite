@@ -3,8 +3,9 @@
 //! its box art, and what the Metadata dialog shows of each picture. PNG
 //! says it in its first 24 bytes, WebP in its first 30; a JPEG in its frame
 //! header, after the metadata segments (EXIF, ICC, a Photoshop thumbnail),
-//! usually within the first 16 KB. The size decides the cover family box
-//! art belongs to ([`family_of`]).
+//! usually within the first 16 KB; an AVIF in the `ispe` property of its
+//! primary item, in the `meta` box that comes before its pixels. The size
+//! decides the cover family box art belongs to ([`family_of`]).
 
 use std::io::Read;
 use std::path::Path;
@@ -52,7 +53,7 @@ pub enum Head {
     Size(u32, u32),
     /// A picture whose size comes later: read on.
     More,
-    /// Not a PNG or JPEG, or a broken one: no use reading on.
+    /// Not a PNG, JPEG, WebP or AVIF, or a broken one: no use reading on.
     Unknown,
 }
 
@@ -90,7 +91,12 @@ pub fn read_head(head: &[u8]) -> Head {
     if head.starts_with(b"RIFF") {
         return webp(head);
     }
-    if PNG.starts_with(head) || b"RIFF".starts_with(head) || head == [0xff] {
+    if head.len() >= 8 && &head[4..8] == b"ftyp" {
+        return avif(head);
+    }
+    // An `ftyp` box's size is small: its first bytes are 0.
+    let iso = head.len() < 8 && head.iter().take(2).all(|&b| b == 0) && b"ftyp".starts_with(head.get(4..).unwrap_or_default());
+    if PNG.starts_with(head) || b"RIFF".starts_with(head) || head == [0xff] || iso {
         Head::More
     } else {
         Head::Unknown
@@ -161,6 +167,111 @@ fn webp(head: &[u8]) -> Head {
         b"VP8X" | b"VP8L" | b"VP8 " => Head::More,
         _ => Head::Unknown,
     }
+}
+
+/// ISO media boxes one after the other: `(type, body)`, or `Err` for one
+/// cut short (`More`) or broken (`Unknown`), after which there are no more.
+struct Boxes<'a>(&'a [u8]);
+
+impl<'a> Iterator for Boxes<'a> {
+    type Item = Result<(&'a [u8], &'a [u8]), Head>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let b = std::mem::take(&mut self.0);
+        if b.is_empty() {
+            return None;
+        }
+        if b.len() < 8 {
+            return Some(Err(Head::More));
+        }
+        // Size 1: a 64-bit size follows the type; 0: the box runs to the end.
+        let (start, size) = match be32(b, 0) {
+            0 => (8, b.len()),
+            1 if b.len() < 16 => return Some(Err(Head::More)),
+            1 => (16, usize::try_from(u64::from_be_bytes(b[8..16].try_into().unwrap())).unwrap_or(usize::MAX)),
+            size => (8, size as usize),
+        };
+        if size < start {
+            return Some(Err(Head::Unknown));
+        }
+        if size > b.len() {
+            return Some(Err(Head::More));
+        }
+        self.0 = &b[size..];
+        Some(Ok((&b[4..8], &b[start..size])))
+    }
+}
+
+/// The body of the first box of type `kind` among the boxes of `b`.
+fn find_box<'a>(b: &'a [u8], kind: &[u8; 4]) -> Result<&'a [u8], Head> {
+    for found in Boxes(b) {
+        let (t, body) = found?;
+        if t == kind {
+            return Ok(body);
+        }
+    }
+    Err(Head::Unknown)
+}
+
+fn be32_at(b: &[u8], at: usize) -> Option<u32> {
+    Some(u32::from_be_bytes(b.get(at..at + 4)?.try_into().ok()?))
+}
+
+fn be16_at(b: &[u8], at: usize) -> Option<u32> {
+    Some(u32::from(u16::from_be_bytes(b.get(at..at + 2)?.try_into().ok()?)))
+}
+
+/// An AVIF (HEIF of AV1): the `meta` box names the primary item (`pitm`)
+/// and, in `iprp`, its properties (`ipma`, indices into `ipco`), among them
+/// its size (`ispe`). Any other ISO media file (an MP4) is `Unknown`.
+fn avif(head: &[u8]) -> Head {
+    let ftyp_size = be32(head, 0) as usize;
+    if head.len() < ftyp_size.max(16) {
+        return Head::More;
+    }
+    if !heronite_images::is_avif(head) {
+        return Head::Unknown;
+    }
+    // A box cut short at the top is read on; one inside the `meta` box read
+    // whole is broken.
+    let meta = match find_box(head, b"meta") {
+        Ok(meta) => meta,
+        Err(more_or_not) => return more_or_not,
+    };
+    let size = (|| {
+        // `meta`, `pitm` and `ipma` are full boxes: a version byte and 24 bits of flags first.
+        let meta = meta.get(4..)?;
+        let pitm = find_box(meta, b"pitm").ok()?;
+        let primary = if *pitm.first()? == 0 { be16_at(pitm, 4)? } else { be32_at(pitm, 4)? };
+        let iprp = find_box(meta, b"iprp").ok()?;
+        let ipco = find_box(iprp, b"ipco").ok()?;
+        let ipma = find_box(iprp, b"ipma").ok()?;
+        let (version, wide) = (*ipma.first()?, ipma.get(3)? & 1 != 0);
+        let mut at = 8;
+        for _ in 0..be32_at(ipma, 4)? {
+            let item = if version == 0 { be16_at(ipma, at)? } else { be32_at(ipma, at)? };
+            at += if version == 0 { 2 } else { 4 };
+            let n = usize::from(*ipma.get(at)?);
+            at += 1;
+            let width = if wide { 2 } else { 1 };
+            let props = ipma.get(at..at + n * width)?;
+            at += n * width;
+            if item != primary {
+                continue;
+            }
+            // Each: an "essential" bit, then the index (from 1) in `ipco`.
+            for p in props.chunks_exact(width) {
+                let index = if wide { be16_at(p, 0)? & 0x7fff } else { u32::from(p[0] & 0x7f) } as usize;
+                let Some(Ok((kind, body))) = index.checked_sub(1).and_then(|i| Boxes(ipco).nth(i)) else { continue };
+                if kind == b"ispe" {
+                    return Some((be32_at(body, 4)?, be32_at(body, 8)?));
+                }
+            }
+            return None;
+        }
+        None
+    })();
+    size.map_or(Head::Unknown, |(w, h)| sized(w, h))
 }
 
 /// The segments one after the other until a frame header (`SOF0`..`SOF15`
@@ -283,6 +394,25 @@ mod tests {
         assert_eq!(read_head(&x[..20]), Head::More);
         assert_eq!(read_head(b"RIF"), Head::More);
         assert_eq!(read_head(b"RIFF\0\0\0\0WAVEfmt "), Head::Unknown, "a RIFF of sound");
+    }
+
+    #[test]
+    fn avif_sizes_from_the_primary_items_ispe() {
+        let lossless = include_bytes!("../../images/tests/fixtures/alpha-4x3.avif");
+        let lossy = include_bytes!("../../images/tests/fixtures/opaque-6x4.avif");
+        assert_eq!(picture_size(lossless), Some((4, 3)), "its alpha item has an ispe too");
+        assert_eq!(picture_size(lossy), Some((6, 4)));
+        // Cut anywhere before the end of `meta`: read on.
+        let meta_end = 32 + be32(lossy, 32) as usize;
+        for cut in [0, 2, 5, 8, 20, 31, 40, meta_end - 1] {
+            assert_eq!(read_head(&lossy[..cut]), Head::More, "cut at {cut}");
+        }
+        assert_eq!(picture_size(&lossy[..meta_end]), Some((6, 4)));
+        assert_eq!(read_head(b"\0\0\0\x18ftypisom\0\0\x02\0isomiso2\0\0\0\x08free"), Head::Unknown, "an MP4");
+        // A `meta` box with a primary item but no properties.
+        let mut broken = lossy[..32].to_vec();
+        broken.extend(b"\0\0\0\x1ameta\0\0\0\0\0\0\0\x0epitm\0\0\0\0\0\x01");
+        assert_eq!(read_head(&broken), Head::Unknown);
     }
 
     #[test]
