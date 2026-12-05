@@ -1,5 +1,5 @@
 //! "Covers" in console mode: full window, the slots (Tall, Square, Wide,
-//! Background) as tabs on LB / RB, the picture the slot shows now on the
+//! Background, Logo) as tabs on LB / RB, the picture the slot shows now on the
 //! left and what the sources and the web found for it as a grid of
 //! thumbnails, each with its resolution under it. A uses the focused
 //! picture, Y types another search on the on-screen keyboard, X lists more
@@ -21,7 +21,7 @@ use crate::console::list::Row;
 use crate::console::motion::Goal;
 use crate::console::pointer::{self, Clickable};
 use crate::console::{hint, Btn, Hint, Layer, Pad, PadTarget};
-use crate::dialogs::art_images::{first_address, picture};
+use crate::dialogs::art_images::{first_address, logo_picture, picture};
 use crate::dialogs::metadata_update::words::source_name;
 use crate::dialogs::DialogEvent;
 use crate::icons::Icon;
@@ -45,6 +45,7 @@ fn tile_w(slot: Slot) -> f32 {
         Slot::Cover(CoverFamily::Square) => 180.,
         Slot::Cover(CoverFamily::Wide) => 280.,
         Slot::Background => 340.,
+        Slot::Logo => 280.,
     }
 }
 
@@ -165,29 +166,41 @@ impl CoversDialog {
     /// from and what it measures.
     fn console_now(&mut self, cx: &mut Context<Self>) -> Div {
         let slot = self.slot;
-        let (chain, line) = match self.info(slot) {
-            Some(i) if i.look != Look::NotKept => (i.chain.clone(), self.slot_line(i)),
-            Some(i) => (Vec::new(), self.slot_line(i)),
-            None => (Vec::new(), String::new()),
+        let (chain, custom, mut line) = match self.info(slot) {
+            Some(i) if i.look != Look::NotKept => (i.chain.clone(), i.custom, self.slot_line(i)),
+            Some(i) => (Vec::new(), i.custom, self.slot_line(i)),
+            None => (Vec::new(), false, String::new()),
         };
         let w = (NOW_W - 30.).min(if slot == Slot::Cover(CoverFamily::Tall) { 180. } else { NOW_W - 30. });
         let h = (w / slot.aspect()).round();
-        let address = first_address(&chain);
-        if self.fake.is_none() {
-            self.sizes.update(cx, |s, cx| s.ask(address.clone(), cx));
-        }
-        let resolution = address.and_then(|url| self.sizes.read(cx).caption_of(&url));
-        let pic = if chain.is_empty() {
+        let placeholder = || {
             div().w(u(w)).h(u(h)).flex().items_center().justify_center().rounded(u(12.)).bg(kit::ink(0.06)).child(crate::ui::icon(
                 Icon::Image,
                 u(40.),
                 theme::text_dim(),
             ))
+        };
+        let (pic, missing) = if chain.is_empty() {
+            (placeholder(), true)
+        } else if slot == Slot::Logo {
+            let key = format!("cv-console-now-logo:{:?}", chain[0]);
+            let src = self.images.update(cx, |im, _| im.get_logo(&key, chain.clone(), f32::from(u(w)), f32::from(u(h))));
+            if custom || src.is_some() {
+                (logo_picture(src).w(u(w)).h(u(h)).rounded(u(12.)).shadow(kit::shadow(0.5, 8., 22.)), false)
+            } else {
+                line = tr!("No picture").to_string();
+                (placeholder(), true)
+            }
         } else {
             let key = format!("cv-console-now:{:?}", chain[0]);
-            let src = self.images.update(cx, |im, _| im.get(&key, chain, f32::from(u(w)), f32::from(u(h))));
-            picture(src).w(u(w)).h(u(h)).rounded(u(12.)).shadow(kit::shadow(0.5, 8., 22.))
+            let src = self.images.update(cx, |im, _| im.get(&key, chain.clone(), f32::from(u(w)), f32::from(u(h))));
+            (picture(src).w(u(w)).h(u(h)).rounded(u(12.)).shadow(kit::shadow(0.5, 8., 22.)), false)
         };
+        let address = (!missing).then(|| first_address(&chain)).flatten();
+        if self.fake.is_none() {
+            self.sizes.update(cx, |s, cx| s.ask(address.clone(), cx));
+        }
+        let resolution = address.and_then(|url| self.sizes.read(cx).caption_of(&url));
         div()
             .flex()
             .flex_col()
@@ -207,8 +220,16 @@ impl CoversDialog {
             return div();
         };
         let chain = vec![ImageRef::Url(image.thumb_url.clone())];
-        let src =
-            self.images.update(cx, |im, _| im.get(&format!("cv-console:{}", image.thumb_url), chain, f32::from(u(w)), f32::from(u(h))));
+        let thumb = if self.slot == Slot::Logo {
+            let src = self
+                .images
+                .update(cx, |im, _| im.get_logo(&format!("cv-console-logo:{}", image.thumb_url), chain, f32::from(u(w)), f32::from(u(h))));
+            logo_picture(src).w(u(w)).h(u(h)).rounded(u(8.))
+        } else {
+            let src =
+                self.images.update(cx, |im, _| im.get(&format!("cv-console:{}", image.thumb_url), chain, f32::from(u(w)), f32::from(u(h))));
+            picture(src).w(u(w)).h(u(h)).rounded(u(8.))
+        };
         let name = source_name(&self.service, source);
         let place = if region.is_empty() { name.clone() } else { heronite_i18n::tr(&region).to_owned() };
         let resolution = self.sizes.read(cx).caption(&image);
@@ -224,7 +245,7 @@ impl CoversDialog {
             .border_color(if focused { theme::console_focus().into() } else { transparent_black() })
             .bg(if focused { theme::white_a(0.1) } else { theme::black_a(0.28) })
             .on_pads(route)
-            .child(picture(src).w(u(w)).h(u(h)).rounded(u(8.)))
+            .child(thumb)
             .child(
                 div()
                     .flex()
@@ -244,6 +265,7 @@ impl CoversDialog {
             Slot::Cover(CoverFamily::Square) => tr!("Square pictures found"),
             Slot::Cover(CoverFamily::Wide) => tr!("Wide pictures found"),
             Slot::Background => tr!("Backgrounds found"),
+            Slot::Logo => tr!("Logos found"),
         };
         if self.loading || listed == 0 {
             return title.to_string();

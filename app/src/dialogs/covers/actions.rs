@@ -6,7 +6,7 @@
 use heronite_data::cover_family::CoverFamily;
 use heronite_data::models::CollectionGameArt;
 use heronite_i18n::tr;
-use heronite_metadata::web_images::{cover_query, wallpaper_query};
+use heronite_metadata::web_images::{cover_query, logo_query, wallpaper_query};
 use heronite_metadata::{ArtImages, MetadataApplyArgs};
 
 use gpui_kit::*;
@@ -82,10 +82,11 @@ impl CoversDialog {
             return;
         }
         // The words alone, as typed, would find anything: the query asks
-        // for a cover (or a wallpaper) of that title, as the web picker does.
+        // for a cover, wallpaper or logo of that title, as the web picker does.
         let query = match slot {
             _ if typed.contains('"') => typed.clone(),
             Slot::Background => wallpaper_query(&typed),
+            Slot::Logo => logo_query(&typed),
             Slot::Cover(_) => cover_query(&typed),
         };
         let (service, kind) = (self.service.clone(), slot.kind());

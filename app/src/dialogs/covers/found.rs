@@ -18,7 +18,7 @@ use heronite_metadata::WebImage;
 use super::slots::{Look, Slot};
 use super::{Busy, CoversDialog};
 use crate::dialogs::animated_art;
-use crate::dialogs::art_images::first_address;
+use crate::dialogs::art_images::{first_address, logo_picture};
 use crate::dialogs::steamgrid_styles as styles;
 use crate::icons::Icon;
 use crate::pages::settings::metadata_labels as labels;
@@ -40,7 +40,7 @@ fn tile_w(slot: Slot) -> f32 {
     match slot {
         Slot::Cover(CoverFamily::Tall) => 104.,
         Slot::Cover(CoverFamily::Square) => 110.,
-        Slot::Cover(CoverFamily::Wide) | Slot::Background => 186.,
+        Slot::Cover(CoverFamily::Wide) | Slot::Background | Slot::Logo => 186.,
     }
 }
 
@@ -189,16 +189,24 @@ impl CoversDialog {
     /// The picture the slot shows now, first in the grid.
     fn now_tile(&mut self, w: f32, h: f32, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let info = self.info(self.slot)?;
-        let (chain, look, from) = (info.chain.clone(), info.look, info.from.clone());
+        let (chain, look, custom, from) = (info.chain.clone(), info.look, info.custom, info.from.clone());
         if chain.is_empty() {
             return None;
         }
+        let pic = if self.slot == Slot::Logo {
+            let src = self.logo_src("now", &chain, w, h, cx);
+            if !custom && src.is_none() {
+                return None;
+            }
+            logo_picture(src).flex_none().w(px(w)).h(px(h)).rounded(px(6.))
+        } else {
+            self.picture_box(self.slot, "now", &chain, w, h, cx)
+        };
         let text = match look {
             Look::Cropped(_) if self.shown_whole(self.slot) => tr!("Whole \u{b7} now").to_string(),
             Look::Cropped(_) => tr!("Cropped \u{b7} now").to_string(),
             _ => from.map(|f| tr!("{from} \u{b7} now", from = f)).unwrap_or_else(|| tr!("Now").to_string()),
         };
-        let pic = self.picture_box("now", &chain, w, h, cx);
         let address = first_address(&chain);
         if self.fake.is_none() {
             self.sizes.update(cx, |s, cx| s.ask(address.clone(), cx));
@@ -209,7 +217,7 @@ impl CoversDialog {
 
     fn found_tile(&mut self, i: usize, (source, region, image): Tile, w: f32, h: f32, cx: &mut Context<Self>) -> Stateful<Div> {
         let selected = self.selected == Some(i);
-        let pic = self.picture_box("found", &[ImageRef::Url(image.thumb_url.clone())], w, h, cx);
+        let pic = self.picture_box(self.slot, "found", &[ImageRef::Url(image.thumb_url.clone())], w, h, cx);
         let resolution = self.sizes.read(cx).caption(&image);
         // LaunchBox's region names are English; the ones Settings offers are translated.
         let name = match region.is_empty() {
@@ -241,6 +249,7 @@ impl CoversDialog {
             Slot::Cover(CoverFamily::Square) => tr!("Square pictures found"),
             Slot::Cover(CoverFamily::Wide) => tr!("Wide pictures found"),
             Slot::Background => tr!("Backgrounds found"),
+            Slot::Logo => tr!("Logos found"),
         };
         let n = self.found().len();
         let count = (!self.loading && n > 0).then(|| {

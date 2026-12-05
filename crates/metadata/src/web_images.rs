@@ -307,7 +307,7 @@ pub fn search_web_images_shaped(http: &Http, query: &str, transparent: bool, fam
     })
 }
 
-/// The two queries Playnite's image picker offers for a game.
+/// The queries the image picker offers for a game.
 pub fn cover_query(title: &str) -> String {
     format!("\"{title}\" cover")
 }
@@ -316,8 +316,13 @@ pub fn wallpaper_query(title: &str) -> String {
     format!("\"{title}\" wallpaper")
 }
 
+pub fn logo_query(title: &str) -> String {
+    format!("\"{title}\" logo")
+}
+
 /// The game's title in a query of the picker: the quoted part of
-/// `"Portal 2" cover`, else the query without a last "cover" or "wallpaper".
+/// `"Portal 2" cover`, else the query without a last "cover", "wallpaper" or
+/// "logo".
 pub fn title_of_query(query: &str) -> String {
     let q = query.trim();
     if let Some((_, rest)) = q.split_once('"') {
@@ -421,6 +426,7 @@ mod tests {
         assert_eq!(extract_vqd("nothing"), None);
         assert_eq!(cover_query("Portal 2"), "\"Portal 2\" cover");
         assert_eq!(wallpaper_query("Portal 2"), "\"Portal 2\" wallpaper");
+        assert_eq!(logo_query("Portal 2"), "\"Portal 2\" logo");
     }
 
     fn fixture_html() -> String {

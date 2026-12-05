@@ -4,7 +4,7 @@
 //! are ones the Collection already has, so they come from the image cache.
 //!
 //! States: none (the family the desktop draws), `tall`, `square`, `wide`,
-//! `background` (that slot picked), `none` (nothing found), `busy` (still
+//! `background`, `logo` (that slot picked), `none` (nothing found), `busy` (still
 //! searching), `saving` (a picture picked and being downloaded),
 //! `error` (the download failed).
 
@@ -40,6 +40,7 @@ impl Fake {
             Slot::Cover(heronite_data::cover_family::CoverFamily::Square) => (1024, 1024),
             Slot::Cover(heronite_data::cover_family::CoverFamily::Wide) => (920, 430),
             Slot::Background => (1920, 620),
+            Slot::Logo => (800, 310),
         };
         let image = |i: usize, big: bool| {
             let url = self.thumbs[i % self.thumbs.len()].clone();

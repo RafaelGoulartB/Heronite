@@ -137,7 +137,7 @@ impl CollectionView {
     /// `HERONITE_DEBUG_DIALOG=covers[:<state>]`: "Covers" of the selected
     /// game over made-up searches (see the dialog's `fake.rs`);
     /// `covers:live[:<slot>]`: the dialog itself, searching for real (on
-    /// that slot: `tall`, `square`, `wide`, `background`).
+    /// that slot: `tall`, `square`, `wide`, `background`, `logo`).
     fn open_covers_debug(&mut self, state: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(key) = self.selected.clone() else { return };
         if let Some(slot) = state.strip_prefix("live") {

@@ -800,7 +800,7 @@ that source with the real search.
 `HERONITE_DEBUG_DIALOG=covers[:<state>]` opens the selected game's "Covers" over made-up searches (pictures the
 Collection already has; nothing asked or written; `covers:live[:<slot>]` searches for real, on that slot, and `HERONITE_DEBUG_SGDB_STYLE=<style>`
 opens it, or `webimage`, on that SteamGridDB style): no state opens on the family the desktop draws, `tall`, `square`,
-`wide`, `background` on that slot, `none` (nothing found), `busy` (searching), `saving` (a picture being
+`wide`, `background`, `logo` on that slot, `none` (nothing found), `busy` (searching), `saving` (a picture being
 downloaded), `error` (its download failed). `HERONITE_DEBUG_ASPECT_NOTICE=offer[:wide]|started[:wide]` shows the
 Cover aspect notice of the square (or wide) family over the real counts, with the View options' Covers section open
 (with `HERONITE_DEBUG_DROPDOWN=display`) and in Settings → Appearance; `started` needs
@@ -867,7 +867,7 @@ the slot shows now is on the left (its shape, where it comes from, its resolutio
 d-pad moves over, each with its source (or LaunchBox's region) and resolution. A uses the focused one ("Downloading…", then
 "Saved"; a slot that is not kept says so and A keeps the shape), Y types another search on the on-screen keyboard, X lists
 more (so does Down on the last row), Start opens Options ("Choose a file…" with the console browser, "Reset", and one source
-alone when more than one found pictures) and B closes. It opens from the game page's Manage › "Change pictures…" (any game; the Sheet page
+alone when more than one found pictures) and B closes. It opens from the game page's Manage › "Change pictures…" (or "Change background…" / "Change logo…" directly on those slots; any game; the Sheet page
 style has it under Full page) and from Game settings › Game › Images' "Change pictures…", where it sits over the page in its `Layer`. "From a
 screenshot…" is the desktop's alone. `HERONITE_DEBUG_DIALOG=covers[:<state>]` also opens it in console mode
 (`HERONITE_DEBUG_CONSOLE=1`).
