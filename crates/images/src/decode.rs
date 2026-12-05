@@ -26,12 +26,16 @@ pub(crate) struct Raster {
 
 /// Returns true if `bytes` starts with a raster format we can decode.
 pub(crate) fn sniff(bytes: &[u8]) -> bool {
-    image::guess_format(bytes).is_ok()
+    crate::avif::is_avif(bytes) || image::guess_format(bytes).is_ok()
 }
 
 /// Decode `bytes`. `(tw, th)` is the final cover target (used only to pick a
 /// JPEG DCT scale that is never lower-resolution than the target needs).
 pub(crate) fn decode(bytes: &[u8], tw: u32, th: u32, jpeg_scaled: bool) -> Result<Raster> {
+    // Before `guess_format`, which knows AVIF but has no decoder for it here.
+    if crate::avif::is_avif(bytes) {
+        return crate::avif::decode(bytes);
+    }
     let fmt = image::guess_format(bytes).map_err(|e| ImageError::NotAnImage(e.to_string()))?;
     if fmt == image::ImageFormat::Jpeg {
         match decode_jpeg_scaled(bytes, tw, th, jpeg_scaled) {

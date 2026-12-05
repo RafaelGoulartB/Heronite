@@ -106,7 +106,9 @@ pub fn materialize_metadata_image(
             }
             resp.body
         };
-        let ext = sniff_image_ext(&body, false).unwrap_or("jpg");
+        // What the bytes are, not what the address says: an AVIF or GIF served
+        // under `.jpg` is saved as one.
+        let ext = sniff_image_ext(&body, true).unwrap_or("jpg");
         if !ALLOWED_EXT.contains(&ext) || body.len() < 32 {
             return Ok(None);
         }
@@ -193,5 +195,29 @@ mod tests {
         let kept = materialize_metadata_image(&paths, &http, "sideload", "b", ArtKind::Cover, Some(&marked), true).unwrap();
         assert_eq!(kept, marked);
         assert!(!paths.metadata_art_dir().join("sideload_b").exists());
+    }
+
+    #[test]
+    fn a_downloaded_picture_is_named_after_its_bytes() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for mut s in listener.incoming().flatten() {
+                let mut buf = [0u8; 1024];
+                let _ = s.read(&mut buf);
+                let body = include_bytes!("../../images/tests/fixtures/opaque-6x4.avif");
+                let head =
+                    format!("HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                let _ = s.write_all(head.as_bytes());
+                let _ = s.write_all(body);
+            }
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path().join("cfg"));
+        let url = format!("{base}/cover.jpg");
+        let saved = materialize_metadata_image(&paths, &Http::default(), "sideload", "a", ArtKind::Cover, Some(&url), true).unwrap();
+        assert_eq!(saved, "localart://metadata-art/sideload_a/cover.avif");
+        assert!(paths.metadata_art_dir().join("sideload_a/cover.avif").exists());
     }
 }
