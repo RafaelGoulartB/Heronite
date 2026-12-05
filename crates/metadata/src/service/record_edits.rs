@@ -38,11 +38,15 @@ impl MetadataService {
 
     /// Empties `fields` of a stored record, as a [`CLEAR`](crate::merge::CLEAR)
     /// pick does: the user's value, so an update that keeps the user's
-    /// values leaves them empty. A picture's kept copy goes too.
+    /// values leaves them empty. Locked fields are left untouched. A cleared
+    /// picture's kept copy goes too.
     pub fn clear_fields(&self, runner: &str, app_name: &str, fields: &[String]) -> Result<Option<CollectionGameMetadata>> {
         let fields: Vec<&str> = fields.iter().map(String::as_str).filter(|f| ALL_FIELDS.contains(f)).collect();
         let saved = self.edit_record(runner, app_name, |md| {
             for field in &fields {
+                if record::is_locked(md, field) {
+                    continue;
+                }
                 clear_field(md, field);
                 md.field_sources.insert(field.to_string(), "manual".into());
             }
