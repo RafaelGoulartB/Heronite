@@ -148,6 +148,16 @@ pub(super) fn render(page: &mut SettingsPage, window: &mut Window, cx: &mut Cont
         );
     }
 
+    // Installing more stays one click away once the list is no longer empty.
+    selector = selector.child(div().when(wide, |d| d.mt(px(8.))).child(icon_button_sm(
+        "settings-ext-browse",
+        ButtonKind::Glass,
+        Icon::Add,
+        tr!("Browse extensions"),
+        true,
+        cx.listener(|_, _, _, cx| cx.emit(PageEvent::BrowseExtensions)),
+    )));
+
     let panel_el = page.extensions.panel.as_ref().map(|p| p.clone().into_any_element()).unwrap_or_else(|| div().into_any_element());
 
     if wide {

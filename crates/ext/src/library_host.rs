@@ -3,7 +3,7 @@
 //! without coupling `heronite-ext` to GPUI or app internals.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -259,6 +259,13 @@ pub trait LibraryHost: Send + Sync {
     fn game_achievements(&self, key: &str) -> Result<Vec<AchievementRecord>, String>;
     fn stats_period(&self, days: u32) -> Result<PeriodStats, String>;
     fn cover_path(&self, key: &str) -> Result<Option<PathBuf>, String>;
+    /// Keys of the games whose executable or install folder is `path` or
+    /// inside it (`games.findByPath`; hidden ones included, the broker
+    /// filters them). `path` is absolute and already confined to a handle.
+    fn find_games_by_path(&self, path: &Path) -> Result<Vec<String>, String> {
+        let _ = path;
+        Ok(Vec::new())
+    }
     fn launch_command(&self, key: &str) -> Result<(), String>;
     fn stop_command(&self, key: &str) -> Result<(), String>;
 

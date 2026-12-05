@@ -234,3 +234,60 @@ fn query_pages_bench() {
         );
     }
 }
+
+/// A host over three games at made-up paths under `dir`: one by its
+/// overlay's install folder only (a manual import), one by a remapped
+/// executable, one by its store's install path.
+fn host_with_paths(dir: &Path) -> AppLibraryHost {
+    let host = synthetic_host(dir, 3);
+    let mut lib = Library::load(&host.paths).unwrap();
+    lib.games = host.library().unwrap().games.clone();
+    let at = |rel: &str| dir.join(rel).to_string_lossy().into_owned();
+    for (i, g) in lib.games.iter_mut().enumerate() {
+        let g = Arc::make_mut(g);
+        let mut meta = g.meta.as_deref().cloned().unwrap_or_default();
+        meta.remapped_executable = None;
+        meta.windows_install_directory = None;
+        let game = Arc::make_mut(&mut g.game);
+        game.install.executable = None;
+        game.install.install_path = None;
+        match i {
+            0 => meta.windows_install_directory = Some(at("Games/Manual")),
+            1 => meta.remapped_executable = Some(at("Games/Remapped/bin/run.exe")),
+            _ => game.install.install_path = Some(at("Other/Store")),
+        }
+        g.meta = Some(Arc::new(meta));
+    }
+    host.set_library(Arc::new(lib));
+    host
+}
+
+#[test]
+fn install_path_falls_back_to_the_overlay() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = host_with_paths(dir.path());
+    let page = host.query_games(&GameQuery { projection: Some(vec!["installPath".into()]), ..Default::default() }).unwrap();
+    let paths: Vec<_> = page.iter().map(|g| g.install_path.clone().map(PathBuf::from)).collect();
+    let at = |rel: &str| Some(dir.path().join(rel));
+    assert_eq!(paths, [at("Games/Manual"), at("Games/Remapped/bin/run.exe"), at("Other/Store")]);
+}
+
+#[test]
+fn games_are_found_by_a_folder_they_are_in() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("Games/Remapped/bin")).unwrap();
+    let host = host_with_paths(dir.path());
+    let found = |rel: &str| host.find_games_by_path(&dir.path().join(rel)).unwrap();
+    assert_eq!(found("Games"), ["sideload_g0", "sideload_g1"]);
+    assert_eq!(found("Games/Manual"), ["sideload_g0"], "the folder itself, though it does not exist");
+    assert_eq!(found("Games/Remapped/bin/run.exe"), ["sideload_g1"]);
+    assert_eq!(found(""), ["sideload_g0", "sideload_g1", "sideload_g2"]);
+    assert!(found("Games/Man").is_empty(), "a name that only starts the same is another folder");
+    assert!(found("Elsewhere").is_empty());
+    // A link to the folder finds what is inside it.
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(dir.path().join("Games"), dir.path().join("link")).unwrap();
+        assert_eq!(found("link/Remapped"), ["sideload_g1"]);
+    }
+}

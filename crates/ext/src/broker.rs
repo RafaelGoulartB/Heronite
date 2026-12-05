@@ -21,7 +21,10 @@ use parking_lot::{Mutex, RwLock};
 use serde_json::{json, Value};
 
 use crate::data_store::ExtDataStore;
-use crate::fs_broker::{parse_relative_components, ConfinedFsBroker, GestureGuard, ListOptions, UserGesture, MAX_WRITE_BYTES};
+use crate::fs_broker::{
+    parse_relative_components, ConfinedFsBroker, GestureGuard, ListOptions, UserGesture, DEFAULT_PROGRAM_DEPTH, DEFAULT_PROGRAM_RESULTS,
+    MAX_WRITE_BYTES,
+};
 use crate::hui::Tone;
 use crate::library_host::{
     GameQuery, GameRecord, GridPolicyPatch, LibraryChange, LibraryHost, NotificationRequest, PermissionRequest, PickRequest, SaveAsRequest,
@@ -448,9 +451,15 @@ impl RuntimeBroker {
             "fs.findPrograms" | "files.findPrograms" => {
                 let handle = req_handle(&args, "handle")?;
                 let rel = opt_str(&args, "rel").unwrap_or("");
-                let depth = args.get("depth").and_then(Value::as_u64).unwrap_or(4) as usize;
-                let found = ctx.fs.find_programs(&handle, rel, depth).map_err(|e| e.to_string())?;
+                let depth = args.get("depth").and_then(Value::as_u64).map_or(DEFAULT_PROGRAM_DEPTH, |d| d as usize);
+                let max = args.get("max").and_then(Value::as_u64).map_or(DEFAULT_PROGRAM_RESULTS, |m| m as usize);
+                let found = ctx.fs.find_programs(&handle, rel, depth, max).map_err(|e| e.to_string())?;
                 serde_json::to_value(found).map_err(|e| e.to_string())
+            }
+            "fs.space" | "files.space" => {
+                let handle = req_handle(&args, "handle")?;
+                let space = ctx.fs.space(&handle).map_err(|e| e.to_string())?;
+                serde_json::to_value(space).map_err(|e| e.to_string())
             }
             "fs.moveDir" | "files.moveDir" => {
                 let src_handle = req_handle(&args, "srcHandle")?;
@@ -713,8 +722,25 @@ impl RuntimeBroker {
                 let handle = HandleId(spec.handle_id.clone());
                 let (_grant, abs_exe) = ctx.fs.resolve_confined_path(&handle, &spec.exe_path, true).map_err(|e| e.to_string())?;
                 spec.exe_path = abs_exe.to_string_lossy().into_owned();
+                if let Some(rel) = spec.work_dir.as_deref().filter(|r| !r.is_empty()) {
+                    let (_grant, abs_dir) = ctx.fs.resolve_confined_path(&handle, rel, true).map_err(|e| e.to_string())?;
+                    if !abs_dir.is_dir() {
+                        return Err("workDir must be a folder".into());
+                    }
+                    spec.work_dir = Some(abs_dir.to_string_lossy().into_owned());
+                }
                 let key = self.library.add_local_game(ext_id, spec)?;
                 Ok(json!({ "key": key }))
+            }
+
+            "games.findByPath" | "library.findByPath" => {
+                self.need_read(ctx, call, LibraryReadScope::Games)?;
+                let handle = req_handle(&args, "handle")?;
+                let rel = opt_str(&args, "rel").unwrap_or("");
+                let (_grant, path) = ctx.fs.resolve_confined_path(&handle, rel, false).map_err(|e| e.to_string())?;
+                let mut keys = self.library.find_games_by_path(&path)?;
+                keys.retain(|key| !self.hidden_to(ctx, key));
+                Ok(json!(keys))
             }
 
             // ---------------------------------------------------------------

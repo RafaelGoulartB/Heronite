@@ -145,15 +145,27 @@ A game, as `games.get` and `games.query` give it: `key`, `title`, `store`,
 `appName`, `steamAppId` (its own, or the one its metadata matched),
 `installed`, `favourite`, `status`, `categories`, `platforms`, `rating`, and
 what the read scopes add (`playtimeMins`, `lastPlayed`, `notes`, ...).
+`installPath` (with `read = ["paths"]`) is where the game lives, as its page
+shows it: a remapped executable, else the install folder an import or a
+sideload gave, else the store's install folder, else its folder name.
 
 Host calls (the permission each needs is in the table above):
-`games.get/query/statuses/categories/smartGroups/sessions/achievements/applyBatch/addLocal`,
-`stats.period`, `http.get/post/request/local`, `files.pick/saveAs/list/stat/readText/readJson/writeText/mkdir/findPrograms/moveDir/trash`,
+`games.get/query/statuses/categories/smartGroups/sessions/achievements/applyBatch/addLocal/findByPath`,
+`stats.period`, `http.get/post/request/local`, `files.pick/saveAs/list/stat/readText/readJson/writeText/mkdir/findPrograms/space/moveDir/trash`,
 `storage.get/set/delete/list` and `storage.game.*`, `settings.get/all/getSecret`,
 `secrets.get/set/delete/has`, `data.set/setGame/publishList`, `store.sync/removeOwned`,
 `launch.start/stop`, `images.palette/render`, `assets.list/readText/readBytes`,
 `ui.notify`, `ui.openSurface`, `auth.webLogin`, `auth.openBrowser`,
 `app.navigate/openMetadataEditor/openCovers/openGameSettings`, `log.info/warn/error/debug`.
+A few of them in more detail:
+
+| Call | Arguments | Answer |
+| --- | --- | --- |
+| `files.findPrograms` | `{ handle, rel?, depth?, max? }`: `depth` 1 to 8 (default 4), `max` 1 to 1,000 (default 256) | `[{ rel, name, size, depth }]`, installers and redistributables left out |
+| `files.space` | `{ handle }` | `{ free, total }`: bytes of the disk the picked folder or file is on (`free`: what the user may still write) |
+| `games.addLocal` | `{ title, exePath, workDir?, args?, platform?, coverPath?, handleId }` | `{ key }`. `exePath` and `workDir` are relative to the handle and must exist inside it; `workDir` must be a folder |
+| `games.findByPath` | `{ handle, rel? }` (needs `read = ["games"]`) | the keys of the games whose executable or install folder is that path or inside it; hidden games only with `read = ["hidden"]` |
+
 Calls that open something or act for the user (`ui.openSurface`, `files.pick`,
 `files.saveAs`, `launch.start`, `app.*`, `auth.*`) only work while answering
 something the user did (a click, a command).

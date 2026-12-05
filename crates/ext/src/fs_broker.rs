@@ -35,8 +35,14 @@ pub const MAX_WRITE_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_LIST_DEPTH: usize = 6;
 /// Maximum entries returned by `list`.
 pub const MAX_LIST_ENTRIES: usize = 5000;
+/// Traversal depth of `find_programs` when the script names none.
+pub const DEFAULT_PROGRAM_DEPTH: usize = 4;
 /// Maximum traversal depth for `find_programs`.
-pub const MAX_PROGRAM_DEPTH: usize = 4;
+pub const MAX_PROGRAM_DEPTH: usize = 8;
+/// Results of `find_programs` when the script names no `max`.
+pub const DEFAULT_PROGRAM_RESULTS: usize = 256;
+/// Maximum results of `find_programs`.
+pub const MAX_PROGRAM_RESULTS: usize = 1000;
 /// Default lifetime of a minted user gesture token.
 pub const DEFAULT_GESTURE_TTL: Duration = Duration::from_secs(120);
 
@@ -211,6 +217,15 @@ pub struct FsStat {
     pub kind: FsEntryKind,
     pub size: u64,
     pub modified_at: Option<u64>,
+}
+
+/// Bytes of the disk a handle's root is on (`files.space`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FsSpace {
+    /// What this user may still write.
+    pub free: u64,
+    pub total: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -426,18 +441,32 @@ impl ConfinedFsBroker {
         Ok(())
     }
 
-    /// Scans a granted folder (up to `depth <= 4`) for candidate game executables
-    /// (`.exe` on all platforms, plus executable Linux ELF binaries), filtering out
-    /// common installers, uninstallers, crash handlers, and redistributables.
-    pub fn find_programs(&self, handle: &HandleId, rel: &str, depth: usize) -> Result<Vec<ProgramCandidate>, ExtError> {
+    /// Free and total bytes of the disk `handle`'s root is on.
+    pub fn space(&self, handle: &HandleId) -> Result<FsSpace, ExtError> {
+        let grant = self.resolve_grant(handle)?;
+        let root_canon = fs::canonicalize(&grant.path).map_err(|e| ExtError::Io(format!("handle root is not accessible: {e}")))?;
+        // Windows asks the space of a folder, not of a file.
+        let dir = if grant.kind == PickKind::File { root_canon.parent().unwrap_or(&root_canon) } else { &root_canon };
+        let (total, free) =
+            heronite_platform::fs::disk_space(dir).ok_or_else(|| ExtError::Io("the disk's free space could not be read".into()))?;
+        Ok(FsSpace { free, total })
+    }
+
+    /// Scans a granted folder (`depth` clamped to `1..=`[`MAX_PROGRAM_DEPTH`])
+    /// for candidate game executables (`.exe` on all platforms, plus executable
+    /// Linux ELF binaries), filtering out common installers, uninstallers, crash
+    /// handlers, and redistributables. Stops at `max` (clamped to
+    /// `1..=`[`MAX_PROGRAM_RESULTS`]) found.
+    pub fn find_programs(&self, handle: &HandleId, rel: &str, depth: usize, max: usize) -> Result<Vec<ProgramCandidate>, ExtError> {
         let (grant, target) = self.resolve_confined_path(handle, rel, true)?;
         if grant.kind != PickKind::Folder || !target.is_dir() {
             return Err(ExtError::Permission("find_programs requires a folder".into()));
         }
         let root_canon = fs::canonicalize(&grant.path)?;
         let max_depth = depth.clamp(1, MAX_PROGRAM_DEPTH);
+        let max = max.clamp(1, MAX_PROGRAM_RESULTS);
         let mut out = Vec::new();
-        walk_programs(&root_canon, &target, 1, max_depth, &mut out)?;
+        walk_programs(&root_canon, &target, 1, max_depth, max, &mut out)?;
         out.sort_by(|a, b| a.depth.cmp(&b.depth).then_with(|| b.size.cmp(&a.size)).then_with(|| a.rel.cmp(&b.rel)));
         Ok(out)
     }
@@ -768,13 +797,20 @@ fn is_program_binary(path: &Path, name: &str, meta: &fs::Metadata) -> bool {
     }
 }
 
-fn walk_programs(root_canon: &Path, dir: &Path, depth: usize, max_depth: usize, out: &mut Vec<ProgramCandidate>) -> Result<(), ExtError> {
-    if out.len() >= 256 {
+fn walk_programs(
+    root_canon: &Path,
+    dir: &Path,
+    depth: usize,
+    max_depth: usize,
+    max: usize,
+    out: &mut Vec<ProgramCandidate>,
+) -> Result<(), ExtError> {
+    if out.len() >= max {
         return Ok(());
     }
     let rd = fs::read_dir(dir)?;
     for entry in rd {
-        if out.len() >= 256 {
+        if out.len() >= max {
             break;
         }
         let Ok(entry) = entry else { continue };
@@ -795,7 +831,7 @@ fn walk_programs(root_canon: &Path, dir: &Path, depth: usize, max_depth: usize, 
                 continue;
             }
             if depth < max_depth {
-                let _ = walk_programs(root_canon, &canon, depth + 1, max_depth, out);
+                let _ = walk_programs(root_canon, &canon, depth + 1, max_depth, max, out);
             }
         } else if meta.is_file() && is_program_binary(&canon, &name, &meta) {
             if let Some(rel) = rel_from_root(root_canon, &canon) {
@@ -1044,10 +1080,35 @@ mod tests {
         fs::write(game.join("_CommonRedist/helper.exe"), vec![0u8; 1024]).unwrap();
         fs::write(game.join("readme.txt"), b"hello").unwrap();
 
-        let progs = broker.find_programs(&src_h, "Hades", 4).unwrap();
+        let progs = broker.find_programs(&src_h, "Hades", DEFAULT_PROGRAM_DEPTH, DEFAULT_PROGRAM_RESULTS).unwrap();
         assert_eq!(progs.len(), 1, "got: {progs:?}");
         assert_eq!(progs[0].name, "Hades.exe");
         assert_eq!(progs[0].rel, "Hades/Hades.exe");
+    }
+
+    #[test]
+    fn find_programs_honours_depth_and_max() {
+        let (dir, _grants, broker, src_h, _) = setup();
+        let deep = dir.path().join("Downloads/Game/a/b/c/d/e/f");
+        fs::create_dir_all(&deep).unwrap();
+        fs::write(deep.join("Deep.exe"), b"MZ").unwrap();
+        for i in 0..3 {
+            fs::write(dir.path().join(format!("Downloads/Game/Tool{i}.exe")), b"MZ").unwrap();
+        }
+        let shallow = broker.find_programs(&src_h, "Game", DEFAULT_PROGRAM_DEPTH, DEFAULT_PROGRAM_RESULTS).unwrap();
+        assert!(shallow.iter().all(|p| p.name != "Deep.exe"), "depth 4 stops above it");
+        let deeper = broker.find_programs(&src_h, "Game", 99, DEFAULT_PROGRAM_RESULTS).unwrap();
+        assert!(deeper.iter().any(|p| p.name == "Deep.exe" && p.depth == 7), "depth is capped at 8, not refused: {deeper:?}");
+        assert_eq!(broker.find_programs(&src_h, "Game", DEFAULT_PROGRAM_DEPTH, 2).unwrap().len(), 2);
+        assert_eq!(broker.find_programs(&src_h, "Game", DEFAULT_PROGRAM_DEPTH, 0).unwrap().len(), 1, "max 0 reads as 1");
+    }
+
+    #[test]
+    fn space_reports_the_disk_of_a_granted_handle() {
+        let (_dir, _grants, broker, src_h, _) = setup();
+        let space = broker.space(&src_h).unwrap();
+        assert!(space.total > 0 && space.free <= space.total, "{space:?}");
+        assert!(matches!(broker.space(&HandleId("nope".into())), Err(ExtError::Permission(_))));
     }
 
     #[test]
