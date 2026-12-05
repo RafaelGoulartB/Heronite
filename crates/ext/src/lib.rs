@@ -60,7 +60,9 @@ pub use broker::{ExtRuntimeContext, RuntimeBroker};
 pub use data_store::{ExtCardBadge, ExtDataStore, ExtSnapshot};
 pub use error::ExtError;
 pub use events::{EventBus, EventCause, ExtEvent, Scheduler};
-pub use fs_broker::{ConfinedFsBroker, FsEntry, FsEntryKind, FsStat, GestureGuard, ListOptions, ProgramCandidate, UserGesture};
+pub use fs_broker::{
+    ConfinedFsBroker, FsEntry, FsEntryKind, FsStat, GestureGuard, ListOptions, MovePhase, MoveProgress, ProgramCandidate, UserGesture,
+};
 pub use hui::{
     parse_hui_frame, parse_hui_surface, parse_hui_update, validate_effects, HuiEffect, HuiFrame, HuiNode, HuiSurface, HuiUpdate,
     HUI_VERSION,
@@ -76,7 +78,7 @@ pub use net_broker::{
     OsSecretBackend, PublicHttpBroker, SecretBackend, StoredCookie, UreqListFetcher,
 };
 pub use package::{asset_path, AssetKind, ExtPackage};
-pub use permissions::{GrantStore, HandleId, PermissionDiff, PermissionItem, RiskLevel};
+pub use permissions::{GrantStore, GrantedPick, HandleId, PermissionDiff, PermissionItem, RiskLevel};
 pub use storage::{ExtKvStore, ExtSettingsStore, FieldDelta, SecretRegistry, UndoEntry, UndoJournal};
 pub use store::{ExtStore, InstallOrigin, InstallRecord, Kept};
 pub use store_sync::{ext_store_app_name, InstallPlan, RemovedStoreGames, StoreGameEntry, StoreLaunchKind, StoreSyncReport};

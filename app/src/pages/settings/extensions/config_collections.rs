@@ -217,7 +217,7 @@ impl ExtensionSettingsPanel {
                 }
                 div().flex().flex_col().child(field_label(label)).child(chips)
             }
-            FieldKind::Folder { pick, access } | FieldKind::File { pick, access, .. } => {
+            FieldKind::Folder { pick, access, .. } | FieldKind::File { pick, access, .. } => {
                 let is_dir = matches!(sub.kind, FieldKind::Folder { .. });
                 let current = val.and_then(Value::as_str).unwrap_or("").to_owned();
                 let (pick, access, lk, sk) = (pick.clone(), *access, list_key.to_owned(), sub.key.clone());

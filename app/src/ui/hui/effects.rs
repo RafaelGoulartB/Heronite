@@ -1,8 +1,8 @@
 //! HUI declarative side-effect executor and `heronite-epic-login --store ext`
 //! web-login bridge.
 //!
-//! All file pickers, web-login child processes, timers, and background jobs
-//! execute off the UI thread and deliver their results back into the active
+//! All file pickers, web-login child processes, timers, background jobs and
+//! folder moves (`moves`) execute off the UI thread and deliver their results back into the active
 //! surface via `ExtensionsService::send_surface_msg` (or show a toast for
 //! standalone `RequestWebLogin` actions).
 
@@ -15,11 +15,13 @@ use gpui_kit::*;
 use heronite_data::DataPaths;
 use heronite_ext::hui::HuiEffect;
 use heronite_ext::library_host::WebLoginRequest;
+use heronite_ext::manifest::FileGrantTarget;
 use heronite_ext::net_broker::StoredCookie;
-use heronite_ext::ExtManager;
+use heronite_ext::{ExtManager, GrantedPick};
 use heronite_i18n::tr;
 use serde_json::{json, Value};
 
+use super::moves::{start_move, MoveRequest};
 use super::{ext_display_name, finish_active_job, register_active_job, ActiveExtJob};
 use crate::pages::store::{login_helper, no_webview_notice, LOGIN_NO_WEBVIEW};
 use crate::services::extensions::{self, ActiveSurfaceId, ExtensionsService};
@@ -176,6 +178,41 @@ pub fn pick_problem(is_dir: bool, is_file: bool, directory: bool, filters: &[Str
     (!ok).then(|| tr!("Allowed file types: {types}", types = filters.join(", ")).to_string())
 }
 
+/// The picker's prompt: a `grant = "parent"` pick says that the file's
+/// whole folder is what gets shared.
+pub fn pick_prompt(directory: bool, grant_parent: bool) -> &'static str {
+    match (directory, grant_parent) {
+        (true, _) => tr!("Select folder"),
+        (false, false) => tr!("Select file"),
+        (false, true) => tr!("Select file (its whole folder is shared)"),
+    }
+}
+
+/// Whether `pick_id` of `ext_id` grants the folder of the file picked.
+pub fn pick_grants_parent(svc: &Entity<ExtensionsService>, ext_id: &str, pick_id: &str, cx: &App) -> bool {
+    svc.read(cx)
+        .installed_ext(ext_id)
+        .and_then(|e| e.manifest.as_ref())
+        .and_then(|m| m.permissions.files.pick(pick_id))
+        .is_some_and(|p| p.grant == FileGrantTarget::Parent)
+}
+
+/// The message that answers a pick: `{ handleId, display }`, with `rel` (the
+/// file inside the granted folder) for a `grant = "parent"` pick, or
+/// `{ error }`.
+pub fn pick_result_msg(on_result: &str, pick_id: &str, display: &str, granted: Result<GrantedPick, String>) -> Value {
+    match granted {
+        Ok(g) => {
+            let mut msg = json!({ "action": on_result, "pickId": pick_id, "handleId": g.handle.0, "display": display });
+            if let Some(rel) = g.rel {
+                msg["rel"] = json!(rel);
+            }
+            msg
+        }
+        Err(error) => json!({ "action": on_result, "pickId": pick_id, "error": error }),
+    }
+}
+
 /// Launches a native folder or file picker, grants the chosen path via
 /// `grant_folder_or_file`, and sends the opaque handle id back to `surface_id`.
 pub fn trigger_path_pick(
@@ -210,7 +247,7 @@ pub fn trigger_path_pick_with(
         crate::console::ext_surface::picks::request_pick(surface_id, ext_id, pick_id, directory, filters, on_result, svc, cx);
         return;
     }
-    let prompt = if directory { tr!("Select folder") } else { tr!("Select file") };
+    let prompt = pick_prompt(directory, !directory && pick_grants_parent(&svc, &ext_id, &pick_id, cx));
     let rx =
         cx.prompt_for_paths(PathPromptOptions { files: !directory, directories: directory, multiple: false, prompt: Some(prompt.into()) });
     cx.spawn(async move |cx| {
@@ -229,19 +266,7 @@ pub fn trigger_path_pick_with(
             Some(error) => json!({ "action": on_result, "pickId": pick_id, "error": error }),
             None => {
                 let grant_task = svc.update(cx, |s, cx| s.grant_folder_or_file(&ext_id, &pick_id, path, None, None, cx));
-                match grant_task.await {
-                    Ok(handle) => json!({
-                        "action": on_result,
-                        "pickId": pick_id,
-                        "handleId": handle.0,
-                        "display": display,
-                    }),
-                    Err(err) => json!({
-                        "action": on_result,
-                        "pickId": pick_id,
-                        "error": err,
-                    }),
-                }
+                pick_result_msg(&on_result, &pick_id, &display, grant_task.await)
             }
         };
         svc.update(cx, |s, cx| {
@@ -404,6 +429,10 @@ fn execute_effect(surface_id: ActiveSurfaceId, ext_id: &str, effect: HuiEffect, 
             })
             .detach();
         }
+        HuiEffect::MoveDir { move_id, src_handle, src_rel, dest_handle, dest_name, on_progress, on_done } => {
+            let req = MoveRequest { move_id, src_handle, src_rel, dest_handle, dest_name, on_progress, on_done };
+            start_move(surface_id, ext_id, req, svc, cx);
+        }
         // Handled immediately by `ExtensionsService::apply_effects`.
         HuiEffect::Toast { .. }
         | HuiEffect::Close
@@ -421,7 +450,21 @@ mod tests {
 
     use serde_json::json;
 
-    use super::{http_result_msg, parse_captured_cookies, pick_problem};
+    use heronite_ext::{GrantedPick, HandleId};
+
+    use super::{http_result_msg, parse_captured_cookies, pick_problem, pick_result_msg};
+
+    #[test]
+    fn a_parent_pick_answers_the_file_inside_the_granted_folder() {
+        let own = GrantedPick { handle: HandleId("h1".into()), rel: None };
+        let msg = pick_result_msg("picked", "exe", "game.exe", Ok(own));
+        assert_eq!(msg, json!({ "action": "picked", "pickId": "exe", "handleId": "h1", "display": "game.exe" }));
+        let parent = GrantedPick { handle: HandleId("h2".into()), rel: Some("game.exe".into()) };
+        let msg = pick_result_msg("picked", "exe", "game.exe", Ok(parent));
+        assert_eq!(msg, json!({ "action": "picked", "pickId": "exe", "handleId": "h2", "rel": "game.exe", "display": "game.exe" }));
+        let err = pick_result_msg("picked", "exe", "game.exe", Err("the file is directly in your home folder".into()));
+        assert_eq!(err, json!({ "action": "picked", "pickId": "exe", "error": "the file is directly in your home folder" }));
+    }
 
     #[test]
     fn a_pick_must_be_of_the_kind_asked() {

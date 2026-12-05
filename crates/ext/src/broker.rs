@@ -30,7 +30,7 @@ use crate::library_host::{
     GameQuery, GameRecord, GridPolicyPatch, LibraryChange, LibraryHost, NotificationRequest, PermissionRequest, PickRequest, SaveAsRequest,
     SideloadSpec, WebLoginRequest, MAX_QUERY_LIMIT,
 };
-use crate::manifest::{DataScope, LibraryCreateScope, LibraryReadScope, LibraryWriteScope, Manifest, PickKind};
+use crate::manifest::{DataScope, FileGrantTarget, LibraryCreateScope, LibraryReadScope, LibraryWriteScope, Manifest, PickKind};
 use crate::net_broker::{CallBudget, CookieJarStore, HttpMethod, HttpRequest, LocalHttpBroker, PublicHttpBroker, SecretBackend};
 use crate::package::{asset_kind, asset_path, ASSETS_DIR};
 use crate::permissions::{self, GrantStore, HandleId, RiskLevel};
@@ -1071,7 +1071,9 @@ impl RuntimeBroker {
     /// `files.pick(pickId, { filters?, title? })`: asks the user for a folder or
     /// file of a pick the manifest declares, checks the choice is of the
     /// pick's kind, grants it and answers `{ handle, name, kind, access }`
-    /// (`null` when the user cancels).
+    /// (`null` when the user cancels). A `grant = "parent"` pick grants the
+    /// chosen file's folder: `{ handle, rel, name, kind: "folder", access }`,
+    /// `rel` the file inside it and `name` the folder's.
     fn pick_path(&self, ctx: &ExtRuntimeContext, call: &CallCtx, args: &Value) -> Result<Value, String> {
         let pick_id =
             args.as_str().or_else(|| opt_str(args, "pickId")).or_else(|| opt_str(args, "pick")).ok_or("files.pick requires a pickId")?;
@@ -1084,27 +1086,44 @@ impl RuntimeBroker {
         self.gate(ctx, call, &format!("files.pick.{}", pick.id))?;
         let filters = filters_of(args.get("filters"))?;
         let title = opt_str(args, "title").map(|t| clip(&heronite_package::id::one_line(&scrub(t)), MAX_NOTIFY_TITLE));
-        let request = PickRequest { pick_id: pick.id.clone(), kind: pick.kind, filters, title };
+        let grant_parent = pick.grant == FileGrantTarget::Parent;
+        let request = PickRequest { pick_id: pick.id.clone(), kind: pick.kind, filters, title, grant_parent };
         let Some(chosen) = self.library.pick_path(&ctx.manifest.id, request)? else {
             return Ok(Value::Null);
         };
         // What was chosen is what the pick says (never the other kind), and real.
-        let path = std::fs::canonicalize(&chosen).map_err(|e| format!("the chosen path cannot be used: {e}"))?;
-        let kind_ok = match pick.kind {
-            PickKind::Folder => path.is_dir(),
-            PickKind::File => path.is_file(),
+        // Parent picks inspect the raw path first so a symlink cannot redirect the granted folder.
+        let (granted, handle_path) = if grant_parent {
+            let meta = std::fs::symlink_metadata(&chosen).map_err(|e| format!("the chosen path cannot be used: {e}"))?;
+            if !meta.file_type().is_symlink() && !meta.is_file() {
+                return Err(format!("pick \"{}\" is for a file, and what was chosen is not", pick.id));
+            }
+            let granted = ctx.grants.grant_pick(&ctx.manifest, &pick.id, &chosen, None, None).map_err(|e| e.to_string())?;
+            let folder = ctx.grants.handle(&granted.handle).map(|g| g.path).unwrap_or(chosen);
+            (granted, folder)
+        } else {
+            let path = std::fs::canonicalize(&chosen).map_err(|e| format!("the chosen path cannot be used: {e}"))?;
+            let kind_ok = match pick.kind {
+                PickKind::Folder => path.is_dir(),
+                PickKind::File => path.is_file(),
+            };
+            if !kind_ok {
+                let wanted = if pick.kind == PickKind::Folder { "a folder" } else { "a file" };
+                return Err(format!("pick \"{}\" is for {wanted}, and what was chosen is not", pick.id));
+            }
+            let granted = ctx.grants.grant_pick(&ctx.manifest, &pick.id, &path, None, None).map_err(|e| e.to_string())?;
+            (granted, path)
         };
-        if !kind_ok {
-            let wanted = if pick.kind == PickKind::Folder { "a folder" } else { "a file" };
-            return Err(format!("pick \"{}\" is for {wanted}, and what was chosen is not", pick.id));
-        }
-        let handle = ctx.grants.grant_handle(&ctx.manifest, &pick.id, &path, None, None).map_err(|e| e.to_string())?;
-        Ok(json!({
-            "handle": handle.0,
-            "name": path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
-            "kind": crate::manifest::enum_text(&pick.kind),
+        let mut answer = json!({
+            "handle": granted.handle.0,
+            "name": handle_path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
+            "kind": crate::manifest::enum_text(&pick.granted_kind()),
             "access": pick.access.text(),
-        }))
+        });
+        if let Some(rel) = granted.rel {
+            answer["rel"] = json!(rel);
+        }
+        Ok(answer)
     }
 
     /// `files.saveAs({ suggestedName, text | bytes (base64), filters?, title? })`:

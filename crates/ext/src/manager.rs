@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
@@ -14,12 +15,12 @@ use serde_json::Value;
 use crate::broker::{read_active, RuntimeBroker};
 use crate::data_store::{ExtDataStore, ExtSnapshot};
 use crate::events::{EventBus, ExtEvent, Scheduler};
-use crate::fs_broker::{GestureGuard, DEFAULT_GESTURE_TTL};
+use crate::fs_broker::{GestureGuard, MoveProgress, DEFAULT_GESTURE_TTL};
 use crate::library_host::LibraryHost;
 use crate::manifest::{DataScope, LibraryReadScope, Manifest};
 use crate::net_broker::{CookieJarStore, OsSecretBackend, SecretBackend};
 use crate::package;
-use crate::permissions::GrantStore;
+use crate::permissions::{GrantStore, HandleId};
 use crate::storage::{ExtSettingsStore, SecretRegistry, UndoEntry};
 use crate::store::{ExtStore, Installed};
 use crate::supervisor::{next_invocation, ExtensionSupervisor, InvokeOptions, LaunchSpec, SupervisorConfig};
@@ -414,6 +415,32 @@ impl ExtManager {
         let invocation = next_invocation();
         let _token = self.gestures.mint_for(ext_id, invocation, DEFAULT_GESTURE_TTL);
         let res = self.supervisor.invoke_as(ext_id, handler, args, opts, invocation);
+        self.gestures.clear_for(ext_id, invocation);
+        res
+    }
+
+    /// Moves a folder between `ext_id`'s picked handles for a `moveDir`
+    /// effect of a turn the user caused (the app keeps the others out), as
+    /// [`crate::ConfinedFsBroker::move_dir_with_progress`] does. It runs
+    /// outside any script turn: no time limit, and nothing counted against
+    /// the extension. The gesture minted for it belongs to an invocation no
+    /// script call has, so it covers this move only.
+    #[allow(clippy::too_many_arguments)]
+    pub fn move_dir_for_user(
+        &self,
+        ext_id: &str,
+        src_handle: &str,
+        src_rel: &str,
+        dest_handle: &str,
+        dest_name: &str,
+        cancel: &AtomicBool,
+        progress: &mut dyn FnMut(MoveProgress),
+    ) -> Result<String, ExtError> {
+        let ctx = self.broker.context(ext_id).ok_or_else(|| ExtError::NotInstalled(ext_id.to_owned()))?;
+        let invocation = next_invocation();
+        let token = self.gestures.mint_for(ext_id, invocation, DEFAULT_GESTURE_TTL);
+        let (src, dest) = (HandleId(src_handle.to_owned()), HandleId(dest_handle.to_owned()));
+        let res = ctx.fs.move_dir_with_progress(&src, src_rel, &dest, dest_name, Some(&token), cancel, progress);
         self.gestures.clear_for(ext_id, invocation);
         res
     }

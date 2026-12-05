@@ -11,7 +11,7 @@ use gpui_kit::*;
 use heronite_ext::manifest::FileAccess;
 use heronite_ext::permissions::GrantEntry;
 use heronite_ext::schema::{FieldKind, SettingsSchema};
-use heronite_ext::{ExtEvent, ExtManager, HandleId, UndoEntry};
+use heronite_ext::{ExtEvent, ExtManager, GrantedPick, UndoEntry};
 use serde_json::Value;
 
 use super::{disabled_error, ExtAppAction, ExtensionsEvent, ExtensionsService};
@@ -122,7 +122,8 @@ impl ExtensionsService {
 
     /// Grants `id` the folder or file `path` the user picked for its pick
     /// `pick_id` (with the pick's access, or `access` when less), for the
-    /// setting `setting` when it is one's.
+    /// setting `setting` when it is one's. A `grant = "parent"` pick grants
+    /// the file's folder and gives the file's name in it.
     pub fn grant_folder_or_file(
         &mut self,
         id: &str,
@@ -131,14 +132,14 @@ impl ExtensionsService {
         access: Option<FileAccess>,
         setting: Option<String>,
         cx: &mut Context<Self>,
-    ) -> Task<Result<HandleId, String>> {
+    ) -> Task<Result<GrantedPick, String>> {
         let Some(manager) = self.manager.clone() else { return Task::ready(Err(disabled_error())) };
         let (id, pick_id) = (id.to_owned(), pick_id.to_owned());
         cx.spawn(async move |this, cx| {
             let handle = cx
                 .background_spawn(async move {
                     let ctx = manager.broker().context(&id).ok_or_else(|| format!("{id} is not enabled"))?;
-                    ctx.grants.grant_handle(&ctx.manifest, &pick_id, &path, access, setting.as_deref()).map_err(|e| e.to_string())
+                    ctx.grants.grant_pick(&ctx.manifest, &pick_id, &path, access, setting.as_deref()).map_err(|e| e.to_string())
                 })
                 .await;
             this.update(cx, |s, cx| s.refresh_installed(cx)).ok();

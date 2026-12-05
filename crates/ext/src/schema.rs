@@ -35,7 +35,9 @@
 use heronite_package::net::HostRule;
 use serde::Deserialize;
 
-use crate::manifest::{err, expression, handler_name, icon, line, local_id, opt_line, shown, unique, FileAccess, Permissions, PickKind};
+use crate::manifest::{
+    err, expression, handler_name, icon, line, local_id, opt_line, shown, unique, FileAccess, FileGrantTarget, Permissions, PickKind,
+};
 use crate::ExtError;
 
 /// Fields at the top level.
@@ -176,6 +178,9 @@ pub enum FieldKind {
     Folder {
         pick: String,
         access: FileAccess,
+        /// Its `default`: a folder every system has, offered to the user
+        /// in one click beside the picker (never granted unasked).
+        suggested: Option<WellKnownFolder>,
     },
     File {
         pick: String,
@@ -213,6 +218,49 @@ pub enum FieldKind {
     View {
         surface: String,
     },
+}
+
+/// A folder of the user's that a `folder` setting may suggest
+/// (`default = "downloads"`). Only these names are accepted, never a path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum WellKnownFolder {
+    Downloads,
+    Documents,
+    Desktop,
+    Pictures,
+    Home,
+}
+
+impl WellKnownFolder {
+    pub const ALL: [Self; 5] = [Self::Downloads, Self::Documents, Self::Desktop, Self::Pictures, Self::Home];
+
+    /// The name a manifest writes.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Downloads => "downloads",
+            Self::Documents => "documents",
+            Self::Desktop => "desktop",
+            Self::Pictures => "pictures",
+            Self::Home => "home",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|f| f.name() == name)
+    }
+
+    /// Where it is on this system, when it has one (reads the platform's
+    /// user folders: not for a render path).
+    pub fn resolve(self) -> Option<std::path::PathBuf> {
+        let dir = match self {
+            Self::Downloads => dirs::download_dir(),
+            Self::Documents => dirs::document_dir(),
+            Self::Desktop => dirs::desktop_dir(),
+            Self::Pictures => dirs::picture_dir(),
+            Self::Home => dirs::home_dir(),
+        }?;
+        dir.is_dir().then_some(dir)
+    }
 }
 
 impl FieldKind {
@@ -586,7 +634,7 @@ fn allowed(kind: &str) -> Option<&'static [&'static str]> {
         "select" | "multiselect" => &["default", "options", "options_from"],
         "local-origin" => &["placeholder"],
         "url" => &["placeholder", "default", "grants_host"],
-        "folder" => &["access", "pick"],
+        "folder" => &["access", "pick", "default"],
         "file" => &["access", "pick", "filters"],
         "list" => &["min", "max", "item"],
         "table" => &["rows_from", "column"],
@@ -898,7 +946,7 @@ fn json_kind(v: &serde_json::Value) -> &'static str {
     }
 }
 
-fn field(raw: RawField, place: Place<'_>, cx: &Context<'_>) -> Result<SettingField, ExtError> {
+fn field(mut raw: RawField, place: Place<'_>, cx: &Context<'_>) -> Result<SettingField, ExtError> {
     let key = raw.key.trim().to_owned();
     if !valid_key(&key) {
         return Err(err(format!("settings: key \"{}\" must be a letter then letters, digits or _ (64 at most)", shown(&key))));
@@ -1010,8 +1058,24 @@ fn field(raw: RawField, place: Place<'_>, cx: &Context<'_>) -> Result<SettingFie
                 return Err(err(format!("{at}: access {} is more than pick \"{pick_id}\" allows ({})", access.text(), pick.access.text())));
             }
             if kind_name == "folder" {
-                FieldKind::Folder { pick: pick_id, access }
+                // Taken here: a suggestion is not a value the script reads.
+                let suggested = match raw.default.take() {
+                    None => None,
+                    Some(_) if place != Place::Top => {
+                        return Err(err(format!("{at}: only a top-level folder field may suggest a folder")));
+                    }
+                    Some(toml::Value::String(name)) => Some(WellKnownFolder::parse(name.trim()).ok_or_else(|| {
+                        err(format!("{at}: default \"{}\" is not downloads, documents, desktop, pictures or home", shown(&name)))
+                    })?),
+                    Some(_) => return Err(err(format!("{at}: default is not downloads, documents, desktop, pictures or home"))),
+                };
+                FieldKind::Folder { pick: pick_id, access, suggested }
             } else {
+                if pick.grant == FileGrantTarget::Parent {
+                    return Err(err(format!(
+                        "{at}: pick \"{pick_id}\" grants a file's folder (grant = \"parent\"), which a file setting cannot hold"
+                    )));
+                }
                 let mut filters = Vec::new();
                 for f in raw.filters.unwrap_or_default() {
                     let f = f.trim().trim_start_matches("*.").trim_start_matches('.').to_ascii_lowercase();

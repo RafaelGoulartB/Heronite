@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
@@ -45,6 +45,13 @@ pub const DEFAULT_PROGRAM_RESULTS: usize = 256;
 pub const MAX_PROGRAM_RESULTS: usize = 1000;
 /// Default lifetime of a minted user gesture token.
 pub const DEFAULT_GESTURE_TTL: Duration = Duration::from_secs(120);
+/// How often a cross-device move reports while it copies (it also reports
+/// each change of phase).
+pub const MOVE_PROGRESS_EVERY: Duration = Duration::from_millis(250);
+/// What a cross-device move reads and writes at a time.
+const MOVE_CHUNK_BYTES: usize = 1024 * 1024;
+/// The error of a move whose cancel flag was raised.
+pub const MOVE_CANCELLED: &str = "the move was cancelled";
 
 // ---------------------------------------------------------------------------
 // GestureGuard & UserGesture.
@@ -228,6 +235,32 @@ pub struct FsSpace {
     pub total: u64,
 }
 
+/// The step a directory move is at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MovePhase {
+    /// Counting what the source holds.
+    Scanning,
+    Copying,
+    /// Checking the copy holds as many files and bytes as were copied.
+    Verifying,
+    /// Putting the copy in place and removing the source (no longer
+    /// cancellable).
+    Removing,
+}
+
+/// Where a cross-device directory move is. The totals are what the scan
+/// found (`0` while scanning); `*_done` may pass them when the source grows
+/// during the copy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MoveProgress {
+    pub phase: MovePhase,
+    pub bytes_done: u64,
+    pub bytes_total: u64,
+    pub files_done: u64,
+    pub files_total: u64,
+}
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProgramCandidate {
@@ -484,6 +517,26 @@ impl ConfinedFsBroker {
         dest_name: &str,
         gesture: Option<&UserGesture>,
     ) -> Result<String, ExtError> {
+        self.move_dir_with_progress(src_handle, src_rel, dest_handle, dest_name, gesture, &AtomicBool::new(false), &mut |_| {})
+    }
+
+    /// [`Self::move_dir`] that reports a cross-device copy to `progress`
+    /// (each phase, and every [`MOVE_PROGRESS_EVERY`] while copying) and
+    /// stops when `cancel` is raised before the copy is put in place: the
+    /// partial copy and its journal are removed, the source stays whole,
+    /// and the error is [`MOVE_CANCELLED`]. A same-device move is one
+    /// rename and reports nothing.
+    #[allow(clippy::too_many_arguments)]
+    pub fn move_dir_with_progress(
+        &self,
+        src_handle: &HandleId,
+        src_rel: &str,
+        dest_handle: &HandleId,
+        dest_name: &str,
+        gesture: Option<&UserGesture>,
+        cancel: &AtomicBool,
+        progress: &mut dyn FnMut(MoveProgress),
+    ) -> Result<String, ExtError> {
         require_gesture(&self.ext_id, gesture, "move_dir")?;
         let (src_grant, src_path) = self.resolve_confined_path(src_handle, src_rel, true)?;
         if src_grant.kind != PickKind::Folder || !src_path.is_dir() {
@@ -515,6 +568,9 @@ impl ConfinedFsBroker {
         if dest_path.starts_with(&src_path) {
             return Err(ExtError::Permission("cannot move a directory inside itself".into()));
         }
+        if cancel.load(Ordering::Relaxed) {
+            return Err(ExtError::Io(MOVE_CANCELLED.into()));
+        }
         if let Some(parent) = dest_path.parent() {
             fs::create_dir_all(parent)?;
         }
@@ -527,7 +583,7 @@ impl ConfinedFsBroker {
         }
 
         // Cross-device fallback: journaled copy -> verify -> remove source.
-        cross_device_move_dir(&src_path, &dest_path)?;
+        cross_device_move_dir(&src_path, &dest_path, cancel, MOVE_PROGRESS_EVERY, progress)?;
         Ok(dest_parts.join("/"))
     }
 
@@ -882,8 +938,17 @@ fn is_cross_device(err: &io::Error) -> bool {
     }
 }
 
-/// Journaled copy -> verify -> remove fallback when `fs::rename` crosses devices.
-fn cross_device_move_dir(src: &Path, dst: &Path) -> Result<(), ExtError> {
+/// Journaled scan -> copy -> verify -> remove fallback when `fs::rename`
+/// crosses devices. Reports to `progress` on each phase and at most every
+/// `every` while copying; `cancel` is checked between chunks until the copy
+/// is put in place.
+fn cross_device_move_dir(
+    src: &Path,
+    dst: &Path,
+    cancel: &AtomicBool,
+    every: Duration,
+    progress: &mut dyn FnMut(MoveProgress),
+) -> Result<(), ExtError> {
     let parent = dst.parent().ok_or_else(|| ExtError::Io("destination has no parent".into()))?;
     let name = dst.file_name().and_then(|n| n.to_str()).unwrap_or("move");
     let journal = parent.join(format!(".heronite-move-{name}.journal"));
@@ -898,17 +963,28 @@ fn cross_device_move_dir(src: &Path, dst: &Path) -> Result<(), ExtError> {
     });
     fs::write(&journal, journal_body.to_string())?;
 
-    let copy_res = (|| -> Result<(u64, u64), ExtError> {
-        let mut src_files = 0u64;
-        let mut src_bytes = 0u64;
-        copy_dir_no_symlinks(src, &staging, &mut src_files, &mut src_bytes)?;
-        let mut dst_files = 0u64;
-        let mut dst_bytes = 0u64;
+    let mut copier = Copier {
+        cancel,
+        every,
+        progress,
+        last_report: Instant::now(),
+        state: MoveProgress { phase: MovePhase::Scanning, bytes_done: 0, bytes_total: 0, files_done: 0, files_total: 0 },
+    };
+    let copy_res = (|| -> Result<(), ExtError> {
+        copier.enter(MovePhase::Scanning);
+        let (mut files, mut bytes) = (0, 0);
+        scan_move_source(src, cancel, &mut files, &mut bytes)?;
+        copier.state.files_total = files;
+        copier.state.bytes_total = bytes;
+        copier.enter(MovePhase::Copying);
+        copier.copy_dir(src, &staging)?;
+        copier.enter(MovePhase::Verifying);
+        let (mut dst_files, mut dst_bytes) = (0, 0);
         measure_dir_no_symlinks(&staging, &mut dst_files, &mut dst_bytes)?;
-        if src_files != dst_files || src_bytes != dst_bytes {
+        if copier.state.files_done != dst_files || copier.state.bytes_done != dst_bytes {
             return Err(ExtError::Io("cross-device move verification mismatch".into()));
         }
-        Ok((dst_files, dst_bytes))
+        copier.check_cancel()
     })();
 
     if let Err(e) = copy_res {
@@ -917,6 +993,7 @@ fn cross_device_move_dir(src: &Path, dst: &Path) -> Result<(), ExtError> {
         return Err(e);
     }
 
+    copier.enter(MovePhase::Removing);
     fs::rename(&staging, dst)?;
     if let Err(e) = fs::remove_dir_all(src) {
         let _ = fs::remove_file(&journal);
@@ -926,25 +1003,99 @@ fn cross_device_move_dir(src: &Path, dst: &Path) -> Result<(), ExtError> {
     Ok(())
 }
 
-fn copy_dir_no_symlinks(src: &Path, dst: &Path, files: &mut u64, bytes: &mut u64) -> Result<(), ExtError> {
-    fs::create_dir_all(dst)?;
+/// Counts the files and bytes under `src`, refusing symbolic links (a move
+/// never follows one out of the granted folder).
+fn scan_move_source(src: &Path, cancel: &AtomicBool, files: &mut u64, bytes: &mut u64) -> Result<(), ExtError> {
     for entry in fs::read_dir(src)? {
-        let entry = entry?;
-        let path = entry.path();
+        if cancel.load(Ordering::Relaxed) {
+            return Err(ExtError::Io(MOVE_CANCELLED.into()));
+        }
+        let path = entry?.path();
         let meta = fs::symlink_metadata(&path)?;
         if meta.file_type().is_symlink() {
             return Err(ExtError::Permission("refusing to move directory containing symbolic links".into()));
         }
-        let target = dst.join(entry.file_name());
         if meta.is_dir() {
-            copy_dir_no_symlinks(&path, &target, files, bytes)?;
+            scan_move_source(&path, cancel, files, bytes)?;
         } else if meta.is_file() {
-            let copied = fs::copy(&path, &target)?;
             *files += 1;
-            *bytes += copied;
+            *bytes += meta.len();
         }
     }
     Ok(())
+}
+
+/// The copy step of a cross-device move: chunked, cancellable, reporting.
+struct Copier<'a> {
+    cancel: &'a AtomicBool,
+    every: Duration,
+    progress: &'a mut dyn FnMut(MoveProgress),
+    last_report: Instant,
+    state: MoveProgress,
+}
+
+impl Copier<'_> {
+    fn enter(&mut self, phase: MovePhase) {
+        self.state.phase = phase;
+        self.report();
+    }
+
+    fn report(&mut self) {
+        self.last_report = Instant::now();
+        (self.progress)(self.state);
+    }
+
+    fn check_cancel(&self) -> Result<(), ExtError> {
+        match self.cancel.load(Ordering::Relaxed) {
+            true => Err(ExtError::Io(MOVE_CANCELLED.into())),
+            false => Ok(()),
+        }
+    }
+
+    fn copy_dir(&mut self, src: &Path, dst: &Path) -> Result<(), ExtError> {
+        fs::create_dir_all(dst)?;
+        for entry in fs::read_dir(src)? {
+            self.check_cancel()?;
+            let entry = entry?;
+            let path = entry.path();
+            let meta = fs::symlink_metadata(&path)?;
+            if meta.file_type().is_symlink() {
+                return Err(ExtError::Permission("refusing to move directory containing symbolic links".into()));
+            }
+            let target = dst.join(entry.file_name());
+            if meta.is_dir() {
+                self.copy_dir(&path, &target)?;
+            } else if meta.is_file() {
+                self.copy_file(&path, &target, &meta)?;
+                self.state.files_done += 1;
+            }
+        }
+        Ok(())
+    }
+
+    fn copy_file(&mut self, src: &Path, dst: &Path, meta: &fs::Metadata) -> Result<(), ExtError> {
+        let mut from = open_readonly_nofollow(src)?;
+        let mut to = OpenOptions::new().write(true).create_new(true).open(dst)?;
+        let mut buf = vec![0u8; MOVE_CHUNK_BYTES];
+        loop {
+            self.check_cancel()?;
+            let n = match from.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => n,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e.into()),
+            };
+            to.write_all(&buf[..n])?;
+            self.state.bytes_done += n as u64;
+            if self.last_report.elapsed() >= self.every {
+                self.report();
+            }
+        }
+        to.flush()?;
+        // Executables stay executable (what `fs::copy` would keep).
+        fs::set_permissions(dst, meta.permissions())?;
+        Ok(())
+    }
 }
 
 fn measure_dir_no_symlinks(dir: &Path, files: &mut u64, bytes: &mut u64) -> Result<(), ExtError> {
@@ -1120,10 +1271,73 @@ mod tests {
         fs::write(src.join("bin/game.exe"), b"hello-game").unwrap();
         fs::write(src.join("data.pak"), b"0123456789").unwrap();
 
-        cross_device_move_dir(&src, &dst).unwrap();
+        let mut seen = Vec::new();
+        cross_device_move_dir(&src, &dst, &AtomicBool::new(false), MOVE_PROGRESS_EVERY, &mut |p| seen.push(p)).unwrap();
         assert!(!src.exists());
         assert_eq!(fs::read(dst.join("bin/game.exe")).unwrap(), b"hello-game");
         assert_eq!(fs::read(dst.join("data.pak")).unwrap(), b"0123456789");
+        let phases: Vec<MovePhase> = seen.iter().map(|p| p.phase).collect();
+        assert_eq!(phases, [MovePhase::Scanning, MovePhase::Copying, MovePhase::Verifying, MovePhase::Removing]);
+        let last = seen.last().unwrap();
+        assert_eq!((last.files_done, last.files_total, last.bytes_done, last.bytes_total), (2, 2, 20, 20));
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1, "no staging folder or journal left");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_chunked_move_reports_its_bytes_and_keeps_executables_executable() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let (src, dst) = (dir.path().join("src"), dir.path().join("dst"));
+        fs::create_dir_all(&src).unwrap();
+        let big = vec![7u8; MOVE_CHUNK_BYTES * 2 + 10];
+        fs::write(src.join("game.bin"), &big).unwrap();
+        fs::set_permissions(src.join("game.bin"), fs::Permissions::from_mode(0o755)).unwrap();
+
+        let mut copying = Vec::new();
+        cross_device_move_dir(&src, &dst, &AtomicBool::new(false), Duration::ZERO, &mut |p| {
+            if p.phase == MovePhase::Copying {
+                copying.push(p.bytes_done);
+            }
+        })
+        .unwrap();
+        // The phase's start, then one report per chunk.
+        assert_eq!(copying, [0, MOVE_CHUNK_BYTES as u64, MOVE_CHUNK_BYTES as u64 * 2, big.len() as u64]);
+        assert_eq!(fs::read(dst.join("game.bin")).unwrap(), big);
+        assert_eq!(fs::metadata(dst.join("game.bin")).unwrap().permissions().mode() & 0o777, 0o755);
+    }
+
+    #[test]
+    fn a_cancelled_move_leaves_the_source_whole_and_nothing_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let (src, dst) = (dir.path().join("src"), dir.path().join("dst"));
+        fs::create_dir_all(src.join("sub")).unwrap();
+        fs::write(src.join("a.pak"), vec![1u8; MOVE_CHUNK_BYTES * 3]).unwrap();
+        fs::write(src.join("sub/b.pak"), b"bbbb").unwrap();
+
+        let cancel = AtomicBool::new(false);
+        let mut last = None;
+        let res = cross_device_move_dir(&src, &dst, &cancel, Duration::ZERO, &mut |p| {
+            last = Some(p.phase);
+            if p.phase == MovePhase::Copying && p.bytes_done > 0 {
+                cancel.store(true, Ordering::Relaxed);
+            }
+        });
+        assert_eq!(res, Err(ExtError::Io(MOVE_CANCELLED.into())));
+        assert_eq!(last, Some(MovePhase::Copying), "it never reached the removing phase");
+        assert!(!dst.exists());
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1, "no staging folder or journal left");
+        assert_eq!(fs::read(src.join("sub/b.pak")).unwrap(), b"bbbb");
+        assert_eq!(fs::metadata(src.join("a.pak")).unwrap().len(), MOVE_CHUNK_BYTES as u64 * 3);
+
+        // Raised before it starts: nothing is touched.
+        let (tmp, _grants, broker, src_h, dst_h) = setup();
+        let gesture = GestureGuard::new().mint("custom-importer", DEFAULT_GESTURE_TTL);
+        fs::create_dir_all(tmp.path().join("Downloads/G")).unwrap();
+        let raised = AtomicBool::new(true);
+        let res = broker.move_dir_with_progress(&src_h, "G", &dst_h, "G", Some(&gesture), &raised, &mut |_| {});
+        assert_eq!(res, Err(ExtError::Io(MOVE_CANCELLED.into())));
+        assert!(tmp.path().join("Downloads/G").is_dir());
     }
 
     #[test]

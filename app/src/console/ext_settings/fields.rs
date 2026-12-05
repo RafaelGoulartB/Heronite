@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use gpui_kit::SharedString;
 use heronite_ext::manifest::FileAccess;
 use heronite_ext::permissions::GrantEntry;
-use heronite_ext::schema::{ButtonVariant, FieldKind, SettingField, SettingsSchema};
+use heronite_ext::schema::{ButtonVariant, FieldKind, SettingField, SettingsSchema, WellKnownFolder};
 use heronite_ext::ExtSnapshot;
 use heronite_i18n::tr;
 use serde_json::Value;
@@ -37,18 +37,57 @@ pub(super) struct Draft {
 /// What pressing a row of the page does.
 #[derive(Clone, Debug)]
 pub(super) enum Bind {
-    Text { key: String, label: String },
-    Secret { key: String, label: String },
-    SecretClear { key: String },
-    Number { key: String, spec: NumSpec },
-    NumberText { key: String, label: String, spec: NumSpec },
-    Switch { key: String },
-    Select { key: String, values: Vec<String> },
-    Multi { key: String, value: String },
-    Path { key: String, pick: String, access: FileAccess, directory: bool, filters: Vec<String> },
-    PathClear { key: String },
-    UrlGrant { key: String },
-    Button { action: String, label: String, confirm: Option<String> },
+    Text {
+        key: String,
+        label: String,
+    },
+    Secret {
+        key: String,
+        label: String,
+    },
+    SecretClear {
+        key: String,
+    },
+    Number {
+        key: String,
+        spec: NumSpec,
+    },
+    NumberText {
+        key: String,
+        label: String,
+        spec: NumSpec,
+    },
+    Switch {
+        key: String,
+    },
+    Select {
+        key: String,
+        values: Vec<String>,
+    },
+    Multi {
+        key: String,
+        value: String,
+    },
+    /// `start`: the folder a `folder` setting suggests, where the browser opens.
+    Path {
+        key: String,
+        pick: String,
+        access: FileAccess,
+        directory: bool,
+        filters: Vec<String>,
+        start: Option<WellKnownFolder>,
+    },
+    PathClear {
+        key: String,
+    },
+    UrlGrant {
+        key: String,
+    },
+    Button {
+        action: String,
+        label: String,
+        confirm: Option<String>,
+    },
     Link(String),
     View(String),
 }
@@ -220,11 +259,12 @@ fn field(out: &mut Out, f: &SettingField) {
                 out.push(row, Some(Bind::Multi { key: f.key.clone(), value: value.clone() }));
             }
         }
-        FieldKind::Folder { pick, access } | FieldKind::File { pick, access, .. } => {
+        FieldKind::Folder { pick, access, .. } | FieldKind::File { pick, access, .. } => {
             let directory = matches!(f.kind, FieldKind::Folder { .. });
-            let filters = match &f.kind {
-                FieldKind::File { filters, .. } => filters.clone(),
-                _ => Vec::new(),
+            let (filters, start) = match &f.kind {
+                FieldKind::File { filters, .. } => (filters.clone(), None),
+                FieldKind::Folder { suggested, .. } => (Vec::new(), *suggested),
+                _ => (Vec::new(), None),
             };
             let current = value_text(draft, &f.key);
             let shown = if current.is_empty() { tr!("Not selected").to_owned() } else { grant_title(out.grants, current) };
@@ -235,7 +275,7 @@ fn field(out: &mut Out, f: &SettingField) {
                 tr!("Choose file\u{2026}")
             });
             let row = if error.is_some() { finish(row) } else { finish(row).desc(shown) };
-            out.push(row, Some(Bind::Path { key: f.key.clone(), pick: pick.clone(), access: *access, directory, filters }));
+            out.push(row, Some(Bind::Path { key: f.key.clone(), pick: pick.clone(), access: *access, directory, filters, start }));
             if !current.is_empty() {
                 let clear = Row::action(format!("{id}:clear"), tr!("Clear {label}", label = label.clone()))
                     .enabled(enabled)
