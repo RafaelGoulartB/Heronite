@@ -87,7 +87,7 @@ fn missed(sources: &SourceRegistry, unreachable: &[String], fields: Option<&[Str
 pub(super) type SteamTagsCache = parking_lot::Mutex<Option<(Option<SystemTime>, Arc<SteamTagsFile>)>>;
 
 /// The games of each source the lookups must use: the record's pinned
-/// ones, changed by the arguments' `pins`.
+/// ones, changed by the arguments' `pins` and `unlinks`.
 fn pins(args: &MetadataApplyArgs, current: Option<&CollectionGameMetadata>) -> IndexMap<String, String> {
     let mut pins = current.map(record::pinned_ids).unwrap_or_default();
     for (source, pin) in args.pins.iter().flatten() {
@@ -96,6 +96,7 @@ fn pins(args: &MetadataApplyArgs, current: Option<&CollectionGameMetadata>) -> I
             None => pins.shift_remove(source),
         };
     }
+    pins.retain(|source, _| !args.unlinking(source));
     pins
 }
 
@@ -188,12 +189,28 @@ impl MetadataService {
         let current = get_game_metadata(&self.paths, as_runner(&game.runner), &game.app_name).ok().flatten();
         let pins = pins(game, current.as_ref());
         let unpinned = |source: &str| game.pins.as_ref().is_some_and(|p| p.get(source).is_some_and(Option::is_none));
+        // The record's id of a source is not used once the game is unpinned or unlinked from it.
+        let keeps = |source: &str| !unpinned(source) && !game.unlinking(source);
         let mut with_ids = game.clone();
         with_ids.igdb_id =
-            game.igdb_id.or_else(|| current.as_ref().and_then(|c| c.igdb_id).map(|n| n.get() as i64).filter(|_| !unpinned("igdb")));
+            game.igdb_id.or_else(|| current.as_ref().and_then(|c| c.igdb_id).map(|n| n.get() as i64).filter(|_| keeps("igdb")));
         with_ids.lutris_slug =
-            game.lutris_slug.clone().or_else(|| current.as_ref().and_then(|c| c.lutris_slug.clone()).filter(|_| !unpinned("lutris")));
-        let game_view = self.source_game(sources, &with_ids, current.as_ref());
+            game.lutris_slug.clone().or_else(|| current.as_ref().and_then(|c| c.lutris_slug.clone()).filter(|_| keeps("lutris")));
+        let mut game_view = self.source_game(sources, &with_ids, current.as_ref());
+        // Whether the game is not on `source` (unlinked from it, here or before): it is not asked
+        // until one of its games is pinned. A game's own Steam id (its library entry's, not a
+        // Steam copy it joined) is never unlinked.
+        let own_steam = std::cell::OnceCell::new();
+        let own = || *own_steam.get_or_init(|| self.has_own_steam_id(sources, game));
+        let said_not_on = |source: &str| {
+            (game.unlinking(source) || current.as_ref().is_some_and(|md| record::is_not_on(md, source)))
+                && (source != record::STEAM || !own())
+        };
+        // Nor is it known by that Steam id to the others (SteamGridDB's pictures of that Steam game).
+        if said_not_on(record::STEAM) {
+            game_view.steam_app_id = None;
+        }
+        let game_view = game_view;
         let ctx = SourceContext::new(&self.paths, &self.http);
         let settings = ctx.settings();
         let fields = self.fetch_fields(game);
@@ -233,7 +250,6 @@ impl MetadataService {
             })
             .map(|(source, m)| (source, m.id))
             .collect();
-        let own_steam = std::cell::OnceCell::new();
         let mut steam_tags: Option<Vec<String>> = None;
         let plans: Vec<Plan<'_>> = sources
             .lookups()
@@ -252,14 +268,10 @@ impl MetadataService {
                     return Plan::Not(NotAsked::NotChosen);
                 }
                 let linkable = d.searchable && d.link_for.as_ref().is_some_and(|a| a.matches(game_view));
-                // Unlinked by hand (or being unlinked now): the game is not on this source, so a
-                // search by name does not find it again. A Steam copy the game joined is not
-                // its own Steam id: only the library entry's is.
-                let not_on = linkable
-                    && (unpinned(&d.id) || current.as_ref().is_some_and(|md| record::is_not_on(md, &d.id)))
-                    && !*own_steam.get_or_init(|| self.has_own_steam_id(sources, game));
+                // "Automatic" for a source the game is only linked to by hand unlinks it too.
+                let not_on = d.searchable && (said_not_on(&d.id) || (linkable && unpinned(&d.id) && (d.id != record::STEAM || !own())));
                 if pin.is_none() && (not_on || !sources.applies(&self.paths, settings, d, game_view)) {
-                    return Plan::Not(if linkable { NotAsked::NotLinked } else { NotAsked::NotForThisGame });
+                    return Plan::Not(if linkable || not_on { NotAsked::NotLinked } else { NotAsked::NotForThisGame });
                 }
                 // Never asked, not even for a pinned game, before the user downloads its database.
                 if !sources.downloaded(&self.paths, &d.id) {

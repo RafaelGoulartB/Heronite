@@ -9,9 +9,9 @@
 //! - `lockedFields`: fields no update changes until they are unlocked.
 //! - `noMatch`: the user said no source has this game (under this title):
 //!   automatic updates stop asking until it is fetched by hand or renamed.
-//! - `notOn`: the sources a game the user linked by hand was unlinked from
-//!   ([`unlink`]): "this game is not on that source", so a search by name
-//!   does not find it there again until it is linked by hand.
+//! - `notOn`: the sources the user unlinked the game from ([`unlink`]):
+//!   "this game is not on that source", so it is not asked there again
+//!   until one of its games is picked by hand.
 
 use heronite_data::models::CollectionGameMetadata;
 use heronite_data::num::JsNum;
@@ -140,11 +140,11 @@ pub fn clear_source_match(md: &mut CollectionGameMetadata, source: &str) {
     }
 }
 
-/// Takes away the link of a game to `source` that the user made by hand
-/// (or a search by name made): the match, and for Steam the id the record
-/// kept with it (the game's own Steam id, in its library entry, is not the
-/// record's). The game is then marked as not on `source` ([`is_not_on`]),
-/// until the user links it by hand again.
+/// Takes away the link of a game to `source`: the match and the id the
+/// record keeps of it (IGDB's, Lutris', and for Steam the one kept with it:
+/// the game's own Steam id, in its library entry, is not the record's). The
+/// game is then marked as not on `source` ([`is_not_on`]), until the user
+/// links it by hand again.
 pub fn unlink(md: &mut CollectionGameMetadata, source: &str) {
     drop_link(md, source);
     set_not_on(md, source, true);

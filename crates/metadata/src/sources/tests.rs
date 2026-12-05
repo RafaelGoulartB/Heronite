@@ -384,7 +384,7 @@ fn extensions_are_added_after_the_built_ins_and_never_take_their_ids() {
     let reg = reg.with_source(ext("mydb", "2.0.0", "details", &["description", "series"], SourceHealth::Ok)).unwrap();
     assert_eq!(reg.descriptors().filter(|d| d.id == "mydb").count(), 1);
     assert_eq!(reg.get("mydb").unwrap().extension.as_ref().unwrap().version, "2.0.0");
-    for taken in ["igdb", "steamgriddb", "protondb", "manual", "keep", "auto"] {
+    for taken in ["igdb", "steamgriddb", "protondb", "manual", "keep", "auto", "clear"] {
         assert!(is_reserved_id(taken), "{taken}");
         assert!(reg.with_source(ext(taken, "1.0.0", "details", &["description"], SourceHealth::Ok)).is_err(), "{taken}");
         assert!(reg.without_source(taken).is_none());

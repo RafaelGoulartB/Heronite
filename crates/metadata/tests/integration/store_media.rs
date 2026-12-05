@@ -61,6 +61,7 @@ fn game(server: &Server) -> MediaGame {
         },
         videos: true,
         screenshots: true,
+        not_on: Vec::new(),
     }
 }
 
@@ -92,6 +93,16 @@ fn only_the_first_source_of_the_fields_order_with_media_is_taken() {
     assert_eq!(source(&svc, &dir, &game).as_deref(), Some("gog"));
     let none_on_gog = MediaGame { others: ShotsGame { gog_id: Some("2".into()), ..game.others.clone() }, ..game.clone() };
     assert_eq!(source(&svc, &dir, &none_on_gog).as_deref(), Some("steam"), "a source with none gives way to the next");
+
+    // A source the game is not on is never asked: the next one is.
+    let not_on = |ids: &[&str]| MediaGame { not_on: ids.iter().map(|s| s.to_string()).collect(), ..game.clone() };
+    assert_eq!(source(&svc, &dir, &not_on(&["store"])).as_deref(), Some("steam"));
+    svc.reset_field_order(STORE_MEDIA).unwrap();
+    let by_name = |ids: &[&str]| MediaGame { steam: Some(SteamTarget::Name { title: "Zelda".into(), year: None }), ..not_on(ids) };
+    assert_eq!(source(&svc, &dir, &by_name(&["steam", "igdb"])).as_deref(), Some("gog"));
+    assert_eq!(source(&svc, &dir, &not_on(&["steam", "igdb", "store"])).as_deref(), Some("steam"), "its own Steam page stays");
+    assert_eq!(source(&svc, &dir, &by_name(&["steam", "igdb", "store"])).as_deref(), Some("libretro"));
+    svc.set_field_order(STORE_MEDIA, &["store".into(), "steam".into()]).unwrap();
 
     // Videos only: the others have none, Steam's are taken wherever it is.
     let videos_only = MediaGame { screenshots: false, ..game.clone() };

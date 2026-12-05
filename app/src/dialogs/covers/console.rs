@@ -3,7 +3,7 @@
 //! left and what the sources and the web found for it as a grid of
 //! thumbnails, each with its resolution under it. A uses the focused
 //! picture, Y types another search on the on-screen keyboard, X lists more
-//! and Start opens the options (a file, one source alone, Reset).
+//! and Start opens the options (a file, one source alone, Reset, Remove).
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -125,7 +125,7 @@ impl CoversDialog {
         });
     }
 
-    /// Start: a file, one source alone, Reset.
+    /// Start: a file, one source alone, Reset, Remove.
     fn console_options(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let idle = self.busy.is_none() && self.kept(self.slot);
         let custom = self.kind().of_art(&self.art).is_some_and(|u| !u.is_empty());
@@ -134,6 +134,10 @@ impl CoversDialog {
                 .icon(Icon::FolderOpen)
                 .enabled(idle),
             Row::action("reset", tr!("Reset")).icon(Icon::Replay).enabled(idle && custom).desc(tr!("Back to what the sources gave")),
+            Row::action("remove", tr!("Remove"))
+                .icon(Icon::DeleteOutline)
+                .enabled(self.busy.is_none() && self.removable())
+                .desc(tr!("No picture of its own, not even the sources'")),
         ];
         let counts = self.source_counts();
         if counts.len() > 1 {
@@ -152,6 +156,7 @@ impl CoversDialog {
         open_sheet(&mut self.layer, tr!("Options"), None, rows, window, cx, |this, id, window, cx| match id {
             "file" => this.console_file(window, cx),
             "reset" => this.reset(cx),
+            "remove" => this.remove(cx),
             "src-all" => this.show_source(None, cx),
             other => {
                 let wanted = other.strip_prefix("src:");
