@@ -1092,17 +1092,28 @@ impl RuntimeBroker {
             return Ok(Value::Null);
         };
         // What was chosen is what the pick says (never the other kind), and real.
-        let path = std::fs::canonicalize(&chosen).map_err(|e| format!("the chosen path cannot be used: {e}"))?;
-        let kind_ok = match pick.kind {
-            PickKind::Folder => path.is_dir(),
-            PickKind::File => path.is_file(),
+        // Parent picks inspect the raw path first so a symlink cannot redirect the granted folder.
+        let (granted, handle_path) = if grant_parent {
+            let meta = std::fs::symlink_metadata(&chosen).map_err(|e| format!("the chosen path cannot be used: {e}"))?;
+            if !meta.file_type().is_symlink() && !meta.is_file() {
+                return Err(format!("pick \"{}\" is for a file, and what was chosen is not", pick.id));
+            }
+            let granted = ctx.grants.grant_pick(&ctx.manifest, &pick.id, &chosen, None, None).map_err(|e| e.to_string())?;
+            let folder = ctx.grants.handle(&granted.handle).map(|g| g.path).unwrap_or(chosen);
+            (granted, folder)
+        } else {
+            let path = std::fs::canonicalize(&chosen).map_err(|e| format!("the chosen path cannot be used: {e}"))?;
+            let kind_ok = match pick.kind {
+                PickKind::Folder => path.is_dir(),
+                PickKind::File => path.is_file(),
+            };
+            if !kind_ok {
+                let wanted = if pick.kind == PickKind::Folder { "a folder" } else { "a file" };
+                return Err(format!("pick \"{}\" is for {wanted}, and what was chosen is not", pick.id));
+            }
+            let granted = ctx.grants.grant_pick(&ctx.manifest, &pick.id, &path, None, None).map_err(|e| e.to_string())?;
+            (granted, path)
         };
-        if !kind_ok {
-            let wanted = if pick.kind == PickKind::Folder { "a folder" } else { "a file" };
-            return Err(format!("pick \"{}\" is for {wanted}, and what was chosen is not", pick.id));
-        }
-        let granted = ctx.grants.grant_pick(&ctx.manifest, &pick.id, &path, None, None).map_err(|e| e.to_string())?;
-        let handle_path = if granted.rel.is_some() { path.parent().unwrap_or(&path) } else { &path };
         let mut answer = json!({
             "handle": granted.handle.0,
             "name": handle_path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned()),

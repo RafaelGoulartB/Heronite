@@ -441,3 +441,24 @@ fn a_parent_grant_refuses_a_drive_root_and_the_home_folder() {
         }
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_parent_grant_refuses_a_symlink_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let secret = dir.path().join("secret");
+    let game = dir.path().join("Games/X");
+    std::fs::create_dir_all(&secret).unwrap();
+    std::fs::create_dir_all(&game).unwrap();
+    let target = secret.join("config");
+    std::fs::write(&target, "private").unwrap();
+    let link = game.join("run");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+
+    let err = parent_grant_target(&link).unwrap_err();
+    assert!(matches!(err, ExtError::Permission(ref m) if m.contains("symbolic links")), "{err}");
+
+    let store = GrantStore::open(&dir.path().join("data"));
+    let parent = with_exe_pick(r#" grant = "parent","#);
+    assert!(store.grant_pick(&parent, "exe", &link, None, None).is_err());
+}

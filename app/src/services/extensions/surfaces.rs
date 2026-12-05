@@ -335,8 +335,7 @@ impl ExtensionsService {
                         if !refused.is_empty() {
                             // Not answered to the script: an answer would be a turn
                             // without a gesture, which could only ask again.
-                            let e =
-                                "a moveDir effect is carried out only for something the user did (a click), not for a timer, job or answer";
+                            let e = "this action is carried out only for something the user did (a click), not for a timer, job or answer";
                             log::warn!("extension {}: surface {}: {e}; {} refused", s.ext_id, s.surface_id, refused.len());
                             s.error = Some(e.to_owned());
                         }
@@ -361,7 +360,7 @@ impl ExtensionsService {
                         cx.emit(ExtensionsEvent::Action(ExtAppAction::BootMomentEnded));
                     }
                 }
-                svc.apply_effects(id, &ext_id, effects, cx);
+                svc.apply_effects(id, &ext_id, effects, gesture, cx);
                 // What waited for this turn goes on, in order.
                 let next = svc.surfaces.get_mut(&id).and_then(|s| s.queue.pop_front());
                 if let Some(turn) = next {
@@ -375,7 +374,7 @@ impl ExtensionsService {
         .detach();
     }
 
-    fn apply_effects(&mut self, id: ActiveSurfaceId, ext_id: &str, effects: Vec<HuiEffect>, cx: &mut Context<Self>) {
+    fn apply_effects(&mut self, id: ActiveSurfaceId, ext_id: &str, effects: Vec<HuiEffect>, gesture: bool, cx: &mut Context<Self>) {
         for effect in effects {
             let action = match effect {
                 HuiEffect::Toast { message, tone } => Some(ExtAppAction::Notify {
@@ -393,7 +392,8 @@ impl ExtensionsService {
                 HuiEffect::OpenCovers { game_key } => Some(ExtAppAction::OpenCovers(game_key)),
                 HuiEffect::OpenGameSettings { game_key } => Some(ExtAppAction::OpenGameSettings { key: game_key, tab: None }),
                 HuiEffect::OpenSurface { surface, args } => {
-                    if let Err(e) = self.open_surface(ext_id, &surface, args, cx) {
+                    // Inherit the turn's gesture: a timer, job or request answer must not mint one by opening another surface.
+                    if let Err(e) = self.open_surface_with(ext_id, &surface, args, gesture, false, cx) {
                         log::info!("extension {ext_id}: surface {surface}: {e}");
                     }
                     None
@@ -434,14 +434,15 @@ mod tests {
             on_progress: None,
             on_done: "moved".into(),
         };
-        let mut effects = vec![HuiEffect::Close, mv.clone(), HuiEffect::Schedule { delay_ms: 100, action: "t".into() }];
+        let open = HuiEffect::OpenSurface { surface: "other".into(), args: json!({}) };
+        let mut effects = vec![HuiEffect::Close, mv.clone(), open.clone(), HuiEffect::Schedule { delay_ms: 100, action: "t".into() }];
         let refused = gesture_gate(&mut effects, false);
-        assert_eq!(refused, vec![mv.clone()]);
+        assert_eq!(refused, vec![mv.clone(), open.clone()]);
         assert_eq!(effects, vec![HuiEffect::Close, HuiEffect::Schedule { delay_ms: 100, action: "t".into() }], "the rest stay, in order");
 
-        let mut effects = vec![mv.clone(), HuiEffect::Close];
+        let mut effects = vec![mv.clone(), open.clone(), HuiEffect::Close];
         assert!(gesture_gate(&mut effects, true).is_empty());
-        assert_eq!(effects, vec![mv, HuiEffect::Close]);
+        assert_eq!(effects, vec![mv, open, HuiEffect::Close]);
     }
 
     fn msg(v: serde_json::Value, gesture: bool) -> QueuedTurn {
