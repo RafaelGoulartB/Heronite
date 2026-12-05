@@ -78,7 +78,7 @@ with the internet) get a "Sensitive access" badge. Ask only for what you use.
 | Table | Keys |
 | --- | --- |
 | `[permissions.network]` | `hosts = ["api.example.org", "*.example.org"]`, `rate = "2/s"`, `cookies`, `local = { origins_from = ["serverUrl"], tls = "pin-first-use" }` |
-| `[permissions.files]` | `pick = [{ id, kind = "file"\|"folder", access = "read"\|"read-write"\|"read+trash", purpose }]`, `export` |
+| `[permissions.files]` | `pick = [{ id, kind = "file"\|"folder", access = "read"\|"read-write"\|"read+trash", purpose, grant = "self"\|"parent" }]`, `export` |
 | `[permissions.library]` | `read = ["games","playtime","activity","art","notes","paths","hidden"]`, `write = ["status","categories","metadata","favourite","rating","notes"]`, `create = ["sideload"]`, `store` |
 | `[permissions.launch]` | `observe`, `hook`, `veto`, `control` |
 | `[permissions.auth]` | `web_login = [{ id, start, done, session_for }]`, `secrets`, `oauth` |
@@ -86,6 +86,16 @@ with the internet) get a "Sensitive access" badge. Ask only for what you use.
 | `[permissions.background]` | `every = "1h"` (at least 15 minutes), `while_playing` |
 | `[permissions.ui]` | `layout` |
 | `[permissions.optional]` | `list = ["network.hosts", "files.pick.source"]`: asked when first used, not at install |
+
+A `file` pick with `grant = "parent"` grants the **folder the chosen file is
+in**, with the pick's access: for a file that needs the ones beside it (a
+game's executable and its data). The installer and the picker say so, and
+the pick ranks as a folder's. `files.pick` then answers
+`{ handle, rel, name, kind: "folder", access }`, `rel` being the chosen file
+inside the folder `handle` grants and `name` the folder's; a `pickFile`
+effect adds `rel` to its answer. A file directly in the home folder or at
+the top of a drive is refused (that would grant all of it). A `folder` pick,
+or one a `file` setting uses, cannot have `grant = "parent"`.
 
 ### Contributions
 
@@ -111,6 +121,13 @@ system keyring), `number`, `switch`, `select`, `multiselect` (with
 `options_from = "heronite:statuses"` and friends), `local-origin`, `url`,
 `folder`, `file` (with a `pick` and `filters`), `list`, `table`, `button`
 (runs an action), `status`, `info`, `link`, `view` (opens a surface).
+
+A top-level `folder` field may suggest a folder with `default = "downloads"`
+(or `"documents"`, `"desktop"`, `"pictures"`, `"home"`; never a path). It is
+not a value: the setting stays empty, and while it is, Settings shows a
+"Use Downloads" button beside the picker (when this computer has that
+folder) that grants it in one click, as picking it would. Console mode's
+folder browser opens there.
 
 ## The script
 
@@ -217,8 +234,22 @@ export function onSurface({ surface, phase, state, msg }, ctx) {
 - **Effects**: `close`, `toast`, `navigate`, `openSurface`, `schedule`
   (`delay_ms`, `action`), `startJob`, `http` (`request_id`, `method`, `url`),
   `pickFolder` / `pickFile` (`pick_id`, `on_result`), `authWebSignIn`,
-  `openMetadataEditor`, `openCovers`, `openGameSettings`. An answer may hold
-  only effects or state: the surface on screen stays as it is.
+  `openMetadataEditor`, `openCovers`, `openGameSettings`, `moveDir` (below).
+  An answer may hold only effects or state: the surface on screen stays as
+  it is.
+- **Moving a folder**: `moveDir` (`move_id`, `src_handle`, `src_rel`,
+  `dest_handle`, `dest_name`, `on_progress`, `on_done`) does what
+  `files.moveDir` does, with the same access rules, but outside the script:
+  a copy to another drive that takes minutes has no time limit and counts no
+  failure. It is carried out only for an answer to something the user did
+  (a click, a submit); one from a timer's, a job's or a request's answer is
+  refused. While the surface is open, `on_progress` (optional) gets
+  `{ moveId, phase, bytesDone, bytesTotal, filesDone, filesTotal }` (`phase`:
+  `scanning`, `copying`, `verifying`, `removing`; a few times a second at
+  most) and `on_done` gets `{ moveId, ok: true, rel }` or
+  `{ moveId, ok: false, error }`. A move on the same drive is one rename. At
+  most 8 per answer. If the extension is turned off during a copy, the copy
+  is removed and the source stays whole.
 
 ## Limits
 
@@ -235,6 +266,8 @@ network are not counted in it, only the work in between.
 | `onBeforeLaunch` | 500 ms | 3 s (6 s for all extensions together) |
 | `backgroundTick` | 500 ms | 300 s |
 | The handler of a `startJob` effect | 500 ms | 300 s |
+
+A `moveDir` effect is not a handler: it runs in Heronite, with no limit.
 
 A turn that runs over fails the call it is part of, and no other call. That
 counts as a failure; after 5 failures in a row the extension is stopped

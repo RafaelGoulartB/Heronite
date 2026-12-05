@@ -9,7 +9,7 @@ use std::time::SystemTime;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_ext::permissions::{merged, GrantEntry, ItemKind};
-use heronite_ext::schema::FieldKind;
+use heronite_ext::schema::{FieldKind, WellKnownFolder};
 use heronite_ext::supervisor::{ExtStatus, InvokeOptions};
 use heronite_ext::RiskLevel;
 use heronite_i18n::{tr, trn};
@@ -489,14 +489,16 @@ impl ExtensionsConsole {
                     }
                 });
             }
-            Bind::Path { key, pick, access, directory, filters } => {
+            Bind::Path { key, pick, access, directory, filters, start } => {
                 let kind = if directory {
                     PickKind::Folder
                 } else {
                     PickKind::File(filters.iter().map(|f| f.trim_start_matches('.').to_ascii_lowercase()).collect())
                 };
                 let title = if directory { tr!("Choose a folder") } else { tr!("Choose a file") };
-                open_browser(&mut self.layer, title, kind, None::<&std::path::Path>, window, cx, move |this, path, _, cx| {
+                // Only where the browser opens: nothing is granted until a folder is picked.
+                let start = start.and_then(WellKnownFolder::resolve);
+                open_browser(&mut self.layer, title, kind, start.as_deref(), window, cx, move |this, path, _, cx| {
                     this.grant_path(key.clone(), pick.clone(), access, path, cx);
                 });
             }
@@ -586,7 +588,7 @@ impl ExtensionsConsole {
             let res = task.await;
             this.update(cx, |this, cx| {
                 match res {
-                    Ok(handle) => this.set_value(&key, Some(json!(handle.0))),
+                    Ok(granted) => this.set_value(&key, Some(json!(granted.handle.0))),
                     Err(e) => {
                         this.edit(|d| d.errors.insert(key, e));
                     }

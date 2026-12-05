@@ -217,6 +217,10 @@ pub struct PickRequest {
     /// The dialog's title (one line, already scrubbed).
     #[serde(default)]
     pub title: Option<String>,
+    /// Choosing the file grants the folder it is in (`grant = "parent"`):
+    /// the dialog says so, whatever `title` the script gave.
+    #[serde(default)]
+    pub grant_parent: bool,
 }
 
 /// Where to save a file the script exports (`files.saveAs`).
