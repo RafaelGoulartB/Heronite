@@ -13,6 +13,9 @@ pub const AGE_RATINGS: &str = "ageRatings";
 /// Key in a record's `extra`: when IGDB or Steam were last asked for its
 /// age ratings (records stored before ratings were read have none).
 pub const AGE_CHECKED: &str = "ageRatingsCheckedAt";
+/// The field pick that empties the field (a picture's kept copy goes too,
+/// [`crate::images::remove_metadata_art_of`]).
+pub const CLEAR: &str = "clear";
 
 /// A field value as read from a metadata record.
 #[derive(Debug, Clone, PartialEq)]
@@ -183,7 +186,7 @@ pub struct MergeArgs<'a> {
     pub priority: &'a IndexMap<String, Vec<String>>,
     pub overwrite_existing: bool,
     pub preserve_manual: bool,
-    /// field -> source | `"keep"` | `"manual"`.
+    /// field -> source | `"keep"` | `"manual"` | [`CLEAR`].
     pub field_picks: Option<&'a IndexMap<String, String>>,
     /// Only these fields are merged; the others stay as they are, their
     /// source too. `None`: every `METADATA_FIELDS` entry (the square and
@@ -203,6 +206,13 @@ pub fn merge_metadata(args: MergeArgs<'_>) -> CollectionGameMetadata {
     };
     for field in ALL_FIELDS.into_iter().filter(|f| chosen(f)) {
         let pick = args.field_picks.and_then(|p| p.get(field)).map(String::as_str);
+        // Emptied by the user: their value, which a later update that keeps
+        // the user's values leaves empty.
+        if pick == Some(CLEAR) {
+            clear_field(&mut next, field);
+            next.field_sources.insert(field.to_owned(), "manual".to_owned());
+            continue;
+        }
         if matches!(pick, Some("keep") | Some("manual")) {
             let kept = args.current.and_then(|c| c.field_sources.get(field)).cloned().unwrap_or_else(|| "manual".to_owned());
             next.field_sources.insert(field.to_owned(), kept);
@@ -448,6 +458,46 @@ mod tests {
         let out = merge(None, &cands2, &pr, true, false, Some(&picks));
         assert_eq!(out.series.as_deref(), Some("S"));
         assert_eq!(out.field_sources["series"], "igdb");
+    }
+
+    #[test]
+    fn a_clear_pick_empties_the_field_whatever_the_sources_have() {
+        let rated = || vec![AgeRating { system: "esrb".into(), rating: "T".into(), descriptors: Vec::new() }];
+        let current = md(|m| {
+            m.description = Some("mine".into());
+            m.genres = vec!["G".into()];
+            m.age_ratings = rated();
+            m.cover_url = Some("localart://metadata-art/sideload_a/cover.jpg".into());
+        });
+        let igdb = md(|m| {
+            m.description = Some("igdb".into());
+            m.genres = vec!["IG".into()];
+            m.age_ratings = rated();
+            m.cover_url = Some("https://igdb/c.jpg".into());
+            m.logo_url = Some("https://igdb/l.png".into());
+        });
+        let pr = priority();
+        let cands = [MergeCandidate { source: "igdb", metadata: &igdb }];
+        let cleared = ["description", "genres", AGE_RATINGS, "cover", "logo"];
+        let picks: IndexMap<String, String> = cleared.iter().map(|f| (f.to_string(), CLEAR.to_string())).collect();
+        let fields: Vec<String> = cleared.iter().map(|f| f.to_string()).collect();
+        let out = merge_metadata(MergeArgs {
+            app_name: "a",
+            runner: "sideload",
+            current: Some(&current),
+            candidates: &cands,
+            priority: &pr,
+            overwrite_existing: true,
+            preserve_manual: false,
+            field_picks: Some(&picks),
+            fields: Some(&fields),
+        });
+        assert_eq!((out.description.as_deref(), out.cover_url.as_deref(), out.logo_url.as_deref()), (None, None, None));
+        assert!(out.genres.is_empty() && out.age_ratings.is_empty());
+        // The user's value: an update that keeps the user's values leaves it empty.
+        assert!(cleared.iter().all(|f| out.field_sources[*f] == "manual"));
+        let again = merge(Some(&out), &cands, &pr, false, true, None);
+        assert!(again.description.is_none() && again.age_ratings.is_empty() && again.cover_url.is_none());
     }
 
     #[test]
