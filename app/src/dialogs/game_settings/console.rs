@@ -153,7 +153,7 @@ impl GameSettingsDialog {
                     Row::action("img-find", tr!("Change pictures\u{2026}"))
                         .icon(Icon::Image)
                         .enabled(self.busy.is_none())
-                        .desc(tr!("Covers and backgrounds, from the web or a file")),
+                        .desc(tr!("Covers, backgrounds and logos, from the web or a file")),
                     Row::header(tr!("Details")),
                     Row::text("f:name", tr!("Name"), d.name.read(cx).value().to_string()),
                     Row::text("f:sort-name", tr!("Sorting name"), d.sort_name.read(cx).value().to_string())

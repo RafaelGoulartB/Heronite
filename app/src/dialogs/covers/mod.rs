@@ -203,11 +203,11 @@ impl CoversDialog {
         false
     }
 
-    /// Whether the picked slot's family is kept (the background always is).
+    /// Whether the picked slot's family is kept (the background and logo always are).
     fn kept(&self, slot: Slot) -> bool {
         match slot {
             Slot::Cover(f) => self.families.is_kept(f),
-            Slot::Background => true,
+            Slot::Background | Slot::Logo => true,
         }
     }
 
@@ -222,6 +222,7 @@ impl CoversDialog {
             Slot::Cover(CoverFamily::Square) => tr!("Use for Square"),
             Slot::Cover(CoverFamily::Wide) => tr!("Use for Wide"),
             Slot::Background => tr!("Use for Background"),
+            Slot::Logo => tr!("Use for Logo"),
         }
     }
 
@@ -258,7 +259,7 @@ impl CoversDialog {
                 ButtonKind::Ghost,
                 Icon::PhotoCamera,
                 tr!("From a screenshot\u{2026}"),
-                idle && kept,
+                idle && kept && self.slot != Slot::Logo,
                 cx.listener(|this, _, _, cx| this.open_screenshot(cx)),
             ))
             .child(action_button("cv-reset", ButtonKind::Ghost, tr!("Reset"), idle && custom, cx.listener(|this, _, _, cx| this.reset(cx))))

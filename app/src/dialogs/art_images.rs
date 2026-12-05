@@ -105,9 +105,9 @@ pub fn picture(src: Option<ImageSource>) -> Div {
 /// A logo whole inside its box, on console mode's background (where it
 /// shows): most logos are light, made for dark art.
 pub fn logo_picture(src: Option<ImageSource>) -> Div {
-    let d = div().relative().overflow_hidden().bg(crate::theme::console_bg()).p(px(10.));
+    let d = div().relative().flex().overflow_hidden().bg(crate::theme::console_bg()).p(px(10.));
     match src {
-        Some(src) => d.child(img(src).size_full().object_fit(ObjectFit::Contain)),
+        Some(src) => d.child(div().relative().size_full().child(img(src).absolute().inset_0().size_full().object_fit(ObjectFit::Contain))),
         None => d,
     }
 }
@@ -126,6 +126,8 @@ pub struct GameChains {
     /// The game's own square and wide covers (empty: none).
     pub square: Vec<ImageRef>,
     pub wide: Vec<ImageRef>,
+    /// The game's logo (empty: none).
+    pub logo: Vec<ImageRef>,
 }
 
 impl GameChains {
@@ -148,11 +150,23 @@ impl GameChains {
             }
             out
         };
+        let home = dirs::home_dir();
+        let logo = {
+            let mut out = url_chain(Some(art), ArtKind::Logo);
+            let sources = heronite_data::console_art::default_logo_sources(&ctx.data_paths, shots, home.as_deref(), game);
+            for r in crate::images::logo_chain(&sources) {
+                if !out.contains(&r) {
+                    out.push(r);
+                }
+            }
+            out
+        };
         Self {
             tall: chain(ArtKind::Cover, data_art::card_cover(&art_ctx, game)),
             stage: chain(ArtKind::Hero, data_art::stage_art(&art_ctx, game)),
             square: chain(ArtKind::CoverSquare, data_art::family_art(&art_ctx, game, CoverFamily::Square)),
             wide: chain(ArtKind::CoverWide, data_art::family_art(&art_ctx, game, CoverFamily::Wide)),
+            logo,
         }
     }
 
