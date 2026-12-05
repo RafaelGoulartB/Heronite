@@ -258,10 +258,18 @@ impl MetadataDialog {
                     if fetched {
                         service.apply_preview(&preview, &args).map(Some)
                     } else {
-                        // Nothing found to save: only the links taken away, the fields emptied and the locks.
+                        // Nothing found to save: unlink, apply unlocks before clearing (so unlock+empty works), then lock.
+                        let (relocks, unlocks): (IndexMap<String, bool>, IndexMap<String, bool>) =
+                            locks.into_iter().partition(|(_, locked)| *locked);
                         service.unlink_sources(&args.runner, &args.app_name, &unlinked)?;
-                        service.clear_fields(&args.runner, &args.app_name, &cleared)?;
-                        service.set_field_locks(&args.runner, &args.app_name, &locks)
+                        if !unlocks.is_empty() {
+                            service.set_field_locks(&args.runner, &args.app_name, &unlocks)?;
+                        }
+                        let mut saved = service.clear_fields(&args.runner, &args.app_name, &cleared)?;
+                        if !relocks.is_empty() {
+                            saved = service.set_field_locks(&args.runner, &args.app_name, &relocks)?;
+                        }
+                        Ok(saved)
                     }
                 })
                 .await;

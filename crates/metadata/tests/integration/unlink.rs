@@ -285,4 +285,13 @@ fn fields_and_pictures_picked_empty_are_saved_empty() {
     assert_eq!(md.hero_url.as_deref(), Some("localart://metadata-art/sideload_p2/hero.png"));
     assert_eq!(md.field_sources.get("hero").map(String::as_str), Some("igdb"));
     assert!(art.join("hero.png").exists(), "a locked picture's copy stays");
+
+    // Unlocking first allows clear_fields to empty the field and remove its cached picture.
+    let mut unlock = IndexMap::new();
+    unlock.insert("hero".into(), false);
+    s.svc.set_field_locks("sideload", "p2", &unlock).unwrap();
+    let md = s.svc.clear_fields("sideload", "p2", &["hero".into()]).unwrap().unwrap();
+    assert_eq!(md.hero_url.as_deref(), None);
+    assert_eq!(md.field_sources.get("hero").map(String::as_str), Some("manual"));
+    assert!(!art.join("hero.png").exists());
 }
