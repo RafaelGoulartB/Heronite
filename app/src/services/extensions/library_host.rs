@@ -15,6 +15,8 @@ use std::time::{Duration, Instant};
 
 use futures::channel::mpsc::UnboundedSender;
 use heronite_data::categories::Categories;
+use heronite_data::focus::effective_install_path;
+use heronite_data::install_origins::canonicalize_prefix;
 use heronite_data::library::{CollectionGame, Library};
 use heronite_data::smart_groups::{Facts, SmartGroups};
 use heronite_data::DataPaths;
@@ -159,7 +161,7 @@ impl AppLibraryHost {
             playtime_mins: Some(g.playtime_minutes),
             last_played: g.last_played.clone(),
             notes: g.details.notes.clone(),
-            install_path: g.game.install.install_path.clone().filter(|p| !p.is_empty()),
+            install_path: effective_install_path(&g.game, g.meta.as_deref()).map(str::to_owned),
             cover_path: wants("coverPath").then(|| local_cover(g)).flatten().map(|p| p.to_string_lossy().into_owned()),
             metadata,
         }
@@ -174,6 +176,28 @@ fn store_of(g: &CollectionGame) -> String {
 
 fn store_str(g: &CollectionGame) -> &str {
     g.meta.as_ref().map(|m| m.source.as_str()).filter(|s| !s.is_empty()).unwrap_or(&g.runner)
+}
+
+/// The absolute paths `g` lives at: its executables and its install folder.
+fn game_paths(g: &CollectionGame) -> impl Iterator<Item = &Path> {
+    [g.meta.as_ref().and_then(|m| m.remapped_executable.as_deref()), g.game.install.executable.as_deref()]
+        .into_iter()
+        .chain([effective_install_path(&g.game, g.meta.as_deref())])
+        .flatten()
+        .map(Path::new)
+        .filter(|p| p.is_absolute())
+}
+
+/// `path` as [`AppLibraryHost::find_games_by_path`] compares it: links
+/// resolved as far as it exists, and lowercased on Windows, whose paths
+/// ignore case.
+fn path_key(path: &Path) -> PathBuf {
+    let real = canonicalize_prefix(path);
+    if cfg!(windows) {
+        PathBuf::from(real.to_string_lossy().to_lowercase())
+    } else {
+        real
+    }
 }
 
 /// The game's cover when it is a file on this computer.
@@ -384,6 +408,12 @@ impl LibraryHost for AppLibraryHost {
 
     fn cover_path(&self, key: &str) -> Result<Option<PathBuf>, String> {
         Ok(local_cover(self.game(key)?.as_ref()))
+    }
+
+    fn find_games_by_path(&self, path: &Path) -> Result<Vec<String>, String> {
+        let lib = self.library()?;
+        let root = path_key(path);
+        Ok(lib.games.iter().filter(|g| game_paths(g).any(|p| path_key(p).starts_with(&root))).map(|g| g.key.clone()).collect())
     }
 
     fn launch_command(&self, key: &str) -> Result<(), String> {

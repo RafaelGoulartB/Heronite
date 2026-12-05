@@ -136,6 +136,17 @@ fn platform_name(platform: &str) -> &str {
     }
 }
 
+/// Where a game lives on disk, as the Focus panel shows it: the first
+/// non-empty of `meta.remappedExecutable`, `meta.windowsInstallDirectory`,
+/// `install.install_path` and `folder_name`. Overlay games (manual imports,
+/// sideloads) often have only the first two.
+pub fn effective_install_path<'a>(game: &'a GameInfo, meta: Option<&'a LocalGameMeta>) -> Option<&'a str> {
+    non_empty(meta.and_then(|m| m.remapped_executable.as_deref()))
+        .or_else(|| non_empty(meta.and_then(|m| m.windows_install_directory.as_deref())))
+        .or_else(|| non_empty(game.install.install_path.as_deref()))
+        .or_else(|| non_empty(game.folder_name.as_deref()))
+}
+
 fn non_empty(value: Option<&str>) -> Option<&str> {
     value.filter(|s| !s.is_empty())
 }
@@ -224,11 +235,7 @@ impl Details {
         let notes = non_empty(metadata.and_then(|m| m.notes.as_deref()))
             .or_else(|| non_empty(meta.and_then(|m| m.notes.as_deref())))
             .map(str::to_owned);
-        let install_path = non_empty(meta.and_then(|m| m.remapped_executable.as_deref()))
-            .or_else(|| non_empty(meta.and_then(|m| m.windows_install_directory.as_deref())))
-            .or_else(|| non_empty(game.install.install_path.as_deref()))
-            .or_else(|| non_empty(game.folder_name.as_deref()))
-            .map(str::to_owned);
+        let install_path = effective_install_path(game, meta).map(str::to_owned);
         let install_size = non_empty(game.install.install_size.as_deref()).filter(|s| *s != "0").map(str::to_owned);
 
         Details {
@@ -385,6 +392,23 @@ mod tests {
             "extra": extra
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn install_path_takes_the_first_non_empty_source() {
+        let mut g = game(json!({}));
+        assert_eq!(effective_install_path(&g, None), None);
+        g.folder_name = Some("Folder".into());
+        assert_eq!(effective_install_path(&g, None), Some("Folder"));
+        g.install.install_path = Some("/games/x".into());
+        assert_eq!(effective_install_path(&g, None), Some("/games/x"));
+        let mut meta = LocalGameMeta { windows_install_directory: Some(String::new()), ..Default::default() };
+        assert_eq!(effective_install_path(&g, Some(&meta)), Some("/games/x"), "empty values are skipped");
+        meta.windows_install_directory = Some("C:/Games/X".into());
+        assert_eq!(effective_install_path(&g, Some(&meta)), Some("C:/Games/X"));
+        meta.remapped_executable = Some("/mnt/x/x.exe".into());
+        assert_eq!(effective_install_path(&g, Some(&meta)), Some("/mnt/x/x.exe"));
+        assert_eq!(Details::compute(&g, Some(&meta), None, None, None).install_path.as_deref(), Some("/mnt/x/x.exe"));
     }
 
     #[test]
