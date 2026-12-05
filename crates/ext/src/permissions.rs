@@ -1066,16 +1066,20 @@ pub struct GrantedPick {
 /// filesystem root or the user's home folder: one file there must not open
 /// everything else.
 pub fn parent_grant_target(file: &Path) -> Result<(PathBuf, String), ExtError> {
-    let canon = std::fs::canonicalize(file).map_err(|e| ExtError::Io(format!("the chosen file cannot be used: {e}")))?;
-    if !canon.is_file() {
+    let meta = std::fs::symlink_metadata(file).map_err(|e| ExtError::Io(format!("the chosen file cannot be used: {e}")))?;
+    if meta.file_type().is_symlink() {
+        return Err(ExtError::Permission("symbolic links cannot be used to grant their parent folder".into()));
+    }
+    if !meta.is_file() {
         return Err(ExtError::Permission("this pick grants the folder of a file: choose a file".into()));
     }
-    let folder = canon.parent().ok_or_else(|| ExtError::Permission("the chosen file has no folder".into()))?;
+    let raw_parent = file.parent().ok_or_else(|| ExtError::Permission("the chosen file has no folder".into()))?;
+    let folder = std::fs::canonicalize(raw_parent).map_err(|e| ExtError::Io(format!("the chosen file's folder cannot be used: {e}")))?;
     let home = dirs::home_dir().and_then(|h| std::fs::canonicalize(h).ok());
-    check_parent_folder(folder, home.as_deref())?;
-    let name = canon.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+    check_parent_folder(&folder, home.as_deref())?;
+    let name = file.file_name().and_then(|n| n.to_str()).unwrap_or_default();
     match crate::fs_broker::parse_relative_components(name) {
-        Ok(parts) if parts.len() == 1 => Ok((folder.to_path_buf(), name.to_owned())),
+        Ok(parts) if parts.len() == 1 => Ok((folder, name.to_owned())),
         _ => Err(ExtError::Permission(format!("\"{}\" cannot be used as a file name here", crate::manifest::shown(name)))),
     }
 }

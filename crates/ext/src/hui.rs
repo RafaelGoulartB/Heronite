@@ -592,7 +592,7 @@ impl HuiEffect {
     /// Whether the host may carry it out only for a turn the user caused
     /// (a click), never for a timer's, a job's or a request's.
     pub fn needs_gesture(&self) -> bool {
-        matches!(self, Self::MoveDir { .. })
+        matches!(self, Self::MoveDir { .. } | Self::OpenSurface { .. })
     }
 }
 
