@@ -1,0 +1,18 @@
+{
+  "Add the Microsoft Store and PC Game Pass games installed on this PC": "Добавить игры из Microsoft Store и PC Game Pass, установленные на этом ПК",
+  "Could not open the Xbox app: {error}": "Не удалось открыть приложение Xbox: {error}",
+  "Get the Xbox app": "Скачать приложение Xbox",
+  "Install PC Game Pass and Microsoft Store games": "Установка игр из PC Game Pass и Microsoft Store",
+  "Microsoft Store and PC Game Pass games": "Игры Microsoft Store и PC Game Pass",
+  "Microsoft Store games run on Windows only": "Игры Microsoft Store работают только в Windows",
+  "No games yet. Install them in the Xbox app or the Microsoft Store: they come into your Collection by themselves.": "Игр пока нет. Установите их в приложении Xbox или Microsoft Store — они появятся в коллекции автоматически.",
+  "Open the Xbox app": "Открыть приложение Xbox",
+  "Read games now": "Сканировать игры сейчас",
+  "Read the Xbox games": "Прочитать игры Xbox",
+  "The Collection already has every game installed from the Xbox app.": "Все игры, установленные через приложение Xbox, уже добавлены в коллекцию.",
+  "The Xbox app was not found on this PC. Get it from the Microsoft Store to install PC Game Pass games; the games you installed from the Microsoft Store show up here anyway.": "Приложение Xbox не найдено на этом ПК. Установите его из Microsoft Store для загрузки игр по подписке PC Game Pass (уже установленные игры отобразятся автоматически).",
+  "Xbox app found": "Приложение Xbox найдено",
+  "Xbox app not found": "Приложение Xbox не найдено",
+  "{n} game installed": "Установлена {n} игра",
+  "{n} games installed": "Установлено {n} игр"
+}

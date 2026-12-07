@@ -1,0 +1,13 @@
+{
+  "An optional Windows feature. Not used yet.": "Дополнительный компонент Windows (пока не используется).",
+  "Could not put {file} into the game folder: {error}": "Не удалось поместить {file} в папку игры: {error}",
+  "Could not set Heronite for the {scheme} links: {error}": "Не удалось назначить Heronite для ссылок {scheme}: {error}",
+  "Hard links and copies": "Жёсткие ссылки и копирование",
+  "Mods apply only when the game is started from Heronite. Their files are put into the game's folder while it runs and taken out when it ends; what the game writes there goes to the mods' overwrite folder.": "Моды применяются только при запуске из Heronite: файлы помещаются в папку игры на время работы и убираются после выхода, а созданные игрой файлы переносятся в папку Overwrite.",
+  "Need Developer Mode or an administrator. Not used.": "Требуется режим разработчика или права администратора (не используется).",
+  "Projected File System": "Projected File System",
+  "Symbolic links": "Символические ссылки",
+  "The game folder {path} is not there (an unplugged drive?)": "Папка игры {path} недоступна (возможно, отключён диск?)",
+  "The mods of an earlier run could not be taken out of the game folder: {error}": "Не удалось убрать моды от предыдущего запуска из папки игры: {error}",
+  "While the game runs, the mods' files are in its folder: linked when they are on the same drive as the mods, copied otherwise. The game's own files a mod replaces are set aside and put back when it ends, or at the next start after a crash.": "Во время игры файлы модов находятся в её каталоге (связываются, если диск общий, или копируются). Оригинальные файлы игры временно сохраняются и возвращаются после выхода или при следующем запуске после сбоя."
+}

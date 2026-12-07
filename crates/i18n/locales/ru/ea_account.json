@@ -1,0 +1,23 @@
+{
+  "Connect EA account": "Подключить аккаунт EA",
+  "Connected to your EA account": "Аккаунт EA подключён",
+  "Could not keep the EA sign-in: {error}": "Не удалось сохранить сеанс EA: {error}",
+  "Could not read your EA library: {error}. Your installed EA games are not affected.": "Не удалось загрузить библиотеку EA: {error}. Установленные игры EA не затронуты.",
+  "Could not sign in to EA: {error}": "Не удалось войти в EA: {error}",
+  "Disconnected. The games your EA account brought stay in your Collection.": "Отключено. Игры, добавленные из аккаунта EA, останутся в коллекции.",
+  "EA account connected: {name}": "Аккаунт EA подключён: {name}",
+  "EA account not connected": "Аккаунт EA не подключён",
+  "EA changed how its service answers, so your EA library cannot be read for now; a Heronite update may be needed. Your installed EA games are not affected.": "EA изменила работу своего сервиса, поэтому чтение библиотеки временно недоступно (может потребоваться обновление Heronite). Установленные игры EA не затронуты.",
+  "EA did not finish the sign-in. Try again.": "Вход в EA не был завершён. Попробуйте снова.",
+  "EA ended the connection. Connect your EA account again to see the games you own that are not installed.": "Сеанс EA завершён. Подключите аккаунт повторно, чтобы видеть неустановленные игры из вашей библиотеки.",
+  "Heronite signs in on EA's own page and only reads the list of your games: it never sees your password, and never buys, installs or changes anything in your account. If EA changes its service, your installed games keep showing as they do now.": "Авторизация проходит на официальной странице EA, и Heronite только считывает список игр (пароль не сохраняется, покупки и изменения в аккаунте не производятся). Даже при сбоях сервиса установленные игры останутся в библиотеке.",
+  "Optional, apart from the EA app's own sign-in above. Connect your EA account to also see the games you own that are not installed; they install through the EA app.": "Необязательно (отдельно от входа в само приложение EA). Подключите аккаунт, чтобы видеть в коллекции неустановленные игры — их установка пойдёт через EA app.",
+  "Read {n} game from your EA account.": "Из аккаунта EA загружена {n} игра.",
+  "Read {n} games from your EA account.": "Из аккаунта EA загружено {n} игр.",
+  "The login window (heronite-epic-login) was not found next to the app.": "Окно авторизации (heronite-epic-login) не найдено рядом с исполняемым файлом.",
+  "The login window stopped unexpectedly. Try again.": "Окно авторизации неожиданно закрылось. Попробуйте снова.",
+  "Wait for your EA account to finish, then try again.": "Дождитесь завершения операции с аккаунтом EA и повторите попытку.",
+  "Your EA library": "Ваша библиотека EA",
+  "{n} game on the account": "{n} игра на аккаунте",
+  "{n} games on the account": "{n} игр на аккаунте"
+}

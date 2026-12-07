@@ -1,0 +1,11 @@
+{
+  "AntiMicroX profiles": "Профили AntiMicroX",
+  "Player {number}": "Игрок {number}",
+  "Add player": "Добавить игрока",
+  "Add a player…": "Добавить игрока…",
+  "Remove a player…": "Удалить игрока…",
+  "Remove a player": "Удалить игрока",
+  "Choose the AntiMicroX profile of {player}": "Выберите профиль AntiMicroX для {player}",
+  "AntiMicroX profile of {player}": "Профиль AntiMicroX для {player}",
+  "A profile (.amgp) for each controller, loaded while the game runs: player 1's on the first controller, player 2's on the second. Needs AntiMicroX installed.": "Профиль (.amgp) для каждого контроллера, применяемый на время игры: 1-й игрок — первый геймпад, 2-й игрок — второй. Требуется установленный AntiMicroX."
+}

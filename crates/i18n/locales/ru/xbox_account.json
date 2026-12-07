@@ -1,0 +1,14 @@
+{
+  "Could not open the Microsoft Store: {error}": "Не удалось открыть Microsoft Store: {error}",
+  "Open the sign-in page first": "Сначала откройте страницу входа",
+  "Opens Microsoft's sign-in page. Heronite never sees your password.": "Открывает страницу авторизации Microsoft. Heronite не получает ваш пароль.",
+  "Or sign in with your browser": "Или войдите через браузер",
+  "Paste the address of the page you land on": "Вставьте адрес открывшейся страницы",
+  "Read account now": "Обновить данные аккаунта",
+  "Read {n} title from the account.": "Загружена {n} игра из аккаунта.",
+  "Read {n} titles from the account.": "Загружено {n} игр из аккаунта.",
+  "Sign in, then copy the address of the blank page you land on (it contains code=...).": "Войдите в аккаунт, затем скопируйте адрес пустой страницы, на которую вас перенаправит (он содержит code=...).",
+  "Signed in to Xbox": "Вход в Xbox выполнен",
+  "Signed out. To also take away Heronite's access to your account, go to account.live.com/consent/Manage.": "Подписано. Чтобы также удалить доступ Heronite к вашей учетной записи, перейдите на account.live.com/consent/Manage.",
+  "Xbox signed you out. Sign in again to keep the play time up to date.": "Сеанс Xbox завершён. Войдите снова, чтобы продолжить учёт игрового времени."
+}

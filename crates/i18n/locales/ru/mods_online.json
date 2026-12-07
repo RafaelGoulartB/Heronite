@@ -1,0 +1,21 @@
+{
+  "Could not reach {host}: {error}": "Не удалось подключиться к {host}: {error}",
+  "Free Nexus Mods accounts download with the \"Mod manager download\" button on the mod's page": "С бесплатным аккаунтом Nexus Mods загрузка выполняется через кнопку «Mod manager download» на странице мода",
+  "Nexus Mods asks to wait: the hourly limit of requests was reached": "Nexus Mods просит подождать: достигнут часовой лимит запросов",
+  "Nexus Mods collections are not supported yet: install their mods one by one": "Коллекции Nexus Mods пока не поддерживаются — устанавливайте моды по одному",
+  "Nexus Mods could not search: {error}": "Ошибка поиска на Nexus Mods: {error}",
+  "Nexus Mods gave no download link": "Nexus Mods не предоставил ссылку на скачивание",
+  "Nexus Mods refused the API key. Paste it again in Settings → Mods.": "Nexus Mods отклонил ключ API. Вставьте его повторно в «Настройки → Моды».",
+  "Not found on {host}": "Не найдено на {host}",
+  "The download link from Nexus Mods expired or is not valid: use the \"Mod manager download\" button on the mod's page again": "Ссылка для скачивания с Nexus Mods устарела или некорректна — нажмите «Mod manager download» на странице мода ещё раз",
+  "The download stopped before the end": "Загрузка оборвалась до завершения",
+  "The download stopped: {error}": "Загрузка прервана: {error}",
+  "The download was cancelled": "Загрузка отменена",
+  "This is not a Nexus Mods download link": "Это не ссылка для скачивания с Nexus Mods",
+  "This is not a Thunderstore install link": "Это не ссылка для установки с Thunderstore",
+  "Thunderstore has no version of {name}": "На Thunderstore нет доступных версий {name}",
+  "{host} answered with HTTP {status}": "Сервер {host} вернул ошибку HTTP {status}",
+  "{host} asks to wait: too many requests": "Сервер {host} просит подождать: слишком много запросов",
+  "{host} refused the request (HTTP {status})": "Сервер {host} отклонил запрос (HTTP {status})",
+  "{host} sent an answer Heronite does not understand: {error}": "Сервер {host} вернул некорректный ответ: {error}"
+}

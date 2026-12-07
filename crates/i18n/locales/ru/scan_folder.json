@@ -1,0 +1,21 @@
+{
+  "A game with this name is in your Collection": "Игра с таким названием уже есть в коллекции",
+  "Add from folder": "Добавить из папки",
+  "Add games from a folder": "Добавить игры из папки",
+  "Add games from a folder…": "Добавить игры из папки…",
+  "Choose the folder your games are in. Heronite looks for the programs that start them, and you choose the games to add.": "Выберите папку с играми. Heronite найдёт исполняемые файлы, и вы сможете выбрать нужные игры для добавления.",
+  "Could not add the games: {error}": "Не удалось добавить игры: {error}",
+  "Find many games at once": "Массовый поиск игр",
+  "Find the games in a folder and add them at once": "Найти игры в папке и добавить их списком",
+  "Games are found by the programs that start them (.exe). Try the folder of one game, or the one that holds them.": "Поиск выполняется по исполняемым файлам (.exe). Укажите папку одной игры или общий каталог с играми.",
+  "Games are found by the programs that start them: Windows programs (.exe), AppImages, start scripts and Linux programs. Try the folder of one game, or the one that holds them.": "Поиск выполняется по исполняемым файлам: программам Windows (.exe), AppImage, скриптам запуска и нативным программам Linux.",
+  "Games folder": "Папка с играми",
+  "Give each Windows game its own Wine prefix": "Создавать отдельный префикс Wine для каждой игры Windows",
+  "Looking for games…": "Поиск игр…",
+  "No games were found in this folder.": "В этой папке игр не найдено.",
+  "Scan again": "Сканировать снова",
+  "The folder your games are in": "Папка, в которой находятся ваши игры",
+  "This folder does not exist.": "Эта папка не существует.",
+  "This folder is very big: only part of it was searched.": "Папка слишком большая: просканирована только её часть.",
+  "{n} already in Collection": "Уже в коллекции: {n}"
+}

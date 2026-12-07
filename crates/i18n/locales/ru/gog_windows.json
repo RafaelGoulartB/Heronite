@@ -1,0 +1,18 @@
+{
+  "Add the games of GOG Galaxy": "Добавить игры из GOG Galaxy",
+  "Added {n} game from GOG Galaxy": "Добавлена {n} игра из GOG Galaxy",
+  "Added {n} games from GOG Galaxy": "Добавлено {n} игр из GOG Galaxy",
+  "Could not add the games of GOG Galaxy: {error}": "Не удалось добавить игры из GOG Galaxy: {error}",
+  "Could not move the game: {error}": "Не удалось переместить игру: {error}",
+  "Could not run {program}: {error}": "Не удалось запустить {program}: {error}",
+  "GOG Galaxy has no other games of your library": "В GOG Galaxy больше нет игр из вашей библиотеки",
+  "GOG Galaxy installed this game: move it in GOG Galaxy": "Игра установлена через GOG Galaxy: переместите её там",
+  "GOG Galaxy installed this game: repair it in GOG Galaxy": "Игра установлена через GOG Galaxy: восстановите её там",
+  "GOG Galaxy installed this game: update it in GOG Galaxy": "Игра установлена через GOG Galaxy: обновите её там",
+  "Games of GOG Galaxy": "Игры из GOG Galaxy",
+  "Installing the game's requirements...": "Установка необходимых компонентов игры…",
+  "Its files stay where GOG Galaxy put them: uninstall it in GOG Galaxy to delete them.": "Файлы останутся там, куда их установил GOG Galaxy — удаляйте игру через него.",
+  "Show the games GOG Galaxy installed on this PC as installed, without downloading them again. GOG Galaxy keeps updating them.": "Отображать игры, установленные через GOG Galaxy на этом ПК, без повторной загрузки (обновлять их продолжит GOG Galaxy).",
+  "{program} needs administrator rights: answer the Windows prompt": "Программе {program} требуются права администратора: подтвердите запрос Windows",
+  "{program} was not installed: the administrator prompt was declined. It is asked again at the next launch.": "{program} не установлен: запрос прав администратора был отклонён (повторный запрос появится при следующем запуске)."
+}

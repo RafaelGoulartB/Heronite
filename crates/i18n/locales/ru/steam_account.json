@@ -1,0 +1,7 @@
+{
+  "Another program on this PC uses port {port}, which Steam needs to let Heronite read your library. Close the program that uses it (a torrent client or a development server, for example) or change its port, then restart Steam.": "Другая программа на этом ПК занимает порт {port}, необходимый Steam для передачи библиотеки в Heronite. Закройте эту программу (например, торрент-клиент или локальный сервер) либо смените её порт, затем перезапустите Steam.",
+  "Another program on this PC uses the port Steam needs to let Heronite in. The Steam page says which.": "Другая программа занимает порт, необходимый Steam для связи с Heronite (подробности на странице Steam).",
+  "Another program on this PC, {program}, uses port {port}, which Steam needs to let Heronite read your library. Close {program} or change its port, then restart Steam.": "Программа {program} занимает порт {port}, необходимый Steam для чтения библиотеки. Закройте {program} или смените её порт, затем перезапустите Steam.",
+  "From your Steam account": "Из вашего аккаунта Steam",
+  "Port in use": "Порт занят"
+}

@@ -1,0 +1,11 @@
+{
+  "Allowed": "Разрешено",
+  "Allowing…": "Предоставление доступа…",
+  "Game not in the library": "Игра отсутствует в библиотеке",
+  "Must be a multiple of {step}.": "Значение должно быть кратно {step}.",
+  "Not allowed": "Запрещено",
+  "Pick a file, not a folder.": "Выберите файл, а не папку.",
+  "Pick a folder, not a file.": "Выберите папку, а не файл.",
+  "This option is no longer available.": "Этот параметр больше недоступен.",
+  "This page is not available.": "Эта страница недоступна."
+}

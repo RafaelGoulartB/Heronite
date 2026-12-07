@@ -1,0 +1,22 @@
+{
+  "Cannot use {path}: it is not a folder": "Невозможно использовать {path}: это не папка",
+  "Could not download fuse-overlayfs: {error}": "Не удалось загрузить fuse-overlayfs: {error}",
+  "Heronite needs FUSE (fusermount3) to apply mods. Install the fuse3 package.": "Для применения модов Heronite требуется FUSE (fusermount3). Установите пакет fuse3.",
+  "Heronite needs FUSE to apply mods, but /dev/fuse is missing. Load the fuse kernel module.": "Для применения модов требуется FUSE, но устройство /dev/fuse отсутствует. Загрузите модуль ядра fuse.",
+  "Mods cannot be applied over {path}": "Невозможно применить моды поверх {path}",
+  "Mods could not be applied: {error}": "Не удалось применить моды: {error}",
+  "Not a valid game key: {key}": "Некорректный ключ игры: {key}",
+  "The archive has no files to install": "Архив не содержит файлов для установки",
+  "The fuse-overlayfs download is corrupt (its checksum does not match)": "Загруженный файл fuse-overlayfs повреждён (неверная контрольная сумма)",
+  "The game is running with mods; close it first": "Игра запущена с модами — сначала закройте её",
+  "The mods folder and the game folder cannot be inside each other": "Папка модов и папка игры не могут быть вложены друг в друга",
+  "The overwrite folder is empty": "Папка перезаписи (Overwrite) пуста",
+  "The path {path} is not allowed": "Путь {path} недопустим",
+  "fuse-overlayfs did not mount {path}: {error}": "fuse-overlayfs не удалось смонтировать {path}: {error}",
+  "fuse-overlayfs failed: {error}": "Ошибка fuse-overlayfs: {error}",
+  "fuse-overlayfs is needed to apply mods and could not be found. Install the fuse-overlayfs package.": "Для работы модов требуется fuse-overlayfs. Установите пакет fuse-overlayfs.",
+  "fuse-overlayfs is not available for {arch}; install it with your package manager": "fuse-overlayfs недоступен для архитектуры {arch}; установите его через менеджер пакетов",
+  "{n} enabled mod is missing its files: {names}. Reinstall or remove it in Mods.": "У {n} включённого мода отсутствуют файлы: {names}. Переустановите или удалите его в разделе «Моды».",
+  "{n} enabled mods are missing their files: {names}. Reinstall or remove them in Mods.": "У {n} включённых модов отсутствуют файлы: {names}. Переустановите или удалите их в разделе «Моды».",
+  "{path} is still mounted from an earlier run and could not be unmounted": "Путь {path} остался смонтированным с прошлого запуска и не может быть размонтирован"
+}

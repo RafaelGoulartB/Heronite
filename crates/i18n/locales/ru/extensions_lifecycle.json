@@ -1,0 +1,12 @@
+{
+  "Allow": "Разрешить",
+  "It would like to:": "Запрашивает доступ:",
+  "Its list revoked this version: {reason}": "Эта версия отозвана в списке: {reason}",
+  "Left out of {list}": "Исключено из {list}",
+  "Not now": "Не сейчас",
+  "Revoked": "Отозвано",
+  "You can take this permission back in the extension's settings.": "Отозвать это разрешение можно в настройках расширения.",
+  "withdrawn by its list": "отозвано списком",
+  "{extension} asks for a permission": "Расширение «{extension}» запрашивает разрешение",
+  "{extension} stopped the launch: {reason}": "Расширение «{extension}» остановило запуск: {reason}"
+}

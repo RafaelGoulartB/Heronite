@@ -51,6 +51,7 @@ fn region_of(lang: Lang) -> &'static str {
         // LaunchBox has no Chinese region: art made for everyone is the
         // closest thing to it.
         Lang::ZhCn => "World",
+        Lang::Ru => "Russia",
     }
 }
 

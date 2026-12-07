@@ -1,0 +1,7 @@
+{
+  "Asks Steam for the tags of your games now and then.": "Периодически загружает пользовательские теги игр из Steam.",
+  "Steam tag": "Тег Steam",
+  "Steam tags": "Теги Steam",
+  "Steam tags per game": "Тегов Steam на игру",
+  "The tags Steam players voted for, for games on Steam (other stores' games too, once their metadata found them on Steam). Filter by them in the View menu; rename or remove one in Library fields. From the Steam Web API; Heronite is not affiliated with Valve.": "Пользовательские теги из Steam (также применяются к играм из других магазинов при совпадении). Доступны в фильтрах меню «Вид» и разделе «Поля библиотеки». Heronite не связан с Valve."
+}
