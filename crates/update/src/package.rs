@@ -15,6 +15,9 @@
 //! The Fedora COPR's `heronite` (`packaging/copr`) writes `copr`: COPR builds
 //! it from source, and dnf (rpm-ostree on an atomic desktop) updates it from
 //! there, never from the release's `.rpm`.
+//!
+//! The Nix flake's package writes `nix`: its files live in the read-only Nix
+//! store, so the user's flake or channel update brings new versions.
 
 use heronite_i18n::tr;
 use std::ffi::OsString;
@@ -36,6 +39,9 @@ pub enum Package {
     /// `heronite` from the Fedora COPR `rafaelgoulartb/heronite`: updated by
     /// dnf, or rpm-ostree on an atomic desktop.
     Copr,
+    /// Built by the Nix flake: updated through Nix (`nix flake update`, a
+    /// channel update), as the store is read-only.
+    Nix,
 }
 
 /// Booted from an ostree deployment: Fedora's atomic desktops (Silverblue,
@@ -58,6 +64,7 @@ impl Package {
             "aur" => Some(Package::Aur),
             "scoop" => Some(Package::Scoop),
             "copr" => Some(Package::Copr),
+            "nix" => Some(Package::Nix),
             _ => None,
         }
     }
@@ -77,20 +84,21 @@ impl Package {
             Package::Aur => "AUR",
             Package::Scoop => "Scoop",
             Package::Copr => "COPR",
+            Package::Nix => "Nix",
         }
     }
 
     /// Its own package manager installs updates (the AUR helper, Scoop, dnf
-    /// for the COPR): the app only tells that one is out, and never downloads
-    /// it.
+    /// for the COPR, Nix): the app only tells that one is out, and never
+    /// downloads it.
     pub fn managed(self) -> bool {
-        matches!(self, Package::Aur | Package::Scoop | Package::Copr)
+        matches!(self, Package::Aur | Package::Scoop | Package::Copr | Package::Nix)
     }
 
     /// The command a user types to install a downloaded `file` (an absolute
     /// path: apt and dnf need a `/` to read a file instead of a name). The
-    /// AUR, Scoop and the COPR have no file: their package manager updates
-    /// the app.
+    /// AUR, Scoop, the COPR and Nix have no file: their package manager
+    /// updates the app.
     pub fn install_command(self, file: &str) -> String {
         match self {
             Package::Deb => format!("sudo apt install {file}"),
@@ -100,19 +108,20 @@ impl Package {
             Package::Scoop => "scoop update heronite".into(),
             Package::Copr if ostree_booted() => "rpm-ostree upgrade".into(),
             Package::Copr => "sudo dnf upgrade".into(),
+            Package::Nix => "nix flake update".into(),
         }
     }
 
     /// End of this format's file name in a release (nfpm's default names:
     /// `heronite_0.2.0-1_amd64.deb`, `heronite-0.2.0-1.x86_64.rpm`,
-    /// `heronite-0.2.0-1-x86_64.pkg.tar.zst`). `None` for the AUR, Scoop
-    /// and the COPR: the app never downloads their package.
+    /// `heronite-0.2.0-1-x86_64.pkg.tar.zst`). `None` for the AUR, Scoop,
+    /// the COPR and Nix: the app never downloads their package.
     pub fn file_suffix(self) -> Option<String> {
         match self {
             Package::Deb => Some(format!("_{}.deb", if ARCH == "aarch64" { "arm64" } else { "amd64" })),
             Package::Rpm => Some(format!(".{ARCH}.rpm")),
             Package::Arch => Some(format!("-{ARCH}.pkg.tar.zst")),
-            Package::Aur | Package::Scoop | Package::Copr => None,
+            Package::Aur | Package::Scoop | Package::Copr | Package::Nix => None,
         }
     }
 }
@@ -141,7 +150,7 @@ impl Package {
                 .map(|t| args(t, &["install", "-y"]))
                 .or_else(|| which("zypper").map(|t| args(t, &["--non-interactive", "install", "--allow-unsigned-rpm"]))),
             Package::Arch => which("pacman").map(|t| args(t, &["-U", "--noconfirm"])),
-            Package::Aur | Package::Scoop | Package::Copr => None,
+            Package::Aur | Package::Scoop | Package::Copr | Package::Nix => None,
         }
     }
 
@@ -226,5 +235,15 @@ mod tests {
         assert_eq!(Package::Copr.install_args(std::path::Path::new("/tmp/heronite-1.2.0-1.x86_64.rpm")), None);
         let update = if super::ostree_booted() { "rpm-ostree upgrade" } else { "sudo dnf upgrade" };
         assert_eq!(Package::Copr.install_command(""), update);
+    }
+
+    #[test]
+    fn the_nix_package_is_only_told_of_updates() {
+        assert_eq!(Package::parse("nix\n"), Some(Package::Nix));
+        assert_eq!(Package::Nix.label(), "Nix");
+        assert!(Package::Nix.managed());
+        assert_eq!(Package::Nix.file_suffix(), None, "Nix builds it: no release file");
+        assert_eq!(Package::Nix.install_args(std::path::Path::new("/tmp/heronite.tar.gz")), None);
+        assert_eq!(Package::Nix.install_command(""), "nix flake update");
     }
 }

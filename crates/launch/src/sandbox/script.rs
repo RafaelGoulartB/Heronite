@@ -106,7 +106,10 @@ fn program(bwrap: &Bwrap, sandbox: &Sandbox, m: &Mounts) -> String {
     }
     a.extend(["--tmpfs".into(), "/tmp".into(), "--ro-bind-try".into(), "/tmp/.X11-unix".into(), "/tmp/.X11-unix".into()]);
     a.extend(["--tmpfs".into(), "/run".into()]);
-    for d in ["/run/udev", "/run/opengl-driver"] {
+    // NixOS keeps its graphics drivers (32-bit ones for Wine and DXVK
+    // too) and the system's programs (`sleep` and `env` of the commands
+    // here) under `/run`.
+    for d in ["/run/udev", "/run/opengl-driver", "/run/opengl-driver-32", "/run/current-system/sw"] {
         a.extend(["--ro-bind-try".into(), d.into(), d.into()]);
     }
     if sandbox.network {
@@ -186,6 +189,7 @@ mod tests {
         assert!(s.contains("--bind '/home/u/Games/My Game/pfx' '/home/u/Games/My Game/pfx'"));
         assert!(s.contains("--unsetenv DBUS_SESSION_BUS_ADDRESS"));
         assert!(s.contains("--dev /dev --dev-bind-try /dev/dri /dev/dri $v"));
+        assert!(s.contains("--tmpfs /run --ro-bind-try /run/udev /run/udev --ro-bind-try /run/opengl-driver /run/opengl-driver --ro-bind-try /run/opengl-driver-32 /run/opengl-driver-32 --ro-bind-try /run/current-system/sw /run/current-system/sw"));
         assert!(s.ends_with(r#"sh "$@""#));
         // Nothing of the network part.
         assert!(!s.contains("resolv.conf"));

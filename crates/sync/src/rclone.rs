@@ -9,6 +9,7 @@
 //! `PATH`) or downloaded from rclone's site into `<data>/tools/bin`, checked
 //! against the release's SHA-256 list.
 
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -97,15 +98,25 @@ pub fn data_bin(paths: &DataPaths) -> PathBuf {
 
 /// The binary to run, if there is one.
 pub fn find(paths: &DataPaths) -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os(ENV_BIN).filter(|p| !p.is_empty()) {
+    let nixos = cfg!(target_os = "linux") && Path::new("/etc/NIXOS").exists();
+    find_in(std::env::var_os(ENV_BIN), &data_bin(paths), std::env::var_os("PATH").as_deref(), nixos)
+}
+
+/// `env` (`HERONITE_RCLONE_BIN`), else the data folder's copy, else the one
+/// on `path`. On NixOS (`nixos`) the one on `path` comes before the data
+/// folder's: one from nixpkgs is built for the system and updated with it.
+fn find_in(env: Option<OsString>, own: &Path, path: Option<&OsStr>, nixos: bool) -> Option<PathBuf> {
+    if let Some(p) = env.filter(|p| !p.is_empty()) {
         return Some(PathBuf::from(p));
     }
-    let own = data_bin(paths);
-    if own.is_file() {
-        return Some(own);
-    }
     let name = format!("rclone{}", std::env::consts::EXE_SUFFIX);
-    std::env::split_paths(&std::env::var_os("PATH")?).map(|dir| dir.join(&name)).find(|p| p.is_file())
+    let on_path = || path.and_then(|p| std::env::split_paths(p).map(|dir| dir.join(&name)).find(|p| p.is_file()));
+    let own_file = || own.is_file().then(|| own.to_path_buf());
+    if nixos {
+        on_path().or_else(own_file)
+    } else {
+        own_file().or_else(on_path)
+    }
 }
 
 /// The release file for this system and CPU.
@@ -470,6 +481,26 @@ impl std::fmt::Display for RcloneError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nixos_prefers_the_rclone_on_path_to_the_downloaded_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let name = format!("rclone{}", std::env::consts::EXE_SUFFIX);
+        let (own, bin) = (dir.path().join("tools/bin"), dir.path().join("profile/bin"));
+        for d in [&own, &bin] {
+            std::fs::create_dir_all(d).unwrap();
+            std::fs::write(d.join(&name), "").unwrap();
+        }
+        let own = own.join(&name);
+        let path = std::env::join_paths([&bin]).unwrap();
+        assert_eq!(find_in(None, &own, Some(&path), false), Some(own.clone()));
+        assert_eq!(find_in(None, &own, Some(&path), true), Some(bin.join(&name)));
+        assert_eq!(find_in(Some("/opt/rclone".into()), &own, Some(&path), true), Some("/opt/rclone".into()), "the switch wins");
+        // Nothing on `PATH`: the downloaded one, on NixOS too.
+        assert_eq!(find_in(Some("".into()), &own, None, true), Some(own.clone()));
+        std::fs::remove_file(&own).unwrap();
+        assert_eq!(find_in(None, &own, Some(&path), false), Some(bin.join(&name)));
+    }
 
     #[test]
     fn remote_paths_join_like_rclone_expects() {

@@ -130,7 +130,41 @@ pub(crate) fn own_exe() -> PathBuf {
     }
     // A replaced binary shows up as ".../heronite-rs (deleted)".
     let s = exe.to_string_lossy();
-    PathBuf::from(s.strip_suffix(" (deleted)").unwrap_or(&s).to_string())
+    let exe = PathBuf::from(s.strip_suffix(" (deleted)").unwrap_or(&s).to_string());
+    nix_exe(&exe, std::env::var_os("PATH").as_deref()).unwrap_or(exe)
+}
+
+/// What starts a Nix-built copy for good. `exe` is in the Nix store
+/// (`/nix/store/<hash>-heronite/bin/.heronite-rs-wrapped`), which the next
+/// rebuild and garbage collection remove: the `heronite-rs` on `path` is a
+/// profile's link (`/run/current-system/sw/bin`,
+/// `/etc/profiles/per-user/<user>/bin`) that follows every rebuild. Without
+/// one (`nix run`), the wrapper beside `exe`, which sets the environment the
+/// binary needs.
+/// `None` for a copy Nix did not build.
+fn nix_exe(exe: &Path, path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
+    if heronite_update::Package::detect(exe) != Some(heronite_update::Package::Nix) {
+        return None;
+    }
+    // Links are kept as they are. A store folder on `PATH` (`nix shell`)
+    // is as short-lived as `exe`, and non-Nix copies (e.g. `~/.cargo/bin`)
+    // must not hijack shortcuts or autostart.
+    let on_path = path
+        .into_iter()
+        .flat_map(std::env::split_paths)
+        .filter(|dir| dir.is_absolute() && !dir.starts_with("/nix/store"))
+        .map(|dir| dir.join("heronite-rs"))
+        .find(|p| {
+            std::fs::metadata(p).is_ok_and(|m| heronite_platform::fs::is_executable(p, &m))
+                && std::fs::canonicalize(p)
+                    .ok()
+                    .is_some_and(|r| heronite_update::Package::detect(&r) == Some(heronite_update::Package::Nix))
+        });
+    if on_path.is_some() {
+        return on_path;
+    }
+    let wrapper = exe.with_file_name("heronite-rs");
+    (exe.file_name()? == ".heronite-rs-wrapped" && wrapper.is_file()).then_some(wrapper)
 }
 
 fn find_game(data_paths: &DataPaths, runner: &str, app_name: &str) -> Result<(Library, std::sync::Arc<CollectionGame>), String> {
@@ -556,6 +590,61 @@ pub fn spawn_on_game_added<T: 'static>(
 mod tests {
     use super::*;
     use std::fs;
+
+    /// A Nix-built copy in a fake store: `<store>/bin/.heronite-rs-wrapped`
+    /// and its wrapper, and the `nix` marker.
+    #[cfg(unix)]
+    fn nix_copy(root: &Path) -> PathBuf {
+        let bin = root.join("store/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        for name in [".heronite-rs-wrapped", "heronite-rs"] {
+            std::fs::write(bin.join(name), "").unwrap();
+            heronite_platform::fs::make_executable(&bin.join(name)).unwrap();
+        }
+        let marker = root.join("store").join(heronite_update::Package::MARKER);
+        std::fs::create_dir_all(marker.parent().unwrap()).unwrap();
+        std::fs::write(marker, "nix\n").unwrap();
+        bin.join(".heronite-rs-wrapped")
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_nix_copy_is_started_through_its_profile_link_else_its_wrapper() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = nix_copy(dir.path());
+        let dev = dir.path().join("cargo/bin");
+        std::fs::create_dir_all(&dev).unwrap();
+        std::fs::write(dev.join("heronite-rs"), "").unwrap();
+        heronite_platform::fs::make_executable(&dev.join("heronite-rs")).unwrap();
+        let profile = dir.path().join("profile/bin");
+        std::fs::create_dir_all(&profile).unwrap();
+        std::os::unix::fs::symlink(exe.with_file_name("heronite-rs"), profile.join("heronite-rs")).unwrap();
+        // A non-Nix binary earlier on `PATH` is skipped; the Nix profile link wins.
+        let path = std::env::join_paths([&dev, &profile]).unwrap();
+        assert_eq!(nix_exe(&exe, Some(&path)), Some(profile.join("heronite-rs")), "the link, not where it points");
+
+        // `nix run`: only a non-Nix copy or nothing on `PATH` falls back to the wrapper.
+        let dev_only = std::env::join_paths([&dev]).unwrap();
+        assert_eq!(nix_exe(&exe, Some(&dev_only)), Some(exe.with_file_name("heronite-rs")));
+        let empty = std::env::join_paths([dir.path().join("empty")]).unwrap();
+        assert_eq!(nix_exe(&exe, Some(&empty)), Some(exe.with_file_name("heronite-rs")));
+        assert_eq!(nix_exe(&exe, None), Some(exe.with_file_name("heronite-rs")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_copy_nix_did_not_build_is_started_as_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("usr/bin/heronite-rs");
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        std::fs::write(&exe, "").unwrap();
+        let path = std::env::join_paths([exe.parent().unwrap()]).unwrap();
+        assert_eq!(nix_exe(&exe, Some(&path)), None);
+        let marker = dir.path().join("usr").join(heronite_update::Package::MARKER);
+        std::fs::create_dir_all(marker.parent().unwrap()).unwrap();
+        std::fs::write(marker, "arch\n").unwrap();
+        assert_eq!(nix_exe(&exe, Some(&path)), None);
+    }
 
     #[test]
     fn summary_joins_messages() {
