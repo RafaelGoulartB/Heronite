@@ -95,6 +95,8 @@ pub fn language_keys(lang: &str) -> Vec<&'static str> {
         keys.push("french");
     } else if lang.starts_with("zh") {
         keys.push("schinese");
+    } else if lang.starts_with("ru") {
+        keys.push("russian");
     }
     keys.push("english");
     keys
@@ -364,9 +366,11 @@ mod tests {
         assert_eq!(language_keys("de"), ["german", "english"]);
         assert_eq!(language_keys("fr"), ["french", "english"]);
         assert_eq!(language_keys("zh-CN"), ["schinese", "english"]);
+        assert_eq!(language_keys("ru"), ["russian", "english"]);
         assert_eq!(language_keys("en"), ["english"]);
         assert_eq!(web_language("es"), "latam");
         assert_eq!(web_language("fr"), "french");
         assert_eq!(web_language("zh-CN"), "schinese");
+        assert_eq!(web_language("ru"), "russian");
     }
 }

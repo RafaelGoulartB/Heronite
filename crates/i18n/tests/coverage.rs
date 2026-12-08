@@ -1,9 +1,11 @@
 //! Scans the workspace sources for `tr!`, `trn!`, `trc!` and `n_!` and checks
-//! them against every `locales/<lang>/*.json` (`pt-BR`, `es`, `de`, `fr`, `zh-CN`):
+//! them against every `locales/<lang>/*.json` (`pt-BR`, `es`, `de`, `fr`, `zh-CN`, `ru`):
 //!
 //! - every key has a translation, and every translation is a key in use;
 //! - a key translated in two files gets the same text;
-//! - a translation only uses placeholders its key has (`{n}` for `trn!`).
+//! - a translation only uses placeholders its key has (`{n}` for `trn!`);
+//! - a translation keeps the `**bold**` and `~~accent~~` marks of its key,
+//!   with no space just inside them.
 //!
 //! `HERONITE_I18N_MISSING=1 cargo test -p heronite-i18n --test coverage -- --nocapture`
 //! prints the missing keys as JSON entries, ready to fill in.
@@ -276,6 +278,9 @@ fn check_language(lang: Lang, uses: &[Use], problems: &mut Vec<String>) {
                 if !extra.is_empty() {
                     problems.push(format!("{} ({code}/{file}): {:?} uses {extra:?}, which {:?} does not have", u.at, v, u.key));
                 }
+                if let Some(problem) = marks_problem(&u.key, v) {
+                    problems.push(format!("{} ({code}/{file}): {v:?} {problem} ({:?})", u.at, u.key));
+                }
             }
         }
     }
@@ -294,6 +299,46 @@ fn check_language(lang: Lang, uses: &[Use], problems: &mut Vec<String>) {
     }
 }
 
+/// The text inside each `**…**` and `~~…~~` run, read the way the stats
+/// page's `marked` reads it.
+fn marked_runs(s: &str) -> Vec<&str> {
+    let bytes = s.as_bytes();
+    let (mut runs, mut open, mut start, mut i): (Vec<&str>, Option<&[u8]>, usize, usize) = (Vec::new(), None, 0, 0);
+    while i + 1 < bytes.len() {
+        let mark = &bytes[i..i + 2];
+        if mark != b"**" && mark != b"~~" {
+            i += 1;
+            continue;
+        }
+        if open == Some(mark) {
+            runs.push(&s[start..i]);
+            open = None;
+        } else {
+            open = Some(mark);
+        }
+        i += 2;
+        start = i;
+    }
+    runs
+}
+
+/// Why a translation breaks the `**`/`~~` marks of its key: a mark lost or
+/// added (the rest of the line turns bold, or the stars show), or a run with
+/// a space just inside it.
+fn marks_problem(key: &str, translation: &str) -> Option<String> {
+    for mark in ["**", "~~"] {
+        let (want, got) = (key.matches(mark).count(), translation.matches(mark).count());
+        if want != got {
+            return Some(format!("has {got} `{mark}` where the key has {want}"));
+        }
+    }
+    let marked = key.contains("**") || key.contains("~~");
+    if marked && marked_runs(translation).iter().any(|run| run.is_empty() || run.trim() != *run) {
+        return Some("has a `**` or `~~` run that is empty or starts or ends with a space".into());
+    }
+    None
+}
+
 fn env_flag(name: &str) -> bool {
     std::env::var(name).is_ok_and(|v| !v.is_empty() && v != "0")
 }
@@ -309,4 +354,15 @@ fn literal_parser_handles_escapes_and_raw_strings() {
     let keys: Vec<_> = uses.iter().map(|u| u.key.as_str()).collect();
     assert_eq!(keys, ["Play", "{n} game", "{n} games", "verb|Run"]);
     assert_eq!(placeholders("{a} {{b}} {c d} {e}"), BTreeSet::from(["a".to_string(), "e".to_string()]));
+}
+
+#[test]
+fn marks_must_match_the_key() {
+    assert_eq!(marked_runs("**{n}** in ~~{m}~~, **{t}**"), ["{n}", "{m}", "{t}"]);
+    assert_eq!(marks_problem("**{n} games** in {m}", "**{n} игр** в {m}"), None);
+    assert_eq!(marks_problem("Plain {n}", "Простой {n}"), None);
+    assert!(marks_problem("**{n} games**", "** {n} игр").is_some(), "a lost mark");
+    assert!(marks_problem("**{game}** · {day}", "** {game} * * {day}").is_some(), "a broken mark");
+    assert!(marks_problem("**{day}**: {n}", "** {day} **: {n}").is_some(), "spaces inside");
+    assert!(marks_problem("~~{share}%~~ of it", "~~ {share}%~~ из").is_some(), "a space inside an accent");
 }

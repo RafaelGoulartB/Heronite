@@ -526,7 +526,7 @@
   "The marked settings go back to the game defaults": "Отмеченные параметры вернутся к значениям по умолчанию",
   "What a launch runs now, and the setting each variable comes from": "Итоговая команда запуска и источники переменных окружения",
   "Check for game updates at startup": "Проверять обновления игр при запуске",
-  "Off, updates are only looked for when you refresh a store's library. Automatic updates still check on their own.": "Если выключено, обновления ищутся только при ручном обновлении библиотеки магазина.",
+  "Off, updates are only looked for when you refresh a store's library. Automatic updates still check on their own.": "Если выключено, обновления ищутся только при ручном обновлении библиотеки магазина. Автоматические обновления по-прежнему проверяются сами.",
   "This tab's changed settings go back to the defaults.": "Изменённые параметры на этой вкладке сбросятся по умолчанию.",
   "A again puts this tab's settings back to the defaults.": "Нажмите A ещё раз, чтобы сбросить настройки этой вкладки по умолчанию.",
   "Takes effect after Heronite restarts.": "Вступит в силу после перезапуска Heronite.",

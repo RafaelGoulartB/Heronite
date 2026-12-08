@@ -319,8 +319,8 @@ mod tests {
     fn regions_follow_the_language() {
         let first = |lang| regions_for(lang)[0];
         assert_eq!(
-            [first(Lang::En), first(Lang::De), first(Lang::Es), first(Lang::PtBr), first(Lang::Fr), first(Lang::ZhCn)],
-            ["USA", "Germany", "Spain", "Brazil", "France", "China"]
+            [first(Lang::En), first(Lang::De), first(Lang::Es), first(Lang::PtBr), first(Lang::Fr), first(Lang::ZhCn), first(Lang::Ru)],
+            ["USA", "Germany", "Spain", "Brazil", "France", "China", "Russia"]
         );
         for lang in Lang::ALL {
             let list = regions_for(lang);

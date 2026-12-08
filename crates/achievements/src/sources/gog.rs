@@ -90,6 +90,8 @@ fn locale(lang: &str) -> &'static str {
         "fr-FR"
     } else if lang.starts_with("zh") {
         "zh-Hans"
+    } else if lang.starts_with("ru") {
+        "ru-RU"
     } else {
         "en-US"
     }
@@ -154,6 +156,7 @@ mod tests {
         assert_eq!(locale("de"), "de-DE");
         assert_eq!(locale("fr"), "fr-FR");
         assert_eq!(locale("zh-CN"), "zh-Hans");
+        assert_eq!(locale("ru"), "ru-RU");
         assert_eq!(locale("en"), "en-US");
     }
 }

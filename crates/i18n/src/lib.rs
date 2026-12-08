@@ -1,6 +1,6 @@
 //! Interface language. The English text is the key: `tr!("Play")` is "Play"
 //! in English and its entry in `locales/<lang>/*.json` in the other languages
-//! (`pt-BR`, `es`, `de`, `fr`, `zh-CN`; English again when there is none, so nothing ever shows up
+//! (`pt-BR`, `es`, `de`, `fr`, `zh-CN`, `ru`; English again when there is none, so nothing ever shows up
 //! empty).
 //!
 //! - `tr!("Play")` gives a `&'static str`;
@@ -67,7 +67,8 @@ impl Lang {
 
     /// A language or locale code (`pt-BR`, `pt_BR.UTF-8`, `en_US`, `es_MX`,
     /// `de_AT`...); any Portuguese is Brazilian Portuguese, any Spanish the
-    /// neutral `es`, any German `de` and any French `fr`.
+    /// neutral `es`, any German `de`, any French `fr`, any Chinese `zh-CN` and
+    /// any Russian `ru`.
     pub fn parse(code: &str) -> Option<Lang> {
         let base = code.trim().split(['.', '@']).next().unwrap_or("");
         let lang = base.split(['_', '-']).next().unwrap_or("").to_ascii_lowercase();

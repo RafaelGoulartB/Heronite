@@ -178,6 +178,7 @@ fn list_file(xml_dir: &Path, lang: &str) -> PathBuf {
         "de" => &["04"],
         "fr" => &["02", "22"],
         "zh-CN" => &["11"],
+        "ru" => &["08"],
         _ => &["01", "18"],
     };
     numbers.iter().map(|n| xml_dir.join(format!("TROP_{n}.XML"))).find(|f| f.is_file()).unwrap_or_else(|| xml_dir.join("TROP.XML"))
@@ -287,6 +288,7 @@ mod tests {
         std::fs::write(pack.join("Xml/TROP.XML"), LIST).unwrap();
         std::fs::write(pack.join("Xml/TROP_17.XML"), LIST.replace("Arrive.", "Chegue.")).unwrap();
         std::fs::write(pack.join("Xml/TROP_11.XML"), LIST.replace("Arrive.", "到达。")).unwrap();
+        std::fs::write(pack.join("Xml/TROP_08.XML"), LIST.replace("Arrive.", "Прибудьте.")).unwrap();
         std::fs::write(pack.join("Icons/TROP001.PNG"), b"png").unwrap();
         std::fs::create_dir_all(user.join("home/1000/trophy")).unwrap();
         std::fs::create_dir_all(user.join("home/1001/trophy")).unwrap();
@@ -302,6 +304,8 @@ mod tests {
         assert_eq!(en.achievements[1].description, "Arrive.");
         let Fetch::Set(zh) = fetch(&env, &[], &t, "zh-CN") else { panic!() };
         assert_eq!(zh.achievements[1].description, "到达。");
+        let Fetch::Set(ru) = fetch(&env, &[], &t, "ru") else { panic!() };
+        assert_eq!(ru.achievements[1].description, "Прибудьте.");
         let mut watched = watched_files(&env, &[], &t);
         watched.sort();
         assert_eq!(watched, [save, user.join("home/1001/trophy/NPWR10000_00.xml")]);

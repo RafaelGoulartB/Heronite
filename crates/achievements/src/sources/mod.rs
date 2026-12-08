@@ -22,8 +22,8 @@ pub struct Ctx<'a> {
     pub paths: &'a DataPaths,
     pub http: &'a Http,
     pub accounts: &'a Accounts,
-    /// The interface language (`en`, `pt-BR`, `es`, `de`, `fr`, `zh-CN`),
-    /// for the sources that translate names and descriptions.
+    /// The interface language (`en`, `pt-BR`, `es`, `de`, `fr`, `zh-CN`,
+    /// `ru`), for the sources that translate names and descriptions.
     pub lang: &'a str,
 }
 
