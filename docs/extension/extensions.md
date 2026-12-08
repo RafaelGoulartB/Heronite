@@ -97,6 +97,21 @@ effect adds `rel` to its answer. A file directly in the home folder or at
 the top of a drive is refused (that would grant all of it). A `folder` pick,
 or one a `file` setting uses, cannot have `grant = "parent"`.
 
+Such a handle (with `read-write` or `read+trash`) may move **its folder
+itself**: `files.moveDir` (or a `moveDir` effect) with `srcRel: ""` (or
+`"."`) moves `D:\Downloads\Hades` into another handle, say as
+`D:\Games\Hades`. The folder is checked again right before (still the one
+granted, not a link or junction, not a drive root, the home folder or one
+holding it); the destination must be another handle, outside the folder.
+One such move of a handle runs at a time, and nothing else is moved out of
+it meanwhile. Once the folder is in its new place the handle is **revoked**
+(the answer's `rel` is where it now is in the destination handle; pick
+again to reach it through this one): also when the copy across drives is in
+place but the source could not be removed. A move refused, failed or
+cancelled before that leaves the folder whole and the handle as it was. A
+picked folder or a setting's folder never moves itself: `srcRel: ""` is
+refused there ("cannot move the granted root folder itself").
+
 ### Contributions
 
 | Key | What it adds |
@@ -247,8 +262,9 @@ export function onSurface({ surface, phase, state, msg }, ctx) {
   `{ moveId, phase, bytesDone, bytesTotal, filesDone, filesTotal }` (`phase`:
   `scanning`, `copying`, `verifying`, `removing`; a few times a second at
   most) and `on_done` gets `{ moveId, ok: true, rel }` or
-  `{ moveId, ok: false, error }`. A move on the same drive is one rename. At
-  most 8 per answer. If the extension is turned off during a copy, the copy
+  `{ moveId, ok: false, error }`. A move on the same drive is one rename.
+  `src_rel` `""` moves the whole folder of a `grant = "parent"` handle and
+  then revokes it (see `grant = "parent"` above). At most 8 per answer. If the extension is turned off during a copy, the copy
   is removed and the source stays whole.
 
 ## Limits

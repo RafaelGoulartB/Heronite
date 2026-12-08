@@ -13,7 +13,7 @@
 //!   picked, local origins and their pinned certificates, optional
 //!   permissions, hosts typed into a setting), each revocable.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -689,6 +689,11 @@ pub struct FileGrant {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub setting: Option<String>,
     pub granted_at: u64,
+    /// The folder a one-shot `grant = "parent"` pick granted: `files.moveDir`
+    /// may move this folder itself (`srcRel: ""`), after which the handle is
+    /// revoked. Never set for a `folder` pick or a setting's folder.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub movable_root: bool,
 }
 
 /// A local origin the user typed, and the certificate pinned for it.
@@ -768,6 +773,22 @@ pub fn origin_of(text: &str) -> Result<String, ExtError> {
 pub struct GrantStore {
     file: PathBuf,
     grants: Mutex<Grants>,
+    /// Handles whose granted folder is being moved right now
+    /// ([`Self::claim_root_move`]); not kept on disk.
+    moving_roots: Mutex<BTreeSet<HandleId>>,
+}
+
+/// A handle's folder claimed for a move of the folder itself; the claim
+/// ends when it is dropped.
+pub struct RootMoveClaim<'a> {
+    store: &'a GrantStore,
+    handle: HandleId,
+}
+
+impl Drop for RootMoveClaim<'_> {
+    fn drop(&mut self) {
+        self.store.moving_roots.lock().remove(&self.handle);
+    }
 }
 
 impl GrantStore {
@@ -782,7 +803,30 @@ impl GrantStore {
             }),
             Err(_) => Grants::default(),
         };
-        Self { file, grants: Mutex::new(grants) }
+        Self { file, grants: Mutex::new(grants), moving_roots: Mutex::new(BTreeSet::new()) }
+    }
+
+    /// Claims `handle`'s folder for a move of the folder itself, or `None`
+    /// when another move of it is under way.
+    pub fn claim_root_move(&self, handle: &HandleId) -> Option<RootMoveClaim<'_>> {
+        self.moving_roots.lock().insert(handle.clone()).then(|| RootMoveClaim { store: self, handle: handle.clone() })
+    }
+
+    /// Whether `handle`'s folder itself is being moved.
+    pub fn root_move_in_progress(&self, handle: &HandleId) -> bool {
+        self.moving_roots.lock().contains(handle)
+    }
+
+    /// Revokes `handle` once its folder itself was moved away. The folder is
+    /// gone, so it is dropped even when `grants.json` cannot be written (a
+    /// stale entry read back later points at nothing).
+    pub fn revoke_moved_root(&self, handle: &HandleId) {
+        let mut grants = self.grants.lock();
+        if grants.handles.remove(handle).is_some() {
+            if let Err(e) = save(&self.file, &grants) {
+                log::warn!("extensions: the moved folder's handle {handle} could not be revoked on disk: {e}");
+            }
+        }
     }
 
     /// A copy of every grant.
@@ -851,12 +895,16 @@ impl GrantStore {
 
     fn insert_handle(&self, pick: &FilePick, path: &Path, access: FileAccess, setting: Option<&str>) -> Result<HandleId, ExtError> {
         let granted_at = now_secs();
+        // Only a one-shot pick's parent folder may be moved as a whole: a
+        // setting's folder stays where the setting says.
+        let movable_root = pick.grant == FileGrantTarget::Parent && setting.is_none();
         self.change(|g| {
             // The same pick of the same path (and setting) is one handle.
             if let Some((id, existing)) =
                 g.handles.iter_mut().find(|(_, h)| h.pick == pick.id && h.path == path && h.setting.as_deref() == setting)
             {
                 existing.access = access;
+                existing.movable_root = movable_root;
                 return id.clone();
             }
             let seed = format!("{}\0{}\0{}\0{}", pick.id, path.display(), granted_at, g.handles.len());
@@ -872,6 +920,7 @@ impl GrantStore {
                     purpose: pick.purpose.clone(),
                     setting: setting.map(str::to_owned),
                     granted_at,
+                    movable_root,
                 },
             );
             id
@@ -1086,7 +1135,7 @@ pub fn parent_grant_target(file: &Path) -> Result<(PathBuf, String), ExtError> {
 
 /// Refuses `folder` (canonical) when it is a filesystem root (`/`, `C:\`)
 /// or `home`.
-fn check_parent_folder(folder: &Path, home: Option<&Path>) -> Result<(), ExtError> {
+pub(crate) fn check_parent_folder(folder: &Path, home: Option<&Path>) -> Result<(), ExtError> {
     if folder.parent().is_none() {
         return Err(ExtError::Permission(format!(
             "the file is at the top of a drive ({}): its whole folder cannot be granted; move it into a folder of its own",
