@@ -438,7 +438,7 @@
   "Saved empty. Click to keep a value.": "Sera enregistré vide. Clique pour garder une valeur.",
   "Off: {sources}": "Désactivées : {sources}",
   "Nothing found for “{query}”.": "Aucun résultat pour « {query} ».",
-  "Only one source found a game for this name, and its name is not quite the same.": "Une seule source a trouvé un jeu pour ce nom, et son nom est légèrement différent.",
+  "Only one independent source supports this title match.": "Une seule source indépendante confirme cette correspondance de titre.",
   "Open Settings → Metadata": "Ouvrir Paramètres → Métadonnées",
   "Pinned: every update uses this game": "Épinglé : chaque mise à jour utilise ce jeu",
   "Reading what the sources proposed…": "Lecture des propositions des sources…",

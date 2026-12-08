@@ -8,8 +8,9 @@
 //!   a sure match the record already has (an anchor), is used too; one that
 //!   is another game is left out of the merge, without asking;
 //! - with nothing sure, the guesses are saved when at least
-//!   [`AGREEING_GUESSES`] sources found the same game and no other group
-//!   as large found another; a lone guess, or guesses that disagree, are
+//!   [`AGREEING_GUESSES`] independent evidence families found the same game
+//!   and no other group as strong found another. Several views of the same
+//!   catalogue count once; a lone guess, or guesses that disagree, are
 //!   not saved: the game goes to review.
 //!
 //! "The same game" ([`same_game`]): the names are equal once normalized,
@@ -20,13 +21,15 @@
 //! Every automatic path obeys it (bulk jobs, the idle fill); the per-game
 //! dialog saves what the user picked.
 
+use std::collections::HashSet;
+
 use crate::covers::EDITION_WORDS;
 use crate::review::ReviewReason;
 use crate::types::MatchedBy;
 use crate::util::normalize_title;
 
-/// How many sources must find the same game by a close name for that
-/// game to be saved without asking. The one knob of the rule.
+/// How many independent evidence families must find the same game by a
+/// close name for that game to be saved without asking. The one knob of the rule.
 pub const AGREEING_GUESSES: usize = 2;
 
 /// How far apart two sources' release years may be for the same game
@@ -106,6 +109,10 @@ pub struct Guess<'a> {
     pub matched_by: Option<MatchedBy>,
     pub title: Option<&'a str>,
     pub year: Option<i32>,
+    /// Sources that share an underlying catalogue use the same family.
+    /// `None` counts as an independent vote, as for unrelated sources.
+    /// Only the corroboration of guesses (not sure matches) uses this.
+    pub evidence_family: Option<&'a str>,
 }
 
 impl Guess<'_> {
@@ -149,12 +156,19 @@ pub fn judge(guesses: &[Guess<'_>], anchors: &[Guess<'_>]) -> Verdict {
             None => groups.push(vec![i]),
         }
     }
-    // Stable: the first group found wins a tie (and a tie is never saved).
-    groups.sort_by_key(|g| std::cmp::Reverse(g.len()));
-    let runner_up = groups.get(1).map_or(0, Vec::len);
+    // Count independent evidence, not providers. Retain all members of
+    // a winning group: two views of a catalogue may supply different fields.
+    let support = |group: &[usize]| {
+        let mut families = HashSet::new();
+        group.iter().filter(|&&i| guesses[i].evidence_family.is_none_or(|family| families.insert(family))).count()
+    };
+    // A tie in independent support is never saved, even if the raw
+    // number of candidates in one group is larger.
+    groups.sort_by_key(|g| std::cmp::Reverse(support(g)));
+    let runner_up = groups.get(1).map_or(0, |g| support(g));
     match groups.first() {
-        Some(best) if best.len() >= AGREEING_GUESSES && best.len() > runner_up => Verdict::Save(best.clone()),
-        _ if guesses.len() == 1 => Verdict::Review(ReviewReason::LoneGuess),
+        Some(best) if support(best) >= AGREEING_GUESSES && support(best) > runner_up => Verdict::Save(best.clone()),
+        Some(best) if groups.len() == 1 && support(best) == 1 => Verdict::Review(ReviewReason::LoneGuess),
         _ => Verdict::Review(ReviewReason::SourcesDisagree),
     }
 }
@@ -165,7 +179,7 @@ mod tests {
     use MatchedBy::*;
 
     fn g(by: MatchedBy, title: &'static str, year: Option<i32>) -> Guess<'static> {
-        Guess { matched_by: Some(by), title: Some(title), year }
+        Guess { matched_by: Some(by), title: Some(title), year, evidence_family: None }
     }
 
     #[test]
@@ -214,7 +228,7 @@ mod tests {
         assert_eq!(judge(&[g(FuzzyTitle, "The Witcher 3", Some(2015))], &anchor), Verdict::Save(vec![0]));
         assert_eq!(judge(&[g(FuzzyTitle, "The Witcher 2", Some(2011))], &anchor), Verdict::Save(vec![]));
         // An anchor without a name tells nothing.
-        let blind = [Guess { matched_by: Some(SourceId), title: None, year: None }];
+        let blind = [Guess { matched_by: Some(SourceId), title: None, year: None, evidence_family: None }];
         assert_eq!(judge(&[g(FuzzyTitle, "The Witcher 3", None)], &blind), Verdict::Review(ReviewReason::LoneGuess));
     }
 
@@ -228,6 +242,43 @@ mod tests {
             g(FuzzyTitle, "Hades: Battle out of Hell", Some(2020)),
         ];
         assert_eq!(judge(&majority, &[]), Verdict::Save(vec![1, 2]));
+    }
+
+    #[test]
+    fn views_of_one_catalogue_count_once_for_corroboration_and_majorities() {
+        let catalogue = |title, year| Guess { evidence_family: Some("igdb"), ..g(FuzzyTitle, title, Some(year)) };
+        let first = catalogue("Doom", 1993);
+        let second = catalogue("Doom", 1993);
+        let independent = g(FuzzyTitle, "Doom", Some(1993));
+        let remake = g(FuzzyTitle, "Doom", Some(2016));
+
+        // Two views of the same underlying catalogue are one guess.
+        assert_eq!(judge(&[first, second], &[]), Verdict::Review(ReviewReason::LoneGuess));
+        assert_eq!(judge(&[first, catalogue("Doom", 2016)], &[]), Verdict::Review(ReviewReason::SourcesDisagree));
+
+        // If independently corroborated, both views can supply fields.
+        assert_eq!(judge(&[first, second, independent], &[]), Verdict::Save(vec![0, 1, 2]));
+
+        // Raw candidate counts would incorrectly break this 2 vs 2 tie.
+        assert_eq!(judge(&[first, second, independent, remake, remake], &[]), Verdict::Review(ReviewReason::SourcesDisagree));
+
+        // Raw counts would be tied here, but only the remake has two
+        // independent guesses. Save that group, not the correlated one.
+        assert_eq!(judge(&[first, second, remake, remake], &[]), Verdict::Save(vec![2, 3]));
+
+        // Three independent votes win, and the entire group is retained.
+        assert_eq!(judge(&[first, second, independent, independent, remake, remake], &[]), Verdict::Save(vec![0, 1, 2, 3]));
+    }
+
+    #[test]
+    fn catalogue_families_do_not_change_sure_matches_or_anchors() {
+        let native = Guess { evidence_family: Some("igdb"), ..g(SteamId, "Portal 2", Some(2011)) };
+        let guess = Guess { evidence_family: Some("igdb"), ..g(FuzzyTitle, "Portal 2", Some(2011)) };
+        let other = Guess { evidence_family: Some("igdb"), ..g(FuzzyTitle, "Portal", Some(2007)) };
+        let anchor = Guess { evidence_family: Some("igdb"), ..g(SourceId, "Portal 2", Some(2011)) };
+        assert_eq!(judge(&[native, guess], &[]), Verdict::Save(vec![0, 1]));
+        assert_eq!(judge(&[native, other], &[]), Verdict::Save(vec![0]));
+        assert_eq!(judge(&[guess], &[anchor]), Verdict::Save(vec![0]));
     }
 
     #[test]
@@ -247,7 +298,7 @@ mod tests {
     #[test]
     fn nothing_found_and_unsaid_matches_save_as_before() {
         assert_eq!(judge(&[], &[]), Verdict::Save(vec![]));
-        let older = [Guess { matched_by: None, title: Some("X"), year: None }];
+        let older = [Guess { matched_by: None, title: Some("X"), year: None, evidence_family: None }];
         assert_eq!(judge(&older, &[]), Verdict::Save(vec![0]));
     }
 }
