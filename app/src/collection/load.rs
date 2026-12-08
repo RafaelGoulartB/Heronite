@@ -192,6 +192,7 @@ impl CollectionView {
         crate::services::sunshine::library_loaded(&lib, cx);
         self.lib = Some(lib);
         self.ext_library_loaded(cx);
+        self.relist_home_shots(cx);
         if first {
             let notice = crate::services::upkeep::take_restore_notice().or_else(crate::system::interface_gpu::take_notice);
             if let Some((text, error)) = notice {

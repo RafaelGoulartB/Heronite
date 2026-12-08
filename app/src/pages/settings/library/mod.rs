@@ -50,16 +50,26 @@ fn read_snapshot(data_paths: &DataPaths, app: &AppPaths, home: &str) -> Snapshot
     let settings = game_config::load_global(data_paths, home);
     let max_recent = settings.get("maxRecentGames").and_then(|v| v.as_i64()).filter(|n| *n >= 1).unwrap_or(DEFAULT_MAX_RECENT).min(10);
     let locked = !lock::open(app);
+    let hidden = config_games::list_entries(data_paths, "hidden");
     Snapshot {
         show_hidden: lock::shown(UiState::load(app).show_hidden, app),
         pin: lock::pin_set(app),
         locked,
-        hidden: if locked { Vec::new() } else { config_games::list_entries(data_paths, "hidden") },
-        favourites: config_games::list_entries(data_paths, "favourites"),
+        favourites: listed_favourites(config_games::list_entries(data_paths, "favourites"), &hidden, locked),
+        hidden: if locked { Vec::new() } else { hidden },
         recent: config_games::list_entries(data_paths, "recent"),
         max_recent,
         removed: heronite_data::removed_games::list(data_paths).len(),
     }
+}
+
+/// The favourites the page lists: behind the PIN a hidden game is in no list,
+/// not even as a favourite.
+fn listed_favourites(mut favourites: Entries, hidden: &Entries, locked: bool) -> Entries {
+    if locked {
+        favourites.retain(|(app, _)| !hidden.iter().any(|(h, _)| h == app));
+    }
+    favourites
 }
 
 /// A list the user asked to empty and has not answered yet.
@@ -182,9 +192,18 @@ impl SettingsPage {
 
     pub(super) fn library_clear(&mut self, key: &'static str, cx: &mut Context<Self>) {
         self.library.confirm = None;
+        // Behind the PIN only the favourites listed go: the hidden ones stay.
+        let listed = (key == "favourites" && self.library.snap.locked).then(|| self.library.snap.favourites.clone());
         self.library_job(
             Box::new(move |data_paths, _| {
-                let n = config_games::clear_list(data_paths, key)?;
+                let n = match listed {
+                    Some(listed) => {
+                        let off: Vec<(String, String, bool)> = listed.into_iter().map(|(app, title)| (app, title, false)).collect();
+                        config_games::set_favourites(data_paths, &off)?;
+                        off.len()
+                    }
+                    None => config_games::clear_list(data_paths, key)?,
+                };
                 Ok(match key {
                     "hidden" => trn!(n, "{n} game unhidden.", "{n} games unhidden."),
                     "favourites" => trn!(n, "{n} favourite removed.", "{n} favourites removed."),
@@ -384,7 +403,16 @@ pub(super) fn console_apply(p: &mut SettingsPage, outcome: crate::console::list:
 
 #[cfg(test)]
 mod tests {
-    use super::{game_config, json, read_snapshot, AppPaths, DataPaths, UiState};
+    use super::{game_config, json, listed_favourites, read_snapshot, AppPaths, DataPaths, UiState};
+
+    #[test]
+    fn behind_the_pin_hidden_games_are_not_listed_as_favourites() {
+        let e = |a: &str| (a.to_string(), a.to_uppercase());
+        let (favourites, hidden) = (vec![e("f"), e("h")], vec![e("h")]);
+        assert_eq!(listed_favourites(favourites.clone(), &hidden, true), [e("f")]);
+        // Unlocked, the hidden games are listed on the page anyway.
+        assert_eq!(listed_favourites(favourites.clone(), &hidden, false), favourites);
+    }
 
     #[test]
     fn snapshot_reads_lists_flag_and_max_recent() {

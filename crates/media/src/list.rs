@@ -216,15 +216,29 @@ pub fn list_screenshots(folder: &Path, game: &GameQuery) -> ScreenshotsResult {
 }
 
 /// Every screenshot under the captures root `folder`, of every game folder
-/// (what [`list_screenshots`] would list for each), in no particular order.
-/// Empty when the root is not set or does not exist.
-pub fn list_all_screenshots(folder: &Path) -> Vec<PathBuf> {
+/// (what [`list_screenshots`] would list for each) but the folders of the
+/// games in `skip` (the ones [`list_screenshots`] would pick for them), in no
+/// particular order. A folder one of the games in `keep` picks stays (a copy
+/// of the same game, or a near title). Empty when the root is not set or does
+/// not exist.
+pub fn list_all_screenshots(folder: &Path, skip: &[GameQuery], keep: &[GameQuery]) -> Vec<PathBuf> {
     if folder.as_os_str().is_empty() {
         return Vec::new();
     }
     let root = resolve_path(folder);
-    list_game_folders(&root)
+    let folders = list_game_folders(&root);
+    let pick = |game: &GameQuery, among: &[String]| {
+        pick_screenshot_folder(&game.queries(), among, game.steam_app_id.as_deref(), MIN_SCORE).map(|found| found.folder)
+    };
+    let mut skipped: Vec<String> = skip.iter().filter_map(|game| pick(game, &folders)).collect();
+    if !skipped.is_empty() {
+        // Only the games close to a skipped folder are matched against all.
+        let kept: Vec<String> = keep.iter().filter(|game| pick(game, &skipped).is_some()).filter_map(|game| pick(game, &folders)).collect();
+        skipped.retain(|name| !kept.contains(name));
+    }
+    folders
         .into_iter()
+        .filter(|name| !skipped.contains(name))
         .flat_map(|name| {
             let dir = root.join(&name);
             list_images(&dir, 0).into_iter().map(move |file| dir.join(file.rel))
@@ -263,11 +277,33 @@ mod tests {
         touch(&root.join("Hades/notes.txt"), 200);
         touch(&root.join(format!("Hades/{REPLAYS_FOLDER}/2026-01-01_10-00-00-000.mp4")), 300);
         touch(&root.join(".hidden/c.png"), 300);
-        let mut all = list_all_screenshots(root);
+        let mut all = list_all_screenshots(root, &[], &[]);
         all.sort();
         assert_eq!(all, vec![root.join("Elden Ring/a.png"), root.join("Hades/b.jpg")]);
-        assert!(list_all_screenshots(&root.join("missing")).is_empty());
-        assert!(list_all_screenshots(Path::new("")).is_empty());
+        assert!(list_all_screenshots(&root.join("missing"), &[], &[]).is_empty());
+        assert!(list_all_screenshots(Path::new(""), &[], &[]).is_empty());
+    }
+
+    #[test]
+    fn the_screenshots_of_the_games_skipped_are_left_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        touch(&root.join("Elden Ring/a.png"), 100);
+        touch(&root.join("Hades/b.jpg"), 200);
+        touch(&root.join("Hades II/c.png"), 300);
+        let q = GameQuery::new;
+        // The folder the game's own screenshots come from, matched the same way.
+        let mut all = list_all_screenshots(root, &[q("HADES™")], &[q("Elden Ring"), q("Hades II")]);
+        all.sort();
+        assert_eq!(all, vec![root.join("Elden Ring/a.png"), root.join("Hades II/c.png")]);
+        // A game with no folder of its own takes none of the others.
+        assert_eq!(list_all_screenshots(root, &[q("Celeste")], &[]).len(), 3);
+        // Another copy of the game shows: its folder stays.
+        assert_eq!(list_all_screenshots(root, &[q("Hades")], &[q("HADES™")]).len(), 3);
+        // A near title that shows keeps its own folder, not the skipped one.
+        let mut all = list_all_screenshots(root, &[q("Hades II")], &[q("Hades")]);
+        all.sort();
+        assert_eq!(all, vec![root.join("Elden Ring/a.png"), root.join("Hades/b.jpg")]);
     }
 
     #[test]
