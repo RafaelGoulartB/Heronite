@@ -171,5 +171,8 @@
   "{n} extensions": "{n} расширений",
   "{n} request": "{n} запрос",
   "{n} requests": "{n} запросов",
-  "{row} ({label}): {err}": "{row} ({label}): {err}"
+  "{row} ({label}): {err}": "{row} ({label}): {err}",
+  "Documents": "Документы",
+  "Home folder": "Домашняя папка",
+  "Use {folder}": "Использовать {folder}"
 }

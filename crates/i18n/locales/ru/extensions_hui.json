@@ -12,6 +12,7 @@
   "Nothing to show.": "Нечего отображать.",
   "Progress": "Прогресс",
   "Select file": "Выбрать файл",
+  "Select file (its whole folder is shared)": "Выбрать файл (доступ откроется ко всей его папке)",
   "Select folder": "Выбрать папку",
   "Signed in to {name}": "Выполнен вход в {name}",
   "Tab": "Вкладка",
