@@ -51,25 +51,26 @@ impl SysSettings {
     }
 }
 
-/// `games.recent` of `store/config.json` (most recent first), limited to
-/// `limit`: `(appName, title)`. Only the tray lists them (Linux, Windows).
+/// `games.recent` of `store/config.json` (most recent first), without the
+/// games in `games.hidden`, limited to `limit`: `(appName, title)`. Only the
+/// tray lists them (Linux, Windows).
 #[cfg(any(test, target_os = "linux", windows))]
 pub fn recent_games(data_paths: &DataPaths, limit: usize) -> Vec<(String, String)> {
     let doc = heronite_data::json_store::read_value(&data_paths.store_config()).unwrap_or(Value::Null);
-    doc.get("games")
-        .and_then(|g| g.get("recent"))
-        .and_then(Value::as_array)
-        .map(|list| {
-            list.iter()
-                .filter_map(|e| {
-                    let app = e.get("appName")?.as_str().filter(|s| !s.is_empty())?;
-                    let title = e.get("title").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or(app);
-                    Some((app.to_string(), title.to_string()))
-                })
-                .take(limit)
-                .collect()
+    let list = |key: &str| doc.get("games").and_then(|g| g.get(key)).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    fn app_name(e: &Value) -> Option<&str> {
+        e.get("appName").and_then(Value::as_str).filter(|s| !s.is_empty())
+    }
+    let hidden: std::collections::HashSet<&str> = list("hidden").iter().filter_map(app_name).collect();
+    list("recent")
+        .iter()
+        .filter_map(|e| {
+            let app = app_name(e).filter(|a| !hidden.contains(a))?;
+            let title = e.get("title").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or(app);
+            Some((app.to_string(), title.to_string()))
         })
-        .unwrap_or_default()
+        .take(limit)
+        .collect()
 }
 
 #[cfg(test)]
@@ -116,5 +117,20 @@ mod tests {
         assert_eq!(recent_games(&data_paths, 5), vec![("a".into(), "A".into()), ("b".into(), "b".into()), ("c".into(), "C".into())]);
         assert_eq!(recent_games(&data_paths, 1).len(), 1);
         assert!(recent_games(&DataPaths::at(dir.path().join("none")), 5).is_empty());
+    }
+
+    #[test]
+    fn hidden_games_are_left_out_of_the_recent_games() {
+        let dir = tempfile::tempdir().unwrap();
+        let data_paths = DataPaths::at(dir.path());
+        std::fs::create_dir_all(dir.path().join("store")).unwrap();
+        std::fs::write(
+            data_paths.store_config(),
+            r#"{"games":{"recent":[{"appName":"h","title":"H"},{"appName":"a","title":"A"},{"appName":"b","title":"B"}],"hidden":[{"appName":"h","title":"H"}]}}"#,
+        )
+        .unwrap();
+        // The limit counts the games that are shown: a hidden one does not
+        // take a place.
+        assert_eq!(recent_games(&data_paths, 2), vec![("a".into(), "A".into()), ("b".into(), "B".into())]);
     }
 }

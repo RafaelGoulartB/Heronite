@@ -49,7 +49,7 @@ impl CollectionView {
         if entered {
             self.home_pick();
             if mode == HomeBackground::RandomScreenshot {
-                self.list_home_shots(cx);
+                self.list_home_shots(false, cx);
             }
         }
         // The library came in (or got its first art) after the Home showed.
@@ -86,23 +86,46 @@ impl CollectionView {
         self.home.shot = pick(&self.home.shots, self.home.shot.as_ref()).cloned();
     }
 
-    /// Lists the screenshots of every game in the background, then picks one.
-    fn list_home_shots(&mut self, cx: &mut Context<Self>) {
+    /// Lists the screenshots of every game in the background (not those of
+    /// the hidden games while they do not show), then picks one; with `keep`
+    /// the one on screen stays when it is still listed.
+    fn list_home_shots(&mut self, keep: bool, cx: &mut Context<Self>) {
         let folder = self.lib.as_ref().map(|lib| lib.settings.screenshots.folder.clone()).unwrap_or_default();
         if folder.is_empty() {
             self.home.shots.clear();
             self.home.shot = None;
             return;
         }
+        let hidden_from = (!self.ui.show_hidden).then(|| self.data_paths.clone());
         self.home.listing = Some(cx.spawn(async move |this, cx| {
-            let shots = cx.background_spawn(async move { heronite_media::list_all_screenshots(std::path::Path::new(&folder)) }).await;
+            let shots = cx
+                .background_spawn(async move {
+                    let skip: Vec<heronite_media::GameQuery> = hidden_from
+                        .map(|paths| heronite_data::config_games::list_entries(&paths, "hidden"))
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(|(app, title)| heronite_media::GameQuery::new(if title.is_empty() { app } else { title }))
+                        .collect();
+                    heronite_media::list_all_screenshots(std::path::Path::new(&folder), &skip)
+                })
+                .await;
             this.update(cx, |this, cx| {
-                this.home.shot = pick(&shots, this.home.shot.as_ref()).cloned();
+                if !(keep && this.home.shot.as_ref().is_some_and(|s| shots.contains(s))) {
+                    this.home.shot = pick(&shots, this.home.shot.as_ref()).cloned();
+                }
                 this.home.shots = shots;
                 cx.notify();
             })
             .ok();
         }));
+    }
+
+    /// The library loaded again: a game hidden since, or the hidden games put
+    /// away, leave the screenshots shown (the one on screen stays when it may).
+    pub(super) fn relist_home_shots(&mut self, cx: &mut Context<Self>) {
+        if self.home.mode == Some(HomeBackground::RandomScreenshot) {
+            self.list_home_shots(true, cx);
+        }
     }
 
     /// The picture behind the Collection while no game is selected: an id
