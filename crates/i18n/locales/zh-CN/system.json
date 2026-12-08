@@ -188,6 +188,8 @@
   "Power": "电源",
   "Restart the computer?": "重启电脑？",
   "Shut down the computer?": "关闭电脑？",
+  "session|Log out": "注销",
+  "Log out?": "注销？",
   "{names} is running and will close: progress the game has not saved is lost. Heronite saves the playtime so far.": "{names} 正在运行且将被关闭：游戏尚未保存的进度将丢失。Heronite 会保存目前的游玩时长。",
   "{names} are running and will close: progress the games have not saved is lost. Heronite saves the playtime so far.": "{names} 正在运行且将被关闭：游戏尚未保存的进度将丢失。Heronite 会保存目前的游玩时长。",
   "Category, series, developer, publisher, genre, theme, feature, platform": "分类、系列、开发商、发行商、类型、题材、特性、平台",

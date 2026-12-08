@@ -188,6 +188,8 @@
   "Power": "Energie",
   "Restart the computer?": "Computer neu starten?",
   "Shut down the computer?": "Computer herunterfahren?",
+  "session|Log out": "Abmelden",
+  "Log out?": "Abmelden?",
   "{names} is running and will close: progress the game has not saved is lost. Heronite saves the playtime so far.": "{names} läuft und wird geschlossen: Nicht gespeicherter Fortschritt des Spiels geht verloren. Heronite speichert die bisherige Spielzeit.",
   "{names} are running and will close: progress the games have not saved is lost. Heronite saves the playtime so far.": "{names} laufen und werden geschlossen: Nicht gespeicherter Fortschritt der Spiele geht verloren. Heronite speichert die bisherige Spielzeit.",
   "Category, series, developer, publisher, genre, theme, feature, platform": "Kategorie, Serie, Entwickler, Publisher, Genre, Thema, Feature, Plattform",

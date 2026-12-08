@@ -188,6 +188,8 @@
   "Power": "Питание",
   "Restart the computer?": "Перезагрузить компьютер?",
   "Shut down the computer?": "Выключить компьютер?",
+  "session|Log out": "Выйти из системы",
+  "Log out?": "Выйти из системы?",
   "{names} is running and will close: progress the game has not saved is lost. Heronite saves the playtime so far.": "Игра «{names}» запущена и будет закрыта (несохранённый прогресс потеряется, время сеанса сохранится).",
   "{names} are running and will close: progress the games have not saved is lost. Heronite saves the playtime so far.": "Игры {names} запущены и будут закрыты (несохранённый прогресс потеряется, время сеанса сохранится).",
   "Category, series, developer, publisher, genre, theme, feature, platform": "Категория, серия, разработчик, издатель, жанр, тема, особенность, платформа",
