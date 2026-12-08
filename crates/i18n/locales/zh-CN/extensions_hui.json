@@ -12,6 +12,7 @@
   "Nothing to show.": "暂无内容。",
   "Progress": "进度",
   "Select file": "选择文件",
+  "Select file (its whole folder is shared)": "选择文件（将共享其所在的整个文件夹）",
   "Select folder": "选择文件夹",
   "Signed in to {name}": "已登录 {name}",
   "Tab": "标签页",

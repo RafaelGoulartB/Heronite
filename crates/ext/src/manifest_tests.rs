@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use super::*;
 use crate::fixtures::{with, ANIKI_HELPER, APOLLO_SYNC, BACKLOGGD_STATUS, CUSTOM_IMPORTER};
-use crate::schema::{ButtonVariant, FieldKind, OptionsSource};
+use crate::schema::{ButtonVariant, FieldKind, OptionsSource, WellKnownFolder};
 
 fn manifest_err(text: &str) -> String {
     match parse(text) {
@@ -50,14 +50,17 @@ fn custom_importer_parses() {
 
     let s = &m.settings;
     assert_eq!(s.fields.len(), 5);
-    assert_eq!(s.field("source").unwrap().kind, FieldKind::Folder { pick: "source".into(), access: FileAccess::ReadTrash });
+    assert_eq!(
+        s.field("source").unwrap().kind,
+        FieldKind::Folder { pick: "source".into(), access: FileAccess::ReadTrash, suggested: None }
+    );
     assert!(s.field("source").unwrap().validate.must_exist);
     let FieldKind::List { min, max, item } = &s.field("storage").unwrap().kind else { panic!() };
     assert_eq!((*min, *max), (1, 32));
     assert_eq!(item[0].validate.max_len, Some(40));
     assert!(item[0].validate.required);
     // A record's folder takes the pick named by its list.
-    assert_eq!(item[1].kind, FieldKind::Folder { pick: "storage".into(), access: FileAccess::ReadWrite });
+    assert_eq!(item[1].kind, FieldKind::Folder { pick: "storage".into(), access: FileAccess::ReadWrite, suggested: None });
     assert_eq!(
         s.field("defaultStorage").unwrap().kind,
         FieldKind::Select { options: vec![], options_from: Some(OptionsSource::Setting("storage".into())) }
@@ -457,4 +460,47 @@ fn a_badge_needs_no_expose() {
     store.register_manifest(&m);
     store.set_game("aniki-helper", "g", "has_update", serde_json::json!(true)).unwrap();
     assert_eq!(store.snapshot().card_badges("g")[0].text, "Updated");
+}
+
+const SOURCE_PICK: &str = r#"{ id = "source", kind = "folder", access = "read+trash","#;
+const SOURCE_SETTING: &str = "type = \"folder\"\naccess = \"read+trash\"";
+
+#[test]
+fn only_a_file_pick_may_grant_its_parent() {
+    let m = parse(CUSTOM_IMPORTER).unwrap();
+    assert_eq!(m.permissions.files.pick("source").unwrap().grant, FileGrantTarget::Self_, "the file or folder itself by default");
+    assert_refused(&edit(CUSTOM_IMPORTER, SOURCE_PICK, &format!("{SOURCE_PICK} grant = \"parent\",")), "only for kind = \"file\"");
+    assert_refused(&edit(CUSTOM_IMPORTER, SOURCE_PICK, &format!("{SOURCE_PICK} grant = \"sibling\",")), "grant");
+
+    let exe = r#"{ id = "exe", kind = "file", access = "read", grant = "parent", purpose = "The game" },"#;
+    let m = parse(&edit(CUSTOM_IMPORTER, "pick = [", &format!("pick = [\n  {exe}"))).unwrap();
+    let pick = m.permissions.files.pick("exe").unwrap();
+    assert_eq!((pick.kind, pick.grant, pick.granted_kind()), (PickKind::File, FileGrantTarget::Parent, PickKind::Folder));
+    let explicit = r#"{ id = "exe", kind = "file", access = "read", grant = "self", purpose = "The game" },"#;
+    let m = parse(&edit(CUSTOM_IMPORTER, "pick = [", &format!("pick = [\n  {explicit}"))).unwrap();
+    assert_eq!(m.permissions.files.pick("exe").unwrap().granted_kind(), PickKind::File);
+
+    // A file setting cannot hold the folder such a pick grants.
+    let setting = "\n[[settings]]\nkey = \"exe\"\nlabel = \"Game\"\ntype = \"file\"\n";
+    let text = format!("{}{setting}", edit(CUSTOM_IMPORTER, "pick = [", &format!("pick = [\n  {exe}")));
+    assert_refused(&text, "a file setting cannot hold");
+}
+
+#[test]
+fn a_folder_setting_may_suggest_a_well_known_folder() {
+    let m = parse(&edit(CUSTOM_IMPORTER, SOURCE_SETTING, &format!("{SOURCE_SETTING}\ndefault = \"downloads\""))).unwrap();
+    let field = m.settings.field("source").unwrap();
+    let FieldKind::Folder { suggested, .. } = &field.kind else { panic!("{:?}", field.kind) };
+    assert_eq!(*suggested, Some(WellKnownFolder::Downloads));
+    assert_eq!(field.default, None, "a suggestion is not a value the script reads");
+    for f in WellKnownFolder::ALL {
+        assert_eq!(WellKnownFolder::parse(f.name()), Some(f));
+    }
+    // A path, another name, another type: refused.
+    for bad in ["\"/home/me/Downloads\"", "\"~/Downloads\"", "\"Downloads\"", "\"music\"", "3", "true"] {
+        assert_refused(&edit(CUSTOM_IMPORTER, SOURCE_SETTING, &format!("{SOURCE_SETTING}\ndefault = {bad}")), "default");
+    }
+    // Only a top-level folder field suggests one.
+    let item = "type = \"folder\"\n  access = \"read-write\"";
+    assert_refused(&edit(CUSTOM_IMPORTER, item, &format!("{item}\n  default = \"documents\"")), "only a top-level folder field");
 }

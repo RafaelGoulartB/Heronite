@@ -336,6 +336,18 @@ impl FileAccess {
     }
 }
 
+/// What picking a file grants: the file itself, or the folder it is in
+/// (`grant = "parent"`, for a file that comes with others beside it, such
+/// as a game's executable).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FileGrantTarget {
+    #[default]
+    #[serde(rename = "self")]
+    Self_,
+    Parent,
+}
+
 /// One `[permissions.files] pick` entry: a folder or file the user will be
 /// asked to choose, and why.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -345,6 +357,19 @@ pub struct FilePick {
     pub kind: PickKind,
     pub access: FileAccess,
     pub purpose: String,
+    /// Only on a `file` pick (checked when the manifest is read).
+    #[serde(default)]
+    pub grant: FileGrantTarget,
+}
+
+impl FilePick {
+    /// What the handle it grants is: the folder for a `grant = "parent"` pick.
+    pub fn granted_kind(&self) -> PickKind {
+        match self.grant {
+            FileGrantTarget::Parent => PickKind::Folder,
+            FileGrantTarget::Self_ => self.kind,
+        }
+    }
 }
 
 /// `[permissions.files]`.
@@ -1249,11 +1274,18 @@ fn permissions(raw: RawPermissions) -> Result<Permissions, ExtError> {
             }
             let mut pick = Vec::new();
             for p in f.pick {
+                if p.grant == FileGrantTarget::Parent && p.kind != PickKind::File {
+                    return Err(err(format!(
+                        "permissions.files.pick \"{}\": grant = \"parent\" is only for kind = \"file\"",
+                        shown(p.id.trim())
+                    )));
+                }
                 pick.push(FilePick {
                     id: local_id("permissions.files.pick.id", p.id.trim())?,
                     kind: p.kind,
                     access: p.access,
                     purpose: line("permissions.files.pick.purpose", &p.purpose, 120)?,
+                    grant: p.grant,
                 });
             }
             unique("permissions.files.pick", pick.iter().map(|p| p.id.as_str()))?;

@@ -5,7 +5,7 @@
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_ext::manifest::FileAccess;
-use heronite_ext::schema::{ButtonVariant, FieldKind, SettingField, SettingsSchema};
+use heronite_ext::schema::{ButtonVariant, FieldKind, SettingField, SettingsSchema, WellKnownFolder};
 use heronite_ext::ExtSnapshot;
 use heronite_i18n::tr;
 use serde_json::{json, Value};
@@ -368,8 +368,10 @@ impl ExtensionSettingsPanel {
             }
             FieldKind::LocalOrigin => self.render_local_origin_field(field, label, disabled, cx),
             FieldKind::Url { grants_host } => self.render_url_field(field, label, *grants_host, disabled, cx),
-            FieldKind::Folder { pick, access } => self.render_path_pick_field(field, label, pick, *access, true, disabled, cx),
-            FieldKind::File { pick, access, .. } => self.render_path_pick_field(field, label, pick, *access, false, disabled, cx),
+            FieldKind::Folder { pick, access, suggested } => {
+                self.render_path_pick_field(field, label, pick, *access, true, *suggested, disabled, cx)
+            }
+            FieldKind::File { pick, access, .. } => self.render_path_pick_field(field, label, pick, *access, false, None, disabled, cx),
             FieldKind::List { min, max, item } => self.render_list_field(field, *min, *max, item, disabled, cx),
             FieldKind::Table { rows_from, column } => self.render_table_field(field, rows_from, column, disabled, cx),
             FieldKind::Button { action, variant, confirm } => {
@@ -627,12 +629,17 @@ impl ExtensionSettingsPanel {
         pick: &str,
         access: FileAccess,
         is_dir: bool,
+        suggested: Option<WellKnownFolder>,
         disabled: bool,
         cx: &mut Context<Self>,
     ) -> Div {
         let current = self.values.get(&field.key).and_then(Value::as_str).unwrap_or("").to_owned();
+        // Granted only when the user clicks it, as a pick would be.
+        let suggestion =
+            suggested.filter(|_| current.is_empty() && !disabled).and_then(|f| Some((f, self.suggested_dirs.get(&f)?.clone())));
         let shown = self.display_handle_value(&current, cx);
         let (pick, setting_key) = (pick.to_owned(), field.key.clone());
+        let (suggest_pick, suggest_key) = (pick.clone(), setting_key.clone());
         let clear_key = field.key.clone();
         let access_label = match access {
             FileAccess::Read => tr!("Read only"),
@@ -654,6 +661,18 @@ impl ExtensionSettingsPanel {
                         cx.notify();
                     }),
                 ))
+            })
+            .when_some(suggestion, |d, (folder, path)| {
+                d.child(
+                    button_sm(
+                        SharedString::from(format!("ext-pick-suggest-{}", field.key)),
+                        ButtonKind::Glass,
+                        tr!("Use {folder}", folder = well_known_label(folder)),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.grant_path(suggest_pick.clone(), access, suggest_key.clone(), None, path.clone(), cx);
+                    })),
+                )
             })
             .child(icon_button_sm(
                 SharedString::from(format!("ext-pick-{}", field.key)),
@@ -747,4 +766,15 @@ pub(super) fn multi_chip(
         .when(disabled, |d| d.opacity(0.45))
         .when(!disabled, |d| d.cursor_pointer().hover(|s| s.bg(theme::ink_a(0.08))).on_click(on_click))
         .child(label)
+}
+
+/// A well-known folder's name on its one-click button.
+fn well_known_label(folder: WellKnownFolder) -> &'static str {
+    match folder {
+        WellKnownFolder::Downloads => tr!("Downloads"),
+        WellKnownFolder::Documents => tr!("Documents"),
+        WellKnownFolder::Desktop => tr!("Desktop"),
+        WellKnownFolder::Pictures => tr!("Pictures"),
+        WellKnownFolder::Home => tr!("Home folder"),
+    }
 }

@@ -15,7 +15,7 @@ use heronite_data::ui_state::{ExtSlotPrefs, UiState};
 use heronite_data::AppPaths;
 use heronite_ext::manifest::FileAccess;
 use heronite_ext::permissions::origin_of;
-use heronite_ext::schema::{FieldKind, SettingField, SettingsSchema};
+use heronite_ext::schema::{FieldKind, SettingField, SettingsSchema, WellKnownFolder};
 use heronite_ext::store::InstallOrigin;
 use heronite_ext::supervisor::{ExtStatus, InvokeOptions};
 use heronite_ext::RiskLevel;
@@ -94,6 +94,9 @@ pub struct ExtensionSettingsPanel {
     pub(super) undo_feedback: Option<(bool, String)>,
     /// Persisted extension UI slot overrides (`UiState.ext_slots`).
     pub(super) ext_slots: BTreeMap<String, ExtSlotPrefs>,
+    /// The well-known folders this system has, resolved off the UI thread,
+    /// for a `folder` setting's one-click suggestion.
+    pub(super) suggested_dirs: HashMap<WellKnownFolder, PathBuf>,
 }
 
 impl EventEmitter<PanelEvent> for ExtensionSettingsPanel {}
@@ -137,6 +140,7 @@ impl ExtensionSettingsPanel {
             undo_busy: false,
             undo_feedback: None,
             ext_slots: BTreeMap::new(),
+            suggested_dirs: HashMap::new(),
         };
         panel.load_all(window, cx);
         panel
@@ -178,11 +182,12 @@ impl ExtensionSettingsPanel {
         let app_paths = self.app_paths.clone();
         let settings_task = self.service.update(cx, |s, cx| s.load_settings(&id, cx));
         cx.spawn_in(window, async move |this, cx| {
-            let (catalog, slots) = cx
+            let (catalog, slots, suggested_dirs) = cx
                 .background_spawn(async move {
                     let cat = load_catalog(&data_paths);
                     let ui = UiState::load(&app_paths);
-                    (cat, ui.ext_slots)
+                    let dirs = WellKnownFolder::ALL.into_iter().filter_map(|f| Some((f, f.resolve()?))).collect::<HashMap<_, _>>();
+                    (cat, ui.ext_slots, dirs)
                 })
                 .await;
             let loaded = settings_task.await;
@@ -192,6 +197,7 @@ impl ExtensionSettingsPanel {
                 }
                 panel.loading = false;
                 panel.catalog = catalog;
+                panel.suggested_dirs = suggested_dirs;
                 // One copy for every place that draws (see `ui::hui::slots`).
                 crate::ui::hui::slots::seed_prefs(&slots);
                 panel.ext_slots = crate::ui::hui::slots::prefs();
@@ -446,56 +452,67 @@ impl ExtensionSettingsPanel {
         cx: &mut Context<Self>,
     ) {
         let prompt = if is_dir { tr!("Choose a folder") } else { tr!("Choose a file") };
+        choose_path(window, cx, is_dir, prompt, move |panel: &mut Self, chosen, _, cx| {
+            panel.grant_path(pick_id.clone(), access, setting_key.clone(), list_target.clone(), PathBuf::from(&chosen), cx);
+        });
+    }
+
+    /// Grants `path`, which the user chose (in the picker, or with a
+    /// suggested folder's button), to the setting `setting_key` (or the list
+    /// cell `list_target`), after checking it against the field.
+    pub(super) fn grant_path(
+        &mut self,
+        pick_id: String,
+        access: FileAccess,
+        setting_key: String,
+        list_target: Option<(String, usize, String)>,
+        path: PathBuf,
+        cx: &mut Context<Self>,
+    ) {
         // The field, to check the pick against (`must_exist`, `ext`, filters).
         let field = self.pick_field(&setting_key, list_target.as_ref());
-        choose_path(window, cx, is_dir, prompt, move |panel: &mut Self, chosen, _, cx| {
-            let path = PathBuf::from(&chosen);
-            let ext_id = panel.ext_id.clone();
-            let grant_setting = setting_key.clone();
-            let list_target = list_target.clone();
-            let setting_key = setting_key.clone();
-            let pick_id = pick_id.clone();
-            let probe = path.clone();
-            cx.spawn(async move |this, cx| {
-                // What the path is, off the UI thread; a handle hides it afterwards.
-                let (path_is_dir, path_is_file) = cx.background_spawn(async move { (probe.is_dir(), probe.is_file()) }).await;
-                let problem = field.as_ref().and_then(|f| validate::pick_problem(f, path_is_dir, path_is_file, &path));
-                let task = this.update(cx, |panel, cx| {
-                    if let Some(msg) = &problem {
-                        panel.errors.insert(setting_key.clone(), msg.clone());
-                        cx.notify();
-                        return None;
-                    }
-                    Some(
-                        panel
-                            .service
-                            .update(cx, |s, cx| s.grant_folder_or_file(&ext_id, &pick_id, path, Some(access), Some(grant_setting), cx)),
-                    )
-                });
-                let Ok(Some(task)) = task else { return };
-                let res = task.await;
-                this.update(cx, |panel, cx| {
-                    match res {
-                        Ok(handle) => {
-                            let val = Value::String(handle.0);
-                            if let Some((lkey, idx, skey)) = list_target {
-                                panel.set_list_cell(&lkey, idx, &skey, val);
-                            } else {
-                                panel.values.insert(setting_key.clone(), val);
-                                panel.errors.remove(&setting_key);
-                                panel.save_feedback = None;
-                            }
-                        }
-                        Err(e) => {
-                            panel.errors.insert(setting_key, e);
-                        }
-                    }
+        let ext_id = self.ext_id.clone();
+        let grant_setting = setting_key.clone();
+        let probe = path.clone();
+        cx.spawn(async move |this, cx| {
+            // What the path is, off the UI thread; a handle hides it afterwards.
+            let (path_is_dir, path_is_file) = cx.background_spawn(async move { (probe.is_dir(), probe.is_file()) }).await;
+            let problem = field.as_ref().and_then(|f| validate::pick_problem(f, path_is_dir, path_is_file, &path));
+            let task = this.update(cx, |panel, cx| {
+                if let Some(msg) = &problem {
+                    panel.errors.insert(setting_key.clone(), msg.clone());
                     cx.notify();
-                })
-                .ok();
+                    return None;
+                }
+                Some(
+                    panel
+                        .service
+                        .update(cx, |s, cx| s.grant_folder_or_file(&ext_id, &pick_id, path, Some(access), Some(grant_setting), cx)),
+                )
+            });
+            let Ok(Some(task)) = task else { return };
+            let res = task.await;
+            this.update(cx, |panel, cx| {
+                match res {
+                    Ok(granted) => {
+                        let val = Value::String(granted.handle.0);
+                        if let Some((lkey, idx, skey)) = list_target {
+                            panel.set_list_cell(&lkey, idx, &skey, val);
+                        } else {
+                            panel.values.insert(setting_key.clone(), val);
+                            panel.errors.remove(&setting_key);
+                            panel.save_feedback = None;
+                        }
+                    }
+                    Err(e) => {
+                        panel.errors.insert(setting_key, e);
+                    }
+                }
+                cx.notify();
             })
-            .detach();
-        });
+            .ok();
+        })
+        .detach();
     }
 
     /// The folder or file field a pick is for (a list's item field when

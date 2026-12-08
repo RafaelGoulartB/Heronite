@@ -20,7 +20,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
-use crate::manifest::{enum_text, FileAccess, LibraryReadScope, LibraryWriteScope, Manifest, PickKind, TlsPolicy, DEFAULT_MEMORY};
+use crate::manifest::{
+    enum_text, FileAccess, FileGrantTarget, FilePick, LibraryReadScope, LibraryWriteScope, Manifest, PickKind, TlsPolicy, DEFAULT_MEMORY,
+};
 use crate::schema::FieldKind;
 use crate::ExtError;
 
@@ -194,19 +196,30 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
         ));
     }
     for pick in &p.files.pick {
-        let what = match pick.kind {
-            PickKind::Folder => "a folder",
-            PickKind::File => "a file",
+        let parent = pick.grant == FileGrantTarget::Parent;
+        let what = match (pick.kind, parent) {
+            (PickKind::Folder, _) => "a folder you choose",
+            (PickKind::File, false) => "a file you choose",
+            (PickKind::File, true) => "the whole folder of a file you choose",
         };
         let title = match pick.access {
-            FileAccess::Read => format!("Reads {what} you choose"),
-            FileAccess::ReadWrite => format!("Reads, changes and moves things in {what} you choose"),
-            FileAccess::ReadTrash => format!("Reads {what} you choose and sends items in it to the trash"),
+            FileAccess::Read => format!("Reads {what}"),
+            FileAccess::ReadWrite => format!("Reads, changes and moves things in {what}"),
+            FileAccess::ReadTrash => format!("Reads {what} and sends items in it to the trash"),
         };
         // Read-only is what opening a file does: the user picks it each time.
+        // A parent grant is a folder's, so it is ranked as one.
         let level = if pick.access == FileAccess::Read { Low } else { High };
-        let mut i =
-            item(format!("files.pick.{}:{}", pick.id, pick.access.text()), level, title, "only what you pick, revocable at any time");
+        // Its own key: a pick that starts granting the parent is a new permission.
+        let key = match parent {
+            false => format!("files.pick.{}:{}", pick.id, pick.access.text()),
+            true => format!("files.pick.{}:parent:{}", pick.id, pick.access.text()),
+        };
+        let detail = match parent {
+            false => "only what you pick, revocable at any time",
+            true => "everything beside the file you pick (never your home folder or a drive), revocable at any time",
+        };
+        let mut i = item(key, level, title, detail);
         i.purpose = Some(pick.purpose.clone());
         out.push(i);
     }
@@ -676,6 +689,11 @@ pub struct FileGrant {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub setting: Option<String>,
     pub granted_at: u64,
+    /// The folder a one-shot `grant = "parent"` pick granted: `files.moveDir`
+    /// may move this folder itself (`srcRel: ""`), after which the handle is
+    /// revoked. Never set for a `folder` pick or a setting's folder.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub movable_root: bool,
 }
 
 /// A local origin the user typed, and the certificate pinned for it.
@@ -755,6 +773,55 @@ pub fn origin_of(text: &str) -> Result<String, ExtError> {
 pub struct GrantStore {
     file: PathBuf,
     grants: Mutex<Grants>,
+    /// The folder moves under way ([`Self::claim_move`]); not kept on disk.
+    active_moves: Mutex<ActiveMoves>,
+}
+
+/// The folder moves under way, by the canonical folders they touch.
+#[derive(Default)]
+struct ActiveMoves {
+    next_id: u64,
+    moves: Vec<ActiveMove>,
+}
+
+struct ActiveMove {
+    id: u64,
+    src_handle: HandleId,
+    /// The folder moved away (canonical).
+    src: PathBuf,
+    /// Where it goes (canonical up to the part not made yet).
+    dest: PathBuf,
+    /// The handle's folder itself is moved (a `grant = "parent"` handle).
+    root: bool,
+}
+
+/// A folder move registered with [`GrantStore::claim_move`]; it ends when
+/// this is dropped (also when the move panics).
+pub struct MoveClaim<'a> {
+    store: &'a GrantStore,
+    id: u64,
+}
+
+impl Drop for MoveClaim<'_> {
+    fn drop(&mut self) {
+        self.store.active_moves.lock().moves.retain(|m| m.id != self.id);
+    }
+}
+
+/// `a` and `b` are the same folder or one holds the other.
+fn paths_overlap(a: &Path, b: &Path) -> bool {
+    let (a, b) = (path_key(a), path_key(b));
+    a.starts_with(&b) || b.starts_with(&a)
+}
+
+/// `path` as compared for overlap: case-folded where the filesystem usually
+/// ignores case.
+fn path_key(path: &Path) -> PathBuf {
+    if cfg!(any(windows, target_os = "macos")) {
+        PathBuf::from(path.to_string_lossy().to_lowercase())
+    } else {
+        path.to_path_buf()
+    }
 }
 
 impl GrantStore {
@@ -769,7 +836,61 @@ impl GrantStore {
             }),
             Err(_) => Grants::default(),
         };
-        Self { file, grants: Mutex::new(grants) }
+        Self { file, grants: Mutex::new(grants), active_moves: Mutex::new(ActiveMoves::default()) }
+    }
+
+    /// Registers a move of the canonical folder `src` (of `src_handle`; the
+    /// handle's folder itself when `root`) to `dest`, held until the
+    /// returned claim is dropped. Refused while another move touches either
+    /// of them: its source or destination is `src` or `dest`, holds one or
+    /// lies inside one. So a folder being moved as a whole gets nothing
+    /// moved into or out of it meanwhile (through any handle), it is not
+    /// moved while something is moved into or out of it, and two moves never
+    /// share a destination.
+    pub fn claim_move(&self, src_handle: &HandleId, src: &Path, dest: &Path, root: bool) -> Result<MoveClaim<'_>, ExtError> {
+        let mut active = self.active_moves.lock();
+        for m in &active.moves {
+            let refused = if root && m.root && (m.src_handle == *src_handle || path_key(&m.src) == path_key(src)) {
+                "this folder is already being moved"
+            } else if m.root && paths_overlap(src, &m.src) {
+                "this folder is being moved"
+            } else if m.root && paths_overlap(dest, &m.src) {
+                "the destination folder is being moved"
+            } else if paths_overlap(src, &m.src) || paths_overlap(src, &m.dest) {
+                "another move into or out of this folder is under way"
+            } else if paths_overlap(dest, &m.src) || paths_overlap(dest, &m.dest) {
+                "another move into or out of the destination is under way"
+            } else {
+                continue;
+            };
+            return Err(ExtError::Permission(refused.into()));
+        }
+        active.next_id += 1;
+        let id = active.next_id;
+        active.moves.push(ActiveMove { id, src_handle: src_handle.clone(), src: src.to_path_buf(), dest: dest.to_path_buf(), root });
+        Ok(MoveClaim { store: self, id })
+    }
+
+    /// Whether `handle`'s folder itself is being moved.
+    pub fn root_move_in_progress(&self, handle: &HandleId) -> bool {
+        self.active_moves.lock().moves.iter().any(|m| m.root && m.src_handle == *handle)
+    }
+
+    /// How many folder moves are under way.
+    pub fn moves_in_progress(&self) -> usize {
+        self.active_moves.lock().moves.len()
+    }
+
+    /// Revokes `handle` once its folder itself was moved away. The folder is
+    /// gone, so it is dropped even when `grants.json` cannot be written (a
+    /// stale entry read back later points at nothing).
+    pub fn revoke_moved_root(&self, handle: &HandleId) {
+        let mut grants = self.grants.lock();
+        if grants.handles.remove(handle).is_some() {
+            if let Err(e) = save(&self.file, &grants) {
+                log::warn!("extensions: the moved folder's handle {handle} could not be revoked on disk: {e}");
+            }
+        }
     }
 
     /// A copy of every grant.
@@ -790,6 +911,8 @@ impl GrantStore {
 
     /// Grants the folder or file `path` the user picked for pick `pick_id`
     /// of `m` (with the pick's access, or less), for `setting` if any.
+    /// For a `grant = "parent"` pick, `path` is the chosen file and its
+    /// folder is granted ([`Self::grant_pick`] also gives the file's name).
     pub fn grant_handle(
         &self,
         m: &Manifest,
@@ -798,6 +921,19 @@ impl GrantStore {
         access: Option<FileAccess>,
         setting: Option<&str>,
     ) -> Result<HandleId, ExtError> {
+        self.grant_pick(m, pick_id, path, access, setting).map(|g| g.handle)
+    }
+
+    /// [`Self::grant_handle`], with the chosen file's name inside the
+    /// granted folder for a `grant = "parent"` pick.
+    pub fn grant_pick(
+        &self,
+        m: &Manifest,
+        pick_id: &str,
+        chosen: &Path,
+        access: Option<FileAccess>,
+        setting: Option<&str>,
+    ) -> Result<GrantedPick, ExtError> {
         let pick = m
             .permissions
             .files
@@ -807,16 +943,32 @@ impl GrantStore {
         if !pick.access.covers(access) {
             return Err(ExtError::Permission(format!("pick \"{pick_id}\" allows {}, not {}", pick.access.text(), access.text())));
         }
-        if !path.is_absolute() {
-            return Err(ExtError::Permission(format!("{} is not an absolute path", path.display())));
+        if !chosen.is_absolute() {
+            return Err(ExtError::Permission(format!("{} is not an absolute path", chosen.display())));
         }
+        let (path, rel) = match pick.grant {
+            FileGrantTarget::Parent => {
+                let (folder, name) = parent_grant_target(chosen)?;
+                (folder, Some(name))
+            }
+            FileGrantTarget::Self_ => (chosen.to_path_buf(), None),
+        };
+        let handle = self.insert_handle(pick, &path, access, setting)?;
+        Ok(GrantedPick { handle, rel })
+    }
+
+    fn insert_handle(&self, pick: &FilePick, path: &Path, access: FileAccess, setting: Option<&str>) -> Result<HandleId, ExtError> {
         let granted_at = now_secs();
+        // Only a one-shot pick's parent folder may be moved as a whole: a
+        // setting's folder stays where the setting says.
+        let movable_root = pick.grant == FileGrantTarget::Parent && setting.is_none();
         self.change(|g| {
             // The same pick of the same path (and setting) is one handle.
             if let Some((id, existing)) =
                 g.handles.iter_mut().find(|(_, h)| h.pick == pick.id && h.path == path && h.setting.as_deref() == setting)
             {
                 existing.access = access;
+                existing.movable_root = movable_root;
                 return id.clone();
             }
             let seed = format!("{}\0{}\0{}\0{}", pick.id, path.display(), granted_at, g.handles.len());
@@ -827,11 +979,12 @@ impl GrantStore {
                 FileGrant {
                     pick: pick.id.clone(),
                     path: path.to_path_buf(),
-                    kind: pick.kind,
+                    kind: pick.granted_kind(),
                     access,
                     purpose: pick.purpose.clone(),
                     setting: setting.map(str::to_owned),
                     granted_at,
+                    movable_root,
                 },
             );
             id
@@ -995,7 +1148,8 @@ impl GrantStore {
     /// it no longer has, local origins when it has no `local` any more).
     pub fn retain_allowed(&self, m: &Manifest) -> Result<(), ExtError> {
         self.change(|g| {
-            g.handles.retain(|_, h| m.permissions.files.pick(&h.pick).is_some_and(|p| p.kind == h.kind && p.access.covers(h.access)));
+            g.handles
+                .retain(|_, h| m.permissions.files.pick(&h.pick).is_some_and(|p| p.granted_kind() == h.kind && p.access.covers(h.access)));
             g.optional.retain(|k, _| m.permissions.covers_optional(k));
             if m.permissions.network.local.is_none() {
                 g.local_origins.clear();
@@ -1009,6 +1163,157 @@ impl GrantStore {
             g.hosts.retain(|_, h| url_settings.contains(&h.setting.as_str()));
         })
     }
+}
+
+/// What [`GrantStore::grant_pick`] granted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GrantedPick {
+    pub handle: HandleId,
+    /// For a `grant = "parent"` pick: the chosen file's name inside the
+    /// granted folder (one path segment).
+    pub rel: Option<String>,
+}
+
+/// The folder a `grant = "parent"` pick grants for the chosen `file`, and
+/// the file's name in it. Refuses a file whose folder is one
+/// [`check_parent_folder`] refuses (a drive or filesystem root, a mount
+/// point, the home folder, a standard folder such as Downloads, or one
+/// holding those): one file there must not open everything else.
+pub fn parent_grant_target(file: &Path) -> Result<(PathBuf, String), ExtError> {
+    let meta = std::fs::symlink_metadata(file).map_err(|e| ExtError::Io(format!("the chosen file cannot be used: {e}")))?;
+    if meta.file_type().is_symlink() {
+        return Err(ExtError::Permission("symbolic links cannot be used to grant their parent folder".into()));
+    }
+    if !meta.is_file() {
+        return Err(ExtError::Permission("this pick grants the folder of a file: choose a file".into()));
+    }
+    let raw_parent = file.parent().ok_or_else(|| ExtError::Permission("the chosen file has no folder".into()))?;
+    let folder = std::fs::canonicalize(raw_parent).map_err(|e| ExtError::Io(format!("the chosen file's folder cannot be used: {e}")))?;
+    check_parent_folder(&folder)?;
+    let name = file.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+    match crate::fs_broker::parse_relative_components(name) {
+        Ok(parts) if parts.len() == 1 => Ok((folder, name.to_owned())),
+        _ => Err(ExtError::Permission(format!("\"{}\" cannot be used as a file name here", crate::manifest::shown(name)))),
+    }
+}
+
+/// Refuses `folder` (canonical) as the folder of a `grant = "parent"` pick,
+/// granted at pick time or moved as a whole later: a drive or filesystem
+/// root (`/`, `C:\`), the home folder or one holding it, one of the user's
+/// standard folders ([`user_library_dirs`]: Downloads, Desktop, Documents,
+/// ...) or one holding one, and on Unix a mount point (another drive or
+/// filesystem mounted there, `/media/u/USB`, `/Volumes/X`). A folder inside
+/// them (`~/Downloads/Hades`) is fine.
+pub(crate) fn check_parent_folder(folder: &Path) -> Result<(), ExtError> {
+    let home = dirs::home_dir().and_then(|h| std::fs::canonicalize(h).ok());
+    check_parent_folder_in(folder, home.as_deref(), &user_library_dirs())?;
+    check_not_mount_point(folder)
+}
+
+/// [`check_parent_folder`] but the mount point, with the `home` folder and
+/// the `library` folders given.
+pub(crate) fn check_parent_folder_in(folder: &Path, home: Option<&Path>, library: &[PathBuf]) -> Result<(), ExtError> {
+    if folder.parent().is_none() {
+        return Err(ExtError::Permission(format!(
+            "the file is at the top of a drive ({}): its whole folder cannot be granted; move it into a folder of its own",
+            folder.display()
+        )));
+    }
+    let key = path_key(folder);
+    if let Some(home) = home.map(path_key) {
+        if home == key {
+            return Err(ExtError::Permission(
+                "the file is directly in your home folder: its whole folder cannot be granted; move it into a folder of its own".into(),
+            ));
+        }
+        if home.starts_with(&key) {
+            return Err(ExtError::Permission(format!(
+                "{} holds your home folder: its whole folder cannot be granted; move the file into a folder of its own",
+                folder.display()
+            )));
+        }
+    }
+    for dir in library.iter().map(|d| path_key(d)) {
+        if dir == key {
+            return Err(ExtError::Permission(format!(
+                "the file is directly in one of your standard folders ({}): its whole folder cannot be granted; move it into a folder of its own",
+                folder.display()
+            )));
+        }
+        if dir.starts_with(&key) {
+            return Err(ExtError::Permission(format!(
+                "{} holds one of your standard folders: its whole folder cannot be granted; move the file into a folder of its own",
+                folder.display()
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// The user's standard folders that a `grant = "parent"` pick never grants
+/// whole: Downloads, Desktop, Documents, Pictures, Music, Videos, Public,
+/// Templates and the configuration, data and cache folders, as they exist
+/// here (canonical, and as named when that differs or fails).
+pub(crate) fn user_library_dirs() -> Vec<PathBuf> {
+    let named = [
+        dirs::download_dir(),
+        dirs::desktop_dir(),
+        dirs::document_dir(),
+        dirs::picture_dir(),
+        dirs::audio_dir(),
+        dirs::video_dir(),
+        dirs::public_dir(),
+        dirs::template_dir(),
+        dirs::config_dir(),
+        dirs::config_local_dir(),
+        dirs::data_dir(),
+        dirs::data_local_dir(),
+        dirs::cache_dir(),
+        dirs::state_dir(),
+        dirs::preference_dir(),
+    ];
+    let mut out: Vec<PathBuf> = Vec::new();
+    for dir in named.into_iter().flatten() {
+        if let Ok(canon) = std::fs::canonicalize(&dir) {
+            if !out.contains(&canon) {
+                out.push(canon);
+            }
+        }
+        if !out.contains(&dir) {
+            out.push(dir);
+        }
+    }
+    out
+}
+
+/// Refuses `folder` when another filesystem is mounted there (its device
+/// is not its parent's).
+#[cfg(unix)]
+fn check_not_mount_point(folder: &Path) -> Result<(), ExtError> {
+    use std::os::unix::fs::MetadataExt;
+    let Some(parent) = folder.parent() else { return Ok(()) };
+    // Not following a link: `folder` is canonical, so it and its parent are
+    // the folders themselves.
+    let dev = std::fs::symlink_metadata(folder)?.dev();
+    let parent_dev = std::fs::symlink_metadata(parent)?.dev();
+    if is_mount_point(dev, parent_dev) {
+        return Err(ExtError::Permission(format!(
+            "the file's folder ({}) is a drive of its own (a mount point): its whole folder cannot be granted; move it into a folder of its own",
+            folder.display()
+        )));
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn check_not_mount_point(_folder: &Path) -> Result<(), ExtError> {
+    Ok(())
+}
+
+/// A folder on device `dev` whose parent is on `parent_dev` is a mount point.
+#[cfg_attr(not(unix), allow(dead_code))]
+pub(crate) fn is_mount_point(dev: u64, parent_dev: u64) -> bool {
+    dev != parent_dev
 }
 
 fn check_fingerprint(sha256: &str) -> Result<String, ExtError> {

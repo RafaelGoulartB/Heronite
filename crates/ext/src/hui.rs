@@ -571,6 +571,29 @@ pub enum HuiEffect {
         login_id: String,
         on_complete: String,
     },
+    /// Moves a folder between picked handles (`files.moveDir`) outside the
+    /// script's turns, so a long copy across drives has no time limit.
+    /// Only a turn the user caused may ask for it. `on_progress` gets
+    /// `{ moveId, phase, bytesDone, bytesTotal, filesDone, filesTotal }`,
+    /// `on_done` `{ moveId, ok, rel }` or `{ moveId, ok: false, error }`.
+    MoveDir {
+        move_id: String,
+        src_handle: String,
+        src_rel: String,
+        dest_handle: String,
+        dest_name: String,
+        #[serde(default)]
+        on_progress: Option<String>,
+        on_done: String,
+    },
+}
+
+impl HuiEffect {
+    /// Whether the host may carry it out only for a turn the user caused
+    /// (a click), never for a timer's, a job's or a request's.
+    pub fn needs_gesture(&self) -> bool {
+        matches!(self, Self::MoveDir { .. } | Self::OpenSurface { .. })
+    }
 }
 
 /// Complete response of a HUI `view()` or `update()` turn: surface + optional
@@ -1207,6 +1230,10 @@ pub const MAX_EFFECTS: usize = 32;
 pub const MAX_SCHEDULES: usize = 8;
 /// The most `startJob` effects in one frame.
 pub const MAX_JOBS: usize = 8;
+/// The most `moveDir` effects in one frame.
+pub const MAX_MOVES: usize = 8;
+/// The longest a `moveDir`'s relative path or name may be.
+const MAX_MOVE_PATH_CHARS: usize = 1024;
 /// The shortest and longest a `schedule` waits.
 pub const MIN_SCHEDULE_MS: u64 = 100;
 pub const MAX_SCHEDULE_MS: u64 = 60 * 60 * 1000;
@@ -1236,6 +1263,9 @@ pub fn validate_effects(effects: &[HuiEffect]) -> Result<(), ExtError> {
     }
     if count(|e| matches!(e, HuiEffect::StartJob { .. })) > MAX_JOBS {
         return bad(format!("more than {MAX_JOBS} jobs in a frame"));
+    }
+    if count(|e| matches!(e, HuiEffect::MoveDir { .. })) > MAX_MOVES {
+        return bad(format!("more than {MAX_MOVES} moves in a frame"));
     }
     let ident = |what: &str, v: &str| -> Result<(), ExtError> {
         if v.is_empty() || v.len() > 128 || !v.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.:".contains(&b)) {
@@ -1334,6 +1364,21 @@ pub fn validate_effects(effects: &[HuiEffect]) -> Result<(), ExtError> {
             HuiEffect::AuthWebSignIn { login_id, on_complete } => {
                 ident("login id", login_id)?;
                 ident("onComplete", on_complete)?;
+            }
+            HuiEffect::MoveDir { move_id, src_handle, src_rel, dest_handle, dest_name, on_progress, on_done } => {
+                ident("move id", move_id)?;
+                ident("source handle", src_handle)?;
+                ident("destination handle", dest_handle)?;
+                ident("onDone", on_done)?;
+                if let Some(a) = on_progress {
+                    ident("onProgress", a)?;
+                }
+                // The broker confines them; here only their size and characters.
+                clean_text("source path", src_rel, MAX_MOVE_PATH_CHARS, false)?;
+                if dest_name.trim().is_empty() {
+                    return bad("a move's destination name is empty".into());
+                }
+                clean_text("destination name", dest_name, MAX_MOVE_PATH_CHARS, false)?;
             }
         }
     }
@@ -1570,9 +1615,10 @@ mod tests {
             { "effect": "openMetadataEditor", "game_key": "steam:1" },
             { "effect": "openSurface", "surface": "details", "args": { "a": 1 } },
             { "effect": "authWebSignIn", "login_id": "backloggd", "on_complete": "signedIn" },
+            { "effect": "moveDir", "move_id": "m1", "src_handle": "h0123", "src_rel": "Game", "dest_handle": "h4567", "dest_name": "Games/Game", "on_progress": "moving", "on_done": "moved" },
             { "effect": "close" },
         ]);
-        assert_eq!(frame_with(good).unwrap().effects.len(), 12);
+        assert_eq!(frame_with(good).unwrap().effects.len(), 13);
         let refused = |effect: Value, why: &str| {
             let e = frame_with(json!([effect.clone()])).unwrap_err().to_string();
             assert!(e.contains(why), "{effect}: expected \"{why}\" in {e}");
@@ -1602,6 +1648,20 @@ mod tests {
         refused(json!({ "effect": "startJob", "job_id": "j", "handler": "h h" }), "handler");
         refused(json!({ "effect": "pickFile", "pick_id": "p", "filters": ["a/b"], "on_result": "r" }), "filters");
         refused(json!({ "effect": "openCovers", "game_key": "" }), "game key");
+        let mv = |patch: Value| {
+            let mut m = json!({ "effect": "moveDir", "move_id": "m", "src_handle": "h1", "src_rel": "A", "dest_handle": "h2", "dest_name": "A", "on_done": "done" });
+            m.as_object_mut().unwrap().extend(patch.as_object().unwrap().clone());
+            m
+        };
+        refused(mv(json!({ "move_id": "a b" })), "move id");
+        refused(mv(json!({ "src_handle": "../h" })), "source handle");
+        refused(mv(json!({ "on_progress": "x y" })), "onProgress");
+        refused(mv(json!({ "dest_name": " " })), "destination name is empty");
+        refused(mv(json!({ "src_rel": "a\nb" })), "control");
+        refused(mv(json!({ "dest_name": "x".repeat(1025) })), "exceeds 1024");
+        assert!(frame_with(json!([{ "effect": "moveDir", "move_id": "m" }])).is_err(), "handles and onDone are required");
+        assert!(frame_with(json!([mv(json!({}))])).unwrap().effects[0].needs_gesture());
+        assert!(!HuiEffect::Close.needs_gesture());
         // Counts per frame.
         let many = |n: usize, one: Value| Value::Array(vec![one; n]);
         assert!(frame_with(many(32, json!({ "effect": "close" }))).is_ok());
@@ -1615,6 +1675,23 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("jobs"));
+        assert!(frame_with(many(9, mv(json!({})))).unwrap_err().to_string().contains("moves"));
+        assert!(frame_with(many(8, mv(json!({})))).is_ok());
+    }
+
+    #[test]
+    fn a_move_dir_effect_may_name_its_handles_own_folder() {
+        // `src_rel` "" (or ".") moves a `grant = "parent"` handle's folder
+        // itself; the broker decides whether that handle may.
+        for src_rel in ["", "."] {
+            let effect: HuiEffect = serde_json::from_value(json!({
+                "effect": "moveDir", "move_id": "m", "src_handle": "h1", "src_rel": src_rel,
+                "dest_handle": "h2", "dest_name": "Hades", "on_done": "done"
+            }))
+            .unwrap();
+            assert!(matches!(&effect, HuiEffect::MoveDir { src_rel: r, .. } if r == src_rel));
+            validate_effects(std::slice::from_ref(&effect)).unwrap();
+        }
     }
 
     #[test]
