@@ -1,0 +1,9 @@
+{
+  "Version:": "版本：",
+  "{version} (latest)": "{version}（最新）",
+  "Build {id}": "构建 {id}",
+  "An older version is not updated automatically. To get the newest one later, choose \"Update to the latest version\" in the game's menu.": "旧版本不会自动更新。之后如需获取最新版本，请在游戏菜单中选择“更新到最新版本”。",
+  "Not updated automatically": "不会自动更新",
+  "Update to the latest version": "更新到最新版本",
+  "This game is kept on an older version": "此游戏保持在旧版本"
+}

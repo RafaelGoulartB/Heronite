@@ -74,6 +74,7 @@ impl Downloads {
                 wine_prefix: None,
                 wine_version: None,
                 ignore_free_space: false,
+                build: None,
             },
             cx,
         );

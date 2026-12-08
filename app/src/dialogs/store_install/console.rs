@@ -34,6 +34,21 @@ impl StoreInstallDialog {
             let names = self.platforms.iter().map(|p| SharedString::from(platform_name(p))).collect();
             let index = self.platforms.iter().position(|p| *p == self.platform).unwrap_or(0);
             rows.push(Row::choice("platform", tr!("Platform"), names, index).icon(Icon::Memory).enabled(self.platforms.len() > 1));
+            // Above the language: that row comes and goes while a build's info loads.
+            if !self.builds.is_empty() {
+                let names = self
+                    .builds
+                    .iter()
+                    .enumerate()
+                    .map(|(i, b)| SharedString::from(if i == 0 { tr!("{version} (latest)", version = b.label()) } else { b.label() }))
+                    .collect();
+                let mut row =
+                    Row::choice("build", tr!("Version"), names, self.build_index()).icon(Icon::Update).enabled(self.builds.len() > 1);
+                if self.build.is_some() {
+                    row = row.desc(tr!("Not updated automatically"));
+                }
+                rows.push(row);
+            }
             let languages = self.languages();
             if languages.len() > 1 {
                 let names = languages.iter().map(|l| SharedString::from(language_name(l))).collect();
@@ -172,6 +187,7 @@ impl PadTarget for StoreInstallDialog {
         match self.console_list.on_pad(pad, &rows) {
             Outcome::Changed(id, value) => match (id.as_ref(), value) {
                 ("platform", Value::Choice { index, .. }) => self.set_platform(index, cx),
+                ("build", Value::Choice { index, .. }) => self.set_build(index, cx),
                 ("language", Value::Choice { index, .. }) => {
                     if let Some(l) = self.languages().get(index).cloned() {
                         self.language = l;

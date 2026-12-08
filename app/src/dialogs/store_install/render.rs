@@ -13,7 +13,7 @@ use crate::services::downloads::Store;
 use crate::theme;
 use crate::ui::controls::{action_button, button, caption, card, checkbox, ButtonKind};
 use crate::ui::dialog::{dialog, DialogProps};
-use crate::ui::fields::{choose_path, meta_text, path_field, select_field};
+use crate::ui::fields::{choose_path, meta_text, path_field, select_field, select_menu_field, SelectOption};
 use crate::ui::icon;
 
 impl StoreInstallDialog {
@@ -94,6 +94,7 @@ impl StoreInstallDialog {
             |this: &mut Self, _, cx| {
                 this.platform_open = !this.platform_open;
                 this.language_open = false;
+                this.build_open = false;
                 cx.notify();
             },
             |this: &mut Self, i, _, cx| {
@@ -122,6 +123,7 @@ impl StoreInstallDialog {
             |this: &mut Self, _, cx| {
                 this.language_open = !this.language_open;
                 this.platform_open = false;
+                this.build_open = false;
                 cx.notify();
             },
             move |this: &mut Self, i, _, cx| {
@@ -133,6 +135,56 @@ impl StoreInstallDialog {
             },
         );
         Some(div().flex().gap(px(12.)).child(platform.flex_1().min_w_0()).child(language.flex_1().min_w_0()))
+    }
+
+    /// The GOG build to install: the latest, or an older one GOG still
+    /// serves. Hidden when GOG lists none (Linux installers).
+    fn version_row(&mut self, cx: &mut Context<Self>) -> Option<Div> {
+        if self.store != Store::Gog || self.builds.is_empty() {
+            return None;
+        }
+        let picked = self.build_index();
+        let options: Vec<SelectOption> = self
+            .builds
+            .iter()
+            .enumerate()
+            .map(|(i, b)| SelectOption {
+                label: b.label().into(),
+                selected: i == picked,
+                note: Some(if i == 0 { tr!("Latest") } else { b.date.as_str() }.into()).filter(|n: &SharedString| !n.is_empty()),
+                ..Default::default()
+            })
+            .collect();
+        let current = self.builds.get(picked).map(|b| b.label()).unwrap_or_default();
+        let current = if picked == 0 { tr!("{version} (latest)", version = current) } else { current };
+        let select = select_menu_field(
+            "store-build",
+            Some(tr!("Version:")),
+            current,
+            self.builds.len() < 2,
+            self.build_open,
+            options,
+            None,
+            cx,
+            |this: &mut Self, _, cx| {
+                this.build_open = !this.build_open;
+                this.platform_open = false;
+                this.language_open = false;
+                cx.notify();
+            },
+            |this: &mut Self, i, _, cx| {
+                this.build_open = false;
+                this.set_build(i, cx);
+                cx.notify();
+            },
+        );
+        let mut col = div().flex().flex_col().gap(px(6.)).child(select);
+        if self.build.is_some() {
+            col = col.child(meta_text(tr!(
+                "An older version is not updated automatically. To get the newest one later, choose \"Update to the latest version\" in the game's menu."
+            )));
+        }
+        Some(col)
     }
 
     fn dlc_list(&mut self, cx: &mut Context<Self>) -> Option<Div> {
@@ -263,6 +315,7 @@ impl StoreInstallDialog {
     fn install_body(&mut self, cx: &mut Context<Self>) -> Div {
         let mut body = div().flex().flex_col().gap(px(14.));
         body = body.children(self.choice_row(cx));
+        body = body.children(self.version_row(cx));
         body = body.child(self.size_row());
         let has = !text_of(&self.path, cx).is_empty();
         body = body.child(path_field(

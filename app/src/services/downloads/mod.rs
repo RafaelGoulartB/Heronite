@@ -225,6 +225,12 @@ impl Downloads {
         self.healthy_store_updates(store).count()
     }
 
+    /// A GOG game installed on an older build: it gets no updates until
+    /// "Update to the latest version".
+    pub fn is_pinned(&self, app_name: &str) -> bool {
+        self.store(Store::Gog).pinned.contains(app_name)
+    }
+
     pub fn has_update(&self, app_name: &str) -> bool {
         self.has_real_update(app_name) || self.fake_update.as_deref() == Some(app_name)
     }

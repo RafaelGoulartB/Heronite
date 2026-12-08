@@ -1,0 +1,9 @@
+{
+  "Version:": "Версия:",
+  "{version} (latest)": "{version} (последняя)",
+  "Build {id}": "Сборка {id}",
+  "An older version is not updated automatically. To get the newest one later, choose \"Update to the latest version\" in the game's menu.": "Старая версия не обновляется автоматически. Чтобы позже получить новейшую, выберите «Обновить до последней версии» в меню игры.",
+  "Not updated automatically": "Не обновляется автоматически",
+  "Update to the latest version": "Обновить до последней версии",
+  "This game is kept on an older version": "Эта игра оставлена на старой версии"
+}

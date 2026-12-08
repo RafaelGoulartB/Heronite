@@ -1,5 +1,6 @@
 //! Install information from `gogdl info <id> --os <platform>`: sizes per
-//! language, languages, DLCs, build and folder name.
+//! language, languages, DLCs, build and folder name, and the builds GOG
+//! offers (to install an older one).
 
 use std::collections::BTreeMap;
 
@@ -30,6 +31,46 @@ pub struct Dlc {
     pub sizes: Sizes,
 }
 
+/// A build of the game's main branch that GOG still serves, newest first.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Build {
+    /// What `gogdl download --build` takes.
+    pub id: String,
+    /// The version GOG shows, e.g. `1.5 (A)`; empty for some old builds.
+    pub version_name: String,
+    /// `YYYY-MM-DD` it was published, or empty.
+    pub date: String,
+}
+
+impl Build {
+    /// `1.5 (A)`, else `Build 3091`, for the version list.
+    pub fn label(&self) -> String {
+        if self.version_name.is_empty() {
+            tr!("Build {id}", id = self.id)
+        } else {
+            self.version_name.clone()
+        }
+    }
+}
+
+/// The main-branch builds of `gogdl info`'s `builds` (GOG's content system
+/// answer), in GOG's order: newest first. Beta branches need a password and
+/// are left out.
+fn parse_builds(doc: &Value) -> Vec<Build> {
+    let Some(items) = doc.pointer("/builds/items").and_then(Value::as_array) else { return Vec::new() };
+    items
+        .iter()
+        .filter(|b| b.get("branch").is_none_or(Value::is_null))
+        .filter_map(|b| {
+            Some(Build {
+                id: id_text(b.get("build_id"))?,
+                version_name: text(b, "version_name"),
+                date: b.get("date_published").and_then(Value::as_str).and_then(|d| d.get(..10)).unwrap_or_default().to_string(),
+            })
+        })
+        .collect()
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct InstallInfo {
     pub platform: String,
@@ -43,6 +84,9 @@ pub struct InstallInfo {
     pub version_etag: String,
     /// Raw size table; Linux has just `"*"`.
     pub sizes: Sizes,
+    /// Builds that can be installed instead of the latest (newest first);
+    /// empty for Linux installers.
+    pub builds: Vec<Build>,
 }
 
 fn bytes(v: Option<&Value>) -> u64 {
@@ -91,6 +135,7 @@ impl InstallInfo {
             folder_name: text(doc, "folder_name"),
             version_etag: text(doc, "versionEtag"),
             sizes,
+            builds: parse_builds(doc),
         }
     }
 
@@ -146,13 +191,20 @@ pub fn os_name(platform: &str) -> &'static str {
     }
 }
 
-fn cache_key(app_name: &str, platform: &str) -> String {
-    format!("{app_name}_{platform}")
+fn cache_key(app_name: &str, platform: &str, build: Option<&str>) -> String {
+    match build {
+        Some(build) => format!("{app_name}_{platform}_{build}"),
+        None => format!("{app_name}_{platform}"),
+    }
 }
 
-/// Runs `gogdl info` and returns its JSON. Network.
-fn fetch(gogdl: &Gogdl, app_name: &str, platform: &str) -> Result<Value> {
-    let out = gogdl.run(&["info", app_name, "--os", platform])?;
+/// Runs `gogdl info` (for `build`, else the latest) and returns its JSON. Network.
+fn fetch(gogdl: &Gogdl, app_name: &str, platform: &str, build: Option<&str>) -> Result<Value> {
+    let mut args = vec!["info", app_name, "--os", platform];
+    if let Some(build) = build {
+        args.extend(["--build", build]);
+    }
+    let out = gogdl.run(&args)?;
     if out.stderr.contains("Game doesn't support content system api") {
         bail!(tr!("This game cannot be installed for {platform}", platform = platform));
     }
@@ -169,22 +221,29 @@ fn fetch(gogdl: &Gogdl, app_name: &str, platform: &str) -> Result<Value> {
     }
 }
 
-/// Install information, from the 6 hour cache when it has it.
+/// Install information of the latest build, from the 6 hour cache when it has it.
 pub fn install_info(paths: &DataPaths, gogdl: &Gogdl, app_name: &str, platform: &str) -> Result<InstallInfo> {
+    install_info_of(paths, gogdl, app_name, platform, None)
+}
+
+/// [`install_info`] of `build` (`None`: the latest).
+pub fn install_info_of(paths: &DataPaths, gogdl: &Gogdl, app_name: &str, platform: &str, build: Option<&str>) -> Result<InstallInfo> {
     let platform = os_name(platform);
     let cache = CacheStore::new(paths, CACHE, Some(LIFESPAN_MINUTES));
-    let key = cache_key(app_name, platform);
-    if let Some(doc) = cache.get(&key) {
+    if let Some(doc) = cache.get(&cache_key(app_name, platform, build)) {
         return Ok(InstallInfo::parse(platform, &doc));
     }
-    install_info_fresh(paths, gogdl, app_name, platform)
+    fresh(paths, gogdl, app_name, platform, build)
 }
 
 /// [`install_info`] asking gogdl again (after an update).
 pub fn install_info_fresh(paths: &DataPaths, gogdl: &Gogdl, app_name: &str, platform: &str) -> Result<InstallInfo> {
-    let platform = os_name(platform);
-    let doc = fetch(gogdl, app_name, platform)?;
-    if let Err(err) = CacheStore::new(paths, CACHE, Some(LIFESPAN_MINUTES)).set(&cache_key(app_name, platform), doc.clone()) {
+    fresh(paths, gogdl, app_name, os_name(platform), None)
+}
+
+fn fresh(paths: &DataPaths, gogdl: &Gogdl, app_name: &str, platform: &str, build: Option<&str>) -> Result<InstallInfo> {
+    let doc = fetch(gogdl, app_name, platform, build)?;
+    if let Err(err) = CacheStore::new(paths, CACHE, Some(LIFESPAN_MINUTES)).set(&cache_key(app_name, platform, build), doc.clone()) {
         log::warn!("saving the install information: {err:#}");
     }
     Ok(InstallInfo::parse(platform, &doc))
@@ -235,6 +294,23 @@ mod tests {
         assert_eq!(info.size_for("fr-FR", &[]), (1000, 3000));
         assert_eq!(info.size_for("en-US", &["222".into()]), (1301, 3702));
         assert_eq!(info.size_for("en-US", &["111".into(), "222".into(), "999".into()]), (1311, 3722));
+    }
+
+    #[test]
+    fn builds_of_the_main_branch_are_listed_newest_first() {
+        let mut doc = windows_doc();
+        doc["builds"] = json!({"total_count": 4, "items": [
+            {"build_id": "58076094395251196", "branch": null, "version_name": "1.5 (CS) GOG 0.2", "date_published": "2024-11-05T10:31:15+0000", "generation": 2},
+            {"build_id": "999", "branch": "beta", "version_name": "2.0 beta", "date_published": "2025-01-01T00:00:00+0000", "generation": 2},
+            {"build_id": "50001904414408462", "branch": null, "version_name": "1.5 (A)", "date_published": "2017-03-22T08:59:43+0000", "generation": 2},
+            {"build_id": 3091, "branch": null, "version_name": "", "date_published": "2015-01-02T09:55:57+0000", "generation": 1, "legacy_build_id": 26564157}
+        ]});
+        let builds = InstallInfo::parse("windows", &doc).builds;
+        assert_eq!(builds.iter().map(|b| b.id.as_str()).collect::<Vec<_>>(), ["58076094395251196", "50001904414408462", "3091"]);
+        assert_eq!((builds[1].version_name.as_str(), builds[1].date.as_str()), ("1.5 (A)", "2017-03-22"));
+        assert_eq!((builds[1].label(), builds[2].label()), ("1.5 (A)".to_string(), "Build 3091".to_string()));
+        // `builds` is `{}` when gogdl has none, and missing for Linux installers.
+        assert!(InstallInfo::parse("windows", &windows_doc()).builds.is_empty());
     }
 
     #[test]
@@ -289,6 +365,10 @@ mod tests {
         assert_eq!(calls_of(&tool).len(), 1);
         install_info_fresh(&paths, &g, "42", "windows").unwrap();
         assert_eq!(calls_of(&tool).len(), 2);
+        // An older build is asked for (and cached) on its own.
+        install_info_of(&paths, &g, "42", "windows", Some("77")).unwrap();
+        install_info_of(&paths, &g, "42", "windows", Some("77")).unwrap();
+        assert_eq!(calls_of(&tool)[2..], ["info 42 --os windows --build 77"]);
     }
 
     #[test]

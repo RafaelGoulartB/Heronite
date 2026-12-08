@@ -1,0 +1,9 @@
+{
+  "Version:": "Version :",
+  "{version} (latest)": "{version} (la plus récente)",
+  "Build {id}": "Build {id}",
+  "An older version is not updated automatically. To get the newest one later, choose \"Update to the latest version\" in the game's menu.": "Une ancienne version n'est pas mise à jour automatiquement. Pour obtenir la plus récente plus tard, choisissez « Mettre à jour vers la dernière version » dans le menu du jeu.",
+  "Not updated automatically": "Pas de mise à jour automatique",
+  "Update to the latest version": "Mettre à jour vers la dernière version",
+  "This game is kept on an older version": "Ce jeu reste sur une ancienne version"
+}

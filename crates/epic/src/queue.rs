@@ -35,6 +35,9 @@ pub struct InstallParams {
     /// legendary has one that can be skipped). Not in Heroic's format.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ignore_free_space: bool,
+    /// GOG: the build to install instead of the latest (Heroic's `build`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build: Option<String>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }

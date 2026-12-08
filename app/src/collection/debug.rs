@@ -437,6 +437,13 @@ impl CollectionView {
                     self.open_achievements(&key, window, cx);
                 }
             }
+            // The store's install dialog of the selected game.
+            "store-install" => {
+                if let Some(key) = self.selected.as_ref().map(|k| k.to_string()) {
+                    self.epic.pending = Some(super::epic::Request::Install { key, import: false });
+                    cx.notify();
+                }
+            }
             "links" => {
                 if let Some(key) = self.selected.as_ref().map(|k| k.to_string()) {
                     self.open_game_links(&key, window, cx);
