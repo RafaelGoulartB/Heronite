@@ -289,7 +289,7 @@ pub fn merge_metadata(args: MergeArgs<'_>) -> CollectionGameMetadata {
     }
 
     // Asked only when the ratings were: the age ratings fill skips a record marked asked.
-    if chosen(AGE_RATINGS) && args.candidates.iter().any(|c| matches!(c.source, "igdb" | "steam")) {
+    if chosen(AGE_RATINGS) && args.candidates.iter().any(|c| matches!(c.source, "igdb" | "steam" | crate::gamedb::ID)) {
         next.extra.insert(AGE_CHECKED.into(), serde_json::Value::String(now_iso()));
     }
     next.app_name = args.app_name.to_owned();
@@ -384,6 +384,31 @@ mod tests {
         assert_eq!(out.title.as_deref(), Some("Title"));
         assert!(out.fetched_at.is_some() && out.fetch_error.is_none());
         assert!(!out.field_sources.contains_key("themes"));
+    }
+
+    #[test]
+    fn steam_supplies_background_while_gamedb_supplies_details() {
+        let gamedb = md(|m| {
+            m.description = Some("richer catalogue description".into());
+            m.hero_url = Some("gamedb artwork".into());
+            m.cover_url = Some("gamedb cover".into());
+        });
+        let steam = md(|m| {
+            m.description = Some("store description".into());
+            m.hero_url = Some("steam library hero".into());
+            m.cover_url = Some("steam library cover".into());
+        });
+        let pr = priority();
+        let cands = [MergeCandidate { source: "gamedb", metadata: &gamedb }, MergeCandidate { source: "steam", metadata: &steam }];
+        let out = merge(None, &cands, &pr, true, false, None);
+        assert_eq!(out.description.as_deref(), Some("richer catalogue description"));
+        assert_eq!(out.field_sources["description"], "gamedb");
+        assert_eq!(out.hero_url.as_deref(), Some("steam library hero"));
+        assert_eq!(out.field_sources["hero"], "steam");
+        assert_eq!(out.cover_url.as_deref(), Some("gamedb cover"));
+        assert_eq!(out.field_sources["cover"], "gamedb");
+        let out = merge(None, &cands[..1], &pr, true, false, None);
+        assert_eq!(out.hero_url.as_deref(), Some("gamedb artwork"));
     }
 
     #[test]
@@ -519,8 +544,8 @@ mod tests {
     fn preferred_source_goes_first() {
         let pr = priority();
         let out = with_preferred_source(&pr, Some("lutris"));
-        assert_eq!(out["description"], ["lutris", "igdb", "steam", "store", "playnite", "launchbox"]);
-        assert_eq!(out["gameModes"], ["lutris", "igdb", "launchbox"]);
+        assert_eq!(out["description"], ["lutris", "igdb", "gamedb", "steam", "store", "playnite", "launchbox"]);
+        assert_eq!(out["gameModes"], ["lutris", "igdb", "gamedb", "launchbox"]);
         assert_eq!(with_preferred_source(&pr, Some("auto")), pr);
         assert_eq!(with_preferred_source(&pr, None), pr);
     }

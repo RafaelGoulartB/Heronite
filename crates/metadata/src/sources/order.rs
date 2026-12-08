@@ -203,6 +203,10 @@ mod tests {
         normalize_metadata(None)
     }
 
+    fn enabled_default(m: &MetadataSettings, field: &str) -> Vec<String> {
+        default_field_priority(field).into_iter().filter(|id| is_on(m, id)).collect()
+    }
+
     fn ids(list: &[&SourceDescriptor]) -> Vec<String> {
         list.iter().map(|d| d.id.clone()).collect()
     }
@@ -219,11 +223,14 @@ mod tests {
         for m in [untouched(), normalize_metadata(Some(&MetadataSettings::default()))] {
             assert!(!reg.is_order_customised(&m));
             for field in ALL_FIELDS.into_iter().chain([STORE_MEDIA]) {
-                assert_eq!(reg.field_order(&m, field), default_field_priority(field), "{field}");
+                assert_eq!(reg.field_order(&m, field), enabled_default(&m, field), "{field}");
                 assert_eq!(reg.base_order(&m, field), default_field_priority(field), "{field}");
             }
             let mut merged = m.field_priority.clone();
             merged.shift_remove(STORE_MEDIA);
+            for list in merged.values_mut() {
+                list.retain(|id| is_on(&m, id));
+            }
             assert_eq!(reg.field_orders(&m), merged, "what the merge used before");
         }
         assert_eq!(reg.order(&untouched()), reg.descriptors().map(|d| d.id.clone()).collect::<Vec<_>>());
@@ -251,7 +258,7 @@ mod tests {
         m.field_priority.insert("genres".into(), vec!["steam".into(), "igdb".into()]);
         moved(&reg, &mut m, "lutris", 0);
         assert!(reg.is_order_customised(&m));
-        assert_eq!(ids(&reg.ordered(&m, SourceKind::Details)), ["lutris", "igdb", "steam", "store", "playnite", "launchbox"]);
+        assert_eq!(ids(&reg.ordered(&m, SourceKind::Details)), ["lutris", "igdb", "steam", "store", "playnite", "launchbox", "gamedb"]);
         for field in METADATA_FIELDS {
             let order = reg.field_order(&m, field);
             if field == "genres" {
@@ -276,10 +283,62 @@ mod tests {
         assert_eq!(m.source_order.len(), reg.descriptors().count());
         moved(&reg, &mut m, "lutris", 3);
         assert!(m.source_order.is_empty() && !reg.is_order_customised(&m));
-        assert_eq!(reg.field_order(&m, "cover"), default_field_priority("cover"));
+        assert_eq!(reg.field_order(&m, "cover"), enabled_default(&m, "cover"));
         // A hidden or unknown source cannot be moved.
         assert!(reg.order_after_move(&m, "playnite", 0).is_none());
         assert!(reg.order_after_move(&m, "elsewhere", 0).is_none());
+    }
+
+    #[test]
+    fn gamedb_is_off_until_enabled_and_respects_saved_priorities() {
+        let reg = SourceRegistry::for_tests();
+        let mut m = untouched();
+        // An existing settings file without GameDB in the default series order.
+        m.field_priority.insert("series".into(), strings(&["igdb", "playnite"]));
+        m.field_priority.insert("releaseDate".into(), strings(&["steam", "igdb"]));
+        assert!(!is_field_customised(&m, "series"));
+        assert!(is_field_customised(&m, "releaseDate"));
+        assert_eq!(reg.field_order(&m, "series"), ["igdb", "playnite"]);
+        assert_eq!(reg.field_order(&m, "releaseDate"), ["steam", "igdb", "launchbox"]);
+        set_on(&mut m, "gamedb", true);
+        assert_eq!(reg.field_order(&m, "series"), ["igdb", "gamedb", "playnite"]);
+        assert_eq!(reg.field_order(&m, "releaseDate"), ["steam", "igdb", "launchbox", "gamedb"]);
+        set_field_on(&mut m, "gamedb", "series", false);
+        assert_eq!(reg.field_order(&m, "series"), ["igdb", "playnite"]);
+    }
+
+    #[test]
+    fn enabled_gamedb_follows_igdb_except_steam_backgrounds_and_media() {
+        let reg = SourceRegistry::for_tests();
+        let mut m = untouched();
+        set_on(&mut m, "gamedb", true);
+        let source = reg.get("gamedb").unwrap();
+        for field in ALL_FIELDS.into_iter().chain([STORE_MEDIA]) {
+            let list = reg.field_order(&m, field);
+            let at = list.iter().position(|id| id == "gamedb");
+            assert_eq!(at.is_some(), source.provides(field), "default order for {field}");
+            if let Some(at) = at {
+                assert_eq!(list.get(at - 1).map(String::as_str), Some(if field == "hero" { "steam" } else { "igdb" }), "{field}");
+            }
+        }
+        assert_eq!(reg.field_order(&m, "hero")[..3], ["igdb", "steam", "gamedb"]);
+        assert_eq!(reg.field_order(&m, STORE_MEDIA)[..3], ["steam", "igdb", "gamedb"]);
+    }
+
+    #[test]
+    fn a_saved_background_preference_is_preserved_until_reset() {
+        let reg = SourceRegistry::for_tests();
+        let mut m = untouched();
+        set_on(&mut m, "gamedb", true);
+        m.field_priority.insert("hero".into(), strings(&["igdb", "gamedb", "steam", "lutris", "playnite", "launchbox"]));
+        let mut m = normalize_metadata(Some(&m));
+        assert!(is_field_customised(&m, "hero"));
+        assert_eq!(reg.field_order(&m, "hero")[..3], ["igdb", "gamedb", "steam"]);
+        reset_field(&mut m, "hero");
+        assert!(!is_field_customised(&m, "hero"));
+        assert_eq!(reg.field_order(&m, "hero")[..3], ["igdb", "steam", "gamedb"]);
+        set_on(&mut m, "gamedb", false);
+        assert_eq!(reg.field_order(&m, "hero"), ["igdb", "steam", "lutris", "playnite", "launchbox"]);
     }
 
     #[test]
@@ -290,7 +349,7 @@ mod tests {
         assert!(!reg.is_order_customised(&m), "an unknown id alone is not a move");
         moved(&reg, &mut m, "webimages", 0);
         assert_eq!(ids(&reg.ordered(&m, SourceKind::Pictures)), ["webimages", "steamgriddb", "libretro"]);
-        assert_eq!(ids(&reg.ordered(&m, SourceKind::Details)), ["igdb", "steam", "store", "lutris", "playnite", "launchbox"]);
+        assert_eq!(ids(&reg.ordered(&m, SourceKind::Details)), ["igdb", "steam", "store", "lutris", "playnite", "launchbox", "gamedb"]);
         assert_eq!(m.source_order.first().map(String::as_str), Some("elsewhere"));
         // Back in order, the unknown id still keeps the list.
         moved(&reg, &mut m, "webimages", 2);
@@ -298,7 +357,7 @@ mod tests {
         assert!(!reg.is_order_customised(&m));
         // Past the end: last.
         moved(&reg, &mut m, "igdb", 99);
-        assert_eq!(ids(&reg.ordered(&m, SourceKind::Details)), ["steam", "store", "lutris", "launchbox", "playnite", "igdb"]);
+        assert_eq!(ids(&reg.ordered(&m, SourceKind::Details)), ["steam", "store", "lutris", "launchbox", "playnite", "gamedb", "igdb"]);
     }
 
     #[test]
@@ -324,7 +383,7 @@ mod tests {
         let shown = reg.field_order(&m, "cover");
         assert_eq!(shown, ["igdb", "steam", "lutris", "playnite", "launchbox", "libretro"]);
         let list = reg.field_list_to_save(&m, "cover", &["lutris".into(), "steam".into()]);
-        assert_eq!(list, ["lutris", "steam", "igdb", "playnite", "store", "launchbox", "libretro"]);
+        assert_eq!(list, ["lutris", "steam", "igdb", "gamedb", "playnite", "store", "launchbox", "libretro"]);
         m.field_priority.insert("cover".into(), list);
         assert!(is_field_customised(&m, "cover"));
         assert_eq!(reg.field_order(&m, "cover"), ["lutris", "steam", "igdb", "playnite", "launchbox", "libretro"]);
@@ -332,7 +391,7 @@ mod tests {
         assert_eq!(reg.field_order(&m, "cover"), ["lutris", "steam", "igdb", "playnite", "store", "launchbox", "libretro"]);
         reset_field(&mut m, "cover");
         assert!(!is_field_customised(&m, "cover"));
-        assert_eq!(reg.field_order(&m, "cover"), default_field_priority("cover"));
+        assert_eq!(reg.field_order(&m, "cover"), enabled_default(&m, "cover"));
     }
 
     #[test]
@@ -342,7 +401,7 @@ mod tests {
         // What every settings file saved before them: the default of then.
         m.field_priority.insert("cover".into(), strings(&["igdb", "steam", "lutris", "playnite", "store"]));
         assert!(!is_field_customised(&m, "cover"));
-        assert_eq!(reg.field_order(&m, "cover"), default_field_priority("cover"));
+        assert_eq!(reg.field_order(&m, "cover"), enabled_default(&m, "cover"));
         // A list the user set then: they join its end, and only where they fill.
         m.field_priority.insert("cover".into(), strings(&["store", "igdb"]));
         assert_eq!(reg.field_order(&m, "cover"), ["store", "igdb", "launchbox", "libretro"]);
@@ -372,11 +431,11 @@ mod tests {
         let reg = SourceRegistry::for_tests();
         let mut m = untouched();
         // What a build before LaunchBox saved: its default, without LaunchBox and libretro.
-        let before: Vec<String> = default_field_priority("cover").into_iter().filter(|id| id != "launchbox" && id != "libretro").collect();
+        let before: Vec<String> = default_field_priority("cover").into_iter().filter(|id| !ADDED_SOURCES.contains(&id.as_str())).collect();
         assert_eq!(before.last().map(String::as_str), Some("store"));
         m.field_priority.insert("cover".into(), before);
         assert!(!is_field_customised(&m, "cover"));
-        assert_eq!(reg.field_order(&m, "cover"), default_field_priority("cover"));
+        assert_eq!(reg.field_order(&m, "cover"), enabled_default(&m, "cover"));
         m.field_priority.insert("coverSquare".into(), vec!["steamgriddb".into()]);
         assert!(!is_field_customised(&m, "coverSquare"));
         assert_eq!(reg.field_order(&m, "coverSquare"), ["steamgriddb", "launchbox", "libretro"]);
@@ -394,7 +453,7 @@ mod tests {
         ] {
             m.field_priority.insert(field.into(), strings(saved));
             assert!(!is_field_customised(&m, field), "{field}");
-            assert_eq!(reg.field_order(&m, field), default_field_priority(field), "{field}");
+            assert_eq!(reg.field_order(&m, field), enabled_default(&m, field), "{field}");
         }
         // A list the user set then gets them at its end, only where they fill.
         m.field_priority.insert("coverWide".into(), strings(&["steamgriddb", "steam"]));
@@ -426,7 +485,7 @@ mod tests {
         assert_eq!(orders["cover"], ["launchbox", "igdb", "steam", "lutris", "playnite", "store", "libretro"]);
         assert_eq!(orders["gameModes"], ["launchbox", "igdb"]);
         assert_eq!(orders["coverSquare"], ["steamgriddb", "launchbox", "libretro"], "SteamGridDB did not match by title here");
-        assert_eq!(orders["themes"], default_field_priority("themes"), "LaunchBox does not fill it");
+        assert_eq!(orders["themes"], enabled_default(&m, "themes"), "LaunchBox does not fill it");
         // SteamGridDB matched by title too: LaunchBox's square cover first.
         assert_eq!(led(&m, &["steamgriddb"])["coverSquare"], ["launchbox", "steamgriddb", "libretro"]);
         // libretro-thumbnails leads too, and follows LaunchBox (registry order) ahead of the title matches.

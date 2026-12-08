@@ -618,5 +618,7 @@
   "Restored {title}.": "Игра «{title}» восстановлена.",
   "Restoring…": "Восстановление…",
   "{n} game of a store or launcher to bring back": "Доступна для восстановления {n} игра из магазина/лаунчера",
-  "{n} games of a store or launcher to bring back": "Доступно для восстановления {n} игр из магазинов/лаунчеров"
+  "{n} games of a store or launcher to bring back": "Доступно для восстановления {n} игр из магазинов/лаунчеров",
+  "Data from IGDB via LizardByte GameDB. Experimental keyless PC game metadata, matched by store ID or exact title and release year when known.": "Данные IGDB через LizardByte GameDB. Экспериментальные метаданные игр для ПК без ключа API, сопоставляемые по идентификатору магазина или точному названию и году выхода, если он известен.",
+  "Data from IGDB via LizardByte GameDB": "Данные IGDB через LizardByte GameDB"
 }

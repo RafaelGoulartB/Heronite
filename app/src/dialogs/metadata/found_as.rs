@@ -13,8 +13,9 @@
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use heronite_data::source_prefs::ids::GAMEDB;
 use heronite_i18n::tr;
-use heronite_metadata::{NotAsked, SourceAnswer, SourceState};
+use heronite_metadata::{MetadataPreview, NotAsked, SourceAnswer, SourceState};
 
 use super::{Busy, MetadataDialog};
 use crate::dialogs::metadata_update::words;
@@ -66,6 +67,13 @@ impl Agreed {
 /// A muted line, or an accent link, in the column.
 fn line(text: impl Into<SharedString>) -> Div {
     div().text_size(px(12.)).line_height(px(16.)).text_color(theme::text_dim()).child(text.into())
+}
+
+/// Credit candidate data even when it is left out of the proposal, and
+/// saved GameDB fields even when the provider is off or unreachable.
+fn shows_gamedb_data(p: &MetadataPreview) -> bool {
+    p.sources.iter().any(|s| s.source == GAMEDB && matches!(s.answer, SourceAnswer::Found { .. }))
+        || p.current.iter().chain(std::iter::once(&p.proposed)).any(|md| md.field_sources.values().any(|id| id == GAMEDB))
 }
 
 impl MetadataDialog {
@@ -288,8 +296,14 @@ impl MetadataDialog {
                 }
             }
         }
-        let key_hint =
-            preview.as_ref().is_some_and(|p| !p.igdb_configured && !p.offline).then(|| {
+        let key_hint = preview
+            .as_ref()
+            .is_some_and(|p| {
+                !p.igdb_configured
+                    && !p.offline
+                    && !p.sources.iter().any(|s| s.source == "gamedb" && matches!(&s.answer, SourceAnswer::Found { used: true, .. }))
+            })
+            .then(|| {
                 div()
                     .flex()
                     .flex_col()
@@ -320,6 +334,7 @@ impl MetadataDialog {
                 .px(px(4.))
                 .text_color(theme::caution_text())
         });
+        let attribution = preview.as_ref().filter(|p| shows_gamedb_data(p)).map(|_| line(labels::gamedb_attribution()).px(px(4.)));
         let error = self.error.clone().map(|e| line(e).px(px(4.)).text_color(theme::danger_text()));
         let again = icon_button_sm(
             "md-again",
@@ -337,6 +352,7 @@ impl MetadataDialog {
             .child(div().text_size(px(12.5)).text_color(theme::text_muted()).child(tr!("Found as")))
             .children(key_hint)
             .children(review)
+            .children(attribution)
             .child(list)
             .children(error)
             .child(again.flex_none())
@@ -357,4 +373,40 @@ pub(super) fn busy_line(text: &'static str) -> Div {
         .border_color(theme::card_border())
         .child(icon(Icon::FaSpinner, px(13.), theme::accent()))
         .child(div().text_size(px(12.5)).text_color(theme::text_muted()).child(text))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{shows_gamedb_data, MetadataPreview, SourceAnswer, SourceState, GAMEDB};
+
+    #[test]
+    fn gamedb_attribution_follows_displayed_candidates_and_saved_fields() {
+        let mut p = MetadataPreview {
+            app_name: "example".into(),
+            current: None,
+            proposed: Default::default(),
+            candidates: Vec::new(),
+            igdb_configured: false,
+            offline: false,
+            sources: vec![SourceState { source: GAMEDB.into(), answer: SourceAnswer::NotFound }],
+            locks: Vec::new(),
+            review: None,
+        };
+        assert!(!shows_gamedb_data(&p));
+
+        // Even a candidate not picked by the merge is displayed in Found as.
+        let hit = serde_json::from_value(serde_json::json!({"source": GAMEDB})).unwrap();
+        p.sources[0].answer = SourceAnswer::Found { hit, pinned: false, used: false };
+        assert!(shows_gamedb_data(&p));
+
+        // The record may retain fields after GameDB is switched off.
+        p.sources.clear();
+        p.proposed.field_sources.insert("series".into(), "steam".into());
+        assert!(!shows_gamedb_data(&p));
+        p.proposed.field_sources.insert("cover".into(), GAMEDB.into());
+        assert!(shows_gamedb_data(&p));
+        p.current = Some(std::mem::take(&mut p.proposed));
+        p.offline = true;
+        assert!(shows_gamedb_data(&p));
+    }
 }

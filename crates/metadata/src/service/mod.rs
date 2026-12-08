@@ -80,6 +80,7 @@ pub struct MetadataService {
     pub http: Http,
     igdb: Arc<Igdb>,
     steam: Arc<SteamState>,
+    gamedb: Arc<crate::gamedb::GameDbState>,
     hltb: HltbClient,
     playnite: Arc<RwLock<Option<Arc<dyn PlayniteSource>>>>,
     /// Swapped whole when an extension is added or removed; readers keep
@@ -116,6 +117,7 @@ impl MetadataService {
     pub fn with_endpoints(paths: DataPaths, endpoints: Endpoints) -> Self {
         let igdb = Arc::new(Igdb::new());
         let steam = Arc::new(SteamState::default());
+        let gamedb = Arc::new(crate::gamedb::GameDbState::default());
         let playnite = Arc::new(RwLock::new(None));
         let launchbox = Arc::new(crate::launchbox::LaunchBox::new());
         let sources = SourceRegistry::builtin(Shared {
@@ -124,12 +126,14 @@ impl MetadataService {
             stores: Arc::new(StoreLibraries::default()),
             playnite: playnite.clone(),
             launchbox: launchbox.clone(),
+            gamedb: gamedb.clone(),
         });
         Self {
             paths,
             http: Http::new(endpoints),
             igdb,
             steam,
+            gamedb,
             hltb: HltbClient::new(),
             playnite,
             sources: RwLock::new(Arc::new(sources)),

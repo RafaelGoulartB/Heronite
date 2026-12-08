@@ -20,6 +20,10 @@ pub(crate) fn name(raw: &str) -> &str {
     tr(raw)
 }
 
+pub(crate) fn gamedb_attribution() -> &'static str {
+    tr!("Data from IGDB via LizardByte GameDB")
+}
+
 /// The store or brand mark of a source that has one in the app's icons.
 fn logo(id: &str) -> Option<Icon> {
     Some(match id {
@@ -31,8 +35,12 @@ fn logo(id: &str) -> Option<Icon> {
 }
 
 /// Two letters for a source without a logo: the capitals of its name
-/// ("SteamGridDB" → "SG"), else its first two letters.
-fn monogram(name: &str) -> String {
+/// ("SteamGridDB" → "SG"), else its first two letters. GameDB's explicit
+/// mark keeps it distinct from LaunchBox, which would otherwise share LB.
+fn monogram(id: &str, name: &str) -> String {
+    if id == ids::GAMEDB {
+        return "GD".into();
+    }
     let caps: String = name.chars().filter(|c| c.is_uppercase()).take(2).collect();
     if caps.chars().count() == 2 {
         return caps;
@@ -61,7 +69,7 @@ pub(crate) fn mark(id: &str, name: &str, size: f32) -> Div {
                 .text_size(px((size * 0.34).max(8.)))
                 .font_weight(theme::W_BOLD)
                 .text_color(theme::readable(c))
-                .child(monogram(name))
+                .child(monogram(id, name))
         }
     }
 }
@@ -254,21 +262,37 @@ pub(crate) fn when_asked(d: &SourceDescriptor) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{gives, monogram};
+    use std::collections::BTreeMap;
+
+    use heronite_metadata::sources::builtin_descriptors;
+
+    use super::{gives, logo, monogram, name};
 
     #[test]
     fn monograms_take_the_capitals_else_the_first_letters() {
-        assert_eq!(monogram("SteamGridDB"), "SG");
-        assert_eq!(monogram("HowLongToBeat"), "HL");
-        assert_eq!(monogram("IGDB"), "IG");
-        assert_eq!(monogram("ProtonDB"), "PD");
-        assert_eq!(monogram("Lutris"), "Lu");
-        assert_eq!(monogram("novels"), "No");
+        assert_eq!(monogram("steamgriddb", "SteamGridDB"), "SG");
+        assert_eq!(monogram("howlongtobeat", "HowLongToBeat"), "HL");
+        assert_eq!(monogram("igdb", "IGDB"), "IG");
+        assert_eq!(monogram("protondb", "ProtonDB"), "PD");
+        assert_eq!(monogram("lutris", "Lutris"), "Lu");
+        assert_eq!(monogram("novels", "novels"), "No");
+    }
+
+    #[test]
+    fn built_in_source_monograms_are_distinct() {
+        let mut marks = BTreeMap::new();
+        // Sources drawn with an actual icon do not display a monogram.
+        for d in builtin_descriptors().iter().filter(|d| logo(&d.id).is_none()) {
+            let mark = monogram(&d.id, name(&d.name));
+            let previous = marks.insert(mark.clone(), d.id.as_str());
+            assert!(previous.is_none(), "{mark} is shared by {previous:?} and {}", d.id);
+        }
+        assert_eq!(marks.get("GD").copied(), Some("gamedb"));
+        assert_eq!(marks.get("LB").copied(), Some("launchbox"));
     }
 
     #[test]
     fn a_source_reads_from_its_descriptor_alone() {
-        use heronite_metadata::sources::builtin_descriptors;
         // A fallback source about a kind of game, as an extension's manifest gives it.
         let novels: heronite_metadata::sources::SourceDescriptor = serde_json::from_value(serde_json::json!({
             "id": "novels", "name": "Novels", "kind": "details", "asked": "asFallback",
