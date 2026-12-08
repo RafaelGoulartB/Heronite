@@ -138,11 +138,10 @@ fn first_executable(candidates: &[&str]) -> Option<std::path::PathBuf> {
         .find(|p| std::fs::metadata(p).is_ok_and(|m| heronite_platform::fs::is_executable(p, &m)))
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::first_executable;
 
-    #[cfg(unix)]
     #[test]
     fn picks_the_first_executable_system_tool_in_order() {
         let dir = tempfile::tempdir().unwrap();
