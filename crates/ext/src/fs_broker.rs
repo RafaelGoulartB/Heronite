@@ -1868,9 +1868,15 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().unwrap();
         let folder = fs::canonicalize(dir.path()).unwrap();
         assert!(check_movable_root(&folder, &folder).is_ok());
-        let not_canonical = folder.join("sub/..");
-        fs::create_dir_all(folder.join("sub")).unwrap();
-        assert!(check_movable_root(&not_canonical, &folder).is_err(), "changed since it was picked");
+        let other = folder.join("sub");
+        fs::create_dir_all(&other).unwrap();
+        assert!(
+            matches!(
+                check_movable_root(&other, &folder),
+                Err(ExtError::Permission(m)) if m.contains("changed since it was picked")
+            ),
+            "changed since it was picked"
+        );
         let top = folder.ancestors().last().unwrap();
         assert!(check_movable_root(top, top).is_err(), "a filesystem root");
         if let Some(home) = dirs::home_dir().and_then(|h| fs::canonicalize(h).ok()) {
