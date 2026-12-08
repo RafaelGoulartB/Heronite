@@ -630,7 +630,7 @@ pub fn group_thousands(n: u64) -> String {
 pub fn fmt_hours_short(secs: f64) -> String {
     let h = secs / 3600.;
     if h >= 100. {
-        format!("{}h", group_thousands(h.round() as u64))
+        tr!("{h}h", h = group_thousands(h.round() as u64))
     } else {
         fmt_secs(secs)
     }
