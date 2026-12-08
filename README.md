@@ -90,6 +90,28 @@ On atomic desktops (Bazzite, Silverblue, Kinoite), add the [COPR repo file](http
 
 </details>
 
+<details>
+<summary><b>NixOS / Nix</b></summary>
+
+#### ❄️ NixOS and Nix
+
+Run it from the flake (it builds from source the first time):
+
+```bash
+nix run github:RafaelGoulartB/Heronite
+```
+
+On NixOS, add the flake as an input and its module:
+
+```nix
+imports = [ inputs.heronite.nixosModules.default ];
+programs.heronite.enable = true;
+```
+
+`nix flake update` and a rebuild install new versions. The overlay, Home Manager, the package's options, and the note on native Linux games (`programs.nix-ld`) are in [`packaging/nix`](packaging/nix/README.md).
+
+</details>
+
 
 
 The Windows files are not code-signed yet, so SmartScreen may warn about them: choose **More info**, then **Run anyway**.
