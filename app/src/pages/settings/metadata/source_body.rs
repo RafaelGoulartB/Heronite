@@ -37,8 +37,13 @@ pub(super) fn body(d: &SettingsPage, r: &SourceRow, indent: f32, cx: &mut Contex
                 .flex()
                 .flex_wrap()
                 .gap(px(12.))
-                .child(external_link("md-gamedb-igdb", "igdb.com", "https://www.igdb.com/".into()))
-                .child(external_link("md-gamedb-project", "github.com/LizardByte/GameDB", "https://github.com/LizardByte/GameDB".into())),
+                .child(external_link("md-gamedb-igdb", "igdb.com", "https://www.igdb.com/".into(), Some(Icon::BrandIgdb)))
+                .child(external_link(
+                    "md-gamedb-project",
+                    "github.com/LizardByte/GameDB",
+                    "https://github.com/LizardByte/GameDB".into(),
+                    None,
+                )),
         );
     }
     col = col.children(extension::problem_block(r, cx));
@@ -74,14 +79,14 @@ fn help(o: &OptionRow) -> Option<AnyElement> {
     match (o.option.link.clone(), text) {
         (Some(link), text) => {
             let text = text.unwrap_or_else(|| link.clone());
-            Some(external_link(SharedString::from(format!("md-link-{}", o.option.key)), text, link).mt(px(6.)).into_any_element())
+            Some(external_link(SharedString::from(format!("md-link-{}", o.option.key)), text, link, None).mt(px(6.)).into_any_element())
         }
         (None, Some(text)) => Some(meta_text(text).mt(px(6.)).into_any_element()),
         (None, None) => None,
     }
 }
 
-fn external_link(id: impl Into<ElementId>, text: impl Into<SharedString>, link: String) -> Stateful<Div> {
+fn external_link(id: impl Into<ElementId>, text: impl Into<SharedString>, link: String, brand: Option<Icon>) -> Stateful<Div> {
     div()
         .id(id)
         .flex()
@@ -93,6 +98,7 @@ fn external_link(id: impl Into<ElementId>, text: impl Into<SharedString>, link: 
         .cursor_pointer()
         .hover(|s| s.opacity(0.8))
         .on_click(move |_, _, _| crate::ui::open_external(&link))
+        .children(brand.map(|ic| icon(ic, px(16.), theme::readable(theme::accent()))))
         .child(div().min_w_0().child(text.into()))
         .child(icon(Icon::OpenInNew, px(13.), theme::readable(theme::accent())))
 }
