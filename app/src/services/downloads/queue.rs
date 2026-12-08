@@ -206,6 +206,7 @@ impl Downloads {
                         game_info: req.game_info.clone(),
                         size: req.size.clone(),
                         ignore_free_space: req.ignore_free_space,
+                        build: req.build.clone(),
                         ..Default::default()
                     };
                     add_install(&manager, &data_paths, base);
@@ -441,6 +442,7 @@ impl Downloads {
                 wine_prefix: None,
                 wine_version: None,
                 ignore_free_space: false,
+                build: None,
             },
             cx,
         );

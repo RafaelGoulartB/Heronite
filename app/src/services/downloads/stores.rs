@@ -22,6 +22,8 @@ struct Local {
     owned: usize,
     installed: usize,
     updates: Vec<String>,
+    /// GOG games kept on an older build.
+    pinned: Vec<String>,
 }
 
 fn read_local(paths: &DataPaths, store: Store) -> Local {
@@ -37,6 +39,7 @@ fn read_local(paths: &DataPaths, store: Store) -> Local {
                 owned: stats.owned,
                 installed: stats.installed,
                 updates: heronite_gog::updates::cached_updates(paths),
+                pinned: heronite_gog::installed::load(paths).into_iter().filter(|g| g.pinned_version).map(|g| g.app_name).collect(),
             }
         }
         Store::Amazon => {
@@ -50,6 +53,7 @@ fn read_local(paths: &DataPaths, store: Store) -> Local {
                 owned: stats.owned,
                 installed: stats.installed,
                 updates: heronite_amazon::updates::cached_updates(paths),
+                pinned: Vec::new(),
             }
         }
         Store::Itch => {
@@ -63,6 +67,7 @@ fn read_local(paths: &DataPaths, store: Store) -> Local {
                 owned: stats.owned,
                 installed: stats.installed,
                 updates: heronite_itch::ops::cached_updates(paths),
+                pinned: Vec::new(),
             }
         }
     }
@@ -157,6 +162,7 @@ impl Downloads {
         st.owned = local.owned;
         st.installed = local.installed;
         st.updates = local.updates.into_iter().collect();
+        st.pinned = local.pinned.into_iter().collect();
     }
 
     /// Account, counts and known updates of `store` from its files.

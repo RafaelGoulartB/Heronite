@@ -1,6 +1,6 @@
 //! Install / import dialog of a GOG or Amazon Games game: install folder with
-//! free space, platform and language (GOG), DLCs, sizes from gogdl / nile, and
-//! the Wine settings on Linux. "Import game" adds a copy that is already on disk.
+//! free space, platform, language and version (GOG), DLCs, sizes from gogdl /
+//! nile, and the Wine settings on Linux. "Import game" adds a copy that is already on disk.
 
 mod console;
 mod render;
@@ -14,7 +14,7 @@ use heronite_data::DataPaths;
 use heronite_epic::disk::{self, DiskSpace};
 use heronite_epic::util::{file_size, remove_special_characters};
 use heronite_gog::cmd::Gogdl;
-use heronite_gog::info::{Dlc, InstallInfo as GogInfo};
+use heronite_gog::info::{Build, Dlc, InstallInfo as GogInfo};
 use heronite_i18n::Lang;
 use heronite_wine::WineInstallation;
 use serde_json::Value;
@@ -57,6 +57,12 @@ pub struct StoreInstallDialog {
     /// GOG language code (empty when the game lists none).
     language: String,
     language_open: bool,
+    /// GOG builds of the platform, newest first (kept while another one's
+    /// sizes load); empty for Linux installers.
+    builds: Vec<Build>,
+    /// The older build to install; `None`: the latest.
+    build: Option<String>,
+    build_open: bool,
     dlcs: Vec<(Dlc, bool)>,
     path: Entity<InputState>,
     space: Option<DiskSpace>,
@@ -191,6 +197,9 @@ impl StoreInstallDialog {
             load_token: 0,
             language: String::new(),
             language_open: false,
+            builds: Vec::new(),
+            build: None,
+            build_open: false,
             dlcs: Vec::new(),
             path,
             space: None,
@@ -211,6 +220,10 @@ impl StoreInstallDialog {
         };
         if store == Store::Gog {
             this.load_platforms(cx);
+            // `HERONITE_DEBUG_INSTALL_BUILD=<build id>`: that build picked;
+            // `HERONITE_DEBUG_OPEN_SELECT=store-build`: the version menu open.
+            this.build = crate::env::value("HERONITE_DEBUG_INSTALL_BUILD");
+            this.build_open = crate::env::value("HERONITE_DEBUG_OPEN_SELECT").as_deref() == Some("store-build");
         }
         if mode == StoreInstallMode::Install {
             this.load_info(cx);
@@ -253,8 +266,9 @@ impl StoreInstallDialog {
         .detach();
     }
 
-    /// Asks the store's tool for the sizes (and GOG's languages and DLCs) of
-    /// the chosen platform. The first use may download the tool.
+    /// Asks the store's tool for the sizes (and GOG's languages, DLCs and
+    /// builds) of the chosen platform and build. The first use may download
+    /// the tool.
     fn load_info(&mut self, cx: &mut Context<Self>) {
         self.info = None;
         self.info_error = None;
@@ -262,13 +276,14 @@ impl StoreInstallDialog {
         self.load_token += 1;
         let token = self.load_token;
         let (data_paths, app, store, platform) = (self.data_paths.clone(), self.app_name.clone(), self.store, self.platform.clone());
+        let build = self.build.clone();
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_spawn(async move {
                     match store {
                         Store::Gog => {
                             let gogdl = Gogdl::locate_or_install(&data_paths)?;
-                            heronite_gog::info::install_info(&data_paths, &gogdl, &app, &platform).map(Loaded::Gog)
+                            heronite_gog::info::install_info_of(&data_paths, &gogdl, &app, &platform, build.as_deref()).map(Loaded::Gog)
                         }
                         Store::Amazon => {
                             let nile = Nile::locate_or_install(&data_paths)?;
@@ -298,6 +313,9 @@ impl StoreInstallDialog {
         if let Loaded::Gog(i) = &loaded {
             log::info!("install info of {}: {} languages, {} DLCs", self.app_name, i.languages.len(), i.dlcs.len());
             self.dlcs = i.dlcs.iter().cloned().map(|d| (d, true)).collect();
+            if !i.builds.is_empty() {
+                self.builds = i.builds.clone();
+            }
             if !i.languages.contains(&self.language) {
                 self.language = if i.languages.is_empty() { String::new() } else { i.default_language(ui_language()) };
             }
@@ -356,7 +374,25 @@ impl StoreInstallDialog {
         }
         self.platform = platform;
         self.language.clear();
+        self.builds.clear();
+        self.build = None;
         self.load_info(cx);
+    }
+
+    /// Picks the build at `index` of [`Self::builds`] (0: the latest) and
+    /// loads its sizes.
+    fn set_build(&mut self, index: usize, cx: &mut Context<Self>) {
+        let build = if index == 0 { None } else { self.builds.get(index).map(|b| b.id.clone()) };
+        if build == self.build {
+            return;
+        }
+        self.build = build;
+        self.load_info(cx);
+    }
+
+    /// Index in [`Self::builds`] of the chosen build.
+    fn build_index(&self) -> usize {
+        self.build.as_ref().and_then(|id| self.builds.iter().position(|b| b.id == *id)).unwrap_or(0)
     }
 
     fn selected_dlcs(&self) -> Vec<String> {
@@ -435,6 +471,7 @@ impl StoreInstallDialog {
             wine_prefix,
             wine_version,
             ignore_free_space: false,
+            build: self.build.clone(),
         };
         services::downloads(cx).update(cx, |s, cx| s.queue_install(req, cx));
         cx.emit(DialogEvent::Close);

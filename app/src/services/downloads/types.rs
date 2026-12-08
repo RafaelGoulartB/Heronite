@@ -113,6 +113,8 @@ pub struct StoreState {
     pub owned: usize,
     pub installed: usize,
     pub updates: HashSet<String>,
+    /// Games kept on an older build (GOG): no update is looked for.
+    pub pinned: HashSet<String>,
     pub refreshing: bool,
     pub logging_in: bool,
     /// Last problem of login / refresh, for the store's page.
@@ -143,6 +145,8 @@ pub struct InstallRequest {
     /// "Force install" with too little free space: legendary skips its own
     /// check (gogdl and nile cannot).
     pub ignore_free_space: bool,
+    /// GOG: an older build to install instead of the latest.
+    pub build: Option<String>,
 }
 
 #[derive(Clone, Debug)]

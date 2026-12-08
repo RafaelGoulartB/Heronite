@@ -301,6 +301,7 @@ impl EpicInstallDialog {
             wine_prefix,
             wine_version,
             ignore_free_space: self.not_enough(),
+            build: None,
         };
         services::downloads(cx).update(cx, |s, cx| s.queue_install(req, cx));
         cx.emit(DialogEvent::Close);
@@ -321,6 +322,7 @@ impl EpicInstallDialog {
             wine_prefix,
             wine_version,
             ignore_free_space: false,
+            build: None,
         };
         services::downloads(cx).update(cx, |s, cx| s.queue_install(req, cx));
         cx.emit(DialogEvent::Close);

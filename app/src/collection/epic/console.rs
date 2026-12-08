@@ -18,9 +18,10 @@ impl CollectionView {
             return Vec::new();
         }
         let svc = self.epic_service(cx);
-        let (busy, queued, update) = {
+        let (busy, queued, update, pinned) = {
             let s = svc.read(cx);
-            (s.busy_of(&game.app_name).is_some(), s.queued(&game.app_name).is_some(), s.has_update(&game.app_name))
+            let pinned = game.runner == "gog" && s.is_pinned(&game.app_name);
+            (s.busy_of(&game.app_name).is_some(), s.queued(&game.app_name).is_some(), s.has_update(&game.app_name), pinned)
         };
         let cloud = super::has_cloud_saves(game);
         // Moving or verifying the files of a running game would pull them from under it.
@@ -83,6 +84,13 @@ impl CollectionView {
         if !flags.third_party {
             if update {
                 rows.push(Row::action("epic:update", tr!("Update")).icon(Icon::Update));
+            } else if pinned {
+                // Installed on an older build: updates are not looked for.
+                rows.push(
+                    Row::action("epic:update", tr!("Update to the latest version"))
+                        .icon(Icon::Update)
+                        .desc(tr!("This game is kept on an older version")),
+                );
             }
             if !playing && !itch {
                 rows.push(Row::action("epic:verify", tr!("Verify and repair")).icon(Icon::Build));
@@ -123,7 +131,7 @@ impl CollectionView {
             "epic:relocate" => Some(Request::Relocate(k)),
             "epic:forget" => Some(Request::Forget(k)),
             "epic:update" => {
-                self.epic_direct(key, cx);
+                self.epic_update(key, cx);
                 None
             }
             "epic:sync" => {

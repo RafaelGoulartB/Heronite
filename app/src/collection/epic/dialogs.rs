@@ -20,19 +20,6 @@ use crate::services::downloads::Store;
 use heronite_i18n::tr;
 
 impl CollectionView {
-    /// Context-menu actions that need no dialog (the row id tells which).
-    pub(super) fn epic_direct(&mut self, key: &str, cx: &mut Context<Self>) {
-        // `update` and `sync`: decided by what the game offers.
-        let Some(game) = self.epic_game(key) else { return };
-        let svc = self.epic_service(cx);
-        let update = svc.read(cx).has_update(&game.app_name);
-        if update {
-            self.epic_update(key, cx);
-        } else {
-            self.epic_sync_saves(&game, cx);
-        }
-    }
-
     pub(super) fn epic_open_modify(&mut self, key: &str, cx: &mut Context<Self>) {
         let Some(game) = self.epic_game(key) else { return };
         let info = Self::epic_game_info(&game);
