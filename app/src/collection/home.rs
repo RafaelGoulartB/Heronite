@@ -97,16 +97,23 @@ impl CollectionView {
             return;
         }
         let hidden_from = (!self.ui.show_hidden).then(|| self.data_paths.clone());
+        let lib = self.lib.clone();
         self.home.listing = Some(cx.spawn(async move |this, cx| {
             let shots = cx
                 .background_spawn(async move {
-                    let skip: Vec<heronite_media::GameQuery> = hidden_from
+                    use heronite_media::GameQuery;
+                    let skip: Vec<GameQuery> = hidden_from
                         .map(|paths| heronite_data::config_games::list_entries(&paths, "hidden"))
                         .unwrap_or_default()
                         .into_iter()
-                        .map(|(app, title)| heronite_media::GameQuery::new(if title.is_empty() { app } else { title }))
+                        .map(|(app, title)| GameQuery::new(if title.is_empty() { app } else { title }))
                         .collect();
-                    heronite_media::list_all_screenshots(std::path::Path::new(&folder), &skip)
+                    // A folder a game that shows takes its screenshots from stays.
+                    let keep: Vec<GameQuery> = match (&lib, skip.is_empty()) {
+                        (Some(lib), false) => lib.games.iter().filter(|g| !g.hidden).map(|g| GameQuery::from_game(g)).collect(),
+                        _ => Vec::new(),
+                    };
+                    heronite_media::list_all_screenshots(std::path::Path::new(&folder), &skip, &keep)
                 })
                 .await;
             this.update(cx, |this, cx| {
@@ -122,9 +129,12 @@ impl CollectionView {
 
     /// The library loaded again: a game hidden since, or the hidden games put
     /// away, leave the screenshots shown (the one on screen stays when it may).
+    /// Away from the Home the list is dropped: it is read again there.
     pub(super) fn relist_home_shots(&mut self, cx: &mut Context<Self>) {
         if self.home.mode == Some(HomeBackground::RandomScreenshot) {
             self.list_home_shots(true, cx);
+        } else {
+            self.home.shots.clear();
         }
     }
 
