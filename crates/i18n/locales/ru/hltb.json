@@ -1,0 +1,17 @@
+{
+  "Asks HowLongToBeat about the game you select, then again after a month.": "Загружает время прохождения с HowLongToBeat при выборе игры и обновляет его раз в месяц.",
+  "Change match…": "Изменить совпадение…",
+  "Couldn't reach HowLongToBeat. Try again later.": "Не удалось подключиться к HowLongToBeat. Попробуйте позже.",
+  "How long a game takes to beat, from howlongtobeat.com. Heronite is not affiliated with HowLongToBeat.": "Данные о времени прохождения с сайта howlongtobeat.com. Heronite не связан с HowLongToBeat.",
+  "HowLongToBeat has no times for this game.": "На HowLongToBeat нет данных для этой игры.",
+  "HowLongToBeat match": "Совпадение на HowLongToBeat",
+  "HowLongToBeat times updated.": "Время прохождения из HowLongToBeat обновлено.",
+  "Match automatically": "Сопоставлять автоматически",
+  "Match picked by you": "Выбрано вручную",
+  "Matched by a similar name": "Найдено по похожему названию",
+  "Matched by a similar name: {name}": "Найдено по похожему названию: {name}",
+  "No games found. Try another name.": "Игры не найдены. Попробуйте другое название.",
+  "Not on HowLongToBeat": "Отсутствует на HowLongToBeat",
+  "Pick the game the times are of. Your pick is kept when the times are refreshed.": "Выберите нужную игру — ваш выбор сохранится при последующих обновлениях.",
+  "Search HowLongToBeat": "Поиск на HowLongToBeat"
+}

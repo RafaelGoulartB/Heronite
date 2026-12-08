@@ -1,0 +1,23 @@
+{
+  "Chart": "График",
+  "Could not read the sign-in session.": "Не удалось прочитать данные сеанса входа.",
+  "Extension · {name}": "Расширение · {name}",
+  "Finish": "Готово",
+  "Folder": "Папка",
+  "Installed extensions, permissions and settings": "Установленные расширения, разрешения и настройки",
+  "More extension actions": "Дополнительные действия расширения",
+  "No file selected": "Файл не выбран",
+  "No folder selected": "Папка не выбрана",
+  "No items": "Нет элементов",
+  "Nothing to show.": "Нечего отображать.",
+  "Progress": "Прогресс",
+  "Select file": "Выбрать файл",
+  "Select folder": "Выбрать папку",
+  "Signed in to {name}": "Выполнен вход в {name}",
+  "Tab": "Вкладка",
+  "The login window needs WebKitGTK 4.1, which is not installed.": "Для окна авторизации требуется WebKitGTK 4.1, который не установлен.",
+  "The login window stopped unexpectedly.": "Окно авторизации неожиданно закрылось.",
+  "Unsupported component: {kind}": "Неподдерживаемый компонент: {kind}",
+  "{name} — Sign in": "{name} — Вход",
+  "{name}: {err}": "{name}: {err}"
+}

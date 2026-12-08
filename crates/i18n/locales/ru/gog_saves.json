@@ -1,0 +1,9 @@
+{
+  "Could not load the save folders: {error}": "Не удалось загрузить список папок сохранений: {error}",
+  "Default folder": "Папка по умолчанию",
+  "GOG lists these folders. They are kept in the game's settings (gogSaves).": "GOG определяет эти папки; они сохраняются в настройках игры (gogSaves).",
+  "GOG lists these folders. They are kept in the game's settings (gogSaves); refresh them after changing the Wine prefix.": "GOG определяет эти папки (сохраняются в gogSaves); обновите список после смены префикса Wine.",
+  "Loading the save folders…": "Загрузка списка папок сохранений…",
+  "Refresh locations": "Обновить пути",
+  "Save folders": "Папки сохранений"
+}

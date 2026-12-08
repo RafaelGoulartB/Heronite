@@ -31,12 +31,13 @@ pub enum Lang {
     De,
     Fr,
     ZhCn,
+    Ru,
 }
 
 impl Lang {
-    pub const ALL: [Lang; 6] = [Lang::En, Lang::PtBr, Lang::Es, Lang::De, Lang::Fr, Lang::ZhCn];
+    pub const ALL: [Lang; 7] = [Lang::En, Lang::PtBr, Lang::Es, Lang::De, Lang::Fr, Lang::ZhCn, Lang::Ru];
     /// The languages with a `locales/` folder.
-    pub const TRANSLATED: [Lang; 5] = [Lang::PtBr, Lang::Es, Lang::De, Lang::Fr, Lang::ZhCn];
+    pub const TRANSLATED: [Lang; 6] = [Lang::PtBr, Lang::Es, Lang::De, Lang::Fr, Lang::ZhCn, Lang::Ru];
 
     /// BCP 47 tag, also what the settings file stores.
     pub fn code(self) -> &'static str {
@@ -47,6 +48,7 @@ impl Lang {
             Lang::De => "de",
             Lang::Fr => "fr",
             Lang::ZhCn => "zh-CN",
+            Lang::Ru => "ru",
         }
     }
 
@@ -59,6 +61,7 @@ impl Lang {
             Lang::De => "Deutsch",
             Lang::Fr => "Français",
             Lang::ZhCn => "简体中文",
+            Lang::Ru => "Русский",
         }
     }
 
@@ -75,6 +78,7 @@ impl Lang {
             "de" => Some(Lang::De),
             "fr" => Some(Lang::Fr),
             "zh" => Some(Lang::ZhCn),
+            "ru" => Some(Lang::Ru),
             _ => None,
         }
     }
@@ -86,6 +90,7 @@ impl Lang {
             3 => Lang::De,
             4 => Lang::Fr,
             5 => Lang::ZhCn,
+            6 => Lang::Ru,
             _ => Lang::En,
         }
     }
@@ -94,14 +99,14 @@ impl Lang {
     /// (German capitalizes them, like English).
     pub fn lowercase_names(self) -> bool {
         // Chinese has no letter case: either answer is a no-op there.
-        matches!(self, Lang::PtBr | Lang::Es | Lang::Fr | Lang::ZhCn)
+        matches!(self, Lang::PtBr | Lang::Es | Lang::Fr | Lang::ZhCn | Lang::Ru)
     }
 
     /// Decimal separator (`1.5` / `1,5`).
     pub fn decimal_separator(self) -> char {
         match self {
             Lang::En | Lang::ZhCn => '.',
-            Lang::PtBr | Lang::Es | Lang::De | Lang::Fr => ',',
+            Lang::PtBr | Lang::Es | Lang::De | Lang::Fr | Lang::Ru => ',',
         }
     }
 
@@ -184,6 +189,7 @@ fn translations(lang: Lang) -> Option<&'static HashMap<String, String>> {
     static DE_MAP: OnceLock<HashMap<String, String>> = OnceLock::new();
     static FR_MAP: OnceLock<HashMap<String, String>> = OnceLock::new();
     static ZH_CN_MAP: OnceLock<HashMap<String, String>> = OnceLock::new();
+    static RU_MAP: OnceLock<HashMap<String, String>> = OnceLock::new();
     let cell = match lang {
         Lang::En => return None,
         Lang::PtBr => &PT_BR_MAP,
@@ -191,6 +197,7 @@ fn translations(lang: Lang) -> Option<&'static HashMap<String, String>> {
         Lang::De => &DE_MAP,
         Lang::Fr => &FR_MAP,
         Lang::ZhCn => &ZH_CN_MAP,
+        Lang::Ru => &RU_MAP,
     };
     Some(cell.get_or_init(|| {
         let mut map = HashMap::new();
@@ -213,6 +220,7 @@ pub fn embedded_files(lang: Lang) -> &'static [(&'static str, &'static str)] {
         Lang::De => DE,
         Lang::Fr => FR,
         Lang::ZhCn => ZH_CN,
+        Lang::Ru => RU,
     }
 }
 
@@ -340,7 +348,7 @@ pub fn grouped(v: i64) -> String {
     let sep = match current() {
         Lang::En | Lang::ZhCn => ',',
         Lang::PtBr | Lang::Es | Lang::De => '.',
-        Lang::Fr => '\u{202f}',
+        Lang::Fr | Lang::Ru => '\u{202f}',
     };
     let digits = v.unsigned_abs().to_string();
     let mut out = String::with_capacity(digits.len() + digits.len() / 3 + 1);

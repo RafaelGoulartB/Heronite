@@ -1,0 +1,16 @@
+{
+  "A store can have a folder of its own: choose it on the store's page, in Stores.": "У каждого магазина может быть своя папка установки: выберите её на странице магазина в разделе «Магазины».",
+  "Choose a folder to keep the games of {client} out of its Wine prefix.": "Выберите папку, чтобы хранить игры {client} за пределами его префикса Wine.",
+  "Choose the install folder of {store}": "Выберите папку установки для {store}",
+  "Default install folder, from Settings → General": "Папка установки по умолчанию (из «Настройки → Общие»)",
+  "Heronite sets this folder in {client} each time it opens it, so new games go here. Games already installed stay where they are.": "Heronite задаёт этот путь в {client} при каждом его запуске, поэтому новые игры будут ставиться сюда (уже установленные останутся на месте).",
+  "Inside its Wine prefix": "Внутри его префикса Wine",
+  "New {store} games are installed here. The install dialog can still put one somewhere else.": "Новые игры из {store} будут устанавливаться сюда (в окне установки можно выбрать другую папку).",
+  "Only for {store}": "Только для {store}",
+  "Path in {client}": "Путь в {client}",
+  "Use default": "По умолчанию",
+  "Use the default folder": "Использовать папку по умолчанию",
+  "{client} asks where to install each game: choose {path}. Games already installed stay where they are.": "При установке {client} запросит путь: выберите {path} (уже установленные игры останутся на месте).",
+  "{client} is open: close it and open it again for the change to apply.": "Клиент {client} сейчас открыт: перезапустите его, чтобы изменения вступили в силу.",
+  "{client}'s own folder": "Собственная папка {client}"
+}

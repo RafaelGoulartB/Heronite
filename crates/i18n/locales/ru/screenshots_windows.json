@@ -1,0 +1,6 @@
+{
+  "Shortcut registered with Windows and ready. The game's monitor is captured with DXGI Desktop Duplication.": "Горячая клавиша зарегистрирована в Windows. Захват экрана выполняется через DXGI Desktop Duplication.",
+  "The shortcut {accelerator} could not be registered: {error}": "Не удалось зарегистрировать сочетание {accelerator}: {error}",
+  "The shortcut {accelerator} is already used by another program": "Сочетание {accelerator} уже занято другой программой",
+  "While a game runs, Windows hands this shortcut to Heronite alone: the game does not receive it, so pick keys the game does not use.": "Во время игры Windows передаёт это сочетание только в Heronite (игра его не получит), поэтому выберите клавиши, не используемые в игре."
+}

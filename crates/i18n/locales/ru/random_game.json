@@ -1,0 +1,23 @@
+{
+  "Pick a random game": "Случайная игра",
+  "Pick a random installed game": "Случайная установленная игра",
+  "Pick a random game you have not played": "Случайная незапускавшаяся игра",
+  "Pick a random favourite": "Случайная игра из избранного",
+  "Pick a random game from the whole Collection": "Случайная игра из всей коллекции",
+  "Pick a random game: {category}": "Случайная игра: {category}",
+  "Pick another": "Выбрать другую",
+  "No game to pick from": "Нет подходящих игр для выбора",
+  "It is the only game to pick from": "Это единственная подходящая игра",
+  "From the {n} game on screen": "Из {n} игры на экране",
+  "From the {n} games on screen": "Из {n} игр на экране",
+  "From the whole Collection: {n} game": "Из всей коллекции ({n} игра)",
+  "From the whole Collection: {n} games": "Из всей коллекции ({n} игр)",
+  "From your {n} installed game": "Из {n} установленной игры",
+  "From your {n} installed games": "Из {n} установленных игр",
+  "From the {n} game you have not played": "Из {n} незапускавшейся игры",
+  "From the {n} games you have not played": "Из {n} незапускавшихся игр",
+  "From your {n} favourite": "Из {n} избранной игры",
+  "From your {n} favourites": "Из {n} избранных игр",
+  "From {name}: {n} game": "Из «{name}» ({n} игра)",
+  "From {name}: {n} games": "Из «{name}» ({n} игр)"
+}

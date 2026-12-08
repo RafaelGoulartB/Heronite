@@ -1,0 +1,8 @@
+{
+  "Default order": "Порядок по умолчанию",
+  "Not unlocked": "Не получено",
+  "Unlocked": "Получено",
+  "{percent} of players": "у {percent} игроков",
+  "{unlocked} of {total} unlocked": "Получено {unlocked} из {total}",
+  "{unlocked} of {total} unlocked · last on {date}": "Получено {unlocked} из {total} · последнее {date}"
+}

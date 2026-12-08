@@ -1,0 +1,15 @@
+{
+  "Ask shows a notice in the corner of the screen, even with Heronite in the tray.": "«Спрашивать» выводит уведомление в углу экрана, даже если Heronite свёрнут в трей.",
+  "Button to enter console mode": "Кнопка входа в консольный режим",
+  "Controller connected": "Контроллер подключён",
+  "Heronite comes to the front": "Вывести Heronite на передний план",
+  "Hold Back + Start": "Удерживать Back + Start",
+  "Hold Guide": "Удерживать кнопку Guide",
+  "Hold LB + RB": "Удерживать LB + RB",
+  "Hold it for a second, from any app. Not while a game runs.": "Удерживайте секунду из любого приложения (не работает во время игры).",
+  "Hold to enter console mode": "Удерживайте для входа в консольный режим",
+  "Hold {button} to enter console mode": "Удерживайте {button} для входа в консольный режим",
+  "Keep holding…": "Продолжайте удерживать…",
+  "Opening console mode…": "Переход в консольный режим…",
+  "Release to cancel": "Отпустите для отмены"
+}
