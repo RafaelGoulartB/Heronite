@@ -1,10 +1,12 @@
 //! "Change": which game of one source this is. A search of that source only
 //! (by the game's title to start, Enter searches again) and its hits;
-//! picking one pins it and asks the sources again with that game;
-//! "Automatic" lets the source find the game by itself again. For a source
-//! the game is only linked to by hand (Steam, for a game that is not on it)
-//! the search also reads a store address or an app id, and the first entry
-//! is "Unlink".
+//! picking one pins it and asks the sources again with that game. Above
+//! the hits, "Automatic" (a pinned game) lets the source find the game by
+//! itself again, and "Unlink" (a game matched or pinned) says the game is
+//! not on that source: it is left out until one of its games is picked.
+//! For a source the game is only linked to by hand (Steam, for a game that
+//! is not on it) the search also reads a store address or an app id, and
+//! only "Unlink" is offered. A game is never unlinked from its own Steam id.
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
@@ -99,6 +101,13 @@ impl MetadataDialog {
         not_steam && !emulated && sources.get(source).is_some_and(|d| d.link_for.is_some())
     }
 
+    /// Whether the game can be unlinked from `source`: any source but
+    /// Steam for a game with a Steam id of its own (its library entry's).
+    fn unlinkable(&self, source: &str) -> bool {
+        let own_steam = self.game.meta.as_deref().and_then(|m| m.steam_app_id.as_deref()).is_some_and(|id| !id.is_empty());
+        source != "steam" || !own_steam
+    }
+
     /// The id of the game `source` matched in the preview.
     fn matched_id(&self, source: &str) -> Option<String> {
         let p = self.preview.as_ref()?;
@@ -151,7 +160,8 @@ impl MetadataDialog {
         let (input, searching, hits, note) = (change.input.clone(), change.searching, change.hits.clone(), change.note.clone());
         let current = self.matched_id(&source);
         let pinned = self.pinned(&source);
-        let unlink = self.linked_by_hand(&source);
+        let automatic = pinned && !self.linked_by_hand(&source);
+        let unlink = self.unlinkable(&source) && (pinned || current.is_some());
         let back = div()
             .id("md-change-back")
             .flex()
@@ -169,39 +179,20 @@ impl MetadataDialog {
             }))
             .child(icon(Icon::ChevronLeft, px(16.), theme::text_primary()));
         let mut list = div().id("md-hits").flex().flex_col().gap(px(2.)).flex_1().min_h_0().overflow_y_scroll();
-        // A game linked by hand, or found on the source by its name, can be unlinked.
-        if pinned || (unlink && current.is_some()) {
+        if automatic {
+            let line = tr!("Let {source} find the game by itself", source = name.as_str());
             let auto = source.clone();
             list = list.child(
-                div()
-                    .id("md-hit-auto")
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(px(10.))
-                    .px(px(12.))
-                    .py(px(8.))
-                    .rounded(px(10.))
-                    .cursor_pointer()
-                    .hover(|s| s.bg(theme::ink_a(0.06)))
-                    .on_click(cx.listener(move |this, _, _, cx| this.pin(&auto, None, cx)))
-                    .child(icon(if unlink { Icon::Close } else { Icon::AutoAwesome }, px(14.), theme::accent()))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .min_w_0()
-                            .child(div().text_size(px(13.)).text_color(theme::text_primary()).child(if unlink {
-                                tr!("Unlink")
-                            } else {
-                                tr!("Automatic")
-                            }))
-                            .child(div().truncate().text_size(px(11.5)).text_color(theme::text_dim()).child(if unlink {
-                                tr!("Take away the link to {source}", source = name.as_str())
-                            } else {
-                                tr!("Let {source} find the game by itself", source = name.as_str())
-                            })),
-                    ),
+                option_row("md-hit-auto", Icon::AutoAwesome, tr!("Automatic"), line)
+                    .on_click(cx.listener(move |this, _, _, cx| this.pin(&auto, None, cx))),
+            );
+        }
+        if unlink {
+            let line = tr!("Take away the link to {source}", source = name.as_str());
+            let unlinked = source.clone();
+            list = list.child(
+                option_row("md-hit-unlink", Icon::Close, tr!("Unlink"), line)
+                    .on_click(cx.listener(move |this, _, _, cx| this.unlink(&unlinked, cx))),
             );
         }
         if searching {
@@ -230,4 +221,29 @@ impl MetadataDialog {
             .children(note.map(|n| div().px(px(4.)).text_size(px(12.)).text_color(theme::caution_text()).child(n)))
             .child(list)
     }
+}
+
+/// An entry above the hits ("Automatic", "Unlink"): an icon, a name and a
+/// line under it.
+fn option_row(id: &'static str, ic: Icon, title: &'static str, line: String) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(10.))
+        .px(px(12.))
+        .py(px(8.))
+        .rounded(px(10.))
+        .cursor_pointer()
+        .hover(|s| s.bg(theme::ink_a(0.06)))
+        .child(icon(ic, px(14.), theme::accent()))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .min_w_0()
+                .child(div().text_size(px(13.)).text_color(theme::text_primary()).child(title))
+                .child(div().truncate().text_size(px(11.5)).text_color(theme::text_dim()).child(line)),
+        )
 }

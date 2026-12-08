@@ -5,7 +5,8 @@
 //! value are one choice ("IGDB + Lutris"), and so is what the game has
 //! ("· current"); with two choices or more they are segments to pick from
 //! (the segment under the pointer shows its value), with one a line says
-//! where it comes from ("Only IGDB", "IGDB, Lutris · same as now"). The
+//! where it comes from ("Only IGDB", "IGDB, Lutris · same as now"). Beside
+//! the lock, "Empty" saves the field empty, whatever the sources have. The
 //! rows are one height unless the segments wrap, and the list scrolls.
 
 use gpui_kit::prelude::*;
@@ -197,6 +198,32 @@ impl MetadataDialog {
             .into_any_element()
     }
 
+    /// "Empty": saves `field` empty (a second click takes it back). Blank
+    /// where there is nothing to empty, so the column stays.
+    pub(super) fn clear_button(&self, field: &'static str, cx: &mut Context<Self>) -> Stateful<Div> {
+        let cleared = self.cleared(field);
+        let button = div().id(SharedString::from(format!("md-clear-{field}"))).flex_none().size(px(LOCK_W));
+        if !cleared && !self.can_clear(field) {
+            return button;
+        }
+        button
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(8.))
+            .cursor_pointer()
+            .when(cleared, |d| d.bg(theme::accent_alpha(0.16)))
+            .hover(|s| s.bg(theme::ink_a(0.08)))
+            .tooltip(crate::ui::tooltip(if cleared { tr!("Saved empty. Click to keep a value.") } else { tr!("Save this field empty") }))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if this.busy.is_none() {
+                    this.toggle_clear(field);
+                    cx.notify();
+                }
+            }))
+            .child(icon(Icon::Cancel, px(13.), if cleared { theme::accent().into() } else { theme::ink_a(0.3) }))
+    }
+
     pub(super) fn lock_button(&self, field: &'static str, cx: &mut Context<Self>) -> Stateful<Div> {
         let locked = self.locked(field);
         let warn: Hsla = theme::warning().into();
@@ -248,7 +275,7 @@ impl MetadataDialog {
             )
             .child(div().flex().flex_1().min_w_0().items_center().child(self.shown_value(field)))
             .child(source)
-            .child(self.lock_button(field, cx))
+            .child(div().flex().flex_none().child(self.clear_button(field, cx)).child(self.lock_button(field, cx)))
     }
 
     pub(super) fn render_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -265,7 +292,7 @@ impl MetadataDialog {
             .child(head(tr!("Field")).w(px(LABEL_W)).flex_none())
             .child(head(tr!("What will be saved")).flex_1())
             .child(head(tr!("Source")).w(px(SOURCE_W)).flex_none())
-            .child(div().w(px(LOCK_W)).flex_none());
+            .child(div().w(px(2. * LOCK_W)).flex_none());
         let fields = self.visible_fields();
         let mut list = div().id("md-fields").flex().flex_col().flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.fields_scroll);
         if self.preview.is_none() {

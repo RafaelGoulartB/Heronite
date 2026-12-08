@@ -16,6 +16,7 @@ mod gather;
 mod job_run;
 mod launchbox_art;
 mod picture_sizes;
+mod record_edits;
 mod review;
 mod source_settings;
 mod store_media;
@@ -373,16 +374,21 @@ impl MetadataService {
 
     /// What the SteamGridDB search knows of `game`: its title, Steam app id
     /// and the SteamGridDB game its record was surely matched with (not a
-    /// fuzzy title guess, which a Steam id beats).
+    /// fuzzy title guess, which a Steam id beats). A game unlinked from Steam
+    /// is not known by a Steam id that is not its own: its pictures would be
+    /// another game's.
     fn steamgrid_hint(&self, game: &MetadataApplyArgs) -> covers::SteamGridHint {
         let current = get_game_metadata(&self.paths, &game.runner, &game.app_name).ok().flatten();
-        let view = self.source_game(&self.sources(), game, current.as_ref());
+        let sources = self.sources();
+        let view = self.source_game(&sources, game, current.as_ref());
+        let not_on_steam = current.as_ref().is_some_and(|md| crate::record::is_not_on(md, crate::record::STEAM));
+        let steam_app_id = view.steam_app_id.filter(|_| !not_on_steam || self.has_own_steam_id(&sources, game));
         let steamgrid_id = current
             .as_ref()
             .and_then(|md| crate::record::source_match(md, ids::STEAMGRIDDB))
             .filter(|m| m.is_sure())
             .and_then(|m| m.id.parse().ok());
-        covers::SteamGridHint { title: game.title.clone(), steam_app_id: view.steam_app_id, steamgrid_id }
+        covers::SteamGridHint { title: game.title.clone(), steam_app_id, steamgrid_id }
     }
 
     fn search_art_images_of(&self, game: Option<&MetadataApplyArgs>, query: &str, kind: ArtKind, transparent: bool) -> Result<ArtImages> {

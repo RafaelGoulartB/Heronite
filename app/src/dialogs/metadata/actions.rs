@@ -1,8 +1,8 @@
 //! What the dialog asks and saves, and the rules of its picks and locks.
 //! The sources are asked off the UI thread; Apply saves the preview on
-//! screen with the picks, pins and locks (`apply_preview`), or only the
-//! locks and the links taken away when no source answered (`set_field_locks`,
-//! `unlink_sources`).
+//! screen with the picks, pins, unlinks and locks (`apply_preview`), or only
+//! the links taken away, the fields emptied and the locks when no source
+//! answered (`unlink_sources`, `clear_fields`, `set_field_locks`).
 
 use heronite_data::settings::METADATA_FIELDS;
 use heronite_metadata::{MetadataApplyArgs, MetadataPreview, SourceAnswer};
@@ -10,7 +10,7 @@ use indexmap::IndexMap;
 
 use gpui_kit::*;
 
-use super::{format_value, Busy, MetadataDialog, KEEP};
+use super::{format_value, Busy, MetadataDialog, CLEAR, KEEP};
 use crate::dialogs::metadata_update::words;
 use crate::dialogs::DialogEvent;
 
@@ -25,6 +25,7 @@ impl MetadataDialog {
             overwrite_existing: Some(true),
             preserve_manual: Some(false),
             pins: (!self.pins.is_empty()).then(|| self.pins.clone()),
+            unlinks: (!self.unlinks.is_empty()).then(|| self.unlinks.clone()),
             ..Default::default()
         }
     }
@@ -37,7 +38,7 @@ impl MetadataDialog {
         self.busy = Some(Busy::Preview);
         self.error = None;
         if let Some(fake) = &self.fake {
-            let preview = fake.preview(&self.game, &self.pins);
+            let preview = fake.preview(&self.game, &self.pins, &self.unlinks);
             self.previewed(Ok(preview));
             self.read_sizes(cx);
             return;
@@ -63,7 +64,9 @@ impl MetadataDialog {
                 // A pick of a source that no longer has a value goes back
                 // to what the merge proposes.
                 self.chosen.retain(|field, source| {
-                    source == KEEP || p.candidates.iter().any(|c| &c.source == source && !format_value(Some(&c.metadata), field).is_empty())
+                    source == KEEP
+                        || source == CLEAR
+                        || p.candidates.iter().any(|c| &c.source == source && !format_value(Some(&c.metadata), field).is_empty())
                 });
                 self.preview = Some(p);
             }
@@ -103,7 +106,7 @@ impl MetadataDialog {
         }
     }
 
-    /// The pick of `field`: [`KEEP`] or a source id.
+    /// The pick of `field`: [`KEEP`], [`CLEAR`] or a source id.
     pub(super) fn pick(&self, field: &str) -> String {
         if self.frozen(field) {
             return KEEP.into();
@@ -163,10 +166,39 @@ impl MetadataDialog {
         }
     }
 
+    /// Whether `field` is emptied on Apply.
+    pub(super) fn cleared(&self, field: &str) -> bool {
+        self.pick(field) == CLEAR
+    }
+
+    /// Empties `field` on Apply, or takes that back.
+    pub(super) fn toggle_clear(&mut self, field: &str) {
+        let pick = if self.cleared(field) { self.default_pick(field) } else { CLEAR.to_owned() };
+        self.set_pick(field, &pick);
+    }
+
+    /// Whether `field` has something that "Empty" would take away: what the
+    /// game has, or what the merge would save.
+    pub(super) fn can_clear(&self, field: &str) -> bool {
+        !self.frozen(field) && (!self.value_of(field, KEEP).is_empty() || !self.value_of(field, &self.default_pick(field)).is_empty())
+    }
+
     /// Pins `id` as the game of `source` (`None`: find it again by itself)
     /// and asks the sources again.
     pub(super) fn pin(&mut self, source: &str, id: Option<String>, cx: &mut Context<Self>) {
+        self.unlinks.retain(|s| s != source);
         self.pins.insert(source.to_owned(), id);
+        self.change = None;
+        self.run_preview(cx);
+    }
+
+    /// "Unlink": the game is not on `source`, which is not asked for it
+    /// until one of its games is picked; then asks the sources again.
+    pub(super) fn unlink(&mut self, source: &str, cx: &mut Context<Self>) {
+        self.pins.shift_remove(source);
+        if !self.unlinks.iter().any(|s| s == source) {
+            self.unlinks.push(source.to_owned());
+        }
         self.change = None;
         self.run_preview(cx);
     }
@@ -188,13 +220,13 @@ impl MetadataDialog {
         self.preview.as_ref().is_some_and(|p| !p.offline && !p.candidates.is_empty())
     }
 
-    /// The sources whose link to this game was taken away here ("Unlink").
-    fn unlinked(&self) -> Vec<String> {
-        self.pins.iter().filter(|(source, id)| id.is_none() && self.linked_by_hand(source)).map(|(source, _)| source.clone()).collect()
+    /// The fields emptied on Apply.
+    fn cleared_fields(&self) -> Vec<String> {
+        self.visible_fields().into_iter().filter(|f| self.cleared(f)).map(str::to_owned).collect()
     }
 
     pub(super) fn can_apply(&self) -> bool {
-        self.busy.is_none() && (self.has_fetch() || !self.locks.is_empty() || !self.unlinked().is_empty())
+        self.busy.is_none() && (self.has_fetch() || !self.locks.is_empty() || !self.unlinks.is_empty() || !self.cleared_fields().is_empty())
     }
 
     /// Saves what is on screen and closes.
@@ -216,7 +248,8 @@ impl MetadataDialog {
         args.locks = (!self.locks.is_empty()).then(|| self.locks.clone());
         let fetched = self.has_fetch();
         let locks: IndexMap<String, bool> = self.locks.clone();
-        let unlinked = self.unlinked();
+        let unlinked = self.unlinks.clone();
+        let cleared = self.cleared_fields();
         // Saves the preview the user is looking at; asking the sources again
         // could answer differently, or not at all.
         cx.spawn(async move |this, cx| {
@@ -225,9 +258,18 @@ impl MetadataDialog {
                     if fetched {
                         service.apply_preview(&preview, &args).map(Some)
                     } else {
-                        // Nothing found to save: only the links taken away and the locks.
+                        // Nothing found to save: unlink, apply unlocks before clearing (so unlock+empty works), then lock.
+                        let (relocks, unlocks): (IndexMap<String, bool>, IndexMap<String, bool>) =
+                            locks.into_iter().partition(|(_, locked)| *locked);
                         service.unlink_sources(&args.runner, &args.app_name, &unlinked)?;
-                        service.set_field_locks(&args.runner, &args.app_name, &locks)
+                        if !unlocks.is_empty() {
+                            service.set_field_locks(&args.runner, &args.app_name, &unlocks)?;
+                        }
+                        let mut saved = service.clear_fields(&args.runner, &args.app_name, &cleared)?;
+                        if !relocks.is_empty() {
+                            saved = service.set_field_locks(&args.runner, &args.app_name, &relocks)?;
+                        }
+                        Ok(saved)
                     }
                 })
                 .await;

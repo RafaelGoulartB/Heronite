@@ -7,7 +7,7 @@
 //! picture's first bytes, `MetadataService::picture_sizes`) and what to
 //! know before picking it: whether it is of the field's shape or a view
 //! crops it, a low resolution, and a picture set by hand in Covers that is
-//! shown instead.
+//! shown instead. "Empty" beside the lock saves the picture empty.
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -252,8 +252,8 @@ impl MetadataDialog {
             _ => self.pick(field),
         };
         let Some(choice) = choices.iter().find(|c| c.ids.contains(&shown) || c.pick == shown) else {
-            // No source, or keeping what the game has, which is nothing (a
-            // locked field, or one the merge leaves as it is).
+            // No source, emptied, or keeping what the game has, which is
+            // nothing (a locked field, or one the merge leaves as it is).
             let text = if choices.is_empty() { tr!("No source has it") } else { tr!("Empty") };
             return col.child(div().text_size(px(12.)).text_color(theme::text_dim()).child(text));
         };
@@ -366,7 +366,7 @@ impl MetadataDialog {
             )
             .child(div().relative().flex_1().min_w_0().child(tiles).children(scroll_arrows(field, &scroll)))
             .child(self.picture_details(field, &choices))
-            .child(self.lock_button(field, cx))
+            .child(div().flex().flex_none().child(self.clear_button(field, cx)).child(self.lock_button(field, cx)))
     }
 
     /// The fields drawn as pictures, in the order shown.

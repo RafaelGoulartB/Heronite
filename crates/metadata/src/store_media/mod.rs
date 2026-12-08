@@ -239,6 +239,9 @@ pub struct MediaGame {
     pub others: shots::ShotsGame,
     pub videos: bool,
     pub screenshots: bool,
+    /// The sources the user said the game is not on
+    /// ([`crate::record::not_on`]): none of them is asked.
+    pub not_on: Vec<String>,
 }
 
 impl MediaGame {

@@ -24,6 +24,21 @@ pub fn remove_metadata_art(paths: &DataPaths, runner: &str, app_name: &str) {
     }
 }
 
+/// Removes the copy of the game's `kind` picture kept in `metadata-art/`
+/// (whatever its extension), so a picture the user cleared is gone. A bulk
+/// job's Undo keeps its own hard link to it.
+pub fn remove_metadata_art_of(paths: &DataPaths, runner: &str, app_name: &str, kind: ArtKind) {
+    let dir = paths.metadata_art_dir().join(folder_name(runner, app_name));
+    let Ok(entries) = fs::read_dir(&dir) else { return };
+    for path in entries.flatten().map(|e| e.path()) {
+        if path.file_stem().and_then(|s| s.to_str()) == Some(kind.file_stem()) {
+            if let Err(e) = fs::remove_file(&path) {
+                log::warn!("Could not remove metadata art {}: {e}", path.display());
+            }
+        }
+    }
+}
+
 fn dest_file(paths: &DataPaths, runner: &str, app_name: &str, kind: ArtKind, ext: &str) -> std::io::Result<PathBuf> {
     let dir = paths.metadata_art_dir().join(folder_name(runner, app_name));
     fs::create_dir_all(&dir)?;
@@ -162,6 +177,10 @@ mod tests {
         let wide = materialize_metadata_image(&paths, &http, "sideload", "steam_1", ArtKind::CoverWide, src.to_str(), false).unwrap();
         assert_eq!(wide, "localart://metadata-art/sideload_steam_1/cover-wide.jpg");
         assert!(paths.metadata_art_dir().join("sideload_steam_1/cover.jpg").exists());
+        // One kind's copy goes alone.
+        remove_metadata_art_of(&paths, "sideload", "steam_1", ArtKind::Cover);
+        assert!(!paths.metadata_art_dir().join("sideload_steam_1/cover.jpg").exists());
+        assert!(paths.metadata_art_dir().join("sideload_steam_1/cover-square.jpg").exists());
         remove_metadata_art(&paths, "sideload", "steam_1");
         assert!(!paths.metadata_art_dir().join("sideload_steam_1").exists());
     }
