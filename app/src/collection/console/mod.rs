@@ -168,7 +168,7 @@ impl CollectionView {
         // `HERONITE_DEBUG_CONSOLE=1`, `=game:<key>` to open that game's page,
         // `=menu` for the menu, `=customize` for the Customize panel,
         // `=filters` for the Filters panel,
-        // `=power` for the Power menu or `=power:reboot|poweroff` for its question.
+        // `=power` for the Power menu or `=power:reboot|poweroff|logout` for its question.
         let debug = crate::env::value("HERONITE_DEBUG_CONSOLE");
         // A window closed to the tray in console mode (or for a game) left
         // the flag and the theme of its view on: this view enters console

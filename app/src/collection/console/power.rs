@@ -1,9 +1,10 @@
 //! Power in the console menu: suspend, restart or shut down the computer
-//! from the couch, or quit Heronite. Restart and shut down ask first, naming
+//! from the couch, log out (back to the login screen, to switch to another
+//! user), or quit Heronite. Restart, shut down and log out ask first, naming
 //! the games that would close (see `system::power`).
 
 use gpui_kit::*;
-use heronite_i18n::tr;
+use heronite_i18n::{tr, trc};
 
 use super::super::CollectionView;
 use crate::console::list::Row;
@@ -17,6 +18,7 @@ impl CollectionView {
             Row::action("suspend", tr!("Suspend")).icon(Icon::Moon),
             Row::action("reboot", tr!("Restart")).icon(Icon::Replay),
             Row::action("poweroff", tr!("Shut down")).icon(Icon::PowerSettingsNew),
+            Row::action("logout", trc!("session", "Log out")).icon(Icon::Logout),
             Row::action("quit", tr!("Quit Heronite")).icon(Icon::Close),
         ];
         let sheet = cx.new(|_| Sheet::new(tr!("Power"), None, rows));
@@ -27,6 +29,7 @@ impl CollectionView {
                 "suspend" => this.run_power(PowerAction::Suspend, cx),
                 "reboot" => this.confirm_power(PowerAction::Reboot, cx),
                 "poweroff" => this.confirm_power(PowerAction::PowerOff, cx),
+                "logout" => this.confirm_power(PowerAction::LogOut, cx),
                 // Asks first when games run; not while this view is updating.
                 "quit" => cx.defer(crate::system::request_quit),
                 _ => {}
@@ -35,24 +38,27 @@ impl CollectionView {
         self.open_console_overlay(&sheet, sub, cx);
     }
 
-    /// `HERONITE_DEBUG_CONSOLE=power[:reboot|:poweroff]`: opens the menu or
-    /// a question (`which` is what follows `power`).
+    /// `HERONITE_DEBUG_CONSOLE=power[:reboot|:poweroff|:logout]`: opens the
+    /// menu or a question (`which` is what follows `power`).
     pub(super) fn debug_power(&mut self, which: &str, cx: &mut Context<Self>) {
         match which {
             ":reboot" => self.confirm_power(PowerAction::Reboot, cx),
             ":poweroff" => self.confirm_power(PowerAction::PowerOff, cx),
+            ":logout" => self.confirm_power(PowerAction::LogOut, cx),
             _ => self.console_power_menu(cx),
         }
     }
 
-    /// "Restart the computer?" / "Shut down the computer?". Cancel comes
-    /// first and has the focus, so pressing A twice does not shut down.
+    /// "Restart the computer?" / "Shut down the computer?" / "Log out?".
+    /// Cancel comes first and has the focus, so pressing A twice does not
+    /// shut down.
     fn confirm_power(&mut self, action: PowerAction, cx: &mut Context<Self>) {
-        let (title, yes) = match action {
-            PowerAction::Reboot => (tr!("Restart the computer?"), tr!("Restart")),
-            _ => (tr!("Shut down the computer?"), tr!("Shut down")),
+        let (title, yes, icon) = match action {
+            PowerAction::Reboot => (tr!("Restart the computer?"), tr!("Restart"), Icon::PowerSettingsNew),
+            PowerAction::LogOut => (tr!("Log out?"), trc!("session", "Log out"), Icon::Logout),
+            _ => (tr!("Shut down the computer?"), tr!("Shut down"), Icon::PowerSettingsNew),
         };
-        let rows = vec![Row::action("no", tr!("Cancel")).icon(Icon::Close), Row::action("yes", yes).icon(Icon::PowerSettingsNew)];
+        let rows = vec![Row::action("no", tr!("Cancel")).icon(Icon::Close), Row::action("yes", yes).icon(icon)];
         let sheet = cx.new(|_| Sheet::new(title, self.running_games_note(), rows));
         let sub = cx.subscribe(&sheet, move |this, _, ev: &SheetEvent, cx| {
             let SheetEvent::Activate(id) = ev;
@@ -64,7 +70,7 @@ impl CollectionView {
         self.open_console_overlay(&sheet, sub, cx);
     }
 
-    /// What closes with the computer, `None` when no game runs.
+    /// What closes with the computer (or the session), `None` when no game runs.
     fn running_games_note(&self) -> Option<String> {
         let lib = self.lib.as_ref();
         let mut titles: Vec<String> =

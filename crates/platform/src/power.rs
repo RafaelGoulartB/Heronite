@@ -1,5 +1,5 @@
-//! Keeping the computer awake, and suspending, restarting or shutting it
-//! down (Windows).
+//! Keeping the computer awake, suspending, restarting or shutting it down,
+//! and signing out (Windows).
 //!
 //! [`KeepAwake::hold`] keeps Windows from sleeping and the screen from
 //! turning off until the guard is dropped, as a video player does. Useful
@@ -100,26 +100,31 @@ pub fn suspend() -> io::Result<()> {
     }
 }
 
-/// How the computer goes off.
+/// How the computer goes off, or the user's session ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shutdown {
     Restart,
     PowerOff,
+    /// Signs the user out; the computer stays on, at the sign-in screen.
+    SignOut,
 }
 
 impl Shutdown {
     /// `shutdown.exe`'s arguments: at once (`/t 0`, which does not force
-    /// programs to close, so they may save or hold the shutdown up).
-    fn args(self) -> [&'static str; 3] {
+    /// programs to close, so they may save or hold the shutdown up). Sign out
+    /// (`/l`) is always at once and takes no `/t`.
+    fn args(self) -> &'static [&'static str] {
         match self {
-            Self::Restart => ["/r", "/t", "0"],
-            Self::PowerOff => ["/s", "/t", "0"],
+            Self::Restart => &["/r", "/t", "0"],
+            Self::PowerOff => &["/s", "/t", "0"],
+            Self::SignOut => &["/l"],
         }
     }
 }
 
-/// Restarts or shuts down the computer with Windows' `shutdown.exe`, as the
-/// Start menu does: every program, this one too, is asked to close.
+/// Restarts or shuts down the computer, or signs the user out, with
+/// Windows' `shutdown.exe`, as the Start menu does: every program, this one
+/// too, is asked to close.
 /// `Err`: why Windows refused (another user's session, no permission).
 pub fn shutdown(how: Shutdown) -> io::Result<()> {
     // From System32, not whatever `shutdown` is first on the PATH.
@@ -155,6 +160,7 @@ mod tests {
     fn shutdown_is_immediate_and_not_forced() {
         assert_eq!(Shutdown::Restart.args(), ["/r", "/t", "0"]);
         assert_eq!(Shutdown::PowerOff.args(), ["/s", "/t", "0"]);
+        assert_eq!(Shutdown::SignOut.args(), ["/l"]);
     }
 
     fn held() -> bool {
