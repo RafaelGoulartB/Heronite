@@ -5,7 +5,7 @@
   "Back + Start + Y marks a moment without opening the panel.": "Back + Start + Y отмечает момент без открытия панели.",
   "Back + Start + ↑ / ↓: change the volume": "Back + Start + ↑ / ↓: изменить громкость",
   "Back + Start and the keyboard shortcut open it at any time": "Сочетание Back + Start и горячая клавиша открывают панель в любой момент",
-  "Back + Start and the keyboard shortcut open it at any time Heronite is running. Heronite keeps reading XInput controllers; other apps still receive their input. The keyboard shortcut is reserved for the overlay: it stops working in every other app while Heronite runs.": "Панель доступна в любое время работы Heronite (контроллеры XInput продолжают передавать ввод в другие приложения; выбранная горячая клавиша резервируется за оверлеем).",
+  "Back + Start and the keyboard shortcut open it at any time Heronite is running. Heronite keeps reading XInput controllers; other apps still receive their input. The keyboard shortcut is reserved for the overlay: it stops working in every other app while Heronite runs.": "Back + Start и горячая клавиша открывают панель в любой момент, пока работает Heronite. Heronite продолжает читать контроллеры XInput, а другие приложения по-прежнему получают их ввод. Горячая клавиша закрепляется за оверлеем: пока работает Heronite, она не действует в других приложениях.",
   "Back + Start opens it": "Открывается сочетанием Back + Start",
   "Back + Start opens it during a game opened by Heronite": "Сочетание Back + Start открывает панель во время игры, запущенной из Heronite",
   "Back + Start opens the overlay; hold both with Y to mark a moment. The game also receives controller input.": "Back + Start открывает оверлей; удержание с Y отмечает момент (ввод с геймпада также передаётся в игру).",
@@ -21,5 +21,5 @@
   "Supported over windowed and borderless games. Exclusive fullscreen is not supported.": "Поддерживается поверх игр в оконном режиме и без рамки (эксклюзивный полноэкранный режим не поддерживается).",
   "The same shortcut closes it. The panel takes keyboard focus: arrows, Enter, Esc and Q / E for the tabs. Games using raw input may still receive keys.": "Повторное нажатие закрывает панель. Фокус клавиатуры переходит к оверлею (стрелки, Enter, Esc и Q / E для вкладок).",
   "Windows audio devices are not available.": "Аудиоустройства Windows недоступны.",
-  "Windows cannot block the controller: the game also receives Back + Start. The open panel takes the focus, which keeps its buttons out of most games; games that read the controller in the background still receive them.": "Windows не блокирует ввод с геймпада для игры при нажатии Back + Start, но открытая панель перехватывает фокус."
+  "Windows cannot block the controller: the game also receives Back + Start. The open panel takes the focus, which keeps its buttons out of most games; games that read the controller in the background still receive them.": "Windows не может заблокировать геймпад: игра тоже получает Back + Start. Открытая панель забирает фокус, поэтому большинство игр не получают нажатия кнопок; игры, которые читают геймпад в фоне, всё равно их получают."
 }

@@ -56,7 +56,7 @@
   "Off, as in Settings → Replay.": "Отключено (как в «Настройки → Повторы»).",
   "Off: its memory comes back until the game ends.": "Отключено: выделенная память освободится до конца сеанса.",
   "On a track of its own, so a video editor can lower or remove it.": "Записывается на отдельную звуковую дорожку, чтобы её можно было отрегулировать или убрать в видеоредакторе.",
-  "On for this game, whatever Settings → Replay says.": "Включено для этой игры независимо от общих настроек.",
+  "On for this game, whatever Settings → Replay says.": "Включено для этой игры независимо от параметра в «Настройки → Повторы».",
   "On, as in Settings → Replay.": "Включено (как в «Настройки → Повторы»).",
   "Quality": "Качество",
   "Recording {monitor} ({codec} through {encoder})": "Запись {monitor} ({codec} через {encoder})",

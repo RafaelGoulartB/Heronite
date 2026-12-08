@@ -581,7 +581,7 @@
   "Animated": "Анимированный",
   "Animated backgrounds": "Анимированные фоны",
   "Animations are not on Full (Text and motion), so backgrounds stay still.": "Анимации не переключены в режим «Полные» («Текст и анимация»), поэтому фоны статичны.",
-  "Plays a background that is a video or an animated picture: your own picture, a game's background, or one marked Animated in Covers → Background. Off, it shows its first frame. Pauses while a game runs or Heronite is in the background.": "Воспроизводит видео или анимированные фоны (пауза при запуске игры или сворачивании окна). Если выключено — показывается первый кадр.",
+  "Plays a background that is a video or an animated picture: your own picture, a game's background, or one marked Animated in Covers → Background. Off, it shows its first frame. Pauses while a game runs or Heronite is in the background.": "Воспроизводит фон, если это видео или анимированное изображение: ваше собственное, фон игры или помеченное как «Анимированный» в «Обложки → Фон». Если выключено — показывается первый кадр. Ставится на паузу во время игры и когда Heronite в фоне.",
   "Turn on": "Включить",
   "ffmpeg, which plays them, was not found, so backgrounds stay still.": "Утилита ffmpeg не найдена, поэтому анимированные фоны отображаются статично.",
   "This background moves, but Animated backgrounds is off: it will show still.": "Этот фон анимированный, но параметр «Анимированные фоны» отключён — будет показан статичный кадр.",

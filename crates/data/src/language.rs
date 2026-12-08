@@ -1,5 +1,5 @@
 //! The interface language picked in Settings (`language` in
-//! `AppPaths::appearance()`): `"system"` (the default), `"en"`, `"pt-BR"`, `"es"`, `"de"`, `"fr"` or `"zh-CN"`.
+//! `AppPaths::appearance()`): `"system"` (the default), `"en"`, `"pt-BR"`, `"es"`, `"de"`, `"fr"`, `"zh-CN"` or `"ru"`.
 
 use anyhow::Result;
 use heronite_i18n::Preference;
