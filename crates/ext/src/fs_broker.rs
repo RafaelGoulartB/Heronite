@@ -532,10 +532,14 @@ impl ConfinedFsBroker {
     /// rename and reports nothing.
     ///
     /// Moving the handle's folder itself (a `grant = "parent"` handle,
-    /// `src_rel` `""`): the folder is checked again (not a drive root, the
-    /// home folder or one holding it, nor a link), the destination must be
-    /// another handle and lie outside it, and one such move of a handle
-    /// runs at a time (no other move out of it meanwhile). Once the folder
+    /// `src_rel` `""`): the folder is checked again (not a drive root, a
+    /// mount point, the home folder, a standard folder such as Downloads or
+    /// one holding those, nor a link), and the destination must be another
+    /// handle and lie outside it. Every move is registered by canonical
+    /// folder for its whole run ([`GrantStore::claim_move`]): no move goes
+    /// into or out of a folder moved as a whole, through any handle, nor is
+    /// one moved as a whole while something moves into or out of it, and no
+    /// two moves share a destination. Once the folder
     /// is in its new place the source handle is revoked, also when only the
     /// removal of the source failed after the copy was put in place; when
     /// the move fails or is cancelled before that, the source is whole and
@@ -566,33 +570,6 @@ impl ConfinedFsBroker {
         if moving_root && !src_grant.movable_root {
             return Err(ExtError::Permission("cannot move the granted root folder itself".into()));
         }
-        // One move of a handle's folder at a time, and nothing moved out of
-        // it meanwhile. The claim is held until the handle is revoked.
-        let _claim = match moving_root {
-            true => {
-                let claim = self
-                    .grants
-                    .claim_root_move(src_handle)
-                    .ok_or_else(|| ExtError::Permission("this folder is already being moved".into()))?;
-                // A move that finished while this one was starting revoked it.
-                if self.grants.handle(src_handle).as_ref() != Some(&src_grant) {
-                    return Err(ExtError::Permission(format!("unknown or revoked file handle \"{src_handle}\"")));
-                }
-                check_movable_root(&src_grant.path, &src_root)?;
-                if src_handle == dest_handle {
-                    return Err(ExtError::Permission("cannot move a folder inside itself".into()));
-                }
-                Some(claim)
-            }
-            false if self.grants.root_move_in_progress(src_handle) => {
-                return Err(ExtError::Permission("this folder is being moved".into()));
-            }
-            false => None,
-        };
-        if self.grants.root_move_in_progress(dest_handle) {
-            return Err(ExtError::Permission("the destination folder is being moved".into()));
-        }
-
         let dest_parts = parse_relative_components(dest_name)?;
         if dest_parts.is_empty() {
             return Err(ExtError::Permission("destination name must not be empty".into()));
@@ -604,19 +581,40 @@ impl ConfinedFsBroker {
         if dest_grant.access != FileAccess::ReadWrite {
             return Err(ExtError::Permission("move_dir requires read-write access on the destination handle".into()));
         }
-        if dest_path.exists() || fs::symlink_metadata(&dest_path).is_ok() {
-            return Err(ExtError::Permission("destination already exists".into()));
-        }
         if dest_path.starts_with(&src_path) {
             return Err(ExtError::Permission("cannot move a directory inside itself".into()));
         }
+        // Registered by canonical folder (whatever handle reaches it) until
+        // the move ends, and for a root move until its handle is revoked:
+        // nothing is moved into or out of a folder moved as a whole, it is
+        // not moved while something moves into or out of it, and no two
+        // moves share a destination.
+        let _claim = self.grants.claim_move(src_handle, &src_path, &dest_path, moving_root)?;
+        // A move that finished while this one was starting may have revoked
+        // or moved a handle.
+        if self.grants.handle(src_handle).as_ref() != Some(&src_grant) {
+            return Err(ExtError::Permission(format!("unknown or revoked file handle \"{src_handle}\"")));
+        }
+        if self.grants.handle(dest_handle).as_ref() != Some(&dest_grant) {
+            return Err(ExtError::Permission(format!("unknown or revoked file handle \"{dest_handle}\"")));
+        }
+        if !src_path.is_dir() {
+            return Err(ExtError::Io(format!("not found: {}", normalize_rel_display(src_rel))));
+        }
         if moving_root {
+            check_movable_root(&src_grant.path, &src_root)?;
+            if src_handle == dest_handle {
+                return Err(ExtError::Permission("cannot move a folder inside itself".into()));
+            }
             // The destination handle must not live inside the folder that
             // goes away (its grant would point into the moved copy).
             let dest_root = fs::canonicalize(&dest_grant.path)?;
             if dest_root.starts_with(&src_root) {
                 return Err(ExtError::Permission("cannot move a folder inside itself".into()));
             }
+        }
+        if dest_path.exists() || fs::symlink_metadata(&dest_path).is_ok() {
+            return Err(ExtError::Permission("destination already exists".into()));
         }
         if cancel.load(Ordering::Relaxed) {
             return Err(ExtError::Io(MOVE_CANCELLED.into()));
@@ -685,8 +683,9 @@ struct MoveOutcome {
 /// Checks again, right before it moves, that the folder of a
 /// `grant = "parent"` handle (`granted`, as kept; `root`, canonical) may be
 /// moved as a whole: it is still the canonical folder that was granted, not
-/// a link or reparse point, not a drive or filesystem root, and neither the
-/// home folder nor one that holds it.
+/// a link or reparse point, and none [`crate::permissions::check_parent_folder`]
+/// refuses (a drive or filesystem root, a mount point, the home folder, a
+/// standard folder such as Downloads, or one holding those).
 fn check_movable_root(granted: &Path, root: &Path) -> Result<(), ExtError> {
     let meta = fs::symlink_metadata(granted)?;
     if meta.file_type().is_symlink() || is_reparse_point(&meta) {
@@ -698,12 +697,7 @@ fn check_movable_root(granted: &Path, root: &Path) -> Result<(), ExtError> {
     if granted != root {
         return Err(ExtError::Permission("the granted folder has changed since it was picked".into()));
     }
-    let home = dirs::home_dir().and_then(|h| fs::canonicalize(h).ok());
-    crate::permissions::check_parent_folder(root, home.as_deref())?;
-    if home.as_deref().is_some_and(|h| h.starts_with(root)) {
-        return Err(ExtError::Permission("a folder that holds your home folder cannot be moved".into()));
-    }
-    Ok(())
+    crate::permissions::check_parent_folder(root)
 }
 
 #[cfg(windows)]
@@ -1075,9 +1069,7 @@ fn cross_device_move_dir_tracked(
     placed: &mut bool,
 ) -> Result<(), ExtError> {
     let parent = dst.parent().ok_or_else(|| ExtError::Io("destination has no parent".into()))?;
-    let name = dst.file_name().and_then(|n| n.to_str()).unwrap_or("move");
-    let journal = parent.join(format!(".heronite-move-{name}.journal"));
-    let staging = parent.join(format!(".heronite-move-{name}.staging"));
+    let (journal, staging) = move_temp_paths(parent, dst);
     if staging.exists() {
         let _ = fs::remove_dir_all(&staging);
     }
@@ -1131,6 +1123,19 @@ fn cross_device_move_dir_tracked(
     }
     let _ = fs::remove_file(&journal);
     Ok(())
+}
+
+/// The journal and staging folder of one cross-device move to `dst` (in
+/// its folder `parent`): `.heronite-move-<name>.<tag>.journal` and
+/// `.heronite-move-<name>.<tag>.staging`, `<tag>` told apart by process,
+/// move and time so two moves to the same name never share them.
+fn move_temp_paths(parent: &Path, dst: &Path) -> (PathBuf, PathBuf) {
+    static NEXT_MOVE: AtomicU64 = AtomicU64::new(0);
+    let name = dst.file_name().and_then(|n| n.to_str()).unwrap_or("move");
+    let seq = NEXT_MOVE.fetch_add(1, Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
+    let tag = format!("{:x}-{seq:x}-{nanos:x}", std::process::id());
+    (parent.join(format!(".heronite-move-{name}.{tag}.journal")), parent.join(format!(".heronite-move-{name}.{tag}.staging")))
 }
 
 /// Counts the files and bytes under `src`, refusing symbolic links (a move
@@ -1634,8 +1639,12 @@ pub(crate) mod tests {
         // A claim held elsewhere (another thread's move) refuses it as well.
         let s = parent_setup();
         let other_h = other_folder(&s);
-        let claim = s.grants.claim_root_move(&s.game).unwrap();
-        assert!(s.grants.claim_root_move(&s.game).is_none());
+        let game = fs::canonicalize(s.dir.path().join("Downloads/Hades")).unwrap();
+        let games = fs::canonicalize(s.dir.path().join("Games")).unwrap();
+        let claim = s.grants.claim_move(&s.game, &game, &games.join("Elsewhere"), true).unwrap();
+        assert!(s.grants.root_move_in_progress(&s.game));
+        let again = s.grants.claim_move(&s.game, &game, &games.join("Other"), true);
+        assert!(matches!(again, Err(ExtError::Permission(m)) if m.contains("already being moved")));
         let res = s.broker.move_dir(&s.game, "", &s.storage, "Hades", Some(&s.gesture));
         assert!(matches!(res, Err(ExtError::Permission(m)) if m.contains("already being moved")));
         let res = s.broker.move_dir(&other_h, "Sub", &s.game, "Sub", Some(&s.gesture));
@@ -1643,6 +1652,117 @@ pub(crate) mod tests {
         drop(claim);
         s.broker.move_dir(&s.game, "", &s.storage, "Hades", Some(&s.gesture)).unwrap();
         assert_root_moved(&s, "Hades");
+    }
+
+    /// A `storage` folder handle granted on `rel` (under the temp folder).
+    fn folder_handle(s: &ParentSetup, rel: &str) -> HandleId {
+        s.grants.grant_handle(&s.m, "storage", &s.dir.path().join(rel), None, None).unwrap()
+    }
+
+    #[test]
+    fn a_move_into_a_folder_blocks_moving_that_folder_whole() {
+        let s = parent_setup();
+        let other_h = other_folder(&s);
+        fs::write(s.dir.path().join("Downloads/Other/Sub/save.dat"), b"save").unwrap();
+        fs::create_dir_all(s.dir.path().join("Downloads/Other/Sub2")).unwrap();
+        // Two more handles on the moving folder: the same folder, and one in it.
+        let same_h = folder_handle(&s, "Downloads/Hades");
+        let nested_h = folder_handle(&s, "Downloads/Hades/Content");
+        assert_ne!(same_h, s.game);
+        FORCE_COPY.with(|f| f.set(true));
+        let mut during = Vec::new();
+        let res = s.broker.move_dir_with_progress(&other_h, "Sub", &same_h, "Sub", Some(&s.gesture), &AtomicBool::new(false), &mut |p| {
+            if p.phase == MovePhase::Copying && during.is_empty() {
+                during.push(s.broker.move_dir(&s.game, "", &s.storage, "Hades", Some(&s.gesture)));
+                // Another move into the destination being filled.
+                during.push(s.broker.move_dir(&other_h, "Sub2", &same_h, "Sub/Deeper", Some(&s.gesture)));
+            }
+        });
+        FORCE_COPY.with(|f| f.set(false));
+        assert_eq!(res.unwrap(), "Sub");
+        assert!(matches!(&during[0], Err(ExtError::Permission(m)) if m.contains("move into or out of this folder")), "{during:?}");
+        assert!(matches!(&during[1], Err(ExtError::Permission(m)) if m.contains("move into or out of the destination")), "{during:?}");
+        assert!(s.grants.handle(&s.game).is_some(), "the refused root move keeps the handle");
+        assert_eq!(s.grants.moves_in_progress(), 0);
+
+        // A move into a folder inside it, through a handle there, blocks it too.
+        FORCE_COPY.with(|f| f.set(true));
+        let mut nested_during = None;
+        let res =
+            s.broker.move_dir_with_progress(&other_h, "Sub2", &nested_h, "Sub2", Some(&s.gesture), &AtomicBool::new(false), &mut |p| {
+                if p.phase == MovePhase::Copying && nested_during.is_none() {
+                    nested_during = Some(s.broker.move_dir(&s.game, "", &s.storage, "Hades", Some(&s.gesture)));
+                }
+            });
+        FORCE_COPY.with(|f| f.set(false));
+        assert_eq!(res.unwrap(), "Sub2");
+        assert!(
+            matches!(&nested_during, Some(Err(ExtError::Permission(m))) if m.contains("move into or out of this folder")),
+            "{nested_during:?}"
+        );
+        // Then, with nothing else under way, the folder moves whole.
+        s.broker.move_dir(&s.game, "", &s.storage, "Hades", Some(&s.gesture)).unwrap();
+        assert_eq!(fs::read(s.dir.path().join("Games/Hades/Sub/save.dat")).unwrap(), b"save", "the moved-in folder came along");
+        assert!(s.dir.path().join("Games/Hades/Content/Sub2").is_dir());
+        assert!(s.grants.handle(&s.game).is_none());
+    }
+
+    #[test]
+    fn a_folder_moved_whole_takes_no_move_through_another_handle() {
+        let s = parent_setup();
+        let other_h = other_folder(&s);
+        let same_h = folder_handle(&s, "Downloads/Hades");
+        let nested_h = folder_handle(&s, "Downloads/Hades/Content");
+        FORCE_COPY.with(|f| f.set(true));
+        let mut during = Vec::new();
+        let res = s.broker.move_dir_with_progress(&s.game, "", &s.storage, "Hades", Some(&s.gesture), &AtomicBool::new(false), &mut |p| {
+            if p.phase == MovePhase::Copying && during.is_empty() {
+                during.push(s.broker.move_dir(&other_h, "Sub", &same_h, "Sub", Some(&s.gesture)));
+                during.push(s.broker.move_dir(&other_h, "Sub", &nested_h, "Sub", Some(&s.gesture)));
+                during.push(s.broker.move_dir(&same_h, "Content", &other_h, "Content", Some(&s.gesture)));
+                // The destination the root move copies into.
+                during.push(s.broker.move_dir(&other_h, "Sub", &s.storage, "Hades/Sub", Some(&s.gesture)));
+            }
+        });
+        FORCE_COPY.with(|f| f.set(false));
+        assert_eq!(res.unwrap(), "Hades");
+        let errs: Vec<String> = during.into_iter().map(|r| r.unwrap_err().to_string()).collect();
+        assert!(errs[0].contains("destination folder is being moved"), "{errs:?}");
+        assert!(errs[1].contains("destination folder is being moved"), "{errs:?}");
+        assert!(errs[2].contains("this folder is being moved"), "{errs:?}");
+        assert!(errs[3].contains("move into or out of the destination"), "{errs:?}");
+        assert_root_moved(&s, "Hades");
+        assert!(s.dir.path().join("Downloads/Other/Sub").is_dir(), "the refused moves left it");
+        assert_eq!(s.grants.moves_in_progress(), 0);
+    }
+
+    #[test]
+    fn each_cross_device_move_stages_under_a_name_of_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let dst = dir.path().join("Hades");
+        let (j1, s1) = move_temp_paths(dir.path(), &dst);
+        let (j2, s2) = move_temp_paths(dir.path(), &dst);
+        assert!(j1 != j2 && s1 != s2);
+        for (j, st) in [(&j1, &s1), (&j2, &s2)] {
+            let (j, st) = (j.file_name().unwrap().to_str().unwrap(), st.file_name().unwrap().to_str().unwrap());
+            assert!(j.starts_with(".heronite-move-Hades.") && j.ends_with(".journal"), "{j}");
+            assert!(st.starts_with(".heronite-move-Hades.") && st.ends_with(".staging"), "{st}");
+            assert_eq!(j.trim_end_matches(".journal"), st.trim_end_matches(".staging"), "one tag per move");
+        }
+        // Staged moves to the same name side by side leave only their results.
+        let a = dir.path().join("a");
+        let b = dir.path().join("b");
+        fs::create_dir_all(a.join("x")).unwrap();
+        fs::write(a.join("x/f"), b"1").unwrap();
+        fs::create_dir_all(&b).unwrap();
+        fs::write(b.join("g"), b"2").unwrap();
+        let out = dir.path().join("out");
+        fs::create_dir_all(&out).unwrap();
+        cross_device_move_dir(&a, &out.join("A"), &AtomicBool::new(false), MOVE_PROGRESS_EVERY, &mut |_| {}).unwrap();
+        cross_device_move_dir(&b, &out.join("B"), &AtomicBool::new(false), MOVE_PROGRESS_EVERY, &mut |_| {}).unwrap();
+        let mut names: Vec<_> = fs::read_dir(&out).unwrap().map(|e| e.unwrap().file_name()).collect();
+        names.sort();
+        assert_eq!(names, ["A", "B"]);
     }
 
     /// A picked `Downloads/Other` folder holding `Sub`.

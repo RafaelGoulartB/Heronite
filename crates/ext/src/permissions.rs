@@ -13,7 +13,7 @@
 //!   picked, local origins and their pinned certificates, optional
 //!   permissions, hosts typed into a setting), each revocable.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -773,21 +773,54 @@ pub fn origin_of(text: &str) -> Result<String, ExtError> {
 pub struct GrantStore {
     file: PathBuf,
     grants: Mutex<Grants>,
-    /// Handles whose granted folder is being moved right now
-    /// ([`Self::claim_root_move`]); not kept on disk.
-    moving_roots: Mutex<BTreeSet<HandleId>>,
+    /// The folder moves under way ([`Self::claim_move`]); not kept on disk.
+    active_moves: Mutex<ActiveMoves>,
 }
 
-/// A handle's folder claimed for a move of the folder itself; the claim
-/// ends when it is dropped.
-pub struct RootMoveClaim<'a> {
+/// The folder moves under way, by the canonical folders they touch.
+#[derive(Default)]
+struct ActiveMoves {
+    next_id: u64,
+    moves: Vec<ActiveMove>,
+}
+
+struct ActiveMove {
+    id: u64,
+    src_handle: HandleId,
+    /// The folder moved away (canonical).
+    src: PathBuf,
+    /// Where it goes (canonical up to the part not made yet).
+    dest: PathBuf,
+    /// The handle's folder itself is moved (a `grant = "parent"` handle).
+    root: bool,
+}
+
+/// A folder move registered with [`GrantStore::claim_move`]; it ends when
+/// this is dropped (also when the move panics).
+pub struct MoveClaim<'a> {
     store: &'a GrantStore,
-    handle: HandleId,
+    id: u64,
 }
 
-impl Drop for RootMoveClaim<'_> {
+impl Drop for MoveClaim<'_> {
     fn drop(&mut self) {
-        self.store.moving_roots.lock().remove(&self.handle);
+        self.store.active_moves.lock().moves.retain(|m| m.id != self.id);
+    }
+}
+
+/// `a` and `b` are the same folder or one holds the other.
+fn paths_overlap(a: &Path, b: &Path) -> bool {
+    let (a, b) = (path_key(a), path_key(b));
+    a.starts_with(&b) || b.starts_with(&a)
+}
+
+/// `path` as compared for overlap: case-folded where the filesystem usually
+/// ignores case.
+fn path_key(path: &Path) -> PathBuf {
+    if cfg!(any(windows, target_os = "macos")) {
+        PathBuf::from(path.to_string_lossy().to_lowercase())
+    } else {
+        path.to_path_buf()
     }
 }
 
@@ -803,18 +836,49 @@ impl GrantStore {
             }),
             Err(_) => Grants::default(),
         };
-        Self { file, grants: Mutex::new(grants), moving_roots: Mutex::new(BTreeSet::new()) }
+        Self { file, grants: Mutex::new(grants), active_moves: Mutex::new(ActiveMoves::default()) }
     }
 
-    /// Claims `handle`'s folder for a move of the folder itself, or `None`
-    /// when another move of it is under way.
-    pub fn claim_root_move(&self, handle: &HandleId) -> Option<RootMoveClaim<'_>> {
-        self.moving_roots.lock().insert(handle.clone()).then(|| RootMoveClaim { store: self, handle: handle.clone() })
+    /// Registers a move of the canonical folder `src` (of `src_handle`; the
+    /// handle's folder itself when `root`) to `dest`, held until the
+    /// returned claim is dropped. Refused while another move touches either
+    /// of them: its source or destination is `src` or `dest`, holds one or
+    /// lies inside one. So a folder being moved as a whole gets nothing
+    /// moved into or out of it meanwhile (through any handle), it is not
+    /// moved while something is moved into or out of it, and two moves never
+    /// share a destination.
+    pub fn claim_move(&self, src_handle: &HandleId, src: &Path, dest: &Path, root: bool) -> Result<MoveClaim<'_>, ExtError> {
+        let mut active = self.active_moves.lock();
+        for m in &active.moves {
+            let refused = if root && m.root && (m.src_handle == *src_handle || path_key(&m.src) == path_key(src)) {
+                "this folder is already being moved"
+            } else if m.root && paths_overlap(src, &m.src) {
+                "this folder is being moved"
+            } else if m.root && paths_overlap(dest, &m.src) {
+                "the destination folder is being moved"
+            } else if paths_overlap(src, &m.src) || paths_overlap(src, &m.dest) {
+                "another move into or out of this folder is under way"
+            } else if paths_overlap(dest, &m.src) || paths_overlap(dest, &m.dest) {
+                "another move into or out of the destination is under way"
+            } else {
+                continue;
+            };
+            return Err(ExtError::Permission(refused.into()));
+        }
+        active.next_id += 1;
+        let id = active.next_id;
+        active.moves.push(ActiveMove { id, src_handle: src_handle.clone(), src: src.to_path_buf(), dest: dest.to_path_buf(), root });
+        Ok(MoveClaim { store: self, id })
     }
 
     /// Whether `handle`'s folder itself is being moved.
     pub fn root_move_in_progress(&self, handle: &HandleId) -> bool {
-        self.moving_roots.lock().contains(handle)
+        self.active_moves.lock().moves.iter().any(|m| m.root && m.src_handle == *handle)
+    }
+
+    /// How many folder moves are under way.
+    pub fn moves_in_progress(&self) -> usize {
+        self.active_moves.lock().moves.len()
     }
 
     /// Revokes `handle` once its folder itself was moved away. The folder is
@@ -1111,9 +1175,10 @@ pub struct GrantedPick {
 }
 
 /// The folder a `grant = "parent"` pick grants for the chosen `file`, and
-/// the file's name in it. Refuses a file whose folder is a drive or
-/// filesystem root or the user's home folder: one file there must not open
-/// everything else.
+/// the file's name in it. Refuses a file whose folder is one
+/// [`check_parent_folder`] refuses (a drive or filesystem root, a mount
+/// point, the home folder, a standard folder such as Downloads, or one
+/// holding those): one file there must not open everything else.
 pub fn parent_grant_target(file: &Path) -> Result<(PathBuf, String), ExtError> {
     let meta = std::fs::symlink_metadata(file).map_err(|e| ExtError::Io(format!("the chosen file cannot be used: {e}")))?;
     if meta.file_type().is_symlink() {
@@ -1124,8 +1189,7 @@ pub fn parent_grant_target(file: &Path) -> Result<(PathBuf, String), ExtError> {
     }
     let raw_parent = file.parent().ok_or_else(|| ExtError::Permission("the chosen file has no folder".into()))?;
     let folder = std::fs::canonicalize(raw_parent).map_err(|e| ExtError::Io(format!("the chosen file's folder cannot be used: {e}")))?;
-    let home = dirs::home_dir().and_then(|h| std::fs::canonicalize(h).ok());
-    check_parent_folder(&folder, home.as_deref())?;
+    check_parent_folder(&folder)?;
     let name = file.file_name().and_then(|n| n.to_str()).unwrap_or_default();
     match crate::fs_broker::parse_relative_components(name) {
         Ok(parts) if parts.len() == 1 => Ok((folder, name.to_owned())),
@@ -1133,21 +1197,123 @@ pub fn parent_grant_target(file: &Path) -> Result<(PathBuf, String), ExtError> {
     }
 }
 
-/// Refuses `folder` (canonical) when it is a filesystem root (`/`, `C:\`)
-/// or `home`.
-pub(crate) fn check_parent_folder(folder: &Path, home: Option<&Path>) -> Result<(), ExtError> {
+/// Refuses `folder` (canonical) as the folder of a `grant = "parent"` pick,
+/// granted at pick time or moved as a whole later: a drive or filesystem
+/// root (`/`, `C:\`), the home folder or one holding it, one of the user's
+/// standard folders ([`user_library_dirs`]: Downloads, Desktop, Documents,
+/// ...) or one holding one, and on Unix a mount point (another drive or
+/// filesystem mounted there, `/media/u/USB`, `/Volumes/X`). A folder inside
+/// them (`~/Downloads/Hades`) is fine.
+pub(crate) fn check_parent_folder(folder: &Path) -> Result<(), ExtError> {
+    let home = dirs::home_dir().and_then(|h| std::fs::canonicalize(h).ok());
+    check_parent_folder_in(folder, home.as_deref(), &user_library_dirs())?;
+    check_not_mount_point(folder)
+}
+
+/// [`check_parent_folder`] but the mount point, with the `home` folder and
+/// the `library` folders given.
+pub(crate) fn check_parent_folder_in(folder: &Path, home: Option<&Path>, library: &[PathBuf]) -> Result<(), ExtError> {
     if folder.parent().is_none() {
         return Err(ExtError::Permission(format!(
             "the file is at the top of a drive ({}): its whole folder cannot be granted; move it into a folder of its own",
             folder.display()
         )));
     }
-    if home.is_some_and(|h| h == folder) {
-        return Err(ExtError::Permission(
-            "the file is directly in your home folder: its whole folder cannot be granted; move it into a folder of its own".into(),
-        ));
+    let key = path_key(folder);
+    if let Some(home) = home.map(path_key) {
+        if home == key {
+            return Err(ExtError::Permission(
+                "the file is directly in your home folder: its whole folder cannot be granted; move it into a folder of its own".into(),
+            ));
+        }
+        if home.starts_with(&key) {
+            return Err(ExtError::Permission(format!(
+                "{} holds your home folder: its whole folder cannot be granted; move the file into a folder of its own",
+                folder.display()
+            )));
+        }
+    }
+    for dir in library.iter().map(|d| path_key(d)) {
+        if dir == key {
+            return Err(ExtError::Permission(format!(
+                "the file is directly in one of your standard folders ({}): its whole folder cannot be granted; move it into a folder of its own",
+                folder.display()
+            )));
+        }
+        if dir.starts_with(&key) {
+            return Err(ExtError::Permission(format!(
+                "{} holds one of your standard folders: its whole folder cannot be granted; move the file into a folder of its own",
+                folder.display()
+            )));
+        }
     }
     Ok(())
+}
+
+/// The user's standard folders that a `grant = "parent"` pick never grants
+/// whole: Downloads, Desktop, Documents, Pictures, Music, Videos, Public,
+/// Templates and the configuration, data and cache folders, as they exist
+/// here (canonical, and as named when that differs or fails).
+pub(crate) fn user_library_dirs() -> Vec<PathBuf> {
+    let named = [
+        dirs::download_dir(),
+        dirs::desktop_dir(),
+        dirs::document_dir(),
+        dirs::picture_dir(),
+        dirs::audio_dir(),
+        dirs::video_dir(),
+        dirs::public_dir(),
+        dirs::template_dir(),
+        dirs::config_dir(),
+        dirs::config_local_dir(),
+        dirs::data_dir(),
+        dirs::data_local_dir(),
+        dirs::cache_dir(),
+        dirs::state_dir(),
+        dirs::preference_dir(),
+    ];
+    let mut out: Vec<PathBuf> = Vec::new();
+    for dir in named.into_iter().flatten() {
+        if let Ok(canon) = std::fs::canonicalize(&dir) {
+            if !out.contains(&canon) {
+                out.push(canon);
+            }
+        }
+        if !out.contains(&dir) {
+            out.push(dir);
+        }
+    }
+    out
+}
+
+/// Refuses `folder` when another filesystem is mounted there (its device
+/// is not its parent's).
+#[cfg(unix)]
+fn check_not_mount_point(folder: &Path) -> Result<(), ExtError> {
+    use std::os::unix::fs::MetadataExt;
+    let Some(parent) = folder.parent() else { return Ok(()) };
+    // Not following a link: `folder` is canonical, so it and its parent are
+    // the folders themselves.
+    let dev = std::fs::symlink_metadata(folder)?.dev();
+    let parent_dev = std::fs::symlink_metadata(parent)?.dev();
+    if is_mount_point(dev, parent_dev) {
+        return Err(ExtError::Permission(format!(
+            "the file's folder ({}) is a drive of its own (a mount point): its whole folder cannot be granted; move it into a folder of its own",
+            folder.display()
+        )));
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn check_not_mount_point(_folder: &Path) -> Result<(), ExtError> {
+    Ok(())
+}
+
+/// A folder on device `dev` whose parent is on `parent_dev` is a mount point.
+#[cfg_attr(not(unix), allow(dead_code))]
+pub(crate) fn is_mount_point(dev: u64, parent_dev: u64) -> bool {
+    dev != parent_dev
 }
 
 fn check_fingerprint(sha256: &str) -> Result<String, ExtError> {

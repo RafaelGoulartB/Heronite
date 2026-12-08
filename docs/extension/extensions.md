@@ -93,20 +93,29 @@ game's executable and its data). The installer and the picker say so, and
 the pick ranks as a folder's. `files.pick` then answers
 `{ handle, rel, name, kind: "folder", access }`, `rel` being the chosen file
 inside the folder `handle` grants and `name` the folder's; a `pickFile`
-effect adds `rel` to its answer. A file directly in the home folder or at
-the top of a drive is refused (that would grant all of it). A `folder` pick,
-or one a `file` setting uses, cannot have `grant = "parent"`.
+effect adds `rel` to its answer. A file whose folder would grant too much
+is refused: one at the top of a drive, on a mount point (another drive
+mounted there, as `/media/you/USB` or `/Volumes/X`), directly in the home
+folder or in one of the standard folders (Downloads, Desktop, Documents,
+Pictures, Music, Videos, Public, Templates, the configuration, data and
+cache folders), or in a folder holding one of those. A folder inside them
+is fine: `~/Downloads/Hades/Hades.exe` grants `~/Downloads/Hades`. A
+`folder` pick, or one a `file` setting uses, cannot have
+`grant = "parent"`.
 
 Such a handle (with `read-write` or `read+trash`) may move **its folder
-itself**: `files.moveDir` (or a `moveDir` effect) with `srcRel: ""` (or
-`"."`) moves `D:\Downloads\Hades` into another handle, say as
-`D:\Games\Hades`. The folder is checked again right before (still the one
-granted, not a link or junction, not a drive root, the home folder or one
-holding it); the destination must be another handle, outside the folder.
-One such move of a handle runs at a time, and nothing else is moved out of
-it meanwhile. Once the folder is in its new place the handle is **revoked**
-(the answer's `rel` is where it now is in the destination handle; pick
-again to reach it through this one): also when the copy across drives is in
+itself**: `files.moveDir` with `srcRel: ""` (or `"."`), or a `moveDir`
+effect with `src_rel: ""`, moves `D:\Downloads\Hades` into another handle,
+say as `D:\Games\Hades`. The folder is checked again right before (still
+the one granted, not a link or junction, and none of the folders refused
+above); the destination must be another handle, outside the folder. Every
+move holds the folders it touches until it ends, whatever handle reaches
+them: while a folder is moved as a whole nothing is moved into or out of
+it, it is not moved as a whole while something is moved into or out of it,
+and two moves never share a destination ("this folder is being moved",
+"another move into or out of … is under way"). Once the folder is in its
+new place the handle is **revoked** (the answer's `rel` is where it now is
+in the destination handle; pick again to reach it through this one): also when the copy across drives is in
 place but the source could not be removed. A move refused, failed or
 cancelled before that leaves the folder whole and the handle as it was. A
 picked folder or a setting's folder never moves itself: `srcRel: ""` is

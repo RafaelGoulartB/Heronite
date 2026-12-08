@@ -1680,6 +1680,21 @@ mod tests {
     }
 
     #[test]
+    fn a_move_dir_effect_may_name_its_handles_own_folder() {
+        // `src_rel` "" (or ".") moves a `grant = "parent"` handle's folder
+        // itself; the broker decides whether that handle may.
+        for src_rel in ["", "."] {
+            let effect: HuiEffect = serde_json::from_value(json!({
+                "effect": "moveDir", "move_id": "m", "src_handle": "h1", "src_rel": src_rel,
+                "dest_handle": "h2", "dest_name": "Hades", "on_done": "done"
+            }))
+            .unwrap();
+            assert!(matches!(&effect, HuiEffect::MoveDir { src_rel: r, .. } if r == src_rel));
+            validate_effects(std::slice::from_ref(&effect)).unwrap();
+        }
+    }
+
+    #[test]
     fn validates_wizard_and_dialog_and_namespaces_node_ids() {
         let wizard = json!({
             "version": 1,

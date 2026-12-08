@@ -428,11 +428,15 @@ fn a_parent_pick_grants_the_chosen_files_folder() {
 #[test]
 fn a_parent_grant_refuses_a_drive_root_and_the_home_folder() {
     let root = if cfg!(windows) { Path::new("C:\\") } else { Path::new("/") };
-    assert!(matches!(check_parent_folder(root, None), Err(ExtError::Permission(m)) if m.contains("top of a drive")));
+    assert!(matches!(check_parent_folder_in(root, None, &[]), Err(ExtError::Permission(m)) if m.contains("top of a drive")));
+    assert!(matches!(check_parent_folder(root), Err(ExtError::Permission(m)) if m.contains("top of a drive")));
     let dir = tempfile::tempdir().unwrap();
-    let home = dir.path();
-    assert!(matches!(check_parent_folder(home, Some(home)), Err(ExtError::Permission(m)) if m.contains("home folder")));
-    assert!(check_parent_folder(&home.join("Games"), Some(home)).is_ok());
+    let home = dir.path().join("home");
+    assert!(matches!(check_parent_folder_in(&home, Some(&home), &[]), Err(ExtError::Permission(m)) if m.contains("home folder")));
+    assert!(
+        matches!(check_parent_folder_in(dir.path(), Some(&home), &[]), Err(ExtError::Permission(m)) if m.contains("holds your home folder"))
+    );
+    assert!(check_parent_folder_in(&home.join("Games"), Some(&home), &[]).is_ok());
     // Through the real thing: a file in the home folder.
     if let Some(home) = dirs::home_dir().and_then(|h| std::fs::canonicalize(h).ok()) {
         let probe = std::fs::read_dir(&home).ok().into_iter().flatten().flatten().map(|e| e.path()).find(|p| p.is_file());
@@ -440,6 +444,107 @@ fn a_parent_grant_refuses_a_drive_root_and_the_home_folder() {
             assert!(parent_grant_target(&file).unwrap_err().to_string().contains("home folder"));
         }
     }
+}
+
+#[test]
+fn a_parent_grant_refuses_the_standard_folders_but_not_folders_in_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let downloads = home.join("Downloads");
+    let data = home.join(".local/share");
+    let library = [downloads.clone(), home.join("Desktop"), data.clone()];
+    for folder in [&downloads, &home.join("Desktop"), &data] {
+        let err = check_parent_folder_in(folder, Some(&home), &library).unwrap_err();
+        assert!(matches!(err, ExtError::Permission(ref m) if m.contains("standard folders")), "{err}");
+    }
+    let err = check_parent_folder_in(&home.join(".local"), Some(&home), &library).unwrap_err();
+    assert!(matches!(err, ExtError::Permission(ref m) if m.contains("holds one of your standard folders")), "{err}");
+    for folder in [downloads.join("Hades"), downloads.join("Games/Hades"), home.join("Games"), data.join("Steam/common/X")] {
+        assert!(check_parent_folder_in(&folder, Some(&home), &library).is_ok(), "{}", folder.display());
+    }
+    // Through the real thing, where this machine has the folders.
+    let real = user_library_dirs();
+    if let Some(dl) = dirs::download_dir().and_then(|d| std::fs::canonicalize(d).ok()) {
+        assert!(real.contains(&dl));
+        assert!(check_parent_folder(&dl).is_err(), "{}", dl.display());
+        let game = dl.join("Hades");
+        if !game.exists() {
+            let home = dirs::home_dir().and_then(|h| std::fs::canonicalize(h).ok());
+            assert!(check_parent_folder_in(&game, home.as_deref(), &real).is_ok(), "{}", game.display());
+        }
+    }
+}
+
+#[test]
+fn a_parent_grant_refuses_a_mount_point() {
+    assert!(is_mount_point(1, 2));
+    assert!(!is_mount_point(7, 7));
+    // A plain folder is not one.
+    let dir = tempfile::tempdir().unwrap();
+    let folder = std::fs::canonicalize(dir.path()).unwrap().join("Hades");
+    std::fs::create_dir_all(&folder).unwrap();
+    assert!(check_parent_folder(&folder).is_ok());
+    // `/proc` is a filesystem of its own wherever it exists.
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let proc_dir = Path::new("/proc");
+        if let (Ok(p), Ok(r)) = (std::fs::symlink_metadata(proc_dir), std::fs::symlink_metadata("/")) {
+            if p.dev() != r.dev() {
+                let err = check_parent_folder(proc_dir).unwrap_err();
+                assert!(matches!(err, ExtError::Permission(ref m) if m.contains("mount point")), "{err}");
+            }
+        }
+    }
+}
+
+#[test]
+fn moves_are_claimed_by_the_folders_they_touch() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = GrantStore::open(&dir.path().join("data"));
+    let (h1, h2) = (HandleId("h1".into()), HandleId("h2".into()));
+    let p = |rel: &str| dir.path().join(rel);
+    let refused = |r: Result<MoveClaim<'_>, ExtError>, what: &str| match r {
+        Err(ExtError::Permission(m)) => assert!(m.contains(what), "{m}"),
+        Err(e) => panic!("{e}"),
+        Ok(_) => panic!("not refused: {what}"),
+    };
+
+    // A root move of Downloads/Hades to Games/Hades.
+    let root = store.claim_move(&h1, &p("Downloads/Hades"), &p("Games/Hades"), true).unwrap();
+    assert!(store.root_move_in_progress(&h1) && !store.root_move_in_progress(&h2));
+    refused(store.claim_move(&h2, &p("Downloads/Hades"), &p("Games/Other"), true), "already being moved");
+    refused(store.claim_move(&h2, &p("Downloads/Hades/Content"), &p("Games/Content"), false), "this folder is being moved");
+    refused(store.claim_move(&h2, &p("Downloads"), &p("Games/All"), false), "this folder is being moved");
+    refused(store.claim_move(&h2, &p("Other/Sub"), &p("Downloads/Hades/Sub"), false), "destination folder is being moved");
+    refused(store.claim_move(&h2, &p("Other/Sub"), &p("Games/Hades/Sub"), false), "move into or out of the destination");
+    // Unrelated folders move meanwhile.
+    let side = store.claim_move(&h2, &p("Downloads/Celeste"), &p("Games/Celeste"), false).unwrap();
+    assert_eq!(store.moves_in_progress(), 2);
+    drop(root);
+    assert!(!store.root_move_in_progress(&h1));
+
+    // A move into Downloads/Hades blocks moving it whole.
+    let into = store.claim_move(&h2, &p("Other/Sub"), &p("Downloads/Hades/Sub"), false).unwrap();
+    refused(store.claim_move(&h1, &p("Downloads/Hades"), &p("Games/Hades"), true), "move into or out of this folder");
+    refused(store.claim_move(&h1, &p("Other"), &p("Games/Other"), false), "move into or out of this folder");
+    refused(store.claim_move(&h1, &p("Elsewhere/X"), &p("Downloads/Hades/Sub/X"), false), "move into or out of the destination");
+    refused(store.claim_move(&h1, &p("Elsewhere/X"), &p("Downloads/Celeste"), false), "move into or out of the destination");
+    drop((into, side));
+    assert_eq!(store.moves_in_progress(), 0);
+    drop(store.claim_move(&h1, &p("Downloads/Hades"), &p("Games/Hades"), true).unwrap());
+
+    // A move that panics still ends its claim.
+    let store = std::sync::Arc::new(store);
+    let s2 = store.clone();
+    let src = p("Downloads/Hades");
+    let res = std::thread::spawn(move || {
+        let _claim = s2.claim_move(&HandleId("h1".into()), &src, Path::new("/nowhere/Hades"), true).unwrap();
+        panic!("a move that fails hard");
+    })
+    .join();
+    assert!(res.is_err());
+    assert_eq!(store.moves_in_progress(), 0);
 }
 
 #[cfg(unix)]
