@@ -104,11 +104,11 @@ fn numeric_alias_reuses_verified_cached_records() {
     save(&root(&ctx).join("buckets/as.json"), &BTreeMap::from([(127, BucketHit { name: "Assassin's Creed II".into() })]));
     save(&detail_path(&ctx, 127), &parse(row(127, "Assassin's Creed II", 1, "33230")));
     // Both raw records come from the existing cache; no service requests.
-    let (found, how) = Gate::default().lookup(&ctx, &owned, id).unwrap().unwrap();
+    let (found, how) = recovery_tests::offline_gate().lookup(&ctx, &owned, id).unwrap().unwrap();
     assert_eq!(found.id, 127);
     assert_eq!(how, MatchedBy::SteamId);
     assert!(root(&ctx).join("matches-v1/steam-33230.json").exists());
-    let (cached, how) = Gate::default().lookup(&ctx, &owned, id).unwrap().unwrap();
+    let (cached, how) = recovery_tests::offline_gate().lookup(&ctx, &owned, id).unwrap().unwrap();
     assert_eq!((cached.id, how), (127, MatchedBy::SteamId));
 }
 
@@ -241,7 +241,7 @@ fn raw_spelling_and_new_cached_store_title_retry_recent_misses() {
     let path = match_path(&ctx, &key, base_own);
     save(&path, &MatchCache { key, value: None });
     assert_eq!(normalize_title("F E A R"), normalize_title(&base.title));
-    assert_eq!(Gate::default().lookup(&ctx, &base, base_own).unwrap().unwrap().0.id, 517);
+    assert_eq!(recovery_tests::offline_gate().lookup(&ctx, &base, base_own).unwrap().unwrap().0.id, 517);
     // Cache a new miss for this exact raw title, then the ordinary Steam
     // details reader supplies its full store title. No remote Steam calls.
     let owned = game("F.E.A.R.", Some("steam-21110"), None);
@@ -258,7 +258,7 @@ fn raw_spelling_and_new_cached_store_title_retry_recent_misses() {
     let path = match_path(&ctx, &key, own);
     save(&path, &MatchCache { key, value: None });
     save(&paths.steam_details("21110", "english"), &json!({"steamAppId":"21110","name":"F.E.A.R.: Extraction Point"}));
-    let (row, how) = Gate::default().lookup(&ctx, &owned, own).unwrap().unwrap();
+    let (row, how) = recovery_tests::offline_gate().lookup(&ctx, &owned, own).unwrap().unwrap();
     assert_eq!(row.id, 518);
     assert_eq!(how, MatchedBy::SteamId);
     let new = fresh::<MatchCache>(&path, FRESH).unwrap();

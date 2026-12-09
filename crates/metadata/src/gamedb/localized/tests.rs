@@ -99,7 +99,7 @@ fn new_language_retries_negative_match_cache_without_discarding_raw_records() {
     };
     // A cached miss from another language must not prevent localised lookup.
     save(&match_path(&ctx, &old.key, own), &old);
-    let (row, how) = Gate::default().lookup(&ctx, &source, own).unwrap().unwrap();
+    let (row, how) = crate::gamedb::recovery_tests::offline_gate().lookup(&ctx, &source, own).unwrap().unwrap();
     assert_eq!(row.id, 71);
     assert_eq!(how, MatchedBy::SteamId);
     assert!(detail_path(&ctx, 71).exists());

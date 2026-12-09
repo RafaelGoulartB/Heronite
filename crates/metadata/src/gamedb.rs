@@ -5,6 +5,7 @@ mod aliases;
 mod bucket_cache;
 mod localized;
 mod model;
+mod store_index;
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -26,6 +27,7 @@ use crate::store_media::StoreMedia;
 use crate::types::{Lookup, MatchedBy, MetadataApplyArgs, MetadataCandidate, SourceHit};
 use crate::util::{normalize_title, score_title, MIN_MATCH_SCORE};
 use model::{Game, OwnId, Platforms};
+use store_index::Indexed;
 
 pub(crate) const ID: &str = "gamedb";
 const MAX_CANDIDATES: usize = 8;
@@ -684,6 +686,33 @@ impl Gate {
                 rows.push(row);
             }
         }
+        // The store index names the record of a native ID directly, without
+        // the title buckets. A uid the complete index lacks is on no record,
+        // so the native-ID recovery below could not verify one either.
+        let mut unindexed = false;
+        if let Some(own) = own {
+            match self.indexed(ctx, own) {
+                Indexed::Ids(ids) if ids.len() <= MAX_CANDIDATES => {
+                    let mut found = None;
+                    for id in ids {
+                        let Some(row) = self.detail(ctx, id)? else { continue };
+                        if own.matches(&row) {
+                            if found.is_some() {
+                                return Ok(None); // several records claim this store ID
+                            }
+                            found = Some(row);
+                        }
+                    }
+                    if let Some(row) = found {
+                        return Ok(Some((row, own.matched_by())));
+                    }
+                    // An index older than its records: search as without one.
+                }
+                Indexed::Absent => unindexed = true,
+                Indexed::Ids(_) | Indexed::Unknown => {}
+            }
+        }
+        let own_recovery = own.filter(|_| !unindexed);
         if title.is_empty() {
             return Ok(
                 choose(game, own, &rows).and_then(|chosen| rows.into_iter().find(|row| row.id == chosen.id).map(|row| (row, chosen.how)))
@@ -711,7 +740,7 @@ impl Gate {
                 seen.insert(id);
                 rows.push(row);
             }
-        } else if let Some(own) = own {
+        } else if let Some(own) = own_recovery {
             // A crowded catalogue title such as DOOM can exceed the usual
             // eight candidates even before aliases. Retry the full literal
             // normalized-title set up to a hard cap; unlike the ordinary
@@ -722,7 +751,7 @@ impl Gate {
                 Recovery::Ambiguous => return Ok(None),
             }
         }
-        if let Some(own) = own {
+        if let Some(own) = own_recovery {
             // Strict native-ID candidates, including duplicates, decide
             // before widening. Related rows must never become title guesses.
             if !rows.iter().any(|row| own.matches(row)) {

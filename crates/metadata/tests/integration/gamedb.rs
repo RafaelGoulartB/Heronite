@@ -939,3 +939,45 @@ fn ascii_spelling_can_find_an_accented_initial_by_verified_store_id() {
     assert!(p.proposed.release_date.is_none(), "same normalized spelling without native proof is insufficient");
     assert_eq!(server.count(|r| r.path() == "/gamedb/buckets/@.json"), 1, "reuse the parsed bucket");
 }
+
+#[test]
+fn store_index_finds_native_records_without_title_buckets() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = Server::start(|req| match req.path() {
+        "/gamedb/store-index/v1/manifest.json" => Resp::json(json!({
+            "schema_version":1,"shards_per_store":256,"shard_algorithm":"uid-sha256-first-byte-hex","partial":false
+        })),
+        // Every shard answers the same few uids; the path is checked below.
+        p if p.starts_with("/gamedb/store-index/v1/steam/") => Resp::json(json!({"292030":[1942]})),
+        p if p.starts_with("/gamedb/store-index/v1/gog/") => Resp::json(json!({"1207664643":[1942]})),
+        "/gamedb/games/1942.json" => Resp::json(json!({
+            "id":1942,"name":"The Witcher 3: Wild Hunt","platforms":[6],"release_dates":[{"y":2015}],
+            "external_games":[{"uid":"292030","external_game_source":{"id":1}},{"uid":"1207664643","external_game_source":{"id":5}}]
+        })),
+        "/gamedb/buckets/he.json" => Resp::json(json!({"14523":{"name":"Helldivers"}})),
+        "/gamedb/games/14523.json" => native_game(14523, "Helldivers", "394510", 2015),
+        _ => Resp::status(404),
+    });
+    let svc = MetadataService::with_endpoints(DataPaths::at(dir.path()), server.endpoints());
+    svc.set_source_enabled("gamedb", true).unwrap();
+    let buckets = || server.count(|r| r.path().starts_with("/gamedb/buckets/"));
+
+    // A store title the catalogue does not use is no obstacle to the index.
+    let p = svc.preview_game_metadata(&args("292030", "The Witcher 3: Wild Hunt - Game of the Year Edition")).unwrap();
+    let c = p.candidates.iter().find(|c| c.source == "gamedb").unwrap();
+    assert_eq!((c.match_id.as_deref(), c.matched_by), (Some("1942"), Some(MatchedBy::SteamId)));
+    assert_eq!(server.count(|r| r.path() == "/gamedb/store-index/v1/steam/97.json"), 1);
+    let mut gog = args("1207664643", "The Witcher 3: Wild Hunt");
+    (gog.app_name, gog.runner, gog.steam_app_id) = ("1207664643".into(), "gog".into(), None);
+    let p = svc.preview_game_metadata(&gog).unwrap();
+    let c = p.candidates.iter().find(|c| c.source == "gamedb").unwrap();
+    assert_eq!((c.match_id.as_deref(), c.matched_by), (Some("1942"), Some(MatchedBy::Game)));
+    assert_eq!(buckets(), 0);
+    assert_eq!(server.count(|r| r.path() == "/gamedb/store-index/v1/manifest.json"), 1, "the manifest is read once");
+
+    // A uid the complete index lacks is on no record: only the plain title
+    // bucket is read for a guess, never the native-ID recovery buckets.
+    let p = svc.preview_game_metadata(&args("999999", "Helldivers")).unwrap();
+    assert!(p.candidates.iter().all(|c| c.source != "gamedb"), "a contradictory store ID is not a title match");
+    assert_eq!(buckets(), 1);
+}
