@@ -215,6 +215,11 @@ impl MetadataService {
         if said_not_on("igdb") {
             game_view.igdb_id = None;
         }
+        // A game pinned on IGDB is that game, not the one the record matched
+        // before (GameDB takes the IGDB id as a sure match).
+        if let Some(pin) = pins.get("igdb") {
+            game_view.igdb_id = pin.parse().ok();
+        }
         let game_view = game_view;
         let ctx = SourceContext::new(&self.paths, &self.http);
         let settings = ctx.settings();
