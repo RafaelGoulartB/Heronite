@@ -12,6 +12,7 @@ use heronite_emulation::{emulator_definitions, SystemEnv};
 use heronite_i18n::{tr, trn};
 
 use super::super::scan_roms::profile_label;
+use super::super::system_picker::{self, SystemSelection};
 use super::super::DialogEvent;
 use super::{text_of, EmulatorEditDialog, KINDS, WORKING_DIRS};
 use crate::console::browser::PickKind;
@@ -117,7 +118,17 @@ impl EmulatorEditDialog {
         let Some(p) = self.profiles.get(i) else { return vec![] };
         let mut rows = vec![
             Row::text("pf-name", tr!("Profile name"), text_of(&f.name, cx)).icon(Icon::Edit),
-            Row::text("pf-platform", tr!("Platform"), text_of(&f.platform, cx)).icon(Icon::Edit),
+            Row::choice("pf-system", tr!("System (optional)"), system_picker::choice_labels(), system_picker::index_of(&f.system))
+                .desc(tr!("The console or system games launch on. Used to group and filter your library.")),
+        ];
+        if matches!(f.system, SystemSelection::Custom(_)) {
+            rows.push(
+                Row::text("pf-system-custom", tr!("Custom system name"), text_of(&f.system_custom, cx))
+                    .icon(Icon::Edit)
+                    .desc(tr!("Shows up under this name in your library and categories. Automatic console metadata may not match.")),
+            );
+        }
+        rows.extend([
             Row::text("pf-args", tr!("Arguments"), text_of(&f.arguments, cx)).icon(Icon::Edit).desc(tr!(
                 "May use {ImagePath}, {ImageName}, {ImageNameNoExt}, {ImageDir}, {EmulatorDir}, {CorePath}, {Name} and {InstallDir}."
             )),
@@ -127,7 +138,7 @@ impl EmulatorEditDialog {
             Row::text("pf-glob", tr!("ROM glob pattern (optional)"), text_of(&f.rom_glob, cx))
                 .icon(Icon::Edit)
                 .desc(tr!("Leave empty to scan by file extensions. X clears it.")),
-        ];
+        ]);
         if self.core_relevant(p) {
             rows.push(
                 Row::text("pf-core", super::core_label(), text_of(&f.core, cx))
@@ -252,11 +263,11 @@ impl EmulatorEditDialog {
             "pcat" => self.add_catalog_profiles(cx),
             "cancel" => cx.emit(DialogEvent::Close),
             "save" => self.save(cx),
-            "pf-name" | "pf-platform" | "pf-args" | "pf-ext" | "pf-glob" => {
+            "pf-name" | "pf-system-custom" | "pf-args" | "pf-ext" | "pf-glob" => {
                 let Some(f) = self.form.as_ref() else { return };
                 let (title, input) = match id {
                     "pf-name" => (tr!("Profile name"), f.name.clone()),
-                    "pf-platform" => (tr!("Platform"), f.platform.clone()),
+                    "pf-system-custom" => (tr!("Custom system name"), f.system_custom.clone()),
                     "pf-args" => (tr!("Arguments"), f.arguments.clone()),
                     "pf-glob" => (tr!("ROM glob pattern (optional)"), f.rom_glob.clone()),
                     _ => (tr!("ROM extensions"), f.extensions.clone()),
@@ -304,6 +315,12 @@ impl EmulatorEditDialog {
                 let value = if index == 0 { String::new() } else { options.get(index).map(|o| o.to_string()).unwrap_or_default() };
                 let input = self.ludusavi_entry.clone();
                 self.set_later(&input, value);
+            }
+            ("pf-system", Value::Choice { index, .. }) => {
+                if let Some(f) = self.form.as_mut() {
+                    // "Custom…" keeps the name typed; A on its row types one.
+                    f.system = system_picker::pick(index, "", &text_of(&f.system_custom, cx)).0;
+                }
             }
             ("pf-wd", Value::Choice { index, .. }) => {
                 if let Some(f) = self.form.as_mut() {

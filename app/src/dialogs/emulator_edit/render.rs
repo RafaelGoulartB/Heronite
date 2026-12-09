@@ -9,10 +9,11 @@ use heronite_i18n::{tr, trn};
 
 use super::{kind_of_pick, text_of, EmulatorEditDialog, Menu, KINDS, WORKING_DIRS};
 use crate::dialogs::scan_roms::profile_label;
+use crate::dialogs::system_picker::{self, SystemSelection};
 use crate::dialogs::DialogEvent;
 use crate::theme;
 use crate::ui::controls::{action_button, button, button_sm, caption, ButtonKind};
-use crate::ui::fields::{choose_path, meta_text, panel, path_field, select_field, text_field};
+use crate::ui::fields::{choose_path, meta_text, panel, path_field, select_field, select_menu_field, text_field};
 use heronite_emulation::pathutil::has_dir;
 
 impl EmulatorEditDialog {
@@ -139,7 +140,7 @@ impl EmulatorEditDialog {
 
     pub(super) fn render_profiles(&mut self, mut body: Div, cx: &mut Context<Self>) -> Div {
         body = body.child(caption(tr!("Profiles"))).child(meta_text(tr!(
-            "One per platform. Arguments may use {ImagePath} (the ROM), {ImageName}, {ImageNameNoExt}, {ImageDir}, {EmulatorDir}, {CorePath}, {Name} and {InstallDir}."
+            "One per system. Arguments may use {ImagePath} (the ROM), {ImageName}, {ImageNameNoExt}, {ImageDir}, {EmulatorDir}, {CorePath}, {Name} and {InstallDir}."
         )));
         for i in 0..self.profiles.len() {
             body = body.child(self.render_profile_card(i, cx));
@@ -257,8 +258,9 @@ impl EmulatorEditDialog {
         }
         if open {
             if let Some(f) = self.form.as_ref() {
-                let (name, platform, args, ext, rom_glob, core) =
-                    (f.name.clone(), f.platform.clone(), f.arguments.clone(), f.extensions.clone(), f.rom_glob.clone(), f.core.clone());
+                let (name, args, ext, rom_glob, core) =
+                    (f.name.clone(), f.arguments.clone(), f.extensions.clone(), f.rom_glob.clone(), f.core.clone());
+                let system = self.render_profile_system(f, cx);
                 let wd = f.working_dir.clone().unwrap_or_default();
                 let wd_label = WORKING_DIRS.iter().find(|w| w.0 == wd).map(|w| tr(w.1)).unwrap_or(tr!("Default"));
                 let glob_value = text_of(&rom_glob, cx);
@@ -295,7 +297,7 @@ impl EmulatorEditDialog {
                 }
                 card = card
                     .child(text_field(tr!("Profile name"), &name))
-                    .child(text_field(tr!("Platform"), &platform))
+                    .child(system)
                     .child(text_field(tr!("Arguments"), &args))
                     .child(text_field(tr!("ROM extensions (comma-separated)"), &ext))
                     .child(text_field(tr!("ROM glob pattern (optional)"), &rom_glob))
@@ -351,6 +353,58 @@ impl EmulatorEditDialog {
             }
         }
         card
+    }
+
+    /// The open profile's System: the searchable list of systems, and the
+    /// name of one of the user's own.
+    fn render_profile_system(&self, f: &super::ProfileForm, cx: &mut Context<Self>) -> Div {
+        let selection = f.system.named(&text_of(&f.system_custom, cx));
+        let (label, options) = system_picker::build_select_options(&selection);
+        let select = select_menu_field(
+            "prof-system",
+            Some(tr!("System (optional)")),
+            label,
+            false,
+            self.menu == Some(Menu::System),
+            options,
+            Some(&f.system_filter),
+            cx,
+            |this: &mut Self, window, cx| {
+                this.menu = if this.menu == Some(Menu::System) { None } else { Some(Menu::System) };
+                let open = this.menu.is_some();
+                if let Some(filter) = this.form.as_ref().map(|f| f.system_filter.clone()) {
+                    filter.update(cx, |s, cx| {
+                        s.set_value("", window, cx);
+                        if open {
+                            s.focus(window, cx);
+                        }
+                    });
+                }
+                cx.notify();
+            },
+            |this: &mut Self, i, window, cx| {
+                this.menu = None;
+                let Some(f) = this.form.as_mut() else { return };
+                let (selection, name) = system_picker::pick(i, &text_of(&f.system_filter, cx), &text_of(&f.system_custom, cx));
+                f.system = selection;
+                if let Some(name) = name {
+                    f.system_custom.update(cx, |s, cx| s.set_value(name, window, cx));
+                }
+                f.system_filter.update(cx, |s, cx| s.set_value("", window, cx));
+                cx.notify();
+            },
+        );
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .child(select)
+            .child(meta_text(tr!("The console or system games launch on. Used to group and filter your library.")))
+            .when(matches!(f.system, SystemSelection::Custom(_)), |d| {
+                d.child(text_field(tr!("Custom system name"), &f.system_custom)).child(meta_text(tr!(
+                    "Shows up under this name in your library and categories. Automatic console metadata may not match."
+                )))
+            })
     }
 
     pub(super) fn render_footer(&self, cx: &mut Context<Self>) -> AnyElement {

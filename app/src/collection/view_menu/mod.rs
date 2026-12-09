@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 use heronite_data::categories::UNCATEGORIZED;
-use heronite_data::collection::{collect_facet_options, runs_offline, FACET_KINDS};
+use heronite_data::collection::{collect_facet_options, collect_name_options, contains_name, runs_offline, FacetOption, FACET_KINDS};
 use heronite_data::status::{resolve_status_id, status_label};
 use heronite_data::{InstallFilter, Library};
 use heronite_i18n::tr;
@@ -208,19 +208,24 @@ impl CollectionView {
             });
         }
         let options = collect_facet_options(&lib.games);
+        let (systems, emulators) =
+            (collect_name_options(&lib.games, &self.game_extras.systems), collect_name_options(&lib.games, &self.game_extras.emulators));
+        let choice = |pick: Pick, o: &FacetOption, on: bool| Choice { pick, label: o.value.clone(), count: Some(o.count), on, color: None };
         for kind in Kind::ALL {
-            let Kind::Facet(facet) = kind else { continue };
-            let mut choices: Vec<Choice> = options
-                .get(facet)
-                .iter()
-                .map(|o| Choice {
-                    pick: Pick::Facet(facet, o.value.clone()),
-                    label: o.value.clone(),
-                    count: Some(o.count),
-                    on: ui.facet_filters.contains(facet, &o.value),
-                    color: None,
-                })
-                .collect();
+            let mut choices: Vec<Choice> = match kind {
+                Kind::Facet(facet) => options
+                    .get(facet)
+                    .iter()
+                    .map(|o| choice(Pick::Facet(facet, o.value.clone()), o, ui.facet_filters.contains(facet, &o.value)))
+                    .collect(),
+                Kind::System => {
+                    systems.iter().map(|o| choice(Pick::System(o.value.clone()), o, contains_name(&ui.systems, &o.value))).collect()
+                }
+                Kind::Emulator => {
+                    emulators.iter().map(|o| choice(Pick::Emulator(o.value.clone()), o, contains_name(&ui.emulators, &o.value))).collect()
+                }
+                Kind::Only | Kind::Status | Kind::Group | Kind::Category => continue,
+            };
             choices.sort_by_key(|c| std::cmp::Reverse(c.count));
             out.push(Section { kind, choices });
         }
@@ -285,6 +290,12 @@ impl CollectionView {
                 out.push((Some(facet_label(kind)), token(Pick::Facet(kind, value.clone()), value.clone(), None)));
             }
         }
+        for name in &ui.systems {
+            out.push((Some(Kind::System.label()), token(Pick::System(name.clone()), name.clone(), None)));
+        }
+        for name in &ui.emulators {
+            out.push((Some(Kind::Emulator.label()), token(Pick::Emulator(name.clone()), name.clone(), None)));
+        }
         out
     }
 
@@ -305,6 +316,16 @@ impl CollectionView {
             Pick::Category(name) => self.toggle_category_filter(name, cx),
             Pick::Group(id) => self.toggle_smart_group_filter(id, cx),
             Pick::Facet(kind, value) => self.toggle_facet(kind.as_str(), value),
+            Pick::System(name) => {
+                self.ui.toggle_system(name);
+                self.save_ui();
+                self.refresh_groups();
+            }
+            Pick::Emulator(name) => {
+                self.ui.toggle_emulator(name);
+                self.save_ui();
+                self.refresh_groups();
+            }
             Pick::Age(age) => {
                 self.ui.age = if self.ui.age == *age && age.is_active() { Default::default() } else { *age };
                 self.save_ui();
@@ -359,7 +380,8 @@ impl CollectionView {
     fn show_counts(&self) -> (usize, usize) {
         let Some(lib) = self.lib.as_deref() else { return (0, 0) };
         let query = heronite_data::ViewQuery { install: InstallFilter::All, ..super::data::view_query(&self.ui, &self.search) };
-        let games = heronite_data::collection::filter_games_where(&lib.games, &query, &|g| self.keeps_game(g, &lib.statuses));
+        let games =
+            heronite_data::collection::filter_games_organized(&lib.games, &query, &|g| self.keeps_game(g, &lib.statuses), &self.organize());
         (games.len(), games.iter().filter(|g| g.installed).count())
     }
 

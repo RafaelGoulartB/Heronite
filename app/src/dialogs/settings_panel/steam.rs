@@ -561,6 +561,7 @@ impl SettingsPanel {
                 dot: None,
                 group: o.group.map(SharedString::from),
                 note: o.note.map(SharedString::from),
+                ..Default::default()
             })
             .collect();
         let rec = self.steam_recommendation(&options);

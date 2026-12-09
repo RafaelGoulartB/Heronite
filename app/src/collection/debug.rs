@@ -163,11 +163,12 @@ impl CollectionView {
 
     /// `HERONITE_DEBUG_TOOLBAR=sort:playtime,direction,install:installed,
     /// favourites,group:status,preset:0,reset,toolbar:off,toolbar:on,
-    /// open:sort,hover:on,age:12,age:unrated`: runs the same actions as the controls, 1.2 seconds apart,
+    /// open:sort,hover:on,age:12,age:unrated,system:<name>,emulator:<name>`: runs the same actions as the controls, 1.2 seconds apart,
     /// without OS input. Presets are zero-based; use a scratch profile as
     /// these actions persist. `open` accepts sort/install/group/presets;
     /// `hover` shows or hides the View button's arrow as a pointer would;
-    /// `age` sets "Ages up to" (`unrated` also shows the unrated games).
+    /// `age` sets "Ages up to" (`unrated` also shows the unrated games);
+    /// `system` / `emulator` switch that filter of emulated games.
     fn debug_toolbar(&mut self, steps: String, cx: &mut Context<Self>) {
         let steps: Vec<String> = steps.split(',').map(str::to_owned).collect();
         cx.spawn(async move |this, cx| {
@@ -213,6 +214,8 @@ impl CollectionView {
                                 };
                                 this.apply_pick(&super::view_menu::Pick::Age(age), cx);
                             }
+                            Some(("system", value)) => this.apply_pick(&super::view_menu::Pick::System(value.to_owned()), cx),
+                            Some(("emulator", value)) => this.apply_pick(&super::view_menu::Pick::Emulator(value.to_owned()), cx),
                             Some(("toolbar", value @ ("on" | "off"))) => {
                                 this.set_look(|a| a.quick_toolbar_controls = value == "on", cx);
                             }

@@ -66,5 +66,7 @@
   "Sort games your own way: pick them by hand, or let a smart category gather them by its rules.": "Ordne Spiele auf deine Weise: wähle sie selbst aus oder lass eine intelligente Kategorie sie nach ihren Regeln sammeln.",
   "The rules of this category are nested deeper than this editor shows. They are kept as they are; the name, colour and pin can change.": "Die Regeln dieser Kategorie sind tiefer verschachtelt, als dieser Editor zeigt. Sie bleiben, wie sie sind; Name, Farbe und Anheften lassen sich ändern.",
   "{n} smart category": "{n} intelligente Kategorie",
-  "{n} smart categories": "{n} intelligente Kategorien"
+  "{n} smart categories": "{n} intelligente Kategorien",
+  "emulated": "emuliert",
+  "metadata": "Metadaten"
 }

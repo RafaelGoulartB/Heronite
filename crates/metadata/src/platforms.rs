@@ -52,6 +52,11 @@ impl Platform {
             Database::Libretro => self.libretro,
         }
     }
+
+    /// What also names it ([`by_name`] matches them): `ps2`, `snes`, `md`.
+    pub fn aliases(&self) -> &'static [&'static str] {
+        self.aliases
+    }
 }
 
 const fn p(

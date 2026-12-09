@@ -6,7 +6,7 @@
 //! Data: `local_library/emulators.json` and `rom-scanners.json` through
 //! `heronite_emulation`. All reads and scans run off the UI thread.
 //!
-//! Debug: `HERONITE_DEBUG_EMU_PAGE=show[:<id>]|show-menu|add-menu|add|add:<definition>|edit|edit-profile|detect|folder|folder-edit|
+//! Debug: `HERONITE_DEBUG_EMU_PAGE=show[:<id>]|show-menu|add-menu|add|add:<definition>|edit|edit-profile|edit-profile-menu|detect|folder|folder-edit|
 //! remove|remove-folder|notice|pick-rom|launch-state` opens that state (use a fixture dir); see `debug.rs`.
 
 mod actions;

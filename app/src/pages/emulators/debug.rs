@@ -25,12 +25,16 @@ impl EmulatorsPage {
                     }
                 }
             }
-            "edit" | "edit-profile" => {
+            // `edit-profile[:<id>]` with its first profile open,
+            // `edit-profile-menu[:<id>]` with that profile's System menu open too.
+            "edit" | "edit-profile" | "edit-profile-menu" => {
                 if let Some(id) = arg.or(first) {
                     self.open_edit_emulator(&id, window, cx);
-                    if kind == "edit-profile" {
-                        if let Some(d) = self.open_dialog_as::<EmulatorEditDialog>() {
-                            d.update(cx, |d, cx| d.open_first_profile(window, cx));
+                    if let Some(d) = self.open_dialog_as::<EmulatorEditDialog>() {
+                        match kind.as_str() {
+                            "edit-profile" => d.update(cx, |d, cx| d.open_first_profile(window, cx)),
+                            "edit-profile-menu" => d.update(cx, |d, cx| d.debug_open_system_menu(window, cx)),
+                            _ => {}
                         }
                     }
                 }

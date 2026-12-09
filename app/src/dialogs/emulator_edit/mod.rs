@@ -1,5 +1,5 @@
 //! Add / edit one emulator: name, executable and launch kind, and its
-//! profiles (platform, arguments, extensions, RetroArch core). Used by the
+//! profiles (system, arguments, extensions, RetroArch core). Used by the
 //! Emulators page. Writes `local_library/emulators.json` through
 //! `heronite_emulation::store`.
 
@@ -18,6 +18,7 @@ use heronite_emulation::{list_rom_scanners, DetectedEmulator, RomScanner, System
 use heronite_i18n::{n_, tr};
 use heronite_launch::emulators::{UserEmulator, UserEmulatorProfile};
 
+use super::system_picker::SystemSelection;
 use super::{text_of, DialogEvent};
 use crate::theme;
 use crate::ui::dialog::{dialog, DialogProps};
@@ -73,12 +74,19 @@ enum Menu {
     Definition,
     Kind,
     WorkingDir,
+    /// The open profile's System.
+    System,
 }
 
 /// Inputs of the profile being edited.
 struct ProfileForm {
     name: Entity<InputState>,
-    platform: Entity<InputState>,
+    /// What the System select picks (a custom one's name is `system_custom`).
+    system: SystemSelection,
+    /// The name of a System of the user's own.
+    system_custom: Entity<InputState>,
+    /// The System menu's search box.
+    system_filter: Entity<InputState>,
     arguments: Entity<InputState>,
     extensions: Entity<InputState>,
     rom_glob: Entity<InputState>,
@@ -108,6 +116,9 @@ pub struct EmulatorEditDialog {
     menu: Option<Menu>,
     /// Input values to apply on the next render (needs a `Window`).
     pending: Vec<(Entity<InputState>, String)>,
+    /// Open the first profile on the next render (needs a `Window`): a new
+    /// Custom emulator shows its System, arguments and extensions at once.
+    open_first_on_render: bool,
     saving: bool,
     error: String,
     /// The emulator that was saved (read by the page after the dialog closes).
@@ -147,6 +158,7 @@ impl EmulatorEditDialog {
             form: None,
             menu: None,
             pending: vec![],
+            open_first_on_render: false,
             saving: false,
             error: String::new(),
             saved: None,
@@ -154,6 +166,11 @@ impl EmulatorEditDialog {
             console_profile_list: Default::default(),
             layer: Default::default(),
         };
+        // A new Custom emulator is described by its profile: open it (on the
+        // desktop; console mode opens a profile's page with A).
+        if create && this.definition_id == "custom" && !crate::console::active() {
+            this.edit_profile(0, window, cx);
+        }
         // Folders that point at this emulator (profiles in use) and, for new
         // emulators, what is installed on this PC (prefills the executable).
         let paths_for_games = paths.clone();
@@ -205,6 +222,22 @@ impl EmulatorEditDialog {
     /// Debug helper: opens the first profile for editing.
     pub fn open_first_profile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.edit_profile(0, window, cx);
+    }
+
+    /// Debug helper: the open profile's System menu open (opens the first
+    /// profile when none is).
+    pub fn debug_open_system_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.form.is_none() {
+            self.edit_profile(0, window, cx);
+        }
+        self.menu = Some(Menu::System);
+        cx.notify();
+    }
+
+    /// An emulator of the chosen definition, for reading what a profile's
+    /// unset fields are (its catalog profile's).
+    fn definition_snapshot(&self) -> UserEmulator {
+        UserEmulator { definition_id: self.definition_id.clone(), ..Default::default() }
     }
 
     /// Debug helper: picks a catalog definition as if chosen in the select.
@@ -280,6 +313,7 @@ impl EmulatorEditDialog {
         }
         self.profiles = profiles_for_definition(&SystemEnv, id, "", "native");
         self.prefill_executable(cx);
+        self.open_first_on_render = id == "custom" && !crate::console::active();
         cx.notify();
     }
 
@@ -365,6 +399,9 @@ impl Render for EmulatorEditDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         for (input, value) in std::mem::take(&mut self.pending) {
             input.update(cx, |s, cx| s.set_value(value, window, cx));
+        }
+        if std::mem::take(&mut self.open_first_on_render) && self.form.is_none() && !crate::console::active() {
+            self.edit_profile(0, window, cx);
         }
         if crate::console::active() {
             return self.render_console(cx);
