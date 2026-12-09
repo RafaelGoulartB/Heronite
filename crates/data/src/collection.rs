@@ -232,20 +232,13 @@ impl FacetFilters {
 
     /// Whether `value` is selected (same [`facet_key`]).
     pub fn contains(&self, kind: FacetKind, value: &str) -> bool {
-        let key = facet_key(value);
-        self.get(kind).iter().any(|v| facet_key(v) == key)
+        contains_name(self.get(kind), value)
     }
 
     /// `toggleFacetFilter`: adds the value, or removes it when selected.
     pub fn toggled(&self, kind: FacetKind, value: &str) -> Self {
         let mut next = self.clone();
-        let key = facet_key(value);
-        let slot = next.slot(kind);
-        let before = slot.len();
-        slot.retain(|v| facet_key(v) != key);
-        if slot.len() == before && !key.is_empty() {
-            slot.push(value.trim().to_owned());
-        }
+        toggle_name(next.slot(kind), value);
         next
     }
 
@@ -274,9 +267,41 @@ impl FacetFilters {
 
     /// The same values per kind, in any order or spelling.
     pub fn same_as(&self, other: &Self) -> bool {
-        let keys = |f: &Self, k: FacetKind| f.get(k).iter().map(|v| facet_key(v)).collect::<HashSet<_>>();
-        FACET_KINDS.iter().all(|k| keys(self, *k) == keys(other, *k))
+        FACET_KINDS.iter().all(|k| same_names(self.get(*k), other.get(*k)))
     }
+}
+
+/// Adds `value` to a filter's selected names, or removes it when one with
+/// the same [`facet_key`] is selected ([`FacetFilters::toggled`]).
+pub fn toggle_name(names: &mut Vec<String>, value: &str) {
+    let key = facet_key(value);
+    let before = names.len();
+    names.retain(|v| facet_key(v) != key);
+    if names.len() == before && !key.is_empty() {
+        names.push(value.trim().to_owned());
+    }
+}
+
+/// Whether `value` is one of a filter's selected names (same [`facet_key`]).
+pub fn contains_name(names: &[String], value: &str) -> bool {
+    let key = facet_key(value);
+    names.iter().any(|v| facet_key(v) == key)
+}
+
+/// The same selected names, in any order or spelling.
+pub fn same_names(a: &[String], b: &[String]) -> bool {
+    let keys = |names: &[String]| names.iter().map(|v| facet_key(v)).collect::<HashSet<_>>();
+    keys(a) == keys(b)
+}
+
+/// Whether `value` passes a filter's selected names: any of them (by
+/// [`facet_key`]), or every value while none is selected. A game without a
+/// value passes no selection.
+pub fn matches_name(selected: &[String], value: Option<&str>) -> bool {
+    if selected.is_empty() {
+        return true;
+    }
+    value.is_some_and(|v| contains_name(selected, v))
 }
 
 /// One facet value of a game with its normalised key.
@@ -455,6 +480,20 @@ pub fn collect_facet_options(games: &[Game]) -> FacetOptions {
     }
 }
 
+/// The names `names` gives the games (by key), with their games, like
+/// [`collect_facet_options`]: first spelling wins, sorted with `localeCompare`.
+/// For [`GameExtras::systems`](crate::organize::GameExtras::systems) and
+/// [`GameExtras::emulators`](crate::organize::GameExtras::emulators).
+pub fn collect_name_options(games: &[Game], names: &HashMap<String, String>) -> Vec<FacetOption> {
+    let mut bucket: HashMap<String, (usize, &str)> = HashMap::new();
+    for name in games.iter().filter_map(|g| names.get(&g.key)).map(|n| n.trim()).filter(|n| !n.is_empty()) {
+        bucket.entry(facet_key(name)).or_insert((0, name)).0 += 1;
+    }
+    let mut out: Vec<FacetOption> = bucket.into_values().map(|(count, value)| FacetOption { value: value.to_owned(), count }).collect();
+    out.sort_by(|a, b| locale_cmp(&a.value, &b.value));
+    out
+}
+
 /// Tag kinds of `collectionTags.ts`.
 pub const TAG_KINDS: [&str; 8] = ["series", "developers", "publishers", "genres", "themes", "gameModes", "platforms", "features"];
 
@@ -505,6 +544,12 @@ pub struct ViewQuery {
     pub offline_only: bool,
     /// "Ages up to", by [`CollectionGame::age_rating`].
     pub age: AgeFilter,
+    /// Systems of emulated games, any of them ([`GameExtras::systems`](crate::organize::GameExtras::systems),
+    /// read from the [`Organize`] of [`filter_games_organized`]). Empty: all games.
+    pub systems: Vec<String>,
+    /// Emulators of emulated games, any of them ([`GameExtras::emulators`](crate::organize::GameExtras::emulators)),
+    /// like [`systems`](Self::systems).
+    pub emulators: Vec<String>,
 }
 
 /// Whether the game plays without a connection: the library's
@@ -542,8 +587,9 @@ pub fn filter_games_where(games: &[Game], query: &ViewQuery, keep: &dyn Fn(&Coll
     filter_games_organized(games, query, keep, &Organize::default())
 }
 
-/// [`filter_games_where`] with what the sorts kept outside the games read
-/// (ratings, dates added, sizes):
+/// [`filter_games_where`] with what the sorts and the system and emulator
+/// filters kept outside the games read (ratings, dates added, sizes,
+/// [`GameExtras`](crate::organize::GameExtras)):
 /// - title: by [`CollectionGame::sort_key`] (the sorting name when set);
 /// - the others: bigger and newer first, games without a value last (never
 ///   played, not rated...), ties by title.
@@ -553,6 +599,7 @@ pub fn filter_games_where(games: &[Game], query: &ViewQuery, keep: &dyn Fn(&Coll
 pub fn filter_games_organized(games: &[Game], query: &ViewQuery, keep: &dyn Fn(&CollectionGame) -> bool, organize: &Organize) -> Vec<Game> {
     let folded = crate::fuzzy::fold(query.search.trim());
     let tokens = crate::fuzzy::tokens(&folded);
+    let extras = organize.extras;
     let mut out: Vec<(i32, Keyed, Game)> = games
         .iter()
         .filter(|g| {
@@ -561,6 +608,8 @@ pub fn filter_games_organized(games: &[Game], query: &ViewQuery, keep: &dyn Fn(&
                 && (!query.offline_only || runs_offline(g))
                 && query.age.allows(g.age_rating.as_ref().and_then(|r| r.min_age()))
                 && matches_facets(g, &query.facets)
+                && matches_name(&query.systems, extras.and_then(|e| e.systems.get(&g.key)).map(String::as_str))
+                && matches_name(&query.emulators, extras.and_then(|e| e.emulators.get(&g.key)).map(String::as_str))
                 && keep(g)
         })
         .filter_map(|g| {
@@ -888,6 +937,62 @@ mod tests {
         );
         assert_eq!(options.genre.len(), 2);
         assert!(options.series.is_empty());
+    }
+
+    #[test]
+    fn system_and_emulator_filters_read_the_extras() {
+        let games = vec![
+            g("snes", "Chrono Trigger", |s| s.genres = vec!["RPG".into()]),
+            g("gba", "Golden Sun", |s| s.genres = vec!["RPG".into()]),
+            g("psx", "Ape Escape", |_| {}),
+            g("native", "Half-Life", |s| s.genres = vec!["RPG".into()]),
+        ];
+        let mut extras = crate::organize::GameExtras::default();
+        for (game, system, emulator) in
+            [(0, "Super Nintendo", "RetroArch"), (1, "Game Boy Advance", "  mGBA "), (2, "PlayStation", "RetroArch")]
+        {
+            extras.systems.insert(games[game].key.clone(), system.into());
+            extras.emulators.insert(games[game].key.clone(), emulator.into());
+        }
+        let organize = Organize { extras: Some(&extras), ..Default::default() };
+        let run =
+            |q: ViewQuery| filter_games_organized(&games, &q, &|_| true, &organize).iter().map(|g| g.app_name.clone()).collect::<Vec<_>>();
+        let names = |list: &[&str]| list.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
+        let systems = |list: &[&str]| ViewQuery { systems: names(list), ..Default::default() };
+        let emulators = |list: &[&str]| ViewQuery { emulators: names(list), ..Default::default() };
+        assert_eq!(run(ViewQuery::default()).len(), 4);
+        // Any spelling; several values of a field add up; native games have neither.
+        assert_eq!(run(systems(&["super  nintendo"])), ["snes"]);
+        assert_eq!(run(systems(&["PLAYSTATION", "Game Boy Advance"])), ["psx", "gba"]);
+        assert_eq!(run(emulators(&["retroarch"])), ["psx", "snes"]);
+        assert_eq!(run(emulators(&["mGBA"])), ["gba"]);
+        assert!(run(systems(&["Dreamcast"])).is_empty());
+        // Fields (and facets) must all match.
+        assert_eq!(
+            run(ViewQuery { systems: names(&["Super Nintendo"]), emulators: names(&["mGBA"]), ..Default::default() }),
+            Vec::<String>::new()
+        );
+        assert_eq!(run(ViewQuery { systems: names(&["Super Nintendo", "Game Boy Advance"]), ..emulators(&["mGBA"]) }), ["gba"]);
+        let rpg = FacetFilters::default().toggled(FacetKind::Genre, "RPG");
+        assert_eq!(run(ViewQuery { facets: rpg, ..emulators(&["RetroArch"]) }), ["snes"]);
+        // Without the extras nothing has a system.
+        assert!(filter_games(&games, &systems(&["Super Nintendo"])).is_empty());
+
+        let options = collect_name_options(&games, &extras.emulators);
+        assert_eq!(options, vec![FacetOption { value: "mGBA".into(), count: 1 }, FacetOption { value: "RetroArch".into(), count: 2 }]);
+        assert_eq!(collect_name_options(&games, &extras.systems).len(), 3);
+        assert!(collect_name_options(&games, &Default::default()).is_empty());
+
+        let mut picked = Vec::new();
+        toggle_name(&mut picked, " RetroArch ");
+        toggle_name(&mut picked, "mGBA");
+        assert_eq!(picked, ["RetroArch", "mGBA"]);
+        assert!(same_names(&picked, &names(&["MGBA", "retroarch"])));
+        toggle_name(&mut picked, "retroarch");
+        toggle_name(&mut picked, "  ");
+        assert_eq!(picked, ["mGBA"]);
+        assert!(matches_name(&[], None));
+        assert!(!matches_name(&picked, None));
     }
 
     #[test]

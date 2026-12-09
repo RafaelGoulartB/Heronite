@@ -5,9 +5,10 @@ use gpui_kit::*;
 use heronite_i18n::{tr, trn};
 
 use super::{profile_label, text_of, ScanRomsDialog};
+use crate::dialogs::system_picker::{self, SystemSelection};
 use crate::theme;
 use crate::ui::controls::{action_button, button, button_sm, checkbox, mini_checkbox, ButtonKind};
-use crate::ui::fields::{choose_path, meta_text, panel, path_field, select_field, text_field};
+use crate::ui::fields::{choose_path, meta_text, panel, path_field, select_field, select_menu_field, text_field};
 
 impl ScanRomsDialog {
     pub(super) fn render_emulator_row(&self, cx: &mut Context<Self>) -> Div {
@@ -26,6 +27,7 @@ impl ScanRomsDialog {
             |this: &mut Self, _, cx| {
                 this.emu_open = !this.emu_open;
                 this.profile_open = false;
+                this.custom_system_open = false;
                 cx.notify();
             },
             |this: &mut Self, i, _, cx| {
@@ -53,13 +55,14 @@ impl ScanRomsDialog {
             })))
     }
 
+    /// The quick add of a custom emulator: what it needs first (name and
+    /// executable), then what may be left as it is.
     pub(super) fn render_custom(&self, busy: bool, cx: &mut Context<Self>) -> Option<Div> {
         self.custom_open.then(|| {
             let has_exe = !text_of(&self.custom_exe, cx).is_empty();
             panel()
                 .gap(px(8.))
                 .child(text_field(tr!("Name"), &self.custom_name))
-                .child(text_field(tr!("System"), &self.custom_system))
                 .child(path_field(
                     "custom-exe-pick",
                     Some(tr!("Executable")),
@@ -78,6 +81,7 @@ impl ScanRomsDialog {
                         }
                     }),
                 ))
+                .child(self.render_custom_system(cx))
                 .child(text_field(tr!("ROM extensions (comma-separated)"), &self.custom_ext))
                 .child(text_field(tr!("Arguments ({ImagePath} is the ROM)"), &self.custom_args))
                 .child(div().flex().child(action_button(
@@ -90,6 +94,58 @@ impl ScanRomsDialog {
         })
     }
 
+    /// The quick add's System: the searchable list of systems, and the name
+    /// of one of the user's own.
+    fn render_custom_system(&self, cx: &mut Context<Self>) -> Div {
+        let selection = self.custom_system.named(&text_of(&self.custom_system_name, cx));
+        let (label, options) = system_picker::build_select_options(&selection);
+        let select = select_menu_field(
+            "custom-system",
+            Some(tr!("System (optional)")),
+            label,
+            false,
+            self.custom_system_open,
+            options,
+            Some(&self.custom_system_filter),
+            cx,
+            |this: &mut Self, window, cx| {
+                this.custom_system_open = !this.custom_system_open;
+                this.emu_open = false;
+                this.profile_open = false;
+                let focus = this.custom_system_open;
+                this.custom_system_filter.update(cx, |s, cx| {
+                    s.set_value("", window, cx);
+                    if focus {
+                        s.focus(window, cx);
+                    }
+                });
+                cx.notify();
+            },
+            |this: &mut Self, i, window, cx| {
+                this.custom_system_open = false;
+                let search = text_of(&this.custom_system_filter, cx);
+                let (selection, name) = system_picker::pick(i, &search, &text_of(&this.custom_system_name, cx));
+                this.custom_system = selection;
+                if let Some(name) = name {
+                    this.custom_system_name.update(cx, |s, cx| s.set_value(name, window, cx));
+                }
+                this.custom_system_filter.update(cx, |s, cx| s.set_value("", window, cx));
+                cx.notify();
+            },
+        );
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .child(select)
+            .child(meta_text(tr!("The console or system games launch on. Used to group and filter your library.")))
+            .when(matches!(self.custom_system, SystemSelection::Custom(_)), |d| {
+                d.child(text_field(tr!("Custom system name"), &self.custom_system_name)).child(meta_text(tr!(
+                    "Shows up under this name in your library and categories. Automatic console metadata may not match."
+                )))
+            })
+    }
+
     pub(super) fn render_profile_select(&self, cx: &mut Context<Self>) -> Div {
         let profile_name = self.profile().map(profile_label).unwrap_or_default();
         let profile_opts: Vec<(SharedString, bool)> = self
@@ -99,7 +155,7 @@ impl ScanRomsDialog {
 
         select_field(
             "scan-profile",
-            Some(tr!("Platform / profile")),
+            Some(tr!("System / profile")),
             profile_name,
             profile_opts.is_empty(),
             self.profile_open,
@@ -108,6 +164,7 @@ impl ScanRomsDialog {
             |this: &mut Self, _, cx| {
                 this.profile_open = !this.profile_open;
                 this.emu_open = false;
+                this.custom_system_open = false;
                 cx.notify();
             },
             |this: &mut Self, i, _, cx| {

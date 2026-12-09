@@ -43,9 +43,9 @@ impl ScanRomsDialog {
             Row::choice("emulator", tr!("Emulator"), names, emu_index)
         });
         rows.push(if profiles.is_empty() {
-            Row::choice("profile", tr!("Platform / profile"), vec!["\u{2014}".into()], 0).enabled(false)
+            Row::choice("profile", tr!("System / profile"), vec!["\u{2014}".into()], 0).enabled(false)
         } else {
-            Row::choice("profile", tr!("Platform / profile"), profiles, profile_index)
+            Row::choice("profile", tr!("System / profile"), profiles, profile_index)
         });
         rows.push(Row::text("dir", tr!("ROM folder"), dir.clone()).icon(Icon::FolderOpen));
         rows.push(
@@ -100,7 +100,7 @@ impl ScanRomsDialog {
     pub(super) fn render_console(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let rows = self.console_rows(cx);
         let mut body = div().flex().flex_col().flex_1().min_h_0().gap(u(8.)).child(kit::body_text(tr!(
-            "Pick an emulator, its platform profile and the folder with the ROMs. The Collection scans that folder and adds the games."
+            "Pick an emulator, its system profile and the folder with the ROMs. The Collection scans that folder and adds the games."
         )));
         if !self.error.is_empty() {
             body = body.child(kit::body_text(self.error.clone()).text_color(theme::danger_text()));

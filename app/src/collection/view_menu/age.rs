@@ -4,7 +4,7 @@
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::age_rating::AgeFilter;
-use heronite_data::collection::filter_games_where;
+use heronite_data::collection::filter_games_organized;
 use heronite_i18n::tr;
 
 use super::super::CollectionView;
@@ -75,7 +75,7 @@ impl CollectionView {
             .chain(AgeFilter::STEPS.into_iter().map(Some))
             .map(|max| {
                 let query = heronite_data::ViewQuery { age: AgeFilter { max, ..self.ui.age }, ..base.clone() };
-                filter_games_where(&lib.games, &query, &|g| self.keeps_game(g, &lib.statuses)).len()
+                filter_games_organized(&lib.games, &query, &|g| self.keeps_game(g, &lib.statuses), &self.organize()).len()
             })
             .collect()
     }

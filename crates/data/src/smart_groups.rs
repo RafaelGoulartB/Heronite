@@ -58,6 +58,8 @@ pub enum Field {
     Category,
     /// The system an emulated game runs on ([`crate::organize::GameExtras::systems`]).
     System,
+    /// The emulator an emulated game is played with ([`crate::organize::GameExtras::emulators`]).
+    Emulator,
     Facet(FacetKind),
     /// Hours played.
     Playtime,
@@ -129,6 +131,7 @@ impl Field {
             Field::AgeRating,
             Field::InstallSize,
             Field::System,
+            Field::Emulator,
         ];
         out.extend(FACET_KINDS.map(Field::Facet));
         out
@@ -146,6 +149,7 @@ impl Field {
             Field::AlsoOnSteam => "alsoOnSteam",
             Field::FamilyShared => "familyShared",
             Field::System => "system",
+            Field::Emulator => "emulator",
             Field::FirstPlayed => "firstPlayed",
             Field::TimesPlayed => "timesPlayed",
             Field::SessionLength => "sessionLength",
@@ -181,7 +185,7 @@ impl Field {
             | Field::HasNotes
             | Field::AlsoOnSteam
             | Field::FamilyShared => ValueKind::Flag,
-            Field::Status | Field::Category | Field::System | Field::Facet(_) => ValueKind::Names,
+            Field::Status | Field::Category | Field::System | Field::Emulator | Field::Facet(_) => ValueKind::Names,
             _ => ValueKind::Number,
         }
     }
@@ -319,6 +323,10 @@ fn names_match(field: Field, names: &[String], g: &CollectionGame, facts: &Facts
         Field::System => {
             let Some(system) = facts.organize.extras.and_then(|e| e.systems.get(&g.key)).map(|s| facet_key(s)) else { return false };
             names.iter().any(|n| facet_key(n) == system)
+        }
+        Field::Emulator => {
+            let Some(emulator) = facts.organize.extras.and_then(|e| e.emulators.get(&g.key)).map(|s| facet_key(s)) else { return false };
+            names.iter().any(|n| facet_key(n) == emulator)
         }
         _ => false,
     }
@@ -476,6 +484,11 @@ impl Rule {
         }
         if !v.categories.is_empty() {
             all.push(Cond::new(Field::Category, Op::In(v.categories.iter().cloned().collect())));
+        }
+        for (field, names) in [(Field::System, &v.systems), (Field::Emulator, &v.emulators)] {
+            if !names.is_empty() {
+                all.push(Cond::new(field, Op::In(names.clone())));
+            }
         }
         for kind in FACET_KINDS {
             let values = v.facet_filters.get(kind);
@@ -919,6 +932,40 @@ mod tests {
     }
 
     #[test]
+    fn emulator_categories_hold_only_the_games_it_plays() {
+        let copy = |app: &str, emulated: bool| {
+            game_with(app, "sideload", |game, _, _, meta, _| {
+                game.title = app.into();
+                meta.launch_kind = if emulated { "emulator" } else { "executable" }.into();
+                meta.emulator_name = Some("RetroArch".into());
+            })
+        };
+        let games = [copy("snes", true), copy("gba", true), copy("psx", true), copy("native", false)];
+        let mut extras = GameExtras::default();
+        extras.emulators.insert(games[0].key.clone(), "RetroArch".into());
+        extras.emulators.insert(games[1].key.clone(), "  mGBA ".into());
+        extras.emulators.insert(games[2].key.clone(), "DuckStation".into());
+        let statuses = crate::status::default_statuses();
+        let ratings = HashMap::new();
+        let facts = with(&extras, &ratings, &statuses);
+        let matches = |names: &[&str]| {
+            let rule = cond(Field::Emulator, Op::In(names.iter().map(|n| (*n).to_owned()).collect()));
+            games.iter().filter(|g| rule.matches(g, &facts)).map(|g| g.app_name.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(matches(&["retroarch"]), ["snes"]);
+        assert_eq!(matches(&["MGBA", "DuckStation"]), ["gba", "psx"]);
+        // A native game names no emulator, even one its entry remembers.
+        assert!(matches(&["RetroArch", "mGBA", "DuckStation"]).iter().all(|app| app != "native"));
+        assert!(matches(&["Dolphin"]).is_empty());
+        assert!(matches(&[]).is_empty());
+        assert_eq!(Field::parse("emulator"), Some(Field::Emulator));
+        assert_eq!(Field::Emulator.kind(), ValueKind::Names);
+        let all = Field::all();
+        let system = all.iter().position(|f| *f == Field::System).unwrap();
+        assert_eq!(all[system + 1], Field::Emulator);
+    }
+
+    #[test]
     fn empty_lists_and_unknown_rules() {
         let statuses = crate::status::default_statuses();
         let (extras, ratings) = (GameExtras::default(), HashMap::new());
@@ -983,6 +1030,51 @@ mod tests {
             ]
         );
         assert_eq!(Rule::from_view(&ViewFilters::default()), Rule::All(vec![]));
+    }
+
+    #[test]
+    fn system_and_emulator_filters_become_conditions_that_match_alike() {
+        let mut v = ViewFilters::default();
+        v.categories.insert("Retro".into());
+        v.systems = vec!["Super Nintendo".into(), "PlayStation".into()];
+        v.emulators = vec!["RetroArch".into()];
+        v.facet_filters = v.facet_filters.toggled(FacetKind::Genre, "RPG");
+        let rule = Rule::from_view(&v);
+        let Rule::All(list) = &rule else { panic!("all") };
+        assert_eq!(
+            list,
+            &vec![
+                cond(Field::Category, Op::In(vec!["Retro".into()])),
+                cond(Field::System, Op::In(vec!["Super Nintendo".into(), "PlayStation".into()])),
+                cond(Field::Emulator, Op::In(vec!["RetroArch".into()])),
+                cond(Field::Facet(FacetKind::Genre), Op::In(vec!["RPG".into()])),
+            ]
+        );
+        let only_emulator = ViewFilters { emulators: vec!["mGBA".into()], ..Default::default() };
+        assert_eq!(Rule::from_view(&only_emulator), Rule::All(vec![cond(Field::Emulator, Op::In(vec!["mGBA".into()]))]));
+
+        // The category holds the games the filters show.
+        let games = [game("snes", "sideload", |_| {}), game("gba", "sideload", |_| {}), game("native", "sideload", |_| {})];
+        let mut extras = GameExtras::default();
+        for (i, system, emulator) in [(0, "Super Nintendo", "RetroArch"), (1, "Game Boy Advance", "RetroArch")] {
+            extras.systems.insert(games[i].key.clone(), system.into());
+            extras.emulators.insert(games[i].key.clone(), emulator.into());
+        }
+        let statuses = crate::status::default_statuses();
+        let ratings = HashMap::new();
+        let facts = with(&extras, &ratings, &statuses);
+        let organize = Organize { extras: Some(&extras), ..Default::default() };
+        let v = ViewFilters {
+            systems: vec!["super nintendo".into(), "Dreamcast".into()],
+            emulators: vec!["RETROARCH".into()],
+            ..Default::default()
+        };
+        let rule = Rule::from_view(&v);
+        let in_rule: Vec<&str> = games.iter().filter(|g| rule.matches(g, &facts)).map(|g| g.app_name.as_str()).collect();
+        let query = crate::ViewQuery { systems: v.systems.clone(), emulators: v.emulators.clone(), ..Default::default() };
+        let shown = crate::collection::filter_games_organized(&games, &query, &|_| true, &organize);
+        assert_eq!(in_rule, ["snes"]);
+        assert_eq!(shown.iter().map(|g| g.app_name.as_str()).collect::<Vec<_>>(), in_rule);
     }
 
     #[test]

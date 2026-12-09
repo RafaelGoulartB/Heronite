@@ -37,6 +37,7 @@ pub(super) fn field_name(field: Field) -> &'static str {
         Field::Status => tr!("Status"),
         Field::Category => tr!("Category"),
         Field::System => tr!("System"),
+        Field::Emulator => tr!("Emulator"),
         Field::Playtime => tr!("Time played"),
         Field::RecentPlaytime => tr!("Played in the last 30 days"),
         Field::TimesPlayed => tr!("Times played"),
@@ -99,6 +100,7 @@ fn field_menu() -> Vec<(Field, &'static str)> {
         (Field::AgeRating, details),
         (Field::InstallSize, details),
         (Field::System, details),
+        (Field::Emulator, details),
     ];
     out.extend(heronite_data::collection::FACET_KINDS.map(|k| (Field::Facet(k), fields)));
     out
@@ -152,6 +154,25 @@ fn unit(field: Field) -> &'static str {
     }
 }
 
+/// What tells fields of a kind apart in the menu: a game's System and
+/// Emulator come from how it is emulated, its Platform from its metadata.
+fn field_note(field: Field) -> Option<&'static str> {
+    match field {
+        Field::System | Field::Emulator => Some(tr!("emulated")),
+        Field::Facet(FacetKind::Platform) => Some(tr!("metadata")),
+        _ => None,
+    }
+}
+
+/// Each name with how many games have it, in order (blank ones left out).
+fn counted<'a>(names: impl Iterator<Item = &'a String>) -> Vec<(String, String, Option<usize>)> {
+    let mut counts: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    for name in names.filter(|s| !s.is_empty()) {
+        *counts.entry(name).or_default() += 1;
+    }
+    counts.into_iter().map(|(s, n)| (s.to_owned(), s.to_owned(), Some(n))).collect()
+}
+
 impl SmartGroupDialog {
     /// Every value a list condition on `field` can take: `(value, label, count)`.
     fn values_of(&self, field: Field) -> Vec<(String, String, Option<usize>)> {
@@ -165,13 +186,8 @@ impl SmartGroupDialog {
                 .chain([(UNCATEGORIZED.to_owned(), tr!("Uncategorized").to_owned(), None)])
                 .collect(),
             Field::Facet(kind) => self.options.get(kind).iter().map(|o| (o.value.clone(), o.value.clone(), Some(o.count))).collect(),
-            Field::System => {
-                let mut counts: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
-                for system in self.facts.extras.systems.values().filter(|s| !s.is_empty()) {
-                    *counts.entry(system).or_default() += 1;
-                }
-                counts.into_iter().map(|(s, n)| (s.to_owned(), s.to_owned(), Some(n))).collect()
-            }
+            Field::System => counted(self.facts.extras.systems.values()),
+            Field::Emulator => counted(self.facts.extras.emulators.values()),
             _ => Vec::new(),
         }
     }
@@ -200,6 +216,7 @@ impl SmartGroupDialog {
                 label: field_name(*f).into(),
                 selected: *f == cond.field,
                 group: Some((*group).into()),
+                note: field_note(*f).map(Into::into),
                 ..Default::default()
             })
             .collect();

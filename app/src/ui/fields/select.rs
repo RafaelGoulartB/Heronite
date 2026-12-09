@@ -31,6 +31,25 @@ pub struct SelectOption {
     /// Colour dot before the label (the closed select shows the selected
     /// entry's).
     pub dot: Option<Rgba>,
+    /// More words the search box finds it by (a system's short names:
+    /// `ps2`, `snes`), never shown.
+    pub keywords: Option<SharedString>,
+    /// Stays in the menu whatever is searched ("Custom…", for a name the
+    /// list does not have).
+    pub always_match: bool,
+}
+
+impl SelectOption {
+    /// Whether the menu keeps it while `query` (lower case, trimmed) is
+    /// searched: its label, group or keywords contain it.
+    pub fn matches(&self, query: &str) -> bool {
+        let has = |text: &SharedString| text.to_lowercase().contains(query);
+        query.is_empty()
+            || self.always_match
+            || has(&self.label)
+            || self.group.as_ref().is_some_and(has)
+            || self.keywords.as_ref().is_some_and(has)
+    }
 }
 
 impl From<(SharedString, bool)> for SelectOption {
@@ -145,10 +164,7 @@ pub fn select_menu_field<V: 'static>(
         div().id(SharedString::from(format!("{id}-list"))).flex().flex_col().gap(px(2.)).overflow_y_scroll().track_scroll(&scroll);
     let (mut group, mut children, mut selected_child, mut headings) = (None, 0, None, 0);
     for (i, opt) in options.into_iter().enumerate() {
-        let matches = query.is_empty()
-            || opt.label.to_lowercase().contains(&query)
-            || opt.group.as_ref().is_some_and(|g| g.to_lowercase().contains(&query));
-        if !matches {
+        if !opt.matches(&query) {
             continue;
         }
         if opt.group.is_some() && opt.group != group {

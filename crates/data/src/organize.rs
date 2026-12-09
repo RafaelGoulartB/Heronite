@@ -25,6 +25,8 @@ pub enum GroupBy {
     Store,
     /// Where the game runs: the emulated system, Linux, Mac or PC.
     Platform,
+    /// The emulator an emulated game is played with.
+    Emulator,
     Genre,
     Developer,
     Series,
@@ -39,12 +41,13 @@ pub enum GroupBy {
 }
 
 impl GroupBy {
-    pub const ALL: [GroupBy; 12] = [
+    pub const ALL: [GroupBy; 13] = [
         GroupBy::None,
         GroupBy::Status,
         GroupBy::Category,
         GroupBy::Store,
         GroupBy::Platform,
+        GroupBy::Emulator,
         GroupBy::Genre,
         GroupBy::Developer,
         GroupBy::Series,
@@ -61,6 +64,7 @@ impl GroupBy {
             Self::Category => "category",
             Self::Store => "store",
             Self::Platform => "platform",
+            Self::Emulator => "emulator",
             Self::Genre => "genre",
             Self::Developer => "developer",
             Self::Series => "series",
@@ -93,6 +97,9 @@ pub struct GameExtras {
     /// Resolved platform id corresponding to each emulated game's system name:
     /// a catalog id, an opaque configured profile id, or `other`.
     pub system_ids: HashMap<String, String>,
+    /// Name of the emulator an emulated game is played with (the one set
+    /// up now, else the one it was imported with).
+    pub emulators: HashMap<String, String>,
 }
 
 /// Everything sorting and grouping read besides the games themselves.
@@ -342,6 +349,12 @@ fn values_of(g: &CollectionGame, by: GroupBy, o: &Organize) -> Vec<(String, Stri
             let p = o.platform(g);
             vec![(facet_key(&p), p)]
         }
+        GroupBy::Emulator => o
+            .extras
+            .and_then(|e| e.emulators.get(&g.key))
+            .filter(|s| !s.is_empty())
+            .map(|e| vec![(facet_key(e), e.clone())])
+            .unwrap_or_default(),
         GroupBy::Year => release_year(g).map(|y| vec![(y.to_string(), y.to_string())]).unwrap_or_default(),
         GroupBy::Playtime => {
             let (id, label, _) = playtime_ranges().into_iter().find(|(_, _, least)| g.playtime_minutes >= *least).expect("0 matches");
@@ -370,6 +383,7 @@ fn empty_label(by: GroupBy) -> &'static str {
         GroupBy::Genre => tr!("No genre"),
         GroupBy::Developer => tr!("Unknown developer"),
         GroupBy::Series => tr!("No series"),
+        GroupBy::Emulator => tr!("Not emulated"),
         GroupBy::GameMode => tr!("No game mode"),
         GroupBy::Year => tr!("Unknown year"),
         _ => tr!("Other"),
@@ -613,6 +627,36 @@ mod tests {
         assert!(GroupBy::GameMode.many_per_game());
         assert_eq!(GroupBy::parse("gameMode"), Some(GroupBy::GameMode));
         assert!(GroupBy::ALL.contains(&GroupBy::GameMode));
+    }
+
+    #[test]
+    fn groups_by_emulator_with_native_games_not_emulated() {
+        let copy = |app: &str, kind: &str| {
+            game_with(app, "sideload", |game, _, _, meta, _| {
+                game.install.platform = Some("linux".into());
+                meta.launch_kind = kind.into();
+            })
+        };
+        let (snes, gba, gba2) = (copy("snes", "emulator"), copy("gba", "emulator"), copy("gba2", "emulator"));
+        let (unset, native) = (copy("unset", "emulator"), copy("native", "executable"));
+        let mut extras = GameExtras::default();
+        extras.emulators.insert(snes.key.clone(), "Snes9x".into());
+        extras.emulators.insert(gba.key.clone(), "mGBA".into());
+        extras.emulators.insert(gba2.key.clone(), "mGBA".into());
+        extras.emulators.insert(unset.key.clone(), String::new());
+        let o = Organize { extras: Some(&extras), ..Default::default() };
+        let games = vec![snes, gba, native, gba2, unset];
+        let groups = group_games(&games, GroupBy::Emulator, &o);
+        let summary: Vec<_> = groups.iter().map(|g| (g.id.as_str(), g.name.as_str(), g.games.len())).collect();
+        assert_eq!(summary, [("emulator:mgba", "mGBA", 2), ("emulator:snes9x", "Snes9x", 1), ("emulator:", "Not emulated", 2)]);
+        assert!(!GroupBy::Emulator.many_per_game());
+        assert_eq!(GroupBy::Emulator.as_str(), "emulator");
+        assert_eq!(GroupBy::parse("emulator"), Some(GroupBy::Emulator));
+        assert_eq!(GroupBy::parse("platform"), Some(GroupBy::Platform), "the system grouping keeps its saved key");
+        assert!(GroupBy::ALL.contains(&GroupBy::Emulator));
+        let without = group_games(&games, GroupBy::Emulator, &Organize::default());
+        assert_eq!(without.len(), 1);
+        assert_eq!(without[0].name, "Not emulated");
     }
 
     #[test]

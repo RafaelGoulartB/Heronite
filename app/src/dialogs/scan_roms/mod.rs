@@ -5,13 +5,14 @@ mod actions;
 mod console;
 mod render;
 
-use gpui_kit::component::input::InputState;
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_emulation::{get_emulation_state, EmulationState, RomScanPreview, SystemEnv};
 use heronite_i18n::{tr, trn};
 use heronite_launch::emulators::{UserEmulator, UserEmulatorProfile};
 
+use super::system_picker::SystemSelection;
 use super::{text_of, DialogCtx, DialogEvent};
 use crate::theme;
 use crate::ui::controls::{action_button, button, ButtonKind};
@@ -49,7 +50,13 @@ pub struct ScanRomsDialog {
     custom_open: bool,
     custom_name: Entity<InputState>,
     custom_exe: Entity<InputState>,
-    custom_system: Entity<InputState>,
+    /// The quick add's System ("Detect automatically" until picked).
+    custom_system: SystemSelection,
+    /// Its name when it is one of the user's own (`custom_system` custom).
+    custom_system_name: Entity<InputState>,
+    /// The System menu's search box.
+    custom_system_filter: Entity<InputState>,
+    custom_system_open: bool,
     custom_ext: Entity<InputState>,
     custom_args: Entity<InputState>,
     console_list: crate::console::list::ListNav,
@@ -70,6 +77,18 @@ impl ScanRomsDialog {
             this.preview = None;
             cx.notify();
         });
+        // The System select reads the name typed and the search narrows its
+        // menu: both redraw the dialog as they change.
+        let custom_system_name = new_input(window, cx, "", tr!("e.g. PICO-8, Game Boy Color"));
+        let custom_system_filter = new_input(window, cx, "", tr!("Search"));
+        for input in [&custom_system_name, &custom_system_filter] {
+            cx.subscribe(input, |_, _, ev: &InputEvent, cx| {
+                if matches!(ev, InputEvent::Change) {
+                    cx.notify();
+                }
+            })
+            .detach();
+        }
         let this = Self {
             ctx,
             initial,
@@ -93,7 +112,10 @@ impl ScanRomsDialog {
             custom_open: false,
             custom_name: new_input(window, cx, "", ""),
             custom_exe: new_input(window, cx, "", ""),
-            custom_system: new_input(window, cx, "", tr!("Other")),
+            custom_system: SystemSelection::Auto,
+            custom_system_name,
+            custom_system_filter,
+            custom_system_open: false,
             custom_ext: new_input(window, cx, "iso,cue,chd,zip", ""),
             custom_args: new_input(window, cx, "{ImagePath}", ""),
             console_list: Default::default(),
@@ -106,10 +128,28 @@ impl ScanRomsDialog {
                 this.state = state;
                 this.apply_initial(cx);
             }
+            // After the selection, which closes the System menu.
+            this.apply_debug_custom(window, cx);
             return this;
         }
+        this.apply_debug_custom(window, cx);
         this.reload(true, true, cx);
         this
+    }
+
+    /// `HERONITE_DEBUG_SCAN_CUSTOM=1|menu|custom`: the quick add open; with
+    /// `menu` its System menu open, with `custom` a System of the user's own.
+    fn apply_debug_custom(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(spec) = crate::env::value("HERONITE_DEBUG_SCAN_CUSTOM").filter(|v| v != "0") else { return };
+        self.custom_open = true;
+        match spec.as_str() {
+            "menu" => self.custom_system_open = true,
+            "custom" => {
+                self.custom_system = SystemSelection::Custom("PICO-8".into());
+                self.custom_system_name.update(cx, |s, cx| s.set_value("PICO-8", window, cx));
+            }
+            _ => {}
+        }
     }
 
     /// Reloads the emulation state in the background. `first` applies the
@@ -164,6 +204,7 @@ impl ScanRomsDialog {
         self.preview = None;
         self.emu_open = false;
         self.profile_open = false;
+        self.custom_system_open = false;
         let saved = self.state.scanners.iter().find(|s| s.emulator_id == emulator && s.profile_id == profile).cloned();
         self.scanner_id = saved.as_ref().map(|s| s.id.clone());
         let dir = keep_dir
@@ -244,7 +285,7 @@ impl Render for ScanRomsDialog {
             .flex_col()
             .gap(px(12.))
             .child(paragraph(tr!(
-                "Pick an emulator, its platform profile, and the folder with ROMs. Collection scans that folder and adds the games."
+                "Pick an emulator, its system profile, and the folder with ROMs. Collection scans that folder and adds the games."
             )))
             .child(row)
             .children((missing > 0).then(|| meta_text(trn!(missing, "{n} emulator found on this PC.", "{n} emulators found on this PC."))))

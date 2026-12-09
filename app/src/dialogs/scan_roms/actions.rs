@@ -9,10 +9,10 @@ use heronite_i18n::tr;
 use heronite_launch::emulators::UserEmulatorProfile;
 
 use super::{text_of, ScanInitial, ScanRomsDialog};
-use crate::dialogs::emulator_edit::set_platform;
+use crate::dialogs::system_picker::SystemSelection;
 use crate::dialogs::DialogEvent;
 
-fn custom_emulator_args(name: String, exe: String, system: String, extensions: String, args: String) -> UpsertUserEmulatorArgs {
+fn custom_emulator_args(name: String, exe: String, system: &SystemSelection, extensions: String, args: String) -> UpsertUserEmulatorArgs {
     let display = if name.is_empty() { "Custom emulator".to_string() } else { name.clone() };
     let mut profile = UserEmulatorProfile {
         id: "custom".into(),
@@ -26,7 +26,7 @@ fn custom_emulator_args(name: String, exe: String, system: String, extensions: S
             .collect(),
         ..Default::default()
     };
-    set_platform(&mut profile, if system.is_empty() { "Other".into() } else { system });
+    system.apply_to(&mut profile);
     UpsertUserEmulatorArgs {
         definition_id: "custom".into(),
         name: display,
@@ -74,10 +74,11 @@ impl ScanRomsDialog {
         if exe.is_empty() {
             return;
         }
+        let system = self.custom_system.named(&text_of(&self.custom_system_name, cx));
         let args = custom_emulator_args(
             text_of(&self.custom_name, cx),
             exe,
-            text_of(&self.custom_system, cx),
+            &system,
             text_of(&self.custom_ext, cx),
             text_of(&self.custom_args, cx),
         );
@@ -91,6 +92,9 @@ impl ScanRomsDialog {
                 match res {
                     Ok(e) => {
                         this.custom_open = false;
+                        // The next quick add starts on "Detect automatically".
+                        this.custom_system = SystemSelection::Auto;
+                        this.custom_system_open = false;
                         // Select it as soon as the state is reloaded.
                         this.initial = ScanInitial {
                             emulator_id: Some(e.id.clone()),
@@ -210,35 +214,39 @@ mod tests {
 
     #[test]
     fn quick_add_system_reaches_the_rom_import_template() {
+        use SystemSelection::*;
         for (system, id, label) in [
-            ("Sega Saturn", "sega_saturn", "Sega Saturn"),
-            ("ps2", "sony_playstation2", "ps2"),
-            ("", "other", "Other"),
-            ("My System", "other", "My System"),
+            (Known("sega_saturn"), "sega_saturn", "Sega Saturn"),
+            (Known("sony_playstation2"), "sony_playstation2", "PlayStation 2"),
+            (Auto, "other", "Other"),
+            (Custom("PICO-8".into()), "custom:pico8", "PICO-8"),
+            (Custom("Game Boy Color".into()), "custom:gameboycolor", "Game Boy Color"),
         ] {
             let data = tempfile::tempdir().unwrap();
             let paths = DataPaths::at(data.path());
             let roms = tempfile::tempdir().unwrap();
             std::fs::write(roms.path().join("Example.chd"), "dummy").unwrap();
             let dir = roms.path().to_str().unwrap();
-            let (exe, args, expected_args) = if system.is_empty() {
+            let (exe, args, expected_args) = if system == Auto {
                 ("my-player", "", "{ImagePath}")
             } else {
                 ("my-player.exe", "--fullscreen {ImagePath}", "--fullscreen {ImagePath}")
             };
             let emulator = upsert_user_emulator(
                 &paths,
-                custom_emulator_args("My Player".into(), exe.into(), system.into(), ".CHD, zip".into(), args.into()),
+                custom_emulator_args("My Player".into(), exe.into(), &system, ".CHD, zip".into(), args.into()),
             )
             .unwrap();
             let profile = &emulator.profiles[0];
             assert_eq!(profile.id, "custom");
             assert_eq!(profile.definition_profile_id.as_deref(), Some("custom"));
             assert_eq!(profile.name, "My Player");
-            assert_eq!(emulator.launch_kind, if cfg!(windows) || system.is_empty() { "native" } else { "wine" });
+            assert_eq!(emulator.launch_kind, if cfg!(windows) || system == Auto { "native" } else { "wine" });
             let template = resolve_template(&emulator, profile);
             assert_eq!(template.platform_id.as_deref(), Some(id));
             assert_eq!(template.platform_name.as_deref(), Some(label));
+            // The editor reads back what was picked.
+            assert_eq!(SystemSelection::from_profile(Some(&emulator), profile), system);
             assert_eq!(template.extensions, ["chd", "zip"]);
             assert_eq!(template.arguments, expected_args);
 

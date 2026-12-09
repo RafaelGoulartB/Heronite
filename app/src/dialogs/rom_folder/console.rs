@@ -36,9 +36,9 @@ impl RomFolderDialog {
             Row::choice("emulator", tr!("Emulator"), emu_names, emu_index)
         });
         rows.push(if profiles.is_empty() {
-            Row::choice("profile", tr!("Platform / profile"), vec!["\u{2014}".into()], 0).enabled(false)
+            Row::choice("profile", tr!("System / profile"), vec!["\u{2014}".into()], 0).enabled(false)
         } else {
-            Row::choice("profile", tr!("Platform / profile"), profiles, profile_index)
+            Row::choice("profile", tr!("System / profile"), profiles, profile_index)
         });
         rows.push(Row::text("dir", tr!("ROM folder"), text_of(&self.directory, cx)).icon(Icon::FolderOpen));
         rows.push(

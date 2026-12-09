@@ -1,5 +1,6 @@
 //! Editing the profile list of the emulator.
 
+use gpui_kit::component::input::InputEvent;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_emulation::catalog::emulator_definition;
@@ -10,6 +11,7 @@ use heronite_i18n::tr;
 use heronite_launch::emulators::UserEmulatorProfile;
 
 use super::{text_of, EmulatorEditDialog, ProfileForm};
+use crate::dialogs::system_picker::SystemSelection;
 use crate::ui::fields::new_input;
 
 fn split_extensions(text: &str) -> Vec<String> {
@@ -21,28 +23,6 @@ fn split_extensions(text: &str) -> Vec<String> {
         }
     }
     out
-}
-
-/// The platform id a profile's typed platform names (`Sega Saturn` →
-/// `sega_saturn`).
-fn platform_id(text: &str) -> Option<&'static str> {
-    heronite_metadata::platforms::by_name(text).map(|p| p.id)
-}
-
-/// Sets the profile's typed platform and the id it names. A catalog
-/// profile left on its platform, or renamed to text naming none, keeps its
-/// id; one saved before the id followed the text (`other`) gets it now; a
-/// profile set up by hand naming none is `other`.
-pub(in crate::dialogs) fn set_platform(p: &mut UserEmulatorProfile, platform: String) {
-    if p.platform_name.as_deref().unwrap_or("") != platform || matches!(p.platform_id.as_deref(), None | Some("" | "other")) {
-        let catalog = p.definition_profile_id.as_deref().is_some_and(|d| d != "custom");
-        match platform_id(&platform) {
-            Some(id) => p.platform_id = Some(id.into()),
-            None if catalog => {}
-            None => p.platform_id = Some("other".into()),
-        }
-    }
-    p.platform_name = (!platform.is_empty()).then_some(platform);
 }
 
 impl EmulatorEditDialog {
@@ -59,9 +39,28 @@ impl EmulatorEditDialog {
         let Some(p) = self.profiles.get(i).cloned() else { return };
         self.open_profile = Some(i);
         self.menu = None;
+        let system = SystemSelection::from_profile(Some(&self.definition_snapshot()), &p);
+        let custom_name = match &system {
+            SystemSelection::Custom(name) => name.as_str(),
+            _ => "",
+        };
+        // The System select reads the name typed and the search narrows its
+        // menu: both redraw the dialog as they change.
+        let system_custom = new_input(window, cx, custom_name, tr!("e.g. PICO-8, Game Boy Color"));
+        let system_filter = new_input(window, cx, "", tr!("Search"));
+        for input in [&system_custom, &system_filter] {
+            cx.subscribe(input, |_, _, ev: &InputEvent, cx| {
+                if matches!(ev, InputEvent::Change) {
+                    cx.notify();
+                }
+            })
+            .detach();
+        }
         self.form = Some(ProfileForm {
             name: new_input(window, cx, &p.name, tr!("Profile name")),
-            platform: new_input(window, cx, p.platform_name.as_deref().unwrap_or(""), tr!("Platform (e.g. PlayStation 2)")),
+            system,
+            system_custom,
+            system_filter,
             arguments: new_input(window, cx, &p.arguments, "{ImagePath}"),
             extensions: new_input(window, cx, &p.extensions.join(", "), "iso, cue, chd"),
             rom_glob: new_input(window, cx, p.rom_glob.as_deref().unwrap_or(""), "${title}/@(*[BASE]*.nsp|*.xci)"),
@@ -79,9 +78,15 @@ impl EmulatorEditDialog {
     /// Writes the open profile's inputs back into `self.profiles`.
     pub(super) fn commit_profile(&mut self, cx: &App) {
         let (Some(i), Some(f)) = (self.open_profile, self.form.as_ref()) else { return };
+        let emulator = self.definition_snapshot();
         let Some(p) = self.profiles.get_mut(i) else { return };
         p.name = text_of(&f.name, cx);
-        set_platform(p, text_of(&f.platform, cx));
+        // Left as it reads, a profile keeps what it stores (a catalog
+        // profile's unset System stays its catalog's).
+        let system = f.system.named(&text_of(&f.system_custom, cx));
+        if SystemSelection::from_profile(Some(&emulator), p) != system {
+            system.apply_to(p);
+        }
         p.arguments = text_of(&f.arguments, cx);
         p.extensions = split_extensions(&text_of(&f.extensions, cx));
         let glob = text_of(&f.rom_glob, cx);
@@ -164,47 +169,11 @@ impl EmulatorEditDialog {
 
 #[cfg(test)]
 mod tests {
-    use super::{platform_id, set_platform, split_extensions};
-    use heronite_launch::emulators::UserEmulatorProfile;
+    use super::split_extensions;
 
     #[test]
     fn extensions_are_normalised() {
         assert_eq!(split_extensions(".ISO, cue  chd,,iso"), ["iso", "cue", "chd"]);
         assert!(split_extensions("  ").is_empty());
-    }
-
-    #[test]
-    fn typed_platform_sets_its_id() {
-        assert_eq!(platform_id("Sega Saturn"), Some("sega_saturn"));
-        assert_eq!(platform_id("sega saturn"), Some("sega_saturn"));
-        assert_eq!(platform_id("My Console"), None);
-        assert_eq!(platform_id(""), None);
-    }
-
-    fn profile(id: &str, name: &str) -> UserEmulatorProfile {
-        UserEmulatorProfile { platform_id: Some(id.into()), platform_name: Some(name.into()), ..Default::default() }
-    }
-
-    #[test]
-    fn platform_id_follows_the_typed_platform() {
-        let mut p = profile("other", "Other");
-        set_platform(&mut p, "Sega Saturn".into());
-        assert_eq!((p.platform_id.as_deref(), p.platform_name.as_deref()), (Some("sega_saturn"), Some("Sega Saturn")));
-        // Saved before this fix: same text, id still `other`.
-        let mut p = profile("other", "Sega Saturn");
-        set_platform(&mut p, "Sega Saturn".into());
-        assert_eq!(p.platform_id.as_deref(), Some("sega_saturn"));
-        // A catalog profile left on its platform keeps its id.
-        let mut p = profile("nintendo_super_nes", "Super Nintendo");
-        set_platform(&mut p, "Super Nintendo".into());
-        assert_eq!(p.platform_id.as_deref(), Some("nintendo_super_nes"));
-        // Renamed to text naming no platform: a catalog profile keeps its
-        // id, one set up by hand is `other`.
-        let mut p = UserEmulatorProfile { definition_profile_id: Some("n64".into()), ..profile("nintendo_64", "Nintendo 64") };
-        set_platform(&mut p, "N64 (Mupen)".into());
-        assert_eq!(p.platform_id.as_deref(), Some("nintendo_64"));
-        let mut p = profile("sega_saturn", "Sega Saturn");
-        set_platform(&mut p, "My Console".into());
-        assert_eq!(p.platform_id.as_deref(), Some("other"));
     }
 }
