@@ -171,7 +171,7 @@ impl SourceCache {
 }
 
 impl CollectionView {
-    pub(super) fn organize(&self) -> Organize<'_> {
+    pub(in crate::collection) fn organize(&self) -> Organize<'_> {
         Organize { extras: Some(&self.game_extras), categories: Some(&self.categories), ..Default::default() }
     }
 

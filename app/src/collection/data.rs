@@ -108,7 +108,8 @@ pub(super) fn group_icon(by: GroupBy) -> Option<Icon> {
         GroupBy::None | GroupBy::Status => return None,
         GroupBy::Category => Icon::Label,
         GroupBy::Store => Icon::Storefront,
-        GroupBy::Platform => Icon::SportsEsports,
+        GroupBy::Platform => Icon::Tv,
+        GroupBy::Emulator => Icon::Memory,
         GroupBy::Genre => Icon::Palette,
         GroupBy::Developer => Icon::Build,
         GroupBy::Series => Icon::Folder,
@@ -131,6 +132,8 @@ pub(super) fn view_query(ui: &UiState, search: &str) -> ViewQuery {
         favourites_only: ui.only.favourites,
         offline_only: ui.only.offline,
         age: ui.age,
+        systems: ui.systems.clone(),
+        emulators: ui.emulators.clone(),
     }
 }
 

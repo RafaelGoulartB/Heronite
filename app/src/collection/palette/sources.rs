@@ -5,7 +5,7 @@
 
 use gpui_kit::SharedString;
 use heronite_data::categories::{Categories, UNCATEGORIZED};
-use heronite_data::collection::{FacetOptions, FACET_KINDS};
+use heronite_data::collection::{contains_name, FacetOption, FacetOptions, FACET_KINDS};
 use heronite_data::ui_state::UiState;
 use heronite_data::{FacetKind, GroupBy, InstallFilter, SortMode};
 use heronite_i18n::{tr, trn};
@@ -107,6 +107,10 @@ pub(crate) enum ViewCmd {
     ClearFilters,
     /// Selects (or, when it is the active one, clears) a facet value.
     Facet(FacetKind, String),
+    /// Selects or clears a system of emulated games.
+    System(String),
+    /// Selects or clears an emulator of emulated games.
+    Emulator(String),
     SortDirection,
     /// Turns one "Only" switch on or off.
     Only(Only, bool),
@@ -673,7 +677,8 @@ pub(super) fn view_entries(ui: &UiState, facets: &FacetOptions, categories: &Cat
         (GroupBy::Status, tr!("Group by status")),
         (GroupBy::Category, tr!("Group by category")),
         (GroupBy::Store, tr!("Group by store")),
-        (GroupBy::Platform, tr!("Group by platform")),
+        (GroupBy::Platform, tr!("Group by system")),
+        (GroupBy::Emulator, tr!("Group by emulator")),
         (GroupBy::Genre, tr!("Group by genre")),
         (GroupBy::Developer, tr!("Group by developer")),
         (GroupBy::Series, tr!("Group by series")),
@@ -689,7 +694,12 @@ pub(super) fn view_entries(ui: &UiState, facets: &FacetOptions, categories: &Cat
             title,
             tr!("Collection list"),
             if by == GroupBy::Status { Icon::Flag } else { super::super::data::group_icon(by).unwrap_or(Icon::Tune) },
-            "view groups sections agrupar grupos secoes",
+            // "platform": the system grouping's old name, still its saved key.
+            match by {
+                GroupBy::Platform => "view groups sections agrupar grupos secoes platform plataforma sistema",
+                GroupBy::Emulator => "view groups sections agrupar grupos secoes emulador",
+                _ => "view groups sections agrupar grupos secoes",
+            },
         );
         if ui.group_by == by {
             e.disable(tr!("Grouped like this now"));
@@ -736,7 +746,13 @@ pub(super) fn view_entries(ui: &UiState, facets: &FacetOptions, categories: &Cat
         Icon::Close,
         "reset filters facets limpar filtros redefinir",
     );
-    if !ui.facet_filters.is_active() && ui.categories.is_empty() && ui.statuses.is_empty() && ui.smart_groups.is_empty() {
+    if !ui.facet_filters.is_active()
+        && ui.categories.is_empty()
+        && ui.statuses.is_empty()
+        && ui.smart_groups.is_empty()
+        && ui.systems.is_empty()
+        && ui.emulators.is_empty()
+    {
         clear.disable(tr!("No filter is active"));
     }
     v.push(clear);
@@ -758,6 +774,39 @@ pub(super) fn view_entries(ui: &UiState, facets: &FacetOptions, categories: &Cat
                 &sub,
                 Icon::Tune,
                 &format!("filter filtro {}", facet_keywords(kind)),
+            );
+            e.search_only = true;
+            v.push(e);
+        }
+    }
+    v
+}
+
+/// The View menu's System and Emulator filters as commands, found only by
+/// typing like the facet values of [`view_entries`].
+pub(super) fn emulated_filter_entries(ui: &UiState, systems: &[FacetOption], emulators: &[FacetOption]) -> Vec<Entry> {
+    let fields: [(&str, &str, &[FacetOption], &[String], fn(String) -> ViewCmd, &str); 2] = [
+        ("system", tr!("System"), systems, &ui.systems, ViewCmd::System, "system sistema console emulated emulado"),
+        ("emulator", tr!("Emulator"), emulators, &ui.emulators, ViewCmd::Emulator, "emulator emulador emulated emulado"),
+    ];
+    let mut v = Vec::new();
+    for (key, label, options, picked, make, keywords) in fields {
+        for o in options {
+            let title = if contains_name(picked, &o.value) {
+                tr!("Remove filter {kind}: {value}", kind = label, value = o.value)
+            } else {
+                tr!("Filter {kind}: {value}", kind = label, value = o.value)
+            };
+            let sub = trn!(o.count, "{n} game", "{n} games");
+            let id = format!("view:{key}:{}", o.value);
+            let mut e = Entry::new(
+                Kind::Action,
+                Act::View(make(o.value.clone())),
+                id,
+                &title,
+                &sub,
+                Icon::Tune,
+                &format!("filter filtro {keywords}"),
             );
             e.search_only = true;
             v.push(e);
@@ -1131,6 +1180,9 @@ mod tests {
         assert!(get("view:show:all").disabled.is_some());
         assert!(get("view:group:status").disabled.is_some());
         assert_eq!(get("view:group:none").title.as_ref(), "Stop grouping");
+        assert_eq!(get("view:group:platform").title.as_ref(), "Group by system");
+        assert!(get("view:group:platform").f_keywords.contains("platform"), "still found by its old name");
+        assert_eq!(get("view:group:emulator").title.as_ref(), "Group by emulator");
         assert!(get("view:sort:release-date").disabled.is_none());
         assert_eq!(get("view:hidden").title.as_ref(), "Show hidden games");
         assert_eq!(get("view:focus-list").title.as_ref(), "Show the list as rows");
@@ -1147,6 +1199,21 @@ mod tests {
         assert_eq!(get("view:smart:g1").title.as_ref(), "Remove filter Category: Unplayed");
         assert_eq!(get("view:smart:g2").act, Act::View(ViewCmd::SmartCategory("g2".into())));
         assert!(get("view:clear").disabled.is_none(), "a smart category filters");
+    }
+
+    #[test]
+    fn system_and_emulator_filters_are_commands() {
+        let option = |value: &str, count| FacetOption { value: value.into(), count };
+        let ui = UiState { systems: vec!["playstation".into()], ..Default::default() };
+        let v = emulated_filter_entries(&ui, &[option("PlayStation", 2), option("Sega Saturn", 1)], &[option("RetroArch", 3)]);
+        let get = |id: &str| v.iter().find(|e| e.id.as_ref() == id).unwrap();
+        assert_eq!(get("view:system:PlayStation").title.as_ref(), "Remove filter System: PlayStation");
+        assert_eq!(get("view:system:Sega Saturn").title.as_ref(), "Filter System: Sega Saturn");
+        assert_eq!(get("view:emulator:RetroArch").act, Act::View(ViewCmd::Emulator("RetroArch".into())));
+        assert_eq!(get("view:emulator:RetroArch").subtitle.as_ref(), "3 games");
+        assert!(v.iter().all(|e| e.search_only));
+        let clear = view_entries(&ui, &FacetOptions::default(), &Categories::default(), &[]);
+        assert!(clear.iter().find(|e| e.id.as_ref() == "view:clear").unwrap().disabled.is_none(), "a system filters");
     }
 
     #[test]

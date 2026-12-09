@@ -66,5 +66,7 @@
   "Sort games your own way: pick them by hand, or let a smart category gather them by its rules.": "按你的方式整理游戏：手动挑选，或让智能分类按规则收集。",
   "The rules of this category are nested deeper than this editor shows. They are kept as they are; the name, colour and pin can change.": "此分类的规则嵌套层级超过此编辑器可显示的范围。它们会原样保留；名称、颜色和固定状态可以更改。",
   "{n} smart category": "{n} 个智能分类",
-  "{n} smart categories": "{n} 个智能分类"
+  "{n} smart categories": "{n} 个智能分类",
+  "emulated": "模拟",
+  "metadata": "元数据"
 }

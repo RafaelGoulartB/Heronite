@@ -164,6 +164,7 @@ impl SettingsPanel {
                     }),
                     m => self.fps_unavailable(*m, &tools).map(Into::into),
                 },
+                ..Default::default()
             })
             .collect();
         self.select_menu_row("fps-method", Some(tr!("Limited by")), shown, options, disabled, cx, move |this, i, _, cx| {

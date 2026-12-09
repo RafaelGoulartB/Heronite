@@ -237,7 +237,7 @@ impl Render for RomFolderDialog {
         );
         let profile_select = select_field(
             "romf-profile",
-            Some(tr!("Platform / profile")),
+            Some(tr!("System / profile")),
             profile_name,
             profile_opts.is_empty(),
             self.profile_open,

@@ -425,6 +425,7 @@ impl SettingsPanel {
                         dot: None,
                         group: None,
                         note: note.map(Into::into),
+                        ..Default::default()
                     })
                     .collect();
                 let select = self.select_menu_row(id, Some(label), shown, options, !enabled, cx, move |this, i, _, cx| pick(this, i, cx));

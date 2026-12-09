@@ -32,7 +32,7 @@ use std::rc::Rc;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_data::collection::collect_facet_options;
+use heronite_data::collection::{collect_facet_options, collect_name_options};
 // The matching is shared with the Collection's search.
 use heronite_data::fuzzy as matching;
 use heronite_i18n::tr;
@@ -255,6 +255,12 @@ impl CollectionView {
         v.extend(self.random_entries());
         let smart: Vec<(String, String)> = self.smart_groups.groups.iter().map(|g| (g.id.clone(), g.name.clone())).collect();
         v.extend(sources::view_entries(&self.ui, &collect_facet_options(&lib.games), &self.categories, &smart));
+        let (systems, emulators) = (&self.game_extras.systems, &self.game_extras.emulators);
+        v.extend(sources::emulated_filter_entries(
+            &self.ui,
+            &collect_name_options(&lib.games, systems),
+            &collect_name_options(&lib.games, emulators),
+        ));
         let playing = &self.playing;
         v.extend(games::library_entries(&lib, &|app_name| playing.contains_key(app_name)));
         v
@@ -407,10 +413,14 @@ impl CollectionView {
                 self.ui.categories.clear();
                 self.ui.smart_groups.clear();
                 self.ui.statuses.clear();
+                self.ui.systems.clear();
+                self.ui.emulators.clear();
                 self.save_ui();
                 self.refresh_groups();
             }
             ViewCmd::Facet(kind, value) => self.toggle_facet(kind.as_str(), &value),
+            ViewCmd::System(name) => self.apply_pick(&crate::collection::view_menu::Pick::System(name), cx),
+            ViewCmd::Emulator(name) => self.apply_pick(&crate::collection::view_menu::Pick::Emulator(name), cx),
             ViewCmd::SortDirection => self.toggle_sort_direction(cx),
             ViewCmd::Only(only, on) => self.set_only(only, on, cx),
             ViewCmd::Category(name) => self.toggle_category_filter(&name, cx),

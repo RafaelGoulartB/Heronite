@@ -66,5 +66,7 @@
   "Sort games your own way: pick them by hand, or let a smart category gather them by its rules.": "Сортируйте игры как удобно: добавляйте вручную или используйте умные категории с правилами.",
   "The rules of this category are nested deeper than this editor shows. They are kept as they are; the name, colour and pin can change.": "Правила этой категории имеют более сложную вложенность, чем поддерживает редактор; они сохранятся без изменений, но название, цвет и закрепление можно менять.",
   "{n} smart category": "{n} умная категория",
-  "{n} smart categories": "{n} умных категорий"
+  "{n} smart categories": "{n} умных категорий",
+  "emulated": "эмуляция",
+  "metadata": "метаданные"
 }

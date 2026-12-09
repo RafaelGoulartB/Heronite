@@ -13,7 +13,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{json, Map, Value};
 
 use crate::age_rating::AgeFilter;
-use crate::collection::{FacetFilters, FacetKind, InstallFilter, SortMode, FACET_KINDS};
+use crate::collection::{contains_name, same_names, toggle_name, FacetFilters, FacetKind, InstallFilter, SortMode, FACET_KINDS};
 use crate::console_theme::{AutoConsole, ConfirmButton, ConsoleButton, ControllerPrefs, Glyphs, OpenIn};
 use crate::json_store;
 use crate::organize::GroupBy;
@@ -40,6 +40,12 @@ pub struct UiState {
     /// Ids of the selected smart groups (`heronite_data::smart_groups`),
     /// the games of any of them. Empty: all games.
     pub smart_groups: BTreeSet<String>,
+    /// Selected systems of emulated games (`GameExtras::systems`), matched
+    /// like facet values. Empty: all games.
+    pub systems: Vec<String>,
+    /// Selected emulators of emulated games (`GameExtras::emulators`), like
+    /// [`systems`](Self::systems).
+    pub emulators: Vec<String>,
     /// Colour and pin of each manual category, by name (`categoryLooks`).
     /// Smart categories keep theirs in `groups.json`; these stay on this PC.
     pub category_looks: BTreeMap<String, CategoryLook>,
@@ -379,6 +385,8 @@ impl Default for UiState {
             categories: BTreeSet::new(),
             statuses: BTreeSet::new(),
             smart_groups: BTreeSet::new(),
+            systems: Vec::new(),
+            emulators: Vec::new(),
             category_looks: BTreeMap::new(),
             saved_views: Vec::new(),
             views_seeded: false,
@@ -595,8 +603,10 @@ impl UiState {
             let obj = doc.as_object_mut().expect("object");
             // Not written when no group is picked (see `ViewFilters::to_value`):
             // the groups picked before would come back on the next start.
-            if !known.contains_key("smartGroups") {
-                obj.remove("smartGroups");
+            for key in [SMART_GROUPS_KEY, SYSTEMS_KEY, EMULATORS_KEY] {
+                if !known.contains_key(key) {
+                    obj.remove(key);
+                }
             }
             // Likewise: optional keys return to absent when reset to default.
             for optional in [CATEGORY_LOOKS, GRID_COLUMNS_KEY, GRID_GAP_KEY, GRID_DRAWER_MODE_KEY, EXT_SLOTS_KEY] {
@@ -764,6 +774,16 @@ impl UiState {
         }
     }
 
+    /// Selects or clears one system of the filter (any spelling of it).
+    pub fn toggle_system(&mut self, name: &str) {
+        toggle_name(&mut self.systems, name);
+    }
+
+    /// Selects or clears one emulator of the filter (any spelling of it).
+    pub fn toggle_emulator(&mut self, name: &str) {
+        toggle_name(&mut self.emulators, name);
+    }
+
     /// Everything a view stores: the filters, the sort, the grouping and
     /// "Show hidden games".
     pub fn view_filters(&self) -> ViewFilters {
@@ -778,6 +798,8 @@ impl UiState {
             categories: self.categories.clone(),
             statuses: self.statuses.clone(),
             smart_groups: self.smart_groups.clone(),
+            systems: self.systems.clone(),
+            emulators: self.emulators.clone(),
             group_by: Some(self.group_by),
             show_hidden: Some(self.show_hidden),
         }
@@ -796,6 +818,8 @@ impl UiState {
         self.categories = view.categories.clone();
         self.statuses = view.statuses.clone();
         self.smart_groups = view.smart_groups.clone();
+        self.systems = view.systems.clone();
+        self.emulators = view.emulators.clone();
         if let Some(by) = view.group_by {
             self.group_by = by;
         }
@@ -814,13 +838,16 @@ impl UiState {
             && self.categories == view.categories
             && self.statuses == view.statuses
             && self.smart_groups == view.smart_groups
+            && same_names(&self.systems, &view.systems)
+            && same_names(&self.emulators, &view.emulators)
             && self.facet_filters.same_as(&view.facet_filters)
             && view.group_by.is_none_or(|by| by == self.group_by)
             && view.show_hidden.is_none_or(|on| on == self.show_hidden)
     }
 
     /// Filters that hide games (install, "Only" switches, categories,
-    /// statuses, smart groups and facet values), counted one per value.
+    /// statuses, smart groups, systems, emulators and facet values), counted
+    /// one per value.
     pub fn active_filters(&self) -> usize {
         usize::from(self.install_filter != InstallFilter::All)
             + usize::from(self.only.favourites)
@@ -830,6 +857,8 @@ impl UiState {
             + self.categories.len()
             + self.statuses.len()
             + self.smart_groups.len()
+            + self.systems.len()
+            + self.emulators.len()
             + self.facet_filters.len()
     }
 
@@ -843,6 +872,8 @@ impl UiState {
         self.categories.clear();
         self.statuses.clear();
         self.smart_groups.clear();
+        self.systems.clear();
+        self.emulators.clear();
     }
 }
 
@@ -861,6 +892,8 @@ pub struct ViewFilters {
     pub categories: BTreeSet<String>,
     pub statuses: BTreeSet<String>,
     pub smart_groups: BTreeSet<String>,
+    pub systems: Vec<String>,
+    pub emulators: Vec<String>,
     /// `None`: the view leaves it as it is.
     pub group_by: Option<GroupBy>,
     /// `None`: the view leaves it as it is.
@@ -907,7 +940,19 @@ impl ViewFilters {
         };
         v.categories = names("categories");
         v.statuses = names("statuses");
-        v.smart_groups = names("smartGroups");
+        v.smart_groups = names(SMART_GROUPS_KEY);
+        // In the order stored, one per spelling (like facet values).
+        let picked = |key: &str| -> Vec<String> {
+            let mut out = Vec::new();
+            for name in value.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+                if !contains_name(&out, name) {
+                    toggle_name(&mut out, name);
+                }
+            }
+            out
+        };
+        v.systems = picked(SYSTEMS_KEY);
+        v.emulators = picked(EMULATORS_KEY);
         // `groupByStatus` is how the grouping was stored when it was a toggle.
         v.group_by = value
             .get("groupBy")
@@ -937,14 +982,25 @@ impl ViewFilters {
             "groupBy": self.group_by.map(GroupBy::as_str),
             "showHidden": self.show_hidden,
         });
-        // Only once a group is picked: files of users without groups stay as they were.
+        // Only once one is picked: files of users without them stay as they were.
         if !self.smart_groups.is_empty() {
-            doc["smartGroups"] = json!(self.smart_groups);
+            doc[SMART_GROUPS_KEY] = json!(self.smart_groups);
+        }
+        if !self.systems.is_empty() {
+            doc[SYSTEMS_KEY] = json!(self.systems);
+        }
+        if !self.emulators.is_empty() {
+            doc[EMULATORS_KEY] = json!(self.emulators);
         }
         doc
     }
 }
 
+/// Keys of [`ViewFilters::smart_groups`], [`ViewFilters::systems`] and
+/// [`ViewFilters::emulators`], written only while one is picked.
+const SMART_GROUPS_KEY: &str = "smartGroups";
+const SYSTEMS_KEY: &str = "systems";
+const EMULATORS_KEY: &str = "emulators";
 /// Key of [`UiState::category_looks`] in the file.
 const CATEGORY_LOOKS: &str = "categoryLooks";
 const GRID_COLUMNS_KEY: &str = "gridColumns";
@@ -1001,7 +1057,7 @@ pub struct SavedView {
 
 /// Keys of a stored view that [`ViewFilters::from_value`] and the name cover;
 /// `groupByStatus` is replaced by `groupBy` when written.
-const VIEW_KEYS: [&str; 16] = [
+const VIEW_KEYS: [&str; 18] = [
     "name",
     "installFilter",
     "facetFilters",
@@ -1014,7 +1070,9 @@ const VIEW_KEYS: [&str; 16] = [
     "ageUnrated",
     "categories",
     "statuses",
-    "smartGroups",
+    SMART_GROUPS_KEY,
+    SYSTEMS_KEY,
+    EMULATORS_KEY,
     "groupBy",
     "groupByStatus",
     "showHidden",
@@ -1524,6 +1582,65 @@ mod tests {
         assert!(UiState::load(&paths).smart_groups.is_empty());
         let on_disk = json_store::read_value(&paths.ui_state()).unwrap();
         assert!(on_disk.get("smartGroups").is_none());
+    }
+
+    #[test]
+    fn system_and_emulator_filters_save_apply_and_clear() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = app_paths(dir.path());
+        let mut state = UiState::default();
+        state.save(&paths).unwrap();
+        let on_disk = json_store::read_value(&paths.ui_state()).unwrap();
+        assert!(on_disk.get("systems").is_none() && on_disk.get("emulators").is_none(), "no keys until one is picked");
+
+        state.toggle_system(" PlayStation 2 ");
+        state.toggle_system("Super Nintendo");
+        state.toggle_emulator("RetroArch");
+        assert_eq!(state.systems, ["PlayStation 2", "Super Nintendo"]);
+        assert_eq!(state.active_filters(), 3);
+        // Any spelling of a picked one clears it.
+        state.toggle_system("super  NINTENDO");
+        assert_eq!(state.systems, ["PlayStation 2"]);
+        state.toggle_emulator("  ");
+        assert_eq!(state.emulators, ["RetroArch"]);
+
+        state.saved_views.push(SavedView::new("Emulated", state.view_filters()));
+        state.save(&paths).unwrap();
+        let on_disk = json_store::read_value(&paths.ui_state()).unwrap();
+        assert_eq!(on_disk["systems"], json!(["PlayStation 2"]));
+        assert_eq!(on_disk["emulators"], json!(["RetroArch"]));
+        assert_eq!(on_disk["savedViews"][0]["systems"], json!(["PlayStation 2"]));
+        assert_eq!(on_disk["savedViews"][0]["emulators"], json!(["RetroArch"]));
+        let mut loaded = UiState::load(&paths);
+        assert_eq!(loaded, state);
+        assert!(loaded.saved_views[0].extra.is_empty(), "both are known keys of a view");
+
+        let view = loaded.saved_views[0].filters.clone();
+        assert!(loaded.shows_view(&view));
+        loaded.toggle_system("playstation 2");
+        loaded.toggle_system("PLAYSTATION 2");
+        assert!(loaded.shows_view(&view), "the same names in another spelling still match");
+        loaded.toggle_emulator("mGBA");
+        assert!(!loaded.shows_view(&view));
+        loaded.clear_filters();
+        assert!(loaded.systems.is_empty() && loaded.emulators.is_empty());
+        assert_eq!(loaded.active_filters(), 0);
+        loaded.apply_view(&view);
+        assert_eq!((loaded.systems.as_slice(), loaded.emulators.as_slice()), (view.systems.as_slice(), view.emulators.as_slice()));
+
+        // Cleared when the app closed: gone from the file, and nothing when it starts again.
+        loaded.clear_filters();
+        loaded.save(&paths).unwrap();
+        let on_disk = json_store::read_value(&paths.ui_state()).unwrap();
+        assert!(on_disk.get("systems").is_none() && on_disk.get("emulators").is_none());
+        let reloaded = UiState::load(&paths);
+        assert!(reloaded.systems.is_empty() && reloaded.emulators.is_empty());
+        assert_eq!(reloaded.saved_views[0].filters.systems, ["PlayStation 2"]);
+
+        // Read leniently: blanks, non-strings and repeated spellings are dropped, the order kept.
+        let read = ViewFilters::from_value(&json!({ "systems": ["Saturn", " ", 3, "saturn", "Dreamcast"], "emulators": "RetroArch" }));
+        assert_eq!(read.systems, ["Saturn", "Dreamcast"]);
+        assert!(read.emulators.is_empty());
     }
 
     #[test]

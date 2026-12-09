@@ -63,6 +63,7 @@ pub mod srm_import;
 pub mod steamgrid_styles;
 pub mod store_import;
 pub mod store_install;
+pub mod system_picker;
 pub mod themes;
 pub mod web_image;
 pub mod whats_new;

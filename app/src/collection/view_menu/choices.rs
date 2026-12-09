@@ -24,13 +24,18 @@ pub(in crate::collection) enum Pick {
     /// A category name (`categories::UNCATEGORIZED` included).
     Category(String),
     Facet(FacetKind, String),
+    /// The system of emulated games (`GameExtras::systems`).
+    System(String),
+    /// The emulator of emulated games (`GameExtras::emulators`).
+    Emulator(String),
     /// Sets "Ages up to" to this; picking the filter already on clears it.
     Age(AgeFilter),
     /// A smart category's id.
     Group(String),
 }
 
-/// A group of values: the "Only" switches, statuses, categories or a facet.
+/// A group of values: the "Only" switches, statuses, categories, a facet,
+/// or the systems or emulators of emulated games.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::collection) enum Kind {
     Only,
@@ -38,11 +43,13 @@ pub(in crate::collection) enum Kind {
     Group,
     Category,
     Facet(FacetKind),
+    System,
+    Emulator,
 }
 
 impl Kind {
     /// In the order the results list them.
-    pub const ALL: [Kind; 14] = [
+    pub const ALL: [Kind; 16] = [
         Kind::Only,
         Kind::Status,
         Kind::Category,
@@ -57,6 +64,8 @@ impl Kind {
         Kind::Facet(FacetKind::GameMode),
         Kind::Facet(FacetKind::Tag),
         Kind::Facet(FacetKind::Platform),
+        Kind::System,
+        Kind::Emulator,
     ];
 
     pub fn label(self) -> &'static str {
@@ -66,6 +75,8 @@ impl Kind {
             Kind::Group => tr!("Smart category"),
             Kind::Category => tr!("Category"),
             Kind::Facet(k) => facet_label(k),
+            Kind::System => tr!("System"),
+            Kind::Emulator => tr!("Emulator"),
         }
     }
 
@@ -77,6 +88,8 @@ impl Kind {
             Kind::Group => "smart",
             Kind::Category => "category",
             Kind::Facet(k) => k.as_str(),
+            Kind::System => "system",
+            Kind::Emulator => "emulator",
         }
     }
 
@@ -96,6 +109,8 @@ impl Kind {
             Kind::Facet(FacetKind::Feature) => Icon::Tune,
             Kind::Facet(FacetKind::GameMode) => Icon::AccountCircle,
             Kind::Facet(FacetKind::Tag) => Icon::Bookmark,
+            Kind::System => Icon::Tv,
+            Kind::Emulator => Icon::Memory,
         }
     }
 }
@@ -236,6 +251,9 @@ mod tests {
         let tag = Some(Kind::Facet(FacetKind::Tag));
         assert_eq!(parse_query("tag: rogue"), (tag, "rogue".into()));
         assert_eq!(parse_query("Steam tag: rogue"), (tag, "rogue".into()));
+        assert_eq!(parse_query("system: snes"), (Some(Kind::System), "snes".into()));
+        assert_eq!(parse_query("Emulator: retro"), (Some(Kind::Emulator), "retro".into()));
+        assert_eq!(scoped_query(Kind::System, "play"), "system: play");
     }
 
     #[test]
