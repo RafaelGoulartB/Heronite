@@ -152,9 +152,6 @@ impl MetadataService {
                 }
                 None => None,
             };
-            if igdb.is_none() && steam.is_none() && gamedb.is_none() {
-                continue;
-            }
             let lists: Vec<(&str, Vec<AgeRating>)> = order
                 .iter()
                 .filter_map(|source| match source.as_str() {
