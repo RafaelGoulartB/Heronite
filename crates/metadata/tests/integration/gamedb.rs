@@ -981,3 +981,77 @@ fn store_index_finds_native_records_without_title_buckets() {
     assert!(p.candidates.iter().all(|c| c.source != "gamedb"), "a contradictory store ID is not a title match");
     assert_eq!(buckets(), 1);
 }
+
+#[test]
+fn an_unusable_store_index_leaves_the_title_search_working() {
+    let helldivers = |req: &Req| match req.path() {
+        "/gamedb/buckets/he.json" => Some(Resp::json(json!({"14523":{"name":"Helldivers"}}))),
+        "/gamedb/games/14523.json" => Some(native_game(14523, "Helldivers", "394510", 2015)),
+        "/gamedb/buckets/ri.json" => Some(Resp::json(json!({"3173":{"name":"Risk of Rain"}}))),
+        "/gamedb/games/3173.json" => Some(native_game(3173, "Risk of Rain", "248820", 2013)),
+        _ => None,
+    };
+    let found = |svc: &MetadataService, id: &str, title: &str| {
+        let p = svc.preview_game_metadata(&args(id, title)).unwrap();
+        p.candidates.iter().find(|c| c.source == "gamedb").map(|c| (c.match_id.clone().unwrap(), c.matched_by.unwrap()))
+    };
+
+    // A failing index request does not start the cooldown the buckets obey.
+    let dir = tempfile::tempdir().unwrap();
+    let server = Server::start(move |req| match req.path() {
+        "/gamedb/store-index/v1/manifest.json" => Resp::status(500),
+        _ => helldivers(req).unwrap_or_else(|| Resp::status(404)),
+    });
+    let svc = MetadataService::with_endpoints(DataPaths::at(dir.path()), server.endpoints());
+    svc.set_source_enabled("gamedb", true).unwrap();
+    assert_eq!(found(&svc, "394510", "Helldivers"), Some(("14523".into(), MatchedBy::SteamId)));
+
+    // A manifest of another layout is unsupported, and remembered as such.
+    let dir = tempfile::tempdir().unwrap();
+    let server = Server::start(move |req| match req.path() {
+        "/gamedb/store-index/v1/manifest.json" => Resp::json(json!({"schema_version":2,"layout":"other"})),
+        _ => helldivers(req).unwrap_or_else(|| Resp::status(404)),
+    });
+    let svc = MetadataService::with_endpoints(DataPaths::at(dir.path()), server.endpoints());
+    svc.set_source_enabled("gamedb", true).unwrap();
+    assert_eq!(found(&svc, "394510", "Helldivers"), Some(("14523".into(), MatchedBy::SteamId)));
+    assert_eq!(found(&svc, "248820", "Risk of Rain"), Some(("3173".into(), MatchedBy::SteamId)));
+    assert_eq!(server.count(|r| r.path() == "/gamedb/store-index/v1/manifest.json"), 1);
+}
+
+#[test]
+fn a_new_igdb_pin_replaces_the_records_old_igdb_id_for_gamedb() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = DataPaths::at(dir.path());
+    let server = Server::start(respond);
+    let svc = MetadataService::with_endpoints(paths.clone(), server.endpoints());
+    svc.set_source_enabled("gamedb", true).unwrap();
+    // A game without a store ID of its own, matched before to the wrong IGDB game.
+    json_store::write(&paths.metadata(), &json!({"games":{"legendary:fear":{"appName":"fear","runner":"legendary","igdbId":41}}})).unwrap();
+    let a = MetadataApplyArgs {
+        app_name: "fear".into(),
+        runner: "legendary".into(),
+        title: "F.E.A.R.".into(),
+        pins: Some(IndexMap::from([("igdb".into(), Some("517".into()))])),
+        only_fields: Some(vec!["releaseDate".into()]),
+        ..Default::default()
+    };
+    let p = svc.preview_game_metadata(&a).unwrap();
+    let c = p.candidates.iter().find(|c| c.source == "gamedb").unwrap();
+    assert_eq!((c.match_id.as_deref(), c.matched_by), (Some("517"), Some(MatchedBy::SourceId)));
+    assert_eq!(server.count(|r| r.path() == "/gamedb/games/41.json"), 0, "the old IGDB id is not asked");
+}
+
+#[test]
+fn a_record_no_source_can_rate_is_marked_asked() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = DataPaths::at(dir.path());
+    let server = Server::start(respond);
+    let svc = MetadataService::with_endpoints(paths.clone(), server.endpoints());
+    // GameDB off, no IGDB keys: an IGDB id alone cannot be asked.
+    json_store::write(&paths.metadata(), &json!({"games":{"legendary:x":{"appName":"x","runner":"legendary","igdbId":41}}})).unwrap();
+    assert_eq!(svc.fill_missing_age_ratings_while(&|| false).unwrap(), 0);
+    let md = svc.get_game_metadata("legendary", "x").unwrap().unwrap();
+    assert!(md.extra.contains_key(heronite_metadata::merge::AGE_CHECKED), "not asked again on every pass");
+    assert_eq!(server.count(|_| true), 0);
+}
