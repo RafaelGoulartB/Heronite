@@ -295,7 +295,7 @@ impl EmulatorEditDialog {
                 }
                 card = card
                     .child(text_field(tr!("Profile name"), &name))
-                    .child(text_field(tr!("Platform"), &platform))
+                    .child(text_field(tr!("System"), &platform))
                     .child(text_field(tr!("Arguments"), &args))
                     .child(text_field(tr!("ROM extensions (comma-separated)"), &ext))
                     .child(text_field(tr!("ROM glob pattern (optional)"), &rom_glob))

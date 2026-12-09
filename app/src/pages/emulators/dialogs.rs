@@ -46,6 +46,7 @@ impl EmulatorsPage {
             Ok(d) => {
                 if let Some(e) = d.update(cx, |d, _| d.saved.take()) {
                     self.notice = Some(Notice { lines: vec![tr!("Saved {name}.", name = e.name)], error: false });
+                    cx.emit(PageEvent::LibraryChanged);
                 }
                 return;
             }

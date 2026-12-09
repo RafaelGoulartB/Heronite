@@ -117,7 +117,7 @@ impl EmulatorEditDialog {
         let Some(p) = self.profiles.get(i) else { return vec![] };
         let mut rows = vec![
             Row::text("pf-name", tr!("Profile name"), text_of(&f.name, cx)).icon(Icon::Edit),
-            Row::text("pf-platform", tr!("Platform"), text_of(&f.platform, cx)).icon(Icon::Edit),
+            Row::text("pf-platform", tr!("System"), text_of(&f.platform, cx)).icon(Icon::Edit),
             Row::text("pf-args", tr!("Arguments"), text_of(&f.arguments, cx)).icon(Icon::Edit).desc(tr!(
                 "May use {ImagePath}, {ImageName}, {ImageNameNoExt}, {ImageDir}, {EmulatorDir}, {CorePath}, {Name} and {InstallDir}."
             )),
@@ -256,7 +256,7 @@ impl EmulatorEditDialog {
                 let Some(f) = self.form.as_ref() else { return };
                 let (title, input) = match id {
                     "pf-name" => (tr!("Profile name"), f.name.clone()),
-                    "pf-platform" => (tr!("Platform"), f.platform.clone()),
+                    "pf-platform" => (tr!("System"), f.platform.clone()),
                     "pf-args" => (tr!("Arguments"), f.arguments.clone()),
                     "pf-glob" => (tr!("ROM glob pattern (optional)"), f.rom_glob.clone()),
                     _ => (tr!("ROM extensions"), f.extensions.clone()),

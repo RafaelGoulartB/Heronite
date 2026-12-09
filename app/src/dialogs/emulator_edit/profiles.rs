@@ -33,7 +33,7 @@ fn platform_id(text: &str) -> Option<&'static str> {
 /// profile left on its platform, or renamed to text naming none, keeps its
 /// id; one saved before the id followed the text (`other`) gets it now; a
 /// profile set up by hand naming none is `other`.
-fn set_platform(p: &mut UserEmulatorProfile, platform: String) {
+pub(in crate::dialogs) fn set_platform(p: &mut UserEmulatorProfile, platform: String) {
     if p.platform_name.as_deref().unwrap_or("") != platform || matches!(p.platform_id.as_deref(), None | Some("" | "other")) {
         let catalog = p.definition_profile_id.as_deref().is_some_and(|d| d != "custom");
         match platform_id(&platform) {

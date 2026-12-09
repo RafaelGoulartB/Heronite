@@ -90,6 +90,9 @@ pub struct GameExtras {
     pub sizes: HashMap<String, u64>,
     /// Name of the system an emulated game runs on.
     pub systems: HashMap<String, String>,
+    /// Resolved platform id corresponding to each emulated game's system name:
+    /// a catalog id, an opaque configured profile id, or `other`.
+    pub system_ids: HashMap<String, String>,
 }
 
 /// Everything sorting and grouping read besides the games themselves.
@@ -115,10 +118,23 @@ impl Organize<'_> {
         self.ratings?.get(&g.key).copied().filter(|r| *r > 0)
     }
 
+    /// The local emulated system's id, for consumers that need a stable
+    /// platform identity rather than the display name or catalog metadata.
+    /// `other` is an unresolved emulator launch; native games have no system id.
+    pub fn system_id<'g>(&'g self, g: &CollectionGame) -> Option<&'g str> {
+        if g.launch_kind.as_deref() != Some("emulator") {
+            return None;
+        }
+        Some(self.extras.and_then(|e| e.system_ids.get(&g.key)).map(String::as_str).filter(|id| !id.trim().is_empty()).unwrap_or("other"))
+    }
+
     /// The emulated system, else Linux / Mac for a native game, else PC.
     pub fn platform(&self, g: &CollectionGame) -> String {
         if let Some(system) = self.extras.and_then(|e| e.systems.get(&g.key)).filter(|s| !s.is_empty()) {
             return system.clone();
+        }
+        if g.launch_kind.as_deref() == Some("emulator") {
+            return "Other".into();
         }
         let native = g.game.install.platform.as_deref().map(str::to_ascii_lowercase);
         match native.as_deref() {
@@ -493,7 +509,33 @@ impl Keyed {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::library::tests_support::game;
+    use crate::library::tests_support::{game, game_with};
+
+    #[test]
+    fn an_unresolved_emulator_is_other_even_without_extras() {
+        let copy = |app: &str, kind: &str| {
+            game_with(app, "sideload", |game, _, _, meta, _| {
+                game.install.platform = Some("linux".into());
+                meta.launch_kind = kind.into();
+            })
+        };
+        let rom = copy("rom", "emulator");
+        let native = copy("native", "executable");
+        let mut extras = GameExtras::default();
+        extras.systems.insert(rom.key.clone(), String::new());
+        extras.system_ids.insert(rom.key.clone(), String::new());
+        for o in [Organize::default(), Organize { extras: Some(&extras), ..Default::default() }] {
+            assert_eq!(o.platform(&rom), "Other");
+            assert_eq!(o.system_id(&rom), Some("other"));
+            assert_eq!(o.platform(&native), "Linux");
+            assert_eq!(o.system_id(&native), None);
+        }
+        extras.systems.insert(rom.key.clone(), "Game Boy Color".into());
+        extras.system_ids.insert(rom.key.clone(), "nintendo_gameboycolor".into());
+        let o = Organize { extras: Some(&extras), ..Default::default() };
+        assert_eq!(o.platform(&rom), "Game Boy Color");
+        assert_eq!(o.system_id(&rom), Some("nintendo_gameboycolor"));
+    }
 
     #[test]
     fn sort_names_drop_articles_and_read_numbers() {

@@ -764,7 +764,7 @@ pub fn missing_categories<'r>(rule: &'r Rule, cats: &Categories) -> Vec<&'r str>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::library::tests_support::game;
+    use crate::library::tests_support::{game, game_with};
     use crate::organize::GameExtras;
     use std::collections::HashMap;
 
@@ -811,6 +811,50 @@ mod tests {
         assert!(cond(Field::Facet(FacetKind::Genre), Op::In(vec!["rpg".into()])).matches(&solo, &facts));
         // Nine days ago: not "more than 10 days ago".
         assert!(!cond(Field::LastPlayed, Op::Gt(10.)).matches(&coop, &facts));
+    }
+
+    #[test]
+    fn system_categories_separate_copies_with_the_same_metadata_platforms() {
+        let copy = |app: &str, installed: bool, platform: Option<&str>| {
+            game_with(app, "sideload", |game, _, metadata, meta, _| {
+                game.title = "Example".into();
+                game.is_installed = installed;
+                metadata.title = Some("Example".into());
+                metadata.platforms = vec!["Sega Saturn".into(), "PlayStation".into(), "Windows".into()];
+                meta.source = if platform.is_some() { "emulator" } else { "gog" }.into();
+                meta.launch_kind = if platform.is_some() { "emulator" } else { "executable" }.into();
+                meta.platform_id = platform.map(str::to_owned);
+            })
+        };
+        let games = [
+            copy("saturn", true, Some("sega_saturn")),
+            copy("psx", true, Some("sony_playstation")),
+            copy("pc-installed", true, None),
+            copy("pc-uninstalled", false, None),
+        ];
+        let mut extras = GameExtras::default();
+        extras.systems.insert(games[0].key.clone(), "Sega Saturn".into());
+        extras.systems.insert(games[1].key.clone(), "PlayStation".into());
+        let statuses = crate::status::default_statuses();
+        let ratings = HashMap::new();
+        let facts = with(&extras, &ratings, &statuses);
+        let matches = |rule: &Rule| games.iter().filter(|g| rule.matches(g, &facts)).map(|g| g.app_name.clone()).collect::<Vec<_>>();
+        let named = |field, name: &str| Cond::new(field, Op::In(vec![name.to_owned()]));
+        for (system, app) in [("Sega Saturn", "saturn"), ("PlayStation", "psx")] {
+            assert_eq!(matches(&Rule::Cond(named(Field::System, system))), [app]);
+        }
+        for platform in ["Sega Saturn", "PlayStation", "Windows"] {
+            assert_eq!(
+                matches(&Rule::Cond(named(Field::Facet(FacetKind::Platform), platform))),
+                ["saturn", "psx", "pc-installed", "pc-uninstalled"]
+            );
+        }
+        let installed_pc = Simple {
+            any: false,
+            conds: vec![Cond::new(Field::Installed, Op::Is(true))],
+            except: vec![named(Field::Facet(FacetKind::Store), heronite_i18n::tr!("Emulated"))],
+        };
+        assert_eq!(matches(&installed_pc.to_rule()), ["pc-installed"]);
     }
 
     #[test]

@@ -7,6 +7,8 @@ mod console;
 mod profiles;
 mod render;
 
+pub(super) use profiles::set_platform;
+
 use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;

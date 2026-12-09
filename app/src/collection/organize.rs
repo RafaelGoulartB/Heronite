@@ -4,27 +4,28 @@
 //! off the UI thread; sizes are only read (store value, Steam manifest, ROM
 //! files, folders already measured), never walked here.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use heronite_data::install_size::{parse_store_size, rom_bytes, SizeCache};
 use heronite_data::models::LocalGameMeta;
 use heronite_data::organize::GameExtras;
 use heronite_data::{CollectionGame, DataPaths, Library};
+use heronite_emulation::store::resolve_template;
+use heronite_launch::emulators::{UserEmulator, UserEmulatorProfile};
 use heronite_launch::settings::GlobalSettings;
 use heronite_launch::steam::SteamLocator;
 use heronite_launch::SystemProbe;
+use heronite_metadata::platforms::{by_id, by_name, resolve, Platform};
 
 pub(super) fn game_extras(lib: &Library, paths: &DataPaths, cache: &Path) -> GameExtras {
     let added = heronite_data::added::sync(paths, &lib.games);
-    let systems = system_names();
+    let systems = Systems::load(&lib.paths);
     let locator = std::cell::OnceCell::new();
     let walked = SizeCache::load(cache);
     let mut extras = GameExtras { added, ..Default::default() };
     for g in &lib.games {
-        if let Some(name) = emulated_system(g, &systems) {
-            extras.systems.insert(g.key.clone(), name);
-        }
+        systems.add_game(g, &mut extras);
         if !g.installed {
             continue;
         }
@@ -39,32 +40,121 @@ pub(super) fn game_extras(lib: &Library, paths: &DataPaths, cache: &Path) -> Gam
 /// Only the systems of the emulated games (all `Organize::platform` reads),
 /// for what has no use for sizes and dates: the Settings pickers.
 pub(crate) fn system_extras(lib: &Library) -> GameExtras {
-    let systems = system_names();
-    let systems = lib.games.iter().filter_map(|g| Some((g.key.clone(), emulated_system(g, &systems)?))).collect();
-    GameExtras { systems, ..Default::default() }
-}
-
-/// The system an emulated game runs on. A game imported through a profile
-/// set up by hand has the `other` platform id; its ROM, folders or record
-/// (the profile's platform name, seeded at import) can still name it.
-fn emulated_system(g: &CollectionGame, systems: &HashMap<String, String>) -> Option<String> {
-    if g.launch_kind.as_deref() != Some("emulator") {
-        return None;
+    let systems = Systems::load(&lib.paths);
+    let mut extras = GameExtras::default();
+    for g in &lib.games {
+        systems.add_game(g, &mut extras);
     }
-    let record = g.metadata.as_deref().map_or(&[][..], |m| m.platforms.as_slice());
-    system_of(g.meta.as_deref()?, record, systems)
+    extras
 }
 
-fn system_of(meta: &LocalGameMeta, record: &[String], systems: &HashMap<String, String>) -> Option<String> {
-    use heronite_metadata::platforms::{by_id, resolve, Platform};
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ResolvedSystem {
+    id: String,
+    name: String,
+}
+
+impl ResolvedSystem {
+    fn new(id: &str, name: &str) -> Self {
+        Self { id: id.into(), name: name.into() }
+    }
+
+    fn other() -> Self {
+        Self::new("other", "Other")
+    }
+}
+
+/// Catalog spellings and the systems of configured profiles, indexed by
+/// emulator instance and profile id (different instances can share profile ids).
+struct Systems {
+    names: HashMap<String, String>,
+    profiles: HashMap<String, HashMap<String, ResolvedSystem>>,
+}
+
+impl Systems {
+    fn load(paths: &DataPaths) -> Self {
+        Self::new(heronite_emulation::store::list_user_emulators(paths).unwrap_or_default())
+    }
+
+    fn new(emulators: Vec<UserEmulator>) -> Self {
+        let mut systems = Self { names: system_names(), profiles: HashMap::new() };
+        let mut seen_emulators = HashSet::new();
+        for e in emulators.into_iter().filter(|e| !e.id.trim().is_empty()) {
+            // A duplicate instance or profile id makes an exact link ambiguous,
+            // even if one of the entries has no useful system.
+            if !seen_emulators.insert(e.id.clone()) {
+                systems.profiles.remove(&e.id);
+                continue;
+            }
+            let mut seen_profiles = HashSet::new();
+            let mut profiles = HashMap::new();
+            for p in e.profiles.iter().filter(|p| !p.id.trim().is_empty()) {
+                if !seen_profiles.insert(p.id.clone()) {
+                    profiles.remove(&p.id);
+                    continue;
+                }
+                if let Some(system) = systems.profile_system(&e, p) {
+                    profiles.insert(p.id.clone(), system);
+                }
+            }
+            systems.profiles.insert(e.id, profiles);
+        }
+        systems
+    }
+
     // The catalog's name, else the platform table's (`sega_cd` has no
     // emulator in the catalog but a profile can still name it).
-    let name = |p: &Platform| systems.get(p.id).cloned().unwrap_or_else(|| p.name.to_owned());
-    let id = meta.platform_id.as_deref()?;
-    if id != "other" {
-        return systems.get(id).cloned().or_else(|| by_id(id).map(name));
+    fn platform_system(&self, p: &Platform) -> ResolvedSystem {
+        ResolvedSystem::new(p.id, self.names.get(p.id).map_or(p.name, String::as_str))
     }
-    resolve(meta, record).map(name).or_else(|| systems.get(id).cloned())
+
+    fn recognized(&self, id: &str) -> Option<ResolvedSystem> {
+        let name = self.names.get(id).map(String::as_str).or_else(|| by_id(id).map(|p| p.name))?;
+        Some(ResolvedSystem::new(id, name))
+    }
+
+    fn profile_system(&self, emulator: &UserEmulator, profile: &UserEmulatorProfile) -> Option<ResolvedSystem> {
+        // Like the import template, fill unset fields from this profile's
+        // exact catalog definition, if it has one.
+        let template = resolve_template(emulator, profile);
+        if let Some(id) = concrete_id(template.platform_id.as_deref()) {
+            return self.recognized(id).or_else(|| {
+                // An opaque id is informative only with its own configured
+                // name, not the unrelated catalog default's label.
+                let name = profile.platform_name.as_deref()?.trim();
+                (!name.is_empty()).then(|| ResolvedSystem::new(id, name))
+            });
+        }
+        // Older hand-made profiles can have a recognised name but no platform id.
+        template.platform_name.as_deref().and_then(by_name).map(|p| self.platform_system(p))
+    }
+
+    fn add_game(&self, g: &CollectionGame, extras: &mut GameExtras) {
+        if g.launch_kind.as_deref() != Some("emulator") {
+            return;
+        }
+        let record = g.metadata.as_deref().map_or(&[][..], |m| m.platforms.as_slice());
+        let system = g.meta.as_deref().map_or_else(ResolvedSystem::other, |meta| self.system_of(meta, record));
+        extras.systems.insert(g.key.clone(), system.name);
+        extras.system_ids.insert(g.key.clone(), system.id);
+    }
+
+    /// Recognised import snapshots keep their system. An unresolved snapshot
+    /// follows its exact profile, else the conservative ROM/record resolver.
+    fn system_of(&self, meta: &LocalGameMeta, record: &[String]) -> ResolvedSystem {
+        if let Some(system) = concrete_id(meta.platform_id.as_deref()).and_then(|id| self.recognized(id)) {
+            return system;
+        }
+        let linked = meta.emulator_id.as_deref().zip(meta.emulator_profile_id.as_deref()).and_then(|(e, p)| self.profiles.get(e)?.get(p));
+        if let Some(system) = linked {
+            return system.clone();
+        }
+        resolve(meta, record).map_or_else(ResolvedSystem::other, |p| self.platform_system(p))
+    }
+}
+
+fn concrete_id(id: Option<&str>) -> Option<&str> {
+    id.filter(|id| !id.trim().is_empty() && *id != "other")
 }
 
 /// Platform id → name, from the emulator catalog.
@@ -104,8 +194,9 @@ fn size_of<'a>(g: &CollectionGame, steam: impl FnOnce() -> Option<&'a SteamLocat
 
 #[cfg(test)]
 mod tests {
-    use super::{system_names, system_of};
+    use super::*;
     use heronite_data::models::{LocalGameMeta, LocalGameRom};
+    use serde_json::json;
 
     fn rom(platform_id: &str, path: &str) -> LocalGameMeta {
         LocalGameMeta {
@@ -118,28 +209,313 @@ mod tests {
 
     #[test]
     fn hand_made_profile_takes_the_platform_its_record_names() {
-        let systems = system_names();
+        let systems = Systems::new(vec![]);
         let meta = rom("other", "/games/roms/Panzer Dragoon.chd");
-        assert_eq!(system_of(&meta, &["Sega Saturn".into()], &systems).as_deref(), Some("Sega Saturn"));
+        assert_eq!(systems.system_of(&meta, &["Sega Saturn".into()]), ResolvedSystem::new("sega_saturn", "Sega Saturn"));
     }
 
     #[test]
     fn unnamed_platform_stays_other_and_known_ids_are_kept() {
-        let systems = system_names();
-        assert_eq!(system_of(&rom("other", "/games/roms/x.chd"), &[], &systems).as_deref(), Some("Other"));
-        assert_eq!(system_of(&rom("sega_saturn", "/games/roms/x.chd"), &[], &systems).as_deref(), Some("Sega Saturn"));
+        let systems = Systems::new(vec![]);
+        assert_eq!(systems.system_of(&rom("other", "/games/roms/x.chd"), &[]), ResolvedSystem::other());
+        assert_eq!(systems.system_of(&rom("sega_saturn", "/games/roms/x.chd"), &[]), ResolvedSystem::new("sega_saturn", "Sega Saturn"));
     }
 
     #[test]
     fn platforms_without_a_catalog_emulator_keep_their_name() {
-        let systems = system_names();
-        assert_eq!(system_of(&rom("sega_cd", "/games/roms/x.chd"), &[], &systems).as_deref(), Some("Sega CD"));
+        let systems = Systems::new(vec![]);
+        assert_eq!(systems.system_of(&rom("sega_cd", "/games/roms/x.chd"), &[]), ResolvedSystem::new("sega_cd", "Sega CD"));
     }
 
     #[test]
     fn the_catalog_names_a_resolved_platform() {
-        let systems = system_names();
+        let systems = Systems::new(vec![]);
         let snes = ["Super Nintendo Entertainment System".to_string()];
-        assert_eq!(system_of(&rom("other", "/games/roms/x.chd"), &snes, &systems).as_deref(), Some("Super Nintendo"));
+        assert_eq!(
+            systems.system_of(&rom("other", "/games/roms/x.chd"), &snes),
+            ResolvedSystem::new("nintendo_super_nes", "Super Nintendo")
+        );
+    }
+
+    fn profile(id: &str, platform_id: Option<&str>, name: &str) -> UserEmulatorProfile {
+        UserEmulatorProfile {
+            id: id.into(),
+            platform_id: platform_id.map(str::to_owned),
+            platform_name: Some(name.into()),
+            ..Default::default()
+        }
+    }
+
+    fn player(id: &str, profiles: Vec<UserEmulatorProfile>) -> UserEmulator {
+        UserEmulator { id: id.into(), name: "My Player".into(), definition_id: "custom".into(), profiles, ..Default::default() }
+    }
+
+    fn linked_rom(snapshot: Option<&str>, path: &str, emulator: Option<&str>, profile: Option<&str>) -> LocalGameMeta {
+        LocalGameMeta {
+            platform_id: snapshot.map(str::to_owned),
+            emulator_name: Some("My Player".into()),
+            emulator_id: emulator.map(str::to_owned),
+            emulator_profile_id: profile.map(str::to_owned),
+            ..rom("other", path)
+        }
+    }
+
+    fn conflicting_platforms() -> Vec<String> {
+        ["Sega Saturn", "PlayStation", "Windows"].map(str::to_owned).to_vec()
+    }
+
+    #[test]
+    fn unresolved_snapshots_follow_the_exact_instance_and_profile() {
+        let systems = Systems::new(vec![
+            player(
+                "one",
+                vec![profile("first", Some("sony_playstation2"), "PlayStation 2"), profile("custom", Some("sega_saturn"), "Other")],
+            ),
+            player("two", vec![profile("custom", Some("other"), "PlayStation")]),
+            player("three", vec![profile("custom", None, "ps2")]),
+            player("four", vec![profile("custom", Some(" "), "ps2")]),
+        ]);
+        let record = conflicting_platforms();
+        for snapshot in [None, Some(""), Some("  "), Some("other"), Some("unrecognized-id")] {
+            for (emulator, id, name) in [
+                ("one", "sega_saturn", "Sega Saturn"),
+                ("two", "sony_playstation", "PlayStation"),
+                ("three", "sony_playstation2", "PlayStation 2"),
+                ("four", "sony_playstation2", "PlayStation 2"),
+            ] {
+                let meta = linked_rom(snapshot, "/roms/dreamcast/x.chd", Some(emulator), Some("custom"));
+                assert_eq!(systems.system_of(&meta, &record), ResolvedSystem::new(id, name));
+            }
+        }
+    }
+
+    #[test]
+    fn unset_catalog_profile_fields_use_that_profiles_import_template() {
+        let systems = Systems::new(vec![UserEmulator {
+            id: "one".into(),
+            definition_id: "dolphin".into(),
+            profiles: vec![
+                UserEmulatorProfile { id: "first".into(), definition_profile_id: Some("gamecube".into()), ..Default::default() },
+                UserEmulatorProfile { id: "second".into(), definition_profile_id: Some("wii".into()), ..Default::default() },
+            ],
+            ..Default::default()
+        }]);
+        let record = conflicting_platforms();
+        let mut meta = linked_rom(None, "/roms/saturn/Example.chd", Some("one"), Some("second"));
+        assert_eq!(systems.system_of(&meta, &record), ResolvedSystem::new("nintendo_wii", "Nintendo Wii"));
+        // The catalog id is not a user profile id and must not select it.
+        meta.emulator_profile_id = Some("wii".into());
+        assert_eq!(systems.system_of(&meta, &record), ResolvedSystem::new("sega_saturn", "Sega Saturn"));
+    }
+
+    #[test]
+    fn recognized_snapshots_win_over_the_linked_profile_and_other_hints() {
+        let systems = Systems::new(vec![player("one", vec![profile("custom", Some("sony_playstation"), "PlayStation")])]);
+        let record = conflicting_platforms();
+        for (id, expected) in [("sega_saturn", "Sega Saturn"), ("nintendo_super_nes", "Super Nintendo")] {
+            let meta = linked_rom(Some(id), "/roms/ps2/x.chd", Some("one"), Some("custom"));
+            assert_eq!(systems.system_of(&meta, &record), ResolvedSystem::new(id, expected));
+        }
+    }
+
+    #[test]
+    fn named_opaque_profiles_keep_both_the_id_and_configured_label() {
+        let systems = Systems::new(vec![
+            player(
+                "one",
+                vec![
+                    profile("gbc", Some("nintendo_gameboycolor"), "Game Boy Color"),
+                    profile("custom", Some("future-console"), "  My Console  "),
+                    profile("named-other", Some("future-other"), "Other"),
+                ],
+            ),
+            player("two", vec![profile("gbc", Some("another-console"), "Another Console")]),
+        ]);
+        let record = conflicting_platforms();
+        for snapshot in [None, Some(""), Some("  "), Some("other"), Some("nintendo_gameboycolor"), Some("future-console")] {
+            for (emulator, profile, id, name) in [
+                ("one", "gbc", "nintendo_gameboycolor", "Game Boy Color"),
+                ("one", "custom", "future-console", "My Console"),
+                ("one", "named-other", "future-other", "Other"),
+                ("two", "gbc", "another-console", "Another Console"),
+            ] {
+                // `.gbc` by itself resolves to Game Boy, not the configured opaque id.
+                let meta = linked_rom(snapshot, "/roms/Example.gbc", Some(emulator), Some(profile));
+                assert_eq!(systems.system_of(&meta, &record), ResolvedSystem::new(id, name));
+            }
+        }
+        let concrete = linked_rom(Some("nintendo_gameboy"), "/roms/Example.gbc", Some("one"), Some("gbc"));
+        assert_eq!(systems.system_of(&concrete, &record), ResolvedSystem::new("nintendo_gameboy", "Game Boy"));
+    }
+
+    #[test]
+    fn opaque_catalog_profile_without_a_configured_name_cannot_borrow_a_label() {
+        let systems = Systems::new(vec![UserEmulator {
+            id: "one".into(),
+            definition_id: "dolphin".into(),
+            profiles: vec![
+                UserEmulatorProfile {
+                    id: "nameless".into(),
+                    definition_profile_id: Some("wii".into()),
+                    platform_id: Some("future-console".into()),
+                    ..Default::default()
+                },
+                UserEmulatorProfile { definition_profile_id: Some("wii".into()), ..profile("blank", Some("future-console"), "  ") },
+            ],
+            ..Default::default()
+        }]);
+        let record = conflicting_platforms();
+        for profile in ["nameless", "blank"] {
+            let generic = linked_rom(Some("future-console"), "/roms/Example.chd", Some("one"), Some(profile));
+            assert_eq!(systems.system_of(&generic, &record), ResolvedSystem::other());
+            let folder = linked_rom(Some("future-console"), "/roms/ps2/Example.chd", Some("one"), Some(profile));
+            assert_eq!(systems.system_of(&folder, &record), ResolvedSystem::new("sony_playstation2", "PlayStation 2"));
+        }
+    }
+
+    #[test]
+    fn missing_or_uninformative_pairs_use_only_the_existing_conservative_hints() {
+        let systems = Systems::new(vec![
+            player(
+                "one",
+                vec![
+                    UserEmulatorProfile {
+                        definition_profile_id: Some("catalog-id".into()),
+                        ..profile("first", Some("sony_playstation2"), "PlayStation 2")
+                    },
+                    profile("unknown", Some("other"), "My Console"),
+                    profile("opaque", Some("future-console"), "  "),
+                    profile(" ", Some("sony_playstation2"), "PlayStation 2"),
+                ],
+            ),
+            player("", vec![profile("first", Some("sony_playstation2"), "PlayStation 2")]),
+        ]);
+        let record = conflicting_platforms();
+        for (emulator, profile) in [
+            (Some("deleted"), Some("first")),
+            (Some("one"), Some("deleted")),
+            (Some("one"), Some("catalog-id")),
+            (Some("one"), Some("unknown")),
+            (Some("one"), Some("opaque")),
+            (Some("one"), Some(" ")),
+            (Some(""), Some("first")),
+            (None, Some("first")),
+            (Some("one"), None),
+        ] {
+            for snapshot in [None, Some(""), Some("other"), Some("unrecognized-id")] {
+                let generic = linked_rom(snapshot, "/roms/Example.chd", emulator, profile);
+                assert_eq!(systems.system_of(&generic, &record), ResolvedSystem::other());
+                let folder = linked_rom(snapshot, "/roms/saturn/Example.chd", emulator, profile);
+                assert_eq!(systems.system_of(&folder, &record), ResolvedSystem::new("sega_saturn", "Sega Saturn"));
+                let extension = linked_rom(snapshot, "/roms/Example.gba", emulator, profile);
+                assert_eq!(systems.system_of(&extension, &record), ResolvedSystem::new("nintendo_gameboyadvance", "Game Boy Advance"));
+            }
+        }
+    }
+
+    #[test]
+    fn ambiguous_instance_or_profile_ids_do_not_choose_a_sibling() {
+        let systems = Systems::new(vec![
+            player("duplicate", vec![profile("first", Some("sega_saturn"), "Sega Saturn")]),
+            player("duplicate", vec![profile("second", Some("sony_playstation"), "PlayStation")]),
+            player("duplicate", vec![profile("first", Some("sega_saturn"), "Sega Saturn")]),
+            player(
+                "one",
+                vec![
+                    profile("ambiguous", Some("sega_saturn"), "Sega Saturn"),
+                    profile("ambiguous", Some("future-console"), ""),
+                    profile("ambiguous", Some("sony_playstation"), "PlayStation"),
+                    profile("unique", Some("sony_playstation2"), "PlayStation 2"),
+                ],
+            ),
+        ]);
+        let record = conflicting_platforms();
+        for (emulator, profile) in [("duplicate", "first"), ("duplicate", "second"), ("one", "ambiguous")] {
+            let generic = linked_rom(Some("unrecognized-id"), "/roms/Example.chd", Some(emulator), Some(profile));
+            assert_eq!(systems.system_of(&generic, &record), ResolvedSystem::other());
+            let folder = linked_rom(Some("unrecognized-id"), "/roms/saturn/Example.chd", Some(emulator), Some(profile));
+            assert_eq!(systems.system_of(&folder, &record), ResolvedSystem::new("sega_saturn", "Sega Saturn"));
+        }
+        let unique = linked_rom(Some("unrecognized-id"), "/roms/Example.chd", Some("one"), Some("unique"));
+        assert_eq!(systems.system_of(&unique, &record), ResolvedSystem::new("sony_playstation2", "PlayStation 2"));
+    }
+
+    #[test]
+    fn a_saved_profile_reclassifies_the_library_without_changing_the_game_snapshot() {
+        use heronite_data::json_store;
+        use heronite_emulation::store::{insert_user_emulator, replace_user_emulator};
+        use std::fs;
+
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let mut emulator = insert_user_emulator(&paths, player("player", vec![profile("custom", Some("other"), "Other")])).unwrap();
+        json_store::write(
+            &paths.sideload_library(),
+            &json!({"games": [
+                {"runner":"sideload","app_name":"example","title":"Example"},
+                {"runner":"sideload","app_name":"hint","title":"Hint"},
+                {"runner":"sideload","app_name":"native","title":"Native"},
+                {"runner":"sideload","app_name":"future","title":"Future"}
+            ]}),
+        )
+        .unwrap();
+        json_store::write(
+            &paths.local_meta(),
+            &json!({"games": {
+                "example": {"appName":"example","runner":"sideload","launchKind":"emulator","source":"emulator",
+                    "emulatorId":"player","emulatorProfileId":"custom","emulatorName":"My Player","platformId":"other",
+                    "selectedRomPath":"/roms/Example.chd","saveStateKeys":{"slot":"saved"}},
+                "hint": {"appName":"hint","runner":"sideload","launchKind":"emulator","source":"emulator",
+                    "emulatorId":"player","emulatorProfileId":"missing","platformId":"other","selectedRomPath":"/roms/Hint.gba"},
+                "native": {"appName":"native","runner":"sideload","launchKind":"executable",
+                    "emulatorId":"player","emulatorProfileId":"custom","platformId":"other"},
+                "future": {"appName":"future","runner":"sideload","launchKind":"emulator","source":"emulator",
+                    "emulatorId":"player","emulatorProfileId":"custom","platformId":"future-console"}
+            }}),
+        )
+        .unwrap();
+        json_store::write(
+            &paths.metadata(),
+            &json!({"games":{"sideload:example":{"appName":"example","runner":"sideload","platforms":conflicting_platforms()}}}),
+        )
+        .unwrap();
+        let files = [paths.sideload_library(), paths.local_meta(), paths.metadata()];
+        let before = files.each_ref().map(|path| fs::read(path).unwrap());
+
+        let reload = |expected_id: &str, expected_name: &str| {
+            let lib = Library::load(&paths).unwrap();
+            let collection = game_extras(&lib, &paths, dir.path());
+            let settings = system_extras(&lib);
+            assert_eq!(collection.systems, settings.systems);
+            assert_eq!(collection.system_ids, settings.system_ids);
+            assert_eq!(
+                collection.systems,
+                HashMap::from([
+                    ("sideload_example".into(), expected_name.into()),
+                    ("sideload_hint".into(), "Game Boy Advance".into()),
+                    ("sideload_future".into(), expected_name.into()),
+                ])
+            );
+            assert_eq!(
+                collection.system_ids,
+                HashMap::from([
+                    ("sideload_example".into(), expected_id.into()),
+                    ("sideload_hint".into(), "nintendo_gameboyadvance".into()),
+                    ("sideload_future".into(), expected_id.into()),
+                ])
+            );
+            assert_eq!(files.each_ref().map(|path| fs::read(path).unwrap()), before);
+        };
+
+        reload("other", "Other");
+        emulator.profiles[0].platform_id = Some("sega_saturn".into());
+        emulator.profiles[0].platform_name = Some("Sega Saturn".into());
+        let saved = replace_user_emulator(&paths, emulator).unwrap();
+        assert_eq!((saved.id.as_str(), saved.profiles[0].id.as_str()), ("player", "custom"));
+        reload("sega_saturn", "Sega Saturn");
+        fs::remove_file(paths.emulators()).unwrap();
+        reload("other", "Other");
+        fs::write(paths.emulators(), "not JSON").unwrap();
+        reload("other", "Other");
     }
 }
