@@ -124,7 +124,13 @@ mod tests {
             cpu: "AMD Ryzen 5".into(),
             cores: 12,
             memory_kb: 32 * 1024 * 1024,
-            gpus: vec![Gpu { vendor: "NVIDIA".into(), name: "RTX".into(), driver: "nvidia".into(), driver_version: Some("580.1".into()) }],
+            gpus: vec![Gpu {
+                vendor: "NVIDIA".into(),
+                name: "RTX".into(),
+                driver: "nvidia".into(),
+                driver_version: Some("580.1".into()),
+                vram_bytes: None,
+            }],
             session: "wayland / Hyprland".into(),
         };
         let text = format_system_info(&s);

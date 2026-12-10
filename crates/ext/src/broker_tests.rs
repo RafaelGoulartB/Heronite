@@ -5,7 +5,8 @@ use serde_json::json;
 use super::*;
 use crate::fs_broker::DEFAULT_GESTURE_TTL;
 use crate::library_host::{
-    AchievementRecord, GameQuery, GridPolicyPatch, NamedItem, NoopLibraryHost, PeriodStats, SessionRecord, WebLoginRequest,
+    AchievementRecord, CpuInfo, GameQuery, GpuInfo, GridPolicyPatch, HardwareInfo, NamedItem, NoopLibraryHost, OsInfo, PeriodStats,
+    SessionRecord, WebLoginRequest,
 };
 use crate::manifest::parse;
 use crate::net_broker::MemorySecretBackend;
@@ -30,6 +31,8 @@ struct Fake {
     by_path: Mutex<Vec<String>>,
     paths_asked: Mutex<Vec<PathBuf>>,
     added: Mutex<Vec<SideloadSpec>>,
+    /// What `hardware` answers.
+    hardware: Mutex<Option<HardwareInfo>>,
 }
 
 impl LibraryHost for Fake {
@@ -70,6 +73,9 @@ impl LibraryHost for Fake {
     }
     fn stop_command(&self, _: &str) -> Result<(), String> {
         Ok(())
+    }
+    fn hardware(&self) -> Result<Option<HardwareInfo>, String> {
+        Ok(self.hardware.lock().clone())
     }
     fn apply_batch(&self, e: &str, l: &str, c: Vec<LibraryChange>) -> Result<UndoEntry, String> {
         self.noop.apply_batch(e, l, c)
@@ -499,6 +505,53 @@ fn synced_data_survives_a_restart_and_takes_what_arrives() {
     assert_eq!(snap.get_game("g2", "gate-demo", "rank"), Some(&json!("A")));
     assert_eq!(snap.get_game("g1", "gate-demo", "rank"), None, "cleared");
     assert_eq!(snap.get_global("gate-demo", "local_only"), None, "only sync keys come back");
+}
+
+fn a_computer() -> HardwareInfo {
+    HardwareInfo {
+        os: OsInfo { family: "linux".into(), name: "Arch Linux".into(), version: "6.17.1".into() },
+        cpu: CpuInfo { name: "AMD Ryzen 7 5800X 8-Core Processor".into(), threads: 16 },
+        memory_bytes: 32 << 30,
+        gpus: vec![GpuInfo { vendor: "NVIDIA".into(), name: "GeForce RTX 4070".into(), vram_bytes: None }],
+    }
+}
+
+#[test]
+fn system_hardware_needs_its_permission() {
+    let r = rig("");
+    *r.host.hardware.lock() = Some(a_computer());
+    let err = r.call("system.hardware", Value::Null, 0).unwrap_err();
+    assert!(err.contains("system"), "{err}");
+
+    let r = rig("[permissions.system]\nhardware = true\n");
+    // A host that cannot tell answers null.
+    assert_eq!(r.call("system.hardware", Value::Null, 0).unwrap(), Value::Null);
+    *r.host.hardware.lock() = Some(a_computer());
+    let v = r.call("system.hardware", Value::Null, 0).unwrap();
+    assert_eq!(v["os"], json!({ "family": "linux", "name": "Arch Linux", "version": "6.17.1" }));
+    assert_eq!(v["cpu"], json!({ "name": "AMD Ryzen 7 5800X 8-Core Processor", "threads": 16 }));
+    assert_eq!(v["memoryBytes"], json!(32u64 << 30));
+    assert_eq!(v["gpus"], json!([{ "vendor": "NVIDIA", "name": "GeForce RTX 4070", "vramBytes": null }]));
+}
+
+#[test]
+fn system_hardware_as_an_optional_permission_is_asked_first() {
+    let r = rig("[permissions.system]\nhardware = true\n[permissions.optional]\nlist = [\"system.hardware\"]\n");
+    *r.host.hardware.lock() = Some(a_computer());
+    // Asked only after something the user did.
+    let e = r.call("system.hardware", Value::Null, 0).unwrap_err();
+    assert!(e.contains("optional permission"), "{e}");
+    assert!(r.host.asked.lock().is_empty());
+    r.with_gesture(1);
+    let e = r.call("system.hardware", Value::Null, 1).unwrap_err();
+    assert!(e.contains("did not allow"), "{e}");
+    assert_eq!(*r.host.asked.lock(), ["system.hardware"]);
+    // Allowed (the refusal is remembered for a while: forget it as time would).
+    r.host.allow.store(1, Ordering::SeqCst);
+    r.broker.denied.lock().clear();
+    assert_eq!(r.call("system.hardware", Value::Null, 1).unwrap()["cpu"]["threads"], json!(16));
+    // Kept: later calls need no gesture.
+    assert_eq!(r.call("system.hardware", Value::Null, 0).unwrap()["memoryBytes"], json!(32u64 << 30));
 }
 
 #[test]

@@ -102,6 +102,7 @@ pub const OPS: &[&str] = &[
     "launch.stop",
     "images.palette",
     "images.render",
+    "system.hardware",
     "text.cleanTitle",
     "text.facetKey",
     "text.sanitizeFilename",
@@ -197,7 +198,7 @@ mod tests {
         // What `granted_modules` of a manifest with every permission names.
         let all = granted(&[
             "settings", "storage", "data", "ui", "log", "ids", "text", "app", "notify", "assets", "http", "files", "fs", "library",
-            "games", "stats", "store", "launch", "auth", "secrets", "images", "layout",
+            "games", "stats", "store", "launch", "auth", "secrets", "images", "layout", "system",
         ]);
         for op in OPS {
             let (prefix, _) = op.split_once('.').unwrap();

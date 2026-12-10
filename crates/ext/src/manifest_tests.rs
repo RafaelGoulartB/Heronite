@@ -169,6 +169,7 @@ fn unknown_permissions_are_refused() {
         "[permissions.images]\nscreenshot = true",
         "[permissions.background]\nevery = \"1h\"\nboot = true",
         "[permissions.ui]\nlayout = true\noverlay = true",
+        "[permissions.system]\nhardware = true\nserial = true",
         "[permissions.optional]\nlist = []\nall = true",
     ] {
         assert_refused(&with(MINIMAL, extra), "unknown field");
@@ -179,6 +180,17 @@ fn unknown_permissions_are_refused() {
         &with(MINIMAL, "[permissions.files]\npick = [{ id = \"a\", kind = \"folder\", access = \"delete\", purpose = \"x\" }]"),
         "unknown variant",
     );
+}
+
+#[test]
+fn the_computer_is_read_only_when_asked_for() {
+    assert!(!parse(MINIMAL).unwrap().permissions.system.hardware);
+    let m = parse(&with(MINIMAL, "[permissions.system]\nhardware = true")).unwrap();
+    assert!(m.permissions.system.hardware);
+    assert!(m.permissions.keys().contains(&"system.hardware".to_owned()));
+    assert_eq!(m.permissions_json["system"], serde_json::json!({ "hardware": true }));
+    // Optional only when it is asked for.
+    assert_refused(&with(MINIMAL, "[permissions.optional]\nlist = [\"system.hardware\"]"), "names no permission");
 }
 
 #[test]

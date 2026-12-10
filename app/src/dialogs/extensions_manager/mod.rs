@@ -153,6 +153,14 @@ impl ExtensionsManagerDialog {
         }
     }
 
+    /// The installer of a package or an extension's folder, as "Install from
+    /// file…" opens it (`HERONITE_DEBUG_DIALOG=extension-package:<path>`).
+    pub fn open_package(path: std::path::PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut dialog = Self::open(ExtensionsModalTab::Installed, window, cx);
+        dialog.inspect_file(actions::package_path(&path), ExtensionsModalTab::Installed, cx);
+        dialog
+    }
+
     pub fn on_escape(&mut self, cx: &mut Context<Self>) -> bool {
         match &self.face {
             Face::Confirm(c) if !c.installing => {

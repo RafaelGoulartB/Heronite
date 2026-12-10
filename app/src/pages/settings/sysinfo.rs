@@ -16,6 +16,9 @@ pub struct Gpu {
     pub driver: String,
     /// Proprietary driver version (NVIDIA), when known.
     pub driver_version: Option<String>,
+    /// The card's own memory, in bytes, when its driver tells it (AMD's
+    /// `amdgpu` on Linux).
+    pub vram_bytes: Option<u64>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -140,7 +143,8 @@ pub fn read_gpus() -> Vec<Gpu> {
             .and_then(|t| pci_names(t, &vendor, &device))
             .unwrap_or_else(|| (vendor_name(&vendor).to_string(), format!("device {device}")));
         let driver_version = (driver == "nvidia").then(|| nvidia.clone()).flatten();
-        let gpu = Gpu { vendor: vname, name, driver, driver_version };
+        let vram_bytes = read(dev.join("mem_info_vram_total")).and_then(|t| t.trim().parse().ok()).filter(|b| *b > 0);
+        let gpu = Gpu { vendor: vname, name, driver, driver_version, vram_bytes };
         if !out.contains(&gpu) {
             out.push(gpu);
         }
@@ -185,10 +189,50 @@ pub fn gather() -> SystemInfo {
                 vendor: card.vendor,
                 name: card.name,
                 driver_version: Some(card.driver_version).filter(|v| !v.is_empty()),
+                vram_bytes: None,
             })
             .collect(),
         session: String::new(),
     }
+}
+
+/// What an extension with `system.hardware` is told about this computer:
+/// what About shows, the makers' names short and each card by its model.
+pub fn hardware_info(s: &SystemInfo) -> heronite_ext::library_host::HardwareInfo {
+    use heronite_ext::library_host::{CpuInfo, GpuInfo, HardwareInfo, OsInfo};
+    HardwareInfo {
+        os: OsInfo { family: std::env::consts::OS.to_string(), name: s.os.clone(), version: s.kernel.clone() },
+        cpu: CpuInfo { name: s.cpu.clone(), threads: u32::try_from(s.cores).unwrap_or(u32::MAX) },
+        memory_bytes: s.memory_kb.saturating_mul(1024),
+        gpus: s
+            .gpus
+            .iter()
+            .map(|g| GpuInfo { vendor: short_vendor(&g.vendor), name: model_name(&g.name), vram_bytes: g.vram_bytes })
+            .collect(),
+    }
+}
+
+/// "NVIDIA", "AMD" or "Intel" out of `pci.ids`' "NVIDIA Corporation" or
+/// "Advanced Micro Devices, Inc. [AMD/ATI]"; another maker's name as it is.
+fn short_vendor(vendor: &str) -> String {
+    let v = vendor.to_ascii_lowercase();
+    if v.contains("nvidia") {
+        "NVIDIA".to_string()
+    } else if v.contains("advanced micro devices") || v.starts_with("amd") || v.starts_with("ati") {
+        "AMD".to_string()
+    } else if v.contains("intel") {
+        "Intel".to_string()
+    } else {
+        vendor.to_string()
+    }
+}
+
+/// The model of a `pci.ids` name: what is in its brackets ("AD104 [GeForce
+/// RTX 4070]" -> "GeForce RTX 4070"), else the name as it is.
+fn model_name(name: &str) -> String {
+    let marketing = name.find('[').and_then(|a| name[a + 1..].find(']').map(|b| &name[a + 1..a + 1 + b])).unwrap_or(name);
+    let marketing = marketing.trim();
+    if marketing.is_empty() { name.trim() } else { marketing }.to_string()
 }
 
 #[cfg(test)]
@@ -230,6 +274,47 @@ mod tests {
         let text = crate::pages::settings::logs::format_system_info(&s);
         assert!(text.contains(&format!("OS: {} {} (windows)", s.os, s.kernel)), "{text}");
         assert!(!text.contains("none detected") || s.gpus.is_empty(), "{text}");
+    }
+
+    #[test]
+    fn hardware_info_names_makers_and_models_plainly() {
+        let s = SystemInfo {
+            os: "Arch Linux".into(),
+            kernel: "6.17.1-arch1-1".into(),
+            cpu: "AMD Ryzen 7 5800X 8-Core Processor".into(),
+            cores: 16,
+            memory_kb: 32 * 1024 * 1024,
+            gpus: vec![
+                Gpu { vendor: "NVIDIA Corporation".into(), name: "AD104 [GeForce RTX 4070]".into(), ..Default::default() },
+                Gpu {
+                    vendor: "Advanced Micro Devices, Inc. [AMD/ATI]".into(),
+                    name: "Navi 21 [Radeon RX 6800/6800 XT / 6900 XT]".into(),
+                    vram_bytes: Some(16 << 30),
+                    ..Default::default()
+                },
+                Gpu { vendor: "Intel".into(), name: "UHD Graphics 770".into(), ..Default::default() },
+                Gpu { vendor: "Advanced Micro Devices, Inc. [AMD/ATI]".into(), name: "Raphael".into(), ..Default::default() },
+            ],
+            session: "wayland / Hyprland".into(),
+        };
+        let h = hardware_info(&s);
+        assert_eq!(h.os.family, std::env::consts::OS);
+        assert_eq!((h.os.name.as_str(), h.os.version.as_str()), ("Arch Linux", "6.17.1-arch1-1"));
+        assert_eq!((h.cpu.name.as_str(), h.cpu.threads), ("AMD Ryzen 7 5800X 8-Core Processor", 16));
+        assert_eq!(h.memory_bytes, 32 << 30);
+        let gpus: Vec<(&str, &str, Option<u64>)> = h.gpus.iter().map(|g| (g.vendor.as_str(), g.name.as_str(), g.vram_bytes)).collect();
+        assert_eq!(
+            gpus,
+            [
+                ("NVIDIA", "GeForce RTX 4070", None),
+                ("AMD", "Radeon RX 6800/6800 XT / 6900 XT", Some(16 << 30)),
+                ("Intel", "UHD Graphics 770", None),
+                ("AMD", "Raphael", None),
+            ]
+        );
+        // Nothing that names the user or the computer goes out.
+        let text = serde_json::to_string(&h).unwrap();
+        assert!(!text.contains("wayland") && !text.contains("Hyprland"), "{text}");
     }
 
     #[test]

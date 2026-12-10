@@ -517,6 +517,16 @@ pub struct UiPermission {
     pub layout: bool,
 }
 
+/// `[permissions.system]`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SystemPermission {
+    /// `system.hardware`: what the computer is (its processor, memory,
+    /// graphics cards and operating system), nothing that names the user.
+    #[serde(default)]
+    pub hardware: bool,
+}
+
 /// `[permissions]`, checked.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Permissions {
@@ -528,6 +538,7 @@ pub struct Permissions {
     pub images: ImagesPermission,
     pub background: Option<BackgroundPermission>,
     pub ui: UiPermission,
+    pub system: SystemPermission,
     /// Permissions asked at run time, when the user uses the feature
     /// (`auth.web_login.<id>`, `files.pick.<id>`, `network.local`...).
     pub optional: Vec<String>,
@@ -571,6 +582,7 @@ impl Permissions {
             (self.background.is_some(), "background"),
             (self.background.is_some_and(|b| b.while_playing), "background.while_playing"),
             (self.ui.layout, "ui.layout"),
+            (self.system.hardware, "system.hardware"),
         ] {
             if on {
                 keys.push(name.to_owned());
@@ -1003,6 +1015,8 @@ struct RawPermissions {
     #[serde(default)]
     ui: Option<UiPermission>,
     #[serde(default)]
+    system: Option<SystemPermission>,
+    #[serde(default)]
     optional: Option<RawOptional>,
 }
 
@@ -1355,6 +1369,7 @@ fn permissions(raw: RawPermissions) -> Result<Permissions, ExtError> {
         images: raw.images.unwrap_or_default(),
         background,
         ui: raw.ui.unwrap_or_default(),
+        system: raw.system.unwrap_or_default(),
         optional: Vec::new(),
     };
     if permissions.launch.veto && !permissions.launch.hook {

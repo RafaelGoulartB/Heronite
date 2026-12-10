@@ -58,6 +58,7 @@ pub enum Area {
     Accounts,
     Background,
     Interface,
+    Computer,
 }
 
 impl Area {
@@ -71,6 +72,7 @@ impl Area {
             "launch" => Self::Games,
             "auth" => Self::Accounts,
             "background" | "memory" => Self::Background,
+            "system" => Self::Computer,
             _ => Self::Interface,
         }
     }
@@ -313,6 +315,14 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
     if p.images.palette {
         out.push(item("images.palette", Low, "Reads colours from your games' art", "with Heronite's own image tools"));
     }
+    if p.system.hardware {
+        out.push(item(
+            "system.hardware",
+            Medium,
+            "Reads what this computer is",
+            "its processor, memory, graphics cards and operating system; not your files, your accounts or anything that names you",
+        ));
+    }
     if let Some(b) = &p.background {
         out.push(item("background", Low, format!("Runs in the background every {}", duration_text(b.every)), "paused while you play"));
         if b.while_playing {
@@ -517,6 +527,9 @@ pub fn granted_modules(m: &Manifest) -> Vec<String> {
     }
     if p.ui.layout {
         out.push("layout");
+    }
+    if p.system.hardware {
+        out.push("system");
     }
     out.into_iter().map(str::to_owned).collect()
 }
