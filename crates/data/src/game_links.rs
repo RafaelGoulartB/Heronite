@@ -34,12 +34,18 @@ pub enum LinkKind {
     Metacritic,
     Wikipedia,
     Fandom,
+    // Its mods.
+    CurseForge,
+    GameBanana,
+    Thunderstore,
     // Its communities.
     YouTube,
     Twitch,
     Discord,
     Reddit,
     X,
+    Bluesky,
+    Patreon,
 }
 
 impl LinkKind {
@@ -68,11 +74,16 @@ impl LinkKind {
             _ if is("metacritic.com") => LinkKind::Metacritic,
             _ if is("wikipedia.org") => LinkKind::Wikipedia,
             _ if is("fandom.com") || is("wikia.com") => LinkKind::Fandom,
+            _ if is("curseforge.com") => LinkKind::CurseForge,
+            _ if is("gamebanana.com") => LinkKind::GameBanana,
+            _ if is("thunderstore.io") => LinkKind::Thunderstore,
             _ if is("youtube.com") || is("youtu.be") => LinkKind::YouTube,
             _ if is("twitch.tv") => LinkKind::Twitch,
             _ if is("discord.gg") || is("discord.com") || is("discordapp.com") => LinkKind::Discord,
             _ if is("reddit.com") => LinkKind::Reddit,
             _ if is("twitter.com") || is("x.com") => LinkKind::X,
+            _ if is("bsky.app") => LinkKind::Bluesky,
+            _ if is("patreon.com") => LinkKind::Patreon,
             // Social networks with nothing about the game a player looks for.
             _ if ["facebook.com", "instagram.com", "tiktok.com", "vk.com", "weibo.com", "bilibili.com", "t.me"].iter().any(|d| is(d)) => {
                 return None
@@ -134,8 +145,9 @@ pub fn is_shown(link: &GameLink) -> bool {
 }
 
 /// The links of a game, from all its `copies` (the card's own first): the
-/// stores, then the sites about it, then its communities. One per kind
-/// (the first found), but up to [`MAX_WEBSITES`] sites without an icon.
+/// stores, then the sites about it, then its mod sites, then its
+/// communities. One per kind (the first found), but up to [`MAX_WEBSITES`]
+/// sites without an icon.
 /// `linux`: ProtonDB is only offered where Proton runs games.
 pub fn links(copies: &[&CollectionGame], linux: bool) -> Vec<GameLink> {
     let mut found: Vec<String> = Vec::new();
@@ -219,6 +231,16 @@ mod tests {
         assert_eq!(LinkKind::of_host("supergiantgames.com"), Some(LinkKind::Website));
         assert_eq!(LinkKind::of_host("notepic.com"), Some(LinkKind::Website), "a domain ending alike is not the store");
         assert_eq!(LinkKind::of_host("facebook.com"), None);
+    }
+
+    #[test]
+    fn mod_sites_and_creator_pages_get_their_kind() {
+        assert_eq!(LinkKind::of_host("legacy.curseforge.com"), Some(LinkKind::CurseForge));
+        assert_eq!(LinkKind::of_host("gamebanana.com"), Some(LinkKind::GameBanana));
+        assert_eq!(LinkKind::of_host("valheim.thunderstore.io"), Some(LinkKind::Thunderstore));
+        assert_eq!(LinkKind::of_host("bsky.app"), Some(LinkKind::Bluesky));
+        assert_eq!(LinkKind::of_host("patreon.com"), Some(LinkKind::Patreon));
+        assert_eq!(classify("https://www.curseforge.com/minecraft").unwrap().kind, LinkKind::CurseForge);
     }
 
     #[test]

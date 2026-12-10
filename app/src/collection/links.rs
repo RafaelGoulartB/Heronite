@@ -43,11 +43,16 @@ pub(crate) fn link_icon(kind: LinkKind) -> Icon {
         LinkKind::Metacritic => Icon::BrandMetacritic,
         LinkKind::Wikipedia => Icon::BrandWikipedia,
         LinkKind::Fandom => Icon::BrandFandom,
+        LinkKind::CurseForge => Icon::BrandCurseForge,
+        LinkKind::GameBanana => Icon::BrandGameBanana,
+        LinkKind::Thunderstore => Icon::BrandThunderstore,
         LinkKind::YouTube => Icon::BrandYouTube,
         LinkKind::Twitch => Icon::BrandTwitch,
         LinkKind::Discord => Icon::BrandDiscord,
         LinkKind::Reddit => Icon::BrandReddit,
         LinkKind::X => Icon::BrandX,
+        LinkKind::Bluesky => Icon::BrandBluesky,
+        LinkKind::Patreon => Icon::BrandPatreon,
     }
 }
 
@@ -75,11 +80,16 @@ pub(crate) fn link_name(link: &GameLink) -> String {
         LinkKind::Metacritic => "Metacritic",
         LinkKind::Wikipedia => "Wikipedia",
         LinkKind::Fandom => "Fandom",
+        LinkKind::CurseForge => "CurseForge",
+        LinkKind::GameBanana => "GameBanana",
+        LinkKind::Thunderstore => "Thunderstore",
         LinkKind::YouTube => "YouTube",
         LinkKind::Twitch => "Twitch",
         LinkKind::Discord => "Discord",
         LinkKind::Reddit => "Reddit",
         LinkKind::X => "X",
+        LinkKind::Bluesky => "Bluesky",
+        LinkKind::Patreon => "Patreon",
         LinkKind::Website => return link.host.clone(),
     };
     name.to_string()
