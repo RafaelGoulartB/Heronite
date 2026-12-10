@@ -1,8 +1,8 @@
 //! The right column: for the picked slot, the picture it shows now, then
 //! the pictures LaunchBox (the game's boxes of every region), SteamGridDB
-//! and the web found for it, each in the slot's shape with its source's
-//! mark, its region and its size, a search field and "Load more". A family
-//! that is not kept offers to keep it instead.
+//! and the web found for it, each whole in a tile of the slot's shape with
+//! its source's mark, its region and its size, a search field and "Load
+//! more". A family that is not kept offers to keep it instead.
 
 use std::time::Duration;
 
@@ -18,7 +18,7 @@ use heronite_metadata::WebImage;
 use super::slots::{Look, Slot};
 use super::{Busy, CoversDialog};
 use crate::dialogs::animated_art;
-use crate::dialogs::art_images::{first_address, logo_picture};
+use crate::dialogs::art_images::{first_address, logo_picture, whole_picture};
 use crate::dialogs::steamgrid_styles as styles;
 use crate::icons::Icon;
 use crate::pages::settings::metadata_labels as labels;
@@ -215,9 +215,22 @@ impl CoversDialog {
         Some(Self::tile_frame("cv-now".into(), false).w(px(w + 12.)).child(pic).child(self.tile_label(None, text, resolution)))
     }
 
+    /// A picture found in a `w`×`h` tile, whole whatever its shape: its sides
+    /// are judged before it is picked (SteamGridDB's wide pictures, 920×430,
+    /// are wider than the slot's 16:9). A logo as the slots draw it.
+    fn found_picture(&mut self, url: &str, w: f32, h: f32, cx: &mut Context<Self>) -> Div {
+        let chain = vec![ImageRef::Url(url.to_owned())];
+        if self.slot == Slot::Logo {
+            return self.picture_box(self.slot, "found", &chain, w, h, cx);
+        }
+        let key = format!("cv-found:{url}");
+        let src = self.images.update(cx, |im, _| im.get_whole(&key, chain, w, h));
+        whole_picture(src).flex_none().w(px(w)).h(px(h)).rounded(px(6.))
+    }
+
     fn found_tile(&mut self, i: usize, (source, region, image): Tile, w: f32, h: f32, cx: &mut Context<Self>) -> Stateful<Div> {
         let selected = self.selected == Some(i);
-        let pic = self.picture_box(self.slot, "found", &[ImageRef::Url(image.thumb_url.clone())], w, h, cx);
+        let pic = self.found_picture(&image.thumb_url, w, h, cx);
         let resolution = self.sizes.read(cx).caption(&image);
         // LaunchBox's region names are English; the ones Settings offers are translated.
         let name = match region.is_empty() {

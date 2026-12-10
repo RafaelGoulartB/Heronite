@@ -21,7 +21,7 @@ use crate::console::list::Row;
 use crate::console::motion::Goal;
 use crate::console::pointer::{self, Clickable};
 use crate::console::{hint, Btn, Hint, Layer, Pad, PadTarget};
-use crate::dialogs::art_images::{first_address, logo_picture, picture};
+use crate::dialogs::art_images::{first_address, logo_picture, picture, whole_picture};
 use crate::dialogs::metadata_update::words::source_name;
 use crate::dialogs::DialogEvent;
 use crate::icons::Icon;
@@ -231,9 +231,10 @@ impl CoversDialog {
                 .update(cx, |im, _| im.get_logo(&format!("cv-console-logo:{}", image.thumb_url), chain, f32::from(u(w)), f32::from(u(h))));
             logo_picture(src).w(u(w)).h(u(h)).rounded(u(8.))
         } else {
-            let src =
-                self.images.update(cx, |im, _| im.get(&format!("cv-console:{}", image.thumb_url), chain, f32::from(u(w)), f32::from(u(h))));
-            picture(src).w(u(w)).h(u(h)).rounded(u(8.))
+            // Whole, as on the desktop (`found_picture`).
+            let key = format!("cv-console:{}", image.thumb_url);
+            let src = self.images.update(cx, |im, _| im.get_whole(&key, chain, f32::from(u(w)), f32::from(u(h))));
+            whole_picture(src).w(u(w)).h(u(h)).rounded(u(8.))
         };
         let name = source_name(&self.service, source);
         let place = if region.is_empty() { name.clone() } else { heronite_i18n::tr(&region).to_owned() };

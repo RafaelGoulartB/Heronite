@@ -24,8 +24,12 @@ use heronite_i18n::{tr, trn};
 const STARTUP_SCAN_DELAY: Duration = Duration::from_secs(4);
 
 /// Brings `is_installed` of the local games (Steam, executables, ROMs) in
-/// line with the disk. Blocking. Returns whether something changed.
-fn refresh_install_states(paths: &heronite_data::DataPaths) -> bool {
+/// line with the disk. Blocking. Returns whether something changed. One at a
+/// time (start, the refresh button, Steam's files changing, the window
+/// active again): two at once would both add a Steam game found installed.
+pub(super) fn refresh_install_states(paths: &heronite_data::DataPaths) -> bool {
+    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _running = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     match heronite_launch::install_state::refresh_local_install_states(paths, &heronite_launch::SystemProbe) {
         Ok(report) => report.changed(),
         Err(e) => {
@@ -285,12 +289,13 @@ impl CollectionView {
     /// from Steam while the app was closed), the ROM auto-scan and the
     /// scheduled config backup 90 s after start (the idle jobs), plus a ROM
     /// scan a few seconds after the Collection opens so new games show up
-    /// without pressing refresh.
-    /// `HERONITE_DISABLE_IDLE_JOBS=1` turns both off (tests against real data).
-    pub(super) fn start_idle_jobs(&self, cx: &mut Context<Self>) {
+    /// without pressing refresh, and the watch on Steam's libraries.
+    /// `HERONITE_DISABLE_IDLE_JOBS=1` turns them all off (tests against real data).
+    pub(super) fn start_idle_jobs(&mut self, cx: &mut Context<Self>) {
         if crate::env::flag("HERONITE_DISABLE_IDLE_JOBS") {
             return;
         }
+        self.watch_steam_installs(cx);
         let steam = crate::services::steam_library(cx);
         cx.subscribe(&steam, |this, _, ev: &SteamLibraryEvent, cx| {
             let SteamLibraryEvent::Imported(report) = ev else { return };

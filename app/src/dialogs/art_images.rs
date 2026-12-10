@@ -64,6 +64,12 @@ impl DialogImages {
         self.request(id, chain, w, h, Variant::Fit { ink: None })
     }
 
+    /// Texture of `chain` whole inside `w`×`h` logical px, its shape kept
+    /// (draw it with [`whole_picture`]).
+    pub fn get_whole(&mut self, id: &str, chain: Vec<ImageRef>, w: f32, h: f32) -> Option<ImageSource> {
+        self.request(id, chain, w, h, Variant::Fit { ink: None })
+    }
+
     fn request(&mut self, id: &str, chain: Vec<ImageRef>, w: f32, h: f32, variant: Variant) -> Option<ImageSource> {
         let (pw, ph) = ((w * self.scale).round().max(1.) as u32, (h * self.scale).round().max(1.) as u32);
         let key: SharedString = format!("{id}:{pw}x{ph}").into();
@@ -95,9 +101,20 @@ pub fn chain_for_url(data_paths: &DataPaths, screenshots: Option<&std::path::Pat
 
 /// `<img>` filling its box with the texture (cover crop), or a placeholder.
 pub fn picture(src: Option<ImageSource>) -> Div {
+    framed(src, ObjectFit::Cover)
+}
+
+/// `<img>` whole inside its box (a texture of [`DialogImages::get_whole`]),
+/// on the placeholder where their shapes differ, or a placeholder: a picture
+/// found, whose sides are judged before it is picked.
+pub fn whole_picture(src: Option<ImageSource>) -> Div {
+    framed(src, ObjectFit::Contain)
+}
+
+fn framed(src: Option<ImageSource>, fit: ObjectFit) -> Div {
     let d = div().relative().overflow_hidden().bg(crate::theme::recess_a(0.28));
     match src {
-        Some(src) => d.child(img(src).absolute().inset_0().size_full().object_fit(ObjectFit::Cover)),
+        Some(src) => d.child(img(src).absolute().inset_0().size_full().object_fit(fit)),
         None => d,
     }
 }
