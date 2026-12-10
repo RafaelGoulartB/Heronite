@@ -4,6 +4,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use heronite_data::models::CollectionGameMetadata;
 use heronite_data::paths::DataPaths;
 use heronite_images::public;
 
@@ -61,6 +62,46 @@ fn write_atomic(dest: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let tmp = dest.with_extension(format!("{}.part", dest.extension().and_then(|e| e.to_str()).unwrap_or("img")));
     fs::write(&tmp, bytes)?;
     fs::rename(&tmp, dest)
+}
+
+fn gamedb_source_key(kind: ArtKind) -> Option<&'static str> {
+    match kind {
+        ArtKind::Cover => Some("gamedbCoverSource"),
+        ArtKind::Hero => Some("gamedbHeroSource"),
+        _ => None,
+    }
+}
+
+/// The actual CDN address of a GameDB picture. Localart URLs do not encode
+/// the CDN size; record it on successful downloads so a
+/// quality refresh can skip copies that are already upgraded (including
+/// source pictures whose original resolution was small).
+pub fn gamedb_art_source(md: &CollectionGameMetadata, kind: ArtKind) -> Option<&str> {
+    let key = gamedb_source_key(kind)?;
+    (md.field_sources.get(kind.as_str())?.as_str() == crate::gamedb::ID).then_some(())?;
+    let url = kind.of_record(md)?;
+    if url.starts_with("localart://metadata-art/") {
+        md.extra.get(key)?.as_str().filter(|u| crate::gamedb::image_id_from_url(u).is_some())
+    } else {
+        crate::gamedb::image_id_from_url(url).map(|_| url)
+    }
+}
+
+pub(crate) fn record_gamedb_art_source(md: &mut CollectionGameMetadata, kind: ArtKind, source: Option<&str>) {
+    let Some(key) = gamedb_source_key(kind) else { return };
+    let is_gamedb = md.field_sources.get(kind.as_str()).is_some_and(|s| s == crate::gamedb::ID);
+    if is_gamedb && kind.of_record(md).is_some_and(|u| u.starts_with("localart://metadata-art/")) {
+        if let Some(source) = source.filter(|u| crate::gamedb::image_id_from_url(u).is_some()) {
+            md.extra.insert(key.into(), serde_json::Value::String(source.into()));
+            return;
+        }
+        // An already-kept picture may pass through a metadata merge as its
+        // localart URL. Its source has not changed.
+        if source == kind.of_record(md) {
+            return;
+        }
+    }
+    md.extra.shift_remove(key);
 }
 
 /// `materializeMetadataImage`: turns a candidate image into what is stored in
@@ -139,6 +180,95 @@ pub fn materialize_metadata_image(
             log::warn!("Metadata image download skipped for {shown}: {e}");
             Some(source.to_owned())
         }
+    }
+}
+
+/// An original may be larger than a thumbnail, but neither the transfer
+/// nor decoded image dimensions are unbounded.
+const MAX_GAMEDB_ORIGINAL_BYTES: u64 = 8 * 1024 * 1024;
+
+fn fetch_gamedb_image(http: &Http, source: &str, limit: u64) -> Option<(Vec<u8>, &'static str, (u32, u32))> {
+    let (routed, _) = http.route(source);
+    let response = http.get(routed).timeout_secs(20).max_bytes(limit).send().ok()?;
+    if response.status != 200 {
+        return None;
+    }
+    let bytes = response.body;
+    let ext = sniff_image_ext(&bytes, true)?;
+    let size = crate::picture_size::picture_size(&bytes)?;
+    heronite_images::validate_image(&bytes).ok()?;
+    Some((bytes, ext, size))
+}
+
+fn save_gamedb_image(paths: &DataPaths, runner: &str, app_name: &str, kind: ArtKind, bytes: &[u8], ext: &str) -> Option<String> {
+    let dest = dest_file(paths, runner, app_name, kind, ext).ok()?;
+    write_atomic(&dest, bytes).ok()?;
+    Some(local_art_url("metadata-art", &[&folder_name(runner, app_name), &format!("{}.{ext}", kind.file_stem())]))
+}
+
+/// Download the true original, falling back to the old CDN variant when
+/// the original is absent, corrupt, or above the byte/decode bounds.
+/// Return the actual source for provenance, not the attempted original.
+pub(crate) fn materialize_gamedb_image(
+    paths: &DataPaths,
+    http: &Http,
+    runner: &str,
+    app_name: &str,
+    kind: ArtKind,
+    source: &str,
+    download: bool,
+) -> (String, String) {
+    if !download {
+        return (source.to_owned(), source.to_owned());
+    }
+    if let Some((bytes, ext, _)) = fetch_gamedb_image(http, source, MAX_GAMEDB_ORIGINAL_BYTES) {
+        if let Some(local) = save_gamedb_image(paths, runner, app_name, kind, &bytes, ext) {
+            return (local, source.to_owned());
+        }
+    }
+    let variant = if kind == ArtKind::Cover { "cover_big_2x" } else { "720p" };
+    let fallback = source.replace("/t_original/", &format!("/t_{variant}/"));
+    let local = fetch_gamedb_image(http, &fallback, MAX_IMAGE_BYTES)
+        .and_then(|(bytes, ext, _)| save_gamedb_image(paths, runner, app_name, kind, &bytes, ext));
+    (local.unwrap_or_else(|| fallback.clone()), fallback)
+}
+
+/// Existing remote variants fit inside a box; an offline copy has exact dimensions.
+pub(crate) enum PreviousResolution {
+    Local(u32, u32),
+    RemoteFit(u32, u32),
+}
+
+/// Upgrade only if the actual original can be decoded and is larger than
+/// the existing offline copy. Never use an upscaled CDN variant to fake an
+/// improvement, nor destroy an existing copy on download failure.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn refresh_metadata_image(
+    paths: &DataPaths,
+    http: &Http,
+    runner: &str,
+    app_name: &str,
+    kind: ArtKind,
+    source: &str,
+    download: bool,
+    previous: Option<PreviousResolution>,
+) -> anyhow::Result<Option<String>> {
+    let (bytes, ext, (w, h)) =
+        fetch_gamedb_image(http, source, MAX_GAMEDB_ORIGINAL_BYTES).ok_or_else(|| anyhow::anyhow!("GameDB original unavailable"))?;
+    let improved = match previous {
+        Some(PreviousResolution::Local(old_w, old_h)) => w >= old_w && h >= old_h && (w > old_w || h > old_h),
+        Some(PreviousResolution::RemoteFit(max_w, max_h)) => w > max_w || h > max_h,
+        None => true, // missing/unreadable old file
+    };
+    if !improved {
+        return Ok(None);
+    }
+    if download {
+        save_gamedb_image(paths, runner, app_name, kind, &bytes, ext)
+            .map(Some)
+            .ok_or_else(|| anyhow::anyhow!("Could not save GameDB original"))
+    } else {
+        Ok(Some(source.to_owned()))
     }
 }
 

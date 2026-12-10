@@ -10,6 +10,7 @@ use heronite_data::hltb::WikiCache;
 use heronite_data::{art, ArtContext, DataPaths, Library};
 use heronite_i18n::tr;
 use heronite_images::ImageRef;
+use heronite_metadata::{images::gamedb_art_source, ArtKind};
 
 use super::{stage, CollectionView};
 use crate::images::to_chain;
@@ -153,14 +154,37 @@ impl CollectionView {
         // Textures are keyed by game, not by image: a game whose art changed
         // (custom cover/background, metadata) must load it again.
         let mut stale: Vec<String> = Vec::new();
+        // A kept GameDB picture is atomically replaced under the same
+        // localart path. Its recorded CDN source changes when sharpened
+        // (and changes back on Undo), even when its image chain is equal.
+        let gamedb_changed = |key: &SharedString, kind| {
+            let before = self.lib.as_ref().and_then(|lib| lib.get(key.as_ref())).and_then(|g| g.metadata.as_deref());
+            let after = l.lib.get(key.as_ref()).and_then(|g| g.metadata.as_deref());
+            before.and_then(|md| gamedb_art_source(md, kind)) != after.and_then(|md| gamedb_art_source(md, kind))
+        };
         for (key, chain) in self.cover_chains.iter() {
             if l.covers.get(key) != Some(chain) {
                 stale.push(format!("c:{key}:"));
+            }
+            if gamedb_changed(key, ArtKind::Cover) {
+                stale.extend([format!("c:{key}:"), format!("cr:{key}:"), format!("s:{key}:cover:")]);
             }
         }
         for (key, chain) in &self.stage_chains {
             if l.stages.get(key) != Some(chain) {
                 stale.extend([format!("s:{key}:"), format!("g:{key}:"), format!("b:{key}:")]);
+            }
+            if gamedb_changed(key, ArtKind::Hero) {
+                stale.extend([
+                    format!("s:{key}:"),
+                    format!("g:{key}:"),
+                    format!("b:{key}:"),
+                    format!("cw:{key}:"),
+                    format!("cr:{key}:"),
+                    format!("d:{key}:"),
+                    format!("s:home:art:{key}:"),
+                    format!("g:home:art:{key}:"),
+                ]);
             }
         }
         stale.extend(self.family_chains.stale(&l.families));

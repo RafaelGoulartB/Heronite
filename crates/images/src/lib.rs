@@ -238,6 +238,13 @@ impl Opts {
     }
 }
 
+/// Checks that a downloaded still image can actually be decoded before
+/// replacing a known-good copy. A tiny JPEG target keeps its DCT decode
+/// inexpensive, while the same source-size limits as image loading apply.
+pub fn validate_image(bytes: &[u8]) -> Result<()> {
+    decode::decode(bytes, 1, 1, true).map(|_| ())
+}
+
 /// Resize `chain`'s first loadable image to exactly `target_w x target_h`
 /// physical pixels with CSS `object-fit: cover` (centered crop).
 pub fn load_cover(chain: &[ImageRef], target_w: u32, target_h: u32, opts: &Opts) -> Result<Decoded> {

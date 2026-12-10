@@ -26,6 +26,7 @@ use crate::sources::{MetadataSource, SourceContext, SourceDescriptor, SourceGame
 use crate::store_media::StoreMedia;
 use crate::types::{Lookup, MatchedBy, MetadataApplyArgs, MetadataCandidate, SourceHit};
 use crate::util::{normalize_title, score_title, MIN_MATCH_SCORE};
+pub(crate) use model::image_id_from_url;
 use model::{Game, OwnId, Platforms};
 use store_index::Indexed;
 
@@ -830,6 +831,21 @@ pub(crate) struct GameDbState {
 }
 
 impl GameDbState {
+    /// Artwork for an existing GameDB match: reuse the same detail cache as
+    /// metadata and media, without searching titles or loading platforms.
+    pub(crate) fn artwork(&self, ctx: &SourceContext<'_>, id: u64) -> Lookup<(Option<String>, Option<String>)> {
+        if id == 0 {
+            return Lookup::Skipped;
+        }
+        as_lookup(self.gate.lock().detail(ctx, id)).map(|game| {
+            if !ctx.settings().allow_adult_covers && game.adult() {
+                (None, None)
+            } else {
+                game.artwork_urls()
+            }
+        })
+    }
+
     pub(crate) fn media(&self, ctx: &SourceContext<'_>, id: u64) -> Lookup<StoreMedia> {
         if id == 0 {
             return Lookup::Skipped;

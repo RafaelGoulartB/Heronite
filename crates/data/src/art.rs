@@ -130,6 +130,22 @@ fn format_remote(value: &str, runner: &str) -> ImageRef {
     }
 }
 
+/// Remote-only GameDB art can still load its previous CDN size if the
+/// original is absent or too large. Do not add candidates for manual or
+/// other providers' URLs, or reorder their existing fallbacks.
+fn gamedb_original_fallback(game: &CollectionGame, field: &str, url: Option<&str>, variant: &str) -> Option<String> {
+    const CDN: &str = "https://images.igdb.com/igdb/image/upload/";
+    let md = game.metadata.as_deref()?;
+    if md.field_sources.get(field)?.as_str() != "gamedb" {
+        return None;
+    }
+    let id = url?.strip_prefix(CDN)?.strip_prefix("t_original/")?.strip_suffix(".jpg")?;
+    if id.is_empty() || id.len() > 128 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')) {
+        return None;
+    }
+    Some(format!("{CDN}t_{variant}/{id}.jpg"))
+}
+
 /// Card / Focus cover chain (`collectionCoverSources`), in order:
 ///
 /// - custom cover (`art.json`)
@@ -156,11 +172,12 @@ pub fn card_cover(ctx: &ArtContext<'_>, game: &CollectionGame) -> Vec<ImageRef> 
     // The Steam store header (a hashed URL from the store's API) when the
     // CDN has no art for newer apps.
     let store_header = game.metadata.as_deref().and_then(|m| m.extra.get("headerUrl")).and_then(|v| v.as_str());
-    let candidates =
-        [game.art.as_deref().and_then(|a| a.cover_url.as_deref()), game.metadata.as_deref().and_then(|m| m.cover_url.as_deref())]
-            .into_iter()
-            .chain(defaults.into_iter().filter(|v| v.is_some_and(|v| !v.is_empty() && !is_managed_art(v))))
-            .chain([store_header]);
+    let cover = game.metadata.as_deref().and_then(|m| m.cover_url.as_deref());
+    let fallback = gamedb_original_fallback(game, "cover", cover, "cover_big_2x");
+    let candidates = [game.art.as_deref().and_then(|a| a.cover_url.as_deref()), cover, fallback.as_deref()]
+        .into_iter()
+        .chain(defaults.into_iter().filter(|v| v.is_some_and(|v| !v.is_empty() && !is_managed_art(v))))
+        .chain([store_header]);
 
     let mut chain = Vec::new();
     for value in candidates.flatten().filter(|v| !v.is_empty()) {
@@ -203,7 +220,9 @@ pub fn stage_art(ctx: &ArtContext<'_>, game: &CollectionGame) -> Vec<ImageRef> {
     let info = &game.game;
     let mut chain = Vec::new();
 
-    let managed = [game.art.as_deref().and_then(|a| a.hero_url.as_deref()), game.metadata.as_deref().and_then(|m| m.hero_url.as_deref())];
+    let hero = game.metadata.as_deref().and_then(|m| m.hero_url.as_deref());
+    let fallback = gamedb_original_fallback(game, "hero", hero, "720p");
+    let managed = [game.art.as_deref().and_then(|a| a.hero_url.as_deref()), hero, fallback.as_deref()];
     for value in managed.into_iter().flatten().filter(|v| !v.is_empty()) {
         if let Some(item) = ctx.resolve(value) {
             push_unique(&mut chain, item);
@@ -372,6 +391,47 @@ mod tests {
                 ImageRef::Fallback,
             ]
         );
+    }
+
+    #[test]
+    fn gamedb_remote_originals_keep_the_legacy_cdn_fallback_after_the_same_picture() {
+        let (_d, paths) = setup();
+        let ctx = ArtContext::new(&paths, None);
+        let cdn = "https://images.igdb.com/igdb/image/upload/";
+        let g = game_with("x", "sideload", |info, art, metadata, _, _| {
+            info.art_cover = Some("https://cdn/store".into());
+            art.cover_url = Some("https://cdn/manual".into());
+            metadata.cover_url = Some(format!("{cdn}t_original/co1.jpg"));
+            metadata.hero_url = Some(format!("{cdn}t_original/ar1.jpg"));
+            metadata.field_sources.insert("cover".into(), "gamedb".into());
+            metadata.field_sources.insert("hero".into(), "gamedb".into());
+        });
+        assert_eq!(
+            card_cover(&ctx, &g),
+            vec![
+                ImageRef::Url("https://cdn/manual".into()),
+                ImageRef::Url(format!("{cdn}t_original/co1.jpg")),
+                ImageRef::Url(format!("{cdn}t_cover_big_2x/co1.jpg")),
+                ImageRef::Url("https://cdn/store".into()),
+                ImageRef::Fallback,
+            ]
+        );
+        assert_eq!(
+            stage_art(&ctx, &g),
+            vec![
+                ImageRef::Url(format!("{cdn}t_original/ar1.jpg")),
+                ImageRef::Url(format!("{cdn}t_720p/ar1.jpg")),
+                ImageRef::Url("https://cdn/store".into()),
+            ]
+        );
+        let manual = game_with("y", "sideload", |_, _, md, _, _| {
+            md.cover_url = Some(format!("{cdn}t_original/co1.jpg"));
+            md.hero_url = Some(format!("{cdn}t_original/ar1.jpg"));
+            md.field_sources.insert("cover".into(), "manual".into());
+            md.field_sources.insert("hero".into(), "igdb".into());
+        });
+        assert_eq!(card_cover(&ctx, &manual), vec![ImageRef::Url(format!("{cdn}t_original/co1.jpg")), ImageRef::Fallback]);
+        assert_eq!(stage_art(&ctx, &manual), vec![ImageRef::Url(format!("{cdn}t_original/ar1.jpg"))]);
     }
 
     #[test]

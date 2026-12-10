@@ -174,13 +174,20 @@ impl MetadataCandidate {
     pub fn hit(&self) -> SourceHit {
         let md = &self.metadata;
         let platform = (!md.platforms.is_empty()).then(|| md.platforms.iter().take(3).cloned().collect::<Vec<_>>().join(", "));
+        // GameDB's saved cover is for display at full size; a match list
+        // needs only the small cover, constructed from the validated ID.
+        let thumb_url = if self.source == crate::gamedb::ID {
+            crate::igdb::igdb_image_url(md.cover_url.as_deref().and_then(crate::gamedb::image_id_from_url), "cover_small")
+        } else {
+            md.cover_url.clone().filter(|u| u.starts_with("http"))
+        };
         SourceHit {
             source: self.source.clone(),
             id: self.match_id.clone(),
             title: self.match_name.clone(),
             year: self.match_year,
             platform,
-            thumb_url: md.cover_url.clone().filter(|u| u.starts_with("http")),
+            thumb_url,
             matched_by: self.matched_by,
             alt_title: None,
             thumb_adult: self.adult_pictures.iter().any(|f| f == "cover"),
@@ -426,6 +433,13 @@ pub struct BulkArgs {
     /// source"). `None`: every source that is on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sources: Option<Vec<String>>,
+    /// Upgrade the quality of artwork already supplied by GameDB, without
+    /// merging other metadata or changing provider choices. Requires
+    /// Refresh with GameDB as the only source and only cover/hero fields.
+    /// An offline copy from older versions may not identify the original
+    /// image; then the saved GameDB match supplies its current artwork.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub gamedb_artwork_upgrade: bool,
     #[serde(default)]
     pub kind: crate::job::JobKind,
 }
@@ -714,6 +728,22 @@ mod tests {
         assert_eq!(MatchedBy::by_title("Portal 2", Some("Portal 2: Complete")), MatchedBy::FuzzyTitle);
         assert_eq!(MatchedBy::by_title("Portal 2", None), MatchedBy::FuzzyTitle);
         assert!(MatchedBy::ExactTitle.is_sure() && MatchedBy::Game.is_sure() && !MatchedBy::FuzzyTitle.is_sure());
+    }
+
+    #[test]
+    fn gamedb_artwork_upgrade_is_an_explicit_additive_bulk_option() {
+        // Existing saved/serialized requests for a selected source keep
+        // their ordinary merge semantics, even if they only name pictures.
+        let old: BulkArgs =
+            serde_json::from_str(r#"{"games":[],"mode":"refresh","fields":["cover","hero"],"sources":["gamedb"]}"#).unwrap();
+        assert!(!old.gamedb_artwork_upgrade);
+        assert!(serde_json::to_value(&old).unwrap().get("gamedbArtworkUpgrade").is_none());
+        assert!(!BulkArgs::update(Vec::new(), crate::job::UpdateMode::Refresh, old.fields, old.sources).gamedb_artwork_upgrade);
+        let upgrade = BulkArgs::gamedb_artwork_upgrade(Vec::new(), vec!["cover".into()]);
+        let encoded = serde_json::to_value(&upgrade).unwrap();
+        assert_eq!(encoded["gamedbArtworkUpgrade"], true);
+        let decoded: BulkArgs = serde_json::from_value(encoded).unwrap();
+        assert!(decoded.valid_gamedb_artwork_upgrade());
     }
 
     #[test]

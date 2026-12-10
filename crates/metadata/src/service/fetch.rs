@@ -40,7 +40,7 @@ use indexmap::IndexMap;
 use super::gather::{Asked, Gathered};
 use super::{MetadataService, Offline, NO_DATA};
 use crate::confidence::{judge, same_game, Guess, Verdict};
-use crate::images::materialize_metadata_image;
+use crate::images::{materialize_gamedb_image, materialize_metadata_image, record_gamedb_art_source};
 use crate::merge::{clear_field, copy_field, merge_metadata, with_preferred_source, MergeArgs, MergeCandidate, CLEAR};
 use crate::record::{self, SourceMatch};
 use crate::review::{ReviewEntry, ReviewReason};
@@ -448,8 +448,19 @@ impl MetadataService {
     ) -> CollectionGameMetadata {
         for kind in kinds {
             let url = kind.of_record(&md).map(str::to_owned);
-            *kind.of_record_mut(&mut md) =
-                materialize_metadata_image(&self.paths, &self.http, &md.runner, &md.app_name, *kind, url.as_deref(), download);
+            if let Some(url) = url.as_deref().filter(|u| {
+                md.field_sources.get(kind.as_str()).is_some_and(|s| s == crate::gamedb::ID)
+                    && crate::gamedb::image_id_from_url(u).is_some()
+                    && u.contains("/t_original/")
+            }) {
+                let (local, source) = materialize_gamedb_image(&self.paths, &self.http, &md.runner, &md.app_name, *kind, url, download);
+                *kind.of_record_mut(&mut md) = Some(local);
+                record_gamedb_art_source(&mut md, *kind, Some(&source));
+            } else {
+                *kind.of_record_mut(&mut md) =
+                    materialize_metadata_image(&self.paths, &self.http, &md.runner, &md.app_name, *kind, url.as_deref(), download);
+                record_gamedb_art_source(&mut md, *kind, url.as_deref());
+            }
         }
         md
     }

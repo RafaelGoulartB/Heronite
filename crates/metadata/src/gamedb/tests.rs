@@ -387,17 +387,39 @@ fn live_shape_maps_available_fields_without_invented_roles_or_ids() {
     assert_eq!(c.metadata.series.as_deref(), Some("Deus Ex"));
     assert_eq!(c.metadata.critic_score.unwrap().get(), 91.0);
     assert_eq!(c.metadata.age_ratings.len(), 1);
-    assert_eq!(c.metadata.cover_url.as_deref(), Some("https://images.igdb.com/igdb/image/upload/t_cover_big_2x/co123.jpg"));
-    assert_eq!(c.metadata.hero_url.as_deref(), Some("https://images.igdb.com/igdb/image/upload/t_720p/ar123.jpg"));
+    assert_eq!(c.metadata.cover_url.as_deref(), Some("https://images.igdb.com/igdb/image/upload/t_original/co123.jpg"));
+    assert_eq!(c.metadata.hero_url.as_deref(), Some("https://images.igdb.com/igdb/image/upload/t_original/ar123.jpg"));
+    assert_eq!(c.hit().thumb_url.as_deref(), Some("https://images.igdb.com/igdb/image/upload/t_cover_small/co123.jpg"));
     assert_eq!(c.metadata.websites, ["https://www.igdb.com/games/deus-ex"]);
     assert!(c.metadata.steam_app_id.is_none() && c.metadata.igdb_id.is_none() && c.metadata.igdb_slug.is_none());
     let media = row.media(false);
     assert_eq!(media.screenshots.len(), 1);
+    assert_eq!(media.screenshots[0].thumb, "https://images.igdb.com/igdb/image/upload/t_screenshot_med/sc123.jpg");
+    assert_eq!(media.screenshots[0].full, "https://images.igdb.com/igdb/image/upload/t_1080p/sc123.jpg");
     assert!(media.videos.is_empty());
     value["themes"] = json!([{"id":42,"name":"Erotic"}]);
     let adult = parse(value);
     let candidate = adult.candidate("owned", "steam", MatchedBy::SteamId, &platforms);
     assert_eq!(candidate.adult_pictures, ["cover", "hero"]);
+    let mut hit = candidate.hit();
+    assert!(hit.thumb_adult);
+    hit.drop_adult();
+    assert!(hit.thumb_url.is_none());
     assert!(adult.media(false).screenshots.is_empty());
     assert_eq!(adult.media(true).screenshots.len(), 1);
+}
+
+#[test]
+fn artwork_uses_validated_ids_and_full_screenshot_as_hero_fallback() {
+    let mut value = row(41, "Deus Ex", 1, "6910");
+    value["cover"] = json!({"image_id":"../invalid","url":"https://untrusted.example/cover.jpg"});
+    value["artworks"] = json!([{"image_id":"bad/id"},{"url":"https://images.igdb.com/igdb/image/upload/t_thumb/bad.jpg?x=1"}]);
+    value["screenshots"] = json!([{"url":"https://images.igdb.com/igdb/image/upload/t_thumb/../bad.jpg"},{"image_id":"sc_1-2"}]);
+    let candidate = parse(value.clone()).candidate("owned", "steam", MatchedBy::SteamId, &Platforms::new());
+    assert!(candidate.metadata.cover_url.is_none());
+    assert!(candidate.hit().thumb_url.is_none());
+    assert_eq!(candidate.metadata.hero_url.as_deref(), Some("https://images.igdb.com/igdb/image/upload/t_original/sc_1-2.jpg"));
+    value["screenshots"] = json!([]);
+    let candidate = parse(value).candidate("owned", "steam", MatchedBy::SteamId, &Platforms::new());
+    assert!(candidate.metadata.hero_url.is_none());
 }
