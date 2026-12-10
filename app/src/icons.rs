@@ -164,6 +164,8 @@ pub enum Icon {
     BrandMetacritic,
     BrandWikipedia,
     BrandFandom,
+    /// From the Nexus Mods app (GPL-3.0), not Simple Icons.
+    BrandNexusMods,
     BrandCurseForge,
     BrandGameBanana,
     BrandThunderstore,
@@ -354,6 +356,7 @@ impl Icon {
             BrandMetacritic => "icons/brand-metacritic.svg",
             BrandWikipedia => "icons/brand-wikipedia.svg",
             BrandFandom => "icons/brand-fandom.svg",
+            BrandNexusMods => "icons/brand-nexusmods.svg",
             BrandCurseForge => "icons/brand-curseforge.svg",
             BrandGameBanana => "icons/brand-gamebanana.svg",
             BrandThunderstore => "icons/brand-thunderstore.svg",

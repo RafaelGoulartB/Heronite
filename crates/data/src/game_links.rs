@@ -35,6 +35,7 @@ pub enum LinkKind {
     Wikipedia,
     Fandom,
     // Its mods.
+    NexusMods,
     CurseForge,
     GameBanana,
     Thunderstore,
@@ -74,6 +75,7 @@ impl LinkKind {
             _ if is("metacritic.com") => LinkKind::Metacritic,
             _ if is("wikipedia.org") => LinkKind::Wikipedia,
             _ if is("fandom.com") || is("wikia.com") => LinkKind::Fandom,
+            _ if is("nexusmods.com") => LinkKind::NexusMods,
             _ if is("curseforge.com") => LinkKind::CurseForge,
             _ if is("gamebanana.com") => LinkKind::GameBanana,
             _ if is("thunderstore.io") => LinkKind::Thunderstore,
@@ -235,6 +237,8 @@ mod tests {
 
     #[test]
     fn mod_sites_and_creator_pages_get_their_kind() {
+        assert_eq!(LinkKind::of_host("www.nexusmods.com"), Some(LinkKind::NexusMods));
+        assert_eq!(LinkKind::of_host("next.nexusmods.com"), Some(LinkKind::NexusMods));
         assert_eq!(LinkKind::of_host("legacy.curseforge.com"), Some(LinkKind::CurseForge));
         assert_eq!(LinkKind::of_host("gamebanana.com"), Some(LinkKind::GameBanana));
         assert_eq!(LinkKind::of_host("valheim.thunderstore.io"), Some(LinkKind::Thunderstore));
