@@ -407,6 +407,12 @@ impl CollectionView {
             // extensions | extensions-browse: the Extensions dialog on that tab.
             "extensions" => self.open_extensions_manager(crate::dialogs::extensions_manager::ExtensionsModalTab::Installed, window, cx),
             "extensions-browse" => self.open_extensions_manager(crate::dialogs::extensions_manager::ExtensionsModalTab::Browse, window, cx),
+            // The installer of an extension's package or folder (`extension-package:<path>`).
+            w if w.starts_with("extension-package:") => {
+                let path = std::path::PathBuf::from(&w["extension-package:".len()..]);
+                let view = cx.new(|cx| crate::dialogs::extensions_manager::ExtensionsManagerDialog::open_package(path, window, cx));
+                self.open_dialog(view, cx);
+            }
             w if w == "themes" || w.starts_with("themes:") => {
                 let pick = w.strip_prefix("themes:").map(str::to_owned);
                 self.open_themes(crate::services::themes::ThemesRequest::Gallery { pick }, window, cx);

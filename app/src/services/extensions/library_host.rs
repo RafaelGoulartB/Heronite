@@ -10,7 +10,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
 use futures::channel::mpsc::UnboundedSender;
@@ -22,8 +22,8 @@ use heronite_data::smart_groups::{Facts, SmartGroups};
 use heronite_data::DataPaths;
 use heronite_ext::hui::Tone;
 use heronite_ext::library_host::{
-    AchievementRecord, GameQuery, GameRecord, GridPolicyPatch, LibraryChange, LibraryHost, NamedItem, NotificationRequest, PeriodStats,
-    PermissionRequest, PickRequest, SaveAsRequest, SessionRecord, SideloadSpec, WebLoginRequest,
+    AchievementRecord, GameQuery, GameRecord, GridPolicyPatch, HardwareInfo, LibraryChange, LibraryHost, NamedItem, NotificationRequest,
+    PeriodStats, PermissionRequest, PickRequest, SaveAsRequest, SessionRecord, SideloadSpec, WebLoginRequest,
 };
 use heronite_ext::store_sync::{StoreGameEntry, StoreSyncReport};
 use heronite_ext::{EventCause, UndoEntry};
@@ -424,6 +424,13 @@ impl LibraryHost for AppLibraryHost {
     fn stop_command(&self, key: &str) -> Result<(), String> {
         self.game(key)?;
         self.send(ExtAppAction::Stop(key.to_owned()))
+    }
+
+    fn hardware(&self) -> Result<Option<HardwareInfo>, String> {
+        // Read once: the computer does not change while Heronite runs.
+        static HARDWARE: OnceLock<HardwareInfo> = OnceLock::new();
+        let info = HARDWARE.get_or_init(|| crate::pages::settings::sysinfo::hardware_info(&crate::pages::settings::sysinfo::gather()));
+        Ok(Some(info.clone()))
     }
 
     fn apply_batch(&self, ext_id: &str, label: &str, changes: Vec<LibraryChange>) -> Result<UndoEntry, String> {

@@ -85,6 +85,7 @@ with the internet) get a "Sensitive access" badge. Ask only for what you use.
 | `[permissions.images]` | `render`, `palette` |
 | `[permissions.background]` | `every = "1h"` (at least 15 minutes), `while_playing` |
 | `[permissions.ui]` | `layout` |
+| `[permissions.system]` | `hardware`: what the computer is (`system.hardware`) |
 | `[permissions.optional]` | `list = ["network.hosts", "files.pick.source"]`: asked when first used, not at install |
 
 A `file` pick with `grant = "parent"` grants the **folder the chosen file is
@@ -195,7 +196,7 @@ Host calls (the permission each needs is in the table above):
 `stats.period`, `http.get/post/request/local`, `files.pick/saveAs/list/stat/readText/readJson/writeText/mkdir/findPrograms/space/moveDir/trash`,
 `storage.get/set/delete/list` and `storage.game.*`, `settings.get/all/getSecret`,
 `secrets.get/set/delete/has`, `data.set/setGame/publishList`, `store.sync/removeOwned`,
-`launch.start/stop`, `images.palette/render`, `assets.list/readText/readBytes`,
+`launch.start/stop`, `images.palette/render`, `system.hardware`, `assets.list/readText/readBytes`,
 `ui.notify`, `ui.openSurface`, `auth.webLogin`, `auth.openBrowser`,
 `app.navigate/openMetadataEditor/openCovers/openGameSettings`, `log.info/warn/error/debug`.
 A few of them in more detail:
@@ -206,6 +207,14 @@ A few of them in more detail:
 | `files.space` | `{ handle }` | `{ free, total }`: bytes of the disk the picked folder or file is on (`free`: what the user may still write) |
 | `games.addLocal` | `{ title, exePath, workDir?, args?, platform?, coverPath?, handleId }` | `{ key }`. `exePath` and `workDir` are relative to the handle and must exist inside it; `workDir` must be a folder |
 | `games.findByPath` | `{ handle, rel? }` (needs `read = ["games"]`) | the keys of the games whose executable or install folder is that path or inside it; hidden games only with `read = ["hidden"]` |
+| `system.hardware` | none (needs `[permissions.system] hardware = true`) | `{ os: { family, name, version }, cpu: { name, threads }, memoryBytes, gpus: [{ vendor, name, vramBytes }] }`, what Settings → About shows, or `null` when Heronite cannot tell. `family` is `linux` or `windows`; `memoryBytes` is what the system can use (a little less than what is installed); a card's `vramBytes` is `null` unless its driver tells it, and an integrated card's is only what the firmware set aside. On Linux a card's `name` is its chip's in the PCI database, which may list every card made of it (`Radeon RX 470/480/570/570X/580/580X/590`; the chip's codename before it is left out). Nothing in it names the user or the computer |
+
+`[permissions.system] hardware` is new in the Heronite release after 2.1;
+older ones refuse the key, as they refuse any key they do not know. An
+extension that should also run there ships without it, calls
+`system.hardware` in a `try` (refused there, the call throws) and does
+without the answer; a later version adds the permission once that release
+is out.
 
 Calls that open something or act for the user (`ui.openSurface`, `files.pick`,
 `files.saveAs`, `launch.start`, `app.*`, `auth.*`) only work while answering

@@ -146,6 +146,7 @@ pub(crate) fn area_icon(area: Area) -> Icon {
         Area::Accounts => Icon::AccountCircle,
         Area::Background => Icon::AccessTime,
         Area::Interface => Icon::Extension,
+        Area::Computer => Icon::Computer,
     }
 }
 

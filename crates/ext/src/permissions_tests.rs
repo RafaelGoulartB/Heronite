@@ -146,9 +146,40 @@ fn modules_follow_the_permissions() {
 }
 
 #[test]
+fn reading_the_computer_is_said_at_install_and_opens_only_its_module() {
+    let base = "api = 1\nid = \"pc\"\nname = \"PC\"\nversion = \"1.0.0\"\nauthor = \"Tests\"\nmain = \"main.js\"\n";
+    let m = parse(&format!("{base}[permissions.system]\nhardware = true\n")).unwrap();
+    let items = summary(&m);
+    let item = items.iter().find(|i| i.key == "system.hardware").expect("the installer lists it");
+    assert_eq!((item.kind, item.level, item.optional), (ItemKind::Permission, RiskLevel::Medium, false));
+    assert_eq!(item.title, "Reads what this computer is");
+    assert!(item.detail.contains("processor, memory, graphics cards and operating system"), "{}", item.detail);
+    assert_eq!(Area::of(&item.key), Area::Computer);
+    assert!(granted_modules(&m).contains(&"system".to_owned()));
+    assert!(crate::ops::allowed(&granted_modules(&m), "system.hardware"));
+    // With the internet it stays worth knowing, not sensitive: it says nothing about the user.
+    let online =
+        parse(&format!("{base}[permissions.system]\nhardware = true\n[permissions.network]\nhosts = [\"store.steampowered.com\"]\n"))
+            .unwrap();
+    assert_eq!(risk_level(&online), RiskLevel::Medium);
+    // Without it, the module stays closed.
+    let none = parse(base).unwrap();
+    assert!(!keys(&summary(&none)).contains(&"system.hardware"));
+    assert!(!crate::ops::allowed(&granted_modules(&none), "system.hardware"));
+    // A version that starts asking for it is held for the user's approval.
+    let diff = PermissionDiff::between(&none, &m);
+    assert_eq!(keys(&diff.added), ["system.hardware"]);
+    assert!(diff.needs_approval());
+    // It may be asked only when first used.
+    let later =
+        parse(&format!("{base}[permissions.system]\nhardware = true\n[permissions.optional]\nlist = [\"system.hardware\"]\n")).unwrap();
+    assert!(summary(&later).iter().any(|i| i.key == "system.hardware" && i.optional));
+}
+
+#[test]
 fn every_operation_the_broker_answers_is_importable_with_the_right_permissions() {
     // A manifest that asks for everything opens every module of the table.
-    let all = ["library", "http", "files", "store", "launch", "auth", "secrets", "images", "layout"];
+    let all = ["library", "http", "files", "store", "launch", "auth", "secrets", "images", "layout", "system"];
     let mut granted: Vec<String> =
         ["settings", "storage", "data", "ui", "log", "ids", "text", "app", "notify", "assets"].iter().map(|m| (*m).to_owned()).collect();
     granted.extend(all.iter().map(|m| (*m).to_owned()));

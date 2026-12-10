@@ -788,6 +788,16 @@ impl RuntimeBroker {
             }
 
             // ---------------------------------------------------------------
+            // The computer (`system.hardware`): null when the host cannot tell.
+            "system.hardware" => {
+                self.need(ctx, call, ctx.manifest.permissions.system.hardware, "system.hardware")?;
+                match self.library.hardware()? {
+                    Some(info) => serde_json::to_value(info).map_err(|e| e.to_string()),
+                    None => Ok(Value::Null),
+                }
+            }
+
+            // ---------------------------------------------------------------
             // Images (`images.palette`, `images.render`).
             "images.palette" => {
                 self.need(ctx, call, ctx.manifest.permissions.images.palette, "images.palette")?;

@@ -1747,7 +1747,9 @@ Replay controls, live Linux FPS controls and Bluetooth disconnect are hidden.
   `HERONITE_DEBUG_METADATA_OPEN` also takes an extension's id (its row opens once the extensions are loaded).
   Extensions (`dialogs/extensions/`): `HERONITE_DEBUG_DIALOG=sources[:<id>]` opens "Get more sources" (that entry
   picked) and `HERONITE_DEBUG_DIALOG=extension-file:<path>` the installer of a package (a zip, a folder, or a file in
-  it; nothing is installed until Install is pressed: use a data copy). `HERONITE_DEBUG_EXTENSIONS=<state>[+<state>…]`
+  it; nothing is installed until Install is pressed: use a data copy), and `extension-package:<path>` the installer
+  of a general extension's package or folder (☰ → Add-ons → Extensions, as "Install from file…" opens it).
+  `HERONITE_DEBUG_EXTENSIONS=<state>[+<state>…]`
   makes the lists up, without the network: `list` (the two examples and made-up sources, one adult, one for a newer
   Heronite), `update` (the installed extensions count as from the app's list, which offers Wikipedia 1.1.0), `old`
   (a copy 3 days old, not readable now), `offline`, `404`, `invalid`, `empty`, `other` (a list the user added), `lists`
