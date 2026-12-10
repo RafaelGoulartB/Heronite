@@ -46,7 +46,7 @@ fn real_library_labels_recover_renamed_products_with_native_proof() {
         save(&paths.steam_details(&native.to_string(), "english"), &json!({"steamAppId":native.to_string(),"name":primary}));
         let (row, how) = offline_gate().lookup(&ctx, &game, own).unwrap().unwrap();
         assert_eq!((row.id, how), (id, MatchedBy::SteamId));
-        let path = root(&ctx).join("matches-v1").join(format!("steam-{native}.json"));
+        let path = root(&ctx).join("matches-v2").join(format!("steam-{native}.json"));
         let cache = fresh::<MatchCache>(&path, FRESH).unwrap();
         assert_eq!(cache.key.overlay_title.as_deref(), Some(overlay));
         assert_eq!(cache.key.steam_title.as_deref(), Some(primary));
@@ -182,7 +182,7 @@ fn supplementary_outage_is_not_a_negative_or_title_only_decision() {
     // Earlier tiers complete, but uncached @ would be unavailable on
     // cooldown. Don't cache a fuzzy title or a negative decision.
     assert!(offline_gate().lookup(&ctx, &game, own).is_err());
-    let path = root(&ctx).join("matches-v1/steam-123.json");
+    let path = root(&ctx).join("matches-v2/steam-123.json");
     assert!(!path.exists());
     // A previously matched authoritative ID still works; a fuzzy title
     // is not independently authoritative.

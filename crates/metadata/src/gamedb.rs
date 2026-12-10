@@ -304,7 +304,10 @@ fn match_path(ctx: &SourceContext<'_>, key: &MatchKey, own: Option<OwnId>) -> Pa
         let hash = key.identity.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100000001b3));
         format!("pc-{hash:016x}")
     });
-    root(ctx).join("matches-v1").join(format!("{name}.json"))
+    // Native decisions can depend on index completeness. Revalidate them
+    // without discarding non-native matches or shared title/detail caches.
+    let dir = if own.is_some() { "matches-v2" } else { "matches-v1" };
+    root(ctx).join(dir).join(format!("{name}.json"))
 }
 
 fn detail_path(ctx: &SourceContext<'_>, id: u64) -> PathBuf {
@@ -692,10 +695,16 @@ impl Gate {
         let mut unindexed = false;
         if let Some(own) = own {
             match self.indexed(ctx, own) {
-                Indexed::Ids(ids) if ids.len() <= MAX_CANDIDATES => {
+                Indexed::Ids(ids) => {
+                    let singleton = ids.len() == 1;
                     let mut found = None;
                     for id in ids {
-                        let Some(row) = self.detail(ctx, id)? else { continue };
+                        let Some(row) = self.detail(ctx, id)? else {
+                            if singleton {
+                                continue; // a stale singleton still permits title recovery
+                            }
+                            bail!("GameDB store index lists missing sibling {id}");
+                        };
                         if own.matches(&row) {
                             if found.is_some() {
                                 return Ok(None); // several records claim this store ID
@@ -709,7 +718,8 @@ impl Gate {
                     // An index older than its records: search as without one.
                 }
                 Indexed::Absent => unindexed = true,
-                Indexed::Ids(_) | Indexed::Unknown => {}
+                Indexed::Unknown => {}
+                Indexed::Invalid => bail!("GameDB store index has an incomplete candidate set"),
             }
         }
         let own_recovery = own.filter(|_| !unindexed);
