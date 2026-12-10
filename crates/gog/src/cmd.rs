@@ -182,6 +182,15 @@ pub(crate) mod testing {
         let paths = DataPaths::at(dir.path().join("data"));
         (dir, paths)
     }
+
+    /// Signs in without the network: gogdl's tokens and the config's flag.
+    pub fn sign_in(paths: &DataPaths) {
+        use heronite_data::json_store;
+        use serde_json::json;
+        json_store::write(&paths.gog_auth(), &json!({ crate::user::CLIENT_ID: {"access_token": "t"} })).unwrap();
+        json_store::write(&paths.gog_store("config"), &json!({"isLoggedIn": true})).unwrap();
+        assert!(crate::user::is_logged_in(paths));
+    }
 }
 
 #[cfg(test)]

@@ -68,7 +68,7 @@ pub fn what(launcher: Launcher, start_here: bool) -> &'static str {
             "Its games, with their covers and play time. They start here, without Faugus, in their prefix, with their Proton, arguments and environment variables."
         ),
         Launcher::Heroic => tr!(
-            "The games you added by hand there start here, with their settings. The Epic, GOG and Amazon games it installed show as installed once you log in to the store here."
+            "The games you added by hand there start here, with their settings. The Epic, GOG and Amazon games it installed show in your Collection right away; log in to a store here for the rest of its library, updates and cloud saves."
         ),
         Launcher::Lutris => tr!("Its installed games, with their covers and play time. Lutris keeps starting them, with the settings you gave them there."),
         Launcher::Bottles => tr!(
@@ -113,7 +113,8 @@ fn launcher_card(d: &SettingsPage, launcher: Launcher, cx: &mut Context<Settings
     let on = s.prefs.enabled.contains(&launcher);
     let busy = s.busy.contains(&launcher);
     let (found, here) = found_line(s, launcher);
-    let in_collection = s.in_collection.get(&launcher).copied().unwrap_or(0);
+    // Only the entries that came in can be taken out: never a store game.
+    let removable = s.removable.get(&launcher).copied().unwrap_or(0);
     let error = s.errors.get(&launcher).cloned();
     let id = launcher.id();
     let svc = d.launchers.svc.clone();
@@ -187,13 +188,13 @@ fn launcher_card(d: &SettingsPage, launcher: Launcher, cx: &mut Context<Settings
                     .when(!busy, |b| b.on_click(move |_, _, cx| svc.update(cx, |s, cx| s.import(launcher, cx)))),
                 ),
         );
-    } else if in_collection > 0 {
+    } else if removable > 0 {
         let asking = d.launchers.confirm == Some(launcher) && !busy;
         let mut line = div().mt(px(4.)).flex().items_center().gap(px(12.));
         if asking {
             line = line
                 .child(div().flex_1().text_size(px(12.5)).line_height(px(18.)).text_color(theme::text_muted()).child(trn!(
-                    in_collection,
+                    removable,
                     "{n} game from {launcher} leaves your Collection, with its status and notes. Its play time and journal come back if you bring it in again. Nothing changes in {launcher}.",
                     "{n} games from {launcher} leave your Collection, with their status and notes. Their play time and journal come back if you bring them in again. Nothing changes in {launcher}.",
                     launcher = launcher.name()
@@ -217,7 +218,7 @@ fn launcher_card(d: &SettingsPage, launcher: Launcher, cx: &mut Context<Settings
         } else {
             line = line
                 .child(div().flex_1().text_size(px(12.5)).text_color(theme::text_muted()).child(trn!(
-                    in_collection,
+                    removable,
                     "{n} game from {launcher} is still in your Collection, no longer kept in sync.",
                     "{n} games from {launcher} are still in your Collection, no longer kept in sync.",
                     launcher = launcher.name()

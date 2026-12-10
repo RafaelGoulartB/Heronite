@@ -130,9 +130,7 @@ impl LegendaryJob {
             Err(err) => JobResult::error(format!("{err:#}")),
             Ok(out) if out.aborted => JobResult::abort(),
             Ok(out) if out.success() => {
-                if let Err(err) = library::write_library(&self.data_paths) {
-                    log::warn!("rebuilding the library: {err:#}");
-                }
+                library::sync_logged(&self.data_paths);
                 JobResult::done()
             }
             Ok(out) => {
@@ -163,9 +161,7 @@ impl LegendaryJob {
         if let Err(err) = third_party::add_installed(&self.data_paths, &el.params.app_name, platform) {
             return JobResult::error(format!("{err:#}"));
         }
-        if let Err(err) = library::write_library(&self.data_paths) {
-            log::warn!("rebuilding the library: {err:#}");
-        }
+        library::sync_logged(&self.data_paths);
         JobResult::done()
     }
 
@@ -236,31 +232,22 @@ pub fn repair(
         Err(err) => OpResult::err(format!("{err:#}")),
         Ok(out) if out.aborted => OpResult { ok: false, aborted: true, warning: false, message: tr!("Cancelled").into() },
         Ok(out) if out.success() => {
-            let _ = library::write_library(data_paths);
+            library::sync_logged(data_paths);
             OpResult::ok(tr!("Finished repairing"))
         }
         Ok(out) => OpResult::err(out.error_lines()),
     }
 }
 
-/// `uninstall` (`legendary uninstall -y`) and rebuilds the library file. The
+/// `uninstall` (`legendary uninstall -y`) and updates the library file. The
 /// caller removes the prefix / settings afterwards if the user asked for it.
 /// An EA app / Ubisoft Connect game only leaves `third-party-installed.json`
 /// (the game itself lives inside the prefix, with its store app).
 pub fn uninstall(data_paths: &DataPaths, legendary: &Legendary, app_name: &str) -> OpResult {
-    let r = uninstall_game(data_paths, legendary, app_name);
-    if r.ok {
-        // Installed again, it runs its prerequisites again (Windows).
-        heronite_launch::native_setup::forget(data_paths, "legendary", app_name);
-    }
-    r
-}
-
-fn uninstall_game(data_paths: &DataPaths, legendary: &Legendary, app_name: &str) -> OpResult {
     if third_party::is_installed(data_paths, app_name) {
         return match third_party::remove_installed(data_paths, app_name) {
             Ok(_) => {
-                let _ = library::write_library(data_paths);
+                after_removal(data_paths, app_name);
                 OpResult::ok(tr!("Uninstalled"))
             }
             Err(err) => OpResult::err(format!("{err:#}")),
@@ -273,7 +260,7 @@ fn uninstall_game(data_paths: &DataPaths, legendary: &Legendary, app_name: &str)
     match legendary.run(&["uninstall", app_name, "-y"], &[]) {
         Err(err) => OpResult::err(format!("{err:#}")),
         Ok(out) if out.success() => {
-            let _ = library::write_library(data_paths);
+            after_removal(data_paths, app_name);
             OpResult::ok(tr!("Uninstalled"))
         }
         Ok(out) => OpResult::err(out.error_lines()),
@@ -289,7 +276,7 @@ fn install_folder_missing(data_paths: &DataPaths, app_name: &str) -> bool {
 
 /// Drops `app_name` directly from legendary's `installed.json` (and
 /// `third-party-installed.json`) without running the `legendary` binary,
-/// then rebuilds the library cache. Used when `legendary` is unavailable or
+/// then updates the library file. Used when `legendary` is unavailable or
 /// fails to forget an entry whose files are already gone.
 pub fn remove_installed_record(data_paths: &DataPaths, app_name: &str) -> Result<()> {
     let installed_file = data_paths.legendary_config_dir().join("installed.json");
@@ -304,10 +291,17 @@ pub fn remove_installed_record(data_paths: &DataPaths, app_name: &str) -> Result
     if third_party::is_installed(data_paths, app_name) {
         let _ = third_party::remove_installed(data_paths, app_name);
     }
-    let _ = library::write_library(data_paths);
+    after_removal(data_paths, app_name);
+    Ok(())
+}
+
+/// What follows a game leaving legendary's installed list: the library file,
+/// where the install came from, and its first-launch setup (installed again,
+/// it runs its prerequisites again on Windows).
+fn after_removal(data_paths: &DataPaths, app_name: &str) {
+    library::sync_logged(data_paths);
     heronite_data::install_origins::forget(data_paths, "legendary", app_name);
     heronite_launch::native_setup::forget(data_paths, "legendary", app_name);
-    Ok(())
 }
 
 /// `forceUninstall`: forget the install in `installed.json` but keep the files.
@@ -328,8 +322,7 @@ fn drop_install(data_paths: &DataPaths, legendary: &Legendary, app_name: &str, e
     args.extend_from_slice(extra);
     match legendary.run(&args, &[]) {
         Ok(out) if out.success() => {
-            let _ = library::write_library(data_paths);
-            heronite_launch::native_setup::forget(data_paths, "legendary", app_name);
+            after_removal(data_paths, app_name);
             OpResult::ok(tr!("Removed from the installed games"))
         }
         other => {
@@ -388,7 +381,7 @@ pub fn relocate(data_paths: &DataPaths, legendary: &Legendary, app_name: &str, f
     match legendary.run(&["move", app_name, &parent, "--skip-move"], &[]) {
         Err(err) => OpResult::err(format!("{err:#}")),
         Ok(out) if out.success() => {
-            let _ = library::write_library(data_paths);
+            library::sync_logged(data_paths);
             OpResult::ok(tr!("Install location changed"))
         }
         Ok(out) => OpResult::err(out.error_lines()),
@@ -419,7 +412,7 @@ pub fn import_game(data_paths: &DataPaths, legendary: &Legendary, app_name: &str
         Ok(out) => {
             let errors: Vec<&str> = out.stderr.lines().filter(|l| l.contains("ERROR:")).collect();
             if out.success() && errors.is_empty() {
-                let _ = library::write_library(data_paths);
+                library::sync_logged(data_paths);
                 OpResult::ok(tr!("Game imported"))
             } else {
                 OpResult::err(if errors.is_empty() { out.error_lines() } else { errors.join("\n") })
@@ -605,6 +598,7 @@ mod tests {
             .on(&["info"], info(r#"{"manifest": {"download_size": 209715200, "disk_size": 1}}"#))
             .otherwise(report(Reply::new()));
         let (job, data_paths, tool) = job(dir.path(), tool);
+        sign_in(&data_paths);
         let mut seen = Vec::new();
         let r = job.run(&element(ElementKind::Install), &Cancel::new(), &mut |p| seen.push(p));
         assert_eq!(r.status, DmStatus::Done, "{:?}", r.error);
@@ -668,11 +662,16 @@ mod tests {
         el.params.app_name = "Anchovy".into();
         el.params.path = "thirdParty".into();
         el.params.game_info = json!({"title": "Rayman Legends", "thirdPartyManagedApp": "UbisoftConnect"});
+        // Signed out, the listed game is updated in place.
+        let listed_game = json!([{"app_name": "Anchovy", "title": "Rayman Legends", "is_installed": false, "install": {}}]);
+        crate::cache_store::CacheStore::library(&data_paths).set("library", listed_game).unwrap();
         let r = job.run(&el, &Cancel::new(), &mut |_| {});
         assert_eq!(r.status, DmStatus::Done, "{:?}", r.error);
         assert!(third_party::is_installed(&data_paths, "Anchovy"));
         assert!(tool.calls().is_empty(), "legendary must not run");
-        assert!(data_paths.legendary_library().exists());
+        let doc = heronite_data::json_store::read_value(&data_paths.legendary_library()).unwrap();
+        assert_eq!(doc["library"][0]["is_installed"], true);
+        assert_eq!(doc["library"][0]["install"]["platform"], "Windows");
 
         let r = uninstall(&data_paths, &job.legendary, "Anchovy");
         assert!(r.ok, "{}", r.message);
@@ -738,6 +737,96 @@ mod tests {
         heronite_launch::native_setup::record(&data_paths, "legendary", "Calluna", "/games/Control").unwrap();
         assert!(uninstall(&data_paths, &job.legendary, "Calluna").ok);
         assert!(!heronite_launch::native_setup::is_recorded(&data_paths, "legendary", "Calluna", "/games/Control"));
+    }
+
+    /// legendary's installed list holds `apps`, and the library file lists
+    /// them as installed.
+    fn installed_and_listed(data_paths: &DataPaths, apps: &[&str]) {
+        let installed: serde_json::Map<String, Value> =
+            apps.iter().map(|a| (a.to_string(), json!({"app_name": a, "install_path": format!("/g/{a}")}))).collect();
+        std::fs::write(data_paths.legendary_config_dir().join("installed.json"), Value::Object(installed).to_string()).unwrap();
+        let games: Vec<Value> = apps.iter().map(|a| json!({"app_name": a, "is_installed": true})).collect();
+        crate::cache_store::CacheStore::library(data_paths).set("library", json!(games)).unwrap();
+    }
+
+    fn write_metadata(data_paths: &DataPaths, app: &str) {
+        let dir = library::metadata_dir(data_paths);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join(format!("{app}.json")),
+            json!({"app_name": app, "metadata": {"title": app, "releaseInfo": [{"platform": ["Windows"]}]}}).to_string(),
+        )
+        .unwrap();
+    }
+
+    fn sign_in(data_paths: &DataPaths) {
+        std::fs::write(data_paths.legendary_config_dir().join("user.json"), json!({"account_id": "1", "displayName": "P"}).to_string())
+            .unwrap();
+        assert!(crate::user::is_logged_in(data_paths));
+    }
+
+    /// The library file's games, by app name.
+    fn listed(data_paths: &DataPaths) -> Vec<String> {
+        let doc = heronite_data::json_store::read_value(&data_paths.legendary_library()).unwrap();
+        doc.get("library")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|g| g["app_name"].as_str().map(String::from))
+            .collect()
+    }
+
+    #[test]
+    fn signed_out_forgetting_keeps_only_the_games_still_installed() {
+        use heronite_data::install_origins::{self, Origin};
+        let dir = tempfile::tempdir().unwrap();
+        // legendary forgets Calluna; for anything else it fails and the record is dropped here.
+        let forgot = Reply::new().write_file("${LEGENDARY_CONFIG_PATH}/installed.json", r#"{"Alba": {"app_name": "Alba"}}"#);
+        let tool = fake_tool(dir.path()).on(&["uninstall", "Calluna"], forgot).otherwise(Reply::new().exit(1));
+        let (job, data_paths, _tool) = job(dir.path(), tool);
+        installed_and_listed(&data_paths, &["Calluna", "Alba"]);
+        // A rebuild from the metadata would keep Calluna and lose Alba.
+        write_metadata(&data_paths, "Calluna");
+        install_origins::record(&data_paths, "legendary", "Calluna", Origin::EpicLauncher, "/g/Calluna").unwrap();
+
+        assert!(forget_with(&data_paths, &job.legendary, "Calluna").ok);
+        assert_eq!(listed(&data_paths), ["Alba"]);
+        assert!(install_origins::get(&data_paths, "legendary", "Calluna").is_none());
+        assert!(forget_with(&data_paths, &job.legendary, "Alba").ok);
+        assert!(library::installed_games(&data_paths).is_empty());
+        assert_eq!(heronite_data::json_store::read_value(&data_paths.legendary_library()).unwrap(), json!({}));
+    }
+
+    #[test]
+    fn expired_sign_in_forgetting_keeps_the_owned_games() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_job, data_paths, _tool) = job(dir.path(), fake_tool(dir.path()));
+        // legendary dropped `user.json` but kept the account's whole library.
+        installed_and_listed(&data_paths, &["Alba", "Calluna"]);
+        let library = crate::cache_store::CacheStore::library(&data_paths);
+        let mut games = library.get("library").unwrap();
+        games.as_array_mut().unwrap().insert(1, json!({"app_name": "Owned", "title": "Owned", "is_installed": false, "install": {}}));
+        library.set("library", games).unwrap();
+
+        remove_installed_record(&data_paths, "Alba").unwrap();
+        assert_eq!(listed(&data_paths), ["Owned", "Calluna"]);
+        let doc = heronite_data::json_store::read_value(&data_paths.legendary_library()).unwrap();
+        assert_eq!(doc["library"][0]["is_installed"], false);
+        assert_eq!(doc["library"][1]["is_installed"], true);
+        assert_eq!(doc["library"][1]["install"]["install_path"], "/g/Calluna");
+    }
+
+    #[test]
+    fn signed_in_forgetting_keeps_the_game_listed_as_not_installed() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_job, data_paths, _tool) = job(dir.path(), fake_tool(dir.path()));
+        sign_in(&data_paths);
+        installed_and_listed(&data_paths, &["Calluna"]);
+        write_metadata(&data_paths, "Calluna");
+        remove_installed_record(&data_paths, "Calluna").unwrap();
+        assert_eq!(listed(&data_paths), ["Calluna"]);
+        let doc = heronite_data::json_store::read_value(&data_paths.legendary_library()).unwrap();
+        assert_eq!(doc["library"][0]["is_installed"], false);
     }
 
     #[test]

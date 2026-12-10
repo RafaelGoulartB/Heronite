@@ -582,6 +582,7 @@ mod tests {
     #[test]
     fn uninstall_removes_files_records_and_the_install_state() {
         let (dir, paths) = setup();
+        sign_in(&paths);
         library_with_game(&paths);
         let game_dir = dir.path().join("Games").join("The Game");
         std::fs::create_dir_all(&game_dir).unwrap();
@@ -632,6 +633,74 @@ mod tests {
         forget(&paths, "2").unwrap();
         assert!(installed::get(&paths, "2").is_none());
         assert!(kept.join("save.dat").exists());
+    }
+
+    /// The library file's games, by app name.
+    fn listed(paths: &DataPaths) -> Vec<String> {
+        let doc = json_store::read_value(&paths.gog_library()).unwrap();
+        doc.get("games").and_then(Value::as_array).into_iter().flatten().filter_map(|g| g["app_name"].as_str().map(String::from)).collect()
+    }
+
+    #[test]
+    fn signed_out_forgetting_keeps_only_the_games_still_installed() {
+        let (dir, paths) = setup();
+        for app in ["1", "2"] {
+            let mut e = Installed::new(app);
+            e.install_path = dir.path().join(format!("gone-{app}")).display().to_string();
+            installed::upsert(&paths, &e).unwrap();
+        }
+        let games: Vec<Value> = ["1", "2"].iter().map(|a| json!({"app_name": a, "is_installed": true})).collect();
+        CacheStore::new(&paths, "gog_library", None).set("games", json!(games)).unwrap();
+
+        forget(&paths, "1").unwrap();
+        assert_eq!(listed(&paths), ["2"]);
+        assert_eq!(library::game_info(&paths, "2").unwrap()["is_installed"], true);
+        assert!(installed::get(&paths, "1").is_none() && installed::get(&paths, "2").is_some());
+        uninstall(&paths, "2").unwrap();
+        assert_eq!(json_store::read_value(&paths.gog_library()).unwrap(), json!({}));
+        assert!(installed::load(&paths).is_empty());
+    }
+
+    #[test]
+    fn signed_out_forgetting_keeps_the_owned_games_and_moves_follow() {
+        let (dir, paths) = setup();
+        for app in ["1", "2"] {
+            let mut e = Installed::new(app);
+            e.install_path = dir.path().join(format!("gone-{app}")).display().to_string();
+            installed::upsert(&paths, &e).unwrap();
+        }
+        // Kept from a sign-in that expired: owned, not installed.
+        let games = json!([
+            {"app_name": "1", "is_installed": true},
+            {"app_name": "3", "title": "Owned", "is_installed": false},
+            {"app_name": "2", "title": "Two", "is_installed": true}
+        ]);
+        CacheStore::new(&paths, "gog_library", None).set("games", games).unwrap();
+
+        // Only the game forgotten leaves; the others are synced with installed.json.
+        let mut two = installed::get(&paths, "2").unwrap();
+        two.install_path = "/moved/Two".into();
+        installed::upsert(&paths, &two).unwrap();
+        forget(&paths, "1").unwrap();
+        assert_eq!(listed(&paths), ["3", "2"]);
+        let doc = json_store::read_value(&paths.gog_library()).unwrap();
+        assert_eq!(doc["games"][0]["is_installed"], false);
+        assert_eq!(doc["games"][1]["install"]["install_path"], "/moved/Two");
+        assert_eq!(doc["games"][1]["title"], "Two");
+    }
+
+    #[test]
+    fn signed_in_forgetting_keeps_the_game_listed_as_not_installed() {
+        let (dir, paths) = setup();
+        sign_in(&paths);
+        library_with_game(&paths);
+        let mut e = Installed::new("42");
+        e.install_path = dir.path().join("gone").display().to_string();
+        installed::upsert(&paths, &e).unwrap();
+        library::sync_install_state(&paths, "42", None);
+        forget(&paths, "42").unwrap();
+        assert_eq!(listed(&paths), ["42"]);
+        assert_eq!(library::game_info(&paths, "42").unwrap()["is_installed"], false);
     }
 
     #[test]

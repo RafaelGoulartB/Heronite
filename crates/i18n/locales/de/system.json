@@ -216,7 +216,7 @@
   "Nothing is changed in the other launchers. A game removed there stays here as not installed; its play time and notes are kept.": "In den anderen Launchern wird nichts geändert. Ein dort entferntes Spiel bleibt hier als nicht installiert erhalten; Spielzeit und Notizen bleiben bestehen.",
   "Other launchers": "Andere Launcher",
   "Remove them": "Entfernen",
-  "The games you added by hand there start here, with their settings. The Epic, GOG and Amazon games it installed show as installed once you log in to the store here.": "Die Spiele, die du dort manuell hinzugefügt hast, starten hier, mit ihren Einstellungen. Die von ihm installierten Epic-, GOG- und Amazon-Spiele erscheinen als installiert, sobald du dich hier im Store anmeldest.",
+  "The games you added by hand there start here, with their settings. The Epic, GOG and Amazon games it installed show in your Collection right away; log in to a store here for the rest of its library, updates and cloud saves.": "Die Spiele, die du dort manuell hinzugefügt hast, starten hier, mit ihren Einstellungen. Die von ihm installierten Epic-, GOG- und Amazon-Spiele erscheinen sofort in deiner Sammlung; melde dich hier bei einem Store an, um den Rest seiner Bibliothek, Updates und Cloud-Speicherstände zu erhalten.",
   "brought in {when}": "importiert {when}",
   "{n} game from {launcher} is still in your Collection, no longer kept in sync.": "{n} Spiel aus {launcher} ist weiterhin in deiner Sammlung, wird aber nicht mehr synchronisiert.",
   "{n} games from {launcher} are still in your Collection, no longer kept in sync.": "{n} Spiele aus {launcher} sind weiterhin in deiner Sammlung, werden aber nicht mehr synchronisiert.",

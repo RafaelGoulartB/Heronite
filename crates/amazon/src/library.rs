@@ -59,6 +59,42 @@ pub fn write_library(paths: &DataPaths) -> Result<usize> {
     Ok(count)
 }
 
+/// Updates the library file after a local change to nile's installed games
+/// (an install, move, verify, uninstall ...). Signed in, it is rebuilt from
+/// nile's entitlements. Signed out, nile has none (a rebuild would drop every
+/// game): the listed games are updated in place instead
+/// ([`CacheStore::sync_installed_games`]), and an unreadable `installed.json`
+/// leaves the file alone rather than dropping every game.
+pub fn sync_local(paths: &DataPaths) -> Result<()> {
+    if crate::user::is_logged_in(paths) {
+        return write_library(paths).map(|_| ());
+    }
+    let store = store(paths);
+    if !store.path().exists() {
+        return Ok(());
+    }
+    let installed = match installed::try_load(paths) {
+        Ok(installed) => installed,
+        Err(err) => {
+            log::warn!("left the Amazon library as it is: {err:#}");
+            return Ok(());
+        }
+    };
+    store.sync_installed_games(KEY, |app, game| {
+        let (Some(i), Some(obj)) = (installed.iter().find(|i| i.id == app), game.as_object_mut()) else { return false };
+        obj.insert("is_installed".into(), json!(true));
+        obj.insert("install".into(), install_fields(i));
+        true
+    })
+}
+
+/// [`sync_local`] with a failure only logged.
+pub(crate) fn sync_logged(paths: &DataPaths) {
+    if let Err(err) = sync_local(paths) {
+        log::warn!("updating the Amazon library: {err:#}");
+    }
+}
+
 /// The entitlements of nile's `library.json`.
 fn entitlements(paths: &DataPaths) -> Vec<Value> {
     match json_store::read_value(&paths.nile_config_dir().join("nile").join("library.json")) {
@@ -111,16 +147,7 @@ pub(crate) fn to_game_info(entry: &Value, installed: Option<&Installed>) -> Opti
         .unwrap_or_default();
     let folder = remove_special_characters(title);
     let (is_installed, install) = match installed {
-        Some(i) => (
-            true,
-            json!({
-                "install_path": i.path,
-                "install_size": file_size(i.size.unwrap_or(0) as f64),
-                "version": i.version,
-                "platform": "Windows",
-                "is_dlc": false,
-            }),
-        ),
+        Some(i) => (true, install_fields(i)),
         None => (false, json!({})),
     };
     Some(json!({
@@ -148,6 +175,17 @@ pub(crate) fn to_game_info(entry: &Value, installed: Option<&Installed>) -> Opti
             "screenshots": entry.pointer("/product/productDetail/details/screenshots").filter(|s| s.is_array()).cloned().unwrap_or_else(|| json!([])),
         },
     }))
+}
+
+/// The `install` object of an installed game's `GameInfo`.
+fn install_fields(i: &Installed) -> Value {
+    json!({
+        "install_path": i.path,
+        "install_size": file_size(i.size.unwrap_or(0) as f64),
+        "version": i.version,
+        "platform": "Windows",
+        "is_dlc": false,
+    })
 }
 
 /// The written library, or one rebuilt from nile's files when none was
@@ -314,5 +352,22 @@ mod tests {
         let nile = env.nile(Reply::new().err("ERROR [LIBRARY]:\t There was an error syncing library").exit(1));
         let err = refresh(&env.paths, &nile).unwrap_err().to_string();
         assert!(err.contains("error syncing library"), "{err}");
+    }
+
+    #[test]
+    fn signed_out_an_unreadable_installed_file_leaves_the_library_alone() {
+        let env = Env::new();
+        let games = json!([{"app_name": "a", "is_installed": true}, {"app_name": "b", "is_installed": false}]);
+        store(&env.paths).set(KEY, games).unwrap();
+        let before = std::fs::read(env.paths.nile_library()).unwrap();
+        for broken in ["[{\"id\": ", "", "{}"] {
+            env.write_nile_file("installed.json", broken);
+            sync_local(&env.paths).unwrap();
+            assert_eq!(std::fs::read(env.paths.nile_library()).unwrap(), before, "{broken:?}");
+        }
+        // A missing file is no install at all.
+        std::fs::remove_file(installed::file(&env.paths)).unwrap();
+        sync_local(&env.paths).unwrap();
+        assert_eq!(store(&env.paths).get(KEY).unwrap(), json!([{"app_name": "b", "is_installed": false}]));
     }
 }

@@ -1,8 +1,27 @@
 //! Small helpers ported from Heroic's `backend/utils.ts`.
 
+use std::path::Path;
 use std::sync::OnceLock;
 
+use anyhow::{bail, Result};
+use heronite_data::json_store;
 use regex::Regex;
+use serde_json::Value;
+
+/// Reads a JSON file a store's tool writes (its `installed.json`).
+/// `Ok(None)` when the file is missing; an error when it is there but empty,
+/// unreadable or not what `shape` accepts, so a half-written file never
+/// reads as "nothing installed".
+pub fn read_tool_file(path: &Path, shape: impl FnOnce(&Value) -> bool) -> Result<Option<Value>> {
+    if !path.exists() {
+        return Ok(None);
+    }
+    let value = json_store::read_value(path)?;
+    if !shape(&value) {
+        bail!("unexpected content in {}", path.display());
+    }
+    Ok(Some(value))
+}
 
 /// `getFileSize` (`filesize` with `base: 2`): IEC units, two decimals with
 /// trailing zeros dropped (`25.87 GiB`, `1 GiB`, `512 B`).

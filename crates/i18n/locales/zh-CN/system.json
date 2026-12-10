@@ -216,7 +216,7 @@
   "Nothing is changed in the other launchers. A game removed there stays here as not installed; its play time and notes are kept.": "其他启动器中的内容不会被更改。在那里移除的游戏会保留在此并标记为未安装；其游玩时长和备注会保留。",
   "Other launchers": "其他启动器",
   "Remove them": "移除它们",
-  "The games you added by hand there start here, with their settings. The Epic, GOG and Amazon games it installed show as installed once you log in to the store here.": "你在那里手动添加的游戏会在此启动，并沿用其设置。它安装的 Epic、GOG 和 Amazon 游戏会在你在此登录对应商店后显示为已安装。",
+  "The games you added by hand there start here, with their settings. The Epic, GOG and Amazon games it installed show in your Collection right away; log in to a store here for the rest of its library, updates and cloud saves.": "你在那里手动添加的游戏会在此启动，并沿用其设置。它安装的 Epic、GOG 和 Amazon 游戏会立即出现在你的合集中；在此登录商店即可获取其余游戏库、更新和云存档。",
   "brought in {when}": "导入于 {when}",
   "{n} game from {launcher} is still in your Collection, no longer kept in sync.": "来自 {launcher} 的 {n} 个游戏仍在你的合集中，但不再保持同步。",
   "{n} games from {launcher} are still in your Collection, no longer kept in sync.": "来自 {launcher} 的 {n} 个游戏仍在你的合集中，但不再保持同步。",

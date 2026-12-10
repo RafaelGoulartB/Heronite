@@ -11,9 +11,10 @@
 //!   arguments, Wine prefix, Wine and environment variables
 //!   ([`collection`]); the others keep asking the launcher.
 //! * [`heroic`] copies the games added by hand in Heroic (they start here)
-//!   and its records of installed Epic, GOG and Amazon games, so those show
-//!   as installed once logged in here; each comes with its game settings
-//!   (its Wine prefix) while it has none here.
+//!   and its records of installed Epic, GOG and Amazon games, with their
+//!   entries in this app's store libraries, so those show as installed
+//!   whether the store is logged in here or not; each comes with its game
+//!   settings (its Wine prefix) while it has none here.
 //! * [`playnite`] reads Playnite's library (a LiteDB file, [`litedb`]) on
 //!   Windows. Its installed games are brought over as this app's own
 //!   ([`transfer`]): they start here, with their settings, emulator, details,
