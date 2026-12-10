@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use futures::channel::mpsc::{unbounded, UnboundedReceiver};
 use futures::StreamExt;
@@ -15,13 +15,17 @@ use super::debug::debug_hooks;
 use super::events::{on_event, on_message, on_tray_cmd};
 use super::launch::{launch, open_client};
 use super::quit::graceful_quit;
-use super::window::{apply_window_flags, on_window_closed, show_window_for};
+use super::window::{apply_window_flags, on_window_closed, show_window, show_window_for};
 use super::{hub, Hub, State};
 use crate::runtime::GameRuntime;
 use crate::system::cli::Cli;
 use crate::system::settings::SysSettings;
 use crate::system::single_instance::Message;
 use crate::system::tray;
+
+/// How long a start with the session waits for the bar's tray before it
+/// behaves as if there were none (the bar starts alongside the app).
+const TRAY_HOST_WAIT: Duration = Duration::from_secs(20);
 
 /// Sets everything up and opens the first window (unless the invocation or
 /// the settings ask for none).
@@ -65,11 +69,23 @@ pub fn init(
     crate::services::proton_setup::init(cx);
 
     let (tray_tx, tray_rx) = unbounded();
+    // Started with the session, the app may come before the bar's tray: the
+    // icon waits for it (see `wait_for_tray_host`).
+    let wait_for_host = cli.autostart;
     let tray = (!settings.no_tray_icon && !crate::env::flag("HERONITE_NO_TRAY"))
         .then(|| {
-            tray::spawn(data_paths.clone(), settings.dark_tray_icon, settings.exit_to_tray, settings.max_recent, false, tray_tx.clone())
+            tray::spawn(
+                data_paths.clone(),
+                settings.dark_tray_icon,
+                settings.exit_to_tray,
+                settings.max_recent,
+                false,
+                wait_for_host,
+                tray_tx.clone(),
+            )
         })
         .flatten();
+    let tray_pending = tray.as_ref().is_some_and(|t| !t.host_online());
     let fake_tray = crate::env::flag("HERONITE_DEBUG_FAKE_TRAY");
     let tray_alive = tray.is_some() || fake_tray;
 
@@ -227,7 +243,46 @@ pub fn init(
     if quick_launch {
         crate::quick_launch::open_at_start(cx);
     }
+    if tray_pending {
+        wait_for_tray_host(cx);
+    }
     debug_hooks(cx, tray_tx);
+}
+
+/// The bar's tray was not up yet when the app started with the session. Once
+/// it is, the icon shows; when it is still missing after [`TRAY_HOST_WAIT`]
+/// (no bar with a tray), the app drops the tray and shows the window, as a
+/// start without one does.
+fn wait_for_tray_host(cx: &mut App) {
+    log::info!("tray icon: waiting for the bar's tray");
+    cx.spawn(async move |cx| {
+        let deadline = Instant::now() + TRAY_HOST_WAIT;
+        loop {
+            cx.background_executor().timer(Duration::from_millis(250)).await;
+            let online = cx.update(|cx| hub(cx).0.borrow().tray.as_ref().is_none_or(|t| t.host_online()));
+            if online {
+                return;
+            }
+            if Instant::now() >= deadline {
+                break;
+            }
+        }
+        cx.update(|cx| {
+            let hub = hub(cx);
+            let (tray, show) = {
+                let mut s = hub.0.borrow_mut();
+                (s.tray.take(), s.window.is_none() && !s.quitting && !s.fake_tray)
+            };
+            log::warn!("no tray icon: the bar's tray did not show up in {}s", TRAY_HOST_WAIT.as_secs());
+            if let Some(tray) = tray {
+                tray.shutdown();
+            }
+            if show {
+                show_window(cx);
+            }
+        });
+    })
+    .detach();
 }
 
 thread_local! {
