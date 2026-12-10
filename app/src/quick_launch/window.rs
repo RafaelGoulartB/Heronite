@@ -50,7 +50,10 @@ pub(super) fn open<V: Render>(
     };
     let handle = activated(activation_token, || {
         cx.open_window(options, |window, cx| {
-            window.set_window_title("Heronite");
+            // Its own title, not the main window's: window rules (GNOME
+            // extensions that keep a window's size and place) match on it.
+            // English always, so a saved rule survives a change of language.
+            window.set_window_title("Heronite - Quick launcher");
             build(window, cx)
         })
     })?;
