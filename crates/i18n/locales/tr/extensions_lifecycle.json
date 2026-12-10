@@ -1,0 +1,12 @@
+{
+  "Allow": "İzin ver",
+  "It would like to:": "Şunları yapmak istiyor:",
+  "Its list revoked this version: {reason}": "Liste bu sürümü geri çekti: {reason}",
+  "Left out of {list}": "{list} listesine eklenmedi",
+  "Not now": "Şimdi değil",
+  "Revoked": "Geri çekildi",
+  "You can take this permission back in the extension's settings.": "Bu izni uzantının ayarlarından geri çekebilirsiniz.",
+  "withdrawn by its list": "listeden geri çekildi",
+  "{extension} asks for a permission": "{extension} izin istiyor",
+  "{extension} stopped the launch: {reason}": "{extension} başlatmayı durdurdu: {reason}"
+}

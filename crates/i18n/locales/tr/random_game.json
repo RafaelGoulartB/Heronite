@@ -1,0 +1,23 @@
+{
+  "Pick a random game": "Rastgele oyun seç",
+  "Pick a random installed game": "Rastgele bir kurulu oyun seç",
+  "Pick a random game you have not played": "Henüz oynamadığınız oyunlardan rastgele birini seçin",
+  "Pick a random favourite": "Rastgele bir favori seç",
+  "Pick a random game from the whole Collection": "Tüm Koleksiyon’dan rastgele bir oyun seçin",
+  "Pick a random game: {category}": "Rastgele oyun seç: {category}",
+  "Pick another": "Başka bir tane seç",
+  "No game to pick from": "Seçilebilecek oyun yok",
+  "It is the only game to pick from": "Seçilebilecek tek oyun bu",
+  "From the {n} game on screen": "Ekrandaki {n} oyundan",
+  "From the {n} games on screen": "Ekrandaki {n} oyundan",
+  "From the whole Collection: {n} game": "Tüm Koleksiyondan: {n} oyun",
+  "From the whole Collection: {n} games": "Koleksiyonun tamamından: {n} oyun",
+  "From your {n} installed game": "Yüklü {n} oyununuzdan",
+  "From your {n} installed games": "Yüklü {n} oyununuzdan",
+  "From the {n} game you have not played": "Oynamadığınız {n} oyundan",
+  "From the {n} games you have not played": "Oynamadığınız {n} oyun arasından",
+  "From your {n} favourite": "{n} favoriniz arasından",
+  "From your {n} favourites": "{n} favoriniz arasından",
+  "From {name}: {n} game": "{name}: {n} oyun",
+  "From {name}: {n} games": "{name}: {n} oyun"
+}

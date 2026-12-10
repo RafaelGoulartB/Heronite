@@ -1,0 +1,9 @@
+{
+  "1. Download the Windows version (the file ending in -win64.zip).": "1. Windows sürümünü indirin (adı -win64.zip ile biten dosya).",
+  "2. Extract ludusavi.exe into %LOCALAPPDATA%\\Programs\\Ludusavi, or install it with winget install mtkennerly.ludusavi or scoop install ludusavi.": "2. ludusavi.exe dosyasını %LOCALAPPDATA%\\Programs\\Ludusavi konumuna çıkarın veya winget install mtkennerly.ludusavi ya da scoop install ludusavi komutuyla kurun.",
+  "Installed somewhere else? Set the program in Backup location & format.": "Başka bir konuma mı kuruldu? Yedekleme konumu ve biçimi bölümünden programı seçin.",
+  "Linux paths, Wine registry files or a drive this PC does not have. They cannot be restored here.": "Linux yolları, Wine kayıt defteri dosyaları veya bu bilgisayarda olmayan bir sürücü. Burada geri yüklenemezler.",
+  "No place on this PC": "Bu bilgisayarda konum yok",
+  "Nothing in this backup has a place on this PC.": "Bu yedekteki hiçbir öğenin bu bilgisayarda geri yükleneceği bir konum yok.",
+  "The Saves tab of each game lists the backups in these folders: the one new backups go to, and only the folders you add. It puts a backup back where the game keeps its saves on this PC, even one made by another Windows user, in another Steam library or on Linux.": "Her oyunun Kayıtlar sekmesi, yeni yedeklerin kaydedildiği klasördeki ve sizin eklediğiniz klasörlerdeki yedekleri listeler. Yedek başka bir Windows kullanıcısı tarafından, başka bir Steam kütüphanesinde veya Linux’ta oluşturulmuş olsa bile bu bilgisayardaki kayıt konumuna geri yüklenir."
+}

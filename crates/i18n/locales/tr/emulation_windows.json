@@ -1,0 +1,8 @@
+{
+  "Flatpak emulators do not run on Windows": "Flatpak emülatörleri Windows’ta çalışmaz",
+  "Looking in PATH and the usual folders…": "PATH ve yaygın klasörlerde aranıyor…",
+  "Looks in PATH and the usual folders": "PATH ve standart klasörlerde arar",
+  "No emulators were found on PATH or in the usual folders. Add one manually.": "PATH üzerinde veya alışılmış klasörlerde emülatör bulunamadı. Elle bir emülatör ekleyin.",
+  "Programs kept in one folder": "Tek klasörde tutulan programlar",
+  "RetroArch core (.dll)": "RetroArch çekirdeği (.dll)"
+}

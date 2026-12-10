@@ -1,0 +1,13 @@
+{
+  "Every field follows the list order": "Tüm alanlar listedeki sırayı izler",
+  "Groups": "Gruplar",
+  "No settings match.": "Eşleşen ayar yok.",
+  "Sections and settings, by their names and descriptions.": "Bölümler ve ayarlar, adlarına ve açıklamalarına göre.",
+  "Turn on “{parent}” first": "Önce “{parent}” ayarını açın",
+  "{n} field set by you": "Sizin ayarladığınız {n} alan",
+  "{n} fields set by you": "Sizin ayarladığınız {n} alan",
+  "{n} item": "{n} öğe",
+  "{n} items": "{n} öğe",
+  "{n} more setting": "{n} ayar daha",
+  "{n} more settings": "{n} ayar daha"
+}

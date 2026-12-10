@@ -1,0 +1,20 @@
+{
+  "An update is ready: restart to install it": "Güncelleme hazır. Kurmak için yeniden başlatın",
+  "Download new versions in the background. They are checked against Heronite's signing key and install when you quit Heronite.": "Yeni sürümleri arka planda indirir. Heronite’ın imza anahtarıyla doğrulanır ve Heronite’tan çıkınca yüklenir.",
+  "Heronite {version} is ready to install": "Heronite {version} yüklenmeye hazır",
+  "It installs when you quit Heronite.": "Kurulum, Heronite’tan çıktığınızda yapılır.",
+  "Only a copy installed with Heronite's setup or unpacked from its portable zip updates itself.": "Yalnızca Heronite kurulum programıyla yüklenen veya taşınabilir ZIP dosyasından çıkarılan kopya kendini günceller.",
+  "Restart to install it now, or it installs when you quit Heronite.": "Şimdi yüklemek için yeniden başlatın ya da Heronite’tan çıktığınızda otomatik yüklenmesini bekleyin.",
+  "Restart to install it now, or it installs when you quit.": "Şimdi yüklemek için yeniden başlatın; isterseniz güncelleme çıkarken de yüklenir.",
+  "The update could not be unpacked: {error}": "Güncelleme arşivden çıkarılamadı: {error}",
+  "The update has a file outside its folder: {name}": "Güncellemenin klasörü dışında bir dosya vardır: {name}",
+  "The update has a link or an encrypted file: {name}": "Güncelleme bir bağlantı veya şifreli dosya içeriyor: {name}",
+  "The update has no {program}": "Güncellemede {program} yok",
+  "The update installs as Heronite restarts": "Güncelleme Heronite yeniden başlatılırken yüklenir",
+  "They install when you quit Heronite": "Heronite’tan çıktığınızda yüklenirler",
+  "This copy's folder ({dir}) is not writable: download new versions by hand.": "Bu kopyanın klasörüne ({dir}) yazılamıyor. Yeni sürümleri elle indirin.",
+  "This release has no Windows setup": "Bu sürümün Windows kurulum dosyası yok",
+  "This release has no portable zip": "Bu sürümün taşınabilir ZIP dosyası yok",
+  "{why}: restart later, or it installs when you quit Heronite.": "{why}: Daha sonra yeniden başlatın veya Heronite’ı kapatın; güncelleme çıkışta yüklenir.",
+  "{why}: restart later, or it installs when you quit.": "{why}: daha sonra yeniden başlatın veya çıkarken yüklenmesini bekleyin."
+}

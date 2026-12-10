@@ -97,6 +97,7 @@ fn ui_language() -> &'static str {
         Lang::Fr => "fr-FR",
         Lang::ZhCn => "zh-CN",
         Lang::Ru => "ru-RU",
+        Lang::Tr => "tr-TR",
     }
 }
 

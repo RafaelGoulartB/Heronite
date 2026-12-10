@@ -1,0 +1,6 @@
+{
+  "Shortcut registered with Windows and ready. The game's monitor is captured with DXGI Desktop Duplication.": "Kısayol Windows’a kaydedildi ve hazır. Oyunun gösterildiği monitör DXGI Desktop Duplication ile yakalanır.",
+  "The shortcut {accelerator} could not be registered: {error}": "{accelerator} kısayolu kaydedilemedi: {error}",
+  "The shortcut {accelerator} is already used by another program": "{accelerator} kısayolu başka bir program tarafından kullanılıyor",
+  "While a game runs, Windows hands this shortcut to Heronite alone: the game does not receive it, so pick keys the game does not use.": "Oyun çalışırken Windows bu kısayolu yalnızca Heronite’a iletir. Oyun kısayolu almaz; oyunun kullanmadığı tuşları seçin."
+}

@@ -1,0 +1,11 @@
+{
+  "AntiMicroX profiles": "AntiMicroX profilleri",
+  "Player {number}": "Oyuncu {number}",
+  "Add player": "Oyuncu ekle",
+  "Add a player…": "Oyuncu ekle…",
+  "Remove a player…": "Oyuncu çıkar…",
+  "Remove a player": "Oyuncuyu kaldır",
+  "Choose the AntiMicroX profile of {player}": "{player} için AntiMicroX profilini seçin",
+  "AntiMicroX profile of {player}": "{player} için AntiMicroX profili",
+  "A profile (.amgp) for each controller, loaded while the game runs: player 1's on the first controller, player 2's on the second. Needs AntiMicroX installed.": "Her kontrolcü için oyun çalışırken yüklenen bir profil (.amgp): 1. oyuncunun profili ilk, 2. oyuncunun profili ikinci kontrolcüye yüklenir. AntiMicroX kurulu olmalıdır."
+}

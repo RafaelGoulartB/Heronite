@@ -1,0 +1,11 @@
+{
+  "Allowed": "İzin verildi",
+  "Allowing…": "İzin veriliyor…",
+  "Game not in the library": "Oyun kütüphanede yok",
+  "Must be a multiple of {step}.": "{step} değerinin katı olmalıdır.",
+  "Not allowed": "İzin verilmedi",
+  "Pick a file, not a folder.": "Klasör değil, dosya seçin.",
+  "Pick a folder, not a file.": "Dosya değil, klasör seçin.",
+  "This option is no longer available.": "Bu seçenek artık mevcut değildir.",
+  "This page is not available.": "Bu sayfa kullanılamıyor."
+}

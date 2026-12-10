@@ -1,0 +1,20 @@
+{
+  "A Windows program or a browser game.": "Windows programı veya bir tarayıcı oyunu.",
+  "Automatic never sends during a game. Installed games, game settings and store sign-ins always stay on each PC.": "Otomatik gönderim oyun sırasında çalışmaz. Kurulu oyunlar, oyun ayarları ve mağaza oturumları her zaman kendi bilgisayarında kalır.",
+  "Collection, Downloads, Stores, Emulators, Statistics": "Koleksiyon, İndirmeler, Mağazalar, Emülatörler, İstatistikler",
+  "Commands run in a Linux terminal, which Windows does not have: make this action a program instead.": "Komutlar, Windows’ta bulunmayan bir Linux terminalinde çalışır. Bunun yerine işlem türü olarak program seçin.",
+  "Folders, tray and shortcuts": "Klasörler, sistem tepsisi ve kısayollar",
+  "Install this game without its store: run its setup program, then select the installed game's executable. Or select the executable of a copy you already have.": "Bu oyunu mağazası olmadan kurmak için kurulum programını çalıştırın, sonra kurulan oyunun çalıştırılabilir dosyasını seçin. Zaten mevcut bir kopyanız varsa onun çalıştırılabilir dosyasını seçebilirsiniz.",
+  "Language, folders, the tray and shortcuts.": "Dil, klasörler, sistem tepsisi ve kısayollar.",
+  "Launch options, art…": "Başlatma seçenekleri, görseller…",
+  "Library, settings, logins and logs": "Kütüphane, ayarlar, oturum bilgileri ve logs",
+  "Library, settings, logins and logs.": "Kütüphane, ayarlar, oturum bilgileri ve logs.",
+  "Linux programs do not run on Windows": "Linux programları Windows’ta çalışmaz",
+  "Maximize": "Büyüt",
+  "Minimize": "Simge durumuna küçült",
+  "Runs the program from its folder.": "Programı kendi klasöründen çalıştırır.",
+  "This shortcut does not start a program. Choose the program it opens instead.": "Bu kısayol bir program başlatmıyor. Bunun yerine açtığı programı seçin.",
+  "What Steam adds to the game's command, however the game starts (Properties → General in Steam), like -novid or -dx11.": "Steam’de Özellikler → Genel bölümünden eklenen -novid veya -dx11 gibi seçenekler. Oyunun nasıl başlatıldığına bakılmaksızın komuta eklenir.",
+  "Windows or browser": "Windows veya tarayıcı",
+  "Windows, web": "Windows, web"
+}
