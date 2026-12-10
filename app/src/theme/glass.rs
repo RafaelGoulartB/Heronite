@@ -94,7 +94,18 @@ pub fn ext_sections() -> std::sync::Arc<heronite_data::appearance::ExtSections> 
 }
 
 pub fn set_ext_sections(e: heronite_data::appearance::ExtSections) {
-    *EXT_SECTIONS.write().unwrap_or_else(|e| e.into_inner()) = Some(std::sync::Arc::new(e));
+    let suggested = EXT_SUGGESTED.read().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default();
+    *EXT_SECTIONS.write().unwrap_or_else(|e| e.into_inner()) = Some(std::sync::Arc::new(e.with_suggested(suggested)));
+}
+
+type Suggested = std::collections::HashMap<String, heronite_data::appearance::Section>;
+static EXT_SUGGESTED: std::sync::RwLock<Option<Suggested>> = std::sync::RwLock::new(None);
+
+/// The sections the installed extensions' sections ask to follow until the
+/// user places them (their widgets' `default_anchor`).
+pub fn suggest_ext_sections(suggested: Suggested) {
+    *EXT_SUGGESTED.write().unwrap_or_else(|e| e.into_inner()) = Some(suggested);
+    set_ext_sections((*ext_sections()).clone());
 }
 
 static CUSTOM_BACKGROUND_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);

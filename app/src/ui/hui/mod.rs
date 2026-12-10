@@ -63,9 +63,28 @@ static CACHE: RwLock<Option<ExtUiCache>> = RwLock::new(None);
 pub fn sync_ext_cache(snapshot: Arc<ExtSnapshot>, installed: &[InstalledExtSummary]) {
     let manifests: Vec<Arc<Manifest>> =
         installed.iter().filter(|e| e.enabled() && e.error.is_none() && e.stopped().is_none()).filter_map(|e| e.manifest.clone()).collect();
+    crate::theme::suggest_ext_sections(suggested_sections(&manifests));
     let mut guard = CACHE.write().unwrap_or_else(|e| e.into_inner());
     let active_jobs = guard.as_ref().map(|c| c.active_jobs.clone()).unwrap_or_default();
     *guard = Some(ExtUiCache { snapshot, manifests, active_jobs });
+}
+
+/// Where the widgets on a game's page ask to go until the user places them:
+/// `default_anchor = "after:game.<section>"`, one of the page's own sections.
+fn suggested_sections(manifests: &[Arc<Manifest>]) -> std::collections::HashMap<String, heronite_data::appearance::Section> {
+    use heronite_ext::manifest::WidgetTarget;
+    let mut out = std::collections::HashMap::new();
+    for m in manifests {
+        for w in m.contributes.widgets.iter().filter(|w| w.targets.iter().any(|t| matches!(t, WidgetTarget::Focus | WidgetTarget::Drawer)))
+        {
+            let after =
+                w.default_anchor.as_deref().and_then(|a| a.strip_prefix("after:game.")).and_then(heronite_data::appearance::Section::parse);
+            if let Some(section) = after {
+                out.insert(format!("ext:{}.{}", m.id, w.id), section);
+            }
+        }
+    }
+    out
 }
 
 /// Returns the latest immutable `ExtSnapshot` (0 ms `Arc` clone).
@@ -343,8 +362,48 @@ mod tests {
 
     use serde_json::json;
 
-    use super::{eval_ext_when, ext_icon, ExtWhenGame};
+    use super::{eval_ext_when, ext_icon, suggested_sections, ExtWhenGame};
     use crate::icons::Icon;
+
+    #[test]
+    fn a_widget_asks_for_its_place_on_a_game_page() {
+        let m = heronite_ext::manifest::parse(
+            r#"
+api = 1
+id = "pc-check"
+name = "PC Check"
+version = "1.0.0"
+author = "Tests"
+main = "main.js"
+
+[[contributes.widgets]]
+id = "requirements"
+targets = ["focus", "drawer"]
+default_anchor = "after:game.related"
+surface = "requirements"
+
+[[contributes.widgets]]
+id = "elsewhere"
+targets = ["focus"]
+default_anchor = "after:game.hltb"
+surface = "elsewhere"
+
+[[contributes.widgets]]
+id = "top-bar"
+targets = ["shell"]
+default_anchor = "after:game.related"
+surface = "top"
+"#,
+        )
+        .unwrap();
+        let suggested = suggested_sections(&[std::sync::Arc::new(m)]);
+        // A theme's region that is not one of the page's sections, and a widget
+        // that is not on a game's page, ask for nothing here.
+        assert_eq!(
+            suggested,
+            std::collections::HashMap::from([("ext:pc-check.requirements".to_owned(), heronite_data::appearance::Section::Related)])
+        );
+    }
 
     #[test]
     fn evaluates_extension_when_and_checked_expressions_in_zero_ms() {
