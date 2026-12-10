@@ -64,6 +64,11 @@ impl TrayHandle {
     pub fn shutdown(&self) {
         self.tray.remove();
     }
+
+    /// The icon is in the notification area once [`spawn`] made it.
+    pub fn host_online(&self) -> bool {
+        true
+    }
 }
 
 /// Starts the tray. `None` when there is no notification area (Explorer is
@@ -75,6 +80,7 @@ pub fn spawn(
     exit_to_tray: bool,
     max_recent: usize,
     window_open: bool,
+    _wait_for_host: bool,
     tx: UnboundedSender<TrayCmd>,
 ) -> Option<TrayHandle> {
     let window_open = Arc::new(AtomicBool::new(window_open));

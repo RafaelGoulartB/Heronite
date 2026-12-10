@@ -13,6 +13,9 @@ impl TrayHandle {
     pub fn set_window_open(&self, _open: bool) {}
     pub fn refresh(&self) {}
     pub fn shutdown(&self) {}
+    pub fn host_online(&self) -> bool {
+        true
+    }
 }
 
 pub fn spawn(
@@ -21,6 +24,7 @@ pub fn spawn(
     _exit_to_tray: bool,
     _max_recent: usize,
     _window_open: bool,
+    _wait_for_host: bool,
     _tx: UnboundedSender<TrayCmd>,
 ) -> Option<TrayHandle> {
     None
