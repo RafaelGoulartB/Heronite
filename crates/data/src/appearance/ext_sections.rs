@@ -6,11 +6,15 @@
 //! (`after`, or `None`: before them all), so the page's own order is kept
 //! as it always was (`sections` / `hiddenSections` of `appearance.json`,
 //! which builds without extensions read) and the extensions' places are a
-//! key of their own (`extSections`). A section never placed goes after
-//! [`DEFAULT_AFTER`], after the placed ones; switching it off records that
+//! key of their own (`extSections`). A section never placed goes after the
+//! section its extension asks for (its widget's `default_anchor`, see
+//! [`ExtSections::with_suggested`]), else after [`DEFAULT_AFTER`], after the
+//! placed ones; switching it off records that
 //! alone (no `after`), so it stays where it shows. The places of extensions
 //! not installed are kept, and so is a place after a section this build does
 //! not know (a newer build's): it shows after [`DEFAULT_AFTER`] here.
+
+use std::collections::HashMap;
 
 use serde_json::{json, Value};
 
@@ -72,6 +76,9 @@ pub enum Block {
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct ExtSections {
     places: Vec<ExtPlace>,
+    /// The section each extension section asks to follow until the user
+    /// places it, by id; never saved.
+    suggested: HashMap<String, Section>,
 }
 
 impl ExtSections {
@@ -94,7 +101,14 @@ impl ExtSections {
             };
             places.push(ExtPlace { id: id.to_owned(), spot, hidden: p.get("hidden").and_then(Value::as_bool).unwrap_or(false) });
         }
-        Self { places }
+        Self { places, suggested: HashMap::new() }
+    }
+
+    /// With the sections the extensions' sections ask to follow until the
+    /// user places them (a widget's `default_anchor = "after:game.related"`).
+    pub fn with_suggested(mut self, suggested: HashMap<String, Section>) -> Self {
+        self.suggested = suggested;
+        self
     }
 
     pub fn to_value(&self) -> Value {
@@ -134,7 +148,10 @@ impl ExtSections {
 
     /// The page's own section `id` follows.
     pub fn after(&self, id: &str) -> Option<Section> {
-        self.place(id).map_or(Some(DEFAULT_AFTER), ExtPlace::after)
+        match self.place(id) {
+            Some(p) if p.placed() => p.after(),
+            _ => Some(self.suggested.get(id).copied().unwrap_or(DEFAULT_AFTER)),
+        }
     }
 
     fn placed(&self, id: &str) -> bool {
@@ -192,7 +209,7 @@ impl ExtSections {
         }
         // The places of extensions not installed now stay for when they are.
         places.extend(self.places.iter().filter(|p| !ids.contains(&p.id)).cloned());
-        (own, ExtSections { places })
+        (own, ExtSections { places, suggested: self.suggested.clone() })
     }
 
     /// The section `id` switched on or off; where it shows stays the same.
@@ -224,6 +241,23 @@ mod tests {
         let at = blocks.iter().position(|b| *b == Block::Ext("ext:news.w".into())).unwrap();
         assert_eq!(blocks[at - 1], Block::Own(Section::Achievements));
         assert_eq!(blocks.len(), Sections::DEFAULT.order().len() + 1);
+    }
+
+    #[test]
+    fn a_section_goes_where_its_extension_asks_until_placed() {
+        let ids = ids(&["ext:pc.w", "ext:news.w"]);
+        let ext = ExtSections::default().with_suggested(HashMap::from([("ext:pc.w".to_owned(), Section::Related)]));
+        let blocks = ext.blocks(&Sections::DEFAULT, &ids);
+        let at = blocks.iter().position(|b| *b == Block::Ext("ext:pc.w".into())).unwrap();
+        assert_eq!(blocks[at - 1], Block::Own(Section::Related));
+        assert_eq!(ext.after("ext:news.w"), Some(DEFAULT_AFTER));
+        // Switched off, it stays where it asked to be.
+        assert_eq!(ext.toggled("ext:pc.w").after("ext:pc.w"), Some(Section::Related));
+        // Placed by the user: their place wins, and is what is saved.
+        let (_, moved) = ext.moved(&Sections::DEFAULT, &ids, &Block::Ext("ext:pc.w".into()), -20);
+        assert_eq!(moved.after("ext:pc.w"), None);
+        assert!(!moved.to_value().to_string().contains("related"));
+        assert_eq!(ExtSections::from_value(&json!({ KEY: moved.to_value() })).after("ext:pc.w"), None);
     }
 
     #[test]

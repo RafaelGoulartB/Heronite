@@ -254,7 +254,12 @@ export function onSurface({ surface, phase, state, msg }, ctx) {
   `actions` (up to three `button`s with an `icon`, the label as tooltip)
   sit at the right of that title, like a refresh. Users place it among the
   page's own sections, or switch it off, in Settings → Appearance → Game
-  sections (by default it follows Achievements).
+  sections. Until they do, it follows the section its `default_anchor`
+  names (`default_anchor = "after:game.related"`; `game.overview`,
+  `game.screenshots`, `game.details`, `game.achievements`,
+  `game.timeline`, `game.related`, `game.media` or `game.links`), else
+  Achievements. Heronite 2.1 and older place it after Achievements whatever
+  it names; desktop themes read `default_anchor` in their own layouts.
 - **Nodes**: `stack`, `row`, `section`, `card`, `tabs`, `divider`, `spacer`,
   `text`, `rich` (markdown), `image` (`ext-asset:`, `game-art:<key>`,
   `https://`), `video` (`ext-asset:` or `handle:<picked file>`, `onEnd`),
