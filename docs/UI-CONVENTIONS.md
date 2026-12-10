@@ -207,8 +207,11 @@ what the Cover aspect asks for and the Cover shapes card counts it) and "Review 
   Settings → Quick launcher (`pages/settings/quick_launch.rs`, in App after Controller) has a "How it works" card (the
   shortcut's keys, Enter, Shift Enter and the ↗ mark, one line each) and an "Opening it" card: the keyboard shortcut
   field (none unless set; refused with a line when the overlay, the screenshot or the replay has the keys, and the
-  replay's field refuses the launcher's), its registration status, the command to bind in the desktop's settings
-  (Linux, "Copy command") and "Open the quick launcher" to try it.
+  replay's field refuses the launcher's), its registration status ("Paused while a game is running." in dim text while
+  it is let go), the switch "Disable the shortcut while a game is running" (`pauseWhilePlaying`, off: the shortcut is
+  let go while a game Heronite started runs and taken again when the last ends), the command to bind in the desktop's
+  settings (Linux, "Copy command") and "Open the quick launcher" to try it. Its window off layer-shell is titled
+  "Heronite - Quick launcher" (fixed, in English, for window rules).
 
 ## Glass design system (menus, dialogs, pages, settings)
 

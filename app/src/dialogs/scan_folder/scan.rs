@@ -691,6 +691,14 @@ mod tests {
     }
 
     #[test]
+    fn folder_titles_keep_punctuation() {
+        let t = |n: &str| folder_title(Path::new(&format!("/g/{n}")));
+        assert_eq!(t("Tom Clancy's Rainbow Six"), "Tom Clancy's Rainbow Six");
+        assert_eq!(t("Warhammer 40,000 Gladius"), "Warhammer 40,000 Gladius");
+        assert_eq!(t("Ratchet & Clank [GOG]"), "Ratchet & Clank");
+    }
+
+    #[test]
     fn helpers_and_installers_are_not_games() {
         for name in ["unins000", "setup", "vc_redist.x64", "unitycrashhandler64", "crashreportclient", "dxsetup", "easyanticheat_setup"] {
             assert!(!may_be_game(name), "{name}");

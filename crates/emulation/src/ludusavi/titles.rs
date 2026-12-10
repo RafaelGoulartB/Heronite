@@ -227,7 +227,7 @@ mod tests {
             emulator_names(Some("retroarch"), "MK3", Some("/roms/Great Adventure (NA).sfc")),
             ["MK3 (RetroArch)", "Great Adventure (RetroArch)"]
         );
-        // Punctuation `clean_title` deletes from a manual title.
+        // A manual title typed without the ROM name's punctuation.
         assert_eq!(
             emulator_names(Some("retroarch"), "Game The Sequel", Some("/roms/Game: The Sequel (USA).sfc")),
             ["Game The Sequel (RetroArch)", "Game: The Sequel (RetroArch)"]

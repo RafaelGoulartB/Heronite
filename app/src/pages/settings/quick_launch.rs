@@ -1,7 +1,8 @@
 //! Settings → Quick launcher: what it is, its keyboard shortcut (none unless
 //! set; `quick-launch.json`, `heronite_data::quick_launch_prefs`), whether
-//! the desktop took it, the command to bind where a desktop gives apps no
-//! shortcut, and opening it now to try it. The service
+//! the desktop took it, whether it is let go while a game runs, the command
+//! to bind where a desktop gives apps no shortcut, and opening it now to try
+//! it. The service
 //! (`crate::quick_launch::hotkey`) registers the shortcut while the app runs.
 
 use gpui_kit::prelude::*;
@@ -13,7 +14,7 @@ use super::SettingsPage;
 use crate::icons::Icon;
 use crate::overlay::HotkeyState;
 use crate::theme;
-use crate::ui::controls::{button, button_sm, caption, card, row, ButtonKind};
+use crate::ui::controls::{button, button_sm, caption, card, row, toggle_row, ButtonKind};
 use crate::ui::fields::{hotkey_box, hotkey_press, labeled, meta_text, needs_modifier_text, HotkeyPress};
 use crate::ui::icon;
 
@@ -118,16 +119,21 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
             set_accelerator(String::new(), cx);
         }))
     });
-    let status: Option<(String, bool)> = match &d.quick_launch.taken {
-        Some(why) => Some((why.clone(), true)),
+    let service = crate::quick_launch::get(cx);
+    let pause_while_playing = service.as_ref().is_some_and(|s| s.read(cx).pause_while_playing());
+    let status: Option<(String, Rgba)> = match &d.quick_launch.taken {
+        Some(why) => Some((why.clone(), theme::danger_text())),
         None if accelerator.is_empty() => None,
+        None if service.as_ref().is_some_and(|s| s.read(cx).paused(cx)) => {
+            Some((tr!("Paused while a game is running.").into(), theme::text_dim()))
+        }
         None => {
-            let state = crate::quick_launch::get(cx).map(|s| s.read(cx).hotkey_state().clone()).unwrap_or_default();
+            let state = service.as_ref().map(|s| s.read(cx).hotkey_state().clone()).unwrap_or_default();
             match state {
                 HotkeyState::Idle => None,
-                HotkeyState::Registering => Some((tr!("Registering the shortcut…").into(), false)),
-                HotkeyState::Ready(_) => Some((tr!("Shortcut registered and ready.").into(), false)),
-                HotkeyState::Failed(e) => Some((e, true)),
+                HotkeyState::Registering => Some((tr!("Registering the shortcut…").into(), theme::success())),
+                HotkeyState::Ready(_) => Some((tr!("Shortcut registered and ready.").into(), theme::success())),
+                HotkeyState::Failed(e) => Some((e, theme::danger_text())),
             }
         }
     };
@@ -143,9 +149,19 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
         .child(meta_text(tr!(
             "Opens the quick launcher from anywhere while Heronite runs, in the tray too; press it again to close it. Click the field and press the key combination; Backspace removes it."
         )))
-        .children(status.map(|(text, error)| {
-            div().text_size(px(12.)).text_color(if error { theme::danger_text() } else { theme::success() }).child(text)
-        }));
+        .children(status.map(|(text, color)| div().text_size(px(12.)).text_color(color).child(text)));
+    let pause = toggle_row(
+        "quick-launch-pause-while-playing",
+        tr!("Disable the shortcut while a game is running"),
+        Some(tr!("A game Heronite started gets these keys instead; the shortcut works again when the last one ends.")),
+        pause_while_playing,
+    )
+    .on_click(move |_, _, cx| {
+        if let Some(service) = crate::quick_launch::get(cx) {
+            service.update(cx, |s, cx| s.set_pause_while_playing(!pause_while_playing, cx));
+        }
+    })
+    .into_any_element();
     let command = d.quick_launch.command.clone().map(|command| {
         let description = tr!(
             "Where the desktop takes no shortcut from Heronite, bind a key to this command in its keyboard settings. It also starts Heronite when it is not running: {command}",
@@ -202,7 +218,7 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
         .child(caption(tr!("How it works")))
         .child(how)
         .child(caption(tr!("Opening it")))
-        .child(card([shortcut.into_any_element()].into_iter().chain(command).chain([try_it])))
+        .child(card([shortcut.into_any_element(), pause].into_iter().chain(command).chain([try_it])))
         .into_any_element()
 }
 

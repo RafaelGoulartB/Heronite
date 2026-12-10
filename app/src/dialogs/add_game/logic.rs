@@ -13,14 +13,17 @@ use heronite_wine::WineInstallation;
 /// Heroic's title field is limited to 40 characters.
 pub const TITLE_MAX: usize = 40;
 
-/// `handleTitle`: `removeSpecialcharacters`, then the 40 character limit.
+/// Heroic's `handleTitle` without its `removeSpecialcharacters` step: control
+/// characters go and the title is cut to 40 characters. Punctuation stays
+/// (`Tom Clancy's`, `Ratchet & Clank`); what needs a file-safe name (the Wine
+/// prefix, see [`suggested_prefix`]) strips it itself. Spaces are left alone,
+/// as this runs on every keystroke of the title field; saving trims them.
 ///
-/// Both steps are lossy: a ROM's tags stay (`Game (NA)`), punctuation such as
-/// `: ! ' & +` is deleted, and long names are cut. The Ludusavi save lookup
-/// therefore also tries the ROM file name — see
+/// A ROM's tags stay (`Game (NA)`) and long names are cut, so the Ludusavi
+/// save lookup also tries the ROM file name — see
 /// `crates/emulation/src/ludusavi/titles.rs`.
 pub fn clean_title(raw: &str) -> String {
-    remove_special_characters(raw).chars().take(TITLE_MAX).collect()
+    raw.chars().filter(|c| !c.is_control()).take(TITLE_MAX).collect()
 }
 
 /// The title to store as the Collection title when editing: the typed one,
@@ -265,10 +268,10 @@ mod tests {
     use heronite_launch::probe::FakeProbe;
 
     #[test]
-    fn titles_lose_special_characters_and_are_capped() {
-        assert_eq!(clean_title("Sonic: The Hedgehog™ 2?"), "Sonic The Hedgehog 2");
+    fn titles_keep_punctuation_and_are_capped() {
+        assert_eq!(clean_title("Sonic: The Hedgehog™ 2?"), "Sonic: The Hedgehog™ 2?");
         assert_eq!(clean_title(&"a".repeat(60)).chars().count(), 40);
-        assert_eq!(clean_title("Ação & Reação"), "Ação  Reação");
+        assert_eq!(clean_title("Ação & Reação\n"), "Ação & Reação");
     }
 
     #[test]
