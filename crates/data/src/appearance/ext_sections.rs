@@ -9,7 +9,9 @@
 //! key of their own (`extSections`). A section never placed goes after the
 //! section its extension asks for (its widget's `default_anchor`, see
 //! [`ExtSections::with_suggested`]), else after [`DEFAULT_AFTER`], after the
-//! placed ones; switching it off records that
+//! placed ones. Moving any block in Settings places every section where it
+//! shows then, a suggested one included, and that is what is saved;
+//! switching it off records that
 //! alone (no `after`), so it stays where it shows. The places of extensions
 //! not installed are kept, and so is a place after a section this build does
 //! not know (a newer build's): it shows after [`DEFAULT_AFTER`] here.
