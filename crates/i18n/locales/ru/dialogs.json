@@ -438,7 +438,7 @@
   "Saved empty. Click to keep a value.": "Сохранится пустым. Нажмите, чтобы оставить значение.",
   "Off: {sources}": "Отключено: {sources}",
   "Nothing found for “{query}”.": "По запросу «{query}» ничего не найдено.",
-  "Only one source found a game for this name, and its name is not quite the same.": "Только один источник нашёл игру, но её название немного отличается.",
+  "Only one independent source supports this title match.": "Это совпадение по названию подтверждается только одним независимым источником.",
   "Open Settings → Metadata": "Открыть «Настройки → Метаданные»",
   "Pinned: every update uses this game": "Закреплено: при каждом обновлении используется эта игра",
   "Reading what the sources proposed…": "Обработка ответов от источников…",

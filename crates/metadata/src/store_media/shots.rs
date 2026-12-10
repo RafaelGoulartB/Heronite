@@ -3,6 +3,8 @@
 //! ffmpeg does not play). Each source answers for the game its record
 //! already matched, so nothing is searched here:
 //!
+//! - GameDB: an already matched GameDB or IGDB id, read from the shared
+//!   cached game record without an API key.
 //! - IGDB: the record's IGDB id (`games` → `screenshots.image_id`), with the
 //!   user's keys.
 //! - The store: a GOG game's product (`api.gog.com/products/<id>?expand=screenshots`),
@@ -35,6 +37,8 @@ pub const MAX_SHOTS: usize = 12;
 pub struct ShotsGame {
     /// The IGDB id the record matched.
     pub igdb_id: Option<i64>,
+    /// The GameDB or IGDB catalogue id of a PC copy (not an emulated game).
+    pub gamedb_id: Option<u64>,
     /// The game's GOG product id, when one of its copies is a GOG game.
     pub gog_id: Option<String>,
     /// The screenshots an Amazon copy's library entry lists.

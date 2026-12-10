@@ -6,6 +6,7 @@ use std::path::Path;
 use heronite_data::settings::STORE_MEDIA;
 
 use super::MetadataService;
+use crate::sources::SourceContext;
 use crate::store_media::{kept_or_fetched, shots, steam_for, MediaGame, SteamTarget, StoreMedia};
 use crate::types::Lookup;
 
@@ -37,6 +38,10 @@ impl MetadataService {
                     Some(i) => kept_or_fetched(dir, "igdb", &i.to_string(), || shots::igdb(&self.igdb, &self.http, &self.credentials(), i))
                         .map(|m| (None, m)),
                     None => continue,
+                },
+                crate::gamedb::ID => match o.gamedb_id {
+                    Some(id) if id != 0 => self.gamedb.media(&SourceContext::new(&self.paths, &self.http), id).map(|m| (None, m)),
+                    _ => continue,
                 },
                 "store" => match &o.gog_id {
                     Some(g) => kept_or_fetched(dir, "gog", g, || shots::gog(&self.http, g)).map(|m| (None, m)),

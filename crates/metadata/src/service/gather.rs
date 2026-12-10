@@ -210,6 +210,16 @@ impl MetadataService {
         if said_not_on(record::STEAM) {
             game_view.steam_app_id = None;
         }
+        // An unlinked IGDB record is not identity evidence for GameDB either,
+        // even if its old id is still present in the request.
+        if said_not_on("igdb") {
+            game_view.igdb_id = None;
+        }
+        // A game pinned on IGDB is that game, not the one the record matched
+        // before (GameDB takes the IGDB id as a sure match).
+        if let Some(pin) = pins.get("igdb") {
+            game_view.igdb_id = pin.parse().ok();
+        }
         let game_view = game_view;
         let ctx = SourceContext::new(&self.paths, &self.http);
         let settings = ctx.settings();
@@ -264,7 +274,10 @@ impl MetadataService {
                 if !source.health().is_ok() {
                     return Plan::Not(NotAsked::Failing);
                 }
-                if !Self::wanted(d, game, game_view) {
+                if !Self::wanted(d, game, game_view)
+                    || (d.id == crate::gamedb::ID
+                        && !fields.iter().any(|f| d.provides(f) && crate::sources::is_field_on(settings, &d.id, f)))
+                {
                     return Plan::Not(NotAsked::NotChosen);
                 }
                 let linkable = d.searchable && d.link_for.as_ref().is_some_and(|a| a.matches(game_view));

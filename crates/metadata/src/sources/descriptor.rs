@@ -257,8 +257,16 @@ pub struct SourceGame {
     pub app_name: String,
     pub runner: String,
     pub title: String,
+    /// The title already saved in the local library, as an alternate
+    /// native-ID recovery hint for GameDB. Not part of the extension API.
+    #[serde(skip)]
+    pub overlay_title: Option<String>,
     /// The argument's, else the overlay's. `None` = not on Steam as far as we know.
     pub steam_app_id: Option<String>,
+    /// Native Steam or GOG identity, excluding linked copies. Not part of
+    /// the extension API.
+    #[serde(skip)]
+    pub metadata_store_id: Option<String>,
     /// IGDB id picked by the user or matched before.
     pub igdb_id: Option<i64>,
     pub lutris_slug: Option<String>,
@@ -309,7 +317,9 @@ impl SourceGame {
             app_name: args.app_name.clone(),
             runner: args.runner.clone(),
             title: args.title.clone(),
+            overlay_title: overlay.map(|m| &m.title).filter(|title| !title.trim().is_empty()).cloned(),
             steam_app_id: non_empty(args.steam_app_id.as_ref()).or_else(|| non_empty(overlay.and_then(|m| m.steam_app_id.as_ref()))),
+            metadata_store_id: crate::gamedb::store_key(args, overlay),
             igdb_id: args.igdb_id,
             lutris_slug: args.lutris_slug.clone(),
             language: args.language.clone(),

@@ -54,6 +54,8 @@ impl MetadataSource for LibretroSource {
                 match_id: None,
                 metadata: md,
                 adult_pictures: Vec::new(),
+                series_options: Vec::new(),
+                series_needs_review: false,
             })
         })
     }

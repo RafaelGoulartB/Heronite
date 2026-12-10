@@ -98,8 +98,21 @@ impl MetadataDialog {
     /// the game has.
     pub(super) fn default_pick(&self, field: &str) -> String {
         let Some(p) = &self.preview else { return KEEP.into() };
+        // GameDB must not replace manual values by default in the
+        // per-game dialog. The user can still choose their value.
+        if self.current().and_then(|m| m.field_sources.get(field)).is_some_and(|s| s == "manual")
+            && p.proposed.field_sources.get(field).is_some_and(|s| s == "gamedb")
+        {
+            return KEEP.into();
+        }
         match p.proposed.field_sources.get(field) {
-            Some(source) if p.candidates.iter().any(|c| &c.source == source && !format_value(Some(&c.metadata), field).is_empty()) => {
+            Some(source)
+                if p.candidates.iter().any(|c| {
+                    &c.source == source
+                        && !format_value(Some(&c.metadata), field).is_empty()
+                        && !(field == "series" && c.series_needs_review)
+                }) =>
+            {
                 source.clone()
             }
             _ => KEEP.into(),
@@ -244,7 +257,19 @@ impl MetadataDialog {
         let service = self.service.clone();
         let mut args = self.args();
         let fields = self.visible_fields();
-        args.field_picks = Some(fields.iter().map(|f| (f.to_string(), self.pick(f))).collect());
+        args.field_picks = Some(
+            fields
+                .iter()
+                .filter(|f| {
+                    // Keeping an empty series by default is not a manual edit.
+                    **f != "series"
+                        || self.pick(f) != KEEP
+                        || !format_value(self.current(), f).is_empty()
+                        || !preview.candidates.iter().any(|c| c.series_needs_review && c.metadata.series.is_some())
+                })
+                .map(|f| (f.to_string(), self.pick(f)))
+                .collect(),
+        );
         args.locks = (!self.locks.is_empty()).then(|| self.locks.clone());
         let fetched = self.has_fetch();
         let locks: IndexMap<String, bool> = self.locks.clone();

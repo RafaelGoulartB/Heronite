@@ -68,7 +68,11 @@ impl MetadataDialog {
             .as_ref()
             .map(|p| p.candidates.iter().filter(|c| !format_value(Some(&c.metadata), field).is_empty()).map(|c| c.source.clone()).collect())
             .unwrap_or_default();
-        if !format_value(self.current(), field).is_empty() {
+        // An unconfirmed series must be an explicit choice, even for a
+        // game with no series yet (a single source otherwise has no picker).
+        let unconfirmed = field == "series"
+            && self.preview.as_ref().is_some_and(|p| p.candidates.iter().any(|c| c.series_needs_review && c.metadata.series.is_some()));
+        if unconfirmed || !format_value(self.current(), field).is_empty() {
             ids.push(KEEP.to_string());
         }
         let mut groups: Vec<(String, Vec<String>)> = Vec::new();
@@ -93,14 +97,27 @@ impl MetadataDialog {
             .collect()
     }
 
-    fn names(&self, choice: &Choice, sep: &str) -> String {
-        choice.sources().map(|id| words::source_name(&self.service, id)).collect::<Vec<_>>().join(sep)
+    fn names(&self, field: &str, choice: &Choice, sep: &str) -> String {
+        choice
+            .sources()
+            .map(|id| {
+                let name = words::source_name(&self.service, id);
+                if field == "series"
+                    && self.preview.as_ref().is_some_and(|p| p.candidates.iter().any(|c| &c.source == id && c.series_needs_review))
+                {
+                    format!("{name} · {}", tr!("Review"))
+                } else {
+                    name
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(sep)
     }
 
     /// A segment: the names of the sources that have this value (or "Keep
     /// current"), "· current" when the game has it too.
     fn segment(&self, field: &'static str, choice: &Choice, picked: bool, frozen: bool, cx: &mut Context<Self>) -> Stateful<Div> {
-        let names = self.names(choice, " + ");
+        let names = self.names(field, choice, " + ");
         let only_keep = names.is_empty();
         let source = choice.pick.clone();
         let (hover_field, hover_source) = (field, source.clone());
@@ -160,7 +177,7 @@ impl MetadataDialog {
             return column.child(track.when(frozen, |d| d.opacity(0.4)));
         }
         let Some(choice) = choices.first() else { return column };
-        let names = self.names(choice, ", ");
+        let names = self.names(field, choice, ", ");
         let line = match (choice.sources().count(), choice.keeps()) {
             (0, _) => tr!("No source has it").to_string(),
             (1, false) => tr!("Only {source}", source = names),

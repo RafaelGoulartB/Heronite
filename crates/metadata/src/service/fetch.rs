@@ -116,8 +116,17 @@ pub(super) fn decide(
     is_picture: &dyn Fn(&str) -> bool,
 ) -> Decision {
     let (pictures, details): (Vec<&MetadataCandidate>, Vec<&MetadataCandidate>) = candidates.iter().partition(|c| is_picture(&c.source));
-    let guesses: Vec<Guess<'_>> =
-        details.iter().map(|c| Guess { matched_by: c.matched_by, title: c.match_name.as_deref(), year: c.match_year }).collect();
+    let guesses: Vec<Guess<'_>> = details
+        .iter()
+        .map(|c| Guess {
+            matched_by: c.matched_by,
+            title: c.match_name.as_deref(),
+            year: c.match_year,
+            // GameDB republishes the IGDB catalogue, not independent
+            // corroboration of a fuzzy title found by both sources.
+            evidence_family: matches!(c.source.as_str(), "igdb" | crate::gamedb::ID).then_some("igdb"),
+        })
+        .collect();
     let known: Vec<SourceMatch> = current
         .map(|md| {
             record::source_matches(md)
@@ -131,8 +140,10 @@ pub(super) fn decide(
                 .collect()
         })
         .unwrap_or_default();
-    let anchors: Vec<Guess<'_>> =
-        known.iter().map(|m| Guess { matched_by: Some(MatchedBy::SourceId), title: m.title.as_deref(), year: m.year }).collect();
+    let anchors: Vec<Guess<'_>> = known
+        .iter()
+        .map(|m| Guess { matched_by: Some(MatchedBy::SourceId), title: m.title.as_deref(), year: m.year, evidence_family: None })
+        .collect();
     match judge(&guesses, &anchors) {
         Verdict::Save(used) => {
             let used: Vec<&MetadataCandidate> = used.into_iter().map(|i| details[i]).collect();
@@ -290,7 +301,13 @@ impl MetadataService {
         let preserve_manual = if has_picks { false } else { args.preserve_manual.unwrap_or(args.overwrite_existing == Some(false)) };
         let settings = self.metadata_settings();
         let priority = with_preferred_source(&self.game_orders(sources, args, current, candidates, &settings), args.source.as_deref());
-        let usable = Self::usable(&settings, candidates);
+        let mut usable = Self::usable(&settings, candidates);
+        let series_pick = args.field_picks.as_ref().and_then(|p| p.get("series"));
+        for (source, md) in &mut usable {
+            if candidates.iter().any(|c| c.source == *source && c.series_needs_review) && series_pick != Some(source) {
+                clear_field(md, "series");
+            }
+        }
         let merge_candidates: Vec<MergeCandidate<'_>> = usable.iter().map(|(source, md)| MergeCandidate { source, metadata: md }).collect();
         // A field the user picked a source for is merged, kept family or not.
         let mut fields = self.fetch_fields(args);
@@ -621,6 +638,34 @@ mod tests {
         // A lone details guess still goes to review, the picture with it.
         let d = decide_details(&[guess("lutris", "Doom 64", "1997"), picture("Doom 64", MatchedBy::ExactTitle)], None);
         assert_eq!((d.used.len(), d.review), (0, Some(ReviewReason::LoneGuess)));
+    }
+
+    #[test]
+    fn igdb_and_gamedb_guesses_need_independent_evidence() {
+        let igdb = guess("igdb", "Doom", "1993");
+        let gamedb = guess(crate::gamedb::ID, "Doom", "1993");
+        let lutris = guess("lutris", "Doom", "1993");
+        let steam = guess("steam", "Doom", "2016");
+        let launchbox = guess("launchbox", "Doom", "2016");
+        let used = |d: Decision| d.used.into_iter().map(|c| c.source).collect::<Vec<_>>();
+
+        let only_catalogue = decide_details(&[igdb.clone(), gamedb.clone()], None);
+        assert_eq!((only_catalogue.used.len(), only_catalogue.review), (0, Some(ReviewReason::LoneGuess)));
+        let corroborated = decide_details(&[igdb.clone(), gamedb.clone(), lutris.clone()], None);
+        assert_eq!(corroborated.review, None);
+        assert_eq!(used(corroborated), ["igdb", "gamedb", "lutris"]);
+
+        let tied = decide_details(&[igdb.clone(), gamedb.clone(), lutris, steam.clone(), launchbox.clone()], None);
+        assert_eq!((tied.used.len(), tied.review), (0, Some(ReviewReason::SourcesDisagree)));
+        let independent_majority = decide_details(&[igdb.clone(), gamedb.clone(), steam, launchbox], None);
+        assert_eq!(independent_majority.review, None);
+        assert_eq!(used(independent_majority), ["steam", "launchbox"]);
+
+        let mut verified = gamedb;
+        verified.matched_by = Some(MatchedBy::SteamId);
+        let native = decide_details(&[igdb, verified], None);
+        assert_eq!(native.review, None);
+        assert_eq!(used(native), ["igdb", "gamedb"]);
     }
 
     #[test]

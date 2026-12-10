@@ -19,6 +19,7 @@ fn registry() -> SourceRegistry {
         stores: Arc::new(StoreLibraries::default()),
         playnite: Arc::new(RwLock::new(None)),
         launchbox: Arc::new(crate::launchbox::LaunchBox::new()),
+        gamedb: Arc::new(crate::gamedb::GameDbState::default()),
     })
 }
 
@@ -30,9 +31,9 @@ fn ids<'a>(list: impl Iterator<Item = &'a SourceDescriptor>) -> Vec<&'a str> {
 fn lookups_keep_the_provider_order() {
     let reg = registry();
     let lookups: Vec<&str> = reg.lookups().map(|s| s.descriptor().id.as_str()).collect();
-    assert_eq!(lookups, ["igdb", "steam", "store", "lutris", "playnite", "launchbox", "steamgriddb", "libretro"]);
+    assert_eq!(lookups, ["igdb", "steam", "store", "lutris", "playnite", "launchbox", "steamgriddb", "libretro", "gamedb"]);
     let online: Vec<&str> = reg.lookups().map(|s| s.descriptor()).filter(|d| d.network).map(|d| d.id.as_str()).collect();
-    assert_eq!(online, ["igdb", "steam", "lutris", "steamgriddb", "libretro"], "the sources that use the network");
+    assert_eq!(online, ["igdb", "steam", "lutris", "steamgriddb", "libretro", "gamedb"], "the sources that use the network");
     assert_eq!(
         ids(reg.descriptors()),
         [
@@ -47,7 +48,8 @@ fn lookups_keep_the_provider_order() {
             "webimages",
             "howlongtobeat",
             "steamtags",
-            "protondb"
+            "protondb",
+            "gamedb"
         ]
     );
     assert_eq!(ids(reg.descriptors()), ids(builtin_descriptors().iter()));
@@ -77,10 +79,10 @@ fn details_sources_and_two_pictures_sources_have_a_lookup() {
 
 #[test]
 fn offered_details_sources_leave_playnite_out() {
-    assert_eq!(ids(offered(SourceKind::Details)), ["igdb", "steam", "store", "lutris", "launchbox"]);
+    assert_eq!(ids(offered(SourceKind::Details)), ["igdb", "steam", "store", "lutris", "launchbox", "gamedb"]);
     assert!(registry().get("playnite").is_some_and(|d| d.hidden));
     let names: Vec<&str> = offered(SourceKind::Details).map(|d| d.name.as_str()).collect();
-    assert_eq!(names, ["IGDB", "Steam", "Store", "Lutris", "LaunchBox"]);
+    assert_eq!(names, ["IGDB", "Steam", "Store", "Lutris", "LaunchBox", "LizardByte GameDB"]);
 }
 
 #[test]
@@ -90,7 +92,10 @@ fn cover_families_by_source() {
     assert_eq!(gives("coverSquare"), ["launchbox", "steamgriddb", "libretro"]);
     assert_eq!(gives("coverWide"), ["steam", "store", "launchbox", "steamgriddb", "libretro"]);
     // The tall cover keeps its sources; IGDB and Lutris give only that one.
-    assert_eq!(gives("cover"), ["igdb", "steam", "store", "lutris", "playnite", "launchbox", "steamgriddb", "libretro", "webimages"]);
+    assert_eq!(
+        gives("cover"),
+        ["igdb", "steam", "store", "lutris", "playnite", "launchbox", "steamgriddb", "libretro", "webimages", "gamedb"]
+    );
     // No background: its screenshots are 240 to 512 px wide.
     assert!(!gives("hero").contains(&"libretro"));
     // Logos: the pictures sources that have them; Steam's and the stores'
@@ -140,6 +145,64 @@ fn source_game_takes_the_steam_id_from_the_overlay_when_missing() {
     assert_eq!(SourceGame::new(&args(Some("")), Some(&o), &[]).steam_app_id.as_deref(), Some("620"));
     assert_eq!(SourceGame::new(&args(Some("400")), Some(&o), &[]).steam_app_id.as_deref(), Some("400"));
     assert_eq!(SourceGame::new(&args(Some("")), None, &[]).steam_app_id, None);
+}
+
+#[test]
+fn source_game_metadata_identity_requires_the_native_store() {
+    let mut a = args(Some("620"));
+    assert_eq!(SourceGame::new(&a, None, &[]).metadata_store_id, None, "linked Steam id alone");
+    a.app_name = "steam_620".into();
+    assert_eq!(SourceGame::new(&a, None, &[]).metadata_store_id.as_deref(), Some("steam-620"));
+    let manual = overlay(|m| {
+        m.source = "manual".into();
+        m.steam_app_id = Some("620".into());
+    });
+    assert!(SourceGame::new(&a, Some(&manual), &[]).metadata_store_id.is_none(), "overlay overrides inferred native identity");
+    let steam = overlay(|m| {
+        m.source = "steam".into();
+        m.steam_app_id = Some("400".into());
+    });
+    let game = SourceGame::new(&a, Some(&steam), &[]);
+    assert_eq!(game.steam_app_id.as_deref(), Some("620"));
+    assert_eq!(game.metadata_store_id.as_deref(), Some("steam-400"), "own overlay id, not a joined id");
+    let mut wire = serde_json::to_value(&game).unwrap();
+    assert!(wire.get("metadataStoreId").is_none());
+    wire["metadataStoreId"] = serde_json::json!("steam-620");
+    assert!(serde_json::from_value::<SourceGame>(wire).unwrap().metadata_store_id.is_none());
+
+    a.runner = "gog".into();
+    a.app_name = "1259935712".into();
+    assert_eq!(SourceGame::new(&a, None, &[]).metadata_store_id.as_deref(), Some("gog-1259935712"));
+    for invalid in ["0", "not-a-number", "-1"] {
+        a.app_name = invalid.into();
+        assert!(SourceGame::new(&a, None, &[]).metadata_store_id.is_none());
+    }
+    let emulator = overlay(|m| m.launch_kind = "emulator".into());
+    a.runner = "steam".into();
+    a.app_name = "620".into();
+    assert!(SourceGame::new(&a, Some(&emulator), &[]).metadata_store_id.is_none());
+}
+
+#[test]
+fn source_game_keeps_the_overlay_title_as_an_internal_hint_only() {
+    let mut a = args(Some("37420"));
+    a.title = "Time Gentlemen, Please! and Ben There, Dan That! Special Edition Double Pack".into();
+    let mut o = overlay(|m| m.title = "Ben There, Dan That!".into());
+    let game = SourceGame::new(&a, Some(&o), &[]);
+    assert_eq!(game.title, a.title);
+    assert_eq!(game.overlay_title.as_deref(), Some(o.title.as_str()));
+
+    // The extra library title is not part of the serialized extension input.
+    let mut wire = serde_json::to_value(&game).unwrap();
+    assert!(wire.get("overlayTitle").is_none());
+    wire["overlayTitle"] = serde_json::json!("not a native library hint");
+    let decoded: SourceGame = serde_json::from_value(wire).unwrap();
+    assert_eq!(decoded.title, a.title);
+    assert_eq!(decoded.overlay_title, None);
+
+    o.title = "  ".into();
+    assert_eq!(SourceGame::new(&a, Some(&o), &[]).overlay_title, None);
+    assert_eq!(SourceGame::new(&a, None, &[]).overlay_title, None);
 }
 
 #[test]
@@ -299,6 +362,36 @@ fn launchbox_is_for_emulated_games_and_pc_games_on_request() {
     assert!(!reg.downloaded(&paths, "launchbox") && reg.downloaded(&paths, "igdb"));
     assert_eq!(reg.download_state(&paths, "launchbox"), Some(DownloadState::default()));
     assert_eq!(reg.download_state(&paths, "igdb"), None);
+}
+
+#[test]
+fn gamedb_offers_only_supported_pc_game_metadata() {
+    let reg = registry();
+    let d = reg.get("gamedb").unwrap();
+    assert!(d.searchable && d.network && d.needs == Needs::Nothing);
+    assert_eq!(d.applies_to, AppliesTo::Pc);
+    assert!(d.about.as_deref().is_some_and(|about| about.starts_with("Data from IGDB via LizardByte GameDB.")));
+    assert_eq!(d.finds_by, [MatchedBy::SourceId, MatchedBy::SteamId, MatchedBy::Game, MatchedBy::ExactTitle, MatchedBy::FuzzyTitle]);
+    assert_eq!(
+        d.provides,
+        [
+            "description",
+            "releaseDate",
+            "developers",
+            "genres",
+            "themes",
+            "gameModes",
+            "platforms",
+            "series",
+            "criticScore",
+            "ageRatings",
+            "cover",
+            "hero",
+            STORE_MEDIA,
+        ]
+    );
+    assert!(!d.applies_to.matches(&SourceGame { emulated: true, ..Default::default() }));
+    assert!(d.applies_to.matches(&SourceGame::default()));
 }
 
 #[test]

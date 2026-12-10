@@ -109,6 +109,7 @@ impl Server {
             steam_store: format!("{b}/steam"),
             steam_api: format!("{b}/steamapi"),
             steam_community: format!("{b}/community"),
+            gamedb: format!("{b}/gamedb"),
             lutris: format!("{b}/lutris"),
             launchbox: format!("{b}/launchbox"),
             launchbox_images: format!("{b}/lbimages"),
