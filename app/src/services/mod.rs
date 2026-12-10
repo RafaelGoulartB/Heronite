@@ -17,6 +17,7 @@ pub mod replay;
 pub mod script_install;
 pub mod session;
 pub mod steam_library;
+pub mod steam_watch;
 pub mod sunshine;
 pub mod sync;
 pub mod themes;

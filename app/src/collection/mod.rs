@@ -77,6 +77,7 @@ mod selection;
 mod sideload_uninstall;
 mod smart_groups;
 mod steam_copy;
+mod steam_installs;
 mod steam_pill;
 mod store_badges;
 pub(crate) mod store_media;
@@ -330,8 +331,14 @@ pub struct CollectionView {
     theme_logo: Option<theme_layout::LogoChain>,
     /// Cached evaluated/measured `layouts/card.xml` plans for the active theme.
     theme_card_cache: theme_layout::CardPlanCache,
-    /// Re-checks install presence (with a cooldown) when the window regains focus.
+    /// Re-checks install presence and Steam's install states (each with a
+    /// cooldown) when the window regains focus.
     _health_activation: Subscription,
+    /// The watch on Steam's libraries (`steam_installs.rs`), with the idle jobs.
+    steam_watch: Option<crate::services::steam_watch::SteamWatch>,
+    /// When the window becoming active last read Steam's install states
+    /// (`steam_installs.rs`, at most once per its cooldown).
+    steam_recheck: Option<Instant>,
 }
 
 impl CollectionView {
@@ -439,6 +446,7 @@ impl CollectionView {
         let health_activation = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() && this.playing.is_empty() && !crate::env::flag("HERONITE_DISABLE_IDLE_JOBS") {
                 this.scan_install_health(true, cx);
+                this.recheck_steam_installs(cx);
             }
         });
 
@@ -551,6 +559,8 @@ impl CollectionView {
             theme_logo: None,
             theme_card_cache: Default::default(),
             _health_activation: health_activation,
+            steam_watch: None,
+            steam_recheck: None,
         };
         this.apply_start_view();
         window.focus(&this.focus_handle, cx);
