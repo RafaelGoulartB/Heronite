@@ -1,0 +1,10 @@
+{
+  "A program, or a .bat, .cmd or .ps1 script": "Program veya .bat, .cmd ya da .ps1 betiği",
+  "Adds its variables and arguments to this game": "Değişkenlerini ve argümanlarını bu oyuna ekler",
+  "Adds its variables and arguments to this game, without duplicates.": "Değişkenlerini ve parametrelerini bu oyuna tekrar oluşturmadan ekler.",
+  "Nothing to save: add environment variables or game arguments first.": "Kaydedilecek bir şey yok: Önce ortam değişkenlerini veya oyun argümanlarını ekleyin.",
+  "Saves this game's variables and arguments under a name, to reuse in other games.": "Bu oyunun değişkenlerini ve bağımsız değişkenlerini diğer oyunlarda yeniden kullanmak üzere bir adla kaydeder.",
+  "Steam starts the game itself, as from its library. Heronite runs these when you play from Heronite.": "Steam oyunu kendi kütüphanesinden açar gibi doğrudan başlatır. Heronite, oyunu Heronite’tan başlattığınızda bu işlemleri yürütür.",
+  "This game's variables and arguments, for other games": "Bu oyunun değişkenlerini ve argümanlarını başka oyunlarda kullan",
+  "Trainers and tools started with the game and closed with it.": "Oyunla birlikte başlatılan ve kapatılan hile araçları ve diğer araçlar."
+}

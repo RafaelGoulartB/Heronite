@@ -1,0 +1,11 @@
+{
+  "ModuleConfig.xml is not valid: {error}": "ModuleConfig.xml geçersiz: {error}",
+  "The option {flag} is not set to {value}": "{flag} seçeneği {value} olarak ayarlanmamış",
+  "This mod has no FOMOD installer": "Bu modun FOMOD yükleyicisi yok",
+  "This mod uses a scripted installer (script.cs), which Heronite cannot run": "Bu modun betikli kurulum programını (script.cs) Heronite çalıştıramıyor",
+  "could not read ModuleConfig.xml: {error}": "ModuleConfig.xml okunamadı: {error}",
+  "{file} is installed but not enabled": "{file} yüklü ancak etkin değil",
+  "{file} is not installed": "{file} kurulu değil",
+  "{file} must be installed and not enabled": "{file} kurulu ama devre dışı olmalı",
+  "{file} must not be installed": "{file} yüklenmemeli"
+}

@@ -1,0 +1,19 @@
+{
+  "An update of Heronite is using {path}": "Bir Heronite güncellemesi {path} yolunu kullanıyor",
+  "Could not move {path} to the Recycle Bin: {error}": "{path} Geri Dönüşüm Kutusu’na taşınamadı: {error}",
+  "Deleted. Heronite downloads them again when needed.": "Silindi. Heronite gerektiğinde tekrar indirir.",
+  "Disk space of games, store tools, caches": "Oyunların, mağaza araçlarının ve önbelleklerin kapladığı alan",
+  "GOG redistributables": "GOG yeniden dağıtılabilir paketleri",
+  "Heronite updates": "Heronite güncellemeleri",
+  "Leftover folders go to the Recycle Bin, where they can be restored; the rest is deleted.": "Artan klasörler geri yüklenebilecekleri Geri Dönüşüm Kutusu’na taşınır; diğer veriler silinir.",
+  "Move to the Recycle Bin": "Geri Dönüşüm Kutusu’na taşı",
+  "No game points to these folders any more. They go to the Recycle Bin, where they can be restored.": "Artık hiçbir oyun bu klasörleri kullanmıyor. Geri yüklenebilecekleri Geri Dönüşüm Kutusu’na taşınırlar.",
+  "Old downloads": "Eski indirmeler",
+  "Press A again to move it to the Recycle Bin": "Geri Dönüşüm Kutusu’na taşımak için A düğmesine tekrar basın",
+  "Store tools": "Mağaza araçları",
+  "To the Recycle Bin": "Geri Dönüşüm Kutusu’na taşı",
+  "Unfinished download of {name}": "{name} indirmesi tamamlanmadı",
+  "{freed} freed, {trashed} moved to the Recycle Bin": "{freed} boşaltıldı, {trashed} Geri Dönüşüm Kutusu’na taşındı",
+  "{path} is on a removable drive, which has no Recycle Bin": "{path} çöp kutusu olmayan çıkarılabilir bir sürücüde",
+  "{size} moved to the Recycle Bin": "{size} Geri Dönüşüm Kutusu’na taşındı"
+}

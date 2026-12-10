@@ -1,0 +1,5 @@
+{
+  "Leave it empty to use the one in the data folder ({path}).": "Veri klasöründekini ({path}) kullanmak için boş bırakın.",
+  "Windows programs do not run on {system} without Wine": "Windows programları, {system} üzerinde Wine olmadan çalışmaz",
+  "{platform} programs do not run on {system}": "{platform} programları {system} üzerinde çalışmaz"
+}

@@ -1,0 +1,9 @@
+{
+  "Could not load the save folders: {error}": "Kayıt klasörleri yüklenemedi: {error}",
+  "Default folder": "Varsayılan klasör",
+  "GOG lists these folders. They are kept in the game's settings (gogSaves).": "GOG bu klasörleri listeler. Klasörler oyun ayarlarında (gogSaves) saklanır.",
+  "GOG lists these folders. They are kept in the game's settings (gogSaves); refresh them after changing the Wine prefix.": "GOG bu klasörleri listeler. Oyun ayarlarında (gogSaves) saklanırlar. Wine prefix’ini değiştirdikten sonra listeyi yenileyin.",
+  "Loading the save folders…": "Kayıt klasörleri yükleniyor…",
+  "Refresh locations": "Konumları yenile",
+  "Save folders": "Kayıt klasörleri"
+}

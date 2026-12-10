@@ -52,6 +52,7 @@ fn region_of(lang: Lang) -> &'static str {
         // closest thing to it.
         Lang::ZhCn => "World",
         Lang::Ru => "Russia",
+        Lang::Tr => "Europe",
     }
 }
 

@@ -1,0 +1,8 @@
+{
+  "Default order": "Varsayılan sıralama",
+  "Not unlocked": "Kilidi açılmadı",
+  "Unlocked": "Açılanlar",
+  "{percent} of players": "oyuncuların {percent} kadarı",
+  "{unlocked} of {total} unlocked": "{unlocked} / {total} açıldı",
+  "{unlocked} of {total} unlocked · last on {date}": "{unlocked} / {total} açıldı · son açılış: {date}"
+}

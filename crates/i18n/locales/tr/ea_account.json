@@ -1,0 +1,23 @@
+{
+  "Connect EA account": "EA hesabını bağla",
+  "Connected to your EA account": "EA hesabınıza bağlı",
+  "Could not keep the EA sign-in: {error}": "EA oturumu kaydedilemedi: {error}",
+  "Could not read your EA library: {error}. Your installed EA games are not affected.": "EA kütüphaneniz okunamadı: {error}. Yüklü EA oyunlarınız etkilenmez.",
+  "Could not sign in to EA: {error}": "EA oturumu açılamadı: {error}",
+  "Disconnected. The games your EA account brought stay in your Collection.": "Bağlantı kaldırıldı. EA hesabınızdan içe aktarılan oyunlar Koleksiyon’da kalır.",
+  "EA account connected: {name}": "EA hesabı bağlandı: {name}",
+  "EA account not connected": "EA hesabı bağlı değil",
+  "EA changed how its service answers, so your EA library cannot be read for now; a Heronite update may be needed. Your installed EA games are not affected.": "EA hizmetinin yanıt biçimi değiştiği için EA kütüphaneniz şu anda okunamıyor. Heronite’ın güncellenmesi gerekebilir. Yüklü EA oyunlarınız etkilenmez.",
+  "EA did not finish the sign-in. Try again.": "EA oturum açma işlemini tamamlamadı. Yeniden deneyin.",
+  "EA ended the connection. Connect your EA account again to see the games you own that are not installed.": "EA bağlantıyı sonlandırdı. Sahip olduğunuz ancak kurulu olmayan oyunları görmek için EA hesabınızı tekrar bağlayın.",
+  "Heronite signs in on EA's own page and only reads the list of your games: it never sees your password, and never buys, installs or changes anything in your account. If EA changes its service, your installed games keep showing as they do now.": "Heronite, EA’nın kendi sayfasında oturum açar ve yalnızca oyun listenizi okur. Parolanızı görmez ve hesabınızda hiçbir şey satın almaz, kurmaz veya değiştirmez. EA hizmetini değiştirirse kurulu oyunlarınız görünmeye devam eder.",
+  "Optional, apart from the EA app's own sign-in above. Connect your EA account to also see the games you own that are not installed; they install through the EA app.": "EA app oturumundan ayrı ve isteğe bağlıdır. Yüklü olmayan oyunlarınızı da görmek için EA hesabınızı bağlayın. Oyunlar EA app üzerinden kurulur.",
+  "Read {n} game from your EA account.": "EA hesabınızdan {n} oyun okundu.",
+  "Read {n} games from your EA account.": "EA hesabınızdan {n} oyun okundu.",
+  "The login window (heronite-epic-login) was not found next to the app.": "Giriş penceresi (heronite-epic-login) uygulamanın yanında bulunamadı.",
+  "The login window stopped unexpectedly. Try again.": "Giriş penceresi beklenmedik biçimde kapandı. Tekrar deneyin.",
+  "Wait for your EA account to finish, then try again.": "EA hesabıyla ilgili işlemin tamamlanmasını bekleyip tekrar deneyin.",
+  "Your EA library": "EA kütüphaneniz",
+  "{n} game on the account": "Hesapta {n} oyun",
+  "{n} games on the account": "Hesapta {n} oyun"
+}

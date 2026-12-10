@@ -1,0 +1,16 @@
+{
+  "The game's files belong to the Amazon Games app and were left in {folder}. Uninstall it there to delete them.": "Oyun dosyaları Amazon Games uygulamasına ait ve {folder} klasöründe bırakıldı. Dosyaları silmek için oyunu o uygulamadan kaldırın.",
+  "The game's files belong to the Amazon Games app: move the game there": "Oyun dosyaları Amazon Games uygulamasına ait. Oyunu oradan taşıyın",
+  "The Amazon Games app was not found on this PC": "Amazon Games uygulaması bu bilgisayarda bulunamadı",
+  "{n} game of the Amazon Games app could not be added ({title}: {error})": "Amazon Games uygulamasındaki {n} oyun eklenemedi ({title}: {error})",
+  "{n} games of the Amazon Games app could not be added ({title}: {error})": "Amazon Games uygulamasındaki {n} oyun eklenemedi ({title}: {error})",
+  "Added {n} game from the Amazon Games app": "Amazon Games uygulamasından {n} oyun eklendi",
+  "Added {n} games from the Amazon Games app": "Amazon Games uygulamasından {n} oyun eklendi",
+  "The Amazon Games app has no other games to add": "Amazon Games uygulamasından eklenecek başka oyun yok",
+  "Could not add the games of the Amazon Games app: {error}": "Amazon Games uygulamasındaki oyunlar eklenemedi: {error}",
+  "Games of the Amazon Games app": "Amazon Games uygulamasındaki oyunlar",
+  "Add the games the Amazon Games app installed on this PC, without downloading them again.": "Amazon Games uygulamasının bu bilgisayara yüklediği oyunları tekrar indirmeden ekleyin.",
+  "Adding...": "Ekleniyor…",
+  "Add games": "Oyun ekle",
+  "Add the games of the Amazon Games app": "Amazon Games uygulamasının oyunlarını ekleyin"
+}

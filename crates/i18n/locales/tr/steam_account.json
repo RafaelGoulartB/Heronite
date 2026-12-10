@@ -1,0 +1,7 @@
+{
+  "Another program on this PC uses port {port}, which Steam needs to let Heronite read your library. Close the program that uses it (a torrent client or a development server, for example) or change its port, then restart Steam.": "Bu bilgisayardaki başka bir program, Heronite’ın Steam kütüphanenizi okuması için Steam’in ihtiyaç duyduğu {port} bağlantı noktasını kullanıyor. Programı (ör. torrent istemcisi veya geliştirme sunucusu) kapatın ya da bağlantı noktasını değiştirin, ardından Steam’i yeniden başlatın.",
+  "Another program on this PC uses the port Steam needs to let Heronite in. The Steam page says which.": "Bu bilgisayardaki başka bir program, Steam’in Heronite’a erişim vermek için ihtiyaç duyduğu bağlantı noktasını kullanıyor. Hangi program olduğunu Steam sayfasında görebilirsiniz.",
+  "Another program on this PC, {program}, uses port {port}, which Steam needs to let Heronite read your library. Close {program} or change its port, then restart Steam.": "Bu bilgisayardaki {program} programı, Steam’in Heronite’a kütüphanenizi okutmak için ihtiyaç duyduğu {port} bağlantı noktasını kullanıyor. {program} programını kapatın veya bağlantı noktasını değiştirin, ardından Steam’i yeniden başlatın.",
+  "From your Steam account": "Steam hesabınızdan",
+  "Port in use": "Bağlantı noktası kullanımda"
+}

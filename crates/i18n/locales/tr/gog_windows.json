@@ -1,0 +1,18 @@
+{
+  "Add the games of GOG Galaxy": "GOG Galaxy oyunlarını ekle",
+  "Added {n} game from GOG Galaxy": "GOG Galaxy’den {n} oyun eklendi",
+  "Added {n} games from GOG Galaxy": "GOG Galaxy’den {n} oyun eklendi",
+  "Could not add the games of GOG Galaxy: {error}": "GOG Galaxy oyunları eklenemedi: {error}",
+  "Could not move the game: {error}": "Oyun taşınamadı: {error}",
+  "Could not run {program}: {error}": "{program} çalıştırılamadı: {error}",
+  "GOG Galaxy has no other games of your library": "GOG Galaxy’de kütüphanenizden başka oyun yok",
+  "GOG Galaxy installed this game: move it in GOG Galaxy": "Bu oyun GOG Galaxy ile kuruldu. Oyunu GOG Galaxy üzerinden taşıyın",
+  "GOG Galaxy installed this game: repair it in GOG Galaxy": "Bu oyunu GOG Galaxy yükledi. Oyunu GOG Galaxy üzerinden onarın.",
+  "GOG Galaxy installed this game: update it in GOG Galaxy": "Bu oyun GOG Galaxy tarafından yüklendi; GOG Galaxy üzerinden güncelleyin",
+  "Games of GOG Galaxy": "GOG Galaxy oyunları",
+  "Installing the game's requirements...": "Oyunun gereksinimleri kuruluyor...",
+  "Its files stay where GOG Galaxy put them: uninstall it in GOG Galaxy to delete them.": "Dosyalar GOG Galaxy’nin yerleştirdiği konumda kalır. Silmek için oyunu GOG Galaxy’den kaldırın.",
+  "Show the games GOG Galaxy installed on this PC as installed, without downloading them again. GOG Galaxy keeps updating them.": "GOG Galaxy’nin bu bilgisayara yüklediği oyunları tekrar indirmeden yüklü olarak gösterir. GOG Galaxy güncellemeleri yönetmeye devam eder.",
+  "{program} needs administrator rights: answer the Windows prompt": "{program} için yönetici yetkisi gerekiyor. Windows istemini yanıtlayın",
+  "{program} was not installed: the administrator prompt was declined. It is asked again at the next launch.": "{program} kurulamadı: yönetici onayı reddedildi. Bir sonraki açılışta yeniden sorulacak."
+}

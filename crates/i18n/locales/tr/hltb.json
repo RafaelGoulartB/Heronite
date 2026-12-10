@@ -1,0 +1,17 @@
+{
+  "Asks HowLongToBeat about the game you select, then again after a month.": "Seçtiğiniz oyun için HowLongToBeat’e sorgu gönderir, bir ay sonra sorguyu yineler.",
+  "Change match…": "Eşleşmeyi değiştir…",
+  "Couldn't reach HowLongToBeat. Try again later.": "HowLongToBeat’e ulaşılamadı. Daha sonra yeniden deneyin.",
+  "How long a game takes to beat, from howlongtobeat.com. Heronite is not affiliated with HowLongToBeat.": "Oyunu bitirme süresi howlongtobeat.com sitesinden gelir. Heronite’ın HowLongToBeat ile bir bağlantısı yoktur.",
+  "HowLongToBeat has no times for this game.": "HowLongToBeat’te bu oyuna ait süre bilgisi yok.",
+  "HowLongToBeat match": "HowLongToBeat eşleşmesi",
+  "HowLongToBeat times updated.": "HowLongToBeat süreleri güncellendi.",
+  "Match automatically": "Otomatik eşleştir",
+  "Match picked by you": "Eşleşmeyi siz seçtiniz",
+  "Matched by a similar name": "Benzer bir adla eşleşti",
+  "Matched by a similar name: {name}": "Benzer adla eşleşti: {name}",
+  "No games found. Try another name.": "Oyun bulunamadı. Başka bir ad deneyin.",
+  "Not on HowLongToBeat": "HowLongToBeat’te yok",
+  "Pick the game the times are of. Your pick is kept when the times are refreshed.": "Süre bilgilerinin ait olduğu oyunu seçin. Süreler yenilendiğinde seçiminiz korunur.",
+  "Search HowLongToBeat": "HowLongToBeat’te ara"
+}

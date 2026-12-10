@@ -1,0 +1,14 @@
+{
+  "Could not open the Microsoft Store: {error}": "Microsoft Store açılamadı: {error}",
+  "Open the sign-in page first": "Önce giriş sayfasını açın",
+  "Opens Microsoft's sign-in page. Heronite never sees your password.": "Microsoft’un oturum açma sayfasını açar. Heronite parolanızı asla görmez.",
+  "Or sign in with your browser": "Ya da tarayıcınızla oturum açın",
+  "Paste the address of the page you land on": "Açılan sayfanın adresini yapıştırın",
+  "Read account now": "Hesap bilgilerini şimdi oku",
+  "Read {n} title from the account.": "Hesaptan {n} oyun okundu.",
+  "Read {n} titles from the account.": "Hesaptan {n} oyun okundu.",
+  "Sign in, then copy the address of the blank page you land on (it contains code=...).": "Oturum açın, ardından yönlendirildiğiniz boş sayfanın adresini kopyalayın (adresten code=... ifadesini görebilirsiniz).",
+  "Signed in to Xbox": "Xbox oturumu açıldı",
+  "Signed out. To also take away Heronite's access to your account, go to account.live.com/consent/Manage.": "Oturum kapatıldı. Heronite’ın hesabınıza erişimini de kaldırmak için account.live.com/consent/Manage adresine gidin.",
+  "Xbox signed you out. Sign in again to keep the play time up to date.": "Xbox oturumunuzu kapattı. Oynama süresini güncel tutmak için yeniden giriş yapın."
+}

@@ -1,0 +1,20 @@
+{
+  "A console theme to install": "Kurulacak konsol teması",
+  "An installed theme. Change it here, or make a copy of your own.": "Kurulu tema. Buradan değiştirebilir veya kendi kopyanızı oluşturabilirsiniz.",
+  "Console themes others made, to install.": "Başkalarının hazırladığı, yüklenebilir konsol temaları.",
+  "From a file": "Bir dosyadan",
+  "Get more console themes": "Daha fazla konsol teması edin",
+  "Installed ({n})": "Yüklü ({n})",
+  "It is in use: console mode goes back to Heronite's own look.": "Tema kullanımda: Konsol modu Heronite’ın varsayılan görünümüne döner.",
+  "It replaces version {installed}.": "{installed} sürümünün yerini alır.",
+  "Its console-theme.json has a mistake, so it cannot be used.": "Tema kullanılamıyor: console-theme.json dosyasında hata var.",
+  "Made one? How to share it here": "Bir tane yaptınız mı? Burada nasıl paylaşacağınızı öğrenin.",
+  "Reading the list…": "Liste okunuyor…",
+  "The theme is uninstalled.": "Tema kaldırıldı.",
+  "Themes others made for console mode. A theme only changes how console mode looks: nothing in it runs.": "Başkalarının konsol modu için hazırladığı temalar. Tema yalnızca görünümü değiştirir; içeriği çalıştırılmaz.",
+  "There are no console themes in the list yet.": "Listede henüz konsol teması yok.",
+  "This is not a console theme. Choose its .heronite-console-theme file, or the console-theme.json in its folder.": "Bu bir konsol teması değil. .heronite-console-theme dosyasını veya tema klasöründeki console-theme.json dosyasını seçin.",
+  "Uninstall “{name}”?": "“{name}” kaldırılsın mı?",
+  "{error} The copy read before is shown.": "{error} Daha önce okunan kopya gösteriliyor.",
+  "“{name}” is installed.": "“{name}” kurulu."
+}

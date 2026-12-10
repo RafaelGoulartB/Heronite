@@ -1,0 +1,19 @@
+{
+  "All sources": "Tüm kaynaklar",
+  "Back to what the sources gave": "Kaynaklardan gelen görsellere dön",
+  "No picture of its own, not even the sources'": "Oyuna ait görsel yok; kaynaklarda da bulunamadı",
+  "COVERS": "KAPAKLAR",
+  "Change logo…": "Logoyu değiştir…",
+  "Change pictures…": "Görselleri değiştir…",
+  "Covers, backgrounds and logos, from the web or a file": "Web’den ya da dosyadan kapak, arka plan ve logo",
+  "Looking for pictures on the web.": "Web’de görsel aranıyor.",
+  "No pictures found": "Görsel bulunamadı",
+  "Options": "Seçenekler",
+  "Press Y to type another search.": "Yeni bir arama yazmak için Y’ye basın.",
+  "Search pictures": "Görsel ara",
+  "Search: {query}": "Arama: {query}",
+  "Show pictures from": "Şu kaynaktan görselleri göster",
+  "Use picture": "Görseli kullan",
+  "{n} picture": "{n} görsel",
+  "{n} pictures": "{n} görsel"
+}
