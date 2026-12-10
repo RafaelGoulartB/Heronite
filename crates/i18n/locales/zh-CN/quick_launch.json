@@ -1,7 +1,9 @@
 {
+  "A game Heronite started gets these keys instead; the shortcut works again when the last one ends.": "由 Heronite 启动的游戏会收到这些按键；最后一个游戏结束后，快捷键恢复生效。",
   "back to game": "返回游戏",
   "Back to {title}": "返回 {title}",
   "Bring its window to the front": "将其窗口置于最前",
+  "Disable the shortcut while a game is running": "游戏运行时停用快捷键",
   "Enter plays the game, or goes back to it while it runs.": "Enter 会启动游戏，若正在运行则切回游戏。",
   "Enter plays the game, or lists its actions while it runs.": "Enter 会启动游戏，若正在运行则列出其操作。",
   "Heronite could not read the library, so no games are listed.": "Heronite 无法读取仓库，因此未列出任何游戏。",
@@ -17,6 +19,7 @@
   "Opens Heronite": "打开 Heronite",
   "Opens it now, over this window.": "立即在此窗口之上打开。",
   "Opens the quick launcher from anywhere while Heronite runs, in the tray too; press it again to close it. Click the field and press the key combination; Backspace removes it.": "Heronite 运行期间可从任何位置打开快速启动器，包括托盘；再次按下即可关闭。点击输入框并按下组合键；按退格键可清除。",
+  "Paused while a game is running.": "游戏运行期间已暂停。",
   "play": "游玩",
   "Quick launcher": "快速启动器",
   "Select it in the Collection": "在合集中选中它",

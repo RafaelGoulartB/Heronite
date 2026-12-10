@@ -1,7 +1,9 @@
 {
+  "A game Heronite started gets these keys instead; the shortcut works again when the last one ends.": "Um jogo iniciado pelo Heronite recebe essas teclas; o atalho volta a funcionar quando o último terminar.",
   "back to game": "voltar ao jogo",
   "Back to {title}": "Voltar para {title}",
   "Bring its window to the front": "Traz a janela dele para a frente",
+  "Disable the shortcut while a game is running": "Desativar o atalho enquanto um jogo está rodando",
   "Enter plays the game, or goes back to it while it runs.": "Enter joga o jogo, ou volta para ele enquanto ele roda.",
   "Enter plays the game, or lists its actions while it runs.": "Enter joga o jogo, ou lista as ações dele enquanto ele roda.",
   "Heronite could not read the library, so no games are listed.": "O Heronite não conseguiu ler a biblioteca, então nenhum jogo aparece na lista.",
@@ -17,6 +19,7 @@
   "Opens Heronite": "Abre o Heronite",
   "Opens it now, over this window.": "Abre agora, sobre esta janela.",
   "Opens the quick launcher from anywhere while Heronite runs, in the tray too; press it again to close it. Click the field and press the key combination; Backspace removes it.": "Abre o lançador rápido de qualquer lugar enquanto o Heronite roda, inclusive na bandeja; aperte de novo para fechar. Clique no campo e pressione a combinação de teclas; Backspace remove.",
+  "Paused while a game is running.": "Pausado enquanto um jogo está rodando.",
   "play": "jogar",
   "Quick launcher": "Lançador rápido",
   "Select it in the Collection": "Seleciona o jogo na Coleção",
