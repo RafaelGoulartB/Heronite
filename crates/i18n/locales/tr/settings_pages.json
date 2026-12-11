@@ -8,6 +8,7 @@
   "API keys are left out": "API anahtarları dahil edilmez",
   "AUR packages are updated by your AUR helper, not by Heronite.": "AUR paketlerini Heronite değil, AUR yardımcınız günceller.",
   "COPR packages are updated by your package manager, not by Heronite.": "COPR paketlerini Heronite değil, paket yöneticiniz günceller.",
+  "Nix packages are updated by Nix, not by Heronite.": "Nix paketlerini Heronite değil, Nix günceller.",
   "Scoop updates this copy, not Heronite.": "Bu kopyayı Heronite değil, Scoop günceller.",
   "All captures are compressed": "Tüm yakalamalar sıkıştırıldı",
   "An update is installed: restart to use it": "Güncelleme kuruldu; kullanmak için yeniden başlatın",
