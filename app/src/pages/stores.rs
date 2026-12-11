@@ -1,9 +1,10 @@
-//! Steam, Epic Games, GOG, Amazon Games, itch.io, Xbox (Windows) and the stores that
-//! run their own program (Battle.net, the EA app, Ubisoft Connect, Rockstar
-//! Games) share one entry ("Stores") in the ☰ menu, the console sidebar and
-//! the welcome card: each store keeps its own page, laid out by [`sheet`]
-//! with every store listed on its left (LB / RB in console mode), and a link
-//! to Settings → Other launchers under them.
+//! Steam, Epic Games, GOG, Amazon Games, itch.io, Xbox (Windows), the
+//! free-games shelf (Offers) and the stores that run their own program
+//! (Battle.net, the EA app, Ubisoft Connect, Rockstar Games) share one
+//! entry ("Stores") in the ☰ menu, the console sidebar and the welcome
+//! card: each store keeps its own page, laid out by [`sheet`] with every
+//! store listed on its left (LB / RB in console mode), and a link to
+//! Settings → Other launchers under them.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -25,13 +26,25 @@ use crate::services::steam_library::{SteamState, Summary};
 use crate::services::xbox_library::Found;
 
 /// The store pages, in the order of the list (and of LB / RB).
-pub const PAGES: [Page; 10] =
-    [Page::Steam, Page::Epic, Page::Gog, Page::Amazon, Page::Itch, Page::Xbox, Page::BattleNet, Page::Ea, Page::Ubisoft, Page::Rockstar];
+pub const PAGES: [Page; 11] = [
+    Page::Steam,
+    Page::Epic,
+    Page::Gog,
+    Page::Amazon,
+    Page::Itch,
+    Page::Xbox,
+    Page::Offers,
+    Page::BattleNet,
+    Page::Ea,
+    Page::Ubisoft,
+    Page::Rockstar,
+];
 
-/// The list's groups: the stores Heronite signs in to or reads, then the
-/// ones whose own program runs (under Wine on Linux).
+/// The list's groups: the stores Heronite signs in to or reads (and the
+/// free-games shelf, which reads the stores' public feeds), then the ones
+/// whose own program runs (under Wine on Linux).
 const GROUPS: [(&str, &[Page]); 2] = [
-    (n_!("Stores"), &[Page::Steam, Page::Epic, Page::Gog, Page::Amazon, Page::Itch, Page::Xbox]),
+    (n_!("Stores"), &[Page::Steam, Page::Epic, Page::Gog, Page::Amazon, Page::Itch, Page::Xbox, Page::Offers]),
     (n_!("Store apps"), &[Page::BattleNet, Page::Ea, Page::Ubisoft, Page::Rockstar]),
 ];
 
@@ -278,10 +291,11 @@ mod tests {
         assert_eq!(switch(Page::Epic, Pad::RB), Some(Page::Gog));
         assert_eq!(switch(Page::Amazon, Pad::RB), Some(Page::Itch));
         assert_eq!(switch(Page::Itch, Pad::RB), Some(Page::Xbox));
-        assert_eq!(switch(Page::Xbox, Pad::RB), Some(Page::BattleNet));
+        assert_eq!(switch(Page::Xbox, Pad::RB), Some(Page::Offers));
+        assert_eq!(switch(Page::Offers, Pad::RB), Some(Page::BattleNet));
         assert_eq!(switch(Page::Rockstar, Pad::RB), Some(Page::Steam));
         assert_eq!(switch(Page::Steam, Pad::LB), Some(Page::Rockstar));
-        assert_eq!(switch(Page::BattleNet, Pad::LB), Some(Page::Xbox));
+        assert_eq!(switch(Page::BattleNet, Pad::LB), Some(Page::Offers));
         assert_eq!(switch(Page::Gog, Pad::A), None);
         assert_eq!(switch(Page::Downloads, Pad::RB), None);
         assert!(is_store_page(Page::Gog) && is_store_page(Page::Ubisoft) && !is_store_page(Page::Emulators));

@@ -14,6 +14,7 @@ pub mod emulators;
 pub mod epic;
 pub mod ext_page;
 pub mod methods;
+pub mod offers;
 pub mod settings;
 pub mod side_nav;
 pub mod stats;
@@ -48,6 +49,11 @@ pub enum Page {
     /// The Xbox page of the Stores (Windows): the Microsoft Store and PC Game
     /// Pass games installed as packages.
     Xbox,
+    /// The Offers page of the Stores: the free-to-claim shelf (Epic Games'
+    /// giveaways and the Steam / GOG / itch.io freebies), read from the
+    /// stores' public feeds by `heronite-offers`; claiming opens the store
+    /// in the browser.
+    Offers,
     /// The pages of the Stores that run the store's own program, under Wine
     /// on Linux (`heronite_clients`).
     BattleNet,
@@ -75,6 +81,7 @@ impl Page {
             Page::Itch => "itch.io",
             Page::Steam => "Steam",
             Page::Xbox => "Xbox",
+            Page::Offers => tr!("Offers"),
             Page::BattleNet => "Battle.net",
             Page::Ea => "EA app",
             Page::Ubisoft => "Ubisoft Connect",
@@ -97,6 +104,7 @@ impl Page {
             Page::Itch => Icon::BrandItch,
             Page::Steam => Icon::BrandSteam,
             Page::Xbox => Icon::ShoppingBag,
+            Page::Offers => Icon::Label,
             Page::BattleNet => Icon::BrandBattleNet,
             Page::Ea => Icon::BrandEa,
             Page::Ubisoft => Icon::BrandUbisoft,
@@ -112,7 +120,7 @@ impl Page {
     pub fn available(self) -> bool {
         use heronite_platform::{supported, Feature};
         match self {
-            Page::Collection | Page::Statistics | Page::Settings | Page::Steam => true,
+            Page::Collection | Page::Statistics | Page::Settings | Page::Steam | Page::Offers => true,
             Page::Downloads => heronite_platform::features::any_store(),
             Page::Epic => supported(Feature::EpicStore),
             Page::Gog => supported(Feature::GogStore),
@@ -149,6 +157,7 @@ impl Page {
             "itch" => Some(Page::Itch),
             "steam" => Some(Page::Steam),
             "xbox" => Some(Page::Xbox),
+            "offers" => Some(Page::Offers),
             "battlenet" => Some(Page::BattleNet),
             "ea" => Some(Page::Ea),
             "ubisoft" => Some(Page::Ubisoft),

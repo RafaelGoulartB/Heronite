@@ -271,6 +271,7 @@ fn page_name_en(p: Page) -> &'static str {
         Page::Itch => "itch.io",
         Page::Steam => "steam",
         Page::Xbox => "xbox microsoft store",
+        Page::Offers => "offers free games",
         Page::BattleNet => "battle.net",
         Page::Ea => "ea app",
         Page::Ubisoft => "ubisoft connect",
@@ -317,6 +318,12 @@ pub(super) fn static_entries() -> Vec<Entry> {
     ));
     v.push(page(Page::Steam, tr!("Your Steam library"), "", "steam valve store library import loja biblioteca importar"));
     v.push(page(Page::Xbox, tr!("Microsoft Store and PC Game Pass games"), "", "xbox microsoft store game pass gamepass loja jogos"));
+    v.push(page(
+        Page::Offers,
+        tr!("Free games to claim"),
+        "",
+        "offers free games claim deals epic steam gog itch ofertas gratis promocoes angebot loja jogos tienda juegos",
+    ));
     // On Windows the clients run as they are.
     let native = cfg!(windows);
     let blizzard = if native { tr!("Blizzard games") } else { tr!("Blizzard games, under Wine") };
@@ -1056,6 +1063,7 @@ mod tests {
                 "Amazon Games",
                 "itch.io",
                 "Steam",
+                "Offers",
                 "Battle.net",
                 "EA app",
                 "Ubisoft Connect",

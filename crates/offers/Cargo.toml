@@ -1,0 +1,21 @@
+[package]
+name = "heronite-offers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Free-to-claim giveaways for the offers shelf: Epic's public free-games catalog and GamerPower (Steam, GOG, itch.io), with a one-hour disk cache"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+log.workspace = true
+ureq = "3"
+regex = "1"
+url = "2"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true
