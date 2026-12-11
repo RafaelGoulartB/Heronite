@@ -3,6 +3,7 @@ name = "heronite"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version = "1.95.0" # Verify with "cargo msrv verify"
 
 [[bin]]
 name = "heronite-rs"
