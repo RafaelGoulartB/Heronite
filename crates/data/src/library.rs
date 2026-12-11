@@ -264,6 +264,8 @@ impl CollectionGame {
         // What Xbox network counted (every device, Heronite's sessions
         // included): the larger total and the later play win.
         let (store_minutes, store_last) = crate::xbox::played(meta.as_deref());
+        // Without the time the sessions here left out in the background.
+        let store_minutes = crate::models::store_minutes_played(store_minutes, timestamp.map_or(0.0, |t| t.away_minutes()));
         let minutes = minutes.max(store_minutes as f64);
         let last_played = crate::xbox::later(timestamp.and_then(|t| non_empty(&t.last_played)), store_last);
         Self {

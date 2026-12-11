@@ -72,6 +72,7 @@ impl Launcher {
                 paths,
                 spawner,
                 procs,
+                focus: Mutex::new(None),
                 steam,
                 cfg,
                 checkpoint_ms: AtomicU64::new(CHECKPOINT_INTERVAL.as_millis() as u64),
@@ -112,6 +113,21 @@ impl Launcher {
     /// [`crate::galaxy`]). Without it, Comet never starts.
     pub fn set_galaxy_account(&self, account: Arc<dyn GalaxyAccount>) {
         *self.shared.galaxy.lock().unwrap() = Some(account);
+    }
+
+    /// What tells which window has the focus, for play time counted only
+    /// while the game has it (see [`crate::focus`]). Set it before any game
+    /// starts: a session looks for it once.
+    pub fn set_focus_probe(&self, probe: Arc<dyn crate::focus::FocusProbe>) {
+        *self.shared.focus.lock().unwrap() = Some(probe);
+    }
+
+    /// Time played so far in a running game's session, and the time in the
+    /// background left out of it (see [`crate::focus`]).
+    pub fn played(&self, app_name: &str) -> Option<(Duration, Duration)> {
+        let s = self.shared.sessions.lock().unwrap();
+        let (ran, away) = s.get(app_name).filter(|c| c.playing.load(Ordering::SeqCst))?.times();
+        Some((ran - away, away))
     }
 
     /// Changes how often running games' playtime is saved (tests).
@@ -171,12 +187,19 @@ impl Launcher {
             kill: AtomicBool::new(false),
             record: AtomicBool::new(true),
             steam: matches!(req.plan, LaunchPlan::SteamUri { .. }),
+            steam_app: match &req.plan {
+                LaunchPlan::SteamUri { app_id, .. } => Some(app_id.clone()),
+                _ => None,
+            },
             pid: AtomicU32::new(0),
             stop,
             steam_pids: Arc::new(Mutex::new(BTreeSet::new())),
+            found_pids: Mutex::new(BTreeSet::new()),
             title: req.title.clone(),
             runner: req.runner.clone(),
             clock: Default::default(),
+            away: Mutex::new(crate::focus::AwayClock::new(self.shared.cfg.focus.grace)),
+            ended: Default::default(),
             since_ticks: crate::procs::boot_ticks_now(),
             playing: AtomicBool::new(false),
             ledger: Mutex::new(Ledger { cp: Checkpointer::default(), finished: false }),

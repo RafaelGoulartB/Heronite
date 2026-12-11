@@ -202,6 +202,21 @@ text size) and applies it.
   and does no I/O beyond reads. `runtime::Launcher` runs the plan through a
   `Spawner`, tracks the process group and emits `LaunchEvent`s. `record`
   writes sessions and playtime (with checkpoints while the game runs).
+  `focus` counts play time only while the game's window has the focus
+  (Settings → General, `heronitePlaytimeFocusOnly` in `config.json`, off by
+  default): a thread per session asks a `FocusProbe` (the app's, over
+  `heronite_overlay::game_window`) every two seconds which window has the
+  focus, and tells the game's processes by what the tracking knows (the
+  process it follows, its group, what it started, Steam's `reaper` for the
+  app, the pids a hand-off found). Time is left out only when the game has a
+  window and another one has the focus for more than ten seconds, from the
+  moment it lost it; whatever cannot be told (a desktop that does not say, a
+  game with no window yet, the time the app was closed) counts as play, so a
+  wrong answer never costs play time. The time left out is `away` in
+  `LaunchEvent::Exited`, `awayMs` in `running.json` and adds up per game in
+  `awaySeconds` of `store/timestamp.json`; a session's row keeps its real
+  start and end, with the time played as `elapsedSeconds`. Each pause and
+  return is a line in the game's log.
   `log_writer` writes the launcher and game logs. `diagnose` tells why a
   game closed right after starting, from its launch log (Proton games run
   with `WINEDEBUG=-all,err+module`, so the DLLs the loader cannot find are
@@ -525,7 +540,10 @@ text size) and applies it.
   from the client or, for the account, from Steam's
   `userdata/<id>/config/cloudstorage` files; the app's `steam_library` service
   does not read at all while the user turned reading Steam off); Steam's play time moves
-  the Steam entries up when it is ahead. A Steam entry still "Not played"
+  the Steam entries up when it is ahead (compared without the entry's
+  `awaySeconds`: Steam counts a game in the background as played, and the
+  time the sessions here left out stays out; Xbox's count is read the same
+  way). A Steam entry still "Not played"
   (the status the scan of the installed games gave it before the library was
   read; the scan now starts a game as "Played" when the cached library has
   play time for it) becomes "Played" once Steam has play time for it, unless
@@ -603,7 +621,13 @@ text size) and applies it.
   = the replay saved, held directions repeat, the right stick ← → one
   press each time, on Linux `ABS_RX`, on Windows XInput's right thumb). `audio` drives the default output, the microphone,
   the game's own streams and the other apps playing through `pactl`; `controller` reads the battery from
-  sysfs and disconnects Bluetooth controllers. `replay` runs gpu-screen-recorder (6.0 or newer, the
+  sysfs and disconnects Bluetooth controllers. `game_window` finds the game's window on the desktop
+  and gives it the focus (Hyprland, Sway, X11, Windows); `game_window::focus` only reads which
+  window has the focus and which processes have windows, for play time counted in focus: Hyprland's
+  socket, `swaymsg`, the X11 root window (`_NET_ACTIVE_WINDOW`, each window's process from the
+  X-Resource extension, which a sandbox's own numbering does not fool; also the Xwayland root KDE and
+  GNOME keep on Wayland, where a game that is a Wayland program is not known) and Windows'
+  foreground window. Other compositors, a gamescope session and the Flatpak cannot say. `replay` runs gpu-screen-recorder (6.0 or newer, the
   system's or the Flatpak) as a replay buffer: `info` reads its `--info`, `plan` builds the command
   (the monitor captured through KMS, the card's encoder only, NVENC / VA-API or Vulkan video, a
   constant bitrate, the buffer in RAM or on disk) and the memory estimate Settings shows (measured on

@@ -49,6 +49,7 @@ fn fast_cfg() -> LauncherConfig {
             gone: Duration::from_millis(60),
             ..Default::default()
         },
+        focus: Default::default(),
     }
 }
 
@@ -164,7 +165,7 @@ fn full_lifecycle_records_everything_like_heronite() {
 
     std::thread::sleep(Duration::from_millis(120));
     r.spawner.finish(0, 0);
-    let LaunchEvent::Exited { app_name, elapsed, exit, stopped, record } = next(&r.rx) else { panic!() };
+    let LaunchEvent::Exited { app_name, elapsed, exit, stopped, record, .. } = next(&r.rx) else { panic!() };
     assert_eq!(app_name, "g1");
     assert!(elapsed >= Duration::from_millis(100));
     assert_eq!(exit.unwrap().code, Some(0));
@@ -2110,7 +2111,7 @@ fn browser_games_open_in_the_default_browser_without_recording_playtime() {
     let plan = LaunchPlan::Browser { url: "https://example.com/play".into() };
     r.launcher.launch(request("web_game", plan)).unwrap();
     assert_eq!(next(&r.rx), LaunchEvent::Launching { app_name: "web_game".into() });
-    let LaunchEvent::Exited { app_name, elapsed, exit, stopped, record } = next(&r.rx) else {
+    let LaunchEvent::Exited { app_name, elapsed, exit, stopped, record, .. } = next(&r.rx) else {
         panic!("expected Exited");
     };
     assert_eq!(app_name, "web_game");

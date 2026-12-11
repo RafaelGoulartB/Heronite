@@ -181,7 +181,7 @@ pub(super) fn run_steam(
                 }
             }
             // The session ends here; the script after it is not playtime.
-            let elapsed = control.played();
+            let elapsed = control.stop_clock();
             if finished {
                 if let Some(script) = &extras.after_script {
                     run_script(shared, control, &*probe, script, log, &status);

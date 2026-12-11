@@ -100,6 +100,29 @@ fn parse_stat(stat: &str) -> Option<(char, u32)> {
     Some((state, ppid))
 }
 
+/// The process group in a `/proc/<pid>/stat` line (the field after the
+/// parent's pid).
+fn parse_pgid(stat: &str) -> Option<u32> {
+    let end = stat.rfind(')')?;
+    stat[end + 1..].split_whitespace().nth(2)?.parse().ok()
+}
+
+/// The app of a `reaper SteamLaunch AppId=<id> -- <the game's command>`
+/// command line, which Steam starts each game under.
+fn reaper_app(cmdline: &[u8]) -> Option<String> {
+    let mut args = cmdline.split(|b| *b == 0);
+    if args.next()?.rsplit(|b| *b == b'/').next() != Some(b"reaper".as_slice()) {
+        return None;
+    }
+    // Before `--`: the game's own command follows it.
+    let ours: Vec<&[u8]> = args.take_while(|a| *a != b"--").collect();
+    if !ours.contains(&b"SteamLaunch".as_slice()) {
+        return None;
+    }
+    let id = ours.iter().find_map(|a| a.strip_prefix(b"AppId="))?;
+    (!id.is_empty() && id.iter().all(u8::is_ascii_digit)).then(|| String::from_utf8_lossy(id).into_owned())
+}
+
 impl Procs for SystemProcs {
     fn steam_client_running(&self) -> bool {
         // In Steam Deck game mode Steam is the session; elsewhere look for a
@@ -210,6 +233,20 @@ impl Procs for SystemProcs {
         unsafe {
             libc::kill(-(pgid as libc::pid_t), s);
         }
+    }
+
+    fn pgid(&self, pid: u32) -> Option<u32> {
+        if pid <= 1 {
+            return None;
+        }
+        parse_pgid(&std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
+    }
+
+    fn steam_app(&self, pid: u32) -> Option<String> {
+        if self.comm(pid).as_deref() != Some("reaper") {
+            return None;
+        }
+        reaper_app(&std::fs::read(format!("/proc/{pid}/cmdline")).ok()?)
     }
 
     fn boot_id(&self) -> Option<String> {
@@ -350,6 +387,23 @@ mod tests {
             let _ = child.kill();
             let _ = child.wait();
         }
+    }
+
+    #[test]
+    fn reads_the_process_group_and_steams_reaper() {
+        assert_eq!(parse_pgid("1234 (Game (x64).exe) S 1200 1100 1100 0 -1"), Some(1100));
+        assert_eq!(parse_pgid("garbage"), None);
+        let me = std::process::id();
+        // SAFETY: getpgrp has no failure mode.
+        assert_eq!(SystemProcs.pgid(me), Some(unsafe { libc::getpgrp() } as u32));
+        assert_eq!(SystemProcs.pgid(1), None);
+
+        let reaper = b"/home/u/.local/share/Steam/steamrt64/reaper\0SteamLaunch\0AppId=2073850\0--\0/x/_v2-entry-point\0";
+        assert_eq!(reaper_app(reaper).as_deref(), Some("2073850"));
+        assert_eq!(reaper_app(b"/games/run.sh\0SteamLaunch\0AppId=2073850\0"), None, "not the reaper");
+        assert_eq!(reaper_app(b"/x/reaper\0--\0SteamLaunch\0AppId=2073850\0"), None, "the game's arguments");
+        assert_eq!(reaper_app(b"/x/reaper\0SteamLaunch\0AppId=\0"), None);
+        assert_eq!(SystemProcs.steam_app(me), None);
     }
 
     #[test]

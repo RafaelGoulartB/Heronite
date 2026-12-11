@@ -49,6 +49,18 @@ pub trait Procs: Send + Sync {
     fn group_alive(&self, pgid: u32) -> bool;
     /// Signals every process of group `pgid`.
     fn signal_group(&self, pgid: u32, sig: Sig);
+    /// The leader of the process group `pid` is in (on Windows, of the job
+    /// of a game started here); `None` when it is in none, or gone.
+    fn pgid(&self, pid: u32) -> Option<u32> {
+        let _ = pid;
+        None
+    }
+    /// The Steam app `pid` runs, when it is the `reaper` Steam starts a
+    /// game under (Linux): the game's processes descend from it.
+    fn steam_app(&self, pid: u32) -> Option<String> {
+        let _ = pid;
+        None
+    }
     /// This boot's id (`/proc/sys/kernel/random/boot_id`): pids and start
     /// ticks mean nothing across a reboot.
     fn boot_id(&self) -> Option<String>;
@@ -215,6 +227,8 @@ struct FakeState {
     user_ns: HashMap<u32, String>,
     /// What [`Procs::prefix_programs`] reports (alive ones only).
     programs: Vec<WinProgram>,
+    /// What [`Procs::steam_app`] reports.
+    steam_apps: HashMap<u32, String>,
 }
 
 impl FakeProcs {
@@ -258,6 +272,10 @@ impl FakeProcs {
     /// Puts `pid` in process group `pgid`.
     pub fn set_group(&self, pid: u32, pgid: u32) {
         self.inner.lock().unwrap().groups.insert(pid, pgid);
+    }
+    /// Makes `pid` the `reaper` Steam runs the game `app_id` under.
+    pub fn set_steam_app(&self, pid: u32, app_id: &str) {
+        self.inner.lock().unwrap().steam_apps.insert(pid, app_id.to_string());
     }
     pub fn set_boot_id(&self, id: &str) {
         self.inner.lock().unwrap().boot = Some(id.to_string());
@@ -323,6 +341,13 @@ impl Procs for FakeProcs {
     }
     fn signal_group(&self, pgid: u32, sig: Sig) {
         self.inner.lock().unwrap().group_signals.push((pgid, sig));
+    }
+    fn pgid(&self, pid: u32) -> Option<u32> {
+        let s = self.inner.lock().unwrap();
+        s.alive.contains(&pid).then(|| s.groups.get(&pid).copied().unwrap_or(pid))
+    }
+    fn steam_app(&self, pid: u32) -> Option<String> {
+        self.inner.lock().unwrap().steam_apps.get(&pid).cloned()
     }
     fn boot_id(&self) -> Option<String> {
         Some(self.inner.lock().unwrap().boot.clone().unwrap_or_else(|| "fake-boot".into()))

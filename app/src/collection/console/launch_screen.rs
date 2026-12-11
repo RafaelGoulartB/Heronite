@@ -409,7 +409,7 @@ impl CollectionView {
                 cx.notify();
             }
             np.was_active = active;
-            let secs = super::now_playing::started_at(&c.app_name).map_or(0, |t| t.elapsed().as_secs());
+            let secs = super::now_playing::session_secs(&self.runtime, &c.app_name);
             if active && !np.dismissed && secs != np.shown_secs {
                 cx.notify();
             }

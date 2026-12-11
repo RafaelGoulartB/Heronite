@@ -24,6 +24,30 @@ pub struct TimestampEntry {
     pub extra: Extra,
 }
 
+/// In a `store/timestamp.json` entry: the seconds the game ran in the
+/// background during sessions tracked here, left out of `totalPlayed` (play
+/// time counted only with the game's window focused). A store counts those
+/// seconds as play, so its total is compared without them.
+pub const AWAY_SECONDS_KEY: &str = "awaySeconds";
+
+impl TimestampEntry {
+    /// The minutes behind [`AWAY_SECONDS_KEY`].
+    pub fn away_minutes(&self) -> f64 {
+        away_minutes(self.extra.get(AWAY_SECONDS_KEY))
+    }
+}
+
+/// The minutes of an [`AWAY_SECONDS_KEY`] value; 0 for anything else.
+pub fn away_minutes(seconds: Option<&Value>) -> f64 {
+    seconds.and_then(Value::as_f64).filter(|s| s.is_finite() && *s > 0.0).unwrap_or(0.0) / 60.0
+}
+
+/// A store's count of a game's play time (minutes), without the time the
+/// game ran in the background during sessions tracked here.
+pub fn store_minutes_played(store_minutes: u64, away_minutes: f64) -> u64 {
+    (store_minutes as f64 - away_minutes).floor().max(0.0) as u64
+}
+
 // store/config.json  (Heroic core; only the parts Collection uses)
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -180,4 +204,24 @@ pub struct InstalledGame {
     pub app_name: String,
     #[serde(flatten)]
     pub info: InstallInfo,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stores_count_leaves_out_the_time_in_the_background() {
+        let entry: TimestampEntry = serde_json::from_str(r#"{"totalPlayed": 100, "awaySeconds": 1830}"#).unwrap();
+        assert_eq!(entry.away_minutes(), 30.5);
+        assert_eq!(store_minutes_played(130, entry.away_minutes()), 99);
+        assert_eq!(store_minutes_played(20, entry.away_minutes()), 0, "never below zero");
+        // A game that never ran in the background, or a value that is no number.
+        assert_eq!(TimestampEntry::default().away_minutes(), 0.0);
+        assert_eq!(away_minutes(Some(&serde_json::json!("soon"))), 0.0);
+        assert_eq!(away_minutes(Some(&serde_json::json!(-5))), 0.0);
+        assert_eq!(store_minutes_played(130, 0.0), 130);
+        // The field survives a rewrite of the entry.
+        assert_eq!(serde_json::to_value(&entry).unwrap()["awaySeconds"], 1830);
+    }
 }

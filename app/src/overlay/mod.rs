@@ -39,6 +39,7 @@ mod toast;
 pub(crate) mod window;
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -122,6 +123,16 @@ impl GameNow {
     pub fn title(&self) -> String {
         self.info.as_ref().map(|i| i.title.clone()).unwrap_or_else(|| self.game.app_name.clone())
     }
+}
+
+/// Whether the panel is open, for the thread that watches which window has
+/// the focus ([`panel_open`]).
+static PANEL_OPEN: AtomicBool = AtomicBool::new(false);
+
+/// Whether the in-game overlay's panel is open: it takes the focus from the
+/// game, and is still the game being played.
+pub fn panel_open() -> bool {
+    PANEL_OPEN.load(Ordering::Relaxed)
 }
 
 pub struct OverlayService {
@@ -618,6 +629,7 @@ impl OverlayService {
                     .detach();
                 }
                 self.panel_opened = Some(Instant::now());
+                PANEL_OPEN.store(true, Ordering::Relaxed);
             }
             Err(e) => {
                 log::warn!("overlay: cannot open the panel: {e:#}");
@@ -637,6 +649,7 @@ impl OverlayService {
     pub fn close_panel(&mut self, cx: &mut Context<Self>) {
         self.release_input();
         self.panel_opened = None;
+        PANEL_OPEN.store(false, Ordering::Relaxed);
         if let Some(handle) = self.panel.take() {
             #[cfg(windows)]
             {

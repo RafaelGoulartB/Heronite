@@ -61,6 +61,10 @@ The app finds out it runs in a sandbox (`heronite_platform::flatpak`):
 - "Keep the computer awake" has no effect: it runs `systemd-inhibit`, which
   the runtime does not have (and the manifest does not give the app the
   system bus name it talks to).
+- "Count play time only while the game is in focus" is not offered: the
+  sandbox numbers its processes apart from the desktop's, so the window that
+  has the focus cannot be matched to a game. Every game counts the whole
+  time it runs.
 - The data of an emulator installed as a Flatpak (`~/.var/app/<emulator>`)
   is out of reach, as the home folder leaves `~/.var/app` out: what Heronite
   reads there (save states, RetroAchievements settings) is not found for it.

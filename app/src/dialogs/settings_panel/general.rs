@@ -20,6 +20,7 @@ use crate::ui::icon;
 use heronite_data::{AppPaths, DataPaths};
 use heronite_i18n::{tr, Lang, Preference};
 use heronite_launch::steam::{KEY_CLOSE_AFTER_GAME, KEY_START_SILENT};
+use heronite_launch::KEY_FOCUS_ONLY;
 
 /// The help under a store tool's row: where its own copy lives
 /// (`<data>/tools/bin/<name>`, with `.exe` on Windows).
@@ -289,7 +290,21 @@ impl SettingsPanel {
                 cx,
             )
         });
-        rows()
+        // Only where the desktop can say which window has the focus.
+        let focus_only = heronite_overlay::game_window::tells_focus().then(|| {
+            self.toggle_row(
+                "playtime-focus-only",
+                KEY_FOCUS_ONLY,
+                false,
+                tr!("Count play time only while the game is in focus"),
+                Some(tr!(
+                    "Time with another window in focus for more than 10 seconds is not counted. A game whose window the desktop cannot identify counts the whole time."
+                )),
+                false,
+                cx,
+            )
+        });
+        let list = rows()
             .child(with_sub_rows(parent, sub.into_iter().collect()))
             .child(self.toggle_row(
                 "hide-on-protocol",
@@ -317,7 +332,11 @@ impl SettingsPanel {
                 Some(tr!("Only when Steam was not running before Heronite started the game.")),
                 false,
                 cx,
-            ))
+            ));
+        match focus_only {
+            Some(row) => list.child(row),
+            None => list,
+        }
     }
 
     /// Shortcuts made when a game is added (`system/shortcuts.rs`).

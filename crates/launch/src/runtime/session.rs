@@ -2,7 +2,7 @@
 
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use heronite_i18n::tr;
 
@@ -10,10 +10,12 @@ use super::process::run_process;
 use super::state::{Control, Shared};
 use super::steam::run_steam;
 use super::{failed_launch, ExitInfo, LaunchEvent, LaunchRequest};
+use crate::focus::{game_focus, Change, Focus, KEY_FOCUS_ONLY};
 use crate::log_writer::{self, GameLog, GameLogType, HeaderInfo, LogPaths};
 use crate::plan::LaunchPlan;
 use crate::prepare::Notice;
 use crate::record::PlayRecord;
+use crate::settings::GlobalSettings;
 
 pub(super) fn finish(shared: &Shared, log: &GameLog, req: &LaunchRequest, control: &Control, elapsed: Duration, exit: Option<ExitInfo>) {
     log.close();
@@ -26,9 +28,13 @@ pub(super) fn finish(shared: &Shared, log: &GameLog, req: &LaunchRequest, contro
     let mut ledger = control.ledger.lock().unwrap();
     ledger.finished = true;
     let stopped = control.stopped();
+    // The time in the background is on top of `elapsed`: the session's real
+    // end is after both.
+    let (_, away) = control.times();
+    let ran = elapsed + away;
     // A game that dies right after starting was not played: leave its history
     // alone, unless a checkpoint already stored part of the session.
-    let failed = failed_launch(exit, stopped, elapsed).is_some() && !ledger.cp.has_written();
+    let failed = failed_launch(exit, stopped, ran).is_some() && !ledger.cp.has_written();
     let record = shared.cfg.record && control.record.load(Ordering::SeqCst) && !failed;
     // No start time: stopped while Steam was still starting the game, so
     // nothing was played.
@@ -38,8 +44,9 @@ pub(super) fn finish(shared: &Shared, log: &GameLog, req: &LaunchRequest, contro
             title: req.title.clone(),
             runner: req.runner.clone(),
             started_at,
-            ended_at: started_at + chrono::Duration::milliseconds(elapsed.as_millis() as i64),
+            ended_at: started_at + chrono::Duration::milliseconds(ran.as_millis() as i64),
         };
+        ledger.cp.set_away(away);
         match ledger.cp.write(&shared.paths, &rec, shared.cfg.min_session_seconds) {
             Ok(o) => outcome = Some(o),
             Err(e) => {
@@ -52,7 +59,7 @@ pub(super) fn finish(shared: &Shared, log: &GameLog, req: &LaunchRequest, contro
         }
     }
     drop(ledger);
-    shared.send(LaunchEvent::Exited { app_name: req.app_name.clone(), elapsed, exit, stopped, record: outcome });
+    shared.send(LaunchEvent::Exited { app_name: req.app_name.clone(), elapsed, away, exit, stopped, record: outcome });
 }
 
 pub(super) fn fail(shared: &Shared, log: &GameLog, req: &LaunchRequest, notice: Notice) {
@@ -119,10 +126,54 @@ pub(super) fn spawn_checkpointer(shared: Arc<Shared>, app_name: String, control:
     });
 }
 
+/// How many looks at the focus pass between two reads of the setting: a
+/// change in Settings reaches the running games within half a minute.
+const SETTING_EVERY: u32 = 15;
+
+/// Watches which window has the focus while the game runs, for play time
+/// counted only while the game has it (see [`crate::focus`]). Nothing runs
+/// without a [`FocusProbe`](crate::focus::FocusProbe); with the setting off
+/// the desktop is not asked.
+pub(super) fn spawn_focus_watch(shared: Arc<Shared>, app_name: String, control: Arc<Control>, log: Arc<GameLog>) {
+    let Some(probe) = shared.focus.lock().unwrap().clone() else { return };
+    let _ = std::thread::Builder::new().name(format!("focus-{app_name}")).spawn(move || {
+        let finished = || control.ledger.lock().map(|l| l.finished).unwrap_or(true);
+        control.wake.wait_while(Duration::MAX, || !finished() && !control.playing.load(Ordering::SeqCst));
+        let mut enabled = false;
+        let mut looks = 0u32;
+        loop {
+            control.wake.wait_while(shared.cfg.focus.poll, || !finished());
+            if finished() || control.ended.get().is_some() {
+                return;
+            }
+            if looks.is_multiple_of(SETTING_EVERY) {
+                enabled = GlobalSettings::load(&shared.paths).flag(KEY_FOCUS_ONLY);
+            }
+            looks = looks.wrapping_add(1);
+            // Turned off while the game is in the background: its time counts again from here.
+            let focus = match enabled {
+                true => game_focus(&*probe, &*shared.procs, &control.game_procs(&control.known_pids())),
+                false => Focus::Unknown,
+            };
+            let change = control.away.lock().unwrap_or_else(|e| e.into_inner()).observe(Instant::now(), focus);
+            match change {
+                Some(Change::Paused) => log.info("Play time paused: another window has the focus"),
+                Some(Change::Resumed(stay)) => {
+                    log.info(&format!("Play time resumed: {} s in the background were not counted", stay.as_secs()))
+                }
+                None => continue,
+            }
+            // Saved at once: the next run of the app must not count this time again.
+            shared.checkpoint(&control, &app_name);
+        }
+    });
+}
+
 pub(super) fn run_session(shared: Arc<Shared>, req: LaunchRequest, control: Arc<Control>) {
     let _end = SessionEnd::new(shared.clone(), &req.app_name, &req.title, control.clone());
     spawn_checkpointer(shared.clone(), req.app_name.clone(), control.clone());
     let log = open_game_log(&shared, &req);
+    spawn_focus_watch(shared.clone(), req.app_name.clone(), control.clone(), log.clone());
     if let LaunchPlan::Unavailable(r) = &req.plan {
         return fail(&shared, &log, &req, Notice::warn(r.clone(), r.clone()));
     }
