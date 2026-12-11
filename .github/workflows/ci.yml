@@ -103,6 +103,24 @@ jobs:
         # (the workspace has no doctests).
         run: cargo test ${{ needs.plan.outputs.test_args }} --lib --bins --tests --no-fail-fast
 
+  linux-msrv:
+    name: MSRV (Linux)
+    needs: plan
+    if: needs.plan.outputs.run_rust == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: System packages
+        run: scripts/ci-deps.sh
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-msrv
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Verify MSRV
+        run: cargo msrv verify --manifest-path app/Cargo.toml
+
   # Keep the Windows port building: the same clippy and tests on Windows
   # (formatting is the same on both, the Linux job checks it). Clippy and the
   # tests are two jobs so they run side by side: the test build is the long
