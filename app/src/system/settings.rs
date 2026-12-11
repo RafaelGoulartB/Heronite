@@ -51,26 +51,47 @@ impl SysSettings {
     }
 }
 
-/// `games.recent` of `store/config.json` (most recent first), without the
-/// games in `games.hidden`, limited to `limit`: `(appName, title)`. Only the
-/// tray lists them (Linux, Windows).
+/// The games the tray lists (Linux, Windows), from `store/config.json`, as
+/// `(appName, title)`; the games in `games.hidden` are left out.
 #[cfg(any(test, target_os = "linux", windows))]
-pub fn recent_games(data_paths: &DataPaths, limit: usize) -> Vec<(String, String)> {
-    let doc = heronite_data::json_store::read_value(&data_paths.store_config()).unwrap_or(Value::Null);
-    let list = |key: &str| doc.get("games").and_then(|g| g.get(key)).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
-    fn app_name(e: &Value) -> Option<&str> {
-        e.get("appName").and_then(Value::as_str).filter(|s| !s.is_empty())
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TrayGames {
+    /// `games.recent`, most recent first, at most `max_recent`.
+    pub recent: Vec<(String, String)>,
+    /// `games.favourites`, by title (as the A-Z sorts compare them).
+    pub favourites: Vec<(String, String)>,
+}
+
+#[cfg(any(test, target_os = "linux", windows))]
+impl TrayGames {
+    pub fn load(data_paths: &DataPaths, max_recent: usize) -> Self {
+        let doc = heronite_data::json_store::read_value(&data_paths.store_config()).unwrap_or(Value::Null);
+        let list = |key: &str| doc.get("games").and_then(|g| g.get(key)).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+        fn app_name(e: &Value) -> Option<&str> {
+            e.get("appName").and_then(Value::as_str).filter(|s| !s.is_empty())
+        }
+        let hidden: std::collections::HashSet<&str> = list("hidden").iter().filter_map(app_name).collect();
+        let games = |key: &str| {
+            list(key).iter().filter_map(|e| {
+                let app = app_name(e).filter(|a| !hidden.contains(a))?;
+                let title = e.get("title").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or(app);
+                Some((app.to_string(), title.to_string()))
+            })
+        };
+        let recent = games("recent").take(max_recent).collect();
+        let mut seen = std::collections::HashSet::new();
+        let mut favourites: Vec<(String, String)> = games("favourites").filter(|(app, _)| seen.insert(app.clone())).collect();
+        favourites.sort_by_cached_key(|(_, title)| heronite_data::organize::sort_name(title).to_lowercase());
+        Self { recent, favourites }
     }
-    let hidden: std::collections::HashSet<&str> = list("hidden").iter().filter_map(app_name).collect();
-    list("recent")
-        .iter()
-        .filter_map(|e| {
-            let app = app_name(e).filter(|a| !hidden.contains(a))?;
-            let title = e.get("title").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or(app);
-            Some((app.to_string(), title.to_string()))
-        })
-        .take(limit)
-        .collect()
+
+    /// Every game listed, recent ones first, each once (Windows draws their
+    /// pictures).
+    #[cfg(any(test, windows))]
+    pub fn app_names(&self) -> Vec<&str> {
+        let mut seen = std::collections::HashSet::new();
+        self.recent.iter().chain(&self.favourites).map(|(app, _)| app.as_str()).filter(|app| seen.insert(*app)).collect()
+    }
 }
 
 #[cfg(test)]
@@ -114,9 +135,10 @@ mod tests {
             r#"{"games":{"recent":[{"appName":"a","title":"A"},{"appName":"b"},{"title":"no app"},{"appName":"c","title":"C"}]}}"#,
         )
         .unwrap();
-        assert_eq!(recent_games(&data_paths, 5), vec![("a".into(), "A".into()), ("b".into(), "b".into()), ("c".into(), "C".into())]);
-        assert_eq!(recent_games(&data_paths, 1).len(), 1);
-        assert!(recent_games(&DataPaths::at(dir.path().join("none")), 5).is_empty());
+        let recent = |limit| TrayGames::load(&data_paths, limit).recent;
+        assert_eq!(recent(5), vec![("a".into(), "A".into()), ("b".into(), "b".into()), ("c".into(), "C".into())]);
+        assert_eq!(recent(1).len(), 1);
+        assert_eq!(TrayGames::load(&DataPaths::at(dir.path().join("none")), 5), TrayGames::default());
     }
 
     #[test]
@@ -131,6 +153,36 @@ mod tests {
         .unwrap();
         // The limit counts the games that are shown: a hidden one does not
         // take a place.
-        assert_eq!(recent_games(&data_paths, 2), vec![("a".into(), "A".into()), ("b".into(), "B".into())]);
+        assert_eq!(TrayGames::load(&data_paths, 2).recent, vec![("a".into(), "A".into()), ("b".into(), "B".into())]);
+    }
+
+    #[test]
+    fn favourites_are_all_listed_by_title_without_the_hidden_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let data_paths = DataPaths::at(dir.path());
+        std::fs::create_dir_all(dir.path().join("store")).unwrap();
+        std::fs::write(
+            data_paths.store_config(),
+            r#"{"games":{
+                "recent":[{"appName":"z","title":"Zork"}],
+                "favourites":[
+                    {"appName":"z","title":"Zork"},
+                    {"appName":"h","title":"Hidden"},
+                    {"appName":"w","title":"the Witness"},
+                    {"appName":"ff9","title":"Final Fantasy IX"},
+                    {"appName":"ff7","title":"Final Fantasy VII"},
+                    {"appName":"z","title":"Zork again"},
+                    {"appName":"n"}
+                ],
+                "hidden":[{"appName":"h","title":"Hidden"}]
+            }}"#,
+        )
+        .unwrap();
+        // Not limited like the recent games; articles and numerals read as
+        // in the Collection's A-Z sort; a game listed twice shows once.
+        let games = TrayGames::load(&data_paths, 1);
+        let titles: Vec<&str> = games.favourites.iter().map(|(_, t)| t.as_str()).collect();
+        assert_eq!(titles, ["Final Fantasy VII", "Final Fantasy IX", "n", "the Witness", "Zork"]);
+        assert_eq!(games.app_names(), ["z", "ff7", "ff9", "n", "w"]);
     }
 }

@@ -74,7 +74,7 @@ pub mod xbox;
 
 pub use art::{ArtContext, ImageRef};
 pub use collection::{FacetFilters, FacetKind, InstallFilter, SortMode, StatusGroup, ViewQuery};
-pub use library::{CollectionGame, Library};
+pub use library::{CollectionGame, Library, LibraryStamp};
 pub use num::JsNum;
 pub use organize::GroupBy;
 pub use paths::{AppPaths, DataPaths};

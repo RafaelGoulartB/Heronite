@@ -6,12 +6,13 @@ use std::sync::Arc;
 use futures::channel::mpsc::UnboundedSender;
 use heronite_data::DataPaths;
 use ksni::blocking::{Handle, TrayMethods};
-use ksni::menu::{MenuItem, StandardItem};
+use ksni::menu::{MenuItem, StandardItem, SubMenu};
 
 use heronite_i18n::tr;
 
-use super::common::{click_cmd, current_rows, icon_images, show_hide, Row};
+use super::common::{click_cmd, icon_images, menu_rows, show_hide, Row};
 use super::TrayCmd;
+use crate::system::settings::TrayGames;
 
 /// `_` starts a mnemonic in `ksni` labels; `__` is a literal underscore.
 fn escape_label(s: &str) -> String {
@@ -85,12 +86,21 @@ impl ksni::Tray for HeroniteTray {
 
     fn menu(&self) -> Vec<MenuItem<Self>> {
         let open = self.window_open.load(Ordering::Relaxed);
-        current_rows(&self.data_paths, self.max_recent, open)
+        let game = |app_name: String, title: &str| -> MenuItem<Self> {
+            StandardItem {
+                label: escape_label(title),
+                activate: Box::new(move |t: &mut Self| t.send(TrayCmd::Launch(app_name.clone()))),
+                ..Default::default()
+            }
+            .into()
+        };
+        menu_rows(&TrayGames::load(&self.data_paths, self.max_recent), open)
             .into_iter()
             .map(|row| match row {
-                Row::Recent { app_name, title } => StandardItem {
-                    label: escape_label(&title),
-                    activate: Box::new(move |t: &mut Self| t.send(TrayCmd::Launch(app_name.clone()))),
+                Row::Recent { app_name, title } => game(app_name, &title),
+                Row::Favourites { games } => SubMenu {
+                    label: tr!("Favourites").into(),
+                    submenu: games.into_iter().map(|(app_name, title)| game(app_name, &title)).collect(),
                     ..Default::default()
                 }
                 .into(),

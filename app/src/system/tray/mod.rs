@@ -1,5 +1,6 @@
 //! System tray icon, the counterpart of Heroic's `tray_icon.ts`: recent
-//! games, Show / Hide the window, Quit. Runs on its own thread; every action
+//! games, the favourites (a submenu, as in Playnite's), Show / Hide the
+//! window, Quit. Runs on its own thread; every action
 //! is sent to the UI as a [`TrayCmd`]. Linux has a StatusNotifierItem
 //! (`sni.rs`), Windows an icon in the notification area (`windows.rs`); other
 //! systems have no icon, and the app behaves as if the tray were missing.
@@ -12,6 +13,8 @@ mod sni;
 #[cfg(target_os = "linux")]
 pub use sni::{spawn, TrayHandle};
 
+#[cfg(windows)]
+mod game_icons;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
@@ -30,6 +33,6 @@ pub enum TrayCmd {
     /// Left click: hide when `exitToTray` and visible, else show.
     Toggle,
     Quit,
-    /// Launch a recent game (`appName`; the runner is searched).
+    /// Launch a recent or favourite game (`appName`; the runner is searched).
     Launch(String),
 }

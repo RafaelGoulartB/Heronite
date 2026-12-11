@@ -1,12 +1,11 @@
 //! What the Linux and Windows trays share: the menu's rows and what they ask
 //! for, what a click on the icon asks for, the icon's pictures.
 
-use heronite_data::DataPaths;
 use heronite_i18n::tr;
 use image::RgbaImage;
 
 use super::TrayCmd;
-use crate::system::settings::recent_games;
+use crate::system::settings::TrayGames;
 
 const ICON_DARK: &[u8] = include_bytes!("../../../assets/tray/icon-dark.png");
 const ICON_LIGHT: &[u8] = include_bytes!("../../../assets/tray/icon-light.png");
@@ -14,26 +13,38 @@ const ICON_LIGHT: &[u8] = include_bytes!("../../../assets/tray/icon-light.png");
 /// One row of the menu, before it becomes an item of the system's tray.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Row {
-    Recent { app_name: String, title: String },
+    Recent {
+        app_name: String,
+        title: String,
+    },
+    /// A submenu of the favourite games, `(appName, title)`, each launched
+    /// like a recent one.
+    Favourites {
+        games: Vec<(String, String)>,
+    },
     Separator,
-    ShowHide { window_open: bool },
+    ShowHide {
+        window_open: bool,
+    },
     Quit,
 }
 
-/// Heroic's order: recent games, separator, Show, Quit.
-pub fn menu_rows(recent: &[(String, String)], window_open: bool) -> Vec<Row> {
-    let mut rows: Vec<Row> = recent.iter().map(|(a, t)| Row::Recent { app_name: a.clone(), title: t.clone() }).collect();
+/// Heroic's order (recent games, Show, Quit) with Playnite's Favourites
+/// submenu after the recent games; a separator between the groups.
+pub fn menu_rows(games: &TrayGames, window_open: bool) -> Vec<Row> {
+    let mut rows: Vec<Row> = games.recent.iter().map(|(a, t)| Row::Recent { app_name: a.clone(), title: t.clone() }).collect();
+    if !games.favourites.is_empty() {
+        if !rows.is_empty() {
+            rows.push(Row::Separator);
+        }
+        rows.push(Row::Favourites { games: games.favourites.clone() });
+    }
     if !rows.is_empty() {
         rows.push(Row::Separator);
     }
     rows.push(Row::ShowHide { window_open });
     rows.push(Row::Quit);
     rows
-}
-
-/// The rows of a menu that opens now, with the recent games on disk.
-pub fn current_rows(data_paths: &DataPaths, max_recent: usize, window_open: bool) -> Vec<Row> {
-    menu_rows(&recent_games(data_paths, max_recent), window_open)
 }
 
 /// A click on the icon: hide or show when closing the window keeps the app,
@@ -79,9 +90,13 @@ pub fn icon_images(dark: bool, sizes: &[u32]) -> Vec<RgbaImage> {
 mod tests {
     use super::*;
 
+    fn games(list: &[(&str, &str)]) -> Vec<(String, String)> {
+        list.iter().map(|(a, t)| (a.to_string(), t.to_string())).collect()
+    }
+
     #[test]
     fn rows_follow_heroic_order() {
-        let recent = vec![("a".to_string(), "A".to_string()), ("b".to_string(), "B".to_string())];
+        let recent = TrayGames { recent: games(&[("a", "A"), ("b", "B")]), favourites: Vec::new() };
         assert_eq!(
             menu_rows(&recent, false),
             vec![
@@ -93,7 +108,30 @@ mod tests {
             ]
         );
         // No recent games: no separator at the top.
-        assert_eq!(menu_rows(&[], true), vec![Row::ShowHide { window_open: true }, Row::Quit]);
+        assert_eq!(menu_rows(&TrayGames::default(), true), vec![Row::ShowHide { window_open: true }, Row::Quit]);
+    }
+
+    #[test]
+    fn favourites_come_after_the_recent_games_in_a_group_of_their_own() {
+        let favourites = games(&[("f", "F")]);
+        let both = TrayGames { recent: games(&[("a", "A")]), favourites: favourites.clone() };
+        assert_eq!(
+            menu_rows(&both, true),
+            vec![
+                Row::Recent { app_name: "a".into(), title: "A".into() },
+                Row::Separator,
+                Row::Favourites { games: favourites.clone() },
+                Row::Separator,
+                Row::ShowHide { window_open: true },
+                Row::Quit
+            ]
+        );
+        // Favourites alone: nothing above them.
+        let only = TrayGames { recent: Vec::new(), favourites: favourites.clone() };
+        assert_eq!(
+            menu_rows(&only, false),
+            vec![Row::Favourites { games: favourites }, Row::Separator, Row::ShowHide { window_open: false }, Row::Quit]
+        );
     }
 
     #[test]

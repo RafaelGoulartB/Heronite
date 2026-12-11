@@ -4,10 +4,11 @@
 //! thread of its own, where a hidden window receives its clicks. A left click
 //! (or Enter on the focused icon) calls [`Options::on_click`]; a right click
 //! (or the menu key) asks [`Options::menu`] for the rows and shows them, so
-//! the menu is always current. When Explorer restarts, the icon is added
-//! again. A `WM_CLOSE` to the window (`taskkill` without `/F`) calls
-//! [`Options::on_close`]. [`Tray::remove`], or dropping the [`Tray`], takes the
-//! icon away and ends the thread. The callbacks run on that thread.
+//! the menu is always current; a row can have a picture, or open a submenu.
+//! When Explorer restarts, the icon is added again. A `WM_CLOSE` to the
+//! window (`taskkill` without `/F`) calls [`Options::on_close`].
+//! [`Tray::remove`], or dropping the [`Tray`], takes the icon away and ends
+//! the thread. The callbacks run on that thread.
 
 mod theme;
 
@@ -24,10 +25,15 @@ use std::{io, mem, ptr};
 
 use windows_sys::core::PCWSTR;
 use windows_sys::w;
-use windows_sys::Win32::Foundation::{GetLastError, ERROR_CLASS_ALREADY_EXISTS, HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
+use windows_sys::Win32::Foundation::{GetLastError, ERROR_CLASS_ALREADY_EXISTS, HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows_sys::Win32::Graphics::Gdi::{
+    CreateDIBSection, DeleteObject, MonitorFromPoint, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HBITMAP,
+    MONITOR_DEFAULTTONEAREST,
+};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::HiDpi::{
-    GetDpiForSystem, GetSystemMetricsForDpi, SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+    GetDpiForMonitor, GetDpiForSystem, GetSystemMetricsForDpi, SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+    MDT_EFFECTIVE_DPI,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
 use windows_sys::Win32::UI::Shell::{
@@ -35,11 +41,12 @@ use windows_sys::Win32::UI::Shell::{
     NOTIFYICONDATAW, NOTIFYICON_VERSION_4,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreateIcon, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW,
-    FindWindowW, GetMessageW, GetSystemMetrics, KillTimer, PostMessageW, PostQuitMessage, RegisterClassExW, RegisterWindowMessageW,
-    SetForegroundWindow, SetTimer, TrackPopupMenuEx, TranslateMessage, HICON, MENU_ITEM_FLAGS, MF_SEPARATOR, MF_STRING, MSG, SM_CXSMICON,
-    SM_MENUDROPALIGNMENT, TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTALIGN, TPM_RIGHTBUTTON, WM_APP, WM_CLOSE, WM_CONTEXTMENU,
-    WM_DESTROY, WM_NULL, WM_TIMER, WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_OVERLAPPED,
+    CreateIcon, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW, FindWindowW,
+    GetMessageW, GetSystemMetrics, InsertMenuItemW, KillTimer, PostMessageW, PostQuitMessage, RegisterClassExW, RegisterWindowMessageW,
+    SetForegroundWindow, SetMenuInfo, SetTimer, TrackPopupMenuEx, TranslateMessage, HICON, HMENU, MENUINFO, MENUITEMINFOW, MFT_SEPARATOR,
+    MIIM_BITMAP, MIIM_FTYPE, MIIM_ID, MIIM_STRING, MIIM_SUBMENU, MIM_STYLE, MNS_CHECKORBMP, MSG, SM_CXSMICON, SM_MENUDROPALIGNMENT,
+    TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTALIGN, TPM_RIGHTBUTTON, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY, WM_NULL,
+    WM_TIMER, WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_OVERLAPPED,
 };
 
 /// The icon's clicks reach the window as this message.
@@ -77,20 +84,50 @@ impl Icon {
     }
 }
 
-/// A row of the menu.
+/// A row of the menu. A label is plain text: an `&` shows as is.
 pub enum MenuItem {
-    /// Runs `action` when picked. `label` is plain text: an `&` shows as is.
+    /// Runs `action` when picked.
     Entry {
         label: String,
+        /// Drawn before the label ([`MenuItem::with_icon`]).
+        icon: Option<Icon>,
         action: Box<dyn FnOnce()>,
+    },
+    /// Opens `items` beside it. Left out when it has none.
+    Submenu {
+        label: String,
+        icon: Option<Icon>,
+        items: Vec<MenuItem>,
     },
     Separator,
 }
 
 impl MenuItem {
     pub fn entry(label: impl Into<String>, action: impl FnOnce() + 'static) -> MenuItem {
-        MenuItem::Entry { label: label.into(), action: Box::new(action) }
+        MenuItem::Entry { label: label.into(), icon: None, action: Box::new(action) }
     }
+
+    pub fn submenu(label: impl Into<String>, items: Vec<MenuItem>) -> MenuItem {
+        MenuItem::Submenu { label: label.into(), icon: None, items }
+    }
+
+    /// Draws `icon` before the label, at the picture's own size: make it
+    /// [`MenuRequest::icon_size`] square. A separator has none.
+    pub fn with_icon(mut self, icon: Option<Icon>) -> MenuItem {
+        match &mut self {
+            MenuItem::Entry { icon: slot, .. } | MenuItem::Submenu { icon: slot, .. } => *slot = icon,
+            MenuItem::Separator => {}
+        }
+        self
+    }
+}
+
+/// What a menu about to open needs to know.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MenuRequest {
+    /// The side, in pixels, of the pictures before the labels on the screen
+    /// the menu opens on: 16 at 100 % scaling, 24 at 150 %, 32 at 200 %.
+    pub icon_size: u32,
 }
 
 /// What the icon shows and does. The callbacks run on the tray's thread.
@@ -108,7 +145,7 @@ pub struct Options {
     /// The rows of the menu, asked for each time it opens (a right click, or
     /// the menu key on the focused icon). The picked row's action runs once
     /// the menu has closed.
-    pub menu: Box<dyn FnMut() -> Vec<MenuItem> + Send>,
+    pub menu: Box<dyn FnMut(&MenuRequest) -> Vec<MenuItem> + Send>,
     /// Asked for each popup, independently of the tray icon's colours.
     pub menu_theme: Box<dyn FnMut() -> MenuTheme + Send>,
     /// The window got `WM_CLOSE`: `taskkill` without `/F`, or any program
@@ -207,7 +244,7 @@ struct State {
     /// When the last click that counted came.
     last_click: Option<Instant>,
     on_click: Box<dyn FnMut() + Send>,
-    menu: Box<dyn FnMut() -> Vec<MenuItem> + Send>,
+    menu: Box<dyn FnMut(&MenuRequest) -> Vec<MenuItem> + Send>,
     menu_theme: Box<dyn FnMut() -> MenuTheme + Send>,
     on_close: Option<Box<dyn FnMut() + Send>>,
     cmds: Receiver<Cmd>,
@@ -476,24 +513,21 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
 fn show_menu(m: Msg) {
     let hwnd = m.0;
     let (x, y) = anchor(m.2);
-    let Some(Some(items)) = with_state(m, |s| guard("menu", &mut s.menu)) else { return };
+    let request = MenuRequest { icon_size: menu_icon_size(x, y) };
+    let Some(Some(items)) = with_state(m, |s| guard("menu", || (s.menu)(&request))) else { return };
     // A panicking theme callback falls back to the Windows menu theme.
     let Some(theme) = with_state(m, |s| guard("menu theme", &mut s.menu_theme).unwrap_or_default()) else { return };
     let theme = theme::Scope::enter(hwnd, theme);
-    // SAFETY: a plain call; a null menu is a failure.
-    let menu = unsafe { CreatePopupMenu() };
+    let mut bitmaps = Vec::new();
+    let menu = create_popup(&menu_plan(&items), &mut bitmaps);
     if menu.is_null() {
+        delete_bitmaps(bitmaps);
         return;
-    }
-    for row in menu_plan(&items) {
-        let label = row.label.as_ref().map_or(ptr::null(), |l| l.as_ptr());
-        // SAFETY: our menu; `label` is NUL-terminated and outlives the call.
-        unsafe { AppendMenuW(menu, row.flags, row.id, label) };
     }
     // SAFETY: plain queries and calls on our menu and window. Windows closes
     // a tray menu on a click elsewhere only when its window is in front, and
     // the next menu opens properly only after a message once this one closed
-    // (KB135788).
+    // (KB135788). Destroying the menu destroys its submenus.
     let picked = unsafe {
         SetForegroundWindow(hwnd);
         let align = if GetSystemMetrics(SM_MENUDROPALIGNMENT) != 0 { TPM_RIGHTALIGN } else { TPM_LEFTALIGN };
@@ -502,9 +536,9 @@ fn show_menu(m: Msg) {
         DestroyMenu(menu);
         picked
     };
+    delete_bitmaps(bitmaps);
     drop(theme);
-    let item = (picked as usize).checked_sub(1).and_then(|i| items.into_iter().nth(i));
-    if let Some(MenuItem::Entry { action, .. }) = item {
+    if let Some(action) = take_action(items, usize::try_from(picked).unwrap_or(0)) {
         guard("menu action", action);
     }
 }
@@ -521,30 +555,166 @@ fn anchor(wparam: WPARAM) -> (i32, i32) {
     ((wparam & 0xffff) as u16 as i16 as i32, ((wparam >> 16) & 0xffff) as u16 as i16 as i32)
 }
 
-/// One `AppendMenuW` call.
+/// One row of a popup, as Windows gets it.
 #[derive(Debug, PartialEq, Eq)]
-struct PlannedRow {
-    flags: MENU_ITEM_FLAGS,
-    /// The command `TrackPopupMenuEx` returns: the row's index + 1 (0 is
-    /// "nothing picked").
-    id: usize,
-    /// NUL-terminated; `None` for a separator.
-    label: Option<Vec<u16>>,
+struct PlannedRow<'a> {
+    kind: PlannedKind<'a>,
+    /// NUL-terminated, with `&` doubled (a single one marks the access key);
+    /// empty for a separator.
+    label: Vec<u16>,
+    icon: Option<&'a Icon>,
 }
 
-/// The menu's `AppendMenuW` calls. `&` is doubled: a single one marks the
-/// access key.
-fn menu_plan(items: &[MenuItem]) -> Vec<PlannedRow> {
+#[derive(Debug, PartialEq, Eq)]
+enum PlannedKind<'a> {
+    /// The command `TrackPopupMenuEx` returns: the entry's place among all
+    /// the menu's entries, submenus included, depth first, from 1 (0 is
+    /// "nothing picked"). [`take_action`] counts them the same way.
+    Entry(usize),
+    Submenu(Vec<PlannedRow<'a>>),
+    Separator,
+}
+
+/// The rows of the menu, with its entries numbered.
+fn menu_plan(items: &[MenuItem]) -> Vec<PlannedRow<'_>> {
+    plan_rows(items, &mut 1)
+}
+
+fn plan_rows<'a>(items: &'a [MenuItem], next: &mut usize) -> Vec<PlannedRow<'a>> {
+    let label = |text: &str| text.replace('&', "&&").encode_utf16().chain([0]).collect();
     items
         .iter()
-        .enumerate()
-        .map(|(i, item)| match item {
-            MenuItem::Entry { label, .. } => {
-                PlannedRow { flags: MF_STRING, id: i + 1, label: Some(label.replace('&', "&&").encode_utf16().chain([0]).collect()) }
+        .filter_map(|item| match item {
+            MenuItem::Entry { label: text, icon, .. } => {
+                let id = mem::replace(next, *next + 1);
+                Some(PlannedRow { kind: PlannedKind::Entry(id), label: label(text), icon: icon.as_ref() })
             }
-            MenuItem::Separator => PlannedRow { flags: MF_SEPARATOR, id: 0, label: None },
+            MenuItem::Submenu { label: text, icon, items } => {
+                let rows = plan_rows(items, next);
+                (!rows.is_empty()).then(|| PlannedRow { kind: PlannedKind::Submenu(rows), label: label(text), icon: icon.as_ref() })
+            }
+            MenuItem::Separator => Some(PlannedRow { kind: PlannedKind::Separator, label: Vec::new(), icon: None }),
         })
         .collect()
+}
+
+/// The action of the entry [`menu_plan`] numbered `id`.
+fn take_action(items: Vec<MenuItem>, id: usize) -> Option<Box<dyn FnOnce()>> {
+    fn collect(items: Vec<MenuItem>, out: &mut Vec<Box<dyn FnOnce()>>) {
+        for item in items {
+            match item {
+                MenuItem::Entry { action, .. } => out.push(action),
+                MenuItem::Submenu { items, .. } => collect(items, out),
+                MenuItem::Separator => {}
+            }
+        }
+    }
+    let mut actions = Vec::new();
+    collect(items, &mut actions);
+    actions.into_iter().nth(id.checked_sub(1)?)
+}
+
+/// Makes the popup of `rows`, and the submenus in it. The bitmaps of their
+/// pictures go to `bitmaps`: a menu does not own them, so they are deleted
+/// once it is destroyed. Null when Windows makes no menu.
+fn create_popup(rows: &[PlannedRow<'_>], bitmaps: &mut Vec<HBITMAP>) -> HMENU {
+    // SAFETY: a plain call; a null menu is a failure.
+    let menu = unsafe { CreatePopupMenu() };
+    if menu.is_null() {
+        return menu;
+    }
+    if rows.iter().any(|r| r.icon.is_some()) {
+        // The pictures go where a check mark would (no row has one), not in
+        // a column of their own beside it.
+        let info = MENUINFO { cbSize: mem::size_of::<MENUINFO>() as u32, fMask: MIM_STYLE, dwStyle: MNS_CHECKORBMP, ..Default::default() };
+        // SAFETY: our menu; `info` is filled to its size.
+        unsafe { SetMenuInfo(menu, &info) };
+    }
+    let mut at = 0;
+    for row in rows {
+        let mut info = MENUITEMINFOW { cbSize: mem::size_of::<MENUITEMINFOW>() as u32, ..Default::default() };
+        match &row.kind {
+            PlannedKind::Separator => {
+                info.fMask = MIIM_FTYPE;
+                info.fType = MFT_SEPARATOR;
+            }
+            PlannedKind::Entry(id) => {
+                info.fMask = MIIM_ID | MIIM_STRING;
+                info.wID = *id as u32;
+            }
+            PlannedKind::Submenu(rows) => {
+                let submenu = create_popup(rows, bitmaps);
+                if submenu.is_null() {
+                    continue;
+                }
+                info.fMask = MIIM_SUBMENU | MIIM_STRING;
+                info.hSubMenu = submenu;
+            }
+        }
+        if !row.label.is_empty() {
+            // Windows copies the text; it never writes through this pointer.
+            info.dwTypeData = row.label.as_ptr().cast_mut();
+        }
+        if let Some(bitmap) = row.icon.map(menu_bitmap).filter(|b| !b.is_null()) {
+            bitmaps.push(bitmap);
+            info.fMask |= MIIM_BITMAP;
+            info.hbmpItem = bitmap;
+        }
+        // SAFETY: our menu; `info` is filled to its size and its text
+        // outlives the call.
+        if unsafe { InsertMenuItemW(menu, at, 1, &info) } != 0 {
+            at += 1;
+        } else if !info.hSubMenu.is_null() {
+            // SAFETY: the submenu made above, in no menu.
+            unsafe { DestroyMenu(info.hSubMenu) };
+        }
+    }
+    menu
+}
+
+/// The picture of a row: a 32-bit bitmap whose alpha Windows uses when it
+/// draws the menu. Null when it cannot be made.
+fn menu_bitmap(icon: &Icon) -> HBITMAP {
+    let info = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: icon.width as i32,
+            // Negative: the rows go from the top, as in `rgba`.
+            biHeight: -(icon.height as i32),
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let mut bits = ptr::null_mut();
+    // SAFETY: `info` describes a 32-bit picture; Windows allocates its pixels
+    // and says where in `bits`.
+    let bitmap = unsafe { CreateDIBSection(ptr::null_mut(), &info, DIB_RGB_COLORS, &mut bits, ptr::null_mut(), 0) };
+    if bitmap.is_null() || bits.is_null() {
+        delete_bitmaps([bitmap]);
+        return ptr::null_mut();
+    }
+    let pixels = premultiplied_bgra(icon);
+    // SAFETY: the bitmap's pixels are `width × height` 32-bit values, as many
+    // bytes as `pixels`, and nothing else uses them yet.
+    unsafe { ptr::copy_nonoverlapping(pixels.as_ptr(), bits.cast::<u8>(), pixels.len()) };
+    bitmap
+}
+
+/// `icon`'s pixels as a menu bitmap wants them: BGRA, each colour multiplied
+/// by its alpha.
+fn premultiplied_bgra(icon: &Icon) -> Vec<u8> {
+    let mul = |c: u8, a: u8| ((u16::from(c) * u16::from(a) + 127) / 255) as u8;
+    icon.rgba.as_chunks::<4>().0.iter().flat_map(|&[r, g, b, a]| [mul(b, a), mul(g, a), mul(r, a), a]).collect()
+}
+
+fn delete_bitmaps(bitmaps: impl IntoIterator<Item = HBITMAP>) {
+    for bitmap in bitmaps.into_iter().filter(|b| !b.is_null()) {
+        // SAFETY: a bitmap we made and no menu uses any more, deleted once.
+        unsafe { DeleteObject(bitmap) };
+    }
 }
 
 /// `szTip`: `text` cut to 127 UTF-16 units (never inside a pair), then NUL.
@@ -566,8 +736,28 @@ fn tooltip(text: &str) -> [u16; 128] {
 /// The size the notification area draws icons at (`SM_CXSMICON`), for the
 /// thread's DPI awareness: call it on the tray's thread.
 fn icon_size() -> u32 {
-    // SAFETY: plain queries.
-    let n = unsafe { GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem()) };
+    // SAFETY: a plain query.
+    small_icon_size(unsafe { GetDpiForSystem() })
+}
+
+/// The size of the pictures in a menu that opens at `(x, y)`: a small icon
+/// at that screen's scaling, which the menu's text follows too. Call it on
+/// the tray's thread.
+fn menu_icon_size(x: i32, y: i32) -> u32 {
+    let (mut dpi, mut unused) = (0, 0);
+    // SAFETY: plain queries; the nearest screen always exists.
+    let found =
+        unsafe { GetDpiForMonitor(MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST), MDT_EFFECTIVE_DPI, &mut dpi, &mut unused) };
+    if found < 0 || dpi == 0 {
+        return icon_size();
+    }
+    small_icon_size(dpi)
+}
+
+/// `SM_CXSMICON` at `dpi`; 16 if Windows does not say.
+fn small_icon_size(dpi: u32) -> u32 {
+    // SAFETY: a plain query.
+    let n = unsafe { GetSystemMetricsForDpi(SM_CXSMICON, dpi) };
     if n > 0 {
         n as u32
     } else {
@@ -626,7 +816,7 @@ fn destroy_icon(hicon: HICON) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windows_sys::Win32::Graphics::Gdi::{DeleteObject, GetObjectW, BITMAP};
+    use windows_sys::Win32::Graphics::Gdi::{GetObjectW, BITMAP};
     use windows_sys::Win32::UI::WindowsAndMessaging::{GetIconInfo, IsWindow, ICONINFO};
 
     fn square(size: u32) -> Icon {
@@ -679,18 +869,102 @@ mod tests {
         destroy_icon(hicon);
     }
 
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain([0]).collect()
+    }
+
     #[test]
     fn menu_rows_get_commands_and_escaped_labels() {
-        let items = [MenuItem::entry("Tom & Jerry", || {}), MenuItem::Separator, MenuItem::entry("Quit", || {})];
-        let wide = |s: &str| Some(s.encode_utf16().chain([0]).collect::<Vec<_>>());
+        let icon = square(16);
+        let items = [
+            MenuItem::entry("Tom & Jerry", || {}).with_icon(Some(icon.clone())),
+            MenuItem::Separator,
+            MenuItem::submenu("Favourites", vec![MenuItem::entry("A", || {}), MenuItem::entry("B", || {})]),
+            // Nothing to open: left out.
+            MenuItem::submenu("Empty", Vec::new()),
+            MenuItem::Separator.with_icon(Some(icon.clone())),
+            MenuItem::entry("Quit", || {}),
+        ];
+        let entry = |id, label: &str| PlannedRow { kind: PlannedKind::Entry(id), label: wide(label), icon: None };
+        let separator = || PlannedRow { kind: PlannedKind::Separator, label: Vec::new(), icon: None };
         assert_eq!(
             menu_plan(&items),
             vec![
-                PlannedRow { flags: MF_STRING, id: 1, label: wide("Tom && Jerry") },
-                PlannedRow { flags: MF_SEPARATOR, id: 0, label: None },
-                PlannedRow { flags: MF_STRING, id: 3, label: wide("Quit") },
+                PlannedRow { icon: Some(&icon), ..entry(1, "Tom && Jerry") },
+                separator(),
+                PlannedRow { kind: PlannedKind::Submenu(vec![entry(2, "A"), entry(3, "B")]), label: wide("Favourites"), icon: None },
+                separator(),
+                entry(4, "Quit"),
             ]
         );
+    }
+
+    #[test]
+    fn the_picked_command_runs_its_entry_in_a_submenu_too() {
+        let picked = std::rc::Rc::new(std::cell::Cell::new(""));
+        let entry = |name: &'static str| {
+            let picked = picked.clone();
+            MenuItem::entry(name, move || picked.set(name))
+        };
+        let items = || {
+            vec![
+                entry("recent"),
+                MenuItem::Separator,
+                MenuItem::submenu("Favourites", vec![entry("a"), MenuItem::submenu("Empty", Vec::new()), entry("b")]),
+                entry("quit"),
+            ]
+        };
+        for (id, name) in [(1, "recent"), (2, "a"), (3, "b"), (4, "quit")] {
+            take_action(items(), id).expect("an entry")();
+            assert_eq!(picked.get(), name);
+        }
+        assert!(take_action(items(), 0).is_none());
+        assert!(take_action(items(), 5).is_none());
+    }
+
+    #[test]
+    fn menu_pictures_are_premultiplied_bgra() {
+        // Opaque red, half-transparent white, fully transparent green.
+        let icon = Icon::from_rgba(3, 1, vec![255, 0, 0, 255, 255, 255, 255, 128, 0, 255, 0, 0]).unwrap();
+        assert_eq!(premultiplied_bgra(&icon), vec![0, 0, 255, 255, 128, 128, 128, 128, 0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn windows_builds_menus_with_pictures_and_submenus() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GetMenuItemCount, GetMenuItemID, GetSubMenu};
+
+        let items = [
+            MenuItem::entry("Game", || {}).with_icon(Some(square(24))),
+            MenuItem::Separator,
+            MenuItem::submenu("Favourites", vec![MenuItem::entry("Other game", || {}).with_icon(Some(square(24)))]),
+            MenuItem::entry("Quit", || {}),
+        ];
+        let mut bitmaps = Vec::new();
+        let menu = create_popup(&menu_plan(&items), &mut bitmaps);
+        assert!(!menu.is_null());
+        assert_eq!(bitmaps.len(), 2);
+        let mut bitmap: BITMAP = unsafe { mem::zeroed() };
+        unsafe { GetObjectW(bitmaps[0], mem::size_of::<BITMAP>() as i32, (&mut bitmap as *mut BITMAP).cast()) };
+        assert_eq!((bitmap.bmWidth, bitmap.bmHeight, bitmap.bmBitsPixel), (24, 24, 32));
+        unsafe {
+            assert_eq!(GetMenuItemCount(menu), 4);
+            assert_eq!(GetMenuItemID(menu, 0), 1);
+            assert_eq!(GetMenuItemID(menu, 3), 3);
+            let submenu = GetSubMenu(menu, 2);
+            assert!(!submenu.is_null());
+            assert_eq!(GetMenuItemCount(submenu), 1);
+            assert_eq!(GetMenuItemID(submenu, 0), 2);
+            DestroyMenu(menu);
+        }
+        delete_bitmaps(bitmaps);
+    }
+
+    #[test]
+    fn menu_pictures_follow_the_screen_scaling() {
+        assert_eq!(small_icon_size(96), 16);
+        assert_eq!(small_icon_size(192), 32);
+        // Wherever the menu opens, a screen is found.
+        assert!(menu_icon_size(-100_000, -100_000) >= 16);
     }
 
     #[test]
@@ -711,7 +985,7 @@ mod tests {
             tooltip: "test".into(),
             icons: vec![Icon::from_rgba(16, 16, vec![0; 16 * 16 * 4]).unwrap()],
             on_click: Box::new(|| {}),
-            menu: Box::new(Vec::new),
+            menu: Box::new(|_| Vec::new()),
             menu_theme: Box::new(|| MenuTheme::System),
             on_close,
         };
@@ -777,9 +1051,15 @@ mod tests {
             tooltip: "Heronite menu preview".into(),
             icons: vec![square(16)],
             on_click: Box::new(|| {}),
-            menu: Box::new(|| {
+            menu: Box::new(|request| {
+                // A red and a translucent blue picture, at the menu's size.
+                let size = request.icon_size;
+                let fill = |rgba: [u8; 4]| Icon::from_rgba(size, size, rgba.repeat((size * size) as usize));
                 vec![
-                    MenuItem::entry("Recent game", || {}),
+                    MenuItem::entry("Recent game", || {}).with_icon(fill([220, 40, 40, 255])),
+                    MenuItem::entry("Recent game without a picture", || {}),
+                    MenuItem::Separator,
+                    MenuItem::submenu("Favourites", vec![MenuItem::entry("Favourite game", || {}).with_icon(fill([40, 80, 220, 160]))]),
                     MenuItem::Separator,
                     MenuItem::entry("Show", || {}),
                     MenuItem::entry("Quit", || {}),
