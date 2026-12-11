@@ -6,6 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use heronite_data::steam_roots;
 use heronite_data::DataPaths;
 
 use crate::types::{WineConfig, WineInstallation};
@@ -158,25 +159,20 @@ fn sorted_children(dir: &Path) -> Vec<String> {
 
 /// `getSteamLibraries`: the system library plus every `path` in the
 /// `libraryfolders.vdf` of the default Steam, then of the other Steam
-/// installs in the home folder (native, Flatpak, Snap): the default one can
-/// be a stale install while Steam runs from another, whose extra libraries
-/// (a second drive) only its own list names. Existing folders, each once.
+/// installs in the home folder (every folder of
+/// [`steam_roots::linux_candidates`]: native, Debian's, Flatpak, Snap): the
+/// default one can be a stale install while Steam runs from another, whose
+/// extra libraries (a second drive) only its own list names. Existing
+/// folders, each once.
 pub fn steam_libraries(cfg: &WineConfig, env: &DetectEnv) -> Vec<String> {
     if !env.steam {
         return Vec::new();
     }
     let system = env.system_steam.iter().map(|p| p.to_string_lossy().into_owned());
-    let installs = std::iter::once(PathBuf::from(&cfg.default_steam_path)).chain(
-        [
-            ".steam/steam",
-            ".local/share/Steam",
-            ".var/app/com.valvesoftware.Steam/.local/share/Steam",
-            "snap/steam/common/.local/share/Steam",
-        ]
-        .iter()
-        .map(|rel| env.home.join(rel))
-        .filter(|p| p.join("config").is_dir() || p.join("steam.sh").is_file()),
-    );
+    // `env.home` alone names the folders: the process's `$XDG_DATA_HOME`
+    // says nothing about an injected home.
+    let others = steam_roots::linux_candidates(&env.home, None).into_iter().filter(|p| steam_roots::is_valid_install_dir(p));
+    let installs = std::iter::once(PathBuf::from(&cfg.default_steam_path)).chain(others);
     let listed = installs.flat_map(|install| {
         fs::read_to_string(install.join("steamapps/libraryfolders.vdf")).ok().and_then(|text| vdf::library_paths(&text)).unwrap_or_default()
     });
@@ -224,6 +220,21 @@ mod tests {
 
     fn env(home: &Path) -> DetectEnv {
         DetectEnv { home: home.to_path_buf(), system_steam: None, system_wine: false, steam: true }
+    }
+
+    /// Writes the `libraryfolders.vdf` of the Steam folder `root`, naming `libs`.
+    #[cfg(unix)]
+    fn library_list(root: &Path, libs: &[&Path]) {
+        let entries: String = libs.iter().enumerate().map(|(i, p)| format!("\"{i}\"\n{{\n\"path\"\t\"{}\"\n}}\n", p.display())).collect();
+        fs::create_dir_all(root.join("steamapps")).unwrap();
+        fs::write(root.join("steamapps/libraryfolders.vdf"), format!("\"libraryfolders\"\n{{\n{entries}}}\n")).unwrap();
+    }
+
+    /// A Steam install at `root` whose library list names `libs`.
+    #[cfg(unix)]
+    fn steam_install(root: &Path, libs: &[&Path]) {
+        fs::create_dir_all(root.join("config")).unwrap();
+        library_list(root, libs);
     }
 
     // Wine and Proton builds: Linux only.
@@ -302,19 +313,10 @@ mod tests {
         let hdd = tmp.path().join("media/HDD/SteamLibrary");
         let leftover = home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam");
         let old_drive = tmp.path().join("old/SteamLibrary");
-        let list = |paths: &[&Path]| {
-            let entries: String =
-                paths.iter().enumerate().map(|(i, p)| format!("\"{i}\"\n{{\n\"path\"\t\"{}\"\n}}\n", p.display())).collect();
-            format!("\"libraryfolders\"\n{{\n{entries}}}\n")
-        };
-        for (install, libs) in [(&stale, vec![stale.as_path()]), (&snap, vec![snap.as_path(), hdd.as_path()])] {
-            fs::create_dir_all(install.join("config")).unwrap();
-            fs::create_dir_all(install.join("steamapps")).unwrap();
-            fs::write(install.join("steamapps/libraryfolders.vdf"), list(&libs)).unwrap();
-        }
+        steam_install(&stale, &[&stale]);
+        steam_install(&snap, &[&snap, &hdd]);
         // Not a Steam install (no `config`): its old list is not read.
-        fs::create_dir_all(leftover.join("steamapps")).unwrap();
-        fs::write(leftover.join("steamapps/libraryfolders.vdf"), list(&[old_drive.as_path()])).unwrap();
+        library_list(&leftover, &[&old_drive]);
         touch(&snap.join("compatibilitytools.d/GE-Proton10-1/proton"));
         touch(&hdd.join("steamapps/common/Proton 9.0/proton"));
         touch(&old_drive.join("steamapps/common/Proton 8.0/proton"));
@@ -326,6 +328,37 @@ mod tests {
         let data_paths = DataPaths::at(tmp.path().join("heronite"));
         let names: Vec<_> = list_installations_with(&data_paths, &cfg, &env(&home)).into_iter().map(|w| w.name).collect();
         assert_eq!(names, ["GE-Proton10-1", "Proton 9.0"]);
+    }
+
+    /// The Flatpak that keeps Steam in its own data folder (`data/Steam`)
+    /// and Debian's package (`~/.steam/debian-installation`) are installs
+    /// too: the libraries only their lists name are read.
+    #[cfg(unix)]
+    #[test]
+    fn the_flatpak_data_folder_and_the_debian_install_are_read() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        let flatpak = steam_roots::flatpak_steam_data_root(&home);
+        let debian = home.join(".steam/debian-installation");
+        let (ssd, hdd) = (tmp.path().join("ssd/SteamLibrary"), tmp.path().join("hdd/SteamLibrary"));
+        steam_install(&flatpak, &[&flatpak, &ssd]);
+        steam_install(&debian, &[&debian, &hdd]);
+        touch(&flatpak.join("compatibilitytools.d/GE-Proton10-1/proton"));
+        touch(&ssd.join("steamapps/common/Proton 9.0/proton"));
+        touch(&hdd.join("steamapps/common/Proton 8.0/proton"));
+
+        // The default folder (`~/.steam/steam`) is not there at all.
+        let cfg = WineConfig {
+            default_steam_path: home.join(".steam/steam").to_string_lossy().into_owned(),
+            show_valve_proton: true,
+            ..Default::default()
+        };
+        let libs = steam_libraries(&cfg, &env(&home));
+        let expected: Vec<String> = [&debian, &hdd, &flatpak, &ssd].iter().map(|p| p.to_string_lossy().into_owned()).collect();
+        assert_eq!(libs, expected, "in the order of the candidates");
+        let data_paths = DataPaths::at(tmp.path().join("heronite"));
+        let names: Vec<_> = list_installations_with(&data_paths, &cfg, &env(&home)).into_iter().map(|w| w.name).collect();
+        assert_eq!(names, ["Proton 8.0", "GE-Proton10-1", "Proton 9.0"]);
     }
 
     #[test]

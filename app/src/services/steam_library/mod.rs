@@ -62,17 +62,52 @@ pub fn steam_bin() -> String {
     crate::env::value("HERONITE_STEAM_BIN").or_else(|| find_steam_binary(&SystemProbe)).unwrap_or_else(|| "steam".into())
 }
 
-/// The Steam install, read fresh (the Steam folder setting may change).
+/// The Steam install, read fresh (the Steam folder setting may change, and
+/// so may the Steam that runs).
 pub fn steam(paths: &DataPaths) -> Steam {
-    let locator = SteamLocator::detect(&GlobalSettings::load(paths), &SystemProbe);
-    Steam::new(locator, crate::system::shortcuts::steam_client())
+    steam_with_diag(paths).0
 }
 
-/// Whether the client can be read, why not, and what holds the place of
-/// the flag file (after the check, which creates it when it can). Blocking.
-fn library_check(paths: &DataPaths) -> (LibraryCheck, ClientApiFlag) {
-    let steam = steam(paths);
-    (steam.library_check(), steam.access_flag())
+/// [`steam`], and what told the address of its client's debugger (for the log).
+fn steam_with_diag(paths: &DataPaths) -> (Steam, String) {
+    let locator = SteamLocator::detect(&GlobalSettings::load(paths), &SystemProbe);
+    let (client, told_by) = crate::system::shortcuts::steam_client_for(&locator);
+    (Steam::new(locator, client), told_by)
+}
+
+/// How this Heronite is packaged: a Flatpak's sandbox hides the host's
+/// processes and part of its files, which changes what is seen of Steam.
+fn packaging() -> &'static str {
+    if heronite_platform::flatpak::active() {
+        "Flatpak"
+    } else if crate::system::own_exe::own_appimage().is_some() {
+        "AppImage"
+    } else {
+        "native"
+    }
+}
+
+/// What a check found: the access, what holds the place of the flag file
+/// (after the check, which creates it when it can), and how Steam was
+/// looked for (one line for the log).
+struct Checked {
+    check: LibraryCheck,
+    flag: ClientApiFlag,
+    found: String,
+}
+
+/// Whether the client can be read, and why not. Blocking.
+fn library_check(paths: &DataPaths) -> Checked {
+    let (steam, told_by) = steam_with_diag(paths);
+    let check = steam.library_check();
+    let flag = steam.access_flag();
+    let found = format!(
+        "{} Heronite; {}; access flag: {flag:?}; debugger: {} ({told_by})",
+        packaging(),
+        steam.locator.diagnostic_summary(),
+        steam.client.addr()
+    );
+    Checked { check, flag, found }
 }
 
 /// Reads the library from the client and joins it. Blocking.
@@ -189,6 +224,8 @@ pub struct SteamLibrary {
     /// The last access written to the log, with why the client did not
     /// answer: logged again only when it changes.
     logged: Option<(LibraryAccess, Option<String>)>,
+    /// How Steam was looked for, as last written to the log ([`Checked::found`]).
+    logged_found: Option<String>,
     /// The program holding the port of Steam's access, as of the last check.
     pub taken: Option<PortOwner>,
     /// A read was asked for while another ran: it runs next.
@@ -229,6 +266,7 @@ impl SteamLibrary {
             error: None,
             starting_since: None,
             logged: None,
+            logged_found: None,
             taken: None,
             pending: false,
             removable: 0,
@@ -468,14 +506,29 @@ impl SteamLibrary {
 
     /// Keeps what a check found. `HERONITE_DEBUG_STEAM_PORT=<port>` makes
     /// every check find that port held by another program (for screenshots).
-    fn take_check(&mut self, mut check: LibraryCheck, flag: ClientApiFlag) {
+    fn take_check(&mut self, checked: Checked) {
+        let Checked { mut check, flag, found } = checked;
         if let Some(port) = crate::env::parse::<u16>("HERONITE_DEBUG_STEAM_PORT") {
             let owner = PortOwner { port, pid: Some(4242), name: Some("qbittorrent.exe".into()) };
             check = LibraryCheck { access: LibraryAccess::PortTaken, why: Some("debug".into()), taken: Some(owner) };
         }
         self.flag = Some(flag);
         self.taken = check.taken;
+        let changed = self.access != Some(check.access);
         self.set_access(check.access, check.why);
+        self.log_found(found, changed);
+    }
+
+    /// Writes how Steam was looked for to the log: with the first check,
+    /// when the access changed (`access_changed`), and when what was found
+    /// did. A check runs every few seconds. Whether it wrote the line.
+    fn log_found(&mut self, found: String, access_changed: bool) -> bool {
+        if !access_changed && self.logged_found.as_deref() == Some(found.as_str()) {
+            return false;
+        }
+        log::info!("Steam detection: {found}");
+        self.logged_found = Some(found);
+        true
     }
 
     /// Checks whether the client can be read now (for the Steam page).
@@ -485,9 +538,9 @@ impl SteamLibrary {
         }
         let paths = self.paths.clone();
         cx.spawn(async move |this, cx| {
-            let (check, flag) = cx.background_spawn(async move { library_check(&paths) }).await;
+            let checked = cx.background_spawn(async move { library_check(&paths) }).await;
             this.update(cx, |this, cx| {
-                this.take_check(check, flag);
+                this.take_check(checked);
                 cx.notify();
             })
             .ok();
@@ -502,10 +555,10 @@ impl SteamLibrary {
         }
         let paths = self.paths.clone();
         cx.spawn(async move |this, cx| {
-            let (check, flag) = cx.background_spawn(async move { library_check(&paths) }).await;
+            let checked = cx.background_spawn(async move { library_check(&paths) }).await;
             this.update(cx, |this, cx| {
-                let ready = check.access == LibraryAccess::Ready;
-                this.take_check(check, flag);
+                let ready = checked.check.access == LibraryAccess::Ready;
+                this.take_check(checked);
                 if ready {
                     this.run(false, cx);
                 }
@@ -625,6 +678,7 @@ mod tests {
             error: None,
             starting_since: None,
             logged: None,
+            logged_found: None,
             taken: None,
             pending: false,
             enabled: true,
@@ -725,6 +779,21 @@ mod tests {
         assert!(s.set_access(LibraryAccess::Starting, Some("b".into())));
         assert!(s.set_access(LibraryAccess::Closed, None));
         assert!(!s.set_access(LibraryAccess::Closed, None));
+    }
+
+    #[test]
+    fn how_steam_was_looked_for_is_logged_with_each_change_not_each_check() {
+        let mut s = library();
+        let found = |debugger: &str| {
+            format!("native Heronite; Steam folder: /s; installs: /s; rejected: none; access flag: On; debugger: {debugger}")
+        };
+        // The first check, then the same answer every few seconds.
+        assert!(s.log_found(found("127.0.0.1:8080 (default 127.0.0.1:8080)"), true));
+        assert!(!s.log_found(found("127.0.0.1:8080 (default 127.0.0.1:8080)"), false));
+        // Steam opened: the access changes, then its debugger's address is found.
+        assert!(s.log_found(found("127.0.0.1:8080 (default 127.0.0.1:8080)"), true));
+        assert!(s.log_found(found("127.0.0.1:40111 (webhelper port 40111)"), false));
+        assert!(!s.log_found(found("127.0.0.1:40111 (webhelper port 40111)"), false));
     }
 
     #[test]

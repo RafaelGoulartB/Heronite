@@ -48,7 +48,13 @@ fn active_user(home: &Path) -> Option<String> {
     }
     #[cfg(not(windows))]
     {
-        let registries = [home.join(".steam/registry.vdf"), home.join(".var/app/com.valvesoftware.Steam/.steam/registry.vdf")];
+        // Each kind of Steam keeps `.steam` in the home it sees: the Flatpak's
+        // and the Snap's are their sandboxes'.
+        let registries = [
+            home.join(".steam/registry.vdf"),
+            home.join(".var/app/com.valvesoftware.Steam/.steam/registry.vdf"),
+            home.join("snap/steam/common/.steam/registry.vdf"),
+        ];
         registries.iter().find_map(|file| {
             let doc = Vdf::parse(&fs::read_to_string(file).ok()?).ok()?;
             let mut node = &doc;
@@ -390,6 +396,29 @@ mod tests {
             "\"Registry\" { \"HKCU\" { \"Software\" { \"Valve\" { \"Steam\" { \"ActiveProcess\" { \"ActiveUser\" \"111\" } } } } } }",
         );
         assert_eq!(current_user(&root, &home).as_deref(), Some("111"));
+    }
+
+    /// The Snap's home is `~/snap/steam/common`; the Flatpak's is under `~/.var/app`.
+    #[cfg(not(windows))]
+    #[test]
+    fn the_signed_in_user_comes_from_the_registry_of_a_sandboxed_steam() {
+        let registry = |user: &str| {
+            format!("\"Registry\" {{ \"HKCU\" {{ \"Software\" {{ \"Valve\" {{ \"Steam\" {{ \"ActiveProcess\" {{ \"ActiveUser\" \"{user}\" }} }} }} }} }} }}")
+        };
+        for sandbox_home in ["snap/steam/common", ".var/app/com.valvesoftware.Steam"] {
+            let dir = tempfile::tempdir().unwrap();
+            let home = dir.path().join("home");
+            let root = home.join(sandbox_home).join(".local/share/Steam");
+            for id in ["111", "314512607"] {
+                fs::create_dir_all(root.join("userdata").join(id).join("config")).unwrap();
+            }
+            assert_eq!(current_user(&root, &home), None, "{sandbox_home}");
+            write(&home.join(sandbox_home).join(".steam/registry.vdf"), &registry("314512607"));
+            assert_eq!(current_user(&root, &home).as_deref(), Some("314512607"), "{sandbox_home}");
+            // Nobody signed in to a native Steam left beside it: the next registry tells.
+            write(&home.join(".steam/registry.vdf"), &registry("0"));
+            assert_eq!(current_user(&root, &home).as_deref(), Some("314512607"), "{sandbox_home}");
+        }
     }
 
     #[test]

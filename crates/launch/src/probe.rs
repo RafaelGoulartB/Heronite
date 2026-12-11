@@ -19,6 +19,12 @@ pub trait Probe: Send + Sync {
     fn steam_roots(&self) -> Vec<PathBuf>;
     /// Steam library roots checked before the client's library list.
     fn steam_system_roots(&self) -> Vec<PathBuf>;
+    /// The folder of the Steam client that runs now; `None` when none runs,
+    /// more than one does, or its processes cannot be seen. A probe that
+    /// wraps another must pass this on so detection stays consistent.
+    fn running_steam_root(&self) -> Option<PathBuf> {
+        None
+    }
     /// Whether the file at `path` has an execute bit (defaults to `exists`).
     fn is_executable(&self, path: &str) -> bool {
         self.exists(path)
@@ -52,6 +58,21 @@ impl Probe for SystemProbe {
             Vec::new()
         } else {
             vec![PathBuf::from("/usr/share/steam")]
+        }
+    }
+
+    fn running_steam_root(&self) -> Option<PathBuf> {
+        #[cfg(windows)]
+        {
+            let roots = heronite_data::steam_roots::windows_running_steam_roots();
+            match roots.as_slice() {
+                [only] => Some(only.clone()),
+                _ => None,
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            crate::steam_launcher::running_steam_root(&crate::steam_launcher::steam_processes(), Path::new(&self.home()))
         }
     }
 
@@ -164,6 +185,7 @@ pub struct FakeProbe {
     pub bwrap: Option<crate::sandbox::Bwrap>,
     pub steam_roots: Vec<PathBuf>,
     pub steam_system_roots: Vec<PathBuf>,
+    pub running_steam_root: Option<PathBuf>,
 }
 
 impl FakeProbe {
@@ -197,6 +219,10 @@ impl FakeProbe {
         self.steam_roots = roots;
         self
     }
+    pub fn with_running_steam_root(mut self, root: PathBuf) -> Self {
+        self.running_steam_root = Some(root);
+        self
+    }
     /// A working bubblewrap at `/usr/bin/bwrap` of `version`.
     pub fn with_bwrap(mut self, version: (u32, u32, u32)) -> Self {
         self.bwrap = Some(crate::sandbox::Bwrap { path: "/usr/bin/bwrap".into(), version, error: None, overlay: true });
@@ -210,6 +236,9 @@ impl Probe for FakeProbe {
     }
     fn steam_system_roots(&self) -> Vec<PathBuf> {
         self.steam_system_roots.clone()
+    }
+    fn running_steam_root(&self) -> Option<PathBuf> {
+        self.running_steam_root.clone()
     }
     fn exists(&self, path: &str) -> bool {
         self.paths.contains(path)

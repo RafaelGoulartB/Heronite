@@ -13,7 +13,8 @@ use regex::Regex;
 
 use crate::fps_limit::{self, Applied, Method, Tools};
 use crate::probe::Probe;
-use crate::settings::{GameSettings, Gamescope};
+use crate::settings::{GameSettings, Gamescope, GlobalSettings};
+use crate::steam::SteamLocator;
 
 pub type Env = BTreeMap<String, String>;
 
@@ -158,7 +159,12 @@ pub fn setup_wine_env_vars(s: &GameSettings, game_id: &str, runtime_dir: &str, p
             }
         }
         "proton" => {
-            ret.insert("STEAM_COMPAT_CLIENT_INSTALL_PATH".into(), join(&home, ".steam/steam"));
+            // The Steam folder in use, not a fixed one: Proton reads the
+            // client's own files there, and the Flatpak's, the Snap's and
+            // Debian's Steam are not in `~/.steam/steam`. The setting is not
+            // known here; with no Steam it is `~/.steam/steam`.
+            let steam = SteamLocator::detect(&GlobalSettings::default(), probe).steam_path;
+            ret.insert("STEAM_COMPAT_CLIENT_INSTALL_PATH".into(), join(&steam.to_string_lossy(), "."));
             ret.insert("WINEPREFIX".into(), s.wine_prefix.clone());
             ret.insert("STEAM_COMPAT_DATA_PATH".into(), s.wine_prefix.clone());
             ret.insert("PROTONPATH".into(), dirname(&w.bin));
@@ -481,6 +487,31 @@ mod tests {
         assert_eq!(e["DXVK_LOG_LEVEL"], "info");
         assert!(!e.contains_key("WINEDEBUG"), "user-set WINEDEBUG is left to the env options");
         assert!(!e.contains_key("LD_LIBRARY_PATH"));
+    }
+
+    #[test]
+    fn proton_is_told_the_steam_folder_in_use() {
+        use heronite_data::steam_roots::{flatpak_steam_root, linux_candidates};
+        let home = Path::new("/home/u");
+        let s = settings(json!({"wineVersion": {"bin": "/t/GE-Proton9/proton", "name": "GE-Proton9", "type": "proton"}}));
+        let client = |probe: &FakeProbe| setup_wine_env_vars(&s, "0", "/r", probe)["STEAM_COMPAT_CLIENT_INSTALL_PATH"].clone();
+        // The probe's own spelling of a path under `root` (`\` on Windows).
+        let under = |root: &Path, name: &str| root.join(name).to_string_lossy().into_owned();
+        let probe = || FakeProbe::new("/home/u").with_steam_roots(linux_candidates(home, None));
+
+        // No Steam at all: the usual folder.
+        assert_eq!(client(&probe()), "/home/u/.steam/steam");
+        // The Flatpak's Steam beside an empty `~/.steam/steam`.
+        let flatpak = flatpak_steam_root(home);
+        let empty_native = probe().with_path(&home.join(".steam/steam").to_string_lossy());
+        assert_eq!(client(&empty_native), "/home/u/.steam/steam");
+        let with_flatpak = empty_native.with_path(&under(&flatpak, "config"));
+        assert_eq!(client(&with_flatpak), "/home/u/.var/app/com.valvesoftware.Steam/.local/share/Steam");
+        // A Steam in a folder of its own (another drive): the client that runs.
+        let custom = Path::new("/mnt/games/Steam");
+        let running = with_flatpak.with_path(&under(custom, "steam.sh")).with_running_steam_root(custom.to_path_buf());
+        assert_eq!(client(&running), "/mnt/games/Steam");
+        assert_eq!(client(&running.with_env("HERONITE_STEAM_DIR", "/opt/steam")), "/opt/steam");
     }
 
     #[test]

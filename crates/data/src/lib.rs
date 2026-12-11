@@ -66,6 +66,7 @@ pub mod stats;
 pub mod status;
 pub mod status_history;
 pub mod steam_owned;
+pub mod steam_roots;
 pub mod steam_tags;
 pub mod store_folders;
 pub mod timeline;
