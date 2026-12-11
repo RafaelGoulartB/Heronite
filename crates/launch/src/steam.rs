@@ -7,14 +7,16 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+pub use heronite_data::steam_roots::{flatpak_steam_root, platform_roots, snap_steam_root, FLATPAK_STEAM_ID};
 use heronite_i18n::tr;
 use regex::Regex;
 
 use crate::probe::Probe;
 use crate::procs::Procs;
 use crate::runtime::Spawner;
-use crate::settings::GlobalSettings;
 use crate::vdf::Vdf;
+
+mod detect;
 
 /// `StateFlags` bit meaning "fully installed".
 pub const STEAM_FULLY_INSTALLED: u64 = 4;
@@ -75,8 +77,8 @@ impl SteamAction {
     }
 }
 
-/// `steam` (or `steam-runtime`) on `$PATH`; `steam.exe` of the Steam
-/// folder on Windows.
+/// `steam` (or `steam-runtime`) on `$PATH`, else the Flatpak's or the Snap's
+/// launcher; `steam.exe` of the Steam folder on Windows.
 pub fn find_steam_binary(probe: &dyn Probe) -> Option<String> {
     if cfg!(windows) {
         return probe
@@ -86,61 +88,12 @@ pub fn find_steam_binary(probe: &dyn Probe) -> Option<String> {
             .find(|exe| probe.exists(exe));
     }
     ["steam", "steam-runtime", FLATPAK_STEAM_ID].iter().find_map(|n| probe.which(n)).or_else(|| {
-        // Flatpak's launchers, which are not always on `$PATH`.
+        // Flatpak's and snapd's launchers, which are not always on `$PATH`.
         let user = format!("{}/.local/share/flatpak/exports/bin/{FLATPAK_STEAM_ID}", probe.home().trim_end_matches('/'));
-        [user, format!("/var/lib/flatpak/exports/bin/{FLATPAK_STEAM_ID}")].into_iter().find(|p| probe.exists(p))
+        [user, format!("/var/lib/flatpak/exports/bin/{FLATPAK_STEAM_ID}"), "/snap/bin/steam".to_string()]
+            .into_iter()
+            .find(|p| probe.exists(p))
     })
-}
-
-/// Flatpak id of the Steam client (Fedora, Bazzite and other immutable setups).
-pub const FLATPAK_STEAM_ID: &str = "com.valvesoftware.Steam";
-
-/// Steam's folder inside the Flatpak sandbox data.
-pub fn flatpak_steam_root(home: &Path) -> PathBuf {
-    home.join(".var/app").join(FLATPAK_STEAM_ID).join(".local/share/Steam")
-}
-
-/// Steam's folder for the Snap (Ubuntu's App Center installs this one):
-/// the Snap's home is `~/snap/steam/common`.
-pub fn snap_steam_root(home: &Path) -> PathBuf {
-    home.join("snap/steam/common/.local/share/Steam")
-}
-
-/// Where Steam installs itself on this system, the usual place first: on
-/// Linux the native folders, the Flatpak's and the Snap's; on Windows the
-/// folder the Steam client wrote into the registry, then the default one.
-pub fn platform_roots(home: &Path) -> Vec<PathBuf> {
-    #[cfg(windows)]
-    {
-        let _ = home;
-        windows_roots()
-    }
-    #[cfg(not(windows))]
-    {
-        vec![home.join(".steam/steam"), home.join(".local/share/Steam"), flatpak_steam_root(home), snap_steam_root(home)]
-    }
-}
-
-#[cfg(windows)]
-fn windows_roots() -> Vec<PathBuf> {
-    use heronite_platform::registry::{string, Hive};
-    let mut roots: Vec<PathBuf> = [
-        (Hive::CurrentUser, r"Software\Valve\Steam", "SteamPath"),
-        (Hive::LocalMachine, r"SOFTWARE\WOW6432Node\Valve\Steam", "InstallPath"),
-        (Hive::LocalMachine, r"SOFTWARE\Valve\Steam", "InstallPath"),
-    ]
-    .into_iter()
-    .filter_map(|(hive, key, name)| string(hive, key, name))
-    .filter(|p| !p.trim().is_empty())
-    // `SteamPath` is written with forward slashes (`c:/program files (x86)/steam`).
-    .map(|p| PathBuf::from(p.trim().replace('/', "\\")))
-    .collect();
-    let program_files =
-        std::env::var_os("ProgramFiles(x86)").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Program Files (x86)"));
-    roots.push(program_files.join("Steam"));
-    let mut seen = HashSet::new();
-    roots.retain(|r| seen.insert(r.to_string_lossy().to_lowercase()));
-    roots
 }
 
 /// Why a game Steam starts cannot start: no Steam client. Linux looks for
@@ -208,7 +161,7 @@ pub fn desktop_protocol_env(env: impl IntoIterator<Item = (String, String)>) -> 
 #[derive(Debug, Clone)]
 pub struct SteamLocator {
     pub home: PathBuf,
-    /// Heroic's `defaultSteamPath` setting.
+    /// The Steam folder in use ([`SteamLocator::detect`] chooses it).
     pub steam_path: PathBuf,
     /// Always-checked system roots (`/usr/share/steam`).
     pub system_roots: Vec<PathBuf>,
@@ -218,21 +171,6 @@ pub struct SteamLocator {
 }
 
 impl SteamLocator {
-    /// The configured Steam folder when it exists, else the first existing
-    /// platform candidate. With none installed, retain the configured path
-    /// or the first candidate (an empty probe falls back under its home).
-    pub fn detect(global: &GlobalSettings, probe: &dyn Probe) -> Self {
-        let home = PathBuf::from(probe.home());
-        let configured = global.default_steam_path().filter(|p| !p.is_empty()).map(PathBuf::from);
-        let platform_roots = probe.steam_roots();
-        let native = platform_roots.first().cloned().unwrap_or_else(|| home.join(".steam/steam"));
-        let candidates = configured.iter().cloned().chain(platform_roots.iter().cloned());
-        let found = candidates.into_iter().find(|p| probe.exists(&p.to_string_lossy()));
-        let steam_path = found.or(configured).unwrap_or(native);
-        let system_roots = probe.steam_system_roots();
-        Self { home, steam_path, system_roots, platform_roots }
-    }
-
     /// `steamLibraryRoots`: system roots, the libraries listed in the
     /// `libraryfolders.vdf` of every Steam install (the chosen one first),
     /// then the captured installation candidates, deduplicated and existing.
@@ -277,12 +215,12 @@ impl SteamLocator {
     }
 
     /// Every Steam install on this machine: the chosen folder, then the
-    /// native, Flatpak and Snap ones that exist (each once, symlinks
-    /// resolved).
+    /// captured candidates, when they hold Steam's own files (each once,
+    /// symlinks resolved).
     pub fn installs(&self) -> Vec<PathBuf> {
         let all = std::iter::once(self.steam_path.clone()).chain(self.platform_roots.iter().cloned());
         let mut seen = Vec::new();
-        all.filter(|p| p.join("config").is_dir() || p.join("steam.sh").is_file())
+        all.filter(|p| heronite_data::steam_roots::is_valid_install_dir(p))
             .filter(|p| {
                 let real = fs::canonicalize(p).unwrap_or_else(|_| p.clone());
                 let new = !seen.contains(&real);
@@ -632,6 +570,7 @@ pub fn steam_cdn_covers(app_id: &str) -> (String, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::GlobalSettings;
     use std::path::Path;
 
     fn write(p: &Path, text: &str) {
@@ -641,29 +580,6 @@ mod tests {
 
     fn vdf_path(path: &Path) -> String {
         path.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\"")
-    }
-
-    #[test]
-    fn detection_preserves_candidate_order_and_missing_path_fallbacks() {
-        use crate::probe::FakeProbe;
-        let dir = tempfile::tempdir().unwrap();
-        let (first, second, configured) = (dir.path().join("first"), dir.path().join("second"), dir.path().join("configured"));
-        let roots = vec![first.clone(), second.clone()];
-        let probe = FakeProbe::new(dir.path().to_str().unwrap()).with_steam_roots(roots.clone());
-        let empty = GlobalSettings::default();
-        assert_eq!(SteamLocator::detect(&empty, &probe).steam_path, first);
-        let mut global = GlobalSettings::default();
-        global.defaults.insert("defaultSteamPath".into(), configured.to_string_lossy().into_owned().into());
-        assert_eq!(SteamLocator::detect(&global, &probe).steam_path, configured, "missing configured folder is the fallback");
-        let probe = probe.with_path(second.to_str().unwrap());
-        assert_eq!(SteamLocator::detect(&global, &probe).steam_path, second, "an existing candidate beats a missing configured folder");
-        let probe = probe.with_path(first.to_str().unwrap());
-        assert_eq!(SteamLocator::detect(&empty, &probe).steam_path, first, "platform ordering is kept");
-        let probe = probe.with_path(configured.to_str().unwrap());
-        let locator = SteamLocator::detect(&global, &probe);
-        assert_eq!(locator.steam_path, configured, "existing configured folder wins");
-        assert_eq!(locator.platform_roots, roots);
-        assert!(locator.system_roots.is_empty());
     }
 
     #[test]
@@ -798,32 +714,6 @@ mod tests {
     // Linux Steam folders (native, Flatpak, Snap).
     #[cfg(unix)]
     #[test]
-    fn flatpak_steam_is_found_when_the_native_one_is_missing() {
-        use crate::probe::FakeProbe;
-        let flatpak = "/h/.var/app/com.valvesoftware.Steam/.local/share/Steam";
-        let roots = platform_roots(Path::new("/h"));
-        let probe = FakeProbe::new("/h").with_steam_roots(roots.clone()).with_path(flatpak);
-        let global = GlobalSettings::default();
-        assert_eq!(SteamLocator::detect(&global, &probe).steam_path, PathBuf::from(flatpak));
-        // A native install wins.
-        let probe = probe.with_path("/h/.steam/steam");
-        assert_eq!(SteamLocator::detect(&global, &probe).steam_path, PathBuf::from("/h/.steam/steam"));
-        // Nothing installed: the usual default.
-        assert_eq!(
-            SteamLocator::detect(&global, &FakeProbe::new("/h").with_steam_roots(roots.clone())).steam_path,
-            PathBuf::from("/h/.steam/steam")
-        );
-        // The Snap is found too.
-        let snap = "/h/snap/steam/common/.local/share/Steam";
-        assert_eq!(
-            SteamLocator::detect(&global, &FakeProbe::new("/h").with_steam_roots(roots).with_path(snap)).steam_path,
-            PathBuf::from(snap)
-        );
-    }
-
-    // Linux Steam folders (native, Flatpak, Snap).
-    #[cfg(unix)]
-    #[test]
     fn the_flatpak_steam_launcher_counts_as_a_steam_binary() {
         use crate::probe::FakeProbe;
         assert_eq!(find_steam_binary(&FakeProbe::new("/h")), None);
@@ -832,6 +722,10 @@ mod tests {
         let system = "/var/lib/flatpak/exports/bin/com.valvesoftware.Steam";
         assert_eq!(find_steam_binary(&FakeProbe::new("/h").with_path(system)).as_deref(), Some(system));
         assert_eq!(find_steam_binary(&FakeProbe::new("/h").with_bin("steam", "/usr/bin/steam")).as_deref(), Some("/usr/bin/steam"));
+        // Ubuntu's Snap, when `/snap/bin` is not on `$PATH`; the Flatpak's first.
+        let snap = "/snap/bin/steam";
+        assert_eq!(find_steam_binary(&FakeProbe::new("/h").with_path(snap)).as_deref(), Some(snap));
+        assert_eq!(find_steam_binary(&FakeProbe::new("/h").with_path(snap).with_path(system)).as_deref(), Some(system));
     }
 
     // Linux Steam folders (native, Flatpak, Snap).

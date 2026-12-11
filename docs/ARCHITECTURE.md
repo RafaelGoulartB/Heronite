@@ -181,7 +181,7 @@ text size) and applies it.
   `language`, `install_size` (size on disk of a game its store gives none for: ROM files, a bounded and cached folder walk), `field_names` (the library fields manager: renames, merges and
   removals of genres, companies, series, themes, features and platforms, kept
   as rules in `local_library/names.json` that the metadata service and the
-  library load apply too, plus the duplicate suggestions), `steam_owned` (the cached Steam library and its twins: a game
+  library load apply too, plus the duplicate suggestions), `steam_roots` (where Steam can live on Linux and Windows, install validity markers, sandbox kind and path translation for Flatpak/Snap, and `DevToolsActivePort` locations), `steam_owned` (the cached Steam library and its twins: a game
   owned on Steam that the Collection has from another source joins that
   entry instead of getting a Steam entry of its own), `smart_groups` (groups of games defined by rules, in
   `local_library/groups.json`: `all` / `any` / `not` over conditions on what the Collection knows of a game
@@ -514,9 +514,11 @@ text size) and applies it.
   launch options line. `options` maps the line to the panel's settings keys
   and back (lines with shell syntax are only edited as text). While Steam
   runs, changes go through its CEF debugging interface (`client`, via
-  `heronite_shortcuts::steam_client`, whose port `debugger_addr` finds from
+  `heronite_shortcuts::steam_client`, whose port `debugger_addr_for` finds from
   what the `steamwebhelper` processes listen on (`heronite_platform::net`),
-  their command line and Chromium's `DevToolsActivePort`).
+  their command line and Chromium's `DevToolsActivePort`, translating Flatpak/Snap
+  sandbox paths and falling back to on-disk `DevToolsActivePort` when Heronite
+  itself runs in a Flatpak sandbox).
   Steam opens that interface only if its flag file is there when it starts,
   so `prepare_access` writes it into every Steam install found (native,
   Flatpak, Snap, and the one running) as soon as Heronite sees Steam: a Steam

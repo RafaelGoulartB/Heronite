@@ -29,9 +29,13 @@ use heronite_data::cover_family::CoverFamily;
 use heronite_data::game_config::load_global;
 use heronite_data::{art, AppPaths, ArtContext, CollectionGame, DataPaths, Library};
 use heronite_i18n::tr;
+use heronite_launch::procs::SystemProcs;
+use heronite_launch::settings::GlobalSettings;
+use heronite_launch::steam::SteamLocator;
+use heronite_launch::{Probe, SystemProbe};
 use heronite_shortcuts::menu::{self, Roots};
 use heronite_shortcuts::steam::{self, ArtFiles, ShortcutSpec};
-use heronite_shortcuts::steam_client::{debugger_addr, SteamClient};
+use heronite_shortcuts::steam_client::{debugger_addr_for, SteamClient};
 use heronite_shortcuts::steam_running::{self, UrlHandler};
 use heronite_shortcuts::GameId;
 use serde_json::Value;
@@ -94,19 +98,58 @@ fn home() -> String {
     dirs::home_dir().map(|h| h.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-/// Steam install folder: `HERONITE_STEAM_DIR`, else `defaultSteamPath` (on
-/// Windows, when that has no Steam users, the folder Steam installed itself
-/// in: `steam::steam_root`).
-pub fn steam_path(data_paths: &DataPaths) -> PathBuf {
-    if let Some(dir) = crate::env::value("HERONITE_STEAM_DIR") {
-        return PathBuf::from(dir);
-    }
-    steam::steam_root(configured_steam_path(data_paths))
+/// The Steam that "Add to Steam" works on.
+struct SteamTarget {
+    locator: SteamLocator,
+    /// The folder with Steam's users: `HERONITE_STEAM_DIR`, else the one
+    /// among the Steam folders found ([`users_root`]).
+    dir: PathBuf,
+    /// `HERONITE_STEAM_DIR` names the folder: a test's or a fixture's,
+    /// which the Steam that runs on this machine says nothing about.
+    redirected: bool,
 }
 
-fn configured_steam_path(data_paths: &DataPaths) -> PathBuf {
-    let g = load_global(data_paths, &home());
-    steam::clean_steam_path(g.get("defaultSteamPath").and_then(Value::as_str).unwrap_or(""))
+impl SteamTarget {
+    fn find(data_paths: &DataPaths) -> Self {
+        let locator = SteamLocator::detect(&GlobalSettings::load(data_paths), &SystemProbe);
+        match crate::env::value("HERONITE_STEAM_DIR") {
+            Some(dir) => Self { locator, dir: PathBuf::from(dir), redirected: true },
+            None => Self { dir: users_root(&locator), locator, redirected: false },
+        }
+    }
+
+    /// Whether this Steam runs. On Linux a pid file alone does not tell:
+    /// the Flatpak's names a pid of its own sandbox, so the client's
+    /// processes are looked for too — unless another Steam install is the
+    /// one running, in which case only `self.dir`'s own pid file counts.
+    fn running(&self) -> bool {
+        let same_root = |a: &Path, b: &Path| {
+            let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+            canon(a) == canon(b)
+        };
+        let other_running =
+            cfg!(not(windows)) && !self.redirected && SystemProbe.running_steam_root().is_some_and(|root| !same_root(&root, &self.dir));
+        let seen = cfg!(not(windows)) && !self.redirected && !other_running && self.locator.client_running(&SystemProcs);
+        seen || steam::is_steam_running(&self.dir)
+            || (!self.redirected && heronite_platform::flatpak::active() && self.client().is_available())
+    }
+
+    /// The running Steam's debugger ([`steam_client_for`]).
+    fn client(&self) -> SteamClient {
+        steam_client_for(&self.locator).0
+    }
+}
+
+/// Where Steam keeps its users among the folders of `locator`: the folder
+/// in use when it has `userdata`, else the first install that has one (the
+/// Flatpak's or the Snap's beside an empty `~/.steam/steam`), else what
+/// `steam::steam_root` makes of the folder in use.
+fn users_root(locator: &SteamLocator) -> PathBuf {
+    let has_users = |root: &PathBuf| root.join("userdata").is_dir();
+    if has_users(&locator.steam_path) {
+        return locator.steam_path.clone();
+    }
+    locator.installs().into_iter().find(has_users).unwrap_or_else(|| steam::steam_root(locator.steam_path.clone()))
 }
 
 /// The executable shortcuts (and the autostart entry) point at.
@@ -342,10 +385,16 @@ fn steam_spec(game: &CollectionGame, icon: Option<&Path>) -> ShortcutSpec {
     }
 }
 
-/// The running Steam's debugger: `HERONITE_STEAM_CEF` (`host:port`, tests
-/// against a fake) or Steam's own address.
-pub fn steam_client() -> SteamClient {
-    SteamClient::new(crate::env::value("HERONITE_STEAM_CEF").unwrap_or_else(debugger_addr))
+/// The running Steam's debugger, and what told its address (for the log):
+/// `HERONITE_STEAM_CEF` (`host:port`, tests against a fake), else Steam's
+/// own address, looked for in the folders of `locator` too (a Flatpak's
+/// Steam, or Heronite in a Flatpak, where Steam's processes are not seen).
+pub fn steam_client_for(locator: &SteamLocator) -> (SteamClient, String) {
+    let (addr, told_by) = match crate::env::value("HERONITE_STEAM_CEF") {
+        Some(addr) => (addr, "HERONITE_STEAM_CEF".to_string()),
+        None => debugger_addr_for(&locator.installs(), &locator.home),
+    };
+    (SteamClient::new(addr), told_by)
 }
 
 /// Where `.desktop` wrappers for the `steam://addnonsteamgame` fallback live
@@ -379,9 +428,10 @@ pub fn add_to_steam(data_paths: &DataPaths, runner: &str, app_name: &str) -> Out
     if is_dlc(&game) {
         return out;
     }
-    let steam_dir = steam_path(data_paths);
-    let running = steam::is_steam_running(&steam_dir);
-    let client = steam_client();
+    let target = SteamTarget::find(data_paths);
+    let steam_dir = target.dir.clone();
+    let running = target.running();
+    let client = target.client();
     let live = running && client.is_available();
     if running && !live {
         steam::enable_client_api_on_next_start(&steam_dir);
@@ -446,9 +496,10 @@ pub fn remove_from_steam(data_paths: &DataPaths, runner: &str, app_name: &str) -
             return out;
         }
     };
-    let steam_dir = steam_path(data_paths);
-    if steam::is_steam_running(&steam_dir) {
-        let client = steam_client();
+    let target = SteamTarget::find(data_paths);
+    let steam_dir = target.dir.clone();
+    if target.running() {
+        let client = target.client();
         if !client.is_available() {
             steam::enable_client_api_on_next_start(&steam_dir);
             log::error!("Can't remove \"{}\" from Steam while Steam is running.", game.title);
@@ -489,9 +540,10 @@ pub fn remove_from_steam(data_paths: &DataPaths, runner: &str, app_name: &str) -
 /// interface is asked directly (its list is newer than the file).
 pub fn is_added_to_steam(data_paths: &DataPaths, runner: &str, app_name: &str) -> bool {
     let Ok((_, game)) = find_game(data_paths, runner, app_name) else { return false };
-    let steam_dir = steam_path(data_paths);
-    if steam::is_steam_running(&steam_dir) {
-        let client = steam_client();
+    let target = SteamTarget::find(data_paths);
+    let steam_dir = target.dir.clone();
+    if target.running() {
+        let client = target.client();
         if client.is_available() {
             match steam_running::is_added_with_client(&client, &game_id(&game)) {
                 Ok(added) => return added,
@@ -590,7 +642,7 @@ mod tests {
     }
 
     #[test]
-    fn steam_path_override_and_quote_stripping() {
+    fn the_steam_path_setting_loses_its_quotes() {
         let dir = tempfile::tempdir().unwrap();
         let data_paths = DataPaths::at(dir.path());
         fs::write(
@@ -598,7 +650,31 @@ mod tests {
             "{\n  \"defaultSettings\": {\n    \"defaultSteamPath\": \"/home/u/.steam/steam'\"\n  },\n  \"version\": \"v0\"\n}",
         )
         .unwrap();
-        assert_eq!(configured_steam_path(&data_paths), PathBuf::from("/home/u/.steam/steam"));
+        assert_eq!(GlobalSettings::load(&data_paths).default_steam_path().as_deref(), Some("/home/u/.steam/steam"));
+    }
+
+    fn locator(home: &Path, chosen: PathBuf) -> SteamLocator {
+        let platform_roots = heronite_data::steam_roots::linux_candidates(home, None);
+        SteamLocator { home: home.to_path_buf(), steam_path: chosen, system_roots: Vec::new(), platform_roots }
+    }
+
+    #[test]
+    fn steam_s_users_are_found_in_the_flatpak_and_the_snap() {
+        use heronite_data::steam_roots::{flatpak_steam_root, snap_steam_root};
+        for sandboxed in [flatpak_steam_root, snap_steam_root] {
+            let dir = tempfile::tempdir().unwrap();
+            let home = dir.path();
+            // `~/.steam/steam` left empty; Steam and its users are in the sandbox's folder.
+            let (decoy, real) = (home.join(".steam/steam"), sandboxed(home));
+            fs::create_dir_all(&decoy).unwrap();
+            fs::create_dir_all(real.join("config")).unwrap();
+            fs::create_dir_all(real.join("userdata/4242/config")).unwrap();
+            assert_eq!(users_root(&locator(home, decoy.clone())), real);
+            assert_eq!(users_root(&locator(home, real.clone())), real);
+            // A folder in use with users of its own stays, an install or not.
+            fs::create_dir_all(decoy.join("userdata/7/config")).unwrap();
+            assert_eq!(users_root(&locator(home, decoy.clone())), decoy);
+        }
     }
 
     /// End to end against a fixture library (`HERONITE_FIXTURE_SYSTEM=/tmp/heronite-fixture-system`,

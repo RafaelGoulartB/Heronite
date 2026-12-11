@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use crate::art::steam_logo_urls;
 use crate::library::CollectionGame;
 use crate::paths::{percent_decode, DataPaths};
+use crate::steam_roots::linux_candidates;
 
 /// One place a logo can come from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,11 +18,6 @@ pub enum LogoSource {
     /// folder or in a hashed sub-folder of it.
     SteamCache(PathBuf),
 }
-
-/// Steam installs that keep `appcache/librarycache` (native, its `~/.steam`
-/// link, Flatpak and Snap), relative to the home folder.
-const STEAM_ROOTS: [&str; 4] =
-    [".local/share/Steam", ".steam/steam", ".var/app/com.valvesoftware.Steam/.local/share/Steam", "snap/steam/common/.local/share/Steam"];
 
 /// The logo the user set (`logoUrl` of the game's `art.json`: picked in
 /// Game settings → Images, or written by hand).
@@ -39,9 +35,16 @@ pub fn store_logo(game: &CollectionGame) -> Option<&str> {
     game.game.art_logo.as_deref().filter(|v| !v.is_empty() && *v != "fallback" && !v.starts_with("localart:"))
 }
 
-/// The library cache folders of a Steam app under `home`.
+/// The library cache folders of a Steam app under `home`: one in every
+/// folder a Linux Steam can be in ([`linux_candidates`]), Steam's data
+/// folder first. Only `home` names them: reading the environment would make
+/// this list depend on more than its arguments.
 pub fn steam_cache_dirs<'a>(home: &'a Path, steam_app_id: &'a str) -> impl Iterator<Item = PathBuf> + 'a {
-    STEAM_ROOTS.iter().map(move |root| home.join(root).join("appcache/librarycache").join(steam_app_id))
+    let data = home.join(".local/share/Steam");
+    let mut roots = linux_candidates(home, None);
+    // Stable: the other folders keep their order.
+    roots.sort_by_key(|root| *root != data);
+    roots.into_iter().map(move |root| root.join("appcache/librarycache").join(steam_app_id))
 }
 
 /// A local reference (`file:`, `localart:` or an absolute path) or a URL.
@@ -132,7 +135,13 @@ mod tests {
         assert_eq!(s[0], LogoSource::Url("https://x/mine.png".into()));
         assert_eq!(s[1], LogoSource::Url("https://x/store.png".into()));
         assert_eq!(s[2], LogoSource::SteamCache(PathBuf::from("/home/u/.local/share/Steam/appcache/librarycache/570")));
-        assert_eq!(s.iter().filter(|s| matches!(s, LogoSource::SteamCache(_))).count(), 4);
+        let caches: Vec<&LogoSource> = s.iter().filter(|s| matches!(s, LogoSource::SteamCache(_))).collect();
+        assert_eq!(caches.len(), linux_candidates(Path::new(HOME), None).len(), "one in every folder Steam can be in");
+        assert_eq!(caches[1], &LogoSource::SteamCache(PathBuf::from("/home/u/.steam/steam/appcache/librarycache/570")));
+        for root in [".steam/debian-installation", ".var/app/com.valvesoftware.Steam/data/Steam", "snap/steam/common/.local/share/Steam"] {
+            let dir = Path::new(HOME).join(root).join("appcache/librarycache/570");
+            assert!(caches.contains(&&LogoSource::SteamCache(dir)), "{root}");
+        }
         assert!(matches!(&s[s.len() - 2], LogoSource::Url(u) if u.starts_with("https://shared.cloudflare.steamstatic.com/")));
         assert!(matches!(&s[s.len() - 1], LogoSource::Url(u) if u.ends_with("/570/logo.png")));
     }

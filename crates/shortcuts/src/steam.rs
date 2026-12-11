@@ -5,11 +5,14 @@
 //! start and rewrites it on exit, so a change made meanwhile is lost). A
 //! running Steam goes through [`crate::steam_running`].
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{anyhow, bail, Context, Result};
+use heronite_data::steam_roots;
 use heronite_i18n::tr;
 
 use crate::vdf::{self, Document, Entry, Node};
@@ -73,41 +76,22 @@ pub fn clean_steam_path(raw: &str) -> PathBuf {
 }
 
 /// The Steam folder to use for the `defaultSteamPath` setting `configured`
-/// (already through [`clean_steam_path`]). On Windows, where the setting's
-/// default is a Linux folder, a setting without `userdata` gives way to the
-/// folder Steam wrote into the registry, then the usual one.
+/// (already through [`clean_steam_path`]). A setting without `userdata` is
+/// not where Steam keeps its users (the setting's default is a Linux folder
+/// that the Flatpak, the Snap and Windows never use): it gives way to the
+/// first of the platform's Steam folders that has one, else to the first
+/// that is a Steam install. With none, the setting stands.
 pub fn steam_root(configured: PathBuf) -> PathBuf {
-    #[cfg(windows)]
-    {
-        let usable = !configured.as_os_str().is_empty() && configured.join("userdata").is_dir();
-        if !usable {
-            if let Some(found) = windows_roots().into_iter().find(|r| r.join("userdata").is_dir()) {
-                return found;
-            }
-        }
+    if !configured.as_os_str().is_empty() && configured.join("userdata").is_dir() {
+        return configured;
     }
-    configured
+    let roots = heronite_platform::dirs::home().map(|home| steam_roots::platform_roots(&home)).unwrap_or_default();
+    usable_root(&roots).unwrap_or(configured)
 }
 
-/// Where the Steam client installed itself on Windows, the registry first.
-#[cfg(windows)]
-fn windows_roots() -> Vec<PathBuf> {
-    use heronite_platform::registry::{string, Hive};
-    let mut roots: Vec<PathBuf> = [
-        (Hive::CurrentUser, r"Software\Valve\Steam", "SteamPath"),
-        (Hive::LocalMachine, r"SOFTWARE\WOW6432Node\Valve\Steam", "InstallPath"),
-        (Hive::LocalMachine, r"SOFTWARE\Valve\Steam", "InstallPath"),
-    ]
-    .into_iter()
-    .filter_map(|(hive, key, name)| string(hive, key, name))
-    .filter(|p| !p.trim().is_empty())
-    // `SteamPath` is written with forward slashes (`c:/program files (x86)/steam`).
-    .map(|p| PathBuf::from(p.trim().replace('/', "\\")))
-    .collect();
-    let program_files =
-        std::env::var_os("ProgramFiles(x86)").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Program Files (x86)"));
-    roots.push(program_files.join("Steam"));
-    roots
+/// The first of `roots` with Steam's `userdata`, else the first Steam install.
+fn usable_root(roots: &[PathBuf]) -> Option<PathBuf> {
+    roots.iter().find(|r| r.join("userdata").is_dir()).or_else(|| roots.iter().find(|r| steam_roots::is_valid_install_dir(r))).cloned()
 }
 
 /// Best-effort "is the Steam client running" (`isSteamRunning`): pid files
@@ -568,9 +552,21 @@ pub fn enable_client_api_on_next_start(steam: &Path) {
     // keep the interface closed on purpose (Millennium) put one there.
     if fs::symlink_metadata(&flag).is_err() {
         if let Err(e) = fs::write(&flag, "") {
-            log::warn!("Failed to create {} with: {e}", flag.display());
+            // Asked again at every Steam action: a folder that cannot be
+            // written (read-only, another sandbox's) is said once per run.
+            if first_failure(&flag) {
+                log::warn!("Failed to create {} with: {e}", flag.display());
+            } else {
+                log::debug!("Failed to create {} with: {e}", flag.display());
+            }
         }
     }
+}
+
+/// Whether this is the first time in this run that `flag` could not be made.
+fn first_failure(flag: &Path) -> bool {
+    static WARNED: OnceLock<Mutex<HashSet<PathBuf>>> = OnceLock::new();
+    WARNED.get_or_init(Mutex::default).lock().map(|mut seen| seen.insert(flag.to_path_buf())).unwrap_or(true)
 }
 
 /// The `appid` of `game`'s shortcut in the first user file that has one.
@@ -849,11 +845,38 @@ mod tests {
     fn a_configured_steam_folder_with_users_is_kept() {
         let (_d, steam, _file) = steam_with(None);
         assert_eq!(steam_root(steam.clone()), steam);
-        // Without users: on Linux the setting stands; on Windows the
-        // registry's Steam, when it has users, else the setting.
-        let empty = steam.parent().unwrap().join("Empty");
-        let root = steam_root(empty.clone());
-        assert!(root == empty || (cfg!(windows) && root.join("userdata").is_dir()), "{}", root.display());
+    }
+
+    #[test]
+    fn a_setting_without_users_gives_way_to_the_steam_that_has_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let roots = steam_roots::linux_candidates(home, None);
+        assert_eq!(usable_root(&roots), None, "no Steam: the setting stands");
+        // A leftover native folder, the Flatpak's install not signed in yet.
+        fs::create_dir_all(home.join(".steam/steam")).unwrap();
+        let flatpak = steam_roots::flatpak_steam_root(home);
+        fs::create_dir_all(flatpak.join("config")).unwrap();
+        assert_eq!(usable_root(&roots), Some(flatpak.clone()));
+        // The Snap has users: theirs is the folder shortcuts go to.
+        let snap = steam_roots::snap_steam_root(home);
+        fs::create_dir_all(snap.join("userdata/1234")).unwrap();
+        assert_eq!(usable_root(&roots), Some(snap));
+        fs::create_dir_all(flatpak.join("userdata")).unwrap();
+        assert_eq!(usable_root(&roots), Some(flatpak), "the candidates' order decides between two");
+    }
+
+    #[test]
+    fn a_flag_that_cannot_be_made_is_a_first_failure_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let (one, other) = (dir.path().join("one").join(crate::steam_client::FLAG_FILE), dir.path().join("other"));
+        assert!(first_failure(&one));
+        assert!(!first_failure(&one));
+        assert!(first_failure(&other), "each folder is said once");
+        // A folder that is not there fails without stopping the caller.
+        enable_client_api_on_next_start(&dir.path().join("missing"));
+        enable_client_api_on_next_start(&dir.path().join("missing"));
+        assert!(!first_failure(&dir.path().join("missing").join(crate::steam_client::FLAG_FILE)));
     }
 
     #[test]
