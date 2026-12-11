@@ -316,7 +316,8 @@ pub fn remove(paths: &DataPaths, client: Client) -> Result<usize> {
 
 /// The user took `app_name` (an entry of `client`) out of the Collection:
 /// the sync leaves it out from now on (`ClientPrefs::removed`), and the
-/// EA account's library never brings it back (`ClientPrefs::removed_owned`),
+/// account's library (EA's, Ubisoft's) never brings it back
+/// (`ClientPrefs::removed_owned`),
 /// under any id its installed copy (one of `installed`, what the client
 /// has) lists.
 pub fn mark_removed(paths: &DataPaths, client: Client, app_name: &str, installed: &[ClientGame]) -> Result<()> {
@@ -331,7 +332,7 @@ pub fn mark_removed(paths: &DataPaths, client: Client, app_name: &str, installed
     }
     json_store::update_if_changed::<ClientPrefs, _>(&paths.clients(), |prefs| {
         prefs.removed.entry(client).or_default().insert(app_name.to_string());
-        if client == Client::Ea {
+        if matches!(client, Client::Ea | Client::Ubisoft) {
             prefs.removed_owned.entry(client).or_default().extend(owned_names);
         }
         Ok(())

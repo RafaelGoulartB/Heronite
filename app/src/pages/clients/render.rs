@@ -216,6 +216,7 @@ impl<K: ClientKind> ClientPage<K> {
 
     fn render_account(&self, st: &ClientState) -> Div {
         let (title, hint) = logic::account_lines(K::CLIENT, &st.account());
+        let hint = hint.or_else(|| logic::library_line(K::CLIENT, st));
         let signed_in = matches!(st.account(), heronite_clients::Account::SignedIn(_));
         let line = div()
             .flex()
@@ -288,7 +289,10 @@ impl<K: ClientKind> ClientPage<K> {
             act!(cx, "sync"),
         );
         let mut rows: Vec<AnyElement> = Vec::new();
-        if games.is_empty() {
+        if games.is_empty() && st.owned.is_some() {
+            // The games the account owns are in the Collection.
+            rows.push(empty_row(tr!("Nothing installed")).into_any_element());
+        } else if games.is_empty() {
             rows.push(
                 empty_row(tr!(
                     "No games yet. Install them in {client}: they come into your Collection by themselves.",

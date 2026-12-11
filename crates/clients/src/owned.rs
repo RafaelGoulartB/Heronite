@@ -1,5 +1,6 @@
 //! The games a client's account owns (the EA account's library,
-//! [`crate::ea_account`]) in the Collection: the ones it does not have yet
+//! [`crate::ea_account`]; Ubisoft Connect's, [`crate::ubisoft_library`]) in
+//! the Collection: the ones it does not have yet
 //! come in as not installed, entries of the client like its installed
 //! games, under the same app name ([`collection::app_name`]), so installing
 //! one later makes that same entry installed. Nothing is ever taken out or
@@ -22,14 +23,14 @@ use crate::Client;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OwnedGame {
     /// The client's id for the game, the one its installed copy has (EA's
-    /// content id).
+    /// content id, Ubisoft's product id).
     pub id: String,
     pub title: String,
 }
 
 /// A title as it is compared: letters and digits only, lowercase
 /// (`Mass Effect™ Legendary Edition` is `masseffectlegendaryedition`).
-fn plain(title: &str) -> String {
+pub(crate) fn plain(title: &str) -> String {
     title.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
 
