@@ -8,6 +8,9 @@ description = "Games of the other Linux launchers (Heroic, Lutris, Bottles, Faug
 [dependencies]
 heronite-data = { path = "../data" }
 heronite-platform = { path = "../platform" }
+# Epic's library entries (`library::game_info`) and Heroic's size and date
+# texts, for the store games brought from Heroic.
+heronite-epic = { path = "../epic" }
 # The details of a game brought over from Playnite (its metadata candidate).
 heronite-metadata = { path = "../metadata" }
 anyhow = "1"

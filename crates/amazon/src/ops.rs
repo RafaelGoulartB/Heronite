@@ -134,9 +134,7 @@ impl Job for NileJob {
                 exit_message(&out)
             });
         }
-        if let Err(err) = library::write_library(&self.paths) {
-            log::warn!("rebuilding the Amazon library: {err:#}");
-        }
+        library::sync_logged(&self.paths);
         updates::forget(&self.paths, app_name);
         JobResult::done()
     }
@@ -181,9 +179,7 @@ pub fn verify(paths: &DataPaths, nile: &Nile, app_name: &str, cancel: &Cancel, o
     }
     on_percent(100.);
     // The size on disk may have changed.
-    if let Err(err) = library::write_library(paths) {
-        log::warn!("rebuilding the Amazon library: {err:#}");
-    }
+    library::sync_logged(paths);
     Ok(())
 }
 
@@ -218,9 +214,7 @@ pub fn uninstall(paths: &DataPaths, nile: &Nile, app_name: &str) -> Result<Optio
             (true, true) => tr!("nile could not delete the game's files").to_string(),
         });
     }
-    if let Err(err) = library::write_library(paths) {
-        log::warn!("rebuilding the Amazon library: {err:#}");
-    }
+    library::sync_logged(paths);
     updates::forget(paths, app_name);
     forget_setup(paths, app_name);
     Ok(problem)
@@ -239,9 +233,7 @@ fn forget_setup(paths: &DataPaths, app_name: &str) {
 pub fn forget(paths: &DataPaths, app_name: &str) -> Result<()> {
     installed::remove(paths, app_name)?;
     remove_manifest(paths, app_name);
-    if let Err(err) = library::write_library(paths) {
-        log::warn!("rebuilding the Amazon library: {err:#}");
-    }
+    library::sync_logged(paths);
     updates::forget(paths, app_name);
     forget_setup(paths, app_name);
     Ok(())
@@ -284,9 +276,7 @@ pub fn import(paths: &DataPaths, nile: &Nile, app_name: &str, folder: &str) -> R
             exit_message(&out)
         });
     }
-    if let Err(err) = library::write_library(paths) {
-        log::warn!("rebuilding the Amazon library: {err:#}");
-    }
+    library::sync_logged(paths);
     Ok(())
 }
 
@@ -504,6 +494,7 @@ mod tests {
     #[test]
     fn uninstall_runs_nile_and_refreshes_the_library() {
         let env = Env::new();
+        sign_in(&env);
         installed_game(&env);
         library::write_library(&env.paths).unwrap();
         json_store::write(&env.paths.nile_store("updates"), &json!({"updates": [ID]})).unwrap();
@@ -535,6 +526,51 @@ mod tests {
         assert_eq!(left[0].id, "other");
         assert!(folder.join("keep.txt").exists());
         assert!(!env.nile_dir().join(format!("manifests/{ID}.raw")).exists());
+    }
+
+    fn sign_in(env: &Env) {
+        env.write_nile_file("current_user.json", r#"{"name": "Ana", "user_id": "amzn1.account.AAA"}"#);
+        assert!(crate::user::is_logged_in(&env.paths));
+    }
+
+    /// The library file's games, by app name.
+    fn listed(env: &Env) -> Vec<String> {
+        let doc = json_store::read_value(&env.paths.nile_library()).unwrap();
+        doc.get("library")
+            .and_then(|l| l.as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|g| g["app_name"].as_str().map(String::from))
+            .collect()
+    }
+
+    #[test]
+    fn signed_out_forgetting_keeps_only_the_games_still_installed() {
+        let env = Env::new();
+        // Signed out: nile has no library.json to rebuild from.
+        env.write_nile_file("installed.json", &json!([{"id": ID, "path": "/g/A"}, {"id": "other", "path": "/g/B"}]).to_string());
+        let games = json!([{"app_name": ID, "is_installed": true}, {"app_name": "other", "is_installed": true}]);
+        heronite_epic::cache_store::CacheStore::new(&env.paths, "nile_library", None).set("library", games).unwrap();
+
+        forget(&env.paths, ID).unwrap();
+        assert_eq!(listed(&env), ["other"]);
+        assert_eq!(library::game_info(&env.paths, "other").unwrap()["is_installed"], true);
+        let left: Vec<String> = installed::load(&env.paths).into_iter().map(|i| i.id).collect();
+        assert_eq!(left, ["other"]);
+        forget(&env.paths, "other").unwrap();
+        assert_eq!(json_store::read_value(&env.paths.nile_library()).unwrap(), json!({}));
+        assert!(installed::load(&env.paths).is_empty());
+    }
+
+    #[test]
+    fn signed_in_forgetting_keeps_the_game_listed_as_not_installed() {
+        let env = Env::new();
+        sign_in(&env);
+        installed_game(&env);
+        library::write_library(&env.paths).unwrap();
+        forget(&env.paths, ID).unwrap();
+        assert_eq!(listed(&env), [ID]);
+        assert_eq!(library::game_info(&env.paths, ID).unwrap()["is_installed"], false);
     }
 
     #[test]

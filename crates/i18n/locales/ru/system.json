@@ -216,7 +216,7 @@
   "Nothing is changed in the other launchers. A game removed there stays here as not installed; its play time and notes are kept.": "В сторонних лаунчерах ничего не изменяется. Удалённая там игра останется здесь как неустановленная с сохранением статистики и заметок.",
   "Other launchers": "Другие лаунчеры",
   "Remove them": "Убрать их",
-  "The games you added by hand there start here, with their settings. The Epic, GOG and Amazon games it installed show as installed once you log in to the store here.": "Добавленные вручную игры запускаются отсюда с их настройками; игры Epic, GOG и Amazon отметятся как установленные после входа в соответствующие магазины.",
+  "The games you added by hand there start here, with their settings. The Epic, GOG and Amazon games it installed show in your Collection right away; log in to a store here for the rest of its library, updates and cloud saves.": "Добавленные вручную игры запускаются отсюда с их настройками. Установленные им игры Epic, GOG и Amazon сразу появляются в вашей коллекции; войдите здесь в магазин, чтобы получить остальную библиотеку, обновления и облачные сохранения.",
   "brought in {when}": "импортировано {when}",
   "{n} game from {launcher} is still in your Collection, no longer kept in sync.": "{n} игра из {launcher} осталась в коллекции без синхронизации.",
   "{n} games from {launcher} are still in your Collection, no longer kept in sync.": "{n} игр из {launcher} остались в коллекции без синхронизации.",

@@ -3908,6 +3908,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "heronite-data",
+ "heronite-epic",
  "heronite-metadata",
  "heronite-platform",
  "log",

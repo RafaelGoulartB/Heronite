@@ -1,16 +1,19 @@
 //! Heroic Games Launcher keeps its files where this app keeps its own, in
 //! the same formats: the games added by hand there
 //! (`sideload_apps/library.json`) are copied and start here, and its records
-//! of the Epic, GOG and Amazon games it installed are added to this app's,
-//! so those games show as installed (in the same folders) once the store is
-//! logged in here. Each of those games also gets its game settings
-//! (`GamesConfig/<app>.json`: its Wine prefix and Wine above all) while it
-//! has none here, so it starts in the prefix it had in Heroic. Nothing in
-//! Heroic's folder is written.
+//! of the Epic, GOG and Amazon games it installed are added to this app's.
+//! Those games go into this app's store libraries too ([`store_cache`]), so
+//! they show in the Collection as installed (in the same folders) whether
+//! the store is logged in here or not. Each of those games also gets its
+//! game settings (`GamesConfig/<app>.json`: its Wine prefix and Wine above
+//! all) while it has none here, so it starts in the prefix it had in Heroic.
+//! Nothing in Heroic's folder is written.
 //!
 //! Nothing comes in on its own: only once the user turns Heroic's import on
 //! in Settings → Other launchers (never from the Collection's welcome or
 //! the first-start dialog), then kept in sync while it is on.
+
+mod store_cache;
 
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
@@ -25,6 +28,8 @@ use serde_json::{json, Value};
 
 use crate::{Found, Report};
 
+pub use store_cache::store_games_in_collection;
+
 const FLATPAK_ID: &str = "com.heroicgameslauncher.hgl";
 
 /// What Heroic has that this app can take.
@@ -34,7 +39,7 @@ pub struct Library {
     pub root: PathBuf,
     /// Its games added by hand (`sideload_apps/library.json` entries).
     pub sideload: Vec<Value>,
-    /// Installed store games, by store: `(file in Heroic's folder, file here)`.
+    /// Installed store games (Epic's DLC too), by store.
     pub installs: Vec<Installs>,
 }
 
@@ -46,7 +51,13 @@ pub struct Installs {
     pub entries: Vec<(String, Value)>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// An install record of a DLC (legendary's `"is_dlc": true`): it is brought
+/// over with its game, but the Collection does not list it.
+fn is_dlc(record: &Value) -> bool {
+    record.get("is_dlc").and_then(Value::as_bool) == Some(true)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Store {
     /// legendary's `installed.json`: an object by app name.
     Epic,
@@ -118,8 +129,10 @@ fn list_by(list: Option<&Value>, id: &str) -> Vec<(String, Value)> {
 }
 
 impl Library {
+    /// The games the Collection gets: the ones added by hand and the
+    /// installed store games (not their DLC).
     pub fn count(&self) -> usize {
-        self.sideload.len() + self.installs.iter().map(|i| i.entries.len()).sum::<usize>()
+        self.sideload.len() + self.installs.iter().map(|i| i.entries.iter().filter(|(_, e)| !is_dlc(e)).count()).sum::<usize>()
     }
 }
 
@@ -240,10 +253,17 @@ pub fn sync(paths: &DataPaths, lib: &Library, removed: &BTreeSet<String>) -> Res
         })?;
         report.added += new.len();
     }
+    let mut merged: HashSet<(Store, String)> = HashSet::new();
     for installs in &lib.installs {
-        report.added += merge_installs(paths, installs)?;
+        let ids = merge_installs(paths, installs)?;
+        report.added += installs.entries.iter().filter(|(id, e)| ids.contains(id) && !is_dlc(e)).count();
+        merged.extend(ids.into_iter().map(|id| (installs.kind, id)));
     }
     record_matching_origins(paths, lib);
+    // Also the records an earlier import brought without their library
+    // entries: those games show in the Collection only now.
+    let shown = store_cache::sync(paths, lib);
+    report.updated += shown.iter().filter(|g| !merged.contains(*g)).count();
     let settings = copy_settings(paths, lib, removed)?;
     if settings > 0 {
         log::info!("Brought the game settings (Wine prefix) of {settings} game(s) from Heroic");
@@ -267,13 +287,13 @@ pub fn sync(paths: &DataPaths, lib: &Library, removed: &BTreeSet<String>) -> Res
 }
 
 /// Adds the records this app does not have and records Heroic as their origin
-/// so later syncs can reconcile uninstalls made in Heroic. How many were added.
-fn merge_installs(paths: &DataPaths, installs: &Installs) -> Result<usize> {
+/// so later syncs can reconcile uninstalls made in Heroic. The ids added.
+fn merge_installs(paths: &DataPaths, installs: &Installs) -> Result<HashSet<String>> {
     let target = installs.kind.target(paths);
     let have: HashSet<String> = installs.kind.read_ids(&target);
     let missing: Vec<&(String, Value)> = installs.entries.iter().filter(|(id, _)| !have.contains(id)).collect();
     if missing.is_empty() {
-        return Ok(0);
+        return Ok(HashSet::new());
     }
     if let Some(dir) = target.parent() {
         std::fs::create_dir_all(dir)?;
@@ -315,7 +335,7 @@ fn merge_installs(paths: &DataPaths, installs: &Installs) -> Result<usize> {
             let _ = install_origins::record(paths, runner, id, Origin::Heroic, folder);
         }
     }
-    Ok(missing.len())
+    Ok(missing.into_iter().map(|(id, _)| id.clone()).collect())
 }
 
 /// Backfills `Origin::Heroic` for store games imported by an earlier version
@@ -427,25 +447,33 @@ fn copy_settings(paths: &DataPaths, lib: &Library, removed: &BTreeSet<String>) -
     }
     let mut copied = 0;
     for app in apps.into_iter().filter(|a| !removed.contains(*a)) {
-        let (from, to) = (lib.root.join("GamesConfig").join(format!("{app}.json")), paths.game_config(app));
-        if !from.is_file() || to.exists() {
-            continue;
+        if copy_new(&lib.root.join("GamesConfig").join(format!("{app}.json")), &paths.game_config(app))? {
+            copied += 1;
         }
-        std::fs::create_dir_all(paths.games_config_dir())?;
-        // `create_new`: settings this app writes meanwhile are never replaced.
-        let mut out = match std::fs::OpenOptions::new().write(true).create_new(true).open(&to) {
-            Ok(f) => f,
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(e.into()),
-        };
-        if let Err(e) = std::io::copy(&mut std::fs::File::open(&from)?, &mut out) {
-            drop(out);
-            let _ = std::fs::remove_file(&to);
-            return Err(e.into());
-        }
-        copied += 1;
     }
     Ok(copied)
+}
+
+/// Copies `from` to `to` while `to` does not exist. Whether it copied.
+fn copy_new(from: &Path, to: &Path) -> Result<bool> {
+    if !from.is_file() || to.exists() {
+        return Ok(false);
+    }
+    if let Some(dir) = to.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    // `create_new`: a file this app writes meanwhile is never replaced.
+    let mut out = match std::fs::OpenOptions::new().write(true).create_new(true).open(to) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Ok(false),
+        Err(e) => return Err(e.into()),
+    };
+    if let Err(e) = std::io::copy(&mut std::fs::File::open(from)?, &mut out) {
+        drop(out);
+        let _ = std::fs::remove_file(to);
+        return Err(e.into());
+    }
+    Ok(true)
 }
 
 impl Store {
@@ -768,6 +796,10 @@ mod tests {
         let game = collection.get("sideload_doom1").unwrap();
         assert_eq!(game.source_label, "Heroic");
         assert_eq!(game.playtime_minutes, 90);
+        for key in ["legendary_ctl", "gog_w3", "nile_amzn1.fo3"] {
+            assert!(collection.get(key).is_some_and(|g| g.installed), "{key} shows installed without logging in");
+        }
+        assert_eq!(store_games_in_collection(&paths), 3);
         let meta: LocalMetaFile = json_store::read(&paths.local_meta()).unwrap();
         assert_eq!(meta.games["doom1"].remapped_executable.as_deref(), Some(r"C:\Games\Doom\doom.exe"));
         assert!(paths.game_config("doom1").is_file());

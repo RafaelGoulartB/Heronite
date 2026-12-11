@@ -216,7 +216,7 @@
   "Nothing is changed in the other launchers. A game removed there stays here as not installed; its play time and notes are kept.": "Diğer launcher’larda hiçbir şey değiştirilmez. Bir oyun oradan kaldırılırsa burada yüklü değil olarak kalır; oynama süresi ve notları korunur.",
   "Other launchers": "Diğer launcher’lar",
   "Remove them": "Bunları kaldır",
-  "The games you added by hand there start here, with their settings. The Epic, GOG and Amazon games it installed show as installed once you log in to the store here.": "Orada elle eklediğiniz oyunlar, ayarlarıyla birlikte buradan başlar. Orada yüklenen Epic, GOG ve Amazon oyunları, ilgili mağazada burada oturum açtığınızda yüklü görünür.",
+  "The games you added by hand there start here, with their settings. The Epic, GOG and Amazon games it installed show in your Collection right away; log in to a store here for the rest of its library, updates and cloud saves.": "Orada elle eklediğiniz oyunlar, ayarlarıyla birlikte buradan başlar. Orada yüklenen Epic, GOG ve Amazon oyunları hemen Koleksiyon’unuzda görünür; kütüphanenin geri kalanı, güncellemeler ve bulut kayıtları için burada bir mağazaya giriş yapın.",
   "brought in {when}": "{when} tarihinde içe aktarıldı",
   "{n} game from {launcher} is still in your Collection, no longer kept in sync.": "{launcher} üzerinden gelen {n} oyun Koleksiyon’unuzda kalır ancak artık eşitlenmez.",
   "{n} games from {launcher} are still in your Collection, no longer kept in sync.": "{launcher} kaynaklı {n} oyun Koleksiyonunuzda kalır ancak artık eşitlenmez.",

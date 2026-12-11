@@ -192,7 +192,7 @@ pub fn import_from(paths: &DataPaths, entries: &[Entry]) -> Result<Report> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cmd::testing::setup;
+    use crate::cmd::testing::{setup, sign_in};
     use heronite_epic::cache_store::CacheStore;
 
     fn entry(id: &str, values: &[(&str, &str)]) -> Entry {
@@ -216,6 +216,7 @@ mod tests {
     #[test]
     fn galaxy_games_of_the_library_show_as_installed() {
         let (dir, paths) = setup();
+        sign_in(&paths);
         library(&paths, &["1", "2", "3"]);
         let one = folder(dir.path(), "One", "1");
         let dlc_dir = one.clone();

@@ -104,6 +104,34 @@ impl<'a> CacheStore<'a> {
         })
     }
 
+    /// Brings the games of the list under `key` in line with what is
+    /// installed now, for a store signed out (its tool has no library to
+    /// rebuild the list from). `refresh` gets each game's `app_name` and
+    /// entry: for a game still installed it sets the install fields and
+    /// returns `true`. A game listed as installed that no longer is leaves
+    /// the list (uninstalled or forgotten); one listed as not installed stays
+    /// (an owned game kept from a sign-in that expired). The rest of the file
+    /// and the list's date stay; an empty list leaves `{}`, as
+    /// [`Self::clear_keeping_games`] does. A missing file or list is left
+    /// alone.
+    pub fn sync_installed_games(&self, key: &str, mut refresh: impl FnMut(&str, &mut Value) -> bool) -> Result<()> {
+        let path = self.path();
+        if !path.exists() {
+            return Ok(());
+        }
+        json_store::update_value_if_changed(&path, |doc| {
+            let Some(Value::Array(list)) = doc.get_mut(key) else { return Ok(()) };
+            list.retain_mut(|game| {
+                let Some(app) = game.get("app_name").and_then(Value::as_str).map(str::to_string) else { return true };
+                refresh(&app, game) || game.get("is_installed").and_then(Value::as_bool) != Some(true)
+            });
+            if list.is_empty() {
+                *doc = Value::Object(Map::new());
+            }
+            Ok(())
+        })
+    }
+
     /// `store.clear()`: the file becomes `{}`.
     pub fn clear(&self) -> Result<()> {
         json_store::update_value(&self.path(), |doc| {

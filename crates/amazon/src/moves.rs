@@ -72,9 +72,7 @@ fn move_with(
         let _ = fs::rename(&target, &old);
         return Err(err);
     }
-    if let Err(err) = library::write_library(paths) {
-        log::warn!("rebuilding the Amazon library: {err:#}");
-    }
+    library::sync_logged(paths);
     Ok(new_path)
 }
 
@@ -201,9 +199,7 @@ pub fn relocate(paths: &DataPaths, app_name: &str, folder: &str) -> Result<Strin
         bail!(tr!("That folder does not look like this game's install (fuel.json is missing)"));
     }
     installed::set_path(paths, app_name, folder)?;
-    if let Err(err) = library::write_library(paths) {
-        log::warn!("rebuilding the Amazon library: {err:#}");
-    }
+    library::sync_logged(paths);
     Ok(folder.to_string())
 }
 
@@ -356,5 +352,40 @@ mod tests {
         let doc = json_store::read_value(&installed::file(&env.paths)).unwrap();
         assert_eq!(doc[1]["path"], now.as_str());
         assert_eq!(doc[1]["custom"], true, "other keys are kept");
+    }
+
+    #[test]
+    fn signed_out_moves_update_the_listed_games_in_place() {
+        let env = Env::new();
+        let game = setup(&env);
+        // Signed out: no entitlements to rebuild the library from.
+        fs::remove_file(env.nile_dir().join("library.json")).unwrap();
+        let listed = json!([
+            {"app_name": "other", "title": "Other", "is_installed": true, "install": {"install_path": "/o"}},
+            {"app_name": ID, "title": "Cool Game", "art_cover": "cover.jpg", "is_installed": true,
+                "install": {"install_path": game.to_string_lossy()}},
+            {"app_name": "owned", "title": "Owned", "is_installed": false, "install": {}}
+        ]);
+        heronite_epic::cache_store::CacheStore::new(&env.paths, "nile_library", None).set("library", listed).unwrap();
+        let check = |path: &str| {
+            let doc = json_store::read_value(&env.paths.nile_library()).unwrap();
+            let names: Vec<&str> = doc["library"].as_array().unwrap().iter().filter_map(|g| g["app_name"].as_str()).collect();
+            assert_eq!(names, ["other", ID, "owned"]);
+            let game = &doc["library"][1];
+            assert_eq!(game["install"]["install_path"], path);
+            assert_eq!(
+                (&game["title"], &game["art_cover"], &game["is_installed"]),
+                (&json!("Cool Game"), &json!("cover.jpg"), &json!(true))
+            );
+            assert_eq!(doc["library"][2]["is_installed"], false);
+        };
+
+        let moved = move_install(&env.paths, ID, &env.root().join("new").to_string_lossy(), &Cancel::new(), &mut |_| {}).unwrap();
+        check(&moved);
+        let by_hand = env.root().join("disk2").join("Cool");
+        fs::create_dir_all(by_hand.parent().unwrap()).unwrap();
+        fs::rename(&moved, &by_hand).unwrap();
+        fs::write(by_hand.join("fuel.json"), "{}").unwrap();
+        check(&relocate(&env.paths, ID, &by_hand.to_string_lossy()).unwrap());
     }
 }
