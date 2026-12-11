@@ -146,7 +146,9 @@ fn read_mako(env: &mut Vec<(String, String)>, launcher: &str, s: &mut Settings) 
         taken.push("MAKO_FLOW_SCALE");
     }
     let config = get("MAKO_LAUNCH_CONFIG").unwrap_or_default();
-    if let Some(hdr) = [false, true].into_iter().find(|hdr| base_name(&config) == mako::launcher_config_name(*hdr)) {
+    // As a path: its folder is joined the way of the system that wrote it.
+    let file = Path::new(&config).file_name().and_then(|f| f.to_str()).unwrap_or_default();
+    if let Some(hdr) = [false, true].into_iter().find(|hdr| file == mako::launcher_config_name(*hdr)) {
         s.insert(mako::KEY_HDR.into(), Value::Bool(hdr));
         taken.push("MAKO_LAUNCH_CONFIG");
     }
@@ -417,7 +419,7 @@ mod tests {
         let mut s = mako_on(json!({}));
         s.insert(mako::KEY_DIR.into(), json!(dir));
         let line = build(&s, WRAP);
-        assert!(launcher(dir).starts_with('\'') && line.contains(&format!(" {} %command%", launcher(dir))), "{line}");
+        assert!(launcher(dir).starts_with(['\'', '"']) && line.contains(&format!(" {} %command%", launcher(dir))), "{line}");
         assert!(line.contains(&format!("MAKO_LAUNCH_CONFIG={}", config(dir, false))), "{line}");
         let p = parse(&line);
         assert!(p.editable && env(&p).is_empty());
