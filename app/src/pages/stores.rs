@@ -105,8 +105,10 @@ fn xbox_glance(found: Option<&Found>, syncing: bool) -> Glance {
     }
 }
 
-/// A store whose own program runs (under Wine on Linux).
-fn client_glance(st: &ClientState) -> Glance {
+/// A store whose own program runs (under Wine on Linux). One that knows
+/// what the account owns (the EA account, Ubisoft Connect's cache) counts
+/// its library like the stores; the others count the games they installed.
+fn client_glance(client: Client, st: &ClientState) -> Glance {
     if matches!(st.activity, Activity::SettingUp(_)) {
         return glance(Dot::Busy, tr!("Setting up\u{2026}"));
     }
@@ -115,6 +117,11 @@ fn client_glance(st: &ClientState) -> Glance {
     }
     match st.account() {
         Account::SignedOut => glance(Dot::Attention, tr!("Not signed in")),
+        _ if st.owned.is_some() => {
+            let games = st.status.as_ref().map(|s| s.games.as_slice()).unwrap_or_default();
+            let installed = games.iter().filter(|g| st.in_collection_game(&heronite_clients::collection::app_name(client, &g.id))).count();
+            glance(Dot::On, counts(st.in_collection, installed))
+        }
         _ if st.in_collection > 0 => glance(Dot::On, trn!(st.in_collection, "{n} game", "{n} games")),
         _ => glance(Dot::On, tr!("Ready")),
     }
@@ -132,7 +139,7 @@ fn glance_of(page: Page, cx: &App) -> Glance {
         })
     };
     let client =
-        |client: Client| crate::services::clients_started(cx).map_or_else(unknown, |svc| client_glance(svc.read(cx).state(client)));
+        |client: Client| crate::services::clients_started(cx).map_or_else(unknown, |svc| client_glance(client, svc.read(cx).state(client)));
     match page {
         Page::Epic => downloads.as_ref().map_or_else(unknown, |d| {
             let d = d.read(cx);
@@ -326,7 +333,46 @@ mod tests {
     #[test]
     fn a_client_not_set_up_is_off() {
         use super::{client_glance, Dot};
-        assert_eq!(client_glance(&Default::default()).dot, Dot::Off);
+        use heronite_data::clients::Client;
+        assert_eq!(client_glance(Client::Ubisoft, &Default::default()).dot, Dot::Off);
+    }
+
+    #[test]
+    fn a_client_that_knows_the_accounts_library_counts_it_like_the_stores() {
+        use super::{client_glance, counts, glance, Dot};
+        use crate::services::clients::{Activity, ClientState, Progress};
+        use heronite_clients::setup::Step;
+        use heronite_clients::{Account, ClientGame, Status};
+        use heronite_data::clients::{Client, LastSync};
+        use heronite_i18n::tr;
+
+        let game = |id: &str| ClientGame { id: id.into(), title: id.into(), folder: None, launch: String::new() };
+        let synced = || Some(LastSync { at: "2026-12-11T10:00:00Z".into(), games: 0 });
+        let state = |account, games: Vec<ClientGame>, in_collection, owned: bool| {
+            let mut st = ClientState::default();
+            st.status = Some(Status { exe: Some("/pfx/upc.exe".into()), account, games, ..Default::default() });
+            st.in_collection = in_collection;
+            st.last = synced();
+            st.owned = owned.then(synced).flatten();
+            st
+        };
+        let signed_in = || Account::SignedIn(None);
+        // The issue's account: 36 games owned, none installed.
+        let ubisoft = state(signed_in(), Vec::new(), 36, true);
+        assert_eq!(client_glance(Client::Ubisoft, &ubisoft), glance(Dot::On, counts(36, 0)));
+        assert_eq!(counts(36, 0), "36 games \u{b7} 0 installed");
+        // An installed game the user took out of the Collection is not counted.
+        let mut two = state(signed_in(), vec![game("46"), game("54")], 37, true);
+        two.removed.insert("ubisoft_54".into());
+        assert_eq!(client_glance(Client::Ubisoft, &two), glance(Dot::On, counts(37, 1)));
+        // Without the account's library, the games it installed, as before.
+        assert_eq!(client_glance(Client::BattleNet, &state(signed_in(), vec![game("wow")], 1, false)).line, "1 game");
+        assert_eq!(client_glance(Client::Rockstar, &state(Account::Unknown, Vec::new(), 0, false)).line, tr!("Ready"));
+        // What needs doing comes first.
+        assert_eq!(client_glance(Client::Ubisoft, &state(Account::SignedOut, Vec::new(), 36, true)).line, tr!("Not signed in"));
+        let mut setting_up = ubisoft;
+        setting_up.activity = Activity::SettingUp(Progress::Step(Step::Installing));
+        assert_eq!(client_glance(Client::Ubisoft, &setting_up).line, tr!("Setting up\u{2026}"));
     }
 
     #[test]

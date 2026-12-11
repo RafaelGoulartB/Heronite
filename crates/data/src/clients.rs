@@ -349,7 +349,8 @@ pub struct ClientPrefs {
     /// names): the sync leaves them out until they are installed again.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub removed: BTreeMap<Client, BTreeSet<String>>,
-    /// The same games, kept for the import of the account's library (EA),
+    /// The same games, kept for the import of the account's library (EA,
+    /// Ubisoft Connect),
     /// which brings games that are not installed: unlike `removed`, they
     /// stay on it when the client no longer has them.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

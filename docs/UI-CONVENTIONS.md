@@ -464,7 +464,10 @@ with the icon read from the client's `.exe`; `services/clients/shortcuts.rs`, `H
 the games it installed (Show selects one in the Collection) and an About card with the anti-cheats that keep some of
 its games off Linux. The EA page adds "Your EA library" under the sign-in: the optional EA account, connected in the
 login window, with the games it owns, "Read library now" and "Disconnect" (`pages/clients/ea.rs`;
-`HERONITE_DEBUG_EA_ACCOUNT=signed|out|error`).
+`HERONITE_DEBUG_EA_ACCOUNT=signed|out|error`). Ubisoft Connect's page says how many games the account owns under
+"Signed in", once its cache was read (with each sync, no sign-in; `HERONITE_DEBUG_CLIENT=ubisoft:owned`). A store app that knows the account's library (EA account, Ubisoft Connect's
+cache) shows "N games · M installed" in the Stores list like the stores; Battle.net and Rockstar Games, which only
+tell what they installed, show "N games" or "Ready".
 The ☰ Emulators page (`pages/emulators/`) has the same layout (`side_nav`): the list holds "All emulators" (counts, what
 needs attention with its fix, every ROM folder, "Scan all folders now"), then each emulator with its icon
 (`emulators::icon`: Dolphin's and RetroArch's logos, an icon drawn for each other emulator of the catalog, a gamepad
