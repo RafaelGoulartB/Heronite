@@ -13,6 +13,8 @@
 //! - the Fedora COPR's `heronite` (`packaging/copr`): the same, dnf (or
 //!   rpm-ostree on an atomic desktop) installs it from the COPR, which builds
 //!   it from source: the release's `.rpm` must not replace it;
+//! - the Nix flake's package (`packaging/nix`): the same, Nix builds it and
+//!   updates it with the user's flake or channel (the store is read-only);
 //! - Windows, installed by our setup: downloads the release's setup, which
 //!   runs silently as the app quits (a restart, or a normal quit) and
 //!   replaces the files once this process is gone ([`crate::system::run_on_quit`]);
@@ -43,7 +45,7 @@
 //! (nothing is downloaded, written or restarted; `simulate-auto` presses
 //! Update by itself); `HERONITE_DEBUG_UPDATE=whatsnew` opens that "What's
 //! new" at once;
-//! `HERONITE_DEBUG_UPDATE_PACKAGE=deb|rpm|arch|aur|scoop|copr` pretends this copy came from
+//! `HERONITE_DEBUG_UPDATE_PACKAGE=deb|rpm|arch|aur|scoop|copr|nix` pretends this copy came from
 //! that package (with `HERONITE_DEBUG_UPDATE`; on Windows `setup|portable`,
 //! the setup by default);
 //! `HERONITE_DEBUG_UPDATE_KEY=<minisign public key>` (debug builds only)
@@ -81,6 +83,9 @@ pub const SCOOP_UPDATE: &str = n_!("Update with Scoop: scoop update heronite");
 pub const COPR_UPDATE: &str = n_!("Update with dnf: sudo dnf upgrade");
 /// [`COPR_UPDATE`] on Fedora's atomic desktops (Silverblue, Kinoite, Bazzite).
 pub const COPR_OSTREE_UPDATE: &str = n_!("Update with rpm-ostree: rpm-ostree upgrade");
+/// What the Nix flake's copy shows for a new version, instead of the Update
+/// button.
+pub const NIX_UPDATE: &str = n_!("Update through Nix, for example nix flake update");
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Phase {
@@ -163,7 +168,8 @@ impl Method {
     }
 
     /// The release can be downloaded and installed this way (never the
-    /// AUR's package, Scoop's nor the COPR's: they have no release file).
+    /// AUR's package, Scoop's, the COPR's nor Nix's: they have no release
+    /// file).
     fn can_install(&self, release: &Release) -> bool {
         match self {
             Method::AppImage(_) => release.installable(),
@@ -397,7 +403,7 @@ impl Updater {
     }
 
     /// How to update a copy whose own package manager installs updates
-    /// (the AUR, Scoop, the COPR), shown instead of the Update button; `None` when
+    /// (the AUR, Scoop, the COPR, Nix), shown instead of the Update button; `None` when
     /// Heronite installs them or sends people to the release page.
     pub fn manager_update(&self) -> Option<&'static str> {
         match self.package()? {
@@ -405,6 +411,7 @@ impl Updater {
             Package::Scoop => Some(SCOOP_UPDATE),
             Package::Copr if heronite_update::package::ostree_booted() => Some(COPR_OSTREE_UPDATE),
             Package::Copr => Some(COPR_UPDATE),
+            Package::Nix => Some(NIX_UPDATE),
             _ => None,
         }
     }
@@ -914,6 +921,7 @@ mod tests {
         assert!(!package(Package::Aur).can_install(&Release { packages: Vec::new(), ..r.clone() }));
         assert!(!package(Package::Scoop).can_install(&r), "Scoop owns its copy's files");
         assert!(!package(Package::Copr).can_install(&r), "dnf updates it from the COPR, not from the release's .rpm");
+        assert!(!package(Package::Nix).can_install(&r), "Nix builds it into its read-only store");
     }
 
     #[test]

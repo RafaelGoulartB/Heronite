@@ -1,0 +1,272 @@
+# Heronite for Nix and NixOS (see README.md beside this file). Built from the
+# checkout it sits in (flake.nix calls it), and written as a plain
+# `callPackage` derivation so it can go to nixpkgs as is: there, `src` becomes
+# a `fetchFromGitHub` of the release tag and `cargoLock` a `cargoHash`.
+{
+  lib,
+  rustPlatform,
+  pkg-config,
+  makeBinaryWrapper,
+  wrapGAppsHook3,
+  desktop-file-utils,
+  appstream-glib,
+
+  # Linked by the app.
+  udev,
+  libxcb,
+  libx11,
+  libxkbcommon,
+  wayland,
+  fontconfig,
+  freetype,
+  sqlite,
+  vulkan-loader,
+
+  # The Epic Games login window (WebKitGTK).
+  gtk3,
+  webkitgtk_4_1,
+  libsoup_3,
+  glib-networking,
+
+  # Run by the app (found on PATH).
+  bubblewrap,
+  xdg-utils,
+  vulkan-tools,
+  p7zip,
+  cabextract,
+  unzip,
+  gnutar,
+  curl,
+
+  # The stores' tools. Without them the app downloads its own copies, which do
+  # not run on NixOS.
+  umu-launcher,
+  legendary-gl,
+  gogdl,
+  nile,
+  fuse-overlayfs,
+  rclone,
+  innoextract,
+  winetricks,
+  ludusavi,
+  comet-gog,
+  butler,
+
+  # heronite-epic-login, the WebKitGTK window that logs in to Epic Games, GOG
+  # and Amazon Games. Without it the app offers the login in the browser.
+  withEpicLogin ? true,
+  # umu, legendary, gogdl, nile, comet, butler, rclone, Ludusavi... on the
+  # app's PATH.
+  withStoreTools ? true,
+  # More programs on the app's PATH (gamescope, mangohud, gamemode...).
+  extraPackages ? [ ],
+}:
+
+let
+  # Loaded at run time (dlopen), so the linker cannot see them. They go in
+  # heronite-rs's RUNPATH and never in LD_LIBRARY_PATH, which every game the
+  # app starts would inherit.
+  runtimeLibs = [
+    vulkan-loader
+    wayland
+    fontconfig.lib
+  ];
+
+  runtimeTools = [
+    bubblewrap
+    xdg-utils
+    vulkan-tools
+    p7zip
+    cabextract
+    unzip
+    gnutar
+    curl
+  ]
+  ++ lib.optionals withStoreTools [
+    umu-launcher
+    legendary-gl
+    gogdl
+    nile
+    fuse-overlayfs
+    rclone
+    innoextract
+    winetricks
+    ludusavi
+  ]
+  ++ extraPackages;
+
+  # Suffix: the system's own copies come first.
+  wrapperArgs = [
+    "--suffix"
+    "PATH"
+    ":"
+    (lib.makeBinPath runtimeTools)
+  ]
+  ++ lib.optionals withStoreTools [
+    "--set-default"
+    "HERONITE_COMET_BIN"
+    (lib.getExe comet-gog)
+    "--set-default"
+    "HERONITE_BUTLER"
+    (lib.getExe butler)
+  ];
+in
+rustPlatform.buildRustPackage {
+  pname = "heronite";
+  version = (lib.importTOML ../../Cargo.toml).workspace.package.version;
+
+  # Only what the build reads: no target/, dist/, screenshots or docs, and no
+  # Nix files, so editing them does not rebuild the app.
+  src = lib.fileset.toSource {
+    root = ../..;
+    fileset = lib.fileset.unions [
+      ../../Cargo.toml
+      ../../Cargo.lock
+      ../../app
+      ../../crates
+      ../../vendor
+      ../../data
+      ../../packaging/linux/app.heronite.Heronite.desktop
+      ../../packaging/linux/app.heronite.Heronite.png
+      ../../packaging/linux/app.heronite.Heronite.metainfo.xml
+      ../../LICENSE
+      ../../THIRD-PARTY-NOTICES.md
+      ../../licenses
+    ];
+  };
+
+  # Every dependency comes from crates.io (no git sources).
+  cargoLock.lockFile = ../../Cargo.lock;
+
+  # .cargo/config.toml passes `-fuse-ld=lld`, which bypasses Nix's ld-wrapper
+  # and drops the buildInputs RUNPATHs (also covers fetchFromGitHub in nixpkgs).
+  postPatch = ''
+    rm -f .cargo/config.toml
+  '';
+
+  # Cargo.toml uses fat LTO with 1 codegen unit (~20 min and ~8.5 GiB RAM for
+  # 6 MB less binary, same startup time). Thin LTO keeps Nix builds practical
+  # on user machines and CI runners without a binary cache.
+  env = {
+    CARGO_PROFILE_RELEASE_LTO = "thin";
+    CARGO_PROFILE_RELEASE_CODEGEN_UNITS = "16";
+  };
+
+  cargoBuildFlags = [
+    "-p"
+    "heronite"
+    "-p"
+    "heronite-ext-host"
+  ]
+  ++ lib.optionals withEpicLogin [
+    "-p"
+    "heronite-epic-login"
+  ];
+
+  nativeBuildInputs = [
+    pkg-config
+    rustPlatform.bindgenHook
+    makeBinaryWrapper
+  ]
+  ++ lib.optionals withEpicLogin [
+    wrapGAppsHook3
+  ];
+
+  buildInputs = [
+    udev
+    libxcb
+    libx11
+    libxkbcommon
+    wayland
+    fontconfig
+    freetype
+    # nixpkgs links rusqlite to the system SQLite (LIBSQLITE3_SYS_USE_PKG_CONFIG).
+    sqlite
+    vulkan-loader
+  ]
+  ++ lib.optionals withEpicLogin [
+    gtk3
+    webkitgtk_4_1
+    libsoup_3
+    # TLS for WebKitGTK (GIO_EXTRA_MODULES, set by wrapGAppsHook3).
+    glib-networking
+  ];
+
+  # The GTK environment is for the login window only: heronite-rs passes its
+  # environment to every game, and heronite-ext-host runs with an empty one.
+  dontWrapGApps = true;
+
+  # The unit tests run in CI (.github/workflows/ci.yml) and some need a
+  # display, the network or bubblewrap.
+  doCheck = false;
+
+  postInstall = ''
+    install -Dm0644 packaging/linux/app.heronite.Heronite.desktop \
+      -t "$out/share/applications"
+    install -Dm0644 packaging/linux/app.heronite.Heronite.png \
+      "$out/share/icons/hicolor/256x256/apps/app.heronite.Heronite.png"
+    install -Dm0644 packaging/linux/app.heronite.Heronite.metainfo.xml \
+      -t "$out/share/metainfo"
+    install -Dm0644 LICENSE THIRD-PARTY-NOTICES.md -t "$out/share/doc/heronite"
+    cp -r licenses "$out/share/doc/heronite/licenses"
+
+    # Tells the app that Nix manages it (Package::MARKER in crates/update): it
+    # says a new version is out but never replaces its own files.
+    install -dm0755 "$out/share/heronite"
+    echo nix > "$out/share/heronite/package-format"
+  '';
+
+  # After fixupPhase's strip and RUNPATH shrinking, which would drop these.
+  postFixup = ''
+    patchelf --add-rpath "${lib.makeLibraryPath runtimeLibs}" "$out/bin/heronite-rs"
+    wrapProgram "$out/bin/heronite-rs" ${lib.escapeShellArgs wrapperArgs}
+  ''
+  + lib.optionalString withEpicLogin ''
+    wrapProgram "$out/bin/heronite-epic-login" "''${gappsWrapperArgs[@]}"
+  '';
+  # heronite-ext-host is not wrapped: the app starts it with an empty
+  # environment, in the sandbox.
+
+  doInstallCheck = true;
+  nativeInstallCheckInputs = [
+    desktop-file-utils
+    appstream-glib
+  ];
+  installCheckPhase = ''
+    runHook preInstallCheck
+
+    # --help still creates the data folder.
+    export HOME="$(mktemp -d)"
+    "$out/bin/heronite-rs" --help > help.txt
+    head -1 help.txt
+    # Ends with code 0 at the end of stdin.
+    "$out/bin/heronite-ext-host" < /dev/null
+    ${lib.optionalString withEpicLogin ''
+      if ldd "$out/bin/.heronite-epic-login-wrapped" | grep -q "not found"; then
+        ldd "$out/bin/.heronite-epic-login-wrapped"
+        exit 1
+      fi
+    ''}
+    [ "$(cat "$out/share/heronite/package-format")" = "nix" ]
+    desktop-file-validate "$out/share/applications/app.heronite.Heronite.desktop"
+    appstream-util validate-relax --nonet "$out/share/metainfo/app.heronite.Heronite.metainfo.xml"
+
+    runHook postInstallCheck
+  '';
+
+  meta = {
+    description = "Fast native game launcher for Steam, Epic, GOG, emulators and more";
+    longDescription = ''
+      Every game you own in one Collection: Steam, Epic Games, GOG, Amazon
+      Games, Battle.net, EA app, Ubisoft Connect, Rockstar Games, emulated
+      ROMs, and native Linux and Windows games, launched natively, with Wine
+      or Proton, or through an emulator. Records every session, with play
+      time statistics and a controller-first console mode.
+    '';
+    homepage = "https://heronite.app";
+    changelog = "https://github.com/RafaelGoulartB/Heronite/releases";
+    license = lib.licenses.gpl3Only;
+    mainProgram = "heronite-rs";
+    platforms = [ "x86_64-linux" ];
+  };
+}

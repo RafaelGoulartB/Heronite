@@ -112,14 +112,55 @@ pub fn ask_system_password() -> SystemPassword {
     if !cfg!(target_os = "linux") {
         return SystemPassword::Unavailable;
     }
-    let Some(pkexec) = ["/usr/bin/pkexec", "/bin/pkexec"].into_iter().find(|p| std::path::Path::new(p).exists()) else {
+    let (Some(pkexec), Some(true_bin)) = (
+        first_executable(&["/run/wrappers/bin/pkexec", "/usr/bin/pkexec", "/bin/pkexec"]),
+        first_executable(&["/usr/bin/true", "/bin/true", "/run/current-system/sw/bin/true"]),
+    ) else {
         return SystemPassword::Unavailable;
     };
-    let status = std::process::Command::new(pkexec).arg("/bin/true").stdin(std::process::Stdio::null()).status();
+    let status = std::process::Command::new(pkexec).arg(true_bin).stdin(std::process::Stdio::null()).status();
     match status.map(|s| s.code()) {
         Ok(Some(0)) => SystemPassword::Given,
         // 126: dismissed; 127: not authorised (a wrong password).
         Ok(Some(126 | 127)) => SystemPassword::Refused,
         _ => SystemPassword::Unavailable,
+    }
+}
+
+/// First existing executable among fixed root-owned system locations. Never
+/// searches `PATH`: a user-writable directory ahead of `/usr/bin` must not be
+/// able to spoof `pkexec` (bypassing the PIN) or hand a spoofed `true` to
+/// `pkexec` to run as root.
+fn first_executable(candidates: &[&str]) -> Option<std::path::PathBuf> {
+    candidates
+        .iter()
+        .map(std::path::PathBuf::from)
+        .find(|p| std::fs::metadata(p).is_ok_and(|m| heronite_platform::fs::is_executable(p, &m)))
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::first_executable;
+
+    #[test]
+    fn picks_the_first_executable_system_tool_in_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let non_exec = dir.path().join("non-exec");
+        std::fs::write(&non_exec, "").unwrap();
+        let wrappers = dir.path().join("run/wrappers/bin/pkexec");
+        std::fs::create_dir_all(wrappers.parent().unwrap()).unwrap();
+        std::fs::write(&wrappers, "").unwrap();
+        heronite_platform::fs::make_executable(&wrappers).unwrap();
+        let usr = dir.path().join("usr/bin/pkexec");
+        std::fs::create_dir_all(usr.parent().unwrap()).unwrap();
+        std::fs::write(&usr, "").unwrap();
+        heronite_platform::fs::make_executable(&usr).unwrap();
+        let missing = dir.path().join("missing/pkexec");
+
+        assert_eq!(
+            first_executable(&[missing.to_str().unwrap(), non_exec.to_str().unwrap(), wrappers.to_str().unwrap(), usr.to_str().unwrap()]),
+            Some(wrappers),
+        );
+        assert_eq!(first_executable(&[missing.to_str().unwrap(), non_exec.to_str().unwrap()]), None);
     }
 }

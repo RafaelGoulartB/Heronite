@@ -3,6 +3,7 @@
 //! Windows has no Unix permission bits: changing them is a no-op there, and
 //! a program is executable by its extension.
 
+use std::ffi::OsStr;
 use std::fs::Metadata;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -76,6 +77,17 @@ pub fn is_executable(path: &Path, meta: &Metadata) -> bool {
     {
         path.extension().and_then(|e| e.to_str()).is_some_and(|e| ["exe", "bat", "cmd", "com"].iter().any(|x| e.eq_ignore_ascii_case(x)))
     }
+}
+
+/// The first runnable `name` in the folders of `path` (a `PATH` value), as
+/// found: links are kept, so a profile's link (NixOS's
+/// `/run/current-system/sw/bin`) still names the current build after the
+/// next one. Relative folders are skipped: they depend on the working folder.
+pub fn find_on_path(name: &str, path: Option<&OsStr>) -> Option<PathBuf> {
+    std::env::split_paths(path?)
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join(name))
+        .find(|p| std::fs::metadata(p).is_ok_and(|m| is_executable(p, &m)))
 }
 
 /// The id of a file that has other names too (hard links), to count it
@@ -322,6 +334,24 @@ fn windows_file_info(path: &Path) -> Option<windows_sys::Win32::Storage::FileSys
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn find_on_path_keeps_links_and_skips_what_cannot_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let (plain, bin, store) = (dir.path().join("plain"), dir.path().join("bin"), dir.path().join("store"));
+        for d in [&plain, &bin, &store] {
+            std::fs::create_dir(d).unwrap();
+        }
+        std::fs::write(plain.join("tool"), "").unwrap();
+        std::fs::write(store.join("tool"), "#!/bin/sh\n").unwrap();
+        make_executable(&store.join("tool")).unwrap();
+        std::os::unix::fs::symlink(store.join("tool"), bin.join("tool")).unwrap();
+        let path = std::env::join_paths([Path::new("relative"), &plain, &bin, &store]).unwrap();
+        assert_eq!(find_on_path("tool", Some(&path)), Some(bin.join("tool")), "not executable, then a link kept as is");
+        assert_eq!(find_on_path("missing", Some(&path)), None);
+        assert_eq!(find_on_path("tool", None), None);
+    }
 
     #[test]
     fn hard_links_counts_the_names_of_a_file() {

@@ -1,0 +1,58 @@
+name: Nix
+
+# Evaluates the flake and builds the Nix package (packaging/nix), whose
+# install check starts the binaries and validates the desktop file and the
+# AppStream metadata. Only when the Nix files, the lock files or the build
+# settings change: a full release build still takes several minutes.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "flake.nix"
+      - "flake.lock"
+      - "packaging/nix/**"
+      - "packaging/linux/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".cargo/**"
+      - "vendor/**"
+      - "data/**"
+      - ".github/workflows/nix.yml"
+  pull_request:
+    paths:
+      - "flake.nix"
+      - "flake.lock"
+      - "packaging/nix/**"
+      - "packaging/linux/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".cargo/**"
+      - "vendor/**"
+      - "data/**"
+      - ".github/workflows/nix.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nix-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Nix flake (x86_64-linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      # The Rust build and WebKitGTK's closure need more than the runner's
+      # free space.
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - uses: DeterminateSystems/nix-installer-action@v23
+      - uses: DeterminateSystems/magic-nix-cache-action@v15
+      - name: Evaluate
+        run: nix flake check --no-build --print-build-logs
+      - name: Build
+        run: nix build .#heronite --print-build-logs

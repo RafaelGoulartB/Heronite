@@ -78,6 +78,7 @@
   "Update with Scoop: scoop update heronite": "Actualiza con Scoop: scoop update heronite",
   "Update with dnf: sudo dnf upgrade": "Actualiza con dnf: sudo dnf upgrade",
   "Update with rpm-ostree: rpm-ostree upgrade": "Actualiza con rpm-ostree: rpm-ostree upgrade",
+  "Update through Nix, for example nix flake update": "Actualiza con Nix, por ejemplo nix flake update",
   "Try again": "Reintentar",
   "Log in": "Iniciar sesión",
   "Automatic": "Automático",

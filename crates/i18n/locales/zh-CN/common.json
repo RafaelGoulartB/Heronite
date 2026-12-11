@@ -78,6 +78,7 @@
   "Update with Scoop: scoop update heronite": "用 Scoop 更新：scoop update heronite",
   "Update with dnf: sudo dnf upgrade": "用 dnf 更新：sudo dnf upgrade",
   "Update with rpm-ostree: rpm-ostree upgrade": "用 rpm-ostree 更新：rpm-ostree upgrade",
+  "Update through Nix, for example nix flake update": "通过 Nix 更新，例如 nix flake update",
   "Try again": "重试",
   "Log in": "登录",
   "Automatic": "自动",
