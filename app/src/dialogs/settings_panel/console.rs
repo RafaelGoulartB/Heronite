@@ -28,6 +28,7 @@ use crate::icons::Icon;
 use crate::system::settings::KEY_RESTORE_AFTER_GAME;
 use heronite_i18n::tr;
 use heronite_launch::steam::{KEY_CLOSE_AFTER_GAME, KEY_START_SILENT};
+use heronite_launch::KEY_FOCUS_ONLY;
 
 mod antimicrox;
 mod fps;
@@ -868,6 +869,18 @@ impl SettingsPanel {
                 false,
             ),
         ]);
+        // Only where the desktop can say which window has the focus.
+        if heronite_overlay::game_window::tells_focus() {
+            v.push(self.c_toggle(
+                KEY_FOCUS_ONLY,
+                false,
+                tr!("Count play time only while the game is in focus"),
+                Some(tr!(
+                    "Time with another window in focus for more than 10 seconds is not counted. A game whose window the desktop cannot identify counts the whole time"
+                )),
+                false,
+            ));
+        }
         if supported(Feature::DesktopShortcuts) {
             v.extend([
                 Self::c_header(tr!("Game shortcuts")),

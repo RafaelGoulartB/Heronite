@@ -202,13 +202,14 @@ impl CollectionView {
                 self.preparing.remove(&app_name);
                 self.playing.insert(app_name, true);
             }
-            LaunchEvent::Exited { app_name, elapsed, exit, stopped, .. } => {
-                log::info!("{app_name} exited after {elapsed:?}");
+            LaunchEvent::Exited { app_name, elapsed, away, exit, stopped, .. } => {
+                log::info!("{app_name} exited after {elapsed:?} of play ({away:?} more in the background)");
                 self.preparing.remove(&app_name);
                 self.playing.remove(&app_name);
                 // Ended at once on its own, badly: maybe it could not start.
-                if heronite_launch::failed_launch(exit, stopped, elapsed).is_some() {
-                    self.diagnose_exit(&app_name, crate::diagnosis::Ended { elapsed, exit }, None, cx);
+                let ran = elapsed + away;
+                if heronite_launch::failed_launch(exit, stopped, ran).is_some() {
+                    self.diagnose_exit(&app_name, crate::diagnosis::Ended { elapsed: ran, exit }, None, cx);
                 }
                 // Post-game work is `services::session`'s; the library only
                 // reloads what changed on disk (playtime, last played, recent).

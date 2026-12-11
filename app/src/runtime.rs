@@ -12,8 +12,8 @@ use heronite_launch::prepare::CloudSync;
 use heronite_launch::runtime::PrepServices;
 use heronite_launch::steam::{open_steam_client_uri, SteamAction, SteamLocator};
 use heronite_launch::{
-    build_plan, ExitInfo, LaunchEvent, LaunchOptions, LaunchPlan, LaunchRequest, Launcher, PlanContext, StopOptions, SystemProbe,
-    SystemSpawner,
+    build_plan, Active, ExitInfo, FocusProbe, LaunchEvent, LaunchOptions, LaunchPlan, LaunchRequest, Launcher, PlanContext, StopOptions,
+    SystemProbe, SystemSpawner,
 };
 
 /// Cloud saves around a launch go through legendary or gogdl (the store
@@ -48,6 +48,25 @@ pub struct SessionInfo {
     pub selected_rom: Option<String>,
     /// The store client the game is started through (Battle.net...).
     pub client: Option<heronite_data::clients::Client>,
+}
+
+/// Which window has the focus, asked of the desktop: play time can count
+/// only while the game has it (Settings → General).
+struct DesktopFocus;
+
+impl FocusProbe for DesktopFocus {
+    fn active(&self) -> Option<Active> {
+        // The in-game overlay's panel is part of the game, whatever window
+        // the desktop says has the focus meanwhile.
+        if crate::overlay::panel_open() {
+            return Some(Active::Game);
+        }
+        heronite_overlay::game_window::active_pids().map(Active::Pids)
+    }
+
+    fn windowed(&self) -> Option<Vec<u32>> {
+        heronite_overlay::game_window::window_pids()
+    }
 }
 
 pub struct GameRuntime {
@@ -85,6 +104,9 @@ impl GameRuntime {
         // always, the mods where they can be applied (`ModsLaunch` skips
         // them elsewhere).
         launcher.set_game_mods(Arc::new(crate::services::mods::ModsLaunch::new(paths.clone())));
+        if heronite_overlay::game_window::tells_focus() {
+            launcher.set_focus_probe(Arc::new(DesktopFocus));
+        }
         launcher.set_galaxy_account(Arc::new(crate::services::downloads::GogGalaxyAccount(paths.clone())));
         // Header of every launch log (Heroic's `formatSystemInfo`).
         launcher.set_system_info(Arc::new(crate::pages::settings::logs::system_info_text));
@@ -95,6 +117,12 @@ impl GameRuntime {
     /// Pid of a running game's process, once known.
     pub fn pid_of(&self, app_name: &str) -> Option<u32> {
         self.launcher.pid_of(app_name)
+    }
+
+    /// Time played so far in a running game's session, and the time in the
+    /// background left out of it when play time counts only in focus.
+    pub fn played(&self, app_name: &str) -> Option<(std::time::Duration, std::time::Duration)> {
+        self.launcher.played(app_name)
     }
 
     /// Names of the games with a running session.

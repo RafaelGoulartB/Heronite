@@ -1,7 +1,9 @@
 //! Another program's window brought to the front: a running game's, for the
-//! quick launcher's Enter and "Back to game". Only the window manager is
-//! asked (which window, then the foreground); nothing is sent to the game
-//! and nothing runs in its process.
+//! quick launcher's Enter and "Back to game". Also which program has the
+//! foreground and which have windows, for play time counted only while the
+//! game has the focus. Only the window manager is asked (which window, then
+//! the foreground); nothing is sent to the game and nothing runs in its
+//! process.
 
 use std::io;
 use std::num::NonZeroIsize;
@@ -51,6 +53,18 @@ pub fn window_of(pids: &[u32]) -> Option<NonZeroIsize> {
         None => pick_front(front, &top_level_windows(), pids)?,
     };
     usable(hwnd)
+}
+
+/// The process of the foreground window; `None` when no window has the
+/// foreground (a moment between two windows, the lock screen).
+pub fn foreground_pid() -> Option<u32> {
+    let (hwnd, pid) = foreground();
+    (hwnd != 0 && pid != 0).then_some(pid)
+}
+
+/// The processes with a window a user switches to, minimised ones too.
+pub fn window_pids() -> Vec<u32> {
+    top_level_windows().into_iter().map(|(_, pid)| pid).filter(|pid| *pid != 0).collect()
 }
 
 /// The foreground window and its process (0, 0 for none).

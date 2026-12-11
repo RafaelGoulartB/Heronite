@@ -42,6 +42,7 @@ fn rig(config_json: &str) -> Rig {
         steam: SteamWaitConfig::default(),
         record: true,
         handoff: Default::default(),
+        focus: Default::default(),
     };
     let launcher = Launcher::new(paths.clone(), steam, Arc::new(SystemSpawner::new(procs.clone())), procs, cfg, tx);
     launcher.set_system_info(Arc::new(|| "CPU: fake\nOS: test".to_string()));

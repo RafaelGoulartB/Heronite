@@ -23,7 +23,7 @@ use std::collections::HashSet;
 use std::sync::OnceLock;
 
 use anyhow::{anyhow, bail, Result};
-use heronite_data::models::{LocalMetaFile, TimestampFile};
+use heronite_data::models::{away_minutes, store_minutes_played, LocalMetaFile, TimestampFile, AWAY_SECONDS_KEY};
 use heronite_data::status::PlayedGame;
 use heronite_data::steam_owned::{steamid64, unix_to_iso, FamilyShare, SteamOwnedFile, SteamOwnedGame, SteamSource, FAMILY_KEY};
 use heronite_data::{json_store, DataPaths, Library};
@@ -420,7 +420,8 @@ fn sync_playtime(paths: &DataPaths, entries: &[(String, &SteamOwnedGame)]) -> Re
         let total = t.map(|t| t.total_played.get()).unwrap_or(0.0);
         let last = t.and_then(|t| t.last_played.clone()).unwrap_or_default();
         let steam_last = g.last_played.and_then(unix_to_iso).unwrap_or_default();
-        (g.playtime_minutes as f64) > total || (!steam_last.is_empty() && steam_last > last)
+        let steam_total = store_minutes_played(g.playtime_minutes, t.map_or(0.0, |t| t.away_minutes()));
+        (steam_total as f64) > total || (!steam_last.is_empty() && steam_last > last)
     };
     let changed: Vec<&(String, &SteamOwnedGame)> = entries.iter().filter(|(app, g)| behind(app, g)).collect();
     if changed.is_empty() {
@@ -437,8 +438,11 @@ fn sync_playtime(paths: &DataPaths, entries: &[(String, &SteamOwnedGame)]) -> Re
                 *entry = json!({});
             }
             let total = entry.get("totalPlayed").and_then(Value::as_f64).unwrap_or(0.0);
-            if (g.playtime_minutes as f64) > total {
-                entry["totalPlayed"] = json!(g.playtime_minutes);
+            // Steam counts a game in the background as played: the time the
+            // sessions here left out stays out.
+            let steam_total = store_minutes_played(g.playtime_minutes, away_minutes(entry.get(AWAY_SECONDS_KEY)));
+            if (steam_total as f64) > total {
+                entry["totalPlayed"] = json!(steam_total);
             }
             if let Some(steam_last) = g.last_played.and_then(unix_to_iso) {
                 let last = entry.get("lastPlayed").and_then(Value::as_str).unwrap_or("");
@@ -547,6 +551,26 @@ mod tests {
         let lib = Library::load(&paths).unwrap();
         let g = lib.get("sideload_steam_42").unwrap();
         assert_eq!((g.title.as_str(), g.installed), ("Old Game", false));
+    }
+
+    #[test]
+    fn steams_count_is_compared_without_the_time_left_out_in_the_background() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        // 100 minutes played here in sessions that ran 130: Steam counted them all.
+        w(
+            paths.timestamps(),
+            r#"{"steam_620":{"firstPlayed":"2026-01-01T00:00:00.000Z","lastPlayed":"2026-01-02T00:00:00.000Z","totalPlayed":100,"awaySeconds":1830}}"#,
+        );
+        let total = |paths: &DataPaths| json_store::read_value(&paths.timestamps()).unwrap()["steam_620"]["totalPlayed"].clone();
+        let steam = owned("620", "Portal 2", true, 130, None);
+        assert_eq!(sync_playtime(&paths, &[("steam_620".into(), &steam)]).unwrap(), 0);
+        assert_eq!(total(&paths), 100);
+        // An hour played from Steam itself still comes in.
+        let steam = owned("620", "Portal 2", true, 190, None);
+        assert_eq!(sync_playtime(&paths, &[("steam_620".into(), &steam)]).unwrap(), 1);
+        assert_eq!(total(&paths), 159);
+        assert_eq!(json_store::read_value(&paths.timestamps()).unwrap()["steam_620"]["awaySeconds"], 1830);
     }
 
     #[test]

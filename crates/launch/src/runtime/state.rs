@@ -11,6 +11,7 @@ use heronite_data::DataPaths;
 
 use super::{GameMods, LaunchEvent, LauncherConfig, PrepServices, Spawner, SystemInfoFn};
 use crate::first_launch::{EpicSetup, StoreSetup};
+use crate::focus::{AwayClock, FocusProbe, GameProcs};
 use crate::galaxy::GalaxyAccount;
 use crate::plan::StopSpec;
 use crate::procs::Procs;
@@ -27,14 +28,25 @@ pub(super) struct Control {
     pub(super) record: AtomicBool,
     /// Steam games are tracked through logs; stopping only ends tracking.
     pub(super) steam: bool,
+    /// A Steam game's app id: its processes run under Steam's `reaper`.
+    pub(super) steam_app: Option<String>,
     pub(super) pid: AtomicU32,
     pub(super) stop: StopSpec,
     pub(super) steam_pids: Arc<Mutex<BTreeSet<u32>>>,
+    /// The processes of a game another launcher or a store client started,
+    /// as its tracking finds them.
+    pub(super) found_pids: Mutex<BTreeSet<u32>>,
     pub(super) title: String,
     pub(super) runner: String,
     /// When the game really started; preparing the prefix, cloud saves, scripts
     /// or Steam's start-up is not playtime.
     pub(super) clock: OnceLock<(chrono::DateTime<Utc>, Instant)>,
+    /// The time the game spent in the background, which is not play time
+    /// (see [`crate::focus`]).
+    pub(super) away: Mutex<AwayClock>,
+    /// The session's times once it ended ([`Self::stop_clock`]): how long
+    /// the game ran, and how much of it in the background.
+    pub(super) ended: OnceLock<(Duration, Duration)>,
     /// When the launch began, in `/proc` start-time ticks: stop patterns
     /// only reach processes started since.
     pub(super) since_ticks: u64,
@@ -84,9 +96,47 @@ impl Control {
         self.clock.get().map(|(at, _)| *at)
     }
 
-    /// Time played so far; zero if the game never started.
-    pub(super) fn played(&self) -> Duration {
-        self.clock.get().map_or(Duration::ZERO, |(_, t0)| t0.elapsed())
+    /// How long the game has run and how much of that in the background,
+    /// which is not play time; zeros if it never started. The same two once
+    /// the session ended.
+    pub(super) fn times(&self) -> (Duration, Duration) {
+        self.ended.get().copied().unwrap_or_else(|| self.times_running())
+    }
+
+    /// The session ends here: what runs after the game (scripts, cloud
+    /// saves) is neither play time nor time in the background. Returns the
+    /// time played.
+    pub(super) fn stop_clock(&self) -> Duration {
+        let (ran, away) = *self.ended.get_or_init(|| self.times_running());
+        ran - away
+    }
+
+    fn times_running(&self) -> (Duration, Duration) {
+        let Some((_, t0)) = self.clock.get() else { return (Duration::ZERO, Duration::ZERO) };
+        let now = Instant::now();
+        let ran = now.saturating_duration_since(*t0);
+        let away = self.away.lock().unwrap_or_else(|e| e.into_inner()).away(now);
+        (ran, away.min(ran))
+    }
+
+    /// What tells this session's processes from the others.
+    pub(super) fn game_procs<'a>(&'a self, pids: &'a BTreeSet<u32>) -> GameProcs<'a> {
+        GameProcs { root: self.pid.load(Ordering::SeqCst), steam_app: self.steam_app.as_deref(), pids }
+    }
+
+    /// The processes the tracking itself found for the game.
+    pub(super) fn known_pids(&self) -> BTreeSet<u32> {
+        let mut pids = self.steam_pids.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        pids.extend(self.found_pids.lock().unwrap_or_else(|e| e.into_inner()).iter().copied());
+        pids
+    }
+
+    /// The game's processes, as a hand-off's tracking just found them.
+    pub(super) fn set_found_pids(&self, pids: &[u32]) {
+        let mut found = self.found_pids.lock().unwrap_or_else(|e| e.into_inner());
+        if found.len() != pids.len() || !pids.iter().all(|p| found.contains(p)) {
+            *found = pids.iter().copied().collect();
+        }
     }
 
     /// The user stopped the session (stop, or force clear).
@@ -114,6 +164,9 @@ pub(super) struct Shared {
     pub(super) paths: DataPaths,
     pub(super) spawner: Arc<dyn Spawner>,
     pub(super) procs: Arc<dyn Procs>,
+    /// Which window has the focus; without it every game counts as played
+    /// the whole time it runs.
+    pub(super) focus: Mutex<Option<Arc<dyn FocusProbe>>>,
     pub(super) steam: SteamLocator,
     pub(super) cfg: LauncherConfig,
     /// Milliseconds between playtime checkpoints.
@@ -137,13 +190,15 @@ impl Shared {
         let Some(started_at) = control.started_at() else {
             return;
         };
+        let (ran, away) = control.times();
         let rec = PlayRecord {
             app_name: app_name.to_string(),
             title: control.title.clone(),
             runner: control.runner.clone(),
             started_at,
-            ended_at: started_at + chrono::Duration::milliseconds(control.played().as_millis() as i64),
+            ended_at: started_at + chrono::Duration::milliseconds(ran.as_millis() as i64),
         };
+        ledger.cp.set_away(away);
         if let Err(e) = ledger.cp.write(&self.paths, &rec, self.cfg.min_session_seconds) {
             log::warn!("saving the playtime of {app_name}: {e:#}");
         }

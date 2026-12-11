@@ -5,6 +5,7 @@
 mod client_games;
 mod epic_windows;
 mod fixture;
+mod focus_playtime;
 mod game_log;
 // The fake legendary and Wine are shell scripts.
 #[cfg(unix)]

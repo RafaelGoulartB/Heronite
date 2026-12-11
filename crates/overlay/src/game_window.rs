@@ -13,6 +13,8 @@
 //! so there nothing is offered. Whether another window has the focus (the
 //! overlay's "Back to game" row) is only asked of Hyprland.
 
+mod focus;
+
 use std::process::Command;
 use std::time::Duration;
 
@@ -20,6 +22,8 @@ use heronite_data::proc::Run;
 use serde_json::Value;
 
 use crate::procs::belongs_to;
+
+pub use focus::{active_pids, tells_focus, window_pids};
 
 /// The window manager asked for the game's window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

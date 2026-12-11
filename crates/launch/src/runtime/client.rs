@@ -172,6 +172,7 @@ impl Session<'_> {
                 }
             }
             let seen = watch.look(&*shared.procs);
+            control.set_found_pids(&seen.game);
             if play.is_none() && !seen.game.is_empty() {
                 play = Some(self.game_started(seen.game[0]));
             }
@@ -234,7 +235,7 @@ impl Session<'_> {
         // The session ends when the game did, not when its grace ran out;
         // saving to the cloud is not playtime either.
         let gone = gone_since.filter(|_| !aborted).map_or(Duration::ZERO, |t| t.elapsed());
-        let elapsed = control.played().saturating_sub(gone);
+        let elapsed = control.stop_clock().saturating_sub(gone);
         if !aborted {
             if let Some(script) = &plan.after_script {
                 run_script(shared, control, self.probe, script, log, self.status);

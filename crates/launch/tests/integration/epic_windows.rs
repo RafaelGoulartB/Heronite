@@ -43,6 +43,7 @@ fn rig() -> Rig {
         steam: SteamWaitConfig::default(),
         record: true,
         handoff: Default::default(),
+        focus: Default::default(),
     };
     let launcher = Launcher::new(paths.clone(), steam, Arc::new(SystemSpawner::new(procs.clone())), procs, cfg, tx);
     Rig { dir, paths, launcher, rx }

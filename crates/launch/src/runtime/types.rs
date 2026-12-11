@@ -19,10 +19,12 @@ pub enum LaunchEvent {
     /// The game process exists. For Steam this is the pid found in Steam's logs.
     Running { app_name: String, pid: u32 },
     /// The game is gone (or tracking was cleared). `stopped` is true when the
-    /// user ended it (stop, force clear), whatever `exit` says. `record` is
+    /// user ended it (stop, force clear), whatever `exit` says. `elapsed` is
+    /// the time played; `away`, the time the game ran in the background on
+    /// top of it, not counted (see [`crate::focus`]). `record` is
     /// what was written to the data files, `None` if recording failed or was
     /// disabled, or if it was a [`failed_launch`].
-    Exited { app_name: String, elapsed: Duration, exit: Option<ExitInfo>, stopped: bool, record: Option<RecordOutcome> },
+    Exited { app_name: String, elapsed: Duration, away: Duration, exit: Option<ExitInfo>, stopped: bool, record: Option<RecordOutcome> },
     /// Spawning failed, Steam never started the game, or recording failed.
     Error { app_name: String, message: String },
     /// Progress or a non-fatal problem while the launch is prepared or
@@ -41,9 +43,10 @@ pub const FAILED_LAUNCH_WINDOW: Duration = Duration::from_secs(30);
 
 /// The exit of a game that crashed right after starting: not stopped by the
 /// user, killed by a signal or with a non-zero code, within
-/// [`FAILED_LAUNCH_WINDOW`]. Such a session is not recorded.
-pub fn failed_launch(exit: Option<ExitInfo>, stopped: bool, elapsed: Duration) -> Option<ExitInfo> {
-    exit.filter(|e| !stopped && elapsed < FAILED_LAUNCH_WINDOW && (e.signal.is_some() || e.code.is_some_and(|c| c != 0)))
+/// [`FAILED_LAUNCH_WINDOW`]. Such a session is not recorded. `ran` is how
+/// long the game ran, its time in the background included.
+pub fn failed_launch(exit: Option<ExitInfo>, stopped: bool, ran: Duration) -> Option<ExitInfo> {
+    exit.filter(|e| !stopped && ran < FAILED_LAUNCH_WINDOW && (e.signal.is_some() || e.code.is_some_and(|c| c != 0)))
 }
 
 #[derive(Debug, Clone)]
@@ -83,6 +86,7 @@ pub struct LauncherConfig {
     /// Write timestamps / sessions / recent games on exit.
     pub record: bool,
     pub handoff: HandoffConfig,
+    pub focus: crate::focus::FocusConfig,
 }
 
 /// Following a game another launcher took over (`plan::Handoff`).
@@ -136,6 +140,7 @@ impl Default for LauncherConfig {
             steam: SteamWaitConfig::default(),
             record: true,
             handoff: HandoffConfig::default(),
+            focus: Default::default(),
         }
     }
 }

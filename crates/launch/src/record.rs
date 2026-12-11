@@ -17,11 +17,17 @@
 //! checkpoint interval of playtime. Checkpoints are idempotent: every write
 //! derives from the totals before the session began and the elapsed time so
 //! far, so the final write on exit replaces them instead of adding to them.
+//!
+//! With play time counted only while the game's window has the focus (see
+//! [`crate::focus`]), a session's time in the background is left out of
+//! `totalPlayed` and of the session's `elapsedSeconds`; `lastPlayed` and
+//! `endedAt` stay the real end. The seconds left out add up per game in
+//! `awaySeconds`, which the stores' own counts are compared without.
 
 use anyhow::Result;
 use chrono::{DateTime, SecondsFormat, Utc};
 use heronite_data::json_store;
-use heronite_data::models::{LocalGameSession, SessionsFile, MAX_SESSIONS_PER_GAME};
+use heronite_data::models::{LocalGameSession, SessionsFile, AWAY_SECONDS_KEY, MAX_SESSIONS_PER_GAME};
 use heronite_data::status::{promote_played, PlayedGame, SetStatusExtras};
 use heronite_data::{DataPaths, JsNum};
 use serde_json::{json, Map, Value};
@@ -78,14 +84,31 @@ pub fn mark_started(paths: &DataPaths, app_name: &str, started_at: DateTime<Utc>
 
 /// Updates `lastPlayed` / `totalPlayed` in `store/timestamp.json`.
 pub fn update_timestamps(paths: &DataPaths, rec: &PlayRecord) -> Result<i64> {
-    update_timestamps_with_base(paths, rec, &mut None)
+    update_timestamps_with_base(paths, rec, &mut Base::default(), std::time::Duration::ZERO)
+}
+
+/// What a game's `store/timestamp.json` entry held before a session.
+#[derive(Debug, Clone, Copy, Default)]
+struct Base {
+    /// `totalPlayed`, minutes.
+    total: Option<f64>,
+    /// `awaySeconds`.
+    away: Option<f64>,
+}
+
+/// The milliseconds of `rec` that were played: its length less `away`, the
+/// time the game spent in the background.
+fn played_ms(rec: &PlayRecord, away: std::time::Duration) -> i64 {
+    ((rec.ended_at - rec.started_at).num_milliseconds() - away.as_millis() as i64).max(0)
 }
 
 /// Same, but `totalPlayed` is `floor(base + session minutes)` where `base` is
 /// the stored total before the session. `base` is read from the file the
 /// first time (`None`) and then kept by the caller, so repeating the call with
 /// a longer session overwrites the previous result instead of adding to it.
-fn update_timestamps_with_base(paths: &DataPaths, rec: &PlayRecord, base: &mut Option<f64>) -> Result<i64> {
+/// `away` (the session's time in the background) is left out of the session
+/// and added to `awaySeconds` the same way.
+fn update_timestamps_with_base(paths: &DataPaths, rec: &PlayRecord, base: &mut Base, away: std::time::Duration) -> Result<i64> {
     let known = *base;
     let (total, used) = json_store::update_value(&paths.timestamps(), |root| {
         let entry = entry_mut(root, &rec.app_name);
@@ -93,13 +116,20 @@ fn update_timestamps_with_base(paths: &DataPaths, rec: &PlayRecord, base: &mut O
             entry.insert("firstPlayed".into(), Value::String(iso(rec.started_at)));
         }
         entry.insert("lastPlayed".into(), Value::String(iso(rec.ended_at)));
-        let previous = known.unwrap_or_else(|| entry.get("totalPlayed").and_then(Value::as_f64).unwrap_or(0.0));
-        let session_minutes = (rec.ended_at - rec.started_at).num_milliseconds() as f64 / 1000.0 / 60.0;
+        let number = |key: &str| entry.get(key).and_then(Value::as_f64).unwrap_or(0.0);
+        let previous = known.total.unwrap_or_else(|| number("totalPlayed"));
+        let away_before = known.away.unwrap_or_else(|| number(AWAY_SECONDS_KEY));
+        let session_minutes = played_ms(rec, away) as f64 / 1000.0 / 60.0;
         let total = (session_minutes + previous).floor() as i64;
         entry.insert("totalPlayed".into(), json!(total));
-        Ok((total, previous))
+        // Only games that ever ran in the background have the field.
+        let away_total = (away_before + away.as_secs() as f64).floor() as i64;
+        if away_total > 0 {
+            entry.insert(AWAY_SECONDS_KEY.into(), json!(away_total));
+        }
+        Ok((total, Base { total: Some(previous), away: Some(away_before) }))
     })?;
-    *base = Some(used);
+    *base = used;
     Ok(total)
 }
 
@@ -186,8 +216,11 @@ pub fn record_play(paths: &DataPaths, rec: &PlayRecord, min_session_seconds: i64
 /// place (same `startedAt`).
 #[derive(Debug, Default)]
 pub struct Checkpointer {
-    /// `totalPlayed` before this session, read at the first write.
-    base_total: Option<f64>,
+    /// `totalPlayed` and `awaySeconds` before this session, read at the
+    /// first write.
+    base: Base,
+    /// This session's time in the background so far (see [`Self::set_away`]).
+    away: std::time::Duration,
     /// `games.recent` is touched once per session.
     recent_done: bool,
     /// The game's status was checked against its play time (once per session).
@@ -197,23 +230,36 @@ pub struct Checkpointer {
 impl Checkpointer {
     /// Picks a session up where another run of the app left it (see
     /// [`Self::base_total`] and [`Self::has_written`]).
-    pub fn resume(base_total: Option<f64>, written: bool) -> Self {
-        Self { base_total, recent_done: written, promoted: false }
+    pub fn resume(base_total: Option<f64>, base_away: Option<f64>, written: bool) -> Self {
+        Self { base: Base { total: base_total, away: base_away }, away: Default::default(), recent_done: written, promoted: false }
     }
 
     /// Reads `totalPlayed` now, before the session writes anything, so the
     /// base is known (and can be written down) from the start.
     pub fn begin(&mut self, paths: &DataPaths, app_name: &str) -> Result<()> {
-        if self.base_total.is_none() {
+        if self.base.total.is_none() {
             let root = json_store::read_value(&paths.timestamps())?;
-            self.base_total = Some(root.get(app_name).and_then(|e| e.get("totalPlayed")).and_then(Value::as_f64).unwrap_or(0.0));
+            let number = |key: &str| root.get(app_name).and_then(|e| e.get(key)).and_then(Value::as_f64).unwrap_or(0.0);
+            self.base = Base { total: Some(number("totalPlayed")), away: Some(number(AWAY_SECONDS_KEY)) };
         }
         Ok(())
     }
 
     /// `totalPlayed` before this session, once known.
     pub fn base_total(&self) -> Option<f64> {
-        self.base_total
+        self.base.total
+    }
+
+    /// `awaySeconds` before this session, once known.
+    pub fn base_away(&self) -> Option<f64> {
+        self.base.away
+    }
+
+    /// The session's time in the background so far, which the next
+    /// [`Self::write`] leaves out of the play time: all of it each time,
+    /// like the session's end.
+    pub fn set_away(&mut self, away: std::time::Duration) {
+        self.away = away;
     }
 
     /// A write (a checkpoint) already stored part of this session.
@@ -239,9 +285,9 @@ impl Checkpointer {
     /// `rec.ended_at` is "now" for a checkpoint and the real end for the last
     /// write. Sessions under `min_session_seconds` only touch the timestamps.
     pub fn write(&mut self, paths: &DataPaths, rec: &PlayRecord, min_session_seconds: i64) -> Result<RecordOutcome> {
-        let total = update_timestamps_with_base(paths, rec, &mut self.base_total)?;
+        let total = update_timestamps_with_base(paths, rec, &mut self.base, self.away)?;
         self.promote(paths, rec, total);
-        let elapsed = (rec.ended_at - rec.started_at).num_milliseconds().div_euclid(1000);
+        let elapsed = played_ms(rec, self.away).div_euclid(1000);
         let mut session_recorded = false;
         if elapsed >= min_session_seconds {
             session_recorded = upsert_session(
@@ -367,7 +413,7 @@ mod tests {
         let next = |end: i64| PlayRecord { started_at: t(200 * 60_000), ended_at: t((200 + end) * 60_000), ..rec(0) };
         cp.write(&paths, &next(30), 5).unwrap();
         // The app restarts; the session goes on to 45 min.
-        let mut again = Checkpointer::resume(cp.base_total(), cp.has_written());
+        let mut again = Checkpointer::resume(cp.base_total(), cp.base_away(), cp.has_written());
         assert_eq!(again.write(&paths, &next(45), 5).unwrap().total_played_minutes, 145);
         let doc: SessionsFile = json_store::read(&paths.sessions()).unwrap();
         assert_eq!(doc.sessions["g"].len(), 2, "the row of the session is updated, not added again");
