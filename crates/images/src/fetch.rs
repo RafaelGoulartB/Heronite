@@ -153,13 +153,41 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
         let mut f = std::fs::File::create(&tmp)?;
         f.write_all(bytes)?;
         f.flush()?;
-        std::fs::rename(&tmp, path)
+        // Closed before the rename, so no handle of ours is open on it; a
+        // file held by someone else (an antivirus scan) is what `rename` retries.
+        drop(f);
+        rename(&tmp, path)
     })();
     if let Err(e) = res {
         let _ = std::fs::remove_file(&tmp);
         return Err(e.into());
     }
     Ok(())
+}
+
+/// `std::fs::rename`, retried for up to a second on Windows while another
+/// process (an antivirus scan, another writer) holds `to` open; like
+/// `heronite_platform::fs::rename_replacing`.
+fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        let mut wait = std::time::Duration::from_millis(2);
+        loop {
+            match std::fs::rename(from, to) {
+                // ERROR_ACCESS_DENIED and ERROR_SHARING_VIOLATION.
+                Err(e) if matches!(e.raw_os_error(), Some(5 | 32)) && std::time::Instant::now() < deadline => {
+                    std::thread::sleep(wait);
+                    wait = (wait * 2).min(std::time::Duration::from_millis(50));
+                }
+                other => return other,
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        std::fs::rename(from, to)
+    }
 }
 
 #[cfg(test)]
