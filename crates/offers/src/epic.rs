@@ -167,8 +167,11 @@ fn epic_claim_url(el: &EpicElement) -> String {
 /// Parse Epic Games' `freeGamesPromotions` JSON payload into active and
 /// upcoming freebies. A game counts as free when a promotional offer has
 /// `discountPercentage == 0` (Epic's encoding of "final price 0"); an active
-/// entry also needs `discountPrice == 0` with a real `originalPrice`, so
-/// partial discounts never land on the shelf.
+/// entry also needs `discountPrice == 0`, so partial discounts never land
+/// on the shelf. The `originalPrice` is *not* required: a revealed
+/// "Mystery Game" runs at 0/0 for the whole giveaway (Epic hides its price
+/// along with its name), so the active promotional offer itself is the
+/// guard — always-free games carry no promotional offer and stay out.
 pub fn parse_epic_free_games(bytes: &[u8]) -> Result<Vec<FreeGame>> {
     let parsed: EpicResponse = serde_json::from_slice(bytes).context("parsing Epic freeGamesPromotions")?;
     let elements = parsed.data.and_then(|d| d.catalog).and_then(|c| c.search_store).map(|s| s.elements).unwrap_or_default();
@@ -188,7 +191,9 @@ pub fn parse_epic_free_games(bytes: &[u8]) -> Result<Vec<FreeGame>> {
             .find_map(|g| g.promotional_offers.iter().find(|o| o.discount_setting.as_ref().and_then(|d| d.discount_percentage) == Some(0)));
 
         let total = el.price.as_ref().and_then(|p| p.total_price.as_ref());
-        let is_free_now = active_offer.is_some() && total.is_some_and(|p| p.discount_price == 0 && p.original_price > 0);
+        // No `original_price > 0` requirement: revealed Mystery Games are
+        // listed at 0/0 while claimable (see the 2026-12-10 fixture).
+        let is_free_now = active_offer.is_some() && total.is_some_and(|p| p.discount_price == 0);
         let (upcoming, date) = if is_free_now {
             (false, active_offer.and_then(|o| o.end_date.clone()))
         } else if let Some(up) = upcoming_offer {
@@ -293,6 +298,33 @@ mod tests {
         assert_eq!(next.title, "Mystery Game 1 - Holiday Sale 2026");
         assert!(next.upcoming);
         assert_eq!(next.ends_at.as_deref(), Some("2026-12-10T16:00:00.000Z"));
+    }
+
+    /// A real `freeGamesPromotions` response (US, captured 2026-12-10,
+    /// during the Holiday Sale): the revealed Mystery Game 1, "Skull and
+    /// Bones Deluxe Edition", is claimable even though Epic lists it at
+    /// `originalPrice: 0, discountPrice: 0` — its active promotional offer
+    /// (100 % off until 2026-12-17) is what counts. Mystery Game 2 is the
+    /// upcoming one; the partial discounts and full-price rest stay out.
+    #[test]
+    fn parses_real_fixture_with_revealed_mystery_game() {
+        let bytes = include_bytes!("../fixtures/epic-free-games-2026-12-10.json");
+        let games = parse_epic_free_games(bytes).unwrap();
+        assert_eq!(games.len(), 2);
+
+        let active = games.iter().find(|g| g.title == "Skull and Bones Deluxe Edition").expect("revealed mystery game is on the shelf");
+        assert_eq!(active.store, FreeStore::Epic);
+        assert!(!active.upcoming);
+        // No `pageSlug` mapping: the URL is built from `productSlug`.
+        assert_eq!(active.claim_url, "https://store.epicgames.com/en-US/p/skull-and-bones--deluxe-edition");
+        // Priced 0/0 by Epic: no original price to strike through.
+        assert_eq!(active.original_price, None);
+        assert_eq!(active.ends_at.as_deref(), Some("2026-12-17T16:00:00.000Z"));
+        assert!(active.image_url.as_deref().unwrap_or_default().contains("cdn1.epicgames.com/offer/0c05e0889c3e42a4be1d81077d6e653a"));
+
+        let next = games.iter().find(|g| g.title.starts_with("Mystery Game 2")).expect("next mystery game is on the shelf");
+        assert!(next.upcoming);
+        assert_eq!(next.ends_at.as_deref(), Some("2026-12-17T16:00:00.000Z"));
     }
 
     #[test]
