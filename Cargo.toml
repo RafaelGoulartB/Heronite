@@ -61,8 +61,6 @@ opt-level = "s"
 opt-level = "s"
 [profile.release.package.tiff]
 opt-level = "s"
-[profile.release.package.image-webp]
-opt-level = "s"
 [profile.release.package.gif]
 opt-level = "s"
 [profile.release.package.qoi]

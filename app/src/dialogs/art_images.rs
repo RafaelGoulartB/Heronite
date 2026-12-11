@@ -44,6 +44,13 @@ impl DialogImages {
             }
         })
         .detach();
+        // The dialog closed: its textures leave the GPU atlas with it.
+        cx.on_release(|this, cx| {
+            for img in this.store.drain_all() {
+                cx.drop_image(img, None);
+            }
+        })
+        .detach();
         Self { store, scale: 1. }
     }
 
