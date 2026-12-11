@@ -6,7 +6,7 @@
 //! side. The line this module writes has the shape
 //!
 //! ```text
-//! [VAR=value ...] [heronite-steam-wrap --before a --after b --] [gamescope ... --] [wrapper ...] [mangohud] [gamemoderun] %command% [arguments]
+//! [VAR=value ...] [heronite-steam-wrap --before a --after b --] [gamescope ... --] [wrapper ...] [mangohud] [gamemoderun] [<mako>/current/bin/mako-launch] %command% [arguments]
 //! ```
 //!
 //! and any line of that shape (in any wrapper order) reads back. Variables
@@ -16,8 +16,11 @@
 //!
 //! Setting keys are Heroic's where the meaning is the same (`showMangohud`,
 //! `gamescope`, `enviromentOptions`...), plus [`KEY_NVAPI`],
-//! [`KEY_WINED3D`], the frame generation keys of [`lsfg`] (written as
-//! lsfg-vk 2's variables) and the FPS limit of [`fps_limit`] (written as the
+//! [`KEY_WINED3D`], the frame generation keys of
+//! [`lsfg`](heronite_launch::lsfg) (written as lsfg-vk 2's variables) and of
+//! [`mako`](heronite_launch::mako) (its variables and `mako-launch`, from the
+//! folder in [`KEY_DIR`](heronite_launch::mako::KEY_DIR); one of the two, MAKO
+//! when both are on), the FPS limit of [`fps_limit`] (written as the
 //! variables or gamescope options of its limiter; the line only says which
 //! limiter, so it reads back as that one, never as "automatic"), and the
 //! graphics card settings of [`gpu`] (their variables).
@@ -25,9 +28,10 @@
 use heronite_launch::env::{gamescope_args, DXVK_FRAME_RATE};
 use heronite_launch::fps_limit::{self, FpsLimit, Hud, Method, Tools};
 use heronite_launch::gpu;
-use heronite_launch::lsfg::{self, Layer};
 use heronite_launch::settings::GameSettings;
 use serde_json::{json, Map, Value};
+
+mod frame_gen;
 
 pub type Settings = Map<String, Value>;
 
@@ -86,14 +90,7 @@ pub fn defaults() -> Settings {
     s.insert("enviromentOptions".into(), json!([]));
     s.insert("wrapperOptions".into(), json!([]));
     s.insert("gamescope".into(), gamescope_value(&Gamescope::default()));
-    for key in [lsfg::KEY_ENABLED, lsfg::KEY_PERFORMANCE, lsfg::KEY_HDR] {
-        s.insert(key.into(), Value::Bool(false));
-    }
-    s.insert(lsfg::KEY_MULTIPLIER.into(), json!(lsfg::DEFAULT_MULTIPLIER));
-    s.insert(lsfg::KEY_FLOW_SCALE.into(), json!(lsfg::DEFAULT_FLOW_SCALE));
-    for key in [lsfg::KEY_PROFILE, lsfg::KEY_DLL] {
-        s.insert(key.into(), Value::String(String::new()));
-    }
+    frame_gen::defaults(&mut s);
     gpu::launch_options_defaults(&mut s);
     s
 }
@@ -124,8 +121,9 @@ pub fn parse(line: &str) -> Parsed {
     let pre = &tokens[..at];
     let env_end = pre.iter().position(|t| assignment(t).is_none()).unwrap_or(pre.len());
     let env: Vec<(String, String)> = pre[..env_end].iter().filter_map(|t| assignment(t)).collect();
-    let Some(gamescope_on) = read_wrappers(&pre[env_end..], &mut s) else { return not_editable(s) };
-    read_env(env, gamescope_on, &mut s);
+    let (wrappers, mako_launcher) = frame_gen::take_launcher(&pre[env_end..], &env);
+    let Some(gamescope_on) = read_wrappers(wrappers, &mut s) else { return not_editable(s) };
+    read_env(env, gamescope_on, mako_launcher, &mut s);
     Parsed { settings: s, editable: true }
 }
 
@@ -205,8 +203,9 @@ fn read_wrappers(tokens: &[String], s: &mut Settings) -> Option<bool> {
 }
 
 /// Sorts the leading variables into switches and plain variables.
-fn read_env(mut env: Vec<(String, String)>, gamescope_on: bool, s: &mut Settings) {
-    read_lsfg(&mut env, s);
+/// `mako_launcher`: our `mako-launch` ([`frame_gen::take_launcher`]).
+fn read_env(mut env: Vec<(String, String)>, gamescope_on: bool, mako_launcher: Option<&str>, s: &mut Settings) {
+    frame_gen::read(&mut env, mako_launcher, s);
     gpu::read_launch_options(&mut env, s);
     let has = |k: &str, v: &str| env.iter().any(|(key, value)| key == k && value == v);
     let prime = PRIME.iter().all(|(k, v)| has(k, v));
@@ -245,50 +244,6 @@ fn read_env(mut env: Vec<(String, String)>, gamescope_on: bool, s: &mut Settings
     if !gamescope_on {
         s.insert("gamescope".into(), gamescope_value(&Gamescope::default()));
     }
-}
-
-/// Takes the frame generation variables this module writes out of `env`:
-/// `LSFGVK_ENV=1` with the values, or `LSFGVK_PROFILE`. A value the panel
-/// cannot show stays a plain variable.
-fn read_lsfg(env: &mut Vec<(String, String)>, s: &mut Settings) {
-    let get = |k: &str| env.iter().find(|(key, _)| key == k).map(|(_, v)| v.clone());
-    let profile = get("LSFGVK_PROFILE").filter(|p| !p.is_empty());
-    let by_env = get("LSFGVK_ENV").as_deref() == Some("1");
-    if !by_env && profile.is_none() {
-        return;
-    }
-    let mut taken: Vec<&str> = vec!["LSFGVK_ENV", "LSFGVK_PROFILE"];
-    s.insert(lsfg::KEY_ENABLED.into(), Value::Bool(true));
-    if let Some(dll) = get("LSFGVK_DLL_PATH").filter(|d| !d.is_empty()) {
-        s.insert(lsfg::KEY_DLL.into(), Value::String(dll));
-        taken.push("LSFGVK_DLL_PATH");
-    }
-    match profile {
-        // With both, lsfg-vk uses the variables.
-        Some(p) if !by_env => {
-            s.insert(lsfg::KEY_PROFILE.into(), Value::String(p));
-        }
-        _ => {
-            if let Some(n) = get("LSFGVK_MULTIPLIER").and_then(|v| v.parse::<u32>().ok()).filter(|n| lsfg::MULTIPLIERS.contains(n)) {
-                s.insert(lsfg::KEY_MULTIPLIER.into(), json!(n));
-                taken.push("LSFGVK_MULTIPLIER");
-            }
-            let flow = get("LSFGVK_FLOW_SCALE").and_then(|v| v.parse::<f32>().ok()).map(|f| (f * 100.0).round() as u32);
-            if let Some(pct) = flow.filter(|p| (25..=100).contains(p)) {
-                s.insert(lsfg::KEY_FLOW_SCALE.into(), json!(pct));
-                taken.push("LSFGVK_FLOW_SCALE");
-            }
-            if let Some(v @ ("0" | "1")) = get("LSFGVK_PERFORMANCE_MODE").as_deref() {
-                s.insert(lsfg::KEY_PERFORMANCE.into(), Value::Bool(v == "1"));
-                taken.push("LSFGVK_PERFORMANCE_MODE");
-            }
-            if get("LSFGVK_COLOR_SPACE").as_deref() == Some("hdr10") && get("LSFGVK_TRANSFER_FUNCTION").as_deref() == Some("pq") {
-                s.insert(lsfg::KEY_HDR.into(), Value::Bool(true));
-                taken.extend(["LSFGVK_COLOR_SPACE", "LSFGVK_TRANSFER_FUNCTION"]);
-            }
-        }
-    }
-    env.retain(|(k, _)| !taken.contains(&k.as_str()));
 }
 
 fn is_number(s: &str) -> bool {
@@ -463,14 +418,9 @@ pub fn build_with(settings: &Settings, wrap: &str, probe: &dyn heronite_launch::
             set(MANGOHUD_CONFIG, &config);
         }
     }
-    if g.lsfg.enabled {
-        let dll = settings.get(lsfg::KEY_DLL).and_then(Value::as_str).filter(|d| !d.is_empty());
-        let vars = lsfg::env_for(&g.lsfg, Layer::V2, dll, !g.lsfg.profile.is_empty());
-        // `LSFGVK_ENV` / `LSFGVK_PROFILE` first: they say what the others are.
-        let (lead, rest): (Vec<_>, Vec<_>) = vars.iter().partition(|(k, _)| matches!(k.as_str(), "LSFGVK_ENV" | "LSFGVK_PROFILE"));
-        for (k, v) in lead.into_iter().chain(rest) {
-            set(k, v);
-        }
+    let (frame_gen_vars, frame_gen_wrapper) = frame_gen::build(settings, &g);
+    for (k, v) in &frame_gen_vars {
+        set(k, v);
     }
     for (k, v) in &g.env_options {
         // Merged into the graphics card's own.
@@ -506,6 +456,7 @@ pub fn build_with(settings: &Settings, wrap: &str, probe: &dyn heronite_launch::
     if g.use_game_mode {
         words.push("gamemoderun".into());
     }
+    words.extend(frame_gen_wrapper);
     let args = split(&g.launcher_args);
     if out.is_empty() && words.is_empty() && args.is_empty() {
         return String::new();
@@ -732,30 +683,6 @@ mod tests {
         auto.insert(fps_limit::KEY_METHOD.into(), json!("mangohud"));
         auto.insert("gamescope".into(), json!({"enableUpscaling": true, "windowType": "fullscreen"}));
         assert_eq!(build(&auto, WRAP), "gamescope -f -r 60 -- %command%");
-    }
-
-    #[test]
-    fn frame_generation_reads_back() {
-        let ours = "LSFGVK_ENV=1 LSFGVK_FLOW_SCALE=0.75 LSFGVK_MULTIPLIER=3 LSFGVK_PERFORMANCE_MODE=1 %command%";
-        let p = parse(ours);
-        assert_eq!(p.settings["heroniteLsfg"], true);
-        assert_eq!(p.settings["heroniteLsfgMultiplier"], 3);
-        assert_eq!(p.settings["heroniteLsfgFlowScale"], 75);
-        assert_eq!(p.settings["heroniteLsfgPerformance"], true);
-        assert!(env(&p).is_empty());
-        assert_eq!(roundtrip(ours), ours);
-        let hdr = "LSFGVK_ENV=1 LSFGVK_COLOR_SPACE=hdr10 LSFGVK_DLL_PATH=/d/lsfg-vk.dll LSFGVK_FLOW_SCALE=1.00 \
-                   LSFGVK_MULTIPLIER=2 LSFGVK_PERFORMANCE_MODE=0 LSFGVK_TRANSFER_FUNCTION=pq %command%";
-        assert_eq!(roundtrip(hdr), hdr);
-        let profile = "LSFGVK_PROFILE='4x FG' %command%";
-        assert_eq!(parse(profile).settings["heroniteLsfgProfile"], "4x FG");
-        assert_eq!(roundtrip(profile), profile);
-        // Values the panel cannot show stay plain variables.
-        let odd = parse("LSFGVK_ENV=1 LSFGVK_MULTIPLIER=12 LSFGVK_COLOR_SPACE=scrgb %command%");
-        assert_eq!(odd.settings["heroniteLsfgMultiplier"], 2);
-        assert_eq!(env(&odd), [("LSFGVK_MULTIPLIER".into(), "12".into()), ("LSFGVK_COLOR_SPACE".into(), "scrgb".into())]);
-        // Without LSFGVK_ENV the variables are someone else's.
-        assert_eq!(parse("LSFGVK_MULTIPLIER=3 %command%").settings["heroniteLsfg"], false);
     }
 
     #[test]

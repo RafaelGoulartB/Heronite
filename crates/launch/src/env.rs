@@ -310,21 +310,33 @@ pub struct WrapperPlan {
     pub wrappers: Vec<String>,
     /// Why a requested tool is missing (Heroic aborts the launch for these).
     pub error: Option<String>,
+    /// Worth telling in the plan's notes (the launch goes on).
+    pub notes: Vec<String>,
 }
 
 /// Port of the Linux half of `prepareLaunch` + `setupWrappers`.
 /// `steam_runtime` is the umu binary when the wrapper list should include it
 /// (native games with the Steam runtime, or legendary through Proton+umu).
 pub fn build_wrappers(s: &GameSettings, probe: &dyn Probe, steam_runtime: Option<&str>) -> WrapperPlan {
-    build_wrappers_in(s, probe, steam_runtime, None)
+    build_wrappers_in(s, probe, steam_runtime, None, None)
 }
 
 /// [`build_wrappers`] with the game in the sandbox (`sandbox`: the program
 /// of [`crate::sandbox::prelude`]). It goes last, before the Steam runtime:
 /// gamescope, GameMode and MangoHud stay outside (they only set the
 /// environment, or draw the game) and what runs Windows programs inside.
-pub fn build_wrappers_in(s: &GameSettings, probe: &dyn Probe, steam_runtime: Option<&str>, sandbox: Option<&[String]>) -> WrapperPlan {
+/// `frame_gen`: MAKO's `mako-launch` ([`crate::frame_gen::apply`]), right
+/// after the sandbox: it runs inside it, and outside umu's container, which
+/// it hands MAKO's Vulkan layer to.
+pub fn build_wrappers_in(
+    s: &GameSettings,
+    probe: &dyn Probe,
+    steam_runtime: Option<&str>,
+    sandbox: Option<&[String]>,
+    frame_gen: Option<&str>,
+) -> WrapperPlan {
     let mut error = None;
+    let mut notes = Vec::new();
     let mut mangohud: Vec<String> = Vec::new();
     let mut gamemode: Option<String> = None;
     let mut gamescope: Vec<String> = Vec::new();
@@ -369,7 +381,8 @@ pub fn build_wrappers_in(s: &GameSettings, probe: &dyn Probe, steam_runtime: Opt
         wrappers.push(w.exe.clone());
         wrappers.extend(crate::args::split_args(&w.args));
     }
-    if !mangohud.is_empty() && gamescope.is_empty() {
+    let mangohud_wraps = !mangohud.is_empty() && gamescope.is_empty();
+    if mangohud_wraps {
         wrappers.extend(mangohud);
     }
     if let Some(gm) = gamemode {
@@ -379,10 +392,17 @@ pub fn build_wrappers_in(s: &GameSettings, probe: &dyn Probe, steam_runtime: Opt
     if let Some(prelude) = sandbox {
         wrappers.extend(prelude.iter().cloned());
     }
+    if let Some(launcher) = frame_gen.filter(|l| !l.is_empty()) {
+        // `mako-launch` puts MangoHud's layer next to MAKO's with Python.
+        if mangohud_wraps && probe.which("python3").is_none() {
+            notes.push(tr!("MangoHud does not show with MAKO frame generation: python3 was not found").to_string());
+        }
+        wrappers.push(launcher.to_string());
+    }
     if let Some(rt) = steam_runtime.filter(|rt| !rt.is_empty()) {
         wrappers.push(rt.to_string());
     }
-    WrapperPlan { wrappers, error }
+    WrapperPlan { wrappers, error, notes }
 }
 
 /// Gamescope's options for the game's settings, ending with `--` (the game
@@ -558,6 +578,32 @@ mod tests {
         assert_eq!(w.wrappers, ["taskset", "-c", "0-3", "/usr/bin/mangohud", "--dlsym", "/usr/bin/gamemoderun", "/umu"]);
         let missing = build_wrappers(&s, &FakeProbe::new("/h"), None);
         assert!(missing.error.unwrap().contains("mangohud"));
+    }
+
+    #[test]
+    fn mako_launch_runs_inside_the_sandbox_and_outside_umu() {
+        let s = settings(json!({"useGameMode": true, "showMangohud": true}));
+        let probe = FakeProbe::new("/h").with_bin("mangohud", "/usr/bin/mangohud").with_bin("gamemoderun", "/usr/bin/gamemoderun");
+        let sandbox = ["/bin/sh".to_string(), "-c".into(), "exec bwrap".into(), "sh".into()];
+        let w = build_wrappers_in(&s, &probe, Some("/umu"), Some(&sandbox), Some("/t/mako/current/bin/mako-launch"));
+        let expected = [
+            "/usr/bin/mangohud",
+            "--dlsym",
+            "/usr/bin/gamemoderun",
+            "/bin/sh",
+            "-c",
+            "exec bwrap",
+            "sh",
+            "/t/mako/current/bin/mako-launch",
+            "/umu",
+        ];
+        assert_eq!(w.wrappers, expected);
+        assert!(w.notes[0].contains("python3"), "{:?}", w.notes);
+        let with_python = probe.with_bin("python3", "/usr/bin/python3");
+        assert!(build_wrappers_in(&s, &with_python, None, None, Some("/m")).notes.is_empty());
+        // Without MangoHud there is nothing to say.
+        let plain = build_wrappers_in(&settings(json!({})), &FakeProbe::new("/h"), None, None, Some("/m"));
+        assert_eq!((plain.wrappers, plain.notes), (vec!["/m".to_string()], vec![]));
     }
 
     #[test]

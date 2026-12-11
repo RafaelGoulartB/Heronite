@@ -59,3 +59,26 @@ fn the_startup_update_installs_every_tool_once() {
     tools::update_all(&paths, &SystemNet, &|| false, &|_| *again.lock().unwrap() += 1);
     assert_eq!(*again.lock().unwrap(), 0);
 }
+
+#[test]
+#[ignore = "downloads from the internet"]
+fn mako_installs_from_its_github_release() {
+    use heronite_launch::mako;
+    let dir = tempfile::tempdir().unwrap();
+    let paths = DataPaths::at(dir.path().join("heroic"));
+    let release = mako::latest(&paths, &SystemNet, true).unwrap();
+    println!("MAKO {} ({} bytes, sha256 {:?})", release.version, release.size, release.sha256);
+    assert!(release.sha256.is_some(), "GitHub gives the archive's digest");
+    let got = mako::install_or_update(&paths, &SystemNet, &|| false).unwrap();
+    assert_eq!(got, Updated::Installed(release.version.clone()));
+    let root = mako::dir(&paths);
+    println!("{:?} / {:?}", ls(&root), ls(&root.join("current")));
+    for file in ["bin/mako-launch", "lib/libmako-render.so", "lib/mako-fg/mako-fg-host", "lib32/libmako-render.so"] {
+        assert!(root.join("current").join(file).is_file(), "{file}");
+    }
+    let version = std::fs::read_to_string(root.join("current/MAKO-Renderer-version.txt")).unwrap();
+    assert_eq!(version.trim(), release.version);
+    assert_eq!(mako::installed(&paths).unwrap().sha256, release.sha256.unwrap());
+    assert_eq!(mako::update_available(&paths, &SystemNet, false).unwrap(), None);
+    assert_eq!(mako::install_or_update(&paths, &SystemNet, &|| false).unwrap(), Updated::UpToDate(release.version));
+}

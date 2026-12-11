@@ -102,6 +102,8 @@ impl Mounts {
             add(&crate::emulators::node_dirname(&c.path), Access::ReadOnly, false)?;
         }
         add(&wine_root(&s.wine_version.bin, &s.wine_version.kind), Access::ReadOnly, false)?;
+        // Also MAKO's `mako-launch`, which runs inside (its `current` link is
+        // relative, so it resolves there too).
         add(&ctx.tools_dir(), Access::ReadOnly, false)?;
         if let Some(env) = req.env {
             for key in ["LSFGVK_DLL_PATH", "LSFG_DLL_PATH"] {

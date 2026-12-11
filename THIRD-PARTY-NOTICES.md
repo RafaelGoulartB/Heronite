@@ -88,4 +88,5 @@ Heronite runs these programs if they are installed. It does not include them:
 - [Comet](https://github.com/imLinguin/comet) (GPL-3.0) for the achievements of GOG games, with its dummy `GalaxyCommunication` service, downloaded from its GitHub releases when a GOG game first needs it
 - [Ludusavi](https://github.com/mtkennerly/ludusavi) (MIT) for save backups
 - [rclone](https://github.com/rclone/rclone) (MIT) for the cloud accounts of Settings → Cloud, downloaded from rclone's site when it is not installed
+- [MAKO](https://github.com/eugeniosegala/MAKO) for frame generation on Linux: MAKO Renderer (GPL-3.0-or-later) and the MAKO FG model and runtime by Eugenio Segala (CC BY-NC 4.0, binary only), downloaded unmodified from its official GitHub release when a game picks it, never bundled
 - Wine/Proton builds downloaded by the Wine Manager ([GE-Proton](https://github.com/GloriousEggroll/proton-ge-custom), [Proton-CachyOS](https://github.com/CachyOS/proton-cachyos)), under their own licenses

@@ -233,7 +233,12 @@ text size) and applies it.
   around a launch (cloud saves, runtimes); `first_launch` sets up a game the
   first time it runs in a Wine prefix. `lsfg` finds lsfg-vk (Lossless
   Scaling frame generation), the Lossless Scaling DLL and lsfg-vk's profiles,
-  and adds the frame generation variables to a launch. `reshade` installs
+  and adds the frame generation variables to a launch. `mako` downloads
+  MAKO (a Vulkan layer with its own frame generation model) from its GitHub
+  release into `<data>/tools/mako` (`current` links the one release kept) and
+  starts games through its `mako-launch`, configured by the environment;
+  `frame_gen` makes the two one choice per game (`heroniteMako` wins over
+  `heroniteLsfg`) and applies only the chosen one. `reshade` installs
   ReShade into a Windows game's folder like ReShade's installer (the
   executable, its API and the DLL name from its PE headers and
   `Compatibility.ini`; the DLL, `d3dcompiler_47` and shader packages

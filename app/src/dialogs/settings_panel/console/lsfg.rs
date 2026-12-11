@@ -1,4 +1,5 @@
-//! Console rows of "Frame generation" (see `settings_panel::lsfg`).
+//! Console rows of Lossless Scaling in "Frame generation" (see
+//! `settings_panel::lsfg`).
 
 use std::rc::Rc;
 
@@ -13,21 +14,12 @@ use crate::icons::Icon;
 use crate::ui::lsfg::{open_site, open_store, open_ui, Missing};
 
 impl SettingsPanel {
-    /// `steam`: a Steam game, whose rows follow the launch options' lock.
-    pub(super) fn c_lsfg(&self, steam: bool) -> Vec<Item> {
-        let disabled = steam && !self.steam_fields_editable();
+    /// The rows under the method while it is Lossless Scaling: what is
+    /// missing, or its settings.
+    pub(super) fn c_lsfg_rows(&self, disabled: bool) -> Vec<Item> {
         let s = self.lsfg_settings();
-        let missing = s.enabled.then(|| self.lsfg_missing()).flatten();
-        // On but without effect: the reason replaces the description.
-        let desc = missing.map_or(tr!("Smoother motion from generated frames (needs lsfg-vk and Lossless Scaling)"), Missing::status);
-        let mut v = vec![
-            Self::c_header(tr!("Frame generation")),
-            self.c_toggle(lsfg::KEY_ENABLED, false, tr!("Lossless Scaling frame generation"), Some(desc), disabled),
-        ];
-        if !s.enabled {
-            return v;
-        }
-        if let Some(m) = missing {
+        let mut v = Vec::new();
+        if let Some(m) = self.lsfg_missing() {
             v.push(item(Row::info("i:lsfg-missing", m.title(), "").danger().desc(m.why()), Act::None));
             if matches!(m, Missing::Layer | Missing::OldLayer) {
                 v.push(Self::c_do("lsfg-site", tr!("Open lsfg-vk.dev"), Icon::OpenInNew, true, |_, _, _| open_site()));
@@ -39,7 +31,7 @@ impl SettingsPanel {
                 Row::action("d:lsfg-look-again", tr!("Look again")).icon(Icon::Refresh).desc(m.steps().join(" ")),
                 Act::Do(Rc::new(|this, _, cx| this.load_lsfg(cx))),
             ));
-            return under_switch(v);
+            return v;
         }
         let Some(install) = &self.lsfg else { return v };
         let uses_profile = install.uses_profile(&s.profile);
@@ -66,7 +58,7 @@ impl SettingsPanel {
             if let Some(program) = self.lsfg_ui.clone() {
                 v.push(Self::c_do("lsfg-ui", tr!("Open lsfg-vk-ui"), Icon::OpenInNew, true, move |_, _, _| open_ui(&program)));
             }
-            return under_switch(v);
+            return v;
         }
         let multipliers = lsfg::MULTIPLIERS.iter().map(|n| SharedString::from(format!("{n}×"))).collect();
         let at = lsfg::MULTIPLIERS.iter().position(|n| *n == s.multiplier).unwrap_or(0);
@@ -92,14 +84,6 @@ impl SettingsPanel {
             disabled,
         ));
         v.push(self.c_toggle(lsfg::KEY_HDR, false, "HDR", Some(tr!("Turn on when the game outputs HDR")), disabled));
-        under_switch(v)
+        v
     }
-}
-
-/// The rows after the switch (the heading and the switch first) as its
-/// sub-settings.
-fn under_switch(v: Vec<Item>) -> Vec<Item> {
-    let mut v = v.into_iter();
-    let head: Vec<Item> = v.by_ref().take(1).collect();
-    head.into_iter().chain(super::grouped(v.collect())).collect()
 }

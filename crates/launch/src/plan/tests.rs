@@ -1194,3 +1194,130 @@ fn flatpak_emulators_do_not_run_on_windows() {
     let plan = build_plan_with_settings(&emu_ctx(emu), &probe, &game, Some(&emu_meta(&[rom])), &settings(json!({})), &Default::default());
     assert_eq!(plan, LaunchPlan::Unavailable("Flatpak emulators do not run on Windows".into()));
 }
+
+#[cfg(unix)]
+const MAKO_LAUNCH: &str = "/hr/tools/mako/current/bin/mako-launch";
+#[cfg(unix)]
+const MAKO_CONF: &str = "/hr/tools/mako/launcher.conf";
+
+/// `extra` laid over [`proton_settings`].
+#[cfg(unix)]
+fn proton_with(extra: Value) -> GameSettings {
+    let mut v = json!({
+        "wineVersion": {"bin": "/p/GE/proton", "name": "GE-Proton9", "type": "proton"},
+        "winePrefix": "/pfx", "launcherArgs": "-windowed"
+    });
+    v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+    settings(v)
+}
+
+/// A machine that can use MAKO, whatever runs the tests.
+#[cfg(unix)]
+fn mako_ctx() -> PlanContext {
+    let mut c = ctx(json!({}));
+    c.mako_support = Ok(());
+    c
+}
+
+// Wine and Proton: Linux only (Windows runs a Windows game as it is).
+#[cfg(unix)]
+#[test]
+fn mako_launch_starts_umu_with_the_frame_generation_variables() {
+    let game = sideload("g", "/games/win/game.exe", "Windows");
+    let probe = proton_probe().with_path(MAKO_LAUNCH).with_path(MAKO_CONF);
+    let s = proton_with(json!({"heroniteMako": true, "heroniteMakoMultiplier": 3}));
+    let plan = build_plan_with_settings(&mako_ctx(), &probe, &game, Some(&meta("executable")), &s, &Default::default());
+    let LaunchPlan::Wine { process, runtime: WineRuntime::Umu, .. } = plan else { panic!("{plan:?}") };
+    let c = &process.command;
+    assert_eq!(c.program, MAKO_LAUNCH);
+    assert_eq!(c.args, [UMU, "/games/win/game.exe", "-windowed"]);
+    assert_eq!((c.env["MAKO_ENV"].as_str(), c.env["MAKO_MULTIPLIER"].as_str()), ("1", "3"));
+    assert_eq!(c.env["MAKO_LAUNCH_CONFIG"], MAKO_CONF);
+    assert!(!process.prep.mako && !process.notes.iter().any(|n| n.contains("MAKO")), "{:?}", process.notes);
+    // The data folder is outside the home: umu's container is told about MAKO's.
+    assert_eq!(c.env["PRESSURE_VESSEL_FILESYSTEMS_RW"], "/hr/tools/mako");
+}
+
+// Linux games run only on Linux.
+#[cfg(unix)]
+#[test]
+fn a_missing_mako_is_downloaded_before_a_native_game() {
+    let probe = FakeProbe::new("/home/u").with_file("/g/run.sh", b"#!/bin/sh\n").with_bin("gamemoderun", "/usr/bin/gamemoderun");
+    let s = settings(json!({"heroniteMako": true, "heroniteMakoAdaptive": true, "useGameMode": true}));
+    let game = sideload("g", "/g/run.sh", "linux");
+    let plan = build_plan_with_settings(&mako_ctx(), &probe, &game, Some(&meta("executable")), &s, &Default::default());
+    let LaunchPlan::Native(p) = plan else { panic!("{plan:?}") };
+    assert_eq!(p.command.program, "/usr/bin/gamemoderun");
+    assert_eq!(p.command.args, [MAKO_LAUNCH, "/g/run.sh"]);
+    assert_eq!((p.command.env["MAKO_ADAPTIVE"].as_str(), p.command.env["MAKO_TARGET_FPS"].as_str()), ("1", "90"));
+    assert!(p.prep.mako);
+    assert!(p.notes.iter().any(|n| n.contains("will be downloaded")), "{:?}", p.notes);
+    // Installed, but its launcher settings file is gone: put back first.
+    let installed = probe.with_path(MAKO_LAUNCH);
+    let plan = build_plan_with_settings(&mako_ctx(), &installed, &game, Some(&meta("executable")), &s, &Default::default());
+    let LaunchPlan::Native(p) = plan else { panic!("{plan:?}") };
+    assert!(p.prep.mako && !p.notes.iter().any(|n| n.contains("MAKO")), "{:?}", p.notes);
+}
+
+// Wine and Proton: Linux only (Windows runs a Windows game as it is).
+#[cfg(unix)]
+#[test]
+fn with_both_switches_on_only_mako_is_applied() {
+    let game = sideload("g", "/games/win/game.exe", "Windows");
+    let probe = proton_probe().with_path(MAKO_LAUNCH).with_path(MAKO_CONF);
+    // lsfg-vk is not installed: applied, it would stop the launch.
+    let s = proton_with(json!({"heroniteMako": true, "heroniteLsfg": true}));
+    let plan = build_plan_with_settings(&mako_ctx(), &probe, &game, Some(&meta("executable")), &s, &Default::default());
+    let LaunchPlan::Wine { process, .. } = plan else { panic!("{plan:?}") };
+    assert_eq!(process.command.program, MAKO_LAUNCH);
+    assert!(!process.command.env.keys().any(|k| k.starts_with("LSFG")));
+    let lsfg = proton_with(json!({"heroniteLsfg": true}));
+    let plan = build_plan_with_settings(&mako_ctx(), &probe, &game, Some(&meta("executable")), &lsfg, &Default::default());
+    assert!(plan.unavailable_reason().unwrap().contains("lsfg-vk"), "{plan:?}");
+}
+
+// Wine and Proton: Linux only (Windows runs a Windows game as it is).
+#[cfg(unix)]
+#[test]
+fn a_machine_without_mako_starts_the_game_without_it() {
+    let game = sideload("g", "/games/win/game.exe", "Windows");
+    let mut c = ctx(json!({}));
+    c.mako_support = Err(crate::mako::Unsupported::Flatpak);
+    let s = proton_with(json!({"heroniteMako": true}));
+    let plan = build_plan_with_settings(&c, &proton_probe(), &game, Some(&meta("executable")), &s, &Default::default());
+    let LaunchPlan::Wine { process, .. } = plan else { panic!("{plan:?}") };
+    assert_eq!(process.command.program, UMU);
+    assert!(!process.command.env.keys().any(|k| k.starts_with("MAKO")));
+    assert!(!process.prep.mako);
+    assert!(process.notes.iter().any(|n| n.contains("without MAKO") && n.contains("Flatpak")), "{:?}", process.notes);
+}
+
+// legendary runs Epic games through Wine on Linux only.
+#[cfg(unix)]
+#[test]
+fn legendary_gets_mako_launch_before_umu_in_its_wrapper() {
+    let g = GameInfo {
+        runner: "legendary".into(),
+        app_name: "Calluna".into(),
+        title: "Control".into(),
+        is_installed: true,
+        install: InstallInfo { install_path: Some("/games/Control".into()), platform: Some("Windows".into()), ..Default::default() },
+        ..Default::default()
+    };
+    let probe = proton_probe()
+        .with_path(MAKO_LAUNCH)
+        .with_path(MAKO_CONF)
+        .with_path("/games/Control")
+        .with_env("HERONITE_LEGENDARY_BIN", "/lg/legendary")
+        .with_path("/lg/legendary")
+        .with_bin("mangohud", "/usr/bin/mangohud");
+    let s = proton_with(json!({"heroniteMako": true, "showMangohud": true}));
+    let plan = build_plan_with_settings(&mako_ctx(), &probe, &g, None, &s, &Default::default());
+    let LaunchPlan::Legendary { process, .. } = plan else { panic!("{plan:?}") };
+    let args = &process.command.args;
+    let wrapper = &args[args.iter().position(|a| a == "--wrapper").unwrap() + 1];
+    assert_eq!(shlex::split(wrapper).unwrap(), ["/usr/bin/mangohud", "--dlsym", MAKO_LAUNCH, UMU]);
+    assert_eq!(process.command.env["MAKO_ENV"], "1");
+    // MangoHud needs Python to join MAKO.
+    assert!(process.notes.iter().any(|n| n.contains("python3")), "{:?}", process.notes);
+}

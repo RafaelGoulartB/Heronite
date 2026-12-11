@@ -236,9 +236,10 @@ pub fn build(ctx: &PlanContext, probe: &dyn Probe, game: &GameInfo, settings: &G
             env.insert("GAMEID".into(), id);
         }
     }
-    if let Err(err) = crate::lsfg::apply(&mut env, &s.lsfg, &ctx.global, probe) {
-        return LaunchPlan::Unavailable(tr!("Launch aborted: {error}", error = err));
-    }
+    let fg = match crate::frame_gen::apply(&mut env, s, ctx, probe) {
+        Ok(fg) => fg,
+        Err(err) => return LaunchPlan::Unavailable(tr!("Launch aborted: {error}", error = err)),
+    };
     let reshade = crate::gfxmods::apply(&mut env, &ctx.paths, app, s, true);
     env.insert("LEGENDARY_CONFIG_PATH".into(), ctx.paths.legendary_config_dir().to_string_lossy().into_owned());
 
@@ -249,7 +250,7 @@ pub fn build(ctx: &PlanContext, probe: &dyn Probe, game: &GameInfo, settings: &G
         Ok(p) => p,
         Err(e) => return LaunchPlan::Unavailable(e),
     };
-    let wp = build_wrappers_in(s, probe, wine.umu.as_deref(), prelude.as_deref());
+    let wp = build_wrappers_in(s, probe, wine.umu.as_deref(), prelude.as_deref(), fg.wrapper.as_deref());
     if let Some(err) = wp.error {
         return LaunchPlan::Unavailable(tr!("Launch aborted: {error}", error = err));
     }
@@ -285,6 +286,7 @@ pub fn build(ctx: &PlanContext, probe: &dyn Probe, game: &GameInfo, settings: &G
     // Cloud saves are synced around the launch when `autoSyncSaves` is on
     // and there is a folder to sync.
     let mut prep = wine.prep_spec();
+    prep.mako = fg.prepare;
     if s.auto_sync_saves && !s.saves_path.trim().is_empty() {
         prep.cloud_saves = Some(CloudSaves::new("legendary", &s.saves_path));
     }
@@ -317,7 +319,7 @@ pub fn build(ctx: &PlanContext, probe: &dyn Probe, game: &GameInfo, settings: &G
             create_dirs,
             pre_commands,
             prep,
-            notes: wine.notes.into_iter().chain(reshade).collect(),
+            notes: wine.notes.into_iter().chain(reshade).chain(fg.notes).chain(wp.notes).collect(),
             through_umu,
             sandboxed: prelude.is_some(),
             game_program,

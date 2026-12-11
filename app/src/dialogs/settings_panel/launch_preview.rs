@@ -279,7 +279,13 @@ fn describe(plan: &LaunchPlan, s: &GameSettings) -> Preview {
         notes.push(tr!("Alongside: {command}", command = c.command.display()).to_string());
     }
     notes.extend(process.notes.iter().cloned());
-    Preview { command: process.command.display(), vars, notes, error: None }
+    let command = process.command.display();
+    // MAKO's launcher is a wrapper of its own, before the game's command.
+    if command.contains("/mako-launch") {
+        let source = source_label(&Source::Setting(Section::Performance, tr!("Frame generation")));
+        notes.push(tr!("The game starts through mako-launch ({source}).", source));
+    }
+    Preview { command, vars, notes, error: None }
 }
 
 /// The setting a variable comes from (`Always` when none does).
@@ -296,8 +302,8 @@ fn source_of(name: &str, value: &str, s: &GameSettings) -> Source {
     if let Some(key) = gpu::var_setting(name) {
         return Source::Setting(G, gpu_label(key));
     }
-    if name.starts_with("LSFG") {
-        return Source::Setting(P, tr!("Lossless Scaling frame generation"));
+    if name.starts_with("LSFG") || name.starts_with("MAKO_") {
+        return Source::Setting(P, tr!("Frame generation"));
     }
     let found = match name {
         "WINEPREFIX" | "STEAM_COMPAT_DATA_PATH" => (C, tr!("Prefix")),
@@ -383,5 +389,22 @@ impl SettingsPanel {
             cx.notify();
         }));
         v
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // Not `super::*`: GPUI's prelude has its own `test` attribute.
+    use super::{source_of, Section, Source};
+    use heronite_launch::settings::GameSettings;
+
+    #[test]
+    fn frame_generation_variables_name_their_setting() {
+        let s = GameSettings::from_map(&Default::default(), "/home/u");
+        let fg = Source::Setting(Section::Performance, "Frame generation");
+        for name in ["MAKO_MULTIPLIER", "MAKO_LAUNCH_CONFIG", "LSFG_MULTIPLIER"] {
+            assert!(source_of(name, "1", &s) == fg, "{name}");
+        }
+        assert!(source_of("MAKOTO", "1", &s) == Source::Always);
     }
 }

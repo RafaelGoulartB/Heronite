@@ -16,7 +16,9 @@ impl SettingsPanel {
             .into_iter()
             .map(|r| match r {
                 GpuRow::Header(text) => Self::c_header(text),
-                GpuRow::Toggle { key, label, desc, enabled } => self.c_toggle(key, false, label, Some(&desc), !enabled),
+                GpuRow::Toggle { key, label, desc, enabled, tip } => {
+                    self.c_toggle(key, false, label, Some(tip.as_deref().unwrap_or(&desc)), !enabled)
+                }
                 GpuRow::Info { id, label, value } => Self::c_info(id, &label, value),
                 GpuRow::Choice { id, label, desc, options, selected, enabled, pick } => {
                     let names = options

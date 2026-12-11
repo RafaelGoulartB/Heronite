@@ -143,6 +143,7 @@ impl SettingsPanel {
                 if read && !line_only {
                     this.apply_debug_settings(cx);
                     this.sync_steam_reshade(cx);
+                    this.mako_follow_up(cx);
                 }
                 cx.notify();
             })
@@ -181,6 +182,7 @@ impl SettingsPanel {
         }
         self.settings.insert(key.to_string(), value);
         self.steam_lsfg_dll();
+        self.steam_mako_dir();
         let line = options::build(&self.settings, &wrap::path(&self.paths).to_string_lossy());
         self.steam_send_line(line, cx);
     }
@@ -681,7 +683,7 @@ impl SettingsPanel {
         let off = !self.steam_fields_editable();
         col = col.child(heading(tr!("On screen"))).child(self.overlay_rows(off, cx).card());
         col = self.replay_section(col, cx);
-        col = col.child(self.fps_section(off, cx)).child(self.lsfg_section(off, cx));
+        col = col.child(self.fps_section(off, cx)).child(self.frame_gen_section(off, cx));
         if self.reshade_applies() {
             col = col.child(self.reshade_section(cx));
         }

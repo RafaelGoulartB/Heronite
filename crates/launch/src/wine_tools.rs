@@ -392,6 +392,7 @@ mod tests {
             known_fixes: None,
             umu_ids: None,
             umu_database: Vec::new(),
+            mako_support: Ok(()),
         }
     }
 

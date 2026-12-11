@@ -18,6 +18,7 @@ use std::sync::{Arc, OnceLock};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
+use heronite_launch::frame_gen::Method;
 use heronite_launch::gpu::detect::{Card, Machine, ProtonFeatures};
 use heronite_launch::gpu::{self, DlssPreset, Gpu, Preference, Vendor, Vsync};
 use serde_json::{json, Value};
@@ -39,6 +40,9 @@ pub(super) enum GpuRow {
         label: &'static str,
         desc: String,
         enabled: bool,
+        /// Why it is locked: a tooltip on the desktop, the description in
+        /// console mode (no pointer to hover with).
+        tip: Option<String>,
     },
     /// `options`: `(label, note)`.
     Choice {
@@ -113,6 +117,14 @@ impl SettingsPanel {
         Gpu::from_map(&self.settings)
     }
 
+    /// Whether Smooth Motion is on where it applies: the GPU tab shows it
+    /// (Linux, a card that may be NVIDIA's) and a launch passes it on.
+    pub(super) fn smooth_motion_on(&self) -> bool {
+        let g = self.gpu_settings();
+        let Some(m) = self.machine.as_deref().filter(|_| g.smooth_motion && !super::logic::windows_gpu()) else { return false };
+        gpu_target(m, &g).is_none_or(|c| c.vendor_id == gpu::NVIDIA)
+    }
+
     /// Whether the game runs through Wine / Proton (Steam games too), where
     /// the Proton and DXVK rows apply.
     fn gpu_windows(&self) -> bool {
@@ -162,12 +174,14 @@ impl SettingsPanel {
                     tr!("Needs a Mesa with its Anti-Lag layer").into()
                 },
                 enabled: !disabled && (m.anti_lag || g.anti_lag),
+                tip: None,
             });
             v.push(GpuRow::Toggle {
                 key: gpu::KEY_GLTHREAD,
                 label: tr!("Threaded OpenGL"),
                 desc: tr!("Faster OpenGL games, like Minecraft and older Source games").into(),
                 enabled: !disabled,
+                tip: None,
             });
         }
         v.extend(self.gpu_display_rows(&g, disabled));
@@ -230,12 +244,13 @@ impl SettingsPanel {
 
     fn gpu_nvidia_rows(&self, card: Option<&Card>, m: &Machine, g: &Gpu, disabled: bool) -> Vec<GpuRow> {
         let mut v = vec![GpuRow::Header("NVIDIA")];
+        let blocked = self.smooth_motion_blocked();
         let smooth_desc = if !m.smooth_motion {
             tr!("Needs NVIDIA driver 575 or newer").to_string()
         } else if card.and_then(|c| c.smooth_motion_capable()) == Some(false) {
             tr!("Needs a GeForce RTX 40 series card or newer").to_string()
-        } else if g.smooth_motion && self.lsfg_settings().enabled {
-            tr!("Lossless Scaling frame generation is on too: use one of them").to_string()
+        } else if g.smooth_motion && self.fg_method() != Method::Off {
+            tr!("Frame generation is on too ({tab} tab): use one of them", tab = super::logic::Section::Performance.label())
         } else {
             tr!("The driver generates frames between the game's: about twice the FPS. Vulkan and DirectX games").to_string()
         };
@@ -243,7 +258,8 @@ impl SettingsPanel {
             key: gpu::KEY_SMOOTH_MOTION,
             label: tr!("Smooth Motion"),
             desc: smooth_desc,
-            enabled: !disabled && (m.smooth_motion || g.smooth_motion),
+            enabled: !disabled && blocked.is_none() && (m.smooth_motion || g.smooth_motion),
+            tip: blocked,
         });
         if self.gpu_windows() {
             let has = self.gpu_proton().is_none_or(|f| f.reflex);
@@ -256,6 +272,7 @@ impl SettingsPanel {
                     tr!("Needs GE-Proton or Proton-CachyOS").into()
                 },
                 enabled: !disabled && (has || g.reflex),
+                tip: None,
             });
         }
         v.push(GpuRow::Toggle {
@@ -263,6 +280,7 @@ impl SettingsPanel {
             label: tr!("Bigger shader cache"),
             desc: tr!("10 GB that is never trimmed: big games stop compiling shaders again").into(),
             enabled: !disabled,
+            tip: None,
         });
         v
     }
@@ -281,6 +299,7 @@ impl SettingsPanel {
                 label: tr!("Newest DLSS"),
                 desc: desc(tr!("Games with DLSS get its newest version, downloaded into the prefix")),
                 enabled: enabled(g.dlss_upgrade),
+                tip: None,
             });
             if g.dlss_upgrade {
                 let names = [
@@ -303,6 +322,7 @@ impl SettingsPanel {
                     label: tr!("Show the DLSS indicator"),
                     desc: tr!("The DLSS version and model in a corner of the game").into(),
                     enabled: !disabled,
+                    tip: None,
                 });
             }
         }
@@ -312,6 +332,7 @@ impl SettingsPanel {
                 label: tr!("FSR 4"),
                 desc: desc(tr!("Games with FSR 3.1 use FSR 4 (Radeon RX 9000)")),
                 enabled: enabled(g.fsr4_upgrade),
+                tip: None,
             });
             if g.fsr4_upgrade {
                 v.push(GpuRow::Toggle {
@@ -319,6 +340,7 @@ impl SettingsPanel {
                     label: tr!("Show the FSR indicator"),
                     desc: tr!("A mark in the game while FSR 4 runs").into(),
                     enabled: !disabled,
+                    tip: None,
                 });
             }
         }
@@ -327,6 +349,7 @@ impl SettingsPanel {
             label: tr!("Newest XeSS"),
             desc: desc(tr!("Games with XeSS get its newest version (any card)")),
             enabled: enabled(g.xess_upgrade),
+            tip: None,
         });
         v
     }
@@ -412,7 +435,13 @@ impl SettingsPanel {
     fn gpu_desktop_row(&self, c: Rows, row: GpuRow, cx: &mut Context<Self>) -> Rows {
         match row {
             GpuRow::Header(_) => c,
-            GpuRow::Toggle { key, label, desc, enabled } => c.child(self.toggle_row(key, key, false, label, Some(&desc), !enabled, cx)),
+            GpuRow::Toggle { key, label, desc, enabled, tip } => {
+                let row = self.toggle_row(key, key, false, label, Some(&desc), !enabled, cx);
+                match tip {
+                    Some(why) => c.child(div().id(SharedString::from(format!("{key}-tip"))).child(row).tooltip(crate::ui::tooltip(why))),
+                    None => c.child(row),
+                }
+            }
             GpuRow::Info { label, value, .. } => c.child(crate::ui::controls::row(label, None, help(&value))),
             GpuRow::Choice { id, label, desc, options, selected, enabled, pick } => {
                 let shown = options.get(selected).map(|(n, _)| n.clone()).unwrap_or_default();
@@ -447,7 +476,9 @@ fn gpu_preference_row(m: &Machine, g: &Gpu, disabled: bool) -> GpuRow {
     let desc = if cards.same() {
         tr!("Windows sees one graphics card here: every choice draws on it.")
     } else {
-        tr!("Set for the game's program in Windows while it runs, then put back. Games Steam or another launcher starts keep Windows' choice.")
+        tr!(
+            "Set for the game's program in Windows while it runs, then put back. Games Steam or another launcher starts keep Windows' choice."
+        )
     };
     GpuRow::Choice {
         id: "gpu-preference",

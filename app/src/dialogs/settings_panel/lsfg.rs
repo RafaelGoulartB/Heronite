@@ -1,6 +1,7 @@
-//! "Frame generation" in the Other tab: Lossless Scaling frame generation
-//! through lsfg-vk (`heronite_launch::lsfg`). The switch is always there;
-//! what is missing to run it is only explained once it is on.
+//! Lossless Scaling frame generation through lsfg-vk
+//! (`heronite_launch::lsfg`), one of the methods of "Frame generation"
+//! (`frame_gen.rs`). What is missing to run it is only explained once it is
+//! the method.
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -8,13 +9,9 @@ use heronite_i18n::tr;
 use heronite_launch::lsfg::{self, Install, Layer, Lsfg};
 use serde_json::{json, Value};
 
-use super::parts::{heading, help, rows, Rows};
+use super::parts::{help, Rows};
 use super::SettingsPanel;
-use crate::icons::Icon;
-use crate::theme;
-use crate::ui::controls::toggle_inactive;
-use crate::ui::icon;
-use crate::ui::lsfg::{missing_card, open_ui, Missing};
+use crate::ui::lsfg::{open_ui, Missing};
 
 impl SettingsPanel {
     /// Looks for lsfg-vk, Lossless Scaling and lsfg-vk's profiles off the UI thread.
@@ -23,6 +20,10 @@ impl SettingsPanel {
         cx.spawn(async move |this, cx| {
             let found = cx
                 .background_spawn(async move {
+                    // `HERONITE_DEBUG_LSFG=missing`: as if lsfg-vk were not installed.
+                    if crate::env::value("HERONITE_DEBUG_LSFG").as_deref() == Some("missing") {
+                        return (Install::default(), None);
+                    }
                     let global = heronite_launch::settings::GlobalSettings::load(&paths);
                     (Install::detect(&global, &heronite_launch::SystemProbe), crate::ui::lsfg::ui_program())
                 })
@@ -61,28 +62,8 @@ impl SettingsPanel {
         self.settings.insert(lsfg::KEY_DLL.into(), Value::String(dll));
     }
 
-    /// Caption, card and, when it cannot run, what to install. `disabled`:
-    /// a Steam game whose launch options cannot change now.
-    pub(super) fn lsfg_section(&mut self, disabled: bool, cx: &mut Context<Self>) -> Div {
-        let s = self.lsfg_settings();
-        let label = tr!("Lossless Scaling frame generation");
-        let about = tr!("Generated frames between the game's own: smoother, a bit more latency. Vulkan and DirectX games (not OpenGL); needs lsfg-vk and Lossless Scaling.");
-        let missing = s.enabled.then(|| self.lsfg_missing()).flatten();
-        let mut card = rows().child(match missing {
-            Some(m) => inactive_row(label, about, m, disabled, cx),
-            None => self.toggle_row_icon("lsfg", lsfg::KEY_ENABLED, Icon::Animation, label, Some(about), disabled, cx),
-        });
-        if s.enabled && missing.is_none() && self.lsfg.is_some() {
-            card = self.lsfg_rows(card, &s, disabled, cx);
-        }
-        let mut col = div().flex().flex_col().gap(px(6.)).child(heading(tr!("Frame generation"))).child(card.card());
-        if let Some(m) = missing {
-            col = col.child(missing_card("lsfg", m, cx.listener(|this, _, _, cx| this.load_lsfg(cx))));
-        }
-        col
-    }
-
-    fn lsfg_rows(&self, mut card: Rows, s: &Lsfg, disabled: bool, cx: &mut Context<Self>) -> Rows {
+    /// The settings of Lossless Scaling once it can run.
+    pub(super) fn lsfg_rows(&self, mut card: Rows, s: &Lsfg, disabled: bool, cx: &mut Context<Self>) -> Rows {
         let Some(install) = &self.lsfg else { return card };
         let uses_profile = install.uses_profile(&s.profile);
         let profiles = match install.layer {
@@ -152,41 +133,5 @@ impl SettingsPanel {
             disabled,
             cx,
         ))
-    }
-}
-
-/// The switch while frame generation is on but cannot run: a warning icon
-/// before the label, what is missing under it (the card below says how to
-/// fix it) and a grey switch that still turns it off.
-fn inactive_row(label: &str, about: &str, missing: Missing, disabled: bool, cx: &mut Context<SettingsPanel>) -> AnyElement {
-    let title = div()
-        .flex()
-        .items_center()
-        .gap(px(6.))
-        .child(icon(Icon::Warning, px(15.), theme::accent()))
-        .child(div().text_size(px(14.)).text_color(theme::text_primary()).child(label.to_string()));
-    let status = div().text_size(px(12.)).line_height(px(16.)).text_color(theme::accent()).child(missing.status());
-    let text = div()
-        .flex()
-        .flex_col()
-        .flex_1()
-        .min_w_0()
-        .gap(px(1.))
-        .child(title)
-        .child(div().text_size(px(12.)).line_height(px(16.)).text_color(theme::text_dim()).child(about.to_string()))
-        .child(status);
-    let row = div()
-        .id("lsfg")
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap(px(16.))
-        .py(px(11.))
-        .child(crate::ui::controls::icon_badge(Icon::Animation))
-        .child(text)
-        .child(div().flex_none().child(toggle_inactive("lsfg-sw", true)));
-    match disabled {
-        true => row.opacity(0.4).cursor_not_allowed().into_any_element(),
-        false => row.cursor_pointer().on_click(cx.listener(|this, _, _, cx| this.toggle(lsfg::KEY_ENABLED, false, cx))).into_any_element(),
     }
 }

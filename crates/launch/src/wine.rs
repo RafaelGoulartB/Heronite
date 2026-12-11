@@ -235,9 +235,10 @@ pub fn build_wine_plan(
     env.extend(setup_env_vars(s, None, probe));
     env.extend(setup_wine_env_vars(s, "0", &ctx.runtime_dir(), probe));
     env.insert("PROTON_VERB".into(), "waitforexitandrun".into());
-    if let Err(err) = crate::lsfg::apply(&mut env, &s.lsfg, &ctx.global, probe) {
-        return LaunchPlan::Unavailable(tr!("Launch aborted: {error}", error = err));
-    }
+    let fg = match crate::frame_gen::apply(&mut env, s, ctx, probe) {
+        Ok(fg) => fg,
+        Err(err) => return LaunchPlan::Unavailable(tr!("Launch aborted: {error}", error = err)),
+    };
     let reshade = crate::gfxmods::apply(&mut env, &ctx.paths, &game.app_name, s, true);
     let folder = game_folder(game, executable);
     let req = sandbox::Request { folder: Some(&folder), read: Vec::new(), env: Some(&env) };
@@ -245,7 +246,7 @@ pub fn build_wine_plan(
         Ok(p) => p,
         Err(e) => return LaunchPlan::Unavailable(e),
     };
-    let wp = build_wrappers_in(s, probe, None, prelude.as_deref());
+    let wp = build_wrappers_in(s, probe, None, prelude.as_deref(), fg.wrapper.as_deref());
     if let Some(err) = wp.error {
         return LaunchPlan::Unavailable(tr!("Launch aborted: {error}", error = err));
     }
@@ -284,8 +285,8 @@ pub fn build_wine_plan(
             pre_commands,
             wait_after_exit,
             make_executable: None,
-            prep: wine.prep_spec(),
-            notes: wine.notes.into_iter().chain(reshade).collect(),
+            prep: PrepSpec { mako: fg.prepare, ..wine.prep_spec() },
+            notes: wine.notes.into_iter().chain(reshade).chain(fg.notes).chain(wp.notes).collect(),
             sandboxed: prelude.is_some(),
             game_program: Some(executable.to_string()),
             ..Default::default()

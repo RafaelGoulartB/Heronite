@@ -50,6 +50,24 @@ pub fn container_env(folders: &[String], existing: &[Option<String>]) -> Option<
     Some(parts.join(":"))
 }
 
+/// Folders the Steam Linux Runtime's container shares without being told.
+const CONTAINER_SHARED: [&str; 4] = ["/mnt/", "/media/", "/run/media/", "/tmp/"];
+
+/// Games run by umu or the Steam runtime see the home and a few folders
+/// ([`CONTAINER_SHARED`]); a folder a launch needs elsewhere (a Vulkan
+/// layer's files) is added to [`ENV_KEY`] in `env`, after what is already set.
+pub(crate) fn share_with_container(env: &mut crate::env::Env, dir: &str, probe: &dyn crate::probe::Probe) {
+    let home = format!("{}/", probe.home().trim_end_matches('/'));
+    let inside = format!("{}/", dir.trim_end_matches('/'));
+    if inside.starts_with(&home) || CONTAINER_SHARED.iter().any(|d| inside.starts_with(d)) {
+        return;
+    }
+    let existing = [env.get(ENV_KEY).cloned().or_else(|| probe.env_var(ENV_KEY))];
+    if let Some(v) = container_env(&[dir.to_string()], &existing) {
+        env.insert(ENV_KEY.into(), v);
+    }
+}
+
 /// Adds the folder chosen for `store` (`heronite_data::store_folders`: a
 /// store client's games folder), and the ones it had before, to the folders
 /// `settings` shows to Proton, so umu's container mounts them and the client
@@ -157,6 +175,22 @@ mod tests {
     use serde_json::json;
     #[cfg(unix)]
     use std::fs;
+
+    #[test]
+    fn a_folder_outside_the_home_is_shared_with_the_container() {
+        use crate::env::Env;
+        let probe = crate::probe::FakeProbe::new("/home/u").with_env(ENV_KEY, "/srv");
+        let mut env = Env::new();
+        share_with_container(&mut env, "/data/Steam/steamapps/common/Lossless Scaling", &probe);
+        assert_eq!(env[ENV_KEY], "/srv:/data/Steam/steamapps/common/Lossless Scaling");
+        share_with_container(&mut env, "/opt/heronite/tools/mako", &probe);
+        assert_eq!(env[ENV_KEY], "/srv:/data/Steam/steamapps/common/Lossless Scaling:/opt/heronite/tools/mako");
+        let mut home = Env::new();
+        share_with_container(&mut home, "/home/u/.local/share/Steam/steamapps/common/Lossless Scaling", &probe);
+        share_with_container(&mut home, "/home/u", &probe);
+        share_with_container(&mut home, "/mnt/games/steamapps/common/Lossless Scaling", &probe);
+        assert!(home.is_empty());
+    }
 
     #[test]
     fn parses_clean_absolute_folders() {

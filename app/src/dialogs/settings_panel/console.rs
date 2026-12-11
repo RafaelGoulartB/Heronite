@@ -32,6 +32,7 @@ use heronite_launch::KEY_FOCUS_ONLY;
 
 mod antimicrox;
 mod fps;
+mod frame_gen;
 mod gpu;
 mod lsfg;
 mod sandbox;
@@ -439,7 +440,7 @@ impl SettingsPanel {
         v.push(self.c_mangohud(false));
         v.extend(self.c_replay(cx));
         v.extend(self.c_fps(false));
-        v.extend(self.c_lsfg(false));
+        v.extend(self.c_frame_gen(false, cx));
         v.push(Self::c_header(tr!("Image")));
         if !native {
             v.extend(self.c_fsr());
@@ -1134,6 +1135,8 @@ impl PadTarget for SettingsPanel {
                     self.set_gamescope(field, Value::Bool(!now), cx);
                 }
                 (Act::Choice(pick), RowValue::Choice { index, .. }) => pick(self, index, cx),
+                // A switch that is not one setting (frame generation's).
+                (Act::Do(run), RowValue::Toggle(_)) => run(self, window, cx),
                 _ => {}
             },
             Outcome::Activate(id) => match act(&id) {
