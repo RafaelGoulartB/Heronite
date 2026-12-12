@@ -64,6 +64,8 @@ const OUT_MS: u64 = 300;
 /// smaller).
 const LOGO_W: f32 = 900.;
 const LOGO_H: f32 = 340.;
+/// The launch logo leaves seven percent of the window clear on either side.
+const LOGO_WIDTH_FRACTION: f32 = 0.86;
 
 /// What the desktop says about the game's window.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -568,7 +570,12 @@ impl CollectionView {
         let failed = c.failed.as_ref().map(|(m, _)| m.clone());
         let step = self.preparing.get(&c.app_name).map(|s| s.label()).unwrap_or_else(|| tr!("Starting...").into());
         let art = (opts.screen == LaunchScreen::ArtLogo || playing).then(|| self.launch_art(&key, window)).flatten();
-        let logo = self.console_title_logo_within(&key, (LOGO_W, LOGO_H), 0.86 * kit::vw(), true, window);
+        // Now Playing has its own visible title. Do not compose the hidden launch logo too.
+        let logo = if playing {
+            self.console_logo(&key, LOGO_W, LOGO_H, true, window)
+        } else {
+            self.console_title_logo_within(&key, (LOGO_W, LOGO_H), LOGO_WIDTH_FRACTION * kit::vw(), true, window)
+        };
 
         let mut layer = div().absolute().inset_0().bg(black());
         if let Some(img_) = art {
@@ -594,7 +601,9 @@ impl CollectionView {
         // logo still loading does not flash the name first).
         let logo_ready = logo.is_some();
         let centre: Option<AnyElement> = match logo {
-            Some(src) => Some(img(src).w(u(LOGO_W)).max_w(relative(0.86)).h(u(LOGO_H)).object_fit(ObjectFit::Contain).into_any_element()),
+            Some(src) => Some(
+                img(src).w(u(LOGO_W)).max_w(relative(LOGO_WIDTH_FRACTION)).h(u(LOGO_H)).object_fit(ObjectFit::Contain).into_any_element(),
+            ),
             // A box of its own width, so it wraps between words only (in a
             // box of no width it broke "Contr / ol"), large, smaller when long.
             None if since.elapsed() >= NAME_AFTER || !motion::on() => {

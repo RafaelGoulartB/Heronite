@@ -49,7 +49,7 @@ use crate::http::Http;
 use crate::picture_size::fetch_size;
 use crate::platforms::{self, Database, LAUNCHBOX_PC};
 use crate::rom_names::{match_key, shorter_keys, strip_extension};
-use crate::sources::download::{is_cancelled, DownloadProgress, DownloadState};
+use crate::sources::download::{is_cancelled, Cancelled, DownloadProgress, DownloadState};
 use crate::sources::SourceGame;
 use crate::types::{Lookup, MatchedBy};
 use crate::util::score_title;
@@ -217,13 +217,25 @@ impl LaunchBox {
     /// failure is recorded, and the idle maintenance waits before it tries
     /// again ([`fetch::Stored::retry_at`]). Blocking.
     pub fn download(&self, paths: &DataPaths, http: &Http, progress: &DownloadProgress) -> Result<()> {
-        self.download_index(paths, http, progress, false)
+        self.download_index(paths, http, progress, None)
     }
 
-    pub(crate) fn download_index(&self, paths: &DataPaths, http: &Http, progress: &DownloadProgress, require_physical: bool) -> Result<()> {
+    /// Only a physical lookup requests a publication receipt. Set it at
+    /// the actual swap, even if writing the separate state file then fails.
+    pub(crate) fn download_index(
+        &self,
+        paths: &DataPaths,
+        http: &Http,
+        progress: &DownloadProgress,
+        upgrade: Option<&mut bool>,
+    ) -> Result<()> {
         let files = Self::files(paths);
-        let result = self.refresh(&files, http, progress, require_physical);
+        let physical = upgrade.is_some();
+        let result = self.refresh(&files, http, progress, upgrade);
         if let Err(e) = &result {
+            if physical && progress.cancelled() {
+                return Err(Cancelled.into());
+            }
             if !is_cancelled(e) {
                 files.note_failure();
             }
@@ -231,19 +243,28 @@ impl LaunchBox {
         result
     }
 
-    fn refresh(&self, files: &Files, http: &Http, progress: &DownloadProgress, require_physical: bool) -> Result<()> {
+    fn refresh(&self, files: &Files, http: &Http, progress: &DownloadProgress, upgrade: Option<&mut bool>) -> Result<()> {
+        let require_physical = upgrade.is_some();
         // Ordinary refreshes still honour a readable old index's ETag. Only
         // the opt-in lookup needs to rebuild from an unchanged archive.
         let current = files.stored().filter(|_| Index::open(&files.index()).is_ok_and(|i| !require_physical || i.physical_media));
         let url = format!("{}/{ARCHIVE}", http.endpoints.launchbox.trim_end_matches('/'));
+        if require_physical && progress.cancelled() {
+            return Err(Cancelled.into());
+        }
         let (etag, last_modified) = match fetch_archive(files, http, &url, current.as_ref().and_then(|s| s.etag.as_deref()), progress)? {
             Archive::Unchanged => {
-                let previous = current.ok_or_else(|| anyhow::anyhow!("LaunchBox returned an unchanged archive without a current index"))?;
-                let stored = Stored { refreshed_at: now_secs(), failures: 0, failed_at: None, ..previous };
+                if require_physical && current.is_none() {
+                    anyhow::bail!("LaunchBox returned an unchanged archive during a physical artwork upgrade");
+                }
+                let stored = Stored { refreshed_at: now_secs(), failures: 0, failed_at: None, ..current.unwrap_or_default() };
                 return files.store(&stored);
             }
             Archive::Whole { etag, last_modified } => (etag, last_modified),
         };
+        if require_physical && progress.cancelled() {
+            return Err(Cancelled.into());
+        }
         let part = files.index_part();
         let built = build(&files.archive_part(), &part, progress).and_then(|built| {
             // Only an index that opens and has games replaces the one in use.
@@ -264,13 +285,7 @@ impl LaunchBox {
                 return Err(e);
             }
         };
-        {
-            let mut open = self.open.lock();
-            *open = None;
-            // Windows refuses for a moment while an antivirus scans the
-            // new ~100 MB file: tried again there.
-            heronite_platform::fs::rename_replacing(&part, &files.index())?;
-        }
+        self.publish_index(files, progress, upgrade)?;
         files.store(&Stored { refreshed_at: now_secs(), etag, last_modified, games: built.games, ..Stored::default() })?;
         drop_archive(files);
         log::info!(
@@ -281,6 +296,22 @@ impl LaunchBox {
             built.images,
             built.skipped
         );
+        Ok(())
+    }
+
+    fn publish_index(&self, files: &Files, progress: &DownloadProgress, upgrade: Option<&mut bool>) -> Result<()> {
+        let mut open = self.open.lock();
+        // Last safe boundary. Once the atomic swap starts, finish publishing.
+        if upgrade.is_some() && progress.cancelled() {
+            let _ = std::fs::remove_file(files.index_part());
+            return Err(Cancelled.into());
+        }
+        *open = None;
+        // Windows can briefly refuse the rename during an antivirus scan.
+        heronite_platform::fs::rename_replacing(&files.index_part(), &files.index())?;
+        if let Some(installed) = upgrade {
+            *installed = true;
+        }
         Ok(())
     }
 

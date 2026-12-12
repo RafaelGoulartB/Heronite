@@ -57,6 +57,27 @@ fn found(lb: &LaunchBox, paths: &DataPaths, game: &SourceGame) -> Option<(i64, M
 }
 
 #[test]
+fn physical_upgrade_cancelled_at_publication_preserves_the_open_index() {
+    let (_dir, paths) = with_index();
+    let files = LaunchBox::files(&paths);
+    let db = LaunchBox::new();
+    let index = files.index();
+    std::fs::copy(&index, files.index_part()).unwrap();
+    rusqlite::Connection::open(&index).unwrap().execute("DELETE FROM meta WHERE key = 'physical_media'", []).unwrap();
+    let original = std::fs::read(&index).unwrap();
+    assert!(db.physical_media_upgrade_due(&paths, "299", "nintendo_super_nes"));
+    let progress = DownloadProgress::new();
+    progress.cancel();
+    let mut published = false;
+    let error = db.publish_index(&files, &progress, Some(&mut published)).unwrap_err();
+    assert!(is_cancelled(&error) && !published);
+    assert!(!files.index_part().exists());
+    assert_eq!(std::fs::read(&index).unwrap(), original);
+    assert!(db.by_id(&paths, "299").into_option().is_some());
+    assert!(db.physical_media_upgrade_due(&paths, "299", "nintendo_super_nes"));
+}
+
+#[test]
 fn the_index_keeps_what_the_source_uses() {
     let (_dir, paths) = with_index();
     let index = Index::open(&LaunchBox::index_path(&paths)).unwrap();

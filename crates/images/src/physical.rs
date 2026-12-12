@@ -9,10 +9,8 @@ use sha2::{Digest, Sha256};
 const LAYOUT_VERSION: u8 = 2;
 const MAX_CANDIDATES: usize = 4;
 
-/// Compose the exact displayed (possibly inked) foreground with the first
-/// usable transparent physical image. An error leaves the ordinary logo in
-/// place. Decoded uses straight-alpha BGRA throughout, including blending.
-pub fn compose_physical_logo(logo: &Decoded, media: &[ImageRef], width: u32, height: u32, opts: &Opts) -> Result<Decoded> {
+#[cfg(test)]
+pub(super) fn compose_physical_logo(logo: &Decoded, media: &[ImageRef], width: u32, height: u32, opts: &Opts) -> Result<Decoded> {
     compose_physical_logo_while(logo, media, width, height, opts, &|| true).map(|art| art.pixels)
 }
 
@@ -24,8 +22,10 @@ pub struct PhysicalLogo {
     pub identity: String,
 }
 
-/// As [`compose_physical_logo`], cancelling between candidates and after
-/// network I/O when the user leaves the console or switches this feature off.
+/// Compose the exact displayed (possibly inked) foreground with the first
+/// usable transparent physical image. An error leaves the ordinary logo in
+/// place. Decoded uses straight-alpha BGRA throughout, including blending.
+/// Stop between candidates and after I/O if the user disables the feature.
 pub fn compose_physical_logo_while(
     logo: &Decoded,
     media: &[ImageRef],

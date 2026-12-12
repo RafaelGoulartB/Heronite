@@ -3,6 +3,8 @@
 //! what SteamGridDB and the web found. The game's real boxes, which a fetch
 //! may not have picked for every shape.
 
+use std::sync::Arc;
+
 use anyhow::Result;
 use heronite_data::models::MetadataSettings;
 use heronite_data::source_prefs::{is_on, option};
@@ -13,7 +15,7 @@ use super::MetadataService;
 use crate::launchbox::{self, index::LbGame, map as lb_map};
 use crate::record;
 use crate::rom_names::match_key;
-use crate::sources::{box_regions, physical_regions, SourceContext, BOX_REGION};
+use crate::sources::{box_regions, physical_regions, DownloadProgress, SourceContext, BOX_REGION};
 use crate::store::get_game_metadata;
 use crate::types::{ArtImages, ArtKind, MetadataApplyArgs, RegionImage};
 
@@ -57,36 +59,42 @@ impl PhysicalMediaLookup {
 }
 
 impl MetadataService {
-    /// Typed physical artwork for a previously matched ROM. `system_id` is
-    /// the Collection's resolved local system (including profile overrides).
-    pub fn launchbox_physical_media(&self, game: &CollectionGame, system_id: &str, allow_network: bool) -> Vec<String> {
-        let settings = self.metadata_settings();
-        let Some(lookup) = PhysicalMediaLookup::new(game, system_id, &settings, heronite_i18n::current()) else {
-            return Vec::new();
-        };
-        self.launchbox_physical_media_for(&lookup, allow_network)
-    }
-
-    /// Online lookups can upgrade an existing index once it is due. The
-    /// image loader fetches a candidate only when its logo is visible.
-    pub fn launchbox_physical_media_for(&self, lookup: &PhysicalMediaLookup, allow_network: bool) -> Vec<String> {
-        // A queued request may have been created before the source was
-        // disabled. Do not initiate a download after that change.
-        if !is_on(&self.metadata_settings(), launchbox::SOURCE) {
+    /// The lookup owns its progress, even while queued. Report a new index
+    /// only after relinquishing the download slot, so observers can use it.
+    pub fn launchbox_physical_media_for(
+        &self,
+        lookup: &PhysicalMediaLookup,
+        allow_network: bool,
+        progress: Arc<DownloadProgress>,
+        installed: impl FnOnce(),
+    ) -> Vec<String> {
+        if progress.cancelled() || !self.source_on(launchbox::SOURCE) {
             return Vec::new();
         }
         let upgrade_due = || self.launchbox.physical_media_upgrade_due(&self.paths, &lookup.match_id, &lookup.system_id);
         if allow_network && upgrade_due() {
-            let result = self.with_source_download(launchbox::SOURCE, |progress| {
-                // A concurrent refresh, removal or disable can win the slot.
-                if !self.source_on(launchbox::SOURCE) || !upgrade_due() {
+            // Only serialize lookup-owned upgrades. Manual downloads retain
+            // their independent cancellation handles and never wait here.
+            let guard = self.physical_upgrade.lock();
+            let mut published = false;
+            let result = self.with_source_download(launchbox::SOURCE, progress.clone(), |progress| {
+                if progress.cancelled() || !self.source_on(launchbox::SOURCE) || !upgrade_due() {
                     return Ok(());
                 }
-                self.launchbox.download_index(&self.paths, &self.http, progress, true)
+                self.launchbox.download_index(&self.paths, &self.http, progress, Some(&mut published))
             });
-            if let Err(err) = result {
-                log::info!("LaunchBox physical artwork index refresh: {err:#}");
+            drop(guard);
+            if published {
+                installed();
             }
+            if let Err(err) = result {
+                if !crate::sources::download::is_cancelled(&err) {
+                    log::info!("LaunchBox physical artwork index refresh: {err:#}");
+                }
+            }
+        }
+        if progress.cancelled() {
+            return Vec::new();
         }
         self.launchbox
             .physical_media_files(&self.paths, &lookup.match_id, &lookup.system_id, &lookup.regions)

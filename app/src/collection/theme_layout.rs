@@ -1438,7 +1438,7 @@ fn tab_label(label: &TabLabel) -> SharedString {
 pub(super) struct LogoChain {
     key: SharedString,
     game: Arc<heronite_data::CollectionGame>,
-    sources: crate::images::LogoSources,
+    chain: Vec<heronite_images::ImageRef>,
 }
 
 /// Request priority of the theme's pictures: above the covers, below the stage.
@@ -1460,20 +1460,22 @@ impl CollectionView {
                 .map(std::path::PathBuf::from);
             let home = dirs::home_dir();
             let sources = heronite_data::console_art::logo_sources(&self.data_paths, shots.as_deref(), home.as_deref(), &game);
-            let sources = crate::images::LogoSources::new(&sources);
-            self.theme_logo = Some(LogoChain { key: key.clone(), game, sources });
+            let chain = crate::images::logo_chain(&sources);
+            self.theme_logo = Some(LogoChain { key: key.clone(), game, chain });
         }
-        let sources = &self.theme_logo.as_ref()?.sources;
-        if sources.chain.is_empty() {
+        let chain = self.theme_logo.as_ref().map(|l| l.chain.clone()).unwrap_or_default();
+        if chain.is_empty() {
             return None;
         }
         let (pw, ph) = ((w * scale).round().max(1.) as u32, (h * scale).round().max(1.) as u32);
         // On a light scheme the logo is inked in the theme's text colour, as
         // console mode does: most logos are white and would vanish on paper.
         let ink = (drawn.scheme == BaseScheme::Light).then_some([drawn.vars.text.r, drawn.vars.text.g, drawn.vars.text.b]);
-        let id = sources.texture_id(key, pw, ph, ink);
-        let img =
-            self.images.get_or_request(&id, || sources.chain.to_vec(), pw, ph, heronite_images::Variant::Fit { ink }, PICTURE_PRIORITY)?;
+        let id: SharedString = match ink {
+            Some([r, g, b]) => format!("l:{key}:{pw}x{ph}:ink{r:02x}{g:02x}{b:02x}").into(),
+            None => format!("l:{key}:{pw}x{ph}").into(),
+        };
+        let img = self.images.get_or_request(&id, || chain, pw, ph, heronite_images::Variant::Fit { ink }, PICTURE_PRIORITY)?;
         // The texture keeps the logo's shape inside the box.
         let size = img.size(0);
         let (iw, ih) = ((size.width.0 as f32 / scale).max(1.), (size.height.0 as f32 / scale).max(1.));

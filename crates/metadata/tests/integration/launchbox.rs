@@ -492,6 +492,13 @@ fn an_index_that_no_longer_opens_is_built_again() {
     assert!(matches!(state(&preview), SourceAnswer::Found { .. }));
 }
 
+fn physical_media(svc: &MetadataService, game: &heronite_data::CollectionGame, system_id: &str, online: bool) -> Vec<String> {
+    let Some(lookup) = PhysicalMediaLookup::new(game, system_id, &svc.metadata_settings(), heronite_i18n::current()) else {
+        return Vec::new();
+    };
+    svc.launchbox_physical_media_for(&lookup, online, Arc::default(), || {})
+}
+
 #[test]
 fn a_legacy_index_serves_lookups_until_an_atomic_capability_upgrade() {
     let s = setup();
@@ -518,7 +525,7 @@ fn a_legacy_index_serves_lookups_until_an_atomic_capability_upgrade() {
     assert_eq!(last.header("If-None-Match"), Some("\"v1\""), "ordinary refresh preserves the ETag");
     assert_eq!(fs::read(&index).unwrap(), original);
     let game = matched_snes(&s.paths);
-    let upgrade = || s.svc.launchbox_physical_media(&game, "nintendo_super_nes", true);
+    let upgrade = || physical_media(&s.svc, &game, "nintendo_super_nes", true);
     let archive = std::mem::take(&mut s.published.lock().body);
     assert!(upgrade().is_empty());
     assert_eq!(fs::read(&index).unwrap(), original);
@@ -587,11 +594,105 @@ fn with_launchbox_id(game: &heronite_data::CollectionGame, id: &str) -> heronite
     game
 }
 
+fn legacy_color() -> (Setup, PhysicalMediaLookup) {
+    let (s, game) = game_boy_color_setup();
+    let index = index_dir(&s.paths).join("index.sqlite");
+    rusqlite::Connection::open(index)
+        .unwrap()
+        .execute_batch("DELETE FROM images WHERE kind IN (7,8,9); DELETE FROM meta WHERE key = 'physical_media';")
+        .unwrap();
+    let lookup = PhysicalMediaLookup::new(&game, GBC_SYSTEM, &Default::default(), heronite_i18n::Lang::En).unwrap();
+    (s, lookup)
+}
+
+/// The server records the request before acquiring the publication lock.
+fn wait_for_archive(s: &Setup) {
+    let start = std::time::Instant::now();
+    while archive_requests(&s.server) < 2 {
+        assert!(start.elapsed() < Duration::from_secs(10), "no archive request");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+#[test]
+fn a_cancelled_physical_upgrade_can_be_reenabled_and_announces_only_the_new_index() {
+    let (s, lookup) = legacy_color();
+    let index = index_dir(&s.paths).join("index.sqlite");
+    let original = fs::read(&index).unwrap();
+    let state = stored_state(&s.paths);
+    let calls = AtomicUsize::new(0);
+    let run = |progress| {
+        s.svc.launchbox_physical_media_for(&lookup, true, progress, || {
+            assert!(s.svc.downloading_sources().is_empty(), "notify after releasing the source");
+            assert!(s.svc.source_download_state("launchbox").unwrap().ready);
+            calls.fetch_add(1, Ordering::SeqCst);
+        })
+    };
+    let queued = Arc::new(sources::DownloadProgress::new());
+    queued.cancel();
+    assert!(run(queued).is_empty());
+    assert_eq!(archive_requests(&s.server), 1);
+    std::thread::scope(|scope| {
+        let hold = s.published.lock();
+        let progress = Arc::new(sources::DownloadProgress::new());
+        let owner = progress.clone();
+        let transfer = scope.spawn(|| run(owner));
+        wait_for_archive(&s);
+        assert_eq!(progress.snapshot().phase, sources::Phase::Downloading);
+        progress.cancel();
+        drop(hold);
+        assert!(transfer.join().unwrap().is_empty());
+    });
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    assert_eq!(fs::read(index).unwrap(), original);
+    assert_eq!(stored_state(&s.paths), state, "no failure backoff");
+    assert!(s.svc.source_download_state("launchbox").unwrap().ready);
+    let files = run(Arc::default());
+    assert_eq!(files.len(), 3);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(run(Arc::default()), files);
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "reuse has no publication");
+    assert_eq!(archive_requests(&s.server), 3);
+}
+
+#[test]
+fn dropping_a_physical_lookup_cannot_cancel_a_manual_refresh() {
+    let (s, lookup) = legacy_color();
+    std::thread::scope(|scope| {
+        let hold = s.published.lock();
+        let manual = scope.spawn(|| s.svc.download_source("launchbox"));
+        wait_for_archive(&s);
+        let progress = Arc::new(sources::DownloadProgress::new());
+        let files = s.svc.launchbox_physical_media_for(&lookup, true, progress.clone(), || panic!("no index installed"));
+        assert!(files.is_empty());
+        progress.cancel();
+        drop(hold);
+        manual.join().unwrap().unwrap();
+    });
+    assert!(s.svc.downloading_sources().is_empty());
+    assert_eq!(archive_requests(&s.server), 2);
+}
+
+#[test]
+fn unexpected_unchanged_reply_is_rejected_only_for_a_physical_upgrade() {
+    let (s, lookup) = legacy_color();
+    let unchanged = Server::start(|_| Resp::status(304));
+    let svc = MetadataService::with_endpoints(s.paths.clone(), unchanged.endpoints());
+    let index = index_dir(&s.paths).join("index.sqlite");
+    let original = fs::read(&index).unwrap();
+    assert!(svc.launchbox_physical_media_for(&lookup, true, Arc::default(), || panic!("nothing published")).is_empty());
+    assert_eq!(fs::read(index).unwrap(), original);
+    assert!(svc.source_download_state("launchbox").unwrap().retry_at.is_some());
+    svc.remove_source_download("launchbox").unwrap();
+    svc.download_source("launchbox").unwrap();
+    assert!(!svc.source_download_state("launchbox").unwrap().ready);
+}
+
 #[test]
 fn saved_game_boy_color_match_gets_ranked_carts_only_on_compatible_systems() {
     let (s, color) = game_boy_color_setup();
     let saved = fs::read(s.paths.metadata()).unwrap();
-    let urls = |game: &heronite_data::CollectionGame, system: &str| s.svc.launchbox_physical_media(game, system, false);
+    let urls = |game: &heronite_data::CollectionGame, system: &str| physical_media(&s.svc, game, system, false);
     let expected = ["00000000-0000-4000-8000-000000000019.png", "00000000-0000-4000-8000-000000000001.png", "world-cart.png"]
         .map(|file| lb_url(&s, file));
     assert_eq!(urls(&color, GBC_SYSTEM), expected, "matching region first, front before 3D, then worldwide");
@@ -625,25 +726,25 @@ fn legacy_upgrade_uses_the_same_game_boy_color_platform_check_as_lookup() {
         .unwrap()
         .execute_batch("DELETE FROM images WHERE kind IN (7,8,9); DELETE FROM meta WHERE key = 'physical_media';")
         .unwrap();
-    assert!(s.svc.launchbox_physical_media(&color, GBC_SYSTEM, false).is_empty(), "offline keeps the old index");
+    assert!(physical_media(&s.svc, &color, GBC_SYSTEM, false).is_empty(), "offline keeps the old index");
     let mut unconfirmed = color.clone();
     let md = Arc::make_mut(unconfirmed.metadata.as_mut().unwrap());
     let guess = SourceMatch { id: "443952".into(), matched_by: Some(MatchedBy::FuzzyTitle), ..Default::default() };
     record::set_source_match(md, "launchbox", guess, None);
-    assert!(s.svc.launchbox_physical_media(&unconfirmed, GBC_SYSTEM, true).is_empty());
+    assert!(physical_media(&s.svc, &unconfirmed, GBC_SYSTEM, true).is_empty());
     for (id, system) in [("10616", GBC_SYSTEM), ("2638", GBC_SYSTEM), ("443952", GBA_SYSTEM), ("443952", "other"), ("443952", "custom-gbc")]
     {
-        assert!(s.svc.launchbox_physical_media(&with_launchbox_id(&color, id), system, true).is_empty());
+        assert!(physical_media(&s.svc, &with_launchbox_id(&color, id), system, true).is_empty());
     }
     assert_eq!(archive_requests(&s.server), 1, "mismatches never trigger a legacy upgrade");
     let queued = PhysicalMediaLookup::new(&color, GBC_SYSTEM, &Default::default(), heronite_i18n::Lang::En).unwrap();
     s.svc.set_source_enabled("launchbox", false).unwrap();
-    assert!(s.svc.launchbox_physical_media_for(&queued, true).is_empty());
+    assert!(s.svc.launchbox_physical_media_for(&queued, true, Arc::default(), || panic!("disabled")).is_empty());
     assert_eq!(archive_requests(&s.server), 1, "disabling the source also stops queued lookups");
     s.svc.set_source_enabled("launchbox", true).unwrap();
-    let upgraded = s.svc.launchbox_physical_media(&color, GBC_SYSTEM, true);
+    let upgraded = physical_media(&s.svc, &color, GBC_SYSTEM, true);
     assert_eq!(upgraded.len(), 3, "a confirmed GBC match upgrades the old index");
-    assert_eq!(s.svc.launchbox_physical_media(&color, GBC_SYSTEM, false), upgraded, "upgraded index works offline");
+    assert_eq!(physical_media(&s.svc, &color, GBC_SYSTEM, false), upgraded, "upgraded index works offline");
     assert_eq!(archive_requests(&s.server), 2, "one initial download and one capability upgrade");
     assert_eq!(fs::read(s.paths.metadata()).unwrap(), saved);
 }
@@ -667,7 +768,7 @@ fn physical_art_uses_only_a_saved_sure_match_on_its_emulated_system() {
     let mut game = matched_snes(&s.paths);
     let before = fs::read(s.paths.metadata()).unwrap();
     const SYSTEM: &str = "nintendo_super_nes";
-    let urls = |g: &heronite_data::CollectionGame, system: &str| s.svc.launchbox_physical_media(g, system, false);
+    let urls = |g: &heronite_data::CollectionGame, system: &str| physical_media(&s.svc, g, system, false);
     assert!(urls(&game, SYSTEM).is_empty(), "an absent index stays absent");
     assert_eq!(archive_requests(&s.server), 0);
     s.svc.download_source("launchbox").unwrap();
@@ -677,9 +778,9 @@ fn physical_art_uses_only_a_saved_sure_match_on_its_emulated_system() {
     conn.execute_batch("DELETE FROM images WHERE kind IN (7,8,9); DELETE FROM meta WHERE key = 'physical_media';").unwrap();
     drop(conn);
     assert!(urls(&game, SYSTEM).is_empty(), "old offline index");
-    assert!(s.svc.launchbox_physical_media(&game, "nintendo_64", true).is_empty());
+    assert!(physical_media(&s.svc, &game, "nintendo_64", true).is_empty());
     assert_eq!(archive_requests(&s.server), 1, "offline and mismatched system keep the old index");
-    assert!(!s.svc.launchbox_physical_media(&game, SYSTEM, true).is_empty(), "a visible saved match upgrades the index");
+    assert!(!physical_media(&s.svc, &game, SYSTEM, true).is_empty(), "a visible saved match upgrades the index");
     assert_eq!(archive_requests(&s.server), 2, "one upgrade");
     let urls_before = s.server.log.lock().len();
     assert_eq!(urls(&game, SYSTEM)[0], lb_url(&s, "00000000-0000-4000-8000-000000000007.png"));

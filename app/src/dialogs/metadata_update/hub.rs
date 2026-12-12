@@ -472,6 +472,27 @@ impl MetadataHub {
         .detach();
     }
 
+    /// Deliver committed index changes even if the originating console
+    /// worker goes away between publication and its next UI update.
+    pub(crate) fn watch_physical_upgrades(&mut self, cx: &mut Context<Self>) -> UnboundedSender<()> {
+        let (tx, mut rx) = unbounded();
+        cx.spawn(async move |this, cx| {
+            while let Some(()) = rx.next().await {
+                if this
+                    .update(cx, |_, cx| {
+                        cx.emit(HubEvent::SourceDownloaded);
+                        cx.notify();
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
+        tx
+    }
+
     /// The idle maintenance's refresh of the sources' databases.
     fn refresh_source_downloads(&mut self, cx: &mut Context<Self>) {
         if self.fake_download.is_some() {
@@ -483,13 +504,7 @@ impl MetadataHub {
             if refreshed > 0 {
                 log::info!("idle maintenance refreshed {refreshed} source database(s)");
             }
-            this.update(cx, |_, cx| {
-                if refreshed > 0 {
-                    cx.emit(HubEvent::SourceDownloaded);
-                }
-                cx.notify();
-            })
-            .ok();
+            this.update(cx, |_, cx| cx.notify()).ok();
         })
         .detach();
         // The refresh shows in Settings like a download by hand.

@@ -217,6 +217,16 @@ impl PhysicalLogos {
     }
 }
 
+fn composite_size((width, height): (u32, u32)) -> (u32, u32) {
+    let pixels = f64::from(width) * f64::from(height);
+    let limit = (MAX_BYTES / 2 / 4) as f64;
+    if pixels <= limit {
+        return (width, height);
+    }
+    let scale = (limit / pixels).sqrt();
+    ((f64::from(width) * scale) as u32, (f64::from(height) * scale) as u32)
+}
+
 impl ImageStore {
     /// The exact chosen logo (including manual overrides and light-theme
     /// treatment) is handed to the worker by Arc. No pixels are copied here.
@@ -268,6 +278,16 @@ impl ImageStore {
         if self.physical.entries.iter().filter(|entry| self.pending.contains_key(&entry.id)).count() >= MAX_PENDING {
             return ready;
         }
+        // Pick a non-pending victim before sending work. A full busy cache
+        // can keep showing the current logo until an existing job finishes.
+        let evict = if position.is_none() && self.physical.entries.len() >= MAX_ENTRIES {
+            let Some(index) = self.physical.entries.iter().position(|entry| !self.pending.contains_key(&entry.id)) else {
+                return ready;
+            };
+            Some(index)
+        } else {
+            None
+        };
         let generation = self.next_gen + 1;
         let active = Arc::new(AtomicBool::new(true));
         let job = Job {
@@ -279,7 +299,9 @@ impl ImageStore {
             variant,
             logo: logo.clone(),
             media: media.to_vec(),
-            size,
+            // A page and the launch overlay can both be visible. Reserve
+            // half the derived budget for each, scaling only oversized slots.
+            size: composite_size(size),
             allow_downloads,
         };
         let Some(worker) = self.physical.worker(self.loader.opts(), &self.tx) else { return ready };
@@ -289,9 +311,7 @@ impl ImageStore {
         if position.is_some() {
             self.physical.entries.pop_back();
         }
-        if self.physical.entries.len() >= MAX_ENTRIES {
-            let oldest = self.physical.entries.iter().position(|entry| !self.pending.contains_key(&entry.id)).unwrap();
-            let evicted = self.physical.entries.remove(oldest).unwrap();
+        if let Some(evicted) = evict.and_then(|i| self.physical.entries.remove(i)) {
             self.remove_physical(&evicted.id);
         }
         self.physical.entries.push_back(Entry {
@@ -572,7 +592,9 @@ mod tests {
         // Original replaced while the switch was off. Make its mtime older
         // than the existing URL thumb, as when restoring an imported file.
         save([240, 18, 4, 255]);
-        std::fs::File::open(&original).unwrap().set_modified(std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(10)).unwrap();
+        let backdated = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(10);
+        std::fs::OpenOptions::new().write(true).open(&original).unwrap().set_modified(backdated).unwrap();
+        assert_eq!(original.metadata().unwrap().modified().unwrap(), backdated);
         let media_path = dir.path().join("media.png");
         RgbaImage::from_fn(30, 30, |x, y| Rgba([1, 2, 3, if x > 0 && y > 0 { 255 } else { 0 }])).save(&media_path).unwrap();
         let media = [ImageRef::File(media_path)];
@@ -586,6 +608,51 @@ mod tests {
         store.get_or_request(&ordinary, || chain, 180, 64, variant, 1);
         store.on_loaded(event(&mut rx));
         assert_eq!(&store.ready_image(&ordinary).unwrap().as_bytes(0).unwrap()[..4], &[4, 18, 240, 255]);
+    }
+
+    #[test]
+    fn visible_high_dpi_titles_settle_under_the_physical_budget() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut store, mut rx) = ImageStore::new(dir.path().join("downloads"), &AppPaths::for_data(&DataPaths::at(dir.path())));
+        // Cinema behind the launch screen, both at four physical px per design px.
+        let file = dir.path().join("disc.png");
+        RgbaImage::from_fn(1280, 1280, |x, y| Rgba([0, 255, 0, if x > 0 && y > 0 { 255 } else { 0 }])).save(&file).unwrap();
+        let media = [ImageRef::File(file)];
+        let key: SharedString = "sideload_large".into();
+        let slots = [(2880, 840), (3600, 1360)].map(|size| {
+            let pixels = RgbaImage::from_pixel(size.0, size.1, Rgba([20, 40, 200, 255]));
+            (size, Arc::new(RenderImage::new(smallvec::smallvec![Frame::new(pixels)])))
+        });
+        let draw = |store: &mut ImageStore| {
+            slots.each_ref().map(|(size, logo)| {
+                store.physical_logo(&key, &(), Some(logo), &[], Some(&media), (*size, *size), Variant::Fit { ink: None }, false)
+            })
+        };
+        draw(&mut store);
+        assert_eq!(store.pending.len(), 2);
+        for _ in 0..6 {
+            if store.pending.is_empty() {
+                break;
+            }
+            let result = event(&mut rx);
+            draw(&mut store);
+            store.on_loaded(result);
+            store.evicted.clear();
+            draw(&mut store);
+            eprintln!("{} jobs, {} ready, {} bytes, {} pending", store.next_gen, store.ready.len(), store.bytes, store.pending.len());
+            assert!(store.bytes <= MAX_BYTES);
+        }
+        let stable = draw(&mut store);
+        assert!(stable.iter().all(Option::is_some), "both visible titles stay resident");
+        assert_eq!(store.next_gen, 2, "one composition per title");
+        assert!(store.pending.is_empty(), "active titles must not evict and requeue each other");
+        let jobs = store.next_gen;
+        for _ in 0..50 {
+            for (before, after) in stable.iter().zip(draw(&mut store)) {
+                assert_eq!(before.as_ref().map(|i| i.id), after.as_ref().map(|i| i.id));
+            }
+        }
+        assert_eq!(store.next_gen, jobs);
     }
 
     #[test]

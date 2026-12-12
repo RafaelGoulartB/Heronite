@@ -103,6 +103,8 @@ pub struct MetadataService {
     steam_tags: gather::SteamTagsCache,
     /// The sources' downloads running now, by source id.
     downloads: source_settings::Downloads,
+    /// A re-enabled lookup waits for its cancelled predecessor to release the source.
+    physical_upgrade: Mutex<()>,
     /// LaunchBox's index, shared with its source: the Covers dialog asks it too.
     launchbox: Arc<crate::launchbox::LaunchBox>,
     /// The picture sizes read for the dialogs.
@@ -147,6 +149,7 @@ impl MetadataService {
             review_revision: AtomicU64::new(0),
             steam_tags: Default::default(),
             downloads: Default::default(),
+            physical_upgrade: Mutex::new(()),
             launchbox,
             sizes: Default::default(),
         }

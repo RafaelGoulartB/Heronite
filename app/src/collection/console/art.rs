@@ -1,18 +1,18 @@
 //! Art console mode uses beyond covers and the wide art: game logos.
 //! Built only while console mode is on.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui_kit::*;
 use heronite_data::console_art::{logo_sources, LogoSource};
 use heronite_data::CollectionGame;
-use heronite_images::Variant;
+use heronite_images::{ImageRef, Variant};
 
 use super::super::CollectionView;
 use crate::console::{kit, look};
-use crate::images::LogoSources;
+use crate::images::logo_chain as to_chain;
 
 /// Small logos in tiles and lists keep their plain artwork.
 enum Slot {
@@ -22,54 +22,48 @@ enum Slot {
 
 /// Request priority of a logo: above the covers around it, below the hero art.
 const LOGO_PRIORITY: i32 = 150;
-/// Covers the visible titles and nearby tiles without retaining every game ever visited.
-const MAX_LOGO_CHAINS: usize = 256;
 
 /// A game's logo chain and the library entry (`G`) it was built from.
 struct Entry<G> {
     game: Arc<G>,
-    sources: LogoSources,
+    chain: Vec<ImageRef>,
 }
 
 /// Logo sources found per game (filled lazily, dropped with console mode).
 pub(crate) struct LogoCache<G = CollectionGame> {
     games: HashMap<SharedString, Entry<G>>,
-    inserted: VecDeque<SharedString>,
     /// The home folder (looked up once); `Some(None)` = there is none.
     home: Option<Option<PathBuf>>,
 }
 
 impl<G> Default for LogoCache<G> {
     fn default() -> Self {
-        Self { games: HashMap::new(), inserted: VecDeque::new(), home: None }
+        Self { games: HashMap::new(), home: None }
     }
 }
 
 impl<G> LogoCache<G> {
     /// The chain of `key`: built on the first request and again when the
     /// library replaced the game (its art may have changed). `sources` lists
-    /// the game's places given the home folder. Dropping a chain never evicts
-    /// a texture. A changed source list invalidates this game's live requests.
-    fn chain(&mut self, key: &SharedString, game: &Arc<G>, sources: impl FnOnce(Option<&Path>) -> Vec<LogoSource>) -> (LogoSources, bool) {
-        if let Some(entry) = self.games.get(key).filter(|entry| Arc::ptr_eq(&entry.game, game)) {
-            return (entry.sources.clone(), false);
+    /// the game's places given the home folder. The flag says that an older
+    /// chain was swapped for a different one, so the textures made from it
+    /// are stale.
+    fn chain(&mut self, key: &SharedString, game: &Arc<G>, sources: impl FnOnce(Option<&Path>) -> Vec<LogoSource>) -> (&Entry<G>, bool) {
+        if self.games.get(key).is_some_and(|e| Arc::ptr_eq(&e.game, game)) {
+            return (&self.games[key], false);
         }
         let home = self.home.get_or_insert_with(dirs::home_dir).as_deref();
-        let sources = LogoSources::new(&sources(home));
-        let previous = self.games.insert(key.clone(), Entry { game: game.clone(), sources: sources.clone() });
-        let changed = match previous {
-            Some(entry) => entry.sources.chain != sources.chain,
-            None => {
-                self.inserted.push_back(key.clone());
-                if self.inserted.len() > MAX_LOGO_CHAINS {
-                    let evicted = self.inserted.pop_front().expect("over capacity");
-                    self.games.remove(&evicted);
-                }
-                false
-            }
-        };
-        (sources, changed)
+        let chain = to_chain(&sources(home));
+        let old = self.games.insert(key.clone(), Entry { game: game.clone(), chain });
+        let entry = &self.games[key];
+        (entry, old.is_some_and(|o| o.chain != entry.chain))
     }
+}
+
+/// Texture id of a logo at a physical size (one texture per size; the inked
+/// one apart).
+fn logo_id(key: &SharedString, pw: u32, ph: u32, ink: bool) -> SharedString {
+    format!("l:{key}:{pw}x{ph}{}", if ink { ":ink" } else { "" }).into()
 }
 
 impl CollectionView {
@@ -107,32 +101,36 @@ impl CollectionView {
         let game = self.lib.as_ref()?.get(key)?.clone();
         let shots = self.lib.as_ref().and_then(|l| Some(&l.settings.screenshots.folder).filter(|f| !f.is_empty())).map(PathBuf::from);
         let paths = &self.data_paths;
-        let (sources, stale) = self.console.logos.chain(key, &game, |home| logo_sources(paths, shots.as_deref(), home, &game));
+        let (entry, stale) = self.console.logos.chain(key, &game, |home| logo_sources(paths, shots.as_deref(), home, &game));
         if stale {
             self.images.invalidate(&[format!("l:{key}:")]);
         }
-        let chain = &sources.chain;
+        let chain = &entry.chain;
         if chain.is_empty() {
             return None;
         }
         let px = kit::scale() * window.scale_factor();
         let (pw, ph) = ((w * px).round().max(1.) as u32, (h * px).round().max(1.) as u32);
-        let ink = (!on_art && kit::light()).then_some(look::INK_RGB);
-        let id = sources.texture_id(key, pw, ph, ink);
-        let variant = Variant::Fit { ink };
+        let ink = !on_art && kit::light();
+        let id = logo_id(key, pw, ph, ink);
+        let variant = Variant::Fit { ink: ink.then_some(look::INK_RGB) };
         let logo = self.images.get_or_request(&id, || chain.to_vec(), pw, ph, variant, LOGO_PRIORITY);
+        let Slot::Title { display_width } = slot else { return logo.map(ImageSource::Render) };
+        if !self.console.media.enabled() {
+            return logo.map(ImageSource::Render);
+        }
         if logo.is_none() && self.images.is_failed(&id) {
-            if matches!(slot, Slot::Title { .. }) {
-                self.images.clear_physical_game(key);
-            }
+            self.images.clear_physical_game(key);
             return None;
         }
         // The resolved texture includes the user's chosen logo and theme ink.
         // Prefer the last compatible composite during revalidation; otherwise
         // show the plain logo while the physical art is pending.
-        let composite = match slot {
-            Slot::Badge => None,
-            Slot::Title { display_width } => self.physical_media(&game).and_then(|(lookup, candidates)| {
+        let composite = self
+            .console
+            .media
+            .physical_media(&game, &self.game_extras, &self.lib.as_ref()?.settings.metadata, &mut self.images)
+            .and_then(|(lookup, candidates)| {
                 let display_width = (display_width * px).round().max(1.) as u32;
                 let (media, allow_downloads) = candidates.as_ref().map_or((None, false), |(media, online)| (Some(media.as_ref()), *online));
                 self.images.physical_logo(
@@ -145,20 +143,18 @@ impl CollectionView {
                     variant,
                     allow_downloads,
                 )
-            }),
-        };
+            });
         composite.or(logo).map(ImageSource::Render)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{LogoCache, LogoSources};
-    use crate::images::{logo_chain as to_chain, ImageStore};
-    use futures::StreamExt;
+    use super::{logo_id, to_chain, LogoCache};
     use gpui_kit::SharedString;
     use heronite_data::console_art::LogoSource;
     use heronite_images::ImageRef;
+    use std::collections::HashMap;
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
 
@@ -172,7 +168,7 @@ mod tests {
     }
 
     fn cache(home: Option<&str>) -> LogoCache<()> {
-        LogoCache { home: Some(home.map(PathBuf::from)), ..Default::default() }
+        LogoCache { games: HashMap::new(), home: Some(home.map(PathBuf::from)) }
     }
 
     #[test]
@@ -218,19 +214,6 @@ mod tests {
     }
 
     #[test]
-    fn browsing_a_large_library_bounds_cached_games_without_evicting_textures() {
-        let mut cache = cache(None);
-        let game = Arc::new(());
-        for n in 0..50_000 {
-            let key = SharedString::from(n.to_string());
-            let (_, stale) = cache.chain(&key, &game, sources("https://x/logo.png"));
-            assert!(!stale);
-        }
-        assert_eq!(cache.games.len(), super::MAX_LOGO_CHAINS);
-        assert_eq!(cache.inserted.len(), super::MAX_LOGO_CHAINS);
-    }
-
-    #[test]
     fn a_game_without_logo_sources_has_an_empty_chain() {
         let key: SharedString = "epic_Abc".into();
         let mut cache = cache(None);
@@ -240,56 +223,8 @@ mod tests {
     #[test]
     fn logo_ids_follow_the_size() {
         let key: SharedString = "epic_Abc".into();
-        let sources = LogoSources::new(&[LogoSource::Url("https://x/1.png".into())]);
-        let plain = sources.texture_id(&key, 400, 120, None);
-        assert!(plain.starts_with("l:epic_Abc:") && plain.ends_with(":400x120"));
-        assert_ne!(plain, sources.texture_id(&key, 800, 240, None));
-    }
-
-    #[test]
-    fn logo_ids_follow_sources_and_ink() {
-        let key: SharedString = "epic_Abc".into();
-        let a = LogoSources::new(&[LogoSource::Url("https://x/1.png".into())]);
-        let b = LogoSources::new(&[LogoSource::Url("https://x/2.png".into())]);
-        let plain = a.texture_id(&key, 400, 120, None);
-        let ink = a.texture_id(&key, 400, 120, Some([21, 25, 31]));
-        assert_ne!(plain, b.texture_id(&key, 400, 120, None));
-        assert_ne!(plain, ink);
-        assert_ne!(ink, a.texture_id(&key, 400, 120, Some([40, 50, 60])));
-    }
-
-    #[test]
-    fn plain_logos_stay_ready_after_257_different_games() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = heronite_data::DataPaths::at(dir.path());
-        let (mut images, mut rx) = ImageStore::new(paths.images_cache_dir(), &heronite_data::AppPaths::for_data(&paths));
-        let file = dir.path().join("small.png");
-        image::RgbImage::new(8, 8).save(&file).unwrap();
-        let game = Arc::new(());
-        let mut cache = cache(None);
-        let variant = heronite_images::Variant::Fit { ink: None };
-        for n in 0..=super::MAX_LOGO_CHAINS {
-            let key = SharedString::from(n.to_string());
-            let (s, changed) = cache.chain(&key, &game, |_| vec![LogoSource::File(file.clone())]);
-            assert!(!changed);
-            let id = s.texture_id(&key, 8, 8, None);
-            assert!(images.get_or_request(&id, || s.chain.to_vec(), 8, 8, variant, 1).is_none());
-            images.on_loaded(futures::executor::block_on(rx.next()).unwrap());
-        }
-        let key = SharedString::from("0");
-        assert!(!cache.games.contains_key(&key));
-        let (s, changed) = cache.chain(&key, &game, |_| vec![LogoSource::File(file.clone())]);
-        assert!(!changed);
-        assert!(images.get_or_request(&s.texture_id(&key, 8, 8, None), || panic!("queued an extra load"), 8, 8, variant, 1).is_some());
-
-        // The second game's old texture is also still resident. If its manual
-        // logo changed while the chain was evicted, it must load the new one.
-        let key = SharedString::from("1");
-        assert!(!cache.games.contains_key(&key));
-        let manual = dir.path().join("manual.png");
-        image::RgbImage::new(6, 6).save(&manual).unwrap();
-        let (s, _) = cache.chain(&key, &game, |_| vec![LogoSource::File(manual)]);
-        assert!(images.get_or_request(&s.texture_id(&key, 8, 8, None), || s.chain.to_vec(), 8, 8, variant, 1).is_none());
-        images.on_loaded(futures::executor::block_on(rx.next()).unwrap());
+        assert_eq!(logo_id(&key, 400, 120, false), "l:epic_Abc:400x120");
+        assert_eq!(logo_id(&key, 400, 120, true), "l:epic_Abc:400x120:ink");
+        assert_ne!(logo_id(&key, 400, 120, false), logo_id(&key, 800, 240, false));
     }
 }

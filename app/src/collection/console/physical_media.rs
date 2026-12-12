@@ -11,11 +11,13 @@ use heronite_data::models::MetadataSettings;
 use heronite_data::organize::{GameExtras, Organize};
 use heronite_data::CollectionGame;
 use heronite_images::ImageRef;
+use heronite_metadata::sources::DownloadProgress;
 use heronite_metadata::PhysicalMediaLookup;
 use indexmap::IndexMap;
 
 use super::CollectionView;
 use crate::dialogs::metadata_update::hub::{hub, HubGlobal};
+use crate::images::ImageStore;
 
 const MAX_GAMES: usize = 96;
 const QUEUE_SIZE: usize = 3;
@@ -23,7 +25,7 @@ const RECHECK_AFTER: Duration = Duration::from_secs(30);
 
 struct Request {
     lookup: PhysicalMediaLookup,
-    generation: u64,
+    progress: Arc<DownloadProgress>,
 }
 
 struct Candidates {
@@ -34,9 +36,18 @@ struct Candidates {
 
 struct Entry {
     lookup: PhysicalMediaLookup,
-    generation: u64,
-    queued: bool,
+    pending: Option<Arc<DownloadProgress>>,
     result: Option<Candidates>,
+}
+
+// Dropping the cache on disable or console exit must also stop an
+// already-running blocking lookup. Never cancel by shared source name.
+impl Drop for Entry {
+    fn drop(&mut self) {
+        if let Some(progress) = &self.pending {
+            progress.cancel();
+        }
+    }
 }
 
 #[derive(Default)]
@@ -44,42 +55,43 @@ pub(super) struct MediaCache {
     entries: IndexMap<String, Entry>,
     tx: Option<Sender<Request>>,
     worker: Option<Task<()>>,
-    next_generation: u64,
 }
 
 impl MediaCache {
+    pub(super) fn enabled(&self) -> bool {
+        self.tx.is_some()
+    }
+
+    fn queue(&mut self, lookup: &PhysicalMediaLookup) -> Option<Arc<DownloadProgress>> {
+        let progress = Arc::new(DownloadProgress::new());
+        self.tx.as_mut()?.try_send(Request { lookup: lookup.clone(), progress: progress.clone() }).ok()?;
+        Some(progress)
+    }
+
     fn get(&mut self, lookup: &PhysicalMediaLookup) -> Option<(Arc<[ImageRef]>, bool)> {
-        let tx = self.tx.as_mut()?;
         let key = &lookup.game_key;
         if let Some(mut entry) = self.entries.shift_remove(key).filter(|entry| entry.lookup == *lookup) {
-            if !entry.queued && entry.result.as_ref().is_none_or(|ready| ready.found_at.elapsed() >= RECHECK_AFTER) {
-                self.next_generation += 1;
-                let generation = self.next_generation;
-                if tx.try_send(Request { lookup: lookup.clone(), generation }).is_ok() {
-                    entry.queued = true;
-                    entry.generation = generation;
-                }
+            if entry.pending.is_none() && entry.result.as_ref().is_none_or(|ready| ready.found_at.elapsed() >= RECHECK_AFTER) {
+                entry.pending = self.queue(lookup);
             }
             let ready = entry.result.as_ref().map(|ready| (ready.files.clone(), ready.online));
             self.entries.insert(key.clone(), entry);
             return ready;
         }
         // A full queue gets another chance after the next result redraws.
-        self.next_generation += 1;
-        let generation = self.next_generation;
-        tx.try_send(Request { lookup: lookup.clone(), generation }).ok()?;
+        let progress = self.queue(lookup)?;
         if self.entries.len() == MAX_GAMES {
             self.entries.shift_remove_index(0);
         }
-        self.entries.insert(key.clone(), Entry { lookup: lookup.clone(), generation, queued: true, result: None });
+        self.entries.insert(key.clone(), Entry { lookup: lookup.clone(), pending: Some(progress), result: None });
         None
     }
 
     fn finish(&mut self, request: &Request, result: Candidates) {
         if let Some(entry) = self.entries.get_mut(&request.lookup.game_key) {
-            if entry.queued && entry.generation == request.generation && entry.lookup == request.lookup {
+            if entry.pending.as_ref().is_some_and(|job| Arc::ptr_eq(job, &request.progress)) {
                 entry.result = Some(result);
-                entry.queued = false;
+                entry.pending = None;
             }
         }
     }
@@ -106,7 +118,9 @@ impl CollectionView {
                 .as_ref()
                 .is_some_and(|l| heronite_data::source_prefs::is_on(&l.settings.metadata, heronite_metadata::launchbox::SOURCE));
         if !enabled {
-            self.forget_physical_media();
+            if self.console.media.enabled() {
+                self.forget_physical_media();
+            }
             return;
         }
         if self.console.media.worker.is_some() {
@@ -115,16 +129,24 @@ impl CollectionView {
         if !cx.has_global::<HubGlobal>() {
             return;
         }
-        let service = hub(cx).read(cx).service.clone();
+        let hub = hub(cx);
+        let service = hub.read(cx).service.clone();
+        let installed = hub.update(cx, |hub, cx| hub.watch_physical_upgrades(cx));
         let (tx, mut rx) = channel::<Request>(QUEUE_SIZE);
         self.console.media.tx = Some(tx);
         self.console.media.worker = Some(cx.spawn(async move |this, cx| {
             while let Some(request) = rx.next().await {
+                if request.progress.cancelled() {
+                    continue;
+                }
                 let service = service.clone();
+                let installed = installed.clone();
                 let (request, result) = cx
                     .background_spawn(async move {
                         let online = crate::services::downloads::has_network();
-                        let urls = service.launchbox_physical_media_for(&request.lookup, online);
+                        let urls = service.launchbox_physical_media_for(&request.lookup, online, request.progress.clone(), || {
+                            let _ = installed.unbounded_send(());
+                        });
                         let files = urls.into_iter().map(ImageRef::Url).collect();
                         (request, Candidates { files, online, found_at: Instant::now() })
                     })
@@ -142,31 +164,37 @@ impl CollectionView {
         }));
     }
 
-    /// Discard cached candidates on database refresh, but only replace a
-    /// compatible ready composite once the refreshed sources are resolved.
-    /// A new worker gets a separate receiver and fresh request generations.
+    /// Reuse the worker when a database change invalidates cached candidates.
     pub(in crate::collection) fn refresh_physical_media(&mut self) {
-        let next_generation = self.console.media.next_generation;
-        self.console.media = MediaCache { next_generation, ..Default::default() };
-        self.images.revalidate_physical_logos();
+        if self.console.media.enabled() {
+            self.console.media.entries.clear();
+            self.images.revalidate_physical_logos();
+        }
     }
 
     fn forget_physical_media(&mut self) {
-        self.refresh_physical_media();
+        self.console.media = MediaCache::default();
         self.images.clear_physical_logos();
     }
+}
 
-    pub(super) fn physical_media(&mut self, game: &Arc<CollectionGame>) -> Option<(PhysicalMediaLookup, Option<(Arc<[ImageRef]>, bool)>)> {
-        self.console.media.tx.as_ref()?;
-        let lookup = lookup_for(game, &self.game_extras, &self.lib.as_ref()?.settings.metadata, heronite_i18n::current());
-        if lookup.is_none() || self.console.media.entries.get(&game.key).is_some_and(|entry| Some(&entry.lookup) != lookup.as_ref()) {
-            self.console.media.entries.shift_remove(&game.key);
-            self.images.clear_physical_game(&game.key);
+impl MediaCache {
+    pub(super) fn physical_media(
+        &mut self,
+        game: &CollectionGame,
+        extras: &GameExtras,
+        settings: &MetadataSettings,
+        images: &mut ImageStore,
+    ) -> Option<(PhysicalMediaLookup, Option<(Arc<[ImageRef]>, bool)>)> {
+        let lookup = lookup_for(game, extras, settings, heronite_i18n::current());
+        if lookup.is_none() || self.entries.get(&game.key).is_some_and(|entry| Some(&entry.lookup) != lookup.as_ref()) {
+            self.entries.shift_remove(&game.key);
+            images.clear_physical_game(&game.key);
         }
         let lookup = lookup?;
-        let result = self.console.media.get(&lookup);
+        let result = self.get(&lookup);
         if result.as_ref().is_some_and(|(files, _)| files.is_empty()) {
-            self.images.clear_physical_game(&game.key);
+            images.clear_physical_game(&game.key);
         }
         Some((lookup, result))
     }
@@ -364,6 +392,37 @@ mod tests {
         assert!(cache.get(&original).unwrap().0.is_empty() && rx.try_recv().is_err());
         cache.finish(&retry, result());
         assert!(cache.get(&original).unwrap().1, "the resumed connection permits image downloads");
+    }
+
+    #[test]
+    fn dropping_media_cancels_only_its_queued_and_running_lookups() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = fixture(&DataPaths::at(dir.path()));
+        let first = lookup(lib.get("sideload_rom").unwrap());
+        let mut second = first.clone();
+        second.game_key.push_str("_other");
+        let start = || {
+            let (tx, rx) = channel(QUEUE_SIZE);
+            (MediaCache { tx: Some(tx), ..Default::default() }, rx)
+        };
+        let (mut cache, mut rx) = start();
+        cache.get(&first);
+        let running = rx.try_recv().unwrap();
+        cache.get(&second);
+        drop(cache); // disabling or leaving console mode drops the cache
+        assert!(running.progress.cancelled());
+        assert!(rx.try_recv().unwrap().progress.cancelled());
+
+        let (mut cache, mut rx) = start();
+        cache.get(&first);
+        let fresh = rx.try_recv().unwrap();
+        assert!(!fresh.progress.cancelled());
+        cache.finish(&running, candidates(Arc::from([]), false));
+        assert!(cache.get(&first).is_none(), "a late reply cannot satisfy a new session");
+        cache.finish(&fresh, candidates(Arc::from([]), true));
+        assert!(cache.get(&first).unwrap().1);
+        drop(cache);
+        assert!(!fresh.progress.cancelled(), "completed requests are no longer owned");
     }
 
     #[test]

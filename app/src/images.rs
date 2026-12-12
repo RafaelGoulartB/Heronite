@@ -2,10 +2,7 @@
 //! rasters on worker threads, turns them into GPUI textures on the UI
 //! thread, and keeps a bounded LRU so GPU memory tracks what is on screen.
 
-mod logos;
 mod physical;
-
-pub(crate) use logos::{logo_chain, LogoSources};
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
@@ -35,13 +32,27 @@ pub fn to_chain(chain: &[heronite_data::ImageRef]) -> Vec<heronite_images::Image
         .collect()
 }
 
+/// File Steam keeps a game's logo in, inside its library cache folder.
+const STEAM_LOGO_FILE: &str = "logo.png";
+
+/// The loader's chain of a game's logo sources. Steam's cache folders are
+/// searched by the loader's worker (its folders are hashed), never here.
+pub fn logo_chain(sources: &[heronite_data::console_art::LogoSource]) -> Vec<heronite_images::ImageRef> {
+    use heronite_data::console_art::LogoSource;
+    sources
+        .iter()
+        .map(|s| match s {
+            LogoSource::Url(u) => heronite_images::ImageRef::Url(u.clone()),
+            LogoSource::File(p) => heronite_images::ImageRef::File(p.clone()),
+            LogoSource::SteamCache(dir) => heronite_images::ImageRef::Find { dir: dir.clone(), name: STEAM_LOGO_FILE.into() },
+        })
+        .collect()
+}
+
 /// Pixel bytes the ready textures may hold, besides the window-sized kinds
 /// of [`KEEP_LATEST`]. Each one also has a copy in the GPU atlas, so the real
 /// cost is about twice this.
 const BUDGET_BYTES: usize = 48 << 20;
-/// Missing ordinary logos are cheap to remember across source-chain evictions.
-/// A long browse through unsupported games must not grow this list indefinitely.
-const MAX_FAILED_LOGOS: usize = 4096;
 
 /// Window-sized kinds (stage, glass backdrop) keep only the current texture
 /// and the previous one (shown while the next loads), whatever the budget.
@@ -73,7 +84,6 @@ pub struct ImageStore {
     pending: HashMap<SharedString, (u64, Option<RequestKey>)>,
     next_gen: u64,
     failed: HashSet<SharedString>,
-    failed_logos: VecDeque<SharedString>,
     evicted: Vec<Arc<RenderImage>>,
     /// When each ready texture was last asked for.
     used: HashMap<SharedString, Instant>,
@@ -98,7 +108,6 @@ impl ImageStore {
             pending: HashMap::new(),
             next_gen: 0,
             failed: HashSet::new(),
-            failed_logos: VecDeque::new(),
             evicted: Vec::new(),
             used: HashMap::new(),
         };
@@ -138,7 +147,7 @@ impl ImageStore {
         }
         let chain = chain();
         if chain.is_empty() {
-            self.remember_failure(id.clone());
+            self.failed.insert(id.clone());
             return None;
         }
         self.next_gen += 1;
@@ -191,21 +200,7 @@ impl ImageStore {
                     self.remove(&id);
                     self.order.retain(|item| item != &id);
                 }
-                self.remember_failure(id);
-            }
-        }
-    }
-
-    fn remember_failure(&mut self, id: SharedString) {
-        if !self.failed.insert(id.clone()) {
-            return;
-        }
-        // Derived logos have an independent, smaller bound.
-        if id.starts_with("l:") && !self.physical.entries_contain(&id) {
-            self.failed_logos.push_back(id);
-            if self.failed_logos.len() > MAX_FAILED_LOGOS {
-                let oldest = self.failed_logos.pop_front().expect("over capacity");
-                self.failed.remove(&oldest);
+                self.failed.insert(id);
             }
         }
     }
@@ -297,7 +292,6 @@ impl ImageStore {
         self.used.retain(|k, _| !hit(k));
         self.order.retain(|k| !hit(k));
         self.failed.retain(|k| !hit(k));
-        self.failed_logos.retain(|k| !hit(k));
         self.physical.forget(&hit);
         let stale: Vec<RequestKey> = self.pending.iter().filter(|(k, _)| hit(k)).filter_map(|(_, (_, key))| *key).collect();
         self.pending.retain(|k, _| !hit(k));
@@ -318,7 +312,6 @@ impl ImageStore {
     pub fn clear_failed(&mut self) {
         // Derived images have their own retry interval and source-stamp watcher.
         self.failed.retain(|id| self.physical.entries_contain(id));
-        self.failed_logos.clear();
     }
 }
 
@@ -468,24 +461,6 @@ mod tests {
         assert_eq!(s.drain_all().len(), 3);
         assert!(s.ready.is_empty() && s.evicted.is_empty() && s.order.is_empty() && s.used.is_empty());
         assert_eq!(s.bytes, 0);
-    }
-
-    #[test]
-    fn missing_ordinary_logos_outlive_the_chain_cache_and_remain_bounded() {
-        let dir = tempfile::tempdir().unwrap();
-        let (mut s, _rx) = store(dir.path());
-        let variant = Variant::Fit { ink: None };
-        let first = SharedString::from("l:0:1:8x8");
-        for n in 0..MAX_FAILED_LOGOS {
-            let id = format!("l:{n}:1:8x8").into();
-            s.get_or_request(&id, Vec::new, 8, 8, variant, 1);
-        }
-        assert!(s.is_failed(&first));
-        assert!(s.get_or_request(&first, || panic!("retried a known miss"), 8, 8, variant, 1).is_none());
-        s.get_or_request(&"l:another:1:8x8".into(), Vec::new, 8, 8, variant, 1);
-        assert_eq!(s.failed.len(), MAX_FAILED_LOGOS);
-        assert_eq!(s.failed_logos.len(), MAX_FAILED_LOGOS);
-        assert!(!s.is_failed(&first));
     }
 
     #[test]
