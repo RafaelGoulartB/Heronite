@@ -301,6 +301,8 @@ pub fn sync(
         Ok(())
     })?;
 
+    // A new entry's rating is part of adding it.
+    report.updated += rated.iter().filter(|app| ours.contains(*app)).count();
     let played: Vec<_> = games.iter().map(|g| (app_name(launcher, &g.id), g.minutes, g.last_played.clone())).collect();
     // A new entry's play time is part of adding it.
     report.updated += raise_playtime(paths, &played)?.iter().filter(|app| ours.contains(*app)).count();
@@ -681,7 +683,9 @@ mod tests {
         gone.folder = Some("/games/1".into());
         later.stars = Some(3);
         let games = [gone, rated, mine, later];
-        sync(&paths, home, Launcher::Playnite, &games, &BTreeSet::new(), false).unwrap();
+        // The game installed, and the one rated: the Collection hears of both.
+        let report = sync(&paths, home, Launcher::Playnite, &games, &BTreeSet::new(), false).unwrap();
+        assert_eq!(report, Report { added: 0, updated: 2 });
         assert_eq!(stars(&paths), [Some(4), None, Some(1), Some(3)]);
         let lib = Library::load(&paths).unwrap();
         let g = lib.get("sideload_playnite_1").unwrap();

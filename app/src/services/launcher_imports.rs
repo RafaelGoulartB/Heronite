@@ -386,8 +386,6 @@ impl LauncherImports {
         self.save(cx);
         if self.prefs.enabled.contains(&launcher) {
             self.import(launcher, cx);
-        } else {
-            self.look(cx);
         }
         cx.notify();
     }

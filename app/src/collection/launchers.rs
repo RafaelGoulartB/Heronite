@@ -20,6 +20,7 @@ impl CollectionView {
                         trn!(report.added, "Added {n} game from {launcher}", "Added {n} games from {launcher}", launcher = launcher.name());
                     this.show_toast(text, false, cx);
                 }
+                this.load_new_ratings(cx);
                 this.reload(cx);
             }
             LauncherImportsEvent::Duplicates(new) => {

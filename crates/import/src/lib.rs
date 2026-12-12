@@ -163,7 +163,7 @@ pub struct Wine {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Report {
     pub added: usize,
-    /// Entries whose details, install state or play time changed.
+    /// Entries whose details, install state, play time or rating changed.
     pub updated: usize,
 }
 
