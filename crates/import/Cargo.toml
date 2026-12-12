@@ -16,6 +16,8 @@ heronite-metadata = { path = "../metadata" }
 anyhow = "1"
 log = "0.4"
 serde_json.workspace = true
+# Game Activity's files: only the fields read are parsed.
+serde.workspace = true
 # Bottles keeps its bottles' settings and Library in YAML.
 serde-saphyr = { version = "1.3", default-features = false, features = ["deserialize"] }
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }

@@ -375,7 +375,13 @@ fn copy_sessions(paths: &DataPaths, launcher: Launcher, metas: &LocalMetaFile, g
         for (app, sessions) in &new {
             let list = file.sessions.entry(app.clone()).or_default();
             for s in sessions {
-                if !list.iter().any(|o| o.started_at == s.started_at && o.source == s.source) {
+                // Also the same play recorded here: a game this app asked the
+                // launcher to start.
+                let known = |o: &LocalGameSession| {
+                    (o.started_at == s.started_at && o.source == s.source)
+                        || (o.source != s.source && o.started_at < s.ended_at && s.started_at < o.ended_at)
+                };
+                if !list.iter().any(known) {
                     list.push(s.clone());
                 }
             }
@@ -782,12 +788,18 @@ mod tests {
         // second one now this app's own).
         let gone = heronite_data::sessions::sorted_newest_first(&played(&[1]))[0].clone();
         heronite_data::sessions::edit_session(&paths, "playnite_1", Some(&gone), None).unwrap();
-        let celeste = Game { sessions: played(&[1, 2, 3]), ..game("1", "Celeste", 180) };
+        // One more was started here, which asked Playnite: both recorded it.
+        let here = session_from(at(4) + chrono::Duration::minutes(1), 3500, "heroic");
+        heronite_data::sessions::edit_session(&paths, "playnite_1", None, Some(here)).unwrap();
+        let celeste = Game { sessions: played(&[1, 2, 3, 4]), ..game("1", "Celeste", 180) };
         sotn.sessions = played(&[5, 6]);
         let report = sync(&paths, home, Launcher::Playnite, &[celeste, sotn], &BTreeSet::new(), false).unwrap();
         // Both games' new sessions, and Celeste's play time.
         assert_eq!(report, Report { added: 0, updated: 3 });
-        assert_eq!(sessions(&paths, "playnite_1"), ["03", "02"], "the deleted one stays deleted");
+        // The deleted one stays deleted, and the one recorded here is not doubled.
+        assert_eq!(sessions(&paths, "playnite_1"), ["04", "03", "02"]);
+        let file: SessionsFile = json_store::read(&paths.sessions()).unwrap();
+        assert_eq!(file.sessions["playnite_1"][0].source, "heroic");
         assert_eq!(sessions(&paths, sotn_app), ["06", "05"]);
     }
 
