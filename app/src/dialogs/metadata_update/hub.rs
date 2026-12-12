@@ -479,8 +479,13 @@ impl MetadataHub {
         cx.spawn(async move |this, cx| {
             while let Some(()) = rx.next().await {
                 if this
-                    .update(cx, |_, cx| {
-                        cx.emit(HubEvent::SourceDownloaded(Some(heronite_metadata::launchbox::SOURCE.into())));
+                    .update(cx, |this, cx| {
+                        // Clear a finished mirror before subscribers redraw.
+                        let id = heronite_metadata::launchbox::SOURCE;
+                        if let Some(row) = this.source_downloads.get_mut(id) {
+                            row.reconcile_mirror(this.service.source_download_progress(id));
+                        }
+                        cx.emit(HubEvent::SourceDownloaded(Some(id.into())));
                         cx.notify();
                     })
                     .is_err()

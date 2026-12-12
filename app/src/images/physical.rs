@@ -2,10 +2,11 @@
 //! view. A fast scroll cannot enqueue work for the entire library.
 
 use super::*;
-use heronite_images::ImageRef;
+use heronite_images::{thumbs, ImageRef};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender};
+use std::sync::Weak;
 
 const MAX_PENDING: usize = 4;
 const MAX_ENTRIES: usize = 24;
@@ -19,6 +20,7 @@ const RECHECK: Duration = Duration::from_secs(120);
 struct Entry {
     id: SharedString,
     game: SharedString,
+    logo_id: gpui_kit::ImageId,
     visible: bool,
     checked: Instant,
     input: u64,
@@ -59,6 +61,7 @@ struct Watch {
     id: SharedString,
     generation: u64,
     active: Arc<AtomicBool>,
+    logo: Weak<RenderImage>,
     sources: Vec<(ImageRef, Option<String>)>,
     logo_count: usize,
     size: (u32, u32),
@@ -73,74 +76,100 @@ fn stamp(source: &ImageRef, opts: &Opts) -> Option<String> {
     heronite_images::thumbs::source_identity(&ImageRef::File(path))
 }
 
+fn url_thumb<'a>(
+    source: &ImageRef,
+    variant: Variant,
+    (w, h): (u32, u32),
+    opts: &'a Opts,
+) -> Option<(&'a std::path::Path, thumbs::ThumbKey)> {
+    let ImageRef::Url(url) = source else { return None };
+    Some((opts.thumbs_dir.as_deref()?, thumbs::thumb_key(&format!("url:{url}"), variant, w, h, opts)))
+}
+
 impl Watch {
-    fn changed(&self, opts: &Opts) -> Option<bool> {
-        let mut changed = false;
+    fn changed(&mut self, opts: &Opts, verified: &mut VecDeque<u64>) -> Option<bool> {
+        let mut media = false;
         let mut foreground = false;
-        for (i, (source, old)) in self.sources.iter().enumerate() {
-            if stamp(source, opts) != *old {
-                changed = true;
+        for (i, (source, old)) in self.sources.iter_mut().enumerate() {
+            let current = stamp(source, opts);
+            if current != *old {
+                *old = current;
                 if i < self.logo_count {
+                    // With the original gone, a URL-only positive would
+                    // otherwise mask the next candidate in the chain.
+                    if old.is_none() && self.active.load(Ordering::Acquire) {
+                        if let Some((dir, thumb)) = url_thumb(source, self.variant, self.size, opts) {
+                            thumbs::discard(dir, &thumb);
+                        }
+                    }
                     foreground = true;
-                    discard_url_thumb(source, self.variant, self.size, opts);
+                } else {
+                    media = true;
                 }
             }
         }
-        changed.then_some(foreground)
+        // A different broken original or a lower-priority edit can still
+        // resolve to the same logo. Remember its stamp without a redraw.
+        let reload = foreground && self.foreground_changed(opts, verified, true);
+        (media || reload).then_some(reload)
     }
-}
 
-// Single-image URL thumbs use the URL alone as identity. Discard this
-// size's thumb when the original behind a previously resolved URL changes.
-fn discard_url_thumb(source: &ImageRef, variant: Variant, size: (u32, u32), opts: &Opts) {
-    if let (ImageRef::Url(url), Some(dir)) = (source, &opts.thumbs_dir) {
-        let key = heronite_images::thumbs::thumb_key(&format!("url:{url}"), variant, size.0, size.1, opts);
-        heronite_images::thumbs::discard(dir, &key);
-    }
-}
-
-/// The ordinary texture can already be hot when the user enables this
-/// feature. Check the current originals (including a newly appearing manual
-/// override) without making another logo download.
-fn foreground_changed(job: &Job, opts: &Opts, sources: &[(ImageRef, Option<String>)], verified: &mut VecDeque<u64>) -> bool {
-    // A media-only retry can reuse a successful check for these same pixels
-    // and original files, including any missing higher-priority candidate.
-    let mut hash = DefaultHasher::new();
-    (job.logo.id, job.source_size, job.variant, sources).hash(&mut hash);
-    let key = hash.finish();
-    if verified.contains(&key) {
-        return false;
-    }
-    let mut offline = opts.clone();
-    offline.allow_network = false;
-    let chain: Vec<_> = job
-        .sources
-        .iter()
-        .map(|source| {
-            if let ImageRef::Url(url) = source {
-                let path = heronite_images::cache_path(&opts.images_cache_dir, url);
-                if path.is_file() {
-                    return ImageRef::File(path);
-                }
+    /// Check the current originals before composing and after a live edit.
+    /// Never fetch another logo or keep an evicted texture alive.
+    fn foreground_changed(&self, opts: &Opts, verified: &mut VecDeque<u64>, watching: bool) -> bool {
+        let Some(logo) = self.logo.upgrade() else { return false };
+        let sources = &self.sources[..self.logo_count];
+        // A media-only retry can reuse a successful check for these pixels.
+        let mut hash = DefaultHasher::new();
+        (logo.id, self.size, self.variant, sources).hash(&mut hash);
+        let key = hash.finish();
+        if verified.contains(&key) {
+            return false;
+        }
+        let mut offline = opts.clone();
+        offline.allow_network = false;
+        let (w, h) = self.size;
+        for (source, observed) in sources {
+            let local = match source {
+                ImageRef::Url(url) if observed.is_some() => ImageRef::File(heronite_images::cache_path(&opts.images_cache_dir, url)),
+                _ => source.clone(),
+            };
+            let fresh = heronite_images::load(&[local], w, h, self.variant, &offline);
+            if !self.active.load(Ordering::Acquire) || stamp(source, opts) != *observed {
+                return false;
             }
-            source.clone()
-        })
-        .collect();
-    let Ok(fresh) = heronite_images::load(&chain, job.source_size.0, job.source_size.1, job.variant, &offline) else { return false };
-    let size = job.logo.size(0);
-    let changed =
-        fresh.width != size.width.0 as u32 || fresh.height != size.height.0 as u32 || Some(&fresh.bgra[..]) != job.logo.as_bytes(0);
-    if changed {
-        for source in &job.sources {
-            discard_url_thumb(source, job.variant, job.source_size, opts);
+            let thumb = observed.as_ref().and_then(|_| url_thumb(source, self.variant, self.size, opts));
+            let Ok(fresh) = fresh else {
+                // A stale positive for a broken original must not mask the
+                // next candidate. A failed eviction cannot trigger a loop.
+                if let Some((dir, thumb)) = thumb {
+                    thumbs::discard(dir, &thumb);
+                    if thumbs::read(dir, &thumb).is_some() {
+                        return false;
+                    }
+                }
+                continue;
+            };
+            let size = logo.size(0);
+            if fresh.width == size.width.0 as u32 && fresh.height == size.height.0 as u32 && Some(&fresh.bgra[..]) == logo.as_bytes(0) {
+                if verified.len() == MAX_ENTRIES {
+                    verified.pop_front();
+                }
+                verified.push_back(key);
+                return false;
+            }
+            // The ordinary loader checks this positive before its URL-wide
+            // failure marker. Publish only this verified size and variant;
+            // keep every backoff and never requeue a failed cache write.
+            if let Some((dir, thumb)) = thumb {
+                return thumbs::write(dir, &thumb, &fresh, opts.thumb_compression).is_ok();
+            }
+            return true;
         }
-    } else {
-        if verified.len() == MAX_ENTRIES {
-            verified.pop_front();
-        }
-        verified.push_back(key);
+        // A live logo can disappear entirely. Let the ordinary loader
+        // choose its fallback once, never on an inconclusive first check.
+        watching
     }
-    changed
 }
 
 fn run(rx: Receiver<Job>, mut opts: Opts, tx: UnboundedSender<Loaded>) {
@@ -152,8 +181,8 @@ fn run(rx: Receiver<Job>, mut opts: Opts, tx: UnboundedSender<Loaded>) {
     loop {
         watches.retain(|watch| watch.active.load(Ordering::Acquire));
         if Instant::now() >= next {
-            watches.retain(|watch| {
-                let Some(foreground) = watch.changed(&opts) else { return true };
+            watches.retain_mut(|watch| {
+                let Some(foreground) = watch.changed(&opts, &mut verified) else { return true };
                 let _ =
                     tx.unbounded_send(Loaded::PhysicalSourcesChanged { id: watch.id.clone(), generation: watch.generation, foreground });
                 false
@@ -176,8 +205,17 @@ fn run(rx: Receiver<Job>, mut opts: Opts, tx: UnboundedSender<Loaded>) {
         }
         opts.allow_network = network && job.allow_downloads;
         let logo_count = job.sources.len();
-        let mut sources: Vec<_> = job.sources.iter().chain(&job.media).map(|source| (source.clone(), stamp(source, &opts))).collect();
-        if foreground_changed(&job, &opts, &sources[..logo_count], &mut verified) {
+        let mut watch = Watch {
+            id: job.id.clone(),
+            generation: job.generation,
+            active: job.active.clone(),
+            logo: Arc::downgrade(&job.logo),
+            sources: job.sources.iter().chain(&job.media).map(|source| (source.clone(), stamp(source, &opts))).collect(),
+            logo_count,
+            size: job.source_size,
+            variant: job.variant,
+        };
+        if watch.foreground_changed(&opts, &mut verified, false) {
             let _ = tx.unbounded_send(Loaded::PhysicalSourcesChanged { id: job.id, generation: job.generation, foreground: true });
             continue;
         }
@@ -195,20 +233,12 @@ fn run(rx: Receiver<Job>, mut opts: Opts, tx: UnboundedSender<Loaded>) {
             continue;
         }
         let result = result.map(|art| {
-            if let Some((_, stamp)) = sources[logo_count..].iter_mut().find(|(source, _)| source == &art.media) {
+            if let Some((_, stamp)) = watch.sources[logo_count..].iter_mut().find(|(source, _)| source == &art.media) {
                 *stamp = Some(art.identity);
             }
             Arc::new(art.pixels)
         });
-        watches.push(Watch {
-            id: job.id.clone(),
-            generation: job.generation,
-            active: job.active,
-            sources,
-            logo_count,
-            size: job.source_size,
-            variant: job.variant,
-        });
+        watches.push(watch);
         let _ = tx.unbounded_send(Loaded::Texture(job.id, job.generation, result));
     }
 }
@@ -356,6 +386,7 @@ impl ImageStore {
         self.physical.entries.push_back(Entry {
             id: id.clone(),
             game: game.clone(),
+            logo_id: logo.id,
             visible: true,
             checked: now,
             input,
@@ -381,10 +412,13 @@ impl ImageStore {
             self.pending.remove(id);
             self.failed.remove(id);
             if foreground {
-                let game = entry.game.clone();
-                let prefix = format!("l:{game}:");
-                let physical = format!("{prefix}physical:");
-                self.invalidate_matching(|key| key.starts_with(&prefix) && !key.starts_with(&physical));
+                // Only the texture this generation verified. Other sizes,
+                // ink variants and any newer foreground have their own ids.
+                let target = self.ready.iter().find(|(_, (logo, _))| logo.id == entry.logo_id).map(|(id, _)| id.clone());
+                if let Some(id) = target {
+                    self.remove(&id);
+                    self.order.retain(|item| item != &id);
+                }
             }
         }
     }
@@ -626,6 +660,87 @@ mod tests {
         // Feature disablement cancels the active watch and removes the texture.
         store.clear_physical_logos();
         assert!(store.ready.is_empty() && store.pending.is_empty() && store.physical.entries.is_empty());
+    }
+
+    #[test]
+    fn repaired_url_replaces_the_fallback_once_without_resetting_other_failures() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut opts = Opts::new(dir.path().to_owned(), Some(dir.path().join("thumbs")));
+        opts.allow_network = false;
+        let (mut store, mut rx) = ImageStore::with_opts(opts);
+        let url = "https://example.invalid/manual.png";
+        let original = heronite_images::cache_path(dir.path(), url);
+        let fallback = dir.path().join("fallback.png");
+        RgbaImage::from_pixel(40, 20, Rgba([2, 8, 200, 255u8])).save(&fallback).unwrap();
+        let broken = &std::fs::read(&fallback).unwrap()[..26];
+        std::fs::write(&original, broken).unwrap();
+        let chain = [ImageRef::Url(url.into()), ImageRef::File(fallback)];
+        let id = "l:game:180x64".into();
+        let variant = Variant::Fit { ink: None };
+        let request = |store: &mut ImageStore| store.get_or_request(&id, || chain.to_vec(), 180, 64, variant, 1);
+        assert!(request(&mut store).is_none());
+        store.on_loaded(event(&mut rx));
+        let old = request(&mut store).unwrap();
+        assert_eq!(&old.as_bytes(0).unwrap()[..4], &[200, 8, 2, 255]);
+        let media_path = dir.path().join("cart.png");
+        RgbaImage::from_fn(28, 28, |x, y| Rgba([1, 2, 3, if x > 0 && y > 0 { 255u8 } else { 0 }])).save(&media_path).unwrap();
+        let media = [ImageRef::File(media_path)];
+        let draw = |store: &mut ImageStore, logo: &Arc<RenderImage>| {
+            store.physical_logo(&"game".into(), &(), Some(logo), &chain, Some(&media), ((180, 64), (120, 64)), variant, false)
+        };
+
+        // The ordinary loader marked the URL as a definitive failure. The
+        // replacement is already on disk when this title first becomes visible.
+        RgbaImage::from_pixel(40, 20, Rgba([240, 18, 4, 255u8])).save_with_format(&original, image::ImageFormat::Png).unwrap();
+        assert!(heronite_images::load(&chain[..1], 180, 64, variant, store.loader.opts()).is_err());
+        assert!(draw(&mut store, &old).is_none());
+        store.on_loaded(event(&mut rx));
+        assert!(request(&mut store).is_none());
+        store.on_loaded(event(&mut rx));
+        let repaired = request(&mut store).unwrap();
+        assert_eq!(&repaired.as_bytes(0).unwrap()[..4], &[4, 18, 240, 255]);
+        assert!(heronite_images::load(&chain[..1], 180, 64, Variant::Fit { ink: Some([1, 2, 3]) }, store.loader.opts()).is_err());
+        assert!(draw(&mut store, &repaired).is_none());
+        store.on_loaded(event(&mut rx));
+        let generation = store.next_gen;
+        for _ in 0..16 {
+            assert!(draw(&mut store, &repaired).is_some());
+        }
+        assert_eq!(store.next_gen, generation);
+        assert!(store.pending.is_empty());
+    }
+
+    #[test]
+    fn changed_foreground_only_reloads_the_observed_texture() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut store, mut rx) = ImageStore::new(dir.path().to_owned(), &AppPaths::for_data(&DataPaths::at(dir.path())));
+        let file = dir.path().join("logo.png");
+        RgbaImage::from_pixel(40, 20, Rgba([2, 8, 200, 255u8])).save(&file).unwrap();
+        let chain = [ImageRef::File(file)];
+        let variant = Variant::Fit { ink: None };
+        let ids: [SharedString; 3] = ["l:game:180x64".into(), "l:game:120x64".into(), "l:other:180x64".into()];
+        let logos = ids.each_ref().map(|id| {
+            let width = if id == &ids[1] { 120 } else { 180 };
+            store.get_or_request(id, || chain.to_vec(), width, 64, variant, 1);
+            store.on_loaded(event(&mut rx));
+            store.ready_image(id).unwrap()
+        });
+        let media = [ImageRef::File(dir.path().join("missing.png"))];
+        let queue = |store: &mut ImageStore| {
+            store.physical_logo(&"game".into(), &(), Some(&logos[0]), &chain, Some(&media), ((180, 64), (120, 64)), variant, false);
+            let entry = store.physical.entries.front().unwrap();
+            Loaded::PhysicalSourcesChanged { id: entry.id.clone(), generation: entry.generation, foreground: true }
+        };
+        let late = queue(&mut store);
+        store.clear_physical_logos();
+        let current = queue(&mut store);
+        store.on_loaded(late);
+        assert!(Arc::ptr_eq(&store.ready_image(&ids[0]).unwrap(), &logos[0]));
+        store.on_loaded(current);
+        assert!(store.ready_image(&ids[0]).is_none());
+        for i in [1, 2] {
+            assert!(Arc::ptr_eq(&store.ready_image(&ids[i]).expect("unrelated logo evicted"), &logos[i]));
+        }
     }
 
     #[test]
