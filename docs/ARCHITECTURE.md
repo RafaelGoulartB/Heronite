@@ -418,8 +418,9 @@ text size) and applies it.
   (`playnite::activity`: one JSON file per game in its `ExtensionsData`
   folder) go to `sessions.json` as they come, source `playnite`, only the
   ones started after the last copied (`heroniteLauncherSessionsUntil`), so
-  one deleted here stays deleted, and a game gone from the launcher stays as
-  not installed. `heroic` copies the games added by hand in Heroic (they start
+  one deleted here stays deleted, and none that overlaps a session of
+  another source (a play started here through Playnite, recorded by both),
+  and a game gone from the launcher stays as not installed. `heroic` copies the games added by hand in Heroic (they start
   here) and adds its Epic, GOG and Amazon install records to this app's;
   each of those games gets Heroic's `GamesConfig` (its Wine prefix) while
   it has none here, and its installed entry in this app's store library
