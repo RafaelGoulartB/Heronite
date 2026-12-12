@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::process::{run_script, run_to_completion};
-use super::session::{finish, release_mods, spawn_checkpointer, SessionEnd};
+use super::session::{finish, release_mods, spawn_checkpointer, spawn_focus_watch, SessionEnd};
 use super::state::{Control, Ledger, Shared};
 use super::{LaunchEvent, LaunchRequest, Launcher};
 use crate::log_writer::{self, GameLog, GameLogType, LogPaths};
@@ -64,6 +64,13 @@ pub(super) struct RunningEntry {
     /// `totalPlayed` before the session (see [`Checkpointer::resume`]).
     #[serde(default)]
     pub(super) base_total: Option<f64>,
+    /// `awaySeconds` before the session, like `base_total`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) base_away: Option<f64>,
+    /// Milliseconds of the session the game spent in the background, which
+    /// are not play time (see [`crate::focus`]).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub(super) away_ms: u64,
     /// A checkpoint already stored part of the session.
     #[serde(default)]
     pub(super) written: bool,
@@ -74,6 +81,10 @@ pub(super) struct RunningEntry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) live_fps: Option<crate::live_fps::LiveFps>,
     pub(super) tracked: Tracked,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 /// How the game is followed.
@@ -173,8 +184,10 @@ pub(super) fn remember(shared: &Shared, control: &Control, req: &LaunchRequest, 
         title: req.title.clone(),
         boot_id,
         started_at: iso(started_at),
-        mono_start_ms: monotonic_ms().saturating_sub(control.played().as_millis() as u64),
+        mono_start_ms: monotonic_ms().saturating_sub(control.times().0.as_millis() as u64),
         base_total: ledger.cp.base_total(),
+        base_away: ledger.cp.base_away(),
+        away_ms: control.times().1.as_millis() as u64,
         written: ledger.cp.has_written(),
         since_ticks: control.since_ticks,
         live_fps: control.live_fps.lock().unwrap().clone(),
@@ -211,12 +224,14 @@ fn steam_pids(procs: &dyn Procs, pids: &BTreeSet<u32>) -> Vec<(u32, u64)> {
     pids.iter().filter_map(|p| procs.start_ticks(*p).map(|t| (*p, t))).collect()
 }
 
-/// After a checkpoint: the base, whether something was written, Steam's
-/// current pids.
+/// After a checkpoint: the base, the time in the background, whether
+/// something was written, Steam's current pids.
 pub(super) fn refresh(shared: &Shared, control: &Control, ledger: &Ledger) {
     let mut running = control.running.lock().unwrap();
     let Some(entry) = running.as_mut() else { return };
     entry.base_total = ledger.cp.base_total();
+    entry.base_away = ledger.cp.base_away();
+    entry.away_ms = control.times().1.as_millis() as u64;
     entry.written = ledger.cp.has_written();
     if let Tracked::Steam { pids, .. } = &mut entry.tracked {
         let now = steam_pids(&*shared.procs, &control.steam_pids.lock().unwrap());
@@ -292,7 +307,7 @@ impl Launcher {
                 continue;
             }
             gpu_exes.extend(gpu_exe_of(&entry));
-            let control = Arc::new(adopted_control(&entry));
+            let control = Arc::new(adopted_control(&entry, shared.cfg.focus));
             shared.sessions.lock().unwrap().insert(app_name.clone(), control.clone());
             on_adopt(&AdoptedGame { app_name: app_name.clone(), runner: entry.runner.clone(), title: entry.title.clone() });
             log::info!("{} is still running: following it again", entry.title);
@@ -317,31 +332,37 @@ fn gpu_exe_of(entry: &RunningEntry) -> Option<String> {
     }
 }
 
-fn adopted_control(entry: &RunningEntry) -> Control {
+fn adopted_control(entry: &RunningEntry, focus: crate::focus::FocusConfig) -> Control {
     let started_at = DateTime::parse_from_rfc3339(&entry.started_at).map(|d| d.with_timezone(&Utc)).unwrap_or_else(|_| Utc::now());
     let played = Duration::from_millis(monotonic_ms().saturating_sub(entry.mono_start_ms));
     let t0 = Instant::now().checked_sub(played).unwrap_or_else(Instant::now);
-    let (pid, stop, steam_pids, steam) = match &entry.tracked {
-        Tracked::Process { pid, stop, .. } => (*pid, stop.clone(), BTreeSet::new(), false),
-        Tracked::Steam { pids, .. } => {
+    let (pid, stop, steam_pids, steam_app) = match &entry.tracked {
+        Tracked::Process { pid, stop, .. } => (*pid, stop.clone(), BTreeSet::new(), None),
+        Tracked::Steam { pids, app_id, .. } => {
             let set: BTreeSet<u32> = pids.iter().map(|(p, _)| *p).collect();
-            (set.iter().next().copied().unwrap_or(0), StopSpec::default(), set, true)
+            (set.iter().next().copied().unwrap_or(0), StopSpec::default(), set, Some(app_id.clone()))
         }
     };
+    // The time the app was closed counts as play: nothing watched the focus.
+    let away = crate::focus::AwayClock::resume(focus.grace, Duration::from_millis(entry.away_ms));
     Control {
         abort: AtomicBool::new(false),
         kill: AtomicBool::new(false),
         record: AtomicBool::new(true),
-        steam,
+        steam: steam_app.is_some(),
+        steam_app,
         pid: AtomicU32::new(pid),
         stop,
         steam_pids: Arc::new(Mutex::new(steam_pids)),
+        found_pids: Mutex::new(BTreeSet::new()),
         title: entry.title.clone(),
         runner: entry.runner.clone(),
         clock: OnceLock::from((started_at, t0)),
+        away: Mutex::new(away),
+        ended: Default::default(),
         since_ticks: entry.since_ticks,
         playing: AtomicBool::new(true),
-        ledger: Mutex::new(Ledger { cp: Checkpointer::resume(entry.base_total, entry.written), finished: false }),
+        ledger: Mutex::new(Ledger { cp: Checkpointer::resume(entry.base_total, entry.base_away, entry.written), finished: false }),
         wake: Default::default(),
         running: Mutex::new(Some(entry.clone())),
         live_fps: Mutex::new(entry.live_fps.clone().map(crate::live_fps::LiveFps::current)),
@@ -363,6 +384,7 @@ fn run_adopted(shared: Arc<Shared>, entry: RunningEntry, control: Arc<Control>) 
     // The game still writes to its log: it is appended to, never archived.
     let log = GameLog::continuing(path, disabled_globally || !verbose);
     log.info("The app was restarted; following the game again");
+    spawn_focus_watch(shared.clone(), entry.app_name.clone(), control.clone(), log.clone());
     match &entry.tracked {
         Tracked::Process { pid, start_ticks, wait_after_exit, after_script, cloud_saves, keep_awake, hold_awake, gpu_exe, .. } => {
             let services = shared.services.lock().unwrap().clone();
@@ -396,7 +418,7 @@ fn run_adopted(shared: Arc<Shared>, entry: RunningEntry, control: Arc<Control>) 
                     run_to_completion(&shared, &control, cmd, Some(&log));
                 }
             }
-            let elapsed = control.played();
+            let elapsed = control.stop_clock();
             if !aborted {
                 if let Some(script) = after_script {
                     run_script(&shared, &control, &*services.probe, script, &log, &status);
@@ -433,7 +455,7 @@ fn run_adopted(shared: Arc<Shared>, entry: RunningEntry, control: Arc<Control>) 
             );
             log.info("Steam game finished");
             let finished = matches!(outcome, crate::playtime_watch::SteamWaitOutcome::Finished);
-            let elapsed = control.played();
+            let elapsed = control.stop_clock();
             if finished {
                 release_mods(&shared, &log, &entry.app_name, &entry.runner);
             }

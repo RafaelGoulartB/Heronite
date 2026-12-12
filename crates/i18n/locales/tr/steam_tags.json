@@ -1,0 +1,7 @@
+{
+  "Asks Steam for the tags of your games now and then.": "Oyunlarınızın etiketlerini ara sıra Steam’den alır.",
+  "Steam tag": "Steam etiketi",
+  "Steam tags": "Steam etiketleri",
+  "Steam tags per game": "Oyun başına Steam etiketleri",
+  "The tags Steam players voted for, for games on Steam (other stores' games too, once their metadata found them on Steam). Filter by them in the View menu; rename or remove one in Library fields. From the Steam Web API; Heronite is not affiliated with Valve.": "Steam’deki oyunlar için oyuncuların oy verdiği etiketler. Diğer mağazalardaki oyunlar da üst verileri Steam’de eşleşince etiket alır. Görünüm menüsünden bu etiketlere göre filtreleyin veya Kütüphane alanları bölümünden bir etiketi yeniden adlandırın ya da kaldırın. Steam Web API’den alınır; Heronite’ın Valve ile bağlantısı yoktur."
+}

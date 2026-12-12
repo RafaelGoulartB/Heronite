@@ -1,0 +1,105 @@
+{
+  # Heronite for Nix and NixOS: see packaging/nix/README.md.
+  description = "Heronite: fast native game launcher for Steam, Epic, GOG, emulators and more";
+
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+
+  outputs =
+    { self, nixpkgs }:
+    let
+      inherit (nixpkgs) lib;
+      # The app is built and released for x86_64 Linux only.
+      forAllSystems = f: lib.genAttrs [ "x86_64-linux" ] (system: f nixpkgs.legacyPackages.${system});
+    in
+    {
+      packages = forAllSystems (
+        pkgs:
+        let
+          heronite = pkgs.callPackage ./packaging/nix/package.nix { };
+        in
+        {
+          inherit heronite;
+          # No login window (no WebKitGTK) and no store tools on PATH.
+          heronite-minimal = heronite.override {
+            withEpicLogin = false;
+            withStoreTools = false;
+          };
+          default = heronite;
+        }
+      );
+
+      apps = forAllSystems (pkgs: {
+        default = {
+          type = "app";
+          program = lib.getExe self.packages.${pkgs.stdenv.hostPlatform.system}.heronite;
+          meta.description = "Run Heronite";
+        };
+      });
+
+      # Builds the package, which runs its install check (the binaries start,
+      # the desktop file and the AppStream metadata are valid).
+      checks = forAllSystems (pkgs: {
+        inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) heronite;
+      });
+
+      # `nix develop`: the toolchain and libraries for `cargo build` and
+      # `cargo run` (see "Run from source" in README.md).
+      devShells = forAllSystems (pkgs: {
+        default = pkgs.mkShell {
+          inputsFrom = [ self.packages.${pkgs.stdenv.hostPlatform.system}.heronite ];
+          packages = with pkgs; [
+            rustc
+            cargo
+            clippy
+            rustfmt
+            rust-analyzer
+            pkg-config
+            # .cargo/config.toml links with clang and lld.
+            clang
+            lld
+            rustPlatform.bindgenHook
+          ];
+          RUST_SRC_PATH = "${pkgs.rustPlatform.rustLibSrc}";
+          # `.cargo/config.toml` passes `-fuse-ld=lld`, which bypasses Nix's
+          # ld-wrapper and drops RUNPATHs, so expose every linked and dlopen'd
+          # library for `cargo run`. Listed as packages (not `heronite.buildInputs`,
+          # whose entries are `-dev` outputs) so `makeLibraryPath` picks the
+          # runtime `.so` outputs. Only for this shell: games started from a
+          # `cargo run` inherit it.
+          LD_LIBRARY_PATH = lib.makeLibraryPath (
+            with pkgs;
+            [
+              udev
+              libxcb
+              libx11
+              libxkbcommon
+              wayland
+              fontconfig
+              freetype
+              sqlite
+              vulkan-loader
+              gtk3
+              webkitgtk_4_1
+              libsoup_3
+              glib
+              stdenv.cc.cc.lib
+            ]
+          );
+        };
+      });
+
+      overlays.default = final: _prev: {
+        heronite = final.callPackage ./packaging/nix/package.nix { };
+      };
+
+      nixosModules = {
+        heronite =
+          { lib, pkgs, ... }:
+          {
+            imports = [ ./packaging/nix/module.nix ];
+            programs.heronite.package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.heronite;
+          };
+        default = self.nixosModules.heronite;
+      };
+    };
+}

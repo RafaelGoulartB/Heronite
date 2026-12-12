@@ -344,6 +344,8 @@
   "Group by developer": "按开发商分组",
   "Group by genre": "按类型分组",
   "Group by install size": "按安装大小分组",
+  "Group by installation": "按安装状态分组",
+  "Installation": "安装状态",
   "Group by system": "按系统分组",
   "Group by emulator": "按模拟器分组",
   "Group by playtime": "按游玩时长分组",

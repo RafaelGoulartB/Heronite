@@ -22,7 +22,9 @@ pub mod epic_native_setup;
 pub mod fake_epic;
 pub mod ffmpeg_install;
 pub mod first_launch;
+pub mod focus;
 pub mod fps_limit;
+pub mod frame_gen;
 pub mod galaxy;
 pub mod gfxmods;
 pub mod gog;
@@ -40,6 +42,7 @@ pub mod live_fps;
 pub mod log_reader;
 pub mod log_writer;
 pub mod lsfg;
+pub mod mako;
 pub mod native;
 pub mod native_setup;
 pub mod net;
@@ -71,6 +74,7 @@ pub mod winetricks;
 mod xbox;
 
 pub use args::{split_args, split_windows_args};
+pub use focus::{Active, FocusConfig, FocusProbe, KEY_FOCUS_ONLY};
 pub use plan::{build_plan, build_plan_with_settings, Command, LaunchOptions, LaunchPlan, PlanContext, ProcessPlan, StopSpec, WineRuntime};
 pub use probe::{Probe, SystemProbe};
 pub use runtime::{

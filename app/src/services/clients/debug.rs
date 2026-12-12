@@ -7,7 +7,8 @@
 //! - `ready` (set up, sign-in not seen), `signedout`, `signedin`, `empty`
 //!   (signed in, no games), `games` (signed in, three games), `running`,
 //!   `gamerunning` (a game of it runs), `shortcuts` (`games` with both
-//!   shortcuts);
+//!   shortcuts), `owned` (signed in, none installed, 36 games the account
+//!   owns in the Collection);
 //! - `forget` and `settings`, which are `games` with the page's inline
 //!   confirmation or its Wine settings dialog open.
 //!
@@ -74,7 +75,7 @@ pub(super) fn fake(client: Client, state: &str) -> ClientState {
         _ => {}
     }
     let prefix = PathBuf::from(format!("/home/rafa/Games/Heronite/Prefixes/{}", client.prefix_folder()));
-    let games: Vec<ClientGame> = if matches!(state, "ready" | "signedout" | "empty") {
+    let games: Vec<ClientGame> = if matches!(state, "ready" | "signedout" | "empty" | "owned") {
         Vec::new()
     } else {
         titles(client)
@@ -94,7 +95,12 @@ pub(super) fn fake(client: Client, state: &str) -> ClientState {
         _ => Account::SignedIn(Some("player@example.com".into())),
     };
     st.in_collection = games.len();
-    st.last = Some(LastSync { at: (chrono::Utc::now() - chrono::Duration::minutes(2)).to_rfc3339(), games: games.len() });
+    let at = (chrono::Utc::now() - chrono::Duration::minutes(2)).to_rfc3339();
+    st.last = Some(LastSync { at: at.clone(), games: games.len() });
+    if state == "owned" {
+        st.in_collection = 36;
+        st.owned = Some(LastSync { at, games: 36 });
+    }
     st.running = matches!(state, "running" | "gamerunning");
     st.game_running = state == "gamerunning";
     let both = state == "shortcuts";

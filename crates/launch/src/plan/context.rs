@@ -20,6 +20,8 @@ pub struct PlanContext {
     pub umu_ids: Option<Value>,
     /// The umu database (see [`crate::umu_ids`]); empty before it is downloaded.
     pub umu_database: Vec<crate::umu_ids::Entry>,
+    /// Whether this machine can use MAKO ([`crate::mako::supported`]).
+    pub mako_support: Result<(), crate::mako::Unsupported>,
 }
 
 impl PlanContext {
@@ -40,6 +42,7 @@ impl PlanContext {
             known_fixes: opt(paths.known_fixes()),
             umu_ids: opt(paths.store_cache("umu")),
             umu_database: crate::umu_ids::load(paths),
+            mako_support: crate::mako::supported(),
         }
     }
 

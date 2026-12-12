@@ -52,7 +52,8 @@ app (bin heronite-rs) ── GPUI UI, desktop integration
  │                      among the user's packages, kept in the
  │                      Collection                                   → data, platform
  ├─ heronite-import     games of Heroic, Lutris, Bottles, Faugus and Playnite
- │                      brought into the Collection                  → data
+ │                      brought into the Collection                  → data, platform,
+ │                                                                     epic, metadata
  ├─ heronite-installer  games from YAML install scripts              → data, launch, emulation
  ├─ heronite-display    monitors, their modes, HDR and VRR, for
  │                      per-game display settings (DisplayConfig;
@@ -180,7 +181,7 @@ text size) and applies it.
   `language`, `install_size` (size on disk of a game its store gives none for: ROM files, a bounded and cached folder walk), `field_names` (the library fields manager: renames, merges and
   removals of genres, companies, series, themes, features and platforms, kept
   as rules in `local_library/names.json` that the metadata service and the
-  library load apply too, plus the duplicate suggestions), `steam_owned` (the cached Steam library and its twins: a game
+  library load apply too, plus the duplicate suggestions), `steam_roots` (where Steam can live on Linux and Windows, install validity markers, sandbox kind and path translation for Flatpak/Snap, and `DevToolsActivePort` locations), `steam_owned` (the cached Steam library and its twins: a game
   owned on Steam that the Collection has from another source joins that
   entry instead of getting a Steam entry of its own), `smart_groups` (groups of games defined by rules, in
   `local_library/groups.json`: `all` / `any` / `not` over conditions on what the Collection knows of a game
@@ -201,6 +202,21 @@ text size) and applies it.
   and does no I/O beyond reads. `runtime::Launcher` runs the plan through a
   `Spawner`, tracks the process group and emits `LaunchEvent`s. `record`
   writes sessions and playtime (with checkpoints while the game runs).
+  `focus` counts play time only while the game's window has the focus
+  (Settings → General, `heronitePlaytimeFocusOnly` in `config.json`, off by
+  default): a thread per session asks a `FocusProbe` (the app's, over
+  `heronite_overlay::game_window`) every two seconds which window has the
+  focus, and tells the game's processes by what the tracking knows (the
+  process it follows, its group, what it started, Steam's `reaper` for the
+  app, the pids a hand-off found). Time is left out only when the game has a
+  window and another one has the focus for more than ten seconds, from the
+  moment it lost it; whatever cannot be told (a desktop that does not say, a
+  game with no window yet, the time the app was closed) counts as play, so a
+  wrong answer never costs play time. The time left out is `away` in
+  `LaunchEvent::Exited`, `awayMs` in `running.json` and adds up per game in
+  `awaySeconds` of `store/timestamp.json`; a session's row keeps its real
+  start and end, with the time played as `elapsedSeconds`. Each pause and
+  return is a line in the game's log.
   `log_writer` writes the launcher and game logs. `diagnose` tells why a
   game closed right after starting, from its launch log (Proton games run
   with `WINEDEBUG=-all,err+module`, so the DLLs the loader cannot find are
@@ -217,7 +233,12 @@ text size) and applies it.
   around a launch (cloud saves, runtimes); `first_launch` sets up a game the
   first time it runs in a Wine prefix. `lsfg` finds lsfg-vk (Lossless
   Scaling frame generation), the Lossless Scaling DLL and lsfg-vk's profiles,
-  and adds the frame generation variables to a launch. `reshade` installs
+  and adds the frame generation variables to a launch. `mako` downloads
+  MAKO (a Vulkan layer with its own frame generation model) from its GitHub
+  release into `<data>/tools/mako` (`current` links the one release kept) and
+  starts games through its `mako-launch`, configured by the environment;
+  `frame_gen` makes the two one choice per game (`heroniteMako` wins over
+  `heroniteLsfg`) and applies only the chosen one. `reshade` installs
   ReShade into a Windows game's folder like ReShade's installer (the
   executable, its API and the DLL name from its PE headers and
   `Compatibility.ini`; the DLL, `d3dcompiler_47` and shader packages
@@ -387,7 +408,11 @@ text size) and applies it.
   installed. `heroic` copies the games added by hand in Heroic (they start
   here) and adds its Epic, GOG and Amazon install records to this app's;
   each of those games gets Heroic's `GamesConfig` (its Wine prefix) while
-  it has none here. Which launchers are imported lives in
+  it has none here, and its installed entry in this app's store library
+  (`store_cache/{legendary,gog,nile}_library.json`, from Heroic's library
+  files or the stores' tools' files; Epic games also get legendary's
+  `metadata/<app>.json`), so they show in the Collection right away, even
+  while the store is not logged in here. Which launchers are imported lives in
   `local_library/launcher-imports.json`; the app's `services::launcher_imports`
   keeps them in sync. A `launcher` game's plan is a native process with a
   `Handoff`: when the launcher returns at once (Lutris already open passes
@@ -438,7 +463,8 @@ text size) and applies it.
   ignoring case), and one module per client (`battlenet`: the Agent's
   `product.db` protobuf and `Battle.net.config`; `ea`: `installerdata.xml`
   of each game; `ubisoft`: its `Installs` keys and
-  `ConnectSecureStorage.dat`; `rockstar`: its uninstall and `Rockstar
+  `ConnectSecureStorage.dat`, and `ubisoft_library` the account's library
+  from its cache; `rockstar`: its uninstall and `Rockstar
   Games` keys and the Social Club profiles). `games_folder` is the folder
   out of the prefix a client installs its games to, when one is chosen on
   its page: shown to Proton with the shared folders, with the ones it had
@@ -487,6 +513,19 @@ text size) and applies it.
   that changed, the network) leaves the Collection as the EA app's files
   make it. A game the user removed stays out of it
   (`clients.json`'s `removedOwned`, which the client's sync does not prune).
+  Ubisoft Connect's library needs no sign-in of Heronite's: each sync of its
+  installed games also reads, from its `cache` folder
+  (`%LOCALAPPDATA%\Ubisoft Game Launcher\cache`, or beside `upc.exe` for
+  older versions; in the prefix on Linux), `configuration/configurations`
+  (a protobuf record per product the client knows, with its YAML) and the
+  newest `ownership/<account>` (what the account owns, after a 264-byte
+  header), as Playnite's and GOG Galaxy's integrations do. The games the
+  account bought (not expired, not a trial, not lent by Ubisoft+), that are no DLC (`is_ulc`,
+  another product's `addons`), not another platform's
+  (`third_party_platform`), have something to start and a name (a
+  `localizations.default` key resolved) go through `owned::sync` under the
+  installed copy's app name (`ubisoft_<product id>`). A cache that is missing
+  or unreadable changes nothing.
 
 - **heronite-steam:** Steam games keep launching through Steam
   (`steam://rungameid`), with Steam's Proton and prefix. Their game settings
@@ -494,9 +533,11 @@ text size) and applies it.
   launch options line. `options` maps the line to the panel's settings keys
   and back (lines with shell syntax are only edited as text). While Steam
   runs, changes go through its CEF debugging interface (`client`, via
-  `heronite_shortcuts::steam_client`, whose port `debugger_addr` finds from
+  `heronite_shortcuts::steam_client`, whose port `debugger_addr_for` finds from
   what the `steamwebhelper` processes listen on (`heronite_platform::net`),
-  their command line and Chromium's `DevToolsActivePort`).
+  their command line and Chromium's `DevToolsActivePort`, translating Flatpak/Snap
+  sandbox paths and falling back to on-disk `DevToolsActivePort` when Heronite
+  itself runs in a Flatpak sandbox).
   Steam opens that interface only if its flag file is there when it starts,
   so `prepare_access` writes it into every Steam install found (native,
   Flatpak, Snap, and the one running) as soon as Heronite sees Steam: a Steam
@@ -520,7 +561,10 @@ text size) and applies it.
   from the client or, for the account, from Steam's
   `userdata/<id>/config/cloudstorage` files; the app's `steam_library` service
   does not read at all while the user turned reading Steam off); Steam's play time moves
-  the Steam entries up when it is ahead. A Steam entry still "Not played"
+  the Steam entries up when it is ahead (compared without the entry's
+  `awaySeconds`: Steam counts a game in the background as played, and the
+  time the sessions here left out stays out; Xbox's count is read the same
+  way). A Steam entry still "Not played"
   (the status the scan of the installed games gave it before the library was
   read; the scan now starts a game as "Played" when the cached library has
   play time for it) becomes "Played" once Steam has play time for it, unless
@@ -598,7 +642,13 @@ text size) and applies it.
   = the replay saved, held directions repeat, the right stick ← → one
   press each time, on Linux `ABS_RX`, on Windows XInput's right thumb). `audio` drives the default output, the microphone,
   the game's own streams and the other apps playing through `pactl`; `controller` reads the battery from
-  sysfs and disconnects Bluetooth controllers. `replay` runs gpu-screen-recorder (6.0 or newer, the
+  sysfs and disconnects Bluetooth controllers. `game_window` finds the game's window on the desktop
+  and gives it the focus (Hyprland, Sway, X11, Windows); `game_window::focus` only reads which
+  window has the focus and which processes have windows, for play time counted in focus: Hyprland's
+  socket, `swaymsg`, the X11 root window (`_NET_ACTIVE_WINDOW`, each window's process from the
+  X-Resource extension, which a sandbox's own numbering does not fool; also the Xwayland root KDE and
+  GNOME keep on Wayland, where a game that is a Wayland program is not known) and Windows'
+  foreground window. Other compositors, a gamescope session and the Flatpak cannot say. `replay` runs gpu-screen-recorder (6.0 or newer, the
   system's or the Flatpak) as a replay buffer: `info` reads its `--info`, `plan` builds the command
   (the monitor captured through KMS, the card's encoder only, NVENC / VA-API or Vulkan video, a
   constant bitrate, the buffer in RAM or on disk) and the memory estimate Settings shows (measured on
@@ -1143,7 +1193,7 @@ text size) and applies it.
 | `main.rs` | logging, CLI, single instance, signals, the GPUI loop |
 | `env.rs` | `HERONITE_*` switches (`flag`, `value`, `parse`) |
 | `system/` | lifecycle `hub/` (window, quit, launch requests, tray events), `cli`, `single_instance`, `signals`, `tray`, `notify`, `shortcuts` |
-| `services/` | long-lived entities shared by every screen: `downloads/` (the store service: Epic, GOG, Amazon Games), `session` (post-game work), `compression` (background lossless compression of the captures), `script_install` (the install from a script: worker thread, questions, progress), `update/` (app updates: checks, download, restart), `replay` (the replay buffer, Settings → Replay, off by default, on or off per game in Game settings → Performance: starts gpu-screen-recorder a few seconds after a game is running, again when the options change (one recorder at a time, never during a save) and ends it with the last game, a game that has it off, or when the overlay turns it off for the session; it owns `replay.json` and writes it in order; a save moves the file from the hidden `.heronite-replay` folder of the captures root into `<game folder>/replays/`, named like the captures), `proton_setup` (the newest GE-Proton downloaded on its own when an install dialog finds no Wine or Proton, through the app's one `WineManager`, which the Wine Manager page shares; it becomes the default Wine; it also keeps the installed `-latest` builds up to date (`autoUpdateLatestProton`, on by default): three minutes after the start and then every six hours it checks only the sources that have one, through `heronite_wine::checks` (the release feed first, an API call only when something was published), and downloads a new release in the background, never while a game runs. `HERONITE_WINE_ONLY_TOOLS=1` makes the detection see only the data folder's builds, to try it with a copy), `launcher_imports` (the games of Heroic, Lutris, Bottles and Faugus, Heroic and Playnite on Windows: which are on this PC, turning an import on or off, keeping the ones on in sync every quarter of an hour and on the refresh button of the ☰ menu; Heroic is turned on only in Settings → Other launchers, never from the Collection's welcome or the first-start dialog), `clients/` (the store clients, `heronite_clients`, under Wine on Linux and as they are on Windows: their setup, opening, closing and sign-in; it starts with the app and costs nothing while none is set up: it looks at them ten seconds after the start and every quarter of an hour, syncing the installed ones' games into the Collection; whether a client runs is asked every 3 s while its page is on screen and every 15 s while a client opened from here runs, and one that closes, or whose game ended, is synced; `HERONITE_DEBUG_CLIENT=<id>:<state>` shows a state without Wine, see `debug.rs`), `achievements` (each game's local copy read when the Collection shows it and refreshed when older than six hours, 20 s after a session ends, from the focus panel, the dialog and Settings → "Update now", one game at a time; new unlocks become a desktop notification (off by default); it also signs the emulators in to RetroAchievements: at start, on sign-in, when the options change and after a game for one that was open, and on sign-out clears only the emulators holding this account), `sync` (the cloud account, `heronite_sync`: the library sync 20 s after start, 5 s after each game and every ten minutes, never during a game, plus "Sync now"; it connects the account on a thread of its own while the browser sign-in waits, and a sync that changed the Collection makes it reload; `uploads` is one queue for the rest: a backup as it is made (`upkeep`), the saves after each game, the screenshots when the compression has nothing left, one upload at a time on a thread of its own, stopped by a game launch and resumed after it, tried again after 2, 5, 15 then 30 minutes when the account refuses requests, stopped when the app quits and resumed at the next start; `cloud_backups` lists, brings and restores the backups in the account), `steam_library` (reads the Steam library while Steam runs: every few seconds until the first read, then every ten minutes; opens and restarts Steam for the welcome, and tells "starting" from "needs a restart" by the `steamwebhelper` command line; at start it ends and deletes a Steam sign-in an earlier version saved. Stores → Steam has a switch, "Read my Steam library" (`readSteamLibrary` in `local_library/settings.json`, on by default): off, the service never looks at Steam (state `Off`: no check, no read, no open or restart, no Collection pill) and `refresh_local_install_states` adds no installed Steam game; the Steam games already in the Collection stay. "Remove Steam games" (`steam_library/remove.rs`, asked first in the page's card) turns reading off (waiting for a read that runs), deletes the Steam entries the app added (`heroniteSteamAuto`, or the Playnite id `steam_<id>` that scans before the mark wrote) in one pass over each file, like "Remove from Collection" but without touching Steam's own files, removing only the shortcuts whose command names the game and leaving running games in, and empties the cached library, so a game from another store or one the user added stays, only without Steam's copy as its twin. The switch is saved by one writer at a time with the latest value; the cached library's `installed` flags keep following the manifests while reading is off), `widgets`, `mods/` (see `docs/MODS.md`: one entity with each game's mod list shared with the job threads (a change shows at once and is saved in the background, always from the latest list), the jobs (a thread each: download, unpack, FOMOD questions, commit; installs of a game take turns, three downloads at most), `nxm://` / `ror2mm://` links matched to an installed game (`links.rs`) or asked with a picker, the Nexus Mods account, `xdg-mime` handlers (`handlers.rs`), Steam launch options for DLL overrides (`steam.rs`), and the launch hook `ModsLaunch` (`launch.rs`, the `heronite_launch::GameMods` that mounts the mods around a session); Settings → Mods is `pages/settings/mods.rs`), `game_folders` (where a game's files are: shared by the Details panel and the mods) |
+| `services/` | long-lived entities shared by every screen: `downloads/` (the store service: Epic, GOG, Amazon Games), `session` (post-game work), `compression` (background lossless compression of the captures), `script_install` (the install from a script: worker thread, questions, progress), `update/` (app updates: checks, download, restart), `replay` (the replay buffer, Settings → Replay, off by default, on or off per game in Game settings → Performance: starts gpu-screen-recorder a few seconds after a game is running, again when the options change (one recorder at a time, never during a save) and ends it with the last game, a game that has it off, or when the overlay turns it off for the session; it owns `replay.json` and writes it in order; a save moves the file from the hidden `.heronite-replay` folder of the captures root into `<game folder>/replays/`, named like the captures), `proton_setup` (the newest GE-Proton downloaded on its own when an install dialog finds no Wine or Proton, through the app's one `WineManager`, which the Wine Manager page shares; it becomes the default Wine; it also keeps the installed `-latest` builds up to date (`autoUpdateLatestProton`, on by default): three minutes after the start and then every six hours it checks only the sources that have one, through `heronite_wine::checks` (the release feed first, an API call only when something was published), and downloads a new release in the background, never while a game runs. `HERONITE_WINE_ONLY_TOOLS=1` makes the detection see only the data folder's builds, to try it with a copy), `launcher_imports` (the games of Heroic, Lutris, Bottles and Faugus, Heroic and Playnite on Windows: which are on this PC, turning an import on or off, keeping the ones on in sync every quarter of an hour and on the refresh button of the ☰ menu; Heroic is turned on only in Settings → Other launchers, never from the Collection's welcome or the first-start dialog), `clients/` (the store clients, `heronite_clients`, under Wine on Linux and as they are on Windows: their setup, opening, closing and sign-in; it starts with the app and costs nothing while none is set up: it looks at them ten seconds after the start and every quarter of an hour, syncing the installed ones' games into the Collection (and the ones Ubisoft Connect's cache says the account owns, not installed); whether a client runs is asked every 3 s while its page is on screen and every 15 s while a client opened from here runs, and one that closes, or whose game ended, is synced; `HERONITE_DEBUG_CLIENT=<id>:<state>` shows a state without Wine, see `debug.rs`), `achievements` (each game's local copy read when the Collection shows it and refreshed when older than six hours, 20 s after a session ends, from the focus panel, the dialog and Settings → "Update now", one game at a time; new unlocks become a desktop notification (off by default); it also signs the emulators in to RetroAchievements: at start, on sign-in, when the options change and after a game for one that was open, and on sign-out clears only the emulators holding this account), `sync` (the cloud account, `heronite_sync`: the library sync 20 s after start, 5 s after each game and every ten minutes, never during a game, plus "Sync now"; it connects the account on a thread of its own while the browser sign-in waits, and a sync that changed the Collection makes it reload; `uploads` is one queue for the rest: a backup as it is made (`upkeep`), the saves after each game, the screenshots when the compression has nothing left, one upload at a time on a thread of its own, stopped by a game launch and resumed after it, tried again after 2, 5, 15 then 30 minutes when the account refuses requests, stopped when the app quits and resumed at the next start; `cloud_backups` lists, brings and restores the backups in the account), `steam_library` (reads the Steam library while Steam runs: every few seconds until the first read, then every ten minutes; opens and restarts Steam for the welcome, and tells "starting" from "needs a restart" by the `steamwebhelper` command line; at start it ends and deletes a Steam sign-in an earlier version saved. Stores → Steam has a switch, "Read my Steam library" (`readSteamLibrary` in `local_library/settings.json`, on by default): off, the service never looks at Steam (state `Off`: no check, no read, no open or restart, no Collection pill) and `refresh_local_install_states` adds no installed Steam game; the Steam games already in the Collection stay. "Remove Steam games" (`steam_library/remove.rs`, asked first in the page's card) turns reading off (waiting for a read that runs), deletes the Steam entries the app added (`heroniteSteamAuto`, or the Playnite id `steam_<id>` that scans before the mark wrote) in one pass over each file, like "Remove from Collection" but without touching Steam's own files, removing only the shortcuts whose command names the game and leaving running games in, and empties the cached library, so a game from another store or one the user added stays, only without Steam's copy as its twin. The switch is saved by one writer at a time with the latest value; the cached library's `installed` flags keep following the manifests while reading is off), `widgets`, `mods/` (see `docs/MODS.md`: one entity with each game's mod list shared with the job threads (a change shows at once and is saved in the background, always from the latest list), the jobs (a thread each: download, unpack, FOMOD questions, commit; installs of a game take turns, three downloads at most), `nxm://` / `ror2mm://` links matched to an installed game (`links.rs`) or asked with a picker, the Nexus Mods account, `xdg-mime` handlers (`handlers.rs`), Steam launch options for DLL overrides (`steam.rs`), and the launch hook `ModsLaunch` (`launch.rs`, the `heronite_launch::GameMods` that mounts the mods around a session); Settings → Mods is `pages/settings/mods.rs`), `game_folders` (where a game's files are: shared by the Details panel and the mods) |
 | `runtime.rs` | bridge between `heronite-launch` and the UI |
 | `diagnosis/` | the launch diagnosis for the UI: `gather` reads what `heronite_launch::diagnose` needs for a game, `apply` applies a fix (winetricks components, game settings, the best Proton, ending a wineserver, `vm.max_map_count` through `pkexec`), `text` says it; the fixes applied this run are remembered so one that did not help is not offered as the answer again. The Collection runs it when a game ends within `FAILED_LAUNCH_WINDOW` and opens `dialogs/launch_problem`; without a window the cause goes into the notification |
 | `overlay/` | the in-game overlay (off by default): `OverlayService` follows the launch events like `services::session`, runs `heronite_overlay::input` while a game runs, and opens the panel (`panel/`, its Notes tab in `notes.rs` with the compact on-screen keyboard, its Achievements tab in `achievements.rs` from `services::achievements` when the game has a set, the media row of Home and Audio in `media.rs`) and notices (`toast.rs`; achievement notices queue) through `window.rs`: Wayland layer-shell on Linux, native topmost tool windows on Windows (`window/windows.rs`, HWND placement/focus in `heronite-platform::overlay_window`). Windows notices do not activate and pass pointer input through; a keyboard panel returns focus only while it still owns foreground. The keyboard shortcut uses the existing capture `GlobalHotkey` (Windows: `RegisterHotKey`, Ctrl+Shift+G default). `labels.rs` has every text that names the controller chord (Guide on Linux, Back + Start on Windows), for Settings, its search, the palette, "Getting started" and the panel. `moment.rs` marks a moment in the game's journal (a capture and an empty note); Linux-only `Feature::Replay` gates `services::replay` and its controls independently of the overlay; `replay.rs` saves the replay and marks it as a moment (`clip` in the journal entry) |

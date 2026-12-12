@@ -90,6 +90,28 @@ On atomic desktops (Bazzite, Silverblue, Kinoite), add the [COPR repo file](http
 
 </details>
 
+<details>
+<summary><b>NixOS / Nix</b></summary>
+
+#### ❄️ NixOS and Nix
+
+Run it from the flake (it builds from source the first time):
+
+```bash
+nix run github:RafaelGoulartB/Heronite
+```
+
+On NixOS, add the flake as an input and its module:
+
+```nix
+imports = [ inputs.heronite.nixosModules.default ];
+programs.heronite.enable = true;
+```
+
+`nix flake update` and a rebuild install new versions. The overlay, Home Manager, the package's options, and the note on native Linux games (`programs.nix-ld`) are in [`packaging/nix`](packaging/nix/README.md).
+
+</details>
+
 
 
 The Windows files are not code-signed yet, so SmartScreen may warn about them: choose **More info**, then **Run anyway**.
@@ -125,7 +147,7 @@ The Windows files are not code-signed yet, so SmartScreen may warn about them: c
 
 ## Configure and play
 
-- **Wine and Proton (Linux):** per-game version and prefix, DXVK, gamescope, FPS limit, DLSS/FSR upgrades, Winetricks, and Lossless Scaling frame generation.
+- **Wine and Proton (Linux):** per-game version and prefix, DXVK, gamescope, FPS limit, DLSS/FSR upgrades, Winetricks, and frame generation: [MAKO FG](https://github.com/eugeniosegala/MAKO), free and downloaded by Heronite when you pick it, or Lossless Scaling through lsfg-vk.
 - **Wine Manager (Linux):** download Proton-CachyOS, GE-Proton, and other builds, and manage prefixes.
 - **Launching:** scripts before and after, programs alongside (like trainers), and presets to reuse.
 - **Sandbox (Linux):** run untrusted games without network or access to your home folder.
@@ -176,7 +198,7 @@ A controller-first layout for the couch or a TV. Turn it on from the ☰ menu, t
 ## Make it yours
 
 - **Appearance:** dark or light, accent colour, fonts, density, and a background picture.
-- **Language:** English, Portuguese (Brazil), Spanish, German, French, Chinese (Simplified), and Russian.
+- **Language:** English, Portuguese (Brazil), Spanish, German, French, Chinese (Simplified), Russian, and Turkish.
 - **Saves and backups:** Ludusavi save backups after each session (and, if you choose, every 15 minutes to 2 hours while you play), and scheduled Collection backups.
 - **Sync:** status, ratings, notes, and play time stay the same across your PCs or both sides of a dual boot, through a shared folder or a cloud account ([rclone](https://rclone.org/)), which can also keep your backups, saves, and screenshots.
 - **Storage:** see what your games take on each disk and clean up leftovers.

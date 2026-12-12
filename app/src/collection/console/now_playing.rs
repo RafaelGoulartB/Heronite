@@ -97,6 +97,15 @@ pub(super) fn started_at(app_name: &str) -> Option<Instant> {
     STARTED.lock().unwrap_or_else(|e| e.into_inner()).as_ref()?.get(app_name).copied()
 }
 
+/// The seconds of `app_name`'s session to show: since this run saw it
+/// start, or the time played as the launcher counts it once some of the
+/// session was left out (the game in the background, see
+/// `heronite_launch::focus`).
+pub(super) fn session_secs(runtime: &crate::runtime::GameRuntime, app_name: &str) -> u64 {
+    let counted = runtime.played(app_name).filter(|(_, away)| !away.is_zero()).map(|(played, _)| played);
+    counted.or_else(|| started_at(app_name).map(|t| t.elapsed())).map_or(0, |t| t.as_secs())
+}
+
 /// The session's time as a clock: "4:07", "1:02:33".
 fn clock(secs: u64) -> String {
     let (h, m, s) = (secs / 3600, secs % 3600 / 60, secs % 60);
@@ -250,8 +259,7 @@ impl CollectionView {
         let Some((_, pid, np)) = self.console.launch.playing_mut() else { return Vec::new() };
         let (focus, confirming) = (np.focus, np.confirm.is_some());
         let can_focus = pid.is_some_and(|p| p > 1) && heronite_overlay::game_window::supported();
-        let since = started_at(&game.app_name);
-        let secs = since.map_or(0, |t| t.elapsed().as_secs());
+        let secs = session_secs(&self.runtime, &game.app_name);
         np.shown_secs = secs;
         let win_w = f32::from(crate::ui::content_size(window).width) / f32::from(u(1.));
         let f = fit(win_w);

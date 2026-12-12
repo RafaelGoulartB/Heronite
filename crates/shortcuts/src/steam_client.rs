@@ -7,9 +7,12 @@
 //! Steam only opens the interface (HTTP + WebSocket on `127.0.0.1`) when the
 //! flag file [`FLAG_FILE`] exists in its install folder at start. Older
 //! clients and Steam on Windows ask for port 8080; current Linux ones pick a
-//! port at each start. [`debugger_addr`] finds it from what the
+//! port at each start. [`debugger_addr_for`] finds it from what the
 //! `steamwebhelper` processes listen on, their command line and Chromium's
-//! `DevToolsActivePort` file.
+//! `DevToolsActivePort` file. A Steam in a sandbox (Flatpak, Snap) names
+//! those paths as it sees them, so they are mapped onto the host first; when
+//! its processes cannot be seen at all (Heronite in a Flatpak), the file is
+//! looked for in Steam's folders.
 //!
 //! A fixed port can be taken by another program (a torrent client's web
 //! interface, a development server): Steam's interface then never opens and
@@ -26,6 +29,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context, Result};
+use heronite_data::steam_roots::{self, SteamKind};
 use heronite_i18n::tr;
 use serde_json::{json, Value};
 
@@ -34,14 +38,53 @@ pub const FLAG_FILE: &str = ".cef-enable-remote-debugging";
 /// Where older Steam clients serve the debugger.
 pub const DEFAULT_ADDR: &str = "127.0.0.1:8080";
 
-/// Address of the running Steam's debugger ([`debugger_port`]), else
-/// [`DEFAULT_ADDR`].
-pub fn debugger_addr() -> String {
+/// Address of the running Steam's debugger, and what told it (for the log):
+/// the `steamwebhelper` processes ([`debugger_port`]) when they are seen;
+/// inside Heronite's Flatpak sandbox (where host processes are hidden), the
+/// newest `DevToolsActivePort` in the Steam folders `installs` and the usual
+/// ones under `home`; else [`DEFAULT_ADDR`].
+pub fn debugger_addr_for(installs: &[PathBuf], home: &Path) -> (String, String) {
     let helpers = running_webhelpers();
     let pids: Vec<u32> = helpers.iter().map(|h| h.pid).collect();
     let listening = if pids.is_empty() { Vec::new() } else { heronite_platform::net::ports_of(&pids) };
-    let active = helpers.iter().find_map(|h| active_port_file(&h.args)).and_then(|f| read_active_port(&f));
-    debugger_port(port_of(&helpers), active, &listening).map(|p| format!("127.0.0.1:{p}")).unwrap_or_else(|| DEFAULT_ADDR.to_string())
+    debugger_addr_from(&helpers, &listening, installs, home, heronite_platform::flatpak::active())
+}
+
+/// [`debugger_addr_for`] with the helpers, listening ports and whether disk
+/// fallback (`DevToolsActivePort` without visible helpers) is allowed given.
+fn debugger_addr_from(
+    helpers: &[Helper],
+    listening: &[u16],
+    installs: &[PathBuf],
+    home: &Path,
+    allow_disk_fallback: bool,
+) -> (String, String) {
+    let addr = |port: u16| format!("127.0.0.1:{port}");
+    let fallback = || (DEFAULT_ADDR.to_string(), format!("default {DEFAULT_ADDR}"));
+    if helpers.is_empty() {
+        if !allow_disk_fallback {
+            return fallback();
+        }
+        // A file can be left by an earlier start: the newest is the likeliest
+        // of the client that runs now.
+        let mut files: Vec<(std::time::SystemTime, PathBuf)> = steam_roots::htmlcache_port_files(installs, home)
+            .into_iter()
+            .filter_map(|file| Some((std::fs::metadata(&file).ok()?.modified().ok()?, file)))
+            .collect();
+        files.sort_by_key(|(modified, _)| std::cmp::Reverse(*modified));
+        let found = files.into_iter().find_map(|(_, file)| Some((read_active_port(&file)?, file)));
+        return found.map(|(port, file)| (addr(port), format!("DevToolsActivePort {}", file.display()))).unwrap_or_else(fallback);
+    }
+    let asked = port_of(helpers);
+    let file = helpers.iter().find_map(|h| active_port_file(h, home));
+    let active = file.as_deref().and_then(read_active_port);
+    let Some(port) = debugger_port(asked, active, listening) else { return fallback() };
+    let reason = match file {
+        _ if asked == Some(port) => format!("webhelper port {port}"),
+        Some(file) if active == Some(port) => format!("DevToolsActivePort {}", file.display()),
+        _ => "webhelper listening socket".to_string(),
+    };
+    (addr(port), reason)
 }
 
 /// The debugger's port: the one the `steamwebhelper` was asked for
@@ -55,13 +98,24 @@ fn debugger_port(asked: Option<u16>, active: Option<u16>, listening: &[u16]) -> 
     asked.filter(heard).or(active.filter(heard)).or(asked).or(listening.first().copied()).or(active)
 }
 
+/// The first of `paths` that exists, else the first: where a folder that
+/// is still to be made is expected.
+fn first_existing(paths: Vec<PathBuf>) -> Option<PathBuf> {
+    paths.iter().find(|p| p.exists()).or(paths.first()).cloned()
+}
+
 /// Where Chromium writes the port it picked: `DevToolsActivePort` in the
-/// helper's profile folder (`--user-data-dir`, or Steam's `-cachedir`).
-fn active_port_file(args: &[String]) -> Option<PathBuf> {
-    args.iter()
+/// helper's profile folder (`--user-data-dir`, or Steam's `-cachedir`), as
+/// the host sees it.
+fn active_port_file(helper: &Helper, home: &Path) -> Option<PathBuf> {
+    let dir = helper
+        .args
+        .iter()
         .find_map(|a| a.strip_prefix("--user-data-dir=").or_else(|| a.strip_prefix("-cachedir=")))
-        .filter(|d| !d.is_empty())
-        .map(|d| Path::new(d.trim_matches('"')).join("DevToolsActivePort"))
+        .map(|d| d.trim_matches('"'))
+        .filter(|d| !d.is_empty())?;
+    let dirs = steam_roots::translate_sandbox_paths(Path::new(dir), helper.kind(), home);
+    first_existing(dirs.into_iter().map(|d| d.join("DevToolsActivePort")).collect())
 }
 
 /// The first line of a `DevToolsActivePort` file.
@@ -165,6 +219,16 @@ fn shared_context_path(targets: &Value) -> Result<String> {
 struct Helper {
     pid: u32,
     args: Vec<String>,
+    /// The text of `/proc/<pid>/cgroup`, which names the sandbox it runs in
+    /// (empty on Windows, and when it cannot be read).
+    cgroup: String,
+}
+
+impl Helper {
+    /// The kind of Steam it belongs to: its paths are that Steam's.
+    fn kind(&self) -> SteamKind {
+        steam_roots::kind_of_cgroup(&self.cgroup)
+    }
 }
 
 /// The running `steamwebhelper` processes: read from `/proc` on Linux (a
@@ -176,7 +240,7 @@ fn running_webhelpers() -> Vec<Helper> {
         snapshot()
             .into_iter()
             .filter(|p| p.name.to_ascii_lowercase().starts_with("steamwebhelper"))
-            .filter_map(|p| Some(Helper { pid: p.pid, args: command_line(p.pid)? }))
+            .filter_map(|p| Some(Helper { pid: p.pid, args: command_line(p.pid)?, cgroup: String::new() }))
             .collect()
     }
     #[cfg(not(windows))]
@@ -193,7 +257,8 @@ pub struct Webhelper {
     /// Steam read [`FLAG_FILE`] when it started, so the client answers once
     /// it finishes starting (and the user signs in, if asked).
     pub debugging: bool,
-    /// The Steam folder it runs from (`-steampath=<folder>/ubuntu12_32/steam`).
+    /// The Steam folder it runs from (`-steampath=<folder>/ubuntu12_32/steam`),
+    /// as the host sees it.
     pub steam_root: Option<PathBuf>,
     /// The port it was asked to open (`Some(0)`: Chromium picks one).
     pub asked_port: Option<u16>,
@@ -203,7 +268,7 @@ pub struct Webhelper {
 
 /// The `steamwebhelper` of the running Steam, if it started already.
 pub fn webhelper() -> Option<Webhelper> {
-    webhelper_of(running_webhelpers())
+    webhelper_of(running_webhelpers(), &heronite_platform::dirs::home().unwrap_or_default())
 }
 
 /// The `steamwebhelper` processes under `proc`.
@@ -213,17 +278,22 @@ fn webhelpers_in(proc: &Path) -> impl Iterator<Item = Helper> {
         let pid = entry.file_name().to_str()?.parse().ok()?;
         let cmdline = std::fs::read(entry.path().join("cmdline")).ok()?;
         let args: Vec<String> = cmdline.split(|b| *b == 0).map(|a| String::from_utf8_lossy(a).into_owned()).collect();
-        args.first()?.rsplit('/').next()?.starts_with("steamwebhelper").then_some(Helper { pid, args })
+        if !args.first()?.rsplit('/').next()?.starts_with("steamwebhelper") {
+            return None;
+        }
+        let cgroup = std::fs::read_to_string(entry.path().join("cgroup")).unwrap_or_default();
+        Some(Helper { pid, args, cgroup })
     })
 }
 
 #[cfg(test)]
-fn webhelper_in(proc: &Path) -> Option<Webhelper> {
-    webhelper_of(webhelpers_in(proc).collect())
+fn webhelper_in(proc: &Path, home: &Path) -> Option<Webhelper> {
+    webhelper_of(webhelpers_in(proc).collect(), home)
 }
 
-/// What the command lines of the `steamwebhelper` processes tell.
-fn webhelper_of(all: Vec<Helper>) -> Option<Webhelper> {
+/// What the command lines of the `steamwebhelper` processes tell, with
+/// `home` the user's home folder (a sandboxed Steam's paths are under it).
+fn webhelper_of(all: Vec<Helper>, home: &Path) -> Option<Webhelper> {
     // Its renderer and GPU children share the name; the main process is the
     // one with `-steampath`, but any of them tells whether debugging is on.
     if all.is_empty() {
@@ -232,7 +302,10 @@ fn webhelper_of(all: Vec<Helper>) -> Option<Webhelper> {
     let args = || all.iter().flat_map(|h| &h.args);
     let asked_port = args().find_map(|a| a.strip_prefix("--remote-debugging-port=")?.parse().ok());
     let debugging = args().any(|a| a.starts_with("--remote-debugging-port="));
-    let steam_root = args().find_map(|a| steam_root_of(Path::new(a.strip_prefix("-steampath=")?)));
+    let steam_root = all.iter().find_map(|h| {
+        let root = h.args.iter().find_map(|a| steam_root_of(Path::new(a.strip_prefix("-steampath=")?)))?;
+        first_existing(steam_roots::translate_sandbox_paths(&root, h.kind(), home))
+    });
     Some(Webhelper { debugging, steam_root, asked_port, pids: all.iter().map(|h| h.pid).collect() })
 }
 
@@ -830,8 +903,9 @@ mod tests {
             std::fs::create_dir_all(proc.join(pid)).unwrap();
             std::fs::write(proc.join(pid).join("cmdline"), args.join("\0")).unwrap();
         };
+        let home = Path::new("/home/u");
         add("10", &["/usr/bin/steam"]);
-        assert_eq!(webhelper_in(proc), None);
+        assert_eq!(webhelper_in(proc, home), None);
         add("11", &["./steamwebhelper", "-nocrashdialog", "-steampath=/home/u/.local/share/Steam/ubuntu12_32/steam"]);
         add("12", &["/s/ubuntu12_64/steamwebhelper", "--type=zygote"]);
         let root = Some(PathBuf::from("/home/u/.local/share/Steam"));
@@ -842,14 +916,166 @@ mod tests {
             })
         };
         assert_eq!(
-            pids(webhelper_in(proc)),
+            pids(webhelper_in(proc, home)),
             Some(Webhelper { debugging: false, steam_root: root.clone(), asked_port: None, pids: vec![11, 12] })
         );
         add("13", &["/s/ubuntu12_64/steamwebhelper", "--type=renderer", "--remote-debugging-port=51605"]);
         assert_eq!(
-            pids(webhelper_in(proc)),
+            pids(webhelper_in(proc, home)),
             Some(Webhelper { debugging: true, steam_root: root, asked_port: Some(51605), pids: vec![11, 12, 13] })
         );
+    }
+
+    const FLATPAK_CGROUP: &str =
+        "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-flatpak-com.valvesoftware.Steam-123456.scope\n";
+    const SNAP_CGROUP: &str =
+        "0::/user.slice/user-1000.slice/user@1000.service/app.slice/snap.steam.steam-0f3c8e5a-1b2c-4d5e-8f90-123456789abc.scope\n";
+
+    fn helper(pid: u32, cgroup: &str, args: &[String]) -> Helper {
+        Helper { pid, args: args.to_vec(), cgroup: cgroup.to_string() }
+    }
+
+    /// The file a reason names (`DevToolsActivePort <file>`).
+    fn file_of(reason: &str) -> &Path {
+        Path::new(reason.strip_prefix("DevToolsActivePort ").unwrap_or_else(|| panic!("{reason}")))
+    }
+
+    #[test]
+    fn the_cgroup_of_a_helper_is_read_next_to_its_command_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let proc = dir.path();
+        for (pid, cgroup) in [("11", Some(FLATPAK_CGROUP)), ("12", None)] {
+            std::fs::create_dir_all(proc.join(pid)).unwrap();
+            std::fs::write(proc.join(pid).join("cmdline"), "./steamwebhelper\0--type=zygote").unwrap();
+            if let Some(cgroup) = cgroup {
+                std::fs::write(proc.join(pid).join("cgroup"), cgroup).unwrap();
+            }
+        }
+        let mut found: Vec<Helper> = webhelpers_in(proc).collect();
+        found.sort_by_key(|h| h.pid);
+        assert_eq!(found[0].kind(), SteamKind::Flatpak);
+        assert_eq!((found[1].cgroup.as_str(), found[1].kind()), ("", steam_roots::kind_of_cgroup("")));
+    }
+
+    #[test]
+    fn a_sandboxed_helper_names_its_steam_folder_as_the_host_sees_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let steampath = format!("-steampath={}/.local/share/Steam/ubuntu12_32/steam", home.display());
+        let root = |all: Vec<Helper>| webhelper_of(all, home).unwrap().steam_root.unwrap();
+        let flatpak = home.join(".var/app/com.valvesoftware.Steam");
+
+        // The Flatpak: the folder under the home it sees while neither is
+        // there, then the one that is.
+        let in_flatpak = || vec![helper(1, FLATPAK_CGROUP, std::slice::from_ref(&steampath))];
+        assert_eq!(root(in_flatpak()), flatpak.join(".local/share/Steam"));
+        std::fs::create_dir_all(flatpak.join("data/Steam")).unwrap();
+        assert_eq!(root(in_flatpak()), flatpak.join("data/Steam"));
+        std::fs::create_dir_all(flatpak.join(".local/share/Steam")).unwrap();
+        assert_eq!(root(in_flatpak()), flatpak.join(".local/share/Steam"));
+
+        // The Snap's home is its own folder; a path already there stays.
+        let snap = home.join("snap/steam/common/.local/share/Steam");
+        assert_eq!(root(vec![helper(1, SNAP_CGROUP, std::slice::from_ref(&steampath))]), snap);
+        let seen_from_the_host = format!("-steampath={}/ubuntu12_32/steam", snap.display());
+        assert_eq!(root(vec![helper(1, SNAP_CGROUP, &[seen_from_the_host])]), snap);
+
+        // A native Steam names the host's own folder.
+        assert_eq!(root(vec![helper(1, "0::/user.slice\n", &[steampath])]), home.join(".local/share/Steam"));
+    }
+
+    #[test]
+    fn a_sandboxed_helper_s_port_file_is_read_where_the_host_keeps_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let flatpak = home.join(".var/app/com.valvesoftware.Steam");
+        let seen = |flag: &str, path: &str| vec![format!("{flag}={}/{path}", home.display()), "--remote-debugging-port=0".to_string()];
+
+        // `-cachedir` under `~/.cache`: Flatpak's `cache` folder.
+        let cache = flatpak.join("cache/Steam/htmlcache");
+        std::fs::create_dir_all(&cache).unwrap();
+        std::fs::write(cache.join("DevToolsActivePort"), "40111\n/devtools/browser/abc\n").unwrap();
+        let in_flatpak = helper(7, FLATPAK_CGROUP, &seen("-cachedir", ".cache/Steam/htmlcache"));
+        assert_eq!(active_port_file(&in_flatpak, home), Some(cache.join("DevToolsActivePort")));
+        let (addr, reason) = debugger_addr_from(std::slice::from_ref(&in_flatpak), &[40111], &[], home, false);
+        assert_eq!(addr, "127.0.0.1:40111");
+        assert_eq!(file_of(&reason), cache.join("DevToolsActivePort"));
+
+        // `--user-data-dir` in Steam's own folder: under the Flatpak's home.
+        let profile = flatpak.join(".local/share/Steam/config/htmlcache");
+        std::fs::create_dir_all(&profile).unwrap();
+        std::fs::write(profile.join("DevToolsActivePort"), "40222\n").unwrap();
+        let in_flatpak = helper(7, FLATPAK_CGROUP, &seen("--user-data-dir", ".local/share/Steam/config/htmlcache"));
+        assert_eq!(debugger_addr_from(&[in_flatpak], &[], &[], home, false).0, "127.0.0.1:40222");
+
+        // The Snap; the file is not written yet: where it is expected.
+        let in_snap = helper(8, SNAP_CGROUP, &seen("-cachedir", ".local/share/Steam/config/htmlcache"));
+        let expected = home.join("snap/steam/common/.local/share/Steam/config/htmlcache/DevToolsActivePort");
+        assert_eq!(active_port_file(&in_snap, home), Some(expected.clone()));
+        assert_eq!(
+            debugger_addr_from(std::slice::from_ref(&in_snap), &[], &[], home, false),
+            (DEFAULT_ADDR.to_string(), "default 127.0.0.1:8080".to_string())
+        );
+        std::fs::create_dir_all(expected.parent().unwrap()).unwrap();
+        std::fs::write(&expected, "40333\n").unwrap();
+        assert_eq!(debugger_addr_from(&[in_snap], &[], &[], home, false).0, "127.0.0.1:40333");
+    }
+
+    #[test]
+    fn the_address_says_what_told_it() {
+        let home = Path::new("/nonexistent/home");
+        let args = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let asked = helper(1, "", &args(&["./steamwebhelper", "--remote-debugging-port=39445"]));
+        assert_eq!(
+            debugger_addr_from(std::slice::from_ref(&asked), &[39445], &[], home, false),
+            ("127.0.0.1:39445".to_string(), "webhelper port 39445".to_string())
+        );
+        // Not listening yet: the asked port still.
+        assert_eq!(debugger_addr_from(&[asked], &[], &[], home, false).1, "webhelper port 39445");
+        // Chromium picked the port and the file is not readable: what the helper listens on.
+        let picked = helper(1, "", &args(&["./steamwebhelper", "--remote-debugging-port=0"]));
+        assert_eq!(
+            debugger_addr_from(std::slice::from_ref(&picked), &[41234], &[], home, false),
+            ("127.0.0.1:41234".to_string(), "webhelper listening socket".to_string())
+        );
+        // A helper without the interface (Steam started without the flag).
+        let plain = helper(1, "", &args(&["./steamwebhelper", "--type=zygote"]));
+        assert_eq!(debugger_addr_from(&[plain], &[], &[], home, false), (DEFAULT_ADDR.to_string(), "default 127.0.0.1:8080".to_string()));
+        assert_eq!(debugger_addr_from(&[], &[], &[], home, false), (DEFAULT_ADDR.to_string(), "default 127.0.0.1:8080".to_string()));
+    }
+
+    #[test]
+    fn without_visible_helpers_the_port_file_on_disk_tells_the_address() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let write = |file: &Path, text: &str, age_secs: u64| {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+            let when = std::time::SystemTime::now() - Duration::from_secs(age_secs);
+            std::fs::File::options().write(true).open(file).unwrap().set_modified(when).unwrap();
+        };
+        assert_eq!(debugger_addr_from(&[], &[], &[], &home, true).1, "default 127.0.0.1:8080");
+
+        // Left by a native Steam last week; the Flatpak's is from this start.
+        let stale = home.join(".cache/Steam/htmlcache/DevToolsActivePort");
+        write(&stale, "40001\n", 7 * 24 * 3600);
+        let flatpak = home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam/config/htmlcache/DevToolsActivePort");
+        write(&flatpak, "40002\n/devtools/browser/abc\n", 60);
+        // Outside a sandbox, a stale port file on disk is ignored while Steam is closed.
+        assert_eq!(debugger_addr_from(&[], &[], &[], &home, false), (DEFAULT_ADDR.to_string(), "default 127.0.0.1:8080".to_string()));
+        let (addr, reason) = debugger_addr_from(&[], &[], &[], &home, true);
+        assert_eq!(addr, "127.0.0.1:40002");
+        assert_eq!(file_of(&reason), flatpak);
+
+        // A Steam folder outside the usual ones, given by the caller.
+        let install = dir.path().join("mnt/Steam");
+        write(&install.join("config/htmlcache/DevToolsActivePort"), "40003\n", 5);
+        assert_eq!(debugger_addr_from(&[], &[], std::slice::from_ref(&install), &home, true).0, "127.0.0.1:40003");
+        assert_eq!(debugger_addr_from(&[], &[], &[], &home, true).0, "127.0.0.1:40002", "not looked for without its folder");
+
+        // The newest file names no port (being written, or port 0): the next one.
+        write(&install.join("config/htmlcache/DevToolsActivePort"), "0\n", 1);
+        assert_eq!(debugger_addr_from(&[], &[], &[install], &home, true).0, "127.0.0.1:40002");
     }
 
     #[cfg(windows)]
@@ -863,8 +1089,8 @@ mod tests {
             "--remote-debugging-port=8080",
         ]);
         let crash = args(&[r"C:\Program Files (x86)\Steam\bin\cef\cef.win64\steamwebhelper.exe", "--type=crashpad-handler"]);
-        let (main, crash) = (Helper { pid: 1, args: main }, Helper { pid: 2, args: crash });
-        let found = webhelper_of(vec![crash.clone(), main.clone()]).unwrap();
+        let (main, crash) = (helper(1, "", &main), helper(2, "", &crash));
+        let found = webhelper_of(vec![crash.clone(), main.clone()], Path::new(r"C:\Users\u")).unwrap();
         let root = Some(PathBuf::from(r"C:\Program Files (x86)\Steam"));
         assert_eq!(found, Webhelper { debugging: true, steam_root: root, asked_port: Some(8080), pids: vec![2, 1] });
         assert_eq!(port_of(&[crash.clone(), main]), Some(8080));
@@ -928,14 +1154,15 @@ mod tests {
     #[test]
     fn chromium_writes_the_port_it_picked_in_the_profile() {
         let dir = tempfile::tempdir().unwrap();
+        let home = Path::new("/home/u");
         let args = vec![format!("--user-data-dir={}", dir.path().display()), "--remote-debugging-port=0".into()];
-        let file = active_port_file(&args).unwrap();
+        let file = active_port_file(&helper(1, "", &args), home).unwrap();
         assert_eq!(read_active_port(&file), None);
         std::fs::write(&file, "41234\n/devtools/browser/abc\n").unwrap();
         assert_eq!(read_active_port(&file), Some(41234));
         let steam = vec![format!("-cachedir={}", dir.path().display())];
-        assert_eq!(active_port_file(&steam), Some(file));
-        assert_eq!(active_port_file(&["--type=gpu-process".to_string()]), None);
+        assert_eq!(active_port_file(&helper(1, "", &steam), home), Some(file));
+        assert_eq!(active_port_file(&helper(1, "", &["--type=gpu-process".to_string()]), home), None);
     }
 
     /// A web server that is not Steam: 404 for everything.

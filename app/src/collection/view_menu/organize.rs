@@ -123,6 +123,7 @@ pub(in crate::collection) fn group_label(by: GroupBy) -> &'static str {
         GroupBy::Year => tr!("Release year"),
         GroupBy::Playtime => tr!("Playtime"),
         GroupBy::InstallSize => tr!("Install size"),
+        GroupBy::Installed => tr!("Installation"),
     }
 }
 
@@ -136,7 +137,7 @@ fn group_short(by: GroupBy) -> &'static str {
 
 fn group_section(by: GroupBy) -> &'static str {
     match by {
-        GroupBy::Category | GroupBy::Platform | GroupBy::Emulator => tr!("Library"),
+        GroupBy::Category | GroupBy::Platform | GroupBy::Emulator | GroupBy::Installed => tr!("Library"),
         GroupBy::Playtime | GroupBy::InstallSize => tr!("Activity"),
         _ => tr!("Game info"),
     }

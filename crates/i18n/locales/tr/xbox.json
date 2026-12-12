@@ -1,0 +1,18 @@
+{
+  "Add the Microsoft Store and PC Game Pass games installed on this PC": "Bu bilgisayarda yüklü Microsoft Store ve PC Game Pass oyunlarını ekle",
+  "Could not open the Xbox app: {error}": "Xbox uygulaması açılamadı: {error}",
+  "Get the Xbox app": "Xbox uygulamasını alın",
+  "Install PC Game Pass and Microsoft Store games": "PC Game Pass ve Microsoft Store oyunlarını yükle",
+  "Microsoft Store and PC Game Pass games": "Microsoft Store ve PC Game Pass oyunları",
+  "Microsoft Store games run on Windows only": "Microsoft Store oyunları yalnızca Windows’ta çalışır",
+  "No games yet. Install them in the Xbox app or the Microsoft Store: they come into your Collection by themselves.": "Henüz oyun yok. Xbox uygulamasından veya Microsoft Store’dan yüklediğiniz oyunlar Koleksiyon’a otomatik eklenir.",
+  "Open the Xbox app": "Xbox uygulamasını aç",
+  "Read games now": "Oyunları şimdi oku",
+  "Read the Xbox games": "Xbox oyunlarını oku",
+  "The Collection already has every game installed from the Xbox app.": "Xbox uygulamasından yüklenen tüm oyunlar zaten Koleksiyon’da.",
+  "The Xbox app was not found on this PC. Get it from the Microsoft Store to install PC Game Pass games; the games you installed from the Microsoft Store show up here anyway.": "Bu bilgisayarda Xbox uygulaması bulunamadı. PC Game Pass oyunlarını yüklemek için uygulamayı Microsoft Store’dan edinin. Microsoft Store’dan yüklediğiniz oyunlar, Xbox uygulaması olmasa da burada görünür.",
+  "Xbox app found": "Xbox uygulaması bulundu",
+  "Xbox app not found": "Xbox uygulaması bulunamadı",
+  "{n} game installed": "{n} oyun yüklü",
+  "{n} games installed": "{n} oyun kuruldu"
+}

@@ -686,6 +686,7 @@ pub(super) fn view_entries(ui: &UiState, facets: &FacetOptions, categories: &Cat
         (GroupBy::Year, tr!("Group by release year")),
         (GroupBy::Playtime, tr!("Group by playtime")),
         (GroupBy::InstallSize, tr!("Group by install size")),
+        (GroupBy::Installed, tr!("Group by installation")),
         (GroupBy::None, tr!("Stop grouping")),
     ] {
         let mut e = cmd(
@@ -698,6 +699,7 @@ pub(super) fn view_entries(ui: &UiState, facets: &FacetOptions, categories: &Cat
             match by {
                 GroupBy::Platform => "view groups sections agrupar grupos secoes platform plataforma sistema",
                 GroupBy::Emulator => "view groups sections agrupar grupos secoes emulador",
+                GroupBy::Installed => "view groups sections agrupar grupos secoes installed not installed instalados instalacao",
                 _ => "view groups sections agrupar grupos secoes",
             },
         );

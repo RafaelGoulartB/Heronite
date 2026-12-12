@@ -8,7 +8,7 @@ use gpui_kit::*;
 use heronite_clients::setup::Step;
 use heronite_clients::Account;
 use heronite_data::clients::Client;
-use heronite_i18n::tr;
+use heronite_i18n::{tr, trn};
 
 use crate::services::clients::shortcuts::Shortcuts;
 use crate::services::clients::{Activity, ClientState, Progress};
@@ -125,6 +125,13 @@ pub(super) fn account_lines(client: Client, account: &Account) -> (String, Optio
         ),
         Account::Unknown => (tr!("Sign-in not seen yet").to_string(), Some(tr!("Open {client} to sign in.", client = client.name()))),
     }
+}
+
+/// Under a signed-in account, how many games it owns when the client's own
+/// files tell (Ubisoft Connect's cache). The EA page has its own card.
+pub(super) fn library_line(client: Client, st: &ClientState) -> Option<String> {
+    let owned = st.owned.as_ref().filter(|_| client != Client::Ea)?;
+    Some(trn!(owned.games, "{n} game on the account", "{n} games on the account"))
 }
 
 /// "Last synced just now", "... 5 min ago" or the date, for an RFC 3339 time.

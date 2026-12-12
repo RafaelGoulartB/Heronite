@@ -18,7 +18,9 @@
 //! * [`battlenet`], [`ea`], [`ubisoft`], [`rockstar`]: where each client
 //!   keeps its games and its sign-in.
 //! * [`ea_account`] and [`owned`]: the EA account's library (optional),
-//!   which brings the games it owns that are not installed.
+//!   which brings the games it owns that are not installed;
+//!   [`ubisoft_library`]: the Ubisoft account's, from Ubisoft Connect's
+//!   cache.
 //! * [`games_folder`]: the folder out of the prefix a client installs its
 //!   games to, when one is chosen.
 
@@ -35,6 +37,7 @@ pub mod rockstar;
 pub mod run;
 pub mod setup;
 pub mod ubisoft;
+pub mod ubisoft_library;
 pub mod winpath;
 
 mod files;
@@ -162,6 +165,17 @@ pub fn games(client: Client, place: &Place) -> Vec<ClientGame> {
         Client::Ea => ea::games(place),
         Client::Ubisoft => ubisoft::games(place),
         Client::Rockstar => rockstar::games(place),
+    }
+}
+
+/// The games the account signed in to `client` owns, from the client's own
+/// files in `place` (Ubisoft Connect's cache). `None` when the client keeps
+/// no such list or it cannot be read; the EA account is read on the
+/// network instead ([`ea_account`]).
+pub fn owned_games(client: Client, place: &Place) -> Option<Vec<owned::OwnedGame>> {
+    match client {
+        Client::Ubisoft => ubisoft_library::owned(place),
+        Client::BattleNet | Client::Ea | Client::Rockstar => None,
     }
 }
 

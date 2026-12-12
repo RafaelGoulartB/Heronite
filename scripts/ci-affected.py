@@ -60,6 +60,8 @@ NON_RUST_FILES = {
     ".git-blame-ignore-revs",
     ".gitattributes",
     ".gitignore",
+    "flake.nix",
+    "flake.lock",
 }
 NON_RUST_PREFIXES = (
     "docs/",

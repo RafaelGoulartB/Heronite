@@ -169,7 +169,7 @@ impl SettingsPanel {
         v.push(self.c_mangohud(!self.steam_fields_editable()));
         v.extend(self.c_replay(cx));
         v.extend(self.c_fps(true));
-        v.extend(self.c_lsfg(true));
+        v.extend(self.c_frame_gen(true, cx));
         if self.steam_fields_editable() {
             v.push(Self::c_header(tr!("Image")));
             v.extend(self.c_gamescope(cx));

@@ -169,6 +169,10 @@ pub struct SteamExtras {
 pub struct PrepSpec {
     /// The umu runtime is wanted but not installed: download it first.
     pub umu: bool,
+    /// MAKO frame generation is used but not installed, or its launcher
+    /// settings files are missing: put them in place first (see
+    /// [`crate::mako::ensure`]).
+    pub mako: bool,
     /// Effective settings of a game run through Wine/Proton: drives the
     /// DXVK / DXVK-NVAPI / VKD3D install into the prefix and the EAC /
     /// BattlEye runtime downloads.

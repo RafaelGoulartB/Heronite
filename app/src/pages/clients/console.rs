@@ -68,6 +68,7 @@ impl<K: ClientKind> ClientPage<K> {
         if st.installed() {
             let (title, hint) = logic::account_lines(client, &st.account());
             rows.push(Row::header(tr!("Account")));
+            let hint = hint.or_else(|| logic::library_line(client, st));
             rows.push(Row::info("account", title, "").desc(hint.unwrap_or_default()).icon(Icon::AccountCircle));
         }
         if logic::shows_shortcuts(st) {
@@ -81,7 +82,9 @@ impl<K: ClientKind> ClientPage<K> {
         if st.installed() {
             rows.push(Row::header(tr!("Installed games")));
             let games = st.status.as_ref().map(|s| s.games.as_slice()).unwrap_or(&[]);
-            if games.is_empty() {
+            if games.is_empty() && st.owned.is_some() {
+                rows.push(Row::info("none", tr!("Nothing installed"), ""));
+            } else if games.is_empty() {
                 rows.push(Row::info(
                     "none",
                     tr!("No games yet. Install them in {client}: they come into your Collection by themselves.", client = client.name()),

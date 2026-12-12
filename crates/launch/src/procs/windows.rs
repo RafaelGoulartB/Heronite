@@ -124,6 +124,10 @@ impl Procs for SystemProcs {
         os::signal_group(pgid, sig(s));
     }
 
+    fn pgid(&self, pid: u32) -> Option<u32> {
+        os::group_of(pid)
+    }
+
     fn boot_id(&self) -> Option<String> {
         // Creation times are wall-clock times, so a pid and its start time
         // never name another process after a reboot: one id fits every boot.

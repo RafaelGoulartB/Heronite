@@ -5,6 +5,7 @@ use anyhow::Result;
 use heronite_data::json_store;
 use heronite_data::models::lenient;
 use heronite_data::DataPaths;
+use heronite_epic::util::read_tool_file;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
@@ -81,16 +82,20 @@ fn entry_app_name(v: &Value) -> Option<String> {
     }
 }
 
+/// Every installed game. A missing or unreadable file gives an empty list.
 pub fn load(paths: &DataPaths) -> Vec<Installed> {
-    let doc = match json_store::read_value(&paths.gog_installed()) {
-        Ok(v) => v,
-        Err(err) => {
-            log::warn!("reading installed GOG games: {err:#}");
-            return Vec::new();
-        }
-    };
+    try_load(paths).unwrap_or_else(|err| {
+        log::warn!("reading installed GOG games: {err:#}");
+        Vec::new()
+    })
+}
+
+/// [`load`] that fails when the file is there but unreadable.
+pub(crate) fn try_load(paths: &DataPaths) -> Result<Vec<Installed>> {
+    let shape = |doc: &Value| doc.as_object().is_some_and(|d| d.get("installed").is_none_or(Value::is_array));
+    let doc = read_tool_file(&paths.gog_installed(), shape)?.unwrap_or(Value::Null);
     let Some(list) = doc.get("installed").and_then(Value::as_array) else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
     let mut out = Vec::with_capacity(list.len());
     for item in list {
@@ -100,7 +105,7 @@ pub fn load(paths: &DataPaths) -> Vec<Installed> {
             Err(err) => log::warn!("skipping malformed GOG install entry: {err:#}"),
         }
     }
-    out
+    Ok(out)
 }
 
 pub fn get(paths: &DataPaths, app_name: &str) -> Option<Installed> {

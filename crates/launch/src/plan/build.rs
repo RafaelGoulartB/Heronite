@@ -314,17 +314,19 @@ fn command_plan(
     let umu_missing = umu.as_deref().is_some_and(|u| !probe.exists(u));
     let mut env = setup_wrapper_env_vars(&game.app_name, "sideload");
     env.extend(setup_env_vars(settings, Some(folder), probe));
-    if let Err(err) = crate::lsfg::apply(&mut env, &settings.lsfg, &ctx.global, probe) {
-        return LaunchPlan::Unavailable(tr!("Launch aborted: {error}", error = err));
-    }
+    let fg = match crate::frame_gen::apply(&mut env, settings, ctx, probe) {
+        Ok(fg) => fg,
+        Err(err) => return LaunchPlan::Unavailable(tr!("Launch aborted: {error}", error = err)),
+    };
     let sandbox = match native_sandbox(ctx, probe, game, settings, folder, &env) {
         Ok(p) => p,
         Err(e) => return LaunchPlan::Unavailable(e),
     };
-    let wp = build_wrappers_in(settings, probe, umu.as_deref(), sandbox.as_deref());
+    let wp = build_wrappers_in(settings, probe, umu.as_deref(), sandbox.as_deref(), fg.wrapper.as_deref());
     if let Some(err) = wp.error {
         return LaunchPlan::Unavailable(tr!("Launch aborted: {error}", error = err));
     }
+    notes.extend(fg.notes.into_iter().chain(wp.notes));
     let mut parts = wp.wrappers;
     parts.extend(["/bin/sh".to_string(), "-c".to_string(), format!("{command} \"$@\""), "sh".to_string()]);
     parts.extend(extra);
@@ -334,7 +336,7 @@ fn command_plan(
         stop: StopSpec { kill_patterns: command_program(command).into_iter().collect(), commands: vec![] },
         // An AppImage or script copied without the executable bit gets it, as executables do.
         make_executable: program_file.filter(|p| !probe.is_executable(p)),
-        prep: PrepSpec { umu: umu_missing, ..Default::default() },
+        prep: PrepSpec { umu: umu_missing, mako: fg.prepare, ..Default::default() },
         notes,
         sandboxed: sandbox.is_some(),
         ..Default::default()
@@ -390,19 +392,21 @@ pub(crate) fn native_plan(
     let umu_missing = umu.as_deref().is_some_and(|u| !probe.exists(u));
     let mut env = setup_wrapper_env_vars(&game.app_name, runner);
     env.extend(setup_env_vars(settings, game.install.install_path.as_deref(), probe));
-    if let Err(err) = crate::lsfg::apply(&mut env, &settings.lsfg, &ctx.global, probe) {
-        return LaunchPlan::Unavailable(tr!("Launch aborted: {error}", error = err));
-    }
+    let fg = match crate::frame_gen::apply(&mut env, settings, ctx, probe) {
+        Ok(fg) => fg,
+        Err(err) => return LaunchPlan::Unavailable(tr!("Launch aborted: {error}", error = err)),
+    };
     // Windows runs Windows games directly: the DLLs alone load the mods.
     notes.extend(crate::gfxmods::apply(&mut env, &ctx.paths, &game.app_name, settings, false));
     let sandbox = match native_sandbox(ctx, probe, game, settings, &crate::wine::game_folder(game, executable), &env) {
         Ok(p) => p,
         Err(e) => return LaunchPlan::Unavailable(e),
     };
-    let wp = build_wrappers_in(settings, probe, umu.as_deref(), sandbox.as_deref());
+    let wp = build_wrappers_in(settings, probe, umu.as_deref(), sandbox.as_deref(), fg.wrapper.as_deref());
     if let Some(err) = wp.error {
         return LaunchPlan::Unavailable(tr!("Launch aborted: {error}", error = err));
     }
+    notes.extend(fg.notes.into_iter().chain(wp.notes));
 
     let mut parts = wp.wrappers;
     parts.push(executable.to_string());
@@ -412,7 +416,7 @@ pub(crate) fn native_plan(
         command: Command { program, args: parts, env, cwd: Some(node_dirname(executable)) },
         stop: StopSpec { kill_patterns: vec![node_basename(executable)], commands: vec![] },
         make_executable: (!probe.is_executable(executable)).then(|| executable.to_string()),
-        prep: PrepSpec { umu: umu_missing, ..Default::default() },
+        prep: PrepSpec { umu: umu_missing, mako: fg.prepare, ..Default::default() },
         notes,
         sandboxed: sandbox.is_some(),
         game_program: Some(executable.to_string()),

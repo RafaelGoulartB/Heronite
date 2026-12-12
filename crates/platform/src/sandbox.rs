@@ -104,48 +104,75 @@ mod sys {
         cmd
     }
 
+    /// `bwrap`'s filesystem and namespace setup. Read-only: the system's
+    /// programs and libraries, and the Nix store (world-readable on the host,
+    /// with network unshared), where a Nix-built program finds its loader and
+    /// glibc. Each may be missing (minimal Nix environments can lack `/usr`;
+    /// other systems have no `/nix`).
+    const SYSTEM: &[&str] = &[
+        "--unshare-all",
+        "--die-with-parent",
+        "--ro-bind-try",
+        "/usr",
+        "/usr",
+        "--ro-bind-try",
+        "/lib",
+        "/lib",
+        "--ro-bind-try",
+        "/lib64",
+        "/lib64",
+        "--ro-bind-try",
+        "/bin",
+        "/bin",
+        "--ro-bind-try",
+        "/nix/store",
+        "/nix/store",
+        "--proc",
+        "/proc",
+        "--dev",
+        "/dev",
+        "--tmpfs",
+        "/tmp",
+    ];
+
+    /// Ends `bwrap`'s options with an empty environment before the program.
+    const RUN: &[&str] = &["--clearenv", "--"];
+
     pub(super) fn bwrap_command(bwrap: &Path, spec: &HostSandboxSpec) -> Command {
         let mut cmd = Command::new(bwrap);
-        cmd.args([
-            "--unshare-all",
-            "--die-with-parent",
-            "--ro-bind",
-            "/usr",
-            "/usr",
-            "--ro-bind-try",
-            "/lib",
-            "/lib",
-            "--ro-bind-try",
-            "/lib64",
-            "/lib64",
-            "--ro-bind-try",
-            "/bin",
-            "/bin",
-        ]);
-        cmd.args(["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]);
+        cmd.args(SYSTEM);
         // The binary alone, not its folder (which may be a home folder, or
         // /tmp with the session's sockets), and after the tmpfs: the
         // AppImage runs from a FUSE mount under /tmp (/tmp/.mount_*), which
-        // the tmpfs would otherwise hide. A bare name is looked up on the
-        // sandbox's PATH.
+        // the tmpfs would otherwise hide. Paths under `/nix/store` are already
+        // bound read-only by `SYSTEM` (and may be multicall symlinks). A bare
+        // name is looked up on the sandbox's PATH.
         let binary = sandbox_path(&spec.binary);
-        if binary.parent().is_some_and(|p| !p.as_os_str().is_empty()) {
+        if binary.parent().is_some_and(|p| !p.as_os_str().is_empty()) && !binary.starts_with("/nix/store") {
             cmd.arg("--ro-bind").arg(&binary).arg(&binary);
         }
-        cmd.args(["--clearenv", "--"]);
+        cmd.args(RUN);
         cmd.arg(&binary);
         cmd.args(&spec.args);
         cmd
     }
 
     /// `binary` as the sandbox binds and runs it: absolute, without
-    /// symlinks (a link's target may be outside what the sandbox shows). A
-    /// bare name stays as it is.
+    /// symlinks (a link's target may be outside what the sandbox shows). When
+    /// both `in_store(binary)` and the resolved target stay in `/nix/store`
+    /// (already mounted read-only), keep `in_store(binary)` so multicall
+    /// symlinks such as coreutils' `true` keep their basename. A bare name
+    /// stays as it is.
     fn sandbox_path(binary: &Path) -> PathBuf {
         if binary.parent().is_none_or(|p| p.as_os_str().is_empty()) {
             return binary.to_path_buf();
         }
-        std::fs::canonicalize(binary).or_else(|_| std::path::absolute(binary)).unwrap_or_else(|_| binary.to_path_buf())
+        let resolved = std::fs::canonicalize(binary).ok();
+        let kept = in_store(binary);
+        if kept.starts_with("/nix/store") && resolved.as_deref().is_some_and(|r| r.starts_with("/nix/store")) {
+            return kept;
+        }
+        resolved.or_else(|| std::path::absolute(binary).ok()).unwrap_or_else(|| binary.to_path_buf())
     }
 
     /// Whether `flatpak-spawn --sandbox` works here (it needs the Flatpak
@@ -190,33 +217,10 @@ mod sys {
 
     fn probe_bwrap() -> Option<PathBuf> {
         let path = find_in_path("bwrap")?;
-        let true_bin = ["/usr/bin/true", "/bin/true"].into_iter().find(|p| Path::new(p).is_file())?;
         let status = Command::new(&path)
-            .args([
-                "--unshare-all",
-                "--die-with-parent",
-                "--ro-bind",
-                "/usr",
-                "/usr",
-                "--ro-bind-try",
-                "/lib",
-                "/lib",
-                "--ro-bind-try",
-                "/lib64",
-                "/lib64",
-                "--ro-bind-try",
-                "/bin",
-                "/bin",
-                "--proc",
-                "/proc",
-                "--dev",
-                "/dev",
-                "--tmpfs",
-                "/tmp",
-                "--clearenv",
-                "--",
-                true_bin,
-            ])
+            .args(SYSTEM)
+            .args(RUN)
+            .arg(true_bin()?)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -226,16 +230,25 @@ mod sys {
     }
 
     fn find_in_path(name: &str) -> Option<PathBuf> {
-        let path_var = std::env::var_os("PATH")?;
-        for dir in std::env::split_paths(&path_var) {
-            let candidate = dir.join(name);
-            if let Ok(meta) = std::fs::metadata(&candidate) {
-                if crate::fs::is_executable(&candidate, &meta) {
-                    return Some(candidate);
-                }
-            }
+        crate::fs::find_on_path(name, std::env::var_os("PATH").as_deref())
+    }
+
+    /// `true`, as the sandbox can run it. NixOS has no `/usr/bin/true`: the
+    /// one on `PATH` is a link into the Nix store
+    /// (`/run/current-system/sw/bin/true`), and `/run` is not in the sandbox.
+    pub(super) fn true_bin() -> Option<PathBuf> {
+        let usual = ["/usr/bin/true", "/bin/true"].into_iter().map(PathBuf::from).find(|p| p.is_file());
+        usual.or_else(|| find_in_path("true").map(|p| in_store(&p)))
+    }
+
+    /// `found` with its folder's links resolved but its own name kept:
+    /// nixpkgs' coreutils is one program, linked as `true`, `env`..., that
+    /// reads its job from the name it is started by.
+    pub(super) fn in_store(found: &Path) -> PathBuf {
+        match (found.parent().and_then(|d| std::fs::canonicalize(d).ok()), found.file_name()) {
+            (Some(dir), Some(name)) => dir.join(name),
+            _ => found.to_path_buf(),
         }
-        None
     }
 
     pub(super) fn process_rss_bytes(pid: u32) -> Option<u64> {
@@ -395,7 +408,7 @@ mod tests {
             [
                 "--unshare-all",
                 "--die-with-parent",
-                "--ro-bind",
+                "--ro-bind-try",
                 "/usr",
                 "/usr",
                 "--ro-bind-try",
@@ -407,6 +420,9 @@ mod tests {
                 "--ro-bind-try",
                 "/bin",
                 "/bin",
+                "--ro-bind-try",
+                "/nix/store",
+                "/nix/store",
                 "--proc",
                 "/proc",
                 "--dev",
@@ -429,6 +445,29 @@ mod tests {
         assert_eq!(direct_args, ["--stdio"]);
     }
 
+    /// NixOS's `/run/current-system/sw/bin/true`: the folder becomes the
+    /// store's, the name stays `true` (coreutils reads it).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_program_on_path_is_run_from_where_its_folder_points() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = dir.path().join("store/system-path/bin");
+        std::fs::create_dir_all(&store).unwrap();
+        std::os::unix::fs::symlink("coreutils", store.join("true")).unwrap();
+        let sw = dir.path().join("sw");
+        std::os::unix::fs::symlink(dir.path().join("store/system-path"), &sw).unwrap();
+        let store = std::fs::canonicalize(&store).unwrap();
+        assert_eq!(sys::in_store(&sw.join("bin/true")), store.join("true"));
+        assert_eq!(sys::in_store(std::path::Path::new("true")), PathBuf::from("true"), "a bare name is kept");
+
+        // A binary in `/nix/store` is already exposed by `SYSTEM` and needs no extra `--ro-bind`.
+        let nix_spec = spec("/nix/store/abc-heronite/bin/heronite-ext-host", &["--stdio"]);
+        let bw = sys::bwrap_command(std::path::Path::new("/usr/bin/bwrap"), &nix_spec);
+        let bw_args: Vec<&str> = bw.get_args().map(|a| a.to_str().unwrap()).collect();
+        assert!(!bw_args.contains(&"--ro-bind"), "store binaries need no redundant bind: {bw_args:?}");
+        assert_eq!(bw_args[bw_args.len() - 2..], ["/nix/store/abc-heronite/bin/heronite-ext-host", "--stdio"]);
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn statm_parsing_converts_resident_pages_to_bytes() {
@@ -440,8 +479,8 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn build_isolated_command_runs_true_cleanly() {
-        let true_bin = ["/usr/bin/true", "/bin/true"].into_iter().find(|p| std::path::Path::new(p).is_file()).unwrap();
-        let mut cmd = build_isolated_command(&spec(true_bin, &[])).unwrap();
+        let true_bin = sys::true_bin().unwrap();
+        let mut cmd = build_isolated_command(&spec(true_bin.to_str().unwrap(), &[])).unwrap();
         let status = cmd.status().unwrap();
         assert!(status.success(), "isolated command failed: {status}");
     }

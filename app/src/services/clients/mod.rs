@@ -10,8 +10,10 @@
 //! client runs is only asked while one of its pages is on screen, or while a
 //! client this app opened (set up, or started a game through) is expected to
 //! run, every few seconds; when such a client closes it is synced, because
-//! games may have been installed or removed in it. The Collection reloads on
-//! [`ClientsEvent`].
+//! games may have been installed or removed in it. Each sync of Ubisoft
+//! Connect also reads the account's library from its cache
+//! (`heronite_clients::owned_games`) and brings the games it owns that are not
+//! installed. The Collection reloads on [`ClientsEvent`].
 //!
 //! `HERONITE_DISABLE_IDLE_JOBS` turns the timer off.
 
@@ -113,6 +115,9 @@ pub struct ClientState {
     /// The last sync of this run.
     pub report: Option<Report>,
     pub last: Option<LastSync>,
+    /// The last read of the account's library (the EA account, Ubisoft
+    /// Connect's cache); `None` when the client never told what it owns.
+    pub owned: Option<LastSync>,
     /// Entries of this client in the Collection.
     pub in_collection: usize,
     /// App names of its games the user took out of the Collection.
@@ -193,9 +198,23 @@ struct Read {
     /// `None` when nothing was synced (not asked, or not installed).
     synced: Option<Result<Report, String>>,
     last: Option<LastSync>,
+    owned: Option<LastSync>,
     in_collection: usize,
     removed: BTreeSet<String>,
     shortcuts: shortcuts::Shortcuts,
+}
+
+/// Brings the games the account owns, as the client's own files tell
+/// (Ubisoft Connect's cache), into the Collection, not installed. A client
+/// that keeps no such list, or a cache that cannot be read, changes
+/// nothing. Blocking: files only.
+fn sync_owned(paths: &DataPaths, client: Client) -> Report {
+    let Some(place) = heronite_clients::place_of(paths, client, &home()) else { return Report::default() };
+    let Some(owned) = heronite_clients::owned_games(client, &place) else { return Report::default() };
+    heronite_clients::owned::sync(paths, client, &owned).unwrap_or_else(|e| {
+        log::warn!("{}: bringing the games the account owns: {e:#}", client.name());
+        Report::default()
+    })
 }
 
 /// Looks at `clients` and, when asked, brings the installed ones' games into
@@ -237,7 +256,12 @@ fn read(paths: &DataPaths, clients: &[Client], sync: bool) -> Vec<(Client, Read)
                 && prefs.last.contains_key(&client)
                 && counts.get(&client).copied().unwrap_or(0) > 0;
             let synced = if sync && status.installed() {
-                Some(collection::sync(paths, client, &status.games).map_err(|e| format!("{e:#}")))
+                // The owned games after the installed ones, so they are matched to them.
+                let synced = collection::sync(paths, client, &status.games).map(|mut report| {
+                    report.added += sync_owned(paths, client).added;
+                    report
+                });
+                Some(synced.map_err(|e| format!("{e:#}")))
             } else if sync && client_removed {
                 match (mounts.as_ref(), mount_cache.as_ref()) {
                     (Some(m), Some(cache)) => Some(collection::mark_all_uninstalled(paths, client, m, cache).map_err(|e| format!("{e:#}"))),
@@ -248,14 +272,20 @@ fn read(paths: &DataPaths, clients: &[Client], sync: bool) -> Vec<(Client, Read)
             };
             // Read after the sync, which records when it ran.
             let prefs = if matches!(synced, Some(Ok(_))) { ClientPrefs::load(paths) } else { prefs.clone() };
+            // Counted again once the sync added entries (the account's games).
+            let in_collection = match &synced {
+                Some(Ok(report)) if report.added > 0 => collection::counts(paths).get(&client).copied().unwrap_or(0),
+                _ => counts.get(&client).copied().unwrap_or(0),
+            };
             // Only the clients under Wine get shortcuts from Heronite; one
             // whose prefix was deleted by hand may still have them.
             let shortcuts = if heronite_clients::native() { Default::default() } else { shortcuts::placed(client) };
             let read = Read {
                 shortcuts,
                 last: prefs.last.get(&client).cloned(),
+                owned: prefs.owned.get(&client).cloned(),
                 removed: prefs.removed.get(&client).cloned().unwrap_or_default(),
-                in_collection: counts.get(&client).copied().unwrap_or(0),
+                in_collection,
                 synced,
                 status,
             };
@@ -439,6 +469,7 @@ impl Clients {
             st.in_collection = read.in_collection;
             st.removed = read.removed;
             st.last = read.last;
+            st.owned = read.owned;
             if !st.shortcut_busy && st.shortcuts_read_at == st.shortcuts_changes {
                 st.shortcuts = read.shortcuts;
             }

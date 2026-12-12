@@ -38,16 +38,19 @@ pub enum GroupBy {
     Playtime,
     /// Ranges of size on disk.
     InstallSize,
+    /// Installed or not: two sections, installed first.
+    Installed,
 }
 
 impl GroupBy {
-    pub const ALL: [GroupBy; 13] = [
+    pub const ALL: [GroupBy; 14] = [
         GroupBy::None,
         GroupBy::Status,
         GroupBy::Category,
         GroupBy::Store,
         GroupBy::Platform,
         GroupBy::Emulator,
+        GroupBy::Installed,
         GroupBy::Genre,
         GroupBy::Developer,
         GroupBy::Series,
@@ -72,6 +75,7 @@ impl GroupBy {
             Self::Year => "year",
             Self::Playtime => "playtime",
             Self::InstallSize => "installSize",
+            Self::Installed => "installed",
         }
     }
 
@@ -372,6 +376,8 @@ fn values_of(g: &CollectionGame, by: GroupBy, o: &Organize) -> Vec<(String, Stri
                 None => vec![("unknown".into(), tr!("Size unknown").into())],
             }
         }
+        GroupBy::Installed if g.installed => vec![("yes".into(), tr!("Installed").into())],
+        GroupBy::Installed => vec![("no".into(), tr!("Not installed").into())],
     }
 }
 
@@ -392,7 +398,7 @@ fn empty_label(by: GroupBy) -> &'static str {
 
 /// The games of `filtered` (already sorted) in sections of `by`, in its
 /// order: statuses in their order, years newest first, ranges largest first,
-/// names A-Z; the section of games without a value goes last. A game with
+/// installed before not installed, names A-Z; the section of games without a value goes last. A game with
 /// several values (genres...) is in each of their sections. Empty sections
 /// are left out; [`GroupBy::None`] gives one section with every game.
 pub fn group_games(filtered: &[Game], by: GroupBy, o: &Organize) -> Vec<GameGroup> {
@@ -431,13 +437,14 @@ pub fn group_games(filtered: &[Game], by: GroupBy, o: &Organize) -> Vec<GameGrou
         let ids: Vec<&str> = match by {
             GroupBy::Playtime => playtime_ranges().iter().map(|r| r.0).collect(),
             GroupBy::InstallSize => size_ranges().iter().map(|r| r.0).chain(["unknown", "none"]).collect(),
+            GroupBy::Installed => vec!["yes", "no"],
             _ => Vec::new(),
         };
         ids.iter().position(|id| *id == key).unwrap_or(usize::MAX)
     };
     sections.sort_by(|a, b| match by {
         GroupBy::Year => b.0.cmp(&a.0),
-        GroupBy::Playtime | GroupBy::InstallSize => rank(&a.0).cmp(&rank(&b.0)),
+        GroupBy::Playtime | GroupBy::InstallSize | GroupBy::Installed => rank(&a.0).cmp(&rank(&b.0)),
         _ => locale_cmp(&a.1, &b.1).then_with(|| a.0.cmp(&b.0)),
     });
     let field = by.as_str();
@@ -604,6 +611,36 @@ mod tests {
         assert_eq!(size[0].id, "installSize:none");
         let all = group_games(&games, GroupBy::None, &o);
         assert_eq!(all[0].games.len(), 3);
+    }
+
+    #[test]
+    fn groups_by_installed_keeps_the_sort_inside_each_section() {
+        use crate::collection::{filter_games, ViewQuery};
+        let games = vec![
+            game("a", "Alpha", |s| s.minutes = 10),
+            game("b", "Beta", |s| {
+                s.installed = true;
+                s.minutes = 5;
+            }),
+            game("c", "Gamma", |s| s.minutes = 90),
+            game("d", "Delta", |s| {
+                s.installed = true;
+                s.minutes = 600;
+            }),
+        ];
+        let sorted = filter_games(&games, &ViewQuery { sort: SortMode::Playtime, ..Default::default() });
+        let groups = group_games(&sorted, GroupBy::Installed, &Organize::default());
+        let summary: Vec<_> = groups
+            .iter()
+            .map(|g| (g.id.as_str(), g.name.as_str(), g.games.iter().map(|g| g.app_name.as_str()).collect::<Vec<_>>()))
+            .collect();
+        assert_eq!(summary, [("installed:yes", "Installed", vec!["d", "b"]), ("installed:no", "Not installed", vec!["c", "a"])]);
+        let only_uninstalled = group_games(&games[..1], GroupBy::Installed, &Organize::default());
+        assert_eq!(only_uninstalled.len(), 1, "an empty section is left out");
+        assert_eq!(only_uninstalled[0].id, "installed:no");
+        assert!(!GroupBy::Installed.many_per_game());
+        assert_eq!(GroupBy::parse("installed"), Some(GroupBy::Installed));
+        assert!(GroupBy::ALL.contains(&GroupBy::Installed));
     }
 
     #[test]

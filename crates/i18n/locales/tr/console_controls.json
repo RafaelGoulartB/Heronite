@@ -1,0 +1,15 @@
+{
+  "Ask shows a notice in the corner of the screen, even with Heronite in the tray.": "Sor seçeneği Heronite sistem tepsisindeyken bile ekranın köşesinde bir bildirim gösterir.",
+  "Button to enter console mode": "Konsol moduna geçiş düğmesi",
+  "Controller connected": "Kumanda bağlandı",
+  "Heronite comes to the front": "Heronite ön plana gelir",
+  "Hold Back + Start": "Back + Start düğmelerini basılı tut",
+  "Hold Guide": "Guide düğmesini basılı tutun",
+  "Hold LB + RB": "LB + RB tuşlarını basılı tut",
+  "Hold it for a second, from any app. Not while a game runs.": "Herhangi bir uygulamadayken bir saniye basılı tutun. Oyun çalışırken geçerli değildir.",
+  "Hold to enter console mode": "Konsol moduna geçmek için basılı tut",
+  "Hold {button} to enter console mode": "Konsol moduna girmek için {button} tuşunu basılı tutun",
+  "Keep holding…": "Basılı tutmaya devam edin…",
+  "Opening console mode…": "Konsol modu açılıyor…",
+  "Release to cancel": "İptal etmek için bırakın"
+}

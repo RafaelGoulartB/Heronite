@@ -1,0 +1,21 @@
+{
+  "Could not reach {host}: {error}": "{host} konumuna erişilemedi: {error}",
+  "Free Nexus Mods accounts download with the \"Mod manager download\" button on the mod's page": "Ücretsiz Nexus Mods hesapları, modun sayfasındaki “Mod manager download” düğmesini kullanarak indirebilir",
+  "Nexus Mods asks to wait: the hourly limit of requests was reached": "Nexus Mods beklemenizi istiyor: saatlik istek sınırına ulaşıldı",
+  "Nexus Mods collections are not supported yet: install their mods one by one": "Nexus Mods koleksiyonları henüz desteklenmiyor. İçerdikleri modları tek tek yükleyin",
+  "Nexus Mods could not search: {error}": "Nexus Mods araması yapılamadı: {error}",
+  "Nexus Mods gave no download link": "Nexus Mods indirme bağlantısı vermedi",
+  "Nexus Mods refused the API key. Paste it again in Settings → Mods.": "Nexus Mods API anahtarını reddetti. Ayarlar → Modlar bölümüne yeniden yapıştırın.",
+  "Not found on {host}": "{host} üzerinde bulunamadı",
+  "The download link from Nexus Mods expired or is not valid: use the \"Mod manager download\" button on the mod's page again": "Nexus Mods indirme bağlantısının süresi dolmuş veya bağlantı geçersiz. Mod sayfasındaki \"Mod manager download\" düğmesini tekrar kullanın",
+  "The download stopped before the end": "İndirme tamamlanmadan durdu",
+  "The download stopped: {error}": "İndirme durdu: {error}",
+  "The download was cancelled": "İndirme iptal edildi",
+  "This is not a Nexus Mods download link": "Bu bir Nexus Mods indirme bağlantısı değil",
+  "This is not a Thunderstore install link": "Bu bir Thunderstore yükleme bağlantısı değil",
+  "Thunderstore has no version of {name}": "Thunderstore’da {name} için sürüm yok",
+  "{host} answered with HTTP {status}": "{host}, HTTP {status} yanıtını verdi",
+  "{host} asks to wait: too many requests": "{host} beklemenizi istiyor: çok fazla istek",
+  "{host} refused the request (HTTP {status})": "{host} isteği reddetti (HTTP {status})",
+  "{host} sent an answer Heronite does not understand: {error}": "{host}, Heronite’ın anlayamadığı bir yanıt gönderdi: {error}"
+}

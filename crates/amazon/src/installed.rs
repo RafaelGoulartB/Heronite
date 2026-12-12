@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use anyhow::Result;
 use heronite_data::json_store;
 use heronite_data::DataPaths;
+use heronite_epic::util::read_tool_file;
 use serde_json::Value;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -37,13 +38,17 @@ fn parse(entry: &Value) -> Option<Installed> {
 
 /// Every installed game. A missing or unreadable file gives an empty list.
 pub fn load(paths: &DataPaths) -> Vec<Installed> {
-    match json_store::read_value(&file(paths)) {
-        Ok(Value::Array(list)) => list.iter().filter_map(parse).collect(),
-        Ok(_) => Vec::new(),
-        Err(err) => {
-            log::warn!("reading nile's installed games: {err:#}");
-            Vec::new()
-        }
+    try_load(paths).unwrap_or_else(|err| {
+        log::warn!("reading nile's installed games: {err:#}");
+        Vec::new()
+    })
+}
+
+/// [`load`] that fails when the file is there but unreadable.
+pub(crate) fn try_load(paths: &DataPaths) -> Result<Vec<Installed>> {
+    match read_tool_file(&file(paths), Value::is_array)? {
+        Some(Value::Array(list)) => Ok(list.iter().filter_map(parse).collect()),
+        _ => Ok(Vec::new()),
     }
 }
 

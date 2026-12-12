@@ -28,9 +28,11 @@ use crate::icons::Icon;
 use crate::system::settings::KEY_RESTORE_AFTER_GAME;
 use heronite_i18n::tr;
 use heronite_launch::steam::{KEY_CLOSE_AFTER_GAME, KEY_START_SILENT};
+use heronite_launch::KEY_FOCUS_ONLY;
 
 mod antimicrox;
 mod fps;
+mod frame_gen;
 mod gpu;
 mod lsfg;
 mod sandbox;
@@ -438,7 +440,7 @@ impl SettingsPanel {
         v.push(self.c_mangohud(false));
         v.extend(self.c_replay(cx));
         v.extend(self.c_fps(false));
-        v.extend(self.c_lsfg(false));
+        v.extend(self.c_frame_gen(false, cx));
         v.push(Self::c_header(tr!("Image")));
         if !native {
             v.extend(self.c_fsr());
@@ -868,6 +870,18 @@ impl SettingsPanel {
                 false,
             ),
         ]);
+        // Only where the desktop can say which window has the focus.
+        if heronite_overlay::game_window::tells_focus() {
+            v.push(self.c_toggle(
+                KEY_FOCUS_ONLY,
+                false,
+                tr!("Count play time only while the game is in focus"),
+                Some(tr!(
+                    "Time with another window in focus for more than 10 seconds is not counted. A game whose window the desktop cannot identify counts the whole time"
+                )),
+                false,
+            ));
+        }
         if supported(Feature::DesktopShortcuts) {
             v.extend([
                 Self::c_header(tr!("Game shortcuts")),
@@ -1121,6 +1135,8 @@ impl PadTarget for SettingsPanel {
                     self.set_gamescope(field, Value::Bool(!now), cx);
                 }
                 (Act::Choice(pick), RowValue::Choice { index, .. }) => pick(self, index, cx),
+                // A switch that is not one setting (frame generation's).
+                (Act::Do(run), RowValue::Toggle(_)) => run(self, window, cx),
                 _ => {}
             },
             Outcome::Activate(id) => match act(&id) {

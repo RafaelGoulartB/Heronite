@@ -4,6 +4,7 @@
 //!
 //! * cloud saves: download before the game starts, upload after it exits;
 //! * the umu runtime: downloaded when it is wanted and missing;
+//! * MAKO frame generation: downloaded when a game uses it and it is missing;
 //! * DXVK / DXVK-NVAPI / VKD3D installed into Wine prefixes
 //!   (`autoInstallDxvk`, `autoInstallDxvkNvapi`, `autoInstallVkd3d`), the
 //!   releases downloaded into `tools/` when missing;
@@ -186,8 +187,8 @@ impl Prep<'_> {
         }
     }
 
-    /// Before the prefix is created: cloud saves down, umu present, the
-    /// game's ReShade DLL in place.
+    /// Before the prefix is created: cloud saves down, umu and MAKO present,
+    /// the game's ReShade DLL in place.
     pub fn before_prefix(&self, app_name: &str, spec: &PrepSpec) -> Flow {
         self.recover_reshade(app_name);
         if let Some(saves) = &spec.cloud_saves {
@@ -213,7 +214,29 @@ impl Prep<'_> {
                 ));
             }
         }
+        if spec.mako {
+            if let Err(e) = self.ensure_mako() {
+                if e == CANCELLED {
+                    return Flow::Cancelled;
+                }
+                return Flow::Fail(Notice::warn(
+                    format!("Frame generation could not be downloaded ({e}). Try again when online, or turn frame generation off in the game's settings"),
+                    tr!(
+                        "Frame generation could not be downloaded ({error}). Try again when online, or turn frame generation off in the game's settings",
+                        error = e
+                    ),
+                ));
+            }
+        }
         Flow::Go
+    }
+
+    /// MAKO and its launcher settings files (see [`crate::mako::ensure`]).
+    fn ensure_mako(&self) -> Result<(), String> {
+        if crate::mako::installed(self.paths).is_none() {
+            self.notice(Notice::info("Downloading MAKO frame generation...", tr!("Downloading MAKO frame generation...")));
+        }
+        crate::mako::ensure(self.paths, self.net, self.cancel).map(|_| ())
     }
 
     /// Never stops the launch: without its DLL the game starts without ReShade.
@@ -519,6 +542,22 @@ pub(crate) mod tests {
         let prep3 = collect(&fx, &there, &quiet, None, &sink);
         assert_eq!(prep3.before_prefix("g", &spec), Flow::Go);
         assert!(quiet.requests().is_empty());
+    }
+
+    #[test]
+    fn missing_mako_offline_stops_the_launch_clearly() {
+        let fx = Fx::new();
+        let p = probe();
+        let sink = |_: Notice| {};
+        let spec = PrepSpec { mako: true, ..Default::default() };
+        let offline = FakeNet::offline();
+        match collect(&fx, &p, &offline, None, &sink).before_prefix("g", &spec) {
+            Flow::Fail(n) => assert!(n.message.starts_with("Frame generation could not be downloaded"), "{}", n.message),
+            other => panic!("{other:?}"),
+        }
+        assert!(offline.requests().is_empty());
+        // Not asked for: nothing happens.
+        assert_eq!(collect(&fx, &p, &offline, None, &sink).before_prefix("g", &PrepSpec::default()), Flow::Go);
     }
 
     /// A Wine prefix and an installed DXVK in the fixture heroic dir.

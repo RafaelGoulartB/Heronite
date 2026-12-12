@@ -9,6 +9,8 @@
 
 use std::path::{Path, PathBuf};
 
+use heronite_data::steam_roots::{self, SteamKind};
+
 use crate::probe::Probe;
 use crate::steam::{find_steam_binary, FLATPAK_STEAM_ID};
 
@@ -31,14 +33,12 @@ pub struct ProcessInfo {
     pub exe: Option<PathBuf>,
 }
 
-/// The systemd scope `flatpak run` puts an app in: `app-flatpak-<id>-<n>.scope`.
 fn in_flatpak_steam(cgroup: &str) -> bool {
-    cgroup.contains(&format!("app-flatpak-{FLATPAK_STEAM_ID}-"))
+    steam_roots::kind_of_cgroup(cgroup) == SteamKind::Flatpak
 }
 
-/// The scope snapd puts the Steam snap's commands in: `snap.steam.<app>-<id>.scope`.
 fn in_snap_steam(cgroup: &str) -> bool {
-    cgroup.contains("snap.steam.")
+    steam_roots::kind_of_cgroup(cgroup) == SteamKind::Snap
 }
 
 /// The folder of a native Steam client program
@@ -91,6 +91,19 @@ pub fn running_steam(processes: &[ProcessInfo]) -> Option<RunningSteam> {
     }
 }
 
+/// The Steam folder of the one client running among `processes`
+/// ([`running_steam`]). A sandboxed client's program says nothing about the
+/// host, so its folder is the first of its kind's under `home` that is an
+/// install (the usual one while none is).
+pub fn running_steam_root(processes: &[ProcessInfo], home: &Path) -> Option<PathBuf> {
+    let first_install = |roots: &[PathBuf]| roots.iter().find(|r| steam_roots::is_valid_install_dir(r)).or(roots.first()).cloned();
+    match running_steam(processes)? {
+        RunningSteam::Native(root) => Some(root),
+        RunningSteam::Flatpak => first_install(&[steam_roots::flatpak_steam_root(home), steam_roots::flatpak_steam_data_root(home)]),
+        RunningSteam::Snap => first_install(&[steam_roots::snap_steam_root(home), home.join("snap/steam/common/.steam/steam")]),
+    }
+}
+
 /// Whether `path` is a launcher of the Flatpak or the Snap, not of a native Steam.
 fn is_sandboxed_launcher(path: &str) -> bool {
     path.starts_with("/snap/") || path.ends_with(&format!("/{FLATPAK_STEAM_ID}")) || path == FLATPAK_STEAM_ID
@@ -133,18 +146,15 @@ pub fn launcher_for(steam: &RunningSteam, probe: &dyn Probe) -> Option<Vec<Strin
     }
 }
 
-/// What kind of Steam install `root` is (Flatpak, Snap, or native). Resolves
-/// symlinks first so a `~/.steam/steam` link into Flatpak or Snap data is
-/// classified by its real target.
+/// What kind of Steam install `root` is (Flatpak, Snap, or native). Checks
+/// both `root` as written and its resolved target so both a `~/.steam/steam`
+/// link into Flatpak/Snap data and a Flatpak/Snap folder symlinked onto
+/// another drive keep their real packaging kind.
 pub fn kind_of_root(root: &Path) -> RunningSteam {
-    let resolved = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
-    let text = resolved.to_string_lossy();
-    if text.contains(&format!("/.var/app/{FLATPAK_STEAM_ID}/")) {
-        RunningSteam::Flatpak
-    } else if text.starts_with("/snap/") || text.contains("/snap/steam/") {
-        RunningSteam::Snap
-    } else {
-        RunningSteam::Native(resolved)
+    match steam_roots::kind_of_root(root) {
+        SteamKind::Flatpak => RunningSteam::Flatpak,
+        SteamKind::Snap => RunningSteam::Snap,
+        SteamKind::Native | SteamKind::Windows => RunningSteam::Native(std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf())),
     }
 }
 
@@ -462,6 +472,58 @@ mod tests {
         assert!(has_running_steam(&[proc_in(FLATPAK_CG)]));
         assert!(has_running_steam(&[proc_in(SNAP_CG)]));
         assert!(has_running_steam(&[proc_in(FLATPAK_CG), proc_in(SNAP_CG)]));
+    }
+
+    #[test]
+    fn the_running_client_names_its_folder_on_the_host() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let install = |root: &Path| std::fs::create_dir_all(root.join("config")).unwrap();
+        let flatpak_home = home.join(".var/app/com.valvesoftware.Steam");
+        let snap_home = home.join("snap/steam/common");
+
+        // A native client's program is in its folder, wherever that is.
+        let native_client = native("/opt/games/Steam/ubuntu12_32/steam");
+        assert_eq!(running_steam_root(std::slice::from_ref(&native_client), home), Some("/opt/games/Steam".into()));
+        // Nothing running, or two kinds at once: no folder.
+        assert_eq!(running_steam_root(&[], home), None);
+        assert_eq!(running_steam_root(&[proc_in(FLATPAK_CG), native_client], home), None);
+
+        // The Flatpak: the usual folder while none is an install, then the
+        // first one that is. Flatpak's `.steam/steam` is an in-sandbox symlink
+        // to `/home/u/.local/share/Steam`, so it must never resolve to a host
+        // native install.
+        let flatpak = [proc_in(FLATPAK_CG)];
+        install(&home.join(".local/share/Steam"));
+        std::fs::create_dir_all(flatpak_home.join(".steam")).unwrap();
+        std::os::unix::fs::symlink(home.join(".local/share/Steam"), flatpak_home.join(".steam/steam")).unwrap();
+        assert_eq!(running_steam_root(&flatpak, home), Some(flatpak_home.join(".local/share/Steam")));
+        install(&flatpak_home.join("data/Steam"));
+        assert_eq!(running_steam_root(&flatpak, home), Some(flatpak_home.join("data/Steam")));
+        install(&flatpak_home.join(".local/share/Steam"));
+        assert_eq!(running_steam_root(&flatpak, home), Some(flatpak_home.join(".local/share/Steam")));
+
+        let snap = [proc_in(SNAP_CG)];
+        assert_eq!(running_steam_root(&snap, home), Some(snap_home.join(".local/share/Steam")));
+        install(&snap_home.join(".steam/steam"));
+        assert_eq!(running_steam_root(&snap, home), Some(snap_home.join(".steam/steam")));
+        install(&snap_home.join(".local/share/Steam"));
+        assert_eq!(running_steam_root(&snap, home), Some(snap_home.join(".local/share/Steam")));
+    }
+
+    #[test]
+    fn kind_of_root_tells_each_kind_and_resolves_a_native_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = std::fs::canonicalize(dir.path()).unwrap();
+        assert_eq!(kind_of_root(&home.join(".var/app/com.valvesoftware.Steam/data/Steam")), RunningSteam::Flatpak);
+        assert_eq!(kind_of_root(&home.join("snap/steam/common/.local/share/Steam")), RunningSteam::Snap);
+        let real = home.join(".local/share/Steam");
+        std::fs::create_dir_all(&real).unwrap();
+        std::fs::create_dir_all(home.join(".steam")).unwrap();
+        std::os::unix::fs::symlink(&real, home.join(".steam/steam")).unwrap();
+        assert_eq!(kind_of_root(&home.join(".steam/steam")), RunningSteam::Native(real));
+        let missing = home.join("missing");
+        assert_eq!(kind_of_root(&missing), RunningSteam::Native(missing.clone()));
     }
 
     #[test]

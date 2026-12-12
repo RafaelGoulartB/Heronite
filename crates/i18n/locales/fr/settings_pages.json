@@ -8,6 +8,7 @@
   "API keys are left out": "Les clés API sont exclues",
   "AUR packages are updated by your AUR helper, not by Heronite.": "Les paquets AUR sont mis à jour par votre assistant AUR, pas par Heronite.",
   "COPR packages are updated by your package manager, not by Heronite.": "Les paquets COPR sont mis à jour par votre gestionnaire de paquets, pas par Heronite.",
+  "Nix packages are updated by Nix, not by Heronite.": "Les paquets Nix sont mis à jour par Nix, pas par Heronite.",
   "Scoop updates this copy, not Heronite.": "Scoop met à jour cette copie, pas Heronite.",
   "All captures are compressed": "Toutes les captures sont compressées",
   "An update is installed: restart to use it": "Une mise à jour est installée : redémarrez pour l’utiliser",

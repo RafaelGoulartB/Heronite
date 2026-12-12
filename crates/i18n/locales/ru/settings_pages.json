@@ -8,6 +8,7 @@
   "API keys are left out": "Ключи API исключаются",
   "AUR packages are updated by your AUR helper, not by Heronite.": "Пакеты из AUR обновляются через ваш AUR-помощник, а не через Heronite.",
   "COPR packages are updated by your package manager, not by Heronite.": "Пакеты из COPR обновляются менеджером пакетов, а не через Heronite.",
+  "Nix packages are updated by Nix, not by Heronite.": "Пакеты Nix обновляются через Nix, а не через Heronite.",
   "Scoop updates this copy, not Heronite.": "Эта версия обновляется через Scoop, а не через Heronite.",
   "All captures are compressed": "Все снимки сжаты",
   "An update is installed: restart to use it": "Обновление установлено: перезапустите приложение для применения",

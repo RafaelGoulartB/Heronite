@@ -30,6 +30,7 @@ fn fast_cfg() -> LauncherConfig {
             client_settle: Duration::from_millis(300),
             ..Default::default()
         },
+        focus: Default::default(),
     }
 }
 

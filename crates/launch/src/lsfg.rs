@@ -231,9 +231,6 @@ pub fn env_for(s: &Lsfg, layer: Layer, dll: Option<&str>, use_profile: bool) -> 
     env
 }
 
-/// Folders the Steam Linux Runtime's container shares without being told.
-const CONTAINER_SHARED: [&str; 4] = ["/mnt/", "/media/", "/run/media/", "/tmp/"];
-
 /// Adds the frame generation variables of a launch to `env` when the game
 /// turns it on. `Err`: why the game cannot start with it (lsfg-vk or the
 /// DLL is missing), like a missing MangoHud stops a launch.
@@ -260,25 +257,11 @@ pub fn apply(env: &mut Env, s: &Lsfg, global: &GlobalSettings, probe: &dyn Probe
         log::warn!("lsfg-vk profile {:?} not found; using the game's own frame generation values", s.profile);
     }
     env.extend(env_for(s, layer, install.dll.as_deref(), use_profile));
-    if let Some(dll) = &install.dll {
-        share_with_container(env, dll, probe);
+    // A DLL in a Steam library outside the home gets its folder shared.
+    if let Some(dir) = install.dll.as_deref().and_then(|d| Path::new(d).parent()) {
+        crate::shared_folders::share_with_container(env, &dir.to_string_lossy(), probe);
     }
     Ok(())
-}
-
-/// Games run by umu or the Steam runtime see the home and a few folders; a
-/// DLL in a Steam library elsewhere gets its folder shared too.
-fn share_with_container(env: &mut Env, dll: &str, probe: &dyn Probe) {
-    use crate::shared_folders::{container_env, ENV_KEY};
-    let home = format!("{}/", probe.home().trim_end_matches('/'));
-    if dll.starts_with(&home) || CONTAINER_SHARED.iter().any(|d| dll.starts_with(d)) {
-        return;
-    }
-    let Some(dir) = Path::new(dll).parent().map(|d| d.to_string_lossy().into_owned()) else { return };
-    let existing = [env.get(ENV_KEY).cloned().or_else(|| probe.env_var(ENV_KEY))];
-    if let Some(v) = container_env(&[dir], &existing) {
-        env.insert(ENV_KEY.into(), v);
-    }
 }
 
 #[cfg(test)]
@@ -364,18 +347,6 @@ name = "Control"
         let on = Lsfg { enabled: true, ..Default::default() };
         let err = apply(&mut env, &on, &GlobalSettings::default(), &probe).unwrap_err();
         assert!(err.contains("lsfg-vk is not installed"));
-    }
-
-    #[test]
-    fn dll_outside_the_home_is_shared_with_the_container() {
-        let probe = FakeProbe::new("/home/u").with_env("PRESSURE_VESSEL_FILESYSTEMS_RW", "/srv");
-        let mut env = Env::new();
-        share_with_container(&mut env, "/data/Steam/steamapps/common/Lossless Scaling/lsfg-vk.dll", &probe);
-        assert_eq!(env["PRESSURE_VESSEL_FILESYSTEMS_RW"], "/srv:/data/Steam/steamapps/common/Lossless Scaling");
-        let mut home = Env::new();
-        share_with_container(&mut home, "/home/u/.local/share/Steam/steamapps/common/Lossless Scaling/lsfg-vk.dll", &probe);
-        share_with_container(&mut home, "/mnt/games/steamapps/common/Lossless Scaling/lsfg-vk.dll", &probe);
-        assert!(home.is_empty());
     }
 
     #[test]

@@ -11,9 +11,10 @@
 //!   arguments, Wine prefix, Wine and environment variables
 //!   ([`collection`]); the others keep asking the launcher.
 //! * [`heroic`] copies the games added by hand in Heroic (they start here)
-//!   and its records of installed Epic, GOG and Amazon games, so those show
-//!   as installed once logged in here; each comes with its game settings
-//!   (its Wine prefix) while it has none here.
+//!   and its records of installed Epic, GOG and Amazon games, with their
+//!   entries in this app's store libraries, so those show as installed
+//!   whether the store is logged in here or not; each comes with its game
+//!   settings (its Wine prefix) while it has none here.
 //! * [`playnite`] reads Playnite's library (a LiteDB file, [`litedb`]) on
 //!   Windows. Its installed games are brought over as this app's own
 //!   ([`transfer`]): they start here, with their settings, emulator, details,
@@ -42,6 +43,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use heronite_data::launchers::Launcher;
+use heronite_data::steam_roots::linux_candidates;
 use heronite_data::DataPaths;
 
 /// A launcher found on this machine and what its library holds.
@@ -190,23 +192,25 @@ pub(crate) fn scalar(v: &serde_json::Value) -> Option<String> {
     }
 }
 
-/// A Proton build named `name` in Steam's folders of builds added by hand
-/// (`compatibilitytools.d`, native or Flatpak Steam).
+/// A Proton build named `name` in Steam's folders of builds added by hand:
+/// the `compatibilitytools.d` of every folder a Linux Steam can be in
+/// ([`linux_candidates`]: native, Flatpak, Snap), the one in the user's data
+/// folder first.
 pub(crate) fn proton_named(home: &Path, name: &str) -> Option<Wine> {
     let name = name.trim();
     if name.is_empty() || name.contains('/') {
         return None;
     }
     let data = xdg(home, "XDG_DATA_HOME", ".local/share");
-    [
-        data.join("Steam/compatibilitytools.d"),
-        home.join(".steam/root/compatibilitytools.d"),
-        home.join(".var/app/com.valvesoftware.Steam/data/Steam/compatibilitytools.d"),
-    ]
-    .into_iter()
-    .map(|d| d.join(name).join("proton"))
-    .find(|p| p.is_file())
-    .map(|p| Wine { bin: p.to_string_lossy().into_owned(), name: name.to_string(), proton: true })
+    let mut roots = linux_candidates(home, Some(&data));
+    let steam = data.join("Steam");
+    // Stable: the other folders keep their order.
+    roots.sort_by_key(|root| *root != steam);
+    roots.into_iter().map(|root| root.join("compatibilitytools.d").join(name).join("proton")).find(|p| p.is_file()).map(|p| Wine {
+        bin: p.to_string_lossy().into_owned(),
+        name: name.to_string(),
+        proton: true,
+    })
 }
 
 /// The `KEY=value` words a command line starts with (shell words): its
@@ -234,4 +238,64 @@ pub(crate) fn xdg(home: &Path, var: &str, default: &str) -> PathBuf {
     let own = std::env::var_os("HOME").is_some_and(|h| Path::new(&h) == home);
     let var = if heronite_platform::flatpak::active() { format!("HOST_{var}") } else { var.to_string() };
     std::env::var_os(var).filter(|_| own).map(PathBuf::from).unwrap_or_else(|| home.join(default))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use heronite_data::steam_roots::{flatpak_steam_data_root, flatpak_steam_root, snap_steam_root};
+
+    /// A Proton build named `name` in the Steam folder `root`; its `proton`.
+    fn build(root: &Path, name: &str) -> PathBuf {
+        let proton = root.join("compatibilitytools.d").join(name).join("proton");
+        std::fs::create_dir_all(proton.parent().unwrap()).unwrap();
+        std::fs::write(&proton, "").unwrap();
+        proton
+    }
+
+    /// The `proton` of the build named `name`, as a path (`\` and `/` alike).
+    fn found(home: &Path, name: &str) -> Option<PathBuf> {
+        proton_named(home, name).map(|wine| PathBuf::from(wine.bin))
+    }
+
+    #[test]
+    fn a_proton_build_is_found_in_every_steam_folder() {
+        let folders: [fn(&Path) -> PathBuf; 6] = [
+            |home| home.join(".local/share/Steam"),
+            |home| home.join(".steam/root"),
+            |home| home.join(".steam/debian-installation"),
+            flatpak_steam_root,
+            flatpak_steam_data_root,
+            snap_steam_root,
+        ];
+        for folder in folders {
+            let dir = tempfile::tempdir().unwrap();
+            let home = dir.path();
+            let proton = build(&folder(home), "GE-Proton9-1");
+            let wine = proton_named(home, " GE-Proton9-1 ").unwrap_or_else(|| panic!("no build in {}", proton.display()));
+            assert_eq!((Path::new(&wine.bin), wine.name.as_str(), wine.proton), (proton.as_path(), "GE-Proton9-1", true));
+            assert_eq!(found(home, "GE-Proton8-1"), None);
+        }
+    }
+
+    #[test]
+    fn the_build_of_the_users_data_folder_comes_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let snap = build(&snap_steam_root(home), "Proton-Custom");
+        assert_eq!(found(home, "Proton-Custom"), Some(snap));
+        let flatpak = build(&flatpak_steam_root(home), "Proton-Custom");
+        assert_eq!(found(home, "Proton-Custom"), Some(flatpak));
+        build(&home.join(".steam/steam"), "Proton-Custom");
+        let data = build(&home.join(".local/share/Steam"), "Proton-Custom");
+        assert_eq!(found(home, "Proton-Custom"), Some(data));
+    }
+
+    #[test]
+    fn a_name_that_is_no_folder_name_finds_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        build(&dir.path().join(".local/share/Steam"), "GE-Proton9-1");
+        assert_eq!(found(dir.path(), ""), None);
+        assert_eq!(found(dir.path(), "../compatibilitytools.d/GE-Proton9-1"), None);
+    }
 }

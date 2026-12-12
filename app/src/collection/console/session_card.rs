@@ -50,8 +50,8 @@ pub(super) struct Ended {
 impl Ended {
     /// From a launch event, for a session worth a card.
     fn of(ev: &LaunchEvent) -> Option<Self> {
-        let LaunchEvent::Exited { app_name, elapsed, exit, stopped, record } = ev else { return None };
-        if heronite_launch::failed_launch(*exit, *stopped, *elapsed).is_some() || elapsed.as_secs() < MIN_SECONDS {
+        let LaunchEvent::Exited { app_name, elapsed, away, exit, stopped, record } = ev else { return None };
+        if heronite_launch::failed_launch(*exit, *stopped, *elapsed + *away).is_some() || elapsed.as_secs() < MIN_SECONDS {
             return None;
         }
         let total = record.as_ref().map(|r| r.total_played_minutes.max(0) as u64);
@@ -327,7 +327,14 @@ mod tests {
     use std::time::Duration;
 
     fn exited(secs: u64, record: Option<RecordOutcome>) -> LaunchEvent {
-        LaunchEvent::Exited { app_name: "a".into(), elapsed: Duration::from_secs(secs), exit: None, stopped: false, record }
+        LaunchEvent::Exited {
+            app_name: "a".into(),
+            elapsed: Duration::from_secs(secs),
+            away: Duration::ZERO,
+            exit: None,
+            stopped: false,
+            record,
+        }
     }
 
     #[test]

@@ -53,6 +53,10 @@ impl Probe for ModsProbe {
         SystemProbe.steam_system_roots()
     }
 
+    fn running_steam_root(&self) -> Option<PathBuf> {
+        SystemProbe.running_steam_root()
+    }
+
     fn exists(&self, path: &str) -> bool {
         SystemProbe.exists(path) || self.mods_bring(path)
     }

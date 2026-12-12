@@ -11,7 +11,7 @@
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_launch::{fps_limit, gpu, lsfg};
+use heronite_launch::{fps_limit, gpu, lsfg, mako};
 use serde_json::{Map, Value};
 
 use super::logic::Section;
@@ -43,6 +43,19 @@ const fn t(id: &'static str, section: Section, keys: &'static [&'static str]) ->
     Group { id, section, keys, button: true }
 }
 
+/// Frame generation's keys, Lossless Scaling's and MAKO's: one setting (the
+/// method decides which of them a launch uses).
+const FRAME_GEN_KEYS: [&str; lsfg::INHERITED_KEYS.len() + mako::INHERITED_KEYS.len()] = {
+    let mut out = [""; lsfg::INHERITED_KEYS.len() + mako::INHERITED_KEYS.len()];
+    let mut i = 0;
+    while i < out.len() {
+        out[i] =
+            if i < lsfg::INHERITED_KEYS.len() { lsfg::INHERITED_KEYS[i] } else { mako::INHERITED_KEYS[i - lsfg::INHERITED_KEYS.len()] };
+        i += 1;
+    }
+    out
+};
+
 use Section::{Compatibility as C, Gpu as G, Launch as L, Performance as P, Sandbox as X, Saves as S};
 
 /// Every setting the game tabs show. The prefix and the saves folder are not
@@ -67,7 +80,7 @@ const GROUPS: &[Group] = &[
     g("showMangohud", P, &["showMangohud"]),
     g(fps_limit::KEY_MANGOHUD_HIDDEN, P, &[fps_limit::KEY_MANGOHUD_HIDDEN]),
     t("fps", P, &[fps_limit::KEY_LIMIT, fps_limit::KEY_METHOD, fps_limit::KEY_SMOOTH, fps_limit::KEY_NO_FOCUS]),
-    t("lsfg", P, &lsfg::INHERITED_KEYS),
+    t("frame-gen", P, &FRAME_GEN_KEYS),
     g("enableFSR", P, &["enableFSR"]),
     t("fsr-sharpness", P, &["maxSharpness"]),
     t("gamescope", P, &["gamescope"]),
@@ -144,7 +157,7 @@ fn print(group: &Group, m: &Map<String, Value>) -> String {
     match group.id {
         // The FPS limit also reads Heroic's old limiters.
         "fps" => format!("{:?}", fps_limit::FpsLimit::from_map(m)),
-        "lsfg" => format!("{:?}", lsfg::Lsfg::from_map(m)),
+        "frame-gen" => format!("{:?} {:?}", lsfg::Lsfg::from_map(m), mako::Mako::from_map(m)),
         "gpu-device" => {
             let g = gpu::Gpu::from_map(m);
             format!("{}|{}", g.device, g.dedicated && g.device.is_empty())
@@ -401,6 +414,12 @@ mod tests {
         let upscaling = map(json!({"gamescope": {"enableUpscaling": true}}));
         assert_eq!(print(gs, &empty), print(gs, &limiter_only));
         assert_ne!(print(gs, &empty), print(gs, &upscaling));
+        let fg = group("frame-gen").unwrap();
+        // MAKO's numbers as text, as Steam's launch options give them.
+        let mako_on = map(json!({"heroniteMako": true, "heroniteMakoFlowScale": 80}));
+        assert_eq!(print(fg, &mako_on), print(fg, &map(json!({"heroniteMako": true, "heroniteMakoFlowScale": "80"}))));
+        assert_ne!(print(fg, &empty), print(fg, &mako_on));
+        assert!(fg.keys.contains(&"heroniteLsfgMultiplier") && fg.keys.contains(&"heroniteMakoQuality"));
         let device = group("gpu-device").unwrap();
         assert_ne!(print(device, &empty), print(device, &map(json!({"nvidiaPrime": true}))));
     }

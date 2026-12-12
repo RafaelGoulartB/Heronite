@@ -6,7 +6,6 @@ use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, Condvar, Mutex};
-use std::thread::JoinHandle;
 
 /// Result delivered to callbacks. `Arc` because identical in-flight requests
 /// share one decode; take the buffer with [`Decoded::from_shared`](crate::Decoded::from_shared)
@@ -79,26 +78,27 @@ struct Shared {
     opts: Opts,
 }
 
+/// Its worker threads are detached: dropping a `Loader` never waits for
+/// them (a dialog closing on the UI thread must not wait for a download or a
+/// 4K decode); each one exits once its current load returns.
 pub struct Loader {
     shared: Arc<Shared>,
-    workers: Vec<JoinHandle<()>>,
 }
 
 impl Loader {
     pub fn new(cfg: LoaderConfig) -> Self {
         let shared = Arc::new(Shared { state: Mutex::new(State::default()), cv: Condvar::new(), opts: cfg.opts });
-        let workers = (0..cfg.threads.max(1))
-            .map(|i| {
-                let s = shared.clone();
-                std::thread::Builder::new()
-                    .name(format!("heronite-img-{i}"))
-                    // Decoding needs little stack; keeps per-thread RSS low.
-                    .stack_size(512 * 1024)
-                    .spawn(move || worker(s))
-                    .expect("spawn image worker")
-            })
-            .collect();
-        Self { shared, workers }
+        for i in 0..cfg.threads.max(1) {
+            let s = shared.clone();
+            // The handle is dropped: the thread is detached (see `Drop`).
+            std::thread::Builder::new()
+                .name(format!("heronite-img-{i}"))
+                // Decoding needs little stack; keeps per-thread RSS low.
+                .stack_size(512 * 1024)
+                .spawn(move || worker(s))
+                .expect("spawn image worker");
+        }
+        Self { shared }
     }
 
     /// Queue `req`. `done` is called on a worker thread with the result.
@@ -182,13 +182,18 @@ impl Drop for Loader {
         {
             let mut st = self.lock();
             st.shutdown = true;
-            // Queued (not running) requests are dropped without callbacks.
+            // Queued (not running) requests are dropped without callbacks,
+            // and so are the callbacks of running ones: none is called after
+            // the loader is gone.
             st.entries.retain(|_, e| e.running);
+            for e in st.entries.values_mut() {
+                e.waiters.clear();
+            }
         }
+        // Idle workers wake up and exit; busy ones exit once their load
+        // returns. Not joined: that could block the caller (the UI thread)
+        // for as long as a download or a 4K decode takes.
         self.shared.cv.notify_all();
-        for w in self.workers.drain(..) {
-            let _ = w.join();
-        }
     }
 }
 
@@ -224,7 +229,15 @@ fn worker(s: Arc<Shared>) {
                 )),
             };
 
-        let waiters = s.state.lock().unwrap_or_else(|e| e.into_inner()).entries.remove(&key).map(|e| e.waiters).unwrap_or_default();
+        let waiters = {
+            let mut st = s.state.lock().unwrap_or_else(|e| e.into_inner());
+            let waiters = st.entries.remove(&key).map(|e| e.waiters).unwrap_or_default();
+            // The loader was dropped while this ran: nobody is waiting.
+            if st.shutdown {
+                return;
+            }
+            waiters
+        };
         let n = waiters.len();
         let mut result = Some(result);
         for (i, cb) in waiters.into_iter().enumerate() {

@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use heronite_data::steam_roots;
 use heronite_data::DataPaths;
 use heronite_i18n::tr;
 use heronite_launch::PlanContext;
@@ -654,6 +655,20 @@ fn mounted_discs(home: &str) -> Vec<PathBuf> {
     roots.iter().flat_map(|r| std::fs::read_dir(r).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir())).collect()
 }
 
+/// `$STEAM_DATA_DIR`: the Steam folder of this system
+/// ([`steam_roots::platform_roots`]), Steam's data folder under `home`
+/// before the others. A folder with Steam's own files comes before an empty
+/// one left behind (a native folder beside the Flatpak's or the Snap's
+/// install); with no install, the first folder that exists.
+fn steam_data_dir(home: &Path) -> Option<PathBuf> {
+    let data = home.join(".local/share/Steam");
+    let mut roots = steam_roots::platform_roots(home);
+    // Stable: the other folders keep their order.
+    roots.sort_by_key(|root| *root != data);
+    let install = roots.iter().find(|root| steam_roots::is_valid_install_dir(root));
+    install.or_else(|| roots.iter().find(|root| root.is_dir())).cloned()
+}
+
 /// The variables every script starts with; the script's own `variables`
 /// come last and may replace them.
 fn base_vars(job: &Job) -> Vars {
@@ -668,12 +683,8 @@ fn base_vars(job: &Job) -> Vars {
     if let Some(dir) = &job.script.script_dir {
         v.set("SCRIPTDIR", dir.to_string_lossy());
     }
-    for steam in [".local/share/Steam", ".steam/steam"] {
-        let p = Path::new(&job.home).join(steam);
-        if p.is_dir() {
-            v.set("STEAM_DATA_DIR", p.to_string_lossy());
-            break;
-        }
+    if let Some(steam) = steam_data_dir(Path::new(&job.home)) {
+        v.set("STEAM_DATA_DIR", steam.to_string_lossy());
     }
     if let Some((w, h)) = job.resolution {
         v.set("RESOLUTION", format!("{w}x{h}"));
@@ -707,5 +718,43 @@ mod tests {
     fn arguments_keep_quotes() {
         assert_eq!(split_args("/S /D=\"C:\\Program Files\""), ["/S", "/D=C:\\Program Files"]);
         assert_eq!(split_args("a 'b"), ["a", "'b"]);
+    }
+
+    // The folders under a home are Linux's: on Windows the registry names Steam's.
+    #[cfg(unix)]
+    #[test]
+    fn the_steam_folder_is_an_install_before_an_empty_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        assert_eq!(steam_data_dir(home), None);
+
+        // With no install, the first folder that exists.
+        let (data, link) = (home.join(".local/share/Steam"), home.join(".steam/steam"));
+        std::fs::create_dir_all(&link).unwrap();
+        assert_eq!(steam_data_dir(home), Some(link.clone()));
+        std::fs::create_dir_all(&data).unwrap();
+        assert_eq!(steam_data_dir(home), Some(data.clone()));
+
+        // The Flatpak's Steam beside those empty native folders.
+        let flatpak = steam_roots::flatpak_steam_root(home);
+        std::fs::create_dir_all(flatpak.join("config")).unwrap();
+        assert_eq!(steam_data_dir(home), Some(flatpak));
+
+        // A native install comes first again.
+        std::fs::write(link.join("steam.sh"), "").unwrap();
+        assert_eq!(steam_data_dir(home), Some(link));
+        std::fs::create_dir_all(data.join("config")).unwrap();
+        assert_eq!(steam_data_dir(home), Some(data));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_snap_and_the_debian_steam_folders_are_found() {
+        for root in ["snap/steam/common/.local/share/Steam", ".steam/debian-installation", ".var/app/com.valvesoftware.Steam/data/Steam"] {
+            let dir = tempfile::tempdir().unwrap();
+            let steam = dir.path().join(root);
+            std::fs::create_dir_all(steam.join("config")).unwrap();
+            assert_eq!(steam_data_dir(dir.path()), Some(steam), "{root}");
+        }
     }
 }

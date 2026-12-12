@@ -27,8 +27,15 @@ pub fn video_still(path: &Path) -> Option<Vec<u8>> {
         "-sn",
         "-f",
         "image2pipe",
+        // At most 1920 wide (a 4K frame is shrunk, a smaller one kept at its
+        // exact size: `-1`, not `-2`, which would round an odd height),
+        // and barely compressed: zlib on a 4K PNG takes seconds.
+        "-vf",
+        "scale='min(1920,iw)':-1",
         "-c:v",
         "png",
+        "-compression_level",
+        "1",
         "pipe:1",
     ]);
     match Run::new().timeout(TIMEOUT).run(&mut cmd) {
@@ -66,5 +73,24 @@ mod tests {
         let img = image::load_from_memory(&png).unwrap();
         assert_eq!((img.width(), img.height()), (64, 36));
         assert!(video_still(&dir.path().join("missing.webm")).is_none());
+    }
+
+    #[test]
+    fn a_wide_video_s_frame_is_shrunk_to_1920() {
+        if heronite_data::ffmpeg::find(Tool::Ffmpeg).is_none() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wide.webm");
+        let mut cmd = command(Tool::Ffmpeg);
+        cmd.args(["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=2000x1000:rate=1:duration=1"])
+            .args(["-frames:v", "1", "-c:v", "libvpx", "-b:v", "100k"])
+            .arg(&path);
+        if !Run::new().timeout(Duration::from_secs(60)).run(&mut cmd).is_ok_and(|o| o.success()) {
+            return;
+        }
+        let png = video_still(&path).expect("a frame");
+        let img = image::load_from_memory(&png).unwrap();
+        assert_eq!((img.width(), img.height()), (1920, 960));
     }
 }

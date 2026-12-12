@@ -348,11 +348,19 @@ pub(crate) fn owns(paths: &DataPaths, app_name: &str) -> bool {
 
 /// Rewrites a game's install fields in the library file after an install,
 /// update, import, move or uninstall; `folder_name` is stored when known.
+/// Signed out, a game no longer installed is synced like the other stores'
+/// libraries ([`sync_signed_out`]).
 pub(crate) fn sync_install_state(paths: &DataPaths, app_name: &str, folder_name: Option<&str>) {
     if !paths.gog_library().exists() {
         return;
     }
     let entry = installed::get(paths, app_name);
+    if entry.is_none() && !user::is_logged_in(paths) {
+        if let Err(err) = sync_signed_out(paths) {
+            log::warn!("dropping {app_name} from the GOG library: {err:#}");
+        }
+        return;
+    }
     let result = json_store::update_value(&paths.gog_library(), |doc| {
         let Some(games) = doc.get_mut("games").and_then(Value::as_array_mut) else { return Ok(()) };
         if let Some(game) = games.iter_mut().find(|g| app_name_of(g) == app_name) {
@@ -366,6 +374,25 @@ pub(crate) fn sync_install_state(paths: &DataPaths, app_name: &str, folder_name:
     if let Err(err) = result {
         log::warn!("updating the GOG library entry of {app_name}: {err:#}");
     }
+}
+
+/// Signed out there is no account library to keep games listed from: the
+/// listed games are updated in place ([`CacheStore::sync_installed_games`]),
+/// so the uninstalled or forgotten ones leave the file. An unreadable
+/// `installed.json` leaves the file alone rather than dropping every game.
+fn sync_signed_out(paths: &DataPaths) -> Result<()> {
+    let installed = match installed::try_load(paths) {
+        Ok(installed) => installed,
+        Err(err) => {
+            log::warn!("left the GOG library as it is: {err:#}");
+            return Ok(());
+        }
+    };
+    CacheStore::new(paths, LIBRARY_CACHE, None).sync_installed_games("games", |app, game| {
+        let Some(entry) = installed.iter().find(|i| i.app_name == app) else { return false };
+        apply_install(game, Some(entry));
+        true
+    })
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -544,6 +571,7 @@ mod tests {
     fn syncing_rewrites_one_entry_and_keeps_the_timestamp() {
         let dir = tempfile::tempdir().unwrap();
         let paths = DataPaths::at(dir.path());
+        crate::cmd::testing::sign_in(&paths);
         write_library(&paths);
         installed::upsert(&paths, &installed_entry()).unwrap();
         sync_install_state(&paths, "1207658924", Some("Witcher Folder"));
@@ -576,5 +604,23 @@ mod tests {
         let doc = json_store::read_value(&paths.store_cache(API_CACHE)).unwrap();
         assert!(doc["__timestamp"]["gog_2"].is_string());
         assert!(CacheStore::new(&paths, API_CACHE, Some(360)).get("gog_1").is_some());
+    }
+
+    #[test]
+    fn signed_out_an_unreadable_installed_file_leaves_the_library_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let games = json!([{"app_name": "1", "is_installed": true}, {"app_name": "2", "is_installed": false}]);
+        CacheStore::new(&paths, LIBRARY_CACHE, None).set("games", games).unwrap();
+        let before = std::fs::read(paths.gog_library()).unwrap();
+        std::fs::create_dir_all(paths.gog_installed().parent().unwrap()).unwrap();
+        for broken in ["{\"installed\": [", "", "[]", r#"{"installed": {}}"#] {
+            std::fs::write(paths.gog_installed(), broken).unwrap();
+            sync_install_state(&paths, "1", None);
+            assert_eq!(std::fs::read(paths.gog_library()).unwrap(), before, "{broken:?}");
+        }
+        std::fs::write(paths.gog_installed(), "{}").unwrap();
+        sync_install_state(&paths, "1", None);
+        assert_eq!(saved_games(&paths), [json!({"app_name": "2", "is_installed": false})]);
     }
 }

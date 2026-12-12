@@ -199,11 +199,11 @@ const INHERITED_KEYS_2: [&str; 5] = ["useGameMode", "battlEyeRuntime", "eacRunti
 // `heroniteSharedFolders` ("Folders visible to Proton"),
 // `heroniteMangohudFpsLimit`, `heroniteFpsLimit*` (the FPS limit),
 // `heroniteMangohudHidden` (MangoHud starts hidden),
-// `heroniteLsfg*` (frame generation), `heroniteGpu*` (the graphics card
+// `heroniteLsfg*` and `heroniteMako*` (frame generation), `heroniteGpu*` (the graphics card
 // settings, `heronite_launch::gpu`), `heronitePreferSdl` and
 // `heroniteKeepAwake` are Heronite's. A game's `heroniteUmuId` is its own and
 // never inherited.
-const INHERITED_KEYS_3: [&str; 34] = [
+const INHERITED_KEYS_3: [&str; 43] = [
     "gamescope",
     "verboseLogs",
     "advertiseAvxForRosetta",
@@ -220,6 +220,15 @@ const INHERITED_KEYS_3: [&str; 34] = [
     "heroniteLsfgPerformance",
     "heroniteLsfgHdr",
     "heroniteLsfgProfile",
+    "heroniteMako",
+    "heroniteMakoAdaptive",
+    "heroniteMakoMultiplier",
+    "heroniteMakoTargetFps",
+    "heroniteMakoMaxMultiplier",
+    "heroniteMakoQuality",
+    "heroniteMakoFlowScale",
+    "heroniteMakoHdr",
+    "heroniteMakoOverlay",
     "heronitePreferSdl",
     "heroniteKeepAwake",
     "heroniteGpuDevice",

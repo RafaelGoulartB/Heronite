@@ -159,6 +159,22 @@ pub fn in_tracked_group(pid: u32) -> bool {
     })
 }
 
+/// The leader of the group started here that `pid` runs in (the job of a
+/// game the app launched): a program the game started stays in it after
+/// what started it is gone. Only for games this run of the app started: a
+/// job is not found again after a restart, so a game picked up then is in
+/// no group.
+pub fn group_of(pid: u32) -> Option<u32> {
+    let process = open(pid, PROCESS_QUERY_LIMITED_INFORMATION)?;
+    let jobs = jobs().lock().unwrap_or_else(|e| e.into_inner());
+    let leader = jobs.iter().find(|(_, job)| {
+        let mut inside = 0;
+        // SAFETY: both handles are open; `inside` receives the answer.
+        unsafe { IsProcessInJob(process.0, job.0, &mut inside) != 0 && inside != 0 }
+    });
+    leader.map(|(leader, _)| *leader)
+}
+
 pub(super) fn detach(cmd: &mut Command) -> &mut Command {
     cmd.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)
 }

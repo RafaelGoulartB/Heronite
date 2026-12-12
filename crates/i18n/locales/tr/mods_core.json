@@ -1,0 +1,22 @@
+{
+  "Cannot use {path}: it is not a folder": "{path} kullanılamıyor: klasör değil",
+  "Could not download fuse-overlayfs: {error}": "fuse-overlayfs indirilemedi: {error}",
+  "Heronite needs FUSE (fusermount3) to apply mods. Install the fuse3 package.": "Heronite, modları uygulamak için FUSE (fusermount3) gerektirir. fuse3 paketini yükleyin.",
+  "Heronite needs FUSE to apply mods, but /dev/fuse is missing. Load the fuse kernel module.": "Heronite modları uygulamak için FUSE kullanır ancak /dev/fuse eksik. fuse çekirdek modülünü yükleyin.",
+  "Mods cannot be applied over {path}": "Modlar {path} üzerine uygulanamaz",
+  "Mods could not be applied: {error}": "Modlar uygulanamadı: {error}",
+  "Not a valid game key: {key}": "Geçerli bir oyun anahtarı değil: {key}",
+  "The archive has no files to install": "Arşivde yüklenecek dosya yok",
+  "The fuse-overlayfs download is corrupt (its checksum does not match)": "İndirilen fuse-overlayfs dosyası bozuk (sağlama toplamı eşleşmiyor)",
+  "The game is running with mods; close it first": "Oyun modlarla çalışıyor; önce oyunu kapatın",
+  "The mods folder and the game folder cannot be inside each other": "Mod klasörüyle oyun klasörü iç içe olamaz",
+  "The overwrite folder is empty": "Overwrite klasörü boş",
+  "The path {path} is not allowed": "{path} yoluna izin verilmiyor",
+  "fuse-overlayfs did not mount {path}: {error}": "fuse-overlayfs, {path} konumunu bağlayamadı: {error}",
+  "fuse-overlayfs failed: {error}": "fuse-overlayfs başarısız oldu: {error}",
+  "fuse-overlayfs is needed to apply mods and could not be found. Install the fuse-overlayfs package.": "Modları uygulamak için fuse-overlayfs gerekiyor ancak bulunamadı. fuse-overlayfs paketini kurun.",
+  "fuse-overlayfs is not available for {arch}; install it with your package manager": "{arch} için fuse-overlayfs bulunmuyor. Paket yöneticinizle kurun",
+  "{n} enabled mod is missing its files: {names}. Reinstall or remove it in Mods.": "Etkin {n} modun dosyaları eksik: {names}. Modlar bölümünde yeniden yükleyin veya kaldırın.",
+  "{n} enabled mods are missing their files: {names}. Reinstall or remove them in Mods.": "Etkin {n} modun dosyaları eksik: {names}. Modlar bölümünden yeniden kurun veya kaldırın.",
+  "{path} is still mounted from an earlier run and could not be unmounted": "{path} önceki çalıştırmadan kalma bir bağlantıya sahip ve bağlantısı kaldırılamadı"
+}

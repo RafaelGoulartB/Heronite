@@ -153,7 +153,14 @@ fn fake_session(cx: &mut App, spec: &str) {
             log::info!("[fake-session] {} exits (window: {})", game.title, has_window(cx));
             on_event(
                 cx,
-                LaunchEvent::Exited { app_name: app, elapsed: Duration::from_secs(secs), exit: None, stopped: false, record: None },
+                LaunchEvent::Exited {
+                    app_name: app,
+                    elapsed: Duration::from_secs(secs),
+                    away: Duration::ZERO,
+                    exit: None,
+                    stopped: false,
+                    record: None,
+                },
             );
         });
     })

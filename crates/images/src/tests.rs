@@ -350,6 +350,65 @@ fn loader_reports_errors_and_survives() {
 }
 
 #[test]
+fn dropping_the_loader_does_not_wait_for_a_running_load() {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::time::Instant;
+    static CALLS: AtomicUsize = AtomicUsize::new(0);
+    static RELEASE: AtomicBool = AtomicBool::new(false);
+    static RETURNED: AtomicBool = AtomicBool::new(false);
+    // A frame reader as slow as a 4K decode or a download: it holds the
+    // worker until the test lets it go.
+    fn stuck_frame(_: &std::path::Path) -> Option<Vec<u8>> {
+        CALLS.fetch_add(1, Ordering::SeqCst);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !RELEASE.load(Ordering::SeqCst) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        RETURNED.store(true, Ordering::SeqCst);
+        None
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let clip = dir.path().join("clip.webm");
+    std::fs::write(&clip, [0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]).unwrap();
+    let mut o = opts(dir.path());
+    o.thumbs_dir = None;
+    o.video_still = Some(stuck_frame);
+    let mut cfg = LoaderConfig::new(o);
+    cfg.threads = 1;
+    let l = Loader::new(cfg);
+    let video = |w: u32| Request::cover(vec![ImageRef::File(clip.clone())], w, 8, 0);
+
+    let (running_tx, running_rx) = mpsc::channel();
+    l.submit_channel(video(8), running_tx.clone());
+    let started = Instant::now();
+    while CALLS.load(Ordering::SeqCst) == 0 {
+        assert!(started.elapsed() < Duration::from_secs(5), "the worker never started");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // One more waiter on the running load, and one queued behind it.
+    l.submit_channel(video(8), running_tx);
+    let (queued_tx, queued_rx) = mpsc::channel();
+    l.submit_channel(video(9), queued_tx);
+
+    let t = Instant::now();
+    drop(l);
+    let took = t.elapsed();
+    RELEASE.store(true, Ordering::SeqCst);
+    assert!(took < Duration::from_millis(500), "drop waited {took:?} for the worker");
+
+    // Every callback was dropped uncalled: the channels are closed, not fed.
+    assert!(matches!(running_rx.recv_timeout(Duration::from_secs(1)), Err(mpsc::RecvTimeoutError::Disconnected)));
+    assert!(matches!(queued_rx.recv_timeout(Duration::from_secs(1)), Err(mpsc::RecvTimeoutError::Disconnected)));
+    let started = Instant::now();
+    while !RETURNED.load(Ordering::SeqCst) {
+        assert!(started.elapsed() < Duration::from_secs(5), "the running load never returned");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(CALLS.load(Ordering::SeqCst), 1, "the queued request never ran");
+}
+
+#[test]
 fn fit_keeps_aspect_and_transparency() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("logo.png");

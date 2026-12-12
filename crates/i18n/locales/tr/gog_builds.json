@@ -1,0 +1,9 @@
+{
+  "Version:": "Sürüm:",
+  "{version} (latest)": "{version} (en yeni)",
+  "Build {id}": "Derleme {id}",
+  "An older version is not updated automatically. To get the newest one later, choose \"Update to the latest version\" in the game's menu.": "Eski sürümler otomatik güncellenmez. Daha sonra en yeni sürümü almak için oyun menüsünde “En son sürüme güncelle” seçeneğini kullanın.",
+  "Not updated automatically": "Otomatik güncellenmez",
+  "Update to the latest version": "En son sürüme güncelle",
+  "This game is kept on an older version": "Bu oyun eski bir sürümde tutuluyor"
+}

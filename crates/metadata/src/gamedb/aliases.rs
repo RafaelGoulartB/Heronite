@@ -112,6 +112,7 @@ fn add_title_keys(keys: &mut HashSet<String>, title: &str) {
 pub(super) fn native_keys(title: &str) -> HashSet<String> {
     let mut keys = HashSet::new();
     let base = without_year(title);
+    let trailing_the = re!(r"(?i),[ \t]*the[ \t]*$");
     for title in std::iter::once(title).chain(base) {
         add_title_keys(&mut keys, title);
         if let Some(variant) = without_subtitle_ordinal(title) {
@@ -130,7 +131,7 @@ pub(super) fn native_keys(title: &str) -> HashSet<String> {
             add_title_keys(&mut keys, first);
         }
         // Explicit trailing article, as names are sometimes catalogued.
-        if let Some(article) = re!(r"(?i),[ \t]*the[ \t]*$").find(title) {
+        if let Some(article) = trailing_the.find(title) {
             add_title_keys(&mut keys, title[..article.start()].trim_end());
         }
         // A single franchise/subtitle colon can be reversed in catalogues

@@ -20,7 +20,7 @@ impl SettingsPanel {
         let native = self.native();
         let mut col = column().child(heading(tr!("On screen"))).child(self.overlay_rows(false, cx).card());
         col = self.replay_section(col, cx);
-        col = col.child(self.fps_section(false, cx)).child(self.lsfg_section(false, cx));
+        col = col.child(self.fps_section(false, cx)).child(self.frame_gen_section(false, cx));
         // Linux games get a line about vkBasalt instead.
         if self.reshade_applies() || (native && cfg!(not(windows))) {
             col = col.child(self.reshade_section(cx));

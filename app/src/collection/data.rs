@@ -117,6 +117,7 @@ pub(super) fn group_icon(by: GroupBy) -> Option<Icon> {
         GroupBy::Year => Icon::Event,
         GroupBy::Playtime => Icon::AccessTime,
         GroupBy::InstallSize => Icon::FaHardDrive,
+        GroupBy::Installed => Icon::Download,
     })
 }
 

@@ -279,7 +279,7 @@ fn finish_move(data_paths: &DataPaths, legendary: &Legendary, j: &MoveJournal) -
     match legendary.run(&args, &[]) {
         Err(err) => OpResult::err(format!("{err:#}")),
         Ok(out) if out.success() => {
-            let _ = library::write_library(data_paths);
+            library::sync_logged(data_paths);
             clear_journal(&file);
             OpResult::ok(j.destination.clone())
         }

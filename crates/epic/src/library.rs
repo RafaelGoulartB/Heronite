@@ -14,7 +14,7 @@ use serde_json::{json, Map, Value};
 use crate::cache_store::CacheStore;
 use crate::cmd::Legendary;
 use crate::user;
-use crate::util::{epic_store_url, file_size};
+use crate::util::{epic_store_url, file_size, read_tool_file};
 
 pub fn metadata_dir(data_paths: &DataPaths) -> PathBuf {
     data_paths.legendary_config_dir().join("metadata")
@@ -22,14 +22,26 @@ pub fn metadata_dir(data_paths: &DataPaths) -> PathBuf {
 
 /// `installed.json` plus `third-party-installed.json` (read only), by app name.
 pub fn installed_games(data_paths: &DataPaths) -> BTreeMap<String, Value> {
-    let mut out = BTreeMap::new();
     let dir = data_paths.legendary_config_dir();
-    if let Ok(Value::Object(map)) = json_store::read_value(&dir.join("installed.json")) {
-        for (k, v) in map {
-            out.insert(k, v);
-        }
+    let installed = json_store::read_value(&dir.join("installed.json")).ok();
+    let third_party = json_store::read_value(&dir.join("third-party-installed.json")).ok();
+    join_installed(installed, third_party)
+}
+
+/// [`installed_games`] that fails when a file is there but unreadable.
+fn read_installed_games(data_paths: &DataPaths) -> Result<BTreeMap<String, Value>> {
+    let dir = data_paths.legendary_config_dir();
+    let installed = read_tool_file(&dir.join("installed.json"), Value::is_object)?;
+    let third_party = read_tool_file(&dir.join("third-party-installed.json"), Value::is_array)?;
+    Ok(join_installed(installed, third_party))
+}
+
+fn join_installed(installed: Option<Value>, third_party: Option<Value>) -> BTreeMap<String, Value> {
+    let mut out = BTreeMap::new();
+    if let Some(Value::Object(map)) = installed {
+        out.extend(map);
     }
-    if let Ok(Value::Array(items)) = json_store::read_value(&dir.join("third-party-installed.json")) {
+    if let Some(Value::Array(items)) = third_party {
         for item in items {
             if let (Some(app), Some(platform)) = (item.get(0).and_then(Value::as_str), item.get(1).and_then(Value::as_str)) {
                 out.insert(app.to_string(), json!({"app_name": app, "platform": platform}));
@@ -117,13 +129,6 @@ pub fn game_info(app_name: &str, file: &Value, installed: Option<&Value>) -> Opt
     let art_cover = game_box.clone();
     let art_square = game_box_tall;
 
-    let install_size = info
-        .and_then(|i| i.get("install_size"))
-        .and_then(|s| s.as_f64().or_else(|| s.as_str().and_then(|s| s.parse().ok())))
-        .filter(|s| *s != 0.)
-        .map(file_size)
-        .unwrap_or_else(|| "0".to_string());
-
     let mut metadata_platform: Vec<String> = platforms_of(release_info).unwrap_or_default();
     if platforms_of(release_info).is_none() {
         if let Some(main) = metadata.get("mainGameItem") {
@@ -149,14 +154,7 @@ pub fn game_info(app_name: &str, file: &Value, installed: Option<&Value>) -> Opt
     put(&mut g, "dlcList", metadata.get("dlcItemList").cloned());
     g.insert("folder_name".into(), json!(install_folder));
 
-    let mut install = Map::new();
-    put(&mut install, "executable", info.and_then(|i| i.get("executable")).cloned());
-    put(&mut install, "install_path", info.and_then(|i| i.get("install_path")).cloned());
-    install.insert("install_size".into(), json!(install_size));
-    install.insert("is_dlc".into(), json!(metadata.get("mainGameItem").is_some_and(|m| !m.is_null())));
-    put(&mut install, "version", info.and_then(|i| i.get("version")).cloned());
-    put(&mut install, "platform", platform.clone().map(Value::String));
-    g.insert("install".into(), Value::Object(install));
+    g.insert("install".into(), install_fields(info, metadata.get("mainGameItem").is_some_and(|m| !m.is_null())));
     g.insert("is_installed".into(), json!(info.is_some()));
     put(&mut g, "namespace", namespace.map(Value::String));
     g.insert(
@@ -175,6 +173,25 @@ pub fn game_info(app_name: &str, file: &Value, installed: Option<&Value>) -> Opt
     g.insert("runner".into(), json!("legendary"));
     g.insert("store_url".into(), json!(store_url));
     Some(Value::Object(g))
+}
+
+/// The `install` object of a `GameInfo`, from the game's entry of
+/// `installed.json` (`None`: not installed).
+fn install_fields(info: Option<&Value>, is_dlc: bool) -> Value {
+    let install_size = info
+        .and_then(|i| i.get("install_size"))
+        .and_then(|s| s.as_f64().or_else(|| s.as_str().and_then(|s| s.parse().ok())))
+        .filter(|s| *s != 0.)
+        .map(file_size)
+        .unwrap_or_else(|| "0".to_string());
+    let mut install = Map::new();
+    put(&mut install, "executable", info.and_then(|i| i.get("executable")).cloned());
+    put(&mut install, "install_path", info.and_then(|i| i.get("install_path")).cloned());
+    install.insert("install_size".into(), json!(install_size));
+    install.insert("is_dlc".into(), json!(is_dlc));
+    put(&mut install, "version", info.and_then(|i| i.get("version")).cloned());
+    put(&mut install, "platform", info.and_then(|i| i.get("platform")).filter(|p| p.is_string()).cloned());
+    Value::Object(install)
 }
 
 /// Every game of the account in Heroic's `GameInfo` format.
@@ -211,6 +228,44 @@ pub fn write_library(data_paths: &DataPaths) -> Result<usize> {
     let n = games.len();
     CacheStore::library(data_paths).set("library", Value::Array(games))?;
     Ok(n)
+}
+
+/// Updates the library file after a local change to legendary's installed
+/// games (an install, move, repair, uninstall ...). Signed in, it is rebuilt
+/// from legendary's metadata. Signed out, that metadata is no longer the
+/// library: a rebuild would drop installed games without it and bring back
+/// the games of an earlier sign-in. The listed games are updated in place
+/// instead ([`CacheStore::sync_installed_games`]), and an unreadable
+/// `installed.json` leaves the file alone rather than dropping every game.
+pub fn sync_local(data_paths: &DataPaths) -> Result<()> {
+    if user::is_logged_in(data_paths) {
+        return write_library(data_paths).map(|_| ());
+    }
+    let library = CacheStore::library(data_paths);
+    if !library.path().exists() {
+        return Ok(());
+    }
+    let installed = match read_installed_games(data_paths) {
+        Ok(installed) => installed,
+        Err(err) => {
+            log::warn!("left the Epic library as it is: {err:#}");
+            return Ok(());
+        }
+    };
+    library.sync_installed_games("library", |app, game| {
+        let (Some(info), Some(obj)) = (installed.get(app), game.as_object_mut()) else { return false };
+        let is_dlc = obj.get("install").and_then(|i| i.get("is_dlc")).and_then(Value::as_bool).unwrap_or(false);
+        obj.insert("install".into(), install_fields(Some(info), is_dlc));
+        obj.insert("is_installed".into(), json!(true));
+        true
+    })
+}
+
+/// [`sync_local`] with a failure only logged.
+pub(crate) fn sync_logged(data_paths: &DataPaths) {
+    if let Err(err) = sync_local(data_paths) {
+        log::warn!("updating the Epic library: {err:#}");
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -653,5 +708,55 @@ mod tests {
             // Same key order too (the map comparison ignores it).
             assert_eq!(serde_json::to_string(&b[app]).unwrap(), serde_json::to_string(game).unwrap(), "{app}: key order");
         }
+    }
+
+    /// Signed out (no `user.json`): legendary's installed list and a library
+    /// file of games imported without metadata.
+    fn signed_out<'a>(data_paths: &'a DataPaths, installed: &str) -> CacheStore<'a> {
+        let dir = data_paths.legendary_config_dir();
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("installed.json"), installed).unwrap();
+        let library = CacheStore::library(data_paths);
+        let games = json!([
+            {"app_name": "Alba", "title": "Alba", "art_cover": "alba.jpg", "is_installed": true,
+                "install": {"install_path": "/old/Alba", "is_dlc": false}},
+            {"app_name": "Owned", "title": "Owned", "is_installed": false, "install": {}}
+        ]);
+        library.set("library", games).unwrap();
+        library
+    }
+
+    #[test]
+    fn signed_out_a_move_rewrites_the_listed_install_in_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let data_paths = DataPaths::at(dir.path());
+        let installed = json!({"Alba": {"app_name": "Alba", "install_path": "/new/Alba", "platform": "Windows", "version": "2"}});
+        let library = signed_out(&data_paths, &installed.to_string());
+        let stamp = json_store::read_value(&library.path()).unwrap()["__timestamp"].clone();
+        sync_local(&data_paths).unwrap();
+        let doc = json_store::read_value(&library.path()).unwrap();
+        let alba = &doc["library"][0];
+        assert_eq!(alba["install"]["install_path"], "/new/Alba");
+        assert_eq!(alba["install"]["version"], "2");
+        assert_eq!((&alba["title"], &alba["art_cover"], &alba["is_installed"]), (&json!("Alba"), &json!("alba.jpg"), &json!(true)));
+        assert_eq!(doc["library"][1]["app_name"], "Owned");
+        assert_eq!(doc["__timestamp"], stamp);
+    }
+
+    #[test]
+    fn signed_out_an_unreadable_installed_file_leaves_the_library_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let data_paths = DataPaths::at(dir.path());
+        for broken in ["{\"Alba\": ", "", "[]"] {
+            let library = signed_out(&data_paths, broken);
+            let before = std::fs::read(library.path()).unwrap();
+            sync_local(&data_paths).unwrap();
+            assert_eq!(std::fs::read(library.path()).unwrap(), before, "{broken:?}");
+        }
+        std::fs::write(data_paths.legendary_config_dir().join("installed.json"), "{}").unwrap();
+        std::fs::write(data_paths.legendary_config_dir().join("third-party-installed.json"), "{").unwrap();
+        let before = std::fs::read(CacheStore::library(&data_paths).path()).unwrap();
+        sync_local(&data_paths).unwrap();
+        assert_eq!(std::fs::read(CacheStore::library(&data_paths).path()).unwrap(), before);
     }
 }

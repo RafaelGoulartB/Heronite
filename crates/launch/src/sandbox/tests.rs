@@ -370,3 +370,21 @@ fn confine_wraps_prefix_creation_and_drops_host_commands() {
 }
 
 const NAME_FOR_TESTS: &str = "heronite-sandbox";
+
+// bubblewrap: Linux only.
+#[cfg(unix)]
+#[test]
+fn mako_launch_runs_inside_the_sandbox() {
+    let mut c = ctx();
+    c.mako_support = Ok(());
+    let launcher = "/hr/tools/mako/current/bin/mako-launch";
+    let s = settings(json!({KEY: {"enabled": true}, "heroniteMako": true}));
+    let p = probe().with_file("/home/u/Games/lin/run.sh", b"#!/bin/sh\n").with_path(launcher).with_path("/hr/tools/mako/launcher.conf");
+    let g = game("/home/u/Games/lin/run.sh", "linux");
+    let LaunchPlan::Native(process) = build_plan_with_settings(&c, &p, &g, Some(&meta()), &s, &LaunchOptions::default()) else { panic!() };
+    assert_eq!(process.command.args[2..], [NAME_FOR_TESTS, launcher, "/home/u/Games/lin/run.sh"]);
+    // The tools folder, `current` with it, is there read-only; the variables pass through.
+    assert!(program(&process.command).contains("--ro-bind-try /hr/tools /hr/tools"));
+    assert_eq!(process.command.env["MAKO_ENV"], "1");
+    assert!(!process.prep.mako);
+}

@@ -15,12 +15,14 @@ mod companions;
 mod console;
 mod fixes;
 mod fps_limit;
+mod frame_gen;
 mod gamescope;
 mod general;
 mod gpu;
 mod launch_preview;
 pub mod logic;
 mod lsfg;
+mod mako;
 mod other;
 mod parts;
 mod prefix_menu;
@@ -200,6 +202,11 @@ pub struct SettingsPanel {
     pub(super) lsfg: Option<heronite_launch::lsfg::Install>,
     /// `lsfg-vk-ui`, when installed.
     pub(super) lsfg_ui: Option<String>,
+    /// MAKO on this computer: installed, updates, downloads.
+    mako: mako::MakoUi,
+    /// The frame generation method last on in this panel: turning the
+    /// switch on again picks it.
+    fg_last: Option<heronite_launch::frame_gen::Method>,
     /// The ReShade section (read when the Performance tab opens).
     reshade: reshade::ReshadeUi,
     /// The umu database, for the Game fixes section (`None` while read).
@@ -335,6 +342,8 @@ impl SettingsPanel {
             runtimes,
             lsfg: None,
             lsfg_ui: None,
+            mako: Default::default(),
+            fg_last: None,
             reshade: Default::default(),
             umu: None,
             sandbox_host: None,
@@ -363,6 +372,7 @@ impl SettingsPanel {
             this.global_wine = Some(logic::wine_of(&game_config::load_global(&this.paths, &this.home)).name);
         }
         this.load_lsfg(cx);
+        this.load_mako(cx);
         if this.section == Section::Performance {
             this.load_reshade(false, cx);
         }
