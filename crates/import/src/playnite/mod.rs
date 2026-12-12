@@ -6,16 +6,19 @@
 //! Its games are brought over as this app's own ([`crate::transfer`]): they
 //! start here the way Playnite starts them ([`start`]: a program or one of
 //! its emulators), with their details and the user's data ([`library`]). A
-//! game with no such start (one of an add-on, a link or a script) starts with
-//! Playnite's link, `playnite://playnite/start/<id>`: the shell passes it on
-//! and returns, and Playnite (opened if it is closed) starts the game with
-//! the settings it has there.
+//! game whose play action is a link opens that link, and a game of a store
+//! starts through that store's own link ([`store_link`]: Steam, Epic,
+//! Amazon, EA, Ubisoft), without Playnite. Only the rest (an add-on's
+//! games, a script, GOG, Xbox, Battle.net) start with Playnite's link,
+//! `playnite://playnite/start/<id>`: the shell passes it on and returns, and
+//! Playnite (opened if it is closed) starts the game with the settings it
+//! has there.
 //!
 //! Its installed games come in, but the ones of the stores this app brings
 //! in itself ([`LEFT_TO_STORES`]: Steam, and Epic, GOG, Amazon, Xbox,
 //! Battle.net, EA and Ubisoft where they are on) and the ones not installed:
-//! those come in only when the user picks so ([`crate::Include`]), as games
-//! Playnite starts (the ones not installed, as not installed).
+//! those come in only when the user picks so ([`crate::Include`]), never
+//! brought over (the ones not installed, as not installed).
 //! Every game comes with the user's rating. A hidden game comes in hidden
 //! when it starts here, else not at all.
 //!
@@ -57,6 +60,25 @@ const LEFT_TO_STORES: [(&str, Option<Feature>); 9] = [
     ("85dd7072-2f20-4e76-a007-41035e390724", Some(Feature::StoreClients)),
     ("c2f038e5-8b92-4877-91f1-da9094155fc5", Some(Feature::StoreClients)),
 ];
+
+/// The link that starts a game of Playnite's library plugin `plugin` in its
+/// store's own app, without Playnite: the one Playnite's plugin opens, with
+/// the store's id for the game (its `GameId`). None for the stores that
+/// start games otherwise (GOG Galaxy, Xbox, Battle.net) or an odd id.
+fn store_link(plugin: &str, game_id: &str) -> Option<String> {
+    let id = game_id.trim();
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || "-_.:".contains(c)) {
+        return None;
+    }
+    Some(match plugin {
+        "cb91dfc9-b977-43bf-8e70-55f46e410fab" if id.bytes().all(|b| b.is_ascii_digit()) => format!("steam://rungameid/{id}"),
+        "00000002-dbd1-46c6-b5d0-b1ba559d10e4" => format!("com.epicgames.launcher://apps/{id}?action=launch&silent=true"),
+        "402674cd-4af6-4886-b6ec-0e695bfa0688" => format!("amazon-games://play/{id}"),
+        "85dd7072-2f20-4e76-a007-41035e390724" => format!("origin2://game/launch?offerIds={id}"),
+        "c2f038e5-8b92-4877-91f1-da9094155fc5" => format!("uplay://launch/{id}/0"),
+        _ => return None,
+    })
+}
 
 /// Whether the games of Playnite's library plugin `plugin` are left to this
 /// app's own store page.
@@ -239,7 +261,8 @@ fn game(d: &Document, install: &Install, resolver: &Resolver, names: &library::N
     let id = d.guid("_id")?;
     let title = d.str("Name").map(str::trim).filter(|t| !t.is_empty())?.to_string();
     let installed = d.bool("IsInstalled").unwrap_or(false);
-    let store = d.guid("PluginId").is_some_and(|p| left_to_stores(&p));
+    let plugin = d.guid("PluginId").unwrap_or_default();
+    let store = left_to_stores(&plugin);
     let folder = d.str("InstallDirectory").filter(|_| installed).and_then(|f| absolute(&expand(f, &install.program, None)));
     let vars = Vars::of(d, install, folder.as_deref(), names.platform(d).as_deref());
     let transfer = resolver.start(d, &vars).filter(|_| installed).map(|(play, start)| {
@@ -256,8 +279,10 @@ fn game(d: &Document, install: &Install, resolver: &Resolver, names: &library::N
         .and_then(chrono::DateTime::from_timestamp_millis)
         .map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
     let media = |key: &str| d.str(key).and_then(|v| media(v, &install.library));
+    // Without Playnite where something else can start it.
+    let link = store_link(&plugin, d.str("GameId").unwrap_or_default()).or_else(|| start::link(d, &vars));
     Some(Game {
-        command: format!("explorer.exe playnite://playnite/start/{id}"),
+        command: format!("explorer.exe {}", link.unwrap_or_else(|| format!("playnite://playnite/start/{id}"))),
         runs_from: if installed { runs_from(d, folder.as_deref(), install, &resolver.emulators) } else { None },
         folder: folder.map(|f| f.to_string_lossy().into_owned()),
         title,

@@ -309,7 +309,10 @@ fn store_games_label() -> &'static str {
 }
 
 fn store_games_desc(launcher: Launcher) -> String {
-    tr!("{launcher} starts them. A game you also have from its store here shows twice.", launcher = launcher.name())
+    tr!(
+        "Their store's app starts them, or {launcher} when it is the only way. A game you also have from its store here shows twice.",
+        launcher = launcher.name()
+    )
 }
 
 fn start_here_label(launcher: Launcher) -> String {

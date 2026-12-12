@@ -196,7 +196,8 @@ fn its_games_come_with_how_they_start_and_what_they_carry() {
 
     let linked = by("Linked");
     assert!(linked.transfer.is_none());
-    assert_eq!(linked.command, "explorer.exe playnite://playnite/start/00000004-0000-0000-0000-000000000004");
+    // Its link opens without Playnite.
+    assert_eq!(linked.command, "explorer.exe steam://run/1");
 
     let witcher = by("The Witcher 3").transfer.as_deref().unwrap();
     assert_eq!(
@@ -249,6 +250,8 @@ fn its_games_come_with_how_they_start_and_what_they_carry() {
 #[test]
 fn games_not_installed_and_of_stores_are_read_flagged() {
     const STEAM: &str = "cb91dfc9-b977-43bf-8e70-55f46e410fab";
+    const EPIC: &str = "00000002-dbd1-46c6-b5d0-b1ba559d10e4";
+    const GOG: &str = "aebe8b7c-6dc3-4a66-af31-e7375c6b5e9e";
     let d = tempfile::tempdir().unwrap();
     let root = d.path();
     let gone_dir = path(root, &["Games", "Gone"]);
@@ -264,7 +267,25 @@ fn games_not_installed_and_of_stores_are_read_flagged() {
             ("GameActions", Bson::Array(vec![gone_play])),
             ("UserScore", Bson::Int32(100)),
         ]),
-        game("00000003-0000-0000-0000-000000000003", "Portal", vec![("PluginId", guid(STEAM)), ("UserScore", Bson::Int32(5))]),
+        game(
+            "00000003-0000-0000-0000-000000000003",
+            "Portal",
+            vec![("PluginId", guid(STEAM)), ("GameId", s("620")), ("UserScore", Bson::Int32(5))],
+        ),
+        game("00000004-0000-0000-0000-000000000004", "Hades", vec![("PluginId", guid(EPIC)), ("GameId", s("Min"))]),
+        game("00000005-0000-0000-0000-000000000005", "Gwent", vec![("PluginId", guid(GOG)), ("GameId", s("1971477531"))]),
+        game(
+            "00000006-0000-0000-0000-000000000006",
+            "Spaced",
+            vec![(
+                "GameActions",
+                Bson::Array(vec![action(vec![
+                    ("Type", s("URL")),
+                    ("Path", s("https://x.example/a b")),
+                    ("IsPlayAction", Bson::Bool(true)),
+                ])]),
+            )],
+        ),
     ];
     let found = read(&playnite(root, &games)).unwrap();
     let by = |title: &str| found.games.iter().find(|g| g.title == title).unwrap();
@@ -277,5 +298,16 @@ fn games_not_installed_and_of_stores_are_read_flagged() {
     assert!(gone.transfer.is_none() && gone.folder.is_none() && gone.runs_from.is_none());
 
     let count = |not_installed, store_games| found.count(crate::Include { not_installed, store_games });
-    assert_eq!((count(false, false), count(true, false), count(false, true), count(true, true)), (1, 2, 2, 3));
+    assert_eq!((count(false, false), count(true, false), count(false, true), count(true, true)), (2, 3, 5, 6));
+
+    // A store game starts through its store's link, without Playnite, where
+    // the store has one; the rest ask Playnite.
+    let command = |title: &str| by(title).command.trim_start_matches("explorer.exe ").to_string();
+    assert_eq!(command("Portal"), "steam://rungameid/620");
+    assert_eq!(command("Hades"), "com.epicgames.launcher://apps/Min?action=launch&silent=true");
+    let playnite = |n: u8| format!("playnite://playnite/start/00000{n:03}-0000-0000-0000-000000000{n:03}");
+    assert_eq!(command("Gwent"), playnite(5), "GOG Galaxy has no such link");
+    assert_eq!(command("Spaced"), playnite(6), "a link that is not one word");
+    assert_eq!(command("Linked"), playnite(1));
+    assert_eq!(command("Gone"), playnite(2));
 }

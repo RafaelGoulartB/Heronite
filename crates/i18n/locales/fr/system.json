@@ -253,5 +253,5 @@
   "Bring in the games that are not installed": "Importer les jeux qui ne sont pas installés",
   "They show as not installed, with their covers, play time and rating.": "Ils apparaissent comme non installés, avec leurs jaquettes, leur temps de jeu et leur note.",
   "Bring in its Steam, Epic, GOG and other store games": "Importer ses jeux Steam, Epic, GOG et d'autres boutiques",
-  "{launcher} starts them. A game you also have from its store here shows twice.": "{launcher} les lance. Un jeu que vous avez aussi ici depuis sa boutique apparaît deux fois."
+  "Their store's app starts them, or {launcher} when it is the only way. A game you also have from its store here shows twice.": "L'application de leur boutique les lance, ou {launcher} quand c'est le seul moyen. Un jeu que vous avez aussi ici depuis sa boutique apparaît deux fois."
 }

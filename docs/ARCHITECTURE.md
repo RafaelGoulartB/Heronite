@@ -390,8 +390,11 @@ text size) and applies it.
   while Playnite runs it holds them open (`Found::in_use`) and nothing is
   synced. Its games of the stores this app brings in itself and its games
   not installed come in only when the user picks so in Settings → Other
-  launchers (`Include`, `ImportPrefs::store_games` / `not_installed`), as
-  games Playnite starts (the second ones as not installed);
+  launchers (`Include`, `ImportPrefs::store_games` / `not_installed`), never
+  brought over (the second ones as not installed). A game it cannot bring
+  over starts without Playnite where something else can: its play action's
+  link, or its store's own link (`playnite::store_link`: Steam, Epic,
+  Amazon, EA, Ubisoft); only the rest ask Playnite;
   `HERONITE_DEBUG_PLAYNITE=1` adds Playnite on Linux, found through
   `LOCALAPPDATA`, to try its import without Windows.
   Its games that can start without it (a program, or one of its emulators:

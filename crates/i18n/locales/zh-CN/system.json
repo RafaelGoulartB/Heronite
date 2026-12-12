@@ -253,5 +253,5 @@
   "Bring in the games that are not installed": "导入未安装的游戏",
   "They show as not installed, with their covers, play time and rating.": "它们会显示为未安装，并带有封面、游玩时长和评分。",
   "Bring in its Steam, Epic, GOG and other store games": "导入其 Steam、Epic、GOG 及其他商店的游戏",
-  "{launcher} starts them. A game you also have from its store here shows twice.": "这些游戏由 {launcher} 启动。你在此也通过其商店拥有的游戏会显示两次。"
+  "Their store's app starts them, or {launcher} when it is the only way. A game you also have from its store here shows twice.": "由其商店的应用启动；只有别无他法时才由 {launcher} 启动。你在此也通过其商店拥有的游戏会显示两次。"
 }

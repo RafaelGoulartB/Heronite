@@ -253,5 +253,5 @@
   "Bring in the games that are not installed": "Добавлять неустановленные игры",
   "They show as not installed, with their covers, play time and rating.": "Они отображаются как неустановленные, с обложками, временем и оценкой.",
   "Bring in its Steam, Epic, GOG and other store games": "Добавлять игры Steam, Epic, GOG и других магазинов",
-  "{launcher} starts them. A game you also have from its store here shows twice.": "Их запускает {launcher}. Игра, которая есть здесь и из своего магазина, отображается дважды."
+  "Their store's app starts them, or {launcher} when it is the only way. A game you also have from its store here shows twice.": "Их запускает приложение магазина, а {launcher} — только если иначе нельзя. Игра, которая есть здесь и из своего магазина, отображается дважды."
 }

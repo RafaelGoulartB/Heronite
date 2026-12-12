@@ -125,7 +125,7 @@ pub struct Game {
     /// asking the launcher to start it.
     pub not_installed: bool,
     /// A game of a store this app brings in itself (Playnite's Steam, Epic,
-    /// GOG... games): the launcher starts it.
+    /// GOG... games): its store's app starts it, or the launcher.
     pub store: bool,
     /// The user's rating in the launcher, `1..=5`: copied once, when the
     /// game has none here.
