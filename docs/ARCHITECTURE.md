@@ -413,8 +413,14 @@ text size) and applies it.
   `launcher` (`heronite_data::launchers`): `launcherArgs` holds the command
   that asks the launcher to start them, the launcher's play time moves up
   when it is ahead, the launcher's rating (Playnite's score) is copied
-  once when the game has none here (`heroniteLauncherRated` marks it), and
-  a game gone from the launcher stays as not installed. `heroic` copies the games added by hand in Heroic (they start
+  once when the game has none here (`heroniteLauncherRated` marks it), the
+  play sessions Playnite's Game Activity add-on recorded
+  (`playnite::activity`: one JSON file per game in its `ExtensionsData`
+  folder) go to `sessions.json` as they come, source `playnite`, only the
+  ones started after the last copied (`heroniteLauncherSessionsUntil`), so
+  one deleted here stays deleted, and none that overlaps a session of
+  another source (a play started here through Playnite, recorded by both),
+  and a game gone from the launcher stays as not installed. `heroic` copies the games added by hand in Heroic (they start
   here) and adds its Epic, GOG and Amazon install records to this app's;
   each of those games gets Heroic's `GamesConfig` (its Wine prefix) while
   it has none here, and its installed entry in this app's store library

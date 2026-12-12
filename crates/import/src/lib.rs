@@ -18,7 +18,8 @@
 //! * [`playnite`] reads Playnite's library (a LiteDB file, [`litedb`]) on
 //!   Windows. Its installed games are brought over as this app's own
 //!   ([`transfer`]): they start here, with their settings, emulator, details,
-//!   status, favourite, categories, rating and play time. A game only
+//!   status, favourite, categories, rating and play time, and the play
+//!   sessions its Game Activity add-on recorded. A game only
 //!   Playnite can start (one of its add-ons', or a script) keeps starting
 //!   through it, like Lutris'. Its games that are not installed and its
 //!   store games (Steam, Epic, GOG...) come in only when the user picks so
@@ -131,6 +132,9 @@ pub struct Game {
     /// The user's rating in the launcher, `1..=5`: copied once, when the
     /// game has none here.
     pub stars: Option<u8>,
+    /// The play sessions the launcher recorded (Playnite's Game Activity
+    /// add-on), copied as they come: one deleted here stays deleted.
+    pub sessions: Vec<heronite_data::models::LocalGameSession>,
 }
 
 /// How a game of Lutris, Bottles or Faugus starts here, as its launcher
