@@ -278,7 +278,12 @@ pub(super) fn focus_vm(lib: &Library, wiki: &WikiCache, g: &CollectionGame, play
         });
     }
     if !d.genres.is_empty() {
-        rows.push(DetailRow { field: DetailField::Tags, label: tr!("Tags").into(), value: chips(&d.genres, Some("genre")), split: true });
+        rows.push(DetailRow {
+            field: DetailField::Genres,
+            label: tr!("Genres").into(),
+            value: chips(&d.genres, Some("genre")),
+            split: true,
+        });
     }
     let steam_tags = steam_tags_shown(g, d);
     if !steam_tags.is_empty() {
