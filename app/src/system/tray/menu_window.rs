@@ -294,12 +294,7 @@ fn open_window(cx: &mut App, menu: Entity<Menu>, level: Level, rect: Rect, focus
 /// submenu, which leaves it with the menu); once the borrows unwind, as both
 /// send GPUI synchronous messages. See the quick launcher's `finish`.
 fn finish(cx: &mut App, handle: AnyWindowHandle, focus: bool) {
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    let hwnd = handle.update(cx, |_, window, _| match window.window_handle().map(|h| h.as_raw()) {
-        Ok(RawWindowHandle::Win32(raw)) => Some(raw.hwnd),
-        _ => None,
-    });
-    let Ok(Some(hwnd)) = hwnd else {
+    let Some(hwnd) = hwnd(cx, handle) else {
         log::warn!("tray menu: no Windows window handle, its frame stays");
         return;
     };
@@ -319,8 +314,52 @@ fn finish(cx: &mut App, handle: AnyWindowHandle, focus: bool) {
         .detach();
 }
 
+/// The Windows handle of one of the menu's windows.
+fn hwnd(cx: &mut App, handle: AnyWindowHandle) -> Option<std::num::NonZeroIsize> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let hwnd = handle.update(cx, |_, window, _| match window.window_handle().map(|h| h.as_raw()) {
+        Ok(RawWindowHandle::Win32(raw)) => Some(raw.hwnd),
+        _ => None,
+    });
+    hwnd.ok().flatten()
+}
+
 fn remove(cx: &mut App, handle: AnyWindowHandle) {
     handle.update(cx, |_, window, _| window.remove_window()).ok();
+}
+
+/// Takes the submenu's window away. When it had the keyboard (a click on
+/// it), Windows gives the keyboard to some window as it goes, not
+/// necessarily the menu's: the menu takes it back, or closes, since without
+/// it no click elsewhere could ever close it.
+fn remove_submenu(cx: &mut App, menu: Entity<Menu>, handle: AnyWindowHandle) {
+    let had_keyboard = is_active(cx, Some(handle));
+    remove(cx, handle);
+    if !had_keyboard {
+        return;
+    }
+    let main = {
+        let m = menu.read(cx);
+        if m.closed {
+            return;
+        }
+        m.main
+    };
+    let Some(hwnd) = main.and_then(|h| hwnd(cx, h)) else {
+        menu.update(cx, |m, cx| m.close(cx));
+        return;
+    };
+    // Once the borrows unwind: activating sends GPUI synchronous messages.
+    cx.spawn(async move |cx| {
+        let back = heronite_platform::overlay_window::take_foreground(hwnd)
+            .inspect_err(|e| log::warn!("tray menu: could not take the keyboard back from the submenu: {e}"))
+            .unwrap_or(false);
+        if !back {
+            log::info!("tray menu: the keyboard went elsewhere with the submenu; closing");
+            cx.update(|cx| menu.update(cx, |m, cx| m.close(cx)));
+        }
+    })
+    .detach();
 }
 
 fn is_active(cx: &mut App, handle: Option<AnyWindowHandle>) -> bool {
@@ -436,7 +475,8 @@ impl Menu {
         self.sub_hot = None;
         self.keys_in_sub = false;
         if let Some(handle) = self.sub.take() {
-            cx.defer(move |cx| remove(cx, handle));
+            let menu = cx.entity();
+            cx.defer(move |cx| remove_submenu(cx, menu, handle));
         }
         cx.notify();
     }
@@ -459,8 +499,13 @@ impl Menu {
         }
     }
 
-    /// A key on either window; whether the menu took it.
-    fn key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
+    /// A key on either window (`from`); whether the menu took it. The
+    /// submenu's window has the keyboard only after a click on it: its keys
+    /// are the submenu's, as in a Windows menu.
+    fn key(&mut self, from: Level, key: &str, cx: &mut Context<Self>) -> bool {
+        if from == Level::Sub && self.open_sub.is_some() {
+            self.keys_in_sub = true;
+        }
         let level = if self.keys_in_sub && self.open_sub.is_some() { Level::Sub } else { Level::Main };
         match key {
             "escape" if level == Level::Sub => self.close_submenu(cx),
@@ -609,8 +654,8 @@ impl Render for Pane {
             .id("tray-menu")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
-                let key = ev.keystroke.key.clone();
-                if this.menu.update(cx, |m, cx| m.key(&key, cx)) {
+                let (key, level) = (ev.keystroke.key.clone(), this.level);
+                if this.menu.update(cx, |m, cx| m.key(level, &key, cx)) {
                     cx.stop_propagation();
                 }
             }))
