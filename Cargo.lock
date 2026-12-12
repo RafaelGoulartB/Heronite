@@ -3601,6 +3601,7 @@ dependencies = [
  "heronite-metadata",
  "heronite-metadata-ext",
  "heronite-mods",
+ "heronite-offers",
  "heronite-overlay",
  "heronite-package",
  "heronite-platform",
@@ -4082,6 +4083,20 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "ureq",
+]
+
+[[package]]
+name = "heronite-offers"
+version = "2.1.0"
+dependencies = [
+ "anyhow",
+ "log",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "ureq",
+ "url",
 ]
 
 [[package]]
