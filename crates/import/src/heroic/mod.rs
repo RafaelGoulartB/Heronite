@@ -541,7 +541,7 @@ mod tests {
 
         let paths = DataPaths::at(h.path().join("data"));
         let found = detect(&home, &paths).unwrap().unwrap();
-        assert_eq!(found.count(), 3);
+        assert_eq!(found.count(Default::default()), 3);
         let lib = found.heroic.as_ref().unwrap();
         assert_eq!(sync(&paths, lib, &BTreeSet::new()).unwrap(), Report { added: 3, updated: 0 });
 
@@ -668,7 +668,7 @@ mod tests {
         let found = detect(&home, &paths).unwrap().unwrap();
         assert!(found.flatpak);
         assert_eq!(found.location, flatpak);
-        assert_eq!(found.count(), 1);
+        assert_eq!(found.count(Default::default()), 1);
         // Nothing in either: the native one.
         std::fs::remove_file(flatpak.join("legendaryConfig/legendary/installed.json")).unwrap();
         let found = detect(&home, &paths).unwrap().unwrap();
@@ -788,7 +788,7 @@ mod tests {
         let paths = DataPaths::at(h.path().join(r"heronite\data"));
         let found = detect(&home, &paths).unwrap().unwrap();
         assert_eq!((found.location.as_path(), found.flatpak), (heroic.as_path(), false));
-        assert_eq!(found.count(), 4, "the hand-added game and the three installs whose folders exist");
+        assert_eq!(found.count(Default::default()), 4, "the hand-added game and the three installs whose folders exist");
         let lib = found.heroic.as_ref().unwrap();
         assert_eq!(sync(&paths, lib, &BTreeSet::new()).unwrap(), Report { added: 4, updated: 0 });
 

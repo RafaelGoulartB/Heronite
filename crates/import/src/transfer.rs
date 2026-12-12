@@ -7,8 +7,9 @@
 //! The entry ([`entry`], [`set_meta`]) is written with the other games of
 //! the import; the rest of what the game carries goes to its own files
 //! afterwards ([`settle`]): its arguments (`GamesConfig`), favourite and
-//! hidden flags, categories, rating, extra actions, the day it was added and
-//! its details (`heronite_metadata`'s Playnite candidate).
+//! hidden flags, categories, extra actions, the day it was added and its
+//! details (`heronite_metadata`'s Playnite candidate). Its rating comes in
+//! like every Playnite game's (`crate::collection`).
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -61,8 +62,6 @@ pub struct Transfer {
     pub library: PathBuf,
     pub favourite: bool,
     pub hidden: bool,
-    /// `1..=5`.
-    pub stars: Option<u8>,
     /// Its completion status: Playnite's id and name.
     pub status: Option<(String, String)>,
     pub notes: Option<String>,
@@ -155,7 +154,7 @@ pub(crate) fn record_added(paths: &DataPaths, games: &[(String, &Game, &Transfer
 }
 
 /// Writes what the games just brought over carry beyond their entry. What
-/// the user already has for a game (a rating, actions, details) stays.
+/// the user already has for a game (actions, details) stays.
 /// `home` is the user's home folder. A part that fails is logged; the
 /// others are still written.
 pub(crate) fn settle(paths: &DataPaths, home: &Path, games: &[(String, &Game, &Transfer)]) {
@@ -193,13 +192,6 @@ pub(crate) fn settle(paths: &DataPaths, home: &Path, games: &[(String, &Game, &T
     }
     for (name, members) in categories {
         note("categories", heronite_data::categories::set_many_in_category(paths, name, &members));
-    }
-
-    let rated = heronite_data::ratings::load(paths);
-    for (app, _, t) in games {
-        if let Some(stars) = t.stars.filter(|_| !rated.contains_key(&key(app))) {
-            note("ratings", heronite_data::ratings::set_rating(paths, &key(app), Some(stars)));
-        }
     }
 
     let actions: HashMap<String, Vec<Action>> = heronite_data::game_actions::load(paths);

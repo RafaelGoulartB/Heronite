@@ -388,14 +388,22 @@ text size) and applies it.
   its `playnite://` link opens (portable or installed) and reads its
   `games.db` and `emulators.db` with `litedb`, a reader of LiteDB 4 files;
   while Playnite runs it holds them open (`Found::in_use`) and nothing is
-  synced. Its games of the stores this app brings in itself are left out.
+  synced. Its games of the stores this app brings in itself and its games
+  not installed come in only when the user picks so in Settings → Other
+  launchers (`Include`, `ImportPrefs::store_games` / `not_installed`), never
+  brought over (the second ones as not installed). A game it cannot bring
+  over starts without Playnite where something else can: its play action's
+  link, or its store's own link (`playnite::store_link`: Steam, Epic,
+  Amazon, EA, Ubisoft); only the rest ask Playnite;
+  `HERONITE_DEBUG_PLAYNITE=1` adds Playnite on Linux, found through
+  `LOCALAPPDATA`, to try its import without Windows.
   Its games that can start without it (a program, or one of its emulators:
   a custom profile, or a built-in one through the definitions in its
   `Emulation` folder, `playnite::start`) are brought over as this app's own
   (`transfer`): an `executable` sideload game (its arguments in its
   `GamesConfig`, its working folder in `heroniteWorkingDir`) or an
   `emulator` one (the emulator's command line in `launcherArgs`, its ROMs),
-  with its status, notes, favourite and hidden flags, score, categories,
+  with its status, notes, favourite and hidden flags, categories,
   other actions, the day it was added and its details (the `playnite`
   metadata candidate, links and critic score included). From then on the
   game is the user's: later imports only raise its play time; its folder
@@ -404,8 +412,9 @@ text size) and applies it.
   Bottles, Faugus and Playnite (the ones only it can start) as sideload entries whose `launchKind` is
   `launcher` (`heronite_data::launchers`): `launcherArgs` holds the command
   that asks the launcher to start them, the launcher's play time moves up
-  when it is ahead, and a game gone from the launcher stays as not
-  installed. `heroic` copies the games added by hand in Heroic (they start
+  when it is ahead, the launcher's rating (Playnite's score) is copied
+  once when the game has none here (`heroniteLauncherRated` marks it), and
+  a game gone from the launcher stays as not installed. `heroic` copies the games added by hand in Heroic (they start
   here) and adds its Epic, GOG and Amazon install records to this app's;
   each of those games gets Heroic's `GamesConfig` (its Wine prefix) while
   it has none here, and its installed entry in this app's store library

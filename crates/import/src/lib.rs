@@ -18,9 +18,12 @@
 //! * [`playnite`] reads Playnite's library (a LiteDB file, [`litedb`]) on
 //!   Windows. Its installed games are brought over as this app's own
 //!   ([`transfer`]): they start here, with their settings, emulator, details,
-//!   status, favourite, categories and play time. A game only Playnite can
-//!   start (one of its add-ons', or a script) keeps starting through it, like
-//!   Lutris'.
+//!   status, favourite, categories, rating and play time. A game only
+//!   Playnite can start (one of its add-ons', or a script) keeps starting
+//!   through it, like Lutris'. Its games that are not installed and its
+//!   store games (Steam, Epic, GOG...) come in only when the user picks so
+//!   ([`Include`]). A game it cannot bring over opens its play action's link
+//!   or its store's own link where it has one, else asks Playnite.
 //!
 //! [`detect`] finds this system's launchers ([`Launcher::here`]; on Linux
 //! native or Flatpak, Heroic in `%APPDATA%` on Windows) and reads their libraries: small files, read only. [`sync`] writes the
@@ -64,14 +67,32 @@ pub struct Found {
 }
 
 impl Found {
-    /// The games it has (for Heroic, the ones added by hand and the
-    /// installed store games).
-    pub fn count(&self) -> usize {
-        self.games.len() + self.heroic.as_ref().map_or(0, |h| h.count())
+    /// The games it has that `include` brings in (for Heroic, the ones added
+    /// by hand and the installed store games).
+    pub fn count(&self, include: Include) -> usize {
+        self.games.iter().filter(|g| include.takes(g)).count() + self.heroic.as_ref().map_or(0, |h| h.count())
     }
 }
 
-/// An installed game of Lutris, Bottles, Faugus or Playnite.
+/// Which games of a launcher come in besides its installed ones of no store
+/// this app brings in itself: the user's picks for Playnite
+/// ([`Launcher::brings_more`]). The default brings in only those.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Include {
+    /// Its games that are not installed ([`Game::not_installed`]).
+    pub not_installed: bool,
+    /// Its games of Steam, Epic, GOG... ([`Game::store`]).
+    pub store_games: bool,
+}
+
+impl Include {
+    pub fn takes(self, game: &Game) -> bool {
+        (self.not_installed || !game.not_installed) && (self.store_games || !game.store)
+    }
+}
+
+/// A game of Lutris, Bottles, Faugus or Playnite (installed, but Playnite's
+/// that [`Include`] picks among).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Game {
     /// The launcher's id for it (Lutris' numeric id, the program's id in
@@ -101,6 +122,15 @@ pub struct Game {
     /// launcher, when it can. Used only when the user picks that its games
     /// start here.
     pub own: Option<Own>,
+    /// The launcher lists it as not installed: it comes in as not installed,
+    /// asking the launcher to start it.
+    pub not_installed: bool,
+    /// A game of a store this app brings in itself (Playnite's Steam, Epic,
+    /// GOG... games): its store's app starts it, or the launcher.
+    pub store: bool,
+    /// The user's rating in the launcher, `1..=5`: copied once, when the
+    /// game has none here.
+    pub stars: Option<u8>,
 }
 
 /// How a game of Lutris, Bottles or Faugus starts here, as its launcher
@@ -134,7 +164,7 @@ pub struct Wine {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Report {
     pub added: usize,
-    /// Entries whose details, install state or play time changed.
+    /// Entries whose details, install state, play time or rating changed.
     pub updated: usize,
 }
 
@@ -159,17 +189,27 @@ pub fn detect(home: &Path, data: &DataPaths) -> Vec<Found> {
     out
 }
 
-/// Brings `found`'s games into the Collection, but the ones the user took
-/// out (`removed`: their app names). `home` is the user's home folder.
-/// `start_here`: the games that can start here without their launcher come
-/// over as this app's own ([`Launcher::can_start_here`]). Blocking (small
-/// files). A library in use is an error: none of its games would be marked
-/// as not installed.
-pub fn sync(paths: &DataPaths, home: &Path, found: &Found, removed: &BTreeSet<String>, start_here: bool) -> Result<Report> {
+/// Brings `found`'s games that `include` takes into the Collection, but the
+/// ones the user took out (`removed`: their app names). `home` is the user's
+/// home folder. `start_here`: the games that can start here without their
+/// launcher come over as this app's own ([`Launcher::can_start_here`]).
+/// Blocking (small files). A library in use is an error: none of its games
+/// would be marked as not installed.
+pub fn sync(
+    paths: &DataPaths,
+    home: &Path,
+    found: &Found,
+    removed: &BTreeSet<String>,
+    start_here: bool,
+    include: Include,
+) -> Result<Report> {
     anyhow::ensure!(!found.in_use, "{} holds its library open", found.launcher.name());
     match &found.heroic {
         Some(library) => heroic::sync(paths, library, removed),
-        None => collection::sync(paths, home, found.launcher, &found.games, removed, start_here),
+        None => {
+            let games: Vec<Game> = found.games.iter().filter(|g| include.takes(g)).cloned().collect();
+            collection::sync(paths, home, found.launcher, &games, removed, start_here)
+        }
     }
 }
 

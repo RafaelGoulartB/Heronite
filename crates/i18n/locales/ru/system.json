@@ -239,7 +239,7 @@
   "{n} game from {launcher} leaves your Collection, with its status and notes. Its play time and journal come back if you bring it in again. Nothing changes in {launcher}.": "{n} игра из {launcher} будет убрана из коллекции вместе со статусом и заметками (время и дневник вернутся при повторном импорте). В {launcher} ничего не изменится.",
   "{n} games from {launcher} leave your Collection, with their status and notes. Their play time and journal come back if you bring them in again. Nothing changes in {launcher}.": "{n} игры из {launcher} оставляют свою Коллекцию, с их статусом и примечаниями. Их игровое время и журнал возвращаются, если вы привезете их снова. Ничего не меняется в {launcher}.",
   "Close {launcher} to bring its games in.": "Закройте {launcher}, чтобы импортировать его игры.",
-  "Its installed games move here with their details, covers, play time, status, favourites and categories. They start here, without Playnite, with the arguments and emulators you gave them there; a game only Playnite can start (an add-on's, a link or a script) keeps starting through it. Its Steam, Epic, GOG, Amazon, Xbox, Battle.net, EA and Ubisoft games are left to their own pages here.": "Установленные игры переносятся сюда со сведениями, обложками, временем, статусами и категориями и запускаются напрямую без Playnite. Игры Steam, Epic, GOG, Amazon, Xbox, Battle.net, EA и Ubisoft обрабатываются на соответствующих страницах магазинов.",
+  "Its installed games start here, without Playnite, with their details, play time, rating, status and categories. A game only Playnite can start keeps starting through it.": "Установленные игры запускаются здесь без Playnite, со сведениями, временем, оценкой, статусом и категориями. Игры, которые может запустить только Playnite, по-прежнему запускаются через него.",
   "Open right now: close it to read its games": "Сейчас запущен: закройте его для чтения списка игр",
   "Bring in games from Heroic and Playnite": "Импорт игр из Heroic и Playnite",
   "Bring in the games of Heroic and Playnite. While on, a game added there shows up here too.": "Импортировать игры из Heroic и Playnite. При включении новые игры будут добавляться сюда автоматически.",
@@ -249,5 +249,9 @@
   "The programs you added to its bottles, with the covers of its Library. They start here, without Bottles, in their bottle, with its runner and environment variables.": "Программы из бутылок с обложками библиотеки: запускаются напрямую без Bottles с выбранным раннером и переменными окружения.",
   "Its games, with their covers and play time. They start here, without Faugus, in their prefix, with their Proton, arguments and environment variables.": "Игры с обложками и временем в игре: запускаются напрямую без Faugus с сохранением префикса, Proton, аргументов и переменных.",
   "Start them here, without {launcher}": "Запускать напрямую без {launcher}",
-  "Turned off, {launcher} starts them, as it does now.": "Если выключено, игры запускаются через {launcher}."
+  "Turned off, {launcher} starts them, as it does now.": "Если выключено, игры запускаются через {launcher}.",
+  "Bring in the games that are not installed": "Добавлять неустановленные игры",
+  "They show as not installed, with their covers, play time and rating.": "Они отображаются как неустановленные, с обложками, временем и оценкой.",
+  "Bring in its Steam, Epic, GOG and other store games": "Добавлять игры Steam, Epic, GOG и других магазинов",
+  "Their store's app starts them, or {launcher} when it is the only way. A game you also have from its store here shows twice.": "Их запускает приложение магазина, а {launcher} — только если иначе нельзя. Игра, которая есть здесь и из своего магазина, отображается дважды."
 }

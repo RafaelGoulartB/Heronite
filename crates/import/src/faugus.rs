@@ -103,6 +103,7 @@ fn game(g: &Value, data: &Path, flatpak: bool, home: &Path) -> Option<Game> {
         transfer: None,
         own,
         id,
+        ..Default::default()
     })
 }
 

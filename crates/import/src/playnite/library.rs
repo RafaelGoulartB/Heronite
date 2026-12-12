@@ -1,6 +1,6 @@
 //! What Playnite knows of a game besides how it starts: its details and the
-//! user's own (favourite, hidden, score, status, categories, notes, the day
-//! it was added). A game holds the ids of its genres, companies, tags...;
+//! user's own (favourite, hidden, status, categories, notes, the day it was
+//! added). A game holds the ids of its genres, companies, tags...;
 //! their names are in a file of their own beside `games.db` (`genres.db`,
 //! `companies.db`...), each item an `_id` and a `Name`.
 
@@ -128,7 +128,6 @@ pub(super) fn transfer(
         library: install.library.clone(),
         favourite: d.bool("Favorite").unwrap_or(false),
         hidden: d.bool("Hidden").unwrap_or(false),
-        stars: d.int("UserScore").and_then(crate::transfer::stars),
         status,
         notes: text("Notes"),
         added: d.date("Added").and_then(day),
