@@ -22,7 +22,7 @@
 //!   systems).
 //! - `registry` (Windows): values of the registry.
 //! - `tray` (Windows): an icon in the taskbar's notification area, with a
-//!   menu.
+//!   menu (rows with pictures, submenus).
 //! - `power` (Windows): keeping the computer awake.
 //! - `shortcut` (Windows): `.lnk` shortcuts.
 //! - `system` (Windows): what the computer is (processor, memory, graphics

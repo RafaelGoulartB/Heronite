@@ -56,6 +56,38 @@ pub fn screen_at(x: i32, y: i32) -> io::Result<Screen> {
     screen_of(unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTOPRIMARY) })
 }
 
+/// The part of a monitor windows may cover (the taskbar left out), in
+/// physical pixels, and the monitor's logical-to-physical scale.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WorkArea {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+    pub scale: f32,
+}
+
+/// The work area of the monitor holding a desktop point (physical pixels),
+/// else of the nearest one: a point on the taskbar is still on its monitor.
+pub fn work_area_at(x: i32, y: i32) -> io::Result<WorkArea> {
+    // SAFETY: no preconditions; the nearest monitor always exists.
+    let monitor = unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST) };
+    // SAFETY: the monitor handle comes from Windows; the outputs are locals.
+    unsafe {
+        let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if GetMonitorInfoW(monitor, &mut info) == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let (mut dpi, mut unused) = (96, 96);
+        let hr = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut unused);
+        if hr < 0 {
+            return Err(io::Error::other(format!("GetDpiForMonitor: HRESULT {hr:#x}")));
+        }
+        let r = info.rcWork;
+        Ok(WorkArea { left: r.left, top: r.top, right: r.right, bottom: r.bottom, scale: dpi as f32 / 96. })
+    }
+}
+
 /// Whether a Direct3D app holds the display in exclusive fullscreen, where
 /// a topmost window would minimise it or make it switch display modes.
 pub fn exclusive_fullscreen() -> bool {

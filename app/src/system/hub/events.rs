@@ -195,7 +195,7 @@ fn notify_without_window(cx: &App, ev: &LaunchEvent) {
     }
 }
 
-pub(super) fn on_tray_cmd(cx: &mut App, cmd: TrayCmd) {
+pub fn on_tray_cmd(cx: &mut App, cmd: TrayCmd) {
     log::info!("tray: {cmd:?}");
     match cmd {
         TrayCmd::Show => show_from_tray(cx),
@@ -209,6 +209,19 @@ pub(super) fn on_tray_cmd(cx: &mut App, cmd: TrayCmd) {
         }
         TrayCmd::Quit => request_quit(cx),
         TrayCmd::Launch(app_name) => launch(cx, LaunchRequest { app_name, ..Default::default() }, true, false),
+        #[cfg(windows)]
+        TrayCmd::Menu(menu) => {
+            let (x, y) = (menu.x, menu.y);
+            let native: std::rc::Rc<dyn Fn(&mut App)> = std::rc::Rc::new(move |cx| {
+                if let Some(tray) = hub(cx).0.borrow().tray.as_ref() {
+                    tray.show_native_menu(x, y);
+                }
+            });
+            if let Err(e) = crate::system::tray::open_menu(cx, &menu, native.clone()) {
+                log::warn!("tray: Heronite's menu did not open ({e:#}); the Windows one instead");
+                native(cx);
+            }
+        }
     }
 }
 

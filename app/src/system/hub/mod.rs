@@ -44,6 +44,8 @@ use super::tray::TrayHandle;
 use crate::collection::CollectionView;
 use crate::runtime::GameRuntime;
 
+#[cfg(windows)]
+pub use events::on_tray_cmd as run_tray_cmd;
 pub use events::{hide_after_cover, stop_running};
 pub use launch::{candidate_keys, play_game};
 pub use quit::{
