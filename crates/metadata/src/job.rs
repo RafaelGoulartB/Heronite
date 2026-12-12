@@ -85,6 +85,27 @@ impl BulkArgs {
         Self { games, mode: Some(mode), fields: Some(fields.unwrap_or_else(bulk_fields)), sources, ..Default::default() }
     }
 
+    /// Upgrade existing GameDB covers and/or backgrounds, leaving artwork
+    /// from other providers and manually chosen art untouched. A request
+    /// with another field or an empty list is rejected rather than falling
+    /// back to a regular metadata refresh.
+    pub fn gamedb_artwork_upgrade(games: Vec<BulkItem>, fields: Vec<String>) -> Self {
+        Self {
+            gamedb_artwork_upgrade: true,
+            ..Self::update(games, UpdateMode::Refresh, Some(fields), Some(vec![crate::gamedb::ID.to_owned()]))
+        }
+    }
+
+    /// Validate the raw request, before normalising field and source lists
+    /// could hide an extra field or make "all sources" implicit.
+    pub(crate) fn valid_gamedb_artwork_upgrade(&self) -> bool {
+        self.gamedb_artwork_upgrade
+            && self.kind == JobKind::Custom
+            && self.mode == Some(UpdateMode::Refresh)
+            && self.sources.as_deref().is_some_and(|s| s == [crate::gamedb::ID])
+            && self.fields.as_ref().is_some_and(|f| !f.is_empty() && f.iter().all(|f| matches!(f.as_str(), "cover" | "hero")))
+    }
+
     /// "Download the <family> covers": the covers of `family` for the games
     /// of `games` that have no picture of it (fetched or set by hand), from
     /// the sources that give that family only. Leaves every other field,

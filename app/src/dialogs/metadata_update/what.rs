@@ -6,7 +6,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::cover_family::CoverFamily;
 use heronite_i18n::{tr, trn};
-use heronite_metadata::{bulk_fields, BulkArgs, UpdateMode};
+use heronite_metadata::{bulk_fields, BulkArgs, BulkItem, UpdateMode};
 
 use super::{footer_note, tick, MetadataUpdate, Step};
 use crate::icons::Icon;
@@ -56,6 +56,39 @@ fn mode_short(m: UpdateMode) -> &'static str {
     }
 }
 
+/// A quality-only upgrade is an optional choice, not a kind of ordinary
+/// Refresh inferred from the chosen fields and sources.
+fn gamedb_artwork_upgrade_available(mode: UpdateMode, fields: &[String], sources: &[String]) -> bool {
+    mode == UpdateMode::Refresh
+        && sources == ["gamedb"]
+        && !fields.is_empty()
+        && fields.iter().all(|f| matches!(f.as_str(), "cover" | "hero"))
+}
+
+fn selected_update_args(
+    games: Vec<BulkItem>,
+    mode: UpdateMode,
+    fields: Vec<String>,
+    sources_on: Vec<String>,
+    some_sources_off: bool,
+    upgrade: bool,
+) -> BulkArgs {
+    if upgrade {
+        // Name the selected source explicitly even when it is the only
+        // enabled source. Preserve the opt-in and selection so that if an
+        // incompatible selection ever reaches here, the backend can reject
+        // it rather than accidentally performing an ordinary metadata merge.
+        let mut args = BulkArgs::update(games, mode, Some(fields), Some(sources_on));
+        args.gamedb_artwork_upgrade = true;
+        return args;
+    }
+    let fields = (fields.len() < bulk_fields().len()).then_some(fields);
+    // Ordinary updates: every source that is on is still `None`, so an
+    // ordinary job may mark a game no source has as failed.
+    let sources = some_sources_off.then_some(sources_on);
+    BulkArgs::update(games, mode, fields, sources)
+}
+
 impl MetadataUpdate {
     /// The fields ticked; the covers of a family that is not kept have no
     /// tick and are left out (a job would not fill them anyway).
@@ -78,12 +111,24 @@ impl MetadataUpdate {
     }
 
     fn args(&self) -> BulkArgs {
-        let fields = self.fields_on();
-        let fields = (fields.len() < bulk_fields().len()).then_some(fields);
-        // Every source that is on: `None`, so the job may mark a game no
-        // source has as failed.
-        let sources = (!self.sources_off.is_empty()).then(|| self.sources_on());
-        BulkArgs::update(self.chosen().to_vec(), self.mode, fields, sources)
+        selected_update_args(
+            self.chosen().to_vec(),
+            self.mode,
+            self.fields_on(),
+            self.sources_on(),
+            !self.sources_off.is_empty(),
+            self.gamedb_artwork_upgrade,
+        )
+    }
+
+    fn gamedb_artwork_upgrade_available(&self) -> bool {
+        gamedb_artwork_upgrade_available(self.mode, &self.fields_on(), &self.sources_on())
+    }
+
+    pub(super) fn clear_unavailable_gamedb_artwork_upgrade(&mut self) {
+        if self.gamedb_artwork_upgrade && !self.gamedb_artwork_upgrade_available() {
+            self.gamedb_artwork_upgrade = false;
+        }
     }
 
     fn start(&mut self, cx: &mut Context<Self>) {
@@ -125,6 +170,7 @@ impl MetadataUpdate {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.mode = m;
                         this.confirm_replace = false;
+                        this.clear_unavailable_gamedb_artwork_upgrade();
                         cx.notify();
                     })),
             );
@@ -170,6 +216,7 @@ impl MetadataUpdate {
                                     this.fields_off.remove(f);
                                 }
                             }
+                            this.clear_unavailable_gamedb_artwork_upgrade();
                             cx.notify();
                         })),
                 );
@@ -196,6 +243,7 @@ impl MetadataUpdate {
                             if !this.fields_off.remove(&f) {
                                 this.fields_off.insert(f.clone());
                             }
+                            this.clear_unavailable_gamedb_artwork_upgrade();
                             cx.notify();
                         })),
                 );
@@ -243,6 +291,7 @@ impl MetadataUpdate {
                             if !this.sources_off.remove(&id) {
                                 this.sources_off.insert(id.clone());
                             }
+                            this.clear_unavailable_gamedb_artwork_upgrade();
                             cx.notify();
                         }))
                     })
@@ -274,6 +323,7 @@ impl MetadataUpdate {
     }
 
     pub(super) fn render_what(&mut self, cx: &mut Context<Self>) -> Div {
+        self.clear_unavailable_gamedb_artwork_upgrade();
         div()
             .flex()
             .flex_col()
@@ -288,6 +338,50 @@ impl MetadataUpdate {
             )
             .child(self.render_fields(cx))
             .child(self.render_sources(cx))
+            .when(self.gamedb_artwork_upgrade_available(), |d| {
+                d.child(
+                    div()
+                        .id("mu-gamedb-artwork-upgrade")
+                        .flex()
+                        .items_start()
+                        .gap(px(10.))
+                        .px(px(12.))
+                        .py(px(10.))
+                        .rounded(px(theme::R_TILE))
+                        .border_1()
+                        .border_color(theme::card_border())
+                        .bg(theme::card_fill())
+                        .hover(|s| s.bg(theme::ink_a(0.06)))
+                        .cursor_pointer()
+                        .child(tick(self.gamedb_artwork_upgrade))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .gap(px(3.))
+                                .child(
+                                    div()
+                                        .text_size(px(13.5))
+                                        .text_color(theme::text_primary())
+                                        .child(tr!("Upgrade existing GameDB artwork only")),
+                                )
+                                .child(div().text_size(px(12.)).text_color(theme::text_muted()).child(tr!(
+                                    "Refreshes existing GameDB covers and backgrounds at higher resolution. Other artwork and locked fields stay as they are."
+                                )))
+                                .child(div().text_size(px(12.)).text_color(theme::text_muted()).child(tr!(
+                                    "For older offline artwork without a recorded image ID, the saved match's current artwork may differ from the original."
+                                ))),
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if this.gamedb_artwork_upgrade_available() {
+                                this.gamedb_artwork_upgrade = !this.gamedb_artwork_upgrade;
+                            }
+                            cx.notify();
+                        })),
+                )
+            })
     }
 
     /// "7 games · empty fields only · 15 fields · 5 sources".
@@ -295,7 +389,11 @@ impl MetadataUpdate {
         let (games, fields, sources) = (self.chosen().len(), self.fields_on().len(), self.sources_on().len());
         [
             trn!(games, "{n} game", "{n} games"),
-            mode_short(self.mode).to_string(),
+            if self.gamedb_artwork_upgrade && self.gamedb_artwork_upgrade_available() {
+                tr!("artwork quality only").to_string()
+            } else {
+                mode_short(self.mode).to_string()
+            },
             trn!(fields, "{n} field", "{n} fields"),
             trn!(sources, "{n} source", "{n} sources"),
         ]
@@ -348,5 +446,73 @@ impl MetadataUpdate {
         row.child(footer_note(if waits { tr!("It starts after the update running now").to_string() } else { self.summary() }))
             .child(button("mu-back", ButtonKind::Glass, tr!("Back")).on_click(cx.listener(|this, _, _, cx| this.go(Step::Games, cx))))
             .child(update)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{gamedb_artwork_upgrade_available, selected_update_args};
+    use heronite_metadata::UpdateMode;
+
+    fn ids(values: &[&str]) -> Vec<String> {
+        values.iter().map(|v| (*v).to_owned()).collect()
+    }
+
+    #[test]
+    fn ordinary_gamedb_artwork_updates_do_not_opt_in() {
+        let fields = ids(&["cover", "hero"]);
+        let sources = ids(&["gamedb"]);
+        for mode in [UpdateMode::Fill, UpdateMode::Refresh, UpdateMode::Replace] {
+            // If GameDB is the only enabled source, None still means every
+            // enabled source. If others were excluded, keep the explicit list.
+            for some_sources_off in [false, true] {
+                let args = selected_update_args(Vec::new(), mode, fields.clone(), sources.clone(), some_sources_off, false);
+                assert_eq!(args.mode, Some(mode));
+                assert_eq!(args.fields, Some(fields.clone()));
+                assert_eq!(args.sources, some_sources_off.then(|| sources.clone()));
+                assert!(!args.gamedb_artwork_upgrade);
+            }
+        }
+    }
+
+    #[test]
+    fn explicitly_selected_gamedb_artwork_upgrade_names_the_source() {
+        for fields in [ids(&["cover"]), ids(&["hero"]), ids(&["cover", "hero"])] {
+            for some_sources_off in [false, true] {
+                let sources = ids(&["gamedb"]);
+                assert!(gamedb_artwork_upgrade_available(UpdateMode::Refresh, &fields, &sources));
+                let args = selected_update_args(Vec::new(), UpdateMode::Refresh, fields.clone(), sources.clone(), some_sources_off, true);
+                assert_eq!(args.mode, Some(UpdateMode::Refresh));
+                assert_eq!(args.fields, Some(fields.clone()));
+                assert_eq!(args.sources, Some(sources));
+                assert!(args.gamedb_artwork_upgrade);
+            }
+        }
+    }
+
+    #[test]
+    fn incompatible_selections_never_offer_an_upgrade_or_fall_back_to_ordinary_refresh() {
+        for (mode, fields, sources) in [
+            (UpdateMode::Fill, ids(&["hero"]), ids(&["gamedb"])),
+            (UpdateMode::Replace, ids(&["hero"]), ids(&["gamedb"])),
+            (UpdateMode::Refresh, ids(&[]), ids(&["gamedb"])),
+            (UpdateMode::Refresh, ids(&["logo"]), ids(&["gamedb"])),
+            (UpdateMode::Refresh, ids(&["coverSquare"]), ids(&["gamedb"])),
+            (UpdateMode::Refresh, ids(&["cover", "description"]), ids(&["gamedb"])),
+            (UpdateMode::Refresh, ids(&["cover"]), ids(&[])),
+            (UpdateMode::Refresh, ids(&["cover"]), ids(&["gamedb", "steam"])),
+            (UpdateMode::Refresh, ids(&["cover"]), ids(&["steam"])),
+        ] {
+            assert!(!gamedb_artwork_upgrade_available(mode, &fields, &sources));
+            // The checkbox is unavailable and the dialog clears it. If an
+            // incompatible opt-in were nonetheless left over, the raw
+            // selection must reach the backend's validation, not silently
+            // become a normal job.
+            let args = selected_update_args(Vec::new(), mode, fields.clone(), sources.clone(), true, true);
+            assert_eq!(args.mode, Some(mode));
+            assert_eq!(args.fields, Some(fields));
+            assert_eq!(args.sources, Some(sources));
+            assert!(args.gamedb_artwork_upgrade);
+        }
     }
 }

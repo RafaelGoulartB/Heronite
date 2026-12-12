@@ -8,7 +8,7 @@
 //! chosen go to the merge as left out (`MergeArgs::fields`) and the sources
 //! not chosen are not asked.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::Arc;
 
@@ -26,15 +26,16 @@ use super::fetch::{asks_details, decide_in, found, mark_not_found, review_candid
 use super::gather::Gathered;
 use super::undo::{clear_backups, Pictures, UndoLog};
 use super::{tag_fill, MetadataService, Offline, NO_DATA};
+use crate::images::{gamedb_art_source, record_gamedb_art_source, refresh_metadata_image, PreviousResolution};
 use crate::job::{FieldChange, GameOutcome, GameResult, JobKind, NoChangeReason, SkipReason, UpdateMode};
 use crate::merge::{has_field_value, read_field};
 use crate::record;
 use crate::review::ReviewEntry;
-use crate::sources::{extra_fields, ids, is_on};
+use crate::sources::{extra_fields, ids, is_on, SourceContext};
 use crate::steam_tags;
 use crate::store::{as_runner, get_all_game_metadata, get_game_metadata, upsert_game_metadata};
-use crate::types::{ArtKind, BulkArgs, BulkItem, BulkProgress, BulkState, MetadataApplyArgs};
-use crate::util::{blank_metadata, now_ms};
+use crate::types::{ArtKind, BulkArgs, BulkItem, BulkProgress, BulkState, Lookup, MetadataApplyArgs};
+use crate::util::{blank_metadata, folder_name, now_ms};
 
 type Records = anyhow::Result<IndexMap<String, CollectionGameMetadata>>;
 
@@ -63,6 +64,9 @@ struct Plan {
     /// A family's download: the games (`runner:appName`) with a picture of
     /// it set by hand, which need none.
     custom: HashSet<String>,
+    /// An explicitly requested and validated GameDB artwork upgrade,
+    /// never a provider replacement job.
+    gamedb_art: Option<HashMap<ArtKind, HashSet<String>>>,
 }
 
 /// What the Steam tags pass did, by Steam app id.
@@ -115,6 +119,53 @@ fn changed_fields(
         .collect()
 }
 
+fn old_gamedb_bounds(url: &str, kind: ArtKind) -> Option<(u32, u32)> {
+    const CDN: &str = "https://images.igdb.com/igdb/image/upload/";
+    crate::gamedb::image_id_from_url(url)?;
+    let (variant, _) = url.strip_prefix(CDN)?.split_once('/')?;
+    match (kind, variant) {
+        (ArtKind::Cover, "t_cover_big_2x") => Some((528, 748)),
+        (ArtKind::Hero, "t_720p" | "t_screenshot_huge") => Some((1280, 720)),
+        (ArtKind::Cover | ArtKind::Hero, "t_1080p") => Some((1920, 1080)),
+        _ => None,
+    }
+}
+
+fn old_gamedb_variant(url: &str, kind: ArtKind) -> bool {
+    old_gamedb_bounds(url, kind).is_some()
+}
+
+fn gamedb_art_to_refresh(paths: &heronite_data::paths::DataPaths, md: &CollectionGameMetadata, kind: ArtKind) -> bool {
+    if md.field_sources.get(kind.as_str()).is_none_or(|s| s != crate::gamedb::ID) || record::is_locked(md, kind.as_str()) {
+        return false;
+    }
+    let Some(url) = kind.of_record(md) else { return false };
+    if url.starts_with("localart://metadata-art/") {
+        // Only a managed file of this game's field, never a hand-picked
+        // file elsewhere or an artwork override.
+        let Some(path) = paths.resolve_localart(url, None) else { return false };
+        let dir = paths.metadata_art_dir().join(folder_name(&md.runner, &md.app_name));
+        if path.parent() != Some(dir.as_path()) || path.file_stem().and_then(|s| s.to_str()) != Some(kind.file_stem()) {
+            return false;
+        }
+        if path.is_file() {
+            if let Some(source) = gamedb_art_source(md, kind) {
+                return old_gamedb_variant(source, kind);
+            }
+            // Older installations kept no provenance. A file larger than
+            // the old CDN variant's bounds is already sharper; leave it.
+            let (max_w, max_h) = if kind == ArtKind::Cover { (528, 748) } else { (1280, 720) };
+            if crate::picture_size::file_size(&path).is_some_and(|(w, h)| w > max_w || h > max_h) {
+                return false;
+            }
+        }
+        return true;
+    }
+    // Existing remote artwork needs the URL upgrade, never another request
+    // when its URL already names the full-size variant.
+    old_gamedb_variant(url, kind)
+}
+
 impl MetadataService {
     fn plan(&self, args: &BulkArgs, settings: &MetadataSettings) -> Plan {
         let (overwrite, preserve_manual) = match args.mode {
@@ -140,10 +191,19 @@ impl MetadataService {
         let offered: Vec<String> =
             self.bulk_sources(settings).into_iter().filter(|d| self.sources().has_lookup(&d.id)).map(|d| d.id).collect();
         let only_sources = args.sources.clone().filter(|list| !offered.iter().all(|id| list.contains(id)));
-        let tags = args.fields.as_ref().is_some_and(|list| list.iter().any(|f| f == extra_fields::STEAM_TAGS))
+        let tags = !args.gamedb_artwork_upgrade
+            && args.fields.as_ref().is_some_and(|list| list.iter().any(|f| f == extra_fields::STEAM_TAGS))
             && is_on(settings, ids::STEAM_TAGS)
             && args.sources.as_ref().is_none_or(|list| list.iter().any(|s| s == ids::STEAM_TAGS));
         let pictures = ArtKind::ALL.into_iter().filter(|k| fields.contains(&k.as_str())).collect();
+        let gamedb_art = args.gamedb_artwork_upgrade.then(|| {
+            [ArtKind::Cover, ArtKind::Hero]
+                .into_iter()
+                .filter(|k| fields.contains(&k.as_str()))
+                .filter(|k| self.sources().field_order(settings, k.as_str()).iter().any(|s| s == crate::gamedb::ID))
+                .map(|k| (k, self.custom_art_of(k)))
+                .collect()
+        });
         Plan {
             mode: args.mode,
             overwrite,
@@ -161,6 +221,7 @@ impl MetadataService {
                 JobKind::Covers(family) => self.custom_art_of(ArtKind::cover(family)),
                 _ => HashSet::new(),
             },
+            gamedb_art,
         }
     }
 
@@ -173,6 +234,22 @@ impl MetadataService {
     /// `runBulkMetadata`: runs job `id` (the caller owns the queue) and
     /// returns its final progress, for the caller to publish with `finish`.
     pub(super) fn run_job(&self, id: u64, args: &BulkArgs, on_progress: &dyn Fn(&BulkProgress)) -> BulkProgress {
+        // A malformed opt-in is not a general refresh. Reject it before
+        // reading records/settings, making any requests, or dropping the
+        // last valid job's Undo and its backed-up artwork.
+        if args.gamedb_artwork_upgrade && !args.valid_gamedb_artwork_upgrade() {
+            let reason = "GameDB artwork upgrade requires Refresh, GameDB alone, and only Cover or Background fields";
+            let mut p = initial(id, args);
+            self.publish(&mut p, on_progress);
+            p.results = args.games.iter().map(|g| Arc::new(result_of(g, GameOutcome::Failed(reason.into()), Vec::new()))).collect();
+            p.processed = p.total;
+            p.failed = p.total;
+            p.errors = args.games.iter().take(8).map(|g| format!("{}: {reason}", g.title)).collect();
+            if p.errors.is_empty() {
+                p.errors.push(reason.into());
+            }
+            return BulkProgress { state: BulkState::Done, percent: 100, finished_at_ms: now_ms(), ..p };
+        }
         {
             let _gate = self.undo_gate.lock();
             self.jobs.lock().undo = None;
@@ -286,6 +363,10 @@ impl MetadataService {
         tags: &TagPass,
     ) -> (GameResult, Option<String>) {
         let key = metadata_key(as_runner(&game.runner), &game.app_name);
+        if let Some(kinds) = &plan.gamedb_art {
+            let d = self.refresh_gamedb_art(game, &key, known, kinds, plan.download, undo);
+            return (result_of(game, d.outcome, d.changes), d.error);
+        }
         let stored = match known.as_ref() {
             Ok(records) => records.get(&key),
             Err(e) => {
@@ -354,6 +435,125 @@ impl MetadataService {
             (result_of(game, outcome, changes), error)
         } else {
             (result_of(game, GameOutcome::Updated, changes), None)
+        }
+    }
+
+    /// Sharpen only existing GameDB fields, using the already matched
+    /// catalogue record, not a fresh title/native-id search or a metadata
+    /// merge. Other providers' artwork and manual edits are out of scope.
+    fn refresh_gamedb_art(
+        &self,
+        game: &BulkItem,
+        key: &str,
+        known: &mut Records,
+        kinds: &HashMap<ArtKind, HashSet<String>>,
+        download: bool,
+        undo: &mut UndoLog,
+    ) -> Details {
+        let unchanged = || Details { outcome: GameOutcome::Skipped(SkipReason::NoSource), changes: Vec::new(), error: None };
+        let stored = match known.as_ref() {
+            Ok(records) => records.get(key),
+            Err(e) => return Details::failed(game, e),
+        };
+        let Some(stored) = stored else { return unchanged() };
+        if !kinds.keys().any(|k| gamedb_art_to_refresh(&self.paths, stored, *k)) {
+            return unchanged();
+        }
+        let runner = as_runner(&game.runner);
+        let before = match get_game_metadata(&self.paths, runner, &game.app_name) {
+            Ok(Some(before)) => before,
+            Ok(None) => return unchanged(),
+            Err(e) => return Details::failed(game, e),
+        };
+        if record::marked_no_match(&before, &game.title) || record::not_on(&before).iter().any(|s| s == crate::gamedb::ID) {
+            return unchanged();
+        }
+        let wanted: Vec<ArtKind> = [ArtKind::Cover, ArtKind::Hero]
+            .into_iter()
+            .filter(|k| kinds.get(k).is_some_and(|custom| !custom.contains(key)))
+            .filter(|k| gamedb_art_to_refresh(&self.paths, &before, *k))
+            .collect();
+        if wanted.is_empty() {
+            return unchanged();
+        }
+        let Some(id) = record::source_match(&before, crate::gamedb::ID).and_then(|m| m.id.parse::<u64>().ok()).filter(|id| *id > 0) else {
+            return unchanged();
+        };
+        let ctx = SourceContext::new(&self.paths, &self.http);
+        let (cover, hero) = match self.gamedb.artwork(&ctx, id) {
+            Lookup::Found(urls) => urls,
+            Lookup::Unreachable => return Details { outcome: GameOutcome::Offline, changes: Vec::new(), error: None },
+            _ => return unchanged(),
+        };
+        let mut after = before.clone();
+        let backup = undo.pictures_before(&self.paths, runner, &game.app_name);
+        let mut saved_any = false;
+        let mut failed = false;
+        for kind in wanted {
+            let source = match kind {
+                ArtKind::Cover => cover.as_deref(),
+                ArtKind::Hero => hero.as_deref(),
+                _ => None,
+            };
+            let Some(source) = source else { continue };
+            let old = kind.of_record(&before).unwrap_or_default();
+            // For a remote low-resolution URL or a marked local copy, the
+            // image ID is still known: do not change which picture it is.
+            // Legacy local copies have no such provenance; the saved
+            // match's current validated artwork is all we can recover.
+            if let Some(id) = crate::gamedb::image_id_from_url(old)
+                .or_else(|| gamedb_art_source(&before, kind).and_then(crate::gamedb::image_id_from_url))
+            {
+                if crate::gamedb::image_id_from_url(source) != Some(id) {
+                    continue;
+                }
+            }
+            let kept = old.starts_with("localart://metadata-art/");
+            let previous_size = if kept {
+                self.paths
+                    .resolve_localart(old, None)
+                    .and_then(|p| crate::picture_size::file_size(&p))
+                    .map(|(w, h)| PreviousResolution::Local(w, h))
+            } else {
+                old_gamedb_bounds(old, kind).map(|(w, h)| PreviousResolution::RemoteFit(w, h))
+            };
+            let next = match refresh_metadata_image(
+                &self.paths,
+                &self.http,
+                runner,
+                &game.app_name,
+                kind,
+                source,
+                kept || download,
+                previous_size,
+            ) {
+                Ok(Some(next)) => next,
+                Ok(None) => continue,
+                Err(_) => {
+                    failed = true;
+                    continue;
+                }
+            };
+            *kind.of_record_mut(&mut after) = Some(next);
+            record_gamedb_art_source(&mut after, kind, Some(source));
+            saved_any = true;
+        }
+        if !saved_any {
+            return if failed { Details::failed(game, "GameDB artwork download failed; kept the existing image") } else { unchanged() };
+        }
+        let pictures = backup.after(&self.paths);
+        let rewritten = rewritten_pictures(Some(&pictures), &after);
+        let changes = changed_fields(Some(&before), &after, &["cover", "hero"], &rewritten);
+        match upsert_game_metadata(&self.paths, after) {
+            Ok(saved) => {
+                if let Ok(records) = known {
+                    records.insert(key.to_owned(), saved.clone());
+                }
+                undo.record(key.to_owned(), Some(before), saved, Some(pictures));
+                let outcome = if changes.is_empty() { GameOutcome::NoChange(NoChangeReason::NothingNew) } else { GameOutcome::Updated };
+                Details { outcome, changes, error: None }
+            }
+            Err(e) => Details::failed(game, e),
         }
     }
 

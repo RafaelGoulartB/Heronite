@@ -4,7 +4,7 @@
 //! 1. Games (`games.rs`): the selection, the games on screen, the whole
 //!    Collection or the games that need attention.
 //! 2. What to update (`what.rs`): how (fill / refresh / replace), which
-//!    fields and from which sources.
+//!    fields and from which sources, and an optional GameDB artwork-only upgrade.
 //! 3. Update (`results.rs`): the job's progress and each game's result, with
 //!    Stop, Undo and "Update again".
 //!
@@ -87,6 +87,8 @@ pub struct MetadataUpdate {
     mode: UpdateMode,
     fields_off: HashSet<String>,
     sources_off: HashSet<String>,
+    /// An explicit opt-in for the current Refresh selection, never a default.
+    gamedb_artwork_upgrade: bool,
     /// Replace everything is asked about before it starts (once).
     confirm_replace: bool,
     replace_ok: bool,
@@ -113,6 +115,7 @@ impl MetadataUpdate {
             if matches!(ev, HubEvent::DataChanged) {
                 this.all_counts = None;
                 this.counts = None;
+                this.clear_unavailable_gamedb_artwork_upgrade();
                 this.load(cx);
             }
         });
@@ -132,6 +135,7 @@ impl MetadataUpdate {
             mode: UpdateMode::Fill,
             fields_off: HashSet::new(),
             sources_off: HashSet::new(),
+            gamedb_artwork_upgrade: false,
             confirm_replace: false,
             replace_ok: false,
             started: None,
@@ -170,6 +174,7 @@ impl MetadataUpdate {
                 this.all_counts = counts;
                 // Counted on the list read before, if any.
                 this.counts = this.counts.take().filter(|(s, _)| *s != Scope::Attention);
+                this.clear_unavailable_gamedb_artwork_upgrade();
                 this.count_chosen(cx);
                 cx.notify();
             })
@@ -203,6 +208,7 @@ impl MetadataUpdate {
             if let Some(all) = self.all_counts.clone() {
                 self.counts = Some((Scope::All, all));
             }
+            self.clear_unavailable_gamedb_artwork_upgrade();
             return;
         }
         if self.scope == Scope::Attention && self.attention.is_none() {
@@ -219,6 +225,7 @@ impl MetadataUpdate {
                     Ok(_) => {}
                     Err(err) => log::warn!("metadata counts: {err:#}"),
                 }
+                this.clear_unavailable_gamedb_artwork_upgrade();
                 cx.notify();
             })
             .ok();
@@ -226,12 +233,18 @@ impl MetadataUpdate {
     }
 
     fn set_scope(&mut self, scope: Scope, cx: &mut Context<Self>) {
+        if self.scope != scope {
+            self.gamedb_artwork_upgrade = false;
+        }
         self.scope = scope;
         self.count_chosen(cx);
         cx.notify();
     }
 
     fn go(&mut self, step: Step, cx: &mut Context<Self>) {
+        if step != Step::What {
+            self.gamedb_artwork_upgrade = false;
+        }
         self.step = step;
         self.confirm_replace = false;
         self.confirm_undo = false;
@@ -274,6 +287,7 @@ impl MetadataUpdate {
     /// (Replace everything with its question), `3`, `3:undo` (the undo's
     /// question).
     pub fn debug_state(&mut self, state: &str, cx: &mut Context<Self>) {
+        self.gamedb_artwork_upgrade = false;
         match state {
             "2" => self.step = Step::What,
             "2:replace" => {

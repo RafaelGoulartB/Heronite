@@ -252,6 +252,10 @@ fn full_metadata_and_screenshots_without_igdb_credentials() {
     svc.set_source_enabled("gamedb", true).unwrap();
     let mut a = args("6910", "Deus Ex");
     a.only_fields = None;
+    let preview = svc.preview_game_metadata(&a).unwrap();
+    let state = preview.sources.iter().find(|s| s.source == "gamedb").unwrap();
+    let SourceAnswer::Found { hit, .. } = &state.answer else { panic!("expected GameDB match") };
+    assert_eq!(hit.thumb_url.as_deref(), Some("https://images.igdb.com/igdb/image/upload/t_cover_small/co123.jpg"));
     let md = svc.apply_game_metadata(&a).unwrap();
     assert_eq!(md.description.as_deref(), Some("An experimental metadata description."));
     assert_eq!(md.developers, ["Ion Storm"]);
@@ -267,8 +271,8 @@ fn full_metadata_and_screenshots_without_igdb_credentials() {
     assert_eq!(md.critic_score.map(|s| s.get()), Some(77.0));
     assert_eq!(md.age_ratings.len(), 1);
     assert_eq!(md.age_ratings[0].rating, "M");
-    assert_eq!(md.cover_url.as_deref(), Some("https://images.igdb.com/igdb/image/upload/t_cover_big_2x/co123.jpg"));
-    assert_eq!(md.hero_url.as_deref(), Some("https://images.igdb.com/igdb/image/upload/t_720p/ar123.jpg"));
+    assert_eq!(md.cover_url.as_deref(), Some("https://images.igdb.com/igdb/image/upload/t_original/co123.jpg"));
+    assert_eq!(md.hero_url.as_deref(), Some("https://images.igdb.com/igdb/image/upload/t_original/ar123.jpg"));
     assert!(md.websites.iter().any(|u| u == "https://www.igdb.com/games/deus-ex"));
     assert_eq!(md.field_sources["description"], "gamedb");
     assert_eq!(md.field_sources["ageRatings"], "gamedb");
@@ -280,6 +284,7 @@ fn full_metadata_and_screenshots_without_igdb_credentials() {
     let media = svc.store_media(&dir.path().join("media"), &game).into_option().unwrap().1;
     assert_eq!(media.source, "gamedb");
     assert_eq!(media.screenshots.len(), 1);
+    assert_eq!(media.screenshots[0].thumb, "https://images.igdb.com/igdb/image/upload/t_screenshot_med/sc123.jpg");
     assert_eq!(media.screenshots[0].full, "https://images.igdb.com/igdb/image/upload/t_1080p/sc123.jpg");
     assert_eq!(server.count(|r| r.path() == "/gamedb/games/41.json"), count, "reuse the cached detail record");
     svc.set_source_field_enabled("gamedb", "storeMedia", false).unwrap();
@@ -399,6 +404,8 @@ fn exact_pc_title_fallback_and_identity_conflicts() {
     let search = svc.search_sources("Deus Ex", Some(&["gamedb".into()]));
     let ids: Vec<_> = search.choices.iter().flat_map(|c| &c.hits).filter_map(|h| h.id.as_deref()).collect();
     assert!(ids.contains(&"40") && ids.contains(&"41"), "manual search offers both editions");
+    let hit = search.choices.iter().flat_map(|c| &c.hits).find(|h| h.id.as_deref() == Some("41")).unwrap();
+    assert_eq!(hit.thumb_url.as_deref(), Some("https://images.igdb.com/igdb/image/upload/t_cover_small/co123.jpg"));
     a.pins = Some(IndexMap::from([("gamedb".into(), Some("41".into()))]));
     let pinned = svc.apply_game_metadata(&a).unwrap();
     assert_eq!(pinned.description.as_deref(), Some("An experimental metadata description."));

@@ -167,25 +167,30 @@ impl Image {
     fn image_id(&self) -> Option<&str> {
         // GameDB publishes URLs rather than the IGDB ID. Never forward an
         // arbitrary remote URL: construct only the ordinary IGDB CDN path.
-        let valid =
-            |id: &str| !id.is_empty() && id.len() <= 128 && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'));
-        if let Some(id) = self.image_id.as_deref().filter(|id| valid(id)) {
+        if let Some(id) = self.image_id.as_deref().filter(|id| valid_image_id(id)) {
             return Some(id);
         }
-        let url = self.url.as_deref()?;
-        let path = url
-            .strip_prefix("//images.igdb.com/igdb/image/upload/")
-            .or_else(|| url.strip_prefix("https://images.igdb.com/igdb/image/upload/"))?;
-        let (size, file) = path.split_once('/')?;
-        if !size.starts_with("t_") || !valid(size) {
-            return None;
-        }
-        file.strip_suffix(".jpg").filter(|id| valid(id))
+        image_id_from_url(self.url.as_deref()?)
     }
 
     fn url(&self, size: &str) -> Option<String> {
         igdb_image_url(self.image_id(), size)
     }
+}
+
+fn valid_image_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 128 && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+}
+
+pub(crate) fn image_id_from_url(url: &str) -> Option<&str> {
+    let path = url
+        .strip_prefix("//images.igdb.com/igdb/image/upload/")
+        .or_else(|| url.strip_prefix("https://images.igdb.com/igdb/image/upload/"))?;
+    let (size, file) = path.split_once('/')?;
+    if !size.starts_with("t_") || !valid_image_id(size) {
+        return None;
+    }
+    file.strip_suffix(".jpg").filter(|id| valid_image_id(id))
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -249,6 +254,15 @@ fn utc_date(timestamp: i64) -> Option<NaiveDate> {
 }
 
 impl Game {
+    pub(super) fn artwork_urls(&self) -> (Option<String>, Option<String>) {
+        // Only the original has the source's actual detail: IGDB's 1080p
+        // variant can upscale even a 128px original. Downloads are bounded
+        // separately; search and gallery thumbnails retain their small variants.
+        let cover = self.cover.as_ref().and_then(|i| i.url("original"));
+        let hero = self.artworks.iter().find_map(|i| i.url("original")).or_else(|| self.screenshots.iter().find_map(|i| i.url("original")));
+        (cover, hero)
+    }
+
     pub(super) fn is_pc(&self) -> bool {
         // IGDB's Windows, Linux, Mac and DOS platform IDs. A PC store entry
         // is also useful evidence for sparse records without platform data.
@@ -294,7 +308,7 @@ impl Game {
         age_rating::merge([rows.as_slice()])
     }
 
-    fn adult(&self) -> bool {
+    pub(super) fn adult(&self) -> bool {
         // The Erotic theme is published; individual images have no adult
         // flag. Like the official provider, unlabelled art is not certified.
         self.themes.iter().any(|t| t.id == Some(42) || t.name.as_deref().is_some_and(|n| n.trim().eq_ignore_ascii_case("Erotic")))
@@ -344,9 +358,7 @@ impl Game {
         md.platforms = unique_names(self.platforms.iter().map(|id| platforms.get(id).and_then(|p| p.name.as_deref())), 10);
         md.critic_score = self.aggregated_rating.filter(|v| v.is_finite() && (0.0..=100.0).contains(v)).map(|v| JsNum(v.round()));
         md.age_ratings = self.ratings();
-        md.cover_url = self.cover.as_ref().and_then(|i| i.url("cover_big_2x"));
-        md.hero_url =
-            self.artworks.iter().find_map(|i| i.url("720p")).or_else(|| self.screenshots.iter().find_map(|i| i.url("screenshot_huge")));
+        (md.cover_url, md.hero_url) = self.artwork_urls();
         md.series = self.series().0;
         // Keep GameDB's ID solely in sourceMatches, never in the official
         // IGDB/Steam identity fields (especially when matched by title).
