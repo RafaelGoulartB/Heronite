@@ -900,7 +900,7 @@ impl CollectionView {
         let size = HeroSize { title: 54., logo: (600., page::logo_h(look::theme().hero.size)), max_w: 760., overview: 0 };
         // The logo, else the name in type, smaller when long, on two lines at most.
         let logo = (look::theme().hero.title == HeroTitle::Logo)
-            .then(|| self.console_logo(&SharedString::from(g.key.clone()), size.logo.0, size.logo.1, false, window))
+            .then(|| self.console_title_logo(&SharedString::from(g.key.clone()), size.logo.0, size.logo.1, false, window))
             .flatten();
         // No logo: the name in type, large on Showcase's page and with a
         // theme that asks for text, else small on one line so the head isn't
@@ -998,9 +998,9 @@ impl CollectionView {
         if host == Host::Game {
             // Cinema's page: its block's own request.
             let w = cinema::LOGO.0.min(page::page_width(view).min(760.));
-            self.console_logo(&key, w, h, true, window).is_some()
+            self.console_title_logo(&key, w, h, true, window).is_some()
         } else {
-            self.console_logo(&key, 600., h, false, window).is_some()
+            self.console_title_logo(&key, 600., h, false, window).is_some()
         }
     }
 

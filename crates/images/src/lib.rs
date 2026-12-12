@@ -27,6 +27,7 @@ pub mod fx;
 pub mod geometry;
 mod loader;
 pub mod palette;
+mod physical;
 pub mod public;
 pub mod render;
 mod resize;
@@ -36,6 +37,7 @@ pub use avif::is_avif;
 pub use error::{ImageError, Result};
 pub use fetch::{cache_path, url_digest};
 pub use loader::{LoadResult, Loader, LoaderConfig, Request, RequestKey};
+pub use physical::{compose_physical_logo, compose_physical_logo_while, PhysicalLogo};
 pub use resize::Filter;
 pub use thumbs::{evict_downloads, evict_lru, EvictStats};
 

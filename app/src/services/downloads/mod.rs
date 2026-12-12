@@ -13,6 +13,7 @@
 mod account;
 mod amazon_app;
 mod connectivity;
+pub(crate) use connectivity::has_network;
 mod debug;
 mod eos;
 mod gog_galaxy;

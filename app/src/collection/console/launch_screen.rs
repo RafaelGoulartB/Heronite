@@ -568,7 +568,7 @@ impl CollectionView {
         let failed = c.failed.as_ref().map(|(m, _)| m.clone());
         let step = self.preparing.get(&c.app_name).map(|s| s.label()).unwrap_or_else(|| tr!("Starting...").into());
         let art = (opts.screen == LaunchScreen::ArtLogo || playing).then(|| self.launch_art(&key, window)).flatten();
-        let logo = self.console_logo(&key, LOGO_W, LOGO_H, true, window);
+        let logo = self.console_title_logo_within(&key, (LOGO_W, LOGO_H), 0.86 * kit::vw(), true, window);
 
         let mut layer = div().absolute().inset_0().bg(black());
         if let Some(img_) = art {

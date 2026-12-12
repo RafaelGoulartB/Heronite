@@ -144,6 +144,14 @@ impl MetadataService {
     /// source is on or not: the user asked. Blocking; one download per
     /// source at a time. Its progress: [`Self::source_download_progress`].
     pub fn download_source(&self, id: &str) -> Result<()> {
+        self.with_source_download(id, |progress| {
+            let ctx = SourceContext::new(&self.paths, &self.http);
+            self.sources().download(&ctx, id, progress)
+        })
+    }
+
+    /// A capability upgrade shares the normal download slot and cancellation.
+    pub(super) fn with_source_download(&self, id: &str, run: impl FnOnce(&DownloadProgress) -> Result<()>) -> Result<()> {
         let progress = Arc::new(DownloadProgress::new());
         {
             let mut running = self.downloads.lock();
@@ -152,8 +160,7 @@ impl MetadataService {
             }
             running.insert(id.to_owned(), progress.clone());
         }
-        let ctx = SourceContext::new(&self.paths, &self.http);
-        let result = self.sources().download(&ctx, id, &progress);
+        let result = run(&progress);
         self.downloads.lock().remove(id);
         result
     }

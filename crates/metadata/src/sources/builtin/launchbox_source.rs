@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use heronite_data::cover_family::{CoverFamilies, CoverFamily};
 use heronite_data::paths::DataPaths;
-use heronite_i18n::n_;
+use heronite_i18n::{n_, Lang};
 
 use super::{candidate, BOX_REGION};
 use crate::launchbox::{index::LbGame, map as lb_map, LaunchBox};
@@ -38,6 +38,21 @@ pub(crate) fn box_regions(d: &SourceDescriptor, ctx: &SourceContext<'_>) -> Vec<
     let opt = d.options.iter().find(|o| o.key == BOX_REGION).expect("the LaunchBox region option");
     let chosen = crate::sources::options::option_value(ctx.paths, ctx.settings(), d, opt);
     lb_map::region_order(chosen.as_text(), heronite_i18n::current())
+}
+
+/// A single ROM region wins only for automatic selection of physical art.
+pub(crate) fn physical_regions(preference: &str, lang: Lang, rom: Option<&str>) -> Vec<String> {
+    let region = if preference.is_empty() || preference == lb_map::AUTO_REGION {
+        match rom.and_then(crate::libretro::names::single_rom_region) {
+            Some("USA") => "North America",
+            Some("UK") => "United Kingdom",
+            Some("Netherlands") => "The Netherlands",
+            region => region.unwrap_or(preference),
+        }
+    } else {
+        preference
+    };
+    lb_map::region_order(region, lang)
 }
 
 /// The LaunchBox Games Database, from its local index ([`launchbox`]).

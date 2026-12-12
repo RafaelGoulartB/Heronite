@@ -483,7 +483,13 @@ impl MetadataHub {
             if refreshed > 0 {
                 log::info!("idle maintenance refreshed {refreshed} source database(s)");
             }
-            this.update(cx, |_, cx| cx.notify()).ok();
+            this.update(cx, |_, cx| {
+                if refreshed > 0 {
+                    cx.emit(HubEvent::SourceDownloaded);
+                }
+                cx.notify();
+            })
+            .ok();
         })
         .detach();
         // The refresh shows in Settings like a download by hand.

@@ -58,8 +58,8 @@ impl CollectionView {
                 this.dialog_sub = None;
                 this.open_sources(request.clone(), window, cx);
             }
-            // Settings → Metadata reads them.
-            HubEvent::SourceDownloaded | HubEvent::ExtensionsChanged => {}
+            HubEvent::SourceDownloaded => this.refresh_physical_media(),
+            HubEvent::ExtensionsChanged => {}
         })
         .detach();
         // The header pill follows the job's progress.

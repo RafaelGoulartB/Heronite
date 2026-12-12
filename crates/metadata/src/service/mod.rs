@@ -27,6 +27,7 @@ pub use attention::Attention;
 pub use bulk::AUTO_FILL_BATCH;
 pub use families::FamilyLack;
 pub use fetch::{is_sent_to_review, SentToReview};
+pub use launchbox_art::PhysicalMediaLookup;
 pub use review::{MatchUnavailable, Resolution, Resolved, SourceSearch};
 
 /// The `fetchError` of a game no source had.

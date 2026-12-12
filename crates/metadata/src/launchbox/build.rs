@@ -12,7 +12,7 @@ use flate2::write::DeflateEncoder;
 use flate2::Compression;
 use rusqlite::{params, Connection, Transaction};
 
-use super::index::{pack_file, Detail, ImageKind, BLOCK, MAX_SCREENSHOTS, SCHEMA, SCHEMA_AFTER, SCHEMA_VERSION};
+use super::index::{may_have_alpha, pack_file, Detail, ImageKind, BLOCK, MAX_SCREENSHOTS, SCHEMA, SCHEMA_AFTER, SCHEMA_VERSION};
 use super::parse::{each_record, Record};
 use crate::rom_names::{match_key, strip_extension};
 use crate::sources::download::{Cancelled, DownloadProgress, Phase};
@@ -204,6 +204,7 @@ impl Writer<'_> {
         // Box fronts and logos: one per region; screenshots: the first few
         // of any region; the others: one per game.
         let slot = match kind {
+            ImageKind::CartFront | ImageKind::Cart3D | ImageKind::Disc => return self.physical_image(game, kind, region, file),
             ImageKind::BoxFront | ImageKind::BoxFrontReconstructed | ImageKind::ClearLogo => region.to_owned(),
             ImageKind::Background | ImageKind::Square => String::new(),
             ImageKind::Screenshot => {
@@ -221,6 +222,33 @@ impl Writer<'_> {
         let region = self.region(region)?;
         let mut stmt = self.tx.prepare_cached("INSERT OR IGNORE INTO images (game, kind, region, file) VALUES (?, ?, ?, ?)")?;
         self.built.images += stmt.execute(params![game, kind as u8, region, pack_file(file)])? as u64;
+        Ok(())
+    }
+
+    /// Two candidates per type and region, so a scan with opaque pixels
+    /// need not hide another cutout. Packed file names give a stable tie
+    /// break even when the next archive lists multi-disc sets in a new order.
+    fn physical_image(&mut self, game: i64, kind: ImageKind, region: &str, file: &str) -> Result<()> {
+        if !may_have_alpha(file) {
+            return Ok(());
+        }
+        let region = self.region(region)?;
+        let slot = params![game, kind as u8, region];
+        let inserted = self
+            .tx
+            .prepare_cached("INSERT OR IGNORE INTO images (game, kind, region, file) VALUES (?, ?, ?, ?)")?
+            .execute(params![game, kind as u8, region, pack_file(file)])?;
+        if inserted != 0 {
+            let trimmed = self
+                .tx
+                .prepare_cached(
+                    "DELETE FROM images WHERE game = ?1 AND kind = ?2 AND region = ?3 AND file = (
+                   SELECT file FROM images WHERE game = ?1 AND kind = ?2 AND region = ?3 ORDER BY file LIMIT 1 OFFSET 2
+                 )",
+                )?
+                .execute(slot)?;
+            self.built.images += (inserted - trimmed) as u64;
+        }
         Ok(())
     }
 
@@ -309,6 +337,7 @@ pub fn build(archive: &Path, out: &Path, progress: &DownloadProgress) -> Result<
         w.built.skipped = skipped;
         let Writer { tx, built, .. } = w;
         tx.execute("INSERT INTO meta (key, value) VALUES ('schema', ?)", [SCHEMA_VERSION])?;
+        tx.execute("INSERT INTO meta (key, value) VALUES ('physical_media', '1')", [])?;
         tx.execute("INSERT INTO meta (key, value) VALUES ('games', ?)", [built.games.to_string()])?;
         tx.commit()?;
         built

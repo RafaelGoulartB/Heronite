@@ -142,6 +142,25 @@ impl LaunchBox {
         answer(self.with_index(paths, |index| index.game(id)), &id.to_string())
     }
 
+    /// Only an already downloaded, readable legacy database needs the
+    /// one-time rebuild on demand. Honor the source's normal failure backoff.
+    pub fn physical_media_upgrade_due(&self, paths: &DataPaths, id: &str, platform_id: &str) -> bool {
+        let Ok(id) = id.trim().parse() else { return false };
+        let eligible = self.with_index(paths, |index| {
+            Ok(!index.physical_media && index.game_platform(id)?.is_some_and(|p| !map::physical_kinds(&p, platform_id).is_empty()))
+        });
+        matches!(eligible, Some(Ok(true))) && Self::files(paths).download_state().retry_at.is_none_or(|at| SystemTime::now() >= at)
+    }
+
+    /// Ranked physical image files from the local index, by a saved match.
+    pub fn physical_media_files(&self, paths: &DataPaths, id: &str, platform_id: &str, regions: &[String]) -> Vec<String> {
+        let Ok(number) = id.trim().parse() else { return Vec::new() };
+        let found = self.with_index(paths, |i| i.physical_images(number));
+        answer(found, id).into_option().map_or_else(Vec::new, |(platform, images)| {
+            map::physical_media(&images, &platform, platform_id, regions).into_iter().map(|i| i.file.clone()).collect()
+        })
+    }
+
     /// Games of any platform whose name is like `query`, best first: those
     /// named so, then those whose name starts so, then those whose name holds
     /// it (each by how close the name is, then by votes). Digits are a name
@@ -198,8 +217,12 @@ impl LaunchBox {
     /// failure is recorded, and the idle maintenance waits before it tries
     /// again ([`fetch::Stored::retry_at`]). Blocking.
     pub fn download(&self, paths: &DataPaths, http: &Http, progress: &DownloadProgress) -> Result<()> {
+        self.download_index(paths, http, progress, false)
+    }
+
+    pub(crate) fn download_index(&self, paths: &DataPaths, http: &Http, progress: &DownloadProgress, require_physical: bool) -> Result<()> {
         let files = Self::files(paths);
-        let result = self.refresh(&files, http, progress);
+        let result = self.refresh(&files, http, progress, require_physical);
         if let Err(e) = &result {
             if !is_cancelled(e) {
                 files.note_failure();
@@ -208,13 +231,15 @@ impl LaunchBox {
         result
     }
 
-    fn refresh(&self, files: &Files, http: &Http, progress: &DownloadProgress) -> Result<()> {
-        // An index that no longer opens is built again, whatever the archive's ETag says.
-        let current = files.stored().filter(|_| Index::open(&files.index()).is_ok());
+    fn refresh(&self, files: &Files, http: &Http, progress: &DownloadProgress, require_physical: bool) -> Result<()> {
+        // Ordinary refreshes still honour a readable old index's ETag. Only
+        // the opt-in lookup needs to rebuild from an unchanged archive.
+        let current = files.stored().filter(|_| Index::open(&files.index()).is_ok_and(|i| !require_physical || i.physical_media));
         let url = format!("{}/{ARCHIVE}", http.endpoints.launchbox.trim_end_matches('/'));
         let (etag, last_modified) = match fetch_archive(files, http, &url, current.as_ref().and_then(|s| s.etag.as_deref()), progress)? {
             Archive::Unchanged => {
-                let stored = Stored { refreshed_at: now_secs(), failures: 0, failed_at: None, ..current.unwrap_or_default() };
+                let previous = current.ok_or_else(|| anyhow::anyhow!("LaunchBox returned an unchanged archive without a current index"))?;
+                let stored = Stored { refreshed_at: now_secs(), failures: 0, failed_at: None, ..previous };
                 return files.store(&stored);
             }
             Archive::Whole { etag, last_modified } => (etag, last_modified),

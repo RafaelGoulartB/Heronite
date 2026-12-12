@@ -138,6 +138,7 @@ pub enum Card {
     Navigation,
     Shelves,
     Hero,
+    Appearance,
     Covers,
     Background,
     Interface,
@@ -157,6 +158,7 @@ impl Card {
             Card::Navigation => n_!("Navigation"),
             Card::Shelves => n_!("Shelves"),
             Card::Hero => n_!("Hero"),
+            Card::Appearance => n_!("Appearance"),
             Card::Covers => n_!("Covers"),
             Card::Background => n_!("Background"),
             Card::Interface => n_!("Interface"),
@@ -175,18 +177,19 @@ pub const PANEL: [(&str, &[Card]); 6] = [
     (n_!("Screens"), &[Card::Theme, Card::Tabs, Card::Navigation, Card::Shelves, Card::Hero]),
     (n_!("Covers"), &[Card::Covers]),
     (n_!("Background"), &[Card::Background]),
-    (n_!("Interface"), &[Card::Interface, Card::Colours]),
+    (n_!("Interface"), &[Card::Interface, Card::Colours, Card::Appearance]),
     (n_!("Controls"), &[Card::Controls]),
     (n_!("More"), &[Card::GamePage, Card::Menu, Card::Layouts, Card::Startup]),
 ];
 
 /// Every card, in the order of the desktop page.
-pub const CARDS: [Card; 14] = [
+pub const CARDS: [Card; 15] = [
     Card::Theme,
     Card::Tabs,
     Card::Shelves,
     Card::Navigation,
     Card::Hero,
+    Card::Appearance,
     Card::Covers,
     Card::Background,
     Card::Interface,

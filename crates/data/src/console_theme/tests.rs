@@ -97,6 +97,24 @@ fn the_built_in_classic_and_first_cinema_become_cinema_unless_changed() {
 }
 
 #[test]
+fn old_console_prefs_keep_plain_logos_until_opted_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = AppPaths { config: dir.path().join("config"), cache: dir.path().join("cache") };
+    let old = serde_json::json!({"fullscreen": false, "lastTab": 3, "otherOption": {"value": 42}});
+    crate::json_store::write(&paths.console_prefs(), &old).unwrap();
+    let mut prefs = ConsolePrefs::load(&paths);
+    assert!(!prefs.show_physical_media_logos);
+    prefs.show_physical_media_logos = true;
+    prefs.save(&paths).unwrap();
+    let saved = ConsolePrefs::load(&paths);
+    assert!(saved.show_physical_media_logos);
+    assert!(!saved.fullscreen);
+    assert_eq!(saved.last_tab, 3);
+    assert_eq!(saved.extra["otherOption"], old["otherOption"]);
+    assert_eq!(serde_json::to_value(saved).unwrap()["showPhysicalMediaLogos"], true);
+}
+
+#[test]
 fn prefs_and_store_on_disk() {
     let dir = tempfile::tempdir().unwrap();
     let paths = AppPaths { config: dir.path().join("config"), cache: dir.path().join("cache") };
