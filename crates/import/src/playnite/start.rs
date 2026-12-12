@@ -253,15 +253,14 @@ impl<'a> Resolver<'a> {
 
 /// The link the game's first play action opens, when that is a link
 /// (`URL`): it opens without Playnite. Its variables are expanded; one with
-/// a space or a quote (one word of a command line no more) is left to
-/// Playnite.
+/// a space or a quote (one shell word no more) is left to Playnite.
 pub(super) fn link(d: &Document, vars: &Vars) -> Option<String> {
     let play = documents(d, "GameActions").find(|a| a.bool("IsPlayAction") == Some(true))?;
     if play.str("Type")? != "URL" {
         return None;
     }
     let url = vars.expand(play.str("Path")?);
-    (url.contains("://") && !url.contains(|c: char| c.is_whitespace() || c == '"')).then_some(url)
+    (url.contains("://") && !url.contains(|c: char| c.is_whitespace() || c == '"' || c == '\'')).then_some(url)
 }
 
 /// `text` with its backslashes kept by a shlex split (the launch splits an

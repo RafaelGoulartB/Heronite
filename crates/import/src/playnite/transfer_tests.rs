@@ -197,7 +197,7 @@ fn its_games_come_with_how_they_start_and_what_they_carry() {
     let linked = by("Linked");
     assert!(linked.transfer.is_none());
     // Its link opens without Playnite.
-    assert_eq!(linked.command, "explorer.exe steam://run/1");
+    assert_eq!(linked.command, "rundll32.exe url.dll,FileProtocolHandler steam://run/1");
 
     let witcher = by("The Witcher 3").transfer.as_deref().unwrap();
     assert_eq!(
@@ -252,6 +252,7 @@ fn games_not_installed_and_of_stores_are_read_flagged() {
     const STEAM: &str = "cb91dfc9-b977-43bf-8e70-55f46e410fab";
     const EPIC: &str = "00000002-dbd1-46c6-b5d0-b1ba559d10e4";
     const GOG: &str = "aebe8b7c-6dc3-4a66-af31-e7375c6b5e9e";
+    let url_play = |url: &str| Bson::Array(vec![action(vec![("Type", s("URL")), ("Path", s(url)), ("IsPlayAction", Bson::Bool(true))])]);
     let d = tempfile::tempdir().unwrap();
     let root = d.path();
     let gone_dir = path(root, &["Games", "Gone"]);
@@ -274,17 +275,19 @@ fn games_not_installed_and_of_stores_are_read_flagged() {
         ),
         game("00000004-0000-0000-0000-000000000004", "Hades", vec![("PluginId", guid(EPIC)), ("GameId", s("Min"))]),
         game("00000005-0000-0000-0000-000000000005", "Gwent", vec![("PluginId", guid(GOG)), ("GameId", s("1971477531"))]),
+        game("00000006-0000-0000-0000-000000000006", "Spaced", vec![("GameActions", url_play("https://x.example/a b"))]),
+        game("00000007-0000-0000-0000-000000000007", "Quoted", vec![("GameActions", url_play("https://x.example/a'b"))]),
+        game("00000008-0000-0000-0000-000000000008", "Local", vec![("GameActions", url_play(r"file:///C:\Games\x.html"))]),
+        // The user turned the store's own action off for it: theirs comes first.
         game(
-            "00000006-0000-0000-0000-000000000006",
-            "Spaced",
-            vec![(
-                "GameActions",
-                Bson::Array(vec![action(vec![
-                    ("Type", s("URL")),
-                    ("Path", s("https://x.example/a b")),
-                    ("IsPlayAction", Bson::Bool(true)),
-                ])]),
-            )],
+            "00000009-0000-0000-0000-000000000009",
+            "Own link",
+            vec![
+                ("PluginId", guid(STEAM)),
+                ("GameId", s("70")),
+                ("IncludeLibraryPluginAction", Bson::Bool(false)),
+                ("GameActions", url_play("steam://run/70//-console")),
+            ],
         ),
     ];
     let found = read(&playnite(root, &games)).unwrap();
@@ -298,16 +301,22 @@ fn games_not_installed_and_of_stores_are_read_flagged() {
     assert!(gone.transfer.is_none() && gone.folder.is_none() && gone.runs_from.is_none());
 
     let count = |not_installed, store_games| found.count(crate::Include { not_installed, store_games });
-    assert_eq!((count(false, false), count(true, false), count(false, true), count(true, true)), (2, 3, 5, 6));
+    assert_eq!((count(false, false), count(true, false), count(false, true), count(true, true)), (4, 5, 8, 9));
 
     // A store game starts through its store's link, without Playnite, where
     // the store has one; the rest ask Playnite.
-    let command = |title: &str| by(title).command.trim_start_matches("explorer.exe ").to_string();
-    assert_eq!(command("Portal"), "steam://rungameid/620");
-    assert_eq!(command("Hades"), "com.epicgames.launcher://apps/Min?action=launch&silent=true");
-    let playnite = |n: u8| format!("playnite://playnite/start/00000{n:03}-0000-0000-0000-000000000{n:03}");
+    // The words the launch runs (it splits the line as shell words).
+    let command = |title: &str| shlex::split(&by(title).command).unwrap();
+    let opened = |link: &str| ["rundll32.exe", "url.dll,FileProtocolHandler", link].map(String::from).to_vec();
+    assert_eq!(command("Portal"), opened("steam://rungameid/620"));
+    assert_eq!(command("Hades"), opened("com.epicgames.launcher://apps/Min?action=launch&silent=true"));
+    assert_eq!(command("Local"), opened(r"file:///C:\Games\x.html"), "its backslashes are kept");
+    assert_eq!(command("Own link"), opened("steam://run/70//-console"));
+    let playnite =
+        |n: u8| ["explorer.exe".to_string(), format!("playnite://playnite/start/00000{n:03}-0000-0000-0000-000000000{n:03}")].to_vec();
     assert_eq!(command("Gwent"), playnite(5), "GOG Galaxy has no such link");
     assert_eq!(command("Spaced"), playnite(6), "a link that is not one word");
+    assert_eq!(command("Quoted"), playnite(7));
     assert_eq!(command("Linked"), playnite(1));
     assert_eq!(command("Gone"), playnite(2));
 }

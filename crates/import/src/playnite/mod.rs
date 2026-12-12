@@ -8,7 +8,8 @@
 //! its emulators), with their details and the user's data ([`library`]). A
 //! game whose play action is a link opens that link, and a game of a store
 //! starts through that store's own link ([`store_link`]: Steam, Epic,
-//! Amazon, EA, Ubisoft), without Playnite. Only the rest (an add-on's
+//! Amazon, EA, Ubisoft), without Playnite: the shell opens the link
+//! (`url.dll`'s `FileProtocolHandler`, as Playnite does). Only the rest (an add-on's
 //! games, a script, GOG, Xbox, Battle.net) start with Playnite's link,
 //! `playnite://playnite/start/<id>`: the shell passes it on and returns, and
 //! Playnite (opened if it is closed) starts the game with the settings it
@@ -256,7 +257,7 @@ fn runs_from(d: &Document, folder: Option<&Path>, install: &Install, emulators: 
 }
 
 /// One game of the library, unless it has no name or is hidden and only
-/// Playnite can start it. One that is not installed always asks Playnite.
+/// Playnite can start it. One that is not installed is never brought over.
 fn game(d: &Document, install: &Install, resolver: &Resolver, names: &library::Names) -> Option<Game> {
     let id = d.guid("_id")?;
     let title = d.str("Name").map(str::trim).filter(|t| !t.is_empty())?.to_string();
@@ -279,10 +280,24 @@ fn game(d: &Document, install: &Install, resolver: &Resolver, names: &library::N
         .and_then(chrono::DateTime::from_timestamp_millis)
         .map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
     let media = |key: &str| d.str(key).and_then(|v| media(v, &install.library));
-    // Without Playnite where something else can start it.
-    let link = store_link(&plugin, d.str("GameId").unwrap_or_default()).or_else(|| start::link(d, &vars));
+    // Without Playnite where something else can start it: the store's link
+    // first, as Playnite offers its plugin's action first, unless the user
+    // turned that off for the game.
+    let store_link = || store_link(&plugin, d.str("GameId").unwrap_or_default());
+    let link = if d.bool("IncludeLibraryPluginAction") == Some(false) {
+        start::link(d, &vars).or_else(store_link)
+    } else {
+        store_link().or_else(|| start::link(d, &vars))
+    };
+    let command = match link {
+        // The shell opens it as Playnite does; explorer.exe would split it
+        // at an `=` or `,` (Epic's and EA's links have them). The launch
+        // splits the line as shell words: its backslashes are kept.
+        Some(link) => format!("rundll32.exe url.dll,FileProtocolHandler {}", start::shlex_literal(&link)),
+        None => format!("explorer.exe playnite://playnite/start/{id}"),
+    };
     Some(Game {
-        command: format!("explorer.exe {}", link.unwrap_or_else(|| format!("playnite://playnite/start/{id}"))),
+        command,
         runs_from: if installed { runs_from(d, folder.as_deref(), install, &resolver.emulators) } else { None },
         folder: folder.map(|f| f.to_string_lossy().into_owned()),
         title,

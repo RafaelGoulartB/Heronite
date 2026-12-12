@@ -22,7 +22,8 @@
 //!   Playnite can start (one of its add-ons', or a script) keeps starting
 //!   through it, like Lutris'. Its games that are not installed and its
 //!   store games (Steam, Epic, GOG...) come in only when the user picks so
-//!   ([`Include`]), and Playnite starts them.
+//!   ([`Include`]). A game it cannot bring over opens its play action's link
+//!   or its store's own link where it has one, else asks Playnite.
 //!
 //! [`detect`] finds this system's launchers ([`Launcher::here`]; on Linux
 //! native or Flatpak, Heroic in `%APPDATA%` on Windows) and reads their libraries: small files, read only. [`sync`] writes the
