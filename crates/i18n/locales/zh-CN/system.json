@@ -239,7 +239,7 @@
   "{n} game from {launcher} leaves your Collection, with its status and notes. Its play time and journal come back if you bring it in again. Nothing changes in {launcher}.": "来自 {launcher} 的 {n} 个游戏将离开你的合集，包括其状态和备注。若再次导入，其游玩时长和日记会恢复。{launcher} 中不会有任何变化。",
   "{n} games from {launcher} leave your Collection, with their status and notes. Their play time and journal come back if you bring them in again. Nothing changes in {launcher}.": "来自 {launcher} 的 {n} 个游戏将离开你的合集，包括其状态和备注。若再次导入，其游玩时长和日记会恢复。{launcher} 中不会有任何变化。",
   "Close {launcher} to bring its games in.": "请关闭 {launcher} 以导入其游戏。",
-  "Its installed games move here with their details, covers, play time, status, favourites and categories. They start here, without Playnite, with the arguments and emulators you gave them there; a game only Playnite can start (an add-on's, a link or a script) keeps starting through it. Its Steam, Epic, GOG, Amazon, Xbox, Battle.net, EA and Ubisoft games are left to their own pages here.": "其已安装的游戏会连同详情、封面、游玩时长、状态、收藏和分类一起迁移到此处。它们会在此启动，无需 Playnite，并沿用你在那里设置的参数和模拟器；只能由 Playnite 启动的游戏（来自扩展、链接或脚本）仍通过它启动。其 Steam、Epic、GOG、Amazon、Xbox、Battle.net、EA 和 Ubisoft 游戏在此仍归各自的页面。",
+  "Its installed games start here, without Playnite, with their details, play time, rating, status and categories. A game only Playnite can start keeps starting through it.": "其已安装的游戏会在此启动，无需 Playnite，并带有详情、游玩时长、评分、状态和分类。只能由 Playnite 启动的游戏仍通过它启动。",
   "Open right now: close it to read its games": "当前已打开：请关闭它以读取其游戏",
   "Bring in games from Heroic and Playnite": "从 Heroic 和 Playnite 导入游戏",
   "Bring in the games of Heroic and Playnite. While on, a game added there shows up here too.": "导入 Heroic 和 Playnite 的游戏。开启期间，在其中添加的游戏也会显示在这里。",
@@ -249,5 +249,9 @@
   "The programs you added to its bottles, with the covers of its Library. They start here, without Bottles, in their bottle, with its runner and environment variables.": "你添加到其 bottles 的程序，以及其库中的封面。它们会在此启动，无需 Bottles，在各自的 bottle 中，并使用其运行器和环境变量。",
   "Its games, with their covers and play time. They start here, without Faugus, in their prefix, with their Proton, arguments and environment variables.": "其游戏及其封面和游玩时长。它们会在此启动，无需 Faugus，在各自的前缀中，并使用其 Proton、参数和环境变量。",
   "Start them here, without {launcher}": "在此启动它们，无需 {launcher}",
-  "Turned off, {launcher} starts them, as it does now.": "关闭后，{launcher} 会像现在一样启动它们。"
+  "Turned off, {launcher} starts them, as it does now.": "关闭后，{launcher} 会像现在一样启动它们。",
+  "Bring in the games that are not installed": "导入未安装的游戏",
+  "They show as not installed, with their covers, play time and rating.": "它们会显示为未安装，并带有封面、游玩时长和评分。",
+  "Bring in its Steam, Epic, GOG and other store games": "导入其 Steam、Epic、GOG 及其他商店的游戏",
+  "{launcher} starts them. A game you also have from its store here shows twice.": "这些游戏由 {launcher} 启动。你在此也通过其商店拥有的游戏会显示两次。"
 }

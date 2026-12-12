@@ -13,8 +13,11 @@
 //!
 //! Its installed games come in, but the ones of the stores this app brings
 //! in itself ([`LEFT_TO_STORES`]: Steam, and Epic, GOG, Amazon, Xbox,
-//! Battle.net, EA and Ubisoft where they are on). A hidden game comes in
-//! hidden when it starts here, else not at all.
+//! Battle.net, EA and Ubisoft where they are on) and the ones not installed:
+//! those come in only when the user picks so ([`crate::Include`]), as games
+//! Playnite starts (the ones not installed, as not installed).
+//! Every game comes with the user's rating. A hidden game comes in hidden
+//! when it starts here, else not at all.
 //!
 //! Where it is: the program the `playnite://` link opens (the last Playnite
 //! started, portable or not), else the usual install folder. A portable copy
@@ -230,21 +233,16 @@ fn runs_from(d: &Document, folder: Option<&Path>, install: &Install, emulators: 
     Some(dir.to_string_lossy().into_owned())
 }
 
-/// One game of the library, unless it is not installed, has no name, is a
-/// game of a store this app brings in itself, or is hidden and only Playnite
-/// can start it.
+/// One game of the library, unless it has no name or is hidden and only
+/// Playnite can start it. One that is not installed always asks Playnite.
 fn game(d: &Document, install: &Install, resolver: &Resolver, names: &library::Names) -> Option<Game> {
     let id = d.guid("_id")?;
     let title = d.str("Name").map(str::trim).filter(|t| !t.is_empty())?.to_string();
-    if !d.bool("IsInstalled").unwrap_or(false) {
-        return None;
-    }
-    if d.guid("PluginId").is_some_and(|p| left_to_stores(&p)) {
-        return None;
-    }
-    let folder = d.str("InstallDirectory").and_then(|f| absolute(&expand(f, &install.program, None)));
+    let installed = d.bool("IsInstalled").unwrap_or(false);
+    let store = d.guid("PluginId").is_some_and(|p| left_to_stores(&p));
+    let folder = d.str("InstallDirectory").filter(|_| installed).and_then(|f| absolute(&expand(f, &install.program, None)));
     let vars = Vars::of(d, install, folder.as_deref(), names.platform(d).as_deref());
-    let transfer = resolver.start(d, &vars).map(|(play, start)| {
+    let transfer = resolver.start(d, &vars).filter(|_| installed).map(|(play, start)| {
         let actions = start::other_actions(d, play, &vars);
         Box::new(library::transfer(d, install, names, start, actions))
     });
@@ -260,7 +258,7 @@ fn game(d: &Document, install: &Install, resolver: &Resolver, names: &library::N
     let media = |key: &str| d.str(key).and_then(|v| media(v, &install.library));
     Some(Game {
         command: format!("explorer.exe playnite://playnite/start/{id}"),
-        runs_from: runs_from(d, folder.as_deref(), install, &resolver.emulators),
+        runs_from: if installed { runs_from(d, folder.as_deref(), install, &resolver.emulators) } else { None },
         folder: folder.map(|f| f.to_string_lossy().into_owned()),
         title,
         windows: true,
@@ -271,6 +269,9 @@ fn game(d: &Document, install: &Install, resolver: &Resolver, names: &library::N
         prefix: None,
         transfer,
         own: None,
+        not_installed: !installed,
+        store,
+        stars: d.int("UserScore").and_then(crate::transfer::stars),
         id,
     })
 }
@@ -321,7 +322,7 @@ mod tests {
     }
 
     #[test]
-    fn reads_its_installed_games_but_hidden_and_store_ones() {
+    fn reads_its_games_but_hidden_ones_only_playnite_starts() {
         let d = tempfile::tempdir().unwrap();
         let root = d.path();
         let games = [
@@ -362,8 +363,24 @@ mod tests {
                     ),
                 ],
             ),
-            played("00000003-0000-0000-0000-000000000003", "Portal", STEAM, true, vec![]),
-            played("00000004-0000-0000-0000-000000000004", "Not installed", NO_PLUGIN, false, vec![]),
+            played("00000003-0000-0000-0000-000000000003", "Portal", STEAM, true, vec![("UserScore", Bson::Int32(80))]),
+            played(
+                "00000004-0000-0000-0000-000000000004",
+                "Not installed",
+                NO_PLUGIN,
+                false,
+                vec![
+                    ("InstallDirectory", s(r"C:\Games\Gone")),
+                    (
+                        "GameActions",
+                        Bson::Array(vec![action(vec![
+                            ("Type", s("File")),
+                            ("Path", s(r"{InstallDir}\gone.exe")),
+                            ("IsPlayAction", Bson::Bool(true)),
+                        ])]),
+                    ),
+                ],
+            ),
             played("00000005-0000-0000-0000-000000000005", "Hidden", NO_PLUGIN, true, vec![("Hidden", Bson::Bool(true))]),
             played("00000006-0000-0000-0000-000000000006", "  ", NO_PLUGIN, true, vec![]),
         ];
@@ -375,9 +392,21 @@ mod tests {
         assert!(!found.in_use && !found.flatpak);
         assert_eq!(found.launcher, Launcher::Playnite);
         let names: Vec<_> = found.games.iter().map(|g| g.title.as_str()).collect();
-        assert_eq!(names, ["Castlevania - Symphony of the Night", "Sekiro: Shadows Die Twice"]);
+        assert_eq!(names, ["Castlevania - Symphony of the Night", "Not installed", "Portal", "Sekiro: Shadows Die Twice"]);
+        // Only the installed ones of no store come in unless the user picks more.
+        assert_eq!(found.count(crate::Include::default()), 2);
+        assert_eq!(found.count(crate::Include { not_installed: true, store_games: true }), 4);
 
-        let sekiro = &found.games[1];
+        let portal = &found.games[2];
+        assert!(portal.store && !portal.not_installed && portal.transfer.is_none());
+        assert_eq!(portal.stars, Some(4));
+        // Not installed: it never starts here, and has no folder.
+        let gone = &found.games[1];
+        assert!(gone.not_installed && !gone.store && gone.transfer.is_none());
+        assert_eq!((gone.folder.as_deref(), gone.runs_from.as_deref(), gone.stars), (None, None, None));
+
+        let sekiro = &found.games[3];
+        assert!(!sekiro.not_installed && !sekiro.store);
         assert_eq!(sekiro.id, "00000001-0000-0000-0000-000000000001");
         assert_eq!(sekiro.command, "explorer.exe playnite://playnite/start/00000001-0000-0000-0000-000000000001");
         assert_eq!(sekiro.minutes, 68);
@@ -404,9 +433,17 @@ mod tests {
         let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(install.library.join("games.db")).unwrap();
         let found = read(&install).unwrap();
         assert!(found.in_use && found.games.is_empty());
-        assert_eq!(found.count(), 0);
+        assert_eq!(found.count(Default::default()), 0);
         assert!(
-            crate::sync(&heronite_data::DataPaths::at(d.path().join("data")), d.path(), &found, &Default::default(), false).is_err(),
+            crate::sync(
+                &heronite_data::DataPaths::at(d.path().join("data")),
+                d.path(),
+                &found,
+                &Default::default(),
+                false,
+                Default::default()
+            )
+            .is_err(),
             "nothing is marked as not installed"
         );
         drop(held);

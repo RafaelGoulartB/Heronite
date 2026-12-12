@@ -208,7 +208,8 @@ fn its_games_come_with_how_they_start_and_what_they_carry() {
         }
     );
     assert!(witcher.favourite && witcher.hidden);
-    assert_eq!((witcher.stars, witcher.status.clone()), (Some(5), Some((BEATEN.to_string(), "Beaten".to_string()))));
+    assert_eq!(by("The Witcher 3").stars, Some(5));
+    assert_eq!(witcher.status, Some((BEATEN.to_string(), "Beaten".to_string())));
     assert_eq!((witcher.categories.as_slice(), witcher.notes.as_deref()), (&["Couch".to_string()][..], Some("Blood and Wine next")));
     assert_eq!(witcher.added.as_deref(), Some("2021-06-01"));
     assert_eq!(witcher.library, install.library);
@@ -241,4 +242,40 @@ fn its_games_come_with_how_they_start_and_what_they_carry() {
     let Start::Emulator { program, args, .. } = &okami.start else { panic!("{:?}", okami.start) };
     assert_eq!(Path::new(program), path(root, &["emu", "pcsx2", "pcsx2-qt.exe"]));
     assert_eq!(args, r#"-batch -- "{ImagePath}""#);
+}
+
+/// Its games not installed and its store games are read too, flagged for
+/// the user's picks ([`crate::Include`]); every game has the user's rating.
+#[test]
+fn games_not_installed_and_of_stores_are_read_flagged() {
+    const STEAM: &str = "cb91dfc9-b977-43bf-8e70-55f46e410fab";
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path();
+    let gone_dir = path(root, &["Games", "Gone"]);
+    let gone_play =
+        action(vec![("Type", s("File")), ("Path", s(&format!("{{InstallDir}}{SEP}gone.exe"))), ("IsPlayAction", Bson::Bool(true))]);
+    let games = [
+        game("00000001-0000-0000-0000-000000000001", "Linked", vec![("UserScore", Bson::Int32(60))]),
+        doc(vec![
+            ("_id", guid("00000002-0000-0000-0000-000000000002")),
+            ("Name", s("Gone")),
+            ("IsInstalled", Bson::Bool(false)),
+            ("InstallDirectory", s(&gone_dir.to_string_lossy())),
+            ("GameActions", Bson::Array(vec![gone_play])),
+            ("UserScore", Bson::Int32(100)),
+        ]),
+        game("00000003-0000-0000-0000-000000000003", "Portal", vec![("PluginId", guid(STEAM)), ("UserScore", Bson::Int32(5))]),
+    ];
+    let found = read(&playnite(root, &games)).unwrap();
+    let by = |title: &str| found.games.iter().find(|g| g.title == title).unwrap();
+    let flags = |g: &Game| (g.not_installed, g.store, g.stars);
+    assert_eq!(flags(by("Linked")), (false, false, Some(3)));
+    assert_eq!(flags(by("Portal")), (false, true, None), "below 10 of 100 is no rating");
+    let gone = by("Gone");
+    assert_eq!(flags(gone), (true, false, Some(5)));
+    // Not installed, it never starts here, and has no folder.
+    assert!(gone.transfer.is_none() && gone.folder.is_none() && gone.runs_from.is_none());
+
+    let count = |not_installed, store_games| found.count(crate::Include { not_installed, store_games });
+    assert_eq!((count(false, false), count(true, false), count(false, true), count(true, true)), (1, 2, 2, 3));
 }

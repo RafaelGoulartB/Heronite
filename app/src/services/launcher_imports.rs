@@ -22,7 +22,7 @@ use gpui_kit::*;
 use heronite_data::launchers::{ImportPrefs, LastImport, Launcher};
 use heronite_data::{DataPaths, Library};
 use heronite_import::duplicates::Duplicate;
-use heronite_import::Report;
+use heronite_import::{Include, Report};
 
 const FIRST_DELAY: Duration = Duration::from_secs(8);
 const INTERVAL: Duration = Duration::from_secs(15 * 60);
@@ -155,12 +155,18 @@ impl LauncherImports {
     /// Looks for the launchers again (the Settings section shows).
     pub fn look(&mut self, cx: &mut Context<Self>) {
         let paths = self.paths.clone();
+        let prefs = self.prefs.clone();
         cx.spawn(async move |this, cx| {
             let (found, counts) = cx
                 .background_spawn(async move {
                     let found: Vec<Summary> = heronite_import::detect(&home(), &paths)
                         .iter()
-                        .map(|f| Summary { launcher: f.launcher, games: f.count(), flatpak: f.flatpak, in_use: f.in_use })
+                        .map(|f| Summary {
+                            launcher: f.launcher,
+                            games: f.count(include(&prefs, f.launcher)),
+                            flatpak: f.flatpak,
+                            in_use: f.in_use,
+                        })
                         .collect();
                     (found, read_counts(&paths))
                 })
@@ -354,6 +360,38 @@ impl LauncherImports {
         cx.notify();
     }
 
+    /// Picks whether `launcher`'s games that are not installed come in too
+    /// ([`Launcher::brings_more`]); while its import is on, they come in (or
+    /// stay, as not installed) now.
+    pub fn set_not_installed(&mut self, launcher: Launcher, on: bool, cx: &mut Context<Self>) {
+        self.set_more(launcher, |p| &mut p.not_installed, on, cx);
+    }
+
+    /// Picks whether `launcher`'s games of the stores this app brings in
+    /// itself come in too ([`Launcher::brings_more`]).
+    pub fn set_store_games(&mut self, launcher: Launcher, on: bool, cx: &mut Context<Self>) {
+        self.set_more(launcher, |p| &mut p.store_games, on, cx);
+    }
+
+    fn set_more(&mut self, launcher: Launcher, set: fn(&mut ImportPrefs) -> &mut BTreeSet<Launcher>, on: bool, cx: &mut Context<Self>) {
+        if !launcher.brings_more() {
+            return;
+        }
+        let picked = set(&mut self.prefs);
+        if on {
+            picked.insert(launcher);
+        } else {
+            picked.remove(&launcher);
+        }
+        self.save(cx);
+        if self.prefs.enabled.contains(&launcher) {
+            self.import(launcher, cx);
+        } else {
+            self.look(cx);
+        }
+        cx.notify();
+    }
+
     fn save(&self, cx: &mut Context<Self>) {
         *self.saving.lock().unwrap() = self.prefs.clone();
         let (saving, paths) = (self.saving.clone(), self.paths.clone());
@@ -383,6 +421,7 @@ impl LauncherImports {
         let paths = self.paths.clone();
         let removed = self.prefs.removed.get(&launcher).cloned().unwrap_or_default();
         let start_here = self.prefs.start_here.contains(&launcher);
+        let include = include(&self.prefs, launcher);
         // Skip games currently installing, updating, moving, verifying or running.
         let active_apps: BTreeSet<String> = super::downloads_started(cx)
             .map(|d| {
@@ -400,7 +439,8 @@ impl LauncherImports {
                     if found.in_use {
                         return Err(heronite_i18n::tr!("Close {launcher} to bring its games in.", launcher = launcher.name()));
                     }
-                    let mut report = heronite_import::sync(&paths, &home(), &found, &removed, start_here).map_err(|e| format!("{e:#}"))?;
+                    let mut report =
+                        heronite_import::sync(&paths, &home(), &found, &removed, start_here, include).map_err(|e| format!("{e:#}"))?;
                     // Reconcile Heroic store games that were uninstalled in Heroic.
                     let mut store_reconciled = false;
                     if let Some(heroic_lib) = &found.heroic {
@@ -441,7 +481,7 @@ impl LauncherImports {
                     }
                     // Heroic's store installs show on their store pages too.
                     let reload_stores = store_reconciled || (found.heroic.is_some() && (report.added > 0 || report.updated > 0));
-                    Ok((report, found.count(), counts_of(&paths, launcher), reload_stores))
+                    Ok((report, found.count(include), counts_of(&paths, launcher), reload_stores))
                 })
                 .await;
             this.update(cx, |this, cx| {
@@ -451,6 +491,10 @@ impl LauncherImports {
                         this.errors.remove(&launcher);
                         let at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
                         this.prefs.last.insert(launcher, LastImport { at, games });
+                        // The picks may have changed how many games come in.
+                        if let Some(s) = this.found.iter_mut().flatten().find(|s| s.launcher == launcher) {
+                            s.games = games;
+                        }
                         this.in_collection.insert(launcher, in_collection);
                         this.removable.insert(launcher, removable);
                         this.save(cx);
@@ -550,6 +594,11 @@ impl LauncherImports {
     }
 }
 
+/// Which of `launcher`'s games come in, as the user picked.
+fn include(prefs: &ImportPrefs, launcher: Launcher) -> Include {
+    Include { not_installed: prefs.not_installed.contains(&launcher), store_games: prefs.store_games.contains(&launcher) }
+}
+
 /// The games of each launcher the Collection lists, and the ones of them
 /// [`heronite_import::collection::remove`] can take out: Heroic's installed
 /// store games are in the first only.
@@ -619,7 +668,7 @@ mod unix_tests {
         );
 
         let found = heronite_import::detect(&home, &paths).into_iter().find(|f| f.launcher == Launcher::Heroic).unwrap();
-        heronite_import::sync(&paths, &home, &found, &BTreeSet::new(), true).unwrap();
+        heronite_import::sync(&paths, &home, &found, &BTreeSet::new(), true, Default::default()).unwrap();
         let (in_collection, removable) = read_counts(&paths);
         assert_eq!((in_collection[&Launcher::Heroic], removable[&Launcher::Heroic]), (2, 1));
         assert_eq!(in_collection[&Launcher::Lutris], removable[&Launcher::Lutris]);

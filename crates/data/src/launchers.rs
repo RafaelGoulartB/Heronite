@@ -45,9 +45,15 @@ impl Launcher {
 
     /// The launchers this system has, in the order they are shown: Linux's
     /// four, Heroic and Playnite on Windows.
-    pub const fn here() -> &'static [Launcher] {
+    ///
+    /// Debug: `HERONITE_DEBUG_PLAYNITE=1` adds Playnite on Linux, its folder
+    /// found through `LOCALAPPDATA` (a copy of one), to try and capture its
+    /// import without Windows.
+    pub fn here() -> &'static [Launcher] {
         if cfg!(windows) {
             &[Launcher::Heroic, Launcher::Playnite]
+        } else if std::env::var("HERONITE_DEBUG_PLAYNITE").is_ok_and(|v| !v.is_empty() && v != "0") {
+            &[Launcher::Heroic, Launcher::Lutris, Launcher::Bottles, Launcher::Faugus, Launcher::Playnite]
         } else {
             &[Launcher::Heroic, Launcher::Lutris, Launcher::Bottles, Launcher::Faugus]
         }
@@ -84,6 +90,14 @@ impl Launcher {
     /// and Playnite's games start here whenever they can.
     pub fn can_start_here(self) -> bool {
         matches!(self, Launcher::Lutris | Launcher::Bottles | Launcher::Faugus)
+    }
+
+    /// Whether the user picks if its games that are not installed, and the
+    /// ones of the stores this app brings in itself, come in too
+    /// ([`ImportPrefs::not_installed`], [`ImportPrefs::store_games`]):
+    /// Playnite.
+    pub fn brings_more(self) -> bool {
+        self == Launcher::Playnite
     }
 }
 
@@ -140,6 +154,15 @@ pub struct ImportPrefs {
     /// asking the launcher.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub start_here: BTreeSet<Launcher>,
+    /// Launchers whose games that are not installed come in too, as not
+    /// installed ([`Launcher::brings_more`]).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub not_installed: BTreeSet<Launcher>,
+    /// Launchers whose games of the stores this app brings in itself (Steam,
+    /// Epic, GOG...) come in too, started by the launcher
+    /// ([`Launcher::brings_more`]).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub store_games: BTreeSet<Launcher>,
     #[serde(flatten)]
     pub extra: Extra,
 }

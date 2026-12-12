@@ -693,7 +693,7 @@ mod tests {
         dlc_metadata["metadata"]["mainGameItem"] = json!({"id": "base-item"});
         s.heroic_file("legendaryConfig/legendary/metadata/dlc.json", dlc_metadata);
         let found = detect(&s.home, &s.paths).unwrap().unwrap();
-        assert_eq!(found.count(), 1);
+        assert_eq!(found.count(Default::default()), 1);
 
         assert_eq!(s.sync(), Report { added: 1, updated: 0 });
         let installed = json_store::read_value(&s.paths.legendary_config_dir().join("installed.json")).unwrap();
