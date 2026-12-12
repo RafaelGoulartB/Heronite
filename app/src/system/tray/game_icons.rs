@@ -69,13 +69,19 @@ impl GameIcons {
     /// The picture of `app_name`, `size` px square; `None` when the game has
     /// none on disk, or was not in [`prepare`](Self::prepare)'s list.
     pub fn get(&self, app_name: &str, size: u32) -> Option<Icon> {
-        let chain = self.state().chains.get(app_name).cloned().filter(|c| !c.is_empty())?;
-        let decoded = heronite_images::load_cover(&chain, size, size, &self.opts)
-            .inspect_err(|e| log::debug!("tray: no picture for {app_name}: {e}"))
-            .ok()?;
+        let decoded = self.decoded(app_name, size)?;
         let mut rgba = decoded.bgra;
         heronite_images::fx::swap_rb(&mut rgba);
         Icon::from_rgba(decoded.width, decoded.height, rgba)
+    }
+
+    /// [`get`](Self::get)'s picture as GPUI draws it (BGRA), for the tray's
+    /// own menu.
+    pub fn decoded(&self, app_name: &str, size: u32) -> Option<heronite_images::Decoded> {
+        let chain = self.state().chains.get(app_name).cloned().filter(|c| !c.is_empty())?;
+        heronite_images::load_cover(&chain, size, size, &self.opts)
+            .inspect_err(|e| log::debug!("tray: no picture for {app_name}: {e}"))
+            .ok()
     }
 
     /// Reads where the pictures of `wanted` come from.

@@ -1,6 +1,7 @@
 //! The tray icon on Windows: an icon in the taskbar's notification area, via
-//! `heronite_platform::tray`. Its games have their pictures, as in
-//! Playnite's menu (`game_icons`).
+//! `heronite_platform::tray`. Its menu is Heronite's own (`menu_window`),
+//! with the games' pictures as in Playnite's (`game_icons`); the Windows menu
+//! stays for when it cannot open, or with `HERONITE_NATIVE_TRAY_MENU`.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -9,10 +10,11 @@ use futures::channel::mpsc::UnboundedSender;
 use heronite_data::appearance::Theme;
 use heronite_data::DataPaths;
 use heronite_i18n::tr;
-use heronite_platform::tray::{Icon, MenuItem, MenuTheme, Options, Tray};
+use heronite_platform::tray::{Icon, MenuAnchor, MenuItem, MenuTheme, Options, Tray};
 
 use super::common::{click_cmd, icon_images, menu_rows, show_hide, Row};
 use super::game_icons::GameIcons;
+use super::menu_window::{Entry, Picture, TrayMenu, PICTURE};
 use super::TrayCmd;
 use crate::system::settings::TrayGames;
 
@@ -59,6 +61,35 @@ impl Menu {
             .collect()
     }
 
+    /// Heronite's own menu (`menu_window`) as it is when it opens, at
+    /// `anchor`; its pictures at the size it draws them on that screen.
+    fn custom(&self, window_open: bool, anchor: MenuAnchor) -> TrayMenu {
+        let games = TrayGames::load(&self.data_paths, self.max_recent);
+        self.pictures.prepare(&games.app_names());
+        // The menu's icon size is 16 px at 100 % scaling.
+        let size = (anchor.request.icon_size as f32 * PICTURE / 16.).ceil() as u32;
+        let game = |app_name: String, title: String| {
+            let picture = self.pictures.decoded(&app_name, size).map(|d| Picture(d.into_image_buffer()));
+            Entry::Game { title, picture, cmd: TrayCmd::Launch(app_name) }
+        };
+        let entries = menu_rows(&games, window_open)
+            .into_iter()
+            .map(|row| match row {
+                Row::Recent { app_name, title } => game(app_name, title),
+                Row::Favourites { games } => {
+                    Entry::Submenu { label: tr!("Favourites").into(), entries: games.into_iter().map(|(a, t)| game(a, t)).collect() }
+                }
+                Row::Separator => Entry::Separator,
+                Row::ShowHide { window_open } => {
+                    let (label, cmd) = show_hide(window_open, self.exit_to_tray);
+                    Entry::Command { label: label.into(), cmd }
+                }
+                Row::Quit => Entry::Command { label: tr!("Quit").into(), cmd: TrayCmd::Quit },
+            })
+            .collect();
+        TrayMenu { x: anchor.x, y: anchor.y, entries }
+    }
+
     fn send(&self, cmd: TrayCmd) -> impl FnOnce() + 'static {
         let tx = self.tx.clone();
         move || {
@@ -81,6 +112,12 @@ impl TrayHandle {
 
     /// Nothing to do: the menu is built each time it opens.
     pub fn refresh(&self) {}
+
+    /// The Windows menu at `(x, y)` (physical screen pixels), for when
+    /// Heronite's own one cannot open.
+    pub fn show_native_menu(&self, x: i32, y: i32) {
+        self.tray.show_native_menu(x, y);
+    }
 
     /// Removes the icon; waits for that (a second at most), or a dead icon
     /// would stay in the notification area after the process ends.
@@ -107,10 +144,15 @@ pub fn spawn(
     tx: UnboundedSender<TrayCmd>,
 ) -> Option<TrayHandle> {
     let window_open = Arc::new(AtomicBool::new(window_open));
-    let open = window_open.clone();
+    let (open, custom_open) = (window_open.clone(), window_open.clone());
     let click = tx.clone();
     let close = tx.clone();
-    let menu = Menu { pictures: GameIcons::new(data_paths.clone()), data_paths, max_recent, exit_to_tray, tx };
+    let menu = Arc::new(Menu { pictures: GameIcons::new(data_paths.clone()), data_paths, max_recent, exit_to_tray, tx });
+    let custom = menu.clone();
+    let custom_menu: Box<dyn FnMut(MenuAnchor) + Send> = Box::new(move |anchor| {
+        let built = custom.custom(custom_open.load(Ordering::Relaxed), anchor);
+        let _ = custom.tx.unbounded_send(TrayCmd::Menu(Arc::new(built)));
+    });
     let options = Options {
         tooltip: "Heronite".into(),
         icons: icons(dark),
@@ -118,6 +160,7 @@ pub fn spawn(
             let _ = click.unbounded_send(click_cmd(exit_to_tray));
         }),
         menu: Box::new(move |request| menu.items(open.load(Ordering::Relaxed), request.icon_size)),
+        custom_menu: (!crate::env::flag("HERONITE_NATIVE_TRAY_MENU")).then_some(custom_menu),
         menu_theme: Box::new(|| match crate::theme::appearance().theme {
             // Let Windows resolve System even while every app window is closed.
             Theme::System => MenuTheme::System,

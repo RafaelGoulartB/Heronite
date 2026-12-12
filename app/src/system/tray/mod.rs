@@ -2,8 +2,10 @@
 //! games, the favourites (a submenu, as in Playnite's), Show / Hide the
 //! window, Quit. Runs on its own thread; every action
 //! is sent to the UI as a [`TrayCmd`]. Linux has a StatusNotifierItem
-//! (`sni.rs`), Windows an icon in the notification area (`windows.rs`); other
-//! systems have no icon, and the app behaves as if the tray were missing.
+//! (`sni.rs`), whose menu the bar draws; Windows an icon in the notification
+//! area (`windows.rs`) whose menu Heronite draws itself (`menu_window.rs`).
+//! Other systems have no icon, and the app behaves as if the tray were
+//! missing.
 
 #[cfg(any(target_os = "linux", windows))]
 mod common;
@@ -16,9 +18,15 @@ pub use sni::{spawn, TrayHandle};
 #[cfg(windows)]
 mod game_icons;
 #[cfg(windows)]
+mod menu_window;
+#[cfg(any(windows, test))]
+mod placement;
+#[cfg(windows)]
 mod windows;
 #[cfg(windows)]
 pub use self::windows::{spawn, TrayHandle};
+#[cfg(windows)]
+pub use menu_window::{open as open_menu, TrayMenu};
 
 #[cfg(not(any(target_os = "linux", windows)))]
 mod unsupported;
@@ -35,4 +43,7 @@ pub enum TrayCmd {
     Quit,
     /// Launch a recent or favourite game (`appName`; the runner is searched).
     Launch(String),
+    /// Right click on Windows: show the menu, drawn by Heronite.
+    #[cfg(windows)]
+    Menu(std::sync::Arc<TrayMenu>),
 }

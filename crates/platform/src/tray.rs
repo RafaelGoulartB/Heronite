@@ -5,6 +5,8 @@
 //! (or Enter on the focused icon) calls [`Options::on_click`]; a right click
 //! (or the menu key) asks [`Options::menu`] for the rows and shows them, so
 //! the menu is always current; a row can have a picture, or open a submenu.
+//! With [`Options::custom_menu`] the caller draws its own menu instead, and
+//! [`Tray::show_native_menu`] is there for when it cannot.
 //! When Explorer restarts, the icon is added again. A `WM_CLOSE` to the
 //! window (`taskkill` without `/F`) calls [`Options::on_close`].
 //! [`Tray::remove`], or dropping the [`Tray`], takes the icon away and ends
@@ -130,6 +132,16 @@ pub struct MenuRequest {
     pub icon_size: u32,
 }
 
+/// Where a menu drawn by the caller ([`Options::custom_menu`]) opens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MenuAnchor {
+    /// The point, in physical screen pixels (negative left of or above the
+    /// main screen).
+    pub x: i32,
+    pub y: i32,
+    pub request: MenuRequest,
+}
+
 /// What the icon shows and does. The callbacks run on the tray's thread.
 pub struct Options {
     /// Shown when the pointer rests on the icon; cut to 127 UTF-16 units.
@@ -148,6 +160,13 @@ pub struct Options {
     pub menu: Box<dyn FnMut(&MenuRequest) -> Vec<MenuItem> + Send>,
     /// Asked for each popup, independently of the tray icon's colours.
     pub menu_theme: Box<dyn FnMut() -> MenuTheme + Send>,
+    /// Draws the menu itself instead of the Windows one, given where it was
+    /// asked for (the pointer, or the icon for the menu key) in physical
+    /// screen pixels and what the screen there wants. The tray's window takes
+    /// the foreground first, so the caller's own window may take it next
+    /// (Windows gives it only to the process in front). `None`: the Windows
+    /// menu of [`Options::menu`].
+    pub custom_menu: Option<Box<dyn FnMut(MenuAnchor) + Send>>,
     /// The window got `WM_CLOSE`: `taskkill` without `/F`, or any program
     /// asking the process to close. Without it the message is ignored and the
     /// icon stays.
@@ -164,6 +183,8 @@ pub struct Tray {
 
 enum Cmd {
     SetIcon(Vec<Icon>),
+    /// The Windows menu at a point, in physical screen pixels.
+    ShowNativeMenu(i32, i32),
     Remove,
 }
 
@@ -188,6 +209,13 @@ impl Tray {
     /// Changes the picture (chosen among `icons` like [`Options::icons`]).
     pub fn set_icon(&self, icons: Vec<Icon>) {
         self.send(Cmd::SetIcon(icons));
+    }
+
+    /// Shows the Windows menu of [`Options::menu`] at `(x, y)` (physical
+    /// screen pixels), as a right click would without
+    /// [`Options::custom_menu`]: for when the caller's own menu cannot open.
+    pub fn show_native_menu(&self, x: i32, y: i32) {
+        self.send(Cmd::ShowNativeMenu(x, y));
     }
 
     /// Takes the icon away and ends its thread; later calls do nothing. Waits
@@ -246,6 +274,7 @@ struct State {
     on_click: Box<dyn FnMut() + Send>,
     menu: Box<dyn FnMut(&MenuRequest) -> Vec<MenuItem> + Send>,
     menu_theme: Box<dyn FnMut() -> MenuTheme + Send>,
+    custom_menu: Option<Box<dyn FnMut(MenuAnchor) + Send>>,
     on_close: Option<Box<dyn FnMut() + Send>>,
     cmds: Receiver<Cmd>,
 }
@@ -277,6 +306,7 @@ fn run(options: Options, cmds: Receiver<Cmd>, ready: SyncSender<io::Result<isize
         on_click: options.on_click,
         menu: options.menu,
         menu_theme: options.menu_theme,
+        custom_menu: options.custom_menu,
         on_close: options.on_close,
         cmds,
     };
@@ -422,21 +452,26 @@ impl State {
         }
     }
 
-    fn run_cmds(&mut self) {
+    /// Runs the waiting commands; a menu one asked for is left to the
+    /// caller, which shows it once the state is free again.
+    fn run_cmds(&mut self) -> Option<(i32, i32)> {
+        let mut menu = None;
         while let Ok(cmd) = self.cmds.try_recv() {
             match cmd {
                 Cmd::SetIcon(icons) => {
                     self.icons = icons;
                     self.remake_icon();
                 }
+                Cmd::ShowNativeMenu(x, y) => menu = Some((x, y)),
                 Cmd::Remove => {
                     self.hide();
                     // SAFETY: our window, on its own thread; WM_DESTROY ends the loop.
                     unsafe { DestroyWindow(self.hwnd) };
-                    return;
+                    return None;
                 }
             }
         }
+        menu
     }
 }
 
@@ -478,11 +513,13 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
             NIN_SELECT | NIN_KEYSELECT => {
                 with_state(m, State::click);
             }
-            WM_CONTEXTMENU => show_menu(m),
+            WM_CONTEXTMENU => open_menu(m),
             _ => {}
         },
         WM_TRAY_CMD => {
-            with_state(m, State::run_cmds);
+            if let Some(Some((x, y))) = with_state(m, State::run_cmds) {
+                show_menu(m, x, y);
+            }
         }
         WM_TIMER if wparam == RETRY_TIMER => {
             with_state(m, State::show);
@@ -509,10 +546,31 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
     0
 }
 
-/// Asks for the rows, shows them at the icon and runs the picked one.
-fn show_menu(m: Msg) {
-    let hwnd = m.0;
+/// A right click (or the menu key): the caller's menu when it draws one,
+/// else the Windows one.
+fn open_menu(m: Msg) {
     let (x, y) = anchor(m.2);
+    let request = MenuRequest { icon_size: menu_icon_size(x, y) };
+    let custom = with_state(m, |s| {
+        let custom = s.custom_menu.as_mut()?;
+        // SAFETY: our window. Explorer lets the icon's process take the
+        // foreground on a click; taken now, the caller's window can take it
+        // from this one, as Windows lets the process in front do.
+        unsafe { SetForegroundWindow(s.hwnd) };
+        guard("custom menu", || custom(MenuAnchor { x, y, request }));
+        Some(())
+    });
+    match custom {
+        Some(Some(())) => {}
+        Some(None) => show_menu(m, x, y),
+        // Busy: the click was posted again.
+        None => {}
+    }
+}
+
+/// Asks for the rows, shows them at `(x, y)` and runs the picked one.
+fn show_menu(m: Msg, x: i32, y: i32) {
+    let hwnd = m.0;
     let request = MenuRequest { icon_size: menu_icon_size(x, y) };
     let Some(Some(items)) = with_state(m, |s| guard("menu", || (s.menu)(&request))) else { return };
     // A panicking theme callback falls back to the Windows menu theme.
@@ -987,6 +1045,7 @@ mod tests {
             on_click: Box::new(|| {}),
             menu: Box::new(|_| Vec::new()),
             menu_theme: Box::new(|| MenuTheme::System),
+            custom_menu: None,
             on_close,
         };
         Tray::spawn(options).inspect_err(|e| eprintln!("no tray to test with: {e}")).ok()
@@ -1066,6 +1125,7 @@ mod tests {
                 ]
             }),
             menu_theme: Box::new(move || if current.load(Ordering::Relaxed) { MenuTheme::Dark } else { MenuTheme::Light }),
+            custom_menu: None,
             on_close: None,
         })
         .expect("an interactive desktop with Explorer is required");
