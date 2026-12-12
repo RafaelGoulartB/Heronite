@@ -95,7 +95,7 @@ pub struct SessionsFile {
     pub extra: Extra,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalGameSession {
     pub started_at: String,

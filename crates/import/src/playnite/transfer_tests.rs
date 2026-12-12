@@ -50,7 +50,7 @@ fn write(path: &Path, bytes: &[u8]) {
 
 /// A Playnite in `root` with an emulator of each kind of profile.
 fn playnite(root: &Path, games: &[Document]) -> Install {
-    let install = Install { program: root.join("Playnite"), library: root.join("Playnite").join("library") };
+    let install = Install { program: root.join("Playnite"), library: root.join("Playnite").join("library"), config: root.join("Playnite") };
     let lib = &install.library;
     write(&lib.join("games.db"), &file(games));
     write(&lib.join("genres.db"), &file(&[named(RPG, "Role Playing")]));

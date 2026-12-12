@@ -20,8 +20,9 @@
 //! Battle.net, EA and Ubisoft where they are on) and the ones not installed:
 //! those come in only when the user picks so ([`crate::Include`]), never
 //! brought over (the ones not installed, as not installed).
-//! Every game comes with the user's rating. A hidden game comes in hidden
-//! when it starts here, else not at all.
+//! Every game comes with the user's rating, and with the play sessions Game
+//! Activity recorded when that add-on is there ([`activity`]). A hidden game
+//! comes in hidden when it starts here, else not at all.
 //!
 //! Where it is: the program the `playnite://` link opens (the last Playnite
 //! started, portable or not), else the usual install folder. A portable copy
@@ -30,6 +31,7 @@
 //! (`DatabasePath`). Playnite holds its library open while it runs, and
 //! nothing can read it then ([`Found::in_use`]).
 
+mod activity;
 mod library;
 mod start;
 #[cfg(test)]
@@ -87,11 +89,13 @@ fn left_to_stores(plugin: &str) -> bool {
     LEFT_TO_STORES.iter().any(|(id, feature)| *id == plugin && feature.is_none_or(heronite_platform::supported))
 }
 
-/// Where one Playnite keeps its program and its library.
+/// Where one Playnite keeps its program, its library and its settings (its
+/// add-ons' data too, [`activity`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Install {
     pub program: PathBuf,
     pub library: PathBuf,
+    pub config: PathBuf,
 }
 
 pub fn detect() -> Result<Option<Found>> {
@@ -136,7 +140,7 @@ pub fn install(program: &Path, appdata: Option<&Path>) -> Option<Install> {
         .filter(|s| !s.trim().is_empty());
     let candidates = [setting.map(|s| database_path(&s, program, appdata)), Some(config.join("library"))];
     let library = candidates.into_iter().flatten().find(|l| l.join("games.db").is_file())?;
-    Some(Install { program: program.to_path_buf(), library })
+    Some(Install { program: program.to_path_buf(), library, config })
 }
 
 /// Playnite's `DatabasePath` setting, as a folder: `{PlayniteDir}` is its
@@ -184,7 +188,8 @@ pub fn read(install: &Install) -> Result<Found> {
     let docs = litedb::documents(&bytes).with_context(|| format!("reading {}", file.display()))?;
     let resolver = Resolver::new(install, emulators(install));
     let names = library::Names::read(&install.library);
-    found.games = docs.iter().filter_map(|d| game(d, install, &resolver, &names)).collect();
+    let activity = activity::Activity::of(&install.config);
+    found.games = docs.iter().filter_map(|d| game(d, install, &resolver, &names, &activity)).collect();
     found.games.sort_by_cached_key(|g| g.title.to_lowercase());
     Ok(found)
 }
@@ -258,7 +263,7 @@ fn runs_from(d: &Document, folder: Option<&Path>, install: &Install, emulators: 
 
 /// One game of the library, unless it has no name or is hidden and only
 /// Playnite can start it. One that is not installed is never brought over.
-fn game(d: &Document, install: &Install, resolver: &Resolver, names: &library::Names) -> Option<Game> {
+fn game(d: &Document, install: &Install, resolver: &Resolver, names: &library::Names, activity: &activity::Activity) -> Option<Game> {
     let id = d.guid("_id")?;
     let title = d.str("Name").map(str::trim).filter(|t| !t.is_empty())?.to_string();
     let installed = d.bool("IsInstalled").unwrap_or(false);
@@ -312,6 +317,7 @@ fn game(d: &Document, install: &Install, resolver: &Resolver, names: &library::N
         not_installed: !installed,
         store,
         stars: d.int("UserScore").and_then(crate::transfer::stars),
+        sessions: activity.sessions(&id),
         id,
     })
 }
@@ -503,7 +509,8 @@ mod tests {
         assert_eq!(install(&program, Some(&appdata)), None);
         // Installed: its settings are in the roaming folder.
         std::fs::write(program.join("unins000.exe"), b"").unwrap();
-        assert_eq!(install(&program, Some(&appdata)), Some(Install { program: program.clone(), library: library.clone() }));
+        let config = appdata.join("Playnite");
+        assert_eq!(install(&program, Some(&appdata)), Some(Install { program: program.clone(), library: library.clone(), config }));
         assert_eq!(install(&program, None), None);
         // Moved by its settings.
         let moved = d.path().join("Moved");
