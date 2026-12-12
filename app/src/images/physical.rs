@@ -10,6 +10,8 @@ use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender};
 const MAX_PENDING: usize = 4;
 const MAX_ENTRIES: usize = 24;
 const MAX_BYTES: usize = 24 << 20;
+// A page and the launch overlay can both be visible.
+const MAX_SLOT_BYTES: usize = MAX_BYTES / 2;
 // A previously missing download or an externally edited original is retried
 // while visible. Source stamps and explicit changes trigger revalidation.
 const RECHECK: Duration = Duration::from_secs(120);
@@ -17,6 +19,7 @@ const RECHECK: Duration = Duration::from_secs(120);
 struct Entry {
     id: SharedString,
     game: SharedString,
+    visible: bool,
     checked: Instant,
     input: u64,
     allow_downloads: bool,
@@ -99,7 +102,15 @@ fn discard_url_thumb(source: &ImageRef, variant: Variant, size: (u32, u32), opts
 /// The ordinary texture can already be hot when the user enables this
 /// feature. Check the current originals (including a newly appearing manual
 /// override) without making another logo download.
-fn foreground_changed(job: &Job, opts: &Opts) -> bool {
+fn foreground_changed(job: &Job, opts: &Opts, sources: &[(ImageRef, Option<String>)], verified: &mut VecDeque<u64>) -> bool {
+    // A media-only retry can reuse a successful check for these same pixels
+    // and original files, including any missing higher-priority candidate.
+    let mut hash = DefaultHasher::new();
+    (job.logo.id, job.source_size, job.variant, sources).hash(&mut hash);
+    let key = hash.finish();
+    if verified.contains(&key) {
+        return false;
+    }
     let mut offline = opts.clone();
     offline.allow_network = false;
     let chain: Vec<_> = job
@@ -123,6 +134,11 @@ fn foreground_changed(job: &Job, opts: &Opts) -> bool {
         for source in &job.sources {
             discard_url_thumb(source, job.variant, job.source_size, opts);
         }
+    } else {
+        if verified.len() == MAX_ENTRIES {
+            verified.pop_front();
+        }
+        verified.push_back(key);
     }
     changed
 }
@@ -131,6 +147,7 @@ fn run(rx: Receiver<Job>, mut opts: Opts, tx: UnboundedSender<Loaded>) {
     const POLL: Duration = Duration::from_secs(3);
     let network = opts.allow_network;
     let mut watches = Vec::<Watch>::new();
+    let mut verified = VecDeque::new();
     let mut next = Instant::now() + POLL;
     loop {
         watches.retain(|watch| watch.active.load(Ordering::Acquire));
@@ -160,7 +177,7 @@ fn run(rx: Receiver<Job>, mut opts: Opts, tx: UnboundedSender<Loaded>) {
         opts.allow_network = network && job.allow_downloads;
         let logo_count = job.sources.len();
         let mut sources: Vec<_> = job.sources.iter().chain(&job.media).map(|source| (source.clone(), stamp(source, &opts))).collect();
-        if foreground_changed(&job, &opts) {
+        if foreground_changed(&job, &opts, &sources[..logo_count], &mut verified) {
             let _ = tx.unbounded_send(Loaded::PhysicalSourcesChanged { id: job.id, generation: job.generation, foreground: true });
             continue;
         }
@@ -217,9 +234,9 @@ impl PhysicalLogos {
     }
 }
 
-fn composite_size((width, height): (u32, u32)) -> (u32, u32) {
+fn composite_size((width, height): (u32, u32), available: usize) -> (u32, u32) {
     let pixels = f64::from(width) * f64::from(height);
-    let limit = (MAX_BYTES / 2 / 4) as f64;
+    let limit = (available.min(MAX_SLOT_BYTES) / 4) as f64;
     if pixels <= limit {
         return (width, height);
     }
@@ -228,6 +245,12 @@ fn composite_size((width, height): (u32, u32)) -> (u32, u32) {
 }
 
 impl ImageStore {
+    pub(crate) fn begin_physical_frame(&mut self) {
+        for entry in &mut self.physical.entries {
+            entry.visible = false;
+        }
+    }
+
     /// The exact chosen logo (including manual overrides and light-theme
     /// treatment) is handed to the worker by Arc. No pixels are copied here.
     pub(crate) fn physical_logo(
@@ -251,11 +274,14 @@ impl ImageStore {
             return None;
         }
         let ready = self.ready_image(&id);
+        let position = self.physical.entries.iter().position(|entry| entry.id == id);
+        if let Some(index) = position {
+            self.physical.entries[index].visible = true;
+        }
         let (Some(logo), Some(media)) = (logo, media) else { return ready };
         let mut hash = DefaultHasher::new();
         (logo.id, media).hash(&mut hash);
         let input = hash.finish();
-        let position = self.physical.entries.iter().position(|entry| entry.id == id);
         if let Some(position) = position {
             let mut entry = self.physical.entries.remove(position).unwrap();
             // Recovery can make a higher-ranked candidate downloadable.
@@ -281,13 +307,28 @@ impl ImageStore {
         // Pick a non-pending victim before sending work. A full busy cache
         // can keep showing the current logo until an existing job finishes.
         let evict = if position.is_none() && self.physical.entries.len() >= MAX_ENTRIES {
-            let Some(index) = self.physical.entries.iter().position(|entry| !self.pending.contains_key(&entry.id)) else {
+            let Some(index) = self.physical.entries.iter().position(|entry| !entry.visible && !self.pending.contains_key(&entry.id)) else {
                 return ready;
             };
             Some(index)
         } else {
             None
         };
+        // Reserve a full slot until its real size is known. Extra titles
+        // can use the remaining space on the next completion redraw.
+        let mut available = MAX_BYTES;
+        for entry in self.physical.entries.iter().filter(|e| e.visible && e.id != id) {
+            let bytes = if self.pending.contains_key(&entry.id) {
+                MAX_SLOT_BYTES
+            } else {
+                self.ready.get(&entry.id).map_or(0, |(_, bytes)| *bytes)
+            };
+            available = available.saturating_sub(bytes);
+        }
+        let size = composite_size(size, available);
+        if size.0 < 2 || size.1 == 0 {
+            return ready;
+        }
         let generation = self.next_gen + 1;
         let active = Arc::new(AtomicBool::new(true));
         let job = Job {
@@ -299,9 +340,7 @@ impl ImageStore {
             variant,
             logo: logo.clone(),
             media: media.to_vec(),
-            // A page and the launch overlay can both be visible. Reserve
-            // half the derived budget for each, scaling only oversized slots.
-            size: composite_size(size),
+            size,
             allow_downloads,
         };
         let Some(worker) = self.physical.worker(self.loader.opts(), &self.tx) else { return ready };
@@ -317,6 +356,7 @@ impl ImageStore {
         self.physical.entries.push_back(Entry {
             id: id.clone(),
             game: game.clone(),
+            visible: true,
             checked: now,
             input,
             allow_downloads,
@@ -384,7 +424,10 @@ impl ImageStore {
 
     pub(super) fn bound_physical_textures(&mut self) {
         let mut bytes: usize = self.physical.entries.iter().filter_map(|entry| self.ready.get(&entry.id)).map(|(_, size)| size).sum();
-        for entry in &self.physical.entries {
+        // A late completion for a hidden slot must not evict a visible one.
+        let hidden = self.physical.entries.iter().filter(|e| !e.visible);
+        let visible = self.physical.entries.iter().rev().filter(|e| e.visible);
+        for entry in hidden.chain(visible) {
             if bytes <= MAX_BYTES {
                 break;
             }
@@ -463,6 +506,16 @@ mod tests {
             assert_ne!(before, pixels);
             before = pixels.to_vec();
             previous = Some(composite.clone());
+            // Removing the file-identity thumb forces a decode if the
+            // media-only change below reads the same foreground again.
+            if step <= 1 {
+                let opts = store.loader.opts();
+                let thumbs = opts.thumbs_dir.as_ref().unwrap();
+                let identity = stamp(&chain[1], opts).unwrap();
+                let key = heronite_images::thumbs::thumb_key(&identity, variant, 180, 64, opts);
+                assert_eq!(heronite_images::thumbs::read(thumbs, &key).is_some(), step == 0);
+                heronite_images::thumbs::discard(thumbs, &key);
+            }
             match step {
                 0 => save_disc(48),                                 // same URL and cached filename
                 1 => save_logo(&logo_path, 80, [20, 30, 180, 255]), // warm legacy URL thumb
@@ -612,18 +665,28 @@ mod tests {
 
     #[test]
     fn visible_high_dpi_titles_settle_under_the_physical_budget() {
+        pressure([(2880, 840), (3600, 1360)]);
+    }
+
+    #[test]
+    fn three_large_titles_settle_without_requeueing() {
+        pressure([(2880, 840), (3600, 1360), (3200, 1200)]);
+    }
+
+    fn pressure<const N: usize>(sizes: [(u32, u32); N]) {
         let dir = tempfile::tempdir().unwrap();
         let (mut store, mut rx) = ImageStore::new(dir.path().join("downloads"), &AppPaths::for_data(&DataPaths::at(dir.path())));
-        // Cinema behind the launch screen, both at four physical px per design px.
+        // Include a high-DPI Cinema title and launch overlay as the first two slots.
         let file = dir.path().join("disc.png");
         RgbaImage::from_fn(1280, 1280, |x, y| Rgba([0, 255, 0, if x > 0 && y > 0 { 255 } else { 0 }])).save(&file).unwrap();
         let media = [ImageRef::File(file)];
         let key: SharedString = "sideload_large".into();
-        let slots = [(2880, 840), (3600, 1360)].map(|size| {
+        let slots = sizes.map(|size| {
             let pixels = RgbaImage::from_pixel(size.0, size.1, Rgba([20, 40, 200, 255]));
             (size, Arc::new(RenderImage::new(smallvec::smallvec![Frame::new(pixels)])))
         });
         let draw = |store: &mut ImageStore| {
+            store.begin_physical_frame();
             slots.each_ref().map(|(size, logo)| {
                 store.physical_logo(&key, &(), Some(logo), &[], Some(&media), (*size, *size), Variant::Fit { ink: None }, false)
             })
@@ -643,8 +706,8 @@ mod tests {
             assert!(store.bytes <= MAX_BYTES);
         }
         let stable = draw(&mut store);
-        assert!(stable.iter().all(Option::is_some), "both visible titles stay resident");
-        assert_eq!(store.next_gen, 2, "one composition per title");
+        assert!(stable.iter().all(Option::is_some), "visible titles stay resident");
+        assert_eq!(store.next_gen, N as u64, "one composition per title");
         assert!(store.pending.is_empty(), "active titles must not evict and requeue each other");
         let jobs = store.next_gen;
         for _ in 0..50 {
@@ -653,6 +716,18 @@ mod tests {
             }
         }
         assert_eq!(store.next_gen, jobs);
+        // A new selection can finish after we have returned to these titles.
+        store.begin_physical_frame();
+        let (size, logo) = &slots[0];
+        store.physical_logo(&key, &1, Some(logo), &[], Some(&media), (*size, *size), Variant::Fit { ink: None }, false);
+        let late = event(&mut rx);
+        draw(&mut store);
+        store.on_loaded(late);
+        assert!(store.bytes <= MAX_BYTES);
+        for (before, after) in stable.iter().zip(draw(&mut store)) {
+            assert_eq!(before.as_ref().map(|i| i.id), after.as_ref().map(|i| i.id));
+        }
+        assert!(store.pending.is_empty());
     }
 
     #[test]
@@ -672,6 +747,7 @@ mod tests {
         // Simulate settling on each 50th group of slots, with rapid scroll
         // between them. All 10,000 distinct keys go through the real queue.
         for i in 0..10_000 {
+            store.begin_physical_frame();
             let key = format!("sideload_{i}").into();
             let media = if i % 3 == 0 { &missing } else { &artwork };
             store.physical_logo(&key, &(), Some(&logo), &[], Some(media), ((300, 100), (300, 100)), Variant::Fit { ink: None }, false);

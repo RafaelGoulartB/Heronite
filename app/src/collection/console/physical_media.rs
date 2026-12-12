@@ -62,6 +62,14 @@ impl MediaCache {
         self.tx.is_some()
     }
 
+    fn invalidate_source(&mut self, source: Option<&str>) -> bool {
+        if !self.enabled() || source != Some(heronite_metadata::launchbox::SOURCE) {
+            return false;
+        }
+        self.entries.clear();
+        true
+    }
+
     fn queue(&mut self, lookup: &PhysicalMediaLookup) -> Option<Arc<DownloadProgress>> {
         let progress = Arc::new(DownloadProgress::new());
         self.tx.as_mut()?.try_send(Request { lookup: lookup.clone(), progress: progress.clone() }).ok()?;
@@ -123,6 +131,7 @@ impl CollectionView {
             }
             return;
         }
+        self.images.begin_physical_frame();
         if self.console.media.worker.is_some() {
             return;
         }
@@ -165,9 +174,8 @@ impl CollectionView {
     }
 
     /// Reuse the worker when a database change invalidates cached candidates.
-    pub(in crate::collection) fn refresh_physical_media(&mut self) {
-        if self.console.media.enabled() {
-            self.console.media.entries.clear();
+    pub(in crate::collection) fn refresh_physical_media(&mut self, source: Option<&str>) {
+        if self.console.media.invalidate_source(source) {
             self.images.revalidate_physical_logos();
         }
     }
@@ -392,6 +400,27 @@ mod tests {
         assert!(cache.get(&original).unwrap().0.is_empty() && rx.try_recv().is_err());
         cache.finish(&retry, result());
         assert!(cache.get(&original).unwrap().1, "the resumed connection permits image downloads");
+    }
+
+    #[test]
+    fn only_a_successful_launchbox_change_invalidates_physical_lookups() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = fixture(&DataPaths::at(dir.path()));
+        let game = lookup(lib.get("sideload_rom").unwrap());
+        let (tx, mut rx) = channel(QUEUE_SIZE);
+        let mut cache = MediaCache { tx: Some(tx), ..Default::default() };
+        cache.get(&game);
+        let running = rx.try_recv().unwrap();
+        assert!(!cache.invalidate_source(Some("other")));
+        assert!(!cache.invalidate_source(None));
+        cache.get(&game);
+        assert!(!running.progress.cancelled());
+        assert!(rx.try_recv().is_err(), "no duplicate lookup");
+
+        assert!(cache.invalidate_source(Some(heronite_metadata::launchbox::SOURCE)));
+        assert!(running.progress.cancelled());
+        cache.get(&game);
+        assert!(!rx.try_recv().unwrap().progress.cancelled());
     }
 
     #[test]

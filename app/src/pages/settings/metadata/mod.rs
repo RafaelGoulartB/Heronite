@@ -125,7 +125,7 @@ fn watch_hub(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
     }
     let entity = hub(cx);
     let watch = cx.subscribe(&entity, |d: &mut SettingsPage, _, ev: &HubEvent, cx| {
-        if let HubEvent::SourceDownloaded | HubEvent::ExtensionsChanged = ev {
+        if let HubEvent::SourceDownloaded(_) | HubEvent::ExtensionsChanged = ev {
             d.metadata.stale = true;
             cx.notify();
         }

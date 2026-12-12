@@ -106,6 +106,7 @@ impl MetadataHub {
             let id = source.clone();
             let done = cx.background_spawn(async move { service.download_source(&id) }).await;
             this.update(cx, |this, cx| {
+                let success = done.is_ok();
                 let error = match done {
                     Ok(()) => None,
                     Err(e) if heronite_metadata::sources::download::is_cancelled(&e) => None,
@@ -115,7 +116,7 @@ impl MetadataHub {
                     }
                 };
                 this.source_downloads.insert(source.clone(), SourceDownloadUi { progress: None, error });
-                cx.emit(HubEvent::SourceDownloaded);
+                cx.emit(HubEvent::SourceDownloaded(success.then_some(source)));
                 cx.notify();
             })
             .ok();
@@ -141,9 +142,10 @@ impl MetadataHub {
             let id = source.clone();
             let done = cx.background_spawn(async move { service.remove_source_download(&id) }).await;
             this.update(cx, |this, cx| {
+                let success = done.is_ok();
                 let error = done.err().map(|e| format!("{e:#}"));
                 this.source_downloads.insert(source.clone(), SourceDownloadUi { progress: None, error });
-                cx.emit(HubEvent::SourceDownloaded);
+                cx.emit(HubEvent::SourceDownloaded(success.then_some(source)));
                 cx.notify();
             })
             .ok();
