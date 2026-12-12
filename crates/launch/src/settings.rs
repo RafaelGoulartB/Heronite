@@ -36,6 +36,11 @@ pub struct Gamescope {
     pub upscale_width: String,
     pub upscale_height: String,
     pub upscale_method: String,
+    /// `enableHdr`: HDR output (`--hdr-enabled`), and DXVK's HDR for the
+    /// games Wine or Proton run.
+    pub enable_hdr: bool,
+    /// `sharpness`: FSR's or NIS's, `0` (sharpest) to `20`; empty: gamescope's.
+    pub sharpness: String,
     pub additional_options: String,
 }
 
@@ -184,6 +189,8 @@ impl GameSettings {
                 upscale_width: text(g.get("upscaleWidth")),
                 upscale_height: text(g.get("upscaleHeight")),
                 upscale_method: text(g.get("upscaleMethod")),
+                enable_hdr: truthy(g.get("enableHdr")),
+                sharpness: text(g.get("sharpness")),
                 additional_options: text(g.get("additionalOptions")),
             },
             _ => Gamescope::default(),

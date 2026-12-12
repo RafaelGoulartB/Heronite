@@ -58,7 +58,7 @@ pub fn settings_for_log(merged: &Map<String, Value>, native: bool) -> Value {
             g.remove("fpsLimiterNoFocus");
         }
         if !enabled(g, "enableUpscaling") {
-            for k in ["upscaleMethod", "upscaleHeight", "upscaleWidth", "gameHeight", "gameWidth", "windowType"] {
+            for k in ["upscaleMethod", "upscaleHeight", "upscaleWidth", "gameHeight", "gameWidth", "windowType", "enableHdr", "sharpness"] {
                 g.remove(k);
             }
         }

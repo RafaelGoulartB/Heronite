@@ -183,7 +183,7 @@ fn gamescope_defaults() -> Map<String, Value> {
     match serde_json::json!({
         "enableUpscaling": false, "enableLimiter": false, "enableForceGrabCursor": false, "windowType": "fullscreen",
         "gameWidth": "", "gameHeight": "", "upscaleHeight": "", "upscaleWidth": "", "upscaleMethod": "fsr",
-        "fpsLimiter": "", "fpsLimiterNoFocus": "", "additionalOptions": ""
+        "enableHdr": false, "sharpness": "", "fpsLimiter": "", "fpsLimiterNoFocus": "", "additionalOptions": ""
     }) {
         Value::Object(o) => o,
         _ => unreachable!(),

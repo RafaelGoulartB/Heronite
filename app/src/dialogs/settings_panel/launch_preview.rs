@@ -310,6 +310,9 @@ fn source_of(name: &str, value: &str, s: &GameSettings) -> Source {
         "PROTONPATH" => (C, tr!("Wine / Proton")),
         "WINEESYNC" | "WINEFSYNC" | "PROTON_NO_ESYNC" | "PROTON_NO_FSYNC" => (C, tr!("Sync")),
         "PROTON_ENABLE_WAYLAND" | "DISPLAY" => (C, tr!("Wayland driver")),
+        "DXVK_HDR" if s.gamescope.enable_upscaling && s.gamescope.enable_hdr && !(s.enable_wine_wayland && s.enable_hdr) => {
+            (P, tr!("gamescope"))
+        }
         "PROTON_ENABLE_HDR" | "DXVK_HDR" => (C, "HDR"),
         "PROTON_USE_WOW64" | "WINEARCH" => (C, "WoW64"),
         "PROTON_ENABLE_NVAPI" | "PROTON_DISABLE_NVAPI" | "DXVK_ENABLE_NVAPI" | "DXVK_NVAPI_ALLOW_OTHER_DRIVERS" => (C, "DXVK-NVAPI"),
