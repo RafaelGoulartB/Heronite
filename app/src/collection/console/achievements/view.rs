@@ -331,7 +331,7 @@ impl CollectionView {
         let vw = f32::from(crate::ui::content_size(window).width) / s;
         let col_w = (vw - 2. * SIDE).min(MAX_W);
 
-        let logo = match self.console_logo(&key, 400., 100., false, window) {
+        let logo = match self.console_title_logo(&key, 400., 100., false, window) {
             Some(src) => super::super::hero::logo_element(src, 400., 100., window),
             None => kit::title(game.title.clone(), 34.).line_clamp(2).max_w(u(560.)).into_any_element(),
         };

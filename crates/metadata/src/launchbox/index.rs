@@ -12,7 +12,8 @@
 //! - `files`: LaunchBox's own file name → title table (`Files.xml`), by
 //!   platform: WHDLoad and MAME set names, and dump names it knows.
 //! - `images`: the pictures the source uses (box fronts of every region,
-//!   one fan art background, one square cover, a few gameplay screenshots), regions by number
+//!   one fan art background, one square cover, logos, gameplay screenshots and
+//!   cartridge/disc pictures), regions by number
 //!   (`regions`) and file names packed ([`pack_file`]): most are a UUID.
 
 use std::io::Read;
@@ -60,6 +61,12 @@ pub enum ImageKind {
     /// "Clear Logo": the title on a transparent background. An index built
     /// before has none until the database is downloaded again.
     ClearLogo = 6,
+    /// "Cart - Front".
+    CartFront = 7,
+    /// "Cart - 3D".
+    Cart3D = 8,
+    /// "Disc".
+    Disc = 9,
 }
 
 /// Gameplay screenshots kept of one game at most.
@@ -74,14 +81,27 @@ impl ImageKind {
             "Square" => Self::Square,
             "Screenshot - Gameplay" => Self::Screenshot,
             "Clear Logo" => Self::ClearLogo,
+            "Cart - Front" => Self::CartFront,
+            "Cart - 3D" => Self::Cart3D,
+            "Disc" => Self::Disc,
             _ => return None,
         })
     }
 
     fn from_code(n: u8) -> Option<Self> {
-        [Self::BoxFront, Self::BoxFrontReconstructed, Self::Background, Self::Square, Self::Screenshot, Self::ClearLogo]
-            .into_iter()
-            .find(|k| *k as u8 == n)
+        [
+            Self::BoxFront,
+            Self::BoxFrontReconstructed,
+            Self::Background,
+            Self::Square,
+            Self::Screenshot,
+            Self::ClearLogo,
+            Self::CartFront,
+            Self::Cart3D,
+            Self::Disc,
+        ]
+        .into_iter()
+        .find(|k| *k as u8 == n)
     }
 }
 
@@ -164,6 +184,16 @@ pub struct LbImage {
     pub file: String,
 }
 
+/// Formats served by LaunchBox that can carry a transparent cutout. Only
+/// the decoder can determine whether a particular picture really has one.
+pub(super) fn may_have_alpha(file: &str) -> bool {
+    let Some((stem, ext)) = file.rsplit_once('.') else { return false };
+    !stem.is_empty()
+        && file.len() <= 255
+        && stem.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        && (ext.eq_ignore_ascii_case("png") || ext.eq_ignore_ascii_case("webp"))
+}
+
 /// A game of the database with everything the source maps.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LbGame {
@@ -189,6 +219,8 @@ pub struct NameHit {
 
 pub struct Index {
     conn: Connection,
+    /// Earlier indexes have the same schema and can serve every original lookup.
+    pub(super) physical_media: bool,
 }
 
 fn placeholders(n: usize) -> String {
@@ -200,9 +232,10 @@ impl Index {
     pub fn open(path: &Path) -> Result<Self> {
         let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)
             .with_context(|| format!("cannot open {}", path.display()))?;
-        let index = Self { conn };
+        let mut index = Self { conn, physical_media: false };
         let version = index.meta("schema")?;
         anyhow::ensure!(version.as_deref() == Some(SCHEMA_VERSION), "the index is of another version ({version:?})");
+        index.physical_media = index.meta("physical_media")?.as_deref() == Some("1");
         Ok(index)
     }
 
@@ -339,15 +372,36 @@ impl Index {
             .optional()?;
         let Some((id, platform, name, released, steam, seq)) = row else { return Ok(None) };
         let detail = self.detail(seq)?;
+        let images = self.images(id, ImageKind::BoxFront, ImageKind::ClearLogo)?;
+        Ok(Some(LbGame { id, platform, name, released, steam_app_id: steam, detail, images }))
+    }
+
+    /// The narrow lookup used when a physical logo is visible. Skip the
+    /// game's details block, covers and screenshots entirely.
+    pub(super) fn physical_images(&self, id: i64) -> Result<Option<(String, Vec<LbImage>)>> {
+        if !self.physical_media {
+            return Ok(None);
+        }
+        let Some(platform) = self.game_platform(id)? else { return Ok(None) };
+        Ok(Some((platform, self.images(id, ImageKind::CartFront, ImageKind::Disc)?)))
+    }
+
+    pub(super) fn game_platform(&self, id: i64) -> Result<Option<String>> {
+        let mut stmt = self.conn.prepare_cached("SELECT p.name FROM games g JOIN platforms p ON p.id = g.platform WHERE g.id = ?")?;
+        Ok(stmt.query_row([id], |r| r.get(0)).optional()?)
+    }
+
+    fn images(&self, id: i64, first: ImageKind, last: ImageKind) -> Result<Vec<LbImage>> {
         let mut stmt = self.conn.prepare_cached(
-            "SELECT i.kind, coalesce(r.name, ''), i.file FROM images i LEFT JOIN regions r ON r.id = i.region WHERE i.game = ?",
+            "SELECT i.kind, coalesce(r.name, ''), i.file FROM images i LEFT JOIN regions r ON r.id = i.region
+             WHERE i.game = ? AND i.kind BETWEEN ? AND ?",
         )?;
         let images = stmt
-            .query_map([id], |r| Ok((r.get::<_, u8>(0)?, r.get::<_, String>(1)?, r.get::<_, Vec<u8>>(2)?)))?
+            .query_map(params![id, first as u8, last as u8], |r| Ok((r.get::<_, u8>(0)?, r.get::<_, String>(1)?, r.get::<_, Vec<u8>>(2)?)))?
             .filter_map(|r| r.ok())
             .filter_map(|(kind, region, file)| Some(LbImage { kind: ImageKind::from_code(kind)?, region, file: unpack_file(&file)? }))
             .collect();
-        Ok(Some(LbGame { id, platform, name, released, steam_app_id: steam, detail, images }))
+        Ok(images)
     }
 
     /// The details of the game at `seq`.

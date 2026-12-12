@@ -95,6 +95,11 @@ fn path_of(dir: &Path, key: &ThumbKey) -> PathBuf {
     dir.join(format!("{}.{EXT}", key.0))
 }
 
+/// Discard a derived thumb after its source was replaced at the same URL.
+pub fn discard(dir: &Path, key: &ThumbKey) {
+    let _ = std::fs::remove_file(path_of(dir, key));
+}
+
 /// Try to load a cached thumb. Any problem (missing, truncated, corrupt) is a miss.
 pub fn read(dir: &Path, key: &ThumbKey) -> Option<Decoded> {
     let path = path_of(dir, key);

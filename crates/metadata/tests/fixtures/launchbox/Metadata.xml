@@ -2785,4 +2785,24 @@ The main microprocessor of the Genesis is a 16/32-bit Motorola 68000 CPU clocked
     <Region>North America</Region>
     <CRC32>852680757</CRC32>
   </GameImage>
+  <!-- Synthetic physical image records. No image bytes are required. -->
+  <GameImage><DatabaseID>2638</DatabaseID><FileName>00000000-0000-4000-8000-000000000005.png</FileName><Type>Cart - Front</Type><Region>Australia</Region></GameImage>
+  <GameImage><DatabaseID>2638</DatabaseID><FileName>00000000-0000-4000-8000-000000000006.png</FileName><Type>Cart - Front</Type><Region>Europe</Region></GameImage>
+  <GameImage><DatabaseID>2638</DatabaseID><FileName>r2_00000000-0000-4000-8000-000000000018.png</FileName><Type>Cart - Front</Type><Region>North America</Region></GameImage>
+  <GameImage><DatabaseID>525</DatabaseID><FileName>00000000-0000-4000-8000-000000000011.png</FileName><Type>Disc</Type><Region>Europe</Region></GameImage>
+  <GameImage><DatabaseID>525</DatabaseID><FileName>00000000-0000-4000-8000-000000000021.png</FileName><Type>Disc</Type><Region>Europe</Region></GameImage>
+  <GameImage><DatabaseID>525</DatabaseID><FileName>00000000-0000-4000-8000-000000000017.png</FileName><Type>Disc</Type><Region>North America</Region></GameImage>
+  <GameImage><DatabaseID>525</DatabaseID><FileName>r2_00000000-0000-4000-8000-000000000013.png</FileName><Type>Disc</Type><Region>Japan</Region></GameImage>
+  <GameImage><DatabaseID>525</DatabaseID><FileName>00000000-0000-4000-8000-000000000009.png</FileName><Type>Disc</Type><Region>North America</Region></GameImage>
+  <GameImage><DatabaseID>525</DatabaseID><FileName>r2_00000000-0000-4000-8000-000000000008.png</FileName><Type>Disc</Type><Region>Japan</Region></GameImage>
+  <GameImage><DatabaseID>525</DatabaseID><FileName>r2_00000000-0000-4000-8000-000000000002.png</FileName><Type>Disc</Type><Region>Japan</Region></GameImage>
+  <GameImage><DatabaseID>525</DatabaseID><FileName>00000000-0000-4000-8000-000000000016.png</FileName><Type>Disc</Type><Region>North America</Region></GameImage>
+  <GameImage><DatabaseID>525</DatabaseID><FileName>00000000-0000-4000-8000-000000000004.png</FileName><Type>Disc</Type><Region>Europe</Region></GameImage>
+  <GameImage><DatabaseID>1255</DatabaseID><FileName>00000000-0000-4000-8000-000000000020.png</FileName><Type>Cart - 3D</Type><Region>United States</Region></GameImage>
+  <GameImage><DatabaseID>1255</DatabaseID><FileName>00000000-0000-4000-8000-000000000015.png</FileName><Type>Cart - 3D</Type><Region>Japan</Region></GameImage>
+  <GameImage><DatabaseID>1255</DatabaseID><FileName>00000000-0000-4000-8000-000000000014.png</FileName><Type>Cart - 3D</Type><Region>North America</Region></GameImage>
+  <GameImage><DatabaseID>1255</DatabaseID><FileName>r2_00000000-0000-4000-8000-000000000003.png</FileName><Type>Cart - Front</Type><Region>North America</Region></GameImage>
+  <GameImage><DatabaseID>1255</DatabaseID><FileName>00000000-0000-4000-8000-000000000022.png</FileName><Type>Cart - Front</Type><Region>Japan</Region></GameImage>
+  <GameImage><DatabaseID>299</DatabaseID><FileName>00000000-0000-4000-8000-000000000007.png</FileName><Type>Cart - 3D</Type><Region>North America</Region></GameImage>
+  <GameImage><DatabaseID>299</DatabaseID><FileName>00000000-0000-4000-8000-000000000012.png</FileName><Type>Cart - Front</Type><Region>Europe</Region></GameImage>
 </LaunchBox>

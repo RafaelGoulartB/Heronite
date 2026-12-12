@@ -25,6 +25,7 @@ mod hero;
 pub(super) mod launch_screen;
 mod layouts;
 pub(super) mod now_playing;
+mod physical_media;
 mod power;
 pub(super) mod session_card;
 mod sidebar;
@@ -122,6 +123,7 @@ pub(super) struct ConsoleUi {
     /// The games and shelves of the sources in use (see [`sources::SourceCache`]).
     sources: std::cell::RefCell<sources::SourceCache>,
     logos: art::LogoCache,
+    media: physical_media::MediaCache,
     controls: controls::ControlsState,
     customize: Option<customize::CustomizeNav>,
     /// The Achievements screen of a game, over the current screen.
@@ -229,6 +231,7 @@ impl CollectionView {
             console::themes::forget();
             self.console = ConsoleUi::default();
             // Textures only console mode draws: logos, wide covers and reflections.
+            self.images.clear_physical_logos();
             self.images.forget_prefix("l:");
             self.images.forget_prefix("cw:");
             self.images.forget_prefix("cr:");
@@ -929,6 +932,8 @@ impl CollectionView {
 
     pub(super) fn render_console(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         kit::set_scale(window);
+        let show_media = console::themes::read(&self.app_paths, |prefs| prefs.show_physical_media_logos);
+        self.sync_physical_media(show_media, cx);
         self.console_script(window, cx);
         let theme = look::theme();
         if self.console.theme_epoch != look::epoch() {

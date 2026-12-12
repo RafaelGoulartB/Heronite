@@ -14,6 +14,12 @@ use super::super::CollectionView;
 use crate::console::{kit, look};
 use crate::images::logo_chain as to_chain;
 
+/// Small logos in tiles and lists keep their plain artwork.
+enum Slot {
+    Badge,
+    Title { display_width: f32 },
+}
+
 /// Request priority of a logo: above the covers around it, below the hero art.
 const LOGO_PRIORITY: i32 = 150;
 
@@ -42,15 +48,15 @@ impl<G> LogoCache<G> {
     /// the game's places given the home folder. The flag says that an older
     /// chain was swapped for a different one, so the textures made from it
     /// are stale.
-    fn chain(&mut self, key: &SharedString, game: &Arc<G>, sources: impl FnOnce(Option<&Path>) -> Vec<LogoSource>) -> (&[ImageRef], bool) {
+    fn chain(&mut self, key: &SharedString, game: &Arc<G>, sources: impl FnOnce(Option<&Path>) -> Vec<LogoSource>) -> (&Entry<G>, bool) {
         if self.games.get(key).is_some_and(|e| Arc::ptr_eq(&e.game, game)) {
-            return (&self.games[key].chain, false);
+            return (&self.games[key], false);
         }
         let home = self.home.get_or_insert_with(dirs::home_dir).as_deref();
         let chain = to_chain(&sources(home));
         let old = self.games.insert(key.clone(), Entry { game: game.clone(), chain });
         let entry = &self.games[key];
-        (&entry.chain, old.is_some_and(|o| o.chain != entry.chain))
+        (entry, old.is_some_and(|o| o.chain != entry.chain))
     }
 }
 
@@ -70,13 +76,36 @@ impl CollectionView {
     /// gradient, so it keeps its light colours; else, on a light console
     /// theme, its white parts are inked dark (they would vanish).
     pub(super) fn console_logo(&mut self, key: &SharedString, w: f32, h: f32, on_art: bool, window: &Window) -> Option<ImageSource> {
+        self.logo_for_slot(key, (w, h), on_art, Slot::Badge, window)
+    }
+
+    /// The prominent title on a game page, hero or full-screen game display.
+    pub(super) fn console_title_logo(&mut self, key: &SharedString, w: f32, h: f32, on_art: bool, window: &Window) -> Option<ImageSource> {
+        self.logo_for_slot(key, (w, h), on_art, Slot::Title { display_width: w }, window)
+    }
+
+    /// Some screens draw an existing fixed-size logo inside a narrower column.
+    /// Fit the composite to that column while retaining the ordinary logo request.
+    pub(super) fn console_title_logo_within(
+        &mut self,
+        key: &SharedString,
+        size: (f32, f32),
+        display_width: f32,
+        on_art: bool,
+        window: &Window,
+    ) -> Option<ImageSource> {
+        self.logo_for_slot(key, size, on_art, Slot::Title { display_width }, window)
+    }
+
+    fn logo_for_slot(&mut self, key: &SharedString, (w, h): (f32, f32), on_art: bool, slot: Slot, window: &Window) -> Option<ImageSource> {
         let game = self.lib.as_ref()?.get(key)?.clone();
         let shots = self.lib.as_ref().and_then(|l| Some(&l.settings.screenshots.folder).filter(|f| !f.is_empty())).map(PathBuf::from);
         let paths = &self.data_paths;
-        let (chain, stale) = self.console.logos.chain(key, &game, |home| logo_sources(paths, shots.as_deref(), home, &game));
+        let (entry, stale) = self.console.logos.chain(key, &game, |home| logo_sources(paths, shots.as_deref(), home, &game));
         if stale {
             self.images.invalidate(&[format!("l:{key}:")]);
         }
+        let chain = &entry.chain;
         if chain.is_empty() {
             return None;
         }
@@ -85,7 +114,37 @@ impl CollectionView {
         let ink = !on_art && kit::light();
         let id = logo_id(key, pw, ph, ink);
         let variant = Variant::Fit { ink: ink.then_some(look::INK_RGB) };
-        self.images.get_or_request(&id, || chain.to_vec(), pw, ph, variant, LOGO_PRIORITY).map(ImageSource::Render)
+        let logo = self.images.get_or_request(&id, || chain.to_vec(), pw, ph, variant, LOGO_PRIORITY);
+        let Slot::Title { display_width } = slot else { return logo.map(ImageSource::Render) };
+        if !self.console.media.enabled() {
+            return logo.map(ImageSource::Render);
+        }
+        if logo.is_none() && self.images.is_failed(&id) {
+            self.images.clear_physical_game(key);
+            return None;
+        }
+        // The resolved texture includes the user's chosen logo and theme ink.
+        // Prefer the last compatible composite during revalidation; otherwise
+        // show the plain logo while the physical art is pending.
+        let composite = self
+            .console
+            .media
+            .physical_media(&game, &self.game_extras, &self.lib.as_ref()?.settings.metadata, &mut self.images)
+            .and_then(|(lookup, candidates)| {
+                let display_width = (display_width * px).round().max(1.) as u32;
+                let (media, allow_downloads) = candidates.as_ref().map_or((None, false), |(media, online)| (Some(media.as_ref()), *online));
+                self.images.physical_logo(
+                    key,
+                    &lookup,
+                    logo.as_ref(),
+                    chain,
+                    media,
+                    ((pw, ph), (display_width.min(pw), ph)),
+                    variant,
+                    allow_downloads,
+                )
+            });
+        composite.or(logo).map(ImageSource::Render)
     }
 }
 
@@ -135,30 +194,30 @@ mod tests {
         let mut cache = cache(Some("/home/u"));
 
         let g = Arc::new(());
-        let (chain, stale) = cache.chain(&key, &g, sources("https://x/store.png"));
+        let (cached, stale) = cache.chain(&key, &g, sources("https://x/store.png"));
         assert!(!stale, "the first build is not a change");
-        assert_eq!(chain[0], ImageRef::Url("https://x/mine.png".into()));
-        assert_eq!(chain[1], ImageRef::Url("https://x/store.png".into()));
-        assert!(matches!(chain[2], ImageRef::Find { .. }));
+        assert_eq!(cached.chain[0], ImageRef::Url("https://x/mine.png".into()));
+        assert_eq!(cached.chain[1], ImageRef::Url("https://x/store.png".into()));
+        assert!(matches!(cached.chain[2], ImageRef::Find { .. }));
 
         // The same entry: reused, the sources are not even asked.
-        let (chain, stale) = cache.chain(&key, &g, |_| panic!("built again"));
-        assert_eq!((chain.len(), stale), (3, false));
+        let (cached, stale) = cache.chain(&key, &g, |_| panic!("built again"));
+        assert_eq!((cached.chain.len(), stale), (3, false));
 
         // The library replaced the game with identical art: rebuilt, textures stay.
         assert!(!cache.chain(&key, &Arc::new(()), sources("https://x/store.png")).1);
 
         // New art: the textures made from the old chain are stale.
-        let (chain, stale) = cache.chain(&key, &Arc::new(()), sources("https://x/other.png"));
+        let (cached, stale) = cache.chain(&key, &Arc::new(()), sources("https://x/other.png"));
         assert!(stale);
-        assert_eq!(chain[1], ImageRef::Url("https://x/other.png".into()));
+        assert_eq!(cached.chain[1], ImageRef::Url("https://x/other.png".into()));
     }
 
     #[test]
     fn a_game_without_logo_sources_has_an_empty_chain() {
         let key: SharedString = "epic_Abc".into();
         let mut cache = cache(None);
-        assert!(cache.chain(&key, &Arc::new(()), |_| Vec::new()).0.is_empty());
+        assert!(cache.chain(&key, &Arc::new(()), |_| Vec::new()).0.chain.is_empty());
     }
 
     #[test]

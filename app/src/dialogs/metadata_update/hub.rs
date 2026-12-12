@@ -35,9 +35,9 @@ pub enum HubEvent {
     OpenAttention,
     /// Someone asks for Settings → Metadata (a key is missing).
     OpenSettings,
-    /// The database of a source was downloaded, refreshed or removed (or
-    /// that failed): its row reads its state again.
-    SourceDownloaded,
+    /// Settings rereads the row after every attempt. Only a successful
+    /// download, refresh or removal names a source to invalidate.
+    SourceDownloaded(Option<String>),
     /// Someone asks the Collection for "Get more sources" or for the
     /// installer of a file (`dialogs/extensions`).
     OpenSources(crate::dialogs::extensions::SourcesRequest),
@@ -470,6 +470,27 @@ impl MetadataHub {
             .ok();
         })
         .detach();
+    }
+
+    /// Deliver committed index changes even if the originating console
+    /// worker goes away between publication and its next UI update.
+    pub(crate) fn watch_physical_upgrades(&mut self, cx: &mut Context<Self>) -> UnboundedSender<()> {
+        let (tx, mut rx) = unbounded();
+        cx.spawn(async move |this, cx| {
+            while let Some(()) = rx.next().await {
+                if this
+                    .update(cx, |_, cx| {
+                        cx.emit(HubEvent::SourceDownloaded(Some(heronite_metadata::launchbox::SOURCE.into())));
+                        cx.notify();
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
+        tx
     }
 
     /// The idle maintenance's refresh of the sources' databases.

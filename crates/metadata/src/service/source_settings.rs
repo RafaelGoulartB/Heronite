@@ -144,7 +144,19 @@ impl MetadataService {
     /// source is on or not: the user asked. Blocking; one download per
     /// source at a time. Its progress: [`Self::source_download_progress`].
     pub fn download_source(&self, id: &str) -> Result<()> {
-        let progress = Arc::new(DownloadProgress::new());
+        self.with_source_download(id, Arc::new(DownloadProgress::new()), |progress| {
+            let ctx = SourceContext::new(&self.paths, &self.http);
+            self.sources().download(&ctx, id, progress)
+        })
+    }
+
+    /// Exclusive per source. Each caller owns only its own cancellation handle.
+    pub(super) fn with_source_download(
+        &self,
+        id: &str,
+        progress: Arc<DownloadProgress>,
+        run: impl FnOnce(&DownloadProgress) -> Result<()>,
+    ) -> Result<()> {
         {
             let mut running = self.downloads.lock();
             if running.contains_key(id) {
@@ -152,8 +164,7 @@ impl MetadataService {
             }
             running.insert(id.to_owned(), progress.clone());
         }
-        let ctx = SourceContext::new(&self.paths, &self.http);
-        let result = self.sources().download(&ctx, id, &progress);
+        let result = run(&progress);
         self.downloads.lock().remove(id);
         result
     }

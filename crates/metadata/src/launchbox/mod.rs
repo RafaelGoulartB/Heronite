@@ -49,7 +49,7 @@ use crate::http::Http;
 use crate::picture_size::fetch_size;
 use crate::platforms::{self, Database, LAUNCHBOX_PC};
 use crate::rom_names::{match_key, shorter_keys, strip_extension};
-use crate::sources::download::{is_cancelled, DownloadProgress, DownloadState};
+use crate::sources::download::{is_cancelled, Cancelled, DownloadProgress, DownloadState};
 use crate::sources::SourceGame;
 use crate::types::{Lookup, MatchedBy};
 use crate::util::score_title;
@@ -142,6 +142,25 @@ impl LaunchBox {
         answer(self.with_index(paths, |index| index.game(id)), &id.to_string())
     }
 
+    /// Only an already downloaded, readable legacy database needs the
+    /// one-time rebuild on demand. Honor the source's normal failure backoff.
+    pub fn physical_media_upgrade_due(&self, paths: &DataPaths, id: &str, platform_id: &str) -> bool {
+        let Ok(id) = id.trim().parse() else { return false };
+        let eligible = self.with_index(paths, |index| {
+            Ok(!index.physical_media && index.game_platform(id)?.is_some_and(|p| !map::physical_kinds(&p, platform_id).is_empty()))
+        });
+        matches!(eligible, Some(Ok(true))) && Self::files(paths).download_state().retry_at.is_none_or(|at| SystemTime::now() >= at)
+    }
+
+    /// Ranked physical image files from the local index, by a saved match.
+    pub fn physical_media_files(&self, paths: &DataPaths, id: &str, platform_id: &str, regions: &[String]) -> Vec<String> {
+        let Ok(number) = id.trim().parse() else { return Vec::new() };
+        let found = self.with_index(paths, |i| i.physical_images(number));
+        answer(found, id).into_option().map_or_else(Vec::new, |(platform, images)| {
+            map::physical_media(&images, &platform, platform_id, regions).into_iter().map(|i| i.file.clone()).collect()
+        })
+    }
+
     /// Games of any platform whose name is like `query`, best first: those
     /// named so, then those whose name starts so, then those whose name holds
     /// it (each by how close the name is, then by votes). Digits are a name
@@ -198,9 +217,25 @@ impl LaunchBox {
     /// failure is recorded, and the idle maintenance waits before it tries
     /// again ([`fetch::Stored::retry_at`]). Blocking.
     pub fn download(&self, paths: &DataPaths, http: &Http, progress: &DownloadProgress) -> Result<()> {
+        self.download_index(paths, http, progress, None)
+    }
+
+    /// Only a physical lookup requests a publication receipt. Set it at
+    /// the actual swap, even if writing the separate state file then fails.
+    pub(crate) fn download_index(
+        &self,
+        paths: &DataPaths,
+        http: &Http,
+        progress: &DownloadProgress,
+        upgrade: Option<&mut bool>,
+    ) -> Result<()> {
         let files = Self::files(paths);
-        let result = self.refresh(&files, http, progress);
+        let physical = upgrade.is_some();
+        let result = self.refresh(&files, http, progress, upgrade);
         if let Err(e) = &result {
+            if physical && progress.cancelled() {
+                return Err(Cancelled.into());
+            }
             if !is_cancelled(e) {
                 files.note_failure();
             }
@@ -208,17 +243,28 @@ impl LaunchBox {
         result
     }
 
-    fn refresh(&self, files: &Files, http: &Http, progress: &DownloadProgress) -> Result<()> {
-        // An index that no longer opens is built again, whatever the archive's ETag says.
-        let current = files.stored().filter(|_| Index::open(&files.index()).is_ok());
+    fn refresh(&self, files: &Files, http: &Http, progress: &DownloadProgress, upgrade: Option<&mut bool>) -> Result<()> {
+        let require_physical = upgrade.is_some();
+        // Ordinary refreshes still honour a readable old index's ETag. Only
+        // the opt-in lookup needs to rebuild from an unchanged archive.
+        let current = files.stored().filter(|_| Index::open(&files.index()).is_ok_and(|i| !require_physical || i.physical_media));
         let url = format!("{}/{ARCHIVE}", http.endpoints.launchbox.trim_end_matches('/'));
+        if require_physical && progress.cancelled() {
+            return Err(Cancelled.into());
+        }
         let (etag, last_modified) = match fetch_archive(files, http, &url, current.as_ref().and_then(|s| s.etag.as_deref()), progress)? {
             Archive::Unchanged => {
+                if require_physical && current.is_none() {
+                    anyhow::bail!("LaunchBox returned an unchanged archive during a physical artwork upgrade");
+                }
                 let stored = Stored { refreshed_at: now_secs(), failures: 0, failed_at: None, ..current.unwrap_or_default() };
                 return files.store(&stored);
             }
             Archive::Whole { etag, last_modified } => (etag, last_modified),
         };
+        if require_physical && progress.cancelled() {
+            return Err(Cancelled.into());
+        }
         let part = files.index_part();
         let built = build(&files.archive_part(), &part, progress).and_then(|built| {
             // Only an index that opens and has games replaces the one in use.
@@ -239,13 +285,7 @@ impl LaunchBox {
                 return Err(e);
             }
         };
-        {
-            let mut open = self.open.lock();
-            *open = None;
-            // Windows refuses for a moment while an antivirus scans the
-            // new ~100 MB file: tried again there.
-            heronite_platform::fs::rename_replacing(&part, &files.index())?;
-        }
+        self.publish_index(files, progress, upgrade)?;
         files.store(&Stored { refreshed_at: now_secs(), etag, last_modified, games: built.games, ..Stored::default() })?;
         drop_archive(files);
         log::info!(
@@ -256,6 +296,22 @@ impl LaunchBox {
             built.images,
             built.skipped
         );
+        Ok(())
+    }
+
+    fn publish_index(&self, files: &Files, progress: &DownloadProgress, upgrade: Option<&mut bool>) -> Result<()> {
+        let mut open = self.open.lock();
+        // Last safe boundary. Once the atomic swap starts, finish publishing.
+        if upgrade.is_some() && progress.cancelled() {
+            let _ = std::fs::remove_file(files.index_part());
+            return Err(Cancelled.into());
+        }
+        *open = None;
+        // Windows can briefly refuse the rename during an antivirus scan.
+        heronite_platform::fs::rename_replacing(&files.index_part(), &files.index())?;
+        if let Some(installed) = upgrade {
+            *installed = true;
+        }
         Ok(())
     }
 
