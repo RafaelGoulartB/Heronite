@@ -274,6 +274,34 @@ impl CollectionView {
         .detach();
     }
 
+    /// Adds the ratings written since they were loaded: another launcher's
+    /// import rates only games that had none, so a rating here stays. Before
+    /// the first load there is nothing to do: it reads them all.
+    pub(super) fn load_new_ratings(&mut self, cx: &mut Context<Self>) {
+        if self.facts.ratings.is_none() {
+            return;
+        }
+        let paths = self.data_paths.clone();
+        cx.spawn(async move |this, cx| {
+            let map = cx.background_spawn(async move { ratings::load(&paths) }).await;
+            this.update(cx, |this, cx| {
+                let Some(have) = this.facts.ratings.as_mut() else { return };
+                let before = have.len();
+                for (k, v) in map {
+                    have.entry(k).or_insert(v);
+                }
+                if have.len() != before {
+                    if this.ui.sort == heronite_data::SortMode::Rating {
+                        this.refresh_groups();
+                    }
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     /// Sets (or, with `None`, clears) the rating of `key` (of every copy
     /// while they are grouped); saved off the UI thread.
     pub(super) fn set_rating(&mut self, key: &str, stars: Option<u8>, cx: &mut Context<Self>) {

@@ -3,7 +3,9 @@
 //! has, and a switch to bring its games into the Collection (kept in sync
 //! while on). Turning one off keeps its games; "Remove them" takes them out.
 //! For Lutris, Bottles and Faugus, a second switch picks whether their games
-//! start here or through them (`Launcher::can_start_here`).
+//! start here or through them (`Launcher::can_start_here`); for Playnite, two
+//! switches pick whether its games not installed and its store games come in
+//! too (`Launcher::brings_more`).
 //! Games then in the Collection twice (added here by hand, and from a
 //! launcher) are listed below the cards, to
 //! merge, replace or keep both. The work is the service's
@@ -47,6 +49,14 @@ impl State {
     pub(super) fn debug_ask(&mut self, id: &str) {
         self.confirm = Launcher::ALL.into_iter().find(|l| l.id() == id);
     }
+
+    /// `bring-in:<launcher id>` of `HERONITE_DEBUG_SETTINGS_ACTION`: its
+    /// "Bring in now", with the choices saved for it.
+    pub(super) fn debug_bring_in(&self, id: &str, cx: &mut Context<SettingsPage>) {
+        if let Some(l) = Launcher::from_source(id) {
+            self.svc.update(cx, |s, cx| s.import(l, cx));
+        }
+    }
 }
 
 /// Looks for the launchers again when the section shows.
@@ -76,7 +86,7 @@ pub fn what(launcher: Launcher, start_here: bool) -> &'static str {
         ),
         Launcher::Faugus => tr!("Its games, with their covers and play time. Faugus keeps starting them, with the settings you gave them there."),
         Launcher::Playnite => tr!(
-            "Its installed games move here with their details, covers, play time, status, favourites and categories. They start here, without Playnite, with the arguments and emulators you gave them there; a game only Playnite can start (an add-on's, a link or a script) keeps starting through it. Its Steam, Epic, GOG, Amazon, Xbox, Battle.net, EA and Ubisoft games are left to their own pages here."
+            "Its installed games start here, without Playnite, with their details, play time, rating, status and categories. A game only Playnite can start keeps starting through it."
         ),
     }
 }
@@ -146,29 +156,35 @@ fn launcher_card(d: &SettingsPage, launcher: Launcher, cx: &mut Context<Settings
     details = details.child(div().text_size(px(12.5)).line_height(px(18.)).text_color(theme::text_dim()).child(what(launcher, start_here)));
     if on && launcher.can_start_here() {
         let svc = svc.clone();
-        let switch = toggle(SharedString::from(format!("launchers-{id}-here")), start_here, false)
-            .cursor_pointer()
-            .on_click(move |_, _, cx| svc.update(cx, |s, cx| s.set_start_here(launcher, !start_here, cx)));
-        details = details.child(
-            div()
-                .mt(px(4.))
-                .flex()
-                .items_center()
-                .gap(px(12.))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.))
-                        .flex_1()
-                        .min_w_0()
-                        .child(div().text_size(px(13.)).text_color(theme::text_primary()).child(start_here_label(launcher)))
-                        .child(
-                            div().text_size(px(12.5)).line_height(px(18.)).text_color(theme::text_muted()).child(start_here_desc(launcher)),
-                        ),
-                )
-                .child(div().flex_none().child(switch)),
-        );
+        let click = move |cx: &mut App| svc.update(cx, |s, cx| s.set_start_here(launcher, !start_here, cx));
+        details = details.child(option_row(
+            format!("launchers-{id}-here"),
+            start_here,
+            start_here_label(launcher),
+            start_here_desc(launcher),
+            click,
+        ));
+    }
+    if on && launcher.brings_more() {
+        let (not_installed, store_games) = (s.prefs.not_installed.contains(&launcher), s.prefs.store_games.contains(&launcher));
+        let svc2 = svc.clone();
+        let click = move |cx: &mut App| svc2.update(cx, |s, cx| s.set_not_installed(launcher, !not_installed, cx));
+        details = details.child(option_row(
+            format!("launchers-{id}-not-installed"),
+            not_installed,
+            not_installed_label().into(),
+            not_installed_desc().into(),
+            click,
+        ));
+        let svc2 = svc.clone();
+        let click = move |cx: &mut App| svc2.update(cx, |s, cx| s.set_store_games(launcher, !store_games, cx));
+        details = details.child(option_row(
+            format!("launchers-{id}-store-games"),
+            store_games,
+            store_games_label().into(),
+            store_games_desc(launcher),
+            click,
+        ));
     }
     if on {
         let svc = svc.clone();
@@ -256,6 +272,46 @@ fn launcher_card(d: &SettingsPage, launcher: Launcher, cx: &mut Context<Settings
             )
             .child(details)
             .child(div().flex_none().pt(px(2.)).child(switch)),
+    )
+}
+
+/// A switch under a launcher's description: its label and what it does.
+fn option_row(id: String, on: bool, label: String, desc: String, click: impl Fn(&mut App) + 'static) -> Div {
+    let switch = toggle(SharedString::from(id), on, false).cursor_pointer().on_click(move |_, _, cx| click(cx));
+    div()
+        .mt(px(4.))
+        .flex()
+        .items_center()
+        .gap(px(12.))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .flex_1()
+                .min_w_0()
+                .child(div().text_size(px(13.)).text_color(theme::text_primary()).child(label))
+                .child(div().text_size(px(12.5)).line_height(px(18.)).text_color(theme::text_muted()).child(desc)),
+        )
+        .child(div().flex_none().child(switch))
+}
+
+fn not_installed_label() -> &'static str {
+    tr!("Bring in the games that are not installed")
+}
+
+fn not_installed_desc() -> &'static str {
+    tr!("They show as not installed, with their covers, play time and rating.")
+}
+
+fn store_games_label() -> &'static str {
+    tr!("Bring in its Steam, Epic, GOG and other store games")
+}
+
+fn store_games_desc(launcher: Launcher) -> String {
+    tr!(
+        "Their store's app starts them, or {launcher} when it is the only way. A game you also have from its store here shows twice.",
+        launcher = launcher.name()
     )
 }
 
@@ -459,6 +515,20 @@ pub fn console_rows(d: &SettingsPage, cx: &App) -> Vec<Row> {
                     .child_of(launcher.id()),
             );
         }
+        if on && launcher.brings_more() {
+            let picked = s.prefs.not_installed.contains(&launcher);
+            rows.push(
+                Row::toggle(SharedString::from(format!("{}-not-installed", launcher.id())), not_installed_label(), picked)
+                    .desc(not_installed_desc())
+                    .child_of(launcher.id()),
+            );
+            let picked = s.prefs.store_games.contains(&launcher);
+            rows.push(
+                Row::toggle(SharedString::from(format!("{}-store-games", launcher.id())), store_games_label(), picked)
+                    .desc(store_games_desc(launcher))
+                    .child_of(launcher.id()),
+            );
+        }
         if on {
             let busy = s.busy.contains(&launcher);
             rows.push(
@@ -482,6 +552,10 @@ pub fn console_apply(d: &mut SettingsPage, outcome: Outcome, cx: &mut Context<Se
         Outcome::Changed(id, Value::Toggle(on)) => {
             if let Some(l) = id.strip_suffix("-here").and_then(Launcher::from_source) {
                 svc.update(cx, |s, cx| s.set_start_here(l, on, cx));
+            } else if let Some(l) = id.strip_suffix("-not-installed").and_then(Launcher::from_source) {
+                svc.update(cx, |s, cx| s.set_not_installed(l, on, cx));
+            } else if let Some(l) = id.strip_suffix("-store-games").and_then(Launcher::from_source) {
+                svc.update(cx, |s, cx| s.set_store_games(l, on, cx));
             } else if let Some(l) = Launcher::from_source(&id) {
                 svc.update(cx, |s, cx| s.set_enabled(l, on, cx));
             }

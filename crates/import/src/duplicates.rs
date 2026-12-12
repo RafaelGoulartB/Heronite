@@ -317,7 +317,6 @@ mod tests {
             library: "/playnite/library".into(),
             favourite: false,
             hidden: false,
-            stars: None,
             status: None,
             notes: None,
             added: None,

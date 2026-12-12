@@ -102,7 +102,7 @@ pub struct Details {
     /// First platform, `PC` when unknown.
     pub platform: String,
     pub platforms: Vec<String>,
-    /// Shown under "Tags".
+    /// Shown under "Genres".
     pub genres: Vec<String>,
     pub developers: Vec<String>,
     pub publishers: Vec<String>,

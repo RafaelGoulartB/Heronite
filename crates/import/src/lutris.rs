@@ -97,6 +97,7 @@ fn read(install: &Install, home: &Path) -> Result<Vec<Game>> {
             prefix: settings.prefix,
             runs_from: None,
             transfer: None,
+            ..Default::default()
         });
     }
     Ok(games)

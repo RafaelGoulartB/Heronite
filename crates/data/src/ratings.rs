@@ -52,6 +52,23 @@ pub fn set_rating(paths: &DataPaths, key: &str, stars: Option<u8>) -> Result<()>
     })
 }
 
+/// Rates each `(key, stars)` whose game has no rating yet, in one write
+/// (none when nothing changes). `stars` is clamped to `1..=5`; `0` is
+/// skipped. A rating the user gave stays.
+pub fn set_unrated(paths: &DataPaths, ratings: &[(String, u8)]) -> Result<()> {
+    if ratings.iter().all(|(_, s)| *s == 0) {
+        return Ok(());
+    }
+    json_store::update_if_changed::<RatingsFile, _>(&paths.ratings(), |file| {
+        for (key, stars) in ratings.iter().filter(|(_, s)| *s > 0) {
+            if file.ratings.get(key).map_or(0, clamp) == 0 {
+                file.ratings.insert(key.clone(), Value::from((*stars).min(5)));
+            }
+        }
+        Ok(())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -95,6 +112,18 @@ mod tests {
         let map = load(&paths);
         assert_eq!(map.len(), 2);
         assert_eq!((map["b"], map["c"]), (3, 5));
+    }
+
+    #[test]
+    fn only_the_unrated_games_are_rated() {
+        let (_dir, paths) = paths();
+        std::fs::create_dir_all(paths.local_library()).unwrap();
+        std::fs::write(paths.ratings(), r#"{"ratings":{"a":2,"b":0}}"#).unwrap();
+        let ratings = [("a".to_string(), 5), ("b".to_string(), 4), ("c".to_string(), 9), ("d".to_string(), 0)];
+        set_unrated(&paths, &ratings).unwrap();
+        let map = load(&paths);
+        assert_eq!((map["a"], map["b"], map["c"]), (2, 4, 5), "the user's rating stays");
+        assert!(!map.contains_key("d"));
     }
 
     #[test]
