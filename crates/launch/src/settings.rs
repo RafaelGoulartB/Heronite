@@ -36,8 +36,8 @@ pub struct Gamescope {
     pub upscale_width: String,
     pub upscale_height: String,
     pub upscale_method: String,
-    /// `enableHdr`: HDR output (`--hdr-enabled`), and DXVK's HDR for the
-    /// games Wine or Proton run.
+    /// `enableHdr`: HDR output (`--hdr-enabled`). gamescope itself tells
+    /// DXVK (`DXVK_HDR`) whether the desktop shows HDR.
     pub enable_hdr: bool,
     /// `sharpness`: FSR's or NIS's, `0` (sharpest) to `20`; empty: gamescope's.
     pub sharpness: String,

@@ -61,8 +61,6 @@ const INVERTED: [(&str, &str); 2] = [("enableEsync", "PROTON_NO_ESYNC"), ("enabl
 const PRIME: [(&str, &str); 3] = gpu::PRIME;
 const DXVK_HUD: &str = "DXVK_HUD";
 const MANGOHUD_CONFIG: &str = "MANGOHUD_CONFIG";
-/// Written with gamescope's HDR: DirectX games see HDR only through DXVK.
-const DXVK_HDR: &str = "DXVK_HDR";
 const KNOWN_WRAPPERS: [&str; 4] = [WRAP_NAME, "gamescope", "mangohud", "gamemoderun"];
 
 #[derive(Debug, Clone, PartialEq)]
@@ -212,7 +210,6 @@ fn read_env(mut env: Vec<(String, String)>, gamescope_on: bool, mako_launcher: O
     let has = |k: &str, v: &str| env.iter().any(|(key, value)| key == k && value == v);
     let prime = PRIME.iter().all(|(k, v)| has(k, v));
     let mangohud_on = s.get("showMangohud") == Some(&Value::Bool(true));
-    let gamescope_hdr = gamescope_on && s.get("gamescope").and_then(|g| g.get("enableHdr")) == Some(&Value::Bool(true));
     // `DXVK_FRAME_RATE` and `VKD3D_FRAME_RATE` with the same value are one limit.
     let mut dxvk: Option<String> = None;
     let mut rest: Vec<Value> = Vec::new();
@@ -222,8 +219,6 @@ fn read_env(mut env: Vec<(String, String)>, gamescope_on: bool, mako_launcher: O
             s.insert((*name).into(), Value::Bool(true));
         } else if let Some((name, _)) = INVERTED.iter().find(|(_, var)| *var == key).filter(|_| one) {
             s.insert((*name).into(), Value::Bool(false));
-        } else if key == DXVK_HDR && one && gamescope_hdr {
-            // Part of gamescope's HDR.
         } else if key == DXVK_HUD && value == "fps" {
             s.insert("showFps".into(), Value::Bool(true));
         } else if DXVK_FRAME_RATE.contains(&key.as_str()) && is_number(&value) && (dxvk.as_ref() == Some(&value) || !limited(s)) {
@@ -434,10 +429,6 @@ pub fn build_with(settings: &Settings, wrap: &str, probe: &dyn heronite_launch::
         if mangohud_limit.is_some() || hud == Hud::Hidden {
             set(MANGOHUD_CONFIG, &config);
         }
-    }
-    let hdr_var = g.env_options.iter().any(|(k, _)| k == DXVK_HDR);
-    if g.gamescope.enable_upscaling && g.gamescope.enable_hdr && !hdr_var {
-        set(DXVK_HDR, "1");
     }
     let (frame_gen_vars, frame_gen_wrapper) = frame_gen::build(settings, &g);
     for (k, v) in &frame_gen_vars {
@@ -650,17 +641,13 @@ mod tests {
 
     #[test]
     fn gamescope_hdr_and_sharpness_read_back() {
-        // HDR brings DXVK's along; the old sharpness flag reads as the new one.
+        // The old sharpness flag reads as the new one.
         let p = parse("gamescope -F nis --fsr-sharpness 7 --hdr-enabled -- %command%");
         let g = &p.settings["gamescope"];
         assert_eq!((&g["enableHdr"], &g["sharpness"], &g["upscaleMethod"]), (&json!(true), &json!("7"), &json!("nis")));
-        assert_eq!(build(&p.settings, WRAP), "DXVK_HDR=1 gamescope -F nis --sharpness 7 --hdr-enabled -- %command%");
-        assert_eq!(roundtrip("DXVK_HDR=1 gamescope --hdr-enabled -- %command%"), "DXVK_HDR=1 gamescope --hdr-enabled -- %command%");
-        assert!(env(&parse("DXVK_HDR=1 gamescope --hdr-enabled -- %command%")).is_empty());
+        assert_eq!(build(&p.settings, WRAP), "gamescope -F nis --sharpness 7 --hdr-enabled -- %command%");
         // HDR with only a limit keeps gamescope's own settings on.
         assert_eq!(parse("gamescope -r 60 --hdr-enabled -- %command%").settings["gamescope"]["enableUpscaling"], true);
-        // Without gamescope's HDR the variable is the user's.
-        assert_eq!(env(&parse("DXVK_HDR=1 %command%")), [("DXVK_HDR".into(), "1".into())]);
         // A sharpness without FSR or NIS is kept as written.
         assert_eq!(roundtrip("gamescope -S integer --sharpness 3 -- %command%"), "gamescope -S integer --sharpness 3 -- %command%");
     }

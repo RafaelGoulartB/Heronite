@@ -215,10 +215,6 @@ pub fn setup_wine_env_vars(s: &GameSettings, game_id: &str, runtime_dir: &str, p
             }
         }
     }
-    // gamescope's HDR reaches DirectX games only when DXVK offers it.
-    if s.gamescope.enable_upscaling && s.gamescope.enable_hdr {
-        ret.insert("DXVK_HDR".into(), "1".into());
-    }
     if s.enable_wow64 {
         if is_proton {
             ret.insert("PROTON_USE_WOW64".into(), "1".into());
@@ -710,18 +706,15 @@ mod tests {
         let probe = FakeProbe::new("/h").with_bin("gamescope", "/usr/bin/gamescope");
         let w = build_wrappers(&s, &probe, None).wrappers;
         assert_eq!(w, ["/usr/bin/gamescope", "-F", "fsr", "--sharpness", "5", "-f", "--hdr-enabled", "--"]);
-        assert_eq!(setup_wine_env_vars(&s, "0", "/r", &probe).get("DXVK_HDR").map(String::as_str), Some("1"));
         // Before 3.12: the old flag, and no HDR (it would stop gamescope).
         let old = FakeProbe { old_gamescope: true, ..probe.clone() };
         assert_eq!(build_wrappers(&s, &old, None).wrappers, ["/usr/bin/gamescope", "-U", "--fsr-sharpness", "5", "-f", "--"]);
-        // Integer scaling has no sharpness; gamescope off, no HDR anywhere.
+        // Integer scaling has no sharpness; gamescope off, none of it.
         let mut g = s.gamescope.clone();
         g.upscale_method = "integer".into();
         assert!(!gamescope_args(&g, false, false, None).iter().any(|a| a == "--sharpness"));
         g.enable_upscaling = false;
         assert_eq!(gamescope_args(&g, false, false, None), ["--"]);
-        let off = settings(json!({"wineVersion": proton, "gamescope": {"enableHdr": true}}));
-        assert!(!setup_wine_env_vars(&off, "0", "/r", &probe).contains_key("DXVK_HDR"));
     }
 
     #[test]
