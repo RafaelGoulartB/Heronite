@@ -196,6 +196,9 @@ pub struct SettingsPanel {
     /// What the game's Proton offers the GPU tab: `(its bin, features)`.
     pub(super) proton_features: Option<(String, heronite_launch::gpu::detect::ProtonFeatures)>,
     pub(super) gamescope_installed: bool,
+    /// gamescope's settings are shown under its row (it opens them when
+    /// turned on; its chevron shows or hides them).
+    pub(super) gamescope_open: bool,
     pub(super) mangohud_installed: bool,
     pub(super) runtimes: (bool, bool),
     /// Frame generation on this machine (`None` while looked for).
@@ -334,8 +337,10 @@ impl SettingsPanel {
             tool_toggle: None,
             machine: None,
             proton_features: None,
+            // `HERONITE_DEBUG_GAMESCOPE=1`: as if gamescope were installed (`=open`: and its settings shown).
             gamescope_installed: crate::env::flag("HERONITE_DEBUG_GAMESCOPE")
                 || heronite_launch::Probe::which(&heronite_launch::SystemProbe, "gamescope").is_some(),
+            gamescope_open: crate::env::value("HERONITE_DEBUG_GAMESCOPE").as_deref() == Some("open"),
             // `HERONITE_DEBUG_NO_MANGOHUD=1`: as if MangoHud were not installed.
             mangohud_installed: !crate::env::flag("HERONITE_DEBUG_NO_MANGOHUD")
                 && heronite_launch::Probe::which(&heronite_launch::SystemProbe, "mangohud").is_some(),
@@ -501,6 +506,8 @@ impl SettingsPanel {
             "upscaleHeight": "",
             "upscaleWidth": "",
             "upscaleMethod": "fsr",
+            "enableHdr": false,
+            "sharpness": "",
             "fpsLimiter": "",
             "fpsLimiterNoFocus": "",
             "additionalOptions": ""

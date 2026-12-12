@@ -14,7 +14,7 @@ use heronite_launch::wine_tools::WineTool;
 use serde_json::{json, Value};
 
 use super::advanced::{PairTable, ENV, WRAPPERS};
-use super::gamescope::{UPSCALE_METHODS, WINDOW_TYPES};
+use super::gamescope::{has_sharpness, sharpness_index, sharpness_options, sharpness_value, UPSCALE_METHODS, WINDOW_TYPES};
 use super::logic::{self, launcher_args_error, pairs};
 use super::saves::{GOG_MODES, MODES};
 use super::{GlobalView, Section, SettingsPanel};
@@ -667,14 +667,23 @@ impl SettingsPanel {
         let gs_toggle = |field: &'static str, label: &str| {
             item(Row::toggle(SharedString::from(format!("g:{field}")), label.to_string(), self.gs_flag(field)), Act::GsToggle(field))
         };
-        let mut v = vec![gs_toggle("enableUpscaling", tr!("gamescope upscaling"))];
+        let mut v = vec![gs_toggle("enableUpscaling", tr!("gamescope"))];
         if self.gs_flag("enableUpscaling") {
             v.push(gs_choice("c:gs-method", "upscaleMethod", tr!("Upscale method"), &UPSCALE_METHODS));
+            if has_sharpness(g.get("upscaleMethod").and_then(Value::as_str).unwrap_or("")) {
+                let current = g.get("sharpness").and_then(Value::as_str).unwrap_or("");
+                let opts = sharpness_options().into_iter().map(SharedString::from).collect();
+                v.push(item(
+                    Row::choice("c:gs-sharpness", tr!("Sharpness"), opts, sharpness_index(current)),
+                    Act::Choice(Rc::new(|this, i, cx| this.set_gamescope("sharpness", Value::String(sharpness_value(i)), cx))),
+                ));
+            }
             v.push(self.c_text("gs.gameWidth", tr!("Game width"), cx));
             v.push(self.c_text("gs.gameHeight", tr!("Game height"), cx));
             v.push(self.c_text("gs.upscaleWidth", tr!("Screen width"), cx));
             v.push(self.c_text("gs.upscaleHeight", tr!("Screen height"), cx));
             v.push(gs_choice("c:gs-window", "windowType", tr!("Window"), &WINDOW_TYPES));
+            v.push(gs_toggle("enableHdr", "HDR"));
             v.push(gs_toggle("enableForceGrabCursor", tr!("Keep the mouse in the game")));
             v.push(self.c_text("gs.additionalOptions", tr!("Extra gamescope options"), cx));
         }

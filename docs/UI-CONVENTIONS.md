@@ -1079,7 +1079,12 @@ end of a field's label line, after the caption of a card that is one setting or 
 console: a dot after the label, Y resets, a "Reset this tab" row). A new setting is one entry of its
 `GROUPS`, keyed by the row, input or setting id. The Launch tab ends with "How the game starts"
 (`launch_preview.rs`): the command and variables of a launch built from the settings on screen, grouped
-by the setting each comes from (`HERONITE_DEBUG_PREVIEW=1` opens it).
+by the setting each comes from (`HERONITE_DEBUG_PREVIEW=1` opens it). Performance's "Image" card ends with
+gamescope (Linux only): one row with its switch and, while it is on, a chevron (⌄ / ⌃) that shows or hides its
+settings indented under it (upscale method and FSR / NIS sharpness, sizes, window, HDR, mouse, extra options); turning
+it on opens them, and closed the row's line sums them up ("1280×720 → 2560×1440 · AMD FSR 1 · Fullscreen · HDR").
+gamescope's HDR also sets `DXVK_HDR=1` for the games Wine or Proton run. `HERONITE_DEBUG_GAMESCOPE=1` acts as if it
+were installed, `=open` with its settings shown.
 
 **Mods manager** (`dialogs/mods/`, `docs/MODS.md`): a 720px `drawer` for one game, opened by the game action "Mods" (context
 menu in the group of ReShade, palette; installed PC games, not emulated, not console mode), by the "Mods" row of the facts card
