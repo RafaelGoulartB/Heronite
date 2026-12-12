@@ -111,8 +111,10 @@ impl ksni::Tray for HeroniteTray {
                         .into()
                 }
                 Row::Quit => StandardItem {
+                    // No icon: bars look `application-exit` up in their own
+                    // icon theme, and one without it (Adwaita has only the
+                    // symbolic one) draws a missing-file picture instead.
                     label: tr!("Quit").into(),
-                    icon_name: "application-exit".into(),
                     activate: Box::new(|t: &mut Self| t.send(TrayCmd::Quit)),
                     ..Default::default()
                 }
