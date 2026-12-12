@@ -100,6 +100,8 @@ pub(super) struct Facts {
     pub related: super::focus::RelatedUi,
     /// Chip rows of Details showing every value, by label.
     pub details_open: Vec<SharedString>,
+    /// The overview shows all of a long text; closed again for each game.
+    pub overview_open: bool,
     /// Day of the Timeline's activity bars under the pointer.
     pub timeline_hover: Option<chrono::NaiveDate>,
     /// Timeline of the focused game and what it was built from.
@@ -170,6 +172,7 @@ impl CollectionView {
         };
         self.facts.timeline_hover = None;
         self.facts.details_open.clear();
+        self.facts.overview_open = false;
         // The sections are built again for the new game: no leave event comes.
         self.facts.titles = Default::default();
         let (Some(lib), Some(key)) = (self.lib.clone(), target) else { return };

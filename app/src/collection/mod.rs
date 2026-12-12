@@ -52,6 +52,7 @@ mod list_row;
 mod list_view;
 mod live_stage;
 mod load;
+mod local_texts;
 mod look;
 mod metadata_menu;
 mod metadata_pill;
@@ -247,6 +248,8 @@ pub struct CollectionView {
     shots: screenshots::Shots,
     /// "Store media" of the focused game (`store_media/`).
     media: store_media::StoreMediaUi,
+    /// The focused game's description in the interface language (`local_texts.rs`).
+    local_texts: local_texts::LocalTexts,
     toast_task: Option<Task<()>>,
     images: ImageStore,
     /// Shared with the command palette (Ctrl K), which only reads it.
@@ -513,6 +516,7 @@ impl CollectionView {
             mods: Default::default(),
             shots: Default::default(),
             media: Default::default(),
+            local_texts: Default::default(),
             images,
             cover_chains: Default::default(),
             stage_chains: HashMap::new(),
@@ -814,6 +818,7 @@ impl CollectionView {
         self.sync_view_menu(window, cx);
         self.sync_onboarding(window, cx);
         self.sync_language(window, cx);
+        self.sync_local_texts(cx);
         self.sync_look(cx);
         self.sync_facts(cx);
         self.sync_journal(window, cx);

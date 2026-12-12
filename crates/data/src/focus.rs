@@ -5,6 +5,13 @@
 //! [`Details::base`] (used when the library loads) has no Steam or wiki data.
 //! [`focus_details`] reads the Steam details cache of the focused game, which
 //! is the only per-game file read, and merges it in.
+//!
+//! The description follows the interface language without touching the
+//! stored record ([`localized_steam_id`]): the Steam store's text in that
+//! language stands in for a description that is English only (IGDB,
+//! LaunchBox, Lutris) or missing, and for one taken from Steam in another
+//! language. Text the user wrote, or that came from a source that may
+//! already be in their language (the store, Playnite, an extension), stays.
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -12,8 +19,9 @@ use serde_json::Value;
 use crate::collection::format_playtime_minutes;
 use crate::hltb::{HltbEntry, WikiCache, WikiEntry};
 use crate::library::{CollectionGame, Library};
-use crate::models::{CollectionGameMetadata, GameInfo, LocalGameMeta};
+use crate::models::{CollectionGameMetadata, GameInfo, LocalGameMeta, MetadataSettings};
 use crate::paths::DataPaths;
+use crate::source_prefs::{is_field_on, is_on};
 use crate::text::{format_timestamp, split_names, to_plain_text, DateLocale};
 
 /// `local_library/steam-details/{appId}.{lang}.json` (the `CollectionSteamDetails`
@@ -276,15 +284,87 @@ pub fn focus_meta_line(release_date: Option<&str>, platform: &str, genres: &[Str
     parts.join(" · ")
 }
 
-/// Details of `game` for the Focus panel. Reads the Steam details cache only
-/// when the TS would fetch it: the game has no Collection metadata entry at
-/// all and has a Steam app id.
-pub fn focus_details(paths: &DataPaths, game: &CollectionGame, language: &str, wiki: Option<&WikiEntry>) -> Details {
+/// Description sources whose texts are only in English.
+const ENGLISH_ONLY: [&str; 3] = ["igdb", "launchbox", "lutris"];
+
+/// The Steam app whose store texts in `language` (a Heroic code: `pt-BR`,
+/// `zh-CN`...) the Focus shows in place of `game`'s stored description, when
+/// they are cached ([`load_steam_details`]). `None` keeps the stored text:
+/// a game without a record or a Steam app id, a record that says the game is
+/// not on Steam, Steam's descriptions switched off in Settings → Metadata,
+/// and a description the user wrote or that came from a source that may be
+/// in their language already. Otherwise a description from Steam follows
+/// every language, and an English-only or missing one every language but
+/// English.
+pub fn localized_steam_id<'a>(game: &'a CollectionGame, language: &str, settings: &MetadataSettings) -> Option<&'a str> {
+    let md = game.metadata.as_deref()?;
+    if !is_on(settings, "steam") || !is_field_on(settings, "steam", "description") || is_not_on_steam(md) {
+        return None;
+    }
+    let english = steam_language(language) == "english";
+    let replaceable = match md.field_sources.get("description").map(String::as_str) {
+        Some("steam") => true,
+        Some(source) => ENGLISH_ONLY.contains(&source) && !english,
+        None => md.description.as_deref().is_none_or(|d| d.trim().is_empty()) && !english,
+    };
+    if !replaceable {
+        return None;
+    }
+    [md.steam_app_id.as_deref(), game.steam_app_id.as_deref()]
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .find(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// `notOn` of the record (`heronite_metadata::record`) names Steam: the user
+/// said the game is not there.
+fn is_not_on_steam(md: &CollectionGameMetadata) -> bool {
+    md.extra.get("notOn").and_then(Value::as_array).is_some_and(|list| list.iter().any(|s| s.as_str() == Some("steam")))
+}
+
+impl Details {
+    /// Shows `steam`'s description instead of the record's, as a description
+    /// from Steam is shown: the store page's HTML in the Focus, its short
+    /// text where the overview is plain (console mode). A store page with no
+    /// text in the language answers in English, which is then shown.
+    fn localize_description(&mut self, steam: &SteamDetails) {
+        let text = if steam.short_description.trim().is_empty() { &steam.description_html } else { &steam.short_description };
+        let plain = decode_entities(&to_plain_text(text));
+        if plain.trim().is_empty() {
+            return;
+        }
+        self.description = plain;
+        self.description_html = Some(steam.description_html.clone()).filter(|h| !h.trim().is_empty());
+    }
+}
+
+/// The entities in Steam's texts (`&quot;Pals&quot;`), decoded as the metadata
+/// crate's `strip_html` does for the stored description.
+fn decode_entities(text: &str) -> String {
+    text.replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+}
+
+/// Details of `game` for the Focus panel, in `language` (a Heroic code). Reads
+/// the Steam details cache when the TS would fetch it (the game has no
+/// Collection metadata entry at all and has a Steam app id), and when its
+/// store text stands in for the stored description ([`localized_steam_id`]).
+pub fn focus_details(
+    paths: &DataPaths,
+    game: &CollectionGame,
+    language: &str,
+    settings: &MetadataSettings,
+    wiki: Option<&WikiEntry>,
+) -> Details {
     let steam = match (&game.metadata, &game.steam_app_id) {
         (None, Some(id)) => load_steam_details(paths, id, language).or_else(|| load_steam_details(paths, id, "en")),
         _ => None,
     };
-    Details::compute(&game.game, game.meta.as_deref(), game.metadata.as_deref(), steam.as_ref(), wiki)
+    let mut details = Details::compute(&game.game, game.meta.as_deref(), game.metadata.as_deref(), steam.as_ref(), wiki);
+    if let Some(local) = localized_steam_id(game, language, settings).and_then(|id| load_steam_details(paths, id, language)) {
+        details.localize_description(&local);
+    }
+    details
 }
 
 /// Everything the Focus panel of one game shows, in one call.
@@ -305,10 +385,13 @@ pub struct FocusData {
 }
 
 /// Merges Steam details (read from the cache, only when Heronite would show
-/// them) and the wiki cache into the Focus values of `game`.
+/// them) and the wiki cache into the Focus values of `game`, in the current
+/// interface language (`library.settings.language` keeps the one the library
+/// loaded in).
 pub fn focus_data(library: &Library, game: &CollectionGame, wiki: &WikiCache) -> FocusData {
     let entry = wiki.lookup(&game.title, &game.game.title);
-    let details = focus_details(&library.paths, game, &library.settings.language, entry.as_ref());
+    let language = heronite_i18n::current().code();
+    let details = focus_details(&library.paths, game, language, &library.settings.metadata, entry.as_ref());
     let locale = library.date_locale;
     FocusData {
         meta_line: details.meta_line(locale),
@@ -369,12 +452,12 @@ mod tests {
         )
         .unwrap();
         let with_meta = game_with("steam_400", "sideload", |_, _, _, meta, _| meta.steam_app_id = Some("400".into()));
-        let d = focus_details(&paths, &with_meta, "en", None);
+        let d = focus_details(&paths, &with_meta, "en", &MetadataSettings::default(), None);
         assert!(d.description_html.is_none(), "metadata entry present: no Steam fetch in Heronite");
 
         let mut bare = game_with("steam_400", "sideload", |_, _, _, meta, _| meta.steam_app_id = Some("400".into()));
         std::sync::Arc::get_mut(&mut bare).unwrap().metadata = None;
-        let d = focus_details(&paths, &bare, "en", None);
+        let d = focus_details(&paths, &bare, "en", &MetadataSettings::default(), None);
         assert_eq!(d.description_html.as_deref(), Some("<p>Long</p>"));
         assert_eq!(d.description, "Short");
         assert_eq!(d.genres, ["Action"]);
@@ -383,6 +466,107 @@ mod tests {
         assert_eq!(d.features, ["Single-player"]);
         // other language: no cache file, nothing merged
         assert!(load_steam_details(&paths, "400", "pt-BR").is_none());
+    }
+
+    /// `local_library/steam-details/400.{lang}.json`, which Steam `answered` in.
+    fn write_details(paths: &DataPaths, lang: &str, answered: &str, short: &str, html: &str) {
+        let file = paths.steam_details("400", lang);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let body = json!({"steamAppId": "400", "language": answered, "name": "Portal", "shortDescription": short, "descriptionHtml": html, "storeUrl": "u", "fetchedAt": 1});
+        std::fs::write(file, body.to_string()).unwrap();
+    }
+
+    /// A Steam game (app 400) whose record's description came from `source`.
+    fn described(source: Option<&str>, description: &str, f: impl FnOnce(&mut CollectionGameMetadata)) -> std::sync::Arc<CollectionGame> {
+        crate::library::tests_support::game_with("steam_400", "sideload", |_, _, md, meta, _| {
+            meta.steam_app_id = Some("400".into());
+            md.description = Some(description.to_owned()).filter(|d| !d.is_empty());
+            if let Some(source) = source {
+                md.field_sources.insert("description".into(), source.into());
+            }
+            f(md);
+        })
+    }
+
+    #[test]
+    fn english_only_descriptions_follow_the_interface_language() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let settings = MetadataSettings::default();
+        write_details(&paths, "brazilian", "brazilian", "Curto &amp; &quot;bom&quot;", "<p>Longo</p>");
+        write_details(&paths, "schinese", "schinese", "简短", "<p>详细</p>");
+        let igdb = described(Some("igdb"), "From IGDB", |_| {});
+
+        let d = focus_details(&paths, &igdb, "pt-BR", &settings, None);
+        assert_eq!(d.description, "Curto & \"bom\"");
+        assert_eq!(d.description_html.as_deref(), Some("<p>Longo</p>"), "shown as a description from Steam");
+        assert_eq!(focus_details(&paths, &igdb, "zh-CN", &settings, None).description, "简短");
+        for source in ["launchbox", "lutris"] {
+            let other = described(Some(source), "English text", |_| {});
+            assert_eq!(focus_details(&paths, &other, "pt-BR", &settings, None).description, "Curto & \"bom\"", "{source}");
+        }
+        // English keeps IGDB's text; so does a language not cached yet.
+        assert_eq!(focus_details(&paths, &igdb, "en", &settings, None).description, "From IGDB");
+        assert_eq!(focus_details(&paths, &igdb, "fr", &settings, None).description, "From IGDB");
+        // A store page with no German text answers in English: Steam's text is shown.
+        write_details(&paths, "german", "english", "Short", "<p>Long</p>");
+        let d = focus_details(&paths, &igdb, "de", &settings, None);
+        assert_eq!((d.description.as_str(), d.description_html.as_deref()), ("Short", Some("<p>Long</p>")));
+    }
+
+    #[test]
+    fn a_description_from_steam_follows_every_language_with_its_html() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let settings = MetadataSettings::default();
+        write_details(&paths, "brazilian", "brazilian", "Curto", "<p>Longo</p>");
+        write_details(&paths, "english", "english", "Short", "<p>Long</p>");
+        let steam = described(Some("steam"), "Kurz (fetched in German)", |_| {});
+        let d = focus_details(&paths, &steam, "pt-BR", &settings, None);
+        assert_eq!((d.description.as_str(), d.description_html.as_deref()), ("Curto", Some("<p>Longo</p>")));
+        let d = focus_details(&paths, &steam, "en", &settings, None);
+        assert_eq!((d.description.as_str(), d.description_html.as_deref()), ("Short", Some("<p>Long</p>")));
+
+        // A record without a description gets Steam's text, but not in English
+        // (where nothing changes).
+        let empty = described(None, "", |_| {});
+        let d = focus_details(&paths, &empty, "pt-BR", &settings, None);
+        assert_eq!((d.description.as_str(), d.description_html.as_deref()), ("Curto", Some("<p>Longo</p>")));
+        let d = focus_details(&paths, &empty, "en", &settings, None);
+        assert_eq!((d.description.as_str(), d.description_html), ("", None));
+    }
+
+    #[test]
+    fn the_users_text_and_their_steam_choices_stay() {
+        use crate::source_prefs::{set_field_on, set_on};
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        write_details(&paths, "brazilian", "brazilian", "Curto", "<p>Longo</p>");
+        let on = MetadataSettings::default();
+        for source in ["manual", "store", "playnite", "my-extension"] {
+            let game = described(Some(source), "Kept", |_| {});
+            assert_eq!(localized_steam_id(&game, "pt-BR", &on), None, "{source}");
+            assert_eq!(focus_details(&paths, &game, "pt-BR", &on, None).description, "Kept", "{source}");
+        }
+        let igdb = described(Some("igdb"), "From IGDB", |_| {});
+        assert_eq!(localized_steam_id(&igdb, "pt-BR", &on), Some("400"));
+        let mut off = MetadataSettings::default();
+        set_on(&mut off, "steam", false);
+        assert_eq!(localized_steam_id(&igdb, "pt-BR", &off), None, "Steam switched off");
+        let mut field_off = MetadataSettings::default();
+        set_field_on(&mut field_off, "steam", "description", false);
+        assert_eq!(localized_steam_id(&igdb, "pt-BR", &field_off), None, "Steam's descriptions switched off");
+        let not_on = described(Some("igdb"), "From IGDB", |md| {
+            md.extra.insert("notOn".into(), json!(["steam"]));
+        });
+        assert_eq!(localized_steam_id(&not_on, "pt-BR", &on), None, "the user said it is not on Steam");
+        // The record's Steam page goes first; a game with none has nothing to show.
+        let linked = described(Some("igdb"), "From IGDB", |md| md.steam_app_id = Some("620".into()));
+        assert_eq!(localized_steam_id(&linked, "pt-BR", &on), Some("620"));
+        let no_id = crate::library::tests_support::game_with("gog_1", "gog", |_, _, md, _, _| {
+            md.field_sources.insert("description".into(), "igdb".into());
+        });
+        assert_eq!(localized_steam_id(&no_id, "pt-BR", &on), None);
     }
 
     fn game(extra: Value) -> GameInfo {
