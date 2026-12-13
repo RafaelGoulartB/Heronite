@@ -326,7 +326,7 @@ impl CollectionView {
         let key = SharedString::from(g.key.clone());
         let art_h = wheel_art_h(w, body_h);
         let art = self.console_wide_art(&key, w, art_h, 200, window);
-        let logo = self.console_logo(&key, w * 0.55, art_h * 0.34, true, window);
+        let logo = self.console_title_logo(&key, w * 0.55, art_h * 0.34, true, window);
         let no_logo = logo.is_none();
         let dash = || "\u{2014}".to_string();
         let status = self.console_status(g);

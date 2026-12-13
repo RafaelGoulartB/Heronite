@@ -122,6 +122,14 @@ pub(super) const SHELF_LAYOUTS: &[Layout] = &[Layout::Shelves, Layout::Cinema, L
 pub(super) const LIMITS: [u32; 4] = [10, 20, 40, 0];
 
 pub(super) static OPTS: &[Opt] = &[
+    tgl!(
+        "appearance.physical_media_logos",
+        Appearance,
+        n_!("Cartridge/disc art beside logos"),
+        n_!("May re-download the LaunchBox database."),
+        &[],
+        show_physical_media_logos
+    ),
     sel!(
         "nav.start_on",
         Navigation,

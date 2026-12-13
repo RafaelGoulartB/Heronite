@@ -336,7 +336,7 @@ impl CollectionView {
     pub(super) fn console_name(&mut self, g: &CollectionGame, size: HeroSize, window: &Window) -> AnyElement {
         if look::theme().hero.title == HeroTitle::Logo {
             let key = SharedString::from(g.key.clone());
-            if let Some(src) = self.console_logo(&key, size.logo.0, size.logo.1, false, window) {
+            if let Some(src) = self.console_title_logo(&key, size.logo.0, size.logo.1, false, window) {
                 return logo_element(src, size.logo.0, size.logo.1, window);
             }
         }

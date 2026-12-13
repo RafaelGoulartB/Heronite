@@ -52,6 +52,6 @@ pub use job::*;
 pub use providers::{PlayniteGame, PlayniteSource};
 pub use record::SourceMatch;
 pub use review::{MatchChoice, MatchPick, ReviewEntry, ReviewItem, ReviewReason};
-pub use service::MetadataService;
+pub use service::{MetadataService, PhysicalMediaLookup};
 pub use sources::{MetadataSource, SourceContext, SourceDescriptor, SourceGame, SourceKind, SourceRegistry};
 pub use types::*;

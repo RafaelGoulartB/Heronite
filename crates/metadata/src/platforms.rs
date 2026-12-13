@@ -350,6 +350,15 @@ pub fn by_id(id: &str) -> Option<&'static Platform> {
     PLATFORMS.iter().find(|p| p.id == id)
 }
 
+/// LaunchBox platforms compatible with a resolved system ID. A profile can
+/// distinguish Game Boy Color even though the catalog groups it with Game Boy.
+pub(crate) fn launchbox_platforms_for_system(system_id: &str) -> &'static [&'static str] {
+    match system_id {
+        "nintendo_gameboycolor" => &["Nintendo Game Boy Color"],
+        _ => by_id(system_id).map_or(&[], |p| p.names_in(Database::LaunchBox)),
+    }
+}
+
 /// The platform `text` names: its id, its name or an alias (any case,
 /// spaces and punctuation ignored).
 pub fn by_name(text: &str) -> Option<&'static Platform> {

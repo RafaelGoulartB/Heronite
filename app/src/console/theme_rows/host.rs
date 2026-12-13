@@ -150,6 +150,7 @@ pub fn change<H: Host>(h: &mut H, cmd: &Command, cx: &mut Context<H>) -> bool {
         }
         // The controller's, not the theme's: no Undo step.
         "controls.glyphs" | "controls.confirm" => themes::update(&app, |p| p.controller = probe.controller),
+        "appearance.physical_media_logos" => themes::update(&app, |p| p.show_physical_media_logos = probe.show_physical_media_logos),
         _ => {
             st.remember(cmd);
             let data = &st.data;

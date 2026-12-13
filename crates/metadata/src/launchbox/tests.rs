@@ -57,6 +57,27 @@ fn found(lb: &LaunchBox, paths: &DataPaths, game: &SourceGame) -> Option<(i64, M
 }
 
 #[test]
+fn physical_upgrade_cancelled_at_publication_preserves_the_open_index() {
+    let (_dir, paths) = with_index();
+    let files = LaunchBox::files(&paths);
+    let db = LaunchBox::new();
+    let index = files.index();
+    std::fs::copy(&index, files.index_part()).unwrap();
+    rusqlite::Connection::open(&index).unwrap().execute("DELETE FROM meta WHERE key = 'physical_media'", []).unwrap();
+    let original = std::fs::read(&index).unwrap();
+    assert!(db.physical_media_upgrade_due(&paths, "299", "nintendo_super_nes"));
+    let progress = DownloadProgress::new();
+    progress.cancel();
+    let mut published = false;
+    let error = db.publish_index(&files, &progress, Some(&mut published)).unwrap_err();
+    assert!(is_cancelled(&error) && !published);
+    assert!(!files.index_part().exists());
+    assert_eq!(std::fs::read(&index).unwrap(), original);
+    assert!(db.by_id(&paths, "299").into_option().is_some());
+    assert!(db.physical_media_upgrade_due(&paths, "299", "nintendo_super_nes"));
+}
+
+#[test]
 fn the_index_keeps_what_the_source_uses() {
     let (_dir, paths) = with_index();
     let index = Index::open(&LaunchBox::index_path(&paths)).unwrap();
@@ -92,6 +113,33 @@ fn the_store_media_take_a_games_gameplay_screenshots() {
     assert_eq!((m.source.as_str(), m.page.as_str()), ("launchbox", "https://gamesdb.launchbox-app.com/games/details/1318"));
     assert_eq!(m.screenshots.len(), 2);
     assert!(m.screenshots.iter().all(|s| s.full.starts_with("https://lb.test/images/") && s.thumb == s.full));
+}
+
+#[test]
+fn physical_pictures_are_typed_regional_and_bounded() {
+    let (_dir, paths) = with_index();
+    let lb = LaunchBox::new();
+    let na = region_order("North America", Lang::En);
+    let eu = region_order("Europe", Lang::En);
+    let files = |id, platform, order: &[String]| lb.physical_media_files(&paths, id, platform, order);
+    // Exact region before medium style: the American cart is 3D.
+    assert_eq!(files("299", "nintendo_super_nes", &na)[0], "00000000-0000-4000-8000-000000000007.png");
+    assert_eq!(files("299", "nintendo_super_nes", &eu)[0], "00000000-0000-4000-8000-000000000012.png");
+    // Within a region a straight-on cart comes first.
+    assert_eq!(files("1255", "nintendo_super_nes", &na)[0], "r2_00000000-0000-4000-8000-000000000003.png");
+    assert_eq!(files("2638", "nintendo_gameboyadvance", &na)[0], "r2_00000000-0000-4000-8000-000000000018.png");
+    // This three-disc game has nine scans across three regions. The index
+    // keeps two per region, and the artwork service gets at most four.
+    let index = Index::open(&LaunchBox::index_path(&paths)).unwrap();
+    let (_, images) = index.physical_images(525).unwrap().unwrap();
+    assert_eq!(images.iter().filter(|i| i.kind == ImageKind::Disc).count(), 6);
+    assert!(!index.game(525).unwrap().unwrap().images.iter().any(|i| i.kind == ImageKind::Disc), "normal lookups skip physical pictures");
+    let discs = files("525", "sony_playstation", &eu);
+    assert_eq!(discs.len(), 4);
+    assert_eq!(&discs[..2], ["00000000-0000-4000-8000-000000000004.png", "00000000-0000-4000-8000-000000000011.png"]);
+    assert!(files("525", "nintendo_gamecube", &eu).is_empty(), "stale ID on the wrong platform");
+    assert!(files("914", "pc_windows", &na).is_empty());
+    assert!(files("1318", "nintendo_super_nes", &na).is_empty(), "a box or clear logo cannot stand in for a cart");
 }
 
 #[test]
@@ -426,6 +474,9 @@ fn lookups_are_fast_on_a_full_size_index() {
         ));
         xml.push_str(&format!("<GameImage><DatabaseID>{i}</DatabaseID><FileName>{i}.jpg</FileName><Type>Box - Front</Type><Region>World</Region></GameImage>\n"));
     }
+    for i in (0..150_000).step_by(10) {
+        xml.push_str(&format!("<GameImage><DatabaseID>{i}</DatabaseID><FileName>{i}.png</FileName><Type>Cart - Front</Type><Region>World</Region></GameImage>\n"));
+    }
     xml.push_str("</LaunchBox>\n");
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
@@ -454,6 +505,14 @@ fn lookups_are_fast_on_a_full_size_index() {
     // margin, and the Windows runners' disks and file APIs slower still.
     let bound = std::time::Duration::from_millis(if cfg!(windows) { 25 } else { 5 });
     assert!(each < bound, "{each:?} per lookup");
+    let order = region_order("World", Lang::En);
+    let start = std::time::Instant::now();
+    for n in 0..200 {
+        let id = (n * 740 % 150_000).to_string();
+        assert_eq!(lb.physical_media_files(&paths, &id, "nintendo_super_nes", &order), [format!("{id}.png")]);
+    }
+    let each = start.elapsed() / 200;
+    assert!(each < bound, "{each:?} per physical picture lookup");
     let hit = emulated("sony_playstation", Some("Game Number 1 Adventure (Japan).bin"), "x");
     assert_eq!(found(&lb, &paths, &hit), Some((1, MatchedBy::ExactTitle)));
 }

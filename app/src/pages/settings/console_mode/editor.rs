@@ -292,7 +292,7 @@ fn options(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<SettingsP
 /// The cards of a group the editor shows: the theme card is the header and
 /// startup is not part of a theme.
 fn editable(list: &[Card]) -> Vec<Card> {
-    list.iter().copied().filter(|c| !matches!(c, Card::Theme | Card::Startup)).collect()
+    list.iter().copied().filter(|c| !matches!(c, Card::Theme | Card::Startup | Card::Appearance)).collect()
 }
 
 /// The options whose name or description holds `query`, under their card's title.

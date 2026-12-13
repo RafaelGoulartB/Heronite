@@ -902,6 +902,8 @@ pub struct ConsolePrefs {
     /// Console mode fills the screen: entering it goes fullscreen and leaving
     /// it switches back (F11 still toggles).
     pub fullscreen: bool,
+    /// Add matching cartridge or disc art to prominent console game logos.
+    pub show_physical_media_logos: bool,
     pub idle: Idle,
     /// The tab shown last (`nav.startOn: last`).
     pub last_tab: usize,
@@ -923,6 +925,7 @@ impl Default for ConsolePrefs {
             console_button: ConsoleButton::Off,
             open_in: OpenIn::Last,
             fullscreen: true,
+            show_physical_media_logos: false,
             idle: Idle::Off,
             last_tab: 0,
             kept_filters: KeptFilters::default(),

@@ -265,7 +265,7 @@ impl CollectionView {
         let f = fit(win_w);
         let (cover_w, cover_h) = (f.cover_w, f.cover_w * 1.5);
         let cover = self.cover(key, cover_w * kit::scale(), cover_h * kit::scale(), window.scale_factor(), 900);
-        let logo = self.console_logo(key, LOGO_W, LOGO_H, true, window);
+        let logo = self.console_title_logo_within(key, (LOGO_W, LOGO_H), f.logo_w, true, window);
         let glass = self.now_playing_glass(key, window);
         let total = format_playtime_minutes(game.playtime_minutes.max(secs / 60));
 

@@ -50,6 +50,17 @@ fn launchbox_column() {
 }
 
 #[test]
+fn launchbox_platforms_for_resolved_system_ids() {
+    for p in PLATFORMS {
+        assert_eq!(launchbox_platforms_for_system(p.id), p.names_in(Database::LaunchBox), "{}", p.id);
+    }
+    assert_eq!(launchbox_platforms_for_system("nintendo_gameboycolor"), ["Nintendo Game Boy Color"]);
+    for id in ["gbc", "Nintendo Game Boy Color", "custom-handheld"] {
+        assert!(launchbox_platforms_for_system(id).is_empty(), "{id}");
+    }
+}
+
+#[test]
 fn names_and_extensions() {
     assert_eq!(by_name("Super Nintendo Entertainment System").map(|p| p.id), Some("nintendo_super_nes"));
     assert_eq!(by_name("PlayStation 2").map(|p| p.id), Some("sony_playstation2"));

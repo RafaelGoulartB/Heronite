@@ -8,7 +8,7 @@ use heronite_data::models::CollectionGameMetadata;
 use heronite_data::num::JsNum;
 use heronite_i18n::Lang;
 
-use super::index::{ImageKind, LbGame, LbImage};
+use super::index::{may_have_alpha, ImageKind, LbGame, LbImage};
 use super::SOURCE;
 use crate::picture_size::family_of;
 use crate::platforms::{self, Database};
@@ -93,6 +93,81 @@ fn pick<'a>(images: &'a [LbImage], kinds: &[ImageKind], order: &[String]) -> Opt
 /// from scans when no region has a real one).
 pub fn box_front<'a>(game: &'a LbGame, order: &[String]) -> Option<&'a LbImage> {
     pick(&game.images, &[ImageKind::BoxFront, ImageKind::BoxFrontReconstructed], order)
+}
+
+/// A stable system ID can cover multiple LaunchBox platforms (e.g.
+/// Jaguar and Jaguar CD). Check the indexed platform against the saved
+/// match's system, then pick the medium for that specific platform.
+pub(super) fn physical_kinds(lb_platform: &str, platform_id: &str) -> &'static [ImageKind] {
+    if !platforms::launchbox_platforms_for_system(platform_id).contains(&lb_platform) {
+        return &[];
+    }
+    match lb_platform {
+        "Nintendo Entertainment System"
+        | "Super Nintendo Entertainment System"
+        | "Nintendo Game Boy"
+        | "Nintendo Game Boy Color"
+        | "Nintendo Game Boy Advance"
+        | "Nintendo 64"
+        | "Nintendo DS"
+        | "Nintendo 3DS"
+        | "Nintendo Switch"
+        | "Nintendo Virtual Boy"
+        | "Sega Genesis"
+        | "Sega 32X"
+        | "Sega Master System"
+        | "Sega Game Gear"
+        | "Sega SG-1000"
+        | "Sony Playstation Vita"
+        | "NEC TurboGrafx-16"
+        | "PC Engine SuperGrafx"
+        | "SNK Neo Geo Pocket"
+        | "SNK Neo Geo Pocket Color"
+        | "SNK Neo Geo AES"
+        | "SNK Neo Geo MVS"
+        | "WonderSwan"
+        | "WonderSwan Color"
+        | "Atari 2600"
+        | "Atari 5200"
+        | "Atari 7800"
+        | "Atari Lynx"
+        | "Atari Jaguar"
+        | "ColecoVision"
+        | "Mattel Intellivision"
+        | "GCE Vectrex" => &[ImageKind::CartFront, ImageKind::Cart3D],
+        "Nintendo GameCube"
+        | "Nintendo Wii"
+        | "Nintendo Wii U"
+        | "Sega CD"
+        | "Sega Saturn"
+        | "Sega Dreamcast"
+        | "Sony Playstation"
+        | "Sony Playstation 2"
+        | "Sony Playstation 3"
+        | "Sony Playstation 4"
+        | "Sony PSP"
+        | "Microsoft Xbox"
+        | "Microsoft Xbox 360"
+        | "NEC TurboGrafx-CD"
+        | "NEC PC-FX"
+        | "SNK Neo Geo CD"
+        | "Atari Jaguar CD"
+        | "3DO Interactive Multiplayer"
+        | "Commodore Amiga CD32" => &[ImageKind::Disc],
+        _ => &[],
+    }
+}
+
+/// Physical media candidates for an already matched emulated game.
+pub(super) fn physical_media<'a>(images: &'a [LbImage], lb_platform: &str, platform_id: &str, order: &[String]) -> Vec<&'a LbImage> {
+    let kinds = physical_kinds(lb_platform, platform_id);
+    let mut ranked: Vec<_> = images.iter().filter(|i| kinds.contains(&i.kind) && may_have_alpha(&i.file)).collect();
+    ranked.sort_unstable_by_key(|i| {
+        (order.iter().position(|r| *r == i.region).unwrap_or(order.len()), i.kind as u8, i.region.as_str(), i.file.as_str())
+    });
+    // The same picture may be listed for multiple regions.
+    let mut files = std::collections::HashSet::new();
+    ranked.into_iter().filter(|i| files.insert(i.file.as_str())).take(4).collect()
 }
 
 /// LaunchBox's picture address of `file`.
@@ -264,6 +339,37 @@ mod tests {
             pick(&only_rebuilt, &[ImageKind::BoxFront, ImageKind::BoxFrontReconstructed], &region_order("auto", Lang::En)).unwrap().file,
             "r.jpg"
         );
+    }
+
+    #[test]
+    fn physical_images_are_catalog_basenames_only() {
+        for file in ["a.png", "r2_01-AB.png", "b.WEBP"] {
+            assert!(may_have_alpha(file), "{file}");
+        }
+        for file in [".png", "a.jpg", "../cart.png", "a/b.png", r"a\b.png", "https://other.invalid/a.png", "%2e%2e.png", "a?.png"] {
+            assert!(!may_have_alpha(file), "{file}");
+        }
+    }
+
+    #[test]
+    fn physical_media_follows_the_matched_platform_and_rejects_opaque_formats() {
+        let mut images = vec![
+            img(ImageKind::Cart3D, "Europe", "eu-cart.png"),
+            img(ImageKind::CartFront, "Europe", "scan.jpg"),
+            img(ImageKind::BoxFront, "Europe", "case.png"),
+            img(ImageKind::Disc, "Europe", "disc.webp"),
+            img(ImageKind::CartFront, "World", "world.png"),
+            img(ImageKind::CartFront, "Japan", "world.png"),
+        ];
+        let order = region_order("France", Lang::En);
+        for _ in 0..2 {
+            let files =
+                |name| physical_media(&images, name, "atari_jaguar", &order).into_iter().map(|i| i.file.as_str()).collect::<Vec<_>>();
+            assert_eq!(files("Atari Jaguar"), ["eu-cart.png", "world.png"]);
+            assert_eq!(files("Atari Jaguar CD"), ["disc.webp"]);
+            assert!(files("Nintendo 64").is_empty());
+            images.reverse();
+        }
     }
 
     #[test]

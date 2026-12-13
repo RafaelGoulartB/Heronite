@@ -319,7 +319,7 @@ impl CollectionView {
         let logo_w = LOGO.0.min(width);
         // No logo: no title in its place, only the name in a quiet line over
         // the facts (the block is not left without it).
-        let name = match self.console_logo(&key, logo_w, logo_h, true, window) {
+        let name = match self.console_title_logo(&key, logo_w, logo_h, true, window) {
             Some(src) => Some(logo_element(src, logo_w, logo_h, window)),
             None => Some(
                 div()

@@ -51,6 +51,17 @@ fn toggles_choices_and_numbers_write_the_theme() {
 }
 
 #[test]
+fn physical_media_logos_are_opt_in_across_theme_changes() {
+    let mut p = ConsolePrefs::default();
+    let row = rows_of(&p, Card::Appearance).into_iter().find(|r| r.id == "appearance.physical_media_logos").unwrap();
+    assert!(matches!(row.value, Value::Toggle(false)));
+    assert!(change(&mut p, &row.id, Value::Toggle(true)));
+    assert!(run(&mut p, &Command::new("theme.use", Arg::Pick("cinema".into())), &data()));
+    assert!(p.show_physical_media_logos);
+    assert!(!is_edited(&p, &Data::default()));
+}
+
+#[test]
 fn startup_options_live_in_the_prefs_not_the_theme() {
     let mut p = ConsolePrefs::default();
     assert!(change(&mut p, "startup.open_in", choice(1)));

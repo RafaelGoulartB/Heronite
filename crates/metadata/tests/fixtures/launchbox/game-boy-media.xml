@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<LaunchBox>
+  <Game><DatabaseID>443952</DatabaseID><Name>Color Trails</Name><Platform>Nintendo Game Boy Color</Platform></Game>
+  <Game><DatabaseID>10616</DatabaseID><Name>Pocket Path</Name><Platform>Nintendo Game Boy</Platform></Game>
+  <Game><DatabaseID>2638</DatabaseID><Name>Later Letters</Name><Platform>Nintendo Game Boy Advance</Platform></Game>
+  <Game><DatabaseID>8627</DatabaseID><Name>Pocket Ridge</Name><Platform>Nintendo Game Boy Color</Platform></Game>
+
+  <!-- Synthetic regional cartridge names, with the 3D entry first in provider order. -->
+  <GameImage><DatabaseID>443952</DatabaseID><Type>Cart - 3D</Type><Region>Europe</Region><FileName>00000000-0000-4000-8000-000000000001.png</FileName></GameImage>
+  <GameImage><DatabaseID>443952</DatabaseID><Type>Cart - Front</Type><Region>Europe</Region><FileName>00000000-0000-4000-8000-000000000019.png</FileName></GameImage>
+  <GameImage><DatabaseID>10616</DatabaseID><Type>Cart - Front</Type><Region>Europe</Region><FileName>00000000-0000-4000-8000-000000000010.png</FileName></GameImage>
+  <GameImage><DatabaseID>2638</DatabaseID><Type>Cart - Front</Type><Region>Europe</Region><FileName>00000000-0000-4000-8000-000000000006.png</FileName></GameImage>
+
+  <!-- Synthetic alternatives exercise region priority, wrong types and missing usable art. -->
+  <GameImage><DatabaseID>443952</DatabaseID><Type>Cart - Front</Type><Region>World</Region><FileName>world-cart.png</FileName></GameImage>
+  <GameImage><DatabaseID>443952</DatabaseID><Type>Cart - Front</Type><Region>Europe</Region><FileName>opaque-scan.jpg</FileName></GameImage>
+  <GameImage><DatabaseID>443952</DatabaseID><Type>Disc</Type><Region>Europe</Region><FileName>wrong-disc.png</FileName></GameImage>
+  <GameImage><DatabaseID>443952</DatabaseID><Type>Box - Front</Type><Region>Europe</Region><FileName>wrong-box.png</FileName></GameImage>
+  <GameImage><DatabaseID>8627</DatabaseID><Type>Clear Logo</Type><Region>World</Region><FileName>logo-only.png</FileName></GameImage>
+</LaunchBox>
