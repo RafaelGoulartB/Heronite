@@ -51,6 +51,12 @@ impl GameIcons {
         }
     }
 
+    /// Whether `app_name` is in the library, as [`prepare`](Self::prepare) read it; `true` when it could not be read (no game is left out then).
+    pub fn in_library(&self, app_name: &str) -> bool {
+        let s = self.state();
+        s.stamp.is_none() || s.chains.contains_key(app_name)
+    }
+
     /// The picture of `app_name`, `size` px square; `None` when the game has none on disk, or was not in [`prepare`](Self::prepare)'s list.
     pub fn get(&self, app_name: &str, size: u32) -> Option<Icon> {
         let decoded = self.decoded(app_name, size)?;

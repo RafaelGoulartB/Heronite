@@ -30,10 +30,16 @@ struct Menu {
 }
 
 impl Menu {
+    /// The games on disk the menu lists, their pictures ready.
+    fn games(&self) -> TrayGames {
+        let games = TrayGames::load(&self.data_paths);
+        self.pictures.prepare(&games.app_names());
+        games.shown(self.max_recent, |app| self.pictures.in_library(app))
+    }
+
     /// The menu as it is when it opens: the recent games and favourites on disk, with their pictures at `icon_size`; the label of Show/Hide for the window's state; the interface language.
     fn items(&self, window_open: bool, icon_size: u32) -> Vec<MenuItem> {
-        let games = TrayGames::load(&self.data_paths, self.max_recent);
-        self.pictures.prepare(&games.app_names());
+        let games = self.games();
         let game = |app_name: String, title: String| {
             let picture = self.pictures.get(&app_name, icon_size);
             MenuItem::entry(title, self.send(TrayCmd::Launch(app_name))).with_icon(picture)
@@ -55,8 +61,7 @@ impl Menu {
 
     /// Heronite's own menu (`menu_window`) as it is when it opens, at `anchor`; its pictures at the size it draws them on that screen.
     fn custom(&self, window_open: bool, anchor: MenuAnchor) -> TrayMenu {
-        let games = TrayGames::load(&self.data_paths, self.max_recent);
-        self.pictures.prepare(&games.app_names());
+        let games = self.games();
         // The menu's icon size is 16 px at 100 % scaling.
         let size = (anchor.request.icon_size as f32 * PICTURE / 16.).ceil() as u32;
         let game = |app_name: String, title: String| {
