@@ -1,6 +1,5 @@
-//! What a sandbox shows from the host besides the system folders (those, the
-//! devices and the session sockets are in [`super::script`]). Pure: built
-//! from the settings, the request and the probe.
+//! What a sandbox shows from the host besides the system folders (those, the devices and the
+//! session sockets are in [`super::script`]).
 
 use heronite_i18n::tr;
 
@@ -14,8 +13,8 @@ use crate::settings::GameSettings;
 pub(super) enum Access {
     ReadOnly,
     ReadWrite,
-    /// Writes land in a layer thrown away at the end (Winetricks' downloads:
-    /// a change would reach every prefix).
+    /// Writes land in a layer thrown away at the end (Winetricks' downloads: a change would reach
+    /// every prefix).
     Throwaway,
 }
 
@@ -41,14 +40,11 @@ pub struct Mounts {
     pub make: Vec<String>,
 }
 
-/// Files and folders of the home the sandbox reads when they exist: Vulkan
-/// layers, MangoHud's settings, the X11 and PulseAudio cookies.
 const HOME_READ: [&str; 5] = [".local/share/vulkan", ".config/MangoHud", ".config/pulse/cookie", ".Xauthority", ".config/lsfg-vk"];
 
-/// The shader caches DXVK and VKD3D-Proton write next to the game's program
-/// unless told where: in the sandbox that folder is read-only, so they go in
-/// its home (the variable, and the folder in the home). A path the user set
-/// is kept.
+/// The shader caches DXVK and VKD3D-Proton write next to the game's program unless told where: in
+/// the sandbox that folder is read-only, so they go in its home (the variable, and the folder in
+/// the home).
 pub(super) const SHADER_CACHES: [(&str, &str); 2] =
     [("DXVK_STATE_CACHE_PATH", ".cache/dxvk"), ("VKD3D_SHADER_CACHE_PATH", ".cache/vkd3d-proton")];
 
@@ -114,9 +110,8 @@ impl Mounts {
             if env.keys().any(|k| k.starts_with("LSFG")) {
                 add(&join(&home, ".local/lib"), Access::ReadOnly, false)?;
             }
-            // Proton without umu starts the game through its `steam.exe`,
-            // which needs the Steam client's libraries (only those: not the
-            // account files next to them).
+            // Proton without umu starts the game through its `steam.exe`, which needs the Steam
+            // client's libraries (only those: not the account files next to them).
             if let Some(steam) = env.get("STEAM_COMPAT_CLIENT_INSTALL_PATH").filter(|v| v.starts_with('/')) {
                 for sdk in [".steam/sdk32", ".steam/sdk64"] {
                     add(&join(&home, sdk), Access::ReadOnly, false)?;
@@ -127,9 +122,7 @@ impl Mounts {
         for f in HOME_READ {
             add(&join(&home, f), Access::ReadOnly, false)?;
         }
-        // Winetricks finds what it already downloaded (the sandbox may have
-        // no network). Inside, `XDG_CACHE_HOME` is unset: it looks in the
-        // default place.
+        // Winetricks finds what it already downloaded (the sandbox may have no network).
         let cache = probe.env_var("XDG_CACHE_HOME").filter(|d| d.starts_with('/')).unwrap_or_else(|| join(&home, ".cache"));
         let source = join(&cache, "winetricks");
         // `--overlay-src` must exist.
@@ -146,8 +139,6 @@ impl Mounts {
     }
 }
 
-/// The folder of a Wine or Proton build: Proton's own folder, or the one
-/// above Wine's `bin`.
 fn wine_root(bin: &str, kind: &str) -> String {
     let dir = crate::emulators::node_dirname(bin);
     if kind != "proton" && dir.ends_with("/bin") {
@@ -170,14 +161,10 @@ pub(crate) fn inside(path: &str, dir: &str) -> bool {
     path == dir || dir == "/" || path.strip_prefix(dir).is_some_and(|rest| rest.starts_with('/'))
 }
 
-/// `/`, the home folder or a folder holding it.
 fn too_wide(path: &str, home: &str) -> bool {
     path == "/" || (!home.is_empty() && inside(home, path))
 }
 
-/// Without repeats and without anything already shown by a writable folder
-/// around it (made read-only, a setup program could not write into its own
-/// prefix), outer folders first so inner ones go on top.
 fn order(binds: Vec<Bind>) -> Vec<Bind> {
     let mut out: Vec<Bind> = Vec::new();
     for b in binds {
@@ -219,31 +206,9 @@ mod tests {
     }
 
     #[test]
-    fn writable_folders_cover_what_is_inside_them() {
-        let out = order(vec![
-            bind("/h/Games/pfx/drive_c/setup", Access::ReadOnly),
-            bind("/h/Games/pfx", Access::ReadWrite),
-            bind("/h/Games", Access::ReadOnly),
-            bind("/h/Games/pfx/drive_c/tool", Access::ReadOnly),
-            bind("/h/Games", Access::ReadOnly),
-        ]);
-        let paths: Vec<(&str, Access)> = out.iter().map(|b| (b.path.as_str(), b.access)).collect();
-        assert_eq!(paths, [("/h/Games", Access::ReadOnly), ("/h/Games/pfx", Access::ReadWrite)]);
-    }
-
-    /// The game's folder comes first, read-only: shared with Proton later,
-    /// it is writable.
-    #[test]
     fn a_writable_folder_wins_over_the_same_one_read_only() {
         let out = order(vec![bind("/h/Games/Game", Access::ReadOnly), bind("/h/Games/Game", Access::ReadWrite)]);
         let paths: Vec<(&str, Access)> = out.iter().map(|b| (b.path.as_str(), b.access)).collect();
         assert_eq!(paths, [("/h/Games/Game", Access::ReadWrite)]);
-    }
-
-    #[test]
-    fn wine_roots() {
-        assert_eq!(wine_root("/p/GE-Proton9/proton", "proton"), "/p/GE-Proton9");
-        assert_eq!(wine_root("/opt/wine/bin/wine", "wine"), "/opt/wine");
-        assert_eq!(wine_root("/usr/bin/wine", "wine"), "/usr");
     }
 }

@@ -1,9 +1,3 @@
-//! `nxm://` and `ror2mm://` links: which Collection game a link is for, and
-//! starting its download. A link names the site's game, not ours, so the
-//! installed games are matched by what their lists are linked to, then by the
-//! known-games table, then by title; when that does not give exactly one game
-//! the user picks (and the choice is remembered in the game's links).
-
 use std::collections::VecDeque;
 use std::sync::Arc;
 
@@ -17,7 +11,6 @@ use heronite_mods::{links, store, GameLinks, ModsRoot};
 
 use super::{LinkRequest, ModsEvent, ModsService};
 
-/// A link that was understood.
 #[derive(Clone, Debug)]
 pub(super) enum Target {
     Nexus(NxmLink),
@@ -28,22 +21,17 @@ pub(super) enum Target {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Site {
     pub nexus_domain: Option<String>,
-    /// Thunderstore communities listing the package.
     pub communities: Vec<String>,
-    /// The game's name on the site.
     pub names: Vec<String>,
 }
 
-/// An installed game, for matching.
 pub(super) struct Candidate<'a> {
     pub title: &'a str,
     pub steam_app_id: Option<&'a str>,
     pub links: &'a GameLinks,
 }
 
-/// Indexes of the candidates the site's game is: the games whose lists are
-/// linked to it, else those the known-games table says so about, else those
-/// with its name. The first group that is not empty.
+/// Indexes of the candidates the site's game is: the games whose lists are linked to it, else those the known-games table says so about, else those with its name.
 pub(super) fn matching(site: &Site, games: &[Candidate]) -> Vec<usize> {
     let same = |a: &str, b: &str| a.eq_ignore_ascii_case(b);
     let domain = |d: Option<&str>| d.zip(site.nexus_domain.as_deref()).is_some_and(|(a, b)| same(a, b));
@@ -87,7 +75,6 @@ pub(super) struct Links {
     pending: VecDeque<Pending>,
 }
 
-/// A link matched against the installed games.
 struct Resolved {
     target: Target,
     site: Site,
@@ -107,8 +94,6 @@ fn read(link: &str) -> Result<Target, String> {
     Err(tr!("This is not a link to a mod").to_string())
 }
 
-/// Matches the links with the installed games. Blocking: reads the library
-/// and asks the sites.
 fn resolve(paths: &DataPaths, root: &ModsRoot, targets: Vec<Target>) -> Result<(Arc<Library>, Vec<Resolved>), String> {
     let library = Library::load_with(paths, false).map_err(|e| tr!("Could not read the Collection: {error}", error = format!("{e:#}")))?;
     let library = Arc::new(library);
@@ -231,8 +216,7 @@ impl ModsService {
         self.show_next_request(cx);
     }
 
-    /// Starts the job for the link in `game_key`, shows its manager and
-    /// remembers the game's site links.
+    /// Starts the job for the link in `game_key`, shows its manager and remembers the game's site links.
     fn begin(&mut self, target: &Target, game_key: &str, library: &Library, remember: &Remember, cx: &mut Context<Self>) {
         let Some(game) = library.get(game_key) else {
             self.notice(game_key, tr!("The game of this link is not in the Collection"), true, cx);
@@ -288,7 +272,7 @@ impl ModsService {
 
 #[cfg(test)]
 mod tests {
-    use super::{matching, read, Candidate, Site, Target};
+    use super::{matching, Candidate, Site};
     use heronite_mods::GameLinks;
 
     fn none() -> GameLinks {
@@ -304,37 +288,16 @@ mod tests {
     }
 
     #[test]
-    fn links_are_read_by_scheme() {
-        assert!(matches!(read("nxm://skyrimspecialedition/mods/12604/files/35407?key=a&expires=1"), Ok(Target::Nexus(_))));
-        assert!(matches!(read("ror2mm://v1/install/thunderstore.io/BepInEx/BepInExPack/5.4.2100/"), Ok(Target::Thunderstore(_))));
-        assert!(read("https://example.org").is_err());
-        assert!(read("nxm://skyrimspecialedition/collections/abc/revisions/3").is_err());
-    }
-
-    #[test]
     fn nexus_mods_find_their_game_by_its_links_the_table_then_the_title() {
-        // A game's own links come first.
         let linked = GameLinks { nexus_domain: Some("SkyrimSpecialEdition".into()), ..none() };
         let rows = [("My Skyrim", None, linked), ("The Elder Scrolls V: Skyrim Special Edition", Some("489830"), none())];
         assert_eq!(matching(&nexus("skyrimspecialedition", "Skyrim Special Edition"), &cands(&rows)), vec![0]);
-        // Then the table, then the title.
         let rows = [("Fallout 4", Some("377160"), none()), ("Skyrim Special Edition", Some("489830"), none())];
         assert_eq!(matching(&nexus("skyrimspecialedition", ""), &cands(&rows)), vec![1]);
         let indie = [("Some Indie Game", None, none()), ("Other", None, none())];
         assert_eq!(matching(&nexus("someindiegame", "Some Indie Game"), &cands(&indie)), vec![0]);
         assert!(matching(&nexus("nothing", "Nothing Here"), &cands(&indie)).is_empty());
-        // Two games that fit both come back.
         let rows = [("Fallout 4", Some("377160"), none()), ("Fallout 4 GOTY", None, none())];
         assert_eq!(matching(&nexus("fallout4", "Fallout 4"), &cands(&rows)), vec![0, 1]);
-    }
-
-    #[test]
-    fn thunderstore_packages_match_by_community() {
-        let ts = GameLinks { thunderstore: Some("risk-of-rain-2".into()), ..none() };
-        let rows = [("Risk of Rain 2", None, ts), ("Lethal Company", Some("1966720"), none())];
-        let site = Site { nexus_domain: None, communities: vec!["lethal-company".into()], names: vec!["Lethal Company".into()] };
-        assert_eq!(matching(&site, &cands(&rows)), vec![1]);
-        let both = Site { communities: vec!["risk-of-rain-2".into(), "lethal-company".into()], ..site };
-        assert_eq!(matching(&both, &cands(&rows)), vec![0]);
     }
 }

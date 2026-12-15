@@ -1,6 +1,3 @@
-//! "Import game": pick one of the owned, not installed Epic games; the caller
-//! then opens the install dialog in import mode for it.
-
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -22,7 +19,6 @@ pub struct EpicImportPicker {
     /// Chosen game (read by the host after `DialogEvent::Close`).
     pub picked: Option<Value>,
     console_list: crate::console::list::ListNav,
-    /// Console mode: search typed on the on-screen keyboard.
     console_query: String,
     layer: crate::console::Layer,
 }

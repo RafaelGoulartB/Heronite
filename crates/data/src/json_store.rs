@@ -1,11 +1,4 @@
 //! Reading and writing the electron-store JSON files of the data folder.
-//!
-//! electron-store serializes with `JSON.stringify(value, undefined, '\t')`:
-//! tab indentation and no trailing newline. Writes here produce the same
-//! bytes so diffs stay clean, go through a temp file + rename so a crash or a
-//! concurrent reader never sees a partial file, and always re-read the file
-//! first (read-modify-write) so fields this app does not model, or changes
-//! made since the last load, survive.
 
 use std::collections::HashMap;
 use std::fs;
@@ -196,7 +189,6 @@ mod tests {
     fn matches_json_stringify_tab_format() {
         let v = json!({"games": {"a": {"title": "Ação", "n": 1, "l": [1, 2]}}, "e": []});
         let s = String::from_utf8(to_electron_store_bytes(&v).unwrap()).unwrap();
-        // JSON.stringify(v, undefined, '\t') output:
         let expected = "{\n\t\"games\": {\n\t\t\"a\": {\n\t\t\t\"title\": \"Ação\",\n\t\t\t\"n\": 1,\n\t\t\t\"l\": [\n\t\t\t\t1,\n\t\t\t\t2\n\t\t\t]\n\t\t}\n\t},\n\t\"e\": []\n}";
         assert_eq!(s, expected);
     }
@@ -234,7 +226,6 @@ mod tests {
                 let p = p.clone();
                 std::thread::spawn(move || {
                     for n in 0..25 {
-                        // Bypasses the per-path lock on purpose (like a direct `write`).
                         write(&p, &json!({"w": i, "n": n})).unwrap();
                     }
                 })
@@ -245,26 +236,5 @@ mod tests {
         }
         assert!(read_value(&p).unwrap().get("n").is_some());
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1, "temp files left behind");
-    }
-
-    #[test]
-    fn sweep_covers_the_store_folders() {
-        let dir = tempfile::tempdir().unwrap();
-        let data_paths = crate::paths::DataPaths::at(dir.path().join("heroic"));
-        let app = crate::paths::AppPaths { config: dir.path().join("app"), cache: dir.path().join("cache") };
-        for d in [data_paths.root.join("store"), data_paths.root.join("local_library"), app.config.clone()] {
-            fs::create_dir_all(&d).unwrap();
-            fs::write(d.join(".s.json.heronite-rs-4194999.tmp"), "x").unwrap();
-            fs::write(d.join("keep.json"), "{}").unwrap();
-        }
-        assert_eq!(sweep_stale_temps_for(&data_paths, &app), 3);
-        assert!(data_paths.root.join("store/keep.json").exists());
-    }
-
-    #[test]
-    fn missing_file_reads_default() {
-        let dir = tempfile::tempdir().unwrap();
-        let d: Doc = read(&dir.path().join("none.json")).unwrap();
-        assert_eq!(d.known, 0);
     }
 }

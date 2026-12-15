@@ -1,5 +1,3 @@
-//! "Choose disc" / "Choose version" in console mode: one row per ROM or copy, A launches that one.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;

@@ -1,11 +1,5 @@
 //! Faugus Launcher: its games are `games.json` in its data folder (older
 //! versions kept it in the config folder), covers `covers/<gameid>.png`.
-//! A game starts with `faugus-launcher --game <gameid>`, which runs it
-//! through umu and returns when it exits. Play time is in seconds and the
-//! last played date is a local time without a zone. To start one here: its
-//! program, `game_arguments`, the variables of `launch_arguments` and its
-//! `runner`, a Proton build Steam has (umu's own `GE-Proton` and
-//! `UMU-Proton` are left to this app's default).
 
 use std::path::{Path, PathBuf};
 
@@ -43,7 +37,6 @@ fn command(flatpak: bool, id: &str) -> String {
     }
 }
 
-/// `~` at the start of a path, as Faugus writes some.
 fn expand(path: &str, home: &Path) -> String {
     match path.strip_prefix("~/") {
         Some(rest) => home.join(rest).to_string_lossy().into_owned(),
@@ -51,7 +44,6 @@ fn expand(path: &str, home: &Path) -> String {
     }
 }
 
-/// Faugus' `last_played` (`2026-01-02T03:04:05.123456`, local time).
 fn last_played(value: &str) -> Option<String> {
     use chrono::{Local, NaiveDateTime, SecondsFormat, TimeZone, Utc};
     let naive = NaiveDateTime::parse_from_str(value, "%Y-%m-%dT%H:%M:%S%.f").ok()?;
@@ -59,8 +51,6 @@ fn last_played(value: &str) -> Option<String> {
     Some(local.with_timezone(&Utc).to_rfc3339_opts(SecondsFormat::Millis, true))
 }
 
-/// One entry of `games.json`, unless it is hidden in Faugus, a Steam game
-/// (the Steam import brings those) or has no id or title.
 fn game(g: &Value, data: &Path, flatpak: bool, home: &Path) -> Option<Game> {
     let text = |k: &str| g.get(k).and_then(Value::as_str).map(str::trim).unwrap_or_default().to_string();
     let id = text("gameid");
@@ -147,7 +137,6 @@ mod tests {
         let tux = &found.games[1];
         assert!(!tux.windows);
         assert_eq!((tux.folder.as_deref(), tux.prefix.as_deref()), (Some("/opt/tux"), None));
-        // To start here: Steam's build of its Proton, its arguments and variables.
         let own = hk.own.clone().unwrap();
         assert_eq!(own.program, home.join("Games/HK/hollow_knight.exe").to_str().unwrap());
         assert_eq!(own.args, "-force-vulkan");
@@ -156,7 +145,6 @@ mod tests {
             own.env,
             [("DXVK_HUD".to_string(), "fps".to_string()), ("MANGOHUD_CONFIG".to_string(), "fps, font_size=24".to_string())]
         );
-        // `/opt/...` is a full path on Linux only.
         #[cfg(unix)]
         {
             let tux = tux.own.clone().unwrap();

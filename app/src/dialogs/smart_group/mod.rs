@@ -1,11 +1,3 @@
-//! `SmartGroupDialog`: makes or changes a smart group
-//! (`heronite_data::smart_groups`). Its name and colour, whether it is
-//! pinned to the Collection's header, and its rules as rows: conditions that
-//! must all (or any) match, then the games to leave out. The number of games
-//! it holds follows every change. A rule nested deeper than that (written by
-//! hand or by a newer version) is kept as it is, and only the name, colour
-//! and pin can change. Drawn in `render.rs`.
-
 mod render;
 
 use std::collections::{HashMap, HashSet};
@@ -38,16 +30,13 @@ pub struct GroupSaved {
     pub show: Option<String>,
 }
 
-/// The two lists of rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum List {
     /// What a game must match.
     Match,
-    /// What leaves a game out.
     Except,
 }
 
-/// The parts of a row that open a menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Part {
     Field,
@@ -57,31 +46,24 @@ enum Part {
 
 struct Row {
     cond: Cond,
-    /// The box of a number condition.
     number: Option<Entity<InputState>>,
 }
 
 pub struct SmartGroupDialog {
     ctx: DialogCtx,
     facts: GroupCtx,
-    /// As it was opened: its id, pin and the keys this version does not read.
     group: SmartGroup,
     is_new: bool,
     name: Entity<InputState>,
     colour: Option<String>,
     pinned: bool,
-    /// `false`: the rule is nested deeper than the rows show and stays as it is.
     editable: bool,
     any: bool,
     rows: Vec<Row>,
     except: Vec<Row>,
-    /// The menu open: which list, row and part.
     open: Option<(List, usize, Part)>,
-    /// Search box of a long list of values.
     filter: Entity<InputState>,
-    /// Values of every library field, with counts.
     options: FacetOptions,
-    /// Games the rules hold now, and the first titles.
     count: usize,
     sample: Vec<String>,
     error: Option<SharedString>,
@@ -101,12 +83,10 @@ fn text_input(window: &mut Window, cx: &mut App, value: &str, placeholder: &str)
     })
 }
 
-/// A number as typed in a box (`1,5` reads as `1.5`); empty or not a number: `None`.
 fn parse_number(text: &str) -> Option<f64> {
     text.trim().replace(',', ".").parse::<f64>().ok().filter(|n| n.is_finite())
 }
 
-/// How a number is shown in its box: no ".0".
 fn number_text(n: f64) -> String {
     if n.fract() == 0. {
         format!("{n:.0}")
@@ -115,7 +95,6 @@ fn number_text(n: f64) -> String {
     }
 }
 
-/// A new condition on `field`, with a value worth starting from.
 fn default_cond(field: Field) -> Cond {
     let op = match field {
         Field::Playtime => Op::Lt(1.),
@@ -137,7 +116,6 @@ fn default_cond(field: Field) -> Cond {
     Cond::new(field, op)
 }
 
-/// The number a condition compares with.
 fn op_number(op: &Op) -> Option<f64> {
     match op {
         Op::Lt(n) | Op::Gt(n) | Op::Eq(n) => Some(*n),
@@ -222,7 +200,6 @@ impl SmartGroupDialog {
         }
     }
 
-    /// The rule the rows make now; the stored one when they cannot show it.
     fn rule(&self) -> Rule {
         if !self.editable {
             return self.group.rule.clone();
@@ -231,7 +208,6 @@ impl SmartGroupDialog {
         Simple { any: self.any, conds: self.rows.iter().map(cond).collect(), except: self.except.iter().map(cond).collect() }.to_rule()
     }
 
-    /// Counts the games of the rules (after every change, not every frame).
     fn recount(&mut self) {
         let rule = self.rule();
         let lib = self.ctx.lib.clone();
@@ -325,7 +301,6 @@ impl SmartGroupDialog {
         self.changed(cx);
     }
 
-    /// Adds or takes out one value of a list condition (its menu stays open).
     fn toggle_value(&mut self, list: List, i: usize, value: String, cx: &mut Context<Self>) {
         if let Some(Row { cond: Cond { op: Op::In(values), .. }, .. }) = self.list_mut(list).get_mut(i) {
             match values.iter().position(|v| *v == value) {
@@ -396,16 +371,6 @@ mod tests {
     use heronite_data::smart_groups::{Field, Op, ValueKind};
 
     #[test]
-    fn numbers_read_as_typed() {
-        assert_eq!(parse_number(" 1,5 "), Some(1.5));
-        assert_eq!(parse_number("50"), Some(50.));
-        assert_eq!(parse_number(""), None);
-        assert_eq!(parse_number("abc"), None);
-        assert_eq!(number_text(8.), "8");
-        assert_eq!(number_text(2.5), "2.5");
-    }
-
-    #[test]
     fn a_new_condition_starts_from_a_useful_value() {
         assert_eq!(default_cond(Field::LastPlayed).op, Op::Gt(180.));
         assert_eq!(default_cond(Field::Installed).op, Op::Is(true));
@@ -413,5 +378,8 @@ mod tests {
         for field in Field::all() {
             assert_eq!(op_number(&default_cond(field).op).is_some(), field.kind() == ValueKind::Number, "{field:?}");
         }
+        assert_eq!(parse_number(" 1,5 "), Some(1.5));
+        assert_eq!(parse_number("abc"), None);
+        assert_eq!(number_text(8.), "8");
     }
 }

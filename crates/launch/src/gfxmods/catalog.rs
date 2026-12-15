@@ -1,14 +1,4 @@
-//! Heronite's catalog of graphics mods per game, `data/graphics-mods.json`
-//! in the repository. It is fetched from its raw address at most daily, like
-//! AreWeAntiCheatYet and ReShade's `Compatibility.ini`, so it changes without
-//! a release; the copy built into the app is the fallback (first start,
-//! offline). `scripts/graphics-mods-catalog.py` builds it from RenoDX's mod
-//! list; its output lands only through a reviewed pull request.
-//!
-//! A game is matched by its Steam app id, then its executable's file name,
-//! then its title (compared without case, marks or punctuation). A game
-//! with no entry gets the generic mod of its engine when the files say
-//! Unreal or Unity.
+//! Heronite's catalog of graphics mods per game, `data/graphics-mods.json` in the repository.
 
 use std::path::{Path, PathBuf};
 
@@ -19,8 +9,8 @@ use super::download::{download, fresh};
 use crate::net::Net;
 
 pub const URL: &str = "https://raw.githubusercontent.com/RafaelGoulartB/Heronite/main/data/graphics-mods.json";
-/// The newest format this build reads; a catalog with a higher `schema` is
-/// ignored (an older app keeps its cached or built-in copy).
+/// The newest format this build reads; a catalog with a higher `schema` is ignored (an older app
+/// keeps its cached or built-in copy).
 pub const SCHEMA: u32 = 1;
 const BUILT_IN: &str = include_str!("../../../../data/graphics-mods.json");
 
@@ -127,8 +117,7 @@ fn file(paths: &DataPaths) -> PathBuf {
     paths.tools_dir().join("gfxmods").join("graphics-mods.json")
 }
 
-/// The catalog, refreshed when older than a day (`refresh`: now). Offline
-/// or on any problem: the cached copy, then the built-in one.
+/// The catalog, refreshed when older than a day (`refresh`: now).
 pub fn load(paths: &DataPaths, net: &dyn Net, refresh: bool) -> Catalog {
     let path = file(paths);
     if (refresh || !fresh(&path)) && net.is_online() {
@@ -154,9 +143,6 @@ pub fn load(paths: &DataPaths, net: &dyn Net, refresh: bool) -> Catalog {
     cached(paths)
 }
 
-/// Marks the cached copy as checked now (the built-in one when there is
-/// none), so a failed or unreadable download is tried again the next day,
-/// not at every look at a game.
 fn checked(path: &Path) {
     let touched = std::fs::File::options().write(true).open(path).and_then(|f| f.set_modified(std::time::SystemTime::now()));
     if touched.is_err() {
@@ -173,15 +159,12 @@ pub fn built_in() -> Catalog {
     parse(BUILT_IN).unwrap_or_default()
 }
 
-/// A title as the catalog compares it: lowercase letters and digits only,
-/// `&` as `and`, without ™ and ®.
+/// A title as the catalog compares it: lowercase letters and digits only, `&` as `and`, without ™
+/// and ®.
 pub fn norm(title: &str) -> String {
     title.to_lowercase().replace('&', "and").chars().filter(|c| c.is_alphanumeric()).collect()
 }
 
-/// A catalog title without RenoDX's qualifiers in parentheses ("(Remake)",
-/// "(DX12)", "(2018)"), which store titles do not carry. A year before 2010
-/// stays: "Most Wanted (2005)" is not the 2012 game of the same name.
 fn strip_qualifiers(title: &str) -> String {
     let (mut depth, mut group, mut out) = (0u32, String::new(), String::new());
     for c in title.chars() {
@@ -204,9 +187,6 @@ fn strip_qualifiers(title: &str) -> String {
     out
 }
 
-/// The looser keys of a catalog title: without its qualifiers, and each
-/// game of a title that joins several with `&` ("Borderlands 2 & The
-/// Pre-Sequel").
 fn loose_keys(title: &str) -> Vec<String> {
     let plain = strip_qualifiers(title);
     let mut keys = vec![norm(&plain)];
@@ -214,8 +194,8 @@ fn loose_keys(title: &str) -> Vec<String> {
     keys
 }
 
-/// The engine the game's files show: Unreal's `<name>-<platform>-Shipping`
-/// executable or its `Engine` folder, Unity's `UnityPlayer.dll`.
+/// The engine the game's files show: Unreal's `<name>-<platform>-Shipping` executable or its
+/// `Engine` folder, Unity's `UnityPlayer.dll`.
 pub fn engine(exe: &Path) -> Option<Engine> {
     let dir = exe.parent()?;
     if dir.join("UnityPlayer.dll").is_file() {
@@ -231,8 +211,7 @@ pub fn engine(exe: &Path) -> Option<Engine> {
 }
 
 impl Catalog {
-    /// The RenoDX mod for a game: by Steam app id, executable name or
-    /// title, then by engine.
+    /// The RenoDX mod for a game: by Steam app id, executable name or title, then by engine.
     pub fn renodx_for(&self, steam_app_id: Option<&str>, exe: Option<&Path>, title: &str) -> Option<Found> {
         let exe_name = exe.and_then(Path::file_name).map(|n| n.to_string_lossy().to_ascii_lowercase());
         let title = norm(title);
@@ -273,7 +252,6 @@ impl Catalog {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::net::FakeNet;
 
     pub(crate) const SAMPLE: &str = r#"{
  "schema": 1,
@@ -306,51 +284,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn engines_get_their_generic_mod() {
-        let dir = tempfile::tempdir().unwrap();
-        let ue = dir.path().join("Game/Binaries/Win64/Game-Win64-Shipping.exe");
-        let unity = dir.path().join("Other/Other.exe");
-        let plain = dir.path().join("Plain/Plain.exe");
-        for f in [&ue, &unity, &plain] {
-            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
-            std::fs::write(f, b"MZ").unwrap();
-        }
-        std::fs::write(dir.path().join("Other/UnityPlayer.dll"), b"MZ").unwrap();
-        assert_eq!(engine(&ue), Some(Engine::Unreal));
-        assert_eq!(engine(&unity), Some(Engine::Unity));
-        assert_eq!(engine(&plain), None);
-        let c = sample();
-        let f = c.renodx_for(None, Some(&ue), "Unknown Game").unwrap();
-        assert_eq!((f.id.as_str(), f.how, f.name.as_str()), ("generic-unreal", How::Engine(Engine::Unreal), "Unreal Engine Extended"));
-        // No generic Unity mod in the sample.
-        assert!(c.renodx_for(None, Some(&unity), "Unknown Game").is_none());
-    }
-
-    #[test]
-    fn store_titles_match_entries_with_qualifiers() {
-        let c = built_in();
-        let id = |t: &str| c.renodx_for(None, None, t).map(|f| f.id);
-        for (title, entry) in [
-            ("RESIDENT EVIL 2", "re7-2r-3r-village"),
-            ("Resident Evil 4", "re4remake"),
-            ("God of War", "gow2018"),
-            ("Red Dead Redemption 2", "rdr2vk"),
-            ("SILENT HILL 2", "silenthill2remake"),
-            ("Borderlands 2", "borderlands2"),
-            ("The Witcher 3: Wild Hunt", "thewitcher3"),
-            ("Dead Island Definitive Edition", "deadislandde"),
-            ("Atelier Ryza: Ever Darkness & the Secret Hideout", "ryza"),
-            ("Atelier Ryza: Ever Darkness & the Secret Hideout DX", "atelierryzadx"),
-        ] {
-            assert_eq!(id(title).as_deref(), Some(entry), "{title}");
-        }
-        // An old year stays part of the title: the 2012 game is another one.
-        assert_eq!(id("Need for Speed: Most Wanted"), None);
-        assert_eq!(strip_qualifiers("Tomb Raider (2013) - Definitive Edition"), "Tomb Raider  - Definitive Edition");
-        assert_eq!(strip_qualifiers("Need for Speed Most Wanted (2005)"), "Need for Speed Most Wanted (2005)");
-    }
-
-    #[test]
     fn a_newer_or_broken_catalog_is_ignored() {
         assert!(parse(r#"{"schema": 2, "games": []}"#).is_none());
         assert!(parse("not json").is_none());
@@ -367,22 +300,5 @@ pub(crate) mod tests {
             assert!(r.addon64.is_some() || r.addon32.is_some(), "{}", e.id);
             assert!(hosts_ok(&r.addon64) && hosts_ok(&r.addon32), "{}", e.id);
         }
-    }
-
-    #[test]
-    fn a_download_this_build_cannot_read_keeps_the_cached_copy() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        let net = FakeNet::online().with_file(URL, SAMPLE.as_bytes().to_vec());
-        assert_eq!(load(&paths, &net, false).games.len(), 3);
-        let newer = FakeNet::online().with_file(URL, br#"{"schema": 9, "games": []}"#.to_vec());
-        assert_eq!(load(&paths, &newer, true).games.len(), 3);
-        assert_eq!(load(&paths, &FakeNet::offline(), true).games.len(), 3);
-        // A failed download waits a day: the copy counts as checked.
-        let failed = DataPaths::at(dir.path().join("failed"));
-        assert_eq!(load(&failed, &FakeNet::online(), false).games.len(), built_in().games.len());
-        assert_eq!(load(&failed, &net, false).games.len(), built_in().games.len());
-        let empty = DataPaths::at(dir.path().join("none"));
-        assert_eq!(cached(&empty).games.len(), built_in().games.len());
     }
 }

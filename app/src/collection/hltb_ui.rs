@@ -1,7 +1,3 @@
-//! HowLongToBeat in the Collection: the times of the selected game are looked
-//! up in the background (cache first), and the buttons of the "How Long To
-//! Beat" section (page, "Change match…", "Refresh").
-
 use std::sync::Arc;
 
 use gpui_kit::prelude::*;
@@ -27,9 +23,6 @@ impl CollectionView {
         })
     }
 
-    /// Looks up the selected game once per session: served from the cache
-    /// when fresh, else asked in the background; the section shows the
-    /// answer when it arrives.
     pub(super) fn ensure_hltb_for_focus(&mut self, cx: &mut Context<Self>) {
         let Some(key) = self.focus.as_ref().map(|vm| vm.key.to_string()) else { return };
         if self.hltb_tried.contains(&key) || !cx.has_global::<HubGlobal>() {

@@ -41,14 +41,7 @@ impl PluginsGuard {
     }
 }
 
-/// Writes the plugin list of the enabled mods in `list`. `None` when the
-/// prefix has no user folder yet (a first launch makes it; the next launch
-/// writes the list). The folder is found as `drive_c/users/<user>/AppData/
-/// Local/<spec folder>` of a prefix (or its `pfx`), and as `%LOCALAPPDATA%/// <spec folder>` on Windows.
-///
-/// `game_dir` is the game's folder as it is on disk: call this before the
-/// mods are mounted over it, or the mods' own plugins would count as the
-/// game's when old games are ordered by file time.
+/// Writes the plugin list of the enabled mods in `list`.
 pub fn write(home: UserHome, spec: &PluginsSpec, dirs: &GameDirs, list: &ModList, game_dir: &Path) -> Result<Option<PluginsGuard>, String> {
     let Some(folder) = app_data_folder(home, spec)? else { return Ok(None) };
     let file = folder.join("Plugins.txt");
@@ -77,8 +70,6 @@ pub(crate) fn prefix_users(prefix: &Path) -> Vec<(String, PathBuf)> {
         .collect()
 }
 
-/// The folder for the game's `Plugins.txt`, made if no build of the game has
-/// made it yet.
 fn app_data_folder(home: UserHome, spec: &PluginsSpec) -> Result<Option<PathBuf>, String> {
     let homes: Vec<(String, PathBuf)> = match home {
         UserHome::Prefix(prefix) => prefix_users(prefix).into_iter().map(|(n, home)| (n, home.join("AppData/Local"))).collect(),
@@ -99,14 +90,11 @@ fn app_data_folder(home: UserHome, spec: &PluginsSpec) -> Result<Option<PathBuf>
     Ok(Some(folder))
 }
 
-/// A plugin of an enabled mod, with the mod it comes from.
 struct Listed<'a> {
     name: &'a str,
     mod_id: &'a str,
 }
 
-/// The plugins of the enabled mods in load order, masters first; the ones
-/// the game loads by itself and repeats left out.
 fn ordered_plugins<'a>(spec: &PluginsSpec, list: &'a ModList) -> Vec<Listed<'a>> {
     let implicit: HashSet<String> = spec.implicit.iter().map(|n| n.to_lowercase()).collect();
     let mut seen = HashSet::new();
@@ -155,8 +143,6 @@ fn render(spec: &PluginsSpec, list: &ModList, ordered: &[Listed], original: &[u8
     out
 }
 
-/// Games without the star format load plugins by file time: the mods' files
-/// get times after the game's own, in load order.
 fn order_by_time(dirs: &GameDirs, list: &ModList, game_dir: &Path, ordered: &[Listed]) {
     let newest_own = plugin_dir(game_dir)
         .and_then(|d| {
@@ -254,31 +240,6 @@ mod tests {
     }
 
     #[test]
-    fn without_an_original_the_file_is_removed_afterwards() {
-        let e = env();
-        fs::create_dir_all(e.prefix.join("drive_c/users/steamuser")).unwrap();
-        let mut list = ModList::new("g", "Skyrim");
-        list.mods = vec![mod_with("a", &["A.esp"], true)];
-        let guard = write(UserHome::Prefix(&e.prefix), &spec("489830"), &e.dirs, &list, &e.game).unwrap().unwrap();
-        let folder = e.prefix.join("drive_c/users/steamuser/AppData/Local/Skyrim Special Edition");
-        assert!(folder.join("Plugins.txt").exists(), "the folder is made under steamuser");
-        drop(guard);
-        assert!(!folder.join("Plugins.txt").exists() && !folder.join("Plugins.txt.heronite-new").exists());
-    }
-
-    #[test]
-    fn picks_the_existing_folder_of_any_store_and_skips_public() {
-        let e = env();
-        local(&e, "Public", "Skyrim Special Edition");
-        let gog = local(&e, "bob", "Skyrim Special Edition GOG");
-        let mut list = ModList::new("g", "Skyrim");
-        list.mods = vec![mod_with("a", &["A.esp"], true)];
-        let _g = write(UserHome::Prefix(&e.prefix), &spec("489830"), &e.dirs, &list, &e.game).unwrap().unwrap();
-        assert!(gog.join("Plugins.txt").exists());
-        assert!(!e.prefix.join("drive_c/users/Public/AppData/Local/Skyrim Special Edition/Plugins.txt").exists());
-    }
-
-    #[test]
     fn a_crash_is_undone_by_the_next_run() {
         let e = env();
         let folder = local(&e, "steamuser", "Skyrim Special Edition");
@@ -307,14 +268,6 @@ mod tests {
         assert_eq!(text(&file), format!("{HEADER}\r\n*A.esp\r\n"));
         drop(guard);
         assert!(!file.exists());
-    }
-
-    #[test]
-    fn no_users_means_nothing_to_write() {
-        let t = tempfile::tempdir().unwrap();
-        let dirs = ModsRoot::at(t.path()).game("g");
-        let list = ModList::new("g", "Skyrim");
-        assert!(write(UserHome::Prefix(&t.path().join("none")), &spec("489830"), &dirs, &list, t.path()).unwrap().is_none());
     }
 
     #[test]

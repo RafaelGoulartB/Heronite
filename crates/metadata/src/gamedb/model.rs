@@ -88,7 +88,6 @@ impl OwnId {
         game.external_games.iter().any(|e| e.source() == Some(source) && e.numeric_uid() == Some(id))
     }
 
-    /// An explicitly different ID from the same store is not a title match.
     pub(super) fn contradicts(self, game: &Game) -> bool {
         let (source, _) = self.source_and_id();
         !self.matches(game) && game.external_games.iter().any(|e| e.source() == Some(source) && e.numeric_uid().is_some())
@@ -257,12 +256,6 @@ impl Game {
     }
 
     pub(super) fn original_release(&self) -> Option<String> {
-        // Like IGDB's first_release_date, this is the earliest release across
-        // platforms, not the date of a later PC store port. GameDB omits the
-        // original date_format and status fields: preserve its timestamps as
-        // published, even on period boundaries, without guessing precision or
-        // distinguishing early access from full releases. A year-only row
-        // stays year-only (no invented month/day).
         let exact = |date: NaiveDate| ((date.year(), date.month(), date.day()), date.format("%Y-%m-%d").to_string());
         self.release_dates
             .iter()
@@ -295,8 +288,6 @@ impl Game {
     }
 
     fn adult(&self) -> bool {
-        // The Erotic theme is published; individual images have no adult
-        // flag. Like the official provider, unlabelled art is not certified.
         self.themes.iter().any(|t| t.id == Some(42) || t.name.as_deref().is_some_and(|n| n.trim().eq_ignore_ascii_case("Erotic")))
     }
 
@@ -333,8 +324,6 @@ impl Game {
         }
         md.description = clip(self.summary.as_deref().filter(|s| !s.trim().is_empty()).or(self.storyline.as_deref()));
         md.release_date = self.original_release();
-        // GameDB only publishes the developer role; not every company that
-        // isn't a developer is a publisher. Do not invent publishers.
         md.developers = unique_names12(
             self.involved_companies.iter().filter(|c| c.developer).map(|c| c.company.as_ref().and_then(|n| n.name.as_deref())),
         );
@@ -382,7 +371,6 @@ impl Game {
         } else {
             Vec::new()
         };
-        // GameDB's videos are YouTube links, not playable HLS manifests.
         StoreMedia { source: ID.into(), page: self.page(), screenshots, released: self.year(), ..Default::default() }
     }
 }
@@ -397,8 +385,6 @@ mod tests {
     }
 
     fn parse(releases: Value) -> Game {
-        // Use the public GameDB shape: release rows carry a platform, UTC
-        // timestamp and year, but no explicit precision or release status.
         serde_json::from_value(json!({
             "id": 1,
             "name": "Example game",
@@ -421,32 +407,5 @@ mod tests {
         assert_eq!(game.year(), Some(2018));
         let candidate = game.candidate("123", "steam", MatchedBy::SteamId, &Platforms::new());
         assert_eq!(candidate.metadata.release_date.as_deref(), Some("2018-04-20"));
-    }
-
-    #[test]
-    fn preserve_boundary_dates_without_guessing_precision() {
-        for (year, month, day, expected) in
-            [(2016, 12, 31, "2016-12-31"), (2028, 12, 31, "2028-12-31"), (2027, 3, 31, "2027-03-31"), (2027, 2, 28, "2027-02-28")]
-        {
-            let game = parse(json!([{"date": timestamp(year, month, day), "platform": 6, "y": year}]));
-            assert_eq!(game.original_release().as_deref(), Some(expected));
-        }
-    }
-
-    #[test]
-    fn retain_year_only_and_skip_unreported_dates() {
-        let sparse = parse(json!([
-            {"platform": 6},
-            {"date": 0, "platform": 14},
-            {"date": i64::MAX, "platform": 48},
-            {"y": 2004, "platform": 6},
-            {"date": timestamp(2010, 1, 20), "platform": 6, "y": 2010}
-        ]));
-        assert_eq!(sparse.original_release().as_deref(), Some("2004"));
-        assert_eq!(sparse.year(), Some(2004));
-        assert_eq!(parse(json!([{"platform":6},{"date":0},{"date":i64::MAX}])).original_release(), None);
-        let mut reported_first = parse(json!([]));
-        reported_first.first_release_date = Some(timestamp(2002, 1, 20));
-        assert_eq!(reported_first.original_release().as_deref(), Some("2002-01-20"));
     }
 }

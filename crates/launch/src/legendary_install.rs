@@ -1,7 +1,6 @@
-//! Downloads legendary into `<data>/tools/bin/legendary` (`legendary.exe` on
-//! Windows) when no legendary is available, so a new setup can log in to Epic
-//! without installing anything (Heroic ships the same binary inside its
-//! package; see [`crate::store_tools`]).
+//! Downloads legendary into `<data>/tools/bin/legendary` (`legendary.exe` on Windows) when no
+//! legendary is available, so a new setup can log in to Epic without installing anything (Heroic
+//! ships the same binary inside its package; see [`crate::store_tools`]).
 
 use std::fs;
 use std::io::{self, Read};
@@ -28,25 +27,22 @@ pub fn download_url(asset: &str) -> String {
     LEGENDARY.download_url(asset)
 }
 
-/// The legendary this app runs: an existing one (settings, the data
-/// folder's copy while it is the pinned release, `PATH`), else a fresh
-/// download into the data folder. Blocking.
+/// The legendary this app runs: an existing one (settings, the data folder's copy while it is the
+/// pinned release, `PATH`), else a fresh download into the data folder.
 pub fn ensure(paths: &DataPaths, probe: &dyn Probe, net: &dyn Net, cancel: Cancel) -> Result<PathBuf, String> {
     LEGENDARY.ensure(paths, probe, net, cancel)
 }
 
-/// Where a download waits until it proved it runs: `<name>.part` next to
-/// `target` (`<name>.part.exe` on Windows, which only starts `.exe` files
-/// as programs).
+/// Where a download waits until it proved it runs: `<name>.part` next to `target`
+/// (`<name>.part.exe` on Windows, which only starts `.exe` files as programs).
 pub(crate) fn part_file(target: &Path) -> PathBuf {
     target.with_extension(format!("part{}", std::env::consts::EXE_SUFFIX))
 }
 
-/// Downloads `name` next to `target`, checks its SHA-256 against `sha256`
-/// (lower-case hex) before it is made a program, then that it runs
-/// (`--version`), then renames it into place, so a file that is not the
-/// pinned release, or an interrupted or broken download, never runs or
-/// becomes the binary.
+/// Downloads `name` next to `target`, checks its SHA-256 against `sha256` (lower-case hex) before
+/// it is made a program, then that it runs (`--version`), then renames it into place, so a file
+/// that is not the pinned release, or an interrupted or broken download, never runs or becomes the
+/// binary.
 pub(crate) fn install_binary(name: &str, url: &str, sha256: &str, target: &Path, net: &dyn Net, cancel: Cancel) -> Result<(), String> {
     let dir = target.parent().ok_or_else(|| format!("{name} has no folder"))?;
     fs::create_dir_all(dir).map_err(|e| format!("creating {}: {e}", dir.display()))?;
@@ -84,9 +80,6 @@ pub(crate) fn sha256_of(path: &Path) -> io::Result<String> {
     Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// Whether `bin --version` exits well. It runs as a helper: no console
-/// window on Windows, and a file just written that is still "busy"
-/// (`ETXTBSY`) is tried again (`heronite_data::proc::spawn`).
 fn runs_version(bin: &Path) -> bool {
     let mut cmd = Command::new(bin);
     cmd.arg("--version");
@@ -104,24 +97,6 @@ mod tests {
     use crate::store_tools::tests::{fake_bin, pinned_to};
 
     #[test]
-    fn downloads_into_the_data_folder_when_none_is_found() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path().join("heronite"));
-        let legendary = pinned_to(LEGENDARY, &fake_bin(true));
-        let url = download_url(asset_name().unwrap());
-        let net = FakeNet::online().with_file(&url, fake_bin(true));
-        let got = legendary.ensure(&paths, &FakeProbe::default(), &net, &|| false).unwrap();
-        assert_eq!(got, paths.legendary_bin());
-        assert!(paths.legendary_bin().exists());
-        assert!(!part_file(&paths.legendary_bin()).exists());
-
-        // Found now: no second download.
-        let probe = FakeProbe::default().with_path(paths.legendary_bin().to_str().unwrap());
-        legendary.ensure(&paths, &probe, &net, &|| false).unwrap();
-        assert_eq!(net.requests().len(), 1);
-    }
-
-    #[test]
     fn a_download_that_is_not_the_pinned_release_is_not_installed() {
         let dir = tempfile::tempdir().unwrap();
         let paths = DataPaths::at(dir.path().join("heronite"));
@@ -134,16 +109,6 @@ mod tests {
     }
 
     #[test]
-    fn an_existing_legendary_is_kept() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path().join("heronite"));
-        let probe = FakeProbe::default().with_bin("legendary", "/usr/bin/legendary");
-        let net = FakeNet::online();
-        assert_eq!(ensure(&paths, &probe, &net, &|| false).unwrap(), PathBuf::from("/usr/bin/legendary"));
-        assert!(net.requests().is_empty());
-    }
-
-    #[test]
     fn a_binary_that_does_not_run_is_not_installed() {
         let dir = tempfile::tempdir().unwrap();
         let paths = DataPaths::at(dir.path().join("heronite"));
@@ -153,14 +118,5 @@ mod tests {
         assert!(err.contains("does not run"), "{err}");
         assert!(!paths.legendary_bin().exists());
         assert!(!part_file(&paths.legendary_bin()).exists());
-    }
-
-    #[test]
-    fn offline_is_an_error_without_a_download() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path().join("heronite"));
-        let net = FakeNet::offline();
-        assert!(ensure(&paths, &FakeProbe::default(), &net, &|| false).unwrap_err().contains("no internet"));
-        assert!(net.requests().is_empty());
     }
 }

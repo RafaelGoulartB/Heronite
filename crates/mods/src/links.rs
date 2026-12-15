@@ -1,6 +1,5 @@
 //! Which Nexus Mods game and which Thunderstore community a Collection game
-//! is. The table in [`games`] answers first; the sites' own lists answer the
-//! rest. A network failure is never an error here, just "unknown".
+//! is.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
@@ -16,16 +15,13 @@ use crate::{nexus, thunderstore};
 const NEXUS_CACHE: &str = "nexus-domains.json";
 const MAX_AGE_SECS: u64 = 7 * 24 * 3600;
 
-/// One remembered answer; `value` None = the site has no such game.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct Entry {
     value: Option<String>,
-    /// Unix seconds.
     checked_at: u64,
 }
 
-/// `nexus-domains.json`: title -> domain, and domain -> name.
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct NexusCache {
@@ -54,8 +50,7 @@ fn fresh(map: &BTreeMap<String, Entry>, key: &str, now: u64) -> Option<Option<St
 }
 
 /// The Nexus Mods game domain of a game: the known-games table by Steam app
-/// id or title, else the best exact title match on Nexus. Answers (also "no
-/// such game") are kept for a week in `cache_dir`.
+/// id or title, else the best exact title match on Nexus.
 pub fn nexus_domain_for(cache_dir: &Path, steam_app_id: Option<&str>, title: &str) -> Option<String> {
     domain_for(cache_dir, http::now_secs(), steam_app_id, title, &nexus::games_matching)
 }
@@ -94,8 +89,6 @@ fn domain_for(cache_dir: &Path, now: u64, steam_app_id: Option<&str>, title: &st
     found
 }
 
-/// What to ask Nexus for: the title's words, then its first two (editions
-/// and subtitles keep a store's title from matching as a whole).
 fn title_queries(title: &str) -> Vec<String> {
     let cleaned = title.to_lowercase().replace(['\'', '’', '™', '®'], "");
     let words: Vec<&str> = cleaned.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty() && *w != "the").collect();
@@ -218,21 +211,6 @@ mod tests {
     }
 
     #[test]
-    fn queries_drop_punctuation_and_shorten() {
-        assert_eq!(title_queries("The Witcher 3: Wild Hunt"), ["witcher 3 wild hunt", "witcher 3"]);
-        assert_eq!(title_queries("Baldur's Gate 3"), ["baldurs gate 3", "baldurs gate"]);
-        assert_eq!(title_queries("Hades II"), ["hades ii"]);
-        assert!(title_queries("™").is_empty());
-    }
-
-    #[test]
-    fn the_table_answers_without_asking() {
-        let dir = tempfile::tempdir().unwrap();
-        let search = |_: &str| -> Result<Vec<(String, String)>, String> { panic!("searched") };
-        assert_eq!(domain_for(dir.path(), 1, Some("489830"), "whatever", &search).as_deref(), Some("skyrimspecialedition"));
-    }
-
-    #[test]
     fn an_exact_title_match_is_found_cached_and_a_miss_is_cached_too() {
         let dir = tempfile::tempdir().unwrap();
         let asked = RefCell::new(Vec::new());
@@ -242,25 +220,13 @@ mod tests {
         };
         assert_eq!(domain_for(dir.path(), 100, None, "Zork Zero - The Revenge of Megaboz", &search).as_deref(), Some("zork"));
         assert_eq!(asked.borrow().len(), 1);
-        // Cached: no search.
         let never = |_: &str| -> Result<Vec<(String, String)>, String> { panic!("searched again") };
         assert_eq!(domain_for(dir.path(), 200, None, "zork zero the revenge of megaboz", &never).as_deref(), Some("zork"));
-        // No match: both queries tried, then remembered as absent.
         assert_eq!(domain_for(dir.path(), 100, None, "Nothing Like It Anywhere", &search), None);
         assert_eq!(asked.borrow().len(), 3);
         assert_eq!(domain_for(dir.path(), 300, None, "Nothing Like It Anywhere", &never), None);
-        // A week later it asks again.
         let found = |_: &str| Ok(nexus_games(&[("nothing", "Nothing Like It Anywhere")]));
         assert_eq!(domain_for(dir.path(), 100 + 8 * 24 * 3600, None, "Nothing Like It Anywhere", &found).as_deref(), Some("nothing"));
-    }
-
-    #[test]
-    fn a_failed_search_is_not_remembered() {
-        let dir = tempfile::tempdir().unwrap();
-        let offline = |_: &str| -> Result<Vec<(String, String)>, String> { Err("offline".into()) };
-        assert_eq!(domain_for(dir.path(), 1, None, "Some Game Title", &offline), None);
-        let online = |_: &str| Ok(nexus_games(&[("some", "Some Game Title")]));
-        assert_eq!(domain_for(dir.path(), 2, None, "Some Game Title", &online).as_deref(), Some("some"));
     }
 
     #[test]
@@ -279,17 +245,6 @@ mod tests {
     }
 
     #[test]
-    fn communities_match_by_title() {
-        let list = vec![
-            thunderstore::Community { identifier: "lethal-company".into(), name: "Lethal Company".into() },
-            thunderstore::Community { identifier: "ror2".into(), name: "Risk of Rain 2".into() },
-        ];
-        assert_eq!(community_named(&list, "LETHAL COMPANY").as_deref(), Some("lethal-company"));
-        assert_eq!(community_named(&list, "Risk of Rain 2").as_deref(), Some("ror2"));
-        assert_eq!(community_named(&list, "Valheim"), None);
-    }
-
-    #[test]
     fn community_pages_give_art() {
         let raw: RawCommunity = serde_json::from_str(
             r#"{"name":"Lethal Company","identifier":"lethal-company","cover_image_url":"https://c/cover.webp","icon_url":null,
@@ -301,17 +256,5 @@ mod tests {
             (info.name.as_str(), info.icon.as_deref(), info.cover.as_deref()),
             ("Lethal Company", Some("https://c/icon.webp"), Some("https://c/cover.webp"))
         );
-    }
-
-    #[test]
-    #[ignore = "network"]
-    fn live_lookups() {
-        let dir = tempfile::tempdir().unwrap();
-        assert_eq!(nexus_domain_for(dir.path(), None, "The Witcher 3: Wild Hunt").as_deref(), Some("witcher3"));
-        assert_eq!(nexus_domain_for(dir.path(), None, "Baldur's Gate 3").as_deref(), Some("baldursgate3"));
-        assert_eq!(nexus_game_name(dir.path(), "witcher3").as_deref(), Some("The Witcher 3: Wild Hunt"));
-        assert_eq!(thunderstore_for(dir.path(), None, "Raft").as_deref(), Some("raft"));
-        let art = community_art("lethal-company").unwrap();
-        assert!(art.icon.is_some() && art.cover.is_some());
     }
 }

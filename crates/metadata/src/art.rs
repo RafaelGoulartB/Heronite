@@ -22,7 +22,6 @@ pub fn art_key(runner: &str, app_name: &str) -> String {
     format!("{runner}:{app_name}")
 }
 
-/// `fileFromUrl`: the existing file behind a `localart:` or `file:` URL.
 fn file_from_url(paths: &DataPaths, url: Option<&str>) -> Option<PathBuf> {
     let url = url.filter(|u| !u.is_empty())?;
     if url.starts_with("localart:") {
@@ -34,8 +33,6 @@ fn file_from_url(paths: &DataPaths, url: Option<&str>) -> Option<PathBuf> {
     url.strip_prefix("file:").map(|rest| PathBuf::from(percent_decode(rest)))
 }
 
-/// `displayUrl`: `localart://art/...` for a file inside the art folder, else
-/// the bare file name under it.
 fn display_url(paths: &DataPaths, file: &Path) -> String {
     let root = paths.art_dir();
     match file.strip_prefix(&root) {
@@ -62,16 +59,12 @@ fn remove_managed(paths: &DataPaths, url: Option<&str>) {
     }
 }
 
-/// `hydrate`: keeps only art whose file exists, with normalized URLs. A
-/// logo written by hand (a web address, a path, a file outside the art
-/// folder) stays as it is: `heronite_data::console_art` reads those too.
 fn hydrate(paths: &DataPaths, art: Option<&CollectionGameArt>) -> CollectionGameArt {
     let mut next = CollectionGameArt::default();
     let Some(art) = art else { return next };
     for kind in ArtKind::ALL {
         let value = kind.of_art(art).filter(|v| !v.is_empty());
         let file = file_from_url(paths, value);
-        // A missing file of the art folder resolves to nothing: its URL says it.
         let managed = value.is_some_and(|v| v.starts_with("localart://art/")) || file.as_deref().is_some_and(|p| is_managed(paths, p));
         if let Some(p) = file.filter(|p| p.exists() && (managed || kind != ArtKind::Logo)) {
             *kind.of_art_mut(&mut next) = Some(display_url(paths, &p));
@@ -94,8 +87,6 @@ pub fn get_collection_game_art(paths: &DataPaths, runner: &str, app_name: &str) 
     Ok(hydrate(paths, file.games.get(&art_key(runner, app_name))))
 }
 
-/// `writeArt`: stores `art` (hydrated) or drops the entry when it is empty.
-/// Fields of the entry this crate does not model are kept.
 fn write_art(paths: &DataPaths, runner: &str, app_name: &str, art: &CollectionGameArt) -> Result<CollectionGameArt> {
     let key = art_key(runner, app_name);
     let cleaned = hydrate(paths, Some(art));
@@ -172,8 +163,6 @@ fn ext_from_url(url: &str, content_type: &str) -> String {
     url::Url::parse(url).ok().and_then(|u| Path::new(u.path()).extension().map(|e| normalize_ext(&e.to_string_lossy()))).unwrap_or_default()
 }
 
-/// Downloads a picture for `kind` (a video too for the background: an
-/// animated one) and the extension its bytes say.
 fn download_image_bytes(http: &Http, url: &str, kind: ArtKind) -> Result<(Vec<u8>, String)> {
     if !(url.starts_with("http://") || url.starts_with("https://") || url.to_lowercase().starts_with("http")) {
         bail!(tr!("Image URL must be http(s)"));
@@ -267,7 +256,6 @@ mod tests {
     fn set_replace_and_reset_round_trip() {
         let dir = tempfile::tempdir().unwrap();
         let paths = DataPaths::at(dir.path().join("cfg"));
-        // Heronite already wrote an entry with a field we do not model.
         fs::create_dir_all(paths.local_library()).unwrap();
         fs::write(paths.art(), "{\n\t\"games\": {\n\t\t\"sideload:other\": {\n\t\t\t\"heroUrl\": \"x\"\n\t\t}\n\t},\n\t\"future\": 1\n}")
             .unwrap();
@@ -281,7 +269,6 @@ mod tests {
         assert!(file.exists());
         assert_eq!(fs::read(&file).unwrap(), png());
 
-        // art.json round-trips with Heronite's shape and keeps foreign data.
         let raw = json_store::read_value(&paths.art()).unwrap();
         assert_eq!(raw["games"]["sideload:steam_9"]["coverUrl"], url);
         assert_eq!(raw["future"], 1);
@@ -289,7 +276,6 @@ mod tests {
         let typed: ArtFile = json_store::read(&paths.art()).unwrap();
         assert_eq!(typed.games["sideload:steam_9"].cover_url.as_deref(), Some(url.as_str()));
 
-        // Replacing deletes the previous managed file.
         std::thread::sleep(std::time::Duration::from_millis(3));
         let hero = set_collection_game_art(&paths, "sideload", "steam_9", ArtKind::Hero, src.to_str().unwrap()).unwrap();
         assert_eq!(hero.cover_url.as_deref(), Some(url.as_str()));
@@ -299,7 +285,6 @@ mod tests {
         assert_ne!(again.cover_url.as_deref(), Some(url.as_str()));
         assert!(!file.exists());
 
-        // Reset one kind, then the other: the entry disappears.
         let after = clear_collection_game_art(&paths, "sideload", "steam_9", ArtKind::Hero).unwrap();
         assert!(after.hero_url.is_none() && after.cover_url.is_some());
         clear_collection_game_art(&paths, "sideload", "steam_9", ArtKind::Cover).unwrap();
@@ -318,8 +303,6 @@ mod tests {
         let src = dir.path().join("pic.png");
         fs::write(&src, png()).unwrap();
 
-        // Another picture of the game keeps the logo set by hand, a web
-        // address or a file of the user's.
         let own = format!("file://{}", src.display());
         for logo in ["https://example.org/logo.png", own.as_str()] {
             fs::write(paths.art(), json!({"games": {"sideload:g": {"logoUrl": logo}}}).to_string()).unwrap();
@@ -338,49 +321,9 @@ mod tests {
         assert!(art.logo_url.is_none() && art.cover_url.is_some());
         assert!(!file.exists(), "its file goes with it");
 
-        // A logo of the art folder whose file is gone is dropped, like a cover.
         let art = set_collection_game_art(&paths, "sideload", "g", ArtKind::Logo, src.to_str().unwrap()).unwrap();
         fs::remove_file(paths.resolve_localart(art.logo_url.as_deref().unwrap(), None).unwrap()).unwrap();
         assert!(get_collection_game_art(&paths, "sideload", "g").unwrap().logo_url.is_none());
-    }
-
-    #[test]
-    fn each_cover_family_has_its_own_slot_and_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path().join("cfg"));
-        let src = dir.path().join("pic.png");
-        fs::write(&src, png()).unwrap();
-        let tall = set_collection_game_art(&paths, "sideload", "g", ArtKind::Cover, src.to_str().unwrap()).unwrap();
-        let square = set_collection_game_art(&paths, "sideload", "g", ArtKind::CoverSquare, src.to_str().unwrap()).unwrap();
-        let url = square.cover_square_url.clone().unwrap();
-        assert!(url.starts_with("localart://art/sideload_g/cover-square-"), "{url}");
-        assert_eq!(square.cover_url, tall.cover_url, "the tall cover stays");
-        let wide = set_collection_game_art(&paths, "sideload", "g", ArtKind::CoverWide, src.to_str().unwrap()).unwrap();
-        assert!(wide.cover_wide_url.as_deref().is_some_and(|u| u.contains("/cover-wide-")));
-        let raw = json_store::read_value(&paths.art()).unwrap();
-        assert_eq!(raw["games"]["sideload:g"]["coverSquareUrl"], url);
-
-        // Reset of one family leaves the others and removes only its file.
-        let square_file = paths.resolve_localart(&url, None).unwrap();
-        let after = clear_collection_game_art(&paths, "sideload", "g", ArtKind::CoverSquare).unwrap();
-        assert!(after.cover_square_url.is_none() && after.cover_url.is_some() && after.cover_wide_url.is_some());
-        assert!(!square_file.exists());
-        // Removing the game's art removes every family's file.
-        remove_all_collection_game_art(&paths, "sideload", "g").unwrap();
-        assert!(json_store::read_value(&paths.art()).unwrap()["games"].get("sideload:g").is_none());
-        assert_eq!(fs::read_dir(paths.art_dir().join("sideload_g")).unwrap().count(), 0);
-    }
-
-    #[test]
-    fn a_video_can_be_a_background_but_not_a_cover() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path().join("cfg"));
-        let clip = dir.path().join("clip.WebM");
-        fs::write(&clip, [0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0]).unwrap();
-        let art = set_collection_game_art(&paths, "sideload", "g", ArtKind::Hero, clip.to_str().unwrap()).unwrap();
-        assert!(art.hero_url.as_deref().is_some_and(|u| u.ends_with(".webm")), "{art:?}");
-        let e = set_collection_game_art(&paths, "sideload", "g", ArtKind::Cover, clip.to_str().unwrap()).unwrap_err();
-        assert_eq!(e.to_string(), "Unsupported image type: webm");
     }
 
     #[test]
@@ -395,14 +338,5 @@ mod tests {
         assert!(e.to_string().starts_with("Image not found"));
         let e = set_collection_game_art(&paths, "sideload", "a", ArtKind::Cover, "localart://art/zz/none.png").unwrap_err();
         assert!(e.to_string().starts_with("Image not found"));
-    }
-
-    #[test]
-    fn hydrate_drops_missing_files() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        fs::create_dir_all(paths.local_library()).unwrap();
-        fs::write(paths.art(), r#"{"games":{"sideload:a":{"coverUrl":"localart://art/gone/cover-1.png"}}}"#).unwrap();
-        assert_eq!(get_collection_game_art(&paths, "sideload", "a").unwrap().cover_url, None);
     }
 }

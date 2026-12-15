@@ -1,7 +1,6 @@
 //! Backend of the in-game overlay (the panel the Guide button opens over a
 //! game launched by Heronite): controller input with grabs, system audio,
-//! controller status, media players and the replay buffer. No GPUI; the app draws the
-//! overlay.
+//! controller status, media players and the replay buffer.
 
 pub mod audio;
 pub mod controller;

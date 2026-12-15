@@ -1,35 +1,4 @@
 //! Settings page (☰ → Settings, Ctrl ,): the ONE place for configuration.
-//! Left: the sections grouped under captions (App, Games, Collection, Help);
-//! right: the content.
-//!
-//! - General / Downloads / Advanced: one `SettingsPanel` bound to the
-//!   global `config.json` (`defaultSettings`), switching its view.
-//! - Game defaults: a second panel (Wine / Other / Advanced / Gamescope
-//!   defaults new games inherit).
-//! - Library: hidden games, favourites, recent games (`library.rs`).
-//! - Storage: what the games take on disk and cleaning it up (`storage/`).
-//! - Advanced extras: folders, cache, copy settings (`advanced.rs`).
-//! - Appearance, Metadata, Screenshots, Backups: Collection settings, backed
-//!   by `local_library/settings.json` (`appearance.rs`, `metadata/`,
-//!   `screenshots.rs`, `saves.rs` + `backup/`). Any write ends in
-//!   [`SettingsPage::saved`].
-//! - Integrations: Sunshine, for Moonlight (`integrations.rs`,
-//!   `services::sunshine`).
-//! - Cloud: the account the library sync, backups, game saves and screenshots
-//!   go to (`cloud/`, `sync.json` in the app state).
-//! - Console mode: the console themes and every option of console mode
-//!   (`console_mode/`; its state exists only once the section was shown).
-//! - About: updates (`updates.rs`), version, folders and system information
-//!   (`about.rs`).
-//!
-//! Emulators and ROM folders are not here: they live on the ☰ Emulators page.
-//!
-//! The search above the sections (Ctrl F) filters them by label, palette keywords, blurb and group;
-//! Enter opens the best match, Esc empties it.
-//!
-//! Debug: `HERONITE_DEBUG_SETTINGS_SEARCH=<text>` types it in the search (`<text>!`: and presses Enter),
-//! `HERONITE_DEBUG_SETTINGS_KEYS=down,down,enter` then presses those keys in it (`lang:pt-BR` switches the language);
-//! `HERONITE_DEBUG_PAGE=settings[:controls|general|appearance|quick-launcher|console-mode|advanced|defaults[:wine|other|advanced|gamescope]|downloads|library|launchers|integrations|storage|mods|overlay|replay|metadata|screenshots|backups|cloud|logs|about]`.
 
 mod about;
 mod achievements;
@@ -65,7 +34,6 @@ mod updates;
 pub use advanced::open_folder;
 pub use backup::format_time;
 pub use launchers::launcher_icon;
-/// How a metadata source reads on screen (its mark, name, the fields it fills).
 pub(crate) use metadata::labels as metadata_labels;
 pub use section::Section;
 
@@ -90,15 +58,11 @@ use crate::ui::controls::{close_button, help_text, icon_button, kbd, nav_pill, p
 use crate::ui::fields::search_box_with;
 use crate::ui::glass::glass_panel;
 
-/// Frames the page waits for a setting picked in the search to be drawn.
 const FIND_FRAMES: u8 = 30;
 
-/// Width of the section list.
 const NAV_W: f32 = 230.;
 /// Width of the column of icons a narrow window shows instead of the list.
 const RAIL_W: f32 = 60.;
-/// Below this width (of the window's content) the section list turns into a
-/// column of icons, so the page keeps room for its rows.
 const COMPACT_BELOW: f32 = 1000.;
 
 fn window_w(window: &Window) -> f32 {
@@ -119,17 +83,11 @@ fn pad_x(window: &Window) -> f32 {
     }
 }
 
-/// Horizontal room for a section's content: the window minus the sheet's
-/// inset, the section list and the content's padding (before the column's
-/// own `max_w`). Sections lay their blocks out from it (side by side or
-/// stacked), since a row cannot ask how wide its parent is.
 pub(crate) fn room(window: &Window) -> f32 {
     let nav = if compact(window) { RAIL_W } else { NAV_W };
     (window_w(window) - 24. - nav - 2. * pad_x(window)).max(0.)
 }
 
-/// Section the command palette asked for; taken by the page when it is
-/// created or shown again (see [`request_section`]).
 struct PendingSection(Section);
 impl Global for PendingSection {}
 
@@ -143,18 +101,11 @@ fn take_requested_section(cx: &mut App) -> Option<Section> {
     cx.has_global::<PendingSection>().then(|| cx.remove_global::<PendingSection>().0)
 }
 
-/// Makes the Settings page open on Console mode with the console theme
-/// package at `path` shown in its installer (a package dropped on the
-/// window); call before navigating to it.
 pub fn request_console_package(path: std::path::PathBuf, cx: &mut App) {
     request_section(Section::ConsoleMode, cx);
     console_mode::request_package(path, cx);
 }
 
-/// What the Collection hands over when it shows the page: the settings it
-/// already loaded (so the page does no file I/O to build its inputs), the
-/// stage artwork of the focused game (Appearance live preview), and the
-/// library with its art (Storage).
 struct Offer {
     settings: EffectiveSettings,
     chain: Vec<ImageRef>,
@@ -162,7 +113,6 @@ struct Offer {
 }
 impl Global for Offer {}
 
-/// The Collection's library and the art chains of its games (covers, wide art).
 pub struct LibraryOffer {
     pub lib: Arc<Library>,
     pub chains: HashMap<SharedString, Vec<ImageRef>>,
@@ -177,9 +127,7 @@ pub fn offer(settings: EffectiveSettings, chain: Vec<ImageRef>, library: Option<
 
 pub struct SettingsPage {
     ctx: PageCtx,
-    /// `local_library/settings.json` as last read or written by this page.
     settings: EffectiveSettings,
-    /// Last write error of the Collection sections.
     error: Option<SharedString>,
     appearance: appearance::State,
     screenshots: screenshots::State,
@@ -207,31 +155,19 @@ pub struct SettingsPage {
     logs: logs::State,
     console_mode: Option<console_mode::State>,
     controls: controls::State,
-    /// Console mode focus, keyboard and pickers.
     console: console::ConsoleState,
-    /// The section list's scroll, for its scrollbar.
     nav_scroll: ScrollHandle,
     /// The scroll of the icons a narrow window shows instead of the list.
     rail_scroll: ScrollHandle,
-    /// In a narrow window, the whole list is open over the page (the search
-    /// or the list has the keyboard); picking an item closes it.
     nav_open: bool,
-    /// The search above the section list, and what is typed in it.
     nav_search: Entity<InputState>,
     nav_query: String,
-    /// The language of the search's placeholder (set again after a switch).
     nav_lang: heronite_i18n::Lang,
-    /// The section list's keyboard focus and its cursor (an index in
-    /// `nav_items`), and where its items were drawn (`nav_keys`).
     nav_focus: FocusHandle,
     nav_cursor: Option<usize>,
     nav_bounds: nav_keys::ItemBounds,
-    /// The content's scroll, to bring a setting picked in the search into view.
     content_scroll: ScrollHandle,
-    /// Frames left to wait for the picked setting to be drawn before
-    /// scrolling to it (0: nothing to scroll to).
     find_frames: u8,
-    /// Ends the picked setting's flash.
     find_task: Option<Task<()>>,
 }
 
@@ -279,7 +215,6 @@ impl SettingsPage {
                 this.nav_scroll.set_offset(point(px(0.), px(0.)));
                 cx.notify();
             }
-            // Enter opens the best match.
             InputEvent::PressEnter { .. } => {
                 if let Some(hit) = search::search(&this.nav_query).first() {
                     this.pick(hit.pick(), window, cx);
@@ -358,7 +293,6 @@ impl SettingsPage {
         if let Some(updater) = crate::services::update::get(cx) {
             cx.observe(&updater, |_, _, cx| cx.notify()).detach();
         }
-        // After the Collection subscribed to this page's events.
         if crate::env::value("HERONITE_DEBUG_SETTINGS_ACTION").is_some() {
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(std::time::Duration::from_millis(600)).await;
@@ -369,12 +303,6 @@ impl SettingsPage {
         this
     }
 
-    /// `HERONITE_DEBUG_SETTINGS_ACTION=<action>` runs a write as if clicked (fixtures only):
-    /// `unhide:<app>`, `unhide-all`, `fav-clear`, `recent-clear`, `max-recent:<n>`, `show-hidden:on|off`,
-    /// `clear-cache`, and on Backups `backup-now`, `backup-open:<n>` (the n-th backup's details),
-    /// `backup-confirm:<n>` (its restore question). `ask:<hidden|favourites|recent|launcher id>`
-    /// only opens that question; `gpu-menu` opens Advanced's interface card list, `gpu-pick:<vendor:device>`
-    /// picks a card there; `bring-in:<launcher id>` is Other launchers' "Bring in now".
     fn debug_action(&mut self, cx: &mut Context<Self>) {
         let Some(action) = crate::env::value("HERONITE_DEBUG_SETTINGS_ACTION") else { return };
         match action.split_once(':').unwrap_or((action.as_str(), "")) {
@@ -416,7 +344,6 @@ impl SettingsPage {
         }
         self.library.reload(&self.ctx, cx);
         self.logs.refresh(cx);
-        // Ludusavi's "last backup" lines change while a game runs.
         let data_paths = self.ctx.data_paths.clone();
         cx.spawn(async move |this, cx| {
             if let Ok(fresh) = cx.background_spawn(async move { store::load(&data_paths) }).await {
@@ -695,8 +622,6 @@ impl SettingsPage {
 
     /// The section list of a narrow window: the search's button, then an
     /// icon per section (its name under the pointer), a line between groups.
-    /// The search's button (or Ctrl F, or typing on the icons) opens the whole
-    /// list over the page ([`Self::nav_overlay`]).
     fn rail(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let cursor = if self.nav_open { None } else { self.nav_cursor_shown(window) };
         let search = div()
@@ -787,8 +712,7 @@ impl SettingsPage {
         Some(div().absolute().inset_0().child(shade).child(list))
     }
 
-    /// The search above the section list, with a clear button once something is typed. Esc
-    /// in it empties it first, then leaves the field; ↓ moves to the list (`nav_keys`).
+    /// The search above the section list, with a clear button once something is typed.
     fn nav_search_box(&self, cx: &mut Context<Self>) -> Div {
         let clear = (!self.nav_query.is_empty()).then(|| {
             icon_button("settings-search-clear", Icon::Close, 14., true)
@@ -797,7 +721,6 @@ impl SettingsPage {
         });
         div()
             .pb(px(6.))
-            // ↓: the keyboard on the list.
             .on_action(cx.listener(|this, _: &MoveDown, window, cx| this.nav_enter_list(window, cx)))
             .child(search_box_with(&self.nav_search, clear.unwrap_or_else(|| div().into_any_element())))
     }
@@ -809,7 +732,6 @@ impl SettingsPage {
             search::Pick::Section(section) => (section, None),
             search::Pick::Setting(section, setting) => (section, Some(setting)),
         };
-        // A narrow window's list closes over the section it opened.
         if self.nav_open {
             self.nav_open = false;
             window.focus(&self.nav_focus, cx);
@@ -874,7 +796,7 @@ impl SettingsPage {
     }
 
     /// Esc in a field of the page (the Collection asks): empties the search
-    /// when it has the keyboard and text. True when it did.
+    /// when it has the keyboard and text.
     pub fn search_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let focused = self.nav_search.read(cx).focus_handle(cx).is_focused(window);
         if !focused || self.nav_query.is_empty() {
@@ -886,7 +808,6 @@ impl SettingsPage {
 
     /// Empties the nav's search: every section shows again.
     fn clear_nav_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // `set_value` sends no change event.
         self.nav_search.update(cx, |s, cx| s.set_value("", window, cx));
         self.nav_query.clear();
         self.nav_cursor = None;

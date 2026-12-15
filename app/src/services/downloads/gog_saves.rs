@@ -1,6 +1,3 @@
-//! Manual cloud saves sync of a GOG game (the automatic one around a launch
-//! is `gog_sync_saves_flag` in `stores`).
-
 use futures::channel::mpsc::unbounded;
 use futures::StreamExt;
 use gpui_kit::*;

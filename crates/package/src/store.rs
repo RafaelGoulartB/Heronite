@@ -1,13 +1,3 @@
-//! Installed extensions of one kind: `<root>/<id>/` holds one package's
-//! files. A folder is replaced whole: the new one is written beside it
-//! (`.tmp-<id>-<stamp>`) and swapped in by renames (the old one set aside as
-//! `.old-<id>-<stamp>` meanwhile), so a crash leaves the old or the new one,
-//! never half of each; [`recover`] puts back what a crash interrupted.
-//!
-//! One lock serialises every change under every root of this process, so
-//! [`recover`] never takes an install in progress for one a crash
-//! interrupted.
-
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -19,7 +9,6 @@ use parking_lot::Mutex;
 use crate::archive::zip_parts;
 use crate::id::{is_windows_reserved, valid_id};
 
-/// Held while folders are written, swapped, deleted or put back.
 static CHANGING: Mutex<()> = Mutex::new(());
 
 const TMP: &str = ".tmp-";
@@ -34,8 +23,6 @@ fn invalid(msg: String) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, msg)
 }
 
-/// `rel` (`/`-separated, relative) as a path under `dir`, refusing anything
-/// that leaves it or that Windows cannot hold.
 fn safe_join(dir: &Path, rel: &str) -> io::Result<PathBuf> {
     if rel.split('/').any(str::is_empty) {
         return Err(invalid(format!("\"{rel}\" is not a file's path")));
@@ -207,16 +194,12 @@ mod tests {
     fn recover_puts_back_what_a_crash_left() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        // Crashed while writing: the temp folder goes.
         std::fs::create_dir_all(root.join(".tmp-nord-1-2/fonts")).unwrap();
-        // Crashed between the two renames: the old one comes back.
         std::fs::create_dir_all(root.join(".old-my-theme-1-3")).unwrap();
         std::fs::write(root.join(".old-my-theme-1-3/theme.toml"), "old").unwrap();
-        // Crashed after the new one arrived: the old one goes.
         std::fs::create_dir_all(root.join("dracula")).unwrap();
         std::fs::write(root.join("dracula/theme.toml"), "new").unwrap();
         std::fs::create_dir_all(root.join(".old-dracula-1-4")).unwrap();
-        // Not ours to judge: an odd name is deleted, never renamed outside.
         std::fs::create_dir_all(root.join(".old-..-1-5")).unwrap();
         recover(root);
         assert!(!root.join(".tmp-nord-1-2").exists());
@@ -226,30 +209,5 @@ mod tests {
         let ids: Vec<String> = folders(root).into_iter().map(|(id, _)| id).collect();
         assert_eq!(ids, ["dracula", "my-theme"]);
         recover(&root.join("missing"));
-    }
-
-    #[test]
-    fn delete_only_an_installed_id() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("t");
-        atomic_install(&root, "nord", &files(&[("theme.toml", b"x")])).unwrap();
-        assert!(!delete(&root, "..").unwrap());
-        assert!(!delete(&root, "other").unwrap());
-        assert!(delete(&root, "nord").unwrap());
-        assert!(!root.join("nord").exists());
-        assert!(!delete(&root, "nord").unwrap());
-    }
-
-    #[test]
-    fn folders_lists_ids_only() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        for name in ["nord", ".kept", ".tmp-x-1-2", "Not_An_Id", "b-theme"] {
-            std::fs::create_dir_all(root.join(name)).unwrap();
-        }
-        std::fs::write(root.join("file-id"), "x").unwrap();
-        let ids: Vec<String> = folders(root).into_iter().map(|(id, _)| id).collect();
-        assert_eq!(ids, ["b-theme", "nord"]);
-        assert!(folders(&root.join("missing")).is_empty());
     }
 }

@@ -1,12 +1,3 @@
-//! Face 2 of [`ExtensionsManagerDialog`]: Risk-Tiered Confirm Install & Update
-//! Permission Diff.
-//!
-//! Shows icon, name, version, author, origin, SHA-256, permissions grouped by
-//! `RiskLevel` (`High`, `Medium`, `Low`), and on updates with
-//! `PermissionDiff::needs_approval()` renders explicit `+ Added`, `- Removed`,
-//! `! Author changed`, and the "Keep existing settings and secrets" checkbox
-//! (UNCHECKED by default when author or hosts changed).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_ext::permissions::{ItemKind, PermissionDiff};

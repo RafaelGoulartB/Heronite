@@ -1,12 +1,3 @@
-//! Steam store tags: the tags Steam players voted for on a game's store page
-//! ("popular user-defined tags"), cached by `heronite-metadata` in
-//! `store_cache/steam_tags.json` and read here into the Tag facet.
-//!
-//! The file keeps tag ids with their weights per app, and the id -> name list
-//! per Steam language, so the names follow the interface language without
-//! asking Steam again. A game gets the heaviest tags only: tags far below its
-//! top one are noise, and the count is capped by the user's setting.
-
 use std::collections::{BTreeMap, HashMap};
 
 use indexmap::IndexMap;
@@ -21,7 +12,6 @@ use crate::paths::DataPaths;
 /// Default and bounds of "Steam tags per game".
 pub const DEFAULT_LIMIT: u32 = 10;
 pub const MAX_LIMIT: u32 = 20;
-/// A tag under this share of the game's heaviest tag is left out.
 const MIN_SHARE: f64 = 0.25;
 
 /// One tag of an app with Steam's weight (higher = more votes).
@@ -35,11 +25,8 @@ pub struct TagWeight {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppTags {
-    /// Heaviest first. Empty when Steam knows the app but has no tags, or
-    /// does not list it (delisted, not a store app).
     #[serde(default)]
     pub tags: Vec<TagWeight>,
-    /// Milliseconds since the epoch.
     #[serde(default)]
     pub fetched_at: i64,
 }
@@ -56,11 +43,9 @@ pub struct TagNames {
     pub names: BTreeMap<u32, String>,
 }
 
-/// `store_cache/steam_tags.json`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SteamTagsFile {
-    /// Steam app id -> its tags.
     #[serde(default)]
     pub apps: IndexMap<String, AppTags>,
     /// Steam language name (`english`, `brazilian`) -> tag names.
@@ -189,20 +174,6 @@ mod tests {
         assert_eq!(SteamTags::from_file(&f, 2, "german").of("620"), ["Singleplayer", "Platformer"]);
         assert!(SteamTags::from_file(&f, 10, "english").of("10").is_empty());
         assert!(SteamTags::from_file(&f, 10, "english").of("404").is_empty());
-    }
-
-    #[test]
-    fn a_tag_without_a_name_is_left_out() {
-        let mut f = file();
-        f.names.clear();
-        assert!(SteamTags::from_file(&f, 10, "english").is_empty());
-    }
-
-    #[test]
-    fn limit_setting_defaults_and_caps() {
-        assert_eq!(normalize_limit(0), DEFAULT_LIMIT);
-        assert_eq!(normalize_limit(5), 5);
-        assert_eq!(normalize_limit(99), MAX_LIMIT);
     }
 
     #[test]

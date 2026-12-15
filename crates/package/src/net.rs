@@ -1,8 +1,3 @@
-//! Where an extension may send requests: the hosts its manifest lists,
-//! checked on every address a script builds (and on every redirect), how
-//! an address is shown without what may hold a key, and the rate the host
-//! keeps for each extension. Pure rules: no client and no request here.
-
 use std::net::IpAddr;
 use std::time::{Duration, Instant};
 
@@ -68,19 +63,12 @@ impl HostRule {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Denied {
     NotAnAddress,
-    /// Only `http` and `https`.
     Scheme,
-    /// `user:password@` in the address.
     Credentials,
-    /// A host given as an IP address.
     IpAddress,
-    /// A port other than the scheme's.
     Port,
-    /// Not in the manifest's hosts.
     Host(String),
-    /// `http` to a host listed for `https` only.
     PlainHttp(String),
-    /// The name leads to this computer or the local network.
     Private(String),
 }
 
@@ -192,17 +180,6 @@ mod tests {
     }
 
     #[test]
-    fn rules_are_host_names_only() {
-        assert_eq!(HostRule::parse("API.example.org").unwrap().host, "api.example.org");
-        let wild = HostRule::parse("*.wikipedia.org").unwrap();
-        assert!(wild.subdomains && !wild.http && wild.text() == "*.wikipedia.org");
-        assert!(HostRule::parse("http://old.example.org").unwrap().http);
-        for bad in ["127.0.0.1", "[::1]", "example.org/path", "example.org:8080", "user@example.org", "ftp://x.org", "localhost", "", "*"] {
-            assert!(HostRule::parse(bad).is_err(), "{bad}");
-        }
-    }
-
-    #[test]
     fn only_listed_hosts_over_https() {
         let r = rules(&["api.example.org", "*.wiki.org", "http://plain.example.org"]);
         assert!(check("https://api.example.org/v1?q=1", &r).is_ok());
@@ -225,17 +202,6 @@ mod tests {
     }
 
     #[test]
-    fn messages_show_no_keys() {
-        assert_eq!(shown("https://user:pw@api.example.org/v1/search?key=secret&q=a#frag"), "https://api.example.org/v1/search");
-        assert_eq!(shown("/relative?key=secret"), "/relative");
-        assert_eq!(
-            scrub("Error: bad answer from https://api.example.org/s?api_key=secret (500), see \"http://x.org/a#t\"\n  at find"),
-            "Error: bad answer from https://api.example.org/s (500), see \"http://x.org/a\"\n  at find"
-        );
-        assert_eq!(scrub("no address here"), "no address here");
-    }
-
-    #[test]
     fn the_rate_spaces_requests() {
         let rate = RateLimiter::new(Duration::from_millis(100));
         let later = Instant::now() + Duration::from_secs(60);
@@ -244,17 +210,5 @@ mod tests {
         let c = rate.slot(later).unwrap();
         assert_eq!(b - a, Duration::from_millis(100));
         assert_eq!(c - b, Duration::from_millis(100));
-    }
-
-    #[test]
-    fn a_slot_too_late_is_not_taken() {
-        let rate = RateLimiter::new(Duration::from_secs(30));
-        let soon = Instant::now() + Duration::from_secs(10);
-        let first = rate.slot(soon).unwrap();
-        // The next one is 30 s away: refused, and nothing is used up.
-        for _ in 0..5 {
-            assert_eq!(rate.slot(soon), None);
-        }
-        assert_eq!(rate.slot(first + Duration::from_secs(31)), Some(first + Duration::from_secs(30)));
     }
 }

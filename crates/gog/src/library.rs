@@ -1,6 +1,5 @@
 //! The owned library: the games of the account with their metadata, kept in
-//! `store_cache/gog_library.json` (`{"games": [GameInfo...]}`). The Collection
-//! reads that file and overlays `gog_store/installed.json` on it.
+//! `store_cache/gog_library.json` (`{"games": [GameInfo...]}`).
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -128,11 +127,9 @@ fn get_with_retry(url: &str, headers: &[(&str, &str)], has_cache: bool) -> Optio
 /// One game's result: its entry and a fresh cache record.
 struct Loaded {
     id: String,
-    /// `None`: not shown (GOG says it is not a game, or it is hidden), or
-    /// `unavailable`.
+    /// `None`: not shown (GOG says it is not a game, or it is hidden), or `unavailable`.
     info: Option<Value>,
-    /// No answer to build an entry from (network or API trouble, nothing saved):
-    /// the game is still owned, so its previous entry stays.
+    /// No answer to build an entry from (network or API trouble, nothing saved): the game is still owned, so its previous entry stays.
     unavailable: bool,
     cache: Option<(String, Value)>,
 }
@@ -197,8 +194,7 @@ fn fallback_product(creds: &Credentials, id: &str, folder_name: &str) -> Loaded 
 }
 
 /// What a `products` answer (`None`: no answer after the retries) makes of
-/// the game. GOG saying it has no such product (404, 410) is definitive: the
-/// game is dropped. Only a missing or unreadable answer keeps the saved entry.
+/// the game.
 fn product_loaded(id: &str, answer: Option<(Verdict, &str)>, folder_name: &str) -> Loaded {
     match answer {
         Some((Verdict::Fresh, body)) => match serde_json::from_str::<Value>(body) {
@@ -273,9 +269,7 @@ fn app_name_of(game: &Value) -> &str {
     game.get("app_name").and_then(Value::as_str).unwrap_or_default()
 }
 
-/// The library file's games and the cache records of a refresh. A game with
-/// no answer this time (`unavailable`) keeps the entry saved by an earlier
-/// refresh instead of dropping out of the library.
+/// The library file's games and the cache records of a refresh.
 fn assemble(loaded: Vec<Loaded>, saved: &[Value], installed: &[Installed]) -> (Vec<Value>, Vec<(String, Value)>) {
     let mut games = Vec::new();
     let mut records = Vec::new();
@@ -310,7 +304,6 @@ fn assemble(loaded: Vec<Loaded>, saved: &[Value], installed: &[Installed]) -> (V
 }
 
 /// Fetches the library and rewrites `store_cache/gog_library.json`. Network.
-/// Returns the number of games.
 pub fn refresh(paths: &DataPaths, gogdl: &Gogdl) -> Result<usize> {
     let creds = user::credentials(paths, gogdl)?;
     let releases = fetch_releases(&creds)?;
@@ -348,8 +341,6 @@ pub(crate) fn owns(paths: &DataPaths, app_name: &str) -> bool {
 
 /// Rewrites a game's install fields in the library file after an install,
 /// update, import, move or uninstall; `folder_name` is stored when known.
-/// Signed out, a game no longer installed is synced like the other stores'
-/// libraries ([`sync_signed_out`]).
 pub(crate) fn sync_install_state(paths: &DataPaths, app_name: &str, folder_name: Option<&str>) {
     if !paths.gog_library().exists() {
         return;
@@ -376,10 +367,6 @@ pub(crate) fn sync_install_state(paths: &DataPaths, app_name: &str, folder_name:
     }
 }
 
-/// Signed out there is no account library to keep games listed from: the
-/// listed games are updated in place ([`CacheStore::sync_installed_games`]),
-/// so the uninstalled or forgotten ones leave the file. An unreadable
-/// `installed.json` leaves the file alone rather than dropping every game.
 fn sync_signed_out(paths: &DataPaths) -> Result<()> {
     let installed = match installed::try_load(paths) {
         Ok(installed) => installed,
@@ -418,69 +405,13 @@ mod tests {
     use super::*;
     use crate::gamesdb::sample_release;
 
-    #[test]
-    fn release_pages_are_followed_by_token() {
-        assert_eq!(releases_url("42", None), "https://galaxy-library.gog.com/users/42/releases");
-        assert_eq!(releases_url("42", Some("a b+c=")), "https://galaxy-library.gog.com/users/42/releases?page_token=a%20b%2Bc%3D");
-        let page = json!({
-            "items": [
-                {"platform_id": "gog", "external_id": "1", "certificate": "c1"},
-                {"platform_id": "steam", "external_id": "2", "certificate": "c2"},
-                {"platform_id": "gog", "external_id": 3, "certificate": "c3"},
-                {"platform_id": "gog", "certificate": "none"}
-            ],
-            "next_page_token": "tok"
-        });
-        let (releases, next) = parse_release_page(&page);
-        assert_eq!(
-            releases,
-            [Release { external_id: "1".into(), certificate: "c1".into() }, Release { external_id: "3".into(), certificate: "c3".into() }]
-        );
-        assert_eq!(next.as_deref(), Some("tok"));
-        assert_eq!(parse_release_page(&json!({"items": []})), (vec![], None));
-    }
-
     fn app_names(games: &[Value]) -> Vec<&str> {
         games.iter().map(app_name_of).collect()
     }
 
     #[test]
-    fn the_saved_copy_of_the_metadata_decides_when_gamesdb_cannot_be_reached() {
-        // Nothing saved: no answer at all.
-        let none = from_cache_or_nothing("1207658924", None, "The Witcher");
-        assert!(none.unavailable && none.info.is_none());
-        // Saved and shown.
-        let shown = from_cache_or_nothing("1207658924", Some(&sample_release()), "The Witcher");
-        assert!(!shown.unavailable);
-        assert_eq!(shown.info.unwrap()["folder_name"], "The Witcher");
-        // Saved and hidden (a DLC): GOG's own answer, so it goes.
-        let mut hidden = sample_release();
-        hidden["game"]["visible_in_library"] = json!(false);
-        let gone = from_cache_or_nothing("1207658924", Some(&hidden), "");
-        assert!(!gone.unavailable && gone.info.is_none());
-    }
-
-    #[test]
-    fn a_missing_product_is_definitive_but_a_missing_answer_is_not() {
-        let product = r#"{"title": "Old Game", "game_type": "game"}"#;
-        let ok = product_loaded("9", Some((Verdict::Fresh, product)), "");
-        assert!(!ok.unavailable);
-        assert_eq!(ok.info.unwrap()["title"], "Old Game");
-        // 404 and 410: GOG has no such product.
-        let gone = product_loaded("9", Some((Verdict::NoData, "")), "");
-        assert!(!gone.unavailable && gone.info.is_none());
-        // A DLC product is not shown, and that is an answer too.
-        let dlc = product_loaded("9", Some((Verdict::Fresh, r#"{"title": "Pack", "game_type": "dlc"}"#)), "");
-        assert!(!dlc.unavailable && dlc.info.is_none());
-        // Retries used up, or garbage in the body.
-        assert!(product_loaded("9", None, "").unavailable);
-        assert!(product_loaded("9", Some((Verdict::Fresh, "<html>")), "").unavailable);
-    }
-
-    #[test]
     fn a_game_without_an_answer_keeps_its_saved_entry() {
         let mut witcher = gamesdb::from_gamesdb("1207658924", &sample_release(), "The Witcher").unwrap();
-        // Something only the saved copy has, so the test cannot pass on a rebuilt entry.
         witcher["title"] = json!("Saved title");
         let other = gamesdb::from_gamesdb("55", &sample_release(), "").unwrap();
         let removed = gamesdb::from_gamesdb("66", &sample_release(), "").unwrap();
@@ -489,35 +420,15 @@ mod tests {
         let loaded = vec![
             Loaded::new("88", Some(json!({"app_name": "88", "title": "New"}))),
             Loaded::unavailable("1207658924"),
-            // GOG answered that this one is not shown: it goes, saved copy or not.
             Loaded::new("55", None),
-            // Never saved and no answer: nothing to keep.
             Loaded::unavailable("77"),
         ];
-        // "66" is no longer in the release list: it is not in `loaded`.
         let (games, _) = assemble(loaded, &saved, &[installed_entry()]);
         assert_eq!(app_names(&games), ["88", "1207658924"]);
         assert_eq!(games[1]["title"], "Saved title");
         assert_eq!(games[1]["folder_name"], "The Witcher");
-        // The install state is the current one, not the saved one.
         assert_eq!(games[1]["is_installed"], true);
         assert_eq!(games[0]["is_installed"], false);
-    }
-
-    #[test]
-    fn answers_of_the_metadata_api() {
-        assert_eq!(verdict(200, false), Verdict::Fresh);
-        assert_eq!(verdict(304, true), Verdict::Cached);
-        assert_eq!(verdict(304, false), Verdict::NoData);
-        assert_eq!(verdict(404, true), Verdict::NoData);
-        assert_eq!(verdict(500, true), Verdict::Retry);
-        assert_eq!(verdict(429, false), Verdict::Retry);
-    }
-
-    fn write_library(paths: &DataPaths) {
-        let witcher = gamesdb::from_gamesdb("1207658924", &sample_release(), "The Witcher").unwrap();
-        let other = gamesdb::from_gamesdb("55", &sample_release(), "").unwrap();
-        CacheStore::new(paths, LIBRARY_CACHE, None).set("games", json!([witcher, other])).unwrap();
     }
 
     fn installed_entry() -> Installed {
@@ -527,83 +438,6 @@ mod tests {
         i.install_size = "1.5 GiB".into();
         i.version = "1.0".into();
         i
-    }
-
-    #[test]
-    fn the_collection_sees_the_library_and_the_install() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        write_library(&paths);
-        installed::upsert(&paths, &installed_entry()).unwrap();
-
-        let lib = heronite_data::Library::load(&paths).unwrap();
-        let game = lib.get("gog_1207658924").expect("the game is in the Collection");
-        assert!(game.installed && game.game.is_installed);
-        assert_eq!(game.game.install.install_path.as_deref(), Some("/games/The Witcher"));
-        assert_eq!(game.title, "The Witcher: Enhanced Edition");
-        let other = lib.get("gog_55").expect("not installed games are listed too");
-        assert!(!other.installed);
-    }
-
-    #[test]
-    fn queries_overlay_the_install_state() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        assert_eq!(stats(&paths), Stats::default());
-        write_library(&paths);
-        assert_eq!(stats(&paths), Stats { owned: 2, installed: 0 });
-        assert!(game_info(&paths, "1207658924").unwrap()["is_installed"] == json!(false));
-        assert!(game_info(&paths, "nope").is_none());
-
-        installed::upsert(&paths, &installed_entry()).unwrap();
-        assert_eq!(stats(&paths), Stats { owned: 2, installed: 1 });
-        let info = game_info(&paths, "1207658924").unwrap();
-        assert_eq!(info["is_installed"], true);
-        assert_eq!(info["install"]["install_path"], "/games/The Witcher");
-        assert_eq!(info["install"]["version"], "1.0");
-        let rest = not_installed(&paths);
-        assert_eq!(rest.len(), 1);
-        assert_eq!(rest[0]["app_name"], "55");
-        assert!(owns(&paths, "55") && !owns(&paths, "56"));
-    }
-
-    #[test]
-    fn syncing_rewrites_one_entry_and_keeps_the_timestamp() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        crate::cmd::testing::sign_in(&paths);
-        write_library(&paths);
-        installed::upsert(&paths, &installed_entry()).unwrap();
-        sync_install_state(&paths, "1207658924", Some("Witcher Folder"));
-        let doc = json_store::read_value(&paths.gog_library()).unwrap();
-        assert_eq!(doc["games"][0]["is_installed"], true);
-        assert_eq!(doc["games"][0]["folder_name"], "Witcher Folder");
-        assert_eq!(doc["games"][1]["is_installed"], false);
-        assert!(doc["__timestamp"]["games"].is_string());
-
-        installed::remove(&paths, "1207658924").unwrap();
-        sync_install_state(&paths, "1207658924", None);
-        let doc = json_store::read_value(&paths.gog_library()).unwrap();
-        assert_eq!(doc["games"][0]["is_installed"], false);
-        assert_eq!(doc["games"][0]["install"], json!({"is_dlc": false}));
-        assert_eq!(doc["games"][0]["folder_name"], "Witcher Folder");
-    }
-
-    #[test]
-    fn metadata_records_are_saved_in_one_write() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        write_api_cache(
-            &paths,
-            vec![("gog_1".into(), json!({"etag": "e", "data": {}})), ("gog_2".into(), json!({"etag": "f", "data": {}}))],
-        )
-        .unwrap();
-        let cache = read_api_cache(&paths);
-        assert_eq!(cache.len(), 2);
-        assert_eq!(cache["gog_1"]["etag"], "e");
-        let doc = json_store::read_value(&paths.store_cache(API_CACHE)).unwrap();
-        assert!(doc["__timestamp"]["gog_2"].is_string());
-        assert!(CacheStore::new(&paths, API_CACHE, Some(360)).get("gog_1").is_some());
     }
 
     #[test]

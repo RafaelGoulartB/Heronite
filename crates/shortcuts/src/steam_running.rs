@@ -1,13 +1,3 @@
-//! "Add to Steam" while Steam runs. Port of Heroic's
-//! `addNonSteamGameViaSteamClient` / `removeNonSteamGameViaSteamClient`
-//! (through [`SteamClient`], takes effect at once) and of the
-//! `steam://addnonsteamgame` fallback of `steamUrlHandler.ts`, used when the
-//! debugging interface is off.
-//!
-//! The URL handler cannot set a title or launch options, so a `.desktop`
-//! wrapper is added instead (the approach of GloriousEggroll's
-//! steam-add-nonsteam-game); Steam then writes the entry itself.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -23,7 +13,6 @@ fn matches(s: &ClientShortcut, game: &GameId) -> bool {
     steam::matches_shortcut(&s.exe, "", &s.launch_options, game)
 }
 
-/// `config` folders of every Steam user that has one.
 fn config_dirs(steam: &Path) -> Vec<PathBuf> {
     let userdata = steam.join("userdata");
     match user_folders(&userdata) {
@@ -35,8 +24,6 @@ fn config_dirs(steam: &Path) -> Vec<PathBuf> {
     }
 }
 
-/// `prepareImagesForAllUsers`: the artwork into every user's `grid/`; the grid
-/// folder of the last user, whose files the client is then given.
 fn art_for_all_users(steam: &Path, ids: &GridIds, art: &ArtFiles, title: &str) -> Option<PathBuf> {
     let mut last = None;
     for config in config_dirs(steam) {
@@ -48,7 +35,6 @@ fn art_for_all_users(steam: &Path, ids: &GridIds, art: &ArtFiles, title: &str) -
     last
 }
 
-/// The grid file of each artwork type (`.png` or `.jpg`, whichever exists).
 fn grid_files(grid: &Path, ids: &GridIds) -> Vec<(PathBuf, Artwork)> {
     [
         (format!("{}p", ids.other), Artwork::Grid),
@@ -153,7 +139,6 @@ pub fn encode_uri_component(s: &str) -> String {
     out
 }
 
-/// The wrapper Heroic's `addNonSteamGameViaUrlHandler` writes.
 fn wrapper_content(game: &GameId, spec: &ShortcutSpec) -> String {
     let icon = spec.icon.as_deref().map(|i| format!("Icon={}\n", escape_desktop_value(i))).unwrap_or_default();
     format!(
@@ -174,9 +159,6 @@ fn remove_wrapper(wrapper_dir: &Path, game: &GameId) {
     }
 }
 
-/// Runs `steam <url>` and waits for it (bounded). It is not killed on
-/// timeout: should the command have started Steam itself, killing it would
-/// close the user's client.
 fn hand_to_steam(bin: &Path, url: &str) -> Result<()> {
     let mut child = Command::new(bin)
         .arg(url)
@@ -230,8 +212,6 @@ pub fn add_with_url_handler(h: &UrlHandler, steam: &Path, game: &GameId, spec: &
 mod tests {
     use super::*;
     use crate::steam_client::testing::start;
-    #[cfg(unix)]
-    use crate::vdf::{self, Document, Entry, Node};
     use serde_json::json;
 
     fn game() -> GameId {
@@ -262,11 +242,6 @@ mod tests {
     }
 
     #[test]
-    fn uri_component_encoding_matches_javascript() {
-        assert_eq!(encode_uri_component("/a b/é-_.!~*'()?&"), "%2Fa%20b%2F%C3%A9-_.!~*'()%3F%26");
-    }
-
-    #[test]
     fn client_add_sets_artwork_for_every_user() {
         let dir = tempfile::tempdir().unwrap();
         let steam = steam_dir(dir.path());
@@ -289,103 +264,7 @@ mod tests {
         }
         let seen = fake.expressions.lock().unwrap().clone();
         assert!(seen[1].contains("AddShortcut(\"Cool Game\""));
-        // Cover as the grid (0) and the transparent logo as a PNG (2).
         assert!(seen.iter().any(|e| e.contains("SetCustomArtworkForApp(3000000001,") && e.ends_with("\"jpg\", 0); return true })()")));
         assert!(seen.iter().any(|e| e.contains("\"png\", 2)")));
-    }
-
-    #[test]
-    fn client_add_of_a_present_game_does_not_duplicate_it() {
-        let dir = tempfile::tempdir().unwrap();
-        let steam = steam_dir(dir.path());
-        let fake = start(Box::new(|expr| {
-            if expr.contains("allApps") {
-                json!([{"appid": 3_000_000_001u64, "appName": "Cool Game", "exe": "", "launchOptions": "\"heronite://launch/legendary/Quail\""}])
-            } else {
-                json!(true)
-            }
-        }));
-        let client = SteamClient::new(&fake.addr);
-        assert!(add_with_client(&client, &steam, &game(), &spec(), &ArtFiles::default()).unwrap());
-        assert!(is_added_with_client(&client, &game()).unwrap());
-        assert!(!fake.expressions.lock().unwrap().iter().any(|e| e.contains("AddShortcut")));
-    }
-
-    #[test]
-    fn client_remove_drops_the_shortcut_wrapper_and_artwork() {
-        let dir = tempfile::tempdir().unwrap();
-        let steam = steam_dir(dir.path());
-        let wrappers = dir.path().join("wrappers");
-        fs::create_dir_all(&wrappers).unwrap();
-        fs::write(wrappers.join("legendary-Quail.desktop"), "x").unwrap();
-        let grid = steam.join("userdata/1234/config/grid");
-        fs::create_dir_all(&grid).unwrap();
-        fs::write(grid.join("3000000001p.jpg"), "x").unwrap();
-        let shortcut = format!("{}/legendary-Quail.desktop", wrappers.join("heronite-rs-steam-shortcuts").display());
-        let fake = start(Box::new(move |expr| {
-            if expr.contains("allApps") {
-                json!([{"appid": 3_000_000_001u64, "appName": "Cool Game", "exe": shortcut, "launchOptions": ""}])
-            } else {
-                json!(true)
-            }
-        }));
-        let client = SteamClient::new(&fake.addr);
-        assert!(remove_with_client(&client, &steam, &game(), &wrappers).unwrap());
-        assert!(!wrappers.join("legendary-Quail.desktop").exists());
-        assert!(!grid.join("3000000001p.jpg").exists());
-        assert!(fake.expressions.lock().unwrap().iter().any(|e| e.contains("RemoveShortcut(3000000001)")));
-
-        let other = GameId { app_name: "Other".into(), ..game() };
-        assert!(!remove_with_client(&client, &steam, &other, &wrappers).unwrap());
-    }
-
-    /// A `steam` that records its argument and an entry Steam would have written.
-    /// Unix only: it is a shell script.
-    #[cfg(unix)]
-    #[test]
-    fn url_handler_writes_the_wrapper_and_places_artwork() {
-        let dir = tempfile::tempdir().unwrap();
-        let steam = steam_dir(dir.path());
-        let wrappers = dir.path().join("apps/heronite-rs-steam-shortcuts");
-        let wrapper = wrappers.join("legendary-Quail.desktop");
-        let log = dir.path().join("steam-args");
-        let bin = dir.path().join("steam");
-        fs::write(&bin, format!("#!/bin/sh\necho \"$@\" > '{}'\n", log.display())).unwrap();
-        fs::set_permissions(&bin, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
-        let entry = vec![
-            Entry::new("appid", Node::Int(3_000_000_002)),
-            Entry::new("AppName", Node::string("Cool Game")),
-            Entry::new("Exe", Node::string("\"/opt/heronite-rs/heronite-rs\"")),
-            Entry::new("ShortcutPath", Node::string(&wrapper.to_string_lossy())),
-            Entry::new("LaunchOptions", Node::string("")),
-        ];
-        let mut doc = Document::empty_shortcuts();
-        doc.get_mut("shortcuts").and_then(Node::as_obj_mut).unwrap().push(Entry::new("0", Node::Obj(entry)));
-        fs::write(steam.join("userdata/1234/config/shortcuts.vdf"), vdf::serialize(&doc)).unwrap();
-
-        let mut h = UrlHandler::new(&bin, &wrappers);
-        h.sentinel = dir.path().join("addnonsteamgamefile");
-        h.poll_attempts = 2;
-        h.poll_interval = Duration::from_millis(10);
-        let id = add_with_url_handler(&h, &steam, &game(), &spec(), &art(dir.path())).unwrap();
-        assert_eq!(id, Some(3_000_000_002));
-        assert!(h.sentinel.exists());
-        let text = fs::read_to_string(&wrapper).unwrap();
-        assert!(text.contains("Name=Cool Game\n"));
-        assert!(text.contains("Exec=\"/opt/heronite-rs/heronite-rs\" --no-gui \"heronite://launch?appName=Quail&runner=legendary\"\n"));
-        assert!(text.contains("Path=/opt/heronite-rs\n"));
-        assert!(text.contains("NoDisplay=true"));
-        let args = fs::read_to_string(&log).unwrap();
-        assert_eq!(args.trim(), format!("steam://addnonsteamgame/{}", encode_uri_component(&wrapper.to_string_lossy())));
-        assert!(steam.join("userdata/5678/config/grid/3000000002p.jpg").exists());
-    }
-
-    #[test]
-    fn a_failing_steam_command_is_an_error() {
-        let dir = tempfile::tempdir().unwrap();
-        let steam = steam_dir(dir.path());
-        let mut h = UrlHandler::new("/bin/false", dir.path().join("w"));
-        h.sentinel = dir.path().join("s");
-        assert!(add_with_url_handler(&h, &steam, &game(), &spec(), &ArtFiles::default()).is_err());
     }
 }

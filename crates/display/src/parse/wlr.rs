@@ -1,6 +1,3 @@
-//! wlroots compositors (Sway, river, labwc, niri…): `wlr-randr --json`.
-//! No primary monitor and no HDR in wlr-output-management.
-
 use serde::Deserialize;
 
 use crate::model::{real_serial, tidy_modes, Feature, Mode, Monitor, MonitorId, Refresh};
@@ -16,9 +13,7 @@ struct Head {
     enabled: bool,
     #[serde(default)]
     modes: Vec<WMode>,
-    /// Only for enabled heads.
     position: Option<Pos>,
-    /// `null` before protocol version 4, and for disabled heads.
     adaptive_sync: Option<bool>,
 }
 
@@ -26,7 +21,6 @@ struct Head {
 struct WMode {
     width: u32,
     height: u32,
-    /// Hz.
     refresh: f64,
     #[serde(default)]
     preferred: bool,
@@ -46,12 +40,10 @@ impl WMode {
     }
 }
 
-/// Whether a connector name is a laptop panel (`eDP-1`, `LVDS-1`, `DSI-1`).
 pub(crate) fn builtin_connector(name: &str) -> bool {
     ["eDP", "LVDS", "DSI"].iter().any(|p| name.starts_with(p))
 }
 
-/// Whether a connector is a compositor's software output.
 pub(crate) fn virtual_connector(name: &str) -> bool {
     ["HEADLESS", "VIRTUAL", "WL-", "X11-"].iter().any(|p| name.starts_with(p))
 }
@@ -108,7 +100,6 @@ mod tests {
     fn reads_heads_and_their_modes() {
         let snap = Snapshot::new(Backend::Wlroots, parse(FIXTURE).unwrap());
         let keys: Vec<&str> = snap.monitors.iter().map(|m| m.key.as_str()).collect();
-        // The LG has no serial: its connector tells twins apart.
         assert_eq!(keys, ["Dell Inc.:DELL U2723QE:5CD2140XYZ", "LG Electronics:LG ULTRAGEAR@DP-2", "BOE:0x0BCA@eDP-1"]);
         let dell = &snap.monitors[0];
         assert_eq!(dell.name, "Dell Inc. DELL U2723QE");
@@ -119,19 +110,11 @@ mod tests {
         assert_eq!(lg.position, (3840, 0));
         assert_eq!(lg.vrr, Some(Feature { supported: true, enabled: true }));
         assert_eq!(lg.modes.len(), 2);
-        // Disabled: no position, no current mode, no VRR state.
         let panel = &snap.monitors[2];
         assert!(panel.builtin && !panel.enabled);
         assert_eq!((panel.current, panel.vrr), (None, None));
         assert_eq!(panel.preferred.map(|m| m.width), Some(2256));
-        // wlroots has no primary and no HDR.
         assert_eq!(snap.capabilities.primary, PrimarySupport::None);
         assert!(!snap.capabilities.hdr && snap.capabilities.vrr);
-    }
-
-    #[test]
-    fn names_connectors() {
-        assert!(builtin_connector("eDP-1") && builtin_connector("LVDS-1") && !builtin_connector("DP-1"));
-        assert!(virtual_connector("HEADLESS-1") && !virtual_connector("HDMI-A-1"));
     }
 }

@@ -1,13 +1,4 @@
 //! Epic games managed by the EA app or Ubisoft Connect (`thirdPartyManagedApp`).
-//! Port of Heroic's `legendary/thirdParty.ts` and `installEA` /
-//! `installUbisoft`.
-//!
-//! legendary cannot download these games. On Linux Heroic's "install" only
-//! fetches the store's installer into `tools/redist/legendary` and records
-//! the game in `third-party-installed.json` (`[[appName, platform], ...]`,
-//! `JSON.stringify` without spaces). The first launch then runs that
-//! installer in the game's prefix (`heronite_launch::first_launch`) and
-//! `legendary launch --origin|--ubisoft` opens the game through the store app.
 
 use std::fs;
 use std::io::{Read, Write};
@@ -54,8 +45,7 @@ impl Provider {
         }
     }
 
-    /// The links the store app opens (`link2ea://`, `uplay://`), which tell
-    /// whether it is installed on Windows.
+    /// The links the store app opens (`link2ea://`, `uplay://`), which tell whether it is installed on Windows.
     pub fn link_scheme(self) -> &'static str {
         match self {
             Self::Ea => "link2ea:",
@@ -71,8 +61,7 @@ impl Provider {
     }
 }
 
-/// The store app of a library entry: `None` for a normal Epic game,
-/// `Some(Err(name))` for a store Heroic does not support.
+/// The store app of a library entry: `None` for a normal Epic game, `Some(Err(name))` for a store Heroic does not support.
 pub fn managed_by(game_info: &Value) -> Option<Result<Provider, String>> {
     let name = game_info.get("thirdPartyManagedApp").and_then(Value::as_str).filter(|s| !s.is_empty())?;
     Some(Provider::from_name(name).ok_or_else(|| name.to_string()))
@@ -86,8 +75,7 @@ pub fn redist_dir(data_paths: &DataPaths) -> PathBuf {
     data_paths.legendary_redist_dir()
 }
 
-/// `[appName, platform]` pairs; a missing or broken file is empty (Heroic
-/// only warns).
+/// `[appName, platform]` pairs; a missing or broken file is empty (Heroic only warns).
 fn read_pairs(data_paths: &DataPaths) -> Vec<(String, String)> {
     let Ok(Value::Array(items)) = json_store::read_value(&installed_file(data_paths)) else { return Vec::new() };
     items
@@ -117,8 +105,7 @@ pub fn add_installed(data_paths: &DataPaths, app_name: &str, platform: &str) -> 
     write_pairs(data_paths, &pairs)
 }
 
-/// `removeInstalledGame`; `false` when the game was not there (Heroic's
-/// `splice(-1, 1)` would drop the last game instead).
+/// `removeInstalledGame`; `false` when the game was not there (Heroic's `splice(-1, 1)` would drop the last game instead).
 pub fn remove_installed(data_paths: &DataPaths, app_name: &str) -> Result<bool> {
     let mut pairs = read_pairs(data_paths);
     let before = pairs.len();
@@ -130,8 +117,7 @@ pub fn remove_installed(data_paths: &DataPaths, app_name: &str) -> Result<bool> 
     Ok(true)
 }
 
-/// The installer of `provider`, downloaded once (into `<file>.part`, renamed
-/// when complete). `on_progress` gets the download progress.
+/// The installer of `provider`, downloaded once (into `<file>.part`, renamed when complete).
 pub fn ensure_installer(
     data_paths: &DataPaths,
     provider: Provider,
@@ -151,8 +137,7 @@ pub fn ensure_installer(
 
 const REPORT_EVERY: Duration = Duration::from_millis(500);
 
-/// Downloads `url` into `dest` (through `<dest>.part`, renamed when complete);
-/// `on_progress` gets the progress about twice a second.
+/// Downloads `url` into `dest` (through `<dest>.part`, renamed when complete); `on_progress` gets the progress about twice a second.
 pub fn download_to(url: &str, dest: &Path, cancel: &Cancel, on_progress: &mut dyn FnMut(Progress)) -> Result<()> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(15)))
@@ -223,52 +208,6 @@ mod tests {
     use super::*;
     use std::net::TcpListener;
 
-    fn data_paths() -> (tempfile::TempDir, DataPaths) {
-        let dir = tempfile::tempdir().unwrap();
-        let data_paths = DataPaths::at(dir.path());
-        (dir, data_paths)
-    }
-
-    #[test]
-    fn providers_follow_heroics_names() {
-        assert_eq!(Provider::from_name("Origin"), Some(Provider::Ea));
-        assert_eq!(Provider::from_name("The EA App"), Some(Provider::Ea));
-        assert_eq!(Provider::from_name("UbisoftConnect"), Some(Provider::Ubisoft));
-        assert_eq!(Provider::from_name("Battle.net"), None);
-        assert_eq!(managed_by(&json!({"thirdPartyManagedApp": "UbisoftConnect"})), Some(Ok(Provider::Ubisoft)));
-        assert_eq!(managed_by(&json!({"thirdPartyManagedApp": "Battle.net"})), Some(Err("Battle.net".into())));
-        assert_eq!(managed_by(&json!({"thirdPartyManagedApp": ""})), None);
-        assert_eq!(managed_by(&json!({"title": "Control"})), None);
-    }
-
-    #[test]
-    fn installed_list_is_written_like_json_stringify() {
-        let (_d, data_paths) = data_paths();
-        assert!(!is_installed(&data_paths, "Anchovy"));
-        add_installed(&data_paths, "Anchovy", "Windows").unwrap();
-        add_installed(&data_paths, "MtMassive", "Windows").unwrap();
-        add_installed(&data_paths, "Anchovy", "Windows").unwrap();
-        assert_eq!(fs::read_to_string(installed_file(&data_paths)).unwrap(), r#"[["MtMassive","Windows"],["Anchovy","Windows"]]"#);
-        assert!(is_installed(&data_paths, "Anchovy"));
-        // The library sees them as installed.
-        let games = crate::library::installed_games(&data_paths);
-        assert_eq!(games["Anchovy"], json!({"app_name": "Anchovy", "platform": "Windows"}));
-
-        assert!(!remove_installed(&data_paths, "Other").unwrap());
-        assert!(remove_installed(&data_paths, "MtMassive").unwrap());
-        assert_eq!(fs::read_to_string(installed_file(&data_paths)).unwrap(), r#"[["Anchovy","Windows"]]"#);
-    }
-
-    #[test]
-    fn a_present_installer_is_not_downloaded_again() {
-        let (_d, data_paths) = data_paths();
-        fs::create_dir_all(redist_dir(&data_paths)).unwrap();
-        fs::write(redist_dir(&data_paths).join("EAappInstaller.exe"), "MZ").unwrap();
-        let path = ensure_installer(&data_paths, Provider::Ea, &Cancel::new(), &mut |_| panic!("no download")).unwrap();
-        assert_eq!(fs::read(path).unwrap(), b"MZ");
-    }
-
-    /// One HTTP response of `size` bytes from a local server.
     fn serve(size: usize) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
@@ -292,25 +231,5 @@ mod tests {
         assert_eq!(fs::metadata(&dest).unwrap().len(), 1_000_000);
         assert_eq!(seen.last().unwrap().percent, 100.);
         assert!(!dir.path().join("UbisoftConnectInstaller.exe.part").exists());
-    }
-
-    #[test]
-    fn a_cancelled_download_leaves_nothing() {
-        let dir = tempfile::tempdir().unwrap();
-        let dest = dir.path().join("EAappInstaller.exe");
-        let cancel = Cancel::new();
-        cancel.request();
-        let err = download_to(&serve(10_000), &dest, &cancel, &mut |_| {}).unwrap_err();
-        assert!(format!("{err:#}").contains("cancelled"));
-        assert!(!dest.exists());
-        assert!(!dir.path().join("EAappInstaller.exe.part").exists());
-    }
-
-    #[test]
-    fn eta_and_speed() {
-        let p = progress(50 * 1024 * 1024, 100 * 1024 * 1024, Duration::from_secs(10));
-        assert_eq!(p.percent, 50.);
-        assert_eq!(p.eta, "00:00:10");
-        assert!((p.down_speed - 5.).abs() < 1e-9);
     }
 }

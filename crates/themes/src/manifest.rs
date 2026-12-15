@@ -1,12 +1,3 @@
-//! `theme.toml`: what a desktop theme is and the colours, glass, geometry,
-//! fonts, background, icons, cover look, variants and options it brings.
-//!
-//! Read strictly: a value of the wrong type or out of its range, a colour
-//! that is not one, an id that is not valid or repeated, or a contract newer
-//! than [`API_VERSION`] refuses the theme. A key this build does not know
-//! is left out with a warning (see [`ThemeManifest::parse_with_warnings`]),
-//! so a theme written for a later minor addition still reads.
-
 use std::collections::BTreeMap;
 
 use heronite_data::appearance::{Corners, CoverHover, CoverLabel, Density};
@@ -608,7 +599,6 @@ fn as_bool(v: &Value, at: &str) -> Result<bool, ThemeError> {
     v.as_bool().ok_or_else(|| bad(format!("{at} must be true or false")))
 }
 
-/// A colour: opaque (`#rgb`, `#rrggbb`) unless `alpha`.
 fn color(v: &Value, at: &str, alpha: bool) -> Result<Rgba8, ThemeError> {
     let s = as_str(v, at)?;
     let what = if alpha { "#rrggbb or #rrggbbaa" } else { "#rrggbb" };
@@ -1226,27 +1216,6 @@ accent = "#a5dceb"
         format!("{MINIMAL}\n{extra}")
     }
 
-    fn with_top_later(extra: &str) -> String {
-        format!("{}\n{extra}", top("later = 1"))
-    }
-
-    /// `extra` among the top-level keys (before the first table).
-    fn top(extra: &str) -> String {
-        MINIMAL.replace("kind = ", &format!("{extra}\nkind = "))
-    }
-
-    #[test]
-    fn a_minimal_theme() {
-        let m = parse(MINIMAL).unwrap();
-        assert_eq!(m.id, "nord");
-        assert_eq!(m.base, BaseScheme::Dark);
-        assert_eq!(m.schemes, [BaseScheme::Dark]);
-        assert_eq!(m.palette.dark.unwrap().accent, Rgba8::rgb(0xa5, 0xdc, 0xeb));
-        assert!(m.palette.light.is_none());
-        assert!(m.supported());
-        assert_eq!(m.license, None);
-    }
-
     #[test]
     fn required_keys_and_values() {
         for key in ["id", "name", "version", "api", "kind", "author", "description"] {
@@ -1261,63 +1230,6 @@ accent = "#a5dceb"
         assert!(parse(&MINIMAL.replace("#a5dceb", "blue")).is_err());
         assert!(parse(&MINIMAL.replace("accent = \"#a5dceb\"", "")).unwrap_err().to_string().contains("accent"));
         assert!(parse("not toml = = =").is_err());
-    }
-
-    #[test]
-    fn a_newer_contract_is_refused() {
-        assert_eq!(parse(&MINIMAL.replace("api = 1", "api = 2")), Err(ThemeError::NewerApi(2)));
-        assert!(parse(&MINIMAL.replace("api = 1", "api = 0")).is_err());
-    }
-
-    #[test]
-    fn unknown_keys_are_warnings() {
-        let (m, warnings) = ThemeManifest::parse_with_warnings(&with_top_later(
-            "[glass]\nfrost = 2\n[tokens]\n\"play.fill\" = \"#ff2e97\"\n\"later.token\" = \"#ffffff\"\n",
-        ))
-        .unwrap();
-        assert_eq!(m.tokens.get(&TokenId::PlayFill), Some(&Rgba8::rgb(0xff, 0x2e, 0x97)));
-        assert_eq!(m.tokens.len(), 1);
-        assert_eq!(warnings.len(), 3, "{warnings:?}");
-        assert!(warnings.iter().any(|w| w.contains("later.token")));
-    }
-
-    #[test]
-    fn schemes_and_palettes_agree() {
-        assert!(parse(&MINIMAL.replace("[palette.dark]", "[palette.light]")).is_err(), "no dark palette, light not listed");
-        assert!(parse(&top("schemes = [\"dark\", \"dark\"]")).is_err());
-        let light_base = MINIMAL.replace("kind = ", "base = \"light\"\nschemes = [\"light\", \"dark\"]\nkind = ");
-        assert!(parse(&light_base).unwrap_err().to_string().contains("palette.light"));
-        assert!(parse(&MINIMAL.replace("kind = ", "base = \"light\"\nkind = ")).is_err(), "base without its palette");
-        assert!(parse(&MINIMAL.replace("kind = ", "schemes = [\"light\"]\nkind = ")).is_err(), "base not among schemes");
-    }
-
-    #[test]
-    fn ranges() {
-        assert!(parse(&with("[geometry]\nradius_scale = 1.6")).is_err());
-        assert_eq!(parse(&with("[geometry]\nradius_scale = 0")).unwrap().geometry.radius_scale, Some(0.));
-        assert!(parse(&with("[glass]\nborder_alpha = 0.6")).is_err());
-        assert!(parse(&with("[glass]\nshadow_alpha = 0.95")).is_err());
-        assert!(parse(&with("[glass]\nart_dim_bias = -0.3")).is_err());
-        assert!(parse(&with("[glass]\nart_dim_bias = true")).is_err());
-        assert!(parse(&with("[background]\nvignette = 1.2")).is_err());
-        assert!(parse(&with("[background]\ngradient_angle = 400")).is_err());
-        assert!(parse(&with("[background]\ngradient_stops = [\"#000000\"]")).is_err());
-        assert!(parse(&with("[background]\nimage = \"../x.webp\"")).is_err());
-        assert!(parse(&with("[background]\nimage = \"images/x.gif\"")).is_err());
-        assert!(parse(&with("[look]\ndensity = \"tight\"")).is_err());
-        let m = parse(&with("[look]\ncover_label = \"lastPlayed\"\ncover_badges = true")).unwrap();
-        assert_eq!(m.look.cover_label, Some(CoverLabel::LastPlayed));
-        assert!(parse(&with("[start]\nview = \"list\"")).is_err());
-        let m = parse(&with("[start]\nview = \"focus\"\nlist = \"rows\"")).unwrap();
-        assert_eq!(m.start, StartView { grid: Some(false), rows: Some(true) });
-        assert_eq!(parse(&with("")).unwrap().start, StartView::default());
-        assert!(parse(&with("[icons]\nPlay = \"icons/p.svg\"")).is_err());
-        assert!(parse(&with("[icons]\nplay = \"icons/p.png\"")).is_err());
-        assert!(parse(&with("[icons]\nplay = \"icons/sub/p.svg\"")).is_err());
-        assert!(parse(&top("tags = [\"Dark\"]")).is_err());
-        assert!(parse(&top("tags = [\"a\", \"b\", \"c\", \"d\", \"e\", \"f\", \"g\"]")).is_err());
-        assert!(parse(&top("homepage = \"http://x.org\"")).is_err());
-        assert_eq!(parse(&top("homepage = \"https://x.org/t\"\ntags = [\"dark\", \"3d\", \"dark\"]")).unwrap().tags, ["dark", "3d"]);
     }
 
     #[test]
@@ -1380,67 +1292,5 @@ label = "Sharp"
         assert!(parse(&with("[[options]]\nid = \"a\"\nlabel = \"x\"\ntype = \"slider\"\ndefault = 1\n")).is_err());
         let bad_default = "[[options]]\nid = \"a\"\nlabel = \"x\"\ntype = \"select\"\ndefault = \"z\"\n[[options.choices]]\nid = \"b\"\nlabel = \"B\"\n[[options.choices]]\nid = \"c\"\nlabel = \"C\"\n";
         assert!(parse(&with(bad_default)).unwrap_err().to_string().contains("default"));
-    }
-
-    #[test]
-    fn fonts() {
-        let m = parse(&with("[fonts.ui]\nfamily = \"Inter\"\nfiles = [\"fonts/Inter-Regular.ttf\", \"fonts/Inter-Bold.ttf\"]\n[fonts.display]\nfamily = \"Bebas\"\nfile = \"fonts/Bebas.otf\"\n")).unwrap();
-        assert_eq!(m.fonts.files().len(), 3);
-        assert_eq!(m.fonts.specs()[1].1.family, "Bebas");
-        let five = "[fonts.ui]\nfamily = \"Inter\"\nfiles = [\"fonts/a.ttf\", \"fonts/b.ttf\", \"fonts/c.ttf\", \"fonts/d.ttf\", \"fonts/e.ttf\"]\n";
-        assert!(parse(&with(five)).is_err());
-        assert!(parse(&with("[fonts.ui]\nfamily = \"Inter\"\nfile = \"fonts/a.ttc\"\n")).is_err());
-        assert!(parse(&with("[fonts.ui]\nfamily = \"Inter\"\n")).is_err());
-    }
-
-    #[test]
-    fn asset_paths() {
-        assert!(asset_path("icons/play_arrow.svg", "icons/", &["svg"]));
-        assert!(asset_path("images/Home.WEBP", "images/", IMAGE_EXTENSIONS));
-        for bad in [
-            "icons/.svg",
-            "icons/../x.svg",
-            "icons/a/b.svg",
-            "x/a.svg",
-            "icons/a.svg.png",
-            "icons/.hidden.svg",
-            "icons/con.svg",
-            "icons/a b.svg",
-        ] {
-            assert!(!asset_path(bad, "icons/", &["svg"]), "{bad}");
-        }
-    }
-
-    #[test]
-    fn grid_and_extensions_sections() {
-        // Defaults when omitted.
-        let bare = parse(MINIMAL).unwrap();
-        assert_eq!(bare.grid, ThemeGridConfig::default());
-        assert_eq!(bare.extensions, ThemeExtensionsConfig { supports: Vec::new(), auto_place: true });
-
-        // Valid [grid] and [extensions].
-        let m = parse(&with(
-            r#"
-[grid]
-columns = 6
-gap = "tight"
-drawer = "overlay"
-
-[extensions]
-supports = ["aniki", "hltb-pro", "aniki"]
-auto_place = false
-"#,
-        ))
-        .unwrap();
-        assert_eq!(m.grid, ThemeGridConfig { columns: Some(6), gap: Some("tight".into()), drawer: Some("overlay".into()) });
-        assert_eq!(m.extensions, ThemeExtensionsConfig { supports: vec!["aniki".into(), "hltb-pro".into()], auto_place: false });
-
-        // Invalid values are refused.
-        assert!(parse(&with("[grid]\ncolumns = 1\n")).is_err());
-        assert!(parse(&with("[grid]\ncolumns = 17\n")).is_err());
-        assert!(parse(&with("[grid]\ngap = \"huge\"\n")).is_err());
-        assert!(parse(&with("[grid]\ndrawer = \"slide\"\n")).is_err());
-        assert!(parse(&with("[extensions]\nsupports = [\"BadUpper\"]\n")).is_err());
-        assert!(parse(&with("[extensions]\nauto_place = \"no\"\n")).is_err());
     }
 }

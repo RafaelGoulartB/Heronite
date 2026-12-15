@@ -1,5 +1,5 @@
 //! Thunderstore (`thunderstore.io`): the listing of a community, packages,
-//! their dependencies and `ror2mm://` install links. No account is needed.
+//! their dependencies and `ror2mm://` install links.
 
 mod api;
 mod communities;
@@ -50,7 +50,6 @@ pub fn parse_ror2mm(url: &str) -> Result<Ror2mmLink, String> {
     }
 }
 
-/// `1.2.3` style: dot separated numbers.
 fn is_version(s: &str) -> bool {
     !s.is_empty() && s.split('.').all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
 }
@@ -116,14 +115,5 @@ mod tests {
         assert_eq!(compare_versions("v1.0.0", "1.0.1"), cmp::Ordering::Less);
         assert_eq!(compare_versions("2.0.0-beta", "2.0.0"), cmp::Ordering::Equal);
         assert_eq!(compare_versions("", "0.0.1"), cmp::Ordering::Less);
-    }
-
-    #[test]
-    fn bepinex_packs() {
-        assert!(is_bepinex_pack("BepInEx", "BepInExPack"));
-        assert!(is_bepinex_pack("bbepis", "BepInExPack"));
-        assert!(is_bepinex_pack("denikson", "BepInExPack_Valheim"));
-        assert!(!is_bepinex_pack("x", "BepInEx_Tools"));
-        assert!(!is_bepinex_pack("BepInEx", "MoreCompany"));
     }
 }

@@ -1,15 +1,3 @@
-//! Colours: the `nord-dark` palette and its light counterpart, text, and
-//! the fills of cards, buttons, tabs and inputs. A token with two values
-//! gives the light one while [`is_light`]; the light text and status colours
-//! keep 4.5:1 on every light panel colour, cards included. With the user's
-//! own theme ([`custom_palette`]) the tokens come from its six colours:
-//! surfaces and text as picked, lines and fills in its text colour, status
-//! colours moved until they read on its panels.
-//!
-//! While a desktop theme draws ([`super::pack`]), its scheme gives the
-//! surfaces, text and status colours and its tokens the fills; with none,
-//! every value here is the app's own.
-
 use gpui_kit::{hsla, rgb, rgba, Hsla, Rgba};
 use heronite_data::appearance::{contrast as contrast_of, mix, readable_on, Palette, Rgb};
 use heronite_themes::TokenId;
@@ -17,14 +5,10 @@ use heronite_themes::TokenId;
 use super::pack::{rgba8_at, rgba8_to_rgba, token, token_rgba, with_scheme};
 use super::{accent_rgb, contrast_a, custom_palette, high_contrast, is_light};
 
-/// The light theme's ink: its text, lines and faint fills are this colour,
-/// as the dark theme's are white.
+/// The light theme's ink: its text, lines and faint fills are this colour, as the dark theme's are white.
 const INK_LIGHT: (u8, u8, u8) = (20, 26, 36);
 
-// The light theme's surfaces are soft greys rather than white, so a big
-// window of it does not glare: the panels (`SolidTint::Paper`, keep them
-// equal), the page and the fade over the art a step darker, and what is
-// lifted off a panel (popovers, the active tab, inputs) a step lighter.
+// The light theme's surfaces are soft greys rather than white, so a big window of it does not glare: the panels (`SolidTint::Paper`, keep them equal), the page and the fade over the art a step darker, and what is lifted off a panel (popovers, the active tab, inputs) a step lighter.
 pub(super) const LIGHT_PAPER: (u8, u8, u8) = (232, 234, 238);
 pub(super) const LIGHT_PAGE: (u8, u8, u8) = (223, 227, 232);
 pub(super) const LIGHT_LIFT: (u8, u8, u8) = (241, 243, 246);
@@ -93,9 +77,7 @@ pub fn rgba_hsla(r: u8, g: u8, b: u8, a: f32) -> Hsla {
     rgb_a(r, g, b, a).into()
 }
 
-/// The interface's ink at alpha `a`: white on the dark theme, near black on
-/// the light one. Faint fills, borders, hovers and lines of the surfaces;
-/// what sits on a picture keeps [`white_a`].
+/// The interface's ink at alpha `a`: white on the dark theme, near black on the light one.
 pub fn ink_a(a: f32) -> Hsla {
     if let Some(c) = with_scheme(|_, s| rgba8_at(s.ink, a)) {
         return c;
@@ -110,8 +92,7 @@ pub fn ink_a(a: f32) -> Hsla {
     }
 }
 
-/// A recess darker than its surface (track, well): black at `a` on the dark
-/// theme, a quarter of that in ink on the light one.
+/// A recess darker than its surface (track, well): black at `a` on the dark theme, a quarter of that in ink on the light one.
 pub fn recess_a(a: f32) -> Hsla {
     if is_light() {
         ink_a(a * 0.25)
@@ -148,8 +129,7 @@ pub fn accent() -> Rgba {
     let (r, g, b) = accent_rgb();
     rgb_a(r, g, b, 1.)
 }
-/// The accent under the pointer: lighter on the dark theme (`#cbeef8` for
-/// the default), darker on the light one.
+/// The accent under the pointer: lighter on the dark theme (`#cbeef8` for the default), darker on the light one.
 pub fn accent_overlay() -> Rgba {
     let (r, g, b) = accent_rgb();
     if is_light() {
@@ -163,7 +143,6 @@ pub fn accent_overlay() -> Rgba {
 /// The darkest light background text sits on: Lilac under a card's 5% ink.
 const LIGHT_FLOOR: (u8, u8, u8) = (220, 216, 226);
 
-/// WCAG relative luminance.
 fn luminance((r, g, b): (u8, u8, u8)) -> f32 {
     let lin = |c: u8| {
         let c = c as f32 / 255.;
@@ -181,8 +160,7 @@ fn contrast(a: (u8, u8, u8), b: (u8, u8, u8)) -> f32 {
     (x.max(y) + 0.05) / (x.min(y) + 0.05)
 }
 
-/// `c` with the same hue, darkened until it reads as text on the light
-/// theme (4.5:1 on its darkest card). For the accent taken from a cover.
+/// `c` with the same hue, darkened until it reads as text on the light theme (4.5:1 on its darkest card).
 pub(super) fn readable_on_light(c: (u8, u8, u8)) -> (u8, u8, u8) {
     let to8 = |v: f32| (v * 255.).round().clamp(0., 255.) as u8;
     let mut hsl: Hsla = rgb_a(c.0, c.1, c.2, 1.).into();
@@ -195,9 +173,7 @@ pub(super) fn readable_on_light(c: (u8, u8, u8)) -> (u8, u8, u8) {
     out
 }
 
-/// `c` as text or an icon on the interface: unchanged on the dark theme,
-/// darkened like [`readable_on_light`] on the light one (status colours,
-/// a group's colour, gold stars).
+/// `c` as text or an icon on the interface: unchanged on the dark theme, darkened like [`readable_on_light`] on the light one (status colours, a group's colour, gold stars).
 pub fn readable(c: impl Into<Hsla>) -> Hsla {
     let c: Hsla = c.into();
     if let Some(p) = custom_palette() {
@@ -253,9 +229,7 @@ pub fn warning() -> Rgba {
     }
     status(0xf5cd5b, 0x745808)
 }
-/// The gold of the RetroAchievements card (Settings → Achievements): its
-/// trophy, benefit icons and Sign in button, with `brand_gold_text` on the
-/// button; the same in both themes.
+/// The gold of the RetroAchievements card (Settings → Achievements): its trophy, benefit icons and Sign in button, with `brand_gold_text` on the button; the same in both themes.
 pub fn brand_gold() -> Rgba {
     rgb(0xf2c75c)
 }
@@ -283,8 +257,7 @@ fn console_light() -> bool {
     crate::console::active() && crate::console::kit::light()
 }
 
-/// Console mode: dark surfaces, a light pill for the focused row,
-/// controller button colours (a console theme may replace them).
+/// Console mode: dark surfaces, a light pill for the focused row, controller button colours (a console theme may replace them).
 pub fn console_bg() -> Rgba {
     themed(crate::console::look::background, 0x0b0e13)
 }
@@ -327,8 +300,7 @@ pub fn console_btn_x() -> Rgba {
 pub fn console_btn_y() -> Rgba {
     rgb(0xf5cd5b)
 }
-/// Replays and moments marked in-game: the yellow of the Y button that marks
-/// them. Text and icons take it through [`readable`].
+/// Replays and moments marked in-game: the yellow of the Y button that marks them.
 pub fn replay() -> Rgba {
     console_btn_y()
 }
@@ -337,9 +309,7 @@ pub fn replay_alpha(a: f32) -> Rgba {
     Rgba { a, ..replay() }
 }
 
-/// Statistics charts: one colour per top game (most played first); the rest
-/// share [`chart_other`]. Order and steps checked for colour-blind
-/// separation on the dark glass (`#161b24`); keep them in this order.
+/// Statistics charts: one colour per top game (most played first); the rest share [`chart_other`].
 pub fn chart_series(i: usize) -> Rgba {
     match i {
         0 => rgb(0x3987e5),
@@ -350,13 +320,10 @@ pub fn chart_series(i: usize) -> Rgba {
         _ => rgb(0x9085e9),
     }
 }
-/// The colours a smart group can take (`#rrggbb` in `groups.json`), the
-/// charts' series, told apart on dark and light panels.
+/// The colours a smart group can take (`#rrggbb` in `groups.json`), the charts' series, told apart on dark and light panels.
 pub const GROUP_COLOURS: [&str; 6] = ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#9085e9"];
 
-/// The monogram tile of a metadata source without a logo (Settings →
-/// Metadata): its letters in this colour (through [`readable`]) on a tint of
-/// it. A source not named here takes one of [`GROUP_COLOURS`] by its id.
+/// The monogram tile of a metadata source without a logo (Settings → Metadata): its letters in this colour (through [`readable`]) on a tint of it.
 pub fn source_colour(id: &str) -> Rgba {
     match id {
         "igdb" => rgb(0xb18cff),
@@ -397,8 +364,7 @@ pub fn river_gap() -> Rgba {
 pub fn chart_empty() -> Hsla {
     ink_a(if is_light() { 0.08 } else { 0.05 })
 }
-/// Background of the Statistics page and the Year in review (the hero art
-/// fades into it).
+/// Background of the Statistics page and the Year in review (the hero art fades into it).
 pub fn stats_page_bg() -> Rgba {
     rgb(0x07090c)
 }
@@ -419,8 +385,7 @@ pub fn status_color(slug: &str) -> Rgba {
     }
 }
 
-/// Achievements: an ultra rare unlock and a game at 100% (darker on the
-/// light theme so it reads on paper).
+/// Achievements: an ultra rare unlock and a game at 100% (darker on the light theme so it reads on paper).
 pub fn achievement_gold() -> Rgba {
     if super::scheme::is_light() {
         rgb(0xa86b00)
@@ -440,9 +405,7 @@ pub fn rarity_colour(tier: RarityTier) -> Rgba {
     }
 }
 
-/// An age rating chip's colour by the youngest age it is for (`None` =
-/// pending): green for young children, then yellow, orange and red, muted so
-/// the facts card does not shout (darker on the light theme).
+/// An age rating chip's colour by the youngest age it is for (`None` = pending): green for young children, then yellow, orange and red, muted so the facts card does not shout (darker on the light theme).
 pub fn age_tone(min_age: Option<u8>) -> Rgba {
     let light = super::scheme::is_light();
     match min_age {
@@ -513,8 +476,7 @@ pub fn text_dim() -> Rgba {
         cpick(0x8c97a8, 0x545d6d, |p| p.muted)
     }
 }
-/// Text a step above [`text_primary`]: active tabs and pills, titles over
-/// the Collection (white on the dark theme).
+/// Text a step above [`text_primary`]: active tabs and pills, titles over the Collection (white on the dark theme).
 pub fn text_bright() -> Hsla {
     if console_light() {
         return text_primary().into();
@@ -535,11 +497,9 @@ pub fn text_bright() -> Hsla {
 pub fn caution_text() -> Rgba {
     status(0xebcb8b, 0x745808)
 }
-/// Plain lines of a log.
 pub fn code_text() -> Rgba {
     cpick(0xd8dee9, 0x222831, |p| p.text)
 }
-/// Text drawn on an accent fill.
 pub fn on_accent() -> Rgba {
     if let Some(c) = with_scheme(|_, s| rgba8_to_rgba(s.on_accent)) {
         return c;
@@ -647,8 +607,7 @@ pub fn seg_text() -> Rgba {
     }
 }
 
-// Inputs and selects: a dark well on the dark theme, a white field on the
-// light one.
+// Inputs and selects: a dark well on the dark theme, a white field on the light one.
 pub fn input_fill() -> Hsla {
     if let Some(c) = token(TokenId::InputFill) {
         return c;
@@ -746,8 +705,7 @@ pub fn chip_fill() -> Hsla {
     ink_a(0.07)
 }
 
-/// The Collection's scrims over the art at alpha `a`: the dark page colour,
-/// or the light one (the light theme fades the art instead of darkening it).
+/// The Collection's scrims over the art at alpha `a`: the dark page colour, or the light one (the light theme fades the art instead of darkening it).
 pub fn stage_ink_a(a: f32) -> Hsla {
     if let Some(c) = with_scheme(|_, s| rgba8_at(s.page, a)) {
         return c;
@@ -762,8 +720,7 @@ pub fn stage_ink_a(a: f32) -> Hsla {
     }
 }
 
-/// The strongest pill: white on the dark theme, ink on the light one (Play,
-/// the active half of the Focus / Grid switch).
+/// The strongest pill: white on the dark theme, ink on the light one (Play, the active half of the Focus / Grid switch).
 pub fn solid_pill() -> Hsla {
     if let Some(c) = token(TokenId::SolidPill) {
         return c;
@@ -827,7 +784,6 @@ pub fn toast_fill() -> Hsla {
     }
 }
 
-/// The title of a ☰ page.
 pub fn page_title() -> Rgba {
     if let Some(c) = token_rgba(TokenId::PageTitle) {
         return c;
@@ -837,8 +793,7 @@ pub fn page_title() -> Rgba {
 
 /// What the grid drawer's art fades into (its glass, nearly opaque).
 pub fn drawer_fade(a: f32) -> Hsla {
-    // The theme's colour at its own alpha scaled as the caller's is (0.94 by
-    // default: the fade's stops).
+    // The theme's colour at its own alpha scaled as the caller's is (0.94 by default: the fade's stops).
     if let Some(c) = with_scheme(|_, s| {
         let t = s.token(TokenId::DrawerFade);
         rgba8_at(t, (t.alpha() * a / 0.94).clamp(0., 1.))
@@ -870,8 +825,7 @@ pub fn art_button_fill() -> Hsla {
     }
 }
 
-// Focus panel: Play, the round tool buttons, the cards and the chips of
-// the details.
+// Focus panel: Play, the round tool buttons, the cards and the chips of the details.
 /// The Play button: a light pill on the dark theme, an ink one on the light.
 pub fn play_fill() -> Rgba {
     if let Some(c) = token_rgba(TokenId::PlayFill) {
@@ -891,7 +845,6 @@ pub fn play_text() -> Rgba {
     }
     cpick(0x161616, 0xffffff, |p| p.panel)
 }
-/// The launch option after Play's label.
 pub fn play_note() -> Rgba {
     if let Some(c) = token_rgba(TokenId::PlayNote) {
         return c;
@@ -967,8 +920,6 @@ mod tests {
     use crate::theme::{glass_border, glass_highlight, glass_shadow, panel_rgb, set_appearance, set_dark_only};
     use heronite_data::appearance::{Accent, Appearance, SolidTint, Theme};
 
-    /// With no desktop theme, every token is the app's own, value for value
-    /// (the dark theme, then the light one, at the default appearance).
     #[test]
     fn golden_token_table() {
         let _lock = crate::theme::test_lock();
@@ -1073,7 +1024,6 @@ mod tests {
 
     #[test]
     fn a_cover_accent_is_darkened_for_the_light_theme() {
-        // The light accents `collection/look.rs` measures (hsl(h, .75, .74)).
         for hue in [0., 40., 60., 120., 200., 280.] {
             let v = hsla(hue / 360., 0.75, 0.74, 1.).to_rgb();
             let to8 = |x: f32| (x * 255.).round() as u8;

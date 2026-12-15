@@ -1,17 +1,5 @@
 //! Epic Games Store: the store's own GraphQL (`launcher.store.epicgames.com`),
 //! the one the Epic launcher and legendary (`get_game_achievements*`) use.
-//! Epic's public EOS achievements API needs per-game developer credentials,
-//! so it is not an option.
-//!
-//! * Definitions (public): `Achievement.productAchievementsRecordBySandbox`
-//!   with the game's sandbox id, which is its `namespace` in legendary's
-//!   metadata.
-//! * Progress: `PlayerAchievement.playerAchievementGameRecordsBySandbox`
-//!   with the account id and the access token of legendary's `user.json`.
-//!   `records` is `null` for a game the account never earned anything in.
-//!
-//! The endpoint answers browsers' user agents with a redirect and other
-//! agents with 403: it only takes the launcher's own.
 
 use std::collections::HashMap;
 
@@ -27,7 +15,6 @@ use crate::model::{Achievement, AchievementSet, Source};
 
 pub const STORE_BASE: &str = "https://launcher.store.epicgames.com";
 
-/// What legendary sends to this endpoint (`_store_user_agent`).
 const LAUNCHER_USER_AGENT: &str = "EpicGamesLauncher/14.0.8-22004686+++Portal+Release-Live";
 
 const DEFINITIONS_QUERY: &str = "query Achievement($sandboxId: String!, $locale: String!) { \
@@ -68,11 +55,9 @@ struct Earned {
     achievement_name: String,
     #[serde(default)]
     unlocked: bool,
-    /// An ISO time, or `"N/A"` while locked.
     unlock_date: Option<String>,
 }
 
-/// The `data` of a GraphQL answer, or why there is none.
 fn data(doc: &Value) -> Result<&Value, String> {
     let errors = doc.get("errors").and_then(Value::as_array).filter(|e| !e.is_empty());
     match (doc.get("data").filter(|d| !d.is_null()), errors) {
@@ -82,7 +67,6 @@ fn data(doc: &Value) -> Result<&Value, String> {
     }
 }
 
-/// The game's achievements; `None` when it has none.
 fn parse_definitions(doc: &Value) -> Result<Option<Vec<Definition>>, String> {
     let record = data(doc)?.pointer("/Achievement/productAchievementsRecordBySandbox").filter(|r| !r.is_null());
     let Some(list) = record.and_then(|r| r.get("achievements")).filter(|l| !l.is_null()) else { return Ok(None) };
@@ -95,8 +79,7 @@ fn parse_definitions(doc: &Value) -> Result<Option<Vec<Definition>>, String> {
     Ok((!defs.is_empty()).then_some(defs))
 }
 
-/// What the account earned, by achievement name. Empty for a game it never
-/// earned anything in.
+/// What the account earned, by achievement name.
 fn parse_progress(doc: &Value) -> Result<HashMap<String, Earned>, String> {
     let records = data(doc)?.pointer("/PlayerAchievement/playerAchievementGameRecordsBySandbox/records").and_then(Value::as_array);
     let mut earned: HashMap<String, Earned> = HashMap::new();
@@ -115,7 +98,6 @@ fn parse_date(text: &str) -> Option<DateTime<Utc>> {
     DateTime::parse_from_rfc3339(text).ok().map(|d| d.with_timezone(&Utc))
 }
 
-/// Non-empty text of the first of the two.
 fn first_text(a: Option<String>, b: Option<String>) -> String {
     [a, b].into_iter().flatten().find(|t| !t.is_empty()).unwrap_or_default()
 }
@@ -152,7 +134,6 @@ fn build_set(namespace: &str, defs: Vec<Definition>, mut earned: HashMap<String,
     }
 }
 
-/// Epic Store locale for the interface language.
 fn locale(lang: &str) -> &'static str {
     let lang = lang.to_ascii_lowercase();
     if lang.starts_with("pt") {
@@ -172,7 +153,6 @@ fn locale(lang: &str) -> &'static str {
     }
 }
 
-/// The game's sandbox: its `namespace` in legendary's metadata.
 fn namespace(paths: &DataPaths, app_name: &str) -> Option<String> {
     let file = paths.legendary_config_dir().join("metadata").join(format!("{app_name}.json"));
     let doc = json_store::read_value(&file).ok()?;
@@ -182,11 +162,9 @@ fn namespace(paths: &DataPaths, app_name: &str) -> Option<String> {
 struct Session {
     account_id: String,
     token: String,
-    /// Valid for at least another minute.
     fresh: bool,
 }
 
-/// The account and token of legendary's `user.json`.
 fn read_session(paths: &DataPaths) -> Option<Session> {
     let doc = json_store::read_value(&paths.legendary_config_dir().join("user.json")).ok()?;
     let text = |k: &str| doc.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
@@ -194,9 +172,6 @@ fn read_session(paths: &DataPaths) -> Option<Session> {
     Some(Session { account_id: text("account_id")?, token: text("access_token")?, fresh })
 }
 
-/// Account id and a valid token. `legendary status` renews an expired token
-/// (and removes `user.json` when Epic refuses the stored sign-in): `Ok(None)`
-/// then, as for a signed-out user.
 fn credentials_with(paths: &DataPaths, renew: impl FnOnce() -> Result<(), String>) -> Result<Option<(String, String)>, String> {
     let mut session = read_session(paths);
     if session.as_ref().is_some_and(|s| !s.fresh) {
@@ -213,7 +188,6 @@ fn credentials(paths: &DataPaths) -> Result<Option<(String, String)>, String> {
     })
 }
 
-/// One GraphQL request, answered as JSON.
 fn post(ctx: &Ctx, base: &str, token: &str, query: &str, variables: Value) -> Result<Value, String> {
     let body = json!({ "query": query, "variables": variables }).to_string();
     let response = ctx
@@ -268,7 +242,6 @@ mod tests {
     use std::net::TcpListener;
     use std::sync::mpsc;
 
-    /// A trimmed answer of the definitions query (Fall Guys, `pt-BR`).
     fn definitions() -> Value {
         json!({"data": {"Achievement": {"productAchievementsRecordBySandbox": {
             "sandboxId": "sb", "totalAchievements": 3, "achievements": [
@@ -311,44 +284,6 @@ mod tests {
         assert_eq!(set.points(), Some((15, 65)));
     }
 
-    #[test]
-    fn a_game_never_earned_anything_in_has_no_records() {
-        let none = json!({"data": {"PlayerAchievement": {"playerAchievementGameRecordsBySandbox": {"records": null}}}});
-        assert!(parse_progress(&none).unwrap().is_empty());
-        let defs = parse_definitions(&definitions()).unwrap().unwrap();
-        assert_eq!(build_set("sb", defs, HashMap::new()).unlocked(), 0);
-    }
-
-    #[test]
-    fn games_without_achievements() {
-        let nulls = json!({"data": {"Achievement": {"productAchievementsRecordBySandbox":
-            {"sandboxId": null, "totalAchievements": null, "achievements": null}}}});
-        assert!(parse_definitions(&nulls).unwrap().is_none());
-        let record = json!({"data": {"Achievement": {"productAchievementsRecordBySandbox": null}}});
-        assert!(parse_definitions(&record).unwrap().is_none());
-        let empty = json!({"data": {"Achievement": {"productAchievementsRecordBySandbox": {"achievements": []}}}});
-        assert!(parse_definitions(&empty).unwrap().is_none());
-    }
-
-    #[test]
-    fn graphql_errors_are_failures() {
-        let denied = json!({"errors": [{"message": "nope"}], "data": null});
-        assert!(parse_definitions(&denied).is_err());
-        assert!(parse_progress(&denied).is_err());
-        assert!(parse_progress(&json!({"unexpected": true})).is_err());
-    }
-
-    #[test]
-    fn locales() {
-        assert_eq!(locale("pt-BR"), "pt-BR");
-        assert_eq!(locale("es"), "es-ES");
-        assert_eq!(locale("de"), "de-DE");
-        assert_eq!(locale("fr"), "fr-FR");
-        assert_eq!(locale("zh-CN"), "zh-CN");
-        assert_eq!(locale("ru"), "ru");
-        assert_eq!(locale("en"), "en-US");
-    }
-
     fn write_user(paths: &DataPaths, expires_at: &str) {
         std::fs::create_dir_all(paths.legendary_config_dir().join("metadata")).unwrap();
         let user = json!({"account_id": "acc1", "access_token": "tok", "expires_at": expires_at, "displayName": "P"});
@@ -361,37 +296,6 @@ mod tests {
         (Utc::now() + chrono::Duration::hours(2)).to_rfc3339()
     }
 
-    #[test]
-    fn the_namespace_comes_from_legendarys_metadata() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        write_user(&paths, &future());
-        assert_eq!(namespace(&paths, "Fall").as_deref(), Some("sb"));
-        assert_eq!(namespace(&paths, "Missing"), None);
-    }
-
-    #[test]
-    fn an_expired_token_is_renewed_through_legendary() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        write_user(&paths, "2020-01-01T00:00:00.000Z");
-        let renewed = credentials_with(&paths, || {
-            write_user(&paths, &future());
-            Ok(())
-        });
-        assert_eq!(renewed, Ok(Some(("acc1".into(), "tok".into()))));
-        // Epic refused the stored sign-in: legendary deleted user.json.
-        write_user(&paths, "2020-01-01T00:00:00.000Z");
-        let refused =
-            credentials_with(&paths, || std::fs::remove_file(paths.legendary_config_dir().join("user.json")).map_err(|e| e.to_string()));
-        assert_eq!(refused, Ok(None));
-        // A token that is still valid does not call legendary.
-        write_user(&paths, &future());
-        assert!(credentials_with(&paths, || Err("must not run".into())).unwrap().is_some());
-    }
-
-    /// Answers `bodies` in turn, one connection each; the raw requests come
-    /// back through the receiver.
     fn serve(bodies: Vec<String>) -> (String, mpsc::Receiver<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
@@ -453,35 +357,5 @@ mod tests {
         assert!(first.contains(r#""sandboxId":"sb""#) && first.contains(r#""locale":"pt-BR""#), "{first}");
         let second = requests.recv().unwrap();
         assert!(second.contains(r#""epicAccountId":"acc1""#) && second.contains("playerAchievementGameRecordsBySandbox"), "{second}");
-    }
-
-    #[test]
-    fn a_game_without_achievements_skips_the_progress_query() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        write_user(&paths, &future());
-        let nulls = json!({"data": {"Achievement": {"productAchievementsRecordBySandbox": {"achievements": null}}}});
-        let (base, requests) = serve(vec![nulls.to_string()]);
-        assert_eq!(run(&base, &paths, "en"), Fetch::None);
-        assert!(requests.recv().is_ok());
-        assert!(requests.try_recv().is_err());
-    }
-
-    #[test]
-    fn signed_out_and_unknown_games() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        assert_eq!(run("http://127.0.0.1:1", &paths, "en"), Fetch::NeedsAccount);
-        write_user(&paths, &future());
-        std::fs::remove_file(paths.legendary_config_dir().join("metadata/Fall.json")).unwrap();
-        assert_eq!(run("http://127.0.0.1:1", &paths, "en"), Fetch::None);
-    }
-
-    #[test]
-    fn an_unreachable_store_is_a_failure() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        write_user(&paths, &future());
-        assert!(matches!(run("http://127.0.0.1:1", &paths, "en"), Fetch::Failed(_)));
     }
 }

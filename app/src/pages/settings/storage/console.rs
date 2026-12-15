@@ -1,8 +1,3 @@
-//! Settings → Storage in console mode: the disks, the "Free up space"
-//! choices, then a row per thing with its size. A on a game uninstalls it (its
-//! own dialog asks); on anything else that can go, A arms the row and a
-//! second A removes it.
-
 use gpui_kit::*;
 use heronite_data::maintenance::human_size;
 use heronite_i18n::tr;

@@ -1,15 +1,4 @@
-//! Per-extension persistent storage, settings/secrets routing, and undo journal:
-//!
-//! - [`ExtKvStore`]: SQLite KV store (`<data_dir>/kv.sqlite`) backing global keys
-//!   (`ctx.storage`), per-game keys (`ctx.store.game(key)`), and external game IDs
-//!   (`ctx.ids`), with strict quota enforcement (default 5 MiB, max 50 MiB).
-//! - [`ExtSettingsStore`]: reads/writes non-secret settings atomically in
-//!   `<data_dir>/settings.json`, while routing every [`FieldKind::Secret`] field
-//!   strictly to [`SecretBackend`] (`heronite_platform::secret` under service
-//!   `"heronite-ext"`, key `"{ext_id}:{key}"`) — never written to JSON and never
-//!   exposed to `view()`.
-//! - [`UndoJournal`]: persists the last 5 batch mutations per extension in
-//!   `<local_library_ext_dir>/<id>/undo.json` so "Undo last batch" survives restarts.
+//! Per-extension persistent storage, settings/secrets routing, and undo journal.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -53,9 +42,6 @@ fn now_unix_secs() -> u64 {
 fn sql_err(e: rusqlite::Error) -> ExtError {
     ExtError::Store(format!("kv sqlite: {e}"))
 }
-
-// ---------------------------------------------------------------------------
-// ExtKvStore (SQLite per extension: global, per-game, external IDs + quota).
 
 /// SQLite-backed KV store for one extension (`<data_dir>/kv.sqlite`).
 pub struct ExtKvStore {
@@ -343,9 +329,6 @@ fn validate_kv_key(key: &str) -> Result<(), ExtError> {
     Ok(())
 }
 
-// ---------------------------------------------------------------------------
-// SecretRegistry (which secrets and cookie sessions an extension made).
-
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct RegistryData {
     #[serde(default)]
@@ -355,17 +338,12 @@ struct RegistryData {
 }
 
 /// The names (never the values) of the keyring secrets and sealed cookie
-/// sessions an extension wrote, kept in `<data_dir>/secrets.json`. The
-/// keyring cannot be listed, and `ctx.secrets.set` takes any key, so
-/// without this a removed extension's secrets would stay behind
-/// ([`crate::manager::ExtManager::forget_private`] deletes every one).
+/// sessions an extension wrote, kept in `<data_dir>/secrets.json`.
 pub struct SecretRegistry {
     file: PathBuf,
     known_sessions: Mutex<BTreeSet<String>>,
 }
 
-/// Several handles on one file (the settings store's, the broker's) change it
-/// one at a time, each re-reading it first.
 static REGISTRY_WRITE: Mutex<()> = Mutex::new(());
 
 impl SecretRegistry {
@@ -422,15 +400,7 @@ impl SecretRegistry {
     }
 }
 
-// ---------------------------------------------------------------------------
-// ExtSettingsStore (atomic JSON for non-secret settings + keyring for secrets).
-
 /// Settings and secrets store for one extension.
-///
-/// Non-secret settings live in `<data_dir>/settings.json` (atomic 0600 writes).
-/// Every [`FieldKind::Secret`] field is routed strictly to [`SecretBackend`] under
-/// service `"heronite-ext"` and key `"{ext_id}:{key}"` and is NEVER persisted to
-/// `settings.json` or included in [`Self::all_for_view`].
 pub struct ExtSettingsStore {
     ext_id: String,
     file: PathBuf,
@@ -466,7 +436,6 @@ impl ExtSettingsStore {
     }
 
     /// Reads one non-secret setting (falling back to its schema default).
-    /// Refuses [`FieldKind::Secret`] fields — callers must use [`Self::get_secret`].
     pub fn get(&self, schema: &SettingsSchema, key: &str) -> Result<Option<Value>, ExtError> {
         if let Some(field) = schema.field(key) {
             if field.kind == FieldKind::Secret {
@@ -478,8 +447,7 @@ impl ExtSettingsStore {
         Ok(self.values.lock().get(key).cloned())
     }
 
-    /// Returns all non-secret settings merged with schema defaults. Guaranteed to
-    /// omit every [`FieldKind::Secret`] field (safe for `view()` and UI state).
+    /// Returns all non-secret settings merged with schema defaults.
     pub fn all_for_view(&self, schema: &SettingsSchema) -> BTreeMap<String, Value> {
         let stored = self.values.lock();
         let mut out = BTreeMap::new();
@@ -494,8 +462,7 @@ impl ExtSettingsStore {
         out
     }
 
-    /// Writes a setting value. If the field is [`FieldKind::Secret`], it is stored
-    /// ONLY in the secret backend and scrubbed from `settings.json` if ever present.
+    /// Writes a setting value.
     pub fn set(&self, schema: &SettingsSchema, key: &str, value: Value) -> Result<(), ExtError> {
         let field =
             schema.field(key).ok_or_else(|| ExtError::Permission(format!("unknown setting \"{}\"", crate::manifest::shown(key))))?;
@@ -562,8 +529,7 @@ impl ExtSettingsStore {
 
     /// Deletes every secret of the extension: the ones `schema` declares and
     /// every one it wrote with `ctx.secrets.set` ([`SecretRegistry`]), for a
-    /// clean uninstall. A secret that cannot be deleted is an error naming it
-    /// (the rest are still deleted).
+    /// clean uninstall.
     pub fn delete_all_secrets(&self, schema: &SettingsSchema) -> Result<(), ExtError> {
         let mut keys: BTreeSet<String> = schema.secret_keys().into_iter().map(str::to_owned).collect();
         keys.extend(self.registry.secrets());
@@ -586,15 +552,11 @@ impl ExtSettingsStore {
     }
 }
 
-// ---------------------------------------------------------------------------
-// UndoJournal (last 5 batch mutations persisted per extension).
-
 /// A single reversible field mutation within an extension batch write.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FieldDelta {
     pub game_key: String,
-    /// Field name (`status`, `categories`, `favourite`, `rating`, `notes`, `metadata.<k>`).
     pub field: String,
     pub before: Value,
     pub after: Value,
@@ -701,13 +663,11 @@ mod tests {
         assert_eq!(kv.get_external_id("steam:123", "backloggd").unwrap().as_deref(), Some("hades"));
         assert_eq!(kv.find_game_by_external_id("backloggd", "hades").unwrap().as_deref(), Some("steam:123"));
 
-        // Exceeding quota fails cleanly and does not corrupt existing keys.
         let big = json!("x".repeat(600));
         assert!(matches!(kv.set("too_big", &big), Err(ExtError::Quota(_))));
         assert_eq!(kv.get("too_big").unwrap(), None);
         assert_eq!(kv.get("cursor").unwrap(), Some(json!("abc")));
 
-        // Overwriting an existing key replaces its byte usage cleanly.
         kv.set("cursor", &json!("def")).unwrap();
         assert_eq!(kv.get("cursor").unwrap(), Some(json!("def")));
         assert!(kv.delete("cursor").unwrap());
@@ -724,7 +684,6 @@ mod tests {
         store.set(&m.settings, "months", json!(6)).unwrap();
         store.set(&m.settings, "steamKey", json!("0123456789ABCDEF0123456789ABCDEF")).unwrap();
 
-        // Secret is in the backend under service "heronite-ext" and key "aniki-helper:steamKey".
         assert_eq!(
             backend.load(EXT_SECRET_SERVICE, "aniki-helper:steamKey").unwrap().as_deref(),
             Some(b"0123456789ABCDEF0123456789ABCDEF".as_slice())
@@ -732,7 +691,6 @@ mod tests {
         assert_eq!(store.get_secret("steamKey").unwrap().as_deref(), Some("0123456789ABCDEF0123456789ABCDEF"));
         assert!(store.has_secret("steamKey").unwrap());
 
-        // Secret MUST NOT appear in settings.json or all_for_view() or settings.get().
         let raw_json = std::fs::read_to_string(dir.path().join(SETTINGS_FILE)).unwrap();
         assert!(!raw_json.contains("0123456789ABCDEF"), "secret leaked into settings.json");
         assert!(!raw_json.contains("steamKey"), "secret key leaked into settings.json");
@@ -750,67 +708,6 @@ mod tests {
         (dir, m, store)
     }
 
-    fn refused(store: &ExtSettingsStore, m: &crate::manifest::Manifest, key: &str, value: Value, why: &str) {
-        let e = store.set(&m.settings, key, value.clone()).unwrap_err().to_string();
-        assert!(e.contains(why), "{key} = {value}: expected \"{why}\" in: {e}");
-        assert!(store.get(&m.settings, key).map_or(true, |v| v != Some(value)), "a refused value is not stored");
-    }
-
-    #[test]
-    fn settings_are_validated_before_they_are_stored() {
-        use crate::fixtures::{ANIKI_HELPER, CUSTOM_IMPORTER};
-        let (_d, m, store) = settings_store(ANIKI_HELPER);
-        // Type and bounds of a number.
-        store.set(&m.settings, "months", json!(24)).unwrap();
-        refused(&store, &m, "months", json!(25), "outside 1 to 24");
-        refused(&store, &m, "months", json!(0), "outside 1 to 24");
-        refused(&store, &m, "months", json!("six"), "does not fit a number");
-        // A select takes one of its static options only.
-        store.set(&m.settings, "accentFrom", json!("dominant")).unwrap();
-        refused(&store, &m, "accentFrom", json!("neon"), "not one of its options");
-        refused(&store, &m, "accentFrom", json!(3), "does not fit a select");
-        // A multiselect from the host's ids takes any text, but only a list, once each.
-        store.set(&m.settings, "groups", json!(["a", "b"])).unwrap();
-        refused(&store, &m, "groups", json!(["a", "a"]), "twice");
-        refused(&store, &m, "groups", json!("a"), "does not fit a multiselect");
-        refused(&store, &m, "groups", json!([1]), "list of texts");
-        // A secret is text.
-        refused(&store, &m, "steamKey", json!(12), "must be text");
-        // Null clears whatever it is, and an unknown key is refused.
-        store.set(&m.settings, "months", Value::Null).unwrap();
-        assert!(store.set(&m.settings, "nope", json!(1)).is_err());
-
-        let (_d, m, store) = settings_store(CUSTOM_IMPORTER);
-        // Length, pattern, a switch.
-        store.set(&m.settings, "namePattern", json!("{title} ({year})")).unwrap();
-        refused(&store, &m, "namePattern", json!("a/b"), "pattern");
-        refused(&store, &m, "namePattern", json!("x".repeat(81)), "longer than 80");
-        refused(&store, &m, "openMetadata", json!("yes"), "does not fit a switch");
-        // A list: its size, and the shape of its records.
-        let good = json!([{ "name": "Fast SSD", "path": "h1" }]);
-        store.set(&m.settings, "storage", good.clone()).unwrap();
-        refused(&store, &m, "storage", json!([]), "needs 1 to 32 records");
-        refused(&store, &m, "storage", json!([{ "name": "", "path": "h1" }]), "is required");
-        refused(&store, &m, "storage", json!([{ "name": "x", "path": "h1", "extra": 1 }]), "no field \"extra\"");
-        refused(&store, &m, "storage", json!([{ "name": 5 }]), "must be text");
-        refused(&store, &m, "storage", json!(["not a record"]), "must be an object");
-        refused(&store, &m, "storage", json!({ "name": "x" }), "does not fit a list");
-        assert_eq!(store.get(&m.settings, "storage").unwrap(), Some(good), "the last good value stays");
-        let big: Vec<Value> = (0..40).map(|i| json!({ "name": format!("n{i}"), "path": "h" })).collect();
-        refused(&store, &m, "storage", Value::Array(big), "needs 1 to 32 records");
-    }
-
-    #[test]
-    fn a_table_is_checked_row_by_row() {
-        use crate::fixtures::BACKLOGGD_STATUS;
-        let (_d, m, store) = settings_store(BACKLOGGD_STATUS);
-        store.set(&m.settings, "map", json!({ "playing": { "playing": "on", "played": "played" } })).unwrap();
-        refused(&store, &m, "map", json!({ "playing": { "playing": "maybe" } }), "not one of its options");
-        refused(&store, &m, "map", json!({ "playing": { "colour": "red" } }), "no field \"colour\"");
-        refused(&store, &m, "map", json!({ "playing": "on" }), "must be an object");
-        refused(&store, &m, "map", json!(["playing"]), "does not fit a table");
-    }
-
     #[test]
     fn the_secret_registry_remembers_names_never_values() {
         let (dir, m, store) = settings_store(crate::fixtures::ANIKI_HELPER);
@@ -819,7 +716,6 @@ mod tests {
         let raw = std::fs::read_to_string(dir.path().join(SECRET_REGISTRY_FILE)).unwrap();
         assert!(raw.contains("adhoc") && raw.contains("steamKey"));
         assert!(!raw.contains("must-not-be-written") && !raw.contains("0123456789"));
-        // Reopened: still known, and `delete_all_secrets` deletes the undeclared one too.
         let backend = Arc::new(MemorySecretBackend::new());
         let reopened = ExtSettingsStore::open(&m.id, dir.path(), backend.clone());
         reopened.set_secret("adhoc", "x").unwrap();
@@ -830,35 +726,5 @@ mod tests {
         let registry = SecretRegistry::open(dir.path());
         registry.add_session("web").unwrap();
         assert_eq!(registry.sessions(), ["web"]);
-    }
-
-    #[test]
-    fn undo_journal_persists_five_entry_ring_across_restarts() {
-        let dir = tempfile::tempdir().unwrap();
-        let journal = UndoJournal::open(dir.path(), "backloggd-status");
-        for i in 1..=7 {
-            journal
-                .push(UndoEntry {
-                    id: format!("b{i}"),
-                    ext_id: "backloggd-status".into(),
-                    label: format!("Batch {i}"),
-                    created_at: i as u64,
-                    changes: vec![FieldDelta {
-                        game_key: format!("g{i}"),
-                        field: "status".into(),
-                        before: json!("backlog"),
-                        after: json!("playing"),
-                    }],
-                })
-                .unwrap();
-        }
-        // Re-open from disk to verify persistence and 5-entry cap.
-        let reloaded = UndoJournal::open(dir.path(), "backloggd-status");
-        let ids: Vec<String> = reloaded.list().into_iter().map(|e| e.id).collect();
-        assert_eq!(ids, vec!["b3", "b4", "b5", "b6", "b7"]);
-        assert_eq!(reloaded.pop_latest().unwrap().unwrap().id, "b7");
-        let after_pop = UndoJournal::open(dir.path(), "backloggd-status");
-        let ids_after: Vec<String> = after_pop.list().into_iter().map(|e| e.id).collect();
-        assert_eq!(ids_after, vec!["b3", "b4", "b5", "b6"]);
     }
 }

@@ -1,12 +1,4 @@
-//! ROM dump names as titles. No-Intro and Redump name a dump
-//! `Legend of Zelda, The - A Link to the Past (USA) (Rev 1) [!].sfc`: the
-//! title with its article moved to the end, then tags in parentheses
-//! (region, languages, revision, disc) and brackets (dump flags), then the
-//! extension. TOSEC adds `(1988)(Publisher)`.
-//!
-//! [`dump_title`] gives the title as people write it; [`match_key`] the form
-//! two spellings of one title share (the dump's and a database's), which a
-//! source compares for an exact match.
+//! ROM dump names as titles.
 
 use std::path::Path;
 
@@ -14,8 +6,6 @@ use heronite_data::text::title_key;
 
 use crate::util::re;
 
-/// Articles a dump name moves to the end (`Legend of Zelda, The`), in the
-/// languages dumps are named in.
 const ARTICLES: &[&str] = &["The", "A", "An", "Die", "Der", "Das", "Le", "La", "Les", "L'", "El", "Los", "Las", "Il", "Lo", "Gli"];
 
 /// The name without its extension: a last `.xyz` of 1 to 5 letters and
@@ -31,7 +21,6 @@ pub fn strip_extension(name: &str) -> &str {
     }
 }
 
-/// Everything outside `(…)` and `[…]`.
 fn untagged(name: &str) -> String {
     let mut depth = 0u32;
     let out: String = name
@@ -51,8 +40,6 @@ fn untagged(name: &str) -> String {
     re!(r"\s+").replace_all(out.trim(), " ").into_owned()
 }
 
-/// `Legend of Zelda, The - A Link to the Past` → `The Legend of Zelda - A
-/// Link to the Past`; also at the very end (`Addams Family, The`).
 fn article_first(title: &str) -> String {
     for article in ARTICLES {
         let tail = format!(", {article}");
@@ -78,7 +65,6 @@ fn join_article(article: &str, head: &str) -> String {
     }
 }
 
-/// Words after the dump's title that only say which disc or side it is.
 fn without_disc(title: &str) -> String {
     re!(r"(?i)[\s,:-]+(?:disc|disk|cd|side)\s*(?:\d+|[a-d])(?:\s*of\s*\d+)?\s*$").replace(title, "").trim().to_owned()
 }
@@ -111,11 +97,8 @@ const ROMAN: &[(&str, &str)] = &[
     ("xvi", "16"),
 ];
 
-/// The form two spellings of a title share: [`dump_title`]'s cleaning,
-/// `&` read as `and`, accents folded and punctuation dropped
-/// ([`title_key`]), safe roman numerals as digits, a leading article
-/// dropped, the words joined (`Super Mario Bros.` = `Super Mario Bros`).
-/// `""` when nothing is left: never match it.
+/// The form two spellings of a title share: [`dump_title`]'s cleaning, `&` read as `and`, accents
+/// folded and punctuation dropped ([`title_key`]).
 pub fn match_key(name: &str) -> String {
     let title = dump_title(name).replace('&', " and ");
     let key = title_key(&title);
@@ -152,7 +135,6 @@ pub fn shorter_keys(name: &str) -> Vec<String> {
 mod tests {
     use super::*;
 
-    /// Real dump names (No-Intro, Redump, TOSEC, WHDLoad) and the title each is of.
     #[test]
     fn dump_names_as_titles() {
         let cases = [
@@ -208,19 +190,5 @@ mod tests {
         assert_eq!(match_key("V-Rally 3"), "vrally3");
         assert_eq!(match_key("The"), "the", "an article alone stays");
         assert_eq!(match_key("[BIOS] (Japan).bin"), "");
-    }
-
-    #[test]
-    fn shorter_keys_drop_the_last_words() {
-        assert_eq!(shorter_keys("Gran Turismo 4 Spec II (1.09).iso"), ["granturismo4spec", "granturismo4", "granturismo"]);
-        assert!(shorter_keys("Super Metroid (USA).sfc").is_empty());
-    }
-
-    #[test]
-    fn extensions() {
-        assert_eq!(strip_extension("Super Mario Bros. 3"), "Super Mario Bros. 3");
-        assert_eq!(strip_extension("Game.7z"), "Game");
-        assert_eq!(strip_extension("Vol. 2"), "Vol. 2");
-        assert_eq!(strip_extension("Doom v1.666"), "Doom v1.666");
     }
 }

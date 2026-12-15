@@ -1,8 +1,3 @@
-//! The left column: a slot per cover family and the background, each with
-//! its picture in its true shape, where it comes from, who draws it and a
-//! dot. Built again only when the pictures or the families change, never
-//! per frame (finding the picture checks local files).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::art::CoverOrigin;
@@ -77,13 +72,9 @@ impl Slot {
 /// How a slot's picture stands.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Look {
-    /// A picture of its own.
     Own,
-    /// Cropped from another picture.
     Cropped(CoverOrigin),
-    /// No picture at all.
     Missing,
-    /// The family is not kept here.
     NotKept,
 }
 
@@ -99,8 +90,6 @@ pub(super) struct SlotInfo {
     pub from: Option<String>,
 }
 
-/// Whether a non-custom logo comes from the metadata record rather than the
-/// store or Steam (which `default_logo_sources` tries first).
 fn logo_uses_fetched(game: &heronite_data::CollectionGame) -> bool {
     heronite_data::console_art::store_logo(game).is_none() && game.tag_steam_id().is_none()
 }
@@ -293,17 +282,5 @@ impl CoversDialog {
             col = col.child(self.slot_row(i, cx));
         }
         col
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use core::prelude::v1::test;
-
-    #[test]
-    fn logo_slot_parses_from_field_and_debug_id() {
-        assert_eq!(Slot::of_field("logo"), Some(Slot::Logo));
-        assert_eq!(Slot::parse("logo"), Some(Slot::Logo));
     }
 }

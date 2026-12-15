@@ -1,6 +1,5 @@
-//! An Epic game on Windows (`ProcessPlan::ask_legendary`): legendary signs in
-//! and names the game's program before it starts (see
-//! [`crate::legendary_windows`]).
+//! An Epic game on Windows (`ProcessPlan::ask_legendary`): legendary signs in and names the game's
+//! program before it starts (see [`crate::legendary_windows`]).
 
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -17,10 +16,9 @@ use crate::log_writer::GameLog;
 use crate::plan::Command;
 use crate::prepare::Notice;
 
-/// The game's program, or `None` when the session already ended: the
-/// launch was stopped, legendary failed, or the game is one of the EA app /
-/// Ubisoft Connect, which the store's app opens (its play time is not
-/// followed).
+/// The game's program, or `None` when the session already ended: the launch was stopped, legendary
+/// failed, or the game is one of the EA app / Ubisoft Connect, which the store's app opens (its
+/// play time is not followed).
 pub(super) fn ask_legendary(
     shared: &Shared,
     log: &Arc<GameLog>,

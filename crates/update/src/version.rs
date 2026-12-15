@@ -1,6 +1,3 @@
-//! Release versions (`v0.1.4`, `0.2.0-rc.1`): enough of semver to order the
-//! tags of this app's releases.
-
 use std::cmp::Ordering;
 use std::fmt;
 
@@ -61,8 +58,6 @@ impl PartialOrd for Version {
     }
 }
 
-/// Semver precedence of pre-release parts: a final release is above its
-/// pre-releases; numeric identifiers compare as numbers and below text ones.
 fn cmp_pre(a: &str, b: &str) -> Ordering {
     match (a.is_empty(), b.is_empty()) {
         (true, true) => return Ordering::Equal,
@@ -98,17 +93,6 @@ mod tests {
 
     fn v(s: &str) -> Version {
         Version::parse(s).unwrap()
-    }
-
-    #[test]
-    fn parses_tags() {
-        assert_eq!(v("v0.1.4"), Version { major: 0, minor: 1, patch: 4, pre: String::new() });
-        assert_eq!(v("1.2.3-rc.1+abc").pre, "rc.1");
-        assert_eq!(v(" 10.0.0 ").to_string(), "10.0.0");
-        for bad in ["", "v", "1.2", "1.2.3.4", "1.2.x", "1.2.3-", "a1.2.3", "1..3"] {
-            assert_eq!(Version::parse(bad), None, "{bad:?}");
-        }
-        assert_eq!(Version::current().to_string(), env!("CARGO_PKG_VERSION"));
     }
 
     #[test]

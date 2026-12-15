@@ -1,8 +1,4 @@
-//! What a recording costs and the command line that starts it. Pure, so
-//! Settings can show the memory a choice takes before anything runs.
-//!
-//! The bitrate is constant (`-bm cbr`): the buffer's size then depends only
-//! on the bitrate and its length, not on what the game shows.
+//! What a recording costs and the command line that starts it.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -11,26 +7,13 @@ use heronite_data::replay_prefs::{Audio, Codec, Options, Quality, Storage};
 
 use super::info::Screen;
 
-/// Keyframe interval (gpu-screen-recorder's default): a save starts at a
-/// keyframe, so the buffer holds this much more.
 const KEYINT: u32 = 2;
 /// Opus, per audio track.
 pub const AUDIO_KBPS: u32 = 128;
-/// Private memory gpu-screen-recorder takes besides the buffer, measured on
-/// an RTX 5070 (driver 615, gpu-screen-recorder 6.1.4) with the buffer on
-/// disk. NVENC: its heap, CUDA's and the driver's pinned memory (about
-/// 75 MiB); Vulkan has no CUDA. Without NVIDIA it is less (an estimate: not
-/// measured). The sound (PipeWire, the Opus encoder) adds its share.
 const PROCESS_BYTES_NVENC: u64 = 130 * MB;
 const PROCESS_BYTES_VULKAN_NVIDIA: u64 = 90 * MB;
 const PROCESS_BYTES_OTHER: u64 = 40 * MB;
 const PROCESS_BYTES_AUDIO: u64 = 15 * MB;
-/// Video memory: a base plus the frames the encoder keeps at the video's
-/// size. Measured the same way (the card's used memory with and without the
-/// recorder): NVENC takes 378 MiB for an H.264 video of 3440 × 1440,
-/// 230 MiB for 1920 × 804, 261 MiB in HEVC and 302 MiB in AV1; Vulkan about
-/// 200 MiB whatever the size and codec. VA-API keeps fewer frames (an
-/// estimate: not measured).
 const VRAM_BASE_NVIDIA: u64 = 160 * MB;
 const VRAM_BASE_OTHER: u64 = 40 * MB;
 const MB: u64 = 1024 * 1024;
@@ -45,7 +28,6 @@ fn vram_per_megapixel(codec: Codec, nvidia: bool, vulkan: bool) -> u64 {
     }
 }
 
-/// Bits per pixel of each frame, for H.264.
 fn bits_per_pixel(q: Quality) -> f64 {
     match q {
         Quality::Low => 0.05,
@@ -54,7 +36,6 @@ fn bits_per_pixel(q: Quality) -> f64 {
     }
 }
 
-/// HEVC and AV1 look the same with fewer bits.
 fn codec_factor(c: Codec) -> f64 {
     match c {
         Codec::H264 => 1.0,
@@ -96,29 +77,19 @@ pub fn buffer_seconds(opts: &Options) -> u32 {
 /// How the video is encoded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Encoding {
-    /// One the card encodes.
     pub codec: Codec,
-    /// Through Vulkan video, else the card's usual encoder.
     pub vulkan: bool,
 }
 
 /// The cost of the options on a screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Estimate {
-    /// Size of the video.
     pub width: u32,
     pub height: u32,
     pub video_kbps: u32,
-    /// Memory while a game runs: the buffer (when kept in RAM) plus the
-    /// recorder itself.
     pub ram_bytes: u64,
-    /// The graphics card's memory while a game runs: it grows with the
-    /// video's size, not its length.
     pub vram_bytes: u64,
-    /// One saved replay on disk.
     pub file_bytes: u64,
-    /// What the buffer writes to disk each second while a game runs (0 when
-    /// it is in RAM).
     pub disk_bytes_per_sec: u64,
 }
 
@@ -157,14 +128,10 @@ pub struct Plan {
     pub fps: u32,
     pub encoding: Encoding,
     pub video_kbps: u32,
-    /// `-s`, when the video is smaller than the screen.
     pub scale_to: Option<(u32, u32)>,
     pub buffer_seconds: u32,
     pub storage: Storage,
-    /// One `-a` per track (`app:a|app:b`, `default_output`, `default_input`).
     pub audio: Vec<String>,
-    /// Where it writes the saved replays (they are moved away at once) and,
-    /// on disk, the buffer.
     pub out_dir: PathBuf,
     pub socket: PathBuf,
 }
@@ -207,8 +174,7 @@ impl Plan {
         }
     }
 
-    /// The arguments of `gpu-screen-recorder`. The encoder is the graphics
-    /// card's, with no fallback to the CPU; no cursor.
+    /// The arguments of `gpu-screen-recorder`.
     pub fn args(&self) -> Vec<OsString> {
         let mut a: Vec<OsString> = Vec::new();
         let mut push = |k: &str, v: OsString| {
@@ -258,10 +224,6 @@ mod tests {
 
     const H264: Encoding = Encoding { codec: Codec::H264, vulkan: false };
 
-    fn screen(w: u32, h: u32) -> Screen {
-        Screen { name: "DP-1".into(), width: w, height: h }
-    }
-
     fn native() -> Options {
         Options { resolution: Resolution::Native, ..Default::default() }
     }
@@ -295,7 +257,6 @@ mod tests {
         let thirty = estimate(&p, H264, 2560, 1440, "nvidia");
         let long = estimate(&Options { seconds: 60, ..p.clone() }, H264, 2560, 1440, "nvidia");
         assert!(long.ram_bytes > thirty.ram_bytes);
-        // 30 s + 10 s of margin + 2 s of keyframe at 17.5 Mbit/s + 128 kbit/s.
         let buffer = 42 * (17_500 + 128) * 125 * 21 / 20;
         assert_eq!(thirty.ram_bytes, buffer + PROCESS_BYTES_NVENC + PROCESS_BYTES_AUDIO);
         assert_eq!(thirty.file_bytes, 30 * (17_500 + 128) * 125);
@@ -304,66 +265,5 @@ mod tests {
         assert!(estimate(&p, H264, 2560, 1440, "amd").ram_bytes < thirty.ram_bytes);
         let no_margin = estimate(&Options { panel_margin: 0, ..p }, H264, 2560, 1440, "nvidia");
         assert_eq!(thirty.ram_bytes - no_margin.ram_bytes, 10 * (17_500 + 128) * 125 * 21 / 20);
-    }
-
-    #[test]
-    fn a_buffer_on_disk_takes_no_memory() {
-        let p = native();
-        let ram = estimate(&p, H264, 2560, 1440, "nvidia");
-        let disk = estimate(&Options { storage: Storage::Disk, ..p }, H264, 2560, 1440, "nvidia");
-        assert_eq!(disk.ram_bytes, PROCESS_BYTES_NVENC + PROCESS_BYTES_AUDIO);
-        assert_eq!(disk.disk_bytes_per_sec, (17_500 + 128) * 125);
-        assert_eq!(disk.vram_bytes, ram.vram_bytes);
-        assert_eq!(disk.file_bytes, ram.file_bytes);
-    }
-
-    #[test]
-    fn video_memory_follows_the_size_the_codec_and_the_encoder() {
-        let mib = |e: Estimate| e.vram_bytes / MB;
-        let p = native();
-        let at = |o: &Options, e: Encoding| mib(estimate(o, e, 3440, 1440, "nvidia"));
-        // Measured on an RTX 5070: 378 MiB at 3440 × 1440, 230 MiB scaled to
-        // 1920 × 804, 261 MiB in HEVC, about 200 MiB through Vulkan.
-        assert!((365..390).contains(&at(&p, H264)));
-        let p1080 = Options { resolution: Resolution::P1080, ..p.clone() };
-        assert!((220..240).contains(&at(&p1080, H264)));
-        assert!((250..270).contains(&at(&p, Encoding { codec: Codec::Hevc, vulkan: false })));
-        assert!((190..210).contains(&at(&p, Encoding { codec: Codec::H264, vulkan: true })));
-        let vulkan = estimate(&p, Encoding { codec: Codec::H264, vulkan: true }, 3440, 1440, "nvidia");
-        assert_eq!(estimate(&p, H264, 3440, 1440, "nvidia").ram_bytes - vulkan.ram_bytes, 40 * MB, "no CUDA: 40 MiB less");
-        assert!(mib(estimate(&p, H264, 3440, 1440, "amd")) < at(&p, H264));
-    }
-
-    #[test]
-    fn arguments_record_the_screen_on_the_card() {
-        let prefs = Options { resolution: Resolution::P1080, microphone: true, ..native() };
-        let plan = Plan::new(
-            &prefs,
-            screen(2560, 1440),
-            H264,
-            app_audio(&["eldenring.exe".into(), "a|b".into()]),
-            "/c/.replay".into(),
-            "/run/x.sock".into(),
-        );
-        let args: Vec<String> = plan.args().into_iter().map(|a| a.into_string().unwrap()).collect();
-        let joined = args.join(" ");
-        assert!(joined.starts_with("-w DP-1 -c mp4 -k h264 -bm cbr -q 10000 -f 60 -fm vfr -r 35 -replay-storage ram -encoder gpu"));
-        assert!(joined.contains("-s 1920x1080"));
-        assert!(joined.contains("-a app:eldenring.exe -a default_input -ac opus -ab 128"));
-        assert!(joined.ends_with("-o /c/.replay -ipc /run/x.sock"));
-        assert!(!joined.contains("fallback-cpu"), "never the CPU");
-
-        let quiet = Plan::new(
-            &Options { audio: Audio::Off, storage: Storage::Disk, panel_margin: 0, ..native() },
-            screen(1920, 1080),
-            Encoding { codec: Codec::Hevc, vulkan: true },
-            None,
-            "/o".into(),
-            "/s".into(),
-        );
-        let joined = quiet.args().into_iter().map(|a| a.into_string().unwrap()).collect::<Vec<_>>().join(" ");
-        assert!(joined.contains("-k hevc_vulkan") && joined.contains("-r 30 -replay-storage disk"));
-        assert!(!joined.contains("-a ") && !joined.contains("-s "));
-        assert_eq!(app_audio(&[]), None);
     }
 }

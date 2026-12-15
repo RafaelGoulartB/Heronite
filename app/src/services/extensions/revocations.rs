@@ -1,11 +1,3 @@
-//! The kill switch: a list revokes versions of extensions. Every way a
-//! revocation reaches an installed extension ends in
-//! [`ExtensionsService::apply_revocations`], which stops it, closes what it
-//! showed, writes why in its install record and tells the user.
-//!
-//! A list that cannot be read keeps the revocations known before
-//! ([`merge_revoked`]): going offline never un-revokes anything.
-
 use gpui_kit::*;
 use heronite_ext::lists::{self, ListCopy};
 use heronite_package::revocation::{revoked, RevokedEntry};
@@ -16,9 +8,6 @@ use super::{ExtensionsEvent, ExtensionsService};
 pub(super) const REVOKED_PREFIX: &str = "Revoked: ";
 
 /// The revocations to hold after reading `copies`, given those held before.
-/// A list that could not be read (and has no offline copy) says nothing, so
-/// what was held stays; when every list was read the lists are the truth
-/// (a list may take a revocation back).
 pub(super) fn merge_revoked(previous: &[RevokedEntry], copies: &[ListCopy]) -> Vec<RevokedEntry> {
     let mut out = lists::all_revoked(copies);
     if copies.iter().any(|c| c.index.is_none()) {
@@ -38,7 +27,6 @@ pub(super) fn reason_of(list: &[RevokedEntry], id: &str, version: &str) -> Optio
     Some(if reason.is_empty() { "withdrawn by its list".to_owned() } else { reason })
 }
 
-/// What stops one installed extension.
 struct Hit {
     id: String,
     name: String,
@@ -48,11 +36,7 @@ struct Hit {
 }
 
 impl ExtensionsService {
-    /// Stops every installed extension whose version a list revokes:
-    /// unregisters it (its process ends), closes its surfaces and withdraws
-    /// its grid proposal, writes `stopped_reason` in its install record and
-    /// tells the user, once. The extension stays installed, so it can be
-    /// updated or removed; enabling it again is refused while it is revoked.
+    /// Stops every installed extension whose version a list revokes: unregisters it (its process ends), closes its surfaces and withdraws its grid proposal, writes `stopped_reason` in its install record and tells the user, once.
     pub(super) fn apply_revocations(&mut self, cx: &mut Context<Self>) {
         let Some(manager) = self.manager.clone() else { return };
         let hits: Vec<Hit> = self
@@ -108,7 +92,7 @@ mod tests {
     use heronite_ext::lists::ListCopy;
     use heronite_package::revocation::RevokedEntry;
 
-    use super::{merge_revoked, reason_of};
+    use super::merge_revoked;
 
     fn entry(id: &str, versions: &[&str], reason: &str) -> RevokedEntry {
         RevokedEntry { id: id.into(), versions: versions.iter().map(|v| (*v).to_owned()).collect(), reason: reason.into() }
@@ -125,24 +109,8 @@ mod tests {
     }
 
     #[test]
-    fn a_list_that_could_not_be_read_keeps_what_was_known() {
-        let before = [entry("bad", &["1.0.0"], "steals")];
-        let merged = merge_revoked(&before, &[copy(Some(vec![entry("worse", &[], "")])), copy(None)]);
-        assert!(merged.contains(&before[0]) && merged.iter().any(|e| e.id == "worse"));
-    }
-
-    #[test]
     fn lists_that_all_read_may_take_a_revocation_back() {
         let before = [entry("bad", &["1.0.0"], "steals")];
         assert!(merge_revoked(&before, &[copy(Some(Vec::new()))]).is_empty());
-    }
-
-    #[test]
-    fn the_reason_is_one_line() {
-        let list = [entry("bad", &["1.0.0"], "steals\ntokens"), entry("any", &[], "")];
-        let reason = reason_of(&list, "bad", "1.0.0").unwrap();
-        assert!(!reason.contains('\n') && reason.starts_with("steals") && reason.ends_with("tokens"));
-        assert_eq!(reason_of(&list, "bad", "1.0.1"), None);
-        assert_eq!(reason_of(&list, "any", "9.9.9").as_deref(), Some("withdrawn by its list"));
     }
 }

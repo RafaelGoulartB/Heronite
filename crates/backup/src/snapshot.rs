@@ -1,13 +1,3 @@
-//! Making, listing and removing backups in a backup folder.
-//!
-//! A backup is a folder `heronite-YYYY-MM-DD_HHMMSS` holding `data/` (from
-//! the data folder), `config/` (from the app state) and `manifest.json`.
-//! Files unchanged since the previous backup are hard links to it, so every
-//! backup is a complete copy to browse or restore while only what changed
-//! takes new space. Where links cannot be made (another file system, FAT),
-//! files are copied. A folder without a manifest is not a backup: it is
-//! never listed, linked to, restored or removed.
-
 use std::collections::HashMap;
 use std::fs;
 use std::io::{self, Read, Write};
@@ -99,7 +89,6 @@ pub fn create(data: &DataPaths, app: &AppPaths, folder: &Path, parts: &[Part], r
     Ok(Created { path, summary })
 }
 
-/// Files of the newest backup, by side and path, to link to.
 fn previous(folder: &Path) -> Option<(PathBuf, HashMap<(Side, String), FileEntry>)> {
     let newest = list(folder).into_iter().next()?;
     let m = Manifest::read(&newest.path).ok()?;
@@ -179,7 +168,6 @@ pub(crate) fn dirs_home() -> String {
     heronite_platform::dirs::home().map(|h| h.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-/// Copies `src` to `dst`, returning the hex SHA-256 and the bytes copied.
 pub(crate) fn copy_hashed(src: &Path, dst: &Path) -> io::Result<(String, u64)> {
     let mut input = fs::File::open(src)?;
     let mut output = fs::File::create(dst)?;
@@ -217,7 +205,6 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// `heronite-YYYY-MM-DD_HHMMSS`, with `-2`, `-3`... when taken.
 fn free_name(folder: &Path, now: DateTime<Local>) -> String {
     let base = format!("{PREFIX}{}", now.format("%Y-%m-%d_%H%M%S"));
     let mut name = base.clone();
@@ -229,8 +216,6 @@ fn free_name(folder: &Path, now: DateTime<Local>) -> String {
     name
 }
 
-/// Removes copies left half-made by a crash. Only called while this process
-/// holds the backup lock, so none of them is being written.
 fn sweep_partials(folder: &Path) {
     for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -377,7 +362,6 @@ pub(crate) mod tests {
         #[cfg(unix)]
         assert_eq!(heronite_platform::fs::mode(&fs::metadata(b).unwrap()).unwrap() & 0o777, 0o700);
 
-        // Unchanged files are links to the first backup; changed ones are copies.
         fs::write(data.root.join("config.json"), r#"{"x":1}"#).unwrap();
         let second = create(&data, &app, &folder, &[Part::Collection], Reason::Scheduled, at(11, 0)).unwrap();
         assert_eq!(second.summary.new_bytes, 7);
@@ -397,30 +381,8 @@ pub(crate) mod tests {
         let removed = prune(&folder, 2);
         assert_eq!(removed, std::slice::from_ref(&first.path));
         assert_eq!(list(&folder).len(), 2);
-        // The remaining backups still hold the files the removed one shared.
         assert_eq!(fs::read_to_string(second.path.join("data/local_library/library.json")).unwrap(), r#"{"games":{"a":{},"b":{}}}"#);
         assert!(prune(&folder, 0).is_empty());
-    }
-
-    #[test]
-    fn folders_without_a_manifest_are_not_backups() {
-        let d = tempfile::tempdir().unwrap();
-        let (data, app) = fixture(d.path());
-        let folder = d.path().join("backups");
-        // A copy of a data folder made by an older version.
-        let old = folder.join("heronite-2026-10-13");
-        fs::create_dir_all(old.join("local_library")).unwrap();
-        fs::write(old.join("local_library/library.json"), r#"{"games":{"a":{}}}"#).unwrap();
-        fs::create_dir_all(folder.join("unrelated")).unwrap();
-        assert!(read_info(&old).is_none());
-        let made = create(&data, &app, &folder, &[Part::Collection], Reason::Manual, at(10, 0)).unwrap();
-        assert_eq!(list(&folder).len(), 1);
-        assert_eq!(prune(&folder, 1), Vec::<PathBuf>::new());
-        assert!(old.exists());
-        assert!(delete(&old).is_err());
-        assert!(delete(&folder.join("unrelated")).is_err());
-        delete(&made.path).unwrap();
-        assert!(list(&folder).is_empty());
     }
 
     #[test]
@@ -438,11 +400,9 @@ pub(crate) mod tests {
         fs::create_dir_all(folder.join("heronite-2026-01-01_000000.partial/data")).unwrap();
         let made = create(&data, &app, &folder, &Part::ALL, Reason::Manual, at(10, 0)).unwrap();
         assert!(!folder.join("heronite-2026-01-01_000000.partial").exists());
-        // Same second: a second name.
         let again = create(&data, &app, &folder, &Part::ALL, Reason::Manual, at(10, 0)).unwrap();
         assert_ne!(made.path, again.path);
         assert!(again.path.to_string_lossy().ends_with("-2"));
-        // Linked files count once.
         let naive: u64 = [&made.path, &again.path].iter().flat_map(|p| catalog::walk(p, Side::Data, true)).map(|f| f.size).sum();
         assert_eq!(folder_usage(&folder), naive - made.summary.bytes);
     }

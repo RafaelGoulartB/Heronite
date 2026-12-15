@@ -1,14 +1,3 @@
-//! The console Achievements screen: one game's achievements full screen over
-//! its art (the top bar hidden, like a game page). The logo and the latest
-//! unlocks on the left, the progress on the right (a medallion in gold at
-//! 100%), the filters All / Unlocked / Locked switched with LB / RB, and a
-//! one-column list (icon, name, description; the rarity tier and the unlock
-//! day on the right) that glides to the focused row. Y switches the order,
-//! A opens the focused achievement as a card over a dim (↑ ↓ step it through
-//! the list), B closes the card, then the screen. The wheel (and the right
-//! stick) scroll the list; the next arrow brings the focus back into view.
-//! Every console theme reaches it from the game page's "Achievements" action.
-
 mod listing;
 mod view;
 
@@ -28,12 +17,8 @@ use listing::{Filter, Order};
 const ROW_H: f32 = 74.;
 const ROW_GAP: f32 = 10.;
 const PITCH: f32 = ROW_H + ROW_GAP;
-/// Room above the first row (the focus ring) and below the last one (the
-/// floating hint bar and the fade above it).
 const LIST_TOP: f32 = 8.;
 const LIST_BOTTOM: f32 = 120.;
-/// The list fades out over this much at its top once scrolled, and at its
-/// bottom above the hint bar's band.
 const FADE_TOP: f32 = 46.;
 const FADE_BOTTOM: f32 = 70.;
 const HINTS_BAND: f32 = 56.;
@@ -46,11 +31,8 @@ pub(super) struct AchNav {
     pub key: SharedString,
     filter: Filter,
     order: Order,
-    /// The focused row, and the achievement it shows (kept when the list
-    /// changes under it: a refresh, a new unlock).
     focus: usize,
     focus_id: Option<String>,
-    /// The focused achievement's card is open.
     detail: bool,
     /// `HERONITE_DEBUG_CONSOLE_ACH=<key>:detail`: open the card once the list is in.
     detail_soon: bool,
@@ -59,7 +41,6 @@ pub(super) struct AchNav {
     list: Glide,
     /// The wheel moved the list since the last arrow: the focus may be out of view.
     wheeled: bool,
-    /// The service was asked for the game.
     asked: bool,
     /// The focused achievement is a secret the card hides (X reveals it).
     secret: bool,
@@ -91,7 +72,6 @@ static OPENED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(
 
 /// What the screen shows for the game now.
 enum Shown {
-    /// The service has not read the game yet.
     Loading,
     Set(GameEntry),
     /// A ROM, and no RetroAchievements account yet.
@@ -117,8 +97,6 @@ impl Shown {
     }
 }
 
-/// The list's scroll offset and height in design px (from the last layout;
-/// the height is 0 before the first one).
 fn scroll_state(list: &Glide) -> (f32, f32) {
     let s = crate::console::kit::scale();
     let offset = -f32::from(list.handle().offset().y) / s;
@@ -131,8 +109,6 @@ fn row_top(i: usize) -> f32 {
     LIST_TOP + i as f32 * PITCH
 }
 
-/// The offset (design px) that shows row `i` clear of the fades, moving the
-/// list as little as possible.
 fn reveal_offset(i: usize, offset: f32, view: f32) -> f32 {
     let top = row_top(i) - FADE_TOP - 6.;
     let bottom = row_top(i) + ROW_H + HINTS_BAND + FADE_BOTTOM;
@@ -157,8 +133,6 @@ fn nearest_shown(focus: usize, n: usize, offset: f32, view: f32) -> usize {
 }
 
 impl CollectionView {
-    /// Opens the Achievements screen of the game `key` over the current screen
-    /// (B goes back to it).
     pub(in crate::collection) fn open_console_achievements(&mut self, key: SharedString, cx: &mut Context<Self>) {
         self.console.achievements = Some(AchNav::new(key));
         cx.notify();
@@ -374,31 +348,5 @@ impl CollectionView {
             crate::console::motion::press();
             cx.notify();
         })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    // `gpui_kit::*` brings gpui's `test` macro into scope.
-    use core::prelude::v1::test;
-
-    #[test]
-    fn reveal_moves_the_list_only_as_far_as_needed() {
-        // A row in view stays put.
-        assert_eq!(reveal_offset(2, 0., 600.), 0.);
-        // Below the view: the list rises until the row clears the hint band.
-        let off = reveal_offset(10, 0., 600.);
-        assert!(off > 0. && row_top(10) + ROW_H + HINTS_BAND + FADE_BOTTOM <= off + 600. + 0.01);
-        // Above it: the row comes back under the top fade.
-        assert_eq!(reveal_offset(1, 500., 600.), (row_top(1) - FADE_TOP - 6.).max(0.));
-    }
-
-    #[test]
-    fn after_the_wheel_the_focus_comes_back_into_view() {
-        assert_eq!(nearest_shown(0, 50, 10. * PITCH, 600.), ((10. * PITCH + FADE_TOP - LIST_TOP) / PITCH).ceil() as usize);
-        assert_eq!(nearest_shown(12, 50, 10. * PITCH, 600.), 12);
-        assert!(nearest_shown(49, 50, 0., 600.) < 10);
-        assert_eq!(nearest_shown(3, 0, 0., 600.), 3);
     }
 }

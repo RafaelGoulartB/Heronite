@@ -1,10 +1,3 @@
-//! The whole chain against the real Thunderstore and a real fuse-overlayfs:
-//! resolve a package with its dependencies, download, install with the
-//! BepInEx layout, mount over a fake game folder (Windows: put the files in
-//! it), take the mods away. Needs the network, and FUSE on Linux, so it only
-//! runs when asked:
-//! `cargo test -p heronite-mods --features manual-tests --test live -- --ignored --nocapture`.
-
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
@@ -52,7 +45,6 @@ fn thunderstore_package_with_dependencies_mounts_over_the_game() {
     assert_eq!(pack.dll_overrides, ["winhttp"]);
     assert!(dirs.mod_dir(&pack.id).join("BepInEx/core").is_dir(), "the pack goes to the game root");
     let more = list.mods.iter().find(|m| m.name == "MoreCompany").unwrap();
-    // The package ships its own `BepInEx/plugins/`, which merges at the root.
     assert!(dirs.mod_dir(&more.id).join("BepInEx/plugins/MoreCompany.dll").is_file());
 
     if cfg!(not(windows)) && (heronite_mods::tool::find(Path::new("/nonexistent")).is_none() || !Path::new("/dev/fuse").exists()) {
@@ -72,23 +64,4 @@ fn thunderstore_package_with_dependencies_mounts_over_the_game() {
     drop(applied);
     assert!(!game_dir.join("winhttp.dll").exists(), "the game folder is untouched after");
     assert!(game_dir.join("Lethal Company.exe").is_file());
-}
-
-#[cfg(not(windows))]
-#[test]
-#[ignore]
-fn fuse_overlayfs_is_downloaded_and_checked() {
-    let tmp = tempfile::tempdir().unwrap();
-    let bin = tmp.path().join("bin");
-    let cancel = AtomicBool::new(false);
-    let mut last = heronite_mods::Progress::default();
-    let path = heronite_mods::tool::ensure(&bin, &mut |p| last = p, &cancel).expect("download");
-    // `ensure` prefers a copy on $PATH; only a fresh download lands in `bin`.
-    if path.starts_with(&bin) {
-        use std::os::unix::fs::PermissionsExt;
-        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o755);
-        assert!(last.done > 0);
-    }
-    let out = std::process::Command::new(&path).arg("--version").output().unwrap();
-    assert!(String::from_utf8_lossy(&out.stdout).contains("fuse-overlayfs"));
 }

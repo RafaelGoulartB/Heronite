@@ -1,18 +1,11 @@
-//! Network brokers for general extensions:
+//! Network brokers for general extensions.
 //!
-//! - [`UreqListFetcher`]: HTTPS-only fetcher implementing [`crate::lists::ListFetcher`]
-//!   over [`heronite_images::public`], used to read extension lists and download packages.
-//! - [`PublicHttpBroker`]: enforces `[permissions.network] hosts` (and dynamically
-//!   granted `url` setting hosts), [`RateLimiter`], public-only DNS/IP resolution,
-//!   per-redirect re-checks, response/call byte caps, request budgets, scrubbed errors,
-//!   and sealed cookie-jar injection.
-//! - [`LocalHttpBroker`]: enforces `[permissions.network] local` (Apollo/RomM/Home
-//!   Assistant): only origins granted in [`GrantStore`], strict inverse IP check
-//!   (loopback, RFC 1918, IPv6 ULA only; refuses public, link-local, multicast, and
-//!   blocked ports), same-origin redirects, and `pin-first-use` TLS certificate pinning.
-//! - [`CookieJarStore`]: sealed per-`(ext_id, session_id)` cookies stored via
-//!   [`heronite_platform::secret`] (or an injectable backend for tests) and attached only
-//!   to `session_for` and its subdomains; never exposed to guest JS.
+//! - [`PublicHttpBroker`]: manifest/granted hosts only, public-only DNS/IP, every
+//!   redirect re-checked, byte and request budgets, scrubbed errors.
+//! - [`LocalHttpBroker`]: granted local origins only, strict inverse IP check
+//!   (loopback, RFC 1918, ULA), same-origin redirects, `pin-first-use` TLS pinning.
+//! - [`CookieJarStore`]: sealed per-session cookies, attached only to the session's
+//!   domain and subdomains, never exposed to guest JS.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
@@ -61,9 +54,6 @@ pub const MAX_RATE_WAIT: Duration = Duration::from_secs(15);
 
 /// Secret-store service name for sealed extension cookie jars.
 pub const COOKIE_SECRET_SERVICE: &str = "heronite-ext-cookies";
-
-// ---------------------------------------------------------------------------
-// UreqListFetcher (HTTPS-only public fetcher for extension lists & packages).
 
 /// Concrete [`ListFetcher`] backed by [`heronite_images::public::agent`],
 /// enforcing HTTPS-only URLs, public IPs only (no proxies, no private ranges),
@@ -140,9 +130,6 @@ impl ListFetcher for UreqListFetcher {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Shared HTTP request/response types and per-call budgets.
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "UPPERCASE")]
 pub enum HttpMethod {
@@ -189,7 +176,6 @@ pub struct HttpRequest {
     pub url: String,
     pub headers: BTreeMap<String, String>,
     pub body: Option<Vec<u8>>,
-    /// Optional sealed cookie jar session id (e.g. from `auth.web_login`).
     pub session_id: Option<String>,
     pub timeout: Option<Duration>,
 }
@@ -286,9 +272,6 @@ fn is_hidden_response_header(name: &str) -> bool {
     matches!(name.to_ascii_lowercase().as_str(), "set-cookie" | "set-cookie2" | "cookie")
 }
 
-// ---------------------------------------------------------------------------
-// Sealed SecretBackend & CookieJarStore.
-
 /// Keyed secret persistence backend (OS keyring in production, in-memory/file in tests).
 pub trait SecretBackend: Send + Sync {
     fn store(&self, service: &str, key: &str, value: &[u8]) -> io::Result<()>;
@@ -376,7 +359,6 @@ fn default_cookie_path() -> String {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SealedCookieJar {
-    /// Host boundary: cookies are sent ONLY to `session_for` and its subdomains.
     session_for: String,
     cookies: Vec<StoredCookie>,
 }
@@ -397,9 +379,6 @@ fn now_unix_secs() -> u64 {
 }
 
 /// Sealed per-`(ext_id, session_id)` cookie store.
-///
-/// Cookies are persisted via [`SecretBackend`] (`heronite_platform::secret` by default)
-/// and NEVER returned to guest JavaScript.
 pub struct CookieJarStore {
     backend: Arc<dyn SecretBackend>,
     lock: Mutex<()>,
@@ -548,9 +527,6 @@ fn parse_set_cookie(raw: &str, request_host: &str, session_for: &str, now: u64) 
     Some(StoredCookie { name: name.to_owned(), value: value.to_owned(), domain, path, secure, http_only, expires_at })
 }
 
-// ---------------------------------------------------------------------------
-// PublicHttpBroker.
-
 /// Public-internet HTTP broker for one extension.
 pub struct PublicHttpBroker {
     ext_id: String,
@@ -588,8 +564,6 @@ impl PublicHttpBroker {
         }
     }
 
-    /// The permission key of host rule `rule` when the manifest makes it
-    /// optional and the user has not approved it yet.
     fn unapproved_key(&self, rule: &HostRule) -> Option<String> {
         let key = format!("network.hosts.{}", rule.text());
         let covered = self.optional.iter().any(|o| *o == key || o == "network.hosts");
@@ -747,9 +721,6 @@ impl PublicHttpBroker {
     }
 }
 
-// ---------------------------------------------------------------------------
-// LocalHttpBroker (strict inverse IP check, same-origin redirects, TLS pinning).
-
 /// Blocked local/system ports that local-network extensions may never target.
 const BLOCKED_LOCAL_PORTS: &[u16] = &[
     21,    // FTP
@@ -789,17 +760,7 @@ const BLOCKED_LOCAL_PORTS: &[u16] = &[
     27017, // MongoDB
 ];
 
-/// Strict **inverse** IP check for [`LocalHttpBroker`]:
-///
-/// Accepts ONLY:
-/// - IPv4 loopback (`127.0.0.0/8`)
-/// - IPv4 RFC 1918 private (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`)
-/// - IPv6 loopback (`::1`)
-/// - IPv6 ULA (`fc00::/7`)
-/// - IPv4-mapped IPv6 (`::ffff:0:0/96`) whose embedded IPv4 satisfies the above
-///
-/// Refuses public IPs, link-local (`169.254.0.0/16`, `fe80::/10`), multicast,
-/// CGNAT (`100.64.0.0/10`), `0.0.0.0/8`, and every other special/global range.
+/// Strict **inverse** IP check for [`LocalHttpBroker`].
 pub fn is_allowed_local_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(a) => is_allowed_local_v4(a),
@@ -839,18 +800,8 @@ pub enum LocalHttpError {
     OriginNotGranted(String),
     AddressNotLocal(String),
     PortBlocked(u16),
-    CrossOriginRedirect {
-        from: String,
-        to: String,
-    },
-    /// Server presented an unseen or changed TLS certificate under `pin-first-use`.
-    /// The UI should prompt the user with `origin` and `fingerprint` (SHA-256 hex)
-    /// and call [`GrantStore::approve_certificate`] on confirmation.
-    TlsPinRequired {
-        origin: String,
-        fingerprint: String,
-        pinned: Option<String>,
-    },
+    CrossOriginRedirect { from: String, to: String },
+    TlsPinRequired { origin: String, fingerprint: String, pinned: Option<String> },
     BudgetExceeded(String),
     RateLimited(String),
     RequestFailed(String),
@@ -1037,7 +988,6 @@ pub struct LocalHttpBroker {
     ext_id: String,
     tls_policy: Option<TlsPolicy>,
     allow_cookies: bool,
-    /// Whether the cookie jar is optional, and so used once approved.
     cookies_optional: bool,
     rate: RateLimiter,
     grants: Arc<GrantStore>,
@@ -1070,7 +1020,6 @@ impl LocalHttpBroker {
         self.allow_cookies && !self.cookies_on()
     }
 
-    /// Whether the jar is on: declared, and approved when it is optional.
     fn cookies_on(&self) -> bool {
         self.allow_cookies && (!self.cookies_optional || self.grants.is_optional_approved("network.cookies"))
     }
@@ -1115,8 +1064,7 @@ impl LocalHttpBroker {
     }
 
     /// Checks a presented certificate SHA-256 fingerprint for `origin` under
-    /// `pin-first-use`. Returns `Ok(())` when it matches the pinned fingerprint,
-    /// or `Err(LocalHttpError::TlsPinRequired { .. })` when unseen or changed.
+    /// `pin-first-use`.
     pub fn check_tls_pin(&self, origin: &str, presented_sha256: &str) -> Result<(), LocalHttpError> {
         let origin = origin_of(origin).map_err(|e| LocalHttpError::RequestFailed(e.to_string()))?;
         let grant = self.grants.local_origin(&origin).ok_or_else(|| LocalHttpError::OriginNotGranted(origin.clone()))?;
@@ -1258,9 +1206,6 @@ impl LocalHttpBroker {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Internal ureq helpers.
-
 fn execute_ureq(
     agent: &Agent,
     method: HttpMethod,
@@ -1384,10 +1329,8 @@ mod tests {
         let m = parse(APOLLO_SYNC).unwrap();
         let broker = LocalHttpBroker::from_manifest(&m, grants.clone(), cookies, None);
 
-        // Ungranted origin rejected even if local IP.
         assert!(matches!(broker.validate_url("http://127.0.0.1:47990/api"), Err(LocalHttpError::OriginNotGranted(_))));
 
-        // Grant public IP & cloud metadata IP in store to prove inverse IP check still blocks them!
         grants.grant_local_origin("http://8.8.8.8:8080", "apolloUrl").unwrap();
         grants.grant_local_origin("http://169.254.169.254", "apolloUrl").unwrap();
         grants.grant_local_origin("http://127.0.0.1:22", "apolloUrl").unwrap();
@@ -1400,7 +1343,6 @@ mod tests {
         assert!(broker.validate_url("http://192.168.1.10:8123/api/states").is_ok());
         assert!(broker.validate_url("https://127.0.0.1:47990/api/apps").is_ok());
 
-        // TLS pin-first-use: unseen -> TlsPinRequired, approved -> Ok, changed -> TlsPinRequired with pinned.
         let fp_a = "aa".repeat(32);
         let fp_b = "bb".repeat(32);
         assert_eq!(

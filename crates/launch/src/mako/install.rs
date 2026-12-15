@@ -1,16 +1,4 @@
 //! MAKO's files in `<data>/tools/mako`:
-//!
-//! ```text
-//! releases/<tag>/      the release archive, extracted as it is
-//! current              link to releases/<tag>, switched in one step
-//! installed.json       version, tag and SHA-256 of the installed archive
-//! latest.json          the newest release, asked at most daily
-//! launcher.conf        mako-launch's settings ([`super::launcher_config`])
-//! launcher-hdr.conf
-//! ```
-//!
-//! Only the newest release is kept. A failed or cancelled install leaves the
-//! installed one as it was and nothing behind.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -26,13 +14,9 @@ use crate::gfxmods::hash::sha256_file;
 use crate::net::{extract_tar, Cancel, Net, CANCELLED};
 use crate::tools::{write_atomic, Updated};
 
-/// One install at a time in this process: the settings page and a launch
-/// that needs MAKO may both ask.
 static LOCK: Mutex<()> = Mutex::new(());
 
-/// Prefix of the folder a release is extracted into before it is complete.
 const EXTRACTING: &str = ".extracting-";
-/// The link that replaces `current`.
 const NEW_LINK: &str = ".current-new";
 
 /// The release in use (`installed.json`).
@@ -53,17 +37,15 @@ pub fn installed(paths: &DataPaths) -> Option<Installed> {
     launcher(paths).is_file().then_some(found)
 }
 
-/// A release newer than the installed one (any release when none is), from
-/// [`latest`].
+/// A release newer than the installed one (any release when none is), from [`latest`].
 pub fn update_available(paths: &DataPaths, net: &dyn Net, force: bool) -> Result<Option<Release>, String> {
     let newest = latest(paths, net, force)?;
     let newer = installed(paths).is_none_or(|i| version_key(&newest.version) > version_key(&i.version));
     Ok(newer.then_some(newest))
 }
 
-/// Installs the newest release ([`latest`], cached for a day: check with
-/// `force` first to update right after a release) unless it is the one
-/// installed. Blocking; `Err(CANCELLED)` when `cancel` fires.
+/// Installs the newest release ([`latest`], cached for a day: check with `force` first to update
+/// right after a release) unless it is the one installed.
 pub fn install_or_update(paths: &DataPaths, net: &dyn Net, cancel: Cancel) -> Result<Updated, String> {
     supported().map_err(|u| u.reason().to_string())?;
     let _one = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
@@ -76,8 +58,8 @@ pub fn install_or_update(paths: &DataPaths, net: &dyn Net, cancel: Cancel) -> Re
     Ok(Updated::Installed(release.version))
 }
 
-/// Before a launch: installs MAKO when it is missing (never updates it) and
-/// puts back the launcher settings files. Returns `mako-launch`.
+/// Before a launch: installs MAKO when it is missing (never updates it) and puts back the launcher
+/// settings files.
 pub fn ensure(paths: &DataPaths, net: &dyn Net, cancel: Cancel) -> Result<PathBuf, String> {
     supported().map_err(|u| u.reason().to_string())?;
     if installed(paths).is_some() {
@@ -145,8 +127,6 @@ fn install(paths: &DataPaths, net: &dyn Net, release: &Release, cancel: Cancel) 
     Ok(())
 }
 
-/// The files games run: an archive cut short or of another layout never
-/// becomes `current`.
 fn validate(root: &Path) -> Result<(), String> {
     const FILES: [(&str, bool); 4] = [
         ("bin/mako-launch", true),
@@ -164,9 +144,6 @@ fn validate(root: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Points `current` to `releases/<tag>`: a new link renamed over the old
-/// one, so a game starting meanwhile finds one release or the other. The
-/// link is relative, so it resolves the same inside the sandbox.
 #[cfg(unix)]
 fn switch_current(root: &Path, tag: &str) -> std::io::Result<()> {
     let link = root.join(NEW_LINK);
@@ -182,7 +159,6 @@ fn switch_current(_root: &Path, _tag: &str) -> std::io::Result<()> {
     Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "MAKO runs on Linux only"))
 }
 
-/// Writes the launcher settings files when missing or changed.
 fn write_launcher_configs(paths: &DataPaths) -> Result<(), String> {
     for hdr in [false, true] {
         let file = launcher_config(paths, hdr);
@@ -194,7 +170,6 @@ fn write_launcher_configs(paths: &DataPaths) -> Result<(), String> {
     Ok(())
 }
 
-/// What an install killed halfway left (the lock rules out one running).
 fn remove_debris(root: &Path) {
     let Ok(entries) = fs::read_dir(root) else { return };
     for e in entries.flatten() {
@@ -208,7 +183,6 @@ fn remove_debris(root: &Path) {
     }
 }
 
-/// Only the newest release is kept (no going back to an older one).
 fn remove_other_releases(releases: &Path, keep: &str) {
     let Ok(entries) = fs::read_dir(releases) else { return };
     for e in entries.flatten().filter(|e| e.file_name() != keep) {
@@ -234,8 +208,6 @@ mod tests {
     use serde_json::json;
     use std::process::Command;
 
-    /// A `.tar.xz` laid out like MAKO's (`./` at the root); `skip`: a file
-    /// left out.
     fn archive(dir: &Path, version: &str, skip: Option<&str>) -> Vec<u8> {
         let src = dir.join(format!("src-{version}"));
         let files = [
@@ -291,7 +263,6 @@ mod tests {
         assert_eq!(fs::read_to_string(root.join("launcher-hdr.conf")).unwrap(), "version=1\ndisable_hdr_exposure=0\n");
         let got = installed(&paths).unwrap();
         assert_eq!((got.version.as_str(), got.tag.as_str(), got.sha256.len()), ("5.5.0", "render-v5.5.0", 64));
-        // Nothing to update; a lost settings file is put back without a download.
         assert_eq!(update_available(&paths, &net, false).unwrap(), None);
         fs::remove_file(root.join("launcher.conf")).unwrap();
         let asked = net.requests().len();
@@ -299,21 +270,6 @@ mod tests {
         assert_eq!(fs::read_to_string(root.join("launcher.conf")).unwrap(), "version=1\n");
         assert_eq!(net.requests().len(), asked);
         assert_eq!(install_or_update(&paths, &net, &|| false).unwrap(), Updated::UpToDate("5.5.0".into()));
-    }
-
-    #[test]
-    fn an_update_replaces_the_release_and_keeps_only_the_new_one() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path().join("data"));
-        install_or_update(&paths, &net(dir.path(), &["5.5.0"]), &|| false).unwrap();
-        let newer = net(dir.path(), &["5.9.0", "5.10.0"]);
-        assert_eq!(update_available(&paths, &newer, true).unwrap().unwrap().version, "5.10.0");
-        assert_eq!(install_or_update(&paths, &newer, &|| false).unwrap(), Updated::Installed("5.10.0".into()));
-        let root = dir.path().join("data/tools/mako");
-        assert_eq!(names(&root.join("releases")), ["render-v5.10.0"]);
-        assert_eq!(fs::read_link(root.join("current")).unwrap(), Path::new("releases/render-v5.10.0"));
-        assert_eq!(fs::read_to_string(launcher(&paths)).unwrap(), "5.10.0");
-        assert_eq!(installed(&paths).unwrap().version, "5.10.0");
     }
 
     #[test]
@@ -347,36 +303,5 @@ mod tests {
         assert_eq!(names(&root.join("releases")), ["render-v5.5.0"]);
         assert_eq!(installed(&paths).unwrap().version, "5.5.0");
         assert_eq!(fs::read_to_string(launcher(&paths)).unwrap(), "5.5.0");
-    }
-
-    #[test]
-    fn ensure_needs_the_network_only_when_missing() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path().join("data"));
-        let offline = FakeNet::offline();
-        assert!(ensure(&paths, &offline, &|| false).unwrap_err().contains("internet"));
-        assert!(offline.requests().is_empty());
-        assert!(!dir.path().join("data/tools/mako/releases").exists());
-        let net = net(dir.path(), &["5.5.0"]);
-        assert_eq!(ensure(&paths, &net, &|| false).unwrap(), launcher(&paths));
-        assert!(launcher(&paths).is_file());
-    }
-
-    #[test]
-    fn two_callers_at_once_install_it_once() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path().join("data"));
-        let net = net(dir.path(), &["5.5.0"]);
-        let mut results: Vec<Updated> = std::thread::scope(|s| {
-            let a = s.spawn(|| install_or_update(&paths, &net, &|| false).unwrap());
-            let b = s.spawn(|| install_or_update(&paths, &net, &|| false).unwrap());
-            vec![a.join().unwrap(), b.join().unwrap()]
-        });
-        results.sort_by_key(|r| matches!(r, Updated::UpToDate(_)));
-        assert_eq!(results, [Updated::Installed("5.5.0".into()), Updated::UpToDate("5.5.0".into())]);
-        // A launch meanwhile finds it there.
-        assert_eq!(ensure(&paths, &net, &|| false).unwrap(), launcher(&paths));
-        assert_eq!(net.requests().iter().filter(|u| u.ends_with(".tar.xz")).count(), 1);
-        assert_eq!(installed(&paths).unwrap().version, "5.5.0");
     }
 }

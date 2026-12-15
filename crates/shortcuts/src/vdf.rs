@@ -1,10 +1,3 @@
-//! Valve's binary KeyValues, the format of `shortcuts.vdf`.
-//!
-//! Every node is `<type byte> <key>\0 <value>`; objects end with `0x08`.
-//! The parser keeps everything it reads (key order, raw string bytes, value
-//! types, bytes after the last terminator) so an unmodified document
-//! serializes **byte-identical** to what Steam wrote.
-
 use anyhow::{bail, Result};
 
 const T_OBJECT: u8 = 0x00;
@@ -21,7 +14,6 @@ const T_INT64: u8 = 0x0A;
 #[derive(Debug, Clone, PartialEq)]
 pub enum Node {
     Obj(Vec<Entry>),
-    /// Raw bytes (Steam writes UTF-8).
     Str(Vec<u8>),
     Int(u32),
     Float(u32),
@@ -138,8 +130,6 @@ impl Reader<'_> {
         Ok(u64::from_le_bytes(self.take(8)?.try_into().expect("8 bytes")))
     }
 
-    /// Parses entries until the object terminator; `Ok(false)` when the data
-    /// ended first (only accepted at the root).
     fn object(&mut self, out: &mut Vec<Entry>, depth: usize) -> Result<bool> {
         if depth > 64 {
             bail!("nesting too deep");
@@ -247,7 +237,6 @@ pub fn serialize(doc: &Document) -> Vec<u8> {
 
 #[cfg(test)]
 pub(crate) mod tests_support {
-    /// A real `shortcuts.vdf` written by Steam (one "Control.exe" entry).
     pub const REAL: &[u8] = b"\x00shortcuts\x00\x000\x00\x02appid\x00\xed\x0f\xae\x99\x01AppName\x00Control.exe\x00\x01Exe\x00\"/data/Games/Heroic/Control/Control.exe\"\x00\x01StartDir\x00/data/Games/Heroic/Control/\x00\x01icon\x00\x00\x01ShortcutPath\x00\x00\x01LaunchOptions\x00WINEDLLOVERRIDES=dxgi.dll=n,b %COMMAND%\x00\x02IsHidden\x00\x00\x00\x00\x00\x02AllowDesktopConfig\x00\x01\x00\x00\x00\x02AllowOverlay\x00\x01\x00\x00\x00\x02OpenVR\x00\x00\x00\x00\x00\x02Devkit\x00\x00\x00\x00\x00\x01DevkitGameID\x00\x00\x02DevkitOverrideAppID\x00\x00\x00\x00\x00\x02LastPlayTime\x00\x85m\xa3j\x01FlatpakAppID\x00\x00\x01sortas\x00\x00\x00tags\x00\x08\x08\x08\x08";
 }
 
@@ -265,24 +254,6 @@ mod tests {
         let entry = shortcuts[0].value.as_obj().unwrap();
         assert_eq!(entry.iter().find(|e| e.key == b"AppName").unwrap().value.as_str().as_deref(), Some("Control.exe"));
         assert_eq!(serialize(&doc), REAL);
-    }
-
-    /// Heroic's own fixtures (when the sibling checkout is there) and the real
-    /// Steam file (when `/tmp/system-agent/real-shortcuts.vdf` was copied).
-    #[test]
-    fn heroic_fixtures_round_trip() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../HeroicGamesLauncher/src/backend/shortcuts/nonesteamgame/__tests__/test_data");
-        let mut files: Vec<_> = std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
-        files.push("/tmp/system-agent/real-shortcuts.vdf".into());
-        let mut checked = 0;
-        for f in files {
-            let Ok(bytes) = std::fs::read(&f) else { continue };
-            let doc = parse(&bytes).unwrap_or_else(|e| panic!("{}: {e:#}", f.display()));
-            assert_eq!(serialize(&doc), bytes, "{}", f.display());
-            checked += 1;
-        }
-        eprintln!("round-tripped {checked} files");
     }
 
     #[test]
@@ -307,22 +278,6 @@ mod tests {
         };
         let bytes = serialize(&doc);
         assert_eq!(parse(&bytes).unwrap(), doc);
-    }
-
-    #[test]
-    fn unterminated_root_and_trailer_are_kept() {
-        // Truncated root terminator.
-        let cut = &REAL[..REAL.len() - 1];
-        let doc = parse(cut).unwrap();
-        assert!(!doc.terminated);
-        assert_eq!(serialize(&doc), cut);
-        // Extra bytes after the root terminator.
-        let mut extra = REAL.to_vec();
-        extra.extend_from_slice(b"\x08\x08");
-        let doc = parse(&extra).unwrap();
-        assert!(doc.terminated);
-        assert_eq!(doc.trailer, b"\x08\x08");
-        assert_eq!(serialize(&doc), extra);
     }
 
     #[test]

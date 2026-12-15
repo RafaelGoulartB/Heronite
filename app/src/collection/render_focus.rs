@@ -1,6 +1,3 @@
-//! The focus panel as the Collection view builds it: image resolution and the
-//! callbacks into the view.
-
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -21,8 +18,6 @@ use heronite_i18n::tr;
 /// The box a theme's `game.logo` fits the logo in, logical px.
 const LOGO_W: f32 = 420.;
 const LOGO_H: f32 = 120.;
-/// Height the theme's hero pictures are requested at (their boxes are
-/// 200-320 tall; the picture covers its box).
 pub(super) const HERO_H: f32 = 340.;
 /// Width the theme's cover pictures are requested at.
 const THEME_COVER_W: f32 = 320.;
@@ -43,22 +38,16 @@ pub(super) struct GameWidgets<'a> {
     pub logo: Option<(ImageSource, f32, f32)>,
 }
 
-/// A width in steps of 64 px: a resize does not request every picture again
-/// for each pixel.
 pub(super) fn stepped(w: f32) -> f32 {
     ((w.max(64.)) / 64.).ceil() * 64.
 }
 
-/// `el` as wide as its `slot` gives a widget that fills its place, at most
-/// `max` in a row.
 fn sized(el: impl IntoElement, slot: Slot, max: f32) -> AnyElement {
     let w = slot.width_or(max);
     div().flex().flex_col().w(px(w)).max_w_full().child(el).into_any_element()
 }
 
 impl CollectionView {
-    /// Widget ids that have content to render for `vm` right now, so themed
-    /// `<tabs>` hide empty tabs automatically.
     pub(super) fn available_game_widgets(&mut self, vm: &FocusVm, cx: &mut App) -> HashSet<String> {
         let look = theme::appearance().sections;
         let mut avail: HashSet<String> = [
@@ -117,9 +106,6 @@ impl CollectionView {
         avail
     }
 
-    /// Switches the active Focus or Drawer `<tabs>` to whichever tab hosts
-    /// `widget_id` (e.g. clicking "Where I left off" opens the Timeline tab in
-    /// Frosted Glass's Focus view or its Grid drawer).
     pub(super) fn focus_tab_for_widget(&mut self, widget_id: &str) {
         let target = if self.ui.grid_view { LayoutTarget::Drawer } else { LayoutTarget::Focus };
         let Some((_, tree)) = super::theme_layout::layout_of(target) else { return };
@@ -128,8 +114,6 @@ impl CollectionView {
         }
     }
 
-    /// The Focus page for the active theme's `layouts/focus.xml`, `panel_w`
-    /// wide; the app's own while no game is selected.
     pub(super) fn render_theme_focus(
         &mut self,
         drawn: &Drawn,
@@ -221,10 +205,6 @@ impl CollectionView {
         out
     }
 
-    /// The game widgets (`game.*`, `drawer.head`) a theme's Focus or drawer
-    /// layout places, each built once and only when placed. A widget with
-    /// nothing to show (no achievements, nothing written in the journal...)
-    /// is left out.
     pub(super) fn theme_game_widgets<'a>(&mut self, p: GameWidgets<'a>, cx: &mut Context<Self>) -> HashMap<&'a str, AnyElement> {
         let vm = p.vm;
         let slot = |id: &str| {
@@ -360,10 +340,6 @@ impl CollectionView {
             }
         }
         // A widget that fills its place in a column gets that width in px.
-        // Left to stretch, the layout engine measures everything in it
-        // (wrapped chips, text, nested rows) again and again to find its
-        // width: a page of sections took 100 to 450 ms a frame that way, and
-        // takes a few with the width given.
         for (id, el) in out.iter_mut() {
             let Some(s) = p.slots.get(*id).copied().filter(|s| !s.inline && !s.placed && s.w > 0.) else { continue };
             let placed = std::mem::replace(el, div().into_any_element());
@@ -388,8 +364,7 @@ impl CollectionView {
         focus_extras.media = self.store_media_section(lay.main_w, scale, cx);
         let links = self.links_section(&vm.key, cx);
         // The extensions' widgets: sections of their own, placed among the
-        // page's (not tied to "Links", off by default). By id, as Settings
-        // lists those never placed.
+        // page's (not tied to "Links", off by default).
         let mut ext_sections: Vec<_> = self
             .build_ext_widgets(heronite_ext::manifest::WidgetTarget::Focus, &vm.key, cx)
             .into_iter()
@@ -418,8 +393,6 @@ impl CollectionView {
         )
     }
 
-    /// The rows of Details opened with "+N" and how wide a chip's text is
-    /// (from the font's advances; chips are short, one line, no shaping).
     pub(super) fn details_ui(&self, cx: &mut Context<Self>) -> focus::DetailsUi {
         let text = cx.text_system().clone();
         let font_id = text.resolve_font(&font(theme::font_body()));
@@ -497,8 +470,6 @@ impl CollectionView {
         }
     }
 
-    /// Details with the folders found on disk (install, or emulator + ROM)
-    /// after "Playtime".
     pub(super) fn with_folder_rows(&self, mut vm: super::vm::FocusVm) -> super::vm::FocusVm {
         let measured = |kind: super::open_links::FolderKind| {
             self.facts.folder_size.as_ref().filter(|(k, _)| *k == kind).map(|(_, size)| SharedString::from(size.clone()))

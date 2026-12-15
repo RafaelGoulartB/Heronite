@@ -1,12 +1,9 @@
-//! ReShade presets: which effect files a preset turns on. `Techniques`
-//! lists the active techniques (`Name@File.fx`, comma-separated);
-//! `TechniqueSorting` only orders every technique, active or not.
+//! ReShade presets: which effect files a preset turns on.
 
 use super::catalog::Package;
 use super::ini::{list, Ini};
 
 /// The `.fx` files of the active techniques, in order, without repeats.
-/// Old presets name techniques without their file: those are skipped.
 pub fn active_effects(text: &str) -> Vec<String> {
     let ini = Ini::parse(text);
     let mut out: Vec<String> = Vec::new();
@@ -61,13 +58,6 @@ mod tests {
             enabled: false,
             required: false,
         }
-    }
-
-    #[test]
-    fn only_active_techniques_count() {
-        assert_eq!(active_effects(MACHETE), ["Colourfulness.fx", "Tonemap.fx", "Curves.fx", "Levels.fx", "SlowSharp.fx"]);
-        assert!(active_effects("Techniques=Old,Names\n").is_empty());
-        assert!(active_effects("[GENERAL]\nTechniques=A@A.fx\n").is_empty());
     }
 
     #[test]

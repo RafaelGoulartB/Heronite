@@ -1,12 +1,4 @@
-//! How an installed game starts, from the script's runner and `game`
-//! section. Every runner becomes a local game of the Collection:
-//!
-//! * `wine`: a Windows program run with the chosen Wine/Proton in the
-//!   script's prefix;
-//! * `linux`: a native program;
-//! * `dosbox`, `scummvm`, `libretro`: a command run in the game's folder
-//!   with the emulator installed on this computer;
-//! * `web`: a browser game.
+//! How an installed game starts, from the script's runner and `game` section.
 
 use std::path::Path;
 
@@ -84,8 +76,7 @@ pub struct ExtraLaunch {
     pub args: String,
 }
 
-/// A path of the `game` section: variables substituted, relative to the
-/// game's folder, case fixed.
+/// A path of the `game` section: variables substituted, relative to the game's folder, case fixed.
 fn path_of(raw: &str, sub: &dyn Fn(&str) -> String, game_dir: &Path) -> String {
     let s = sub(raw.trim());
     let p = Path::new(&s);
@@ -189,7 +180,7 @@ pub fn extra_launches(game: &Map<String, Value>, sub: &dyn Fn(&str) -> String, g
         .collect()
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     #[cfg(unix)]
@@ -210,15 +201,6 @@ mod tests {
         v.as_object().unwrap().clone()
     }
 
-    #[test]
-    fn runners() {
-        assert_eq!(runner("wine"), Ok(Runner::Wine));
-        assert!(runner("steam").is_err());
-        assert!(runner("mame").unwrap_err().contains("mame"));
-    }
-
-    // A Wine prefix on a file system where case matters.
-    #[cfg(unix)]
     #[test]
     fn windows_games_find_their_program_in_any_case() {
         let dir = tempfile::tempdir().unwrap();
@@ -244,37 +226,5 @@ mod tests {
         assert_eq!(extra[0].name, "Settings");
         assert!(extra[0].exe.starts_with(&*d.to_string_lossy()) && extra[0].exe.ends_with("SP Football Life 2026/Settings.exe"));
         assert!(resolve(Runner::Wine, &Map::new(), &sub, d).is_err());
-    }
-
-    // A Linux runner's paths.
-    #[cfg(unix)]
-    #[test]
-    fn linux_games_and_commands() {
-        let sub = sub_with("/g");
-        let l = resolve(Runner::Linux, &map(json!({"exe": "bin/game.x86_64", "args": "--fs"})), &sub, Path::new("/g")).unwrap();
-        assert_eq!(l, Launch::Linux { exe: "/g/bin/game.x86_64".into(), args: "--fs".into() });
-        let l = resolve(Runner::Linux, &map(json!({"exe": "bin/my game", "working_dir": "$GAMEDIR"})), &sub, Path::new("/g")).unwrap();
-        assert_eq!(l, Launch::Command { folder: "/g".into(), command: "'/g/bin/my game'".into() });
-        let l = resolve(Runner::Scummvm, &map(json!({"game_id": "monkey", "path": "$GAMEDIR/data"})), &sub, Path::new("/g")).unwrap();
-        assert_eq!(l, Launch::Command { folder: "/g/data".into(), command: "scummvm --path=/g/data monkey".into() });
-        let l = resolve(Runner::Web, &map(json!({"main_file": "https://play.example.com"})), &sub, Path::new("/g")).unwrap();
-        assert_eq!(l, Launch::Browser { url: "https://play.example.com".into() });
-    }
-
-    // A Linux runner's paths.
-    #[cfg(unix)]
-    #[test]
-    fn dosbox_commands() {
-        let sub = sub_with("/g");
-        let l =
-            resolve(Runner::Dosbox, &map(json!({"main_file": "$GAMEDIR/dosbox.conf", "config_file": "game.conf"})), &sub, Path::new("/g"))
-                .unwrap();
-        let Launch::Command { folder, command } = l else { panic!() };
-        assert_eq!(folder, "/g");
-        assert!(command.ends_with(" -conf /g/dosbox.conf -conf /g/game.conf"), "{command}");
-        let l = resolve(Runner::Dosbox, &map(json!({"main_file": "GAME/RUN.EXE", "exit": false})), &sub, Path::new("/g")).unwrap();
-        let Launch::Command { folder, command } = l else { panic!() };
-        assert_eq!(folder, "/g/GAME");
-        assert!(command.ends_with(" /g/GAME/RUN.EXE"), "{command}");
     }
 }

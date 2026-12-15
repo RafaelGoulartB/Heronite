@@ -1,19 +1,3 @@
-//! The notice under a Cover aspect picker (the View options' and Settings →
-//! Appearance's): after the user picks an aspect whose family some games
-//! have no picture of, it says how many and offers to download them; when
-//! the automatic download started (`fillCoverFamilies`), it says so instead,
-//! with Stop. The hub keeps it, so both pickers show the same one; it goes
-//! when dismissed, when the aspect goes back to a tall one, or when the
-//! download it announced ends (the header pill reports how it went).
-//!
-//! The downloads by hand (this notice's, Settings → Metadata's, the dock's)
-//! go through [`MetadataHub::download_family`].
-//!
-//! Debug: `HERONITE_DEBUG_ASPECT_NOTICE=offer[:wide]|started[:wide]` shows
-//! the notice for the square (or wide) family over the Collection's real
-//! counts; `started` needs `HERONITE_DEBUG_METADATA_JOB=running`, so the
-//! download is made up (see `CollectionView::debug_metadata_job`).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::cover_family::CoverFamily;
@@ -40,7 +24,6 @@ pub struct FamilyNotice {
     pub job: Option<u64>,
 }
 
-/// Where the download a notice announced stands.
 enum Download {
     Running { games: usize },
     Waiting { games: usize },
@@ -92,7 +75,6 @@ impl MetadataHub {
         cx.notify();
     }
 
-    /// The running or waiting download of `family`, if any.
     fn family_job(&self, family: CoverFamily) -> Option<u64> {
         let kind = JobKind::Covers(family);
         if self.progress.kind == kind && self.progress.is_running() {

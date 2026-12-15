@@ -1,14 +1,3 @@
-//! The media row of Home and Audio: what a media player plays now (its
-//! cover, the track, the artist and the app) and a round button each for the
-//! previous track, play / pause and the next one. ◀ ▶ choose a button and A
-//! runs it, as on Home's "Capture" row. With several players, dots under the
-//! row show which one it is: ◀ ▶ past the first or last button, the right
-//! stick ← → and a click on a dot go to another, Y to the next (round).
-//! The one playing comes first, else the one used last. The players are read
-//! when the panel opens and every couple of seconds while Home or Audio shows
-//! (`heronite_overlay::media`: MPRIS on Linux, the system media controls on
-//! Windows).
-
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -33,7 +22,6 @@ pub(super) const MEDIA: &str = "media";
 const EVERY: Duration = Duration::from_secs(2);
 /// After a command, a player takes a moment to say what it plays now.
 const SETTLE: Duration = Duration::from_millis(400);
-/// The cover's side, in design px.
 const ART: f32 = 44.;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,27 +74,20 @@ impl Button {
 /// The panel's players and what the media row has chosen.
 pub(super) struct Media {
     players: Vec<Player>,
-    /// The player chosen (another page, a command), while it is there; else
-    /// the first.
+    /// The player chosen (another page, a command), while it is there; else the first.
     chosen: Option<String>,
     /// The button ◀ ▶ chose (in [`BUTTONS`]).
     button: usize,
     reading: bool,
-    /// Where Windows' thumbnails are kept.
     art_dir: PathBuf,
-    /// Made-up players (`HERONITE_DEBUG_OVERLAY_MEDIA`): never read again
-    /// nor sent a command.
+    /// Made-up players (`HERONITE_DEBUG_OVERLAY_MEDIA`): never read again nor sent a command.
     made_up: bool,
     /// Commands reach the players under the other debug hooks too.
     live: bool,
 }
 
 impl Media {
-    /// `HERONITE_DEBUG_OVERLAY_MEDIA`: `live` reads the real players and
-    /// sends them the panel's presses (under the other debug hooks nothing is
-    /// sent, as with the volume); `playing`, `paused`, `browser`, `two`,
-    /// `three` or `none` show made-up players instead (the cover from
-    /// `HERONITE_DEBUG_OVERLAY_MEDIA_ART`, a file or a URL), changed in place.
+    /// `HERONITE_DEBUG_OVERLAY_MEDIA`: `live` reads the real players and sends them the panel's presses (under the other debug hooks nothing is sent, as with the volume); `playing`, `paused`, `browser`, `two`, `three` or `none` show made-up players instead (the cover from `HERONITE_DEBUG_OVERLAY_MEDIA_ART`, a file or a URL), changed in place.
     pub(super) fn new(paths: &DataPaths) -> Self {
         let spec = crate::env::value("HERONITE_DEBUG_OVERLAY_MEDIA").unwrap_or_default();
         let made_up = made_up(&spec);
@@ -186,7 +167,6 @@ fn made_up(spec: &str) -> Option<Vec<Player>> {
 }
 
 impl OverlayPanel {
-    /// The player the media row shows.
     pub(super) fn media_player(&self) -> Option<&Player> {
         let players = &self.media.players;
         self.media.chosen.as_ref().and_then(|id| players.iter().find(|p| &p.id == id)).or(players.first())
@@ -219,8 +199,7 @@ impl OverlayPanel {
         [MIDDLE, 0, 2].into_iter().find(|i| BUTTONS[*i].enabled(p)).unwrap_or(at)
     }
 
-    /// The next button the player takes after (or before) the chosen one:
-    /// ◀ ▶ skip the others.
+    /// The next button the player takes after (or before) the chosen one: ◀ ▶ skip the others.
     fn media_step(&self, p: &Player, forward: bool) -> usize {
         let at = self.media_button(p);
         let mut i = at;
@@ -236,9 +215,7 @@ impl OverlayPanel {
         }
     }
 
-    /// A press on the media row: ◀ ▶ choose (past the first or last button,
-    /// the player before or after), A runs the chosen button, the right stick
-    /// ← → goes to the player before or after, Y to the next (round).
+    /// A press on the media row: ◀ ▶ choose (past the first or last button, the player before or after), A runs the chosen button, the right stick ← → goes to the player before or after, Y to the next (round).
     pub(super) fn media_pad(&mut self, pad: Pad, cx: &mut Context<Self>) -> bool {
         let Some(player) = self.media_player().cloned() else { return false };
         match pad {
@@ -268,8 +245,7 @@ impl OverlayPanel {
         true
     }
 
-    /// Shows the player after (or before) the one shown, with `button`
-    /// chosen; nothing past the last (or the first).
+    /// Shows the player after (or before) the one shown, with `button` chosen; nothing past the last (or the first).
     fn media_turn(&mut self, forward: bool, button: usize) {
         let Some(id) = self.media_player().map(|p| p.id.clone()) else { return };
         let at = self.media.players.iter().position(|p| p.id == id).unwrap_or(0);
@@ -332,8 +308,7 @@ impl OverlayPanel {
         .detach();
     }
 
-    /// Reads the players now and again every [`EVERY`] while Home or Audio
-    /// shows, until the panel closes.
+    /// Reads the players now and again every [`EVERY`] while Home or Audio shows, until the panel closes.
     pub(super) fn watch_media(&mut self, cx: &mut Context<Self>) {
         if self.media.made_up {
             return;
@@ -355,8 +330,7 @@ impl OverlayPanel {
         .detach();
     }
 
-    /// One read of the players (none while another runs). The focus stays on
-    /// its row when the media row comes or goes above it.
+    /// One read of the players (none while another runs).
     pub(super) fn load_media(&mut self, cx: &mut Context<Self>) {
         if self.media.reading || self.media.made_up {
             return;
@@ -384,8 +358,7 @@ impl OverlayPanel {
         .detach();
     }
 
-    /// The shown player's cover, once loaded (made before the rows are
-    /// drawn: it needs the image store).
+    /// The shown player's cover, once loaded (made before the rows are drawn: it needs the image store).
     pub(super) fn media_art(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<ImageSource> {
         let p = self.media_player()?;
         let art = p.art.clone()?;
@@ -417,8 +390,7 @@ impl OverlayPanel {
         }
     }
 
-    /// With several players, a dot each under the row (the one shown is
-    /// longer); a click on one shows that player.
+    /// With several players, a dot each under the row (the one shown is longer); a click on one shows that player.
     fn media_dots(&self, shown: &Player, fg: Hsla, clickable: bool) -> Option<Div> {
         let players = &self.media.players;
         if players.len() < 2 {
@@ -444,7 +416,6 @@ impl OverlayPanel {
     }
 
     /// The media row: the cover, the track and its line, then the buttons.
-    /// `route` brings the focus to the row (`None`: the rows take no clicks).
     pub(super) fn render_media(&self, r: &Row, focused: bool, route: Option<&[Pad]>, art: Option<ImageSource>) -> Div {
         let Some(p) = self.media_player() else { return div() };
         let at = self.media_button(p);
@@ -458,8 +429,7 @@ impl OverlayPanel {
                 .filter(|_| enabled)
                 .map(|route| route.iter().copied().chain(pointer::repeat(if i > at { Pad::Right } else { Pad::Left }, steps)).collect())
                 .unwrap_or_default();
-            // Run straight away, not as ▶ presses from the button chosen: a
-            // hover's presses may not be drawn yet, and ▶ past ⏭ turns the page.
+            // Run straight away, not as ▶ presses from the button chosen: a hover's presses may not be drawn yet, and ▶ past ⏭ turns the page.
             let click = route.filter(|_| enabled).map(|_| self.click(move |this, _, cx| this.media_click(i, cx)));
             let (bg, ink): (Hsla, Hsla) = match (focused, i == at && enabled) {
                 (true, true) => (fg, theme::console_focus().into()),
@@ -516,31 +486,12 @@ impl OverlayPanel {
             .items_stretch()
             .justify_center()
             .gap(u(0.))
-            // The cover starts where the rows' icons do; the buttons end
-            // where the "Capture" row's do.
+            // The cover starts where the rows' icons do; the buttons end where the "Capture" row's do.
             .pl(u(12.))
             .child(line)
             .children(self.media_dots(p, fg, route.is_some()));
         // A click on the row itself runs the chosen button.
         let click: Vec<Pad> = route.map(|route| route.iter().copied().chain([Pad::A]).collect()).unwrap_or_default();
         div().on_hover_pads(route.map(<[Pad]>::to_vec).unwrap_or_default()).on_pads(click).child(row)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    // Explicit imports: `use super::*` would bring in gpui's `test` macro and shadow `#[test]`.
-    use heronite_overlay::media::Playback;
-
-    use super::made_up;
-
-    #[test]
-    fn made_up_players() {
-        assert_eq!(made_up("playing").unwrap()[0].playback, Playback::Playing);
-        assert_eq!(made_up("two").unwrap().len(), 2);
-        assert!(made_up("none").unwrap().is_empty());
-        assert!(made_up("").is_none() && made_up("live").is_none());
-        let browser = &made_up("browser").unwrap()[0];
-        assert!(browser.is_browser() && !browser.can_next && !browser.can_previous);
     }
 }

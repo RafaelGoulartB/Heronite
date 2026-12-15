@@ -1,6 +1,3 @@
-//! Systems without a capture backend (`Feature::Capture` is off there): the
-//! service never captures and a shortcut never registers.
-
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
 
@@ -68,8 +65,6 @@ impl GlobalHotkey {
     }
 }
 
-/// Linux's unregisters the shortcut when dropped, so callers drop it off the
-/// UI thread; this one has the same shape for them.
 impl Drop for GlobalHotkey {
     fn drop(&mut self) {}
 }

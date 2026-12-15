@@ -1,6 +1,4 @@
-//! `local_library/metadata.json`: port of `metadata/store.ts`. Every write is
-//! a read-modify-write through `json_store::update`, so fields Heronite wrote
-//! that this crate does not model survive.
+//! `local_library/metadata.json`: port of `metadata/store.ts`.
 
 use anyhow::Result;
 use heronite_data::json_store;
@@ -21,7 +19,6 @@ pub fn get_all_game_metadata(paths: &DataPaths) -> Result<IndexMap<String, Colle
     Ok(json_store::read::<MetadataFile>(&paths.metadata())?.games.into_iter().map(|(key, md)| (key, tidy(md))).collect())
 }
 
-/// A stored record as the app shows it (a stored "Macintosh" reads as "Mac").
 fn tidy(mut md: CollectionGameMetadata) -> CollectionGameMetadata {
     md.platforms = platform_names(std::mem::take(&mut md.platforms));
     md

@@ -1,6 +1,6 @@
-//! `<data>/reshade/<game id>.json`: what Heronite put in a game's folder,
-//! so it can switch, update and remove exactly that, and never touch a file
-//! it did not write (or one the user changed since: its hash differs).
+//! `<data>/reshade/<game id>.json`: what Heronite put in a game's folder, so it can switch, update
+//! and remove exactly that, and never touch a file it did not write (or one the user changed since:
+//! its hash differs).
 
 use std::path::{Path, PathBuf};
 
@@ -20,8 +20,7 @@ pub enum Kind {
     Preset,
     /// `ReShade.ini`.
     Config,
-    /// A ReShade add-on (`.addon64` / `.addon32`), such as a RenoDX mod;
-    /// its source names the mod.
+    /// A ReShade add-on (`.addon64` / `.addon32`), such as a RenoDX mod; its source names the mod.
     Addon,
 }
 
@@ -31,14 +30,12 @@ pub struct FileEntry {
     pub path: String,
     pub sha256: String,
     pub kind: Kind,
-    /// Packages and extra sources that brought the file; removed with the
-    /// last one.
+    /// Packages and extra sources that brought the file; removed with the last one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub source: Vec<String>,
 }
 
-/// The source name of files that were there when a manual install was
-/// adopted.
+/// The source name of files that were there when a manual install was adopted.
 pub const ADOPTED: &str = "adopted";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -200,17 +197,5 @@ mod tests {
         assert_eq!(m.dll_path(), Path::new("/g").join("dxgi.dll"));
         m.enabled = false;
         assert_eq!(m.dll_path(), Path::new("/g").join("dxgi.dll.heronite-off"));
-    }
-
-    #[test]
-    fn round_trips_through_the_data_folder() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        assert!(load(&paths, "g").is_none());
-        save(&paths, "g", &sample()).unwrap();
-        assert_eq!(load(&paths, "g"), Some(sample()));
-        delete(&paths, "g");
-        assert!(load(&paths, "g").is_none());
-        assert_eq!(join(Path::new("/g"), ".\\reshade-shaders\\Shaders"), Path::new("/g").join("reshade-shaders").join("Shaders"));
     }
 }

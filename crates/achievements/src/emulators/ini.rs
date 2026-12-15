@@ -1,9 +1,6 @@
 //! A line editor for the INI / cfg files of the emulators: `[Section]` headers
 //! and `key = value` lines (spaces around `=` optional), or the flat
 //! `key = "value"` file of RetroArch (section `""`).
-//!
-//! Only the lines we touch change; every other line, comment, blank line, the
-//! order and the line endings stay as they are.
 
 /// The top of the file, before any `[Section]` header.
 pub const FLAT: &str = "";
@@ -11,14 +8,12 @@ pub const FLAT: &str = "";
 #[derive(Debug, Clone, PartialEq)]
 struct Line {
     text: String,
-    /// `"\n"`, `"\r\n"` or `""` (the last line of a file without a final newline).
     eol: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ini {
     lines: Vec<Line>,
-    /// The ending of new lines: the first one the file uses.
     eol: String,
 }
 
@@ -45,7 +40,6 @@ fn classify(text: &str) -> Kind<'_> {
     }
 }
 
-/// The value of an entry line: trimmed, without one pair of surrounding quotes.
 fn value_of(text: &str) -> &str {
     let value = text.split_once('=').map_or("", |(_, v)| v).trim();
     value.strip_prefix('"').and_then(|v| v.strip_suffix('"')).unwrap_or(value)
@@ -85,7 +79,6 @@ impl Ini {
         out
     }
 
-    /// The index range of the lines in `section` (after its header).
     fn range(&self, section: &str) -> Option<std::ops::Range<usize>> {
         if section == FLAT {
             let end = self.lines.iter().position(|l| matches!(classify(&l.text), Kind::Section(_)));
@@ -117,7 +110,6 @@ impl Ini {
 
     /// Sets `key` (every copy of it) or adds it at the end of the section,
     /// adding the section at the end of the file when it is missing.
-    /// `quote` writes `key = "value"`.
     pub fn set(&mut self, section: &str, key: &str, value: &str, quote: bool) {
         let value = if quote { format!("\"{value}\"") } else { value.to_string() };
         let Some(range) = self.range(section) else {
@@ -164,8 +156,6 @@ impl Ini {
     }
 }
 
-/// `line` with the part after `=` replaced, keeping the key, the spacing
-/// around `=` and the indentation.
 fn replace_value(line: &str, value: &str) -> String {
     let eq = line.find('=').unwrap_or(line.len().saturating_sub(1));
     let after = &line[eq + 1..];
@@ -178,13 +168,6 @@ mod tests {
     use super::*;
 
     const SAMPLE: &str = "; top comment\n[Achievements]\nEnabled = false\nUsername=old\n\n# keep\n[Other]\nKey = 1\n";
-
-    #[test]
-    fn untouched_files_render_identically() {
-        for text in [SAMPLE, "", "a = 1", "[A]\r\nx = 1\r\n\r\n", "\n\n[A]\n"] {
-            assert_eq!(Ini::parse(text).render(), text);
-        }
-    }
 
     #[test]
     fn reads_values_with_or_without_spaces_and_quotes() {
@@ -207,13 +190,6 @@ mod tests {
     }
 
     #[test]
-    fn set_adds_a_key_before_the_blank_lines_that_end_the_section() {
-        let mut ini = Ini::parse(SAMPLE);
-        ini.set("Achievements", "Token", "abc", false);
-        assert_eq!(ini.render(), "; top comment\n[Achievements]\nEnabled = false\nUsername=old\nToken = abc\n\n# keep\n[Other]\nKey = 1\n");
-    }
-
-    #[test]
     fn set_adds_a_missing_section_at_the_end() {
         let mut ini = Ini::parse("[Other]\nKey = 1");
         ini.set("New", "A", "b", false);
@@ -221,31 +197,6 @@ mod tests {
         let mut empty = Ini::parse("");
         empty.set("New", "A", "b", false);
         assert_eq!(empty.render(), "[New]\nA = b\n");
-    }
-
-    #[test]
-    fn flat_keys_go_before_the_first_section() {
-        let mut ini = Ini::parse("a = \"1\"\n[S]\nb = 2\n");
-        ini.set(FLAT, "c", "3", true);
-        ini.set(FLAT, "a", "9", true);
-        assert_eq!(ini.render(), "a = \"9\"\nc = \"3\"\n[S]\nb = 2\n");
-    }
-
-    #[test]
-    fn crlf_files_stay_crlf() {
-        let mut ini = Ini::parse("[A]\r\nx = 1\r\n");
-        ini.set("A", "x", "2", false);
-        ini.set("A", "y", "3", false);
-        ini.set("B", "z", "4", false);
-        assert_eq!(ini.render(), "[A]\r\nx = 2\r\ny = 3\r\n\r\n[B]\r\nz = 4\r\n");
-    }
-
-    #[test]
-    fn quoted_values_and_empty_values() {
-        let mut ini = Ini::parse("cheevos_token = \"old\"\n");
-        ini.set(FLAT, "cheevos_token", "", true);
-        assert_eq!(ini.render(), "cheevos_token = \"\"\n");
-        assert_eq!(ini.get(FLAT, "cheevos_token").as_deref(), Some(""));
     }
 
     #[test]

@@ -1,13 +1,6 @@
-//! How cover families read on screen, shared by the Covers dialog, Game
-//! settings, the one-game Metadata dialog, Settings → Metadata, the dock's
-//! Metadata menu, "Update metadata" and the aspect notice. One sentence per
-//! family: word order differs between languages, so nothing is built from
-//! a family's name and a fragment.
-
 use heronite_data::cover_family::{CoverFamily, FamilyState, FamilyUser};
 use heronite_i18n::{tr, trc, trn};
 
-/// "Tall", "Square", "Wide".
 pub fn family_name(f: CoverFamily) -> &'static str {
     match f {
         CoverFamily::Tall => trc!("shape", "Tall"),
@@ -25,7 +18,6 @@ pub fn aspects(f: CoverFamily) -> &'static str {
     }
 }
 
-/// "Download square covers".
 pub fn download(f: CoverFamily) -> &'static str {
     match f {
         CoverFamily::Tall => tr!("Download tall covers"),

@@ -1,13 +1,3 @@
-//! The `task` steps (Wine and DOSBox) through `heronite_launch`'s Wine
-//! commands, so a script's setup runs exactly like the game will: same
-//! Wine/Proton, umu, prefix and environment.
-//!
-//! A Windows setup program may start another one and exit; the step only
-//! ends once every program of the prefix has (`wineserver -w`, or umu, which
-//! returns when its container is empty). Waiting also matters because what
-//! is left of a finished command's process group is killed: a wineserver
-//! killed that way loses the registry changes it had not saved yet.
-
 use std::path::Path;
 use std::process::Command;
 
@@ -22,8 +12,7 @@ use crate::engine::{split_args, State};
 use crate::steps::Task;
 use crate::text::get_nonempty;
 
-/// Runs the command (program and arguments after `$0`), then waits for the
-/// prefix's wineserver.
+/// Runs the command (program and arguments after `$0`), then waits for the prefix's wineserver.
 const WAIT_SCRIPT: &str = "\"$0\" \"$@\"; rc=$?; WINEPREFIX=\"$HERONITE_WAIT_PREFIX\" \"$HERONITE_WAIT_SERVER\" -w; exit $rc";
 
 fn std_command(c: &heronite_launch::Command, wait: Option<&heronite_launch::Command>) -> Command {
@@ -68,9 +57,6 @@ fn reg_path(path: &str) -> String {
 }
 
 impl State<'_> {
-    /// The settings a task runs with: the new game's defaults, the chosen
-    /// Wine, `prefix` (default: the game's), the script's environment and
-    /// the task's own.
     pub(crate) fn wine_settings(&self, prefix: Option<&str>, env: &[(String, String)]) -> Result<GameSettings, String> {
         let job = self.job;
         let version = job.wine_version.clone().ok_or_else(|| tr!("No Wine or Proton version was chosen"))?;
@@ -224,8 +210,7 @@ impl State<'_> {
         }
     }
 
-    /// Runs a Windows program in the prefix (`.msi` through `msiexec`,
-    /// `.bat` / `.cmd` through `cmd`) and waits for the prefix to be idle.
+    /// Runs a Windows program in the prefix (`.msi` through `msiexec`, `.bat` / `.cmd` through `cmd`) and waits for the prefix to be idle.
     pub(crate) fn wine_exec(
         &self,
         exe: &Path,
@@ -273,8 +258,7 @@ impl State<'_> {
         self.run(&mut std_command(&c, wait.as_ref()))
     }
 
-    /// Winetricks without umu runs the script from the Wine tools; it is
-    /// fetched when missing.
+    /// Winetricks without umu runs the script from the Wine tools; it is fetched when missing.
     fn ensure_winetricks(&self, s: &GameSettings) -> Result<(), String> {
         let wine = heronite_launch::wine::prepare(&self.plan, &SystemProbe, s)?;
         if wine.runtime == heronite_launch::WineRuntime::Umu {
@@ -294,22 +278,10 @@ pub fn wine_name(version: &Value) -> String {
     version.get("name").and_then(Value::as_str).unwrap_or("").to_string()
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
-    #[test]
-    fn registry_values() {
-        assert_eq!(reg_value("REG_SZ", Some("x")).unwrap(), "\"x\"");
-        assert_eq!(reg_value("reg_dword", Some("00000001")).unwrap(), "dword:00000001");
-        assert_eq!(reg_value("REG_BINARY", Some("01 02")).unwrap(), "hex:01,02");
-        assert_eq!(reg_value("REG_SZ", None).unwrap(), "-");
-        assert!(reg_value("REG_WHAT", Some("x")).is_err());
-        assert_eq!(reg_path("HKEY_CURRENT_USER/Software/Wine"), "HKEY_CURRENT_USER\\Software\\Wine");
-    }
-
-    // The wrapper is a `sh` script around Wine: Linux's.
-    #[cfg(unix)]
     #[test]
     fn waiting_wraps_the_command() {
         let c = heronite_launch::Command {

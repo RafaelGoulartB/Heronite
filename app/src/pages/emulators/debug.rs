@@ -1,7 +1,3 @@
-//! `HERONITE_DEBUG_EMU_PAGE`: shows an emulator or a menu, opens a dialog or a notice for screenshots and
-//! tests (use a fixture dir). Dialogs need a `Window`, so the request waits
-//! for the next render.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_emulation::AutoScanReport;
@@ -87,7 +83,6 @@ impl EmulatorsPage {
                 }
             }
             "pick-rom" => {
-                // Dialog of the Collection's launch flow with sample discs.
                 let roms = vec![
                     ("Disc 1".to_string(), "/tmp/roms/Final Fantasy X (Disc 1).iso".to_string()),
                     ("Disc 2".to_string(), "/tmp/roms/Final Fantasy X (Disc 2).iso".to_string()),

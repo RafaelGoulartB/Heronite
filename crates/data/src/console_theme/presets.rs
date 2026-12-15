@@ -1,11 +1,3 @@
-//! The built-in console themes. [`minimal`] is the one a new install uses
-//! ([`DEFAULT`]); `classic` is the base the others start from (and what a
-//! theme file's missing keys read as), each changing what makes it different.
-//! Classic itself is no longer listed: [`cinema`] took its shelves (a
-//! console.json still on the built-in Classic or the first Cinema moves to it,
-//! see `upgrade_cinema`). Their names and descriptions are English keys translated
-//! where they are shown (`n_!` marks them for the translation coverage test).
-
 use heronite_i18n::n_;
 
 use super::*;
@@ -91,11 +83,6 @@ fn from_classic(id: &str, name: &str, description: &str, edit: impl FnOnce(&mut 
 /// The champagne-gold of [`cinema`]'s focus.
 pub const CINEMA_GOLD: &str = "#e8cf9a";
 
-/// The game's key art full screen, its logo large with its facts and genres
-/// centred under it, one row of large covers along the bottom (the logo and
-/// facts step aside while the row moves), a champagne-gold focus; tabs of
-/// filters in a pill at the top and the Library's grid of every game; its game page
-/// is Showcase over the art, without glass; Y opens the game's actions.
 pub fn cinema() -> ConsoleTheme {
     from_classic(
         "cinema",
@@ -126,9 +113,6 @@ pub fn cinema() -> ConsoleTheme {
     )
 }
 
-/// Cinema with the tab "Not played yet" in the place of the Library and its
-/// status icons (a console.json still on it moves to [`cinema`]; an earlier
-/// copy of it also set A to play, which [`cinema`] leaves to the user).
 pub(super) fn five_tab_cinema() -> ConsoleTheme {
     let mut t = cinema();
     t.description = "The game's art full screen with its logo, and a row of large covers below it.".into();
@@ -137,7 +121,6 @@ pub(super) fn five_tab_cinema() -> ConsoleTheme {
     t
 }
 
-/// The Cinema of shelves under the game (a console.json still on it moves to [`cinema`]).
 pub(super) fn second_cinema() -> ConsoleTheme {
     from_classic("cinema", n_!("Cinema"), "The game's art full screen with its logo, and shelves of covers below it.", |t| {
         t.tabs = vec![
@@ -157,8 +140,6 @@ pub(super) fn second_cinema() -> ConsoleTheme {
     })
 }
 
-/// Cinema as it first shipped: one row of covers, the tabs along the bottom
-/// (a console.json still on it moves to [`cinema`]).
 pub(super) fn first_cinema() -> ConsoleTheme {
     from_classic("cinema", n_!("Cinema"), "The game's art full screen, its logo large, a row of covers and the tabs below.", |t| {
         t.tabs = vec![

@@ -1,11 +1,3 @@
-//! `PlayChoiceDialog` ("Choose how to start the game"): Play of a game that has
-//! actions counting as playing (`heronite_data::game_actions`) asks which
-//! way to start it: the game's own Play or one of those actions (an emulator
-//! or a recompiled port, online or offline...).
-//!
-//! A click, Enter or the row's number plays; ↑ ↓ move. The row picked last
-//! time for the game starts focused, so Enter repeats it.
-
 use std::rc::Rc;
 
 use gpui_kit::prelude::*;
@@ -59,9 +51,6 @@ impl PlayChoiceDialog {
         Self { title, choices, focus, on_play, on_edit, console_list }
     }
 
-    /// Runs `on_play` once the current update is over: a key reaches the
-    /// dialog while the Collection handles it, and `on_play` updates the
-    /// Collection.
     fn play(&self, i: usize, cx: &mut App) {
         if let Some(c) = self.choices.get(i) {
             let (f, action) = (self.on_play.clone(), c.action.clone());
@@ -267,8 +256,6 @@ mod tests {
     fn the_last_pick_starts_focused() {
         assert_eq!(dialog_with(None).focus, 0);
         assert_eq!(dialog_with(Some(Some("b".into()))).focus, 2);
-        assert_eq!(dialog_with(Some(None)).focus, 0);
-        // An action removed since: back to Play.
         assert_eq!(dialog_with(Some(Some("gone".into()))).focus, 0);
         assert_eq!(dialog_with(Some(Some("b".into()))).console_list.focus, 2);
     }

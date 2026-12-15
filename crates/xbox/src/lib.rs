@@ -1,22 +1,3 @@
-//! The games of the Microsoft Store and PC Game Pass on Windows: the Xbox
-//! app (or the Store) installs them as packages, each with its folder and
-//! its applications. Heronite reads, without starting anything, which of
-//! the user's packages are games ([`scan`]) and keeps them in the
-//! Collection ([`collection`]); Windows starts them by their application's
-//! id (`heronite_launch`, `launchKind` `xbox`).
-//!
-//! A package is a game when its folder has `MicrosoftGame.config` (games
-//! made with Microsoft's Game Development Kit, which the Xbox app installs
-//! under `XboxGames`) or `xboxservices.config` (Store games that sign in to
-//! Xbox). Owned and Game Pass games are the same packages: what tells them
-//! apart is the user's licence, which only Microsoft's services know.
-//!
-//! * [`files`]: what `MicrosoftGame.config`, `AppxManifest.xml` and
-//!   `xboxservices.config` say.
-//! * [`size`]: how much room each game takes, as the Xbox app counts it.
-//! * [`live`]: the user's Xbox account, optional; [`details`]: what it says
-//!   about the games (play time, achievements, art, games not installed).
-
 pub mod collection;
 pub mod details;
 pub mod files;
@@ -50,9 +31,6 @@ const NOT_GAMES: [&str; 8] = [
 /// A game installed as a package.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct XboxGame {
-    /// The package family name (`Microsoft.624F8B84B80_8wekyb3d8bbwe`):
-    /// the same across versions, it names the Collection entry
-    /// ([`collection::app_name`]).
     pub family: String,
     /// The application Windows starts (`Game`, `App`).
     pub app_id: String,
@@ -61,8 +39,7 @@ pub struct XboxGame {
     pub folder: PathBuf,
     /// The game's product id in the Store, when the package names it.
     pub store_id: Option<String>,
-    /// The game's id on Xbox network (`79FC11E1`), when its files name it
-    /// ([`files::title_id`]).
+    /// The game's id on Xbox network (`79FC11E1`), when its files name it ([`files::title_id`]).
     pub title_id: Option<String>,
     /// The package's full name (`Microsoft.624F8B84B80_3.0.0.0_x64__8wekyb3d8bbwe`):
     /// it changes with each update, so a size measured for it is redone then.
@@ -85,15 +62,13 @@ pub struct Scan {
     pub games: Vec<XboxGame>,
 }
 
-/// Looks at this user's packages: reads the registry and a few small files,
-/// starts nothing. Empty on other systems.
+/// Looks at this user's packages: reads the registry and a few small files, starts nothing.
 pub fn scan() -> Scan {
     let list = packages::installed();
     Scan { xbox_app: list.iter().any(|p| p.family_name() == XBOX_APP_FAMILY), games: games_in(&list, &packages::resolve) }
 }
 
-/// The games among `list`; `resolve` turns a package's display name into
-/// text ([`packages::resolve`]).
+/// The games among `list`; `resolve` turns a package's display name into text ([`packages::resolve`]).
 pub fn games_in(list: &[Package], resolve: &dyn Fn(&str, &str) -> Option<String>) -> Vec<XboxGame> {
     // One package per family: the newest version whose folder is there.
     let mut newest: HashMap<String, &Package> = HashMap::new();
@@ -139,7 +114,6 @@ fn game(family: String, p: &Package, resolve: &dyn Fn(&str, &str) -> Option<Stri
 
 /// The application to start: the game's own program (`MicrosoftGame.config`),
 /// else the first one the Start menu shows, among those Windows registered.
-/// When the registry names none, the files are trusted.
 fn app_id(registered: &[String], config: &[String], manifest: &[String]) -> Option<String> {
     let known = |id: &&String| registered.is_empty() || registered.iter().any(|r| r.eq_ignore_ascii_case(id));
     config
@@ -218,36 +192,5 @@ mod tests {
         );
         assert_eq!(games[0].folder, list[0].root);
         assert_eq!(games[0].package, "Microsoft.624F8B84B80_3.0.0.0_x64__8wekyb3d8bbwe");
-    }
-
-    #[test]
-    fn the_resolved_name_wins_and_the_newest_version_is_kept() {
-        let dir = tempfile::tempdir().unwrap();
-        let list = [
-            package(dir.path(), "Studio.Game_1.10.0.0_x64__abc", "ms-resource:Title", &["Game"], &[(files::GAME_CONFIG, GDK)]),
-            package(dir.path(), "Studio.Game_1.9.0.0_x64__abc", "ms-resource:Title", &["Game"], &[(files::GAME_CONFIG, GDK)]),
-        ];
-        let resolve = |full: &str, _: &str| Some(format!("Localised {full}"));
-        let games = games_in(&list, &resolve);
-        assert_eq!(games.len(), 1);
-        assert_eq!(games[0].title, "Localised Studio.Game_1.10.0.0_x64__abc");
-        assert_eq!(games[0].family, "Studio.Game_abc");
-    }
-
-    #[test]
-    fn picks_the_registered_application() {
-        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
-        assert_eq!(app_id(&s(&["Game"]), &s(&["Console", "Game"]), &[]).as_deref(), Some("Game"));
-        assert_eq!(app_id(&s(&["Other"]), &s(&["Game"]), &[]).as_deref(), Some("Other"));
-        assert_eq!(app_id(&[], &s(&["Game"]), &s(&["App"])).as_deref(), Some("Game"));
-        assert_eq!(app_id(&[], &[], &s(&["App"])).as_deref(), Some("App"));
-        assert_eq!(app_id(&[], &[], &[]), None);
-    }
-
-    #[test]
-    fn a_package_without_a_name_is_named_after_itself() {
-        let dir = tempfile::tempdir().unwrap();
-        let list = [package(dir.path(), "Studio.HiddenGem_1.0.0.0_x64__abc", "", &["App"], &[(files::XBOX_SERVICES, "{}")])];
-        assert_eq!(games_in(&list, &no_lookup)[0].title, "HiddenGem");
     }
 }

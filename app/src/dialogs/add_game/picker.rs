@@ -1,9 +1,3 @@
-//! Image search used by the Add/Edit game dialog: Heroic's SteamGridDB
-//! picker slot, served by our web image search (DuckDuckGo / Bing / Google).
-//! Unlike `web_image::WebImageDialog` it saves nothing: the chosen URL goes
-//! back to the dialog, which stores it in the game's `art_square` /
-//! `art_cover` when the game is saved.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -53,7 +47,6 @@ pub struct ImagePicker {
     loading: bool,
     error: String,
     request: u64,
-    /// Console mode: the grid scroll and the keyboard on top of it.
     scroll: ScrollHandle,
     layer: crate::console::Layer,
 }
@@ -140,7 +133,6 @@ impl ImagePicker {
         cx.notify();
     }
 
-    /// Reads the sizes of the listed pictures their search gave none of.
     fn read_sizes(&mut self, cx: &mut Context<Self>) {
         let shown = self.results.len().min(self.visible);
         let urls: Vec<String> =

@@ -1,15 +1,4 @@
 //! The game's scripts and programs alongside, for a Steam game on Windows.
-//!
-//! Steam starts the game itself (`steam://rungameid/<id>`), exactly as from
-//! its own library: nothing goes between Steam and the game. Heronite runs
-//! the script before the game before it opens the URI, the programs
-//! alongside once Steam's logs show the game running (closed when it ends),
-//! and the script after the game once it is gone. A game started from Steam
-//! itself gets none of them.
-//!
-//! Linux runs a Steam game's scripts through its launch options instead
-//! (`heronite_steam::wrap`), and a program alongside would need Steam's
-//! Proton prefix: there the plan stays bare.
 
 use heronite_data::models::GameInfo;
 use heronite_platform::Feature;
@@ -89,7 +78,6 @@ mod tests {
             .unwrap(),
             "C:\\Users\\u",
         );
-        // Not through `plan`: on Windows it looks for this machine's Steam.
         let probe = FakeProbe::new("C:\\Users\\u").with_path("C:\\Steam\\steamapps\\common\\Portal");
         let uri = steam::steam_uri("rungameid", "400");
         let mut plan = LaunchPlan::SteamUri { app_id: "400".into(), uri: uri.clone(), extras: SteamExtras::default() };

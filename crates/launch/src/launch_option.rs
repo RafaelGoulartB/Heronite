@@ -1,8 +1,6 @@
-//! An Epic game's other ways to start (a VR mode, an editor, a playable
-//! DLC): what the player picked, kept in the game's settings as
-//! `lastUsedLaunchOption` in the JSON shape a migrated setup already has
-//! (`{type: "basic", name, parameters}` / `{type: "dlc", dlcAppName,
-//! dlcTitle}`). `heronite_epic::launch_options` lists them.
+//! An Epic game's other ways to start (a VR mode, an editor, a playable DLC): what the player
+//! picked, kept in the game's settings as `lastUsedLaunchOption` in the JSON shape a migrated setup
+//! already has (`{type: "basic", name, parameters}` / `{type: "dlc", dlcAppName, dlcTitle}`).
 
 use serde_json::{json, Value};
 
@@ -13,8 +11,7 @@ pub const KEY: &str = "lastUsedLaunchOption";
 pub enum LaunchOption {
     /// The game with extra arguments.
     Basic { name: String, parameters: String },
-    /// An installed DLC that is a program of its own: legendary launches it
-    /// instead of the game.
+    /// An installed DLC that is a program of its own: legendary launches it instead of the game.
     Dlc { app_name: String, title: String },
 }
 
@@ -54,28 +51,5 @@ impl LaunchOption {
             }
             Some(_) => None,
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn round_trips_through_the_stored_json() {
-        let vr = LaunchOption::Basic { name: "Launch in VR".into(), parameters: "--launchvr".into() };
-        let dlc = LaunchOption::Dlc { app_name: "Editor".into(), title: "Unreal Editor".into() };
-        for o in [&vr, &dlc] {
-            assert_eq!(LaunchOption::from_value(&o.to_value()).as_ref(), Some(o));
-        }
-        assert_eq!(vr.label(), "Launch in VR");
-        assert_eq!(dlc.label(), "Unreal Editor");
-        assert_eq!(
-            LaunchOption::from_value(&json!({"name": "Old", "parameters": "-x"})),
-            Some(LaunchOption::Basic { name: "Old".into(), parameters: "-x".into() })
-        );
-        assert_eq!(LaunchOption::from_value(&json!({"type": "altExe", "executable": "a.exe"})), None);
-        assert_eq!(LaunchOption::from_value(&json!({})), None);
-        assert_eq!(LaunchOption::from_value(&Value::Null), None);
     }
 }

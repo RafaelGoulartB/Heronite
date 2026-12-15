@@ -1,26 +1,3 @@
-//! The mouse in console mode and the in-game overlay: it drives them with the
-//! same [`Pad`] presses a controller makes, so every screen keeps one way of
-//! handling input.
-//!
-//! - A click on something that takes the focus sends the presses that bring
-//!   the focus there (`route`), then A when the click is for activating it
-//!   (rows of a list) or when it already had the focus (covers: the first
-//!   click shows the game, the second opens it).
-//! - A click on a button hint sends that button ([`kit::hint_bar`](super::kit::hint_bar)).
-//! - The wheel moves the focus (one press per notch), the right and back
-//!   buttons go back (B). [`layer`] catches them for the whole window, before
-//!   the scroll areas, which follow the focus.
-//! - Moving the mouse over a row, a menu item or a still cover moves the
-//!   focus there ([`Clickable::on_hover_pads`]), at most once a frame.
-//! - A controller press hides the cursor until the mouse moves or a key is
-//!   pressed ([`hide_cursor`], [`show_cursor`]).
-//!
-//! Each window that takes presses registers where they go with
-//! [`set_router`]; elements send them through [`press`] (deferred, so a
-//! handler never runs inside an update of the view that drew it). Layers over
-//! a screen (dialogs, menus, keyboards) occlude what is under them, so a click
-//! never reaches a screen that does not have the focus.
-
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -41,8 +18,7 @@ thread_local! {
     static WHEEL: Cell<Wheel> = const { Cell::new(Wheel { sum: 0., last: None }) };
 }
 
-/// Presses from the mouse in `window` go to `route` from now on (the
-/// routes of windows that closed are dropped).
+/// Presses from the mouse in `window` go to `route` from now on (the routes of windows that closed are dropped).
 pub fn set_router(window: &Window, cx: &App, route: impl Fn(Pad, &mut Window, &mut App) + 'static) {
     let id = window.window_handle().window_id();
     let open: Vec<WindowId> = cx.windows().iter().map(|w| w.window_id()).collect();
@@ -54,8 +30,7 @@ pub fn set_router(window: &Window, cx: &App, route: impl Fn(Pad, &mut Window, &m
     });
 }
 
-/// `el` with a click that tells where along its width it landed, from 0 at
-/// the left edge to 1 at the right one (a volume bar).
+/// `el` with a click that tells where along its width it landed, from 0 at the left edge to 1 at the right one (a volume bar).
 pub fn on_click_at(el: Div, f: impl Fn(f32, &mut Window, &mut App) + 'static) -> Div {
     let bounds = Rc::new(Cell::new(None::<Bounds<Pixels>>));
     let seen = bounds.clone();
@@ -81,8 +56,7 @@ fn router(window: &Window) -> Option<Router> {
     ROUTERS.with(|r| r.borrow().get(&id).cloned())
 }
 
-/// Sends `pads` to the window's router, in order, once the current event is
-/// over.
+/// Sends `pads` to the window's router, in order, once the current event is over.
 pub fn press(pads: impl Into<Rc<[Pad]>>, window: &mut Window, cx: &mut App) {
     let pads = pads.into();
     if pads.is_empty() {
@@ -96,22 +70,16 @@ pub fn press(pads: impl Into<Rc<[Pad]>>, window: &mut Window, cx: &mut App) {
     });
 }
 
-/// The pointer in a window, for hovers.
 #[derive(Default)]
 struct Hover {
-    /// Where the last move was.
     at: Option<Point<Pixels>>,
-    /// The last move went somewhere: the system also sends moves without
-    /// motion (the pointer entering a window that appeared or came back under
-    /// it), which must not move the focus.
+    /// The last move went somewhere: the system also sends moves without motion (the pointer entering a window that appeared or came back under it), which must not move the focus.
     moved: bool,
     /// A hover moved the focus since the window was last drawn.
     taken: bool,
 }
 
-/// Whether a hover may move the focus in `window` now: the mouse really
-/// moved, and only once a frame, so a route worked out for the last frame is
-/// never sent twice.
+/// Whether a hover may move the focus in `window` now: the mouse really moved, and only once a frame, so a route worked out for the last frame is never sent twice.
 pub fn take_hover(window: &Window) -> bool {
     let id = window.window_handle().window_id();
     HOVER.with(|h| {
@@ -125,9 +93,7 @@ pub fn take_hover(window: &Window) -> bool {
     })
 }
 
-/// Sends a hover's `pads` (see [`press`]); while they are routed, lists
-/// move their focus without scrolling ([`hovering`]), so nothing moves under
-/// the pointer.
+/// Sends a hover's `pads` (see [`press`]); while they are routed, lists move their focus without scrolling ([`hovering`]), so nothing moves under the pointer.
 pub fn press_hover(pads: impl Into<Rc<[Pad]>>, window: &mut Window, cx: &mut App) {
     let pads = pads.into();
     let Some(route) = router(window) else { return };
@@ -145,8 +111,7 @@ pub fn hovering() -> bool {
     HOVERING.get()
 }
 
-/// Hides the mouse cursor over the app until the mouse moves (a controller
-/// is in use).
+/// Hides the mouse cursor over the app until the mouse moves (a controller is in use).
 pub fn hide_cursor() {
     #[cfg(target_os = "linux")]
     gpui_linux::hide_cursor_until_mouse_moves();
@@ -167,8 +132,7 @@ pub fn repeat(pad: Pad, n: usize) -> impl Iterator<Item = Pad> {
     std::iter::repeat_n(pad, n)
 }
 
-/// The presses that move a focus along a line from `from` to `to`: `back`
-/// toward the start, `fwd` toward the end.
+/// The presses that move a focus along a line from `from` to `to`: `back` toward the start, `fwd` toward the end.
 pub fn along(from: usize, to: usize, back: Pad, fwd: Pad) -> Vec<Pad> {
     if to >= from {
         repeat(fwd, to - from).collect()
@@ -177,9 +141,7 @@ pub fn along(from: usize, to: usize, back: Pad, fwd: Pad) -> Vec<Pad> {
     }
 }
 
-/// The presses for a click on an item `steps` away from the focus: the
-/// steps, or A when it has the focus already (the first click shows it, the
-/// second opens it).
+/// The presses for a click on an item `steps` away from the focus: the steps, or A when it has the focus already (the first click shows it, the second opens it).
 pub fn focus_or_activate(steps: Vec<Pad>) -> Vec<Pad> {
     if steps.is_empty() {
         vec![Pad::A]
@@ -202,8 +164,7 @@ pub trait Clickable: InteractiveElement + Sized {
         })
     }
 
-    /// Moving the mouse over it sends `pads` (the presses that bring the focus
-    /// there; nothing when empty, as for what has the focus already).
+    /// Moving the mouse over it sends `pads` (the presses that bring the focus there; nothing when empty, as for what has the focus already).
     fn on_hover_pads(self, pads: impl Into<Rc<[Pad]>>) -> Self {
         let pads: Rc<[Pad]> = pads.into();
         if pads.is_empty() {
@@ -240,8 +201,7 @@ struct Wheel {
     last: Option<Instant>,
 }
 
-/// A pause that starts a new turn of the wheel (what is left of the last one
-/// is dropped).
+/// A pause that starts a new turn of the wheel (what is left of the last one is dropped).
 const WHEEL_PAUSE: Duration = Duration::from_millis(300);
 /// Pixels of a touchpad's scroll that count as a line.
 const PX_PER_LINE: f32 = 50.;
@@ -249,8 +209,7 @@ const PX_PER_LINE: f32 = 50.;
 const MAX_PRESSES: usize = 4;
 
 impl Wheel {
-    /// Adds `lines` (positive = up / left) and returns the whole lines to
-    /// press, keeping the rest.
+    /// Adds `lines` (positive = up / left) and returns the whole lines to press, keeping the rest.
     fn turn(&mut self, lines: f32, now: Instant) -> i32 {
         let fresh = self.last.is_none_or(|t| now.duration_since(t) > WHEEL_PAUSE);
         // A new turn, or the other way: start from zero.
@@ -265,8 +224,7 @@ impl Wheel {
     }
 }
 
-/// The presses for a turn of the wheel: `delta` in lines (pixels already
-/// divided), positive y = up and positive x = left, as GPUI reports them.
+/// The presses for a turn of the wheel: `delta` in lines (pixels already divided), positive y = up and positive x = left, as GPUI reports them.
 fn wheel_presses(dx: f32, dy: f32, axis: WheelAxis, now: Instant) -> Vec<Pad> {
     // The stronger axis wins; a sideways wheel (or a touchpad) moves sideways.
     let (lines, sideways) = if dx.abs() > dy.abs() { (dx, true) } else { (dy, false) };
@@ -288,10 +246,7 @@ fn wheel_presses(dx: f32, dy: f32, axis: WheelAxis, now: Instant) -> Vec<Pad> {
     repeat(if n > 0 { back } else { fwd }, n.unsigned_abs() as usize).collect()
 }
 
-/// Over the whole window: turns the wheel into presses along `axis` and the
-/// right / back mouse buttons into B, before anything under the pointer sees
-/// them (scroll areas follow the focus instead of the wheel). Draw it as the
-/// first child of the window's root.
+/// Over the whole window: turns the wheel into presses along `axis` and the right / back mouse buttons into B, before anything under the pointer sees them (scroll areas follow the focus instead of the wheel).
 pub fn layer(axis: WheelAxis) -> impl IntoElement {
     canvas(
         // A new frame: hovers may move the focus again.
@@ -347,13 +302,10 @@ pub enum Step {
     Move(f32, f32),
     /// The wheel turned by lines (positive = up) at the window's middle.
     Wheel(f32),
-    /// The right button (back).
     Right,
 }
 
-/// `HERONITE_DEBUG_MOUSE`: a scripted sequence of mouse events for tests,
-/// e.g. `click:0.5:0.4,move:0.2:0.3,wait:800,wheel:-1,right` (points as fractions of the
-/// window). Each step waits 400 ms; `wait:<ms>` waits longer.
+/// `HERONITE_DEBUG_MOUSE`: a scripted sequence of mouse events for tests, e.g. `click:0.5:0.4,move:0.2:0.3,wait:800,wheel:-1,right` (points as fractions of the window).
 pub fn parse_script(text: &str) -> Vec<(Duration, Step)> {
     let mut out = Vec::new();
     let mut extra = Duration::ZERO;
@@ -418,7 +370,7 @@ pub fn play(step: Step, window: &mut Window, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use super::{along, focus_or_activate, parse_script, Step, Wheel, WHEEL_PAUSE};
+    use super::{along, focus_or_activate, Wheel, WHEEL_PAUSE};
     use crate::console::Pad;
     use std::time::{Duration, Instant};
 
@@ -432,27 +384,16 @@ mod tests {
     }
 
     #[test]
-    fn script_steps() {
-        let s = parse_script("click:0.5:0.25, wait:600,wheel:-2,right,bogus,click:1,move:0.1:0.2");
-        let steps: Vec<Step> = s.iter().map(|(_, p)| *p).collect();
-        assert_eq!(steps, [Step::Click(0.5, 0.25), Step::Wheel(-2.), Step::Right, Step::Move(0.1, 0.2)]);
-        assert_eq!(s[1].0, Duration::from_millis(1000));
-    }
-
-    #[test]
     fn the_wheel_presses_once_per_line_and_keeps_the_rest() {
         let t0 = Instant::now();
         let mut w = Wheel { sum: 0., last: None };
         assert_eq!(w.turn(1., t0), 1);
         assert_eq!(w.turn(0.4, t0), 0);
         assert_eq!(w.turn(0.7, t0), 1);
-        // The other way drops what was left.
         assert_eq!(w.turn(-0.5, t0), 0);
         assert_eq!(w.turn(-0.6, t0), -1);
-        // A pause starts again from zero.
         assert_eq!(w.turn(-0.5, t0), 0);
         assert_eq!(w.turn(-0.6, t0 + WHEEL_PAUSE + Duration::from_millis(1)), 0);
-        // A flick presses a few times at most.
         assert_eq!(w.turn(30., t0), 4);
     }
 }

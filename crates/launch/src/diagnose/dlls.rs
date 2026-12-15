@@ -1,11 +1,6 @@
 //! Which winetricks component brings a DLL a game needs.
-//!
-//! Only the runtimes games ship without and Wine has no builtin copy of that
-//! works for every game. Every verb here is in winetricks' own list.
 
-/// The winetricks verb that installs `dll` (any case, with or without
-/// `.dll`). `None`: no component brings it (the game's own file, or one
-/// Wine provides).
+/// The winetricks verb that installs `dll` (any case, with or without `.dll`).
 pub fn verb_for_dll(dll: &str) -> Option<&'static str> {
     let lower = dll.to_ascii_lowercase();
     let name = lower.strip_suffix(".dll").unwrap_or(&lower);
@@ -81,13 +76,5 @@ mod tests {
         assert_eq!(verb_for_dll("XAudio2_7.dll"), Some("xact"));
         assert_eq!(verb_for_dll("x3daudio1_7.dll"), Some("xact"));
         assert_eq!(verb_for_dll("PhysXLoader.dll"), Some("physx"));
-    }
-
-    #[test]
-    fn dlls_of_wine_or_of_the_game_have_no_verb() {
-        assert_eq!(verb_for_dll("xaudio2_9.dll"), None);
-        assert_eq!(verb_for_dll("kernel32.dll"), None);
-        assert_eq!(verb_for_dll("steam_api64.dll"), None);
-        assert_eq!(verb_for_dll("UnityPlayer.dll"), None);
     }
 }

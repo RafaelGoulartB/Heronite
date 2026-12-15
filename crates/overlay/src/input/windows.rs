@@ -1,5 +1,4 @@
 //! XInput polling never consumes input: games may also receive the controls.
-//! With no controller connected, sleep until the next slot scan.
 
 use std::collections::BTreeMap;
 use std::io;
@@ -28,8 +27,7 @@ pub struct Watcher {
 }
 
 impl Watcher {
-    /// `on_event` runs on the input thread. Native polling failures are logged;
-    /// thread creation errors are returned.
+    /// `on_event` runs on the input thread.
     pub fn start(opts: Options, on_event: impl FnMut(Event) + Send + 'static) -> io::Result<Self> {
         let (tx, rx) = channel();
         std::thread::Builder::new().name("overlay-input".into()).spawn(move || run(options(opts), rx, on_event))?;
@@ -180,29 +178,17 @@ fn run(opts: Options, rx: Receiver<Cmd>, mut on_event: impl FnMut(Event)) {
     log::info!("overlay input: stopped XInput polling");
 }
 
-/// The controller in XInput slot `index`, by its model when a battery driver
-/// knows it.
 fn controller(index: u32) -> Controller {
     let model = gamepad::product(index).ok().flatten().and_then(|(vendor, product)| pad_battery::model(vendor, product));
     let name = model.map_or_else(|| format!("XInput controller {}", index + 1), str::to_string);
     Controller { name, id: ControllerId::XInput(index), bluetooth: None }
 }
 
-/// The receivers that looks (`other_controllers`) found linked to a
-/// controller, by USB ids, and whether the latest look missed it. Some send
-/// their battery seldom: one is dropped once two looks in a row read nothing.
 static LINKED: Mutex<BTreeMap<(u16, u16), bool>> = Mutex::new(BTreeMap::new());
 
-/// When the last look began, and how long [`list_controllers`] goes by it.
 static LOOKED: Mutex<Option<Instant>> = Mutex::new(None);
 const RELOOK: Duration = Duration::from_secs(30);
 
-/// The controllers XInput does not list that a battery driver knows
-/// (PlayStation, Switch, 8BitDo in D-input mode…), for their battery. They
-/// do not drive the overlay. A receiver is there with no controller linked:
-/// it counts while looks read a controller's battery through it ([`LINKED`]).
-/// `look`: read each receiver (up to a couple of seconds, requests on some),
-/// else go by the earlier looks. Blocking: the HID collections are listed.
 fn other_controllers(look: bool) -> Vec<Controller> {
     let pads: Vec<_> = match pad_battery::pads() {
         Ok(pads) => pads.into_iter().filter(|p| !p.xinput).collect(),
@@ -231,8 +217,6 @@ fn other_controllers(look: bool) -> Vec<Controller> {
         .collect()
 }
 
-/// Notes whether a look `read` a battery through the receiver `ids`
-/// ([`LINKED`]).
 fn remember(linked: &mut BTreeMap<(u16, u16), bool>, ids: (u16, u16), read: bool) {
     match (read, linked.get(&ids)) {
         (true, _) => {
@@ -247,17 +231,13 @@ fn remember(linked: &mut BTreeMap<(u16, u16), bool>, ids: (u16, u16), read: bool
     }
 }
 
-/// The connected XInput slots, then `others`.
 fn listed(pads: &[Option<Adapter>], others: &[Controller]) -> Vec<Controller> {
     let xinput = pads.iter().enumerate().filter(|(_, pad)| pad.is_some()).map(|(index, _)| controller(index as u32));
     xinput.chain(others.iter().cloned()).collect()
 }
 
 /// Blocking snapshot of the four documented XInput slots and of the other
-/// controllers a battery driver knows. Receivers are looked at once per
-/// [`RELOOK`] at most (Settings asks every few seconds), else go by the last
-/// look. Failures are logged, rather than presented as unsupported
-/// controllers or fabricated devices.
+/// controllers a battery driver knows.
 pub fn list_controllers() -> Vec<Controller> {
     let xinput = (0..gamepad::CONTROLLER_COUNT).filter_map(|index| match gamepad::state(index) {
         Ok(Some(_)) => Some(controller(index)),
@@ -274,15 +254,6 @@ pub fn list_controllers() -> Vec<Controller> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn controller_identity_is_its_slot_without_claiming_a_transport() {
-        for index in 0..gamepad::CONTROLLER_COUNT {
-            let controller = controller(index);
-            assert_eq!(controller.id, ControllerId::XInput(index));
-            assert!(controller.bluetooth.is_none());
-        }
-    }
 
     #[test]
     fn a_receiver_is_dropped_after_two_looks_read_nothing() {

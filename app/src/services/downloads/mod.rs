@@ -1,15 +1,3 @@
-//! Store service: owns the download queue (running one install/update at a
-//! time on a worker thread, for Epic, GOG and Amazon Games), the accounts, the
-//! "update available" sets and the one-off operations on games (verify,
-//! uninstall, move, import, cloud saves). Pages, dialogs and the Collection
-//! observe it.
-//!
-//! `Downloads` is split by responsibility: `queue` (install/update/queue
-//! control, pausing while offline with `connectivity`), `ops` (one-off operations), `updates` (library refresh and
-//! auto-update), `eos` (EOS overlay), `account` (Epic login/logout), `stores`
-//! (GOG and Amazon Games: accounts, refreshes, operations) and `debug`
-//! (`HERONITE_DEBUG_*` hooks).
-
 mod account;
 mod amazon_app;
 mod connectivity;
@@ -55,8 +43,7 @@ pub struct Downloads {
     manager: DownloadManager,
     snapshot: Snapshot,
     progress: HashMap<String, Progress>,
-    /// Download speeds (MiB/s) of the running element's last reports, oldest
-    /// first, for the Downloads page's chart: `(app name, samples)`.
+    /// Download speeds (MiB/s) of the running element's last reports, oldest first, for the Downloads page's chart: `(app name, samples)`.
     speed: (String, VecDeque<f32>),
     /// Pauses the queue while the connection is down.
     offline: connectivity::OfflineWatch,
@@ -73,13 +60,10 @@ pub struct Downloads {
     quiet_refresh: bool,
     /// Games being played (the hub tells us): they are updated after they exit.
     playing: HashSet<String>,
-    /// Auto-updates waiting for their game to exit.
     deferred: HashSet<String>,
-    /// Games whose automatic update failed: not retried until the next start
-    /// (the periodic check would otherwise fail again every few hours).
+    /// Games whose automatic update failed: not retried until the next start (the periodic check would otherwise fail again every few hours).
     auto_failed: HashSet<String>,
-    /// Collection keys (`runner_appName`) currently missing or on an offline
-    /// drive, mirrored from `InstallHealth` so stale updates are hidden.
+    /// Collection keys (`runner_appName`) currently missing or on an offline drive, mirrored from `InstallHealth` so stale updates are hidden.
     unhealthy: HashSet<String>,
     pub logging_in: bool,
     /// An Epic logout runs: the account going away is not an expired sign-in.
@@ -225,8 +209,7 @@ impl Downloads {
         self.healthy_store_updates(store).count()
     }
 
-    /// A GOG game installed on an older build: it gets no updates until
-    /// "Update to the latest version".
+    /// A GOG game installed on an older build: it gets no updates until "Update to the latest version".
     pub fn is_pinned(&self, app_name: &str) -> bool {
         self.store(Store::Gog).pinned.contains(app_name)
     }
@@ -235,7 +218,6 @@ impl Downloads {
         self.has_real_update(app_name) || self.fake_update.as_deref() == Some(app_name)
     }
 
-    /// Updates of every store.
     pub fn updates_count(&self) -> usize {
         self.healthy_epic_updates().count()
             + self.store_updates_count(Store::Gog)
@@ -280,7 +262,6 @@ impl Downloads {
         self.busy.keys().chain(self.snapshot.queue.iter().map(|e| &e.params.app_name)).cloned().collect()
     }
 
-    /// App names currently running as games.
     pub fn playing_app_names(&self) -> std::collections::BTreeSet<String> {
         self.playing.iter().cloned().collect()
     }
@@ -289,8 +270,7 @@ impl Downloads {
         self.progress.get(app_name)
     }
 
-    /// The download speeds (MiB/s) of `app_name`'s last reports, oldest
-    /// first; empty unless it is the running element.
+    /// The download speeds (MiB/s) of `app_name`'s last reports, oldest first; empty unless it is the running element.
     pub fn speed_samples(&self, app_name: &str) -> &VecDeque<f32> {
         static NONE: VecDeque<f32> = VecDeque::new();
         if self.speed.0 == app_name {
@@ -352,9 +332,7 @@ impl Downloads {
         };
     }
 
-    /// The saved sign-in of a store (`None`: Epic) stopped working: it shows
-    /// as logged out with "Log in again" and a message in place of the raw
-    /// failure, said once.
+    /// The saved sign-in of a store (`None`: Epic) stopped working: it shows as logged out with "Log in again" and a message in place of the raw failure, said once.
     pub(super) fn mark_expired(&mut self, store: Option<Store>, cx: &mut Context<Self>) {
         let name = store.map_or("Epic Games", Store::name);
         let message = tr!("Your {store} sign-in expired. Log in again to download, update and sync saves.", store = name);
@@ -380,8 +358,7 @@ impl Downloads {
     }
 }
 
-/// Whether `(runner, app_name)` is not currently flagged as missing or offline
-/// by `InstallHealth`.
+/// Whether `(runner, app_name)` is not currently flagged as missing or offline by `InstallHealth`.
 fn is_healthy_in(unhealthy: &HashSet<String>, runner: &str, app_name: &str) -> bool {
     if unhealthy.is_empty() {
         return true;

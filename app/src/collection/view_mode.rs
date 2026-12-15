@@ -1,8 +1,3 @@
-//! The header's Focus / Grid switch. A solid pill slides under the active
-//! mode, which carries a chevron: clicking it opens the mode's options (the
-//! Focus list as covers or rows; the grid's cover size and titles), clicking
-//! the other mode switches to it. The menu itself is `view_options.rs`.
-
 use std::f32::consts::PI;
 use std::rc::Rc;
 use std::time::Duration;
@@ -20,8 +15,6 @@ use crate::ui::dropdown::menu_panel;
 use crate::ui::icon;
 use heronite_i18n::tr;
 
-/// Slightly underdamped: the pill settles in about 250ms with a hint of
-/// overshoot. Only the switch requests frames, and only while it moves.
 const SLIDE: SpringConfig = SpringConfig::new(520., 40., 1.);
 /// Critically damped turn of the chevron (about 150ms).
 const TURN: SpringConfig = SpringConfig::new(900., 60., 1.);
@@ -34,19 +27,13 @@ const ICON: f32 = 15.;
 const ICON_GAP: f32 = 6.;
 const LABEL: f32 = 12.5;
 const CARET: f32 = 12.;
-/// The chevron and the 4px before it.
 const CARET_SLOT: f32 = 16.;
-/// How much wider the active mode is: its chevron, with 8px after it
-/// instead of the 11px padding.
 const CARET_EXTRA: f32 = CARET_SLOT - SEG_PAD + 8.;
 
-/// One half of the switch, measured once per render (the label depends on
-/// the language and the font).
 struct Mode {
     id: &'static str,
     ic: Icon,
     label: &'static str,
-    /// Width without the chevron.
     base: f32,
 }
 
@@ -62,8 +49,6 @@ impl Mode {
     }
 }
 
-/// Width of `text` in the switch's type, a pixel more for the rounding of
-/// the laid-out text.
 fn label_width(text: &'static str, window: &Window) -> f32 {
     let run = TextRun {
         len: text.len(),
@@ -90,9 +75,6 @@ impl CollectionView {
 
         let on_focus = cx.listener(|this, _: &ClickEvent, _, cx| this.pick_view_mode(false, cx));
         let on_grid = cx.listener(|this, _: &ClickEvent, _, cx| this.pick_view_mode(true, cx));
-        // A press on the active mode while its menu is open closes it: the
-        // menu's click-outside must not close it first (the click would
-        // open it again). Capture runs back to front, so before the menu's.
         let press = Rc::new(cx.listener(|this, _: &MouseDownEvent, _, _| this.grid.menu_press = this.open_menu == Some(Menu::Display)));
 
         let track =
@@ -133,8 +115,6 @@ impl CollectionView {
         }))
     }
 
-    /// A click on the active mode opens or closes its menu; on the other
-    /// mode, switches to it.
     fn pick_view_mode(&mut self, grid: bool, cx: &mut Context<Self>) {
         let open = self.open_menu == Some(Menu::Display);
         if self.ui.grid_view == grid {
@@ -149,7 +129,6 @@ impl CollectionView {
     }
 
     /// The active mode's options, fading in as they drop 6px into place.
-    /// They scroll when the window is too short for them.
     fn view_options(&mut self, max_h: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let body = self.view_options_body(window, cx);
         let panel = div().relative().child(
@@ -171,8 +150,6 @@ impl CollectionView {
     }
 }
 
-/// One mode of the switch, `w` wide, its colours and chevron `a` of the way
-/// to active. The chevron turns over while the menu is open.
 fn mode_segment(mode: &Mode, a: f32, w: f32, active: bool, open: bool) -> Stateful<Div> {
     let a = a.clamp(0., 1.);
     let fg: Hsla = mix(theme::ink_a(0.68), theme::on_solid_pill(), a).into();

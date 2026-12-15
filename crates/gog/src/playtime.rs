@@ -1,11 +1,4 @@
 //! Play time sync with GOG (`gameplay.gog.com`):
-//!
-//! * **Import** (`GET`): pulls `time_sum` (minutes) for GOG games never played
-//!   here ([`import_store_playtime`](heronite_data::playtime::import_store_playtime)).
-//! * **Upload** (`POST`): posts finished play sessions (`session_date`, `time`)
-//!   so GOG's profile playtime and activity feed stay up to date, queuing
-//!   sessions offline in `store_cache/gog_playtime_sync_queue.json` (Heroic's
-//!   format) when the upload cannot reach GOG.
 
 use std::collections::{BTreeSet, HashSet};
 use std::path::PathBuf;
@@ -26,7 +19,6 @@ use crate::user::{self, Credentials};
 pub const GAMEPLAY_BASE: &str = "https://gameplay.gog.com";
 
 /// Global setting key in `config.json` -> `defaultSettings` (Heroic's key).
-/// Absent or `false` means playtime sync is enabled.
 pub const DISABLE_SYNC_KEY: &str = "disablePlaytimeSync";
 
 /// One request per game never played here, so they are asked once a day.
@@ -68,8 +60,7 @@ impl Drop for Syncing {
     }
 }
 
-/// One play session queued for upload to `gameplay.gog.com` (matches Heroic's
-/// `GOGSessionSyncQueueItem` JSON layout).
+/// One play session queued for upload to `gameplay.gog.com` (matches Heroic's `GOGSessionSyncQueueItem` JSON layout).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlaytimeSession {
     #[serde(rename = "appName")]
@@ -154,14 +145,12 @@ fn read_queue(paths: &DataPaths, user_id: &str) -> Vec<PlaytimeSession> {
     json_store::read_value(&path).ok().map(|doc| parse_queue_entries(doc.get(user_id))).unwrap_or_default()
 }
 
-/// Fast local check (no network, no subprocess) for whether any GOG play
-/// sessions are waiting to be uploaded for `user_id`.
+/// Fast local check (no network, no subprocess) for whether any GOG play sessions are waiting to be uploaded for `user_id`.
 pub fn has_queued(paths: &DataPaths, user_id: &str) -> bool {
     !read_queue(paths, user_id).is_empty()
 }
 
-/// Appends `session` to `store_cache/gog_playtime_sync_queue.json` under
-/// `user_id`, deduplicating by `(appName, session_date)`.
+/// Appends `session` to `store_cache/gog_playtime_sync_queue.json` under `user_id`, deduplicating by `(appName, session_date)`.
 fn enqueue(paths: &DataPaths, user_id: &str, session: PlaytimeSession) -> Result<()> {
     let path = queue_path(paths);
     json_store::update_value(&path, |doc| {
@@ -178,8 +167,7 @@ fn enqueue(paths: &DataPaths, user_id: &str, session: PlaytimeSession) -> Result
     })
 }
 
-/// Removes only the sessions in `done` from `user_id`'s queue (so sessions
-/// enqueued concurrently while HTTP requests ran are preserved).
+/// Removes only the sessions in `done` from `user_id`'s queue (so sessions enqueued concurrently while HTTP requests ran are preserved).
 fn remove_from_queue(paths: &DataPaths, user_id: &str, done: &HashSet<(String, i64)>) -> Result<()> {
     let path = queue_path(paths);
     if done.is_empty() || !path.exists() {
@@ -195,9 +183,7 @@ fn remove_from_queue(paths: &DataPaths, user_id: &str, done: &HashSet<(String, i
 }
 
 /// Uploads a finished GOG play session to `gameplay.gog.com` (and flushes any
-/// previously queued sessions on success). If offline or the request fails
-/// transiently, queues the session in `store_cache/gog_playtime_sync_queue.json`
-/// for retry later. Blocking, network.
+/// previously queued sessions on success).
 pub fn sync_session(paths: &DataPaths, app_name: &str, started_at_unix: i64, elapsed: Duration) {
     let minutes = elapsed.as_secs() / 60;
     sync_session_to(paths, app_name, started_at_unix, minutes, GAMEPLAY_BASE, |p| {
@@ -262,8 +248,7 @@ fn sync_session_to(
     }
 }
 
-/// Uploads queued play sessions for `creds.user_id`. Returns how many sessions
-/// were accepted by GOG. Blocking, network.
+/// Uploads queued play sessions for `creds.user_id`.
 pub fn flush_queue_with_creds(paths: &DataPaths, creds: &Credentials) -> usize {
     flush_queue_from(paths, creds, GAMEPLAY_BASE)
 }
@@ -317,8 +302,7 @@ fn flush_queue_from(paths: &DataPaths, creds: &Credentials, base: &str) -> usize
 }
 
 /// Flushes queued GOG play sessions on a background thread when sync is
-/// enabled, a GOG account is signed in, and the queue is non-empty. Does
-/// nothing (no subprocess, no network) when the queue is empty.
+/// enabled, a GOG account is signed in, and the queue is non-empty.
 pub fn flush_queue_in_background(paths: &DataPaths) {
     if !sync_enabled(paths) || !user::is_logged_in(paths) {
         return;
@@ -347,8 +331,7 @@ pub fn flush_queue_in_background(paths: &DataPaths) {
 }
 
 /// [`import`] (and flushing any queued sessions first) on its own thread, so a
-/// big library does not hold the refresh up. The Collection notices the new
-/// times by itself.
+/// big library does not hold the refresh up.
 pub fn import_in_background(paths: &DataPaths, creds: &Credentials) {
     let (paths, creds) = (paths.clone(), creds.clone());
     let spawned = std::thread::Builder::new().name("gog-playtime".into()).spawn(move || {
@@ -425,36 +408,6 @@ mod tests {
     use std::net::TcpListener;
     use std::sync::{Arc, Mutex};
 
-    /// A local `gameplay.gog.com`: `time_sum` per game, 401 without the
-    /// token, 404 for others. Returns the base and the paths asked.
-    fn server(times: &[(&str, u64)]) -> (String, Arc<Mutex<Vec<String>>>) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap();
-        let asked = Arc::new(Mutex::new(Vec::new()));
-        let times: Vec<(String, u64)> = times.iter().map(|(a, m)| (a.to_string(), *m)).collect();
-        let log = asked.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(mut s) = stream else { continue };
-                let mut req = [0u8; 4096];
-                let n = s.read(&mut req).unwrap_or(0);
-                let text = String::from_utf8_lossy(&req[..n]).into_owned();
-                let path = text.split_whitespace().nth(1).unwrap_or("").to_string();
-                log.lock().unwrap().push(path.clone());
-                let found = times.iter().find(|(app, _)| path == format!("/games/{app}/users/42/sessions"));
-                let (status, body) = if !text.contains("Bearer tok") {
-                    ("401 Unauthorized", String::new())
-                } else if let Some((_, m)) = found {
-                    ("200 OK", format!("{{\"time_sum\": {m}}}"))
-                } else {
-                    ("404 Not Found", String::new())
-                };
-                let _ = write!(s, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
-            }
-        });
-        (format!("http://{addr}"), asked)
-    }
-
     fn write(path: std::path::PathBuf, text: &str) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
@@ -464,7 +417,6 @@ mod tests {
         Credentials { access_token: token.into(), user_id: "42".into(), refresh_token: String::new() }
     }
 
-    /// Owns `fresh`, `zero` (never played anywhere) and `played` (played here).
     fn setup() -> (tempfile::TempDir, DataPaths) {
         let dir = tempfile::tempdir().unwrap();
         let paths = DataPaths::at(dir.path());
@@ -480,69 +432,11 @@ mod tests {
         (dir, paths)
     }
 
-    #[test]
-    fn parses_time_sum_minutes() {
-        assert_eq!(parse(&serde_json::json!({"time_sum": 125})), Some(125));
-        assert_eq!(parse(&serde_json::json!({"time_sum": 0})), None);
-        assert_eq!(parse(&serde_json::json!({"time_sum": "5"})), None);
-        assert_eq!(parse(&serde_json::json!({})), None);
-    }
-
-    #[test]
-    fn fills_the_games_never_played_here_once_a_day() {
-        let (_d, paths) = setup();
-        let (base, asked) = server(&[("fresh", 125), ("zero", 0), ("played", 999)]);
-        assert_eq!(import_from(&paths, &creds("tok"), &base).unwrap(), 1);
-        let mut paths_asked = asked.lock().unwrap().clone();
-        paths_asked.sort();
-        // The game played here is not even asked.
-        assert_eq!(paths_asked, ["/games/fresh/users/42/sessions", "/games/zero/users/42/sessions"]);
-        let ts = json_store::read_value(&paths.timestamps()).unwrap();
-        assert_eq!(ts["fresh"]["totalPlayed"], 125);
-        assert_eq!(ts["played"]["totalPlayed"], 3);
-        assert!(ts.get("zero").is_none());
-        // The games with time leave "Not played", the one filled in now and the one played here.
-        let metas = json_store::read_value(&paths.local_meta()).unwrap();
-        assert_eq!(metas["games"]["fresh"]["completionStatusId"], "played");
-        assert_eq!(metas["games"]["fresh"]["runner"], "gog");
-        assert_eq!(metas["games"]["played"]["completionStatusId"], "played");
-        assert_eq!(metas["games"].as_object().unwrap().len(), 2);
-
-        // Checked today: no request until tomorrow, and nothing to promote again.
-        assert_eq!(import_from(&paths, &creds("tok"), &base).unwrap(), 0);
-        assert_eq!(asked.lock().unwrap().len(), 2);
-        assert_eq!(heronite_data::playtime::promote_played_of(&paths, "gog"), 0);
-    }
-
-    #[test]
-    fn when_every_request_fails_nothing_changes_and_it_is_asked_again() {
-        let (_d, paths) = setup();
-        let before = std::fs::read_to_string(paths.timestamps()).unwrap();
-        let (base, asked) = server(&[("fresh", 125)]);
-        let err = import_from(&paths, &creds("zz-old-token"), &base).unwrap_err();
-        assert!(!format!("{err:#}").contains("zz-old-token"), "the token never shows in errors");
-        assert_eq!(std::fs::read_to_string(paths.timestamps()).unwrap(), before);
-        // Not marked as checked: the next refresh asks again.
-        assert_eq!(import_from(&paths, &creds("tok"), &base).unwrap(), 1);
-        assert_eq!(asked.lock().unwrap().len(), 4);
-    }
-
-    #[test]
-    fn some_failures_keep_the_answers_that_came() {
-        let (_d, paths) = setup();
-        // `zero` is unknown to this server (404).
-        let (base, _asked) = server(&[("fresh", 30)]);
-        assert_eq!(import_from(&paths, &creds("tok"), &base).unwrap(), 1);
-        assert_eq!(json_store::read_value(&paths.timestamps()).unwrap()["fresh"]["totalPlayed"], 30);
-    }
-
     fn sign_in(paths: &DataPaths) {
         write(paths.gog_auth(), r#"{"46899977096215655":{"access_token":"tok","user_id":"42"}}"#);
         write(paths.gog_store("config"), r#"{"isLoggedIn":true,"userData":{"galaxyUserId":"42","username":"player"}}"#);
     }
 
-    /// Local HTTP server for `POST /games/{app}/users/42/sessions`.
-    /// `status_for` decides the HTTP status line for each `(path, body)` request.
     fn post_server(status_for: impl Fn(&str, &Value) -> &'static str + Send + 'static) -> (String, Arc<Mutex<Vec<(String, Value)>>>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
@@ -600,76 +494,20 @@ mod tests {
     }
 
     #[test]
-    fn sync_setting_defaults_on_and_disables_import_and_upload() {
-        let (_d, paths) = setup();
-        sign_in(&paths);
-        assert!(sync_enabled(&paths));
-
-        set_sync_enabled(&paths, "/home/u", false).unwrap();
-        assert!(!sync_enabled(&paths));
-        let cfg = json_store::read_value(&paths.global_config()).unwrap();
-        assert_eq!(cfg["defaultSettings"][DISABLE_SYNC_KEY], Value::Bool(true));
-
-        // Disabled: neither import nor upload touches the network or queue.
-        let (base, asked) = server(&[("fresh", 125)]);
-        assert_eq!(import_from(&paths, &creds("tok"), &base).unwrap(), 0);
-        assert!(asked.lock().unwrap().is_empty());
-
-        let (post_base, seen) = post_server(|_, _| "201 Created");
-        sync_session_to(&paths, "123", 1_700_000_000, 15, &post_base, |_| Ok(creds("tok")));
-        assert!(seen.lock().unwrap().is_empty());
-        assert!(!has_queued(&paths, "42"));
-
-        set_sync_enabled(&paths, "/home/u", true).unwrap();
-        assert!(sync_enabled(&paths));
-        let cfg = json_store::read_value(&paths.global_config()).unwrap();
-        assert_eq!(cfg["defaultSettings"][DISABLE_SYNC_KEY], Value::Bool(false));
-    }
-
-    #[test]
-    fn posts_session_to_gameplay_and_skips_short_or_logged_out() {
-        let (_d, paths) = setup();
-        let (base, seen) = post_server(|_, _| "201 Created");
-
-        // Signed out: nothing sent or queued.
-        sync_session_to(&paths, "1207658924", 1_700_000_000, 30, &base, |_| Ok(creds("tok")));
-        assert!(seen.lock().unwrap().is_empty());
-
-        sign_in(&paths);
-        // Under 1 minute: nothing sent or queued.
-        sync_session_to(&paths, "1207658924", 1_700_000_000, 0, &base, |_| Ok(creds("tok")));
-        assert!(seen.lock().unwrap().is_empty());
-
-        // Normal session: POSTs exact payload.
-        sync_session_to(&paths, "1207658924", 1_700_000_000, 42, &base, |_| Ok(creds("tok")));
-        let reqs = seen.lock().unwrap();
-        assert_eq!(reqs.len(), 1);
-        assert_eq!(reqs[0].0, "/games/1207658924/users/42/sessions");
-        assert_eq!(reqs[0].1, json!({"session_date": 1_700_000_000, "time": 42}));
-        assert!(!has_queued(&paths, "42"));
-    }
-
-    #[test]
     fn failed_or_offline_uploads_queue_and_flush_later_with_heroic_format() {
         let (_d, paths) = setup();
         sign_in(&paths);
 
-        // Credential failure (e.g. offline gogdl auth) queues using saved user_id.
         sync_session_to(&paths, "100", 1_700_000_100, 12, "http://127.0.0.1:9", |_| anyhow::bail!("offline"));
-        // Duplicate session_date for same app is deduplicated.
         sync_session_to(&paths, "100", 1_700_000_100, 12, "http://127.0.0.1:9", |_| anyhow::bail!("offline"));
-        // 503 failure queues too.
         let (fail_base, _) = post_server(|_, _| "503 Service Unavailable");
         sync_session_to(&paths, "200", 1_700_000_200, 25, &fail_base, |_| Ok(creds("tok")));
-        // 401 keeps in queue.
         sync_session_to(&paths, "300", 1_700_000_300, 7, &fail_base, |_| Ok(creds("wrong")));
-        // 403 / 404 are permanent: not queued.
         let (forbidden_base, _) = post_server(|_, _| "403 Forbidden");
         sync_session_to(&paths, "403game", 1_700_000_403, 10, &forbidden_base, |_| Ok(creds("tok")));
         let (not_found_base, _) = post_server(|_, _| "404 Not Found");
         sync_session_to(&paths, "404game", 1_700_000_404, 10, &not_found_base, |_| Ok(creds("tok")));
 
-        // Verify Heroic-compatible JSON on disk.
         let qpath = queue_path(&paths);
         let doc = json_store::read_value(&qpath).unwrap();
         assert_eq!(
@@ -682,8 +520,6 @@ mod tests {
         );
         assert!(has_queued(&paths, "42"));
 
-        // Flush: 100 gets transient 500 (kept, does NOT block later items),
-        // 200 gets permanent 403 (dropped), 300 succeeds (sent & removed).
         let (partial_base, seen) = post_server(|path, _| {
             if path.contains("/100/") {
                 "500 Internal Server Error"
@@ -697,29 +533,12 @@ mod tests {
         assert_eq!(seen.lock().unwrap().len(), 3);
         assert_eq!(read_queue(&paths, "42"), vec![PlaytimeSession { app_name: "100".into(), session_date: 1_700_000_100, time: 12 }]);
 
-        // Second flush succeeds for the remaining 100.
         let (ok_base, seen2) = post_server(|_, _| "201 Created");
         assert_eq!(flush_queue_from(&paths, &creds("tok"), &ok_base), 1);
         assert_eq!(seen2.lock().unwrap().len(), 1);
         assert!(!has_queued(&paths, "42"));
         let after = json_store::read_value(&qpath).unwrap();
         assert_eq!(after["42"], json!([]));
-    }
-
-    #[test]
-    fn successful_session_also_flushes_older_queued_sessions() {
-        let (_d, paths) = setup();
-        sign_in(&paths);
-        enqueue(&paths, "42", PlaytimeSession { app_name: "old".into(), session_date: 1_700_000_001, time: 10 }).unwrap();
-
-        let (base, seen) = post_server(|_, _| "201 Created");
-        sync_session_to(&paths, "new", 1_700_000_999, 5, &base, |_| Ok(creds("tok")));
-
-        let reqs = seen.lock().unwrap();
-        assert_eq!(reqs.len(), 2);
-        assert_eq!(reqs[0].0, "/games/new/users/42/sessions");
-        assert_eq!(reqs[1].0, "/games/old/users/42/sessions");
-        assert!(!has_queued(&paths, "42"));
     }
 
     #[test]

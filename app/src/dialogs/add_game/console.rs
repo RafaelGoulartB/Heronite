@@ -1,8 +1,3 @@
-//! "Add game" / "Edit game" in console mode: the whole form as console rows
-//! (text fields through the on-screen keyboard, files and folders through
-//! the console browser, art through a sheet and the image grid), a preview
-//! of the cover on the right and the Add / Save button at the end.
-
 use std::path::{Path, PathBuf};
 
 use gpui_kit::prelude::*;
@@ -27,7 +22,6 @@ use crate::theme;
 
 const IMAGE_EXTENSIONS: [&str; 6] = ["png", "jpg", "jpeg", "webp", "bmp", "gif"];
 
-/// A text field edited with the on-screen keyboard.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum TextField {
     Title,
@@ -37,7 +31,6 @@ enum TextField {
     Art(Slot),
 }
 
-/// What a file or folder picked with the console browser is for.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Pick {
     Executable,
@@ -47,7 +40,6 @@ enum Pick {
     Art(Slot),
 }
 
-/// `/a/b/c/game.exe` -> `…/c/game.exe`.
 fn short_path(p: &str) -> String {
     let parts: Vec<&str> = p.split('/').filter(|s| !s.is_empty()).collect();
     match parts.len() {
@@ -57,7 +49,6 @@ fn short_path(p: &str) -> String {
     }
 }
 
-/// Keeps the start and the end of a long address.
 fn ellipsize(s: &str) -> String {
     let chars: Vec<char> = s.chars().collect();
     if chars.len() <= 36 {
@@ -66,7 +57,6 @@ fn ellipsize(s: &str) -> String {
     format!("{}\u{2026}{}", chars[..16].iter().collect::<String>(), chars[chars.len() - 16..].iter().collect::<String>())
 }
 
-/// What a stored art value looks like in a row.
 fn art_label(value: &str) -> String {
     let v = value.trim();
     if let Some(rest) = v.strip_prefix("file://") {
@@ -246,7 +236,6 @@ impl AddGameDialog {
         rows
     }
 
-    /// The line under the list: what is wrong, what happened, what runs.
     fn console_status(&self, cx: &App) -> Option<(SharedString, Hsla)> {
         if !self.error.is_empty() {
             return Some((self.error.clone().into(), theme::danger_text().into()));
@@ -469,7 +458,6 @@ impl AddGameDialog {
         self.layer.open(&view, sub);
     }
 
-    /// A on an art row: where the image comes from.
     fn open_art_sheet(&mut self, slot: Slot, window: &mut Window, cx: &mut Context<Self>) {
         let has = !text_of(self.art_input(slot), cx).trim().is_empty();
         let mut rows = vec![

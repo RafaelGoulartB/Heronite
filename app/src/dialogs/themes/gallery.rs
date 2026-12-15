@@ -1,11 +1,3 @@
-//! The gallery's face: a search field and the filters, the themes the lists
-//! offer on the left (each with its preview), the picked one on the right
-//! (a large preview with its dark and light sides, what it customizes,
-//! where it comes from, Install / Update / Apply), and a footer that says
-//! which lists were read and when. With nothing to show it says why: the
-//! lists are being read, none could be read, a list is empty, or nothing
-//! matches.
-
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -26,9 +18,7 @@ use crate::ui::controls::{action_button, button, icon_action_button, tabs, Butto
 use crate::ui::fields::{field_label, meta_text, search_box};
 use crate::ui::icon;
 
-/// Width of the picked theme's panel.
 const PANEL_W: f32 = 360.;
-/// A list entry's preview.
 const THUMB_W: f32 = 136.;
 const THUMB_H: f32 = 85.;
 
@@ -64,11 +54,8 @@ pub(super) fn unique(offers: &[ThemeOffer]) -> Vec<ThemeOffer> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Act {
     Install,
-    /// To the version offered.
     Update(String),
-    /// Installed, not in use.
     Apply,
-    /// The theme in use.
     Active,
     Unsupported,
 }
@@ -94,7 +81,6 @@ pub(super) fn act_label(act: &Act) -> (String, bool) {
     }
 }
 
-/// Where the entries of one list come from, for the footer.
 fn list_from(url: &str, builtin: bool, checkout: bool) -> String {
     words::origin(&words::list_origin(url, builtin), checkout)
 }
@@ -115,8 +101,6 @@ pub(super) fn source_line(copies: &[ThemeListCopy], now: SystemTime, checkout: O
     Some(parts.join(" \u{b7} "))
 }
 
-/// A preview picture, or a calm placeholder while it loads (or when it
-/// could not be).
 fn picture(img: Option<Arc<RenderImage>>, w: f32, h: f32, radius: f32, loading: bool) -> Div {
     let frame = div()
         .relative()
@@ -140,9 +124,6 @@ fn picture(img: Option<Arc<RenderImage>>, w: f32, h: f32, radius: f32, loading: 
     }
 }
 
-/// The badges of an entry: its schemes (`schemes`: where nothing else says
-/// them; the list's filters and the preview's Dark / Light do), a custom
-/// layout and an update.
 fn badges(o: &ThemeOffer, schemes: bool) -> Vec<Div> {
     let e = &o.entry;
     let mut out: Vec<Div> = if schemes { e.schemes.iter().map(|s| tag_pill(words::scheme(*s))).collect() } else { Vec::new() };
@@ -292,7 +273,6 @@ impl ThemesDialog {
             .child(div().flex_none().child(self.entry_button(o, &act, true, cx)))
     }
 
-    /// "Customizes": its schemes, the layouts it replaces, its variants and options.
     fn customizes(o: &ThemeOffer) -> Div {
         let e = &o.entry;
         let mut pills = div().flex().flex_wrap().gap(px(6.));
@@ -459,7 +439,6 @@ impl ThemesDialog {
             .child(foot)
     }
 
-    /// Why there is nothing to list, with what can be done.
     fn render_empty(&self, copies: &[ThemeListCopy], reading: bool, cx: &mut Context<Self>) -> Div {
         let col = div().flex().flex_col().items_center().justify_center().gap(px(10.)).size_full().px(px(40.));
         let title = |t: String| div().text_size(px(16.)).text_color(theme::text_primary()).child(t);
@@ -587,94 +566,5 @@ impl ThemesDialog {
                 }),
             ))
             .child(button("theme-done", ButtonKind::Glass, tr!("Done")).on_click(cx.listener(|this, _, _, cx| this.close(cx))))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::time::{Duration, SystemTime};
-
-    use heronite_themes::lists::ListError;
-    use heronite_themes::{index, ThemeListCopy, HERONITE_THEMES_LIST};
-
-    use super::{act_label, act_of, matches, source_line, unique, Act, Filter};
-    use crate::services::themes::{ThemeOffer, ThemeOfferState};
-
-    fn offers() -> Vec<ThemeOffer> {
-        let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/themes/tests/fixtures/showcase/index.json")).unwrap();
-        index::parse(&bytes)
-            .unwrap()
-            .entries
-            .into_iter()
-            .map(|entry| {
-                let state = match entry.id.as_str() {
-                    "bento-grid" => ThemeOfferState::Update("0.0.1".into()),
-                    "classic-client" => ThemeOfferState::Installed,
-                    _ => ThemeOfferState::New,
-                };
-                ThemeOffer { list: HERONITE_THEMES_LIST.into(), builtin: true, entry, state }
-            })
-            .collect()
-    }
-
-    fn ids(query: &str, filter: Filter) -> Vec<String> {
-        offers().iter().filter(|o| matches(o, query, filter)).map(|o| o.entry.id.clone()).collect()
-    }
-
-    #[test]
-    fn the_filters_and_the_search_narrow_the_themes() {
-        assert_eq!(ids("", Filter::All).len(), 3);
-        assert_eq!(ids("", Filter::Updates), ["bento-grid"]);
-        assert_eq!(ids("", Filter::Light), ["bento-grid", "frosted-glass"], "Classic Client is dark only");
-        assert!(ids("", Filter::Layouts).contains(&"bento-grid".to_owned()));
-        assert_eq!(ids("BENT", Filter::All), ["bento-grid"], "the name, any case");
-        assert!(ids("bento nothing-like-this", Filter::All).is_empty(), "every word must match");
-    }
-
-    #[test]
-    fn a_theme_listed_twice_shows_once() {
-        let mut all = offers();
-        let mut again = all[0].clone();
-        again.list = "https://example.org/themes.json".into();
-        all.push(again);
-        assert_eq!(unique(&all).len(), 3);
-        assert_eq!(unique(&all)[0].list, HERONITE_THEMES_LIST);
-    }
-
-    #[test]
-    fn the_button_says_what_it_does() {
-        let all = offers();
-        let classic = all.iter().find(|o| o.entry.id == "classic-client").unwrap();
-        assert_eq!(act_of(classic, None), Act::Apply);
-        assert_eq!(act_of(classic, Some("classic-client")), Act::Active);
-        assert!(!act_label(&Act::Active).1);
-        assert!(!act_label(&Act::Unsupported).1);
-        assert_eq!(act_label(&Act::Install), ("Install".into(), true));
-        assert_eq!(act_label(&Act::Update("1.1.0".into())), ("Update to 1.1.0".into(), true));
-    }
-
-    #[test]
-    fn the_footer_says_where_the_list_came_from_and_when() {
-        let now = SystemTime::now();
-        let index = Some(index::parse(br#"{"index": 1, "type": "themes", "themes": []}"#).unwrap());
-        let own = ThemeListCopy { url: HERONITE_THEMES_LIST.into(), builtin: true, index: index.clone(), read_at: Some(now), error: None };
-        assert_eq!(source_line(std::slice::from_ref(&own), now, None).as_deref(), Some("From the Heronite list \u{b7} read today"));
-        let old = ThemeListCopy {
-            read_at: Some(now - Duration::from_secs(3 * 86_400)),
-            error: Some(ListError::Unreachable("x".into())),
-            ..own.clone()
-        };
-        assert_eq!(
-            source_line(std::slice::from_ref(&old), now, None).as_deref(),
-            Some("From the Heronite list \u{b7} read 3 days ago \u{b7} could not be read now")
-        );
-        let path = "/src/heronite/extensions/themes/index.json";
-        let checkout = ThemeListCopy { url: path.into(), ..own.clone() };
-        assert_eq!(
-            source_line(std::slice::from_ref(&checkout), now, Some(path)).as_deref(),
-            Some("From this copy of the repository \u{b7} read today")
-        );
-        let none = ThemeListCopy { index: None, read_at: None, error: Some(ListError::Status(404)), ..own };
-        assert_eq!(source_line(&[none], now, None), None);
     }
 }

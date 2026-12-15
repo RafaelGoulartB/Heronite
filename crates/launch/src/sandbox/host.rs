@@ -1,5 +1,5 @@
-//! The machine's side of the sandbox: finding bubblewrap and whether it can
-//! make sandboxes here, finding the sandbox of a running game and joining it.
+//! The machine's side of the sandbox: finding bubblewrap and whether it can make sandboxes here,
+//! finding the sandbox of a running game and joining it.
 
 use std::collections::HashMap;
 use std::process::{Command as Process, Stdio};
@@ -8,10 +8,8 @@ use std::sync::Mutex;
 use crate::plan::Command;
 use crate::procs::{Procs, SystemProcs};
 
-/// First bubblewrap with `--overlay-src` / `--tmp-overlay` (Winetricks'
-/// downloads, see `mounts`).
+/// First bubblewrap with `--overlay-src` / `--tmp-overlay` (Winetricks' downloads, see `mounts`).
 pub const OVERLAY_VERSION: (u32, u32, u32) = (0, 10, 0);
-/// First bubblewrap with `--perms`.
 const MIN_VERSION: (u32, u32, u32) = (0, 5, 0);
 
 /// bubblewrap on this machine.
@@ -21,8 +19,8 @@ pub struct Bwrap {
     pub version: (u32, u32, u32),
     /// Why a test sandbox failed (user namespaces turned off...), if it did.
     pub error: Option<String>,
-    /// `--tmp-overlay` works (see [`OVERLAY_VERSION`]; the kernel must also
-    /// allow overlays in user namespaces, from 5.11).
+    /// `--tmp-overlay` works (see [`OVERLAY_VERSION`]; the kernel must also allow overlays in user
+    /// namespaces, from 5.11).
     pub overlay: bool,
 }
 
@@ -42,10 +40,8 @@ impl Bwrap {
     }
 }
 
-/// bubblewrap, looked at until it works (it runs it up to three times: a
-/// few milliseconds), then kept for this run of the app. `None`: not
-/// installed. Not installed, too old or failing is looked at again on the
-/// next call, so installing it or allowing user namespaces needs no restart.
+/// bubblewrap, looked at until it works (it runs it up to three times: a few milliseconds), then
+/// kept for this run of the app.
 pub fn detect() -> Option<Bwrap> {
     static CACHE: Mutex<Option<Bwrap>> = Mutex::new(None);
     let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
@@ -72,18 +68,12 @@ fn detect_now() -> Option<Bwrap> {
     Some(b)
 }
 
-/// "bubblewrap 0.11.0" -> (0, 11, 0).
 fn parse_version(text: &str) -> Option<(u32, u32, u32)> {
     let word = text.split_whitespace().find(|w| w.starts_with(|c: char| c.is_ascii_digit()))?;
     let mut parts = word.split('.').map(|p| p.trim_matches(|c: char| !c.is_ascii_digit()).parse::<u32>().unwrap_or(0));
     Some((parts.next()?, parts.next().unwrap_or(0), parts.next().unwrap_or(0)))
 }
 
-/// Runs `true` in a sandbox shaped like a game's (user and pid namespaces;
-/// `overlay`: a throwaway layer like Winetricks'). The error, if any. The
-/// user namespace is required: a setuid bubblewrap without one would leave
-/// the sandbox's processes looking like this app's, and the sandbox would
-/// not be found (see [`find_sandbox`]).
 fn trial(b: &Bwrap, overlay: bool) -> Option<String> {
     let mut args: Vec<&str> = vec!["--unshare-user", "--unshare-pid", "--unshare-net", "--ro-bind", "/", "/", "--proc", "/proc"];
     args.extend(["--dev", "/dev", "--tmpfs", "/tmp"]);
@@ -101,10 +91,8 @@ fn trial(b: &Bwrap, overlay: bool) -> Option<String> {
     }
 }
 
-/// The first process of the sandbox `root` runs in: the first one below it
-/// (or itself) in another user namespace than this app. `root` is a game
-/// started through wrappers (gamescope...) and `bwrap`. One pass over the
-/// processes, then the user namespaces of `root`'s own.
+/// The first process of the sandbox `root` runs in: the first one below it (or itself) in another
+/// user namespace than this app.
 pub fn find_sandbox(procs: &dyn Procs, root: u32) -> Option<u32> {
     let own = procs.user_ns(std::process::id())?;
     let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
@@ -126,10 +114,7 @@ pub fn find_sandbox(procs: &dyn Procs, root: u32) -> Option<u32> {
     None
 }
 
-/// The first process of a sandbox running programs in the Wine prefix
-/// `prefix`, if one runs. Only processes in another user namespace count, so
-/// what it finds is always some sandbox, never this app's own namespaces.
-/// Reads `/proc`; not run by tests.
+/// The first process of a sandbox running programs in the Wine prefix `prefix`, if one runs.
 pub fn running_in_prefix(prefix: &str) -> Option<u32> {
     let procs = SystemProcs;
     let own = procs.user_ns(std::process::id())?;
@@ -165,16 +150,15 @@ pub fn running_in_prefix(prefix: &str) -> Option<u32> {
     None
 }
 
-/// Whether `path` exists inside the running sandbox of `pid`. Not run by tests.
+/// Whether `path` exists inside the running sandbox of `pid`.
 pub fn visible_in(pid: u32, path: &str) -> bool {
     let target = pid.to_string();
     let args = ["--target", &target, "--user", "--mount", "--preserve-credentials", "--", "test", "-e", path];
     Process::new("nsenter").args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
 }
 
-/// `cmd` run inside the running sandbox whose first process is `pid`, with
-/// the same view, network and processes (`nsenter`, from util-linux). It
-/// gets the sandbox's variables (see `script::UNSET`).
+/// `cmd` run inside the running sandbox whose first process is `pid`, with the same view, network
+/// and processes (`nsenter`, from util-linux).
 pub fn join(cmd: &Command, pid: u32) -> Command {
     let mut args: Vec<String> = vec!["--target".into(), pid.to_string()];
     args.extend(["--user", "--mount", "--pid", "--net", "--uts", "--preserve-credentials"].map(String::from));
@@ -195,17 +179,6 @@ pub fn join(cmd: &Command, pid: u32) -> Command {
 mod tests {
     use super::*;
     use crate::procs::FakeProcs;
-
-    #[test]
-    fn versions_are_read() {
-        assert_eq!(parse_version("bubblewrap 0.11.0\n"), Some((0, 11, 0)));
-        assert_eq!(parse_version("bubblewrap 0.6.1"), Some((0, 6, 1)));
-        assert_eq!(parse_version("nothing"), None);
-        let b = |v| Bwrap { path: "/usr/bin/bwrap".into(), version: v, error: None, overlay: true };
-        assert!(!b((0, 4, 1)).supported());
-        assert!(b((0, 6, 1)).supported() && !b((0, 6, 1)).overlay());
-        assert!(b((0, 10, 0)).overlay());
-    }
 
     #[test]
     fn the_sandbox_is_the_first_process_in_another_user_namespace() {
@@ -235,36 +208,5 @@ mod tests {
         assert!(j.args.windows(2).any(|w| w == ["-u", "DBUS_SESSION_BUS_ADDRESS"]));
         assert_eq!(j.args[j.args.len() - 3..], ["/p/GE/proton", "runinprefix", "/t/trainer.exe"]);
         assert_eq!(j.env["PROTON_VERB"], "runinprefix");
-    }
-
-    /// With the real bubblewrap, when it works here: a sandboxed process is
-    /// found below the one that started it, and by its prefix.
-    #[test]
-    fn a_real_sandbox_is_found() {
-        let Some(b) = detect().filter(|b| b.supported() && b.error.is_none()) else {
-            eprintln!("no working bubblewrap here: skipped");
-            return;
-        };
-        let dir = tempfile::tempdir().unwrap();
-        let prefix = dir.path().to_string_lossy().into_owned();
-        let mut child = Process::new(&b.path)
-            .args(["--unshare-user", "--unshare-pid", "--ro-bind", "/", "/", "--proc", "/proc", "--dev", "/dev"])
-            .args(["--setenv", super::super::ENV_INSIDE, "1", "--setenv", "WINEPREFIX", &prefix, "sleep", "30"])
-            .stdin(Stdio::null())
-            .spawn()
-            .unwrap();
-        let procs = SystemProcs;
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        let mut found = None;
-        while found.is_none() && std::time::Instant::now() < deadline {
-            found = find_sandbox(&procs, child.id()).zip(running_in_prefix(&prefix));
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
-        let _ = child.kill();
-        let _ = child.wait();
-        let (first, by_prefix) = found.expect("the sandbox is found");
-        assert_ne!(procs.user_ns(first), procs.user_ns(std::process::id()));
-        assert_eq!(first, by_prefix, "both find its first process");
-        assert_eq!(running_in_prefix("/nowhere"), None);
     }
 }

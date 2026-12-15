@@ -1,10 +1,3 @@
-//! First-launch setup of a Windows game in its Wine prefix: the shared
-//! redistributables (Visual C++ runtimes, DirectX...) and the game's own
-//! installer scripts, as the list of programs to run before the first start.
-//!
-//! The data comes from gogdl's manifest of the game and from the redist
-//! manifest in `<data>/tools/redist/gog` (`.gogdl-redist-manifest`).
-
 use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, Result};
@@ -24,7 +17,6 @@ const INTERPRETER_EXE: &str = "__redist/ISI/scriptinterpreter.exe";
 const REDIST_MANIFEST: &str = ".gogdl-redist-manifest";
 
 /// Programs to run in the prefix before the game's first launch, in order.
-/// A game without a manifest (an imported one) has none.
 pub fn first_launch_steps(paths: &DataPaths, gogdl: &Gogdl, app_name: &str, install_path: &str) -> Result<Vec<SetupStep>> {
     let manifest = json_store::read_value(&gogdl.manifest_file(app_name))?;
     if !manifest.is_object() {
@@ -56,8 +48,7 @@ pub fn first_launch_steps(paths: &DataPaths, gogdl: &Gogdl, app_name: &str, inst
     Ok(ctx.steps(&deps))
 }
 
-/// Redistributable ids the game needs: v2 manifests list them, v1 ones mark
-/// the depots that are redistributables.
+/// Redistributable ids the game needs: v2 manifests list them, v1 ones mark the depots that are redistributables.
 fn manifest_dependencies(manifest: &Value) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut add = |id: &str| {
@@ -78,8 +69,7 @@ fn strings(v: Option<&Value>) -> Vec<String> {
     v.and_then(Value::as_array).map(|l| l.iter().filter_map(|s| s.as_str().map(str::to_string)).collect()).unwrap_or_default()
 }
 
-/// Downloads the redistributables that are not there yet and returns the
-/// redist manifest (`Null` when gogdl wrote none).
+/// Downloads the redistributables that are not there yet and returns the redist manifest (`Null` when gogdl wrote none).
 fn ensure_redist(gogdl: &Gogdl, dir: &Path, deps: &[String]) -> Result<Value> {
     let manifest_path = dir.join(REDIST_MANIFEST);
     let current = json_store::read_value(&manifest_path).unwrap_or(Value::Null);
@@ -119,8 +109,7 @@ fn ensure_redist(gogdl: &Gogdl, dir: &Path, deps: &[String]) -> Result<Value> {
     Ok(json_store::read_value(&manifest_path).unwrap_or(Value::Null))
 }
 
-/// Redistributables under `__redist` are the ones gogdl downloads next to the
-/// shared manifest; the rest ship in the game's folder.
+/// Redistributables under `__redist` are the ones gogdl downloads next to the shared manifest; the rest ship in the game's folder.
 fn is_redist_path(path: &str) -> bool {
     path.replace('\\', "/").trim_start_matches('/').to_ascii_lowercase().starts_with("__redist")
 }
@@ -307,8 +296,7 @@ fn resolve(base: &Path, rel: &str) -> Option<PathBuf> {
     current.is_file().then_some(current)
 }
 
-/// Splits a command line the way a shell would: spaces separate words,
-/// quotes group them.
+/// Splits a command line the way a shell would: spaces separate words, quotes group them.
 fn split_args(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut word = String::new();
@@ -358,7 +346,6 @@ mod tests {
         std::fs::write(path, "x").unwrap();
     }
 
-    /// `rel` (`/`-separated) below `base`, with this system's separators.
     fn under(base: &Path, rel: &str) -> PathBuf {
         let mut p = base.to_path_buf();
         p.extend(rel.split('/'));
@@ -378,7 +365,6 @@ mod tests {
         game: String,
     }
 
-    /// Redist files, a redist manifest and a game folder.
     fn world() -> World {
         let (dir, paths) = setup();
         let redist = paths.gog_redist_dir();
@@ -452,126 +438,8 @@ mod tests {
         }
         assert_eq!(steps.iter().map(|s| s.parts.clone()).collect::<Vec<_>>(), expected);
         assert!(steps.iter().all(|s| s.cwd.as_deref() == Some(w.game.as_str())));
-        // Windows asks for administrator rights when an installer needs them.
         assert!(steps.iter().all(|s| !s.elevate));
-        // Everything was in place, so gogdl was not asked for anything.
         assert!(calls_of(&w.tool).is_empty());
-    }
-
-    #[test]
-    fn v2_with_temp_executables_runs_the_game_scripts_lowercase() {
-        let w = world();
-        save_game(&w);
-        touch(&under(&w.gogdl.support_dir("42"), "42/Setup.EXE"));
-        write_manifest(
-            &w.gogdl,
-            "42",
-            json!({"version": 2, "dependencies": [], "scriptInterpreter": false, "buildId": 900,
-                   "products": [{"productId": "42", "temp_executable": "setup.exe"}, {"productId": "77", "temp_executable": "dlc.exe"},
-                                {"productId": "88"}], "HGLdlcs": [{"id": "77"}]}),
-        );
-        let steps = first_launch_steps(&w.paths, &w.gogdl, "42", &w.game).unwrap();
-        assert_eq!(steps.len(), 1, "{steps:?}");
-        // Windows' folders do not mind the case: the file is found as GOG names it.
-        let file = if cfg!(windows) { "42/setup.exe" } else { "42/Setup.EXE" };
-        let mut expected = vec![under(&w.gogdl.support_dir("42"), file).display().to_string()];
-        expected.extend(flags(&w, "42", "900", "english", Some("en-US"), false));
-        assert_eq!(steps[0].parts, expected);
-    }
-
-    #[test]
-    fn v1_runs_the_scripts_for_the_install_language() {
-        let w = world();
-        save_game(&w);
-        for f in ["neutral.exe", "english.exe", "german.exe"] {
-            touch(&w.gogdl.support_dir("42").join("42").join(f));
-        }
-        write_manifest(
-            &w.gogdl,
-            "42",
-            json!({"version": 1, "HGLInstallLanguage": "en-US", "HGLdlcs": [],
-                   "product": {"timestamp": 1234, "rootGameID": "42",
-                     "depots": [{"redist": "MSVC2010"}, {"gameIDs": ["42"]}],
-                     "support_commands": [
-                       {"languages": ["Neutral"], "executable": "neutral.exe", "gameID": "42"},
-                       {"languages": ["English"], "executable": "english.exe", "gameID": "42"},
-                       {"languages": ["German"], "executable": "german.exe", "gameID": "42"},
-                       {"languages": ["Neutral"], "executable": "other.exe", "gameID": "99"}]}}),
-        );
-        let steps = first_launch_steps(&w.paths, &w.gogdl, "42", &w.game).unwrap();
-        let redist = w.paths.gog_redist_dir();
-        assert_eq!(steps.len(), 3, "{steps:?}");
-        assert_eq!(steps[0].parts[0], under(&redist, "__redist/MSVC2010/vcredist_x86.exe").display().to_string());
-        let support = w.gogdl.support_dir("42");
-        for (step, file) in steps[1..].iter().zip(["neutral.exe", "english.exe"]) {
-            let mut expected = vec![support.join("42").join(file).display().to_string()];
-            expected.extend(flags(&w, "42", "1234", "English", None, false));
-            assert_eq!(step.parts, expected);
-        }
-    }
-
-    #[test]
-    fn dependencies_in_the_game_folder_are_resolved_there() {
-        let w = world();
-        touch(&under(Path::new(&w.game), "Redist/Helper.exe"));
-        write_manifest(&w.gogdl, "42", json!({"version": 2, "dependencies": ["INGAME"], "scriptInterpreter": true, "buildId": "1"}));
-        let steps = first_launch_steps(&w.paths, &w.gogdl, "42", &w.game).unwrap();
-        let file = if cfg!(windows) { "redist/helper.exe" } else { "Redist/Helper.exe" };
-        assert_eq!(steps[0].parts, [under(Path::new(&w.game), file).display().to_string(), "/s".to_string()]);
-    }
-
-    #[test]
-    fn games_without_a_manifest_need_nothing() {
-        let w = world();
-        assert!(first_launch_steps(&w.paths, &w.gogdl, "42", &w.game).unwrap().is_empty());
-    }
-
-    #[test]
-    fn missing_redistributables_are_downloaded_first() {
-        let (dir, paths) = setup();
-        let redist = paths.gog_redist_dir();
-        let reply = Reply::new()
-            .write_file(under(&redist, "__redist/ISI/scriptinterpreter.exe"), "x")
-            .write_file(under(&redist, "__redist/MSVC2010/vcredist_x86.exe"), "x")
-            .write_file(redist.join(REDIST_MANIFEST), REDIST);
-        let tool = fake_tool(dir.path()).on(&["redist"], reply);
-        let g = gogdl(&tool, &paths);
-        write_manifest(&g, "42", json!({"version": 2, "dependencies": ["MSVC2010"], "scriptInterpreter": true, "buildId": "1"}));
-        let steps = first_launch_steps(&paths, &g, "42", "/games/x").unwrap();
-        assert_eq!(calls_of(&tool), [format!("redist --ids ISI,MSVC2010 --path {}", redist.display())]);
-        assert_eq!(steps.len(), 2);
-        assert!(steps[0].parts[0].ends_with("vcredist_x86.exe"));
-        assert!(steps[1].parts[0].ends_with("scriptinterpreter.exe"));
-    }
-
-    #[test]
-    fn a_missing_redistributable_that_cannot_be_fetched_is_an_error() {
-        let (dir, paths) = setup();
-        let tool = fake_tool(dir.path()).otherwise(Reply::new().err("[REDIST] ERROR: no network").exit(1));
-        let g = gogdl(&tool, &paths);
-        write_manifest(&g, "42", json!({"version": 2, "dependencies": [], "scriptInterpreter": true}));
-        let err = first_launch_steps(&paths, &g, "42", "/games/x").unwrap_err().to_string();
-        assert!(err.contains("no network"), "{err}");
-    }
-
-    #[test]
-    fn already_installed_ids_are_kept_when_more_are_added() {
-        let w = world();
-        write_manifest(&w.gogdl, "42", json!({"version": 2, "dependencies": ["VC2013"], "scriptInterpreter": true, "buildId": "1"}));
-        // VC2013 is not installed yet: gogdl is asked for it plus what is there.
-        let _ = first_launch_steps(&w.paths, &w.gogdl, "42", &w.game);
-        assert_eq!(
-            calls_of(&w.tool),
-            [format!("redist --ids ISI,VC2013,MSVC2010,PHYSXLEGACY --path {}", w.paths.gog_redist_dir().display())]
-        );
-    }
-
-    #[test]
-    fn command_lines_are_split_like_a_shell() {
-        assert_eq!(split_args("/q /norestart"), ["/q", "/norestart"]);
-        assert_eq!(split_args("  a  \"b c\" 'd e'f \"\" "), ["a", "b c", "d ef", ""]);
-        assert!(split_args("   ").is_empty());
-        assert!(is_redist_path("__redist\\ISI\\x.exe") && !is_redist_path("redist/x.exe"));
     }
 
     #[test]

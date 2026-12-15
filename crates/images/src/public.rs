@@ -1,21 +1,3 @@
-//! Requests that may reach the public internet only: everything a metadata
-//! extension causes to be fetched (its script's requests, the pictures and
-//! thumbnails it names). An extension is written by someone the user does
-//! not know; it must never make the app reach this computer or the local
-//! network.
-//!
-//! - [`PublicResolver`] resolves a name and refuses it when any of its
-//!   addresses is not a public one ([`is_public`]); the connection then goes
-//!   to the addresses it checked, never to a second answer of the DNS.
-//! - [`agent`] is an agent with that resolver and no proxy (a proxy would
-//!   resolve the name itself).
-//! - [`fetch`] downloads a picture through it, following redirects one by
-//!   one, each checked again (scheme, credentials, addresses).
-//!
-//! A URL an extension gave carries [`EXTENSION_MARK`] as its fragment
-//! ([`marked`]): it is saved that way in the records, so whatever later
-//! downloads it (the images cache, a copy to disk) knows to come here.
-
 use std::fmt;
 use std::io::Read;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
@@ -33,7 +15,6 @@ use url::Url;
 /// The fragment that marks a URL an extension gave.
 pub const EXTENSION_MARK: &str = "heronite-extension";
 
-/// Redirects [`fetch`] follows, each checked like the first address.
 const MAX_REDIRECTS: u32 = 5;
 
 /// `url` with [`EXTENSION_MARK`] as its fragment (any fragment it had is

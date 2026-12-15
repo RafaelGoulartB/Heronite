@@ -1,8 +1,3 @@
-//! "FPS limit" in the Other tab: one limit and the limiter that applies it
-//! (`heronite_launch::fps_limit`). Only the limit shows until one is set;
-//! then the limiter (automatic, or picked) with what it means for the game,
-//! and the option only that limiter has.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -18,7 +13,6 @@ use crate::ui::fields::{input_box, SelectOption};
 /// A line under the limiter; `.1`: a warning.
 pub(super) type Note = (String, bool);
 
-/// Width of the number fields.
 const NUMBER_W: f32 = 120.;
 
 impl SettingsPanel {

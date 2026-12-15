@@ -1,15 +1,3 @@
-//! A system-wide keyboard shortcut on Windows: `RegisterHotKey` on a thread
-//! of its own, whose message loop receives the `WM_HOTKEY` of each press.
-//!
-//! `RegisterHotKey` rather than a low-level keyboard hook: Windows says when
-//! another program holds the same keys (so the settings can say so), it
-//! fires while a game running as administrator has the focus (a hook does
-//! not see that game's keys), and it costs nothing between presses (a hook
-//! sits in the path of every key typed). The price: while it is registered,
-//! the focused window, the game included, does not get those keys. That is
-//! why it only exists while a game runs; [`HotkeySpec::consume`] cannot be
-//! turned off here.
-
 use std::sync::mpsc;
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -22,7 +10,6 @@ use windows::Win32::UI::WindowsAndMessaging::{GetMessageW, PeekMessageW, PostThr
 
 use super::super::{to_windows_hotkey, HotkeySpec, ShortcutBackend};
 
-/// The id of the hotkey on its thread (each thread has one).
 const HOTKEY_ID: i32 = 1;
 
 type Ready = Box<dyn FnOnce(Result<ShortcutBackend, String>) + Send>;
@@ -30,7 +17,6 @@ type Ready = Box<dyn FnOnce(Result<ShortcutBackend, String>) + Send>;
 /// A registered shortcut. Dropping it unregisters it and ends its thread
 /// (at once: the thread only waits for messages).
 pub struct GlobalHotkey {
-    /// The message loop's thread, 0 when nothing was started.
     thread_id: u32,
     thread: Option<JoinHandle<()>>,
 }

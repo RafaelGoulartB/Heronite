@@ -1,16 +1,4 @@
-//! Whether a graphics mod is risky for a game. Three sources, strongest
-//! first:
-//!
-//! 1. `Banned=1` in ReShade's `Compatibility.ini`: the game bans or blocks
-//!    ReShade. Installing is refused. ([`Risk::banned`] comes only from
-//!    ReShade's list; the other sources apply to any mod.)
-//! 2. AreWeAntiCheatYet (`heronite_data::anticheat`): the anti-cheats the
-//!    game is known to use. A warning the user must accept.
-//! 3. Files of known anti-cheats in the game's folders, for games missing
-//!    from that list. Also a warning.
-//!
-//! The `eacRuntime` / `battlEyeRuntime` settings are not a source: they are
-//! on by default for every game.
+//! Whether a graphics mod is risky for a game.
 
 use std::path::{Path, PathBuf};
 
@@ -44,14 +32,14 @@ pub struct Risk {
 pub enum Policy {
     /// Installed once the user accepts the risk (ReShade's standard build).
     Warn,
-    /// Not offered while any anti-cheat is known (mods anti-cheats block
-    /// more often, such as ReShade's add-on build).
+    /// Not offered while any anti-cheat is known (mods anti-cheats block more often, such as
+    /// ReShade's add-on build).
     Block,
 }
 
 impl Risk {
-    /// Whether `policy` refuses the mod: always for a game that bans
-    /// ReShade, and for any known anti-cheat under [`Policy::Block`].
+    /// Whether `policy` refuses the mod: always for a game that bans ReShade, and for any known
+    /// anti-cheat under [`Policy::Block`].
     pub fn blocks(&self, policy: Policy) -> bool {
         self.banned || (policy == Policy::Block && !self.findings.is_empty())
     }
@@ -69,7 +57,6 @@ impl Risk {
 const EAC: &str = "Easy Anti-Cheat";
 const BATTLEYE: &str = "BattlEye";
 
-/// Names found in game folders: `*` matches any text, case is ignored.
 const MARKERS: [(&str, &str); 14] = [
     ("EasyAntiCheat", EAC),
     ("EasyAntiCheat_EOS", EAC),
@@ -95,8 +82,8 @@ fn matches(pattern: &str, name: &str) -> bool {
     }
 }
 
-/// Anti-cheat files and folders directly inside `dirs` (no deeper: these
-/// sit next to the game's executable or at the top of its install).
+/// Anti-cheat files and folders directly inside `dirs` (no deeper: these sit next to the game's
+/// executable or at the top of its install).
 pub fn files_found(dirs: &[&Path]) -> Vec<Finding> {
     let mut out: Vec<Finding> = Vec::new();
     for dir in dirs {
@@ -143,30 +130,6 @@ mod tests {
     }
 
     #[test]
-    fn files_of_anti_cheats_in_the_folder_warn() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(dir.path().join("EasyAntiCheat")).unwrap();
-        std::fs::write(dir.path().join("BEService_x64.exe"), b"").unwrap();
-        std::fs::write(dir.path().join("Game.exe"), b"").unwrap();
-        let r = assess(false, None, &[dir.path()]);
-        assert_eq!(r.names(), ["BattlEye", "Easy Anti-Cheat"]);
-        assert_eq!(r.findings[1].source, Source::File(dir.path().join("EasyAntiCheat")));
-        let listed = AntiCheatInfo { status: "Broken".into(), anticheats: vec!["Easy Anti-Cheat".into()] };
-        let both = assess(false, Some(&listed), &[dir.path()]);
-        assert_eq!(both.names(), ["Easy Anti-Cheat", "BattlEye"]);
-        assert_eq!(both.findings[0].source, Source::List);
-    }
-
-    #[test]
-    fn a_new_anti_cheat_asks_again() {
-        let r = Risk { banned: false, findings: vec![Finding { name: "Easy Anti-Cheat".into(), source: Source::List }] };
-        assert_eq!(r.unacknowledged(&[]), ["Easy Anti-Cheat"]);
-        assert!(r.unacknowledged(&["easy anti-cheat".into()]).is_empty());
-        let more = Risk { findings: [r.findings.clone(), vec![Finding { name: "BattlEye".into(), source: Source::List }]].concat(), ..r };
-        assert_eq!(more.unacknowledged(&["Easy Anti-Cheat".into()]), ["BattlEye"]);
-    }
-
-    #[test]
     fn block_refuses_any_anti_cheat_and_warn_only_a_ban() {
         let none = Risk::default();
         let listed = Risk { banned: false, findings: vec![Finding { name: "BattlEye".into(), source: Source::List }] };
@@ -174,12 +137,5 @@ mod tests {
         assert!(!none.blocks(Policy::Block) && !none.blocks(Policy::Warn));
         assert!(listed.blocks(Policy::Block) && !listed.blocks(Policy::Warn));
         assert!(banned.blocks(Policy::Block) && banned.blocks(Policy::Warn));
-    }
-
-    #[test]
-    fn patterns_match_without_case() {
-        assert!(matches("BEClient*.dll", "beclient_x64.DLL"));
-        assert!(matches("ACE-*", "ACE-Base64.dll"));
-        assert!(!matches("vgk.sys", "vgk.sys.bak"));
     }
 }

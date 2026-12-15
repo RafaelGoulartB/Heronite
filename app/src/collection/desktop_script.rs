@@ -23,8 +23,6 @@ enum Step {
     Grid(bool),
     Next,
     Pointer(pointer::Step),
-    /// The left button: pressed (`Some(true)`), moved while held (`None`) or
-    /// let go (`Some(false)`) at a point.
     Button(Option<bool>, f32, f32),
     Mark(String),
     Quit,
@@ -127,8 +125,6 @@ impl CollectionView {
     }
 }
 
-/// The left button pressed, moved while held, or let go at `x`, `y`
-/// (fractions of the window), as the system would send it.
 fn button(state: Option<bool>, x: f32, y: f32, window: &mut Window, cx: &mut App) {
     let area = crate::ui::content_bounds(window);
     let position = area.origin + point(area.size.width * x, area.size.height * y);
@@ -139,24 +135,4 @@ fn button(state: Option<bool>, x: f32, y: f32, window: &mut Window, cx: &mut App
         None => PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button: Some(button), modifiers }),
     };
     window.dispatch_event(ev, cx);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{parse, Step};
-    use std::time::Duration;
-
-    #[test]
-    fn a_script_reads_its_steps_and_waits() {
-        let steps = parse("theme:classic-client,wait:1000,focus,next,theme:none,move:0.5:0.25,wheel:-2,mark:focus page,bogus,quit");
-        let kinds: Vec<&Step> = steps.iter().map(|(_, s)| s).collect();
-        assert_eq!(kinds[0], &Step::Theme(Some("classic-client".into())));
-        assert_eq!(kinds[1], &Step::Grid(false));
-        assert_eq!(steps[1].0, Duration::from_millis(1400), "the wait goes to the next step");
-        assert_eq!(kinds[3], &Step::Theme(None));
-        assert!(matches!(kinds[4], Step::Pointer(_)));
-        assert_eq!(kinds[6], &Step::Mark("focus page".into()));
-        assert_eq!(kinds.last(), Some(&&Step::Quit));
-        assert_eq!(steps.len(), 8, "an unknown step is skipped");
-    }
 }

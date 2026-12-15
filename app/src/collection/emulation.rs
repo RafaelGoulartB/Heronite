@@ -1,8 +1,3 @@
-//! Emulation hooks of the Collection: the "Add emulated games" dialog, the
-//! pre-launch flow of emulated games (pick a disc, pick a save state) and the
-//! idle jobs (ROM auto-scan, scheduled config backup). What happens after a
-//! session (save-state key, Ludusavi backup) is `services::session`.
-
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -23,10 +18,6 @@ use heronite_i18n::{tr, trn};
 /// How long after start the Collection scans the saved ROM folders.
 const STARTUP_SCAN_DELAY: Duration = Duration::from_secs(4);
 
-/// Brings `is_installed` of the local games (Steam, executables, ROMs) in
-/// line with the disk. Blocking. Returns whether something changed. One at a
-/// time (start, the refresh button, Steam's files changing, the window
-/// active again): two at once would both add a Steam game found installed.
 pub(super) fn refresh_install_states(paths: &heronite_data::DataPaths) -> bool {
     static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _running = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
@@ -74,8 +65,7 @@ impl CollectionView {
         self.dialog_sub = None;
     }
 
-    /// Emulated games get the Collection pre-launch flow. Returns `true` when
-    /// the click was handled here.
+    /// Emulated games get the Collection pre-launch flow.
     pub(super) fn start_emulated(&mut self, game: &CollectionGame, cx: &mut Context<Self>) -> bool {
         if game.launch_kind.as_deref() != Some("emulator") {
             return false;
@@ -111,8 +101,6 @@ impl CollectionView {
         self.open_dialog(view, cx);
     }
 
-    /// After the ROM is known: remember it, offer save states if there are any,
-    /// otherwise launch.
     fn emu_continue(&mut self, key: String, rom: Option<String>, cx: &mut Context<Self>) {
         let Some(game) = self.lib.as_ref().and_then(|l| l.get(&key)).cloned() else { return };
         let paths = self.data_paths.clone();
@@ -202,8 +190,6 @@ impl CollectionView {
         }
     }
 
-    /// Runs the background install-presence check on the current library,
-    /// skipping games currently downloading, moving, verifying, or running.
     pub(super) fn scan_install_health(&self, stale_only: bool, cx: &mut Context<Self>) {
         let Some(lib) = self.lib.clone() else { return };
         let mut active: std::collections::HashSet<String> = self.playing.keys().cloned().collect();
@@ -222,12 +208,6 @@ impl CollectionView {
         });
     }
 
-    /// The refresh button: updates the install states (a game uninstalled
-    /// from Steam), scans the saved ROM folders (`autoScanOnRefresh` ones)
-    /// off the UI thread, then reloads the library; the spinner runs
-    /// for both. The Steam library, store clients and other launchers turned
-    /// on are read again too. Like Heronite's `handleRefreshAll`: new games
-    /// are added, none are ever removed.
     pub(super) fn refresh_all(&mut self, cx: &mut Context<Self>) {
         if self.refreshing {
             return;
@@ -266,8 +246,7 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// Toast for the games a ROM scan added. `reload` = reload the library
-    /// when something was added (the refresh button reloads anyway).
+    /// Toast for the games a ROM scan added.
     fn after_rom_scan(&mut self, res: anyhow::Result<AutoScanReport>, reload: bool, cx: &mut Context<Self>) {
         match res {
             Ok(report) => {

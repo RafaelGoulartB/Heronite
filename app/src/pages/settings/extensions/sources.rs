@@ -1,7 +1,3 @@
-//! Host-owned options catalogs for Settings Schema v2 (`options_from` and
-//! `rows_from`: `heronite:statuses|categories|platforms|stores|smart_groups`
-//! and `setting:<list_key>`). Always loaded off the UI thread.
-
 use std::collections::BTreeMap;
 
 use heronite_data::categories::Categories;
@@ -10,7 +6,6 @@ use heronite_data::DataPaths;
 use heronite_ext::schema::{Choice, OptionsSource};
 use serde_json::Value;
 
-/// Canonical `(id, display_label)` options loaded from Heronite's data files.
 #[derive(Clone, Debug, Default)]
 pub(super) struct HostOptionsCatalog {
     pub statuses: Vec<(String, String)>,
@@ -20,7 +15,7 @@ pub(super) struct HostOptionsCatalog {
     pub smart_groups: Vec<(String, String)>,
 }
 
-/// Loads all `heronite:*` option lists from `paths`. Blocking: run on a worker thread.
+/// Loads all `heronite:*` option lists from `paths`.
 pub(super) fn load_catalog(paths: &DataPaths) -> HostOptionsCatalog {
     let statuses = heronite_data::status::load_statuses(paths)
         .unwrap_or_else(|_| heronite_data::status::default_statuses())

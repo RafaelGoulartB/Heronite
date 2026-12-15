@@ -1,11 +1,3 @@
-//! "Launch problem": why a game closed right after starting
-//! (`crate::diagnosis`), the log lines that show it, and its fixes. The fix
-//! offered first applies with one click and starts the game again; a
-//! command to run in a terminal is copied instead.
-//!
-//! The Collection opens it with the report of a run that just ended, or
-//! from "Troubleshoot" with the report of the last session.
-
 mod console;
 mod render;
 
@@ -22,7 +14,6 @@ use heronite_launch::diagnose::Fix;
 use super::DialogEvent;
 use crate::diagnosis::{self, Report};
 
-/// Output lines kept while a fix runs.
 const LINES: usize = 4;
 
 /// What the dialog asks of the Collection.
@@ -37,22 +28,12 @@ pub struct Actions {
     pub running: Rc<dyn Fn(&App) -> bool>,
 }
 
-/// A fix of the report: (finding, fix) indices.
 type At = (usize, usize);
 
 enum State {
     Idle,
-    /// `stop`: cancelled (no further winetricks component starts).
-    Working {
-        at: At,
-        lines: Vec<String>,
-        pid: Arc<AtomicU32>,
-        stop: Arc<AtomicBool>,
-    },
-    Failed {
-        at: At,
-        message: String,
-    },
+    Working { at: At, lines: Vec<String>, pid: Arc<AtomicU32>, stop: Arc<AtomicBool> },
+    Failed { at: At, message: String },
 }
 
 enum Msg {
@@ -65,7 +46,6 @@ pub struct LaunchProblemDialog {
     report: Arc<Report>,
     actions: Actions,
     state: State,
-    /// The fix whose command was copied.
     copied: Option<At>,
     scroll: ScrollHandle,
     console_list: crate::console::list::ListNav,
@@ -82,7 +62,6 @@ impl LaunchProblemDialog {
         self.report.findings.get(at.0)?.fixes.get(at.1)
     }
 
-    /// "Launch problem" right after a failed start, "Troubleshoot" when asked.
     fn title(&self) -> &'static str {
         match self.report.ended {
             Some(_) => heronite_i18n::tr!("Launch problem"),
@@ -94,8 +73,6 @@ impl LaunchProblemDialog {
         matches!(self.state, State::Working { .. })
     }
 
-    /// Runs the fix at `at`: copies a command, asks the store to verify, or
-    /// applies the change on a thread and starts the game once it worked.
     fn run_fix(&mut self, at: At, cx: &mut Context<Self>) {
         let Some(fix) = self.fix(at).cloned() else { return };
         if self.busy() {
@@ -181,7 +158,6 @@ impl LaunchProblemDialog {
         cx.notify();
     }
 
-    /// Stops winetricks (its process group) and the components after it.
     fn cancel(&mut self, cx: &mut Context<Self>) {
         let State::Working { pid, stop, .. } = &self.state else { return };
         stop.store(true, Ordering::SeqCst);

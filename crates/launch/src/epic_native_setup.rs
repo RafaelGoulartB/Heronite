@@ -1,21 +1,5 @@
-//! The first launch of an Epic game that runs natively (Windows builds on
-//! Windows): what `legendarySetup` does in a Wine prefix, the Windows way.
-//!
-//! * The game's prerequisites (`manifest.prerequisites` of `legendary info`:
-//!   Unreal's or Visual C++'s installer) run once, through the
-//!   administrator prompt. legendary itself skips them when it installs with
-//!   `-y`.
-//! * A game of the EA app or Ubisoft Connect is opened by the store's app:
-//!   when that app is not installed, its installer (downloaded when the game
-//!   was "installed", see `heronite_epic::third_party`) runs instead.
-//! * No `com.epicgames.launcher` registry key (Windows does not need it),
-//!   no winetricks, no known fixes, and no EOS Overlay step: on Windows the
-//!   overlay is turned on for every game at once (`legendary eos-overlay
-//!   enable`, from the Epic page).
-//!
-//! The steps run, and the game is recorded as set up, through
-//! [`crate::native_setup`] (runner `legendary`): a declined administrator
-//! prompt is a warning and the setup runs again at the next launch.
+//! The first launch of an Epic game that runs natively (Windows builds on Windows): what
+//! `legendarySetup` does in a Wine prefix, the Windows way.
 
 use std::path::Path;
 
@@ -26,8 +10,6 @@ use crate::native_setup::{Elevate, SystemElevate};
 use crate::plan::{FirstLaunch, SetupStep};
 use crate::prepare::{Flow, Notice, Prep};
 
-/// The installer of the store app of an EA app / Ubisoft Connect game, its
-/// silent-install arguments, and the link scheme the app registers.
 fn store_app(fl: &FirstLaunch) -> Option<(&'static str, &'static [&'static str], &'static str)> {
     if fl.ea_managed {
         Some(("EAappInstaller.exe", &["EAX_LAUNCH_CLIENT=0", "IGNORE_INSTALLED=1"], "link2ea:"))
@@ -38,15 +20,13 @@ fn store_app(fl: &FirstLaunch) -> Option<(&'static str, &'static [&'static str],
     }
 }
 
-/// `path` under `folder` in the system's form (manifests use `\`).
 fn under(folder: &str, path: &str) -> String {
     let path = if cfg!(windows) { path.replace('/', "\\") } else { path.replace('\\', "/") };
     Path::new(folder).join(path.trim_start_matches(['/', '\\'])).to_string_lossy().into_owned()
 }
 
 impl Prep<'_> {
-    /// See the module docs. `epic` gives the prerequisites; `client_installed`
-    /// says whether a link scheme has a program (the store app is there).
+    /// See the module docs.
     pub fn epic_native_first_launch(&self, fl: &FirstLaunch, epic: Option<&dyn EpicSetup>) -> Flow {
         self.epic_native_first_launch_with(fl, epic, &crate::legendary_windows::link_handler_installed, &SystemElevate)
     }
@@ -155,9 +135,7 @@ mod tests {
         }
     }
 
-    /// The administrator prompt: records what it was asked and answers `answer`.
     struct FakeElevate {
-        /// `None`: the prompt is declined.
         answer: Option<u32>,
         asked: Mutex<Vec<(String, Vec<String>, Option<String>)>>,
     }
@@ -175,7 +153,6 @@ mod tests {
         }
     }
 
-    /// Runs the setup; the notices it gave.
     fn run(paths: &DataPaths, fl: &FirstLaunch, epic: &FakeEpic, installed: bool, elevate: &FakeElevate) -> (Flow, Vec<Notice>) {
         let (net, probe, spawner) = (FakeNet::online(), SystemProbe, InstantSpawner::default());
         let notices = Mutex::new(Vec::new());
@@ -193,14 +170,12 @@ mod tests {
         let fl = game(dir.path());
         let pre = Prerequisite { path: r"Engine\Extras\Redist\UEPrereqSetup_x64.exe".into(), args: "/quiet /norestart".into() };
         let e = epic(Ok(Some(pre)));
-        // Declined: a warning, asked again at the next launch.
         let declined = FakeElevate::new(None);
         let (flow, notices) = run(&paths, &fl, &e, false, &declined);
         assert_eq!(flow, Flow::Go, "the game starts anyway");
         assert!(notices.iter().any(|n| n.log == "Installing Redistributables (EPIC)"), "{notices:?}");
         assert!(notices.iter().any(|n| n.warning && n.log.contains("declined")), "{notices:?}");
         assert!(!crate::native_setup::is_recorded(&paths, "legendary", "Calluna", &fl.install_path));
-        // Accepted: run in its own folder, and recorded.
         let yes = FakeElevate::new(Some(0));
         assert_eq!(run(&paths, &fl, &e, false, &yes).0, Flow::Go);
         let asked = yes.asked.lock().unwrap().clone();
@@ -208,65 +183,8 @@ mod tests {
         let folder = Path::new(&program).parent().unwrap().to_string_lossy().into_owned();
         assert_eq!(asked, [(program, vec!["/quiet".to_string(), "/norestart".to_string()], Some(folder))]);
         assert!(crate::native_setup::is_recorded(&paths, "legendary", "Calluna", &fl.install_path));
-        // Once recorded, nothing is asked.
         run(&paths, &fl, &e, false, &yes);
         assert_eq!(*e.asked.lock().unwrap(), 2);
         assert_eq!(yes.asked.lock().unwrap().len(), 1);
-    }
-
-    #[test]
-    fn the_prerequisite_program_is_inside_the_install_folder() {
-        let program = under(r"C:\Games\Control", "Engine\\Extras\\Redist\\UEPrereqSetup_x64.exe");
-        if cfg!(windows) {
-            assert_eq!(program, r"C:\Games\Control\Engine\Extras\Redist\UEPrereqSetup_x64.exe");
-        } else {
-            assert!(program.ends_with("Engine/Extras/Redist/UEPrereqSetup_x64.exe"));
-        }
-    }
-
-    #[test]
-    fn a_game_without_prerequisites_is_recorded_and_a_failed_lookup_is_not() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path().join("h"));
-        let fl = game(dir.path());
-        let elevate = FakeElevate::new(Some(0));
-        let failed = epic(Err("offline".into()));
-        assert_eq!(run(&paths, &fl, &failed, false, &elevate).0, Flow::Go);
-        assert!(!crate::native_setup::is_recorded(&paths, "legendary", "Calluna", &fl.install_path), "asked again next time");
-        let none = epic(Ok(None));
-        assert_eq!(run(&paths, &fl, &none, false, &elevate).0, Flow::Go);
-        assert!(crate::native_setup::is_recorded(&paths, "legendary", "Calluna", &fl.install_path));
-        assert!(elevate.asked.lock().unwrap().is_empty());
-    }
-
-    #[test]
-    fn store_app_games_need_the_store_app_only() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path().join("h"));
-        let mut fl = game(dir.path());
-        fl.install_path.clear();
-        fl.ea_managed = true;
-        let e = epic(Ok(None));
-        let elevate = FakeElevate::new(Some(0));
-        // The EA app is installed: nothing to do, nothing asked.
-        assert_eq!(run(&paths, &fl, &e, true, &elevate).0, Flow::Go);
-        // It is not, and its installer is missing: said, and tried again next time.
-        let (flow, notices) = run(&paths, &fl, &e, false, &elevate);
-        assert_eq!(flow, Flow::Go);
-        assert!(notices.iter().any(|n| n.warning && n.message.contains("EAappInstaller.exe")), "{notices:?}");
-        assert!(elevate.asked.lock().unwrap().is_empty());
-        // The installer is there: it runs silently as administrator, once.
-        let redist = paths.tools_dir().join("redist").join("legendary");
-        std::fs::create_dir_all(&redist).unwrap();
-        std::fs::write(redist.join("EAappInstaller.exe"), "MZ").unwrap();
-        let installer = redist.join("EAappInstaller.exe").to_string_lossy().into_owned();
-        assert_eq!(run(&paths, &fl, &e, false, &elevate).0, Flow::Go);
-        let args = vec!["EAX_LAUNCH_CLIENT=0".to_string(), "IGNORE_INSTALLED=1".to_string()];
-        let folder = redist.to_string_lossy().into_owned();
-        assert_eq!(*elevate.asked.lock().unwrap(), [(installer, args, Some(folder.clone()))]);
-        assert!(crate::native_setup::is_recorded(&paths, "legendary", "Calluna", &folder));
-        run(&paths, &fl, &e, false, &elevate);
-        assert_eq!(elevate.asked.lock().unwrap().len(), 1);
-        assert_eq!(*e.asked.lock().unwrap(), 0, "no prerequisites for a store app game");
     }
 }

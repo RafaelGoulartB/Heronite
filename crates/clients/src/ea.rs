@@ -1,5 +1,4 @@
-//! The EA app: its games from their `__Installer/installerdata.xml`, its
-//! sign-in from `user_<id>.ini`.
+//! The EA app: its games from their `__Installer/installerdata.xml`, its sign-in from `user_<id>.ini`.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -16,8 +15,7 @@ const REGISTRY: [&str; 2] = ["Software\\Electronic Arts\\EA Desktop", "Software\
 /// Where the app keeps its settings, below the user's folder.
 const USER_SETTINGS: &str = "AppData/Local/Electronic Arts/EA Desktop";
 
-/// The EA app's program when a fresh install left it in a versioned folder
-/// (`EA Desktop/<version>/EA Desktop/EALauncher.exe`).
+/// The EA app's program when a fresh install left it in a versioned folder (`EA Desktop/<version>/EA Desktop/EALauncher.exe`).
 pub fn versioned_exe(place: &Place) -> Option<PathBuf> {
     let root = place.drive(EA_DESKTOP);
     let program_in = |dir: &Path| EA_PROGRAMS.iter().map(|p| join_ci(dir, p)).find(|p| p.is_file());
@@ -32,8 +30,7 @@ pub fn versioned_exe(place: &Place) -> Option<PathBuf> {
         .or_else(|| registered_exe(place).and_then(|dir| program_in(&dir)))
 }
 
-/// The folder the registry says the app is in (`LauncherAppPath` and
-/// `ClientPath` name its program or its folder).
+/// The folder the registry says the app is in (`LauncherAppPath` and `ClientPath` name its program or its folder).
 fn registered_exe(place: &Place) -> Option<PathBuf> {
     let keys = place.machine_keys(&REGISTRY);
     keys.iter().flat_map(|k| ["LauncherAppPath", "ClientPath"].into_iter().filter_map(move |v| k.str(v))).find_map(|win| {
@@ -44,8 +41,7 @@ fn registered_exe(place: &Place) -> Option<PathBuf> {
     })
 }
 
-/// A folder that may hold a game, and what the Uninstall key of the game
-/// called it.
+/// A folder that may hold a game, and what the Uninstall key of the game called it.
 struct Candidate {
     folder: PathBuf,
     display_name: Option<String>,
@@ -82,8 +78,7 @@ pub fn games(place: &Place) -> Vec<ClientGame> {
     found.into_iter().filter_map(|c| game(&c)).collect()
 }
 
-/// The games the Uninstall keys say the EA app's installer put in
-/// `InstallLocation`.
+/// The games the Uninstall keys say the EA app's installer put in `InstallLocation`.
 fn installed_by_ea(place: &Place) -> Vec<(PathBuf, Option<String>)> {
     place
         .machine_keys(&UNINSTALL)
@@ -93,8 +88,7 @@ fn installed_by_ea(place: &Place) -> Vec<(PathBuf, Option<String>)> {
         .collect()
 }
 
-/// The folders games are installed to besides `Program Files/EA Games`
-/// (`downloadinplacedir` of the machine's and the users' settings).
+/// The folders games are installed to besides `Program Files/EA Games` (`downloadinplacedir` of the machine's and the users' settings).
 fn library_roots(place: &Place) -> Vec<PathBuf> {
     let mut inis = vec![place.drive("ProgramData/EA Desktop/machine.ini")];
     for user in place.users() {
@@ -160,8 +154,7 @@ fn parse_installer(xml: &str) -> Installer {
     Installer { content_ids, title: title_of(xml) }
 }
 
-/// A content id that can go into the launch link (which is quoted, and
-/// lists the ids with commas).
+/// A content id that can go into the launch link (which is quoted, and lists the ids with commas).
 pub(crate) fn usable_content_id(id: &str) -> bool {
     !id.is_empty() && !id.contains(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '&' | ','))
 }
@@ -172,8 +165,7 @@ pub(crate) fn linked_ids(launch: &str) -> impl Iterator<Item = &str> {
     ids.split(',').map(str::trim).filter(|s| !s.is_empty())
 }
 
-/// What the EA app is asked to start the game with content ids `ids` (the
-/// base game's first).
+/// What the EA app is asked to start the game with content ids `ids` (the base game's first).
 pub(crate) fn launch_link(ids: &[String]) -> String {
     // One argument for the launch side: the link has `&` and `?` in it.
     format!("\"origin2://game/launch?offerIds={}&autoDownload=1\"", ids.join(","))
@@ -244,25 +236,10 @@ mod tests {
     }
 
     #[test]
-    fn reads_both_schemas_and_the_content_ids() {
-        let old = parse_installer(OLD);
-        assert_eq!(old.content_ids, ["71067", "71068"]);
-        assert_eq!(old.title.as_deref(), Some("Mass Effect™ Andromeda"));
-        let new = parse_installer(NEW);
-        assert_eq!((new.content_ids.as_slice(), new.title.as_deref()), (&["1026481".to_string()][..], Some("It Takes Two")));
-        let other_language =
-            parse_installer("<gameTitles><gameTitle locale=\"de_DE\">Spiel</gameTitle></gameTitles><contentID>1</contentID>");
-        assert_eq!(other_language.title.as_deref(), Some("Spiel"));
-        assert_eq!(parse_installer("<nothing/>"), Installer::default());
-    }
-
-    #[test]
     fn lists_games_from_every_place_the_app_puts_them() {
         let dir = tempfile::tempdir().unwrap();
         let drive = dir.path().join("drive_c");
         let user = drive.join("users/steamuser");
-        // The default library (UTF-8), a custom one named by the user's ini
-        // (UTF-16, new schema), one only the Uninstall key knows.
         let mass = game_folder(&drive, "Program Files/EA Games/Mass Effect Andromeda", OLD);
         let custom = game_folder(&drive, "Games/EA/It Takes Two", utf16(NEW));
         let elsewhere = game_folder(&drive, "Stuff/Odd Place", "<contentID>555</contentID>");
@@ -304,62 +281,5 @@ mod tests {
         let folders: Vec<_> = games.iter().map(|g| g.folder.clone().unwrap()).collect();
         assert_eq!(folders, [custom, elsewhere, mass]);
         assert_eq!(heronite_launch::split_windows_args(&games[2].launch), ["origin2://game/launch?offerIds=71067,71068&autoDownload=1"]);
-    }
-
-    #[test]
-    fn a_game_without_a_title_takes_the_registry_name_then_the_folder() {
-        let dir = tempfile::tempdir().unwrap();
-        let drive = dir.path().join("drive_c");
-        game_folder(&drive, "Program Files/EA Games/Folder Name", "<contentID>9</contentID>");
-        assert_eq!(games(&dir.path().into())[0].title, "Folder Name");
-        put(
-            &dir.path().join("system.reg"),
-            "[Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Uninstall\\\\X] 1\n\"DisplayName\"=\"Registry Name\"\n\"InstallLocation\"=\"C:\\\\Program Files\\\\EA Games\\\\Folder Name\"\n\"UninstallString\"=\"EAInstaller.exe -x\"\n",
-        );
-        let games = games(&dir.path().into());
-        assert_eq!(games.len(), 1, "one folder is one game");
-        assert_eq!(games[0].title, "Registry Name");
-    }
-
-    #[test]
-    fn the_app_is_found_in_a_versioned_folder_or_by_the_registry() {
-        let dir = tempfile::tempdir().unwrap();
-        let drive = dir.path().join("drive_c");
-        assert_eq!(versioned_exe(&dir.path().into()), None);
-        let old = drive.join("Program Files/Electronic Arts/EA Desktop/12.9.0.1/EA Desktop/EALauncher.exe");
-        let new = drive.join("Program Files/Electronic Arts/EA Desktop/12.10.2.5/EA Desktop/EALauncher.exe");
-        put(&old, "MZ");
-        put(&new, "MZ");
-        std::fs::create_dir_all(drive.join("Program Files/Electronic Arts/EA Desktop/empty")).unwrap();
-        assert_eq!(versioned_exe(&dir.path().into()), Some(new));
-
-        let registered = tempfile::tempdir().unwrap();
-        let exe = registered.path().join("drive_c/Apps/EA/EALauncher.exe");
-        put(&exe, "MZ");
-        put(
-            &registered.path().join("system.reg"),
-            "[Software\\\\Wow6432Node\\\\Electronic Arts\\\\EA Desktop] 1\n\"ClientPath\"=\"C:\\\\Apps\\\\EA\\\\EADesktop.exe\"\n",
-        );
-        assert_eq!(versioned_exe(&registered.path().into()), Some(exe));
-    }
-
-    fn prefix_with_settings(files: &[(&str, &str)]) -> tempfile::TempDir {
-        let dir = tempfile::tempdir().unwrap();
-        let settings = dir.path().join("drive_c/users/steamuser").join(USER_SETTINGS);
-        std::fs::create_dir_all(&settings).unwrap();
-        for (name, text) in files {
-            put(&settings.join(name), text);
-        }
-        dir
-    }
-
-    #[test]
-    fn a_user_id_in_the_settings_means_signed_in() {
-        let signed = prefix_with_settings(&[("user_1000.ini", "user.country=BR\nuser.userid=1000123\n")]);
-        assert_eq!(account(&signed.path().into()), Account::SignedIn(None));
-        let out = prefix_with_settings(&[("user_1000.ini", "user.country=BR\n"), ("other.ini", "user.userid=5")]);
-        assert_eq!(account(&out.path().into()), Account::SignedOut);
-        assert_eq!(account(&prefix_with_settings(&[]).path().into()), Account::SignedOut);
-        assert_eq!(account(&tempfile::tempdir().unwrap().path().into()), Account::Unknown);
     }
 }

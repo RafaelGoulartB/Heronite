@@ -1,12 +1,5 @@
-//! The platforms of emulated games: the app's platform ids (the emulator
-//! catalog's and Playnite's `platformId`, `nintendo_super_nes`), how the
-//! Collection names them, and how each database a source reads names them.
-//!
-//! One row per platform. A source of emulated games adds a column (a
-//! [`Database`] variant and its names in each row); [`Platform::names_in`]
-//! gives them. [`resolve`] works out the platform of a Collection game whose
-//! entry does not say it (games brought in from Playnite or added by hand
-//! have no `platformId`, or `other`).
+//! The platforms of emulated games: the app's platform ids (the emulator catalog's and Playnite's
+//! `platformId`, `nintendo_super_nes`).
 
 use std::path::Path;
 
@@ -15,9 +8,7 @@ use heronite_data::models::LocalGameMeta;
 /// A database a source matches platforms against.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Database {
-    /// The LaunchBox Games Database (`<Platform>` of `Metadata.xml`).
     LaunchBox,
-    /// libretro-thumbnails (a folder of `thumbnails.libretro.com`).
     Libretro,
 }
 
@@ -27,19 +18,9 @@ pub struct Platform {
     pub id: &'static str,
     /// As the Collection names it (IGDB's names, which the metadata uses).
     pub name: &'static str,
-    /// What also names it, as [`normalize`] leaves it: folder names of ROM
-    /// collections (EmuDeck, RetroDECK, ES-DE), names of emulators made for
-    /// it alone, other databases' names.
     aliases: &'static [&'static str],
-    /// ROM file extensions only this platform uses (lower case).
     extensions: &'static [&'static str],
-    /// LaunchBox's platforms, the main one first.
     launchbox: &'static [&'static str],
-    /// libretro-thumbnails' systems (folder names), the main one first.
-    /// Empty: no system, or one with too few pictures to be worth asking
-    /// (PlayStation 3 and 4, Vita, Xbox 360 have under 70), or one named by
-    /// something other than the dump (arcade: MAME's descriptions; DOS and
-    /// ScummVM: titles, while the game's file is an executable).
     libretro: &'static [&'static str],
 }
 
@@ -334,7 +315,6 @@ pub static PLATFORMS: &[Platform] = &[
         &["Windows", "Windows 3.X"],
         &[],
     ),
-    // The emulator catalog's ScummVM profile.
     p("pc", "PC", &["scummvm"], &["scummvm"], &["ScummVM", "MS-DOS", "Windows"], &[]),
 ];
 
@@ -373,20 +353,16 @@ pub fn by_extension(ext: &str) -> Option<&'static Platform> {
     found.next().is_none().then_some(first)
 }
 
-/// A folder of a ROM collection that names a platform: `PS2`, `snes`,
-/// `PS3_Games`, `Mega Drive ROMs`.
 fn by_folder(name: &str) -> Option<&'static Platform> {
     let key = normalize(name);
     let trimmed = ["games", "roms", "isos", "rom", "iso", "collection"].iter().find_map(|s| key.strip_suffix(s)).unwrap_or(&key);
     by_name(&key).or_else(|| (!trimmed.is_empty()).then(|| by_name(trimmed)).flatten())
 }
 
-/// The folders and file of a path written on any system (`/` or `\`).
 fn parts(path: &str) -> Vec<&str> {
     path.split(['/', '\\']).filter(|s| !s.is_empty()).collect()
 }
 
-/// A ROM path of the entry with `{InstallDir}` replaced by its folder.
 fn expand(meta: &LocalGameMeta, path: &str) -> String {
     match meta.windows_install_directory.as_deref() {
         Some(dir) if path.contains("{InstallDir}") => path.replace("{InstallDir}", dir.trim_end_matches(['/', '\\'])),
@@ -394,22 +370,18 @@ fn expand(meta: &LocalGameMeta, path: &str) -> String {
     }
 }
 
-/// The ROM a game plays: the one picked, else the first listed.
 fn rom_path(meta: &LocalGameMeta) -> Option<String> {
     let picked = meta.selected_rom_path.as_deref().filter(|p| !p.trim().is_empty());
     let first = || meta.roms.as_ref()?.iter().map(|r| r.path.as_str()).find(|p| !p.trim().is_empty());
     picked.or_else(first).map(|p| expand(meta, p))
 }
 
-/// Files that start a game without naming it: a PlayStation 3 or Vita
-/// game's `EBOOT.BIN`, a Wii U game's `.rpx`, an Xbox game's `default.xbe`.
 fn is_boot_file(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     let ext = Path::new(&lower).extension().and_then(|e| e.to_str()).unwrap_or("");
     matches!(lower.as_str(), "eboot.bin" | "default.xbe" | "default.xex" | "param.sfo") || matches!(ext, "rpx" | "elf" | "dol")
 }
 
-/// Folders inside a game's dump that do not name it.
 fn is_generic_folder(name: &str) -> bool {
     let key = normalize(name);
     matches!(
@@ -446,12 +418,8 @@ pub fn rom_file(meta: &LocalGameMeta) -> Option<String> {
     folders.iter().rev().find(|f| !is_generic_folder(f) && !f.ends_with(':')).map(|f| (*f).to_owned())
 }
 
-/// The platform of an emulated game, from the first that says it: the
-/// entry's `platformId`, the ROM's extension when only one platform uses
-/// it, the emulator's name, a folder of the ROM's path or of the game's
-/// folder (`…/PS2/…`), else the record's platforms when they name exactly
-/// one emulated platform. Reads nothing: everything is in `meta` and
-/// `record_platforms`.
+/// The platform of an emulated game, from the first that says it: the entry's `platformId`, the
+/// ROM's extension when only one platform uses it.
 pub fn resolve(meta: &LocalGameMeta, record_platforms: &[String]) -> Option<&'static Platform> {
     if let Some(p) = meta.platform_id.as_deref().and_then(by_id) {
         return Some(p);
@@ -468,7 +436,6 @@ pub fn resolve(meta: &LocalGameMeta, record_platforms: &[String]) -> Option<&'st
     }
     let folders = rom.iter().chain(meta.windows_install_directory.iter()).flat_map(|path| {
         let parts = parts(path);
-        // The ROM's own folders, nearest first; not the file.
         let n = if rom.as_deref() == Some(path.as_str()) { parts.len().saturating_sub(1) } else { parts.len() };
         parts.into_iter().take(n).rev().collect::<Vec<_>>()
     });

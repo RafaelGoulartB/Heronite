@@ -1,5 +1,3 @@
-//! Console rows of the Steam tabs (see `settings_panel::steam`).
-
 use std::rc::Rc;
 
 use gpui_kit::*;
@@ -34,7 +32,6 @@ impl SettingsPanel {
         v
     }
 
-    /// "Restart Steam", asking once before Steam's games close.
     fn c_restart(&self) -> Vec<Item> {
         if !self.steam.as_ref().is_some_and(|s| s.can_restart) {
             return Vec::new();

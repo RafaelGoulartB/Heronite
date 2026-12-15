@@ -1,8 +1,3 @@
-//! Add / edit one emulator: name, executable and launch kind, and its
-//! profiles (system, arguments, extensions, RetroArch core). Used by the
-//! Emulators page. Writes `local_library/emulators.json` through
-//! `heronite_emulation::store`.
-
 mod console;
 mod profiles;
 mod render;
@@ -24,10 +19,8 @@ use crate::theme;
 use crate::ui::dialog::{dialog, DialogProps};
 use crate::ui::fields::new_input;
 
-/// How an emulator runs on Linux (Windows has no choice: as it is).
 const KINDS: [(&str, &str); 3] = [("native", n_!("Native (Linux)")), ("flatpak", "Flatpak"), ("wine", n_!("Windows program (Wine)"))];
 
-/// A picked Windows program runs through Wine on Linux.
 fn kind_of_pick(path: &str, current: &str) -> String {
     if !cfg!(windows) && path.to_lowercase().ends_with(".exe") {
         "wine".into()
@@ -36,14 +29,10 @@ fn kind_of_pick(path: &str, current: &str) -> String {
     }
 }
 
-/// Whether the emulator offers its Ludusavi entry: only where save backups
-/// run.
 fn offers_saves() -> bool {
     heronite_platform::supported(heronite_platform::Feature::SaveBackups)
 }
 
-/// The custom games of the Ludusavi set in Settings → Saves (spawns it:
-/// off the UI thread). Empty where save backups do not run.
 fn ludusavi_games(paths: &DataPaths) -> Vec<String> {
     if !offers_saves() {
         return vec![];
@@ -57,7 +46,6 @@ fn ludusavi_games(paths: &DataPaths) -> Vec<String> {
     )
 }
 
-/// RetroArch's core files on this system.
 const CORE_EXT: &str = if cfg!(windows) { "dll" } else { "so" };
 
 fn core_label() -> &'static str {
@@ -74,18 +62,13 @@ enum Menu {
     Definition,
     Kind,
     WorkingDir,
-    /// The open profile's System.
     System,
 }
 
-/// Inputs of the profile being edited.
 struct ProfileForm {
     name: Entity<InputState>,
-    /// What the System select picks (a custom one's name is `system_custom`).
     system: SystemSelection,
-    /// The name of a System of the user's own.
     system_custom: Entity<InputState>,
-    /// The System menu's search box.
     system_filter: Entity<InputState>,
     arguments: Entity<InputState>,
     extensions: Entity<InputState>,
@@ -107,17 +90,12 @@ pub struct EmulatorEditDialog {
     executable: Entity<InputState>,
     install_dir: Entity<InputState>,
     flatpak_id: Entity<InputState>,
-    /// `UserEmulator::ludusavi_entry`.
     ludusavi_entry: Entity<InputState>,
-    /// The custom games of the user's Ludusavi, offered for the entry.
     ludusavi_games: Vec<String>,
     open_profile: Option<usize>,
     form: Option<ProfileForm>,
     menu: Option<Menu>,
-    /// Input values to apply on the next render (needs a `Window`).
     pending: Vec<(Entity<InputState>, String)>,
-    /// Open the first profile on the next render (needs a `Window`): a new
-    /// Custom emulator shows its System, arguments and extensions at once.
     open_first_on_render: bool,
     saving: bool,
     error: String,
@@ -234,8 +212,6 @@ impl EmulatorEditDialog {
         cx.notify();
     }
 
-    /// An emulator of the chosen definition, for reading what a profile's
-    /// unset fields are (its catalog profile's).
     fn definition_snapshot(&self) -> UserEmulator {
         UserEmulator { definition_id: self.definition_id.clone(), ..Default::default() }
     }
@@ -268,8 +244,6 @@ impl EmulatorEditDialog {
         self.pending.push((input.clone(), value.into()));
     }
 
-    /// Fills the executable from what was detected for the chosen definition
-    /// (only while the executable is empty).
     fn prefill_executable(&mut self, cx: &mut Context<Self>) {
         if !self.create || self.definition_id == "custom" || !text_of(&self.executable, cx).is_empty() {
             return;

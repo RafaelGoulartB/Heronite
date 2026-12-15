@@ -1,9 +1,3 @@
-//! Copies of one game from several stores (`heronite_data::copies`): the
-//! focus panel's Copies card (each copy, Play it, make it the default, take
-//! it out of the group, the possible copies to link, ungroup), the version
-//! a group of ROMs asks for on Play, and the changes that go to every copy
-//! of a grouped card (status, favourite, hidden, categories, rating).
-
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -22,8 +16,6 @@ use crate::theme;
 use crate::ui::{icon, tooltip};
 
 impl CollectionView {
-    /// The games a change to `key` goes to: every copy while copies are
-    /// grouped, so the card does not change when another copy represents it.
     pub(super) fn with_copies(&self, key: &str) -> Vec<Arc<CollectionGame>> {
         let Some(lib) = self.lib.as_ref() else { return Vec::new() };
         if self.ui.group_copies {
@@ -33,8 +25,6 @@ impl CollectionView {
         }
     }
 
-    /// The game's other copies in the context menu and palette ("Play with
-    /// GOG"), and "Ungroup copies".
     pub(super) fn copies_actions(&self, game: &CollectionGame) -> Vec<GameActionItem> {
         let Some(lib) = self.lib.as_ref().filter(|l| l.copies.get(&game.key).is_some()) else { return Vec::new() };
         let all = lib.copies_of(&game.key);
@@ -95,18 +85,11 @@ impl CollectionView {
         self.reload(cx);
     }
 
-    /// Plays (or installs) this copy, whichever copy is the default: what
-    /// the Play / Install button does, for this copy (a GOG, Epic or Amazon
-    /// copy opens its store's install dialog).
     pub(super) fn play_copy(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(game) = self.lib.as_ref().and_then(|l| l.get(key)).cloned() else { return };
         self.install_or_play_on(&game, window, cx);
     }
 
-    /// Play on a group whose installed copies are all ROMs (romhacks,
-    /// regions, revisions of one game) asks which version to play, starting
-    /// on the one Play would start (the default, else the one played last).
-    /// Returns `true` when it asked.
     pub(super) fn ask_which_version(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
         if !self.ui.group_copies {
             return false;
@@ -171,8 +154,6 @@ impl CollectionView {
         self.after_copies_change(res, None, cx);
     }
 
-    /// Takes the copies of `key` apart again: each a game of its own, never
-    /// grouped again by itself. Their records are not touched.
     pub(super) fn ungroup_copies(&mut self, key: &str, cx: &mut Context<Self>) {
         let Some(group) = self.lib.as_ref().and_then(|l| l.copies.get(key)).cloned() else { return };
         let res = copies::unlink(&self.data_paths, &group.members);
@@ -231,8 +212,6 @@ impl CollectionView {
         self.reload(cx);
     }
 
-    /// The Copies card of the focus panel: shown for a game with other copies
-    /// or possible copies.
     pub(super) fn copies_card(&self, key: &SharedString, cx: &mut Context<Self>) -> Option<Div> {
         let lib = self.lib.as_ref()?;
         let group = lib.copies.get(key);
@@ -324,8 +303,6 @@ impl CollectionView {
         Some(card)
     }
 
-    /// One copy: its store, its title when it differs, its own playtime, and
-    /// Play / "Make default" / "Remove from the group".
     fn copy_row(
         &self,
         g: &CollectionGame,
@@ -407,11 +384,6 @@ fn is_rom(g: &CollectionGame) -> bool {
     g.launch_kind.as_deref() == Some("emulator")
 }
 
-/// A copy's store (its emulator for a ROM), what tells it apart from the
-/// other copies (`copies::copy_details`: an edition, a region, a ROM's
-/// file) and its playtime. A ROM leads with its version (romhacks of one
-/// game share their emulator), wrapped rather than cut, as the hack or
-/// region ends the name; its emulator goes under it.
 fn row_base(g: &CollectionGame, detail: Option<String>) -> Div {
     let (store, detail) = match detail {
         Some(version) if is_rom(g) => (version, Some(copies::store_label(g).to_string())),

@@ -1,7 +1,3 @@
-//! Console versions of the game actions that open a dialog on the desktop
-//! (edit playtime, game settings, add game): sheets and pages driven by the
-//! controller.
-
 use gpui_kit::*;
 use heronite_data::playtime::{promote_after_edit, set_playtime_minutes, split_minutes};
 

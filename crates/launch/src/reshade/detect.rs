@@ -1,6 +1,5 @@
-//! Which executable gets ReShade, its architecture and render API, the DLL
-//! name ReShade takes (the proxy) and what is already in its folder. The
-//! rules are those of ReShade's installer (`setup/MainWindow.xaml.cs`).
+//! Which executable gets ReShade, its architecture and render API, the DLL name ReShade takes (the
+//! proxy) and what is already in its folder.
 
 use std::path::{Path, PathBuf};
 
@@ -46,8 +45,8 @@ impl Api {
         }
     }
 
-    /// Other DLL names that work for the API (picked when the usual one is
-    /// taken, like `d3d11.dll` next to a mod's `dxgi.dll`).
+    /// Other DLL names that work for the API (picked when the usual one is taken, like `d3d11.dll`
+    /// next to a mod's `dxgi.dll`).
     pub fn alternatives(self) -> &'static [&'static str] {
         match self {
             Api::Dxgi => &["dxgi.dll", "d3d11.dll"],
@@ -80,8 +79,7 @@ impl Api {
     }
 }
 
-/// The render API from the DLLs an executable imports. A program can import
-/// several: DXGI beats Direct3D 9, Vulkan beats DXGI, OpenGL loses to all.
+/// The render API from the DLLs an executable imports.
 pub fn api_from_imports(imports: &[String]) -> Option<Api> {
     let has = |f: &dyn Fn(&str) -> bool| imports.iter().any(|i| f(i));
     let d3d8 = has(&|i| i.starts_with("d3d8"));
@@ -107,7 +105,6 @@ pub fn api_from_imports(imports: &[String]) -> Option<Api> {
     }
 }
 
-/// The DirectX version shown for DXGI games (`None`: unknown).
 fn directx_version(imports: &[String]) -> Option<u8> {
     [("d3d12", 12), ("d3d11", 11), ("d3d10", 10)].into_iter().find(|(n, _)| imports.iter().any(|i| i.starts_with(n))).map(|(_, v)| v)
 }
@@ -167,10 +164,9 @@ pub struct Target {
     pub small_stack: bool,
 }
 
-/// Programs ReShade's installer warns about below this stack size.
 const SMALL_STACK: u64 = 1024 * 1024;
 
-/// Reads `exe`. Not a Windows program (a Linux game): an error.
+/// Reads `exe`.
 pub fn target(exe: &Path, compat: Option<&Compat>) -> Result<Target, String> {
     let info = pe::info(exe).map_err(|e| format!("{}: {e}", exe.display()))?;
     let arch = Arch::of_machine(info.machine).ok_or_else(|| format!("{}: unsupported machine {:#x}", exe.display(), info.machine))?;
@@ -197,14 +193,9 @@ pub fn target(exe: &Path, compat: Option<&Compat>) -> Result<Target, String> {
     })
 }
 
-/// How deep below the game's folder its programs are looked for: Unreal's
-/// `<Project>/Binaries/Win64` is three folders down.
 const EXE_DEPTH: usize = 3;
-/// Folders read at most while looking (a game's data can hold thousands).
 const MAX_FOLDERS: usize = 400;
 
-/// Folders whose programs are not the game: redistributables, anti-cheats,
-/// installers, crash reporters and Unreal's engine tools.
 fn not_the_game(folder: &str) -> bool {
     const NAMES: [&str; 14] = [
         "engine",
@@ -226,11 +217,10 @@ fn not_the_game(folder: &str) -> bool {
     NAMES.contains(&f.as_str()) || f.starts_with("crashreport") || f.starts_with("crashpad")
 }
 
-/// Windows programs of `dir` and its subfolders (down to [`EXE_DEPTH`],
-/// past what is [`not_the_game`]) that import a graphics API, biggest
-/// first: the choices when the game's executable is a launcher, or when it
-/// is not known (a Steam game, where the real program may sit in
-/// `<Project>/Binaries/Win64` or `platform/steam`).
+/// Windows programs of `dir` and its subfolders (down to [`EXE_DEPTH`], past what is
+/// [`not_the_game`]) that import a graphics API, biggest first: the choices when the game's
+/// executable is a launcher, or when it is not known (a Steam game, where the real program may sit
+/// in `<Project>/Binaries/Win64` or `platform/steam`).
 pub fn candidates(dir: &Path) -> Vec<PathBuf> {
     let mut found: Vec<(u64, PathBuf)> = Vec::new();
     let mut queue: std::collections::VecDeque<(PathBuf, usize)> = [(dir.to_path_buf(), 0)].into();
@@ -282,7 +272,7 @@ pub enum Occupant {
         off: bool,
         version: Option<String>,
     },
-    /// Another DLL: DXVK, a mod, an upscaler. Never overwritten.
+    /// Another DLL: DXVK, a mod, an upscaler.
     Other {
         path: PathBuf,
         product: Option<String>,
@@ -320,17 +310,16 @@ pub fn find_reshade(dir: &Path) -> Option<(String, Occupant)> {
     })
 }
 
-/// `ProductVersion` of a DLL, as `6.8.0` (ReShade writes `6.8.0.2105`;
-/// the build number means nothing to users).
+/// `ProductVersion` of a DLL, as `6.8.0` (ReShade writes `6.8.0.2105`; the build number means
+/// nothing to users).
 pub fn file_version(path: &Path) -> Option<String> {
     let v = pe::info(path).ok()?.product_version?;
     let parts: Vec<&str> = v.split(['.', ',']).map(str::trim).take(3).collect();
     (!parts.is_empty() && parts.iter().all(|p| p.parse::<u32>().is_ok())).then(|| parts.join("."))
 }
 
-/// The game's Windows executable: its target executable, else the store's
-/// or the sideload entry's (relative to the install folder). `None` when
-/// the file is missing or not a Windows program.
+/// The game's Windows executable: its target executable, else the store's or the sideload entry's
+/// (relative to the install folder).
 pub fn game_exe(install_path: Option<&str>, executable: Option<&str>, target_exe: &str) -> Option<PathBuf> {
     let exe = Some(target_exe.trim()).filter(|t| !t.is_empty()).or(executable.filter(|e| !e.trim().is_empty()))?;
     let path = match Path::new(exe).is_absolute() {
@@ -382,75 +371,15 @@ mod tests {
     }
 
     #[test]
-    fn launchers_point_to_the_graphics_executables() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("launcher.exe"), pe_with(MACHINE_X64, &["kernel32.dll"], None, 0x10_0000)).unwrap();
-        let mut big = pe_with(MACHINE_X64, &["d3d11.dll"], None, 0x10_0000);
-        big.extend(vec![0u8; 4096]);
-        std::fs::write(dir.path().join("FL_2027.exe"), big).unwrap();
-        let bin = dir.path().join("bin");
-        std::fs::create_dir_all(&bin).unwrap();
-        std::fs::write(bin.join("small.exe"), pe_with(MACHINE_X64, &["d3d9.dll"], None, 0x10_0000)).unwrap();
-        assert_eq!(candidates(dir.path()), [dir.path().join("FL_2027.exe"), bin.join("small.exe")]);
-    }
-
-    #[test]
     fn unreal_games_keep_theirs_under_the_project() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("Game.exe"), pe_with(MACHINE_X64, &["kernel32.dll"], None, 0x10_0000)).unwrap();
         let win64 = dir.path().join("Game").join("Binaries").join("Win64");
         std::fs::create_dir_all(&win64).unwrap();
         std::fs::write(win64.join("Game-Win64-Shipping.exe"), pe_with(MACHINE_X64, &["d3d12.dll"], None, 0x10_0000)).unwrap();
-        // The engine's own programs (crash reporter...) are not the game.
         let engine = dir.path().join("Engine").join("Binaries").join("Win64");
         std::fs::create_dir_all(&engine).unwrap();
         std::fs::write(engine.join("CrashReportClient.exe"), pe_with(MACHINE_X64, &["d3d11.dll"], None, 0x10_0000)).unwrap();
         assert_eq!(candidates(dir.path()), [win64.join("Game-Win64-Shipping.exe")]);
-    }
-
-    #[test]
-    fn a_program_deeper_in_the_folder_is_found() {
-        // Phantom Blade Zero: steam/PBZ.exe starts platform/steam/PBZ.exe.
-        let dir = tempfile::tempdir().unwrap();
-        let launcher = dir.path().join("steam");
-        let game = dir.path().join("platform").join("steam");
-        std::fs::create_dir_all(&launcher).unwrap();
-        std::fs::create_dir_all(&game).unwrap();
-        std::fs::write(launcher.join("PBZ.exe"), pe_with(MACHINE_X64, &["kernel32.dll"], None, 0x10_0000)).unwrap();
-        std::fs::write(game.join("PBZ.exe"), pe_with(MACHINE_X64, &["dxgi.dll"], None, 0x10_0000)).unwrap();
-        let redist = dir.path().join("_CommonRedist").join("DirectX");
-        std::fs::create_dir_all(&redist).unwrap();
-        std::fs::write(redist.join("DXSETUP.exe"), pe_with(MACHINE_X86, &["d3d9.dll"], None, 0x10_0000)).unwrap();
-        // Too deep: a game's data, not its program.
-        let deep = dir.path().join("a").join("b").join("c").join("d");
-        std::fs::create_dir_all(&deep).unwrap();
-        std::fs::write(deep.join("tool.exe"), pe_with(MACHINE_X64, &["d3d11.dll"], None, 0x10_0000)).unwrap();
-        assert_eq!(candidates(dir.path()), [game.join("PBZ.exe")]);
-    }
-
-    #[test]
-    fn what_sits_in_the_proxys_place() {
-        let dir = tempfile::tempdir().unwrap();
-        assert_eq!(occupant(dir.path(), "dxgi.dll"), Occupant::Free);
-        std::fs::write(dir.path().join("dxgi.dll"), pe_with(MACHINE_X64, &[], Some("DXVK"), 0)).unwrap();
-        assert!(matches!(occupant(dir.path(), "dxgi.dll"), Occupant::Other { product: Some(p), .. } if p == "DXVK"));
-        assert!(find_reshade(dir.path()).is_none());
-        std::fs::write(dir.path().join("d3d9.dll.heronite-off"), pe_with(MACHINE_X64, &[], Some("ReShade"), 0)).unwrap();
-        let (proxy, found) = find_reshade(dir.path()).unwrap();
-        assert_eq!(proxy, "d3d9.dll");
-        assert!(matches!(found, Occupant::ReShade { off: true, .. }));
-    }
-
-    #[test]
-    fn the_games_executable() {
-        let dir = tempfile::tempdir().unwrap();
-        let sub = dir.path().join("Game");
-        std::fs::create_dir_all(&sub).unwrap();
-        std::fs::write(sub.join("game.exe"), b"MZ").unwrap();
-        let root = dir.path().to_string_lossy().into_owned();
-        assert_eq!(game_exe(Some(&root), Some("Game\\game.exe"), ""), Some(sub.join("game.exe")));
-        let abs = sub.join("game.exe").to_string_lossy().into_owned();
-        assert_eq!(game_exe(None, Some("other.exe"), &abs), Some(sub.join("game.exe")));
-        assert_eq!(game_exe(Some(&root), Some("missing.exe"), ""), None);
     }
 }

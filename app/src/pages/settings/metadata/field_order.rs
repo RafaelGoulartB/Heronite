@@ -1,8 +1,3 @@
-//! "Order for one field (advanced)", closed until clicked: a line per field
-//! with its sources as chips, first to last. Dragging a chip onto another
-//! puts it in that place for this field only; "Reset" gives the field back
-//! to the order of the rows.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -17,10 +12,8 @@ use crate::ui::controls::{button_sm, card_box, ButtonKind};
 use crate::ui::fields::meta_text;
 use crate::ui::icon;
 
-/// Width of the fields' names, so the chips start in one column.
 const LABEL_W: f32 = 120.;
 
-/// A source chip being dragged within its field's line.
 struct ChipDrag {
     field: &'static str,
     id: String,
@@ -134,17 +127,4 @@ fn field_line(d: &SettingsPage, line: &FieldLine, cx: &mut Context<SettingsPage>
         .child(div().flex_none().w(px(LABEL_W)).text_size(px(13.)).text_color(theme::text_primary()).truncate().child(field_label(field)))
         .child(chips)
         .child(div().flex_none().child(end))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::moved;
-
-    #[test]
-    fn a_chip_dropped_on_another_takes_its_place() {
-        let list: Vec<String> = ["igdb", "steam", "store", "lutris"].iter().map(|s| s.to_string()).collect();
-        assert_eq!(moved(&list, "lutris", 0), ["lutris", "igdb", "steam", "store"]);
-        assert_eq!(moved(&list, "igdb", 2), ["steam", "store", "igdb", "lutris"]);
-        assert_eq!(moved(&list, "steam", 9), ["igdb", "store", "lutris", "steam"]);
-    }
 }

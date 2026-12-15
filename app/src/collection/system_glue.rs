@@ -1,7 +1,3 @@
-//! Entry points for the desktop integration (`crate::system`): launch a game
-//! asked for from outside (command line, protocol URL, tray, another
-//! instance) through the same flow as the play button.
-
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -18,15 +14,10 @@ use crate::system::shortcuts as sc;
 use heronite_i18n::tr;
 
 impl CollectionView {
-    /// `--console`: switches to console mode the way the palette's "Console
-    /// mode" does (remembered). `opened`: the window was just opened for it
-    /// (already fullscreen when console mode asks for it).
     pub fn enter_console_mode(&mut self, opened: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.switch_console(true, !opened, window, cx);
     }
 
-    /// Selects the game and presses its primary button (play, or the install
-    /// flow when it is not installed) as soon as the library is loaded.
     pub fn system_launch(&mut self, req: LaunchRequest, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             for _ in 0..200 {
@@ -92,8 +83,6 @@ impl CollectionView {
         }
     }
 
-    /// The question before quitting while games run (window X without a tray
-    /// to stay in, tray "Quit").
     pub fn system_quit_confirm(
         &mut self,
         games: Vec<String>,
@@ -112,8 +101,6 @@ impl CollectionView {
     }
 }
 
-/// What the menu shows for a game: filled in the background when the menu is
-/// first drawn for it (the checks read files, never on the UI thread).
 struct Probe {
     shortcuts: bool,
     steam: bool,
@@ -126,8 +113,6 @@ struct MenuProbes(HashMap<String, Probe>);
 impl Global for MenuProbes {}
 
 impl CollectionView {
-    /// "Add/Remove shortcuts" and "Add to / Remove from Steam" for installed
-    /// games (Heroic's context menu).
     pub(super) fn system_actions(&mut self, game: &CollectionGame, cx: &mut Context<Self>) -> Vec<GameActionItem> {
         if !game.installed
             || matches!(game.launch_kind.as_deref(), Some("steam-uri"))
@@ -179,8 +164,6 @@ impl CollectionView {
         });
     }
 
-    /// Cached `(shortcuts exist, added to Steam)`; starts a refresh when the
-    /// entry is missing or older than a few seconds.
     pub(super) fn probe_shortcuts(&mut self, game: &CollectionGame, cx: &mut Context<Self>) -> (bool, bool) {
         let key = game.key.clone();
         let current = cx
@@ -212,8 +195,6 @@ impl CollectionView {
         (shortcuts, steam)
     }
 
-    /// Runs a shortcuts operation in the background, shows its result as a
-    /// toast and forgets the cached menu state.
     pub(super) fn system_op(
         &mut self,
         key: String,

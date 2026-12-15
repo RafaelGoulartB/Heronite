@@ -1,7 +1,3 @@
-//! What the focus panel opens outside the app: the install folder in the file
-//! manager and the game's ProtonDB page in the browser (both via `xdg-open`,
-//! the shell on Windows, off the UI thread).
-
 use std::ffi::OsStr;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -17,8 +13,6 @@ pub(super) fn protondb_url(steam_app_id: &str) -> String {
 }
 
 impl CollectionView {
-    /// Opens a folder of `key` in the file manager (the context menu's "Open
-    /// install folder": the ROM's folder for emulated games).
     pub(super) fn open_install_folder(&mut self, key: &str, cx: &mut Context<Self>) {
         let Some(game) = self.lib.as_ref().and_then(|l| l.get(key)).cloned() else { return };
         let paths = self.data_paths.clone();
@@ -66,8 +60,6 @@ impl CollectionView {
     }
 }
 
-/// Opens the install folder of `game` (the ROM's folder for emulated games)
-/// in the file manager. Blocks: call it off the UI thread.
 pub(crate) fn open_install_folder_of(paths: &heronite_data::DataPaths, game: &heronite_data::CollectionGame) -> Result<(), String> {
     let folders = game_folders(paths, game);
     let dir = folders

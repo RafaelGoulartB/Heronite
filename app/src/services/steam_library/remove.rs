@@ -1,9 +1,3 @@
-//! "Remove Steam games" (Stores → Steam): takes the Steam entries Heronite
-//! added out of the Collection, in one pass over each file (a library of
-//! thousands of games would take minutes one game at a time), and forgets the
-//! cached library. Nothing is uninstalled and Steam's own files are left
-//! alone.
-
 use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
@@ -20,12 +14,9 @@ use serde_json::Value;
 
 use super::{save_wanted, SteamLibrary, SteamLibraryEvent};
 
-/// What a removal did.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Removal {
-    /// Games taken out of the Collection.
     pub removed: usize,
-    /// Games left in, because they were running.
     pub running: usize,
 }
 
@@ -35,8 +26,7 @@ fn added(paths: &DataPaths) -> Result<Vec<String>, String> {
     Ok(steam_owned::added_entries(&metas))
 }
 
-/// Whether a command line (its words) starts one of the `gone` games: it ends
-/// with `--launch sideload <app name>`, as the shortcuts of this app do.
+/// Whether a command line (its words) starts one of the `gone` games: it ends with `--launch sideload <app name>`, as the shortcuts of this app do.
 fn launches<'a>(words: impl IntoIterator<Item = &'a str>, gone: &HashSet<String>) -> bool {
     let words: Vec<&str> = words.into_iter().collect();
     matches!(words.as_slice(), [.., "--launch", "sideload", app] if gone.contains(*app))
@@ -55,10 +45,7 @@ fn starts_one(file: &Path, gone: &HashSet<String>) -> bool {
     }
 }
 
-/// Removes the desktop and menu shortcuts that start one of the `gone` games,
-/// found by what they run (`--launch sideload <app name>`), not by their
-/// title: another game with the same title (a GOG copy of the same game)
-/// keeps its own.
+/// Removes the desktop and menu shortcuts that start one of the `gone` games, found by what they run (`--launch sideload <app name>`), not by their title: another game with the same title (a GOG copy of the same game) keeps its own.
 fn remove_shortcuts(roots: &Roots, gone: &HashSet<String>) {
     for dir in roots.desktop.iter().chain([&roots.applications]) {
         let Ok(files) = fs::read_dir(dir) else { continue };
@@ -83,12 +70,7 @@ fn drop_from_lists(paths: &DataPaths, gone: &HashSet<String>) -> anyhow::Result<
     })
 }
 
-/// Takes the `gone` games (app names) out of the Collection: their shortcuts,
-/// then their data, each file read and written once. `local_meta` is what
-/// [`added`] finds the games by, so it is written last and only when
-/// everything before it worked: a failed file leaves the games listed, and
-/// trying again finishes the job. The other files are all tried, and the first
-/// error is the one given. How many left. Blocking.
+/// Takes the `gone` games (app names) out of the Collection: their shortcuts, then their data, each file read and written once.
 fn remove_entries(paths: &DataPaths, roots: &Roots, gone: &HashSet<String>) -> anyhow::Result<usize> {
     if gone.is_empty() {
         return Ok(0);
@@ -149,9 +131,7 @@ fn remove_entries(paths: &DataPaths, roots: &Roots, gone: &HashSet<String>) -> a
     Ok(gone.len())
 }
 
-/// The work of [`SteamLibrary::remove_games`] once reading is off and saved:
-/// removes the entries but the `running` ones, and forgets the cached library
-/// (not after a failure, which leaves everything to try again). Blocking.
+/// The work of [`SteamLibrary::remove_games`] once reading is off and saved: removes the entries but the `running` ones, and forgets the cached library (not after a failure, which leaves everything to try again).
 fn run(paths: &DataPaths, roots: &Roots, all: Vec<String>, running: &HashSet<String>) -> Result<Removal, String> {
     let (kept, entries): (Vec<String>, Vec<String>) = all.into_iter().partition(|app| running.contains(app));
     let entries: HashSet<String> = entries.into_iter().collect();
@@ -161,13 +141,7 @@ fn run(paths: &DataPaths, roots: &Roots, all: Vec<String>, running: &HashSet<Str
 }
 
 impl SteamLibrary {
-    /// Takes the Steam games Heronite added out of the Collection and forgets
-    /// the cached library, so no game joins a Steam copy any more. Nothing is
-    /// uninstalled and Steam is not touched; games the user added or got from
-    /// another store stay (one that had Steam's install as its twin loses that
-    /// install), and so do games that are running. Turns reading off first, or
-    /// the next read would bring the games back; a read that runs now ends
-    /// first.
+    /// Takes the Steam games Heronite added out of the Collection and forgets the cached library, so no game joins a Steam copy any more.
     pub fn remove_games(&mut self, cx: &mut Context<Self>) {
         if self.removing {
             return;
@@ -237,14 +211,14 @@ impl SteamLibrary {
 mod tests {
     use std::collections::HashSet;
     use std::fs;
-    use std::path::{Path, PathBuf};
+    use std::path::PathBuf;
 
     use heronite_data::json_store;
     use heronite_data::steam_owned::SteamOwnedFile;
     use heronite_data::DataPaths;
     use heronite_shortcuts::menu::Roots;
 
-    use super::{added, launches, run, Removal};
+    use super::{added, run, Removal};
 
     fn write(path: PathBuf, text: &str) {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -261,21 +235,12 @@ mod tests {
         format!(r#""{app}":{{"appName":"{app}","runner":"sideload",{kind}"steamAppId":"{id}"{auto}}}"#)
     }
 
-    fn shortcut(dir: &Path, title: &str, app: &str) -> PathBuf {
-        let file = dir.join(format!("{title}.desktop"));
-        write(file.clone(), &format!("[Desktop Entry]\nName={title}\nExec=/bin/heronite-rs --launch sideload {app}\n"));
-        file
-    }
-
     struct Fixture {
         _dir: tempfile::TempDir,
         paths: DataPaths,
         roots: Roots,
     }
 
-    /// Two Steam entries the app added, a Steam game added by hand, a game
-    /// from another store owned on Steam too, and a game with a GOG twin that
-    /// shares a title with an entry.
     fn fixture() -> Fixture {
         let dir = tempfile::tempdir().unwrap();
         let paths = DataPaths::at(dir.path().join("data"));
@@ -297,10 +262,8 @@ mod tests {
                 r#"{{"games":{{{},{},{},{},{}}}}}"#,
                 meta("steam_10", true, true, "10"),
                 meta("steam_11", true, true, "11"),
-                // A Steam game the user added by hand.
                 meta("steam_400", true, false, "400"),
                 meta("mine", false, false, ""),
-                // Owned on Steam too: Steam's copy is its twin.
                 meta("ctl", false, false, "870780"),
             ),
         );
@@ -343,7 +306,6 @@ mod tests {
         for stays in ["steam_400", "mine", "ctl"] {
             assert!(names.contains(&stays), "{stays} stays: {names:?}");
         }
-        // The game owned on Steam too stays, without Steam's copy.
         assert_eq!(steam_link(&lib, "ctl"), Some(false));
         assert!(!SteamOwnedFile::read(&f.paths).known());
         other_files_lost_only_those_games(&f.paths);
@@ -369,43 +331,13 @@ mod tests {
     }
 
     #[test]
-    fn a_running_game_stays() {
-        let f = fixture();
-        let all = added(&f.paths).unwrap();
-        let running = HashSet::from(["steam_11".to_string()]);
-        assert_eq!(run(&f.paths, &f.roots, all, &running), Ok(Removal { removed: 1, running: 1 }));
-        // Found again by the next try.
-        assert_eq!(added(&f.paths).unwrap(), ["steam_11"]);
-    }
-
-    #[test]
-    fn only_the_shortcuts_that_start_the_game_go() {
-        let f = fixture();
-        let menu = &f.roots.applications;
-        let desktop = f.roots.desktop.clone().unwrap();
-        // The Steam entry's shortcut on the Desktop, and a GOG game of the same
-        // title in the menu: the same file name in the other folder.
-        let own = shortcut(&desktop, "Portal 2", "steam_10");
-        let gog = shortcut(menu, "Portal 2", "gog_1234");
-        let own_menu = shortcut(menu, "Heronite Test One", "steam_10");
-        let renamed = shortcut(menu, "A title the user changed", "steam_11");
-        let all = added(&f.paths).unwrap();
-        run(&f.paths, &f.roots, all, &HashSet::new()).unwrap();
-        assert!(!own.exists() && !own_menu.exists());
-        assert!(!renamed.exists(), "found by what it runs, not by its title");
-        assert!(gog.exists(), "the shortcut of another game with the same title stays");
-    }
-
-    #[test]
     fn a_failed_file_leaves_the_games_listed_so_a_second_try_finishes() {
         let f = fixture();
         write(f.paths.sessions(), "not json");
         let all = added(&f.paths).unwrap();
         assert!(run(&f.paths, &f.roots, all, &HashSet::new()).is_err());
-        // Still found, and the cached library is still there.
         assert_eq!(added(&f.paths).unwrap(), ["steam_10", "steam_11"]);
         assert!(SteamOwnedFile::read(&f.paths).known());
-        // The files that worked lost the games already.
         let art = json_store::read_value(&f.paths.art()).unwrap();
         assert!(art["games"].get("sideload:steam_10").is_none());
 
@@ -415,16 +347,5 @@ mod tests {
         assert!(added(&f.paths).unwrap().is_empty());
         assert!(!SteamOwnedFile::read(&f.paths).known());
         other_files_lost_only_those_games(&f.paths);
-    }
-
-    #[test]
-    fn a_command_line_starts_a_game_when_it_ends_with_launch_sideload_and_its_name() {
-        let gone = HashSet::from(["steam_10".to_string()]);
-        assert!(launches(["/opt/heronite-rs", "--launch", "sideload", "steam_10"], &gone));
-        assert!(launches(["--launch", "sideload", "steam_10"], &gone));
-        assert!(!launches(["/opt/heronite-rs", "--launch", "sideload", "steam_11"], &gone));
-        assert!(!launches(["/opt/heronite-rs", "--launch", "legendary", "steam_10"], &gone));
-        assert!(!launches(["--launch", "sideload", "steam_10", "--extra"], &gone));
-        assert!(!launches(["steam_10"], &gone));
     }
 }

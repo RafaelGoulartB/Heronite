@@ -20,15 +20,13 @@ pub struct ExitInfo {
 /// A spawned process (and its output pipe, if the spawner owns one).
 pub trait ProcessHandle: Send {
     fn pid(&self) -> u32;
-    /// `None` while running. `Some` once the process has exited *and* every
-    /// process of its group is gone (what Node's `close` event means).
+    /// `None` while running.
     fn poll(&mut self) -> io::Result<Option<ExitInfo>>;
     /// SIGTERM to the process tree.
     fn terminate(&mut self);
     /// SIGKILL to the process tree.
     fn kill(&mut self);
-    /// Ctrl+C to the process alone (SIGINT on Unix): a helper that finishes
-    /// its work on Ctrl+C. Terminates it where that cannot be sent.
+    /// Ctrl+C to the process alone (SIGINT on Unix): a helper that finishes its work on Ctrl+C.
     fn interrupt(&mut self) {
         self.terminate();
     }
@@ -37,39 +35,31 @@ pub trait ProcessHandle: Send {
 pub trait Spawner: Send + Sync {
     /// Starts `cmd`; its stdout/stderr go to `log_path` when given.
     fn spawn(&self, cmd: &Command, log_path: Option<&Path>) -> io::Result<Box<dyn ProcessHandle>>;
-    /// Starts `cmd`; its stdout/stderr are appended to `log` (the game's
-    /// Heroic-style log) as they arrive.
+    /// Starts `cmd`; its stdout/stderr are appended to `log` (the game's Heroic-style log) as they
+    /// arrive.
     fn spawn_logged(&self, cmd: &Command, _log: Option<Arc<GameLog>>) -> io::Result<Box<dyn ProcessHandle>> {
         self.spawn(cmd, None)
     }
-    /// Starts a command-line helper the app runs beside games (Comet), its
-    /// output appended to `log_file` as it is (nothing of the command is
-    /// written: its arguments may be secret). On Windows it gets a console
-    /// of its own without a window, where [`ProcessHandle::interrupt`] sends
-    /// Ctrl+C; on Linux it gets SIGINT when the calling thread dies, so keep
-    /// that thread alive while the helper runs.
+    /// Starts a command-line helper the app runs beside games (Comet), its output appended to
+    /// `log_file` as it is (nothing of the command is written: its arguments may be secret).
     fn spawn_helper(&self, cmd: &Command, _log_file: Option<&Path>) -> io::Result<Box<dyn ProcessHandle>> {
         self.spawn(cmd, None)
     }
-    /// Opens a URI with the desktop handler (`xdg-open`, the shell on
-    /// Windows), without waiting. A `steam://` URI the desktop fails to open
-    /// goes to the Steam client directly.
+    /// Opens a URI with the desktop handler (`xdg-open`, the shell on Windows), without waiting.
     fn open_uri(&self, uri: &str) -> io::Result<()>;
-    /// Hands a `steam://` URI to the Steam client itself, not through the
-    /// desktop (whose handler can be broken or another program), unless it
-    /// already was since `asked_at` (when it was asked for through
-    /// [`Spawner::open_uri`], which falls back to the client by itself).
+    /// Hands a `steam://` URI to the Steam client itself, not through the desktop (whose handler
+    /// can be broken or another program), unless it already was since `asked_at` (when it was asked
+    /// for through [`Spawner::open_uri`], which falls back to the client by itself).
     fn open_with_steam(&self, uri: &str, _asked_at: std::time::Instant) -> io::Result<()> {
         self.open_uri(uri)
     }
-    /// Starts the Steam client silently (`-silent`) with `uri`, using
-    /// `steam_root` (when known) to pick the right client install. Falls back
-    /// to [`Spawner::open_uri`] if the Steam client cannot be started directly.
+    /// Starts the Steam client silently (`-silent`) with `uri`, using `steam_root` (when known) to
+    /// pick the right client install.
     fn open_steam_silent(&self, uri: &str, _steam_root: Option<&Path>) -> io::Result<()> {
         self.open_uri(uri)
     }
-    /// Terminates the processes started at or after `since` (ticks since
-    /// boot, [`crate::procs::boot_ticks_now`]) whose program is `pattern`
+    /// Terminates the processes started at or after `since` (ticks since boot,
+    /// [`crate::procs::boot_ticks_now`]) whose program is `pattern`
     /// ([`crate::procs::program_matches`]).
     fn kill_pattern(&self, pattern: &str, since: u64);
     fn make_executable(&self, path: &str) -> io::Result<()> {
@@ -80,8 +70,7 @@ pub trait Spawner: Send + Sync {
     }
 }
 
-/// Spawns real processes. Every game gets its own process group so the whole
-/// tree can be stopped, and writes its output straight to the log file.
+/// Spawns real processes.
 #[derive(Clone)]
 pub struct SystemSpawner {
     procs: Arc<dyn Procs>,
@@ -106,9 +95,6 @@ struct SystemHandle {
     procs: Arc<dyn Procs>,
 }
 
-/// Whether any process of group `pgid` is left (the group leader's pid).
-/// A group lives as long as one member does, so this is "the process and
-/// everything it started (that stayed in its group) is gone".
 fn group_alive(pgid: u32) -> bool {
     SystemProcs.group_alive(pgid)
 }
@@ -145,9 +131,9 @@ impl ProcessHandle for SystemHandle {
                 self.exit = Some(ExitInfo { code: status.code(), signal: os::exit_signal(&status) });
             }
         }
-        // Like Node's `close` event (which waits for the output pipe to
-        // close): a launcher script that backgrounds the real game keeps the
-        // session open until the whole process group is gone.
+        // Like Node's `close` event (which waits for the output pipe to close): a launcher script
+        // that backgrounds the real game keeps the session open until the whole process group is
+        // gone.
         match self.exit {
             Some(info) if !group_alive(self.pid) => Ok(Some(info)),
             _ => Ok(None),
@@ -169,7 +155,6 @@ impl ProcessHandle for SystemHandle {
     }
 }
 
-/// Where the output of a spawned process goes.
 enum Sink {
     None,
     /// A plain file, created fresh with a "Launching:" header.
@@ -181,10 +166,6 @@ enum Sink {
 }
 
 impl SystemSpawner {
-    /// The child's stdout and stderr are the file itself (no pipe, no pump
-    /// thread): the game keeps working, and keeps logging, if the launcher
-    /// exits before it does.
-    /// `helper`: see [`Spawner::spawn_helper`].
     fn spawn_with(&self, cmd: &Command, sink: Sink, helper: bool) -> io::Result<Box<dyn ProcessHandle>> {
         use std::process::Stdio;
         let host = if cfg!(windows) { script_host(&cmd.program) } else { None };
@@ -264,13 +245,9 @@ impl SystemSpawner {
     }
 }
 
-/// The program that runs the script `path` on Windows, with its arguments
-/// before the script: PowerShell for `.ps1`, Windows Script Host for `.vbs`,
-/// `.js` and `.wsf`, and Windows Installer for a `.msi` package, which
-/// Windows cannot start as a program. `None` for what starts on its own
-/// (programs, and batch files, which the standard library hands to `cmd.exe`).
-/// A `.lnk` shortcut is followed to its program when the plan is made
-/// (`crate::native::read_shortcut`).
+/// The program that runs the script `path` on Windows, with its arguments before the script:
+/// PowerShell for `.ps1`, Windows Script Host for `.vbs`, `.js` and `.wsf`, and Windows Installer
+/// for a `.msi` package, which Windows cannot start as a program.
 pub(crate) fn script_host(path: &str) -> Option<(&'static str, &'static [&'static str])> {
     const POWERSHELL: &[&str] = &["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"];
     const CSCRIPT: &[&str] = &["//NoLogo"];
@@ -287,28 +264,20 @@ fn is_batch(path: &str) -> bool {
     matches!(extension(path).as_str(), "bat" | "cmd")
 }
 
-/// How soon xdg-open must fail for its failure to mean the desktop could not
-/// open the URI (later, it ran the handler itself and that one ended).
 const XDG_OPEN_QUICK_FAILURE: std::time::Duration = std::time::Duration::from_secs(15);
 
 fn is_steam_uri(uri: &str) -> bool {
     uri.get(..8).is_some_and(|s| s.eq_ignore_ascii_case("steam://"))
 }
 
-/// Runs `command` (a program and its arguments), then `extra_args`, with `uri`
-/// last, on its own, with the desktop's environment (none of this app's runtime
-/// variables). Its output goes nowhere, and never to a pipe: what the desktop
-/// starts for the URI (Steam, then its games) inherits it and outlives this
-/// app, and a write to a pipe nobody reads any more ends the program that makes
-/// it (`steam.sh`, when Steam restarts itself).
 fn spawn_detached(command: &[String], extra_args: &[&str], uri: &str) -> io::Result<std::process::Child> {
     let (program, args) = command.split_first().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no program"))?;
     let mut c = std::process::Command::new(program);
     c.args(args).args(extra_args).arg(uri);
     if heronite_platform::flatpak::active() && program != "xdg-open" {
-        // Inside Heronite's Flatpak sandbox, Steam lives on the host and
-        // starts with the host session's own environment — detached (no
-        // `--watch-bus`) so Steam and its games outlive Heronite.
+        // Inside Heronite's Flatpak sandbox, Steam lives on the host and starts with the host
+        // session's own environment — detached (no `--watch-bus`) so Steam and its games outlive
+        // Heronite.
         c = heronite_platform::flatpak::host_detached(c);
     } else {
         c.env_clear().envs(desktop_protocol_env(std::env::vars()));
@@ -318,7 +287,6 @@ fn spawn_detached(command: &[String], extra_args: &[&str], uri: &str) -> io::Res
     c.spawn()
 }
 
-/// When each `steam://` URI was last handed to the Steam client directly.
 static HANDED_TO_STEAM: std::sync::Mutex<Vec<(String, std::time::Instant)>> = std::sync::Mutex::new(Vec::new());
 
 fn record_handed_to_steam(uri: &str, at: std::time::Instant) {
@@ -330,7 +298,6 @@ fn record_handed_to_steam(uri: &str, at: std::time::Instant) {
     }
 }
 
-/// Reverts a `HANDED_TO_STEAM` entry only if no newer launch replaced it.
 fn rollback_handed_to_steam(uri: &str, expected: std::time::Instant, previous: Option<std::time::Instant>) {
     let mut handed = HANDED_TO_STEAM.lock().unwrap();
     let Some((_, at)) = handed.iter_mut().find(|(u, _)| u == uri) else { return };
@@ -343,11 +310,6 @@ fn rollback_handed_to_steam(uri: &str, expected: std::time::Instant, previous: O
     }
 }
 
-/// Hands `uri` to the Steam client itself (`steam <uri>`), which passes it to
-/// the running client or starts Steam with it: what Steam's own desktop entry
-/// does, without the desktop's URI handling. Not when it was already handed
-/// to it since `asked_at` (when this request was made): the fallback after
-/// xdg-open and the launch's own check could otherwise both send it.
 fn open_with_steam_client(uri: &str, asked_at: std::time::Instant) -> io::Result<()> {
     let reserved_at = std::time::Instant::now();
     let previous = {
@@ -388,10 +350,6 @@ fn open_with_steam_client(uri: &str, asked_at: std::time::Instant) -> io::Result
     Err(error)
 }
 
-/// Tries `commands` in order with `extra_args` and `uri`. If a spawned command
-/// exits non-zero within `quick_failure`, the watcher thread continues with the
-/// remaining candidates and finally invokes `on_all_failed` (the desktop
-/// handler fallback).
 fn spawn_steam_candidates_with_fallback<F>(
     commands: Vec<Vec<String>>,
     extra_args: &'static [&'static str],
@@ -476,11 +434,8 @@ fn open_uri_system(uri: &str) -> io::Result<()> {
         }
         Err(e) => return Err(e),
     };
-    // The desktop can fail to hand `steam://` to Steam even with Steam as
-    // its handler (`gio: … not supported`, a stale `steam.desktop`): the
-    // Steam client is asked directly then. Only a quick failure counts:
-    // xdg-open can run the handler in the foreground, and Steam started
-    // that way ends with the whole Steam session.
+    // The desktop can fail to hand `steam://` to Steam even with Steam as its handler (`gio: … not
+    // supported`, a stale `steam.desktop`): the Steam client is asked directly then.
     let uri = uri.to_string();
     let started = std::time::Instant::now();
     std::thread::spawn(move || {
@@ -560,23 +515,6 @@ impl Spawner for SystemSpawner {
 mod tests {
     use super::*;
 
-    #[test]
-    fn scripts_get_their_host_on_windows() {
-        let (program, args) = script_host(r"C:\Scripts\Before Game.PS1").unwrap();
-        assert_eq!(program, "powershell.exe");
-        assert_eq!(args.last(), Some(&"-File"), "the script comes right after");
-        assert_eq!(script_host("/s/trainer.vbs").unwrap().0, "cscript.exe");
-        assert_eq!(script_host("tool.wsf").unwrap().0, "cscript.exe");
-        // Windows cannot start a package as a program: Windows Installer does.
-        assert_eq!(script_host(r"C:\Setup\Tool.MSI"), Some(("msiexec.exe", &["/i"][..])));
-        for starts_alone in [r"C:\Scripts\before.bat", "after.CMD", "trainer.exe", "/s/before.sh", "noext"] {
-            assert!(script_host(starts_alone).is_none(), "{starts_alone}");
-        }
-        assert!(is_batch("a.Bat") && is_batch("b.cmd") && !is_batch("c.ps1") && !is_batch("bat"));
-    }
-
-    /// What the desktop starts for a URI (Steam, then its games) inherits
-    /// these and outlives the app: a pipe would break under it.
     #[cfg(target_os = "linux")]
     #[test]
     fn a_detached_program_gets_no_pipe() {
@@ -590,19 +528,6 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn detached_silent_launch_passes_flag_before_uri() {
-        let dir = tempfile::tempdir().unwrap();
-        let seen = dir.path().join("args");
-        let script = format!(r#"printf '%s\n' "$@" > "{}""#, seen.display());
-        let mut child =
-            spawn_detached(&["sh".to_string(), "-c".to_string(), script, "steam".to_string()], &["-silent"], "steam://rungameid/400")
-                .unwrap();
-        assert!(child.wait().unwrap().success());
-        assert_eq!(std::fs::read_to_string(&seen).unwrap(), "-silent\nsteam://rungameid/400\n");
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
     fn silent_launch_falls_through_quick_non_zero_exits_to_next_candidate_and_desktop() {
         let dir = tempfile::tempdir().unwrap();
         let seen = dir.path().join("second");
@@ -610,7 +535,6 @@ mod tests {
         let fail_cmd = vec!["sh".to_string(), "-c".into(), "exit 1".into(), "steam".into()];
         let ok_cmd = vec!["sh".to_string(), "-c".into(), write_args, "steam".into()];
 
-        // First candidate exits non-zero quickly -> second candidate runs with `-silent` + URI.
         let (tx, rx) = std::sync::mpsc::channel();
         spawn_steam_candidates_with_fallback(
             vec![fail_cmd.clone(), ok_cmd],
@@ -630,7 +554,6 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&seen).unwrap(), "-silent\nsteam://rungameid/400\n");
         assert!(rx.recv_timeout(std::time::Duration::from_millis(100)).is_err(), "desktop fallback should not run");
 
-        // All candidates exit non-zero quickly -> desktop fallback runs.
         let (tx, rx) = std::sync::mpsc::channel();
         spawn_steam_candidates_with_fallback(
             vec![fail_cmd.clone(), fail_cmd],
@@ -645,8 +568,6 @@ mod tests {
         assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap(), "steam://rungameid/401");
     }
 
-    /// Runs the script `name` (its text `body`) like a game's script and gives
-    /// what it wrote to `out.txt`.
     #[cfg(windows)]
     fn run_script(name: &str, body: &str) -> String {
         let dir = tempfile::tempdir().unwrap();

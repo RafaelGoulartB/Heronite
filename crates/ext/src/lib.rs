@@ -1,34 +1,6 @@
 //! General extensions (`extension.toml`, `api = 1`): what they are, what
 //! they may do, where they are installed, where they come from, the processes
-//! they run in, and the brokers that answer every host call. No GPUI: the app
-//! calls this from worker threads.
-//!
-//! - [`manifest`] and [`schema`]: `extension.toml` read strictly
-//!   (permissions, contributions, `[[data]]`, `[library]`, Settings
-//!   Schema v2).
-//! - [`permissions`]: risk levels and plain-words summaries, the
-//!   permissions digest, the update gate ([`PermissionDiff`]), the
-//!   `heronite:<module>` imports a manifest opens, and the run-time grants
-//!   ([`GrantStore`]).
-//! - [`package`]: a `.heronite-ext` zip or its folder, checked.
-//! - [`store`]: installed packages, their records, kept settings and data
-//!   folders.
-//! - [`index`] and [`lists`]: `extensions/index.json`, offline copies,
-//!   updates and revocations.
-//! - [`ops`]: the host operations and the `heronite:<module>` each belongs to.
-//! - [`devtools`]: what an extension's author uses (`heronite-rs ext ...`).
-//! - [`synced`]: what an extension publishes under `sync = true` keys, kept.
-//! - [`supervisor`]: the `heronite-ext-host` processes, the watchdog and
-//!   the circuit breaker; host calls go to a [`HostBroker`].
-//! - [`net_broker`]: `UreqListFetcher`, `PublicHttpBroker`, `LocalHttpBroker`,
-//!   and sealed `CookieJarStore`.
-//! - [`fs_broker`]: `ConfinedFsBroker` and `GestureGuard`.
-//! - [`storage`]: `ExtKvStore` (SQLite), `ExtSettingsStore`, and `UndoJournal`.
-//! - [`hui`]: declarative HUI surface AST and strict off-UI-thread validator.
-//! - [`data_store`]: `ExtDataStore` and immutable `ExtSnapshot` publishing.
-//! - [`library_host`], [`events`], [`store_sync`], [`broker`], [`manager`]:
-//!   domain `LibraryHost` trait, coalescing `EventBus`, `Scheduler`,
-//!   store-sync helpers, unified `RuntimeBroker`, and top-level `ExtManager`.
+//! they run in, and the brokers that answer every host call.
 
 pub mod broker;
 pub mod data_store;

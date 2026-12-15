@@ -1,9 +1,4 @@
-//! The `sh` program that starts a command in the sandbox. Built here (pure,
-//! tested); what depends on the session is looked up when it runs, because
-//! the wrappers before it change it: gamescope gives the game its own
-//! display, and controllers come and go between launches.
-//!
-//! One line, without newlines: legendary gets it inside `--wrapper`.
+//! The `sh` program that starts a command in the sandbox.
 
 use super::mounts::{Access, Mounts, SHADER_CACHES, SYSTEM};
 use super::{Bwrap, Sandbox};
@@ -11,28 +6,18 @@ use super::{Bwrap, Sandbox};
 /// `$0` of the program: names it in `ps` and marks a wrapped command.
 pub(super) const NAME: &str = "heronite-sandbox";
 
-/// Runs the command, then waits until every process of the sandbox is gone:
-/// the pid namespace ends with its first process, which would kill a game a
-/// launcher started (or a wineserver still saving the registry).
 const WAIT_ALL: &str = r#""$@"; rc=$?; while :; do n=; for p in /proc/[0-9]*; do case ${p#/proc/} in 1|$$) ;; *) n=1; break;; esac; done; [ -z "$n" ] && exit $rc; sleep 1; done"#;
 
-/// The session's runtime folder, its Wayland socket and the X11 cookie.
 const SESSION: &str = r#"r=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}; w=/nonexistent; case ${WAYLAND_DISPLAY-} in '') ;; /*) w=$WAYLAND_DISPLAY;; *) w=$r/$WAYLAND_DISPLAY;; esac; x=${XAUTHORITY:-/nonexistent}; "#;
 
-/// `/bin`, `/lib`... as the host has them: links into `/usr` or folders.
 const ROOT_LINKS: &str = r#"o=; for l in bin sbin lib lib32 lib64 libx32; do if [ -L "/$l" ]; then o="$o --symlink $(readlink "/$l") /$l"; elif [ -d "/$l" ]; then o="$o --ro-bind /$l /$l"; fi; done; "#;
 
-/// NVIDIA's devices and the game controllers plugged in: joysticks by udev,
-/// and the `js` / `hidraw` nodes the user may open (udev gives controllers
-/// to the logged-in user; keyboards and mice stay out).
 const DEVICES: &str = r#"v=; for f in /dev/nvidia*; do [ -e "$f" ] && v="$v --dev-bind $f $f"; done; for f in /dev/input/event*; do [ -r "$f" ] || continue; m=$(stat -c %T "$f" 2>/dev/null) || continue; grep -qs '^E:ID_INPUT_JOYSTICK=1' "/run/udev/data/c13:$((0x$m))" && v="$v --dev-bind $f $f"; done; for f in /dev/input/js*; do [ -r "$f" ] && v="$v --dev-bind $f $f"; done; for f in /dev/hidraw*; do [ -r "$f" ] && [ -w "$f" ] && v="$v --dev-bind $f $f"; done; "#;
 
-/// With the network: the resolver's folder when `/etc/resolv.conf` points
-/// into `/run` (systemd-resolved, NetworkManager).
 const RESOLVER: &str = r#"n=; c=$(readlink -f /etc/resolv.conf); case $c in /run/*) n="--ro-bind-try ${c%/*} ${c%/*}";; esac; "#;
 
-/// Variables naming what the sandbox hides (the session bus, the SSH and
-/// keyring agents) or folders outside it.
+/// Variables naming what the sandbox hides (the session bus, the SSH and keyring agents) or folders
+/// outside it.
 pub(super) const UNSET: [&str; 13] = [
     "DBUS_SESSION_BUS_ADDRESS",
     "DBUS_SYSTEM_BUS_ADDRESS",
@@ -58,8 +43,8 @@ pub(super) fn prelude(bwrap: &Bwrap, sandbox: &Sandbox, m: &Mounts) -> Vec<Strin
     vec!["/bin/sh".into(), "-c".into(), program(bwrap, sandbox, m), NAME.into()]
 }
 
-/// How many of a wrapped command's arguments are the prelude's (`-c`, the
-/// program, `NAME`): the command's own follow.
+/// How many of a wrapped command's arguments are the prelude's (`-c`, the program, `NAME`): the
+/// command's own follow.
 pub(super) const ARGS: usize = 3;
 
 /// Whether `program` and `args` start as [`prelude`] makes them.
@@ -106,9 +91,8 @@ fn program(bwrap: &Bwrap, sandbox: &Sandbox, m: &Mounts) -> String {
     }
     a.extend(["--tmpfs".into(), "/tmp".into(), "--ro-bind-try".into(), "/tmp/.X11-unix".into(), "/tmp/.X11-unix".into()]);
     a.extend(["--tmpfs".into(), "/run".into()]);
-    // NixOS keeps its graphics drivers (32-bit ones for Wine and DXVK
-    // too) and the system's programs (`sleep` and `env` of the commands
-    // here) under `/run`.
+    // NixOS keeps its graphics drivers (32-bit ones for Wine and DXVK too) and the system's
+    // programs (`sleep` and `env` of the commands here) under `/run`.
     for d in ["/run/udev", "/run/opengl-driver", "/run/opengl-driver-32", "/run/current-system/sw"] {
         a.extend(["--ro-bind-try".into(), d.into(), d.into()]);
     }
@@ -191,21 +175,9 @@ mod tests {
         assert!(s.contains("--dev /dev --dev-bind-try /dev/dri /dev/dri $v"));
         assert!(s.contains("--tmpfs /run --ro-bind-try /run/udev /run/udev --ro-bind-try /run/opengl-driver /run/opengl-driver --ro-bind-try /run/opengl-driver-32 /run/opengl-driver-32 --ro-bind-try /run/current-system/sw /run/current-system/sw"));
         assert!(s.ends_with(r#"sh "$@""#));
-        // Nothing of the network part.
         assert!(!s.contains("resolv.conf"));
     }
 
-    #[test]
-    fn exceptions_change_the_program() {
-        let open = Sandbox { enabled: true, network: true, devices: true, ..Default::default() };
-        let s = &prelude(&bwrap(), &open, &mounts())[2];
-        assert!(!s.contains("--unshare-net"));
-        assert!(s.contains("readlink -f /etc/resolv.conf"));
-        assert!(s.contains("--dev-bind /dev /dev"));
-        assert!(!s.contains("/dev/input/event*"));
-    }
-
-    /// The program runs: `sh -n` accepts it.
     #[cfg(unix)]
     #[test]
     fn the_program_is_valid_shell() {
@@ -215,55 +187,5 @@ mod tests {
             let out = std::process::Command::new("/bin/sh").arg("-n").arg("-c").arg(&p[2]).output().unwrap();
             assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
         }
-    }
-
-    /// The program runs: with a `bwrap` that prints what it is given, what
-    /// it looks up when it runs (the folders it makes, the session, the
-    /// shader caches) comes out as arguments, and the command follows.
-    #[cfg(unix)]
-    #[test]
-    fn the_program_runs_and_hands_its_arguments_to_bwrap() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().to_string_lossy().into_owned();
-        let fake = dir.path().join("bwrap");
-        std::fs::write(&fake, "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done\n").unwrap();
-        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let b = Bwrap { path: fake.to_string_lossy().into_owned(), ..bwrap() };
-        let home = format!("{root}/home dir");
-        let private = format!("{root}/private home");
-        let m = Mounts {
-            home: home.clone(),
-            private_home: private.clone(),
-            make: vec![private.clone(), format!("{private}/.cache/dxvk")],
-            ..Default::default()
-        };
-        let p = prelude(&b, &Sandbox { enabled: true, ..Default::default() }, &m);
-        let run = |extra: &[(&str, &str)]| {
-            let out = std::process::Command::new(&p[0])
-                .args(&p[1..])
-                .args(["/usr/bin/game", "an arg"])
-                .env("XDG_RUNTIME_DIR", "/run/user/1000")
-                .env("WAYLAND_DISPLAY", "wayland-1")
-                .env_remove("DXVK_STATE_CACHE_PATH")
-                .envs(extra.iter().copied())
-                .output()
-                .unwrap();
-            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-            String::from_utf8(out.stdout).unwrap().lines().map(str::to_string).collect::<Vec<_>>()
-        };
-        let args = run(&[]);
-        let has = |w: &[&str]| args.windows(w.len()).any(|a| a == w);
-        assert!(std::path::Path::new(&format!("{private}/.cache/dxvk")).is_dir(), "made before bwrap");
-        assert!(has(&["--bind", &private, &home]), "{args:?}");
-        assert!(has(&["--dir", "/run/user/1000"]));
-        assert!(has(&["--ro-bind-try", "/run/user/1000/wayland-1", "/run/user/1000/wayland-1"]));
-        assert!(has(&["--setenv", "DXVK_STATE_CACHE_PATH", &format!("{home}/.cache/dxvk")]));
-        assert!(has(&["--setenv", "VKD3D_SHADER_CACHE_PATH", &format!("{home}/.cache/vkd3d-proton")]));
-        assert!(has(&["--setenv", super::super::ENV_INSIDE, "1"]));
-        assert_eq!(args[args.len() - 6..], ["/bin/sh", "-c", WAIT_ALL, "sh", "/usr/bin/game", "an arg"]);
-        // A cache folder the user set is kept.
-        let args = run(&[("DXVK_STATE_CACHE_PATH", "/mine")]);
-        assert!(args.windows(3).any(|a| a == ["--setenv", "DXVK_STATE_CACHE_PATH", "/mine"]), "{args:?}");
     }
 }

@@ -1,8 +1,3 @@
-//! Spotlight's top bar: the tabs as names between LB and RB, the current one
-//! in a pill, centred over the screen, and a large clock at the right. Both
-//! step away while the page has risen (`lift`, 0..=1), so the page has the
-//! whole window.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -16,9 +11,6 @@ pub(in crate::collection::console) fn spotlight_tabs(names: &[SharedString], act
     spotlight_tabs_in(names, active, lift, theme::text_muted().into(), (0, 0))
 }
 
-/// [`spotlight_tabs`] with the tabs that are not current in `idle`;
-/// `hidden`: how many tabs did not fit before and after them (a muted "+N"
-/// says so at that end).
 pub(in crate::collection::console) fn spotlight_tabs_in(
     names: &[SharedString],
     active: usize,

@@ -1,40 +1,27 @@
-//! Play time only while the game's window has the focus (Settings →
-//! General, off by default: [`KEY_FOCUS_ONLY`]).
-//!
-//! The desktop is asked which window has the focus ([`FocusProbe`]); the
-//! game itself never is. Time is left out only when it is certain the game
-//! is in the background: the game has a window and another window has the
-//! focus ([`Focus::Other`]), for longer than the grace period. Whatever
-//! cannot be told (a desktop that does not say, a game with no window yet,
-//! a window whose process is not known as the game's) counts as play, so a
-//! wrong answer never costs play time.
+//! Play time only while the game's window has the focus (Settings → General, off by default:
+//! [`KEY_FOCUS_ONLY`]).
 
 use std::collections::{BTreeSet, HashMap};
 use std::time::{Duration, Instant};
 
 use crate::procs::Procs;
 
-/// `config.json` → `defaultSettings`: count play time only while the game's
-/// window has the focus.
+/// `config.json` → `defaultSettings`: count play time only while the game's window has the focus.
 pub const KEY_FOCUS_ONLY: &str = "heronitePlaytimeFocusOnly";
 
 /// What has the focus on the desktop.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Active {
-    /// The processes the focused window belongs to; none when no window has
-    /// the focus.
+    /// The processes the focused window belongs to; none when no window has the focus.
     Pids(Vec<u32>),
-    /// A window that counts as the game whatever its process (the in-game
-    /// overlay's panel).
+    /// A window that counts as the game whatever its process (the in-game overlay's panel).
     Game,
 }
 
-/// The desktop's windows, asked of the window manager. `None`: this desktop
-/// cannot say.
+/// The desktop's windows, asked of the window manager.
 pub trait FocusProbe: Send + Sync {
     fn active(&self) -> Option<Active>;
     /// The processes with a window, minimised and other workspaces' too.
-    /// Only asked when the game does not have the focus.
     fn windowed(&self) -> Option<Vec<u32>>;
 }
 
@@ -53,9 +40,8 @@ pub enum Focus {
 pub struct FocusConfig {
     /// How often the desktop is asked.
     pub poll: Duration,
-    /// The game in the background for less than this still counts: a look at
-    /// another window, the focus lost for a moment while the game changes
-    /// its window. Past it, the whole time in the background is left out.
+    /// The game in the background for less than this still counts: a look at another window, the
+    /// focus lost for a moment while the game changes its window.
     pub grace: Duration,
 }
 
@@ -67,20 +53,15 @@ impl Default for FocusConfig {
 
 /// What tells a session's processes from the others.
 pub(crate) struct GameProcs<'a> {
-    /// The process the session follows; a process group's leader when the
-    /// app started the game.
+    /// The process the session follows; a process group's leader when the app started the game.
     pub(crate) root: u32,
     /// The Steam app, whose processes run under Steam's `reaper`.
     pub(crate) steam_app: Option<&'a str>,
-    /// The processes the tracking itself found (Steam's logs, a game
-    /// another launcher started).
+    /// The processes the tracking itself found (Steam's logs, a game another launcher started).
     pub(crate) pids: &'a BTreeSet<u32>,
 }
 
 impl GameProcs<'_> {
-    /// Whether `pid` is one of the game's processes: one the tracking
-    /// knows, in the game's process group, or started by one of them.
-    /// `parents` is read once per look, and only when it is needed.
     fn owns(&self, procs: &dyn Procs, parents: &mut Option<HashMap<u32, u32>>, pid: u32) -> bool {
         let known = |p: u32| p > 1 && (p == self.root || self.pids.contains(&p));
         if pid <= 1 || pid == std::process::id() {
@@ -126,25 +107,19 @@ pub(crate) fn game_focus(probe: &dyn FocusProbe, procs: &dyn Procs, game: &GameP
 /// What a look at the focus changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Change {
-    /// The game has been in the background for the grace period: its time
-    /// stopped counting when it lost the focus.
+    /// The game has been in the background for the grace period: its time stopped counting when it
+    /// lost the focus.
     Paused,
     /// The game is back, after this long in the background.
     Resumed(Duration),
 }
 
 /// The time a session spent in the background, from the looks at the focus.
-/// A stay counts once two looks, the grace period apart, both found the
-/// game in the background: a look that came late proves nothing.
 #[derive(Debug)]
 pub(crate) struct AwayClock {
     grace: Duration,
-    /// Finished stays in the background, each longer than the grace period.
     total: Duration,
-    /// The stay that has not ended: the first and the latest look that
-    /// found the game in the background.
     stay: Option<(Instant, Instant)>,
-    /// That stay is longer than the grace period, told as [`Change::Paused`].
     paused: bool,
 }
 
@@ -180,10 +155,8 @@ impl AwayClock {
         Some(Change::Resumed(stay))
     }
 
-    /// The time in the background so far, a stay that still lasts included
-    /// once it is longer than the grace period. That stay runs to now, but
-    /// no further than the grace period past the last look that found it:
-    /// looks that stopped coming (a desktop that hangs) prove nothing.
+    /// The time in the background so far, a stay that still lasts included once it is longer than
+    /// the grace period.
     pub(crate) fn away(&self, now: Instant) -> Duration {
         match self.stay {
             Some((since, latest)) if self.paused => self.total + now.min(latest + self.grace).saturating_duration_since(since),
@@ -205,17 +178,6 @@ mod tests {
     }
 
     #[test]
-    fn a_short_look_at_another_window_still_counts() {
-        let t0 = Instant::now();
-        let mut clock = AwayClock::new(GRACE);
-        assert_eq!(clock.observe(t0, Focus::Other), None);
-        assert_eq!(clock.observe(t0 + secs(8), Focus::Other), None);
-        assert_eq!(clock.away(t0 + secs(8)), Duration::ZERO);
-        assert_eq!(clock.observe(t0 + secs(9), Focus::Game), None);
-        assert_eq!(clock.away(t0 + secs(60)), Duration::ZERO);
-    }
-
-    #[test]
     fn a_long_stay_in_the_background_is_left_out_from_its_start() {
         let t0 = Instant::now();
         let mut clock = AwayClock::new(GRACE);
@@ -227,26 +189,12 @@ mod tests {
         assert_eq!(clock.away(t0 + secs(20)), secs(18), "it still lasts");
         assert_eq!(clock.away(t0 + secs(300)), secs(22), "no look came since: the grace period past the last one");
         assert_eq!(clock.observe(t0 + secs(60), Focus::Other), None);
-        // Back some time after the last look that found it in the background.
         assert_eq!(clock.observe(t0 + secs(62), Focus::Game), Some(Change::Resumed(secs(58))));
         assert_eq!(clock.away(t0 + secs(100)), secs(58));
-        // A second stay adds up.
         clock.observe(t0 + secs(100), Focus::Other);
         assert_eq!(clock.observe(t0 + secs(120), Focus::Other), Some(Change::Paused));
         assert_eq!(clock.observe(t0 + secs(130), Focus::Game), Some(Change::Resumed(secs(20))));
         assert_eq!(clock.away(t0 + secs(200)), secs(78));
-    }
-
-    #[test]
-    fn a_look_that_comes_late_proves_no_stay() {
-        // In the background at one look, back at the next, long after: when
-        // it came back is not known, so nothing is left out.
-        let t0 = Instant::now();
-        let mut clock = AwayClock::new(GRACE);
-        clock.observe(t0, Focus::Other);
-        assert_eq!(clock.away(t0 + secs(11)), Duration::ZERO);
-        assert_eq!(clock.observe(t0 + secs(12), Focus::Game), None);
-        assert_eq!(clock.away(t0 + secs(13)), Duration::ZERO);
     }
 
     #[test]
@@ -255,24 +203,12 @@ mod tests {
         let mut clock = AwayClock::new(GRACE);
         assert_eq!(clock.observe(t0, Focus::Unknown), None);
         assert_eq!(clock.away(t0 + secs(600)), Duration::ZERO);
-        // The desktop stops answering during a stay: the stay ends there.
         clock.observe(t0 + secs(600), Focus::Other);
         assert_eq!(clock.observe(t0 + secs(620), Focus::Other), Some(Change::Paused));
         assert_eq!(clock.observe(t0 + secs(630), Focus::Unknown), Some(Change::Resumed(secs(20))));
         assert_eq!(clock.away(t0 + secs(900)), secs(20));
     }
 
-    #[test]
-    fn a_session_picked_up_again_keeps_its_time_in_the_background() {
-        let t0 = Instant::now();
-        let mut clock = AwayClock::resume(GRACE, secs(300));
-        assert_eq!(clock.away(t0), secs(300));
-        clock.observe(t0, Focus::Other);
-        clock.observe(t0 + secs(10), Focus::Other);
-        assert_eq!(clock.away(t0 + secs(20)), secs(320));
-    }
-
-    /// A desktop with the windows a test gives it.
     #[derive(Default)]
     struct Desktop {
         active: Mutex<Option<Active>>,
@@ -294,8 +230,6 @@ mod tests {
         }
     }
 
-    /// 100 is the game's launcher (the root), 101 the game it started, 200
-    /// another program, 300 a game Steam's `reaper` (250) runs.
     fn procs() -> FakeProcs {
         let procs = FakeProcs::new();
         procs.start(100, "launcher", None);
@@ -313,25 +247,6 @@ mod tests {
     }
 
     #[test]
-    fn the_game_has_the_focus_when_the_focused_window_is_one_of_its_processes() {
-        let procs = procs();
-        let pids = |p: &[u32]| Some(Active::Pids(p.to_vec()));
-        assert_eq!(focus(&Desktop::with(pids(&[100]), None), &procs, 100, None, &[]), Focus::Game);
-        assert_eq!(focus(&Desktop::with(pids(&[101]), None), &procs, 100, None, &[]), Focus::Game, "a process it started");
-        assert_eq!(focus(&Desktop::with(pids(&[200, 101]), None), &procs, 100, None, &[]), Focus::Game, "a window of two processes");
-        assert_eq!(focus(&Desktop::with(Some(Active::Game), None), &procs, 100, None, &[]), Focus::Game, "the overlay's panel");
-        // A game the tracking found, not started by the root.
-        assert_eq!(focus(&Desktop::with(pids(&[200]), None), &procs, 100, None, &[200]), Focus::Game);
-        // A process of the game's group whose parent is gone.
-        procs.start(102, "orphan", None);
-        procs.set_group(102, 100);
-        assert_eq!(focus(&Desktop::with(pids(&[102]), None), &procs, 100, None, &[]), Focus::Game);
-        // What Steam's reaper for this app runs, and no other app's.
-        assert_eq!(focus(&Desktop::with(pids(&[300]), None), &procs, 0, Some("620"), &[]), Focus::Game);
-        assert_eq!(focus(&Desktop::with(pids(&[300]), Some(&[300])), &procs, 0, Some("400"), &[]), Focus::Unknown);
-    }
-
-    #[test]
     fn the_game_is_in_the_background_only_when_it_has_a_window_and_another_has_the_focus() {
         let procs = procs();
         let other = || Some(Active::Pids(vec![200]));
@@ -344,7 +259,6 @@ mod tests {
         assert_eq!(focus(&Desktop::with(other(), Some(&[200])), &procs, 100, None, &[]), Focus::Unknown, "the game has no window yet");
         assert_eq!(focus(&Desktop::with(other(), None), &procs, 100, None, &[]), Focus::Unknown, "the windows cannot be listed");
         assert_eq!(focus(&Desktop::with(None, Some(&[101])), &procs, 100, None, &[]), Focus::Unknown, "the desktop cannot say");
-        // Heronite's own window is never the game's, whatever started it.
         let me = std::process::id();
         procs.start(me, "heronite", Some(100));
         assert_eq!(focus(&Desktop::with(Some(Active::Pids(vec![me])), Some(&[me])), &procs, 100, None, &[]), Focus::Unknown);

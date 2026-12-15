@@ -1,16 +1,3 @@
-//! What can be done to one game, as one list: the card's context menu draws
-//! it and the command palette searches it, so both offer the same actions
-//! under the same rules (installed, running, runner...).
-//!
-//! * [`CollectionView::game_actions`] lists what a game offers now, in the
-//!   context menu's order. The Epic, extras and shortcut parts come from
-//!   their own modules, next to the code that runs them.
-//! * [`CollectionView::run_game_action`] runs one through the same paths as
-//!   the buttons and menus.
-//!
-//! A new game action goes here (and in its module's list), never straight
-//! into the menu: the palette then offers it too.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::CollectionGame;
@@ -47,7 +34,6 @@ pub(crate) enum GameAction {
     Favourite,
     OpenFolder,
     Settings,
-    /// The Mods manager (installed PC games).
     Mods,
     /// The game settings on the ReShade section.
     Reshade,
@@ -87,22 +73,17 @@ pub(crate) enum GameAction {
     Epic(EpicAction),
     /// Plays (or installs) this copy of the game (a Collection key).
     PlayCopy(String),
-    /// Takes the game's copies apart.
     UngroupCopies,
 }
 
 #[derive(Clone, Debug)]
 pub(super) struct GameActionItem {
     pub action: GameAction,
-    /// Stable id: the menu row's element id (`cm-<id>`) and the palette's
-    /// history key.
     pub id: SharedString,
     pub label: SharedString,
     pub icon: Icon,
     /// Extra search words for the palette.
     pub keywords: &'static str,
-    /// Drawn as a plain row of the context menu (the main button, the
-    /// statuses and the install ways have their own rows and flyouts there).
     pub in_menu: bool,
 }
 
@@ -124,8 +105,6 @@ impl GameActionItem {
 }
 
 impl CollectionView {
-    /// Everything `game` offers now: the main action, the other ways to
-    /// install, the menu rows, then the statuses it can be set to.
     pub(super) fn game_actions(&mut self, game: &CollectionGame, cx: &mut Context<Self>) -> Vec<GameActionItem> {
         use GameAction as A;
         let item = GameActionItem::new;
@@ -323,7 +302,6 @@ impl CollectionView {
         }
         v.push(item(A::Log, "log", tr!("View log"), Icon::Description, "logs debug output ver registro depuracao saida"));
         // What Steam starts has no launch log of ours.
-        // The diagnosis reads Wine's and Proton's logs.
         if game.installed && crate::diagnosis::reads(game) && heronite_platform::supported(heronite_platform::Feature::Wine) {
             v.push(item(
                 A::Troubleshoot,

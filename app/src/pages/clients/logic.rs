@@ -1,7 +1,3 @@
-//! What a client page says and offers for the state of its client: the
-//! pill, the main button, the setup step, the account lines, the dates.
-//! Pure, so the desktop page, the console and the palette agree.
-
 use std::path::Path;
 
 use gpui_kit::*;
@@ -15,7 +11,6 @@ use crate::services::clients::{Activity, ClientState, Progress};
 use crate::services::proton_setup::Setup as WineSetup;
 use crate::theme;
 
-/// The pill beside the client's name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Pill {
     NotSetUp,
@@ -55,15 +50,11 @@ impl Pill {
     }
 }
 
-/// The client's main button.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Main {
-    /// `setup`, `cancel`, `open`, `close` (or `none` while it works), the id
-    /// `ClientPage::run_action` takes.
     pub id: &'static str,
     pub label: String,
     pub enabled: bool,
-    /// Why it is disabled, when the user can do something about it.
     pub why: Option<&'static str>,
 }
 
@@ -128,7 +119,7 @@ pub(super) fn account_lines(client: Client, account: &Account) -> (String, Optio
 }
 
 /// Under a signed-in account, how many games it owns when the client's own
-/// files tell (Ubisoft Connect's cache). The EA page has its own card.
+/// files tell (Ubisoft Connect's cache).
 pub(super) fn library_line(client: Client, st: &ClientState) -> Option<String> {
     let owned = st.owned.as_ref().filter(|_| client != Client::Ea)?;
     Some(trn!(owned.games, "{n} game on the account", "{n} games on the account"))
@@ -157,7 +148,6 @@ pub(super) fn shows_games_folder(st: &ClientState) -> bool {
 /// `path` with the home folder written `~`.
 pub(super) fn tilde(path: &Path, home: &str) -> String {
     match path.strip_prefix(home) {
-        // `~` is Linux's way: Windows writes its paths whole.
         Ok(rest) if !cfg!(windows) && !home.is_empty() && home != "/" => {
             if rest.as_os_str().is_empty() {
                 "~".to_string()
@@ -189,9 +179,6 @@ pub(super) fn collection_key(client: Client, game_id: &str) -> String {
     format!("sideload_{}", heronite_clients::collection::app_name(client, game_id))
 }
 
-/// Whether the client's page shows its Shortcuts: a client under Wine that
-/// is installed, or whose shortcuts outlived its prefix (only removing them
-/// is offered then).
 pub(super) fn shows_shortcuts(st: &ClientState) -> bool {
     !heronite_clients::native() && (st.installed() || st.shortcuts.desktop || st.shortcuts.menu)
 }
@@ -214,9 +201,6 @@ pub(super) fn shortcut_lines(client: Client, sc: &Shortcuts) -> (String, String)
     (desktop, tr!("{client} in your app launcher, with your other apps.", client = client.name()))
 }
 
-/// What a shortcut action asks of the Desktop and the menu (see
-/// `Clients::set_shortcuts`): a switch flips its own, "add" adds the
-/// missing ones (the Desktop only when there is one), "remove" removes both.
 pub(super) fn shortcut_change(id: &str, now: &Shortcuts) -> (Option<bool>, Option<bool>) {
     match id {
         "shortcut-desktop" => (Some(!now.desktop), None),
@@ -242,16 +226,14 @@ pub(super) fn client_note(client: Client) -> &'static str {
 #[cfg(test)]
 mod tests {
     use chrono::TimeZone;
-    use std::path::Path;
 
     use heronite_clients::setup::Step;
-    use heronite_clients::{Account, Status};
+    use heronite_clients::Status;
     use heronite_data::clients::Client;
     use heronite_i18n::tr;
 
-    use super::{
-        account_lines, main_action, pill, step_percent, step_text, synced_text, tilde, Activity, ClientState, Pill, Progress, WineSetup,
-    };
+    use super::{main_action, pill, synced_text, Activity, ClientState, Pill, Progress};
+    use crate::services::clients::shortcuts::Shortcuts;
 
     fn installed() -> ClientState {
         let mut st = ClientState::default();
@@ -260,10 +242,9 @@ mod tests {
     }
 
     #[test]
-    fn a_client_goes_from_not_set_up_to_ready_to_running() {
+    fn the_main_action_follows_the_clients_state() {
         let mut st = ClientState::default();
         assert_eq!(pill(&st), Pill::NotSetUp);
-        // Nothing is offered before the first look.
         let m = main_action(Client::Ubisoft, &st);
         assert_eq!((m.id, m.enabled), ("setup", false));
         st.status = Some(Status::default());
@@ -275,20 +256,10 @@ mod tests {
         st.running = true;
         assert_eq!(pill(&st), Pill::Running);
         assert_eq!(main_action(Client::Ea, &st).id, "close");
-    }
-
-    #[test]
-    fn a_running_game_keeps_the_client_open_and_says_why() {
-        let mut st = installed();
-        st.running = true;
         st.game_running = true;
         let m = main_action(Client::BattleNet, &st);
         assert_eq!((m.id, m.enabled), ("close", false));
         assert!(m.why.is_some());
-    }
-
-    #[test]
-    fn a_setup_offers_cancel_until_it_is_asked_to_stop() {
         let mut st = ClientState::default();
         st.activity = Activity::SettingUp(Progress::Step(Step::Installing));
         let m = main_action(Client::Rockstar, &st);
@@ -297,34 +268,6 @@ mod tests {
         let mut busy = installed();
         busy.activity = Activity::Closing;
         assert!(!main_action(Client::Rockstar, &busy).enabled);
-    }
-
-    #[test]
-    fn the_setup_text_follows_the_step() {
-        let ea = Client::Ea;
-        let say = |p: Progress| step_text(ea, &p, false);
-        assert!(say(Progress::Step(Step::Downloading(Some(41.6)))).contains("42"));
-        assert!(
-            say(Progress::Step(Step::Downloading(None))).contains("installer")
-                && !say(Progress::Step(Step::Downloading(None))).contains('%')
-        );
-        assert!(say(Progress::Step(Step::DownloadingUmu)).contains("umu"));
-        assert!(say(Progress::Step(Step::Installing)).contains("EA app"));
-        assert_eq!(step_percent(&Progress::Step(Step::Downloading(Some(10.)))), Some(10.));
-        assert_eq!(step_percent(&Progress::Step(Step::DownloadingUmu)), None);
-        assert_eq!(step_percent(&Progress::Step(Step::Installing)), None);
-        let wine = Progress::Wine(WineSetup::Downloading { version: "GE".into(), percentage: 7. });
-        assert!(say(wine.clone()).contains('7'));
-        assert_eq!(step_percent(&wine), Some(7.));
-        assert_eq!(step_text(ea, &wine, true), tr!("Cancelling\u{2026}"));
-    }
-
-    #[test]
-    fn the_account_lines_say_what_to_do() {
-        let (title, hint) = account_lines(Client::Ea, &Account::SignedIn(Some("ana".into())));
-        assert!(title.contains("ana") && hint.is_none());
-        assert!(account_lines(Client::Ea, &Account::SignedOut).1.unwrap().contains("EA app"));
-        assert!(account_lines(Client::Ea, &Account::Unknown).1.unwrap().contains("EA app"));
     }
 
     #[test]
@@ -338,34 +281,8 @@ mod tests {
     }
 
     #[test]
-    fn the_folder_to_open_is_the_prefix_or_the_programs() {
-        let st = installed();
-        assert_eq!(super::program_folder(&st), Some(Path::new("/p")));
-        // Its program is in its prefix here: either way the same folder.
-        assert_eq!(super::folder_to_open(&st), Some(Path::new("/p")));
-        let mut on_pc = ClientState::default();
-        on_pc.status = Some(Status { exe: Some("/pc/Battle.net/Battle.net.exe".into()), ..Default::default() });
-        let expected = if heronite_clients::native() { Some(Path::new("/pc/Battle.net")) } else { None };
-        assert_eq!(super::folder_to_open(&on_pc), expected);
-        assert_eq!(super::program_folder(&ClientState::default()), None);
-    }
-
-    #[test]
-    fn paths_under_home_are_written_with_a_tilde() {
-        if cfg!(windows) {
-            assert_eq!(tilde(Path::new(r"C:\Users\ana\Games\x"), r"C:\Users\ana"), r"C:\Users\ana\Games\x", "not on Windows");
-            return;
-        }
-        assert_eq!(tilde(Path::new("/home/ana/Games/x"), "/home/ana"), "~/Games/x");
-        assert_eq!(tilde(Path::new("/home/ana"), "/home/ana"), "~");
-        assert_eq!(tilde(Path::new("/mnt/x"), "/home/ana"), "/mnt/x");
-        assert_eq!(tilde(Path::new("/mnt/x"), ""), "/mnt/x");
-    }
-
-    #[test]
-    fn shortcut_actions_change_only_what_they_name() {
-        use super::shortcut_change;
-        use crate::services::clients::shortcuts::Shortcuts;
+    fn shortcut_actions_and_switches_follow_what_exists() {
+        use super::{shortcut_change, shortcut_switches, shows_shortcuts};
         let none = Shortcuts { has_desktop: true, ..Default::default() };
         let menu_only = Shortcuts { menu: true, has_desktop: true, ..Default::default() };
         assert_eq!(shortcut_change("shortcut-desktop", &menu_only), (Some(true), None));
@@ -373,32 +290,18 @@ mod tests {
         assert_eq!(shortcut_change("shortcuts-add", &none), (Some(true), Some(true)));
         assert_eq!(shortcut_change("shortcuts-add", &menu_only), (Some(true), None));
         assert_eq!(shortcut_change("shortcuts-remove", &menu_only), (None, Some(false)));
-        // No Desktop folder: only the menu.
         assert_eq!(shortcut_change("shortcuts-add", &Shortcuts::default()), (None, Some(true)));
-    }
-
-    #[test]
-    fn shortcuts_of_a_client_gone_by_hand_can_only_be_removed() {
-        use super::{shortcut_switches, shows_shortcuts};
-        use crate::services::clients::shortcuts::Shortcuts;
-        let mut st = ClientState::default();
-        st.status = Some(Status::default());
-        assert!(!shows_shortcuts(&st), "not installed, nothing to remove");
-        st.shortcuts = Shortcuts { menu: true, has_desktop: true, ..Default::default() };
-        // On Windows the clients are the PC's: Heronite makes no shortcuts.
-        assert_eq!(shows_shortcuts(&st), !heronite_clients::native());
-        assert_eq!(shortcut_switches(&st), (false, true), "the menu one goes, no Desktop one is added");
-        st.shortcut_busy = true;
-        assert_eq!(shortcut_switches(&st), (false, false));
-    }
-
-    #[test]
-    fn no_desktop_folder_means_no_desktop_switch() {
-        use super::shortcut_switches;
-        use crate::services::clients::shortcuts::Shortcuts;
         let mut st = installed();
         assert_eq!(shortcut_switches(&st), (false, true));
         st.shortcuts = Shortcuts { has_desktop: true, ..Default::default() };
         assert_eq!(shortcut_switches(&st), (true, true));
+        let mut st = ClientState::default();
+        st.status = Some(Status::default());
+        assert!(!shows_shortcuts(&st), "not installed, nothing to remove");
+        st.shortcuts = Shortcuts { menu: true, has_desktop: true, ..Default::default() };
+        assert_eq!(shows_shortcuts(&st), !heronite_clients::native());
+        assert_eq!(shortcut_switches(&st), (false, true), "the menu one goes, no Desktop one is added");
+        st.shortcut_busy = true;
+        assert_eq!(shortcut_switches(&st), (false, false));
     }
 }

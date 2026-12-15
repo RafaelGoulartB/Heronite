@@ -1,7 +1,3 @@
-//! What the theme in use changed from the theme it started from, option by
-//! option (the ↺ of a row and the counts of the editor's groups), putting
-//! one option back, and the ready-made colour sets.
-
 use heronite_data::appearance::{contrast, readable_on, Rgb};
 
 use super::*;
@@ -11,8 +7,7 @@ fn with_theme(prefs: &ConsolePrefs, base: &ConsoleTheme) -> ConsolePrefs {
     ConsolePrefs { theme: base.clone(), ..prefs.clone() }
 }
 
-/// Whether the option `id` (a plain option or the focus colour) differs from
-/// `base`. Startup options are not part of a theme and never differ.
+/// Whether the option `id` (a plain option or the focus colour) differs from `base`.
 pub fn differs(id: &str, prefs: &ConsolePrefs, base: &ConsoleTheme) -> bool {
     if id == "interface.accent" {
         return prefs.theme.interface.accent != base.interface.accent;
@@ -44,8 +39,7 @@ pub fn reset_command(id: &str, prefs: &ConsolePrefs, base: &ConsoleTheme) -> Opt
     })
 }
 
-/// How many options of `cards` differ from `base` (a changed list of tabs,
-/// shelves or menu items counts as one).
+/// How many options of `cards` differ from `base` (a changed list of tabs, shelves or menu items counts as one).
 pub fn changed_in(cards: &[Card], prefs: &ConsolePrefs, base: &ConsoleTheme) -> usize {
     let t = &prefs.theme;
     cards
@@ -66,7 +60,6 @@ pub fn changed_in(cards: &[Card], prefs: &ConsolePrefs, base: &ConsoleTheme) -> 
 /// A ready-made set of colours (`#rrggbb`; empty keeps the built-in one).
 pub struct ColourSet {
     pub id: &'static str,
-    /// English key.
     pub name: &'static str,
     pub background: &'static str,
     pub panel: &'static str,
@@ -193,7 +186,6 @@ impl ColourSet {
         t.interface.accent = self.accent.into();
     }
 
-    /// The theme has exactly these colours.
     pub fn is_on(&self, t: &ConsoleTheme) -> bool {
         let mut probe = t.clone();
         self.apply(&mut probe);
@@ -213,9 +205,7 @@ fn colour_of(t: &ConsoleTheme, role: &str) -> Option<Rgb> {
     })
 }
 
-/// A text colour of the theme that does not read on a colour it sits on:
-/// `(role of the text, role it sits on, contrast ratio)`. Only colours the
-/// theme sets are compared (the built-in ones are readable).
+/// A text colour of the theme that does not read on a colour it sits on: `(role of the text, role it sits on, contrast ratio)`.
 pub fn hard_to_read(t: &ConsoleTheme) -> Vec<(&'static str, &'static str, f32)> {
     let mut out = Vec::new();
     for text in ["text", "muted"] {
@@ -231,8 +221,7 @@ pub fn hard_to_read(t: &ConsoleTheme) -> Vec<(&'static str, &'static str, f32)> 
     out
 }
 
-/// The text colours moved (same hue) until they read on the background and
-/// the panels.
+/// The text colours moved (same hue) until they read on the background and the panels.
 pub fn make_readable(t: &mut ConsoleTheme) {
     let light = t.colors.is_light();
     let bgs: Vec<Rgb> = ["background", "panel"].iter().filter_map(|r| colour_of(t, r)).collect();

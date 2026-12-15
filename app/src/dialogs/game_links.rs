@@ -1,9 +1,3 @@
-//! "Links" of one game, from the title of the focus panel's Links: the
-//! links found by themselves (its store pages, the sites its Steam app id
-//! gives) and the ones of its metadata (`websites`), which can be removed;
-//! a field adds one (a web address, `https://` when it has none). Each
-//! change is saved at once; the Collection reloads (`DialogEvent::Changed`).
-
 use std::sync::Arc;
 
 use gpui_kit::component::input::InputState;
@@ -26,9 +20,7 @@ pub struct GameLinksDialog {
     title: String,
     runner: String,
     app_name: String,
-    /// The game's own links (its metadata's `websites`), in order.
     websites: Vec<String>,
-    /// Links found by themselves, not removable here.
     found: Vec<GameLink>,
     input: Entity<InputState>,
     error: Option<SharedString>,
@@ -104,7 +96,6 @@ impl GameLinksDialog {
         }
     }
 
-    /// Writes `websites` as the game's; the list on screen follows once saved.
     fn save(&mut self, websites: Vec<String>, cx: &mut Context<Self>) {
         self.error = None;
         self.saving = true;

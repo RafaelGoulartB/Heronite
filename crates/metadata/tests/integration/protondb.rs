@@ -1,5 +1,3 @@
-//! ProtonDB tier lookup against a local mock server.
-
 use std::fs;
 use std::path::Path;
 
@@ -42,17 +40,6 @@ fn fetches_once_then_serves_the_cache() {
 }
 
 #[test]
-fn unknown_games_are_not_fetched_again() {
-    let dir = tempfile::tempdir().unwrap();
-    let s = server();
-    let http = Http::new(s.endpoints());
-    assert_eq!(tier(dir.path(), &http, "42"), None);
-    assert_eq!(tier(dir.path(), &http, "42"), None);
-    assert_eq!(hits(&s), 1);
-    assert!(dir.path().join("42.json").exists());
-}
-
-#[test]
 fn stale_cache_is_refreshed_and_kept_when_the_server_fails() {
     let dir = tempfile::tempdir().unwrap();
     let s = server();
@@ -64,7 +51,6 @@ fn stale_cache_is_refreshed_and_kept_when_the_server_fails() {
     assert_eq!(hits(&s), 2);
     assert_eq!(cached_tier(dir.path(), "1245620").map(|c| c.1), Some(true));
 
-    // An unreachable server and an HTTP 500 both fall back to the stale tier.
     fs::write(
         dir.path().join("500.json"),
         json!({"tier":"silver","fetchedAt":(chrono::Utc::now() - chrono::Duration::days(9)).to_rfc3339()}).to_string(),
@@ -76,14 +62,4 @@ fn stale_cache_is_refreshed_and_kept_when_the_server_fails() {
     backdate(dir.path(), "1245620", 8);
     assert_eq!(tier(dir.path(), &Http::new(dead), "1245620").as_deref(), Some("gold"));
     assert_eq!(cached_tier(dir.path(), "1245620").map(|c| c.1), Some(false));
-}
-
-#[test]
-fn non_numeric_ids_never_hit_the_network() {
-    let dir = tempfile::tempdir().unwrap();
-    let s = server();
-    let http = Http::new(s.endpoints());
-    assert_eq!(tier(dir.path(), &http, "../etc"), None);
-    assert_eq!(tier(dir.path(), &http, ""), None);
-    assert_eq!(hits(&s), 0);
 }

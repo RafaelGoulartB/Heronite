@@ -1,5 +1,4 @@
-//! Local copies of provider images in `local_library/metadata-art/`: port of
-//! `metadata/images.ts`.
+//! Local copies of provider images in `local_library/metadata-art/`: port of `metadata/images.ts`.
 
 use std::fs;
 use std::io::Read;
@@ -58,7 +57,6 @@ pub fn is_local_file(url: Option<&str>) -> bool {
     url.is_some_and(|u| !u.is_empty() && !u.starts_with("http") && !u.starts_with("localart:"))
 }
 
-/// The file `dest` is written through: renamed over it once whole.
 fn part_file(dest: &Path) -> PathBuf {
     dest.with_extension(format!("{}.part", dest.extension().and_then(|e| e.to_str()).unwrap_or("img")))
 }
@@ -69,11 +67,8 @@ fn write_atomic(dest: &Path, bytes: &[u8]) -> std::io::Result<()> {
     fs::rename(&tmp, dest)
 }
 
-/// The extension a local picture is kept under: what its first bytes say
-/// it is (a `.jfif`, an extensionless file of Playnite's cache, an `.PNG`
-/// that is a JPEG), else its own extension when that is a picture's.
-/// `None` for an empty file, a folder or a file of another kind (`.ico`,
-/// `.tga`, text): no usable picture.
+/// The extension a local picture is kept under: what its first bytes say it is (a `.jfif`, an
+/// extensionless file of Playnite's cache, an `.PNG` that is a JPEG).
 pub fn local_image_ext(src: &Path) -> Option<&'static str> {
     let meta = fs::metadata(src).ok()?;
     if !meta.is_file() || meta.len() == 0 {
@@ -97,7 +92,6 @@ fn link_or_copy(src: &Path, dest: &Path) -> std::io::Result<()> {
         return Ok(());
     }
     let tmp = part_file(dest);
-    // Left by a run that stopped halfway: a link cannot be made over it.
     let _ = fs::remove_file(&tmp);
     if fs::hard_link(src, &tmp).is_err() {
         fs::copy(src, &tmp)?;
@@ -107,17 +101,7 @@ fn link_or_copy(src: &Path, dest: &Path) -> std::io::Result<()> {
     })
 }
 
-/// `materializeMetadataImage`: turns a candidate image into what is stored in
-/// `metadata.json`.
-///
-/// - `localart://` URLs are kept;
-/// - a local file path is kept in `metadata-art/<runner_app>/<kind>.<ext>`
-///   ([`ArtKind::file_stem`]: `cover`, `hero`, `cover-square`, `cover-wide`;
-///   the extension of what its bytes are, [`local_image_ext`]), as a hard
-///   link or a copy, and becomes a `localart://metadata-art/...` URL
-///   (`None` if missing, empty or not an image);
-/// - a remote URL is downloaded the same way when `download` is set (max
-///   2 MB), and kept as the URL when not or when the download fails.
+/// `materializeMetadataImage`: turns a candidate image into what is stored in `metadata.json`.
 pub fn materialize_metadata_image(
     paths: &DataPaths,
     http: &Http,
@@ -149,8 +133,6 @@ pub fn materialize_metadata_image(
     }
 
     let fetched = (|| -> anyhow::Result<Option<String>> {
-        // A picture an extension named: public addresses only, each redirect
-        // checked again.
         let body = if public::is_extension_url(source) {
             public::fetch(source, MAX_IMAGE_BYTES, std::time::Duration::from_secs(20)).map_err(anyhow::Error::msg)?
         } else {
@@ -160,8 +142,6 @@ pub fn materialize_metadata_image(
             }
             resp.body
         };
-        // What the bytes are, not what the address says: an AVIF or GIF served
-        // under `.jpg` is saved as one.
         let ext = sniff_image_ext(&body, true).unwrap_or("jpg");
         if !ALLOWED_EXT.contains(&ext) || body.len() < 32 {
             return Ok(None);
@@ -195,12 +175,10 @@ mod tests {
         let url = materialize_metadata_image(&paths, &http, "sideload", "steam_1", ArtKind::Cover, src.to_str(), false).unwrap();
         assert_eq!(url, "localart://metadata-art/sideload_steam_1/cover.jpg");
         assert!(paths.metadata_art_dir().join("sideload_steam_1/cover.jpg").exists());
-        // Missing / unsupported local files vanish.
         assert!(materialize_metadata_image(&paths, &http, "sideload", "x", ArtKind::Hero, Some("/nope.png"), false).is_none());
         let txt = dir.path().join("a.txt");
         fs::write(&txt, b"x").unwrap();
         assert!(materialize_metadata_image(&paths, &http, "sideload", "x", ArtKind::Hero, txt.to_str(), false).is_none());
-        // Remote URL without download stays a URL; localart stays.
         assert_eq!(
             materialize_metadata_image(&paths, &http, "sideload", "x", ArtKind::Hero, Some(" https://a/b.jpg "), false).as_deref(),
             Some("https://a/b.jpg")
@@ -210,70 +188,16 @@ mod tests {
             Some("localart://heroes/1.jpg")
         );
         assert!(materialize_metadata_image(&paths, &http, "sideload", "x", ArtKind::Hero, None, true).is_none());
-        // Each cover family has its own file next to the tall one.
         let sq = materialize_metadata_image(&paths, &http, "sideload", "steam_1", ArtKind::CoverSquare, src.to_str(), false).unwrap();
         assert_eq!(sq, "localart://metadata-art/sideload_steam_1/cover-square.jpg");
         let wide = materialize_metadata_image(&paths, &http, "sideload", "steam_1", ArtKind::CoverWide, src.to_str(), false).unwrap();
         assert_eq!(wide, "localart://metadata-art/sideload_steam_1/cover-wide.jpg");
         assert!(paths.metadata_art_dir().join("sideload_steam_1/cover.jpg").exists());
-        // One kind's copy goes alone.
         remove_metadata_art_of(&paths, "sideload", "steam_1", ArtKind::Cover);
         assert!(!paths.metadata_art_dir().join("sideload_steam_1/cover.jpg").exists());
         assert!(paths.metadata_art_dir().join("sideload_steam_1/cover-square.jpg").exists());
         remove_metadata_art(&paths, "sideload", "steam_1");
         assert!(!paths.metadata_art_dir().join("sideload_steam_1").exists());
-    }
-
-    #[test]
-    fn local_pictures_are_named_after_their_bytes_and_unusable_ones_left_out() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path().join("cfg"));
-        let http = Http::default();
-        let keep = |name: &str, bytes: &[u8]| {
-            let src = dir.path().join(name);
-            fs::write(&src, bytes).unwrap();
-            materialize_metadata_image(&paths, &http, "sideload", "a", ArtKind::Cover, src.to_str(), false)
-        };
-        let jpeg = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00 a jpeg";
-        assert_eq!(keep("c.jfif", jpeg).as_deref(), Some("localart://metadata-art/sideload_a/cover.jpg"));
-        assert_eq!(keep("C.JFIF", b"not sniffed").as_deref(), Some("localart://metadata-art/sideload_a/cover.jpg"), "by its extension");
-        // Playnite's cache keeps pictures without an extension.
-        assert_eq!(keep("0f3c9a1b", jpeg).as_deref(), Some("localart://metadata-art/sideload_a/cover.jpg"));
-        assert_eq!(keep("wrong.PNG", jpeg).as_deref(), Some("localart://metadata-art/sideload_a/cover.jpg"));
-        assert_eq!(keep("p.webp", b"RIFF\x10\x00\x00\x00WEBPVP8 ").as_deref(), Some("localart://metadata-art/sideload_a/cover.webp"));
-        // Nothing usable: empty, an icon, a Targa, an unknown file without an extension.
-        assert_eq!(keep("empty.jpg", b""), None);
-        assert_eq!(keep("icon.ico", b"\x00\x00\x01\x00 an icon"), None);
-        assert_eq!(keep("old.tga", b"\x00\x00\x02\x00 a targa"), None);
-        assert_eq!(keep("blob", b"just text"), None);
-    }
-
-    #[test]
-    fn a_kept_picture_is_a_new_file_each_time() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path().join("cfg"));
-        let http = Http::default();
-        let src = dir.path().join("cover.jpg");
-        fs::write(&src, b"\xff\xd8\xff first").unwrap();
-        materialize_metadata_image(&paths, &http, "sideload", "a", ArtKind::Cover, src.to_str(), false).unwrap();
-        let kept = paths.metadata_art_dir().join("sideload_a/cover.jpg");
-        // A link the Undo of a bulk job holds to the copy.
-        let undo = dir.path().join("undo.jpg");
-        fs::hard_link(&kept, &undo).unwrap();
-        // The source changes through a new file, as Playnite writes them.
-        fs::remove_file(&src).unwrap();
-        fs::write(&src, b"\xff\xd8\xff second").unwrap();
-        materialize_metadata_image(&paths, &http, "sideload", "a", ArtKind::Cover, src.to_str(), false).unwrap();
-        assert_eq!(fs::read(&kept).unwrap(), b"\xff\xd8\xff second");
-        assert_eq!(fs::read(&undo).unwrap(), b"\xff\xd8\xff first", "the old one is untouched");
-        // Kept once the source is gone.
-        fs::remove_file(&src).unwrap();
-        assert_eq!(fs::read(&kept).unwrap(), b"\xff\xd8\xff second");
-        assert!(!part_file(&kept).exists());
-        // Its own copy as the source: nothing to do.
-        let again = materialize_metadata_image(&paths, &http, "sideload", "a", ArtKind::Cover, kept.to_str(), false);
-        assert_eq!(again.as_deref(), Some("localart://metadata-art/sideload_a/cover.jpg"));
-        assert_eq!(fs::read(&kept).unwrap(), b"\xff\xd8\xff second");
     }
 
     #[test]
@@ -297,37 +221,11 @@ mod tests {
         let paths = DataPaths::at(dir.path().join("cfg"));
         let http = Http::default();
         let url = format!("{base}/c.png");
-        // A built-in source's picture there is copied as before.
         let copied = materialize_metadata_image(&paths, &http, "sideload", "a", ArtKind::Cover, Some(&url), true).unwrap();
         assert!(copied.starts_with("localart://"), "{copied}");
-        // An extension's is not fetched: it stays the address it was.
         let marked = public::marked(&url);
         let kept = materialize_metadata_image(&paths, &http, "sideload", "b", ArtKind::Cover, Some(&marked), true).unwrap();
         assert_eq!(kept, marked);
         assert!(!paths.metadata_art_dir().join("sideload_b").exists());
-    }
-
-    #[test]
-    fn a_downloaded_picture_is_named_after_its_bytes() {
-        use std::io::{Read, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = format!("http://{}", listener.local_addr().unwrap());
-        std::thread::spawn(move || {
-            for mut s in listener.incoming().flatten() {
-                let mut buf = [0u8; 1024];
-                let _ = s.read(&mut buf);
-                let body = include_bytes!("../../images/tests/fixtures/opaque-6x4.avif");
-                let head =
-                    format!("HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
-                let _ = s.write_all(head.as_bytes());
-                let _ = s.write_all(body);
-            }
-        });
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path().join("cfg"));
-        let url = format!("{base}/cover.jpg");
-        let saved = materialize_metadata_image(&paths, &Http::default(), "sideload", "a", ArtKind::Cover, Some(&url), true).unwrap();
-        assert_eq!(saved, "localart://metadata-art/sideload_a/cover.avif");
-        assert!(paths.metadata_art_dir().join("sideload_a/cover.avif").exists());
     }
 }

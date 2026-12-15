@@ -1,9 +1,3 @@
-//! The sources as rows, in three captioned cards by kind (Game details,
-//! Pictures, Extras). A closed row: drag handle (details only), tile, name and
-//! what it gives, the games it is for, its status, its switch and a chevron.
-//! A click on the row opens it in place (`source_body.rs`); several can be
-//! open at once. Dragging a details row moves it among them.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -16,21 +10,17 @@ use crate::theme;
 use crate::ui::controls::{caption, card_box, toggle, toggle_inactive, CAPTION_H};
 use crate::ui::icon;
 
-/// The width of the games a source is for, and of its status, so the
-/// columns line up from row to row.
 const AUDIENCE_W: f32 = 160.;
 const STATUS_W: f32 = 132.;
 /// Below this width the rows put who a source is for and where it stands
 /// under its name instead of in columns.
 pub(super) const NARROW_BELOW: f32 = 700.;
 
-/// A details row being dragged to another place.
 pub(super) struct SourceDrag {
     id: String,
     name: SharedString,
 }
 
-/// What follows the pointer while a row or a chip is dragged.
 pub(super) struct DragGhost(pub SharedString);
 
 impl Render for DragGhost {
@@ -135,7 +125,6 @@ fn row(r: &SourceRow, place: usize, movable: bool, open: bool, narrow: bool, cx:
     } else {
         let (sid, on) = (id.clone(), r.enabled);
         switch.on_click(cx.listener(move |d, _, _, cx| {
-            // The switch, not the row: the row stays as it is.
             cx.stop_propagation();
             set_enabled(d, &sid, !on, cx);
         }))

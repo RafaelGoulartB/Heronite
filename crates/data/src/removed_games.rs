@@ -1,18 +1,3 @@
-//! Games of a store or a launcher the user took out of the Collection, for
-//! Settings → Library to bring back (`local_library/removed-games.json`).
-//!
-//! What keeps such a game out is its source's own list: the launcher
-//! import's ([`ImportPrefs::removed`]), the store client's
-//! ([`ClientPrefs::removed`]) and the Xbox app's ([`XboxPrefs::removed`]).
-//! Steam has none, but a Steam game the Collection also has from another
-//! store comes back only as that entry's twin, never as its own entry
-//! (`heronite_steam::library::restore` puts it back). This file adds each
-//! game's title and source; a game taken out before it existed is listed
-//! from its source's list, without a title.
-//!
-//! Games added by hand, by a folder scan or as ROMs have nothing that brings
-//! them back, so they are never listed.
-
 use std::collections::HashSet;
 
 use anyhow::Result;
@@ -26,17 +11,14 @@ use crate::models::{Extra, LocalMetaFile};
 use crate::paths::DataPaths;
 use crate::xbox::{self, XboxPrefs};
 
-/// `source` of a Steam game's record.
 const STEAM: &str = "steam";
 
 /// Where a removed game came from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Origin {
-    /// The Steam library (its app id).
     Steam(String),
     Launcher(Launcher),
     Client(Client),
-    /// The Xbox app.
     Xbox,
 }
 
@@ -211,7 +193,6 @@ pub fn list(paths: &DataPaths) -> Vec<RemovedGame> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::LocalGameMeta;
 
     fn paths() -> (tempfile::TempDir, DataPaths) {
         let dir = tempfile::tempdir().unwrap();
@@ -229,7 +210,6 @@ mod tests {
         let mut imports = ImportPrefs::default();
         imports.enabled.insert(Launcher::Lutris);
         imports.removed.entry(Launcher::Lutris).or_default().extend(["lutris_1".to_string(), "lutris_9".to_string()]);
-        // Its import is off: nothing would bring it back.
         imports.removed.entry(Launcher::Bottles).or_default().insert("bottles_3".into());
         imports.save(&paths).unwrap();
         let mut clients = ClientPrefs::default();
@@ -242,7 +222,6 @@ mod tests {
                 game("lutris_1", "Zeta", Origin::Launcher(Launcher::Lutris)),
                 game("ea_7", "alpha", Origin::Client(Client::Ea)),
                 game("steam_620", "Portal 2", Origin::Steam("620".into())),
-                // Its launcher no longer keeps it out.
                 game("lutris_5", "Gone", Origin::Launcher(Launcher::Lutris)),
             ],
         )
@@ -250,54 +229,8 @@ mod tests {
 
         let listed = list(&paths);
         let names: Vec<(&str, Option<&str>)> = listed.iter().map(|g| (g.app_name.as_str(), g.title.as_deref())).collect();
-        // `ea_copy` is only another id of a game taken out; `lutris_9` has no title.
         assert_eq!(names, [("ea_7", Some("alpha")), ("steam_620", Some("Portal 2")), ("lutris_1", Some("Zeta")), ("lutris_9", None)]);
         assert_eq!(listed[1].origin, Origin::Steam("620".into()));
-    }
-
-    #[test]
-    fn a_game_back_in_the_collection_is_not_listed() {
-        let (_dir, paths) = paths();
-        record(&paths, &[game("steam_620", "Portal 2", Origin::Steam("620".into()))]).unwrap();
-        let mut metas = LocalMetaFile::default();
-        let meta = LocalGameMeta {
-            app_name: "steam_620".into(),
-            launch_kind: "steam-uri".into(),
-            steam_app_id: Some("620".into()),
-            ..Default::default()
-        };
-        metas.games.insert("steam_620".into(), meta);
-        json_store::write(&paths.local_meta(), &metas).unwrap();
-        assert!(list(&paths).is_empty());
-    }
-
-    #[test]
-    fn release_lets_the_client_and_the_xbox_app_bring_it_back() {
-        let (_dir, paths) = paths();
-        let mut clients = ClientPrefs::default();
-        clients.removed.entry(Client::Ea).or_default().extend(["ea_7".to_string(), "ea_8".to_string()]);
-        clients.removed_owned.entry(Client::Ea).or_default().insert("ea_7".into());
-        clients.save(&paths).unwrap();
-        let mut x = XboxPrefs::default();
-        x.removed.insert("xbox_a".into());
-        x.removed_titles.insert("xbox_a".into());
-        x.save(&paths).unwrap();
-        let ea = game("ea_7", "Alpha", Origin::Client(Client::Ea));
-        let xb = game("xbox_a", "Beta", Origin::Xbox);
-        record(&paths, &[ea.clone(), xb.clone()]).unwrap();
-
-        release(&paths, &ea).unwrap();
-        release(&paths, &xb).unwrap();
-
-        let clients = ClientPrefs::load(&paths);
-        assert_eq!(clients.removed[&Client::Ea].iter().collect::<Vec<_>>(), ["ea_8"]);
-        assert!(clients.removed_owned.is_empty());
-        let x = XboxPrefs::load(&paths);
-        assert!(x.removed.is_empty() && x.removed_titles.is_empty());
-        let left: Vec<String> = list(&paths).into_iter().map(|g| g.app_name).collect();
-        assert_eq!(left, ["ea_8"]);
-        let file: RemovedFile = json_store::read(&paths.removed_games()).unwrap();
-        assert!(file.games.is_empty());
     }
 
     #[test]

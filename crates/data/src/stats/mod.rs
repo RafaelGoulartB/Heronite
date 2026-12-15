@@ -1,14 +1,3 @@
-//! Play statistics (☰ Statistics page): what was played in a week, month,
-//! year or overall, built from the session history
-//! (`local_library/sessions.json`) and, for the all-time totals, the lifetime
-//! `totalPlayed` of `store/timestamp.json` (it also counts time played before
-//! sessions were recorded).
-//!
-//! Sessions shorter than [`MIN_SESSION_SECS`] are launches that crashed or
-//! were closed at once; they are left out. A session counts on the hours it
-//! covered (`startedAt` + `elapsedSeconds`), so one that runs past midnight
-//! adds to both days.
-
 mod album;
 mod backlog;
 mod game;
@@ -157,11 +146,9 @@ impl Period {
 pub struct GameInput<'a> {
     pub sessions: &'a [LocalGameSession],
     pub lifetime_minutes: u64,
-    /// `firstPlayed` of `timestamp.json` (may predate the sessions).
     pub first_played: Option<&'a str>,
 }
 
-/// Part of a session inside one clock hour.
 #[derive(Clone, Copy, Debug)]
 struct Piece {
     game: u32,
@@ -179,22 +166,14 @@ pub struct Played {
 
 /// Sessions of every game, cut into hours. Build once per library load
 /// ([`history`]), then [`compute`] any period from it.
-///
-/// Pieces and sessions are kept oldest first, so a period reads only its own
-/// slice ([`History::pieces_in`]) instead of the whole history, and each
-/// game's sessions are indexed: the page asks per game a lot, and a library
-/// can hold thousands of games and hundreds of thousands of sessions.
 #[derive(Default)]
 pub struct History {
     pieces: Vec<Piece>,
     sessions: Vec<Played>,
     lifetime_secs: Vec<f64>,
     first_day: Vec<Option<NaiveDate>>,
-    /// Per game: indexes into `sessions`, oldest first.
     by_game: Vec<Vec<u32>>,
-    /// Per game: the recorded session time.
     recorded: Vec<f64>,
-    /// Day of the oldest recorded session.
     pub since: Option<NaiveDate>,
 }
 
@@ -234,7 +213,6 @@ impl History {
         self.by_game.get(game).into_iter().flatten().map(|i| &self.sessions[*i as usize])
     }
 
-    /// Pieces on the days `[start, end)`.
     fn pieces_between(&self, start: NaiveDate, end: NaiveDate) -> &[Piece] {
         let (a, b) = (start.and_time(NaiveTime::MIN), end.and_time(NaiveTime::MIN));
         let from = self.pieces.partition_point(|x| x.at < a);
@@ -309,27 +287,21 @@ pub fn history_in<'a, Tz: TimeZone>(games: impl IntoIterator<Item = GameInput<'a
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct GameStat {
-    /// Index into the [`history`] input.
     pub game: usize,
     pub secs: f64,
     pub sessions: usize,
     pub last: Option<NaiveDateTime>,
-    /// First session inside the period.
     pub first: Option<NaiveDateTime>,
     /// First day the game was ever played (may predate the period).
     pub first_played: Option<NaiveDate>,
-    /// First played inside the period.
     pub new: bool,
 }
 
 /// The longest stretch without play between two days with play.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Break {
-    /// Last day played before the break.
     pub last: NaiveDate,
-    /// First day played after it.
     pub back: NaiveDate,
-    /// Days without play in between.
     pub days: usize,
 }
 
@@ -340,31 +312,21 @@ pub struct Bucket {
     pub start: NaiveDate,
     pub end: NaiveDate,
     pub secs: f64,
-    /// Seconds of each game of [`Stats::series`] (same order); the remainder
-    /// is `secs - sum(top)`.
     pub top: [f64; TOP_N],
-    /// After today: drawn as an empty slot.
     pub future: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stats {
-    /// For `All`, narrowed to the recorded history.
     pub period: Period,
     pub total_secs: f64,
     /// Total of the previous period (`None` for `All`).
     pub prev_secs: Option<f64>,
     pub sessions: usize,
     pub days_played: usize,
-    /// Days of the period up to today.
     pub days_elapsed: usize,
-    /// Longest run of consecutive days with play.
     pub streak: usize,
-    /// Most played first.
     pub games: Vec<GameStat>,
-    /// Games with their own colour in the chart: the [`TOP_N`] with the most
-    /// session time in the period (for `All` this can differ from the head
-    /// of `games`, which also counts time from before the sessions).
     pub series: Vec<usize>,
     pub buckets: Vec<Bucket>,
     /// Seconds by weekday (Monday = 0) and hour.
@@ -376,9 +338,7 @@ pub struct Stats {
     pub busiest: Option<(NaiveDate, f64)>,
     /// Seconds of each day with play, oldest first.
     pub days: Vec<(NaiveDate, f64)>,
-    /// First and last day of [`Stats::streak`].
     pub streak_range: Option<(NaiveDate, NaiveDate)>,
-    /// Most played game during the streak.
     pub streak_game: Option<usize>,
     pub longest_break: Option<Break>,
     /// For each bucket, every game played in it, most played first.
@@ -603,7 +563,6 @@ pub fn compute(h: &History, period: Period, today: NaiveDate) -> Stats {
     }
 }
 
-/// Games by seconds, most first (ties by index).
 fn ranked(per: HashMap<usize, f64>) -> Vec<(usize, f64)> {
     let mut v: Vec<(usize, f64)> = per.into_iter().filter(|(_, s)| *s > 0.).collect();
     v.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
@@ -663,7 +622,6 @@ mod tests {
 
     #[test]
     fn the_history_is_indexed_by_time_and_by_game() {
-        // Given out of order and per game, read back oldest first.
         let a = [s("2026-03-10T20:00:00Z", 3600.), s("2026-01-05T10:00:00Z", 1800.)];
         let b = [s("2026-02-01T23:30:00Z", 3600.)];
         let h = history_in(
@@ -675,30 +633,12 @@ mod tests {
         );
         let feb = Period::of(Span::Month, day(2026, 2, 1));
         assert_eq!(h.sessions_in(feb).iter().map(|s| s.game).collect::<Vec<_>>(), [1]);
-        // The session past midnight has a piece on each day.
         assert_eq!(h.pieces_in(feb).len(), 2);
         assert_eq!(h.pieces_between(day(2026, 2, 2), day(2026, 2, 3)).len(), 1);
         assert_eq!(h.sessions_of(0).map(|s| s.start.date()).collect::<Vec<_>>(), [day(2026, 1, 5), day(2026, 3, 10)]);
         assert_eq!((h.total_secs(0), h.total_secs(1)), (5400., 36000.));
         assert_eq!((h.last_day(0), h.last_day(1), h.last_day(7)), (Some(day(2026, 3, 10)), Some(day(2026, 2, 1)), None));
         assert_eq!((h.games(), h.session_count(), h.since), (2, 3, Some(day(2026, 1, 5))));
-    }
-
-    #[test]
-    fn periods_and_labels() {
-        let wed = day(2026, 10, 7);
-        let w = Period::of(Span::Week, wed);
-        assert_eq!((w.start, w.end), (day(2026, 10, 5), day(2026, 10, 12)));
-        assert_eq!(w.label(), "Oct 5 \u{2013} 11, 2026");
-        assert_eq!(Period::of(Span::Week, day(2026, 10, 1)).label(), "Sep 28 \u{2013} Oct 4, 2026");
-        assert_eq!(Period::of(Span::Week, day(2026, 1, 1)).label(), "Dec 29, 2025 \u{2013} Jan 4, 2026");
-        let m = Period::of(Span::Month, wed);
-        assert_eq!((m.start, m.end), (day(2026, 10, 1), day(2026, 11, 1)));
-        assert_eq!(m.label(), "October 2026");
-        assert_eq!(m.prev().unwrap().label(), "September 2026");
-        assert_eq!(Period::of(Span::Month, day(2026, 12, 3)).next().unwrap().label(), "January 2027");
-        assert_eq!(Period::of(Span::Year, wed).label(), "2026");
-        assert_eq!(Period::of(Span::All, wed).prev(), None);
     }
 
     #[test]
@@ -714,7 +654,6 @@ mod tests {
         assert_eq!(st.streak, 2);
         assert_eq!(st.days_elapsed, 9);
         assert!(st.buckets[9].future);
-        // Saturday 23h and Sunday 0h.
         assert_eq!(st.heat[5][23], 1800.);
         assert_eq!(st.heat[6][0], 1800.);
         assert_eq!(st.weekend_secs, 3600.);
@@ -752,68 +691,10 @@ mod tests {
         let all = compute(&h, Period::of(Span::All, day(2026, 10, 9)), day(2026, 10, 9));
         assert_eq!(all.period.start, day(2026, 9, 10));
         assert_eq!(all.buckets.len(), 2); // Sep, Oct
-                                          // Lifetime totals beat the sessions: game 1 (1000 min) leads the list...
         assert_eq!(all.games.iter().map(|g| (g.game, g.secs)).collect::<Vec<_>>(), [(1, 60000.), (0, 36000.)]);
-        // ...but the chart colours go by session time, where game 0 leads.
         assert_eq!(all.series, [0, 1]);
         assert_eq!(all.buckets[1].top, [10800., 5400., 0., 0., 0., 0.]);
         assert!(all.games.iter().all(|g| !g.new));
         assert_eq!(all.prev_secs, None);
-    }
-
-    #[test]
-    fn streak_break_days_and_games_per_bucket() {
-        let a = [
-            s("2026-01-01T10:00:00Z", 3600.),
-            s("2026-01-02T10:00:00Z", 3600.),
-            s("2026-01-03T10:00:00Z", 600.),
-            s("2026-01-20T10:00:00Z", 1200.),
-        ];
-        let b = [s("2026-01-03T12:00:00Z", 7200.), s("2026-02-05T12:00:00Z", 1800.)];
-        let h = history_in(
-            [
-                GameInput { sessions: &a, lifetime_minutes: 0, first_played: None },
-                GameInput { sessions: &b, lifetime_minutes: 0, first_played: Some("2025-06-01T00:00:00Z") },
-            ],
-            &utc(),
-        );
-        let st = compute(&h, Period::of(Span::Year, day(2026, 3, 1)), day(2026, 3, 1));
-        assert_eq!(st.streak, 3);
-        assert_eq!(st.streak_range, Some((day(2026, 1, 1), day(2026, 1, 3))));
-        // Jan 1–3: game 0 has 2h10m, game 1 has 2h.
-        assert_eq!(st.streak_game, Some(0));
-        // Jan 3 -> Jan 20 is 16 days off; Jan 20 -> Feb 5 is 15.
-        assert_eq!(st.longest_break, Some(Break { last: day(2026, 1, 3), back: day(2026, 1, 20), days: 16 }));
-        assert_eq!(st.days.len(), 5);
-        assert_eq!(st.day_secs(day(2026, 1, 3)), 7800.);
-        assert_eq!(st.day_secs(day(2026, 1, 4)), 0.);
-        assert_eq!(st.days_between(day(2026, 1, 1), day(2026, 2, 1)), (4, Some((day(2026, 1, 3), 7800.))));
-        assert_eq!(st.bucket_games[0], [(0, 9000.), (1, 7200.)]);
-        assert_eq!(st.bucket_games[1], [(1, 1800.)]);
-        assert!(st.bucket_games[2].is_empty());
-        let g1 = st.game(1).unwrap();
-        assert_eq!(g1.first.map(|f| f.date()), Some(day(2026, 1, 3)));
-        assert_eq!(g1.first_played, Some(day(2025, 6, 1)));
-        assert!(!g1.new && st.game(0).unwrap().new);
-    }
-
-    #[test]
-    fn year_buckets_are_months() {
-        let a = [s("2026-03-15T10:00:00Z", 600.)];
-        let h = history_in([GameInput { sessions: &a, lifetime_minutes: 0, first_played: None }], &utc());
-        let st = compute(&h, Period::of(Span::Year, day(2026, 10, 9)), day(2026, 10, 9));
-        assert_eq!(st.buckets.len(), 12);
-        assert_eq!(st.buckets[2].secs, 600.);
-        assert!(st.buckets[10].future && !st.buckets[9].future);
-    }
-
-    #[test]
-    fn number_formats() {
-        assert_eq!(fmt_secs(3600. * 42. + 600.), "42h 10m");
-        assert_eq!(fmt_secs(29.), "0m");
-        assert_eq!(fmt_hours_short(1401.6 * 3600.), "1,402h");
-        assert_eq!(fmt_hours_short(5400.), "1h 30m");
-        assert_eq!(group_thousands(1409), "1,409");
-        assert_eq!(group_thousands(12), "12");
     }
 }

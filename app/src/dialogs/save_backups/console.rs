@@ -1,6 +1,3 @@
-//! Console mode of the Saves tab: the same steps as rows. Folders are the
-//! ones of Settings → Saves (picking another one needs desktop mode).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_emulation::ludusavi::restore::FileKind;
@@ -196,7 +193,6 @@ impl SaveBackupsView {
         self.console_list.reset();
     }
 
-    /// The on-screen keyboard for the name of the backup shown.
     fn console_edit_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(key) = self.console_backup.clone() else { return };
         let current = self.backup_name(&key);

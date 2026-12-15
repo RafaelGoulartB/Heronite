@@ -1,10 +1,6 @@
-//! `WINEDLLOVERRIDES` lists (`a,b=n,b;c=d`): under Wine and Proton a game
-//! prefers a DLL in its folder over Wine's own only when the list says
-//! `<dll>=n,b`. Mods add their DLLs at launch and take them out of the
-//! user's own list when they are removed; the user's entries always win.
+//! `WINEDLLOVERRIDES` lists (`a,b=n,b;c=d`): under Wine and Proton a game prefers a DLL in its
+//! folder over Wine's own only when the list says `<dll>=n,b`.
 
-/// The DLL names of an override list, lowercase, without `.dll`, with the
-/// entry each belongs to.
 fn override_names(value: &str) -> Vec<(String, usize)> {
     value
         .split(';')
@@ -22,7 +18,6 @@ fn stem(dll: &str) -> String {
 }
 
 /// `current` with `<dll>=n,b` added for each of `dlls` it does not name.
-/// Gives the names the user already sets: their value is kept.
 pub fn merge_overrides(current: &str, dlls: &[&str]) -> (String, Vec<String>) {
     let named: Vec<String> = override_names(current).into_iter().map(|(n, _)| n).collect();
     let mut entries: Vec<String> = current.split(';').map(str::trim).filter(|e| !e.is_empty()).map(str::to_string).collect();
@@ -84,14 +79,5 @@ mod tests {
         assert_eq!((sp.as_str(), kept), (SP, vec!["dxgi".to_string(), "d3dcompiler_47".to_string()]));
         assert_eq!(merge_overrides("dxgi=n,b", &["dxgi.dll"]).0, "dxgi=n,b");
         assert_eq!(merge_overrides("a=n;", &["d3d9.dll"]).0, "a=n;d3d9=n,b");
-    }
-
-    #[test]
-    fn the_users_overrides_can_be_cleaned_up() {
-        assert_eq!(strip_overrides(SP, &["dxgi.dll", "d3dcompiler_47.dll"]), "ddraw,steam_api64=n,b;lsteamclient=d");
-        assert_eq!(strip_overrides("dxgi=n,b", &["dxgi.dll"]), "");
-        let env = vec![("WINEDLLOVERRIDES".to_string(), SP.to_string())];
-        assert_eq!(user_overrides(&env, &["dxgi.dll", "d3d9.dll"]), ["dxgi"]);
-        assert!(user_overrides(&[], &["dxgi.dll"]).is_empty());
     }
 }

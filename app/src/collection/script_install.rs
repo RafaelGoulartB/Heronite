@@ -1,7 +1,3 @@
-//! "Install from script" glue of the Collection: opens the dialog (palette,
-//! debug hook; from the ☰ menu it is a step of "Add game") and reports the
-//! end of an install that ran while the dialog was closed. The work is in `services::script_install`.
-
 use std::path::PathBuf;
 
 use gpui_kit::prelude::*;
@@ -13,8 +9,6 @@ use crate::dialogs::script_install::ScriptInstallDialog;
 use crate::services::script_install::ScriptInstallEvent;
 
 impl CollectionView {
-    /// Opens the dialog: on `file`, on the install that is running, or on
-    /// the file chooser.
     pub(super) fn open_install_script(&mut self, file: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
         self.open_install_script_view(file, window, cx);
     }
@@ -33,8 +27,6 @@ impl CollectionView {
         Some(view)
     }
 
-    /// Shows the last install again (the toast's "Details"), even when it
-    /// has ended.
     pub(super) fn show_script_install(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ctx) = self.dialog_ctx() else { return };
         let view = cx.new(|cx| ScriptInstallDialog::showing_last(ctx, window, cx));

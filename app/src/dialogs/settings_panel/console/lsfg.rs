@@ -1,6 +1,3 @@
-//! Console rows of Lossless Scaling in "Frame generation" (see
-//! `settings_panel::lsfg`).
-
 use std::rc::Rc;
 
 use gpui_kit::*;

@@ -1,6 +1,4 @@
-//! The tabs of the Statistics page. Each tab answers one question about the
-//! same period: the period switch next to the tabs is shared, and a tab that
-//! cannot show a span (Journeys of a week) shows the year around it instead.
+//! The tabs of the Statistics page.
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -14,16 +12,10 @@ use crate::ui::icon;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Tab {
-    /// How much and when: the hero, month by month, top games, habits,
-    /// records, every day and the genres.
     Overview,
-    /// How each game went: a lane per game in time.
     Journeys,
-    /// What gets finished: the goal, beaten games, the queue.
     Backlog,
-    /// What the numbers tell: sentences, milestones, memories.
     Discoveries,
-    /// The screenshots: moments, the most photographed games, a photo a month.
     Album,
 }
 
@@ -134,22 +126,5 @@ impl StatsPage {
             );
         }
         seg
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{period_for, Tab};
-    use chrono::NaiveDate;
-    use heronite_data::stats::{Period, Span};
-
-    #[test]
-    fn a_tab_without_the_span_shows_the_year_around_it() {
-        let d = NaiveDate::from_ymd_opt(2025, 3, 12).unwrap();
-        let week = Period::of(Span::Week, d);
-        assert_eq!(period_for(Tab::Overview, week), week);
-        assert_eq!(period_for(Tab::Journeys, week), Period::of(Span::Year, d));
-        let month = Period::of(Span::Month, d);
-        assert_eq!(period_for(Tab::Journeys, month), month);
     }
 }

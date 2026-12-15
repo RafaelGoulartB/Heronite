@@ -1,6 +1,3 @@
-//! Long-lived tasks of the Collection view: decoded images, launch events and
-//! the watch on the library files.
-
 use std::time::Duration;
 
 use futures::channel::mpsc::UnboundedReceiver;

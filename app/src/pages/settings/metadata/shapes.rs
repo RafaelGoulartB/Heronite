@@ -1,12 +1,3 @@
-//! "Cover shapes": a row per cover family (its outline, the aspects it
-//! serves, who draws it, how many games have a picture of their own and how
-//! many show one cropped, "In use" or a switch to keep it), the switch that
-//! downloads a family as soon as a view starts using it, and, for a family
-//! in use that games show cropped, "Download <family> covers" (the whole
-//! Collection, through the metadata hub: the header pill follows it).
-//!
-//! The counts are read off the UI thread with the summary's (`summary::count`).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::art::{self, ArtContext};
@@ -25,14 +16,10 @@ use crate::pages::status_pill;
 use crate::theme;
 use crate::ui::controls::{action_button, card_box, row, toggle, toggle_row, ButtonKind};
 
-/// The families and how many games have each, once counted.
 #[derive(Clone, Debug)]
 pub(super) struct Shapes {
     pub families: CoverFamilies,
-    /// Per family (in [`CoverFamily::ALL`] order): the games with a picture
-    /// of their own (for the tall one: any cover).
     pub real: [usize; 3],
-    /// Per family: a source that gives it can be asked now.
     pub ready: [bool; 3],
     pub total: usize,
 }

@@ -1,8 +1,3 @@
-//! The pane beside the list: what the selected item is. A game shows its
-//! cover and its facts (store, installed or running, playtime, last played,
-//! status); a page or an action its icon, what it does and its shortcut.
-//! The game rows' small covers come from the same image store.
-
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -24,7 +19,6 @@ use crate::ui::icon;
 
 /// Width of the pane; the panel is this much wider when it shows.
 pub(super) const PANE_W: f32 = 268.;
-/// A game row's cover.
 pub(super) const THUMB_W: f32 = 22.;
 pub(super) const THUMB_H: f32 = 30.;
 const COVER_W: f32 = 112.;
@@ -35,7 +29,6 @@ pub(super) struct Covers {
     /// Each game's cover chain (`art::card_cover`), by key.
     chains: Rc<HashMap<SharedString, Vec<ImageRef>>>,
     data_paths: DataPaths,
-    /// Made on the first cover asked for.
     store: Option<ImageStore>,
 }
 
@@ -50,8 +43,6 @@ impl Covers {
 }
 
 impl PaletteView {
-    /// The cover of the game `key` at `w`×`h` logical px; `None` while it
-    /// loads, or when the game has none.
     pub(super) fn cover(&mut self, key: &str, w: f32, h: f32, scale: f32, priority: i32, cx: &mut Context<Self>) -> Option<ImageSource> {
         let chain = self.covers.chains.get(key)?.clone();
         if self.covers.store.is_none() {
@@ -87,8 +78,6 @@ impl PaletteView {
         store.get_or_request(&id, || chain, pw, ph, Variant::Cover, priority).map(ImageSource::Render)
     }
 
-    /// Frees every cover's GPU memory: the palette is closing and its window
-    /// stays (Ctrl K).
     pub fn release_covers(&mut self, window: &mut Window) {
         if let Some(store) = &mut self.covers.store {
             store.forget_matching(|_| true);

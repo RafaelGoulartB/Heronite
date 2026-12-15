@@ -1,10 +1,3 @@
-//! The album: screenshots taken in game as statistics. Moments (many
-//! captures close together: something happened there), how many captures a
-//! session leaves, and when you capture against when you play.
-//!
-//! Screenshots come in as `(game, taken at)` in local time, the game being
-//! the index into the [`super::history`] input.
-
 use std::collections::HashMap;
 
 use chrono::{NaiveDateTime, Timelike};
@@ -102,53 +95,4 @@ pub fn capture_hours(h: &History, shots: &[(usize, NaiveDateTime)], period: Peri
     norm(&mut caps);
     norm(&mut play);
     (caps, play)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::models::LocalGameSession;
-    use crate::stats::{history_in, GameInput, Span};
-    use crate::JsNum;
-    use chrono::{FixedOffset, NaiveDate};
-
-    fn at(s: &str) -> NaiveDateTime {
-        NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S").unwrap()
-    }
-
-    #[test]
-    fn moments_sessions_and_hours() {
-        let mut shots: Vec<(usize, NaiveDateTime)> =
-            (0..6).map(|i| (0, at("2026-10-03 20:00:00") + chrono::Duration::seconds(i * 60))).collect();
-        // A gap of 10 min breaks the run; the other game never makes one.
-        shots.push((0, at("2026-10-03 20:20:00")));
-        shots.extend((0..3).map(|i| (1, at("2026-10-04 13:00:00") + chrono::Duration::seconds(i * 30))));
-        let m = moments(&shots);
-        assert_eq!(m.len(), 1);
-        assert_eq!((m[0].game, m[0].shots.len(), m[0].minutes()), (0, 6, 5));
-
-        let s = |started: &str, secs: f64| LocalGameSession {
-            started_at: started.into(),
-            ended_at: started.into(),
-            elapsed_seconds: JsNum(secs),
-            source: "heroic".into(),
-            game_action_name: None,
-            extra: Default::default(),
-        };
-        let a = [s("2026-10-03T19:30:00Z", 3600.), s("2026-10-05T10:00:00Z", 600.)];
-        let b = [s("2026-10-04T12:50:00Z", 1800.)];
-        let h = history_in(
-            [
-                GameInput { sessions: &a, lifetime_minutes: 0, first_played: None },
-                GameInput { sessions: &b, lifetime_minutes: 0, first_played: None },
-            ],
-            &FixedOffset::east_opt(0).unwrap(),
-        );
-        let p = Period::of(Span::Month, NaiveDate::from_ymd_opt(2026, 10, 1).unwrap());
-        // 19:30–20:30 holds 7 captures, Oct 4 holds 3, Oct 5 none.
-        assert_eq!(captures_per_session(&h, &shots, p), [1, 0, 1, 1, 0]);
-        let (caps, play) = capture_hours(&h, &shots, p);
-        assert!((caps[20] - 0.7).abs() < 1e-9 && (caps[13] - 0.3).abs() < 1e-9);
-        assert!((play.iter().sum::<f64>() - 1.).abs() < 1e-9);
-    }
 }

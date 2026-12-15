@@ -1,10 +1,4 @@
-//! The metadata service: provider orchestration, preview/apply, bulk jobs and
-//! idle auto-fill. Port of `metadata/fetch.ts` plus thin entry points for
-//! everything else the Collection UI calls (art, Steam details/heroes,
-//! covers, web image search, HowLongToBeat).
-//!
-//! Everything is blocking. Run calls on worker threads; the service is
-//! `Send + Sync`, keep it in an `Arc`.
+//! The metadata service: provider orchestration, preview/apply, bulk jobs and idle auto-fill.
 
 mod age_fill;
 mod attention;
@@ -31,7 +25,6 @@ pub use fetch::{is_sent_to_review, SentToReview};
 pub use playnite_seed::{needs_playnite_fill, PLAYNITE_CORE_FIELDS, PLAYNITE_FILLED};
 pub use review::{MatchUnavailable, Resolution, Resolved, SourceSearch};
 
-/// The `fetchError` of a game no source had.
 const NO_DATA: &str = "No metadata sources returned data";
 
 /// No online provider could be reached, so nothing was saved: the game stays
@@ -83,28 +76,19 @@ pub struct MetadataService {
     gamedb: Arc<crate::gamedb::GameDbState>,
     hltb: HltbClient,
     playnite: Arc<RwLock<Option<Arc<dyn PlayniteSource>>>>,
-    /// Swapped whole when an extension is added or removed; readers keep
-    /// the one they took.
     sources: RwLock<Arc<SourceRegistry>>,
     tests: TestResults,
-    /// Bulk jobs: progress, queue and the last one's undo.
     jobs: Mutex<bulk::Jobs>,
-    /// The id of the job asked to stop (ids start at 1).
     stop_job: AtomicU64,
     /// Held by an Undo while it writes and by a job while it starts, so
     /// the two never overlap.
     undo_gate: Mutex<()>,
     filling: AtomicBool,
     rating_fill: AtomicBool,
-    /// Bumped on every change of the review queue this service makes.
     review_revision: AtomicU64,
-    /// The Steam tags file, read when a fallback source looks for its kind of game.
     steam_tags: gather::SteamTagsCache,
-    /// The sources' downloads running now, by source id.
     downloads: source_settings::Downloads,
-    /// LaunchBox's index, shared with its source: the Covers dialog asks it too.
     launchbox: Arc<crate::launchbox::LaunchBox>,
-    /// The picture sizes read for the dialogs.
     sizes: picture_sizes::Sizes,
 }
 
@@ -287,12 +271,9 @@ impl MetadataService {
         web_images::search_web_images_shaped(&self.http, query, transparent, family)
     }
 
-    /// The art picker's image search: SteamGridDB's art when it is on and an
-    /// API key is set (not for transparent images, which it does not have,
-    /// but for its logos) and the web's (when on), apart. A failing SteamGridDB only leaves its part empty; the web's
-    /// results leave out the images SteamGridDB already gave. `kind` names
-    /// the cover family ([`ArtKind::cover`]): SteamGridDB gives grids of
-    /// that shape and the web search favours it.
+    /// The art picker's image search: SteamGridDB's art when it is on and an API key is set (not
+    /// for transparent images, which it does not have, but for its logos) and the web's (when on),
+    /// apart.
     pub fn search_art_images(&self, query: &str, kind: ArtKind, transparent: bool) -> Result<ArtImages> {
         self.search_art_images_of(None, query, kind, transparent)
     }
@@ -304,11 +285,6 @@ impl MetadataService {
         self.search_art_images_of(Some(game), query, kind, transparent)
     }
 
-    /// What the SteamGridDB search knows of `game`: its title, Steam app id
-    /// and the SteamGridDB game its record was surely matched with (not a
-    /// fuzzy title guess, which a Steam id beats). A game unlinked from Steam
-    /// is not known by a Steam id that is not its own: its pictures would be
-    /// another game's.
     fn steamgrid_hint(&self, game: &MetadataApplyArgs) -> covers::SteamGridHint {
         let current = get_game_metadata(&self.paths, &game.runner, &game.app_name).ok().flatten();
         let sources = self.sources();
@@ -327,7 +303,6 @@ impl MetadataService {
         let key = if transparent && kind != ArtKind::Logo { None } else { covers::steamgrid_key_if_on(&self.paths) };
         let title = web_images::title_of_query(query);
         let hint = key.as_ref().and(game).map(|g| self.steamgrid_hint(g));
-        // Adult pictures only where the settings keep them.
         let adult = key.is_some() && self.metadata_settings().allow_adult_covers;
         let (sgdb, web) = std::thread::scope(|s| {
             let sgdb = s.spawn(|| match key.as_deref() {

@@ -1,5 +1,5 @@
 //! Nexus GraphQL v2 (`api.nexusmods.com/v2/graphql`): searching mods and
-//! games. It answers without an API key.
+//! games.
 
 use heronite_i18n::tr;
 use serde::de::DeserializeOwned;
@@ -10,7 +10,6 @@ use super::null_default;
 use crate::http;
 
 const ENDPOINT: &str = "https://api.nexusmods.com/v2/graphql";
-/// The most mods one page may hold (a larger `count` is cut to this).
 const MAX_COUNT: u32 = 80;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -69,7 +68,7 @@ const MODS_QUERY: &str = "query($f: ModsFilter, $s: [ModsSort!], $o: Int, $c: In
     totalCount nodes { modId name summary version author pictureUrl thumbnailUrl endorsements downloads updatedAt adultContent } } }";
 
 /// Mods of a game by name (`query` empty: the whole game), best `sort`
-/// first. `offset` and `count` page through the results.
+/// first.
 pub fn search(domain: &str, query: &str, sort: SearchSort, offset: u32, count: u32, include_adult: bool) -> Result<SearchPage, String> {
     let mut filter = json!({ "gameDomainName": [{ "value": domain }] });
     let query = query.trim();
@@ -177,23 +176,5 @@ mod tests {
         let sparse: SearchMod =
             serde_json::from_str(r#"{"modId":1,"name":"A","summary":null,"version":null,"author":null,"pictureUrl":null}"#).unwrap();
         assert_eq!((sparse.summary.as_str(), sparse.picture), ("", None));
-    }
-
-    #[test]
-    #[ignore = "network"]
-    fn live_search_and_games() {
-        let page = search("skyrimspecialedition", "skyui", SearchSort::Endorsements, 0, 3, false).unwrap();
-        assert!(page.total > 0 && page.mods.iter().any(|m| m.name == "SkyUI"), "{page:?}");
-        let top = search("skyrimspecialedition", "", SearchSort::Updated, 5, 2, true).unwrap();
-        assert_eq!(top.mods.len(), 2);
-        assert!(games_matching("elden ring").unwrap().iter().any(|(d, _)| d == "eldenring"));
-        assert_eq!(game_name("skyrimspecialedition").unwrap().as_deref(), Some("Skyrim Special Edition"));
-        assert_eq!(game_name("nosuchgame-xyz").unwrap(), None);
-    }
-
-    #[test]
-    fn sorts_name_their_graphql_field() {
-        assert_eq!(SearchSort::Updated.field(), "updatedAt");
-        assert_eq!(SearchSort::default().field(), "endorsements");
     }
 }

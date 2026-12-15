@@ -1,8 +1,3 @@
-//! Lossless Scaling frame generation through lsfg-vk
-//! (`heronite_launch::lsfg`), one of the methods of "Frame generation"
-//! (`frame_gen.rs`). What is missing to run it is only explained once it is
-//! the method.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;

@@ -1,9 +1,3 @@
-//! Console mode's rows of Settings → Metadata: a switch per source with its
-//! options, its place among the details sources and its "Test"; what happens
-//! when details arrive; and which source each field asks first (dragging
-//! does not fit a list of rows, so a field's order is picked by its first
-//! source). Built from the rows the page keeps, never from the files.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::source_prefs::ids::GAMEDB;
@@ -117,8 +111,7 @@ pub(in crate::pages::settings) fn console_rows(d: &SettingsPage, _cx: &App) -> V
 }
 
 /// A field's choices of its first source: "List order", then the details
-/// sources that are on and fill it. The index is "List order" while the user
-/// set no order for the field.
+/// sources that are on and fill it.
 fn first_choices(d: &SettingsPage, line: &super::FieldLine) -> (Vec<(Option<String>, SharedString)>, usize) {
     let mut options = vec![(None, SharedString::from(tr!("List order")))];
     options.extend(

@@ -1,6 +1,3 @@
-//! No tray icon on this system yet (`Feature::Tray`): [`spawn`] finds none,
-//! so closing the window quits the app.
-
 use futures::channel::mpsc::UnboundedSender;
 use heronite_data::DataPaths;
 

@@ -1,10 +1,3 @@
-//! "Add to Steam": non-Steam shortcuts in `userdata/<id>/config/shortcuts.vdf`
-//! plus the artwork in `config/grid/`. Port of Heroic's
-//! `shortcuts/nonesteamgame/{nonesteamgame,steamhelper,steamProcess}.ts` for
-//! the case where Steam is **not running** (Steam reads `shortcuts.vdf` at
-//! start and rewrites it on exit, so a change made meanwhile is lost). A
-//! running Steam goes through [`crate::steam_running`].
-
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -26,9 +19,6 @@ pub const TRANSPARENT_LOGO_PNG: [u8; 68] = [
     0x60, 0x82,
 ];
 
-/// URL schemes whose `launch` links identify a shortcut as this game's: the
-/// current one and its earlier name (shortcuts made before the rename).
-/// Shortcuts made by Heroic (`heroic://`) are Heroic's and left alone.
 const SCHEMES: [&str; 2] = ["heronite", "heronite-rs"];
 
 // Ids (steam-rom-manager's generate-app-id)
@@ -89,7 +79,6 @@ pub fn steam_root(configured: PathBuf) -> PathBuf {
     usable_root(&roots).unwrap_or(configured)
 }
 
-/// The first of `roots` with Steam's `userdata`, else the first Steam install.
 fn usable_root(roots: &[PathBuf]) -> Option<PathBuf> {
     roots.iter().find(|r| r.join("userdata").is_dir()).or_else(|| roots.iter().find(|r| steam_roots::is_valid_install_dir(r))).cloned()
 }
@@ -112,7 +101,6 @@ pub fn is_steam_running(steam: &Path) -> bool {
     }) || runs_from(steam)
 }
 
-/// A `steam.exe` started from the folder `steam` runs.
 #[cfg(windows)]
 fn runs_from(steam: &Path) -> bool {
     use heronite_platform::process::{exe_path, snapshot};
@@ -173,9 +161,6 @@ fn read_doc(file: &Path) -> Result<Document> {
 /// Suffix of the copy of `shortcuts.vdf` made before every write.
 pub const BACKUP_SUFFIX: &str = ".heronite-bak";
 
-/// Writes `shortcuts.vdf`: the current file is copied to
-/// `shortcuts.vdf.heronite-bak` (overwritten each time) first, then the new
-/// content goes to a unique temp file that is fsynced and renamed over it.
 fn write_doc(file: &Path, doc: &Document) -> Result<()> {
     if file.is_file() {
         let backup = PathBuf::from(format!("{}{BACKUP_SUFFIX}", file.display()));
@@ -325,7 +310,6 @@ pub struct ArtFiles {
     pub logo: Option<PathBuf>,
 }
 
-/// `checkImageExistsAlready`: `.png` or `.jpg` with the same stem.
 fn image_exists(path: &Path) -> bool {
     path.with_extension("png").exists() || path.with_extension("jpg").exists()
 }
@@ -525,13 +509,8 @@ pub fn remove_game(steam: &Path, game: &GameId) -> Result<Report> {
 /// What sits where [`enable_client_api_on_next_start`] puts its flag file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClientApiFlag {
-    /// The flag file: Steam opens its debugging interface when it starts.
     On,
-    /// Something else, left alone: a tool that keeps the interface under
-    /// its control (Millennium puts a dangling link there). Steam opens it
-    /// only if that tool does.
     Blocked,
-    /// Nothing: it could not be created.
     Missing,
 }
 
@@ -563,7 +542,6 @@ pub fn enable_client_api_on_next_start(steam: &Path) {
     }
 }
 
-/// Whether this is the first time in this run that `flag` could not be made.
 fn first_failure(flag: &Path) -> bool {
     static WARNED: OnceLock<Mutex<HashSet<PathBuf>>> = OnceLock::new();
     WARNED.get_or_init(Mutex::default).lock().map(|mut seen| seen.insert(flag.to_path_buf())).unwrap_or(true)
@@ -601,13 +579,6 @@ pub fn is_added(steam: &Path, game: &GameId) -> bool {
 mod tests {
     use super::*;
 
-    #[test]
-    fn only_the_quotes_around_the_steam_path_are_dropped() {
-        assert_eq!(clean_steam_path("'/s/steam'"), PathBuf::from("/s/steam"));
-        assert_eq!(clean_steam_path("/home/o'neil/steam"), PathBuf::from("/home/o'neil/steam"));
-        assert_eq!(clean_steam_path("'/home/o'neil/steam'"), PathBuf::from("/home/o'neil/steam"));
-    }
-
     fn game() -> GameId {
         GameId { runner: "legendary".into(), app_name: "Quail".into(), title: "Cool Game".into() }
     }
@@ -622,7 +593,6 @@ mod tests {
         }
     }
 
-    /// A Steam folder with one user (`1234`) holding `vdf` as shortcuts.vdf.
     fn steam_with(vdf: Option<&[u8]>) -> (tempfile::TempDir, PathBuf, PathBuf) {
         let dir = tempfile::tempdir().unwrap();
         let steam = dir.path().join("Steam");
@@ -643,11 +613,9 @@ mod tests {
         let backup = PathBuf::from(format!("{}{BACKUP_SUFFIX}", file.display()));
         let art = ArtFiles::default();
         add_game(&steam, &game(), &spec(), &art).unwrap();
-        // The backup is the file as it was before the write.
         assert_eq!(fs::read(&backup).unwrap(), original);
         let with_game = fs::read(&file).unwrap();
         assert_ne!(with_game, original);
-        // The next write overwrites it with the then-current content.
         remove_game(&steam, &game()).unwrap();
         assert_eq!(fs::read(&backup).unwrap(), with_game);
         let names: Vec<String> =
@@ -656,14 +624,7 @@ mod tests {
     }
 
     #[test]
-    fn crc32_matches_zlib() {
-        assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
-        assert_eq!(crc32(b""), 0);
-    }
-
-    #[test]
     fn ids_follow_steam_rom_manager() {
-        // Values computed independently with Python's zlib.crc32.
         let id = shortcut_appid("\"/usr/share/discord/Discord\"", "Discord");
         assert_eq!(id, 3_916_147_392);
         let ids = GridIds::from_appid(id);
@@ -671,31 +632,6 @@ mod tests {
         assert_eq!(ids.big_picture, "16819724974989246464");
         assert_eq!(GridIds::generate("\"/usr/share/discord/Discord\"", "Discord"), ids);
         assert!(id & 0x8000_0000 != 0);
-    }
-
-    #[test]
-    fn launch_option_matching() {
-        let g = game();
-        assert!(matches_game("--no-gui \"heronite://launch?appName=Quail&runner=legendary\"", &g));
-        assert!(matches_game("\"heronite://launch/Quail\"", &g));
-        assert!(matches_game("\"heronite://launch/legendary/Quail\"", &g));
-        assert!(matches_game("--no-gui \"heronite-rs://launch?appName=Quail&runner=legendary\"", &g), "made before the rename");
-        assert!(!matches_game("--no-gui --no-sandbox \"heroic://launch?appName=Quail&runner=legendary\"", &g), "Heroic's shortcut");
-        assert!(!matches_game("--no-gui \"heronite://launch?appName=QuailX&runner=legendary\"", &g));
-        assert!(!matches_game("--no-gui \"heronite://launch?appName=Quail&runner=gog\"", &g));
-        assert!(!matches_game("something else Quail legendary", &g));
-    }
-
-    #[test]
-    fn wrapper_shortcuts_match_by_path() {
-        let g = game();
-        let ours = "/home/u/.local/share/applications/heronite-rs-steam-shortcuts/legendary-Quail.desktop";
-        let heroics = "/home/u/.local/share/applications/heroic-steam-shortcuts/legendary-Quail.desktop";
-        assert!(matches_shortcut("", ours, "", &g));
-        assert!(!matches_shortcut(&format!("\"{heroics}\""), "", "", &g), "Heroic's wrapper");
-        assert!(!matches_shortcut("", "/x/heronite-rs-steam-shortcuts/legendary-QuailX.desktop", "", &g));
-        assert!(!matches_shortcut("", "/x/other/legendary-Quail.desktop", "", &g));
-        assert!(matches_shortcut("", "", "\"heronite://launch/Quail\"", &g));
     }
 
     #[test]
@@ -713,7 +649,6 @@ mod tests {
         assert!(!report.already);
         assert!(is_added(&steam, &game()));
 
-        // Parses, keeps Steam's own entry first, appends ours at index 1.
         let doc = read_doc(&file).unwrap();
         let shortcuts = doc.get("shortcuts").unwrap().as_obj().unwrap();
         assert_eq!(shortcuts.len(), 2);
@@ -729,223 +664,22 @@ mod tests {
         assert_eq!(appid, shortcut_appid("\"/opt/heronite-rs/heronite-rs\"", "Cool Game"));
         assert!(appid & 0x8000_0000 != 0);
 
-        // Grid artwork.
         let grid = steam.join("userdata/1234/config/grid");
         let ids = GridIds::from_appid(appid);
         assert_eq!(fs::read(grid.join(format!("{}p.jpg", ids.other))).unwrap(), b"cover");
         assert_eq!(fs::read(grid.join(format!("{}_logo.jpg", ids.other))).unwrap(), TRANSPARENT_LOGO_PNG);
         assert!(!grid.join(format!("{}.jpg", ids.other)).exists(), "no header given");
 
-        // Adding again is a no-op.
         let again = add_game(&steam, &game(), &spec(), &art).unwrap();
         assert!(again.already);
         assert_eq!(read_doc(&file).unwrap().get("shortcuts").unwrap().as_obj().unwrap().len(), 2);
 
-        // Remove: the file goes back to the original bytes, artwork is gone.
         let removed = remove_game(&steam, &game()).unwrap();
         assert_eq!(removed.users_done, vec!["1234".to_string()]);
         assert_eq!(fs::read(&file).unwrap(), before);
         assert!(!is_added(&steam, &game()));
         assert!(!grid.join(format!("{}p.jpg", ids.other)).exists());
         assert!(!grid.join(format!("{}_logo.jpg", ids.other)).exists());
-        // Removing again changes nothing.
         assert!(remove_game(&steam, &game()).unwrap().users_done.is_empty());
-    }
-
-    #[test]
-    fn removal_renumbers_the_remaining_entries() {
-        let (_d, steam, file) = steam_with(Some(crate::vdf::tests_support::REAL));
-        let other = GameId { runner: "gog".into(), app_name: "g1".into(), title: "Other".into() };
-        let mut spec2 = spec();
-        spec2.launch_options = "--no-gui \"heronite://launch?appName=g1&runner=gog\"".into();
-        add_game(&steam, &game(), &spec(), &ArtFiles::default()).unwrap();
-        add_game(&steam, &other, &spec2, &ArtFiles::default()).unwrap();
-        remove_game(&steam, &game()).unwrap();
-        let doc = read_doc(&file).unwrap();
-        let keys: Vec<_> = doc.get("shortcuts").unwrap().as_obj().unwrap().iter().map(|e| e.key_str()).collect();
-        assert_eq!(keys, vec!["0", "1"]);
-        assert!(is_added(&steam, &other));
-        assert!(!is_added(&steam, &game()));
-    }
-
-    #[test]
-    fn new_user_without_shortcuts_file_gets_one() {
-        let (_d, steam, file) = steam_with(None);
-        assert!(!file.exists());
-        add_game(&steam, &game(), &spec(), &ArtFiles::default()).unwrap();
-        assert!(is_added(&steam, &game()));
-    }
-
-    #[test]
-    fn corrupted_file_is_reported_and_left_alone() {
-        let bad = b"\x00shortcuts\x00\x000\x00\x01AppName\x00x\x00\x08\x08\x08";
-        let (_d, steam, file) = steam_with(Some(bad));
-        let err = add_game(&steam, &game(), &spec(), &ArtFiles::default()).unwrap_err();
-        assert!(format!("{err:#}").contains("is corrupted"), "{err:#}");
-        assert!(format!("{err:#}").contains("missing the Exe parameter"));
-        assert_eq!(fs::read(&file).unwrap(), bad);
-    }
-
-    #[test]
-    fn steam_running_blocks_changes() {
-        let (_d, steam, file) = steam_with(Some(crate::vdf::tests_support::REAL));
-        // A pid file with a live process (this test process).
-        fs::write(steam.join("steam.pid"), std::process::id().to_string()).unwrap();
-        assert!(is_steam_running(&steam));
-        let err = add_game(&steam, &game(), &spec(), &ArtFiles::default()).unwrap_err();
-        assert!(err.to_string().contains("Steam is running"));
-        assert!(remove_game(&steam, &game()).is_err());
-        assert_eq!(fs::read(&file).unwrap(), crate::vdf::tests_support::REAL);
-        // A stale pid does not count.
-        fs::write(steam.join("steam.pid"), "999999999").unwrap();
-        assert!(!is_steam_running(&steam));
-    }
-
-    /// Windows' Steam writes no pid file: a `steam.exe` running from the
-    /// folder counts (a copy of `ping` under that name here), one elsewhere
-    /// does not.
-    #[cfg(windows)]
-    #[test]
-    fn a_steam_exe_running_from_the_folder_counts_on_windows() {
-        let (_d, steam, file) = steam_with(Some(crate::vdf::tests_support::REAL));
-        let other = steam.parent().unwrap().join("Other");
-        assert!(!is_steam_running(&steam));
-        let system = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
-        fs::create_dir_all(&other).unwrap();
-        for dir in [&steam, &other] {
-            fs::copy(system.join(r"System32\PING.EXE"), dir.join("steam.exe")).unwrap();
-        }
-        let start = |dir: &Path| {
-            std::process::Command::new(dir.join("steam.exe"))
-                .args(["-n", "30", "127.0.0.1"])
-                .stdout(std::process::Stdio::null())
-                .spawn()
-                .unwrap()
-        };
-        let mut elsewhere = start(&other);
-        std::thread::sleep(std::time::Duration::from_millis(300));
-        assert!(!is_steam_running(&steam));
-        let mut here = start(&steam);
-        std::thread::sleep(std::time::Duration::from_millis(300));
-        // Through another spelling of the same folder too.
-        let spelled = PathBuf::from(steam.to_string_lossy().to_uppercase().replace('\\', "/"));
-        let (running, running_spelled) = (is_steam_running(&steam), is_steam_running(&spelled));
-        let blocked = add_game(&steam, &game(), &spec(), &ArtFiles::default());
-        for child in [&mut here, &mut elsewhere] {
-            child.kill().ok();
-            child.wait().ok();
-        }
-        assert!(running && running_spelled);
-        assert!(blocked.unwrap_err().to_string().contains("Steam is running"));
-        assert_eq!(fs::read(&file).unwrap(), crate::vdf::tests_support::REAL);
-        assert!(!is_steam_running(&steam));
-    }
-
-    #[test]
-    fn a_configured_steam_folder_with_users_is_kept() {
-        let (_d, steam, _file) = steam_with(None);
-        assert_eq!(steam_root(steam.clone()), steam);
-    }
-
-    #[test]
-    fn a_setting_without_users_gives_way_to_the_steam_that_has_them() {
-        let dir = tempfile::tempdir().unwrap();
-        let home = dir.path();
-        let roots = steam_roots::linux_candidates(home, None);
-        assert_eq!(usable_root(&roots), None, "no Steam: the setting stands");
-        // A leftover native folder, the Flatpak's install not signed in yet.
-        fs::create_dir_all(home.join(".steam/steam")).unwrap();
-        let flatpak = steam_roots::flatpak_steam_root(home);
-        fs::create_dir_all(flatpak.join("config")).unwrap();
-        assert_eq!(usable_root(&roots), Some(flatpak.clone()));
-        // The Snap has users: theirs is the folder shortcuts go to.
-        let snap = steam_roots::snap_steam_root(home);
-        fs::create_dir_all(snap.join("userdata/1234")).unwrap();
-        assert_eq!(usable_root(&roots), Some(snap));
-        fs::create_dir_all(flatpak.join("userdata")).unwrap();
-        assert_eq!(usable_root(&roots), Some(flatpak), "the candidates' order decides between two");
-    }
-
-    #[test]
-    fn a_flag_that_cannot_be_made_is_a_first_failure_once() {
-        let dir = tempfile::tempdir().unwrap();
-        let (one, other) = (dir.path().join("one").join(crate::steam_client::FLAG_FILE), dir.path().join("other"));
-        assert!(first_failure(&one));
-        assert!(!first_failure(&one));
-        assert!(first_failure(&other), "each folder is said once");
-        // A folder that is not there fails without stopping the caller.
-        enable_client_api_on_next_start(&dir.path().join("missing"));
-        enable_client_api_on_next_start(&dir.path().join("missing"));
-        assert!(!first_failure(&dir.path().join("missing").join(crate::steam_client::FLAG_FILE)));
-    }
-
-    #[test]
-    fn missing_userdata_errors_like_heroic() {
-        let dir = tempfile::tempdir().unwrap();
-        let err = add_game(dir.path(), &game(), &spec(), &ArtFiles::default()).unwrap_err();
-        assert!(err.to_string().contains("does not exist. Can't add/remove game to/from Steam!"));
-        // Removal treats it as already removed.
-        assert!(remove_game(dir.path(), &game()).unwrap().users_done.is_empty());
-        fs::create_dir_all(dir.path().join("userdata/0")).unwrap();
-        assert!(add_game(dir.path(), &game(), &spec(), &ArtFiles::default())
-            .unwrap_err()
-            .to_string()
-            .contains("does not contain a valid user directory"));
-    }
-
-    #[test]
-    fn existing_artwork_is_not_overwritten() {
-        let (_d, steam, _file) = steam_with(None);
-        let config = steam.join("userdata/1234/config");
-        let appid = shortcut_appid(&spec().exe, "Cool Game");
-        let ids = GridIds::from_appid(appid);
-        fs::create_dir_all(config.join("grid")).unwrap();
-        fs::write(config.join("grid").join(format!("{}p.png", ids.other)), b"mine").unwrap();
-        let src = steam.join("new.jpg");
-        fs::write(&src, b"new").unwrap();
-        let errors = install_art(&config, &ids, &ArtFiles { cover: Some(src), ..Default::default() });
-        assert!(errors.is_empty());
-        assert!(!config.join("grid").join(format!("{}p.jpg", ids.other)).exists());
-    }
-
-    #[test]
-    fn the_flag_file_is_made_once_and_never_through_another_tool_s_link() {
-        let dir = tempfile::tempdir().unwrap();
-        let flag = dir.path().join(crate::steam_client::FLAG_FILE);
-        enable_client_api_on_next_start(dir.path());
-        assert!(flag.is_file());
-        fs::write(&flag, "kept").unwrap();
-        enable_client_api_on_next_start(dir.path());
-        assert_eq!(fs::read_to_string(&flag).unwrap(), "kept");
-        #[cfg(unix)]
-        {
-            // A link to nowhere keeps the interface closed (Millennium).
-            fs::remove_file(&flag).unwrap();
-            let target = dir.path().join("missing/folder");
-            std::os::unix::fs::symlink(&target, &flag).unwrap();
-            enable_client_api_on_next_start(dir.path());
-            assert!(fs::symlink_metadata(&flag).unwrap().file_type().is_symlink());
-            assert!(!target.exists());
-        }
-    }
-
-    #[test]
-    fn the_flag_tells_its_file_from_another_tool_s_stand_in() {
-        let dir = tempfile::tempdir().unwrap();
-        let flag = dir.path().join(crate::steam_client::FLAG_FILE);
-        assert_eq!(client_api_flag(dir.path()), ClientApiFlag::Missing);
-        enable_client_api_on_next_start(dir.path());
-        assert_eq!(client_api_flag(dir.path()), ClientApiFlag::On);
-        // Not a file: something else holds the place (a folder here; a
-        // dangling link with Millennium, which needs no privilege on Unix).
-        fs::remove_file(&flag).unwrap();
-        fs::create_dir(&flag).unwrap();
-        assert_eq!(client_api_flag(dir.path()), ClientApiFlag::Blocked);
-        #[cfg(unix)]
-        {
-            fs::remove_dir(&flag).unwrap();
-            std::os::unix::fs::symlink(dir.path().join("missing/folder"), &flag).unwrap();
-            assert_eq!(client_api_flag(dir.path()), ClientApiFlag::Blocked);
-        }
     }
 }

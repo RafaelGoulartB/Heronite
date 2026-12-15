@@ -1,10 +1,3 @@
-//! Data of the focus panel's left column that the Library does not hold: the
-//! user's star rating (`local_library/ratings.json`), the last Ludusavi save
-//! backup, the Linux facts (ProtonDB tier, anti-cheat) and the folders of
-//! the Details panel with their size (`folder_size`). Everything is read
-//! off the UI thread when the focused game changes; ProtonDB is fetched (and
-//! cached for a week) only when the cache is missing or stale.
-
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -28,7 +21,6 @@ pub(super) const TIMELINE_DAYS: usize = 4;
 /// The last Ludusavi backup of the focused game.
 #[derive(Clone)]
 pub(super) enum Backup {
-    /// Ludusavi is off (the row is hidden).
     Off,
     /// On, but nothing backed up for this game yet.
     Never,
@@ -51,8 +43,6 @@ impl Facts {
         self.key.as_ref()
     }
 
-    /// Reads the facts of the focused game again on the next render (after a
-    /// setting they come from changed).
     pub fn forget(&mut self) {
         self.key = None;
     }
@@ -72,8 +62,6 @@ pub(super) struct Facts {
     pub linux: Option<Linux>,
     /// Folders that exist here (install, or emulator + ROM), for Details.
     pub folders: Vec<(FolderKind, PathBuf)>,
-    /// Size measured here (`folder_size`) and the folder row it goes under,
-    /// for a game whose store gives none.
     pub folder_size: Option<(FolderKind, String)>,
     /// Bumped when the focus moves, which stops a running measure.
     pub size_generation: super::folder_size::SizeGeneration,
@@ -89,8 +77,6 @@ pub(super) struct Facts {
     pub status_open: bool,
     /// The other ways to install, under the Install button.
     pub install_menu_open: bool,
-    /// An Epic game's other ways to start, the one Play uses, and their menu
-    /// under the Play button's arrow.
     pub launch_options: Vec<heronite_epic::launch_options::LaunchOption>,
     pub launch_current: Option<heronite_epic::launch_options::LaunchOption>,
     pub launch_menu_open: bool,
@@ -118,8 +104,6 @@ impl Facts {
 }
 
 impl CollectionView {
-    /// Runs on every render: loads the ratings once and the facts of a newly
-    /// focused game.
     pub(super) fn sync_facts(&mut self, cx: &mut Context<Self>) {
         if self.facts.ratings.is_none() && !self.facts.ratings_loading {
             self.facts.ratings_loading = true;
@@ -190,9 +174,6 @@ impl CollectionView {
             .flatten()
             .find(|s| !s.is_empty())
             .map(str::to_owned);
-        // Steam games are rated by ProtonDB (Heronite flags its `steam-uri`
-        // entries as native because the Steam client is); the rest are native
-        // when their install is a Linux build. Emulated games get no Linux row.
         let native = known_steam.is_none()
             && !emulated
             && (game.game.is_linux_native == Some(true)
@@ -274,9 +255,6 @@ impl CollectionView {
         .detach();
     }
 
-    /// Adds the ratings written since they were loaded: another launcher's
-    /// import rates only games that had none, so a rating here stays. Before
-    /// the first load there is nothing to do: it reads them all.
     pub(super) fn load_new_ratings(&mut self, cx: &mut Context<Self>) {
         if self.facts.ratings.is_none() {
             return;
@@ -302,8 +280,6 @@ impl CollectionView {
         .detach();
     }
 
-    /// Sets (or, with `None`, clears) the rating of `key` (of every copy
-    /// while they are grouped); saved off the UI thread.
     pub(super) fn set_rating(&mut self, key: &str, stars: Option<u8>, cx: &mut Context<Self>) {
         let mut keys: Vec<String> = self.with_copies(key).iter().map(|g| g.key.clone()).collect();
         if keys.is_empty() {
@@ -331,8 +307,6 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// Days of play and screenshots of `key`, newest first (cached until the
-    /// sessions or the listed screenshots change).
     pub(super) fn timeline_days(&mut self, key: &SharedString) -> Option<Arc<Vec<TimelineDay>>> {
         let lib = self.lib.clone()?;
         let game = lib.get(key)?;

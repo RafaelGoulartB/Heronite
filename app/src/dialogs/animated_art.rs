@@ -1,8 +1,3 @@
-//! Animated backgrounds in the image pickers (Covers' Background slot, Game
-//! settings → Search images for a background): the mark on a picture that
-//! moves, and, once one is picked while Settings → Appearance → "Animated
-//! backgrounds" is off, the line that says it will show still, with "Turn on".
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::AppPaths;

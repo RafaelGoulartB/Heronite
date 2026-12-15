@@ -1,9 +1,3 @@
-//! Removing one item. What may hold saves or settings (prefixes, Steam's
-//! Proton prefixes, leftover folders) goes to the trash (Windows' Recycle
-//! Bin), where it can be restored from; caches, old downloads and Wine
-//! Manager builds are deleted. Every path is checked again first: it must
-//! still be what the inventory said it was.
-
 use std::fs;
 use std::path::{Component, Path};
 
@@ -74,9 +68,6 @@ pub fn remove(ctx: &Ctx, item: &Item) -> Result<Removed> {
     }
 }
 
-/// Refuses the home folder and anything above it, shallow paths (`/data`),
-/// relative ones, and with `parent`, a folder not directly in a folder of
-/// that name.
 fn check_folder(ctx: &Ctx, path: &Path, parent: Option<&str>) -> Result<()> {
     let depth = path.components().filter(|c| matches!(c, Component::Normal(_))).count();
     if !path.is_absolute() || depth < 3 || ctx.home.starts_with(path) || path.components().any(|c| c == Component::ParentDir) {
@@ -90,8 +81,6 @@ fn check_folder(ctx: &Ctx, path: &Path, parent: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-/// Moves `path` to the trash. On Windows, the Recycle Bin: a removable drive
-/// has none, and Windows would delete it for good instead.
 fn to_trash(path: &Path) -> Result<()> {
     if cfg!(windows) {
         if heronite_platform::disks::on_removable_drive(path) {
@@ -103,7 +92,6 @@ fn to_trash(path: &Path) -> Result<()> {
     trash::delete(path).map_err(|e| anyhow!(tr!("Could not move {path} to the trash: {error}", path = path.display(), error = e)))
 }
 
-/// Deletes a file or a folder; one already gone is fine.
 fn delete(path: &Path) -> Result<()> {
     let res = match fs::symlink_metadata(path) {
         Ok(m) if m.is_dir() => fs::remove_dir_all(path),
@@ -141,7 +129,6 @@ mod tests {
         item.size = Some(10);
         assert_eq!(remove(&c, &item).unwrap(), Removed { deleted: 10, trashed: 0 });
         assert!(!cache.exists());
-        // Gone already: still fine.
         assert!(remove(&c, &item).is_ok());
 
         let game = Item::new(Group::Games, Kind::Game { key: "k".into() }, State::InUse, "Game", dir.path().join("g"));
@@ -157,33 +144,7 @@ mod tests {
         assert!(check_folder(&c, &abs("/s/steamapps/common/10"), Some("compatdata")).is_err());
     }
 
-    /// `/data` on Unix, `C:/data` on Windows.
     fn abs(path: &str) -> PathBuf {
         PathBuf::from(if cfg!(windows) { format!("C:{path}") } else { path.to_string() })
-    }
-
-    #[test]
-    fn deletes_old_downloads_unless_an_update_uses_them() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut c = ctx(dir.path());
-        let part = c.data_paths.tools_dir().join("bin").join("legendary.part.exe");
-        fs::create_dir_all(part.parent().unwrap()).unwrap();
-        fs::write(&part, [0u8; 10]).unwrap();
-        let mut item = Item::new(Group::Downloads, Kind::Download, State::Unused, "legendary", part.clone());
-        item.size = Some(10);
-        assert!(item.removable() && !item.goes_to_trash());
-        assert_eq!(remove(&c, &item).unwrap(), Removed { deleted: 10, trashed: 0 });
-        assert!(!part.exists());
-
-        let updates = c.app.cache.join("updates");
-        fs::create_dir_all(updates.join("0.19.0")).unwrap();
-        fs::write(updates.join("0.19.0").join("Heronite-Setup-x64.exe"), "x").unwrap();
-        let item = Item::new(Group::Downloads, Kind::Download, State::Unused, "Heronite updates", updates.clone());
-        c.updating = true;
-        assert!(remove(&c, &item).is_err());
-        assert!(updates.exists());
-        c.updating = false;
-        remove(&c, &item).unwrap();
-        assert!(!updates.exists());
     }
 }

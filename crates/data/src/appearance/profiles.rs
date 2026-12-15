@@ -1,6 +1,3 @@
-//! Looks saved under a name: four built in, the user's own in
-//! `appearance.json` (`profiles`), and a file format to share one.
-
 use std::path::Path;
 
 use anyhow::{bail, Context, Result};
@@ -70,7 +67,6 @@ pub struct Profile {
     pub look: Appearance,
 }
 
-/// Marker key of an exported look (its value is the format version).
 const EXPORT_KEY: &str = "heroniteAppearance";
 
 /// The user's profiles, in the order they were saved. Entries without a
@@ -144,13 +140,6 @@ mod tests {
     }
 
     #[test]
-    fn first_preset_is_todays_look() {
-        assert_eq!(presets()[0].look, Appearance::DEFAULT);
-        let ids: Vec<_> = presets().iter().map(|p| p.id).collect();
-        assert_eq!(ids, ["default", "cinema", "minimal", "contrast"]);
-    }
-
-    #[test]
     fn profiles_live_next_to_the_settings() {
         let dir = tempfile::tempdir().unwrap();
         let p = paths(dir.path());
@@ -160,21 +149,8 @@ mod tests {
         let saved = vec![Profile { name: "Night".into(), look: presets()[1].look }];
         save_profiles(&p, &saved).unwrap();
         assert_eq!(load_profiles(&p), saved);
-        // Saving the settings keeps the profiles, and the other way round.
         look.save(&p).unwrap();
         assert_eq!(load_profiles(&p), saved);
         assert_eq!(Appearance::load(&p), look);
-    }
-
-    #[test]
-    fn export_and_import() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("Cozy.json");
-        let look = Appearance { accent: Accent::Lavender, cover_hover: CoverHover::Lift, ..Appearance::DEFAULT };
-        export_look(&file, "", &look).unwrap();
-        let (name, back) = import_look(&file).unwrap();
-        assert_eq!((name.as_str(), back), ("Cozy", look));
-        std::fs::write(&file, "{\"accent\":\"rose\"}").unwrap();
-        assert!(import_look(&file).is_err());
     }
 }

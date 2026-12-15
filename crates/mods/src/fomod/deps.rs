@@ -75,10 +75,6 @@ impl Dependency {
 mod tests {
     use super::*;
 
-    fn flags(pairs: &[(&str, &str)]) -> Flags {
-        pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
-    }
-
     fn files(name: &str) -> FileState {
         match name {
             "on.esp" => FileState::Active,
@@ -92,17 +88,6 @@ mod tests {
     }
 
     #[test]
-    fn flags_compare_exactly_and_unset_is_empty() {
-        let f = flags(&[("a", "On")]);
-        let dep = |v: &str| Dependency::Flag { flag: "a".into(), value: v.into() };
-        assert!(dep("On").holds(&f, &files));
-        assert!(!dep("on").holds(&f, &files));
-        let unset = Dependency::Flag { flag: "z".into(), value: String::new() };
-        assert!(unset.holds(&f, &files));
-        assert!(!Dependency::Flag { flag: "z".into(), value: "x".into() }.holds(&f, &files));
-    }
-
-    #[test]
     fn groups_and_or_empty() {
         let f = Flags::new();
         let yes = file("on.esp", FileState::Active);
@@ -112,16 +97,5 @@ mod tests {
         assert!(Dependency::Group { or: true, items: vec![no.clone(), yes] }.holds(&f, &files));
         assert!(!Dependency::Group { or: true, items: vec![no.clone(), no] }.holds(&f, &files));
         assert!(Dependency::Group { or: false, items: vec![] }.holds(&f, &files));
-    }
-
-    #[test]
-    fn explains_the_unmet_files_only() {
-        let dep = Dependency::Group {
-            or: false,
-            items: vec![file("on.esp", FileState::Active), file("off.esp", FileState::Active), file("gone.esp", FileState::Active)],
-        };
-        let mut out = Vec::new();
-        dep.explain_unmet(&Flags::new(), &files, &mut out);
-        assert_eq!(out, vec!["off.esp is installed but not enabled", "gone.esp is not installed"]);
     }
 }

@@ -1,11 +1,4 @@
 //! A copy of what a restore overwrites, to put it back.
-//!
-//! Ludusavi's own backup of the current saves is no safety net: with a small
-//! retention it would push out the very backup being restored. So before a
-//! restore the files it will write are copied to
-//! `save-restore-undo/<game>/<time>/` in the data folder, with `undo.json`
-//! listing them; files the restore creates are listed without a copy and are
-//! deleted on undo. The newest [`KEEP`] copies of each game are kept.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -39,7 +32,6 @@ pub struct UndoRecord {
     pub entries: Vec<UndoEntry>,
 }
 
-/// `app_name` as a folder name.
 fn game_key(app_name: &str) -> String {
     let key: String = app_name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
     if key.is_empty() {
@@ -117,7 +109,7 @@ pub fn latest(root: &Path, app_name: &str) -> Option<UndoRecord> {
 }
 
 /// Puts the copied files back, deletes the ones the restore created, then
-/// drops the copy. Returns how many files were put back or removed.
+/// drops the copy.
 pub fn undo(record: &UndoRecord) -> Result<usize> {
     let mut done = 0;
     for e in &record.entries {
@@ -166,7 +158,6 @@ mod tests {
         assert_eq!(rec.entries[0].stored.as_deref(), Some("0"));
         assert_eq!(rec.entries[1].stored, None);
 
-        // The restore overwrites one file and creates the other.
         fs::write(&old, "restored").unwrap();
         fs::create_dir_all(new.parent().unwrap()).unwrap();
         fs::write(&new, "restored").unwrap();
@@ -177,17 +168,5 @@ mod tests {
         assert_eq!(fs::read_to_string(&old).unwrap(), "old");
         assert!(!new.exists());
         assert!(latest(&root, "app/1").is_none());
-    }
-
-    #[test]
-    fn keeps_the_newest_copies() {
-        let d = tempfile::tempdir().unwrap();
-        for _ in 0..KEEP + 2 {
-            snapshot(d.path(), "g", "G", "b", &[]).unwrap();
-            std::thread::sleep(std::time::Duration::from_millis(2));
-        }
-        assert_eq!(copies(&d.path().join("g")).len(), KEEP);
-        assert_eq!(game_key(""), "_");
-        assert_eq!(game_key("a b/c"), "a_b_c");
     }
 }

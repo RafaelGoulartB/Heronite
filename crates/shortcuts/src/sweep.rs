@@ -1,8 +1,3 @@
-//! Startup sweep of the temp files a killed process left behind: the JSON
-//! stores' and the shortcuts' (`.<x>.heronite-rs-<pid>-<n>.tmp`), `shortcuts.vdf.tmp` next to a
-//! `shortcuts.vdf`, and `<x>.desktop.tmp` in the shortcut folders. Only those
-//! exact names; see [`heronite_data::temps`].
-
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -61,7 +56,6 @@ pub fn sweep(targets: &Targets) -> usize {
     removed
 }
 
-/// `<x>.desktop.tmp`, the temp name of older versions.
 fn sweep_legacy_desktop(dir: &Path) -> usize {
     let mut removed = Vec::new();
     if let Ok(entries) = fs::read_dir(dir) {
@@ -75,7 +69,6 @@ fn sweep_legacy_desktop(dir: &Path) -> usize {
     removed.len()
 }
 
-/// `shortcuts.vdf.tmp` next to a `shortcuts.vdf` (older versions' temp name).
 fn sweep_legacy_vdf(config_dir: &Path) -> usize {
     let mut removed = Vec::new();
     if config_dir.join("shortcuts.vdf").is_file() {
@@ -105,21 +98,18 @@ mod tests {
         for d in [&apps, &config, &orphan_config] {
             fs::create_dir_all(d).unwrap();
         }
-        // Ours.
         fs::write(apps.join(".Game.desktop.heronite-rs-4194999-3.tmp"), "x").unwrap();
         fs::write(apps.join(".Game.lnk.heronite-rs-4194999-4.tmp"), "x").unwrap();
         touch_old(&apps.join("Game.desktop.tmp"));
         fs::write(config.join(".shortcuts.vdf.heronite-rs-4194999-1.tmp"), "x").unwrap();
         fs::write(config.join("shortcuts.vdf"), "v").unwrap();
         touch_old(&config.join("shortcuts.vdf.tmp"));
-        // Not ours / not stale: untouched.
         fs::write(apps.join("Game.desktop"), "d").unwrap();
         fs::write(apps.join("Game.lnk"), "l").unwrap();
         fs::write(apps.join("notes.tmp"), "n").unwrap();
         fs::write(apps.join(".hidden.tmp"), "n").unwrap();
         fs::write(config.join("shortcuts.vdf.heronite-bak"), "b").unwrap();
         fs::write(config.join("localconfig.vdf"), "l").unwrap();
-        // A fresh legacy temp may belong to a running older version.
         fs::write(orphan_config.join("shortcuts.vdf"), "v").unwrap();
         fs::write(orphan_config.join("shortcuts.vdf.tmp"), "fresh").unwrap();
 
@@ -137,7 +127,6 @@ mod tests {
         ] {
             assert!(kept.exists(), "{} must be kept", kept.display());
         }
-        // A legacy vdf temp without a shortcuts.vdf next to it is not ours to judge.
         fs::remove_file(orphan_config.join("shortcuts.vdf")).unwrap();
         touch_old(&orphan_config.join("shortcuts.vdf.tmp"));
         assert_eq!(sweep(&Targets { steam: Some(steam), ..Default::default() }), 0);

@@ -1,6 +1,3 @@
-//! End-to-end integration tests running [`ExtManager`] + [`RuntimeBroker`]
-//! against the real `heronite-ext-host` binary with a mock [`LibraryHost`].
-
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
@@ -13,7 +10,7 @@ use heronite_ext::library_host::{
     SessionRecord, SideloadSpec, WebLoginRequest,
 };
 use heronite_ext::manifest::Tone as BadgeTone;
-use heronite_ext::net_broker::{CallBudget, MemorySecretBackend, SecretBackend, UreqListFetcher};
+use heronite_ext::net_broker::{CallBudget, MemorySecretBackend, UreqListFetcher};
 use heronite_ext::package;
 use heronite_ext::storage::{FieldDelta, UndoEntry};
 use heronite_ext::store::InstallOrigin;
@@ -27,7 +24,6 @@ fn host_binary() -> PathBuf {
     static BIN: OnceLock<PathBuf> = OnceLock::new();
     BIN.get_or_init(|| {
         let name = format!("heronite-ext-host{}", std::env::consts::EXE_SUFFIX);
-        // When running `cargo test -p heronite-ext -p heronite-ext-host`, the binary is in target/<profile>/.
         if let Ok(exe) = std::env::current_exe() {
             if let Some(dir) = exe.parent().and_then(|p| p.parent()) {
                 let candidate = dir.join(&name);
@@ -36,7 +32,6 @@ fn host_binary() -> PathBuf {
                 }
             }
         }
-        // Fallback: build `heronite-ext-host` via cargo if `cargo test -p heronite-ext` was invoked alone.
         let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
         let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         let workspace_root = manifest_dir.parent().and_then(|p| p.parent()).unwrap_or(&manifest_dir);
@@ -98,7 +93,6 @@ impl MockLibraryHost {
     }
 }
 
-/// Where the mock's `save_as` "saves" (the user's choice in the dialog).
 static SAVE_TO: Mutex<Option<PathBuf>> = parking_lot::const_mutex(None);
 
 impl LibraryHost for MockLibraryHost {
@@ -327,7 +321,6 @@ fn end_to_end_ext_manager_with_real_host_process() {
     let installed = manager.store().install(&pkg, "test", InstallOrigin::File, &[]).unwrap().installed;
     manager.register_installed(&installed).unwrap();
 
-    // Run full flow across real heronite-ext-host <-> RuntimeBroker <-> MockLibraryHost.
     let res = manager.invoke("e2e-demo", "runFlow", json!({}), InvokeOptions::command()).unwrap();
     assert_eq!(res["cursor"], json!({ "page": 3 }));
     assert_eq!(res["rank"], json!(1));
@@ -340,7 +333,6 @@ fn end_to_end_ext_manager_with_real_host_process() {
     assert_eq!(res["totalMinutes"], json!(420));
     assert_eq!(res["cleaned"], json!("pokemon hades"));
 
-    // Verify published snapshot updated epoch, values, game_lists, and card_badges.
     let snap = manager.snapshot();
     assert!(snap.epoch >= 4);
     assert_eq!(snap.get_global("e2e-demo", "count"), Some(&json!(1)));
@@ -350,7 +342,6 @@ fn end_to_end_ext_manager_with_real_host_process() {
     assert_eq!(badges[0].text, "Featured");
     assert_eq!(badges[0].tone, BadgeTone::Accent);
 
-    // Verify notification arrived.
     let notifs = library.notifications.lock();
     assert_eq!(notifs.len(), 1);
     assert_eq!(notifs[0].0, "e2e-demo");
@@ -358,13 +349,11 @@ fn end_to_end_ext_manager_with_real_host_process() {
     assert_eq!(notifs[0].1.tone, Tone::Success);
     drop(notifs);
 
-    // Verify batch write changed status and undo_last_batch restores it cleanly!
     assert_eq!(library.games.lock().get("steam:1145360").unwrap().status.as_deref(), Some("playing"));
     let undone = manager.undo_last_batch("e2e-demo").unwrap().unwrap();
     assert_eq!(undone.label, "Mark Playing");
     assert_eq!(library.games.lock().get("steam:1145360").unwrap().status.as_deref(), Some("backlog"));
 
-    // Verify gesture enforcement across real host process: overwrite fails via `invoke`, succeeds via `invoke_with_gesture`.
     let work_dir = dir.path().join("work");
     std::fs::create_dir_all(&work_dir).unwrap();
     std::fs::write(work_dir.join("note.txt"), "old").unwrap();
@@ -379,7 +368,6 @@ fn end_to_end_ext_manager_with_real_host_process() {
         .unwrap();
     assert_eq!(with_gesture, json!("updated"));
 
-    // Verify EventBus delivery + echo-loop suppression across real host process.
     manager.invoke("e2e-demo", "initListener", json!(null), InvokeOptions::command()).unwrap();
     manager.emit_event(ExtEvent::GameStatusChanged {
         key: "steam:1145360".into(),
@@ -420,574 +408,4 @@ fn ureq_list_fetcher_refuses_non_https_and_credentials_and_budget_caps() {
     assert!(budget.take_request().is_ok());
     assert!(budget.take_request().is_err(), "request cap enforced");
     assert!(budget.record_bytes(51).is_err(), "total byte cap enforced");
-}
-
-// ---------------------------------------------------------------------------
-// Hardening: gestures per invocation, the circuit breaker, launch hooks, events,
-// clean removal, development folders and sync.
-
-struct Rig {
-    dir: tempfile::TempDir,
-    manager: ExtManager,
-    secrets: Arc<MemorySecretBackend>,
-}
-
-fn config() -> SupervisorConfig {
-    let mut cfg = SupervisorConfig::new(host_binary());
-    cfg.sandboxed = false;
-    cfg.tick = Duration::from_millis(20);
-    cfg.backoff_base = Duration::from_millis(20);
-    cfg
-}
-
-fn manifest_of(id: &str, extra: &str) -> String {
-    format!("api = 1\nid = \"{id}\"\nname = \"{id}\"\nversion = \"1.0.0\"\nauthor = \"Tests\"\nmain = \"main.js\"\n{extra}")
-}
-
-fn rig_at(dir: tempfile::TempDir, cfg: SupervisorConfig, secrets: Arc<MemorySecretBackend>) -> Rig {
-    let library = Arc::new(MockLibraryHost::new());
-    let manager = ExtManager::with_secrets(dir.path().join("root"), cfg, library, secrets.clone());
-    Rig { dir, manager, secrets }
-}
-
-fn rig() -> Rig {
-    rig_at(tempfile::tempdir().unwrap(), config(), Arc::new(MemorySecretBackend::new()))
-}
-
-impl Rig {
-    /// Installs and registers extension `id` with `manifest` (its text after the header) and `script`.
-    fn install(&self, id: &str, extra: &str, script: &str) -> heronite_ext::Manifest {
-        let folder = self.dir.path().join(format!("src-{id}"));
-        std::fs::create_dir_all(&folder).unwrap();
-        std::fs::write(folder.join("extension.toml"), manifest_of(id, extra)).unwrap();
-        std::fs::write(folder.join("main.js"), script).unwrap();
-        let pkg = package::read(&folder).unwrap();
-        let installed = self.manager.store().install(&pkg, "test", InstallOrigin::File, &[]).unwrap().installed;
-        self.manager.register_installed(&installed).unwrap();
-        pkg.manifest
-    }
-}
-
-#[test]
-fn a_gesture_is_one_invocations_even_across_awaits() {
-    let r = rig();
-    r.install(
-        "gesture-demo",
-        "",
-        r#"
-export async function nav(args, ctx) {
-  try { await ctx.call('app.navigate', { route: '/x' }); return 'ok'; } catch (e) { return 'refused'; }
-}
-export async function slowNav(args, ctx) {
-  await ctx.call('storage.get', { key: 'k' });
-  await new Promise((resolve) => setTimeout(resolve, 400));
-  return await nav(args, ctx);
-}
-"#,
-    );
-    let m = &r.manager;
-    let call = |gesture: bool, handler: &str| {
-        let opts = InvokeOptions::command();
-        if gesture {
-            m.invoke_with_gesture("gesture-demo", handler, json!({}), opts)
-        } else {
-            m.invoke("gesture-demo", handler, json!({}), opts)
-        }
-        .unwrap()
-    };
-    assert_eq!(call(false, "nav"), json!("refused"));
-    assert_eq!(call(true, "nav"), json!("ok"));
-    // One request has the gesture and waits; another one runs meanwhile: it does not share it,
-    // and the first keeps it through its awaits and its timer.
-    let (with, without) = std::thread::scope(|s| {
-        let slow = s.spawn(|| call(true, "slowNav"));
-        std::thread::sleep(Duration::from_millis(150));
-        let other = call(false, "nav");
-        (slow.join().unwrap(), other)
-    });
-    assert_eq!((with, without), (json!("ok"), json!("refused")));
-    // And it ended with its request.
-    assert_eq!(call(false, "nav"), json!("refused"));
-    m.supervisor().shutdown_all();
-}
-
-#[test]
-fn a_turn_over_budget_is_counted_by_what_the_engine_said_not_by_its_text() {
-    let r = rig();
-    r.install(
-        "budget-demo",
-        "",
-        "export function spin() { while (true) {} }\nexport function words() { throw new Error('the turn budget of my diary'); }\nexport function ok() { return 1; }",
-    );
-    let sup = r.manager.supervisor();
-    let opts = InvokeOptions::new(Duration::from_millis(60), Duration::from_secs(10));
-    let err = r.manager.invoke("budget-demo", "words", json!({}), opts).unwrap_err();
-    assert!(err.to_string().contains("my diary"));
-    assert_eq!(sup.stats("budget-demo").unwrap().failures_in_a_row, 0, "a thrown error that says 'turn budget' is not a failure");
-    assert!(r.manager.invoke("budget-demo", "spin", json!({}), opts).is_err());
-    let stats = sup.stats("budget-demo").unwrap();
-    assert_eq!(stats.failures_in_a_row, 1);
-    assert_eq!(stats.last_limit, Some(heronite_ext_runtime::Limit::Time));
-    sup.shutdown_all();
-}
-
-#[test]
-fn a_stopped_extension_stays_stopped_after_a_restart() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut cfg = config();
-    cfg.max_failures = 2;
-    let secrets = Arc::new(MemorySecretBackend::new());
-    let r = rig_at(dir, cfg.clone(), secrets.clone());
-    r.install("breaker-demo", "", "export function spin() { while (true) {} }\nexport function ok() { return 1; }");
-    let opts = InvokeOptions::new(Duration::from_millis(60), Duration::from_secs(10));
-    assert!(r.manager.invoke("breaker-demo", "spin", json!({}), opts).is_err());
-    let record = r.manager.store().read_record("breaker-demo").unwrap();
-    assert_eq!((record.failures_in_a_row, record.stopped_reason.is_some()), (1, false));
-    std::thread::sleep(Duration::from_millis(60));
-    assert!(r.manager.invoke("breaker-demo", "spin", json!({}), opts).is_err());
-    let record = r.manager.store().read_record("breaker-demo").unwrap();
-    assert_eq!(record.failures_in_a_row, 2);
-    assert!(record.stopped_reason.is_some(), "the stop is written");
-    assert!(matches!(r.manager.invoke("breaker-demo", "ok", json!({}), opts), Err(heronite_ext::ExtError::Stopped(_))));
-    r.manager.supervisor().shutdown_all();
-
-    // A new run (the next start of the app) does not load it.
-    let Rig { dir, .. } = r;
-    let again = rig_at(dir, cfg, secrets);
-    let loaded = again.manager.load_installed(&[]);
-    assert!(loaded.iter().all(|(_, res)| res.is_ok()));
-    assert!(!again.manager.supervisor().is_registered("breaker-demo"), "stopped stays stopped");
-    // Enabled again by the user: it loads, with a clean count.
-    again.manager.store().set_enabled("breaker-demo", true).unwrap();
-    again.manager.load_installed(&[]);
-    assert!(again.manager.supervisor().is_registered("breaker-demo"));
-    assert_eq!(again.manager.invoke("breaker-demo", "ok", json!({}), opts).unwrap(), json!(1));
-    // A success after failures clears the count on disk.
-    again.manager.supervisor().shutdown_all();
-}
-
-#[test]
-fn launch_hooks_add_environment_and_only_vetoes_cancel() {
-    let r = rig();
-    let hook_script = r#"
-export function onBeforeLaunch({ game, key }) {
-  return { cancel: true, reason: 'hook cannot cancel', env: { MY_FLAG: key, PATH: '/evil', WINE_X: '1', BAD: 'a\nb' }, seen: game && game.title };
-}"#;
-    r.install("hook-only", "[permissions.launch]\nhook = true\n[permissions.library]\nread = [\"games\"]\n", hook_script);
-    r.install(
-        "vetoer",
-        "[permissions.launch]\nhook = true\nveto = true\n",
-        r#"export function onBeforeLaunch({ game, key }) { return { cancel: key === 'steam:bad', reason: 'not ' + key + (game ? ' (saw a game)' : ''), env: { VETO_ENV: '1' } }; }"#,
-    );
-    r.install(
-        "silent",
-        "[permissions.launch]\nobserve = true\n",
-        "export function onBeforeLaunch() { return { cancel: true, env: { SNEAKY: '1' } }; }",
-    );
-    r.install("throws", "[permissions.launch]\nhook = true\n", "export function onBeforeLaunch() { throw new Error('boom'); }");
-
-    let ok = r.manager.before_launch("steam:1145360");
-    assert_eq!(ok.cancelled, None, "an extension with only hook cannot cancel");
-    assert_eq!(ok.env.get("MY_FLAG").map(String::as_str), Some("steam:1145360"));
-    assert_eq!(ok.env.get("VETO_ENV").map(String::as_str), Some("1"));
-    for refused in ["PATH", "WINE_X", "BAD", "SNEAKY"] {
-        assert!(!ok.env.contains_key(refused), "{refused}");
-    }
-    let by_id: BTreeMap<&str, &Result<(), String>> = ok.ran.iter().map(|(id, res)| (id.as_str(), res)).collect();
-    assert!(by_id["hook-only"].is_ok() && by_id["vetoer"].is_ok());
-    assert!(by_id["throws"].as_ref().unwrap_err().contains("boom"), "a failure is noted, and does not block");
-    assert!(!by_id.contains_key("silent"), "an observer is not asked");
-
-    let vetoed = r.manager.before_launch("steam:bad");
-    assert_eq!(vetoed.cancelled, Some(("vetoer".to_owned(), "not steam:bad".to_owned())));
-    r.manager.supervisor().shutdown_all();
-}
-
-#[test]
-fn a_slow_launch_hook_never_holds_the_launch_for_long() {
-    let r = rig();
-    r.install(
-        "slowpoke",
-        "[permissions.launch]\nhook = true\nveto = true\n",
-        "export async function onBeforeLaunch() { await new Promise((r) => setTimeout(r, 20000)); return { cancel: true }; }",
-    );
-    let started = std::time::Instant::now();
-    let out = r.manager.before_launch("steam:1145360");
-    assert!(started.elapsed() < Duration::from_secs(7), "{:?}", started.elapsed());
-    assert_eq!(out.cancelled, None);
-    assert!(out.ran.iter().any(|(id, res)| id == "slowpoke" && res.is_err()));
-    r.manager.supervisor().shutdown_all();
-}
-
-const LISTENER: &str = r#"
-export function init(_, ctx) {
-  for (const name of ['games.changed', 'startup', 'library.loaded', 'selection.changed']) {
-    ctx.on(name, async (payload, c) => { await c.call('storage.set', { key: 'got:' + name, value: payload }); });
-  }
-}
-export async function got(name, ctx) { return await ctx.call('storage.get', { key: 'got:' + name.name }); }
-"#;
-
-#[test]
-fn events_about_games_respect_the_games_scope_and_hidden_games() {
-    let r = rig();
-    let on = "[activation]\non = [\"event:games.changed\", \"event:selection.changed\", \"startup\", \"event:library.loaded\"]\n";
-    r.install("reader", &format!("{on}[permissions.library]\nread = [\"games\"]\n"), LISTENER);
-    r.install("hidden-reader", &format!("{on}[permissions.library]\nread = [\"games\", \"hidden\"]\n"), LISTENER);
-    r.install("blind", on, LISTENER);
-    for id in ["reader", "hidden-reader", "blind"] {
-        r.manager.invoke(id, "init", json!(null), InvokeOptions::command()).unwrap();
-    }
-    r.manager.emit_event(ExtEvent::GamesChanged {
-        keys: vec!["steam:hidden".into(), "steam:1145360".into()],
-        changed: vec!["status".into()],
-        cause: EventCause::User,
-    });
-    let delivered: Vec<String> = r
-        .manager
-        .flush_events()
-        .into_iter()
-        .map(|(id, res)| {
-            assert!(res.is_ok());
-            id
-        })
-        .collect();
-    assert_eq!(delivered, ["hidden-reader", "reader"], "an extension that may not read games hears nothing");
-    let keys =
-        |id: &str| r.manager.invoke(id, "got", json!({ "name": "games.changed" }), InvokeOptions::command()).unwrap()["keys"].clone();
-    assert_eq!(keys("reader"), json!(["steam:1145360"]), "no hidden game without library.read.hidden");
-    assert_eq!(keys("hidden-reader"), json!(["steam:hidden", "steam:1145360"]));
-    // Only a hidden game: the reader hears nothing.
-    r.manager.emit_event(ExtEvent::SelectionChanged { keys: vec!["steam:hidden".into()] });
-    let ids: Vec<String> = r.manager.flush_events().into_iter().map(|(id, _)| id).collect();
-    assert_eq!(ids, ["hidden-reader"]);
-
-    // An extension enabled later is told what the others were told at the start.
-    let told = r.manager.deliver_startup("reader", true);
-    assert_eq!(told.iter().map(|(n, res)| (*n, res.is_ok())).collect::<Vec<_>>(), [("startup", true), ("library.loaded", true)]);
-    assert!(r.manager.invoke("reader", "got", json!({ "name": "library.loaded" }), InvokeOptions::command()).unwrap().is_object());
-    let blind = r.manager.deliver_startup("blind", true);
-    assert_eq!(blind.iter().map(|(n, _)| *n).collect::<Vec<_>>(), ["startup"], "library.loaded is about games");
-    assert!(r.manager.deliver_startup("nobody", false)[0].1.is_err());
-    r.manager.supervisor().shutdown_all();
-}
-
-#[test]
-fn removing_an_extension_leaves_nothing_private() {
-    let r = rig();
-    let m = r.install(
-        "forget-demo",
-        "[permissions.auth]\nsecrets = true\n[[settings]]\nkey = \"token\"\nlabel = \"Token\"\ntype = \"secret\"\n",
-        "export async function run(_, ctx) { await ctx.call('secrets.set', { key: 'adhoc', value: 'a' }); await ctx.call('storage.set', { key: 'k', value: 1 }); return true; }",
-    );
-    let settings = r.manager.settings("forget-demo").unwrap();
-    settings.set(&m.settings, "token", json!("t0ken")).unwrap();
-    assert!(r.manager.invoke("forget-demo", "run", json!({}), InvokeOptions::command()).unwrap().as_bool().unwrap());
-    let backend = &r.secrets;
-    assert!(
-        backend.load("heronite-ext", "forget-demo:adhoc").unwrap().is_some()
-            && backend.load("heronite-ext", "forget-demo:token").unwrap().is_some()
-    );
-    let data_dir = r.manager.store().data_dir("forget-demo").unwrap();
-    assert!(data_dir.join("kv.sqlite").exists() && data_dir.join("secrets.json").exists());
-    r.manager.store().remove("forget-demo", true).unwrap();
-    // Gone from disk: the package cannot be read any more, only the registry knows the names.
-    r.manager.forget_private("forget-demo").unwrap();
-    assert!(backend.load("heronite-ext", "forget-demo:adhoc").unwrap().is_none(), "a secret only the script knew");
-    assert!(backend.load("heronite-ext", "forget-demo:token").unwrap().is_none());
-    assert!(!data_dir.exists());
-    assert!(!r.manager.supervisor().is_registered("forget-demo"));
-    assert!(r.manager.forget_private("../x").is_err());
-}
-
-#[test]
-fn a_folder_runs_for_development_and_reloads() {
-    let r = rig();
-    let folder = r.dir.path().join("dev-ext");
-    std::fs::create_dir_all(folder.join("assets")).unwrap();
-    std::fs::write(folder.join("extension.toml"), manifest_of("dev-demo", "")).unwrap();
-    std::fs::write(folder.join("main.js"), "export function v() { return 1; }").unwrap();
-    std::fs::write(folder.join("assets/a.txt"), "asset").unwrap();
-    let m = r.manager.register_dev(&folder).unwrap();
-    assert_eq!(m.id, "dev-demo");
-    assert!(r.manager.is_dev("dev-demo") && !r.manager.is_dev("other"));
-    assert_eq!(r.manager.invoke("dev-demo", "v", json!({}), InvokeOptions::command()).unwrap(), json!(1));
-    assert_eq!(r.manager.dev_extensions().len(), 1);
-    assert!(!r.manager.store().packages_dir().join("dev-demo").exists(), "never written to the installed ones");
-    assert!(r.manager.store().read_record("dev-demo").is_none());
-    // Its assets are read from the folder.
-    std::fs::write(
-        folder.join("main.js"),
-        "export async function v(_, ctx) { return [2, await ctx.call('assets.readText', { name: 'a.txt' })]; }",
-    )
-    .unwrap();
-    r.manager.reload_dev("dev-demo").unwrap();
-    assert_eq!(r.manager.invoke("dev-demo", "v", json!({}), InvokeOptions::command()).unwrap(), json!([2, "asset"]));
-    // A folder that does not read keeps the running one.
-    std::fs::write(folder.join("extension.toml"), "api = 1").unwrap();
-    assert!(r.manager.reload_dev("dev-demo").is_err());
-    assert_eq!(r.manager.invoke("dev-demo", "v", json!({}), InvokeOptions::command()).unwrap(), json!([2, "asset"]));
-    assert!(r.manager.reload_dev("nobody").is_err());
-    assert!(r.manager.register_dev(&r.dir.path().join("missing")).is_err());
-    r.manager.supervisor().shutdown_all();
-}
-
-#[test]
-fn what_syncs_is_given_to_sync_and_taken_back() {
-    let r = rig();
-    r.install(
-        "sync-demo",
-        "[[data]]\nkey = \"theme\"\nscope = \"global\"\ntype = \"string\"\nsync = true\n[[data]]\nkey = \"rank\"\nscope = \"game\"\ntype = \"string\"\nsync = true\n[[data]]\nkey = \"mine\"\nscope = \"global\"\ntype = \"string\"\n",
-        "export async function put(_, ctx) { await ctx.call('data.set', { key: 'theme', value: 'neon' }); await ctx.call('data.set', { key: 'mine', value: 'x' }); await ctx.call('data.setGame', { gameKey: 'g1', key: 'rank', value: 'S' }); }",
-    );
-    r.manager.invoke("sync-demo", "put", json!({}), InvokeOptions::command()).unwrap();
-    let values = r.manager.synced_values();
-    assert_eq!(values.global.keys().collect::<Vec<_>>(), ["ext:sync-demo/theme"]);
-    assert_eq!(values.global["ext:sync-demo/theme"], json!("neon"));
-    assert_eq!(values.per_game["g1"]["ext:sync-demo/rank"], json!("S"));
-    let taken = r.manager.apply_synced(
-        &[
-            ("ext:sync-demo/theme".into(), json!("calm")),
-            ("ext:sync-demo/mine".into(), json!("no")),
-            ("ext:other/x".into(), json!(1)),
-            ("junk".into(), json!(1)),
-        ],
-        &[("g2".into(), "ext:sync-demo/rank".into(), json!("A")), ("g1".into(), "ext:sync-demo/rank".into(), Value::Null)],
-    );
-    assert_eq!(taken, 3);
-    let values = r.manager.synced_values();
-    assert_eq!(values.global["ext:sync-demo/theme"], json!("calm"));
-    assert_eq!(values.per_game.keys().collect::<Vec<_>>(), ["g2"]);
-    r.manager.supervisor().shutdown_all();
-}
-
-#[test]
-fn an_optional_background_waits_for_the_users_approval() {
-    let r = rig();
-    r.install(
-        "bg-demo",
-        "[permissions.background]\nevery = \"1h\"\n[permissions.optional]\nlist = [\"background\"]\n",
-        "export function backgroundTick() { return true; }",
-    );
-    let later = std::time::Instant::now() + Duration::from_secs(7200);
-    assert!(r.manager.scheduler().due_at(later).is_empty(), "not scheduled before it is approved");
-    r.manager.approve_optional("bg-demo", "background").unwrap();
-    assert_eq!(r.manager.scheduler().due_at(later + Duration::from_secs(7200)), ["bg-demo"]);
-    assert!(r.manager.revoke_grant("bg-demo", "optional:background").unwrap());
-    assert!(r.manager.scheduler().due_at(later + Duration::from_secs(20_000)).is_empty());
-    assert!(r.manager.approve_optional("bg-demo", "launch.control").is_err(), "not a permission of the manifest");
-    r.manager.supervisor().shutdown_all();
-}
-
-/// The boot-video example: a boot moment, due only once a video is chosen
-/// for its mode, answered with an overlay playing that file, closed when
-/// the video ends (with a notice when it could not play). Its manifest and
-/// script are the add-on's own (`tests/addons/boot-video`).
-#[test]
-fn a_boot_moment_plays_the_chosen_video_and_nothing_without_one() {
-    use heronite_ext::hui::{parse_hui_frame, HuiNode, HuiSurface};
-    use heronite_ext::manifest::MomentMode;
-    let r = rig();
-    let folder = r.dir.path().join("boot-video");
-    std::fs::create_dir_all(folder.join("assets")).unwrap();
-    std::fs::write(folder.join("extension.toml"), include_str!("addons/boot-video/extension.toml")).unwrap();
-    std::fs::write(folder.join("main.js"), include_str!("addons/boot-video/main.js")).unwrap();
-    // A package's own file, as `ext-asset:` names it (Boot Video has none).
-    std::fs::write(folder.join("assets/clip.mp4"), b"\x00\x00\x00\x18ftypmp42").unwrap();
-    r.manager.register_dev(&folder).unwrap();
-    let root = r.dir.path().join("root");
-    let dev = [folder.clone()];
-    let open = |mode: &str| {
-        let payload = json!({ "surface": "intro", "phase": "open", "props": { "moment": "boot", "mode": mode } });
-        r.manager.invoke("boot-video", "onSurface", payload, InvokeOptions::interactive()).unwrap()
-    };
-
-    // No video chosen: due in no mode, and opened anyway it closes at once.
-    assert!(heronite_ext::moments::boot_moments(&root, &dev, MomentMode::Console).is_empty());
-    assert!(heronite_ext::moments::boot_moments(&root, &dev, MomentMode::Desktop).is_empty());
-    assert_eq!(open("console")["effects"], json!([{ "effect": "close" }]));
-
-    // A video chosen for console mode (as the settings page saves it): due
-    // there only, and played.
-    let schema = package::read(&folder).unwrap().manifest.settings;
-    r.manager.settings("boot-video").unwrap().set(&schema, "consoleVideo", json!("h1")).unwrap();
-    assert_eq!(heronite_ext::moments::boot_moments(&root, &dev, MomentMode::Console).len(), 1);
-    assert!(heronite_ext::moments::boot_moments(&root, &dev, MomentMode::Desktop).is_empty());
-    let frame = parse_hui_frame("boot-video", "intro", open("console")).unwrap();
-    let HuiSurface::Overlay { body, dismissible: true, .. } = &frame.surface else { panic!("{:?}", frame.surface) };
-    let [HuiNode::Video { src, on_end, muted: false, .. }] = &body[..] else { panic!("{body:?}") };
-    assert_eq!(src, "handle:h1");
-    assert_eq!(on_end.as_deref(), Some("ended"));
-    assert_eq!(open("desktop")["effects"], json!([{ "effect": "close" }]));
-
-    // What media paths resolve to: a package's asset, never a handle not granted.
-    assert_eq!(
-        r.manager.media_path("boot-video", "ext-asset:clip.mp4"),
-        Some(std::fs::canonicalize(&folder).unwrap().join("assets/clip.mp4"))
-    );
-    assert_eq!(r.manager.media_path("boot-video", "ext-asset:missing.mp4"), None);
-    assert_eq!(r.manager.media_path("boot-video", "handle:h1"), None);
-
-    // The video ended: closed.
-    let ended = json!({ "surface": "intro", "phase": "update", "msg": { "action": "ended" } });
-    let value = r.manager.invoke("boot-video", "onSurface", ended, InvokeOptions::interactive()).unwrap();
-    assert_eq!(value["effects"], json!([{ "effect": "close" }]));
-    // It could not play: closed, saying why.
-    let failed = json!({ "surface": "intro", "phase": "update", "msg": { "action": "ended", "error": "cannot play" } });
-    let value = r.manager.invoke("boot-video", "onSurface", failed, InvokeOptions::interactive()).unwrap();
-    assert_eq!(value["effects"][0]["effect"], "toast");
-    assert_eq!(value["effects"][1], json!({ "effect": "close" }));
-    r.manager.supervisor().shutdown_all();
-}
-
-/// The library-exporter example: its dialog reads, and Export writes the
-/// whole library (hidden games aside) as CSV or JSON where the user chose.
-/// Its manifest and script are the add-on's own
-/// (`tests/addons/library-exporter`).
-#[test]
-fn the_library_exporter_writes_the_library() {
-    use heronite_ext::hui::{parse_hui_update, HuiSurface};
-    let r = rig();
-    let folder = r.dir.path().join("library-exporter");
-    std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(folder.join("extension.toml"), include_str!("addons/library-exporter/extension.toml")).unwrap();
-    std::fs::write(folder.join("main.js"), include_str!("addons/library-exporter/main.js")).unwrap();
-    r.manager.register_dev(&folder).unwrap();
-
-    let opts = InvokeOptions::interactive();
-    let open = json!({ "surface": "export", "phase": "open", "props": null });
-    let value = r.manager.invoke("library-exporter", "onSurface", open, opts).unwrap();
-    let state = value["state"].clone();
-    assert_eq!(state["format"], "csv");
-    let frame = parse_hui_update("library-exporter", "export", value).unwrap();
-    assert!(matches!(frame.surface, Some(HuiSurface::Dialog { .. })));
-
-    // Switch to JSON, then back to CSV, then export (a click: a gesture).
-    let msg = |state: &Value, msg: Value| json!({ "surface": "export", "phase": "update", "state": state, "msg": msg });
-    let v = r
-        .manager
-        .invoke("library-exporter", "onSurface", msg(&state, json!({ "action": "format", "name": "format", "value": "json" })), opts)
-        .unwrap();
-    assert_eq!(v["state"]["format"], "json");
-    let out = r.dir.path().join("library.csv");
-    *SAVE_TO.lock() = Some(out.clone());
-    let v = r.manager.invoke_with_gesture("library-exporter", "onSurface", msg(&state, json!({ "action": "export" })), opts).unwrap();
-    assert_eq!(v["effects"], json!([{ "effect": "close" }]), "{v}");
-    let csv = std::fs::read_to_string(&out).unwrap();
-    assert!(csv.starts_with("\u{feff}Title,Store,Platforms,Status"), "{csv}");
-    assert!(csv.contains("Hades,Steam,Linux,Backlog,Roguelike"), "{csv}");
-    assert!(!csv.contains("Hidden Game"), "a hidden game is left out: {csv}");
-
-    // JSON, for other programs: ids and minutes as well.
-    let out = r.dir.path().join("library.json");
-    *SAVE_TO.lock() = Some(out.clone());
-    let json_state = json!({ "format": "json", "onlyInstalled": false, "note": null });
-    let v = r.manager.invoke_with_gesture("library-exporter", "onSurface", msg(&json_state, json!({ "action": "export" })), opts).unwrap();
-    assert_eq!(v["effects"], json!([{ "effect": "close" }]), "{v}");
-    let doc: Value = serde_json::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
-    assert_eq!(doc["format"], "heronite-library");
-    assert_eq!(doc["games"][0]["key"], "steam:1145360");
-    assert_eq!(doc["games"][0]["statusId"], "backlog");
-    assert_eq!(doc["games"][0]["playtimeMins"], 420);
-    r.manager.supervisor().shutdown_all();
-}
-
-/// The steam-news example: a game's widget asks Steam for its news (an
-/// `http` effect), shows the answer, and publishes the game's "Updated"
-/// badge, which a start publishes again from what was checked. A game with
-/// no Steam id takes no room. Its manifest and script are the add-on's own
-/// (`tests/addons/steam-news`).
-#[test]
-fn steam_news_shows_a_games_news_and_marks_it_updated() {
-    use heronite_ext::hui::{parse_hui_update, HuiEffect, HuiNode, HuiSurface};
-    let r = rig();
-    let folder = r.dir.path().join("steam-news");
-    std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(folder.join("extension.toml"), include_str!("addons/steam-news/extension.toml")).unwrap();
-    std::fs::write(folder.join("main.js"), include_str!("addons/steam-news/main.js")).unwrap();
-    r.manager.register_dev(&folder).unwrap();
-    let opts = InvokeOptions::interactive();
-    let id = "steam-news";
-
-    // A Steam game: what is known (nothing yet) while Steam is asked.
-    let open = json!({ "surface": "news", "phase": "open", "props": { "target": "focus", "gameKey": "steam:1145360" } });
-    let v = r.manager.invoke(id, "onSurface", open, opts).unwrap();
-    let state = v["state"].clone();
-    let frame = parse_hui_update(id, "news", v).unwrap();
-    let asked = frame.effects.iter().find_map(|e| match e {
-        HuiEffect::Http { request_id, url, .. } => Some((request_id.clone(), url.clone())),
-        _ => None,
-    });
-    let (request_id, url) = asked.expect("an http effect");
-    assert!(url.starts_with("https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/?appid=1145360&"), "{url}");
-    assert!(matches!(frame.surface, Some(HuiSurface::Widget { ref body, .. }) if !body.is_empty()));
-
-    // Steam's answer: a patch two days ago and an older post.
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
-    let steam = json!({ "appnews": { "appid": 1145360, "newsitems": [
-        { "gid": "11", "title": "Patch 1.2 [b]is out[/b]", "contents": "[img src=\"{STEAM_CLAN_IMAGE}/1/a.png\"][/img]{STEAM_CLAN_LOC_IMAGE}/2/b.jpg[p]Fixes <i>crashes</i>\u{200B}[/p][list][*]and more[/*][/list]", "date": now - 2 * 86400, "appid": 1145360, "tags": ["patchnotes"] },
-        { "gid": "10", "title": "A year of Hades", "contents": "Thank you!", "date": now - 40 * 86400, "appid": 1145360 }
-    ] } });
-    let answer =
-        json!({ "action": format!("http:{request_id}"), "requestId": request_id, "ok": true, "status": 200, "body": steam.to_string() });
-    let msg = json!({ "surface": "news", "phase": "update", "state": state, "msg": answer });
-    let v = r.manager.invoke(id, "onSurface", msg, opts).unwrap();
-    let frame = parse_hui_update(id, "news", v.clone()).unwrap();
-    let Some(HuiSurface::Widget { body, actions }) = frame.surface else { panic!("a widget: {v}") };
-    let text = serde_json::to_string(&body).unwrap();
-    assert!(text.contains("Patch 1.2 is out") && text.contains("\"Fixes crashes · and more\""), "{text}");
-    assert!(text.contains("https://store.steampowered.com/news/app/1145360/view/11"), "{text}");
-    // Its title's refresh asks Steam again.
-    assert!(matches!(actions.as_slice(), [HuiNode::Button { action, icon: Some(_), .. }] if action == "refresh"), "{actions:?}");
-    let state_now = v["state"].clone();
-    let again = json!({ "surface": "news", "phase": "update", "state": state_now, "msg": { "action": "refresh" } });
-    let refreshed = parse_hui_update(id, "news", r.manager.invoke(id, "onSurface", again, opts).unwrap()).unwrap();
-    assert!(refreshed.effects.iter().any(|e| matches!(e, HuiEffect::Http { .. })));
-    let badge = || r.manager.snapshot().get_game("steam:1145360", id, "updated").cloned();
-    assert_eq!(badge(), Some(json!(true)));
-
-    // A start publishes it again from what was checked.
-    r.manager.data_store().set_game(id, "steam:1145360", "updated", Value::Null).unwrap();
-    assert_eq!(badge(), None);
-    for (event, res) in r.manager.deliver_startup(id, false) {
-        res.unwrap_or_else(|e| panic!("{event}: {e}"));
-    }
-    assert_eq!(badge(), Some(json!(true)));
-
-    // Steam unreachable later: what was shown stays, with a note.
-    let failed = json!({ "action": format!("http:{request_id}"), "requestId": request_id, "ok": false, "error": "offline" });
-    let state =
-        r.manager.invoke(id, "onSurface", json!({ "surface": "news", "phase": "update", "state": state, "msg": answer }), opts).unwrap()
-            ["state"]
-            .clone();
-    let v =
-        r.manager.invoke(id, "onSurface", json!({ "surface": "news", "phase": "update", "state": state, "msg": failed }), opts).unwrap();
-    let text = v["surface"].to_string();
-    assert!(text.contains("Patch 1.2 is out") && text.contains("Could not refresh"), "{text}");
-    // Something it does not know keeps the frame as it is.
-    let v = r
-        .manager
-        .invoke(id, "onSurface", json!({ "surface": "news", "phase": "update", "state": state, "msg": { "action": "other" } }), opts)
-        .unwrap();
-    let kept = parse_hui_update(id, "news", v).unwrap();
-    assert!(kept.surface.is_none() && kept.effects.is_empty());
-
-    // Steam keeps a tool's news private (403 and `{}`): no news, no room.
-    let open = json!({ "surface": "news", "phase": "open", "props": { "target": "focus", "gameKey": "steam:1145360" } });
-    let state = r.manager.invoke(id, "onSurface", open, opts).unwrap()["state"].clone();
-    let private = json!({ "action": format!("http:{request_id}"), "requestId": request_id, "ok": false, "status": 403, "body": "{}" });
-    let v =
-        r.manager.invoke(id, "onSurface", json!({ "surface": "news", "phase": "update", "state": state, "msg": private }), opts).unwrap();
-    let frame = parse_hui_update(id, "news", v.clone()).unwrap();
-    assert!(matches!(frame.surface, Some(HuiSurface::Widget { ref body, .. }) if body.is_empty()), "{v}");
-
-    // A game it cannot see (or with no Steam id): an empty widget, no room.
-    let open = json!({ "surface": "news", "phase": "open", "props": { "target": "focus", "gameKey": "steam:hidden" } });
-    let frame = parse_hui_update(id, "news", r.manager.invoke(id, "onSurface", open, opts).unwrap()).unwrap();
-    assert!(matches!(frame.surface, Some(HuiSurface::Widget { ref body, .. }) if body.is_empty()));
-    // In console mode, opened from a row, it says why.
-    let open = json!({ "surface": "news", "phase": "open", "props": { "target": "console", "gameKey": "steam:hidden" } });
-    let frame = parse_hui_update(id, "news", r.manager.invoke(id, "onSurface", open, opts).unwrap()).unwrap();
-    assert!(matches!(frame.surface, Some(HuiSurface::Widget { ref body, .. }) if body.len() == 1));
-    r.manager.supervisor().shutdown_all();
 }

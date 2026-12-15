@@ -1,9 +1,3 @@
-//! The cover tile every console layout draws, styled by the theme's
-//! `tiles` options: shape (portrait cover, wide art, square crop), corners,
-//! how the focus shows (ring, glow, lift, underline), badges, the name under
-//! it and greyed uninstalled games. The game's categories show as on the
-//! desktop's covers (Settings → Appearance → Categories on covers).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::appearance::CategoryStyle;
@@ -36,8 +30,7 @@ const BAR_H: f32 = 28.;
 /// Games added within this many days wear the "New" badge.
 const NEW_DAYS: i64 = 14;
 
-/// Room a tile needs under it for its name (design px), per the theme. The
-/// name bar is part of the tile, so it needs none.
+/// Room a tile needs under it for its name (design px), per the theme.
 pub(crate) fn label_room() -> f32 {
     if matches!(look::theme().tiles.titles, TileTitles::Never | TileTitles::Bar) {
         0.
@@ -63,8 +56,6 @@ fn round<E: Styled>(e: E, top: bool, bottom: bool, r: Pixels) -> E {
     }
 }
 
-/// How far the name or logo at the bottom of a cover rises (design px) for
-/// the categories drawn there.
 pub(super) fn category_lift(style: Option<CategoryStyle>) -> f32 {
     if matches!(style, Some(CategoryStyle::Tags | CategoryStyle::Band)) {
         26.
@@ -73,15 +64,11 @@ pub(super) fn category_lift(style: Option<CategoryStyle>) -> f32 {
     }
 }
 
-/// The space of a console cover `w` design px wide for its categories,
-/// drawn `unit` times bigger (the console's scale, times a layout's zoom).
 pub(super) fn category_area(w: f32, unit: f32, window_scale: f32) -> cats::Area {
     cats::Area { w, radius: look::tile_radius(), scale: window_scale, unit, play_room: false }
 }
 
 impl CollectionView {
-    /// The look's style for the categories and those of `key`, when they
-    /// show and the game has any.
     pub(super) fn console_categories(&self, key: &str) -> Option<(CategoryStyle, Vec<CategoryBadge>)> {
         let a = theme::appearance();
         if !a.cover_categories {
@@ -97,10 +84,6 @@ impl CollectionView {
         look::tile_size(t.tiles.shape, t.tiles.size, self.cover_aspect)
     }
 
-    /// The art of a tile of `shape` for `key`, `w`×`h` design px: the
-    /// family the shape draws (`family_art.rs`), with the background or
-    /// the cover when that fails to load. `true` with it: the family's own
-    /// picture (a wide cover carries the game's name: no logo over it).
     pub(super) fn console_shaped_art(
         &mut self,
         key: &SharedString,
@@ -131,9 +114,6 @@ impl CollectionView {
         }
     }
 
-    /// Wide art of `key` cropped to `w`×`h` design px (its cover when it has
-    /// none or it fails to load): the background, for the panels that put
-    /// the game's logo and facts over it.
     pub(super) fn console_wide_art(&mut self, key: &SharedString, w: f32, h: f32, priority: i32, window: &Window) -> Option<ImageSource> {
         let s = kit::scale() * window.scale_factor();
         let (pw, ph) = ((w * s).round() as u32, (h * s).round() as u32);
@@ -148,8 +128,7 @@ impl CollectionView {
         self.cover(key, w * kit::scale(), h * kit::scale(), window.scale_factor(), priority)
     }
 
-    /// A cover tile of the theme's shape. `load`: it is on screen, so its
-    /// image is requested (off screen it is an empty box of the same size).
+    /// A cover tile of the theme's shape.
     pub(super) fn console_tile(&mut self, key: &SharedString, w: f32, h: f32, focused: bool, load: bool, window: &Window) -> Div {
         self.console_tile_shaped(key, look::theme().tiles.shape, w, h, focused, load, window)
     }
@@ -271,25 +250,20 @@ struct TileArt {
     /// The name over the art (a wide tile without a logo).
     wide_title: Option<String>,
     grey: bool,
-    /// "Preparing" / "Playing".
     badge: Option<&'static str>,
     favourite: bool,
     new: bool,
-    /// How many copies the game has from several stores (the desktop's
-    /// "⧉ 2"); shown from 2.
     copies: usize,
     title: String,
     /// Round the art's top / bottom corners (no strip / bar on that side).
     top_r: bool,
     bottom_r: bool,
     width: Pixels,
-    /// Design px.
     art_h: f32,
     design_w: f32,
     /// The game's categories and how they show (`None`: off, or none).
     categories: Vec<CategoryBadge>,
     category_style: Option<CategoryStyle>,
-    /// The window's scale factor.
     scale: f32,
     /// The badges extensions put on the game (at most three).
     ext_badges: Vec<ExtCardBadge>,
@@ -431,8 +405,6 @@ fn ext_tone_fill(tone: Tone) -> Rgba {
     }
 }
 
-/// The badges extensions put on a cover, stacked at its bottom-right corner
-/// (`lift` clears the categories drawn there).
 fn ext_badge_stack(badges: &[ExtCardBadge], lift: f32) -> Div {
     div().absolute().right(u(8.)).bottom(u(8. + lift)).flex().flex_col().items_end().gap(u(4.)).children(badges.iter().map(|b| {
         let fill = ext_tone_fill(b.tone);
@@ -455,23 +427,16 @@ fn ext_badge_stack(badges: &[ExtCardBadge], lift: f32) -> Div {
 }
 
 impl CollectionView {
-    /// Where the copies badge of `key` goes on a cover a layout draws
-    /// itself ([`copies_corner`]): how many copies, and whether a category
-    /// style takes the top-right. `None` for a game without copies.
     pub(super) fn console_copies_corner(&self, key: &str) -> Option<(usize, bool)> {
         let n = self.console_copy_count(key);
         (n > 1).then(|| (n, self.console_categories(key).is_some_and(|(style, _)| cats::takes_top_right(style))))
     }
 }
 
-/// [`copies_badge`] in a cover's top-right corner, or its top-left when
-/// `corner_taken` by a category style.
 pub(super) fn copies_corner(at: (usize, bool)) -> Div {
     copies_corner_at(at, kit::scale())
 }
 
-/// [`copies_corner`] on a cover drawn `unit` px per design px (a cover that
-/// shrinks away from the focus).
 pub(super) fn copies_corner_at((n, corner_taken): (usize, bool), unit: f32) -> Div {
     let badge = copies_badge_at(n, unit).absolute().top(px(8. * unit));
     if corner_taken {
@@ -481,8 +446,6 @@ pub(super) fn copies_corner_at((n, corner_taken): (usize, bool), unit: f32) -> D
     }
 }
 
-/// The number of copies of a game owned in several stores, with the
-/// desktop card's icon.
 pub(super) fn copies_badge(copies: usize) -> Div {
     copies_badge_at(copies, kit::scale())
 }
@@ -585,9 +548,6 @@ fn focus_grow(style: FocusStyle) -> f32 {
     }
 }
 
-/// The theme's focus mark on `d` at `t` (0 = idle, 1 = focused; more while
-/// it springs past): `d` grows out of its `w`×`h` box and gets the ring,
-/// the glow or the lift's shadow. `d` must be `absolute`.
 fn focus_chrome(d: Div, style: FocusStyle, t: f32, w: Pixels, h: Pixels) -> Div {
     let ring: Hsla = theme::console_focus().into();
     let grow = focus_grow(style);
@@ -615,7 +575,6 @@ fn focus_chrome(d: Div, style: FocusStyle, t: f32, w: Pixels, h: Pixels) -> Div 
 }
 
 /// A tile body that grows and gets the theme's focus mark when focused.
-/// Goes inside a box of `w`×`h` design px (it fills it).
 pub(super) fn focus_frame(id: impl Into<ElementId>, focused: bool, w: f32, h: f32, content: Div) -> AnyElement {
     let style = look::theme().tiles.focus;
     let (wpx, hpx) = (u(w), u(h));

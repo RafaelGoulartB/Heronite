@@ -1,10 +1,7 @@
-//! The FPS limit of a game running in gamescope, changed while it runs:
-//! gamescope reads the `GAMESCOPE_FPS_LIMIT` atom of its X root whenever it
-//! changes (what the Steam Deck's quick menu sets; `-r` sets the same limit).
-//!
-//! The atom is set with `xprop` on gamescope's own Xwayland, with the display
-//! and X authority the game's processes got from gamescope (they carry
-//! `GAMESCOPE_WAYLAND_DISPLAY`).
+//! The FPS limit of a game running in gamescope, changed while it runs.
+//! Gamescope rereads the `GAMESCOPE_FPS_LIMIT` atom of its X root (what the Steam
+//! Deck's quick menu sets), so `xprop` sets it on gamescope's own Xwayland with
+//! the `DISPLAY`/`XAUTHORITY` the game's processes got.
 
 use std::process::Command;
 use std::time::Duration;
@@ -38,7 +35,6 @@ pub fn set_fps_limit(game_pid: u32, limit: u32) -> Result<(), String> {
     }
 }
 
-/// `DISPLAY` (and `XAUTHORITY`) of a process gamescope started for the game.
 fn game_display(game_pid: u32) -> Option<(String, Option<String>)> {
     game_processes(game_pid).into_iter().find_map(|pid| {
         env_of(pid, "GAMESCOPE_WAYLAND_DISPLAY")?;

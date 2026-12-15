@@ -1,13 +1,3 @@
-//! Made-up searches for `HERONITE_DEBUG_DIALOG=covers[:<state>]`, on the
-//! selected game: nothing is asked or written (a picture used, a file, a
-//! reset or a family kept change only what the dialog shows). The pictures
-//! are ones the Collection already has, so they come from the image cache.
-//!
-//! States: none (the family the desktop draws), `tall`, `square`, `wide`,
-//! `background`, `logo` (that slot picked), `none` (nothing found), `busy` (still
-//! searching), `saving` (a picture picked and being downloaded),
-//! `error` (the download failed).
-
 use heronite_metadata::{ArtImages, RegionImage, WebImage};
 
 use super::slots::Slot;

@@ -1,8 +1,3 @@
-//! An Epic game's other ways to start (`heronite_epic::launch_options`):
-//! the arrow next to Play and its menu, and playing with one of them. The
-//! pick is saved in the game's settings, so Play (and the palette, the
-//! console, the game settings) keep using it.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::CollectionGame;
@@ -27,8 +22,6 @@ pub(super) fn choice_label(choice: &Option<LaunchOption>) -> String {
     }
 }
 
-/// The options of an installed Epic game, and the one picked (if it is still
-/// one of them). Reads a few small files.
 pub(super) fn options_of(paths: &heronite_data::DataPaths, game: &CollectionGame) -> (Vec<LaunchOption>, Option<LaunchOption>) {
     if game.runner != "legendary" || !game.store_installed() {
         return (Vec::new(), None);
@@ -97,8 +90,6 @@ impl CollectionView {
         self.play_now(key, cx);
     }
 
-    /// The arrow next to Play of an installed game with another way to start
-    /// than Play: an Epic game's launch options or the user's actions.
     pub(super) fn launch_more_button(&self, key: &str, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         if self.facts.launch_options.is_empty() && self.actions_of(key).is_empty() {
             return None;
@@ -126,9 +117,6 @@ impl CollectionView {
         )
     }
 
-    /// Next to Stop: back to the game's window (the in-game overlay's "Back
-    /// to game"). Only where that window can be looked for (Hyprland,
-    /// Sway, X11, Windows: `heronite_overlay::game_window`).
     pub(super) fn back_to_game_button(&self, key: &str, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         if !heronite_overlay::game_window::supported() {
             return None;
@@ -169,8 +157,6 @@ impl CollectionView {
         .detach();
     }
 
-    /// The menu under the arrow: Play (an Epic game's ways to start, the one
-    /// Play uses checked), the game's own actions, and where to edit them.
     pub(super) fn launch_menu(&mut self, key: &SharedString, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.facts.launch_menu_open {
             return None;

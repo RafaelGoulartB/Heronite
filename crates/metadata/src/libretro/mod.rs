@@ -1,26 +1,5 @@
 //! libretro-thumbnails, the box art RetroArch shows for its playlists:
-//! `https://thumbnails.libretro.com/<System>/Named_Boxarts/<Game>.png`, one
-//! PNG (512 px wide at most) per game, named after the game as No-Intro
-//! and Redump name its dump ([`names`]). No API, no key, no account, and
-//! no search: a picture exists or the server answers 404.
-//!
-//! A lookup of an emulated game asks for its dump's file name on its
-//! platform's system folder ([`crate::platforms::Database::Libretro`]),
-//! then for shorter and guessed names ([`names::attempts`]); each try is one
-//! small request, and a game costs [`MAX_REQUESTS`] at most. The request
-//! is a `Range` GET of a PNG's first 32 bytes: the server answers 404 for a
-//! missing file and the header of the PNG, which says its size, for an
-//! existing one. The size decides the cover family ([`family_of`]): box art
-//! is tall for most systems but square for CD games and landscape for
-//! Nintendo's cartridge boxes, so no platform can say it in advance.
-//!
-//! Only the dump's own name is a sure match; any other name is the same
-//! title, and a fuzzy one.
-//!
-//! The source's client ([`Libretro`]) spaces its requests ([`GAP`]), waits
-//! out a short `Retry-After`, and remembers for a while ([`MISSING_FOR`])
-//! the names a system folder lacks, so the next pass over the same games
-//! (another cover family's download) does not ask for them again.
+//! `https://thumbnails.libretro.com/<System>/Named_Boxarts/<Game>.png`.
 
 pub mod names;
 #[cfg(test)]
@@ -43,21 +22,11 @@ pub const SOURCE: &str = "libretro";
 /// Requests one game costs at most, whatever the platform has: its own
 /// name on each system of the platform, then the shorter and guessed ones.
 pub const MAX_REQUESTS: usize = 8;
-/// The pause between two requests of the source's client.
 const GAP: Duration = Duration::from_millis(100);
-/// The longest `Retry-After` of a 429 that is waited out (once); a longer
-/// one, or a second 429, and the server counts as unreachable for the game.
 const MAX_WAIT: Duration = Duration::from_secs(5);
-/// How long a name found missing (404, 410) is not asked again.
 const MISSING_FOR: Duration = Duration::from_secs(3600);
-/// Names remembered at most; past it the memory starts over.
 const MISSING_CAP: usize = 50_000;
 
-/// The system a file extension says, for the platforms with several
-/// folders (a `.gbc` game is on the Game Boy Color's, a `.gb` one on the
-/// Game Boy's). Each extension is one the platform lists
-/// ([`platforms::by_extension`]) and each system one of its libretro
-/// column. A disc image or an archive says nothing: every system is asked.
 const BY_EXTENSION: &[(&str, &str)] = &[
     ("nes", "Nintendo - Nintendo Entertainment System"),
     ("unf", "Nintendo - Nintendo Entertainment System"),
@@ -135,10 +104,7 @@ pub struct Found {
 }
 
 enum Probe {
-    /// 404 or 410: no picture of that name.
     Missing,
-    /// The server could not answer for this game: no network, 5xx, a 429
-    /// past [`MAX_WAIT`], or any other 4xx (a block).
     Down,
     Hit(u32, u32),
 }
@@ -147,8 +113,6 @@ fn picture_url(http: &Http, system: &str, name: &str) -> String {
     folder_url(http, system, "Named_Boxarts", name)
 }
 
-/// The address of `name` in one of a system's folders (`Named_Boxarts`,
-/// `Named_Logos`).
 fn folder_url(http: &Http, system: &str, folder: &str, name: &str) -> String {
     format!(
         "{}/{}/{folder}/{}.png",
@@ -162,9 +126,7 @@ fn folder_url(http: &Http, system: &str, folder: &str, name: &str) -> String {
 /// a job may ask at once).
 #[derive(Default)]
 pub struct Libretro {
-    /// When the next request may go.
     next: Mutex<Option<Instant>>,
-    /// The picture addresses answered 404 or 410, and when.
     missing: Mutex<HashMap<String, Instant>>,
 }
 
@@ -173,8 +135,6 @@ impl Libretro {
         Self::default()
     }
 
-    /// Waits for this request's turn, [`GAP`] after the one before
-    /// (outside the lock: the other lookups take their turns meanwhile).
     fn pace(&self) {
         let wait = {
             let mut next = self.next.lock();
@@ -231,11 +191,7 @@ impl Libretro {
         Probe::Down
     }
 
-    /// The box art of an emulated game, when it is of one of `wanted`'s
-    /// families. [`Lookup::Skipped`] for a game without a platform that has a
-    /// system folder; [`Lookup::NotFound`] when no name exists, the cap was
-    /// reached, or the picture found is of a shape nobody asked for. A name
-    /// known to be missing counts towards the cap without a request.
+    /// The box art of an emulated game, when it is of one of `wanted`'s families.
     pub fn find(&self, http: &Http, game: &SourceGame, lang: Lang, wanted: &[CoverFamily]) -> Lookup<Found> {
         let Some(platform) = game.platform.as_deref().and_then(platforms::by_id) else { return Lookup::Skipped };
         let systems = systems_for(platform, game.rom_file.as_deref());
@@ -244,9 +200,6 @@ impl Libretro {
         }
         let mut requests = 0;
         for (i, attempt) in names::attempts(game.rom_file.as_deref(), &game.title, names::regions_for(lang)).into_iter().enumerate() {
-            // The dump's own name is asked on every system the ROM can be of (a
-            // PC Engine CD game is on another folder than a cartridge); the
-            // others, and a game without a ROM, on the first.
             let tried = if i == 0 && game.rom_file.is_some() { &systems[..] } else { &systems[..1] };
             for &system in tried {
                 if requests == MAX_REQUESTS {

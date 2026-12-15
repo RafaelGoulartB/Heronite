@@ -1,15 +1,3 @@
-//! Library fields: the names of genres, companies, series, themes, features
-//! and platforms, renamed, merged and removed across the Collection. IGDB,
-//! Steam, Lutris and the stores spell the same thing in several ways
-//! ("Valve" / "Valve Corporation", "RPG" / "Role-playing (RPG)"), and every
-//! spelling becomes its own value in the View menu.
-//!
-//! Renaming, merging or removing a name rewrites `metadata.json` and keeps a
-//! rule in `local_library/names.json` (name -> new name, `""` = removed). The
-//! rules also apply to metadata downloaded later (`heronite-metadata`) and,
-//! at load, to the facets of names a store gives that are not in
-//! `metadata.json` (Epic's developer, for example).
-
 mod similar;
 
 use std::collections::{HashMap, HashSet};
@@ -37,8 +25,6 @@ pub enum Field {
     Theme,
     Feature,
     Platform,
-    /// Steam store tags: not in `metadata.json` (they come from their own
-    /// cache), so a rule only changes them at load.
     Tag,
 }
 
@@ -83,8 +69,6 @@ pub struct NamesFile {
     /// Field -> name as downloaded -> name to show (`""` = removed).
     #[serde(default)]
     pub renames: IndexMap<String, IndexMap<String, String>>,
-    /// Field -> groups of names the user said are different things; they are
-    /// no longer suggested as duplicates.
     #[serde(default)]
     pub apart: IndexMap<String, Vec<Vec<String>>>,
     #[serde(flatten)]
@@ -117,7 +101,6 @@ impl NamesFile {
 pub struct Rule {
     pub field: Field,
     pub from: String,
-    /// `None` = removed.
     pub to: Option<String>,
 }
 
@@ -149,7 +132,6 @@ impl NameRules {
         self.map.is_empty()
     }
 
-    /// `None` when no rule names `value`; `Some(None)` when it is removed.
     fn lookup(&self, field: Field, value: &str) -> Option<Option<String>> {
         if self.map.is_empty() {
             return None;
@@ -183,8 +165,6 @@ impl NameRules {
     }
 }
 
-/// Maps each name of `list` (`None` from `map` = kept as it is, `Some(None)`
-/// = dropped) and drops repeats. True when the list changed.
 fn rewrite(list: &mut Vec<String>, map: &dyn Fn(&str) -> Option<Option<String>>) -> bool {
     let mut seen = HashSet::new();
     let mut out = Vec::with_capacity(list.len());
@@ -204,7 +184,6 @@ fn rewrite(list: &mut Vec<String>, map: &dyn Fn(&str) -> Option<Option<String>>)
     changed
 }
 
-/// [`rewrite`] over the lists of `field` in a metadata record.
 fn rewrite_metadata(md: &mut CollectionGameMetadata, field: Field, map: &dyn Fn(&str) -> Option<Option<String>>) -> bool {
     match field {
         Field::Genre => rewrite(&mut md.genres, map),
@@ -257,7 +236,6 @@ fn change(paths: &DataPaths, field: Field, from: &[String], to: Option<&str>) ->
     })
 }
 
-/// Records `from` -> `to` and keeps the older rules consistent with it.
 fn remember(file: &mut NamesFile, field: Field, from: &[String], to: Option<&str>) {
     let rules = file.renames.entry(field.as_str().to_owned()).or_default();
     let from_keys: HashSet<String> = from.iter().map(|s| facet_key(s)).collect();
@@ -285,7 +263,6 @@ fn remember(file: &mut NamesFile, field: Field, from: &[String], to: Option<&str
 }
 
 /// Forgets the rule of `from`: metadata downloaded later keeps that name.
-/// The games already changed stay as they are.
 pub fn forget(paths: &DataPaths, field: Field, from: &str) -> Result<()> {
     json_store::update::<NamesFile, _>(&paths.field_names(), |file| {
         if let Some(rules) = file.renames.get_mut(field.as_str()) {
@@ -309,7 +286,6 @@ pub fn keep_apart(paths: &DataPaths, field: Field, names: &[String]) -> Result<(
 /// One name of a field with the games that have it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FieldValue {
-    /// The most common spelling.
     pub name: String,
     pub key: String,
     pub games: usize,

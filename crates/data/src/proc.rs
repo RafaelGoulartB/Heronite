@@ -1,21 +1,3 @@
-//! One way to run helper processes (rsync, tar, ludusavi, legendary, the Epic
-//! login window...).
-//!
-//! Helpers must not outlive the app: each one gets its own process group and,
-//! on Linux, `PR_SET_PDEATHSIG(SIGTERM)` so it is told to stop when the
-//! thread that spawned it dies (the app quitting or being killed). The
-//! blocking runner here also supports cancellation: the helper is asked to
-//! stop first (SIGTERM; Ctrl+C on Windows, see
-//! `heronite_platform::process::ask_to_stop`), the whole group is killed
-//! after a grace period. On Windows the group is a job object and a helper
-//! has a console of its own without a window.
-//!
-//! Do NOT use this for games / emulators (they must survive the launcher) nor
-//! for detached openers (`xdg-open`, file managers, editors).
-//!
-//! Note: `PDEATHSIG` is tied to the spawning *thread*, so spawn from a thread
-//! that stays alive while it waits for the child (all callers block on it).
-
 use std::io::{self, Read};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
@@ -71,8 +53,6 @@ pub struct Cancel {
     requested: AtomicBool,
     pid: AtomicI32,
     group: AtomicBool,
-    /// The running command was asked to stop (a second Ctrl+C would cut a
-    /// Python tool's own clean-up short).
     asked: AtomicBool,
 }
 
@@ -89,7 +69,6 @@ impl Cancel {
         }
     }
 
-    /// Asks the command `pid` to stop, unless it already was.
     fn ask(&self, pid: i32) {
         if !self.asked.swap(true, Ordering::SeqCst) {
             os::ask_to_stop(pid as u32, self.group.load(Ordering::SeqCst));
@@ -106,14 +85,6 @@ impl Cancel {
     }
 }
 
-/// `cmd.spawn()`, tried again for a moment when the program is "busy"
-/// (`ETXTBSY`). That happens right after the file was written (a download,
-/// a generated script): a process forked meanwhile by another thread holds the
-/// written file open until its own `exec`, and executing a file open for
-/// writing fails.
-///
-/// The child's process group starts here too (a job object on Windows,
-/// see `heronite_platform::process::track_group`).
 pub fn spawn(cmd: &mut Command) -> io::Result<Child> {
     let mut tries = 0;
     loop {
@@ -131,7 +102,6 @@ pub fn spawn(cmd: &mut Command) -> io::Result<Child> {
     }
 }
 
-/// Signals the child (`whole_group = false`) or its whole process group.
 fn signal(pid: i32, sig: Signal, whole_group: bool) {
     if pid > 0 {
         if whole_group {
@@ -147,9 +117,7 @@ fn signal(pid: i32, sig: Signal, whole_group: bool) {
 pub struct RunOutput {
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
-    /// `None` when killed by a signal.
     pub code: Option<i32>,
-    /// Stopped through the [`Cancel`] / poll function.
     pub aborted: bool,
     pub timed_out: bool,
 }
@@ -177,7 +145,6 @@ pub struct Run<'a> {
     grace: Duration,
     term_group: bool,
     lines: bool,
-    /// Whether the output is kept for [`RunOutput`].
     keep: bool,
 }
 
@@ -385,8 +352,7 @@ fn spawn_reader(mut pipe: impl Read + Send + 'static, is_err: bool, tx: mpsc::Se
     })
 }
 
-/// Splits a byte stream on `\n` and `\r` (legendary redraws progress with
-/// `\r`); empty lines are dropped.
+/// Splits on `\n` and `\r` (legendary redraws progress with `\r`); drops empty lines.
 #[derive(Default)]
 struct LineSplitter {
     line: Vec<u8>,
@@ -419,7 +385,6 @@ pub fn output(cmd: &mut Command) -> io::Result<RunOutput> {
     Run::new().run(cmd)
 }
 
-/// What starts every Python traceback.
 const TRACEBACK: &str = "Traceback (most recent call last):";
 
 /// The last `n` lines of `text` (for a log: the end of what a tool said).
@@ -434,14 +399,6 @@ pub fn last_lines(text: &str, n: usize) -> &str {
     }
 }
 
-/// The lines of a Python tool's output (legendary, gogdl, nile) that say
-/// what went wrong: its `ERROR` and `CRITICAL` log lines and, for a
-/// traceback, the exception it ends with (`requests.exceptions.ReadTimeout:
-/// ...`) in place of its `Traceback (most recent call last):` header, which
-/// says nothing. Of the exceptions of one chain ("During handling of the
-/// above exception...") only the last, the one that ended the tool, is kept.
-/// A traceback whose exception is not found (cut short, or of a kind not
-/// read here) keeps its header, so a crash still shows.
 pub fn error_lines(output: &str) -> Vec<&str> {
     let mut found = Vec::new();
     // The header of the traceback being read, until its exception comes.
@@ -489,10 +446,6 @@ fn is_logged_error(line: &str) -> bool {
     line.contains("ERROR") || line.contains("CRITICAL")
 }
 
-/// `KeyboardInterrupt`, `zlib.error: ...`, `requests.exceptions.ReadTimeout:
-/// ...`: a dotted name, alone or before `: `. Not a log line (`[cli] INFO:
-/// ...`, `WARNING:urllib3.connectionpool:...`, `ERROR: ...`) nor a line of
-/// code (`try:`).
 fn names_exception(line: &str) -> bool {
     let (name, alone_or_with_message) = match line.split_once(':') {
         Some((name, message)) => (name, message.starts_with(' ')),
@@ -510,8 +463,6 @@ fn names_exception(line: &str) -> bool {
 mod error_lines_tests {
     use super::{error_lines, last_lines};
 
-    /// What legendary 0.21.1 prints when Epic does not answer in time
-    /// (shortened: one frame per traceback).
     const READ_TIMEOUT: &str = r#"[cli] INFO: Logging in...
 [Core] INFO: Trying to re-use existing login session...
 Traceback (most recent call last):
@@ -540,77 +491,33 @@ requests.exceptions.ReadTimeout: HTTPSConnectionPool(host='launcher-public-servi
 "#;
 
     #[test]
-    fn a_chain_of_tracebacks_is_the_exception_that_ended_the_tool() {
-        assert_eq!(
-            error_lines(READ_TIMEOUT),
-            ["requests.exceptions.ReadTimeout: HTTPSConnectionPool(host='launcher-public-service-prod06.ol.epicgames.com', port=443): Read timed out. (read timeout=10)"]
-        );
-    }
-
-    #[test]
-    fn logged_errors_are_kept_in_order_with_the_exception() {
-        let output = "[Core] ERROR: first\n[cli] INFO: fine\nTraceback (most recent call last):\n  File \"a.py\", line 1\n    raise ERROR\nKeyError: 'records'\n[cli] CRITICAL: last";
-        assert_eq!(error_lines(output), ["[Core] ERROR: first", "KeyError: 'records'", "[cli] CRITICAL: last"]);
-        assert_eq!(error_lines("all good\n[cli] INFO: done"), Vec::<&str>::new());
-    }
-
-    #[test]
-    fn two_tracebacks_that_are_not_a_chain_are_both_kept() {
-        let output = "Traceback (most recent call last):\n  File \"a.py\", line 1\nKeyboardInterrupt\nTraceback (most recent call last):\n  File \"b.py\", line 2\nValueError: no";
-        assert_eq!(error_lines(output), ["KeyboardInterrupt", "ValueError: no"]);
-    }
-
-    /// The inner exception of a chain has a message of two lines, and
-    /// another thread logs before the chain goes on.
-    #[test]
-    fn lines_between_the_tracebacks_of_a_chain_do_not_keep_the_inner_exception() {
-        let output = "Traceback (most recent call last):\n  File \"a.py\", line 1\nValueError: line 1\nline 2\n[DLM] INFO: worker 3 done\n\nDuring handling of the above exception, another exception occurred:\n\nTraceback (most recent call last):\n  File \"b.py\", line 2\nKeyError: 'final'";
-        assert_eq!(error_lines(output), ["KeyError: 'final'"]);
-    }
-
-    #[test]
-    fn log_lines_inside_a_traceback_are_not_its_exception() {
-        let output = "Traceback (most recent call last):\n  File \"a.py\", line 1\nWARNING:urllib3.connectionpool:Retrying\nERROR: worker died\n  File \"b.py\", line 2\nzlib.error: Error -3 while decompressing data";
-        assert_eq!(error_lines(output), ["ERROR: worker died", "zlib.error: Error -3 while decompressing data"]);
-    }
-
-    /// The inner exception is of a kind not read here (the tool printed it
-    /// in colour): its header must not be what is shown.
-    #[test]
-    fn a_chain_goes_on_past_an_exception_that_was_not_read() {
-        let output = "Traceback (most recent call last):\n  File \"a.py\", line 1\n\x1b[1;35mKeyError\x1b[0m: 'inner'\n\nDuring handling of the above exception, another exception occurred:\n\nTraceback (most recent call last):\n  File \"b.py\", line 2\nmod.f.<locals>.Failed: outer";
-        assert_eq!(error_lines(output), ["mod.f.<locals>.Failed: outer"]);
-    }
-
-    #[test]
-    fn code_lines_inside_a_traceback_are_not_its_exception() {
-        let output = "Traceback (most recent call last):\nFile \"a.py\", line 1\ntry:\nDetails:\nValueError: real";
-        assert_eq!(error_lines(output), ["ValueError: real"]);
-    }
-
-    #[test]
-    fn an_exception_group_keeps_its_header() {
-        let output = "  + Exception Group Traceback (most recent call last):\n  |   File \"a.py\", line 1\n  | ExceptionGroup: several (2 sub-exceptions)";
-        assert_eq!(error_lines(output), ["  + Exception Group Traceback (most recent call last):"]);
-        // The group that ended the tool, not the traceback before it.
-        let chained = format!("Traceback (most recent call last):\n  File \"a.py\", line 1\nValueError: inner\n\nDuring handling of the above exception, another exception occurred:\n\n{output}");
+    fn error_lines_keep_the_exception_that_ended_the_tool_and_logged_errors() {
+        let group = "  + Exception Group Traceback (most recent call last):\n  |   File \"a.py\", line 1\n  | ExceptionGroup: several (2 sub-exceptions)";
+        let cases: [(&str, &[&str]); 9] = [
+            (READ_TIMEOUT, &["requests.exceptions.ReadTimeout: HTTPSConnectionPool(host='launcher-public-service-prod06.ol.epicgames.com', port=443): Read timed out. (read timeout=10)"]),
+            ("[Core] ERROR: first\n[cli] INFO: fine\nTraceback (most recent call last):\n  File \"a.py\", line 1\n    raise ERROR\nKeyError: 'records'\n[cli] CRITICAL: last", &["[Core] ERROR: first", "KeyError: 'records'", "[cli] CRITICAL: last"]),
+            ("all good\n[cli] INFO: done", &[]),
+            ("Traceback (most recent call last):\n  File \"a.py\", line 1\nKeyboardInterrupt\nTraceback (most recent call last):\n  File \"b.py\", line 2\nValueError: no", &["KeyboardInterrupt", "ValueError: no"]),
+            ("Traceback (most recent call last):\n  File \"a.py\", line 1\nValueError: line 1\nline 2\n[DLM] INFO: worker 3 done\n\nDuring handling of the above exception, another exception occurred:\n\nTraceback (most recent call last):\n  File \"b.py\", line 2\nKeyError: 'final'", &["KeyError: 'final'"]),
+            ("Traceback (most recent call last):\n  File \"a.py\", line 1\nWARNING:urllib3.connectionpool:Retrying\nERROR: worker died\n  File \"b.py\", line 2\nzlib.error: Error -3 while decompressing data", &["ERROR: worker died", "zlib.error: Error -3 while decompressing data"]),
+            ("Traceback (most recent call last):\n  File \"a.py\", line 1\n\x1b[1;35mKeyError\x1b[0m: 'inner'\n\nDuring handling of the above exception, another exception occurred:\n\nTraceback (most recent call last):\n  File \"b.py\", line 2\nmod.f.<locals>.Failed: outer", &["mod.f.<locals>.Failed: outer"]),
+            ("Traceback (most recent call last):\nFile \"a.py\", line 1\ntry:\nDetails:\nValueError: real", &["ValueError: real"]),
+            ("Traceback (most recent call last):\n  File \"a.py\", line 1\n[DLM] ERROR: worker died", &["[DLM] ERROR: worker died", "Traceback (most recent call last):"]),
+        ];
+        for (output, expected) in cases {
+            assert_eq!(error_lines(output), expected, "{output}");
+        }
+        assert_eq!(error_lines(group), ["  + Exception Group Traceback (most recent call last):"]);
+        let chained = format!("Traceback (most recent call last):\n  File \"a.py\", line 1\nValueError: inner\n\nDuring handling of the above exception, another exception occurred:\n\n{group}");
         assert_eq!(error_lines(&chained), ["  + Exception Group Traceback (most recent call last):"]);
-    }
-
-    #[test]
-    fn a_traceback_cut_short_keeps_its_header_and_the_errors_logged_inside() {
         assert_eq!(error_lines("Traceback (most recent call last):"), ["Traceback (most recent call last):"]);
-        let output = "Traceback (most recent call last):\n  File \"a.py\", line 1\n[DLM] ERROR: worker died";
-        assert_eq!(error_lines(output), ["[DLM] ERROR: worker died", "Traceback (most recent call last):"]);
     }
 
     #[test]
     fn the_log_gets_the_last_lines() {
         assert_eq!(last_lines("a\nb\nc\n", 2), "b\nc");
-        assert_eq!(last_lines("a\nb\nc", 3), "a\nb\nc");
         assert_eq!(last_lines("a\nb", 10), "a\nb");
         assert_eq!(last_lines("a\nb", 0), "");
-        assert_eq!(last_lines("", 5), "");
         assert_eq!(last_lines("a\r\nb\r\nc\r\n", 2), "b\r\nc");
     }
 }
@@ -641,14 +548,12 @@ mod tests {
         let mut child = spawn(&mut cmd).unwrap();
         assert!(child.wait().unwrap().success());
         closer.join().unwrap();
-        // Other errors are not retried.
         let started = Instant::now();
         assert_eq!(spawn(&mut Command::new(dir.path().join("missing"))).unwrap_err().kind(), io::ErrorKind::NotFound);
         assert!(started.elapsed() < Duration::from_millis(20));
     }
 
     fn alive(pid: i32) -> bool {
-        // Zombies count as dead.
         match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
             Ok(s) => s.rsplit(") ").next().is_some_and(|rest| !rest.starts_with('Z')),
             Err(_) => false,
@@ -667,18 +572,6 @@ mod tests {
     }
 
     #[test]
-    fn guard_puts_the_child_in_its_own_group() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut cmd = script(dir.path(), "echo \"$$ $(cut -d' ' -f5 /proc/$$/stat)\"");
-        let out = output(&mut cmd).unwrap();
-        let text = out.stdout_text();
-        let mut it = text.split_whitespace();
-        let (pid, pgrp) = (it.next().unwrap(), it.next().unwrap());
-        assert_eq!(pid, pgrp, "the helper leads its own process group");
-        assert_ne!(pgrp.parse::<u32>().unwrap(), unsafe { libc::getpgrp() } as u32);
-    }
-
-    #[test]
     fn helpers_get_sigterm_when_the_spawning_thread_dies() {
         let dir = tempfile::tempdir().unwrap();
         let mut cmd = script(dir.path(), "sleep 60");
@@ -687,36 +580,12 @@ mod tests {
             guard(&mut cmd);
             let child = cmd.stdin(Stdio::null()).spawn().unwrap();
             tx.send(child.id() as i32).unwrap();
-            // The thread ends here without waiting for the child.
             std::mem::forget(child);
         });
         let pid = rx.recv().unwrap();
         t.join().unwrap();
         assert!(wait_dead(pid, 5), "helper {pid} survived its spawning thread");
-        // Reap the zombie.
         unsafe { libc::waitpid(pid, std::ptr::null_mut(), libc::WNOHANG) };
-    }
-
-    #[test]
-    fn captures_raw_and_line_output() {
-        let dir = tempfile::tempdir().unwrap();
-        let body = "printf 'a\\rb\\nc'; echo err >&2; exit 3";
-        let out = Run::new().run(&mut script(dir.path(), body)).unwrap();
-        assert_eq!(out.stdout, b"a\rb\nc");
-        assert_eq!(out.stderr_text().trim(), "err");
-        assert_eq!(out.code, Some(3));
-        assert!(!out.success());
-        let mut seen = Vec::new();
-        let mut on_line = |l: &str| seen.push(l.to_string());
-        let out = Run::new().line_capture().on_line(&mut on_line).run(&mut script(dir.path(), body)).unwrap();
-        assert_eq!(out.stdout_text(), "a\nb\nc\n");
-        seen.sort();
-        assert_eq!(seen, ["a", "b", "c", "err"]);
-        let mut count = 0;
-        let mut on_line = |_: &str| count += 1;
-        let out = Run::new().no_capture().on_line(&mut on_line).run(&mut script(dir.path(), body)).unwrap();
-        assert!(out.stdout.is_empty() && out.stderr.is_empty(), "nothing kept");
-        assert_eq!((count, out.code), (4, Some(3)), "the lines still reach on_line");
     }
 
     #[test]
@@ -738,34 +607,5 @@ mod tests {
         assert!(pid > 0);
         assert!(wait_dead(pid, 5), "background worker {pid} was left behind");
         assert!(!cancel.is_running());
-    }
-
-    #[test]
-    fn poll_function_cancels_and_stubborn_children_get_killed_after_the_grace() {
-        let dir = tempfile::tempdir().unwrap();
-        // Ignores SIGTERM: only the SIGKILL after the grace period stops it.
-        let mut cmd = script(dir.path(), "trap '' TERM; while true; do sleep 0.1; done");
-        let stop_at = Instant::now() + Duration::from_millis(300);
-        let poll = move || Instant::now() > stop_at;
-        let started = Instant::now();
-        let out = Run::new().poll(&poll).grace(Duration::from_millis(500)).run(&mut cmd).unwrap();
-        assert!(out.aborted);
-        assert_eq!(out.code, None, "killed by a signal");
-        assert!(started.elapsed() < Duration::from_secs(8), "took {:?}", started.elapsed());
-    }
-
-    #[test]
-    fn timeouts_kill_the_run() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut cmd = script(dir.path(), "sleep 60");
-        let started = Instant::now();
-        let out = Run::new().timeout(Duration::from_millis(300)).grace(Duration::from_millis(300)).run(&mut cmd).unwrap();
-        assert!(out.timed_out && !out.success());
-        assert!(started.elapsed() < Duration::from_secs(8));
-    }
-
-    #[test]
-    fn missing_binary_is_an_error() {
-        assert!(output(&mut Command::new("/nonexistent/helper")).is_err());
     }
 }

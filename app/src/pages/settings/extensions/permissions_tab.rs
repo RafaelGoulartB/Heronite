@@ -1,13 +1,3 @@
-//! Host-owned `Permissions & Access` tab of [`ExtensionSettingsPanel`]:
-//! what the extension can access, in plain words and grouped by what it is
-//! about, with what deserves a look called out on its own; then every
-//! active runtime grant with a working Revoke button. The same rows are the
-//! installer's and the store's.
-//!
-//! Most access is ordinary (a file you pick, its own settings): it is only
-//! listed, with no warning. Only sensitive access ([`RiskLevel::High`]) is
-//! marked, so the mark keeps its meaning.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_ext::permissions::{merged, Area, GrantEntry, ItemKind, MergedItem, PermissionItem};
@@ -45,7 +35,6 @@ impl ExtensionSettingsPanel {
             col = col.child(div().flex().flex_col().child(caption(tr!("What it can access"))).child(card(rows)));
         }
 
-        // Active runtime grants with per-grant Revoke button.
         let grants = self.service.read(cx).grants(&ext.id);
         let grants_block = if grants.is_empty() {
             card([meta_text(tr!("No folders, files, local addresses, or hosts have been granted to this extension yet."))
@@ -157,8 +146,7 @@ pub(crate) fn combined_note_text() -> String {
 }
 
 /// "Worth a look": what is sensitive, on its own above the list, in the
-/// warning colour (never the danger one: nothing here is an error). `None`
-/// when nothing is.
+/// warning colour (never the danger one: nothing here is an error).
 pub(crate) fn render_attention(items: &[&MergedItem], note: Option<String>) -> Option<Div> {
     let sensitive: Vec<&&MergedItem> = items.iter().filter(|i| i.item.level == RiskLevel::High).collect();
     if sensitive.is_empty() && note.is_none() {
@@ -196,8 +184,7 @@ pub(crate) fn render_attention(items: &[&MergedItem], note: Option<String>) -> O
 }
 
 /// One thing the extension can access (or adds): its area's icon, what it
-/// is in plain words, and why the author asks for it. Sensitive access
-/// carries a small mark; nothing else does.
+/// is in plain words, and why the author asks for it.
 pub(crate) fn render_permission_row(m: &MergedItem) -> Div {
     let item = &m.item;
     let sensitive = item.level == RiskLevel::High;

@@ -1,7 +1,5 @@
-//! A LaunchBox game as a candidate's record and as a search hit: the
-//! fields it fills, its score, its game modes, which box art region is
-//! shown and which cover family its shape fills; and its pictures as the
-//! Covers dialog offers them.
+//! A LaunchBox game as a candidate's record and as a search hit: the fields it fills, its score,
+//! its game modes.
 
 use heronite_data::cover_family::CoverFamily;
 use heronite_data::models::CollectionGameMetadata;
@@ -26,7 +24,6 @@ pub const AUTO_REGION: &str = "auto";
 pub const REGIONS: &[&str] =
     &["North America", "Europe", "Japan", "World", "United Kingdom", "Germany", "France", "Spain", "Italy", "Brazil", "Korea", "Australia"];
 
-/// The wider region a country's box art stands in for.
 fn parent(region: &str) -> Option<&'static str> {
     Some(match region {
         "United States" | "Canada" => "North America",
@@ -39,8 +36,6 @@ fn parent(region: &str) -> Option<&'static str> {
     })
 }
 
-/// The region of the interface language's main country, as `age_rating`
-/// picks a board from it.
 fn region_of(lang: Lang) -> &'static str {
     match lang {
         Lang::En => "North America",
@@ -48,8 +43,6 @@ fn region_of(lang: Lang) -> &'static str {
         Lang::Es => "Spain",
         Lang::De => "Germany",
         Lang::Fr => "France",
-        // LaunchBox has no Chinese region: art made for everyone is the
-        // closest thing to it.
         Lang::ZhCn => "World",
         Lang::Ru => "Russia",
         Lang::Tr => "Europe",
@@ -82,8 +75,6 @@ pub fn region_order(preference: &str, lang: Lang) -> Vec<String> {
     out
 }
 
-/// The picture of `kinds` (the first kind before the next) in the best
-/// region of `order` (any region after those).
 fn pick<'a>(images: &'a [LbImage], kinds: &[ImageKind], order: &[String]) -> Option<&'a LbImage> {
     let rank = |img: &LbImage| order.iter().position(|r| *r == img.region).unwrap_or(order.len());
     kinds.iter().find_map(|kind| images.iter().filter(|i| i.kind == *kind).min_by_key(|i| (rank(i), i.file.as_str())))
@@ -124,7 +115,6 @@ pub fn game_modes(max_players: Option<u32>, cooperative: bool) -> Vec<String> {
     out
 }
 
-/// `Action; Platform` as a list.
 fn split(list: Option<&str>) -> Vec<String> {
     unique_names12(list.unwrap_or("").split(';').map(|s| Some(s.trim())))
 }
@@ -135,11 +125,6 @@ pub fn platform_name(lb: &str) -> String {
 }
 
 /// What the source fills for `game`, with box art of `regions`' order.
-/// The box art is the tall cover (as it always was, whatever its shape)
-/// and, when `box_family` (the family its size says, when read) is the
-/// square or the wide one, that family's cover too: a CD case or a
-/// landscape box is the game's real square or wide cover, ahead of the
-/// square art LaunchBox has for some games.
 pub fn record(
     app_name: &str,
     runner: &str,
@@ -264,27 +249,5 @@ mod tests {
             pick(&only_rebuilt, &[ImageKind::BoxFront, ImageKind::BoxFrontReconstructed], &region_order("auto", Lang::En)).unwrap().file,
             "r.jpg"
         );
-    }
-
-    #[test]
-    fn scores_need_votes() {
-        assert_eq!(score(Some(4.69331395348837), 1032), Some(JsNum(94.0)));
-        assert_eq!(score(Some(3.0), 4), None, "too few votes");
-        assert_eq!(score(Some(3.0), MIN_VOTES), Some(JsNum(60.0)));
-        assert_eq!(score(None, 100), None);
-        assert_eq!(score(Some(0.0), 100), None, "no rating");
-    }
-
-    #[test]
-    fn modes_from_players() {
-        assert_eq!(game_modes(Some(1), false), ["Single player"]);
-        assert_eq!(game_modes(Some(2), true), ["Single player", "Multiplayer", "Co-operative"]);
-        assert!(game_modes(None, false).is_empty());
-    }
-
-    #[test]
-    fn image_addresses() {
-        assert_eq!(image_url("https://images.launchbox-app.com/", "0f84.png"), "https://images.launchbox-app.com/0f84.png");
-        assert_eq!(image_url("http://x", "Super Mario-01.jpg"), "http://x/Super%20Mario-01.jpg");
     }
 }

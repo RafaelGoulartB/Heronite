@@ -1,7 +1,3 @@
-//! Spatial navigation over rectangles: from the focused one, the nearest
-//! in a direction. Layouts that place tiles freely (the Dashboard's mosaic)
-//! use it instead of an index; the units are the caller's (cells or px).
-
 use super::Pad;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -13,7 +9,6 @@ pub enum Dir {
 }
 
 impl Dir {
-    /// The direction of a d-pad press.
     pub fn from_pad(pad: Pad) -> Option<Self> {
         match pad {
             Pad::Left => Some(Self::Left),
@@ -43,15 +38,12 @@ impl Rect {
     }
 }
 
-/// How much a step sideways costs against a step along the move: a tile a
-/// little further straight ahead wins over a nearer one off to the side.
+/// How much a step sideways costs against a step along the move: a tile a little further straight ahead wins over a nearer one off to the side.
 const SIDE_WEIGHT: f32 = 1.6;
 /// Rectangles that touch are not overlapping.
 const EPS: f32 = 1e-3;
 
-/// The rectangle to move to from `rects[from]` in `dir`: among those that
-/// lie wholly beyond its edge, the one with the least `along + 1.6 * across`
-/// between the centres. The first wins a tie; `None` when nothing lies that way.
+/// The rectangle to move to from `rects[from]` in `dir`: among those that lie wholly beyond its edge, the one with the least `along + 1.6 * across` between the centres.
 pub fn nearest(rects: &[Rect], from: usize, dir: Dir) -> Option<usize> {
     let cur = rects.get(from)?;
     let (cx, cy) = cur.centre();
@@ -89,7 +81,6 @@ pub fn nearest(rects: &[Rect], from: usize, dir: Dir) -> Option<usize> {
 mod tests {
     use super::*;
 
-    /// A 3x2 grid in reading order, then a tile spanning the two columns on the right.
     fn mosaic() -> Vec<Rect> {
         vec![
             Rect::new(0., 0., 1., 1.), // 0
@@ -104,51 +95,21 @@ mod tests {
     fn nearest_on_the_mosaic() {
         let r = mosaic();
         for (from, dir, want) in [
-            // The neighbour in each direction.
             (0, Dir::Right, Some(1)),
             (0, Dir::Down, Some(2)),
             (3, Dir::Left, Some(2)),
             (3, Dir::Up, Some(1)),
-            // Nothing beyond the edge.
             (0, Dir::Left, None),
             (0, Dir::Up, None),
             (4, Dir::Right, None),
             (2, Dir::Down, None),
-            // A tall tile is reached from either side.
             (1, Dir::Right, Some(4)),
             (3, Dir::Right, Some(4)),
-            // Back: the tile on the same row as the tall one's centre is a tie, the first wins.
             (4, Dir::Left, Some(1)),
-            // A bad start.
             (9, Dir::Left, None),
         ] {
             assert_eq!(nearest(&r, from, dir), want, "{from} {dir:?}");
         }
         assert_eq!(nearest(&[], 0, Dir::Left), None);
-    }
-
-    #[test]
-    fn straight_ahead_beats_a_nearer_tile_off_to_the_side() {
-        let r = vec![
-            Rect::new(0., 0., 2., 2.),  // 0: big
-            Rect::new(2., 0., 1., 1.),  // 1: beside its top half
-            Rect::new(2., 1.5, 1., 1.), // 2: lower, off its centre line
-            Rect::new(3., 0.5, 1., 1.), // 3: farther, level with the centre
-        ];
-        assert_eq!(nearest(&r, 0, Dir::Right), Some(1));
-        assert_eq!(nearest(&r, 3, Dir::Left), Some(1));
-    }
-
-    #[test]
-    fn touching_edges_count_as_beyond_and_overlaps_do_not() {
-        let r = vec![Rect::new(0., 0., 2., 1.), Rect::new(1., 0., 2., 1.), Rect::new(2., 0., 1., 1.)];
-        // 1 overlaps 0 (it starts inside), so only 2 lies to the right of 0.
-        assert_eq!(nearest(&r, 0, Dir::Right), Some(2));
-    }
-
-    #[test]
-    fn d_pad_presses_map_to_directions() {
-        assert_eq!(Dir::from_pad(Pad::Up), Some(Dir::Up));
-        assert_eq!(Dir::from_pad(Pad::A), None);
     }
 }

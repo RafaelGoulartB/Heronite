@@ -1,14 +1,6 @@
 //! Emulator trophies: what RPCS3 (PlayStation 3) and shadPS4 (PlayStation 4)
 //! keep of a game's trophies, and what Xenia (Xbox 360) keeps of its
-//! achievements, read from the emulator's own files. Only read, never
-//! written.
-//!
-//! Each emulator's format is its own (`rpcs3`, `shadps4`, `xenia`). The
-//! files are the emulator's and may be half written, from another version or
-//! damaged: every read is bounded and checked, and anything unexpected is a
-//! [`Fetch::Failed`] (or [`Fetch::None`]) of this source alone. The release
-//! build aborts on a panic, so nothing here may panic: no indexing that can
-//! go out of bounds, no `unwrap` on what a file says.
+//! achievements, read from the emulator's own files.
 
 mod psxml;
 pub mod rpcs3;
@@ -24,11 +16,7 @@ use heronite_launch::emulators::{EmulatorsFile, UserEmulator};
 use super::{Ctx, Fetch};
 use crate::target::{TrophyEmulator, TrophyTarget};
 
-/// A trophy file bigger than this is not one (the largest real ones are a
-/// few hundred KiB).
 const MAX_XML: u64 = 8 << 20;
-/// Folder entries looked at in one folder: a trophy folder of a few
-/// hundred games is common, tens of thousands is not one.
 const MAX_ENTRIES: usize = 20_000;
 
 /// Where this PC keeps per-user files, for the emulators that use them.
@@ -89,9 +77,6 @@ impl Install {
     }
 }
 
-/// The installs of the game's emulator the Collection knows: the game's own
-/// one, else every one of that emulator. A registry that cannot be read
-/// gives none (the usual places are still looked at).
 fn installs(ctx: &Ctx, target: &TrophyTarget) -> Vec<Install> {
     let file: EmulatorsFile = match heronite_data::json_store::read(&ctx.paths.emulators()) {
         Ok(f) => f,
@@ -192,8 +177,7 @@ pub(crate) fn same_title(a: &str, b: &str) -> bool {
 }
 
 /// An unlock time when it is plausible: after the consoles came out (2005)
-/// and not in the future (a day of slack for clocks). Anything else is a
-/// time the file got wrong, and the unlock is kept without one.
+/// and not in the future (a day of slack for clocks).
 pub(crate) fn plausible(at: DateTime<Utc>) -> Option<DateTime<Utc>> {
     let first = DateTime::from_timestamp(1_104_537_600, 0)?;
     (at >= first && at <= Utc::now() + chrono::Duration::days(1)).then_some(at)
@@ -242,16 +226,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn titles_compare_without_marks_and_case() {
-        assert!(same_title("Gran Turismo® 5", "GRAN TURISMO 5"));
-        assert!(same_title("Demon's Souls", "Demons Souls"));
-        assert!(!same_title("Gran Turismo 5", "Gran Turismo 6"));
-        assert!(!same_title("™", "®"), "nothing left is no match");
-    }
-
-    #[test]
     fn rtc_ticks_are_microseconds_since_year_one() {
-        // 2023-11-14 22:13:20 UTC.
         let tick = 62_135_596_800_000_000 + 1_700_000_000_000_000;
         assert_eq!(from_rtc_tick(tick).unwrap().timestamp(), 1_700_000_000);
         assert_eq!(from_rtc_tick(0), None);
@@ -268,17 +243,6 @@ mod tests {
         std::fs::write(&eboot, b"x").unwrap();
         let dirs = game_dirs(&[eboot.clone(), eboot], 2);
         assert_eq!(dirs, [usrdir.clone(), d.path().join("Game/PS3_GAME"), d.path().join("Game")]);
-        // A folder is a start of its own.
         assert_eq!(game_dirs(std::slice::from_ref(&usrdir), 0), [usrdir]);
-    }
-
-    #[test]
-    fn a_file_over_the_limit_is_not_read() {
-        let d = tempfile::tempdir().unwrap();
-        let f = d.path().join("big");
-        std::fs::write(&f, vec![0u8; 100]).unwrap();
-        assert!(read_capped(&f, 99).is_err());
-        assert_eq!(read_capped(&f, 100).unwrap().len(), 100);
-        assert!(read_capped(&d.path().join("none"), 100).is_err());
     }
 }

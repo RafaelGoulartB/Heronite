@@ -1,5 +1,3 @@
-//! Launch events from the runtime, tray commands and second-invocation requests.
-
 use gpui_kit::*;
 use heronite_i18n::tr;
 use heronite_launch::LaunchEvent;
@@ -81,10 +79,7 @@ pub(super) fn on_event(cx: &mut App, ev: LaunchEvent) {
     if !matches!(ev, LaunchEvent::Status { .. } | LaunchEvent::Preparing { .. }) {
         crate::quick_launch::running_changed(cx);
     }
-    // Heroic's `minimizeOnLaunch`, once the game runs: the window shows the
-    // launch's progress until then. Needs the tray to come back from. Console
-    // mode's launch screen keeps it until the game's window is up, so the
-    // desktop never shows in between ([`hide_after_cover`]).
+    // Heroic's `minimizeOnLaunch`, once the game runs: the window shows the launch's progress until then.
     if started && settings.minimize_on_launch {
         if crate::collection::launch_screen_covers(cx) {
             hub.0.borrow_mut().hide_after_cover = true;
@@ -105,8 +100,7 @@ pub(super) fn on_event(cx: &mut App, ev: LaunchEvent) {
     }
 }
 
-/// Console mode's launch screen left with the game running: the window
-/// closes now when minimize on launch waited for it (see [`on_event`]).
+/// Console mode's launch screen left with the game running: the window closes now when minimize on launch waited for it (see [`on_event`]).
 pub fn hide_after_cover(cx: &mut App) {
     let hub = hub(cx);
     {
@@ -120,8 +114,7 @@ pub fn hide_after_cover(cx: &mut App) {
     }
 }
 
-/// Opens the window again once the last game it was closed for ended (with
-/// `restore`; else it stays in the tray until asked for).
+/// Opens the window again once the last game it was closed for ended (with `restore`; else it stays in the tray until asked for).
 fn restore_after_game(cx: &mut App, restore: bool) {
     let hub = hub(cx);
     {
@@ -138,8 +131,7 @@ fn restore_after_game(cx: &mut App, restore: bool) {
     show_window(cx);
 }
 
-/// The Epic service must not update a game while it is played (it queues the
-/// update once the game exits).
+/// The Epic service must not update a game while it is played (it queues the update once the game exits).
 fn tell_downloads(cx: &mut App, ev: &LaunchEvent) {
     let Some(downloads) = crate::services::try_downloads(cx) else { return };
     let (app_name, running) = match ev {
@@ -150,7 +142,6 @@ fn tell_downloads(cx: &mut App, ev: &LaunchEvent) {
     downloads.update(cx, |d, cx| d.game_running(app_name, running, cx));
 }
 
-/// Capture compression pauses while any game runs.
 fn tell_compression(cx: &mut App, ev: &LaunchEvent) {
     let Some(compression) = crate::services::compression::get(cx) else { return };
     let (app_name, running) = match ev {
@@ -161,10 +152,7 @@ fn tell_compression(cx: &mut App, ev: &LaunchEvent) {
     compression.update(cx, |c, cx| c.set_game_running(app_name, running, cx));
 }
 
-/// With the window closed to the tray nobody sees toasts: problems of a
-/// launch (it failed, cloud saves could not be synced, the game closed right
-/// after starting, with its cause when the diagnosis knows it) become
-/// notifications.
+/// With the window closed to the tray nobody sees toasts: problems of a launch (it failed, cloud saves could not be synced, the game closed right after starting, with its cause when the diagnosis knows it) become notifications.
 fn notify_without_window(cx: &App, ev: &LaunchEvent) {
     match ev {
         LaunchEvent::Exited { app_name, elapsed, away, exit, stopped, .. } => {
@@ -225,9 +213,7 @@ pub fn on_tray_cmd(cx: &mut App, cmd: TrayCmd) {
     }
 }
 
-/// [`show_window`] for the tray. On Windows a window it opens does not take
-/// the keyboard by itself (the tray's menu or Explorer keeps it): it is
-/// brought to the front like an open one.
+/// [`show_window`] for the tray.
 fn show_from_tray(cx: &mut App) {
     let opening = hub(cx).0.borrow().window.is_none();
     show_window(cx);
@@ -239,14 +225,12 @@ fn show_from_tray(cx: &mut App) {
     }
 }
 
-/// `heronite://stop`: closes the game when it runs here (a Sunshine stream
-/// of it ended); anything else running is left alone.
+/// `heronite://stop`: closes the game when it runs here (a Sunshine stream of it ended); anything else running is left alone.
 fn stop_game(cx: &mut App, req: &crate::system::cli::LaunchRequest) {
     stop_running(cx, &req.app_name);
 }
 
-/// Closes the game `app_name` when it runs here (`heronite://stop`, the
-/// quick launcher).
+/// Closes the game `app_name` when it runs here (`heronite://stop`, the quick launcher).
 pub fn stop_running(cx: &mut App, app_name: &str) {
     let hub = hub(cx);
     let (running, runtime) = {
@@ -263,10 +247,7 @@ pub fn stop_running(cx: &mut App, app_name: &str) {
     }
 }
 
-/// `heronite://screenshot`: captures the running game like the screenshot
-/// shortcut does, and says why when there is nothing to capture (the key
-/// that asked is bound outside the app: silence would look like a broken
-/// bind).
+/// `heronite://screenshot`: captures the running game like the screenshot shortcut does, and says why when there is nothing to capture (the key that asked is bound outside the app: silence would look like a broken bind).
 fn take_screenshot(cx: &mut App) {
     use heronite_media::capture::{CaptureOutcome, SkipReason};
     let Some(capture) = crate::services::session::capture_of(cx) else {
@@ -288,15 +269,13 @@ fn take_screenshot(cx: &mut App) {
     .detach();
 }
 
-/// `heronite://ext/<id>/...`: handed to the extension `id` as a `uri`
-/// event (never as a user's gesture). The window stays as it is.
+/// `heronite://ext/<id>/...`: handed to the extension `id` as a `uri` event (never as a user's gesture).
 pub(super) fn open_ext_uri(cx: &mut App, uri: crate::system::cli::ExtUri) {
     log::info!("address for the extension {}: /{}", uri.ext_id, uri.path);
     let service = crate::services::extensions::extensions_service(cx);
     service.update(cx, |s, cx| s.open_uri(&uri.ext_id, &uri.path, uri.query, cx));
 }
 
-/// A second invocation reached this instance.
 pub(super) fn on_message(cx: &mut App, msg: Message) {
     if hub(cx).0.borrow().quitting {
         log::info!("request from another invocation ignored: quitting");

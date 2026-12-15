@@ -1,7 +1,3 @@
-//! The View menu's sort direction, "Only" switches and custom categories,
-//! the category edits of a game and the library fields manager. The menu itself is drawn in `header.rs`; the categories are
-//! `heronite_data::categories`.
-
 use gpui_kit::*;
 use heronite_data::categories::{self, Categories, UNCATEGORIZED};
 use heronite_data::field_names::Field;
@@ -107,8 +103,6 @@ impl CollectionView {
         }
     }
 
-    /// Puts the game under `key` in `name`, or takes it out (every copy
-    /// while they are grouped).
     pub(super) fn set_game_category(&mut self, key: &str, name: &str, on: bool, cx: &mut Context<Self>) {
         let games = self.with_copies(key);
         if games.is_empty() {
@@ -121,8 +115,6 @@ impl CollectionView {
         self.reload_categories(cx);
     }
 
-    /// The categories manager: both kinds, with the manual ones' colours and
-    /// pins and the smart ones' counts.
     pub(super) fn open_manage_categories(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         use crate::dialogs::manage_categories::{CategoryAction, Looks, ManageCategoriesDialog, SmartRow};
         let Some(ctx) = self.dialog_ctx() else { return };
@@ -167,8 +159,7 @@ impl CollectionView {
         self.open_dialog(view, cx);
     }
 
-    /// The library fields manager, on `field` (companies by default). Its
-    /// renames carry over to the View menu's filters and presets.
+    /// The library fields manager, on `field` (companies by default).
     pub(super) fn open_manage_fields(&mut self, field: Option<Field>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ctx) = self.dialog_ctx() else { return };
         self.open_menu = None;

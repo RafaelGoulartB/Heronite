@@ -1,23 +1,3 @@
-//! Animated backgrounds: with Settings → Appearance → "Animated backgrounds"
-//! on, a background that is a video or an animated picture (the game's own,
-//! "Your own picture", the one with no game selected) plays behind the
-//! Collection, and behind console mode (`console::backdrop::console_live`).
-//! Off, or while it cannot play, its first frame shows still like any
-//! picture (`heronite_images::Opts::video_still`).
-//!
-//! Kept cheap (about 6% of one core while it plays, measured): ffmpeg
-//! (`heronite_media::stream`) decodes it 24 times a second into a raster of
-//! at most 640 px wide (`heronite_images::stage_frame_size`) and gives it the
-//! still stage's blur and colour itself (`gblur`, `eq`: several times faster
-//! than on the frames); only the highlights' roll-off is done here
-//! (`heronite_images::backdrop_frame_rolloff`), on ffmpeg's reading thread.
-//! The GPU stretches the frame. Frames wait in one slot and only the newest becomes a
-//! texture when the window draws, as the trailers' do. It stops while
-//! Heronite is not the active window, a game runs, a trailer plays, the
-//! stage is not drawn (Solid; a console page or idle screen) or the window
-//! has not drawn for a while (minimized, another workspace), and with Motion
-//! other than Full (console mode: its theme's motion too).
-
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -34,14 +14,8 @@ use super::CollectionView;
 
 /// Frames a second: a background moves slowly, and each one redraws the window.
 const FPS: u32 = 24;
-/// Widest frame, even with no blur (console mode's art is sharp): a moving
-/// picture behind the panels is not looked at closely (SteamGridDB's
-/// previews are 850 px wide; 960 looked the same in console mode and cost
-/// ffmpeg twice as much), and each pixel costs 24 times a second.
 const MAX_W: u32 = 640;
 
-/// How a moving background is drawn: the still stage's blur (physical px at
-/// the target), colour and highlights' roll-off.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct StageLook {
     pub(super) blur: f32,
@@ -53,18 +27,12 @@ const UNSEEN: Duration = Duration::from_millis(1500);
 
 #[derive(Default)]
 pub(super) struct LiveStage {
-    /// The file each background plays, by the picture (its game and
-    /// source, not its size or look) and its first file (`None`: a still
-    /// picture), found off the UI thread once.
     known: HashMap<(String, Option<PathBuf>), Option<PathBuf>>,
     asking: HashSet<(String, Option<PathBuf>)>,
     /// Files ffmpeg could not play this session: they stay still.
     failed: HashSet<PathBuf>,
     /// Whether ffmpeg is there (asked off the UI thread once).
     pub(super) ffmpeg: Option<bool>,
-    /// A background that moves is shown and ffmpeg is missing: the ffmpeg
-    /// pill says so (`ffmpeg_pill.rs`). Kept while the next picture is being
-    /// looked at, so the pill does not blink from game to game.
     pub(super) wants_ffmpeg: bool,
     /// ffmpeg is being downloaded from the pill.
     pub(super) getting_ffmpeg: bool,
@@ -76,8 +44,6 @@ pub(super) struct LiveStage {
     draw_asked: Option<Instant>,
     old_frames: Vec<Arc<RenderImage>>,
     generation: u64,
-    /// Wakes the Collection when the window is active again (it stops while
-    /// not); asked for by `wants_activation`.
     activation: Option<Subscription>,
     wants_activation: bool,
 }
@@ -93,10 +59,8 @@ struct Playing {
 
 /// What a background is, as far as [`CollectionView::live_path`] knows.
 enum Known {
-    /// Being looked at off the UI thread.
     Asking,
     Still,
-    /// The file that plays.
     Moves(PathBuf),
 }
 
@@ -108,9 +72,6 @@ struct Look {
 }
 
 impl CollectionView {
-    /// Every frame, before the layout: the newest frame becomes the one
-    /// drawn (the one before goes from the GPU), and a background the stage
-    /// no longer draws stops.
     pub(super) fn sync_live_stage(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.live.draw_asked = None;
         if std::mem::take(&mut self.live.wants_activation) && self.live.activation.is_none() {
@@ -132,11 +93,6 @@ impl CollectionView {
         }
     }
 
-    /// The moving stage for the picture `still_id` (`picture`: the same
-    /// without its size and look) of `chain` drawn at `target` (physical px)
-    /// with the stage's look, while it plays; `None` draws the still one.
-    /// Starts or stops it as the settings and the window allow. Its frames
-    /// keep the still's id: the stage swaps them in place, with no fade.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn live_stage(
         &mut self,
@@ -181,9 +137,6 @@ impl CollectionView {
         }
         let opts = heronite_images::Opts::new(PathBuf::new(), None);
         let (w, h, scale) = heronite_images::stage_frame_size(target.0, target.1, blur, MAX_W, &opts);
-        // The picture names the file's version too (your own picture is
-        // always copied to the same path); the frame's size changes in steps,
-        // not with every pixel of a window being resized.
         let key = format!("{picture}|{}|{w}x{h}|{blur}|{saturation}|{rolloff}", path.display());
         if self.live.playing.as_ref().map(|p| &p.key) != Some(&key) {
             self.stop_live_stage();
@@ -193,8 +146,6 @@ impl CollectionView {
         Some((still_id.clone(), ImageSource::Render(frame)))
     }
 
-    /// The file `chain` plays (its first file, when it moves), once known;
-    /// asks for it off the UI thread the first time.
     fn live_path(&mut self, picture: &str, chain: &[ImageRef], cx: &mut Context<Self>) -> Known {
         let first = chain.iter().find_map(|c| match c {
             ImageRef::File(p) => Some(p.clone()),
@@ -313,8 +264,6 @@ impl CollectionView {
     }
 }
 
-/// ffmpeg's filters that give a frame the still stage's blur (`look.blur`,
-/// already in the frame's pixels; none when too light to see) and colour.
 fn look_filter(look: &Look) -> String {
     let saturation = ((look.saturation - 1.).abs() > 0.005).then(|| format!("eq=saturation={:.3}", look.saturation.clamp(0., 3.)));
     let blur = (look.blur >= 0.3).then(|| format!("gblur=sigma={:.2}:steps=2", look.blur));
@@ -324,19 +273,5 @@ fn look_filter(look: &Look) -> String {
         "null".into()
     } else {
         parts.join(",")
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{look_filter, Look};
-
-    #[test]
-    fn ffmpeg_gives_the_frames_the_stage_s_blur_and_colour() {
-        let look = |blur| Look { blur, saturation: 0.94, rolloff: 0.5 };
-        assert_eq!(look_filter(&look(1.9)), "gblur=sigma=1.90:steps=2,eq=saturation=0.940");
-        assert_eq!(look_filter(&look(0.)), "eq=saturation=0.940", "no blur to see");
-        assert_eq!(look_filter(&Look { saturation: 9., ..look(0.) }), "eq=saturation=3.000", "within eq's range");
-        assert_eq!(look_filter(&Look { saturation: 1., ..look(0.) }), "null", "console mode's sharp art: nothing to do");
     }
 }

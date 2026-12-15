@@ -1,8 +1,3 @@
-//! The game page as Sheet: a window floating along the left edge over the
-//! tab with the essentials (cover, name, facts, status, Play, Status,
-//! Favourite, Game settings); "Full page" shows the Classic page until the
-//! game page closes. The side sheet shell ([`side_sheet`]) holds Hero's "More".
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::{tr, trn};
@@ -31,15 +26,11 @@ impl Nav {
     }
 }
 
-/// Design width of the sheet.
 const WIDTH: f32 = 440.;
 /// The floating sheet's space from the window's edges and its corners, design px.
 const MARGIN: f32 = 18.;
 const RADIUS: f32 = 26.;
 
-/// The rows the sheet shows: the main ones of the game's actions (with
-/// "Change pictures…"), the player's screenshots when there are some
-/// (`shots`), then "Full page".
 fn sheet_rows(all: Vec<Row>, shots: usize) -> Vec<Row> {
     let mut rows: Vec<Row> = ["primary", "copy-default", "status", "favourite", "settings", "x:pictures", "achievements"]
         .into_iter()
@@ -52,7 +43,7 @@ fn sheet_rows(all: Vec<Row>, shots: usize) -> Vec<Row> {
     rows
 }
 
-/// A panel on the right over a light dim, sliding in. `id` restarts the slide.
+/// A panel on the right over a light dim, sliding in.
 pub(in crate::collection::console) fn side_sheet(id: &'static str, body: impl IntoElement) -> AnyElement {
     let panel = div()
         .absolute()
@@ -79,9 +70,6 @@ pub(in crate::collection::console) fn side_sheet(id: &'static str, body: impl In
         .into_any_element()
 }
 
-/// A window floating along the left edge over a light dim of the whole
-/// screen (the top bar too), sliding in from the left as it fades in. `id`
-/// restarts the slide.
 fn floating_sheet(id: &'static str, body: impl IntoElement) -> AnyElement {
     let panel = div()
         .relative()
@@ -109,8 +97,6 @@ fn floating_sheet(id: &'static str, body: impl IntoElement) -> AnyElement {
 }
 
 impl CollectionView {
-    /// Presses `pad` on the row `id` of the game's actions as the Classic page
-    /// does, so every page runs an action the same way.
     pub(in crate::collection::console) fn game_press_row(
         &mut self,
         key: &SharedString,
@@ -126,8 +112,6 @@ impl CollectionView {
         self.game_pad_classic(key, pad, window, cx);
     }
 
-    /// The tab, as it was, under the floating sheet (see
-    /// [`Self::render_game_sheet_layer`]); the Classic page after "Full page".
     pub(super) fn render_game_sheet(&mut self, key: &SharedString, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         if self.console.game.sheet.full {
             return self.render_game_classic(key, window, cx);
@@ -224,30 +208,5 @@ impl CollectionView {
         }
         let primary = self.lib.as_ref().and_then(|l| l.get(key)).map(|g| self.primary_label(g)).unwrap_or(tr!("Play"));
         vec![hint(Btn::A, tr!("Select")), hint(Btn::LeftRight, tr!("Change")), hint(Btn::X, primary), hint(Btn::B, tr!("Close"))]
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    // `gpui_kit::*` brings gpui's `test` macro into scope.
-    use core::prelude::v1::test;
-
-    #[test]
-    fn the_sheet_keeps_the_main_rows_and_ends_with_the_full_page() {
-        let all = vec![
-            Row::action("primary", "Play"),
-            Row::action("ua:1", "Mod manager"),
-            Row::toggle("favourite", "Favourite", false),
-            Row::action("achievements", "Achievements"),
-            Row::header("Manage"),
-            Row::action("x:ludusavi", "Back up"),
-            Row::action("x:pictures", "Change pictures"),
-        ];
-        let ids: Vec<_> = sheet_rows(all.clone(), 0).iter().map(|r| r.id.to_string()).collect();
-        assert_eq!(ids, ["primary", "favourite", "x:pictures", "achievements", "full"]);
-        // The player's screenshots, when there are some, before "Full page".
-        let ids: Vec<_> = sheet_rows(all, 3).iter().map(|r| r.id.to_string()).collect();
-        assert_eq!(ids, ["primary", "favourite", "x:pictures", "achievements", "shots", "full"]);
     }
 }

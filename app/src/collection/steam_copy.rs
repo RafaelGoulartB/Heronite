@@ -1,8 +1,3 @@
-//! The Steam copy of a game the Collection has from another source (its
-//! Steam twin, `heronite_data::steam_owned`): play it, install it or
-//! uninstall it through Steam. A game whose only installed copy is Steam's
-//! already plays and uninstalls through Steam with the usual actions.
-
 use gpui_kit::prelude::*;
 use heronite_data::CollectionGame;
 use heronite_i18n::tr;
@@ -12,8 +7,6 @@ use super::CollectionView;
 use crate::icons::Icon;
 
 impl CollectionView {
-    /// "Play with Steam", "Install with Steam" (the own copy is installed;
-    /// otherwise it is one of the install ways) and "Uninstall from Steam".
     pub(super) fn steam_copy_actions(&self, game: &CollectionGame) -> Vec<GameActionItem> {
         if self.playing.contains_key(&game.app_name) {
             return Vec::new();

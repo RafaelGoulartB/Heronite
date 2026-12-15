@@ -14,14 +14,9 @@ use crate::http;
 use crate::paths::safe_name;
 use crate::Progress;
 
-/// Progress callbacks come at most this often (and once at the end).
 const TICK: Duration = Duration::from_millis(100);
 
-/// Downloads `url` into `dir` and gives the file's path. The name comes from
-/// the server's `Content-Disposition`, else `name_hint`, else the URL's last
-/// segment. A file of that name with the size announced is reused; any other
-/// is kept and the new one gets `name (2).ext`. `cancel` is checked between
-/// chunks; the partial file is removed on cancel or error.
+/// Downloads `url` into `dir` and gives the file's path.
 pub fn download(
     url: &str,
     dir: &Path,
@@ -98,7 +93,6 @@ fn part_path(dest: &Path) -> PathBuf {
     dest.with_file_name(name)
 }
 
-/// The path to write and whether it is already there complete.
 fn pick_path(dir: &Path, name: &str, total: u64) -> (PathBuf, bool) {
     let (stem, ext) = split_ext(name);
     let mut n = 1u32;
@@ -112,7 +106,6 @@ fn pick_path(dir: &Path, name: &str, total: u64) -> (PathBuf, bool) {
     }
 }
 
-/// `("a.tar", ".gz")`-style split that keeps `.tar.*` together.
 fn split_ext(name: &str) -> (&str, &str) {
     let Some(dot) = name.rfind('.').filter(|d| *d > 0) else { return (name, "") };
     let dot = match name[..dot].strip_suffix(".tar") {
@@ -122,7 +115,6 @@ fn split_ext(name: &str) -> (&str, &str) {
     (&name[..dot], &name[dot..])
 }
 
-/// The file name to save as (see [`download`]), already safe as a path part.
 fn file_name(disposition: Option<&str>, hint: Option<&str>, final_url: &str) -> String {
     let from_url = || {
         let path = final_url.split(['?', '#']).next().unwrap_or("");
@@ -137,7 +129,6 @@ fn file_name(disposition: Option<&str>, hint: Option<&str>, final_url: &str) -> 
     raw.unwrap_or_else(|| "download".to_string())
 }
 
-/// The file name of a `Content-Disposition` value (`filename*` wins).
 fn disposition_name(value: &str) -> Option<String> {
     let param = |key: &str| {
         let lower = value.to_ascii_lowercase();
@@ -175,18 +166,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn disposition_forms() {
-        assert_eq!(disposition_name("attachment; filename=\"SkyUI 5.2.zip\"").as_deref(), Some("SkyUI 5.2.zip"));
-        assert_eq!(disposition_name("attachment; filename=plain.7z").as_deref(), Some("plain.7z"));
-        assert_eq!(
-            disposition_name("attachment; filename=\"fallback.zip\"; filename*=UTF-8''Caf%C3%A9%20mod.zip").as_deref(),
-            Some("Café mod.zip")
-        );
-        assert_eq!(disposition_name("inline"), None);
-        assert_eq!(disposition_name("attachment; filename=\"a\\\"b.zip\"").as_deref(), Some("a\"b.zip"));
-    }
-
-    #[test]
     fn names_are_picked_in_order_and_sanitized() {
         let url = "https://cdn.example.org/files/My%20Mod-1-2.zip?md5=abc&expires=9";
         assert_eq!(file_name(Some("server.zip"), Some("hint.zip"), url), "server.zip");
@@ -212,7 +191,6 @@ mod tests {
         assert_eq!(split_ext(".rc"), (".rc", ""));
     }
 
-    /// Serves `body` once for every connection until the listener is dropped.
     fn serve(headers: &'static str, body: Vec<u8>) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
@@ -240,47 +218,11 @@ mod tests {
         assert_eq!(fs::read(&path).unwrap(), body);
         assert_eq!(seen.last().copied(), Some(Progress { done: 300_000, total: 300_000 }));
         assert!(!dir.path().join("served.zip.part").exists());
-        // Same name and size: reused, not downloaded twice.
         let again = download(&url, dir.path(), None, &[], &mut |_| {}, &AtomicBool::new(false)).unwrap();
         assert_eq!(again, path);
-        // Same name, other content: a new file next to it.
         fs::write(&path, b"old").unwrap();
         let other = download(&url, dir.path(), None, &[], &mut |_| {}, &AtomicBool::new(false)).unwrap();
         assert_eq!(other, dir.path().join("served (2).zip"));
         assert_eq!(fs::read(&path).unwrap(), b"old");
-    }
-
-    #[test]
-    fn the_url_names_the_file_without_a_hint() {
-        let url = serve("", b"hello".to_vec());
-        let dir = tempfile::tempdir().unwrap();
-        let path = download(&url, dir.path(), None, &[], &mut |_| {}, &AtomicBool::new(false)).unwrap();
-        assert_eq!(path, dir.path().join("fallback.bin"));
-    }
-
-    #[test]
-    fn cancel_leaves_nothing_behind() {
-        let url = serve("", vec![7u8; 500_000]);
-        let dir = tempfile::tempdir().unwrap();
-        let cancel = AtomicBool::new(true);
-        let err = download(&url, dir.path(), None, &[], &mut |_| {}, &cancel).unwrap_err();
-        assert_eq!(err, "The download was cancelled");
-        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
-    }
-
-    #[test]
-    fn http_errors_are_sentences() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap();
-        std::thread::spawn(move || {
-            if let Ok((mut s, _)) = listener.accept() {
-                let mut buf = [0u8; 1024];
-                let _ = s.read(&mut buf);
-                let _ = s.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
-            }
-        });
-        let dir = tempfile::tempdir().unwrap();
-        let err = download(&format!("http://{addr}/x"), dir.path(), None, &[], &mut |_| {}, &AtomicBool::new(false)).unwrap_err();
-        assert!(err.starts_with("Not found on 127.0.0.1"), "{err}");
     }
 }

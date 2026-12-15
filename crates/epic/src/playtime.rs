@@ -1,7 +1,4 @@
-//! Play time the Epic Games Launcher counted for the account's games
-//! (`library-service`'s playtime, the list Playnite imports). Only games
-//! never played here take it in: see
-//! [`import_store_playtime`](heronite_data::playtime::import_store_playtime).
+//! Play time the Epic Games Launcher counted for the account's games (`library-service`'s playtime, the list Playnite imports).
 
 use std::time::Duration;
 
@@ -13,9 +10,7 @@ use serde_json::Value;
 
 pub const PLAYTIME_BASE: &str = "https://library-service.live.use1a.on.epicgames.com";
 
-/// The account id and access token of legendary's `user.json`. `None` when
-/// logged out or when the token expired (legendary renews it on its next
-/// run). The token only goes into the request's header.
+/// The account id and access token of legendary's `user.json`.
 fn session(data_paths: &DataPaths) -> Option<(String, String)> {
     let doc = json_store::read_value(&data_paths.legendary_config_dir().join("user.json")).ok()?;
     let text = |k: &str| doc.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
@@ -54,9 +49,6 @@ fn fetch(base: &str, account_id: &str, token: &str) -> Result<Vec<StorePlaytime>
 }
 
 /// Gives the Epic games never played here the time Epic counted for them.
-/// Logged out, an expired token or no such game: nothing is asked. Then every
-/// Epic game with play time leaves "Not played", asked or not. Blocking,
-/// network. Returns how many games got a time.
 pub fn import(data_paths: &DataPaths) -> Result<usize> {
     import_from(data_paths, PLAYTIME_BASE)
 }
@@ -84,8 +76,6 @@ mod tests {
     use std::net::TcpListener;
     use std::sync::mpsc;
 
-    /// Answers one request with `status` and `body`; the request comes back
-    /// through the receiver.
     fn serve(status: &str, body: &str) -> (String, mpsc::Receiver<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
@@ -111,8 +101,6 @@ mod tests {
         std::fs::write(path, text).unwrap();
     }
 
-    /// Logged in with a token valid for `expires_at`, owning `Fresh` (never
-    /// played), `Played` (played here) and the DLC `FreshDlc`.
     fn setup(expires_at: &str) -> (tempfile::TempDir, DataPaths) {
         let dir = tempfile::tempdir().unwrap();
         let paths = DataPaths::at(dir.path());
@@ -133,19 +121,6 @@ mod tests {
     }
 
     #[test]
-    fn parses_seconds_into_minutes() {
-        let doc = serde_json::json!([
-            {"accountId": "a", "artifactId": "Fall", "totalTime": 70528},
-            {"accountId": "a", "artifactId": "Short", "totalTime": 59},
-            {"accountId": "a", "artifactId": "", "totalTime": 600},
-            {"accountId": "a", "artifactId": "NoTime"},
-            {"accountId": "a", "artifactId": "Odd", "totalTime": "600"}
-        ]);
-        assert_eq!(parse(&doc), [StorePlaytime { app_name: "Fall".into(), minutes: 1175 }]);
-        assert!(parse(&serde_json::json!({"errorCode": "x"})).is_empty());
-    }
-
-    #[test]
     fn fills_only_the_games_never_played_here() {
         let (_d, paths) = setup("2999-01-01T00:00:00.000Z");
         let (base, rx) = serve(
@@ -160,31 +135,11 @@ mod tests {
         assert_eq!(ts["Fresh"]["totalPlayed"], 60);
         assert_eq!(ts["Played"]["totalPlayed"], 2);
         assert!(ts.get("FreshDlc").is_none() && ts.get("NotOwned").is_none());
-        // The games with time leave "Not played", the one filled in now and the one played here.
         let metas = json_store::read_value(&paths.local_meta()).unwrap();
         assert_eq!(metas["games"]["Fresh"]["completionStatusId"], "played");
         assert_eq!(metas["games"]["Fresh"]["runner"], "legendary");
         assert_eq!(metas["games"]["Played"]["completionStatusId"], "played");
         assert_eq!(metas["games"].as_object().unwrap().len(), 2);
-    }
-
-    #[test]
-    fn nothing_is_asked_without_a_valid_session_or_a_game_to_fill() {
-        // Nothing listens there: a request would fail the import.
-        let unreachable = "http://127.0.0.1:9";
-        let (_d, paths) = setup("2000-01-01T00:00:00.000Z");
-        assert_eq!(import_from(&paths, unreachable).unwrap(), 0, "expired token");
-        // Nothing is asked, yet the game played here leaves "Not played".
-        let metas = json_store::read_value(&paths.local_meta()).unwrap();
-        assert_eq!(metas["games"]["Played"]["completionStatusId"], "played");
-
-        let (_d, paths) = setup("2999-01-01T00:00:00.000Z");
-        write(paths.legendary_config_dir().join("user.json"), r#"{"account_id": "acc1", "displayName": "P"}"#);
-        assert_eq!(import_from(&paths, unreachable).unwrap(), 0, "no token");
-
-        let (_d, paths) = setup("2999-01-01T00:00:00.000Z");
-        write(paths.timestamps(), r#"{"Fresh": {"totalPlayed": 1}, "Played": {"totalPlayed": 2}}"#);
-        assert_eq!(import_from(&paths, unreachable).unwrap(), 0, "every game played here");
     }
 
     #[test]

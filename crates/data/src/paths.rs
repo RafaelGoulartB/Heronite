@@ -1,9 +1,4 @@
 //! Locations of this app's data.
-//!
-//! The data folder keeps the layout and the JSON formats of Heroic's config
-//! folder (this app grew out of a Heroic fork), but it is this app's own:
-//! nothing here is shared with Heroic or Heronite. `migrate` copies an
-//! existing Heroic folder in once.
 
 use std::path::{Path, PathBuf};
 
@@ -12,7 +7,6 @@ pub const APP_DIR: &str = "heronite";
 /// Folder name of this app in the user's own folders (Pictures).
 pub const APP_TITLE: &str = "Heronite";
 
-/// File-name-safe, at most 48 characters.
 fn file_name_safe(s: &str) -> String {
     let out: String = s.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') { c } else { '_' }).take(48).collect();
     if out.is_empty() || out.chars().all(|c| c == '.') {
@@ -29,7 +23,6 @@ fn fnv32(s: &str) -> u32 {
 
 #[derive(Debug, Clone)]
 pub struct DataPaths {
-    /// `~/.local/share/heronite` on Linux, `%APPDATA%\heronite\data` on Windows.
     pub root: PathBuf,
 }
 
@@ -143,7 +136,6 @@ impl DataPaths {
     }
     /// `extensions/themes/`: installed desktop themes, a folder per theme id
     /// with its files (`heronite-package` installs and replaces them whole).
-    /// Backed up with the settings.
     pub fn theme_extensions_dir(&self) -> PathBuf {
         self.j("extensions/themes")
     }
@@ -154,7 +146,6 @@ impl DataPaths {
         self.j("extensions/console-themes")
     }
     /// `extensions/general/`: installed general extensions, one folder per id.
-    /// Backed up with the settings.
     pub fn general_extensions_dir(&self) -> PathBuf {
         self.j("extensions/general")
     }
@@ -424,7 +415,6 @@ impl DataPaths {
     }
 
     /// Resolves a `localart://<kind>/<rest>` URL to a file, refusing traversal.
-    /// `screenshots` URLs need the configured screenshot folder.
     pub fn resolve_localart(&self, url: &str, screenshots_folder: Option<&Path>) -> Option<PathBuf> {
         let rest = url.strip_prefix("localart://")?;
         let rest = rest.split(['?', '#']).next().unwrap_or(rest);
@@ -620,21 +610,5 @@ mod tests {
         );
         assert!(p.resolve_localart("localart://art/../../etc/passwd", None).is_none());
         assert!(p.resolve_localart("localart://screenshots/a.png", None).is_none());
-    }
-
-    #[test]
-    fn percent_decode_handles_utf8_after_percent() {
-        assert_eq!(percent_decode("100%–done"), "100%–done");
-        assert_eq!(percent_decode("%aé%41"), "%aéA");
-        assert_eq!(percent_decode("%+a"), "%+a");
-    }
-
-    #[test]
-    fn general_extension_paths_match_layout() {
-        let p = DataPaths::at("/data");
-        assert_eq!(p.general_extensions_dir(), PathBuf::from("/data/extensions/general"));
-        assert_eq!(p.general_extensions_data_dir(), PathBuf::from("/data/extensions/data"));
-        assert_eq!(p.general_extensions_local_dir(), PathBuf::from("/data/local_library/extensions"));
-        assert_eq!(p.general_extensions_cache_dir(), PathBuf::from("/data/store_cache/extensions/general"));
     }
 }

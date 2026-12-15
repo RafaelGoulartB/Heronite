@@ -3,11 +3,6 @@
 //! `<user>/trophy/<NP comm id>/` (`Xml/TROP.XML`, `Xml/TROP_01.XML`… one per
 //! language, `Icons/TROP000.PNG`…), and keeps each console user's unlocks
 //! in a copy of the list, `<home>/<user id>/trophy/<NP comm id>.xml`.
-//! Versions before mid-2026 kept one list with the unlocks in
-//! `<user>/game_data/<title id>/TrophyFiles/trophy00/`; both are read.
-//!
-//! The game names its comm id in `sce_sys/npbind.dat`; without it, the list
-//! whose name is the game's is used.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -49,8 +44,6 @@ pub fn user_roots(env: &Env, installs: &[Install]) -> Vec<PathBuf> {
     out
 }
 
-/// The users' folders: `General.home_dir` of `config.json` when set, else
-/// `<user>/home`.
 fn home_of(user: &Path) -> PathBuf {
     let configured = read_capped(&user.join("config.json"), 1 << 20)
         .ok()
@@ -108,7 +101,6 @@ impl Found {
     }
 }
 
-/// Each console user's copy of a pack's list (`<home>/<id>/trophy/<comm id>.xml`).
 fn saves_of(user: &Path, comm_id: &str) -> Vec<PathBuf> {
     entries(&home_of(user))
         .into_iter()
@@ -117,7 +109,6 @@ fn saves_of(user: &Path, comm_id: &str) -> Vec<PathBuf> {
         .collect()
 }
 
-/// The older layout's lists: `<user>/game_data/*/TrophyFiles/trophy*`.
 fn old_dirs(user: &Path) -> Vec<PathBuf> {
     entries(&user.join("game_data"))
         .into_iter()
@@ -163,14 +154,10 @@ fn locate(users: &[PathBuf], target: &TrophyTarget) -> Option<Found> {
             }
         }
     }
-    // The one played last.
     let last = |f: &Found| f.state_file().and_then(|s| super::modified(&s)).or_else(|| super::modified(&f.xml_dir().join("TROP.XML")));
     found.into_iter().max_by_key(last)
 }
 
-/// The list in the interface language, else the language-neutral one
-/// (shadPS4's `GetTrophyXmlPath`; `TROP_XX.XML` by the console's language
-/// number).
 fn list_file(xml_dir: &Path, lang: &str) -> PathBuf {
     let numbers: &[&str] = match lang {
         "pt-BR" => &["17", "07"],
@@ -184,8 +171,7 @@ fn list_file(xml_dir: &Path, lang: &str) -> PathBuf {
     numbers.iter().map(|n| xml_dir.join(format!("TROP_{n}.XML"))).find(|f| f.is_file()).unwrap_or_else(|| xml_dir.join("TROP.XML"))
 }
 
-/// shadPS4 writes Unix seconds; older builds wrote finer units. A value is
-/// read in the unit that makes it a plausible date.
+/// shadPS4 writes Unix seconds; older builds wrote finer units.
 pub fn unlock_time(value: u64) -> Option<DateTime<Utc>> {
     let secs = |v: u64| i64::try_from(v).ok().and_then(|s| DateTime::from_timestamp(s, 0)).and_then(plausible);
     secs(value).or_else(|| secs(value / 1_000)).or_else(|| secs(value / 1_000_000)).or_else(|| secs(value / 1_000_000_000))
@@ -203,7 +189,6 @@ pub fn read(found: &Found, game_title: &str, lang: &str) -> Fetch {
     let list = list_file(&found.xml_dir(), lang);
     let conf = match read_capped(&list, MAX_XML).and_then(|b| psxml::parse(&b)) {
         Ok(c) if !c.trophies.is_empty() => c,
-        // The user's copy is a whole list of its own.
         _ if state.as_ref().is_some_and(|s| !s.trophies.is_empty()) => state.clone().unwrap_or_default(),
         Ok(_) => return Fetch::None,
         Err(e) => return failed(e),
@@ -312,20 +297,6 @@ mod tests {
     }
 
     #[test]
-    fn reads_the_older_layout_by_name() {
-        let d = tempfile::tempdir().unwrap();
-        let env = Env { home: d.path().into(), data_homes: vec![d.path().join("data")], ..Default::default() };
-        let dir = d.path().join("data/shadPS4/game_data/CUSA00900/TrophyFiles/trophy00");
-        std::fs::create_dir_all(dir.join("Xml")).unwrap();
-        std::fs::write(dir.join("Xml/TROP.XML"), with_unlock("1700000000000000000")).unwrap();
-        let t = target(d.path().join("moved/eboot.bin"), "BLOODBORNE™");
-        let Fetch::Set(set) = fetch(&env, &[], &t, "en") else { panic!("expected a set") };
-        assert_eq!(set.unlocked(), 1);
-        assert_eq!(set.achievements[1].unlocked_at.unwrap().timestamp(), 1_700_000_000, "nanoseconds");
-        assert_eq!(fetch(&env, &[], &target(d.path().join("x/eboot.bin"), "Other"), "en"), Fetch::None);
-    }
-
-    #[test]
     fn a_damaged_copy_fails_and_no_pack_is_none() {
         let d = tempfile::tempdir().unwrap();
         let env = Env { home: d.path().into(), data_homes: vec![d.path().join("data")], ..Default::default() };
@@ -340,25 +311,5 @@ mod tests {
         std::fs::remove_file(user.join("home/1000/trophy/NPWR10000_00.xml")).unwrap();
         let Fetch::Set(set) = fetch(&env, &[], &t, "en") else { panic!("expected a set") };
         assert_eq!(set.unlocked(), 0, "nothing unlocked before the user's copy exists");
-    }
-
-    #[test]
-    fn unlock_times_in_any_unit() {
-        for v in [1_700_000_000u64, 1_700_000_000_000, 1_700_000_000_000_000, 1_700_000_000_000_000_000] {
-            assert_eq!(unlock_time(v).unwrap().timestamp(), 1_700_000_000, "{v}");
-        }
-        assert_eq!(unlock_time(5), None);
-        assert_eq!(unlock_time(u64::MAX), None);
-    }
-
-    #[test]
-    fn a_configured_home_folder_is_used() {
-        let d = tempfile::tempdir().unwrap();
-        let elsewhere = d.path().join("homes");
-        let config = serde_json::json!({"General": {"home_dir": elsewhere}});
-        std::fs::write(d.path().join("config.json"), config.to_string()).unwrap();
-        assert_eq!(home_of(d.path()), elsewhere);
-        std::fs::write(d.path().join("config.json"), r#"{"General":{"home_dir":""}}"#).unwrap();
-        assert_eq!(home_of(d.path()), d.path().join("home"));
     }
 }

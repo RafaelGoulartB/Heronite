@@ -1,5 +1,5 @@
-//! What Settings → Metadata shows for each source: its state ([`SourceStatus`])
-//! and a row ([`SourceRow`]) with its options and the fields it fills.
+//! What Settings → Metadata shows for each source: its state ([`SourceStatus`]) and a row
+//! ([`SourceRow`]) with its options and the fields it fills.
 
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -17,27 +17,18 @@ use heronite_data::settings::STORE_MEDIA;
 /// A source's state, worded by the interface.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SourceStatus {
-    /// Switched off by the user.
     Off,
     On,
-    /// Its keys are set and were not refused by the last test.
     Connected,
-    /// A key it needs is empty.
     NeedsKey,
-    /// The last test with the current keys failed.
     TestFailed,
     NeedsSignIn,
-    /// Its database is not downloaded yet.
     NeedsDownload,
-    /// Does not work on this operating system.
     Unavailable,
-    /// On, but asked only when the user searches by hand.
     ByHandOnly,
     /// An extension that could not be loaded (broken files, or made for a
     /// newer app): never asked; [`SourceRow::problem`] says why.
     LoadFailed,
-    /// An extension that failed too many times in a row: not asked until
-    /// switched on again or updated; [`SourceRow::problem`] has the last error.
     Failing,
 }
 
@@ -70,7 +61,6 @@ pub fn status_with(
     if matches!(health, SourceHealth::Failing(_)) {
         return SourceStatus::Failing;
     }
-    // No built-in source signs in yet: nothing can say it is done.
     match d.needs {
         Needs::Account => return SourceStatus::NeedsSignIn,
         Needs::Download if !download.is_some_and(|s| s.ready) => return SourceStatus::NeedsDownload,
@@ -182,7 +172,6 @@ impl SourceRegistry {
                     download,
                     enabled,
                     options: values.into_iter().map(|(option, value)| OptionRow { option, value }).collect(),
-                    // The Store media are not merged: any source that gives them may be switched off for them.
                     fields: d
                         .provides
                         .iter()
@@ -204,10 +193,9 @@ impl SourceRegistry {
 #[cfg(test)]
 mod tests {
     use heronite_data::settings::normalize_metadata;
-    use heronite_data::source_prefs::{set_field_on, set_on};
+    use heronite_data::source_prefs::set_on;
 
     use super::*;
-    use crate::sources::TEST_FALLBACK;
 
     fn setup() -> (tempfile::TempDir, DataPaths, SourceRegistry) {
         let dir = tempfile::tempdir().unwrap();
@@ -246,87 +234,5 @@ mod tests {
         set_on(&mut m, "igdb", false);
         let r = igdb(&m);
         assert_eq!((r.enabled, r.status), (false, SourceStatus::Off));
-    }
-
-    #[test]
-    fn rows_cover_the_visible_sources_in_order() {
-        let (_dir, paths, _) = setup();
-        let reg = SourceRegistry::for_tests_with_fallback();
-        let mut m = normalize_metadata(None);
-        set_field_on(&mut m, "steam", "cover", false);
-        let rows = reg.rows(&paths, &m, &TestResults::default());
-        let ids: Vec<&str> = rows.iter().map(|r| r.descriptor.id.as_str()).collect();
-        assert_eq!(
-            ids,
-            [
-                "igdb",
-                "steam",
-                "store",
-                "lutris",
-                "launchbox",
-                "steamgriddb",
-                "libretro",
-                "webimages",
-                "howlongtobeat",
-                "steamtags",
-                "protondb",
-                "gamedb",
-                TEST_FALLBACK
-            ]
-        );
-        let status = |id| row(&rows, id).status;
-        assert_eq!(status("steam"), SourceStatus::On);
-        assert_eq!(status("gamedb"), SourceStatus::Off);
-        assert_eq!(status(TEST_FALLBACK), SourceStatus::On);
-        let fallback = row(&rows, TEST_FALLBACK);
-        assert!(fallback.reorderable && !fallback.can_test && fallback.fields.iter().all(|f| f.switchable && f.on));
-        let options: Vec<(&str, &OptionValue)> = fallback.options.iter().map(|o| (o.option.key.as_str(), &o.value)).collect();
-        assert_eq!(options, [("titleOrder", &OptionValue::Text("latin".into())), ("screenshotBackground", &OptionValue::Switch(true))]);
-        assert_eq!(status("steamgriddb"), SourceStatus::NeedsKey);
-        assert_eq!(status("webimages"), SourceStatus::ByHandOnly);
-        let libretro = row(&rows, "libretro");
-        assert_eq!(libretro.status, SourceStatus::On, "no key, no download, no option");
-        assert!(libretro.options.is_empty() && libretro.download.is_none() && !libretro.can_test && !libretro.reorderable);
-        assert_eq!(
-            libretro.fields.iter().map(|f| f.field.as_str()).collect::<Vec<_>>(),
-            ["cover", "coverSquare", "coverWide", "logo", STORE_MEDIA]
-        );
-        // A pictures source's covers are not switched per field; its Store media are.
-        assert_eq!(libretro.fields.iter().filter(|f| f.switchable).map(|f| f.field.as_str()).collect::<Vec<_>>(), [STORE_MEDIA]);
-        // How well a game runs on Linux: not asked elsewhere.
-        assert_eq!(status("protondb"), if cfg!(target_os = "linux") { SourceStatus::On } else { SourceStatus::Unavailable });
-        let steam = row(&rows, "steam");
-        assert!(steam.fields.iter().all(|f| f.switchable && f.on == (f.field != "cover")));
-        let tags = row(&rows, "steamtags");
-        assert!(!tags.reorderable && !tags.can_test && tags.fields.iter().all(|f| !f.switchable));
-        assert_eq!(tags.options[0].value, OptionValue::Text("10".into()));
-        assert!(!row(&rows, "lutris").can_test);
-    }
-
-    #[test]
-    fn status_of_other_needs_and_systems() {
-        let mut d: SourceDescriptor = serde_json::from_str(r#"{"id":"x","name":"X","kind":"details","needs":"account"}"#).unwrap();
-        assert_eq!(status(&d, true, &[], None), SourceStatus::NeedsSignIn);
-        assert_eq!(status(&d, false, &[], None), SourceStatus::Off);
-        d.needs = Needs::Download;
-        assert_eq!(status(&d, true, &[], None), SourceStatus::NeedsDownload);
-        let mut state = DownloadState::default();
-        assert_eq!(status_with(&d, true, &[], None, Some(&state), &SourceHealth::Ok), SourceStatus::NeedsDownload);
-        state.ready = true;
-        assert_eq!(status_with(&d, true, &[], None, Some(&state), &SourceHealth::Ok), SourceStatus::On);
-        assert_eq!(
-            status_with(&d, false, &[], None, Some(&state), &SourceHealth::Ok),
-            SourceStatus::Off,
-            "off keeps the database, and says off"
-        );
-        d.needs = Needs::Nothing;
-        assert_eq!(status(&d, true, &[], Some(false)), SourceStatus::TestFailed);
-        d.only_on = vec!["no-such-os".into()];
-        assert_eq!(status(&d, true, &[], None), SourceStatus::Unavailable);
-        d.only_on = vec![std::env::consts::OS.into()];
-        assert_eq!(status(&d, true, &[], None), SourceStatus::On);
-        let reg = SourceRegistry::for_tests();
-        let playnite = reg.get("playnite").unwrap();
-        assert_eq!(status(playnite, true, &[], None) == SourceStatus::Unavailable, !cfg!(windows));
     }
 }

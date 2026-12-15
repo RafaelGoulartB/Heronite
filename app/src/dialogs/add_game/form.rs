@@ -1,5 +1,3 @@
-//! Rendering of the form, the Wine section and the remove confirmation.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::sideload::SideloadPlatform;
@@ -27,8 +25,6 @@ impl AddGameDialog {
         )
     }
 
-    /// The note above the form: what to do instead for store games (until
-    /// "Got it"), or how installing works.
     fn note(&self, cx: &mut Context<Self>) -> Option<Div> {
         let (text, dismiss) = match self.mode {
             // Where the stores run.
@@ -64,8 +60,6 @@ impl AddGameDialog {
         )
     }
 
-    /// Wine / Proton: the version, the prefix and the shared prefix switch;
-    /// closed it sums up the version and the prefix.
     fn wine_section(&mut self, cx: &mut Context<Self>) -> Div {
         let open = self.show_wine;
         let shared = self.shared_prefix;
@@ -182,8 +176,6 @@ impl AddGameDialog {
         )
     }
 
-    /// "Not installed yet?": run its setup program first (Windows: in the
-    /// game's Wine prefix) or install it with a script (adding a game only).
     fn install_row(&self, title: &str, with_installer: bool, cx: &mut Context<Self>) -> Option<Div> {
         // Both run through Wine.
         let with_installer = with_installer && uses_wine();
@@ -236,8 +228,6 @@ impl AddGameDialog {
         Some(row)
     }
 
-    /// A small switch: the sandbox is for apps from sources one does not
-    /// trust, its tooltip says what it does.
     fn sandbox_switch(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         div()
             .id("ag-sandbox")
@@ -339,8 +329,6 @@ impl AddGameDialog {
         div().flex().gap(px(24.)).child(left).child(right)
     }
 
-    /// Linux: the game's folder, then how it starts (an executable, or a
-    /// command run inside the folder).
     fn linux_start(&mut self, cx: &mut Context<Self>) -> Div {
         let folder = text_of(&self.folder, cx);
         let has_folder = !folder.trim().is_empty();
@@ -426,8 +414,6 @@ impl AddGameDialog {
     }
 }
 
-/// A quiet action in a line of text: a small icon and the label in the
-/// accent, no fill until the pointer is over it; dim when it cannot run.
 fn link_action(id: &'static str, ic: Icon, label: &'static str, enabled: bool) -> Stateful<Div> {
     let color = if enabled { theme::accent() } else { theme::text_dim() };
     div()

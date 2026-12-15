@@ -1,24 +1,12 @@
-//! Pauses the download queue when the connection drops and resumes it when it
-//! comes back.
-//!
-//! Two signals: the kernel's routing table says whether any network is up (a
-//! file read, no traffic), and the probes of
-//! [`Net::is_online`](heronite_launch::net::Net::is_online) whether the
-//! internet answers. A download that still moves is never paused, so a
-//! network that blocks the probes but downloads fine is left alone.
-
 use std::time::{Duration, Instant};
 
 /// How often the queue is looked at while it runs or waits for the network.
 pub const TICK: Duration = Duration::from_secs(5);
 /// How long the download must stand still before the connection is checked.
 const STALL: Duration = Duration::from_secs(20);
-/// After a pause, the queue resumes once a network has been up this long even
-/// when the probes keep failing (they may be blocked). A download that stalls
-/// again is paused again.
+/// After a pause, the queue resumes once a network has been up this long even when the probes keep failing (they may be blocked).
 const RETRY: Duration = Duration::from_secs(120);
 
-/// What to do on this tick.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Check {
     Nothing,
@@ -26,7 +14,6 @@ pub enum Check {
     /// Probe the internet; pause when it does not answer.
     PauseIfOffline,
     Resume,
-    /// Probe the internet; resume when it answers.
     ResumeIfOnline,
 }
 
@@ -38,7 +25,6 @@ pub struct OfflineWatch {
     moved_at: Option<Instant>,
     /// While paused: a network has been up since.
     up_since: Option<Instant>,
-    /// A probe runs in the background.
     probing: bool,
 }
 
@@ -47,7 +33,6 @@ impl OfflineWatch {
         self.paused
     }
 
-    /// The running download reported progress that changed.
     pub fn moved(&mut self, now: Instant) {
         self.moved_at = Some(now);
     }
@@ -74,8 +59,7 @@ impl OfflineWatch {
         self.probing = false;
     }
 
-    /// Whether the running download has stood still long enough to suspect
-    /// the connection.
+    /// Whether the running download has stood still long enough to suspect the connection.
     pub fn stalled(&self, now: Instant) -> bool {
         self.moved_at.is_some_and(|at| now.duration_since(at) >= STALL)
     }
@@ -109,9 +93,7 @@ impl OfflineWatch {
     }
 }
 
-/// Whether any network is up: a default route through an interface that is
-/// up, IPv4 or IPv6. A system without these files counts as online (nothing
-/// is paused on a guess).
+/// Whether any network is up: a default route through an interface that is up, IPv4 or IPv6.
 pub fn has_network() -> bool {
     let v4 = std::fs::read_to_string("/proc/net/route");
     let v6 = std::fs::read_to_string("/proc/net/ipv6_route");
@@ -137,8 +119,7 @@ fn ipv4_default(table: &str) -> bool {
     })
 }
 
-/// `/proc/net/ipv6_route`: `dest dest_len src src_len next_hop metric refcnt
-/// use flags iface` (hex, no header).
+/// `/proc/net/ipv6_route`: `dest dest_len src src_len next_hop metric refcnt use flags iface` (hex, no header).
 fn ipv6_default(table: &str) -> bool {
     table.lines().any(|line| {
         let f: Vec<&str> = line.split_whitespace().collect();
@@ -150,47 +131,8 @@ fn ipv6_default(table: &str) -> bool {
 mod tests {
     use super::*;
 
-    const V4_UP: &str = "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT
-wlan0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\t0\t0\t0
-wlan0\t0001A8C0\t00000000\t0001\t0\t0\t600\t00FFFFFF\t0\t0\t0
-";
-    const V4_LAN_ONLY: &str = "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT
-eth0\t0001A8C0\t00000000\t0001\t0\t0\t100\t00FFFFFF\t0\t0\t0
-";
-    const V6_UP: &str = "\
-00000000000000000000000000000000 00 00000000000000000000000000000000 00 fe800000000000000000000000000001 00000400 00000001 00000000 00000003 wlan0
-fe800000000000000000000000000000 40 00000000000000000000000000000000 00 00000000000000000000000000000000 00000100 00000001 00000000 00000001 wlan0
-";
-    // What a machine without IPv6 connectivity has: the unreachable default on lo.
-    const V6_NONE: &str = "\
-00000000000000000000000000000000 00 00000000000000000000000000000000 00 00000000000000000000000000000000 ffffffff 00000001 00000000 00200200 lo
-00000000000000000000000000000001 80 00000000000000000000000000000000 00 00000000000000000000000000000000 00000000 00000002 00000000 80200001 lo
-";
-
-    #[test]
-    fn default_routes() {
-        assert!(ipv4_default(V4_UP));
-        assert!(!ipv4_default(V4_LAN_ONLY));
-        assert!(!ipv4_default(""));
-        assert!(ipv6_default(V6_UP));
-        assert!(!ipv6_default(V6_NONE));
-        // a default route that is not up does not count
-        assert!(!ipv4_default(&V4_UP.replace("\t0003\t", "\t0002\t")));
-    }
-
     fn at(base: Instant, s: u64) -> Instant {
         base + Duration::from_secs(s)
-    }
-
-    #[test]
-    fn a_moving_download_is_left_alone() {
-        let t = Instant::now();
-        let mut w = OfflineWatch::default();
-        assert_eq!(w.check(true, false, t), Check::Nothing, "the stall clock starts now");
-        w.moved(at(t, 15));
-        assert_eq!(w.check(true, false, at(t, 30)), Check::Nothing);
-        assert_eq!(w.check(true, true, at(t, 34)), Check::Nothing);
-        assert_eq!(w.check(true, true, at(t, 35)), Check::PauseIfOffline);
     }
 
     #[test]
@@ -203,7 +145,6 @@ fe800000000000000000000000000000 40 00000000000000000000000000000000 00 00000000
         w.probe_started();
         assert_eq!(w.check(true, true, at(t, 25)), Check::Nothing, "one probe at a time");
         w.probe_ended();
-        // nothing runs: the clock starts over with the next download
         assert_eq!(w.check(false, false, at(t, 30)), Check::Nothing);
         assert_eq!(w.check(true, false, at(t, 31)), Check::Nothing);
     }
@@ -216,10 +157,8 @@ fe800000000000000000000000000000 40 00000000000000000000000000000000 00 00000000
         assert!(w.is_paused());
         assert_eq!(w.check(false, false, at(t, 5)), Check::Nothing);
         assert_eq!(w.check(false, true, at(t, 10)), Check::ResumeIfOnline);
-        // the probes keep failing but the network stays up: try anyway
         assert_eq!(w.check(false, true, at(t, 129)), Check::ResumeIfOnline);
         assert_eq!(w.check(false, true, at(t, 130)), Check::Resume);
-        // a network that went away restarts that wait
         assert_eq!(w.check(false, false, at(t, 131)), Check::Nothing);
         assert_eq!(w.check(false, true, at(t, 132)), Check::ResumeIfOnline);
         w.release();

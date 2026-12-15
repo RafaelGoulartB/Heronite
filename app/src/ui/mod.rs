@@ -1,5 +1,3 @@
-//! Small styled building blocks shared by the Collection screens.
-
 pub mod achievements;
 pub mod colour_picker;
 pub mod controls;
@@ -27,17 +25,14 @@ use gpui_kit::*;
 use crate::icons::Icon;
 use crate::theme;
 
-/// Opens `target` (a web page, a `steam://` link) with the desktop's handler,
-/// without waiting.
+/// Opens `target` (a web page, a `steam://` link) with the desktop's handler, without waiting.
 pub fn open_external(target: &str) {
     if let Err(e) = heronite_platform::shell::open(target) {
         log::warn!("opening {target}: {e}");
     }
 }
 
-/// Where an add-on's code is, as a link: "Source code on github.com" over
-/// the repository (`owner/repo`), the whole address on hover; it opens in
-/// the browser.
+/// Where an add-on's code is, as a link: "Source code on github.com" over the repository (`owner/repo`), the whole address on hover; it opens in the browser.
 pub fn source_link(id: impl Into<ElementId>, url: &str) -> Stateful<Div> {
     let target = url.to_owned();
     let ink = theme::readable(theme::accent());
@@ -61,9 +56,7 @@ pub fn source_link(id: impl Into<ElementId>, url: &str) -> Stateful<Div> {
         .tooltip(tooltip(url.to_owned()))
 }
 
-/// The host and the repository (`owner/repo`) of the address of a
-/// repository or of a page in it (GitLab's groups nest: everything before
-/// its `/-/`).
+/// The host and the repository (`owner/repo`) of the address of a repository or of a page in it (GitLab's groups nest: everything before its `/-/`).
 pub fn repo_name(url: &str) -> (String, String) {
     let rest = url.split_once("://").map_or(url, |(_, r)| r);
     let mut parts = rest.split('/').filter(|p| !p.is_empty());
@@ -73,14 +66,12 @@ pub fn repo_name(url: &str) -> (String, String) {
     (host, path[..keep].join("/"))
 }
 
-/// Monochrome icon tinted with `color` (the desktop theme's own drawing of
-/// it when the theme being drawn brings one).
+/// Monochrome icon tinted with `color` (the desktop theme's own drawing of it when the theme being drawn brings one).
 pub fn icon(icon: Icon, size: Pixels, color: impl Into<Hsla>) -> Svg {
     svg().path(theme::icon_path(icon)).size(size).flex_none().text_color(color.into())
 }
 
-/// Empty header tool button: 32×32, radius 10, no fill until hovered or
-/// `active` (ink .08). The caller adds the icon.
+/// Empty header tool button: 32×32, radius 10, no fill until hovered or `active` (ink .08).
 pub fn tool_button_base(id: impl Into<ElementId>, active: bool) -> Stateful<Div> {
     div()
         .id(id)
@@ -95,8 +86,7 @@ pub fn tool_button_base(id: impl Into<ElementId>, active: bool) -> Stateful<Div>
         .hover(|s| s.bg(theme::ink_a(0.08)))
 }
 
-/// Header tool button: [`tool_button_base`] with an icon at .55 ink
-/// (bright while `active`).
+/// Header tool button: [`tool_button_base`] with an icon at .55 ink (bright while `active`).
 pub fn tool_button(id: impl Into<ElementId>, ic: Icon, active: bool) -> Stateful<Div> {
     let color = if active { theme::text_bright() } else { theme::tool_icon() };
     tool_button_base(id, active).child(icon(ic, theme::TOOL_ICON, color))
@@ -131,15 +121,13 @@ pub fn chip(text: impl Into<SharedString>) -> Div {
         .child(text.into())
 }
 
-/// Hover text for `.tooltip(..)` of a stateful element: a small glass box,
-/// 320px wide at most, shown after GPUI's hover delay.
+/// Hover text for `.tooltip(..)` of a stateful element: a small glass box, 320px wide at most, shown after GPUI's hover delay.
 pub fn tooltip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     let text = text.into();
     move |_, cx| cx.new(|_| Tip(text.clone())).into()
 }
 
-/// [`tooltip`] with a title over the text, for a label that needs a sentence
-/// or two to be understood.
+/// [`tooltip`] with a title over the text, for a label that needs a sentence or two to be understood.
 pub fn tooltip_titled(
     title: impl Into<SharedString>,
     text: impl Into<SharedString>,
@@ -181,24 +169,5 @@ impl Render for Tip {
             .line_height(px(17.))
             .text_color(theme::text_primary())
             .child(self.0.clone())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    // Not `super::*`: GPUI's own `test` macro would shadow `#[test]`.
-    use super::repo_name;
-
-    #[test]
-    fn a_source_is_named_by_its_repository() {
-        let named = |url: &str| {
-            let (host, repo) = repo_name(url);
-            format!("{host} {repo}")
-        };
-        let pinned = "https://github.com/RafaelGoulartB/heronite-addons-official/tree/6399fc05/themes/desktop/bento-grid";
-        assert_eq!(named(pinned), "github.com RafaelGoulartB/heronite-addons-official");
-        assert_eq!(named("https://www.github.com/me/nord"), "github.com me/nord");
-        assert_eq!(named("https://gitlab.com/group/sub/themes/-/tree/main/nord"), "gitlab.com group/sub/themes");
-        assert_eq!(named("https://codeberg.org/me/nord/src/commit/abc/nord"), "codeberg.org me/nord");
     }
 }

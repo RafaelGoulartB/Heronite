@@ -1,8 +1,5 @@
-//! What a set of games has, before a job runs: the counts of the dialog's
-//! first step and the dock's hint (with the reasons of [`super::Attention`]),
-//! and the sources a job may ask. One read of `metadata.json` (plus the
-//! Steam tags cache when that source is on, the review queue and
-//! `art.json`), no network.
+//! What a set of games has, before a job runs: the counts of the dialog's first step and the dock's
+//! hint (with the reasons of [`super::Attention`]).
 
 use anyhow::Result;
 use heronite_data::cover_family::CoverFamilies;
@@ -21,9 +18,6 @@ use crate::store::{as_runner, get_all_game_metadata};
 use crate::types::{BulkItem, MetadataApplyArgs};
 use crate::{record, review};
 
-/// The fields of `fields` that "Fill" would look at in `md`: empty, not
-/// emptied by hand (a field recorded as `manual` stays as the user left it)
-/// and not locked.
 pub(super) fn missing_details<'a>(
     md: Option<&'a CollectionGameMetadata>,
     fields: &'a [&'static str],
@@ -35,17 +29,12 @@ pub(super) fn missing_details<'a>(
     })
 }
 
-/// Whether a game whose record is `md` waits for the idle fill to fetch its
-/// details: it has none and was never found in no source. A job asking for
-/// pictures only leaves it (a record holding only a picture would keep the
-/// idle fill away); one marked as found in no source keeps its mark, so its
-/// pictures can be asked.
+/// Whether a game whose record is `md` waits for the idle fill to fetch its details: it has none
+/// and was never found in no source.
 pub(super) fn waits_for_details(md: Option<&CollectionGameMetadata>) -> bool {
     !METADATA_FIELDS.iter().any(|f| has_field_value(md, f)) && md.is_none_or(|m| m.fetch_error.is_none())
 }
 
-/// The Steam app id a game's tags are asked with: the game's, else its
-/// record's (digits only).
 pub(super) fn tag_steam_id(game: &BulkItem, md: Option<&CollectionGameMetadata>) -> Option<String> {
     game.steam_app_id
         .as_deref()
@@ -57,17 +46,14 @@ pub(super) fn tag_steam_id(game: &BulkItem, md: Option<&CollectionGameMetadata>)
 }
 
 impl MetadataService {
-    /// The fields of `fields` some source can fill: one that is on, has the
-    /// field on, is asked by the merge and is in `sources` (`None`: any).
     pub(super) fn fillable_fields(
         &self,
         settings: &MetadataSettings,
         fields: &[&'static str],
         sources: Option<&[String]>,
     ) -> Vec<&'static str> {
-        // A fallback source counts only when the job names it: otherwise it
-        // is not asked about games the others found, and counting its
-        // fields would fetch every game lacking them for nothing.
+        // A fallback source counts only when the job names it: otherwise it is not asked about
+        // games the others found.
         let registry = self.sources();
         let fallback = |id: &String| registry.get(id).is_some_and(|d| d.is_fallback());
         let asked = |id: &String| {

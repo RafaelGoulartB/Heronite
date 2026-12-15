@@ -1,17 +1,4 @@
-//! What an extension may do, as the user sees it and approves it:
-//!
-//! - [`summary`]: each permission (and contribution) of a manifest in plain
-//!   words with its [`RiskLevel`], for the installer and the Permissions
-//!   tab;
-//! - [`permissions_digest`]: the digest a list gives of an entry's
-//!   permissions, so an update asking for more is noticed before download;
-//! - [`PermissionDiff`]: what an update adds or drops, and whether it must
-//!   wait for the user ([`PermissionDiff::needs_approval`]);
-//! - [`granted_modules`]: the `heronite:<module>` imports a manifest's
-//!   permissions open;
-//! - [`GrantStore`]: what the user granted at run time (folders and files
-//!   picked, local origins and their pinned certificates, optional
-//!   permissions, hosts typed into a setting), each revocable.
+//! What an extension may do, as the user sees it and approves it.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -26,11 +13,7 @@ use crate::manifest::{
 use crate::schema::FieldKind;
 use crate::ExtError;
 
-/// How much a permission deserves the user's attention. Most of what an
-/// extension does is ordinary and is only listed (`Low`); what reaches past
-/// Heronite or touches the user's own data is worth knowing (`Medium`); only
-/// what could do real harm in the wrong hands is sensitive (`High`). The
-/// interface shows a badge for `High` alone, so it keeps its meaning.
+/// How much a permission deserves the user's attention.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RiskLevel {
@@ -38,12 +21,7 @@ pub enum RiskLevel {
     /// time (a file opened read-only, a place to save, its own settings,
     /// the interface it adds).
     Low,
-    /// Worth knowing: the internet, the user's personal library data,
-    /// changes to the library, running before a game or in the background.
     Medium,
-    /// Sensitive: accounts and sessions, changing or deleting the user's
-    /// files, adding programs that run, running while a game plays, or
-    /// personal library data together with the internet.
     High,
 }
 
@@ -91,15 +69,11 @@ pub enum ItemKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PermissionItem {
-    /// Stable: what diffs compare and the interface translates by
-    /// (`network.hosts.api.example.org`, `files.pick.source:read+trash`).
     pub key: String,
     pub kind: ItemKind,
     pub level: RiskLevel,
-    /// English, for the log and as the interface's fallback.
     pub title: String,
     pub detail: String,
-    /// The author's reason, when the manifest gives one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub purpose: Option<String>,
     /// Asked only when the user uses the feature.
@@ -131,8 +105,6 @@ fn contribution(key: &str, title: String) -> PermissionItem {
     }
 }
 
-/// "Shows N widgets" and where: game pages, the top bar, console mode (each
-/// place a widget targets).
 fn widgets_text(widgets: &[crate::manifest::Widget]) -> String {
     use crate::manifest::WidgetTarget as T;
     let targets = || widgets.iter().flat_map(|w| w.targets.iter());
@@ -391,8 +363,6 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
     out
 }
 
-/// Whether item `key` is covered by an `optional` entry (`files.pick.x`
-/// covers `files.pick.x:read`; `network.hosts` covers every host).
 fn is_optional(optional: &[String], key: &str) -> bool {
     let base = key.split(':').next().unwrap_or(key);
     optional.iter().any(|o| o == base || (o == "network.hosts" && base.starts_with("network.hosts.")))
@@ -446,7 +416,6 @@ pub fn combined_note(m: &Manifest) -> Option<&'static str> {
 pub struct MergedItem {
     pub item: PermissionItem,
     pub keys: Vec<String>,
-    /// Every reason the author gave, in order, without repeats.
     pub purposes: Vec<String>,
     pub area: Area,
 }
@@ -479,18 +448,14 @@ pub fn merged(items: &[PermissionItem]) -> Vec<MergedItem> {
     out
 }
 
-/// The digest a list writes as an entry's `permissionsDigest`:
-/// `heronite_package::revocation::permissions_digest` of `[permissions]`
-/// as written (`{}` when absent).
+/// The digest a list writes as an entry's `permissionsDigest`.
 pub fn permissions_digest(m: &Manifest) -> String {
     heronite_package::revocation::sha256_canonical_json(&m.permissions_json)
 }
 
 /// The `heronite:<module>` names `m` may import: what every extension has
 /// (its own settings, storage, published data, dialogs, log, its package's
-/// assets, text helpers) and what its permissions open. Every operation
-/// family the broker answers ([`crate::ops::OPS`]) is importable by its
-/// own name. The host still checks every call.
+/// assets, text helpers) and what its permissions open.
 pub fn granted_modules(m: &Manifest) -> Vec<String> {
     let p = &m.permissions;
     let mut out: Vec<&str> = vec!["settings", "storage", "data", "ui", "log", "ids", "text", "app", "notify", "assets"];
@@ -534,8 +499,6 @@ pub fn granted_modules(m: &Manifest) -> Vec<String> {
     out.into_iter().map(str::to_owned).collect()
 }
 
-/// What `new` allows more of than `old` under a permission both have (see
-/// [`PermissionDiff::between`]).
 fn escalations(old: &Manifest, new: &Manifest) -> Vec<PermissionItem> {
     use RiskLevel::*;
     let (o, n) = (&old.permissions, &new.permissions);
@@ -618,8 +581,6 @@ pub struct PermissionDiff {
     pub added: Vec<PermissionItem>,
     /// In the old version only.
     pub removed: Vec<PermissionItem>,
-    /// The author is someone else: settings and secrets are not carried
-    /// over unless the user says so.
     pub author_changed: bool,
 }
 
@@ -658,9 +619,7 @@ impl PermissionDiff {
     }
 
     /// Whether the update must wait for the user: a new permission (a
-    /// host, a local origin, a folder, a scope...) or another author. An
-    /// update that keeps or drops permissions, or only adds to the
-    /// interface, goes on by itself.
+    /// host, a local origin, a folder, a scope...) or another author.
     pub fn needs_approval(&self) -> bool {
         self.author_changed || self.added.iter().any(|i| i.kind == ItemKind::Permission)
     }
@@ -669,9 +628,6 @@ impl PermissionDiff {
         self.added.is_empty() && self.removed.is_empty() && !self.author_changed
     }
 }
-
-// ---------------------------------------------------------------------------
-// Grants.
 
 /// The file a [`GrantStore`] is kept in, inside the extension's data folder.
 pub const GRANTS_FILE: &str = "grants.json";
@@ -692,19 +648,14 @@ impl std::fmt::Display for HandleId {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileGrant {
-    /// The `[permissions.files] pick` id.
     pub pick: String,
     pub path: PathBuf,
     pub kind: PickKind,
     pub access: FileAccess,
     pub purpose: String,
-    /// The setting it was picked for, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub setting: Option<String>,
     pub granted_at: u64,
-    /// The folder a one-shot `grant = "parent"` pick granted: `files.moveDir`
-    /// may move this folder itself (`srcRel: ""`), after which the handle is
-    /// revoked. Never set for a `folder` pick or a setting's folder.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub movable_root: bool,
 }
@@ -714,7 +665,6 @@ pub struct FileGrant {
 #[serde(rename_all = "camelCase")]
 pub struct OriginGrant {
     pub setting: String,
-    /// SHA-256 of the certificate, lowercase hex (`pin-first-use`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_sha256: Option<String>,
     pub granted_at: u64,
@@ -734,10 +684,8 @@ pub struct HostGrant {
 pub struct Grants {
     #[serde(default)]
     pub handles: BTreeMap<HandleId, FileGrant>,
-    /// By origin (`https://192.168.1.5:47990`).
     #[serde(default)]
     pub local_origins: BTreeMap<String, OriginGrant>,
-    /// Optional permissions the user approved (key → when).
     #[serde(default)]
     pub optional: BTreeMap<String, u64>,
     #[serde(default)]
@@ -747,20 +695,18 @@ pub struct Grants {
 /// What pinning a certificate found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PinOutcome {
-    /// None was pinned: this one is now.
     Pinned,
-    /// The pinned one.
     Same,
     /// Another one is pinned: nothing changed; the user must approve the
     /// new one ([`GrantStore::approve_certificate`]).
-    Changed { pinned: String },
+    Changed {
+        pinned: String,
+    },
 }
 
 /// One revocable grant, for the Permissions tab.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GrantEntry {
-    /// What [`GrantStore::revoke`] takes: `handle:<id>`, `origin:<origin>`,
-    /// `optional:<key>` or `host:<host>`.
     pub id: String,
     pub level: RiskLevel,
     pub title: String,
@@ -786,11 +732,9 @@ pub fn origin_of(text: &str) -> Result<String, ExtError> {
 pub struct GrantStore {
     file: PathBuf,
     grants: Mutex<Grants>,
-    /// The folder moves under way ([`Self::claim_move`]); not kept on disk.
     active_moves: Mutex<ActiveMoves>,
 }
 
-/// The folder moves under way, by the canonical folders they touch.
 #[derive(Default)]
 struct ActiveMoves {
     next_id: u64,
@@ -800,11 +744,8 @@ struct ActiveMoves {
 struct ActiveMove {
     id: u64,
     src_handle: HandleId,
-    /// The folder moved away (canonical).
     src: PathBuf,
-    /// Where it goes (canonical up to the part not made yet).
     dest: PathBuf,
-    /// The handle's folder itself is moved (a `grant = "parent"` handle).
     root: bool,
 }
 
@@ -821,14 +762,11 @@ impl Drop for MoveClaim<'_> {
     }
 }
 
-/// `a` and `b` are the same folder or one holds the other.
 fn paths_overlap(a: &Path, b: &Path) -> bool {
     let (a, b) = (path_key(a), path_key(b));
     a.starts_with(&b) || b.starts_with(&a)
 }
 
-/// `path` as compared for overlap: case-folded where the filesystem usually
-/// ignores case.
 fn path_key(path: &Path) -> PathBuf {
     if cfg!(any(windows, target_os = "macos")) {
         PathBuf::from(path.to_string_lossy().to_lowercase())
@@ -854,12 +792,7 @@ impl GrantStore {
 
     /// Registers a move of the canonical folder `src` (of `src_handle`; the
     /// handle's folder itself when `root`) to `dest`, held until the
-    /// returned claim is dropped. Refused while another move touches either
-    /// of them: its source or destination is `src` or `dest`, holds one or
-    /// lies inside one. So a folder being moved as a whole gets nothing
-    /// moved into or out of it meanwhile (through any handle), it is not
-    /// moved while something is moved into or out of it, and two moves never
-    /// share a destination.
+    /// returned claim is dropped.
     pub fn claim_move(&self, src_handle: &HandleId, src: &Path, dest: &Path, root: bool) -> Result<MoveClaim<'_>, ExtError> {
         let mut active = self.active_moves.lock();
         for m in &active.moves {
@@ -894,9 +827,7 @@ impl GrantStore {
         self.active_moves.lock().moves.len()
     }
 
-    /// Revokes `handle` once its folder itself was moved away. The folder is
-    /// gone, so it is dropped even when `grants.json` cannot be written (a
-    /// stale entry read back later points at nothing).
+    /// Revokes `handle` once its folder itself was moved away.
     pub fn revoke_moved_root(&self, handle: &HandleId) {
         let mut grants = self.grants.lock();
         if grants.handles.remove(handle).is_some() {
@@ -924,8 +855,6 @@ impl GrantStore {
 
     /// Grants the folder or file `path` the user picked for pick `pick_id`
     /// of `m` (with the pick's access, or less), for `setting` if any.
-    /// For a `grant = "parent"` pick, `path` is the chosen file and its
-    /// folder is granted ([`Self::grant_pick`] also gives the file's name).
     pub fn grant_handle(
         &self,
         m: &Manifest,
@@ -1182,16 +1111,11 @@ impl GrantStore {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GrantedPick {
     pub handle: HandleId,
-    /// For a `grant = "parent"` pick: the chosen file's name inside the
-    /// granted folder (one path segment).
     pub rel: Option<String>,
 }
 
 /// The folder a `grant = "parent"` pick grants for the chosen `file`, and
-/// the file's name in it. Refuses a file whose folder is one
-/// [`check_parent_folder`] refuses (a drive or filesystem root, a mount
-/// point, the home folder, a standard folder such as Downloads, or one
-/// holding those): one file there must not open everything else.
+/// the file's name in it.
 pub fn parent_grant_target(file: &Path) -> Result<(PathBuf, String), ExtError> {
     let meta = std::fs::symlink_metadata(file).map_err(|e| ExtError::Io(format!("the chosen file cannot be used: {e}")))?;
     if meta.file_type().is_symlink() {
@@ -1210,21 +1134,12 @@ pub fn parent_grant_target(file: &Path) -> Result<(PathBuf, String), ExtError> {
     }
 }
 
-/// Refuses `folder` (canonical) as the folder of a `grant = "parent"` pick,
-/// granted at pick time or moved as a whole later: a drive or filesystem
-/// root (`/`, `C:\`), the home folder or one holding it, one of the user's
-/// standard folders ([`user_library_dirs`]: Downloads, Desktop, Documents,
-/// ...) or one holding one, and on Unix a mount point (another drive or
-/// filesystem mounted there, `/media/u/USB`, `/Volumes/X`). A folder inside
-/// them (`~/Downloads/Hades`) is fine.
 pub(crate) fn check_parent_folder(folder: &Path) -> Result<(), ExtError> {
     let home = dirs::home_dir().and_then(|h| std::fs::canonicalize(h).ok());
     check_parent_folder_in(folder, home.as_deref(), &user_library_dirs())?;
     check_not_mount_point(folder)
 }
 
-/// [`check_parent_folder`] but the mount point, with the `home` folder and
-/// the `library` folders given.
 pub(crate) fn check_parent_folder_in(folder: &Path, home: Option<&Path>, library: &[PathBuf]) -> Result<(), ExtError> {
     if folder.parent().is_none() {
         return Err(ExtError::Permission(format!(
@@ -1299,8 +1214,6 @@ pub(crate) fn user_library_dirs() -> Vec<PathBuf> {
     out
 }
 
-/// Refuses `folder` when another filesystem is mounted there (its device
-/// is not its parent's).
 #[cfg(unix)]
 fn check_not_mount_point(folder: &Path) -> Result<(), ExtError> {
     use std::os::unix::fs::MetadataExt;
@@ -1323,7 +1236,6 @@ fn check_not_mount_point(_folder: &Path) -> Result<(), ExtError> {
     Ok(())
 }
 
-/// A folder on device `dev` whose parent is on `parent_dev` is a mount point.
 #[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) fn is_mount_point(dev: u64, parent_dev: u64) -> bool {
     dev != parent_dev

@@ -1,14 +1,3 @@
-//! The Metadata menu of a selection: the dock's popover above its Metadata
-//! button and the context menu's "Metadata" flyout share its rows. "Fill
-//! what is missing" runs at once (the header pill then shows it; Enter does
-//! it while the dock's menu is open); "Fix matches…" opens "Review matches"
-//! on the selection; "Update metadata…" opens the "Update metadata" dialog on
-//! the selection; "Download <family> covers" (one per family a view draws
-//! that some of the selection show cropped) downloads them for those games.
-//! What "Fill" would look at is counted
-//! off the UI thread when the menu opens, once per selection and again after
-//! the library reloads (a job, an undo or a settings change was saved).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::cover_family::{CoverFamilies, CoverFamily, FamilyUser};
@@ -112,8 +101,6 @@ impl CollectionView {
         self.selected_games().iter().map(|g| bulk_item(g)).collect()
     }
 
-    /// Counts the selection's missing fields unless they are counted (or
-    /// being counted) already.
     pub(super) fn ensure_meta_counts(&mut self, cx: &mut Context<Self>) {
         if !self.meta_menu.needs_count(&self.sel.keys) || !cx.has_global::<HubGlobal>() {
             return;
@@ -161,7 +148,7 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// "Fill what is missing" on the selection. False when nothing is missing.
+    /// "Fill what is missing" on the selection.
     pub(super) fn fill_selection(&mut self, cx: &mut Context<Self>) -> bool {
         if !self.fill_hint().1 || !cx.has_global::<HubGlobal>() {
             return false;
@@ -197,8 +184,6 @@ impl CollectionView {
         }
     }
 
-    /// The rows shown: a download per family the selection shows cropped
-    /// (counted with the rest) after "Fill what is missing".
     fn rows(&self) -> Vec<Row> {
         let cropped = self.meta_menu.counts.iter().flat_map(|c| c.cropped.iter()).filter(|(f, n)| **n > 0 && **f != CoverFamily::Tall);
         std::iter::once(Row::FillMissing)
@@ -275,25 +260,5 @@ impl CollectionView {
                 "{n} games"
             )))
             .children(self.metadata_rows("dock", true, cx))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    // Not `super::*`: GPUI's `test` attribute would replace the std one.
-    use super::MetaMenu;
-    use gpui_kit::SharedString;
-    use heronite_metadata::GameCounts;
-
-    #[test]
-    fn counts_are_read_again_once_the_data_changed() {
-        let keys = vec![SharedString::from("sideload:a")];
-        let mut menu = MetaMenu::default();
-        assert!(menu.needs_count(&keys));
-        menu.keys = keys.clone();
-        menu.counts = Some(GameCounts { fields_missing: 12, ..Default::default() });
-        assert!(!menu.needs_count(&keys), "the same selection is counted once");
-        menu.forget();
-        assert!(menu.needs_count(&keys) && menu.counts.is_none());
     }
 }

@@ -21,8 +21,7 @@ pub fn in_use(root: &ModsRoot, dir: &Path) -> bool {
 }
 
 /// Takes away the mods of ours applied to `dir`, if any (a game picked up
-/// again after the app restarted has ended). Whether the folder is free of
-/// them afterwards.
+/// again after the app restarted has ended).
 pub fn release(root: &ModsRoot, dir: &Path) -> bool {
     #[cfg(not(windows))]
     {
@@ -46,7 +45,6 @@ pub fn cleanup_stale(root: &ModsRoot, keep: &[PathBuf]) {
     windows::cleanup_stale(root, keep);
 }
 
-/// The Windows half; built everywhere so its tests run on Linux too.
 #[cfg_attr(not(windows), allow(dead_code))]
 mod windows {
     use std::path::{Path, PathBuf};
@@ -59,7 +57,6 @@ mod windows {
         a == b || canon(a) == canon(b)
     }
 
-    /// Every game of the root with a deployment still in its folder.
     fn deployed(root: &ModsRoot) -> Vec<(GameDirs, PathBuf)> {
         std::fs::read_dir(root.path())
             .into_iter()

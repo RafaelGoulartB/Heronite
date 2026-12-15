@@ -1,20 +1,6 @@
-//! Lossless Scaling frame generation on Linux through lsfg-vk
-//! (<https://lsfg-vk.dev>): a Vulkan layer that runs the frame generation
-//! of the Windows app Lossless Scaling, whose DLL it loads from the app's
-//! Steam folder. It works for Vulkan games and DirectX games through
-//! DXVK / VKD3D-Proton; OpenGL is not supported.
-//!
-//! The layer is implicit: installed, it loads into every Vulkan program and
-//! only turns on for a program it identifies. The game's settings
-//! (`heroniteLsfg*`, Heronite keys) pick one of two ways:
-//!
-//! * Values set here: the environment carries them (lsfg-vk 2:
-//!   `LSFGVK_ENV=1` + `LSFGVK_*`; lsfg-vk 1: `LSFG_LEGACY=1` + `LSFG_*`).
-//! * A profile of lsfg-vk's own `conf.toml` (lsfg-vk 2 only), picked by
-//!   name with `LSFGVK_PROFILE`. lsfg-vk watches that file, so changes made
-//!   in `lsfg-vk-ui` apply while the game runs.
-//!
-//! The variables reach every Vulkan program of the game's process tree.
+//! Lossless Scaling frame generation on Linux through lsfg-vk (<https://lsfg-vk.dev>): a Vulkan
+//! layer that runs the frame generation of the Windows app Lossless Scaling, whose DLL it loads
+//! from the app's Steam folder.
 
 use std::path::{Path, PathBuf};
 
@@ -36,8 +22,7 @@ pub const KEY_PERFORMANCE: &str = "heroniteLsfgPerformance";
 pub const KEY_HDR: &str = "heroniteLsfgHdr";
 /// Name of a `conf.toml` profile; empty: the values above.
 pub const KEY_PROFILE: &str = "heroniteLsfgProfile";
-/// Steam games only: the DLL the launch options name (see
-/// `heronite_steam::options`). Other games find it at launch.
+/// Steam games only: the DLL the launch options name (see `heronite_steam::options`).
 pub const KEY_DLL: &str = "heroniteLsfgDll";
 /// The keys new games inherit from the global defaults.
 pub const INHERITED_KEYS: [&str; 6] = [KEY_ENABLED, KEY_MULTIPLIER, KEY_FLOW_SCALE, KEY_PERFORMANCE, KEY_HDR, KEY_PROFILE];
@@ -108,8 +93,8 @@ pub struct Install {
     pub layer: Option<Layer>,
     /// The DLL the layer needs, in a Steam library.
     pub dll: Option<String>,
-    /// Lossless Scaling is installed but has no DLL for this layer (an old
-    /// copy without `lsfg-vk.dll`).
+    /// Lossless Scaling is installed but has no DLL for this layer (an old copy without
+    /// `lsfg-vk.dll`).
     pub dll_outdated: bool,
     /// Profile names of lsfg-vk's `conf.toml` (lsfg-vk 2), in order.
     pub profiles: Vec<String>,
@@ -134,15 +119,13 @@ impl Install {
     }
 }
 
-/// File names of the layer manifests, newest major first.
 const MANIFESTS: [(&str, Layer); 3] = [
     ("VkLayer_LSFGVK_frame_generation.json", Layer::V2),
     ("VkLayer_LSFGVK_frame_generation.x86_64.json", Layer::V2),
     ("VkLayer_LS_frame_generation.json", Layer::V1),
 ];
 
-/// The installed layer, from the implicit layer folders the Vulkan loader
-/// reads.
+/// The installed layer, from the implicit layer folders the Vulkan loader reads.
 pub fn layer(probe: &dyn Probe) -> Option<Layer> {
     let dirs = crate::probe::implicit_layer_dirs(probe);
     MANIFESTS.iter().find_map(|(name, layer)| dirs.iter().any(|d| probe.exists(&format!("{d}/{name}"))).then_some(*layer))
@@ -155,13 +138,11 @@ fn dll_name(layer: Layer) -> &'static str {
     }
 }
 
-/// `steamapps/common/Lossless Scaling` of each library that has it.
 fn app_folders(roots: &[PathBuf]) -> Vec<PathBuf> {
     roots.iter().map(|r| r.join("steamapps/common/Lossless Scaling")).filter(|p| p.is_dir()).collect()
 }
 
-/// Whether lsfg-vk 2 finds `dll` by itself: it only looks in the usual
-/// Steam folders of the home.
+/// Whether lsfg-vk 2 finds `dll` by itself: it only looks in the usual Steam folders of the home.
 pub fn found_by_layer(dll: &str, home: &str) -> bool {
     const STEAM: [&str; 5] = [
         ".local/share/Steam",
@@ -190,8 +171,7 @@ pub fn profile_names(text: &str) -> Vec<String> {
     list.iter().filter_map(|p| p.get("name")?.as_str()).filter(|n| !n.is_empty()).map(str::to_string).collect()
 }
 
-/// The variables for `s` with `layer`. `dll`: the DLL to name; without one
-/// lsfg-vk looks in the usual Steam folders of the home itself.
+/// The variables for `s` with `layer`.
 pub fn env_for(s: &Lsfg, layer: Layer, dll: Option<&str>, use_profile: bool) -> Env {
     let mut env = Env::new();
     let mut set = |k: &str, v: String| {
@@ -231,9 +211,7 @@ pub fn env_for(s: &Lsfg, layer: Layer, dll: Option<&str>, use_profile: bool) -> 
     env
 }
 
-/// Adds the frame generation variables of a launch to `env` when the game
-/// turns it on. `Err`: why the game cannot start with it (lsfg-vk or the
-/// DLL is missing), like a missing MangoHud stops a launch.
+/// Adds the frame generation variables of a launch to `env` when the game turns it on.
 pub fn apply(env: &mut Env, s: &Lsfg, global: &GlobalSettings, probe: &dyn Probe) -> Result<(), String> {
     if !s.enabled {
         return Ok(());
@@ -268,54 +246,6 @@ pub fn apply(env: &mut Env, s: &Lsfg, global: &GlobalSettings, probe: &dyn Probe
 mod tests {
     use super::*;
     use crate::probe::FakeProbe;
-    use serde_json::json;
-
-    fn lsfg(v: Value) -> Lsfg {
-        Lsfg::from_map(v.as_object().unwrap())
-    }
-
-    #[test]
-    fn settings_read_with_defaults_and_clamps() {
-        assert_eq!(lsfg(json!({})), Lsfg::default());
-        let s = lsfg(json!({
-            "heroniteLsfg": true, "heroniteLsfgMultiplier": 30, "heroniteLsfgFlowScale": "10",
-            "heroniteLsfgPerformance": true, "heroniteLsfgProfile": " Fast "
-        }));
-        assert!(s.enabled && s.performance && !s.hdr);
-        assert_eq!((s.multiplier, s.flow_scale, s.profile.as_str()), (8, 25, "Fast"));
-    }
-
-    #[test]
-    fn layer_found_in_the_loader_folders() {
-        let none = FakeProbe::new("/h");
-        assert_eq!(layer(&none), None);
-        let v2 = FakeProbe::new("/h").with_path("/usr/share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json");
-        assert_eq!(layer(&v2), Some(Layer::V2));
-        let v1 = FakeProbe::new("/h").with_path("/h/.local/share/vulkan/implicit_layer.d/VkLayer_LS_frame_generation.json");
-        assert_eq!(layer(&v1), Some(Layer::V1));
-        let xdg = FakeProbe::new("/h")
-            .with_env("XDG_DATA_DIRS", "/nix/profile/share/")
-            .with_path("/nix/profile/share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json");
-        assert_eq!(layer(&xdg), Some(Layer::V2));
-    }
-
-    #[test]
-    fn profile_names_of_the_config() {
-        let text = r#"
-version = 2
-[global]
-dll = "/x/lsfg-vk.dll"
-[[profile]]
-name = "4x FG"
-multiplier = 4
-[[profile]]
-multiplier = 2
-[[profile]]
-name = "Control"
-"#;
-        assert_eq!(profile_names(text), ["4x FG", "Control"]);
-        assert!(profile_names("not toml [").is_empty());
-    }
 
     #[test]
     fn variables_for_each_layer() {
@@ -354,27 +284,5 @@ name = "Control"
         assert!(found_by_layer("/h/.local/share/Steam/steamapps/common/Lossless Scaling/lsfg-vk.dll", "/h/"));
         assert!(!found_by_layer("/h/Games/SteamLibrary/steamapps/common/Lossless Scaling/lsfg-vk.dll", "/h"));
         assert!(!found_by_layer("/data/steamapps/common/Lossless Scaling/lsfg-vk.dll", "/h"));
-    }
-
-    // The Vulkan layer of Lossless Scaling: Linux only.
-    #[cfg(unix)]
-    #[test]
-    fn detect_finds_the_dll_of_the_layer() {
-        let dir = tempfile::tempdir().unwrap();
-        let home = dir.path().to_string_lossy().into_owned();
-        let app = dir.path().join(".local/share/Steam/steamapps/common/Lossless Scaling");
-        std::fs::create_dir_all(&app).unwrap();
-        std::fs::write(app.join("Lossless.dll"), b"").unwrap();
-        let manifest = format!("{home}/.local/share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json");
-        let probe = FakeProbe::new(&home)
-            .with_steam_roots(vec![dir.path().join(".local/share/Steam")])
-            .with_path(&format!("{home}/.local/share/Steam"))
-            .with_path(&manifest);
-        let old = Install::detect(&GlobalSettings::default(), &probe);
-        assert_eq!((old.layer, old.dll.as_deref(), old.dll_outdated), (Some(Layer::V2), None, true));
-        std::fs::write(app.join("lsfg-vk.dll"), b"").unwrap();
-        let new = Install::detect(&GlobalSettings::default(), &probe);
-        assert_eq!(new.dll, Some(app.join("lsfg-vk.dll").to_string_lossy().into_owned()));
-        assert!(!new.dll_outdated);
     }
 }

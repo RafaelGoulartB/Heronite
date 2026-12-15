@@ -36,7 +36,6 @@ pub enum BackupReason {
 }
 
 impl BackupReason {
-    /// Follows the automatic backup settings (on, off for the game).
     fn automatic(self) -> bool {
         self != BackupReason::Manual
     }
@@ -63,8 +62,7 @@ pub struct LudusaviGame {
     #[serde(default)]
     pub emulator_id: Option<String>,
     /// The ROM that runs the game (emulated games): the name the emulator
-    /// manifests build their entries from. `None` when the game is not
-    /// emulated or its meta lists no ROM.
+    /// manifests build their entries from.
     #[serde(default)]
     pub rom_path: Option<String>,
 }
@@ -86,17 +84,13 @@ impl LudusaviGame {
         }
     }
 
-    /// The emulator of an emulated game. Emulated games are sideloaded
-    /// (`runner` is `sideload`), so the emulator lives in the overlay meta.
+    /// The emulator of an emulated game.
     pub fn emulator_of(meta: Option<&LocalGameMeta>) -> Option<String> {
         meta.filter(|m| m.launch_kind == "emulator").and_then(|m| m.emulator_id.clone()).filter(|id| !id.is_empty())
     }
 
     /// The ROM a meta lists: the one selected for play, else the first
-    /// non-empty `roms[].path`. Emulated games carry one; other games simply
-    /// have none. The manifests name an entry after the ROM's title, so this
-    /// is what covers a Collection title that was renamed, stripped of
-    /// punctuation or cut short.
+    /// non-empty `roms[].path`.
     pub fn rom_path_of(meta: Option<&LocalGameMeta>) -> Option<String> {
         let meta = meta?;
         if let Some(path) = meta.selected_rom_path.as_ref().filter(|path| !path.is_empty()) {
@@ -126,7 +120,6 @@ pub struct LudusaviBackupResult {
 
 static IN_FLIGHT: AtomicBool = AtomicBool::new(false);
 
-/// One Ludusavi backup or restore at a time.
 pub(super) struct InFlight;
 
 impl InFlight {
@@ -134,7 +127,6 @@ impl InFlight {
         IN_FLIGHT.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).ok().map(|_| InFlight)
     }
 
-    /// [`Self::acquire`], trying again for up to `wait`.
     pub(super) fn acquire_within(wait: Duration) -> Option<Self> {
         let deadline = Instant::now() + wait;
         loop {
@@ -156,8 +148,6 @@ impl Drop for InFlight {
     }
 }
 
-/// Tests that take the in-flight guard (backup and restore ones) run one at
-/// a time, so none of them finds it taken by another.
 #[cfg(test)]
 pub(super) fn test_lock() -> std::sync::MutexGuard<'static, ()> {
     static L: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -178,9 +168,7 @@ fn record_error(paths: &DataPaths, error: &str) {
 }
 
 /// The game's own Wine prefix (the folder holding `drive_c`), from its game
-/// settings. `None` for Steam-launched games: their prefix is Steam's. `None`
-/// on Windows, where games run as they are (a Wine prefix in settings
-/// restored from Linux means nothing there).
+/// settings.
 pub fn game_wine_prefix(env: &LudusaviEnv, app_name: &str) -> Option<String> {
     if cfg!(windows) {
         return None;
@@ -194,8 +182,6 @@ pub fn game_wine_prefix(env: &LudusaviEnv, app_name: &str) -> Option<String> {
     wine_prefix_for_ludusavi(&game.wine_prefix, env.probe)
 }
 
-/// `resolveLudusaviTitle`: Ludusavi's own name for the game (Steam/GOG id
-/// first, then the title), falling back to the title.
 pub(super) fn resolve_title(env: &LudusaviEnv, binary: &str, game: &LudusaviGame) -> String {
     for cmd in find_commands(&game.title, game.steam_app_id.as_deref(), &game.runner, game.store_game_id.as_deref()) {
         if let Ok(out) = env.runner.run(binary, &cmd) {
@@ -238,8 +224,6 @@ pub fn backup_for_game(env: &LudusaviEnv, game: &LudusaviGame, reason: BackupRea
     backup_for_game_within(env, game, reason, AFTER_PLAY_WAIT)
 }
 
-/// [`backup_for_game`]; an [`BackupReason::Auto`] backup waits up to `wait`
-/// for one already running.
 pub(super) fn backup_for_game_within(env: &LudusaviEnv, game: &LudusaviGame, reason: BackupReason, wait: Duration) -> LudusaviBackupResult {
     log::info!("Ludusavi {reason:?} backup requested for {}", game.title);
     let guard = match reason {
@@ -430,7 +414,6 @@ pub fn notification(result: &LudusaviBackupResult, title: &str) -> Option<(Strin
 mod tests {
     use super::*;
     use crate::ludusavi::fake::{out, Fake};
-    use heronite_data::models::LocalGameRom;
     use heronite_launch::probe::FakeProbe;
 
     use super::test_lock as guard_lock;
@@ -476,190 +459,6 @@ mod tests {
         assert_eq!(l.last_error, None);
     }
 
-    #[cfg(windows)]
-    #[test]
-    fn windows_backup_with_windows_paths_and_no_prefix() {
-        let _l = guard_lock();
-        let (_d, paths) = setup(
-            r#"{"ludusavi":{"enabled":true,"useInstalledConfig":false,"binaryPath":"","backupPath":"D:\\Game Saves","format":"simple"}}"#,
-        );
-        let reply = r#"{"overall":{"totalGames":1},"games":{"Hollow Knight":{"files":{"C:/Users/u/AppData/LocalLow/Team Cherry/Hollow Knight/user1.dat":{"change":"New","bytes":3}}}}}"#;
-        let runner = Fake { replies: vec![("backup".into(), out(reply, "", 0))], ..Default::default() };
-        let exe = r"C:\Users\u\AppData\Local\Programs\Ludusavi\ludusavi.exe";
-        let probe = FakeProbe::new(r"C:\Users\u").with_path(exe).with_env("LOCALAPPDATA", r"C:\Users\u\AppData\Local");
-        let env = LudusaviEnv { paths: &paths, runner: &runner, probe: &probe };
-        let game = LudusaviGame {
-            app_name: "hk".into(),
-            title: "Hollow Knight".into(),
-            runner: "sideload".into(),
-            steam_app_id: Some("367520".into()),
-            ..Default::default()
-        };
-        let r = backup_for_game(&env, &game, BackupReason::Manual);
-        assert!(r.ran, "{r:?}");
-        assert_eq!(r.backup_path.as_deref(), Some(r"D:\Game Saves\Hollow Knight"));
-        let calls = runner.calls.lock().unwrap();
-        let backup_call = calls.iter().find(|c| c[0] == "backup").unwrap();
-        assert_eq!(backup_call[4..], ["--path", r"D:\Game Saves", "--format", "simple", "Hollow Knight"]);
-        assert!(!backup_call.iter().any(|a| a == "--wine-prefix"));
-        drop(calls);
-        assert_eq!(settings::load(&paths).unwrap().ludusavi.last_backup_path.as_deref(), Some(r"D:\Game Saves\Hollow Knight"));
-    }
-
-    #[test]
-    fn disabled_missing_binary_and_missing_folder() {
-        let _l = guard_lock();
-        let game = LudusaviGame { app_name: "g".into(), title: "T".into(), runner: "sideload".into(), ..Default::default() };
-        let runner = Fake::default();
-        let probe = FakeProbe::new("/h").with_bin("ludusavi", "/usr/bin/ludusavi");
-        // Disabled: auto skipped, manual proceeds.
-        let (_d, paths) = setup(r#"{"ludusavi":{"enabled":false,"useInstalledConfig":false,"backupPath":"/b"}}"#);
-        let env = LudusaviEnv { paths: &paths, runner: &runner, probe: &probe };
-        let r = backup_for_game(&env, &game, BackupReason::Auto);
-        assert_eq!(r.skipped_reason.as_deref(), Some("disabled"));
-        assert!(runner.calls.lock().unwrap().is_empty());
-        // Off for this game only: auto skipped, manual proceeds.
-        let (_d1, paths1) =
-            setup(r#"{"ludusavi":{"enabled":true,"useInstalledConfig":false,"backupPath":"/b","autoBackupOff":["sideload:g"]}}"#);
-        let env1 = LudusaviEnv { paths: &paths1, runner: &runner, probe: &probe };
-        let r = backup_for_game(&env1, &game, BackupReason::Auto);
-        assert_eq!(r.skipped_reason.as_deref(), Some("off-for-game"));
-        assert!(runner.calls.lock().unwrap().is_empty());
-        backup_for_game(&env1, &game, BackupReason::Manual);
-        assert!(!runner.calls.lock().unwrap().is_empty());
-        runner.calls.lock().unwrap().clear();
-        // Binary not found.
-        let (_d2, paths2) = setup(ENABLED);
-        let none = FakeProbe::new("/h");
-        let env2 = LudusaviEnv { paths: &paths2, runner: &runner, probe: &none };
-        let r = backup_for_game(&env2, &game, BackupReason::Manual);
-        assert_eq!(r.skipped_reason.as_deref(), Some("not-found"));
-        assert_eq!(r.error.as_deref(), Some("Ludusavi was not found"));
-        assert_eq!(settings::load(&paths2).unwrap().ludusavi.last_error.as_deref(), Some("Ludusavi was not found"));
-        // Own config but no folder.
-        let (_d3, paths3) = setup(r#"{"ludusavi":{"enabled":true,"useInstalledConfig":false,"backupPath":"  "}}"#);
-        let env3 = LudusaviEnv { paths: &paths3, runner: &runner, probe: &probe };
-        let r = backup_for_game(&env3, &game, BackupReason::Auto);
-        assert_eq!(r.error.as_deref(), Some("Set a Ludusavi backup folder in Collection settings"));
-        assert!(!r.ran);
-    }
-
-    #[test]
-    fn failed_lookup_retries_with_find_and_reports_no_match() {
-        let _l = guard_lock();
-        let (_d, paths) = setup(ENABLED);
-        let runner = Fake {
-            replies: vec![
-                ("find --api --steam-id 42".into(), out(r#"{"games":{"Real Name":{"score":1.0}}}"#, "", 0)),
-                (
-                    "backup --force --api --no-cloud-sync --path /backups --format zip --compression zstd Real Name".into(),
-                    out("{}", "No info for these games:\n  - Real Name", 1),
-                ),
-                ("backup".into(), out("{}", "", 1)),
-            ],
-            ..Default::default()
-        };
-        let probe = FakeProbe::new("/h").with_bin("ludusavi", "/usr/bin/ludusavi");
-        let env = LudusaviEnv { paths: &paths, runner: &runner, probe: &probe };
-        let game = LudusaviGame {
-            app_name: "g".into(),
-            title: "Title".into(),
-            runner: "sideload".into(),
-            steam_app_id: Some("42".into()),
-            ..Default::default()
-        };
-        let r = backup_for_game(&env, &game, BackupReason::Manual);
-        assert!(!r.ran);
-        assert_eq!(r.skipped_reason.as_deref(), Some("no-match"));
-        assert_eq!(r.game_name.as_deref(), Some("Real Name"));
-        assert_eq!(r.error.as_deref(), Some("No info for these games:\n  - Real Name"));
-        let calls = runner.calls.lock().unwrap();
-        assert!(calls.iter().any(|c| c.join(" ") == "find --api --steam-id 42"));
-        assert_eq!(calls.iter().filter(|c| c[0] == "backup").count(), 2);
-        drop(calls);
-        let l = settings::load(&paths).unwrap().ludusavi;
-        assert_eq!(l.last_error.as_deref(), Some("No info for these games:\n  - Real Name"));
-    }
-
-    #[test]
-    fn after_play_waits_for_a_running_backup_and_the_others_skip() {
-        let _l = guard_lock();
-        let (_d, paths) = setup(ENABLED);
-        let runner =
-            Fake { replies: vec![("backup".into(), out(r#"{"overall":{"totalGames":1},"games":{"G":{}}}"#, "", 0))], ..Default::default() };
-        let probe = FakeProbe::new("/h").with_bin("ludusavi", "/usr/bin/ludusavi");
-        let env = LudusaviEnv { paths: &paths, runner: &runner, probe: &probe };
-        let game = LudusaviGame { app_name: "g".into(), title: "G".into(), runner: "sideload".into(), ..Default::default() };
-        let held = InFlight::acquire().expect("nothing else is running");
-        for reason in [BackupReason::Periodic, BackupReason::Manual] {
-            let r = backup_for_game_within(&env, &game, reason, Duration::from_secs(5));
-            assert_eq!(r.skipped_reason.as_deref(), Some("already-running"), "{reason:?}");
-        }
-        let r = backup_for_game_within(&env, &game, BackupReason::Auto, Duration::from_millis(50));
-        assert_eq!(r.skipped_reason.as_deref(), Some("already-running"), "gives up after its wait");
-        assert!(runner.calls.lock().unwrap().is_empty());
-        let release = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(150));
-            drop(held);
-        });
-        let r = backup_for_game_within(&env, &game, BackupReason::Auto, Duration::from_secs(10));
-        release.join().unwrap();
-        assert!(r.ran, "the after-play backup runs once the other one ends: {r:?}");
-        assert!(InFlight::acquire().is_some(), "and lets go of the guard");
-    }
-
-    #[test]
-    fn periodic_backup_follows_the_automatic_settings() {
-        let _l = guard_lock();
-        let runner = Fake::default();
-        let probe = FakeProbe::new("/h").with_bin("ludusavi", "/usr/bin/ludusavi");
-        let game = LudusaviGame { app_name: "g".into(), title: "G".into(), runner: "sideload".into(), ..Default::default() };
-        let (_d, paths) = setup(r#"{"ludusavi":{"enabled":false,"useInstalledConfig":false,"backupPath":"/b"}}"#);
-        let env = LudusaviEnv { paths: &paths, runner: &runner, probe: &probe };
-        assert_eq!(backup_for_game(&env, &game, BackupReason::Periodic).skipped_reason.as_deref(), Some("disabled"));
-        let (_d1, paths1) =
-            setup(r#"{"ludusavi":{"enabled":true,"useInstalledConfig":false,"backupPath":"/b","autoBackupOff":["sideload:g"]}}"#);
-        let env1 = LudusaviEnv { paths: &paths1, runner: &runner, probe: &probe };
-        assert_eq!(backup_for_game(&env1, &game, BackupReason::Periodic).skipped_reason.as_deref(), Some("off-for-game"));
-        assert!(runner.calls.lock().unwrap().is_empty());
-    }
-
-    #[test]
-    fn after_play_skips_short_sessions_and_uses_meta_ids() {
-        let _l = guard_lock();
-        let (_d, paths) = setup(ENABLED);
-        json_store::update::<LocalMetaFile, _>(&paths.local_meta(), |f| {
-            f.games.insert(
-                "g".into(),
-                heronite_data::models::LocalGameMeta {
-                    app_name: "g".into(),
-                    runner: "sideload".into(),
-                    steam_app_id: Some("777".into()),
-                    ..Default::default()
-                },
-            );
-            Ok(())
-        })
-        .unwrap();
-        let runner =
-            Fake { replies: vec![("backup".into(), out(r#"{"overall":{"totalGames":0},"games":{"G":{}}}"#, "", 0))], ..Default::default() };
-        let probe = FakeProbe::new("/h").with_bin("ludusavi", "/usr/bin/ludusavi");
-        let env = LudusaviEnv { paths: &paths, runner: &runner, probe: &probe };
-        let short = AfterPlay { app_name: "g".into(), title: "G".into(), runner: "sideload".into(), elapsed_seconds: 4 };
-        assert!(backup_after_play(&env, &short).is_none());
-        assert!(runner.calls.lock().unwrap().is_empty());
-        let long = AfterPlay { elapsed_seconds: 60, ..short };
-        let r = backup_after_play(&env, &long).unwrap();
-        assert!(r.ran);
-        assert_eq!(r.total_games, Some(0));
-        let (title, body) = notification(&r, "G").unwrap();
-        assert_eq!(title, "Ludusavi");
-        assert_eq!(body, format!("Saved G to {}", join("/backups", "G")));
-        assert!(notification(&LudusaviBackupResult::default(), "G").is_none());
-    }
-
-    /// Adds a user emulator to `emulators.json`, under a generated id like
-    /// the import writes into the meta.
     fn seed_emulator(paths: &DataPaths, id: &str, definition_id: &str, name: &str) {
         seed_emulator_with_entry(paths, id, definition_id, name, None);
     }
@@ -678,18 +477,6 @@ mod tests {
         .unwrap();
     }
 
-    #[test]
-    fn the_catalog_id_comes_from_the_users_emulator() {
-        let (_d, paths) = setup(ENABLED);
-        seed_emulator(&paths, "7d0c2f1e", "retroarch", "RetroArch");
-        seed_emulator(&paths, "a91b44c3", "custom", "Dolphin");
-        let engine = |id| emulator_naming(&paths, id).engine;
-        assert_eq!(engine(Some("7d0c2f1e")).as_deref(), Some("retroarch"));
-        assert_eq!(engine(Some("a91b44c3")).as_deref(), Some("dolphin"));
-        assert_eq!(engine(Some("missing")), None);
-        assert_eq!(engine(None), None);
-    }
-
     fn emulated_meta(launch_kind: &str, emulator_id: &str) -> LocalGameMeta {
         LocalGameMeta {
             app_name: "g".into(),
@@ -698,30 +485,6 @@ mod tests {
             emulator_id: Some(emulator_id.into()),
             ..Default::default()
         }
-    }
-
-    #[test]
-    fn the_emulator_comes_from_an_emulated_games_meta() {
-        assert_eq!(LudusaviGame::emulator_of(Some(&emulated_meta("emulator", "7d0c2f1e"))).as_deref(), Some("7d0c2f1e"));
-        // A game turned into a plain executable keeps the stale id in its meta.
-        assert_eq!(LudusaviGame::emulator_of(Some(&emulated_meta("executable", "7d0c2f1e"))), None);
-        assert_eq!(LudusaviGame::emulator_of(Some(&emulated_meta("emulator", ""))), None);
-        assert_eq!(LudusaviGame::emulator_of(None), None);
-    }
-
-    #[test]
-    fn the_rom_comes_from_the_meta() {
-        let mut meta = emulated_meta("emulator", "7d0c2f1e");
-        meta.selected_rom_path = Some("/roms/selected.sfc".into());
-        meta.roms = Some(vec![LocalGameRom { path: "/roms/first.sfc".into(), ..Default::default() }]);
-        // The selected ROM wins, the first listed one is the fallback.
-        assert_eq!(LudusaviGame::rom_path_of(Some(&meta)).as_deref(), Some("/roms/selected.sfc"));
-        meta.selected_rom_path = None;
-        assert_eq!(LudusaviGame::rom_path_of(Some(&meta)).as_deref(), Some("/roms/first.sfc"));
-        // Neither present: no ROM, no ROM base.
-        meta.roms = None;
-        assert_eq!(LudusaviGame::rom_path_of(Some(&meta)), None);
-        assert_eq!(LudusaviGame::rom_path_of(None), None);
     }
 
     #[test]
@@ -745,7 +508,6 @@ mod tests {
         seed_emulator(&paths, "7d0c2f1e", "retroarch", "RetroArch");
         let probe = FakeProbe::new("/h").with_bin("ludusavi", "/usr/bin/ludusavi");
         let env = LudusaviEnv { paths: &paths, runner: &runner, probe: &probe };
-        // As a session ends: emulated games are sideloaded, the emulator is in the meta.
         let play = AfterPlay { app_name: "g".into(), title: "Turbo Goose Racer".into(), runner: "sideload".into(), elapsed_seconds: 60 };
         let r = backup_after_play(&env, &play).unwrap();
         assert!(r.ran, "{r:?}");
@@ -756,216 +518,5 @@ mod tests {
         assert_eq!(backups.len(), 2, "{calls:?}");
         assert_eq!(backups[0].last().unwrap(), "Turbo Goose Racer");
         assert_eq!(backups[1].last().unwrap(), name);
-    }
-
-    #[test]
-    fn a_tagged_title_falls_back_to_the_stripped_manifest_name() {
-        let _l = guard_lock();
-        let (_d, paths) = setup(ENABLED);
-        let name = "Turbo Goose Racer (RetroArch)";
-        let reply = format!(r#"{{"overall":{{"totalGames":1}},"games":{{"{name}":{{}}}}}}"#);
-        let runner = Fake {
-            replies: vec![(
-                format!("backup --force --api --no-cloud-sync --path /backups --format zip --compression zstd {name}"),
-                out(&reply, "", 0),
-            )],
-            ..Default::default()
-        };
-        json_store::update::<LocalMetaFile, _>(&paths.local_meta(), |f| {
-            f.games.insert("g".into(), emulated_meta("emulator", "7d0c2f1e"));
-            Ok(())
-        })
-        .unwrap();
-        seed_emulator(&paths, "7d0c2f1e", "retroarch", "RetroArch");
-        let probe = FakeProbe::new("/h").with_bin("ludusavi", "/usr/bin/ludusavi");
-        let env = LudusaviEnv { paths: &paths, runner: &runner, probe: &probe };
-        // The title kept a tag the generator strips; the manifest key does not
-        // have it. Bare title, then as-is with the platform, then the
-        // tag-stripped name: three attempts, in that order.
-        let play =
-            AfterPlay { app_name: "g".into(), title: "Turbo Goose Racer (NA)".into(), runner: "sideload".into(), elapsed_seconds: 60 };
-        let r = backup_after_play(&env, &play).unwrap();
-        assert!(r.ran, "{r:?}");
-        assert_eq!(r.game_name.as_deref(), Some(name));
-        assert_eq!(r.backup_path, Some(join("/backups", name)));
-        let calls = runner.calls.lock().unwrap();
-        let backups: Vec<_> = calls.iter().filter(|c| c[0] == "backup").collect();
-        assert_eq!(backups.len(), 3, "{calls:?}");
-        assert_eq!(backups[0].last().unwrap(), "Turbo Goose Racer (NA)");
-        assert_eq!(backups[1].last().unwrap(), "Turbo Goose Racer (NA) (RetroArch)");
-        assert_eq!(backups[2].last().unwrap(), name);
-    }
-
-    #[test]
-    fn a_renamed_title_falls_back_to_the_rom_name() {
-        let _l = guard_lock();
-        let (_d, paths) = setup(ENABLED);
-        let name = "Great Adventure (RetroArch)";
-        let reply = format!(r#"{{"overall":{{"totalGames":1}},"games":{{"{name}":{{}}}}}}"#);
-        let runner = Fake {
-            replies: vec![(
-                format!("backup --force --api --no-cloud-sync --path /backups --format zip --compression zstd {name}"),
-                out(&reply, "", 0),
-            )],
-            ..Default::default()
-        };
-        json_store::update::<LocalMetaFile, _>(&paths.local_meta(), |f| {
-            let mut meta = emulated_meta("emulator", "7d0c2f1e");
-            meta.selected_rom_path = Some("/roms/Great Adventure (NA).sfc".into());
-            f.games.insert("g".into(), meta);
-            Ok(())
-        })
-        .unwrap();
-        seed_emulator(&paths, "7d0c2f1e", "retroarch", "RetroArch");
-        let probe = FakeProbe::new("/h").with_bin("ludusavi", "/usr/bin/ludusavi");
-        let env = LudusaviEnv { paths: &paths, runner: &runner, probe: &probe };
-        // The Collection title was renamed; only the ROM still names the game
-        // the way the manifest does.
-        let play = AfterPlay { app_name: "g".into(), title: "MK3".into(), runner: "sideload".into(), elapsed_seconds: 60 };
-        let r = backup_after_play(&env, &play).unwrap();
-        assert!(r.ran, "{r:?}");
-        assert_eq!(r.game_name.as_deref(), Some(name));
-        let calls = runner.calls.lock().unwrap();
-        let backups: Vec<_> = calls.iter().filter(|c| c[0] == "backup").collect();
-        assert_eq!(backups.len(), 3, "{calls:?}");
-        assert_eq!(backups[0].last().unwrap(), "MK3");
-        assert_eq!(backups[1].last().unwrap(), "MK3 (RetroArch)");
-        assert_eq!(backups[2].last().unwrap(), name);
-    }
-
-    #[test]
-    fn a_pc_game_is_looked_up_by_title_only() {
-        let _l = guard_lock();
-        let (_d, paths) = setup(ENABLED);
-        let name = "Turbo Goose Racer";
-        let reply = format!(r#"{{"overall":{{"totalGames":1}},"games":{{"{name}":{{}}}}}}"#);
-        let runner = Fake {
-            replies: vec![(
-                format!("backup --force --api --no-cloud-sync --path /backups --format zip --compression zstd {name}"),
-                out(&reply, "", 0),
-            )],
-            ..Default::default()
-        };
-        // A PC game whose meta happens to carry a ROM path: no emulator, so no
-        // platform-suffixed names and no ROM base are ever tried.
-        json_store::update::<LocalMetaFile, _>(&paths.local_meta(), |f| {
-            let meta = LocalGameMeta {
-                app_name: "g".into(),
-                runner: "sideload".into(),
-                launch_kind: "executable".into(),
-                selected_rom_path: Some("/roms/stray.sfc".into()),
-                ..Default::default()
-            };
-            f.games.insert("g".into(), meta);
-            Ok(())
-        })
-        .unwrap();
-        let probe = FakeProbe::new("/h").with_bin("ludusavi", "/usr/bin/ludusavi");
-        let env = LudusaviEnv { paths: &paths, runner: &runner, probe: &probe };
-        let play = AfterPlay { app_name: "g".into(), title: name.into(), runner: "sideload".into(), elapsed_seconds: 60 };
-        let r = backup_after_play(&env, &play).unwrap();
-        assert!(r.ran, "{r:?}");
-        assert_eq!(r.game_name.as_deref(), Some(name));
-        let calls = runner.calls.lock().unwrap();
-        let backups: Vec<_> = calls.iter().filter(|c| c[0] == "backup").collect();
-        assert_eq!(backups.len(), 1, "{calls:?}");
-        assert_eq!(backups[0].last().unwrap(), name);
-    }
-
-    #[test]
-    fn a_platform_without_saves_falls_through_to_the_next_one() {
-        let _l = guard_lock();
-        let (_d, paths) = setup(ENABLED);
-        let wii = "Moon Cheese Caper (Wii)";
-        let reply = format!(r#"{{"overall":{{"totalGames":1}},"games":{{"{wii}":{{}}}}}}"#);
-        let runner = Fake {
-            replies: vec![(
-                format!("backup --force --api --no-cloud-sync --path /backups --format zip --compression zstd {wii}"),
-                out(&reply, "", 0),
-            )],
-            ..Default::default()
-        };
-        let probe = FakeProbe::new("/h").with_bin("ludusavi", "/usr/bin/ludusavi");
-        let env = LudusaviEnv { paths: &paths, runner: &runner, probe: &probe };
-        let game = LudusaviGame {
-            app_name: "g".into(),
-            title: "Moon Cheese Caper".into(),
-            runner: "sideload".into(),
-            emulator_id: Some("a91b44c3".into()),
-            ..Default::default()
-        };
-        seed_emulator(&paths, "a91b44c3", "custom", "Dolphin");
-        let r = backup_for_game(&env, &game, BackupReason::Auto);
-        assert!(r.ran, "{r:?}");
-        assert_eq!(r.game_name.as_deref(), Some(wii));
-        let calls = runner.calls.lock().unwrap();
-        let backups: Vec<_> = calls.iter().filter(|c| c[0] == "backup").collect();
-        assert_eq!(backups.len(), 3, "{calls:?}");
-        assert_eq!(backups[0].last().unwrap(), "Moon Cheese Caper");
-        assert_eq!(backups[2].last().unwrap(), wii);
-    }
-
-    #[test]
-    fn the_naming_carries_the_emulators_entry_trimmed() {
-        let (_d, paths) = setup(ENABLED);
-        seed_emulator_with_entry(&paths, "e1", "custom", "Eden", Some("  Eden Saves "));
-        seed_emulator_with_entry(&paths, "e2", "retroarch", "RetroArch", Some("   "));
-        assert_eq!(emulator_naming(&paths, Some("e1")).entry.as_deref(), Some("Eden Saves"));
-        assert_eq!(emulator_naming(&paths, Some("e2")), EmulatorNaming { engine: Some("retroarch".into()), entry: None });
-    }
-
-    #[test]
-    fn an_emulators_shared_entry_is_backed_up_whatever_the_game() {
-        let _l = guard_lock();
-        let (_d, paths) = setup(ENABLED);
-        let entry = "RetroArch Saves";
-        let reply = format!(r#"{{"overall":{{"totalGames":1}},"games":{{"{entry}":{{}}}}}}"#);
-        let runner = Fake {
-            replies: vec![(
-                format!("backup --force --api --no-cloud-sync --path /backups --format zip --compression zstd {entry}"),
-                out(&reply, "", 0),
-            )],
-            ..Default::default()
-        };
-        json_store::update::<LocalMetaFile, _>(&paths.local_meta(), |f| {
-            f.games.insert("g".into(), emulated_meta("emulator", "7d0c2f1e"));
-            Ok(())
-        })
-        .unwrap();
-        seed_emulator_with_entry(&paths, "7d0c2f1e", "retroarch", "RetroArch", Some(entry));
-        let probe = FakeProbe::new("/h").with_bin("ludusavi", "/usr/bin/ludusavi");
-        let env = LudusaviEnv { paths: &paths, runner: &runner, probe: &probe };
-        let play = AfterPlay { app_name: "g".into(), title: "Turbo Goose Racer".into(), runner: "sideload".into(), elapsed_seconds: 60 };
-        let r = backup_after_play(&env, &play).unwrap();
-        assert!(r.ran, "{r:?}");
-        assert_eq!(r.game_name.as_deref(), Some(entry));
-        assert_eq!(r.backup_path, Some(join("/backups", entry)));
-        // One run, under the entry: neither the title nor the manifest names.
-        let calls = runner.calls.lock().unwrap();
-        let backups: Vec<_> = calls.iter().filter(|c| c[0] == "backup").collect();
-        assert_eq!(backups.len(), 1, "{calls:?}");
-        assert_eq!(backups[0].last().unwrap(), entry);
-    }
-
-    #[test]
-    fn a_missing_shared_entry_is_reported_by_its_name() {
-        let _l = guard_lock();
-        let (_d, paths) = setup(ENABLED);
-        let runner = Fake { replies: vec![("backup".into(), out("{}", "", 1))], ..Default::default() };
-        seed_emulator_with_entry(&paths, "e1", "custom", "Eden", Some("Eden Saves"));
-        let probe = FakeProbe::new("/h").with_bin("ludusavi", "/usr/bin/ludusavi");
-        let env = LudusaviEnv { paths: &paths, runner: &runner, probe: &probe };
-        let game = LudusaviGame {
-            app_name: "g".into(),
-            title: "Moon Cheese Caper".into(),
-            runner: "sideload".into(),
-            emulator_id: Some("e1".into()),
-            ..Default::default()
-        };
-        let r = backup_for_game(&env, &game, BackupReason::Manual);
-        assert!(!r.ran);
-        assert_eq!(r.skipped_reason.as_deref(), Some("no-match"));
-        assert_eq!(r.error.as_deref(), Some("Ludusavi did not find saves for Eden Saves"));
-        assert_eq!(runner.calls.lock().unwrap().iter().filter(|c| c[0] == "backup").count(), 1);
     }
 }

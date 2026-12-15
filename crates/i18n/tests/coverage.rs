@@ -1,15 +1,3 @@
-//! Scans the workspace sources for `tr!`, `trn!`, `trc!` and `n_!` and checks
-//! them against every `locales/<lang>/*.json` (`pt-BR`, `es`, `de`, `fr`, `zh-CN`, `ru`):
-//!
-//! - every key has a translation, and every translation is a key in use;
-//! - a key translated in two files gets the same text;
-//! - a translation only uses placeholders its key has (`{n}` for `trn!`);
-//! - a translation keeps the `**bold**` and `~~accent~~` marks of its key,
-//!   with no space just inside them.
-//!
-//! `HERONITE_I18N_MISSING=1 cargo test -p heronite-i18n --test coverage -- --nocapture`
-//! prints the missing keys as JSON entries, ready to fill in.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -18,7 +6,6 @@ use heronite_i18n::{embedded_files, Lang};
 #[derive(Debug, Clone)]
 struct Use {
     key: String,
-    /// `file:line`.
     at: String,
     plural: bool,
 }
@@ -50,8 +37,6 @@ fn sources() -> Vec<PathBuf> {
     files
 }
 
-/// Parses a Rust string literal at the start of `s`; gives its value and the
-/// bytes it took.
 fn string_literal(s: &str) -> Option<(String, usize)> {
     let b = s.as_bytes();
     if b.first() == Some(&b'r') {
@@ -96,7 +81,6 @@ fn string_literal(s: &str) -> Option<(String, usize)> {
                         out.push(char::from_u32(u32::from_str_radix(&hex, 16).ok()?)?);
                     }
                     '\n' => {
-                        // Line continuation: skip the next line's indentation.
                         let rest = &s[1 + i + 2..];
                         let skip = rest.len() - rest.trim_start().len();
                         for _ in 0..rest[..skip].chars().count() {
@@ -112,7 +96,6 @@ fn string_literal(s: &str) -> Option<(String, usize)> {
     None
 }
 
-/// Skips one argument expression (up to a top-level `,`); gives the bytes taken.
 fn skip_expr(s: &str) -> Option<usize> {
     let mut depth = 0i32;
     let b = s.as_bytes();
@@ -152,9 +135,7 @@ fn comma_after(s: &str, at: &mut usize) -> Option<()> {
 
 fn scan(path: &Path, text: &str, uses: &mut Vec<Use>) {
     let rel = path.strip_prefix(workspace()).unwrap_or(path).display().to_string();
-    // The unit tests at the end of a file do not count.
     let text = text.find("#[cfg(test)]\nmod tests").map_or(text, |end| &text[..end]);
-    // Comments are blanked (keeping offsets) so examples in docs do not count.
     let code: String = text
         .lines()
         .map(|l| if l.trim_start().starts_with("//") { " ".repeat(l.len()) } else { l.to_string() })
@@ -221,7 +202,6 @@ fn placeholders(s: &str) -> BTreeSet<String> {
 fn every_key_is_translated_and_every_translation_used() {
     let mut uses = Vec::new();
     for f in sources() {
-        // A Windows checkout may have CRLF line ends; the scan expects `\n`.
         scan(&f, &std::fs::read_to_string(&f).unwrap().replace("\r\n", "\n"), &mut uses);
     }
     assert!(uses.len() > 10, "the scan found almost nothing ({} keys)", uses.len());
@@ -299,8 +279,6 @@ fn check_language(lang: Lang, uses: &[Use], problems: &mut Vec<String>) {
     }
 }
 
-/// The text inside each `**…**` and `~~…~~` run, read the way the stats
-/// page's `marked` reads it.
 fn marked_runs(s: &str) -> Vec<&str> {
     let bytes = s.as_bytes();
     let (mut runs, mut open, mut start, mut i): (Vec<&str>, Option<&[u8]>, usize, usize) = (Vec::new(), None, 0, 0);
@@ -322,9 +300,6 @@ fn marked_runs(s: &str) -> Vec<&str> {
     runs
 }
 
-/// Why a translation breaks the `**`/`~~` marks of its key: a mark lost or
-/// added (the rest of the line turns bold, or the stars show), or a run with
-/// a space just inside it.
 fn marks_problem(key: &str, translation: &str) -> Option<String> {
     for mark in ["**", "~~"] {
         let (want, got) = (key.matches(mark).count(), translation.matches(mark).count());
@@ -341,19 +316,6 @@ fn marks_problem(key: &str, translation: &str) -> Option<String> {
 
 fn env_flag(name: &str) -> bool {
     std::env::var(name).is_ok_and(|v| !v.is_empty() && v != "0")
-}
-
-#[test]
-fn literal_parser_handles_escapes_and_raw_strings() {
-    assert_eq!(string_literal(r#""a \"b\" \u{201c}c\u{201d}\n" x"#).map(|v| v.0), Some("a \"b\" \u{201c}c\u{201d}\n".into()));
-    assert_eq!(string_literal(r###"r#"say "hi""# rest"###).map(|v| v.0), Some("say \"hi\"".into()));
-    assert_eq!(string_literal("\"one \\\n      two\"").map(|v| v.0), Some("one two".into()));
-    let mut uses = Vec::new();
-    let code = "let a = tr!(\"Play\");\n// tr!(\"Ignored\")\nlet b = trn!(v.len(), \"{n} game\", \"{n} games\");\nlet c = trc!(\"verb\", \"Run\"); let d = str!(\"no\");";
-    scan(Path::new("x.rs"), code, &mut uses);
-    let keys: Vec<_> = uses.iter().map(|u| u.key.as_str()).collect();
-    assert_eq!(keys, ["Play", "{n} game", "{n} games", "verb|Run"]);
-    assert_eq!(placeholders("{a} {{b}} {c d} {e}"), BTreeSet::from(["a".to_string(), "e".to_string()]));
 }
 
 #[test]

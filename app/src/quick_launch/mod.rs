@@ -1,28 +1,3 @@
-//! The quick launcher: the command palette (Ctrl K) in a small window of its
-//! own, opened from anywhere without the main window. Type a few letters,
-//! Enter plays the game; Shift Enter shows it in Heronite.
-//!
-//! It is the same view, ranking and history as Ctrl K
-//! (`collection::palette`, `Mode::Launcher`). It runs by itself what needs no
-//! main window (play, stop, open the folder, favourites, hide, the logs
-//! folder, quit; `collection::palette::launcher::Chosen`); anything else
-//! opens Heronite and runs there, marked ↗.
-//!
-//! Opened by its keyboard shortcut (`hotkey`, none unless set in Settings →
-//! Quick launcher), `--quick-launch` and `heronite://quick-launch` (through
-//! the running instance's socket; with none running, one starts without its
-//! window). The same request closes it when it is open; Esc, running
-//! something and leaving it close it too. In console mode in front, it brings
-//! console mode forward instead.
-//!
-//! Split: `window` (the surface on each desktop), `view` (its root view: the
-//! palette, the library, the keys), `run` (carrying out a choice) and
-//! `hotkey` (the keyboard shortcut).
-//!
-//! Debug: `HERONITE_DEBUG_QUICK_LAUNCH=<query>` (`-` for none) opens it at
-//! start, alone, in a normal window (`scripts/shot.sh` captures it), and
-//! `HERONITE_DEBUG_QUICK_LAUNCH_KEYS=down,shift-enter,...` feeds it keys.
-
 mod hotkey;
 mod run;
 mod view;
@@ -44,18 +19,15 @@ thread_local! {
 }
 
 thread_local! {
-    /// Work a choice started that the app must not quit before (a folder
-    /// being opened, a notification being handed over).
+    /// Work a choice started that the app must not quit before (a folder being opened, a notification being handed over).
     static PENDING: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// Whether the launcher is on screen.
 fn is_open() -> bool {
     OPEN.with(|o| o.borrow().is_some())
 }
 
-/// Whether the launcher is on screen, or work it started is not done: the
-/// app does not quit for being idle meanwhile.
+/// Whether the launcher is on screen, or work it started is not done: the app does not quit for being idle meanwhile.
 pub fn busy(_cx: &App) -> bool {
     is_open() || PENDING.with(|p| p.get()) > 0
 }
@@ -78,9 +50,7 @@ pub fn toggle(cx: &mut App) {
     toggle_with(cx, None);
 }
 
-/// [`toggle`] for `heronite://quick-launch` and `--quick-launch` through the
-/// socket, with the xdg-activation token of the process that asked (Wayland:
-/// the window takes the focus with it).
+/// [`toggle`] for `heronite://quick-launch` and `--quick-launch` through the socket, with the xdg-activation token of the process that asked (Wayland: the window takes the focus with it).
 pub fn toggle_with(cx: &mut App, activation_token: Option<String>) {
     if is_open() {
         close(cx);
@@ -103,15 +73,13 @@ fn open_with(cx: &mut App, query: &str, keys: Option<String>, activation_token: 
         // Gone without a word (the compositor): open a new one.
         OPEN.with(|o| o.borrow_mut().take());
     }
-    // Console mode is for the controller: the shortcut brings it forward
-    // rather than a keyboard panel over it.
+    // Console mode is for the controller: the shortcut brings it forward rather than a keyboard panel over it.
     if crate::console::active() && crate::system::has_window(cx) {
         crate::system::summon_console(cx);
         return;
     }
     let query = query.to_string();
-    // Windows: a topmost window over a game in exclusive fullscreen would
-    // minimise it or switch its display mode (as for the overlay).
+    // Windows: a topmost window over a game in exclusive fullscreen would minimise it or switch its display mode (as for the overlay).
     if crate::overlay::window::exclusive_fullscreen() {
         return;
     }
@@ -125,9 +93,7 @@ fn open_with(cx: &mut App, query: &str, keys: Option<String>, activation_token: 
     }
 }
 
-/// The games running changed (one started or ended): the shortcut may be
-/// let go or taken again (`hotkey`), and an open launcher shows Play or
-/// Stop, and Enter does it, by the new state.
+/// The games running changed (one started or ended): the shortcut may be let go or taken again (`hotkey`), and an open launcher shows Play or Stop, and Enter does it, by the new state.
 pub fn running_changed(cx: &mut App) {
     if let Some(service) = get(cx) {
         service.update(cx, |s, cx| s.running_changed(cx));
@@ -137,24 +103,21 @@ pub fn running_changed(cx: &mut App) {
     handle.update(cx, |this, _, cx| this.set_running(running, cx)).ok();
 }
 
-/// Closes the launcher; the app quits when it was started only for it and
-/// nothing else is left (no tray, no game).
+/// Closes the launcher; the app quits when it was started only for it and nothing else is left (no tray, no game).
 pub fn close(cx: &mut App) {
     let Some(open) = OPEN.with(|o| o.borrow_mut().take()) else { return };
     open.handle.update(cx, |_, window, _| window.remove_window()).ok();
     cx.defer(crate::system::exit_if_idle);
 }
 
-/// Closes the launcher if it is still the window `id` (a close asked by a
-/// launcher that has since been replaced does nothing).
+/// Closes the launcher if it is still the window `id` (a close asked by a launcher that has since been replaced does nothing).
 fn close_window(id: WindowId, cx: &mut App) {
     if OPEN.with(|o| o.borrow().as_ref().is_some_and(|o| o.handle.window_id() == id)) {
         close(cx);
     }
 }
 
-/// Forgets the launcher when its window goes away by other means (the
-/// compositor). Registered once.
+/// Forgets the launcher when its window goes away by other means (the compositor).
 fn watch_close(cx: &mut App) {
     thread_local! {
         static WATCHING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -172,20 +135,17 @@ fn watch_close(cx: &mut App) {
     .detach();
 }
 
-/// `HERONITE_DEBUG_QUICK_LAUNCH` is set: the start opens the launcher, in a
-/// normal window, instead of the main window.
+/// `HERONITE_DEBUG_QUICK_LAUNCH` is set: the start opens the launcher, in a normal window, instead of the main window.
 pub fn debug_requested() -> bool {
     crate::env::value("HERONITE_DEBUG_QUICK_LAUNCH").is_some()
 }
 
-/// The start asked for it (`--quick-launch` with no instance running, or
-/// the debug hook with its query and keys).
+/// The start asked for it (`--quick-launch` with no instance running, or the debug hook with its query and keys).
 pub fn open_at_start(cx: &mut App) {
     let query = crate::env::value("HERONITE_DEBUG_QUICK_LAUNCH").filter(|q| q != "-").unwrap_or_default();
     // A first window takes the start's own token (GPUI does that).
     open_with(cx, &query, crate::env::value("HERONITE_DEBUG_QUICK_LAUNCH_KEYS"), None);
-    // It did not open (a game in exclusive fullscreen, no window): a start
-    // made only for it must not stay with nothing on screen.
+    // It did not open (a game in exclusive fullscreen, no window): a start made only for it must not stay with nothing on screen.
     if !is_open() {
         cx.defer(crate::system::exit_if_idle);
     }

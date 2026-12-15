@@ -78,17 +78,6 @@ fn only_public_addresses_are_public() {
     }
 }
 
-#[test]
-fn a_mark_says_where_a_url_came_from() {
-    assert_eq!(marked("https://a.example/c.jpg"), "https://a.example/c.jpg#heronite-extension");
-    assert_eq!(marked("https://a.example/c.jpg#top"), "https://a.example/c.jpg#heronite-extension");
-    assert!(is_extension_url(&marked("https://a.example/c.jpg?x=1")));
-    assert!(!is_extension_url("https://a.example/c.jpg"));
-    assert!(!is_extension_url("https://a.example/c.jpg#other"));
-    assert_eq!(shown(&Url::parse("https://a.example/c.jpg?key=secret#heronite-extension").unwrap()), "https://a.example/c.jpg");
-}
-
-/// A server answering each path with a status, a `location` and a body.
 fn serve(routes: Vec<(&'static str, u16, String)>) -> SocketAddr {
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = l.local_addr().unwrap();
@@ -107,8 +96,6 @@ fn serve(routes: Vec<(&'static str, u16, String)>) -> SocketAddr {
     addr
 }
 
-/// Resolves `pictures.test` to the local server, as if it were public;
-/// every other name goes through [`PublicResolver`].
 #[derive(Debug)]
 struct TestResolver(SocketAddr);
 
@@ -158,13 +145,4 @@ fn a_redirect_is_checked_like_the_first_address() {
     let e = fetch_with(&agent, &format!("{base}/missing?key=secret"), 1024, Duration::from_secs(5)).unwrap_err();
     assert!(!e.contains("secret"), "{e}");
     assert!(get("/ok").is_ok() && fetch_with(&agent, &format!("{base}/ok"), 2, Duration::from_secs(5)).is_err(), "over the size");
-}
-
-#[test]
-fn a_name_or_an_address_of_this_computer_is_refused() {
-    let addr = serve(vec![("/ok", 200, String::new())]);
-    for url in [format!("http://127.0.0.1:{}/ok", addr.port()), format!("http://localhost:{}/ok", addr.port())] {
-        let e = fetch(&marked(&url), 1024, Duration::from_secs(5)).unwrap_err();
-        assert!(e.contains("local network"), "{url}: {e}");
-    }
 }

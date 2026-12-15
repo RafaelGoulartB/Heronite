@@ -1,7 +1,3 @@
-//! A launch before the game runs: the step it is at (creating the prefix,
-//! installing redistributables, downloading cloud saves, Steam starting the
-//! game) in place of the Play button, and a way to cancel it.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;

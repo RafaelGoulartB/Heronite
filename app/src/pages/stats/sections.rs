@@ -1,6 +1,3 @@
-//! Panels below the hero: the day-by-day chart (week and month), the top
-//! games, when you play, the records, every day of the year and the genres.
-
 use chrono::{Datelike, Duration, NaiveDate};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -18,7 +15,6 @@ use crate::theme;
 use crate::ui::icon;
 
 const CHART_H: f32 = 200.;
-/// Covers on the shelf.
 const SHELF: usize = 8;
 
 /// `n` of 12 columns of the page grid (`w` is the column width).
@@ -35,8 +31,6 @@ fn line(parts: Vec<Div>) -> Div {
     div().flex().flex_wrap().items_baseline().gap_x(px(4.)).children(parts)
 }
 
-/// A sentence with `**bold**` runs.
-/// Rows of the "Show all" list of games.
 const LIST_MAX: usize = 100;
 
 pub(super) fn sentence(text: impl AsRef<str>) -> Div {
@@ -738,7 +732,6 @@ impl StatsPage {
             } else {
                 tr!("**{day}** \u{b7} your most intense day", day)
             });
-            // That month, day by day.
             let first = NaiveDate::from_ymd_opt(d.year(), d.month(), 1).unwrap_or(d);
             let next = if d.month() == 12 {
                 NaiveDate::from_ymd_opt(d.year() + 1, 1, 1)
@@ -817,7 +810,6 @@ impl StatsPage {
                 ));
             }
         }
-        // A card with a game's art opens that game's sheet.
         let cards = cards.into_iter().enumerate().map(|(i, (game, card))| match game {
             Some(g) => div()
                 .id(("record", i))
@@ -845,7 +837,6 @@ impl StatsPage {
         let max = st.busiest.map_or(1., |b| b.1.max(1.));
         let today = today();
         let col_of = |d: NaiveDate| ((d - first_monday).num_days() / 7) as usize;
-        // 371 cells painted as one element ([`super::marks`]).
         let mut cells = Vec::with_capacity(weeks * 7);
         for wk in 0..weeks {
             for wd in 0..7 {
@@ -893,7 +884,6 @@ impl StatsPage {
                 .text_color(theme::text_dim())
                 .children((i % 2 == 0).then(|| weekday(i)))
         }));
-        // Brackets under the streak and the longest break.
         let mut notes = div().relative().h(px(36.)).mt(px(8.)).ml(px(34.));
         let bracket = |a: NaiveDate, z: NaiveDate, label: Div| {
             let (x0, x1) = (col_of(a) as f32 * step, (col_of(z) + 1) as f32 * step - gap);
@@ -925,7 +915,6 @@ impl StatsPage {
             .child(tr!("Less"))
             .children((0..10).map(|i| div().w(px(14.)).h(px(8.)).rounded(px(2.)).bg(theme::chart_ramp(i as f32 / 9.))))
             .child(tr!("More"));
-        // Facts under it.
         let played = st.days_played.max(1);
         let long_days = st.days.iter().filter(|(_, s)| *s >= 4. * 3600.).count();
         let best_month = st.buckets.iter().enumerate().max_by(|a, b| a.1.secs.total_cmp(&b.1.secs));

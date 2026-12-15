@@ -1,5 +1,3 @@
-//! Dialog typography, field labels and the card box (glass look).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 

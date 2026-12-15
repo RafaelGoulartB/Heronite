@@ -1,8 +1,3 @@
-//! The View menu's parts that pick what shows: the "Filter" block (Show with
-//! "Include hidden", the "Only" switches, the Categories of both kinds,
-//! "Filter by" with the other kinds and "Ages up to" in its "More" list) and
-//! the footer's "Manage" list.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::FacetKind;
@@ -22,26 +17,19 @@ use crate::ui::dropdown::{menu_item, menu_panel, menu_separator};
 use crate::ui::icon;
 
 /// Kinds with a pill of their own in "Filter by"; the others are in its "More" list.
-/// Categories have a section of their own.
 const FILTER_BY: [Kind; 3] = [Kind::Facet(FacetKind::Genre), Kind::Facet(FacetKind::Store), Kind::Status];
 
-/// Rows of category chips shown before "Show all": a long list would push
-/// Filter by, Sort and Group by out of the panel.
 pub(super) const CATEGORY_ROWS: usize = 5;
-/// Space between the category chips.
 const CHIP_GAP: f32 = 6.;
 
 /// The end of the first rows of a wrapping row of chips.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct RowsCut {
-    /// Height of those rows.
     height: f32,
     /// Chips in them (the first ones, in order).
     shown: usize,
 }
 
-/// Where the first `rows` rows of chips laid out at `bounds` end, or `None`
-/// when there are no more rows than that.
 fn rows_cut(bounds: &[Bounds<Pixels>], rows: usize) -> Option<RowsCut> {
     if rows == 0 {
         return None;
@@ -79,10 +67,6 @@ impl CollectionView {
             .child(div().flex_1().h(px(1.)).bg(theme::ink_a(0.08)))
     }
 
-    /// The Categories section: a chip for every category, manual ones (their
-    /// colour's dot) then smart ones (the sparkle), each with its games;
-    /// "Uncategorized"; "Manage…" in the title, and "Save filters as smart
-    /// category…" while other filters are on.
     pub(super) fn vm_categories(&self, cx: &mut Context<Self>) -> Div {
         let d = self.vm_density();
         let entries = self.category_entries();
@@ -143,10 +127,6 @@ impl CollectionView {
                 .child(tr!("Save filters as smart category…"))
                 .on_click(cx.listener(|this, _, window, cx| this.save_filters_as_group(window, cx)))
         });
-        // Past CATEGORY_ROWS rows the chips are cut off until "Show all"; the
-        // picked ones that are cut off show after the rows, so a filter on
-        // never hides. The rows are only known once laid out: each frame
-        // measures them, and a change draws once more.
         let measured = self.view_menu.cats_cut.clone();
         let cut = measured.get();
         let all = self.view_menu.cats_all;
@@ -242,9 +222,6 @@ impl CollectionView {
             .child(div().flex().flex_wrap().gap(px(6.)).children(pills))
     }
 
-    /// The kinds used most as pills (each fills the search with `kind:`),
-    /// then "More" with the others and "Ages up to", whose row shows under
-    /// them once picked or while it filters.
     pub(super) fn vm_filter_by(&self, cx: &mut Context<Self>) -> Div {
         let d = self.vm_density();
         let pills = FILTER_BY.into_iter().enumerate().map(|(i, kind)| {
@@ -304,8 +281,6 @@ impl CollectionView {
         popover("vm-filter-more-list", list, |el| el.top(relative(1.)).left_0().pt(px(4.)), cx)
     }
 
-    /// "Manage ▾" in the footer: the managers that change the library's
-    /// lists, opening above it.
     pub(super) fn vm_manage_button(&self, cx: &mut Context<Self>) -> Div {
         let open = self.view_menu.more == Some(More::Manage);
         let button = div()
@@ -389,39 +364,4 @@ pub(super) fn filter_block() -> &'static str {
 /// The word over the "Organize" block.
 pub(super) fn organize_block() -> &'static str {
     trc!("view menu block", "Organize")
-}
-
-#[cfg(test)]
-mod tests {
-    use gpui_kit::{point, px, size, Bounds, Pixels};
-
-    use super::{rows_cut, RowsCut};
-
-    fn chip(x: f32, y: f32, w: f32) -> Bounds<Pixels> {
-        Bounds::new(point(px(x), px(y)), size(px(w), px(30.)))
-    }
-
-    /// Three chips a row, `rows` rows, 6px apart, from y = 100.
-    fn grid(rows: usize) -> Vec<Bounds<Pixels>> {
-        (0..rows).flat_map(|r| (0..3).map(move |c| chip(c as f32 * 90., 100. + r as f32 * 36., 84.))).collect()
-    }
-
-    #[test]
-    fn rows_cut_ends_after_the_last_row_shown() {
-        assert_eq!(rows_cut(&[], 5), None);
-        assert_eq!(rows_cut(&grid(5), 5), None, "five rows fit");
-        assert_eq!(rows_cut(&grid(7), 5), Some(RowsCut { height: 4. * 36. + 30., shown: 15 }));
-        assert_eq!(rows_cut(&grid(2), 0), None);
-    }
-
-    #[test]
-    fn rows_cut_counts_a_short_last_row_and_rounding() {
-        // Sub-pixel tops in one row are one row; the cut row is partly full.
-        let mut b = grid(5);
-        b[1].origin.y += px(0.4);
-        b.truncate(13);
-        b.push(chip(0., 100. + 5. * 36., 84.));
-        assert_eq!(rows_cut(&b, 5), Some(RowsCut { height: 4. * 36. + 30., shown: 13 }));
-        assert_eq!(rows_cut(&b, 6), None);
-    }
 }

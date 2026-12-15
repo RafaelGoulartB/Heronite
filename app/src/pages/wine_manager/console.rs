@@ -1,7 +1,3 @@
-//! Wine Manager in console mode: LB / RB switch the source, each version is a row with its state on the right, A opens
-//! what can be done with it (install, update, cancel, remove after a
-//! confirmation). Y searches, X refreshes the release lists.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -303,7 +299,6 @@ impl PadTarget for WineManagerPage {
             cx.notify();
             return true;
         }
-        // The sources, then the Prefixes view.
         let tab = if self.show_prefixes { self.sources.len() } else { self.sources.iter().position(|s| s == &self.source).unwrap_or(0) };
         let n = self.sources.len() + 1;
         match pad {

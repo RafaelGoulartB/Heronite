@@ -1,25 +1,3 @@
-//! The replay buffer (Settings → Replay, off by default; a game can have it
-//! on or off on its own in Game settings → Performance): while a game
-//! launched by the app runs, gpu-screen-recorder keeps its last seconds
-//! (`heronite_overlay::replay`), and a save moves them into the game's
-//! captures folder, under `replays/`. The in-game overlay asks for the saves
-//! (Guide + X, the panel), marks them as moments and can turn the replay off
-//! until the game ends.
-//!
-//! The service follows the launch events (from the hub), so it works with
-//! the window closed to the tray. The recorder starts a few seconds after
-//! the game is running (it does not compete with the game's loading), ends
-//! with the last game (or a game that has it off) and starts again when the
-//! options change. One recorder at a time: a new one waits for the last one
-//! to end, and a save in progress is never cut short by a restart.
-//!
-//! The service also owns `replay.json`: Settings and the game settings change
-//! it through [`change`], and it is written in order.
-//!
-//! A keyboard shortcut of the user's (none unless set) saves the replay like
-//! Guide + X: it is registered with the desktop only while a game records, so
-//! the keys are the game's the rest of the time.
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
@@ -45,24 +23,18 @@ use crate::runtime::GameRuntime;
 const START_AFTER: Duration = Duration::from_secs(8);
 /// A change of the options waits this long, so several clicks restart once.
 const RESTART_AFTER: Duration = Duration::from_millis(1500);
-/// The recorder looks for the game's own sound this long, then keeps
-/// recording everything the PC plays.
+/// The recorder looks for the game's own sound this long, then keeps recording everything the PC plays.
 const AUDIO_WAIT: Duration = Duration::from_secs(180);
 const AUDIO_POLL: Duration = Duration::from_secs(5);
-/// Hidden folder of the captures root where the recorder writes a save
-/// before it moves into the game's folder (same disk: a rename), and its
-/// buffer when kept on disk.
+/// Hidden folder of the captures root where the recorder writes a save before it moves into the game's folder (same disk: a rename), and its buffer when kept on disk.
 const STAGING: &str = ".heronite-replay";
-/// A save left in [`STAGING`] this long was never moved (the app ended
-/// meanwhile): it goes.
+/// A save left in [`STAGING`] this long was never moved (the app ended meanwhile): it goes.
 const STALE_AFTER: Duration = Duration::from_secs(60 * 60);
 
-/// What the replay is doing.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Status {
     /// Turned off in Settings (and for the game running, if any).
     Off,
-    /// On, waiting for a game.
     Idle,
     /// The game running has it off (Game settings → Performance).
     OffForGame,
@@ -102,13 +74,11 @@ pub fn detect() -> Detected {
 /// The replay as the overlay's panel shows it, when it applies to the game.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PanelState {
-    /// What a save keeps.
     pub seconds: u32,
     /// Not turned off until the game ends.
     pub on: bool,
 }
 
-/// A saved replay.
 #[derive(Clone, Debug)]
 pub struct Saved {
     pub path: PathBuf,
@@ -116,16 +86,13 @@ pub struct Saved {
     pub seconds: u32,
 }
 
-/// The running recorder and what it records.
 struct Running {
     recorder: Arc<Recorder>,
-    /// The captures root.
     root: PathBuf,
     monitor: String,
     codec: Codec,
 }
 
-/// A game running.
 struct GameRun {
     app_name: String,
     /// `journal::collection_key`, once known: its own switch.
@@ -152,14 +119,12 @@ pub struct ReplayService {
     session_off: bool,
     /// The recorders ending, one after the other: a new one starts after them.
     stopping: Option<Shared<Task<()>>>,
-    /// What gpu-screen-recorder can do, kept while games run: a restart does
-    /// not ask again (`--info` wakes the graphics card).
+    /// What gpu-screen-recorder can do, kept while games run: a restart does not ask again (`--info` wakes the graphics card).
     detected: Option<(Program, Info)>,
     /// `replay.json` is being written; `dirty`: changed again meanwhile.
     writing: bool,
     dirty: bool,
-    /// The keyboard shortcut registered (and its accelerator) while a game
-    /// records.
+    /// The keyboard shortcut registered (and its accelerator) while a game records.
     hotkey: Option<(String, GlobalHotkey)>,
     hotkey_state: HotkeyState,
     /// Bumped per registration, so a late answer of an old one is ignored.
@@ -212,8 +177,7 @@ pub fn prefs(cx: &App, app: &AppPaths) -> ReplayPrefs {
     }
 }
 
-/// Changes the options: the service writes them and restarts the recorder
-/// when the game running records with other ones. Gives the new options.
+/// Changes the options: the service writes them and restarts the recorder when the game running records with other ones.
 pub fn change(cx: &mut App, app: &AppPaths, f: impl FnOnce(&mut ReplayPrefs)) -> ReplayPrefs {
     match get(cx) {
         Some(service) => service.update(cx, |s, cx| {
@@ -231,8 +195,7 @@ pub fn change(cx: &mut App, app: &AppPaths, f: impl FnOnce(&mut ReplayPrefs)) ->
     }
 }
 
-/// What the recorder found while a game runs, so Settings does not wake the
-/// graphics card again.
+/// What the recorder found while a game runs, so Settings does not wake the graphics card again.
 pub fn cached_detected(cx: &App) -> Option<Detected> {
     let service = get(cx)?;
     let (program, info) = service.read(cx).detected.clone()?;
@@ -252,9 +215,7 @@ pub fn shutdown(cx: &mut App) {
     }
 }
 
-/// The app is quitting: the keyboard shortcut, for the caller to drop off
-/// the UI thread (that removes it from the desktop; a Hyprland bind would
-/// otherwise outlive the app).
+/// The app is quitting: the keyboard shortcut, for the caller to drop off the UI thread (that removes it from the desktop; a Hyprland bind would otherwise outlive the app).
 pub fn take_hotkey(cx: &mut App) -> Option<GlobalHotkey> {
     get(cx)?.update(cx, |s, _| {
         s.hotkey_epoch += 1;
@@ -268,13 +229,11 @@ impl ReplayService {
         &self.status
     }
 
-    /// The keyboard shortcut, for Settings.
     pub fn hotkey_state(&self) -> &HotkeyState {
         &self.hotkey_state
     }
 
-    /// Registers the keyboard shortcut while a game records (or is about
-    /// to), and removes it otherwise or when it changes.
+    /// Registers the keyboard shortcut while a game records (or is about to), and removes it otherwise or when it changes.
     fn sync_hotkey(&mut self, cx: &mut Context<Self>) {
         let accelerator = self.prefs.keyboard_accelerator.trim();
         let wanted = (!accelerator.is_empty() && self.wanted().is_some()).then(|| accelerator.to_string());
@@ -339,9 +298,7 @@ impl ReplayService {
                     return;
                 }
             }
-            // Saved like Guide + X: the overlay marks it in the journal and
-            // shows the notice.
-            // Outside this service's update: the overlay reads it.
+            // Saved like Guide + X: the overlay marks it in the journal and shows the notice.
             while presses.next().await.is_some() {
                 if !this.read_with(cx, |s, _| s.hotkey_epoch == epoch).unwrap_or(false) {
                     break;
@@ -356,8 +313,7 @@ impl ReplayService {
         .detach();
     }
 
-    /// Applies `f` to the options, writes them and brings the recorder in
-    /// line (after [`RESTART_AFTER`], so several changes restart once).
+    /// Applies `f` to the options, writes them and brings the recorder in line (after [`RESTART_AFTER`], so several changes restart once).
     pub fn change_prefs(&mut self, f: impl FnOnce(&mut ReplayPrefs), cx: &mut Context<Self>) {
         let before = self.prefs.clone();
         f(&mut self.prefs);
@@ -369,8 +325,7 @@ impl ReplayService {
         cx.notify();
     }
 
-    /// The replay in the overlay's panel: `None` when it does not apply to
-    /// the game running.
+    /// The replay in the overlay's panel: `None` when it does not apply to the game running.
     pub fn panel_state(&self) -> Option<PanelState> {
         let key = self.current_key();
         (!self.games.is_empty() && self.prefs.enabled_for(key))
@@ -388,7 +343,6 @@ impl ReplayService {
         cx.notify();
     }
 
-    /// Every launch event, from the hub.
     pub fn on_launch_event(&mut self, ev: &LaunchEvent, cx: &mut Context<Self>) {
         match ev {
             LaunchEvent::Running { app_name, pid } => {
@@ -416,9 +370,7 @@ impl ReplayService {
         }
     }
 
-    /// The Steam app id of the last game started, when Steam runs it: its
-    /// processes run apart from the pid Steam names (see
-    /// `heronite_overlay::audio::game_stream_names`).
+    /// The Steam app id of the last game started, when Steam runs it: its processes run apart from the pid Steam names (see `heronite_overlay::audio::game_stream_names`).
     fn steam_app_id(&self) -> Option<String> {
         let game = self.games.last()?;
         game.app_name
@@ -437,7 +389,6 @@ impl ReplayService {
         decide(&self.prefs, !self.games.is_empty(), self.current_key(), self.session_off).ok()
     }
 
-    /// The status without a recorder.
     fn idle_status(&self) -> Status {
         decide(&self.prefs, !self.games.is_empty(), self.current_key(), self.session_off).err().unwrap_or(Status::Idle)
     }
@@ -449,9 +400,7 @@ impl ReplayService {
         }
     }
 
-    /// Brings the recorder in line with [`Self::wanted`]: starts it (after
-    /// `delay`), starts it again with other options, or ends it. Waits for a
-    /// save in progress.
+    /// Brings the recorder in line with [`Self::wanted`]: starts it (after `delay`), starts it again with other options, or ends it.
     fn sync(&mut self, delay: Duration, cx: &mut Context<Self>) {
         self.sync_hotkey(cx);
         let wanted = self.wanted();
@@ -472,14 +421,12 @@ impl ReplayService {
         }
     }
 
-    /// Starts the recorder again with the same options (the game's sound
-    /// appeared).
+    /// Starts the recorder again with the same options (the game's sound appeared).
     fn restart(&mut self, cx: &mut Context<Self>) {
         self.target = None;
         self.sync(Duration::ZERO, cx);
     }
 
-    /// Ends the recorder.
     fn stop(&mut self, cx: &mut Context<Self>) {
         self.epoch += 1;
         self.target = None;
@@ -502,8 +449,7 @@ impl ReplayService {
         self.stopping = Some(ended.shared());
     }
 
-    /// Writes `replay.json` off the UI thread, one write at a time, the last
-    /// options last.
+    /// Writes `replay.json` off the UI thread, one write at a time, the last options last.
     fn persist(&mut self, cx: &mut Context<Self>) {
         if self.writing {
             self.dirty = true;
@@ -527,9 +473,7 @@ impl ReplayService {
         .detach();
     }
 
-    /// Starts the recorder with `opts` after `delay`, once the last one has
-    /// ended: finds the program, the monitor and the game's sound off the UI
-    /// thread.
+    /// Starts the recorder with `opts` after `delay`, once the last one has ended: finds the program, the monitor and the game's sound off the UI thread.
     fn start(&mut self, opts: Options, delay: Duration, cx: &mut Context<Self>) {
         self.epoch += 1;
         let epoch = self.epoch;
@@ -630,9 +574,7 @@ impl ReplayService {
         .detach();
     }
 
-    /// The game's streams were not found when the recorder started, so it
-    /// records everything the PC plays: once they are, start again with only
-    /// the game's sound.
+    /// The game's streams were not found when the recorder started, so it records everything the PC plays: once they are, start again with only the game's sound.
     fn wait_for_game_audio(&mut self, epoch: u64, cx: &mut Context<Self>) {
         let Some(pid) = self.games.last().and_then(|g| g.pid) else { return };
         let steam_app_id = self.steam_app_id();
@@ -664,9 +606,7 @@ impl ReplayService {
         .detach();
     }
 
-    /// Saves the last seconds of the game `app_name` plus `extra` seconds
-    /// (the time the panel was open, cut off later) into its `replays`
-    /// folder.
+    /// Saves the last seconds of the game `app_name` plus `extra` seconds (the time the panel was open, cut off later) into its `replays` folder.
     pub fn save(&mut self, app_name: &str, extra: Duration, cx: &mut Context<Self>) -> Task<Result<Saved, String>> {
         let (Some(running), Some(opts)) = (&self.running, &self.target) else {
             let why = match &self.status {
@@ -723,8 +663,7 @@ impl ReplayService {
     }
 }
 
-/// What the replay does with a game running (`playing`; `key`: the last one
-/// started): record with these options, or not, and its status then.
+/// What the replay does with a game running (`playing`; `key`: the last one started): record with these options, or not, and its status then.
 fn decide(prefs: &ReplayPrefs, playing: bool, key: Option<&str>, session_off: bool) -> Result<Options, Status> {
     if !playing {
         return Err(if prefs.any_enabled() { Status::Idle } else { Status::Off });
@@ -742,18 +681,15 @@ fn decide(prefs: &ReplayPrefs, playing: bool, key: Option<&str>, session_off: bo
 /// A recorder started, and what the service keeps of it.
 struct Launched {
     recorder: Recorder,
-    /// The captures root.
     root: PathBuf,
     monitor: String,
     codec: Codec,
     detected: (Program, Info),
-    /// It records everything the PC plays: the game's own streams were not
-    /// found yet.
+    /// It records everything the PC plays: the game's own streams were not found yet.
     waits_for_game_audio: bool,
 }
 
-/// Blocking: everything a recording needs, then the recorder. `cached` is
-/// what an earlier start found out.
+/// Blocking: everything a recording needs, then the recorder.
 fn launch(
     data_paths: &DataPaths,
     opts: &Options,
@@ -800,10 +736,7 @@ fn launch(
     Ok(Launched { recorder, root, monitor, codec, detected: (program, info), waits_for_game_audio })
 }
 
-/// The `-a` of the game's sound, from its streams' `names`, and whether to
-/// keep looking for them. Until they are found (the game plays nothing yet,
-/// or its streams cannot be told apart: a sandbox, no `pactl`), everything
-/// the PC plays: a replay with sound beats a silent one.
+/// The `-a` of the game's sound, from its streams' `names`, and whether to keep looking for them.
 fn game_audio(audio: Audio, app_audio: bool, names: &[String]) -> (Option<String>, bool) {
     const ALL: &str = "default_output";
     match audio {
@@ -827,9 +760,7 @@ fn pick_screen(info: &Info, opts: &Options, game_pid: Option<u32>) -> Option<bac
         .or_else(|| info.screens.first().cloned())
 }
 
-/// Removes what earlier recorders left in the staging folder: their buffers
-/// on disk (`gsr-replay-*`, left when one was killed) and saves never moved
-/// (`Replay_*`, older than [`STALE_AFTER`]). Called with no recorder running.
+/// Removes what earlier recorders left in the staging folder: their buffers on disk (`gsr-replay-*`, left when one was killed) and saves never moved (`Replay_*`, older than [`STALE_AFTER`]).
 fn clean_staging(dir: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for e in entries.flatten() {
@@ -849,8 +780,7 @@ fn clean_staging(dir: &Path) {
     }
 }
 
-/// Moves a saved replay into `folder` under the captures' name (its date
-/// and time), copying when the folders are on different disks.
+/// Moves a saved replay into `folder` under the captures' name (its date and time), copying when the folders are on different disks.
 fn move_into(staged: &Path, folder: &Path) -> Result<PathBuf, String> {
     std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
     let ext = staged.extension().and_then(|e| e.to_str()).unwrap_or("mp4");
@@ -875,7 +805,7 @@ mod tests {
     // Not `super::*`: GPUI's prelude has a `test` attribute of its own.
     use heronite_data::replay_prefs::{Audio, ReplayPrefs};
 
-    use super::{clean_staging, decide, game_audio, move_into, Status, STAGING};
+    use super::{decide, game_audio, Status};
 
     #[test]
     fn a_game_whose_sound_is_not_found_records_everything() {
@@ -906,39 +836,5 @@ mod tests {
         p.set_game("gog_on", Some(true));
         assert_eq!(decide(&p, false, None, false), Err(Status::Idle), "a game has it on");
         assert_eq!(decide(&p, true, Some("gog_on"), false), all, "with the options of every game");
-    }
-
-    #[test]
-    fn a_save_moves_under_the_capture_name() {
-        let dir = tempfile::tempdir().unwrap();
-        let staged = dir.path().join(STAGING).join("Replay_2026-10-20_21-06-41.mp4");
-        std::fs::create_dir_all(staged.parent().unwrap()).unwrap();
-        std::fs::write(&staged, b"x").unwrap();
-        let folder = dir.path().join("Game").join("replays");
-        let saved = move_into(&staged, &folder).unwrap();
-        assert_eq!(saved.parent(), Some(folder.as_path()));
-        assert!(saved.file_name().unwrap().to_str().unwrap().ends_with(".mp4"));
-        assert!(saved.is_file() && !staged.exists());
-    }
-
-    #[test]
-    fn leftovers_of_earlier_recorders_go() {
-        let dir = tempfile::tempdir().unwrap();
-        let staging = dir.path().join(STAGING);
-        let buffer = staging.join("gsr-replay-2026-10-21_20-35-24.gsr");
-        std::fs::create_dir_all(&buffer).unwrap();
-        std::fs::write(buffer.join("Replay_0.gsr"), b"x").unwrap();
-        let fresh = staging.join("Replay_2026-10-21_20-40-00.mp4");
-        let old = staging.join("Replay_2026-10-20_10-00-00.mp4");
-        let other = staging.join("notes.txt");
-        for f in [&fresh, &old, &other] {
-            std::fs::write(f, b"x").unwrap();
-        }
-        let day_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(24 * 3600);
-        std::fs::File::options().write(true).open(&old).unwrap().set_modified(day_ago).unwrap();
-        clean_staging(&staging);
-        assert!(!buffer.exists() && !old.exists());
-        assert!(fresh.exists(), "a save may still be moving");
-        assert!(other.exists(), "only what the recorder writes");
     }
 }

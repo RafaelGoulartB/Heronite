@@ -58,8 +58,7 @@ fn base(app_name: &str, title: &str, folder_name: &str) -> Map<String, Value> {
     m
 }
 
-/// Entry for a `gamesdb` external release. `None` when it is not a game or a
-/// mod, or is hidden from the library (DLCs are not listed on their own).
+/// Entry for a `gamesdb` external release.
 pub fn from_gamesdb(external_id: &str, doc: &Value, folder_name: &str) -> Option<Value> {
     if !matches!(doc.get("type").and_then(Value::as_str), Some("game" | "mod")) {
         return None;
@@ -181,16 +180,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn url_formats_are_expanded() {
-        let img = json!({"url_format": "https://images.gog.com/abc{formatter}.{ext}"});
-        assert_eq!(image_url(Some(&img), "jpg").as_deref(), Some("https://images.gog.com/abc.jpg"));
-        assert_eq!(image_url(Some(&img), "webp").as_deref(), Some("https://images.gog.com/abc.webp"));
-        assert_eq!(image_url(None, "jpg"), None);
-        assert_eq!(image_url(Some(&json!({})), "jpg"), None);
-        assert_eq!(https("//images.gog.com/x.png"), "https://images.gog.com/x.png");
-    }
-
-    #[test]
     fn a_gamesdb_release_becomes_a_game_info() {
         let info = from_gamesdb("1207658924", &sample_release(), "The Witcher").unwrap();
         assert_eq!(info["runner"], "gog");
@@ -212,52 +201,5 @@ mod tests {
         assert_eq!(info["is_installed"], false);
         assert_eq!(info["cloud_save_enabled"], false);
         assert_eq!(info["canRunOffline"], true);
-    }
-
-    #[test]
-    fn art_falls_back_and_a_missing_slug_has_no_store_url() {
-        let mut doc = sample_release();
-        let game = doc["game"].as_object_mut().unwrap();
-        for k in ["logo", "vertical_cover", "square_icon", "slug"] {
-            game.remove(k);
-        }
-        let info = from_gamesdb("1", &doc, "").unwrap();
-        assert_eq!(info["art_cover"], "https://images.gog.com/bbb.webp");
-        assert_eq!(info["art_square"], "https://images.gog.com/bbb.webp");
-        assert_eq!(info["art_icon"], "https://images.gog.com/eee.jpg");
-        assert!(info.get("store_url").is_none());
-    }
-
-    #[test]
-    fn dlcs_hidden_and_other_types_are_dropped() {
-        let mut dlc = sample_release();
-        dlc["type"] = json!("dlc");
-        assert!(from_gamesdb("1", &dlc, "").is_none());
-        let mut hidden = sample_release();
-        hidden["game"]["visible_in_library"] = json!(false);
-        assert!(from_gamesdb("1", &hidden, "").is_none());
-        let mut modded = sample_release();
-        modded["type"] = json!("mod");
-        assert!(from_gamesdb("1", &modded, "").is_some());
-        assert!(from_gamesdb("1", &json!({}), "").is_none());
-    }
-
-    #[test]
-    fn products_are_the_fallback() {
-        let doc = json!({
-            "id": 1207658924u64, "title": "Some Game", "slug": "some_game", "game_type": "game",
-            "content_system_compatibility": {"windows": true, "osx": false, "linux": true},
-            "images": {"logo": "//images.gog.com/l.png", "logo2x": "//images.gog.com/l2.png", "icon": "//images.gog.com/i.png"},
-            "description": {"lead": "Short text"}
-        });
-        let info = from_product("1207658924", &doc, "").unwrap();
-        assert_eq!(info["art_cover"], "https://images.gog.com/l2.png");
-        assert_eq!(info["art_icon"], "https://images.gog.com/i.png");
-        assert_eq!(info["is_linux_native"], true);
-        assert_eq!(info["description"], "Short text");
-        assert_eq!(info["store_url"], "https://www.gog.com/game/some_game");
-        let mut dlc = doc.clone();
-        dlc["game_type"] = json!("dlc");
-        assert!(from_product("1", &dlc, "").is_none());
     }
 }

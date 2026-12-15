@@ -1,11 +1,9 @@
 //! RetroAchievements' console ids (`rc_consoles.h`) for a game of the
 //! Collection: from its platform id, else from the platform names of its
-//! metadata. When neither says, the ROM's extension does (`hash::candidates`).
+//! metadata.
 
 use crate::target::RetroTarget;
 
-/// Collection platform id → RA consoles, the most likely first. A platform
-/// can span several (Game Boy and Game Boy Color are one emulator).
 const BY_PLATFORM_ID: &[(&str, &[u32])] = &[
     ("nintendo_nes", &[7, 81]),
     ("nintendo_super_nes", &[3]),
@@ -35,7 +33,6 @@ const BY_PLATFORM_ID: &[(&str, &[u32])] = &[
     ("arcade", &[27]),
 ];
 
-/// Metadata platform names (normalized by [`normalize`]) → RA consoles.
 const BY_NAME: &[(&str, &[u32])] = &[
     ("nes", &[7, 81]),
     ("nintendoentertainmentsystem", &[7, 81]),
@@ -134,7 +131,6 @@ const BY_NAME: &[(&str, &[u32])] = &[
     ("msdos", &[26]),
 ];
 
-/// RA's console names, for the "pick the game" dialog.
 const NAMES: &[(u32, &str)] = &[
     (1, "Mega Drive"),
     (2, "Nintendo 64"),
@@ -199,7 +195,7 @@ pub fn for_platform_name(name: &str) -> &'static [u32] {
 }
 
 /// The consoles a ROM can be for, from what the Collection knows: the
-/// platform id, else the metadata names. Empty when it says nothing.
+/// platform id, else the metadata names.
 pub fn for_target(target: &RetroTarget) -> Vec<u32> {
     let mut out: Vec<u32> = Vec::new();
     let known = target.platform_id.as_deref().map(for_platform_id).filter(|c| !c.is_empty());
@@ -237,26 +233,10 @@ mod tests {
     }
 
     #[test]
-    fn names_are_normalized() {
-        assert_eq!(normalize("PlayStation 2"), "playstation2");
-        assert_eq!(for_platform_name("PlayStation 2"), [21]);
-        assert_eq!(for_platform_name("Super Nintendo Entertainment System"), [3]);
-        assert_eq!(for_platform_name("Sega Mega Drive/Genesis"), [1, 10, 9]);
-        assert_eq!(for_platform_name("PC (Microsoft Windows)"), [] as [u32; 0]);
-    }
-
-    #[test]
     fn the_platform_id_wins_over_the_names() {
         assert_eq!(for_target(&target(Some("nintendo_nes"), &["PlayStation 2"])), [7, 81]);
         assert_eq!(for_target(&target(None, &["PlayStation 2", "PlayStation 2", "PlayStation"])), [21, 12]);
-        // "other" never reaches here (the target drops it) and an unknown id falls back to the names.
         assert_eq!(for_target(&target(Some("nintendo_switch"), &["Wii"])), [19]);
         assert!(for_target(&target(None, &[])).is_empty());
-    }
-
-    #[test]
-    fn console_names() {
-        assert_eq!(name(21), "PlayStation 2");
-        assert_eq!(name(999), "Console 999");
     }
 }

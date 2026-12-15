@@ -1,9 +1,4 @@
 //! Standardized, host-owned extension settings panel (`ExtensionSettingsPanel`).
-//!
-//! Embedded both in `Settings → Extensions` and inside `ExtensionsManagerDialog`
-//! (Face 4) so users always get the exact same inviolable Heronite chrome:
-//! fixed header (icon, name, version, author, origin, enable toggle, update,
-//! remove) and 3 fixed tabs (`Configuration`, `Permissions & Access`, `UI & Activity`).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
@@ -32,7 +27,6 @@ use crate::ui::controls::{action_button, button_sm, checkbox, tabs, toggle, Butt
 use crate::ui::fields::choose_path;
 use crate::ui::icon;
 
-/// Fixed host-owned tabs of [`ExtensionSettingsPanel`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PanelTab {
     Configuration,
@@ -40,12 +34,9 @@ pub enum PanelTab {
     Activity,
 }
 
-/// Events emitted by [`ExtensionSettingsPanel`] to its host (Settings page or modal).
 #[derive(Clone, Debug)]
 pub enum PanelEvent {
-    /// User clicked Update for this extension id.
     UpdateRequested(String),
-    /// User removed this extension.
     Removed,
 }
 
@@ -54,31 +45,19 @@ pub struct ExtensionSettingsPanel {
     pub(super) app_paths: AppPaths,
     pub(super) ext_id: String,
     pub(super) tab: PanelTab,
-    /// Active sub-tab id when `schema.pages` is non-empty.
     pub(super) config_page: Option<String>,
-    /// Loaded schema & values (`None` while loading or when disabled).
     pub(super) loaded: Option<SettingsView>,
     pub(super) loading: bool,
     pub(super) load_error: Option<String>,
-    /// Draft non-secret values edited by the user.
     pub(super) values: BTreeMap<String, Value>,
-    /// Whether each secret key currently has a stored value in the OS keyring.
     pub(super) secrets_set: BTreeMap<String, bool>,
-    /// Pending secret mutations (`Some(s)` = save new secret, `None` = delete secret).
     pub(super) secret_edits: BTreeMap<String, Option<String>>,
-    /// Secret keys currently unmasked by the user's reveal toggle.
     pub(super) secret_revealed: HashSet<String>,
-    /// Text/number/secret/url/local-origin inputs keyed by logical input id.
     pub(super) inputs: HashMap<String, Entity<InputState>>,
-    /// Which select dropdown is currently open.
     pub(super) open_select: Option<String>,
-    /// Host-side validation errors by field key.
     pub(super) errors: BTreeMap<String, String>,
-    /// Host options (`heronite:statuses`, `categories`, etc.), loaded off UI thread.
     pub(super) catalog: HostOptionsCatalog,
-    /// For `FieldKind::Url { grants_host: true }`: keys where the user confirmed host access.
     pub(super) url_host_confirmed: HashSet<String>,
-    /// Inline confirmation for a `FieldKind::Button` with `confirm` text: `(action, prompt)`.
     pub(super) pending_confirm_action: Option<(String, String)>,
     pub(super) action_running: Option<String>,
     pub(super) action_feedback: Option<(bool, String)>,
@@ -92,10 +71,7 @@ pub struct ExtensionSettingsPanel {
     pub(super) reenable_busy: bool,
     pub(super) undo_busy: bool,
     pub(super) undo_feedback: Option<(bool, String)>,
-    /// Persisted extension UI slot overrides (`UiState.ext_slots`).
     pub(super) ext_slots: BTreeMap<String, ExtSlotPrefs>,
-    /// The well-known folders this system has, resolved off the UI thread,
-    /// for a `folder` setting's one-click suggestion.
     pub(super) suggested_dirs: HashMap<WellKnownFolder, PathBuf>,
 }
 
@@ -228,7 +204,6 @@ impl ExtensionSettingsPanel {
         self.errors.clear();
         self.inputs.clear();
         self.open_select = None;
-        // Pre-mark already-granted URL hosts as confirmed.
         self.url_host_confirmed.clear();
         let grants = self.service.read(cx).grants(&self.ext_id);
         for field in &view.schema.fields {
@@ -457,9 +432,6 @@ impl ExtensionSettingsPanel {
         });
     }
 
-    /// Grants `path`, which the user chose (in the picker, or with a
-    /// suggested folder's button), to the setting `setting_key` (or the list
-    /// cell `list_target`), after checking it against the field.
     pub(super) fn grant_path(
         &mut self,
         pick_id: String,
@@ -569,7 +541,6 @@ impl ExtensionSettingsPanel {
         self.save_feedback = None;
         let ext_id = self.ext_id.clone();
 
-        // Collect non-secret values to persist.
         let mut values_to_save = BTreeMap::new();
         let mut local_origins_to_grant: Vec<(String, String)> = Vec::new();
         let mut hosts_to_grant: Vec<(String, String)> = Vec::new();
@@ -778,9 +749,6 @@ impl ExtensionSettingsPanel {
         cx.notify();
     }
 
-    /// Allows or takes back the optional permission `key` (the manager
-    /// does it off the UI thread; an optional `background` joins or leaves
-    /// the schedule with it).
     pub(super) fn set_optional(&mut self, keys: Vec<String>, allow: bool, cx: &mut Context<Self>) {
         if self.grants_busy.is_some() || keys.is_empty() {
             return;
@@ -886,7 +854,6 @@ impl ExtensionSettingsPanel {
             }
         }
         let slots = self.ext_slots.clone();
-        // The places that draw it read this at once, no restart.
         crate::ui::hui::slots::set_prefs(slots.clone());
         let app_paths = self.app_paths.clone();
         cx.background_spawn(async move {
@@ -1170,8 +1137,7 @@ pub(crate) fn origin_badge_text(origin: &InstallOrigin) -> String {
 }
 
 /// The badge of an extension (or a list's entry) whose access deserves a
-/// look: only sensitive access has one, in the warning colour. Ordinary and
-/// worth-knowing access shows none, so the badge keeps its meaning.
+/// look: only sensitive access has one, in the warning colour.
 pub(crate) fn risk_pill(level: RiskLevel) -> Option<Div> {
     (level == RiskLevel::High).then(|| status_pill(tr!("Sensitive access"), theme::warning()))
 }

@@ -1,7 +1,3 @@
-//! Play of local (sideload) games, in the Actions tab: an executable and
-//! "run as", or a Linux game's folder and the command run in it. One line
-//! that opens into its editor (`HERONITE_DEBUG_PLAY_EDIT=1` opens it).
-
 use std::path::Path;
 
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -86,7 +82,6 @@ impl LaunchState {
         heronite_launch::native::check_command(&command, &folder, &SystemProbe).err()
     }
 
-    /// Ready to be saved.
     pub(super) fn can_save(&self, cx: &App) -> bool {
         if self.by_command {
             !Self::text(&self.folder, cx).is_empty() && !Self::text(&self.command, cx).is_empty() && self.command_problem(cx).is_none()
@@ -107,9 +102,6 @@ pub(super) fn linux_options() -> bool {
     !cfg!(windows)
 }
 
-/// The "Run as" the editor starts from. Windows has no "Run as": a game set
-/// to run as Linux (brought from Linux) goes back to what its file is, which
-/// leaves the editor ready to save it.
 fn editable_run_as(stored: &str) -> String {
     if !linux_options() && stored == "linux" { "auto" } else { stored }.to_string()
 }
@@ -485,8 +477,6 @@ impl GameSettingsDialog {
     }
 }
 
-/// A Linux game started by a command: the folder and command in the sideload
-/// entry (it becomes Linux native), the overlay meta an executable game.
 fn write_command_options(paths: &DataPaths, game: &heronite_data::CollectionGame, folder: &str, command: &str) -> anyhow::Result<()> {
     if let Err(why) = heronite_launch::native::check_command(command, folder, &SystemProbe) {
         anyhow::bail!(why);
@@ -519,9 +509,6 @@ fn write_command_options(paths: &DataPaths, game: &heronite_data::CollectionGame
     Ok(())
 }
 
-/// Port of `setLocalLaunchOptions`: overlay meta (`runAs`, executable) and the
-/// sideload entry (platform, executable, folder). A command the game was
-/// started by is dropped.
 fn write_launch_options(paths: &DataPaths, game: &heronite_data::CollectionGame, executable: &str, run_as: &str) -> anyhow::Result<()> {
     let exe = {
         let t = executable.trim();

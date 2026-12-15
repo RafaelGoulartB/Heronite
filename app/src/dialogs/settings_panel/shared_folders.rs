@@ -1,7 +1,3 @@
-//! "Folders visible to Proton" in the global Wine tab: the folders the Steam
-//! Linux Runtime container mounts for games and installers, each also given
-//! a drive letter in the prefix (see `heronite_launch::shared_folders`).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_launch::shared_folders::{parse, KEY};

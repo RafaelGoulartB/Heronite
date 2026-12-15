@@ -16,7 +16,6 @@ use windows::Media::Control::{
 };
 use windows::Storage::Streams::DataReader;
 
-/// A thumbnail bigger than this is left out (they are a few hundred KiB).
 const THUMBNAIL_MAX: u64 = 8 << 20;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,8 +27,6 @@ pub enum Playback {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MediaSession {
-    /// The app's id (`SourceAppUserModelId`): "Spotify.exe", "Chrome", a
-    /// packaged app's AUMID.
     pub app_id: String,
     /// The app's name as Windows shows it; empty when it knows none (most
     /// desktop programs).
@@ -41,9 +38,7 @@ pub struct MediaSession {
     pub can_play_pause: bool,
     pub can_next: bool,
     pub can_previous: bool,
-    /// The session the media keys drive now.
     pub current: bool,
-    /// The thumbnail's bytes (PNG, JPEG...), when the caller asked for them.
     pub thumbnail: Option<Vec<u8>>,
 }
 
@@ -59,8 +54,7 @@ fn manager() -> io::Result<Manager> {
     Manager::RequestAsync().and_then(|op| op.join()).map_err(io::Error::other)
 }
 
-/// Every media session. `want_thumbnail` says, for each one read, whether to
-/// read its thumbnail too (the caller keeps the ones it has).
+/// Every media session.
 pub fn sessions(mut want_thumbnail: impl FnMut(&MediaSession) -> bool) -> io::Result<Vec<MediaSession>> {
     let manager = manager()?;
     // An error when no app plays anything.
@@ -122,8 +116,7 @@ fn read(session: &Session) -> windows::core::Result<(MediaSession, Properties)> 
 }
 
 /// A packaged app's name (Windows 10 2004 and later); desktop programs'
-/// AUMIDs are not apps it knows. Asked once per app (the overlay reads the
-/// sessions every couple of seconds).
+/// AUMIDs are not apps it knows.
 fn app_name(app_id: &str) -> String {
     static NAMES: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
     let mut names = NAMES.lock().unwrap_or_else(PoisonError::into_inner);
@@ -156,8 +149,7 @@ fn thumbnail(props: &Properties) -> windows::core::Result<Option<Vec<u8>>> {
 }
 
 /// Sends `command` to the session of `app_id` playing `title` (a browser has
-/// one per tab), else to the first one of `app_id`. `Ok(false)`: the app
-/// did not take it.
+/// one per tab), else to the first one of `app_id`.
 pub fn send(app_id: &str, title: &str, command: Command) -> io::Result<bool> {
     let manager = manager()?;
     let list = manager.GetSessions().map_err(io::Error::other)?;

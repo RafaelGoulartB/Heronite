@@ -1,6 +1,3 @@
-//! The store items of the context menu as console rows (game page in console
-//! mode): same choices and the same requests as `focus.rs`.
-
 use gpui_kit::*;
 use heronite_data::CollectionGame;
 

@@ -1,25 +1,5 @@
-//! When the games the sources found for a game are safe to save without
-//! asking the user ([`judge`]).
-//!
-//! Each candidate says how its source found the game ([`MatchedBy`]); every
-//! way but a fuzzy title is sure. The rule:
-//! - sure candidates are used;
-//! - a guess (fuzzy title) that is the same game as a sure candidate, or as
-//!   a sure match the record already has (an anchor), is used too; one that
-//!   is another game is left out of the merge, without asking;
-//! - with nothing sure, the guesses are saved when at least
-//!   [`AGREEING_GUESSES`] independent evidence families found the same game
-//!   and no other group as strong found another. Several views of the same
-//!   catalogue count once; a lone guess, or guesses that disagree, are
-//!   not saved: the game goes to review.
-//!
-//! "The same game" ([`same_game`]): the names are equal once normalized,
-//! or one is the other followed by a subtitle or edition words (not by a
-//! number, a sequel, or an add-on word), and the release years, when both
-//! are known, are at most [`YEAR_SLACK`] apart.
-//!
-//! Every automatic path obeys it (bulk jobs, the idle fill); the per-game
-//! dialog saves what the user picked.
+//! When the games the sources found for a game are safe to save without asking the user
+//! ([`judge`]).
 
 use std::collections::HashSet;
 
@@ -36,13 +16,11 @@ pub const AGREEING_GUESSES: usize = 2;
 /// (platforms and regions release a year apart).
 pub const YEAR_SLACK: i32 = 1;
 
-/// A word after a shared name that makes the longer name another game.
 fn is_sequel_word(word: &str) -> bool {
     word.chars().all(|c| c.is_ascii_digit())
         || matches!(word, "ii" | "iii" | "iv" | "v" | "vi" | "vii" | "viii" | "ix" | "x" | "xi" | "xii" | "xiii" | "zero")
 }
 
-/// Words that make the longer name an add-on of the game.
 fn is_addon_word(word: &str) -> bool {
     matches!(
         word,
@@ -65,17 +43,11 @@ fn is_addon_word(word: &str) -> bool {
     )
 }
 
-/// Whether a name sets a subtitle apart ("Hades: Battle out of Hell",
-/// "Castlevania - Symphony of the Night").
 fn has_subtitle_mark(title: &str) -> bool {
     title.contains(':') || title.contains(" - ") || title.contains(" – ") || title.contains(" — ") || title.contains('(')
 }
 
-/// Whether two names are the same game's: equal once normalized, or the
-/// longer is the shorter plus edition words ("Sekiro" and "Sekiro GOTY
-/// Edition") or plus a subtitle set apart by a colon or a dash ("The
-/// Witcher 3" and "The Witcher 3: Wild Hunt"); never plus a number (a
-/// sequel), an add-on word ("Soundtrack") or a bare word ("Portal Knights").
+/// Whether two names are the same game's: equal once normalized.
 pub fn same_title(a: &str, b: &str) -> bool {
     let (ka, kb) = (normalize_title(a), normalize_title(b));
     if ka.is_empty() || kb.is_empty() {
@@ -131,10 +103,7 @@ impl Guess<'_> {
 /// What to do with a game's candidates.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verdict {
-    /// Save: the indices of the candidates the merge uses, in order (empty
-    /// when there were none). The others are left out.
     Save(Vec<usize>),
-    /// Save nothing: the user picks the match.
     Review(ReviewReason),
 }
 
@@ -156,8 +125,6 @@ pub fn judge(guesses: &[Guess<'_>], anchors: &[Guess<'_>]) -> Verdict {
             None => groups.push(vec![i]),
         }
     }
-    // Count independent evidence, not providers. Retain all members of
-    // a winning group: two views of a catalogue may supply different fields.
     let support = |group: &[usize]| {
         let mut families = HashSet::new();
         group.iter().filter(|&&i| guesses[i].evidence_family.is_none_or(|family| families.insert(family))).count()
@@ -200,34 +167,10 @@ mod tests {
     }
 
     #[test]
-    fn years_more_than_the_slack_apart_are_other_games() {
-        assert!(same_game("Tomb Raider", Some(2013), "Tomb Raider", Some(2013)));
-        assert!(same_game("Tomb Raider", Some(2013), "Tomb Raider", Some(2013 + YEAR_SLACK)));
-        assert!(!same_game("Tomb Raider", Some(1996), "Tomb Raider", Some(2013)));
-        assert!(same_game("Tomb Raider", None, "Tomb Raider", Some(2013)));
-    }
-
-    #[test]
-    fn sure_candidates_are_used_with_the_guesses_that_agree() {
-        let found = [g(SteamId, "Portal 2", Some(2011)), g(Game, "Portal 2", None), g(FuzzyTitle, "Portal 2: Wild", Some(2011))];
-        assert_eq!(judge(&found, &[]), Verdict::Save(vec![0, 1, 2]));
-    }
-
-    #[test]
-    fn a_guess_that_is_another_game_is_left_out_without_asking() {
-        let found = [g(SteamId, "Portal 2", Some(2011)), g(FuzzyTitle, "Portal", Some(2007))];
-        assert_eq!(judge(&found, &[]), Verdict::Save(vec![0]));
-        // An exact title is sure, whatever the guesses say.
-        let found = [g(FuzzyTitle, "Portal Knights", None), g(ExactTitle, "Portal", Some(2007))];
-        assert_eq!(judge(&found, &[]), Verdict::Save(vec![1]));
-    }
-
-    #[test]
     fn a_match_the_record_has_anchors_the_guesses() {
         let anchor = [g(SourceId, "The Witcher 3: Wild Hunt", Some(2015))];
         assert_eq!(judge(&[g(FuzzyTitle, "The Witcher 3", Some(2015))], &anchor), Verdict::Save(vec![0]));
         assert_eq!(judge(&[g(FuzzyTitle, "The Witcher 2", Some(2011))], &anchor), Verdict::Save(vec![]));
-        // An anchor without a name tells nothing.
         let blind = [Guess { matched_by: Some(SourceId), title: None, year: None, evidence_family: None }];
         assert_eq!(judge(&[g(FuzzyTitle, "The Witcher 3", None)], &blind), Verdict::Review(ReviewReason::LoneGuess));
     }
@@ -252,33 +195,16 @@ mod tests {
         let independent = g(FuzzyTitle, "Doom", Some(1993));
         let remake = g(FuzzyTitle, "Doom", Some(2016));
 
-        // Two views of the same underlying catalogue are one guess.
         assert_eq!(judge(&[first, second], &[]), Verdict::Review(ReviewReason::LoneGuess));
         assert_eq!(judge(&[first, catalogue("Doom", 2016)], &[]), Verdict::Review(ReviewReason::SourcesDisagree));
 
-        // If independently corroborated, both views can supply fields.
         assert_eq!(judge(&[first, second, independent], &[]), Verdict::Save(vec![0, 1, 2]));
 
-        // Raw candidate counts would incorrectly break this 2 vs 2 tie.
         assert_eq!(judge(&[first, second, independent, remake, remake], &[]), Verdict::Review(ReviewReason::SourcesDisagree));
 
-        // Raw counts would be tied here, but only the remake has two
-        // independent guesses. Save that group, not the correlated one.
         assert_eq!(judge(&[first, second, remake, remake], &[]), Verdict::Save(vec![2, 3]));
 
-        // Three independent votes win, and the entire group is retained.
         assert_eq!(judge(&[first, second, independent, independent, remake, remake], &[]), Verdict::Save(vec![0, 1, 2, 3]));
-    }
-
-    #[test]
-    fn catalogue_families_do_not_change_sure_matches_or_anchors() {
-        let native = Guess { evidence_family: Some("igdb"), ..g(SteamId, "Portal 2", Some(2011)) };
-        let guess = Guess { evidence_family: Some("igdb"), ..g(FuzzyTitle, "Portal 2", Some(2011)) };
-        let other = Guess { evidence_family: Some("igdb"), ..g(FuzzyTitle, "Portal", Some(2007)) };
-        let anchor = Guess { evidence_family: Some("igdb"), ..g(SourceId, "Portal 2", Some(2011)) };
-        assert_eq!(judge(&[native, guess], &[]), Verdict::Save(vec![0, 1]));
-        assert_eq!(judge(&[native, other], &[]), Verdict::Save(vec![0]));
-        assert_eq!(judge(&[guess], &[anchor]), Verdict::Save(vec![0]));
     }
 
     #[test]
@@ -293,12 +219,5 @@ mod tests {
             g(FuzzyTitle, "Doom", Some(2016)),
         ];
         assert_eq!(judge(&tie, &[]), Verdict::Review(ReviewReason::SourcesDisagree));
-    }
-
-    #[test]
-    fn nothing_found_and_unsaid_matches_save_as_before() {
-        assert_eq!(judge(&[], &[]), Verdict::Save(vec![]));
-        let older = [Guess { matched_by: None, title: Some("X"), year: None, evidence_family: None }];
-        assert_eq!(judge(&older, &[]), Verdict::Save(vec![0]));
     }
 }

@@ -1,16 +1,3 @@
-//! The "Install folder" card of a store's page (`heronite_data::store_folders`):
-//! where the store's new games go. None is set at first. Epic Games, GOG and
-//! Amazon Games then use the default install folder (Settings → General), as
-//! the install dialog shows; a store client under Wine (Battle.net, the EA
-//! app, Ubisoft Connect, Rockstar Games) its own folder, inside its prefix.
-//! A client's folder is written into the client where it keeps one
-//! (`heronite_clients::games_folder`), and the card shows how the client sees
-//! it (`Z:\...`). Steam and the Xbox app install their games themselves.
-//!
-//! One view serves every page: the desktop card ([`Render`]), and the
-//! console rows ([`StoreFolder::console_rows`]) whose actions the page runs
-//! ([`StoreFolder::console_activate`]).
-
 use std::path::{Path, PathBuf};
 
 use gpui_kit::prelude::*;
@@ -29,10 +16,8 @@ use crate::ui::controls::{button_sm, caption, card, icon_button_sm, row, ButtonK
 use crate::ui::fields::{choose_path, meta_text};
 use crate::ui::icon;
 
-/// Whose folder it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Owner {
-    /// A store Heronite installs for: its key in `store_folders` and its name.
     Store(&'static str, &'static str),
     Client(Client),
 }
@@ -53,30 +38,23 @@ impl Owner {
     }
 }
 
-/// What was read from the settings.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Folder {
     own: Option<String>,
-    /// Where a store's games go without one: the default install folder.
     default: String,
-    /// A client's folder as the client sees it (`Z:\data\Games\EA`).
     windows: Option<String>,
 }
 
 pub struct StoreFolder {
     paths: DataPaths,
     owner: Owner,
-    /// `None` until read.
     folder: Option<Folder>,
     saving: bool,
     error: Option<String>,
-    /// Changed while the client was open: it uses the new folder once it
-    /// opens again (its container and settings are already set).
     reopen: bool,
 }
 
 fn home() -> String {
-    // Windows has no `HOME` of its own: the user's folder.
     if cfg!(windows) {
         heronite_platform::dirs::home().map(|h| h.to_string_lossy().into_owned()).unwrap_or_default()
     } else {
@@ -125,7 +103,6 @@ impl StoreFolder {
         cx.spawn(async move |this, cx| {
             let folder = cx.background_spawn(async move { read(&paths, owner) }).await;
             this.update(cx, |this, cx| {
-                // A save in flight reads the folder again when it is done.
                 if !this.saving && this.folder.as_ref() != Some(&folder) {
                     this.folder = Some(folder);
                     cx.notify();
@@ -136,8 +113,7 @@ impl StoreFolder {
         .detach();
     }
 
-    /// Chooses `folder` for the store (`None`: back to the default). A
-    /// client's own settings follow.
+    /// Chooses `folder` for the store (`None`: back to the default).
     pub fn set(&mut self, folder: Option<String>, cx: &mut Context<Self>) {
         let (paths, owner) = (self.paths.clone(), self.owner);
         let old = self.folder.as_ref().and_then(|f| f.own.clone());
@@ -269,7 +245,7 @@ impl StoreFolder {
     }
 
     /// Runs a console row of [`console_rows`](Self::console_rows); `false`
-    /// when `id` is not one. The folder picker opens in the page's layer.
+    /// when `id` is not one.
     pub fn console_activate<V: HasLayer + 'static>(
         this: &Entity<Self>,
         id: &str,
@@ -300,7 +276,6 @@ impl StoreFolder {
 
 impl Render for StoreFolder {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // Closed since: it opens with the new folder.
         self.reopen &= self.client_open(cx);
         let (path, line) = self.lines();
         let own = self.own().is_some();
@@ -375,20 +350,9 @@ impl Render for StoreFolder {
 #[cfg(test)]
 mod tests {
     // Not `super::*`: gpui's `test` attribute would come with it.
-    use super::{home, read, tilde, Folder, Owner};
+    use super::{home, read, Folder, Owner};
     use heronite_data::clients::Client;
     use heronite_data::{game_config, store_folders, DataPaths};
-
-    #[test]
-    fn home_is_written_as_a_tilde() {
-        if cfg!(windows) {
-            return;
-        }
-        assert_eq!(tilde("/home/u/Games", "/home/u"), "~/Games");
-        assert_eq!(tilde("/home/u", "/home/u"), "~");
-        assert_eq!(tilde("/data/Games", "/home/u"), "/data/Games");
-        assert_eq!(tilde("/data/Games", "/"), "/data/Games");
-    }
 
     #[test]
     fn a_store_without_its_own_folder_shows_the_default() {

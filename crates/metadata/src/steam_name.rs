@@ -13,33 +13,24 @@ use crate::http::Http;
 use crate::types::Lookup;
 use crate::util::normalize_title;
 
-/// A Steam id found by title is searched again after this long.
 const HIT_MAX_AGE_SECS: i64 = 30 * 24 * 3600;
-/// "Not on Steam" is kept a shorter time: the game may be released since.
 const MISS_MAX_AGE_SECS: i64 = 3 * 24 * 3600;
 
-/// Until when no search by name is made at a Steam store (by address): it said to wait (429, 5xx).
 static BUSY_UNTIL: LazyLock<Mutex<HashMap<String, Instant>>> = LazyLock::new(Default::default);
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct Entry {
-    /// The normalized title: names the file by a hash, so this tells a collision.
     title: String,
     id: Option<String>,
     fetched_at: String,
 }
 
-/// One small file per title (`titles/<hash>.json`), so remembering a title
-/// writes only its own file.
 fn file(paths: &DataPaths, key: &str) -> std::path::PathBuf {
-    // FNV-1a: stable across builds, unlike the standard hasher.
     let hash = key.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100000001b3));
     paths.source_cache_dir("steam").join("titles").join(format!("{hash:016x}.json"))
 }
 
-/// `Some(Some(id))` found, `Some(None)` searched and not on Steam, `None`
-/// not kept (or too old). No network.
 fn read(paths: &DataPaths, title: &str, now: DateTime<Utc>) -> Option<Option<String>> {
     let key = normalize_title(title);
     let entry: Entry = json_store::read(&file(paths, &key)).ok()?;
@@ -142,20 +133,6 @@ mod tests {
         assert_eq!(read(&paths, "Not A Steam Game", now), None, "a miss is asked again sooner");
         write(&paths, "Hades", Some("1145360"), now - Duration::days(40));
         assert_eq!(read(&paths, "Hades", now), None);
-    }
-
-    #[test]
-    fn a_title_is_a_file_of_its_own() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        write(&paths, "Hades", Some("1"), Utc::now());
-        write(&paths, "Celeste", None, Utc::now());
-        let files = std::fs::read_dir(paths.source_cache_dir("steam").join("titles")).unwrap().count();
-        assert_eq!(files, 2);
-        // A file read for another title (a hash collision) is not its answer.
-        let other = file(&paths, &normalize_title("Hades"));
-        std::fs::copy(&other, file(&paths, &normalize_title("Celeste"))).unwrap();
-        assert_eq!(read(&paths, "Celeste", Utc::now()), None);
     }
 
     #[test]

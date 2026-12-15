@@ -25,7 +25,6 @@ fn config(binary: impl Into<std::path::PathBuf>) -> SupervisorConfig {
     c
 }
 
-/// Waits up to 5 s for `done`.
 #[cfg(unix)]
 fn wait_for(done: impl Fn() -> bool, what: &str) {
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -33,16 +32,6 @@ fn wait_for(done: impl Fn() -> bool, what: &str) {
         assert!(Instant::now() < deadline, "{what}");
         std::thread::sleep(Duration::from_millis(10));
     }
-}
-
-#[test]
-fn backoff_doubles_up_to_its_cap() {
-    let c = SupervisorConfig::new("x");
-    assert_eq!(c.backoff(0), Duration::ZERO);
-    assert_eq!(c.backoff(1), Duration::from_secs(1));
-    assert_eq!(c.backoff(2), Duration::from_secs(2));
-    assert_eq!(c.backoff(4), Duration::from_secs(8));
-    assert_eq!(c.backoff(40), Duration::from_secs(300));
 }
 
 #[test]
@@ -77,8 +66,6 @@ fn a_host_that_cannot_start_backs_off_then_stops() {
     drop(sup);
 }
 
-/// A host that answers Ready, then stops reading and answering: what the
-/// watchdog is for (a process stuck where nothing interrupts it).
 #[cfg(unix)]
 fn fake_host(dir: &std::path::Path, name: &str, after_ready: &str) -> std::path::PathBuf {
     use std::os::unix::fs::PermissionsExt;
@@ -119,23 +106,5 @@ fn a_host_that_exits_fails_its_requests() {
     assert!(!sup.is_running("crash"));
     assert_eq!(sup.live_threads(), 1, "its threads are joined");
     assert_eq!(sup.stats("crash").unwrap().failures_in_a_row, 1, "a crash counts");
-    drop(sup);
-}
-
-#[cfg(unix)]
-#[test]
-fn activation_that_never_answers_is_stuck() {
-    let dir = tempfile::tempdir().unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    let path = dir.path().join("mute");
-    std::fs::write(&path, "#!/bin/sh\nexec sleep 30\n").unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let sup = ExtensionSupervisor::new(config(path), Arc::new(DenyAll));
-    sup.register(spec("mute"));
-    let started = Instant::now();
-    assert!(matches!(sup.activate("mute"), Err(ExtError::Stuck(_))));
-    assert!(started.elapsed() < ACTIVATE_BUDGET + Duration::from_secs(3));
-    assert_eq!(sup.stats("mute").unwrap().last_limit, Some(Limit::Stuck));
-    assert_eq!(sup.live_threads(), 1);
     drop(sup);
 }

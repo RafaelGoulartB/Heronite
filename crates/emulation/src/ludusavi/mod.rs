@@ -3,10 +3,6 @@
 //! JSON parsing, the after-play backup flow, backups while a game runs
 //! ([`PeriodicBackups`]), and restoring a backup into the
 //! game's current prefix ([`restore`]).
-//!
-//! Processes only run through [`CommandRunner`]; tests inject a fake so no
-//! real `ludusavi backup` is ever executed. Results are written back to
-//! `settings.json` (`ludusavi.lastBackup*`/`lastError`) like Heronite.
 
 mod backup;
 mod commands;

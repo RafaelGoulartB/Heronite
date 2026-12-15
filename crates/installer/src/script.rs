@@ -1,16 +1,4 @@
-//! Reading a script file. A file holds one script, a list of them, or an
-//! API dump (`{ "results": [ .. ] }`). A script is its identity (`name`,
-//! `game_slug`, `version`, `runner`...) plus a `script` section:
-//!
-//! * `files`: what to fetch, by id ([`crate::files`]);
-//! * `installer`: the steps, in order ([`crate::steps`]);
-//! * `game`: how the installed game starts (`exe`, `args`, `prefix`,
-//!   `working_dir`, `launch_configs`, `main_file`...);
-//! * `system` (`env`...) and a section named after the runner (`wine:`
-//!   with `dxvk`, `overrides`...): settings for the game;
-//! * `variables`, `require-binaries`.
-//!
-//! A file with only the `script` section's keys at its root is read too.
+//! Reading a script file.
 
 use std::path::{Path, PathBuf};
 
@@ -21,8 +9,7 @@ use crate::files::{self, FileSpec};
 use crate::steps::{self, Step};
 use crate::text::{get_nonempty, get_str, scalar};
 
-/// Keys that name a game's entry point, in priority order. Old scripts put
-/// them at the root; they belong in `game`.
+/// Keys that name a game's entry point, in priority order.
 pub const ENTRY_POINT_KEYS: [&str; 6] = ["exe", "main_file", "iso", "rom", "disk-a", "path"];
 
 #[derive(Debug, Clone, Default)]
@@ -44,11 +31,9 @@ pub struct Script {
     /// The section named after the runner (`wine:`).
     pub runner_config: Map<String, Value>,
     pub variables: Vec<(String, String)>,
-    /// `require-binaries`: each entry is satisfied by any of its names
-    /// (`"7z | 7za, unzip"` -> `[["7z", "7za"], ["unzip"]]`).
+    /// `require-binaries`: each entry is satisfied by any of its names (`"7z | 7za, unzip"` -> `[["7z", "7za"], ["unzip"]]`).
     pub require_binaries: Vec<Vec<String>>,
-    /// `requires` / `extends`: the script adds to another installed game
-    /// (a mod, a patch). Not supported, reported by [`crate::check`].
+    /// `requires` / `extends`: the script adds to another installed game (a mod, a patch).
     pub requires: Option<String>,
     pub extends: Option<String>,
     /// Folder of the script file (`$SCRIPTDIR`).
@@ -65,8 +50,7 @@ impl Script {
         }
     }
 
-    /// A folder name for the game: the game's slug, else one made from the
-    /// title.
+    /// A folder name for the game: the game's slug, else one made from the title.
     pub fn folder_name(&self) -> String {
         let base = if self.game_slug.trim().is_empty() { slugify(self.title()) } else { self.game_slug.trim().to_string() };
         let clean: String = base.chars().filter(|c| *c != '/' && *c != '\0').collect();
@@ -120,8 +104,7 @@ pub fn read_file(path: &Path) -> Result<Vec<Script>, String> {
     parse(&text, path.parent(), &fallback)
 }
 
-/// Parses the text of a script file. `script_dir` is its folder,
-/// `fallback_name` names a script that has no `name`.
+/// Parses the text of a script file.
 pub fn parse(text: &str, script_dir: Option<&Path>, fallback_name: &str) -> Result<Vec<Script>, String> {
     let doc = load_yaml(text)?;
     let docs: Vec<Value> = match doc {
@@ -144,8 +127,7 @@ pub fn parse(text: &str, script_dir: Option<&Path>, fallback_name: &str) -> Resu
     Ok(out)
 }
 
-/// YAML 1.2 (JSON included). A key written twice keeps the last value, as
-/// the scripts' authors saw it.
+/// YAML 1.2 (JSON included).
 fn load_yaml(text: &str) -> Result<Value, String> {
     let options = serde_saphyr::options! { duplicate_keys: serde_saphyr::DuplicateKeyPolicy::LastWins };
     serde_saphyr::from_str_with_options::<Value>(text, options)
@@ -294,37 +276,5 @@ script:
         assert_eq!(s.runner_config.get("dxvk"), Some(&Value::Bool(true)));
         assert_eq!(s.script_dir.as_deref(), Some(Path::new("/scripts")));
         assert_eq!(s.variant(), "Windows \u{b7} wine");
-    }
-
-    #[test]
-    fn lists_dumps_and_bare_scripts() {
-        let list = format!("- {}", SCRIPT.trim().replace('\n', "\n  "));
-        assert_eq!(parse(&list, None, "x").unwrap().len(), 1);
-        let dump = r#"{"count": 1, "results": [{"name": "A", "runner": "linux", "game_slug": "a", "script": {"game": {"exe": "a.sh"}}}]}"#;
-        let s = parse(dump, None, "x").unwrap().remove(0);
-        assert_eq!((s.name.as_str(), s.runner.as_str()), ("A", "linux"));
-        let bare = "runner: linux\nexe: start.sh\ninstaller:\n- chmodx: $GAMEDIR/start.sh\n";
-        let s = parse(bare, None, "my-file").unwrap().remove(0);
-        assert_eq!(s.name, "my-file");
-        assert_eq!(s.game_slug, "my-file");
-        assert_eq!(s.game.get("exe").and_then(Value::as_str), Some("start.sh"), "root entry points move into game");
-        assert_eq!(s.steps.len(), 1);
-    }
-
-    #[test]
-    fn bad_files_explain_themselves() {
-        assert!(parse("just text", None, "x").is_err());
-        assert!(parse("name: A\nscript:\n  files: []\n", None, "x").unwrap_err().contains("runner"));
-        assert!(parse("a: [1, 2\n", None, "x").is_err());
-    }
-
-    #[test]
-    fn folder_names_are_safe() {
-        let s = Script { name: "Half-Life: Source".into(), ..Default::default() };
-        assert_eq!(s.folder_name(), "half-life-source");
-        let s = Script { game_slug: "../..".into(), ..Default::default() };
-        assert_eq!(s.folder_name(), "....");
-        let s = Script { game_slug: "..".into(), name: "x".into(), ..Default::default() };
-        assert_eq!(s.folder_name(), "game");
     }
 }

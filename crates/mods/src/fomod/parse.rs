@@ -1,6 +1,4 @@
-//! `ModuleConfig.xml` and `info.xml` to [`Installer`]. Element and attribute
-//! names are matched ignoring case: hand-written files are not always right
-//! about it, and the installers that ship with the games' tools are lenient.
+//! `ModuleConfig.xml` and `info.xml` to [`Installer`].
 
 use std::path::Path;
 
@@ -13,8 +11,6 @@ use super::text::{decode, escape_bare_ampersands};
 
 type Elem<'a, 'i> = Node<'a, 'i>;
 
-/// Parses the XML in `bytes`, retrying with bare `&` escaped, and reads it
-/// with `read`.
 pub(super) fn with_document<T>(bytes: &[u8], read: impl FnOnce(&Document) -> T) -> Result<T, String> {
     let text = decode(bytes);
     let options = || ParsingOptions { allow_dtd: true, ..Default::default() };
@@ -54,15 +50,11 @@ fn truthy(n: Elem, name: &str) -> bool {
     attr(n, name).is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes"))
 }
 
-/// `\` and `/` both separate; no leading `./`, no repeated or trailing
-/// separators.
 pub(super) fn normalize_path(raw: &str) -> String {
     let parts: Vec<&str> = raw.trim().split(['/', '\\']).filter(|p| !p.is_empty() && *p != ".").collect();
     parts.join("/")
 }
 
-/// Sorts `items` by name as the `order` attribute says; no attribute means
-/// ascending, as the schema does.
 fn sort_by_order<T>(items: &mut [T], order: Option<&str>, name: impl Fn(&T) -> String) {
     match order.map(|o| o.trim().to_ascii_lowercase()).as_deref() {
         Some("explicit") => {}
@@ -195,7 +187,6 @@ fn descriptor(td: Elem) -> TypeDescriptor {
     TypeDescriptor::Static(plugin_type(kid(td, "type")))
 }
 
-/// `n` is a composite (`dependencies`, `visible`, `moduleDependencies`).
 fn dependency(n: Elem) -> Dependency {
     let or = attr(n, "operator").is_some_and(|o| o.trim().eq_ignore_ascii_case("or"));
     let items = n
@@ -225,7 +216,6 @@ fn dependency(n: Elem) -> Dependency {
     Dependency::Group { or, items }
 }
 
-/// The `file` and `folder` children of `n`.
 fn files(n: Elem) -> Vec<FileItem> {
     n.children().filter(|c| is(*c, "file") || is(*c, "folder")).filter_map(file_item).collect()
 }

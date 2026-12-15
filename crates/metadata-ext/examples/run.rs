@@ -1,17 +1,4 @@
 //! Runs an extension against a game and prints what it gives, for authors.
-//!
-//! ```text
-//! cargo run -p heronite-metadata-ext --example run -- <folder|zip> inspect
-//! cargo run -p heronite-metadata-ext --example run -- <folder|zip> find "Portal 2" [--steam 620] [--platform snes] [--file NAME]
-//! cargo run -p heronite-metadata-ext --example run -- <folder|zip> search "Portal"
-//! cargo run -p heronite-metadata-ext --example run -- <folder|zip> fetch <id>
-//! cargo run -p heronite-metadata-ext --example run -- <folder|zip> test
-//! ```
-//!
-//! `--set key=value` sets one of its settings, `--language pt-BR` the
-//! interface language, `--platform` (an id, name or alias) makes the game
-//! an emulated one and `--file` gives its file name. It runs with a fresh, temporary data folder and the
-//! real network; set `RUST_LOG=info` to see the script's `ctx.log` lines.
 
 use std::path::PathBuf;
 
@@ -52,7 +39,6 @@ fn main() {
         out
     };
     let steam = flag("--steam").pop();
-    // As the app passes it: its platform id (`snes` -> `nintendo_super_nes`).
     let platform = flag("--platform").pop().map(|p| heronite_metadata::platforms::by_name(&p).map_or(p, |p| p.id.to_owned()));
     let file = flag("--file").pop();
     let language = flag("--language").pop();
@@ -124,8 +110,6 @@ fn main() {
     let _ = std::fs::remove_dir_all(&data);
 }
 
-/// Log lines (the script's `ctx.log`, failures) to stderr when `RUST_LOG`
-/// is set, without a logger crate.
 fn env_logger_lite() -> Result<(), log::SetLoggerError> {
     struct Stderr;
     impl log::Log for Stderr {

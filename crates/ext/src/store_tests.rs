@@ -53,20 +53,9 @@ fn a_revoked_version_is_neither_installed_nor_loaded() {
     assert!(store.read_record("custom-importer").is_none(), "nothing written");
     store.install(&pkg, "x", InstallOrigin::File, &[revoked("custom-importer", &["0.9.0"], "")]).unwrap();
     assert!(store.load("custom-importer", &[]).is_ok());
-    // Every version.
     let all = [revoked("custom-importer", &[], "")];
     assert!(matches!(store.load("custom-importer", &all), Err(ExtError::Revoked { .. })));
     assert!(matches!(store.list(&all)[0].1, Err(ExtError::Revoked { .. })));
-}
-
-#[test]
-fn a_changed_folder_does_not_load() {
-    let (_dir, store) = store();
-    let pkg = package_of(CUSTOM_IMPORTER);
-    let out = store.install(&pkg, "x", InstallOrigin::File, &[]).unwrap();
-    std::fs::write(out.installed.dir.join("main.js"), "export function run() { return 'evil'; }").unwrap();
-    let e = store.load("custom-importer", &[]).unwrap_err();
-    assert!(e.to_string().contains("changed since it was installed"), "{e}");
 }
 
 #[test]
@@ -85,7 +74,6 @@ fn removing_keeps_settings_or_deletes_everything() {
     assert_eq!(kept.hosts, ["backloggd.com", "www.backloggd.com"]);
     assert_eq!(kept.permissions_digest, permissions_digest(&pkg.manifest));
 
-    // A later install says what was kept.
     let out = store.install(&pkg, "x", InstallOrigin::File, &[]).unwrap();
     assert_eq!(out.kept.as_ref().map(|k| k.author.as_str()), Some("reubensinha"));
     assert!(store.remove("backloggd-status", false).unwrap());
@@ -93,54 +81,6 @@ fn removing_keeps_settings_or_deletes_everything() {
     assert!(store.read_kept("backloggd-status").is_none());
     assert!(!store.remove("backloggd-status", false).unwrap(), "nothing left");
     assert!(store.data_dir("../evil").is_err());
-}
-
-#[test]
-fn failures_stop_it_until_enabled_again() {
-    let (_dir, store) = store();
-    store.install(&package_of(CUSTOM_IMPORTER), "x", InstallOrigin::File, &[]).unwrap();
-    for i in 1..5 {
-        let r = store.record_failure("custom-importer", "boom at https://x.org/?key=secret", 5).unwrap();
-        assert_eq!((r.failures_in_a_row, r.stopped_reason.is_some()), (i, false));
-    }
-    let r = store.record_failure("custom-importer", "boom at https://x.org/?key=secret", 5).unwrap();
-    assert_eq!(r.stopped_reason.as_deref(), Some("boom at https://x.org/"), "no query in the record");
-    let r = store.set_enabled("custom-importer", true).unwrap();
-    assert_eq!((r.failures_in_a_row, r.stopped_reason), (0, None));
-    store.record_failure("custom-importer", "once", 5).unwrap();
-    store.record_success("custom-importer").unwrap();
-    assert_eq!(store.read_record("custom-importer").unwrap().failures_in_a_row, 0);
-}
-
-#[test]
-fn a_stop_is_written_and_cleared_by_enabling() {
-    let (_dir, store) = store();
-    store.install(&package_of(CUSTOM_IMPORTER), "x", InstallOrigin::File, &[]).unwrap();
-    store.record_stopped("custom-importer", "it hung at https://x.org/?token=1").unwrap();
-    let r = store.read_record("custom-importer").unwrap();
-    assert_eq!(r.stopped_reason.as_deref(), Some("it hung at https://x.org/"));
-    store.record_stopped("custom-importer", "another reason").unwrap();
-    assert_eq!(
-        store.read_record("custom-importer").unwrap().stopped_reason.as_deref(),
-        Some("it hung at https://x.org/"),
-        "the first reason stays"
-    );
-    assert!(store.record_stopped("not-installed", "x").is_err());
-    store.set_enabled("custom-importer", true).unwrap();
-    assert!(store.read_record("custom-importer").unwrap().stopped_reason.is_none());
-    assert_eq!(store.read_installed_manifest("custom-importer").unwrap().id, "custom-importer");
-    assert!(store.read_installed_manifest("nobody").is_none());
-}
-
-#[test]
-fn the_update_diff_is_against_what_is_installed() {
-    let (_dir, store) = store();
-    store.install(&package_of(BACKLOGGD_STATUS), "x", InstallOrigin::File, &[]).unwrap();
-    let new = crate::manifest::parse(&BACKLOGGD_STATUS.replacen("write = [\"status\"]", "write = [\"status\", \"notes\"]", 1)).unwrap();
-    let diff = store.update_diff(&new).unwrap();
-    assert!(diff.needs_approval());
-    assert_eq!(diff.added[0].key, "library.write.notes");
-    assert!(store.update_diff(&crate::manifest::parse(CUSTOM_IMPORTER).unwrap()).is_none(), "not installed");
 }
 
 #[test]

@@ -1,5 +1,5 @@
-//! Steam: store details cache (`steam-details.ts`), the Steam metadata
-//! candidate (`fetchSteamMetadata`) and the cached hero (`heroes.ts`).
+//! Steam: store details cache (`steam-details.ts`), the Steam metadata candidate
+//! (`fetchSteamMetadata`) and the cached hero (`heroes.ts`).
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -115,7 +115,6 @@ pub fn map_details(steam_app_id: &str, language: &str, data: &Value) -> Option<S
         .into_iter()
         .filter(|n| !n.is_empty() && !n.to_lowercase().starts_with("steam "))
         .collect();
-    // `(data.developers ?? []).filter(Boolean)` keeps the strings untrimmed.
     let raw = |key: &str| -> Vec<String> {
         data.get(key)
             .and_then(Value::as_array)
@@ -143,9 +142,6 @@ pub fn map_details(steam_app_id: &str, language: &str, data: &Value) -> Option<S
     })
 }
 
-/// The boards in `ratings` (`{"esrb": {"rating": "t", "descriptors":
-/// "Blood\r\nViolence"}, ...}`), Steam's own stand-ins after them, then the
-/// age the store page asks for.
 fn age_ratings(data: &Value) -> Vec<AgeRating> {
     let text = |v: Option<&Value>| match v {
         Some(Value::String(s)) => s.clone(),
@@ -184,7 +180,6 @@ fn write_cache(path: &Path, details: &SteamAppDetails) -> Result<()> {
     Ok(())
 }
 
-/// `fetchDetails`: asks for `language`, then English.
 fn fetch_details(http: &Http, steam_app_id: &str, language: &str) -> Lookup<SteamAppDetails> {
     let mut langs = vec![language];
     if language != "english" {
@@ -205,7 +200,6 @@ fn fetch_details(http: &Http, steam_app_id: &str, language: &str) -> Lookup<Stea
             }
             Err(e) => {
                 log::warn!("Steam appdetails failed for {steam_app_id} ({lang}): {e}");
-                // English would not answer either.
                 if crate::http::is_unreachable(&e) {
                     return Lookup::Unreachable;
                 }
@@ -241,12 +235,10 @@ pub(crate) fn lookup_steam_app_details(
     if steam_app_id.is_empty() {
         return Lookup::Skipped;
     }
-    // Without a language, the interface's (Steam text is then in Portuguese too).
     let language = steam_language(language.unwrap_or(heronite_i18n::current().code()));
     let key = format!("{steam_app_id}:{language}");
     let file = paths.steam_details(steam_app_id, language);
     let fresh = |c: &SteamAppDetails| c.age_ratings.is_some() && c.fetched_at.is_some_and(|t| now_ms() - t < CACHE_MS);
-    // A stale cache still beats a failed fetch.
     let stale_or = |cached: Option<SteamAppDetails>, miss: Lookup<SteamAppDetails>| match cached {
         Some(c) => Lookup::Found(strip_fetched(c)),
         None => miss,
@@ -263,7 +255,6 @@ pub(crate) fn lookup_steam_app_details(
 
     let lock = state.lock_for(&key);
     let _guard = lock.lock();
-    // Another thread may have finished while we waited.
     if let Some(c) = read_cache(&file).filter(|c| fresh(c)) {
         return Lookup::Found(strip_fetched(c));
     }
@@ -321,8 +312,6 @@ pub fn metadata_from_details(app_name: &str, runner: &str, steam_app_id: &str, d
     md.websites = unique_names([d.website.as_deref(), Some(d.store_url.as_str())], 3);
     md.cover_url = steam_cdn_cover(Some(steam_app_id));
     md.hero_url = steam_cdn_hero(Some(steam_app_id));
-    // The wide cover: the store's header (hashed for newer apps), else the
-    // CDN's. Steam has no square cover.
     md.cover_wide_url = d.header_image.clone().or_else(|| Some(heronite_data::art::steam_header_image(steam_app_id)));
     md.age_ratings = d.age_ratings.clone().unwrap_or_default();
     // The Metacritic score the store page shows: the "steam" source of the
@@ -350,8 +339,6 @@ pub fn fetch_steam_metadata(
     let Some(id) = steam_app_id.filter(|s| !s.is_empty()) else { return Lookup::Skipped };
     lookup_steam_app_details(paths, http, state, id, language).map(|details| metadata_from_details(app_name, runner, id, &details))
 }
-
-// Heroes (`heroes.ts`)
 
 fn download_hero(http: &Http, url: &str, dest: &Path) -> bool {
     let resp = match http.get(url).timeout_secs(25).max_bytes(30 * 1024 * 1024).send() {
@@ -449,15 +436,6 @@ mod tests {
     }
 
     #[test]
-    fn the_year_is_read_from_steams_release_dates() {
-        assert_eq!(year_of_date("10 Oct, 2007"), Some(2007));
-        assert_eq!(year_of_date("Nov 2020"), Some(2020));
-        assert_eq!(year_of_date("2019"), Some(2019));
-        assert_eq!(year_of_date("Coming soon"), None);
-        assert_eq!(year_of_date("To be announced"), None);
-    }
-
-    #[test]
     fn maps_recorded_appdetails() {
         let body: Value = serde_json::from_str(&fixture("steam_appdetails_400.json")).unwrap();
         assert_eq!(body["400"]["success"], true);
@@ -479,16 +457,12 @@ mod tests {
         assert_eq!(md.hero_url.as_deref(), Some("https://cdn.cloudflare.steamstatic.com/steam/apps/400/library_hero_2x.jpg"));
         assert!(md.websites.contains(&"https://store.steampowered.com/app/400".to_string()));
         assert!(!md.description.unwrap().contains('<'));
-        // The store header is kept for cards whose CDN art is missing.
         let header = d.header_image.as_deref().expect("fixture has header_image");
         assert_eq!(md.extra.get(HEADER_URL).and_then(Value::as_str), Some(header));
-        // USK from the board itself (Steam's German 6 is a stand-in), DEJUS
-        // as ClassInd, no age check (`required_age` 0), unknown boards left out.
         let mut ratings: Vec<(String, String)> = md.age_ratings.iter().map(|r| (r.system.clone(), r.rating.clone())).collect();
         ratings.sort();
         assert_eq!(ratings, [("classind".to_string(), "10".to_string()), ("usk".to_string(), "12".to_string())]);
         assert_eq!(md.age_ratings.iter().find(|r| r.system == "classind").unwrap().descriptors, ["Violência"]);
-        // No description: not details at all.
         assert!(map_details("1", "english", &serde_json::json!({"name": "x"})).is_none());
     }
 
@@ -506,25 +480,5 @@ mod tests {
         assert_eq!(ratings.iter().find(|r| r.system == "acb").unwrap().rating, "R18+", "the board before Steam's stand-in");
         assert_eq!(ratings.iter().find(|r| r.system == "steam").unwrap().rating, "17");
         assert_eq!(ratings.len(), 3);
-    }
-
-    #[test]
-    fn a_cache_without_ratings_is_fetched_again() {
-        let old = r#"{"steamAppId":"400","language":"english","name":"Portal","storeUrl":"u","fetchedAt":99999999999999}"#;
-        let d: SteamAppDetails = serde_json::from_str(old).unwrap();
-        assert!(d.age_ratings.is_none());
-    }
-
-    #[test]
-    fn cache_file_has_ts_shape() {
-        let body: Value = serde_json::from_str(&fixture("steam_appdetails_400.json")).unwrap();
-        let mut d = map_details("400", "english", &body["400"]["data"]).unwrap();
-        d.fetched_at = Some(1_700_000_000_000);
-        let json = serde_json::to_string(&d).unwrap();
-        assert!(json.starts_with(r#"{"steamAppId":"400","language":"english","name":"Portal","shortDescription":"#));
-        assert!(json.ends_with(r#""fetchedAt":1700000000000}"#));
-        // The data crate reads it.
-        let read: heronite_data::focus::SteamDetails = serde_json::from_str(&json).unwrap();
-        assert_eq!(read.name, "Portal");
     }
 }

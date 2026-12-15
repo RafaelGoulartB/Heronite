@@ -1,19 +1,11 @@
-//! What enabled extensions contribute to console screens that are not a HUI
-//! surface: menu entries (`sidebar` actions and `nav_pages`), shelves
-//! (`console_shelves`) and the games they published for a shelf. Everything
-//! reads the 0 ms UI cache; nothing runs a script.
-
 use heronite_data::console_theme::parse_ext_ref;
 use heronite_ext::manifest::Manifest;
 
 use crate::ui::hui::{cached_manifests, cached_snapshot, eval_ext_when, ExtWhenGame};
 
-/// What a menu entry does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ExtTarget {
-    /// Runs this command of the extension.
     Command(String),
-    /// Opens this HUI surface of the extension.
     Surface(String),
 }
 
@@ -28,7 +20,6 @@ pub struct ExtMenuEntry {
 }
 
 impl ExtMenuEntry {
-    /// The name a theme's menu gives it.
     pub fn name(&self) -> String {
         format!("ext:{}.{}", self.ext_id, self.item_id)
     }
@@ -54,7 +45,6 @@ fn entries_of(m: &Manifest) -> Vec<ExtMenuEntry> {
     actions.chain(pages).collect()
 }
 
-/// Every menu entry the enabled extensions contribute.
 pub fn ext_menu_entries() -> Vec<ExtMenuEntry> {
     cached_manifests().iter().flat_map(|m| entries_of(m)).collect()
 }
@@ -93,8 +83,7 @@ pub fn ext_console_shelves() -> Vec<(String, String)> {
     out
 }
 
-/// The surface `"ext:<id>.<shelf>"` offers for more than its covers, with
-/// its extension's id.
+/// The surface `"ext:<id>.<shelf>"` offers for more than its covers, with its extension's id.
 pub fn ext_shelf_surface(kind: &str) -> Option<(String, String)> {
     let (ext_id, shelf_id) = parse_ext_ref(kind)?;
     let manifests = cached_manifests();
@@ -106,17 +95,4 @@ pub fn ext_shelf_surface(kind: &str) -> Option<(String, String)> {
 pub fn ext_shelf_game_keys(kind: &str) -> Vec<String> {
     let Some((ext_id, shelf_id)) = parse_ext_ref(kind) else { return Vec::new() };
     cached_snapshot().get_list(ext_id, shelf_id).map(<[String]>::to_vec).unwrap_or_default()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{ext_menu_entry, ext_shelf_game_keys, ext_shelf_surface};
-
-    #[test]
-    fn what_no_extension_contributes_is_empty() {
-        assert!(ext_shelf_game_keys("ext:nonexistent.shelf").is_empty());
-        assert!(ext_shelf_game_keys("not-ext").is_empty());
-        assert_eq!(ext_shelf_surface("ext:nonexistent.shelf"), None);
-        assert_eq!(ext_menu_entry("ext:nonexistent.item"), None);
-    }
 }

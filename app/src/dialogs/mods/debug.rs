@@ -1,11 +1,3 @@
-//! Debug only: `HERONITE_DEBUG_MODS=<steps>` puts the manager in a state
-//! that otherwise needs clicks. Steps, `,`-separated: `menu:<n>` (the menu of
-//! mod n), `expand:<n>` (its conflicts), `rename:<n>`, `remove:<n>` (the
-//! question), `overwrite-name`, `overwrite-clear`, `forget` (Game tab's
-//! question), `running`, `thunderstore` (Browse on that site),
-//! `tip:experimental|support` (that label's reason drawn open), `check:<n>`
-//! (the "Check files" explanation of mod n).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 

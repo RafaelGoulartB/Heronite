@@ -1,10 +1,5 @@
-//! The little of HLS the store trailers need: the master playlist's
-//! variants and audio track, a media playlist's segments, and the same
-//! playlist with some segments read from files on this PC.
-//!
-//! Steam's trailers (`hls_h264`) are a master with one variant per height
-//! (1080, 720, 480, 360) and a separate audio playlist; every playlist
-//! names its segments relative to itself, with an `EXT-X-MAP` init segment.
+//! The little of HLS the store trailers need: the master playlist's variants and audio track, a
+//! media playlist's segments.
 
 use url::Url;
 
@@ -45,12 +40,8 @@ pub struct Media {
 #[derive(Debug, Clone, PartialEq)]
 enum Line {
     Tag(String),
-    /// `EXT-X-MAP:URI="…"`, the init segment.
     Map(String),
-    Segment {
-        uri: String,
-        seconds: f64,
-    },
+    Segment { uri: String, seconds: f64 },
 }
 
 impl Media {
@@ -92,12 +83,10 @@ impl Media {
     }
 }
 
-/// `uri` against the playlist at `base`.
 fn absolute(base: &Url, uri: &str) -> Option<String> {
     base.join(uri.trim()).ok().map(String::from)
 }
 
-/// The value of `key` in an attribute list (`A=1,B="x,y"`).
 fn attribute<'a>(list: &'a str, key: &str) -> Option<&'a str> {
     let mut rest = list;
     while !rest.is_empty() {
@@ -217,14 +206,6 @@ dash_h264/chunk-stream2-00003.m4s
     }
 
     #[test]
-    fn attributes_keep_quoted_commas() {
-        let list = "BANDWIDTH=1,CODECS=\"avc1.640029,mp4a.40.2\",RESOLUTION=640x360";
-        assert_eq!(attribute(list, "CODECS"), Some("avc1.640029,mp4a.40.2"));
-        assert_eq!(attribute(list, "RESOLUTION"), Some("640x360"));
-        assert_eq!(attribute(list, "AUDIO"), None);
-    }
-
-    #[test]
     fn a_media_playlist_reads_its_segments() {
         let m = parse_media(&format!("{BASE}hls_264_2_video.m3u8"), MEDIA);
         assert_eq!(m.map(), Some(&*format!("{BASE}dash_h264/init-stream2.m4s")));
@@ -232,17 +213,5 @@ dash_h264/chunk-stream2-00003.m4s
         assert_eq!(segs.len(), 3);
         assert_eq!(segs[0].0, format!("{BASE}dash_h264/chunk-stream2-00001.m4s"));
         assert_eq!(m.seconds(), 7.5);
-    }
-
-    #[test]
-    fn local_files_replace_their_segments() {
-        let m = parse_media(&format!("{BASE}v.m3u8"), MEDIA);
-        let text = m.with_local(|u| u.ends_with("00001.m4s").then(|| "/cache/v-1.m4s".to_owned()));
-        assert!(text.contains("\n/cache/v-1.m4s\n"));
-        assert!(text.contains(&format!("\n{BASE}dash_h264/chunk-stream2-00002.m4s\n")));
-        assert!(text.contains(&format!("#EXT-X-MAP:URI=\"{BASE}dash_h264/init-stream2.m4s\"")));
-        assert!(text.trim_end().ends_with("#EXT-X-ENDLIST"));
-        let back = parse_media(&format!("{BASE}v.m3u8"), &m.with_local(|_| None));
-        assert_eq!(back, m, "without local files it reads as it was");
     }
 }

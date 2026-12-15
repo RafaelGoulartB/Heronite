@@ -1,29 +1,4 @@
 //! `extensions/index.json`: a list of general extensions.
-//!
-//! ```json
-//! {
-//!   "type": "extensions",
-//!   "version": 1,
-//!   "name": "Heronite add-ons",
-//!   "revoked": [{ "id": "acme-rss", "versions": ["1.0.0"], "reason": "leaks a key" }],
-//!   "extensions": [{
-//!     "id": "custom-importer", "name": "Custom Importer", "version": "1.0.0", "api": 1,
-//!     "author": "Someone", "description": "...", "license": "MIT",
-//!     "os": ["linux", "windows"],
-//!     "hosts": ["api.example.org"],
-//!     "permissionsDigest": "<sha256>",
-//!     "riskSummary": { "level": "high", "items": [{ "level": "high", "title": "Reads a folder you choose" }] },
-//!     "package": { "url": "https://...", "sha256": "...", "size": 1234 }
-//!   }]
-//! }
-//! ```
-//!
-//! An entry names its `package` (one `.heronite-ext` zip) or its `files`
-//! (path → file, `extension.toml` and the modules), not both. The list is
-//! read strictly (`type`, ids, versions, addresses, digests); an entry
-//! that is wrong is left out with a warning, so one bad entry does not
-//! take the gallery down. `revoked` is the kill switch: a version it names
-//! is neither installed nor started.
 
 use std::collections::BTreeMap;
 
@@ -62,9 +37,7 @@ pub struct RiskSummaryItem {
 /// Where an entry's files are.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EntryFiles {
-    /// One `.heronite-ext` zip.
     Package(IndexFile),
-    /// Each file (path → file).
     Files(BTreeMap<String, IndexFile>),
 }
 
@@ -80,11 +53,8 @@ pub struct IndexEntry {
     pub license: Option<String>,
     pub homepage: Option<String>,
     pub repo: Option<String>,
-    /// Empty: every system.
     pub os: Vec<Os>,
-    /// Its public hosts, as its manifest writes them.
     pub hosts: Vec<String>,
-    /// [`crate::permissions::permissions_digest`] of its manifest.
     pub permissions_digest: String,
     pub risk_summary: RiskSummary,
     pub files: EntryFiles,
@@ -103,7 +73,6 @@ pub struct Index {
     pub name: Option<String>,
     pub entries: Vec<IndexEntry>,
     pub revoked: Vec<RevokedEntry>,
-    /// Entries left out, and why.
     pub warnings: Vec<String>,
 }
 

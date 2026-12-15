@@ -1,12 +1,4 @@
 //! Launching games and tracking playtime.
-//!
-//! * [`plan`]: pure `LaunchPlan` building (Steam URI, native, Wine/Proton/umu,
-//!   emulators, legendary).
-//! * [`runtime`]: the [`runtime::Launcher`] that executes plans through a
-//!   [`runtime::Spawner`], tracks the game and emits [`runtime::LaunchEvent`]s.
-//! * [`record`]: session / playtime / recent-games writes, in Heronite's
-//!   formats.
-//! * [`steam`]: `steam://` URIs and installed-app detection.
 
 pub mod actions;
 pub mod anticheat_data;

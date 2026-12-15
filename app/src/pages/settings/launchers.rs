@@ -1,16 +1,3 @@
-//! Settings → Other launchers: Heroic, Lutris, Bottles and Faugus on Linux,
-//! Heroic and Playnite on Windows, whether each is on this PC and how many games it
-//! has, and a switch to bring its games into the Collection (kept in sync
-//! while on). Turning one off keeps its games; "Remove them" takes them out.
-//! For Lutris, Bottles and Faugus, a second switch picks whether their games
-//! start here or through them (`Launcher::can_start_here`); for Playnite, two
-//! switches pick whether its games not installed and its store games come in
-//! too (`Launcher::brings_more`).
-//! Games then in the Collection twice (added here by hand, and from a
-//! launcher) are listed below the cards, to
-//! merge, replace or keep both. The work is the service's
-//! (`services::launcher_imports`).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::collection::playtime_label;
@@ -28,7 +15,6 @@ use crate::ui::icon;
 
 pub struct State {
     svc: Entity<LauncherImports>,
-    /// The launcher whose "Remove them" is waiting for its answer.
     confirm: Option<Launcher>,
 }
 
@@ -64,8 +50,7 @@ pub fn shown(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
     d.launchers.svc.update(cx, |s, cx| s.look(cx));
 }
 
-/// What importing a launcher brings, in a line. `start_here`: its games
-/// start here, without it ([`Launcher::can_start_here`]).
+/// What importing a launcher brings, in a line.
 pub fn what(launcher: Launcher, start_here: bool) -> &'static str {
     match launcher {
         Launcher::Lutris if start_here => tr!(
@@ -140,7 +125,6 @@ fn launcher_card(d: &SettingsPage, launcher: Launcher, cx: &mut Context<Settings
             .flex()
             .items_center()
             .gap(px(10.))
-            // Flashes when the Settings search jumps to it.
             .child(
                 div()
                     .relative()
@@ -476,7 +460,6 @@ pub fn console_rows(d: &SettingsPage, cx: &App) -> Vec<Row> {
         rows.push(Row::header(trn!(s.duplicates.len(), "{n} game is in your Collection twice", "{n} games are in your Collection twice")));
         for dup in &s.duplicates {
             let busy = s.resolving.contains(&dup.id());
-            // Each pair is a group: what to do with it inside.
             let parent = format!("dup|{}", dup.id());
             rows.push(Row::group(parent.clone(), dup.mine.title.clone()).desc(format!(
                 "{} \u{2192} {} ({})",

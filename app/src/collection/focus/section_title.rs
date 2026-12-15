@@ -1,10 +1,3 @@
-//! A section title that is also its menu: while the section is pointed at, a
-//! chevron fades and slides in after the title; a click on the title opens
-//! the section's menu under it ("Screenshots": "Open folder"; "How Long To
-//! Beat": its page, "Change match…", "Refresh"; "Details": "Edit rows…";
-//! "Links": "Add links…").
-//! Nothing takes room until it is wanted, and the title keeps its look.
-
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -45,7 +38,6 @@ pub(in crate::collection) enum TitleAction {
     Toggle(TitleMenu),
     /// A click outside the menu, or an item was picked.
     Close,
-    /// Details → "Edit rows…".
     EditDetails,
 }
 
@@ -59,8 +51,7 @@ pub(in crate::collection) struct TitleState {
 }
 
 impl TitleState {
-    /// After a hover event of `menu`. A late "left" of another section does
-    /// not clear the one entered since.
+    /// After a hover event of `menu`.
     pub fn hovered(mut self, menu: TitleMenu, on: bool) -> Self {
         if on {
             self.hovered = Some(menu);
@@ -126,8 +117,6 @@ pub(in crate::collection) fn section_title(
     div().relative().flex().child(title).children(open.then(|| title_menu(menu, entries, on)))
 }
 
-/// The menu under a title, over a window-wide catcher that closes it (the
-/// layering of the Install menu).
 fn title_menu(menu: TitleMenu, entries: Vec<MenuEntry>, on: &OnTitle) -> AnyElement {
     let mut panel = menu_panel(230.);
     for entry in entries {

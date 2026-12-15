@@ -1,7 +1,3 @@
-//! The facts card's "Age rating" row, and hiding the age ratings from it:
-//! an eye on the row's right while pointed at turns Settings → Metadata →
-//! "Show age ratings" off, with a toast that says where it comes back.
-
 use std::time::Duration;
 
 use gpui_kit::prelude::*;
@@ -17,8 +13,6 @@ use crate::theme;
 use crate::ui::{icon, tooltip};
 
 impl CollectionView {
-    /// The board and its code on a chip coloured by age (what it means and
-    /// why in the tooltip), or "Unrated".
     pub(super) fn age_row(&self, age: Option<&AgeVm>, cx: &mut Context<Self>) -> AnyElement {
         // Only while the row is pointed at, sliding in from the right so the
         // chip makes room for it smoothly.
@@ -83,8 +77,7 @@ impl CollectionView {
             .into_any_element()
     }
 
-    /// Settings → Metadata → "Show age ratings", saved at once. Hiding says
-    /// where to turn them back on, with Undo.
+    /// Settings → Metadata → "Show age ratings", saved at once.
     pub(super) fn set_age_ratings_shown(&mut self, on: bool, cx: &mut Context<Self>) {
         let Some(lib) = &self.lib else { return };
         if lib.settings.metadata.show_age_ratings == on {

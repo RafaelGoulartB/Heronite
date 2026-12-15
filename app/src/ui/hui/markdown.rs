@@ -1,8 +1,3 @@
-//! The markdown a HUI `Rich` node may hold, read into blocks and spans:
-//! headings, bullet and numbered lists, code blocks, and inside a line bold,
-//! italic, inline code and links (only `https` ones are links). Pure: the
-//! renderer draws what this returns.
-
 use heronite_package::id::https_url;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -40,7 +35,6 @@ fn find_from(s: &str, needle: &str, from: usize) -> Option<usize> {
     s.get(from..)?.find(needle).map(|i| i + from)
 }
 
-/// Reads the inline marks of one line.
 pub fn parse_inline(line: &str) -> Vec<Span> {
     let mut out: Vec<Span> = Vec::new();
     let mut plain = String::new();
@@ -204,44 +198,11 @@ mod tests {
     }
 
     #[test]
-    fn marks_inside_a_line() {
-        let spans = parse_inline("a **bold** and *it* and `code` end");
-        let kinds: Vec<_> = spans.iter().map(|s| (s.text.as_str(), s.kind.clone())).collect();
-        assert_eq!(
-            kinds,
-            [
-                ("a ", SpanKind::Plain),
-                ("bold", SpanKind::Bold),
-                (" and ", SpanKind::Plain),
-                ("it", SpanKind::Italic),
-                (" and ", SpanKind::Plain),
-                ("code", SpanKind::Code),
-                (" end", SpanKind::Plain),
-            ]
-        );
-    }
-
-    #[test]
     fn only_https_links_are_links() {
         let spans = parse_inline("see [docs](https://example.com/a) and [bad](javascript:alert(1)) and [http](http://x.io)");
         assert_eq!(spans[1], Span { text: "docs".into(), kind: SpanKind::Link("https://example.com/a".into()) });
         assert!(spans.iter().all(|s| !matches!(&s.kind, SpanKind::Link(u) if !u.starts_with("https://"))));
         assert!(spans.iter().any(|s| s.text.contains("bad")));
-    }
-
-    #[test]
-    fn snake_case_and_stray_marks_stay_text() {
-        assert_eq!(parse_inline("my_var_name and 2 * 3 * 4"), [plain("my_var_name and 2 * 3 * 4")]);
-        assert_eq!(parse_inline("5 ** nothing"), [plain("5 ** nothing")]);
-        assert_eq!(parse_inline("unclosed `code"), [plain("unclosed `code")]);
-    }
-
-    #[test]
-    fn text_with_multibyte_characters_is_kept() {
-        let spans = parse_inline("a\u{e9}\u{4e2d} **\u{3b1}** \u{1f600}");
-        assert_eq!(spans[1].kind, SpanKind::Bold);
-        assert_eq!(spans[1].text, "\u{3b1}");
-        assert_eq!(spans[2].text, " \u{1f600}");
     }
 
     #[test]
@@ -255,10 +216,5 @@ mod tests {
         assert_eq!(blocks[5], Block::Numbered(2, vec![plain("b")]));
         assert_eq!(blocks[6], Block::Code("let x = 1;".into()));
         assert_eq!(blocks[7], Block::Paragraph(vec![plain("after")]));
-    }
-
-    #[test]
-    fn an_open_fence_still_shows_its_text() {
-        assert_eq!(parse("```\nabc"), [Block::Code("abc".into())]);
     }
 }

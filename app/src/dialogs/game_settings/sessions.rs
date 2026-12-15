@@ -1,9 +1,3 @@
-//! The "Sessions" row of the Playtime card: what the play sessions add up
-//! to, "Recalculate" (the time played takes that sum, saved with Save) and,
-//! expanded, the sessions [`PAGE`] at a time, newest first, to correct,
-//! delete or add by hand (`heronite_data::sessions`). Each session change is
-//! written at once, one session at a time.
-
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -24,40 +18,29 @@ use crate::ui::controls::{button_sm, ButtonKind};
 use crate::ui::fields::{duration_field, input_box, labeled, new_input};
 use crate::ui::icon;
 
-/// Sessions per page of the expanded list.
 const PAGE: usize = 3;
 
 pub(super) struct SessionsState {
-    /// Newest first.
     pub(super) list: Vec<LocalGameSession>,
-    /// The list under the row is open.
     expanded: bool,
-    /// Page of the list (0 = the newest [`PAGE`]).
     page: usize,
     editor: Option<SessionEditor>,
-    /// Index (in `list`) of the session asking "Delete?" in its row.
     deleting: Option<usize>,
     saving: bool,
 }
 
 struct SessionEditor {
-    /// `None`: a new session.
     original: Option<LocalGameSession>,
     date: Entity<InputState>,
     time: Entity<InputState>,
     hours: Entity<InputState>,
     minutes: Entity<InputState>,
-    /// What the fields started with, to keep the seconds of an untouched
-    /// start or length.
     initial: (String, String, u64),
 }
 
-/// What the editor's fields hold.
 enum Draft {
     Ready(LocalGameSession),
-    /// An edited session whose fields still say what it was.
     Unchanged,
-    /// Why it cannot be saved.
     Invalid(String),
 }
 
@@ -72,8 +55,6 @@ impl SessionsState {
 }
 
 impl GameSettingsDialog {
-    /// Opens the editor on the session at `index`, or on a new one (now,
-    /// one hour).
     fn edit_session(&mut self, index: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
         let locale = self.ctx.lib.date_locale;
         let original = index.and_then(|i| self.sessions.list.get(i)).cloned();
@@ -193,7 +174,6 @@ impl GameSettingsDialog {
         self.write_session(old, Some(session), cx);
     }
 
-    /// Writes one change off the UI thread; the Collection reloads it.
     fn write_session(&mut self, old: Option<LocalGameSession>, new: Option<LocalGameSession>, cx: &mut Context<Self>) {
         if self.sessions.saving {
             return;
@@ -223,7 +203,6 @@ impl GameSettingsDialog {
         cx.notify();
     }
 
-    /// The time-played fields take what the sessions add up to (saved with Save).
     fn recalculate_playtime(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (h, m) = split_minutes(sessions_total_minutes(&self.sessions.list));
         let d = &self.details;
@@ -294,8 +273,6 @@ impl GameSettingsDialog {
         div().flex().flex_col().child(head).when(expanded, |d| d.child(self.sessions_list(cx))).into_any_element()
     }
 
-    /// The open list: one page of sessions (or the editor in place of one),
-    /// then "Add session" and the pager.
     fn sessions_list(&self, cx: &mut Context<Self>) -> Div {
         let count = self.sessions.list.len();
         let start = (self.sessions.page * PAGE).min(count);
@@ -423,7 +400,6 @@ impl GameSettingsDialog {
             .into_any_element()
     }
 
-    /// The fields of one session, in place of its row (or on top, for a new one).
     fn session_editor(&self, cx: &mut Context<Self>) -> Div {
         let Some(e) = self.sessions.editor.as_ref() else { return div() };
         let draft = self.session_draft(cx);
@@ -475,7 +451,6 @@ impl GameSettingsDialog {
     }
 }
 
-/// A 28px round icon button without fill (the list's edit, delete and pager).
 fn bare_icon(id: impl Into<ElementId>, ic: Icon, enabled: bool) -> Stateful<Div> {
     div()
         .id(id)

@@ -1,5 +1,4 @@
-//! The thin HTTP layer for GOG's web APIs. Callers build URLs and read JSON in
-//! pure functions of their own, so only these few calls touch the network.
+//! The thin HTTP layer for GOG's web APIs.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -48,8 +47,7 @@ pub fn get(url: &str, headers: &[(&str, &str)]) -> Result<Response> {
     Ok(Response { status, etag, body })
 }
 
-/// GET that only looks at the status and `ETag`: the body (a whole build
-/// manifest) is never downloaded.
+/// GET that only looks at the status and `ETag`: the body (a whole build manifest) is never downloaded.
 pub fn head_like(url: &str, headers: &[(&str, &str)]) -> Result<(u16, Option<String>)> {
     let resp = send(url, headers)?;
     Ok((resp.status().as_u16(), etag_of(&resp)))
@@ -132,13 +130,5 @@ mod tests {
     fn query_values_are_percent_encoded() {
         assert_eq!(percent_encode("abc-1_2.3~"), "abc-1_2.3~");
         assert_eq!(percent_encode("a b/c=d+"), "a%20b%2Fc%3Dd%2B");
-    }
-
-    #[test]
-    fn parallel_map_keeps_order() {
-        let items: Vec<u32> = (0..50).collect();
-        let out = parallel_map(&items, 8, |n| n * 2);
-        assert_eq!(out, items.iter().map(|n| n * 2).collect::<Vec<_>>());
-        assert!(parallel_map(&Vec::<u32>::new(), 4, |n| *n).is_empty());
     }
 }

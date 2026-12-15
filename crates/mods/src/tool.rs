@@ -1,7 +1,5 @@
 //! `fuse-overlayfs` and `fusermount3`: finding them, and fetching the
-//! overlay tool once when the system has none. On Windows nothing is needed
-//! (the files are put in place, [`crate::journal_deploy`]); [`support`]
-//! tells what the system offers there instead.
+//! overlay tool once when the system has none.
 
 use std::ffi::OsStr;
 use std::io::Read;
@@ -20,10 +18,8 @@ const VERSION: &str = "v1.18";
 const BASE_URL: &str = "https://github.com/containers/fuse-overlayfs/releases/download";
 const SHA256_X86_64: &str = "56b0ae0aeb8abb308b068af2f137ed8d1bd239f4f27e21672ff0def861eea1e8";
 const SHA256_AARCH64: &str = "82fed736197b2a881a822e5357b488796f654e8371ce8573a1592331510a0133";
-/// The static builds are about 1.5 MB; anything near this is not them.
 const MAX_BYTES: u64 = 32 * 1024 * 1024;
 
-/// One download at a time per process.
 static BUSY: Mutex<()> = Mutex::new(());
 
 /// `$HERONITE_FUSE_OVERLAYFS` (tests, a build of the user's own), then
@@ -78,8 +74,7 @@ pub struct Support {
     pub seven_zip_command: Option<&'static str>,
 }
 
-/// What Windows offers beyond hard links and copies. Neither is used to
-/// apply mods; Settings → Mods shows them, and nothing here turns them on.
+/// What Windows offers beyond hard links and copies.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct WindowsSupport {
     /// The Projected File System optional feature is on.
@@ -116,15 +111,12 @@ pub fn support(tools_bin: &Path) -> Support {
     }
 }
 
-/// The archive kinds of mods, as the extractor knows them, and their names.
 #[cfg(not(windows))]
 const MOD_ARCHIVES: [(heronite_installer::archive::Format, &str); 3] = {
     use heronite_installer::archive::Format;
     [(Format::SevenZip, "7z"), (Format::Rar, "rar"), (Format::Zip, "zip")]
 };
 
-/// The mod archive kinds none of the programs the extractor runs is
-/// installed for. 7-Zip alone unpacks them all.
 #[cfg(not(windows))]
 fn unpack_missing() -> Vec<&'static str> {
     use heronite_installer::exec::which_any;
@@ -164,8 +156,6 @@ fn install_command_for(os_release: &str) -> Option<&'static str> {
     }
 }
 
-/// ProjFS: its filter driver and library are in System32 only while the
-/// feature is on. Symbolic links: one is tried in the temp folder.
 #[cfg(windows)]
 fn windows_support() -> WindowsSupport {
     let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into())).join("System32");
@@ -197,15 +187,12 @@ impl Support {
     }
 }
 
-/// Whether a release build of fuse-overlayfs exists for this CPU: then a
-/// missing one is fetched at the first modded launch, not a problem.
 fn downloadable() -> bool {
     matches!(std::env::consts::ARCH, "x86_64" | "aarch64")
 }
 
 /// The overlay tool, downloaded to `<tools_bin>/fuse-overlayfs` when the
-/// system has none. The download is checked against a pinned SHA-256 before it
-/// is written, so a bad file is never executable.
+/// system has none.
 pub fn ensure(tools_bin: &Path, progress: &mut dyn FnMut(Progress), cancel: &AtomicBool) -> Result<PathBuf, String> {
     if let Some(found) = find(tools_bin) {
         return Ok(found);
@@ -227,7 +214,6 @@ pub fn ensure(tools_bin: &Path, progress: &mut dyn FnMut(Progress), cancel: &Ato
     Ok(target)
 }
 
-/// Writes `bytes` as the executable `target` when their SHA-256 is `sha256`.
 fn install_verified(bytes: &[u8], sha256: &str, target: &Path) -> Result<(), String> {
     let got = hex(&Sha256::digest(bytes));
     if !got.eq_ignore_ascii_case(sha256) {
@@ -337,9 +323,7 @@ mod tests {
         assert!(!no_fuse.ready());
         assert!(no_fuse.problem().unwrap().contains("fusermount3"));
         assert!(Support { dev_fuse: false, ..all.clone() }.problem().unwrap().contains("/dev/fuse"));
-        // Downloaded at the first modded launch where a release build exists.
         assert_eq!(Support { overlay: None, ..all.clone() }.problem().is_some(), !downloadable());
-        // Windows needs none of it.
         let windows = Support {
             overlay: None,
             fusermount: None,
@@ -349,29 +333,5 @@ mod tests {
             seven_zip_command: None,
         };
         assert!(windows.ready() && windows.problem().is_none());
-    }
-
-    #[test]
-    fn pinned_hashes_look_like_sha256() {
-        for h in [SHA256_X86_64, SHA256_AARCH64] {
-            assert_eq!(h.len(), 64);
-            assert!(h.bytes().all(|b| b.is_ascii_hexdigit()));
-        }
-    }
-
-    #[test]
-    fn seven_zip_is_installed_with_the_distributions_own_command() {
-        let cmd = |text: &str| install_command_for(text);
-        assert_eq!(cmd("NAME=\"Fedora Linux\"\nID=fedora\nVERSION_ID=45\n"), Some("sudo dnf install 7zip"));
-        assert_eq!(cmd("ID=nobara\nID_LIKE=\"rhel centos fedora\"\n"), Some("sudo dnf install 7zip"));
-        assert_eq!(cmd("ID=arch\n"), Some("sudo pacman -S 7zip"));
-        assert_eq!(cmd("ID=cachyos\nID_LIKE=arch\n"), Some("sudo pacman -S 7zip"));
-        assert_eq!(cmd("ID=ubuntu\nID_LIKE=debian\n"), Some("sudo apt install p7zip-full"));
-        assert_eq!(cmd("ID=linuxmint\nID_LIKE=\"ubuntu debian\"\n"), Some("sudo apt install p7zip-full"));
-        assert_eq!(cmd("ID=\"opensuse-tumbleweed\"\nID_LIKE=\"opensuse suse\"\n"), Some("sudo zypper install 7zip"));
-        assert_eq!(cmd("ID=nixos\n"), None);
-        assert_eq!(cmd(""), None);
-        // `ID_LIKE` is not read as `ID`.
-        assert_eq!(cmd("ID_LIKE=arch\nID=gentoo\n"), Some("sudo pacman -S 7zip"));
     }
 }

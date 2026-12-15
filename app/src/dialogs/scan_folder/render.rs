@@ -1,5 +1,3 @@
-//! The folder field and the list of games found.
-
 use std::path::Path;
 
 use gpui_kit::prelude::*;
@@ -191,7 +189,6 @@ impl ScanFolderDialog {
             .children(menu)
     }
 
-    /// The programs of game `i`, to pick the one that starts it.
     fn render_programs(&self, i: usize, g: &FoundGame, root: &Path, cx: &mut Context<Self>) -> impl IntoElement {
         let mut menu = menu_panel(280.).max_w(px(560.)).on_mouse_down_out(cx.listener(|this, _, _, cx| {
             this.programs_open = None;

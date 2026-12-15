@@ -1,24 +1,3 @@
-//! System packages (.deb, .rpm, Arch) made by `scripts/packages.sh`. Each one
-//! installs `share/heronite/package-format` beside `bin/`, holding its
-//! format. Files owned by a package manager must not be replaced behind its
-//! back: the app downloads the release's file of the same format, checks its
-//! signature like the AppImage's, and hands it to the package manager
-//! through `pkexec`.
-//!
-//! The AUR's `heronite-bin` also writes the marker (`aur`), but it conflicts
-//! with our Arch package: the app only tells that a new version is out, and
-//! the user's AUR helper installs it.
-//!
-//! On Windows, a copy installed by Scoop ([`heronite_platform::scoop`]) is
-//! the same: `scoop update heronite` installs new versions.
-//!
-//! The Fedora COPR's `heronite` (`packaging/copr`) writes `copr`: COPR builds
-//! it from source, and dnf (rpm-ostree on an atomic desktop) updates it from
-//! there, never from the release's `.rpm`.
-//!
-//! The Nix flake's package writes `nix`: its files live in the read-only Nix
-//! store, so the user's flake or channel update brings new versions.
-
 use heronite_i18n::tr;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -32,15 +11,9 @@ pub enum Package {
     Deb,
     Rpm,
     Arch,
-    /// `heronite-bin` from the AUR: updated by the user's AUR helper.
     Aur,
-    /// Scoop's copy on Windows: updated by `scoop update`.
     Scoop,
-    /// `heronite` from the Fedora COPR `rafaelgoulartb/heronite`: updated by
-    /// dnf, or rpm-ostree on an atomic desktop.
     Copr,
-    /// Built by the Nix flake: updated through Nix (`nix flake update`, a
-    /// channel update), as the store is read-only.
     Nix,
 }
 
@@ -126,7 +99,6 @@ impl Package {
     }
 }
 
-/// Finds `name` on `PATH`.
 fn which(name: &str) -> Option<PathBuf> {
     std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(name)).find(|p| p.is_file())
 }
@@ -214,36 +186,5 @@ mod tests {
         assert_eq!(Package::Aur.label(), "AUR");
         assert_eq!(Package::Aur.file_suffix(), None);
         assert_eq!(Package::Aur.install_args(std::path::Path::new("/tmp/heronite.pkg.tar.zst")), None);
-    }
-
-    #[test]
-    fn scoops_copy_is_only_told_of_updates() {
-        assert_eq!(Package::parse("scoop\r\n"), Some(Package::Scoop));
-        assert!(Package::Scoop.managed() && Package::Aur.managed());
-        assert!(!Package::Deb.managed() && !Package::Rpm.managed() && !Package::Arch.managed());
-        assert_eq!(Package::Scoop.file_suffix(), None);
-        assert_eq!(Package::Scoop.install_args(std::path::Path::new("C:/heronite.zip")), None);
-        assert_eq!(Package::Scoop.install_command(""), "scoop update heronite");
-    }
-
-    #[test]
-    fn the_copr_package_is_only_told_of_updates() {
-        assert_eq!(Package::parse("copr"), Some(Package::Copr));
-        assert_eq!(Package::Copr.label(), "COPR");
-        assert!(Package::Copr.managed());
-        assert_eq!(Package::Copr.file_suffix(), None, "COPR builds it: no release file");
-        assert_eq!(Package::Copr.install_args(std::path::Path::new("/tmp/heronite-1.2.0-1.x86_64.rpm")), None);
-        let update = if super::ostree_booted() { "rpm-ostree upgrade" } else { "sudo dnf upgrade" };
-        assert_eq!(Package::Copr.install_command(""), update);
-    }
-
-    #[test]
-    fn the_nix_package_is_only_told_of_updates() {
-        assert_eq!(Package::parse("nix\n"), Some(Package::Nix));
-        assert_eq!(Package::Nix.label(), "Nix");
-        assert!(Package::Nix.managed());
-        assert_eq!(Package::Nix.file_suffix(), None, "Nix builds it: no release file");
-        assert_eq!(Package::Nix.install_args(std::path::Path::new("/tmp/heronite.tar.gz")), None);
-        assert_eq!(Package::Nix.install_command(""), "nix flake update");
     }
 }

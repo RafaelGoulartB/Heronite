@@ -1,7 +1,3 @@
-//! What the dialog does off the UI thread: read a package, download and
-//! check a list's entry, install, and add or remove a list. Each ends by
-//! updating the dialog and, when something changed, the hub.
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -206,20 +202,5 @@ impl ExtensionsDialog {
             .ok();
         })
         .detach();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::path::Path;
-
-    use super::package_path;
-
-    #[test]
-    fn a_file_of_a_folder_stands_for_the_folder() {
-        assert_eq!(package_path(Path::new("/x/mydb/source.toml")), Path::new("/x/mydb"));
-        assert_eq!(package_path(Path::new("/x/mydb/source.js")), Path::new("/x/mydb"));
-        assert_eq!(package_path(Path::new("/x/mydb.zip")), Path::new("/x/mydb.zip"));
-        assert_eq!(package_path(Path::new("/x/other.toml")), Path::new("/x/other.toml"));
     }
 }

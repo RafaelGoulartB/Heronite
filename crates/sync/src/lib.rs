@@ -1,24 +1,3 @@
-//! The library synced between PCs (Settings → Sync): the same Collection on
-//! a dual boot's Linux and Windows, or on several computers, whatever stores
-//! each one is signed in to.
-//!
-//! Every PC writes only its own file, `devices/<id>/state.json`, in a place
-//! all of them reach ([`transport`]: a folder, or a cloud account through
-//! [`rclone`]), and reads the others'. Two PCs never write the same file, so
-//! nothing a sync service copies can conflict. Each file holds all its PC
-//! has to say ([`format`]), and [`merge`] folds them into this PC's
-//! Collection by rules that lose nothing; [`ledger`] remembers what was
-//! published and taken in.
-//!
-//! What syncs: completion status, favourite, hidden, rating, notes, play
-//! time and play sessions. What does not: installs, Wine prefixes, game
-//! settings, store sign-ins.
-//!
-//! The same account takes the backups, the game saves and the screenshots
-//! too ([`cloud`]).
-//!
-//! All functions block; the app runs them off the UI thread.
-
 pub mod cloud;
 pub mod format;
 pub mod ledger;
@@ -46,24 +25,16 @@ use crate::prefs::LastSummary;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SyncError {
-    /// No place chosen, or the sync is off.
     Off,
-    /// A sync is running already.
     Busy,
     Cancelled,
-    /// The sync folder is not there (a drive not mounted).
     FolderMissing(String),
-    /// The sync folder's drive is mounted read-only.
     ReadOnly(String),
     Write(String),
     NoRclone(String),
-    /// What rclone said.
     Cloud(String),
-    /// The account takes no more requests for now (too many a minute).
     RateLimited,
-    /// Another sign-in waits for the browser (rclone's page is taken).
     SignInOpen,
-    /// Reading or writing the Collection.
     Data(String),
 }
 
@@ -116,15 +87,10 @@ pub struct Report {
 /// crate knows nothing of extensions, so the app gives it one. See
 /// [`run_with_ext`].
 pub trait ExtBridge {
-    /// What the extensions have now, as `ext:<id>/<key>` keys.
     fn local(&self) -> local::LocalExt;
-    /// What the other PCs brought for extensions: extension-wide
-    /// `(ext:<id>/<key>, value)` and per game `(game key, ext:<id>/<key>,
-    /// value)`, `null` meaning deleted ([`local::Changes::ext_updates`]).
     fn apply(&self, global: &[(String, serde_json::Value)], per_game: &[(String, String, serde_json::Value)]);
 }
 
-/// No extension data: what [`run`] syncs with.
 struct NoExt;
 
 impl ExtBridge for NoExt {
@@ -134,7 +100,6 @@ impl ExtBridge for NoExt {
     fn apply(&self, _: &[(String, serde_json::Value)], _: &[(String, String, serde_json::Value)]) {}
 }
 
-/// One sync at a time per process.
 static BUSY: Mutex<()> = Mutex::new(());
 
 /// Syncs now: reads the other PCs' files, brings what is new into the
@@ -221,9 +186,6 @@ fn run_locked(data: &DataPaths, app: &AppPaths, manual: bool, ext: &dyn ExtBridg
     Ok(Report { summary: outcome.summary, devices })
 }
 
-/// Copies the files a sync may change into `local_library/sync-before`
-/// (replacing the copies of the previous sync), so its changes can be undone
-/// by hand.
 fn keep_copies(data: &DataPaths) {
     let dir = data.sync_before_dir();
     if let Err(e) = fs::create_dir_all(&dir) {

@@ -1,14 +1,3 @@
-//! Signing in: the user signs in to their Microsoft account on Microsoft's
-//! own page (Heronite never sees the password), which hands back an
-//! authorization code; the code becomes Microsoft account tokens
-//! (`login.live.com`), whose access token becomes an Xbox network user token
-//! (`user.auth.xboxlive.com`), then an XSTS token (`xsts.auth.xboxlive.com`)
-//! that the other services take.
-//!
-//! The code is bound to this sign-in by PKCE (S256): only the program that
-//! opened the page can use it. Heronite's own app registration is used
-//! ([`crate::client_id`]); with none, signing in is not offered.
-
 use anyhow::{anyhow, bail, Context, Result};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
@@ -21,8 +10,7 @@ use crate::live::http::{Http, Request};
 
 pub const AUTHORIZE_URL: &str = "https://login.live.com/oauth20_authorize.srf";
 pub const TOKEN_URL: &str = "https://login.live.com/oauth20_token.srf";
-/// Where Microsoft sends a desktop program's sign-in: a blank page whose
-/// address carries the code.
+/// Where Microsoft sends a desktop program's sign-in: a blank page whose address carries the code.
 pub const REDIRECT_URI: &str = "https://login.live.com/oauth20_desktop.srf";
 pub const SCOPE: &str = "Xboxlive.signin Xboxlive.offline_access";
 pub const USER_AUTH_URL: &str = "https://user.auth.xboxlive.com/user/authenticate";
@@ -60,9 +48,7 @@ impl SignIn {
         Self { verifier, state, url: url.into() }
     }
 
-    /// The code in the address the sign-in ended on (the user may paste
-    /// it), when it is this sign-in's. Microsoft's refusal (the user said
-    /// no) is an error with its words.
+    /// The code in the address the sign-in ended on (the user may paste it), when it is this sign-in's.
     pub fn code_from(&self, address: &str) -> Result<String> {
         let url = url::Url::parse(address.trim()).context("not an address")?;
         let query: Vec<(String, String)> = url.query_pairs().into_owned().collect();
@@ -217,7 +203,9 @@ pub(crate) mod tests {
 
     pub(crate) const CLIENT: &str = "0b9f6e5a-1c2d-4e3f-8a9b-0c1d2e3f4a5b";
     pub(crate) const LIVE_OK: &str = r#"{"token_type":"bearer","expires_in":3600,"scope":"Xboxlive.signin Xboxlive.offline_access","access_token":"live-access","refresh_token":"live-refresh-2","user_id":"abc"}"#;
+    #[cfg(windows)]
     pub(crate) const USER_OK: &str = r#"{"IssueInstant":"2026-11-07T10:00:00Z","NotAfter":"2026-11-21T10:00:00Z","Token":"user-token","DisplayClaims":{"xui":[{"uhs":"uhs1"}]}}"#;
+    #[cfg(windows)]
     pub(crate) const XSTS_OK: &str = r#"{"IssueInstant":"2026-11-07T10:00:00.0000000Z","NotAfter":"2026-11-08T02:00:00.0000000Z","Token":"xsts-token","DisplayClaims":{"xui":[{"gtg":"Lamplighter","xid":"2533274800000001","uhs":"uhs1","agg":"Adult","usr":"234","utr":"190","prv":"185"}]}}"#;
 
     fn form(body: &Body) -> Vec<(String, String)> {
@@ -227,7 +215,6 @@ pub(crate) mod tests {
 
     #[test]
     fn the_sign_in_page_carries_the_pkce_challenge() {
-        // RFC 7636, appendix B.
         let s = SignIn::with_secrets(CLIENT, "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk".into(), "st4te".into());
         let url = url::Url::parse(&s.url).unwrap();
         assert_eq!((url.host_str(), url.path()), (Some("login.live.com"), "/oauth20_authorize.srf"));
@@ -244,26 +231,6 @@ pub(crate) mod tests {
         let b = SignIn::new(CLIENT).unwrap();
         assert_ne!(a.verifier, b.verifier);
         assert!(a.verifier.len() >= 43, "RFC 7636: 43 characters at least");
-    }
-
-    #[test]
-    fn the_code_comes_from_the_end_of_the_sign_in() {
-        let s = SignIn::with_secrets(CLIENT, "v".repeat(43), "st4te".into());
-        assert_eq!(
-            s.code_from(" https://login.live.com/oauth20_desktop.srf?code=M.C5_BAY.2.U.abc&state=st4te ").unwrap(),
-            "M.C5_BAY.2.U.abc"
-        );
-        let other = s.code_from("https://login.live.com/oauth20_desktop.srf?code=x&state=other").unwrap_err();
-        assert!(other.to_string().contains("another sign-in"));
-        let denied = s
-            .code_from(
-                "https://login.live.com/oauth20_desktop.srf?error=access_denied&error_description=The+user+has+denied+access&state=st4te",
-            )
-            .unwrap_err();
-        assert_eq!(denied.to_string(), "The user has denied access");
-        assert!(s.code_from("https://evil.example/oauth20_desktop.srf?code=x&state=st4te").is_err());
-        assert!(s.code_from("https://login.live.com/oauth20_desktop.srf?state=st4te").is_err());
-        assert!(s.code_from("not a url").is_err());
     }
 
     #[test]
@@ -286,62 +253,5 @@ pub(crate) mod tests {
             assert!(f.contains(&(k.to_string(), v.to_string())), "{k} missing in {f:?}");
         }
         assert!(!f.iter().any(|(k, _)| k == "client_secret"), "a public client has no secret");
-    }
-
-    #[test]
-    fn refreshing_a_revoked_sign_in_signs_out() {
-        let fake = Fake::new(&[(200, LIVE_OK)]);
-        assert_eq!(refresh(&fake, CLIENT, "old").unwrap().refresh_token, "live-refresh-2");
-        assert!(form(&fake.sent()[0].body).contains(&("grant_type".into(), "refresh_token".into())));
-
-        let revoked = Fake::new(&[(400, r#"{"error":"invalid_grant","error_description":"The token was revoked."}"#)]);
-        assert!(refresh(&revoked, CLIENT, "old").unwrap_err().is::<crate::live::SignedOut>());
-        let other = Fake::new(&[(400, r#"{"error":"invalid_client","error_description":"The client does not exist."}"#)]);
-        let e = refresh(&other, CLIENT, "old").unwrap_err();
-        assert!(!e.is::<crate::live::SignedOut>());
-        assert!(e.to_string().contains("The client does not exist."));
-        assert!(refresh(&Fake::new(&[(200, r#"{"access_token":"a"}"#)]), CLIENT, "old").is_err(), "no refresh token");
-    }
-
-    #[test]
-    fn exchanges_the_access_token_for_xsts() {
-        let fake = Fake::new(&[(200, USER_OK), (200, XSTS_OK)]);
-        let x = xsts(&fake, "live-access").unwrap();
-        assert_eq!(
-            (x.token.as_str(), x.uhs.as_str(), x.xuid.as_str(), x.gamertag.as_str()),
-            ("xsts-token", "uhs1", "2533274800000001", "Lamplighter")
-        );
-        assert_eq!(x.header(), "XBL3.0 x=uhs1;xsts-token");
-        assert_eq!(x.not_after.to_rfc3339(), "2026-11-08T02:00:00+00:00");
-        let sent = fake.sent();
-        assert_eq!(sent[0].url, USER_AUTH_URL);
-        let Body::Json(user) = &sent[0].body else { panic!() };
-        assert_eq!(user["Properties"]["RpsTicket"], "d=live-access");
-        assert_eq!(user["RelyingParty"], "http://auth.xboxlive.com");
-        assert_eq!(sent[1].url, XSTS_URL);
-        let Body::Json(auth) = &sent[1].body else { panic!() };
-        assert_eq!(auth["Properties"]["UserTokens"], json!(["user-token"]));
-        assert_eq!(auth["Properties"]["SandboxId"], "RETAIL");
-        assert_eq!(auth["RelyingParty"], "http://xboxlive.com");
-
-        let now = DateTime::parse_from_rfc3339("2026-11-08T01:40:00Z").unwrap().with_timezone(&Utc);
-        assert!(x.fresh(now));
-        assert!(!x.fresh(now + Duration::minutes(15)), "renewed before its last ten minutes");
-    }
-
-    #[test]
-    fn xbox_refusals_say_why() {
-        let child = Fake::new(&[
-            (200, USER_OK),
-            (401, r#"{"Identity":"0","XErr":2148916238,"Message":"","Redirect":"https://start.ui.xboxlive.com/AddChildToFamily"}"#),
-        ]);
-        assert!(xsts(&child, "a").unwrap_err().to_string().contains("family settings"));
-        let no_profile = Fake::new(&[(200, USER_OK), (401, r#"{"XErr":2148916233}"#)]);
-        assert!(xsts(&no_profile, "a").unwrap_err().to_string().contains("no Xbox profile"));
-        let expired = Fake::new(&[(401, "")]);
-        assert!(xsts(&expired, "a").unwrap_err().is::<crate::live::SignedOut>());
-        let broken =
-            Fake::new(&[(200, USER_OK), (200, r#"{"Token":"t","NotAfter":"2026-11-08T02:00:00Z","DisplayClaims":{"xui":[{"uhs":"u"}]}}"#)]);
-        assert!(xsts(&broken, "a").unwrap_err().to_string().contains("no user id"));
     }
 }

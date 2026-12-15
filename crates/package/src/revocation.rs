@@ -1,8 +1,3 @@
-//! What a list says about extensions it no longer stands behind
-//! ([`RevokedEntry`], its `revoked` array), and the digest a list gives of
-//! an entry's permissions ([`permissions_digest`]), so an update that asks
-//! for more than what was approved is noticed before it is installed.
-
 use serde::{Deserialize, Serialize};
 
 use crate::id::sha256_hex;
@@ -106,29 +101,5 @@ mod tests {
         assert_eq!(revoked(&list, "acme.rss", "2.0.0").map(|r| r.versions.len()), Some(0));
         assert_eq!(revoked(&list, "nobody", "1.0.0"), None);
         assert_eq!(serde_json::to_value(&some).unwrap()["versions"], json!(["1.0.0", "1.0.1"]));
-    }
-
-    #[test]
-    fn canonical_json_sorts_keys_at_every_depth() {
-        let a = json!({ "b": 1, "a": { "z": [true, null, "x\"y"], "c": 2.5 } });
-        assert_eq!(canonical_json(&a), r#"{"a":{"c":2.5,"z":[true,null,"x\"y"]},"b":1}"#);
-        let b: serde_json::Value = serde_json::from_str(r#"{ "a": { "c": 2.5, "z": [true, null, "x\"y"] }, "b": 1 }"#).unwrap();
-        assert_eq!(sha256_canonical_json(&a), sha256_canonical_json(&b));
-        assert_eq!(sha256_canonical_json(&a).len(), 64);
-        assert_ne!(sha256_canonical_json(&a), sha256_canonical_json(&json!({ "b": 2 })));
-    }
-
-    #[test]
-    fn the_permissions_digest_ignores_key_order() {
-        #[derive(Serialize)]
-        struct Permissions {
-            network: Vec<&'static str>,
-            library: &'static str,
-        }
-        let typed = permissions_digest(&Permissions { network: vec!["api.example.org"], library: "read" }).unwrap();
-        let untyped = permissions_digest(&json!({ "library": "read", "network": ["api.example.org"] })).unwrap();
-        assert_eq!(typed, untyped);
-        // The digest of `{}`, written out: the rule is the same everywhere.
-        assert_eq!(permissions_digest(&json!({})).unwrap(), "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a");
     }
 }

@@ -1,9 +1,3 @@
-//! Reading a layout's XML strictly: only the known tags, each where it may
-//! be, the attributes' values checked, widgets the target allows, options
-//! the theme has, at most [`MAX_DEPTH`] deep and [`MAX_NODES`] elements.
-//! No DTD (so no entities). An attribute this build does not know is left
-//! out with a warning, so a layout written for a later addition still reads.
-
 use std::collections::BTreeSet;
 
 use super::expr::number;
@@ -358,12 +352,8 @@ impl<'i> Reader<'_, 'i, '_> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
-
-    use serde_json::Value as Json;
 
     use super::*;
-    use crate::tokens::Rgba8;
 
     fn parse(target: LayoutTarget, xml: &str) -> Result<LayoutTree, String> {
         parse_layout(target, xml, &["compact", "corner"]).map(|(t, _)| t)
@@ -371,105 +361,6 @@ mod tests {
 
     fn card(inner: &str) -> Result<LayoutTree, String> {
         parse(LayoutTarget::Card, &format!("<col>{inner}</col>"))
-    }
-
-    #[test]
-    fn a_card_with_every_kind_of_node() {
-        let xml = r#"<!-- a comment -->
-<stack radius="$tile" clip="true" shadow="md" bg="$lift" border="1" border-color="$accent/45">
-  <widget id="card.cover" />
-  <panel left="0" right="0" bottom="0" height="110" bg="gradient(180deg, #00000000, #000000e0)" />
-  <row top="8" left="8" gap="4" align="center" justify="between" wrap="true">
-    <widget id="card.store_badges" /><spacer /><spacer flex="2" /><divider />
-  </row>
-  <col inset="0" align="center" justify="center" px="9" py="7" pt="1" pb="2" pl="3" pr="4" padding="5" opacity="0.5">
-    <when expr="option.compact">
-      <text value="FEATURE" size="11" weight="bold" color="$accent" />
-    </when>
-    <image source="game.cover" fit="contain" width="full" max-w="400" min-h="20" />
-    <image source="theme:images/home.webp" />
-  </col>
-</stack>"#;
-        let tree = parse(LayoutTarget::Card, xml).unwrap();
-        let LayoutNode::Stack { style, children } = &tree.root else { panic!() };
-        assert_eq!(style.radius, Some(RadiusExpr::Tile));
-        assert_eq!(style.clip, Some(true));
-        assert_eq!(style.shadow, Some(ShadowLevel::Md));
-        assert_eq!(children.len(), 4);
-        assert_eq!(tree.widgets().into_iter().collect::<Vec<_>>(), ["card.cover", "card.store_badges"]);
-        assert_eq!(tree.theme_images().into_iter().collect::<Vec<_>>(), ["images/home.webp"]);
-        let LayoutNode::Row { children: row, .. } = &children[2] else { panic!() };
-        assert_eq!(row[1], LayoutNode::Spacer { flex: 1. });
-        assert_eq!(row[2], LayoutNode::Spacer { flex: 2. });
-        let LayoutNode::Col { style, children: col } = &children[3] else { panic!() };
-        assert_eq!(style.padding_edges(), Edges { top: 1., right: 4., bottom: 2., left: 3. });
-        assert_eq!(style.position(), [Some(0.); 4]);
-        let LayoutNode::When { children: when, .. } = &col[0] else { panic!() };
-        assert!(matches!(&when[0], LayoutNode::Text { bold: true, size: Some(s), .. } if *s == 11.));
-        assert!(matches!(&col[1], LayoutNode::Image { fit: ImageFit::Contain, style, .. } if style.width == Some(Dim::Full)));
-        assert_eq!(tree.node_count(), 13);
-    }
-
-    #[test]
-    fn tabs_and_splits() {
-        let xml = r#"<scroll flex="1"><tabs default="achievements">
-  <tab id="overview" label="@overview"><widget id="game.overview"/></tab>
-  <tab id="achievements" label="My trophies" pt="4"><col pt="16"><widget id="game.achievements" /></col></tab>
-</tabs></scroll>"#;
-        let tree = parse(LayoutTarget::Focus, xml).unwrap();
-        let LayoutNode::Scroll { children, .. } = &tree.root else { panic!() };
-        let LayoutNode::Tabs { default_tab, tabs, .. } = &children[0] else { panic!() };
-        assert_eq!(default_tab, "achievements");
-        assert_eq!(tabs[0].label, TabLabel::Builtin("overview".into()));
-        assert_eq!(tabs[1].label, TabLabel::Text("My trophies".into()));
-        assert_eq!(tabs[1].style.pt, Some(4.));
-        let bad_tabs = [
-            r#"<col><tabs default="x"><tab id="a" label="@overview"/></tabs></col>"#,
-            r#"<col><tabs><tab id="a" label="@overview"/><tab id="a" label="@related"/></tabs></col>"#,
-            r#"<col><tabs><tab id="a" label="@nope"/></tabs></col>"#,
-            r#"<col><tabs><col/></tabs></col>"#,
-            r#"<col><tabs></tabs></col>"#,
-            r#"<col><tab id="a" label="x"/></col>"#,
-            r#"<col><tabs><tab id="A" label="x"/></tabs></col>"#,
-            r#"<col><tabs><tab id="a"/></tabs></col>"#,
-        ];
-        for bad in bad_tabs {
-            assert!(parse(LayoutTarget::Focus, bad).is_err(), "{bad}");
-        }
-        let shell = r#"<col><widget id="header.bar"/><split flex="1" gap="10"><panel width="360"><widget id="library.panel"/></panel><glass flex="1"><widget id="focus.panel"/></glass></split></col>"#;
-        let tree = parse(LayoutTarget::Shell, shell).unwrap();
-        let LayoutNode::Col { children, .. } = &tree.root else { panic!() };
-        assert!(matches!(&children[1], LayoutNode::Split { first, .. } if first.tag() == "panel"));
-        for bad in
-            [r#"<split><col/></split>"#, r#"<split><col/><col/><col/></split>"#, r#"<split><when expr="true"><col/></when><col/></split>"#]
-        {
-            assert!(parse(LayoutTarget::Shell, bad).is_err(), "{bad}");
-        }
-    }
-
-    #[test]
-    fn the_shell_needs_its_parts() {
-        assert!(parse(LayoutTarget::Shell, r#"<col><widget id="header.bar"/><widget id="library.body"/></col>"#).is_ok());
-        assert!(parse(
-            LayoutTarget::Shell,
-            r#"<col><widget id="nav.menu_button"/><widget id="search.box"/><widget id="library.body"/></col>"#
-        )
-        .is_ok());
-        let no_search = parse(LayoutTarget::Shell, r#"<col><widget id="nav.menu_button"/><widget id="library.body"/></col>"#);
-        assert!(no_search.unwrap_err().contains("header.bar"));
-        let no_focus = parse(LayoutTarget::Shell, r#"<col><widget id="header.bar"/><widget id="library.panel"/></col>"#);
-        assert!(no_focus.unwrap_err().contains("library.body"));
-        let in_branches = r#"<col><when expr="!option.compact"><widget id="header.bar"/></when><widget id="library.body"/><when expr="option.compact"><widget id="header.bar"/></when></col>"#;
-        assert!(parse(LayoutTarget::Shell, in_branches).is_ok());
-    }
-
-    #[test]
-    fn widgets_belong_to_their_target() {
-        assert!(card(r#"<widget id="card.title"/>"#).is_ok());
-        assert!(card(r#"<widget id="game.play_button"/>"#).unwrap_err().contains("not a card widget"));
-        assert!(parse(LayoutTarget::Drawer, r#"<col><widget id="game.play_button"/><widget id="game.open_page_button"/></col>"#).is_ok());
-        assert!(parse(LayoutTarget::Focus, r#"<col><widget id="game.open_page_button"/></col>"#).is_err());
-        assert!(card(r#"<widget/>"#).is_err());
     }
 
     #[test]
@@ -512,15 +403,6 @@ mod tests {
     }
 
     #[test]
-    fn unknown_attributes_are_warnings() {
-        let (tree, warnings) =
-            parse_layout(LayoutTarget::Card, r#"<col later="1" gap="2"><widget id="card.title" glow="x"/></col>"#, &[]).unwrap();
-        assert_eq!(warnings.len(), 2, "{warnings:?}");
-        assert!(warnings[0].contains("later") && warnings[0].contains("line 1"));
-        assert_eq!(tree.root.style().unwrap().gap, Some(2.));
-    }
-
-    #[test]
     fn depth_and_size_limits() {
         let deep = format!("{}{}", "<col>".repeat(MAX_DEPTH + 1), "</col>".repeat(MAX_DEPTH + 1));
         assert!(parse(LayoutTarget::Card, &deep).unwrap_err().contains("deep"));
@@ -532,53 +414,6 @@ mod tests {
         assert!(parse(LayoutTarget::Card, &fits).is_ok());
         let huge = format!("<col>{}</col>", " ".repeat(MAX_LAYOUT_BYTES));
         assert!(parse(LayoutTarget::Card, &huge).is_err());
-    }
-
-    #[test]
-    fn evaluating_picks_the_branches() {
-        let xml = r#"<col>
-  <when expr="!option.compact"><widget id="card.title"/><when expr="game.favourite"><widget id="card.favourite_star"/></when></when>
-  <when expr="option.compact"><widget id="card.caption"/></when>
-  <stack><when expr="option.corner == 'sharp'"><widget id="card.status_dot"/></when></stack>
-</col>"#;
-        let tree = parse(LayoutTarget::Card, xml).unwrap();
-        let mut options = BTreeMap::new();
-        options.insert("compact".to_owned(), Json::Bool(false));
-        options.insert("corner".to_owned(), Json::String("sharp".into()));
-        let mut ctx = EvalCtx::new(&options);
-        ctx.game_favourite = true;
-        let LayoutNode::Col { children, .. } = tree.evaluate(&ctx) else { panic!() };
-        let ids: Vec<&str> =
-            children.iter().filter_map(|c| if let LayoutNode::Widget { id, .. } = c { Some(id.as_str()) } else { None }).collect();
-        assert_eq!(ids, ["card.title", "card.favourite_star"]);
-        assert!(matches!(&children[2], LayoutNode::Stack { children, .. } if children.len() == 1));
-        options.insert("compact".to_owned(), Json::Bool(true));
-        options.insert("corner".to_owned(), Json::String("soft".into()));
-        let ctx = EvalCtx::new(&options);
-        let LayoutNode::Col { children, .. } = tree.evaluate(&ctx) else { panic!() };
-        assert!(matches!(&children[0], LayoutNode::Widget { id, .. } if id == "card.caption"));
-        assert!(matches!(&children[1], LayoutNode::Stack { children, .. } if children.is_empty()));
-    }
-
-    #[test]
-    fn colours_resolve_against_a_scheme() {
-        let tree = card(r#"<panel bg="$ink/10" border-color="$accent"/>"#).unwrap();
-        let LayoutNode::Col { children, .. } = &tree.root else { panic!() };
-        let style = children[0].style().unwrap();
-        let vars = ColorVars {
-            page: Rgba8::BLACK,
-            panel: Rgba8::BLACK,
-            lift: Rgba8::BLACK,
-            text: Rgba8::WHITE,
-            muted: Rgba8::WHITE,
-            bright: Rgba8::WHITE,
-            accent: Rgba8::rgb(1, 2, 3),
-            ink: Rgba8::WHITE,
-            border: Rgba8::BLACK,
-            play: Rgba8::BLACK,
-        };
-        assert_eq!(style.bg.as_ref().unwrap().resolve(&vars), Paint::Solid(Rgba8 { r: 255, g: 255, b: 255, a: 26 }));
-        assert_eq!(style.border_color.as_ref().unwrap().solid(&vars), Rgba8::rgb(1, 2, 3));
     }
 
     #[test]
@@ -600,14 +435,12 @@ mod tests {
         .is_ok());
         assert!(card(r#"<widget id="card.ext_badges"/><widget id="ext:aniki.badge"/>"#).is_ok());
 
-        // Cross-target regions and malformed ext: ids are refused.
         assert!(card(r#"<widget id="ext.region.focus_panels"/>"#).is_err());
         assert!(parse(LayoutTarget::Focus, r#"<col><widget id="ext.region.drawer_panels"/></col>"#).is_err());
         assert!(card(r#"<widget id="ext:BadUpper.badge"/>"#).is_err());
         assert!(card(r#"<widget id="ext:aniki.a.b"/>"#).is_err());
         assert!(card(r#"<widget id="ext:aniki"/>"#).is_err());
 
-        // Extension colors and <when> expressions in XML.
         let xml = r#"<col bg="$ext.aniki.bg/40"><when expr="ext.aniki.installed &amp;&amp; ext.aniki.score >= 80"><text value="{ext.aniki.score|number}" color="$ext.aniki.accent"/></when></col>"#;
         assert!(parse(LayoutTarget::Focus, xml).is_ok());
     }

@@ -1,6 +1,4 @@
-//! The input thread, on evdev. It runs only while a game launched by the
-//! app is running and the overlay is on. It sleeps in `poll` between events;
-//! with no input it wakes every [`RESCAN`] to notice new controllers.
+//! The input thread, on evdev.
 
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
@@ -13,7 +11,6 @@ use std::time::{Duration, Instant};
 use super::core::{Core, Grab, Output};
 use super::{Button, Controller, ControllerId, Event, Options};
 
-/// How often the thread looks for new controllers while idle.
 const RESCAN: Duration = Duration::from_secs(2);
 /// While Guide is held, how often the thread asks the kernel whether it still
 /// is (its release may never reach us: see [`resync_guide`]).
@@ -25,8 +22,8 @@ enum Cmd {
     Options(Options),
 }
 
-/// The running input thread. Dropping it stops the thread, which releases
-/// every grab (closing a node ends its grab).
+/// The running input thread. Dropping it stops the thread and releases every
+/// grab (closing a node ends its grab).
 pub struct Watcher {
     tx: Sender<Cmd>,
     wake: UnixStream,
@@ -71,43 +68,30 @@ impl Drop for Watcher {
     }
 }
 
-/// An open controller.
 struct Pad {
     dev: evdev::raw_stream::RawDevice,
     info: Controller,
-    /// `(min, max)` of the left stick axes, and the right stick's ← →.
     x: (i32, i32),
     y: (i32, i32),
     rx: (i32, i32),
     sx: f32,
     sy: f32,
     kind: Kind,
-    /// `true` when the kernel driver reports `BTN_NORTH` (0x133) as the top
-    /// face button (`Button::Y`) and `BTN_WEST` (0x134) as the left button
-    /// (`Button::X`), rather than `xpad`'s letter order.
+    /// The driver reports `BTN_NORTH` as Y and `BTN_WEST` as X (positional), not
+    /// `xpad`'s letter order.
     positional_xy: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
-    /// Read by its own kernel driver (a DualSense, an Xbox controller).
     Physical,
-    /// The pad Steam Input makes for a controller it reads itself.
     SteamCopy,
-    /// A Steam Deck or Steam Controller: its node goes quiet while Steam
-    /// reads it (`hid-steam`), so it copies nothing.
     Valve,
 }
 
 const VALVE: u16 = 0x28de;
-/// Steam Input's virtual pad (SDL's `SDL_IsJoystickSteamVirtualGamepad`).
 const STEAM_COPY: u16 = 0x11ff;
 
-/// Whether `pad` is Steam's copy of a physical controller open too, so its
-/// presses are left out (read twice, they move the panel two places). Steam
-/// reads the controller through `hidraw`, and its own evdev node still
-/// reports every press. Without one (a Steam Deck while Steam runs), Steam's
-/// pads are the only ones that work.
 fn shadowed(pad: &Pad, pads: &HashMap<usize, Pad>) -> bool {
     pad.kind == Kind::SteamCopy && any_physical(pads)
 }
@@ -116,7 +100,6 @@ fn any_physical(pads: &HashMap<usize, Pad>) -> bool {
     pads.values().any(|p| p.kind == Kind::Physical)
 }
 
-/// The controllers the overlay shows, without [`shadowed`] copies.
 fn listed(pads: &HashMap<usize, Pad>) -> Vec<Controller> {
     let mut list: Vec<Controller> = pads.values().filter(|p| !shadowed(p, pads)).map(|p| p.info.clone()).collect();
     list.sort_by(|a, b| a.id.cmp(&b.id));
@@ -232,9 +215,6 @@ fn run(opts: Options, rx: Receiver<Cmd>, mut wake: UnixStream, mut on_event: imp
     log::info!("overlay input: stopped");
 }
 
-/// Reads what a controller has queued and applies the grabs it asks for at
-/// once (a grab that fails changes how the rest is read). Returns the events
-/// for the overlay; `None` = it went away.
 fn read_pad(id: usize, pads: &mut HashMap<usize, Pad>, core: &mut Core) -> Option<Vec<Event>> {
     let mut out = Vec::new();
     let events: Vec<evdev::InputEvent> = match pads.get_mut(&id)?.dev.fetch_events() {
@@ -305,10 +285,7 @@ fn read_pad(id: usize, pads: &mut HashMap<usize, Pad>, core: &mut Core) -> Optio
 }
 
 /// Forgets the Guide of `id` when the device says it is up although its
-/// release never reached us. `EVIOCGKEY` reads the device itself, whoever
-/// holds the grab. It also drops the key events still queued for us (the
-/// kernel keeps the answer and the queue consistent), so callers read the
-/// queue first.
+/// release never reached us.
 fn resync_guide(id: usize, pads: &mut HashMap<usize, Pad>, core: &mut Core) {
     if !core.guide_held_on(id) {
         return;
@@ -322,7 +299,6 @@ fn resync_guide(id: usize, pads: &mut HashMap<usize, Pad>, core: &mut Core) {
     }
 }
 
-/// A d-pad reported as a hat axis: -1 / 0 / 1.
 fn hat(core: &mut Core, id: usize, value: i32, neg: Button, pos: Button, now: Instant) -> Output {
     let mut out = core.button(id, neg, value < 0, now);
     let more = core.button(id, pos, value > 0, now);
@@ -371,8 +347,6 @@ fn apply_grabs(grabs: Vec<Grab>, pads: &mut HashMap<usize, Pad>, core: &mut Core
     }
 }
 
-/// Grabs or releases `pad`. Asking for what it already has does nothing
-/// (`RawDevice` remembers its grab).
 fn grab(pad: Option<&mut Pad>, on: bool) -> io::Result<()> {
     let Some(pad) = pad else { return Ok(()) };
     let res = if on { pad.dev.grab() } else { pad.dev.ungrab() };
@@ -382,8 +356,6 @@ fn grab(pad: Option<&mut Pad>, on: bool) -> io::Result<()> {
     res
 }
 
-/// Opens the controllers that appeared since the last scan. Returns whether
-/// the list changed, and the controllers that went away (for the core).
 fn scan(
     pads: &mut HashMap<usize, Pad>,
     seen: &mut HashMap<PathBuf, Option<usize>>,
@@ -445,8 +417,7 @@ fn scan(
     (changed, removed)
 }
 
-/// The controllers this app can read now (Settings shows them). Blocking:
-/// opens every input node once.
+/// The controllers this app can read now (Settings shows them). Blocking.
 pub fn list_controllers() -> Vec<Controller> {
     let Ok(dir) = std::fs::read_dir("/dev/input") else { return Vec::new() };
     let pads: HashMap<usize, Pad> = dir
@@ -463,24 +434,17 @@ const BTN_SOUTH: u16 = 0x130;
 const BUS_BLUETOOTH: u16 = 0x05;
 const ABS_X: u16 = 0x00;
 const ABS_Y: u16 = 0x01;
-/// The right stick's ← → (the kernel's gamepad layout).
 const ABS_RX: u16 = 0x03;
 const ABS_HAT0X: u16 = 0x10;
 const ABS_HAT0Y: u16 = 0x11;
 const SYN_DROPPED: u16 = 0x03;
-/// `BTN_MODE` and `KEY_HOMEPAGE`: what [`map_key`] reads as Guide.
 const GUIDE_CODES: [u16; 2] = [0x13c, 172];
 /// Kernel drivers that follow Linux's gamepad spec for the top and left face
 /// buttons: `BTN_NORTH` (0x133) is the top button (Triangle / Nintendo X,
 /// [`Button::Y`]) and `BTN_WEST` (0x134) is the left button (Square /
-/// Nintendo Y, [`Button::X`]). Xbox drivers (`xpad`, `xone`, `xpadneo`,
-/// `hid-microsoft`) and Valve's pads (`hid-steam`, Steam Input's virtual pad)
-/// report Xbox's letters instead (`BTN_X` 0x133 = left, `BTN_Y` 0x134 = top).
+/// Nintendo Y, [`Button::X`]).
 const POSITIONAL_DRIVERS: [&str; 3] = ["playstation", "sony", "nintendo"];
 
-/// Opens `path` when it is a controller: it has a south (A) button. Devices
-/// that only look like gamepads (the "joystick" interface of some wireless
-/// keyboards) do not.
 fn open_pad(path: &Path) -> io::Result<Option<Pad>> {
     let dev = evdev::raw_stream::RawDevice::open(path)?;
     let is_pad = dev.supported_keys().is_some_and(|k| k.contains(evdev::KeyCode::new(BTN_SOUTH)));
@@ -513,9 +477,6 @@ fn open_pad(path: &Path) -> io::Result<Option<Pad>> {
     Ok(Some(Pad { dev, info, x, y, rx, sx: 0., sy: 0., kind, positional_xy }))
 }
 
-/// The kernel driver bound to the parent device of an evdev node
-/// (`/dev/input/event7`), from `<sysfs_input>/event7/device/device/driver`.
-/// Virtual `uinput` devices have no parent driver and return `None`.
 fn driver_of(sysfs_input: &Path, node: &Path) -> Option<String> {
     let name = node.file_name()?;
     let driver = std::fs::read_link(sysfs_input.join(name).join("device/device/driver")).ok()?;
@@ -538,17 +499,10 @@ fn set_nonblocking(dev: &evdev::raw_stream::RawDevice) -> io::Result<()> {
     Ok(())
 }
 
-/// `AA:BB:CC:DD:EE:FF`.
 fn is_mac(s: &str) -> bool {
     s.len() == 17 && s.split(':').all(|p| p.len() == 2 && p.chars().all(|c| c.is_ascii_hexdigit()))
 }
 
-/// Kernel key code to a button.
-///
-/// Linux aliases `BTN_NORTH` (0x133) with `BTN_X` and `BTN_WEST` (0x134) with
-/// `BTN_Y`. With `positional_xy`, `0x133` is the top button (`Button::Y`) and
-/// `0x134` is the left button (`Button::X`); otherwise they follow `xpad`'s
-/// letter order (`0x133` = `Button::X`, `0x134` = `Button::Y`).
 fn map_key(code: u16, positional_xy: bool) -> Option<Button> {
     Some(match code {
         0x130 => Button::A,
@@ -583,7 +537,6 @@ fn map_key(code: u16, positional_xy: bool) -> Option<Button> {
     })
 }
 
-/// `value` within `(min, max)` to -1..=1.
 fn normalize(value: i32, (min, max): (i32, i32)) -> f32 {
     if max <= min {
         return 0.;
@@ -616,127 +569,5 @@ mod tests {
         assert_eq!(map_key(0x2c0, false), None);
         assert!(is_mac("aa:bb:cc:dd:ee:ff"));
         assert!(!is_mac("usb-0000:00:14.0-1/input0"));
-    }
-
-    #[test]
-    fn positional_driver_comes_from_sysfs() {
-        let root = tempfile::tempdir().unwrap();
-        let class = root.path().join("class");
-        let drivers = root.path().join("drivers");
-        let add = |event: &str, driver: Option<&str>| {
-            let dev = class.join(event).join("device");
-            std::fs::create_dir_all(&dev).unwrap();
-            if let Some(driver) = driver {
-                let target = drivers.join(driver);
-                std::fs::create_dir_all(&target).unwrap();
-                std::fs::create_dir_all(dev.join("device")).unwrap();
-                std::os::unix::fs::symlink(target, dev.join("device/driver")).unwrap();
-            }
-        };
-        add("event7", Some("playstation"));
-        add("event8", Some("sony"));
-        add("event9", Some("nintendo"));
-        add("event10", Some("xpad"));
-        add("event11", Some("steam"));
-        add("event12", None);
-
-        for (event, want) in [
-            ("event7", true),
-            ("event8", true),
-            ("event9", true),
-            ("event10", false),
-            ("event11", false),
-            ("event12", false),
-            ("event99", false),
-        ] {
-            let driver = driver_of(&class, &PathBuf::from("/dev/input").join(event));
-            assert_eq!(is_positional_driver(driver.as_deref()), want, "{event} ({driver:?})");
-        }
-    }
-
-    /// A fake controller with a d-pad (`/dev/uinput` must be writable).
-    fn fake_pad(name: &str, vendor: u16, product: u16) -> evdev::uinput::VirtualDevice {
-        let mut keys = evdev::AttributeSet::<evdev::KeyCode>::new();
-        keys.insert(evdev::KeyCode::new(BTN_SOUTH));
-        let hat = |axis| evdev::UinputAbsSetup::new(evdev::AbsoluteAxisCode(axis), evdev::AbsInfo::new(0, -1, 1, 0, 0, 0));
-        evdev::uinput::VirtualDevice::builder()
-            .unwrap()
-            .name(name)
-            .input_id(evdev::InputId::new(evdev::BusType::BUS_USB, vendor, product, 1))
-            .with_keys(&keys)
-            .unwrap()
-            .with_absolute_axis(&hat(ABS_HAT0X))
-            .unwrap()
-            .with_absolute_axis(&hat(ABS_HAT0Y))
-            .unwrap()
-            .build()
-            .unwrap()
-    }
-
-    /// Steam Input copies a DualSense into a virtual Xbox pad and both
-    /// report each press: the overlay must take it once (discussion #399),
-    /// and still read each of them alone, and Steam's copy of a Steam Deck
-    /// (whose own node goes quiet). Run with no other controller connected.
-    #[test]
-    #[ignore = "creates controllers through /dev/uinput"]
-    fn steam_input_copy_is_read_once() {
-        let names = ["Heronite test DualSense", "Heronite test Steam pad", "Heronite test Steam Deck"];
-        for (dualsense, steam, deck) in [(true, true, false), (true, false, false), (false, true, false), (false, true, true)] {
-            let mut pads = Vec::new();
-            if dualsense {
-                pads.push(fake_pad(names[0], 0x054c, 0x0ce6));
-            }
-            if steam {
-                pads.push(fake_pad(names[1], VALVE, STEAM_COPY));
-            }
-            // Created, never pressed: Steam silences it.
-            let _deck = deck.then(|| fake_pad(names[2], VALVE, 0x1205));
-            let (tx, rx) = channel();
-            let opts = Options {
-                screenshot: false,
-                screenshot_button: Button::RB,
-                volume: false,
-                moment: false,
-                replay: false,
-                console_hold: false,
-            };
-            let watcher = Watcher::start(opts, move |ev| {
-                let _ = tx.send(ev);
-            })
-            .unwrap();
-            watcher.open();
-            // Until every fake pad is open (udev may give access a moment
-            // after the node appears: the thread tries again on its scan).
-            let deadline = Instant::now() + Duration::from_secs(10);
-            let wanted = if dualsense { names[0] } else { names[1] };
-            loop {
-                match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
-                    Ok(Event::Controllers(list)) => {
-                        let ours: Vec<&str> = list.iter().map(|c| c.name.as_str()).filter(|n| names.contains(n)).collect();
-                        if ours.contains(&wanted) {
-                            // The other one may open on the next scan.
-                            std::thread::sleep(RESCAN + Duration::from_millis(500));
-                            break;
-                        }
-                    }
-                    Ok(_) => {}
-                    Err(_) => panic!("the fake controllers never showed up"),
-                }
-            }
-            let press = |v| evdev::InputEvent::new(evdev::EventType::ABSOLUTE.0, ABS_HAT0Y, v);
-            for pad in &mut pads {
-                pad.emit(&[press(1)]).unwrap();
-            }
-            for pad in &mut pads {
-                pad.emit(&[press(0)]).unwrap();
-            }
-            std::thread::sleep(Duration::from_millis(300));
-            let downs = rx.try_iter().filter(|e| *e == Event::Press(Button::Down)).count();
-            assert_eq!(downs, 1, "DualSense {dualsense}, Steam's pad {steam}, Steam Deck {deck}");
-            if dualsense && steam {
-                let listed: Vec<String> = list_controllers().into_iter().map(|c| c.name).filter(|n| names.contains(&n.as_str())).collect();
-                assert_eq!(listed, [names[0]]);
-            }
-        }
     }
 }

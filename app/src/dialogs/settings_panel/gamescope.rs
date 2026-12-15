@@ -1,8 +1,3 @@
-//! gamescope's part of the Performance tab ("Image"): one row with its
-//! switch and, while it is on, a chevron that shows or hides its settings
-//! under it. They open when gamescope is turned on; closed, the row's line
-//! sums them up. Linux only: Windows never shows this tab's Linux tools.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use serde_json::Value;
@@ -107,7 +102,6 @@ impl SettingsPanel {
         })
     }
 
-    /// FSR's or NIS's sharpness, with what its numbers mean under it.
     fn gs_sharpness(&self, disabled: bool, cx: &mut Context<Self>) -> Div {
         let index = sharpness_index(&self.gs_text("sharpness"));
         let options = sharpness_options();
@@ -119,7 +113,6 @@ impl SettingsPanel {
         div().flex().flex_col().child(select).child(help(tr!("0 is the sharpest, 20 the softest")).pt(px(5.)))
     }
 
-    /// The closed row's line: sizes, method, window and HDR.
     fn gs_summary(&self) -> String {
         let size = |w: &str, h: &str| {
             let (w, h) = (self.gs_text(w), self.gs_text(h));
@@ -143,8 +136,6 @@ impl SettingsPanel {
         parts.join(" \u{b7} ")
     }
 
-    /// gamescope's switch, with the chevron that shows or hides its settings
-    /// while it is on. Turning it on opens them, turning it off closes them.
     fn gs_main_row(&self, disabled: bool, cx: &mut Context<Self>) -> AnyElement {
         let on = self.gs_flag("enableUpscaling");
         let open = on && self.gamescope_open;
@@ -251,7 +242,6 @@ mod tests {
         for i in 0..options.len() {
             assert_eq!(sharpness_index(&sharpness_value(i)), i);
         }
-        // Empty, odd or out of range: gamescope's default.
         assert_eq!((sharpness_index(""), sharpness_index("x"), sharpness_index("21")), (0, 0, 0));
         assert_eq!((sharpness_value(0), sharpness_value(1), sharpness_value(21)), (String::new(), "0".into(), "20".into()));
         assert!(has_sharpness("fsr") && has_sharpness("nis") && !has_sharpness("integer"));

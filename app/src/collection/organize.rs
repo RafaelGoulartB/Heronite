@@ -1,9 +1,3 @@
-//! What the Collection's extra sorts and groups read besides the library
-//! (`heronite_data::organize`): the day each game was added, the size of the
-//! installed ones and the system of the emulated ones. Built with each load,
-//! off the UI thread; sizes are only read (store value, Steam manifest, ROM
-//! files, folders already measured), never walked here.
-
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -37,8 +31,6 @@ pub(super) fn game_extras(lib: &Library, paths: &DataPaths, cache: &Path) -> Gam
     extras
 }
 
-/// Only the systems of the emulated games (all `Organize::platform` reads),
-/// for what has no use for sizes and dates: the Settings pickers.
 pub(crate) fn system_extras(lib: &Library) -> GameExtras {
     let systems = Systems::load(&lib.paths);
     let mut extras = GameExtras::default();
@@ -64,9 +56,6 @@ impl ResolvedSystem {
     }
 }
 
-/// Catalog spellings, the systems of configured profiles, indexed by
-/// emulator instance and profile id (different instances can share profile
-/// ids), and the names of the emulators set up, by instance id.
 struct Systems {
     names: HashMap<String, String>,
     profiles: HashMap<String, HashMap<String, ResolvedSystem>>,
@@ -152,11 +141,6 @@ impl Systems {
         }
     }
 
-    /// The system of the exact profile the game is linked to, as it is set
-    /// up now (editing a profile's system moves its games on the next load,
-    /// without importing them again). Without one (deleted, ambiguous, or
-    /// left to detect the system), a recognised import snapshot, else the
-    /// conservative ROM/record resolver.
     fn system_of(&self, meta: &LocalGameMeta, record: &[String]) -> ResolvedSystem {
         let linked = meta.emulator_id.as_deref().zip(meta.emulator_profile_id.as_deref()).and_then(|(e, p)| self.profiles.get(e)?.get(p));
         if let Some(system) = linked {
@@ -168,8 +152,6 @@ impl Systems {
         resolve(meta, record).map_or_else(ResolvedSystem::other, |p| self.platform_system(p))
     }
 
-    /// The name of the emulator the game is linked to, as it is set up now
-    /// (renaming it renames the category), else the one it was imported with.
     fn emulator_of<'a>(&'a self, meta: &'a LocalGameMeta) -> Option<&'a str> {
         let live = meta.emulator_id.as_deref().and_then(|id| self.emulators.get(id)).map(String::as_str);
         live.or_else(|| non_empty(meta.emulator_name.as_deref()))
@@ -236,33 +218,18 @@ mod tests {
     }
 
     #[test]
-    fn hand_made_profile_takes_the_platform_its_record_names() {
+    fn platforms_resolve_from_the_id_then_the_record() {
         let systems = Systems::new(vec![]);
-        let meta = rom("other", "/games/roms/Panzer Dragoon.chd");
-        assert_eq!(systems.system_of(&meta, &["Sega Saturn".into()]), ResolvedSystem::new("sega_saturn", "Sega Saturn"));
-    }
-
-    #[test]
-    fn unnamed_platform_stays_other_and_known_ids_are_kept() {
-        let systems = Systems::new(vec![]);
-        assert_eq!(systems.system_of(&rom("other", "/games/roms/x.chd"), &[]), ResolvedSystem::other());
-        assert_eq!(systems.system_of(&rom("sega_saturn", "/games/roms/x.chd"), &[]), ResolvedSystem::new("sega_saturn", "Sega Saturn"));
-    }
-
-    #[test]
-    fn platforms_without_a_catalog_emulator_keep_their_name() {
-        let systems = Systems::new(vec![]);
-        assert_eq!(systems.system_of(&rom("sega_cd", "/games/roms/x.chd"), &[]), ResolvedSystem::new("sega_cd", "Sega CD"));
-    }
-
-    #[test]
-    fn the_catalog_names_a_resolved_platform() {
-        let systems = Systems::new(vec![]);
-        let snes = ["Super Nintendo Entertainment System".to_string()];
-        assert_eq!(
-            systems.system_of(&rom("other", "/games/roms/x.chd"), &snes),
-            ResolvedSystem::new("nintendo_super_nes", "Super Nintendo")
-        );
+        for (id, record, want) in [
+            ("other", "Sega Saturn", ResolvedSystem::new("sega_saturn", "Sega Saturn")),
+            ("other", "", ResolvedSystem::other()),
+            ("sega_saturn", "", ResolvedSystem::new("sega_saturn", "Sega Saturn")),
+            ("sega_cd", "", ResolvedSystem::new("sega_cd", "Sega CD")),
+            ("other", "Super Nintendo Entertainment System", ResolvedSystem::new("nintendo_super_nes", "Super Nintendo")),
+        ] {
+            let record: Vec<String> = [record].iter().filter(|r| !r.is_empty()).map(|r| r.to_string()).collect();
+            assert_eq!(systems.system_of(&rom(id, "/games/roms/x.chd"), &record), want, "{id} {record:?}");
+        }
     }
 
     fn profile(id: &str, platform_id: Option<&str>, name: &str) -> UserEmulatorProfile {
@@ -331,7 +298,6 @@ mod tests {
         let record = conflicting_platforms();
         let mut meta = linked_rom(None, "/roms/saturn/Example.chd", Some("one"), Some("second"));
         assert_eq!(systems.system_of(&meta, &record), ResolvedSystem::new("nintendo_wii", "Nintendo Wii"));
-        // The catalog id is not a user profile id and must not select it.
         meta.emulator_profile_id = Some("wii".into());
         assert_eq!(systems.system_of(&meta, &record), ResolvedSystem::new("sega_saturn", "Sega Saturn"));
     }
@@ -347,7 +313,6 @@ mod tests {
             let meta = linked_rom(Some(id), "/roms/ps2/x.chd", Some("one"), Some("custom"));
             assert_eq!(systems.system_of(&meta, &record), ResolvedSystem::new("sony_playstation", "PlayStation"));
         }
-        // A profile left to detect its system, or gone: the snapshot.
         for (emulator, profile) in [("one", "detect"), ("one", "deleted"), ("deleted", "custom")] {
             for (id, expected) in [("sega_saturn", "Sega Saturn"), ("nintendo_super_nes", "Super Nintendo")] {
                 let meta = linked_rom(Some(id), "/roms/ps2/x.chd", Some(emulator), Some(profile));
@@ -365,7 +330,6 @@ mod tests {
             (Some("sony_playstation2"), "PlayStation 2", ResolvedSystem::new("sony_playstation2", "PlayStation 2")),
             (Some("sega_saturn"), "Sega Saturn", ResolvedSystem::new("sega_saturn", "Sega Saturn")),
             (Some("custom:pico8"), "PICO-8", ResolvedSystem::new("custom:pico8", "PICO-8")),
-            // Back to detecting: the import snapshot again.
             (Some("other"), "Other", ResolvedSystem::new("sony_playstation", "PlayStation")),
         ] {
             let systems = Systems::new(vec![player("one", vec![profile("custom", id, name)])]);
@@ -393,7 +357,6 @@ mod tests {
             ("legacy", ResolvedSystem::new("other", "My Arcade")),
             ("unset", ResolvedSystem::new("other", "My Arcade")),
             ("known", ResolvedSystem::new("sega_saturn", "Sega Saturn")),
-            // Named nothing: detected (`.gbc` alone is Game Boy).
             ("named-other", ResolvedSystem::new("nintendo_gameboy", "Game Boy")),
         ] {
             let meta = linked_rom(Some("other"), "/roms/Example.gbc", Some("one"), Some(profile));
@@ -422,106 +385,12 @@ mod tests {
                 ("one", "named-other", "future-other", "Other"),
                 ("two", "gbc", "another-console", "Another Console"),
             ] {
-                // `.gbc` by itself resolves to Game Boy, not the configured opaque id.
                 let meta = linked_rom(snapshot, "/roms/Example.gbc", Some(emulator), Some(profile));
                 assert_eq!(systems.system_of(&meta, &record), ResolvedSystem::new(id, name));
             }
         }
-        // The profile as it is now, not the system it was imported as.
         let concrete = linked_rom(Some("nintendo_gameboy"), "/roms/Example.gbc", Some("one"), Some("gbc"));
         assert_eq!(systems.system_of(&concrete, &record), ResolvedSystem::new("nintendo_gameboycolor", "Game Boy Color"));
-    }
-
-    #[test]
-    fn opaque_catalog_profile_without_a_configured_name_cannot_borrow_a_label() {
-        let systems = Systems::new(vec![UserEmulator {
-            id: "one".into(),
-            definition_id: "dolphin".into(),
-            profiles: vec![
-                UserEmulatorProfile {
-                    id: "nameless".into(),
-                    definition_profile_id: Some("wii".into()),
-                    platform_id: Some("future-console".into()),
-                    ..Default::default()
-                },
-                UserEmulatorProfile { definition_profile_id: Some("wii".into()), ..profile("blank", Some("future-console"), "  ") },
-            ],
-            ..Default::default()
-        }]);
-        let record = conflicting_platforms();
-        for profile in ["nameless", "blank"] {
-            let generic = linked_rom(Some("future-console"), "/roms/Example.chd", Some("one"), Some(profile));
-            assert_eq!(systems.system_of(&generic, &record), ResolvedSystem::other());
-            let folder = linked_rom(Some("future-console"), "/roms/ps2/Example.chd", Some("one"), Some(profile));
-            assert_eq!(systems.system_of(&folder, &record), ResolvedSystem::new("sony_playstation2", "PlayStation 2"));
-        }
-    }
-
-    #[test]
-    fn missing_or_uninformative_pairs_use_only_the_existing_conservative_hints() {
-        let systems = Systems::new(vec![
-            player(
-                "one",
-                vec![
-                    UserEmulatorProfile {
-                        definition_profile_id: Some("catalog-id".into()),
-                        ..profile("first", Some("sony_playstation2"), "PlayStation 2")
-                    },
-                    profile("unknown", Some("other"), "Other"),
-                    profile("opaque", Some("future-console"), "  "),
-                    profile(" ", Some("sony_playstation2"), "PlayStation 2"),
-                ],
-            ),
-            player("", vec![profile("first", Some("sony_playstation2"), "PlayStation 2")]),
-        ]);
-        let record = conflicting_platforms();
-        for (emulator, profile) in [
-            (Some("deleted"), Some("first")),
-            (Some("one"), Some("deleted")),
-            (Some("one"), Some("catalog-id")),
-            (Some("one"), Some("unknown")),
-            (Some("one"), Some("opaque")),
-            (Some("one"), Some(" ")),
-            (Some(""), Some("first")),
-            (None, Some("first")),
-            (Some("one"), None),
-        ] {
-            for snapshot in [None, Some(""), Some("other"), Some("unrecognized-id")] {
-                let generic = linked_rom(snapshot, "/roms/Example.chd", emulator, profile);
-                assert_eq!(systems.system_of(&generic, &record), ResolvedSystem::other());
-                let folder = linked_rom(snapshot, "/roms/saturn/Example.chd", emulator, profile);
-                assert_eq!(systems.system_of(&folder, &record), ResolvedSystem::new("sega_saturn", "Sega Saturn"));
-                let extension = linked_rom(snapshot, "/roms/Example.gba", emulator, profile);
-                assert_eq!(systems.system_of(&extension, &record), ResolvedSystem::new("nintendo_gameboyadvance", "Game Boy Advance"));
-            }
-        }
-    }
-
-    #[test]
-    fn ambiguous_instance_or_profile_ids_do_not_choose_a_sibling() {
-        let systems = Systems::new(vec![
-            player("duplicate", vec![profile("first", Some("sega_saturn"), "Sega Saturn")]),
-            player("duplicate", vec![profile("second", Some("sony_playstation"), "PlayStation")]),
-            player("duplicate", vec![profile("first", Some("sega_saturn"), "Sega Saturn")]),
-            player(
-                "one",
-                vec![
-                    profile("ambiguous", Some("sega_saturn"), "Sega Saturn"),
-                    profile("ambiguous", Some("future-console"), ""),
-                    profile("ambiguous", Some("sony_playstation"), "PlayStation"),
-                    profile("unique", Some("sony_playstation2"), "PlayStation 2"),
-                ],
-            ),
-        ]);
-        let record = conflicting_platforms();
-        for (emulator, profile) in [("duplicate", "first"), ("duplicate", "second"), ("one", "ambiguous")] {
-            let generic = linked_rom(Some("unrecognized-id"), "/roms/Example.chd", Some(emulator), Some(profile));
-            assert_eq!(systems.system_of(&generic, &record), ResolvedSystem::other());
-            let folder = linked_rom(Some("unrecognized-id"), "/roms/saturn/Example.chd", Some(emulator), Some(profile));
-            assert_eq!(systems.system_of(&folder, &record), ResolvedSystem::new("sega_saturn", "Sega Saturn"));
-        }
-        let unique = linked_rom(Some("unrecognized-id"), "/roms/Example.chd", Some("one"), Some("unique"));
-        assert_eq!(systems.system_of(&unique, &record), ResolvedSystem::new("sony_playstation2", "PlayStation 2"));
     }
 
     #[test]

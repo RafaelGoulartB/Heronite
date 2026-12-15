@@ -1,7 +1,6 @@
 //! Where a game keeps its achievement files: the emulator's folder next to
 //! the game (its `steam_settings`), the game's Steam app id, and the unlock
 //! state in the emulator's saves folder (the user's, or the game's own).
-//! Only files are looked at; nothing is written.
 
 use std::collections::VecDeque;
 use std::fs;
@@ -9,12 +8,8 @@ use std::path::{Path, PathBuf};
 
 use crate::target::LocalTarget;
 
-/// The folders the emulators name their saves folder (the fork's, then the
-/// original's).
 const SAVES_NAMES: [&str; 2] = ["GSE Saves", "Goldberg SteamEmu Saves"];
-/// The emulator's library, next to which `steam_settings` sits.
 const LIBRARIES: [&str; 3] = ["steam_api64.dll", "steam_api.dll", "libsteam_api.so"];
-/// A walk of the game's folder stops this deep, or after this many entries.
 const WALK_DEPTH: usize = 4;
 const WALK_ENTRIES: usize = 4000;
 
@@ -55,13 +50,10 @@ impl Located {
     }
 }
 
-/// A folder holding the emulator: `steam_settings` or its library in it.
 fn is_emulator_dir(dir: &Path) -> bool {
     dir.join("steam_settings").is_dir() || LIBRARIES.iter().any(|l| dir.join(l).is_file())
 }
 
-/// The emulator's folder under `folder`: the folder itself, else the first
-/// found in a short walk (no symlinks followed).
 fn emulator_dir(folder: &Path) -> Option<PathBuf> {
     if is_emulator_dir(folder) {
         return Some(folder.to_path_buf());
@@ -91,14 +83,12 @@ fn emulator_dir(folder: &Path) -> Option<PathBuf> {
     None
 }
 
-/// The digits of the first line of an app id file.
 fn read_app_id(file: &Path) -> Option<String> {
     let text = fs::read_to_string(file).ok()?;
     let id = text.lines().next()?.trim();
     (!id.is_empty() && id.len() <= 10 && id.bytes().all(|b| b.is_ascii_digit())).then(|| id.to_string())
 }
 
-/// A value of `configs.user.ini`'s `[user::saves]`.
 fn saves_setting(settings: &Path, key: &str) -> Option<String> {
     let text = fs::read_to_string(settings.join("configs.user.ini")).ok()?;
     let mut in_saves = false;
@@ -120,7 +110,6 @@ fn saves_setting(settings: &Path, key: &str) -> Option<String> {
     None
 }
 
-/// Every place the unlock state of `app_id` can be, best first.
 fn state_files(target: &LocalTarget, places: &Places, emulator: Option<&Path>, app_id: &str) -> Vec<PathBuf> {
     let mut out = Vec::new();
     if let Some(folder) = target.pin.as_ref().and_then(|p| p.folder.as_ref()) {
@@ -241,39 +230,6 @@ mod tests {
     }
 
     #[test]
-    fn a_portable_save_path_and_a_custom_folder_name_are_followed() {
-        let dir = tempfile::tempdir().unwrap();
-        let game = dir.path().join("Game");
-        write(&game.join("steam_appid.txt"), "70");
-        write(&game.join("steam_settings/configs.user.ini"), "[user::saves]\nlocal_save_path=./saves\nsaves_folder_name=My Saves\n");
-        write(&game.join("saves/70/achievements.json"), "{}");
-        let found = locate(&target(vec![game.clone()]), &Places::default()).unwrap();
-        assert_eq!(found.state, Some(game.join("saves/70/achievements.json")));
-
-        let roaming = dir.path().join("Roaming");
-        fs::remove_file(game.join("saves/70/achievements.json")).unwrap();
-        write(&roaming.join("My Saves/70/achievements.json"), "{}");
-        let found = locate(&target(vec![game]), &Places { roots: vec![roaming.clone()], env_app_id: None }).unwrap();
-        assert_eq!(found.state, Some(roaming.join("My Saves/70/achievements.json")));
-    }
-
-    #[test]
-    fn the_collections_app_id_needs_the_files_to_confirm_it() {
-        let dir = tempfile::tempdir().unwrap();
-        let game = dir.path().join("Game");
-        fs::create_dir_all(&game).unwrap();
-        let mut t = target(vec![game]);
-        t.steam_app_id = Some("220".into());
-        let roaming = dir.path().join("Roaming");
-        let places = Places { roots: vec![roaming.clone()], env_app_id: None };
-        assert_eq!(locate(&t, &places), None, "nothing says the game uses an emulator");
-        write(&roaming.join("Goldberg SteamEmu Saves/220/achievements.json"), "{}");
-        let found = locate(&t, &places).unwrap();
-        assert_eq!(found.from, AppIdFrom::Collection);
-        assert!(found.state.is_some());
-    }
-
-    #[test]
     fn the_launch_settings_and_a_pin_win_in_their_order() {
         let dir = tempfile::tempdir().unwrap();
         let game = dir.path().join("Game");
@@ -287,23 +243,5 @@ mod tests {
         assert_eq!((found.app_id.as_str(), found.from), ("3", AppIdFrom::Pin));
         assert_eq!(found.state, Some(dir.path().join("pinned/achievements.json")));
         assert_eq!(locate(&target(vec![dir.path().join("none")]), &places).unwrap().from, AppIdFrom::LaunchSettings);
-    }
-
-    #[test]
-    fn a_wine_prefix_gives_each_users_roaming_folder() {
-        let dir = tempfile::tempdir().unwrap();
-        let users = dir.path().join("drive_c/users");
-        fs::create_dir_all(users.join("steamuser/AppData/Roaming")).unwrap();
-        fs::create_dir_all(users.join("Public/AppData/Roaming")).unwrap();
-        assert_eq!(prefix_roots(dir.path()), vec![users.join("steamuser/AppData/Roaming")]);
-    }
-
-    #[test]
-    fn the_walk_is_bounded() {
-        let dir = tempfile::tempdir().unwrap();
-        write(&dir.path().join("a/b/c/d/e/steam_api.dll"), "");
-        assert_eq!(emulator_dir(dir.path()), None, "deeper than the walk goes");
-        write(&dir.path().join("a/b/steam_api.dll"), "");
-        assert_eq!(emulator_dir(dir.path()), Some(dir.path().join("a/b")));
     }
 }

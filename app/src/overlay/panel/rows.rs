@@ -1,5 +1,3 @@
-//! The rows of each tab and what they do.
-
 use gpui_kit::*;
 use heronite_data::status::{self, SetStatusExtras};
 use heronite_i18n::tr;
@@ -14,8 +12,7 @@ use crate::overlay::{LiveChange, OverlayService};
 /// Home's "Show MangoHud" row and the FPS limit after it.
 const MANGOHUD: &str = "mangohud";
 const FPS: &str = "fps";
-/// Home's "Capture" row: one round button per [`Capture`], ◀ ▶ choose one
-/// and A runs it (`OverlayPanel::render_capture` draws it).
+/// Home's "Capture" row: one round button per [`Capture`], ◀ ▶ choose one and A runs it (`OverlayPanel::render_capture` draws it).
 pub(super) const CAPTURES: &str = "captures";
 
 /// What Home's "Capture" row can do.
@@ -166,8 +163,7 @@ impl OverlayPanel {
         )
     }
 
-    /// Turns the replay off until the game ends (its memory comes back), or
-    /// back on.
+    /// Turns the replay off until the game ends (its memory comes back), or back on.
     fn replay_switch(&self) -> Option<Row> {
         let replay = self.replay?;
         let desc = if replay.on {
@@ -390,8 +386,7 @@ impl OverlayPanel {
     }
 
     pub(super) fn run_audio(&self, f: impl FnOnce() + Send + 'static, cx: &mut Context<Self>) {
-        // The debug hooks drive the panel with scripted presses: they must not
-        // change the machine's real volume.
+        // The debug hooks drive the panel with scripted presses: they must not change the machine's real volume.
         if crate::env::value("HERONITE_DEBUG_OVERLAY").is_some() {
             log::info!("overlay debug: audio change skipped");
             return;
@@ -399,8 +394,7 @@ impl OverlayPanel {
         cx.background_spawn(async move { f() }).detach();
     }
 
-    /// Shows or hides MangoHud's HUD through the user's own config file (a
-    /// Steam game's, say: see `heronite_overlay::mangohud`).
+    /// Shows or hides MangoHud's HUD through the user's own config file (a Steam game's, say: see `heronite_overlay::mangohud`).
     fn set_watched_hud(&mut self, shown: bool, cx: &mut Context<Self>) {
         let Some(hud) = &mut self.data.watched_hud else { return };
         let Some(app_name) = self.game.as_ref().map(|g| g.game.app_name.clone()) else { return };
@@ -436,8 +430,7 @@ impl OverlayPanel {
         .detach();
     }
 
-    /// Applies a new FPS limit (`0` = none) or shows / hides MangoHud's HUD
-    /// in the running game.
+    /// Applies a new FPS limit (`0` = none) or shows / hides MangoHud's HUD in the running game.
     fn set_live(&mut self, change: LiveChange, cx: &mut Context<Self>) {
         let Some(game) = &mut self.game else { return };
         let Some(now) = &mut game.fps else { return };
@@ -552,8 +545,7 @@ fn fps_steps(current: u32) -> Vec<u32> {
     steps
 }
 
-/// Home's "Show MangoHud" row. `limits`: MangoHud (or DXVK) still limits the
-/// game while it is hidden, as the launch set it up.
+/// Home's "Show MangoHud" row.
 fn hud_row(shown: bool, limits: bool) -> Row {
     let (ic, line) = match (shown, limits) {
         (true, _) => (Icon::Visibility, tr!("Shown over the game")),

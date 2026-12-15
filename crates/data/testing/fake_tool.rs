@@ -1,21 +1,3 @@
-//! A stand-in for a command-line tool in tests (legendary, gogdl, nile...).
-//! `heronite_data::testing` builds it once and copies it where a test wants
-//! the tool; it then replays what the script next to it says
-//! (`<its name>.fake`, written by `testing::FakeTool`). No script: it exits 0
-//! (a downloaded tool's `--version` check).
-//!
-//! Script lines (values escaped: `\\`, `\n`, `\r`, `\t`; `${NAME}` is the
-//! environment variable `NAME`):
-//!
-//! - `log <file>`: append each call there (its arguments joined by spaces),
-//! - `env <NAME>`: and an `env NAME=<value>` line for this variable,
-//! - `rule <arg>\t<arg>...`: the actions until the next rule run when every
-//!   `<arg>` is one of the arguments (`x*`: one starts with `x`); the first
-//!   rule that matches wins, a rule with no `<arg>` always matches,
-//! - `out <text>` / `err <text>`: write to stdout / stderr,
-//! - `write <file>\t<text>`: write a file (its folders created),
-//! - `sleep <ms>`, `exit <code>`.
-
 use std::io::Write;
 use std::time::Duration;
 
@@ -38,7 +20,6 @@ fn unescape(s: &str) -> String {
     expand(&out)
 }
 
-/// `${NAME}` becomes the variable's value (nothing when unset).
 fn expand(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
@@ -64,7 +45,6 @@ fn main() {
     let Ok(exe) = std::env::current_exe() else { return };
     let Ok(script) = std::fs::read_to_string(exe.with_extension("fake")) else { return };
     let (mut log, mut env) = (None, Vec::new());
-    // Rules: (needles, actions).
     let mut rules: Vec<(Vec<String>, Vec<(String, String)>)> = Vec::new();
     for line in script.lines() {
         let (verb, value) = line.split_once(' ').unwrap_or((line, ""));

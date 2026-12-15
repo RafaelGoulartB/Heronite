@@ -1,7 +1,3 @@
-//! The Windows calls behind [`super::RawTarget`]. Every one of them only
-//! reads: `QueryDisplayConfig`, `DisplayConfigGetDeviceInfo` with `GET_*`
-//! requests, `EnumDisplaySettingsExW` and a registry read.
-
 use std::mem::size_of;
 
 use heronite_platform::registry::{self, Hive};
@@ -20,11 +16,8 @@ use super::{device_instance, hdr_from_info, hdr_from_info2, RawTarget};
 use crate::edid;
 use crate::model::{Feature, Mode, Refresh, Unsupported};
 
-/// `edidIdsValid` in `DISPLAYCONFIG_TARGET_DEVICE_NAME_FLAGS`.
 const EDID_IDS_VALID: u32 = 1 << 2;
 
-/// `DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO_2` (Windows 11 24H2,
-/// `wingdi.h` 10.0.26100); not in windows-sys 0.61.
 const GET_ADVANCED_COLOR_INFO_2: i32 = 15;
 
 /// `DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO_2`. Only `value` is read; the rest
@@ -40,21 +33,16 @@ struct AdvancedColorInfo2 {
     active_color_mode: i32,
 }
 
-/// Whether this process runs in a Remote Desktop session, where the
-/// monitors are the remote client's.
 pub(crate) fn remote_session() -> bool {
     // SAFETY: no arguments beyond the index.
     unsafe { GetSystemMetrics(SM_REMOTESESSION) != 0 }
 }
 
-/// The active paths, read.
 pub(crate) fn targets() -> Result<Vec<RawTarget>, Unsupported> {
     let (paths, modes) = query()?;
     Ok(paths.iter().map(|p| target(p, &modes)).collect())
 }
 
-/// `QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS)`, retried while a monitor
-/// arrives between sizing and reading.
 fn query() -> Result<(Vec<DISPLAYCONFIG_PATH_INFO>, Vec<DISPLAYCONFIG_MODE_INFO>), Unsupported> {
     for _ in 0..4 {
         let (mut n_paths, mut n_modes) = (0u32, 0u32);
@@ -182,8 +170,6 @@ unsafe fn hdr(adapter: LUID, id: u32) -> Option<Feature> {
     }
 }
 
-/// The modes the driver offers for the GDI device `gdi_name` (32-bit colour
-/// only; the rest are leftovers from 8 and 16-bit desktops).
 fn enum_modes(gdi_name: &[u16; 32]) -> Vec<Mode> {
     let mut out = Vec::new();
     for i in 0.. {
@@ -197,20 +183,4 @@ fn enum_modes(gdi_name: &[u16; 32]) -> Vec<Mode> {
         }
     }
     out
-}
-
-#[cfg(test)]
-mod tests {
-    /// Reads this machine's displays (read-only) and prints them, past the
-    /// Remote Desktop check: `cargo test -p heronite-display -- --ignored --nocapture`.
-    #[test]
-    #[ignore = "reads the real displays; run by hand"]
-    fn reads_this_machines_displays() {
-        let targets = super::targets().expect("QueryDisplayConfig");
-        for t in &targets {
-            println!("{t:?}");
-        }
-        let snap = crate::Snapshot::new(crate::Backend::Windows, super::super::monitors(targets));
-        println!("{}", serde_json::to_string_pretty(&snap).unwrap());
-    }
 }

@@ -1,13 +1,3 @@
-//! `ManageCategoriesDialog`: the categories of both kinds. Manual ones
-//! (`heronite_data::categories`) are added, renamed, removed, coloured and
-//! pinned here; smart ones (`heronite_data::smart_groups`) are listed with
-//! their games, pinned here and edited in their own editor. Removing a
-//! category keeps its games in the library.
-//!
-//! The colours and pins live with the Collection (`UiState::category_looks`,
-//! `groups.json`): the dialog asks for each change with a
-//! [`CategoryAction`] and shows it at once.
-
 use std::collections::BTreeMap;
 
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -28,7 +18,6 @@ use crate::ui::{icon, tooltip};
 
 struct Row {
     name: String,
-    /// Games of the library in it.
     games: usize,
     input: Entity<InputState>,
 }
@@ -55,14 +44,9 @@ pub struct Looks {
 /// A change the Collection makes for the dialog.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CategoryAction {
-    /// A manual category's colour (`None`: the default one).
     Colour { name: String, colour: Option<String> },
-    /// Pins a category to the header (`smart`: `key` is a smart one's id,
-    /// else a manual one's name) or takes it off.
     Pin { smart: bool, key: String, pinned: bool },
-    /// The editor on a smart category (`None`: a new one).
     EditSmart(Option<String>),
-    /// The manual category was removed: its colour and pin go too.
     Removed(String),
 }
 
@@ -72,16 +56,11 @@ pub struct ManageCategoriesDialog {
     ctx: DialogCtx,
     rows: Vec<Row>,
     looks: Looks,
-    /// The manual category whose colours are open.
     picking: Option<String>,
     new_name: Entity<InputState>,
     error: Option<SharedString>,
-    /// The category whose removal is being confirmed.
     confirm: Option<String>,
-    /// A rename to the name of another category, waiting for "Merge":
-    /// `(from, into)`.
     merge: Option<(String, String)>,
-    /// The body's scroll, for its scrollbar.
     scroll: ScrollHandle,
 }
 
@@ -205,7 +184,6 @@ impl ManageCategoriesDialog {
         asking
     }
 
-    /// The category keeps its name: its box shows it again.
     fn cancel_merge(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((from, _)) = self.merge.take() else { return };
         if let Some(row) = self.rows.iter().find(|r| r.name == from) {
@@ -253,12 +231,10 @@ impl ManageCategoriesDialog {
         cx.notify();
     }
 
-    /// The colour a manual category shows: its own, else its place's.
     fn colour_of(&self, i: usize, name: &str) -> Rgba {
         self.looks.manual.get(name).and_then(|l| l.colour.as_deref()).and_then(theme::parse_hex).unwrap_or_else(|| colour_of(i))
     }
 
-    /// The default colour, then the palette smart categories pick from.
     fn render_swatches(&self, i: usize, name: &str, cx: &mut Context<Self>) -> Div {
         let current = self.looks.manual.get(name).and_then(|l| l.colour.clone());
         let swatch = |id: SharedString, fill: Rgba, colour: Option<String>, on: bool| {
@@ -495,7 +471,6 @@ impl Render for ManageCategoriesDialog {
     }
 }
 
-/// A section's title in the dialog: the kind's icon and its name.
 fn sub_head(ic: Icon, label: &'static str) -> Div {
     div()
         .flex()
@@ -514,7 +489,6 @@ fn games_label(n: usize) -> Div {
     div().flex_none().w(px(64.)).text_size(px(12.)).text_color(theme::text_muted()).child(trn!(n, "{n} game", "{n} games"))
 }
 
-/// The pin of a row: filled while the category is in the header.
 fn pin_button(id: SharedString, pinned: bool) -> Stateful<Div> {
     div()
         .id(id)

@@ -1,16 +1,3 @@
-//! Settings → Integrations → Sunshine: keeps the picked games in the
-//! application list of Sunshine or its fork Apollo (`heronite_sunshine`),
-//! so Moonlight can start them. Which of the two answers is found out by
-//! the sync and kept for the texts ([`Sunshine::host_name`]).
-//!
-//! A sync runs when the Collection loads a library whose picked games
-//! differ from the last synced ones ([`library_loaded`], a few seconds after
-//! the change settles), when an option changes and on "Sync now". Turning
-//! the integration off removes Heronite's entries. A failure is shown on the
-//! Settings card and logged once until it changes: no toasts, no repeats.
-//! While Sunshine does not answer, a quiet retry runs every few minutes (it
-//! often starts after Heronite at login).
-
 mod secret;
 pub mod wanted;
 
@@ -91,11 +78,9 @@ pub enum Status {
     Failed(Problem),
 }
 
-/// What the background job does.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Job {
     Sync,
-    /// Remove every entry of Heronite's (turned off).
     Clear,
 }
 
@@ -109,21 +94,16 @@ pub struct Sunshine {
     /// [`wanted::fingerprint`] of the last library a sync was started for.
     synced: Option<u64>,
     running: bool,
-    /// Asked again while a job ran.
     again: Option<Job>,
-    /// The settle delay or the retry timer.
     pending: Option<Task<()>>,
-    /// The last problem written to the log.
     logged: Option<Problem>,
-    /// Which host answers at the address (Sunshine or its fork Apollo), as
-    /// the last sync that got that far found out; `None` until then.
+    /// Which host answers at the address (Sunshine or its fork Apollo), as the last sync that got that far found out; `None` until then.
     host: Option<Dialect>,
 }
 
 struct SunshineGlobal(Entity<Sunshine>);
 impl Global for SunshineGlobal {}
 
-/// The service (created on first use).
 pub fn get(cx: &mut App) -> Entity<Sunshine> {
     if let Some(g) = cx.try_global::<SunshineGlobal>() {
         return g.0.clone();
@@ -162,14 +142,12 @@ impl Sunshine {
         &self.status
     }
 
-    /// What the texts call the host: the one found at the address, or
-    /// "Sunshine or Apollo" while none has answered yet.
+    /// What the texts call the host: the one found at the address, or "Sunshine or Apollo" while none has answered yet.
     pub fn host_name(&self) -> String {
         self.host.map_or_else(|| tr!("Sunshine or Apollo").to_string(), |d| d.name().to_string())
     }
 
-    /// A password is kept (on Windows; elsewhere the keyring is only read
-    /// when a sync needs it, so this says whether one was typed or read).
+    /// A password is kept (on Windows; elsewhere the keyring is only read when a sync needs it, so this says whether one was typed or read).
     pub fn has_password(&self) -> bool {
         self.password.is_some() || !self.prefs.sealed_password.is_empty()
     }
@@ -200,8 +178,7 @@ impl Sunshine {
         }
     }
 
-    /// Changes options that shape the entries and syncs again. Turning
-    /// the integration off removes Heronite's entries.
+    /// Changes options that shape the entries and syncs again.
     pub fn set_prefs(&mut self, change: impl FnOnce(&mut Prefs), cx: &mut Context<Self>) {
         let was_on = self.prefs.enabled;
         change(&mut self.prefs);
@@ -218,8 +195,7 @@ impl Sunshine {
         cx.notify();
     }
 
-    /// Keeps the address, user name and password, turns the integration on
-    /// and syncs.
+    /// Keeps the address, user name and password, turns the integration on and syncs.
     pub fn connect(&mut self, address: String, username: String, password: String, cx: &mut Context<Self>) {
         let address = heronite_sunshine::api::normalize_address(&address).unwrap_or(address);
         if address != self.prefs.address {
@@ -270,8 +246,7 @@ impl Sunshine {
             log::warn!("Sunshine: {}", problem.text(&self.host_name()));
             self.logged = Some(problem.clone());
         }
-        // "Not installed" is a guess from the usual install places (a build
-        // elsewhere is missed): nothing answering is retried either way.
+        // "Not installed" is a guess from the usual install places (a build elsewhere is missed): nothing answering is retried either way.
         if matches!(problem, Problem::NotRunning | Problem::NotInstalled) && self.prefs.enabled {
             self.later(RETRY, cx);
         }
@@ -352,10 +327,7 @@ impl Sunshine {
     }
 }
 
-/// The blocking part of a job: read the library, build the entries and
-/// bring Sunshine (or Apollo) in line. Returns what changed and how many
-/// entries Heronite has there now, and which host answered when the job
-/// got far enough to find out (even if it failed later).
+/// The blocking part of a job: read the library, build the entries and bring Sunshine (or Apollo) in line.
 fn run(data_paths: &DataPaths, prefs: &Prefs, password: &str, job: Job) -> (Result<(Report, usize), Problem>, Option<Dialect>) {
     match Client::new(&prefs.address, &prefs.username, password) {
         Ok(client) => (work(&client, data_paths, prefs, job), client.dialect()),
@@ -368,8 +340,7 @@ fn work(client: &Client, data_paths: &DataPaths, prefs: &Prefs, job: Job) -> Res
         let removed = heronite_sunshine::sync::remove_all(client).map_err(Problem::from_api)?;
         return Ok((Report { removed, ..Default::default() }, 0));
     }
-    // Reach the host before the covers are rendered: a wrong password or a
-    // stopped host is told at once.
+    // Reach the host before the covers are rendered: a wrong password or a stopped host is told at once.
     client.apps().map_err(Problem::from_api)?;
     let lib = Library::load(data_paths).map_err(|e| Problem::Other(format!("{e:#}")))?;
     let entries = wanted::entries(data_paths, &lib, prefs);

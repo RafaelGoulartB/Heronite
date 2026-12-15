@@ -1,7 +1,3 @@
-//! What extensions add to the console shell: their menu entries, the
-//! extensions screen, the rows of a game's page (`game_menu` actions and
-//! console widgets) and the surface a shelf offers.
-
 use gpui_kit::prelude::*;
 use heronite_data::CollectionGame;
 use heronite_ext::manifest::WidgetTarget;
@@ -43,8 +39,6 @@ impl CollectionView {
         }
     }
 
-    /// Opens the surface `surface` of `ext_id`; its first frame shows it
-    /// (`ExtAppAction::OpenSurface`).
     pub(super) fn open_ext_surface_by_name(&mut self, ext_id: &str, surface: &str, props: serde_json::Value, cx: &mut Context<Self>) {
         let Some(svc) = extensions_started(cx) else { return };
         if let Err(err) = svc.update(cx, |s, cx| s.open_surface(ext_id, surface, props, cx)) {
@@ -52,9 +46,6 @@ impl CollectionView {
         }
     }
 
-    /// The rows the extensions put in the page of `g`: the items of the game
-    /// menu (a group for one with sub-items, a switch for one that is checked)
-    /// and the console widgets, hidden ones left out.
     pub(super) fn console_ext_game_rows(&self, g: &CollectionGame, playing: bool) -> Vec<ExtGameRow> {
         let manifests = cached_manifests();
         if manifests.is_empty() {
@@ -135,8 +126,6 @@ impl CollectionView {
         }
     }
 
-    /// Opens the surface of a console widget for the game `game_key`, over
-    /// the page: it takes the controller until B.
     fn open_console_widget(&mut self, ext_id: &str, widget_id: &str, game_key: &str, cx: &mut Context<Self>) {
         let Some(svc) = extensions_started(cx) else { return };
         let surface = cached_manifests()

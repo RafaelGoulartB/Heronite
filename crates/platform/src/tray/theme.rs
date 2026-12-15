@@ -1,6 +1,4 @@
-//! Native popup menus have no documented dark-mode switch. These uxtheme
-//! exports are loaded only on Windows 10 1903+, where ordinal 135 has the
-//! SetPreferredAppMode signature (1809 used a different function there).
+//! Native popup menus have no documented dark-mode switch.
 
 use std::io;
 use std::mem;
@@ -118,7 +116,6 @@ impl Api {
     }
 }
 
-/// PreferredAppMode is process-wide, so restore it after this popup closes.
 pub(super) struct Scope {
     api: &'static Api,
     hwnd: HWND,

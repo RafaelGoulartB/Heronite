@@ -1,11 +1,11 @@
-//! The facts about the computer the analysis needs, and the commands that
-//! install what is missing on each family of distributions.
+//! The facts about the computer the analysis needs, and the commands that install what is missing
+//! on each family of distributions.
 
 use crate::gpu::Vendor;
 use crate::probe::Probe;
 
-/// What Valve's SteamOS, Fedora, Ubuntu (24.04+) and Arch set: many games
-/// (with Easy Anti-Cheat or many memory maps) crash below it.
+/// What Valve's SteamOS, Fedora, Ubuntu (24.04+) and Arch set: many games (with Easy Anti-Cheat or
+/// many memory maps) crash below it.
 pub const MAX_MAP_COUNT: u64 = 1_048_576;
 
 /// Keeps [`MAX_MAP_COUNT`] after a restart.
@@ -22,15 +22,15 @@ pub enum Distro {
     Fedora,
     /// zypper (openSUSE).
     Suse,
-    /// Anything else, and image-based systems (Bazzite, SteamOS, Silverblue)
-    /// where packages are not installed this way.
+    /// Anything else, and image-based systems (Bazzite, SteamOS, Silverblue) where packages are not
+    /// installed this way.
     #[default]
     Other,
 }
 
 impl Distro {
-    /// From `/etc/os-release` (`ID` and `ID_LIKE`); `image_based`: the
-    /// system boots from an image (`/run/ostree-booted`).
+    /// From `/etc/os-release` (`ID` and `ID_LIKE`); `image_based`: the system boots from an image
+    /// (`/run/ostree-booted`).
     pub fn parse(os_release: &str, image_based: bool) -> Self {
         if image_based {
             return Distro::Other;
@@ -62,9 +62,7 @@ impl Distro {
         }
     }
 
-    /// A command that names the packages holding `libs` (installing them
-    /// needs the package's name). With no library named and `bits32`, the
-    /// 32-bit half of Wine where the distribution splits it.
+    /// A command that names the packages holding `libs` (installing them needs the package's name).
     pub fn find_packages(self, libs: &[String], bits32: bool) -> Option<String> {
         let first = libs.first();
         match (self, first) {
@@ -80,8 +78,8 @@ impl Distro {
         }
     }
 
-    /// The command that installs Vulkan for 64- and 32-bit programs with
-    /// the driver of `gpu` (`nvidia`: NVIDIA's own driver runs it).
+    /// The command that installs Vulkan for 64- and 32-bit programs with the driver of `gpu`
+    /// (`nvidia`: NVIDIA's own driver runs it).
     pub fn vulkan_packages(self, gpu: Option<Vendor>, nvidia: bool) -> Option<String> {
         let driver = match (gpu, nvidia) {
             (Some(Vendor::Nvidia), true) => "nvidia",
@@ -157,15 +155,15 @@ impl System {
         }
     }
 
-    /// Whether the 64-bit copy of `lib` is installed (so a 32-bit program
-    /// that cannot find it misses the 32-bit one).
+    /// Whether the 64-bit copy of `lib` is installed (so a 32-bit program that cannot find it
+    /// misses the 32-bit one).
     pub fn has_64bit_lib(&self, lib: &str) -> bool {
         !lib.contains('/') && self.lib64_dirs.iter().any(|d| std::path::Path::new(d).join(lib).exists())
     }
 }
 
-/// The shell script (run as root through `pkexec /bin/sh -c`) that raises
-/// `vm.max_map_count` now and keeps it in [`SYSCTL_FILE`].
+/// The shell script (run as root through `pkexec /bin/sh -c`) that raises `vm.max_map_count` now
+/// and keeps it in [`SYSCTL_FILE`].
 pub fn max_map_count_script() -> String {
     format!("printf 'vm.max_map_count = {MAX_MAP_COUNT}\\n' > {SYSCTL_FILE} && sysctl -q -w vm.max_map_count={MAX_MAP_COUNT}")
 }

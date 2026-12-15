@@ -1,11 +1,3 @@
-//! "Timeline" of the focus panel: each day the game was played (time played,
-//! number of sessions) with the replays saved and the screenshots taken
-//! during those sessions, as thumbnails (the same cache as the Screenshots
-//! strip). The replays come first, larger, on a row of their own, and ring
-//! the day's dot. Newest day first; days with screenshots but no tracked
-//! session are listed too. A switch in its title turns it into the game's
-//! Journal (`journal/`); each day here shows how many notes it has.
-
 use std::collections::HashMap;
 
 use chrono::Datelike;
@@ -48,9 +40,7 @@ const SPARK_MIN_W: f32 = 620.;
 const PAUSE_MIN_DAYS: i64 = 3;
 
 impl CollectionView {
-    /// The section: the Timeline, or the Journal when picked. A game never
-    /// played and without screenshots has no Timeline, only its Journal (the
-    /// place to write a note or where to pick it up, before playing it).
+    /// The section: the Timeline, or the Journal when picked.
     pub(super) fn timeline_section(&mut self, key: &SharedString, main_w: f32, scale: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
         let days = self.timeline_days(key)?;
         let current = self.journal.is_for(key);
@@ -153,8 +143,6 @@ impl CollectionView {
         )
     }
 
-    /// The section's title: "Timeline" or "Journal", what it holds, and the
-    /// switch between the two (none without a Timeline to switch to).
     pub(super) fn timeline_header(&mut self, key: &SharedString, main_w: f32, cx: &mut Context<Self>) -> Div {
         let no_timeline = self.timeline_days(key).is_none_or(|days| days.is_empty());
         let journal = self.journal.is_for(key) && (self.ui.journal_view || no_timeline);
@@ -217,9 +205,6 @@ impl CollectionView {
             )
     }
 
-    /// One bar per day of the last [`SPARK_DAYS`], as tall as the time played
-    /// that day; hovering one says the day in the title. `None` when the game
-    /// was not played in that span.
     fn activity_bars(&mut self, key: &SharedString, cx: &mut Context<Self>) -> Option<Div> {
         let days = self.timeline_days(key)?;
         let today = chrono::Local::now().date_naive();
@@ -295,8 +280,6 @@ impl CollectionView {
             .into_any_element()
     }
 
-    /// The replays of one day (`list`: indices into `entries`), oldest
-    /// first; past `max` the last poster says "+N" and opens the Journal.
     fn day_clips(&mut self, day_i: usize, list: &[usize], entries: &[Entry], max: usize, cx: &mut Context<Self>) -> Div {
         let n = list.len();
         let visible = if n > max { max - 1 } else { n };
@@ -341,7 +324,6 @@ impl CollectionView {
     }
 
     /// Thumbnails of one day; the last tile shows "+N" when they do not fit.
-    /// `small` when the day's replays are above them.
     fn day_tiles(&mut self, day_i: usize, day: &TimelineDay, max: usize, small: bool, cx: &mut Context<Self>) -> Option<Div> {
         if day.shots.is_empty() {
             return None;
@@ -397,16 +379,11 @@ struct DayRow<'a> {
     this_year: i32,
     has_next: bool,
     is_best: bool,
-    /// "2 replays" (opens the Journal).
     replays: Option<AnyElement>,
-    /// "3 notes" (opens the Journal).
     notes: Option<AnyElement>,
-    /// "4 achievements" (opens the list).
     achievements: Option<AnyElement>,
-    /// The posters of the day's replays.
     clips: Option<Div>,
     tiles: Option<Div>,
-    /// The icons of the day's unlocks.
     unlocks: Option<AnyElement>,
 }
 

@@ -88,8 +88,7 @@ const LANGUAGES: &[(&str, &str)] = &[
     ("zu-ZA", "isiZulu"),
 ];
 
-/// English name of a language code (`en-US` is "English"); an unknown code is
-/// returned as it is.
+/// English name of a language code (`en-US` is "English"); an unknown code is returned as it is.
 pub fn english_name(code: &str) -> String {
     LANGUAGES.iter().find(|(c, _)| c.eq_ignore_ascii_case(code)).map_or_else(|| code.to_string(), |(_, name)| name.to_string())
 }

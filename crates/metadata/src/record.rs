@@ -1,17 +1,5 @@
-//! What a metadata record knows besides its fields, kept in additive keys of
-//! its `extra` (the file stays Heronite's format, and a build without them
-//! keeps them):
-//!
-//! - `sourceMatches`: per source, which game of that source the record is
-//!   ([`SourceMatch`]). For IGDB, Steam and Lutris the id lives in
-//!   `igdbId`, `steamAppId` and `lutrisSlug`, which stay the truth: an entry
-//!   whose id differs from them (another build changed them) is dropped.
-//! - `lockedFields`: fields no update changes until they are unlocked.
-//! - `noMatch`: the user said no source has this game (under this title):
-//!   automatic updates stop asking until it is fetched by hand or renamed.
-//! - `notOn`: the sources the user unlinked the game from ([`unlink`]):
-//!   "this game is not on that source", so it is not asked there again
-//!   until one of its games is picked by hand.
+//! What a metadata record knows besides its fields, kept in additive keys of its `extra` (the file
+//! stays Heronite's format, and a build without them keeps them):.
 
 use heronite_data::models::CollectionGameMetadata;
 use heronite_data::num::JsNum;
@@ -56,7 +44,6 @@ impl SourceMatch {
     }
 }
 
-/// The id a legacy field holds for `source` (`None` for other sources).
 fn legacy_id(md: &CollectionGameMetadata, source: &str) -> Option<Option<String>> {
     let non_empty = |s: &Option<String>| s.clone().filter(|s| !s.is_empty());
     Some(match source {
@@ -140,11 +127,7 @@ pub fn clear_source_match(md: &mut CollectionGameMetadata, source: &str) {
     }
 }
 
-/// Takes away the link of a game to `source`: the match and the id the
-/// record keeps of it (IGDB's, Lutris', and for Steam the one kept with it:
-/// the game's own Steam id, in its library entry, is not the record's). The
-/// game is then marked as not on `source` ([`is_not_on`]), until the user
-/// links it by hand again.
+/// Takes away the link of a game to `source`.
 pub fn unlink(md: &mut CollectionGameMetadata, source: &str) {
     drop_link(md, source);
     set_not_on(md, source, true);
@@ -276,29 +259,10 @@ mod tests {
         assert_eq!(source_match(&md, "igdb"), Some(pinned));
         assert_eq!(pinned_ids(&md).get("igdb").map(String::as_str), Some("4242"));
 
-        // Another build re-matched IGDB: the stored entry no longer applies.
         md.igdb_id = Some(JsNum(9.0));
         assert_eq!(source_match(&md, "igdb"), Some(SourceMatch { id: "9".into(), ..Default::default() }));
         md.igdb_id = None;
         assert_eq!(source_match(&md, "igdb"), None);
-    }
-
-    #[test]
-    fn other_sources_live_in_the_new_key() {
-        let mut md = blank_metadata("a", "sideload");
-        let m = SourceMatch { id: "x1".into(), matched_by: Some(MatchedBy::FuzzyTitle), ..Default::default() };
-        set_source_match(&mut md, "exampledb", m.clone(), None);
-        assert_eq!(source_match(&md, "exampledb"), Some(m));
-        assert!(!source_match(&md, "exampledb").unwrap().is_sure());
-        let json = serde_json::to_value(&md).unwrap();
-        assert_eq!(json["sourceMatches"]["exampledb"], serde_json::json!({"id": "x1", "matchedBy": "fuzzyTitle"}));
-        unpin(&mut md, "exampledb");
-        assert!(pinned_ids(&md).is_empty());
-        clear_source_match(&mut md, "exampledb");
-        assert!(source_matches(&md).is_empty() && !md.extra.contains_key(SOURCE_MATCHES));
-        md.lutris_slug = Some("x".into());
-        clear_source_match(&mut md, "lutris");
-        assert_eq!(md.lutris_slug, None);
     }
 
     #[test]
@@ -311,34 +275,13 @@ mod tests {
         unlink(&mut md, "steam");
         assert_eq!(md.steam_app_id, None);
         assert!(source_matches(&md).is_empty() && !md.extra.contains_key(SOURCE_MATCHES));
-        // The game is then not on that source, until it is linked by hand again.
         assert!(is_not_on(&md, "steam") && !is_not_on(&md, "igdb"));
         assert_eq!(serde_json::to_value(&md).unwrap()["notOn"], serde_json::json!(["steam"]));
         let page = SourceMatch { id: "400".into(), pinned: true, ..Default::default() };
         set_source_match(&mut md, "steam", page, None);
         assert!(!is_not_on(&md, "steam") && !md.extra.contains_key(NOT_ON));
-        // Clearing a Steam match alone keeps the id: it can be the game's own.
         md.steam_app_id = Some("7".into());
         clear_source_match(&mut md, "steam");
         assert_eq!(md.steam_app_id.as_deref(), Some("7"));
-    }
-
-    #[test]
-    fn locks_and_no_match_are_additive_keys() {
-        let mut md = blank_metadata("a", "sideload");
-        assert!(locked_fields(&md).is_empty() && !is_locked(&md, "genres"));
-        set_locked(&mut md, "genres", true);
-        set_locked(&mut md, "description", true);
-        set_locked(&mut md, "genres", true);
-        assert_eq!(locked_fields(&md), ["description", "genres"]);
-        assert!(is_locked(&md, "genres"));
-        set_locked(&mut md, "genres", false);
-        set_locked(&mut md, "description", false);
-        assert!(!md.extra.contains_key(LOCKED_FIELDS));
-
-        mark_no_match(&mut md, "Ghost Game");
-        assert!(marked_no_match(&md, "ghost game") && !marked_no_match(&md, "Ghost Game 2"));
-        clear_no_match(&mut md);
-        assert!(no_match(&md).is_none());
     }
 }

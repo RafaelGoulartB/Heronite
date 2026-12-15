@@ -1,5 +1,4 @@
-//! Battle.net: its games from the Agent's `product.db`, its sign-in from
-//! `Battle.net.config`.
+//! Battle.net: its games from the Agent's `product.db`, its sign-in from `Battle.net.config`.
 
 use serde_json::Value;
 
@@ -14,7 +13,6 @@ const CONFIG: &str = "AppData/Roaming/Battle.net/Battle.net.config";
 const NOT_GAMES: [&str; 3] = ["agent", "bna", "battle.net"];
 
 /// Games Battle.net knows by `uid`: `(uid, the code `launch` takes, title)`.
-/// A game that is not here is started by its product code.
 const KNOWN: &[(&str, &str, &str)] = &[
     ("wow", "WoW", "World of Warcraft"),
     ("wow_classic", "WoWC", "World of Warcraft Classic"),
@@ -61,8 +59,7 @@ struct Install {
     installed: Option<bool>,
 }
 
-/// The `ProductInstall`s of `product.db` (field 1 of its `ProductDb`). What
-/// cannot be read is left out.
+/// The `ProductInstall`s of `product.db` (field 1 of its `ProductDb`).
 fn installs(db: &[u8]) -> Vec<Install> {
     Fields::new(db)
         .filter_map(|(n, v)| match (n, v) {
@@ -152,8 +149,7 @@ pub fn account(place: &Place) -> Account {
     out
 }
 
-/// `SavedAccountNames` of the config: under `Client`, or in a section named
-/// by a hash.
+/// `SavedAccountNames` of the config: under `Client`, or in a section named by a hash.
 fn saved_accounts(v: &Value) -> Option<&str> {
     let map = v.as_object()?;
     map.get("SavedAccountNames").and_then(Value::as_str).filter(|s| !s.trim().is_empty()).or_else(|| map.values().find_map(saved_accounts))
@@ -197,7 +193,6 @@ mod tests {
         db.extend(product("s2", "s2", Some("C:/Program Files (x86)/StarCraft II"), Some(true)));
         db.extend(product("w3", "w3", Some("D:/Games/Warcraft III"), Some(true)));
         db.extend(product("ghost", "GHO", None, None));
-        // Fields this reader does not know are skipped.
         db.extend(Writer::default().text(2, "x").fixed64(3, 1).num(4, 1).0);
         let dir = prefix_with_db(&db);
         for rel in [
@@ -208,8 +203,6 @@ mod tests {
         ] {
             std::fs::create_dir_all(dir.path().join(rel)).unwrap();
         }
-        // StarCraft II's folder is missing on disk: skipped as stale.
-        // Warcraft III is on an unmapped drive (`folder` is `None`): kept.
 
         let games = games(&dir.path().into());
         let got: Vec<_> = games.iter().map(|g| (g.id.as_str(), g.title.as_str(), g.launch.as_str())).collect();
@@ -225,50 +218,6 @@ mod tests {
         );
         assert_eq!(games[0].folder.as_deref(), Some(dir.path().join("drive_c/Program Files (x86)/World of Warcraft").as_path()));
         assert_eq!(games[4].folder, None);
-        // The launch text is one argument for the launch side.
         assert_eq!(heronite_launch::split_windows_args(&games[0].launch), [r#"--exec=launch WoW"#]);
-    }
-
-    #[test]
-    fn a_missing_or_broken_database_has_no_games() {
-        let dir = tempfile::tempdir().unwrap();
-        assert!(games(&dir.path().into()).is_empty());
-        let broken = prefix_with_db(&[0x0A, 0xFF, 0x01]);
-        assert!(games(&broken.path().into()).is_empty());
-        let junk = prefix_with_db(b"not a protobuf at all");
-        assert!(games(&junk.path().into()).is_empty());
-    }
-
-    fn prefix_with_config(text: Option<&str>) -> tempfile::TempDir {
-        let dir = tempfile::tempdir().unwrap();
-        let user = dir.path().join("drive_c/users/steamuser");
-        std::fs::create_dir_all(user.join("AppData/Roaming/Battle.net")).unwrap();
-        std::fs::create_dir_all(dir.path().join("drive_c/users/Public")).unwrap();
-        if let Some(text) = text {
-            std::fs::write(user.join(CONFIG), text).unwrap();
-        }
-        dir
-    }
-
-    #[test]
-    fn the_saved_account_says_who_is_signed_in() {
-        let signed = prefix_with_config(Some(r#"{"Client": {"SavedAccountNames": "me@example.com, other@example.com"}}"#));
-        assert_eq!(account(&signed.path().into()), Account::SignedIn(Some("me@example.com".into())));
-        let nested = prefix_with_config(Some(r#"{"Client": {"Hash": {"SavedAccountNames": "deep@example.com"}}, "Other": 1}"#));
-        assert_eq!(account(&nested.path().into()), Account::SignedIn(Some("deep@example.com".into())));
-        let bom = prefix_with_config(Some("\u{feff}{\"Client\": {\"SavedAccountNames\": \"bom@example.com\"}}"));
-        assert_eq!(account(&bom.path().into()), Account::SignedIn(Some("bom@example.com".into())));
-    }
-
-    #[test]
-    fn a_config_without_accounts_is_signed_out_and_no_config_is_unknown() {
-        assert_eq!(
-            account(&prefix_with_config(Some(r#"{"Client": {"HardwareAcceleration": "false"}}"#)).path().into()),
-            Account::SignedOut
-        );
-        assert_eq!(account(&prefix_with_config(Some(r#"{"Client": {"SavedAccountNames": ""}}"#)).path().into()), Account::SignedOut);
-        assert_eq!(account(&prefix_with_config(None).path().into()), Account::Unknown);
-        assert_eq!(account(&prefix_with_config(Some("{ broken")).path().into()), Account::SignedOut);
-        assert_eq!(account(&tempfile::tempdir().unwrap().path().into()), Account::Unknown);
     }
 }

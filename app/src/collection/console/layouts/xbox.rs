@@ -1,10 +1,3 @@
-//! Xbox: the focused game's art fills the screen and a single row of tiles
-//! sits in the lower middle: the latest game wide, recent games square, then
-//! "My games". Above the row, the game's name and a line about it. ← → glide
-//! the row so the focus stays near the left. With the theme's groups on, ↓
-//! goes into the shelves under the row and the whole screen glides up so the
-//! focused shelf sits where the row was (the art stays behind); ↑ returns.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::console_theme::{TabSpec, TileShape};
@@ -26,14 +19,10 @@ const GAP: f32 = 18.;
 const SIDE: f32 = 56.;
 /// Room around a row of tiles for the lifted one and its ring.
 const PAD: f32 = 14.;
-/// Height of a shelf's name.
 const CAPTION: f32 = 32.;
 /// Games in the row of tiles (before "My games").
 const RECENT: usize = 12;
-/// A shelf's tiles against the row's.
 const SMALL: f32 = 0.8;
-/// Empty space under the row of tiles when the screen is at rest (the next
-/// shelf's name and the top of its tiles peek into it).
 const FLOOR: f32 = 140.;
 
 pub(crate) struct Nav {
@@ -46,7 +35,6 @@ pub(crate) struct Nav {
     /// The focus is on "My games" (for the hints).
     mine: bool,
     row: Glide,
-    /// The whole screen, up and down.
     screen: Glide,
 }
 
@@ -65,17 +53,13 @@ impl Default for Nav {
 
 /// Sizes of the screen, design px.
 struct Metrics {
-    /// Square tile.
     sq: f32,
     wide: f32,
-    /// Shelf tile.
     small: (f32, f32),
     body: f32,
     /// Top of the row's tiles when the screen is at rest.
     row_top: f32,
-    /// Height of the row's section.
     home: f32,
-    /// Height of a shelf's section.
     shelf: f32,
 }
 
@@ -344,8 +328,6 @@ impl CollectionView {
     }
 }
 
-/// Section `index` of the screen: bright at the focused one, dimmed below
-/// it, gone above it (so the name over the row never meets a shelf).
 fn fade(index: usize, focused: usize, content: AnyElement) -> AnyElement {
     motion::spring(("xbox-fade", index), div().flex_none(), motion::SOFT, index >= focused, move |d, visible| {
         d.opacity(visible.clamp(0., 1.)).child(motion::spring(

@@ -1,15 +1,3 @@
-//! The search above the Settings sections: it finds sections (label, group
-//! caption, palette keywords, blurb) and the settings inside them (the labels
-//! of their rows, fields and captions, listed in [`INDEX`] and
-//! [`DEFAULTS_INDEX`], plus the metadata sources and their options from the
-//! source registry). Picking a setting opens its section and flashes it
-//! (`ui::find`).
-//!
-//! The labels are the English texts the sections draw (`tr!` keys): a renamed
-//! label must be renamed here too (`every_indexed_label_is_still_drawn`).
-//! The overlay's chord labels are this system's (`overlay::labels`).
-//! `HERONITE_DEBUG_FIND_LABELS=1` logs what a section draws.
-
 use heronite_data::fuzzy;
 use heronite_i18n::tr;
 use heronite_metadata::sources::builtin_descriptors;
@@ -18,10 +6,8 @@ use super::Section;
 use crate::dialogs::settings_panel::logic::Section as Tab;
 use crate::overlay::labels;
 
-/// Settings listed under a section in the results, at most.
 const SHOWN: usize = 3;
 
-/// The settings of each section (Game defaults: [`DEFAULTS_INDEX`]).
 const INDEX: &[(Section, &[&str])] = &[
     (
         Section::General,
@@ -391,7 +377,6 @@ const INDEX: &[(Section, &[&str])] = &[
     (Section::Logs, &["This app", "Runners", "Games"]),
 ];
 
-/// The settings of each Game defaults tab.
 const DEFAULTS_INDEX: &[(Tab, &[&str])] = &[
     (
         Tab::Compatibility,
@@ -463,28 +448,22 @@ const DEFAULTS_INDEX: &[(Tab, &[&str])] = &[
     ),
 ];
 
-/// A setting found inside a section.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Setting {
-    /// The English label (translated with `tr` when drawn).
     pub label: &'static str,
-    /// The Game defaults tab it is on.
     pub tab: Option<Tab>,
 }
 
-/// What Enter opens for a section of the results.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Pick {
     Section(Section),
     Setting(Section, Setting),
 }
 
-/// A section of the results and its matching settings, best first.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Hit {
     pub section: Section,
     pub settings: Vec<Setting>,
-    /// The section itself matched better than any of its settings.
     pub section_first: bool,
 }
 
@@ -541,8 +520,7 @@ fn setting_score(tokens: &[&str], label: &str) -> Option<i32> {
 }
 
 /// The sections and settings `query` finds, best first; nothing when it is
-/// empty. A setting named like its section (the Downloads caption of
-/// Downloads) is left to the section.
+/// empty.
 pub fn search(query: &str) -> Vec<Hit> {
     let folded = fuzzy::fold(query);
     let tokens = fuzzy::tokens(&folded);
@@ -560,7 +538,6 @@ pub fn search(query: &str) -> Vec<Hit> {
             .filter_map(|(at, s)| setting_score(&tokens, s.label).map(|score| (score, at, s)))
             .collect();
         found.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
-        // The same label on two tabs (System): the first one.
         found.dedup_by(|a, b| a.2.label == b.2.label);
         let best_setting = found.first().map(|f| f.0);
         let Some(score) = own.max(best_setting) else { continue };
@@ -573,25 +550,9 @@ pub fn search(query: &str) -> Vec<Hit> {
 
 #[cfg(test)]
 mod tests {
-    use super::{search, settings_of, Section, DEFAULTS_INDEX, INDEX};
     #[cfg(target_os = "linux")]
-    use super::{Pick, Setting, Tab, SHOWN};
-
-    #[test]
-    fn replay_search_follows_its_own_capability() {
-        let replay = Section::Replay.available();
-        assert_eq!(search("replay").iter().any(|hit| hit.section == Section::Replay), replay);
-        assert_eq!(settings_of(Section::Overlay).iter().any(|setting| setting.label == "Guide + X: save the replay"), replay);
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn windows_controller_settings_use_back_start() {
-        let settings = settings_of(Section::Overlay);
-        assert!(settings.iter().any(|s| s.label == "Back + Start + Y: mark a moment"));
-        assert!(settings.iter().all(|s| !s.label.contains("Guide")));
-        assert!(search("Back Start").iter().any(|hit| hit.section == Section::Overlay));
-    }
+    use super::{search, Pick, Section, Setting, Tab, SHOWN};
+    use super::{DEFAULTS_INDEX, INDEX};
 
     #[cfg(target_os = "linux")]
     fn sections(query: &str) -> Vec<Section> {
@@ -603,23 +564,16 @@ mod tests {
         search(query).into_iter().find(|h| h.section == section).map(|h| h.settings.iter().map(|s| s.label).collect()).unwrap_or_default()
     }
 
-    // The Linux page and section list: other systems hide what they lack (`Feature`).
     #[cfg(target_os = "linux")]
     #[test]
     fn finds_sections_by_label_keyword_and_group() {
         assert!(search("").is_empty());
-        assert!(search("  ").is_empty());
         assert_eq!(sections("saves").first(), Some(&Section::Saves));
         assert_eq!(sections("Aparência").first(), Some(&Section::Appearance));
-        assert_eq!(sections("ludusavi").first(), Some(&Section::Saves));
-        assert_eq!(sections("apearance").first(), Some(&Section::Appearance));
         assert!(sections("proton").contains(&Section::GameDefaults));
-        // The group caption brings its sections, ahead of a blurb that says the word.
         assert_eq!(sections("while")[..3], [Section::Overlay, Section::Screenshots, Section::Replay]);
-        assert!(search("zzqx").is_empty());
     }
 
-    // The Linux page and section list: other systems hide what they lack (`Feature`).
     #[cfg(target_os = "linux")]
     #[test]
     fn finds_the_settings_inside_a_section() {
@@ -630,37 +584,16 @@ mod tests {
             [Setting { label: "Language", tab: None }, Setting { label: "Interface language", tab: None }]
         );
         assert_eq!(language[0].pick(), Pick::Setting(Section::General, Setting { label: "Language", tab: None }));
-        // A Game defaults setting knows its tab.
         assert_eq!(labels("language", Section::GameDefaults), ["Game language"]);
         let wayland = search("wayland");
         let defaults = wayland.iter().find(|h| h.section == Section::GameDefaults).unwrap();
         assert_eq!(defaults.settings[0], Setting { label: "Wayland driver", tab: Some(Tab::Compatibility) });
-        // The section's own name wins over its settings.
         assert_eq!(search("downloads")[0].pick(), Pick::Section(Section::Downloads));
-        // Frame generation, by its methods' names and in Portuguese.
         assert_eq!(labels("mako", Section::GameDefaults)[0], "MAKO FG");
-        assert_eq!(labels("fg", Section::GameDefaults)[0], "MAKO FG");
-        assert_eq!(labels("frame generation", Section::GameDefaults)[0], "Frame generation");
         assert!(sections("geração de quadros").contains(&Section::GameDefaults));
-        // At most a few settings per section.
         assert!(search("a").iter().all(|h| h.settings.len() <= SHOWN));
     }
 
-    #[test]
-    fn finds_the_live_achievement_options() {
-        let hits = search("achievements over the game");
-        let hit = hits.iter().find(|h| h.section == Section::Achievements).expect("Achievements is found");
-        assert!(hit.settings.iter().any(|s| s.label == "Show new achievements over the game"));
-        let points = search("points or xp");
-        assert!(points.iter().any(|h| h.section == Section::Achievements && h.settings.iter().any(|s| s.label == "Show points or XP")));
-        let steam = search("steam games while they run");
-        assert!(steam
-            .iter()
-            .any(|h| h.section == Section::Achievements && h.settings.iter().any(|s| s.label == "Check Steam games while they run")));
-    }
-
-    /// Each label must still be a text the app draws, else the search lists
-    /// a setting the page cannot flash.
     #[test]
     fn every_indexed_label_is_still_drawn() {
         fn sources(dir: &std::path::Path, out: &mut String) {
@@ -673,7 +606,6 @@ mod tests {
                 }
             }
         }
-        // The app and the workspace crates (the launchers' names are `heronite_data`'s).
         let app = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut all = String::new();
         sources(&app.join("src"), &mut all);

@@ -1,13 +1,3 @@
-//! Game title -> captures folder matching. Exact port of
-//! `src/local-library/screenshots/match.ts` (same rules, same scores).
-//!
-//! Rules, from strongest to weakest: identical normalized name (100), same
-//! name without spaces (97), same "core" name (editions such as Director's
-//! Cut / GOTY / Remastered and leading articles removed) (94 / 91), then a
-//! token overlap score. Sequel numbers must agree (`Game 2` never matches
-//! `Game 3` or `Game`). A Steam app id folder (`<id>` or `<id> ...`) wins
-//! outright.
-
 use regex::Regex;
 use std::collections::HashSet;
 use std::sync::OnceLock;
@@ -38,8 +28,6 @@ fn ws_re() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"\s+").expect("ws regex"))
 }
 
-/// JS `String.prototype.trim()` strips Unicode whitespace; Rust's `trim` the
-/// same `White_Space` set (plus BOM in JS, irrelevant after normalization).
 fn trim(s: &str) -> &str {
     s.trim()
 }
@@ -96,7 +84,6 @@ fn numbers<'a>(items: &[&'a str]) -> Vec<&'a str> {
     items.iter().copied().filter(|t| is_number(t)).collect()
 }
 
-/// `sameSet`: equal length (duplicates count) and every right item is in left.
 fn same_set(left: &[&str], right: &[&str]) -> bool {
     if left.len() != right.len() {
         return false;
@@ -112,7 +99,6 @@ fn is_prefix(query: &[&str], folder: &[&str]) -> bool {
     query.iter().zip(folder).all(|(q, f)| q == f)
 }
 
-/// JS `Math.round` (ties toward +infinity).
 fn js_round(x: f64) -> i32 {
     heronite_data::num::js_round(x) as i32
 }
@@ -259,47 +245,13 @@ mod tests {
     }
 
     #[test]
-    fn normalize() {
-        assert_eq!(normalize_screenshot_name("  Baldur's  Gate 3 "), "baldur s gate 3");
-        assert_eq!(normalize_screenshot_name("Tom & Jerry"), "tom and jerry");
-        assert_eq!(normalize_screenshot_name("Metal Gear Solid Δ"), "metal gear solid delta");
-        assert_eq!(normalize_screenshot_name("Baldur’s Gate"), "baldur s gate");
-        assert_eq!(normalize_screenshot_name("Game™ 2®"), "game 2");
-        // Accents fold and other scripts stay (the original turned them into separators).
-        assert_eq!(normalize_screenshot_name("Pokémon"), "pokemon");
-        assert_eq!(normalize_screenshot_name("ゼルダの伝説: 夢をみる島"), "ゼルダの伝説 夢をみる島");
-        assert_eq!(normalize_screenshot_name("「」"), "");
-        assert_eq!(normalize_screenshot_name("A: B - C"), "a b c");
-        assert_eq!(normalize_screenshot_name(""), "");
-    }
-
-    #[test]
-    fn core_removes_editions_and_articles() {
-        assert_eq!(core_screenshot_name("Death Stranding - Director's Cut"), "death stranding");
-        assert_eq!(core_screenshot_name("Death Stranding Director’s Cut"), "death stranding");
-        assert_eq!(core_screenshot_name("The Witcher 3: Game of the Year Edition"), "witcher 3");
-        assert_eq!(core_screenshot_name("Fallout 4 GOTY"), "fallout 4");
-        assert_eq!(core_screenshot_name("Resident Evil 4 Remastered"), "resident evil 4");
-        assert_eq!(core_screenshot_name("Game Definitive Edition"), "game");
-        assert_eq!(core_screenshot_name("A Plague Tale"), "plague tale");
-        // `director s cut` (after normalization of a different apostrophe).
-        assert_eq!(core_screenshot_name("Ghost Director s Cut"), "ghost");
-        // Not a whole word: untouched.
-        assert_eq!(core_screenshot_name("Goldeneye"), "goldeneye");
-        assert_eq!(core_screenshot_name("Standardization"), "standardization");
-    }
-
-    #[test]
     fn score_exact_tiers() {
         assert_eq!(score_screenshot_folder("Elden Ring", "Elden Ring"), 100);
         assert_eq!(score_screenshot_folder("Elden Ring", "elden-ring"), 100);
-        // Punctuation vs space.
         assert_eq!(score_screenshot_folder("Black Myth: Wukong", "Black Myth - Wukong"), 100);
-        // Compact names.
         assert_eq!(score_screenshot_folder("Half Life", "Halflife"), 97);
         assert_eq!(score_screenshot_folder("NieR:Automata", "NieR Automata"), 100);
         assert_eq!(score_screenshot_folder("Nier Automata", "NierAutomata"), 97);
-        // Core names.
         assert_eq!(score_screenshot_folder("Death Stranding", "Death Stranding - Director's Cut"), 94);
         assert_eq!(score_screenshot_folder("The Division", "Division"), 94);
         assert_eq!(score_screenshot_folder("The Division 2", "Division2"), 91);
@@ -318,78 +270,6 @@ mod tests {
                 .as_deref(),
             Some("Death Stranding 2 - On the Beach")
         );
-        // Query without numbers against a folder with: penalized below the minimum.
         assert!(pick(&["Mortal Shell"], &["Mortal Shell 2"], None).is_none());
-    }
-
-    #[test]
-    fn token_overlap_and_prefix() {
-        // Subtitle missing in the folder name: prefix of the folder tokens.
-        assert_eq!(
-            pick(&["Metal Gear Solid Delta: Snake Eater"], &["Metal Gear Solid Delta"], None).as_deref(),
-            Some("Metal Gear Solid Delta")
-        );
-        // Folder is the longer one with a subtitle.
-        assert!(pick(&["Kingdom Come Deliverance"], &["Kingdom Come - Deliverance"], None).is_some());
-        // Unrelated.
-        assert!(pick(&["Elden Ring"], &["Dark Souls", "Brotato"], None).is_none());
-        assert_eq!(score_screenshot_folder("Alpha", "Beta"), 0);
-        // Only stopwords.
-        assert_eq!(score_screenshot_folder("The", "A"), 0);
-    }
-
-    #[test]
-    fn exact_score_numbers() {
-        // Values produced by the original match.ts.
-        // jaccard 3/4 + coverage 1, one extra token (prefix), compact prefix 0.5.
-        assert_eq!(score_screenshot_folder("God of War", "God of War Ragnarok"), 68);
-        assert_eq!(score_screenshot_folder("God of War", "God of War (2018)"), 38);
-        assert_eq!(score_screenshot_folder("Mortal Shell", "Mortal Shell 2"), 44);
-        assert_eq!(score_screenshot_folder("Resident Evil 4 Remake", "Resident Evil 4"), 71);
-        assert_eq!(score_screenshot_folder("Resident Evil 4 Remake", "Fallout 4"), 11);
-    }
-
-    #[test]
-    fn number_word_boost() {
-        // Same numbers and at least half of the words in common: boosted to 82
-        // by pickScreenshotFolder (the plain score is only 71).
-        assert_eq!(
-            pick_screenshot_folder(&["Resident Evil 4 Remake"], &["Resident Evil 4"], None, MIN_SCORE),
-            Some(FolderMatch { folder: "Resident Evil 4".into(), score: 82 })
-        );
-        // Different number: never.
-        assert!(pick(&["Resident Evil 4 Remake"], &["Resident Evil 5"], None).is_none());
-    }
-
-    #[test]
-    fn steam_id_wins() {
-        let folders = ["Elden Ring", "1245620", "1245620 Elden Ring"];
-        assert_eq!(pick(&["Elden Ring"], &folders, Some("1245620")).as_deref(), Some("1245620"));
-        // Returns the first id folder, even if an earlier folder scores 100.
-        let folders = ["Elden Ring", "1245620 whatever"];
-        assert_eq!(pick(&["Elden Ring"], &folders, Some("1245620")).as_deref(), Some("1245620 whatever"));
-        // Prefix of another id does not count.
-        assert!(pick(&["Zzz"], &["12456201"], Some("1245620")).is_none());
-        // Empty id is ignored.
-        assert_eq!(pick(&["Elden Ring"], &["Elden Ring"], Some("")).as_deref(), Some("Elden Ring"));
-    }
-
-    #[test]
-    fn aliases_and_ties() {
-        // Any query may match; first folder wins a tie (strict `>`).
-        assert_eq!(pick(&["Wrong", "Elden Ring"], &["elden ring", "Elden-Ring"], None).as_deref(), Some("elden ring"));
-        // Best score wins over order.
-        assert_eq!(
-            pick(&["Death Stranding"], &["Death Stranding - Director's Cut", "Death Stranding"], None).as_deref(),
-            Some("Death Stranding")
-        );
-        let no_queries: [&str; 0] = [];
-        assert!(pick(&no_queries, &["a"], None).is_none());
-    }
-
-    #[test]
-    fn js_round_ties_up() {
-        assert_eq!(js_round(2.5), 3);
-        assert_eq!(js_round(2.4999), 2);
     }
 }

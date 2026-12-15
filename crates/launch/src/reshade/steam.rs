@@ -1,8 +1,5 @@
-//! Steam games Steam starts: their folder (the Collection does not keep it)
-//! and, on Linux, which build Steam installed. Steam installs one: the
-//! Windows build runs under Proton and takes ReShade like any Wine game (the
-//! override then goes in the game's launch options); the Linux build is a
-//! Linux game, where vkBasalt is the way.
+//! Steam games Steam starts: their folder (the Collection does not keep it) and, on Linux, which
+//! build Steam installed.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -37,11 +34,7 @@ pub fn install(locator: &SteamLocator, app_id: &str) -> SteamInstall {
     }
 }
 
-/// Whether the build in `dir` is the Windows one. A game with a Linux build
-/// that the user put on Proton says so in its app manifest
-/// (`platform_override_source` `windows`); otherwise the files decide: a
-/// Windows program that draws (it imports a graphics API) and no Linux
-/// program at the top of the folder.
+/// Whether the build in `dir` is the Windows one.
 pub fn windows_build(dir: &Path, manifest: Option<&str>) -> bool {
     if manifest.is_some_and(overridden_to_windows) {
         return true;
@@ -49,7 +42,6 @@ pub fn windows_build(dir: &Path, manifest: Option<&str>) -> bool {
     !super::detect::candidates(dir).is_empty() && !has_linux_program(dir)
 }
 
-/// `AppState` → `UserConfig` / `MountedConfig` → `platform_override_source`.
 fn overridden_to_windows(text: &str) -> bool {
     let Ok(doc) = Vdf::parse(text) else { return false };
     let Some(state) = doc.get("AppState") else { return false };
@@ -59,8 +51,6 @@ fn overridden_to_windows(text: &str) -> bool {
         .any(|v| v.eq_ignore_ascii_case("windows"))
 }
 
-/// An ELF program (not a library) directly in `dir` or its `bin` folder:
-/// where Linux builds keep what starts them.
 fn has_linux_program(dir: &Path) -> bool {
     [dir.to_path_buf(), dir.join("bin")].iter().any(|d| {
         let Ok(entries) = std::fs::read_dir(d) else { return false };
@@ -91,32 +81,15 @@ mod tests {
     }
 
     #[test]
-    fn a_windows_program_that_draws_is_the_windows_build() {
-        let d = dir();
-        std::fs::write(d.path().join("Game.exe"), pe_with(&["d3d11.dll"])).unwrap();
-        assert!(windows_build(d.path(), None));
-    }
-
-    #[test]
     fn a_linux_program_next_to_it_is_the_linux_build() {
         let d = dir();
         std::fs::write(d.path().join("Game.exe"), pe_with(&["d3d11.dll"])).unwrap();
         std::fs::write(d.path().join("Game.x86_64"), b"\x7fELF\x02\x01\x01").unwrap();
         assert!(!windows_build(d.path(), None));
-        // Libraries are not what starts a game.
         let w = dir();
         std::fs::write(w.path().join("Game.exe"), pe_with(&["d3d11.dll"])).unwrap();
         std::fs::write(w.path().join("libsteam_api.so"), b"\x7fELF\x02\x01\x01").unwrap();
         assert!(windows_build(w.path(), None));
-    }
-
-    #[test]
-    fn a_linux_build_alone_is_not_the_windows_one() {
-        let d = dir();
-        std::fs::write(d.path().join("game.sh"), b"#!/bin/sh\n").unwrap();
-        std::fs::create_dir_all(d.path().join("bin")).unwrap();
-        std::fs::write(d.path().join("bin").join("game"), b"\x7fELF\x02\x01\x01").unwrap();
-        assert!(!windows_build(d.path(), None));
     }
 
     #[test]

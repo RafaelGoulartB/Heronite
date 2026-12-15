@@ -7,7 +7,6 @@ use crate::model::CopyRule;
 
 use super::{join, Ctx, Entry, Placer};
 
-/// ENB and ReShade files that are not proxy DLLs.
 const GRAPHICS_FILES: &[&str] = &["d3dcompiler_46e.dll", "enbseries.ini", "enblocal.ini", "reshade.ini"];
 const GRAPHICS_FOLDERS: &[&str] = &["enbseries", "reshade-shaders", "reshade-presets"];
 

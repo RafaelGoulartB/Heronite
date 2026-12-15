@@ -1,10 +1,3 @@
-//! Controllers through SDL on Windows (`heronite_platform::controllers`).
-//!
-//! SDL's controller state is global to the process, so one thread owns it and
-//! serves every listener (console mode, the prompt to enter it), each with its
-//! own [`Translator`]. The thread opens SDL when the first listener comes and
-//! closes it (letting go of the controllers) when the last one leaves.
-
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -14,11 +7,9 @@ use heronite_platform::controllers::{Axis, Button, Controllers, Event};
 
 use super::{PadButton, PadMsg, RawEvent, StickAxis, Translator};
 
-/// How often open controllers are read: Windows' timer ticks every ~15.6 ms,
-/// so this wakes on every tick (what the overlay's XInput polling does).
+/// How often open controllers are read: Windows' timer ticks every ~15.6 ms, so this wakes on every tick (what the overlay's XInput polling does).
 const POLL: Duration = Duration::from_millis(8);
-/// How often open controllers are read when only [`super::start_buttons`]
-/// listens (a button held for a second needs no 8 ms reads).
+/// How often open controllers are read when only [`super::start_buttons`] listens (a button held for a second needs no 8 ms reads).
 const BUTTONS_POLL: Duration = Duration::from_millis(30);
 /// How often SDL looks for new controllers while none is open.
 const IDLE_POLL: Duration = Duration::from_millis(250);
@@ -60,8 +51,7 @@ impl Drop for Source {
     }
 }
 
-/// The hub, with its thread started on first use (`None` if it could not
-/// be; the next call tries again).
+/// The hub, with its thread started on first use (`None` if it could not be; the next call tries again).
 fn hub() -> Option<Arc<Hub>> {
     static HUB: Mutex<Option<Arc<Hub>>> = Mutex::new(None);
     let mut slot = HUB.lock().unwrap_or_else(|e| e.into_inner());
@@ -93,8 +83,7 @@ fn run(hub: &Hub) {
             let mut listeners = hub.lock();
             if listeners.is_empty() {
                 if let Some(old) = sdl.take() {
-                    // Closing SDL takes a moment (the devices close, its thread
-                    // stops): not while `start` would wait for the lock.
+                    // Closing SDL takes a moment (the devices close, its thread stops): not while `start` would wait for the lock.
                     drop(listeners);
                     drop(old);
                     listeners = hub.lock();
@@ -109,8 +98,7 @@ fn run(hub: &Hub) {
                 Ok(pads) => sdl = Some((pads, Instant::now())),
                 Err(e) => {
                     log::warn!("controllers unavailable: {e}");
-                    // Their receivers end, as when gilrs cannot start; a later
-                    // listener tries again.
+                    // Their receivers end, as when gilrs cannot start; a later listener tries again.
                     hub.lock().clear();
                     continue;
                 }
@@ -119,8 +107,7 @@ fn run(hub: &Hub) {
         let Some((pads, opened)) = sdl.as_mut() else { continue };
         // Controllers SDL finds just after it starts were already there.
         let settling = opened.elapsed() < SETTLE;
-        // The controllers found so far go to new listeners before this
-        // round's events, which only greeted listeners get.
+        // The controllers found so far go to new listeners before this round's events, which only greeted listeners get.
         {
             let mut listeners = hub.lock();
             for l in listeners.iter_mut().filter(|l| !l.greeted) {
@@ -163,8 +150,7 @@ fn run(hub: &Hub) {
     }
 }
 
-/// `settling`: SDL started a moment ago, so an added controller was already
-/// connected (no "connected" notice for it).
+/// `settling`: SDL started a moment ago, so an added controller was already connected (no "connected" notice for it).
 fn raw_event(ev: Event, settling: bool) -> Option<RawEvent> {
     Some(match ev {
         Event::Added { name } => RawEvent::Connected { name, plugged: !settling },
@@ -212,11 +198,8 @@ mod tests {
     #[test]
     fn a_listener_that_leaves_has_its_channel_closed() {
         let (a, rx_a) = start(Translator::default()).expect("the controller thread starts");
-        // One reading the buttons as they are (`start_buttons`) shares it too.
         let (b, rx_b) = start(Translator::buttons()).expect("a second listener shares it");
         drop(a);
-        // Ends once the hub let go of the sender; only connection news can
-        // come before (from controllers on this machine).
         let got = futures::executor::block_on(rx_a.collect::<Vec<_>>());
         assert!(got.iter().all(|m| matches!(m, PadMsg::Connected(..))), "{got:?}");
         drop(b);

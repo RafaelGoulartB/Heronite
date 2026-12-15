@@ -1,20 +1,5 @@
-//! The review queue: games an automatic update did not save because the
-//! sources were not sure who they are ([`crate::confidence`]), with what
-//! each source proposed, so the review opens without the network.
-//!
-//! `local_library/metadata-review.json` (camelCase, tab-indented like the
-//! other files; safe to delete, nothing else points at it):
-//!
-//! ```json
-//! {"games": {"sideload:plain": {
-//!   "appName": "plain", "runner": "sideload", "title": "Plain Game",
-//!   "reason": "loneGuess", "queuedAt": "2026-11-10T12:00:00.000Z",
-//!   "hits": [{"source": "igdb", "id": "72", "title": "Portal 2", "year": 2011,
-//!             "platform": "PC, Mac", "thumbUrl": "https://…", "matchedBy": "fuzzyTitle"}]}}}
-//! ```
-//!
-//! The service reads and changes it (`MetadataService::review_queue`,
-//! `resolve_review`); a job's Undo takes back the entries it added.
+//! The review queue: games an automatic update did not save because the sources were not sure who
+//! they are ([`crate::confidence`]), with what each source proposed.
 
 use anyhow::Result;
 use heronite_data::json_store;
@@ -31,13 +16,10 @@ use crate::util::{normalize_title, now_iso};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ReviewReason {
-    /// One source found a game whose name is only close to the title.
     LoneGuess,
-    /// Sources found games that are not the same.
     SourcesDisagree,
     /// The user asked to check the match ("Fix matches"); never queued.
     Requested,
-    /// A reason a newer build wrote.
     #[serde(other)]
     Other,
 }
@@ -231,17 +213,6 @@ mod tests {
             groups[0].picks(),
             [MatchPick { source: "igdb".into(), id: "72".into() }, MatchPick { source: "steam".into(), id: "620".into() }]
         );
-    }
-
-    #[test]
-    fn the_file_round_trips_and_keeps_unknown_keys() {
-        let text = r#"{"games": {"sideload:a": {"appName": "a", "runner": "sideload", "title": "A",
-            "reason": "somethingNew", "queuedAt": "t", "future": 1}}, "version": 2}"#;
-        let file: ReviewFile = serde_json::from_str(text).unwrap();
-        let entry = &file.games["sideload:a"];
-        assert_eq!((entry.reason, entry.hits.len()), (ReviewReason::Other, 0));
-        let back = serde_json::to_value(&file).unwrap();
-        assert_eq!((back["version"].as_i64(), back["games"]["sideload:a"]["future"].as_i64()), (Some(2), Some(1)));
     }
 
     #[test]

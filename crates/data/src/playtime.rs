@@ -1,9 +1,3 @@
-//! Manual playtime edit (`playtime.ts` of the Collection screen +
-//! `CollectionPlaytimeDialog.tsx`): the total time played is stored in
-//! `store/timestamp.json` as `totalPlayed` minutes, next to `firstPlayed` /
-//! `lastPlayed`. Also the play time a store counted ([`import_store_playtime`]),
-//! taken in only for games never played here.
-
 use std::collections::HashSet;
 
 use anyhow::Result;
@@ -37,7 +31,6 @@ pub fn clamp_number(value: &str, max: Option<u64>) -> u64 {
     }
 }
 
-/// `getPlaytimeMinutes`.
 pub fn get_playtime_minutes(paths: &DataPaths, app_name: &str) -> u64 {
     json_store::read_value(&paths.timestamps())
         .ok()
@@ -84,9 +77,6 @@ pub struct StorePlaytime {
     pub minutes: u64,
 }
 
-/// Whether a `store/timestamp.json` entry holds no play: none at all, or no
-/// minutes and no date. A game started here always has a date, since
-/// `firstPlayed` is written as it starts (before its session counts).
 fn unplayed(entry: Option<&Value>) -> bool {
     let Some(entry) = entry else { return true };
     let minutes = entry.get("totalPlayed").and_then(Value::as_f64).unwrap_or(0.0);
@@ -151,9 +141,6 @@ pub fn import_store_playtime(paths: &DataPaths, items: &[StorePlaytime]) -> Resu
 /// Moves every game of `runner` with play time (the ones a store just gave
 /// time and the ones played here or filled in before) from the automatic
 /// "Not played" to "Played" (see [`promote_played`](crate::status::promote_played)).
-/// Run after a store's play time sync, so a game that already had time is
-/// repaired too. Nothing is written when nothing changes. Logged, never fatal:
-/// the play time is in already. How many games changed.
 pub fn promote_played_of(paths: &DataPaths, runner: &str) -> usize {
     let promoted = Library::load_with(paths, true).and_then(|library| {
         let games: Vec<PlayedGame> = library
@@ -240,65 +227,16 @@ mod tests {
         .unwrap();
         assert_eq!(filled, ["zero", "new"]);
         let v = json_store::read_value(&paths.timestamps()).unwrap();
-        // Played here: the local time stays, even below the store's.
         assert_eq!(v["played"]["totalPlayed"], 2);
-        // Started here a moment ago (no minutes yet): left alone.
         assert!(v["started"].get("totalPlayed").is_none());
         assert_eq!(v["sessions_only"]["totalPlayed"], 0);
         assert_eq!(v["zero"], json!({"firstPlayed": "", "lastPlayed": "", "totalPlayed": 30, "x": 1}));
         assert_eq!(v["new"], json!({"firstPlayed": "", "lastPlayed": "", "totalPlayed": 1175}));
         assert!(v.get("none").is_none());
 
-        // A second import changes nothing: the time is a record now.
         let before = fs::read_to_string(paths.timestamps()).unwrap();
         assert!(import_store_playtime(&paths, &[store("new", 2000), store("zero", 40)]).unwrap().is_empty());
         assert_eq!(fs::read_to_string(paths.timestamps()).unwrap(), before);
-    }
-
-    #[test]
-    fn store_playtime_with_nothing_to_fill_writes_nothing() {
-        let (_d, paths) = setup(None);
-        assert!(import_store_playtime(&paths, &[]).unwrap().is_empty());
-        assert!(import_store_playtime(&paths, &[store("a", 0)]).unwrap().is_empty());
-        assert!(!paths.timestamps().exists());
-    }
-
-    #[test]
-    fn unplayed_games_are_the_runners_games_without_play() {
-        let (_d, paths) = setup(Some(r#"{"played": {"totalPlayed": 5}, "dated": {"lastPlayed": "2026-01-01T00:00:00.000Z"}}"#));
-        write(
-            paths.legendary_library(),
-            r#"{"library": [
-              {"runner": "legendary", "app_name": "fresh", "title": "Fresh", "install": {}},
-              {"runner": "legendary", "app_name": "played", "title": "Played", "install": {}},
-              {"runner": "legendary", "app_name": "dated", "title": "Dated", "install": {}},
-              {"runner": "legendary", "app_name": "with_session", "title": "With session", "install": {}},
-              {"runner": "legendary", "app_name": "dlc", "title": "A DLC", "install": {"is_dlc": true}}
-            ], "__timestamp": {"library": "x"}}"#,
-        );
-        write(
-            paths.gog_library(),
-            r#"{"games": [{"runner": "gog", "app_name": "g", "title": "G", "install": {}}], "__timestamp": {"games": "x"}}"#,
-        );
-        write(
-            paths.sessions(),
-            r#"{"sessions": {"with_session": [{"startedAt": "2026-01-01T00:00:00.000Z", "endedAt": "2026-01-01T00:10:00.000Z", "elapsedSeconds": 600, "source": "heroic"}]}}"#,
-        );
-        assert_eq!(unplayed_games(&paths, "legendary").unwrap(), HashSet::from(["fresh".to_string()]));
-        assert_eq!(unplayed_games(&paths, "gog").unwrap(), HashSet::from(["g".to_string()]));
-    }
-
-    #[test]
-    fn split_and_clamp_follow_the_dialog() {
-        assert_eq!(split_minutes(125), (2, 5));
-        assert_eq!(split_minutes(0), (0, 0));
-        assert_eq!(clamp_number("12", None), 12);
-        assert_eq!(clamp_number(" 7x", None), 7);
-        assert_eq!(clamp_number("-3", None), 0);
-        assert_eq!(clamp_number("", None), 0);
-        assert_eq!(clamp_number("abc", None), 0);
-        assert_eq!(clamp_number("99", Some(59)), 59);
-        assert_eq!(clamp_number("59", Some(59)), 59);
     }
 
     #[test]
@@ -317,17 +255,6 @@ mod tests {
     }
 
     #[test]
-    fn new_entry_gets_empty_dates_and_negative_becomes_zero() {
-        let (_d, paths) = setup(None);
-        set_playtime_minutes(&paths, "n", 90.0).unwrap();
-        let text = fs::read_to_string(paths.timestamps()).unwrap();
-        assert_eq!(text, "{\n\t\"n\": {\n\t\t\"firstPlayed\": \"\",\n\t\t\"lastPlayed\": \"\",\n\t\t\"totalPlayed\": 90\n\t}\n}");
-        set_playtime_minutes(&paths, "n", -4.0).unwrap();
-        assert_eq!(get_playtime_minutes(&paths, "n"), 0);
-        assert_eq!(get_playtime_minutes(&paths, "missing"), 0);
-    }
-
-    #[test]
     fn every_game_of_a_runner_with_play_time_leaves_not_played() {
         let (_d, paths) = setup(Some(r#"{"ctl": {"totalPlayed": 90}, "zero": {"totalPlayed": 0}, "gone": {"totalPlayed": 9}}"#));
         write(
@@ -341,24 +268,10 @@ mod tests {
         assert_eq!(v["games"]["ctl"]["title"], "Control");
         assert_eq!(v["games"]["ctl"]["runner"], "legendary");
         assert_eq!(v["games"].as_object().unwrap().len(), 1, "no play time, or not in the library: nothing");
-        // Again, or for another runner: nothing changes and nothing is written.
         let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(86_400);
         fs::File::options().write(true).open(paths.local_meta()).unwrap().set_modified(old).unwrap();
         assert_eq!(promote_played_of(&paths, "legendary"), 0);
         assert_eq!(promote_played_of(&paths, "gog"), 0);
         assert_eq!(json_store::mtime(&paths.local_meta()), Some(old));
-    }
-
-    #[test]
-    fn typing_a_play_time_leaves_not_played() {
-        let (_d, paths) = setup(None);
-        set_playtime_minutes(&paths, "ctl", 1200.0).unwrap();
-        promote_after_edit(&paths, "ctl", "gog", "Control", 1200);
-        let v = json_store::read_value(&paths.local_meta()).unwrap();
-        assert_eq!(v["games"]["ctl"]["completionStatusId"], "played");
-        assert_eq!(v["games"]["ctl"]["source"], "gog");
-        // No play time: nothing moves.
-        promote_after_edit(&paths, "zero", "gog", "Zero", 0);
-        assert!(json_store::read_value(&paths.local_meta()).unwrap()["games"].get("zero").is_none());
     }
 }

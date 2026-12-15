@@ -1,9 +1,3 @@
-//! The achievements of each Timeline day: a "4 achievements" chip on the
-//! day's line and their icons under its screenshots. An unlock goes to a day
-//! by the screenshots' rule (the session it happened in, else its own day),
-//! and only to days the Timeline already lists: history from before the app
-//! tracked the game adds no days. Settings → Achievements turns it off.
-
 use std::collections::HashMap;
 
 use chrono::NaiveDate;
@@ -20,7 +14,6 @@ use crate::ui::achievements::badge;
 use crate::ui::icon;
 use heronite_i18n::{tr, trn};
 
-/// Icons a day shows before "+N".
 const ICONS: usize = 6;
 const ICON: f32 = 26.;
 
@@ -45,8 +38,6 @@ pub(super) fn by_day(unlocked: &[&Achievement], sessions: &[LocalGameSession]) -
 }
 
 impl CollectionView {
-    /// The focused game's unlocks by Timeline day (empty when the Timeline
-    /// shows none).
     pub(super) fn timeline_unlocks(&mut self, key: &SharedString, cx: &mut Context<Self>) -> DayUnlocks {
         let Some(game) = self.lib.as_ref().and_then(|lib| lib.get(key)).cloned() else { return DayUnlocks::new() };
         let service = crate::services::achievements::get(cx);

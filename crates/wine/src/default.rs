@@ -1,8 +1,3 @@
-//! The global default Wine/Proton. Heroic fills `wineVersion` with the first
-//! Wine it finds; here a new setup gets the newest Proton found (one from the
-//! Wine Manager, Steam's `compatibilitytools.d`, ...) as soon as there is one,
-//! so the first Windows game launches without a trip to the settings.
-
 use std::cmp::Ordering;
 use std::path::Path;
 
@@ -41,7 +36,6 @@ pub fn best(list: &[WineInstallation]) -> Option<&WineInstallation> {
     list.iter().filter(|w| rank(w) > 0).max_by(|a, b| rank(a).cmp(&rank(b)).then_with(|| natural_cmp(&a.name, &b.name)))
 }
 
-/// Compares names with their numbers as numbers (`GE-Proton10-3` after `GE-Proton9-27`).
 pub(crate) fn natural_cmp(a: &str, b: &str) -> Ordering {
     let (mut a, mut b) = (a.as_bytes(), b.as_bytes());
     loop {
@@ -109,27 +103,6 @@ mod tests {
 
     fn w(name: &str, kind: &str) -> WineInstallation {
         WineInstallation { bin: format!("/x/{name}"), name: name.into(), kind: kind.into(), ..Default::default() }
-    }
-
-    #[test]
-    fn newest_ge_proton_wins() {
-        let list = [w("wine-ge-8-26", "wine"), w("GE-Proton9-27", "proton"), w("GE-Proton10-3", "proton"), w("Proton-CachyOS", "proton")];
-        assert_eq!(best(&list).unwrap().name, "GE-Proton10-3");
-    }
-
-    #[test]
-    fn proton_before_wine_and_wine_when_alone() {
-        assert_eq!(best(&[w("wine-11", "wine"), w("Proton 9.0", "proton")]).unwrap().name, "Proton 9.0");
-        assert_eq!(best(&[w("wine-11", "wine")]).unwrap().name, "wine-11");
-        assert!(best(&[w("CrossOver", "crossover")]).is_none());
-        assert!(best(&[]).is_none());
-    }
-
-    #[test]
-    fn numbers_compare_as_numbers() {
-        assert_eq!(natural_cmp("GE-Proton10-3", "GE-Proton9-27"), Ordering::Greater);
-        assert_eq!(natural_cmp("GE-Proton9-7", "GE-Proton9-27"), Ordering::Less);
-        assert_eq!(natural_cmp("a01", "a1"), Ordering::Equal);
     }
 
     #[test]

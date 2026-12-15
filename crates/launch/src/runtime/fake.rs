@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use super::{ExitInfo, ProcessHandle, Spawner};
 use crate::plan::Command;
 
-/// Records everything instead of running it. Handles finish when told to.
+/// Records everything instead of running it.
 #[derive(Default)]
 pub struct FakeSpawner {
     state: Arc<Mutex<FakeState>>,
@@ -39,7 +39,6 @@ pub struct FakeHandleState {
 struct FakeHandle {
     pid: u32,
     state: Arc<Mutex<FakeHandleState>>,
-    /// Exits by itself when terminated, like a well-behaved process.
     exit_on_terminate: bool,
 }
 

@@ -1,12 +1,3 @@
-//! Screenshots of the focused game: shared state and the thumbnail texture
-//! cache (here), background listing and workers (`background`), and the
-//! focus-panel strip and gallery modal (`gallery`). The fullscreen viewer
-//! lives in `screenshot_viewer.rs`. Port of `CollectionScreenshots.tsx`.
-//!
-//! The posters of replays (Timeline, Journal) share the texture cache, on a
-//! queue of their own with one worker: an ffmpeg run costs more than a
-//! decode, so they never hold up the screenshots.
-
 mod background;
 mod gallery;
 
@@ -25,8 +16,6 @@ use heronite_media::{Poster, Screenshot, ThumbnailCache};
 
 pub(super) const PREVIEW_SLOTS: usize = 4;
 pub(super) const GALLERY_PAGE: usize = 50;
-/// Thumbnails kept as textures (each about 230 KB, again in the GPU atlas): a
-/// gallery page and the strip, with room to scroll back.
 const TEXTURE_CAP: usize = 64;
 const ROW_H: f32 = 128.;
 const GRID_GAP: f32 = 12.;
@@ -59,7 +48,6 @@ struct Textures {
     order: VecDeque<PathBuf>,
     pending: HashSet<PathBuf>,
     failed: HashSet<PathBuf>,
-    /// Asked for during the current render.
     wanted: HashSet<PathBuf>,
 }
 
@@ -120,8 +108,6 @@ pub(super) struct Shots {
     pub debug_delete: bool,
 }
 
-/// The view is rebuilt each time the window comes back from the tray: without
-/// this its workers would stay parked forever, three more every time.
 impl Drop for Shots {
     fn drop(&mut self) {
         for queue in self.queue.iter().chain(&self.posters) {
@@ -181,8 +167,6 @@ impl Shots {
         self.gallery || self.view.is_some()
     }
 
-    /// Texture of a thumbnail (a replay's poster for a video), queueing its
-    /// generation once.
     pub fn thumb(&mut self, path: &Path) -> Option<ImageSource> {
         if !self.tex.wanted.contains(path) {
             self.tex.wanted.insert(path.to_path_buf());
@@ -214,9 +198,6 @@ impl Shots {
         self.seconds.get(path).copied()
     }
 
-    /// Called before each render: queued thumbnails the last render did not
-    /// ask for (scrolled away, gallery closed) are dropped, so the visible
-    /// ones do not wait behind them. They are queued again when shown.
     pub(super) fn prune_queue(&mut self) {
         let wanted = std::mem::take(&mut self.tex.wanted);
         for q in self.queue.iter().chain(&self.posters) {
@@ -311,9 +292,6 @@ impl Shots {
         }
     }
 
-    /// Listed files were replaced by others with the same pixels (lossless
-    /// compression): the items, textures and open image follow them, so
-    /// nothing is decoded again. Returns whether a listed item changed.
     pub(super) fn follow_renames(&mut self, renamed: &[(PathBuf, PathBuf)]) -> bool {
         let mut changed = false;
         for (from, to) in renamed {
@@ -377,7 +355,6 @@ pub fn texture(d: Decoded) -> Arc<RenderImage> {
 }
 
 /// Decodes the full image at (at most) `target` physical px, keeping aspect.
-/// Returns the source size too.
 pub(super) fn load_full(path: &Path, bx: (u32, u32)) -> Result<((u32, u32), Decoded), String> {
     let (sw, sh) = image::image_dimensions(path).map_err(|e| e.to_string())?;
     let s = (bx.0 as f64 / sw as f64).min(bx.1 as f64 / sh as f64).min(1.);

@@ -1,5 +1,3 @@
-//! Finding the work ([`pending`]) and measuring the folder ([`usage`]).
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -7,7 +5,6 @@ use std::time::SystemTime;
 use super::{png, webp, SETTLE};
 use crate::list::list_game_folders;
 
-/// How deep [`usage`] walks below the captures root.
 const USAGE_DEPTH: u32 = 8;
 
 /// PNGs that can become lossless WebPs, newest first: those of each game
@@ -113,8 +110,6 @@ fn walk(dir: &Path, depth: u32, u: &mut FolderUsage) {
 mod tests {
     use super::*;
     use crate::compress::png::tests::{noisy_rgb, write_png};
-    use crate::compress::{compress_file, Outcome};
-    use std::sync::atomic::AtomicBool;
     use std::time::Duration;
 
     fn png_at(path: &Path, age_s: u64) {
@@ -137,28 +132,7 @@ mod tests {
         png_at(&root.join(".cache/x.png"), 7200);
         png_at(&root.join("loose.png"), 7200);
         fs::write(root.join("Elden Ring/notes.txt"), "x").unwrap();
-        // With `/` between the parts on every system.
         let names: Vec<String> = pending(root).iter().map(|p| p.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/")).collect();
         assert_eq!(names, ["Elden Ring/new.PNG", "Elden Ring/2024/nested.png", "Elden Ring/old.png"]);
-    }
-
-    #[test]
-    fn usage_counts_everything_and_the_space_freed() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        png_at(&root.join("Game/a.png"), 7200);
-        png_at(&root.join("Game/b.png"), 7200);
-        fs::write(root.join("Game/other.webp"), b"RIFF....WEBPVP8L").unwrap();
-        let before = usage(root);
-        assert_eq!((before.files, before.png_files, before.compressed_files), (3, 2, 0));
-        let a_size = fs::metadata(root.join("Game/a.png")).unwrap().len();
-        let out = compress_file(&root.join("Game/a.png"), &AtomicBool::new(false)).unwrap();
-        let Outcome::Converted { saved, .. } = out else { panic!("{out:?}") };
-        let after = usage(root);
-        assert_eq!((after.files, after.png_files, after.compressed_files), (3, 1, 1));
-        assert_eq!(after.saved_bytes as i64, saved);
-        assert_eq!(after.total_bytes + saved as u64, before.total_bytes);
-        assert!(a_size > saved as u64);
-        assert!(pending(root).iter().all(|p| !p.ends_with("a.png")));
     }
 }

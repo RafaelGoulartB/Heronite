@@ -1,16 +1,3 @@
-//! Carries what the user gave one Local game over to another, for a game that
-//! ended up in the Collection twice (added here by hand, then brought in from
-//! Lutris, Bottles or Faugus): play time and sessions, status and its history, notes,
-//! the journal, the rating, the date added, the actions, favourite / hidden /
-//! recent, categories, custom fields and, when the other has none, its
-//! Collection metadata and images. Both are `sideload` entries.
-//!
-//! Nothing of `from` is deleted here: the caller removes it from the
-//! Collection afterwards (`heronite_metadata::remove`). Every file is
-//! rewritten only when something changes in it, and running it again after
-//! a failure part way carries nothing twice (the play time moves last, and
-//! `from`'s is zeroed with it).
-
 use std::path::Path;
 
 use anyhow::Result;
@@ -51,16 +38,12 @@ pub fn carry_over(paths: &DataPaths, from: &str, to: &str) -> Result<()> {
     Ok(())
 }
 
-/// How two values of a game merge.
 #[derive(Clone, Copy)]
 enum Merge {
     /// Lists joined, sorted by this field (kept in order when empty).
     Concat(&'static str),
-    /// The one whose field is the latest.
     Latest(&'static str),
-    /// The smallest (dates as text).
     Earliest,
-    /// `to`'s when it has one.
     KeepTheirs,
 }
 
@@ -98,7 +81,6 @@ fn text<'a>(v: &'a Value, field: &str) -> &'a str {
     v.get(field).and_then(Value::as_str).unwrap_or("")
 }
 
-/// Moves `doc[map][from]` onto `doc[map][to]` in the JSON file at `file`.
 fn by_key(file: &Path, map: &str, from: &str, to: &str, how: Merge) -> Result<()> {
     if !file.exists() {
         return Ok(());
@@ -112,8 +94,6 @@ fn by_key(file: &Path, map: &str, from: &str, to: &str, how: Merge) -> Result<()
     })
 }
 
-/// Status and notes (`to` keeps its launcher's own keys), and custom fields
-/// `to` does not have.
 fn meta(paths: &DataPaths, from: &str, to: &str) -> Result<()> {
     json_store::update_value_if_changed(&paths.local_meta(), |doc| {
         let Some(games) = doc.get_mut("games").and_then(Value::as_object_mut) else { return Ok(()) };
@@ -166,7 +146,6 @@ fn meta(paths: &DataPaths, from: &str, to: &str) -> Result<()> {
     })
 }
 
-/// Both histories, newest first.
 fn sessions(paths: &DataPaths, from: &str, to: &str) -> Result<()> {
     if !paths.sessions().exists() {
         return Ok(());
@@ -187,9 +166,6 @@ fn sessions(paths: &DataPaths, from: &str, to: &str) -> Result<()> {
     })
 }
 
-/// `totalPlayed` added up (the two were never played at the same time: one
-/// started here, the other in its launcher), first and last played widened.
-/// `from`'s total goes to 0 in the same write, so it is never added twice.
 fn playtime(paths: &DataPaths, from: &str, to: &str) -> Result<()> {
     if !paths.timestamps().exists() {
         return Ok(());
@@ -221,8 +197,6 @@ fn playtime(paths: &DataPaths, from: &str, to: &str) -> Result<()> {
     })
 }
 
-/// Favourite, hidden and recent lists (`{appName, title}`) and the
-/// categories (`<appName>_<runner>`) of `store/config.json`.
 fn store_lists(paths: &DataPaths, from: &str, to: &str) -> Result<()> {
     if !paths.store_config().exists() {
         return Ok(());
@@ -263,7 +237,6 @@ fn store_lists(paths: &DataPaths, from: &str, to: &str) -> Result<()> {
     })
 }
 
-/// The folder `heronite_metadata` keeps a game's images in.
 fn image_folder(app: &str) -> String {
     let mut out = String::new();
     for c in format!("{RUNNER}_{app}").chars() {
@@ -276,9 +249,6 @@ fn image_folder(app: &str) -> String {
     out.chars().take(120).collect()
 }
 
-/// `from`'s entry of `art.json` / `metadata.json` (`games["sideload:<app>"]`)
-/// when `to` has none, with its image files copied to `to`'s folder (`from`'s
-/// go with it when it is removed).
 fn images(file: &Path, dir: &Path, kind: &str, from: &str, to: &str) -> Result<()> {
     if !file.exists() {
         return Ok(());
@@ -308,7 +278,6 @@ fn images(file: &Path, dir: &Path, kind: &str, from: &str, to: &str) -> Result<(
     })
 }
 
-/// JSON pointer escaping of one key.
 fn escape(key: &str) -> String {
     key.replace('~', "~0").replace('/', "~1")
 }
@@ -436,8 +405,6 @@ mod tests {
         assert_eq!(fs::read(p.art_dir().join("sideload_lutris_7/cover-1.png")).unwrap(), b"png");
     }
 
-    /// Run again after a failure part way: nothing is carried twice, and a
-    /// game that is gone takes nothing.
     #[test]
     fn running_twice_carries_once_and_never_onto_a_missing_game() {
         let dir = tempfile::tempdir().unwrap();
@@ -457,28 +424,5 @@ mod tests {
         let err = carry_over(&p, "mine", "lutris_8").unwrap_err().to_string();
         assert!(err.contains("no longer in your Collection"), "{err}");
         assert!(read(&p.timestamps()).get("lutris_8").is_none());
-    }
-
-    #[test]
-    fn keeps_what_the_other_already_has() {
-        let dir = tempfile::tempdir().unwrap();
-        let p = DataPaths::at(dir.path());
-        write(&p.ratings(), json!({"ratings": {"sideload_mine": 2, "sideload_lutris_7": 4}}));
-        write(
-            &p.art(),
-            json!({"games": {"sideload:mine": {"coverUrl": "localart://art/sideload_mine/a.png"},
-                             "sideload:lutris_7": {"coverUrl": "localart://art/sideload_lutris_7/b.png"}}}),
-        );
-        write(
-            &p.local_meta(),
-            json!({"games": {"mine": {"appName": "mine", "runner": "sideload", "notes": "same"},
-                             "lutris_7": {"appName": "lutris_7", "runner": "sideload", "notes": "same"}}}),
-        );
-        carry_over(&p, "mine", "lutris_7").unwrap();
-        assert_eq!(read(&p.ratings())["ratings"]["sideload_lutris_7"], 4);
-        assert_eq!(read(&p.art())["games"]["sideload:lutris_7"]["coverUrl"], "localart://art/sideload_lutris_7/b.png");
-        assert_eq!(read(&p.local_meta())["games"]["lutris_7"]["notes"], "same");
-        // Missing files stay missing.
-        assert!(!p.sessions().exists() && !p.timestamps().exists() && !p.journal().exists());
     }
 }

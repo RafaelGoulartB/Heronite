@@ -1,8 +1,3 @@
-//! Add game / Edit game glue of the Collection: opens the dialog from the ☰
-//! menu, the game context menu and the debug hook, and "Add games from a
-//! folder" from the ☰ menu and the palette. The work is in
-//! `dialogs::add_game` and `dialogs::scan_folder`.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -18,8 +13,6 @@ impl CollectionView {
     }
 
     /// Files dropped on the window: the first one opens "Add game" filled in.
-    /// Only the Collection page takes it, with no dialog open.
-    /// Whether a file dropped now opens Add game.
     fn takes_drop(&self) -> bool {
         self.page == crate::pages::Page::Collection && !crate::console::active() && self.dialog.is_none()
     }
@@ -106,9 +99,6 @@ impl CollectionView {
         true
     }
 
-    /// The whole window lights up while a file is dragged over it, with what
-    /// a drop does. Invisible otherwise; it takes no clicks (no listeners,
-    /// not occluding), only the drag-over style.
     pub(super) fn render_drop_target(&self) -> Option<Stateful<Div>> {
         if !self.takes_drop() {
             return None;

@@ -1,8 +1,3 @@
-//! `HERONITE_DEBUG_UPDATE=<state>`: the update UI in a given state, with a
-//! made-up release, for screenshots. `simulate` walks the whole flow (the
-//! download is faked, Restart opens "What's new"). Nothing is requested,
-//! written or restarted.
-
 use std::time::Duration;
 
 use gpui_kit::*;
@@ -33,9 +28,7 @@ const NOTES: &str = "**Download:** `Heronite-x86_64.AppImage` runs on any distri
 /// Steps of the faked download (about 4 s).
 const STEPS: u64 = 40;
 
-/// The key updates are checked against: the release key, or in debug builds
-/// `HERONITE_DEBUG_UPDATE_KEY` (end-to-end tests with a local release signed
-/// by a test key). Release builds never read it.
+/// The key updates are checked against: the release key, or in debug builds `HERONITE_DEBUG_UPDATE_KEY` (end-to-end tests with a local release signed by a test key).
 pub(super) fn public_key() -> String {
     #[cfg(debug_assertions)]
     if let Some(key) = crate::env::value("HERONITE_DEBUG_UPDATE_KEY") {
@@ -45,8 +38,7 @@ pub(super) fn public_key() -> String {
     heronite_update::PUBLIC_KEY.to_string()
 }
 
-/// The made-up copy without `HERONITE_DEBUG_UPDATE_PACKAGE`: an AppImage, on
-/// Windows the setup's (`portable` for a portable copy).
+/// The made-up copy without `HERONITE_DEBUG_UPDATE_PACKAGE`: an AppImage, on Windows the setup's (`portable` for a portable copy).
 #[cfg(not(windows))]
 fn default_method() -> Method {
     Method::AppImage(heronite_update::Target { appimage: "/tmp/Heronite-x86_64.AppImage".into() })
@@ -138,8 +130,7 @@ impl Updater {
 }
 
 impl Updater {
-    /// `simulate`: Update downloads nothing, the progress runs for a few
-    /// seconds and ends as installed.
+    /// `simulate`: Update downloads nothing, the progress runs for a few seconds and ends as installed.
     pub(super) fn debug_install(&mut self, cx: &mut Context<Self>) {
         let total = self.download_asset().map(|a| a.size).unwrap_or(15_400_000);
         self.phase = Phase::Downloading(Progress { downloaded: 0, total, bytes_per_sec: 0. });

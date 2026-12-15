@@ -1,5 +1,3 @@
-//! Loading the library off the UI thread and applying it to the view.
-
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
@@ -52,8 +50,6 @@ fn load_all(data_paths: &DataPaths, cache: &std::path::Path, include_hidden: boo
     Ok(Loaded { lib, wiki, categories, smart_groups, extras, actions, ask_on_play, covers, stages, families })
 }
 
-/// A first load started just before the window opens, so it runs while the
-/// GPU comes up (~150 ms) instead of after the first frame.
 struct Preload {
     root: std::path::PathBuf,
     include_hidden: bool,
@@ -64,8 +60,6 @@ thread_local! {
     static PRELOAD: std::cell::RefCell<Option<Preload>> = const { std::cell::RefCell::new(None) };
 }
 
-/// Starts loading the library for the window about to open; its view takes
-/// the result (`spawn_load`).
 pub fn preload_library(cx: &App) {
     let data_paths = DataPaths::detect();
     let app_paths = heronite_data::AppPaths::for_data(&data_paths);
@@ -76,8 +70,6 @@ pub fn preload_library(cx: &App) {
     PRELOAD.with(|p| *p.borrow_mut() = Some(Preload { root: data_paths.root, include_hidden, task }));
 }
 
-/// Drops a preload nobody took (the window did not open), so a later view
-/// never gets old data.
 pub fn discard_preload() {
     PRELOAD.with(|p| p.borrow_mut().take());
 }

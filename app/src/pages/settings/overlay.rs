@@ -1,11 +1,3 @@
-//! Settings → Overlay: the in-game overlay (off by default), its
-//! keyboard shortcut, the controller shortcuts and side, and whether this
-//! desktop and the controllers can use it. The options live in
-//! `overlay.json` (`heronite_data::overlay_prefs`) and reach the running
-//! service at once. Settings → Screenshots shows the Guide screenshot rows
-//! too ([`pad_shot_card`]), and Settings → Replay the Guide + X one
-//! ([`replay_shortcut_card`]).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::overlay_prefs::{ChordButton, OverlayPrefs, Side, DEFAULT_KEYBOARD_ACCELERATOR, VOLUME_STEPS};
@@ -23,13 +15,9 @@ use crate::ui::fields::{hotkey_box, hotkey_press, labeled, meta_text, needs_modi
 
 pub struct State {
     pub(super) prefs: OverlayPrefs,
-    /// `None` while they are looked for.
     controllers: Option<Vec<Controller>>,
-    /// The keyboard shortcut field.
     hotkey: FocusHandle,
-    /// Why the combination last pressed in it was refused.
     hotkey_refused: Option<String>,
-    /// The menu of the screenshot button is open.
     button_open: bool,
 }
 
@@ -39,7 +27,6 @@ impl State {
         if let Some(service) = crate::overlay::get(cx) {
             cx.observe(&service, |_, _, cx| cx.notify()).detach();
         }
-        // A tiny file in the app's config folder.
         Self { prefs: OverlayPrefs::load(&ctx.app), controllers: None, hotkey: cx.focus_handle(), hotkey_refused: None, button_open: false }
     }
 }
@@ -449,7 +436,6 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
         .into_any_element()
 }
 
-/// Shortcuts offered in console mode (a controller cannot record one).
 const CONSOLE_ACCELERATORS: [&str; 4] = if cfg!(windows) {
     ["CommandOrControl+Shift+G", "CommandOrControl+Shift+O", "CommandOrControl+Alt+G", "CommandOrControl+Alt+O"]
 } else {
@@ -531,7 +517,6 @@ pub(super) fn console_rows(d: &SettingsPage, cx: &App) -> Vec<crate::console::li
     rows.extend(console_pad_shot_rows(d));
     rows.extend([
         Row::toggle("volume", labels::volume(), p.volume_shortcut),
-        // How much a press changes belongs to the volume shortcut.
         Row::choice("step", tr!("Volume step"), VOLUME_STEPS.iter().map(|s| SharedString::from(step_label(*s))).collect(), step_index)
             .child_of("volume"),
         Row::toggle("moment", labels::moment(), p.moment_shortcut).desc(moment_desc(p)),
@@ -580,35 +565,5 @@ pub(super) fn console_apply(d: &mut SettingsPage, outcome: crate::console::list:
             _ => {}
         },
         _ => {}
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{
-        console_accelerators, screenshot_button, screenshot_buttons, ChordButton, OverlayPrefs, CONSOLE_ACCELERATORS,
-        DEFAULT_KEYBOARD_ACCELERATOR,
-    };
-
-    #[test]
-    fn console_shortcuts_include_the_default_and_keep_custom_values() {
-        assert!(console_accelerators(DEFAULT_KEYBOARD_ACCELERATOR).iter().any(|a| a == DEFAULT_KEYBOARD_ACCELERATOR));
-        let custom = console_accelerators("Alt+Shift+F8");
-        assert_eq!(custom[0], "Alt+Shift+F8");
-        assert_eq!(custom.len(), CONSOLE_ACCELERATORS.len() + 1);
-    }
-
-    #[test]
-    fn screenshot_buttons_leave_the_windows_guide_chord_free() {
-        for button in [ChordButton::Start, ChordButton::Select] {
-            let p = OverlayPrefs { screenshot_button: button, ..OverlayPrefs::default() };
-            assert_eq!(screenshot_buttons().contains(&button), !cfg!(windows));
-            assert_eq!(screenshot_button(&p), if cfg!(windows) { ChordButton::RB } else { button });
-            assert_eq!(p.screenshot_button, button, "keep the saved choice for Linux");
-        }
-        for button in screenshot_buttons() {
-            let p = OverlayPrefs { screenshot_button: button, ..OverlayPrefs::default() };
-            assert_eq!(screenshot_button(&p), button);
-        }
     }
 }

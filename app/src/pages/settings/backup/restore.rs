@@ -1,11 +1,3 @@
-//! Settings → Backups, the restore card: the backups of the folder (and of
-//! one opened from elsewhere), what each holds, putting one back and
-//! removing one.
-//!
-//! Restoring checks the backup, backs up what is there now and restarts the
-//! app, which copies the files before it reads anything
-//! (`heronite_backup::restore`). Refused while a game runs.
-
 use std::path::{Path, PathBuf};
 
 use gpui_kit::prelude::*;
@@ -25,19 +17,13 @@ use crate::ui::icon;
 
 #[derive(Default)]
 pub struct State {
-    /// The backups of the backup folder, newest first (`None` = not read yet).
     list: Option<Vec<Info>>,
-    /// Disk space they take together.
     folder_bytes: Option<u64>,
-    /// Backups opened from another folder, and that folder.
     other: Option<(PathBuf, Vec<Info>)>,
-    /// The backup whose details are open.
     open: Option<PathBuf>,
-    /// The parts of the open backup to restore.
     parts: Vec<Part>,
     confirm: Option<Confirm>,
     busy: bool,
-    /// Last result (`true` = error).
     notice: Option<(String, bool)>,
 }
 

@@ -1,14 +1,3 @@
-//! The last stage: the installed game becomes a local game of the
-//! Collection (`sideload_apps/library.json`), with its settings
-//! (`GamesConfig/<app>.json`) and its other ways to start as the game's own
-//! actions (`local_library/actions.json`).
-//!
-//! From the script's settings: `system.env` and the Wine DLL overrides become
-//! environment variables, `dxvk` / `vkd3d` / `dxvk_nvapi` / `esync` /
-//! `fsync` and `system.gamemode` / `mangohud` their switches, `game.args`
-//! the launch arguments. Settings with no counterpart are listed in the
-//! outcome's notes.
-
 use std::path::Path;
 
 use heronite_data::game_actions::{self, Action as GameAction, ActionKind};
@@ -36,9 +25,7 @@ const SYSTEM_SWITCHES: [(&str, &str); 2] = [("gamemode", "useGameMode"), ("mango
 const WINE_HANDLED: [&str; 4] = ["overrides", "version", "dxvk_version", "vkd3d_version"];
 const SYSTEM_HANDLED: [&str; 4] = ["env", "disable_runtime", "prefer_system_libs", "exclude_processes"];
 
-/// `WINEDLLOVERRIDES` from a map of DLL -> mode (`n,b`, `native`,
-/// `builtin`, `disabled`, empty = disabled). Same modes grouped, in a fixed
-/// order; unknown modes are left out.
+/// `WINEDLLOVERRIDES` from a map of DLL -> mode (`n,b`, `native`, `builtin`, `disabled`, empty = disabled).
 pub fn dll_overrides(overrides: &[(String, String)]) -> String {
     const ORDER: [&str; 6] = ["n,b", "b,n", "b", "n", "d", ""];
     let mut groups: Vec<Vec<String>> = vec![Vec::new(); ORDER.len()];
@@ -65,8 +52,7 @@ fn env_value(env: &[(String, String)]) -> Value {
     Value::Array(env.iter().map(|(k, v)| json!({ "key": k, "value": v })).collect())
 }
 
-/// `runAs` that pins the platform when the file itself says otherwise (a
-/// `.bat` started through Wine).
+/// `runAs` that pins the platform when the file itself says otherwise (a `.bat` started through Wine).
 fn run_as(platform: SideloadPlatform, exe: &str) -> Option<String> {
     let detected = match detect_executable_kind(exe, &SystemProbe) {
         ExecutableKind::Linux => Some(SideloadPlatform::Linux),

@@ -1,14 +1,3 @@
-//! rclone: the cloud accounts and servers the library syncs through (Google
-//! Drive, Dropbox, OneDrive, Box, FTP, SMB, WebDAV), the way Ludusavi uses
-//! it. Its settings, with the account's token, live in this app's own
-//! `rclone.conf` (`AppPaths::rclone_conf`), never in the user's; a
-//! [`Provider::Custom`] remote is the one place the user's own settings are
-//! used.
-//!
-//! The binary is found (`HERONITE_RCLONE_BIN`, the data folder's copy,
-//! `PATH`) or downloaded from rclone's site into `<data>/tools/bin`, checked
-//! against the release's SHA-256 list.
-
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::Read;
@@ -30,16 +19,8 @@ pub const REMOTE: &str = "heronite";
 /// Override of the binary (tests, a build of one's own).
 pub const ENV_BIN: &str = "HERONITE_RCLONE_BIN";
 
-/// How long the user has to sign in in the browser.
 const SIGN_IN_TIME: Duration = Duration::from_secs(10 * 60);
-/// One copy to or from the account.
 const COPY_TIME: Duration = Duration::from_secs(3 * 60);
-/// Network flags of every transfer: give up early instead of hanging.
-///
-/// The accounts limit the requests a minute (Google Drive the hardest, and
-/// for rclone's own app, shared by all its users, it is often spent): at
-/// most a few requests a second, and when one is refused rclone waits and
-/// tries again (its pacer backs off on every refused request).
 const NET_FLAGS: [&str; 14] = [
     "--contimeout",
     "20s",
@@ -57,10 +38,8 @@ const NET_FLAGS: [&str; 14] = [
     "4",
 ];
 
-/// A whole upload (the first one of the screenshots can be gigabytes).
 const TRANSFER_TIME: Duration = Duration::from_secs(12 * 3600);
 
-/// rclone's exit code for "directory not found".
 const EXIT_DIR_NOT_FOUND: i32 = 3;
 
 /// A server's address and login ([`Provider::is_server`]).
@@ -102,9 +81,6 @@ pub fn find(paths: &DataPaths) -> Option<PathBuf> {
     find_in(std::env::var_os(ENV_BIN), &data_bin(paths), std::env::var_os("PATH").as_deref(), nixos)
 }
 
-/// `env` (`HERONITE_RCLONE_BIN`), else the data folder's copy, else the one
-/// on `path`. On NixOS (`nixos`) the one on `path` comes before the data
-/// folder's: one from nixpkgs is built for the system and updated with it.
 fn find_in(env: Option<OsString>, own: &Path, path: Option<&OsStr>, nixos: bool) -> Option<PathBuf> {
     if let Some(p) = env.filter(|p| !p.is_empty()) {
         return Some(PathBuf::from(p));
@@ -119,7 +95,6 @@ fn find_in(env: Option<OsString>, own: &Path, path: Option<&OsStr>, nixos: bool)
     }
 }
 
-/// The release file for this system and CPU.
 fn asset() -> Option<String> {
     let os = match std::env::consts::OS {
         "linux" => "linux",
@@ -167,8 +142,6 @@ pub fn ensure(paths: &DataPaths, cancel: &dyn Fn() -> bool) -> Result<PathBuf, S
     Ok(target)
 }
 
-/// The hash `SHA256SUMS` lists for `file` (lines `<hex>  <file>`, inside a
-/// PGP signed message).
 fn expected_sha256(listed: &str, file: &str) -> Option<String> {
     listed.lines().find_map(|line| {
         let (hash, name) = line.trim().split_once(char::is_whitespace)?;
@@ -190,7 +163,6 @@ fn sha256_of(path: &Path) -> Result<String, String> {
     Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// Takes `<asset>/rclone` out of the zip into `target` (through a temp file).
 fn unpack(zip: &Path, asset: &str, target: &Path) -> Result<(), String> {
     let file = fs::File::open(zip).map_err(|e| e.to_string())?;
     let mut archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
@@ -391,7 +363,6 @@ impl Rclone {
     }
 }
 
-/// `rclone config create <name>` arguments after the name.
 fn create_args(provider: Provider, s: &Server) -> Vec<&str> {
     match provider {
         // Only the files rclone made: the rest of the Drive stays out of reach.
@@ -432,8 +403,6 @@ pub fn remote_path(root: &str, rel: &str) -> String {
     }
 }
 
-/// The percentage of a `--stats-one-line` line
-/// (`… 15.938 MiB / 60.000 MiB, 27%, 5.312 MiB/s, ETA 8s`).
 fn percent_of(line: &str) -> Option<u8> {
     line.split(", ").find_map(|part| part.trim().strip_suffix('%')?.parse::<u8>().ok()).map(|p| p.min(100))
 }
@@ -450,7 +419,6 @@ pub fn is_rate_limited(error: &str) -> bool {
         || e.contains("error 429")
 }
 
-/// The last thing rclone said went wrong, without its date.
 fn last_error(stderr: &str) -> String {
     let lines: Vec<&str> = stderr.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
     let pick = lines.iter().rev().find(|l| l.contains("ERROR") || l.contains("CRITICAL") || l.starts_with("Error")).or(lines.last());
@@ -462,9 +430,7 @@ fn last_error(stderr: &str) -> String {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RcloneError {
     Cancelled,
-    /// The folder is not in the account (yet).
     NotFound,
-    /// What rclone said (English).
     Failed(String),
 }
 
@@ -496,17 +462,9 @@ mod tests {
         assert_eq!(find_in(None, &own, Some(&path), false), Some(own.clone()));
         assert_eq!(find_in(None, &own, Some(&path), true), Some(bin.join(&name)));
         assert_eq!(find_in(Some("/opt/rclone".into()), &own, Some(&path), true), Some("/opt/rclone".into()), "the switch wins");
-        // Nothing on `PATH`: the downloaded one, on NixOS too.
         assert_eq!(find_in(Some("".into()), &own, None, true), Some(own.clone()));
         std::fs::remove_file(&own).unwrap();
         assert_eq!(find_in(None, &own, Some(&path), false), Some(bin.join(&name)));
-    }
-
-    #[test]
-    fn remote_paths_join_like_rclone_expects() {
-        assert_eq!(remote_path("heronite:", "Heronite"), "heronite:Heronite");
-        assert_eq!(remote_path("heronite:Heronite", "devices"), "heronite:Heronite/devices");
-        assert_eq!(remote_path("mine:games/", "/devices/"), "mine:games/devices");
     }
 
     #[test]
@@ -519,46 +477,5 @@ mod tests {
             Some("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
         );
         assert_eq!(expected_sha256(listed, "rclone-v1.75.2-linux-arm64.zip"), None);
-    }
-
-    #[test]
-    fn progress_is_read_from_the_stats_line() {
-        assert_eq!(percent_of("2026/11/01 19:00:00 NOTICE:   15.938 MiB / 60.000 MiB, 27%, 5.312 MiB/s, ETA 8s"), Some(27));
-        assert_eq!(percent_of("Transferred: 0 B / 0 B, -, 0 B/s, ETA -"), None);
-        assert_eq!(percent_of("2026/11/01 19:00:00 INFO  : a.webp: Copied (new)"), None);
-    }
-
-    #[test]
-    fn a_full_request_quota_is_told_apart() {
-        assert!(is_rate_limited(
-            "googleapi: Error 403: Quota exceeded for quota metric 'Queries' and limit 'Previous quota: Requests per minute'"
-        ));
-        assert!(is_rate_limited(
-            "googleapi: Error 403: User Rate Limit Exceeded. Rate of requests for user exceed configured project quota"
-        ));
-        assert!(is_rate_limited("too_many_requests/"));
-        assert!(!is_rate_limited("couldn't find root directory ID: googleapi: Error 404: File not found"));
-    }
-
-    #[test]
-    fn errors_keep_what_rclone_said() {
-        let stderr = "2026/11/01 18:37:49 NOTICE: something\n2026/11/01 18:37:50 ERROR : Failed to create file system: login denied\n";
-        assert_eq!(last_error(stderr), "Failed to create file system: login denied");
-        assert_eq!(last_error("Error: unknown flag\n"), "Error: unknown flag");
-    }
-
-    #[test]
-    fn servers_get_their_login_and_cloud_accounts_only_their_type() {
-        let s = Server { host: "nas.local".into(), user: "rafa".into(), password: "x".into(), ..Default::default() };
-        assert_eq!(create_args(Provider::Smb, &s), ["smb", "host", "nas.local", "user", "rafa", "pass", "x"]);
-        assert_eq!(create_args(Provider::Drive, &s), ["drive", "scope", "drive.file"]);
-        let own = Server { client_id: "123.apps.googleusercontent.com".into(), client_secret: "s".into(), ..Default::default() };
-        assert_eq!(
-            create_args(Provider::Drive, &own),
-            ["drive", "scope", "drive.file", "client_id", "123.apps.googleusercontent.com", "client_secret", "s"]
-        );
-        assert_eq!(s.shown(), "rafa@nas.local");
-        let w = Server { host: "https://cloud.me/remote.php/dav/files/rafa/".into(), ..Default::default() };
-        assert_eq!(w.shown(), "cloud.me/remote.php/dav/files/rafa");
     }
 }

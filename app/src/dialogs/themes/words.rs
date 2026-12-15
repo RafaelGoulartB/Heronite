@@ -1,13 +1,3 @@
-//! How the theme screens word things: every error of the themes engine and
-//! of the lists as a sentence (the engine's text stays as a detail for the
-//! theme's author), where a theme came from and what that guarantees, and
-//! what a theme changes.
-//!
-//! The trust words say only what the code checks: an entry of a list is
-//! installed when its package is the one the list names (SHA-256); nobody
-//! reviews a file the user picks. Nothing in a theme runs: a layout only
-//! arranges what the app draws.
-
 use heronite_i18n::tr;
 use heronite_themes::index::IndexError;
 use heronite_themes::lists::{host_of, is_local, ListError, Origin};
@@ -136,7 +126,6 @@ pub fn origin(o: &Origin, checkout: bool) -> String {
     }
 }
 
-/// What that origin guarantees.
 pub fn guarantee(o: &Origin) -> String {
     match o {
         Origin::Heronite => tr!("Its package is checked against the Heronite list (SHA-256) before anything is installed.").into(),
@@ -164,7 +153,6 @@ pub fn list_name(url: &str, builtin: bool, checkout: bool) -> String {
     }
 }
 
-/// A scheme's name.
 pub fn scheme(s: BaseScheme) -> &'static str {
     match s {
         BaseScheme::Dark => tr!("Dark"),

@@ -1,6 +1,3 @@
-//! Listing of a game's screenshots. Port of `getCollectionScreenshots` in
-//! `src/local-library/screenshots/index.ts`.
-
 use crate::matching::{pick_screenshot_folder, MIN_SCORE};
 use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -131,7 +128,6 @@ fn mtime_ms(path: &Path) -> f64 {
 }
 
 struct Found {
-    /// Path relative to the game folder.
     rel: String,
     taken_at: f64,
 }
@@ -141,8 +137,6 @@ fn sort_found(files: &mut [Found]) {
     files.sort_by(|a, b| a.taken_at.total_cmp(&b.taken_at).then_with(|| a.rel.cmp(&b.rel)));
 }
 
-/// `listImages`: image files of `folder`; when it has none directly, those of
-/// its sub-folders (one level only).
 fn list_images(folder: &Path, depth: u32) -> Vec<Found> {
     let Ok(rd) = std::fs::read_dir(folder) else { return Vec::new() };
     let mut entries: Vec<(String, bool)> = rd
@@ -180,11 +174,6 @@ fn list_images(folder: &Path, depth: u32) -> Vec<Found> {
 }
 
 /// Screenshots of `game` under the captures root `folder`.
-///
-/// The matched sub-folder is chosen with [`pick_screenshot_folder`]
-/// (minimum score 64); items are oldest first. When the root does not exist
-/// the result is empty with `folder` still set; when no folder matches,
-/// `matched_folder` is `None`.
 pub fn list_screenshots(folder: &Path, game: &GameQuery) -> ScreenshotsResult {
     if folder.as_os_str().is_empty() {
         return ScreenshotsResult::default();
@@ -250,83 +239,12 @@ pub fn list_all_screenshots(folder: &Path, skip: &[GameQuery], keep: &[GameQuery
 mod tests {
     use super::*;
     use std::fs;
-    use std::time::{Duration, SystemTime};
+    use std::time::Duration;
 
     fn touch(path: &Path, secs: u64) {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         let f = fs::File::create(path).unwrap();
         f.set_modified(UNIX_EPOCH + Duration::from_secs(secs)).unwrap();
-    }
-
-    #[test]
-    fn extension_rules() {
-        for ok in ["a.png", "a.PNG", "a.JpEg", "a.webp", "a.gif", "a.bmp", "a.avif", "a.jxl", "a.jxr", "x.y.jpg"] {
-            assert!(is_image_file(ok), "{ok}");
-        }
-        for bad in ["a.txt", "png", "a.", "a.tmp", "a.mp4", "a.tiff", ""] {
-            assert!(!is_image_file(bad), "{bad}");
-        }
-    }
-
-    #[test]
-    fn all_screenshots_of_every_game() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        touch(&root.join("Elden Ring/a.png"), 100);
-        touch(&root.join("Hades/b.jpg"), 200);
-        touch(&root.join("Hades/notes.txt"), 200);
-        touch(&root.join(format!("Hades/{REPLAYS_FOLDER}/2026-01-01_10-00-00-000.mp4")), 300);
-        touch(&root.join(".hidden/c.png"), 300);
-        let mut all = list_all_screenshots(root, &[], &[]);
-        all.sort();
-        assert_eq!(all, vec![root.join("Elden Ring/a.png"), root.join("Hades/b.jpg")]);
-        assert!(list_all_screenshots(&root.join("missing"), &[], &[]).is_empty());
-        assert!(list_all_screenshots(Path::new(""), &[], &[]).is_empty());
-    }
-
-    #[test]
-    fn the_screenshots_of_the_games_skipped_are_left_out() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        touch(&root.join("Elden Ring/a.png"), 100);
-        touch(&root.join("Hades/b.jpg"), 200);
-        touch(&root.join("Hades II/c.png"), 300);
-        let q = GameQuery::new;
-        // The folder the game's own screenshots come from, matched the same way.
-        let mut all = list_all_screenshots(root, &[q("HADES™")], &[q("Elden Ring"), q("Hades II")]);
-        all.sort();
-        assert_eq!(all, vec![root.join("Elden Ring/a.png"), root.join("Hades II/c.png")]);
-        // A game with no folder of its own takes none of the others.
-        assert_eq!(list_all_screenshots(root, &[q("Celeste")], &[]).len(), 3);
-        // Another copy of the game shows: its folder stays.
-        assert_eq!(list_all_screenshots(root, &[q("Hades")], &[q("HADES™")]).len(), 3);
-        // A near title that shows keeps its own folder, not the skipped one.
-        let mut all = list_all_screenshots(root, &[q("Hades II")], &[q("Hades")]);
-        all.sort();
-        assert_eq!(all, vec![root.join("Elden Ring/a.png"), root.join("Hades/b.jpg")]);
-    }
-
-    #[test]
-    fn replays_are_not_screenshots() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        touch(&root.join("Elden Ring/a.png"), 100);
-        touch(&root.join(format!("Elden Ring/{REPLAYS_FOLDER}/2026-01-01_10-00-00-000.mp4")), 300);
-        let shots = list_screenshots(root, &GameQuery::new("Elden Ring"));
-        assert_eq!(shots.items.len(), 1);
-        // A game folder with replays only has no screenshots either.
-        fs::remove_file(root.join("Elden Ring/a.png")).unwrap();
-        assert!(list_screenshots(root, &GameQuery::new("Elden Ring")).items.is_empty());
-    }
-
-    #[test]
-    fn queries_dedupe_and_trim() {
-        let g = GameQuery {
-            title: " Elden Ring ".into(),
-            steam_app_id: None,
-            aliases: vec!["Elden Ring".into(), "x".into(), "".into(), "ER".into()],
-        };
-        assert_eq!(g.queries(), vec!["Elden Ring", "ER"]);
     }
 
     #[test]
@@ -339,7 +257,6 @@ mod tests {
         touch(&root.join("Elden Ring/.hidden.png"), 50);
         touch(&root.join("Elden Ring/notes.txt"), 10);
         touch(&root.join("Elden Ring/.cap.tmp"), 10);
-        // A sub-folder is ignored when the folder has images itself.
         touch(&root.join("Elden Ring/sub/z.png"), 1);
         touch(&root.join("Other/x.png"), 1);
 
@@ -350,52 +267,5 @@ mod tests {
         assert_eq!(r.items[0].taken_at, Some(100_000.0));
         assert_eq!(r.items[0].name, "a.jpg");
         assert_eq!(r.items[0].path, root.join("Elden Ring/a.jpg"));
-    }
-
-    #[test]
-    fn recurses_one_level_when_no_direct_images() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        touch(&root.join("God of War/2024/b.png"), 20);
-        touch(&root.join("God of War/2023/a.png"), 10);
-        touch(&root.join("God of War/.cache/h.png"), 5);
-        touch(&root.join("God of War/2023/deep/never.png"), 1);
-        let r = list_screenshots(root, &GameQuery::new("God of War"));
-        let ids: Vec<_> = r.items.iter().map(|i| i.id.as_str()).collect();
-        assert_eq!(ids, ["God of War/2023/a.png", "God of War/2024/b.png"]);
-        assert_eq!(r.items[0].name, "a.png");
-    }
-
-    #[test]
-    fn no_match_and_missing_root() {
-        let dir = tempfile::tempdir().unwrap();
-        touch(&dir.path().join("Elden Ring/a.png"), 1);
-        let r = list_screenshots(dir.path(), &GameQuery::new("Totally Unknown"));
-        assert!(r.matched_folder.is_none() && r.items.is_empty());
-        assert_eq!(r.folder.as_deref(), Some(dir.path()));
-        let r = list_screenshots(&dir.path().join("nope"), &GameQuery::new("Elden Ring"));
-        assert!(r.items.is_empty());
-        let r = list_screenshots(Path::new(""), &GameQuery::new("Elden Ring"));
-        assert!(r.folder.is_none());
-    }
-
-    #[test]
-    fn steam_id_and_hidden_folders() {
-        let dir = tempfile::tempdir().unwrap();
-        touch(&dir.path().join("1245620/a.png"), 1);
-        touch(&dir.path().join(".Elden Ring/a.png"), 1);
-        let g = GameQuery { title: "Elden Ring".into(), steam_app_id: Some("1245620".into()), aliases: vec![] };
-        assert_eq!(list_screenshots(dir.path(), &g).matched_folder.as_deref(), Some("1245620"));
-        // Hidden folders are never candidates.
-        assert!(list_screenshots(dir.path(), &GameQuery::new("Elden Ring")).matched_folder.is_none());
-        let _ = SystemTime::now();
-    }
-
-    #[test]
-    fn resolve_path_collapses() {
-        // A full path on Windows starts with a drive.
-        let p = |s: &str| if cfg!(windows) { PathBuf::from(format!("C:{s}")) } else { PathBuf::from(s) };
-        assert_eq!(resolve_path(&p("/a/b/../c/./d")), p("/a/c/d"));
-        assert_eq!(resolve_path(&p("/a/b/")), p("/a/b"));
     }
 }

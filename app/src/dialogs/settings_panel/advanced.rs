@@ -1,7 +1,3 @@
-//! The panel's "Launch" section (Heroic's Advanced tab): arguments, offline
-//! and updates, language, scripts, programs alongside, then the advanced
-//! part (alternative exe, logs, runtime, umu, presets, wrappers, variables).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -150,8 +146,6 @@ impl SettingsPanel {
             .when(self.has_preview(), |c| c.child(self.preview_section(cx)))
     }
 
-    /// A Steam game on Windows: Steam starts it as it is, and Heronite runs
-    /// its scripts and programs alongside around it.
     fn steam_direct_tab(&mut self, cx: &mut Context<Self>) -> Div {
         let mut col = column();
         if heronite_launch::steam_extras::supported() {
@@ -369,7 +363,6 @@ impl SettingsPanel {
 }
 
 impl SettingsPanel {
-    /// `lastUsedLaunchOption` as stored, if it is still one of the game's.
     fn launch_option_current(&self) -> Option<heronite_launch::launch_option::LaunchOption> {
         self.settings
             .get(heronite_launch::launch_option::KEY)

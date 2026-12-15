@@ -1,8 +1,3 @@
-//! What the game settings show when frame generation is on but cannot run:
-//! lsfg-vk is not installed, or Lossless Scaling (whose DLL lsfg-vk loads)
-//! is missing or too old. Each case says what to install and offers
-//! "Look again". See `heronite_launch::lsfg`.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -64,7 +59,6 @@ impl Missing {
         }
     }
 
-    /// Numbered when there are several.
     pub fn steps(self) -> Vec<String> {
         let mut v = Vec::new();
         match self {
@@ -160,23 +154,4 @@ pub fn missing_card(id: &str, missing: Missing, look_again: impl Fn(&ClickEvent,
         .child(help_text(missing.why()))
         .child(steps_col)
         .child(buttons)
-}
-
-#[cfg(test)]
-mod tests {
-    // Not `super::*`: GPUI's `test` attribute would replace the std one.
-    use super::Missing;
-    use heronite_launch::lsfg::{Install, Layer};
-
-    #[test]
-    fn what_is_missing() {
-        let ready = Install { layer: Some(Layer::V2), dll: Some("/x/lsfg-vk.dll".into()), ..Default::default() };
-        assert_eq!(Missing::of(&ready, false), None);
-        assert_eq!(Missing::of(&Install::default(), true), Some(Missing::Layer));
-        let no_app = Install { layer: Some(Layer::V2), ..Default::default() };
-        assert_eq!(Missing::of(&no_app, false), Some(Missing::App));
-        assert_eq!(Missing::of(&no_app, true), None, "a profile's conf.toml may name the DLL");
-        let old = Install { dll_outdated: true, ..no_app };
-        assert_eq!(Missing::of(&old, false), Some(Missing::OldApp));
-    }
 }

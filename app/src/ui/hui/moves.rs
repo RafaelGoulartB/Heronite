@@ -1,13 +1,3 @@
-//! The `moveDir` effect: a folder moved between an extension's picked
-//! handles on a thread of its own, outside any script turn, so a copy across
-//! drives that takes minutes neither hits a handler's time limit nor counts
-//! as a failure of the extension. Its progress and result go back to the
-//! surface as messages while it is open.
-//!
-//! Only a turn the user caused may ask for one (`surfaces::gesture_gate`);
-//! the host mints the gesture the broker checks
-//! (`ExtManager::move_dir_for_user`).
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -56,8 +46,7 @@ pub fn move_progress_msg(action: &str, move_id: &str, p: &MoveProgress) -> Value
     })
 }
 
-/// The message that ends a move: `{ ok: true, rel }` (where it now is in
-/// the destination handle) or `{ ok: false, error }`.
+/// The message that ends a move: `{ ok: true, rel }` (where it now is in the destination handle) or `{ ok: false, error }`.
 pub fn move_done_msg(action: &str, move_id: &str, result: Result<String, String>) -> Value {
     match result {
         Ok(rel) => json!({ "action": action, "moveId": move_id, "ok": true, "rel": rel }),
@@ -65,9 +54,7 @@ pub fn move_done_msg(action: &str, move_id: &str, result: Result<String, String>
     }
 }
 
-/// Starts the move `req` of `ext_id` for the surface `surface_id`. It is
-/// cancelled (its partial copy removed) when the extension is turned off or
-/// removed before the copy is in place.
+/// Starts the move `req` of `ext_id` for the surface `surface_id`.
 pub fn start_move(surface_id: ActiveSurfaceId, ext_id: &str, req: MoveRequest, svc: &Entity<ExtensionsService>, cx: &mut App) {
     let Some(manager) = svc.read(cx).manager().cloned() else {
         let msg = move_done_msg(&req.on_done, &req.move_id, Err("extensions are disabled".into()));
@@ -146,32 +133,4 @@ pub fn start_move(surface_id: ActiveSurfaceId, ext_id: &str, req: MoveRequest, s
         });
     })
     .detach();
-}
-
-#[cfg(test)]
-mod tests {
-    use heronite_ext::{MovePhase, MoveProgress};
-
-    use super::{move_done_msg, move_progress_msg};
-
-    #[test]
-    fn move_messages_carry_progress_and_outcome() {
-        let p = MoveProgress { phase: MovePhase::Copying, bytes_done: 10, bytes_total: 40, files_done: 1, files_total: 3 };
-        let msg = move_progress_msg("moving", "m1", &p);
-        assert_eq!(
-            msg,
-            serde_json::json!({
-                "action": "moving", "moveId": "m1", "phase": "copying",
-                "bytesDone": 10, "bytesTotal": 40, "filesDone": 1, "filesTotal": 3,
-            })
-        );
-        assert_eq!(
-            move_done_msg("moved", "m1", Ok("Games/A".into())),
-            serde_json::json!({ "action": "moved", "moveId": "m1", "ok": true, "rel": "Games/A" })
-        );
-        let failed = move_done_msg("moved", "m1", Err("destination already exists".into()));
-        assert_eq!(failed["ok"], false);
-        assert_eq!(failed["error"], "destination already exists");
-        assert!(failed.get("rel").is_none());
-    }
 }

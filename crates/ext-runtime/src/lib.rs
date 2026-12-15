@@ -1,20 +1,6 @@
 //! The sandbox every kind of extension's scripts run in: QuickJS
 //! (`rquickjs`) with no `eval`, no `Function` constructor, no `WeakRef`,
-//! no `performance`, no network and no files. What a script may reach is
-//! only what its host hands it.
-//!
-//! - [`session`]: one-shot sessions, a fresh runtime on a thread of its
-//!   own per lookup, with the limits of [`Limits`] (metadata sources).
-//! - [`PersistentEngine`]: one runtime kept for the life of an extension
-//!   process, its package's modules loaded from memory ([`loader`]),
-//!   handlers invoked and events delivered within a turn budget, and host
-//!   calls answered asynchronously ([`proto`]).
-//! - [`html`] and [`xml`]: read-only documents a script asks with
-//!   selectors or paths; the documents stay on the host side.
-//! - [`convert`]: values between the script and the host, as JSON, capped.
-//!
-//! Bytecode is compiled in memory from the text of the package the host
-//! checked, and never read from disk.
+//! no `performance`, no network and no files.
 
 mod arrays;
 pub mod convert;
@@ -33,8 +19,6 @@ pub use limits::Limits;
 pub use persistent::{PersistentEngine, TurnClock, ACTIVATE_BUDGET, DEFAULT_TURN_BUDGET, MAX_TIMERS, MIN_TIMER_DELAY};
 pub use session::{session, stuck, CallError, Calls, Limit, Script, SessionHost, Watch, GRACE, MAX_STUCK, MAX_STUCK_PER_EXTENSION};
 
-/// What a context offers besides the base objects: no `eval` (nor the
-/// `Function` constructor, which needs it), no `performance`, no `WeakRef`.
 type Intrinsics = (
     intrinsic::Date,
     intrinsic::RegExpCompiler,
@@ -54,8 +38,6 @@ pub fn describe(ctx: &Ctx<'_>, e: rquickjs::Error) -> String {
     exception_text(&ctx.catch())
 }
 
-/// The text of a thrown value: `Name: message` and its stack, at most 2000
-/// characters.
 pub(crate) fn exception_text(v: &Value<'_>) -> String {
     let text = |o: &Object<'_>, k: &str| o.get::<_, Option<rquickjs::Coerced<String>>>(k).ok().flatten().map(|s| s.0);
     let out = match v.as_object() {

@@ -1,7 +1,3 @@
-//! Image textures for dialogs: a small `ImageStore` hosted in its own entity
-//! so several dialogs (and nested ones) can show covers, thumbnails and
-//! previews without touching the Collection's store.
-
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -145,7 +141,6 @@ pub fn logo_picture(src: Option<ImageSource>) -> Div {
 pub struct GameChains {
     /// The tall cover (its chain, whatever it holds).
     pub tall: Vec<ImageRef>,
-    /// The background.
     pub stage: Vec<ImageRef>,
     /// The game's own square and wide covers (empty: none).
     pub square: Vec<ImageRef>,
@@ -213,7 +208,6 @@ impl GameChains {
 /// box, whatever the picture measures.
 pub struct PictureSizes {
     service: Arc<MetadataService>,
-    /// By address; `None`: asked, and it cannot be read.
     known: HashMap<String, Option<(u32, u32)>>,
     asked: HashSet<String>,
 }

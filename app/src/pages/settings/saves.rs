@@ -1,9 +1,3 @@
-//! Settings → Saves, first card: Ludusavi save backups after play and,
-//! when set, every interval while a game runs.
-//!
-//! Debug: `HERONITE_DEBUG_PAGE=settings:saves`; `HERONITE_DEBUG_SAVES_INTERVAL_OPEN=1`
-//! opens the "Also back up while playing" choice.
-
 use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -24,7 +18,6 @@ use crate::ui::icon;
 
 const FORMATS: [(&str, &str); 2] = [("zip", "Zip"), ("simple", n_!("Simple folder"))];
 const COMPRESSIONS: [(&str, &str); 4] = [("none", n_!("None")), ("deflate", "Deflate"), ("bzip2", "Bzip2"), ("zstd", "Zstd")];
-/// `ludusavi.intervalMinutes` choices; `None` = only after play.
 const INTERVALS: [(Option<u32>, &str); 5] = [
     (None, n_!("Off")),
     (Some(15), n_!("Every 15 minutes")),
@@ -43,7 +36,6 @@ fn interval_label(minutes: Option<u32>) -> String {
 }
 
 pub struct State {
-    /// `None` while detecting, `Some(None)` when Ludusavi was not found.
     detected: Option<Option<LudusaviDetected>>,
     detecting: bool,
     binary: Entity<InputState>,
@@ -380,7 +372,6 @@ pub fn render(d: &mut SettingsPage, _window: &mut Window, cx: &mut Context<Setti
         .into_any_element()
 }
 
-/// What a backup while playing is and is not.
 const INTERVAL_HELP: &str = n_!("Starts with the next game you launch. Ludusavi copies the save files as they are at that moment: a game saving during the copy can leave a mixed backup, so the backup after the game closes is the one to trust. Nothing is restored on its own.");
 
 /// Console mode rows of Saves: Ludusavi, then restoring.
@@ -427,7 +418,6 @@ pub(super) fn console_rows(d: &SettingsPage, cx: &App) -> Vec<crate::console::li
         );
     }
     if d.saves.missing() {
-        // What to install first; restoring needs Ludusavi too.
         rows.splice(1..1, crate::ui::ludusavi::missing_rows("lu"));
     }
     if let Some(e) = &l.last_error {
@@ -449,7 +439,6 @@ pub(super) fn console_apply(
     use crate::console::list::{Outcome, Value};
     match &outcome {
         Outcome::Changed(id, Value::Toggle(on)) => match id.as_ref() {
-            // Only off while Ludusavi is missing.
             "lu-enabled" if !*on || !d.saves.missing() => save(d, LudusaviSettingsPatch { enabled: Some(*on), ..Default::default() }, cx),
             "lu-notify-failures" if !*on || !d.saves.missing() => {
                 save(d, LudusaviSettingsPatch { notify_only_on_failure: Some(*on), ..Default::default() }, cx)

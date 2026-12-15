@@ -1,9 +1,3 @@
-//! Spotlight's small parts: the pill buttons, the facts under them (small
-//! labels over values), the genre chips, the cards and the focus ring the
-//! page's tiles share. Each eases into and out of the focus (the fill, the
-//! text, a little growth and the ring follow one spring), so the focus
-//! glides from one to the next instead of jumping.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::organize::release_year;
@@ -19,12 +13,10 @@ use crate::console::{look, motion};
 use crate::icons::Icon;
 use crate::theme;
 
-/// A pill's height, design px.
 pub(super) const BUTTON_H: f32 = 42.;
 /// The facts under the buttons and the genre chips, design px.
 pub(super) const FACTS_H: f32 = 40.;
 pub(super) const CHIPS_H: f32 = 22.;
-/// A card's size and corners, design px.
 pub(super) const CARD_W: f32 = 270.;
 pub(super) const CARD_H: f32 = 124.;
 const CARD_R: f32 = 16.;
@@ -37,8 +29,6 @@ const RING: f32 = 2.5;
 pub(super) const TITLE: f32 = 15.;
 pub(super) const TITLE_H: f32 = 30.;
 
-/// What a card shows: a kicker with its icon, a value, a note and, when it
-/// is known, how far along (0..=1).
 pub(super) struct Card {
     pub icon: Icon,
     pub title: SharedString,
@@ -52,9 +42,7 @@ pub(super) fn glass(a: f32) -> Hsla {
     kit::shade(a)
 }
 
-/// A pill button: an icon and maybe a label (`wide`: the long Play). Idle,
-/// a glass capsule with a thin edge; focused, it fills with the focus colour,
-/// grows a touch and glows.
+/// A pill button: an icon and maybe a label (`wide`: the long Play).
 pub(super) fn button(
     id: (&'static str, usize),
     focused: bool,
@@ -114,8 +102,6 @@ pub(super) fn button(
     })
 }
 
-/// The ring a little way out of a focused tile of the page (`radius`: the
-/// tile's corners), faded by `t`.
 pub(super) fn ring(radius: f32, t: f32) -> Div {
     let colour: Hsla = theme::console_focus().into();
     let gap = u(RING_GAP);
@@ -137,8 +123,7 @@ pub(super) fn ring(radius: f32, t: f32) -> Div {
         }])
 }
 
-/// A section's title ("About this game"). On a page without glass
-/// (Cinema's), over a thin champagne rule.
+/// A section's title ("About this game").
 pub(super) fn section_title(text: &str) -> Div {
     if !look::theme().layouts.showcase_glass {
         let gold: Hsla = theme::console_focus().into();
@@ -194,8 +179,6 @@ pub(super) fn genre_chips(g: &CollectionGame) -> Div {
 }
 
 impl CollectionView {
-    /// Playtime, last played, where it plays (the store's logo and name) and
-    /// the year it came out, each a small label over its value.
     pub(super) fn spotlight_facts(&self, g: &CollectionGame) -> Div {
         let dash = || "\u{2014}".to_string();
         let played = played_time(g).unwrap_or_else(dash);
@@ -218,8 +201,6 @@ impl CollectionView {
         row
     }
 
-    /// Playtime, How Long To Beat (how far along the main story) and the
-    /// journal; the last one only once the journal of the focused game is read.
     pub(super) fn spotlight_cards(&self, g: &CollectionGame) -> Vec<Card> {
         let last = match self.console_last_played(g).as_deref().and_then(played_ago) {
             Some(when) => tr!("Last played: {when}", when = when),

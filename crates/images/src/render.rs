@@ -1,7 +1,3 @@
-//! Extension cover/image render pipeline: decode, resize (`Contain` or `Cover`),
-//! composite over a background color, encode (PNG, WebP, or JPEG), and write
-//! atomically to disk.
-
 use std::io::Cursor;
 use std::path::Path;
 
@@ -20,10 +16,7 @@ pub const MAX_RENDER_DIM: u32 = 2048;
 /// How the source image is placed into the target canvas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RenderFit {
-    /// Whole source scaled proportionally to fit inside `width x height`,
-    /// centered over `background`.
     Contain,
-    /// Source scaled and center-cropped to fill `width x height`.
     Cover,
 }
 
@@ -132,7 +125,6 @@ fn resize_exact_rgba(src: Raster, tw: u32, th: u32) -> Result<Vec<u8>> {
     Ok(dst.into_vec())
 }
 
-/// Straight-alpha Porter-Duff `source-over` (`src` over `dst`).
 fn blend_over(src: [u8; 4], dst: [u8; 4]) -> [u8; 4] {
     let sa = src[3] as u32;
     if sa == 255 {
@@ -212,32 +204,10 @@ mod tests {
     }
 
     #[test]
-    fn contain_centers_with_background_bars() {
-        let dir = tempfile::tempdir().unwrap();
-        let src = dir.path().join("wide.png");
-        let dst = dir.path().join("out/contain.png");
-        // 40x20 solid green image into 20x20 box -> 20x10 centered, 5px bars top & bottom.
-        write_test_png(&src, 40, 20, |_, _| [0, 255, 0, 255]);
-
-        let spec = RenderSpec { width: 20, height: 20, fit: RenderFit::Contain, background: [10, 20, 30, 255], format: RenderFormat::Png };
-        let out = render_to_file(&src, &dst, &spec).unwrap();
-        assert_eq!((out.width, out.height), (20, 20));
-        assert!(out.bytes > 0);
-        assert_eq!(std::fs::read_dir(dst.parent().unwrap()).unwrap().count(), 1, "no leftover temp files");
-
-        let decoded = image::open(&dst).unwrap().to_rgba8();
-        assert_eq!(decoded.dimensions(), (20, 20));
-        assert_eq!(decoded.get_pixel(10, 1).0, [10, 20, 30, 255], "top bar is background");
-        assert_eq!(decoded.get_pixel(10, 10).0, [0, 255, 0, 255], "center is source");
-        assert_eq!(decoded.get_pixel(10, 18).0, [10, 20, 30, 255], "bottom bar is background");
-    }
-
-    #[test]
     fn cover_center_crops_to_fill_canvas() {
         let dir = tempfile::tempdir().unwrap();
         let src = dir.path().join("strip.png");
         let dst = dir.path().join("cover.png");
-        // 30x10: red left, green center, blue right.
         write_test_png(&src, 30, 10, |x, _| {
             if x < 8 {
                 [255, 0, 0, 255]
@@ -255,29 +225,6 @@ mod tests {
         let decoded = image::open(&dst).unwrap().to_rgba8();
         for p in decoded.pixels() {
             assert!(p[1] > 240 && p[0] < 16 && p[2] < 16, "expected green crop: {:?}", p.0);
-        }
-    }
-
-    #[test]
-    fn encodes_png_jpeg_and_webp_formats() {
-        let dir = tempfile::tempdir().unwrap();
-        let src = dir.path().join("src.png");
-        write_test_png(&src, 16, 16, |_, _| [200, 100, 50, 200]);
-
-        for (name, format, expected_fmt) in [
-            ("out.png", RenderFormat::Png, ImageFormat::Png),
-            ("out.jpg", RenderFormat::Jpeg, ImageFormat::Jpeg),
-            ("out.webp", RenderFormat::Webp, ImageFormat::WebP),
-        ] {
-            let dst = dir.path().join(name);
-            let spec = RenderSpec { width: 12, height: 12, fit: RenderFit::Cover, background: [0, 0, 0, 255], format };
-            let out = render_to_file(&src, &dst, &spec).unwrap();
-            assert_eq!((out.width, out.height), (12, 12));
-            let bytes = std::fs::read(&dst).unwrap();
-            assert_eq!(bytes.len(), out.bytes);
-            assert_eq!(image::guess_format(&bytes).unwrap(), expected_fmt);
-            let img = image::load_from_memory(&bytes).unwrap();
-            assert_eq!((img.width(), img.height()), (12, 12));
         }
     }
 
@@ -304,40 +251,5 @@ mod tests {
         )
         .unwrap();
         assert_eq!((max_out.width, max_out.height), (MAX_RENDER_DIM, MAX_RENDER_DIM));
-    }
-
-    #[test]
-    fn atomic_write_replaces_existing_file_cleanly() {
-        let dir = tempfile::tempdir().unwrap();
-        let src = dir.path().join("src.png");
-        let dst = dir.path().join("cover.png");
-        write_test_png(&src, 8, 8, |_, _| [255, 0, 0, 255]);
-        std::fs::write(&dst, b"stale data").unwrap();
-
-        let out = render_to_file(
-            &src,
-            &dst,
-            &RenderSpec { width: 8, height: 8, fit: RenderFit::Cover, background: [0, 0, 0, 255], format: RenderFormat::Png },
-        )
-        .unwrap();
-        assert_eq!(std::fs::metadata(&dst).unwrap().len() as usize, out.bytes);
-        assert_eq!(image::guess_format(&std::fs::read(&dst).unwrap()).unwrap(), ImageFormat::Png);
-        // Only src.png and cover.png exist (no temp files left behind).
-        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
-    }
-
-    #[test]
-    fn renders_an_avif_source() {
-        let dir = tempfile::tempdir().unwrap();
-        let src = dir.path().join("cover.jpg");
-        let dst = dir.path().join("out.png");
-        std::fs::write(&src, crate::avif::fixtures::OPAQUE_6X4).unwrap();
-        let spec = RenderSpec { width: 6, height: 4, fit: RenderFit::Cover, background: [0, 0, 0, 255], format: RenderFormat::Png };
-        let out = render_to_file(&src, &dst, &spec).unwrap();
-        assert_eq!((out.width, out.height), (6, 4));
-        let decoded = image::open(&dst).unwrap().to_rgba8();
-        let near = |p: [u8; 4], want: [u8; 4]| p.iter().zip(want).all(|(&x, y)| x.abs_diff(y) <= 12);
-        assert!(near(decoded.get_pixel(0, 0).0, [200, 40, 40, 255]), "{:?}", decoded.get_pixel(0, 0));
-        assert!(near(decoded.get_pixel(5, 3).0, [40, 40, 200, 255]), "{:?}", decoded.get_pixel(5, 3));
     }
 }

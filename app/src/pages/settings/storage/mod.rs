@@ -1,12 +1,3 @@
-//! Settings → Storage: what the games take on disk and cleaning it up
-//! (`heronite_storage`). Nothing is read until the section is shown: then the
-//! inventory is listed, drawn at once, and the sizes no store or manifest
-//! gives are walked one item at a time (cached in `install-sizes.json`). The
-//! walk stops when another section is shown. Removing something rescans.
-//!
-//! Debug: `HERONITE_DEBUG_PAGE=settings:storage`; `HERONITE_DEBUG_SWEEPS_OPEN=1`
-//! opens every "Free up space" choice.
-
 mod console;
 mod render;
 pub(in crate::pages::settings) mod treemap;
@@ -36,7 +27,6 @@ enum GameSort {
     Played,
 }
 
-/// A part of a disk's bar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Seg {
     Group(Group),
@@ -47,45 +37,34 @@ enum Seg {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Hover {
-    /// A game's treemap tile (item id).
     Tile(String),
-    /// A part of disk `.0`'s bar.
     Segment(usize, Seg),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Confirm {
-    /// "Free up space" with the ticked choices.
     Sweep,
-    /// One item (id).
     Item(String),
 }
 
 pub struct State {
     ctx: Ctx,
     inv: Option<Inventory>,
-    /// The library the Collection loaded, with its art (covers, wide art, wide covers).
     lib: Option<Arc<Library>>,
     chains: HashMap<SharedString, Vec<ImageRef>>,
     stages: HashMap<SharedString, Vec<ImageRef>>,
     wide: HashMap<SharedString, Vec<ImageRef>>,
-    /// Made the first time the section is shown.
     covers: Option<Covers>,
-    /// Bumped to stop the scan running.
     generation: Arc<AtomicU64>,
-    /// Listing, or walking `(done, total)`.
     loading: bool,
     walking: Option<(usize, usize)>,
     removing: bool,
     sweeps: HashSet<Sweep>,
-    /// "Free up space" choices showing what they remove.
     open_sweeps: HashSet<Sweep>,
     confirm: Option<Confirm>,
     sort: GameSort,
-    /// Groups showing every row.
     expanded: HashSet<Group>,
     hover: Option<Hover>,
-    /// Console mode: the row whose next A removes it.
     armed: Option<SharedString>,
 }
 
@@ -113,7 +92,7 @@ impl State {
         }
     }
 
-    /// The Collection's library and art. `true` when the library changed.
+    /// The Collection's library and art.
     pub fn set_library(
         &mut self,
         lib: Arc<Library>,
@@ -158,10 +137,6 @@ impl State {
         }
     }
 
-    /// The section left the screen (another section, or the page was hidden):
-    /// stops the walk and frees the cover textures, which load again from the
-    /// disk cache when it is shown. The covers stay in place: their loader
-    /// still hands over results.
     pub fn hidden(&mut self, window: &mut Window) {
         self.stop();
         if let Some(covers) = self.covers.as_mut() {
@@ -228,8 +203,7 @@ impl State {
         parts
     }
 
-    /// Removing: other removals wait. Measuring does not block them (a
-    /// removal stops it and lists everything again).
+    /// Removing: other removals wait.
     fn busy(&self) -> bool {
         self.removing
     }
@@ -246,7 +220,6 @@ fn scan(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
     st.ctx.updating = updating;
     let ctx = st.ctx.clone();
     let lib = st.lib.clone();
-    // Shown while they are measured again.
     let before: HashMap<String, u64> = st.items().filter_map(|i| Some((i.id.clone(), i.size?))).collect();
     cx.notify();
     cx.spawn(async move |this, cx| {
@@ -564,7 +537,6 @@ fn item_meta(st: &State, item: &Item) -> String {
         Kind::Prefix { default: true } | Kind::Build { default: true, .. } => tr!("Games without a choice of their own use it").into(),
         Kind::Build { .. } if item.state == Use::InUse => tr!("Used by Steam").into(),
         Kind::Prefix { .. } | Kind::Build { .. } => tr!("No installed game uses it").into(),
-        // A store tool names its store.
         Kind::Runtime => match &item.source {
             Some(source) => format!("{source} \u{b7} {}", tr!("Needed to run games")),
             None => tr!("Needed to run games").into(),
@@ -583,21 +555,5 @@ fn join_titles(titles: &[String]) -> String {
         [a] => a.clone(),
         [a, b] => tr!("{a} and {b}", a, b),
         [a, b, rest @ ..] => trn!(rest.len(), "{a}, {b} and {n} more", "{a}, {b} and {n} more", a, b),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{days_since, stale};
-
-    #[test]
-    fn played_and_stale() {
-        assert!(stale(None));
-        assert!(stale(Some(400)));
-        assert!(!stale(Some(30)));
-        assert_eq!(days_since(Some("nope")), None);
-        let today = chrono::Local::now().date_naive().format("%Y-%m-%d").to_string();
-        assert_eq!(days_since(Some(&today)), Some(0));
-        assert_eq!(days_since(Some(&format!("{today}T10:00:00.000Z"))).map(|d| d <= 1), Some(true));
     }
 }

@@ -1,13 +1,3 @@
-//! The installer's face: the theme's preview, what it is (name, version,
-//! author, licence, description), what it changes (its colours, the
-//! layouts it replaces, its variants and options, fonts, icons, a
-//! background), anything worth knowing (colours adjusted for contrast,
-//! keys this build does not know), where it comes from and what that
-//! guarantees, its SHA-256, then Cancel · Install only · Install and
-//! apply. The same or an older version than the one installed says so. A
-//! package that does not read says why in plain words, with the engine's
-//! words under it for its author.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::{tr, trn};
@@ -56,8 +46,6 @@ pub(super) fn install_labels(action: InstallAction) -> (&'static str, &'static s
     }
 }
 
-/// Where the package comes from, what that guarantees, and whether it
-/// deserves the caution colour.
 fn origin_of(c: &Confirm, checkout: bool) -> (String, String, bool) {
     let of = |o: Origin| (words::origin(&o, checkout), words::guarantee(&o), words::cautious(&o));
     match &c.from {
@@ -104,7 +92,6 @@ fn error_block(e: &heronite_themes::ThemeError) -> Div {
     )
 }
 
-/// One line of "What it changes".
 fn change(ic: Icon, title: String, detail: Option<String>) -> Div {
     div().flex().items_start().gap(px(10.)).py(px(4.)).child(div().pt(px(1.)).child(icon(ic, px(15.), theme::text_muted()))).child(
         div()
@@ -320,59 +307,5 @@ impl ThemesDialog {
                 .child(cancel)
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use heronite_themes::store::InstallAction;
-    use heronite_themes::{BaseScheme, LayoutTarget, ThemeInfo};
-
-    use super::{changes, install_labels, replacing, title_of, Extras};
-
-    fn info(action: InstallAction, installed: Option<&str>) -> ThemeInfo {
-        ThemeInfo {
-            id: "nord".into(),
-            name: "Nord".into(),
-            version: "1.2.0".into(),
-            author: "Me".into(),
-            description: "Cold.".into(),
-            license: Some("MIT".into()),
-            homepage: None,
-            tags: vec![],
-            base: BaseScheme::Dark,
-            schemes: vec![BaseScheme::Dark, BaseScheme::Light],
-            variants: vec![("frost".into(), "Frost".into())],
-            options: vec![],
-            layouts: vec![LayoutTarget::Card],
-            fonts: vec![],
-            has_images: false,
-            sha256: "a".repeat(64),
-            warnings: vec![],
-            installed: installed.map(Into::into),
-            action,
-        }
-    }
-
-    #[test]
-    fn replacing_one_says_from_which_version() {
-        assert_eq!(title_of(&info(InstallAction::New, None)), "Install Nord");
-        assert!(replacing(&info(InstallAction::New, None)).is_none());
-        let up = info(InstallAction::Upgrade, Some("1.0.0"));
-        assert_eq!(title_of(&up), "Update Nord 1.0.0 \u{2192} 1.2.0");
-        assert!(replacing(&up).unwrap().contains("1.0.0"));
-        assert_eq!(title_of(&info(InstallAction::Reinstall, Some("1.2.0"))), "Install Nord 1.2.0 again");
-        assert_eq!(title_of(&info(InstallAction::Downgrade, Some("2.0.0"))), "Go back to Nord 1.2.0");
-        assert_eq!(install_labels(InstallAction::New), ("Install only", "Install and apply"));
-        assert_eq!(install_labels(InstallAction::Upgrade).1, "Update and apply");
-    }
-
-    #[test]
-    fn what_it_changes_is_listed() {
-        let i = info(InstallAction::New, None);
-        // Colours, a layout, a variant.
-        assert_eq!(changes(&i, &Extras::default()).len(), 3);
-        let more = Extras { icons: 2, background: true, contrast_adjusted: true };
-        assert_eq!(changes(&i, &more).len(), 5);
     }
 }

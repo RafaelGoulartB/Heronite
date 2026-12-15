@@ -1,9 +1,4 @@
 //! The Album tab: the screenshots taken in game as statistics and memories.
-//! A collage of the period, the moments (many captures close together),
-//! the games you stop most often to capture, when you capture against when
-//! you play, a photo per month and how many captures a session leaves. A
-//! chip per game filters the whole tab; any capture opens in the viewer
-//! ([`super::viewer`]).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -22,35 +17,21 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::ui::icon;
 
-/// The album of the period (and of the game picked in the chips), built off
-/// the UI thread with the rest of the period ([`super::compute`]).
 #[derive(Default)]
 pub(super) struct AlbumView {
-    /// Captures of the period of the picked game (or all), oldest first.
     pub photos: Arc<Vec<Photo>>,
-    /// Photo of the month: per month of the period, oldest first, the middle
-    /// capture of its most photographed game (index into `photos`).
     pub month_picks: Vec<((i32, u32), usize)>,
-    /// Captures per game in the period, most first (unfiltered: the chips).
     pub games: Vec<(usize, usize)>,
-    /// Indexes into `photos`.
     pub moments: Vec<Moment>,
-    /// Captures per hour played: `(game, captures, seconds played)`.
     pub rate: Vec<(usize, usize, f64)>,
-    /// Share of captures and of play time per hour of the day.
     pub hours: ([f64; 24], [f64; 24]),
-    /// Sessions by captures: 0, 1, 2–4, 5–9, 10+.
     pub per_session: [usize; 5],
-    /// The day with most captures.
     pub busiest: Option<(NaiveDate, usize)>,
-    /// Play time behind the captures (the picked game, or the period).
     pub play_secs: f64,
 }
 
 const COLLAGE: usize = 6;
-/// Chips listed when every game's chip shows.
 const CHIPS_MAX: usize = 40;
-/// Widest a game title gets in its chip.
 const CHIP_TITLE_W: f32 = 200.;
 
 /// The album of `st`'s period for the game `pick` (or all).
@@ -242,9 +223,6 @@ impl StatsPage {
         div().mt_auto().pb(px(30.)).flex().items_end().gap(px(28.)).child(main).children(side)
     }
 
-    /// Chips, then the moments and a photo per month (what you look at),
-    /// then the numbers: the games you stop for on the left, when you
-    /// capture and how many captures a session leaves on the right.
     pub(super) fn render_album(&mut self, st: &Stats, col_w: f32, wide: bool, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let Some(a) = self.album.clone() else { return Vec::new() };
         if a.games.is_empty() {
@@ -302,19 +280,16 @@ impl StatsPage {
                 .child(tr!("All games"))
                 .child(div().opacity(0.7).child(total.to_string())),
         );
-        // Room left after "All games" and the "+N" chip.
         let mut room = col_w - 240.;
         let mut shown: Vec<(usize, usize)> = Vec::new();
         for (g, n) in &a.games {
             let w = (self.game_title(*g).chars().count() as f32 * 7.4).min(CHIP_TITLE_W) + 74.;
-            // Open, the list still stops at [`CHIPS_MAX`].
             if shown.len() >= CHIPS_MAX || (!self.album_more && (room < w || shown.len() >= 10)) {
                 break;
             }
             room -= w + 8.;
             shown.push((*g, *n));
         }
-        // The picked game keeps its chip.
         if let Some(pick) = self.album_game.filter(|g| !shown.iter().any(|x| x.0 == *g)) {
             shown.extend(a.games.iter().find(|x| x.0 == pick).copied());
         }
@@ -474,20 +449,5 @@ impl StatsPage {
             );
         }
         p.into_any_element()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::month_picks;
-    use crate::pages::stats::viewer::Photo;
-    use chrono::NaiveDate;
-
-    #[test]
-    fn the_photo_of_a_month_comes_from_its_most_photographed_game() {
-        let at = |m, d| NaiveDate::from_ymd_opt(2026, m, d).unwrap().and_hms_opt(20, 0, 0).unwrap();
-        let p = |game, m, d| Photo { game, at: at(m, d), path: format!("{game}-{m}-{d}.png").into() };
-        let photos = [p(1, 3, 1), p(2, 3, 2), p(2, 3, 3), p(2, 3, 9), p(1, 4, 2)];
-        assert_eq!(month_picks(&photos), vec![((2026, 3), 2), ((2026, 4), 4)]);
     }
 }

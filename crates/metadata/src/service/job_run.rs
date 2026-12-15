@@ -1,12 +1,5 @@
-//! One bulk job, game by game: what it asks for ([`Plan`], from the
-//! arguments and the settings), the Steam tags pass, each game's fetch,
-//! merge and write, and its result.
-//!
-//! The modes map onto the merge's options ([`UpdateMode::merge_flags`]):
-//! Fill = no overwrite (empty fields only) and keep manual; Refresh =
-//! overwrite, keep manual; Replace = overwrite everything. The fields not
-//! chosen go to the merge as left out (`MergeArgs::fields`) and the sources
-//! not chosen are not asked.
+//! One bulk job, game by game: what it asks for ([`Plan`], from the arguments and the settings),
+//! the Steam tags pass, each game's fetch, merge and write.
 
 use std::collections::HashSet;
 use std::panic::{self, AssertUnwindSafe};
@@ -38,34 +31,22 @@ use crate::util::{blank_metadata, now_ms};
 
 type Records = anyhow::Result<IndexMap<String, CollectionGameMetadata>>;
 
-/// A job's arguments resolved against the settings.
 struct Plan {
     mode: Option<UpdateMode>,
     overwrite: bool,
     preserve_manual: bool,
-    /// The older "Skip games that already have metadata".
     skip_fetched: bool,
-    /// The chosen `ALL_FIELDS`, in that order.
     fields: Vec<&'static str>,
-    /// Those some chosen source can fill.
     fillable: Vec<&'static str>,
-    /// `MetadataApplyArgs::only_fields`: `None` when every field is chosen.
     only_fields: Option<Vec<String>>,
-    /// `None` when every source that is on may be asked.
     only_sources: Option<Vec<String>>,
-    /// Steam tags are chosen and on.
     tags: bool,
-    /// Every field from every source: a game no source has is marked as
-    /// failed in its record (`fetchError`), as a fetch of the game does.
     full: bool,
     download: bool,
     pictures: Vec<ArtKind>,
-    /// A family's download: the games (`runner:appName`) with a picture of
-    /// it set by hand, which need none.
     custom: HashSet<String>,
 }
 
-/// What the Steam tags pass did, by Steam app id.
 #[derive(Default)]
 struct TagPass {
     asked: HashSet<String>,
@@ -73,19 +54,14 @@ struct TagPass {
     unreachable: bool,
 }
 
-/// What the details part asks a game for.
 struct Ask {
-    /// `MetadataApplyArgs::only_fields`.
     fields: Option<Vec<String>>,
-    /// Every source for every field: a game none has is marked as failed.
     full: bool,
 }
 
-/// What the details part did with a game.
 struct Details {
     outcome: GameOutcome,
     changes: Vec<FieldChange>,
-    /// The older progress' error line.
     error: Option<String>,
 }
 
@@ -96,9 +72,6 @@ impl Details {
     }
 }
 
-/// The chosen fields whose value differs between `before` and `after`,
-/// with the source of the new value. A picture copied to disk keeps its
-/// URL when the job replaces it: those in `rewritten` changed too.
 fn changed_fields(
     before: Option<&CollectionGameMetadata>,
     after: &CollectionGameMetadata,
@@ -121,9 +94,7 @@ impl MetadataService {
             Some(mode) => mode.merge_flags(),
             None => (args.overwrite_existing == Some(true), args.preserve_manual != Some(false)),
         };
-        // Every field by default: `METADATA_FIELDS` and the kept families'
-        // covers. A family no view uses and the user does not keep is never
-        // filled, unless the job is the download of that family.
+        // Every field by default: `METADATA_FIELDS` and the kept families' covers.
         let families = CoverFamilies::load(&self.paths);
         let every: Vec<&'static str> = METADATA_FIELDS.iter().copied().chain(families.kept_extra_fields()).collect();
         let allowed = |f: &str| match CoverFamily::from_field(f) {
@@ -136,7 +107,6 @@ impl MetadataService {
         };
         let fields: Vec<&'static str> = ALL_FIELDS.into_iter().filter(|f| chosen(f) && allowed(f)).collect();
         let only_fields = (fields != every).then(|| fields.iter().map(|f| f.to_string()).collect());
-        // Naming every details source offered is asking every source.
         let offered: Vec<String> =
             self.bulk_sources(settings).into_iter().filter(|d| self.sources().has_lookup(&d.id)).map(|d| d.id).collect();
         let only_sources = args.sources.clone().filter(|list| !offered.iter().all(|id| list.contains(id)));
@@ -164,14 +134,11 @@ impl MetadataService {
         }
     }
 
-    /// The games (`runner:appName`) with a picture of `kind` set by hand.
     fn custom_art_of(&self, kind: ArtKind) -> HashSet<String> {
         let art: heronite_data::models::ArtFile = heronite_data::json_store::read(&self.paths.art()).unwrap_or_default();
         art.games.into_iter().filter(|(_, a)| kind.of_art(a).is_some_and(|u| !u.is_empty())).map(|(k, _)| k).collect()
     }
 
-    /// `runBulkMetadata`: runs job `id` (the caller owns the queue) and
-    /// returns its final progress, for the caller to publish with `finish`.
     pub(super) fn run_job(&self, id: u64, args: &BulkArgs, on_progress: &dyn Fn(&BulkProgress)) -> BulkProgress {
         {
             let _gate = self.undo_gate.lock();
@@ -186,15 +153,12 @@ impl MetadataService {
         }
         let mut undo = UndoLog::new(id);
         let mut errors: Vec<String> = Vec::new();
-        // A panic (in builds that unwind) ends the job as a stop does: the
-        // games done keep their results and their undo, the others are
-        // listed as stopped.
+        // A panic (in builds that unwind) ends the job as a stop does: the games done keep their
+        // results and their undo, the others are listed as stopped.
         let run = panic::catch_unwind(AssertUnwindSafe(|| {
             self.wait_for_idle_fill();
             let settings = self.metadata_settings();
             let plan = self.plan(args, &settings);
-            // One read for the decisions that need no fetch (skip, nothing
-            // missing); writes are mirrored into it.
             let mut known = get_all_game_metadata(&self.paths);
             let tags = if plan.tags { self.tag_pass(id, &plan, &args.games, &known) } else { TagPass::default() };
 
@@ -239,8 +203,6 @@ impl MetadataService {
         }
     }
 
-    /// Fetches the Steam tags the job's games need, all at once (50 per
-    /// request): Fill asks the games with none, the other modes every game.
     fn tag_pass(&self, id: u64, plan: &Plan, games: &[BulkItem], known: &Records) -> TagPass {
         let records = known.as_ref().ok();
         let before = SteamTagsFile::load(&self.paths);
@@ -276,7 +238,6 @@ impl MetadataService {
         TagPass { asked: todo.into_iter().collect(), changed, unreachable }
     }
 
-    /// One game of the job: its result and the older progress' error line.
     fn job_game(
         &self,
         plan: &Plan,
@@ -299,9 +260,7 @@ impl MetadataService {
         if plan.custom.contains(&key) {
             return (result_of(game, GameOutcome::NoChange(NoChangeReason::NothingMissing), Vec::new()), None);
         }
-        // The user said no source has it: its details are not asked again.
         let in_no_source = stored.is_some_and(|c| record::marked_no_match(c, &game.title));
-        // Every field the job could change is locked.
         let all_locked = stored.is_some_and(|c| !plan.fillable.is_empty() && plan.fillable.iter().all(|f| record::is_locked(c, f)));
         let steam_id = tag_steam_id(game, stored);
         let tag_asked = steam_id.as_ref().is_some_and(|i| tags.asked.contains(i));
@@ -309,9 +268,6 @@ impl MetadataService {
             .as_ref()
             .filter(|i| tags.changed.contains(*i))
             .map(|_| FieldChange { field: extra_fields::STEAM_TAGS.to_owned(), source: ids::STEAM_TAGS.to_owned() });
-        // The older dialog always fetches. Fill asks only for the fields
-        // the game lacks (and so only the sources that give them), and only
-        // when it lacks some.
         let ask = match plan.mode {
             None => Some(Ask { fields: plan.only_fields.clone(), full: plan.full }),
             Some(UpdateMode::Fill) => {
@@ -324,10 +280,7 @@ impl MetadataService {
             }
             Some(_) => (!plan.fillable.is_empty()).then(|| Ask { fields: plan.only_fields.clone(), full: plan.full }),
         };
-        // A game whose details were never fetched gets its pictures with
-        // them, from the idle fill: a job asking only for pictures leaves it
-        // (a record holding only a picture would keep the idle fill away).
-        // One found in no source is asked: its mark stays.
+        // A game whose details were never fetched gets its pictures with them, from the idle fill.
         let no_details = ask.as_ref().is_some_and(|a| !asks_details(a.fields.as_deref())) && waits_for_details(stored);
         let ask = ask.filter(|_| !in_no_source && !all_locked && !no_details);
         let details = ask.map(|ask| self.job_details(plan, &ask, game, &key, known, undo));
@@ -357,8 +310,6 @@ impl MetadataService {
         }
     }
 
-    /// Fetches, merges and writes the details of a game, keeping its record
-    /// as it was for the undo.
     fn job_details(&self, plan: &Plan, ask: &Ask, game: &BulkItem, key: &str, known: &mut Records, undo: &mut UndoLog) -> Details {
         let runner = as_runner(&game.runner);
         let pictures: Vec<ArtKind> =
@@ -393,22 +344,17 @@ impl MetadataService {
         if *offline {
             return Details { outcome: GameOutcome::Offline, changes: Vec::new(), error: Some(format!("{}: {Offline}", game.title)) };
         }
-        // Every source is off or not for this game: nothing is written.
         if !asked {
             return Details { outcome: GameOutcome::Skipped(SkipReason::NoSource), changes: Vec::new(), error: None };
         }
         let decision = decide_in(sources, candidates, before.as_ref());
         if !found(sources, ask.fields.as_deref(), candidates) {
-            // Not found while a source that could have it did not answer:
-            // nothing is marked, the next pass asks again.
             if gathered.missed(ask.fields.as_deref()) {
                 let error = Some(format!("{}: {SourceUnreachable}", game.title));
                 return Details { outcome: GameOutcome::Offline, changes: Vec::new(), error };
             }
-            // The sure pictures found beside are saved with the mark, or
-            // into a record the idle fill no longer needs to fetch (one
-            // with details, or marked already): never into a record that
-            // would stop it from fetching the details.
+            // The sure pictures found beside are saved with the mark, or into a record the idle
+            // fill no longer needs to fetch (one with details, or marked already).
             let looked_up = !waits_for_details(before.as_ref());
             let pictures_too = !decision.used.is_empty() && (ask.full || looked_up);
             let mut changes = Vec::new();
@@ -449,7 +395,6 @@ impl MetadataService {
         let rewritten = rewritten_pictures(pictures.as_ref(), &saved);
         match write(saved, pictures, undo) {
             Ok(saved) => {
-                // Saved with a sure match: it no longer waits for review.
                 match self.unqueue(key) {
                     Ok(Some(was)) => undo.record_review(key.to_owned(), Some(was), None),
                     Ok(None) => {}
@@ -464,7 +409,6 @@ impl MetadataService {
     }
 }
 
-/// The pictures of `saved` the job wrote over files `pictures` kept.
 fn rewritten_pictures(pictures: Option<&Pictures>, saved: &CollectionGameMetadata) -> Vec<&'static str> {
     ArtKind::ALL.into_iter().filter(|k| pictures.is_some_and(|p| p.rewrote(k.of_record(saved)))).map(ArtKind::as_str).collect()
 }

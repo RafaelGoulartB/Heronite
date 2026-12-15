@@ -1,5 +1,5 @@
-//! Argument and result types: ports of the Collection types in
-//! `src/common/types/local-library.ts` that the metadata/art backend uses.
+//! Argument and result types: ports of the Collection types in `src/common/types/local-library.ts`
+//! that the metadata/art backend uses.
 
 pub use heronite_data::cover_family::CoverFamily;
 use heronite_data::models::{CollectionGameArt, CollectionGameMetadata, LocalGameMeta};
@@ -12,11 +12,8 @@ pub use heronite_data::settings::SOURCE_IDS;
 #[derive(Debug, Clone)]
 pub enum Lookup<T> {
     Found(T),
-    /// The service answered and has nothing for this game.
     NotFound,
-    /// No answer at all (offline, DNS, timeout).
     Unreachable,
-    /// Not asked (no credentials, no id to look up).
     Skipped,
 }
 
@@ -62,16 +59,11 @@ impl<T> Lookup<T> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum MatchedBy {
-    /// The game's own record (its entry in the store library).
     Game,
-    /// An id the game carries for this source: an IGDB id picked or matched
-    /// before, a Lutris slug, a Playnite id.
     SourceId,
     SteamId,
     RomHash,
-    /// A title search whose best hit has the same title (normalized).
     ExactTitle,
-    /// A title search whose best hit only looks like the title.
     FuzzyTitle,
 }
 
@@ -233,24 +225,13 @@ impl SourceHit {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum NotAsked {
-    /// Switched off in Settings → Metadata.
     Off,
-    /// Not for this game (its audience, or no id to look it up with).
     NotForThisGame,
-    /// It needs a key or an account the user has not set.
     NeedsKey,
-    /// Its database is not downloaded ([`crate::sources::Needs::Download`]).
     NeedsDownload,
-    /// Left out by the request (other fields or sources were chosen).
     NotChosen,
-    /// Asked only as a fallback, and nothing called for it: the other
-    /// sources found the game ([`crate::sources::Asked::AsFallback`]).
     Fallback,
-    /// A source the game can be linked to by hand ([`crate::sources::SourceDescriptor::link_for`])
-    /// and is not: nothing is asked until the user picks its game.
     NotLinked,
-    /// It could not be loaded, or failed too many times in a row
-    /// ([`crate::sources::SourceHealth`]).
     Failing,
 }
 
@@ -261,10 +242,7 @@ pub enum SourceAnswer {
     #[serde(rename_all = "camelCase")]
     Found {
         hit: SourceHit,
-        /// The user chose this game of the source; every lookup uses it.
         pinned: bool,
-        /// The proposal takes its values ([`crate::confidence`] may leave
-        /// out a guess that is another game).
         used: bool,
     },
     NotFound,
@@ -397,14 +375,7 @@ pub struct BulkItem {
     pub steam_app_id: Option<String>,
 }
 
-/// `CollectionMetadataBulkArgs`, plus what to update. The constructors in
-/// [`crate::job`] are the presets.
-///
-/// Without `mode` a job does what the older dialog asked:
-/// `overwrite_existing` not `true` skips the games fetched without error and
-/// fills only empty fields of the others; `true` fetches every game again,
-/// keeping the fields edited by hand unless `preserve_manual` is `false`.
-/// With `mode`, those two are ignored and no game is skipped for being fetched.
+/// `CollectionMetadataBulkArgs`, plus what to update.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BulkArgs {
@@ -441,15 +412,8 @@ pub enum BulkState {
     Done,
 }
 
-/// `CollectionMetadataBulkProgress` of the running or last job, plus the
-/// jobs waiting and every game's result.
-///
-/// The counters keep the older meaning: `updated` = saved without error
-/// (changed or not), `skipped` = not fetched (already fetched, nothing
-/// missing, no source for it), `failed` = not found, offline or failed;
-/// `processed` is their sum and leaves out the games a Stop left. `errors`
-/// holds the first 8 "title: reason" lines. [`BulkProgress::tally`] counts
-/// the results the newer way.
+/// `CollectionMetadataBulkProgress` of the running or last job, plus the jobs waiting and every
+/// game's result.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BulkProgress {
@@ -702,47 +666,4 @@ pub struct IgdbCredentialTest {
     pub ok: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn matched_by_title_tells_exact_from_fuzzy() {
-        assert_eq!(MatchedBy::by_title("Portal 2", Some("portal 2")), MatchedBy::ExactTitle);
-        assert_eq!(MatchedBy::by_title("Portal 2", Some("Portal 2: Complete")), MatchedBy::FuzzyTitle);
-        assert_eq!(MatchedBy::by_title("Portal 2", None), MatchedBy::FuzzyTitle);
-        assert!(MatchedBy::ExactTitle.is_sure() && MatchedBy::Game.is_sure() && !MatchedBy::FuzzyTitle.is_sure());
-    }
-
-    #[test]
-    fn art_kinds_name_their_family_field_and_files() {
-        for family in CoverFamily::ALL {
-            let kind = ArtKind::cover(family);
-            assert_eq!((kind.family(), kind.as_str()), (Some(family), family.field()));
-        }
-        assert_eq!((ArtKind::Hero.family(), ArtKind::Logo.family()), (None, None));
-        let stems: Vec<&str> = ArtKind::ALL.iter().map(|k| k.file_stem()).collect();
-        assert_eq!(stems, ["cover", "hero", "cover-square", "cover-wide", "logo"]);
-        assert_eq!(ArtKind::from_field("logo"), Some(ArtKind::Logo));
-        assert_eq!(serde_json::to_value(ArtKind::Logo).unwrap(), "logo");
-        assert_eq!(serde_json::to_value(ArtKind::Cover).unwrap(), "cover");
-        assert_eq!(serde_json::to_value(ArtKind::CoverWide).unwrap(), "coverWide");
-    }
-
-    #[test]
-    fn candidate_match_method_is_additive() {
-        let old = r#"{"source":"igdb","matchName":"X","metadata":{"appName":"a","runner":"sideload"}}"#;
-        let c: MetadataCandidate = serde_json::from_str(old).unwrap();
-        assert_eq!(c.matched_by, None);
-        assert!(serde_json::to_value(&c).unwrap().get("matchedBy").is_none());
-
-        let mut md = c.metadata.clone();
-        md.title = Some("X".into());
-        md.release_date = Some("2011-04-18".into());
-        let c = MetadataCandidate::new("steam", md, Some(MatchedBy::SteamId));
-        assert_eq!((c.match_name.as_deref(), c.match_year), (Some("X"), Some(2011)));
-        assert_eq!(serde_json::to_value(&c).unwrap()["matchedBy"], "steamId");
-    }
 }

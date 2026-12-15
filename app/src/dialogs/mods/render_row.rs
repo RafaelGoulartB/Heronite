@@ -1,6 +1,3 @@
-//! One mod of the load order: handle, switch, picture, name and pills, the
-//! conflict list and the inline questions (rename, remove).
-
 use std::collections::HashMap;
 
 use gpui_kit::prelude::*;
@@ -20,7 +17,6 @@ use crate::ui::controls::{button_sm, toggle, ButtonKind};
 use crate::ui::fields;
 use crate::ui::icon;
 
-/// A mod being dragged to another place of the list.
 #[derive(Clone)]
 struct DragMod {
     id: String,
@@ -284,7 +280,6 @@ impl ModsDialog {
         row.into_any_element()
     }
 
-    /// Why a mod is flagged "Check files", and what to do about it.
     fn check_files(&self, m: &ModEntry, cx: &mut Context<Self>) -> Div {
         let id = m.id.clone();
         let c: Hsla = theme::warning().into();
@@ -349,7 +344,6 @@ impl ModsDialog {
             .child(actions)
     }
 
-    /// 44px picture of the mod, else its initial on the source's tint.
     fn thumb(&mut self, m: &ModEntry, cx: &mut Context<Self>) -> Div {
         let src =
             m.picture.as_deref().filter(|u| u.starts_with("http")).and_then(|u| {
@@ -372,7 +366,6 @@ impl ModsDialog {
         }
     }
 
-    /// "Overrides 2" (accent) or "Overridden by 1" (amber); click: the list.
     fn conflict_badge(&self, id: &str, c: &ModConflicts, expanded: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (text, color) = if c.fully_overridden {
             (tr!("Fully overridden").to_string(), theme::warning())
@@ -403,7 +396,6 @@ impl ModsDialog {
     }
 }
 
-/// Which mods this one wins files from, and which win files from it.
 fn conflict_list(g: &GameMods, c: &ModConflicts) -> Div {
     let section = |title: SharedString, color: Rgba, rows: &[(String, usize)]| {
         div()

@@ -1,10 +1,4 @@
 //! Unified [`RuntimeBroker`] implementing [`crate::supervisor::HostBroker`].
-//!
-//! Routes every `ctx.*` host call from `heronite-ext-host` through manifest
-//! permission checks, scope redaction, [`GestureGuard`], rate/byte budgets,
-//! activity stats recording, and the concrete brokers (network, filesystem,
-//! KV/settings/secrets, published data store, image tools, text helpers, and
-//! [`LibraryHost`]).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -55,26 +49,17 @@ pub struct ExtRuntimeContext {
     pub settings: Arc<ExtSettingsStore>,
     pub undo: Arc<UndoJournal>,
     pub removed_store_games: Arc<RemovedStoreGames>,
-    /// The folder the package's files are in (`assets/` is read from it);
-    /// `None` when the extension has none (a test).
     pub package_dir: Option<PathBuf>,
-    /// Names of the secrets and cookie sessions it made (see [`SecretRegistry`]).
     pub secret_registry: SecretRegistry,
-    /// What it published under `sync = true` keys, kept across restarts.
     pub synced: SyncedStore,
 }
 
-/// What the broker knows about the request a host call belongs to.
 struct CallCtx {
-    /// The invocation (`0`: none).
     invocation: u64,
-    /// The user's gesture of that request, if it has one.
     gesture: Option<UserGesture>,
-    /// What the request may still send over the network.
     budget: Arc<CallBudget>,
 }
 
-/// A token bucket: `capacity` at most, `per_sec` given back each second.
 struct Bucket {
     tokens: f64,
     last: Instant,
@@ -94,27 +79,19 @@ impl Bucket {
     }
 }
 
-/// Notifications an extension may show: a burst of 5, then one every 2 s.
 const NOTIFY_BURST: f64 = 5.0;
 const NOTIFY_PER_SEC: f64 = 0.5;
-/// Log lines: a burst of 200, then 20 a second.
 const LOG_BURST: f64 = 200.0;
 const LOG_PER_SEC: f64 = 20.0;
-/// A request over a minute old with no end is not kept (see [`RuntimeBroker::budget_for`]).
 const BUDGET_KEEP: Duration = Duration::from_secs(600);
-/// What the calls that belong to no request share, renewed this often.
 const LOOSE_BUDGET_WINDOW: Duration = Duration::from_secs(60);
-/// A refused optional permission is not asked again for this long.
 const DENIED_FOR: Duration = Duration::from_secs(300);
-/// The longest title, message and log line a script may send.
 const MAX_NOTIFY_TITLE: usize = 120;
 const MAX_NOTIFY_MESSAGE: usize = 500;
 const MAX_LOG_LINE: usize = 2000;
 /// The most bytes `assets.readText` and `assets.readBytes` give.
 pub const MAX_ASSET_READ: u64 = 4 * 1024 * 1024;
-/// The most `assets.list` names.
 const MAX_ASSET_LIST: usize = 256;
-/// The most bytes of `props` for `ui.openSurface`.
 const MAX_SURFACE_PROPS: usize = 64 * 1024;
 
 /// Routes all guest host calls (`ctx.*` / `heronite:<module>`) to their
@@ -128,13 +105,9 @@ pub struct RuntimeBroker {
     secrets: Arc<dyn SecretBackend>,
     request_recorder: RwLock<Option<RequestRecorder>>,
     error_recorder: RwLock<Option<ErrorRecorder>>,
-    /// The network budget of each request in flight (see [`Self::budget_for`]).
     budgets: Mutex<HashMap<(String, u64), (Arc<CallBudget>, Instant)>>,
-    /// Token buckets of `ui.notify` and `log.*`, by extension.
     buckets: Mutex<HashMap<(String, &'static str), Bucket>>,
-    /// Serialises the questions about optional permissions (one dialog at a time).
     asking: Mutex<()>,
-    /// Optional permissions the user refused lately.
     denied: Mutex<HashMap<(String, String), Instant>>,
 }
 
@@ -274,9 +247,7 @@ impl RuntimeBroker {
     }
 
     /// Sets the synced `[[data]]` key `key` of `ext_id` (of game `game_key`, or
-    /// global) to what another PC brought: `null` clears it. Only keys with
-    /// `sync = true` and the right scope are taken; the value is checked like
-    /// any published one. Returns whether it was taken.
+    /// global) to what another PC brought: `null` clears it.
     pub fn apply_synced_value(&self, ext_id: &str, game_key: Option<&str>, key: &str, value: Value) -> bool {
         let Some(ctx) = self.context(ext_id) else { return false };
         let scope = if game_key.is_some() { DataScope::Game } else { DataScope::Global };
@@ -295,7 +266,6 @@ impl RuntimeBroker {
         done
     }
 
-    /// Whether game `key` is hidden and `ctx`'s extension may not see hidden games.
     fn hidden_to(&self, ctx: &ExtRuntimeContext, key: &str) -> bool {
         !read_active(&ctx.manifest, &ctx.grants, LibraryReadScope::Hidden) && self.is_hidden(key)
     }
@@ -321,10 +291,6 @@ impl RuntimeBroker {
         }
     }
 
-    /// The network budget of request `invocation` of `ext_id`: one for the
-    /// whole request (32 requests, 6 MiB), made when its first call needs it
-    /// and dropped when the request ends. The calls that belong to no
-    /// request (`invocation` 0) share one that is renewed every minute.
     fn budget_for(&self, ext_id: &str, invocation: u64) -> Arc<CallBudget> {
         let now = Instant::now();
         let mut budgets = self.budgets.lock();
@@ -336,16 +302,13 @@ impl RuntimeBroker {
         entry.0.clone()
     }
 
-    /// Whether `ext_id` may do `what` now (a token of its `bucket`).
     fn allow_rate(&self, ext_id: &str, bucket: &'static str, capacity: f64, per_sec: f64) -> bool {
         let mut map = self.buckets.lock();
         map.entry((ext_id.to_owned(), bucket)).or_insert_with(|| Bucket { tokens: capacity, last: Instant::now() }).take(capacity, per_sec)
     }
 
     /// Lets the call through when `key` is not an optional permission of the
-    /// manifest, or the user approved it. Otherwise (and only when the call
-    /// is part of a user's gesture) asks the user now through
-    /// [`LibraryHost::request_permission`], keeping the answer when yes.
+    /// manifest, or the user approved it.
     fn gate(&self, ctx: &ExtRuntimeContext, call: &CallCtx, key: &str) -> Result<(), String> {
         let m = &ctx.manifest;
         if !m.permissions.covers_optional(key) || optional_approved(ctx, key) {
@@ -397,15 +360,11 @@ impl RuntimeBroker {
         }
         let gesture = call.gesture.clone();
         match op {
-            // ---------------------------------------------------------------
-            // Network (Public + Local).
             "http.get" => self.handle_http(ctx, Some(HttpMethod::Get), args, false, call),
             "http.post" => self.handle_http(ctx, Some(HttpMethod::Post), args, false, call),
             "http.request" => self.handle_http(ctx, None, args, false, call),
             "http.local" => self.handle_http(ctx, None, args, true, call),
 
-            // ---------------------------------------------------------------
-            // Confined Filesystem (`fs.*` and `files.*`).
             "fs.list" | "files.list" => {
                 let handle = req_handle(&args, "handle")?;
                 let rel = opt_str(&args, "rel").unwrap_or("");
@@ -479,8 +438,6 @@ impl RuntimeBroker {
             "files.pick" => self.pick_path(ctx, call, &args),
             "files.saveAs" => self.save_as(ctx, call, &args),
 
-            // ---------------------------------------------------------------
-            // Storage (Global KV, Per-game KV, External IDs).
             "storage.get" => {
                 let key = req_str(&args, "key")?;
                 Ok(ctx.kv.get(key).map_err(|e| e.to_string())?.unwrap_or(Value::Null))
@@ -550,8 +507,6 @@ impl RuntimeBroker {
                 serde_json::to_value(map).map_err(|e| e.to_string())
             }
 
-            // ---------------------------------------------------------------
-            // Settings & Secrets.
             "settings.get" => {
                 let key = req_str(&args, "key")?;
                 Ok(ctx.settings.get(&ctx.manifest.settings, key).map_err(|e| e.to_string())?.unwrap_or(Value::Null))
@@ -594,8 +549,6 @@ impl RuntimeBroker {
                 Ok(json!(ctx.settings.has_secret(key).map_err(|e| e.to_string())?))
             }
 
-            // ---------------------------------------------------------------
-            // Published Snapshot Data (`data.*`).
             "data.set" => {
                 let key = req_str(&args, "key")?;
                 let value = args.get("value").cloned().unwrap_or(Value::Null);
@@ -628,8 +581,6 @@ impl RuntimeBroker {
                 Ok(json!({ "epoch": epoch }))
             }
 
-            // ---------------------------------------------------------------
-            // Library Read / Write / Stats (`games.*`, `library.*`, `stats.*`).
             "games.get" | "library.get" => {
                 self.need_read(ctx, call, LibraryReadScope::Games)?;
                 let key = req_str(&args, "key").or_else(|_| req_str(&args, "id"))?;
@@ -743,8 +694,6 @@ impl RuntimeBroker {
                 Ok(json!(keys))
             }
 
-            // ---------------------------------------------------------------
-            // Store Sync (`store.*`).
             "store.sync" => {
                 let lib_plugin = self.need_store(ctx, call)?;
                 let games: Vec<StoreGameEntry> =
@@ -772,8 +721,6 @@ impl RuntimeBroker {
                 Ok(Value::String(ext_store_app_name(&lib_plugin.store, store_game_id)))
             }
 
-            // ---------------------------------------------------------------
-            // Launch control (`launch.*`).
             "launch.start" => {
                 self.need(ctx, call, ctx.manifest.permissions.launch.control, "launch.control")?;
                 let key = req_str(&args, "key")?;
@@ -787,8 +734,6 @@ impl RuntimeBroker {
                 Ok(json!(true))
             }
 
-            // ---------------------------------------------------------------
-            // The computer (`system.hardware`): null when the host cannot tell.
             "system.hardware" => {
                 self.need(ctx, call, ctx.manifest.permissions.system.hardware, "system.hardware")?;
                 match self.library.hardware()? {
@@ -797,8 +742,6 @@ impl RuntimeBroker {
                 }
             }
 
-            // ---------------------------------------------------------------
-            // Images (`images.palette`, `images.render`).
             "images.palette" => {
                 self.need(ctx, call, ctx.manifest.permissions.images.palette, "images.palette")?;
                 self.need_read(ctx, call, LibraryReadScope::Art)?;
@@ -855,8 +798,6 @@ impl RuntimeBroker {
                 }))
             }
 
-            // ---------------------------------------------------------------
-            // Text helpers (`text.*`).
             "text.cleanTitle" => {
                 let raw = args
                     .as_str()
@@ -876,8 +817,6 @@ impl RuntimeBroker {
                 Ok(Value::String(heronite_data::text::sanitize_filename(raw)))
             }
 
-            // ---------------------------------------------------------------
-            // App actions, UI, Layout, Auth, Notify, Log.
             "app.openMetadataEditor" => {
                 let key = req_str(&args, "key")?;
                 self.library.open_metadata_editor(key)?;
@@ -979,8 +918,6 @@ impl RuntimeBroker {
                 Ok(Value::Null)
             }
 
-            // ---------------------------------------------------------------
-            // The package's own assets (`assets.*`).
             "assets.list" => assets_list(ctx),
             "assets.readText" => {
                 let (path, name) =
@@ -1000,8 +937,7 @@ impl RuntimeBroker {
     /// A HUI `http` effect of `ext_id`'s surface: the same request a script's
     /// `http.fetch` sends (`{ url, method?, headers?, body?, timeoutMs? }`),
     /// under the same hosts, rate and budget, answered as
-    /// `{ status, headers, body, url }`. Blocking: a worker thread's. Each
-    /// effect has a call budget of its own, and no gesture.
+    /// `{ status, headers, body, url }`. Blocking: a worker thread's.
     pub fn effect_http(&self, ext_id: &str, request: Value) -> Result<Value, String> {
         let ctx = self.context(ext_id).ok_or_else(|| format!("{ext_id} is not enabled"))?;
         let call = CallCtx { invocation: 0, gesture: None, budget: Arc::new(CallBudget::default()) };
@@ -1078,12 +1014,6 @@ impl RuntimeBroker {
         }))
     }
 
-    /// `files.pick(pickId, { filters?, title? })`: asks the user for a folder or
-    /// file of a pick the manifest declares, checks the choice is of the
-    /// pick's kind, grants it and answers `{ handle, name, kind, access }`
-    /// (`null` when the user cancels). A `grant = "parent"` pick grants the
-    /// chosen file's folder: `{ handle, rel, name, kind: "folder", access }`,
-    /// `rel` the file inside it and `name` the folder's.
     fn pick_path(&self, ctx: &ExtRuntimeContext, call: &CallCtx, args: &Value) -> Result<Value, String> {
         let pick_id =
             args.as_str().or_else(|| opt_str(args, "pickId")).or_else(|| opt_str(args, "pick")).ok_or("files.pick requires a pickId")?;
@@ -1136,9 +1066,6 @@ impl RuntimeBroker {
         Ok(answer)
     }
 
-    /// `files.saveAs({ suggestedName, text | bytes (base64), filters?, title? })`:
-    /// the user picks where; the file is written there whole or not at all.
-    /// Answers `{ name }` (`null` when the user cancels).
     fn save_as(&self, ctx: &ExtRuntimeContext, call: &CallCtx, args: &Value) -> Result<Value, String> {
         self.need(ctx, call, ctx.manifest.permissions.files.export, "files.export")?;
         let name = req_str(args, "suggestedName")?;
@@ -1178,7 +1105,6 @@ impl RuntimeBroker {
         ctx.manifest.library.as_ref().ok_or_else(|| "manifest has no [library] table".to_owned())
     }
 
-    /// The request `invocation` of `ext_id` and what the broker keeps for it.
     fn call_ctx(&self, ext_id: &str, invocation: u64) -> CallCtx {
         CallCtx { invocation, gesture: self.gestures.current_for(ext_id, invocation), budget: self.budget_for(ext_id, invocation) }
     }
@@ -1214,9 +1140,6 @@ impl HostBroker for RuntimeBroker {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Permission & scope helpers.
-
 fn req_str<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
     args.get(key).and_then(Value::as_str).ok_or_else(|| format!("missing required string argument \"{key}\""))
 }
@@ -1229,9 +1152,6 @@ fn req_handle(args: &Value, key: &str) -> Result<HandleId, String> {
     Ok(HandleId(req_str(args, key)?.to_owned()))
 }
 
-/// Host operations that open something for the user or act on a game: each
-/// needs the user's gesture (a click that started this request), so a
-/// background event, a timer or an address cannot.
 fn needs_gesture(op: &str) -> bool {
     matches!(
         op,
@@ -1251,12 +1171,10 @@ fn needs_gesture(op: &str) -> bool {
     )
 }
 
-/// Whether the user approved optional permission `key` (or all hosts, for a host).
 fn optional_approved(ctx: &ExtRuntimeContext, key: &str) -> bool {
     ctx.grants.is_optional_approved(key) || (key.starts_with("network.hosts.") && ctx.grants.is_optional_approved("network.hosts"))
 }
 
-/// What the dialog says about `key`: its plain-words title and its risk.
 fn describe_key(m: &Manifest, key: &str) -> (String, RiskLevel) {
     permissions::summary(m)
         .into_iter()
@@ -1264,18 +1182,14 @@ fn describe_key(m: &Manifest, key: &str) -> (String, RiskLevel) {
         .map_or_else(|| (key.to_owned(), RiskLevel::Medium), |i| (i.title, i.level))
 }
 
-/// Whether `key` is a `[[data]]` key of `m` with `sync = true` and `scope`.
 fn is_synced(m: &Manifest, key: &str, scope: DataScope) -> bool {
     m.data_key(key).is_some_and(|d| d.sync && d.scope == scope)
 }
 
-/// `text` cut to `max` characters.
 fn clip(text: &str, max: usize) -> String {
     text.chars().take(max).collect()
 }
 
-/// The file extensions a dialog offers: at most 16, each 1-10 letters or
-/// digits (any case, a dot is dropped), as lowercase.
 fn filters_of(value: Option<&Value>) -> Result<Vec<String>, String> {
     let Some(value) = value.filter(|v| !v.is_null()) else { return Ok(Vec::new()) };
     let list = value.as_array().ok_or("filters is a list of file extensions")?;
@@ -1294,8 +1208,6 @@ fn filters_of(value: Option<&Value>) -> Result<Vec<String>, String> {
         .collect()
 }
 
-/// `url` as an address to open in the browser: `https`, a named host, no
-/// credentials, at most 2048 characters.
 fn check_browser_url(url: &str) -> Result<String, String> {
     let url = url.trim();
     if url.len() > 2048 || !heronite_package::id::https_url(url) {
@@ -1308,7 +1220,6 @@ fn check_browser_url(url: &str) -> Result<String, String> {
     Ok(parsed.to_string())
 }
 
-/// The file of asset `name` of `ctx`'s package, and the name as kept.
 fn asset_file(ctx: &ExtRuntimeContext, name: &str) -> Result<(PathBuf, String), String> {
     let dir = ctx.package_dir.as_deref().ok_or("this extension has no package folder")?;
     let name = name.trim_start_matches('/').to_owned();
@@ -1316,7 +1227,6 @@ fn asset_file(ctx: &ExtRuntimeContext, name: &str) -> Result<(PathBuf, String), 
     Ok((path, name))
 }
 
-/// An asset's bytes, at most [`MAX_ASSET_READ`].
 fn read_asset(path: &Path, name: &str) -> Result<Vec<u8>, String> {
     let len = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
     if len > MAX_ASSET_READ {
@@ -1325,7 +1235,6 @@ fn read_asset(path: &Path, name: &str) -> Result<Vec<u8>, String> {
     std::fs::read(path).map_err(|e| e.to_string())
 }
 
-/// `assets.list()`: the package's assets, `{ name, size, kind }` each.
 fn assets_list(ctx: &ExtRuntimeContext) -> Result<Value, String> {
     let Some(dir) = ctx.package_dir.as_deref() else { return Ok(json!([])) };
     let mut out = Vec::new();
@@ -1353,8 +1262,6 @@ fn collect_assets(dir: &Path, prefix: &str, out: &mut Vec<Value>) {
     }
 }
 
-/// Whether `scope` of the manifest's `library.read` is in force: declared,
-/// and approved when it is optional.
 pub(crate) fn read_active(m: &Manifest, grants: &GrantStore, scope: LibraryReadScope) -> bool {
     if !m.permissions.library.read.contains(&scope) {
         return false;
@@ -1369,7 +1276,6 @@ pub(crate) fn redact_game(ctx: &ExtRuntimeContext, g: GameRecord) -> Option<Game
     redact_for(&ctx.manifest, &ctx.grants, g)
 }
 
-/// [`redact_game`] for a manifest and its grants.
 pub(crate) fn redact_for(m: &Manifest, grants: &GrantStore, mut g: GameRecord) -> Option<GameRecord> {
     let has = |scope| read_active(m, grants, scope);
     if g.hidden && !has(LibraryReadScope::Hidden) {
@@ -1393,7 +1299,6 @@ pub(crate) fn redact_for(m: &Manifest, grants: &GrantStore, mut g: GameRecord) -
     Some(g)
 }
 
-/// The write scopes `changes` need.
 fn needed_write_scopes(changes: &[LibraryChange]) -> BTreeSet<LibraryWriteScope> {
     let mut out = BTreeSet::new();
     for ch in changes {

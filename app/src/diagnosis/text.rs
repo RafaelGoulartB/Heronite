@@ -1,5 +1,3 @@
-//! What the launch diagnosis says, in the interface language.
-
 use heronite_i18n::{tr, trn};
 use heronite_launch::diagnose::{AntiCheatStatus, Finding, Fix, Problem, RunKind, MAX_MAP_COUNT};
 
@@ -39,8 +37,7 @@ fn anticheats(names: &[String]) -> String {
     names.join(" + ")
 }
 
-/// The problem in a few words: the dialog's heading and what the toast and
-/// the notification say after the game's name.
+/// The problem in a few words: the dialog's heading and what the toast and the notification say after the game's name.
 pub fn headline(f: &Finding) -> String {
     match &f.problem {
         Problem::MissingDlls { verbs, .. } if !verbs.is_empty() => {

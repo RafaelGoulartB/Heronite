@@ -1,8 +1,4 @@
-//! How the page gets its data. The Collection hands over its loaded library
-//! ([`StatsPage::set_library`]); the session history, the status facts and
-//! the screenshot listings are built from it off the UI thread, and each
-//! period is computed off it too ([`super::compute`]). Screenshot previews
-//! are made in the background, one at a time.
+//! How the page gets its data.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -47,9 +43,7 @@ fn build_history(lib: &Library) -> History {
     }))
 }
 
-/// Screenshots of each game that has sessions. `games` comes most played
-/// first: when two games match the same capture folder (a demo and the full
-/// game), the folder goes to the first.
+/// Screenshots of each game that has sessions.
 fn list_shots(folder: &Path, games: Vec<(usize, GameQuery)>) -> HashMap<usize, Vec<Shot>> {
     let mut out = HashMap::new();
     let mut taken = std::collections::HashSet::new();
@@ -75,9 +69,6 @@ fn list_shots(folder: &Path, games: Vec<(usize, GameQuery)>) -> HashMap<usize, V
 
 impl StatsPage {
     /// The Collection's library and its art chains (covers and wide art).
-    /// A new library has its history, status facts and screenshot listings
-    /// rebuilt off the UI thread; the same one only computes again on a new
-    /// day (the Collection hands it over on every visit).
     pub fn set_library(
         &mut self,
         lib: Arc<Library>,
@@ -107,7 +98,6 @@ impl StatsPage {
         cx.spawn(async move |this, cx| {
             let built = lib.clone();
             let history = Arc::new(cx.background_spawn(async move { build_history(&built) }).await);
-            // Library and history change together.
             let current = this
                 .update(cx, |this, cx| {
                     let current = this.loading.as_ref().is_some_and(|l| Arc::ptr_eq(l, &lib));

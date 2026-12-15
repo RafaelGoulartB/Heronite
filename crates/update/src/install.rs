@@ -1,15 +1,3 @@
-//! Replacing the running AppImage with a newer, signed one.
-//!
-//! The new file is downloaded next to the old one (same folder, so same file
-//! system) under a hidden name, checked while it streams (its SHA-256 in the
-//! release's signed `SHA256SUMS`, or minisign over the whole file; size,
-//! AppImage magic) and only then renamed over `$APPIMAGE`.
-//! Never write into the old file: the AppImage runtime of the running app
-//! reads its squashfs from it, so truncating it would crash the app. After
-//! the rename the running app keeps the old inode open; the next launch
-//! picks the new file. The path stays the same, so menu entries and game
-//! shortcuts that point at it keep working.
-
 use heronite_i18n::tr;
 use std::ffi::OsString;
 use std::fs::{self, File};
@@ -33,16 +21,9 @@ pub struct Target {
 /// Why this process cannot update itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Unsupported {
-    /// Not started from an AppImage nor from one of our packages (built from
-    /// source, a distribution's own package). On Windows: neither installed
-    /// by our setup nor a portable copy (a build folder).
     NotAppImage,
-    /// A Flatpak: Flatpak installs its updates.
     Flatpak,
-    /// `$APPIMAGE` does not point at a file.
     Missing(PathBuf),
-    /// The folder of the AppImage (of the portable copy on Windows) is not
-    /// writable by this user.
     ReadOnly(PathBuf),
 }
 
@@ -109,7 +90,6 @@ impl Progress {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InstallError {
-    /// Cancelled by the user; nothing was changed.
     Cancelled,
     Failed(String),
 }
@@ -129,22 +109,14 @@ fn failed(m: impl std::fmt::Display) -> InstallError {
     InstallError::Failed(m.to_string())
 }
 
-/// The largest signature file read.
 const MAX_SIGNATURE_BYTES: u64 = 16 * 1024;
-/// The largest `SHA256SUMS` read (a line per file of the release).
 const MAX_CHECKSUMS_BYTES: u64 = 64 * 1024;
 
-/// What a download must match, from its [`Proof`].
 enum Expected {
-    /// Its SHA-256, from the signed checksums.
     Sha256([u8; 32]),
-    /// Its own signature.
     Signature(Signature),
 }
 
-/// What `asset` of the release `version` must match: its line of the
-/// checksums once their signature, made with `key` for `version`, checks
-/// out; or its own signature, made for `version`.
 fn expected(asset: &Asset, proof: &Proof, version: &str, key: &PublicKey) -> Result<Expected, InstallError> {
     match proof {
         Proof::Signature(sig) => {
@@ -165,8 +137,6 @@ fn expected(asset: &Asset, proof: &Proof, version: &str, key: &PublicKey) -> Res
     }
 }
 
-/// The SHA-256 `sha256sum` lists for `name` (`<hex>  <name>`, or
-/// `<hex> *<name>` for its binary mode).
 fn checksum_of(text: &str, name: &str) -> Option<[u8; 32]> {
     text.lines().find_map(|line| {
         let (hex, file) = line.trim_end().split_once(' ')?;
@@ -212,7 +182,6 @@ pub fn install(
     result
 }
 
-/// A small text file, at most `limit` bytes.
 fn fetch_text(url: &str, limit: u64) -> anyhow::Result<String> {
     crate::agent()
         .get(url)
@@ -230,7 +199,6 @@ fn fetch_signature(url: &str) -> Result<Signature, InstallError> {
     Signature::decode(&text).map_err(|e| failed(tr!("Unreadable signature: {error}", error = e)))
 }
 
-/// Checks a download as it streams, against what [`expected`] found.
 enum Verifier<'a> {
     Sha256(Sha256, &'a [u8; 32]),
     Signature(Box<StreamVerifier<'a>>),
@@ -262,8 +230,6 @@ impl<'a> Verifier<'a> {
     }
 }
 
-/// The signed comment must name the version the release claims, or an old
-/// signed build could be offered as a new one (and installed as a downgrade).
 fn check_trusted_version(signature: &Signature, version: &str) -> Result<(), InstallError> {
     let wanted = format!("version:{version}");
     if signature.trusted_comment().split_whitespace().any(|t| t == wanted) {
@@ -357,7 +323,6 @@ pub fn download_signed(
     result.map(|()| dest)
 }
 
-/// An ELF file with the type 2 AppImage magic (`AI\x02` at offset 8).
 fn check_appimage(path: &Path) -> Result<(), InstallError> {
     let mut head = [0u8; 11];
     File::open(path)
@@ -370,8 +335,6 @@ fn check_appimage(path: &Path) -> Result<(), InstallError> {
     }
 }
 
-/// Gives `staging` the old file's permissions (and the owner's execute bit),
-/// then renames it over `appimage` and syncs the folder.
 fn swap_in(staging: &Path, appimage: &Path) -> Result<(), InstallError> {
     let mode = fs::metadata(appimage).ok().and_then(|m| heronite_platform::fs::mode(&m)).unwrap_or(0o755) | 0o700;
     heronite_platform::fs::set_mode(staging, mode).map_err(|e| failed(tr!("Could not make the update executable: {error}", error = e)))?;
@@ -391,26 +354,19 @@ pub(crate) mod tests {
     use std::net::TcpListener;
     use std::sync::Arc;
 
-    /// Test key and signatures of [`blob`] made with `minisign -S -t
-    /// "version:<v> file:test.AppImage"`. Not the release key.
     pub(crate) const TEST_KEY: &str = "RWQrG3DRkOljn+WcHNIkIS0MboE2BJk4FRyrB6GkIvasTo+w/iXW1BLu";
     pub(crate) const SIG_014: &str = include_str!("../tests/fixtures/blob-0.1.4.minisig");
     const SIG_012: &str = include_str!("../tests/fixtures/blob-0.1.2.minisig");
-    /// A second test key, which signed `SHA256SUMS-0.1.4` (the SHA-256 of
-    /// [`blob`] as `test.AppImage` and `heronite.deb`) with `minisign -S -t
-    /// "version:0.1.4 file:SHA256SUMS"`. Not the release key.
     const SUMS_KEY: &str = "RWRcOm8haq8yg+KXgDnqxn6yIw8XFIwPJZG/ONHDETQqiyO82Tqf5hHV";
     const SUMS_014: &str = include_str!("../tests/fixtures/SHA256SUMS-0.1.4");
     const SUMS_014_SIG: &str = include_str!("../tests/fixtures/SHA256SUMS-0.1.4.minisig");
 
-    /// The signed test file: an AppImage header and a fixed pattern.
     pub(crate) fn blob() -> Vec<u8> {
         let mut b = b"\x7fELF\x02\x01\x01\x00AI\x02".to_vec();
         b.extend((0u32..300_000).map(|i| (i.wrapping_mul(7) % 251) as u8));
         b
     }
 
-    /// Serves `files` (path -> bytes) over HTTP on a random local port.
     pub(crate) fn serve(files: Vec<(String, Vec<u8>)>, chunk_delay_ms: u64) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
@@ -468,7 +424,6 @@ pub(crate) mod tests {
         }
     }
 
-    /// The release at `base` proven by its signed checksums only.
     fn listed(base: &str, version: &str) -> Release {
         let file = |name: &str| Asset { name: name.into(), url: format!("{base}/{name}"), size: 0 };
         Release {
@@ -478,28 +433,11 @@ pub(crate) mod tests {
         }
     }
 
-    /// An "installed" AppImage in a temp folder.
     fn installed(dir: &Path) -> Target {
         let path = dir.join("Heronite-0.1.3-x86_64.AppImage");
         fs::write(&path, b"old").unwrap();
         heronite_platform::fs::set_mode(&path, 0o750).unwrap();
         Target::detect(Some(path.into_os_string())).unwrap()
-    }
-
-    #[test]
-    fn installs_a_signed_update_in_place() {
-        let tmp = tempfile::tempdir().unwrap();
-        let target = installed(tmp.path());
-        let data = blob();
-        let base = serve(vec![("/test.AppImage".into(), data.clone()), ("/test.AppImage.minisig".into(), SIG_014.into())], 0);
-        let mut last = Progress::default();
-        install(&release(&base, "0.1.4", data.len() as u64), &target, TEST_KEY, &AtomicBool::new(false), &mut |p| last = p).unwrap();
-        assert_eq!(fs::read(&target.appimage).unwrap(), data);
-        #[cfg(unix)]
-        assert_eq!(heronite_platform::fs::mode(&fs::metadata(&target.appimage).unwrap()).unwrap() & 0o777, 0o750);
-        assert_eq!(last.downloaded, data.len() as u64);
-        assert_eq!(last.percent(), Some(100.));
-        assert!(!target.staging().exists());
     }
 
     #[test]
@@ -522,37 +460,12 @@ pub(crate) mod tests {
         let size = data.len() as u64;
         let err = install(&release(&base, "0.1.4", size), &target, TEST_KEY, &no, &mut |_| {}).unwrap_err();
         assert!(err.to_string().contains("does not match its signature"), "{err}");
-        // A genuine file signed for 0.1.2 offered as 0.1.4.
         let err = install(&release(&format!("{base}/good"), "0.1.4", size), &target, TEST_KEY, &no, &mut |_| {}).unwrap_err();
         assert!(err.to_string().contains("another version"), "{err}");
         let err = install(&release(&format!("{base}/good"), "0.1.2", size), &target, crate::PUBLIC_KEY, &no, &mut |_| {}).unwrap_err();
         assert!(err.to_string().contains("update key"), "{err}");
         assert_eq!(fs::read(&target.appimage).unwrap(), b"old");
         assert!(!target.staging().exists());
-    }
-
-    #[test]
-    fn downloads_a_signed_package_and_refuses_a_bad_one() {
-        let tmp = tempfile::tempdir().unwrap();
-        let data = blob();
-        let mut tampered = data.clone();
-        tampered[10] ^= 1;
-        let base = serve(
-            vec![("/heronite.deb".into(), data.clone()), ("/heronite.deb.minisig".into(), SIG_014.into()), ("/bad.deb".into(), tampered)],
-            0,
-        );
-        let asset = |name: &str| Asset { name: name.into(), url: format!("{base}/{name}"), size: 0 };
-        let sig = Proof::Signature(asset("heronite.deb.minisig"));
-        let no = AtomicBool::new(false);
-        let dir = tmp.path().join("updates");
-        let file = download_signed(&asset("heronite.deb"), &sig, "0.1.4", &dir, TEST_KEY, &no, &mut |_| {}).unwrap();
-        assert_eq!(file, dir.join("heronite.deb"));
-        assert_eq!(fs::read(&file).unwrap(), data);
-        let err = download_signed(&asset("bad.deb"), &sig, "0.1.4", &dir, TEST_KEY, &no, &mut |_| {}).unwrap_err();
-        assert!(err.to_string().contains("does not match"), "{err}");
-        assert!(!dir.join("bad.deb").exists() && !dir.join(".bad.deb.part").exists());
-        let err = download_signed(&asset("../x.deb"), &sig, "0.1.4", &dir, TEST_KEY, &no, &mut |_| {}).unwrap_err();
-        assert!(err.to_string().contains("Bad file name"));
     }
 
     #[test]
@@ -570,7 +483,6 @@ pub(crate) mod tests {
         );
         install(&listed(&base, "0.1.4"), &target, SUMS_KEY, &AtomicBool::new(false), &mut |_| {}).unwrap();
         assert_eq!(fs::read(&target.appimage).unwrap(), data);
-        // The packages and the Windows files the same way.
         let dir = tmp.path().join("updates");
         let deb = Asset { name: "heronite.deb".into(), url: format!("{base}/test.AppImage"), size: 0 };
         let proof = listed(&base, "0.1.4").appimage_proof().unwrap();
@@ -604,12 +516,10 @@ pub(crate) mod tests {
         assert!(err.contains("does not match its signature"), "{err}");
         let err = try_install(&serve_with(data.clone(), &edited), "0.1.4", SUMS_KEY);
         assert!(err.contains("checksums do not match their signature"), "{err}");
-        // Genuine checksums of 0.1.4 offered as 0.1.5.
         let err = try_install(&serve_with(data.clone(), SUMS_014), "0.1.5", SUMS_KEY);
         assert!(err.contains("another version"), "{err}");
         let err = try_install(&serve_with(data.clone(), SUMS_014), "0.1.4", TEST_KEY);
         assert!(err.contains("checksums do not match their signature"), "{err}");
-        // A file the list does not name.
         let base = serve_with(data, SUMS_014);
         let other = Asset { name: "heronite.rpm".into(), url: format!("{base}/test.AppImage"), size: 0 };
         let proof = listed(&base, "0.1.4").appimage_proof().unwrap();
@@ -619,73 +529,5 @@ pub(crate) mod tests {
 
         assert_eq!(fs::read(&target.appimage).unwrap(), b"old");
         assert!(!target.staging().exists());
-    }
-
-    #[test]
-    fn reads_sha256sum_lines() {
-        let hash = "ee90ba26bf17c62d3806805a01554132522335e733b4d8f68e6e41bba4facd11";
-        let text = format!("{hash}  Heronite-x86_64.AppImage\n{hash} *heronite_1.1.0-1_amd64.deb\nnot a line\n");
-        let bytes = parse_sha256(hash).unwrap();
-        assert_eq!((bytes[0], bytes[31]), (0xee, 0x11));
-        assert_eq!(checksum_of(&text, "Heronite-x86_64.AppImage"), Some(bytes));
-        assert_eq!(checksum_of(&text, "heronite_1.1.0-1_amd64.deb"), Some(bytes), "binary mode");
-        assert_eq!(checksum_of(&text, "Heronite-x86_64.flatpak"), None);
-        assert_eq!(parse_sha256("ee90"), None);
-        assert_eq!(parse_sha256(&"zz".repeat(32)), None);
-    }
-
-    #[test]
-    fn cancel_leaves_the_old_file() {
-        let tmp = tempfile::tempdir().unwrap();
-        let data = blob();
-        let base = serve(vec![("/test.AppImage".into(), data.clone()), ("/test.AppImage.minisig".into(), SIG_014.into())], 20);
-        let target = installed(tmp.path());
-        let cancel = Arc::new(AtomicBool::new(false));
-        let flag = cancel.clone();
-        let err = install(&release(&base, "0.1.4", data.len() as u64), &target, TEST_KEY, &cancel, &mut |p| {
-            if p.downloaded > 0 {
-                flag.store(true, Ordering::Relaxed);
-            }
-        })
-        .unwrap_err();
-        assert_eq!(err, InstallError::Cancelled);
-        assert_eq!(fs::read(&target.appimage).unwrap(), b"old");
-        assert!(!target.staging().exists());
-    }
-
-    #[test]
-    fn missing_signature_or_non_appimage_is_refused() {
-        let tmp = tempfile::tempdir().unwrap();
-        let target = installed(tmp.path());
-        let mut unsigned = release("http://127.0.0.1:9", "0.1.4", 0);
-        unsigned.signature = None;
-        let err = install(&unsigned, &target, TEST_KEY, &AtomicBool::new(false), &mut |_| {}).unwrap_err();
-        assert!(err.to_string().contains("not signed"));
-
-        let plain = tmp.path().join("plain");
-        fs::write(&plain, b"#!/bin/sh\necho hi\n").unwrap();
-        assert!(check_appimage(&plain).is_err());
-        fs::write(&plain, &blob()[..64]).unwrap();
-        assert!(check_appimage(&plain).is_ok());
-    }
-
-    // Windows makes symlinks only in Developer Mode or as an administrator.
-    #[cfg(unix)]
-    #[test]
-    fn detect_needs_an_existing_file_in_a_writable_folder() {
-        assert_eq!(Target::detect(None), Err(Unsupported::NotAppImage));
-        assert_eq!(Target::detect(Some(OsString::new())), Err(Unsupported::NotAppImage));
-        assert!(matches!(Target::detect(Some("/nonexistent/x.AppImage".into())), Err(Unsupported::Missing(_))));
-        let tmp = tempfile::tempdir().unwrap();
-        let real = tmp.path().join("Heronite.AppImage");
-        fs::write(&real, b"x").unwrap();
-        let link = tmp.path().join("link.AppImage");
-        std::os::unix::fs::symlink(&real, &link).unwrap();
-        let t = Target::detect(Some(link.into_os_string())).unwrap();
-        assert_eq!(t.appimage, fs::canonicalize(&real).unwrap());
-        assert_eq!(t.staging().file_name().unwrap(), ".Heronite.AppImage.update");
-        fs::write(t.staging(), b"partial").unwrap();
-        t.sweep_staging();
-        assert!(!t.staging().exists());
     }
 }

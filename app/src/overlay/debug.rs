@@ -1,30 +1,3 @@
-//! Debug hooks of the overlay (nothing is launched):
-//!
-//! - `HERONITE_DEBUG_OVERLAY=window[:<app_name>]` opens the panel in a normal
-//!   window (`app.heronite.overlay`, for captures) as if the game were
-//!   running; `layer[:<app_name>]` opens the native overlay surface. Without
-//!   an app name, the first installed game of the library; `none` opens it
-//!   with no game (as "without a game" allows).
-//! - `HERONITE_DEBUG_OVERLAY_PAD=rb,down,a,wait:800,b` plays presses on it
-//!   (the names of `HERONITE_DEBUG_PAD`).
-//! - `HERONITE_DEBUG_OVERLAY_NOTICE=volume|shot|replay` shows a notice too;
-//!   `achievement` a made-up achievement's (with the lines Settings →
-//!   Achievements asks for), `achievement-queue` six in a row
-//!   (one on screen, four waiting, then the sixth: one past the queue shows
-//!   as itself, more as "N more achievements"), with the icon of
-//!   `HERONITE_DEBUG_OVERLAY_NOTICE_ICON` (a URL or a file) when set.
-//! - `HERONITE_DEBUG_OVERLAY_MEDIA=playing|paused|browser|two|none` shows
-//!   made-up media players; `live` lets the presses reach the real ones
-//!   (`panel::media`).
-//! - `HERONITE_DEBUG_OVERLAY_FPS=<limit>` pretends the game's limiter can
-//!   change while it runs (the FPS limit row shows; nothing is applied).
-//! - `HERONITE_DEBUG_OVERLAY_KEYBOARD=1` opens it as the keyboard shortcut
-//!   does (it takes the keyboard); `=shortcut` registers the real shortcut
-//!   instead of opening it (Settings → Overlay's, removed on exit).
-//! - `HERONITE_DEBUG_OVERLAY_MONITOR=<x>,<y>` (Windows) puts the native
-//!   surfaces on the monitor holding that desktop point instead of the
-//!   foreground window's.
-
 use std::time::{Duration, Instant};
 
 use gpui_kit::*;
@@ -121,8 +94,7 @@ pub(super) fn start(entity: &Entity<OverlayService>, cx: &mut App) {
     .detach();
 }
 
-/// `HERONITE_DEBUG_OVERLAY_PAD` on the panel, then `HERONITE_DEBUG_OVERLAY_MOUSE`
-/// (`console::pointer::parse_script`).
+/// `HERONITE_DEBUG_OVERLAY_PAD` on the panel, then `HERONITE_DEBUG_OVERLAY_MOUSE` (`console::pointer::parse_script`).
 async fn play_script(panel: WindowHandle<super::panel::OverlayPanel>, cx: &mut AsyncApp) {
     let script = crate::env::value("HERONITE_DEBUG_OVERLAY_PAD").unwrap_or_default();
     for (wait, pad) in crate::console::input::parse_script(&script) {
@@ -141,9 +113,7 @@ async fn play_script(panel: WindowHandle<super::panel::OverlayPanel>, cx: &mut A
     }
 }
 
-/// `HERONITE_DEBUG_OVERLAY_FPS`: `<limit>` for gamescope, `mangohud:<limit>`
-/// (or `mangohud-hidden:<limit>`) for MangoHud. Nothing is written: the panel
-/// skips its changes under the debug hooks.
+/// `HERONITE_DEBUG_OVERLAY_FPS`: `<limit>` for gamescope, `mangohud:<limit>` (or `mangohud-hidden:<limit>`) for MangoHud.
 fn debug_live_fps(v: &str) -> Option<heronite_launch::live_fps::LiveFps> {
     use heronite_launch::live_fps::LiveFps;
     let (kind, limit) = v.split_once(':').unwrap_or(("gamescope", v));

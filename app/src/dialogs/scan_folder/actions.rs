@@ -1,5 +1,3 @@
-//! Scanning in the background, editing the list and adding the chosen games.
-
 use std::path::Path;
 
 use gpui_kit::prelude::*;
@@ -128,7 +126,6 @@ impl ScanFolderDialog {
     }
 }
 
-/// [`scan::scan`] with the games the Collection has marked.
 fn find_games(root: &Path, lib: &Library) -> scan::Scan {
     let mut found = scan::scan(root, !cfg!(windows));
     let mut known = KnownGames::default();
@@ -143,7 +140,6 @@ fn find_games(root: &Path, lib: &Library) -> scan::Scan {
     found
 }
 
-/// What "Add game" writes for a game found in a folder.
 fn spec_for(g: &FoundGame) -> SideloadSpec {
     let program = g.program();
     let executable = program.path.to_string_lossy().into_owned();

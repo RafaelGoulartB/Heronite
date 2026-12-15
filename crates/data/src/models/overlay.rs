@@ -32,7 +32,6 @@ pub struct LocalGameRom {
 #[serde(rename_all = "camelCase")]
 pub struct LocalGameMeta {
     pub app_name: String,
-    /// 'sideload' | 'legendary' | 'gog' | 'nile'
     pub runner: String,
     #[serde(default)]
     pub playnite_id: String,
@@ -41,7 +40,6 @@ pub struct LocalGameMeta {
     /// 'steam' | 'epic' | 'gog' | 'amazon' | 'xbox' | 'emulator' | 'manual' | 'other'
     #[serde(default)]
     pub source: String,
-    /// 'steam-uri' | 'executable' | 'emulator' | 'unavailable'
     #[serde(default)]
     pub launch_kind: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -72,7 +70,6 @@ pub struct LocalGameMeta {
     pub selected_rom_path: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub save_state_keys: Option<IndexMap<String, String>>,
-    /// 'auto' | 'linux' | 'windows'
     #[serde(skip_serializing_if = "Option::is_none")]
     pub run_as: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -101,7 +98,6 @@ pub struct LocalGameSession {
     pub started_at: String,
     pub ended_at: String,
     pub elapsed_seconds: JsNum,
-    /// 'playnite' | 'heroic'
     pub source: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub game_action_name: Option<String>,
@@ -133,8 +129,6 @@ pub struct StatusesFile {
 pub struct CompletionStatus {
     pub id: String,
     pub name: String,
-    /// 'playing' | 'plan-to-play' | 'on-hold' | 'played' | 'endless' | 'beaten'
-    /// | 'completed' | 'abandoned' | 'not-played' | 'custom'
     pub slug: String,
     pub sort_order: JsNum,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -149,7 +143,6 @@ pub struct CompletionStatus {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MetadataFile {
-    /// Keyed by `"runner:appName"`.
     #[serde(default)]
     pub games: IndexMap<String, CollectionGameMetadata>,
     #[serde(flatten)]
@@ -171,8 +164,7 @@ pub struct CollectionGameMetadata {
     pub steam_app_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
-    /// What the A-Z sorts read instead of the title (never shown); only the
-    /// user sets it, so fetching metadata never changes it.
+    /// Only the user sets it, so fetching metadata never changes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sort_name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -197,7 +189,6 @@ pub struct CollectionGameMetadata {
     pub features: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub critic_score: Option<JsNum>,
-    /// One per board ([`crate::age_rating::merge`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub age_ratings: Vec<AgeRating>,
     #[serde(default)]
@@ -208,16 +199,10 @@ pub struct CollectionGameMetadata {
     pub cover_url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hero_url: Option<String>,
-    /// The square cover (`crate::cover_family::CoverFamily::Square`); its
-    /// source is `fieldSources.coverSquare`. `coverUrl` stays the tall cover.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cover_square_url: Option<String>,
-    /// The wide cover (16:9, Steam's header); its source is
-    /// `fieldSources.coverWide`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cover_wide_url: Option<String>,
-    /// The game's logo, transparent around its title (console mode shows it
-    /// instead of the title); its source is `fieldSources.logo`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub logo_url: Option<String>,
     #[serde(default)]
@@ -234,18 +219,12 @@ pub struct CollectionGameMetadata {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ArtFile {
-    /// Keyed by `"runner:appName"`.
     #[serde(default)]
     pub games: IndexMap<String, CollectionGameArt>,
     #[serde(flatten)]
     pub extra: Extra,
 }
 
-/// A game's pictures set by hand. JSON (every key optional): `coverUrl`
-/// (the tall cover), `heroUrl`, the other cover families beside them,
-/// `coverSquareUrl` and `coverWideUrl` (`crate::cover_family`), and
-/// `logoUrl`, each a `localart://art/...` URL. A `logoUrl` written by hand
-/// may also be a web address or a path ([`crate::console_art`]).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CollectionGameArt {

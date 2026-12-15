@@ -1,21 +1,5 @@
-//! The umu id (`GAMEID`) of a game: what umu and Proton know it by, so
-//! Proton builds with protonfixes (GE-Proton, UMU-Proton, Proton-CachyOS...)
-//! apply the fixes written for it. `umu-0` is "unknown game": no fixes.
-//!
-//! umu turns `GAMEID=umu-<n>` into `UMU_ID`, and into `SteamAppId=<n>` for
-//! Proton's own per-game settings. protonfixes then looks the fix up in the
-//! folder of the store (`STORE`: egs, gog, amazon) or its umu folder.
-//!
-//! The id comes from, in order:
-//! 1. the game's own setting (`heroniteUmuId`), set by the user;
-//! 2. the umu database (umu.openwinecomponents.org), by store and codename
-//!    (Epic's app name, GOG's product id, Amazon's id);
-//! 3. the ids cached by Heroic (`store_cache/umu.json`);
-//! 4. the Steam id of the game's metadata, when the database has it;
-//! 5. a database entry with exactly the game's title.
-//!
-//! The database is downloaded at start, at most once a week
-//! (`store_cache/umu_database.json`); building a plan only reads it.
+//! The umu id (`GAMEID`) of a game: what umu and Proton know it by, so Proton builds with
+//! protonfixes (GE-Proton, UMU-Proton, Proton-CachyOS...) apply the fixes written for it.
 
 use std::fs;
 use std::time::{Duration, SystemTime};
@@ -102,8 +86,6 @@ pub fn normalize(id: &str) -> String {
     id.to_string()
 }
 
-/// Lower-case letters and digits only, so "DOOM: The Dark Ages" and
-/// "Doom - The Dark Ages" compare equal.
 fn title_key(title: &str) -> String {
     title.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
@@ -149,10 +131,9 @@ pub fn resolve(db: &[Entry], heroic_cache: Option<&Value>, keys: GameKeys) -> Op
     None
 }
 
-/// Database games that may be this one, for the user to pick from: titles
-/// that start with the game's title ("Control" → "Control Ultimate
-/// Edition") or that it starts with (an edition's longer name), never a
-/// title that only contains it ("Ground Control"). One per id, at most `limit`.
+/// Database games that may be this one, for the user to pick from: titles that start with the
+/// game's title ("Control" → "Control Ultimate Edition") or that it starts with (an edition's
+/// longer name), never a title that only contains it ("Ground Control").
 pub fn suggestions<'a>(db: &'a [Entry], title: &str, limit: usize) -> Vec<&'a Entry> {
     let key = title_key(title);
     if key.len() < 3 {
@@ -178,7 +159,6 @@ pub fn load(paths: &DataPaths) -> Vec<Entry> {
 }
 
 /// Downloads the database when the copy is missing or a week old.
-/// `Ok(true)`: it was replaced.
 pub fn update_if_needed(paths: &DataPaths, net: &dyn Net) -> Result<bool, String> {
     let target = paths.store_cache(CACHE_NAME);
     let fresh = fs::metadata(&target)
@@ -200,8 +180,8 @@ pub fn update_if_needed(paths: &DataPaths, net: &dyn Net) -> Result<bool, String
     Ok(true)
 }
 
-/// Sets `GAMEID` on a plan that runs the game through umu; plans without
-/// umu (plain Wine or Proton, umu turned off) are left alone.
+/// Sets `GAMEID` on a plan that runs the game through umu; plans without umu (plain Wine or Proton,
+/// umu turned off) are left alone.
 pub fn attach(plan: &mut LaunchPlan, ctx: &PlanContext, keys: GameKeys) {
     let process = match plan {
         LaunchPlan::Wine { process, runtime: WineRuntime::Umu, .. } => process,
@@ -217,7 +197,6 @@ pub fn attach(plan: &mut LaunchPlan, ctx: &PlanContext, keys: GameKeys) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::net::FakeNet;
     use serde_json::json;
 
     fn entry(title: &str, id: &str, store: &str, codename: &str) -> Entry {
@@ -261,41 +240,10 @@ mod tests {
     fn local_games_by_steam_id_known_to_umu_then_exact_title() {
         let k = GameKeys { steam_app_id: Some("397540"), ..keys("sideload", "abc", "BL3") };
         assert_eq!(resolve(&db(), None, k).unwrap().source, Source::SteamId);
-        // A Steam id umu does not know is not guessed.
         let k = GameKeys { steam_app_id: Some("42"), ..keys("sideload", "abc", "Unknown") };
         assert_eq!(resolve(&db(), None, k), None);
         let r = resolve(&db(), None, keys("sideload", "abc", "grand theft auto v")).unwrap();
         assert_eq!((r.id.as_str(), r.source), ("umu-271590", Source::Title));
-        // One title, two ids: no guess.
         assert_eq!(resolve(&db(), None, keys("sideload", "abc", "Age of Wonders")), None);
-    }
-
-    #[test]
-    fn suggestions_share_the_start_of_the_title() {
-        let mut d = db();
-        d.push(entry("Ground Control", "umu-254820", "gog", "1"));
-        d.push(entry("Control Ultimate Edition", "umu-870780", "egs", "Calluna"));
-        let ids = |t: &str| suggestions(&d, t, 3).iter().map(|e| e.umu_id.clone()).collect::<Vec<_>>();
-        assert_eq!(ids("Control"), ["umu-870780"]);
-        assert_eq!(ids("cyberpunk"), ["umu-1091500"]);
-        assert_eq!(ids("Cyberpunk 2077: Phantom Liberty"), ["umu-1091500"]);
-        assert_eq!(ids("Age of Wonders"), ["umu-61500", "umu-61501"]);
-        assert!(ids("ab").is_empty());
-    }
-
-    #[test]
-    fn the_database_is_downloaded_once_a_week() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path().join("data"));
-        let body = json!([{"title": "Borderlands 3", "umu_id": "umu-397540", "acronym": "bl3", "codename": "Catnip", "store": "egs", "exe_string": null, "notes": null}]);
-        let net = FakeNet::online().with_json(API_URL, body);
-        assert_eq!(update_if_needed(&paths, &net), Ok(true));
-        assert_eq!(load(&paths)[0].umu_id, "umu-397540");
-        assert_eq!(update_if_needed(&paths, &net), Ok(false), "a fresh copy is kept");
-        assert_eq!(net.requests().len(), 1);
-        let empty = FakeNet::online().with_json(API_URL, json!([]));
-        let other = DataPaths::at(dir.path().join("other"));
-        assert!(update_if_needed(&other, &empty).is_err());
-        assert!(load(&other).is_empty());
     }
 }

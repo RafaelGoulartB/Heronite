@@ -1,6 +1,3 @@
-//! Dialogs opened from the Emulators page and what the page says when they
-//! save something.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_emulation::RomScanner;

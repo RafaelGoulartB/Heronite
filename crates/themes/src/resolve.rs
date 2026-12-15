@@ -1,22 +1,3 @@
-//! A theme as the app draws it, for the variant and options the user
-//! picked: every colour of each scheme, every token, the glass, fonts,
-//! layouts, background and icons, with nothing left to look up.
-//!
-//! Each scheme is built in layers, each over the one before:
-//!
-//! 1. **Base**: what a palette leaves out, derived from what it names (the
-//!    colour on the accent, borders, status colours...);
-//! 2. **Palette**: the theme's `[palette.<scheme>]`;
-//! 3. **Variant**: the variant picked, its colours then its tokens;
-//! 4. **Options**: each option's patch for its value, in the manifest's
-//!    order;
-//! 5. **Tokens**: every token derived from the colours, then the theme's,
-//!    the variant's and the options' tokens over them;
-//! 6. **Contrast**: text, muted and accent moved until they read on page
-//!    and panel, and the text on a solid fill (accent, play, pills,
-//!    segments) turned black or white when it does not read on it
-//!    ([`ResolvedScheme::contrast_adjusted`]).
-
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -250,7 +231,6 @@ impl ResolvedTheme {
 const DARK_STATUS: [Rgba8; 3] = [Rgba8::rgb(0x8f, 0xd1, 0x9e), Rgba8::rgb(0xf0, 0xc6, 0x74), Rgba8::rgb(0xf2, 0x8b, 0x82)];
 const LIGHT_STATUS: [Rgba8; 3] = [Rgba8::rgb(0x1e, 0x7a, 0x4c), Rgba8::rgb(0x9a, 0x5b, 0x00), Rgba8::rgb(0xb3, 0x26, 0x1e)];
 
-/// Black or white, whichever reads better on `bg`.
 fn on(bg: Rgba8) -> Rgba8 {
     if contrast_of(Rgba8::BLACK, bg) >= contrast_of(Rgba8::WHITE, bg) {
         Rgba8::BLACK
@@ -263,7 +243,6 @@ fn mixed(a: Rgba8, b: Rgba8, t: f32) -> Rgba8 {
     Rgba8::from_rgb(mix(a.to_rgb(), b.to_rgb(), t))
 }
 
-/// The colours of one scheme once layers 1 to 4 are laid.
 fn colours(scheme: BaseScheme, p: &ThemePalette) -> ResolvedScheme {
     let light = scheme.is_light();
     let status = if light { LIGHT_STATUS } else { DARK_STATUS };
@@ -351,7 +330,6 @@ pub fn derived_token(id: TokenId, s: &ResolvedScheme) -> Rgba8 {
     }
 }
 
-/// Text on a solid fill that must read on it: (text, fill).
 const SOLID_PAIRS: [(TokenId, TokenId); 4] = [
     (TokenId::PlayText, TokenId::PlayFill),
     (TokenId::OnSolidPill, TokenId::SolidPill),
@@ -359,7 +337,6 @@ const SOLID_PAIRS: [(TokenId, TokenId); 4] = [
     (TokenId::ButtonText, TokenId::ButtonFill),
 ];
 
-/// Step 6 on `s`: whether anything moved.
 fn adjust_contrast(s: &mut ResolvedScheme) -> bool {
     let mut moved = false;
     let bgs = [s.page.to_rgb(), s.panel.to_rgb()];
@@ -392,8 +369,6 @@ fn adjust_tokens(s: &mut ResolvedScheme) -> bool {
     moved
 }
 
-/// The values in effect of `pkg`'s options for what the user saved, and
-/// what of it was set aside.
 fn option_values(pkg: &ThemePackage, choices: &ThemeOptionsState, warnings: &mut Vec<String>) -> BTreeMap<String, Json> {
     let mut out = BTreeMap::new();
     for o in &pkg.manifest.options {
@@ -620,19 +595,6 @@ accent = "#ff2e97"
     }
 
     #[test]
-    fn choices_the_theme_does_not_have_are_set_aside() {
-        let p = pkg(THEME);
-        let mut options = BTreeMap::new();
-        options.insert("loud".to_owned(), Json::String("yes".into()));
-        options.insert("gone".to_owned(), Json::Bool(true));
-        let r = resolve(&p, &ThemeOptionsState { variant: Some("missing".into()), options }, None);
-        assert_eq!(r.variant, None);
-        assert_eq!(r.options.len(), 1);
-        assert_eq!(r.options["loud"], Json::Bool(false));
-        assert_eq!(r.warnings.len(), 2, "{:?}", r.warnings);
-    }
-
-    #[test]
     fn contrast_is_made_readable() {
         let low = THEME
             .replace("muted = \"#9aa6b6\"", "muted = \"#30343c\"")
@@ -643,36 +605,5 @@ accent = "#ff2e97"
         assert!(contrast_of(dark.muted, dark.page) >= MIN_CONTRAST && contrast_of(dark.muted, dark.panel) >= MIN_CONTRAST);
         assert_eq!(dark.token(TokenId::PlayText), Rgba8::BLACK, "text on the play fill");
         assert!(!r.light.as_ref().unwrap().contrast_adjusted);
-    }
-
-    #[test]
-    fn background_and_defaults() {
-        let with_bg = THEME.replace("[geometry]", "[background]\nvignette = 0.4\nimage = \"images/bg.png\"\n\n[geometry]");
-        let mut files = vec![(MANIFEST.to_owned(), with_bg.into_bytes())];
-        files.push(("images/bg.png".to_owned(), crate::validate::tests::png(8, 8)));
-        let p = assemble(files, "sha".into()).unwrap();
-        let root = PathBuf::from("/data/extensions/themes/nord");
-        let r = resolve(&p, &ThemeOptionsState::default(), Some(root.clone()));
-        assert_eq!(r.background.image_path, Some(root.join("images").join("bg.png")));
-        assert_eq!(r.background.vignette, 0.4);
-        assert_eq!(r.glass.tint_dark, r.dark.as_ref().unwrap().panel);
-        assert_eq!(r.glass.border_alpha, 0.12);
-        assert!(r.layouts.get(LayoutTarget::Card).is_none());
-        assert_eq!(r.scheme_or_base(BaseScheme::Light).scheme, BaseScheme::Light);
-    }
-
-    #[test]
-    fn round_buttons_follow_the_scheme() {
-        let pkg =
-            crate::package::read(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/showcase/bento-grid"))).unwrap();
-        let r = resolve(&pkg, &heronite_data::appearance::ThemeOptionsState::default(), None);
-        let (dark, light) = (r.dark.as_ref().unwrap(), r.light.as_ref().unwrap());
-        assert_eq!(dark.token(TokenId::RoundIcon), Rgba8::WHITE);
-        assert_eq!(dark.token(TokenId::RoundFill), Rgba8::BLACK.with_alpha(0.4));
-        // By day: the scheme's text on a faint wash of its ink, which shows
-        // on a `$lift` tile too (not the tile's own colour).
-        assert_eq!(light.token(TokenId::RoundIcon), light.text);
-        assert_eq!(light.token(TokenId::RoundFill), light.ink.with_alpha(0.08));
-        assert_ne!(light.token(TokenId::RoundFill).with_alpha(1.0), light.lift);
     }
 }

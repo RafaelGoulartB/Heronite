@@ -6,7 +6,6 @@ use crate::model::{CopyRule, ModSource};
 
 use super::{is_loader_file, join, without_version, Ctx, Entry, Placer, BEPINEX_SPLIT, MELON_FOLDERS};
 
-/// Folders of a ReturnOfModding plugin that have a place of their own.
 pub(super) const ROM_FOLDERS: &[&str] = &["plugins", "plugins_data", "config", "returnofmodding"];
 
 impl Ctx<'_> {
@@ -25,8 +24,6 @@ impl Ctx<'_> {
         self.bepinex(top, place, source, &ns_name)
     }
 
-    /// MelonLoader's own package, or content laid out like its install
-    /// (`MelonLoader/`, `Mods/`, `UserLibs/`, `version.dll` with `dobby.dll`).
     fn is_melon(&self, top: &[Entry], source: &ModSource) -> bool {
         let loader_package = matches!(source, ModSource::Thunderstore { namespace, name, .. }
             if namespace.eq_ignore_ascii_case("LavaGang") && name.eq_ignore_ascii_case("MelonLoader"));
@@ -66,10 +63,6 @@ impl Ctx<'_> {
             .collect()
     }
 
-    /// Hades II's Hell2Modding (r2modman's ReturnOfModding installers): the
-    /// loader's `d3d12.dll` sits next to the executable and so does the
-    /// `ReturnOfModding` folder, a plugin lives in
-    /// `ReturnOfModding/plugins/<Namespace-Name>`.
     fn return_of_modding(&self, top: &[Entry], place: &Placer, ns_name: &str) -> Vec<CopyRule> {
         let base = self.exe_dir().unwrap_or_default();
         top.iter()

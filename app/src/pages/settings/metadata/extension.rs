@@ -1,10 +1,3 @@
-//! What an extension's open row adds to a source's: why it cannot be asked
-//! (with "Try again" or "Remove"), who made it, where it came from, where
-//! it connects, its homepage, an update its list offers, and "Update from a
-//! file…" and "Remove" (asked inline first). Removing keeps what the user
-//! set for it, for a later install (`ExtensionsExt::remove_extension`
-//! without `forget_settings`).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;

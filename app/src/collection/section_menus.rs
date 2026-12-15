@@ -1,7 +1,3 @@
-//! The section titles that are menus ("Details", "How Long To Beat"): which
-//! one is pointed at and open, and "Edit rows…" of Details, a dialog of
-//! switches for its rows (kept in `UiState::detail_rows_hidden`).
-
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
@@ -37,8 +33,6 @@ impl CollectionView {
         }
     }
 
-    /// Details → "Edit rows…": a switch per kind of row, applied and saved at
-    /// once.
     fn open_detail_rows(&mut self, cx: &mut Context<Self>) {
         let rows = DetailField::ALL.iter().map(|f| (f.key(), SharedString::from(f.label()))).collect();
         let weak = cx.entity().downgrade();

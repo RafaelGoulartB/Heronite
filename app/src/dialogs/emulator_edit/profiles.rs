@@ -1,5 +1,3 @@
-//! Editing the profile list of the emulator.
-
 use gpui_kit::component::input::InputEvent;
 use gpui_kit::prelude::*;
 use gpui_kit::*;

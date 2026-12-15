@@ -1,14 +1,10 @@
-//! What a press asks for ([`activate`]) and applying it ([`run`]).
-
 use super::*;
 
 /// A theme operation that reads or writes files (run by [`host`]).
 #[derive(Clone, Debug, PartialEq)]
 pub enum StoreOp {
-    /// Overwrite the saved theme in use.
     Save,
-    /// A new saved theme from the one in use, with its own name, author and
-    /// description (never the ones of the theme it started from).
+    /// A new saved theme from the one in use, with its own name, author and description (never the ones of the theme it started from).
     SaveAs {
         name: String,
         author: String,
@@ -23,7 +19,6 @@ pub enum StoreOp {
         name: String,
         author: String,
     },
-    /// Delete the saved theme in use.
     Delete,
     /// Delete the saved theme with this id (in use or not).
     DeleteSaved(String),
@@ -36,14 +31,12 @@ pub enum StoreOp {
 pub enum Step {
     Nothing,
     Run(Command),
-    /// Type a text, then [`Command`] `id` with [`Arg::Text`] (the theme's
-    /// save-as and rename go to [`StoreOp`] instead).
+    /// Type a text, then [`Command`] `id` with [`Arg::Text`] (the theme's save-as and rename go to [`StoreOp`] instead).
     Text {
         id: String,
         title: String,
         initial: String,
     },
-    /// Pick a picture file.
     File {
         id: String,
         title: String,
@@ -87,7 +80,6 @@ impl Command {
         Self { id: id.into(), arg }
     }
 
-    /// A row's value changed.
     pub fn changed(id: &str, value: Value) -> Self {
         Self::new(id, Arg::Value(value))
     }
@@ -167,7 +159,6 @@ pub fn movable(id: &str) -> bool {
     flat_index(id, "shelf.").is_some() || flat_index(id, "menu.").is_some()
 }
 
-/// Whether LT removes the row.
 pub fn removable(id: &str) -> bool {
     flat_index(id, "shelf.").is_some()
 }

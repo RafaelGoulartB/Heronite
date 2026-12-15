@@ -1,5 +1,3 @@
-//! Console rows of the "GPU" tab (see `settings_panel::gpu`).
-
 use std::rc::Rc;
 
 use gpui_kit::*;

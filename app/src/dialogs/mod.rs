@@ -1,15 +1,3 @@
-//! Dialogs of the Collection screen. Each dialog is its own view (an
-//! `Entity<V>` with `V: Render + EventEmitter<DialogEvent>`) living in its own
-//! file; `CollectionView::open_dialog` hosts one at a time.
-//!
-//! Conventions (see `docs/UI-CONVENTIONS.md`):
-//! - Build the chrome with `crate::ui::dialog::dialog` and controls from
-//!   `crate::ui::controls`.
-//! - Do I/O off the UI thread (`cx.background_spawn`) and write shared files
-//!   only through `heronite_data` / backend crates.
-//! - Emit `DialogEvent::Changed` after writing data the Collection shows
-//!   (it reloads the library), `DialogEvent::Close` to close.
-
 pub mod achievements;
 pub mod add_game;
 pub mod animated_art;
@@ -80,9 +68,7 @@ use heronite_data::{AppPaths, DataPaths, Library};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DialogEvent {
     Close,
-    /// Data on disk changed; the Collection reloads (dialog stays open).
     Changed,
-    /// Like `Changed`, then close.
     ChangedAndClose,
 }
 
@@ -171,8 +157,6 @@ pub struct DialogCtx {
     pub lib: Arc<Library>,
 }
 
-/// The Wine field of the install dialogs while this PC has no Wine or
-/// Proton: what the automatic GE-Proton is doing.
 fn no_wine_text(cx: &App) -> String {
     use crate::services::proton_setup::Setup;
     match crate::services::proton_setup::state(cx) {
@@ -187,9 +171,6 @@ fn no_wine_text(cx: &App) -> String {
     }
 }
 
-/// Under the Wine field of the install dialogs when this PC has no Wine or
-/// Proton: the newest GE-Proton downloads on its own and the game can
-/// install meanwhile; when that fails, where to get one.
 fn no_proton_note(cx: &App) -> Div {
     use crate::services::proton_setup::Setup;
     let note = |text: String, error: bool| {
@@ -245,8 +226,6 @@ fn no_proton_note(cx: &App) -> Div {
     }
 }
 
-/// The dialog found no Wine or Proton: starts the automatic GE-Proton and
-/// calls `reload` (the dialog's Wine list) once it is installed.
 fn auto_proton<T: 'static>(cx: &mut Context<T>, reload: fn(&mut T, &mut Context<T>)) {
     use crate::services::proton_setup::{self, Setup};
     if !cfg!(target_os = "linux") {
@@ -263,7 +242,6 @@ fn auto_proton<T: 'static>(cx: &mut Context<T>, reload: fn(&mut T, &mut Context<
     proton_setup::ensure(cx);
 }
 
-/// The text of an input, trimmed.
 fn text_of(input: &Entity<InputState>, cx: &App) -> String {
     input.read(cx).value().trim().to_string()
 }

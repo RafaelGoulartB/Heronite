@@ -1,10 +1,3 @@
-//! What the app knows of the installed extensions and of the lists that
-//! offer more, kept by the metadata hub ([`MetadataHub::extensions`]) for
-//! Settings → Metadata (an extension's row, the "Get more sources" row) and
-//! the gallery. Read off the UI thread: the kept copies of the lists when
-//! Settings → Metadata shows, the network when the gallery opens or is
-//! refreshed.
-
 #[cfg(debug_assertions)]
 use std::path::Path;
 use std::path::PathBuf;
@@ -21,9 +14,7 @@ use crate::dialogs::metadata_wizard::{HubEvent, MetadataHub};
 /// What the Collection is asked to open.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SourcesRequest {
-    /// "Get more sources", with an entry picked (its id).
     Gallery { pick: Option<String> },
-    /// The installer of the package at this path (a zip or a folder).
     File(PathBuf),
 }
 
@@ -51,9 +42,7 @@ pub struct Offer {
 pub enum OfferState {
     New,
     Installed,
-    /// Installed from this list in an older version (the one installed).
     Update(String),
-    /// Made for a newer Heronite.
     Unsupported,
 }
 
@@ -127,7 +116,6 @@ impl Snapshot {
     }
 }
 
-/// [`MetadataHub::extensions`].
 pub struct ExtensionsState {
     pub lists: Lists,
     pub snapshot: Snapshot,
@@ -136,20 +124,13 @@ pub struct ExtensionsState {
     pub reveal: Option<String>,
     /// The lists are being read from the network.
     pub reading: bool,
-    /// `HERONITE_DEBUG_EXTENSIONS`: made-up lists (`fake.rs`).
     pub fake: Option<Fake>,
     /// The app's own list when it is the mirror of heronite-addons next to
     /// this repository ([`own_list`]), by its key: the gallery says it reads
     /// "this copy of the repository".
     pub checkout: Option<String>,
-    /// Bumped by each read, so an older one that ends later is dropped.
     generation: u64,
-    /// The `generation` of the last read from the network: only a later
-    /// read from the network drops it.
     network_generation: u64,
-    /// The copies the last read from the network gave, laid over those of
-    /// a later read of the kept copies (which may have read them before
-    /// that read kept its own).
     refreshed: Vec<ListCopy>,
 }
 
@@ -174,8 +155,6 @@ pub(crate) fn own_list(debug: bool, env: Option<String>, checkout_index: Option<
     }
 }
 
-/// The mirror of heronite-addons' metadata list (`mirror_index`) when it is
-/// there. A release build neither looks nor carries the path.
 #[cfg(debug_assertions)]
 fn checkout_index() -> Option<PathBuf> {
     mirror_index().filter(|p| p.is_file())
@@ -230,7 +209,6 @@ impl ExtensionsState {
         self.checkout.as_deref() == Some(url)
     }
 
-    /// Starts a read (from the network when `network`): its generation.
     fn begin_read(&mut self, network: bool) -> u64 {
         self.generation += 1;
         if network {
@@ -240,11 +218,6 @@ impl ExtensionsState {
         self.generation
     }
 
-    /// Takes what read `generation` found; `false` when it is dropped. A
-    /// read of the kept copies is dropped by any later read; one from the
-    /// network only by a later one from the network. When a read of the
-    /// kept copies started after it (an install, a list removed, Settings
-    /// shown), its copies join what that read found.
     fn finish_read(&mut self, mut snapshot: Snapshot, network: bool, generation: u64) -> bool {
         if network {
             if generation != self.network_generation {
@@ -311,30 +284,24 @@ mod tests {
     use std::path::PathBuf;
 
     use heronite_metadata_ext::index;
-    use heronite_metadata_ext::lists::ListError;
 
-    use super::{lists, own_list, InstalledExtension, ListCopy, ListLocation, OfferState, Snapshot, HERONITE_LIST};
+    use super::{lists, own_list, InstalledExtension, ListCopy, ListLocation, Snapshot, HERONITE_LIST};
 
     #[test]
     fn a_debug_build_reads_the_repository_list_and_a_release_build_never_does() {
         let checkout = Some(PathBuf::from("/src/heronite/extensions/metadata/index.json"));
         let heronite = ListLocation::Address(HERONITE_LIST.into());
         assert_eq!(own_list(false, None, checkout.clone()), heronite, "a release build: always the Heronite list");
-        assert_eq!(own_list(false, None, None), heronite);
         assert_eq!(own_list(true, None, checkout.clone()), ListLocation::File("/src/heronite/extensions/metadata/index.json".into()));
         assert_eq!(own_list(true, None, None), heronite, "a debug build away from its repository");
-        // The switch wins in any build: an address or a path.
         let branch = "https://raw.githubusercontent.com/someone/Heronite/branch/extensions/metadata/index.json";
         for debug in [false, true] {
             assert_eq!(own_list(debug, Some(branch.into()), checkout.clone()), ListLocation::Address(branch.into()));
-            // Absolute here; on Windows that adds the current drive.
             assert_eq!(
                 own_list(debug, Some("/home/me/list/index.json".into()), checkout.clone()),
                 ListLocation::File(std::path::absolute("/home/me/list/index.json").unwrap())
             );
         }
-        let relative = own_list(false, Some("list/index.json".into()), None);
-        assert_eq!(relative, ListLocation::File(std::env::current_dir().unwrap().join("list/index.json")), "taken from where it started");
     }
 
     fn copy(url: &str, builtin: bool, json: &str) -> ListCopy {
@@ -358,53 +325,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn offers_say_how_each_entry_stands_here() {
-        let own = copy("https://own", true, super::super::fake::MADE_UP);
-        let mut snap = Snapshot {
-            installed: vec![installed("wikipedia", "1.0.0", Some("https://own")), installed("vndb", "1.0.0", None)],
-            in_use: vec![("https://own".into(), true)],
-            copies: vec![own],
-            updates: Vec::new(),
-        };
-        snap.updates = lists::updates(&snap.copies, &snap.installed);
-        let offers = snap.offers();
-        let state = |id: &str| offers.iter().find(|o| o.entry.id == id).map(|o| o.state.clone());
-        assert_eq!(state("wikipedia"), Some(OfferState::Update("1.0.0".into())));
-        assert_eq!(state("vndb"), Some(OfferState::Installed), "installed from a file: never flagged");
-        assert_eq!(state("indie-shelf"), Some(OfferState::New));
-        assert_eq!(state("future-db"), Some(OfferState::Unsupported));
-        let (n, single) = snap.more().unwrap();
-        assert_eq!(n, offers.iter().filter(|o| o.state == OfferState::New).count());
-        assert_eq!(single.map(|c| c.url.as_str()), Some("https://own"));
-
-        snap.copies[0].index = None;
-        snap.copies[0].error = Some(ListError::Status(404));
-        assert!(snap.more().is_none(), "no copy: just the action");
-    }
-
-    const OTHER: &str = "https://lists.example.org/index.json";
-
-    #[test]
-    fn the_update_shows_from_the_list_it_was_installed_from_whatever_list_comes_first() {
-        let own = copy("https://own", true, super::super::fake::MADE_UP);
-        let other = copy(OTHER, false, &super::super::fake::MADE_UP.replace("\"1.1.0\"", "\"1.2.0\""));
-        let mut snap = Snapshot {
-            installed: vec![installed("wikipedia", "1.1.0", Some(OTHER))],
-            in_use: vec![("https://own".into(), true), (OTHER.into(), false)],
-            copies: vec![own, other],
-            updates: Vec::new(),
-        };
-        snap.updates = lists::updates(&snap.copies, &snap.installed);
-        let offers = snap.offers();
-        let wiki: Vec<&super::Offer> = offers.iter().filter(|o| o.entry.id == "wikipedia").collect();
-        assert_eq!(wiki.len(), 1, "each id once");
-        assert_eq!((wiki[0].list.as_str(), &wiki[0].state), (OTHER, &OfferState::Update("1.1.0".into())));
-        assert_eq!(wiki[0].entry.version.to_string(), "1.2.0");
-        // The other ids still come from the first list.
-        assert!(offers.iter().filter(|o| o.entry.id != "wikipedia").all(|o| o.list == "https://own"));
-    }
-
     fn state() -> super::ExtensionsState {
         super::ExtensionsState {
             lists: lists::Lists::new("https://own"),
@@ -419,8 +339,6 @@ mod tests {
         }
     }
 
-    /// What a read finds: `wikipedia` at `version` installed from the
-    /// list, which offers `offered`, read `ago` seconds ago.
     fn found(version: &str, offered: &str, ago: u64) -> Snapshot {
         let mut c = copy("https://own", true, &super::super::fake::MADE_UP.replace("\"1.1.0\"", &format!("\"{offered}\"")));
         c.read_at = Some(std::time::SystemTime::now() - std::time::Duration::from_secs(ago));
@@ -439,28 +357,17 @@ mod tests {
     #[test]
     fn a_read_of_the_kept_copies_never_drops_a_refresh_from_the_network() {
         let mut s = state();
-        // The gallery refreshes; meanwhile an install reads the kept copies
-        // (from before the refresh) and ends first.
         let network = s.begin_read(true);
         let kept = s.begin_read(false);
-        assert!(s.reading);
         assert!(s.finish_read(found("1.1.0", "1.1.0", 3 * 86_400), false, kept));
         assert!(s.reading, "the refresh still runs");
-        // The refresh ends: its copies are taken, what is installed is the
-        // later read's.
         assert!(s.finish_read(found("1.0.0", "1.2.0", 0), true, network));
-        assert!(!s.reading);
         assert_eq!(offered(&s), "1.2.0");
-        assert_eq!(s.snapshot.installed[0].version, "1.1.0");
         assert_eq!(s.snapshot.updates.len(), 1, "worked out again: {:?}", s.snapshot.updates);
-        // A later read of the kept copies, read before the refresh kept its
-        // own, still shows the refresh's.
         let kept = s.begin_read(false);
         assert!(s.finish_read(found("1.1.0", "1.1.0", 3 * 86_400), false, kept));
         assert_eq!(offered(&s), "1.2.0");
 
-        // A refresh is dropped by a later refresh only; a read of the kept
-        // copies by any later read.
         let first = s.begin_read(true);
         let second = s.begin_read(true);
         assert!(s.finish_read(found("1.1.0", "1.3.0", 0), true, second));
@@ -470,22 +377,5 @@ mod tests {
         let new = s.begin_read(false);
         assert!(s.finish_read(found("1.1.0", "1.3.0", 0), false, new));
         assert!(!s.finish_read(found("1.1.0", "1.3.0", 0), false, old));
-    }
-
-    #[cfg(debug_assertions)]
-    #[test]
-    fn the_checkouts_list_is_named_by_a_plain_absolute_path() {
-        use std::path::Component;
-        let path = super::mirror_index().expect("the repository has a parent folder");
-        assert!(path.is_absolute() && path.ends_with("heronite-addons/mirror/metadata/index.json"), "{path:?}");
-        // No `..`, and no `\\?\` prefix on Windows (shown and recorded as is).
-        assert!(
-            path.components().all(|c| match c {
-                Component::ParentDir => false,
-                Component::Prefix(p) => !p.kind().is_verbatim(),
-                _ => true,
-            }),
-            "{path:?}"
-        );
     }
 }

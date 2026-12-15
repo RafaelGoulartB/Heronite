@@ -1,23 +1,3 @@
-//! The Themes modal (opened from ☰ → Themes, the command palette, or a
-//! dropped `.heronite-theme` file):
-//!
-//! - **Installed** (`installed.rs`): installed themes with their real preview
-//!   pictures, live switching, active theme variant / options / recommended
-//!   look, origin, a "⋯" menu on each card (Update, Open folder, Open
-//!   repository, Remove), Install from a file…, From a repository… and Link
-//!   folder… for theme development.
-//! - **Get more themes** (`gallery.rs`): community gallery with search,
-//!   filters, previews, detail pane, Install / Update / Apply, and Lists…
-//!   (`lists_manager.rs`).
-//! - **From a repository** (`repo.rs`): the address of a Git repository,
-//!   whose theme is taken out and shown in the installer.
-//! - **Installer** (`confirm.rs`): package inspection, trust badge, changes
-//!   summary, and Cancel · Install only · Install and apply.
-//!
-//! The work runs off the UI thread (`actions.rs`); installing ends by
-//! reading the lists again and, when asked, applying the theme, through
-//! the theme service (`services::themes`).
-
 mod actions;
 mod confirm;
 mod gallery;
@@ -47,9 +27,7 @@ use crate::ui::fields::new_input;
 /// Which top-level tab of the Themes modal is shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Tab {
-    /// Installed themes, active theme variant/options, recommended look, file/dev link.
     Installed,
-    /// Community gallery, search, filters and lists.
     Community,
 }
 
@@ -59,27 +37,17 @@ pub(crate) enum Filter {
     All,
     Dark,
     Light,
-    /// Themes that replace a layout of the app.
     Layouts,
     Updates,
 }
 
-/// Where the package being confirmed comes from.
 enum Package {
     File(PathBuf),
-    List {
-        prepared: Arc<PreparedTheme>,
-        origin: Origin,
-    },
-    /// A theme taken from a repository into the cache (`dir`).
-    Repo {
-        dir: PathBuf,
-        address: RepoAddress,
-    },
+    List { prepared: Arc<PreparedTheme>, origin: Origin },
+    Repo { dir: PathBuf, address: RepoAddress },
 }
 
 impl Package {
-    /// Where its files are read from (`None`: a list's, in memory).
     fn path(&self) -> Option<&PathBuf> {
         match self {
             Self::File(path) | Self::Repo { dir: path, .. } => Some(path),
@@ -88,37 +56,26 @@ impl Package {
     }
 }
 
-/// What the installer shows beside [`ThemeInfo`], read from the package.
 #[derive(Clone, Debug, Default)]
 struct Extras {
-    /// The icons it draws its own way.
     icons: usize,
-    /// It brings a background picture.
     background: bool,
-    /// Some of its colours are moved so text stays readable.
     contrast_adjusted: bool,
 }
 
-/// The installer's face.
 struct Confirm {
     from: Package,
-    /// Read (`None` while it is read, or when it could not be).
     info: Option<Box<ThemeInfo>>,
     extras: Extras,
-    /// Its preview picture, decoded.
     preview: Option<Arc<RenderImage>>,
-    /// Why it cannot be read or installed.
     error: Option<ThemeError>,
-    /// Installing; `Some(true)`: and applying it after.
     installing: Option<bool>,
-    /// Opened from one of the main tabs: the back arrow returns to it.
     return_to: Option<Tab>,
 }
 
 enum Face {
     Main(Tab),
     Confirm(Box<Confirm>),
-    /// The address of a repository to take a theme from.
     Repo,
 }
 
@@ -127,43 +84,27 @@ pub struct ThemesDialog {
     face: Face,
     query: Entity<InputState>,
     filter: Filter,
-    /// The id of the entry shown on the right.
     picked: Option<String>,
-    /// The picked entry's large preview shows its light scheme.
     light_preview: bool,
-    /// "Lists…" is open.
     lists_open: bool,
     list_input: Entity<InputState>,
     list_error: Option<String>,
-    /// The entry whose package is being downloaded and checked.
     preparing: Option<String>,
-    /// The last entry that could not be installed, and why.
     entry_error: Option<(String, ThemeError)>,
-    /// The entries' previews, decoded, by [`gallery::preview_key`].
     previews: HashMap<String, Arc<RenderImage>>,
-    /// The previews being fetched, and the ones that could not be.
     previews_loading: HashSet<String>,
     previews_failed: HashSet<String>,
-    /// Installed themes' previews & resolved data for the Installed tab.
     installed_previews: HashMap<String, installed::InstalledPreview>,
     installed_loading: HashSet<String>,
     installed_failed: HashSet<String>,
-    /// Decoded preview of the active linked dev folder, keyed by `sha256`.
     dev_preview: Option<(String, Option<Arc<RenderImage>>, Option<Arc<RenderImage>>)>,
-    /// `sha256` of the linked dev preview currently decoding off the UI thread.
     dev_preview_loading: Option<String>,
-    /// The broken installed theme whose Remove asks to be confirmed.
     confirm_remove: Option<String>,
-    /// The installed theme whose "⋯" menu is open, and where it was clicked.
     card_menu: Option<(String, Point<Pixels>)>,
-    /// The installed theme whose card asks to confirm its removal.
     card_remove: Option<String>,
-    /// "From a repository…": its address, why the last one failed, and
-    /// whether one is being downloaded.
     repo_input: Entity<InputState>,
     repo_error: Option<RepoError>,
     repo_fetching: bool,
-    /// The lists are read from the network once what was read before shows.
     network_pending: bool,
     scroll: ScrollHandle,
     installed_scroll: ScrollHandle,
@@ -246,7 +187,6 @@ impl ThemesDialog {
         }
     }
 
-    /// Every decoded preview the dialog holds.
     fn images(&mut self) -> Vec<Arc<RenderImage>> {
         let mut out: Vec<Arc<RenderImage>> = self.previews.drain().map(|(_, img)| img).collect();
         for p in std::mem::take(&mut self.installed_previews).into_values() {
@@ -349,8 +289,6 @@ impl ThemesDialog {
         cx.emit(DialogEvent::Close);
     }
 
-    /// The id of the installed theme drawn now (`None`: the app's own look,
-    /// or a theme folder being worked on).
     fn in_use(&self, cx: &App) -> Option<String> {
         let s = self.service.read(cx);
         if s.dev_dir().is_some() {
@@ -376,10 +314,8 @@ pub(crate) fn render_image(bgra: image::RgbaImage) -> Arc<RenderImage> {
     Arc::new(RenderImage::new(smallvec::smallvec![image::Frame::new(bgra)]))
 }
 
-/// The guide to making a theme, in the repository's docs.
 const THEMES_GUIDE: &str = "https://github.com/RafaelGoulartB/Heronite/blob/main/docs/extension/themes.md";
 
-/// "Make your own theme": a quiet link to the guide, next to the tabs.
 fn make_your_own() -> Stateful<Div> {
     crate::ui::dialog::make_your_own(
         "theme-make-your-own",

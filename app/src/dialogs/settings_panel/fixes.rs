@@ -1,7 +1,3 @@
-//! "Game fixes" in the Wine tab: the umu id that picks the protonfixes of a
-//! game (`heronite_launch::umu_ids`). It is found by itself; the field only
-//! replaces it, and suggestions from the umu database fill it in one click.
-
 use std::sync::Arc;
 
 use gpui_kit::prelude::*;
@@ -22,7 +18,6 @@ pub struct UmuData {
     pub heroic_cache: Option<Value>,
 }
 
-/// Suggestions shown when nothing was found.
 const SUGGESTIONS: usize = 3;
 
 impl SettingsPanel {

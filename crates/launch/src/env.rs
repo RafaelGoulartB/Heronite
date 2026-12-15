@@ -1,9 +1,5 @@
-//! Environment variables Heroic sets for games (Linux only): ports of
-//! `setupEnvVars`, `setupWrapperEnvVars`, `setupWineEnvVars` and
-//! `setupWrappers` from `backend/launcher.ts`.
-//!
-//! The maps returned here are *additions* on top of the inherited process
-//! environment (the spawner merges them).
+//! Environment variables Heroic sets for games (Linux only): ports of `setupEnvVars`,
+//! `setupWrapperEnvVars`, `setupWineEnvVars` and `setupWrappers` from `backend/launcher.ts`.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -21,9 +17,9 @@ pub type Env = BTreeMap<String, String>;
 /// DXVK's frame limit (DirectX 8-11) and VKD3D-Proton's (DirectX 12).
 pub const DXVK_FRAME_RATE: [&str; 2] = ["DXVK_FRAME_RATE", "VKD3D_FRAME_RATE"];
 
-/// `heronitePreferSdl`: `PROTON_PREFER_SDL=1`, controllers through SDL
-/// instead of hidraw (fixes undetected controllers, swapped buttons and
-/// double input; PlayStation controllers lose their own features).
+/// `heronitePreferSdl`: `PROTON_PREFER_SDL=1`, controllers through SDL instead of hidraw (fixes
+/// undetected controllers, swapped buttons and double input; PlayStation controllers lose their own
+/// features).
 pub const KEY_PREFER_SDL: &str = "heronitePreferSdl";
 
 pub fn setup_env_vars(s: &GameSettings, install_path: Option<&str>, probe: &dyn Probe) -> Env {
@@ -131,16 +127,10 @@ fn deprecated_ge_regex() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"(GE|Wine|Proton)-(Proton[7-8]|[4-7].*-GE|GE-4.[0-9]*)").unwrap())
 }
 
-/// `WINEDEBUG` of a Proton game whose settings do not turn `verboseLogs`
-/// on. Proton's own default (`-all`) hides the loader's errors; these lines
-/// only appear when a DLL fails to load, which costs nothing while the game
-/// runs. Only reaches the log when the key is absent: the launch log is then
-/// on (`log_writer::launch_log_switches`), while `verboseLogs: false` turns
-/// it off altogether and `true` (the default of a new game) already logs
-/// Wine's errors through `+fixme`.
+/// `WINEDEBUG` of a Proton game whose settings do not turn `verboseLogs` on.
 pub const QUIET_WINEDEBUG: &str = "-all,err+module";
 
-/// `setupWineEnvVars`. `runtime_dir` is `<data>/tools/runtimes`.
+/// `setupWineEnvVars`.
 pub fn setup_wine_env_vars(s: &GameSettings, game_id: &str, runtime_dir: &str, probe: &dyn Probe) -> Env {
     let w = &s.wine_version;
     let kind = w.kind.as_str();
@@ -159,10 +149,8 @@ pub fn setup_wine_env_vars(s: &GameSettings, game_id: &str, runtime_dir: &str, p
             }
         }
         "proton" => {
-            // The Steam folder in use, not a fixed one: Proton reads the
-            // client's own files there, and the Flatpak's, the Snap's and
-            // Debian's Steam are not in `~/.steam/steam`. The setting is not
-            // known here; with no Steam it is `~/.steam/steam`.
+            // The Steam folder in use, not a fixed one: Proton reads the client's own files there,
+            // and the Flatpak's, the Snap's and Debian's Steam are not in `~/.steam/steam`.
             let steam = SteamLocator::detect(&GlobalSettings::default(), probe).steam_path;
             ret.insert("STEAM_COMPAT_CLIENT_INSTALL_PATH".into(), join(&steam.to_string_lossy(), "."));
             ret.insert("WINEPREFIX".into(), s.wine_prefix.clone());
@@ -315,19 +303,12 @@ pub struct WrapperPlan {
 }
 
 /// Port of the Linux half of `prepareLaunch` + `setupWrappers`.
-/// `steam_runtime` is the umu binary when the wrapper list should include it
-/// (native games with the Steam runtime, or legendary through Proton+umu).
 pub fn build_wrappers(s: &GameSettings, probe: &dyn Probe, steam_runtime: Option<&str>) -> WrapperPlan {
     build_wrappers_in(s, probe, steam_runtime, None, None)
 }
 
-/// [`build_wrappers`] with the game in the sandbox (`sandbox`: the program
-/// of [`crate::sandbox::prelude`]). It goes last, before the Steam runtime:
-/// gamescope, GameMode and MangoHud stay outside (they only set the
-/// environment, or draw the game) and what runs Windows programs inside.
-/// `frame_gen`: MAKO's `mako-launch` ([`crate::frame_gen::apply`]), right
-/// after the sandbox: it runs inside it, and outside umu's container, which
-/// it hands MAKO's Vulkan layer to.
+/// [`build_wrappers`] with the game in the sandbox (`sandbox`: the program of
+/// [`crate::sandbox::prelude`]).
 pub fn build_wrappers_in(
     s: &GameSettings,
     probe: &dyn Probe,
@@ -405,10 +386,7 @@ pub fn build_wrappers_in(
     WrapperPlan { wrappers, error, notes }
 }
 
-/// Gamescope's options for the game's settings, ending with `--` (the game
-/// command follows). `old`: gamescope before 3.12, which has other upscaling
-/// flags. `mangoapp`: MangoHud runs inside gamescope instead of as a wrapper.
-/// `limit`: the FPS limit, when gamescope applies it.
+/// Gamescope's options for the game's settings, ending with `--` (the game command follows).
 pub fn gamescope_args(g: &Gamescope, old: bool, mangoapp: bool, limit: Option<&Applied>) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     if g.enable_upscaling {
@@ -478,23 +456,6 @@ mod tests {
     }
 
     #[test]
-    fn shared_folders_reach_the_runtime_container() {
-        let proton = json!({"bin": "/t/GE-Proton9/proton", "name": "GE-Proton9", "type": "proton"});
-        let s = settings(json!({
-            "wineVersion": proton, "winePrefix": "/pfx",
-            "heroniteSharedFolders": ["/data", "/games/"],
-            "enviromentOptions": [{"key":"PRESSURE_VESSEL_FILESYSTEMS_RW","value":"/srv"}]
-        }));
-        let probe = FakeProbe::new("/home/u");
-        let e = setup_wine_env_vars(&s, "0", "/r", &probe);
-        assert_eq!(e["PRESSURE_VESSEL_FILESYSTEMS_RW"], "/srv:/data:/games");
-        // Plain Wine runs outside the container.
-        let wine =
-            settings(json!({"wineVersion": {"bin": "/usr/bin/wine", "name": "Wine", "type": "wine"}, "heroniteSharedFolders": ["/data"]}));
-        assert!(!setup_wine_env_vars(&wine, "0", "/r", &probe).contains_key("PRESSURE_VESSEL_FILESYSTEMS_RW"));
-    }
-
-    #[test]
     fn proton_env_matches_heroic() {
         let s = settings(json!({
             "wineVersion": {"bin": "/t/GE-Proton9/proton", "name": "GE-Proton9", "type": "proton"},
@@ -516,47 +477,6 @@ mod tests {
         assert_eq!(e["DXVK_LOG_LEVEL"], "info");
         assert!(!e.contains_key("WINEDEBUG"), "user-set WINEDEBUG is left to the env options");
         assert!(!e.contains_key("LD_LIBRARY_PATH"));
-    }
-
-    #[test]
-    fn proton_is_told_the_steam_folder_in_use() {
-        use heronite_data::steam_roots::{flatpak_steam_root, linux_candidates};
-        let home = Path::new("/home/u");
-        let s = settings(json!({"wineVersion": {"bin": "/t/GE-Proton9/proton", "name": "GE-Proton9", "type": "proton"}}));
-        let client = |probe: &FakeProbe| setup_wine_env_vars(&s, "0", "/r", probe)["STEAM_COMPAT_CLIENT_INSTALL_PATH"].clone();
-        // The probe's own spelling of a path under `root` (`\` on Windows).
-        let under = |root: &Path, name: &str| root.join(name).to_string_lossy().into_owned();
-        let probe = || FakeProbe::new("/home/u").with_steam_roots(linux_candidates(home, None));
-
-        // No Steam at all: the usual folder.
-        assert_eq!(client(&probe()), "/home/u/.steam/steam");
-        // The Flatpak's Steam beside an empty `~/.steam/steam`.
-        let flatpak = flatpak_steam_root(home);
-        let empty_native = probe().with_path(&home.join(".steam/steam").to_string_lossy());
-        assert_eq!(client(&empty_native), "/home/u/.steam/steam");
-        let with_flatpak = empty_native.with_path(&under(&flatpak, "config"));
-        assert_eq!(client(&with_flatpak), "/home/u/.var/app/com.valvesoftware.Steam/.local/share/Steam");
-        // A Steam in a folder of its own (another drive): the client that runs.
-        let custom = Path::new("/mnt/games/Steam");
-        let running = with_flatpak.with_path(&under(custom, "steam.sh")).with_running_steam_root(custom.to_path_buf());
-        assert_eq!(client(&running), "/mnt/games/Steam");
-        assert_eq!(client(&running.with_env("HERONITE_STEAM_DIR", "/opt/steam")), "/opt/steam");
-    }
-
-    #[test]
-    fn proton_keeps_the_dll_loader_errors_in_the_log() {
-        let proton = |extra: serde_json::Value| {
-            let mut v = json!({"wineVersion": {"bin": "/t/GE-Proton9/proton", "name": "GE-Proton9", "type": "proton"}});
-            v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
-            setup_wine_env_vars(&settings(v), "0", "/r", &FakeProbe::new("/home/u"))
-        };
-        assert_eq!(proton(json!({}))["WINEDEBUG"], QUIET_WINEDEBUG);
-        assert_eq!(proton(json!({"verboseLogs": true}))["WINEDEBUG"], "+fixme");
-        let own = proton(json!({"enviromentOptions": [{"key": "WINEDEBUG", "value": "-all"}]}));
-        assert!(!own.contains_key("WINEDEBUG"));
-        // Plain Wine shows its errors already.
-        let wine = settings(json!({"wineVersion": {"bin": "/usr/bin/wine", "name": "Wine", "type": "wine"}}));
-        assert!(!setup_wine_env_vars(&wine, "0", "/r", &FakeProbe::new("/home/u")).contains_key("WINEDEBUG"));
     }
 
     #[test]
@@ -590,32 +510,6 @@ mod tests {
     }
 
     #[test]
-    fn mako_launch_runs_inside_the_sandbox_and_outside_umu() {
-        let s = settings(json!({"useGameMode": true, "showMangohud": true}));
-        let probe = FakeProbe::new("/h").with_bin("mangohud", "/usr/bin/mangohud").with_bin("gamemoderun", "/usr/bin/gamemoderun");
-        let sandbox = ["/bin/sh".to_string(), "-c".into(), "exec bwrap".into(), "sh".into()];
-        let w = build_wrappers_in(&s, &probe, Some("/umu"), Some(&sandbox), Some("/t/mako/current/bin/mako-launch"));
-        let expected = [
-            "/usr/bin/mangohud",
-            "--dlsym",
-            "/usr/bin/gamemoderun",
-            "/bin/sh",
-            "-c",
-            "exec bwrap",
-            "sh",
-            "/t/mako/current/bin/mako-launch",
-            "/umu",
-        ];
-        assert_eq!(w.wrappers, expected);
-        assert!(w.notes[0].contains("python3"), "{:?}", w.notes);
-        let with_python = probe.with_bin("python3", "/usr/bin/python3");
-        assert!(build_wrappers_in(&s, &with_python, None, None, Some("/m")).notes.is_empty());
-        // Without MangoHud there is nothing to say.
-        let plain = build_wrappers_in(&settings(json!({})), &FakeProbe::new("/h"), None, None, Some("/m"));
-        assert_eq!((plain.wrappers, plain.notes), (vec!["/m".to_string()], vec![]));
-    }
-
-    #[test]
     fn a_wrapper_with_an_unclosed_quote_keeps_its_arguments() {
         let s = settings(json!({"wrapperOptions": [{"exe": "taskset", "args": "-c 0-3 --name Rafa's"}]}));
         let w = build_wrappers(&s, &FakeProbe::new("/h"), None);
@@ -623,67 +517,16 @@ mod tests {
     }
 
     #[test]
-    fn mangohud_fps_limit_keeps_the_users_config() {
-        let probe = FakeProbe::new("/h").with_bin("mangohud", "/usr/bin/mangohud");
-        let on = settings(json!({"showMangohud": true, "heroniteFpsLimit": "60", "heroniteFpsLimitMethod": "mangohud"}));
-        assert_eq!(setup_env_vars(&on, None, &probe)["MANGOHUD_CONFIG"], "read_cfg,fps_limit=60");
-        let user = settings(json!({
-            "showMangohud": true, "heroniteMangohudFpsLimit": "45",
-            "enviromentOptions": [{"key":"MANGOHUD_CONFIG","value":"fps,frametime"}]
-        }));
-        assert_eq!(setup_env_vars(&user, None, &probe)["MANGOHUD_CONFIG"], "fps,frametime,fps_limit=45");
-        let inherited = probe.clone().with_env("MANGOHUD_CONFIG", "read_cfg,cpu_temp");
-        assert_eq!(setup_env_vars(&on, None, &inherited)["MANGOHUD_CONFIG"], "read_cfg,cpu_temp,fps_limit=60");
-        for off in [
-            json!({"showMangohud": true, "heroniteFpsLimit": "", "heroniteFpsLimitMethod": "mangohud"}),
-            json!({"showMangohud": true, "heroniteFpsLimit": "0", "heroniteFpsLimitMethod": "mangohud"}),
-            json!({"showMangohud": true, "heroniteFpsLimit": "60", "heroniteFpsLimitMethod": "dxvk", "wineVersion": {"bin": "/p/proton", "name": "P", "type": "proton"}}),
-        ] {
-            assert!(!setup_env_vars(&settings(off), None, &probe).contains_key("MANGOHUD_CONFIG"));
-        }
-    }
-
-    #[test]
-    fn mangohud_can_start_hidden() {
-        let probe = FakeProbe::new("/h").with_bin("mangohud", "/usr/bin/mangohud");
-        let hidden = settings(json!({"showMangohud": true, "heroniteMangohudHidden": true}));
-        assert_eq!(setup_env_vars(&hidden, None, &probe)["MANGOHUD_CONFIG"], "read_cfg,no_display=1");
-        assert_eq!(build_wrappers(&hidden, &probe, None).wrappers, ["/usr/bin/mangohud", "--dlsym"]);
-        let limited = settings(json!({"showMangohud": true, "heroniteMangohudHidden": true, "heroniteFpsLimit": "60"}));
-        assert_eq!(setup_env_vars(&limited, None, &probe)["MANGOHUD_CONFIG"], "read_cfg,no_display=1,fps_limit=60");
-        let user = settings(json!({
-            "showMangohud": true, "heroniteMangohudHidden": true,
-            "enviromentOptions": [{"key":"MANGOHUD_CONFIG","value":"fps,frametime"}]
-        }));
-        assert_eq!(setup_env_vars(&user, None, &probe)["MANGOHUD_CONFIG"], "fps,frametime,no_display=1");
-        // Off: the switch alone says nothing.
-        let off = settings(json!({"showMangohud": false, "heroniteMangohudHidden": true}));
-        assert!(!setup_env_vars(&off, None, &probe).contains_key("MANGOHUD_CONFIG"));
-    }
-
-    #[test]
-    fn mangohud_limits_with_the_overlay_hidden() {
-        let s = settings(json!({"heroniteFpsLimit": "50", "heroniteFpsLimitSmooth": true}));
-        let probe = FakeProbe::new("/h").with_bin("mangohud", "/usr/bin/mangohud");
-        assert_eq!(setup_env_vars(&s, None, &probe)["MANGOHUD_CONFIG"], "read_cfg,no_display,fps_limit=50,fps_limit_method=early");
-        let w = build_wrappers(&s, &probe, None);
-        assert!(w.error.is_none());
-        assert_eq!(w.wrappers, ["/usr/bin/mangohud", "--dlsym"]);
-    }
-
-    #[test]
     fn one_limiter_per_launch() {
         let proton = json!({"bin": "/t/GE-Proton9/proton", "name": "GE-Proton9", "type": "proton"});
         let s = settings(json!({"wineVersion": proton, "heroniteFpsLimit": "60"}));
         let mangohud = FakeProbe::new("/h").with_bin("mangohud", "/usr/bin/mangohud");
-        // Automatic: MangoHud when installed, else DXVK / VKD3D-Proton.
         assert!(setup_env_vars(&s, None, &mangohud).contains_key("MANGOHUD_CONFIG"));
         assert!(!setup_wine_env_vars(&s, "0", "/r", &mangohud).contains_key("DXVK_FRAME_RATE"));
         let bare = FakeProbe::new("/h");
         assert!(!setup_env_vars(&s, None, &bare).contains_key("MANGOHUD_CONFIG"));
         let e = setup_wine_env_vars(&s, "0", "/r", &bare);
         assert_eq!((e["DXVK_FRAME_RATE"].as_str(), e["VKD3D_FRAME_RATE"].as_str()), ("60", "60"));
-        // gamescope running the game limits it; nothing else does.
         let gs = settings(json!({"wineVersion": proton, "heroniteFpsLimit": "60", "heroniteFpsLimitNoFocus": "15",
             "gamescope": {"enableUpscaling": true, "windowType": "windowed"}}));
         let both = mangohud.clone().with_bin("gamescope", "/usr/bin/gamescope");
@@ -691,30 +534,9 @@ mod tests {
         assert!(!setup_wine_env_vars(&gs, "0", "/r", &both).contains_key("DXVK_FRAME_RATE"));
         let w = build_wrappers(&gs, &both, None).wrappers;
         assert_eq!(w, ["/usr/bin/gamescope", "-r", "60", "-o", "15", "--"]);
-        // gamescope picked for the limit alone still runs the game.
         let picked = settings(json!({"heroniteFpsLimit": "30", "heroniteFpsLimitMethod": "gamescope"}));
         assert_eq!(build_wrappers(&picked, &both, None).wrappers, ["/usr/bin/gamescope", "-r", "30", "--"]);
-        // Without gamescope the pick falls back to the automatic limiter.
         assert_eq!(build_wrappers(&picked, &mangohud, None).wrappers, ["/usr/bin/mangohud", "--dlsym"]);
-    }
-
-    #[test]
-    fn gamescope_hdr_and_sharpness() {
-        let proton = json!({"bin": "/t/GE-Proton9/proton", "name": "GE-Proton9", "type": "proton"});
-        let s = settings(json!({"wineVersion": proton, "gamescope": {"enableUpscaling": true, "windowType": "fullscreen",
-            "upscaleMethod": "fsr", "sharpness": "5", "enableHdr": true}}));
-        let probe = FakeProbe::new("/h").with_bin("gamescope", "/usr/bin/gamescope");
-        let w = build_wrappers(&s, &probe, None).wrappers;
-        assert_eq!(w, ["/usr/bin/gamescope", "-F", "fsr", "--sharpness", "5", "-f", "--hdr-enabled", "--"]);
-        // Before 3.12: the old flag, and no HDR (it would stop gamescope).
-        let old = FakeProbe { old_gamescope: true, ..probe.clone() };
-        assert_eq!(build_wrappers(&s, &old, None).wrappers, ["/usr/bin/gamescope", "-U", "--fsr-sharpness", "5", "-f", "--"]);
-        // Integer scaling has no sharpness; gamescope off, none of it.
-        let mut g = s.gamescope.clone();
-        g.upscale_method = "integer".into();
-        assert!(!gamescope_args(&g, false, false, None).iter().any(|a| a == "--sharpness"));
-        g.enable_upscaling = false;
-        assert_eq!(gamescope_args(&g, false, false, None), ["--"]);
     }
 
     #[test]

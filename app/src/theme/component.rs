@@ -1,13 +1,8 @@
-//! Colours of the gpui-component widgets.
-
 use gpui_kit::{hsla, rgb};
 
 use super::{accent, background, custom_palette, ink_a, is_light, navbar_background, text_primary};
 
-/// Colours of the gpui-component widgets we reuse (inputs, sliders, popovers)
-/// so they look like Heroic's controls on nord-dark, or like the light
-/// theme's, or like the desktop theme's while one is active. Run again when
-/// the theme changes (`CollectionView::sync_look`, `ThemeService`).
+/// Colours of the gpui-component widgets we reuse (inputs, sliders, popovers) so they look like Heroic's controls on nord-dark, or like the light theme's, or like the desktop theme's while one is active.
 pub fn apply_component_theme(cx: &mut gpui_kit::App) {
     use gpui_kit::component::theme::{Theme, ThemeMode};
     let light = is_light();

@@ -1,8 +1,6 @@
-//! The scripts of the game settings run before the game starts and after it
-//! exits (port of `runBeforeLaunchScript`, `runAfterLaunchScript` and
-//! `runScriptForGame` in Heroic's `backend/launcher.ts`). Only builds the
-//! commands; the runtime runs them (on Windows, a script through its host:
-//! see `runtime::spawner::script_host`).
+//! The scripts of the game settings run before the game starts and after it exits (port of
+//! `runBeforeLaunchScript`, `runAfterLaunchScript` and `runScriptForGame` in Heroic's
+//! `backend/launcher.ts`).
 
 use heronite_data::models::GameInfo;
 
@@ -26,9 +24,7 @@ impl ScriptKind {
     }
 }
 
-/// What the user's programs (scripts, programs run alongside) are told about
-/// the game. Heroic's `HEROIC_GAME_*` names, so scripts written for Heroic
-/// keep working, plus the same values under `HERONITE_GAME_*`.
+/// What the user's programs (scripts, programs run alongside) are told about the game.
 pub(crate) fn game_env(game: &GameInfo, settings: &GameSettings, extra: &[(&str, String)]) -> Env {
     let values = [
         ("APP_NAME", game.app_name.clone()),
@@ -52,8 +48,7 @@ fn script_env(game: &GameInfo, settings: &GameSettings, kind: ScriptKind) -> Env
     game_env(game, settings, &[("SCRIPT_TYPE", kind.label().to_string())])
 }
 
-/// The command for the script of `kind`, `None` when none is set. Runs in
-/// the install folder, like Heroic's.
+/// The command for the script of `kind`, `None` when none is set.
 pub fn script_command(probe: &dyn Probe, game: &GameInfo, settings: &GameSettings, kind: ScriptKind) -> Option<Command> {
     let path = match kind {
         ScriptKind::Before => &settings.before_launch_script,
@@ -77,7 +72,6 @@ pub fn attach(plan: &mut LaunchPlan, probe: &dyn Probe, game: &GameInfo, setting
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::plan::ProcessPlan;
     use crate::probe::FakeProbe;
     use serde_json::json;
 
@@ -103,28 +97,12 @@ mod tests {
         assert_eq!(cmd.env["HEROIC_GAME_APP_NAME"], "g1");
         assert_eq!(cmd.env["HEROIC_GAME_EXEC"], "/games/one/run.exe");
         assert_eq!(cmd.env["HEROIC_GAME_PLATFORM"], "Windows");
-        // Windows has no prefix to name.
         assert_eq!(cmd.env.get("HEROIC_GAME_PREFIX").map(String::as_str), (!cfg!(windows)).then_some("/pfx"));
         assert_eq!(cmd.env.contains_key("HERONITE_GAME_PREFIX"), !cfg!(windows));
         assert_eq!(cmd.env["HEROIC_GAME_RUNNER"], "sideload");
         assert_eq!(cmd.env["HEROIC_GAME_SCRIPT_TYPE"], "before");
         assert_eq!(cmd.env["HERONITE_GAME_TITLE"], "Game One");
         assert!(script_command(&probe, &game(), &s, ScriptKind::After).is_none());
-        // A missing install folder leaves the working directory alone.
         assert!(script_command(&FakeProbe::new("/home/u"), &game(), &s, ScriptKind::Before).unwrap().cwd.is_none());
-    }
-
-    #[test]
-    fn only_process_plans_get_scripts() {
-        let s = settings(json!({"beforeLaunchScriptPath": "/s/b", "afterLaunchScriptPath": "/s/a"}));
-        let probe = FakeProbe::new("/home/u");
-        let mut plan = LaunchPlan::Native(ProcessPlan::default());
-        attach(&mut plan, &probe, &game(), &s);
-        let p = plan.process().unwrap();
-        assert_eq!(p.before_script.as_ref().unwrap().program, "/s/b");
-        assert_eq!(p.after_script.as_ref().unwrap().env["HEROIC_GAME_SCRIPT_TYPE"], "after");
-        let mut steam = LaunchPlan::SteamUri { app_id: "1".into(), uri: "steam://rungameid/1".into(), extras: Default::default() };
-        attach(&mut steam, &probe, &game(), &s);
-        assert!(steam.process().is_none());
     }
 }

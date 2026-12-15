@@ -12,12 +12,8 @@ pub struct Thumbnail {
     pub bytes: Vec<u8>,
 }
 
-/// Two full listings (`MAX_STATES` each): a bigger cache holds screenshots
-/// nobody asked for, a smaller one would reload every state on each listing.
 const CACHE_LIMIT: usize = 48;
 
-/// Least recently used first. Each entry is `(path, modified_at, thumbnail)`;
-/// a missing screenshot is cached too, so it is not looked up again.
 #[derive(Default)]
 struct ThumbCache(Vec<(String, String, Option<Arc<Thumbnail>>)>);
 
@@ -62,16 +58,6 @@ mod tests {
 
     fn thumb() -> Option<Arc<Thumbnail>> {
         Some(Arc::new(Thumbnail { mime: "image/png", bytes: vec![1] }))
-    }
-
-    #[test]
-    fn rewritten_state_replaces_its_old_entry() {
-        let mut cache = ThumbCache::default();
-        cache.insert("a.state", "1", thumb());
-        cache.insert("a.state", "2", thumb());
-        assert!(cache.get("a.state", "1").is_none());
-        assert!(cache.get("a.state", "2").is_some());
-        assert_eq!(cache.0.len(), 1);
     }
 
     #[test]

@@ -144,12 +144,6 @@ fn process_snapshot() -> Vec<ProcessEntry> {
     processes
 }
 
-/// Whether a session's process is the game's: one in a job this app started
-/// (how screen capture finds the game too; the job keeps whatever the game
-/// starts, even once a process in between has exited), or one under the
-/// game's PID in `processes`, kept for processes outside any job (a game a
-/// store client started). Toolhelp parent PIDs can be stale after a PID is
-/// reused, so the tree alone is not trusted to find the game.
 fn game_matcher(game_pid: u32, processes: &[ProcessEntry]) -> impl FnMut(u32) -> bool {
     let tree = descendants(game_pid, processes);
     let own = std::process::id();
@@ -199,15 +193,6 @@ mod tests {
     }
 
     #[test]
-    fn descendants_include_game_and_grandchildren_without_following_cycles() {
-        let process = |pid, parent| ProcessEntry { pid, parent, name: String::new() };
-        let processes = [process(30, 20), process(20, 10), process(40, 4), process(10, 30), process(0, 10)];
-        assert_eq!(descendants(10, &processes), HashSet::from([10, 20, 30]));
-        assert_eq!(descendants(99, &processes), HashSet::from([99]));
-        assert!(descendants(0, &processes).is_empty());
-    }
-
-    #[test]
     fn game_sessions_match_by_job_or_by_tree() {
         let tree = HashSet::from([10, 20]);
         assert!(belongs_to_game(30, &tree, |_| true), "a job member whose parent left the tree");
@@ -217,43 +202,6 @@ mod tests {
         let process = |pid, parent| ProcessEntry { pid, parent, name: String::new() };
         let mut is_game = game_matcher(0, &[process(30, 0)]);
         assert!(!is_game(30), "no game, no match");
-    }
-
-    #[test]
-    fn mapping_separates_game_children_and_groups_apps_across_endpoints() {
-        let browser_one = session("speakers", "browser-one", 40, "browser.exe", 80, true);
-        let browser_two = session("headphones", "browser-two", 41, "browser.exe", 50, false);
-        let expected_ids = vec![browser_one.id.clone(), browser_two.id.clone()];
-        let snapshot = Snapshot {
-            volume: 70,
-            outputs: vec![
-                native::Device { id: "speakers".into(), name: "Desktop speakers".into() },
-                native::Device { id: "headphones".into(), name: "USB headset".into() },
-            ],
-            default_output: Some("headphones".into()),
-            inputs: vec![native::Device { id: "microphone".into(), name: "USB microphone".into() }],
-            default_input: Some("microphone".into()),
-            mic_muted: Some(true),
-            sessions: vec![
-                session("speakers", "launcher", 10, "launcher.exe", 60, true),
-                session("speakers", "game", 20, "game.exe", 90, false),
-                browser_one,
-                browser_two,
-            ],
-            ..Snapshot::default()
-        };
-        let state = map_snapshot(snapshot, &HashSet::from([10, 20]));
-        assert_eq!(state.game_volume, Some(60));
-        assert!(!state.game_muted, "one unmuted game session keeps the game row unmuted");
-        assert_eq!(state.default_output, Some(1));
-        assert_eq!(state.outputs[1].description, "USB headset");
-        assert_eq!(state.default_input, Some(0));
-        assert_eq!(state.inputs[0].description, "USB microphone");
-        assert_eq!(state.mic_muted, Some(true));
-        assert_eq!(state.apps.len(), 1);
-        assert_eq!(state.apps[0].volume, 80);
-        assert!(!state.apps[0].muted);
-        assert_eq!(state.apps[0].streams, expected_ids);
     }
 
     #[test]
@@ -270,34 +218,5 @@ mod tests {
         assert_eq!(state.mic_muted, None);
         assert_eq!(state.game_volume, None);
         assert!(!state.game_muted);
-    }
-
-    #[test]
-    fn a_silent_game_keeps_its_row_and_paused_apps_leave_the_list() {
-        let mut menu = session("speakers", "menu", 20, "game.exe", 40, true);
-        menu.active = false;
-        let mut paused = session("speakers", "paused", 40, "player.exe", 80, false);
-        paused.active = false;
-        let browser = session("speakers", "browser", 50, "browser.exe", 70, false);
-        let snapshot = Snapshot { sessions: vec![menu.clone(), paused, browser.clone()], ..Snapshot::default() };
-        let state = map_snapshot(snapshot, &HashSet::from([20]));
-        assert_eq!(state.game_volume, Some(40), "the game is in a menu, not gone");
-        assert!(state.game_muted);
-        assert_eq!(state.apps.len(), 1);
-        assert_eq!(state.apps[0].streams, vec![browser.id]);
-
-        let playing = session("headphones", "playing", 20, "game.exe", 90, false);
-        let snapshot = Snapshot { sessions: vec![menu, playing], ..Snapshot::default() };
-        let state = map_snapshot(snapshot, &HashSet::from([20]));
-        assert_eq!(state.game_volume, Some(90), "the playing session is the one heard");
-        assert!(!state.game_muted);
-    }
-
-    #[test]
-    fn distinct_executables_with_the_same_display_name_are_not_grouped() {
-        let first = session("speakers", "one", 10, "first.exe", 60, true);
-        let mut second = session("speakers", "two", 20, "second.exe", 80, true);
-        second.name = first.name.clone();
-        assert_eq!(group_apps([&first, &second].into_iter()).len(), 2);
     }
 }

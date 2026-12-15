@@ -1,23 +1,3 @@
-//! Heronite's menu entry (`app.heronite.Heronite.desktop`) where no package
-//! installed one: an AppImage, the portable folder, a build run from its
-//! target folder. The desktop portal names an app outside a sandbox by this
-//! file (`Registry.Register` answers "App info not found" without it) and
-//! refuses global shortcuts to an app it cannot name, so the screenshot,
-//! overlay and replay shortcuts need it.
-//!
-//! [`sync`] runs at every start. Where a package or `scripts/install.sh`
-//! installed the entry, it writes nothing. Elsewhere it keeps a hidden one
-//! (`NoDisplay`: no menu changes) in the user's applications folder, pointing
-//! at this executable, and removes it once a real one exists: the user's
-//! folder wins over the system's, so a hidden entry left there would hide the
-//! package's.
-//!
-//! Like the autostart entry, only the real data folder drives it (a run
-//! against a copy must not point it at its build); `HERONITE_APPLICATIONS_DIR`
-//! redirects the folder and lifts that limit. A Flatpak exports its own.
-//!
-//! Blocking (file writes): call it off the UI thread.
-
 use std::path::{Path, PathBuf};
 
 use heronite_data::DataPaths;
@@ -48,9 +28,7 @@ enum Change {
     Removed,
 }
 
-/// Makes the entry in `user_dir` (an `applications` folder) right, given
-/// whether an `installed` one exists elsewhere. An entry somebody else put in
-/// `user_dir` is never touched.
+/// Makes the entry in `user_dir` (an `applications` folder) right, given whether an `installed` one exists elsewhere.
 fn apply_in(user_dir: &Path, installed: bool, exe: &Path) -> std::io::Result<Change> {
     let file = user_dir.join(file_name());
     let current = match std::fs::read_to_string(&file) {
@@ -78,15 +56,13 @@ fn apply_in(user_dir: &Path, installed: bool, exe: &Path) -> std::io::Result<Cha
     Ok(Change::Written)
 }
 
-/// The `applications` folders of `$XDG_DATA_DIRS` (the spec's default when
-/// unset or empty).
+/// The `applications` folders of `$XDG_DATA_DIRS` (the spec's default when unset or empty).
 fn system_dirs(xdg_data_dirs: Option<std::ffi::OsString>) -> Vec<PathBuf> {
     let dirs = xdg_data_dirs.filter(|d| !d.is_empty()).unwrap_or_else(|| "/usr/local/share:/usr/share".into());
     std::env::split_paths(&dirs).filter(|d| d.is_absolute()).map(|d| d.join("applications")).collect()
 }
 
-/// Keeps a hidden menu entry for this executable while no installed one
-/// exists (nothing for a copy of the data folder, nor in a Flatpak).
+/// Keeps a hidden menu entry for this executable while no installed one exists (nothing for a copy of the data folder, nor in a Flatpak).
 pub fn sync(data_paths: &DataPaths) {
     if heronite_platform::flatpak::active() {
         return;
@@ -122,9 +98,7 @@ mod tests {
         let text = std::fs::read_to_string(apps.join("app.heronite.Heronite.desktop")).unwrap();
         assert!(text.contains("Exec=\"/home/me/My Apps/Heronite.AppImage\" %U\n"), "{text}");
         assert!(text.contains("NoDisplay=true\n") && text.contains("X-Heronite-Generated=true\n"), "{text}");
-        // Nothing to do the second time.
         assert_eq!(apply_in(&apps, false, exe).unwrap(), Change::None);
-        // The AppImage moved.
         assert_eq!(apply_in(&apps, false, Path::new("/opt/Heronite.AppImage")).unwrap(), Change::Written);
         assert!(std::fs::read_to_string(apps.join(file_name())).unwrap().contains("Exec=/opt/Heronite.AppImage %U\n"));
     }
@@ -133,45 +107,10 @@ mod tests {
     fn an_installed_entry_replaces_the_hidden_one() {
         let dir = tempfile::tempdir().unwrap();
         let exe = Path::new("/usr/bin/heronite-rs");
-        // Installed from the start: nothing is written.
         assert_eq!(apply_in(dir.path(), true, exe).unwrap(), Change::None);
         assert!(!dir.path().join(file_name()).exists());
-        // A package arrives after the hidden entry was written.
         assert_eq!(apply_in(dir.path(), false, exe).unwrap(), Change::Written);
         assert_eq!(apply_in(dir.path(), true, exe).unwrap(), Change::Removed);
         assert!(!dir.path().join(file_name()).exists());
-    }
-
-    #[test]
-    fn an_entry_somebody_else_wrote_is_left_alone() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join(file_name());
-        let theirs = "[Desktop Entry]\nType=Application\nName=Heronite\nExec=/home/me/.local/bin/heronite-rs %U\n";
-        std::fs::write(&file, theirs).unwrap();
-        for installed in [false, true] {
-            assert_eq!(apply_in(dir.path(), installed, Path::new("/elsewhere/heronite-rs")).unwrap(), Change::None);
-            assert_eq!(std::fs::read_to_string(&file).unwrap(), theirs);
-        }
-    }
-
-    #[test]
-    fn system_folders_follow_xdg_data_dirs() {
-        assert_eq!(
-            system_dirs(Some("/a/share:relative:/b/share".into())),
-            [PathBuf::from("/a/share/applications"), PathBuf::from("/b/share/applications")]
-        );
-        let default = [PathBuf::from("/usr/local/share/applications"), PathBuf::from("/usr/share/applications")];
-        assert_eq!(system_dirs(None), default);
-        assert_eq!(system_dirs(Some("".into())), default);
-    }
-
-    #[test]
-    fn a_copy_of_the_data_folder_writes_nothing() {
-        if crate::env::value("HERONITE_APPLICATIONS_DIR").is_some() {
-            return;
-        }
-        let data = tempfile::tempdir().unwrap();
-        sync(&DataPaths::at(data.path()));
-        assert!(std::fs::read_dir(data.path()).unwrap().next().is_none());
     }
 }

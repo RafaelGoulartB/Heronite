@@ -1,5 +1,3 @@
-//! Browse tab: the site switch, search box, sort and the results.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::{grouped, tr};
@@ -18,12 +16,10 @@ use crate::ui::controls::{button, button_sm, card_box, tabs, ButtonKind};
 use crate::ui::fields;
 use crate::ui::icon;
 
-/// A result's state against the installed list.
 enum Have {
     No,
     Installed,
     Update,
-    /// Asked for here and not in the list yet.
     Queued,
 }
 
@@ -307,7 +303,6 @@ fn action_button(id: &str, label: &'static str, kind: ButtonKind) -> Stateful<Di
     button_sm(SharedString::from(id.to_string()), kind, label)
 }
 
-/// "Installed" (quiet), "Installing…" or "Update" for a mod we already have.
 fn state_button(
     id: &str,
     have: &Have,
@@ -322,7 +317,6 @@ fn state_button(
     }
 }
 
-/// The list with what goes around it: loading, errors, no results, "Load more".
 fn results_frame(
     list: Div,
     empty: bool,

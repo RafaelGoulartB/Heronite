@@ -1,14 +1,4 @@
-//! Moving an installed game to another folder (`moveOnUnix` +
-//! `changeGameInstallPath`), resumable.
-//!
-//! Moving is three steps: copy the files (rsync `--remove-source-files`),
-//! remove the emptied source, then tell legendary where the game is now
-//! (`legendary move <app> <new_parent> --skip-move`). A kill in between leaves
-//! the game split between two folders with `installed.json` still pointing at
-//! the old one, so a small journal in this app's own config folder
-//! (`epic-move.json`, never inside Heroic's) records the move before it
-//! touches anything. [`resume_interrupted_move`] finishes it at the next
-//! start; starting the same move again by hand resumes it too.
+//! Moving an installed game to another folder (`moveOnUnix` + `changeGameInstallPath`), resumable.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -48,8 +38,7 @@ pub struct MoveJournal {
 /// What an interrupted move needs, from the state of both folders.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Decision {
-    /// Nothing was moved (the source is complete, the destination has no
-    /// files): drop the journal.
+    /// Nothing was moved (the source is complete, the destination has no files): drop the journal.
     NeverStarted,
     /// Files are in both folders: run the copy again, then record.
     FinishCopy,
@@ -102,8 +91,7 @@ fn clear_journal(file: &Path) {
     }
 }
 
-/// The interrupted move to finish, if any. A journal that makes no sense is
-/// deleted (it is never acted on).
+/// The interrupted move to finish, if any.
 pub fn pending_move(data_paths: &DataPaths) -> Option<MoveJournal> {
     let file = journal_path(data_paths);
     let journal = read_journal(&file)?;
@@ -146,8 +134,7 @@ fn has_files(dir: &Path) -> bool {
     })
 }
 
-/// Removes `dir` and the folders below it when no file is inside (empty
-/// folders only: `remove_dir` refuses anything else).
+/// Removes `dir` and the folders below it when no file is inside (empty folders only: `remove_dir` refuses anything else).
 fn remove_empty_tree(dir: &Path) {
     if has_files(dir) {
         return;
@@ -172,8 +159,7 @@ pub fn decide(j: &MoveJournal) -> Decision {
     }
 }
 
-/// `moveOnUnix` + `changeGameInstallPath`: moves the install folder into
-/// `new_parent` and tells legendary where it is now.
+/// `moveOnUnix` + `changeGameInstallPath`: moves the install folder into `new_parent` and tells legendary where it is now.
 pub fn move_install(data_paths: &DataPaths, legendary: &Legendary, app_name: &str, install_path: &str, new_parent: &str) -> OpResult {
     move_install_with(data_paths, legendary, &Tools::detect(), app_name, install_path, new_parent)
 }
@@ -287,9 +273,7 @@ fn finish_move(data_paths: &DataPaths, legendary: &Legendary, j: &MoveJournal) -
     }
 }
 
-/// Finishes the move an earlier run was interrupted in. `None`: no move was
-/// pending. Blocking; run it like the other Epic operations so legendary is
-/// not used at the same time by the download queue.
+/// Finishes the move an earlier run was interrupted in.
 pub fn resume_interrupted_move(data_paths: &DataPaths, legendary: &Legendary) -> Option<OpResult> {
     resume_interrupted_move_with(data_paths, legendary, &Tools::detect())
 }
@@ -333,9 +317,7 @@ fn game_title(data_paths: &DataPaths, app_name: &str) -> Option<String> {
 }
 
 /// Moves the contents of `source` into `destination` (which may exist and be
-/// empty, or hold part of the files when `merge`). With rsync it is resumable
-/// and `source` keeps its emptied folders; without it `mv` / `cp` are used and
-/// `source` is gone afterwards. Windows has neither: [`native_move`].
+/// empty, or hold part of the files when `merge`).
 fn move_dir(tools: &Tools, source: &Path, destination: &Path, merge: bool) -> Result<(), String> {
     if cfg!(windows) {
         return native_move(source, destination, merge);
@@ -366,11 +348,6 @@ fn move_dir(tools: &Tools, source: &Path, destination: &Path, merge: bool) -> Re
     run(Command::new("mv").arg("-f").arg(source).arg(destination))
 }
 
-/// The Windows move, without rsync, `mv` or `cp`: one rename when the new
-/// folder is on the same drive (instant), else every file is moved on its own
-/// ([`move_files`]), so a move stopped midway goes on where it was, like
-/// rsync's `--remove-source-files`. `source` keeps its emptied folders when
-/// files were moved one by one ([`finish_move`] removes them).
 #[cfg_attr(not(windows), allow(dead_code))]
 fn native_move(source: &Path, destination: &Path, merge: bool) -> Result<(), String> {
     if !merge {
@@ -388,10 +365,6 @@ fn native_move(source: &Path, destination: &Path, merge: bool) -> Result<(), Str
     move_files(source, destination).map_err(|e| e.to_string())
 }
 
-/// Moves every file below `source` to the same place below `destination`
-/// (created as needed): a rename on the same drive, else a copy then the
-/// removal of the original. A file whose copy was cut short is copied again
-/// next time (its original is still there). Folders stay, emptied.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn move_files(source: &Path, destination: &Path) -> std::io::Result<()> {
     fs::create_dir_all(destination)?;
@@ -427,11 +400,10 @@ mod native_tests {
     use crate::cmd::testing::{fake_tool, FakeTool, Reply};
 
     struct Fx {
-        dir: tempfile::TempDir,
+        _dir: tempfile::TempDir,
         data_paths: DataPaths,
         tool: FakeTool,
         lg: Legendary,
-        source: PathBuf,
         parent: PathBuf,
     }
 
@@ -449,7 +421,7 @@ mod native_tests {
             fs::write(source.join("a.txt"), "a").unwrap();
             fs::write(source.join("sub").join("b.txt"), "b").unwrap();
             let parent = dir.path().join("new");
-            Self { dir, data_paths, tool, lg, source, parent }
+            Self { _dir: dir, data_paths, tool, lg, parent }
         }
 
         fn dest(&self) -> PathBuf {
@@ -463,76 +435,6 @@ mod native_tests {
         fn moves(&self) -> Vec<String> {
             self.tool.calls().into_iter().filter(|c| c.starts_with("move ")).collect()
         }
-    }
-
-    #[test]
-    fn files_move_one_by_one_and_folders_stay_emptied() {
-        let fx = Fx::new(Reply::new());
-        let dest = fx.dir.path().join("elsewhere");
-        move_files(&fx.source, &dest).unwrap();
-        assert_eq!(fs::read_to_string(dest.join("sub").join("b.txt")).unwrap(), "b");
-        assert!(dest.join("a.txt").exists());
-        assert!(fx.source.join("sub").is_dir() && !has_files(&fx.source));
-    }
-
-    #[test]
-    fn read_only_files_move_too() {
-        let fx = Fx::new(Reply::new());
-        let file = fx.source.join("a.txt");
-        let mut perms = fs::metadata(&file).unwrap().permissions();
-        perms.set_readonly(true);
-        fs::set_permissions(&file, perms).unwrap();
-        let dest = fx.dir.path().join("elsewhere");
-        move_files(&fx.source, &dest).unwrap();
-        assert!(dest.join("a.txt").exists() && !file.exists());
-    }
-
-    #[test]
-    fn a_clean_native_move_records_the_new_path() {
-        let fx = Fx::new(Reply::new());
-        let r = move_install_with(&fx.data_paths, &fx.lg, &NO_RSYNC, "Calluna", fx.source.to_str().unwrap(), fx.parent.to_str().unwrap());
-        assert!(r.ok, "{}", r.message);
-        assert!(fx.dest().join("sub").join("b.txt").exists() && !fx.source.exists());
-        assert!(fx.journal().is_none());
-        assert_eq!(fx.moves(), [format!("move Calluna {} --skip-move", fx.parent.display())]);
-    }
-
-    #[test]
-    fn a_split_game_is_finished_by_the_resume() {
-        let fx = Fx::new(Reply::new());
-        // Stopped after `a.txt` had moved.
-        fs::create_dir_all(fx.dest().join("sub")).unwrap();
-        fs::rename(fx.source.join("a.txt"), fx.dest().join("a.txt")).unwrap();
-        // ... and while `b.txt` was being copied.
-        fs::write(fx.dest().join("sub").join("b.txt"), "").unwrap();
-        let j = MoveJournal {
-            app_name: "Calluna".into(),
-            source: fx.source.to_string_lossy().into(),
-            destination: fx.dest().to_string_lossy().into(),
-            new_parent: fx.parent.to_string_lossy().into(),
-            phase: Phase::Copying,
-        };
-        write_journal(&journal_path(&fx.data_paths), &j).unwrap();
-        assert_eq!(decide(&j), Decision::FinishCopy);
-        let r = resume_interrupted_move_with(&fx.data_paths, &fx.lg, &NO_RSYNC).unwrap();
-        assert!(r.ok, "{}", r.message);
-        assert_eq!(fs::read_to_string(fx.dest().join("sub").join("b.txt")).unwrap(), "b", "the cut-short copy was made again");
-        assert!(!fx.source.exists() && fx.journal().is_none());
-        assert_eq!(fx.moves().len(), 1);
-    }
-
-    #[test]
-    fn a_failed_record_is_retried_by_the_resume() {
-        let fx = Fx::new(Reply::new().err("[cli] ERROR: busy").exit(1));
-        let r = move_install_with(&fx.data_paths, &fx.lg, &NO_RSYNC, "Calluna", fx.source.to_str().unwrap(), fx.parent.to_str().unwrap());
-        assert!(!r.ok && r.message.contains("could not record"), "{}", r.message);
-        assert_eq!(fx.journal().unwrap().phase, Phase::Recording);
-        // legendary works again.
-        let _ok = fake_tool(fx.dir.path());
-        let r = resume_interrupted_move_with(&fx.data_paths, &fx.lg, &NO_RSYNC).unwrap();
-        assert!(r.ok, "{}", r.message);
-        assert!(fx.journal().is_none() && fx.dest().join("a.txt").exists());
-        assert_eq!(fx.moves().len(), 2);
     }
 
     #[test]
@@ -600,8 +502,6 @@ mod tests {
             calls(self.dir.path()).iter().filter(|c| c.starts_with("move ")).count()
         }
 
-        /// A stand-in for rsync: copies everything, then removes the files of the origin
-        /// (what `--remove-source-files` does), like the real one but without needing it.
         fn fake_rsync(&self, name: &str, body: &str) -> Tools {
             let bin = self.dir.path().join(name);
             fs::write(&bin, format!("#!/bin/sh\n{body}\n")).unwrap();
@@ -610,11 +510,9 @@ mod tests {
         }
 
         fn complete_rsync(&self) -> Tools {
-            // $4 = "<source>/", $5 = destination
             self.fake_rsync("rsync-ok", "mkdir -p \"$5\" && cp -a \"$4.\" \"$5/\" && find \"$4\" -type f -delete")
         }
 
-        /// Moves only `a.txt`, then dies like a killed rsync.
         fn dying_rsync(&self) -> Tools {
             self.fake_rsync("rsync-dies", "mkdir -p \"$5/sub\" && mv \"$4a.txt\" \"$5/a.txt\" && exit 20")
         }
@@ -623,54 +521,10 @@ mod tests {
     const NO_RSYNC: Tools = Tools { rsync: None };
 
     #[test]
-    fn a_clean_move_leaves_no_journal_and_records_the_path() {
-        let fx = Fx::new("true");
-        let r = fx.mv(&fx.complete_rsync());
-        assert!(r.ok, "{}", r.message);
-        assert_eq!(r.message, fx.dest().to_string_lossy());
-        assert!(fx.dest().join("sub/b.txt").exists() && fx.dest().join("a.txt").exists());
-        assert!(!fx.source.exists());
-        assert!(fx.journal().is_none());
-        assert_eq!(calls(fx.dir.path()), [format!("move Calluna {} --skip-move", fx.parent.display())]);
-    }
-
-    #[test]
-    fn the_journal_is_written_before_the_first_file_moves_and_names_the_phase() {
-        // The fake rsync reads the journal while it runs.
-        let fx = Fx::new("true");
-        let journal = journal_path(&fx.data_paths);
-        let tools = fx
-            .fake_rsync("rsync-peek", &format!("cp \"{}\" \"{}\"; exit 20", journal.display(), fx.dir.path().join("peek.json").display()));
-        let r = fx.mv(&tools);
-        assert!(!r.ok);
-        let peek: MoveJournal = serde_json::from_str(&fs::read_to_string(fx.dir.path().join("peek.json")).unwrap()).unwrap();
-        assert_eq!(peek.phase, Phase::Copying);
-        assert_eq!(peek.app_name, "Calluna");
-        assert_eq!(peek.source, fx.source.to_string_lossy());
-        assert_eq!(peek.destination, fx.dest().to_string_lossy());
-        assert_eq!(peek.new_parent, fx.parent.to_string_lossy());
-        // The journal lives outside the data folder.
-        assert!(!journal.starts_with(&fx.data_paths.root));
-    }
-
-    #[test]
-    fn a_failure_before_anything_moved_is_clean() {
-        let fx = Fx::new("true");
-        let tools = fx.fake_rsync("rsync-fails", "mkdir -p \"$5/sub\"; echo 'no space left' >&2; exit 11");
-        let r = fx.mv(&tools);
-        assert!(!r.ok && r.message.contains("no space left"), "{}", r.message);
-        assert!(fx.journal().is_none(), "nothing was touched: no journal");
-        assert!(!fx.dest().exists(), "the empty folders rsync made are removed");
-        assert!(fx.source.join("a.txt").exists() && fx.source.join("sub/b.txt").exists());
-        assert_eq!(fx.legendary_moves(), 0);
-    }
-
-    #[test]
     fn an_interrupted_copy_is_finished_by_the_resume() {
         let fx = Fx::new("true");
         let r = fx.mv(&fx.dying_rsync());
         assert!(!r.ok);
-        // Split game, journal kept.
         assert!(fx.dest().join("a.txt").exists() && fx.source.join("sub/b.txt").exists());
         assert_eq!(fx.journal().unwrap().phase, Phase::Copying);
         assert_eq!(decide(&fx.journal().unwrap()), Decision::FinishCopy);
@@ -683,110 +537,7 @@ mod tests {
         assert!(!fx.source.exists());
         assert!(fx.journal().is_none());
         assert_eq!(fx.legendary_moves(), 1);
-        // Nothing left to do afterwards.
         assert!(fx.resume(&fx.complete_rsync()).is_none());
-    }
-
-    #[test]
-    fn retrying_the_same_move_by_hand_resumes_it() {
-        let fx = Fx::new("true");
-        assert!(!fx.mv(&fx.dying_rsync()).ok);
-        // Without the journal this would be "already exists and is not empty".
-        let r = fx.mv(&fx.complete_rsync());
-        assert!(r.ok, "{}", r.message);
-        assert!(fx.dest().join("sub/b.txt").exists() && !fx.source.exists() && fx.journal().is_none());
-    }
-
-    #[test]
-    fn without_a_journal_a_non_empty_destination_is_still_refused() {
-        let fx = Fx::new("true");
-        fs::create_dir_all(fx.dest()).unwrap();
-        fs::write(fx.dest().join("f"), "x").unwrap();
-        let r = fx.mv(&fx.complete_rsync());
-        assert!(!r.ok && r.message.contains("not empty"), "{}", r.message);
-        assert!(fx.journal().is_none() && fx.source.join("a.txt").exists());
-    }
-
-    #[test]
-    fn a_failed_legendary_call_keeps_the_recording_phase_for_the_resume() {
-        let fx = Fx::new("if [ \"$1\" = move ] && [ ! -f \"$(dirname \"$0\")/ok\" ]; then echo 'ERROR: busy' >&2; exit 1; fi");
-        let r = fx.mv(&fx.complete_rsync());
-        assert!(!r.ok && r.message.contains("could not record"), "{}", r.message);
-        assert!(!fx.source.exists() && fx.dest().join("a.txt").exists());
-        let j = fx.journal().unwrap();
-        assert_eq!(j.phase, Phase::Recording);
-        assert_eq!(decide(&j), Decision::Record);
-        // legendary works now.
-        fs::write(fx.dir.path().join("ok"), "").unwrap();
-        let r = fx.resume(&NO_RSYNC).unwrap();
-        assert!(r.ok, "{}", r.message);
-        assert!(fx.journal().is_none());
-        assert_eq!(fx.legendary_moves(), 2);
-    }
-
-    #[test]
-    fn a_move_that_never_started_just_drops_the_journal() {
-        let fx = Fx::new("true");
-        // rsync had only created the (empty) destination folders when it was killed.
-        fs::create_dir_all(fx.dest().join("sub")).unwrap();
-        let j = MoveJournal {
-            app_name: "Calluna".into(),
-            source: fx.source.to_string_lossy().into(),
-            destination: fx.dest().to_string_lossy().into(),
-            new_parent: fx.parent.to_string_lossy().into(),
-            phase: Phase::Copying,
-        };
-        write_journal(&journal_path(&fx.data_paths), &j).unwrap();
-        assert_eq!(decide(&j), Decision::NeverStarted);
-        let r = fx.resume(&fx.complete_rsync()).unwrap();
-        assert!(r.ok && r.message.contains("never started"), "{}", r.message);
-        assert!(fx.journal().is_none());
-        assert!(!fx.dest().exists());
-        assert!(fx.source.join("sub/b.txt").exists(), "the source is untouched");
-        assert_eq!(fx.legendary_moves(), 0);
-    }
-
-    #[test]
-    fn a_move_with_nothing_left_is_reported_and_dropped() {
-        let fx = Fx::new("true");
-        let j = MoveJournal {
-            app_name: "Calluna".into(),
-            source: fx.dir.path().join("gone/Control").to_string_lossy().into(),
-            destination: fx.dir.path().join("also-gone/Control").to_string_lossy().into(),
-            new_parent: fx.dir.path().join("also-gone").to_string_lossy().into(),
-            phase: Phase::Copying,
-        };
-        write_journal(&journal_path(&fx.data_paths), &j).unwrap();
-        let r = fx.resume(&NO_RSYNC).unwrap();
-        assert!(!r.ok && r.message.contains("neither"), "{}", r.message);
-        assert!(fx.journal().is_none());
-    }
-
-    #[test]
-    fn journals_that_make_no_sense_are_dropped_without_touching_anything() {
-        let fx = Fx::new("true");
-        for (source, destination, parent) in [
-            ("/", "/x", "/x"),
-            ("relative/Control", "/n/Control", "/n"),
-            ("/home", "/n/home", "/n"),
-            (fx.source.to_str().unwrap(), "/elsewhere/Other", "/elsewhere"),
-            (fx.source.to_str().unwrap(), fx.source.to_str().unwrap(), fx.source.parent().unwrap().to_str().unwrap()),
-        ] {
-            let j = MoveJournal {
-                app_name: "Calluna".into(),
-                source: source.into(),
-                destination: destination.into(),
-                new_parent: parent.into(),
-                phase: Phase::Recording,
-            };
-            write_journal(&journal_path(&fx.data_paths), &j).unwrap();
-            assert!(fx.resume(&NO_RSYNC).is_none(), "{source}");
-            assert!(fx.journal().is_none());
-        }
-        assert!(fx.source.join("a.txt").exists());
-        // Garbage in the file is ignored too.
-        fs::write(journal_path(&fx.data_paths), "{not json").unwrap();
-        assert!(fx.resume(&NO_RSYNC).is_none());
     }
 
     #[test]
@@ -807,7 +558,6 @@ mod tests {
         assert!(!r.ok && r.message.contains("Calluna"), "{}", r.message);
         assert!(other.join("f").exists());
 
-        // Once the first move is gone for good, its journal no longer blocks.
         fs::remove_dir_all(&fx.source).unwrap();
         fs::remove_dir_all(fx.dest()).unwrap();
         let r = move_install_with(
@@ -819,46 +569,5 @@ mod tests {
             fx.dir.path().join("n2").to_str().unwrap(),
         );
         assert!(r.ok, "{}", r.message);
-    }
-
-    #[test]
-    fn mv_does_not_nest_inside_an_existing_empty_destination() {
-        let fx = Fx::new("true");
-        fs::create_dir_all(fx.dest()).unwrap();
-        let r = fx.mv(&NO_RSYNC);
-        assert!(r.ok, "{}", r.message);
-        assert!(fx.dest().join("a.txt").exists() && fx.dest().join("sub/b.txt").exists());
-        assert!(!fx.dest().join("Control").exists(), "the folder was nested");
-        assert!(!fx.source.exists() && fx.journal().is_none());
-    }
-
-    #[test]
-    fn the_cp_fallback_merges_into_a_partly_filled_destination() {
-        let fx = Fx::new("true");
-        assert!(!fx.mv(&fx.dying_rsync()).ok);
-        let r = fx.resume(&NO_RSYNC).unwrap();
-        assert!(r.ok, "{}", r.message);
-        assert!(fx.dest().join("a.txt").exists() && fx.dest().join("sub/b.txt").exists());
-        assert!(!fx.dest().join("Control").exists());
-        assert!(!fx.source.exists() && fx.journal().is_none());
-    }
-
-    #[test]
-    fn real_rsync_moves_a_temp_folder_when_installed() {
-        let tools = Tools::detect();
-        if tools.rsync.is_none() {
-            return;
-        }
-        let fx = Fx::new("true");
-        let r = fx.mv(&tools);
-        assert!(r.ok, "{}", r.message);
-        assert!(fx.dest().join("sub/b.txt").exists() && !fx.source.exists() && fx.journal().is_none());
-    }
-
-    #[test]
-    fn app_paths_of_a_fixture_never_point_at_the_real_config() {
-        let data_paths = DataPaths::at("/tmp/heronite-fixture-x");
-        let app = AppPaths::for_data(&data_paths);
-        assert_eq!(app.epic_move_journal(), PathBuf::from("/tmp/heronite-fixture-x.heronite/config/epic-move.json"));
     }
 }

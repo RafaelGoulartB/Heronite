@@ -1,6 +1,3 @@
-//! Console rows of "Controllers and power" (Other), "Game fixes" (Wine) and
-//! "Presets" (Advanced); see `settings_panel::{other, fixes, presets}`.
-
 use std::rc::Rc;
 
 use gpui_kit::*;

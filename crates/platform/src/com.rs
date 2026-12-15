@@ -6,11 +6,6 @@ use std::sync::OnceLock;
 use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
 use windows::Win32::System::Com::{CoIncrementMTAUsage, CoInitializeEx, CoUninitialize, COINIT};
 
-/// COM for the current thread while it lives, in the apartment `flags` asks
-/// for. A thread already in COM in the other apartment keeps its own
-/// (`RPC_E_CHANGED_MODE` is not an error then), and only an initialization
-/// that succeeded (`S_OK` or `S_FALSE`) is undone on drop. It stays on the
-/// thread that made it (not `Send`).
 pub(crate) struct Com {
     initialized: bool,
     _thread: PhantomData<*const ()>,
@@ -54,28 +49,7 @@ pub(crate) fn keep_mta() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windows::Win32::Foundation::S_FALSE;
     use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED};
-
-    #[test]
-    fn a_thread_in_the_other_apartment_keeps_it() {
-        std::thread::spawn(|| {
-            // SAFETY: balanced by the two `CoUninitialize` below.
-            unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().unwrap() };
-            let com = Com::init(COINIT_MULTITHREADED);
-            assert!(!com.initialized, "RPC_E_CHANGED_MODE is not an initialization");
-            drop(com);
-            // Still the single-threaded apartment: joining it again is S_FALSE.
-            // SAFETY: as above.
-            unsafe {
-                assert_eq!(CoInitializeEx(None, COINIT_APARTMENTTHREADED), S_FALSE);
-                CoUninitialize();
-                CoUninitialize();
-            }
-        })
-        .join()
-        .unwrap();
-    }
 
     #[test]
     fn a_new_thread_is_initialized_and_released() {

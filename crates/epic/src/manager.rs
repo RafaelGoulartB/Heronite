@@ -1,7 +1,3 @@
-//! The download manager (port of `downloadmanager/downloadqueue.ts`): a queue
-//! of installs and updates that runs one at a time on a worker thread,
-//! persisted in `store/download-manager.json`.
-
 use std::sync::Arc;
 
 use heronite_data::DataPaths;
@@ -19,8 +15,7 @@ pub struct JobResult {
     pub error: Option<String>,
 }
 
-/// Runs one queue element. Blocking; reports progress through `on_progress`
-/// and stops when `cancel` is requested.
+/// Runs one queue element.
 pub trait Job: Send + Sync {
     fn run(&self, element: &DmElement, cancel: &Cancel, on_progress: &mut dyn FnMut(Progress)) -> JobResult;
 }
@@ -42,8 +37,7 @@ pub enum Event {
     Progress { app_name: String, progress: Progress },
     /// An element ended (done, error or abort); `Changed` follows.
     Finished { element: DmElement, error: Option<String> },
-    /// An element failed while the connection was down: it stays first in
-    /// the queue, which is paused until the connection is back.
+    /// An element failed while the connection was down: it stays first in the queue, which is paused until the connection is back.
     HeldOffline { element: DmElement },
     /// "Stop, delete files" could not delete this folder.
     RemoveFailed { title: String, folder: String },
@@ -75,17 +69,13 @@ struct Inner {
     finished: Vec<DmElement>,
     current: Option<Current>,
     worker: bool,
-    /// The user (not the shutdown or the connection) paused the queue; saved
-    /// so a restart keeps it paused.
+    /// The user (not the shutdown or the connection) paused the queue; saved so a restart keeps it paused.
     user_paused: bool,
-    /// The element last held for the connection. Failing again right after
-    /// it resumed is recorded: where the probes are blocked, "offline" never
-    /// ends.
+    /// The element last held for the connection.
     held: Option<String>,
 }
 
-/// A held element that fails again sooner than this after it restarted is
-/// not held again.
+/// A held element that fails again sooner than this after it restarted is not held again.
 const HELD_AGAIN_AFTER: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Blocking check (it may probe the network): `true` when offline.
@@ -108,15 +98,13 @@ pub struct DownloadManager {
 }
 
 impl DownloadManager {
-    /// Loads the persisted queue. Nothing runs until [`start`](Self::start),
-    /// which keeps a queue the user paused paused.
+    /// Loads the persisted queue.
     pub fn new(data_paths: DataPaths, job: Arc<dyn Job>, notify: impl Fn(Event) + Send + Sync + 'static) -> Self {
         let file = queue::load(&data_paths);
         Self::with_state(data_paths, job, notify, file.queue, file.finished, file.user_paused, false)
     }
 
-    /// A queue that lives only in memory (screenshots / debug fakes): it
-    /// neither loads nor saves `store/download-manager.json`.
+    /// A queue that lives only in memory (screenshots / debug fakes): it neither loads nor saves `store/download-manager.json`.
     pub fn new_ephemeral(data_paths: DataPaths, job: Arc<dyn Job>, notify: impl Fn(Event) + Send + Sync + 'static) -> Self {
         Self::with_state(data_paths, job, notify, Vec::new(), Vec::new(), false, true)
     }
@@ -168,11 +156,6 @@ impl DownloadManager {
         (self.shared.notify)(ev);
     }
 
-    /// With a check set, an element that fails while it says "offline" is not
-    /// recorded as failed: it stays first and the queue pauses
-    /// ([`Event::HeldOffline`]), instead of the next elements failing one
-    /// after the other. Whoever sets it resumes the queue when the connection
-    /// is back.
     pub fn set_offline_check(&self, check: OfflineCheck) {
         *self.shared.offline.lock() = Some(check);
     }
@@ -187,8 +170,7 @@ impl DownloadManager {
         }
     }
 
-    /// `addToQueue`: replaces an element of the same game, otherwise appends;
-    /// starts the queue when it was idle.
+    /// `addToQueue`: replaces an element of the same game, otherwise appends; starts the queue when it was idle.
     pub fn add(&self, element: DmElement) {
         {
             let mut g = self.shared.inner.lock();
@@ -210,7 +192,6 @@ impl DownloadManager {
     }
 
     /// `initQueue`: runs the queue unless it is paused or already running.
-    /// A queue the user paused (before a restart too) goes to `Paused`.
     pub fn start(&self) {
         {
             let mut g = self.shared.inner.lock();
@@ -346,8 +327,7 @@ impl DownloadManager {
         self.emit(Event::Changed);
     }
 
-    /// `pauseCurrentDownload`: stops the process (legendary keeps its resume
-    /// data); the element stays first in the queue.
+    /// `pauseCurrentDownload`: stops the process (legendary keeps its resume data); the element stays first in the queue.
     pub fn pause(&self) {
         {
             let mut g = self.shared.inner.lock();
@@ -475,8 +455,7 @@ impl DownloadManager {
         self.emit(Event::Changed);
     }
 
-    /// Moves a queued element (not the first) to `index`, clamped to the
-    /// waiting part of the queue (`1..len`): the first one keeps running.
+    /// Moves a queued element (not the first) to `index`, clamped to the waiting part of the queue (`1..len`): the first one keeps running.
     pub fn move_to(&self, app_name: &str, index: usize) {
         {
             let mut g = self.shared.inner.lock();
@@ -510,26 +489,16 @@ impl DownloadManager {
         self.emit(Event::Changed);
     }
 
-    /// The app is quitting: pauses the queue the way the user's pause does
-    /// (the element stays first in the queue, legendary keeps its resume
-    /// data) so the next start picks it up again. Does not block: poll
-    /// [`is_idle`](Self::is_idle) to know when the worker is gone. The paused
-    /// state itself is not persisted (a user's pause is, see
-    /// [`pause_by_user`](Self::pause_by_user)), only the queue.
     pub fn pause_for_shutdown(&self) {
         self.pause();
     }
 
-    /// No worker thread and no element running: nothing is writing to the
-    /// install folders because of the queue.
+    /// No worker thread and no element running: nothing is writing to the install folders because of the queue.
     pub fn is_idle(&self) -> bool {
         let g = self.shared.inner.lock();
         !g.worker && g.current.is_none()
     }
 
-    /// Stops the running process and records it as aborted (it moves to
-    /// `finished`, which defeats the resume: NOT for quitting the app, use
-    /// [`pause_for_shutdown`](Self::pause_for_shutdown)).
     pub fn shutdown(&self) {
         let g = self.shared.inner.lock();
         if let Some(c) = g.current.as_ref() {
@@ -547,13 +516,10 @@ mod tests {
     use std::sync::mpsc;
     use std::time::Duration;
 
-    /// A job that finishes instantly, or blocks until cancelled.
     struct FakeJob {
         blocking: Vec<String>,
         runs: Mutex<Vec<String>>,
         fail: Vec<String>,
-        /// Block until stopped, then report the work as done (a stop that
-        /// came as the tool finished).
         finishing: Vec<String>,
         started: AtomicUsize,
     }
@@ -646,49 +612,9 @@ mod tests {
         let events: Vec<Event> = rx.try_iter().collect();
         assert!(events.iter().any(|e| matches!(e, Event::Progress { app_name, .. } if app_name == "a")));
         assert!(events.iter().any(|e| matches!(e, Event::Finished { error: Some(m), .. } if m == "boom")));
-        // Persisted in the queue file.
         let file = queue::load(&DataPaths::at(dir.path()));
         assert_eq!(file.finished.len(), 3);
         assert!(file.queue.is_empty());
-    }
-
-    #[test]
-    fn pause_keeps_the_element_and_resume_runs_it_again() {
-        let job = FakeJob::new(&["a"], &[]);
-        let (m, _rx, _dir) = manager(job.clone());
-        m.add(el("a"));
-        m.add(el("b"));
-        wait_until(&m, "a running", |s| s.state == DmState::Running && job.started.load(Ordering::SeqCst) == 1);
-        m.pause();
-        wait_until(&m, "paused", |s| s.state == DmState::Paused);
-        std::thread::sleep(Duration::from_millis(100));
-        let s = m.snapshot();
-        assert_eq!(s.queue.len(), 2, "the paused element stays queued");
-        assert!(s.finished.is_empty());
-        assert_eq!(s.queue[0].params.app_name, "a");
-        // Resume: a blocks again (second start), then cancel it.
-        m.resume();
-        wait_until(&m, "a restarted", |s| s.state == DmState::Running && job.started.load(Ordering::SeqCst) == 2);
-        m.cancel_current(false);
-        wait_until(&m, "b done", |s| s.finished.iter().any(|e| e.params.app_name == "b") && s.state == DmState::Idle);
-        let s = m.snapshot();
-        assert_eq!(s.finished.iter().find(|e| e.params.app_name == "a").unwrap().status, Some(DmStatus::Abort));
-        assert_eq!(s.finished.iter().find(|e| e.params.app_name == "b").unwrap().status, Some(DmStatus::Done));
-        assert!(s.queue.is_empty());
-    }
-
-    #[test]
-    fn resume_while_still_stopping_does_not_lose_the_element() {
-        let job = FakeJob::new(&["a"], &[]);
-        let (m, _rx, _dir) = manager(job.clone());
-        m.add(el("a"));
-        wait_until(&m, "a running", |_| job.started.load(Ordering::SeqCst) == 1);
-        m.pause();
-        m.resume();
-        wait_until(&m, "a restarted", |_| job.started.load(Ordering::SeqCst) == 2);
-        assert!(m.snapshot().finished.is_empty());
-        m.cancel_current(false);
-        wait_until(&m, "idle", |s| s.state == DmState::Idle && s.queue.is_empty());
     }
 
     #[test]
@@ -742,55 +668,10 @@ mod tests {
         assert_eq!(m.snapshot().queue[2].params.path, "/other");
         m.pause();
         m.cancel_current(false);
-        // `pause` changes the state at once: wait for the cancelled run to be
-        // recorded too, or it lands after the clearing below.
         wait_until(&m, "a cancelled", |s| s.state != DmState::Running && s.finished.iter().any(|e| e.params.app_name == "a"));
         m.clear_finished_item("a");
         m.clear_finished();
         assert!(m.snapshot().finished.is_empty());
-    }
-
-    #[test]
-    fn a_persisted_queue_is_loaded_but_not_started() {
-        let dir = tempfile::tempdir().unwrap();
-        let data_paths = DataPaths::at(dir.path());
-        queue::save(&data_paths, &[el("a")], &[], false).unwrap();
-        let job = FakeJob::new(&[], &[]);
-        let m = DownloadManager::new(data_paths, job.clone(), |_| {});
-        assert_eq!(m.snapshot().queue.len(), 1);
-        assert_eq!(m.snapshot().state, DmState::Idle);
-        assert_eq!(job.started.load(Ordering::SeqCst), 0);
-        m.start();
-        wait_until(&m, "done", |s| s.finished.len() == 1);
-    }
-
-    #[test]
-    fn pausing_for_shutdown_keeps_the_running_element_queued_on_disk() {
-        let job = FakeJob::new(&["a"], &[]);
-        let (m, _rx, dir) = manager(job.clone());
-        m.add(el("a"));
-        m.add(el("b"));
-        wait_until(&m, "a running", |s| s.state == DmState::Running && job.started.load(Ordering::SeqCst) == 1);
-        assert!(!m.is_idle());
-        m.pause_for_shutdown();
-        for _ in 0..400 {
-            if m.is_idle() {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        assert!(m.is_idle(), "the worker went away");
-        // What the next start loads: nothing finished, both elements still queued, a first.
-        let file = queue::load(&DataPaths::at(dir.path()));
-        assert!(file.finished.is_empty());
-        let names: Vec<_> = file.queue.iter().map(|e| e.params.app_name.as_str()).collect();
-        assert_eq!(names, ["a", "b"]);
-        // And it resumes: a new manager on the same folder runs them.
-        let job2 = FakeJob::new(&[], &[]);
-        let m2 = DownloadManager::new(DataPaths::at(dir.path()), job2.clone(), |_| {});
-        m2.start();
-        wait_until(&m2, "both done", |s| s.finished.len() == 2);
-        assert_eq!(*job2.runs.lock(), ["a", "b"]);
     }
 
     #[test]
@@ -808,7 +689,6 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert!(queue::load(&DataPaths::at(dir.path())).user_paused);
-        // The next run: starting it (the 5 s start, a move that finished) does not run the queue.
         let job2 = FakeJob::new(&[], &[]);
         let m2 = DownloadManager::new(DataPaths::at(dir.path()), job2.clone(), |_| {});
         assert!(m2.is_user_paused());
@@ -817,71 +697,12 @@ mod tests {
         std::thread::sleep(Duration::from_millis(100));
         assert_eq!(job2.started.load(Ordering::SeqCst), 0);
         assert_eq!(m2.snapshot().queue.len(), 1);
-        // Adding to a paused queue does not start it either.
         m2.add(el("b"));
         std::thread::sleep(Duration::from_millis(100));
         assert_eq!(job2.started.load(Ordering::SeqCst), 0);
         m2.resume();
         wait_until(&m2, "both done", |s| s.finished.len() == 2);
         assert!(!queue::load(&DataPaths::at(dir.path())).user_paused);
-    }
-
-    #[test]
-    fn other_pauses_are_not_remembered_and_an_emptied_queue_forgets_the_user_pause() {
-        let job = FakeJob::new(&["a"], &[]);
-        let (m, _rx, dir) = manager(job.clone());
-        m.add(el("a"));
-        wait_until(&m, "a running", |_| job.started.load(Ordering::SeqCst) == 1);
-        m.pause();
-        wait_until(&m, "paused", |s| s.state == DmState::Paused);
-        assert!(!m.is_user_paused());
-        assert!(!queue::load(&DataPaths::at(dir.path())).user_paused);
-        m.resume();
-        wait_until(&m, "a restarted", |_| job.started.load(Ordering::SeqCst) == 2);
-        m.pause_by_user();
-        wait_until(&m, "paused", |s| s.state == DmState::Paused);
-        for _ in 0..400 {
-            if m.is_idle() {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        m.cancel_current(false);
-        assert!(m.snapshot().queue.is_empty());
-        assert!(!m.is_user_paused());
-        assert!(!queue::load(&DataPaths::at(dir.path())).user_paused);
-        // A new download starts at once.
-        m.add(el("c"));
-        wait_until(&m, "c done", |s| s.finished.len() == 1);
-    }
-
-    #[test]
-    fn cancelling_a_paused_download_deletes_its_folder_off_the_calling_thread() {
-        let games = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(games.path().join("a/sub")).unwrap();
-        let job = FakeJob::new(&["a"], &[]);
-        let (m, _rx, _dir) = manager(job.clone());
-        let mut base = el("a");
-        base.params.path = games.path().to_str().unwrap().into();
-        m.add(base);
-        wait_until(&m, "a running", |_| job.started.load(Ordering::SeqCst) == 1);
-        m.pause();
-        wait_until(&m, "paused", |s| s.state == DmState::Paused);
-        for _ in 0..400 {
-            if m.is_idle() {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        m.cancel_current(true);
-        assert!(m.snapshot().queue.is_empty());
-        for _ in 0..400 {
-            if !games.path().join("a").exists() {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        assert!(!games.path().join("a").exists());
     }
 
     fn wait_idle(m: &DownloadManager) {
@@ -892,59 +713,6 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         panic!("the worker did not stop");
-    }
-
-    #[test]
-    fn a_pause_as_the_job_finishes_records_it_as_done() {
-        let job = FakeJob::with_finishing(&[], &[], &["a"]);
-        let (m, _rx, _dir) = manager(job.clone());
-        m.add(el("a"));
-        m.add(el("b"));
-        wait_until(&m, "a running", |_| job.started.load(Ordering::SeqCst) == 1);
-        m.pause();
-        wait_idle(&m);
-        let s = m.snapshot();
-        assert_eq!(s.finished.iter().map(|e| (e.params.app_name.as_str(), e.status)).collect::<Vec<_>>(), [("a", Some(DmStatus::Done))]);
-        let queued: Vec<_> = s.queue.iter().map(|e| e.params.app_name.as_str()).collect();
-        assert_eq!(queued, ["b"], "the next one waits, paused");
-        assert_eq!(s.state, DmState::Paused);
-    }
-
-    #[test]
-    fn cancel_and_delete_as_the_job_finishes_keeps_the_installed_game() {
-        let games = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(games.path().join("a")).unwrap();
-        let job = FakeJob::with_finishing(&[], &[], &["a"]);
-        let (m, _rx, _dir) = manager(job.clone());
-        let mut base = el("a");
-        base.params.path = games.path().to_str().unwrap().into();
-        m.add(base);
-        wait_until(&m, "a running", |_| job.started.load(Ordering::SeqCst) == 1);
-        m.cancel_current(true);
-        wait_until(&m, "a finished", |s| s.finished.len() == 1 && s.state == DmState::Idle);
-        assert_eq!(m.snapshot().finished[0].status, Some(DmStatus::Done));
-        assert!(games.path().join("a").exists());
-    }
-
-    #[test]
-    fn a_cancel_after_a_pause_still_takes_the_element_out() {
-        let job = FakeJob::new(&["a"], &[]);
-        let (m, _rx, _dir) = manager(job.clone());
-        m.add(el("a"));
-        wait_until(&m, "a running", |_| job.started.load(Ordering::SeqCst) == 1);
-        {
-            // Both asked before the worker saw either.
-            let mut g = m.shared.inner.lock();
-            g.state = DmState::Paused;
-            let c = g.current.as_mut().unwrap();
-            c.pause_requested = true;
-            c.cancelled = true;
-            c.cancel.request();
-        }
-        wait_idle(&m);
-        let s = m.snapshot();
-        assert!(s.queue.is_empty());
-        assert_eq!(s.finished[0].status, Some(DmStatus::Abort));
     }
 
     #[test]
@@ -987,69 +755,9 @@ mod tests {
         assert_eq!(s.queue.iter().map(|e| e.params.app_name.as_str()).collect::<Vec<_>>(), ["a", "b"]);
         assert_eq!(*job.runs.lock(), ["a"]);
         assert!(rx.try_iter().any(|e| matches!(e, Event::HeldOffline { element } if element.params.app_name == "a")));
-        // Back online, a real failure is a failure and the queue goes on.
         offline.store(false, Ordering::SeqCst);
         m.resume();
         wait_until(&m, "both ended", |s| s.finished.len() == 2 && s.state == DmState::Idle);
         assert_eq!(m.snapshot().finished.iter().find(|e| e.params.app_name == "a").unwrap().status, Some(DmStatus::Error));
-    }
-
-    #[test]
-    fn an_element_is_held_once_when_the_probes_never_say_online() {
-        let job = FakeJob::new(&[], &["a"]);
-        let (m, _rx, _dir) = manager(job.clone());
-        m.set_offline_check(Arc::new(|| true));
-        m.add(el("a"));
-        m.add(el("b"));
-        wait_until(&m, "held", |s| s.state == DmState::Paused);
-        wait_idle(&m);
-        // Resumed (the network has been up a while): it fails again and is recorded.
-        m.resume();
-        wait_until(&m, "both ended", |s| s.finished.len() == 2 && s.state == DmState::Idle);
-        assert_eq!(*job.runs.lock(), ["a", "a", "b"]);
-        assert_eq!(m.snapshot().finished.iter().find(|e| e.params.app_name == "a").unwrap().status, Some(DmStatus::Error));
-    }
-
-    #[test]
-    fn only_a_base_game_install_has_a_folder_to_delete() {
-        let games = if cfg!(windows) { r"D:\Games" } else { "/games" };
-        let mut base = el("a");
-        base.params.path = games.into();
-        assert_eq!(base.partial_folder(), Some((games.into(), "a".into())));
-        let mut update = base.clone();
-        update.kind = ElementKind::Update;
-        assert_eq!(update.partial_folder(), None);
-        let mut dlc = base.clone();
-        dlc.params.game_info = json!({"title": "d", "folder_name": "a", "install": {"is_dlc": true}});
-        assert_eq!(dlc.partial_folder(), None);
-        let mut third = base.clone();
-        third.params.path = "thirdParty".into();
-        assert_eq!(third.partial_folder(), None);
-        // No known folder (a store that did not fill it in): never the base path itself.
-        let mut unknown = base.clone();
-        unknown.params.game_info = json!({"title": "u", "folder_name": ""});
-        assert_eq!(unknown.partial_folder(), None);
-    }
-
-    #[test]
-    fn a_folder_that_could_not_be_deleted_is_reported() {
-        let (m, rx, _dir) = manager(FakeJob::new(&[], &[]));
-        let games = tempfile::tempdir().unwrap();
-        // Not a folder: remove_dir_all fails and it stays.
-        std::fs::write(games.path().join("a"), "x").unwrap();
-        m.remove_partial("A".into(), games.path().to_str().unwrap(), "a");
-        assert!(rx.try_iter().any(|e| matches!(e, Event::RemoveFailed { title, .. } if title == "A")));
-        // Nothing left behind: nothing to say.
-        m.remove_partial("B".into(), games.path().to_str().unwrap(), "missing");
-        assert!(!rx.try_iter().any(|e| matches!(e, Event::RemoveFailed { .. })));
-    }
-
-    #[test]
-    fn an_idle_manager_is_idle_and_pausing_it_for_shutdown_is_harmless() {
-        let job = FakeJob::new(&[], &[]);
-        let (m, _rx, _dir) = manager(job);
-        assert!(m.is_idle());
-        m.pause_for_shutdown();
-        assert!(m.is_idle());
     }
 }

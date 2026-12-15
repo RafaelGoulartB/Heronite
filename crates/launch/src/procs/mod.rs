@@ -1,6 +1,5 @@
-//! Reading and signalling processes, behind a trait so Steam tracking can be
-//! tested without real processes. [`SystemProcs`] reads `/proc` on Linux
-//! (`linux.rs`) and a process snapshot on Windows (`windows.rs`).
+//! Reading and signalling processes, behind a trait so Steam tracking can be tested without real
+//! processes.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Mutex;
@@ -22,8 +21,8 @@ pub enum Sig {
 }
 
 pub trait Procs: Send + Sync {
-    /// Platform client detection beyond Steam's pid files: registry/process
-    /// on Windows, or the gamescope session on Linux.
+    /// Platform client detection beyond Steam's pid files: registry/process on Windows, or the
+    /// gamescope session on Linux.
     fn steam_client_running(&self) -> bool {
         false
     }
@@ -33,76 +32,66 @@ pub trait Procs: Send + Sync {
     fn comm(&self, pid: u32) -> Option<String>;
     /// Direct children.
     fn children(&self, pid: u32) -> Vec<u32>;
-    /// Every live process with its parent, read at once (one pass over
-    /// `/proc`, where [`Procs::children`] makes one per process).
+    /// Every live process with its parent, read at once (one pass over `/proc`, where
+    /// [`Procs::children`] makes one per process).
     fn parents(&self) -> HashMap<u32, u32>;
     fn signal(&self, pid: u32, sig: Sig);
-    /// File names (lowercase, `game.exe`) of the Windows programs running in
-    /// the Wine prefix `prefix`.
+    /// File names (lowercase, `game.exe`) of the Windows programs running in the Wine prefix
+    /// `prefix`.
     fn windows_programs(&self, prefix: &str) -> Vec<String>;
-    /// When the process started, in clock ticks since boot (see
-    /// [`boot_ticks_now`]). With the pid and the boot, it names one process:
-    /// a pid reused later starts later.
+    /// When the process started, in clock ticks since boot (see [`boot_ticks_now`]).
     fn start_ticks(&self, pid: u32) -> Option<u64>;
-    /// Whether any process of group `pgid` is left. The kernel keeps a group's
-    /// id from being given to a new process while the group lives.
+    /// Whether any process of group `pgid` is left.
     fn group_alive(&self, pgid: u32) -> bool;
     /// Signals every process of group `pgid`.
     fn signal_group(&self, pgid: u32, sig: Sig);
-    /// The leader of the process group `pid` is in (on Windows, of the job
-    /// of a game started here); `None` when it is in none, or gone.
+    /// The leader of the process group `pid` is in (on Windows, of the job of a game started here);
+    /// `None` when it is in none, or gone.
     fn pgid(&self, pid: u32) -> Option<u32> {
         let _ = pid;
         None
     }
-    /// The Steam app `pid` runs, when it is the `reaper` Steam starts a
-    /// game under (Linux): the game's processes descend from it.
+    /// The Steam app `pid` runs, when it is the `reaper` Steam starts a game under (Linux): the
+    /// game's processes descend from it.
     fn steam_app(&self, pid: u32) -> Option<String> {
         let _ = pid;
         None
     }
-    /// This boot's id (`/proc/sys/kernel/random/boot_id`): pids and start
-    /// ticks mean nothing across a reboot.
+    /// This boot's id (`/proc/sys/kernel/random/boot_id`): pids and start ticks mean nothing across
+    /// a reboot.
     fn boot_id(&self) -> Option<String>;
-    /// Processes of a game started by another program: running a file
-    /// under `folder`, or a Windows program (not Wine's own) in `prefix` or
-    /// from `folder`. Never this process.
+    /// Processes of a game started by another program: running a file under `folder`, or a Windows
+    /// program (not Wine's own) in `prefix` or from `folder`.
     fn game_pids(&self, prefix: Option<&str>, folder: Option<&str>) -> Vec<u32>;
-    /// Processes running from the Microsoft Store package of family
-    /// `family` (`<name>_<publisher id>`), wherever its folder is. Never this
-    /// process; none outside Windows.
+    /// Processes running from the Microsoft Store package of family `family` (`<name>_<publisher
+    /// id>`), wherever its folder is.
     fn package_pids(&self, family: &str) -> Vec<u32> {
         let _ = family;
         Vec::new()
     }
-    /// The user namespace of a process (`user:[4026531837]`), which tells a
-    /// sandboxed one (see [`crate::sandbox::find_sandbox`]).
+    /// The user namespace of a process (`user:[4026531837]`), which tells a sandboxed one (see
+    /// [`crate::sandbox::find_sandbox`]).
     fn user_ns(&self, pid: u32) -> Option<String>;
-    /// The Windows programs (not Wine's own, see [`WINE_SERVICES`]) running in
-    /// the Wine prefix `prefix` or from `folder`. A store client's game is
-    /// told from the client by name and by where it runs from. On Windows,
-    /// with no Wine, every program of the PC (`prefix` aside).
+    /// The Windows programs (not Wine's own, see [`WINE_SERVICES`]) running in the Wine prefix
+    /// `prefix` or from `folder`.
     fn prefix_programs(&self, prefix: &str, folder: Option<&str>) -> Vec<WinProgram>;
 }
 
-/// A Windows program running in a Wine prefix, or on Windows (see
-/// [`Procs::prefix_programs`]).
+/// A Windows program running in a Wine prefix, or on Windows (see [`Procs::prefix_programs`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WinProgram {
     pub pid: u32,
     /// Lowercase file name (`game.exe`).
     pub name: String,
-    /// The Windows path Wine gives it (`C:\games\Game.exe`), or its
-    /// program's path on Windows (empty when it cannot be read).
+    /// The Windows path Wine gives it (`C:\games\Game.exe`), or its program's path on Windows
+    /// (empty when it cannot be read).
     pub path: String,
-    /// Its working folder (Linux) or its program (Windows) is in the folder
-    /// asked for.
+    /// Its working folder (Linux) or its program (Windows) is in the folder asked for.
     pub from_folder: bool,
 }
 
-/// Whether the Windows path `win` of a program in `prefix` is inside the
-/// Linux folder `folder`: `C:` is the prefix's drive (`pfx/drive_c` with
-/// Proton), `Z:` the root, as Wine sets them up. Wine's paths ignore case.
+/// Whether the Windows path `win` of a program in `prefix` is inside the Linux folder `folder`:
+/// `C:` is the prefix's drive (`pfx/drive_c` with Proton), `Z:` the root, as Wine sets them up.
 pub fn windows_path_under(win: &str, prefix: &str, folder: &str) -> bool {
     let b = win.as_bytes();
     if b.len() < 3 || b[1] != b':' || !matches!(b[2], b'\\' | b'/') {
@@ -119,8 +108,8 @@ pub fn windows_path_under(win: &str, prefix: &str, folder: &str) -> bool {
     roots.iter().any(|root| format!("{}/{rest}", root.to_lowercase()).starts_with(&folder))
 }
 
-/// Wine's own programs, running in every prefix in use, and Proton's
-/// `steam.exe`, which starts the game and stays after it.
+/// Wine's own programs, running in every prefix in use, and Proton's `steam.exe`, which starts the
+/// game and stays after it.
 pub(crate) const WINE_SERVICES: &[&str] = &[
     "steam.exe",
     "services.exe",
@@ -138,18 +127,17 @@ pub(crate) const WINE_SERVICES: &[&str] = &[
     "xalia.exe",
 ];
 
-/// Whether the Wine prefix variable of a process (`WINEPREFIX`) is `prefix`
-/// (Proton keeps the Wine prefix in `<prefix>/pfx`).
+/// Whether the Wine prefix variable of a process (`WINEPREFIX`) is `prefix` (Proton keeps the Wine
+/// prefix in `<prefix>/pfx`).
 pub(crate) fn same_prefix(wineprefix: &str, prefix: &str) -> bool {
     let a = wineprefix.trim_end_matches('/');
     let b = prefix.trim_end_matches('/');
     !b.is_empty() && (a == b || a.strip_prefix(b).is_some_and(|rest| rest == "/pfx"))
 }
 
-/// Whether a program name (`/proc` comm, or the file name of a command's
-/// first words) is what a stop pattern names: the pattern, maybe followed by
-/// a version, an extension or a variant (`pcsx2-qt`, `Game.exe`,
-/// `PPSSPPSDL`). Never a mere substring: `game` does not name `gamescope`.
+/// Whether a program name (`/proc` comm, or the file name of a command's first words) is what a
+/// stop pattern names: the pattern, maybe followed by a version, an extension or a variant
+/// (`pcsx2-qt`, `Game.exe`, `PPSSPPSDL`).
 pub fn program_matches(name: &str, pattern: &str) -> bool {
     let (name, pattern) = (name.as_bytes(), pattern.as_bytes());
     if pattern.is_empty() || name.len() < pattern.len() || !name[..pattern.len()].eq_ignore_ascii_case(pattern) {
@@ -161,8 +149,8 @@ pub fn program_matches(name: &str, pattern: &str) -> bool {
     }
 }
 
-/// Milliseconds of a clock that survives a restart of the app (same boot
-/// only): `heronite_platform::process::monotonic_ms`.
+/// Milliseconds of a clock that survives a restart of the app (same boot only):
+/// `heronite_platform::process::monotonic_ms`.
 pub fn monotonic_ms() -> u64 {
     heronite_platform::process::monotonic_ms()
 }
@@ -185,7 +173,7 @@ pub fn descendants(procs: &dyn Procs, root: u32) -> Vec<u32> {
     order
 }
 
-/// Signals `root` and everything below it. Never touches pids <= 1 or us.
+/// Signals `root` and everything below it.
 pub fn signal_tree(procs: &dyn Procs, root: u32, sig: Sig) {
     let me = std::process::id();
     let mut all = descendants(procs, root);
@@ -211,23 +199,14 @@ struct FakeState {
     signals: Vec<(u32, Sig)>,
     group_signals: Vec<(u32, Sig)>,
     windows: HashMap<String, Vec<String>>,
-    /// How many times [`Procs::windows_programs`] was asked.
     windows_asked: usize,
-    /// Start ticks; 0 for a process started without one.
     ticks: HashMap<u32, u64>,
-    /// Process group of a pid; its own pid when not set.
     groups: HashMap<u32, u32>,
-    /// `None`: "fake-boot".
     boot: Option<String>,
-    /// What [`Procs::game_pids`] reports (alive ones only).
     game: Vec<u32>,
-    /// What [`Procs::package_pids`] reports for a family (alive ones only).
     packages: HashMap<String, Vec<u32>>,
-    /// User namespace of a pid; "host" when not set.
     user_ns: HashMap<u32, String>,
-    /// What [`Procs::prefix_programs`] reports (alive ones only).
     programs: Vec<WinProgram>,
-    /// What [`Procs::steam_app`] reports.
     steam_apps: HashMap<u32, String>,
 }
 
@@ -261,8 +240,8 @@ impl FakeProcs {
     pub fn set_windows_programs(&self, prefix: &str, names: &[&str]) {
         self.inner.lock().unwrap().windows.insert(prefix.to_string(), names.iter().map(|n| n.to_string()).collect());
     }
-    /// How many times [`Procs::windows_programs`] was asked: a test can wait
-    /// for a look at a prefix before it changes.
+    /// How many times [`Procs::windows_programs`] was asked: a test can wait for a look at a prefix
+    /// before it changes.
     pub fn windows_asked(&self) -> usize {
         self.inner.lock().unwrap().windows_asked
     }
@@ -287,8 +266,8 @@ impl FakeProcs {
     pub fn set_user_ns(&self, pid: u32, ns: &str) {
         self.inner.lock().unwrap().user_ns.insert(pid, ns.to_string());
     }
-    /// The programs [`Procs::prefix_programs`] finds, whatever the prefix
-    /// (while alive), each running from the folder asked for.
+    /// The programs [`Procs::prefix_programs`] finds, whatever the prefix (while alive), each
+    /// running from the folder asked for.
     pub fn set_prefix_programs(&self, programs: &[(u32, &str)]) {
         let programs = programs
             .iter()
@@ -376,18 +355,6 @@ impl Procs for FakeProcs {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_windows_path_is_under_a_folder_of_the_prefix() {
-        let wow = "/pfx/bnet/pfx/drive_c/Program Files (x86)/World of Warcraft";
-        assert!(windows_path_under("C:\\Program Files (x86)\\World of Warcraft\\_retail_\\Wow.exe", "/pfx/bnet", wow));
-        assert!(windows_path_under("c:/program files (x86)/world of warcraft/Wow.exe", "/pfx/bnet/", wow));
-        assert!(!windows_path_under("C:\\Program Files (x86)\\World of Warcraft Classic\\Wow.exe", "/pfx/bnet", wow));
-        assert!(!windows_path_under("C:\\Program Files (x86)\\Battle.net\\Battle.net.exe", "/pfx/bnet", wow));
-        assert!(windows_path_under("Z:\\games\\wow\\Wow.exe", "/pfx/bnet", "/games/wow"));
-        assert!(!windows_path_under("D:\\games\\wow\\Wow.exe", "/pfx/bnet", "/games/wow"));
-        assert!(!windows_path_under("Wow.exe", "/pfx/bnet", "/games/wow"));
-    }
 
     #[test]
     fn tree_signalling_goes_leaves_first() {

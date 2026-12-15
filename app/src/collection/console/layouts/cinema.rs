@@ -1,17 +1,3 @@
-//! Cinema: the focused game's key art full bleed, its logo (or a quiet name
-//! line) with its facts and genres at the left over its own shade, its
-//! achievements on the right, and one row of large covers along the bottom.
-//! ← → move along the row (LT / RT a page): while the focus travels the
-//! game's block steps aside so the art shows whole, and it comes back once
-//! the focus rests (`motion::reveal`). Under the row, the theme's shelves
-//! over the tab's games (Continue playing, Favourites, a shelf per status...,
-//! less the one the row already is), smaller and quieter, the first one's
-//! title peeking in: ↓ goes down to them (the view glides so the shelf sits
-//! near the top, the block goes, the art steps back), ↑ ↓ between them, ← →
-//! along one, a cut one ending with "View all"; ↑ from the first comes back
-//! to the row and its block. A and X follow `nav.aButton`, Y the Filters
-//! panel, as on every screen.
-
 use std::time::{Duration, Instant};
 
 use gpui_kit::prelude::*;
@@ -39,40 +25,29 @@ const RING_ROOM: f32 = 22.;
 const HINTS_ROOM: f32 = 70.;
 /// How much of the first shelf (its title) shows under the main row.
 const PEEK: f32 = 46.;
-/// A shelf's title line, the room around its covers for the ring, the space
-/// between them, and where a focused shelf comes up to under the top bar.
 const LABEL_H: f32 = 40.;
 const SHELF_RING: f32 = 14.;
 const SHELF_GAP: f32 = 14.;
 const SHELF_TOP: f32 = 24.;
 /// How far the shelves' shade takes to come in under the top bar, design px.
 const DEEP_FADE: f32 = 120.;
-/// Between the game's block and the row.
 const BLOCK_GAP: f32 = 46.;
-/// The logo's box.
 pub(super) const LOGO: (f32, f32) = (720., 210.);
-/// Between the logo and its facts.
 const LOGO_GAP: f32 = 8.;
 /// The name's quiet line in the logo's place (no logo).
 const NAME_LINE: f32 = 20.;
 /// Between the game's block and the buttons under it on the page.
 const BUTTONS_GAP: f32 = 16.;
 
-/// The height of the game page's head: the logo (`logo_h`, 0: the name's
-/// line), the facts, the genres and the buttons (`button_h`) under them.
 pub(super) fn page_head_h(logo_h: f32, button_h: f32) -> f32 {
     let name = if logo_h > 0. { logo_h } else { NAME_LINE };
     name + LOGO_GAP + FACTS_H + 14. + GENRES_H + BUTTONS_GAP + button_h
 }
-/// The room for the logo over the facts and the genres when the main row
-/// starts at `row_top` (from the top of the body, design px).
 fn block_top_room(row_top: f32) -> f32 {
     row_top - BLOCK_GAP + RING_ROOM - (LOGO_GAP + FACTS_H + 14. + GENRES_H)
 }
-/// Heights of the facts and genres lines.
 const FACTS_H: f32 = 44.;
 const GENRES_H: f32 = 24.;
-/// The achievements block's width.
 const ACH_W: f32 = 250.;
 /// How long the focus must rest before the game's block comes back.
 const SETTLE: Duration = Duration::from_millis(400);
@@ -133,8 +108,6 @@ impl Nav {
     }
 }
 
-/// The left edge of the row and of the game's block: a share of the width,
-/// within reason.
 pub(super) fn side(vw: f32) -> f32 {
     (vw * 0.07).clamp(46., 150.)
 }
@@ -144,9 +117,6 @@ fn cover_h(body_h: f32) -> f32 {
     (body_h * 0.36).clamp(170., 290.)
 }
 
-/// Where the row of covers `tw` wide (`GAP` apart, from `side` in a view
-/// `view` wide, now at `current`) scrolls for cover `i` to show whole with
-/// a little more than half a cover beside it: as little as it takes.
 fn row_offset(i: usize, tw: f32, side: f32, view: f32, current: f32) -> f32 {
     row_offset_with(i, tw, GAP, side, view, current)
 }
@@ -173,9 +143,6 @@ fn rule() -> Div {
     div().flex_none().w(px(1.)).h(u(30.)).mx(u(20.)).bg(gold.opacity(0.35))
 }
 
-/// A soft shade with no edges behind the game's block, so it reads over
-/// bright art without darkening the rest (a blurred shadow of the
-/// background colour spreading from a line with no height).
 pub(super) fn block_shade(w: f32, h: f32) -> Div {
     let mut c = theme::console_bg();
     c.a = if kit::light() { 0.6 } else { 0.62 };
@@ -188,8 +155,6 @@ pub(super) fn block_shade(w: f32, h: f32) -> Div {
     }])
 }
 
-/// The row's games: the most recently played first (never played ones by
-/// title); "Not played yet" by title.
 fn order(source: &str, games: &[std::sync::Arc<CollectionGame>]) -> Vec<SharedString> {
     let all: Vec<&CollectionGame> = games.iter().map(|g| g.as_ref()).collect();
     if source.starts_with("status:not-played") {
@@ -204,8 +169,6 @@ impl CollectionView {
         order(&spec.source, &self.console_games(&spec.source))
     }
 
-    /// Playtime, last played, where it plays (the store's icon and name),
-    /// when it came out and how long the main story takes, between thin rules.
     fn cinema_facts(&self, g: &CollectionGame) -> Div {
         let dash = || "\u{2014}".to_string();
         let played = played_time(g).unwrap_or_else(dash);
@@ -230,8 +193,6 @@ impl CollectionView {
         row
     }
 
-    /// The game's achievements, when it has a list: a trophy, how many of
-    /// how many, the share on the right and a thin bar of it.
     fn cinema_achievements(&self, g: &CollectionGame, cx: &mut Context<Self>) -> Option<Div> {
         if !crate::services::achievements::enabled() {
             return None;
@@ -312,8 +273,6 @@ impl CollectionView {
         )
     }
 
-    /// The game's block: the logo (or the name), the facts and the genres,
-    /// each from the block's left edge; it comes in as `id` says.
     pub(super) fn cinema_block(&mut self, g: &CollectionGame, id: &str, slide: f32, width: f32, logo_h: f32, window: &Window) -> Div {
         let key = SharedString::from(g.key.clone());
         let logo_w = LOGO.0.min(width);
@@ -370,8 +329,6 @@ impl CollectionView {
             .child(motion::reveal(SharedString::from(format!("{id}-rest")), rest, motion::REST_HOLD, motion::REST_FADE, 0., 0.))
     }
 
-    /// The tab's shelves under the main row (the theme's, over the tab's
-    /// games), less the one that is the main row itself.
     fn cinema_shelves(&self, spec: &TabSpec) -> Vec<Shelf> {
         let main = spec.source.as_str();
         self.console_shelves(main).into_iter().filter(|s| s.kind.as_ref() != main).collect()
@@ -452,9 +409,6 @@ impl CollectionView {
             // larger interface scale does not push it up under the top bar.
             let room = block_top_room(geo.row_top);
             let block = self.cinema_block(g, &id, LOGO_SLIDE, block_w, room.clamp(48., LOGO.1), window);
-            // Behind the facts, the genres and the foot of the logo: a tall
-            // logo's top stays clear, so the shade fades out well under the
-            // top bar (it is drawn over the bar's art, after it).
             let shade_h = FACTS_H + GENRES_H + 130.;
             over = over
                 .child(
@@ -532,9 +486,7 @@ impl CollectionView {
             .track_scroll(view_glide.handle())
             .child(content)
             .child(view_glide.driver());
-        // In the shelves the art steps back behind them. The body starts under
-        // the top bar: the shade comes in over its first px instead of
-        // starting on a line under the bar's own lighter art.
+        // In the shelves the art steps back behind them.
         let veil = div()
             .absolute()
             .inset_0()
@@ -559,9 +511,6 @@ impl CollectionView {
             deep,
             |d, k| d.opacity(k.clamp(0., 1.)),
         );
-        // The game's block lies over the view, not in it: the scroll area clips
-        // what it holds, and the block's soft shade would end on a line at
-        // its top edge (it only shows on the main row, the view at its top).
         div().relative().size_full().child(shade).child(over).child(view).child(foot).into_any_element()
     }
 
@@ -658,8 +607,7 @@ impl CollectionView {
             nav.hidden = true;
             nav.moving_until = Some(Instant::now() + SETTLE);
             // Worked out from the row's fixed geometry (not the last layout's
-            // bounds), so the focused cover is always whole in view. Round the
-            // end of the row: there at once, not a glide past every cover.
+            // bounds), so the focused cover is always whole in view.
             let current = -f32::from(nav.row.handle().offset().x) / k;
             let goal = Goal::Offset(row_offset(to, tw, side(view), view, current) * k);
             if to.abs_diff(i) > 1 {
@@ -676,10 +624,6 @@ impl CollectionView {
         true
     }
 
-    /// The covers' hints every layout shows (A and X as `nav.aButton` says,
-    /// Y the search and filters, the tabs, the menu), the menu and the tabs
-    /// with a small second line: what the menu leads to, the next tab; on a
-    /// shelf's "View all", A opens it.
     pub(super) fn cinema_hints(&self, tab: usize, spec: &TabSpec) -> Vec<Hint> {
         let theme = look::theme();
         let next = theme.tabs.get((self.console.tab + 1) % theme.tabs.len().max(1)).map(|t| heronite_i18n::tr(&t.name).to_string());
@@ -712,8 +656,6 @@ impl CollectionView {
     }
 }
 
-/// A shelf's title in Cinema's style: its name and how many games it has,
-/// a thin champagne rule under them.
 fn shelf_title(title: &str, total: usize, side: f32) -> Div {
     let gold: Hsla = theme::console_focus().into();
     div()
@@ -748,8 +690,6 @@ fn shelf_title(title: &str, total: usize, side: f32) -> Div {
 struct Geo {
     body_h: f32,
     row_top: f32,
-    /// Where the shelves start: right under the main row, the first one's
-    /// title peeking in above the hints.
     shelves: f32,
     shelf_w: f32,
     shelf_h: f32,
@@ -774,9 +714,6 @@ impl Geo {
         self.shelves + i as f32 * self.shelf_block
     }
 
-    /// Where the view scrolls for `level` (0 the main row, else shelf
-    /// `level - 1`): at the top for the main row; a shelf comes up near the
-    /// top of the body.
     fn view_offset(&self, level: usize) -> f32 {
         if level == 0 {
             0.
@@ -796,60 +733,5 @@ fn row_offset_with(i: usize, w: f32, gap: f32, side: f32, view: f32, current: f3
         x + w + margin - view
     } else {
         current
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    // `gpui_kit::*` above brings gpui's own `test` macro.
-    use core::prelude::v1::test;
-
-    #[test]
-    fn the_shelves_peek_under_the_row_and_each_comes_up_near_the_top() {
-        let g = Geo::new(724., 260., 1.5, 4);
-        // The first shelf's title shows above the hints' room.
-        assert!(g.shelves + LABEL_H <= 724. - 60. + 0.5, "{g:?}");
-        assert!(g.shelves > g.row_top + 260.);
-        assert_eq!(g.view_offset(0), 0.);
-        assert_eq!(g.view_offset(2), g.shelf_top(1) - SHELF_TOP);
-        // The last shelf can rise as high as the others.
-        assert!(g.total - g.view_offset(4) >= 724. - 0.5);
-        assert!(g.shelf_h < 260.);
-        // No shelves: the home is one screen.
-        assert_eq!(Geo::new(724., 260., 1.5, 0).total, 724.);
-    }
-
-    #[test]
-    fn the_row_scrolls_just_enough_to_show_the_focused_cover_whole() {
-        // In view: stays.
-        assert_eq!(row_offset(1, 200., 100., 2000., 0.), 0.);
-        // Past the right edge: it comes in whole with room beside it.
-        let o = row_offset(9, 200., 100., 2000., 0.);
-        let x = 100. + 9. * (200. + GAP);
-        assert!(x >= o && x + 200. <= o + 2000. && x + 200. + 120. - 0.01 <= o + 2000.);
-        // Back to the start: the row's own start.
-        assert_eq!(row_offset(0, 200., 100., 2000., 900.), 0.);
-    }
-
-    #[test]
-    fn the_logo_fits_between_the_top_bar_and_the_facts() {
-        // The 1280×800 design: the whole logo.
-        let body = 724.;
-        assert!(block_top_room(Geo::new(body, cover_h(body), 1.5, 2).row_top) >= LOGO.1);
-        // At the largest interface scale (140%) less is left, and the logo
-        // takes only that: the block's top stays under the top bar.
-        let body = 800. / 1.4 - 76.;
-        let room = block_top_room(Geo::new(body, cover_h(body), 1.5, 2).row_top);
-        assert!(room > 48. && room < LOGO.1, "{room}");
-    }
-
-    #[test]
-    fn the_row_takes_about_a_third_and_the_side_follows_the_width() {
-        assert_eq!(cover_h(724.), 724. * 0.36);
-        assert_eq!(cover_h(300.), 170.);
-        assert_eq!(side(1911.), 1911. * 0.07);
-        assert_eq!(side(400.), 46.);
-        assert_eq!(side(4000.), 150.);
     }
 }

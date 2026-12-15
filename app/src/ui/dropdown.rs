@@ -1,21 +1,15 @@
-//! `CollectionDropdown`: a header tool button whose menu opens on hover and
-//! closes 180ms after the pointer leaves (button + menu count as one area).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 use crate::theme;
 use crate::ui::glass;
 
-/// Glass menu panel (radius 14, padding 6): the popover of every dropdown,
-/// context menu and select list. Paints the blurred art behind a translucent
-/// fill (see `ui::glass`).
+/// Glass menu panel (radius 14, padding 6): the popover of every dropdown, context menu and select list.
 pub fn menu_panel(min_w: f32) -> Div {
     glass::glass_menu_surface(theme::R_MENU).flex().flex_col().gap(px(2.)).min_w(px(min_w)).p(px(6.))
 }
 
-/// One menu row: 14px, padding 7/10, radius 10, hover `rgba(255,255,255,.07)`;
-/// the active item gets the accent tint.
+/// One menu row: 14px, padding 7/10, radius 10, hover `rgba(255,255,255,.07)`; the active item gets the accent tint.
 pub fn menu_item(id: impl Into<ElementId>, active: bool) -> Stateful<Div> {
     div()
         .id(id)
@@ -45,10 +39,7 @@ pub enum Align {
     Right,
 }
 
-/// Hover callback of a dropdown: `(part, hovered)`. Parts: 1 = button,
-/// 2 = menu panel. The menu rendered in a deferred layer is outside the
-/// button's hitbox, so each part reports its own hover and the owner closes
-/// only when none is hovered.
+/// Hover callback of a dropdown: `(part, hovered)`.
 pub type HoverFn = std::rc::Rc<dyn Fn(u8, bool, &mut Window, &mut App)>;
 
 pub const PART_BUTTON: u8 = 1;

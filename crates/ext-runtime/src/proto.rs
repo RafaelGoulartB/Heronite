@@ -1,10 +1,5 @@
 //! The messages between an extension process (`heronite-ext-host`, the
 //! guest) and the app (the host): one JSON object per line, each way.
-//! The guest never reaches the network, files or the library itself; it
-//! asks the host with [`GuestToHost::Call`] and gets a
-//! [`HostToGuest::CallReply`] later, while its event loop runs on.
-//!
-//! `Result`s are written `{"Ok": value}` or `{"Err": "message"}`.
 
 use std::collections::BTreeMap;
 
@@ -35,43 +30,30 @@ pub const EXIT_OUT_OF_MEMORY: i32 = 83;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum HostToGuest {
-    /// The first message: the package's checked files (path → text), the
-    /// module to start from, the engine's memory limit (bytes) and the
-    /// `heronite:<module>` names it may import.
     Activate {
         files: BTreeMap<String, String>,
         entry: String,
         memory_limit: usize,
         granted_modules: Vec<String>,
-        /// Every operation (`library.get`) the granted modules answer. When
-        /// it is not empty, `heronite:<module>` refuses a method that is
-        /// not in it, with a message that names the ones it has; empty
-        /// (an older host) keeps any method name.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         ops: Vec<String>,
     },
-    /// Calls export `handler` with `args` and the `ctx` object.
     Invoke {
         req_id: u64,
         handler: String,
         args: serde_json::Value,
         turn_budget_ms: u64,
     },
-    /// Delivers event `name` to the listeners the extension registered.
     Event {
         req_id: u64,
         name: String,
         payload: serde_json::Value,
         turn_budget_ms: u64,
     },
-    /// The answer to [`GuestToHost::Call`] `call_id`.
     CallReply {
         call_id: u64,
         result: Result<serde_json::Value, String>,
     },
-    /// The host gave up on request `req_id` (it timed it out): the guest
-    /// forgets it and sends no answer for it. A request whose work was
-    /// stopped mid-way can never settle; this is how it leaves the guest.
     Cancel {
         req_id: u64,
     },
@@ -82,26 +64,17 @@ pub enum HostToGuest {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum GuestToHost {
-    /// The package loaded: the functions its entry module exports.
     Ready {
         exports: Vec<String>,
         heap_bytes: usize,
     },
-    /// The script asks the host for `op` (`library.get`, `http.get`...).
     Call {
         call_id: u64,
         op: String,
         args: serde_json::Value,
-        /// The request (an invoke or an event) this call belongs to: the
-        /// one running when it was made, or whose host call's answer led
-        /// to it; `0` when none (a timer set at load, a stray promise).
-        /// A request's step woken by a promise another request settled
-        /// (one cached host call) carries that other request.
-        /// The host keeps a user's gesture and a call budget per request.
         #[serde(default, skip_serializing_if = "is_zero")]
         req_id: u64,
     },
-    /// What request `req_id` (an invoke or an event) settled to.
     InvokeResult {
         req_id: u64,
         result: Result<serde_json::Value, String>,
@@ -114,8 +87,6 @@ pub enum GuestToHost {
     Heartbeat {
         heap_bytes: usize,
     },
-    /// Something that is no request's answer went wrong (activation, a
-    /// message it cannot read).
     Error {
         message: String,
     },
@@ -176,7 +147,6 @@ mod tests {
             ops: vec!["library.get".into()],
         };
         assert_eq!(decode::<HostToGuest>(&encode(&activate)).unwrap(), activate);
-        // An older host's activation has no `ops`; a call without `reqId` is request 0.
         let older = r#"{"type":"activate","files":{},"entry":"main.js","memoryLimit":1,"grantedModules":[]}"#;
         assert!(matches!(decode::<HostToGuest>(older).unwrap(), HostToGuest::Activate { ops, .. } if ops.is_empty()));
         let call = r#"{"type":"call","callId":1,"op":"log.info","args":null}"#;

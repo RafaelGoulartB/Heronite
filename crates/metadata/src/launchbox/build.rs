@@ -1,7 +1,4 @@
-//! Building the index from the archive: `Metadata.xml` and `Files.xml` read
-//! as streams straight out of the zip (never extracted, never loaded whole)
-//! into a new SQLite file, in one transaction, then compacted. The caller
-//! swaps it in only once it is complete and opens.
+//! Building the index from the archive.
 
 use std::collections::{HashMap, HashSet};
 use std::io::{BufReader, Read, Write};
@@ -42,7 +39,6 @@ impl std::fmt::Display for BadArchive {
     }
 }
 
-/// An error of the index being written, told apart from the archive's.
 #[derive(Debug)]
 struct Written;
 
@@ -52,7 +48,6 @@ impl std::fmt::Display for Written {
     }
 }
 
-/// Counts the bytes read through it, for the progress.
 struct Counted<'a, R> {
     inner: R,
     read: u64,
@@ -68,7 +63,6 @@ impl<R: Read> Read for Counted<'_, R> {
         }
         let n = self.inner.read(buf)?;
         self.read += n as u64;
-        // Every ~4 MB is plenty for a bar.
         if self.read % (4 << 20) < n as u64 {
             self.progress.set(self.base + self.read, Some(self.total));
         }
@@ -80,14 +74,10 @@ struct Writer<'t> {
     tx: Transaction<'t>,
     platforms: HashMap<String, i64>,
     regions: HashMap<String, i64>,
-    /// Each game's platform, for its alternate names.
     game_platform: HashMap<i64, i64>,
     block: Vec<Detail>,
     seq: i64,
-    /// The single pictures kept per game (the background, the square cover)
-    /// and the box fronts per region.
     kept: HashSet<(i64, u8, String)>,
-    /// Gameplay screenshots kept per game, up to [`MAX_SCREENSHOTS`].
     screenshots: HashMap<i64, usize>,
     built: Built,
 }
@@ -103,7 +93,6 @@ impl Writer<'_> {
         Ok(id)
     }
 
-    /// The number of a region; 0 for none.
     fn region(&mut self, name: &str) -> Result<i64> {
         if name.is_empty() {
             return Ok(0);
@@ -201,8 +190,6 @@ impl Writer<'_> {
             return Ok(());
         }
         let region = r.text("Region").unwrap_or("");
-        // Box fronts and logos: one per region; screenshots: the first few
-        // of any region; the others: one per game.
         let slot = match kind {
             ImageKind::BoxFront | ImageKind::BoxFrontReconstructed | ImageKind::ClearLogo => region.to_owned(),
             ImageKind::Background | ImageKind::Square => String::new(),
@@ -238,12 +225,8 @@ impl Writer<'_> {
     }
 }
 
-/// Builds the index at `out` (replaced if there) from the archive at
-/// `archive`, reporting the bytes of XML read to `progress`
-/// ([`Phase::Preparing`]). Fails on an archive that is not a zip, lacks
-/// `Metadata.xml`, or is cut short ([`BadArchive`]); `out` is then
-/// incomplete and the caller drops it. A record whose text does not read is
-/// left out and counted ([`Built::skipped`]).
+/// Builds the index at `out` (replaced if there) from the archive at `archive`, reporting the bytes
+/// of XML read to `progress` ([`Phase::Preparing`]).
 pub fn build(archive: &Path, out: &Path, progress: &DownloadProgress) -> Result<Built> {
     let file = std::fs::File::open(archive).with_context(|| format!("cannot open {}", archive.display()))?;
     let mut zip = zip::ZipArchive::new(BufReader::new(file)).context("the LaunchBox archive is not a zip file").context(BadArchive)?;
@@ -258,7 +241,6 @@ pub fn build(archive: &Path, out: &Path, progress: &DownloadProgress) -> Result<
 
     let _ = std::fs::remove_file(out);
     let mut conn = Connection::open(out).with_context(|| format!("cannot create {}", out.display()))?;
-    // A file being built is thrown away when anything fails: no journal.
     conn.execute_batch("PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; PRAGMA page_size = 4096;")?;
     conn.execute_batch(SCHEMA)?;
     let built = {
@@ -279,7 +261,6 @@ pub fn build(archive: &Path, out: &Path, progress: &DownloadProgress) -> Result<
                 let entry = zip.by_name(name).context(BadArchive)?;
                 let counted = Counted { inner: entry, read: 0, base, total, progress };
                 each_record(BufReader::with_capacity(256 * 1024, counted), |r| f(r).context(Written)).map_err(|e| {
-                    // The reader stops with an I/O error once cancelled.
                     if progress.cancelled() {
                         anyhow!(Cancelled)
                     } else if e.is::<Written>() {
@@ -314,7 +295,6 @@ pub fn build(archive: &Path, out: &Path, progress: &DownloadProgress) -> Result<
         built
     };
     conn.execute_batch(SCHEMA_AFTER)?;
-    // Rows went in out of key order: compacting halves the file.
     conn.execute_batch("VACUUM;")?;
     progress.set(total, Some(total));
     Ok(built)

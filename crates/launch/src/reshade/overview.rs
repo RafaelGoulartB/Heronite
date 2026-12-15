@@ -1,6 +1,6 @@
-//! Everything the game settings show about ReShade, read in one blocking
-//! call off the UI thread: the executable and its API, what is installed,
-//! what is in the way, the anti-cheat risk, the catalog and the versions.
+//! Everything the game settings show about ReShade, read in one blocking call off the UI thread:
+//! the executable and its API, what is installed, what is in the way, the anti-cheat risk, the
+//! catalog and the versions.
 
 use std::path::{Path, PathBuf};
 
@@ -74,8 +74,7 @@ pub struct SourceRow {
 pub struct Overview {
     pub state: State,
     pub exe: Option<PathBuf>,
-    /// The game's executable when it is a launcher and `exe` was picked
-    /// next to it.
+    /// The game's executable when it is a launcher and `exe` was picked next to it.
     pub launcher: Option<PathBuf>,
     pub target: Option<Target>,
     /// What `Compatibility.ini` says about the executable.
@@ -107,7 +106,6 @@ fn file_name(p: &Path) -> String {
     p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-/// What the files on disk say about the game and ReShade.
 struct Inspection {
     manifest: Option<Manifest>,
     exe: Option<PathBuf>,
@@ -120,8 +118,6 @@ struct Inspection {
     state: State,
 }
 
-/// Reads the game's programs and folders (no network). `compat_text`:
-/// ReShade's `Compatibility.ini`, when there is one.
 fn inspect(paths: &DataPaths, f: &Facts, compat_text: Option<&str>) -> Inspection {
     let manifest = manifest::load(paths, f.game_id);
     let game_exe = detect::game_exe(f.install_path, f.executable, f.target_exe);
@@ -196,10 +192,9 @@ fn inspect(paths: &DataPaths, f: &Facts, compat_text: Option<&str>) -> Inspectio
     Inspection { manifest, exe, launcher, target, compat: compat_of_exe, candidates, risk, proxy, state }
 }
 
-/// Whether ReShade fits the game with no known problem, from what is on
-/// disk only (fast enough for a menu, off the UI thread): installed by
-/// Heronite, or ready to install or adopt with no anti-cheat known, nothing
-/// banning it and nothing in its place.
+/// Whether ReShade fits the game with no known problem, from what is on disk only (fast enough for
+/// a menu, off the UI thread): installed by Heronite, or ready to install or adopt with no
+/// anti-cheat known, nothing banning it and nothing in its place.
 pub fn fits(paths: &DataPaths, f: &Facts) -> bool {
     if !f.wine && !cfg!(windows) {
         return false;

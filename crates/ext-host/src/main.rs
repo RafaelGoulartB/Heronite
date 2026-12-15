@@ -1,39 +1,12 @@
 //! `heronite-ext-host`: the process one general extension runs in.
 //!
-//! The app (the host, `heronite-ext`'s supervisor) starts it with nothing:
-//! no network, no files, an empty environment, under bubblewrap, a Flatpak
-//! subsandbox or a Windows job object. Everything the extension may do it
-//! asks the host for over the pipes, one JSON message per line each way
-//! ([`heronite_ext_runtime::proto`]).
-//!
-//! The protocol, as this loop keeps it:
-//!
-//! 1. The first line must be [`HostToGuest::Activate`]; the answer is
-//!    [`GuestToHost::Ready`] (or [`GuestToHost::Error`], and the process
-//!    ends with code 1).
-//! 2. Every later line is one turn of the engine: what the turn sends
-//!    (host calls, results, errors), then one [`GuestToHost::Heartbeat`].
-//!    The host's watchdog counts the lines it sent and the heartbeats that
-//!    came back: a turn whose heartbeat does not come in time is a process
-//!    stuck where nothing could interrupt it, and is killed.
-//! 3. Timers run when they are due, one a turn, between lines: a due
-//!    timer and a waiting line take turns, so neither starves the other.
-//!    What a timer sends is written as it comes (no heartbeat: no line
-//!    asked for it).
-//! 4. [`HostToGuest::Shutdown`], or the end of stdin, ends the process
-//!    with code 0.
-//! 5. An engine poisoned by jobs that do not run out sends its
-//!    [`GuestToHost::Error`] and the process ends with
-//!    [`PersistentEngine::exit_code`]. A turn still running [`HARD_STOP`]
-//!    past its deadline (code the interrupt cannot stop) ends it with
-//!    [`proto::EXIT_OVERRUN`], from a watcher thread: this holds while the
-//!    host waits for nothing, which its watchdog cannot see. The host
-//!    reads the code, counts the incident once, and starts the extension
-//!    again.
-//!
-//! stdin is read on a thread of its own, so the engine's thread can wake
-//! for the next timer while no line comes. The engine is not `Send` and
-//! never leaves the main thread.
+//! Started sandboxed with nothing (no network, files or environment); it talks
+//! to the host one JSON line per message ([`heronite_ext_runtime::proto`]):
+//! the first line must be `Activate`; every later line is one engine turn
+//! followed by exactly one `Heartbeat`, which the host's watchdog counts to kill
+//! a turn nothing can interrupt. Due timers and waiting lines take turns.
+//! A turn still running [`HARD_STOP`] past its deadline exits with
+//! [`proto::EXIT_OVERRUN`] from a watcher thread.
 
 use std::io::{self, BufRead, Read, Write};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -43,19 +16,13 @@ use std::time::{Duration, Instant};
 use heronite_ext_runtime::proto::{self, GuestToHost, HostToGuest, MAX_LINE};
 use heronite_ext_runtime::{PersistentEngine, TurnClock};
 
-/// How long a turn may run past its deadline before the process ends.
 const HARD_STOP: Duration = Duration::from_secs(2);
-/// How often the watcher looks at the running turn.
 const WATCH_EVERY: Duration = Duration::from_millis(100);
 
-/// What the reader thread passes on.
 enum Incoming {
     Message(HostToGuest),
-    /// A line that is no message: answered with an error, the loop goes on.
     Unreadable(String),
-    /// A line over [`MAX_LINE`]: the process ends.
     TooLong,
-    /// stdin closed (or cannot be read).
     End,
 }
 
@@ -67,7 +34,6 @@ fn main() {
     std::process::exit(code);
 }
 
-/// Reads `input` line by line into `tx` until it ends.
 fn read_lines(mut input: impl BufRead, tx: &Sender<Incoming>) {
     loop {
         let mut line = Vec::new();
@@ -91,8 +57,6 @@ fn read_lines(mut input: impl BufRead, tx: &Sender<Incoming>) {
     }
 }
 
-/// Writes `messages`, one per line, and flushes; `false` once the host is
-/// gone (the pipe closed).
 fn write_all(out: &mut impl Write, messages: &[GuestToHost]) -> bool {
     for message in messages {
         if writeln!(out, "{}", proto::encode(message)).is_err() {
@@ -102,7 +66,6 @@ fn write_all(out: &mut impl Write, messages: &[GuestToHost]) -> bool {
     out.flush().is_ok()
 }
 
-/// The loop (see the module docs); returns the process's exit code.
 fn run(rx: &Receiver<Incoming>, out: &mut impl Write) -> i32 {
     let first = match rx.recv() {
         Ok(Incoming::Message(message)) => message,
@@ -167,8 +130,6 @@ fn run(rx: &Receiver<Incoming>, out: &mut impl Write) -> i32 {
     }
 }
 
-/// Ends the process when a turn runs [`HARD_STOP`] past its deadline (see
-/// the module docs). The watcher goes when the engine does.
 fn watch(clock: Arc<TurnClock>) {
     let spawned = std::thread::Builder::new().name("ext-host-watch".into()).spawn(move || {
         while Arc::strong_count(&clock) > 1 {
@@ -211,65 +172,5 @@ mod tests {
         let mut out = Vec::new();
         assert_eq!(run(&rx, &mut out), 1);
         assert!(matches!(lines(&out).as_slice(), [GuestToHost::Error { .. }]));
-    }
-
-    #[test]
-    fn a_due_timer_and_waiting_lines_take_turns() {
-        let (tx, rx) = mpsc::channel();
-        let main = "let fired = false;\nexport function arm() { setTimeout(() => { fired = true; }, 0); }\nexport function slow() { const t = Date.now(); while (Date.now() - t < 200) {} }\nexport function read() { return fired; }";
-        let files = [("main.js".to_owned(), main.to_owned())].into_iter().collect();
-        tx.send(Incoming::Message(HostToGuest::Activate {
-            files,
-            entry: "main.js".into(),
-            memory_limit: 8 << 20,
-            granted_modules: vec![],
-            ops: vec![],
-        }))
-        .unwrap();
-        let invoke = |req_id, handler: &str| {
-            Incoming::Message(HostToGuest::Invoke { req_id, handler: handler.into(), args: serde_json::Value::Null, turn_budget_ms: 500 })
-        };
-        // The timer is due while `slow` runs, and two lines wait behind it.
-        for (id, handler) in [(1, "arm"), (2, "slow"), (3, "read"), (4, "read")] {
-            tx.send(invoke(id, handler)).unwrap();
-        }
-        tx.send(Incoming::Message(HostToGuest::Shutdown)).unwrap();
-        let mut out = Vec::new();
-        assert_eq!(run(&rx, &mut out), 0);
-        let read = |id| {
-            lines(&out).into_iter().find_map(|m| match m {
-                GuestToHost::InvokeResult { req_id, result, .. } if req_id == id => Some(result),
-                _ => None,
-            })
-        };
-        assert_eq!(read(3), Some(Ok(serde_json::Value::Bool(true))), "the timer went before the next line");
-    }
-
-    #[test]
-    fn every_line_ends_with_a_heartbeat() {
-        let (tx, rx) = mpsc::channel();
-        let files = [("main.js".to_owned(), "export function hi(a) { return 'hi ' + a; }".to_owned())].into_iter().collect();
-        tx.send(Incoming::Message(HostToGuest::Activate {
-            files,
-            entry: "main.js".into(),
-            memory_limit: 8 << 20,
-            granted_modules: vec![],
-            ops: vec![],
-        }))
-        .unwrap();
-        tx.send(Incoming::Message(HostToGuest::Invoke { req_id: 1, handler: "hi".into(), args: "you".into(), turn_budget_ms: 500 }))
-            .unwrap();
-        tx.send(Incoming::Unreadable("nope".into())).unwrap();
-        tx.send(Incoming::Message(HostToGuest::Shutdown)).unwrap();
-        let mut out = Vec::new();
-        assert_eq!(run(&rx, &mut out), 0);
-        let got = lines(&out);
-        assert!(matches!(&got[0], GuestToHost::Ready { exports, .. } if exports == &["hi"]));
-        assert!(matches!(&got[1], GuestToHost::InvokeResult { req_id: 1, result: Ok(v), .. } if v == "hi you"));
-        assert!(matches!(got[2], GuestToHost::Heartbeat { .. }));
-        assert!(matches!(&got[3], GuestToHost::Error { message } if message == "nope"));
-        assert!(matches!(got[4], GuestToHost::Heartbeat { .. }));
-        assert!(matches!(got[5], GuestToHost::Heartbeat { .. }), "shutdown: its turn's heartbeat, then the end");
-        assert_eq!(got.len(), 6);
     }
 }

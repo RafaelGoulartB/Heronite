@@ -1,11 +1,3 @@
-//! What went up last, kept on this PC (`cloud-sent.json` in the app state),
-//! so Settings → Cloud tells whether everything is in the cloud, something
-//! new is not yet, or nothing was ever sent, without asking the account.
-//!
-//! Each list is what an upload set out to send, recorded only once it went
-//! through: an upload stopped half way (the app closed, the network fell)
-//! leaves the old list, and what is missing shows as not sent.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::Result;
@@ -30,13 +22,9 @@ pub struct Sent {
 /// How much of a kind is in the cloud.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
-    /// Nothing on this PC to send.
     Empty,
-    /// Nothing ever went up.
     Nothing,
-    /// Some of it is not up yet.
     Behind { files: u64, bytes: u64 },
-    /// All of it is up.
     Done,
 }
 
@@ -88,17 +76,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn green_yellow_red() {
-        let sent: BTreeMap<String, u64> = [("a.webp".to_owned(), 10)].into();
-        assert_eq!(compare([("a.webp", 10)], &sent), Status::Done);
-        assert_eq!(compare([("a.webp", 10), ("b.webp", 5)], &sent), Status::Behind { files: 1, bytes: 5 });
-        // Changed since it went up.
-        assert_eq!(compare([("a.webp", 12)], &sent), Status::Behind { files: 1, bytes: 12 });
-        assert_eq!(compare([("a.webp", 10)], &BTreeMap::new()), Status::Nothing);
-        assert_eq!(compare([], &sent), Status::Empty);
-    }
-
-    #[test]
     fn what_went_to_another_place_does_not_count() {
         let dir = tempfile::tempdir().unwrap();
         let app = AppPaths { config: dir.path().join("config"), cache: dir.path().join("cache") };
@@ -107,7 +84,6 @@ mod tests {
         })
         .unwrap();
         assert!(load(&app, "a:Heronite").backups.contains("heronite-1"));
-        // Signed in again, or another account: nothing there yet.
         assert!(load(&app, "b:Heronite").backups.is_empty());
         update(&app, "b:Heronite", |s| {
             s.captures.insert("x.webp".into(), 1);

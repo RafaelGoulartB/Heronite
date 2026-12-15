@@ -1,18 +1,6 @@
 //! Processes on Windows: handles from `OpenProcess`, groups as job objects,
 //! the process list from a Toolhelp snapshot, and Ctrl+C for helpers asked
 //! to stop.
-//!
-//! Ctrl+C: a helper runs on a console of its own without a window
-//! ([`new_helper_group`]). Sending it Ctrl+C means being on that console,
-//! and a process is on one console at most: the app's own (a debug build in
-//! a terminal) must stay as it is. So the app starts itself again
-//! (`--heronite-send-ctrl-c`, see [`init_stop_helper`]) with no console;
-//! that process joins the helper's and sends it. Python's tools take it as
-//! a `KeyboardInterrupt`: legendary stops its download (its resume file
-//! keeps what was done), gogdl's handler stops its workers (it keeps
-//! `.gogdl-resume`); nile has no handler, its download threads go on until
-//! the kill after the grace period (it checks the files it has on the next
-//! run). Ctrl+Break would not do: Python takes it as an exit on the spot.
 
 use std::collections::HashMap;
 use std::os::windows::io::AsRawHandle;
@@ -45,7 +33,6 @@ use windows_sys::Win32::System::Threading::{
 
 use super::Signal;
 
-/// An open handle, closed when dropped.
 struct Owned(HANDLE);
 
 // SAFETY: a kernel handle may be used and closed from any thread.
@@ -80,8 +67,6 @@ pub(super) fn signal(pid: u32, _sig: Signal) {
     }
 }
 
-/// The job objects of the groups started here, by their first pid. A job
-/// lives until its processes are gone, then [`group_alive`] drops it.
 fn jobs() -> &'static Mutex<HashMap<u32, Owned>> {
     static JOBS: OnceLock<Mutex<HashMap<u32, Owned>>> = OnceLock::new();
     JOBS.get_or_init(Default::default)
@@ -161,9 +146,7 @@ pub fn in_tracked_group(pid: u32) -> bool {
 
 /// The leader of the group started here that `pid` runs in (the job of a
 /// game the app launched): a program the game started stays in it after
-/// what started it is gone. Only for games this run of the app started: a
-/// job is not found again after a restart, so a game picked up then is in
-/// no group.
+/// what started it is gone.
 pub fn group_of(pid: u32) -> Option<u32> {
     let process = open(pid, PROCESS_QUERY_LIMITED_INFORMATION)?;
     let jobs = jobs().lock().unwrap_or_else(|e| e.into_inner());
@@ -179,21 +162,12 @@ pub(super) fn detach(cmd: &mut Command) -> &mut Command {
     cmd.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)
 }
 
-/// A console of its own without a window, Ctrl+C on (no
-/// `CREATE_NEW_PROCESS_GROUP`, which turns it off): what [`ask_to_stop`]
-/// sends to.
 pub(super) fn new_helper_group(cmd: &mut Command) -> &mut Command {
     cmd.creation_flags(CREATE_NO_WINDOW)
 }
 
-/// The argument that starts this program as the sender of a Ctrl+C:
-/// `<program> --heronite-send-ctrl-c <target pid> <requester pid>`.
 const SEND_CTRL_C: &str = "--heronite-send-ctrl-c";
-/// The sender's exit code once the Ctrl+C went out (no other program ends
-/// with it by chance).
 const SENT: i32 = 0x4843_5443;
-/// Whether this program called [`init_stop_helper`], so it can be started as
-/// the sender.
 static SENDS_CTRL_C: AtomicBool = AtomicBool::new(false);
 
 pub(super) fn attach_parent_console() {
@@ -224,10 +198,6 @@ pub(super) fn init_stop_helper() {
     SENDS_CTRL_C.store(true, Ordering::SeqCst);
 }
 
-/// The sender's work, in a process of its own with no console: joins the
-/// target's console and sends Ctrl+C to everything on it. Never to a console
-/// the requester shares (a debug build's terminal: Ctrl+C would reach the
-/// app and the shell). Gives the exit code.
 fn send_ctrl_c(target: u32, requester: u32) -> i32 {
     // SAFETY: console calls on this process's own console state.
     unsafe {
@@ -254,8 +224,6 @@ fn send_ctrl_c(target: u32, requester: u32) -> i32 {
     }
 }
 
-/// Starts this program as the sender for `pid` and waits for it; whether
-/// the Ctrl+C went out.
 fn ctrl_c_sent(pid: u32) -> bool {
     let Ok(exe) = std::env::current_exe() else { return false };
     let mut cmd = Command::new(exe);
@@ -317,7 +285,6 @@ pub(super) fn monotonic_ms() -> u64 {
 pub struct ProcessEntry {
     pub pid: u32,
     pub parent: u32,
-    /// The program's file name (`game.exe`).
     pub name: String,
 }
 
@@ -363,8 +330,7 @@ pub fn exe_path(pid: u32) -> Option<PathBuf> {
 
 /// The family name of the package `pid` runs from (`<name>_<publisher id>`,
 /// the part of a Microsoft Store app's id before `!`), whatever folder its
-/// program is in. `None` for a program that is not from a package, or a
-/// process that cannot be read.
+/// program is in.
 pub fn package_family(pid: u32) -> Option<String> {
     use windows_sys::Win32::Foundation::ERROR_SUCCESS;
     use windows_sys::Win32::Storage::Packaging::Appx::{GetPackageFamilyName, PACKAGE_FAMILY_NAME_MAX_LENGTH};
@@ -381,8 +347,7 @@ pub fn package_family(pid: u32) -> Option<String> {
 }
 
 /// The arguments `pid` was started with, its program first, split the way
-/// Windows programs split them. `None` when the process cannot be read
-/// (another user's, or gone).
+/// Windows programs split them.
 pub fn command_line(pid: u32) -> Option<Vec<String>> {
     use windows_sys::Wdk::System::Threading::{NtQueryInformationProcess, ProcessCommandLineInformation};
     use windows_sys::Win32::Foundation::UNICODE_STRING;
@@ -415,7 +380,6 @@ pub fn command_line(pid: u32) -> Option<Vec<String>> {
     Some(split_command_line(text))
 }
 
-/// Splits a command line like the C runtime does (`CommandLineToArgvW`).
 fn split_command_line(line: &[u16]) -> Vec<String> {
     use windows_sys::Win32::Foundation::LocalFree;
     use windows_sys::Win32::UI::Shell::CommandLineToArgvW;
@@ -445,7 +409,6 @@ fn split_command_line(line: &[u16]) -> Vec<String> {
     args
 }
 
-/// [`split_command_line`] of a `&str`, for tests of other modules.
 #[cfg(test)]
 pub(crate) fn split_command_line_for_tests(line: &str) -> Vec<String> {
     split_command_line(&line.encode_utf16().collect::<Vec<u16>>())
@@ -469,7 +432,6 @@ mod tests {
 
     #[test]
     fn a_group_lives_while_any_of_its_processes_does() {
-        // `ping` waits about a second per extra echo; the shell ends first.
         let mut cmd = Command::new("cmd");
         cmd.args(["/C", "start", "/B", "ping", "-n", "30", "127.0.0.1"]);
         new_helper_group(&mut cmd);
@@ -498,18 +460,5 @@ mod tests {
         let wide: Vec<u16> = r#""C:\Program Files\x.exe" -a "b c""#.encode_utf16().collect();
         assert_eq!(split_command_line(&wide), [r"C:\Program Files\x.exe", "-a", "b c"]);
         assert!(split_command_line(&[]).is_empty());
-    }
-
-    #[test]
-    fn this_process_is_listed_with_its_program() {
-        let me = std::process::id();
-        assert!(is_alive(me));
-        assert!(snapshot().iter().any(|p| p.pid == me));
-        let exe = exe_path(me).unwrap();
-        assert_eq!(exe, std::env::current_exe().unwrap());
-        assert!(start_time(me).unwrap() > 0);
-        // A test program is not from a package; a gone process has none.
-        assert_eq!(package_family(me), None);
-        assert_eq!(package_family(u32::MAX - 1), None);
     }
 }

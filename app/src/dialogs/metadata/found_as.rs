@@ -1,16 +1,3 @@
-//! "Found as": the game most sources found (its title and year, once), then
-//! a line per details source with only what differs from it: how it found
-//! that game, or the name it found, and the whole match in its tooltip. A
-//! match the merge left out (another game than the others found) is amber;
-//! a pinned one has a pin; "Change" searches the source for another game. A source
-//! asked only as a fallback, which the others made unnecessary, keeps its
-//! row with "Search"; the other sources that were not asked fold into one
-//! muted line per reason. A source the game can be linked to by hand (Steam,
-//! for a game that is not on it) keeps its row too, "Not linked" with "Link".
-//! Below, "Search
-//! every source again"; above, the busy line, the offline line and the hint
-//! of a missing IGDB key.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::source_prefs::ids::GAMEDB;
@@ -35,7 +22,6 @@ pub(super) struct Agreed {
     year: Option<i32>,
 }
 
-/// A title as compared: its letters and digits, lower case.
 fn title_key(title: &str) -> String {
     title.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
@@ -57,20 +43,16 @@ impl Agreed {
         Some(Self { title: best.title.clone()?, year })
     }
 
-    /// Whether `hit` is that game: the same title, and the same year when both have one.
     fn is(&self, hit: &heronite_metadata::SourceHit) -> bool {
         hit.title.as_deref().is_some_and(|t| title_key(t) == title_key(&self.title))
             && (hit.year.is_none() || self.year.is_none() || hit.year == self.year)
     }
 }
 
-/// A muted line, or an accent link, in the column.
 fn line(text: impl Into<SharedString>) -> Div {
     div().text_size(px(12.)).line_height(px(16.)).text_color(theme::text_dim()).child(text.into())
 }
 
-/// Credit candidate data even when it is left out of the proposal, and
-/// saved GameDB fields even when the provider is off or unreachable.
 fn shows_gamedb_data(p: &MetadataPreview) -> bool {
     p.sources.iter().any(|s| s.source == GAMEDB && matches!(s.answer, SourceAnswer::Found { .. }))
         || p.current.iter().chain(std::iter::once(&p.proposed)).any(|md| md.field_sources.values().any(|id| id == GAMEDB))
@@ -214,7 +196,6 @@ impl MetadataDialog {
             .children(action.map(|label| self.link(SharedString::from(format!("md-change-{id}")), label, id.clone(), cx)))
     }
 
-    /// The sources not asked, one line per reason ("Off: Lutris").
     fn not_asked(&self) -> Vec<Div> {
         let Some(p) = &self.preview else { return Vec::new() };
         let names = |why: NotAsked| {
@@ -394,12 +375,10 @@ mod tests {
         };
         assert!(!shows_gamedb_data(&p));
 
-        // Even a candidate not picked by the merge is displayed in Found as.
         let hit = serde_json::from_value(serde_json::json!({"source": GAMEDB})).unwrap();
         p.sources[0].answer = SourceAnswer::Found { hit, pinned: false, used: false };
         assert!(shows_gamedb_data(&p));
 
-        // The record may retain fields after GameDB is switched off.
         p.sources.clear();
         p.proposed.field_sources.insert("series".into(), "steam".into());
         assert!(!shows_gamedb_data(&p));

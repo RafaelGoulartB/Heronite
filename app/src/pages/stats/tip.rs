@@ -1,7 +1,3 @@
-//! Hover tooltips of the Statistics page: the element under the cursor sets
-//! [`Hover`]; the tip is built here from the statistics and follows the
-//! mouse.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::stats::{fmt_secs, Stats};

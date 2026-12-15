@@ -1,8 +1,3 @@
-//! The overlay's side of the game's journal: Guide + Y (or the Notes tab's
-//! "Mark this moment") takes a screenshot, the panel out of the way first,
-//! and adds an entry with no words yet, to write later in the Notes tab or
-//! the Collection's Journal.
-
 use chrono::Utc;
 use gpui_kit::*;
 use heronite_data::journal::{self, Entry, SOURCE_OVERLAY};
@@ -14,9 +9,7 @@ use super::toast::Notice;
 use super::{OverlayService, HIDE_BEFORE_CAPTURE};
 use crate::icons::Icon;
 
-/// Whether the overlay may write the journal: the debug hooks drive it with
-/// scripted presses, so they leave the real data folder alone (a copy given
-/// with `HERONITE_DATA_DIR` is written).
+/// Whether the overlay may write the journal: the debug hooks drive it with scripted presses, so they leave the real data folder alone (a copy given with `HERONITE_DATA_DIR` is written).
 pub(super) fn may_write(paths: &DataPaths) -> bool {
     crate::env::value("HERONITE_DEBUG_OVERLAY").is_none() || !paths.is_default()
 }

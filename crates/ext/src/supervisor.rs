@@ -2,38 +2,13 @@
 //! active extension, started when it is first needed and stopped after a
 //! minute with nothing to do.
 //!
-//! - **Starting**: under the OS sandbox (`heronite_platform::sandbox`:
-//!   bubblewrap or a Flatpak subsandbox without network, a job object on
-//!   Windows), with an empty environment; at most
-//!   [`SupervisorConfig::max_spawning`] start at once. The package's
-//!   checked modules go over the pipe ([`HostToGuest::Activate`]); nothing
-//!   is read from disk by the process.
-//! - **Host calls**: what the script asks ([`GuestToHost::Call`]) is
-//!   answered on worker threads by the [`HostBroker`] (the network, files,
-//!   the library... each checked there against the manifest). A call to a
-//!   module the manifest does not grant is refused before it reaches it.
-//! - **Watchdog**: the process answers every line with a heartbeat after
-//!   its turn. A turn whose heartbeat does not come within its budget and
-//!   [`SupervisorConfig::grace`] is a process stuck where nothing can
-//!   interrupt it: it is killed (`SIGKILL` / `TerminateProcess`) and
-//!   [`Limit::Stuck`] recorded. Its resident memory is checked too (the
-//!   engine's limit and [`RSS_HEADROOM`]).
-//! - **Failures**: a crash, a kill, a request that went over its time,
-//!   start failing: each counts (a turn over its budget is known by the
-//!   process saying so, never by its error's text); the extension is not
-//!   started again before an exponential backoff, and after
-//!   [`SupervisorConfig::max_failures`] in a row it is stopped until the
-//!   user enables it again ([`ExtensionSupervisor::reenable`]). Who keeps the
-//!   count across restarts hears each failure and stop
-//!   ([`ExtensionSupervisor::set_failure_hook`]).
-//! - **Requests**: each has an invocation id ([`next_invocation`]); the
-//!   host calls it makes carry it to the [`HostBroker`], which keeps a
-//!   user's gesture and a call budget per invocation.
-//! - **Activity** ([`ActivityStats`]): when it last ran, its host calls by
-//!   operation, its requests by host, its recent errors, its status.
-//!
-//! Every method blocks (a request waits for its answer): call them from a
-//! worker thread, never from the interface's.
+//! Processes start under the OS sandbox with an empty environment and receive
+//! their checked modules over the pipe. Host calls to modules the manifest does
+//! not grant are refused before the [`HostBroker`]. A turn whose heartbeat is
+//! late past its budget plus [`SupervisorConfig::grace`] is killed. Failures back
+//! off exponentially and, after [`SupervisorConfig::max_failures`] in a row,
+//! stop the extension until the user re-enables it. Every method blocks: never
+//! call them from the UI thread.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -55,22 +30,15 @@ use crate::package::ExtPackage;
 use crate::permissions::granted_modules;
 use crate::ExtError;
 
-/// Answers what extensions ask the host for. Each implementation checks
-/// the call against the extension's manifest and grants.
+/// Answers what extensions ask the host for.
 pub trait HostBroker: Send + Sync {
-    /// Called on a worker thread for `op` (`library.get`, `http.get`...)
-    /// of extension `ext_id`; the error is the message the script sees.
     fn handle_call(&self, ext_id: &str, op: &str, args: Value) -> Result<Value, String>;
 
-    /// [`Self::handle_call`] for a call that belongs to request `invocation`
-    /// (see [`next_invocation`]; `0`: none): what a broker keeps per
-    /// request, a user's gesture and its call budget, is looked up by it.
     fn handle_call_in(&self, ext_id: &str, op: &str, args: Value, invocation: u64) -> Result<Value, String> {
         let _ = invocation;
         self.handle_call(ext_id, op, args)
     }
 
-    /// Request `invocation` of `ext_id` is over: whatever was kept for it can go.
     fn invocation_ended(&self, ext_id: &str, invocation: u64) {
         let _ = (ext_id, invocation);
     }
@@ -78,10 +46,7 @@ pub trait HostBroker: Send + Sync {
 
 static INVOCATIONS: AtomicU64 = AtomicU64::new(0);
 
-/// A new invocation id (never `0`): one per request to an extension. A
-/// caller that needs the broker to know something about a request before
-/// it runs (a user's gesture) takes one, tells the broker, and passes it
-/// to [`ExtensionSupervisor::invoke_as`].
+/// A new invocation id (never `0`): one per request to an extension.
 pub fn next_invocation() -> u64 {
     INVOCATIONS.fetch_add(1, Ordering::SeqCst) + 1
 }
@@ -90,26 +55,18 @@ pub fn next_invocation() -> u64 {
 /// ([`ExtensionSupervisor::set_failure_hook`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FailureNote {
-    /// One line, addresses without their queries.
     pub reason: String,
-    /// What kind of failure it was.
     pub kind: FailureKind,
-    /// Failures in a row, this one included.
     pub in_a_row: u32,
-    /// It failed too often: stopped until the user enables it again.
     pub stopped: bool,
 }
 
 /// Why a request or a process failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FailureKind {
-    /// A turn went over its time budget, or a request over its timeout.
     Time,
-    /// The process used more memory than it may.
     Memory,
-    /// The process stopped answering and was killed.
     Stuck,
-    /// The process ended by itself or could not start.
     Crash,
 }
 
@@ -143,9 +100,7 @@ pub const ERROR_LOG: usize = 50;
 /// How long a request may take.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InvokeOptions {
-    /// The most one turn of its script may take (the engine interrupts it).
     pub turn_budget: Duration,
-    /// The most the request may take to settle, its host calls included.
     pub timeout: Duration,
 }
 
@@ -174,12 +129,9 @@ impl InvokeOptions {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LaunchSpec {
     pub id: String,
-    /// The package's modules: path → text, as checked.
     pub files: BTreeMap<String, String>,
     pub entry: String,
-    /// The engine's memory limit, bytes.
     pub memory_limit: u64,
-    /// The `heronite:<module>` names it may import (and call).
     pub granted_modules: Vec<String>,
 }
 
@@ -204,24 +156,17 @@ impl LaunchSpec {
 /// How the supervisor runs processes.
 #[derive(Debug, Clone)]
 pub struct SupervisorConfig {
-    /// `heronite-ext-host`.
     pub host_binary: PathBuf,
     /// Under the OS sandbox (off only for tests and debugging).
     pub sandboxed: bool,
-    /// Processes starting at once.
     pub max_spawning: usize,
     pub idle_timeout: Duration,
-    /// What a turn may take past its budget before the process is killed.
     pub grace: Duration,
     pub rss_headroom: u64,
-    /// Failures in a row before it is stopped.
     pub max_failures: u32,
-    /// The first backoff, doubled at each failure in a row.
     pub backoff_base: Duration,
     pub backoff_max: Duration,
-    /// Threads answering each process's host calls.
     pub call_workers: usize,
-    /// How often the watchdog looks.
     pub tick: Duration,
 }
 
@@ -261,16 +206,13 @@ impl SupervisorConfig {
 /// Where an extension is.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum ExtStatus {
-    /// Not running; started when needed.
     #[default]
     Idle,
     Starting,
     Running,
-    /// Failed lately: not started again before this.
     Backoff {
         until: Instant,
     },
-    /// Failed too often in a row: not started until enabled again.
     Stopped {
         reason: String,
     },
@@ -280,7 +222,6 @@ pub enum ExtStatus {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ErrorEntry {
     pub at: SystemTime,
-    /// One line, addresses without their queries.
     pub message: String,
 }
 
@@ -288,22 +229,16 @@ pub struct ErrorEntry {
 #[derive(Debug, Clone, Default)]
 pub struct ActivityStats {
     pub status: ExtStatus,
-    /// When a request last went to it.
     pub last_run: Option<SystemTime>,
     pub invocations: u64,
     pub events: u64,
-    /// Host calls, by operation.
     pub calls_by_op: BTreeMap<String, u64>,
-    /// Requests to the network, by host ([`ExtensionSupervisor::record_request`]).
     pub requests_by_host: BTreeMap<String, u64>,
-    /// The latest last, at most [`ERROR_LOG`].
     pub errors: VecDeque<ErrorEntry>,
     pub failures_in_a_row: u32,
-    /// Processes killed (stuck or over their memory).
     pub kills: u32,
     pub last_limit: Option<Limit>,
     pub spawns: u32,
-    /// The functions its entry module exports (once started).
     pub exports: Vec<String>,
     pub heap_bytes: usize,
     pub rss_bytes: Option<u64>,
@@ -319,15 +254,9 @@ impl ActivityStats {
     }
 }
 
-// ---------------------------------------------------------------------------
-// One process.
-
-/// Why a request got no result.
 #[derive(Debug, Clone)]
 enum Failure {
-    /// What the script threw.
     Script(String),
-    /// A turn went over its budget (the process said so, not its text).
     Budget(String),
     Stuck,
     Memory,
@@ -335,7 +264,6 @@ enum Failure {
     Ended,
 }
 
-/// Why the supervisor ended a process.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Death {
     Stuck,
@@ -344,16 +272,10 @@ enum Death {
 }
 
 struct Watchdog {
-    /// The budget of each line sent and not yet answered by a heartbeat,
-    /// and whether a request in flight owns it.
     turns: VecDeque<(Duration, bool)>,
-    /// When the first of them started (the turn before it ended).
     front_since: Instant,
 }
 
-/// A host call to answer: its id, operation, arguments, request, and the
-/// turn budget its answer runs with (`None`: no request in flight owns it,
-/// and its answer has the guest's default).
 type Job = (u64, String, Value, u64, Option<Duration>);
 
 struct HostProcess {
@@ -363,18 +285,14 @@ struct HostProcess {
     child: Mutex<Child>,
     stdin: Mutex<Option<ChildStdin>>,
     pending: Mutex<HashMap<u64, mpsc::Sender<Result<Value, Failure>>>>,
-    /// The invocation and turn budget of each request in flight, by
-    /// request id.
     invocations: Mutex<HashMap<u64, (u64, Duration)>>,
     ready: Mutex<Option<mpsc::Sender<Result<(Vec<String>, usize), String>>>>,
     next_req: AtomicU64,
     watchdog: Mutex<Watchdog>,
     last_activity: Mutex<Instant>,
     inflight_calls: AtomicUsize,
-    /// Its output ended (it exited or was killed).
     ended: AtomicBool,
     death: Mutex<Option<Death>>,
-    /// The code it exited with, when it ended by itself.
     exit_code: Mutex<Option<i32>>,
     heap_bytes: AtomicUsize,
     threads: Mutex<Vec<JoinHandle<()>>>,
@@ -387,10 +305,6 @@ impl HostProcess {
         self.send_as(message, budget, true)
     }
 
-    /// Sends `message`, a turn of `budget`. A turn no request in flight
-    /// owns (`owned` false: a cancelled request's work, a stray timer's)
-    /// neither counts as activity nor keeps the process busy, so a process
-    /// left with only such work is stopped when idle.
     fn send_as(&self, message: &HostToGuest, budget: Duration, owned: bool) -> Result<(), String> {
         let line = proto::encode(message);
         let mut stdin = self.stdin.lock();
@@ -418,13 +332,11 @@ impl HostProcess {
         }
     }
 
-    /// Whether its oldest turn went past its budget and `grace`.
     fn overdue(&self, grace: Duration) -> bool {
         let wd = self.watchdog.lock();
         wd.turns.front().is_some_and(|(budget, _)| wd.front_since.elapsed() > *budget + grace)
     }
 
-    /// Whether a request in flight, or work one owns, is under way.
     fn busy(&self) -> bool {
         !self.pending.lock().is_empty()
             || self.watchdog.lock().turns.iter().any(|(_, owned)| *owned)
@@ -450,8 +362,6 @@ impl HostProcess {
     }
 }
 
-/// Ends `procs`: asks each to shut down when `graceful` (waiting up to a
-/// second), kills what is left, reaps them and joins their threads.
 fn teardown(procs: &[Arc<HostProcess>], graceful: bool) {
     if procs.is_empty() {
         return;
@@ -488,9 +398,6 @@ fn teardown(procs: &[Arc<HostProcess>], graceful: bool) {
         p._job.lock().take();
     }
 }
-
-// ---------------------------------------------------------------------------
-// The supervisor.
 
 struct Entry {
     id: String,
@@ -542,7 +449,6 @@ struct Inner {
     success_hook: Mutex<Option<SuccessHook>>,
 }
 
-/// Counts a thread for [`ExtensionSupervisor::live_threads`] while it runs.
 struct Counted(Arc<AtomicUsize>);
 
 impl Drop for Counted {
@@ -585,8 +491,6 @@ impl Inner {
         Some(stats)
     }
 
-    /// Counts a failure of `e`: the backoff, or stopped at the limit.
-    /// Returns whether it is now stopped. The failure hook hears of it.
     fn fail(&self, e: &mut Entry, kind: FailureKind, reason: &str, limit: Option<Limit>) -> bool {
         e.stats.error(reason);
         e.stats.failures_in_a_row = e.stats.failures_in_a_row.saturating_add(1);
@@ -607,8 +511,6 @@ impl Inner {
         stopped
     }
 
-    /// Counts the end of process `p` of `e`, which ended by itself, once:
-    /// by the code it exited with. Whether `e` is stopped now.
     fn count_end(&self, e: &mut Entry, p: &HostProcess) -> bool {
         match *p.exit_code.lock() {
             // Counted already, with the request whose turn ran over.
@@ -629,8 +531,6 @@ impl Inner {
         }
     }
 
-    /// A request went well (or the user enabled `e` again): the failures
-    /// in a row start again.
     fn succeed(&self, e: &mut Entry) {
         let had_failures = e.stats.failures_in_a_row > 0 || e.stopped.is_some();
         e.stats.failures_in_a_row = 0;
@@ -643,7 +543,6 @@ impl Inner {
         }
     }
 
-    /// The running process of `id`, started if need be.
     fn ensure_running(self: &Arc<Self>, id: &str) -> Result<Arc<HostProcess>, ExtError> {
         let mut retired = Vec::new();
         let picked = {
@@ -744,7 +643,6 @@ impl Inner {
         result
     }
 
-    /// Starts a process for `spec` and activates it.
     fn spawn(self: &Arc<Self>, spec: &Arc<LaunchSpec>) -> Result<(Arc<HostProcess>, Vec<String>, usize), ExtError> {
         let cfg = &self.config;
         let cap = spec.memory_limit.saturating_add(cfg.rss_headroom);
@@ -844,7 +742,6 @@ impl Inner {
         }
     }
 
-    /// One look of the watchdog.
     fn check(&self, check_rss: bool) {
         let grace = self.config.grace;
         let mut killed = Vec::new();
@@ -901,7 +798,6 @@ impl Inner {
     }
 }
 
-/// Reads what process `p` sends until its output ends.
 fn read_output(p: &Arc<HostProcess>, out: ChildStdout, calls: &mpsc::Sender<Job>, inner: &Weak<Inner>) {
     let note = |f: &dyn Fn(&mut ActivityStats)| {
         if let Some(inner) = inner.upgrade() {
@@ -993,8 +889,6 @@ fn read_output(p: &Arc<HostProcess>, out: ChildStdout, calls: &mpsc::Sender<Job>
     }
 }
 
-/// The code process `p` exited with, once its output ended (it may take a
-/// moment to exit after that); `None` when it does not tell.
 fn exit_code(p: &HostProcess) -> Option<i32> {
     for _ in 0..40 {
         // Not held while it sleeps: teardown may want the child meanwhile.
@@ -1008,7 +902,6 @@ fn exit_code(p: &HostProcess) -> Option<i32> {
     None
 }
 
-/// Answers host calls of process `p` until its output ends.
 fn answer_calls(p: &Arc<HostProcess>, rx: &Mutex<mpsc::Receiver<Job>>, broker: &dyn HostBroker) {
     loop {
         let job = rx.lock().recv();
@@ -1079,8 +972,7 @@ impl ExtensionSupervisor {
         *self.inner.listener.lock() = Some(Arc::new(listener));
     }
 
-    /// Makes `spec` the extension to run under its id. A process running an
-    /// earlier version is stopped (the next request starts the new one).
+    /// Makes `spec` the extension to run under its id.
     pub fn register(&self, spec: LaunchSpec) {
         let id = spec.id.clone();
         let old = {
@@ -1145,10 +1037,7 @@ impl ExtensionSupervisor {
         self.invoke_as(id, handler, args, opts, next_invocation())
     }
 
-    /// [`Self::invoke`] as request `invocation` (from [`next_invocation`]):
-    /// the host calls the handler makes reach the broker with it, so what
-    /// the caller told the broker about it (a gesture) applies to them
-    /// alone.
+    /// [`Self::invoke`] as request `invocation` (from [`next_invocation`]).
     pub fn invoke_as(&self, id: &str, handler: &str, args: Value, opts: InvokeOptions, invocation: u64) -> Result<Value, ExtError> {
         self.request(id, opts, false, invocation, |req_id, turn_budget_ms| HostToGuest::Invoke {
             req_id,
@@ -1265,9 +1154,7 @@ impl ExtensionSupervisor {
     }
 
     /// Hears every failure the circuit breaker counts (and the stop it
-    /// ends in): where it is made to last across restarts. Called on
-    /// whichever thread noticed, with the supervisor's state held: it must
-    /// be quick and must not call back into the supervisor.
+    /// ends in): where it is made to last across restarts.
     pub fn set_failure_hook(&self, hook: impl Fn(&str, &FailureNote) + Send + Sync + 'static) {
         *self.inner.failure_hook.lock() = Some(Arc::new(hook));
     }
@@ -1286,8 +1173,6 @@ impl ExtensionSupervisor {
         }
     }
 
-    /// Counts the crash of `proc` (the process of `id` that ended under a
-    /// request) unless the watchdog already did.
     fn retire_crashed(&self, id: &str, proc: &Arc<HostProcess>) {
         let retired = {
             let mut st = self.inner.state.lock();
@@ -1356,8 +1241,6 @@ impl ExtensionSupervisor {
     }
 }
 
-/// Ends a request's invocation when the request's call returns, however it
-/// returns.
 struct InvocationEnd {
     proc: Arc<HostProcess>,
     req_id: u64,

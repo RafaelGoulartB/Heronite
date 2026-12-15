@@ -1,10 +1,3 @@
-//! Provenance of store installs imported from another launcher or store client
-//! (`local_library/install-origins.json`): records which Epic, GOG or Amazon
-//! installs came from Heroic, the Epic Games Launcher, GOG Galaxy or the
-//! Amazon Games app, so later syncs can automatically clear them when the
-//! source launcher uninstalls them (while leaving Heronite's own installs
-//! untouched).
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -108,8 +101,6 @@ pub fn same_install_path(a: &str, b: &str) -> bool {
     canonicalize_prefix(Path::new(a)) == canonicalize_prefix(Path::new(b))
 }
 
-/// Strips the Windows `\\?\` verbatim prefix returned by `std::fs::canonicalize`
-/// so canonicalized paths match drive roots (`D:\`) and user-facing paths.
 pub(crate) fn strip_verbatim(path: PathBuf) -> PathBuf {
     let s = path.to_string_lossy();
     if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {

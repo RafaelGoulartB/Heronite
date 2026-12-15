@@ -1,7 +1,3 @@
-//! The itch.io account: signing in with an API key the user makes on
-//! itch.io ([`KEYS_URL`]) and signing out. butler checks the key and keeps
-//! it in its database (`profiles`); the key is never written anywhere else.
-
 use anyhow::{Context, Result};
 use heronite_data::DataPaths;
 use heronite_i18n::tr;
@@ -24,8 +20,7 @@ pub fn account(paths: &DataPaths) -> Option<Account> {
     db::account(paths)
 }
 
-/// The key as pasted: trimmed, without the quotes or `Bearer ` a copy can
-/// carry.
+/// The key as pasted: trimmed, without the quotes or `Bearer ` a copy can carry.
 fn clean_key(text: &str) -> String {
     let key = text.trim().trim_matches(|c| c == '"' || c == '\'').trim();
     key.strip_prefix("Bearer ").unwrap_or(key).trim().to_string()
@@ -52,8 +47,7 @@ fn profiles(daemon: &mut Daemon) -> Result<Vec<i64>> {
     Ok(list.get("profiles").and_then(Value::as_array).into_iter().flatten().filter_map(|p| p.get("id").and_then(Value::as_i64)).collect())
 }
 
-/// Signs out: butler forgets the key, and the library keeps only the
-/// installed games (their files stay), with no updates.
+/// Signs out: butler forgets the key, and the library keeps only the installed games (their files stay), with no updates.
 pub fn logout(paths: &DataPaths) -> Result<()> {
     if db::account(paths).is_some() {
         let butler = Butler::locate_or_install(paths)?;

@@ -1,9 +1,3 @@
-//! Size under a folder row of the Details panel for games whose store gives
-//! none: Steam's manifest, the ROM files of an emulated game, the file of an
-//! AppImage, else a walk of the game folder (`heronite_data::install_size`).
-//! It loads after the other facts, a moment after the focus settles, and a
-//! walk stops as soon as another game gets the focus.
-
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -19,8 +13,6 @@ use heronite_launch::SystemProbe;
 use super::open_links::FolderKind;
 use super::CollectionView;
 
-/// Wait before measuring, so moving through the list does not start a walk
-/// for every game passed.
 const SETTLE: Duration = Duration::from_millis(300);
 
 impl CollectionView {
@@ -100,8 +92,6 @@ fn measure(
     Some((FolderKind::Install, bytes))
 }
 
-/// A folder that holds (or is) another game's folder is a games folder, not
-/// this game's.
 fn holds_other_games(dir: &Path, game: &CollectionGame, lib: Option<&Library>) -> bool {
     let Some(lib) = lib else { return false };
     lib.games.iter().filter(|g| g.key != game.key).any(|g| {

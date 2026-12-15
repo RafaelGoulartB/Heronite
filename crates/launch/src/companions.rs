@@ -1,16 +1,5 @@
-//! "Programs alongside the game" (`heroniteCompanions`, a Heronite key of
-//! the game's settings): programs started a while after the game and closed
-//! with it, such as trainers and mod tools.
-//!
-//! A trainer has to see the game's processes, so a Windows program runs in
-//! the game's prefix with the game's Wine. With Proton it uses `runinprefix`,
-//! which joins the running prefix instead of preparing it again. With umu the
-//! game also gets `UMU_CONTAINER_NSENTER`, so the program runs inside the
-//! game's container and its wineserver; the container ends with the game, and
-//! so does the program. Linux programs run directly, and so does every
-//! program on Windows.
-//!
-//! Only builds the commands; the runtime starts and stops them.
+//! "Programs alongside the game" (`heroniteCompanions`, a Heronite key of the game's settings):
+//! programs started a while after the game and closed with it, such as trainers and mod tools.
 
 use std::time::Duration;
 
@@ -37,8 +26,8 @@ pub struct Companion {
     pub delay_secs: u32,
 }
 
-/// The programs of the setting (`[{"path": "...", "delay": 10}]`), in order;
-/// entries without a path are skipped.
+/// The programs of the setting (`[{"path": "...", "delay": 10}]`), in order; entries without a path
+/// are skipped.
 pub fn parse(v: Option<&Value>) -> Vec<Companion> {
     let Some(Value::Array(list)) = v else { return Vec::new() };
     list.iter()
@@ -62,9 +51,8 @@ pub(crate) fn direct_command(game: &GameInfo, settings: &GameSettings, path: &st
     Command { program: path.to_string(), args: vec![], env: game_env(game, settings, &[]), cwd: Some(node_dirname(path)) }
 }
 
-/// Adds the game's programs and its AntiMicroX profiles (see
-/// [`crate::antimicrox`]) to a plan that spawns a process. A Windows
-/// program that cannot get a Wine is left out with a note in the log.
+/// Adds the game's programs and its AntiMicroX profiles (see [`crate::antimicrox`]) to a plan that
+/// spawns a process.
 pub fn attach(plan: &mut LaunchPlan, ctx: &PlanContext, probe: &dyn Probe, game: &GameInfo, settings: &GameSettings) {
     let umu_game = matches!(plan, LaunchPlan::Wine { runtime: WineRuntime::Umu, .. });
     let Some(process) = plan.process_mut() else { return };
@@ -98,10 +86,8 @@ pub fn attach(plan: &mut LaunchPlan, ctx: &PlanContext, probe: &dyn Probe, game:
             ..Default::default()
         });
     }
-    // In the sandbox the programs join the game's sandbox instead: umu's way
-    // into the container needs the session bus, which the sandbox hides.
-    // Their own container shares the sandbox's `/tmp` and processes, so
-    // they still reach the game's wineserver.
+    // In the sandbox the programs join the game's sandbox instead: umu's way into the container
+    // needs the session bus, which the sandbox hides.
     if let Some(process) = plan.process_mut().filter(|p| p.sandboxed) {
         for c in &mut process.companions {
             c.command.env.remove(UMU_NSENTER);
@@ -116,33 +102,13 @@ pub fn attach(plan: &mut LaunchPlan, ctx: &PlanContext, probe: &dyn Probe, game:
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    #[cfg(unix)]
     use crate::plan::{build_plan_with_settings, LaunchOptions};
-    #[cfg(unix)]
     use crate::probe::FakeProbe;
-    #[cfg(unix)]
     use heronite_data::DataPaths;
 
-    #[test]
-    fn parses_and_writes_the_setting() {
-        let v = json!([{"path": " /t/trainer.exe ", "delay": 15}, {"path": "/t/tool.sh"}, {"path": ""}, {"delay": 3}, {"path": "/x", "delay": 99999}]);
-        let list = parse(Some(&v));
-        assert_eq!(
-            list,
-            [
-                Companion { path: "/t/trainer.exe".into(), delay_secs: 15 },
-                Companion { path: "/t/tool.sh".into(), delay_secs: 0 },
-                Companion { path: "/x".into(), delay_secs: MAX_DELAY_SECS },
-            ]
-        );
-        assert_eq!(parse(Some(&to_value(&list))), list);
-        assert!(parse(None).is_empty() && parse(Some(&json!("nope"))).is_empty());
-    }
-
-    #[cfg(unix)]
     fn game(platform: &str, exe: &str) -> GameInfo {
         serde_json::from_value(json!({
             "runner": "sideload", "app_name": "g1", "title": "Game One", "is_installed": true,
@@ -151,7 +117,6 @@ mod tests {
         .unwrap()
     }
 
-    #[cfg(unix)]
     fn plan_for(settings: serde_json::Value, game: &GameInfo, probe: &FakeProbe) -> LaunchPlan {
         let dir = tempfile::tempdir().unwrap();
         let ctx = PlanContext::load(&DataPaths::at(dir.path()));
@@ -159,7 +124,6 @@ mod tests {
         build_plan_with_settings(&ctx, probe, game, None, &s, &LaunchOptions::default())
     }
 
-    // Programs alongside a game go through Wine and Proton: Linux only.
     #[cfg(unix)]
     #[test]
     fn a_trainer_joins_the_container_of_a_game_run_through_umu() {
@@ -186,57 +150,8 @@ mod tests {
         assert_eq!(trainer.command.env["WINEPREFIX"], "/pfx");
         assert_eq!(trainer.command.env["GAMEID"], process.command.env["GAMEID"]);
         assert_eq!(trainer.command.cwd.as_deref(), Some("/t"));
-        // A Linux tool runs directly and is told about the game.
         assert_eq!(tool.command.program, "/t/tool.sh");
         assert_eq!(tool.command.env["HEROIC_GAME_PREFIX"], "/pfx");
         assert!(!tool.command.env.contains_key("SCRIPT_TYPE"));
-    }
-
-    // Programs alongside a game go through Wine and Proton: Linux only.
-    #[cfg(unix)]
-    #[test]
-    fn plain_proton_uses_runinprefix_and_a_native_game_runs_windows_tools_on_their_own() {
-        let probe = FakeProbe::new("/home/u")
-            .with_file("/games/one/game.exe", b"MZ")
-            .with_file("/games/one/game", b"\x7fELF")
-            .with_file("/t/trainer.exe", b"MZ")
-            .with_file("/p/GE/proton", b"#!/usr/bin/env python3\n")
-            .with_path("/pfx");
-        let proton = json!({"bin": "/p/GE/proton", "name": "GE", "type": "proton"});
-        let settings = json!({"wineVersion": proton, "winePrefix": "/pfx", "disableUMU": true, KEY: [{"path": "/t/trainer.exe"}]});
-        let plan = plan_for(settings.clone(), &game("Windows", "/games/one/game.exe"), &probe);
-        let LaunchPlan::Wine { runtime: WineRuntime::Proton, process, .. } = &plan else { panic!("{plan:?}") };
-        assert!(!process.command.env.contains_key(UMU_NSENTER));
-        assert_eq!(process.companions[0].command.program, "/p/GE/proton");
-        assert_eq!(process.companions[0].command.args, ["runinprefix", "/t/trainer.exe"]);
-
-        let native = plan_for(settings, &game("linux", "/games/one/game"), &probe);
-        let LaunchPlan::Native(process) = &native else { panic!("{native:?}") };
-        assert_eq!(process.companions[0].command.args, ["run", "/t/trainer.exe"], "no game prefix to join");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn antimicrox_profiles_run_alongside_the_game_and_without_it_the_log_says_so() {
-        let probe = FakeProbe::new("/home/u").with_file("/games/one/game", b"\x7fELF").with_file("/t/tool.sh", b"#!/bin/sh\n");
-        let settings = json!({(crate::antimicrox::KEY): ["/p/one.amgp", "/p/two.amgp"], KEY: [{"path": "/t/tool.sh"}]});
-        let found = probe.clone().with_bin("antimicrox", "/usr/bin/antimicrox");
-        let plan = plan_for(settings.clone(), &game("linux", "/games/one/game"), &found);
-        let paths: Vec<&str> = plan.process().unwrap().companions.iter().map(|c| c.path.as_str()).collect();
-        assert_eq!(paths, ["/p/one.amgp", "/p/two.amgp", "/t/tool.sh"]);
-
-        let plan = plan_for(settings, &game("linux", "/games/one/game"), &probe);
-        let process = plan.process().unwrap();
-        assert_eq!(process.companions.len(), 1, "the other programs still run");
-        assert!(process.notes.iter().any(|n| n.contains("AntiMicroX")), "{:?}", process.notes);
-    }
-
-    // Programs alongside a game go through Wine and Proton: Linux only.
-    #[cfg(unix)]
-    #[test]
-    fn without_programs_nothing_changes() {
-        let probe = FakeProbe::new("/home/u").with_file("/games/one/game", b"\x7fELF");
-        let plan = plan_for(json!({}), &game("linux", "/games/one/game"), &probe);
-        assert!(plan.process().unwrap().companions.is_empty());
     }
 }

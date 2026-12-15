@@ -1,7 +1,3 @@
-//! The game side of the review: the strip of the games of this review on
-//! top ("1 of 2"), and the game shown on the left: its cover, title, where
-//! it comes from and why it is asked.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -13,7 +9,6 @@ use crate::services::widgets::cover_box;
 use crate::theme;
 use crate::ui::icon;
 
-/// Covers in the strip around the game shown.
 const STRIP: usize = 14;
 const COVER_W: f32 = 148.;
 const COVER_H: f32 = 208.;

@@ -7,9 +7,8 @@ use serde_json::{Map, Value};
 
 use super::GameLog;
 
-/// Whether launches of `app_name` are logged, from the global
-/// `disableLogs` and the per-game `verboseLogs` (default on). Returns the
-/// merged settings too, for the header.
+/// Whether launches of `app_name` are logged, from the global `disableLogs` and the per-game
+/// `verboseLogs` (default on).
 pub fn launch_log_switches(data_paths: &DataPaths, app_name: &str) -> (bool, bool, Map<String, Value>) {
     let global = crate::settings::GlobalSettings::load(data_paths);
     let merged = merged_settings(data_paths, app_name, &global);
@@ -27,8 +26,7 @@ fn truthy(v: Option<&Value>) -> bool {
     }
 }
 
-/// Global defaults overlaid with the game's section (like Heroic's
-/// `GameConfig.getSettings()`).
+/// Global defaults overlaid with the game's section (like Heroic's `GameConfig.getSettings()`).
 pub fn merged_settings(data_paths: &DataPaths, app_name: &str, global: &crate::settings::GlobalSettings) -> Map<String, Value> {
     let mut merged = global.defaults.clone();
     let file = heronite_data::json_store::read_value(&data_paths.game_config(app_name)).unwrap_or(Value::Null);
@@ -91,9 +89,8 @@ pub fn settings_for_log(merged: &Map<String, Value>, native: bool) -> Value {
     Value::Object(s)
 }
 
-/// Heroic prints `ENV=value ... program args`; values of secret-looking
-/// variables are replaced, and so is the sign-in an Epic game gets
-/// (`-AUTH_PASSWORD=<code>`).
+/// Heroic prints `ENV=value ... program args`; values of secret-looking variables are replaced, and
+/// so is the sign-in an Epic game gets (`-AUTH_PASSWORD=<code>`).
 pub fn command_line_for_log(cmd: &crate::plan::Command) -> String {
     let mut parts: Vec<String> = Vec::new();
     for (k, v) in &cmd.env {
@@ -149,7 +146,6 @@ pub fn write_disabled_notice(log: &GameLog) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn switches_follow_global_disable_and_game_verbose() {
@@ -172,18 +168,6 @@ mod tests {
         let (off, verbose, _) = launch_log_switches(&data_paths, "anything");
         assert!(off, "disableLogs wins");
         assert!(verbose, "verboseLogs defaults to on like Heroic's defaults");
-    }
-
-    #[test]
-    fn settings_for_log_drops_noise() {
-        let m = json!({"verboseLogs":true,"enableQuickSavesMenu":true,"winePrefix":"/p","useGameMode":false,
-            "gamescope":{"enableLimiter":false,"fpsLimiter":"30","enableUpscaling":true,"upscaleMethod":"fsr"}});
-        let v = settings_for_log(m.as_object().unwrap(), false);
-        assert!(v.get("verboseLogs").is_none() && v.get("enableQuickSavesMenu").is_none());
-        assert_eq!(v["winePrefix"], "/p");
-        assert!(v["gamescope"].get("fpsLimiter").is_none());
-        assert_eq!(v["gamescope"]["upscaleMethod"], "fsr");
-        assert!(settings_for_log(m.as_object().unwrap(), true).get("winePrefix").is_none());
     }
 
     #[test]

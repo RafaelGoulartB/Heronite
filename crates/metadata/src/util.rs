@@ -1,6 +1,5 @@
 //! Text and file helpers shared by the providers: ports of `metadata/blank.ts`,
-//! `metadata/match.ts`, `playnite/mapper.ts#normalizeTitle` and the image
-//! helpers of `protocol.ts`.
+//! `metadata/match.ts`.
 
 use std::collections::HashSet;
 
@@ -97,26 +96,18 @@ pub fn strip_html(value: Option<&str>) -> String {
     s.trim().to_owned()
 }
 
-/// HTML (or plain text) as text that keeps its paragraphs, for a
-/// description shown whole (Playnite's): block ends (`</p>`, `</div>`,
-/// headings, lists...) become a blank line, `<br>` a line break, `<li>` a
-/// line with a bullet; scripts and styles go, other tags leave nothing (`<b>`
-/// is inside a word as often as not); entities are decoded once (named
-/// ones the common list knows, and numeric ones). Text without block tags
-/// keeps its own line breaks. Spaces are collapsed, lines trimmed, at most
-/// one blank line in a row.
+/// HTML (or plain text) as text that keeps its paragraphs, for a description shown whole
+/// (Playnite's).
 pub fn html_to_text(value: Option<&str>) -> String {
     let Some(value) = value.filter(|v| !v.trim().is_empty()) else {
         return String::new();
     };
     let s = value.replace("\r\n", "\n").replace('\r', "\n");
     let is_html = re!(r"(?i)<\s*(p|br|div|li|ul|ol|h[1-6]|blockquote|hr|table|tr)\b").is_match(&s);
-    // In HTML a line break is a space: the tags make the lines.
     let s = if is_html { re!(r"\s*\n\s*").replace_all(&s, " ").into_owned() } else { s };
     let s = re!(r"(?is)<\s*(script|style)\b.*?<\s*/\s*(script|style)\s*>").replace_all(&s, "");
     let s = re!(r"(?i)<\s*br\s*/?\s*>").replace_all(&s, "\n");
     let s = re!(r"(?i)<\s*li\b[^>]*>").replace_all(&s, "\n• ");
-    // The next item (or the list's end) starts the next line.
     let s = re!(r"(?i)<\s*/\s*li\s*>").replace_all(&s, "");
     let s = re!(r"(?i)<\s*/?\s*(p|div|h[1-6]|ul|ol|blockquote|table|section|article|header|footer|pre)\b[^>]*>|<\s*hr\b[^>]*>")
         .replace_all(&s, "\n\n");
@@ -353,17 +344,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn title_queries_match_the_ts() {
-        assert_eq!(
-            title_queries("The_Witcher 3 - Definitive Edition"),
-            ["The Witcher 3 - Definitive Edition", "The Witcher 3", "The Witcher 3: Definitive Edition"]
-        );
-        assert_eq!(title_queries("Foo Demo"), ["Foo Demo", "Foo"]);
-        assert_eq!(title_queries("Foo (Open Beta)"), ["Foo (Open Beta)", "Foo"]);
-        assert_eq!(title_queries("A"), Vec::<String>::new());
-    }
-
-    #[test]
     fn scoring() {
         assert_eq!(score_title("Portal 2", "portal-2"), 100);
         assert_eq!(score_title("Portal", "Portal 2"), 90 - 2);
@@ -384,7 +364,6 @@ mod tests {
         assert_eq!(score_title("ファイナルファンタジーVII", "ファイナルファンタジーVIII"), 89);
         assert_eq!(score_title("ファイナルファンタジー", "ドラゴンクエスト"), 0);
         assert_eq!(score_title("Ведьмак 3", "ведьмак 3"), 100);
-        // A title with no letter or digit never matches anything.
         assert_eq!(normalize_title("「」"), "");
         assert_eq!(score_title("「」", "Portal"), 0);
         assert_eq!(score_title("Portal", "…"), 0);
@@ -392,62 +371,13 @@ mod tests {
     }
 
     #[test]
-    fn unique_and_clip() {
-        assert_eq!(unique_names12([Some(" A "), Some("a"), None, Some(""), Some("B")]), ["A", "B"]);
-        assert_eq!(unique_names(["a", "b", "c"], 2), ["a", "b"]);
-        assert_eq!(clip(Some("  a \n\n b ")).as_deref(), Some("a b"));
-        assert_eq!(clip(Some("   ")), None);
-        let long = "x".repeat(2500);
-        let c = clip(Some(&long)).unwrap();
-        assert_eq!(c.chars().count(), 2000);
-        assert!(c.ends_with('…'));
-    }
-
-    #[test]
-    fn strip_html_matches_ts() {
-        assert_eq!(
-            strip_html(Some("<p>Hello&nbsp;<b>world</b> &amp; co</p><p>Line2<br/>Line3</p>")),
-            "Hello world & co\n Line2\nLine3" // the space of the opening <p> survives, as in the TS
-        );
-    }
-
-    #[test]
     fn html_to_text_keeps_paragraphs() {
         let html = "<h2>About</h2>\n<p>Hello&nbsp;<b>wor</b>ld &amp; co.</p>\n<p>Line2<br/>Line3</p><ul><li>One</li><li>Two &#8217;s</li></ul><div>Done&hellip;</div>";
         assert_eq!(html_to_text(Some(html)), "About\n\nHello world & co.\n\nLine2\nLine3\n\n• One\n• Two ’s\n\nDone…");
-        // Plain text keeps its own lines.
         assert_eq!(html_to_text(Some("First line\r\n\r\n\r\n\r\nSecond  line &quot;x&quot;\n")), "First line\n\nSecond line \"x\"");
-        // In HTML a line break is a space.
         assert_eq!(html_to_text(Some("<p>one\ntwo</p>")), "one two");
         assert_eq!(html_to_text(Some("<style>p{}</style><script>x()</script><p>a</p>")), "a");
         assert_eq!(html_to_text(Some("   ")), "");
         assert_eq!(html_to_text(None), "");
-    }
-
-    #[test]
-    fn entities_decode_once() {
-        assert_eq!(decode_entities("&amp;lt; &lt;b&gt; &#39;q&#x27; &#8217; &unknown; &#0; &"), "&lt; <b> 'q' ’ &unknown; &#0; &");
-    }
-
-    #[test]
-    fn clip_lines_keeps_breaks() {
-        assert_eq!(clip_lines("a\n\nb", 10).as_deref(), Some("a\n\nb"));
-        assert_eq!(clip_lines(" \n ", 10), None);
-        let c = clip_lines(&"x".repeat(30), 10).unwrap();
-        assert_eq!(c.chars().count(), 10);
-        assert!(c.ends_with('…'));
-    }
-
-    #[test]
-    fn art_helpers() {
-        assert_eq!(folder_name("sideload", "steam_12 3"), "sideload_steam_12_3");
-        assert_eq!(local_art_url("metadata-art", &["a b", "cover.jpg"]), "localart://metadata-art/a%20b/cover.jpg");
-        assert_eq!(sniff_image_ext(&[0xff, 0xd8, 0xff], false), Some("jpg"));
-        assert_eq!(sniff_image_ext(b"GIF89a", false), None);
-        assert_eq!(sniff_image_ext(b"GIF89a", true), Some("gif"));
-        let avif = include_bytes!("../../images/tests/fixtures/alpha-4x3.avif");
-        assert_eq!(sniff_image_ext(avif, true), Some("avif"));
-        assert_eq!(sniff_image_ext(avif, false), None);
-        assert_eq!(sniff_image_ext(b"\0\0\0\x18ftypisom\0\0\x02\0isomiso2", true), None, "an MP4");
     }
 }

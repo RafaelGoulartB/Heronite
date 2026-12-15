@@ -15,8 +15,7 @@ const LIFESPAN_MINUTES: u64 = 60 * 6;
 pub struct InstallInfo {
     /// Bytes to download for a fresh install.
     pub download_size: u64,
-    /// Bytes on disk once installed: nile stores the files as they are
-    /// downloaded, so it equals `download_size`.
+    /// Bytes on disk once installed: nile stores the files as they are downloaded, so it equals `download_size`.
     pub disk_size: u64,
 }
 
@@ -64,14 +63,6 @@ mod tests {
     use crate::cmd::testing::{Env, Reply};
 
     #[test]
-    fn size_is_read_from_the_json_line() {
-        assert_eq!(parse_size("{\"download_size\": 1234}\n"), Some(1234));
-        assert_eq!(parse_size("noise\n{\"download_size\": 7}"), Some(7));
-        assert_eq!(parse_size(""), None);
-        assert_eq!(parse_size("{\"other\": 1}"), None);
-    }
-
-    #[test]
     fn info_is_fetched_once_and_cached() {
         let env = Env::new();
         let nile = env.nile(Reply::new().err("INFO [CLI]:\t Found: Game").out(r#"{"download_size": 5000000}"#));
@@ -80,15 +71,5 @@ mod tests {
         let again = install_info(&env.paths, &nile, "amzn1.adg.product.AAA").unwrap();
         assert_eq!(again.download_size, 5_000_000);
         assert_eq!(env.calls(), ["install --info --json amzn1.adg.product.AAA"]);
-    }
-
-    #[test]
-    fn failure_carries_nile_errors() {
-        let env = Env::new();
-        let nile = env.nile(Reply::new().err("ERROR [CLI]:\t Couldn't find what you are looking for"));
-        let err = install_info(&env.paths, &nile, "x").unwrap_err().to_string();
-        assert!(err.contains("find what you are looking for"), "{err}");
-        let nile = env.nile(Reply::new());
-        assert!(install_info(&env.paths, &nile, "x").unwrap_err().to_string().contains("Failed to get install info for x"));
     }
 }

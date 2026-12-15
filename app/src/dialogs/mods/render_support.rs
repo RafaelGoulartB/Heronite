@@ -1,7 +1,3 @@
-//! What to expect of mods here: the "Experimental" label of the manager and
-//! the game's own label (`heronite_mods::support`), each with its reason
-//! under the pointer.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -43,7 +39,6 @@ pub fn experimental_pill() -> Div {
 }
 
 impl ModsDialog {
-    /// A label with its reason as a tooltip; the debug hook draws the reason open.
     fn labelled(&self, which: Tip, id: &'static str, label: Div, title: &'static str, text: &'static str) -> Div {
         let open = (self.debug_tip == Some(which))
             .then(|| deferred(div().absolute().top(px(26.)).left_0().child(titled_tip_box(title.into(), text.into()))).with_priority(30));

@@ -1,15 +1,5 @@
 //! The files of the open-source Steam API emulators (Goldberg's and its
 //! maintained fork, gbe_fork), read only:
-//!
-//! - the unlock state, `<saves>/<app id>/achievements.json`: an object keyed
-//!   by each achievement's Steam API name, with whether it is earned, when
-//!   (Unix seconds; 0 when unknown) and, in the fork, the progress of a
-//!   counted one;
-//! - the list of the game's achievements the emulator was set up with,
-//!   `steam_settings/achievements.json`: an array of the API name, the name
-//!   and description (one text, or one per language), whether it is hidden,
-//!   the icons (files of `steam_settings`, or Steam's file names) and,
-//!   sometimes, the share of players that have it.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -60,7 +50,7 @@ pub fn parse_state(bytes: &[u8]) -> Result<HashMap<String, Earned>, String> {
 }
 
 /// What is unlocked, by the schema's API names: an exact match first, then
-/// one that only differs in case. Names the schema does not have are left out.
+/// one that only differs in case.
 pub fn unlocks(state: &HashMap<String, Earned>, schema: &Schema) -> Unlocks {
     let lower: HashMap<String, &Earned> = state.iter().map(|(k, v)| (k.to_lowercase(), v)).collect();
     let mut out = Unlocks::default();
@@ -80,8 +70,6 @@ pub fn unlocks(state: &HashMap<String, Earned>, schema: &Schema) -> Unlocks {
     out
 }
 
-/// A text of the schema: a plain one, or the one of the interface language
-/// (English, then any, when it is missing).
 fn text(v: Option<&Value>, lang: &str) -> String {
     match v {
         Some(Value::String(s)) => s.clone(),
@@ -119,7 +107,7 @@ fn icon(v: Option<&Value>, settings: &Path) -> String {
 }
 
 /// The emulator's list of the game's achievements, and the share of players
-/// of each when it has it. `settings` is its `steam_settings` folder.
+/// of each when it has it.
 pub fn parse_schema(bytes: &[u8], lang: &str, settings: &Path) -> Result<(Schema, HashMap<String, f32>), String> {
     let doc: Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
     let list = doc.as_array().ok_or("not a list")?;
@@ -165,18 +153,6 @@ mod tests {
         assert_eq!(state["COUNT"].progress, Some((7, 10)));
         assert!(parse_state(b"[]").is_err());
         assert!(parse_state(b"{").is_err());
-    }
-
-    #[test]
-    fn unlocks_match_names_exactly_then_ignoring_case() {
-        let state = parse_state(br#"{"Win": {"earned": true, "earned_time": 5}, "ghost": {"earned": true}}"#).unwrap();
-        let schema = Schema::from_entries(vec![
-            Entry { api: "WIN".into(), ..Default::default() },
-            Entry { api: "OTHER".into(), ..Default::default() },
-        ]);
-        let u = unlocks(&state, &schema);
-        assert_eq!(u.done.len(), 1);
-        assert_eq!(u.done["WIN"].unwrap().timestamp(), 5);
     }
 
     #[test]

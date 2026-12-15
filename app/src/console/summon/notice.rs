@@ -1,8 +1,3 @@
-//! The notice in the bottom right corner (see `console::summon`): the same
-//! card as the overlay's notices, with a ring around the controller that
-//! fills while the button is held and a line at the bottom that runs out
-//! with the question.
-
 use std::time::{Duration, Instant};
 
 use gpui_kit::prelude::*;

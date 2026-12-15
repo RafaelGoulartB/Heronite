@@ -1,7 +1,5 @@
-//! What a source says about itself, as plain data: the settings, the bulk
-//! update and the per-game dialog are drawn from it without running the
-//! source, and an extension's manifest carries the same shape (camelCase
-//! JSON; every key but `id`, `name` and `kind` may be left out).
+//! What a source says about itself, as plain data: the settings, the bulk update and the per-game
+//! dialog are drawn from it without running the source.
 
 use std::collections::BTreeMap;
 
@@ -26,9 +24,7 @@ pub mod extra_fields {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SourceKind {
-    /// Fills the record's fields (description, developers, ...) through the merge.
     Details,
-    /// Covers and backgrounds.
     Pictures,
     /// Facts kept beside the record (time to beat, tags, Linux rating).
     Extras,
@@ -40,34 +36,21 @@ pub enum SourceKind {
 pub enum Needs {
     #[default]
     Nothing,
-    /// A key or client id/secret the user types in.
     ApiKey,
-    /// Signing in to an account.
     Account,
-    /// A database downloaded once before the first lookup.
     Download,
 }
 
-/// The games a source is for. A source is not asked about other games.
-///
-/// JSON: `"all"`, `"hasSteamId"`, `"emulated"`, `"pc"`, `{"stores": ["gog"]}`,
-/// `{"platforms": ["nintendo_super_nes"]}`.
+/// The games a source is for.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum AppliesTo {
     #[default]
     All,
-    /// Games with a Steam app id (their own or the overlay's).
     HasSteamId,
-    /// Games whose runner (`legendary`, `gog`, `nile`, `sideload`) or overlay
-    /// store (`steam`, `epic`, `xbox`, ...) is in the list.
     Stores(Vec<String>),
-    /// Games launched through an emulator.
     Emulated,
-    /// Emulated games of these platform ids ([`SourceGame::platform`],
-    /// `crate::platforms`).
     Platforms(Vec<String>),
-    /// Games that are not emulated.
     Pc,
 }
 
@@ -91,18 +74,11 @@ impl AppliesTo {
 }
 
 /// When a source is asked about a game of its audience.
-///
-/// JSON: `"always"` (the default) or `"asFallback"`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Asked {
     #[default]
     Always,
-    /// Only when the game is already identified with it (a pinned or
-    /// stored match), when the game is of its kind ([`GameKind`]: the
-    /// record, the Steam tags or another source say so), when no other
-    /// online details source found the game for sure, or when the user
-    /// names it (a search of it, a pin, a job of only such sources).
     AsFallback,
 }
 
@@ -338,7 +314,6 @@ impl SourceGame {
     }
 }
 
-/// The last part of the game's install folder.
 fn folder_name(m: &LocalGameMeta) -> Option<String> {
     let path = m.windows_install_directory.as_deref()?;
     let name = path.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next()?.trim();

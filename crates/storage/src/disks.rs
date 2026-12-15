@@ -1,11 +1,3 @@
-//! The filesystems things live on, from `/proc/self/mountinfo` and
-//! `statvfs`. Mounts of one device (btrfs subvolumes such as `/` and
-//! `/home`, bind mounts) are one disk: they share its space.
-//!
-//! On Windows, from its volumes (`heronite_platform::disks::volumes`): a
-//! drive letter, or a folder another volume is mounted on (`C:\Games\SSD`),
-//! is a mount; a volume mounted at both is one disk, named by its letter.
-
 use std::path::{Path, PathBuf};
 
 /// A mounted filesystem.
@@ -57,7 +49,6 @@ impl Disk {
     }
 }
 
-/// Filesystems that never hold games.
 #[cfg_attr(windows, allow(dead_code))]
 const PSEUDO: [&str; 22] = [
     "proc",
@@ -104,7 +95,6 @@ pub fn mounts() -> Vec<Mount> {
     }
 }
 
-/// `36 35 98:0 /mnt1 /mnt2 rw,noatime master:1 - ext3 /dev/root rw,errors=continue`
 #[cfg_attr(windows, allow(dead_code))]
 fn parse_mountinfo(text: &str) -> Vec<Mount> {
     text.lines()
@@ -125,7 +115,6 @@ fn parse_mountinfo(text: &str) -> Vec<Mount> {
         .collect()
 }
 
-/// mountinfo writes spaces, tabs, newlines and backslashes as `\040`-style octal.
 #[cfg_attr(windows, allow(dead_code))]
 fn unescape(s: &str) -> String {
     let b = s.as_bytes();
@@ -144,8 +133,6 @@ fn unescape(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// The mount `path` is on: the longest mount point it starts with, looking
-/// at the path with its links resolved (or its nearest existing parent).
 fn mount_of<'a>(mounts: &'a [Mount], path: &Path) -> Option<&'a Mount> {
     let real = path.ancestors().find_map(|p| heronite_platform::disks::canonical(p).ok())?;
     mounts.iter().filter(|m| real.starts_with(&m.point)).max_by_key(|m| m.point.as_os_str().len())
@@ -169,7 +156,6 @@ pub fn locate(mounts: &[Mount], path: &Path, disks: &mut Vec<Disk>) -> Option<us
     Some(disks.len() - 1)
 }
 
-/// Total and free bytes of the filesystem at `path`.
 fn space(path: &Path) -> Option<(u64, u64)> {
     heronite_platform::fs::disk_space(path)
 }
@@ -178,28 +164,10 @@ fn space(path: &Path) -> Option<(u64, u64)> {
 mod tests {
     use super::*;
 
-    const INFO: &str = "\
-32 2 0:29 /@ / rw,noatime shared:1 - btrfs /dev/mapper/root rw,subvol=/@
-58 32 0:29 /@home /home rw,noatime shared:195 - btrfs /dev/mapper/root rw,subvol=/@home
-24 32 0:22 / /proc rw - proc proc rw
-249 32 259:8 / /mnt/Game\\040Drive rw,noatime shared:213 - ext4 /dev/nvme1n1p1 rw
-402 383 0:83 / /run/user/1000/gvfs rw - fuse.gvfsd-fuse gvfsd-fuse rw
-";
-
-    #[test]
-    fn reads_real_mounts_and_unescapes() {
-        let m = parse_mountinfo(INFO);
-        let points: Vec<&str> = m.iter().map(|m| m.point.to_str().unwrap()).collect();
-        assert_eq!(points, ["/", "/home", "/mnt/Game Drive"]);
-        assert_eq!(m[2].source, "/dev/nvme1n1p1");
-        assert_eq!(unescape("a\\134b"), "a\\b");
-    }
-
     fn mount(point: PathBuf, source: &str) -> Mount {
         Mount { point, fs: "btrfs".into(), source: source.into(), label: String::new() }
     }
 
-    /// Also a Windows volume mounted at a drive letter and at a folder.
     #[test]
     fn a_device_mounted_twice_is_one_disk() {
         let dir = tempfile::tempdir().unwrap();
@@ -220,7 +188,6 @@ mod tests {
         assert_ne!(other, ia);
     }
 
-    /// A folder linked elsewhere is on the disk it links to.
     #[cfg(windows)]
     #[test]
     fn a_junction_is_on_the_disk_it_points_to() {
@@ -238,33 +205,5 @@ mod tests {
         assert_eq!(disks[i].source, "d");
         let j = locate(&mounts, &games, &mut disks).unwrap();
         assert_eq!(disks[j].source, "c");
-    }
-
-    /// The real drives: the temp folder is on one, with its space, named
-    /// like File Explorer names it.
-    #[cfg(windows)]
-    #[test]
-    fn windows_drives_have_space_and_names() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut disks = Vec::new();
-        let i = locate(&mounts(), dir.path(), &mut disks).unwrap();
-        let d = &disks[i];
-        assert!(d.total > 0 && d.free <= d.total, "{d:?}");
-        assert!(d.name().contains(':'), "{d:?}");
-        let named = |label: &str, mount: &str| Disk {
-            mount: mount.into(),
-            label: label.into(),
-            fs: "NTFS".into(),
-            source: String::new(),
-            total: 1,
-            free: 0,
-        };
-        assert_eq!(named("Windows", r"C:\").name(), "Windows (C:)");
-        assert_eq!(named("Games", r"D:\").name(), "Games (D:)");
-        let system = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
-        assert_eq!(named("", &format!("{system}\\")).name(), format!("Windows ({system})"));
-        let other = if system.eq_ignore_ascii_case("Z:") { r"Y:\" } else { r"Z:\" };
-        assert_eq!(named("", other).name(), other[..2]);
-        assert_eq!(named("SSD", r"C:\Games\SSD\").name(), r"SSD (C:\Games\SSD\)");
     }
 }

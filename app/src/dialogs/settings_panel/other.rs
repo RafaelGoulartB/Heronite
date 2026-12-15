@@ -1,8 +1,3 @@
-//! "Performance" tab: what is on screen (overlays), the replay of a game (on
-//! or off, `replay`), the FPS limit, frame generation, the image (gamescope,
-//! Wine's FSR) and system tweaks while playing. Heroic's Other and Gamescope
-//! tabs.
-
 use crate::icons::Icon;
 use crate::ui::controls::{icon_button_sm, row, toggle, ButtonKind};
 use gpui_kit::prelude::*;
@@ -50,8 +45,6 @@ impl SettingsPanel {
         r.child(self.mangohud_row(disabled, cx))
     }
 
-    /// MangoHud's switch, with an eye button before it while it is on: shown
-    /// or hidden when the game starts.
     fn mangohud_row(&self, disabled: bool, cx: &mut Context<Self>) -> AnyElement {
         let on = self.flag("showMangohud", false);
         let hidden = on && self.flag(KEY_MANGOHUD_HIDDEN, false);
@@ -96,7 +89,6 @@ impl SettingsPanel {
         }
     }
 
-    /// Wine's own FSR upscaling in fullscreen, with its sharpness.
     fn fsr_rows(&self, mut r: Rows, cx: &mut Context<Self>) -> Rows {
         r = r.child(self.toggle_row(
             "fsr",
@@ -151,7 +143,6 @@ impl SettingsPanel {
         r
     }
 
-    /// `PROTON_PREFER_SDL` (Proton only).
     pub(super) fn sdl_row(&self, disabled: bool, cx: &mut Context<Self>) -> AnyElement {
         self.toggle_row(
             "prefer-sdl",

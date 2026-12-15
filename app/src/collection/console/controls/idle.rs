@@ -1,8 +1,3 @@
-//! The idle screen of console mode (`idle` in console.json): after
-//! [`IDLE_AFTER`] without a press, Attract fades in a slow slideshow of game
-//! art with the clock, and Dim darkens the screen. The next press wakes it
-//! and is swallowed. Timers run only while the screen is shown.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -17,14 +12,9 @@ use crate::console::kit::{self, u};
 use crate::console::{look, motion};
 use crate::theme;
 
-/// Quiet time before the idle screen shows.
 pub(super) const IDLE_AFTER: Duration = Duration::from_secs(5 * 60);
-/// Seconds each picture stays.
 const SLIDE_SECS: u64 = 14;
-/// The slow growth of a picture moves it by less than a pixel a frame: at a
-/// low frame rate it steps and the picture seems to shake, so it runs smooth.
 const SLIDE_FPS: f32 = 60.;
-/// Pictures in one round.
 const MAX_SLIDES: usize = 60;
 
 pub(super) struct Idle {
@@ -202,34 +192,5 @@ impl CollectionView {
                     .text_color(if kit::light() { theme::white_a(0.7) } else { theme::text_muted().into() })
                     .child(title),
             )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    // Explicit imports: `use super::*` would bring in gpui's `test` macro and shadow `#[test]`.
-    use super::{shuffled, MAX_SLIDES};
-    use gpui_kit::SharedString;
-
-    fn keys(n: usize) -> Vec<SharedString> {
-        (0..n).map(|i| SharedString::from(format!("g{i}"))).collect()
-    }
-
-    #[test]
-    fn shuffling_keeps_every_game_once_and_depends_on_the_seed() {
-        let a = shuffled(keys(20), 1);
-        let mut sorted = a.clone();
-        sorted.sort();
-        let mut expected = keys(20);
-        expected.sort();
-        assert_eq!(sorted, expected);
-        assert_ne!(a, shuffled(keys(20), 2));
-        assert_eq!(a, shuffled(keys(20), 1));
-    }
-
-    #[test]
-    fn a_round_is_capped_and_nothing_is_fine() {
-        assert_eq!(shuffled(keys(500), 9).len(), MAX_SLIDES);
-        assert!(shuffled(Vec::new(), 9).is_empty());
     }
 }

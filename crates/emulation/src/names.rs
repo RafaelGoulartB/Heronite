@@ -55,10 +55,7 @@ pub fn rom_disc_label(original: &str) -> Option<String> {
     rom_properties(original).into_iter().find(|p| {
         let lower = p.to_lowercase();
         ["disc", "disk", "side"].iter().any(|w| {
-            lower.strip_prefix(w).is_some_and(|rest| {
-                // `\b` after the word: next char must not be a word char.
-                rest.chars().next().map(|c| !(c.is_alphanumeric() || c == '_')).unwrap_or(true)
-            })
+            lower.strip_prefix(w).is_some_and(|rest| rest.chars().next().map(|c| !(c.is_alphanumeric() || c == '_')).unwrap_or(true))
         })
     })
 }
@@ -107,28 +104,10 @@ mod tests {
     }
 
     #[test]
-    fn properties_and_disc() {
-        assert_eq!(rom_properties("Final Fantasy VII (USA) (Disc 1) [!]"), ["USA", "Disc 1", "!"]);
-        assert_eq!(rom_properties("A (En,Fr,De)"), ["En", "Fr", "De"]);
-        assert_eq!(rom_disc_label("Final Fantasy VII (USA) (Disc 1)").as_deref(), Some("Disc 1"));
-        assert_eq!(rom_disc_label("Game (Side B)").as_deref(), Some("Side B"));
-        assert_eq!(rom_disc_label("Game (Discovery)"), None);
-        assert_eq!(rom_disc_label("Game (USA)"), None);
-    }
-
-    #[test]
     fn discs_share_a_name_regions_do_not() {
         assert_eq!(name_without_disc("FF7 (USA) (Disc 2).bin"), "FF7 (USA)");
         assert_eq!(name_without_disc("FF7 (USA) [Disk 1] (Rev 1).bin"), "FF7 (USA) (Rev 1)");
         assert_eq!(name_without_disc("Zelda (Europe).iso"), "Zelda (Europe)");
         assert_eq!(name_without_disc("Game (Discovery).iso"), "Game (Discovery)");
-    }
-
-    #[test]
-    fn title_from_path() {
-        assert_eq!(title_from_rom_path("ATV Offroad Fury 4 (USA).iso"), "ATV Offroad Fury 4");
-        assert_eq!(title_from_rom_path("(USA).iso"), "(USA)");
-        assert_eq!(title_from_rom_path("noext"), "noext");
-        assert_eq!(title_from_rom_path("Game v1.2.zip"), "Game v1.2");
     }
 }

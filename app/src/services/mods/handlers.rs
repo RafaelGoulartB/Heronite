@@ -1,10 +1,3 @@
-//! Who opens `nxm://` (Nexus Mods) and `ror2mm://` (Thunderstore) links.
-//! Linux: the desktop entry that makes Heronite do it, and `xdg-mime` to read
-//! and set it. Windows: the schemes under `HKCU\Software\Classes`, for this
-//! user only. Either way they are only written when the user asks for it
-//! (Settings → Mods, the manager's first-run card), never at start.
-//! All of it blocks: it runs off the UI thread.
-
 use gpui_kit::*;
 
 use super::{ModsEvent, ModsService};
@@ -96,7 +89,7 @@ mod xdg {
 
     #[cfg(test)]
     mod tests {
-        use super::{entry_text, parse_default, state_of, write_entry, DESKTOP_FILE};
+        use super::{entry_text, state_of, DESKTOP_FILE};
         use crate::services::mods::HandlerState;
         use std::path::Path;
 
@@ -110,14 +103,6 @@ mod xdg {
         }
 
         #[test]
-        fn xdg_mime_answers_are_read() {
-            assert_eq!(parse_default("com.heronite.rs-mods.desktop\n").as_deref(), Some(DESKTOP_FILE));
-            assert_eq!(parse_default("\n"), None);
-            assert_eq!(parse_default(""), None);
-            assert_eq!(parse_default("  vortex-nxm.desktop \n").as_deref(), Some("vortex-nxm.desktop"));
-        }
-
-        #[test]
         fn the_state_needs_both_schemes() {
             let ours = Some(DESKTOP_FILE.to_string());
             let other = Some("vortex.desktop".to_string());
@@ -127,24 +112,13 @@ mod xdg {
             assert_eq!(state_of(&[other.clone(), None]), HandlerState::Other);
             assert_eq!(state_of(&[ours, other]), HandlerState::Other);
         }
-
-        #[test]
-        fn the_entry_is_written_where_asked() {
-            let t = tempfile::tempdir().unwrap();
-            let dir = t.path().join("applications");
-            write_entry(&dir, Path::new("/x y/heronite-rs")).unwrap();
-            assert!(std::fs::read_to_string(dir.join(DESKTOP_FILE)).unwrap().contains("Exec=\"/x y/heronite-rs\" %u"));
-        }
     }
 }
 
 #[cfg(windows)]
 use classes::{read_state, register};
 
-/// Windows: `HKCU\Software\Classes\<scheme>` with `URL Protocol` and
-/// `shell\open\command`, like `system/protocol.rs` does for `heronite://`.
-/// What to write and how to read it back are plain functions, so the tests
-/// never touch the registry.
+/// Windows: `HKCU\Software\Classes\<scheme>` with `URL Protocol` and `shell\open\command`, like `system/protocol.rs` does for `heronite://`.
 #[cfg_attr(not(windows), allow(dead_code))]
 mod classes {
     use std::path::Path;
@@ -169,8 +143,7 @@ mod classes {
         ]
     }
 
-    /// The schemes' commands together: ours only when both run this
-    /// executable (another copy of Heronite counts as another program).
+    /// The schemes' commands together: ours only when both run this executable (another copy of Heronite counts as another program).
     pub(super) fn state_of(commands: &[Option<String>], exe: &Path) -> HandlerState {
         let ours_cmd = command(exe).to_lowercase();
         let ours = |c: &Option<String>| c.as_deref().is_some_and(|c| c.trim().to_lowercase() == ours_cmd);

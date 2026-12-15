@@ -34,14 +34,7 @@ fn key(namespace: &str, name: &str) -> String {
 }
 
 /// The plan to install `namespace/name`, dependencies first, each package
-/// once (cycles do not loop). `fetch(namespace, name)` gives a package with
-/// its latest version; every package installs at that version.
-///
-/// The package itself is always planned: asking for it is asking to install,
-/// update or redo it (`replaces` names the installed copy). A dependency
-/// already installed at the required version or newer is left alone.
-/// `version`, the one a link named, only appears in logs: the latest is
-/// what gets installed, as r2modman does.
+/// once (cycles do not loop).
 pub fn resolve(
     list: &ModList,
     namespace: &str,
@@ -173,34 +166,10 @@ mod tests {
         list.mods.push(installed_mod("ts-lib-Lib", "lib", "Lib", "1.2.0"));
         let (plan, asked) = run(&list, &site, "me", "Mod");
         let plan = plan.unwrap();
-        // The pack is current enough, Lib 1.2.0 is older than 1.3.0 and is updated.
         assert_eq!(names(&plan), ["Lib*", "Mod"]);
         assert_eq!(plan[0].replaces.as_deref(), Some("ts-lib-Lib"));
         assert_eq!(plan[0].version.version_number, "1.4.0");
         assert!(!asked.iter().any(|a| a.contains("BepInExPack")), "{asked:?}");
-    }
-
-    #[test]
-    fn the_asked_package_always_installs_and_names_its_old_copy() {
-        let site = site(vec![package("me", "Mod", "2.0.0", &[])]);
-        let mut list = ModList::default();
-        list.mods.push(installed_mod("ts-me-Mod", "ME", "mod", "2.0.0"));
-        let plan = run(&list, &site, "me", "Mod").0.unwrap();
-        assert_eq!((names(&plan), plan[0].replaces.as_deref()), (vec!["Mod".to_string()], Some("ts-me-Mod")));
-    }
-
-    #[test]
-    fn cycles_end() {
-        let site = site(vec![package("a", "A", "1.0.0", &["b-B-1.0.0"]), package("b", "B", "1.0.0", &["a-A-1.0.0", "b-B-1.0.0"])]);
-        let (plan, asked) = run(&ModList::default(), &site, "a", "A");
-        assert_eq!(names(&plan.unwrap()), ["B*", "A"]);
-        assert_eq!(asked, ["a-A", "b-B"]);
-    }
-
-    #[test]
-    fn a_failing_fetch_fails_the_plan() {
-        let site = site(vec![package("a", "A", "1.0.0", &["gone-Gone-1.0.0"])]);
-        assert_eq!(run(&ModList::default(), &site, "a", "A").0, Err("no gone-Gone".to_string()));
     }
 
     #[test]

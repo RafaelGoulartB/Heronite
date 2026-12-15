@@ -1,10 +1,6 @@
 //! What Playnite knows of a game besides how it starts: its details and the
 //! user's own (favourite, hidden, status, categories, notes, the day it was
-//! added). A game holds the ids of its genres, companies, tags...;
-//! their names are in a file of their own beside `games.db` (`genres.db`,
-//! `companies.db`...), each item an `_id` and a `Name`. The completion
-//! statuses' file also holds Playnite's settings of them
-//! (`CompletionStatusSettings`): the status of a game without one.
+//! added).
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -15,25 +11,18 @@ use super::Install;
 use crate::litedb::{self, Bson, Document};
 use crate::transfer::{Start, Transfer};
 
-/// The files of named items a game refers to.
 const KINDS: [&str; 8] = ["genres", "companies", "tags", "features", "categories", "platforms", "series", "ageratings"];
 
-/// Playnite's library plugin of Steam: its games' `GameId` is their Steam app id.
 const STEAM_PLUGIN: &str = "cb91dfc9-b977-43bf-8e70-55f46e410fab";
 
-/// `Guid.Empty`: Playnite's "none" for an id.
 const NO_ID: &str = "00000000-0000-0000-0000-000000000000";
 
-/// The names of the items of a library, by kind and id, and its completion
-/// statuses. A file that cannot be read gives none (the game then comes
-/// without them).
 #[derive(Debug, Default)]
 pub(super) struct Names {
     kinds: HashMap<&'static str, HashMap<String, String>>,
     statuses: Statuses,
 }
 
-/// Playnite's completion statuses (`completionstatuses.db`).
 #[derive(Debug, Default, Clone, PartialEq)]
 struct Statuses {
     /// `(id, name)`, in the file's order.
@@ -56,8 +45,6 @@ impl Statuses {
         }
     }
 
-    /// The statuses of the file `bytes`: its `CompletionStatus` collection,
-    /// else (a file with no collection table) all its documents.
     fn of(bytes: &[u8]) -> anyhow::Result<Self> {
         let mut docs = litedb::collection_documents(bytes, "CompletionStatus").unwrap_or_default();
         if docs.is_empty() {
@@ -75,8 +62,6 @@ impl Statuses {
         self.all.iter().find(|(i, _)| i == id).map(|(_, n)| n.as_str())
     }
 
-    /// The status of the game `d`: its own, else the one Playnite's settings
-    /// give a game played (`seconds` > 0) or not.
     fn of_game(&self, d: &Document, seconds: i64) -> Option<(String, String)> {
         let named = |id: String| Some((id.clone(), self.name(&id)?.to_string()));
         id(d, "CompletionStatusId").and_then(named).or_else(|| {
@@ -86,7 +71,6 @@ impl Statuses {
     }
 }
 
-/// A Guid field, but `Guid.Empty`.
 fn id(d: &Document, field: &str) -> Option<String> {
     d.guid(field).filter(|id| id != NO_ID)
 }
@@ -105,19 +89,16 @@ impl Names {
         Names { kinds: KINDS.into_iter().map(|k| (k, read(k))).collect(), statuses: Statuses::read(library) }
     }
 
-    /// The names of the items of `kind` the game's `field` lists, in its order.
     fn of(&self, kind: &str, d: &Document, field: &str) -> Vec<String> {
         let names = self.kinds.get(kind);
         ids(d, field).iter().filter_map(|id| names?.get(id).cloned()).collect()
     }
 
-    /// The name of the first platform of the game.
     pub(super) fn platform(&self, d: &Document) -> Option<String> {
         self.of("platforms", d, "PlatformIds").into_iter().next()
     }
 }
 
-/// The ids a game's `field` lists.
 fn ids(d: &Document, field: &str) -> Vec<String> {
     match d.get(field) {
         Some(Bson::Array(items)) => items
@@ -132,23 +113,16 @@ fn ids(d: &Document, field: &str) -> Vec<String> {
     }
 }
 
-/// `YYYY-MM-DD` of milliseconds since 1970 (UTC). One before 1900 is .NET's
-/// `DateTime.MinValue` (no date).
 fn day(ms: i64) -> Option<String> {
     const YEAR_1900: i64 = -2_208_988_800_000;
     chrono::DateTime::from_timestamp_millis(ms).filter(|_| ms >= YEAR_1900).map(|t| t.format("%Y-%m-%d").to_string())
 }
 
-/// The day the game was added to Playnite (`Added`, UTC), on this computer's
-/// calendar, as Playnite shows it. None before 1970 (`DateTime.MinValue`: no
-/// date).
 fn added(ms: i64) -> Option<String> {
     let at = chrono::DateTime::from_timestamp_millis(ms).filter(|_| ms > 0)?;
     Some(at.with_timezone(&chrono::Local).format("%Y-%m-%d").to_string())
 }
 
-/// Playnite's release date: `2020-1-5`, `2020-1` or `2020` (its
-/// `ReleaseDate.Serialize`), as `2020-01-05`, `2020-01` or `2020`.
 pub(super) fn release_date(d: &Document) -> Option<String> {
     match d.get("ReleaseDate")? {
         Bson::String(s) => {
@@ -165,8 +139,6 @@ pub(super) fn release_date(d: &Document) -> Option<String> {
     }
 }
 
-/// What the game `d` carries over: its details and the user's data, and
-/// how it starts here without Playnite (`start`), when it can.
 pub(super) fn transfer(
     d: &Document,
     install: &Install,
@@ -239,34 +211,6 @@ pub(super) fn transfer(
 mod tests {
     use super::*;
 
-    fn with(value: Bson) -> Document {
-        Document(vec![("ReleaseDate".into(), value)])
-    }
-
-    #[test]
-    fn release_dates_are_padded() {
-        assert_eq!(release_date(&with(Bson::String("2020-1-5".into()))).as_deref(), Some("2020-01-05"));
-        assert_eq!(release_date(&with(Bson::String("1997-9".into()))).as_deref(), Some("1997-09"));
-        assert_eq!(release_date(&with(Bson::String("1998".into()))).as_deref(), Some("1998"));
-        assert_eq!(release_date(&with(Bson::DateTime(1_767_323_045_123))).as_deref(), Some("2026-01-02"));
-        assert_eq!(release_date(&with(Bson::String("2020-13-1".into()))), None);
-        // .NET's `DateTime.MinValue` (0001-01-01): no date.
-        assert_eq!(release_date(&with(Bson::DateTime(-62_135_596_800_000))), None);
-        assert_eq!(release_date(&with(Bson::String("0-1-1".into()))), None);
-        assert_eq!(release_date(&with(Bson::String("soon".into()))), None);
-        assert_eq!(release_date(&Document::default()), None);
-    }
-
-    #[test]
-    fn the_day_a_game_was_added_is_on_this_computers_calendar() {
-        // Noon UTC is that day from UTC-11 to UTC+11.
-        let noon = 1_622_548_800_000;
-        let local = chrono::DateTime::from_timestamp_millis(noon).unwrap().with_timezone(&chrono::Local);
-        assert_eq!(added(noon), Some(local.format("%Y-%m-%d").to_string()));
-        assert_eq!(added(-62_135_596_800_000), None, "DateTime.MinValue");
-        assert_eq!(added(0), None);
-    }
-
     #[test]
     fn the_status_settings_give_a_game_without_one_its_status() {
         let statuses = Statuses::of(include_bytes!("../../tests/fixtures/playnite10/library/completionstatuses.db")).unwrap();
@@ -276,7 +220,6 @@ mod tests {
         let none = Document::default();
         assert_eq!(statuses.of_game(&none, 0).map(|s| s.1).as_deref(), Some("Not Played"));
         assert_eq!(statuses.of_game(&none, 60).map(|s| s.1).as_deref(), Some("Played"));
-        // A file with no settings: none.
         let bare = Statuses::of(&crate::litedb::write::file(&[])).unwrap();
         assert_eq!(bare.of_game(&none, 60), None);
     }

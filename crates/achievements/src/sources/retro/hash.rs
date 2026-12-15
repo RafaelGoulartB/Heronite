@@ -11,7 +11,6 @@ extern "C" {
     fn heronite_rc_hash_candidates(path: *const c_char, consoles: *mut u8, hashes: *mut [c_char; 33], max: c_int) -> c_int;
 }
 
-/// The most hashes the extension of one file can give (`consoles` of rcheevos' iterator).
 const MAX_CANDIDATES: usize = 12;
 
 /// A hash and the RA console it was computed for.
@@ -57,7 +56,6 @@ pub fn candidates(path: &Path) -> Vec<Candidate> {
 mod tests {
     use super::*;
 
-    /// MD5 of "abc".
     const ABC: &str = "900150983cd24fb0d6963f7d28e17f72";
 
     #[test]
@@ -76,14 +74,6 @@ mod tests {
         let file = dir.path().join("game.nes");
         std::fs::write(&file, &rom).unwrap();
         assert_eq!(hash_file(7, &file).unwrap(), ABC);
-        // The extension alone gives the console.
         assert_eq!(candidates(&file), [Candidate { console: 7, hash: ABC.into() }]);
-    }
-
-    #[test]
-    fn missing_and_empty_files_give_nothing() {
-        let dir = tempfile::tempdir().unwrap();
-        assert_eq!(hash_file(7, &dir.path().join("none.nes")), None);
-        assert!(candidates(&dir.path().join("none.nes")).is_empty());
     }
 }

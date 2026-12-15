@@ -1,9 +1,3 @@
-//! What the dialog asks and saves, and the rules of its picks and locks.
-//! The sources are asked off the UI thread; Apply saves the preview on
-//! screen with the picks, pins, unlinks and locks (`apply_preview`), or only
-//! the links taken away, the fields emptied and the locks when no source
-//! answered (`unlink_sources`, `clear_fields`, `set_field_locks`).
-
 use heronite_data::settings::METADATA_FIELDS;
 use heronite_metadata::{MetadataApplyArgs, MetadataPreview, SourceAnswer};
 use indexmap::IndexMap;
@@ -228,12 +222,10 @@ impl MetadataDialog {
         }
     }
 
-    /// The preview holds something a source found.
     fn has_fetch(&self) -> bool {
         self.preview.as_ref().is_some_and(|p| !p.offline && !p.candidates.is_empty())
     }
 
-    /// The fields emptied on Apply.
     fn cleared_fields(&self) -> Vec<String> {
         self.visible_fields().into_iter().filter(|f| self.cleared(f)).map(str::to_owned).collect()
     }

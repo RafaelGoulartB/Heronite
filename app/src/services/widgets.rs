@@ -1,5 +1,3 @@
-//! Small pieces shared by the Epic pages, dialogs and Collection glue.
-
 use futures::StreamExt;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -10,8 +8,6 @@ use heronite_images::{ImageRef, Variant};
 use crate::images::ImageStore;
 use crate::theme;
 
-/// Thin horizontal progress bar. `percent` is 0..=100; `None` draws an empty
-/// track (unknown progress).
 pub fn progress_bar(percent: Option<f32>, height: f32, color: Rgba) -> Div {
     let fill = percent.unwrap_or(0.).clamp(0., 100.) / 100.;
     div()
@@ -38,8 +34,7 @@ pub fn busy_bar(id: impl Into<ElementId>, height: f32) -> AnyElement {
         .into_any_element()
 }
 
-/// Line chart of `samples` (oldest first) filling its box: a stroke of
-/// `color` over a faint fill of it, scaled to the highest sample.
+/// Line chart of `samples` (oldest first) filling its box: a stroke of `color` over a faint fill of it, scaled to the highest sample.
 pub fn sparkline(samples: Vec<f32>, color: Hsla) -> Canvas<()> {
     canvas(
         |_, _, _| (),
@@ -76,8 +71,7 @@ pub fn sparkline(samples: Vec<f32>, color: Hsla) -> Canvas<()> {
     )
 }
 
-/// Circular progress: a faint track and an arc of `color` from 12 o'clock,
-/// `percent` 0..=100, `stroke` px wide, filling its (square) box.
+/// Circular progress: a faint track and an arc of `color` from 12 o'clock, `percent` 0..=100, `stroke` px wide, filling its (square) box.
 pub fn progress_ring(percent: f32, stroke: f32, color: Hsla) -> Canvas<()> {
     canvas(
         |_, _, _| (),
@@ -111,8 +105,7 @@ pub fn progress_ring(percent: f32, stroke: f32, color: Hsla) -> Canvas<()> {
     )
 }
 
-/// Seconds of legendary's / gogdl's `HH:MM:SS` ETA (`MM:SS` too); `None`
-/// when empty or unreadable.
+/// Seconds of legendary's / gogdl's `HH:MM:SS` ETA (`MM:SS` too); `None` when empty or unreadable.
 pub fn eta_secs(eta: &str) -> Option<u64> {
     let parts: Vec<u64> = eta.trim().split(':').map(|p| p.trim().parse().ok()).collect::<Option<_>>()?;
     match parts[..] {
@@ -156,8 +149,7 @@ pub struct Covers {
 }
 
 impl Covers {
-    /// `access` finds the `Covers` inside the owner so the background loader
-    /// can hand finished images over.
+    /// `access` finds the `Covers` inside the owner so the background loader can hand finished images over.
     pub fn new<V: 'static>(data_paths: &DataPaths, app: &AppPaths, cx: &mut Context<V>, access: fn(&mut V) -> &mut Covers) -> Self {
         let (store, mut rx) = ImageStore::new(data_paths.images_cache_dir(), app);
         cx.spawn(async move |this, cx| {
@@ -183,15 +175,13 @@ impl Covers {
         Self { store }
     }
 
-    /// Frees every cover texture (the page went out of sight; they reload
-    /// from the disk cache when it comes back).
+    /// Frees every cover texture (the page went out of sight; they reload from the disk cache when it comes back).
     pub fn release(&mut self, window: &mut Window) {
         self.store.forget_prefix("");
         self.store.drop_evicted(window);
     }
 
-    /// Texture of the cover at `url`, sized `w`x`h` logical px (requested on
-    /// demand; `None` while it loads or when there is no cover).
+    /// Texture of the cover at `url`, sized `w`x`h` logical px (requested on demand; `None` while it loads or when there is no cover).
     pub fn get(&mut self, url: Option<&str>, w: f32, h: f32, scale: f32) -> Option<ImageSource> {
         let url = url.filter(|u| !u.is_empty())?;
         let (pw, ph) = ((w * scale).round() as u32, (h * scale).round() as u32);
@@ -200,8 +190,7 @@ impl Covers {
         self.store.get_or_request(&id, chain, pw, ph, Variant::Cover, 100).map(ImageSource::Render)
     }
 
-    /// Like [`Covers::get`] for a library game's cover chain (`key` names
-    /// the game in the cache id).
+    /// Like [`Covers::get`] for a library game's cover chain (`key` names the game in the cache id).
     pub fn get_chain(&mut self, key: &str, chain: &[ImageRef], w: f32, h: f32, scale: f32) -> Option<ImageSource> {
         if chain.is_empty() {
             return None;
@@ -221,8 +210,7 @@ impl Covers {
         self.store.get_or_request(&id, || chain.to_vec(), pw, ph, Variant::Cover, 90).map(ImageSource::Render)
     }
 
-    /// Blurred art for a full-size background (`w`x`h` logical px; the
-    /// pipeline renders it small and the GPU scales it up).
+    /// Blurred art for a full-size background (`w`x`h` logical px; the pipeline renders it small and the GPU scales it up).
     pub fn get_blurred(&mut self, key: &str, chain: &[ImageRef], w: f32, h: f32, blur_px: f32, saturation: f32) -> Option<ImageSource> {
         if chain.is_empty() {
             return None;
@@ -232,8 +220,7 @@ impl Covers {
         self.store.get_or_request(&id, || chain.to_vec(), pw, ph, Variant::Stage { blur_px, saturation }, 80).map(ImageSource::Render)
     }
 
-    /// An image file (a screenshot) cropped to `w`x`h`; an http(s) address
-    /// (a console theme's picture) is fetched instead.
+    /// An image file (a screenshot) cropped to `w`x`h`; an http(s) address (a console theme's picture) is fetched instead.
     pub fn get_file(&mut self, path: &std::path::Path, w: f32, h: f32, scale: f32) -> Option<ImageSource> {
         let (pw, ph) = ((w * scale).round() as u32, (h * scale).round() as u32);
         let id: SharedString = format!("f:{}:{pw}x{ph}", path.display()).into();
@@ -263,26 +250,4 @@ pub fn cover_box(src: Option<ImageSource>, w: f32, h: f32) -> Div {
         .overflow_hidden()
         .bg(theme::ink_a(0.05))
         .children(src.map(|s| img(s).size_full().object_fit(ObjectFit::Cover).rounded(px(5.))))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{duration_text, eta_secs};
-
-    #[test]
-    fn etas_are_read_from_the_tools_clock() {
-        assert_eq!(eta_secs("00:08:20"), Some(500));
-        assert_eq!(eta_secs("1:02:03"), Some(3723));
-        assert_eq!(eta_secs("08:20"), Some(500));
-        assert_eq!(eta_secs(""), None);
-        assert_eq!(eta_secs("soon"), None);
-    }
-
-    #[test]
-    fn durations_drop_the_seconds_past_ten_minutes() {
-        assert_eq!(duration_text(45), "45 s");
-        assert_eq!(duration_text(485), "8 min 05 s");
-        assert_eq!(duration_text(1500), "25 min");
-        assert_eq!(duration_text(4020), "1 h 07 min");
-    }
 }

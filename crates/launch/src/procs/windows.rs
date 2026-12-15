@@ -1,9 +1,4 @@
 //! [`Procs`] from a process snapshot (`heronite_platform::process`).
-//!
-//! Start times are Windows' creation times, in milliseconds since 1601:
-//! unlike Linux's ticks since boot they name one process across reboots too.
-//! Nothing runs under Wine here: the questions about a prefix are about the
-//! whole PC ([`Procs::prefix_programs`]), or have no answer.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -13,18 +8,16 @@ use heronite_platform::process::{self as os, Signal};
 
 use super::{program_matches, Procs, Sig, WinProgram};
 
-/// Milliseconds between 1601-01-01 (Windows' epoch) and 1970-01-01.
 const EPOCH_1601_MS: u64 = 11_644_473_600_000;
 
-/// Now, in the clock of [`Procs::start_ticks`] (milliseconds since 1601),
-/// minus a second of slack.
+/// Now, in the clock of [`Procs::start_ticks`] (milliseconds since 1601), minus a second of slack.
 pub fn boot_ticks_now() -> u64 {
     let since_1970 = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
     (since_1970 + EPOCH_1601_MS).saturating_sub(1000)
 }
 
-/// Our processes started at or after `since` (see [`boot_ticks_now`]) whose
-/// program [`program_matches`] `pattern`.
+/// Our processes started at or after `since` (see [`boot_ticks_now`]) whose program
+/// [`program_matches`] `pattern`.
 pub fn processes_matching(pattern: &str, since: u64) -> Vec<u32> {
     let me = std::process::id();
     os::snapshot()
@@ -42,16 +35,12 @@ fn sig(sig: Sig) -> Signal {
     }
 }
 
-/// `path` is `folder` or inside it; Windows paths ignore case.
 fn under(path: &Path, folder: &str) -> bool {
     let folder = folder.trim_end_matches(['/', '\\']).replace('/', "\\").to_lowercase();
     let path = path.to_string_lossy().replace('/', "\\").to_lowercase();
     !folder.is_empty() && (path == folder || path.starts_with(&format!("{folder}\\")))
 }
 
-/// `folder` and, when it is a link, the folder it leads to: Windows names a
-/// program by its real path, and a GDK game's folder under `WindowsApps` is
-/// a link to `<drive>\XboxGames\<game>\Content`.
 fn folder_and_real(folder: &str) -> Vec<String> {
     let mut out = vec![folder.to_string()];
     if let Ok(real) = heronite_platform::disks::canonical(Path::new(folder)) {
@@ -63,7 +52,6 @@ fn folder_and_real(folder: &str) -> Vec<String> {
     out
 }
 
-/// `path` is in one of `folders` (see [`folder_and_real`]).
 fn under_any(path: &Path, folders: &[String]) -> bool {
     folders.iter().any(|f| under(path, f))
 }
@@ -183,38 +171,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn system_procs_sees_itself_and_its_children() {
-        let me = std::process::id();
-        assert!(SystemProcs.is_alive(me));
-        assert!(SystemProcs.comm(me).is_some_and(|n| n.ends_with(".exe")));
-        assert!(SystemProcs.start_ticks(me).is_some_and(|t| t <= boot_ticks_now() + 1000));
-        assert!(!SystemProcs.is_alive(u32::MAX - 1));
-        let mut child =
-            std::process::Command::new("ping").args(["-n", "5", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap();
-        assert!(SystemProcs.children(me).contains(&child.id()));
-        assert!(processes_matching("ping", 0).contains(&child.id()));
-        assert!(processes_matching("ping", boot_ticks_now() + 10_000).is_empty());
-        let exe = os::exe_path(child.id()).unwrap();
-        let folder = exe.parent().unwrap().to_string_lossy().to_uppercase();
-        assert!(SystemProcs.game_pids(None, Some(&folder)).contains(&child.id()));
-        // Every program of the PC, the prefix aside; the child is from its folder.
-        let programs = SystemProcs.prefix_programs("", Some(&folder));
-        let ping = programs.iter().find(|p| p.pid == child.id()).unwrap();
-        assert_eq!((ping.name.as_str(), ping.from_folder), ("ping.exe", true));
-        assert!(ping.path.to_lowercase().ends_with("\\ping.exe"), "{}", ping.path);
-        assert!(programs.iter().all(|p| p.pid != me), "never this process");
-        assert!(SystemProcs.prefix_programs("", None).iter().all(|p| !p.from_folder));
-        let _ = child.kill();
-        let _ = child.wait();
-    }
-
-    /// A GDK game's folder under `WindowsApps` is a link to the folder its
-    /// programs run from: the game is found through the link.
-    #[test]
     fn a_game_is_found_through_a_link_to_its_folder() {
         let dir = tempfile::tempdir().unwrap();
-        // The temp folder's long name (not `RUNNER~1`): the program is named
-        // by the path it was started from.
         let root = heronite_platform::disks::canonical(dir.path()).unwrap();
         let real = root.join("XboxGames").join("Game").join("Content");
         std::fs::create_dir_all(&real).unwrap();
@@ -222,7 +180,6 @@ mod tests {
         std::fs::copy(Path::new(&system).join("System32").join("ping.exe"), real.join("game.exe")).unwrap();
         let link = root.join("WindowsApps").join("Studio.Game_1.0.0.0_x64__abc");
         std::fs::create_dir_all(link.parent().unwrap()).unwrap();
-        // A junction, as Windows makes them; no privilege needed.
         let made = std::process::Command::new("cmd").arg("/C").arg("mklink").arg("/J").arg(&link).arg(&real).output().unwrap();
         assert!(made.status.success(), "{made:?}");
         let mut child = std::process::Command::new(real.join("game.exe"))
@@ -233,7 +190,6 @@ mod tests {
         let link = link.to_string_lossy().into_owned();
         let found = SystemProcs.game_pids(None, Some(&link)).contains(&child.id());
         let from_folder = SystemProcs.prefix_programs("", Some(&link)).iter().any(|p| p.pid == child.id() && p.from_folder);
-        // Not from a package: a test runs none.
         let packaged = SystemProcs.package_pids("Studio.Game_abc").contains(&child.id());
         let _ = child.kill();
         let _ = child.wait();

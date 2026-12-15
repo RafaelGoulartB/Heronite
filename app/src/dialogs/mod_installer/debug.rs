@@ -1,6 +1,3 @@
-//! Debug only: a wizard over an installer folder on disk
-//! (`HERONITE_DEBUG_FOMOD=<folder holding fomod/ModuleConfig.xml>`).
-
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 

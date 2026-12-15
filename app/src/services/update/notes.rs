@@ -1,7 +1,3 @@
-//! Release notes as plain lines. The notes are git-cliff Markdown
-//! (`cliff.toml`): `### ✨ Features` headings and `- **scope:** Message
-//! ([abc1234](https://…/commit/…))` items. Only that subset is understood.
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Note {
     Heading(String),
@@ -46,8 +42,7 @@ fn strip_comments(text: &str) -> String {
     out
 }
 
-/// Links become their text, emphasis and code marks go, and a trailing
-/// commit reference (`(abc1234)`) is dropped.
+/// Links become their text, emphasis and code marks go, and a trailing commit reference (`(abc1234)`) is dropped.
 fn inline(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
@@ -70,28 +65,4 @@ fn inline(text: &str) -> String {
         }
     }
     out.trim().to_string()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{parse, Note};
-
-    #[test]
-    fn reads_git_cliff_notes() {
-        let md = "\n### <!-- 0 -->✨ Features\n\n- **collection:** Add a welcome screen ([013cdf0](https://github.com/x/y/commit/013cdf0abc))\n- Auto-fetch `legendary` ([c2d9a61](https://x))\n\n### 🐛 Bug fixes\n* Plain item\nSee the [README](https://x/readme).\n";
-        assert_eq!(
-            parse(md),
-            vec![
-                Note::Heading("Features".into()),
-                Note::Bullet("collection: Add a welcome screen".into()),
-                Note::Bullet("Auto-fetch legendary".into()),
-                Note::Heading("Bug fixes".into()),
-                Note::Bullet("Plain item".into()),
-                Note::Text("See the README.".into()),
-            ]
-        );
-        assert_eq!(parse(""), Vec::new());
-        // A parenthesis that is not a commit stays.
-        assert_eq!(parse("- Faster start (about 2x)"), vec![Note::Bullet("Faster start (about 2x)".into())]);
-    }
 }

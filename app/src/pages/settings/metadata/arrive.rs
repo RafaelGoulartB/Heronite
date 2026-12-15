@@ -1,6 +1,3 @@
-//! "When details arrive": what belongs to no single source (filling in the
-//! background, copying covers, adult covers, age ratings and their board).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::age_rating::{self, RatingSystem};
@@ -11,7 +8,6 @@ use super::persist;
 use crate::ui::controls::{caption, card as rows, toggle_row};
 use crate::ui::fields::{meta_text, select_field};
 
-/// [`super::State::open_select`] of the age rating board.
 const AGE_SELECT: &str = "age-board";
 
 /// The age rating boards the setting offers: Automatic (the interface

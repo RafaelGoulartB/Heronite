@@ -1,11 +1,3 @@
-//! Console game page (A on a cover), in the style the theme picks
-//! (`game_page`): Classic (here: the game large over its art, the actions as
-//! rows on the left — Play / Install / Stop, Status ◀ ▶, Favourite, Game
-//! settings, Hidden... — and what the desktop focus panel shows on the right,
-//! the description scrolling with the right stick), Hero (`hero.rs`), Tabs
-//! (`tabs.rs`) or a quick Sheet over the tab (`sheet.rs`). All of them use
-//! the same actions ([`CollectionView::game_rows`]).
-
 mod hero;
 mod sheet;
 mod showcase;
@@ -37,8 +29,6 @@ pub(super) struct GameNav {
     hero: hero::Nav,
     tabs: tabs::Nav,
     sheet: sheet::Nav,
-    /// The Showcase page: the focus of its sections (as on a Spotlight tab)
-    /// and the sheet of the game's actions (Options).
     pub(in crate::collection::console) showcase: super::layouts::SpotNav,
     showcase_more: Option<ListNav>,
 }
@@ -73,8 +63,6 @@ fn detail_text(v: &DetailValue) -> String {
     }
 }
 
-/// The facts of Classic's card, without what it shows above them: the
-/// status and the store are in the header, the times in the numbers.
 fn classic_facts(f: &super::super::vm::FocusVm) -> Vec<(SharedString, String)> {
     let shown = [tr!("Last Played"), tr!("Playtime")];
     f.details.iter().filter(|d| !shown.contains(&d.label.as_ref())).map(|d| (d.label.clone(), detail_text(&d.value))).collect()
@@ -91,8 +79,7 @@ impl CollectionView {
         }
         let mut rows = vec![primary];
         // A game owned on several stores: the copy Play starts (the desktop's
-        // star). Right under Play, so it keeps its place whichever copy the
-        // page shows after a change.
+        // star).
         if let Some((_, names, index)) = self.default_copy_choices(g) {
             rows.push(Row::choice("copy-default", tr!("Default copy"), names, index).icon(Icon::Star));
         }
@@ -250,9 +237,6 @@ impl CollectionView {
         rows
     }
 
-    /// The copies of `g`'s game while they are grouped, for "Default copy":
-    /// their keys and names in a fixed order (so ◀ ▶ walk them while the
-    /// default changes) and the default's place among them.
     fn default_copy_choices(&self, g: &CollectionGame) -> Option<(Vec<String>, Vec<SharedString>, usize)> {
         let lib = self.lib.as_ref().filter(|_| self.ui.group_copies)?;
         let group = lib.copies.get(&g.key)?;
@@ -276,9 +260,6 @@ impl CollectionView {
         Some((copies.iter().map(|c| c.key.clone()).collect(), names, index))
     }
 
-    /// "Achievements" (with how many are unlocked), when the game has some
-    /// or its ROM needs the RetroAchievements account: it opens the
-    /// Achievements screen.
     fn achievements_row(&self, g: &CollectionGame, cx: &mut Context<Self>) -> Option<Row> {
         use heronite_achievements::{Problem, Source};
         if !crate::services::achievements::enabled() {
@@ -317,8 +298,6 @@ impl CollectionView {
     }
 
     /// The game page in the theme's style.
-    /// A card of several copies shows the copy it acts on (the one Play
-    /// starts): its Play, Uninstall, Settings... (`acting_copy`).
     pub(super) fn render_console_game(&mut self, key: &SharedString, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let key = &self.acting_key(key);
         match look::theme().game_page {
@@ -380,8 +359,6 @@ impl CollectionView {
         }
     }
 
-    /// Whether the page has long text the wheel scrolls (its lists take clicks);
-    /// the Sheet is a list alone.
     pub(super) fn game_page_scrolls_text(&self) -> bool {
         match look::theme().game_page {
             // Showcase: the wheel moves the focus up and down its sections.
@@ -498,9 +475,6 @@ impl CollectionView {
             .into_any_element()
     }
 
-    /// The numbers at the top of Classic's card: the time played (once
-    /// played), when it was last played, How Long To Beat's main story and
-    /// the score when known.
     fn classic_numbers(&self, g: &CollectionGame, f: Option<&super::super::vm::FocusVm>) -> Div {
         let played = super::hero::played_time(g);
         let last = g.last_played.as_deref().and_then(super::super::data::played_ago).unwrap_or_else(|| tr!("Never").to_string());
