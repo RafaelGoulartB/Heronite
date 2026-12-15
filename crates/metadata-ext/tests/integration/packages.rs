@@ -1,4 +1,5 @@
 use std::io::Write;
+#[cfg(unix)]
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -6,7 +7,9 @@ use crate::support::{endpoints, example, Resp, Server};
 use heronite_data::paths::DataPaths;
 use heronite_metadata::MetadataService;
 use heronite_metadata_ext::index;
-use heronite_metadata_ext::lists::{self, ListLocation, Lists, Origin};
+#[cfg(unix)]
+use heronite_metadata_ext::lists::ListLocation;
+use heronite_metadata_ext::lists::{self, Lists, Origin};
 use heronite_metadata_ext::{ExtensionError, ExtensionsExt, InstallOutcome};
 use parking_lot::Mutex;
 use serde_json::{json, Value};
@@ -152,12 +155,14 @@ fn a_package_that_is_not_the_one_listed_is_refused() {
     assert!(s.svc.installed_extensions().is_empty());
 }
 
+#[cfg(unix)]
 fn local_list(dir: &Path, zip: &[u8]) -> PathBuf {
     let path = dir.join("index.json");
     std::fs::write(&path, serde_json::to_vec_pretty(&list_of(package_entry(zip, RELEASE))).unwrap()).unwrap();
     path
 }
 
+#[cfg(unix)]
 fn offline(data: &Path) -> MetadataService {
     let e = heronite_metadata::Endpoints {
         origins: vec![("https://lists.example.org".into(), "http://127.0.0.1:9".into())],

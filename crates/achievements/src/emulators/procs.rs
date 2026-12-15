@@ -49,7 +49,7 @@ pub fn matches(emulator: Emulator, process: &Proc) -> bool {
 }
 
 /// Every process under `proc_root` (`/proc`).
-#[cfg(any(not(windows), test))]
+#[cfg(not(windows))]
 pub fn list(proc_root: &std::path::Path) -> Vec<Proc> {
     let Ok(entries) = std::fs::read_dir(proc_root) else { return Vec::new() };
     entries
