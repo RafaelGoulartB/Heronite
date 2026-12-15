@@ -125,6 +125,7 @@
   "This script cannot be installed here.": "此脚本无法在此安装。",
   "This step asked for a terminal; its output is shown here instead.": "此步骤请求了终端；其输出改为在此显示。",
   "This step is not a directive": "此步骤不是指令",
+  "This {format} archive could not be opened. Install 7-Zip, or unpack the archive yourself and add the folder instead.": "无法打开此 {format} 压缩包。请安装 7-Zip，或自行解压后改为添加文件夹。",
   "Try again from this step": "从此步骤重试",
   "Unknown directive": "未知指令",
   "Unknown registry value type {kind}": "未知的注册表值类型 {kind}",
