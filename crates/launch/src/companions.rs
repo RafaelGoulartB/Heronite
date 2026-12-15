@@ -102,17 +102,13 @@ pub fn attach(plan: &mut LaunchPlan, ctx: &PlanContext, probe: &dyn Probe, game:
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    #[cfg(unix)]
     use crate::plan::{build_plan_with_settings, LaunchOptions};
-    #[cfg(unix)]
     use crate::probe::FakeProbe;
-    #[cfg(unix)]
     use heronite_data::DataPaths;
 
-    #[cfg(unix)]
     fn game(platform: &str, exe: &str) -> GameInfo {
         serde_json::from_value(json!({
             "runner": "sideload", "app_name": "g1", "title": "Game One", "is_installed": true,
@@ -121,7 +117,6 @@ mod tests {
         .unwrap()
     }
 
-    #[cfg(unix)]
     fn plan_for(settings: serde_json::Value, game: &GameInfo, probe: &FakeProbe) -> LaunchPlan {
         let dir = tempfile::tempdir().unwrap();
         let ctx = PlanContext::load(&DataPaths::at(dir.path()));

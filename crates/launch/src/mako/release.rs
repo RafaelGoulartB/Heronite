@@ -90,6 +90,7 @@ pub(super) mod tests {
     use super::*;
     use serde_json::json;
 
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     pub const URL: &str = RELEASES_URL;
 
     pub fn render(version: &str, sha: Option<&str>) -> Value {

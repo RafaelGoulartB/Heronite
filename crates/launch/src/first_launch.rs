@@ -368,6 +368,7 @@ mod tests {
     use heronite_data::DataPaths;
     use std::sync::Mutex;
 
+    #[cfg(unix)]
     struct FakeEpic {
         prereq: Result<Option<Prerequisite>, String>,
         installed: bool,
@@ -375,12 +376,14 @@ mod tests {
         enable_calls: Mutex<Vec<String>>,
     }
 
+    #[cfg(unix)]
     impl FakeEpic {
         fn new(prereq: Option<Prerequisite>, installed: bool, enabled: bool) -> Self {
             Self { prereq: Ok(prereq), installed, enabled: Mutex::new(enabled), enable_calls: Mutex::default() }
         }
     }
 
+    #[cfg(unix)]
     impl EpicSetup for FakeEpic {
         fn prerequisites(&self, _: &str, _: &str) -> Result<Option<Prerequisite>, String> {
             self.prereq.clone()
