@@ -12,6 +12,10 @@ use crate::store::{as_runner, current_or_blank, upsert_game_metadata};
 use crate::types::{DetailsPatch, DetailsResult};
 use crate::util::{blank_metadata, unique_names};
 
+/// The links' key in `fieldSources` (they are no merged field: only the
+/// Playnite seed reads it).
+pub(crate) const WEBSITES: &str = "websites";
+
 /// `setOptionalString`: trimmed value, or removed when blank.
 fn trimmed_or_none(value: &str) -> Option<String> {
     let v = value.trim();
@@ -73,7 +77,9 @@ pub fn update_collection_game_details(paths: &DataPaths, patch: &DetailsPatch) -
     set_manual_array(&mut next, "features", |m| &mut m.features, &patch.features);
 
     if let Some(v) = &patch.websites {
-        next.websites = unique_names(v.iter().map(|s| Some(s.as_str())), 20);
+        // As many as a Playnite game brings.
+        next.websites = unique_names(v.iter().map(|s| Some(s.as_str())), crate::providers::PLAYNITE_LIST_MAX);
+        manual(&mut next, WEBSITES);
     }
     match patch.critic_score {
         Some(None) => {
@@ -308,6 +314,7 @@ mod tests {
         assert_eq!(md.critic_score, Some(JsNum(77.0)));
         assert!(!md.field_sources.contains_key("publishers"));
         assert_eq!(md.websites, ["https://x"]);
+        assert_eq!(md.field_sources[WEBSITES], "manual");
         let meta = r.meta.unwrap();
         assert_eq!(meta.title, "New Title");
         assert_eq!(meta.notes, None);

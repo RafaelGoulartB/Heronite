@@ -14,7 +14,7 @@ use crate::hltb::{HltbEntry, WikiCache, WikiEntry};
 use crate::library::{CollectionGame, Library};
 use crate::models::{CollectionGameMetadata, GameInfo, LocalGameMeta};
 use crate::paths::DataPaths;
-use crate::text::{format_timestamp, split_names, to_plain_text, DateLocale};
+use crate::text::{format_timestamp, split_names, to_plain_paragraphs, DateLocale};
 
 /// `local_library/steam-details/{appId}.{lang}.json` (the `CollectionSteamDetails`
 /// of the TS plus `fetchedAt`, ignored here).
@@ -176,7 +176,7 @@ impl Details {
             .or_else(|| non_empty(extra_about(extra, "description")))
             .or_else(|| non_empty(steam.map(|s| s.short_description.as_str())))
             .or_else(|| non_empty(game.description.as_deref()));
-        let description = description_source.map(to_plain_text).unwrap_or_default();
+        let description = description_source.map(to_plain_paragraphs).unwrap_or_default();
 
         let metadata_description = metadata.and_then(|m| m.description.as_deref()).unwrap_or("");
         let uses_steam_html = metadata.map(|m| m.field_sources.get("description").map(String::as_str) == Some("steam")).unwrap_or(false)

@@ -382,6 +382,57 @@ fn no_provider_answers_stores_a_fetch_error_and_idle_fill_retries_later() {
     assert_eq!(svc.refresh_missing_collection_metadata().unwrap(), 0);
 }
 
+/// A game Playnite knows in part gets one idle fill of the details it lacks,
+/// which never touches Playnite's; one it knows whole is not looked up.
+#[test]
+fn a_game_playnite_knows_in_part_gets_one_fill_of_what_it_lacks() {
+    use heronite_metadata::providers::PlayniteGame;
+    use heronite_metadata::service::{needs_playnite_fill, PLAYNITE_FILLED};
+    let dir = tempfile::tempdir().unwrap();
+    let paths = make_root(dir.path());
+    let (server, _) = mock();
+    let svc = MetadataService::with_endpoints(paths.clone(), server.endpoints());
+    let library = dir.path().join("pn");
+    fs::create_dir_all(library.join("files/g1")).unwrap();
+    fs::write(library.join("files/g1/cover.jpg"), b"\xff\xd8\xff cover").unwrap();
+    let partial = PlayniteGame {
+        id: "g1".into(),
+        name: "Portal 2".into(),
+        description: Some("From Playnite.".into()),
+        cover_image: Some("g1\\cover.jpg".into()),
+        ..Default::default()
+    };
+    let whole = PlayniteGame {
+        id: "g2".into(),
+        name: "Plain Game".into(),
+        release_date: Some("2001-02-03".into()),
+        developers: vec!["Dev".into()],
+        genres: vec!["Action".into()],
+        ..partial.clone()
+    };
+    svc.seed_playnite_games(&[("steam_620", "sideload", &partial, &library), ("plain", "sideload", &whole, &library)]).unwrap();
+    let seeded = svc.get_game_metadata("sideload", "steam_620").unwrap().unwrap();
+    assert!(needs_playnite_fill(&seeded));
+    let plain = svc.get_game_metadata("sideload", "plain").unwrap().unwrap();
+    assert!(!needs_playnite_fill(&plain));
+
+    // Only the game Playnite knows in part is looked up.
+    assert_eq!(svc.refresh_missing_collection_metadata().unwrap(), 1);
+    let md = svc.get_game_metadata("sideload", "steam_620").unwrap().unwrap();
+    assert_eq!((md.description.as_deref(), md.field_sources["description"].as_str()), (Some("From Playnite."), "playnite"));
+    assert_eq!((md.cover_url.clone(), md.field_sources["cover"].as_str()), (seeded.cover_url.clone(), "playnite"));
+    assert!(!md.developers.is_empty() && !md.genres.is_empty() && md.release_date.is_some(), "the empty fields are filled: {md:?}");
+    assert_ne!(md.field_sources["genres"], "playnite");
+    assert_eq!(md.extra[PLAYNITE_FILLED], json!(true));
+    let plain_now = svc.get_game_metadata("sideload", "plain").unwrap().unwrap();
+    assert_eq!(serde_json::to_value(plain_now).unwrap(), serde_json::to_value(&plain).unwrap(), "not looked up");
+
+    // Its one pass ran: nothing is asked again.
+    let asked = server.count(|_| true);
+    assert_eq!(svc.refresh_missing_collection_metadata().unwrap(), 0);
+    assert_eq!(server.count(|_| true), asked);
+}
+
 #[test]
 fn the_idle_fill_leaves_the_entries_that_only_hold_a_status() {
     use heronite_data::status::{promote_played, PlayedGame, SetStatusExtras};

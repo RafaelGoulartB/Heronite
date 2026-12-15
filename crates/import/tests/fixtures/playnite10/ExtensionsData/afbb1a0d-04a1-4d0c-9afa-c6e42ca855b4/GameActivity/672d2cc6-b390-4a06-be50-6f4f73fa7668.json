@@ -1,0 +1,59 @@
+﻿{
+  "Items": [
+    {
+      "SourceID": "00000000-0000-0000-0000-000000000000",
+      "PlatformIDs": [],
+      "GameActionName": "Play DX12",
+      "IdConfiguration": 0,
+      "DateSession": "2021-07-04T21:30:00.5000000Z",
+      "ElapsedSeconds": 5400,
+      "Details": [{"Datelog": "2021-07-04T21:31:00.0000000Z", "FPS": 60, "FPS1PercentLow": 48, "FPS0Point1PercentLow": 30, "CPU": 35, "GPU": 92, "RAM": 61, "CPUT": 70, "GPUT": 74, "CPUP": 45, "GPUP": 210}]
+    },
+    {
+      "SourceID": "00000000-0000-0000-0000-000000000000",
+      "PlatformIDs": [],
+      "GameActionName": "Default action",
+      "IdConfiguration": 0,
+      "DateSession": "2019-03-15T19:00:00.1234567Z",
+      "ElapsedSeconds": 7200,
+      "Details": [{"Datelog": "2019-03-15T19:01:00.0000000Z", "FPS": 60, "FPS1PercentLow": 48, "FPS0Point1PercentLow": 30, "CPU": 35, "GPU": 92, "RAM": 61, "CPUT": 70, "GPUT": 74, "CPUP": 45, "GPUP": 210}]
+    },
+    {
+      "SourceID": "00000000-0000-0000-0000-000000000000",
+      "PlatformIDs": [],
+      "GameActionName": "Play DX12",
+      "IdConfiguration": 0,
+      "DateSession": "2021-07-05T10:00:00.0000000Z",
+      "ElapsedSeconds": 0
+    },
+    {
+      "SourceID": "00000000-0000-0000-0000-000000000000",
+      "PlatformIDs": [],
+      "GameActionName": "Ação padrão",
+      "IdConfiguration": 0,
+      "DateSession": "2024-11-29T20:00:00.9999999Z",
+      "ElapsedSeconds": 3600,
+      "Details": [{"Datelog": "2024-11-29T20:05:00.0000000Z", "FPS": 60, "FPS1PercentLow": 48, "FPS0Point1PercentLow": 30, "CPU": 35, "GPU": 92, "RAM": 61, "CPUT": 70, "GPUT": 74, "CPUP": 45, "GPUP": 210}]
+    },
+    {
+      "SourceID": "00000000-0000-0000-0000-000000000000",
+      "PlatformIDs": [],
+      "GameActionName": "Play DX12",
+      "IdConfiguration": 0,
+      "DateSession": "2024-11-30T08:00:00.0000000Z",
+      "ElapsedSeconds": 18446744073709551615
+    },
+    {
+      "SourceID": "00000000-0000-0000-0000-000000000000",
+      "PlatformIDs": [],
+      "GameActionName": null,
+      "IdConfiguration": 0,
+      "DateSession": "2024-11-30T09:00:00.0000000Z",
+      "ElapsedSeconds": 1800
+    }
+  ],
+  "DateLastRefresh": "2026-12-01T12:00:00.0000000Z",
+  "Id": "672d2cc6-b390-4a06-be50-6f4f73fa7668",
+  "Name": "Elden Saga: Chronicles of the Ashen Crown",
+  "IsSaved": true
+}

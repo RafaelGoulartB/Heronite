@@ -88,10 +88,21 @@ pub fn status_label(name: &str) -> &str {
     }
 }
 
-/// `normalizeStatusName`.
+/// `normalizeStatusName`: accents and case aside, a ranking prefix ("3. ")
+/// dropped, the words of any script (a Russian, Chinese or Japanese name is
+/// not all separators) joined by one space.
 fn normalize_status_name(name: &str) -> String {
+    // Turkish `ı` is `i` (an upper-case `I` lowers to `i`).
+    normalize_with(&name.replace('ı', "i"), char::is_alphanumeric)
+}
+
+/// [`normalize_status_name`], the characters `word` says are not words
+/// separating them.
+fn normalize_with(name: &str, word: fn(char) -> bool) -> String {
     use unicode_normalization::UnicodeNormalization;
-    let stripped: String = name.nfd().filter(|c| !('\u{0300}'..='\u{036f}').contains(c)).collect();
+    // Composed again after the accents go: a kana's voicing mark (`プ`) is
+    // part of its letter, not a separator.
+    let stripped: String = name.nfd().filter(|c| !('\u{0300}'..='\u{036f}').contains(c)).nfc().collect();
     // /^\d+\s*[.)-]?\s*/
     let digits = stripped.bytes().take_while(u8::is_ascii_digit).count();
     let mut rest = stripped.as_str();
@@ -102,22 +113,146 @@ fn normalize_status_name(name: &str) -> String {
         }
     }
     let lowered = rest.to_lowercase();
-    lowered.split(|c: char| !c.is_ascii_alphanumeric()).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ")
+    lowered.split(|c: char| !word(c)).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ")
 }
 
-/// `slugFromStatusName`: maps a Playnite status name (English/Portuguese
-/// aliases, optional "3. " ranking prefix) to a slug, `custom` otherwise.
+/// `slugFromStatusName`: maps a Playnite status name (optional "3. "
+/// ranking prefix) to a slug, `custom` otherwise. Knows Playnite's default
+/// names in English and the names its users commonly give them in
+/// Portuguese, Spanish, French, German, Italian, Polish, Russian, Chinese
+/// (simplified and traditional), Turkish and Japanese; accents and case do
+/// not matter (the names below are written without them: `й` is `и`, `ş`
+/// is `s` and `ı` is `i`, as [`normalize_status_name`] leaves them).
 pub fn slug_from_status_name(name: &str) -> &'static str {
     match normalize_status_name(name).as_str() {
-        "playing" | "jogando" => "playing",
-        "plan to play" | "planejo jogar" => "plan-to-play",
-        "on hold" | "em espera" | "em pausa" => "on-hold",
-        "played" | "jogado" => "played",
-        "endless" | "continuous" | "on going" | "ongoing" | "aendless" | "uso continuo" => "endless",
-        "beaten" | "zerei" | "zerado" => "beaten",
-        "completed" | "completado" => "completed",
-        "abandoned" | "abandonado" => "abandoned",
-        "not played" | "nao jogado" => "not-played",
+        "playing"
+        | "currently playing"
+        | "jogando"
+        | "jugando"
+        | "en cours"
+        | "en train de jouer"
+        | "spiele gerade"
+        | "am spielen"
+        | "spielend"
+        | "sto giocando"
+        | "in corso"
+        | "gram"
+        | "w trakcie"
+        | "играю"
+        | "в процессе"
+        | "正在玩"
+        | "在玩"
+        | "游玩中"
+        | "遊玩中"
+        | "进行中"
+        | "進行中"
+        | "oynaniyor"
+        | "oynuyorum"
+        | "プレイ中" => "playing",
+        "plan to play"
+        | "planned"
+        | "backlog"
+        | "planejo jogar"
+        | "planejado"
+        | "quero jogar"
+        | "planeo jugar"
+        | "planeado"
+        | "por jugar"
+        | "pendiente"
+        | "prevu"
+        | "a jouer"
+        | "prevu de jouer"
+        | "geplant"
+        | "spielen geplant"
+        | "da giocare"
+        | "pianificato"
+        | "planowane"
+        | "zaplanowane"
+        | "планирую"
+        | "запланировано"
+        | "计划游玩"
+        | "計劃遊玩"
+        | "想玩"
+        | "待玩"
+        | "oynanacak"
+        | "oynamayi planliyorum"
+        | "planlandi"
+        | "プレイ予定"
+        | "積みゲー" => "plan-to-play",
+        "on hold" | "paused" | "em espera" | "em pausa" | "en espera" | "en pausa" | "en attente" | "en pause" | "pausiert"
+        | "auf eis gelegt" | "in attesa" | "in pausa" | "wstrzymane" | "отложено" | "на паузе" | "搁置" | "擱置" | "暂停" | "暫停"
+        | "beklemede" | "ara verildi" | "保留" | "中断" => "on-hold",
+        "played" | "jogado" | "jugado" | "joue" | "gespielt" | "giocato" | "grane" | "grano" | "играл" | "сыграно" | "玩过" | "玩過"
+        | "已玩" | "已游玩" | "已遊玩" | "oynandi" | "oynadim" | "プレイ済み" | "プレイした" => "played",
+        "endless"
+        | "continuous"
+        | "on going"
+        | "ongoing"
+        | "aendless"
+        | "uso continuo"
+        | "sin fin"
+        | "infinito"
+        | "sans fin"
+        | "endlos"
+        | "fortlaufend"
+        | "senza fine"
+        | "niekonczace sie"
+        | "бесконечная"
+        | "бесконечно"
+        | "无尽"
+        | "無盡"
+        | "sonsuz"
+        | "surekli"
+        | "エンドレス" => "endless",
+        "beaten" | "finished" | "zerei" | "zerado" | "terminado" | "superado" | "termine" | "battu" | "fini" | "durchgespielt"
+        | "beendet" | "geschafft" | "battuto" | "finito" | "pokonane" | "ukonczone" | "проидено" | "проидена" | "已通关" | "已通關"
+        | "通关" | "通關" | "bitirildi" | "bitirdim" | "bitti" | "クリア" | "クリア済み" => "beaten",
+        "completed"
+        | "completado"
+        | "completo"
+        | "complete"
+        | "acheve"
+        | "abgeschlossen"
+        | "komplett"
+        | "vervollstandigt"
+        | "completato"
+        | "zakonczone"
+        | "ukonczone w 100"
+        | "завершено"
+        | "проидено на 100"
+        | "已完成"
+        | "全成就"
+        | "完美通关"
+        | "完美通關"
+        | "tamamlandi"
+        | "コンプリート"
+        | "完全クリア" => "completed",
+        "abandoned" | "dropped" | "abandonado" | "abandonne" | "abgebrochen" | "aufgegeben" | "abbandonato" | "porzucone" | "брошено"
+        | "заброшено" | "已放弃" | "已放棄" | "放弃" | "放棄" | "弃坑" | "棄坑" | "birakildi" | "yarim birakildi" | "terk edildi"
+        | "断念" | "投げ出した" => "abandoned",
+        "not played"
+        | "unplayed"
+        | "nao jogado"
+        | "no jugado"
+        | "sin jugar"
+        | "non joue"
+        | "pas joue"
+        | "nicht gespielt"
+        | "ungespielt"
+        | "non giocato"
+        | "nie grano"
+        | "niegrane"
+        | "не играл"
+        | "не сыграно"
+        | "未玩"
+        | "未玩过"
+        | "未玩過"
+        | "未游玩"
+        | "未遊玩"
+        | "oynanmadi"
+        | "oynanmamis"
+        | "hic oynanmadi"
+        | "未プレイ" => "not-played",
         _ => "custom",
     }
 }
@@ -211,14 +346,118 @@ pub fn resolve_playnite_status_id(
         return m.id.clone();
     }
     if let Some((_, name)) = incoming.iter().find(|(id, _)| id == pid) {
-        let slug = slug_from_status_name(name);
-        if slug != "custom" {
-            if let Some(by_slug) = statuses.iter().find(|s| s.slug == slug) {
-                return by_slug.id.clone();
-            }
+        if let Some(found) = status_for_playnite_name(name, statuses) {
+            return found.id.clone();
         }
     }
     fallback_status_id("not-played", statuses)
+}
+
+/// `slugFromStatusName` as v2.2.0 had it: Playnite's default names in
+/// English and Portuguese only (letters outside ASCII were separators).
+fn v2_2_slug_from_status_name(name: &str) -> &'static str {
+    match normalize_with(name, |c| c.is_ascii_alphanumeric()).as_str() {
+        "playing" | "jogando" => "playing",
+        "plan to play" | "planejo jogar" => "plan-to-play",
+        "on hold" | "em espera" | "em pausa" => "on-hold",
+        "played" | "jogado" => "played",
+        "endless" | "continuous" | "on going" | "ongoing" | "aendless" | "uso continuo" => "endless",
+        "beaten" | "zerei" | "zerado" => "beaten",
+        "completed" | "completado" => "completed",
+        "abandoned" | "abandonado" => "abandoned",
+        "not played" | "nao jogado" => "not-played",
+        _ => "custom",
+    }
+}
+
+/// The status v2.2.0 gave a game brought over whose Playnite status is
+/// `playnite_status_id` (`incoming`: the names of Playnite's statuses):
+/// the one linked to that id, else the one of its slug by the names v2.2.0
+/// knew (English and Portuguese), else "not-played", which stood in for
+/// every other one (a status of Playnite's own, a translated name).
+pub fn v2_2_playnite_status_id(playnite_status_id: Option<&str>, incoming: &[(String, String)], statuses: &[CompletionStatus]) -> String {
+    let Some(pid) = playnite_status_id.filter(|s| !s.is_empty()) else {
+        return fallback_status_id("not-played", statuses);
+    };
+    if let Some(m) = statuses.iter().find(|s| maps_playnite(s, pid)) {
+        return m.id.clone();
+    }
+    let slug = incoming.iter().find(|(id, _)| id == pid).map_or("custom", |(_, name)| v2_2_slug_from_status_name(name));
+    match statuses.iter().find(|s| slug != "custom" && s.slug == slug) {
+        Some(found) => found.id.clone(),
+        None => fallback_status_id("not-played", statuses),
+    }
+}
+
+/// The status a Playnite status named `name` is: the one of its slug (a
+/// name [`slug_from_status_name`] knows), else the one of the same name
+/// (case, accents and a ranking prefix aside).
+fn status_for_playnite_name<'a>(name: &str, statuses: &'a [CompletionStatus]) -> Option<&'a CompletionStatus> {
+    let slug = slug_from_status_name(name);
+    let by_slug = (slug != "custom").then(|| statuses.iter().find(|s| s.slug == slug)).flatten();
+    let wanted = normalize_status_name(name);
+    by_slug.or_else(|| (!wanted.is_empty()).then(|| statuses.iter().find(|s| normalize_status_name(&s.name) == wanted)).flatten())
+}
+
+/// Makes every Playnite status of `incoming` (`(id, name)`, the statuses of
+/// the library being imported) one of the list's, so the games keep the
+/// status they had in Playnite and later imports find it by its id alone:
+///
+/// 1. one the list already links to that id stays as it is;
+/// 2. else it is linked (`playniteIds`) to the status of its slug or of its
+///    name ([`resolve_playnite_status_id`]'s rules);
+/// 3. else a status of that name is added (slug `custom`, after the others),
+///    its id `playnite_<id>`.
+///
+/// `statuses.json` is written only when something was linked or added (an
+/// empty file stays empty when nothing was). Returns the list in display
+/// order.
+pub fn ensure_playnite_statuses(paths: &DataPaths, incoming: &[(String, String)]) -> Result<Vec<CompletionStatus>> {
+    json_store::update_if_changed::<StatusesFile, _>(&paths.statuses(), |file| {
+        let mut statuses = sorted_or_default(file.statuses.clone());
+        let mut changed = false;
+        for (pid, name) in incoming {
+            let (pid, name) = (pid.trim(), name.trim());
+            if pid.is_empty() || statuses.iter().any(|s| maps_playnite(s, pid)) {
+                continue;
+            }
+            if let Some(found) = status_for_playnite_name(name, &statuses).map(|s| s.id.clone()) {
+                let status = statuses.iter_mut().find(|s| s.id == found).expect("found above");
+                status.playnite_ids.get_or_insert_with(Vec::new).push(pid.to_owned());
+                changed = true;
+                continue;
+            }
+            if name.is_empty() {
+                continue;
+            }
+            let mut status = new_custom_status(name, &statuses);
+            status.id = unique_status_id(&playnite_status_id(pid), &statuses);
+            status.playnite_id = Some(pid.to_owned());
+            statuses.push(status);
+            changed = true;
+        }
+        sort_statuses(&mut statuses);
+        if changed {
+            file.statuses = statuses.clone();
+        }
+        Ok(statuses)
+    })
+}
+
+/// `playnite_<id>`: Playnite's id (a GUID) in lower case, other characters
+/// than letters, digits and `-` dropped.
+fn playnite_status_id(pid: &str) -> String {
+    let clean: String = pid.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect::<String>().to_ascii_lowercase();
+    format!("playnite_{clean}")
+}
+
+/// `base`, or `base_2`, `base_3`... when the list has it.
+fn unique_status_id(base: &str, statuses: &[CompletionStatus]) -> String {
+    let taken = |id: &str| statuses.iter().any(|s| s.id == id);
+    if !taken(base) {
+        return base.to_owned();
+    }
+    (2..).map(|n| format!("{base}_{n}")).find(|id| !taken(id)).expect("an unused id")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -490,7 +729,8 @@ pub fn delete_fallback<'a>(statuses: &'a [CompletionStatus], id: &str) -> Option
 }
 
 /// `deleteCompletionStatus`: the last status cannot be deleted; games using
-/// the deleted one move to "not-played" (or the first other status).
+/// the deleted one move to "not-played" (or the first other status), and so
+/// do the Playnite statuses linked to it.
 pub fn delete_status(paths: &DataPaths, id: &str) -> Result<Vec<CompletionStatus>> {
     enum Outcome {
         Unchanged(Vec<CompletionStatus>),
@@ -507,7 +747,15 @@ pub fn delete_status(paths: &DataPaths, id: &str) -> Result<Vec<CompletionStatus
             file.statuses = statuses.clone();
             return Ok(Outcome::Unchanged(statuses));
         };
-        let remaining: Vec<_> = statuses.into_iter().filter(|s| s.id != id).collect();
+        let (gone, mut remaining): (Vec<_>, Vec<_>) = statuses.into_iter().partition(|s| s.id == id);
+        // Its Playnite statuses go with its games: the next import finds them
+        // linked and neither adds it again nor moves its games back.
+        let target = remaining.iter_mut().find(|s| s.id == fallback).expect("the fallback is another status");
+        for pid in gone.iter().flat_map(|s| s.playnite_id.iter().chain(s.playnite_ids.iter().flatten())) {
+            if !pid.is_empty() && !maps_playnite(target, pid) {
+                target.playnite_ids.get_or_insert_with(Vec::new).push(pid.clone());
+            }
+        }
         file.statuses = remaining.clone();
         Ok(Outcome::Deleted { statuses: remaining, fallback })
     })?;
@@ -574,6 +822,201 @@ mod tests {
         assert_eq!(slug_from_status_name("Uso contínuo"), "endless");
         assert_eq!(slug_from_status_name("1) Zerei"), "beaten");
         assert_eq!(slug_from_status_name("Wishlist"), "custom");
+    }
+
+    #[test]
+    fn translated_playnite_names_resolve_to_slugs() {
+        for (name, slug) in [
+            ("Jugando", "playing"),
+            ("No jugado", "not-played"),
+            ("Completado", "completed"),
+            ("En espera", "on-hold"),
+            ("Non joué", "not-played"),
+            ("Terminé", "beaten"),
+            ("Abandonné", "abandoned"),
+            ("Nicht gespielt", "not-played"),
+            ("Durchgespielt", "beaten"),
+            ("Abgebrochen", "abandoned"),
+            ("Non giocato", "not-played"),
+            ("Completato", "completed"),
+            ("Da giocare", "plan-to-play"),
+            ("Ukończone", "beaten"),
+            ("Porzucone", "abandoned"),
+            ("Не играл", "not-played"),
+            ("Пройдено", "beaten"),
+            ("Играю", "playing"),
+            ("Отложено", "on-hold"),
+            ("4. Пройдено на 100%", "completed"),
+            ("PLAN TO PLAY", "plan-to-play"),
+        ] {
+            assert_eq!(slug_from_status_name(name), slug, "{name}");
+        }
+        assert_eq!(slug_from_status_name("Wishlist"), "custom");
+        assert_eq!(slug_from_status_name("Избранное"), "custom");
+    }
+
+    #[test]
+    fn chinese_turkish_and_japanese_names_resolve_to_slugs() {
+        for (name, slug) in [
+            ("正在玩", "playing"),
+            ("遊玩中", "playing"),
+            ("未玩过", "not-played"),
+            ("未玩過", "not-played"),
+            ("已通关", "beaten"),
+            ("已通關", "beaten"),
+            ("已完成", "completed"),
+            ("已放弃", "abandoned"),
+            ("擱置", "on-hold"),
+            ("计划游玩", "plan-to-play"),
+            ("Oynanıyor", "playing"),
+            ("OYNANIYOR", "playing"),
+            ("Oynanmadı", "not-played"),
+            ("Bitirildi", "beaten"),
+            ("Tamamlandı", "completed"),
+            ("Bırakıldı", "abandoned"),
+            ("Beklemede", "on-hold"),
+            ("Sürekli", "endless"),
+            ("プレイ中", "playing"),
+            ("未プレイ", "not-played"),
+            ("クリア済み", "beaten"),
+            ("コンプリート", "completed"),
+            ("プレイ予定", "plan-to-play"),
+            ("2. プレイ済み", "played"),
+        ] {
+            assert_eq!(slug_from_status_name(name), slug, "{name}");
+        }
+        assert_eq!(slug_from_status_name("お気に入り"), "custom");
+        // Composed and decomposed kana are the same name.
+        assert_eq!(normalize_status_name("フ\u{309a}レイ中"), normalize_status_name("プレイ中"));
+        assert_eq!(normalize_status_name("プレイ中"), "プレイ中", "one word: its voicing mark separates nothing");
+    }
+
+    /// v2.2.0 knew English and Portuguese names only: any other stood as
+    /// "not-played".
+    #[test]
+    fn v2_2_resolved_english_and_portuguese_names_only() {
+        let s = default_statuses();
+        let incoming: Vec<(String, String)> =
+            [("b", "Beaten"), ("z", "3. Zerei"), ("de", "Abgeschlossen"), ("es", "Jugando"), ("fr", "Terminé"), ("w", "Wishlist")]
+                .iter()
+                .map(|(a, b)| (a.to_string(), b.to_string()))
+                .collect();
+        let v22 = |pid: &str| v2_2_playnite_status_id(Some(pid), &incoming, &s);
+        assert_eq!((v22("b"), v22("z")), ("beaten".into(), "beaten".into()));
+        for pid in ["de", "es", "fr", "w", "unknown"] {
+            assert_eq!(v22(pid), "not-played", "{pid}");
+        }
+        // Today's rules know the translated names.
+        assert_eq!(resolve_playnite_status_id(Some("de"), &incoming, &s), "completed");
+        // One linked by its id is that one.
+        let mut linked = s.clone();
+        linked.iter_mut().find(|x| x.id == "completed").unwrap().playnite_ids = Some(vec!["de".into()]);
+        assert_eq!(v2_2_playnite_status_id(Some("de"), &incoming, &linked), "completed");
+        assert_eq!(v2_2_playnite_status_id(None, &incoming, &s), "not-played");
+    }
+
+    #[test]
+    fn a_deleted_status_leaves_its_playnite_statuses_to_where_its_games_go() {
+        let (_d, paths) = temp_paths();
+        let incoming: Vec<(String, String)> =
+            [("W", "Wishlist"), ("W2", "wishlist"), ("N", "Not Played")].iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+        let list = ensure_playnite_statuses(&paths, &incoming).unwrap();
+        let wish = list.iter().find(|s| s.name == "Wishlist").unwrap().clone();
+        assert_eq!((wish.playnite_id.as_deref(), wish.playnite_ids.as_deref()), (Some("W"), Some(&["W2".to_string()][..])));
+        set_game_status(&paths, "g", &wish.id, &SetStatusExtras::default()).unwrap();
+
+        let list = delete_status(&paths, &wish.id).unwrap();
+        assert!(list.iter().all(|s| s.id != wish.id));
+        let not_played = list.iter().find(|s| s.id == "not-played").unwrap();
+        assert_eq!(not_played.playnite_ids.as_deref(), Some(&["N".to_string(), "W".to_string(), "W2".to_string()][..]), "each once");
+        assert_eq!(stored_status(&paths, "g").as_deref(), Some("not-played"));
+
+        // The next imports find them linked: the status stays deleted.
+        let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(86_400);
+        fs::File::options().write(true).open(paths.statuses()).unwrap().set_modified(old).unwrap();
+        let again = ensure_playnite_statuses(&paths, &incoming).unwrap();
+        assert_eq!(ids(&again), ids(&list));
+        assert_eq!(json_store::mtime(&paths.statuses()), Some(old), "nothing to link or add");
+        assert_eq!(resolve_playnite_status_id(Some("W"), &incoming, &again), "not-played");
+
+        // Deleting a status without Playnite's leaves the others' links alone.
+        let custom = new_custom_status("Mine", &again);
+        upsert_status(&paths, custom.clone()).unwrap();
+        let list = delete_status(&paths, &custom.id).unwrap();
+        assert_eq!(list.iter().find(|s| s.id == "not-played").unwrap().playnite_ids.as_ref().map(Vec::len), Some(3));
+    }
+
+    #[test]
+    fn playnite_statuses_resolve_by_id_slug_then_name() {
+        let mut s = default_statuses();
+        s.push(CompletionStatus { playnite_id: Some("p-wish".into()), ..new_custom_status("Wishlist", &s) });
+        s.push(CompletionStatus { id: "c2".into(), ..new_custom_status("Replaying", &s) });
+        let incoming = |id: &str, name: &str| vec![(id.to_string(), name.to_string())];
+        assert_eq!(resolve_playnite_status_id(Some("p-wish"), &[], &s), s[9].id);
+        assert_eq!(resolve_playnite_status_id(Some("p1"), &incoming("p1", "Zerado"), &s), "beaten");
+        assert_eq!(resolve_playnite_status_id(Some("p2"), &incoming("p2", "replaying "), &s), "c2");
+        assert_eq!(resolve_playnite_status_id(Some("p3"), &incoming("p3", "Something"), &s), "not-played");
+        assert_eq!(resolve_playnite_status_id(None, &[], &s), "not-played");
+    }
+
+    #[test]
+    fn playnite_statuses_are_linked_or_added_once() {
+        let (_d, paths) = temp_paths();
+        let incoming: Vec<(String, String)> = [
+            ("A1", "Beaten"),
+            ("A2", "Jugando"),
+            ("A3", "Wishlist"),
+            ("A4", "Replay Later"),
+            ("A5", "replay later"),
+            ("", "Nameless id"),
+            ("A6", " "),
+        ]
+        .iter()
+        .map(|(a, b)| (a.to_string(), b.to_string()))
+        .collect();
+        let list = ensure_playnite_statuses(&paths, &incoming).unwrap();
+        let by = |id: &str| list.iter().find(|s| s.id == id).unwrap();
+        assert_eq!(by("beaten").playnite_ids.as_deref(), Some(&["A1".to_string()][..]));
+        assert_eq!(by("playing").playnite_ids.as_deref(), Some(&["A2".to_string()][..]));
+        let wish = by("playnite_a3");
+        assert_eq!((wish.name.as_str(), wish.slug.as_str(), wish.playnite_id.as_deref()), ("Wishlist", "custom", Some("A3")));
+        // The second "replay later" is linked to the status the first one added.
+        assert_eq!(by("playnite_a4").playnite_ids.as_deref(), Some(&["A5".to_string()][..]));
+        assert_eq!(list.len(), 11, "nine defaults and two added");
+        assert!(list.windows(2).all(|w| w[0].sort_order.get() <= w[1].sort_order.get()));
+        assert_eq!(list.last().unwrap().id, "playnite_a4", "added after the others");
+        assert_eq!(load_statuses(&paths).unwrap().len(), 11, "written");
+
+        // Every game's status is found by its Playnite id alone now.
+        for (pid, id) in [("A1", "beaten"), ("A2", "playing"), ("A3", "playnite_a3"), ("A5", "playnite_a4")] {
+            assert_eq!(resolve_playnite_status_id(Some(pid), &[], &list), id, "{pid}");
+        }
+
+        // Again: nothing changes, nothing is written.
+        let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(86_400);
+        fs::File::options().write(true).open(paths.statuses()).unwrap().set_modified(old).unwrap();
+        let again = ensure_playnite_statuses(&paths, &incoming).unwrap();
+        assert_eq!(ids(&again), ids(&list));
+        assert_eq!(json_store::mtime(&paths.statuses()), Some(old));
+    }
+
+    #[test]
+    fn known_playnite_statuses_leave_an_empty_file_alone() {
+        let (_d, paths) = temp_paths();
+        let list = ensure_playnite_statuses(&paths, &[]).unwrap();
+        assert_eq!(list.len(), 9);
+        assert!(!paths.statuses().exists());
+    }
+
+    #[test]
+    fn a_taken_playnite_id_gets_a_suffix() {
+        let (_d, paths) = temp_paths();
+        let mut list = default_statuses();
+        list.push(CompletionStatus { id: "playnite_x".into(), ..new_custom_status("Mine", &list) });
+        json_store::write(&paths.statuses(), &StatusesFile { statuses: list, ..Default::default() }).unwrap();
+        let list = ensure_playnite_statuses(&paths, &[("X".into(), "Theirs".into())]).unwrap();
+        let added = list.iter().find(|s| s.name == "Theirs").unwrap();
+        assert_eq!(added.id, "playnite_x_2");
     }
 
     #[test]

@@ -75,8 +75,26 @@ fn session(item: Item) -> Option<LocalGameSession> {
     let start = started(item.date.as_deref()?)?;
     let seconds = item.seconds.filter(|s| (1..=LONGEST).contains(s))?;
     let mut s = heronite_data::sessions::session_from(start, seconds, "playnite");
-    s.game_action_name = item.action.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
+    s.game_action_name = item.action.map(|n| n.trim().to_string()).filter(|n| !n.is_empty() && !default_action(n));
     Some(s)
+}
+
+/// Whether `name` is the name Playnite gives a game's play action it did
+/// not name ("Default action", in the languages it is used in most): it
+/// tells nothing, so a session of it has no action's name.
+fn default_action(name: &str) -> bool {
+    const NAMES: [&str; 8] = [
+        "default action",
+        "ação padrão",
+        "acción predeterminada",
+        "standardaktion",
+        "action par défaut",
+        "azione predefinita",
+        "действие по умолчанию",
+        "默认操作",
+    ];
+    let name = name.trim().to_lowercase();
+    NAMES.contains(&name.as_str())
 }
 
 /// `DateSession`: UTC, with its zone (`…Z`) or without it.
@@ -105,6 +123,8 @@ mod tests {
             "Items": [
                 {"DateSession": "2024-03-01T20:15:30.1234567Z", "ElapsedSeconds": 5400, "GameActionName": "Play", "IdConfiguration": 0},
                 {"DateSession": "2024-03-02T09:00:00", "ElapsedSeconds": 60, "GameActionName": null},
+                {"DateSession": "2024-03-05T09:00:00Z", "ElapsedSeconds": 60, "GameActionName": "Default action"},
+                {"DateSession": "2024-03-06T09:00:00Z", "ElapsedSeconds": 60, "GameActionName": " Ação padrão "},
                 {"DateSession": "2024-03-03T09:00:00Z", "ElapsedSeconds": 0},
                 {"DateSession": "2024-03-04T09:00:00Z", "ElapsedSeconds": 18_446_744_073_709_551_615u64},
                 {"DateSession": "soon", "ElapsedSeconds": 60},
@@ -124,10 +144,14 @@ mod tests {
             [
                 ("2024-03-01T20:15:30.123Z", "2024-03-01T21:45:30.123Z", 5400.0, "playnite"),
                 ("2024-03-02T09:00:00.000Z", "2024-03-02T09:01:00.000Z", 60.0, "playnite"),
+                ("2024-03-05T09:00:00.000Z", "2024-03-05T09:01:00.000Z", 60.0, "playnite"),
+                ("2024-03-06T09:00:00.000Z", "2024-03-06T09:01:00.000Z", 60.0, "playnite"),
             ]
         );
         assert_eq!(sessions[0].game_action_name.as_deref(), Some("Play"));
-        assert_eq!(sessions[1].game_action_name, None);
+        // None, or the name Playnite gives an action it did not name: none.
+        let names: Vec<_> = sessions[1..].iter().map(|s| s.game_action_name.as_deref()).collect();
+        assert_eq!(names, [None, None, None]);
         assert!(activity.sessions("broken").is_empty() && activity.sessions("none").is_empty());
     }
 }

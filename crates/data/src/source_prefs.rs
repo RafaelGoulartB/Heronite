@@ -33,7 +33,7 @@
 //! Ids this build does not know are kept everywhere.
 
 use crate::models::{MetadataSettings, SourcePrefs};
-use crate::settings::{default_field_priority, ADDED_SOURCES, DEFAULT_LISTED_EXTENSIONS};
+use crate::settings::{added_sources, default_field_priority, ADDED_SOURCES, DEFAULT_LISTED_EXTENSIONS};
 
 /// Ids of the built-in sources whose state is read outside the metadata
 /// service (legacy switches, fetch paths of their own, the app).
@@ -102,7 +102,8 @@ pub fn set_option(m: &mut MetadataSettings, id: &str, key: &str, value: Option<s
 
 /// Whether the user set an order for `field`: its saved `fieldPriority`
 /// differs from the default one, and from the default as it was before
-/// some of the [`ADDED_SOURCES`] joined it (what every settings file saved
+/// some of the [`ADDED_SOURCES`] (or the field's
+/// [`ADDED_TO_FIELDS`](crate::settings::ADDED_TO_FIELDS)) joined it (what every settings file saved
 /// until then), once a [`DEFAULT_LISTED_EXTENSIONS`] id is left out where
 /// those defaults had it.
 pub fn is_field_customised(m: &MetadataSettings, field: &str) -> bool {
@@ -112,8 +113,9 @@ pub fn is_field_customised(m: &MetadataSettings, field: &str) -> bool {
         // The default as each earlier build saved it: without the sources
         // added to the field after it, whichever they are (a source joined
         // a field after a later source did).
-        let saved_before = (0..1usize << ADDED_SOURCES.len()).map(|later| {
-            let added_after = |id: &str| ADDED_SOURCES.iter().enumerate().any(|(i, a)| later & (1 << i) != 0 && *a == id);
+        let added = added_sources(field);
+        let saved_before = (0..1usize << added.len()).map(|later| {
+            let added_after = |id: &str| added.iter().enumerate().any(|(i, a)| later & (1 << i) != 0 && *a == id);
             default.iter().filter(|id| !added_after(id)).cloned().collect::<Vec<String>>()
         });
         saved_before.into_iter().all(|before| list != before)
@@ -206,6 +208,30 @@ mod tests {
             r#"{"metadata":{"fieldPriority":{"themes":["vndb","igdb","playnite"],"hero":["igdb","steam","lutris","vndb","playnite","launchbox"]}}}"#,
         );
         assert!(is_field_customised(&m, "themes") && is_field_customised(&m, "hero"));
+        // The age ratings as saved before Playnite's joined them (with and
+        // without GameDB): still the default; another order is the user's.
+        for saved in [r#"["igdb","gamedb","steam"]"#, r#"["igdb","steam"]"#] {
+            let m = read(&format!(r#"{{"metadata":{{"fieldPriority":{{"ageRatings":{saved}}}}}}}"#));
+            assert!(!is_field_customised(&m, "ageRatings"), "{saved}");
+        }
+        let m = read(r#"{"metadata":{"fieldPriority":{"ageRatings":["steam","igdb","gamedb"]}}}"#);
+        assert!(is_field_customised(&m, "ageRatings"));
+        // Its critic score (saved without it before 2026-11-20) and game
+        // modes, likewise.
+        for (field, saved) in [
+            ("criticScore", r#"["igdb","gamedb","steam","launchbox"]"#),
+            ("criticScore", r#"["igdb","steam","launchbox"]"#),
+            ("gameModes", r#"["igdb","gamedb","launchbox"]"#),
+            ("gameModes", r#"["igdb","launchbox"]"#),
+        ] {
+            let m = read(&format!(r#"{{"metadata":{{"fieldPriority":{{"{field}":{saved}}}}}}}"#));
+            assert!(!is_field_customised(&m, field), "{field}: {saved}");
+        }
+        let m = read(r#"{"metadata":{"fieldPriority":{"criticScore":["steam","igdb","gamedb","launchbox"]}}}"#);
+        assert!(is_field_customised(&m, "criticScore"));
+        // Playnite joined the age ratings only: an older list of another field without it is the user's.
+        let m = read(r#"{"metadata":{"fieldPriority":{"themes":["igdb","gamedb"]}}}"#);
+        assert!(is_field_customised(&m, "themes"));
         // No metadata at all: defaults, nothing customised.
         let m = read("{}");
         assert!(METADATA_FIELDS.iter().all(|f| !is_field_customised(&m, f)));

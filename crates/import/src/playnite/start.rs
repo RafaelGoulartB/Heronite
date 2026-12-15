@@ -28,7 +28,8 @@ const PROGRAM_DEPTH: usize = 5;
 
 /// Playnite's variables of one game (`ExpandableVariables`), but the ROM's
 /// (`{ImagePath}`, `{ImageName}`, `{ImageNameNoExt}`, `{ImageDir}`): the
-/// launch fills those in.
+/// launch fills those in. A game without a folder has no `{InstallDir}`: a
+/// path that names it is none ([`resolved`]).
 #[derive(Debug, Clone, Default)]
 pub(super) struct Vars(Vec<(&'static str, String)>);
 
@@ -37,9 +38,12 @@ impl Vars {
     /// the name of its first platform.
     pub(super) fn of(d: &Document, install: &Install, folder: Option<&Path>, platform: Option<&str>) -> Self {
         let text = |v: Option<&str>| v.unwrap_or_default().to_string();
-        Vars(vec![
-            ("InstallDir", folder.map(|f| f.to_string_lossy().into_owned()).unwrap_or_default()),
-            ("InstallDirName", folder.and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
+        let mut vars = Vec::new();
+        if let Some(folder) = folder {
+            vars.push(("InstallDir", folder.to_string_lossy().into_owned()));
+            vars.push(("InstallDirName", folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()));
+        }
+        vars.extend([
             ("PlayniteDir", install.program.to_string_lossy().into_owned()),
             ("Name", text(d.str("Name").map(str::trim))),
             ("Platform", text(platform)),
@@ -47,7 +51,8 @@ impl Vars {
             ("DatabaseId", d.guid("_id").unwrap_or_default()),
             ("PluginId", d.guid("PluginId").unwrap_or_default()),
             ("Version", text(d.str("Version"))),
-        ])
+        ]);
+        Vars(vars)
     }
 
     fn with_emulator(&self, dir: &str) -> Self {
@@ -63,6 +68,13 @@ impl Vars {
         }
         out
     }
+}
+
+/// Whether a path expanded by [`Vars::expand`] is whole: it names no folder
+/// the game lacks (`{InstallDir}` of a game without one), which would make
+/// it a path from the drive's root (`\rom.iso`).
+fn resolved(path: &str) -> bool {
+    !path.to_ascii_lowercase().contains("{installdir")
 }
 
 /// One of Playnite's emulators.
@@ -231,6 +243,9 @@ impl<'a> Resolver<'a> {
         let roms: Vec<Rom> = documents(d, "Roms")
             .filter_map(|r| {
                 let path = vars.expand(r.str("Path")?);
+                if !resolved(&path) {
+                    return None;
+                }
                 let path = absolute(&path).unwrap_or_else(|| from.join(path.trim()));
                 Some(Rom {
                     name: r.str("Name").map(str::trim).filter(|n| !n.is_empty()).map(str::to_string),
@@ -272,8 +287,11 @@ pub(super) fn shlex_literal(text: &str) -> String {
 /// A program, from its folder or the one the action names. A relative path
 /// is relative to that folder (Playnite's `GetRawExecutablePath`).
 fn program_start(play: &Document, vars: &Vars) -> Option<Start> {
-    let working_dir = play.str("WorkingDir").map(|w| vars.expand(w)).and_then(|w| absolute(&w));
+    let working_dir = play.str("WorkingDir").map(|w| vars.expand(w)).filter(|w| resolved(w)).and_then(|w| absolute(&w));
     let path = vars.expand(play.str("Path")?);
+    if !resolved(&path) {
+        return None;
+    }
     let path = match absolute(&path) {
         Some(p) => p,
         None => working_dir.as_ref()?.join(path.trim()),
@@ -287,18 +305,23 @@ fn program_start(play: &Document, vars: &Vars) -> Option<Start> {
     Some(Start::Program { path: path.to_string_lossy().into_owned(), args, working_dir })
 }
 
+/// The index in `GameActions` of the game's first play action.
+pub(super) fn play_index(d: &Document) -> Option<usize> {
+    documents(d, "GameActions").position(|a| a.bool("IsPlayAction") == Some(true))
+}
+
 /// The other actions of a game, but the one it starts with (`play`): its
-/// programs and links.
-pub(super) fn other_actions(d: &Document, play: usize, vars: &Vars) -> Vec<heronite_data::game_actions::Action> {
+/// programs and links. A program of a folder the game lacks is left out.
+pub(super) fn other_actions(d: &Document, play: Option<usize>, vars: &Vars) -> Vec<heronite_data::game_actions::Action> {
     use heronite_data::game_actions::{Action, ActionKind};
-    let actions = documents(d, "GameActions").enumerate().filter(|(i, _)| *i != play).filter_map(|(_, a)| {
+    let actions = documents(d, "GameActions").enumerate().filter(|(i, _)| Some(*i) != play).filter_map(|(_, a)| {
         let name = a.str("Name").map(str::trim).filter(|n| !n.is_empty())?.to_string();
         let (kind, target, args) = match a.str("Type")? {
             "File" => match program_start(a, vars)? {
                 Start::Program { path, args, .. } => (ActionKind::Program, path, args),
                 Start::Emulator { .. } => return None,
             },
-            "URL" => (ActionKind::Open, vars.expand(a.str("Path")?), String::new()),
+            "URL" => (ActionKind::Open, Some(vars.expand(a.str("Path")?)).filter(|u| resolved(u))?, String::new()),
             _ => return None,
         };
         let counts_as_playing = kind == ActionKind::Program && a.bool("IsPlayAction") == Some(true);

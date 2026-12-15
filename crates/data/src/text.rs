@@ -156,6 +156,33 @@ pub fn to_plain_text(value: &str) -> String {
     no_tags.replace("&nbsp;", " ").split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// A description as the Focus shows it: plain text keeps its lines and
+/// paragraphs (one blank line between two at most, spaces collapsed within
+/// each line); HTML is [`to_plain_text`]'s one line, as its own line breaks
+/// are only its source's layout.
+pub fn to_plain_paragraphs(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let html = bytes.windows(2).any(|w| w[0] == b'<' && (w[1].is_ascii_alphabetic() || matches!(w[1], b'/' | b'!')));
+    if html {
+        return to_plain_text(value);
+    }
+    let mut out = String::with_capacity(value.len());
+    let mut blank = false;
+    for line in value.replace("&nbsp;", " ").lines() {
+        let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
+        if line.is_empty() {
+            blank = !out.is_empty();
+            continue;
+        }
+        if !out.is_empty() {
+            out.push_str(if blank { "\n\n" } else { "\n" });
+        }
+        out.push_str(&line);
+        blank = false;
+    }
+    out
+}
+
 /// `removeSpecialcharacters` of `backend/utils.ts` (key of the wiki cache).
 pub fn remove_special_characters(text: &str) -> String {
     const REMOVED: &str = ":|/*?<>\\&{}%$@`!™+'\"®";
@@ -351,6 +378,14 @@ mod tests {
         assert_eq!(to_plain_text("<p>Hello&nbsp;<b>world</b></p>\n x"), "Hello world x");
         assert_eq!(to_plain_text("a < b > c <> d"), "a c <> d");
         assert_eq!(to_plain_text("1 <2 and 3> 4"), "1 4");
+        // Plain text keeps its paragraphs; HTML is one line.
+        assert_eq!(
+            to_plain_paragraphs("  First  line\r\nsame paragraph\n\n\n\n Second&nbsp;one \n"),
+            "First line\nsame paragraph\n\nSecond one"
+        );
+        assert_eq!(to_plain_paragraphs("<p>A</p>\n\n<p>B</p>"), "A B");
+        assert_eq!(to_plain_paragraphs("1 < 2\n\n3 > 2"), "1 < 2\n\n3 > 2");
+        assert_eq!(to_plain_paragraphs(" \n "), "");
     }
 
     #[test]

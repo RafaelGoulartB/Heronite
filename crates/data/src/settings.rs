@@ -91,6 +91,19 @@ pub const SOURCE_IDS: [&str; 8] = ["igdb", "steam", "store", "playnite", "lutris
 /// so a new source fills those fields without a migration of the file.
 pub const ADDED_SOURCES: [&str; 3] = ["launchbox", "libretro", "gamedb"];
 
+/// `(field, source)`: like [`ADDED_SOURCES`], for one field only: a source
+/// that was already in other fields' lists when it joined this one's
+/// default (Playnite's age ratings, read since its names are; its critic
+/// score, saved without it before 2026-11-20; its game modes, read from its
+/// features).
+pub const ADDED_TO_FIELDS: [(&str, &str); 3] = [("ageRatings", "playnite"), ("criticScore", "playnite"), ("gameModes", "playnite")];
+
+/// The sources added to `field`'s default after files had saved it: the
+/// [`ADDED_SOURCES`] and that field's [`ADDED_TO_FIELDS`].
+pub fn added_sources(field: &str) -> Vec<&'static str> {
+    ADDED_SOURCES.into_iter().chain(ADDED_TO_FIELDS.into_iter().filter(|(f, _)| *f == field).map(|(_, id)| id)).collect()
+}
+
 /// Ids of extensions that the default lists of some saved files name, as
 /// the builds that wrote them had the source built in (VNDB): last of the
 /// sources of their time, followed only by [`ADDED_SOURCES`]. A saved list that is a default but for one of
@@ -111,12 +124,14 @@ pub fn default_field_priority(field: &str) -> Vec<String> {
         "publishers" => &["igdb", "steam", "store", "playnite", "launchbox"],
         "themes" => &["igdb", "gamedb", "playnite"],
         "series" => &["igdb", "gamedb", "playnite"],
-        "gameModes" => &["igdb", "gamedb", "launchbox"],
+        // Playnite's: the modes among its features (`Single Player`, `Co-op`...).
+        "gameModes" => &["igdb", "gamedb", "playnite", "launchbox"],
         "platforms" => &["igdb", "gamedb", "store", "playnite", "lutris", "launchbox"],
         "features" => &["igdb", "steam", "playnite"],
         "criticScore" => &["igdb", "gamedb", "steam", "playnite", "launchbox"],
-        // Both are read: the first fills the boards it has, the next the rest.
-        "ageRatings" => &["igdb", "gamedb", "steam"],
+        // All are read: the first fills the boards it has, the next the rest.
+        // Playnite's (asked when its games come over) last.
+        "ageRatings" => &["igdb", "gamedb", "steam", "playnite"],
         "cover" => &["igdb", "gamedb", "steam", "lutris", "playnite", "store", "launchbox", "libretro"],
         // Steam’s native library backgrounds generally suit the wide hero better.
         "hero" => &["igdb", "steam", "gamedb", "lutris", "playnite", "launchbox"],

@@ -251,7 +251,7 @@
   "Start them here, without {launcher}": "Les lancer ici, sans {launcher}",
   "Turned off, {launcher} starts them, as it does now.": "Désactivé, {launcher} les lance, comme maintenant.",
   "Bring in the games that are not installed": "Importer les jeux qui ne sont pas installés",
-  "They show as not installed, with their covers, play time and rating.": "Ils apparaissent comme non installés, avec leurs jaquettes, leur temps de jeu et leur note.",
+  "They show as not installed, with their details, covers, status, play time and rating.": "Ils apparaissent comme non installés, avec leurs détails, jaquettes, statut, temps de jeu et note.",
   "Bring in its Steam, Epic, GOG and other store games": "Importer ses jeux Steam, Epic, GOG et d'autres boutiques",
   "Their store's app starts them, or {launcher} when it is the only way. A game you also have from its store here shows twice.": "L'application de leur boutique les lance, ou {launcher} quand c'est le seul moyen. Un jeu que vous avez aussi ici depuis sa boutique apparaît deux fois."
 }

@@ -1,0 +1,2 @@
+# LiteDB files: bytes, never text.
+*.db binary

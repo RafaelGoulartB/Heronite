@@ -275,7 +275,7 @@ pub fn sync(paths: &DataPaths, lib: &Library, removed: &BTreeSet<String>) -> Res
         .filter_map(|g| g.get("app_name").and_then(Value::as_str))
         .filter_map(|app| {
             let t = played.get(app)?;
-            Some((app.to_string(), t.total_played.get().max(0.0).round() as u64, t.last_played.clone().filter(|l| !l.is_empty())))
+            Some((app.to_string(), t.total_played.get().max(0.0).round() as u64, t.last_played.clone().filter(|l| !l.is_empty()), None))
         })
         .collect();
     let new: HashSet<&str> = new.iter().filter_map(|g| g.get("app_name").and_then(Value::as_str)).collect();
