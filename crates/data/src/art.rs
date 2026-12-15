@@ -12,12 +12,6 @@ pub enum ImageRef {
     Fallback,
 }
 
-impl ImageRef {
-    pub fn is_remote(&self) -> bool {
-        matches!(self, Self::Url(_))
-    }
-}
-
 pub fn steam_library_cover(steam_app_id: &str) -> String {
     format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{steam_app_id}/library_600x900_2x.jpg")
 }

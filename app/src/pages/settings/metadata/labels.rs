@@ -27,10 +27,8 @@ enum Logo {
     LizardByte,
 }
 
-const LIZARDBYTE_LOGO_SVG: &[u8] = include_bytes!("../../../../assets/icons/brand-lizardbyte.svg");
-
 thread_local! {
-    static LIZARDBYTE_LOGO: Arc<Image> = Arc::new(Image::from_bytes(ImageFormat::Svg, LIZARDBYTE_LOGO_SVG.to_vec()));
+    static LIZARDBYTE_LOGO: Arc<Image> = Arc::new(Image::from_bytes(ImageFormat::Svg, crate::assets::Assets::get("icons/brand-lizardbyte.svg").expect("embedded by Assets' icons/*.svg").data.into_owned()));
 }
 
 /// The store or brand mark of a source that has one in the app's assets.

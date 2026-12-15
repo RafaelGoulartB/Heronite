@@ -43,17 +43,6 @@ impl HltbEntry {
     pub fn is_manual_match(&self) -> bool {
         self.match_kind.as_deref() == Some("manual")
     }
-
-    /// Position (0-100) of the "you are here" marker on the bar.
-    pub fn marker_pct(&self, played_minutes: f64) -> Option<f64> {
-        let max = self.completionist.max(self.main_extra).max(self.main_story);
-        let played_hours = played_minutes / 60.0;
-        if max > 0.0 && played_hours > 0.0 {
-            Some((played_hours / max * 100.0).min(100.0))
-        } else {
-            None
-        }
-    }
 }
 
 /// `formatHours` of `CollectionHowLongToBeat.tsx` (`—` for zero).

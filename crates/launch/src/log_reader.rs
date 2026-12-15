@@ -123,11 +123,6 @@ pub fn list_logs(paths: &LogPaths, data_paths: &DataPaths) -> Vec<LogEntry> {
     out
 }
 
-/// The logs of one game (any runner, any type).
-pub fn game_logs(paths: &LogPaths, data_paths: &DataPaths, app_name: &str) -> Vec<LogEntry> {
-    list_logs(paths, data_paths).into_iter().filter(|e| e.app_name() == Some(app_name)).collect()
-}
-
 fn read_dir_files(dir: &Path) -> Vec<PathBuf> {
     match std::fs::read_dir(dir) {
         Ok(rd) => rd.flatten().map(|e| e.path()).filter(|p| p.is_file()).collect(),

@@ -63,11 +63,6 @@ impl Steam {
         }
     }
 
-    /// Whether [`read_library`](Self::read_library) can work now.
-    pub fn library_access(&self) -> LibraryAccess {
-        self.library_check().access
-    }
-
     pub fn library_check(&self) -> LibraryCheck {
         let helper = webhelper();
         let running = self.running_state(helper.as_ref());

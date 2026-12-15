@@ -106,28 +106,6 @@ struct ListFile {
     games: Vec<Listed>,
 }
 
-/// `API_GetGameList`'s answer.
-pub fn parse_game_list(doc: &Value) -> Option<Vec<Listed>> {
-    let items = doc.as_array()?;
-    Some(
-        items
-            .iter()
-            .filter_map(|g| {
-                Some(Listed {
-                    id: u32::try_from(g.get("ID")?.as_u64()?).ok()?,
-                    title: g.get("Title")?.as_str()?.to_owned(),
-                    achievements: g.get("NumAchievements").and_then(Value::as_u64).unwrap_or(0) as u32,
-                    hashes: g
-                        .get("Hashes")
-                        .and_then(Value::as_array)
-                        .map(|h| h.iter().filter_map(Value::as_str).map(str::to_ascii_lowercase).collect())
-                        .unwrap_or_default(),
-                })
-            })
-            .collect(),
-    )
-}
-
 fn list_file(paths: &DataPaths, console: u32) -> PathBuf {
     paths.store_cache(&format!("ra_games_{console}"))
 }

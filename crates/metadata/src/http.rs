@@ -108,14 +108,9 @@ impl std::fmt::Display for Refused {
 
 impl std::error::Error for Refused {}
 
-/// Whether `err` is a server that could not answer now: it is throttling
-/// (429) or failing (5xx). Not "no such thing".
-pub fn is_busy(err: &anyhow::Error) -> bool {
-    busy_for(err).is_some()
-}
-
-/// How long a server that is busy ([`is_busy`]) should be left alone: what
-/// it asked (up to an hour), else five minutes.
+/// How long a server that could not answer now (throttling with 429 or
+/// failing with 5xx, not "no such thing") should be left alone: what it
+/// asked (up to an hour), else five minutes. `None` for any other error.
 pub fn busy_for(err: &anyhow::Error) -> Option<Duration> {
     let r = err.downcast_ref::<Refused>().filter(|r| r.status == 429 || r.status >= 500)?;
     Some(Duration::from_secs(r.retry_after.unwrap_or(300).clamp(30, 3600)))

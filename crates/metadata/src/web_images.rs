@@ -258,17 +258,13 @@ fn fetch_web_images(http: &Http, query: &str, transparent: bool, shape: Option<S
 
 static SEARCH_LOCK: Mutex<()> = Mutex::new(());
 
-/// `searchCollectionWebImages`: images for `query`. With `transparent`, a
-/// failed search is retried once without the filter. Errors read
-/// "Could not search images. Try another term.", like Heronite's.
-pub fn search_web_images(http: &Http, query: &str, transparent: bool) -> Result<Vec<WebImage>> {
-    search_web_images_shaped(http, query, transparent, None)
-}
-
-/// [`search_web_images`] favouring pictures of `family`'s shape: each
-/// engine's aspect filter for the square and wide covers (none for the tall
-/// one, whose search is as it always was). A shaped search that finds
-/// nothing is tried once without the shape.
+/// `searchCollectionWebImages`: images for `query`, favouring pictures of
+/// `family`'s shape: each engine's aspect filter for the square and wide
+/// covers (none for the tall one, whose search is as it always was). A
+/// shaped search that finds nothing is tried once without the shape. With
+/// `transparent`, a failed search is retried once without the filter.
+/// Errors read "Could not search images. Try another term.", like
+/// Heronite's.
 pub fn search_web_images_shaped(http: &Http, query: &str, transparent: bool, family: Option<CoverFamily>) -> Result<Vec<WebImage>> {
     let query = re!(r"\s+").replace_all(query, " ").trim().to_owned();
     if query.is_empty() {

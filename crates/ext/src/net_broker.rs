@@ -389,10 +389,6 @@ impl CookieJarStore {
         Self { backend, lock: Mutex::new(()) }
     }
 
-    pub fn os_default() -> Self {
-        Self::new(Arc::new(OsSecretBackend))
-    }
-
     fn key(ext_id: &str, session_id: &str) -> String {
         format!("{ext_id}:{session_id}")
     }

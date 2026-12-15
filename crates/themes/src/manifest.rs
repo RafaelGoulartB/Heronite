@@ -101,8 +101,6 @@ pub struct PartialThemePalette {
 
 /// The colours a palette must name.
 pub const PALETTE_REQUIRED: [&str; 6] = ["page", "panel", "lift", "text", "muted", "accent"];
-/// The colours a palette may name.
-pub const PALETTE_OPTIONAL: [&str; 8] = ["on_accent", "play", "play_text", "border", "selection_ring", "success", "warning", "danger"];
 
 impl PartialThemePalette {
     fn slot(&mut self, key: &str) -> Option<&mut Option<Rgba8>> {

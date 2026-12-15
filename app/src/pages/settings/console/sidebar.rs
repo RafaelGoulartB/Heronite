@@ -13,10 +13,8 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::ui::icon;
 
-const APP_ICON: &[u8] = include_bytes!("../../../../assets/app-icon/graphite.png");
-
 thread_local! {
-    static ICON_IMAGE: Arc<Image> = Arc::new(Image::from_bytes(ImageFormat::Png, APP_ICON.to_vec()));
+    static ICON_IMAGE: Arc<Image> = Arc::new(Image::from_bytes(ImageFormat::Png, crate::system::app_icon::PNG.to_vec()));
 }
 
 pub(super) const WIDTH: f32 = 290.;

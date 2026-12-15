@@ -199,13 +199,6 @@ pub fn load_cover(chain: &[ImageRef], target_w: u32, target_h: u32, opts: &Opts)
     load(chain, target_w, target_h, Variant::Cover, opts)
 }
 
-/// The first loadable image of `chain` fitted inside `target_w x target_h`
-/// ([`Variant::Fit`], no ink): the result keeps the image's aspect ratio, so its size
-/// is the fitted one, not the target.
-pub fn load_fit(chain: &[ImageRef], target_w: u32, target_h: u32, opts: &Opts) -> Result<Decoded> {
-    load(chain, target_w, target_h, Variant::Fit { ink: None }, opts)
-}
-
 /// Full-window background: cover-fit to `target_w x target_h`, Gaussian blur of
 /// `blur_px` and CSS `saturate(saturation)`.
 pub fn load_stage(chain: &[ImageRef], target_w: u32, target_h: u32, blur_px: f32, saturation: f32, opts: &Opts) -> Result<Decoded> {

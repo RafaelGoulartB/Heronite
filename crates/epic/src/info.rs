@@ -73,11 +73,6 @@ impl InstallInfo {
         let path = pre.get("path").and_then(Value::as_str).filter(|p| !p.is_empty())?;
         Some((path.to_string(), pre.get("args").and_then(Value::as_str).unwrap_or_default().to_string()))
     }
-
-    /// `game.cloud_saves_supported`.
-    pub fn cloud_saves_supported(&self) -> bool {
-        self.0.pointer("/game/cloud_saves_supported").and_then(Value::as_bool).unwrap_or(false)
-    }
 }
 
 /// `getInstallInfo`: the cached info (6 hours) or `legendary info`, retried a few times when the manifest is missing.

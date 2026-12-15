@@ -270,12 +270,6 @@ fn revert(
 }
 
 impl MetadataService {
-    /// Whether the last finished or stopped job can be undone.
-    pub fn can_undo_bulk(&self) -> bool {
-        let jobs = self.jobs.lock();
-        jobs.undo.is_some() && !jobs.progress.is_running()
-    }
-
     /// Undoes the last finished or stopped job (see the module docs): every
     /// record it changed, as one write. `None` when there is nothing to undo
     /// (no job yet, undone already, or a job runs or waits). Blocking.

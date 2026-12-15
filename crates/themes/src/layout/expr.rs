@@ -159,10 +159,6 @@ impl ColorExpr {
         Err(format!("\"{s}\" is not a colour ($accent, $ink/14, #rrggbb, #rrggbbaa, transparent or gradient(...))"))
     }
 
-    pub fn is_gradient(&self) -> bool {
-        matches!(self, Self::Gradient { .. })
-    }
-
     /// The colour against `vars`; a gradient gives its first stop.
     pub fn solid(&self, vars: &ColorVars) -> Rgba8 {
         self.solid_with_ext(vars, None)

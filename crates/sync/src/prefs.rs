@@ -42,11 +42,6 @@ impl Provider {
     pub fn is_server(self) -> bool {
         matches!(self, Provider::Ftp | Provider::Smb | Provider::WebDav)
     }
-
-    /// Goes through rclone.
-    pub fn uses_rclone(self) -> bool {
-        self != Provider::Folder
-    }
 }
 
 /// When something goes to the account.

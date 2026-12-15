@@ -99,24 +99,6 @@ fn update_timestamps_with_base(paths: &DataPaths, rec: &PlayRecord, base: &mut B
     Ok(total)
 }
 
-/// `mergeLocalSessions`: append, drop duplicates, keep the newest [`MAX_SESSIONS_PER_GAME`].
-pub fn add_session(paths: &DataPaths, app_name: &str, session: LocalGameSession) -> Result<bool> {
-    json_store::update::<SessionsFile, _>(&paths.sessions(), |doc| {
-        let list = doc.sessions.entry(app_name.to_string()).or_default();
-        let key = |s: &LocalGameSession| format!("{}:{}", s.started_at, s.elapsed_seconds.get());
-        let new_key = key(&session);
-        if list.iter().any(|s| key(s) == new_key) {
-            return Ok(false);
-        }
-        list.push(session);
-        if list.len() > MAX_SESSIONS_PER_GAME {
-            list.sort_by(|a, b| b.started_at.cmp(&a.started_at));
-            list.truncate(MAX_SESSIONS_PER_GAME);
-        }
-        Ok(true)
-    })
-}
-
 /// Stores a running (or just ended) session: the entry with the same `startedAt` from this app is
 /// updated in place, otherwise it is added.
 pub fn upsert_session(paths: &DataPaths, app_name: &str, session: LocalGameSession) -> Result<bool> {

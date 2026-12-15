@@ -214,10 +214,6 @@ impl FakeProbe {
         self.steam_roots = roots;
         self
     }
-    pub fn with_running_steam_root(mut self, root: PathBuf) -> Self {
-        self.running_steam_root = Some(root);
-        self
-    }
     /// A working bubblewrap at `/usr/bin/bwrap` of `version`.
     pub fn with_bwrap(mut self, version: (u32, u32, u32)) -> Self {
         self.bwrap = Some(crate::sandbox::Bwrap { path: "/usr/bin/bwrap".into(), version, error: None, overlay: true });

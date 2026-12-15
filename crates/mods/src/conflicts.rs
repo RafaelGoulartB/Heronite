@@ -1,6 +1,6 @@
 //! Which enabled mod wins each file: the later mod of the load order does.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use crate::fsutil::walk_files;
 use crate::model::ModList;
@@ -72,23 +72,6 @@ pub fn compute(dirs: &GameDirs, list: &ModList) -> Conflicts {
         })
         .collect();
     Conflicts { per_mod }
-}
-
-/// The files (as `winner` spells them) that `winner` and `loser` both have,
-/// sorted.
-pub fn files_between(dirs: &GameDirs, winner: &str, loser: &str) -> Vec<String> {
-    let mut theirs: HashSet<String> = HashSet::new();
-    walk_files(&dirs.mod_dir(loser), &mut |rel, _| {
-        theirs.insert(rel.to_lowercase());
-    });
-    let mut both = Vec::new();
-    walk_files(&dirs.mod_dir(winner), &mut |rel, _| {
-        if theirs.contains(&rel.to_lowercase()) {
-            both.push(rel.to_string());
-        }
-    });
-    both.sort();
-    both
 }
 
 #[cfg(test)]

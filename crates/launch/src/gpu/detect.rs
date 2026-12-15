@@ -31,17 +31,6 @@ impl Card {
         Vendor::of_pci(self.vendor_id)
     }
 
-    /// Whether the NVIDIA driver runs it (Smooth Motion, Reflex, its shader cache); nouveau / NVK
-    /// cards are Mesa's.
-    pub fn nvidia_driver(&self) -> bool {
-        self.vendor_id == NVIDIA && self.driver == "nvidia"
-    }
-
-    /// Whether Mesa runs it (Anti-Lag, glthread).
-    pub fn mesa(&self) -> bool {
-        !self.nvidia_driver()
-    }
-
     /// Whether NVIDIA lists Smooth Motion for it: GeForce RTX 40 and newer.
     pub fn smooth_motion_capable(&self) -> Option<bool> {
         let series = rtx_series(&self.name)?;
@@ -159,18 +148,6 @@ impl Machine {
 
     pub fn card(&self, slot: &str) -> Option<&Card> {
         self.cards.iter().find(|c| c.slot == slot)
-    }
-
-    pub fn has_nvidia_driver(&self) -> bool {
-        self.cards.iter().any(Card::nvidia_driver)
-    }
-
-    pub fn has_mesa(&self) -> bool {
-        self.cards.iter().any(Card::mesa)
-    }
-
-    pub fn has_vendor(&self, v: Vendor) -> bool {
-        self.cards.iter().any(|c| c.vendor() == Some(v))
     }
 }
 

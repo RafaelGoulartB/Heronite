@@ -1,7 +1,5 @@
 use serde::Deserialize;
 
-use super::BIND_DESCRIPTION;
-
 /// A parsed Electron accelerator (`CommandOrControl+Shift+F10`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Accelerator {
@@ -261,12 +259,8 @@ impl HyprlandBind {
             && self.modmask == Some(binding.modmask)
     }
 
-    /// One of ours (left behind by a crashed session) with this trigger.
-    pub fn is_ours(&self, binding: &HyprlandBinding) -> bool {
-        self.is_ours_as(binding, BIND_DESCRIPTION)
-    }
-
-    /// [`is_ours`](Self::is_ours) for the bind described as `description`.
+    /// One of ours (left behind by a crashed session) with this trigger, described as
+    /// `description`.
     pub fn is_ours_as(&self, binding: &HyprlandBinding, description: &str) -> bool {
         self.description.as_deref() == Some(description) && self.is_same_trigger(binding)
     }

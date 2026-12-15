@@ -17,7 +17,7 @@ use super::MetadataService;
 use crate::edit::WEBSITES;
 use crate::merge::{has_field_value, merge_metadata, MergeArgs, MergeCandidate, AGE_RATINGS};
 use crate::providers::{metadata_from_playnite_game, usable_playnite_file, PlayniteGame, PLAYNITE_IMAGE_MAX_BYTES, PLAYNITE_LIST_MAX};
-use crate::store::{as_runner, get_game_metadata};
+use crate::store::as_runner;
 use crate::types::{MatchedBy, MetadataCandidate};
 use crate::util::unique_names;
 
@@ -158,23 +158,10 @@ fn content(record: &CollectionGameMetadata) -> Value {
 }
 
 impl MetadataService {
-    /// `seedPlayniteMetadata`: Playnite's own metadata into the record of
-    /// one game (see the module docs); the record as stored after.
-    pub fn seed_playnite_metadata(
-        &self,
-        app_name: &str,
-        runner: &str,
-        game: &PlayniteGame,
-        library_path: &Path,
-    ) -> Result<CollectionGameMetadata> {
-        self.seed_playnite_games(&[(app_name, runner, game, library_path)])?;
-        let runner = as_runner(runner);
-        Ok(get_game_metadata(&self.paths, runner, app_name)?.unwrap_or_else(|| crate::util::blank_metadata(app_name, runner)))
-    }
-
-    /// [`Self::seed_playnite_metadata`] for many games `(app name, runner,
-    /// game, library folder)`: one read and one write of the records, however
-    /// many games an import brings, and no write when nothing changed.
+    /// `seedPlayniteMetadata`: Playnite's own metadata into the records of
+    /// many games `(app name, runner, game, library folder)` (see the module
+    /// docs): one read and one write of the records, however many games an
+    /// import brings, and no write when nothing changed.
     pub fn seed_playnite_games(&self, games: &[(&str, &str, &PlayniteGame, &Path)]) -> Result<()> {
         let all = crate::store::get_all_game_metadata(&self.paths)?;
         let settings = self.metadata_settings();

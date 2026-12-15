@@ -24,14 +24,6 @@ pub fn get_user_emulator(paths: &DataPaths, id: &str) -> Result<Option<UserEmula
     Ok(list_user_emulators(paths)?.into_iter().find(|e| e.id == id))
 }
 
-pub fn find_user_emulator_by_playnite_id(paths: &DataPaths, playnite_id: &str) -> Result<Option<UserEmulator>> {
-    Ok(list_user_emulators(paths)?.into_iter().find(|e| e.playnite_id.as_deref() == Some(playnite_id)))
-}
-
-pub fn find_user_emulator_by_definition(paths: &DataPaths, definition_id: &str) -> Result<Option<UserEmulator>> {
-    Ok(list_user_emulators(paths)?.into_iter().find(|e| e.definition_id == definition_id))
-}
-
 /// `defaultProfiles`: the given profiles, or one per catalog profile with
 /// fresh ids (a single "Custom" profile for unknown definitions).
 pub fn default_profiles(definition_id: &str, incoming: Option<Vec<UserEmulatorProfile>>) -> Vec<UserEmulatorProfile> {
@@ -247,10 +239,6 @@ pub fn resolve_template(emulator: &UserEmulator, profile: &UserEmulatorProfile) 
 pub fn list_rom_scanners(paths: &DataPaths) -> Result<Vec<RomScanner>> {
     let f: RomScannersFile = json_store::read(&paths.rom_scanners())?;
     Ok(f.scanners)
-}
-
-pub fn get_rom_scanner(paths: &DataPaths, id: &str) -> Result<Option<RomScanner>> {
-    Ok(list_rom_scanners(paths)?.into_iter().find(|s| s.id == id))
 }
 
 /// `upsertRomScanner`.

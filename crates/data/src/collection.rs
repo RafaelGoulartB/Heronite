@@ -228,10 +228,6 @@ impl FacetFilters {
         next
     }
 
-    pub fn clear_kind(&mut self, kind: FacetKind) {
-        self.slot(kind).clear();
-    }
-
     /// Renames the selected values of `kind` named like `from` (by
     /// [`facet_key`]) to `to`, or drops them (`None`). True when it changed.
     pub fn rename_values(&mut self, kind: FacetKind, from: &[String], to: Option<&str>) -> bool {

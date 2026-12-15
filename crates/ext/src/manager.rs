@@ -232,10 +232,6 @@ impl ExtManager {
         &self.scheduler
     }
 
-    pub fn gesture_guard(&self) -> &Arc<GestureGuard> {
-        &self.gestures
-    }
-
     pub fn cookies(&self) -> &Arc<CookieJarStore> {
         &self.cookies
     }
@@ -496,24 +492,6 @@ impl ExtManager {
             }
         }
         outcomes
-    }
-
-    /// Tells one extension what the others were told when the app started.
-    pub fn deliver_startup(&self, ext_id: &str, library_loaded: bool) -> Vec<(&'static str, Result<(), ExtError>)> {
-        let Some(m) = self.manifests.read().get(ext_id).cloned() else {
-            return vec![("startup", Err(ExtError::NotInstalled(ext_id.to_owned())))];
-        };
-        let mut events = vec![ExtEvent::Startup];
-        if library_loaded {
-            events.push(ExtEvent::LibraryLoaded);
-        }
-        events
-            .into_iter()
-            .filter_map(|ev| {
-                let ev = self.event_for(&ev, &m)?;
-                Some((ev.name(), self.supervisor.event(ext_id, ev.name(), ev.payload(), InvokeOptions::event())))
-            })
-            .collect()
     }
 
     /// Runs background `backgroundTick` handlers for all extensions currently due.

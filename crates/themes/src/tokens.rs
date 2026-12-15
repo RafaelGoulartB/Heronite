@@ -64,16 +64,6 @@ pub fn parse_hex_rgba(s: &str) -> Option<Rgba8> {
     }
 }
 
-/// `#rrggbb` (alpha left out).
-pub fn to_hex_rgb(c: Rgba8) -> String {
-    format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b)
-}
-
-/// `#rrggbbaa`.
-pub fn to_hex_rgba(c: Rgba8) -> String {
-    format!("#{:02x}{:02x}{:02x}{:02x}", c.r, c.g, c.b, c.a)
-}
-
 macro_rules! tokens {
     ($($(#[$meta:meta])* $variant:ident = $key:literal),+ $(,)?) => {
         /// A stable public colour token a theme may set.

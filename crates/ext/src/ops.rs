@@ -141,11 +141,6 @@ pub fn allowed(granted: &[String], op: &str) -> bool {
     granted.iter().any(|g| g == module || Some(g.as_str()) == wider)
 }
 
-/// Whether the broker answers `op`.
-pub fn is_known(op: &str) -> bool {
-    op == "notify" || OPS.contains(&op)
-}
-
 /// The operations of the modules in `granted`, each as `module.method`
 /// (what [`heronite_ext_runtime::proto::HostToGuest::Activate`] carries so
 /// `heronite:<module>` can refuse a method that does not exist).

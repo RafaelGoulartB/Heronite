@@ -106,11 +106,6 @@ impl IndexEntry {
     pub fn supported(&self) -> bool {
         self.api <= API_VERSION
     }
-
-    /// Whether it names one zip ([`Self::package`]) rather than two files.
-    pub fn is_package(&self) -> bool {
-        self.package.is_some()
-    }
 }
 
 /// A list, read and checked.

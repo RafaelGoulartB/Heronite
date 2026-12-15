@@ -65,11 +65,7 @@ pub fn monitor_under_pointer(monitors: &[Monitor], x: i32, y: i32) -> Option<&Mo
         .or_else(|| monitors.first())
 }
 
-/// `timestampName`: `YYYY-MM-DD_HH-MM-SS-mmm.png` (local time).
-pub fn timestamp_name(now: NaiveDateTime) -> String {
-    format!("{}.png", timestamp_stem(now))
-}
-
+/// `YYYY-MM-DD_HH-MM-SS-mmm` (local time).
 fn timestamp_stem(now: NaiveDateTime) -> String {
     format!(
         "{:04}-{:02}-{:02}_{:02}-{:02}-{:02}-{:03}",

@@ -1,8 +1,6 @@
 //! What a bulk metadata job is asked to do and what it reports: how it treats what a game has
 //! ([`UpdateMode`]).
 
-use std::sync::Arc;
-
 use heronite_data::cover_family::CoverFamily;
 use heronite_data::settings::ALL_FIELDS;
 use indexmap::IndexMap;
@@ -74,23 +72,6 @@ impl BulkArgs {
     /// the tall cover and its source included, as it is.
     pub fn download_covers(games: Vec<BulkItem>, family: CoverFamily) -> Self {
         Self { kind: JobKind::Covers(family), ..Self::update(games, UpdateMode::Fill, Some(vec![family.field().to_owned()]), None) }
-    }
-
-    /// Every field `source` gives, from that source only.
-    pub fn only_source(games: Vec<BulkItem>, mode: UpdateMode, source: &str) -> Self {
-        Self::update(games, mode, None, Some(vec![source.to_owned()]))
-    }
-
-    /// The older dialog's options: "Skip games that already have metadata",
-    /// "Keep fields edited by hand", "Copy covers locally".
-    pub fn legacy(games: Vec<BulkItem>, skip_existing: bool, keep_manual: bool, copy_covers: bool) -> Self {
-        Self {
-            games,
-            overwrite_existing: Some(!skip_existing),
-            preserve_manual: Some(keep_manual),
-            download_images: Some(copy_covers),
-            ..Default::default()
-        }
     }
 }
 
@@ -210,11 +191,6 @@ impl BulkProgress {
             }
         }
         t
-    }
-
-    /// The result of `key` in this job, if done.
-    pub fn result_for(&self, key: &str) -> Option<&Arc<GameResult>> {
-        self.results.iter().find(|r| r.key == key)
     }
 }
 

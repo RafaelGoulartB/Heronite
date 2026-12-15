@@ -225,11 +225,6 @@ impl Repository {
         format!("https://api.github.com/repos/{}/releases", self.github())
     }
 
-    /// The public release feed (not part of GitHub's API).
-    pub fn feed_url(self) -> String {
-        format!("https://github.com/{}/releases.atom", self.github())
-    }
-
     /// `type` stored in `wine-downloader-info.json`, also the name shown.
     pub fn kind(self) -> &'static str {
         self.spec().kind
@@ -333,13 +328,6 @@ fn pick_checksum<'a>(assets: &'a [GhAsset], archive: &str, stem: &str) -> Option
     let names: Vec<String> =
         [archive, stem].iter().flat_map(|base| ["sha512sum", "sha256sum"].map(|ext| format!("{base}.{ext}"))).collect();
     names.iter().find_map(|n| assets.iter().find(|a| &a.name == n))
-}
-
-/// Parses the GitHub releases response. Returns the releases (newest first,
-/// as GitHub lists them) with the synthetic `<type>-latest` entry first: the
-/// newest plain build that is not a pre-release.
-pub fn parse_releases(repo: Repository, json: &str) -> Result<Vec<WineVersionInfo>> {
-    parse_releases_for_source(&Source::Builtin(repo), json, ARM)
 }
 
 pub(crate) fn parse_releases_for_source(source: &Source, json: &str, arm: bool) -> Result<Vec<WineVersionInfo>> {

@@ -4,9 +4,9 @@ use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
 
 use windows_sys::Win32::System::Registry::{
-    RegCloseKey, RegDeleteKeyValueW, RegDeleteTreeW, RegEnumKeyExW, RegEnumValueW, RegGetValueW, RegOpenKeyExW, RegSetKeyValueW, HKEY,
-    HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_ENUMERATE_SUB_KEYS, KEY_QUERY_VALUE, REG_DWORD, REG_EXPAND_SZ, REG_SZ, RRF_RT_REG_BINARY,
-    RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
+    RegCloseKey, RegDeleteKeyValueW, RegEnumKeyExW, RegEnumValueW, RegGetValueW, RegOpenKeyExW, RegSetKeyValueW, HKEY, HKEY_CURRENT_USER,
+    HKEY_LOCAL_MACHINE, KEY_ENUMERATE_SUB_KEYS, KEY_QUERY_VALUE, REG_DWORD, REG_EXPAND_SZ, REG_SZ, RRF_RT_REG_BINARY, RRF_RT_REG_DWORD,
+    RRF_RT_REG_SZ,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -217,18 +217,6 @@ pub fn delete_value(hive: Hive, key: &str, name: &str) -> std::io::Result<()> {
     let r = unsafe { RegDeleteKeyValueW(root(hive), key.as_ptr(), name.as_ptr()) };
     match r {
         // ERROR_FILE_NOT_FOUND: no such key or value.
-        2 => Ok(()),
-        r => result(r),
-    }
-}
-
-/// Removes the key `key` and every key and value below it; fine when it is
-/// not there.
-pub fn delete_tree(hive: Hive, key: &str) -> std::io::Result<()> {
-    let key = wide(key);
-    // SAFETY: `key` is NUL-terminated.
-    match unsafe { RegDeleteTreeW(root(hive), key.as_ptr()) } {
-        // ERROR_FILE_NOT_FOUND: no such key.
         2 => Ok(()),
         r => result(r),
     }
