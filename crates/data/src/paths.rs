@@ -272,6 +272,12 @@ impl DataPaths {
     pub fn store_cache(&self, name: &str) -> PathBuf {
         self.j("store_cache").join(format!("{name}.json"))
     }
+    /// `store_cache/offers/`: the free-games shelf's cached feeds and the
+    /// art it downloads (`heronite-offers`). A cache, like the rest of
+    /// `store_cache`.
+    pub fn offers_cache_dir(&self) -> PathBuf {
+        self.j("store_cache/offers")
+    }
     /// `store_cache/sources/<id>/`: what a metadata source downloads (a
     /// database it is asked from). A cache: backups leave it out and nothing
     /// syncs it between PCs.

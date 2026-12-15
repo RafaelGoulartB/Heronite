@@ -36,6 +36,7 @@ pub struct Pages {
     itch: Option<AnyView>,
     steam: Option<AnyView>,
     xbox: Option<AnyView>,
+    offers: Option<AnyView>,
     battlenet: Option<AnyView>,
     ea: Option<AnyView>,
     ubisoft: Option<AnyView>,
@@ -449,6 +450,7 @@ impl CollectionView {
                     | Page::Itch
                     | Page::Steam
                     | Page::Xbox
+                    | Page::Offers
                     | Page::BattleNet
                     | Page::Ea
                     | Page::Ubisoft
@@ -754,7 +756,15 @@ impl CollectionView {
             Page::Ea => set_client_shown::<pages::clients::EaKind>(&p.ea, false, cx),
             Page::Ubisoft => set_client_shown::<pages::clients::UbisoftKind>(&p.ubisoft, false, cx),
             Page::Rockstar => set_client_shown::<pages::clients::RockstarKind>(&p.rockstar, false, cx),
-            Page::Collection | Page::Epic | Page::Gog | Page::Amazon | Page::Itch | Page::Steam | Page::Xbox | Page::Ext(_) => {}
+            Page::Collection
+            | Page::Epic
+            | Page::Gog
+            | Page::Amazon
+            | Page::Itch
+            | Page::Steam
+            | Page::Xbox
+            | Page::Offers
+            | Page::Ext(_) => {}
         }
     }
 
@@ -823,6 +833,11 @@ impl CollectionView {
                 v.update(cx, |p, cx| p.refresh(cx));
             }
         }
+        if page == Page::Offers {
+            if let Some(v) = self.pages.offers.clone().and_then(|v| v.downcast::<pages::offers::OffersPage>().ok()) {
+                v.update(cx, |p, cx| p.refresh(cx));
+            }
+        }
         if page == Page::Statistics {
             // Hand the page the library after the slot below is filled.
             cx.defer_in(window, |this, _, cx| this.offer_stats_data(cx));
@@ -837,6 +852,7 @@ impl CollectionView {
             Page::Itch => self.pages.itch.is_none(),
             Page::Steam => self.pages.steam.is_none(),
             Page::Xbox => self.pages.xbox.is_none(),
+            Page::Offers => self.pages.offers.is_none(),
             Page::BattleNet => self.pages.battlenet.is_none(),
             Page::Ea => self.pages.ea.is_none(),
             Page::Ubisoft => self.pages.ubisoft.is_none(),
@@ -904,6 +920,12 @@ impl CollectionView {
                 self.pages.subs.push(cx.subscribe_in(&v, window, Self::on_page_event));
                 self.pages.hooks.insert(Page::Xbox, crate::console::PadHook::new(&v));
                 self.pages.xbox = Some(v.into());
+            }
+            Page::Offers => {
+                let v = cx.new(|cx| pages::offers::OffersPage::new(ctx, window, cx));
+                self.pages.subs.push(cx.subscribe_in(&v, window, Self::on_page_event));
+                self.pages.hooks.insert(Page::Offers, crate::console::PadHook::new(&v));
+                self.pages.offers = Some(v.into());
             }
             Page::BattleNet => {
                 let v = cx.new(|cx| pages::clients::BattleNetPage::new(ctx, window, cx));
@@ -975,6 +997,7 @@ impl CollectionView {
         if Page::Xbox.available() {
             list::<pages::xbox::XboxPage>(Page::Xbox, &p.xbox, &ctx, cx, &mut out);
         }
+        list::<pages::offers::OffersPage>(Page::Offers, &p.offers, &ctx, cx, &mut out);
         list::<pages::clients::BattleNetPage>(Page::BattleNet, &p.battlenet, &ctx, cx, &mut out);
         list::<pages::clients::EaPage>(Page::Ea, &p.ea, &ctx, cx, &mut out);
         list::<pages::clients::UbisoftPage>(Page::Ubisoft, &p.ubisoft, &ctx, cx, &mut out);
@@ -1009,6 +1032,7 @@ impl CollectionView {
             Page::Itch => run::<pages::store::ItchPage>(&p.itch, id, window, cx),
             Page::Steam => run::<pages::steam::SteamPage>(&p.steam, id, window, cx),
             Page::Xbox => run::<pages::xbox::XboxPage>(&p.xbox, id, window, cx),
+            Page::Offers => run::<pages::offers::OffersPage>(&p.offers, id, window, cx),
             Page::BattleNet => run::<pages::clients::BattleNetPage>(&p.battlenet, id, window, cx),
             Page::Ea => run::<pages::clients::EaPage>(&p.ea, id, window, cx),
             Page::Ubisoft => run::<pages::clients::UbisoftPage>(&p.ubisoft, id, window, cx),
@@ -1038,6 +1062,7 @@ impl CollectionView {
             Page::Itch => modal::<pages::store::ItchPage>(&p.itch, cx),
             Page::Steam => modal::<pages::steam::SteamPage>(&p.steam, cx),
             Page::Xbox => modal::<pages::xbox::XboxPage>(&p.xbox, cx),
+            Page::Offers => modal::<pages::offers::OffersPage>(&p.offers, cx),
             Page::BattleNet => modal::<pages::clients::BattleNetPage>(&p.battlenet, cx),
             Page::Ea => modal::<pages::clients::EaPage>(&p.ea, cx),
             Page::Ubisoft => modal::<pages::clients::UbisoftPage>(&p.ubisoft, cx),
@@ -1097,6 +1122,7 @@ impl CollectionView {
             Page::Itch => close::<pages::store::ItchPage>(&p.itch, window, cx),
             Page::Steam => close::<pages::steam::SteamPage>(&p.steam, window, cx),
             Page::Xbox => close::<pages::xbox::XboxPage>(&p.xbox, window, cx),
+            Page::Offers => close::<pages::offers::OffersPage>(&p.offers, window, cx),
             Page::BattleNet => close::<pages::clients::BattleNetPage>(&p.battlenet, window, cx),
             Page::Ea => close::<pages::clients::EaPage>(&p.ea, window, cx),
             Page::Ubisoft => close::<pages::clients::UbisoftPage>(&p.ubisoft, window, cx),
@@ -1255,6 +1281,7 @@ impl CollectionView {
             Page::Itch => self.pages.itch.clone(),
             Page::Steam => self.pages.steam.clone(),
             Page::Xbox => self.pages.xbox.clone(),
+            Page::Offers => self.pages.offers.clone(),
             Page::BattleNet => self.pages.battlenet.clone(),
             Page::Ea => self.pages.ea.clone(),
             Page::Ubisoft => self.pages.ubisoft.clone(),
@@ -1279,6 +1306,7 @@ impl CollectionView {
             Page::Itch => self.pages.itch.clone(),
             Page::Steam => self.pages.steam.clone(),
             Page::Xbox => self.pages.xbox.clone(),
+            Page::Offers => self.pages.offers.clone(),
             Page::BattleNet => self.pages.battlenet.clone(),
             Page::Ea => self.pages.ea.clone(),
             Page::Ubisoft => self.pages.ubisoft.clone(),

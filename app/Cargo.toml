@@ -45,6 +45,7 @@ heronite-epic = { path = "../crates/epic" }
 # General extensions (extension.toml): installed packages, their processes and brokers.
 heronite-ext = { path = "../crates/ext" }
 heronite-gog = { path = "../crates/gog" }
+heronite-offers = { path = "../crates/offers" }
 heronite-amazon = { path = "../crates/amazon" }
 heronite-itch = { path = "../crates/itch" }
 heronite-update = { path = "../crates/update" }
