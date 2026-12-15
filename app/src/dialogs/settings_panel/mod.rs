@@ -112,6 +112,7 @@ const INPUTS: &[(&str, Bind, &str)] = &[
     ("wrap.exe", Bind::Scratch, n_!("New Wrapper")),
     ("wrap.args", Bind::Scratch, n_!("Wrapper Arguments")),
     ("steamLine", Bind::SteamLine, n_!("Empty: Steam's defaults")),
+    ("steamLaunchCommand", s(heronite_launch::steam_command::KEY), heronite_launch::steam_command::DEFAULT),
     ("select.filter", Bind::Scratch, n_!("Search\u{2026}")),
     ("wt.search", Bind::Scratch, n_!("Search components\u{2026}")),
     ("reshade.repo", Bind::Scratch, "https://github.com/…"),

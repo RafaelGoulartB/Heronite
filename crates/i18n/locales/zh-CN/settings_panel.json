@@ -599,5 +599,8 @@
   "Screen {n} (main)": "屏幕 {n}（主屏）",
   "Applies the next time the window opens. Screens are numbered from left to right. If the screen is not connected, the window opens where it was left.": "窗口下次打开时生效。屏幕从左到右编号。如果该屏幕未连接，窗口会在上次的位置打开。",
   "Applies the next time the window opens.": "窗口下次打开时生效。",
-  "A screen that is not connected": "未连接的屏幕"
+  "A screen that is not connected": "未连接的屏幕",
+  "Restore default": "恢复默认",
+  "Steam launch command": "Steam 游戏启动命令",
+  "What Play runs for Steam games, to start them with another Steam client, such as Aurora. {token} is the game's Steam ID.": "“开始游戏”为 Steam 游戏运行的命令，用于通过其他 Steam 客户端（例如 Aurora）启动。{token} 是游戏的 Steam ID。"
 }

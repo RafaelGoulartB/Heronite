@@ -543,7 +543,9 @@ text size) and applies it.
   or unreadable changes nothing.
 
 - **heronite-steam:** Steam games keep launching through Steam
-  (`steam://rungameid`), with Steam's Proton and prefix. Their game settings
+  (`steam://rungameid`), with Steam's Proton and prefix, unless Settings → General → "Steam launch command"
+  names another client such as Aurora (`heronite_launch::steam_command`: a URI is opened, a command line runs in the
+  game's folder, `{id}` is the app ID; the session then follows the processes in that folder). Their game settings
   tabs edit what Steam stores per game instead: the compatibility tool and the
   launch options line. `options` maps the line to the panel's settings keys
   and back (lines with shell syntax are only edited as text). While Steam

@@ -863,7 +863,14 @@ impl SettingsPanel {
                 Some(tr!("Only when Steam was not running before Heronite started the game")),
                 false,
             ),
+            self.c_text("steamLaunchCommand", tr!("Steam launch command"), cx),
         ]);
+        if !self.input_text("steamLaunchCommand", cx).trim().is_empty() {
+            v.push(Self::c_do("steam-command-restore", tr!("Restore default"), Icon::Replay, true, |this, window, cx| {
+                this.set_input("steamLaunchCommand", "", window, cx);
+                this.commit("steamLaunchCommand", cx);
+            }));
+        }
         // Only where the desktop can say which window has the focus.
         if heronite_overlay::game_window::tells_focus() {
             v.push(self.c_toggle(

@@ -52,6 +52,7 @@ pub mod scripts;
 pub mod settings;
 pub mod shared_folders;
 pub mod steam;
+pub mod steam_command;
 pub mod steam_extras;
 pub mod steam_launcher;
 pub mod store_tools;
