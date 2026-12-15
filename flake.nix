@@ -37,9 +37,13 @@
       });
 
       # Builds the package, which runs its install check (the binaries start,
-      # the desktop file and the AppStream metadata are valid).
+      # the desktop file and the AppStream metadata are valid). ci-fast is the
+      # same package unoptimised, which pull-request CI builds.
       checks = forAllSystems (pkgs: {
         inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) heronite;
+        ci-fast = self.packages.${pkgs.stdenv.hostPlatform.system}.heronite.override {
+          fastBuild = true;
+        };
       });
 
       # `nix develop`: the toolchain and libraries for `cargo build` and

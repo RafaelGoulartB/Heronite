@@ -1,16 +1,28 @@
 #!/usr/bin/env python3
 """Compute the affected Cargo workspace packages for a pull request.
 
-On pushes to main, workflow_dispatch, or changes to workspace-wide files
-(Cargo.toml, Cargo.lock, .cargo/, vendored GPUI patches, CI scripts), falls
-back to `--workspace`. On pull requests touching a subset of crates, prints
-the minimal `-p <pkg>` flags covering every changed crate plus all of its
-transitive reverse dependents in the workspace.
+On pushes to main, workflow_dispatch, changes to workspace-wide files
+(Cargo.toml, Cargo.lock, .cargo/, vendored GPUI patches, CI scripts),
+unmapped paths, or pull requests that reach every workspace crate, both
+clippy and tests fall back to `--workspace`.
+
+On pull requests touching a subset of crates, clippy and tests get separate
+`-p <pkg>` lists:
+
+* `clippy_args` covers every changed crate plus all of its transitive reverse
+  dependents. `cargo clippy --all-targets` type-checks every dependent's lib,
+  bin and test targets, so cross-crate API, type and cfg breakage still fails
+  the pull request.
+* `test_args` covers only the directly changed crates, so a library edit does
+  not compile, link and run every dependent's test binary (notably the large
+  `heronite` app). The push to main still runs the full workspace tests.
 
 When any Rust source file under `app/src/` or `crates/*/src/` changes, the
-test arguments also include `heronite-i18n` (without expanding its reverse
-dependents) so `crates/i18n/tests/coverage.rs` still verifies `tr!` keys on
-every pull request.
+test arguments also include `heronite-i18n` so `crates/i18n/tests/coverage.rs`
+still verifies `tr!` keys on every pull request.
+
+Outputs: `scope`, `run_rust`, `clippy_args`, `test_args`, `clippy_reason`,
+`test_reason`, and `reason` (kept for compatibility; same as `clippy_reason`).
 """
 
 from __future__ import annotations
@@ -145,6 +157,20 @@ def git_changed_files(base: str, head: str) -> list[str] | None:
     return [line.strip() for line in out.splitlines() if line.strip()]
 
 
+def workspace_result(pkg_dirs: dict[str, Path], reason: str) -> dict[str, object]:
+    return {
+        "scope": "workspace",
+        "run_rust": True,
+        "clippy_args": "--workspace",
+        "test_args": "--workspace",
+        "packages": sorted(pkg_dirs),
+        "clippy_packages": sorted(pkg_dirs),
+        "reason": reason,
+        "clippy_reason": reason,
+        "test_reason": reason,
+    }
+
+
 def classify_files(
     files: list[str],
     pkg_dirs: dict[str, Path],
@@ -170,14 +196,7 @@ def classify_files(
             continue
 
         if path in GLOBAL_FILES or any(path.startswith(p) for p in GLOBAL_PREFIXES):
-            return {
-                "scope": "workspace",
-                "run_rust": True,
-                "clippy_args": "--workspace",
-                "test_args": "--workspace",
-                "packages": sorted(pkg_dirs),
-                "reason": f"global file changed: {path}",
-            }
+            return workspace_result(pkg_dirs, f"global file changed: {path}")
 
         if path.startswith("crates/i18n/locales/"):
             direct_only.add("heronite-i18n")
@@ -211,14 +230,7 @@ def classify_files(
             continue
 
         # Unknown top-level path: fail safe to full workspace.
-        return {
-            "scope": "workspace",
-            "run_rust": True,
-            "clippy_args": "--workspace",
-            "test_args": "--workspace",
-            "packages": sorted(pkg_dirs),
-            "reason": f"unmapped path changed: {path}",
-        }
+        return workspace_result(pkg_dirs, f"unmapped path changed: {path}")
 
     if not seeds and not direct_only:
         return {
@@ -227,34 +239,37 @@ def classify_files(
             "clippy_args": "",
             "test_args": "",
             "packages": [],
+            "clippy_packages": [],
             "reason": "no Rust crates affected",
+            "clippy_reason": "no Rust crates affected",
+            "test_reason": "no Rust crates affected",
         }
 
     affected = transitive_reverse_deps(seeds, rev_deps) | direct_only
     if len(affected) >= len(pkg_dirs):
-        return {
-            "scope": "workspace",
-            "run_rust": True,
-            "clippy_args": "--workspace",
-            "test_args": "--workspace",
-            "packages": sorted(pkg_dirs),
-            "reason": f"all {len(pkg_dirs)} crates affected",
-        }
+        return workspace_result(pkg_dirs, f"all {len(pkg_dirs)} crates affected")
 
+    # Clippy checks every transitive reverse dependent (cheap, and it catches
+    # cross-crate breakage); tests run only for the directly changed crates.
+    direct = seeds | direct_only
     clippy_pkgs = sorted(affected)
-    test_pkgs = set(affected)
+    test_pkgs = set(direct)
     if rust_src_touched and "heronite-i18n" in pkg_dirs:
         test_pkgs.add("heronite-i18n")
     test_pkgs_sorted = sorted(test_pkgs)
 
-    total_seeds = len(seeds | direct_only)
+    clippy_reason = f"{len(direct)} changed -> {len(clippy_pkgs)} affected crate(s)"
+    test_reason = f"{len(test_pkgs_sorted)} changed/direct crate(s)"
     return {
         "scope": "packages",
         "run_rust": True,
         "clippy_args": " ".join(f"-p {p}" for p in clippy_pkgs),
         "test_args": " ".join(f"-p {p}" for p in test_pkgs_sorted),
         "packages": test_pkgs_sorted,
-        "reason": f"{total_seeds} changed -> {len(clippy_pkgs)} affected crate(s)",
+        "clippy_packages": clippy_pkgs,
+        "reason": clippy_reason,
+        "clippy_reason": clippy_reason,
+        "test_reason": test_reason,
     }
 
 
@@ -272,25 +287,13 @@ def main() -> int:
     if args.files is not None:
         result = classify_files(args.files, pkg_dirs, rev_deps)
     elif args.event != "pull_request":
-        result = {
-            "scope": "workspace",
-            "run_rust": True,
-            "clippy_args": "--workspace",
-            "test_args": "--workspace",
-            "packages": sorted(pkg_dirs),
-            "reason": f"full run for event={args.event}",
-        }
+        result = workspace_result(pkg_dirs, f"full run for event={args.event}")
     else:
         changed = git_changed_files(args.base, args.head)
         if changed is None:
-            result = {
-                "scope": "workspace",
-                "run_rust": True,
-                "clippy_args": "--workspace",
-                "test_args": "--workspace",
-                "packages": sorted(pkg_dirs),
-                "reason": "could not compute git diff; falling back to --workspace",
-            }
+            result = workspace_result(
+                pkg_dirs, "could not compute git diff; falling back to --workspace"
+            )
         else:
             result = classify_files(changed, pkg_dirs, rev_deps)
 
@@ -301,6 +304,8 @@ def main() -> int:
             fh.write(f"clippy_args={result['clippy_args']}\n")
             fh.write(f"test_args={result['test_args']}\n")
             fh.write(f"reason={result['reason']}\n")
+            fh.write(f"clippy_reason={result['clippy_reason']}\n")
+            fh.write(f"test_reason={result['test_reason']}\n")
 
     print(json.dumps(result, indent=2))
     return 0
