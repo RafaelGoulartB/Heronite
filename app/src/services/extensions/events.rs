@@ -107,7 +107,39 @@ impl ExtensionsService {
     }
 
     /// The library was loaded (by the Collection, each reload too).
+    ///
+    /// The extensions get every game, hidden ones too (the broker leaves them
+    /// out for those without `library.read.hidden`): when the Collection left
+    /// them out ("Show hidden games" off), the library is read again with them.
     pub fn library_loaded(&mut self, lib: Arc<Library>, cx: &mut Context<Self>) {
+        self.library_generation += 1;
+        if self.manager.is_none() || !lib.hidden_left_out() {
+            self.host_library(lib, cx);
+            return;
+        }
+        let generation = self.library_generation;
+        let paths = self.data_paths.clone();
+        cx.spawn(async move |this, cx| {
+            let full = cx.background_spawn(async move { Library::load_with(&paths, true) }).await;
+            let full = match full {
+                Ok(full) => Arc::new(full),
+                Err(err) => {
+                    log::warn!("extensions: the library could not be read with the hidden games: {err:#}");
+                    lib
+                }
+            };
+            this.update(cx, |s, cx| {
+                if s.library_generation == generation {
+                    s.host_library(full, cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Gives `lib` to the extensions: `library.loaded` the first time, then what changed.
+    fn host_library(&mut self, lib: Arc<Library>, cx: &mut Context<Self>) {
         let previous = self.host.set_library(lib.clone());
         if self.manager.is_none() {
             return;
@@ -217,6 +249,9 @@ pub(super) fn library_changes(old: &Library, new: &Library, cause_of: &dyn Fn(&s
         if o.title != g.title {
             note(cause_of(&g.key, "title"), &g.key, "title");
         }
+        if o.hidden != g.hidden {
+            note(EventCause::User, &g.key, "hidden");
+        }
         if o.playtime_minutes != g.playtime_minutes || o.last_played != g.last_played {
             note(EventCause::User, &g.key, "playtime");
         }
@@ -235,4 +270,72 @@ pub(super) fn library_changes(old: &Library, new: &Library, cause_of: &dyn Fn(&s
         out.push(ExtEvent::GamesChanged { keys: burst.keys.into_iter().collect(), changed: burst.changed.into_iter().collect(), cause });
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    // Not `super::*`: it would bring `gpui_kit`'s own `test` macro over `#[test]`.
+    use heronite_data::library::Library;
+    use heronite_data::sideload::{self, SideloadPlatform, SideloadSpec};
+    use heronite_data::DataPaths;
+    use heronite_ext::{EventCause, ExtEvent};
+
+    use super::library_changes;
+
+    fn two_games(dir: &std::path::Path) -> DataPaths {
+        let paths = DataPaths::at(dir);
+        let spec = |name: &str| SideloadSpec {
+            app_name: name.into(),
+            title: name.into(),
+            executable: format!("/opt/{name}/run"),
+            platform: SideloadPlatform::Linux,
+            art_cover: String::new(),
+            art_square: String::new(),
+            browser_url: String::new(),
+            custom_user_agent: String::new(),
+            launch_full_screen: false,
+            run_as: None,
+            install: false,
+            install_folder: String::new(),
+            command: String::new(),
+        };
+        sideload::save_games(&paths, &[spec("Shown"), spec("Secret")]).unwrap();
+        paths
+    }
+
+    fn hide(paths: &DataPaths, on: bool) {
+        heronite_data::config_games::set_hidden(paths, &[("Secret".into(), "Secret".into(), on)]).unwrap();
+    }
+
+    fn changes(old: &Library, new: &Library) -> Vec<ExtEvent> {
+        library_changes(old, new, &|_, _| EventCause::User)
+    }
+
+    #[test]
+    fn the_library_with_hidden_games_changes_nothing_when_read_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = two_games(dir.path());
+        hide(&paths, true);
+        // "Show hidden games" on and off: the Collection reads the library
+        // with and without them; the extensions keep the full one both times.
+        let full = Library::load_with(&paths, true).unwrap();
+        assert!(full.get("sideload_Secret").is_some_and(|g| g.hidden) && !full.hidden_left_out());
+        let shown = Library::load(&paths).unwrap();
+        assert!(shown.hidden_left_out() && shown.get("sideload_Secret").is_none());
+        assert!(changes(&full, &Library::load_with(&paths, true).unwrap()).is_empty());
+    }
+
+    #[test]
+    fn hiding_a_game_is_a_change_not_a_removal() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = two_games(dir.path());
+        let before = Library::load_with(&paths, true).unwrap();
+        hide(&paths, true);
+        let after = Library::load_with(&paths, true).unwrap();
+        let hidden =
+            || ExtEvent::GamesChanged { keys: vec!["sideload_Secret".into()], changed: vec!["hidden".into()], cause: EventCause::User };
+        assert_eq!(changes(&before, &after), [hidden()]);
+        hide(&paths, false);
+        assert_eq!(changes(&after, &Library::load_with(&paths, true).unwrap()), [hidden()]);
+    }
 }

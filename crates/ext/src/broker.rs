@@ -233,7 +233,7 @@ impl RuntimeBroker {
             return None;
         }
         let game = self.library.get_game(key).ok()??;
-        redact_game(&ctx, game)
+        self.redact(&ctx, game)
     }
 
     /// Sets the synced `[[data]]` key `key` of `ext_id` (of game `game_key`, or
@@ -256,8 +256,28 @@ impl RuntimeBroker {
         done
     }
 
+    /// Whether the extension of `m` sees hidden games now: `library.read.hidden`
+    /// in force, and the games not locked behind the PIN.
+    pub(crate) fn reads_hidden(&self, m: &Manifest, grants: &GrantStore) -> bool {
+        read_active(m, grants, LibraryReadScope::Hidden) && !self.library.hidden_locked()
+    }
+
     fn hidden_to(&self, ctx: &ExtRuntimeContext, key: &str) -> bool {
-        !read_active(&ctx.manifest, &ctx.grants, LibraryReadScope::Hidden) && self.is_hidden(key)
+        !self.reads_hidden(&ctx.manifest, &ctx.grants) && self.is_hidden(key)
+    }
+
+    /// Refuses game `key` when it is hidden to `ctx`'s extension, as if the
+    /// library had no such game.
+    fn need_visible(&self, ctx: &ExtRuntimeContext, key: &str) -> Result<(), String> {
+        if self.hidden_to(ctx, key) {
+            return Err(format!("no game {key} in the library"));
+        }
+        Ok(())
+    }
+
+    /// `g` as `ctx`'s extension may see it (see [`redact_for`]).
+    fn redact(&self, ctx: &ExtRuntimeContext, g: GameRecord) -> Option<GameRecord> {
+        redact_for(&ctx.manifest, &ctx.grants, self.reads_hidden(&ctx.manifest, &ctx.grants), g)
     }
 
     /// Whether the library marks game `key` hidden (a game it does not know
@@ -575,7 +595,7 @@ impl RuntimeBroker {
                 self.need_read(ctx, call, LibraryReadScope::Games)?;
                 let key = req_str(&args, "key").or_else(|_| req_str(&args, "id"))?;
                 let game = self.library.get_game(key)?;
-                let filtered = game.and_then(|g| redact_game(ctx, g));
+                let filtered = game.and_then(|g| self.redact(ctx, g));
                 serde_json::to_value(filtered).map_err(|e| e.to_string())
             }
             "games.query" | "library.query" => {
@@ -588,7 +608,7 @@ impl RuntimeBroker {
                 query.limit = query.limit.clamp(1, MAX_QUERY_LIMIT);
                 // Hidden games are filtered by the library before paging, so
                 // a page is never short for an extension that cannot see them.
-                if !read_active(&ctx.manifest, &ctx.grants, LibraryReadScope::Hidden) {
+                if !self.reads_hidden(&ctx.manifest, &ctx.grants) {
                     let mut filter = match query.filter.take() {
                         Some(Value::Object(map)) => map,
                         _ => serde_json::Map::new(),
@@ -597,7 +617,7 @@ impl RuntimeBroker {
                     query.filter = Some(Value::Object(filter));
                 }
                 let games = self.library.query_games(&query)?;
-                let filtered: Vec<GameRecord> = games.into_iter().filter_map(|g| redact_game(ctx, g)).take(query.limit).collect();
+                let filtered: Vec<GameRecord> = games.into_iter().filter_map(|g| self.redact(ctx, g)).take(query.limit).collect();
                 serde_json::to_value(filtered).map_err(|e| e.to_string())
             }
             "games.statuses" | "library.statuses" => {
@@ -632,7 +652,7 @@ impl RuntimeBroker {
                 self.need_read(ctx, call, LibraryReadScope::Playtime)?;
                 let days = args.get("days").and_then(Value::as_u64).unwrap_or(30).clamp(1, 3650) as u32;
                 let mut stats = self.library.stats_period(days)?;
-                if !read_active(&ctx.manifest, &ctx.grants, LibraryReadScope::Hidden) {
+                if !self.reads_hidden(&ctx.manifest, &ctx.grants) {
                     stats.top_games.retain(|(key, _)| !self.is_hidden(key));
                 }
                 serde_json::to_value(stats).map_err(|e| e.to_string())
@@ -642,6 +662,9 @@ impl RuntimeBroker {
                 let changes: Vec<LibraryChange> =
                     serde_json::from_value(args.get("changes").cloned().ok_or_else(|| "applyBatch requires \"changes\"".to_owned())?)
                         .map_err(|e| format!("invalid changes: {e}"))?;
+                for change in &changes {
+                    self.need_visible(ctx, &change.game_key)?;
+                }
                 for scope in needed_write_scopes(&changes) {
                     let key = format!("library.write.{}", crate::manifest::enum_text(&scope));
                     self.need(ctx, call, ctx.manifest.permissions.library.write.contains(&scope), &key)?;
@@ -714,12 +737,14 @@ impl RuntimeBroker {
             "launch.start" => {
                 self.need(ctx, call, ctx.manifest.permissions.launch.control, "launch.control")?;
                 let key = req_str(&args, "key")?;
+                self.need_visible(ctx, key)?;
                 self.library.launch_command(key)?;
                 Ok(json!(true))
             }
             "launch.stop" => {
                 self.need(ctx, call, ctx.manifest.permissions.launch.control, "launch.control")?;
                 let key = req_str(&args, "key")?;
+                self.need_visible(ctx, key)?;
                 self.library.stop_command(key)?;
                 Ok(json!(true))
             }
@@ -736,6 +761,7 @@ impl RuntimeBroker {
                 self.need(ctx, call, ctx.manifest.permissions.images.palette, "images.palette")?;
                 self.need_read(ctx, call, LibraryReadScope::Art)?;
                 let key = req_str(&args, "gameKey").or_else(|_| req_str(&args, "key"))?;
+                self.need_visible(ctx, key)?;
                 let Some(path) = self.library.cover_path(key)? else {
                     return Ok(Value::Null);
                 };
@@ -752,6 +778,7 @@ impl RuntimeBroker {
                 self.need(ctx, call, ctx.manifest.permissions.images.render, "images.render")?;
                 let src_path = if let Some(game_key) = opt_str(&args, "gameKey") {
                     self.need_read(ctx, call, LibraryReadScope::Art)?;
+                    self.need_visible(ctx, game_key)?;
                     self.library.cover_path(game_key)?.ok_or_else(|| format!("game \"{game_key}\" has no cover image"))?
                 } else {
                     let handle = req_handle(&args, "srcHandle")?;
@@ -809,21 +836,25 @@ impl RuntimeBroker {
 
             "app.openMetadataEditor" => {
                 let key = req_str(&args, "key")?;
+                self.need_visible(ctx, key)?;
                 self.library.open_metadata_editor(key)?;
                 Ok(json!(true))
             }
             "app.openCovers" => {
                 let key = req_str(&args, "key")?;
+                self.need_visible(ctx, key)?;
                 self.library.open_covers(key)?;
                 Ok(json!(true))
             }
             "app.openGameSettings" => {
                 let key = req_str(&args, "key")?;
+                self.need_visible(ctx, key)?;
                 self.library.open_game_settings(key)?;
                 Ok(json!(true))
             }
             "app.fetchMetadata" => {
                 let key = req_str(&args, "key")?;
+                self.need_visible(ctx, key)?;
                 self.library.fetch_metadata(key)?;
                 Ok(json!(true))
             }
@@ -1260,15 +1291,12 @@ pub(crate) fn read_active(m: &Manifest, grants: &GrantStore, scope: LibraryReadS
     !m.permissions.covers_optional(&key) || grants.is_optional_approved(&key)
 }
 
-/// `g` as `ctx`'s extension may see it: what its read scopes (the ones in
-/// force) do not cover is taken out, and a hidden game is not shown at all.
-pub(crate) fn redact_game(ctx: &ExtRuntimeContext, g: GameRecord) -> Option<GameRecord> {
-    redact_for(&ctx.manifest, &ctx.grants, g)
-}
-
-pub(crate) fn redact_for(m: &Manifest, grants: &GrantStore, mut g: GameRecord) -> Option<GameRecord> {
+/// `g` as the extension of `m` may see it: what its read scopes (the ones in
+/// force) do not cover is taken out, and a hidden game is not shown at all
+/// unless it `reads_hidden` ([`RuntimeBroker::reads_hidden`]).
+pub(crate) fn redact_for(m: &Manifest, grants: &GrantStore, reads_hidden: bool, mut g: GameRecord) -> Option<GameRecord> {
     let has = |scope| read_active(m, grants, scope);
-    if g.hidden && !has(LibraryReadScope::Hidden) {
+    if g.hidden && !reads_hidden {
         return None;
     }
     if !has(LibraryReadScope::Playtime) {

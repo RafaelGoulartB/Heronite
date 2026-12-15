@@ -193,3 +193,33 @@ fn a_page_of_games_is_the_slice_of_the_whole_list() {
     assert_eq!(host.query_games(&none).unwrap(), reference(&host, &none));
     assert_eq!(host.query_games(&none).unwrap().len(), 1);
 }
+
+#[test]
+fn the_library_read_by_the_host_itself_has_the_hidden_games() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = DataPaths::at(dir.path());
+    let spec = |name: &str| sideload::SideloadSpec {
+        app_name: name.into(),
+        title: name.into(),
+        executable: format!("/opt/{name}/run"),
+        platform: SideloadPlatform::Linux,
+        art_cover: String::new(),
+        art_square: String::new(),
+        browser_url: String::new(),
+        custom_user_agent: String::new(),
+        launch_full_screen: false,
+        run_as: None,
+        install: false,
+        install_folder: String::new(),
+        command: String::new(),
+    };
+    sideload::save_games(&paths, &[spec("Shown"), spec("Secret")]).unwrap();
+    heronite_data::config_games::set_hidden(&paths, &[("Secret".into(), "Secret".into(), true)]).unwrap();
+    let (tx, _rx) = unbounded();
+    let host = AppLibraryHost::new(paths, tx);
+    let secret = host.get_game("sideload_Secret").unwrap().expect("the hidden game is in the library");
+    assert!(secret.hidden);
+    let all = host.query_games(&GameQuery { limit: 10, ..Default::default() }).unwrap();
+    assert_eq!(all.iter().filter(|g| g.hidden).count(), 1, "the broker, not the host, leaves hidden games out");
+    assert!(!host.hidden_locked(), "no PIN: the hidden games are not locked");
+}

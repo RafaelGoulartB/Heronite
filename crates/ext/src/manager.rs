@@ -472,7 +472,7 @@ impl ExtManager {
         if launch && m.permissions.covers_optional("launch.observe") && !grants.is_optional_approved("launch.observe") {
             return None;
         }
-        if read_active(m, &grants, LibraryReadScope::Hidden) || ev.game_keys().is_empty() {
+        if self.broker.reads_hidden(m, &grants) || ev.game_keys().is_empty() {
             return Some(ev.clone());
         }
         ev.visible_to(&|key| !self.broker.is_hidden(key))
