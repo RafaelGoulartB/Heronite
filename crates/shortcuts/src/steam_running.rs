@@ -212,7 +212,6 @@ pub fn add_with_url_handler(h: &UrlHandler, steam: &Path, game: &GameId, spec: &
 mod tests {
     use super::*;
     use crate::steam_client::testing::start;
-    #[cfg(unix)]
     use serde_json::json;
 
     fn game() -> GameId {
