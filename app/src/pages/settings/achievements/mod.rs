@@ -1,10 +1,3 @@
-//! Settings → Achievements: the RetroAchievements account and the emulators
-//! (`retro`), the optional Steam Web API key, Comet for GOG games (and, on
-//! Windows, the GOG Galaxy service it needs), how achievements show, and
-//! "Update now" for every game. Everything goes through
-//! `services::achievements`, which saves it and reads the games that were
-//! waiting.
-
 mod retro;
 
 use gpui_kit::component::input::InputState;
@@ -25,10 +18,7 @@ use crate::ui::fields::{input_box, labeled, meta_text, on_commit};
 pub struct State {
     retro: retro::State,
     steam_key: Entity<InputState>,
-    /// Windows: GOG Galaxy's service is registered (`None` until the
-    /// section shows).
     galaxy_service: Option<bool>,
-    /// Registering it.
     galaxy_busy: bool,
 }
 
@@ -69,10 +59,6 @@ pub fn shown(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
     service::get(cx).update(cx, |s, cx| s.check_emulators(cx));
 }
 
-/// "Over the game": two made-up achievements' notices in the overlay (one
-/// from Steam, one from RetroAchievements) with the lines chosen below, or a
-/// desktop notification saying why they cannot show (the overlay is off, or
-/// this desktop cannot draw it).
 fn overlay_test(d: &SettingsPage, cx: &mut App) {
     let fields = service::get(cx).read(cx).prefs().notice;
     let shown = crate::overlay::get(cx)

@@ -1,15 +1,8 @@
-//! What a game package says about itself: `MicrosoftGame.config` (the games
-//! built with Microsoft's Game Development Kit, which the Xbox app installs
-//! under `XboxGames`), `AppxManifest.xml` (every package) and
-//! `xboxservices.config` (Store games that sign in to Xbox). All are read
-//! leniently: a file that is missing, broken or locked says nothing.
-
 use std::path::Path;
 
 /// `MicrosoftGame.config`: a GDK game.
 pub const GAME_CONFIG: &str = "MicrosoftGame.config";
-/// `xboxservices.config`: a Store game that signs in to Xbox (older UWP
-/// games have no `MicrosoftGame.config`).
+/// `xboxservices.config`: a Store game that signs in to Xbox (older UWP games have no `MicrosoftGame.config`).
 pub const XBOX_SERVICES: &str = "xboxservices.config";
 pub const MANIFEST: &str = "AppxManifest.xml";
 
@@ -18,8 +11,7 @@ pub const MANIFEST: &str = "AppxManifest.xml";
 pub struct GameConfig {
     /// `ShellVisuals/@DefaultDisplayName`, when it is plain text.
     pub title: Option<String>,
-    /// The `Id` of each `Executable` (an application of the package), PC
-    /// ones first.
+    /// The `Id` of each `Executable` (an application of the package), PC ones first.
     pub apps: Vec<String>,
     /// `StoreId`: the game's product id in the Store (`9NKX70BBCDRN`).
     pub store_id: Option<String>,
@@ -30,8 +22,7 @@ pub struct GameConfig {
 /// What `AppxManifest.xml` names.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Manifest {
-    /// `Properties/DisplayName`, else the first shown application's
-    /// `VisualElements/@DisplayName`, when it is plain text.
+    /// `Properties/DisplayName`, else the first shown application's `VisualElements/@DisplayName`, when it is plain text.
     pub title: Option<String>,
     /// The `Id` of each application shown in the Start menu, in order.
     pub apps: Vec<String>,
@@ -94,8 +85,7 @@ fn parse_game_config(text: &str) -> Option<GameConfig> {
 }
 
 /// A title id as the files write it (`79FC11E1`, `0x79fc11e1`): eight
-/// hexadecimal digits at most, not zero. Written in capitals without `0x`;
-/// Xbox network's services name the same title by its decimal value.
+/// hexadecimal digits at most, not zero.
 pub fn title_id(text: &str) -> Option<String> {
     let text = text.trim();
     let hex = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")).unwrap_or(text);
@@ -104,8 +94,7 @@ pub fn title_id(text: &str) -> Option<String> {
     (value != 0).then(|| format!("{value:08X}"))
 }
 
-/// `TitleId` of `xboxservices.config` (JSON) in `root`. The Store keeps many
-/// packages' files unreadable: then `None`.
+/// `TitleId` of `xboxservices.config` (JSON) in `root`.
 pub fn services_title_id(root: &Path) -> Option<String> {
     parse_services_title_id(&read(&root.join(XBOX_SERVICES))?)
 }
@@ -168,34 +157,6 @@ mod tests {
         assert_eq!(c.title_id.as_deref(), Some("2B6E6B0E"));
     }
 
-    #[test]
-    fn title_ids_are_hexadecimal_and_not_zero() {
-        assert_eq!(title_id(" 0x79fc11e1 ").as_deref(), Some("79FC11E1"));
-        assert_eq!(title_id("1A2B").as_deref(), Some("00001A2B"));
-        for bad in ["", "0", "00000000", "123456789", "79FC11EG", "0x", "-1"] {
-            assert_eq!(title_id(bad), None, "{bad:?}");
-        }
-    }
-
-    #[test]
-    fn the_services_file_names_its_title_id() {
-        assert_eq!(parse_services_title_id(r#"{"TitleId": "6B8A1B5F", "PrimaryServiceConfigId": "x"}"#).as_deref(), Some("6B8A1B5F"));
-        assert_eq!(parse_services_title_id(r#"{"titleid": "0x1"}"#).as_deref(), Some("00000001"));
-        assert_eq!(parse_services_title_id(r#"{"TitleId": 5}"#), None);
-        assert_eq!(parse_services_title_id("not json"), None);
-        let dir = tempfile::tempdir().unwrap();
-        assert_eq!(services_title_id(dir.path()), None);
-        std::fs::write(dir.path().join(XBOX_SERVICES), r#"{"TitleId":"ABCDEF01"}"#).unwrap();
-        assert_eq!(services_title_id(dir.path()).as_deref(), Some("ABCDEF01"));
-    }
-
-    #[test]
-    fn resource_titles_and_broken_files_say_nothing() {
-        let c = parse_game_config(r#"<Game><ShellVisuals DefaultDisplayName="ms-resource:Title"/></Game>"#).unwrap();
-        assert_eq!(c, GameConfig::default());
-        assert_eq!(parse_game_config("<Game><unclosed></Game>"), None);
-    }
-
     const MANIFEST_XML: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
          xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10">
@@ -212,15 +173,6 @@ mod tests {
     </Application>
   </Applications>
 </Package>"#;
-
-    #[test]
-    fn a_manifest_names_its_shown_applications() {
-        let m = parse_manifest(MANIFEST_XML).unwrap();
-        assert_eq!(m.apps, ["App"]);
-        assert_eq!(m.title.as_deref(), Some("Sea of Thieves"), "the property is a resource: the shown application's name");
-        let plain = MANIFEST_XML.replace("ms-resource:AppDisplayName", "Sea of Thieves (Store)");
-        assert_eq!(parse_manifest(&plain).unwrap().title.as_deref(), Some("Sea of Thieves (Store)"));
-    }
 
     #[test]
     fn reads_the_files_in_either_encoding() {

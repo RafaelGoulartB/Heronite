@@ -1,8 +1,3 @@
-//! "Lists…": the lists of themes the gallery reads (the app's own, which
-//! stays, then the ones added), a field to add one by its `https` address
-//! with a word of caution, and Remove on each added list. The themes
-//! installed from a list stay when it is removed.
-
 use std::time::SystemTime;
 
 use gpui_kit::prelude::*;
@@ -19,8 +14,6 @@ use crate::ui::controls::{action_button, button, ButtonKind};
 use crate::ui::fields::{field_label, input_box, meta_text};
 use crate::ui::icon;
 
-/// What a list's row says under its address: how many themes and when it
-/// was read, or why it could not be.
 fn state_of(copy: &ThemeListCopy, now: SystemTime) -> String {
     let entries = copy.index.as_ref().map(|i| i.entries.len());
     match (copy.error.as_ref(), entries, copy.read_at) {

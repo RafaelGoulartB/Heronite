@@ -58,7 +58,6 @@ impl PaletteCommands for EpicPage {
 
     fn run_palette_command(&mut self, id: &str, _window: &mut Window, cx: &mut Context<Self>) {
         match id {
-            // Without the helper the page shows the browser method.
             "login" if login_helper().is_some() => self.start_window_login(cx),
             "logout" => self.confirm_logout = true,
             "eos-check" => self.svc.update(cx, |s, cx| s.eos_check_updates(cx)),

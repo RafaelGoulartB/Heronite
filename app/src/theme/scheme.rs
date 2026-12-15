@@ -1,19 +1,3 @@
-//! Light or dark (Settings → Appearance → Theme). System follows the
-//! desktop's style, which GPUI reads from the XDG settings portal
-//! (`org.freedesktop.appearance color-scheme`). Console mode, the in-game
-//! overlay and Statistics stay dark whatever the setting: their colours are
-//! made for a dark room and dark art.
-//!
-//! Like the appearance, the scheme is a process-wide value every token reads
-//! without a `cx`. The root view of each window says at the start of its
-//! render whether that window is dark only ([`set_dark_only`]): GPUI draws
-//! one window at a time on the UI thread, and the root renders first, so
-//! every token read while a window draws sees its own value.
-//!
-//! A desktop theme ([`super::pack`]) draws over all of this while one is
-//! active and the window is not dark only; [`drawn_as_theme`] draws a
-//! picture in a theme of its own (a preview).
-
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -28,17 +12,14 @@ static DARK_ONLY: AtomicBool = AtomicBool::new(false);
 /// What [`drawn_as`] or [`drawn_as_theme`] forces while `f` builds.
 struct Forced {
     scheme: Scheme,
-    /// `None`: the active desktop theme; `Some(None)`: the app's own look
-    /// (no desktop theme); `Some(Some(t))`: `t`.
+    /// `None`: the active desktop theme; `Some(None)`: the app's own look (no desktop theme); `Some(Some(t))`: `t`.
     theme: Option<Option<Arc<ResolvedTheme>>>,
 }
 
 thread_local! {
-    /// The innermost forcing last; empty while nothing is forced. Per
-    /// thread: the UI thread builds every window's elements.
+    /// The innermost forcing last; empty while nothing is forced.
     static FORCED: RefCell<Vec<Forced>> = const { RefCell::new(Vec::new()) };
-    /// Nesting depth of [`FORCED`]: 0 on the hot render path so token reads
-    /// never borrow `FORCED`.
+    /// Nesting depth of [`FORCED`]: 0 on the hot render path so token reads never borrow `FORCED`.
     static FORCED_DEPTH: Cell<usize> = const { Cell::new(0) };
 }
 
@@ -92,26 +73,18 @@ pub fn set_dark_only(on: bool) {
     DARK_ONLY.store(on, Ordering::Relaxed);
 }
 
-/// Builds `f`'s elements as `scheme` draws them: a picture of a screen in
-/// another theme, or of one that stays dark. The colours are read while
-/// building, so the elements keep them; nothing in `f` may read one later
-/// (a canvas's paint).
-/// The active desktop theme, if any, draws it too. Calls nest.
+/// Builds `f`'s elements as `scheme` draws them: a picture of a screen in another theme, or of one that stays dark.
 pub fn drawn_as<R>(scheme: Scheme, f: impl FnOnce() -> R) -> R {
     forced(Forced { scheme, theme: None }, f)
 }
 
-/// [`drawn_as`] in the desktop theme `theme` (`None`: the app's own look,
-/// whatever theme is active), even in a window that stays dark: a live
-/// preview of a theme. The same rule holds: the colours are read while
-/// building. Calls nest.
+/// [`drawn_as`] in the desktop theme `theme` (`None`: the app's own look, whatever theme is active), even in a window that stays dark: a live preview of a theme.
 #[allow(dead_code, reason = "read by the Appearance page and the themes dialog")]
 pub fn drawn_as_theme<R>(theme: Option<Arc<ResolvedTheme>>, scheme: Scheme, f: impl FnOnce() -> R) -> R {
     forced(Forced { scheme, theme: Some(theme) }, f)
 }
 
-/// Runs `f` with a reference to the desktop theme the current drawing is in
-/// (zero `Arc` clones on the hot render path).
+/// Runs `f` with a reference to the desktop theme the current drawing is in (zero `Arc` clones on the hot render path).
 pub(super) fn with_drawn_theme<R>(f: impl FnOnce(Option<&ResolvedTheme>) -> R) -> R {
     if !has_forced() {
         if DARK_ONLY.load(Ordering::Relaxed) {
@@ -145,7 +118,6 @@ pub(super) fn drawn_in_theme() -> bool {
     }
 }
 
-/// The desktop's style is light.
 pub fn system_is_light() -> bool {
     SYSTEM_LIGHT.load(Ordering::Relaxed)
 }
@@ -160,13 +132,10 @@ pub fn theme_light(t: Theme) -> bool {
     }
 }
 
-/// The theme the user picked, resolved. The window being drawn may still be
-/// dark only; tokens read [`is_light`].
 pub fn theme_is_light() -> bool {
     theme_light(super::appearance().theme)
 }
 
-/// The scheme being drawn.
 pub fn scheme() -> Scheme {
     if let Some(s) = forced_scheme() {
         return s;
@@ -188,14 +157,11 @@ pub fn scheme() -> Scheme {
     }
 }
 
-/// The custom colours while they are what is being drawn; the tokens take
-/// them over their own values. A desktop theme drawing replaces them.
+/// The custom colours while they are what is being drawn; the tokens take them over their own values.
 pub fn custom_palette() -> Option<Palette> {
     (scheme() == Scheme::Custom && !drawn_in_theme()).then(|| super::appearance().custom)
 }
 
-/// Is the interface being drawn light? A desktop theme's scheme says, while
-/// one draws.
 pub fn is_light() -> bool {
     if let Some(light) = super::pack::active_theme_is_light() {
         return light;

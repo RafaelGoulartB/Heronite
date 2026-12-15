@@ -1,20 +1,3 @@
-//! The uploads to the cloud account besides the library sync
-//! (`heronite_sync::cloud`): the backups as they are made, Ludusavi's
-//! backups after each game, the screenshots once compressed (each only when
-//! set to automatic), and "Send now" (asked by the user, `manual`: manual
-//! ones go too). One at a time, in a queue:
-//! - never while a game launched from here runs: a launch stops the current
-//!   upload, which goes back first in the queue (rclone sends only what is
-//!   not there yet, so nothing is sent twice);
-//! - the screenshots wait for the compression to have nothing left, so a PNG
-//!   about to become a WebP is never sent;
-//! - an account that takes no more requests for now (Google Drive's quota a
-//!   minute) gets the upload again later, waiting longer each time
-//!   ([`RETRY_AFTER`]);
-//! - closing the app stops the upload (rclone leaves nothing half made in the
-//!   account); what it had not sent shows as not sent and goes at the next
-//!   start (`LatestBackup`, the saves and the screenshots are queued then).
-
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -31,17 +14,14 @@ use heronite_sync::SyncError;
 
 use super::LibrarySync;
 
-/// How long an upload waits after the account refused requests: longer
-/// each time it happens again (the last one then stays).
+/// How long an upload waits after the account refused requests: longer each time it happens again (the last one then stays).
 const RETRY_AFTER: [Duration; 4] =
     [Duration::from_secs(2 * 60), Duration::from_secs(5 * 60), Duration::from_secs(15 * 60), Duration::from_secs(30 * 60)];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Job {
-    /// The backup folder just made.
     Backup(PathBuf),
-    /// The newest backup of the backup folder, unless it went up already
-    /// (at start: one a closed app did not finish).
+    /// The newest backup of the backup folder, unless it went up already (at start: one a closed app did not finish).
     LatestBackup,
     Saves,
     Captures,
@@ -57,11 +37,9 @@ impl Job {
     }
 }
 
-/// The upload running now.
 pub struct Uploading {
     pub job: Job,
     manual: bool,
-    /// How far rclone says it is.
     pub percent: Option<u8>,
     cancel: Arc<Cancel>,
 }
@@ -80,7 +58,6 @@ impl LibrarySync {
         self.queue.current.as_ref()
     }
 
-    /// Uploads waiting for their turn.
     pub fn queued(&self) -> usize {
         self.queue.jobs.len()
     }
@@ -90,9 +67,7 @@ impl LibrarySync {
         self.queue.refused.get(&upload).map(|(_, at)| *at)
     }
 
-    /// Adds `job` to the queue (once; a newer backup replaces one waiting)
-    /// and starts it when nothing is in the way. `manual`: the user asked
-    /// for it, so it goes even when set to manual.
+    /// Adds `job` to the queue (once; a newer backup replaces one waiting) and starts it when nothing is in the way.
     pub fn upload(&mut self, job: Job, manual: bool, cx: &mut Context<Self>) {
         let jobs = &mut self.queue.jobs;
         if job.upload() == Upload::Backups {
@@ -106,15 +81,13 @@ impl LibrarySync {
         self.pump(cx);
     }
 
-    /// The saves and the screenshots now (the backups go as they are made,
-    /// or with their own "Send now").
+    /// The saves and the screenshots now (the backups go as they are made, or with their own "Send now").
     pub fn upload_all(&mut self, manual: bool, cx: &mut Context<Self>) {
         self.upload(Job::Saves, manual, cx);
         self.upload(Job::Captures, manual, cx);
     }
 
-    /// Stops the upload running and empties the queue; the next game or
-    /// timer starts them again.
+    /// Stops the upload running and empties the queue; the next game or timer starts them again.
     pub fn stop_uploads(&mut self, cx: &mut Context<Self>) {
         self.queue.jobs.clear();
         if let Some(c) = &self.queue.current {
@@ -135,8 +108,7 @@ impl LibrarySync {
         cx.notify();
     }
 
-    /// Starts the next upload, unless one runs, a game runs, or the
-    /// screenshots wait for the compression.
+    /// Starts the next upload, unless one runs, a game runs, or the screenshots wait for the compression.
     pub(super) fn pump(&mut self, cx: &mut Context<Self>) {
         if self.queue.current.is_some() || crate::services::session::any_running(cx) {
             return;
@@ -199,8 +171,7 @@ impl LibrarySync {
         .detach();
     }
 
-    /// The account refused requests: `job` goes again after a wait, longer
-    /// each time in a row.
+    /// The account refused requests: `job` goes again after a wait, longer each time in a row.
     fn retry_later(&mut self, job: Job, manual: bool, cx: &mut Context<Self>) {
         let upload = job.upload();
         let times = self.queue.refused.get(&upload).map_or(0, |(n, _)| *n);
@@ -214,8 +185,7 @@ impl LibrarySync {
         .detach();
     }
 
-    /// The app is closing: the upload stops (the next start sends what it
-    /// had not).
+    /// The app is closing: the upload stops (the next start sends what it had not).
     pub(super) fn stop_for_quit(&mut self) {
         self.queue.jobs.clear();
         if let Some(c) = &self.queue.current {
@@ -243,8 +213,7 @@ fn run_job(
             cloud::upload_backup(data, app, &path, s.backup.keep.unwrap_or(DEFAULT_BACKUP_KEEP), manual, cancel)
         }
         Job::Saves => {
-            // Where Ludusavi last put a game's backup: its backup folder,
-            // whether set here or in Ludusavi.
+            // Where Ludusavi last put a game's backup: its backup folder, whether set here or in Ludusavi.
             let root = s.ludusavi.last_backup_path.as_deref().and_then(|p| Path::new(p).parent()).map(Path::to_path_buf);
             let Some(root) = root else { return Err(SyncError::Off) };
             cloud::upload_saves(data, app, &root, manual, cancel, on_percent)

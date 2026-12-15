@@ -1,14 +1,10 @@
-//! Reading an extension's package: its folder, or a zip of it (the files at
-//! the top, or in one folder at the top). Nothing outside the expected
-//! files is accepted: no other names, no folders, no links, no path that
-//! leaves the package, nothing over its size.
+//! Reading an extension's package: its folder, or a zip of it (the files at the top, or in one
+//! folder at the top).
 
 use std::path::Path;
 
 use heronite_package::archive::{self, ZipLimits};
 use heronite_package::id::{content_digest, sha256_hex};
-#[cfg(test)]
-use sha2::{Digest, Sha256};
 
 use crate::manifest::Manifest;
 use crate::ExtensionError;
@@ -21,7 +17,6 @@ pub const ICONS: [&str; 2] = ["icon.png", "icon.svg"];
 /// The largest zip file read.
 pub const MAX_ARCHIVE: u64 = 2 * 1024 * 1024;
 
-/// The largest size of each file a package may have.
 fn cap(name: &str) -> Option<u64> {
     Some(match name {
         MANIFEST => 64 * 1024,
@@ -61,13 +56,6 @@ impl Package {
         }
         out
     }
-}
-
-/// The SHA-256 (hex) of `bytes` (kept for the tests, which compare it with
-/// their own digest).
-#[cfg(test)]
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// How a package's zip is read: at most 32 entries, all its files together
@@ -122,7 +110,6 @@ fn read_folder(dir: &Path, skip: &[&str]) -> Result<Vec<(String, Vec<u8>)>, Exte
     for entry in entries {
         let entry = entry.map_err(|e| ExtensionError::NotAPackage(e.to_string()))?;
         let name = entry.file_name().to_string_lossy().into_owned();
-        // Version control and editor files in a working folder.
         if name.starts_with('.') || skip.contains(&name.as_str()) {
             continue;
         }

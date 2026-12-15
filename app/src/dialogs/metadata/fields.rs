@@ -1,14 +1,3 @@
-//! The fields: a row per field that has a value now or from a source, in
-//! two captioned cards that scroll together: "Pictures" (`pictures.rs`),
-//! then "Details": the value that will be saved (two lines at most), where
-//! it comes from and the lock. Sources that have the same
-//! value are one choice ("IGDB + Lutris"), and so is what the game has
-//! ("· current"); with two choices or more they are segments to pick from
-//! (the segment under the pointer shows its value), with one a line says
-//! where it comes from ("Only IGDB", "IGDB, Lutris · same as now"). Beside
-//! the lock, "Empty" saves the field empty, whatever the sources have. The
-//! rows are one height unless the segments wrap, and the list scrolls.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -24,7 +13,6 @@ use crate::ui::icon;
 
 const ROW_H: f32 = 50.;
 
-/// A card of rows (the pictures', the other fields'), as Settings draws one.
 fn card() -> Div {
     div()
         .flex()
@@ -114,8 +102,6 @@ impl MetadataDialog {
             .join(sep)
     }
 
-    /// A segment: the names of the sources that have this value (or "Keep
-    /// current"), "· current" when the game has it too.
     fn segment(&self, field: &'static str, choice: &Choice, picked: bool, frozen: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let names = self.names(field, choice, " + ");
         let only_keep = names.is_empty();
@@ -160,8 +146,6 @@ impl MetadataDialog {
             })
     }
 
-    /// Where `field` comes from: segments when there is a choice, else a
-    /// line naming the sources.
     fn source_picker(&self, field: &'static str, cx: &mut Context<Self>) -> Div {
         let choices = self.choices(field);
         let column = div().flex().items_center().w(px(SOURCE_W)).flex_none().min_w_0();

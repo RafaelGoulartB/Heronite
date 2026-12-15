@@ -1,5 +1,3 @@
-//! Benchmarks candidate on-disk formats for the resized-thumb cache.
-//! Reads covers from the (read-only) Heroic cache dir given as argv[1].
 use std::time::Instant;
 
 fn main() {

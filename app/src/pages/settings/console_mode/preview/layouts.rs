@@ -1,6 +1,4 @@
-//! The content of a picture, by the layout of its tab. Positions are in
-//! canvas units (640 x 360); the console's own screens are the model
-//! (`collection/console/layouts/`), drawn small and simplified.
+//! The content of a picture, by the layout of its tab.
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -68,9 +66,6 @@ impl Pic<'_, '_> {
         row
     }
 
-    /// The focused game's name (or its logo, drawn as a heavier name),
-    /// facts and, where the layout shows it, the description, as the hero
-    /// options say.
     fn hero(&self, w: f32, big: f32, overview: bool) -> Div {
         let h = &self.t.hero;
         let size = if h.title == HeroTitle::Logo { big * 1.3 } else { big };
@@ -126,7 +121,6 @@ fn shelves(p: &mut Pic, layer: Div) -> Div {
             Size3::Large => 132.,
         };
     let h = 74. * p.size();
-    // The names under the covers take room of their own.
     let names = if matches!(p.t.tiles.titles, TileTitles::Always | TileTitles::Focused) { 11. } else { 0. };
     let hero = p.hero(250., 18., true);
     let stats = p.t.hero.stats.then(|| div().absolute().right_0().top(p.u(top + 8.)).child(p.stats()));
@@ -146,16 +140,12 @@ fn shelves(p: &mut Pic, layer: Div) -> Div {
         ))
 }
 
-/// Cinema (the console's `layouts/cinema.rs`): the game's name large at the
-/// left with its facts and genres under it, its achievements on the right,
-/// one row of large covers along the bottom, the first shelf's title under it.
 fn cinema(p: &mut Pic, layer: Div) -> Div {
     let h = 104. * p.size().min(1.15);
     let names = if p.t.tiles.titles == TileTitles::Always { 12. } else { 0. };
     // Room under the row for the first shelf's title, peeking in.
     let row_y = p.bottom() - h - names - 22.;
     let gap = p.u(3.);
-    // The facts: small labels over values, between thin rules.
     let rule = || div().flex_none().w(px(1.)).h(p.u(9.)).bg(Rgba { a: 0.25, ..p.text });
     let mut facts = div().flex().items_center().gap(p.u(6.));
     for (i, w) in [14., 16., 18., 12., 14.].into_iter().enumerate() {
@@ -177,7 +167,6 @@ fn cinema(p: &mut Pic, layer: Div) -> Div {
         .child(p.game_name(0, 22., 250.))
         .child(facts)
         .child(genres);
-    // The achievements, level with the facts.
     let ach = div()
         .absolute()
         .right(p.u(30.))
@@ -204,10 +193,6 @@ fn cinema(p: &mut Pic, layer: Div) -> Div {
     ))
 }
 
-/// Spotlight (the console's `layouts/spotlight/`): a row of square icons
-/// under the tab pills, the focused one larger and ringed with its name
-/// beside it; under it the logo (or the name), the pill buttons, the facts,
-/// the genre chips and a strip of screenshots fading into the dark.
 fn spotlight(p: &mut Pic, layer: Div) -> Div {
     const SIDE: f32 = 21.;
     let top = p.top() - 10.;
@@ -329,7 +314,6 @@ fn spotlight(p: &mut Pic, layer: Div) -> Div {
             div().flex().flex_col().gap(p.u(6.)).child(p.line(46., 5., 0.8)).child(p.line(300., 3.5, 0.4)).child(p.line(240., 3.5, 0.4));
         out = out.child(p.at(SIDE, strip_y + 6., peek));
     }
-    // The bottom fades into the dark, under the hints.
     let fade = div().absolute().left_0().right_0().bottom_0().h(p.u(CANVAS_H - strip_y - 8.)).bg(linear_gradient(
         180.,
         linear_color_stop(Rgba { a: 0., ..p.bg }, 0.),
@@ -338,11 +322,6 @@ fn spotlight(p: &mut Pic, layer: Div) -> Div {
     out.child(fade)
 }
 
-/// The carousel on an arc (`carouselStyle: arc`), as console mode draws it
-/// (`layouts/carousel.rs`): a cover flow across the whole width, the far
-/// covers shorter and squeezed narrower, their tops almost level, each with
-/// its reflection; in cases of the focus colour with `tiles.header`; a
-/// silver plate under the focused cover holds its name and its place.
 fn carousel_arc(p: &mut Pic, layer: Div) -> Div {
     const SCALE: [f32; 12] = [1., 0.74, 0.6, 0.52, 0.47, 0.43, 0.4, 0.38, 0.36, 0.345, 0.33, 0.32];
     const WIDTH: [f32; 12] = [1., 0.7, 0.42, 0.26, 0.18, 0.14, 0.12, 0.105, 0.095, 0.085, 0.08, 0.075];
@@ -388,7 +367,6 @@ fn carousel_arc(p: &mut Pic, layer: Div) -> Div {
             } else {
                 p.picture_box(i, false, cw, ch, r)
             };
-            // The outer edge of a turned cover is darker.
             if d > 0 {
                 let dark = Rgba { r: 0., g: 0., b: 0., a: 0.34 };
                 let angle = if side > 0. { 90. } else { 270. };
@@ -453,7 +431,6 @@ fn carousel(p: &mut Pic, layer: Div) -> Div {
     let gap = 16.;
     let reflect = p.t.layouts.carousel_reflect;
     let mut out = layer.child(p.scrim_bottom(0.45));
-    // From the far ones in, so the focused cover paints last.
     for d in [3_i32, 2, 1, 0] {
         for side in [-1_i32, 1] {
             if d == 0 && side == 1 {
@@ -470,7 +447,6 @@ fn carousel(p: &mut Pic, layer: Div) -> Div {
                 off += cw / 2.;
                 x = p.width() / 2. + side as f32 * off - cw / 2.;
             }
-            // The far ones rise a little.
             let y = top + (h - ch) * 0.35;
             let i = (side * d).rem_euclid(12) as usize;
             let mut cover = p.tile_as(Dress::GREY, i, ch, None, d == 0);

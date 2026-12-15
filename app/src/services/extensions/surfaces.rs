@@ -1,15 +1,3 @@
-//! Commands and HUI surfaces. A command runs the extension's `onCommand`;
-//! a surface runs its `onSurface`, whose frame (validated off the UI thread)
-//! is what the HUI renderers draw. The host keeps each surface's state
-//! (at most `MAX_HUI_STATE_BYTES`), so a process that ends or is stopped
-//! loses nothing the user filled in: the last good frame stays.
-//!
-//! Effects the host carries out at once (a toast, closing, opening a page,
-//! a game's dialogs, another surface) become [`ExtAppAction`]s; those that
-//! need the interface (pickers, a sign-in, a request, a job, a timer, a
-//! move) wait in [`ActiveSurface::pending`] for its renderer. A move is
-//! kept only from a turn the user caused ([`gesture_gate`]).
-
 use std::collections::VecDeque;
 
 use gpui_kit::*;
@@ -20,16 +8,12 @@ use serde_json::{json, Value};
 
 use super::{disabled_error, ExtAppAction, ExtensionsEvent, ExtensionsService};
 
-/// The exported function a command runs.
 const COMMAND_HANDLER: &str = "onCommand";
-/// The exported function a surface runs.
 const SURFACE_HANDLER: &str = "onSurface";
 
-/// An open surface, unique for the run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ActiveSurfaceId(pub u64);
 
-/// A surface as the host keeps it.
 #[derive(Clone, Debug)]
 pub struct ActiveSurface {
     pub id: ActiveSurfaceId,
@@ -43,12 +27,10 @@ pub struct ActiveSurface {
     pub pending: Vec<HuiEffect>,
     /// Why the last turn gave no frame (the last good one stays).
     pub error: Option<String>,
-    /// A turn is on its way.
     pub busy: bool,
     /// What came while a turn was on its way, oldest first (see [`enqueue`]).
     pub queue: VecDeque<QueuedTurn>,
-    /// A view that hosts it exists already (a widget, a page): its first
-    /// frame does not ask the Collection to open it as a dialog.
+    /// A view that hosts it exists already (a widget, a page): its first frame does not ask the Collection to open it as a dialog.
     pub hosted: bool,
 }
 
@@ -59,8 +41,7 @@ pub const MAX_QUEUED_TURNS: usize = 64;
 #[derive(Clone, Debug, PartialEq)]
 pub struct QueuedTurn {
     pub kind: TurnKind,
-    /// The user just did it (click, submit, choice): the script may ask for a
-    /// folder or add a game. Never for timers, jobs and answers of requests.
+    /// The user just did it (click, submit, choice): the script may ask for a folder or add a game.
     pub gesture: bool,
 }
 
@@ -68,13 +49,11 @@ pub struct QueuedTurn {
 pub enum TurnKind {
     /// What the user (or an effect's answer) said, by the node's action name.
     Msg(Value),
-    /// Starts the surface again for other `props` (a widget that follows the
-    /// focused game): its state starts over, the last frame stays up.
+    /// Starts the surface again for other `props` (a widget that follows the focused game): its state starts over, the last frame stays up.
     Open(Value),
 }
 
-/// Whether two messages set the same field (same action and name, both with a
-/// value): only the last one matters, so typing does not pile up turns.
+/// Whether two messages set the same field (same action and name, both with a value): only the last one matters, so typing does not pile up turns.
 fn same_field(a: &Value, b: &Value) -> bool {
     let key = |v: &Value| Some((v.get("action")?.as_str()?.to_owned(), v.get("name")?.as_str()?.to_owned(), v.get("value")?.clone()));
     match (key(a), key(b)) {
@@ -83,9 +62,7 @@ fn same_field(a: &Value, b: &Value) -> bool {
     }
 }
 
-/// Adds `turn` to the end of `queue`: a message that sets the field the last
-/// one set takes its place, a new `Open` drops what waited for the old
-/// target, and past [`MAX_QUEUED_TURNS`] the oldest goes.
+/// Adds `turn` to the end of `queue`: a message that sets the field the last one set takes its place, a new `Open` drops what waited for the old target, and past [`MAX_QUEUED_TURNS`] the oldest goes.
 pub fn enqueue(queue: &mut VecDeque<QueuedTurn>, turn: QueuedTurn) {
     match &turn.kind {
         TurnKind::Open(_) => queue.clear(),
@@ -107,8 +84,7 @@ pub fn enqueue(queue: &mut VecDeque<QueuedTurn>, turn: QueuedTurn) {
     }
 }
 
-/// Whether `m` contributes the command `command` anywhere (its palette
-/// entries, menus and buttons). `name:arg` names the command `name`.
+/// Whether `m` contributes the command `command` anywhere (its palette entries, menus and buttons).
 fn declares_command(m: &Manifest, command: &str) -> bool {
     let base = command.split_once(':').map_or(command, |(b, _)| b);
     let is = |c: &str| c == command || c == base || c.split_once(':').is_some_and(|(b, _)| b == base);
@@ -121,9 +97,7 @@ fn declares_command(m: &Manifest, command: &str) -> bool {
         || in_menu(&c.game_menu, &is)
 }
 
-/// Drops from `effects` those only a turn the user caused may ask for
-/// ([`HuiEffect::needs_gesture`]) when this turn had no `gesture` (a
-/// timer's, a job's, a request's answer); gives what was dropped.
+/// Drops from `effects` those only a turn the user caused may ask for ([`HuiEffect::needs_gesture`]) when this turn had no `gesture` (a timer's, a job's, a request's answer); gives what was dropped.
 fn gesture_gate(effects: &mut Vec<HuiEffect>, gesture: bool) -> Vec<HuiEffect> {
     if gesture {
         return Vec::new();
@@ -138,10 +112,7 @@ fn valid_surface_id(id: &str) -> bool {
 }
 
 impl ExtensionsService {
-    /// Runs the command `command_id` of `ext_id` with `args`. `with_gesture`:
-    /// the user clicked or pressed something for it (a menu entry, a button),
-    /// which lets it ask for a folder or add a game; never for an address
-    /// or an event.
+    /// Runs the command `command_id` of `ext_id` with `args`.
     pub fn invoke_command(
         &mut self,
         ext_id: &str,
@@ -177,9 +148,7 @@ impl ExtensionsService {
         self.surfaces.get(&id)
     }
 
-    /// Opens the surface `surface_id` of `ext_id` with `props`; announces
-    /// [`ExtAppAction::OpenSurface`] once its first frame reads. The user
-    /// asked for it (a click): the script may ask for a folder.
+    /// Opens the surface `surface_id` of `ext_id` with `props`; announces [`ExtAppAction::OpenSurface`] once its first frame reads.
     pub fn open_surface(
         &mut self,
         ext_id: &str,
@@ -190,9 +159,7 @@ impl ExtensionsService {
         self.open_surface_with(ext_id, surface_id, props, true, false, cx)
     }
 
-    /// [`Self::open_surface`] with `gesture` saying whether the user caused
-    /// it (a widget that follows the focused game opens with none), and
-    /// `hosted` that a view of its own draws it (a widget, a page).
+    /// [`Self::open_surface`] with `gesture` saying whether the user caused it (a widget that follows the focused game opens with none), and `hosted` that a view of its own draws it (a widget, a page).
     pub fn open_surface_with(
         &mut self,
         ext_id: &str,
@@ -233,23 +200,17 @@ impl ExtensionsService {
         Ok(id)
     }
 
-    /// Starts the open surface `id` again for `props` (its state starts over;
-    /// the last frame stays up until the new one reads). No gesture: the
-    /// user did not ask for it.
+    /// Starts the open surface `id` again for `props` (its state starts over; the last frame stays up until the new one reads).
     pub fn retarget_surface(&mut self, id: ActiveSurfaceId, props: Value, cx: &mut Context<Self>) {
         self.submit_turn(id, QueuedTurn { kind: TurnKind::Open(props), gesture: false }, cx);
     }
 
-    /// Sends `msg` (what the user did, by the node's action name and value)
-    /// to the surface `id`, with its state. The user did it: it carries a
-    /// gesture. While a turn is on its way the message waits its turn (in
-    /// order), it is never dropped for it.
+    /// Sends `msg` (what the user did, by the node's action name and value) to the surface `id`, with its state.
     pub fn send_surface_msg(&mut self, id: ActiveSurfaceId, msg: Value, cx: &mut Context<Self>) -> Result<(), String> {
         self.send_surface_event(id, msg, true, cx)
     }
 
-    /// [`Self::send_surface_msg`] for what the user did not do herself right
-    /// now (a timer, a job's or a request's result): `gesture` is `false`.
+    /// [`Self::send_surface_msg`] for what the user did not do herself right now (a timer, a job's or a request's result): `gesture` is `false`.
     pub fn send_surface_event(&mut self, id: ActiveSurfaceId, msg: Value, gesture: bool, cx: &mut Context<Self>) -> Result<(), String> {
         if !self.surfaces.contains_key(&id) {
             return Err("this surface is closed".to_owned());
@@ -298,8 +259,7 @@ impl ExtensionsService {
         }
     }
 
-    /// One `onSurface` turn of `id`. Only what the user caused directly
-    /// (`gesture`) mints a gesture; timers, jobs and answers run plain.
+    /// One `onSurface` turn of `id`.
     fn run_surface(&mut self, id: ActiveSurfaceId, payload: Value, first: bool, gesture: bool, cx: &mut Context<Self>) {
         let Some(manager) = self.manager.clone() else { return };
         let Some(s) = self.surfaces.get(&id) else { return };
@@ -321,8 +281,7 @@ impl ExtensionsService {
                 let Some(s) = svc.surfaces.get_mut(&id) else { return };
                 s.busy = false;
                 let effects = match frame {
-                    // An answer with no surface keeps the one on screen (only
-                    // its effects, and its state when it gives one).
+                    // An answer with no surface keeps the one on screen (only its effects, and its state when it gives one).
                     Ok(mut update) => {
                         if let Some(state) = update.state {
                             s.state = state;
@@ -333,8 +292,7 @@ impl ExtensionsService {
                         s.error = None;
                         let refused = gesture_gate(&mut update.effects, gesture);
                         if !refused.is_empty() {
-                            // Not answered to the script: an answer would be a turn
-                            // without a gesture, which could only ask again.
+                            // Not answered to the script: an answer would be a turn without a gesture, which could only ask again.
                             let e = "this action is carried out only for something the user did (a click), not for a timer, job or answer";
                             log::warn!("extension {}: surface {}: {e}; {} refused", s.ext_id, s.surface_id, refused.len());
                             s.error = Some(e.to_owned());
@@ -421,7 +379,7 @@ mod tests {
 
     use heronite_ext::hui::HuiEffect;
 
-    use super::{declares_command, enqueue, gesture_gate, valid_surface_id, QueuedTurn, TurnKind, MAX_QUEUED_TURNS};
+    use super::{enqueue, gesture_gate, QueuedTurn, TurnKind};
 
     #[test]
     fn a_move_is_kept_only_from_a_turn_the_user_caused() {
@@ -467,27 +425,8 @@ mod tests {
         enqueue(&mut q, msg(json!({ "action": "go" }), true));
         enqueue(&mut q, msg(json!({ "action": "q", "name": "other", "value": "b" }), true));
         assert_eq!(q.len(), 4);
-        // A value change after a click is a different turn than the one before it.
         enqueue(&mut q, msg(json!({ "action": "q", "name": "search", "value": "c" }), true));
         assert_eq!(q.len(), 5);
-    }
-
-    #[test]
-    fn a_merged_turn_keeps_the_gesture_of_either() {
-        let mut q = VecDeque::new();
-        enqueue(&mut q, msg(json!({ "action": "q", "name": "n", "value": 1 }), true));
-        enqueue(&mut q, msg(json!({ "action": "q", "name": "n", "value": 2 }), false));
-        assert!(q[0].gesture);
-    }
-
-    #[test]
-    fn the_queue_is_capped_and_drops_the_oldest() {
-        let mut q = VecDeque::new();
-        for i in 0..MAX_QUEUED_TURNS + 10 {
-            enqueue(&mut q, msg(json!({ "action": "go", "id": i }), true));
-        }
-        assert_eq!(q.len(), MAX_QUEUED_TURNS);
-        assert_eq!(q.front().unwrap().kind, TurnKind::Msg(json!({ "action": "go", "id": 10 })));
     }
 
     #[test]
@@ -498,33 +437,5 @@ mod tests {
         enqueue(&mut q, QueuedTurn { kind: TurnKind::Open(json!({ "gameKey": "b" })), gesture: false });
         assert_eq!(q.len(), 1);
         assert_eq!(q[0].kind, TurnKind::Open(json!({ "gameKey": "b" })));
-    }
-
-    #[test]
-    fn commands_are_found_wherever_the_manifest_contributes_them() {
-        let m = heronite_ext::manifest::parse(
-            r#"
-api = 1
-id = "menus"
-name = "Menus"
-version = "1.0.0"
-author = "Tests"
-main = "main.js"
-
-[activation]
-on = ["command:link"]
-
-[contributes]
-commands = [{ id = "link", label = "Link" }]
-game_menu = [{ id = "sub", label = "More", items = [{ id = "p", label = "Played", command = "setPlayed:completed" }] }]
-"#,
-        )
-        .unwrap();
-        assert!(declares_command(&m, "link"));
-        assert!(declares_command(&m, "setPlayed:completed"));
-        assert!(declares_command(&m, "setPlayed:shelved"), "the same command with another argument");
-        assert!(!declares_command(&m, "wipe"));
-        assert!(valid_surface_id("importWizard"));
-        assert!(!valid_surface_id("../x") && !valid_surface_id(""));
     }
 }

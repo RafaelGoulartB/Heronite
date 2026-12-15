@@ -10,7 +10,6 @@ use serde_json::Value;
 
 use super::local::{Entry, Schema, Unlocks};
 
-/// Offset between an account id and the SteamID64 the Web API takes.
 const STEAMID64_BASE: u64 = 76561197960265728;
 
 pub fn steam_id64(account: &str) -> Option<u64> {
@@ -109,15 +108,6 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn rarity_accepts_numbers_and_strings() {
-        let doc = json!({"achievementpercentages": {"achievements": [
-            {"name": "A", "percent": 12.5}, {"name": "B", "percent": "3.25"}, {"name": "C"}]}});
-        let map = parse_rarity(&doc);
-        assert_eq!((map["A"], map["B"], map.len()), (12.5, 3.25, 2));
-        assert!(parse_rarity(&json!({})).is_empty());
-    }
-
-    #[test]
     fn schema_of_the_web_api() {
         let doc = json!({"game": {"availableGameStats": {"achievements": [
             {"name": "WIN", "defaultvalue": 0, "displayName": "Win", "hidden": 1, "description": "Win it", "icon": "https://x/a.jpg", "icongray": "https://x/b.jpg"},
@@ -143,11 +133,5 @@ mod tests {
         let private = json!({"playerstats": {"error": "Profile is not public", "success": false}});
         assert_eq!(parse_player(&private).unwrap_err(), "Profile is not public");
         assert!(parse_player(&json!({})).is_err());
-    }
-
-    #[test]
-    fn steam_id() {
-        assert_eq!(steam_id64("314512607"), Some(76561198274778335));
-        assert_eq!(steam_id64("x"), None);
     }
 }

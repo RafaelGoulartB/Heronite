@@ -3,19 +3,12 @@ use std::fmt;
 /// Cloneable error so one failed load can be fanned out to several waiters.
 #[derive(Debug, Clone)]
 pub enum ImageError {
-    /// The candidate chain was empty.
     NoCandidates,
-    /// Filesystem error (message only, so the error stays `Clone`).
     Io(String),
-    /// Download failed (network, timeout, HTTP status).
     Http(String),
-    /// Bytes are not a supported raster image (e.g. an HTML 404 page).
     NotAnImage(String),
-    /// Decoder rejected the data.
     Decode(String),
-    /// Every candidate in the chain failed; one message per candidate.
     AllFailed(Vec<String>),
-    /// Worker panicked while loading.
     Panic(String),
 }
 

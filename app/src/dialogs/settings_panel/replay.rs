@@ -1,9 +1,3 @@
-//! The replay's switch of one game (Performance tab): as in Settings →
-//! Replay, or on or off for this game only. The options are the same for
-//! every game. Kept in `replay.json` (not in the game's Heroic settings),
-//! through the replay service, which ends or starts the recorder of a game
-//! running.
-
 use std::rc::Rc;
 
 use gpui_kit::prelude::*;
@@ -18,7 +12,6 @@ use super::SettingsPanel;
 use crate::console::list::Row;
 use crate::ui::controls::{row, tabs};
 
-/// The switch's choices: as in Settings, on, off.
 const CHOICES: [Option<bool>; 3] = [None, Some(true), Some(false)];
 
 fn label(on: Option<bool>) -> &'static str {
@@ -30,7 +23,6 @@ fn label(on: Option<bool>) -> &'static str {
 }
 
 impl SettingsPanel {
-    /// `journal::collection_key` of the game (none for the defaults).
     fn replay_key(&self) -> Option<String> {
         if !heronite_platform::supported(heronite_platform::Feature::Replay) {
             return None;
@@ -38,7 +30,6 @@ impl SettingsPanel {
         self.facts().map(|f| collection_key(&f.runner, &f.app_name))
     }
 
-    /// The game's own switch, and what the replay does for it then.
     fn replay_switch(&self, cx: &App) -> Option<(Option<bool>, &'static str)> {
         let key = self.replay_key()?;
         let prefs = crate::services::replay::prefs(cx, &AppPaths::for_data(&self.paths));
@@ -69,7 +60,6 @@ impl SettingsPanel {
         col.child(heading(tr!("Replay"))).child(rows().child(row(tr!("Keep a replay of this game"), Some(summary), control)).card())
     }
 
-    /// Console rows of [`Self::replay_section`].
     pub(super) fn c_replay(&self, cx: &App) -> Vec<Item> {
         let Some((on, summary)) = self.replay_switch(cx) else { return Vec::new() };
         let choice = Row::choice(

@@ -1,6 +1,3 @@
-//! Settings → About → Updates: the state of `services::update`, its
-//! switches and the notes of the release on offer.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::{n_, tr};
@@ -12,7 +9,6 @@ use crate::services::update::{self, Phase, Updater};
 use crate::theme;
 use crate::ui::controls::{action_button, button_sm, caption, card, card_box, row, toggle, toggle_row, ButtonKind};
 
-/// The main row: what is going on and the one action that fits.
 struct Status {
     title: String,
     detail: String,
@@ -116,7 +112,6 @@ fn status(u: &Updater, cx: &App) -> Status {
     }
 }
 
-/// Why "Install updates automatically" is off for packages.
 const PACKAGE_NO_AUTO: &str = n_!("Packages ask for your password, so Heronite installs them only when you click Update.");
 
 /// Why "Install updates automatically" is off for a package.

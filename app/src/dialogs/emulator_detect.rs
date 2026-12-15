@@ -1,8 +1,3 @@
-//! "Detect emulators": what is installed on this PC (PATH, Flatpak, AppImages
-//! and binaries in the usual folders) plus emulators found by searching a
-//! folder the user picks. Pick which ones to add; they get the catalog
-//! profiles. Used by the Emulators page.
-
 mod console;
 
 use gpui_kit::prelude::*;
@@ -27,9 +22,7 @@ struct Row {
 pub struct DetectEmulatorsDialog {
     paths: DataPaths,
     rows: Vec<Row>,
-    /// The automatic search is running.
     scanning: bool,
-    /// Folder being searched.
     folder_scanning: Option<String>,
     folders_done: Vec<String>,
     adding: bool,
@@ -42,8 +35,6 @@ pub struct DetectEmulatorsDialog {
 
 impl EventEmitter<DialogEvent> for DetectEmulatorsDialog {}
 
-/// Appends `items` that are not listed yet. New not-yet-configured ones are
-/// ticked, except further versions of an emulator that is already ticked.
 fn merge_rows(rows: &mut Vec<Row>, items: Vec<DetectedEmulator>) {
     for item in items {
         if rows.iter().any(|r| r.item.executable == item.executable && r.item.flatpak_id == item.flatpak_id) {
@@ -370,7 +361,6 @@ mod tests {
         );
         let ticks: Vec<bool> = rows.iter().map(|r| r.selected).collect();
         assert_eq!(ticks, [true, false, false]);
-        // Already listed executables are not duplicated.
         merge_rows(&mut rows, vec![item("PCSX2", "/a/pcsx2-2.8", false), item("RPCS3", "/r", false)]);
         assert_eq!(rows.len(), 4);
         assert!(rows[3].selected);

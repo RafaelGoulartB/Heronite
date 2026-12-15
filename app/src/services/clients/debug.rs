@@ -1,19 +1,3 @@
-//! `HERONITE_DEBUG_CLIENT=<id>:<state>` shows one client in a state without
-//! Wine, for screenshots: `<id>` is `battlenet`, `ea`, `ubisoft` or
-//! `rockstar`, and the state one of
-//! - `none` (not set up), `error` (a setup failed), `wine` (waiting for the
-//!   Proton download), `download`, `prefix`, `setup` (the installer runs),
-//!   `cancelling`;
-//! - `ready` (set up, sign-in not seen), `signedout`, `signedin`, `empty`
-//!   (signed in, no games), `games` (signed in, three games), `running`,
-//!   `gamerunning` (a game of it runs), `shortcuts` (`games` with both
-//!   shortcuts), `owned` (signed in, none installed, 36 games the account
-//!   owns in the Collection);
-//! - `forget` and `settings`, which are `games` with the page's inline
-//!   confirmation or its Wine settings dialog open.
-//!
-//! Nothing is looked at or run for that client; the others are real.
-
 use std::path::PathBuf;
 
 use heronite_clients::setup::Step;

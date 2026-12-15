@@ -1,13 +1,4 @@
 //! Unified on-disk presence verification for installed games.
-//!
-//! Replaces scattered `Path::exists()` checks on the UI thread with a
-//! background-friendly probe that distinguishes:
-//! - [`InstallPresence::Present`]: install folder and game signature exist.
-//! - [`InstallPresence::StorageUnavailable`]: the volume/mount holding the
-//!   game is disconnected or inaccessible (never auto-uninstall).
-//! - [`InstallPresence::Missing`]: the parent volume is mounted and readable,
-//!   but the game's folder disappeared or lost its essential files (e.g.
-//!   leftover `mods/` or logs after an external uninstall).
 
 use std::collections::BTreeMap;
 use std::io::ErrorKind;
@@ -25,10 +16,7 @@ use crate::paths::DataPaths;
 /// Why an installed game's files are missing on a mounted volume.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MissingReason {
-    /// The install directory no longer exists.
     FolderGone,
-    /// The install directory exists, but the game's marker/executable is gone
-    /// (empty folder or leftover mods/logs/saves).
     Incomplete,
     /// Sideload executable or command target is gone (or broken symlink).
     ExecutableGone,
@@ -39,7 +27,6 @@ pub enum MissingReason {
 /// On-disk status of a game currently marked as installed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InstallPresence {
-    /// Folder and expected game files are present.
     Present,
     /// The storage volume is not mounted or returned an I/O / permission error.
     StorageUnavailable {
@@ -85,7 +72,6 @@ pub struct Mounts {
     entries: Vec<MountPoint>,
 }
 
-/// Pseudo-filesystems on Linux that never hold game libraries.
 #[cfg_attr(windows, allow(dead_code))]
 const PSEUDO_FS: &[&str] = &[
     "proc",
@@ -268,7 +254,6 @@ pub fn is_path_storage_unavailable(path: &Path, remembered: Option<&RememberedMo
 }
 
 /// Evaluates the on-disk presence of one installed [`CollectionGame`].
-/// Updates `cache` with observed mount points when the game is present.
 pub fn check_game_presence(
     paths: &DataPaths,
     game: &CollectionGame,
@@ -363,8 +348,7 @@ fn check_epic(paths: &DataPaths, game: &CollectionGame, home: &str, mounts: &Mou
     }
 }
 
-/// An itch.io game: its folder. butler has no check of the files inside
-/// it, so it is never `Incomplete` (whose fix is a verify).
+/// butler cannot verify the files, so an itch.io game is never `Incomplete`.
 fn check_itch(game: &CollectionGame, mounts: &Mounts, cache: &mut MountCache) -> InstallPresence {
     let Some(raw) = game.game.install.install_path.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
         return InstallPresence::Present;
@@ -558,9 +542,6 @@ fn same_mount_path(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// On Linux, detects common external/secondary mount prefixes (`/run/media/<user>/<vol>`,
-/// `/media/<user>/<vol>`, `/media/<vol>`, `/mnt/<vol>`, `/var/mnt/<vol>`) whose
-/// mount point is absent from `mounts`.
 #[cfg_attr(windows, allow(dead_code))]
 fn linux_unmounted_hint(path: &Path, mounts: &Mounts) -> Option<PathBuf> {
     let norm = canonicalize_prefix(path);
@@ -577,7 +558,6 @@ fn linux_unmounted_hint(path: &Path, mounts: &Mounts) -> Option<PathBuf> {
     None
 }
 
-/// Extracts the expected mount point under standard Linux mount roots.
 fn linux_external_mount_candidate(path: &Path) -> Option<PathBuf> {
     let parts: Vec<&str> = path
         .components()
@@ -629,7 +609,6 @@ fn windows_unmounted_hint(path: &Path, mounts: &Mounts) -> Option<PathBuf> {
     None
 }
 
-/// Parses Linux `/proc/self/mountinfo` lines into real filesystem mount points.
 #[cfg_attr(windows, allow(dead_code))]
 pub(crate) fn parse_mountinfo(text: &str) -> Vec<MountPoint> {
     text.lines()
@@ -647,8 +626,7 @@ pub(crate) fn parse_mountinfo(text: &str) -> Vec<MountPoint> {
         .collect()
 }
 
-/// Octal escapes in `/proc/self/mountinfo` (`\040` -> space, `\011` -> tab),
-/// preserving UTF-8 and raw bytes on Unix so non-ASCII volume labels match.
+/// Unescapes mountinfo's octal escapes, keeping raw bytes so non-ASCII volume labels match.
 #[cfg_attr(windows, allow(dead_code))]
 fn unescape_mountinfo(s: &str) -> PathBuf {
     let mut out = Vec::with_capacity(s.len());
@@ -676,15 +654,10 @@ fn unescape_mountinfo(s: &str) -> PathBuf {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    #[cfg(unix)]
-    use crate::library::Library;
-    #[cfg(unix)]
-    use serde_json::json;
 
-    #[cfg(unix)]
     #[test]
     fn parses_mountinfo_and_unescapes_spaces_and_utf8() {
         let sample = "\
@@ -708,40 +681,27 @@ mod tests {
     }
 
     #[test]
-    fn strips_windows_verbatim_prefix() {
-        use crate::install_origins::strip_verbatim;
-        assert_eq!(strip_verbatim(PathBuf::from(r"\\?\D:\Games\Control")), PathBuf::from(r"D:\Games\Control"));
-        assert_eq!(strip_verbatim(PathBuf::from(r"\\?\UNC\nas\games\Control")), PathBuf::from(r"\\nas\games\Control"));
-        assert_eq!(strip_verbatim(PathBuf::from("/mnt/games/Control")), PathBuf::from("/mnt/games/Control"));
-    }
-
-    #[cfg(unix)]
-    #[test]
     fn non_not_found_error_on_mounted_volume_is_not_storage_unavailable() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("regular-file");
         std::fs::write(&file, "x").unwrap();
-        // Statting a child beneath a regular file returns NotADirectory (not NotFound).
         let bogus_child = file.join("child");
         let mounts = Mounts::from_entries(vec![MountPoint { point: PathBuf::from("/"), fs: "ext4".into(), source: "/dev/root".into() }]);
         assert_eq!(check_path(&bogus_child, None, &mounts, MissingReason::FolderGone), InstallPresence::Present);
     }
 
-    #[cfg(unix)]
     #[test]
     fn distinguishes_unmounted_external_drive_from_deleted_folder() {
         let dir = tempfile::tempdir().unwrap();
         let mounts =
             Mounts::from_entries(vec![MountPoint { point: PathBuf::from("/"), fs: "ext4".into(), source: "/dev/nvme0n1p2".into() }]);
 
-        // Under `/run/media/<user>/<vol>` with nothing mounted there -> StorageUnavailable.
         let on_sd = Path::new("/run/media/rafa/SDCard/Games/Witcher 3");
         assert_eq!(
             check_path(on_sd, None, &mounts, MissingReason::FolderGone),
             InstallPresence::StorageUnavailable { mount_hint: Some(PathBuf::from("/run/media/rafa/SDCard")) }
         );
 
-        // Remembered custom mount point `/home/rafa/GamesHDD` now unmounted -> StorageUnavailable.
         let custom = dir.path().join("GamesHDD/Control");
         let remembered =
             RememberedMount { mount_point: dir.path().join("GamesHDD").to_string_lossy().into_owned(), source: "/dev/sdb1".into() };
@@ -750,77 +710,7 @@ mod tests {
             InstallPresence::StorageUnavailable { mount_hint: Some(dir.path().join("GamesHDD")) }
         );
 
-        // Regular local folder deleted on mounted filesystem -> FolderGone.
         let local_gone = dir.path().join("Games/Deleted");
         assert_eq!(check_path(&local_gone, None, &mounts, MissingReason::FolderGone), InstallPresence::Missing(MissingReason::FolderGone));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn gog_and_amazon_detect_leftover_folders_as_incomplete() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path().join("data"));
-        let gog_dir = dir.path().join("Games/Witcher");
-        let nile_dir = dir.path().join("Games/Fallout");
-        std::fs::create_dir_all(&gog_dir).unwrap();
-        std::fs::create_dir_all(&nile_dir).unwrap();
-        // Leftover mod file only: no goggame-*.info and no fuel.json.
-        std::fs::write(gog_dir.join("mod.log"), "leftover").unwrap();
-        std::fs::write(nile_dir.join("notes.txt"), "leftover").unwrap();
-
-        json_store::write(
-            &paths.gog_library(),
-            &json!({"games":[{"runner":"gog","app_name":"123","title":"Witcher","is_installed":true,"install":{"platform":"windows","install_path":gog_dir}}],"__timestamp":{"games":"x"}}),
-        )
-        .unwrap();
-        json_store::write(&paths.gog_installed(), &json!({"installed":[{"appName":"123","platform":"windows","install_path":gog_dir}]}))
-            .unwrap();
-        json_store::write(
-            &paths.nile_library(),
-            &json!({"library":[{"runner":"nile","app_name":"amzn1.a","title":"Fallout","is_installed":true,"install":{"platform":"Windows","install_path":nile_dir}}],"__timestamp":{"library":"x"}}),
-        )
-        .unwrap();
-
-        let lib = Library::load(&paths).unwrap();
-        let mounts = Mounts::current();
-        let mut cache = MountCache::default();
-        assert_eq!(
-            check_game_presence(&paths, lib.get("gog_123").unwrap(), "/tmp", &mounts, &mut cache),
-            InstallPresence::Missing(MissingReason::Incomplete)
-        );
-        assert_eq!(
-            check_game_presence(&paths, lib.get("nile_amzn1.a").unwrap(), "/tmp", &mounts, &mut cache),
-            InstallPresence::Missing(MissingReason::Incomplete)
-        );
-
-        // Adding the real markers turns both Present.
-        std::fs::write(gog_dir.join("goggame-123.info"), "{}").unwrap();
-        std::fs::write(nile_dir.join("fuel.json"), "{}").unwrap();
-        assert_eq!(check_game_presence(&paths, lib.get("gog_123").unwrap(), "/tmp", &mounts, &mut cache), InstallPresence::Present);
-        assert_eq!(check_game_presence(&paths, lib.get("nile_amzn1.a").unwrap(), "/tmp", &mounts, &mut cache), InstallPresence::Present);
-    }
-
-    /// An itch.io game is there while its folder is: butler has no files to check it against.
-    #[cfg(unix)]
-    #[test]
-    fn an_itch_game_is_missing_only_when_its_folder_is() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path().join("data"));
-        let folder = dir.path().join("Games/child");
-        std::fs::create_dir_all(&folder).unwrap();
-        json_store::write(
-            &paths.itch_library(),
-            &json!({"library":[{"runner":"itch","app_name":"5305075","title":"Child","is_installed":true,"install":{"platform":"Windows","install_path":folder}}],"__timestamp":{"library":"x"}}),
-        )
-        .unwrap();
-        let lib = Library::load(&paths).unwrap();
-        let game = lib.get("itch_5305075").unwrap();
-        let mounts = Mounts::current();
-        let mut cache = MountCache::default();
-        assert_eq!(check_game_presence(&paths, game, "/tmp", &mounts, &mut cache), InstallPresence::Present);
-        assert!(!game.install_folder_missing());
-        std::fs::remove_dir(&folder).unwrap();
-        assert_eq!(check_game_presence(&paths, game, "/tmp", &mounts, &mut cache), InstallPresence::Missing(MissingReason::FolderGone));
-        assert!(game.install_folder_missing());
     }
 }

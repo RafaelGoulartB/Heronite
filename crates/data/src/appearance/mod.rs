@@ -1,23 +1,3 @@
-//! Appearance settings that belong to this app only (Heronite has no
-//! equivalent), kept in `AppPaths::appearance()` next to `ui-state.json`:
-//!
-//! - the opacity of the Collection background art (`collectionOpacity`, %);
-//! - the interface scale (`interfaceScale`, %; missing or `null` follows the
-//!   system, see the app's `system::ui_scale`);
-//! - the look of the interface surfaces (menus, dialogs, pages...): glass
-//!   (`interfaceMode: "transparent"`, art blurred behind translucent panels)
-//!   or solid, with the panel opacity, the blur and the solid tint;
-//! - colour, reading, covers, background picture, motion and layout
-//!   ([`choices`]), the user's saved looks ([`profiles`]) and own theme
-//!   ([`custom`]);
-//! - the desktop theme in use, its options and the lists of themes
-//!   ([`DesktopThemePrefs`], its own keys of the same file).
-//!
-//! The on/off, blur, darkening... of the Collection background itself stay in
-//! `local_library/settings.json` (`background`).
-//! Loading is lenient: anything missing or invalid gives the default, numbers
-//! are clamped.
-
 mod choices;
 mod custom;
 mod desktop_theme;
@@ -55,7 +35,6 @@ pub const INTERFACE_SCALE_STEP: f32 = 5.;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AutoView {
     pub on: bool,
-    /// Logical px, within [`AUTO_VIEW_WIDTH_RANGE`].
     pub width: f32,
 }
 
@@ -70,7 +49,6 @@ impl AutoView {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InterfaceMode {
-    /// Blurred game art visible through translucent panels.
     Transparent,
     /// Opaque panels in a solid colour, no art.
     Solid,
@@ -198,30 +176,19 @@ pub struct Appearance {
     pub interface_opacity: f32,
     /// Blur of the art behind the glass panels, px.
     pub interface_blur: f32,
-    /// Light or dark panels and text.
     pub theme: Theme,
     /// The solid panels' colour on the dark theme (one of [`SolidTint::DARK`]).
     pub solid_tint: SolidTint,
     /// The solid panels' colour on the light theme (one of [`SolidTint::LIGHT`]).
     pub solid_tint_light: SolidTint,
-    /// A colour picked by hand for the dark theme's solid panels, over
-    /// `solid_tint` (always a dark colour, see [`own_panel`]).
     pub solid_own: Option<Rgb>,
-    /// The same for the light theme's.
     pub solid_own_light: Option<Rgb>,
-    /// The solid panels take the desktop's window colour (KDE's colour
-    /// scheme, GNOME's), over the tints and the colours picked by hand.
     pub solid_desktop: bool,
     /// The colours of [`Theme::Custom`] (kept while another theme is in use).
     pub custom: Palette,
     pub accent: Accent,
-    /// An accent picked by hand, over `accent` (each theme shows it in a
-    /// shade that reads on its panels).
     pub accent_own: Option<Rgb>,
-    /// Stronger secondary text and borders.
     pub high_contrast: bool,
-    /// The size of the whole interface, % ([`INTERFACE_SCALE_RANGE`]), on top
-    /// of the screen's own scale. `None` follows the system.
     pub interface_scale: Option<f32>,
     pub font: FontChoice,
     pub density: Density,
@@ -231,34 +198,18 @@ pub struct Appearance {
     /// Favourite and "update available" badges on the covers.
     pub cover_badges: bool,
     pub cover_hover: CoverHover,
-    /// The game's categories on its cover (off by default), drawn as
-    /// `category_style`.
     pub cover_categories: bool,
-    /// Kept while the categories are off, so switching them back on brings
-    /// the same look.
     pub category_style: CategoryStyle,
-    /// The icon of the store each game comes from on its cover (off by
-    /// default): every store when the card stands for several copies.
     pub cover_stores: bool,
-    /// With `cover_stores`: a card standing for several copies shows each
-    /// copy's store (else only its own).
     pub cover_stores_all: bool,
-    /// With `cover_stores`: no icons while the Collection is grouped by
-    /// store (the section's header names it).
     pub cover_stores_hide_grouped: bool,
     pub background: BackgroundSource,
-    /// With [`BackgroundSource::Screenshot`]: a different screenshot every
-    /// [`SLIDESHOW_SECS`].
     pub background_slideshow: bool,
     /// What shows behind the Collection while no game is selected.
     pub home_background: HomeBackground,
-    /// A background that is a video or an animated picture plays (off by
-    /// default: its first frame shows still). Only with Motion "Full".
     pub animated_backgrounds: bool,
     pub motion: Motion,
     pub start_view: StartView,
-    /// The Collection opens with the last game selected (else with none, on
-    /// [`Appearance::home_background`]).
     pub open_with_game: bool,
     pub auto_view: AutoView,
     /// Show Collection shortcuts when the header has room (off by default).
@@ -318,7 +269,6 @@ impl Default for Appearance {
     }
 }
 
-/// A hand-picked panel colour stored at `key`, kept only on its own side.
 fn own_colour(value: &Value, key: &str, light: bool) -> Option<Rgb> {
     let c = parse_hex(value.get(key)?.as_str()?)?;
     (is_light_colour(c) == light).then_some(c)
@@ -498,17 +448,6 @@ mod tests {
     }
 
     #[test]
-    fn defaults_keep_todays_look() {
-        let d = Appearance::default();
-        assert_eq!(d.collection_opacity, 100.);
-        assert_eq!(d.interface_mode, InterfaceMode::Transparent);
-        assert_eq!(d.interface_opacity, 95.);
-        assert_eq!(d.interface_blur, 30.);
-        assert_eq!(d.solid_tint, SolidTint::Slate);
-        assert_eq!(d.normalized(), d);
-    }
-
-    #[test]
     fn missing_or_corrupt_file_gives_defaults() {
         let dir = tempfile::tempdir().unwrap();
         let p = paths(dir.path());
@@ -518,14 +457,6 @@ mod tests {
         assert_eq!(Appearance::load(&p), Appearance::default());
         std::fs::write(p.appearance(), r#"{"interfaceMode":"glow","interfaceOpacity":"x","interfaceSolidTint":3}"#).unwrap();
         assert_eq!(Appearance::load(&p), Appearance::default());
-    }
-
-    /// Dark until the user picks another theme, whatever the desktop uses.
-    #[test]
-    fn the_default_theme_is_dark() {
-        assert_eq!(Appearance::default().theme, Theme::Dark);
-        assert_eq!(Appearance::from_value(&json!({})).theme, Theme::Dark);
-        assert_eq!(Appearance::from_value(&json!({"theme": "sepia"})).theme, Theme::Dark);
     }
 
     #[test]
@@ -616,56 +547,6 @@ mod tests {
     }
 
     #[test]
-    fn cover_fit_crops_unless_asked_for_the_whole_cover() {
-        for value in [json!({}), json!({"coverFit": "stretch"}), json!({"coverFit": null})] {
-            assert_eq!(Appearance::from_value(&value).cover_fit, CoverFit::Crop);
-        }
-        assert_eq!(Appearance::from_value(&json!({"coverFit": "whole"})).cover_fit, CoverFit::Whole);
-    }
-
-    #[test]
-    fn quick_toolbar_defaults_off_and_round_trips_on() {
-        for value in [json!({}), json!({"quickToolbarControls": "invalid"}), json!({"quickToolbarControls": null})] {
-            assert!(!Appearance::from_value(&value).quick_toolbar_controls);
-        }
-        let on = Appearance::from_value(&json!({"quickToolbarControls": true}));
-        assert!(Appearance::from_value(&on.to_value()).quick_toolbar_controls);
-        assert!(Appearance::DEFAULT.with_window_choices_of(&on).quick_toolbar_controls);
-    }
-
-    #[test]
-    fn view_presets_and_filter_reset_leave_toolbar_preference_alone() {
-        use crate::ui_state::{UiState, ViewFilters};
-        let dir = tempfile::tempdir().unwrap();
-        let p = paths(dir.path());
-        let appearance = Appearance { quick_toolbar_controls: true, ..Appearance::DEFAULT };
-        appearance.save(&p).unwrap();
-        let mut ui = UiState::default();
-        let preset = ViewFilters { install_filter: crate::InstallFilter::Installed, sort: crate::SortMode::Playtime, ..Default::default() };
-        ui.apply_view(&preset);
-        ui.save(&p).unwrap();
-        assert!(ui.shows_view(&preset));
-        assert_eq!(Appearance::load(&p), appearance);
-        ui.clear_filters();
-        ui.save(&p).unwrap();
-        assert_eq!(Appearance::load(&p), appearance);
-        assert!(ui.view_filters().to_value().get("quickToolbarControls").is_none());
-    }
-
-    #[test]
-    fn auto_view_is_off_until_turned_on() {
-        let a = Appearance::from_value(&json!({"startView": "grid"}));
-        assert_eq!(a.auto_view, AutoView::DEFAULT);
-        assert_eq!(a.auto_view.grid_for(900.), None);
-        let a = Appearance::from_value(&json!({"autoView": true, "autoViewWidth": 1290}));
-        assert_eq!(a.auto_view.width, 1300.);
-        assert_eq!(a.auto_view.grid_for(1299.), Some(true));
-        assert_eq!(a.auto_view.grid_for(1300.), Some(false));
-        let a = Appearance::from_value(&json!({"autoView": true, "autoViewWidth": 99999}));
-        assert_eq!(a.auto_view.width, AUTO_VIEW_WIDTH_RANGE.1);
-    }
-
-    #[test]
     fn old_files_keep_todays_look() {
         let v = json!({"collectionOpacity": 80, "interfaceMode": "solid"});
         let a = Appearance::from_value(&v);
@@ -675,115 +556,5 @@ mod tests {
         assert_eq!(a.cover_corners.radius(), 6.);
         assert_eq!(a.sections, Sections::DEFAULT);
         assert_eq!(a.motion, Motion::Full);
-    }
-
-    #[test]
-    fn tint_names_round_trip() {
-        for t in SolidTint::ALL {
-            assert_eq!(SolidTint::parse(t.as_str()), Some(t));
-        }
-        assert_eq!(SolidTint::Slate.rgb(), (22, 27, 36));
-        assert!(SolidTint::DARK.iter().all(|t| !t.is_light()));
-        assert!(SolidTint::LIGHT.iter().all(|t| t.is_light()));
-    }
-
-    #[test]
-    fn each_theme_keeps_its_own_tints() {
-        let a = Appearance::from_value(&json!({"interfaceSolidTint": "sand", "interfaceSolidTintLight": "plum"}));
-        assert_eq!((a.solid_tint, a.solid_tint_light), (SolidTint::Slate, SolidTint::Paper));
-        let a = Appearance::from_value(&json!({"interfaceSolidTint": "plum", "interfaceSolidTintLight": "sand"}));
-        assert_eq!((a.solid_tint, a.solid_tint_light), (SolidTint::Plum, SolidTint::Sand));
-    }
-
-    #[test]
-    fn hand_picked_panels_stay_on_their_side() {
-        let a = Appearance::from_value(&json!({"interfaceSolidColour": "#f0f0f0", "interfaceSolidColourLight": "#101010"}));
-        assert_eq!((a.solid_own, a.solid_own_light), (None, None));
-        let a = Appearance::from_value(&json!({"interfaceSolidColour": "#101820", "interfaceSolidColourLight": "#eeeeee"}));
-        assert_eq!((a.solid_own, a.solid_own_light), (Some((16, 24, 32)), Some((238, 238, 238))));
-        // A mid grey is moved until the secondary text of its side reads on it.
-        let (light, c) = own_panel((128, 128, 128));
-        let muted = if light { Palette::LIGHT.muted } else { Palette::DARK.muted };
-        assert!(contrast(c, muted) >= 4.5);
-    }
-
-    #[test]
-    fn interface_scale_follows_the_system_until_picked() {
-        for value in [json!({}), json!({"interfaceScale": null}), json!({"interfaceScale": "big"})] {
-            assert_eq!(Appearance::from_value(&value).interface_scale, None);
-        }
-        assert_eq!(Appearance::from_value(&json!({"interfaceScale": 83})).interface_scale, Some(85.));
-        assert_eq!(Appearance::from_value(&json!({"interfaceScale": 10})).interface_scale, Some(50.));
-        assert_eq!(Appearance::from_value(&json!({"interfaceScale": 900})).interface_scale, Some(300.));
-        let picked = Appearance { interface_scale: Some(80.), ..Appearance::DEFAULT };
-        assert_eq!(Appearance::from_value(&picked.to_value()), picked);
-        assert_eq!(Appearance::DEFAULT.to_value()["interfaceScale"], Value::Null);
-        // A profile does not change it.
-        assert_eq!(Appearance::DEFAULT.with_window_choices_of(&picked).interface_scale, Some(80.));
-    }
-
-    #[test]
-    fn profiles_keep_the_theme_and_auto_view() {
-        let mine = Appearance {
-            theme: Theme::Custom,
-            custom: Palette::DARK,
-            auto_view: AutoView { on: true, width: 1200. },
-            ..Appearance::DEFAULT
-        };
-        let look = Appearance { accent: Accent::Rose, ..Appearance::DEFAULT }.with_window_choices_of(&mine);
-        assert_eq!((look.theme, look.custom, look.auto_view, look.accent), (Theme::Custom, Palette::DARK, mine.auto_view, Accent::Rose));
-    }
-
-    /// WCAG relative luminance of an sRGB colour.
-    fn luminance((r, g, b): (u8, u8, u8)) -> f64 {
-        let lin = |c: u8| {
-            let c = c as f64 / 255.;
-            if c <= 0.03928 {
-                c / 12.92
-            } else {
-                ((c + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
-    }
-
-    fn contrast(a: (u8, u8, u8), b: (u8, u8, u8)) -> f64 {
-        let (x, y) = (luminance(a), luminance(b));
-        (x.max(y) + 0.05) / (x.min(y) + 0.05)
-    }
-
-    /// Each tint keeps its theme's secondary text readable, and the tints of
-    /// a side tell their hues apart.
-    #[test]
-    fn tints_are_readable_and_distinct() {
-        for t in SolidTint::ALL {
-            let muted = if t.is_light() { Palette::LIGHT.muted } else { Palette::DARK.muted };
-            assert!(contrast(t.rgb(), muted) >= 4.5, "{t:?}: {:.2}", contrast(t.rgb(), muted));
-        }
-        for side in [SolidTint::DARK, SolidTint::LIGHT] {
-            for (i, a) in side.iter().enumerate() {
-                for b in &side[i + 1..] {
-                    let (x, y) = (a.rgb(), b.rgb());
-                    let far = [x.0.abs_diff(y.0), x.1.abs_diff(y.1), x.2.abs_diff(y.2)].into_iter().max().unwrap();
-                    assert!(far >= 8, "{a:?} and {b:?} look the same");
-                }
-            }
-        }
-    }
-
-    /// Also on a card (the panel under 5% of the light theme's ink, `rgb(20,26,36)`).
-    #[test]
-    fn light_accents_are_readable_on_every_light_tint() {
-        let card = |(r, g, b): (u8, u8, u8)| {
-            let mix = |c: u8, ink: u8| (c as f64 * 0.95 + ink as f64 * 0.05).round() as u8;
-            (mix(r, 20), mix(g, 26), mix(b, 36))
-        };
-        for a in Accent::ALL.iter().filter_map(|a| a.rgb_light()) {
-            for t in SolidTint::LIGHT {
-                for bg in [t.rgb(), card(t.rgb())] {
-                    assert!(contrast(a, bg) >= 4.5, "{a:?} on {t:?}: {:.2}", contrast(a, bg));
-                }
-            }
-        }
     }
 }

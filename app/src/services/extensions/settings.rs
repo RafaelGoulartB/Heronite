@@ -1,8 +1,3 @@
-//! An extension's settings (Settings Schema v2, secrets in the keyring),
-//! the folders, files and addresses it was granted, and its undo journal.
-//! Reading a secret's presence and every write touch the disk or the
-//! keyring: they run off the UI thread.
-
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -20,7 +15,6 @@ use super::{disabled_error, ExtAppAction, ExtensionsEvent, ExtensionsService};
 #[derive(Clone, Debug)]
 pub struct SettingsView {
     pub schema: SettingsSchema,
-    /// Every non-secret value (stored, else its default).
     pub values: BTreeMap<String, Value>,
     /// Whether each secret field has a value (never the value itself).
     pub secrets_set: BTreeMap<String, bool>,
@@ -44,8 +38,7 @@ impl ExtensionsService {
         })
     }
 
-    /// Saves `values` and the secrets of `secret_updates` (`None` deletes
-    /// one), then tells the extension which keys changed (`settings.changed`).
+    /// Saves `values` and the secrets of `secret_updates` (`None` deletes one), then tells the extension which keys changed (`settings.changed`).
     pub fn save_settings(
         &mut self,
         id: &str,
@@ -120,10 +113,7 @@ impl ExtensionsService {
         self.manager.as_ref().and_then(|m| m.grants(id)).map(|g| g.entries()).unwrap_or_default()
     }
 
-    /// Grants `id` the folder or file `path` the user picked for its pick
-    /// `pick_id` (with the pick's access, or `access` when less), for the
-    /// setting `setting` when it is one's. A `grant = "parent"` pick grants
-    /// the file's folder and gives the file's name in it.
+    /// Grants `id` the folder or file `path` the user picked for its pick `pick_id` (with the pick's access, or `access` when less), for the setting `setting` when it is one's.
     pub fn grant_folder_or_file(
         &mut self,
         id: &str,
@@ -163,8 +153,7 @@ impl ExtensionsService {
         })
     }
 
-    /// The last library changes of `id` that can be undone, oldest first
-    /// (in memory: nothing is read).
+    /// The last library changes of `id` that can be undone, oldest first (in memory: nothing is read).
     pub fn undo_entries(&self, id: &str) -> Vec<UndoEntry> {
         self.manager.as_ref().and_then(|m| m.broker().context(id)).map(|c| c.undo.list()).unwrap_or_default()
     }

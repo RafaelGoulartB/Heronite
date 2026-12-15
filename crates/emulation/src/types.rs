@@ -7,8 +7,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::catalog::EmulatorDefinition;
 
-// local_library/rom-scanners.json
-
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RomScannersFile {
@@ -43,7 +41,6 @@ pub struct RomScanner {
     pub extra: Extra,
 }
 
-/// `UpsertUserEmulatorArgs`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpsertUserEmulatorArgs {
@@ -66,7 +63,6 @@ pub struct UpsertUserEmulatorArgs {
     pub profiles: Option<Vec<UserEmulatorProfile>>,
 }
 
-/// `UpsertRomScannerArgs`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpsertRomScannerArgs {
@@ -88,7 +84,6 @@ pub struct UpsertRomScannerArgs {
     pub rom_glob: Option<String>,
 }
 
-/// Arguments of `previewRomScan`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RomScanArgs {
@@ -195,7 +190,6 @@ pub struct DetectedEmulator {
     pub source: String,
 }
 
-/// `EmulationState`.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EmulationState {

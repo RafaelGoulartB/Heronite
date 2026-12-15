@@ -1,10 +1,3 @@
-//! The session side of the hidden-games PIN (`heronite_data::hidden_lock`):
-//! whether it was typed since the app started, and the wrong tries in a row.
-//!
-//! The PIN unlocks hidden games until "Show hidden games" is turned off or the
-//! app quits. Every reader of the switch asks [`shown`], so a switch left on
-//! in `ui-state.json` never shows them on its own.
-
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -38,7 +31,6 @@ pub fn pin_set(app: &AppPaths) -> bool {
     }
 }
 
-/// After the PIN was saved or removed.
 pub fn note_pin_set(set: bool) {
     PIN_SET.store(if set { 2 } else { 1 }, Ordering::Relaxed);
 }
@@ -48,14 +40,12 @@ pub fn open(app: &AppPaths) -> bool {
     UNLOCKED.load(Ordering::Relaxed) || !pin_set(app)
 }
 
-/// "Show hidden games" as it applies: `flag` (the saved switch) while the
-/// games may show.
+/// "Show hidden games" as it applies: `flag` (the saved switch) while the games may show.
 pub fn shown(flag: bool, app: &AppPaths) -> bool {
     flag && open(app)
 }
 
-/// Hidden games may show until [`lock`] (the PIN was typed, or saved while
-/// they were shown).
+/// Hidden games may show until [`lock`] (the PIN was typed, or saved while they were shown).
 pub fn unlock() {
     UNLOCKED.store(true, Ordering::Relaxed);
 }
@@ -86,22 +76,17 @@ pub fn wait_left() -> Option<Duration> {
     until.checked_duration_since(Instant::now()).filter(|d| !d.is_zero())
 }
 
-/// What asking for the computer's password gave.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SystemPassword {
     Given,
-    /// Dismissed, or a wrong password.
     Refused,
     /// No way to ask here (no `pkexec`, or not Linux).
     Unavailable,
 }
 
-/// "Forgot the PIN?": the desktop asks for this computer's password (an
-/// administrator's, through polkit's `pkexec`), which proves the owner is
-/// here. Blocks until it is answered: call it off the UI thread.
+/// "Forgot the PIN?": the desktop asks for this computer's password (an administrator's, through polkit's `pkexec`), which proves the owner is here.
 pub fn ask_system_password() -> SystemPassword {
-    // `HERONITE_DEBUG_SYSTEM_PASSWORD=given|refused|unavailable` answers
-    // without asking (captures); debug builds only, as it skips the password.
+    // `HERONITE_DEBUG_SYSTEM_PASSWORD=given|refused|unavailable` answers without asking (captures); debug builds only, as it skips the password.
     let fake = if cfg!(debug_assertions) { crate::env::value("HERONITE_DEBUG_SYSTEM_PASSWORD") } else { None };
     match fake.as_deref() {
         Some("given") => return SystemPassword::Given,
@@ -127,10 +112,7 @@ pub fn ask_system_password() -> SystemPassword {
     }
 }
 
-/// First existing executable among fixed root-owned system locations. Never
-/// searches `PATH`: a user-writable directory ahead of `/usr/bin` must not be
-/// able to spoof `pkexec` (bypassing the PIN) or hand a spoofed `true` to
-/// `pkexec` to run as root.
+/// First existing executable among fixed root-owned system locations.
 fn first_executable(candidates: &[&str]) -> Option<std::path::PathBuf> {
     candidates
         .iter()

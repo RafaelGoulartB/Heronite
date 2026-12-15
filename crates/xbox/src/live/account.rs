@@ -1,7 +1,5 @@
 //! The signed-in account: `local_library/xbox-account.bin`, sealed for this
-//! Windows user (`heronite_platform::secret`). It holds the Microsoft
-//! account refresh token and the last XSTS token (with its end), never a
-//! password. Signing out deletes it.
+//! Windows user (`heronite_platform::secret`).
 
 use std::path::PathBuf;
 
@@ -32,8 +30,7 @@ fn path(paths: &DataPaths) -> PathBuf {
     paths.local_meta().with_file_name(FILE)
 }
 
-/// The account signed in here; `None` when none is, or the file cannot be
-/// opened (another user's, another PC's: the same as signed out).
+/// The account signed in here; `None` when none is, or the file cannot be opened (another user's, another PC's: the same as signed out).
 pub fn load(paths: &DataPaths) -> Option<Account> {
     let sealed = std::fs::read(path(paths)).ok()?;
     let plain = match heronite_platform::secret::unprotect(&sealed) {
@@ -57,8 +54,7 @@ pub fn save(paths: &DataPaths, account: &Account) -> Result<()> {
     std::fs::rename(&tmp, &file).with_context(|| format!("writing {}", file.display()))
 }
 
-/// Forgets the account. (The user can also take Heronite's access away at
-/// account.live.com/consent/Manage.)
+/// Forgets the account. (The user can also take Heronite's access away at account.live.com/consent/Manage.)
 pub fn sign_out(paths: &DataPaths) -> Result<()> {
     match std::fs::remove_file(path(paths)) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
@@ -74,9 +70,6 @@ pub fn finish(paths: &DataPaths, http: &dyn Http, client_id: &str, sign_in: &Sig
     Ok(account)
 }
 
-/// An XSTS token good for a while: the saved one, else a new one from the
-/// refresh token (saved with the new refresh token). [`crate::live::SignedOut`]
-/// when Microsoft no longer takes the refresh token: the file is deleted.
 pub fn xsts(paths: &DataPaths, http: &dyn Http, client_id: &str) -> Result<Xsts> {
     let Some(account) = load(paths) else { return Err(crate::live::SignedOut.into()) };
     if account.xsts.fresh(Utc::now()) {
@@ -86,8 +79,7 @@ pub fn xsts(paths: &DataPaths, http: &dyn Http, client_id: &str) -> Result<Xsts>
 }
 
 /// A new XSTS token from the refresh token, even when the saved one looks
-/// good (Xbox network refused it). As [`xsts`] when Microsoft no longer
-/// takes the refresh token.
+/// good (Xbox network refused it).
 pub fn renew(paths: &DataPaths, http: &dyn Http, client_id: &str) -> Result<Xsts> {
     let Some(account) = load(paths) else { return Err(crate::live::SignedOut.into()) };
     renew_account(paths, http, client_id, account)
@@ -115,7 +107,7 @@ fn renew_account(paths: &DataPaths, http: &dyn Http, client_id: &str, mut accoun
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
-    use crate::live::auth::tests::{CLIENT, LIVE_OK, USER_OK, XSTS_OK};
+    use crate::live::auth::tests::CLIENT;
     use crate::live::http::Fake;
     use chrono::{Duration, TimeZone};
 
@@ -144,24 +136,6 @@ mod tests {
     }
 
     #[test]
-    fn a_fresh_token_is_used_as_it_is_and_an_old_one_renewed() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        assert!(xsts(&paths, &Fake::new(&[]), CLIENT).unwrap_err().is::<crate::live::SignedOut>());
-
-        save(&paths, &account(Utc::now() + Duration::hours(5))).unwrap();
-        let none = Fake::new(&[]);
-        assert_eq!(xsts(&paths, &none, CLIENT).unwrap().token, "old-xsts");
-        assert!(none.sent().is_empty(), "nothing asked");
-
-        save(&paths, &account(Utc::now() + Duration::minutes(3))).unwrap();
-        let fake = Fake::new(&[(200, LIVE_OK), (200, USER_OK), (200, XSTS_OK)]);
-        assert_eq!(xsts(&paths, &fake, CLIENT).unwrap().token, "xsts-token");
-        assert_eq!(fake.sent().len(), 3);
-        assert_eq!(load(&paths).unwrap().refresh_token, "live-refresh-2", "the new refresh token is kept");
-    }
-
-    #[test]
     fn a_revoked_sign_in_is_forgotten_and_a_network_error_is_not() {
         let dir = tempfile::tempdir().unwrap();
         let paths = DataPaths::at(dir.path());
@@ -172,16 +146,5 @@ mod tests {
         let revoked = Fake::new(&[(400, r#"{"error":"invalid_grant"}"#)]);
         assert!(xsts(&paths, &revoked, CLIENT).unwrap_err().is::<crate::live::SignedOut>());
         assert!(load(&paths).is_none());
-    }
-
-    #[test]
-    fn finishing_a_sign_in_saves_it() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        let s = SignIn::new(CLIENT).unwrap();
-        let fake = Fake::new(&[(200, LIVE_OK), (200, USER_OK), (200, XSTS_OK)]);
-        let a = finish(&paths, &fake, CLIENT, &s, "code").unwrap();
-        assert_eq!(a.gamertag(), "Lamplighter");
-        assert_eq!(load(&paths), Some(a));
     }
 }

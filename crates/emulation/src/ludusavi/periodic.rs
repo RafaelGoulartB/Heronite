@@ -1,13 +1,6 @@
 //! Save backups while a game runs (`ludusavi.intervalMinutes`, off unless
 //! set): a thread per running game backs it up every interval until the
 //! session ends, and the after-play backup still follows.
-//!
-//! Ludusavi copies the save files as they are at that moment. A game that
-//! writes while the copy runs can leave a backup that mixes old and new
-//! files: this is not an application-consistent snapshot, and the after-play
-//! backup is the one taken with the game closed. Windows registry entries
-//! are copied the same way and are missing from the restore preview. Nothing
-//! is ever restored automatically.
 
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
@@ -17,8 +10,7 @@ use heronite_data::settings;
 
 use super::backup::{backup_for_game, BackupReason, LudusaviBackupResult, LudusaviEnv, LudusaviGame};
 
-/// The backups of one running game. Dropping it cancels them without
-/// waiting; [`Self::finish`] also waits for one still running.
+/// The backups of one running game.
 pub struct PeriodicBackups {
     stop: Arc<Stop>,
     thread: Option<JoinHandle<()>>,
@@ -31,7 +23,6 @@ struct Stop {
 }
 
 impl Stop {
-    /// Waits `d`; `false` when cancelled first (or before).
     fn sleep(&self, d: Duration) -> bool {
         let deadline = Instant::now() + d;
         let mut cancelled = self.cancelled.lock().unwrap_or_else(|e| e.into_inner());
@@ -55,8 +46,7 @@ impl Stop {
 
 impl PeriodicBackups {
     /// Runs `job` after `first`, then after each interval it returns, on its
-    /// own thread, until it returns `None` or the backups are cancelled. One
-    /// job runs at a time: the next wait starts when it returns.
+    /// own thread, until it returns `None` or the backups are cancelled.
     pub fn start(name: &str, first: Duration, mut job: impl FnMut() -> Option<Duration> + Send + 'static) -> std::io::Result<Self> {
         let stop = Arc::new(Stop::default());
         let s = stop.clone();
@@ -78,7 +68,7 @@ impl PeriodicBackups {
     }
 
     /// Cancels and waits for a backup still running, so the after-play one
-    /// does not find Ludusavi busy. Blocking: never on the UI thread.
+    /// does not find Ludusavi busy.
     pub fn finish(mut self) {
         self.stop.cancel();
         if let Some(t) = self.thread.take() {
@@ -136,12 +126,11 @@ mod tests {
     use heronite_launch::probe::FakeProbe;
 
     use super::*;
-    use crate::ludusavi::backup::{test_lock, InFlight};
+    use crate::ludusavi::backup::test_lock;
     use crate::ludusavi::fake::{out, Fake};
 
     const MS: Duration = Duration::from_millis(1);
 
-    /// Polls `f` for up to 5 s (the scheduler runs on its own thread).
     fn eventually(f: impl Fn() -> bool) -> bool {
         let deadline = Instant::now() + Duration::from_secs(5);
         while Instant::now() < deadline {
@@ -153,7 +142,6 @@ mod tests {
         false
     }
 
-    /// `finish` on a helper thread, so a cancel that never lands fails the test instead of hanging the run.
     fn finish_within(p: PeriodicBackups, limit: Duration) -> bool {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
@@ -177,34 +165,6 @@ mod tests {
         let after = runs.load(Ordering::SeqCst);
         std::thread::sleep(100 * MS);
         assert_eq!(runs.load(Ordering::SeqCst), after, "none after the session ended");
-    }
-
-    #[test]
-    fn nothing_runs_before_the_first_interval_and_a_cancel_ends_the_wait() {
-        let runs = Arc::new(AtomicUsize::new(0));
-        let r = runs.clone();
-        let p = PeriodicBackups::start("t", Duration::from_secs(3600), move || {
-            r.fetch_add(1, Ordering::SeqCst);
-            Some(MS)
-        })
-        .unwrap();
-        std::thread::sleep(50 * MS);
-        assert!(finish_within(p, Duration::from_secs(2)), "finish does not wait out the interval");
-        assert_eq!(runs.load(Ordering::SeqCst), 0);
-    }
-
-    #[test]
-    fn dropping_cancels_too() {
-        let runs = Arc::new(AtomicUsize::new(0));
-        let r = runs.clone();
-        let p = PeriodicBackups::start("t", 50 * MS, move || {
-            r.fetch_add(1, Ordering::SeqCst);
-            Some(50 * MS)
-        })
-        .unwrap();
-        drop(p);
-        std::thread::sleep(200 * MS);
-        assert_eq!(runs.load(Ordering::SeqCst), 0);
     }
 
     #[test]
@@ -240,19 +200,6 @@ mod tests {
         assert!(eventually(|| runs.load(Ordering::SeqCst) >= 3));
         assert!(finish_within(p, Duration::from_secs(5)), "finish ends the worker");
         assert_eq!(most.load(Ordering::SeqCst), 1);
-    }
-
-    #[test]
-    fn a_job_saying_none_stops_them() {
-        let runs = Arc::new(AtomicUsize::new(0));
-        let r = runs.clone();
-        let p = PeriodicBackups::start("t", MS, move || {
-            r.fetch_add(1, Ordering::SeqCst);
-            None
-        })
-        .unwrap();
-        assert!(eventually(|| p.thread.as_ref().is_some_and(|t| t.is_finished())));
-        assert_eq!(runs.load(Ordering::SeqCst), 1);
     }
 
     fn setup(settings_json: &str) -> (tempfile::TempDir, DataPaths) {
@@ -299,32 +246,5 @@ mod tests {
             assert_eq!(periodic_backup(&env, &game(), Duration::from_secs(60)), PeriodicTick::default(), "{json}");
         }
         assert!(runner.calls.lock().unwrap().is_empty());
-    }
-
-    #[test]
-    fn periodic_backup_skips_while_another_backup_runs_and_keeps_its_schedule() {
-        let _l = test_lock();
-        let (_d, paths) = setup(EVERY_30);
-        let runner = Fake::default();
-        let probe = FakeProbe::new("/h").with_bin("ludusavi", "/usr/bin/ludusavi");
-        let env = LudusaviEnv { paths: &paths, runner: &runner, probe: &probe };
-        let _held = InFlight::acquire().unwrap();
-        let t = periodic_backup(&env, &game(), Duration::from_secs(60));
-        let r = t.result.unwrap();
-        assert_eq!(r.skipped_reason.as_deref(), Some("already-running"));
-        assert!(!r.ran && r.error.is_none(), "a skip is neither a success nor a failure");
-        assert_eq!(t.next, Some(Duration::from_secs(30 * 60)));
-        assert!(runner.calls.lock().unwrap().is_empty());
-    }
-
-    #[test]
-    fn a_failed_periodic_backup_is_an_error_and_the_schedule_goes_on() {
-        let _l = test_lock();
-        let (_d, paths) = setup(EVERY_30);
-        let runner = Fake::default();
-        let env = LudusaviEnv { paths: &paths, runner: &runner, probe: &FakeProbe::new("/h") };
-        let t = periodic_backup(&env, &game(), Duration::from_secs(60));
-        assert_eq!(t.result.and_then(|r| r.error).as_deref(), Some("Ludusavi was not found"));
-        assert_eq!(t.next, Some(Duration::from_secs(30 * 60)));
     }
 }

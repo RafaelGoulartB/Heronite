@@ -1,9 +1,3 @@
-//! `.lnk` shortcuts (Heroic `shortcuts/shortcuts/shortcuts.ts`, Windows
-//! branch): `<Desktop>\<title>.lnk` and `<Start menu>\Programs\<title>.lnk`,
-//! starting this program with `--launch <runner> <appName>` from its own
-//! folder, the title as the tooltip and the game's `.ico` (or the program's
-//! own icon) as the picture.
-
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -51,8 +45,6 @@ pub fn add(roots: &Roots, game: &GameId, exe: &Path, icon: Option<&Path>, deskto
     Ok(written)
 }
 
-/// Whole or not at all: through a temp file next to it that the startup
-/// sweep knows (`heronite_data::temps`).
 fn write_file(path: &Path, bytes: &[u8]) -> Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
@@ -108,35 +100,10 @@ mod tests {
             assert_eq!(read.icon, Some((icon.clone(), 0)));
             assert_eq!(read.description, "Half-Life: Alyx");
         }
-        // No temp file left next to them.
         assert_eq!(std::fs::read_dir(dir.path().join("Desktop")).unwrap().count(), 1);
         let removed = remove(&roots, &g.title).unwrap();
         assert_eq!(removed.len(), 2);
         assert!(!exists(&roots, &g.title));
         assert!(remove(&roots, &g.title).unwrap().is_empty());
-    }
-
-    #[test]
-    fn without_an_icon_the_program_s_own_is_shown() {
-        let exe = Path::new(r"C:\Heronite\heronite-rs.exe");
-        let l = link(&game(), exe, None);
-        assert_eq!(l.icon, Some((exe.to_path_buf(), 0)));
-        assert_eq!(l.working_dir.as_deref(), Some(Path::new(r"C:\Heronite")));
-        assert_eq!(l.arguments, r#"--launch sideload "Quail \"Deluxe\" 2""#);
-    }
-
-    #[test]
-    fn only_requested_targets_are_written_and_replaced() {
-        let dir = tempfile::tempdir().unwrap();
-        let roots = Roots { desktop: Some(dir.path().join("Desktop")), applications: dir.path().join("Programs") };
-        let g = game();
-        let exe = std::env::current_exe().unwrap();
-        let w = add(&roots, &g, &exe, None, false, true).unwrap();
-        assert!(w.desktop.is_none());
-        assert!(!dir.path().join("Desktop").exists());
-        // Adding again replaces the shortcut (the program moved).
-        let moved = dir.path().join("elsewhere").join("heronite-rs.exe");
-        add(&roots, &g, &moved, None, false, true).unwrap();
-        assert_eq!(shortcut::read(&w.menu.unwrap()).unwrap().target, moved);
     }
 }

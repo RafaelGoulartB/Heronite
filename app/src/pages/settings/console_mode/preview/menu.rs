@@ -1,7 +1,3 @@
-//! The ☰ menu of a picture, in the theme's style (sidebar, grid, dock or
-//! rail) on its side with the items it lists, and the rail's column that
-//! stays on screen while the menu is closed.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::console_theme::{ConsoleTheme, MenuStyle, Side, MENU_LOCKED};
@@ -13,12 +9,8 @@ use crate::pages::Page;
 use crate::theme;
 use crate::ui::icon;
 
-/// Width of the rail while the menu is closed, canvas units (the console's
-/// 74 design px, half).
 pub(super) const RAIL_W: f32 = 37.;
-/// Width of the sidebar.
 const PANEL_W: f32 = 180.;
-/// Tiles per row of the grid style.
 const GRID_COLS: usize = 4;
 const SEPARATOR: &str = "separator";
 
@@ -209,7 +201,6 @@ pub(super) fn open(p: &mut Pic) -> Div {
                     .border_1()
                     .border_color(if on { theme::white_a(0.5) } else { theme::white_a(0.) })
                     .child(icon(icon_of(item), p.u(15.), if on { p.focus_text } else { p.text }));
-                // The focused one sits a little higher than its neighbours.
                 dock = dock.child(div().flex().items_center().h(p.u(46.)).pb(p.u(if on { 7. } else { 0. })).child(round));
             }
             let name = items.first().map(|i| menu_item_name(i)).unwrap_or_default();

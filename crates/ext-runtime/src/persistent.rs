@@ -1,54 +1,14 @@
 //! The engine of an extension process: one runtime for the life of the
-//! extension, on the process's one thread. The package's modules are
-//! loaded from memory ([`crate::loader`]); the host then sends messages
-//! ([`HostToGuest`]) and each is a turn: a handler invoked, an event
-//! delivered, a host call answered, or a due timer run. Each turn is begun
-//! for one request (see [`State::current`]), with that request's budget
-//! (an ownerless one, [`DEFAULT_TURN_BUDGET`]). A turn ends when the job
-//! queue is empty, and never later than its budget: the interrupt handler
-//! stops the script's code there, the request the turn was begun for fails,
-//! and the jobs the turn left are run out with the interrupt raised, so the
-//! next turn starts with an empty queue (the engine itself goes on).
+//! extension, on the process's one thread.
 //!
-//! What runs in a turn is what its start set off, not one request's code
-//! alone: when requests share a promise (a cached host call), the turn that
-//! settles it also runs the others' steps that waited on it, on its own
-//! budget, and their host calls carry its request. If such a step runs over,
-//! the turn's request is the one that fails; the other's `async` function
-//! was stopped and can never settle, and leaves when the host cancels it
-//! ([`HostToGuest::Cancel`], on its timeout). Its timers and host calls
-//! stay, ownerless: other requests may wait on them too (a cached call, a
-//! queue of steps). Ownerless work (turns run while no request is pending)
-//! has a share: [`OWNERLESS_CALLS`] host calls and [`OWNERLESS_TIME`] in
-//! each [`OWNERLESS_WINDOW`], and no turn over its budget; past that it
-//! poisons the engine (a cancelled request's loop, a stray timer that
-//! spins). Jobs that will not run out after a turn over its
-//! budget (a promise chain that feeds itself) poison the engine: every
-//! pending request fails, the engine sends an [`GuestToHost::Error`] and
-//! shuts down, and the host starts the extension again. Code the
-//! interrupt cannot stop (the `Promise` executor catches it) is the
-//! process's to end: [`TurnClock`] tells its watcher how late the running
-//! turn is.
-//!
-//! Out of memory, a request fails rather than waits: a host call whose
-//! answer does not fit fails with an "out of memory" error (the script can
-//! catch it), and a timer that runs out of memory fails its request (the
-//! wait it was to settle is lost). An engine without the memory even to
-//! fail a host call shuts down ([`proto::EXIT_OUT_OF_MEMORY`]).
-//!
-//! The script never waits for the host: `ctx.call(op, args)` (and the
-//! `heronite:<module>` modules) send [`GuestToHost::Call`] and return a
-//! promise, settled by the turn that brings its [`HostToGuest::CallReply`].
-//! A request ([`HostToGuest::Invoke`] or [`HostToGuest::Event`]) answers
-//! with [`GuestToHost::InvokeResult`] in the turn its promise settles.
-//!
-//! `setTimeout` waits at least [`MIN_TIMER_DELAY`], at most [`MAX_TIMERS`]
-//! at once; the process's loop asks [`PersistentEngine::next_timer`] when
-//! to call [`PersistentEngine::run_timers`], which runs one due timer, as a
-//! turn of its own for the request that set it.
-//!
-//! When no request or host call is pending, the documents of
-//! `ctx.html`/`ctx.xml` are dropped and the collector runs.
+//! Each host message is one turn, begun for one request and bounded by that
+//! request's budget: past it the interrupt stops the script, that request fails
+//! and the leftover jobs are drained so the next turn starts empty. A turn that
+//! settles a shared promise also runs other requests' steps on its own budget.
+//! Ownerless work has a capped share ([`OWNERLESS_CALLS`], [`OWNERLESS_TIME`]);
+//! exceeding it, or jobs that never run out, poisons the engine and the host
+//! restarts the extension. Code the interrupt cannot stop is the process's to
+//! end ([`TurnClock`]). Out of memory, the request fails instead of waiting.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
@@ -71,34 +31,22 @@ pub const ACTIVATE_BUDGET: Duration = Duration::from_secs(5);
 pub const MIN_TIMER_DELAY: Duration = Duration::from_millis(100);
 /// Timers waiting at once.
 pub const MAX_TIMERS: usize = 32;
-/// The most a timer waits.
 const MAX_TIMER_DELAY: Duration = Duration::from_secs(24 * 60 * 60);
 /// The budget of a turn whose request is no longer pending (a timer set at
 /// load, a host call answered after its request ended).
 pub const DEFAULT_TURN_BUDGET: Duration = Duration::from_secs(1);
-/// The most any request may ask for.
 const MAX_TURN_BUDGET: Duration = Duration::from_secs(60);
-/// Host calls waiting for their reply at once.
 const MAX_PENDING_CALLS: usize = 256;
-/// Requests pending at once.
 const MAX_PENDING_REQUESTS: usize = 64;
-/// The most time spent on the jobs a turn over its budget left.
 const LEFTOVER_JOBS: Duration = Duration::from_millis(10);
-/// The window ownerless work is measured over (see the module docs).
 const OWNERLESS_WINDOW: Duration = Duration::from_secs(10);
-/// Host calls ownerless turns may make in a window.
 const OWNERLESS_CALLS: usize = 100;
-/// Time ownerless turns may take in a window.
 const OWNERLESS_TIME: Duration = Duration::from_secs(2);
-/// Listeners `ctx.on` keeps.
 const MAX_LISTENERS: usize = 64;
 /// The export that hears every event (besides the `ctx.on` listeners).
 pub const EVENT_HANDLER: &str = "onEvent";
-/// Bytes of an operation's name, and of an event's.
 const MAX_NAME: usize = 128;
-/// The engine's stack; the process's main thread has more.
 const STACK: usize = 1024 * 1024;
-/// The least memory an engine is given, whatever the host asks.
 const MIN_MEMORY: usize = 4 * 1024 * 1024;
 
 type Handles = (Persistent<Function<'static>>, Persistent<Function<'static>>);
@@ -107,7 +55,6 @@ struct Timer {
     id: u32,
     due: Instant,
     callback: Persistent<Function<'static>>,
-    /// The request that was running when it was set (see [`State::current`]).
     owner: u64,
 }
 
@@ -117,8 +64,6 @@ struct Timer {
 #[derive(Debug)]
 pub struct TurnClock {
     origin: Instant,
-    /// Nanoseconds from `origin` to the deadline, plus one; `0` between
-    /// turns.
     deadline: AtomicU64,
 }
 
@@ -149,31 +94,18 @@ impl TurnClock {
     }
 }
 
-/// The state the script's functions share with the engine.
 #[derive(Default)]
 struct State {
     /// When the running turn must end; `None` between turns.
     deadline: Cell<Option<Instant>>,
-    /// The same, for the process's watcher.
     clock: Arc<TurnClock>,
-    /// The turn went over its deadline.
     over: Cell<bool>,
     next_call: Cell<u64>,
-    /// The request the running turn was begun for: the one whose handler
-    /// runs, or whose host call's answer woke it, or whose timer fired; `0`
-    /// when none. Host calls carry it, so the host can keep a gesture and a
-    /// budget per request across `await`s. Another request's step that
-    /// waited on a promise this turn settles runs under it too.
     current: Cell<u64>,
     /// Requests that failed this turn because it went over its budget.
     over_ids: RefCell<Vec<u64>>,
-    /// Resolve and reject of each host call waiting, by call id, and the
-    /// request each belongs to.
     calls: RefCell<HashMap<u64, (Handles, u64)>>,
-    /// The operations each `heronite:<module>` has (`module` → methods,
-    /// `store` → `game.get`...); empty: any method is let through.
     methods: RefCell<BTreeMap<String, Vec<String>>>,
-    /// What the turn sends the host, in order.
     outbox: RefCell<Vec<GuestToHost>>,
     timers: RefCell<Vec<Timer>>,
     next_timer: Cell<u32>,
@@ -197,7 +129,6 @@ impl State {
         self.current.set(0);
     }
 
-    /// The interrupt handler: whether the running turn is over its budget.
     fn should_stop(&self) -> bool {
         let over = self.deadline.get().is_some_and(|d| Instant::now() >= d);
         if over {
@@ -215,15 +146,10 @@ impl State {
     }
 }
 
-/// A name of an operation or an event: `[A-Za-z0-9._:-]`, at most
-/// [`MAX_NAME`] bytes.
 fn valid_name(name: &str) -> bool {
     !name.is_empty() && name.len() <= MAX_NAME && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"._:-".contains(&b))
 }
 
-/// `value` as JSON for the host: [`convert::to_json`], with every whole
-/// number the engine keeps as a double (`3.0`, after arithmetic or an
-/// `await`) written as an integer, as JavaScript shows it.
 fn host_json(value: &Value<'_>) -> Result<serde_json::Value, String> {
     fn whole(v: serde_json::Value) -> serde_json::Value {
         use serde_json::Value as J;
@@ -242,7 +168,6 @@ fn host_json(value: &Value<'_>) -> Result<serde_json::Value, String> {
     convert::to_json(value).map(whole)
 }
 
-/// Sends host call `op` with `args` and returns the promise of its answer.
 fn start_call<'js>(ctx: &Ctx<'js>, state: &State, op: &str, args: Option<Value<'js>>) -> rquickjs::Result<Promise<'js>> {
     if !valid_name(op) {
         return Err(type_error(ctx, &format!("\"{}\" is not an operation name", op.chars().take(80).collect::<String>())));
@@ -276,7 +201,6 @@ impl Bridge for Rc<State> {
     }
 }
 
-/// `ctx`: the second argument of every handler and listener.
 fn api<'js>(ctx: &Ctx<'js>, state: &Rc<State>) -> rquickjs::Result<Object<'js>> {
     let api = Object::new(ctx.clone())?;
     let s = state.clone();
@@ -305,7 +229,6 @@ fn api<'js>(ctx: &Ctx<'js>, state: &Rc<State>) -> rquickjs::Result<Object<'js>> 
     Ok(api)
 }
 
-/// `setTimeout(callback, ms)` and `clearTimeout(id)`, on the global object.
 fn install_timers<'js>(ctx: &Ctx<'js>, state: &Rc<State>) -> rquickjs::Result<()> {
     let s = state.clone();
     let set = Function::new(ctx.clone(), move |ctx: Ctx<'js>, callback: Value<'js>, ms: Opt<Coerced<f64>>| -> rquickjs::Result<u32> {
@@ -345,18 +268,13 @@ fn install_timers<'js>(ctx: &Ctx<'js>, state: &Rc<State>) -> rquickjs::Result<()
     Ok(())
 }
 
-/// Why an engine cannot go on.
 enum Poison {
-    /// A turn over its budget left jobs that would not run out.
     JobsLeft,
-    /// Out of memory even to fail a host call.
     NoMemory,
-    /// Work no request waits for ran over its budget, or past its share.
     Ownerless(String),
 }
 
 impl Poison {
-    /// How the requests still pending fail.
     fn request_error(&self) -> &str {
         match self {
             Self::JobsLeft => "the extension left work that does not end; it is started again",
@@ -365,7 +283,6 @@ impl Poison {
         }
     }
 
-    /// What the engine tells the host as it stops.
     fn message(&self) -> String {
         match self {
             Self::JobsLeft => {
@@ -377,7 +294,6 @@ impl Poison {
     }
 }
 
-/// Ownerless work since `since` (see the module docs).
 #[derive(Default)]
 struct Ownerless {
     since: Option<Instant>,
@@ -386,8 +302,6 @@ struct Ownerless {
 }
 
 impl Ownerless {
-    /// Adds a turn of `time` that made `calls` host calls, at `now`; why it
-    /// is past its share, if it is.
     fn add(&mut self, now: Instant, calls: usize, time: Duration) -> Option<String> {
         if self.since.is_none_or(|s| now.saturating_duration_since(s) > OWNERLESS_WINDOW) {
             *self = Self { since: Some(now), calls: 0, time: Duration::ZERO };
@@ -402,19 +316,13 @@ impl Ownerless {
     }
 }
 
-/// A request waiting for its promises.
 struct Request {
     req_id: u64,
-    /// What the handler or each listener returned.
     values: Vec<Persistent<Value<'static>>>,
-    /// An event answers `null`; an invoke what its one value settles to.
     event: bool,
-    /// Its own turn budget: every turn that goes on with it (a host call's
-    /// answer, a timer of its) gets this one, not the last request's.
     budget: Duration,
 }
 
-/// One of a request's values: `None` while it is a pending promise.
 fn settled<'js>(ctx: &Ctx<'js>, value: Value<'js>) -> Option<Result<Value<'js>, String>> {
     let Some(promise) = value.as_promise() else { return Some(Ok(value)) };
     match promise.state() {
@@ -428,7 +336,6 @@ fn settled<'js>(ctx: &Ctx<'js>, value: Value<'js>) -> Option<Result<Value<'js>, 
 }
 
 impl Request {
-    /// What the request answers, once it can.
     fn outcome(&self, ctx: &Ctx<'_>) -> Option<Result<serde_json::Value, String>> {
         let mut last = None;
         for value in &self.values {
@@ -444,8 +351,7 @@ impl Request {
     }
 }
 
-/// The engine of one extension (see the module docs). Not `Send`: it lives
-/// on the thread that made it.
+/// The engine of one extension (see the module docs).
 pub struct PersistentEngine {
     // Dropped in this order: every handle into the engine before the
     // context and the runtime, the bytecode after them.
@@ -456,17 +362,12 @@ pub struct PersistentEngine {
     exports: Vec<String>,
     turn_budget: Duration,
     shut_down: bool,
-    /// Why the engine cannot go on: it shuts down when the turn ends.
     poison: Option<Poison>,
-    /// When the running turn began, if no pending request owns it.
     ownerless_turn: Option<Instant>,
-    /// Ownerless work in the current window.
     ownerless: Ownerless,
-    /// What the process ends with once poisoned (`0` while it is not).
     exit_code: i32,
     context: Context,
     rt: Runtime,
-    /// The modules' bytecode, which the runtime keeps pointing into.
     _modules: Arc<Modules>,
 }
 
@@ -660,8 +561,7 @@ impl PersistentEngine {
 
     /// Runs the first timer that is due (the earliest set first), as a turn
     /// of its own with the budget of the request that set it; returns what
-    /// to send the host. One timer a call: the process's loop calls again
-    /// while one is due, and lets a message the host sent go first.
+    /// to send the host.
     pub fn run_timers(&mut self) -> Vec<GuestToHost> {
         if self.shut_down {
             return Vec::new();
@@ -672,14 +572,12 @@ impl PersistentEngine {
         }
     }
 
-    /// The first timer due by `now` (the earliest set first), taken out.
     fn take_due(&self, now: Instant) -> Option<Timer> {
         let mut timers = self.state.timers.borrow_mut();
         let i = timers.iter().enumerate().filter(|(_, t)| t.due <= now).min_by_key(|(_, t)| (t.due, t.id)).map(|(i, _)| i)?;
         Some(timers.remove(i))
     }
 
-    /// The turn of one timer, for its request; what it sends.
     fn run_timer(&mut self, timer: Timer) -> Vec<GuestToHost> {
         self.use_budget_of(timer.owner);
         self.state.begin_turn(self.turn_budget);
@@ -703,10 +601,6 @@ impl PersistentEngine {
         self.finish(results)
     }
 
-    /// The host gave up on request `req_id`: it is forgotten. Its timers
-    /// and host calls stay, ownerless (other requests may wait on them,
-    /// see the module docs): they run with [`DEFAULT_TURN_BUDGET`], at most
-    /// [`MAX_TIMERS`] and [`MAX_PENDING_CALLS`] of them.
     fn cancel(&mut self, req_id: u64) -> Vec<GuestToHost> {
         self.requests.retain(|r| r.req_id != req_id);
         for timer in self.state.timers.borrow_mut().iter_mut().filter(|t| t.owner == req_id) {
@@ -720,9 +614,7 @@ impl PersistentEngine {
 
     /// Makes the budget of request `owner` the running one, for a turn
     /// about to begin ([`DEFAULT_TURN_BUDGET`] for a request no longer
-    /// pending). The turn is ownerless, and counted as such, only when no
-    /// request at all is pending: a live request may be waiting on work an
-    /// ended one started (a shared queue, a cached call).
+    /// pending).
     fn use_budget_of(&mut self, owner: u64) {
         let budget = self.requests.iter().find(|r| r.req_id == owner).map(|r| r.budget);
         self.turn_budget = budget.unwrap_or(DEFAULT_TURN_BUDGET);
@@ -762,7 +654,6 @@ impl PersistentEngine {
         self.finish(results)
     }
 
-    /// Whether the entry module exports a function `handler`.
     fn has_export(&self, ctx: &Ctx<'_>, handler: &str) -> bool {
         self.namespace.clone().restore(ctx).ok().and_then(|ns| ns.get::<_, Option<Function>>(handler).ok().flatten()).is_some()
     }
@@ -869,7 +760,6 @@ impl PersistentEngine {
         self.finish(results)
     }
 
-    /// Fails request `req_id` with `why` if it is still pending.
     fn fail_request(&mut self, req_id: u64, why: &str, results: &mut Vec<(u64, Result<serde_json::Value, String>)>) {
         if let Some(i) = self.requests.iter().position(|r| r.req_id == req_id) {
             self.requests.remove(i);
@@ -877,7 +767,6 @@ impl PersistentEngine {
         }
     }
 
-    /// What `e` means in a turn: over its budget, or the script's error.
     fn turn_error(&self, ctx: &Ctx<'_>, e: rquickjs::Error) -> String {
         let text = describe(ctx, e);
         if self.state.over.get() || text.contains("interrupted") {
@@ -890,16 +779,6 @@ impl PersistentEngine {
         format!("ran longer than its turn budget ({} ms)", self.turn_budget.as_millis())
     }
 
-    /// The end of a turn's work: runs the job queue within the budget and
-    /// collects the requests that settled. Reading what they settled to
-    /// runs the script's getters, which may queue jobs: those run too, until
-    /// a round runs none (each round past the first needs a request that
-    /// settled in the one before, so there are at most as many as pending
-    /// requests). A turn that went over fails the request it was begun for,
-    /// not the others pending (a slow page of a widget does not take a
-    /// background job down with it), and runs out the jobs it left (see
-    /// [`Self::drop_leftover_jobs`]); the others that settled are answered.
-    /// A turn over its budget that blames no request poisons the engine.
     fn after(&mut self, ctx: &Ctx<'_>, results: &mut Vec<(u64, Result<serde_json::Value, String>)>) {
         let mut first = true;
         loop {
@@ -932,8 +811,6 @@ impl PersistentEngine {
         }
     }
 
-    /// Runs the job queue until it is empty or the turn is over its
-    /// budget; whether a job ran, and whether the turn went over.
     fn run_jobs(&self, ctx: &Ctx<'_>) -> (bool, bool) {
         let mut ran = false;
         loop {
@@ -948,7 +825,6 @@ impl PersistentEngine {
         }
     }
 
-    /// Moves the requests that settled from the pending ones to `results`.
     fn collect(&mut self, ctx: &Ctx<'_>, results: &mut Vec<(u64, Result<serde_json::Value, String>)>) {
         let mut i = 0;
         while i < self.requests.len() {
@@ -962,13 +838,6 @@ impl PersistentEngine {
         }
     }
 
-    /// Runs the jobs a turn over its budget left, its interrupt still
-    /// raised: a short one ends, a long one is stopped at the engine's next
-    /// check (for at most [`LEFTOVER_JOBS`] in all). So the next turn starts
-    /// with an empty queue: no job of this turn runs on its time or is
-    /// blamed on its request. An `async` function stopped here never
-    /// settles, and its request only ends when the host cancels it. Returns
-    /// whether jobs are still left: then the engine is poisoned.
     fn drop_leftover_jobs(ctx: &Ctx<'_>) -> bool {
         let until = Instant::now() + LEFTOVER_JOBS;
         while Instant::now() < until {
@@ -979,11 +848,6 @@ impl PersistentEngine {
         ctx.execute_pending_job()
     }
 
-    /// Ends the turn: what it sends, then the answers of `results`. When
-    /// nothing is pending the documents go and the collector runs. A turn
-    /// over its budget whose jobs would not run out poisons the engine:
-    /// every request still pending fails, an error follows, and the engine
-    /// shuts down.
     fn finish(&mut self, mut results: Vec<(u64, Result<serde_json::Value, String>)>) -> Vec<GuestToHost> {
         if let Some(started) = self.ownerless_turn.take() {
             let calls = self.state.outbox.borrow().iter().filter(|m| matches!(m, GuestToHost::Call { .. })).count();
@@ -1025,17 +889,12 @@ impl PersistentEngine {
     }
 }
 
-/// How a request fails when the engine ran out of memory for it.
 const OUT_OF_MEMORY: &str = "out of memory: the extension used all the memory it may";
 
-/// Whether `text` (a thrown value, described) is the engine out of memory:
-/// its error, or `null` when it had no memory even for that.
 fn out_of_memory(text: &str) -> bool {
     text.contains("out of memory") || text == "null" || text.contains("Allocation failed")
 }
 
-/// Rejects a host call's promise with an error of `message`, or with
-/// `null` when there is no memory for the error.
 fn reject_call<'js>(ctx: &Ctx<'js>, reject: Persistent<Function<'static>>, message: &str) -> rquickjs::Result<()> {
     let reject = reject.restore(ctx)?;
     match Exception::from_message(ctx.clone(), message) {
@@ -1044,7 +903,6 @@ fn reject_call<'js>(ctx: &Ctx<'js>, reject: Persistent<Function<'static>>, messa
     }
 }
 
-/// Why loading the modules failed, given the engine's error `e`.
 fn load_error(ctx: &Ctx<'_>, state: &State, e: rquickjs::Error) -> String {
     let text = describe(ctx, e);
     if state.over.get() || text.contains("interrupted") {
@@ -1053,7 +911,6 @@ fn load_error(ctx: &Ctx<'_>, state: &State, e: rquickjs::Error) -> String {
     text
 }
 
-/// Runs the job queue until `value`, a module's promise, settles.
 fn wait_loaded<'js>(ctx: &Ctx<'js>, state: &State, value: Value<'js>) -> Result<(), String> {
     loop {
         match settled(ctx, value.clone()) {

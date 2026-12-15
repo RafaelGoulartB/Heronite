@@ -1,8 +1,3 @@
-//! Games the Amazon Games app installed on this PC (Windows): brought in as
-//! installed Amazon games with `nile import`, so they are not downloaded
-//! again. Runs after an Amazon sign-in (quietly: nothing is said when the
-//! app has no games to bring) and from the Amazon page's button.
-
 use gpui_kit::*;
 use heronite_amazon::cmd::Nile;
 use heronite_i18n::{tr, trn};
@@ -15,9 +10,7 @@ impl Downloads {
         self.amazon_app_importing
     }
 
-    /// Brings in the games of the Amazon Games app that are in the library
-    /// and not installed yet. `quiet`: only say something when a game was
-    /// brought in or refused.
+    /// Brings in the games of the Amazon Games app that are in the library and not installed yet.
     pub fn amazon_import_app_games(&mut self, quiet: bool, cx: &mut Context<Self>) {
         if self.amazon_app_importing || !self.store(Store::Amazon).account.logged_in {
             return;

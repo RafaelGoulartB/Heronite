@@ -1,10 +1,3 @@
-//! Settings → Saves, the restore card under Ludusavi's: the folders a
-//! game's Saves tab restores from, how many backups Ludusavi keeps, and
-//! its list of games.
-//!
-//! The folders are the backup folder (where new backups go, set in the
-//! card above or by Ludusavi's own settings) and only the ones added here.
-
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
@@ -24,9 +17,7 @@ use crate::ui::controls::{action_button, button_sm, caption, card_box, ButtonKin
 use crate::ui::fields::{choose_path, meta_text, select_field};
 use crate::ui::icon;
 
-/// Full backups kept per game; `None` = Ludusavi's own setting.
 const FULL: [Option<u8>; 7] = [None, Some(1), Some(2), Some(3), Some(5), Some(10), Some(20)];
-/// Differential backups per full one.
 const DIFFERENTIAL: [Option<u8>; 6] = [None, Some(0), Some(1), Some(3), Some(5), Some(10)];
 
 #[derive(Default)]
@@ -34,21 +25,16 @@ pub struct State {
     full_open: bool,
     differential_open: bool,
     manifest_busy: bool,
-    /// Outcome of the last game list update (`Err` = error text).
     manifest: Option<Result<(), String>>,
-    /// The folders listed and what they came from. Finding them can read
-    /// Ludusavi's `config.yaml`, so not on every frame.
     folders: RefCell<Option<(FoldersKey, Listed)>>,
 }
 
-/// The folder list and Ludusavi's restore folder, offered when not in it.
 #[derive(Clone, Default)]
 struct Listed {
     folders: Vec<Folder>,
     suggestion: Option<PathBuf>,
 }
 
-/// Everything the folder list depends on.
 #[derive(Clone, PartialEq)]
 struct FoldersKey {
     use_installed_config: bool,
@@ -57,13 +43,10 @@ struct FoldersKey {
     detected: Option<(Option<String>, Option<String>, Option<String>)>,
 }
 
-/// A folder backups are restored from.
 #[derive(Clone)]
 struct Folder {
     kind: SourceKind,
     path: PathBuf,
-    /// The entries of Settings' extra folders it stands for (one can match
-    /// the backup folder and only show as that): Remove takes them out.
     extra: Vec<String>,
 }
 
@@ -224,7 +207,6 @@ pub fn render(d: &mut SettingsPage, _window: &mut Window, cx: &mut Context<Setti
         let path = f.path.clone();
         let open_button = button_sm(SharedString::from(format!("restore-folder-open-{i}")), ButtonKind::Ghost, tr!("Open"))
             .on_click(move |_, _, _| open(&path));
-        // The backup folder is changed, an added one removed.
         let manage = match f.kind {
             SourceKind::Backups => can_change.then(|| {
                 button_sm(SharedString::from(format!("restore-folder-change-{i}")), ButtonKind::Ghost, tr!("Change…")).on_click(

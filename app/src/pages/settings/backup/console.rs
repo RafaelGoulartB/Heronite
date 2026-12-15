@@ -1,5 +1,4 @@
-//! Console mode rows of Settings → Backups (under Ludusavi's). A backup is
-//! restored whole: A on it asks, A again restores.
+//! Console mode rows of Settings → Backups (under Ludusavi's).
 
 use gpui_kit::*;
 use heronite_backup::Part;

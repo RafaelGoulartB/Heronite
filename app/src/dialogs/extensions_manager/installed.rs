@@ -1,8 +1,3 @@
-//! Face 1 (Installed tab) of [`ExtensionsManagerDialog`]:
-//! header actions ("Install from file…", "Lists…"), empty state, and the list
-//! of installed extensions with status pills, Enable/Disable toggle, Settings,
-//! Update, and Remove (keep settings vs remove all data & secrets).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_ext::supervisor::ExtStatus;
@@ -118,8 +113,6 @@ impl ExtensionsManagerDialog {
         div().child(list)
     }
 
-    /// Off for this run: why, and what is installed, each with its switch
-    /// for the next start (nothing starts now).
     fn render_off(&self, reason: OffReason, list: Vec<OffExt>, height: f32, cx: &mut Context<Self>) -> Div {
         let head = div()
             .flex()

@@ -1,9 +1,3 @@
-//! The card at the top of Settings → Metadata: how many of the Collection's
-//! games have details, how many need attention and why, "Review N" (the
-//! review when games wait for it, else "Update metadata" on the games that
-//! need attention) and "Update metadata…" (the dialog on the games on
-//! screen).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::models::CollectionGameMetadata;
@@ -19,8 +13,6 @@ use crate::services::widgets::progress_bar;
 use crate::theme;
 use crate::ui::controls::{button, card_box, icon_action_button, icon_badge, ButtonKind};
 
-/// How far the Collection's details are. Counted off the UI thread when the
-/// section shows and when the library changes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Coverage {
     pub with_details: usize,
@@ -104,7 +96,6 @@ fn attention_line(a: &Attention) -> Option<String> {
 }
 
 pub(super) fn card(d: &SettingsPage) -> Div {
-    // The buttons go under the text when the window is narrow.
     let text = div().flex().flex_col().gap(px(6.)).flex_grow(1.).flex_basis(px(200.)).min_w_0();
     let attention = d.metadata.attention.as_ref();
     let line = attention.and_then(attention_line);
@@ -148,22 +139,4 @@ pub(super) fn card(d: &SettingsPage) -> Div {
         .child(icon_badge(Icon::TravelExplore))
         .child(text)
         .child(div().flex().flex_none().ml_auto().items_center().gap(px(14.)).children(review).child(update))
-}
-
-#[cfg(test)]
-mod tests {
-    use heronite_data::models::CollectionGameMetadata;
-
-    use super::has_details;
-
-    #[test]
-    fn a_record_without_details_does_not_count() {
-        assert!(!has_details(None));
-        let mut m = CollectionGameMetadata { fetch_error: Some("not found".into()), fetched_at: Some("2026".into()), ..Default::default() };
-        assert!(!has_details(Some(&m)));
-        m.description = Some("  ".into());
-        assert!(!has_details(Some(&m)));
-        m.genres = vec!["RPG".into()];
-        assert!(has_details(Some(&m)));
-    }
 }

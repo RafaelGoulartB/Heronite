@@ -1,12 +1,3 @@
-//! Log viewer: a pane that lists the logs (this app, runners, every
-//! game) and shows one of them, plus a dialog that hosts the pane for a single
-//! game ("View log" in the game's context menu). Settings → Logs embeds the
-//! same pane with the full list.
-//!
-//! Big files are never read whole: the pane loads the last 512 KiB (a line
-//! boundary away), renders only the visible lines (GPUI `list`), and "Load
-//! earlier" reads more, up to [`MAX_VIEW_BYTES`].
-
 mod console;
 mod load;
 mod render;
@@ -25,7 +16,6 @@ use super::{DialogCtx, DialogEvent};
 use crate::ui::dialog::{dialog, DialogProps};
 use load::read_in_place;
 
-/// First read of a log, and each "Load earlier" step multiplies it by 4.
 const FIRST_VIEW_BYTES: u64 = 512 * 1024;
 /// The pane never holds more than this of one file (the rest: open it
 /// externally).
@@ -35,14 +25,12 @@ pub const MAX_VIEW_BYTES: u64 = 32 * 1024 * 1024;
 #[derive(Clone, Debug)]
 pub enum Scope {
     All,
-    /// Only the logs of this app name.
     Game(String),
 }
 
 /// Which log is selected first.
 #[derive(Clone, Debug)]
 pub enum Start {
-    /// The newest log of the scope.
     First,
     Launcher,
     Game(String),
@@ -61,13 +49,11 @@ pub struct LogViewer {
     scope: Scope,
     start: Start,
     show_list: bool,
-    /// Fixed height in px; `None` follows the window.
     height: Option<f32>,
     entries: Vec<LogEntry>,
     titles: HashMap<String, String>,
     entries_loaded: bool,
     selected: Option<usize>,
-    /// Showing the previous run (`.old`) of the selected log.
     previous: bool,
     window_bytes: u64,
     content: Content,

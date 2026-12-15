@@ -1,8 +1,3 @@
-//! The selection dock: a glass bar floating at the bottom of the Collection
-//! while games are selected (`selection.rs`), with the batch changes. Status,
-//! Categories and Metadata open a popover above it; their rows are shared
-//! with the context menu's flyouts for a selection.
-
 use std::sync::Arc;
 
 use gpui_kit::prelude::*;
@@ -21,8 +16,6 @@ use crate::ui::icon;
 /// Height of the dock's buttons; the popovers open this far above them.
 const BTN_H: f32 = 40.;
 
-/// A round tick: filled when every selected game has it, a dash when only
-/// some do, an empty ring when none does.
 pub(super) fn tri_mark(t: Tri) -> Div {
     let d = div().size(px(18.)).flex_none().rounded_full().flex().items_center().justify_center().border_1();
     match t {
@@ -74,8 +67,6 @@ impl CollectionView {
         }
     }
 
-    /// Status rows for the selection: a dot, the name, how many of them have
-    /// it when only some do, a tick when all do. A click sets it on all.
     pub(super) fn batch_status_rows(&self, games: &[Arc<CollectionGame>], prefix: &str, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
         let Some(lib) = self.lib.clone() else { return Vec::new() };
         let total = games.len();
@@ -96,9 +87,6 @@ impl CollectionView {
             .collect()
     }
 
-    /// Category rows for the selection: a round tick (all / some / none),
-    /// the name, "3 of 7" when only some have it, and under the pointer what
-    /// a click does next. Clicks keep the list open.
     pub(super) fn batch_category_rows(&self, games: &[Arc<CollectionGame>], prefix: &str, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
         let total = games.len();
         self.categories
@@ -136,8 +124,6 @@ impl CollectionView {
             .collect()
     }
 
-    /// The smart categories some of `games` are in: "Unplayed (3 of 7)", or
-    /// the name alone when all are.
     fn batch_smart_names(&self, games: &[Arc<CollectionGame>]) -> Vec<String> {
         let total = games.len();
         self.smart_groups
@@ -155,8 +141,6 @@ impl CollectionView {
             .collect()
     }
 
-    /// The manual categories list with its help line, the smart ones some of
-    /// the games are in (read only) and "Manage categories…".
     pub(super) fn batch_categories_body(&self, games: &[Arc<CollectionGame>], prefix: &str, cx: &mut Context<Self>) -> Div {
         let mut list =
             div().id(SharedString::from(format!("{prefix}-cat-list"))).flex().flex_col().gap(px(2.)).overflow_y_scroll().max_h(px(300.));
@@ -267,9 +251,6 @@ impl CollectionView {
             return None;
         }
         let n = games.len();
-        // Narrow windows: the plain actions keep only their icons, below
-        // the labelled dock's width with a margin (measured at 100%: about
-        // 1115px in English, 1200 in Portuguese and French, 1270 in German).
         let full_width = match heronite_i18n::current() {
             heronite_i18n::Lang::En => 1180.,
             heronite_i18n::Lang::De => 1320.,

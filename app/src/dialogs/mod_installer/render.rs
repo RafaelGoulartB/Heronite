@@ -1,6 +1,3 @@
-//! The wizard's faces: the step with its groups, the option's picture and
-//! description, and the buttons.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -15,9 +12,7 @@ use crate::ui::controls::{action_button, button, toggle, ButtonKind};
 use crate::ui::dialog::{dialog, DialogProps};
 use crate::ui::icon;
 
-/// Height of the step's area; the options scroll inside it.
 const BODY_H: f32 = 470.;
-/// Width of the picture and description column.
 const SIDE_W: f32 = 300.;
 
 impl Render for ModInstallerDialog {
@@ -137,7 +132,6 @@ impl ModInstallerDialog {
             )
     }
 
-    /// A group: its caption, how many can be picked and the options.
     fn group(&self, gi: usize, group: &GroupView, cx: &mut Context<Self>) -> Div {
         let radio = matches!(group.kind, GroupKind::SelectExactlyOne | GroupKind::SelectAtMostOne);
         let hint = match group.kind {
@@ -241,7 +235,6 @@ impl ModInstallerDialog {
             .children(state)
     }
 
-    /// The hovered option's picture and description.
     fn side(&mut self, cx: &mut Context<Self>) -> Div {
         let plugin = self.focus.and_then(|(g, p)| self.step.groups.get(g)?.plugins.get(p)).cloned();
         let mut col = div().flex().flex_col().flex_none().gap(px(12.)).w(px(SIDE_W)).h_full();

@@ -1,14 +1,3 @@
-//! What Settings → Saves and a game's Saves tab show when Ludusavi is not
-//! installed: what it is, where to download it and how to install it so
-//! Heronite finds it, then "Look again".
-//!
-//! Heronite runs the `ludusavi` program itself (`$PATH`, `/usr/bin`,
-//! `/usr/local/bin`, `~/.local/bin`). The Flatpak is not found there, and
-//! its sandbox would not see the restore's temporary config, so the
-//! download page's Linux build is the one to point at. On Windows it is the
-//! `-win64.zip` (one `ludusavi.exe`), unpacked where Heronite looks, or
-//! winget's or Scoop's package.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -23,7 +12,6 @@ use crate::ui::icon;
 /// Ludusavi's releases: the Linux build is a `.tar.gz` with one `ludusavi` file.
 pub const DOWNLOAD_URL: &str = "https://github.com/mtkennerly/ludusavi/releases/latest";
 
-/// Opens the download page in the browser.
 pub fn open_download() {
     if let Err(e) = heronite_platform::shell::open(DOWNLOAD_URL) {
         log::warn!("opening {DOWNLOAD_URL}: {e}");
@@ -104,8 +92,7 @@ pub fn missing_card(id: &str, look_again: impl Fn(&ClickEvent, &mut Window, &mut
         .child(meta_text(flatpak_note()))
 }
 
-/// The same for console mode: `{prefix}-download` opens the page and
-/// `{prefix}-look-again` is the caller's to handle.
+/// The same for console mode: `{prefix}-download` opens the page and `{prefix}-look-again` is the caller's to handle.
 pub fn missing_rows(prefix: &str) -> Vec<Row> {
     vec![
         Row::info(format!("{prefix}-missing"), title(), "").danger().desc(why()),

@@ -1,20 +1,12 @@
-//! Where a HUI `Image` (and an `ExternalGrid` item's picture) comes from,
-//! shared by the desktop and console renderers. The sources a frame may name
-//! are checked by `heronite_ext::hui` (`https://`, `game-art:`,
-//! `ext-asset:`); this only resolves them, never reads a file or the network.
-
 use std::path::PathBuf;
 
 use gpui_kit::App;
 
-/// A HUI picture's source, resolved.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HuiImageSource {
-    /// A file of the extension's own package (`ext-asset:<name>`, under its
-    /// `assets/`), checked to be there.
+    /// A file of the extension's own package (`ext-asset:<name>`, under its `assets/`), checked to be there.
     File(PathBuf),
-    /// A public picture (`https://...`): loaded through the app's image
-    /// pipeline, never fetched by the render path itself.
+    /// A public picture (`https://...`): loaded through the app's image pipeline, never fetched by the render path itself.
     Url(String),
     /// A game's cover (`game-art:<game key>`).
     GameArt(String),

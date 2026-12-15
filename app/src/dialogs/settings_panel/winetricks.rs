@@ -1,12 +1,3 @@
-//! The Winetricks page of a game's settings: what the prefix already has,
-//! the components winetricks offers (searchable, by kind) and a one-click
-//! install that runs winetricks quietly while its output streams in. The
-//! winetricks window itself is still one button away.
-//!
-//! On the desktop it replaces the tab's content (with a way back); in console
-//! mode its rows replace the tab's rows (B goes back). The catalog and the
-//! installed list come from `heronite_launch::winetricks`.
-
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
@@ -26,9 +17,7 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::ui::icon;
 
-/// Output lines kept while a component installs.
 const LOG_LINES: usize = 300;
-/// Rows drawn at once (the search narrows the rest).
 const SHOWN: usize = 150;
 
 pub(super) struct WinetricksPage {
@@ -44,7 +33,6 @@ pub(super) struct WinetricksPage {
 pub(super) struct Run {
     pub(super) verb: String,
     pub(super) log: Vec<String>,
-    /// Process group of winetricks (0 until it started).
     pid: Arc<AtomicU32>,
     cancelled: bool,
 }

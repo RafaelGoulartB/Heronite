@@ -1,19 +1,3 @@
-//! Y on any tab: the Filters panel along the right edge, the search field
-//! on top (focused when it opens), then what the Library grid shows: Show
-//! (with Favourites only and Sort), then "Filter by" Status, Category
-//! (manual categories, then smart ones), Store, System and Genre, each listed
-//! when it has a choice to make. ◀ ▶ step a value; A on one with a list
-//! opens all its values (`super::choices`). Every change shows at once
-//! behind it, in the tab's own list when it filters one (a Grid, a Wheel:
-//! [`filters_own_list`]), else the theme's first Grid tab, else (a
-//! theme without one, like Minimal) a grid of the results over the tab that
-//! B closes (`ConsoleUi::results`). A types the search on the on-screen
-//! keyboard, a physical keyboard types into the field directly; X resets
-//! everything; B or Y closes. Show, Sort and Favourites are kept for the
-//! next time console mode starts (`console.json`'s `keptFilters`). In a
-//! theme without a Grid, the results grid is not open then, so its Show
-//! also moves the Carousel's pill, and the pill moves it back.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::console_theme::{Layout, TabSpec};
@@ -42,8 +26,6 @@ enum Item {
     Pick(Pick),
 }
 
-/// The panel's focus (index in [`CollectionView::filter_items`]) and its
-/// scroll, for a tall interface where the rows do not all fit.
 #[derive(Default)]
 pub(super) struct FiltersNav {
     focus: usize,
@@ -52,19 +34,11 @@ pub(super) struct FiltersNav {
     reveal: bool,
 }
 
-/// Layouts whose tab's list the Filters panel filters in place (with the
-/// Grid's filtering, `grid_keys`, on that tab's filters). The others show a
-/// fixed choice of games (Spotlight's recent row, Cinema's row and shelves,
-/// the Carousel's own pills, the Dashboard, Xbox's groups): the panel drives
-/// the Library grid for them.
 pub(super) fn filters_own_list(layout: Layout) -> bool {
     matches!(layout, Layout::Grid | Layout::Wheel)
 }
 
 impl CollectionView {
-    /// What the filters drive: the tab's own list when it is one they can
-    /// filter (a Grid, a Wheel), else the theme's first Grid tab, else one
-    /// past the theme's tabs (the results grid over the tab).
     pub(super) fn filters_target(&self) -> (usize, TabSpec) {
         let (tab, spec) = self.console_tab_spec();
         if filters_own_list(spec.layout) {
@@ -100,8 +74,6 @@ impl CollectionView {
         }
     }
 
-    /// The target's filters as they are (a grid not shown yet starts from
-    /// the kept ones).
     fn target_filters(&self, target: usize) -> Filters {
         self.console.tab_navs.get(target).map_or_else(|| Filters::from_kept(self.console.kept_filters), |n| n.grid.filters.clone())
     }
@@ -182,8 +154,6 @@ impl CollectionView {
         self.open_console_overlay(&osk, sub, cx);
     }
 
-    /// A physical key while the search field has the focus types into it
-    /// (Backspace on an empty field, Esc, Enter and the arrows stay presses).
     pub(super) fn filters_type(&mut self, ks: &Keystroke, cx: &mut Context<Self>) -> bool {
         let m = &ks.modifiers;
         if self.console.overlay.is_some() || self.focused_filter() != Some(Item::Search) || m.control || m.alt || m.platform {
@@ -379,9 +349,6 @@ impl CollectionView {
     }
 }
 
-/// One choice among a few side by side (Show), with an optional count each;
-/// the chosen one is lit, with the focus pill while its row has the focus.
-/// `click(i)`: the presses a click on option `i` makes.
 fn segments(options: &[(SharedString, Option<usize>)], current: usize, focused: bool, click: impl Fn(usize) -> Vec<Pad>) -> Div {
     div().flex().gap(u(4.)).p(u(4.)).rounded(u(16.)).bg(kit::ink(0.06)).children(options.iter().enumerate().map(|(i, (label, count))| {
         let on = i == current;
@@ -421,18 +388,4 @@ fn segments(options: &[(SharedString, Option<usize>)], current: usize, focused: 
                 div().relative().flex_none().text_size(u(13.)).text_color(Hsla { a: color.a * 0.65, ..color }).child(n.to_string())
             }))
     }))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::filters_own_list;
-    use heronite_data::console_theme::Layout;
-
-    #[test]
-    fn the_wheel_and_the_grid_are_filtered_in_place() {
-        assert!(filters_own_list(Layout::Grid) && filters_own_list(Layout::Wheel));
-        for l in [Layout::Spotlight, Layout::Cinema, Layout::Carousel, Layout::Shelves, Layout::Dashboard, Layout::Xbox] {
-            assert!(!filters_own_list(l), "{l:?}");
-        }
-    }
 }

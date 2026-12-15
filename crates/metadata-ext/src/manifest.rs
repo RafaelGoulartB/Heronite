@@ -1,10 +1,5 @@
-//! `source.toml`: what an extension is, read and checked before anything
-//! runs, and turned into the [`SourceDescriptor`] every screen draws from.
-//!
-//! Unknown keys are refused where the app must understand every key to stay
-//! safe (`[network]`, and `api` itself); anywhere else they are left out with
-//! a warning ([`Manifest::warnings`]), so a manifest written for a later
-//! minor contract still loads. See `docs/extension/metadata.md` for the reference.
+//! `source.toml`: what an extension is, read and checked before anything runs, and turned into the
+//! [`SourceDescriptor`] every screen draws from.
 
 use std::time::Duration;
 
@@ -22,12 +17,10 @@ use crate::ExtensionError;
 /// The version of the contract (manifest and script API) this build speaks.
 pub const API_VERSION: u32 = 1;
 
-/// The picture fields: a pictures source provides only these.
 const PICTURE_FIELDS: [&str; 5] = ["cover", "hero", "coverSquare", "coverWide", "logo"];
 const MAX_HOSTS: usize = 16;
 const MAX_SETTINGS: usize = 16;
 const MAX_CHOICES: usize = 50;
-/// The fastest rate a manifest may ask for.
 const MAX_RATE_PER_SECOND: f64 = 10.0;
 
 /// How often the host lets an extension send a request: `count` per `per`.
@@ -114,7 +107,6 @@ fn err(msg: impl Into<String>) -> ExtensionError {
     ExtensionError::Manifest(msg.into())
 }
 
-/// Reads one table's keys, noting the ones it does not know.
 struct Keys<'a> {
     table: &'a Table,
     section: &'static str,
@@ -126,8 +118,6 @@ impl<'a> Keys<'a> {
         Self { table, section, known }
     }
 
-    /// `key` of this table, escaped (an unknown key is the author's text and
-    /// goes to the log).
     fn name(&self, key: &str) -> String {
         if self.section.is_empty() {
             escaped(key)
@@ -152,7 +142,6 @@ impl<'a> Keys<'a> {
         }
     }
 
-    /// Text of 1..=`max` characters without control characters.
     fn text(&self, key: &str, max: usize) -> Result<String, ExtensionError> {
         let value = self.string(key)?.ok_or_else(|| err(format!("{} is missing", self.name(key))))?;
         check_text(&self.name(key), &value, max)?;
@@ -235,7 +224,6 @@ impl Manifest {
     /// Parses and checks `source.toml`.
     pub fn parse(text: &str) -> Result<Self, ExtensionError> {
         let table: Table = text.parse().map_err(|e: toml::de::Error| err(format!("source.toml is not valid TOML: {}", e.message())))?;
-        // The contract version first: a newer one may change everything else.
         let api = match table.get("api") {
             None => return Err(err("api is missing (this build reads api = 1)")),
             Some(Value::Integer(n)) => *n,
@@ -431,9 +419,6 @@ pub(crate) fn applies_of(
     Ok((applies_to, asked, game_kind))
 }
 
-/// The app's platform ids ([`platforms::by_name`]: an id, a name or an
-/// alias such as `snes`) of `names`, which is what an emulated game's
-/// `platform` is compared with. A name the app does not know is left out.
 fn platform_ids(names: Vec<String>, warnings: &mut Vec<String>) -> Result<Vec<String>, ExtensionError> {
     let mut ids: Vec<String> = Vec::new();
     for name in names {
@@ -547,7 +532,6 @@ fn settings(table: &Table, warnings: &mut Vec<String>) -> Result<Vec<SourceOptio
     Ok(out)
 }
 
-/// `options = ["a", "b"]` or `options = [{ value = "a", label = "A" }]`.
 fn choices(key: &str, value: Option<&Value>) -> Result<Vec<OptionChoice>, ExtensionError> {
     let Some(value) = value else { return Ok(Vec::new()) };
     let Value::Array(items) = value else { return Err(err(format!("setting {key}: options must be a list"))) };

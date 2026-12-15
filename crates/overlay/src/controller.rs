@@ -14,14 +14,12 @@ use crate::input::ControllerId;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Battery {
-    /// 0..=100.
     pub percent: u8,
     pub charging: bool,
 }
 
 /// The battery of the controller behind an evdev node (`/dev/input/event7`),
 /// when its driver reports one (hid-playstation, hid-nintendo, xpadneo...).
-/// Blocking reads of sysfs.
 #[cfg(not(windows))]
 pub fn battery(id: &ControllerId) -> Option<Battery> {
     let ControllerId::Evdev(node) = id else { return None };
@@ -52,7 +50,6 @@ fn parse_supply(dir: &Path) -> Option<Battery> {
     Some(Battery { percent, charging })
 }
 
-/// `capacity_level` of drivers without a percentage.
 #[cfg(any(not(windows), test))]
 fn level_percent(level: &str) -> Option<u8> {
     Some(match level {
@@ -66,7 +63,6 @@ fn level_percent(level: &str) -> Option<u8> {
 }
 
 /// Disconnects a Bluetooth controller (`bluetoothctl disconnect <addr>`).
-/// Blocking.
 #[cfg(not(windows))]
 pub fn disconnect(address: &str) -> Result<(), String> {
     let out = Run::new()
@@ -83,14 +79,6 @@ pub fn disconnect(address: &str) -> Result<(), String> {
 
 /// The charge of a controller (`None` when it tells none: wired, unknown,
 /// asleep). Native failures are logged. Blocking, up to a couple of seconds.
-/// - one a battery driver knows (`heronite_platform::pad_battery`): its
-///   driver's reading first. XInput calls most of these wired, or "full"
-///   whatever their charge;
-/// - else, for an XInput controller (one whose driver read nothing too, in
-///   Xbox mode say): on batteries, its percentage by Windows.Gaming.Input,
-///   else XInput's coarse level (0, 33, 67 or 100 %, without charging);
-///   wired to XInput, the battery usages of the HID standard when no driver
-///   knows it and it has them.
 #[cfg(windows)]
 pub fn battery(id: &ControllerId) -> Option<Battery> {
     use heronite_platform::{gamepad, pad_battery};
@@ -136,7 +124,6 @@ pub fn battery(id: &ControllerId) -> Option<Battery> {
     })
 }
 
-/// The battery driver's reading of `vendor:product`.
 #[cfg(windows)]
 fn driver_battery(vendor: u16, product: u16) -> Option<Battery> {
     match heronite_platform::pad_battery::read(vendor, product) {

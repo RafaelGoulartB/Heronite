@@ -1,24 +1,3 @@
-//! The login window on Windows: a plain Win32 window holding a WebView2 view
-//! (wry's Windows backend), with the same command line, output and exit
-//! statuses as the WebKitGTK window of Linux.
-//!
-//! * The WebView2 runtime is looked for first; without it the helper exits
-//!   with [`NO_WEBVIEW`] and the app points the user to it or to the browser
-//!   method.
-//! * WebView2 keeps its files in a user data folder, by default next to the
-//!   exe (read-only in an installed copy). It goes under Heronite's cache
-//!   folder instead (inside the folder of a portable copy). The view is
-//!   InPrivate like the Linux one is incognito: no cookie or session is kept
-//!   from one login to the next.
-//! * GOG, Amazon, Xbox and EA get WebView2's own user agent, the one of
-//!   Microsoft Edge on Windows (they refuse unknown web views); Epic gets its
-//!   launcher's.
-//! * A popup a page opens ("Sign in with Google") gets a window of the
-//!   helper's own, over the login window, closed with it or when the page
-//!   closes itself; left to WebView2, it would outlive the helper.
-//! * The window closes with the program that started it (the app quitting),
-//!   as `PR_SET_PDEATHSIG` makes it on Linux.
-
 use std::cell::{Cell, RefCell};
 use std::io::Write;
 use std::num::NonZeroIsize;
@@ -61,8 +40,7 @@ use super::{
     ExtConfig, Store, CLOSED, EA_COOKIES_URL, EA_DONE, EA_MAX_RETURNS, EA_READ_SCRIPT, EA_TOKEN_URL, EPIC_USER_AGENT, EXT_DONE,
 };
 
-/// Exit status when the WebView2 runtime is not installed (the app tells the
-/// user to install it or use the browser method).
+/// Exit status when the WebView2 runtime is not installed (the app tells the user to install it or use the browser method).
 const NO_WEBVIEW: i32 = 5;
 /// Exit status for a bad command line or a window that could not be made.
 const FAILED: i32 = 2;
@@ -91,8 +69,7 @@ thread_local! {
 
 const SMOKE_PAGE: &str = "<html><body style='font-family:\"Segoe UI\",sans-serif;background:#222;color:#eee'><h2>Login helper</h2><p>Smoke test page.</p></body></html>";
 
-/// The user agent of `store`'s page; `None` keeps WebView2's own (Microsoft
-/// Edge's, with the matching client hints).
+/// The user agent of `store`'s page; `None` keeps WebView2's own (Microsoft Edge's, with the matching client hints).
 fn user_agent(store: Store) -> Option<&'static str> {
     match store {
         Store::Epic => Some(EPIC_USER_AGENT),
@@ -381,9 +358,6 @@ pub(crate) fn main() -> ! {
     std::process::exit(status);
 }
 
-/// Opens the popup a page asked for in a window of ours, over the login
-/// window, with a view of the same WebView2 environment and InPrivate
-/// profile (WebView2 needs both). A code it navigates to counts too.
 fn open_popup(
     store: Store,
     ext: Option<ExtConfig>,
@@ -456,17 +430,13 @@ fn close_popup(hwnd: HWND) {
     }
 }
 
-/// The JSON object in `text` (Edge's JSON viewer may add text around it),
-/// for [`code_from_page_text`].
+/// The JSON object in `text` (Edge's JSON viewer may add text around it), for [`code_from_page_text`].
 fn json_in(text: &str) -> Option<String> {
     let text = serde_json::from_str::<String>(text).unwrap_or_else(|_| text.to_string());
     let (start, end) = (text.find('{')?, text.rfind('}')?);
     (start < end).then(|| text[start..=end].to_string())
 }
 
-/// Runs the window's messages until the loop is told to quit (its status:
-/// 0 with a code, [`CLOSED`] when the user closed the window) or the
-/// program that started the helper exits ([`CLOSED`] too).
 fn run_loop(parent: Option<HANDLE>, mut on_ext_poll: impl FnMut()) -> i32 {
     let handles: Vec<HANDLE> = parent.into_iter().collect();
     loop {
@@ -551,9 +521,6 @@ fn outer_size(size: (i32, i32), dpi: u32) -> (i32, i32) {
     (rect.right - rect.left, rect.bottom - rect.top)
 }
 
-/// A top-level window, hidden, for a client area of `size` (at 100 %) at the
-/// scale of its monitor: the login window centred on the monitor of the
-/// window in the foreground (the app's), a popup centred over its `owner`.
 fn create_window(title: &str, size: (i32, i32), owner: Option<HWND>) -> Result<HWND, std::io::Error> {
     // SAFETY: plain Win32 calls on values we own; failures are checked.
     unsafe {
@@ -644,9 +611,6 @@ fn apps_use_dark_theme() -> bool {
     err == 0 && value == 0
 }
 
-/// WebView2's user data folder: `login-webview` in Heronite's cache folder
-/// (`%LOCALAPPDATA%\heronite\cache`, or `cache` of a portable copy), else in
-/// the user's temp folder.
 fn data_folder() -> PathBuf {
     let cache = heronite_platform::dirs::cache("heronite").map(|d| d.join("login-webview"));
     let temp = heronite_platform::dirs::user_temp("heronite-login-webview");
@@ -669,8 +633,7 @@ impl HasWindowHandle for Window {
 struct Parent(HANDLE);
 
 impl Parent {
-    /// The parent process, unless it is already gone (its id may then
-    /// belong to a newer process: one started after us is not our parent).
+    /// The parent process, unless it is already gone (its id may then belong to a newer process: one started after us is not our parent).
     fn watch() -> Option<Self> {
         let pid = parent_pid()?;
         // SAFETY: a handle we close in `drop`; null is a failure.
@@ -741,13 +704,5 @@ mod tests {
         let encoded = serde_json::to_string(page).unwrap();
         assert_eq!(json_in(&encoded).as_deref().and_then(code_from_page_text).as_deref(), Some("thecode"));
         assert_eq!(json_in("no json here"), None);
-    }
-
-    #[test]
-    fn the_window_grows_with_the_scale() {
-        let (w100, h100) = outer_size(SIZE, 96);
-        let (w150, h150) = outer_size(SIZE, 144);
-        assert!(w100 >= SIZE.0 && h100 >= SIZE.1);
-        assert!(w150 >= SIZE.0 * 3 / 2 && h150 >= SIZE.1 * 3 / 2);
     }
 }

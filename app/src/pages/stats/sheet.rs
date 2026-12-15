@@ -1,8 +1,3 @@
-//! The game sheet: a drawer over the right of the Statistics page with one
-//! game inside the period (its time, a bar per day or week, its best session,
-//! its habits and its screenshots). Every cover and game name of the page
-//! opens it; "Open in Collection" goes to the game there.
-
 use std::sync::Arc;
 
 use gpui_kit::prelude::*;
@@ -18,7 +13,6 @@ use crate::theme;
 use crate::ui::controls::{button_sm, close_button, ButtonKind};
 use crate::ui::icon;
 
-/// Width of the drawer.
 const SHEET_W: f32 = 540.;
 const ART_H: f32 = 220.;
 const CHART_H: f32 = 120.;
@@ -311,7 +305,6 @@ impl StatsPage {
     fn sheet_shots(&mut self, game: usize, period: heronite_data::stats::Period, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
         let shots = self.shots.clone()?;
         let all = shots.get(&game)?;
-        // The list is oldest first: the period is one slice of it.
         let from = all.partition_point(|s| s.at.date() < period.start);
         let inside = &all[from..from + all[from..].partition_point(|s| s.at.date() < period.end)];
         let (list, label) = if inside.is_empty() {
@@ -322,7 +315,6 @@ impl StatsPage {
         };
         let w = (SHEET_W - 48. - 16.) / 3.;
         let h = w * 9. / 16.;
-        // A click opens the viewer on every capture of the game.
         let thumbs: Vec<Stateful<Div>> = list
             .iter()
             .rev()

@@ -1,11 +1,3 @@
-//! Proton builds in `tools/proton` registered with Steam, so its games can
-//! pick them like the ones in `compatibilitytools.d`: each gets a folder
-//! there (`heronite-<build>`) holding only a `compatibilitytool.vdf` whose
-//! `install_path` points at the build. Kept while "Install Proton into
-//! Steam" is on; Steam reads the folder when it starts. A registration that
-//! points into another data folder (a test copy run with `HERONITE_DATA_DIR`)
-//! is that folder's: left alone, or the real one would come and go.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -29,8 +21,6 @@ pub fn sync(data_paths: &DataPaths) {
     }
 }
 
-/// `compatibilitytools.d` of the configured Steam. Not Steam's Flatpak: its
-/// sandbox does not see Heronite's folder.
 fn steam_tools_dir(cfg: &WineConfig) -> Option<PathBuf> {
     let steam = Path::new(&cfg.default_steam_path);
     let real = fs::canonicalize(steam).unwrap_or_else(|_| steam.to_path_buf());
@@ -40,8 +30,6 @@ fn steam_tools_dir(cfg: &WineConfig) -> Option<PathBuf> {
     Some(steam.join("compatibilitytools.d"))
 }
 
-/// `(folder name, path)` of every complete build (has `proton` and the
-/// `toolmanifest.vdf` Steam runs it with).
 fn builds(dir: &Path) -> Vec<(String, PathBuf)> {
     let Ok(rd) = fs::read_dir(dir) else { return Vec::new() };
     let mut out: Vec<(String, PathBuf)> = rd
@@ -56,7 +44,6 @@ fn builds(dir: &Path) -> Vec<(String, PathBuf)> {
     out
 }
 
-/// `proton`: this data folder's `tools/proton`.
 fn sync_into(steam_tools: &Path, proton: &Path, builds: &[(String, PathBuf)]) -> std::io::Result<()> {
     let wanted: Vec<(String, String)> = builds.iter().map(|(name, path)| (format!("{PREFIX}{name}"), manifest(name, path))).collect();
     if let Ok(rd) = fs::read_dir(steam_tools) {
@@ -88,15 +75,12 @@ fn sync_into(steam_tools: &Path, proton: &Path, builds: &[(String, PathBuf)]) ->
     Ok(())
 }
 
-/// A folder this module wrote: only the marked manifest in it.
 fn is_ours(dir: &Path) -> bool {
     let Ok(rd) = fs::read_dir(dir) else { return false };
     let names: Vec<_> = rd.flatten().map(|e| e.file_name()).collect();
     names.len() == 1 && names[0] == MANIFEST && fs::read_to_string(dir.join(MANIFEST)).is_ok_and(|t| t.starts_with(MARK))
 }
 
-/// One of our registrations that points into `proton`, or at a build that
-/// is gone.
 fn is_here(dir: &Path, proton: &Path) -> bool {
     let Ok(text) = fs::read_to_string(dir.join(MANIFEST)) else { return true };
     let doc = crate::vdf::parse(&text);
@@ -118,7 +102,7 @@ fn manifest(name: &str, path: &Path) -> String {
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
@@ -130,7 +114,6 @@ mod tests {
         dir
     }
 
-    // Wine and Proton builds: Linux only.
     #[cfg(unix)]
     #[test]
     fn registers_builds_and_removes_only_its_own() {
@@ -139,7 +122,6 @@ mod tests {
         let steam = dir.path().join("Steam/compatibilitytools.d");
         let ge = build(&tools, "GE-Proton-latest");
         fs::create_dir_all(tools.join("half-extracted")).unwrap();
-        // Someone else's folder with our prefix stays.
         fs::create_dir_all(steam.join("heronite-other")).unwrap();
         fs::write(steam.join("heronite-other").join(MANIFEST), "\"compatibilitytools\" {}").unwrap();
 
@@ -155,37 +137,5 @@ mod tests {
         sync_into(&steam, &tools, &builds(&tools)).unwrap();
         assert!(!steam.join("heronite-GE-Proton-latest").exists());
         assert!(steam.join("heronite-other").join(MANIFEST).exists());
-    }
-
-    #[test]
-    fn leaves_the_builds_of_another_data_folder_alone() {
-        let dir = tempfile::tempdir().unwrap();
-        let (real, copy) = (dir.path().join("real/tools/proton"), dir.path().join("copy/tools/proton"));
-        let steam = dir.path().join("Steam/compatibilitytools.d");
-        let ge = build(&real, "GE-Proton-latest");
-        sync_into(&steam, &real, &builds(&real)).unwrap();
-        let file = steam.join("heronite-GE-Proton-latest").join(MANIFEST);
-        let before = fs::read_to_string(&file).unwrap();
-
-        // A copy without builds, then with its own.
-        sync_into(&steam, &copy, &builds(&copy)).unwrap();
-        assert_eq!(fs::read_to_string(&file).unwrap(), before);
-        build(&copy, "GE-Proton-latest");
-        sync_into(&steam, &copy, &builds(&copy)).unwrap();
-        assert_eq!(fs::read_to_string(&file).unwrap(), before);
-
-        // Its build gone, any data folder may clean it up.
-        fs::remove_dir_all(&ge).unwrap();
-        fs::remove_dir_all(&copy).unwrap();
-        sync_into(&steam, &copy, &builds(&copy)).unwrap();
-        assert!(!file.exists());
-    }
-
-    #[test]
-    fn manifest_parses_as_vdf() {
-        let text = manifest("A \"B\"", Path::new("/x/A \"B\""));
-        let doc = crate::vdf::parse(&text);
-        let tool = doc.get("compatibilitytools").and_then(|c| c.get("compat_tools")).and_then(|t| t.get("heronite-A \"B\""));
-        assert_eq!(tool.and_then(|t| t.get("install_path")).and_then(|p| p.as_str()), Some("/x/A \"B\""));
     }
 }

@@ -1,26 +1,5 @@
-//! The sandbox (`heroniteSandbox`, a Heronite key of the game's settings):
-//! everything a game runs, and everything run in its Wine prefix, goes
-//! through bubblewrap (`bwrap`). Inside, the program sees the system
-//! read-only, its prefix, its game folder (read-only), the graphics card,
-//! the display, the sound and the controllers. It has no network and no home
-//! folder: `$HOME` is a private folder of the sandbox
-//! (`<data>/sandbox/<key>`, see [`private_home`]), so saves, settings and
-//! shader caches written there stay between runs.
-//!
-//! Each [`Exception`] lets one thing through for games that need it.
-//!
-//! How it runs: [`script`] builds a small `sh` program that creates the
-//! folders, looks up what depends on the session (display sockets, the
-//! controllers plugged in) and starts `bwrap`. It goes in the command line
-//! after the wrappers that stay outside (gamescope, GameMode, MangoHud) and
-//! before Proton / the game (umu does not run inside, see [`without_umu`]).
-//! Inside, the command runs in its own pid
-//! namespace (otherwise `/proc/<pid>/root` of any process of the user shows
-//! the real files), and the sandbox lasts until its last process exits.
-//!
-//! Programs started while the game runs (programs alongside the game, Wine
-//! tools) join its sandbox with `nsenter` ([`join`]) so they share its
-//! wineserver.
+//! The sandbox (`heroniteSandbox`, a Heronite key of the game's settings): everything a game runs,
+//! and everything run in its Wine prefix, goes through bubblewrap (`bwrap`).
 
 mod host;
 mod mounts;
@@ -43,12 +22,11 @@ pub(crate) use mounts::{clean, inside};
 pub const KEY: &str = "heroniteSandbox";
 /// Set inside the sandbox, so scripts and tools can tell.
 pub const ENV_INSIDE: &str = "HERONITE_SANDBOX";
-/// How long after its command starts a sandbox is looked for (see
-/// [`find_sandbox`]); past that it is taken as not there.
+/// How long after its command starts a sandbox is looked for (see [`find_sandbox`]); past that it
+/// is taken as not there.
 pub const FOUND_WITHIN: std::time::Duration = std::time::Duration::from_secs(30);
 
-/// What can be let through, one at a time. Each one makes some games work
-/// and costs a part of the isolation.
+/// What can be let through, one at a time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Exception {
     /// Internet and the local network.
@@ -153,15 +131,14 @@ pub fn private_home(paths: &DataPaths, owner: Owner) -> String {
 pub struct Request<'a> {
     /// The game's folder: read-only unless [`Exception::GameFolder`].
     pub folder: Option<&'a str>,
-    /// Other folders it reads (the program of "Run EXE", the programs
-    /// alongside the game).
+    /// Other folders it reads (the program of "Run EXE", the programs alongside the game).
     pub read: Vec<String>,
     /// The command's own variables (the frame generation DLL...).
     pub env: Option<&'a Env>,
 }
 
-/// Why the sandbox cannot run here, or `None` when it can (also used by the
-/// settings to show the state).
+/// Why the sandbox cannot run here, or `None` when it can (also used by the settings to show the
+/// state).
 pub fn unavailable(probe: &dyn Probe) -> Option<String> {
     if heronite_platform::flatpak::active() {
         return Some(tr!("The sandbox does not run inside the Flatpak of Heronite, which keeps its games in its own sandbox. Turn it off for this game, or use the AppImage.").into());
@@ -178,9 +155,7 @@ pub fn unavailable(probe: &dyn Probe) -> Option<String> {
     }
 }
 
-/// The `sh -c` program that starts what follows it in the sandbox of
-/// `settings` (see [`wrap`]). `Ok(None)`: the sandbox is off. `Err`: it is
-/// on but cannot run, and nothing may run outside it.
+/// The `sh -c` program that starts what follows it in the sandbox of `settings` (see [`wrap`]).
 pub fn prelude(
     ctx: &PlanContext,
     probe: &dyn Probe,
@@ -202,8 +177,8 @@ pub fn prelude(
     Ok(Some(script::prelude(&bwrap, &settings.sandbox, &mounts)))
 }
 
-/// `cmd` started by `prelude` (from [`prelude`]): the program and its
-/// arguments become the prelude's own.
+/// `cmd` started by `prelude` (from [`prelude`]): the program and its arguments become the
+/// prelude's own.
 pub fn wrap(cmd: Command, prelude: &[String]) -> Command {
     let Some((program, rest)) = prelude.split_first() else { return cmd };
     let mut args = rest.to_vec();
@@ -212,9 +187,8 @@ pub fn wrap(cmd: Command, prelude: &[String]) -> Command {
     Command { program: program.clone(), args, env: cmd.env, cwd: cmd.cwd }
 }
 
-/// [`wrap`] for a Wine command of the prefix of `settings` (the Wine
-/// tools, the first-launch setup, prefix creation); unchanged when the
-/// sandbox is off.
+/// [`wrap`] for a Wine command of the prefix of `settings` (the Wine tools, the first-launch setup,
+/// prefix creation); unchanged when the sandbox is off.
 pub fn wrap_in_prefix(
     ctx: &PlanContext,
     probe: &dyn Probe,
@@ -230,10 +204,9 @@ pub fn wrap_in_prefix(
     }
 }
 
-/// The parts of a plan around its command, for a game in the sandbox
-/// (`prelude`; unchanged when `None`): prefix creation runs in it too; no
-/// `wineserver --wait` (the sandbox lasts until its last process ends) and no
-/// stop commands (they would start a sandbox of their own, with another
+/// The parts of a plan around its command, for a game in the sandbox (`prelude`; unchanged when
+/// `None`): prefix creation runs in it too; no `wineserver --wait` (the sandbox lasts until its
+/// last process ends) and no stop commands (they would start a sandbox of their own, with another
 /// wineserver: stopping the game's processes ends its sandbox).
 pub fn confine(
     prelude: Option<&[String]>,
@@ -247,12 +220,8 @@ pub fn confine(
     }
 }
 
-/// Why umu does not run in the sandbox, so its games run Proton directly
-/// (and Linux games without the Steam runtime). Its container builds a copy
-/// of its Steam runtime on every start (pressure-vessel, hundreds of MiB);
-/// shown read-only that cannot work, shown writable a program in the
-/// sandbox could change the runtime every game outside uses, and in a
-/// throwaway layer the copy is held in memory while the game runs.
+/// Why umu does not run in the sandbox, so its games run Proton directly (and Linux games without
+/// the Steam runtime).
 pub fn without_umu() -> String {
     tr!("In the sandbox, Proton runs directly, without umu's Steam runtime container").into()
 }
@@ -266,10 +235,8 @@ pub fn inner(cmd: &Command) -> Option<Command> {
     Some(Command { program: program.clone(), args: args.to_vec(), env: cmd.env.clone(), cwd: cmd.cwd.clone() })
 }
 
-/// A command of the prefix's tools (from [`wrap`]) run in the sandbox that
-/// already runs in `prefix`, when one does: a second sandbox would start a
-/// second wineserver in the same prefix. `Err` when `file` (the program
-/// the user picked) is outside that sandbox. Reads `/proc`; not run by tests.
+/// A command of the prefix's tools (from [`wrap`]) run in the sandbox that already runs in
+/// `prefix`, when one does: a second sandbox would start a second wineserver in the same prefix.
 pub fn into_running(cmd: Command, prefix: &str, file: Option<&str>) -> Result<Command, String> {
     // Linux programs start a sandbox of their own: no wineserver to share.
     if !cmd.env.contains_key("WINEPREFIX") {

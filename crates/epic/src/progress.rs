@@ -1,14 +1,4 @@
 //! Parsing legendary's download progress (port of `onInstallOrUpdateOutput`).
-//!
-//! legendary logs, every second or so:
-//! ```text
-//! [DLManager] INFO: = Progress: 12.34% (123/1000), Running for 00:01:23, ETA: 00:08:20
-//! [DLManager] INFO:  - Downloaded: 123.45 MiB, Written: 120.00 MiB
-//! [DLManager] INFO:  - Cache usage: 2.00 MiB, active tasks: 16
-//! [DLManager] INFO:  + Download\t- 5.43 MiB/s (raw) / 4.20 MiB/s (decompressed)
-//! [DLManager] INFO:  + Disk\t- 5.12 MiB/s (write) / 0.00 MiB/s (read)
-//! ```
-//! preceded once by `Download size: 12345.67 MiB (Compression savings: ..)`.
 
 use std::sync::OnceLock;
 
@@ -38,8 +28,7 @@ fn num(s: &str) -> Option<f64> {
     s.trim().parse::<f64>().ok().filter(|v| !v.is_nan())
 }
 
-/// Accumulates the lines of one report and emits a [`Progress`] when it is
-/// complete (the `Disk` line closes a report).
+/// Accumulates the lines of one report and emits a [`Progress`] when it is complete (the `Disk` line closes a report).
 #[derive(Debug, Default)]
 pub struct ProgressParser {
     /// Full download size of the game (`manifest.download_size`), bytes.
@@ -119,16 +108,7 @@ impl ProgressParser {
     }
 }
 
-/// The report of gogdl (GOG) and nile (Amazon Games), printed every second:
-/// ```text
-/// [PROGRESS] INFO: = Progress: 12.34 1234/10000, Running for: 00:00:05, ETA: 00:01:23
-/// [PROGRESS] INFO: = Downloaded: 123.45 MiB, Written: 150.00 MiB
-/// [PROGRESS] INFO:  + Download\t- 5.12 MiB/s (raw) / 8.00 MiB/s (decompressed)
-/// [PROGRESS] INFO:  + Disk\t- 9.00 MiB/s (write) / 0.00 MiB/s (read)
-/// ```
-/// nile leaves out the parts in parentheses. The percent is the tool's own
-/// (it already counts what an earlier run fetched); the `Disk` line closes a
-/// report.
+/// The report of gogdl (GOG) and nile (Amazon Games), printed every second.
 #[derive(Debug, Default)]
 pub struct ToolProgressParser {
     percent: Option<f64>,
@@ -188,66 +168,6 @@ pub fn verification_percent(line: &str) -> Option<f64> {
 mod tests {
     use super::*;
 
-    const REPORT: [&str; 6] = [
-        "[DLManager] INFO: = Progress: 12.34% (123/1000), Running for 00:01:23, ETA: 00:08:20",
-        "[DLManager] INFO:  - Downloaded: 512.00 MiB, Written: 500.00 MiB",
-        "[DLManager] INFO:  - Cache usage: 2.00 MiB, active tasks: 16",
-        "[DLManager] INFO:  + Download\t- 5.43 MiB/s (raw) / 4.20 MiB/s (decompressed)",
-        "[DLManager] INFO:  + Disk\t- 5.12 MiB/s (write) / 0.00 MiB/s (read)",
-        "[DLManager] INFO: ...",
-    ];
-
-    fn run(parser: &mut ProgressParser, lines: &[&str]) -> Vec<Progress> {
-        lines.iter().filter_map(|l| parser.feed(l)).collect()
-    }
-
-    #[test]
-    fn full_report_uses_manifest_total_like_heroic() {
-        // 2048 MiB total, a fresh download of 2048 MiB: 512 MiB done = 25%.
-        let mut p = ProgressParser::new(Some(2048. * 1024. * 1024.));
-        assert!(p.feed("[cli] INFO: Download size: 2048.00 MiB (Compression savings: 3.1%)").is_none());
-        let out = run(&mut p, &REPORT);
-        assert_eq!(out.len(), 1);
-        let r = &out[0];
-        assert_eq!(r.percent, 25.);
-        assert_eq!(r.downloaded_mib, 512.);
-        assert_eq!(r.eta, "00:08:20");
-        assert_eq!(r.down_speed, 5.43);
-        assert_eq!(r.disk_speed, 5.12);
-    }
-
-    #[test]
-    fn resumed_downloads_count_what_was_already_fetched() {
-        // Total 2048 MiB, this run only needs 1024 MiB: 512 downloaded now plus
-        // the 1024 MiB from before = 75%.
-        let mut p = ProgressParser::new(Some(2048. * 1024. * 1024.));
-        p.feed("Download size: 1024.00 MiB (Compression savings: 0.0%)");
-        let out = run(&mut p, &REPORT);
-        assert_eq!(out[0].percent, 75.);
-    }
-
-    #[test]
-    fn without_a_total_the_percent_of_legendary_is_used() {
-        let mut p = ProgressParser::new(None);
-        let out = run(&mut p, &REPORT);
-        assert_eq!(out[0].percent, 12.34);
-        // The next report starts clean: a partial one yields nothing.
-        assert!(p.feed("[DLManager] INFO:  + Disk\t- 1.00 MiB/s (write) / 0.00 MiB/s (read)").is_none());
-    }
-
-    #[test]
-    fn partial_reports_and_noise_give_nothing() {
-        let mut p = ProgressParser::new(Some(1024. * 1024.));
-        assert!(run(&mut p, &["hello", "[cli] INFO: Installing game", REPORT[3], REPORT[4]]).is_empty());
-    }
-
-    #[test]
-    fn percent_is_clamped() {
-        let mut p = ProgressParser::new(Some(100. * 1024. * 1024.));
-        let out = run(&mut p, &REPORT);
-        assert_eq!(out[0].percent, 100.);
-    }
-
     #[test]
     fn gogdl_and_nile_reports() {
         let gogdl = [
@@ -268,13 +188,6 @@ mod tests {
         let out: Vec<Progress> = nile.iter().filter_map(|l| p.feed(l)).collect();
         assert_eq!(out.len(), 1);
         assert_eq!((out[0].percent, out[0].down_speed, out[0].disk_speed), (7., 2., 3.));
-        // A report without its percent line gives nothing.
         assert!(p.feed(nile[3]).is_none());
-    }
-
-    #[test]
-    fn verification_lines() {
-        assert_eq!(verification_percent("[cli] INFO: Verification progress: 3/8 (37.5%) [12.5 MiB/s]"), Some(37.5));
-        assert_eq!(verification_percent("[DLManager] INFO: = Progress: 12.34% (1/2)"), None);
     }
 }

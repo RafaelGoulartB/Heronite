@@ -1,23 +1,3 @@
-//! Merging the other PCs' files into this one's Collection. Pure: no I/O.
-//!
-//! - **Fields** (status, favourite, hidden, rating, notes, and each custom
-//!   category a game is in or not): the newest [`Stamp`] wins, field by field. A value changed here since the last
-//!   sync gets a stamp past every clock seen; a value seen for the first
-//!   time gets a weak one (clock 0), so a PC joining with defaults never
-//!   overwrites the history of the others.
-//! - **Sessions**: a union. A PC publishes only the sessions played on it;
-//!   one taken in is remembered, so deleting it here does not bring it back.
-//! - **Play time**: the largest total (see [`Playtime`]), unless a total was
-//!   made smaller by hand: the newest such change is followed.
-//! - A game the other PC has and this one does not is left alone: its data
-//!   stays in that PC's file and comes in once the game is here too.
-//! - **Smart groups**: the newest stamp wins, group by group (a deletion is a
-//!   stamped `null`). Which games a group holds is never synced: each PC
-//!   works it out from its own Collection, and keeps its own pins.
-//! - A PC that publishes only its play (`publish_edits` off, for a PC the
-//!   user does not keep organised) sends its sessions and play time and none
-//!   of its fields; what is changed there loses to any other PC's value.
-
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use heronite_data::models::LocalGameSession;
@@ -190,8 +170,6 @@ pub fn merge(local: &LocalLibrary, mut ledger: Ledger, remotes: &[DeviceFile], m
     Outcome { changes, ledger, own, summary }
 }
 
-/// Gives the fields changed here since the last sync a new stamp (the
-/// weakest of all when this PC does not publish them).
 fn stamp_local_changes(local: &LocalLibrary, ledger: &mut Ledger, me: &DeviceInfo, now: &str, publish_edits: bool) {
     let Ledger { clock, games, groups, ext } = ledger;
     let fresh = |clock: &mut u64| {
@@ -269,10 +247,6 @@ fn stamp_local_changes(local: &LocalLibrary, ledger: &mut Ledger, me: &DeviceInf
     }
 }
 
-/// The stamp for `value` against what the ledger `held` (a custom category
-/// or a smart group): a new one for a change made here, a weak one for a
-/// value the ledger never saw (the weakest of all when this PC does not
-/// publish its edits); `None` when nothing changed or there is nothing to say.
 fn restamp(held: Option<&Stamped>, value: &Value, publish_edits: bool, fresh: impl FnOnce() -> Stamp, device: &str) -> Option<Stamp> {
     match held {
         Some(s) if s.value == *value => None,
@@ -283,7 +257,6 @@ fn restamp(held: Option<&Stamped>, value: &Value, publish_edits: bool, fresh: im
     }
 }
 
-/// Takes the other PC's entries that are newer than the ledger's.
 fn take_newer(mine: &mut BTreeMap<String, Stamped>, theirs: &BTreeMap<String, Stamped>) {
     for (key, t) in theirs {
         if mine.get(key).is_none_or(|m| t.stamp > m.stamp) {
@@ -315,7 +288,6 @@ fn take_fields(lg: &mut LedgerGame, rg: &GameState) {
     }
 }
 
-/// The other PC's sessions this one has not seen yet.
 fn take_sessions(lg: &mut LedgerGame, g: &LocalGame, rg: &GameState) -> Vec<LocalGameSession> {
     let have: HashSet<&str> = g.sessions.iter().map(|s| s.started_at.as_str()).collect();
     let mut new = Vec::new();
@@ -330,9 +302,6 @@ fn take_sessions(lg: &mut LedgerGame, g: &LocalGame, rg: &GameState) -> Vec<Loca
     new
 }
 
-/// The total: the largest among the PCs that know of the newest total made
-/// smaller by hand (all of them when there is none). The first and last
-/// play: the earliest and the latest.
 fn merge_playtime(lg: &mut LedgerGame, mine: &Playtime, theirs: &[&Playtime]) -> Playtime {
     let newest = theirs.iter().filter_map(|p| p.lowered.as_ref()).chain(lg.lowered.as_ref()).max().cloned();
     let minutes = std::iter::once((lg.lowered.as_ref(), mine.minutes))

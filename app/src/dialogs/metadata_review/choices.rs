@@ -1,10 +1,3 @@
-//! "Which one is it?": a radio card per game the sources proposed (its
-//! picture, name, year, its name in another script and platform, the
-//! sources that agree on it and a
-//! pill when one found it by id or hash), then the search of every source by
-//! another name. While the game's proposals load, a busy line; a load that
-//! failed (offline) says so plainly.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::{tr, trn};
@@ -108,7 +101,6 @@ impl MetadataReview {
             }))
     }
 
-    /// A line in the place of the cards (busy, failed, nothing proposed).
     fn notice(text: String, busy: bool) -> Div {
         div()
             .flex()

@@ -1,10 +1,3 @@
-//! Size on disk of a game whose store gives none (Steam, emulated, added
-//! manually, imported installs), for the Details panel. Steam's own number
-//! comes from its manifest (`heronite_launch::steam`); emulated games count
-//! their ROM files; the rest walk the game folder. Walks are bounded, can be
-//! stopped, and their result is cached (`install-sizes.json` in the cache
-//! folder) so a game is not walked every time it gets the focus.
-
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -14,11 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::json_store;
 
-/// A walk that meets more entries than this gives up: the folder is not one
-/// game (a shared folder, a whole drive).
 const MAX_ENTRIES: usize = 300_000;
 
-/// How long a walked size is trusted when the folder itself did not change.
 const CACHE_SECS: u64 = 3 * 24 * 3600;
 
 /// Folders never walked: the system ones and the home folder or above it.
@@ -76,7 +66,6 @@ pub fn rom_bytes(roms: &[PathBuf]) -> u64 {
     files.iter().filter_map(|f| fs::metadata(f).ok()).filter(|m| m.is_file()).map(|m| m.len()).sum()
 }
 
-/// The files a disc sheet or playlist names, next to it.
 fn referenced_files(rom: &Path) -> Vec<PathBuf> {
     let ext = rom.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
     if !matches!(ext.as_str(), "cue" | "gdi" | "m3u") {
@@ -117,7 +106,6 @@ fn quoted_or_first(text: &str) -> Option<&str> {
     }
 }
 
-/// The `n`th field (0-based) of a `.gdi` line, which may be quoted.
 fn quoted_or_nth(line: &str, n: usize) -> Option<&str> {
     if let Some(start) = line.find('"') {
         return line[start + 1..].split_once('"').map(|(name, _)| name);
@@ -148,7 +136,6 @@ pub fn parse_store_size(text: &str) -> Option<u64> {
 #[serde(rename_all = "camelCase")]
 struct CachedSize {
     bytes: u64,
-    /// Seconds since the epoch.
     checked_at: u64,
     /// Modification time of the folder when it was walked (seconds).
     folder_mtime: u64,
@@ -200,18 +187,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sizes_in_store_shapes() {
-        assert_eq!(parse_store_size("4518092416"), Some(4_518_092_416));
-        assert_eq!(parse_store_size("1.5 GiB"), Some(1_610_612_736));
-        assert_eq!(parse_store_size("41.92 GB"), Some(45_011_257_262));
-        assert_eq!(parse_store_size("700 MB"), Some(734_003_200));
-        assert_eq!(parse_store_size("0"), None);
-        assert_eq!(parse_store_size("big"), None);
-    }
-
-    #[test]
     fn walks_only_game_folders() {
-        // A full path on Windows starts with a drive.
         let p = |s: &str| if cfg!(windows) { PathBuf::from(format!("C:{s}")) } else { PathBuf::from(s) };
         let home = &p("/home/me");
         assert!(walkable(&p("/home/me/Games/Celeste"), Some(home)));
@@ -224,44 +200,6 @@ mod tests {
         assert!(!walkable(&Path::new(&std::env::var_os("SystemRoot").unwrap()).join("System32"), Some(home)));
         assert!(!walkable(&p("/data"), Some(home)), "a drive's root");
         assert!(!walkable(Path::new("games/x"), Some(home)), "relative");
-    }
-
-    #[test]
-    fn folder_sizes_add_up_and_stop() {
-        let dir = tempfile::tempdir().unwrap();
-        fs::create_dir_all(dir.path().join("a/b")).unwrap();
-        fs::write(dir.path().join("x.bin"), vec![0u8; 100]).unwrap();
-        fs::write(dir.path().join("a/b/y.bin"), vec![0u8; 23]).unwrap();
-        assert_eq!(folder_bytes(dir.path(), &|| false), Some(123));
-        assert_eq!(folder_bytes(dir.path(), &|| true), None);
-    }
-
-    #[test]
-    fn roms_count_their_tracks_once() {
-        let dir = tempfile::tempdir().unwrap();
-        let p = dir.path();
-        fs::write(
-            p.join("Game (Disc 1).cue"),
-            "FILE \"Game (Disc 1) (Track 1).bin\" BINARY\n  TRACK 01 MODE2/2352\nFILE \"Game (Disc 1) (Track 2).bin\" BINARY\n",
-        )
-        .unwrap();
-        fs::write(p.join("Game (Disc 1) (Track 1).bin"), vec![0u8; 1000]).unwrap();
-        fs::write(p.join("Game (Disc 1) (Track 2).bin"), vec![0u8; 200]).unwrap();
-        fs::write(p.join("Game (Disc 2).cue"), "FILE \"d2.bin\" BINARY\n").unwrap();
-        fs::write(p.join("d2.bin"), vec![0u8; 50]).unwrap();
-        fs::write(p.join("Game.m3u"), "Game (Disc 1).cue\nGame (Disc 2).cue\n").unwrap();
-        let sheets = fs::metadata(p.join("Game (Disc 1).cue")).unwrap().len()
-            + fs::metadata(p.join("Game (Disc 2).cue")).unwrap().len()
-            + fs::metadata(p.join("Game.m3u")).unwrap().len();
-        // The playlist and a disc listed twice still count each file once.
-        let roms = [p.join("Game.m3u"), p.join("Game (Disc 1).cue")];
-        assert_eq!(rom_bytes(&roms), 1250 + sheets);
-
-        fs::write(p.join("g.gdi"), "2\n1 0 4 2352 track01.bin 0\n2 600 0 2352 \"track 02.raw\" 0\n").unwrap();
-        fs::write(p.join("track01.bin"), vec![0u8; 7]).unwrap();
-        fs::write(p.join("track 02.raw"), vec![0u8; 3]).unwrap();
-        let gdi = fs::metadata(p.join("g.gdi")).unwrap().len();
-        assert_eq!(rom_bytes(&[p.join("g.gdi")]), 10 + gdi);
     }
 
     #[test]

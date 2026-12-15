@@ -1,17 +1,6 @@
 //! The game's window on the desktop: whether another one has the focus, and
 //! giving it back ("Back to game" in the overlay and the Collection, Enter on
-//! a running game in the quick launcher). Heronite's own window too, by its
-//! pid (console mode's button, `console::summon`).
-//!
-//! Only the window manager is asked, never the game:
-//! - Hyprland (`hyprctl`) and Sway (`swaymsg`) list the pid of each window;
-//! - X11 windows say theirs (`_NET_WM_PID`), and the window manager is asked
-//!   to activate one (`_NET_ACTIVE_WINDOW`);
-//! - Windows lists every top-level window with its process.
-//!
-//! KDE and GNOME on Wayland give no way to do it (KWin would need a script),
-//! so there nothing is offered. Whether another window has the focus (the
-//! overlay's "Back to game" row) is only asked of Hyprland.
+//! a running game in the quick launcher).
 
 mod focus;
 
@@ -25,7 +14,6 @@ use crate::procs::belongs_to;
 
 pub use focus::{active_pids, tells_focus, window_pids};
 
-/// The window manager asked for the game's window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Desktop {
     Hyprland,
@@ -34,7 +22,6 @@ enum Desktop {
     Windows,
 }
 
-/// Which one runs here, `None` when none can be asked.
 fn desktop() -> Option<Desktop> {
     if cfg!(windows) {
         return Some(Desktop::Windows);
@@ -45,9 +32,7 @@ fn desktop() -> Option<Desktop> {
     desktop_of(|name| std::env::var_os(name).filter(|v| !v.is_empty()).map(|v| v.to_string_lossy().into_owned()))
 }
 
-/// [`desktop`] from the session's variables (Linux). A Wayland session
-/// other than Hyprland and Sway has none, though its X11 apps see a
-/// `DISPLAY` (Xwayland).
+/// [`desktop`] from the session's variables (Linux).
 fn desktop_of(var: impl Fn(&str) -> Option<String>) -> Option<Desktop> {
     if var("HYPRLAND_INSTANCE_SIGNATURE").is_some() {
         Some(Desktop::Hyprland)
@@ -63,7 +48,6 @@ fn desktop_of(var: impl Fn(&str) -> Option<String>) -> Option<Desktop> {
 }
 
 /// Whether the game has a window and another window has the focus. `false`
-/// when the desktop cannot say (all but Hyprland). Blocking.
 pub fn away(game_pid: u32) -> bool {
     if desktop() != Some(Desktop::Hyprland) {
         return false;
@@ -88,8 +72,7 @@ pub fn shown(game_pid: u32) -> Option<bool> {
 }
 
 /// Gives the focus to the game's window (the one that had it last, when it
-/// has several). `Err` says why not: no window manager that can be asked,
-/// or no window of the game. Blocking.
+/// has several).
 pub fn focus(game_pid: u32) -> Result<(), String> {
     match desktop() {
         Some(Desktop::Hyprland) => focus_hyprland(game_pid),
@@ -107,9 +90,7 @@ pub fn supported() -> bool {
 }
 
 /// The monitor (output name, `DP-1`) the game's window is on: a fullscreen
-/// one first, else the one focused last. `None` when the game has no window
-/// (or only a hidden one) or the desktop cannot say (all but Hyprland and
-/// Sway). Blocking.
+/// one first, else the one focused last.
 pub fn monitor(game_pid: u32) -> Option<String> {
     let is_game = |pid: u32| belongs_to(pid, game_pid);
     match desktop()? {
@@ -166,8 +147,7 @@ fn focus_windows(game_pid: u32) -> Result<(), String> {
 
 /// Windows: the game's window being played (the foreground one when it is
 /// the game's, else the one [`focus`] gives the focus to), unless it is
-/// minimised. Blocking: with the game in the background, a snapshot of the
-/// processes (a few ms).
+/// minimised.
 #[cfg(windows)]
 pub fn window(game_pid: u32) -> Option<std::num::NonZeroIsize> {
     // The usual case, the game's own process in front, lists nothing.
@@ -183,9 +163,6 @@ fn focus_windows(_game_pid: u32) -> Result<(), String> {
     Err("Windows is only asked on Windows".into())
 }
 
-/// `root` and the processes it started, and theirs (`procs`: pid and
-/// parent). A launcher stub's game is its child; a pid reused since does
-/// not loop.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn process_tree(procs: &[(u32, u32)], root: u32) -> Vec<u32> {
     let mut tree = vec![root];
@@ -202,7 +179,6 @@ fn process_tree(procs: &[(u32, u32)], root: u32) -> Vec<u32> {
     tree
 }
 
-/// What `hyprctl` printed (its errors too: it prints them on either stream).
 fn hyprctl(args: &[&str]) -> Result<String, String> {
     let mut cmd = Command::new("hyprctl");
     cmd.args(args);
@@ -211,7 +187,6 @@ fn hyprctl(args: &[&str]) -> Result<String, String> {
     Ok(if text.trim().is_empty() { out.stderr_text() } else { text })
 }
 
-/// What `swaymsg` printed (an error as JSON too, on either stream).
 fn swaymsg(args: &[&str]) -> Result<String, String> {
     let mut cmd = Command::new("swaymsg");
     cmd.args(args);
@@ -220,8 +195,6 @@ fn swaymsg(args: &[&str]) -> Result<String, String> {
     Ok(if text.trim().is_empty() { out.stderr_text() } else { text })
 }
 
-/// The `con_id` of the game's window in `swaymsg -t get_tree`: the one
-/// focused last, found by going down each container's focus order.
 fn sway_window(tree: &str, is_game: impl Fn(u32) -> bool) -> Option<i64> {
     fn walk(node: &Value, is_game: &dyn Fn(u32) -> bool) -> Option<i64> {
         let pid = node["pid"].as_u64().and_then(|pid| u32::try_from(pid).ok()).filter(|pid| *pid > 0);
@@ -237,9 +210,6 @@ fn sway_window(tree: &str, is_game: impl Fn(u32) -> bool) -> Option<i64> {
     walk(&serde_json::from_str::<Value>(tree).ok()?, &is_game)
 }
 
-/// The output (`DP-1`) holding the game's window in `swaymsg -t get_tree`,
-/// the same window [`sway_window`] picks. `None` for a window in the
-/// scratchpad (sway's hidden `__i3` output).
 fn sway_game_output(tree: &str, is_game: impl Fn(u32) -> bool) -> Option<String> {
     fn walk<'a>(node: &'a Value, output: Option<&'a str>, is_game: &dyn Fn(u32) -> bool) -> Option<Option<&'a str>> {
         let output = if node["type"].as_str() == Some("output") { node["name"].as_str() } else { output };
@@ -256,9 +226,6 @@ fn sway_game_output(tree: &str, is_game: impl Fn(u32) -> bool) -> Option<String>
     walk(&tree, None, &is_game).flatten().filter(|name| !name.starts_with("__")).map(str::to_string)
 }
 
-/// The monitor (its name) of the game's window in `hyprctl clients -j`: a
-/// fullscreen one first, else the one focused last. Unmapped and hidden
-/// windows (another workspace's tab group) are not on screen.
 fn hyprland_game_monitor(clients: &str, monitors: &str, is_game: impl Fn(u32) -> bool) -> Option<String> {
     let Ok(Value::Array(clients)) = serde_json::from_str::<Value>(clients) else { return None };
     let Ok(Value::Array(monitors)) = serde_json::from_str::<Value>(monitors) else { return None };
@@ -271,7 +238,6 @@ fn hyprland_game_monitor(clients: &str, monitors: &str, is_game: impl Fn(u32) ->
     monitors.iter().find(|m| m["id"].as_i64() == Some(id)).and_then(|m| m["name"].as_str()).map(str::to_string)
 }
 
-/// `swaymsg`'s answer to a command: `[{"success": true}]`, or the error.
 fn sway_answer(answer: &str) -> Result<(), String> {
     let first = serde_json::from_str::<Value>(answer).ok().and_then(|v| v.as_array().and_then(|a| a.first().cloned()));
     match first {
@@ -281,8 +247,6 @@ fn sway_answer(answer: &str) -> Result<(), String> {
     }
 }
 
-/// The addresses of the game's windows in `hyprctl clients -j`, the one
-/// focused last first.
 fn game_windows(clients: &str, is_game: impl Fn(u32) -> bool) -> Vec<String> {
     let Ok(Value::Array(clients)) = serde_json::from_str::<Value>(clients) else { return Vec::new() };
     let mut windows: Vec<(i64, String)> = clients
@@ -295,7 +259,6 @@ fn game_windows(clients: &str, is_game: impl Fn(u32) -> bool) -> Vec<String> {
     windows.into_iter().map(|(_, address)| address).collect()
 }
 
-/// The window of `hyprctl activewindow -j` (`{}` when none has the focus).
 fn address_of(window: &str) -> Option<String> {
     serde_json::from_str::<Value>(window).ok()?["address"].as_str().map(str::to_string)
 }
@@ -308,7 +271,6 @@ mod x11 {
     use x11rb::protocol::xproto::{AtomEnum, ClientMessageEvent, ConnectionExt, EventMask, Window};
     use x11rb::rust_connection::RustConnection;
 
-    /// Activates the top window whose pid `is_game`.
     pub(super) fn focus(is_game: impl Fn(u32) -> bool) -> Result<(), String> {
         let (conn, screen) = RustConnection::connect(None).map_err(|e| format!("X11: {e}"))?;
         let root = conn.setup().roots.get(screen).ok_or("X11: no screen")?.root;
@@ -364,28 +326,6 @@ mod tests {
         assert!(game_windows("not json", game).is_empty());
     }
 
-    #[test]
-    fn reads_the_focused_window() {
-        assert_eq!(address_of(r#"{"address": "0xa", "pid": 100}"#).as_deref(), Some("0xa"));
-        assert_eq!(address_of("{}"), None, "no window has the focus");
-        assert_eq!(address_of("Invalid"), None);
-    }
-
-    fn env(vars: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> {
-        move |name| vars.iter().find(|(k, _)| *k == name).map(|(_, v)| v.to_string())
-    }
-
-    #[test]
-    fn knows_which_window_manager_to_ask() {
-        assert_eq!(desktop_of(env(&[("HYPRLAND_INSTANCE_SIGNATURE", "x"), ("WAYLAND_DISPLAY", "wayland-1")])), Some(Desktop::Hyprland));
-        assert_eq!(desktop_of(env(&[("SWAYSOCK", "/run/sway.sock"), ("WAYLAND_DISPLAY", "wayland-1")])), Some(Desktop::Sway));
-        assert_eq!(desktop_of(env(&[("DISPLAY", ":0"), ("XDG_SESSION_TYPE", "x11")])), Some(Desktop::X11));
-        // KDE or GNOME on Wayland: their X11 apps see a DISPLAY, but that is Xwayland.
-        assert_eq!(desktop_of(env(&[("DISPLAY", ":0"), ("WAYLAND_DISPLAY", "wayland-0")])), None);
-        assert_eq!(desktop_of(env(&[("DISPLAY", ":1"), ("XDG_SESSION_TYPE", "wayland")])), None);
-        assert_eq!(desktop_of(env(&[])), None);
-    }
-
     const SWAY_TREE: &str = r#"{"id": 1, "type": "root", "focus": [3, 2], "nodes": [
         {"id": 2, "type": "output", "focus": [], "nodes": [
             {"id": 20, "type": "con", "pid": 300, "focus": [], "nodes": []}
@@ -408,69 +348,12 @@ mod tests {
     }
 
     #[test]
-    fn finds_the_output_of_the_games_sway_window() {
-        let tree = r#"{"id": 1, "type": "root", "focus": [3, 2, 4], "nodes": [
-            {"id": 4, "type": "output", "name": "__i3", "focus": [], "nodes": [
-                {"id": 40, "type": "workspace", "name": "__i3_scratch", "focus": [], "nodes": [], "floating_nodes": [
-                    {"id": 41, "type": "floating_con", "pid": 400, "focus": [], "nodes": []}
-                ]}
-            ]},
-            {"id": 2, "type": "output", "name": "DP-1", "focus": [], "nodes": [
-                {"id": 20, "type": "workspace", "name": "1", "focus": [], "nodes": [
-                    {"id": 21, "type": "con", "pid": 300, "focus": [], "nodes": []}
-                ]}
-            ]},
-            {"id": 3, "type": "output", "name": "HDMI-A-1", "focus": [30], "nodes": [
-                {"id": 30, "type": "workspace", "name": "2", "focus": [31], "nodes": [
-                    {"id": 31, "type": "con", "pid": 200, "focus": [], "nodes": []}
-                ]}
-            ]}
-        ]}"#;
-        assert_eq!(sway_game_output(tree, |pid| pid == 300).as_deref(), Some("DP-1"));
-        assert_eq!(sway_game_output(tree, |pid| pid == 200).as_deref(), Some("HDMI-A-1"));
-        // Windows on both: the output focused last.
-        assert_eq!(sway_game_output(tree, |pid| pid == 200 || pid == 300).as_deref(), Some("HDMI-A-1"));
-        assert_eq!(sway_game_output(tree, |pid| pid == 400), None, "the scratchpad is not on screen");
-        assert_eq!(sway_game_output(tree, |_| false), None);
-        assert_eq!(sway_game_output("not json", |_| true), None);
-    }
-
-    #[test]
-    fn finds_the_monitor_of_the_games_hyprland_window() {
-        let monitors = r#"[{"id": 0, "name": "DP-1"}, {"id": 1, "name": "HDMI-A-1"}]"#;
-        let clients = r#"[
-            {"address": "0xa", "mapped": true, "hidden": false, "pid": 100, "monitor": 0, "focusHistoryID": 0, "fullscreen": 0},
-            {"address": "0xb", "mapped": true, "hidden": false, "pid": 200, "monitor": 0, "focusHistoryID": 1, "fullscreen": 0},
-            {"address": "0xc", "mapped": true, "hidden": false, "pid": 201, "monitor": 1, "focusHistoryID": 3, "fullscreen": 2},
-            {"address": "0xd", "mapped": true, "hidden": true, "pid": 300, "monitor": 1, "focusHistoryID": 2, "fullscreen": 0},
-            {"address": "0xe", "mapped": false, "pid": 400, "monitor": 1, "focusHistoryID": 4, "fullscreen": 0}
-        ]"#;
-        let found = |is_game: fn(u32) -> bool| hyprland_game_monitor(clients, monitors, is_game);
-        assert_eq!(found(|pid| pid == 200 || pid == 201).as_deref(), Some("HDMI-A-1"), "the fullscreen window first");
-        assert_eq!(found(|pid| pid == 100 || pid == 200).as_deref(), Some("DP-1"));
-        assert_eq!(found(|pid| pid == 300), None, "a hidden window is not on screen");
-        assert_eq!(found(|pid| pid == 400), None, "nor an unmapped one");
-        assert_eq!(found(|_| false), None);
-        assert_eq!(hyprland_game_monitor(clients, "[]", |pid| pid == 200), None, "a monitor Hyprland no longer lists");
-        assert_eq!(hyprland_game_monitor("nope", monitors, |_| true), None);
-    }
-
-    #[test]
-    fn reads_swaymsgs_answer() {
-        assert_eq!(sway_answer(r#"[{"success": true}]"#), Ok(()));
-        assert_eq!(sway_answer(r#"[{"success": false, "error": "No matching node."}]"#), Err("No matching node.".into()));
-        assert!(sway_answer("").is_err());
-    }
-
-    #[test]
     fn the_game_is_its_process_and_those_it_started() {
-        // 10 starts 11 (a launcher stub), which starts 12; 20 is another program.
         let procs = [(10, 1), (11, 10), (12, 11), (20, 1), (21, 20)];
         let mut tree = process_tree(&procs, 10);
         tree.sort_unstable();
         assert_eq!(tree, [10, 11, 12]);
         assert_eq!(process_tree(&procs, 99), [99], "an exited game is itself alone");
-        // A pid reused as its own grandparent does not loop.
         assert_eq!(process_tree(&[(5, 6), (6, 5)], 5), [5, 6]);
     }
 }

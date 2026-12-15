@@ -1,59 +1,3 @@
-//! App updates (`heronite_update`): looks for a newer GitHub release and
-//! installs it the way this copy was installed ([`Method`]):
-//! - AppImage: downloads it, swaps it in place, restarts;
-//! - our .deb / .rpm / Arch package: downloads the release's package of the
-//!   same format and hands it to apt / dnf / pacman through `pkexec` (the
-//!   desktop's password prompt), then restarts. Never automatic: it asks for
-//!   a password.
-//! - the AUR's `heronite-bin`: only tells that a release is out. Its AUR
-//!   helper installs it (our Arch package conflicts with it), so nothing is
-//!   downloaded;
-//! - Windows, installed by Scoop (`packaging/scoop`): the same, `scoop update
-//!   heronite` installs it (Scoop owns the files of each version);
-//! - the Fedora COPR's `heronite` (`packaging/copr`): the same, dnf (or
-//!   rpm-ostree on an atomic desktop) installs it from the COPR, which builds
-//!   it from source: the release's `.rpm` must not replace it;
-//! - the Nix flake's package (`packaging/nix`): the same, Nix builds it and
-//!   updates it with the user's flake or channel (the store is read-only);
-//! - Windows, installed by our setup: downloads the release's setup, which
-//!   runs silently as the app quits (a restart, or a normal quit) and
-//!   replaces the files once this process is gone ([`crate::system::run_on_quit`]);
-//! - Windows, portable copy: downloads the release's zip and swaps its
-//!   program files in place (the old ones kept as `.old` until the next
-//!   start), restarts.
-//!
-//! Anything else (built from source, a distribution's own package, the
-//! Flatpak, a Windows build folder) is updated by whatever installed it, so
-//! it only checks when asked.
-//!
-//! Checks run [`FIRST_CHECK`] after the start (skipped when the last one is
-//! younger than [`RECHECK_AFTER`]) and every [`CHECK_EVERY`] while "Check for
-//! updates automatically" is on. A failed background check stays quiet; a
-//! failed manual check or install is shown.
-//!
-//! The Collection's header draws the pill ([`Updater::banner`]) and Settings
-//! → About the full card; both observe this entity. The first start of a
-//! version this app installed opens its "What's new" once
-//! ([`Updater::take_whats_new`]).
-//!
-//! Switches: `HERONITE_NO_UPDATE_CHECK=1` turns the automatic checks off;
-//! `HERONITE_UPDATE_API=<url>` asks another endpoint (local tests);
-//! `HERONITE_DEBUG_UPDATE=checking|uptodate|available|downloading|installing|ready|failed`
-//! shows that state with a made-up release, without any request;
-//! `HERONITE_DEBUG_UPDATE=simulate` offers a made-up release whose Update
-//! fakes the download and whose Restart opens "What's new" instead
-//! (nothing is downloaded, written or restarted; `simulate-auto` presses
-//! Update by itself); `HERONITE_DEBUG_UPDATE=whatsnew` opens that "What's
-//! new" at once;
-//! `HERONITE_DEBUG_UPDATE_PACKAGE=deb|rpm|arch|aur|scoop|copr|nix` pretends this copy came from
-//! that package (with `HERONITE_DEBUG_UPDATE`; on Windows `setup|portable`,
-//! the setup by default);
-//! `HERONITE_DEBUG_UPDATE_KEY=<minisign public key>` (debug builds only)
-//! trusts that key instead of the release key, for end-to-end tests with a
-//! local `HERONITE_UPDATE_API`;
-//! `HERONITE_DEBUG_UPDATE_RESTART=1` restarts as soon as an update is
-//! installed (end-to-end tests without clicks).
-
 mod debug;
 pub mod notes;
 
@@ -83,13 +27,11 @@ pub const SCOOP_UPDATE: &str = n_!("Update with Scoop: scoop update heronite");
 pub const COPR_UPDATE: &str = n_!("Update with dnf: sudo dnf upgrade");
 /// [`COPR_UPDATE`] on Fedora's atomic desktops (Silverblue, Kinoite, Bazzite).
 pub const COPR_OSTREE_UPDATE: &str = n_!("Update with rpm-ostree: rpm-ostree upgrade");
-/// What the Nix flake's copy shows for a new version, instead of the Update
-/// button.
+/// What the Nix flake's copy shows for a new version, instead of the Update button.
 pub const NIX_UPDATE: &str = n_!("Update through Nix, for example nix flake update");
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Phase {
-    /// No check yet in this session.
     Idle,
     Checking,
     UpToDate,
@@ -98,16 +40,12 @@ pub enum Phase {
     Downloading(Progress),
     /// The package manager is installing the downloaded package.
     Installing,
-    /// The new version is in place; it runs from the next start. For a
-    /// copy installed by the Windows setup: the setup is downloaded and runs
-    /// when the app quits ([`Updater::installs_on_quit`]).
+    /// The new version is in place; it runs from the next start.
     Ready,
-    /// A check the user asked for failed.
     CheckFailed(String),
     InstallFailed(String),
 }
 
-/// What the Collection's update pill shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Banner {
     Available,
@@ -116,27 +54,20 @@ pub enum Banner {
     Failed,
 }
 
-/// How this copy is updated.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Method {
     #[cfg_attr(windows, allow(dead_code))]
     AppImage(Target),
-    /// Our system package; `exe` is this binary, read at start (once the
-    /// package manager replaced it, `/proc/self/exe` names a deleted file).
+    /// Our system package; `exe` is this binary, read at start (once the package manager replaced it, `/proc/self/exe` names a deleted file).
     Package { kind: Package, exe: PathBuf },
-    /// Installed by our Windows setup.
     #[cfg(windows)]
     Installer(Installer),
-    /// A portable copy on Windows.
     #[cfg(windows)]
     Portable(Portable),
 }
 
 impl Method {
-    /// A copy installed by Scoop, else by our setup, else a portable one
-    /// (the setup owns the files it installed, even next to a portable
-    /// marker; Scoop's manifest takes that marker out, but an older copy of
-    /// it may still have one).
+    /// A copy installed by Scoop, else by our setup, else a portable one (the setup owns the files it installed, even next to a portable marker; Scoop's manifest takes that marker out, but an older copy of it may still have one).
     #[cfg(windows)]
     fn detect() -> Result<Self, Unsupported> {
         let exe = std::env::current_exe().map_err(|_| Unsupported::NotAppImage)?;
@@ -167,9 +98,7 @@ impl Method {
         }
     }
 
-    /// The release can be downloaded and installed this way (never the
-    /// AUR's package, Scoop's, the COPR's nor Nix's: they have no release
-    /// file).
+    /// The release can be downloaded and installed this way (never the AUR's package, Scoop's, the COPR's nor Nix's: they have no release file).
     fn can_install(&self, release: &Release) -> bool {
         match self {
             Method::AppImage(_) => release.installable(),
@@ -181,7 +110,6 @@ impl Method {
         }
     }
 
-    /// What to start after a restart.
     fn executable(&self) -> PathBuf {
         match self {
             Method::AppImage(t) => t.appimage.clone(),
@@ -194,7 +122,6 @@ impl Method {
     }
 }
 
-/// What the background install reports.
 enum Step {
     Progress(Progress),
     Installing,
@@ -212,8 +139,7 @@ pub struct Updater {
     dismissed: Option<String>,
     /// Version already announced by a desktop notification.
     notified: Option<String>,
-    /// The downloaded package, while it waits for or failed its install (on
-    /// Windows the setup, until the app quits).
+    /// The downloaded package, while it waits for or failed its install (on Windows the setup, until the app quits).
     downloaded: Option<PathBuf>,
     cancel: Option<Arc<AtomicBool>>,
     job: Option<Task<()>>,
@@ -240,7 +166,6 @@ pub fn init(cx: &mut App, app: AppPaths) -> Entity<Updater> {
     entity
 }
 
-/// The service, once the hub created it.
 pub fn get(cx: &App) -> Option<Entity<Updater>> {
     cx.try_global::<UpdaterGlobal>().map(|g| g.0.clone())
 }
@@ -300,9 +225,7 @@ impl Updater {
             #[cfg(windows)]
             Ok(Method::Installer(i)) => {
                 log::info!("installed by the setup in {}: updates run the new setup as the app quits", i.exe.display());
-                // Setups of earlier updates. The one that started this
-                // process may still be finishing: its file stays until the
-                // next start (each version downloads into its own folder).
+                // Setups of earlier updates.
                 let dir = Self::downloads_dir(&app);
                 cx.background_spawn(async move {
                     let _ = std::fs::remove_dir_all(dir);
@@ -312,8 +235,7 @@ impl Updater {
             #[cfg(windows)]
             Ok(Method::Portable(p)) => {
                 log::info!("portable copy in {}: updates are swapped in place", p.root.display());
-                // An unfinished update and the files the last one replaced
-                // (the previous process may still be exiting: it waits a bit).
+                // An unfinished update and the files the last one replaced (the previous process may still be exiting: it waits a bit).
                 let p = p.clone();
                 let _ = std::thread::Builder::new().name("update-sweep".into()).spawn(move || p.sweep());
             }
@@ -402,9 +324,7 @@ impl Updater {
         }
     }
 
-    /// How to update a copy whose own package manager installs updates
-    /// (the AUR, Scoop, the COPR, Nix), shown instead of the Update button; `None` when
-    /// Heronite installs them or sends people to the release page.
+    /// How to update a copy whose own package manager installs updates (the AUR, Scoop, the COPR, Nix), shown instead of the Update button; `None` when Heronite installs them or sends people to the release page.
     pub fn manager_update(&self) -> Option<&'static str> {
         match self.package()? {
             Package::Aur => Some(AUR_UPDATE),
@@ -416,7 +336,6 @@ impl Updater {
         }
     }
 
-    /// The Windows download this copy updates from.
     #[cfg(windows)]
     fn windows_asset(&self) -> Option<WindowsAsset> {
         match &self.method {
@@ -426,8 +345,7 @@ impl Updater {
         }
     }
 
-    /// The file an update downloads (the AppImage, this format's package,
-    /// the Windows setup or portable zip).
+    /// The file an update downloads (the AppImage, this format's package, the Windows setup or portable zip).
     pub fn download_asset(&self) -> Option<&Asset> {
         let release = self.release.as_ref()?;
         #[cfg(windows)]
@@ -446,8 +364,7 @@ impl Updater {
         self.method.as_ref().is_ok_and(|m| m.can_install(release))
     }
 
-    /// Updates may install without a click (not packages: they ask for a
-    /// password).
+    /// Updates may install without a click (not packages: they ask for a password).
     pub fn can_auto_install(&self) -> bool {
         match &self.method {
             Ok(Method::AppImage(_)) => true,
@@ -457,8 +374,7 @@ impl Updater {
         }
     }
 
-    /// A ready update installs when the app quits (the Windows setup)
-    /// instead of being in place already.
+    /// A ready update installs when the app quits (the Windows setup) instead of being in place already.
     pub fn installs_on_quit(&self) -> bool {
         #[cfg(windows)]
         if let Ok(Method::Installer(_)) = &self.method {
@@ -482,12 +398,10 @@ impl Updater {
         self.release.as_ref().is_some_and(|r| self.prefs.skipped_version.as_deref() == Some(r.version.as_str()))
     }
 
-    /// Unix seconds of the last successful check.
     pub fn last_check(&self) -> Option<u64> {
         self.prefs.last_check
     }
 
-    /// The banner the Collection shows, if any.
     pub fn banner(&self) -> Option<Banner> {
         let version = self.release.as_ref().map(|r| r.version.as_str());
         let closed = version.is_some() && self.dismissed.as_deref() == version;
@@ -544,8 +458,6 @@ impl Updater {
         }
     }
 
-    /// Asks GitHub for the latest release. `manual`: the user asked, so a
-    /// failure is shown and the "skip" choice does not hide the result.
     pub fn check(&mut self, manual: bool, cx: &mut Context<Self>) {
         if self.busy() || self.phase == Phase::Ready || self.debug {
             return;
@@ -602,8 +514,7 @@ impl Updater {
         cx.notify();
     }
 
-    /// With the window closed to the tray nobody sees the banner: tell the
-    /// desktop once per version.
+    /// With the window closed to the tray nobody sees the banner: tell the desktop once per version.
     fn notify_hidden(&mut self, cx: &App) {
         let Some(r) = &self.release else { return };
         if crate::system::has_window(cx) || self.skipped() || self.notified.as_deref() == Some(r.version.as_str()) {
@@ -636,8 +547,7 @@ impl Updater {
         cx.notify();
         let (tx, mut rx) = unbounded::<Step>();
         let dir = Self::downloads_dir(&self.app);
-        // The result, and the downloaded package when its install failed (or
-        // the Windows setup, which runs as the app quits).
+        // The result, and the downloaded package when its install failed (or the Windows setup, which runs as the app quits).
         let key = debug::public_key();
         let job = cx.background_spawn(async move {
             let key = key.as_str();
@@ -759,10 +669,7 @@ impl Updater {
         cx.notify();
     }
 
-    /// The downloaded Windows setup runs once the app has quit: it waits for
-    /// this process to end, installs silently and, after a restart, starts
-    /// the new version itself. A failure to start it is only logged (a
-    /// restart then starts this version again).
+    /// The downloaded Windows setup runs once the app has quit: it waits for this process to end, installs silently and, after a restart, starts the new version itself.
     fn setup_on_quit(&self) {
         #[cfg(windows)]
         if let Some(setup) = self.downloaded.clone() {
@@ -791,8 +698,7 @@ impl Updater {
         cx.notify();
     }
 
-    /// "Ignore" or "Later": hides the banner of this version for this
-    /// session. It is back after a restart, or with a check asked for.
+    /// "Ignore" or "Later": hides the banner of this version for this session.
     pub fn dismiss(&mut self, cx: &mut Context<Self>) {
         self.dismissed = self.release.as_ref().map(|r| r.version.clone());
         if matches!(self.phase, Phase::InstallFailed(_)) {
@@ -824,8 +730,7 @@ impl Updater {
         cx.notify();
     }
 
-    /// Restarts into the new version (when no game or post-game work keeps
-    /// the app; see [`crate::system::restart_blocker`]).
+    /// Restarts into the new version (when no game or post-game work keeps the app; see [`crate::system::restart_blocker`]).
     pub fn restart(&mut self, cx: &mut Context<Self>) {
         if self.phase != Phase::Ready {
             return;
@@ -855,10 +760,7 @@ impl Updater {
     }
 }
 
-/// What a start finds of the update this app installed: `None` when nothing
-/// changed, `Some(release)` when this start is the first of the version it
-/// installed (with its notes when the last check described it). The
-/// version is forgotten once it runs or once an older one is running.
+/// What a start finds of the update this app installed: `None` when nothing changed, `Some(release)` when this start is the first of the version it installed (with its notes when the last check described it).
 fn arrival(prefs: &mut Prefs, current: &Version) -> Option<Option<Release>> {
     let to = Version::parse(prefs.updated_to.as_deref()?);
     if to.as_ref().is_some_and(|v| v > current) {
@@ -894,7 +796,6 @@ mod tests {
         Asset { name: name.into(), url: format!("https://dl/{name}"), size: 1 }
     }
 
-    /// A release with every package, signed by one checksum list.
     fn signed_release() -> Release {
         Release {
             packages: ["heronite_1.2.0-1_amd64.deb", "heronite-1.2.0-1.x86_64.rpm", "heronite-1.2.0-1-x86_64.pkg.tar.zst"]
@@ -932,17 +833,14 @@ mod tests {
         assert_eq!(prefs.updated_to, None);
         assert_eq!(arrival(&mut prefs, &current), None, "only once");
 
-        // Installed but not restarted yet: kept for the next start.
         let mut waiting = Prefs { updated_to: Some("0.17.2".into()), ..Default::default() };
         assert_eq!(arrival(&mut waiting, &current), None);
         assert_eq!(waiting.updated_to.as_deref(), Some("0.17.2"));
 
-        // An older one (updated again by other means): forgotten, no notes.
         let mut old = Prefs { updated_to: Some("0.16.0".into()), latest: Some(release("0.17.1")), ..Default::default() };
         assert_eq!(arrival(&mut old, &current), Some(None));
         assert_eq!(old.updated_to, None);
 
-        // The notes of another version are not shown.
         let mut other = Prefs { updated_to: Some("0.17.1".into()), latest: Some(release("0.18.0")), ..Default::default() };
         assert_eq!(arrival(&mut other, &current), Some(None));
     }

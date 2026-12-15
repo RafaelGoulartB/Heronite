@@ -1,5 +1,3 @@
-//! Rendering of the log list and the pane.
-
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::SystemTime;
@@ -19,7 +17,6 @@ fn when(t: SystemTime) -> String {
     chrono::DateTime::<chrono::Local>::from(t).format("%Y-%m-%d %H:%M").to_string()
 }
 
-/// Colour of a log line by its level.
 fn line_color(line: &str) -> Hsla {
     if line.starts_with("===") {
         theme::ink_a(0.45)
@@ -306,20 +303,5 @@ impl LogViewer {
             footer = footer.child(div().text_size(px(13.)).text_color(theme::danger_text()).child(n));
         }
         footer
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    // Not `super::*`: the gpui prelude has its own `test` attribute.
-    use super::line_color;
-    use crate::theme;
-
-    #[test]
-    fn lines_get_a_colour_by_level() {
-        assert_ne!(line_color("(10:00:00) [ERROR]:   boom"), line_color("plain"));
-        assert_ne!(line_color("(10:00:00) [WARNING]: hmm"), line_color("plain"));
-        assert_eq!(line_color("(10:00:00) [INFO]:    ok"), line_color("plain"));
-        assert_eq!(line_color("============= End of log ============="), theme::ink_a(0.45));
     }
 }

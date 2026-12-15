@@ -1,10 +1,3 @@
-//! Settings → Cloud, "Restore from the cloud" (folded at the end of the
-//! page): a new or formatted PC connects and brings everything back. What
-//! the account holds is listed when asked; one PC is picked (the one of the
-//! newest backup first); then its Heronite backup, its game saves (into
-//! Ludusavi's backup folder only) and the screenshots come back one by one,
-//! or all at once.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::maintenance::human_size;

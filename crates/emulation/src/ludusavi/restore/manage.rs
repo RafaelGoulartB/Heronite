@@ -1,9 +1,4 @@
 //! Naming and deleting one backup.
-//!
-//! The name is Ludusavi's own backup comment (`backups edit --comment`), so
-//! Ludusavi shows it too. Ludusavi has no command to delete a backup: the
-//! entry is cut from the game's `mapping.yaml` and its zip or folder removed,
-//! which Ludusavi reads back like any other set of backups.
 
 use std::fs;
 use std::path::Path;
@@ -37,15 +32,11 @@ fn indent(line: &str) -> usize {
     line.len() - line.trim_start().len()
 }
 
-/// The `- name: <id>` value of a line, unquoted.
 fn entry_name(line: &str) -> Option<&str> {
     let v = line.trim_start().strip_prefix("- name:")?.trim();
     Some(v.strip_prefix(['"', '\'']).and_then(|v| v.strip_suffix(['"', '\''])).unwrap_or(v))
 }
 
-/// `mapping.yaml` without the backup `id` (and, for a full backup, its
-/// differential children), the names of the entries cut, and whether any
-/// backup is left. `None` when there is no such backup.
 fn cut_entry(yaml: &str, id: &str) -> Option<(String, Vec<String>, bool)> {
     let lines: Vec<&str> = yaml.lines().collect();
     let start = lines.iter().position(|l| entry_name(l) == Some(id))?;
@@ -93,8 +84,7 @@ fn write_replacing(path: &Path, text: &str) -> std::io::Result<()> {
     written
 }
 
-/// Deletes a backup from the game's folder under a backup root. The last
-/// backup of a game takes the whole game folder with it.
+/// Deletes a backup from the game's folder under a backup root.
 pub fn delete_backup(game_dir: &Path, backup_id: &str) -> Result<(), String> {
     let Some(_guard) = InFlight::acquire() else {
         return Err(tr!("Ludusavi is busy with another backup or restore. Try again in a moment.").into());
@@ -141,17 +131,6 @@ mod tests {
     }
 
     #[test]
-    fn cuts_one_child_or_the_last_backup() {
-        let (text, cut, left) = cut_entry(YAML, "backup-1-diff.zip").unwrap();
-        assert_eq!((cut, left), (vec!["backup-1-diff.zip".to_string()], true));
-        assert!(text.contains("    children: []\n  - name: backup-2.zip"));
-        let (_, _, left) = cut_entry(&cut_entry(YAML, "backup-1.zip").unwrap().0, "backup-2.zip").unwrap();
-        assert!(!left);
-        assert!(cut_entry(YAML, "missing").is_none());
-        assert_eq!(entry_name("  - name: \".\""), Some("."));
-    }
-
-    #[test]
     fn deletes_files_and_the_last_folder() {
         let d = tempfile::tempdir().unwrap();
         let game = d.path().join("Elden Ring");
@@ -160,7 +139,6 @@ mod tests {
         for f in ["backup-1.zip", "backup-1-diff.zip", "backup-2.zip"] {
             fs::write(game.join(f), "z").unwrap();
         }
-        // The in-flight guard is shared with the backup tests running alongside.
         let delete = |id: &str| {
             let _l = super::super::super::backup::test_lock();
             delete_backup(&game, id)

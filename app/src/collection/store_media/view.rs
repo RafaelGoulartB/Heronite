@@ -1,13 +1,3 @@
-//! The "Store media" section: a 16:9 stage with the picked trailer or
-//! screenshot, and the strip of everything the store has under it (the
-//! trailers first, each with a play mark).
-//!
-//! On a trailer the stage shows its still and a play button; once played it
-//! loops. Playing, a bar fades in while the pointer is over it: play /
-//! pause, the time, the seek bar, and on Linux the sound with its volume
-//! (50% at first). Arrows on its sides step
-//! through the items.
-
 use std::time::Duration;
 
 use gpui_kit::prelude::*;
@@ -23,7 +13,6 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::ui::{icon, tooltip};
 
-/// Thumbnails of the strip, logical px.
 const THUMB_W: f32 = 128.;
 const THUMB_H: f32 = 72.;
 /// The stage never grows past this width (a very wide column).
@@ -31,10 +20,6 @@ const STAGE_MAX_W: f32 = 1100.;
 const STAGE_GROUP: &str = "store-media-stage";
 
 /// A round dark button on the stage.
-/// The stage's corners, and those of what fills it inside its 1 px border.
-/// Overflow is clipped as a rectangle, not to the rounded corners: every
-/// picture and overlay that reaches an edge rounds its own corners, or its
-/// square ones show past the stage's.
 const STAGE_R: f32 = 12.;
 const STAGE_INNER_R: f32 = STAGE_R - 1.;
 /// A thumbnail's corners, and its picture's inside the 2 px border.
@@ -88,9 +73,6 @@ impl CollectionView {
         self.images.get_or_request(&id, chain, pw, ph, Variant::Cover, priority).map(ImageSource::Render)
     }
 
-    /// The section, `width` px wide; `None` until the game's store media
-    /// are read and while it has none (or the section is off): a game without
-    /// any never shows the section, not even while it is asked.
     pub(in crate::collection) fn store_media_section(&mut self, width: f32, scale: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
         let List::Ready(media) = &self.media.list else { return None };
         let media = media.clone();
@@ -245,8 +227,6 @@ impl CollectionView {
         stage
     }
 
-    /// A trailer on the stage: its frames while it plays, else its still
-    /// with the play button; the controls over its bottom.
     fn media_video(
         &mut self,
         mut stage: Stateful<Div>,

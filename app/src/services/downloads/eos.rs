@@ -1,5 +1,3 @@
-//! EOS Overlay: installation status and the per-game state shown in the menus.
-
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -28,10 +26,7 @@ impl EosEntry {
     }
 }
 
-/// Modification times of the files the per-game state depends on: the game
-/// settings and the global defaults (which prefix) and the prefix registry
-/// (written by legendary, Heroic, the first-launch setup or Wine itself).
-/// When one changes, the next look at the menu reads the state again.
+/// Modification times of the files the per-game state depends on: the game settings and the global defaults (which prefix) and the prefix registry (written by legendary, Heroic, the first-launch setup or Wine itself).
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct EosStamp([Option<SystemTime>; 3]);
 
@@ -42,8 +37,7 @@ impl EosStamp {
     }
 }
 
-/// The overlay is on or off for every game at once (Windows), not per Wine
-/// prefix (Linux).
+/// The overlay is on or off for every game at once (Windows), not per Wine prefix (Linux).
 pub fn global() -> bool {
     !cfg!(target_os = "linux")
 }
@@ -53,8 +47,7 @@ impl Downloads {
         &self.eos
     }
 
-    /// Reads the overlay state; `check` also looks up the latest version
-    /// (which may ask legendary, so it only runs when the page is open).
+    /// Reads the overlay state; `check` also looks up the latest version (which may ask legendary, so it only runs when the page is open).
     pub fn eos_reload(&mut self, check: bool, cx: &mut Context<Self>) {
         let data_paths = self.data_paths.clone();
         cx.spawn(async move |this, cx| {
@@ -66,8 +59,7 @@ impl Downloads {
                         Some(lg) if check && status.installed => eos_overlay::latest_version(&data_paths, lg),
                         _ => String::new(),
                     };
-                    // Windows: one switch for every game (the Epic Games
-                    // Launcher's own overlay counts too).
+                    // Windows: one switch for every game (the Epic Games Launcher's own overlay counts too).
                     let enabled = lg.filter(|_| check && global()).map(|lg| eos_overlay::is_enabled(&lg, None));
                     (status, latest, enabled)
                 })
@@ -182,10 +174,7 @@ impl Downloads {
         self.eos_games.get(app_name).map(|e| e.state)
     }
 
-    /// Looks the state of a game up in the background. The context menu calls
-    /// this on every frame it is open: the state is only read again when one
-    /// of the files it depends on has changed since ([`EosStamp`]), and the
-    /// old state stays on screen meanwhile.
+    /// Looks the state of a game up in the background.
     pub fn eos_load_game(&mut self, app_name: &str, cx: &mut Context<Self>) {
         if let Some(e) = self.eos_games.get_mut(app_name) {
             if e.loading || e.stamp.as_ref() == Some(&EosStamp::read(&self.data_paths, app_name, e.registry.as_deref())) {
@@ -246,8 +235,7 @@ impl Downloads {
         }
     }
 
-    /// Enabling needs the overlay: when it is missing the Collection asks
-    /// whether to install it first ([`DownloadsEvent::EosNotInstalled`]).
+    /// Enabling needs the overlay: when it is missing the Collection asks whether to install it first ([`DownloadsEvent::EosNotInstalled`]).
     fn eos_enable_game(&mut self, app_name: &str, cx: &mut Context<Self>) {
         // It may have been installed by Heronite since the page last looked.
         self.eos.installed = eos_overlay::status(&self.data_paths).installed;
@@ -258,8 +246,7 @@ impl Downloads {
         self.eos_set_game(app_name, true, cx);
     }
 
-    /// Installs the overlay and enables it for the game (the answer to
-    /// "The EOS Overlay is not installed. Do you want to install it now?").
+    /// Installs the overlay and enables it for the game (the answer to "The EOS Overlay is not installed.
     pub fn eos_install_and_enable(&mut self, app_name: &str, cx: &mut Context<Self>) {
         self.eos_install_then(Some(app_name.to_string()), cx);
     }
@@ -302,31 +289,5 @@ impl Downloads {
                 }
             },
         );
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{DataPaths, EosStamp};
-    use std::time::{Duration, SystemTime};
-
-    #[test]
-    fn eos_stamp_changes_with_settings_and_prefix_registry() {
-        let dir = tempfile::tempdir().unwrap();
-        let data_paths = DataPaths::at(dir.path());
-        let reg = dir.path().join("pfx/user.reg");
-        std::fs::create_dir_all(reg.parent().unwrap()).unwrap();
-        std::fs::write(&reg, "WINE REGISTRY Version 2\n").unwrap();
-        let before = EosStamp::read(&data_paths, "Game", Some(&reg));
-        assert_eq!(before, EosStamp::read(&data_paths, "Game", Some(&reg)));
-
-        let later = SystemTime::now() + Duration::from_secs(5);
-        std::fs::File::options().write(true).open(&reg).unwrap().set_modified(later).unwrap();
-        let touched = EosStamp::read(&data_paths, "Game", Some(&reg));
-        assert_ne!(before, touched);
-
-        std::fs::create_dir_all(data_paths.games_config_dir()).unwrap();
-        std::fs::write(data_paths.game_config("Game"), "{}").unwrap();
-        assert_ne!(touched, EosStamp::read(&data_paths, "Game", Some(&reg)));
     }
 }

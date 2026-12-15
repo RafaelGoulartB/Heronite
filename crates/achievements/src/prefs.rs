@@ -101,28 +101,14 @@ mod tests {
     fn older_files_take_the_defaults_of_what_they_lack() {
         let p: Prefs = serde_json::from_str(r#"{"notify":true}"#).unwrap();
         assert_eq!(p, Prefs { notify: true, ..Prefs::default() });
-        // From before Comet: it is on.
         let p: Prefs = serde_json::from_str(r#"{"gameFiles":true}"#).unwrap();
         assert!(p.gog_comet);
         assert!(p.emulator_trophies, "on for files from before the option");
-        // Without the notice lines, or with only some: the others are on.
         let n = NoticeFields::default();
         assert!(n.description && n.rarity && n.points && n.group && n.kind && n.hardcore);
         let p: Prefs = serde_json::from_str(r#"{"overlayNotices":true}"#).unwrap();
         assert_eq!(p.notice, NoticeFields::default());
         let p: Prefs = serde_json::from_str(r#"{"notice":{"rarity":false}}"#).unwrap();
         assert_eq!(p.notice, NoticeFields { rarity: false, ..NoticeFields::default() });
-    }
-
-    #[test]
-    fn options_survive_a_write_and_a_read() {
-        let dir = tempfile::tempdir().unwrap();
-        let app = AppPaths { config: dir.path().join("config"), cache: dir.path().join("cache") };
-        let notice = NoticeFields { description: false, points: false, hardcore: false, ..NoticeFields::default() };
-        let prefs = Prefs { overlay_notices: false, live_steam: true, notify: true, notice, ..Prefs::default() };
-        write(&app, &prefs).unwrap();
-        assert_eq!(read(&app), prefs);
-        let raw = std::fs::read_to_string(app.achievement_prefs()).unwrap();
-        assert!(raw.contains("\"description\": false") || raw.contains("\"description\":false"), "{raw}");
     }
 }

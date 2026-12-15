@@ -1,7 +1,3 @@
-//! A game of the Focus list drawn as one row (`focusList`): the cover's
-//! thumbnail, the title and the card's caption line; the play button shows
-//! under the pointer.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -28,8 +24,6 @@ pub(super) struct RowState<'a> {
     pub selected: bool,
     pub hovered: bool,
     pub grey_uninstalled: bool,
-    /// Selecting several games: `Some(ticked)` draws the tick before the
-    /// thumbnail and dims the rows left out.
     pub pick: Option<bool>,
     pub epic: Option<CardEpic>,
     pub look: CardLook,

@@ -1,6 +1,3 @@
-//! Game tab: where the game is on the mod sites, where its mods go, where
-//! they are stored, and removing them all.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;

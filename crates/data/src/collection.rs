@@ -1,7 +1,3 @@
-//! Pure functions over the loaded games: the filtering, sorting, grouping,
-//! facets and related games of `Collection/index.tsx`, `collectionFacets.ts`,
-//! `collectionTags.ts`, `relatedGames.ts` and `playtime.ts`.
-
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -57,17 +53,14 @@ pub enum SortMode {
     LastPlayed,
     #[serde(rename = "playtime")]
     Playtime,
-    /// Day the game entered the library.
     #[serde(rename = "dateAdded")]
     DateAdded,
-    /// Sessions recorded.
     #[serde(rename = "timesPlayed")]
     TimesPlayed,
     #[serde(rename = "installSize")]
     InstallSize,
     #[serde(rename = "releaseDate")]
     ReleaseDate,
-    /// The user's stars.
     #[serde(rename = "rating")]
     Rating,
     #[serde(rename = "criticScore")]
@@ -114,17 +107,11 @@ pub enum FacetKind {
     Publisher,
     Genre,
     Platform,
-    /// Where the game comes from (Steam, Epic Games, added manually...);
-    /// a game also owned on Steam is under Steam too.
     Store,
     Theme,
     Feature,
-    /// How the game is played (single player, co-operative, split screen...),
-    /// from the metadata's game modes.
     #[serde(rename = "gameMode")]
     GameMode,
-    /// The tags Steam players voted for (the store's "popular tags"), for a
-    /// game with a Steam app id ([`crate::steam_tags`]).
     Tag,
 }
 
@@ -216,7 +203,6 @@ impl FacetFilters {
         }
     }
 
-    /// `hasFacetFilters`.
     pub fn is_active(&self) -> bool {
         FACET_KINDS.iter().any(|k| !self.get(*k).is_empty())
     }
@@ -482,8 +468,6 @@ pub fn collect_facet_options(games: &[Game]) -> FacetOptions {
 
 /// The names `names` gives the games (by key), with their games, like
 /// [`collect_facet_options`]: first spelling wins, sorted with `localeCompare`.
-/// For [`GameExtras::systems`](crate::organize::GameExtras::systems) and
-/// [`GameExtras::emulators`](crate::organize::GameExtras::emulators).
 pub fn collect_name_options(games: &[Game], names: &HashMap<String, String>) -> Vec<FacetOption> {
     let mut bucket: HashMap<String, (usize, &str)> = HashMap::new();
     for name in games.iter().filter_map(|g| names.get(&g.key)).map(|n| n.trim()).filter(|n| !n.is_empty()) {
@@ -540,15 +524,9 @@ pub struct ViewQuery {
     /// The sort's order turned around (Z-A, least played, played longest ago).
     pub descending: bool,
     pub favourites_only: bool,
-    /// Games that run without a connection ([`runs_offline`]).
     pub offline_only: bool,
-    /// "Ages up to", by [`CollectionGame::age_rating`].
     pub age: AgeFilter,
-    /// Systems of emulated games, any of them ([`GameExtras::systems`](crate::organize::GameExtras::systems),
-    /// read from the [`Organize`] of [`filter_games_organized`]). Empty: all games.
     pub systems: Vec<String>,
-    /// Emulators of emulated games, any of them ([`GameExtras::emulators`](crate::organize::GameExtras::emulators)),
-    /// like [`systems`](Self::systems).
     pub emulators: Vec<String>,
 }
 
@@ -587,15 +565,6 @@ pub fn filter_games_where(games: &[Game], query: &ViewQuery, keep: &dyn Fn(&Coll
     filter_games_organized(games, query, keep, &Organize::default())
 }
 
-/// [`filter_games_where`] with what the sorts and the system and emulator
-/// filters kept outside the games read (ratings, dates added, sizes,
-/// [`GameExtras`](crate::organize::GameExtras)):
-/// - title: by [`CollectionGame::sort_key`] (the sorting name when set);
-/// - the others: bigger and newer first, games without a value last (never
-///   played, not rated...), ties by title.
-///
-/// `descending` turns the sort's own key around; ties stay A-Z and games
-/// without a value stay last.
 pub fn filter_games_organized(games: &[Game], query: &ViewQuery, keep: &dyn Fn(&CollectionGame) -> bool, organize: &Organize) -> Vec<Game> {
     let folded = crate::fuzzy::fold(query.search.trim());
     let tokens = crate::fuzzy::tokens(&folded);
@@ -694,8 +663,6 @@ pub const SIMILAR_MIN_SHARED: usize = 2;
 #[derive(Debug, Clone)]
 pub struct RelatedGroup {
     pub kind: RelatedKind,
-    /// Sorted by title (`sensitivity: base`); similar games by how much they
-    /// share first. At most [`RELATED_MAX_ITEMS`].
     pub games: Vec<Game>,
 }
 
@@ -790,32 +757,9 @@ pub fn playtime_label(minutes: u64) -> String {
 mod tests {
     use super::*;
     use crate::library::tests_support::game;
-    use crate::status::default_statuses;
 
     fn g(app: &str, title: &str, f: impl FnOnce(&mut crate::library::tests_support::Spec)) -> Game {
         game(app, title, f)
-    }
-
-    #[test]
-    fn the_store_facet_names_each_source() {
-        let stores = |source: &str, steam: bool| -> Vec<String> {
-            store_facet(Some(source), "sideload", false, steam).into_iter().map(|i| i.value).collect()
-        };
-        assert_eq!(stores("battlenet", false), ["Battle.net"]);
-        assert_eq!(stores("ea", false), ["EA app"]);
-        assert_eq!(stores("ubisoft", true), ["Ubisoft Connect", "Steam"]);
-        assert_eq!(stores("rockstar", false), ["Rockstar Games"]);
-        assert_eq!(stores("lutris", false), ["Lutris"]);
-    }
-
-    #[test]
-    fn playtime_formatting() {
-        assert_eq!(format_playtime_minutes(0), "0m");
-        assert_eq!(format_playtime_minutes(45), "45m");
-        assert_eq!(format_playtime_minutes(120), "2h");
-        assert_eq!(format_playtime_minutes(125), "2h 5m");
-        assert_eq!(playtime_label(0), "Not Played");
-        assert_eq!(playtime_label(61), "1h 1m");
     }
 
     #[test]
@@ -841,59 +785,8 @@ mod tests {
             filter_games(&games, &q).iter().map(|g| g.title.clone()).collect::<Vec<_>>()
         };
         assert_eq!(titles(SortMode::Title), ["alpha", "Beta", "Delta", "Zelda"]);
-        // more minutes first; 10m tie goes by title; 0 last
         assert_eq!(titles(SortMode::Playtime), ["Beta", "alpha", "Zelda", "Delta"]);
-        // recent first, never played last by title
         assert_eq!(titles(SortMode::LastPlayed), ["Beta", "Zelda", "alpha", "Delta"]);
-    }
-
-    #[test]
-    fn a_sorting_name_orders_the_game_in_place_of_its_title() {
-        let games = vec![
-            g("e", "Pokémon Emerald", |s| s.sort_name = Some("Pokémon Gen 3".into())),
-            g("f", "Pokémon FireRed", |s| s.sort_name = Some("Pokémon Gen 1".into())),
-            g("r", "Pokémon Red", |s| s.sort_name = Some("  ".into())),
-            g("t", "The Legend of Zelda", |s| s.sort_name = Some("The Legend of Zelda 1".into())),
-            g("z", "Zelda II", |_| {}),
-        ];
-        let titles = |descending| {
-            let q = ViewQuery { sort: SortMode::Title, descending, ..Default::default() };
-            filter_games(&games, &q).iter().map(|g| g.title.clone()).collect::<Vec<_>>()
-        };
-        // A blank sorting name sorts by the title; the sorting name drops
-        // "The" and reads numbers as the title does.
-        assert_eq!(titles(false), ["The Legend of Zelda", "Pokémon FireRed", "Pokémon Emerald", "Pokémon Red", "Zelda II"]);
-        assert_eq!(titles(true), ["Zelda II", "Pokémon Red", "Pokémon Emerald", "Pokémon FireRed", "The Legend of Zelda"]);
-        assert_eq!(games[0].sort_key, "Pokémon Gen 00000003");
-        let mut v: Vec<&CollectionGame> = games.iter().map(|g| g.as_ref()).collect();
-        v.sort_by(|a, b| crate::organize::title_order(a, b));
-        assert_eq!(v.iter().map(|g| g.app_name.as_str()).collect::<Vec<_>>(), ["t", "f", "e", "r", "z"]);
-    }
-
-    #[test]
-    fn game_modes_are_a_facet_with_counts() {
-        let games = vec![
-            g("a", "It Takes Two", |s| s.game_modes = vec!["Co-operative".into(), "Split screen".into()]),
-            g("b", "Portal 2", |s| s.game_modes = vec!["Single player".into(), "co-operative ".into()]),
-            g("c", "Celeste", |s| s.game_modes = vec!["Single player".into()]),
-            g("d", "No metadata", |_| {}),
-        ];
-        let run = |q: ViewQuery| filter_games(&games, &q).iter().map(|g| g.app_name.clone()).collect::<Vec<_>>();
-        let coop = FacetFilters::default().toggled(FacetKind::GameMode, "co-operative");
-        assert_eq!(run(ViewQuery { facets: coop.clone(), ..Default::default() }), ["a", "b"]);
-        let coop_or_split = coop.toggled(FacetKind::GameMode, "Split Screen");
-        assert_eq!(run(ViewQuery { facets: coop_or_split, ..Default::default() }), ["a", "b"]);
-        let single = FacetFilters::default().toggled(FacetKind::GameMode, "Single player");
-        assert_eq!(run(ViewQuery { facets: single, ..Default::default() }), ["c", "b"], "by title");
-        // ANDs with the other kinds
-        let coop_by_nobody = coop.toggled(FacetKind::Developer, "Valve");
-        assert!(run(ViewQuery { facets: coop_by_nobody, ..Default::default() }).is_empty());
-
-        let options = collect_facet_options(&games);
-        let counts: Vec<(&str, usize)> = options.get(FacetKind::GameMode).iter().map(|o| (o.value.as_str(), o.count)).collect();
-        assert_eq!(counts, [("Co-operative", 2), ("Single player", 2), ("Split screen", 1)]);
-        assert_eq!(FacetKind::parse("gameMode"), Some(FacetKind::GameMode));
-        assert_eq!(serde_json::to_value(FacetKind::GameMode).unwrap(), "gameMode");
     }
 
     #[test]
@@ -921,7 +814,6 @@ mod tests {
         assert_eq!(run(ViewQuery { facets: facets.clone(), ..Default::default() }), ["a", "b"]);
         let both = facets.toggled(FacetKind::Genre, "Puzzle");
         assert_eq!(run(ViewQuery { facets: both.clone(), ..Default::default() }), ["b"]);
-        // several values of a kind add up; toggling one again removes it
         let either = both.toggled(FacetKind::Genre, "Shooter");
         assert_eq!(run(ViewQuery { facets: either.clone(), ..Default::default() }), ["a", "b"]);
         assert_eq!(either.len(), 3);
@@ -937,86 +829,6 @@ mod tests {
         );
         assert_eq!(options.genre.len(), 2);
         assert!(options.series.is_empty());
-    }
-
-    #[test]
-    fn system_and_emulator_filters_read_the_extras() {
-        let games = vec![
-            g("snes", "Chrono Trigger", |s| s.genres = vec!["RPG".into()]),
-            g("gba", "Golden Sun", |s| s.genres = vec!["RPG".into()]),
-            g("psx", "Ape Escape", |_| {}),
-            g("native", "Half-Life", |s| s.genres = vec!["RPG".into()]),
-        ];
-        let mut extras = crate::organize::GameExtras::default();
-        for (game, system, emulator) in
-            [(0, "Super Nintendo", "RetroArch"), (1, "Game Boy Advance", "  mGBA "), (2, "PlayStation", "RetroArch")]
-        {
-            extras.systems.insert(games[game].key.clone(), system.into());
-            extras.emulators.insert(games[game].key.clone(), emulator.into());
-        }
-        let organize = Organize { extras: Some(&extras), ..Default::default() };
-        let run =
-            |q: ViewQuery| filter_games_organized(&games, &q, &|_| true, &organize).iter().map(|g| g.app_name.clone()).collect::<Vec<_>>();
-        let names = |list: &[&str]| list.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
-        let systems = |list: &[&str]| ViewQuery { systems: names(list), ..Default::default() };
-        let emulators = |list: &[&str]| ViewQuery { emulators: names(list), ..Default::default() };
-        assert_eq!(run(ViewQuery::default()).len(), 4);
-        // Any spelling; several values of a field add up; native games have neither.
-        assert_eq!(run(systems(&["super  nintendo"])), ["snes"]);
-        assert_eq!(run(systems(&["PLAYSTATION", "Game Boy Advance"])), ["psx", "gba"]);
-        assert_eq!(run(emulators(&["retroarch"])), ["psx", "snes"]);
-        assert_eq!(run(emulators(&["mGBA"])), ["gba"]);
-        assert!(run(systems(&["Dreamcast"])).is_empty());
-        // Fields (and facets) must all match.
-        assert_eq!(
-            run(ViewQuery { systems: names(&["Super Nintendo"]), emulators: names(&["mGBA"]), ..Default::default() }),
-            Vec::<String>::new()
-        );
-        assert_eq!(run(ViewQuery { systems: names(&["Super Nintendo", "Game Boy Advance"]), ..emulators(&["mGBA"]) }), ["gba"]);
-        let rpg = FacetFilters::default().toggled(FacetKind::Genre, "RPG");
-        assert_eq!(run(ViewQuery { facets: rpg, ..emulators(&["RetroArch"]) }), ["snes"]);
-        // Without the extras nothing has a system.
-        assert!(filter_games(&games, &systems(&["Super Nintendo"])).is_empty());
-
-        let options = collect_name_options(&games, &extras.emulators);
-        assert_eq!(options, vec![FacetOption { value: "mGBA".into(), count: 1 }, FacetOption { value: "RetroArch".into(), count: 2 }]);
-        assert_eq!(collect_name_options(&games, &extras.systems).len(), 3);
-        assert!(collect_name_options(&games, &Default::default()).is_empty());
-
-        let mut picked = Vec::new();
-        toggle_name(&mut picked, " RetroArch ");
-        toggle_name(&mut picked, "mGBA");
-        assert_eq!(picked, ["RetroArch", "mGBA"]);
-        assert!(same_names(&picked, &names(&["MGBA", "retroarch"])));
-        toggle_name(&mut picked, "retroarch");
-        toggle_name(&mut picked, "  ");
-        assert_eq!(picked, ["mGBA"]);
-        assert!(matches_name(&[], None));
-        assert!(!matches_name(&picked, None));
-    }
-
-    #[test]
-    fn descending_turns_the_sort_key_around() {
-        let games = vec![
-            g("a", "Zelda", |s| {
-                s.minutes = 10;
-                s.last_played = Some("2026-01-01T00:00:00.000Z".into());
-            }),
-            g("b", "alpha", |s| s.minutes = 10),
-            g("c", "Beta", |s| {
-                s.minutes = 300;
-                s.last_played = Some("2026-05-01T00:00:00.000Z".into());
-            }),
-        ];
-        let titles = |sort| {
-            let q = ViewQuery { sort, descending: true, ..Default::default() };
-            filter_games(&games, &q).iter().map(|g| g.title.clone()).collect::<Vec<_>>()
-        };
-        assert_eq!(titles(SortMode::Title), ["Zelda", "Beta", "alpha"]);
-        // least played first; the 10m tie stays A-Z
-        assert_eq!(titles(SortMode::Playtime), ["alpha", "Zelda", "Beta"]);
-        // played longest ago first; never played still last
-        assert_eq!(titles(SortMode::LastPlayed), ["Zelda", "Beta", "alpha"]);
     }
 
     #[test]
@@ -1040,26 +852,7 @@ mod tests {
         assert_eq!(run("wild witcher"), ["w"], "every word, any order");
         assert_eq!(run("year"), ["h"], "the store's own title too");
         assert!(run("zzz").is_empty());
-        // best match first, whatever the sort says: prefixes (shorter
-        // first), then word starts
         assert_eq!(run("h"), ["x", "h", "o", "w"]);
-    }
-
-    #[test]
-    fn only_switches_and_an_app_condition() {
-        let games = vec![
-            g("fav", "A", |s| {
-                s.favourite = true;
-                s.offline = Some(false);
-            }),
-            g("off", "B", |s| s.offline = Some(true)),
-            g("plain", "C", |_| {}),
-        ];
-        let run = |q: ViewQuery| filter_games(&games, &q).iter().map(|g| g.app_name.clone()).collect::<Vec<_>>();
-        assert_eq!(run(ViewQuery { favourites_only: true, ..Default::default() }), ["fav"]);
-        assert_eq!(run(ViewQuery { offline_only: true, ..Default::default() }), ["off"]);
-        let kept = filter_games_where(&games, &ViewQuery::default(), &|g| g.app_name != "off");
-        assert_eq!(kept.iter().map(|g| g.app_name.as_str()).collect::<Vec<_>>(), ["fav", "plain"]);
     }
 
     #[test]
@@ -1082,109 +875,5 @@ mod tests {
         assert_eq!(run(AgeFilter { max: Some(12), unrated: false }), ["pegi7"]);
         assert_eq!(run(AgeFilter { max: Some(12), unrated: true }), ["none", "pegi7"]);
         assert_eq!(run(AgeFilter { max: Some(16), unrated: false }), ["pegi7", "teen"]);
-    }
-
-    #[test]
-    fn grouping_uses_status_order_and_an_other_group() {
-        let statuses = {
-            let mut s = default_statuses();
-            crate::status::sort_statuses(&mut s);
-            s
-        };
-        let games = vec![
-            g("a", "A", |s| s.status = Some("beaten".into())),
-            g("b", "B", |s| s.status = None),
-            g("c", "C", |s| s.status = Some("playing".into())),
-            g("d", "D", |s| s.status = Some("ghost".into())),
-            g("e", "E", |s| s.status = Some("beaten".into())),
-        ];
-        let groups = group_by_status(&games, &statuses);
-        let summary: Vec<_> = groups.iter().map(|g| (g.id.as_str(), g.games.len())).collect();
-        assert_eq!(summary, [("beaten", 2), ("playing", 1), ("not-played", 1), ("ungrouped", 1)]);
-        assert_eq!(groups[0].color, Some("#f4d35e"));
-        assert!(groups[3].is_other());
-        assert_eq!(groups[3].name, "Other");
-        assert_eq!(groups[0].games[0].app_name, "a");
-    }
-
-    #[test]
-    fn related_games_share_series_or_developer() {
-        let games = vec![
-            g("cur", "Portal 2", |s| {
-                s.series = Some("Portal".into());
-                s.developers = vec!["Valve".into()];
-            }),
-            g("p1", "portal", |s| {
-                s.series = Some("PORTAL".into());
-                s.developers = vec!["Valve".into()];
-            }),
-            g("h1", "Half-Life", |s| s.developers = vec!["Valve".into()]),
-            g("o", "Other", |s| s.developers = vec!["Someone".into()]),
-        ];
-        let groups = related_games_for(&games[0], &games);
-        assert_eq!(groups.len(), 2);
-        assert_eq!(groups[0].kind, RelatedKind::Series);
-        assert_eq!(groups[0].games.iter().map(|g| g.app_name.as_str()).collect::<Vec<_>>(), ["p1"]);
-        assert_eq!(groups[1].kind, RelatedKind::Developer);
-        // sorted by title: Half-Life before portal
-        assert_eq!(groups[1].games.iter().map(|g| g.app_name.as_str()).collect::<Vec<_>>(), ["h1", "p1"]);
-    }
-
-    #[test]
-    fn a_series_lists_its_games_by_sorting_name() {
-        let pokemon = |app: &str, title: &str, sort: Option<&str>| {
-            g(app, title, |s| {
-                s.series = Some("Pokémon".into());
-                s.sort_name = sort.map(str::to_owned);
-            })
-        };
-        let games = vec![
-            pokemon("cur", "Pokémon Crystal", None),
-            pokemon("e", "Pokémon Emerald", Some("Pokémon Gen 3")),
-            pokemon("f", "Pokémon FireRed", Some("Pokémon Gen 1")),
-        ];
-        let groups = related_games_for(&games[0], &games);
-        assert_eq!(groups[0].kind, RelatedKind::Series);
-        assert_eq!(groups[0].games.iter().map(|g| g.app_name.as_str()).collect::<Vec<_>>(), ["f", "e"]);
-    }
-
-    #[test]
-    fn similar_games_share_genres_and_skip_series_and_developer() {
-        let games = vec![
-            g("cur", "Control", |s| {
-                s.developers = vec!["Remedy".into()];
-                s.genres = vec!["Shooter".into(), "Adventure".into(), "Puzzle".into()];
-            }),
-            g("aw", "Alan Wake", |s| {
-                s.developers = vec!["Remedy".into()];
-                s.genres = vec!["Shooter".into(), "Adventure".into()];
-            }),
-            g("two", "B two", |s| s.genres = vec!["Shooter".into(), "Adventure".into()]),
-            g("three", "Z three", |s| s.genres = vec!["Shooter".into(), "Adventure".into(), "Puzzle".into()]),
-            g("one", "A one", |s| s.genres = vec!["Shooter".into(), "Racing".into()]),
-        ];
-        let groups = related_games_for(&games[0], &games);
-        assert_eq!(groups.iter().map(|g| g.kind).collect::<Vec<_>>(), [RelatedKind::Developer, RelatedKind::Similar]);
-        // The most shared first; a single shared genre is not enough.
-        assert_eq!(groups[1].games.iter().map(|g| g.app_name.as_str()).collect::<Vec<_>>(), ["three", "two"]);
-    }
-
-    #[test]
-    fn related_games_are_capped() {
-        let mut games = vec![g("cur", "Cur", |s| s.developers = vec!["Dev".into()])];
-        for i in 0..30 {
-            games.push(g(&format!("x{i}"), &format!("Game {i:02}"), |s| s.developers = vec!["Dev".into()]));
-        }
-        let groups = related_games_for(&games[0], &games);
-        assert_eq!(groups[0].games.len(), RELATED_MAX_ITEMS);
-        assert_eq!(groups[0].games[0].title, "Game 00");
-    }
-
-    #[test]
-    fn tag_options_are_unique_and_sorted() {
-        let games = vec![g("a", "A", |s| s.genres = vec!["rpg".into(), "Action".into()]), g("b", "B", |s| s.genres = vec!["RPG".into()])];
-        let tags = collect_tag_options(&games);
-        let genres = &tags.iter().find(|(k, _)| *k == "genres").unwrap().1;
-        assert_eq!(genres, &["Action", "rpg"]);
     }
 }

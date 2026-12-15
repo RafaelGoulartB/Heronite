@@ -2,12 +2,6 @@
 //! `save-state-engines.ts`): where the files live, how a ROM maps to the file
 //! names, thumbnails as raw image bytes, and the one-shot launch arguments
 //! that boot into a chosen state.
-//!
-//! Wiring into launching (the launch crate builds plans, this crate only
-//! produces data): take the [`LaunchStateArgs`] returned by
-//! [`PendingLaunchStates::take`] and call [`LaunchStateArgs::apply`] on the
-//! emulator argv (before the Flatpak `run <id>` wrapper), skipping Wine
-//! emulators, exactly where `tryLaunchEmulatedGame` does.
 
 mod engine;
 mod layouts;

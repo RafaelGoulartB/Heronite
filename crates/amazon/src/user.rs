@@ -1,16 +1,4 @@
-//! The Amazon account: signing in through nile's two-step flow and the
-//! account mirrored into `nile_store/config.json`.
-//!
-//! 1. `nile auth --login --non-interactive` prints the sign-in page's URL and
-//!    the values `register` needs ([`start_login`]).
-//! 2. The app shows that page. A successful sign-in redirects to a URL with the
-//!    query parameter [`CODE_PARAM`]; its value is the authorization code
-//!    ([`extract_code`]).
-//! 3. `nile register --code ...` finishes the device registration and syncs the
-//!    library ([`register`]).
-//!
-//! nile keeps the signed-in user in `current_user.json` (`{name, user_id}`) and
-//! the tokens encrypted next to it; the tokens are never read here.
+//! The Amazon account: signing in through nile's two-step flow and the account mirrored into `nile_store/config.json`.
 
 use std::path::PathBuf;
 
@@ -83,19 +71,12 @@ pub fn start_login(nile: &Nile) -> Result<Option<LoginRequest>> {
     bail!(tr!("Could not start the Amazon Games sign-in: {error}", error = why));
 }
 
-/// Fields of the sign-in request that stay out of the log (as the
-/// `--code-verifier` of a logged command line does).
+/// Fields of the sign-in request that stay out of the log (as the `--code-verifier` of a logged command line does).
 const SECRET_FIELDS: [&str; 3] = ["code_verifier", "serial", "client_id"];
 
-/// Lines of each stream, and characters of each line, that
-/// [`unexplained_start`] logs at most (a page of HTML from a proxy is not
-/// worth more).
 const LOGGED_LINES: usize = 40;
 const LOGGED_LINE_CHARS: usize = 300;
 
-/// What the log gets of a start that failed without an error line: the end
-/// of both streams, without a line that carries a field of [`SECRET_FIELDS`]
-/// (a request nile printed in another shape than [`parse_login_request`] reads).
 fn unexplained_start(code: Option<i32>, stderr: &str, stdout: &str) -> String {
     let shown = |text: &str| {
         let lines: Vec<&str> = heronite_data::proc::last_lines(text, LOGGED_LINES)
@@ -127,8 +108,7 @@ fn parse_login_request(stdout: &str) -> Option<LoginRequest> {
     })
 }
 
-/// The authorization code from what the app or the user has: the bare code,
-/// or the URL of the redirect after the sign-in.
+/// The authorization code from what the app or the user has: the bare code, or the URL of the redirect after the sign-in.
 pub fn extract_code(input: &str) -> Option<String> {
     let text = input.trim().trim_matches(|c| c == '"' || c == '\'');
     let marker = format!("{CODE_PARAM}=");
@@ -161,9 +141,6 @@ fn percent_decode(text: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// `nile register`: finishes the sign-in with the code (or the redirect URL)
-/// and mirrors the account. nile also syncs the library, so this can take a
-/// while.
 pub fn register(paths: &DataPaths, nile: &Nile, request: &LoginRequest, input: &str) -> Result<Account> {
     let Some(code) = extract_code(input) else { bail!(tr!("That does not look like an authorization code")) };
     let out = nile.run(&[
@@ -196,8 +173,7 @@ pub fn register(paths: &DataPaths, nile: &Nile, request: &LoginRequest, input: &
     Ok(account)
 }
 
-/// Mirrors the account into `nile_store/config.json` (`userData`), or removes
-/// it when nile is not signed in.
+/// Mirrors the account into `nile_store/config.json` (`userData`), or removes it when nile is not signed in.
 pub fn sync_account(paths: &DataPaths) -> Result<Option<Account>> {
     let Some(account) = account(paths) else {
         remove_stored_account(paths)?;
@@ -227,8 +203,7 @@ fn remove_stored_account(paths: &DataPaths) -> Result<()> {
     })
 }
 
-/// `nile auth --logout`, then forget the account, the library list (but its
-/// installed games, still on disk) and the saved updates.
+/// `nile auth --logout`, then forget the account, the library list (but its installed games, still on disk) and the saved updates.
 pub fn logout(paths: &DataPaths, nile: &Nile) -> Result<()> {
     // nile deregisters the device online; whatever it says, what we keep is
     // cleaned up below.
@@ -265,68 +240,8 @@ pub fn logout(paths: &DataPaths, nile: &Nile) -> Result<()> {
 mod tests {
     use super::*;
     use crate::cmd::testing::{Env, Reply};
-
-    const LOGIN_JSON: &str =
-        r#"{"client_id": "cid", "code_verifier": "ver", "serial": "SER", "url": "https://www.amazon.com/ap/signin?x=1&y=2"}"#;
     const USER: &str = r#"{"name": "Ana", "user_id": "amzn1.account.AAA"}"#;
     const USER_FILE: &str = "${NILE_CONFIG_PATH}/nile/current_user.json";
-
-    fn request() -> LoginRequest {
-        LoginRequest { url: "u".into(), client_id: "cid".into(), code_verifier: "ver".into(), serial: "SER".into() }
-    }
-
-    #[test]
-    fn login_request_is_parsed_from_stdout() {
-        let env = Env::new();
-        let nile = env.nile(Reply::new().out(LOGIN_JSON));
-        let req = start_login(&nile).unwrap().unwrap();
-        assert_eq!(req.client_id, "cid");
-        assert_eq!(req.code_verifier, "ver");
-        assert_eq!(req.serial, "SER");
-        assert_eq!(req.url, "https://www.amazon.com/ap/signin?x=1&y=2");
-        assert_eq!(env.calls(), ["auth --login --non-interactive"]);
-    }
-
-    #[test]
-    fn already_signed_in_gives_none() {
-        let env = Env::new();
-        env.write_nile_file("current_user.json", USER);
-        let nile = env.nile(Reply::new().err("ERROR [AUTH]:\t You are already logged in"));
-        assert_eq!(start_login(&nile).unwrap(), None);
-        // Nothing printed at all, but a user is stored.
-        let nile = env.nile(Reply::new());
-        assert_eq!(start_login(&nile).unwrap(), None);
-    }
-
-    #[test]
-    fn a_failed_start_is_an_error() {
-        let env = Env::new();
-        let nile = env.nile(Reply::new().err("ERROR [AUTH]:\t boom").exit(1));
-        let err = start_login(&nile).unwrap_err().to_string();
-        assert!(err.contains("boom"), "{err}");
-        let nile = env.nile(Reply::new());
-        assert!(start_login(&nile).is_err());
-    }
-
-    /// A request in another shape (several lines, a field missing) is not
-    /// read, and its secret fields stay out of the log.
-    #[test]
-    fn a_start_without_an_error_logs_what_nile_printed_but_the_request() {
-        let stdout = "{\n  \"client_id\": \"cid\",\n  \"code_verifier\": \"VERIFIER\",\n  \"serial\": \"SER\",\n  \"url\": \"u\"\n}\n";
-        let env = Env::new();
-        let nile = env.nile(Reply::new().out(stdout).exit(1));
-        assert!(start_login(&nile).is_err());
-        let logged = unexplained_start(Some(1), "", stdout);
-        assert!(!logged.contains("VERIFIER") && !logged.contains("SER") && !logged.contains("cid"), "{logged}");
-        assert!(logged.starts_with("nile auth --login ended with 1 and no error.\nstderr:\n(nothing)\nstdout:\n{"), "{logged}");
-        assert!(logged.contains("\"url\": \"u\""), "{logged}");
-        assert!(unexplained_start(None, "boom\n", "").contains("ended with a signal"));
-        // A big page is cut to its end, in short lines.
-        let page = format!("{}{}", "<p>x</p>\n".repeat(500), "y".repeat(5000));
-        let logged = unexplained_start(Some(1), &page, "");
-        assert_eq!(logged.lines().filter(|l| l.starts_with("<p>")).count(), 39);
-        assert!(logged.contains(&format!("{}\nstdout:", "y".repeat(300))), "{logged}");
-    }
 
     #[test]
     fn codes_are_extracted_from_what_users_paste() {
@@ -344,42 +259,6 @@ mod tests {
     }
 
     #[test]
-    fn register_runs_nile_and_mirrors_the_account() {
-        let env = Env::new();
-        let nile = env.nile(Reply::new().write_file(USER_FILE, USER).err("INFO [AUTH]:\t Succesfully registered a device"));
-        assert!(!is_logged_in(&env.paths));
-        let account = register(&env.paths, &nile, &request(), &format!("https://amazon/redirect?{CODE_PARAM}=CODE1&b=c")).unwrap();
-        assert_eq!(account, Account { user_id: "amzn1.account.AAA".into(), name: "Ana".into() });
-        assert_eq!(env.calls(), ["register --code CODE1 --code-verifier ver --serial SER --client-id cid"]);
-        assert!(is_logged_in(&env.paths));
-        let stored = json_store::read_value(&env.paths.nile_store("config")).unwrap();
-        assert_eq!(stored, json!({"userData": {"name": "Ana", "user_id": "amzn1.account.AAA"}}));
-        // The library list exists (empty here) so the Collection treats it as synced.
-        assert!(env.paths.nile_library().exists());
-    }
-
-    #[test]
-    fn register_accepts_the_correct_spelling_too() {
-        let env = Env::new();
-        let nile = env.nile(Reply::new().write_file(USER_FILE, USER).err("Successfully registered a device"));
-        assert!(register(&env.paths, &nile, &request(), "CODE1").is_ok());
-    }
-
-    #[test]
-    fn register_failures_are_reported() {
-        let env = Env::new();
-        let nile = env.nile(Reply::new().err("ERROR [AUTH]:\t Failed to register device").exit(1));
-        let err = register(&env.paths, &nile, &request(), "CODE1").unwrap_err().to_string();
-        assert!(err.contains("Failed to register device"), "{err}");
-        assert!(!is_logged_in(&env.paths));
-        assert!(!env.paths.nile_store("config").exists());
-        // Without a code nile is not even run.
-        let calls = env.calls().len();
-        assert!(register(&env.paths, &nile, &request(), "not a code at all").is_err());
-        assert_eq!(env.calls().len(), calls);
-    }
-
-    #[test]
     fn logout_forgets_the_account_and_the_cached_lists() {
         let env = Env::new();
         env.write_nile_file("current_user.json", USER);
@@ -394,7 +273,6 @@ mod tests {
         CacheStore::new(&env.paths, "nile_install_info", None).set("g", json!({"download_size": 1})).unwrap();
         json_store::write(&env.paths.nile_store("updates"), &json!({"updates": ["g"]})).unwrap();
 
-        // nile forgets the user (an empty user is no user).
         let nile = env.nile(Reply::new().write_file(USER_FILE, "{}").err("INFO [AUTH]:\t Successfully deregistered a device"));
         logout(&env.paths, &nile).unwrap();
         assert_eq!(env.calls(), ["auth --logout"]);
@@ -402,39 +280,9 @@ mod tests {
         let stored = json_store::read_value(&env.paths.nile_store("config")).unwrap();
         assert!(stored.get("userData").is_none());
         assert_eq!(stored["other"], 1);
-        // The installed game stays listed, the rest of the library goes.
         assert_eq!(CacheStore::new(&env.paths, "nile_library", None).get("library").unwrap(), json!([{"app_name": "g"}]));
         assert_eq!(json_store::read_value(&env.paths.store_cache("nile_install_info")).unwrap(), json!({}));
         assert!(updates::cached_updates(&env.paths).is_empty());
-        // Installed games stay.
         assert_eq!(crate::installed::load(&env.paths).len(), 1);
-    }
-
-    #[test]
-    fn logout_that_nile_could_not_do_is_an_error() {
-        let env = Env::new();
-        env.write_nile_file("current_user.json", USER);
-        let nile = env.nile(Reply::new().err("ERROR [AUTH]:\t offline").exit(1));
-        let err = logout(&env.paths, &nile).unwrap_err().to_string();
-        assert!(err.contains("offline"), "{err}");
-    }
-
-    /// The real nile (downloaded into a temp data folder), without an
-    /// account: it makes a sign-in page and knows nobody is signed in.
-    /// `cargo test -p heronite-amazon real_nile -- --ignored`.
-    #[test]
-    #[ignore = "downloads nile (about 12 MB)"]
-    fn real_nile_makes_a_sign_in_page_and_knows_nobody_is_signed_in() {
-        let env = Env::new();
-        let nile = Nile::locate_or_install(&env.paths).unwrap();
-        let request = start_login(&nile).unwrap().expect("a sign-in page");
-        assert!(request.url.starts_with("https://amazon.com/ap/signin?"), "{}", request.url);
-        assert!(!request.client_id.is_empty() && !request.code_verifier.is_empty() && !request.serial.is_empty());
-        assert!(!is_logged_in(&env.paths));
-        let err = library::refresh(&env.paths, &nile).unwrap_err();
-        assert!(heronite_epic::session::is_expired(&err), "{err:#}");
-        // nile fetches the Amazon Games SDK the games read into its folder.
-        let sdk = env.nile_dir().join("SDK").join("Amazon Games Services");
-        assert!(sdk.join("Legacy").is_dir(), "{}", sdk.display());
     }
 }

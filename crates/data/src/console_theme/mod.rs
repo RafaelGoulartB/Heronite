@@ -1,21 +1,3 @@
-//! Console mode themes: everything console mode's look and layout can change,
-//! as one JSON document that can be saved, exported, imported and shared
-//! (a theme file is self-contained and holds no machine-specific state).
-//!
-//! - [`ConsoleTheme`]: the theme. Every field has a default (the Classic theme,
-//!   see [`presets::classic`]); unknown keys are
-//!   kept in `extra` so a theme made by a newer app survives a round trip;
-//!   an unknown enum value reads as that field's default.
-//! - [`ConsolePrefs`] (`AppPaths::console_prefs()`, `console.json`): the theme
-//!   in use on this machine plus the options that are not part of a theme
-//!   (what to do when a controller connects, how the app opens, idle, how
-//!   the controller's buttons are drawn and which one confirms).
-//! - [`presets`]: the built-in themes; [`store`]: saved themes, export and
-//!   import.
-//!
-//! Nothing here is read unless console mode is on or its Settings section is
-//! shown, so the desktop pays nothing for it.
-
 pub mod presets;
 pub mod store;
 
@@ -41,8 +23,6 @@ pub const DIM_MAX: u8 = 90;
 pub const SOUND_VOLUME: (u8, u8) = (10, 100);
 pub const BLUR_MAX: u8 = 40;
 
-/// Whether `s` is a valid extension identifier segment (`[a-z0-9_-]`,
-/// starting with a lowercase letter or digit, 1..=64 bytes).
 fn is_valid_ext_ident(s: &str) -> bool {
     (1..=64).contains(&s.len())
         && (s.as_bytes()[0].is_ascii_lowercase() || s.as_bytes()[0].is_ascii_digit())
@@ -65,9 +45,6 @@ pub fn is_valid_ext_ref(s: &str) -> bool {
 /// The named focus colours (`interface.accent`); anything else is `#rrggbb`.
 pub const ACCENT_NAMES: [&str; 7] = ["white", "game", "ice", "green", "amber", "pink", "violet"];
 
-/// A string-backed enum: written as its string, and read leniently (an
-/// unknown or missing value gives the default) so themes from other app
-/// versions always load.
 macro_rules! str_enum {
     ($(#[$m:meta])* pub enum $name:ident { $($(#[$vm:meta])* $var:ident = $s:literal),+ $(,)? } default $def:ident) => {
         $(#[$m])*
@@ -117,7 +94,6 @@ str_enum! {
         /// One large cover in the middle, the neighbours smaller.
         Carousel = "carousel",
         /// A row of tiles over the art, the newest one wide, groups below.
-        /// Shown as "Series X" (the id stays `xbox` in theme files).
         Xbox = "xbox",
     } default Shelves
 }
@@ -169,17 +145,12 @@ str_enum! {
 }
 str_enum! {
     pub enum BackgroundSource {
-        /// The focused game's wide art.
         Art = "art",
-        /// Its cover, heavily blurred.
         Cover = "cover",
-        /// Its screenshots.
         Screenshots = "screenshots",
         /// A gradient of the colour of its cover.
         GameColour = "game-colour",
-        /// The background colour alone.
         Solid = "solid",
-        /// The theme's own picture (`background.image`).
         Image = "image",
     } default Art
 }
@@ -195,7 +166,6 @@ str_enum! {
 str_enum! {
     /// Where the LB / RB tabs show.
     pub enum TabBar {
-        /// Their names along the top bar.
         Top = "top",
         /// An icon and a name each, in a bar along the bottom.
         Bottom = "bottom",
@@ -203,8 +173,6 @@ str_enum! {
         Title = "title",
         /// Their names alone, larger, without the LB / RB buttons.
         Names = "names",
-        /// Only the current tab's name, large, at the top left (a page
-        /// heading), without a strip of tabs.
         Heading = "heading",
     } default Top
 }
@@ -287,11 +255,6 @@ str_enum! {
     pub enum AutoConsole { Off = "off", Ask = "ask", On = "on" } default Off
 }
 str_enum! {
-    /// The button held (1 s) to enter console mode from anywhere, and the one
-    /// the "Ask" notice asks for. `Auto` is the system's: Guide on Linux,
-    /// Back + Start on Windows (XInput does not report Guide). Off unless
-    /// chosen: held during a game started elsewhere (a Steam chord on Guide)
-    /// it would bring console mode over that game.
     pub enum ConsoleButton {
         Auto = "auto",
         Off = "off",
@@ -328,9 +291,6 @@ str_enum! {
 pub struct TabSpec {
     pub name: String,
     pub layout: Layout,
-    /// Which games: `all`, `installed`, `not-installed`, `favourites`, `pc`,
-    /// `emulated`, `status:<id>`, `category:<name>`, `store:<label>`,
-    /// `platform:<name>`, or `ext:<ext-id>.<name>`. Unknown values show every game.
     pub source: String,
 }
 
@@ -350,11 +310,6 @@ impl TabSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ShelfSpec {
-    /// `recent`, `favourites`, `installed`, `added`, `backlog-short`,
-    /// `random`, `forgotten`, `statuses` (one shelf per status of the
-    /// library), `status:<id>`, `store:<label>`,
-    /// `platform:<name>`, `genre:<name>`, `category:<name>`, or
-    /// `ext:<ext-id>.<name>`.
     pub kind: String,
     pub on: bool,
     /// Shown instead of the kind's own name when not empty.
@@ -393,14 +348,11 @@ impl Default for NavOptions {
 #[serde(default, rename_all = "camelCase")]
 pub struct HeroOptions {
     pub title: HeroTitle,
-    /// Store, installed, playtime and status.
     pub facts: bool,
     pub overview: bool,
     pub size: Size3,
     pub fact_style: FactStyle,
     pub align: HeroAlign,
-    /// A panel of numbers at the right edge: time played, last played,
-    /// size on disk, score, genre.
     pub stats: bool,
 }
 
@@ -451,15 +403,11 @@ impl Default for TileOptions {
 #[serde(default, rename_all = "camelCase")]
 pub struct BackgroundOptions {
     pub source: BackgroundSource,
-    /// Extra darkening, 0..=[`DIM_MAX`] percent.
     pub dim: u8,
-    /// Blur of the art, 0..=[`BLUR_MAX`] px.
     pub blur: u8,
     pub motion: BackgroundMotion,
     /// [`BackgroundSource::Image`]: a file path or an http(s) URL.
     pub image: String,
-    /// A huge, very faint controller in the middle of the screen, behind
-    /// the games.
     pub silhouette: bool,
 }
 
@@ -472,12 +420,8 @@ impl Default for BackgroundOptions {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct InterfaceOptions {
-    /// Focus colour: `white`, `game` (from the focused cover), `ice`,
-    /// `green`, `amber`, `pink`, `violet`, or `#rrggbb`.
     pub accent: String,
     pub font: ConsoleFont,
-    /// Size of everything, percent ([`SCALE_RANGE`]): bigger reads better
-    /// from a sofa.
     pub scale: u16,
     pub clock: Clock,
     pub date: bool,
@@ -514,13 +458,10 @@ impl Default for InterfaceOptions {
 #[serde(default, rename_all = "camelCase")]
 pub struct ColourOptions {
     pub background: String,
-    /// Menus, sheets, the hint bar.
     pub panel: String,
     pub text: String,
     pub muted: String,
-    /// Text on the focus colour.
     pub focus_text: String,
-    /// "On" switches.
     pub on: String,
 }
 
@@ -531,12 +472,9 @@ pub struct ColourOptions {
 pub struct ControlOptions {
     pub hints: Hints,
     pub hint_style: HintStyle,
-    /// Face buttons shown as letters drawn in their classic colours (A
-    /// green, B red, X blue, Y yellow) instead of monochrome discs.
     pub colour_glyphs: bool,
     pub sounds: bool,
     pub sound_style: SoundStyle,
-    /// Percent, [`SOUND_VOLUME`].
     pub sound_volume: u8,
 }
 
@@ -561,8 +499,6 @@ impl Default for ControlOptions {
 pub struct ControllerPrefs {
     pub glyphs: Glyphs,
     pub confirm: ConfirmButton,
-    /// The controller moves around the desktop (outside console mode) as
-    /// the keyboard and the mouse do.
     pub desktop: bool,
 }
 
@@ -573,10 +509,6 @@ impl Default for ControllerPrefs {
 }
 
 impl ControllerPrefs {
-    /// What a `console.json` from before [`ConsolePrefs::controller`] had in
-    /// its theme (`theme.controls`): "Confirm with the east button" stays
-    /// on; the drawing becomes automatic unless it was the keyboard's (the
-    /// themes chose Xbox or PlayStation for a look, not for a controller).
     fn from_old_theme(value: &Value) -> Self {
         let controls = value.get("theme").and_then(|t| t.get("controls"));
         let glyphs = match controls.and_then(|c| c.get("glyphs")).and_then(Value::as_str).and_then(Glyphs::parse) {
@@ -591,9 +523,6 @@ impl ControllerPrefs {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct MenuItemSpec {
-    /// `collection`, `downloads`, `wine-manager`, `stores`, `emulators`,
-    /// `statistics`, `separator`, `add-game`, `customize`, `settings`,
-    /// `desktop`, `power`, or `ext:<ext-id>.<name>`.
     pub item: String,
     pub on: bool,
 }
@@ -649,11 +578,8 @@ impl Default for DashboardWidgets {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct SpotlightSections {
-    /// The store's trailers and screenshots.
     pub media: bool,
-    /// The screenshots taken while playing.
     pub screenshots: bool,
-    /// The game's description.
     pub about: bool,
     pub achievements: bool,
     /// Developer, publisher, size, where it is installed, score and links.
@@ -691,8 +617,6 @@ impl Default for LaunchOptions {
 #[serde(default, rename_all = "camelCase")]
 pub struct LayoutOptions {
     pub grid_panel: GridPanel,
-    /// Grid (`grid_panel == Right`): whether the side panel shows the game's
-    /// background or its wide cover.
     pub grid_panel_art: GridPanelArt,
     /// Grid: LT / RT jump to the next / previous letter.
     pub jump_letters: bool,
@@ -706,8 +630,6 @@ pub struct LayoutOptions {
     /// Xbox: the shelves under the row of tiles.
     pub xbox_groups: bool,
     pub dashboard: DashboardWidgets,
-    /// The Showcase game page sets its sections on frosted glass panels;
-    /// off, they sit over the darkened art between thin rules (Cinema).
     pub showcase_glass: bool,
 }
 
@@ -734,21 +656,15 @@ impl Default for LayoutOptions {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ConsoleTheme {
-    /// [`FORMAT`] of the app that wrote it.
     pub format: u32,
-    /// Stable id of a saved or built-in theme (`[a-z0-9-]`); empty for an
-    /// unsaved one.
     pub id: String,
     pub name: String,
     pub author: String,
     pub description: String,
-    /// The theme's own version, free text ("1.2").
     pub version: String,
     pub tabs: Vec<TabSpec>,
     pub shelves: Vec<ShelfSpec>,
-    /// Covers per shelf; 0 = all.
     pub shelf_limit: u32,
-    /// The shelves without the focus step back.
     pub dim_others: bool,
     pub nav: NavOptions,
     pub hero: HeroOptions,
@@ -761,12 +677,8 @@ pub struct ConsoleTheme {
     pub menu: MenuOptions,
     pub layouts: LayoutOptions,
     pub launch: LaunchOptions,
-    /// Ordered extension widgets/sections (`"ext:<ext-id>.<name>"`) shown
-    /// alongside the built-in Dashboard widgets / Spotlight sections.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ext_widgets: Vec<String>,
-    /// Optional theme token bindings to extension-provided values
-    /// (e.g. `"accent": "ext:aniki.accent"`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub ext_tokens: BTreeMap<String, String>,
     /// Keys this app does not know, kept as they are.
@@ -892,23 +804,16 @@ impl ConsoleTheme {
 #[serde(default, rename_all = "camelCase")]
 pub struct ConsolePrefs {
     pub theme: ConsoleTheme,
-    /// The preset or saved theme `theme` started from (shows "edited" when
-    /// they differ).
     pub based_on: String,
     pub auto_console: AutoConsole,
     /// Held to enter console mode from anywhere (see [`ConsoleButton`]).
     pub console_button: ConsoleButton,
     pub open_in: OpenIn,
-    /// Console mode fills the screen: entering it goes fullscreen and leaving
-    /// it switches back (F11 still toggles).
     pub fullscreen: bool,
     pub idle: Idle,
-    /// The tab shown last (`nav.startOn: last`).
     pub last_tab: usize,
     /// The filter choices console mode starts with next time.
     pub kept_filters: KeptFilters,
-    /// How the controller's buttons are drawn and which one confirms,
-    /// everywhere (not only in console mode).
     pub controller: ControllerPrefs,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -936,8 +841,6 @@ impl Default for ConsolePrefs {
 /// Filters panel's) Show (index in All / Installed / Not installed), Sort
 /// (Title / Last played / Playtime) and Favourites only; Status and Category
 /// are left out, as they point into statuses and categories that change.
-/// `carousel`: the Carousel's pill, by what it shows, whatever order the pills
-/// are drawn in: 0 All, 1 Installed (the default), 2 Favourites, 3 Playing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct KeptFilters {
@@ -993,11 +896,6 @@ impl ConsolePrefs {
     }
 }
 
-/// Pulse in use with tabs it shipped with before (Games and Library, or the
-/// four Spotlight filters) takes the home it has now: Installed first, All
-/// games, Favourites and the whole library in a grid, played last first; the
-/// game's page below the buttons instead of the cards, Options opening a
-/// sheet. Its other options (colours, covers...) stay as the user left them.
 fn upgrade_pulse(p: &mut ConsolePrefs) {
     let first = [TabSpec::new("Games", Layout::Spotlight, "all"), TabSpec::new("Library", Layout::Grid, "all")];
     let filters = [
@@ -1022,10 +920,6 @@ fn upgrade_pulse(p: &mut ConsolePrefs) {
     p.last_tab = 0;
 }
 
-/// The built-in Classic (no longer listed) or an earlier Cinema, unchanged
-/// (but for `nav.aButton`, the user's own), takes Cinema as it is now: the
-/// two became one, then took its own look. A theme the user changed
-/// keeps its values (its layouts still load).
 fn upgrade_cinema(p: &mut ConsolePrefs) {
     let earlier: Vec<ConsoleTheme> = match p.theme.id.as_str() {
         "classic" => vec![presets::classic()],
@@ -1042,16 +936,10 @@ fn upgrade_cinema(p: &mut ConsolePrefs) {
     }
 }
 
-/// The once-only migrations already done (`migrated` in `console.json`): a
-/// value they change is one the user can pick again afterwards, and it must
-/// then stay. Marked whatever theme is in use, so switching to the theme
-/// later never rewrites a choice either.
 const MIGRATED: &str = "migrated";
-/// Every once-only migration: prefs that start from the defaults (no file,
-/// or one that does not read) are already on today's presets.
+/// Once-only migrations: prefs that start from the defaults are already on today's presets.
 const MIGRATIONS: [&str; 4] = ["minimal-showcase", "arcade-covers", "living-room-badges", "classic-sounds"];
 
-/// Whether `name` runs now (it is then marked as done).
 fn first_time(p: &mut ConsolePrefs, name: &str) -> bool {
     let done = p.extra.entry(MIGRATED).or_insert_with(|| Value::Array(Vec::new()));
     let Value::Array(list) = done else {
@@ -1065,9 +953,6 @@ fn first_time(p: &mut ConsolePrefs, name: &str) -> bool {
     true
 }
 
-/// Minimal as it shipped (its game page the Sheet, floating over the
-/// carousel) opens the game's page full screen now, as the preset does.
-/// A Minimal whose game page was changed to another one keeps it.
 fn upgrade_minimal(p: &mut ConsolePrefs) {
     if !first_time(p, "minimal-showcase") {
         return;
@@ -1077,10 +962,6 @@ fn upgrade_minimal(p: &mut ConsolePrefs) {
     }
 }
 
-/// Arcade as it shipped drew the wheel's games as logos, which come in
-/// every shape and overlapped; the preset now shows each one's cover beside
-/// its name. Only the built-in Arcade is moved (a theme of the user's keeps
-/// what it chose).
 fn upgrade_arcade(p: &mut ConsolePrefs) {
     if !first_time(p, "arcade-covers") {
         return;
@@ -1093,9 +974,6 @@ fn upgrade_arcade(p: &mut ConsolePrefs) {
     }
 }
 
-/// Living room as it shipped wore every badge ("New" on recently added
-/// games, the favourite heart); the preset now keeps only "Playing". Only the
-/// built-in theme moves; a theme of the user's keeps its badges.
 fn upgrade_living_room(p: &mut ConsolePrefs) {
     if !first_time(p, "living-room-badges") {
         return;
@@ -1105,10 +983,6 @@ fn upgrade_living_room(p: &mut ConsolePrefs) {
     }
 }
 
-/// The navigation sounds were off by default and came in other styles; they
-/// are on by default now, in the Classic style. The theme in use moves to
-/// both once, whatever it had (the user can turn them off or pick Retro
-/// again afterwards).
 fn upgrade_sounds(p: &mut ConsolePrefs) {
     if !first_time(p, "classic-sounds") {
         return;
@@ -1117,10 +991,6 @@ fn upgrade_sounds(p: &mut ConsolePrefs) {
     p.theme.controls.sound_style = SoundStyle::Classic;
 }
 
-/// `T` from `value`, leaving out what does not read: a value of the wrong
-/// type (`"shelfLimit": "x"`) gives that field's default instead of losing
-/// the whole theme. Each key is tried in turn; an object that does not read
-/// is gone through key by key.
 fn lenient<T: DeserializeOwned>(value: Value) -> Option<T> {
     if let Ok(t) = serde_json::from_value(value.clone()) {
         return Some(t);

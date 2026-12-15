@@ -1,14 +1,5 @@
 //! Keeping the computer awake, suspending, restarting or shutting it down,
 //! and signing out (Windows).
-//!
-//! [`KeepAwake::hold`] keeps Windows from sleeping and the screen from
-//! turning off until the guard is dropped, as a video player does. Useful
-//! with a controller, whose input Windows does not count as activity.
-//!
-//! `SetThreadExecutionState` belongs to the thread that calls it and ends
-//! with it, so each guard has a thread of its own that sets the state and
-//! waits. Guards are independent: while one lives, the computer stays awake,
-//! whatever the others do.
 
 use std::io;
 use std::os::windows::process::CommandExt;
@@ -26,14 +17,12 @@ use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 /// The computer stays awake while this lives. Dropping it ends the hold.
 #[derive(Debug)]
 pub struct KeepAwake {
-    /// The thread waits on the other end; closing it (or sending) ends the hold.
     release: Option<Sender<()>>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl KeepAwake {
-    /// Starts holding. `reason` names the hold in the thread's name and in the
-    /// logs. Fails when the thread cannot be made or Windows refuses the state.
+    /// Starts holding.
     pub fn hold(reason: &str) -> io::Result<KeepAwake> {
         let (release, wait) = mpsc::channel::<()>();
         let (ready_tx, ready) = mpsc::sync_channel(1);
@@ -71,9 +60,7 @@ impl Drop for KeepAwake {
 /// What the programs on the computer ask for together.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Requested {
-    /// The computer is not to sleep.
     pub system: bool,
-    /// The screen is not to turn off.
     pub display: bool,
 }
 
@@ -88,8 +75,7 @@ pub fn requested() -> Option<Requested> {
 
 /// Puts the computer to sleep, as Start's own Sleep does: never hibernates
 /// (the `rundll32 powrprof.dll,SetSuspendState` shortcut hibernates when
-/// hibernation is on), and programs are told first. Blocks until the
-/// computer wakes up again.
+/// hibernation is on), and programs are told first.
 pub fn suspend() -> io::Result<()> {
     // SAFETY: a plain call with three flags: sleep (not hibernate), let
     // programs know (not forced), wake-up events kept.
@@ -105,14 +91,10 @@ pub fn suspend() -> io::Result<()> {
 pub enum Shutdown {
     Restart,
     PowerOff,
-    /// Signs the user out; the computer stays on, at the sign-in screen.
     SignOut,
 }
 
 impl Shutdown {
-    /// `shutdown.exe`'s arguments: at once (`/t 0`, which does not force
-    /// programs to close, so they may save or hold the shutdown up). Sign out
-    /// (`/l`) is always at once and takes no `/t`.
     fn args(self) -> &'static [&'static str] {
         match self {
             Self::Restart => &["/r", "/t", "0"],
@@ -125,7 +107,6 @@ impl Shutdown {
 /// Restarts or shuts down the computer, or signs the user out, with
 /// Windows' `shutdown.exe`, as the Start menu does: every program, this one
 /// too, is asked to close.
-/// `Err`: why Windows refused (another user's session, no permission).
 pub fn shutdown(how: Shutdown) -> io::Result<()> {
     // From System32, not whatever `shutdown` is first on the PATH.
     let exe = std::env::var_os("SystemRoot")
@@ -169,8 +150,6 @@ mod tests {
 
     #[test]
     fn the_computer_stays_awake_while_any_guard_lives() {
-        // Another program may hold the computer awake too: then the end of
-        // the hold cannot be seen.
         let others = held();
 
         let first = KeepAwake::hold("one game").unwrap();

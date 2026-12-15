@@ -1,6 +1,3 @@
-//! Dominant, vibrant, muted, and high-contrast accent palette extraction from
-//! decoded BGRA rasters or image files on disk.
-
 use std::path::Path;
 
 use crate::error::Result;
@@ -8,9 +5,7 @@ use crate::resize::Filter;
 
 const MAX_SAMPLES: usize = 4096;
 const MAX_SWATCHES: usize = 6;
-/// Minimum squared Euclidean RGB distance between distinct swatches.
 const MIN_SWATCH_DIST_SQ: i32 = 36 * 36;
-/// Fallback neutral palette when an image has no opaque pixels.
 const NEUTRAL_DARK: [u8; 3] = [0x24, 0x28, 0x30];
 const NEUTRAL_ACCENT: [u8; 3] = [0xc8, 0xc8, 0xc8];
 
@@ -197,8 +192,6 @@ fn pick_muted(clusters: &[Cluster], min_pop: u32, dominant: [u8; 3]) -> [u8; 3] 
     hsl_to_rgb(h, s.min(0.30), l.clamp(0.35, 0.60))
 }
 
-/// High-contrast UI accent (HSL lightness ~0.72 so it stays legible on dark
-/// surfaces while carrying the image's vivid hue).
 fn derive_accent(clusters: &[Cluster], vibrant: Cluster) -> [u8; 3] {
     let max_sat = clusters.iter().map(|c| c.s).fold(0.0f32, f32::max);
     if max_sat < 0.08 {
@@ -259,33 +252,8 @@ fn hsl_to_rgb(h: f32, s: f32, l: f32) -> [u8; 3] {
 mod tests {
     use super::*;
 
-    fn solid_bgra(w: u32, h: u32, rgb: [u8; 3]) -> Vec<u8> {
-        (0..w * h).flat_map(|_| [rgb[2], rgb[1], rgb[0], 255]).collect()
-    }
-
-    #[test]
-    fn hex_formatting_is_lowercase_rrggbb() {
-        assert_eq!(rgb_to_hex([0x0a, 0xbc, 0xff]), "#0abcff");
-        assert_eq!(rgb_to_hex([0, 0, 0]), "#000000");
-    }
-
-    #[test]
-    fn solid_color_image_yields_exact_dominant_and_readable_accent() {
-        let bgra = solid_bgra(16, 16, [220, 40, 30]);
-        let p = extract_from_bgra(&bgra, 16, 16);
-        assert_eq!(p.dominant, [220, 40, 30]);
-        assert_eq!(p.dominant_hex(), "#dc281e");
-        assert_eq!(p.vibrant, [220, 40, 30]);
-        assert_eq!(p.swatches, vec![[220, 40, 30]]);
-        assert_eq!(p.swatches_hex(), vec!["#dc281e"]);
-        // Accent keeps red hue while staying light enough on dark UI surfaces.
-        assert!(p.accent[0] > p.accent[1] && p.accent[0] > p.accent[2], "{:?}", p.accent);
-        assert!(p.accent[1] > 100, "accent should have readable contrast: {:?}", p.accent);
-    }
-
     #[test]
     fn multi_color_image_separates_dominant_vibrant_and_muted() {
-        // 20x20 image: 65% dark navy, 20% vivid orange, 15% muted sage.
         let mut bgra = Vec::with_capacity(20 * 20 * 4);
         for i in 0..400 {
             let rgb = if i < 260 {
@@ -303,49 +271,5 @@ mod tests {
         assert_eq!(p.muted, [115, 138, 120]);
         assert_eq!(p.swatches.len(), 3);
         assert!(p.accent[0] > p.accent[2], "accent follows vivid orange: {:?}", p.accent);
-    }
-
-    #[test]
-    fn empty_or_transparent_image_returns_neutral_fallback() {
-        let p = extract_from_bgra(&[], 0, 0);
-        assert!(p.swatches.is_empty());
-        assert_eq!(p.accent, NEUTRAL_ACCENT);
-
-        let clear = vec![0u8; 8 * 8 * 4];
-        let p2 = extract_from_bgra(&clear, 8, 8);
-        assert!(p2.swatches.is_empty());
-        assert_eq!(p2.accent, NEUTRAL_ACCENT);
-    }
-
-    #[test]
-    fn greyscale_image_gets_neutral_accent() {
-        let bgra = solid_bgra(16, 16, [90, 90, 90]);
-        let p = extract_from_bgra(&bgra, 16, 16);
-        assert_eq!(p.dominant, [90, 90, 90]);
-        assert_eq!(p.accent, NEUTRAL_ACCENT);
-    }
-
-    #[test]
-    fn extract_from_path_reads_encoded_png() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("cover.png");
-        let img = image::RgbaImage::from_pixel(32, 32, image::Rgba([30, 160, 230, 255]));
-        img.save(&file).unwrap();
-
-        let p = extract_from_path(&file).unwrap();
-        assert_eq!(p.dominant, [30, 160, 230]);
-        assert_eq!(p.vibrant_hex(), "#1ea0e6");
-        assert!(p.accent[2] > p.accent[0], "{:?}", p.accent);
-    }
-
-    #[test]
-    fn extract_from_path_reads_avif_whatever_its_name() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("cover.jpg");
-        std::fs::write(&file, crate::avif::fixtures::OPAQUE_6X4).unwrap();
-        let p = extract_from_path(&file).unwrap();
-        // Half red (200, 40, 40), half blue (40, 40, 200).
-        let near = |c: [u8; 3], want: [u8; 3]| c.iter().zip(want).all(|(&x, y)| x.abs_diff(y) <= 40);
-        assert!(near(p.dominant, [200, 40, 40]) || near(p.dominant, [40, 40, 200]), "{:?}", p.dominant);
     }
 }

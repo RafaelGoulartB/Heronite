@@ -1,24 +1,3 @@
-//! Copies of one game from several stores (`local_library/copies.json`):
-//! the same game owned on GOG and Epic, say, shown as one Collection card
-//! that plays the preferred copy.
-//!
-//! A group only links Collection entries; each copy keeps its own records
-//! (library entry, playtime, sessions, achievements, saves, metadata), and
-//! ungrouping only edits this file.
-//!
-//! Groups are found again at every load, so they follow metadata refreshes.
-//! Entries link by themselves only on confident evidence: different stores,
-//! a shared IGDB id or Steam app id, **and** the same title (case,
-//! punctuation and ™/® aside). A shared id alone is not enough because IGDB
-//! ids can come from a fuzzy title search, and the title alone never is;
-//! editions with other titles ("… GOTY Edition") link only by hand. ROMs
-//! never link by themselves; versions of one ROM (regions, revisions,
-//! romhacks: one title once its `(…)` and `[…]` tags are gone, on one
-//! system) are offered as possible copies. The file
-//! keeps only the user's decisions: links made by hand, pairs never to link
-//! again, and the preferred copies. Keys of games that are not in the
-//! library are kept, so a game that comes back joins its group again.
-
 use std::borrow::Borrow;
 use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -42,7 +21,6 @@ pub struct CopiesFile {
     /// Pairs the user ungrouped: never linked again by themselves.
     #[serde(default)]
     pub apart: Vec<[String; 2]>,
-    /// Copies chosen as their group's default.
     #[serde(default)]
     pub preferred: Vec<String>,
     #[serde(flatten)]
@@ -152,12 +130,10 @@ pub fn store_of(game: &CollectionGame) -> &str {
     }
 }
 
-/// Order of the stores when nothing else decides which copy plays.
 fn store_rank(store: &str) -> usize {
     ["steam", "gog", "epic", "legendary", "amazon", "nile", "xbox"].iter().position(|s| *s == store).unwrap_or(usize::MAX)
 }
 
-/// Every store a game stands for: its own, and Steam for a Steam twin.
 fn stores(game: &CollectionGame) -> BTreeSet<&str> {
     let mut out = BTreeSet::from([store_of(game)]);
     if game.steam_link.is_some() {
@@ -172,7 +148,6 @@ fn joinable(game: &CollectionGame) -> bool {
     !browser && game.launch_kind.as_deref() != Some("emulator")
 }
 
-/// The ids two copies may share: `igdb:<id>` and `steam:<app id>`.
 fn ids(game: &CollectionGame) -> Vec<String> {
     let mut out = Vec::new();
     if let Some(id) = game.metadata.as_deref().and_then(|m| m.igdb_id).map(|n| n.get()).filter(|n| *n >= 1.0) {
@@ -198,7 +173,6 @@ pub struct CopyGroup {
     pub members: Vec<String>,
     /// The user chose the default copy (otherwise it follows the order).
     pub chosen: bool,
-    /// Linked by hand (at least in part).
     pub manual: bool,
 }
 
@@ -207,10 +181,6 @@ pub struct CopyGroup {
 pub struct CopyGroups {
     pub groups: Vec<CopyGroup>,
     by_key: HashMap<String, usize>,
-    /// Entries of other stores that share an id with a game but not its
-    /// title (an edition, or a wrong match), and other versions of a ROM
-    /// (one system, one title without its tags): offered, never linked by
-    /// themselves.
     suggestions: HashMap<String, Vec<String>>,
 }
 
@@ -282,7 +252,6 @@ impl CopyGroups {
     }
 }
 
-/// Union-find over the games' indexes that also keeps each set's members and stores.
 struct Sets<'a> {
     parent: Vec<usize>,
     members: Vec<Vec<usize>>,
@@ -305,7 +274,6 @@ impl Sets<'_> {
         root
     }
 
-    /// Joins the sets of two roots.
     fn join(&mut self, ra: usize, rb: usize, manual: bool) {
         if ra == rb {
             return;
@@ -387,9 +355,6 @@ pub fn groups(games: &[Arc<CollectionGame>], file: &CopiesFile) -> CopyGroups {
     out
 }
 
-/// Pairs of other stores that share an id but are not in one group. An id
-/// shared by many entries says little (a wrong match), so it offers nothing.
-/// Also the versions of a ROM: one system, one title once its tags are gone.
 fn suggestions(games: &[Arc<CollectionGame>], sets: &mut Sets<'_>, file: &CopiesFile) -> HashMap<String, Vec<String>> {
     let mut by_id: HashMap<String, Vec<usize>> = HashMap::new();
     for (i, g) in games.iter().enumerate().filter(|(_, g)| joinable(g)) {
@@ -419,8 +384,6 @@ fn suggestions(games: &[Arc<CollectionGame>], sets: &mut Sets<'_>, file: &Copies
     }
     // Versions of one ROM. A dozen is plenty for one game's hacks and
     // regions; more share a title too vague to tell ("Tetris").
-    // Hidden ones stay out (a region hidden to tidy up), and so do the
-    // discs of a game kept apart ("(Disc 2)" is no version of "(Disc 1)").
     let mut versions: HashMap<(String, String), Vec<usize>> = HashMap::new();
     for (i, g) in games.iter().enumerate().filter(|(_, g)| !g.hidden && !has_disc_tag(&g.title)) {
         if let Some(system) = rom_system(g) {
@@ -448,18 +411,12 @@ fn suggestions(games: &[Arc<CollectionGame>], sets: &mut Sets<'_>, file: &Copies
     out
 }
 
-/// The system a ROM runs on (its platform, else its emulator); `None` for
-/// any other game. Custom emulators all have the platform `other`, which
-/// names no system.
 fn rom_system(game: &CollectionGame) -> Option<&str> {
     let meta = game.meta.as_deref().filter(|m| m.launch_kind == "emulator")?;
     let platform = meta.platform_id.as_deref().filter(|p| !p.is_empty() && *p != "other");
     platform.or(meta.emulator_id.as_deref()).filter(|s| !s.is_empty())
 }
 
-/// A ROM's title without its `(…)` / `[…]` tags (No-Intro and GoodTools
-/// names: region, languages, revision, hack, translation), compared through
-/// `title_key`: `Super Metroid (USA) (Hack Redux)` → `Super Metroid`.
 fn rom_base_title(title: &str) -> String {
     let mut out = String::with_capacity(title.len());
     let mut depth = 0usize;
@@ -474,16 +431,11 @@ fn rom_base_title(title: &str) -> String {
     out
 }
 
-/// A `(Disc 2)` / `(Disk B)` / `(Side A)` tag: one disc of a game.
 fn has_disc_tag(title: &str) -> bool {
     let lower = title.to_lowercase();
     ["(disc ", "(disk ", "(side ", "[disc ", "[disk "].iter().any(|t| lower.contains(t))
 }
 
-/// Which of two copies comes first in a group. A copy the Steam Family
-/// lends comes after the user's own ones (unless chosen, or the only one
-/// installed): another member may be playing it, and it leaves when sharing
-/// ends.
 fn play_order(a: &CollectionGame, b: &CollectionGame, preferred: &HashSet<&str>) -> Ordering {
     let chosen = |g: &CollectionGame| preferred.contains(g.key.as_str());
     chosen(b)
@@ -514,7 +466,6 @@ pub fn own_title(game: &CollectionGame) -> &str {
     Some(game.game.title.trim()).filter(|t| !t.is_empty()).unwrap_or(&game.title)
 }
 
-/// The file of a ROM entry (the chosen ROM, else its first).
 fn rom_file(game: &CollectionGame) -> Option<String> {
     let meta = game.meta.as_deref().filter(|m| m.launch_kind == "emulator")?;
     let path = meta.selected_rom_path.as_deref().or_else(|| meta.roms.as_ref()?.first().map(|r| r.path.as_str()))?;
@@ -522,11 +473,6 @@ fn rom_file(game: &CollectionGame) -> Option<String> {
     Some(name).filter(|n| !n.is_empty())
 }
 
-/// What tells each of `copies` (one game's) apart besides its store, in the
-/// same order: every copy's own title when the titles are not all the same
-/// (case, punctuation and ™/® aside), so an edition or a ROM's region shows;
-/// the file of a ROM whose title another copy shares; `None` when the store
-/// is enough ("HADES" on Epic and "Hades" on GOG).
 pub fn copy_details(copies: &[&CollectionGame]) -> Vec<Option<String>> {
     let keys: Vec<String> = copies.iter().map(|g| title_key(own_title(g))).collect();
     let titles_differ = keys.iter().any(|k| *k != keys[0]);

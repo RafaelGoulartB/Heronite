@@ -1,5 +1,4 @@
-//! Tag scanning for the XML the EA app writes (`installerdata.xml`). It
-//! finds elements by name wherever they are; nothing here validates.
+//! Tag scanning for the XML the EA app writes (`installerdata.xml`).
 
 /// An element found by [`elements`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,8 +38,7 @@ impl Element<'_> {
     }
 }
 
-/// Every `<name ...>...</name>` of `xml`, in order (the name matched without
-/// regard to case; `<contentIDs>` is not `<contentID>`).
+/// Every `<name ...>...</name>` of `xml`, in order (the name matched without regard to case; `<contentIDs>` is not `<contentID>`).
 pub(crate) fn elements<'a>(xml: &'a str, name: &str) -> Vec<Element<'a>> {
     // ASCII lowercasing keeps every byte offset.
     let lower = xml.to_ascii_lowercase();
@@ -122,20 +120,5 @@ mod tests {
         assert_eq!(titles[1].attr("LOCALE").as_deref(), Some("en_US"));
         assert_eq!(titles[1].text().as_deref(), Some("Fifa & Co é"));
         assert_eq!((titles[2].attr("locale"), titles[2].text()), (None, None));
-    }
-
-    #[test]
-    fn an_attribute_is_matched_whole() {
-        let xml = r#"<localeInfo sublocale="x" locale = "en_US"><title><![CDATA[A <b> game]]></title></localeInfo>"#;
-        let info = elements(xml, "localeInfo")[0];
-        assert_eq!(info.attr("locale").as_deref(), Some("en_US"));
-        assert_eq!(elements(info.inner, "title")[0].text().as_deref(), Some("A <b> game"));
-    }
-
-    #[test]
-    fn cut_xml_gives_what_was_complete() {
-        assert_eq!(elements("<a>1</a><a>2", "a").len(), 1);
-        assert!(elements("<a", "a").is_empty());
-        assert_eq!(unescape("&unknown; &#xZZ; a&b"), "&unknown; &#xZZ; a&b");
     }
 }

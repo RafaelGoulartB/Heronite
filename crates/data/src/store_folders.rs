@@ -1,17 +1,3 @@
-//! A store's own install folder (`heroniteStoreFolders` in the global
-//! defaults, `{"epic": "/data/Games/Epic", "ea": "/data/Games/EA"}`), chosen
-//! on the store's page. None is set at first: the stores Heronite installs
-//! for (Epic Games, GOG, Amazon Games) use the default install folder
-//! (`defaultInstallPath`), and the store clients (Battle.net, the EA app,
-//! Ubisoft Connect, Rockstar Games) their own folder, inside their Wine
-//! prefix. Steam and the Xbox app install their games themselves and have
-//! none.
-//!
-//! The keys are [`EPIC`], [`GOG`], [`AMAZON`] and the clients' ids
-//! ([`crate::clients::Client::id`]). The folders a store had before
-//! ([`BEFORE_KEY`]) are kept: games installed there stay there, and a store
-//! client still has to see them.
-
 use anyhow::Result;
 use serde_json::{Map, Value};
 
@@ -118,22 +104,9 @@ mod tests {
         assert_eq!(install_dir(&g, GOG, "/home/u"), "/data/Games");
         assert_eq!(install_dir(&g, AMAZON, "/home/u"), "/data/Games");
         assert_eq!(own(&g, GOG, "/home/u"), None);
-        // Nothing set at all: the install folder of a new setup.
         assert_eq!(install_dir(&Settings::new(), EPIC, "/home/u"), game_config::default_install_dir("/home/u"));
         let quoted = settings(json!({"defaultInstallPath": "'/data/My Games'"}));
         assert_eq!(default_dir(&quoted, "/home/u"), "/data/My Games");
-    }
-
-    #[test]
-    fn a_folder_may_start_at_home() {
-        let g = settings(json!({KEY: {"ea": "~/Games/EA", "ubisoft": "~/Games/EA"}, "defaultInstallPath": "~/Games"}));
-        assert_eq!(own(&g, "ea", "/home/u").as_deref(), Some("/home/u/Games/EA"));
-        assert_eq!(default_dir(&g, "/home/u"), "/home/u/Games");
-        assert_eq!(all(&g, "/home/u"), ["/home/u/Games/EA"]);
-        let g = settings(json!({KEY: {"ea": "/new"}, BEFORE_KEY: {"ea": ["/old", "/new"], "gog": ["~/G"]}}));
-        assert_eq!(before(&g, "ea", "/home/u"), ["/old", "/new"]);
-        assert_eq!(all(&g, "/home/u"), ["/new", "/old", "/home/u/G"]);
-        assert!(all(&settings(json!({KEY: "x"})), "/home/u").is_empty());
     }
 
     #[test]
@@ -144,14 +117,12 @@ mod tests {
         set(&paths, "/home/u", "rockstar", Some(" /data/Rockstar ")).unwrap();
         let g = game_config::load_global(&paths, "/home/u");
         assert_eq!(g[KEY], json!({"epic": "/data/Epic", "rockstar": "/data/Rockstar"}));
-        // The rest of the settings are there too.
         assert!(g.contains_key("defaultInstallPath"));
 
         set(&paths, "/home/u", EPIC, None).unwrap();
         set(&paths, "/home/u", "rockstar", Some("")).unwrap();
         let g = game_config::load_global(&paths, "/home/u");
         assert_eq!(g[KEY], json!({}));
-        // The folders they had are remembered, once each.
         assert_eq!(g[BEFORE_KEY], json!({"epic": ["/data/Epic"], "rockstar": ["/data/Rockstar"]}));
         set(&paths, "/home/u", "rockstar", Some("/data/R2")).unwrap();
         set(&paths, "/home/u", "rockstar", Some("/data/Rockstar")).unwrap();

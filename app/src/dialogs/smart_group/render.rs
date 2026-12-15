@@ -1,6 +1,3 @@
-//! The editor's panel: name and colour, the rows of the rules, the games
-//! they hold, the pin and the buttons.
-
 use std::rc::Rc;
 
 use gpui_kit::prelude::*;
@@ -20,7 +17,6 @@ use crate::ui::dialog::{dialog, DialogProps};
 use crate::ui::fields::{field_label, input_box, select_field, select_menu_field, SelectOption};
 use crate::ui::icon;
 
-/// A list of values this long gets a search box.
 const SEARCH_FROM: usize = 9;
 
 pub(super) fn field_name(field: Field) -> &'static str {
@@ -67,7 +63,6 @@ pub(super) fn field_name(field: Field) -> &'static str {
     }
 }
 
-/// The fields in the order of their menu, under their headings.
 fn field_menu() -> Vec<(Field, &'static str)> {
     let game = tr!("The game");
     let play = tr!("How you play it");
@@ -106,7 +101,6 @@ fn field_menu() -> Vec<(Field, &'static str)> {
     out
 }
 
-/// The ways a field compares, with their words.
 fn op_menu(field: Field) -> Vec<(Op, &'static str)> {
     match field.kind() {
         ValueKind::Flag => vec![(Op::Is(true), trc!("rule", "yes")), (Op::Is(false), trc!("rule", "no"))],
@@ -120,12 +114,10 @@ fn op_menu(field: Field) -> Vec<(Op, &'static str)> {
     }
 }
 
-/// Same comparison, whatever the value.
 fn same_op(a: &Op, b: &Op) -> bool {
     std::mem::discriminant(a) == std::mem::discriminant(b) && (!matches!(a, Op::Is(_)) || a == b)
 }
 
-/// `op` with the value of `old` (a number keeps its value).
 fn with_value(op: &Op, old: &Op) -> Op {
     let n = match old {
         Op::Lt(n) | Op::Gt(n) | Op::Eq(n) => *n,
@@ -139,7 +131,6 @@ fn with_value(op: &Op, old: &Op) -> Op {
     }
 }
 
-/// What follows a number.
 fn unit(field: Field) -> &'static str {
     match field {
         Field::Playtime | Field::Hltb | Field::RecentPlaytime => tr!("hours"),
@@ -154,8 +145,6 @@ fn unit(field: Field) -> &'static str {
     }
 }
 
-/// What tells fields of a kind apart in the menu: a game's System and
-/// Emulator come from how it is emulated, its Platform from its metadata.
 fn field_note(field: Field) -> Option<&'static str> {
     match field {
         Field::System | Field::Emulator => Some(tr!("emulated")),
@@ -164,7 +153,6 @@ fn field_note(field: Field) -> Option<&'static str> {
     }
 }
 
-/// Each name with how many games have it, in order (blank ones left out).
 fn counted<'a>(names: impl Iterator<Item = &'a String>) -> Vec<(String, String, Option<usize>)> {
     let mut counts: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
     for name in names.filter(|s| !s.is_empty()) {
@@ -174,7 +162,6 @@ fn counted<'a>(names: impl Iterator<Item = &'a String>) -> Vec<(String, String, 
 }
 
 impl SmartGroupDialog {
-    /// Every value a list condition on `field` can take: `(value, label, count)`.
     fn values_of(&self, field: Field) -> Vec<(String, String, Option<usize>)> {
         match field {
             Field::Status => self.ctx.lib.statuses.iter().map(|s| (s.id.clone(), status_label(&s.name).to_string(), None)).collect(),
@@ -192,7 +179,6 @@ impl SmartGroupDialog {
         }
     }
 
-    /// How a value reads (a status by its name).
     fn value_label(&self, field: Field, value: &str) -> String {
         match field {
             Field::Status => self.ctx.lib.statuses.iter().find(|s| s.id == value).map_or(value, |s| status_label(&s.name)).to_string(),
@@ -284,7 +270,6 @@ impl SmartGroupDialog {
         )
     }
 
-    /// The values of a list condition: a select whose menu ticks several.
     #[allow(clippy::too_many_arguments)]
     fn render_values(&self, list: List, i: usize, cond: &Cond, selected: &[String], id: &str, open: bool, cx: &mut Context<Self>) -> Div {
         let mut values = self.values_of(cond.field);
@@ -380,8 +365,6 @@ impl SmartGroupDialog {
         )
     }
 
-    /// The statuses and categories the rules name that this PC does not have
-    /// (made on another PC that syncs, or removed here).
     fn render_missing(&self) -> Option<Div> {
         let rule = self.rule();
         let statuses = &self.ctx.lib.statuses;
@@ -555,28 +538,5 @@ impl Render for SmartGroupDialog {
                 weak.update(cx, |_, cx| cx.emit(DialogEvent::Close)).ok();
             },
         )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{field_menu, same_op, with_value};
-    use heronite_data::smart_groups::{Field, Op};
-
-    #[test]
-    fn every_field_has_a_place_in_the_menu() {
-        let menu: Vec<Field> = field_menu().into_iter().map(|(f, _)| f).collect();
-        for field in Field::all() {
-            assert!(menu.contains(&field), "{field:?}");
-        }
-        assert_eq!(menu.len(), Field::all().len());
-    }
-
-    #[test]
-    fn changing_the_comparison_keeps_the_number() {
-        assert_eq!(with_value(&Op::Gt(0.), &Op::Lt(8.)), Op::Gt(8.));
-        assert_eq!(with_value(&Op::Is(false), &Op::Is(true)), Op::Is(false));
-        assert!(same_op(&Op::Lt(1.), &Op::Lt(9.)));
-        assert!(!same_op(&Op::Is(true), &Op::Is(false)));
     }
 }

@@ -1,18 +1,4 @@
-//! Collection metadata and artwork backend: the registry of sources (IGDB,
-//! Steam, Lutris, the LaunchBox Games Database, store and Playnite
-//! details, plus pictures (SteamGridDB, libretro-thumbnails) and extras; `platforms` and `rom_names` for emulated games), when
-//! a match is sure enough to save (`confidence`) and the review queue of the
-//! others (`review`), the per-field merge, details editing, custom art,
-//! Steam details/hero caches, covers, web image search and HowLongToBeat.
-//!
-//! Port of Heronite's `src/local-library/{metadata,art,heroes,covers,
-//! steam-details,web-images}`
-//! (<https://github.com/RafaelGoulartB/HeroicGamesLauncher>) and the HLTB part of
-//! `src/backend/wiki_game_info`. Every write goes through
-//! `heronite_data::json_store` (or an atomic file write for images and the
-//! Steam details cache) into the data folder, in the formats Heronite used.
-//!
-//! Everything is blocking (`ureq`); call from worker threads.
+//! Collection metadata and artwork backend.
 
 pub mod art;
 pub mod confidence;

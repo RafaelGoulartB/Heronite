@@ -1,6 +1,3 @@
-//! The game's recent captures: a strip on Home, a grid on the Screenshots
-//! tab (↓ from "Take screenshot" enters it) and a full-size viewer.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -12,7 +9,6 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::ui::icon;
 
-/// Captures on Home.
 const RECENT: usize = 3;
 pub(super) const COLS: usize = 2;
 

@@ -1,15 +1,7 @@
-//! Where the EA account's session (`heronite_clients::ea_account::Session`,
-//! the web session's cookies) lives, never in the clear: on Windows sealed
-//! with DPAPI for this user in `local_library/ea-account.bin`; elsewhere in
-//! the desktop's keyring (the Secret Service, through GPUI's credentials
-//! API), which is only asked when the account is read. Neither the session
-//! nor its sealed form is logged.
-
 use gpui_kit::*;
 use heronite_clients::ea_account::Session;
 use heronite_data::DataPaths;
 
-/// The keyring item's address (Linux).
 #[cfg_attr(windows, allow(dead_code))]
 const KEY: &str = "heronite://ea-account";
 
@@ -18,8 +10,7 @@ fn sealed_file(paths: &DataPaths) -> std::path::PathBuf {
     paths.local_meta().with_file_name("ea-account.bin")
 }
 
-/// The kept session; `None` when there is none (or it cannot be opened:
-/// another user's, another PC's, which is the same as signed out).
+/// The kept session; `None` when there is none (or it cannot be opened: another user's, another PC's, which is the same as signed out).
 pub fn load(paths: &DataPaths, cx: &App) -> Task<Result<Option<Session>, String>> {
     #[cfg(windows)]
     {
@@ -74,7 +65,6 @@ pub fn store(paths: &DataPaths, session: &Session, cx: &App) -> Task<Result<(), 
     }
 }
 
-/// Forgets the session.
 pub fn clear(paths: &DataPaths, cx: &App) -> Task<Result<(), String>> {
     #[cfg(windows)]
     {

@@ -1,7 +1,3 @@
-//! An install whose folder went away outside the app: point it at the folder
-//! the game was moved to, or take it off the installed list. Nothing is moved
-//! or deleted here; each store checks that the new folder holds the game.
-
 use gpui_kit::*;
 use heronite_epic::cmd::Legendary;
 use heronite_epic::ops as epic_ops;
@@ -11,8 +7,7 @@ use super::stores::{done, failed};
 use super::Downloads;
 
 impl Downloads {
-    /// The game's folder was moved or renamed by hand: the store now looks
-    /// for it in `folder`.
+    /// The game's folder was moved or renamed by hand: the store now looks for it in `folder`.
     pub fn relocate(&mut self, runner: &str, app_name: &str, folder: &str, cx: &mut Context<Self>) {
         if self.files_in_use(app_name, cx) {
             return;
@@ -39,8 +34,7 @@ impl Downloads {
         );
     }
 
-    /// Takes the game off the installed list without touching its files (its
-    /// folder is gone). The game stays in the library, ready to install again.
+    /// Takes the game off the installed list without touching its files (its folder is gone).
     pub fn forget_install(&mut self, runner: &str, app_name: &str, cx: &mut Context<Self>) {
         let (runner, app) = (runner.to_string(), app_name.to_string());
         self.run_task_then(

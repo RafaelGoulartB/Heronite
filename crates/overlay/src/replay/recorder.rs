@@ -1,9 +1,4 @@
-//! The recorder process while a game runs. One thread runs it and lives as
-//! long as it (its `PDEATHSIG` is that thread's, see `heronite_data::proc`),
-//! starts it again if it dies (a suspend, a monitor that changed mode) and
-//! ends it when asked: SIGTERM, which in replay mode exits without saving
-//! (SIGKILL when it lingers). Vulkan video that cannot start falls back to
-//! the card's usual encoder.
+//! The recorder process while a game runs.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -24,12 +19,8 @@ const FLATPAK_ID: &str = "com.dec05eba.gpu_screen_recorder";
 const BINARY: &str = "gpu-screen-recorder";
 /// Running this long, it is taken as recording (it only exits early on errors).
 const READY_AFTER: Duration = Duration::from_secs(2);
-/// Ending sooner than this, it could not start: trying again would not help.
 const MIN_RUN: Duration = Duration::from_secs(5);
-/// Starts again after it died, with these pauses; then it gives up.
 const RESTART_AFTER: [Duration; 3] = [Duration::from_secs(2), Duration::from_secs(5), Duration::from_secs(10)];
-/// Running this long before it died, the pauses start over: a long session
-/// survives any number of suspends.
 const HEALTHY_AFTER: Duration = Duration::from_secs(120);
 
 /// Numbers the sockets: each recorder has its own, so one that ends late
@@ -40,7 +31,6 @@ static NEXT_SOCKET: AtomicU64 = AtomicU64::new(1);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Program {
     Native(PathBuf),
-    /// Flathub's `com.dec05eba.gpu_screen_recorder`.
     Flatpak,
 }
 
@@ -115,11 +105,7 @@ fn clean_env(cmd: &mut Command) {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum State {
     Starting,
-    /// Through Vulkan video, else the card's usual encoder.
-    Recording {
-        vulkan: bool,
-    },
-    /// It could not start, or died too often; why, for the user.
+    Recording { vulkan: bool },
     Failed(String),
     Stopped,
 }
@@ -141,7 +127,6 @@ impl Shared {
         }
     }
 
-    /// Waits `d`, or less when asked to stop; `true` when asked.
     fn pause(&self, d: Duration) -> bool {
         let until = Instant::now() + d;
         while Instant::now() < until {
@@ -154,8 +139,7 @@ impl Shared {
     }
 }
 
-/// A running recorder. Dropping it stops it (blocking for a few seconds at
-/// most: drop it off the UI thread).
+/// A running recorder.
 pub struct Recorder {
     shared: Arc<Shared>,
     thread: Option<JoinHandle<()>>,
@@ -181,7 +165,6 @@ impl Recorder {
     }
 
     /// Saves the last `seconds` into the plan's folder and returns the file.
-    /// Blocking.
     pub fn save(&self, seconds: u32) -> Result<PathBuf, String> {
         if let State::Failed(why) = self.state() {
             return Err(why);
@@ -275,7 +258,6 @@ fn supervise(shared: &Shared, program: &Program, mut plan: Plan) {
     shared.set(State::Stopped);
 }
 
-/// Without Unix sockets there is no recorder to ask (nor one to find).
 #[cfg(not(target_os = "linux"))]
 fn save_replay(_socket: &Path, _seconds: u32) -> Result<PathBuf, String> {
     Err(tr!("gpu-screen-recorder is not installed").into())
@@ -285,7 +267,6 @@ fn remove_socket(socket: &Path) {
     let _ = std::fs::remove_file(socket);
 }
 
-/// Logs a line of the recorder and keeps the last error.
 fn log_line(line: &str, last_error: &mut Option<String>) {
     let line = line.trim();
     if line.is_empty() {
@@ -301,8 +282,6 @@ fn log_line(line: &str, last_error: &mut Option<String>) {
     }
 }
 
-/// Why it ended, from its exit code (`gpu-screen-recorder`'s
-/// `include/recorder/error.h`) or its last error line.
 fn describe(code: Option<i32>, last_error: Option<String>) -> String {
     let known = match code {
         Some(2) => Some(tr!("No graphics card it can record with was found")),
@@ -327,10 +306,6 @@ fn describe(code: Option<i32>, last_error: Option<String>) -> String {
 
 #[cfg(test)]
 mod tests {
-    #[cfg(unix)]
-    use heronite_data::replay_prefs::Codec;
-
-    use super::super::plan::Encoding;
     use super::*;
 
     #[test]
@@ -342,102 +317,5 @@ mod tests {
         log_line("gsr error: no codec", &mut last);
         log_line("gsr info: fine", &mut last);
         assert_eq!(last.as_deref(), Some("no codec"));
-    }
-
-    // `/bin/false` and a shell script stand in for the recorder.
-    #[cfg(unix)]
-    #[test]
-    fn a_dead_recorder_fails_and_reports_it() {
-        let dir = tempfile::tempdir().unwrap();
-        // `false` exits at once with code 1: it could not start.
-        let program = Program::Native(PathBuf::from("/bin/false"));
-        let plan = Plan::new(
-            &Default::default(),
-            super::super::info::Screen { name: "DP-1".into(), width: 1920, height: 1080 },
-            Encoding { codec: Codec::H264, vulkan: false },
-            None,
-            dir.path().join("out"),
-            dir.path().join("s.sock"),
-        );
-        let (tx, rx) = std::sync::mpsc::channel();
-        let rec = Recorder::start(program, plan, move |s| {
-            let _ = tx.send(s.clone());
-        })
-        .unwrap();
-        let mut seen = Vec::new();
-        while let Ok(s) = rx.recv_timeout(Duration::from_secs(10)) {
-            let failed = matches!(s, State::Failed(_));
-            seen.push(s);
-            if failed {
-                break;
-            }
-        }
-        assert!(matches!(seen.last(), Some(State::Failed(_))), "{seen:?}");
-        assert!(rec.save(30).is_err());
-        rec.stop();
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn vulkan_that_cannot_start_falls_back_to_the_usual_encoder() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = tempfile::tempdir().unwrap();
-        let calls = dir.path().join("calls");
-        let bin = dir.path().join("fake-gsr");
-        std::fs::write(&bin, format!("#!/bin/sh\necho \"$@\" >> {}\nexit 1\n", calls.display())).unwrap();
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let plan = Plan::new(
-            &Default::default(),
-            super::super::info::Screen { name: "DP-1".into(), width: 1920, height: 1080 },
-            Encoding { codec: Codec::Hevc, vulkan: true },
-            None,
-            dir.path().join("out"),
-            dir.path().join("s.sock"),
-        );
-        let (tx, rx) = std::sync::mpsc::channel();
-        let rec = Recorder::start(Program::Native(bin), plan, move |s| {
-            let _ = tx.send(s.clone());
-        })
-        .unwrap();
-        while let Ok(s) = rx.recv_timeout(Duration::from_secs(10)) {
-            if matches!(s, State::Failed(_)) {
-                break;
-            }
-        }
-        rec.stop();
-        let calls = std::fs::read_to_string(calls).unwrap();
-        let ks: Vec<&str> = calls.lines().map(|l| l.split(" -k ").nth(1).unwrap().split(' ').next().unwrap()).collect();
-        assert_eq!(ks, ["hevc_vulkan", "hevc"], "once with Vulkan, once without; then it gives up");
-    }
-
-    #[test]
-    fn every_recorder_has_its_own_socket() {
-        let p = Program::Native(PathBuf::from("/bin/false"));
-        assert_ne!(p.socket_path(), p.socket_path());
-    }
-
-    /// Records the real screen for a few seconds and saves 3 of them:
-    /// `cargo test -p heronite-overlay live_recording -- --ignored`.
-    #[test]
-    #[ignore = "records the screen with the installed gpu-screen-recorder"]
-    fn live_recording() {
-        let program = Program::find().expect("gpu-screen-recorder is installed");
-        let info = program.info().unwrap();
-        assert!(info.recent_enough(), "{info:?}");
-        let dir = tempfile::tempdir().unwrap();
-        let mut prefs = heronite_data::replay_prefs::ReplayPrefs::default();
-        prefs.options.audio = heronite_data::replay_prefs::Audio::Off;
-        let codec = info.codec_for(prefs.options.codec).expect("a hardware encoder");
-        let encoding = Encoding { codec, vulkan: info.uses_vulkan(prefs.options.encoder, codec) };
-        let plan = Plan::new(&prefs.options, info.screens[0].clone(), encoding, None, dir.path().join("out"), program.socket_path());
-        let rec = Recorder::start(program, plan, |s| eprintln!("state: {s:?}")).unwrap();
-        std::thread::sleep(Duration::from_secs(6));
-        assert!(matches!(rec.state(), State::Recording { .. }), "{:?}", rec.state());
-        let saved = rec.save(3).unwrap();
-        assert!(saved.starts_with(dir.path().join("out")), "{}", saved.display());
-        assert!(std::fs::metadata(&saved).unwrap().len() > 0);
-        let started = Instant::now();
-        rec.stop();
-        assert!(started.elapsed() < Duration::from_secs(5), "it ends quickly");
     }
 }

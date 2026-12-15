@@ -1,6 +1,3 @@
-//! Times and sizes of the Downloads page: what is left, when it ends, when
-//! each waiting element starts and how long ago one finished.
-
 use chrono::{Duration, Local, TimeZone};
 use heronite_epic::progress::Progress;
 use heronite_epic::queue::DmElement;
@@ -35,9 +32,6 @@ pub(super) fn current_eta(el: &DmElement, progress: Option<&Progress>, speed: f6
     })
 }
 
-/// Seconds from now until each waiting element starts (`waiting` in queue
-/// order), when the current one ends in `current_eta` and the rest download
-/// at `speed` MiB/s. `None` from the first element with no known size.
 pub(super) fn starts_in(current_eta: u64, waiting: &[DmElement], speed: f64) -> Vec<Option<u64>> {
     let mut at = Some(current_eta);
     waiting
@@ -85,10 +79,6 @@ mod tests {
         let told = Progress { eta: "00:01:40".into(), ..half.clone() };
         assert_eq!(current_eta(&e, Some(&told), 512.), Some(100));
         assert_eq!(current_eta(&e, None, 0.), None);
-    }
-
-    #[test]
-    fn waiting_elements_start_one_after_the_other() {
         let waiting = [el("1 GiB"), el("2 GiB"), el("?"), el("1 GiB")];
         assert_eq!(starts_in(10, &waiting, 1024.), [Some(10), Some(11), Some(13), None]);
         assert_eq!(starts_in(10, &waiting[..1], 0.), [Some(10)]);

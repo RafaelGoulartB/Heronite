@@ -1,23 +1,3 @@
-//! Image pipeline for the Heronite Collection screen.
-//!
-//! * [`load_cover`]  - object-fit *cover* tile art at exact physical size.
-//! * [`load_fit`]    - whole image inside a box, aspect and transparency kept (logos).
-//! * [`load_stage`]  - full-window blurred + saturated background.
-//! * [`load_panel_glass`] - stronger blur variant used behind translucent panels.
-//! * [`Loader`]      - bounded, prioritised, de-duplicating background loader.
-//! * [`thumbs`]      - persistent resized-image cache (+ [`evict_lru`]).
-//!
-//! # Pixel format (GPUI)
-//! [`Decoded::bgra`] is exactly what `gpui::RenderImage::new` expects: 4 bytes
-//! per pixel in **B, G, R, A** order, tightly packed, row-major, **straight
-//! (non-premultiplied) alpha** - the same layout GPUI itself produces by
-//! `into_rgba8()` + swapping bytes 0 and 2 (`gpui-pre-0.3.8/src/elements/img.rs`
-//! and `platform.rs::decode_static_image`); GPUI's shader premultiplies on the
-//! GPU. Covers are opaque (A = 255) unless the source PNG/WebP has transparency.
-//! Wrap without copying:
-//! `image::Frame::new(decoded.into_image_buffer())` (the `image` crate is the
-//! same 0.25 line GPUI uses, so the types are identical).
-
 pub mod animation;
 mod avif;
 mod decode;
@@ -83,15 +63,8 @@ pub const REFLECTION_PART: f32 = 0.3;
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ImageRef {
     File(PathBuf),
-    /// Fetched through Heronite's shared `images-cache` (see [`Opts::images_cache_dir`]).
     Url(String),
-    /// The first file called `name` in `dir` or in one of its sub-folders
-    /// (Steam keeps a game's art in hashed folders it names itself). Looked
-    /// up by the loader's worker, never on the UI thread.
-    Find {
-        dir: PathBuf,
-        name: String,
-    },
+    Find { dir: PathBuf, name: String },
 }
 
 impl ImageRef {
@@ -141,29 +114,11 @@ impl Decoded {
 /// What to produce from a source image.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Variant {
-    /// Plain cover resize to the exact target.
     Cover,
-    /// The whole image inside the box, aspect ratio and transparency kept (no
-    /// crop, no blur) and never enlarged: a logo. The result is smaller than
-    /// the target unless the image fills it on one axis. With an `ink` (RGB),
-    /// the light, colourless parts of the image (the white of a logo) turn to
-    /// it: a logo on a light surface, where white would vanish.
     Fit { ink: Option<[u8; 3]> },
-    /// Full-window background: cover + `blur(blur_px) saturate(saturation)`.
     Stage { blur_px: f32, saturation: f32 },
-    /// Same as `Stage` but cached separately; meant for a stronger blur.
     Glass { blur_px: f32, saturation: f32 },
-    /// `Stage` for art that sits behind text (the Collection background):
-    /// its brightest parts are also rolled off ([`fx::compress_highlights`]
-    /// with [`backdrop_knee_cap`] of `rolloff`, 0-1, see [`backdrop_rolloff`])
-    /// so white text stays legible over white or bright art, while darker art
-    /// is untouched. A `rolloff` of 0 is exactly `Stage`.
     Backdrop { blur_px: f32, saturation: f32, rolloff: f32 },
-    /// A cover's reflection on a glossy floor (console mode's Carousel): the
-    /// image covered to the target like [`Variant::Cover`], then its bottom
-    /// [`REFLECTION_PART`] upside down, softened and fading out downwards
-    /// (opaque at the top row, clear at the last). The result is `target_w`
-    /// wide and that part of `target_h` high.
     Reflection,
 }
 
@@ -253,12 +208,6 @@ pub fn load_fit(chain: &[ImageRef], target_w: u32, target_h: u32, opts: &Opts) -
 
 /// Full-window background: cover-fit to `target_w x target_h`, Gaussian blur of
 /// `blur_px` and CSS `saturate(saturation)`.
-///
-/// `blur_px` is in **physical pixels at the target resolution** (CSS blur
-/// radius x scale factor). The raster is rendered at reduced resolution (see
-/// [`geometry::stage_size`]) with the blur scaled accordingly; the returned
-/// `Decoded` therefore has the target's aspect ratio but fewer pixels - draw it
-/// stretched to the window and let the GPU upscale it.
 pub fn load_stage(chain: &[ImageRef], target_w: u32, target_h: u32, blur_px: f32, saturation: f32, opts: &Opts) -> Result<Decoded> {
     load(chain, target_w, target_h, Variant::Stage { blur_px, saturation }, opts)
 }
@@ -284,11 +233,6 @@ pub fn load_panel_glass(chain: &[ImageRef], target_w: u32, target_h: u32, blur_p
 }
 
 /// Generic entry point behind the `load_*` helpers.
-///
-/// Chain semantics: candidates are tried in order; for each, the thumb cache
-/// is consulted first (a hit returns immediately), then the source is decoded
-/// (downloading URLs into the shared cache if needed). The first candidate that
-/// yields an image wins and its result is stored in the thumb cache.
 pub fn load(chain: &[ImageRef], target_w: u32, target_h: u32, variant: Variant, opts: &Opts) -> Result<Decoded> {
     if chain.is_empty() {
         return Err(ImageError::NoCandidates);
@@ -352,7 +296,6 @@ pub fn load(chain: &[ImageRef], target_w: u32, target_h: u32, variant: Variant, 
     Err(ImageError::AllFailed(errors))
 }
 
-/// A file's bytes, or its first frame's when it is a video.
 fn file_bytes(path: &std::path::Path, opts: &Opts) -> Result<Vec<u8>> {
     // A video can be hundreds of MB: only its first bytes are read here.
     let mut head = [0u8; 16];
@@ -366,9 +309,6 @@ fn file_bytes(path: &std::path::Path, opts: &Opts) -> Result<Vec<u8>> {
     fetch::read_file(path)
 }
 
-/// A downloaded picture's bytes, or its first frame's when it is a video
-/// (SteamGridDB's animated art previews are WebM), read by
-/// [`Opts::video_still`] from the download kept in the cache.
 fn url_picture_bytes(url: &str, opts: &Opts) -> Result<Vec<u8>> {
     let bytes = fetch::url_bytes(url, opts)?;
     if !animation::is_video(&bytes) {

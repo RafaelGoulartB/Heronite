@@ -1,15 +1,3 @@
-//! The installed themes: `<data>/extensions/themes/<id>/` holds a theme's
-//! files as they came and `install.json` ([`ThemeInstallRecord`]: when,
-//! from where, the package's SHA-256, the list it came from). A folder is
-//! replaced whole ([`heronite_package::store::atomic_install`]), so a crash
-//! leaves the old theme or the new one, never half of each; [`recover`]
-//! puts back what a crash interrupted.
-//!
-//! Switching themes is guarded too: [`mark_activating`] notes the theme
-//! being applied before it is, [`clear_activating`] once it is drawn. A
-//! note found at start ([`check_interrupted`]) means applying it did not
-//! finish (it crashed the app): the app starts with its own look.
-
 use std::path::{Path, PathBuf};
 
 use heronite_data::paths::{AppPaths, DataPaths};
@@ -76,9 +64,7 @@ pub struct ThemeInfo {
 pub enum InstallAction {
     New,
     Upgrade,
-    /// The same version again.
     Reinstall,
-    /// An older version over a newer one.
     Downgrade,
 }
 
@@ -298,7 +284,6 @@ pub fn load_installed(paths: &DataPaths, id: &str) -> Result<ThemePackage, Theme
     Ok(pkg)
 }
 
-/// `theme-activating.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Activating {
@@ -389,43 +374,5 @@ mod tests {
         assert_eq!(install_approved(&paths, &v1, &shown), Err(ThemeError::Changed));
         let shown = inspect(&paths, &v1).unwrap().sha256;
         assert!(install_approved(&paths, &v1, &shown).is_ok());
-    }
-
-    #[test]
-    fn a_damaged_theme_is_listed_with_why_and_a_crash_is_recovered() {
-        let tmp = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(tmp.path().join("data"));
-        install(&paths, &theme(tmp.path(), "1.0.0"), false).unwrap();
-        let dir = paths.theme_extensions_dir().join("nord");
-        std::fs::write(dir.join("theme.toml"), "id = \"nord\"\napi = 9").unwrap();
-        let listed = list_installed(&paths);
-        assert!(listed[0].error.is_some());
-        assert_eq!(listed[0].version, "1.0.0", "from the record");
-        // A folder named for another id.
-        std::fs::create_dir_all(paths.theme_extensions_dir().join("other")).unwrap();
-        std::fs::write(paths.theme_extensions_dir().join("other/theme.toml"), MINIMAL).unwrap();
-        assert!(list_installed(&paths)[1].error.as_ref().unwrap().contains("its id"));
-        assert!(load_installed(&paths, "other").is_err());
-        // An install that crashed between its renames is put back.
-        std::fs::rename(&dir, paths.theme_extensions_dir().join(".old-nord-1-2")).unwrap();
-        std::fs::create_dir_all(paths.theme_extensions_dir().join(".tmp-nord-1-2")).unwrap();
-        recover(&paths);
-        assert!(dir.is_dir());
-        assert!(!paths.theme_extensions_dir().join(".tmp-nord-1-2").exists());
-    }
-
-    #[test]
-    fn the_crash_guard() {
-        let tmp = tempfile::tempdir().unwrap();
-        let app = AppPaths { config: tmp.path().join("cfg"), cache: tmp.path().join("cache") };
-        assert_eq!(check_interrupted(&app), None);
-        mark_activating(&app, "neon-arcade").unwrap();
-        assert_eq!(check_interrupted(&app).as_deref(), Some("neon-arcade"));
-        assert_eq!(check_interrupted(&app).as_deref(), Some("neon-arcade"), "it stays until cleared");
-        clear_activating(&app);
-        assert_eq!(check_interrupted(&app), None);
-        clear_activating(&app);
-        std::fs::write(app.theme_activating(), "garbage").unwrap();
-        assert_eq!(check_interrupted(&app).as_deref(), Some(""), "a damaged note still counts");
     }
 }

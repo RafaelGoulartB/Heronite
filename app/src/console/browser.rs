@@ -1,8 +1,3 @@
-//! Folder / file picker for console mode (the desktop uses the portal file
-//! chooser, which a controller cannot drive). A opens a folder or picks a
-//! file, X uses the current folder, Y jumps home, B goes up (cancels at the
-//! top). Folders are read off the UI thread.
-
 use std::path::{Path, PathBuf};
 
 use gpui_kit::prelude::*;

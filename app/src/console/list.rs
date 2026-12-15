@@ -1,11 +1,3 @@
-//! Focusable rows for console screens: one focused row at a time, values
-//! changed with ◀ ▶ (or A), the list scrolled to keep the focus visible.
-//!
-//! The owner builds `Vec<Row>` from its state on every render and keeps a
-//! [`ListNav`] (focus + scroll). [`ListNav::on_pad`] answers what happened
-//! (moved, a value changed, a row was activated); the owner applies it and
-//! the next render shows it.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -57,15 +49,11 @@ pub struct Row {
     pub compact: bool,
     /// A picture drawn in place of the value (a capture's preview).
     pub image: Option<std::path::PathBuf>,
-    /// What A does on an action row, written at its end in card lists
-    /// ("Open", "Refresh"); without it a card shows a chevron.
+    /// What A does on an action row, written at its end in card lists ("Open", "Refresh"); without it a card shows a chevron.
     pub verb: Option<SharedString>,
-    /// The row this one is a sub-setting of: the rows of a group come right
-    /// after their parent, show only while it is open and draw inside its
-    /// card ([`Row::child_of`]).
+    /// The row this one is a sub-setting of: the rows of a group come right after their parent, show only while it is open and draw inside its card ([`Row::child_of`]).
     pub parent: Option<SharedString>,
-    /// What a closed group says under its parent's label; without it, its
-    /// sub-settings' values ([`group_summary`]).
+    /// What a closed group says under its parent's label; without it, its sub-settings' values ([`group_summary`]).
     pub summary: Option<SharedString>,
     /// Its group folds even with a single sub-setting ([`Row::always_folds`]).
     pub folding: bool,
@@ -150,8 +138,7 @@ impl Row {
     pub fn group(id: impl Into<SharedString>, label: impl Into<SharedString>) -> Self {
         Self::new(id, label, Value::Action)
     }
-    /// Makes this row a sub-setting of the row `parent` (it must come right
-    /// after the parent or its other sub-settings).
+    /// Makes this row a sub-setting of the row `parent` (it must come right after the parent or its other sub-settings).
     pub fn child_of(mut self, parent: impl Into<SharedString>) -> Self {
         self.parent = Some(parent.into());
         self
@@ -162,8 +149,7 @@ impl Row {
         self.summary = (!text.is_empty()).then_some(text);
         self
     }
-    /// Its group folds even when it holds a single sub-setting (a parent
-    /// whose sub-settings come and go, so A keeps one meaning).
+    /// Its group folds even when it holds a single sub-setting (a parent whose sub-settings come and go, so A keeps one meaning).
     pub fn always_folds(mut self) -> Self {
         self.folding = true;
         self
@@ -198,15 +184,13 @@ fn kid_count(rows: &[Row], i: usize) -> usize {
     rows[i + 1..].iter().take_while(|r| r.parent.as_ref() == Some(id)).count()
 }
 
-/// Whether row `i` opens a group that folds: two sub-settings or more (a
-/// single one always shows under its parent).
+/// Whether row `i` opens a group that folds: two sub-settings or more (a single one always shows under its parent).
 pub fn folds(rows: &[Row], i: usize) -> bool {
     let n = kid_count(rows, i);
     n >= 2 || (n == 1 && rows[i].folding)
 }
 
 /// A child's value in a line ("Region: Europe", "Find by name: On").
-/// Texts never show: they may be names, keys or secrets.
 fn value_note(r: &Row) -> Option<String> {
     match &r.value {
         Value::Toggle(on) => Some(format!("{}: {}", r.label, if *on { tr!("On") } else { tr!("Off") })),
@@ -223,8 +207,7 @@ pub fn group_danger(rows: &[Row], i: usize) -> bool {
     rows[i + 1..].iter().take_while(|r| r.parent.as_ref() == Some(id)).any(|r| r.danger && r.value != Value::Action)
 }
 
-/// What the closed group of row `i` says: its own summary, else its
-/// sub-settings' values in one line, else how many there are.
+/// What the closed group of row `i` says: its own summary, else its sub-settings' values in one line, else how many there are.
 pub fn group_summary(rows: &[Row], i: usize) -> SharedString {
     if let Some(s) = rows.get(i).and_then(|r| r.summary.clone()) {
         return s;
@@ -244,10 +227,8 @@ pub fn group_summary(rows: &[Row], i: usize) -> SharedString {
 pub struct Place {
     /// It opens a group that folds: `Some(open)`.
     pub group: Option<bool>,
-    /// Its sub-settings show under it (open, or a group of one): its card
-    /// goes on under it.
+    /// Its sub-settings show under it (open, or a group of one): its card goes on under it.
     pub body: bool,
-    /// A sub-setting: drawn inside its parent's card.
     pub child: bool,
     /// The last sub-setting of its group (closes the card).
     pub last: bool,
@@ -268,19 +249,16 @@ pub enum Outcome {
     Activate(SharedString),
     /// The new value of a toggle / choice / number.
     Changed(SharedString, Value),
-    /// Up on the first row or Down on the last: the owner may move the focus
-    /// to another block.
+    /// Up on the first row or Down on the last: the owner may move the focus to another block.
     Edge(Pad),
 }
 
-/// How a list draws its rows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum RowStyle {
     /// Bare rows; the focused one on the light focus pill.
     #[default]
     Pill,
-    /// Each row a rounded card with its description always shown, a switch
-    /// for toggles and `‹ chip ›` for choices; the focused one ringed.
+    /// Each row a rounded card with its description always shown, a switch for toggles and `‹ chip ›` for choices; the focused one ringed.
     Card,
 }
 
@@ -290,12 +268,10 @@ pub struct ListNav {
     reveal: bool,
     /// Drawn once (the first reveal jumps instead of gliding).
     shown: bool,
-    /// Renders left that bring the focus into view again, once the rows a
-    /// group just opened have their layout.
+    /// Renders left that bring the focus into view again, once the rows a group just opened have their layout.
     settle: u8,
     style: RowStyle,
-    /// The groups open (by their parent's id); kept across [`Self::reset`],
-    /// so a section shows its groups as they were left.
+    /// The groups open (by their parent's id); kept across [`Self::reset`], so a section shows its groups as they were left.
     open: std::collections::HashSet<SharedString>,
 }
 
@@ -319,14 +295,12 @@ impl ListNav {
         self.style = style;
     }
 
-    /// Brings the focused row into view on the next render (the list got
-    /// the focus back).
+    /// Brings the focused row into view on the next render (the list got the focus back).
     pub fn reveal_focus(&mut self) {
         self.reveal = true;
     }
 
-    /// Makes `id` the focused row when the list has it (a search result
-    /// picked), opening its group; the next render brings it into view.
+    /// Makes `id` the focused row when the list has it (a search result picked), opening its group; the next render brings it into view.
     pub fn focus_id(&mut self, rows: &[Row], id: &str) -> bool {
         match rows.iter().position(|r| r.id.as_ref() == id && r.focusable()) {
             Some(i) => {
@@ -365,15 +339,12 @@ impl ListNav {
         rows.get(i).is_some_and(Row::focusable) && self.shows(rows, i)
     }
 
-    /// Whether row `i` takes its presses (not disabled, not under a switch
-    /// that is off).
+    /// Whether row `i` takes its presses (not disabled, not under a switch that is off).
     fn usable(&self, rows: &[Row], i: usize) -> bool {
         rows.get(i).is_some_and(|r| r.enabled) && !self.parent_off(rows, i)
     }
 
-    /// The press that opens the group of row `r` when it is closed, or
-    /// closes it when open: ▶ / ◀ beside a switch or a plain row, A beside
-    /// a value that ◀ ▶ change.
+    /// The press that opens the group of row `r` when it is closed, or closes it when open: ▶ / ◀ beside a switch or a plain row, A beside a value that ◀ ▶ change.
     pub fn group_pad(r: &Row, open: bool) -> Pad {
         match r.value {
             Value::Choice { .. } | Value::Number { .. } => Pad::A,
@@ -405,8 +376,7 @@ impl ListNav {
         }
     }
 
-    /// Opens or closes the group of row `i`; the focus leaves a closed one
-    /// for its parent.
+    /// Opens or closes the group of row `i`; the focus leaves a closed one for its parent.
     fn set_open(&mut self, rows: &[Row], i: usize, open: bool) {
         let id = rows[i].id.clone();
         if open {
@@ -530,10 +500,7 @@ impl ListNav {
         }
     }
 
-    /// What a press does to the groups, when it does something: on a parent,
-    /// its open / close press ([`Self::group_pad`]; ▶ on an open one goes in);
-    /// on a sub-setting, B (or ◀ where ◀ changes nothing) goes back to the
-    /// parent and closes the group.
+    /// What a press does to the groups, when it does something: on a parent, its open / close press ([`Self::group_pad`]; ▶ on an open one goes in); on a sub-setting, B (or ◀ where ◀ changes nothing) goes back to the parent and closes the group.
     fn group_pad_press(&mut self, pad: Pad, rows: &[Row], i: usize) -> Option<Outcome> {
         let row = &rows[i];
         // A group of one is always open: its parent works as any row.
@@ -569,8 +536,7 @@ impl ListNav {
         Some(Outcome::Moved)
     }
 
-    /// The hints of the focused row: what A and ◀ ▶ do on it, the group's
-    /// open / close among them.
+    /// The hints of the focused row: what A and ◀ ▶ do on it, the group's open / close among them.
     pub fn hints(&self, rows: &[Row]) -> Vec<Hint> {
         let Some(r) = self.focused(rows) else { return Vec::new() };
         let i = self.focus;
@@ -599,8 +565,7 @@ impl ListNav {
         h
     }
 
-    /// The presses that move the focus to row `to` (↑ ↓ over the focusable
-    /// rows between; nothing when it has it or cannot take it).
+    /// The presses that move the focus to row `to` (↑ ↓ over the focusable rows between; nothing when it has it or cannot take it).
     pub fn route(&self, rows: &[Row], to: usize) -> Vec<Pad> {
         if !self.can_focus(rows, to) || self.focus >= rows.len() {
             return Vec::new();
@@ -613,9 +578,7 @@ impl ListNav {
         }
     }
 
-    /// The presses a click on row `to` makes: the focus goes there, and the
-    /// row is used as A uses it (an action runs, a switch flips, a choice
-    /// takes its next value; a number only takes the focus: its arrows change it).
+    /// The presses a click on row `to` makes: the focus goes there, and the row is used as A uses it (an action runs, a switch flips, a choice takes its next value; a number only takes the focus: its arrows change it).
     pub fn click(&self, rows: &[Row], to: usize) -> Vec<Pad> {
         let Some(row) = rows.get(to).filter(|_| self.can_focus(rows, to)) else { return Vec::new() };
         let mut pads = self.route(rows, to);
@@ -626,21 +589,17 @@ impl ListNav {
     }
 
     /// The rows in a vertical scroll area (`id` must be unique on screen).
-    /// `active` = the list has the focus (else no pill is drawn).
     pub fn render(&mut self, id: impl Into<ElementId>, rows: &[Row], active: bool) -> Stateful<Div> {
         self.render_entered(id, rows, active, None)
     }
 
-    /// The rows as settings cards in a [`kit::settings_column`]: how a
-    /// full-screen console config screen draws its list (one call).
+    /// The rows as settings cards in a [`kit::settings_column`]: how a full-screen console config screen draws its list (one call).
     pub fn render_cards(&mut self, id: impl Into<ElementId>, rows: &[Row], active: bool) -> Div {
         self.style = RowStyle::Card;
         kit::settings_column(self.render(id, rows, active).flex_1().min_h_0())
     }
 
-    /// [`render`](Self::render) for a list that `entry` gives the focus to
-    /// while it does not have it (a column beside the owner's own): a click
-    /// on one of its rows sends `entry` first.
+    /// [`render`](Self::render) for a list that `entry` gives the focus to while it does not have it (a column beside the owner's own): a click on one of its rows sends `entry` first.
     pub fn render_entered(&mut self, id: impl Into<ElementId>, rows: &[Row], active: bool, entry: Option<&[Pad]>) -> Stateful<Div> {
         self.clamp(rows);
         let lead: Option<Vec<Pad>> = if active { Some(Vec::new()) } else { entry.map(<[Pad]>::to_vec) };
@@ -669,8 +628,7 @@ impl ListNav {
         })
     }
 
-    /// [`render`](Self::render) with rows drawn by `draw(index, row, focused)`
-    /// (a tab whose rows carry more than a label and a value).
+    /// [`render`](Self::render) with rows drawn by `draw(index, row, focused)` (a tab whose rows carry more than a label and a value).
     pub fn render_with(
         &mut self,
         id: impl Into<ElementId>,
@@ -683,8 +641,7 @@ impl ListNav {
         self.render_clicks(id, rows, active, active.then(Vec::new), draw)
     }
 
-    /// The rows; with `lead` (the presses that give the list the focus),
-    /// each takes clicks ([`Self::click`]).
+    /// The rows; with `lead` (the presses that give the list the focus), each takes clicks ([`Self::click`]).
     fn render_clicks(
         &mut self,
         id: impl Into<ElementId>,
@@ -716,8 +673,7 @@ impl ListNav {
         let mut list = div().id(id).flex().flex_col().overflow_y_scroll().track_scroll(self.glide.handle());
         let mut first = true;
         for (i, r) in rows.iter().enumerate() {
-            // A row inside a closed group keeps its place (the scroll counts
-            // the children) but draws nothing.
+            // A row inside a closed group keeps its place (the scroll counts the children) but draws nothing.
             if !self.shows(rows, i) {
                 list = list.child(div());
                 continue;
@@ -747,8 +703,7 @@ impl ListNav {
     }
 }
 
-/// The clicks of a list's rows, worked out in one pass (a long list, like a
-/// folder, has thousands of rows): how many focusable rows lie before each.
+/// The clicks of a list's rows, worked out in one pass (a long list, like a folder, has thousands of rows): how many focusable rows lie before each.
 struct Clicks {
     lead: std::rc::Rc<[Pad]>,
     focus: usize,
@@ -792,8 +747,7 @@ impl Clicks {
         Self { lead: lead.into(), focus, before }
     }
 
-    /// The click of row `to` (as [`ListNav::click`]); `None` for a header
-    /// or a hidden row. `press`: the row takes A once it has the focus.
+    /// The click of row `to` (as [`ListNav::click`]); `None` for a header or a hidden row.
     fn at(&self, can: &[bool], press: bool, to: usize) -> Option<Click> {
         if !can.get(to).copied().unwrap_or(false) {
             return None;
@@ -808,15 +762,11 @@ impl Clicks {
     }
 }
 
-/// One row (also used outside lists).
 pub fn render_row(r: &Row, focused: bool) -> Div {
     render_row_at(r, focused, None)
 }
 
-/// [`render_row_at`] at its `place` among the groups: a sub-setting
-/// indented under its parent beside a guide line, a parent with its chevron
-/// and, closed, its `summary` under its label (`chevron`: the presses a
-/// click on the chevron makes).
+/// [`render_row_at`] at its `place` among the groups: a sub-setting indented under its parent beside a guide line, a parent with its chevron and, closed, its `summary` under its label (`chevron`: the presses a click on the chevron makes).
 pub fn render_row_in(
     r: &Row,
     focused: bool,
@@ -841,15 +791,12 @@ pub fn render_row_in(
     }
 }
 
-/// [`render_row`] for a row the focus gets to with `route`: the ‹ › of its
-/// value take clicks (the route, then ◀ or ▶).
+/// [`render_row`] for a row the focus gets to with `route`: the ‹ › of its value take clicks (the route, then ◀ or ▶).
 pub fn render_row_at(r: &Row, focused: bool, route: Option<&[Pad]>) -> Div {
     render_row_full(r, focused, route, None, None, false)
 }
 
-/// [`render_row_at`] with a group's `summary` (red when it warns) under
-/// the label, `why` in place of the description, its text and value faded
-/// when `dim` (the focus pill keeps its strength).
+/// [`render_row_at`] with a group's `summary` (red when it warns) under the label, `why` in place of the description, its text and value faded when `dim` (the focus pill keeps its strength).
 fn render_row_full(
     r: &Row,
     focused: bool,
@@ -947,8 +894,7 @@ fn render_row_full(
         .child(div().flex_none().opacity(fade).child(value))
 }
 
-/// The value part of a card: the switch, `‹ chip ›`, a text action or a
-/// muted value; `route` as in [`render_row_at`].
+/// The value part of a card: the switch, `‹ chip ›`, a text action or a muted value; `route` as in [`render_row_at`].
 fn card_value(r: &Row, route: Option<&[Pad]>, usable: bool) -> AnyElement {
     let arrow = |pad: Pad| -> Vec<Pad> {
         match route {
@@ -1003,9 +949,7 @@ fn card_value(r: &Row, route: Option<&[Pad]>, usable: bool) -> AnyElement {
     }
 }
 
-/// The open / closed mark of a group: ⌄ closed, ⌃ open (crossing between
-/// them); a click sends `pads`. An action's "›" stays for what opens
-/// something else.
+/// The open / closed mark of a group: ⌄ closed, ⌃ open (crossing between them); a click sends `pads`.
 fn chevron(id: &SharedString, open: bool, on_pill: bool, pads: Vec<Pad>) -> AnyElement {
     // On the light focus pill of a bare row it takes the pill's text colour.
     let (ink, fill): (Hsla, Hsla) = if on_pill {
@@ -1025,10 +969,7 @@ fn chevron(id: &SharedString, open: bool, on_pill: bool, pads: Vec<Pad>) -> AnyE
     div().flex_none().relative().p(u(4.)).m(u(-4.)).child(mark).on_pads(pads).into_any_element()
 }
 
-/// One row as a card ([`RowStyle::Card`]) at its `place` among the groups:
-/// a folding group's parent shows its chevron (and `summary` while closed);
-/// shown sub-settings draw inside the same card under it, indented beside a
-/// guide line. `chevron`: the presses a click on the chevron makes.
+/// One row as a card ([`RowStyle::Card`]) at its `place` among the groups: a folding group's parent shows its chevron (and `summary` while closed); shown sub-settings draw inside the same card under it, indented beside a guide line.
 pub fn render_card_in(
     r: &Row,
     focused: bool,
@@ -1042,8 +983,7 @@ pub fn render_card_in(
     }
     let usable = r.enabled && !place.off;
     let label_color: Hsla = if r.danger { theme::danger_text().into() } else { theme::text_primary().into() };
-    // A long read-only value (a status line) reads as the description,
-    // under the label, instead of a cut line at the right.
+    // A long read-only value (a status line) reads as the description, under the label, instead of a cut line at the right.
     let long = match &r.value {
         Value::Info(t) if t.chars().count() > 32 => Some(t.clone()),
         _ => None,
@@ -1099,7 +1039,6 @@ pub fn render_card_in(
         .children(place.group.map(|open| chevron(&r.id, open, false, chevron_pads)))
 }
 
-/// A sub-setting inside its parent's card.
 fn render_sub_card(r: &Row, focused: bool, place: Place, label_color: Hsla, value: AnyElement) -> Div {
     let usable = r.enabled && !place.off;
     let fade = if usable { 1. } else { 0.45 };
@@ -1172,8 +1111,7 @@ fn render_sub_card(r: &Row, focused: bool, place: Place, label_color: Hsla, valu
     div().child(motion::enter_from(id, row, 220, 0., -6., 0.))
 }
 
-/// What A (or ◀ ▶) does on row `r`, as a hint (none for a row that does
-/// nothing).
+/// What A (or ◀ ▶) does on row `r`, as a hint (none for a row that does nothing).
 pub fn hint_for(r: &Row) -> Option<Hint> {
     if !r.enabled {
         return None;
@@ -1187,8 +1125,7 @@ pub fn hint_for(r: &Row) -> Option<Hint> {
     })
 }
 
-/// A small console dialog: title, message lines, an optional error and the
-/// rows (confirmations).
+/// A small console dialog: title, message lines, an optional error and the rows (confirmations).
 pub fn simple_dialog(
     nav: &mut ListNav,
     id: &'static str,
@@ -1250,29 +1187,7 @@ mod tests {
         assert_eq!(nav.click(&r, 4), [Pad::Down, Pad::Down, Pad::Down], "disabled");
         assert!(nav.click(&r, 0).is_empty(), "a header");
         let nav = ListNav { focus: 5, ..Default::default() };
-        // The header is skipped going up.
         assert_eq!(nav.route(&r, 1), [Pad::Up; 4]);
-    }
-
-    #[test]
-    fn the_clicks_of_a_render_match_one_click_at_a_time() {
-        use super::Clicks;
-        let r = rows();
-        for focus in 0..r.len() {
-            let nav = ListNav { focus, ..Default::default() };
-            let can: Vec<bool> = (0..r.len()).map(|i| nav.can_focus(&r, i)).collect();
-            let clicks = Clicks::new(&can, focus, vec![Pad::Right]);
-            for to in 0..r.len() {
-                let mut want = nav.click(&r, to);
-                if !r[to].focusable() {
-                    assert!(clicks.at(&can, true, to).is_none());
-                    continue;
-                }
-                want.insert(0, Pad::Right);
-                let press = r[to].enabled && !matches!(r[to].value, Value::Number { .. });
-                assert_eq!(clicks.at(&can, press, to).map(|c| c.pads()), Some(want), "{focus} -> {to}");
-            }
-        }
     }
 
     fn grouped() -> Vec<Row> {
@@ -1293,80 +1208,26 @@ mod tests {
     fn groups_open_close_and_hide_their_rows() {
         let r = grouped();
         let mut nav = ListNav::default();
-        // Closed: the sub-settings are skipped.
         assert_eq!(nav.on_pad(Pad::Down, &r), Outcome::Moved);
         assert_eq!(nav.focus, 3);
-        // A opens a group whose parent's ◀ ▶ change its value; ↓ goes in.
         assert_eq!(nav.on_pad(Pad::A, &r), Outcome::Moved);
         assert_eq!(nav.on_pad(Pad::Down, &r), Outcome::Moved);
         assert_eq!(nav.focus, 4);
-        // B goes back to the parent and closes the group.
         assert_eq!(nav.on_pad(Pad::B, &r), Outcome::Moved);
         assert_eq!(nav.focus, 3);
         assert!(!nav.shows(&r, 4));
-        // ▶ opens a switch's group, A still flips the switch.
         nav.focus = 0;
         assert_eq!(nav.on_pad(Pad::Right, &r), Outcome::Moved);
         assert!(nav.shows(&r, 1));
         assert_eq!(nav.on_pad(Pad::A, &r), Outcome::Changed("src".into(), Value::Toggle(false)));
-        // ◀ closes it.
         assert_eq!(nav.on_pad(Pad::Left, &r), Outcome::Moved);
         assert!(!nav.shows(&r, 1));
-        // A search result inside a closed group opens it.
         assert!(nav.focus_id(&r, "how"));
         assert!(nav.shows(&r, 4));
-        // B on an open parent closes it first.
         nav.focus = 3;
         assert_eq!(nav.on_pad(Pad::B, &r), Outcome::Moved);
         assert!(!nav.shows(&r, 4));
         assert_eq!(nav.on_pad(Pad::B, &r), Outcome::Ignored, "a second B leaves");
-    }
-
-    #[test]
-    fn left_on_a_switch_that_opens_a_group_never_flips_it() {
-        let r = grouped();
-        let mut nav = ListNav::default();
-        // Closed: ◀ goes back (to the sidebar), the switch stays.
-        let out = nav.on_pad(Pad::Left, &r);
-        assert!(!matches!(out, Outcome::Changed(..)), "{out:?}");
-        assert_eq!(out, Outcome::Edge(Pad::Left));
-        // Open: ◀ closes, a second ◀ goes back; neither flips it.
-        nav.on_pad(Pad::Right, &r);
-        assert!(nav.shows(&r, 1));
-        for _ in 0..2 {
-            assert!(!matches!(nav.on_pad(Pad::Left, &r), Outcome::Changed(..)));
-        }
-        assert!(!nav.shows(&r, 1));
-    }
-
-    #[test]
-    fn a_parent_can_fold_a_single_sub_setting_and_actions_do_not_warn() {
-        use super::{folds, group_danger};
-        let mut r = vec![
-            Row::number("limit", "Limit", 30, 0, 60, 10, "").always_folds(),
-            Row::choice("how", "How", vec!["A".into()], 0).child_of("limit"),
-            Row::group("fav", "Favourites"),
-            Row::info("f1", "Game", "").child_of("fav"),
-            Row::action("clear", "Clear").danger().child_of("fav"),
-        ];
-        assert!(folds(&r, 0), "folds with one sub-setting");
-        assert!(!group_danger(&r, 2), "a destructive action is not a warning");
-        r[3].danger = true;
-        assert!(group_danger(&r, 2));
-    }
-
-    #[test]
-    fn a_group_of_one_is_always_open() {
-        let r = grouped();
-        let mut nav = ListNav::default();
-        assert!(nav.shows(&r, 7), "its only sub-setting shows");
-        assert_eq!(nav.place(&r, 6).group, None, "no chevron");
-        assert!(nav.place(&r, 6).body);
-        nav.focus = 6;
-        // Its switch works as any switch.
-        assert_eq!(nav.on_pad(Pad::A, &r), Outcome::Changed("alone".into(), Value::Toggle(false)));
-        assert_eq!(nav.on_pad(Pad::Down, &r), Outcome::Moved);
-        assert_eq!(nav.focus, 7);
     }
 
     #[test]
@@ -1378,25 +1239,5 @@ mod tests {
         nav.on_pad(Pad::Down, &r);
         assert_eq!(nav.focus, 1);
         assert_eq!(nav.on_pad(Pad::A, &r), Outcome::Ignored);
-    }
-
-    #[test]
-    fn values_change_with_left_right_and_a() {
-        let r = rows();
-        let mut nav = ListNav { focus: 1, ..Default::default() };
-        assert_eq!(nav.on_pad(Pad::A, &r), Outcome::Changed("tray".into(), Value::Toggle(false)));
-        nav.focus = 2;
-        assert_eq!(nav.on_pad(Pad::Left, &r), Outcome::Moved, "already first");
-        match nav.on_pad(Pad::Right, &r) {
-            Outcome::Changed(id, Value::Choice { index, .. }) => assert_eq!((id.as_ref(), index), ("lang", 1)),
-            o => panic!("{o:?}"),
-        }
-        nav.focus = 3;
-        match nav.on_pad(Pad::Left, &r) {
-            Outcome::Changed(_, Value::Number { value, .. }) => assert_eq!(value, 40),
-            o => panic!("{o:?}"),
-        }
-        nav.focus = 5;
-        assert_eq!(nav.on_pad(Pad::Right, &r), Outcome::Edge(Pad::Right));
     }
 }

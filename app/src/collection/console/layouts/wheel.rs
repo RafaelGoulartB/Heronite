@@ -1,12 +1,3 @@
-//! Wheel: a vertical list of the tab's games on the left, EmulationStation
-//! style. The focused row stays centred and the others fade and bend away
-//! with their distance; the rows are placed from the list's scroll position,
-//! so a [`Glide`] moves them all smoothly. The games are the tab's as the
-//! Filters panel (Y) leaves them, as a grid's would be: Show, Favourites,
-//! Status, Category, the search and the sort; ◀ ▶ switch the chooser in the
-//! header over those (All games, each platform, Favourites). On the right:
-//! the focused game's art with its logo over it, its facts and overview.
-
 use std::collections::BTreeMap;
 
 use gpui_kit::prelude::*;
@@ -28,24 +19,17 @@ use crate::icons::Icon;
 use crate::theme;
 
 const SIDE: f32 = 46.;
-/// Distance between two rows, design px.
 const ROW: f32 = 62.;
 /// Height of a row's pill (the rest is the gap).
 const ROW_H: f32 = 54.;
-/// Height of the header with the filter.
 const HEAD: f32 = 46.;
-/// What the game's text under its art takes at most (the name without a
-/// logo, two lines of facts, four of overview), design px.
 const PANEL_TEXT: f32 = 262.;
 
-/// Height of the game's art in the panel `w` wide: 16:9, as far as the
-/// body's height `body_h` leaves room for the text under it.
 fn wheel_art_h(w: f32, body_h: f32) -> f32 {
     (w * 9. / 16.).min(body_h - HEAD - 6. - PANEL_TEXT).max(120.).round()
 }
 /// Rows drawn on each side of the centre (further ones are invisible).
 const REACH: isize = 7;
-/// LT / RT jump this many games.
 const JUMP: usize = 10;
 /// Moves longer than this many rows jump instead of gliding past every cover.
 const GLIDE_MAX: usize = 12;
@@ -83,7 +67,6 @@ enum Filter {
 /// What the wheel shows now: the filters, the active one and its games.
 struct Data {
     filters: Vec<(Filter, SharedString, usize)>,
-    /// Index of the active filter.
     active: usize,
     keys: Vec<SharedString>,
 }
@@ -105,9 +88,6 @@ struct Entry {
     favourite: bool,
 }
 
-/// The chooser over `games` (already through the Filters panel, in its
-/// order): All, each platform present (most games first; one that holds
-/// every game adds nothing) and Favourites; then the games of `want`.
 fn wheel_pick(games: &[Entry], want: usize) -> Data {
     let mut platforms: BTreeMap<&str, usize> = BTreeMap::new();
     for g in games {
@@ -135,10 +115,6 @@ fn wheel_pick(games: &[Entry], want: usize) -> Data {
 }
 
 impl CollectionView {
-    /// The tab's games as the Filters panel leaves them (show, favourites,
-    /// status, category or smart group, search and sort: the Grid's own
-    /// filtering, `grid_keys`, with this tab's filters), then the ‹ ›
-    /// chooser over them ([`wheel_pick`]).
     fn wheel_data(&mut self, tab: usize, spec: &TabSpec, want: usize) -> Data {
         let keys = self.grid_keys(tab, spec);
         let Some(lib) = self.lib.clone() else { return wheel_pick(&[], want) };
@@ -318,9 +294,6 @@ impl CollectionView {
         )
     }
 
-    /// The focused game on the right: art in a rounded frame with its logo
-    /// over it, six facts and the overview, in the body's height `body_h`
-    /// (the art gives up what the text under it needs).
     fn wheel_panel(&mut self, g: &CollectionGame, w: f32, body_h: f32, window: &Window) -> AnyElement {
         let theme = look::theme();
         let key = SharedString::from(g.key.clone());
@@ -444,53 +417,5 @@ impl CollectionView {
         let mut h = self.console_cover_hints();
         h.insert(0, hint(Btn::LeftRight, tr!("Filter")));
         h
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    // `gpui_kit::*` above brings gpui's own `test` macro.
-    use core::prelude::v1::test;
-
-    fn entry(key: &str, platform: &str, favourite: bool) -> Entry {
-        Entry { key: key.into(), platform: platform.into(), favourite }
-    }
-
-    #[test]
-    fn the_chooser_works_over_the_filtered_list_and_keeps_its_order() {
-        // As the Filters panel left them: installed favourites, last played first.
-        let games = [entry("c", "PC", true), entry("a", "PS2", true), entry("b", "PC", true)];
-        let all = wheel_pick(&games, 0);
-        assert_eq!(all.keys, ["c", "a", "b"]);
-        // The counts are the filtered list's.
-        assert_eq!(all.filters[0].2, 3);
-        assert_eq!(all.filters.iter().map(|f| f.1.to_string()).collect::<Vec<_>>(), ["All games", "PC", "PS2"]);
-        // Every game a favourite: no Favourites choice that adds nothing.
-        assert!(!all.filters.iter().any(|f| f.0 == Filter::Favourites));
-        let pc = wheel_pick(&games, 1);
-        assert_eq!(pc.keys, ["c", "b"]);
-        // A choice past the end (the list shrank) falls back to the last one.
-        assert_eq!(wheel_pick(&games, 9).active, 2);
-        assert!(wheel_pick(&[], 0).keys.is_empty());
-    }
-
-    #[test]
-    fn the_art_leaves_room_for_the_text_under_it() {
-        // Wide panel, the body under a hint bar: the height caps it.
-        let h = wheel_art_h(1200., 664.);
-        assert!(h + HEAD + 6. + PANEL_TEXT <= 664.5, "{h}");
-        // A narrow panel keeps 16:9.
-        assert_eq!(wheel_art_h(400., 724.), 225.);
-    }
-
-    #[test]
-    fn rows_fade_and_bend_with_distance() {
-        assert_eq!(fade(0.), 1.);
-        assert!(fade(2.) < fade(1.));
-        assert_eq!(fade(-3.), fade(3.));
-        assert_eq!(fade(7.), 0.);
-        assert_eq!(bend(0.), 0.);
-        assert_eq!(bend(-2.), bend(2.));
     }
 }

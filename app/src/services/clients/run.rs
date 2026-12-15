@@ -1,5 +1,3 @@
-//! Opening and closing a client, and following the process that opened it.
-
 use std::time::Instant;
 
 use gpui_kit::*;
@@ -14,8 +12,7 @@ impl Clients {
         self.open_with(client, false, cx);
     }
 
-    /// [`Self::open`] asked by the client's shortcut: Heronite's window may
-    /// not be on screen, so a failure is also a desktop notification.
+    /// [`Self::open`] asked by the client's shortcut: Heronite's window may not be on screen, so a failure is also a desktop notification.
     pub fn open_from_shortcut(&mut self, client: Client, cx: &mut Context<Self>) {
         self.open_with(client, true, cx);
     }
@@ -23,8 +20,7 @@ impl Clients {
     fn open_with(&mut self, client: Client, notify: bool, cx: &mut Context<Self>) {
         if self.frozen == Some(client) || self.state(client).busy() {
             log::info!("{}: not opened, it is busy", client.name());
-            // Opening already: a second click of the shortcut. Anything else
-            // would leave the click unanswered, the window may be hidden.
+            // Opening already: a second click of the shortcut.
             if notify && self.state(client).activity != Activity::Opening {
                 let text = tr!("{client} is busy right now. Try again in a moment.", client = client.name());
                 crate::system::notify::send("Heronite", text);
@@ -34,8 +30,7 @@ impl Clients {
         let st = self.state_mut(client);
         st.activity = Activity::Opening;
         st.notice = None;
-        // Clear any stale watch from a prior setup/game launch so the poller
-        // cannot expire `Activity::Opening` while umu is downloading.
+        // Clear any stale watch from a prior setup/game launch so the poller cannot expire `Activity::Opening` while umu is downloading.
         st.watched = false;
         st.opened_at = None;
         let paths = self.paths.clone();
@@ -71,8 +66,7 @@ impl Clients {
         cx.notify();
     }
 
-    /// Closes the client and what runs in its prefix (on Windows, its
-    /// programs), unless one of its games runs.
+    /// Closes the client and what runs in its prefix (on Windows, its programs), unless one of its games runs.
     pub fn close(&mut self, client: Client, cx: &mut Context<Self>) {
         if self.frozen == Some(client) || self.state(client).busy() {
             return;
@@ -112,10 +106,7 @@ impl Clients {
         cx.notify();
     }
 
-    /// Waits for the process that opened the client on a thread of its own
-    /// (it lives as long as the client when it started it, and ends at once
-    /// when it only handed the request to a client that was open), then
-    /// looks again.
+    /// Waits for the process that opened the client on a thread of its own (it lives as long as the client when it started it, and ends at once when it only handed the request to a client that was open), then looks again.
     fn reap(&mut self, client: Client, mut child: std::process::Child, cx: &mut Context<Self>) {
         let (tx, rx) = futures::channel::oneshot::channel();
         let spawned = std::thread::Builder::new().name("client-reaper".into()).spawn(move || {

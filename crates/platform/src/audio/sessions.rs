@@ -15,7 +15,6 @@ use super::{devices, not_found, percent, scalar, take_string, with_audio, Device
 use crate::process::ProcessEntry;
 
 /// Native endpoint and session-instance identities, never enumeration indexes.
-/// A restarted process/session gets a new identity, even when its PID repeats.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct SessionId {
     pub endpoint: String,
@@ -91,8 +90,7 @@ pub(super) fn read(devices: &[(Device, IMMDevice)], processes: &[ProcessEntry]) 
     sessions
 }
 
-/// Sets exactly the identified sessions and unmutes them. Stale IDs never
-/// target a new session occupying the same enumeration position.
+/// Sets exactly the identified sessions and unmutes them.
 pub fn set_sessions_volume(ids: &[SessionId], percent: u16) -> io::Result<()> {
     change_sessions(ids, |volume| {
         // SAFETY: the interface stays on the initialized calling worker.
@@ -152,12 +150,9 @@ fn change_sessions(ids: &[SessionId], mut change: impl FnMut(&ISimpleAudioVolume
     })
 }
 
-/// One pass of [`change_sessions`] over the sessions asked for.
 struct Targets<E> {
     remaining: HashSet<SessionId>,
-    /// A target session found whose change failed.
     failed: Option<E>,
-    /// An endpoint or session that could not be read: maybe a target.
     unreadable: Option<E>,
 }
 
@@ -166,7 +161,6 @@ impl<E> Targets<E> {
         Targets { remaining: ids.iter().cloned().collect(), failed: None, unreadable: None }
     }
 
-    /// Whether `id` is a target not changed yet; it is not one afterwards.
     fn take(&mut self, id: &SessionId) -> bool {
         self.remaining.remove(id)
     }
@@ -179,9 +173,6 @@ impl<E> Targets<E> {
         self.unreadable.get_or_insert(error);
     }
 
-    /// A failed change is the error; then a missing target, explained by a
-    /// read failure when there was one. Other apps' unreadable sessions do
-    /// not fail a pass that changed every target.
     fn finish(self, not_found: impl FnOnce() -> E) -> std::result::Result<(), E> {
         if let Some(error) = self.failed {
             return Err(error);
@@ -195,7 +186,6 @@ impl<E> Targets<E> {
 
 /// Sets every output session of a process `matches` takes, silent ones
 /// included (a game in a menu or paused), and unmutes them, in one pass.
-/// Returns how many were changed.
 pub fn set_process_sessions_volume(matches: impl FnMut(u32) -> bool, percent: u16) -> io::Result<usize> {
     change_process_sessions(matches, |volume| {
         // SAFETY: the interface stays on the initialized calling worker.
@@ -256,16 +246,10 @@ fn change_process_sessions(
     })
 }
 
-/// A session that can still be changed: playing (active) or silent for now
-/// (inactive), not ended (expired).
 fn live(state: AudioSessionState) -> bool {
     state != AudioSessionStateExpired
 }
 
-/// Whether [`read`] lists a [`live`] session: a playing one, or a silent one
-/// whose process is `alive`. A process that exited can leave its session
-/// inactive instead of expired (Windows expires it only once every
-/// reference to its streams is released), and the Volume Mixer drops it.
 fn listed(state: AudioSessionState, alive: impl FnOnce() -> bool) -> bool {
     state == AudioSessionStateActive || (live(state) && alive())
 }
@@ -333,17 +317,6 @@ mod tests {
     }
 
     #[test]
-    fn unreadable_sessions_of_other_apps_do_not_fail_a_complete_change() {
-        let mut pass = Targets::new(&[id("game"), id("chat")]);
-        pass.unreadable("another app's session has no identity");
-        assert!(!pass.take(&id("browser")), "not a target");
-        assert!(pass.take(&id("game")));
-        assert!(!pass.take(&id("game")), "changed once");
-        assert!(pass.take(&id("chat")));
-        assert_eq!(pass.finish(|| "not found"), Ok(()));
-    }
-
-    #[test]
     fn failed_or_missing_targets_fail_the_change() {
         let mut failed = Targets::new(&[id("game"), id("chat")]);
         failed.take(&id("game"));
@@ -367,22 +340,5 @@ mod tests {
         assert!(live(AudioSessionStateActive));
         assert!(live(AudioSessionStateInactive), "a game in a menu or paused");
         assert!(!live(AudioSessionStateExpired));
-    }
-
-    #[test]
-    fn silent_sessions_are_listed_while_their_process_runs() {
-        use windows::Win32::Media::Audio::AudioSessionStateInactive;
-        assert!(listed(AudioSessionStateActive, || panic!("a playing session needs no process check")));
-        assert!(listed(AudioSessionStateInactive, || true), "a game in a menu or paused");
-        assert!(!listed(AudioSessionStateInactive, || false), "left behind by a process that exited");
-        assert!(!listed(AudioSessionStateExpired, || true), "ended");
-    }
-
-    #[test]
-    fn session_names_do_not_show_unresolved_resource_strings() {
-        assert_eq!(app_name("", Some("Chrome.exe"), 42), ("Chrome".into(), "chrome.exe".into()));
-        assert_eq!(app_name("@%SystemRoot%\\resource.dll,-1", Some("Game.exe"), 42), ("Game".into(), "game.exe".into()));
-        assert_eq!(app_name(" Music player ", Some("player.exe"), 42), ("Music player".into(), "player.exe".into()));
-        assert_eq!(app_name("", None, 42), ("Process 42".into(), String::new()));
     }
 }

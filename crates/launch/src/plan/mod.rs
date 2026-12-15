@@ -1,7 +1,4 @@
 //! Launch plans: pure data describing *how* a game would be started.
-//!
-//! Building a plan never spawns anything. The [`crate::runtime::Launcher`]
-//! executes plans through a [`crate::runtime::Spawner`].
 
 mod build;
 mod context;

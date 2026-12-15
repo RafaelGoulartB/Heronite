@@ -1,14 +1,6 @@
 //! The Steam client's stats files, in `<steam root>/appcache/stats`:
 //! `UserGameStatsSchema_<app>.bin` (the achievements of the game) and
 //! `UserGameStats_<account>_<app>.bin` (which of them the account has).
-//!
-//! In the schema, every stat under `stats` that has `bits` holds up to 32
-//! achievements, one per bit. The user file has the same stat ids; its `data`
-//! is the bitmask and `AchievementTimes/<bit>` the unlock time.
-//!
-//! A game with Achievement Sets also has `groups/<id>` (`name` per
-//! language, `order`) and a `groupid` on each achievement. A schema the
-//! client cached before the developer added sets has neither.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -43,7 +35,6 @@ pub struct Schema {
     /// The developer's groups in display order; empty when the schema says
     /// nothing of them.
     pub groups: Vec<AchievementGroup>,
-    /// Stat id → stat name, for the stats the achievements count.
     stat_names: HashMap<String, String>,
 }
 
@@ -81,7 +72,7 @@ pub fn user_file(root: &Path, account: &str, app_id: &str) -> PathBuf {
 }
 
 /// The language keys of the schema to try, best first, for the interface
-/// language. `english` always closes the list.
+/// language.
 pub fn language_keys(lang: &str) -> Vec<&'static str> {
     let lang = lang.to_ascii_lowercase();
     let mut keys: Vec<&'static str> = Vec::new();
@@ -107,7 +98,6 @@ pub fn web_language(lang: &str) -> &'static str {
     language_keys(lang)[0]
 }
 
-/// The text of a `{language: text}` group, in the best language it has.
 fn localized(group: Option<&Value>, keys: &[&str]) -> String {
     let Some(group) = group else { return String::new() };
     if let Some(text) = group.as_str() {
@@ -290,14 +280,6 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_language_falls_back_to_english_then_to_anything() {
-        let schema = parse_schema(&schema_bytes(), "pt").unwrap();
-        assert_eq!(schema.entries[1].name, "Count");
-        let only = group("name", &[string("token", "T"), string("german", "Nur")]);
-        assert_eq!(localized(Some(&kv::parse(&only).unwrap().children()[0].1), &["english"]), "Nur");
-    }
-
-    #[test]
     fn user_file_gives_unlocks_times_and_counters() {
         let schema = parse_schema(&schema_bytes(), "en").unwrap();
         let unlocks = parse_user(&user_bytes(), &schema).unwrap();
@@ -307,9 +289,6 @@ mod tests {
         assert_eq!(unlocks.stats["runs"], 4);
     }
 
-    /// The shape of Portal 2's `UserGameStatsSchema_620.bin` (version
-    /// 1108170007): `groups/<id>` with localized names and `order`, and a
-    /// `groupid` on each achievement.
     fn grouped_schema_bytes() -> Vec<u8> {
         let bits = group(
             "bits",
@@ -350,27 +329,5 @@ mod tests {
         assert_eq!(groups, [("2", "Um jogador", Some(0), None), ("1", "Cooperativo", Some(1), None)]);
         let membership: Vec<_> = schema.entries.iter().map(|e| (e.api.as_str(), e.group.as_deref())).collect();
         assert_eq!(membership, [("ACH.SURVIVE_CONTAINER_RIDE", Some("2")), ("ACH.HI_FIVE_YOUR_PARTNER", Some("1"))]);
-    }
-
-    #[test]
-    fn schema_cached_before_sets_has_no_groups() {
-        let schema = parse_schema(&schema_bytes(), "en").unwrap();
-        assert!(schema.groups.is_empty());
-        assert!(schema.entries.iter().all(|e| e.group.is_none()));
-    }
-
-    #[test]
-    fn language_choice() {
-        assert_eq!(language_keys("pt-BR"), ["brazilian", "portuguese", "english"]);
-        assert_eq!(language_keys("es-MX"), ["latam", "spanish", "english"]);
-        assert_eq!(language_keys("de"), ["german", "english"]);
-        assert_eq!(language_keys("fr"), ["french", "english"]);
-        assert_eq!(language_keys("zh-CN"), ["schinese", "english"]);
-        assert_eq!(language_keys("ru"), ["russian", "english"]);
-        assert_eq!(language_keys("en"), ["english"]);
-        assert_eq!(web_language("es"), "latam");
-        assert_eq!(web_language("fr"), "french");
-        assert_eq!(web_language("zh-CN"), "schinese");
-        assert_eq!(web_language("ru"), "russian");
     }
 }

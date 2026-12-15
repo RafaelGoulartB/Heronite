@@ -1,7 +1,3 @@
-//! "What's new in Heronite X": opens once, on the first start of a version
-//! this app installed (`services::update`), with the release's notes and an
-//! invitation to star the project and give feedback in its Discussions.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -28,8 +24,6 @@ impl WhatsNewDialog {
     }
 }
 
-/// About the height of the body for `notes` (lines of the dialog's width),
-/// so a short release does not leave a blank dialog.
 fn body_height(notes: &str) -> f32 {
     use crate::services::update::notes::{parse, Note};
     let lines: f32 = parse(notes)

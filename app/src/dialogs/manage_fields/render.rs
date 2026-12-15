@@ -1,6 +1,3 @@
-//! The parts of the fields manager: field tabs, suggestions, the names, the
-//! remembered changes and the footer (selection bar).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::field_names::{Field, FieldValue, FIELDS};
@@ -16,7 +13,6 @@ use crate::ui::controls::{button_sm, caption, card, help_text, icon_button_sm, t
 use crate::ui::fields::{input_box, search_box, search_box_with};
 use crate::ui::icon;
 
-/// Suggestions shown before "Show all".
 const FEW_SIMILAR: usize = 3;
 
 pub(super) fn field_label(field: Field) -> &'static str {
@@ -31,7 +27,6 @@ pub(super) fn field_label(field: Field) -> &'static str {
     }
 }
 
-/// Round mark of a selected row (filled accent with a check) or an empty ring.
 fn select_mark(on: bool) -> Div {
     div()
         .flex()
@@ -45,7 +40,6 @@ fn select_mark(on: bool) -> Div {
         .when(!on, |d| d.border_color(theme::ink_a(0.28)))
 }
 
-/// A name with its games, as a pill of the suggestions.
 fn name_pill(value: &FieldValue, target: bool) -> Div {
     div()
         .flex()
@@ -129,7 +123,6 @@ impl ManageFieldsDialog {
         col.child(card(rows))
     }
 
-    /// The search box, with a clear button once something is typed.
     fn render_search(&self, query: &str, cx: &mut Context<Self>) -> Div {
         if query.is_empty() {
             return search_box(&self.search);

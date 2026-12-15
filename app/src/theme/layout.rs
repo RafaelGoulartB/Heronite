@@ -1,5 +1,3 @@
-//! Sizes and radii.
-
 use gpui_kit::{px, Pixels};
 
 // Collection layout.
@@ -23,8 +21,7 @@ pub const R_TILE: f32 = 14.;
 pub const R_INPUT: f32 = 12.;
 pub const R_ITEM: f32 = 10.;
 
-/// The radius `base` (px) as the desktop theme being drawn scales it
-/// (`[geometry] radius_scale`); `base` with none.
+/// The radius `base` (px) as the desktop theme being drawn scales it (`[geometry] radius_scale`); `base` with none.
 pub fn radius(base: f32) -> f32 {
     (base * super::pack::radius_scale()).max(0.)
 }

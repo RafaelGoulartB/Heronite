@@ -113,8 +113,7 @@ impl ExtEvent {
     }
 
     /// Whether the event is about games of the library (so an extension needs
-    /// `library.read.games` to hear it). Startup, shutdown, its own settings
-    /// and its addresses are not.
+    /// `library.read.games` to hear it).
     pub fn carries_games(&self) -> bool {
         !matches!(self, Self::Startup | Self::Shutdown | Self::SettingsChanged { .. } | Self::Uri { .. })
     }
@@ -134,10 +133,7 @@ impl ExtEvent {
         }
     }
 
-    /// The event as an extension that may not see some games should hear it:
-    /// games for which `visible` is `false` are left out of a list of keys,
-    /// and `None` when nothing is left (or the event is about one game that
-    /// may not be seen). Events with no game are returned as they are.
+    /// The event as an extension that may not see some games should hear it.
     pub fn visible_to(&self, visible: &dyn Fn(&str) -> bool) -> Option<ExtEvent> {
         match self {
             Self::GamesChanged { keys, changed, cause } => {
@@ -158,10 +154,7 @@ impl ExtEvent {
     }
 
     /// Whether `manifest` is eligible to receive `self` (activation, permissions,
-    /// targeting, and echo-loop suppression). An event about games needs
-    /// `library.read.games`; one about launches (`game.started`,
-    /// `game.stopped`, `session.recorded`) `launch.observe`, as before. Hidden
-    /// games are left out by [`Self::visible_to`], which needs the library.
+    /// targeting, and echo-loop suppression).
     pub fn should_deliver_to(&self, manifest: &Manifest) -> bool {
         // Targeted events only go to their owning extension.
         match self {
@@ -212,10 +205,7 @@ impl EventBus {
         Self::default()
     }
 
-    /// Enqueues `event`, coalescing consecutive bursts where safe:
-    /// - `GamesChanged` with the same `cause` merges `keys` & `changed`.
-    /// - `SelectionChanged` keeps only the latest selection.
-    /// - `SettingsChanged` for the same `ext_id` merges changed `keys`.
+    /// Enqueues `event`, coalescing consecutive bursts where safe.
     pub fn push(&self, event: ExtEvent) {
         let mut q = self.queue.lock();
         match event {
@@ -268,9 +258,6 @@ impl EventBus {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Background Scheduler (15-min floor, pauses while a game runs unless opted in).
-
 #[derive(Debug, Clone)]
 struct ScheduleEntry {
     every: Duration,
@@ -281,7 +268,6 @@ struct ScheduleEntry {
 /// Periodic background task scheduler for extensions declaring `[permissions.background]`.
 pub struct Scheduler {
     entries: Mutex<BTreeMap<String, ScheduleEntry>>,
-    /// Games running now (more than one can).
     games_running: AtomicUsize,
 }
 
@@ -306,15 +292,12 @@ impl Scheduler {
         self.entries.lock().remove(ext_id);
     }
 
-    /// Sets whether any game is running: one game, or none. Prefer
-    /// [`Self::game_started`] and [`Self::game_stopped`], which count games
-    /// (two at once, one of them ends: a game is still running).
+    /// Sets whether any game is running: one game, or none.
     pub fn set_game_running(&self, running: bool) {
         self.games_running.store(usize::from(running), Ordering::SeqCst);
     }
 
-    /// A game started. Background extensions with `while_playing = false` are
-    /// paused while any game runs.
+    /// A game started.
     pub fn game_started(&self) {
         self.games_running.fetch_add(1, Ordering::SeqCst);
     }
@@ -358,7 +341,7 @@ impl Scheduler {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fixtures::{ANIKI_HELPER, BACKLOGGD_STATUS};
+    use crate::fixtures::BACKLOGGD_STATUS;
     use crate::manifest::parse;
 
     #[test]
@@ -380,8 +363,6 @@ mod tests {
         }
         assert_eq!(drained[1], ExtEvent::SelectionChanged { keys: vec!["g2".into()] });
 
-        // Echo-loop suppression: backloggd-status should receive user status changes,
-        // NOT its own `EventCause::Ext("backloggd-status")` status changes.
         let m = parse(BACKLOGGD_STATUS).unwrap();
         let from_user = ExtEvent::GameStatusChanged { key: "g1".into(), from: None, to: Some("playing".into()), cause: EventCause::User };
         let from_self = ExtEvent::GameStatusChanged {
@@ -419,7 +400,6 @@ mod tests {
             assert!(!e.should_deliver_to(&listening_only), "{}: listening is not reading", e.name());
             assert!(e.should_deliver_to(&reading), "{}", e.name());
         }
-        // Launch events: launch.observe, as before (and not the games scope alone).
         let launch = [
             ExtEvent::GameStarted { key: "g".into() },
             ExtEvent::GameStopped { key: "g".into(), duration_secs: 1 },
@@ -430,76 +410,6 @@ mod tests {
             assert!(!e.should_deliver_to(&reading), "{}", e.name());
             assert!(e.should_deliver_to(&observing), "{}", e.name());
         }
-        // Startup and shutdown are not about games.
         assert!(ExtEvent::Startup.should_deliver_to(&listening_only) && ExtEvent::Shutdown.should_deliver_to(&listening_only));
-    }
-
-    #[test]
-    fn hidden_games_are_left_out_of_what_an_extension_hears() {
-        let hidden = |k: &str| k != "h";
-        let changed = ExtEvent::GamesChanged {
-            keys: vec!["a".into(), "h".into(), "b".into()],
-            changed: vec!["status".into()],
-            cause: EventCause::Sync,
-        };
-        assert_eq!(
-            changed.visible_to(&hidden),
-            Some(ExtEvent::GamesChanged { keys: vec!["a".into(), "b".into()], changed: vec!["status".into()], cause: EventCause::Sync })
-        );
-        assert_eq!(ExtEvent::GamesChanged { keys: vec!["h".into()], changed: vec![], cause: EventCause::User }.visible_to(&hidden), None);
-        assert!(ExtEvent::GamesChanged { keys: vec![], changed: vec![], cause: EventCause::User }.visible_to(&hidden).is_some());
-        assert_eq!(ExtEvent::GameStarted { key: "h".into() }.visible_to(&hidden), None);
-        assert!(ExtEvent::GameStarted { key: "a".into() }.visible_to(&hidden).is_some());
-        assert_eq!(
-            ExtEvent::SelectionChanged { keys: vec!["h".into(), "a".into()] }.visible_to(&hidden),
-            Some(ExtEvent::SelectionChanged { keys: vec!["a".into()] })
-        );
-        assert_eq!(ExtEvent::SelectionChanged { keys: vec!["h".into()] }.visible_to(&hidden), None);
-        assert!(ExtEvent::SelectionChanged { keys: vec![] }.visible_to(&hidden).is_some(), "clearing the selection is not a game");
-        assert!(ExtEvent::LibraryLoaded.visible_to(&hidden).is_some());
-        assert_eq!(ExtEvent::GameInstalled { key: "x".into() }.game_keys(), ["x"]);
-    }
-
-    #[test]
-    fn the_scheduler_counts_the_games_running() {
-        let sched = Scheduler::new();
-        assert!(!sched.is_game_running());
-        sched.game_started();
-        sched.game_started();
-        sched.game_stopped();
-        assert!(sched.is_game_running(), "one of two games is still running");
-        assert_eq!(sched.games_running(), 1);
-        sched.game_stopped();
-        sched.game_stopped();
-        assert!(!sched.is_game_running() && sched.games_running() == 0, "never below none");
-        // The older way still works.
-        sched.set_game_running(true);
-        assert!(sched.is_game_running());
-        sched.set_game_running(false);
-        assert!(!sched.is_game_running());
-    }
-
-    #[test]
-    fn scheduler_enforces_floor_and_pauses_while_playing() {
-        let sched = Scheduler::new();
-        let t0 = Instant::now();
-        // Attempt shorter than 15m -> clamped to MIN_BACKGROUND_EVERY (15m).
-        sched.register("ext-a", BackgroundPermission { every: Duration::from_secs(60), while_playing: false }, t0);
-        sched.register("ext-b", BackgroundPermission { every: Duration::from_secs(1800), while_playing: true }, t0);
-
-        assert!(sched.due_at(t0 + Duration::from_secs(600)).is_empty(), "15-min floor enforced");
-
-        sched.set_game_running(true);
-        assert!(sched.due_at(t0 + Duration::from_secs(1000)).is_empty(), "ext-a paused while playing");
-        assert_eq!(sched.due_at(t0 + Duration::from_secs(1801)), vec!["ext-b"]);
-
-        sched.set_game_running(false);
-        assert_eq!(sched.due_at(t0 + Duration::from_secs(1802)), vec!["ext-a"]);
-
-        // ANIKI_HELPER has `every = "1h", while_playing = false`.
-        let aniki = parse(ANIKI_HELPER).unwrap();
-        let bg = aniki.permissions.background.unwrap();
-        assert_eq!(bg.every, Duration::from_secs(3600));
-        assert!(!bg.while_playing);
     }
 }

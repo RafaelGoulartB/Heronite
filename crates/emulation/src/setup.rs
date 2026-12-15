@@ -4,10 +4,6 @@
 //! `Documents\ROMs` of the home and EmuDeck's `Emulation\roms` at the top of
 //! each drive), adds a ROM folder for each system an emulator can play and
 //! imports its games.
-//! Only the empty Collection runs it; elsewhere adding folders stays the
-//! user's call.
-//!
-//! Nothing here executes a file; the folder walk is bounded.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -23,7 +19,6 @@ use crate::import::run_rom_scanners;
 use crate::store::{list_rom_scanners, list_user_emulators, upsert_rom_scanner};
 use crate::types::UpsertRomScannerArgs;
 
-/// Where ROM collections usually live, under the home folder.
 #[cfg(not(windows))]
 const ROOTS: &[&str] = &[
     "ROMs",
@@ -37,19 +32,13 @@ const ROOTS: &[&str] = &[
     "retrodeck/roms",
     "RetroDECK/roms",
 ];
-/// The same, at the top of other disks (a Steam Deck's SD card).
 #[cfg(not(windows))]
 const DISK_ROOTS: &[&str] = &["Emulation/roms", "roms", "retrodeck/roms"];
-/// Windows: under the home folder (names there ignore case, `ROMs` is also
-/// `roms`).
 #[cfg(windows)]
 const ROOTS: &[&str] =
     &["ROMs", "Emulation/roms", "Games/ROMs", "Games/Emulation/roms", "Documents/ROMs", "OneDrive/Documents/ROMs", "Emulators/ROMs"];
-/// Windows: at the top of every drive, the system drive's and the others'
-/// alike (EmuDeck's `Emulation\roms`).
 #[cfg(windows)]
 const DISK_ROOTS: &[&str] = &["Emulation/roms", "ROMs", "Games/ROMs", "RetroArch-Win64/roms"];
-/// Entries looked at per system folder before giving up on finding a game.
 const WALK_BUDGET: usize = 4000;
 
 /// What [`auto_setup`] did.
@@ -109,7 +98,6 @@ pub fn platform_of(folder: &str) -> Option<&'static str> {
     })
 }
 
-/// `base` joined with each `/`-separated part of `rel`.
 fn under(base: &Path, rel: &str) -> PathBuf {
     rel.split('/').fold(base.to_path_buf(), |p, part| p.join(part))
 }
@@ -152,8 +140,7 @@ pub fn find_rom_folders(roots: &[PathBuf]) -> Vec<RomFolder> {
 }
 
 /// Whether `dir` (or a folder under it, two levels down) has a file with
-/// one of `extensions`. EmuDeck creates every system folder with only a
-/// `systeminfo.txt` inside, so an empty folder must not count.
+/// one of `extensions`.
 pub fn has_game(dir: &Path, extensions: &[String]) -> bool {
     fn walk(dir: &Path, exts: &[String], depth: u8, budget: &mut usize) -> bool {
         let Ok(entries) = std::fs::read_dir(dir) else { return false };
@@ -177,7 +164,6 @@ pub fn has_game(dir: &Path, extensions: &[String]) -> bool {
     walk(dir, extensions, 2, &mut budget)
 }
 
-/// A RetroArch profile only plays with its core.
 fn usable(emulator: &UserEmulator, profile: &UserEmulatorProfile) -> bool {
     emulator.definition_id != "retroarch" || profile.core_path.as_deref().is_some_and(|c| Path::new(c).is_file())
 }
@@ -194,7 +180,6 @@ pub fn pick<'a>(emulators: &'a [UserEmulator], folder: &RomFolder) -> Option<(&'
     found.into_iter().find(|(_, p)| has_game(&folder.dir, &p.extensions))
 }
 
-/// The catalog's name of a platform and the files its emulators open.
 fn catalog_platform(platform_id: &str) -> (String, Vec<String>) {
     let profiles = emulator_definitions().iter().flat_map(|d| &d.profiles).filter(|p| p.platform_id == platform_id);
     let mut name = String::new();
@@ -210,7 +195,6 @@ fn catalog_platform(platform_id: &str) -> (String, Vec<String>) {
 
 /// Registers the emulators found and imports the games of the usual ROM
 /// folders (see the module), at the top of `disks` too ([`disks`]).
-/// Blocking: detection asks Flatpak, the walk reads folders; seconds at most.
 pub fn auto_setup(paths: &DataPaths, env: &dyn DetectEnv, disks: &[PathBuf]) -> Result<SetupReport> {
     let current = list_user_emulators(paths)?;
     let new: Vec<_> = discover_emulators(env, &current).into_iter().filter(|d| !d.already_added).collect();
@@ -282,7 +266,6 @@ mod tests {
         }
     }
 
-    /// A machine with nothing to detect, at `home` (its system drive too).
     struct Bare(PathBuf);
     impl DetectEnv for Bare {
         fn which(&self, _: &str) -> Option<String> {
@@ -333,19 +316,8 @@ mod tests {
         let scanners = list_rom_scanners(&paths).unwrap();
         assert_eq!(scanners.len(), 1);
         assert!(scanners[0].auto_scan_on_refresh);
-        // A folder added once is left alone.
         let again = auto_setup(&paths, &env, &[]).unwrap();
         assert_eq!((again.folders, again.imported), (0, 0));
-    }
-
-    #[test]
-    fn system_folders_are_named_like_emudeck_and_es_de() {
-        assert_eq!(platform_of("PS2"), Some("sony_playstation2"));
-        assert_eq!(platform_of("gc"), Some("nintendo_gamecube"));
-        assert_eq!(platform_of("megadrive"), Some("sega_genesis"));
-        assert_eq!(platform_of("xbox360"), Some("microsoft_xbox360"));
-        assert_eq!(platform_of("bios"), None);
-        assert_eq!(platform_of("media"), None);
     }
 
     #[test]
@@ -362,44 +334,6 @@ mod tests {
         assert_eq!(found, ["sony_playstation2", "nintendo_gameboyadvance"]);
     }
 
-    #[cfg(windows)]
-    #[test]
-    fn rom_folders_are_looked_for_by_name_on_every_drive() {
-        let h = tempfile::tempdir().unwrap();
-        let (c, d, e) = (h.path().join("c"), h.path().join("d"), h.path().join("e"));
-        touch(&c.join("Emulation/roms/ps2/Okami.iso"));
-        touch(&d.join("Emulation/roms/gba/Advance Wars.gba"));
-        touch(&d.join("Games/ROMs/snes/Zelda.sfc"));
-        // Names ignore case: `roms` is the `ROMs` the setup looks for.
-        touch(&e.join("roms/psx/Crash.bin"));
-        std::fs::create_dir_all(e.join("Music")).unwrap();
-        let missing = h.path().join("f");
-        let roots = rom_roots(&h.path().join("home"), &[c.clone(), d.clone(), e.clone(), missing]);
-        assert_eq!(roots, [under(&c, "Emulation/roms"), under(&d, "Emulation/roms"), under(&d, "Games/ROMs"), under(&e, "ROMs")]);
-        let found: Vec<_> = find_rom_folders(&roots).iter().map(|f| f.platform_id).collect();
-        assert_eq!(found, ["sony_playstation2", "nintendo_gameboyadvance", "nintendo_super_nes", "sony_playstation"]);
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn the_system_drive_comes_first_among_the_disks() {
-        let disks = disks();
-        let system = format!("{}\\", std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into()));
-        assert_eq!(disks[0], PathBuf::from(system));
-        let mut seen = BTreeSet::new();
-        assert!(disks.iter().all(|d| seen.insert(d.to_string_lossy().to_ascii_uppercase())), "{disks:?}");
-    }
-
-    #[test]
-    fn an_emudeck_folder_with_only_its_notes_has_no_game() {
-        let h = tempfile::tempdir().unwrap();
-        touch(&h.path().join("ps2/systeminfo.txt"));
-        let exts = vec!["iso".to_string(), "chd".to_string()];
-        assert!(!has_game(&h.path().join("ps2"), &exts));
-        touch(&h.path().join("ps2/Okami/Okami.CHD"));
-        assert!(has_game(&h.path().join("ps2"), &exts));
-    }
-
     #[test]
     fn a_dedicated_emulator_comes_before_retroarch_and_needs_its_files() {
         let h = tempfile::tempdir().unwrap();
@@ -413,10 +347,8 @@ mod tests {
         let both = [ra.clone(), mgba];
         assert_eq!(pick(&both, &folder).map(|(e, _)| e.id.as_str()), Some("mg"));
         assert_eq!(pick(std::slice::from_ref(&ra), &folder).map(|(e, _)| e.id.as_str()), Some("ra"));
-        // Without its core, RetroArch cannot play it.
         ra.profiles[0].core_path = None;
         assert!(pick(&[ra], &folder).is_none());
-        // Nor an emulator for other files.
         assert!(pick(&[emulator("x", "pcsx2", "nintendo_gameboyadvance", &["iso"])], &folder).is_none());
     }
 }

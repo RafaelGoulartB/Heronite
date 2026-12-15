@@ -1,7 +1,3 @@
-//! The actions users add to their games (`heronite_data::game_actions`):
-//! running one from the menu under Play, the context menu, the palette or
-//! the console, and opening the game settings where they are edited.
-
 use std::rc::Rc;
 
 use gpui_kit::prelude::*;
@@ -24,8 +20,7 @@ impl CollectionView {
         self.user_actions.get(key).map(Vec::as_slice).unwrap_or_default()
     }
 
-    /// Runs the action `id` of the game under `key`. One that counts as
-    /// playing waits for the game (or another such action) to end.
+    /// Runs the action `id` of the game under `key`.
     pub(super) fn run_user_action(&mut self, key: &str, id: &str, cx: &mut Context<Self>) {
         self.facts.launch_menu_open = false;
         self.context_menu = None;
@@ -46,10 +41,6 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// Play of a game set to ask (the Actions tab's "Ask how to play"),
-    /// with actions that count as playing, asks which way to start it
-    /// ("Choose how to start the game"). True when it asked; false when Play goes on as
-    /// usual (not set to ask, no such action, not installed, running).
     pub(super) fn ask_how_to_play(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
         if !self.ask_on_play.contains(key) {
             return false;
@@ -135,9 +126,6 @@ impl CollectionView {
     }
 }
 
-/// The actions offered besides Play when Play asks how to play: the ones that
-/// count as playing, when the game is installed and neither running nor
-/// starting (`busy`: Play stops it then). Empty: Play does not ask.
 fn ways_to_ask(installed: bool, busy: bool, actions: &[Action]) -> Vec<Action> {
     if !installed || busy {
         return Vec::new();
@@ -146,8 +134,6 @@ fn ways_to_ask(installed: bool, busy: bool, actions: &[Action]) -> Vec<Action> {
     actions.iter().filter(|a| a.plays() && !(cfg!(windows) && a.kind == ActionKind::Command)).cloned().collect()
 }
 
-/// The rows of "Choose how to start the game": the game's own Play (named
-/// after its store or emulator), then `actions` (the ones that count as playing).
 fn play_choices(game: &heronite_data::CollectionGame, actions: &[Action]) -> Vec<Choice> {
     let play = Choice {
         action: None,
@@ -209,13 +195,10 @@ mod tests {
             action("online", ActionKind::Command, true),
         ];
         let ids = |v: Vec<Action>| v.into_iter().map(|a| a.id).collect::<Vec<_>>();
-        // Only the actions that start the game, in the user's order.
         let commands = if cfg!(windows) { vec![] } else { vec!["online"] };
         assert_eq!(ids(ways_to_ask(true, false, &list)), [vec!["recomp"], commands].concat());
-        // Not installed, or running / starting: Play as usual.
         assert!(ways_to_ask(false, false, &list).is_empty());
         assert!(ways_to_ask(true, true, &list).is_empty());
-        // Nothing that counts as playing: nothing to ask about.
         assert!(ways_to_ask(true, false, &list[1..3]).is_empty());
     }
 }

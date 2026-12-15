@@ -13,7 +13,6 @@ use parking_lot::Mutex;
 #[derive(Debug, Clone)]
 pub struct Req {
     pub method: String,
-    /// Path and query.
     pub target: String,
     pub headers: Vec<(String, String)>,
     pub body: String,
@@ -36,7 +35,6 @@ pub struct Resp {
     pub status: u16,
     pub content_type: &'static str,
     pub body: Vec<u8>,
-    /// Headers beyond the content type and length.
     pub headers: Vec<(&'static str, String)>,
 }
 
@@ -100,7 +98,6 @@ impl Server {
         self.log.lock().iter().filter(|r| pred(r)).count()
     }
 
-    /// Endpoints with every service under its own prefix of this server.
     pub fn endpoints(&self) -> Endpoints {
         let b = &self.base;
         Endpoints {
@@ -182,8 +179,6 @@ pub fn fixture(name: &str) -> String {
     std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name)).unwrap()
 }
 
-/// The first bytes of a PNG of `w` x `h` (signature and `IHDR`: all a
-/// source reads to learn a picture's shape), padded to `len` bytes.
 pub fn png_of(w: u32, h: u32, len: usize) -> Vec<u8> {
     let mut v = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, b'I', b'H', b'D', b'R'];
     v.extend(w.to_be_bytes());
@@ -199,10 +194,6 @@ pub fn png() -> Vec<u8> {
     v
 }
 
-/// A details source asked as a fallback for visual novels, declared the
-/// way an extension declares one, that knows no game: added to a service
-/// (`MetadataService::add_source`) where a test needs a fallback source.
-/// It counts the lookups and searches it gets.
 pub struct Fallback {
     descriptor: heronite_metadata::SourceDescriptor,
     pub lookups: std::sync::atomic::AtomicUsize,

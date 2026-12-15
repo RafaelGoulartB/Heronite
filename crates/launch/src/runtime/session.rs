@@ -70,10 +70,7 @@ pub(super) fn fail(shared: &Shared, log: &GameLog, req: &LaunchRequest, notice: 
     shared.send(LaunchEvent::Error { app_name: req.app_name.clone(), message: notice.message });
 }
 
-/// Ends the session however its thread ends. The ledger is marked finished
-/// (which stops the checkpointer); after a panic the slot is also freed and
-/// the listeners told, or the game would stay "playing" and refuse every
-/// later launch.
+/// Ends the session however its thread ends.
 pub(super) struct SessionEnd {
     shared: Arc<Shared>,
     app_name: String,
@@ -108,8 +105,8 @@ impl Drop for SessionEnd {
     }
 }
 
-/// Saves the playtime of the running game every checkpoint interval, so a
-/// crash, a kill or a power cut loses at most that much.
+/// Saves the playtime of the running game every checkpoint interval, so a crash, a kill or a power
+/// cut loses at most that much.
 pub(super) fn spawn_checkpointer(shared: Arc<Shared>, app_name: String, control: Arc<Control>) {
     let _ = std::thread::Builder::new().name(format!("checkpoint-{app_name}")).spawn(move || {
         let finished = || control.ledger.lock().map(|l| l.finished).unwrap_or(true);
@@ -126,14 +123,10 @@ pub(super) fn spawn_checkpointer(shared: Arc<Shared>, app_name: String, control:
     });
 }
 
-/// How many looks at the focus pass between two reads of the setting: a
-/// change in Settings reaches the running games within half a minute.
 const SETTING_EVERY: u32 = 15;
 
-/// Watches which window has the focus while the game runs, for play time
-/// counted only while the game has it (see [`crate::focus`]). Nothing runs
-/// without a [`FocusProbe`](crate::focus::FocusProbe); with the setting off
-/// the desktop is not asked.
+/// Watches which window has the focus while the game runs, for play time counted only while the
+/// game has it (see [`crate::focus`]).
 pub(super) fn spawn_focus_watch(shared: Arc<Shared>, app_name: String, control: Arc<Control>, log: Arc<GameLog>) {
     let Some(probe) = shared.focus.lock().unwrap().clone() else { return };
     let _ = std::thread::Builder::new().name(format!("focus-{app_name}")).spawn(move || {
@@ -177,9 +170,9 @@ pub(super) fn run_session(shared: Arc<Shared>, req: LaunchRequest, control: Arc<
     if let LaunchPlan::Unavailable(r) = &req.plan {
         return fail(&shared, &log, &req, Notice::warn(r.clone(), r.clone()));
     }
-    // Process plans put the mods in place inside `run_process`, after the
-    // launch preparation: what the prefix, the store setup and the fixes
-    // write into the game folder must land there, not in the overwrite folder.
+    // Process plans put the mods in place inside `run_process`, after the launch preparation: what
+    // the prefix, the store setup and the fixes write into the game folder must land there, not in
+    // the overwrite folder.
     match &req.plan {
         LaunchPlan::SteamUri { app_id, uri, extras } => run_steam(&shared, &log, &req, &control, app_id, uri, extras),
         LaunchPlan::Browser { url } => run_browser(&shared, &log, &req, &control, url),
@@ -189,9 +182,6 @@ pub(super) fn run_session(shared: Arc<Shared>, req: LaunchRequest, control: Arc<
     log.close();
 }
 
-/// Opens a browser game in the user's default browser. The browser owns the
-/// tab and usually hands off to an already-running window, so there is no
-/// child process to follow or playtime to record.
 fn run_browser(shared: &Shared, log: &GameLog, req: &LaunchRequest, control: &Control, url: &str) {
     log.info(&format!("Opening in browser: {url}"));
     if let Err(err) = shared.spawner.open_uri(url) {
@@ -201,8 +191,8 @@ fn run_browser(shared: &Shared, log: &GameLog, req: &LaunchRequest, control: &Co
     finish(shared, log, req, control, Duration::ZERO, None);
 }
 
-/// Puts the game's mods in place (see [`super::GameMods`]); the result is held
-/// until the session ends, dropping it takes the mods away.
+/// Puts the game's mods in place (see [`super::GameMods`]); the result is held until the session
+/// ends, dropping it takes the mods away.
 pub(super) fn apply_mods(
     shared: &Shared,
     log: &GameLog,
@@ -234,8 +224,8 @@ pub(super) fn release_mods(shared: &Shared, log: &GameLog, app_name: &str, runne
     log.info("Mods taken away");
 }
 
-/// Adds the mods' variables to the command's; `WINEDLLOVERRIDES` lists are
-/// joined (the command's own entries stay, the mods' are added after).
+/// Adds the mods' variables to the command's; `WINEDLLOVERRIDES` lists are joined (the command's
+/// own entries stay, the mods' are added after).
 pub(super) fn add_env(env: &mut crate::env::Env, add: &[(String, String)]) {
     for (key, value) in add {
         let merged = match env.get(key) {
@@ -246,9 +236,6 @@ pub(super) fn add_env(env: &mut crate::env::Env, add: &[(String, String)]) {
     }
 }
 
-/// Creates the game's launch log and writes what Heroic's `prepareLaunch`
-/// writes first: title, native or not, install folder, system info and the
-/// settings in use. Honours `disableLogs` and `verboseLogs`.
 fn open_game_log(shared: &Shared, req: &LaunchRequest) -> Arc<GameLog> {
     let (disabled_globally, verbose, merged) = log_writer::launch_log_switches(&shared.paths, &req.app_name);
     let path = LogPaths::for_data(&shared.paths).game(&req.app_name, &req.runner, GameLogType::Launch);

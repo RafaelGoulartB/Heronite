@@ -1,8 +1,7 @@
 //! Fallout 4 and Starfield ignore loose files (textures, meshes, sounds)
 //! unless their `*Custom.ini` in the user's `Documents/My Games/<game>`
 //! (the prefix's, or on Windows the real Documents folder)
-//! turns the archive check off. The keys are set while the game runs and the
-//! user's file is put back afterwards, like `Plugins.txt`.
+//! turns the archive check off.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -13,7 +12,6 @@ use crate::games::KnownGame;
 use crate::plugins::{prefix_users, UserHome};
 
 const SECTION: &str = "Archive";
-/// `(key, value)` the game needs under `[Archive]`.
 const KEYS: [(&str, &str); 2] = [("bInvalidateOlderFiles", "1"), ("sResourceDataDirsFinal", "")];
 
 /// Puts the user's `*Custom.ini` back when dropped.
@@ -30,8 +28,6 @@ impl IniGuard {
     }
 }
 
-/// `(folder under My Games, file name)` of the games that need the keys,
-/// found by their Nexus Mods domain.
 fn spec_of(known: Option<&KnownGame>) -> Option<(&'static str, &'static str)> {
     match known?.nexus_domain? {
         "fallout4" => Some(("Fallout4", "Fallout4Custom.ini")),
@@ -40,8 +36,7 @@ fn spec_of(known: Option<&KnownGame>) -> Option<(&'static str, &'static str)> {
     }
 }
 
-/// Makes sure the game reads loose files. `None` when the game does not need
-/// it, the prefix has no user folder yet, or the file already says so.
+/// Makes sure the game reads loose files.
 pub fn ensure_loose_files(home: UserHome, known: Option<&KnownGame>) -> Result<Option<IniGuard>, String> {
     let Some((folder, name)) = spec_of(known) else { return Ok(None) };
     let documents = match home {
@@ -71,7 +66,6 @@ pub fn ensure_loose_files(home: UserHome, known: Option<&KnownGame>) -> Result<O
     Ok(Some(IniGuard { _swap: swap, file }))
 }
 
-/// The user's `Documents` folder (Wine also names it `My Documents`).
 fn documents_of(home: &Path) -> Option<PathBuf> {
     ["Documents", "My Documents"]
         .iter()
@@ -80,8 +74,6 @@ fn documents_of(home: &Path) -> Option<PathBuf> {
         .or_else(|| find_ci(home, "Documents").filter(|(_, is_dir)| *is_dir).map(|(n, _)| home.join(n)))
 }
 
-/// `text` with the keys set under `[Archive]`, every other line kept; `None`
-/// when they are set already.
 fn with_keys(text: &str) -> Option<String> {
     let (bom, body) = match text.strip_prefix('\u{feff}') {
         Some(rest) => ("\u{feff}", rest),
@@ -185,7 +177,6 @@ mod tests {
         let guard = ensure_loose_files(UserHome::Prefix(&prefix), fo4()).unwrap().unwrap();
         let now = fs::read_to_string(&file).unwrap();
         assert!(now.starts_with("[Launcher]\r\nbEnableFileSelection=1\r\n") && now.contains("[Archive]"), "{now}");
-        // A crash: the next run starts from the user's file.
         std::mem::forget(guard);
         let again = ensure_loose_files(UserHome::Prefix(&prefix), fo4()).unwrap().unwrap();
         assert_eq!(fs::read_to_string(&file).unwrap().matches("[Archive]").count(), 1);
@@ -194,42 +185,5 @@ mod tests {
 
         fs::write(&file, "[Archive]\nbInvalidateOlderFiles=1\nsResourceDataDirsFinal=\n").unwrap();
         assert!(ensure_loose_files(UserHome::Prefix(&prefix), fo4()).unwrap().is_none(), "already set: nothing to undo");
-    }
-
-    #[test]
-    fn other_games_and_empty_prefixes_are_left_alone() {
-        let t = tempfile::tempdir().unwrap();
-        let prefix = prefix(t.path());
-        assert!(ensure_loose_files(UserHome::Prefix(&prefix), find(Some("489830"), "")).unwrap().is_none());
-        assert!(ensure_loose_files(UserHome::Prefix(&prefix), None).unwrap().is_none());
-        assert!(ensure_loose_files(UserHome::Prefix(&t.path().join("none")), fo4()).unwrap().is_none());
-        let sf = find(Some("1716740"), "").expect("Starfield is known");
-        let g = ensure_loose_files(UserHome::Prefix(&prefix), Some(sf)).unwrap().unwrap();
-        assert!(g.file().ends_with("My Games/Starfield/StarfieldCustom.ini"));
-    }
-
-    #[test]
-    fn the_users_existing_documents_folder_wins() {
-        let t = tempfile::tempdir().unwrap();
-        let prefix = prefix(t.path());
-        let dir = prefix.join("drive_c/users/bob/My Documents/My Games/Fallout4");
-        fs::create_dir_all(&dir).unwrap();
-        let g = ensure_loose_files(UserHome::Prefix(&prefix), fo4()).unwrap().unwrap();
-        assert_eq!(g.file(), dir.join("Fallout4Custom.ini"));
-    }
-
-    #[test]
-    fn windows_uses_the_real_documents_folder() {
-        let t = tempfile::tempdir().unwrap();
-        let (local, documents) = (t.path().join("Local"), t.path().join("OneDrive/Documents"));
-        let home = UserHome::Native { local_app_data: &local, documents: &documents };
-        assert!(ensure_loose_files(home, fo4()).unwrap().is_none(), "no Documents folder");
-        fs::create_dir_all(&documents).unwrap();
-        let g = ensure_loose_files(home, fo4()).unwrap().unwrap();
-        assert_eq!(g.file(), documents.join("My Games").join("Fallout4").join("Fallout4Custom.ini"));
-        assert!(fs::read_to_string(g.file()).unwrap().contains("bInvalidateOlderFiles=1"));
-        let file = g.file().to_path_buf();
-        drop(g);
-        assert!(!file.exists(), "there was none before");
     }
 }

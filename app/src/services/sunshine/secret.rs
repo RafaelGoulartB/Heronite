@@ -1,16 +1,9 @@
-//! Where the Sunshine password lives, never in the clear: on Windows sealed
-//! with DPAPI for this user in `sunshine.json` (`heronite_sunshine::prefs`);
-//! elsewhere in the desktop's keyring (the Secret Service, through GPUI's
-//! credentials API). Neither the password nor its sealed form is logged.
-
 use gpui_kit::*;
 use heronite_sunshine::prefs::Prefs;
 
-/// The keyring item's address (Linux).
 #[cfg_attr(windows, allow(dead_code))]
 const KEY: &str = "heronite://sunshine";
 
-/// The kept password, if any.
 pub fn load(prefs: &Prefs, cx: &App) -> Task<Result<Option<String>, String>> {
     #[cfg(windows)]
     {
@@ -38,8 +31,7 @@ pub fn load(prefs: &Prefs, cx: &App) -> Task<Result<Option<String>, String>> {
     }
 }
 
-/// Keeps `password`. On Windows the sealed form goes into `prefs` (the
-/// caller saves them); elsewhere into the keyring.
+/// Keeps `password`.
 pub fn store(prefs: &mut Prefs, password: &str, cx: &App) -> Task<Result<(), String>> {
     #[cfg(windows)]
     {

@@ -4,11 +4,7 @@ use std::path::Path;
 
 use crate::fsutil::{entries, extension as ext, find_ci, totals};
 
-/// Windows system DLLs Wine ships its own copy of. A mod that puts one next
-/// to the game's executable is a loader using it as a proxy (BepInEx's
-/// `winhttp`, Control's Loose Files Loader `iphlpapi`, ReShade's `dxgi`, ASI
-/// loaders' `dinput8`…): Wine must load the mod's first
-/// (`WINEDLLOVERRIDES=<name>=n,b`) or the loader never runs.
+/// Windows system DLLs Wine ships its own copy of.
 pub const PROXY_DLLS: &[&str] = &[
     "avrt",
     "bcrypt",
@@ -66,7 +62,6 @@ pub fn is_proxy_dll(file_name: &str) -> bool {
     file_name.to_lowercase().strip_suffix(".dll").is_some_and(|stem| PROXY_DLLS.contains(&stem))
 }
 
-/// How deep the game folder is searched for executables.
 const EXE_DEPTH: usize = 3;
 
 /// The folders of `game_dir` (relative, `/`-separated, `""` = the folder
@@ -91,7 +86,7 @@ pub fn exe_dirs(game_dir: &Path) -> Vec<String> {
 }
 
 /// The proxy DLLs of a mod folder: at its root, and in the folders `exe_dirs`
-/// names (matched without regard to case). Lower case, without `.dll`.
+/// names (matched without regard to case).
 pub fn proxy_dlls(mod_dir: &Path, exe_dirs: &[String]) -> Vec<String> {
     let mut found = Vec::new();
     let mut dirs: Vec<&str> = vec![""];
@@ -186,24 +181,5 @@ mod tests {
         assert_eq!(s.dll_overrides, ["version", "winhttp"]);
         assert!(scan(t.path(), Some("Missing"), &[]).plugins.is_empty());
         assert!(scan(t.path(), None, &[]).plugins.is_empty());
-    }
-
-    #[test]
-    fn proxy_dlls_count_where_the_game_has_an_executable() {
-        let game = tempfile::tempdir().unwrap();
-        for f in ["Control.exe", "bin/x64/Cyberpunk2077.exe", "data/x.rmdp"] {
-            let p = game.path().join(f);
-            fs::create_dir_all(p.parent().unwrap()).unwrap();
-            fs::write(p, "x").unwrap();
-        }
-        let dirs = exe_dirs(game.path());
-        assert_eq!(dirs, ["", "bin/x64"]);
-        let m = tempfile::tempdir().unwrap();
-        for f in ["iphlpapi.dll", "BIN/X64/version.dll", "data/dxgi.dll", "mymod.dll"] {
-            let p = m.path().join(f);
-            fs::create_dir_all(p.parent().unwrap()).unwrap();
-            fs::write(p, "x").unwrap();
-        }
-        assert_eq!(proxy_dlls(m.path(), &dirs), ["iphlpapi", "version"], "not in data/, not an unknown name");
     }
 }

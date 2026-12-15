@@ -1,7 +1,3 @@
-//! One extension's page in the console: its settings (one tab per page of
-//! its schema), the permissions it was granted (with Revoke) and its
-//! activity (status, errors, Re-enable after the circuit breaker).
-
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::time::SystemTime;
@@ -28,7 +24,6 @@ use crate::pages::settings::extensions::{area_icon, combined_note_text};
 use crate::services::extensions::{InstalledExtSummary, SettingsView};
 use crate::ui::open_external;
 
-/// A tab of the page.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum DTab {
     /// The settings (a page of the schema, or all when it has none).
@@ -49,7 +44,6 @@ pub(super) struct Detail {
     pub tab: usize,
     pub nav: ListNav,
     pub load: Load,
-    /// Saving, resetting.
     pub busy: bool,
     /// The action of the button whose command runs.
     pub running: Option<String>,
@@ -132,7 +126,6 @@ fn time_text(at: SystemTime) -> String {
 }
 
 impl Detail {
-    /// The rows of the tab shown.
     pub(super) fn page(
         &self,
         ext: Option<&InstalledExtSummary>,

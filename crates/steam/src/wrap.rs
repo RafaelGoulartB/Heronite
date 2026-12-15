@@ -1,8 +1,3 @@
-//! The script that runs a Steam game's before/after scripts: Steam starts it
-//! in front of the game (`heronite-steam-wrap --before a --after b --
-//! %command%`), so they run however the game is opened (this app, the Steam
-//! library, Big Picture).
-
 use std::fs;
 use std::io;
 use std::path::PathBuf;
@@ -11,8 +6,7 @@ use heronite_data::DataPaths;
 
 use crate::options::WRAP_NAME;
 
-/// The variables match what the scripts get when this app launches a game
-/// (`HEROIC_GAME_SCRIPT_TYPE` & co.); Steam adds `SteamAppId`.
+/// The variables match what the scripts get when this app launches a game (`HEROIC_GAME_SCRIPT_TYPE` & co.); Steam adds `SteamAppId`.
 const SCRIPT: &str = r#"#!/bin/sh
 # Written by Heronite. Runs a Steam game's scripts around it:
 #   heronite-steam-wrap [--before SCRIPT] [--after SCRIPT] -- COMMAND...
@@ -80,7 +74,6 @@ mod tests {
             .unwrap();
         assert_eq!(status.code(), Some(3));
         assert_eq!(fs::read_to_string(&log).unwrap(), "b.sh before\ngame\na.sh after\n");
-        // Up to date: not rewritten.
         let modified = fs::metadata(&wrap).unwrap().modified().unwrap();
         install(&paths).unwrap();
         assert_eq!(fs::metadata(&wrap).unwrap().modified().unwrap(), modified);

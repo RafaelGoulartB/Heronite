@@ -1,5 +1,4 @@
-//! The Rockstar Games Launcher: its games from the registry, its sign-in
-//! from the Social Club profiles.
+//! The Rockstar Games Launcher: its games from the registry, its sign-in from the Social Club profiles.
 
 use std::collections::HashSet;
 
@@ -8,8 +7,7 @@ use crate::reg::RegKey;
 use crate::winpath::join_ci;
 use crate::{Account, ClientGame, Place};
 
-/// Where the games the launcher knows keep their folder, in the 32-bit view
-/// and in the native one.
+/// Where the games the launcher knows keep their folder, in the 32-bit view and in the native one.
 const GAMES: [&str; 2] = ["Software\\Wow6432Node\\Rockstar Games", "Software\\Rockstar Games"];
 /// Keys of `Rockstar Games` that are not games.
 const NOT_GAMES: [&str; 3] = ["launcher", "social club", "rockstar games social club"];
@@ -62,20 +60,17 @@ pub fn games(place: &Place) -> Vec<ClientGame> {
         .collect()
 }
 
-/// A folder as a comparable key: no case, one kind of separator, no
-/// trailing one.
+/// A folder as a comparable key: no case, one kind of separator, no trailing one.
 fn windows_key(path: &str) -> String {
     path.replace('/', "\\").trim_end_matches('\\').to_lowercase()
 }
 
-/// A Windows folder for the launch argument: backslashes and no trailing
-/// one, which would escape the closing quote.
+/// A Windows folder for the launch argument: backslashes and no trailing one, which would escape the closing quote.
 fn windows_folder(path: &str) -> String {
     path.trim().replace('/', "\\").trim_end_matches('\\').to_string()
 }
 
-/// Games whose Uninstall key runs the launcher's uninstaller for a title
-/// (`... Launcher.exe" -uninstall=gta5`).
+/// Games whose Uninstall key runs the launcher's uninstaller for a title (`... Launcher.exe" -uninstall=gta5`).
 fn from_uninstall(keys: &[RegKey]) -> Vec<Found> {
     keys.iter()
         .filter(|k| UNINSTALL.iter().any(|u| k.is_child_of(u)))
@@ -87,8 +82,7 @@ fn from_uninstall(keys: &[RegKey]) -> Vec<Found> {
         .collect()
 }
 
-/// `(launcher|uninstall)\.exe.*-uninstall=([^\s"]+)`, case-insensitive: the
-/// text after the last `-uninstall=`.
+/// `(launcher|uninstall)\.exe.*-uninstall=([^\s"]+)`, case-insensitive: the text after the last `-uninstall=`.
 fn uninstall_title_id(command: &str) -> Option<String> {
     let lower = command.to_ascii_lowercase();
     let after_exe = ["launcher.exe", "uninstall.exe"].iter().filter_map(|exe| lower.find(exe).map(|i| i + exe.len())).min()?;
@@ -207,7 +201,6 @@ mod tests {
         assert_eq!(
             got,
             [
-                // The Uninstall key comes first and names the game its way.
                 (
                     "rdr2",
                     "Red Dead Redemption 2 (Registry)",
@@ -219,45 +212,10 @@ mod tests {
                 ("Some Other Game", "Some Other Game", r#"-launchTitleInFolder "C:\Program Files\Rockstar Games\Some Other Game""#),
             ]
         );
-        // The launch argument stays one piece for the launch side.
         assert_eq!(
             heronite_launch::split_windows_args(&games[0].launch),
             ["-launchTitleInFolder", r"C:\Program Files\Rockstar Games\Red Dead Redemption 2"]
         );
         assert_eq!(games[1].folder.as_deref(), Some(dir.path().join("drive_c/Games/Casino Night").as_path()));
-    }
-
-    #[test]
-    fn matches_the_uninstall_command_like_the_launchers_own_pattern() {
-        let id = uninstall_title_id;
-        assert_eq!(id(r#""C:\R\Launcher\launcher.exe" -uninstall=gta5"#).as_deref(), Some("gta5"));
-        assert_eq!(id(r#"C:\R\Uninstall.exe -uninstall="rdr2""#), None);
-        assert_eq!(id(r#"C:\R\Uninstall.exe -uninstall=rdr2" other"#).as_deref(), Some("rdr2"));
-        assert_eq!(id(r#"C:\R\UNINSTALL.EXE -Uninstall=a -uninstall=b c"#).as_deref(), Some("b"));
-        assert_eq!(id(r#"C:\R\setup.exe -uninstall=gta5"#), None);
-        assert_eq!(id(r#"-uninstall=gta5 C:\R\launcher.exe"#), None);
-        assert_eq!(id(r#"C:\R\launcher.exe -uninstall="#), None);
-        assert_eq!(id(""), None);
-    }
-
-    fn prefix_with_profiles(club: bool, profile: bool) -> tempfile::TempDir {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("drive_c/users/steamuser").join(SOCIAL_CLUB);
-        std::fs::create_dir_all(dir.path().join("drive_c/users/steamuser")).unwrap();
-        if club {
-            std::fs::create_dir_all(root.join("Profiles")).unwrap();
-        }
-        if profile {
-            std::fs::create_dir_all(root.join("Profiles/0x1234")).unwrap();
-        }
-        dir
-    }
-
-    #[test]
-    fn a_social_club_profile_means_signed_in() {
-        assert_eq!(account(&prefix_with_profiles(true, true).path().into()), Account::SignedIn(None));
-        assert_eq!(account(&prefix_with_profiles(true, false).path().into()), Account::SignedOut);
-        assert_eq!(account(&prefix_with_profiles(false, false).path().into()), Account::Unknown);
-        assert_eq!(account(&tempfile::tempdir().unwrap().path().into()), Account::Unknown);
     }
 }

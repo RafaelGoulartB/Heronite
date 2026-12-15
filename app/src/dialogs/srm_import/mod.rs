@@ -1,7 +1,3 @@
-//! "Import from Steam ROM Manager": reads SRM's `userConfigurations.json`
-//! (read-only), lists its enabled Glob parsers, and imports the selected ones
-//! as Heronite emulators and ROM folders. Used by the Emulators page.
-
 mod console;
 
 use gpui_kit::component::input::InputState;

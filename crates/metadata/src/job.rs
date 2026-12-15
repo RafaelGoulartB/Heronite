@@ -1,9 +1,5 @@
-//! What a bulk metadata job is asked to do and what it reports: how it
-//! treats what a game has ([`UpdateMode`]), the presets the one-click
-//! actions use (constructors of [`BulkArgs`]), each game's result
-//! ([`GameResult`]), the counts shown before a job runs ([`GameCounts`])
-//! and what an Undo did ([`UndoReport`]). The service runs the jobs
-//! (`MetadataService::start_bulk_metadata`).
+//! What a bulk metadata job is asked to do and what it reports: how it treats what a game has
+//! ([`UpdateMode`]).
 
 use std::sync::Arc;
 
@@ -21,12 +17,8 @@ use crate::types::{BulkArgs, BulkItem, BulkProgress, BulkState};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum UpdateMode {
-    /// Only empty fields are filled: nothing the game has changes, and a
-    /// field the user emptied by hand stays empty.
     Fill,
-    /// Fields a source filled are fetched again; fields edited by hand stay.
     Refresh,
-    /// Every chosen field is fetched again, hand edits too.
     Replace,
 }
 
@@ -46,22 +38,13 @@ impl UpdateMode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum JobKind {
-    /// Chosen field by field (the dialog, or the older one).
     #[default]
     Custom,
-    /// "Fill what is missing".
     FillMissing,
-    /// "Download the <family> covers" ([`BulkArgs::download_covers`]); also
-    /// what a view that starts using a family queues.
     Covers(CoverFamily),
 }
 
-/// The fields a job can update besides `METADATA_FIELDS`: the extras with a
-/// bulk path. Steam tags are asked 50 games per request, a second apart.
-/// Time to beat has none on purpose: HowLongToBeat has no API, its lookup is
-/// one search of the site per game (as a browser, with a token), and a
-/// bulk run of hundreds of those would hammer it. ProtonDB is asked by the
-/// app per game, with its own cache.
+/// The fields a job can update besides `METADATA_FIELDS`: the extras with a bulk path.
 pub const BULK_EXTRA_FIELDS: [&str; 1] = [extra_fields::STEAM_TAGS];
 
 /// Every field a job can update: `METADATA_FIELDS`, the covers of the
@@ -125,20 +108,11 @@ pub struct FieldChange {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", tag = "kind", content = "reason")]
 pub enum GameOutcome {
-    /// At least one chosen field changed ([`GameResult::changes`]).
     Updated,
     NoChange(NoChangeReason),
-    /// No source asked had the game. When the job asked every source for
-    /// every field, the record says so (`fetchError`: "failed last time").
     NotFound,
-    /// No source found the game and one that could have did not answer
-    /// (offline, or it asked to wait); nothing was saved or marked.
     Offline,
-    /// The sources were not sure which game it is: nothing was saved and the
-    /// game waits in the review queue.
     ToReview(ReviewReason),
-    /// Reading or writing the game's record failed: the error, in English
-    /// (it is a diagnostic, not a sentence of the interface).
     Failed(String),
     Skipped(SkipReason),
 }
@@ -146,25 +120,17 @@ pub enum GameOutcome {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum NoChangeReason {
-    /// "Fill": every chosen field already had a value; no source was asked.
     NothingMissing,
-    /// The sources answered with what the game already had.
     NothingNew,
-    /// Every chosen field is locked; no source was asked.
     Locked,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SkipReason {
-    /// The older "Skip games that already have metadata".
     AlreadyFetched,
-    /// None of the chosen sources is for this game (Steam tags of a game
-    /// that is not on Steam).
     NoSource,
-    /// The job was stopped before this game.
     Stopped,
-    /// The user said no source has this game ("In no source").
     InNoSource,
     /// The job asked only for pictures and the game's details were never
     /// fetched: the idle fill fetches them, pictures included.

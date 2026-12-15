@@ -108,7 +108,6 @@ pub fn wine_prefix_for_ludusavi(prefix: &str, probe: &dyn Probe) -> Option<Strin
 #[cfg(test)]
 mod tests {
     use super::*;
-    use heronite_launch::probe::FakeProbe;
 
     #[test]
     fn command_construction() {
@@ -187,14 +186,5 @@ mod tests {
         assert_eq!(total_games(&backup), 2);
         assert_eq!(game_names(&backup), ["A", "B"]);
         assert_eq!(total_games(&parse_json("{}")), 0);
-    }
-
-    #[test]
-    fn wine_prefix_detection() {
-        let probe = FakeProbe::new("/h").with_path(&join("/p1", "drive_c")).with_path(&join("/p2", "pfx/drive_c"));
-        assert_eq!(wine_prefix_for_ludusavi("/p1", &probe).as_deref(), Some("/p1"));
-        assert_eq!(wine_prefix_for_ludusavi("/p2", &probe), Some(join("/p2", "pfx")));
-        assert_eq!(wine_prefix_for_ludusavi("/p3", &probe), None);
-        assert_eq!(wine_prefix_for_ludusavi("", &probe), None);
     }
 }

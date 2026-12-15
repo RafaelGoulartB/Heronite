@@ -1,5 +1,3 @@
-//! Rendering of the emulator form pieces.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_emulation::catalog::emulator_definition;
@@ -355,8 +353,6 @@ impl EmulatorEditDialog {
         card
     }
 
-    /// The open profile's System: the searchable list of systems, and the
-    /// name of one of the user's own.
     fn render_profile_system(&self, f: &super::ProfileForm, cx: &mut Context<Self>) -> Div {
         let selection = f.system.named(&text_of(&f.system_custom, cx));
         let (label, options) = system_picker::build_select_options(&selection);

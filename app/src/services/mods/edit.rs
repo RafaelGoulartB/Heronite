@@ -1,8 +1,3 @@
-//! Changes to a game's mod list. The list is shared with the job threads
-//! (`GameShared`); a change is applied to it at once, the screen follows, and
-//! the file is written in the background: always from the latest list, one
-//! writer at a time, so a slow write never puts an older list back.
-
 use std::io;
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 
@@ -75,7 +70,6 @@ impl GameShared {
         merge_installed(&mut locked(&self.slot).list, entry, replace);
     }
 
-    /// Writes the latest list.
     pub fn save(&self, dirs: &GameDirs) -> io::Result<()> {
         let _io = locked(&self.io);
         let snapshot = self.list();
@@ -95,8 +89,7 @@ impl GameShared {
     }
 }
 
-/// A mod built by a job goes where the one it replaces was (and keeps its
-/// switch); a new one goes last.
+/// A mod built by a job goes where the one it replaces was (and keeps its switch); a new one goes last.
 pub(super) fn merge_installed(list: &mut ModList, mut entry: ModEntry, replace: Option<&str>) {
     let at = replace.and_then(|r| list.mods.iter().position(|m| m.id == r)).or_else(|| list.mods.iter().position(|m| m.id == entry.id));
     match at {
@@ -134,8 +127,7 @@ impl ModsService {
         .detach();
     }
 
-    /// Applies `change` to the loaded game's list at once. When it says it
-    /// changed something: the screen follows and the file is saved.
+    /// Applies `change` to the loaded game's list at once.
     fn edit_list(&mut self, game_key: &str, check: bool, change: impl FnOnce(&mut ModList) -> bool, cx: &mut Context<Self>) -> bool {
         let (Some(shared), Some(game)) = (self.shared.get(game_key).cloned(), self.games.get_mut(game_key)) else {
             log::warn!("mods: a change to {game_key}, whose list is not loaded");
@@ -252,8 +244,7 @@ impl ModsService {
         );
     }
 
-    /// Runs `then` unless the game runs with its mods (a notice says why
-    /// not). The mount table is read off the UI thread.
+    /// Runs `then` unless the game runs with its mods (a notice says why not).
     pub(super) fn unless_mounted(
         &mut self,
         game_key: &str,
@@ -428,11 +419,7 @@ fn remove_entry(list: &mut ModList, id: &str) -> bool {
     list.mods.len() != before
 }
 
-/// While the mods are applied (the game runs with them: the overlay is
-/// mounted on Linux, the files are in its folder on Windows) the mods' files
-/// are in use and what the game writes is not in the overwrite folder yet:
-/// nothing of them is deleted, replaced or emptied. Blocking (reads the mount
-/// table or the journals).
+/// While the mods are applied (the game runs with them: the overlay is mounted on Linux, the files are in its folder on Windows) the mods' files are in use and what the game writes is not in the overwrite folder yet: nothing of them is deleted, replaced or emptied.
 pub(super) fn refuse_while_mounted(root: &ModsRoot, game_dir: Option<&std::path::Path>) -> Result<(), String> {
     if game_dir.is_some_and(|d| heronite_mods::deployment::in_use(root, d)) {
         return Err(tr!("The game is running with mods; close it first").to_string());
@@ -458,10 +445,8 @@ mod tests {
         merge_installed(&mut list, entry("b2", true), Some("b"));
         let ids: Vec<_> = list.mods.iter().map(|m| (m.id.as_str(), m.enabled)).collect();
         assert_eq!(ids, vec![("a", true), ("b2", false), ("c", true), ("d", true)]);
-        // The replaced mod was removed meanwhile: the new one goes last.
         merge_installed(&mut list, entry("e", true), Some("gone"));
         assert_eq!(list.mods.last().map(|m| m.id.as_str()), Some("e"));
-        // Same id again (a reinstall): in place.
         merge_installed(&mut list, entry("a", false), None);
         assert_eq!((list.mods[0].id.as_str(), list.mods[0].enabled), ("a", true));
         assert_eq!(list.mods.len(), 5);
@@ -488,7 +473,6 @@ mod tests {
         assert!(!store::load(&root.game("g")).mods[0].enabled);
     }
 
-    /// Needs FUSE and fuse-overlayfs (`HERONITE_FUSE_OVERLAYFS=...`); skipped without.
     #[cfg(not(windows))]
     #[test]
     fn nothing_is_deleted_while_the_game_runs_with_its_mods() {
@@ -512,7 +496,6 @@ mod tests {
         assert!(refuse_while_mounted(&root, Some(&game)).is_ok());
     }
 
-    /// Windows: the files are in the game folder while it runs.
     #[cfg(windows)]
     #[test]
     fn nothing_is_deleted_while_the_game_runs_with_its_mods() {

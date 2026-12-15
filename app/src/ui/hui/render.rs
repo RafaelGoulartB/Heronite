@@ -1,9 +1,3 @@
-//! Pure, total desktop GPUI rendering of all ~34 HUI [`HuiNode`] variants.
-//!
-//! Layout, content, and collection nodes live here; interactive input controls
-//! live in `render_inputs.rs`. Every colour comes from `theme::*` tokens (zero
-//! hard-coded hex values) and malformed or empty nodes never panic.
-
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -33,7 +27,6 @@ pub struct HuiCallbacks {
     pub pick_tab: Rc<dyn Fn(String, String, &mut Window, &mut App)>,
     /// Toggles an inline `HuiNode::Select` popup (node id).
     pub toggle_select: Rc<dyn Fn(String, &mut Window, &mut App)>,
-    /// Launches a native folder or file picker.
     pub pick_path: Rc<dyn Fn(PickRequest, &mut Window, &mut App)>,
     /// Requests confirmation before firing a `Button` with `confirm: Some(...)`.
     pub request_confirm: Rc<dyn Fn(String, String, String, &mut Window, &mut App)>,
@@ -44,9 +37,7 @@ pub struct HuiCallbacks {
 pub struct PickRequest {
     pub pick_id: String,
     pub directory: bool,
-    /// Extensions a file may have (empty: any).
     pub filters: Vec<String>,
-    /// The action that answers.
     pub on_pick: String,
 }
 
@@ -59,8 +50,7 @@ pub struct RenderState<'a> {
     pub cb: Option<HuiCallbacks>,
     /// The pictures of the frame that are ready (see `pictures::collect`).
     pub pictures: &'a FramePictures,
-    /// The players of the frame's `video` nodes, by node id (the view that
-    /// hosts the surface keeps them; none: a placeholder).
+    /// The players of the frame's `video` nodes, by node id (the view that hosts the surface keeps them; none: a placeholder).
     pub videos: &'a HashMap<String, AnyView>,
 }
 
@@ -460,8 +450,7 @@ fn code_block(text: &str) -> Div {
         .child(text.to_owned())
 }
 
-/// The text of `spans` with its marks (bold, italic, code, links); the links
-/// open in the browser (only `https` ones are links, see `markdown`).
+/// The text of `spans` with its marks (bold, italic, code, links); the links open in the browser (only `https` ones are links, see `markdown`).
 fn spans_text(id: SharedString, spans: &[Span]) -> AnyElement {
     let mut text = String::new();
     let mut highlights = Vec::new();
@@ -586,8 +575,7 @@ fn render_image(id: &str, src: &str, alt: Option<&str>, size: Size, st: &RenderS
     }
 }
 
-/// A `video` node in a 16:9 box of `size` (a full-window one is the
-/// overlay's, see `dialog.rs`): its player, else black while it starts.
+/// A `video` node in a 16:9 box of `size` (a full-window one is the overlay's, see `dialog.rs`): its player, else black while it starts.
 fn render_video(id: &str, size: Size, st: &RenderState<'_>) -> AnyElement {
     let w = match size {
         Size::Sm => 320.,

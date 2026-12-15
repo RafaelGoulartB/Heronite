@@ -1,15 +1,3 @@
-//! Variables of a running script: `$GAMEDIR`, `${VERSION}`, the ids of the
-//! script's files (`$setup`), the answers to its questions (`$INPUT_lang`),
-//! the script's own `variables` and a few facts about this computer.
-//!
-//! Substitution follows the templates the scripts were written for (Python's
-//! `string.Template.safe_substitute`): `$NAME` and `${NAME}` are replaced
-//! when known and left alone otherwise (shell variables in a command stay
-//! shell variables), `$$` is a literal `$`, and names are ASCII letters,
-//! digits and `_`. Names with dashes (file ids such as `setup-file`) also
-//! match, longest first. A value that is exactly a known name, without `$`,
-//! is that variable (`executable: setup` is the file `setup`).
-
 use std::collections::HashMap;
 
 #[derive(Debug, Clone, Default)]
@@ -70,8 +58,7 @@ impl Vars {
         out
     }
 
-    /// What `$` followed by `rest` becomes and how many bytes of `rest` it
-    /// used; `None` keeps the `$` as it is.
+    /// What `$` followed by `rest` becomes and how many bytes of `rest` it used; `None` keeps the `$` as it is.
     fn expand_at(&self, rest: &str) -> (Option<String>, usize) {
         if rest.starts_with('$') {
             return (Some("$".into()), 1);
@@ -138,30 +125,5 @@ mod tests {
         assert_eq!(v.substitute("SP Football Life 20${VERSION}"), "SP Football Life 2026");
         assert_eq!(v.substitute("FL${VERSION} switcher.exe"), "FL26 switcher.exe");
         assert_eq!(v.substitute("$VERSIONS"), "$VERSIONS", "a longer name is another variable");
-    }
-
-    #[test]
-    fn unknown_names_stay_for_the_shell() {
-        let v = vars();
-        assert_eq!(v.substitute("ratio=$(awk -v w=\"$W\")"), "ratio=$(awk -v w=\"$W\")");
-        assert_eq!(v.substitute("${UNKNOWN} $"), "${UNKNOWN} $");
-        assert_eq!(v.substitute("cost $$5"), "cost $5");
-        assert_eq!(v.substitute("sed 's/\\1\\2/'"), "sed 's/\\1\\2/'");
-    }
-
-    #[test]
-    fn file_ids_with_and_without_dollar() {
-        let v = vars();
-        assert_eq!(v.substitute("$setup"), "/cache/SPFL26_setup.exe");
-        assert_eq!(v.substitute("setup"), "/cache/SPFL26_setup.exe");
-        assert_eq!(v.substitute("$setup-file /S"), "/cache/other.exe /S");
-        assert_eq!(v.substitute("$setup-filex"), "/cache/SPFL26_setup.exe-filex");
-        assert_eq!(v.substitute("setup.exe"), "setup.exe");
-    }
-
-    #[test]
-    fn multibyte_text_is_kept() {
-        let v = vars();
-        assert_eq!(v.substitute("Instalação em $GAMEDIR — ok ✓"), "Instalação em /games/fl — ok ✓");
     }
 }

@@ -1,10 +1,3 @@
-//! The Heroic settings panel in console mode: every setting of the current
-//! section as a console row (switches, ◀ ▶ choices, text typed on the
-//! on-screen keyboard, folders and files picked with the console browser,
-//! the Wine tools). Values go through the same setters as the desktop rows,
-//! so they are saved the same way. Hosted by the console game settings and
-//! the console Settings page.
-
 use heronite_platform::{supported, Feature};
 use std::rc::Rc;
 
@@ -43,19 +36,15 @@ mod winetricks;
 type Pick = Rc<dyn Fn(&mut SettingsPanel, usize, &mut Context<SettingsPanel>)>;
 type Run = Rc<dyn Fn(&mut SettingsPanel, &mut Window, &mut Context<SettingsPanel>)>;
 
-/// What a row does.
 #[derive(Clone)]
 pub(super) enum Act {
     None,
     Toggle(&'static str, bool),
     GsToggle(&'static str),
     Choice(Pick),
-    /// Input id, keyboard title.
     Text(&'static str, SharedString),
-    /// Input id, folder?, picker title (X clears it).
     Path(&'static str, bool, SharedString),
     Do(Run),
-    /// The sandbox switch (`None`) or one of its exceptions.
     Sandbox(Option<heronite_launch::sandbox::Exception>),
 }
 
@@ -190,7 +179,6 @@ impl SettingsPanel {
         v
     }
 
-    /// The items of tab `section` (the global panel: of its `view`).
     fn console_items_at(&self, section: Section, view: GlobalView, cx: &App) -> Vec<Item> {
         match section {
             Section::Compatibility if self.is_steam() => self.c_proton(),
@@ -385,7 +373,6 @@ impl SettingsPanel {
         v
     }
 
-    /// Esync and Fsync as one choice (see `sync_select`).
     fn c_sync(&self, steam: bool) -> Item {
         let (esync, fsync) = (self.flag("enableEsync", steam), self.flag("enableFsync", steam));
         let index = if fsync {
@@ -408,7 +395,6 @@ impl SettingsPanel {
         )
     }
 
-    /// Wine's FSR in fullscreen and its sharpness.
     fn c_fsr(&self) -> Vec<Item> {
         let mut v = vec![self.c_toggle(
             "enableFSR",
@@ -488,7 +474,6 @@ impl SettingsPanel {
         grouped(v)
     }
 
-    /// One row per program (left / right change its delay), then add and remove.
     fn c_companions(&self) -> Vec<Item> {
         use super::companions::{delay_index, delay_label, file_name, DELAYS};
         let list = self.companions();
@@ -1027,8 +1012,6 @@ impl SettingsPanel {
         self.console_layer.open(&browser, sub);
     }
 
-    /// Name then value on the keyboard, then saved like the desktop's
-    /// Add / Update.
     fn console_pair_edit(&mut self, t: PairTable, existing: Option<(String, String)>, window: &mut Window, cx: &mut Context<Self>) {
         let (a, b) = existing.unwrap_or_default();
         let first = if t.env { tr!("Variable name") } else { tr!("Wrapper command") };

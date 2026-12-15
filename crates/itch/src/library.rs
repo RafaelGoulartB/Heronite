@@ -1,10 +1,3 @@
-//! The itch.io library: the games the account owns, joined with the
-//! installed ones, written as `store_cache/itch_library.json`
-//! (`{"library": [GameInfo], "__timestamp": {...}}`) for the Collection.
-//! A game's `app_name` is its itch.io id. Only games with a download for
-//! this system are listed (on Linux, a Windows one runs under Wine); web
-//! games, soundtracks, books and assets are left out.
-
 use std::collections::HashMap;
 
 use anyhow::{anyhow, Result};
@@ -25,8 +18,7 @@ fn store(paths: &DataPaths) -> CacheStore<'_> {
     CacheStore::new(paths, CACHE, None)
 }
 
-/// Starts butler with the account's key checked: a key itch.io refuses is
-/// an expired sign-in.
+/// Starts butler with the account's key checked: a key itch.io refuses is an expired sign-in.
 pub(crate) fn signed_in(paths: &DataPaths, butler: &Butler) -> Result<(Daemon, Account)> {
     let account = db::account(paths).ok_or_else(|| anyhow!(SessionExpired).context(tr!("You are not signed in to itch.io")))?;
     let mut daemon = butler.start(paths)?;
@@ -37,9 +29,7 @@ pub(crate) fn signed_in(paths: &DataPaths, butler: &Butler) -> Result<(Daemon, A
 }
 
 /// Asks itch.io for the games the account owns, then rebuilds the library
-/// file. Returns the number of games. A `fresh` call has butler fetch every
-/// page of them into its database, which the library is built from; the
-/// page it answers with is not needed.
+/// file.
 pub fn refresh(paths: &DataPaths, butler: &Butler) -> Result<usize> {
     let (mut daemon, account) = signed_in(paths, butler)?;
     daemon.call("Fetch.ProfileOwnedKeys", json!({ "profileId": account.profile_id, "fresh": true, "limit": 1 }))?;
@@ -47,8 +37,7 @@ pub fn refresh(paths: &DataPaths, butler: &Butler) -> Result<usize> {
     write_library(paths)
 }
 
-/// Rebuilds `store_cache/itch_library.json` from butler's database, without
-/// the network. Returns the number of games.
+/// Rebuilds `store_cache/itch_library.json` from butler's database, without the network.
 pub fn write_library(paths: &DataPaths) -> Result<usize> {
     let games = build(paths)?;
     let count = games.len();
@@ -187,7 +176,6 @@ mod tests {
         .unwrap();
         cave(&conn, "c1", 20, ("penguin-story", ""), &verdict(&[("Penguin.exe", "windows", "amd64")]), "2026-01-01T00:00:00Z");
 
-        // Installed, with no program butler found for this system.
         cave(&conn, "c2", 30, ("linux-only", ""), &json!({"candidates": null}).to_string(), "2026-01-01T00:00:00Z");
 
         let expected: &[&str] = &["Celeste Classic", "Linux Only", "Penguin: Story"];
@@ -229,7 +217,6 @@ mod tests {
         assert_eq!(game_info(&paths, "20").unwrap()["title"], "Penguin: Story");
         assert!(game_info(&paths, "40").is_none());
 
-        // Signed out (no butler: nothing to forget), the installed games stay.
         conn.execute("DELETE FROM profiles", []).unwrap();
         crate::ops::tests::write_updates(&paths, &["20"]);
         crate::user::logout(&paths).unwrap();

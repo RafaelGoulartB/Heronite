@@ -1,6 +1,3 @@
-//! Decoding bytes into a packed RGB / RGBA raster, using DCT-domain downscaling
-//! for JPEG so memory and time follow the *output* size rather than the source.
-
 use crate::error::{ImageError, Result};
 use crate::geometry::cover_scale;
 use std::io::Cursor;
@@ -11,7 +8,6 @@ pub const MAX_SOURCE_PIXELS: u64 = 120_000_000;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Channels {
     Rgb,
-    /// Straight (non-premultiplied) alpha.
     Rgba,
 }
 
@@ -24,13 +20,10 @@ pub(crate) struct Raster {
     pub data: Vec<u8>,
 }
 
-/// Returns true if `bytes` starts with a raster format we can decode.
 pub(crate) fn sniff(bytes: &[u8]) -> bool {
     crate::avif::is_avif(bytes) || image::guess_format(bytes).is_ok()
 }
 
-/// Decode `bytes`. `(tw, th)` is the final cover target (used only to pick a
-/// JPEG DCT scale that is never lower-resolution than the target needs).
 pub(crate) fn decode(bytes: &[u8], tw: u32, th: u32, jpeg_scaled: bool) -> Result<Raster> {
     // Before `guess_format`, which knows AVIF but has no decoder for it here.
     if crate::avif::is_avif(bytes) {

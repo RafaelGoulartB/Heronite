@@ -1,9 +1,3 @@
-//! Console mode behaviour around the controller: navigation sounds and the
-//! idle screen. Nothing here runs while console mode is off; what a
-//! controller connecting does, and the button held to enter console mode,
-//! belong to the app (`console::summon`), so they work with the window in
-//! the tray too.
-
 mod idle;
 
 use std::time::{Duration, Instant};
@@ -17,7 +11,6 @@ use crate::console::{look, sound, startup, themes, Pad};
 const CHECK_EVERY: Duration = Duration::from_secs(20);
 
 pub(super) struct ControlsState {
-    /// The last press, for the idle screen.
     last_press: Instant,
     /// Quiet time before the idle screen ([`idle::IDLE_AFTER`]).
     idle_after: Duration,
@@ -37,17 +30,11 @@ impl CollectionView {
         self.console.controls.idle.is_some()
     }
 
-    /// At app start, before the first frame (console mode may be off): where
-    /// the app opens (`openIn`). Reads only the values mirrored in
-    /// ui-state.json. `reopened`: the window was closed in console mode in
-    /// this run (it opens in it again).
     pub(super) fn console_startup(&mut self, reopened: bool) {
         // `console_init` enters console mode from this flag.
         self.ui.console_mode = reopened || startup::opens_in_console(self.ui.console_open_in, self.ui.console_mode);
     }
 
-    /// `openIn` / `autoConsole` / the console button changed while the app
-    /// runs (Settings). `console::summon` heard of it already.
     pub(in crate::collection) fn console_start_options_changed(&mut self) {
         let prefs = themes::prefs(&self.app_paths);
         self.ui.console_open_in = prefs.open_in;
@@ -71,8 +58,7 @@ impl CollectionView {
         }));
     }
 
-    /// Every press, before it is routed. `true` when the press only woke the
-    /// idle screen: the caller drops it.
+    /// Every press, before it is routed.
     pub(super) fn console_controls_press(&mut self, pad: Pad, cx: &mut Context<Self>) -> bool {
         let st = &mut self.console.controls;
         st.last_press = Instant::now();
@@ -89,8 +75,6 @@ impl CollectionView {
         false
     }
 
-    /// Every [`CHECK_EVERY`] while console mode is on: shows the idle screen
-    /// after [`idle::IDLE_AFTER`] of quiet (a game in front does not count).
     fn idle_tick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let st = &mut self.console.controls;
         if st.idle.is_some() {

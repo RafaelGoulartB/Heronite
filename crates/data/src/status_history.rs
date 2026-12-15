@@ -1,11 +1,3 @@
-//! When each game's completion status changed (`local_library/status-history.json`),
-//! so the Statistics page can tell the day a game was beaten or abandoned
-//! (before this file existed it can only guess from the last session).
-//!
-//! The file is `{ "changes": { "<appName>": [{ "status": "<status id>", "at":
-//! "<RFC 3339>" }] } }`, keyed like the overlay entries of
-//! [`crate::status`], oldest change first. Other fields are kept on write.
-
 use std::collections::HashMap;
 
 use anyhow::Result;
@@ -19,9 +11,7 @@ use crate::paths::DataPaths;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Change {
-    /// Status id the game moved to.
     pub status: String,
-    /// When, RFC 3339.
     pub at: String,
 }
 
@@ -67,7 +57,6 @@ pub fn record_dated(paths: &DataPaths, changes: &[(String, String, String)]) -> 
     })
 }
 
-/// [`record`] stamped now; a failure is only logged (the status itself is saved).
 pub(crate) fn record_now(paths: &DataPaths, changes: &[(String, String)]) {
     let at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
     if let Err(err) = record(paths, changes, &at) {
@@ -100,7 +89,6 @@ mod tests {
         assert_eq!(all["a"][1].status, "beaten");
         let day = day_of(&all["a"], "beaten", &["beaten", "completed"]).unwrap();
         assert_eq!(day.format("%m").to_string(), "03");
-        // Moved on since: no "beaten" day.
         assert_eq!(day_of(&all["a"], "playing", &["beaten", "completed"]), None);
         assert!(day_of(&all["b"], "abandoned", &["abandoned"]).is_some());
     }

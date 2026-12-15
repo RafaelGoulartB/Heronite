@@ -1,7 +1,3 @@
-//! The Launch tab's actions in console mode: the list, then the editor in
-//! its place (text on the on-screen keyboard, programs picked with the
-//! console browser). Saved through the same code as the desktop editor.
-
 use gpui_kit::*;
 use heronite_data::game_actions::ActionKind;
 use heronite_i18n::tr;
@@ -14,7 +10,6 @@ use crate::console::osk::{Osk, OskEvent};
 use crate::icons::Icon;
 use crate::ui::game_actions::{icon_of, kind_label, menu_note};
 
-/// Which editor field a keyboard edit goes to.
 #[derive(Clone, Copy)]
 enum Text {
     Name,

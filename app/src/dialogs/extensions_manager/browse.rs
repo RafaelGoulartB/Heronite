@@ -1,8 +1,3 @@
-//! Face 1 (Browse / Gallery tab) of [`ExtensionsManagerDialog`]:
-//! searchable, filterable list of extensions offered by `extensions/index.json`
-//! lists, split with a detail pane showing description, author, OS
-//! compatibility, risk level, hosts, and Install / Update / Installed action.
-
 use std::collections::HashSet;
 use std::time::SystemTime;
 
@@ -34,10 +29,7 @@ struct BrowseOffer {
     installed_version: Option<String>,
     has_update: bool,
     runs_here: bool,
-    /// Why the list revokes this version, one line: it is not offered.
     revoked: Option<String>,
-    /// The list is a file on this computer: an installed version can be
-    /// installed again (the author's own iteration).
     local: bool,
 }
 
@@ -205,8 +197,6 @@ impl ExtensionsManagerDialog {
             .children(self.render_list_warnings(cx))
     }
 
-    /// What the lists left out of themselves (entries that did not check),
-    /// so a missing extension is not a mystery.
     fn render_list_warnings(&self, cx: &App) -> Option<Div> {
         let s = self.service.read(cx);
         let own_key = s.lists().own_key();

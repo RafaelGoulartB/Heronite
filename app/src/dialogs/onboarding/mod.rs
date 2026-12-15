@@ -1,11 +1,3 @@
-//! "Getting started": three cards (your games, your look, while you play)
-//! with what is left to set up, and tips to discover later. The first two
-//! cards open inside the dialog (the sources, the look picker with a live
-//! preview); the third switches things on in place. A step the user does not
-//! want is marked "Not used" and counts as settled. It opens by itself once
-//! per setup, from the bulb in the header until it is closed once
-//! (`collection::onboarding`), and from the command palette.
-
 mod art;
 mod games;
 mod hub;
@@ -37,7 +29,6 @@ use crate::ui::controls::{button, close_button, kbd, kicker, ButtonKind};
 use crate::ui::{glass, icon};
 
 const CARD_W: f32 = 1180.;
-/// Games whose covers the pictures show.
 const COVERS: usize = 9;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -136,7 +127,6 @@ impl OnboardingDialog {
         }
     }
 
-    /// Marks `step` "Not used" (`on`) or takes that back.
     fn skip(&mut self, step: Step, on: bool, cx: &mut Context<Self>) {
         if on {
             self.facts.skipped.insert(step.id().to_owned());
@@ -147,7 +137,6 @@ impl OnboardingDialog {
         cx.notify();
     }
 
-    /// Turns a step's feature on or off right here.
     fn switch(&mut self, step: Step, on: bool, cx: &mut Context<Self>) {
         let paths = &self.ctx.data_paths;
         let res = match step {
@@ -192,8 +181,6 @@ impl OnboardingDialog {
         cx.notify();
     }
 
-    /// Changes the appearance at once (the Collection behind follows) and
-    /// saves it off the UI thread, like Settings → Appearance.
     fn set_look(&mut self, edit: impl FnOnce(&mut Appearance), cx: &mut Context<Self>) {
         let mut look = theme::appearance();
         edit(&mut look);
@@ -216,8 +203,6 @@ impl OnboardingDialog {
         self.go(Step::Appearance, Action::LookChanged, cx);
     }
 
-    /// The view the preview of the Collection draws: the one it opens in, or
-    /// the one on screen with "Last used".
     fn preview_grid(&self) -> bool {
         match theme::appearance().start_view {
             StartView::Last => self.facts.grid_view,
@@ -284,8 +269,6 @@ impl OnboardingDialog {
         }
     }
 
-    /// "Left:" and a chip per step not settled yet; the ones that live in the
-    /// games or look view open it.
     fn render_left(&self, left: &[Step], cx: &mut Context<Self>) -> Div {
         let chip = |step: Step| {
             let opens = matches!(step, Step::Steam | Step::Stores | Step::Emulators | Step::Appearance);
@@ -390,7 +373,6 @@ impl Render for OnboardingDialog {
     }
 }
 
-/// A step's icon on a tint, with a check once done.
 fn step_icon(step: Step, done: bool, size: f32) -> Div {
     div()
         .relative()
@@ -421,7 +403,6 @@ fn step_icon(step: Step, done: bool, size: f32) -> Div {
         })
 }
 
-/// Green check + text.
 fn done_label(text: impl Into<SharedString>) -> Div {
     div()
         .flex()
@@ -434,7 +415,6 @@ fn done_label(text: impl Into<SharedString>) -> Div {
         .child(text.into())
 }
 
-/// The most played games with art, for the pictures.
 fn pick_games(ctx: &DialogCtx) -> Vec<Game> {
     let settings = &ctx.lib.settings;
     let shots = (!settings.screenshots.folder.is_empty()).then(|| std::path::PathBuf::from(&settings.screenshots.folder));

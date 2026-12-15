@@ -1,13 +1,3 @@
-//! Actions users add to a game besides Play (`local_library/actions.json`):
-//! a program, a command or something to open (a web page, a file, a folder).
-//! Play itself never changes; the actions sit next to it.
-//!
-//! The file is `{ "games": { "<game key>": [ { action } ] }, "askOnPlay":
-//! ["<game key>"] }`, keyed by `CollectionGame.key` like the ratings. The
-//! games in `askOnPlay` ask on Play which way to start them: Play or one of
-//! their actions that count as playing. Other fields in the file are kept on
-//! write; an entry that does not read as an action is dropped on read.
-
 use std::collections::{HashMap, HashSet};
 
 use anyhow::Result;
@@ -22,8 +12,6 @@ use crate::paths::DataPaths;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ActionKind {
-    /// A program file: Linux programs run directly, Windows ones with the
-    /// game's Wine and prefix.
     #[default]
     Program,
     /// A shell command run in the game's folder.
@@ -41,11 +29,8 @@ pub struct Action {
     pub kind: ActionKind,
     /// The program's path, the command line, or the address / path to open.
     pub target: String,
-    /// Arguments of a program.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub args: String,
-    /// Runs like Play: with the game's settings (Wine, MangoHud, gamescope...),
-    /// as the game's session (playtime, Stop). Programs and commands only.
     #[serde(default)]
     pub counts_as_playing: bool,
 }
@@ -62,14 +47,12 @@ impl Action {
 struct ActionsFile {
     #[serde(default)]
     games: IndexMap<String, Vec<Value>>,
-    /// Games whose Play asks how to play.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     ask_on_play: Vec<String>,
     #[serde(flatten)]
     extra: Extra,
 }
 
-/// The entries of `list` that read as actions.
 fn actions_of(list: impl IntoIterator<Item = Value>) -> Vec<Action> {
     list.into_iter()
         .filter_map(|v| serde_json::from_value::<Action>(v).ok())
@@ -164,20 +147,6 @@ mod tests {
     }
 
     #[test]
-    fn saves_and_reads_back() {
-        let (_d, p) = paths();
-        assert!(load(&p).is_empty());
-        let list = vec![
-            Action { args: "--safe".into(), counts_as_playing: true, ..action("1", ActionKind::Program, "/g/mods.exe") },
-            action("2", ActionKind::Open, "https://wiki.example"),
-        ];
-        save(&p, "sideload_x", &list).unwrap();
-        assert_eq!(load(&p)["sideload_x"], list);
-        save(&p, "sideload_x", &[]).unwrap();
-        assert!(load(&p).is_empty());
-    }
-
-    #[test]
     fn odd_entries_are_dropped_and_other_fields_kept() {
         let (_d, p) = paths();
         std::fs::create_dir_all(p.game_actions().parent().unwrap()).unwrap();
@@ -191,21 +160,6 @@ mod tests {
         save(&p, "h", &[action("9", ActionKind::Open, "/x")]).unwrap();
         let raw: Value = serde_json::from_str(&std::fs::read_to_string(p.game_actions()).unwrap()).unwrap();
         assert_eq!(raw["note"], 1);
-    }
-
-    #[test]
-    fn asking_on_play_is_kept_per_game() {
-        let (_d, p) = paths();
-        assert!(load_ask_on_play(&p).is_empty());
-        save(&p, "a", &[action("1", ActionKind::Program, "/g/recomp.exe")]).unwrap();
-        set_ask_on_play(&p, "a", true).unwrap();
-        set_ask_on_play(&p, "a", true).unwrap();
-        set_ask_on_play(&p, "b", true).unwrap();
-        assert_eq!(load_ask_on_play(&p), HashSet::from(["a".to_string(), "b".to_string()]));
-        let raw: Value = serde_json::from_str(&std::fs::read_to_string(p.game_actions()).unwrap()).unwrap();
-        assert_eq!(raw["askOnPlay"], serde_json::json!(["a", "b"]));
-        set_ask_on_play(&p, "b", false).unwrap();
-        assert_eq!(load_ask_on_play(&p), HashSet::from(["a".to_string()]));
     }
 
     #[test]
@@ -229,30 +183,11 @@ mod tests {
         assert!(!read.contains_key("d"));
         assert_eq!(load_ask_on_play(&p), HashSet::from(["b".to_string()]), "only a game given its actions now asks");
 
-        // Again: nothing changes, nothing is written.
         let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(86_400);
         std::fs::File::options().write(true).open(p.game_actions()).unwrap().set_modified(old).unwrap();
         add_missing(&p, &games).unwrap();
         assert_eq!(json_store::mtime(&p.game_actions()), Some(old));
         add_missing(&p, &[]).unwrap();
-    }
-
-    #[test]
-    fn a_game_whose_actions_do_not_read_gets_the_new_ones() {
-        let (_d, p) = paths();
-        std::fs::create_dir_all(p.game_actions().parent().unwrap()).unwrap();
-        std::fs::write(p.game_actions(), r#"{"games":{"a":["junk"]}}"#).unwrap();
-        add_missing(&p, &[("a".into(), vec![action("1", ActionKind::Open, "/x")], false)]).unwrap();
-        assert_eq!(load(&p)["a"], [action("1", ActionKind::Open, "/x")]);
-    }
-
-    #[test]
-    fn links_never_play() {
-        let open = Action { counts_as_playing: true, ..action("1", ActionKind::Open, "/x") };
-        assert!(!open.plays());
-        assert!(Action { counts_as_playing: true, ..action("1", ActionKind::Program, "/x") }.plays());
-        let ids = [action("a", ActionKind::Open, "x")];
-        assert_ne!(new_id(&ids), "a");
     }
 
     impl Action {

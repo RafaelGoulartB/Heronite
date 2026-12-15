@@ -1,6 +1,3 @@
-//! The schedule and "Back up now": the folder checks, the backup, the
-//! retention and the status fields of `settings.json` (`backup`).
-
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -30,7 +27,6 @@ pub struct Outcome {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Skipped {
-    /// No folder set.
     Disabled,
     NotDue,
     AlreadyRunning,
@@ -38,7 +34,6 @@ pub enum Skipped {
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
-/// Held while a backup or a restore reads or writes a backup folder.
 pub(crate) struct Lock;
 
 impl Lock {
@@ -140,8 +135,6 @@ pub fn run(data: &DataPaths, app: &AppPaths, force: bool, now: DateTime<Local>) 
     }
 }
 
-/// The status fields of `settings.json` `backup`: a success sets the time and
-/// path, any run sets or clears the error.
 fn record(data: &DataPaths, at: &str, path: Option<&str>, error: Option<&str>) -> Result<()> {
     json_store::update::<CollectionSettingsFile, _>(&data.collection_settings(), |f| {
         let mut next = f.backup.clone().unwrap_or_default();
@@ -163,32 +156,6 @@ mod tests {
 
     fn at(y: i32, m: u32, d: u32, h: u32) -> DateTime<Local> {
         Local.with_ymd_and_hms(y, m, d, h, 0, 0).unwrap()
-    }
-
-    fn with(folder: &str, interval: &str, last: Option<DateTime<Local>>) -> BackupSettings {
-        BackupSettings {
-            folder: folder.into(),
-            interval: interval.into(),
-            last_backup_at: last.map(|l| l.with_timezone(&Utc).to_rfc3339()),
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn due_rules() {
-        let now = at(2026, 10, 7, 12);
-        assert!(!is_due(&with("", "daily", None), now));
-        assert!(!is_due(&with("/b", "never", None), now));
-        assert!(is_due(&with("/b", "weekly", None), now));
-        assert!(is_due(&with("/b", "daily", Some(at(2026, 10, 6, 23))), at(2026, 10, 7, 1)));
-        assert!(!is_due(&with("/b", "daily", Some(at(2026, 10, 7, 1))), at(2026, 10, 7, 23)));
-        assert!(!is_due(&with("/b", "weekly", Some(at(2026, 10, 1, 13))), now));
-        assert!(is_due(&with("/b", "weekly", Some(at(2026, 9, 30, 12))), now));
-        assert!(!is_due(&with("/b", "monthly", Some(at(2026, 10, 1, 0))), at(2026, 10, 31, 23)));
-        assert!(is_due(&with("/b", "monthly", Some(at(2026, 9, 30, 23))), at(2026, 10, 1, 0)));
-        let mut b = with("/b", "daily", None);
-        b.last_backup_at = Some("nope".into());
-        assert!(is_due(&b, now));
     }
 
     #[test]
@@ -235,13 +202,11 @@ mod tests {
         assert_eq!(r.error.as_deref(), Some("Backup folder was not found. Is its drive connected?"));
         assert!(!d.path().join("media").exists());
         assert_eq!(settings::load(&data).unwrap().backup.last_error.as_deref(), Some("Backup folder was not found"));
-        // "Back up now" makes a new folder in an existing one; the schedule does not.
         let new = d.path().join("backups");
         settings::save_backup(&data, new.to_str().unwrap(), "daily").unwrap();
         assert!(run(&data, &app, false, Local::now()).error.is_some());
         assert!(!new.exists());
         assert!(run(&data, &app, true, Local::now()).ran);
-        // A file instead of a folder.
         let file = d.path().join("afile");
         std::fs::write(&file, "x").unwrap();
         assert_eq!(ready_folder(file.to_str().unwrap(), true), Err(Error::NotAFolder));

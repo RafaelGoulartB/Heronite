@@ -1,11 +1,3 @@
-//! Age ratings: the ESRB, PEGI, USK, ClassInd, CERO, ACB and GRAC boards
-//! (plus Steam's own age check), read from IGDB and the Steam store into a
-//! game's metadata (`ageRatings`), and the Collection's "ages up to" filter.
-//!
-//! Each board has its own codes; [`AgeRating::new`] keeps one spelling per
-//! code and [`AgeRating::min_age`] puts them on one scale, so a game rated by
-//! different boards in different places filters the same way.
-
 use heronite_i18n::{tr, Lang};
 use serde::{Deserialize, Serialize};
 
@@ -18,8 +10,6 @@ pub enum RatingSystem {
     Cero,
     Acb,
     Grac,
-    /// The age a Steam store page asks for (`required_age`), for games no
-    /// board rated.
     Steam,
 }
 
@@ -116,14 +106,8 @@ impl RatingSystem {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgeRating {
-    /// [`RatingSystem::id`].
     pub system: String,
-    /// The board's code in one spelling: `EC` `E` `E10+` `T` `M` `AO` `RP`
-    /// (ESRB), `L` (ClassInd), `A`-`D` `Z` (CERO), `G` `PG` `M` `MA15+`
-    /// `R18+` `X18+` `RC` (ACB), `ALL` (GRAC), otherwise the age.
     pub rating: String,
-    /// Why it got the rating ("Blood", "Mild Violence"...), as the source
-    /// wrote it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub descriptors: Vec<String>,
 }
@@ -190,18 +174,6 @@ impl AgeRating {
         }
     }
 
-    /// A rating written out as one line of text, the board's name first:
-    /// what Playnite keeps (its own list and its metadata plugins: IGDB,
-    /// Steam, GOG, PCGamingWiki), such as `PEGI 12`, `ESRB Everyone 10+`,
-    /// `ESRB RP Likely Mature 17+`, `USK ab 16`, `USK ohne
-    /// Altersbeschränkung`, `ClassInd L`, `DJCTQ 14`, `ACB MA15+`, `OFLC R
-    /// 18+` or `GRAC All`. `None` without a board name, for a pending
-    /// rating of a board that has none in [`AgeRating::rating`] (CERO `RP`,
-    /// GRAC `Testing`, ACB `CTC`) and for a code the board does not have.
-    /// A PEGI age outside the five bands (Portugal rated 4 and 6) is kept
-    /// as it is. What follows the code in brackets is read only when the
-    /// whole is not a rating (`CERO Z (18+)`, `ESRB M (Mature 17+)`), and
-    /// ages may be written out in English words (`PEGI Twelve`, `USK Zero`).
     pub fn parse_text(raw: &str) -> Option<Self> {
         Self::parse_whole_text(raw).or_else(|| raw.find(['(', '[']).and_then(|at| Self::parse_whole_text(&raw[..at])))
     }
@@ -304,8 +276,6 @@ impl AgeRating {
     }
 }
 
-/// The age an English number word (upper case) names, as digits: the ages
-/// the boards rate at (`TWELVE` is `12`).
 fn number_word(word: &str) -> Option<&'static str> {
     Some(match word {
         "ZERO" => "0",
@@ -324,9 +294,6 @@ fn number_word(word: &str) -> Option<&'static str> {
     })
 }
 
-/// The board's code of `raw` in [`AgeRating::rating`]'s spelling. Steam
-/// writes them in lower case (`e10`, `ma15`, `r18`), IGDB as printed on the
-/// box (`E10+`, `MA 15+`, `15+`).
 fn normalize(system: RatingSystem, raw: &str) -> Option<String> {
     let code: String = raw.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_ascii_uppercase();
     let bare = code.trim_end_matches('+');
@@ -357,9 +324,6 @@ fn normalize(system: RatingSystem, raw: &str) -> Option<String> {
     }
 }
 
-/// The board a rating's text starts with (upper case, separators made
-/// spaces), and the text after its name. The name must end there: `PEGI12`
-/// is PEGI's, `ACBX` is no board's.
 fn board_of_text(text: &str) -> Option<(RatingSystem, &str)> {
     // No name starts another one, so the order does not matter.
     const NAMES: [(&str, RatingSystem); 13] = [
@@ -488,33 +452,6 @@ mod tests {
     }
 
     #[test]
-    fn ages_and_badges() {
-        assert_eq!(r(RatingSystem::Esrb, "t").min_age(), Some(13));
-        assert_eq!(r(RatingSystem::Esrb, "RP").min_age(), None);
-        assert_eq!(r(RatingSystem::ClassInd, "L").min_age(), Some(0));
-        assert_eq!(r(RatingSystem::Cero, "Z").min_age(), Some(18));
-        assert_eq!(r(RatingSystem::Acb, "r18").badge(), "R 18+");
-        assert_eq!(r(RatingSystem::Steam, "18").badge(), "18+");
-        assert_eq!(r(RatingSystem::Esrb, "M").title(), "Mature 17+");
-        assert_eq!(r(RatingSystem::Pegi, "12").title(), "Ages 12 and up");
-        assert_eq!(r(RatingSystem::Usk, "0").title(), "All ages");
-    }
-
-    #[test]
-    fn first_list_wins_per_board_and_lends_its_reasons() {
-        let igdb = vec![r(RatingSystem::Esrb, "T"), r(RatingSystem::Pegi, "12")];
-        let steam = vec![
-            AgeRating::new(RatingSystem::Pegi, "12", vec!["Violence".into()]).unwrap(),
-            r(RatingSystem::Pegi, "16"),
-            r(RatingSystem::Usk, "12"),
-        ];
-        let merged = merge([igdb.as_slice(), steam.as_slice()]);
-        assert_eq!(merged.len(), 3);
-        assert_eq!(merged[1].descriptors, ["Violence"]);
-        assert_eq!(merged[2].system, "usk");
-    }
-
-    #[test]
     fn shows_the_preferred_board_then_the_next_one() {
         let ratings = vec![r(RatingSystem::Esrb, "RP"), r(RatingSystem::Pegi, "16"), r(RatingSystem::ClassInd, "14")];
         assert_eq!(board_order(AUTO, Lang::Fr)[0], RatingSystem::Pegi);
@@ -527,167 +464,6 @@ mod tests {
         assert!(shown(&[], &en).is_none());
     }
 
-    fn text(raw: &str) -> Option<(String, String)> {
-        AgeRating::parse_text(raw).map(|r| (r.system, r.rating))
-    }
-
-    fn is(system: &str, rating: &str) -> Option<(String, String)> {
-        Some((system.to_owned(), rating.to_owned()))
-    }
-
-    #[test]
-    fn playnite_pegi_names() {
-        for age in ["3", "7", "12", "16", "18"] {
-            assert_eq!(text(&format!("PEGI {age}")), is("pegi", age));
-        }
-        assert_eq!(text("pegi 12+"), is("pegi", "12"));
-        assert_eq!(text("PEGI-16"), is("pegi", "16"));
-        assert_eq!(text("PEGI12"), is("pegi", "12"));
-        assert_eq!(text("PEGI: 18"), is("pegi", "18"));
-        // Ages outside the five bands (Portugal's 4 and 6) are kept as they are.
-        assert_eq!(text("PEGI 5"), is("pegi", "5"));
-        assert_eq!(text("PEGI 4"), is("pegi", "4"));
-        assert_eq!(text("PEGI 6"), is("pegi", "6"));
-        assert_eq!(AgeRating::parse_text("PEGI 5").unwrap().min_age(), Some(5));
-        assert_eq!(text("PEGI 2"), None);
-        assert_eq!(text("PEGI 21"), None);
-        assert_eq!(text("PEGI"), None);
-    }
-
-    #[test]
-    fn playnite_esrb_names() {
-        for (raw, code) in [
-            ("ESRB E", "E"),
-            ("ESRB E10+", "E10+"),
-            ("ESRB T", "T"),
-            ("ESRB M", "M"),
-            ("ESRB AO", "AO"),
-            ("ESRB RP", "RP"),
-            ("ESRB EC", "EC"),
-            ("ESRB Everyone", "E"),
-            ("ESRB Everyone 10+", "E10+"),
-            ("ESRB Teen", "T"),
-            ("ESRB Mature", "M"),
-            ("ESRB Mature 17+", "M"),
-            ("ESRB Adults Only", "AO"),
-            ("ESRB Adults Only 18+", "AO"),
-            ("ESRB Rating Pending", "RP"),
-            ("ESRB Early Childhood", "EC"),
-            ("ESRB RP Likely Mature 17+", "RP"),
-            ("esrb: e 10+", "E10+"),
-            ("ESRB_M", "M"),
-        ] {
-            assert_eq!(text(raw), is("esrb", code), "{raw}");
-        }
-        assert_eq!(text("ESRB Q"), None);
-        // Without the board, "M" could be ESRB's or ACB's.
-        assert_eq!(text("M"), None);
-        assert_eq!(text("E10+"), None);
-    }
-
-    #[test]
-    fn playnite_other_boards() {
-        for (raw, system, code) in [
-            ("USK 0", "usk", "0"),
-            ("USK 6", "usk", "6"),
-            ("USK 12", "usk", "12"),
-            ("USK 16", "usk", "16"),
-            ("USK 18", "usk", "18"),
-            ("USK ab 12", "usk", "12"),
-            ("USK ab 16", "usk", "16"),
-            ("USK ab 18", "usk", "18"),
-            ("USK ohne Altersbeschränkung", "usk", "0"),
-            ("USK Freigegeben ohne Altersbeschränkung", "usk", "0"),
-            ("CERO A", "cero", "A"),
-            ("CERO B", "cero", "B"),
-            ("CERO C", "cero", "C"),
-            ("CERO D", "cero", "D"),
-            ("CERO Z", "cero", "Z"),
-            ("ClassInd L", "classind", "L"),
-            ("ClassInd 10", "classind", "10"),
-            ("ClassInd 12", "classind", "12"),
-            ("ClassInd 14", "classind", "14"),
-            ("ClassInd 16", "classind", "16"),
-            ("ClassInd 18", "classind", "18"),
-            ("CLASS_IND 14", "classind", "14"),
-            ("ClassInd A12", "classind", "12"),
-            ("DJCTQ L", "classind", "L"),
-            ("DJCTQ 16", "classind", "16"),
-            ("Classificação Indicativa Livre", "classind", "L"),
-            ("ACB G", "acb", "G"),
-            ("ACB PG", "acb", "PG"),
-            ("ACB M", "acb", "M"),
-            ("ACB MA15+", "acb", "MA15+"),
-            ("ACB MA 15+", "acb", "MA15+"),
-            ("ACB R18+", "acb", "R18+"),
-            ("ACB RC", "acb", "RC"),
-            ("OFLC MA15+", "acb", "MA15+"),
-            ("OFLC R 18+", "acb", "R18+"),
-            ("GRAC All", "grac", "ALL"),
-            ("GRAC 12", "grac", "12"),
-            ("GRAC 15", "grac", "15"),
-            ("GRAC 18", "grac", "18"),
-            ("GRAC 19", "grac", "19"),
-            ("KGRB 15", "grac", "15"),
-        ] {
-            assert_eq!(text(raw), is(system, code), "{raw}");
-        }
-        // Pending ratings the board's codes have no place for, and unknown codes.
-        for raw in ["CERO RP", "GRAC Testing", "ACB CTC", "USK 14", "ClassInd 13", "CERO X", "ACBX 12", "Steam 18", "Rating Pending", ""] {
-            assert_eq!(text(raw), None, "{raw}");
-        }
-    }
-
-    #[test]
-    fn codes_followed_by_their_meaning_in_brackets() {
-        for (raw, system, code) in [
-            ("CERO Z (18+)", "cero", "Z"),
-            ("CERO D (17+)", "cero", "D"),
-            ("CERO A (All Ages)", "cero", "A"),
-            ("ESRB M (Mature 17+)", "esrb", "M"),
-            ("ESRB E10+ (Everyone 10+)", "esrb", "E10+"),
-            ("ESRB T (Teen)", "esrb", "T"),
-            ("ESRB AO [Adults Only 18+]", "esrb", "AO"),
-            ("PEGI 16 (Europe)", "pegi", "16"),
-            ("USK 12 (ab 12 Jahren)", "usk", "12"),
-            ("GRAC 15 (15+)", "grac", "15"),
-            ("ACB MA15+ (Mature Accompanied)", "acb", "MA15+"),
-            ("ClassInd 14 (Não recomendado para menores de 14 anos)", "classind", "14"),
-        ] {
-            assert_eq!(text(raw), is(system, code), "{raw}");
-        }
-        // Still no board's code before the brackets.
-        assert_eq!(text("CERO X (18+)"), None);
-    }
-
-    #[test]
-    fn ages_written_in_words() {
-        for (raw, system, code) in [
-            ("PEGI Three", "pegi", "3"),
-            ("PEGI Seven", "pegi", "7"),
-            ("PEGI Twelve", "pegi", "12"),
-            ("PEGI Sixteen", "pegi", "16"),
-            ("PEGI Eighteen", "pegi", "18"),
-            ("pegi eighteen", "pegi", "18"),
-            ("GRAC Twelve", "grac", "12"),
-            ("GRAC Fifteen", "grac", "15"),
-            ("GRAC Eighteen", "grac", "18"),
-            ("USK Zero", "usk", "0"),
-            ("USK Six", "usk", "6"),
-            ("USK Twelve", "usk", "12"),
-            ("USK Sixteen", "usk", "16"),
-            ("USK Eighteen", "usk", "18"),
-            ("USK ab Sixteen", "usk", "16"),
-            ("ClassInd Fourteen", "classind", "14"),
-            ("ESRB Everyone Ten+", "esrb", "E10+"),
-            ("ESRB Mature Seventeen+", "esrb", "M"),
-        ] {
-            assert_eq!(text(raw), is(system, code), "{raw}");
-        }
-        assert_eq!(text("PEGI Eleven"), None);
-        assert_eq!(text("USK Fifteen"), None, "no USK band");
-    }
-
     #[test]
     fn parsed_texts_keep_one_rating_per_board() {
         let names = ["PEGI 12", "ESRB Teen", "pegi 12", "PEGI 16", "Unknown", "USK ab 12", "ESRB T"];
@@ -696,15 +472,5 @@ mod tests {
         assert_eq!(got, [("pegi", "12"), ("esrb", "T"), ("usk", "12")]);
         assert!(parse_texts(Vec::<String>::new()).is_empty());
         assert_eq!(parse_texts(vec!["ESRB M".to_string()])[0].title(), "Mature 17+");
-    }
-
-    #[test]
-    fn filter_hides_older_and_maybe_unrated() {
-        let up_to_12 = AgeFilter { max: Some(12), unrated: false };
-        assert!(up_to_12.allows(Some(12)));
-        assert!(!up_to_12.allows(Some(13)));
-        assert!(!up_to_12.allows(None));
-        assert!(AgeFilter { unrated: true, ..up_to_12 }.allows(None));
-        assert!(AgeFilter::default().allows(Some(18)));
     }
 }

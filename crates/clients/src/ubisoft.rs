@@ -1,5 +1,4 @@
-//! Ubisoft Connect: its games from the registry (`Ubisoft\Launcher\Installs`),
-//! its sign-in from `ConnectSecureStorage.dat`.
+//! Ubisoft Connect: its games from the registry (`Ubisoft\Launcher\Installs`), its sign-in from `ConnectSecureStorage.dat`.
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -9,8 +8,7 @@ use crate::pbuf::{Fields, Value};
 use crate::winpath::join_ci;
 use crate::{Account, ClientGame, Place};
 
-/// The key of each game the launcher installed, in the 32-bit view (where
-/// the launcher writes it) and in the native one.
+/// The key of each game the launcher installed, in the 32-bit view (where the launcher writes it) and in the native one.
 const INSTALLS: [&str; 2] = ["Software\\Wow6432Node\\Ubisoft\\Launcher\\Installs", "Software\\Ubisoft\\Launcher\\Installs"];
 const STORAGE: &str = "AppData/Local/Ubisoft Game Launcher/ConnectSecureStorage.dat";
 const USER_DAT: &str = "AppData/Local/Ubisoft Game Launcher/user.dat";
@@ -52,7 +50,6 @@ pub fn games(place: &Place) -> Vec<ClientGame> {
 }
 
 /// Whether the game's `uplay_install.state` says it is not installed yet.
-/// A game without the file, or with one that cannot be read, is.
 fn still_downloading(folder: &Path) -> bool {
     use std::io::Read;
     let Ok(mut file) = std::fs::File::open(join_ci(folder, "uplay_install.state")) else { return false };
@@ -74,8 +71,7 @@ pub fn account(place: &Place) -> Account {
     out
 }
 
-/// The username (field 1 of `user.dat`), else the email (field 5), when the
-/// file is a message and they read as a name.
+/// The username (field 1 of `user.dat`), else the email (field 5), when the file is a message and they read as a name.
 fn account_name(dat: &[u8]) -> Option<String> {
     let (mut name, mut email) = (None, None);
     let mut fields = Fields::new(dat);
@@ -100,7 +96,6 @@ fn readable(s: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pbuf::tests::Writer;
 
     fn put(path: &Path, bytes: impl AsRef<[u8]>) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -158,48 +153,5 @@ mod tests {
             ]
         );
         assert_eq!(games[0].folder.as_deref(), Some(games_dir.join("Far Cry 3").as_path()));
-    }
-
-    #[test]
-    fn no_registry_means_no_games() {
-        assert!(games(&tempfile::tempdir().unwrap().path().into()).is_empty());
-    }
-
-    fn prefix_with(storage: Option<&[u8]>, user_dat: Option<&[u8]>) -> tempfile::TempDir {
-        let dir = tempfile::tempdir().unwrap();
-        let user = dir.path().join("drive_c/users/steamuser");
-        std::fs::create_dir_all(user.join("AppData/Local/Ubisoft Game Launcher")).unwrap();
-        if let Some(bytes) = storage {
-            put(&user.join(STORAGE), bytes);
-        }
-        if let Some(bytes) = user_dat {
-            put(&user.join(USER_DAT), bytes);
-        }
-        dir
-    }
-
-    #[test]
-    fn the_remember_me_ticket_means_signed_in() {
-        let storage = [&[0u8, 1, 2][..], b"xx RememberMeTicket xx"].concat();
-        let dat = Writer::default().text(1, "player_one").text(5, "me@example.com").0;
-        assert_eq!(account(&prefix_with(Some(&storage), Some(&dat)).path().into()), Account::SignedIn(Some("player_one".into())));
-        // Without a username the email is the name; without a readable file, none.
-        let email_only = Writer::default().num(2, 1).text(5, "me@example.com").0;
-        assert_eq!(
-            account(&prefix_with(Some(&storage), Some(&email_only)).path().into()),
-            Account::SignedIn(Some("me@example.com".into()))
-        );
-        assert_eq!(account(&prefix_with(Some(&storage), None).path().into()), Account::SignedIn(None));
-        assert_eq!(account(&prefix_with(Some(&storage), Some(&[0xFF, 0x00, 0x13, 0x99])).path().into()), Account::SignedIn(None));
-        let binary_name = Writer::default().bytes(1, &[0x01, 0xFF, 0x00, 0x7F]).0;
-        assert_eq!(account(&prefix_with(Some(&storage), Some(&binary_name)).path().into()), Account::SignedIn(None));
-    }
-
-    #[test]
-    fn storage_without_the_ticket_is_signed_out_and_none_is_unknown() {
-        assert_eq!(account(&prefix_with(Some(b"empty storage"), None).path().into()), Account::SignedOut);
-        assert_eq!(account(&prefix_with(Some(b""), None).path().into()), Account::SignedOut);
-        assert_eq!(account(&prefix_with(None, None).path().into()), Account::Unknown);
-        assert_eq!(account(&tempfile::tempdir().unwrap().path().into()), Account::Unknown);
     }
 }

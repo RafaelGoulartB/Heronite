@@ -1,11 +1,3 @@
-//! Year in review ("Wrapped"): a year told in seven full-page stories over
-//! the blurred art of its games: the intro, the big number, the number one
-//! game, the top five, the habits, the records and a closing card with the
-//! screenshots, the games beaten and a summary to copy.
-//!
-//! Drawn at a 1600×1000 design size scaled to the page. ← → (or the
-//! controller's ◀ ▶), Esc / B closes.
-
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -44,9 +36,7 @@ pub(super) struct Review {
     st: Arc<Stats>,
     derived: Arc<Derived>,
     slide: usize,
-    /// Slide shown before (its background stays under the new one while it fades in).
     prev: Option<usize>,
-    /// Bumped on every change: restarts the entrance animations.
     epoch: usize,
     focused: bool,
 }
@@ -92,8 +82,6 @@ impl EmptyStats for Stats {
     }
 }
 
-/// Design px scaled to the page (`.0`), and how far the 1600px stage sits
-/// from the page's left edge, in design px (`.1`; art bleeds to the edges).
 #[derive(Clone, Copy)]
 struct Z(f32, f32);
 
@@ -154,11 +142,8 @@ fn lead(z: Z) -> Div {
     div().text_size(z.p(22.)).line_height(z.p(31.)).text_color(theme::white_a(0.82))
 }
 
-/// Plain run of a [`rich`] text.
 const PLAIN: u8 = 0;
-/// Bold, bright run.
 const BOLD: u8 = 1;
-/// Accent-coloured run.
 const ACCENT: u8 = 2;
 
 /// One paragraph with bold and accent runs (it wraps as a whole).
@@ -316,7 +301,6 @@ impl StatsPage {
         let k = (w / 1600.).min(h / 1000.).max(0.4);
         let z = Z(k, ((w - 1600. * k) / 2.).max(0.) / k);
 
-        // Backgrounds: blurred art of each slide's game.
         let games: Vec<usize> = st.games.iter().map(|g| g.game).collect();
         let pick = |i: usize| games.get(i).or(games.first()).copied();
         let bg_game = |s: usize| match s {
@@ -373,7 +357,6 @@ impl StatsPage {
             5 => self.slide_records(&st, z, epoch, window),
             _ => self.slide_wrap(&st, &derived, year, z, epoch, window, cx),
         };
-        // The content area (design 1600×1000) centred in the page.
         let stage = div().absolute().top_0().bottom_0().left(px(((w - 1600. * z.0) / 2.).max(0.))).w(z.p(1600.)).child(body);
         let stage = if motion::on() {
             let dx = z.p(40.) * if prev.is_some_and(|p| p > slide) { -1. } else { 1. };
@@ -388,7 +371,6 @@ impl StatsPage {
         };
         root = root.child(stage);
 
-        // Chrome: progress, title, close, arrows, footer.
         let progress = div().absolute().left(px(36.)).right(px(36.)).top(px(26.)).flex().gap(px(6.)).children((0..SLIDES).map(|i| {
             let fill = if i < slide {
                 theme::white_a(0.9)
@@ -518,7 +500,6 @@ impl StatsPage {
 
     fn slide_intro(&mut self, st: &Stats, year: i32, z: Z, window: &Window) -> AnyElement {
         let mut stage = div().relative().size_full();
-        // Three drifting columns of covers.
         let picks: Vec<usize> = st.games.iter().take(9).map(|g| g.game).collect();
         let cols = [(930., -30., [0, 3, 6], 9000u64), (1180., 110., [1, 4, 7], 11000), (1430., -60., [2, 5, 8], 13000)];
         for (ci, (x, y, ix, period)) in cols.into_iter().enumerate() {
@@ -630,7 +611,6 @@ impl StatsPage {
                 )),
             ))
             .child(div().mt(z.p(14.)).text_size(z.p(15.)).line_height(z.p(22.)).text_color(theme::text_muted()).child(compare));
-        // One bar per day of the year so far.
         let start = st.period.start;
         let end = if ongoing { today() } else { st.period.end - Duration::days(1) };
         let n = (end - start).num_days().max(0) as usize + 1;
@@ -757,7 +737,6 @@ impl StatsPage {
                 .child(heading(big, 84., z))
                 .child(div().text_size(z.p(14.)).text_color(theme::text_muted()).child(small.to_string()))
         };
-        // Months it was played in.
         let months: Vec<f64> = st.bucket_games.iter().map(|gs| gs.iter().find(|x| x.0 == g).map_or(0., |x| x.1)).collect();
         let active: Vec<usize> = months.iter().enumerate().filter(|(_, v)| **v > 0.).map(|(i, _)| i).collect();
         let sentence = match (active.first(), active.last(), top.first, top.last) {
@@ -1104,7 +1083,6 @@ impl StatsPage {
         window: &Window,
     ) -> Div {
         let (w, h) = (322., 700.);
-        // Portrait cards: the cover fits better than wide art.
         let art =
             game.and_then(|g| if blurred { self.blurred(g, w * z.0 / 2., h * z.0 / 2.) } else { self.cover(g, w * z.0, h * z.0, window) });
         let ink = |a: f32| Hsla { a, ..Hsla::from(theme::stats_page_bg()) };
@@ -1392,7 +1370,6 @@ impl StatsPage {
                     )
             }));
         }
-        // Games beaten.
         let mut beaten = glass_card(z).w(z.p(310.)).px(z.p(24.)).pt(z.p(24.)).pb(z.p(22.));
         if d.beaten.is_empty() {
             beaten = beaten
@@ -1435,7 +1412,6 @@ impl StatsPage {
             }
             beaten = beaten.child(list);
         }
-        // The poster.
         let top = st.games.first().map(|g| g.game);
         let art = top.and_then(|g| self.art(g, 380. * z.0, 300. * z.0, window));
         let mmax = st.buckets.iter().map(|x| x.secs).fold(1., f64::max);

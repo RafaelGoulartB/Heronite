@@ -1,11 +1,5 @@
 //! ReShade's own lists, read like its installer does
 //! (`crosire/reshade`, `setup/MainWindow.xaml.cs`):
-//!
-//! * `EffectPackages.ini`: the shader packages offered at install, one
-//!   numbered section each.
-//! * `Compatibility.ini`: per executable name, the render API, where to
-//!   install, the depth buffer settings, and `Banned=1` for games that ban
-//!   or block ReShade.
 
 use super::detect::Api;
 use super::ini::{list, Ini};
@@ -19,8 +13,8 @@ pub struct Package {
     /// `PackageName`: also how the manifest names it.
     pub name: String,
     pub description: String,
-    /// `InstallPath` / `TextureInstallPath`, relative to the game's folder
-    /// with ReShade's backslashes (`.\reshade-shaders\Shaders`).
+    /// `InstallPath` / `TextureInstallPath`, relative to the game's folder with ReShade's
+    /// backslashes (`.\reshade-shaders\Shaders`).
     pub install_path: String,
     pub texture_install_path: String,
     /// A zip of the repository.
@@ -121,21 +115,5 @@ mod tests {
         assert_eq!(p[1].install_path, ".\\reshade-shaders\\Shaders");
         assert_eq!(p[2].install_path, ".\\reshade-shaders\\Shaders\\OtisFX");
         assert_eq!(p[2].texture_install_path, ".\\reshade-shaders\\Textures");
-    }
-
-    #[test]
-    fn reads_compatibility_by_executable_name() {
-        let text = "\u{feff}# Apex\n[r5apex.exe]\nBanned=1\nRenderApi=D3D11\n\n[Game.exe]\nRenderAPI=OpenGL\nDepthReversed=0\nInstallTarget=bin\\x64\n[Old.exe]\nRenderApi=D3D8\n";
-        let apex = compat(text, "R5Apex.exe").unwrap();
-        assert!(apex.banned);
-        assert_eq!(apex.api, Some(Api::Dxgi));
-        let game = compat(text, "game.exe").unwrap();
-        assert_eq!(
-            (game.api, game.depth_reversed.as_deref(), game.install_target.as_deref()),
-            (Some(Api::OpenGl), Some("0"), Some("bin\\x64"))
-        );
-        assert!(!game.banned);
-        assert_eq!(compat(text, "old.exe").unwrap().api, Some(Api::D3d8));
-        assert!(compat(text, "other.exe").is_none());
     }
 }

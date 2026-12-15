@@ -1,9 +1,3 @@
-//! Epic Games in console mode: the account, the library actions and the EOS
-//! Overlay as console rows; logging out and uninstalling the overlay ask
-//! first. Logging in: the Epic window (typing the password needs a
-//! keyboard), or the browser page plus the authorization code typed on the
-//! on-screen keyboard.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_epic::eos_overlay;

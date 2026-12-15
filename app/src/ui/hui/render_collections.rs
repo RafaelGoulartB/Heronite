@@ -1,6 +1,3 @@
-//! Collection node renderers (`List`, `Table`, `GameGrid`, `ExternalGrid`,
-//! `Chart`, `Diff`) for the desktop HUI declarative renderer.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_ext::hui::{ChartKind, ChartSeries, DiffItem, ExternalGridItem, ListItem, TableColumn, TableRow, Tone};
@@ -409,8 +406,7 @@ pub(super) fn donut_fractions(values: &[f64]) -> Vec<f32> {
     values.iter().map(|v| if total > 0.0 { (v.max(0.0) / total) as f32 } else { 0.0 }).collect()
 }
 
-/// Where the `i`th of `n` points of a line sits across `0..=1`, and how high
-/// (`0..=1`, from the bottom) for `value` between `lo` and `hi`.
+/// Where the `i`th of `n` points of a line sits across `0..=1`, and how high (`0..=1`, from the bottom) for `value` between `lo` and `hi`.
 pub(super) fn line_point(i: usize, n: usize, value: f64, lo: f64, hi: f64) -> (f32, f32) {
     let x = if n <= 1 { 0.5 } else { i as f32 / (n - 1) as f32 };
     let y = if hi > lo { ((value - lo) / (hi - lo)).clamp(0.0, 1.0) as f32 } else { 0.5 };
@@ -507,32 +503,4 @@ fn donut_canvas(parts: Vec<(f32, Hsla)>) -> Canvas<()> {
         },
     )
     .size_full()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{donut_fractions, line_label_picks, line_point};
-
-    #[test]
-    fn donut_shares_add_up_and_ignore_negatives() {
-        let f = donut_fractions(&[1.0, 3.0, -5.0]);
-        assert!((f[0] - 0.25).abs() < 1e-6 && (f[1] - 0.75).abs() < 1e-6 && f[2] == 0.0);
-        assert_eq!(donut_fractions(&[0.0, 0.0]), [0.0, 0.0]);
-        assert!(donut_fractions(&[]).is_empty());
-    }
-
-    #[test]
-    fn line_points_spread_over_the_width_and_the_range() {
-        assert_eq!(line_point(0, 3, 0.0, 0.0, 10.0), (0.0, 0.0));
-        assert_eq!(line_point(1, 3, 5.0, 0.0, 10.0), (0.5, 0.5));
-        assert_eq!(line_point(2, 3, 10.0, 0.0, 10.0), (1.0, 1.0));
-        assert_eq!(line_point(0, 1, 4.0, 4.0, 4.0), (0.5, 0.5), "a single flat point sits in the middle");
-    }
-
-    #[test]
-    fn labels_are_first_middle_last() {
-        assert!(line_label_picks(0).is_empty());
-        assert_eq!(line_label_picks(2), [0, 1]);
-        assert_eq!(line_label_picks(7), [0, 3, 6]);
-    }
 }

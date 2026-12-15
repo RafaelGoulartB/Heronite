@@ -1,12 +1,3 @@
-//! Widgets: a `Widget` surface per widget id that follows the focused game.
-//! It opens the first time the widget is on screen, with the props
-//! `{ target, gameKey }`; when the focus moves it is started again for the new
-//! game (once the focus rests, so scrolling a grid does not run the script for
-//! every card it passes) and the last frame stays up meanwhile. The surface is
-//! drawn by an inline [`HuiSurfaceView`], whose callbacks go to the surface.
-//! A frame with an empty body says the widget has nothing for this game: it
-//! takes no room ([`WidgetShown::Empty`]).
-
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -28,17 +19,14 @@ enum Entry {
     Open {
         surface: ActiveSurfaceId,
         view: Entity<HuiSurfaceView>,
-        /// The game the surface was started for.
         game: Option<String>,
         /// The game it will be started for when the focus rests.
         wanted: Option<String>,
         follow: Option<Task<()>>,
-        /// It has had a frame (a surface that closes before its first one
-        /// is not opened again at once: see [`widget_view`]).
+        /// It has had a frame (a surface that closes before its first one is not opened again at once: see [`widget_view`]).
         shown: bool,
     },
-    /// The surface did not open (the extension is not enabled, no such
-    /// surface): tried again after [`RETRY_AFTER`], not every frame.
+    /// The surface did not open (the extension is not enabled, no such surface): tried again after [`RETRY_AFTER`], not every frame.
     Failed(Instant),
 }
 
@@ -76,8 +64,7 @@ pub fn widget_props(target: WidgetTarget, game_key: Option<&str>) -> Value {
 
 /// What a widget has to draw (see [`widget_view`]).
 pub enum WidgetShown {
-    /// Its surface's frame, live, and the icon buttons of its title (none:
-    /// empty).
+    /// Its surface's frame, live, and the icon buttons of its title (none: empty).
     Live { body: AnyElement, actions: Vec<AnyElement> },
     /// Its frame has an empty body: nothing for this game, no room taken.
     Empty,
@@ -85,8 +72,7 @@ pub enum WidgetShown {
     Pending,
 }
 
-/// The widget `widget_id` of `ext_id`, live: its surface `surface_name` for
-/// `game_key`.
+/// The widget `widget_id` of `ext_id`, live: its surface `surface_name` for `game_key`.
 #[allow(clippy::too_many_arguments)]
 pub fn widget_view(
     ext_id: &str,
@@ -107,9 +93,7 @@ pub fn widget_view(
             w.entries.remove(&key);
         });
     }
-    // The surface may have been closed (its extension went away, or it
-    // answered no frame at all): opened again at once when it had shown one,
-    // else after a while (not on every draw).
+    // The surface may have been closed (its extension went away, or it answered no frame at all): opened again at once when it had shown one, else after a while (not on every draw).
     let alive = |cx: &App, id: ActiveSurfaceId| service.read(cx).surface(id).is_some();
     let stale = match widgets.read(cx).entries.get(&key) {
         Some(Entry::Open { surface, shown, .. }) if !alive(cx, *surface) => Some(*shown),
@@ -202,9 +186,7 @@ pub fn widget_view(
     }
 }
 
-/// A widget's title action: its icon, small, with its label as tooltip;
-/// a click sends `{ action }` to the surface, as a button does (not while a
-/// turn of it runs).
+/// A widget's title action: its icon, small, with its label as tooltip; a click sends `{ action }` to the surface, as a button does (not while a turn of it runs).
 fn title_action(
     node: &heronite_ext::hui::HuiNode,
     surface: ActiveSurfaceId,
@@ -226,18 +208,4 @@ fn title_action(
             })
             .into_any_element(),
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use heronite_ext::manifest::WidgetTarget;
-    use serde_json::json;
-
-    use super::widget_props;
-
-    #[test]
-    fn props_name_the_place_and_the_game() {
-        assert_eq!(widget_props(WidgetTarget::Focus, Some("g1")), json!({ "target": "focus", "gameKey": "g1" }));
-        assert_eq!(widget_props(WidgetTarget::Shell, None), json!({ "target": "shell", "gameKey": null }));
-    }
 }

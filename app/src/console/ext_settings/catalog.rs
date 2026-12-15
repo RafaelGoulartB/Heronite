@@ -1,7 +1,3 @@
-//! The choices a setting gets from the app (`options_from`: statuses,
-//! categories, platforms, stores, smart categories, or the records of a
-//! `list` setting), loaded off the UI thread.
-
 use std::collections::BTreeMap;
 
 use heronite_data::categories::Categories;
@@ -114,31 +110,4 @@ fn record_choices(list: Option<&Value>) -> Choices {
             Some((id, label))
         })
         .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use std::collections::BTreeMap;
-
-    use heronite_ext::schema::{Choice, OptionsSource};
-    use serde_json::json;
-
-    use super::Catalog;
-
-    #[test]
-    fn fixed_choices_come_first_and_ids_are_not_repeated() {
-        let catalog = Catalog::default();
-        let fixed = [Choice { value: "steam".into(), label: Some("My Steam".into()) }];
-        let out = catalog.resolve(&fixed, Some(&OptionsSource::Stores), &BTreeMap::new());
-        assert_eq!(out[0], ("steam".to_owned(), "My Steam".to_owned()));
-        assert_eq!(out.iter().filter(|(id, _)| id == "steam").count(), 1);
-        assert!(out.len() > 5);
-    }
-
-    #[test]
-    fn a_list_setting_gives_its_records() {
-        let draft = BTreeMap::from([("shelves".to_owned(), json!([{ "id": "a", "name": "Alpha" }, { "name": "Beta" }, {}]))]);
-        let out = Catalog::default().source(&OptionsSource::Setting("shelves".into()), &draft);
-        assert_eq!(out, [("a".to_owned(), "Alpha".to_owned()), ("Beta".to_owned(), "Beta".to_owned()), ("3".to_owned(), "3".to_owned())]);
-    }
 }

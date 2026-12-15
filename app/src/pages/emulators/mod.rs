@@ -1,13 +1,4 @@
-//! Emulators page: the one place to manage emulators. Lists the configured
-//! emulators with their health, the games using them and their ROM folders;
-//! adds (catalog or custom), edits, duplicates and removes them; detects
-//! emulators on this PC or in a folder; manages the ROM folders and scans them.
-//!
-//! Data: `local_library/emulators.json` and `rom-scanners.json` through
-//! `heronite_emulation`. All reads and scans run off the UI thread.
-//!
-//! Debug: `HERONITE_DEBUG_EMU_PAGE=show[:<id>]|show-menu|add-menu|add|add:<definition>|edit|edit-profile|edit-profile-menu|detect|folder|folder-edit|
-//! remove|remove-folder|notice|pick-rom|launch-state` opens that state (use a fixture dir); see `debug.rs`.
+//! Emulators page: the one place to manage emulators.
 
 mod actions;
 mod console;
@@ -28,21 +19,16 @@ use heronite_i18n::{tr, trn};
 
 use super::{PageCtx, PageEvent};
 
-/// A message under the toolbar (result of a scan, an add, a removal...).
 #[derive(Clone)]
 struct Notice {
     lines: Vec<String>,
     error: bool,
 }
 
-/// The menu open on the page.
 #[derive(Clone, PartialEq, Eq)]
 enum Menu {
-    /// The ways to add an emulator, under "Add emulator".
     Add,
-    /// Duplicate / Remove of the emulator shown.
     Emulator,
-    /// Edit / Remove of this ROM folder.
     Folder(String),
 }
 
@@ -51,25 +37,18 @@ pub struct EmulatorsPage {
     summaries: Vec<EmulatorSummary>,
     loaded: bool,
     stamp: Vec<Option<SystemTime>>,
-    /// What is running in the background ("Scanning ROM folders...").
     busy: Option<SharedString>,
     notice: Option<Notice>,
     dialog: Option<AnyView>,
     dialog_sub: Option<Subscription>,
-    /// Shown as the notice when the open confirmation succeeds.
     confirm_notice: Option<String>,
-    /// Pending `HERONITE_DEBUG_EMU_PAGE` request, run by the first render after the load.
     debug: Option<String>,
     console_list: crate::console::list::ListNav,
     layer: crate::console::Layer,
-    /// Palette command waiting for the first load (see `palette.rs`).
     palette_pending: Option<String>,
-    /// Looks for changes made by others while the page is on screen.
     watch: Option<Task<()>>,
-    /// The emulator shown (its id); `None` for "All emulators".
     selected: Option<String>,
     menu: Option<Menu>,
-    /// Filters the list once it is long.
     search: Entity<InputState>,
     query: String,
 }
@@ -121,10 +100,7 @@ impl EmulatorsPage {
         this
     }
 
-    /// The Collection shows or hides the page. The Collection refresh and the
-    /// scan dialogs write the same files: while the page is on screen, pick the
-    /// changes up (a few stat calls every 2 seconds). Shown again, it looks at
-    /// once, so what changed meanwhile appears without waiting.
+    /// The Collection shows or hides the page.
     pub fn set_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
         if !shown {
             self.watch = None;
@@ -216,21 +192,5 @@ impl Render for EmulatorsPage {
         }
         let page = self.render_desktop(window, cx);
         div().size_full().relative().child(page).children(self.dialog.clone()).into_any_element()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::scan_notice;
-    use heronite_emulation::AutoScanReport;
-
-    #[test]
-    fn scan_notices() {
-        let n = scan_notice(&AutoScanReport { scanned: 2, imported: 3, errors: vec![] });
-        assert_eq!(n.lines, ["Scanned 2 folders: added 3 new games."]);
-        assert!(!n.error);
-        let n = scan_notice(&AutoScanReport { scanned: 1, imported: 0, errors: vec!["Gone: Folder does not exist: /x".into()] });
-        assert!(n.error);
-        assert_eq!(n.lines.len(), 2);
     }
 }

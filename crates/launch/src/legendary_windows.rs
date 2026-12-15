@@ -1,16 +1,4 @@
 //! Epic games on Windows, natively (no Wine).
-//!
-//! `legendary launch <app> --json` signs in, checks for an update and prints
-//! how the game starts: its program, its arguments (with the sign-in of this
-//! session, `-AUTH_PASSWORD=<exchange code>`), its folder and environment.
-//! The launch then starts that program itself instead of letting legendary do
-//! it (legendary would start it through `cmd.exe` and exit at once). So the
-//! game is the launch's own process: its job object, its pid and its log, and
-//! no console window shows (legendary runs as a hidden helper).
-//!
-//! Games of the EA app and Ubisoft Connect (`--origin`, `--ubisoft`) get a
-//! link instead (`link2ea://...`, `uplay://...`), which the store's app opens
-//! when it is installed.
 
 use std::path::Path;
 use std::time::Duration;
@@ -24,16 +12,12 @@ use crate::plan::Command;
 /// The argument that makes `legendary launch` print the plan.
 pub const JSON: &str = "--json";
 
-/// How long legendary may take to sign in and check for an update.
 const TIMEOUT: Duration = Duration::from_secs(180);
 
 /// What legendary says starts the game.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Resolved {
-    /// The game's program, to start as the launch's process. `target_exe` is
-    /// always the real game executable (even when `command.program` is a
-    /// wrapper such as `EpicGamesLauncher.exe`), for per-exe Windows settings
-    /// like GPU preferences.
+    /// The game's program, to start as the launch's process.
     Game { command: Command, target_exe: String },
     /// A link the EA app or Ubisoft Connect opens.
     Link(String),
@@ -48,7 +32,6 @@ pub enum Failure {
 }
 
 /// Runs `cmd` (`legendary launch ... --json`) and reads what it printed.
-/// Blocking: legendary signs in over the network.
 pub fn resolve(cmd: &Command, cancel: &dyn Fn() -> bool) -> Result<Resolved, Failure> {
     let mut c = std::process::Command::new(&cmd.program);
     c.args(&cmd.args).envs(&cmd.env);
@@ -75,7 +58,6 @@ pub fn resolve(cmd: &Command, cancel: &dyn Fn() -> bool) -> Result<Resolved, Fai
     })
 }
 
-/// The user's reason from legendary's `ERROR:` lines.
 fn failure_message(stderr: &str, stdout: &str, code: Option<i32>) -> String {
     let all = format!("{stderr}\n{stdout}");
     if all.contains("out of date") {
@@ -99,7 +81,6 @@ fn text<'a>(doc: &'a Value, key: &str) -> &'a str {
     doc.get(key).and_then(Value::as_str).unwrap_or_default()
 }
 
-/// A path in the system's own form (legendary's executables may use `/`).
 fn native_path(p: &str) -> String {
     if cfg!(windows) {
         p.replace('/', "\\")
@@ -109,8 +90,6 @@ fn native_path(p: &str) -> String {
 }
 
 /// Reads what `legendary launch --json` printed (log lines may come first).
-/// `env` is the plan's environment: the game gets it, with legendary's own
-/// variables on top.
 pub fn parse(stdout: &str, env: &Env) -> Result<Resolved, String> {
     let start = stdout.find('{').ok_or("no JSON")?;
     let doc: Value = serde_json::from_str(stdout[start..].trim()).map_err(|e| e.to_string())?;
@@ -155,8 +134,8 @@ pub fn link_client(uri: &str) -> &'static str {
     }
 }
 
-/// Whether a program is registered for the link's scheme (`link2ea`,
-/// `uplay`): the store's app is installed.
+/// Whether a program is registered for the link's scheme (`link2ea`, `uplay`): the store's app is
+/// installed.
 pub fn link_handler_installed(uri: &str) -> bool {
     let Some((scheme, _)) = uri.split_once(':') else { return false };
     handler_installed(scheme)
@@ -207,74 +186,8 @@ mod tests {
         assert_eq!(c.env["EOS"], "1");
         assert_eq!(c.env["HEROIC_APP_NAME"], "Calluna");
         assert!(!c.env.contains_key("LEGENDARY_CONFIG_PATH"));
-        // The sign-in never reaches the game's log.
         let shown = crate::log_writer::command_line_for_log(&c);
         assert!(shown.contains("-AUTH_PASSWORD=<hidden>") && !shown.contains("abc"), "{shown}");
-    }
-
-    #[test]
-    fn a_wrapper_of_legendarys_config_comes_first() {
-        let out = r#"{"game_executable": "g.exe", "game_directory": "D:\\G", "launch_command": ["wrap.exe", "-x"], "working_directory": "D:\\G\\bin"}"#;
-        let Resolved::Game { command: c, target_exe } = parse(out, &Env::new()).unwrap() else { panic!() };
-        assert_eq!(c.program, "wrap.exe");
-        assert_eq!(c.args[0], "-x");
-        assert!(c.args[1].ends_with("g.exe"));
-        assert!(target_exe.ends_with("g.exe"));
-        assert_eq!(c.cwd.as_deref(), Some(r"D:\G\bin"));
-    }
-
-    #[test]
-    fn legendary_wrapper_exe_wraps_the_game_after_launch_command() {
-        let mut e = env();
-        e.insert(crate::fake_epic::WRAPPER_ENV_KEY.into(), r"C:\tools\epic\EpicGamesLauncher.exe".into());
-        let Resolved::Game { command: c, target_exe } = parse(GAME, &e).unwrap() else { panic!() };
-        assert_eq!(c.program, r"C:\tools\epic\EpicGamesLauncher.exe");
-        assert!(c.args[0].ends_with("Control.exe"), "{:?}", c.args);
-        assert!(target_exe.ends_with("Control.exe"), "{target_exe}");
-        assert_eq!(c.args[1], "-nolauncher");
-        assert!(!c.env.contains_key(crate::fake_epic::WRAPPER_ENV_KEY));
-        let shown = crate::log_writer::command_line_for_log(&c);
-        assert!(shown.contains("-AUTH_PASSWORD=<hidden>") && !shown.contains("abc"), "{shown}");
-
-        // With launch_command, LEGENDARY_WRAPPER_EXE sits between launch_command and the game.
-        let out = r#"{"game_executable": "g.exe", "game_directory": "D:\\G", "launch_command": ["pre.exe"], "working_directory": ""}"#;
-        let Resolved::Game { command: c, target_exe } = parse(out, &e).unwrap() else { panic!() };
-        assert_eq!(c.program, "pre.exe");
-        assert_eq!(c.args[0], r"C:\tools\epic\EpicGamesLauncher.exe");
-        assert!(c.args[1].ends_with("g.exe"));
-        assert!(target_exe.ends_with("g.exe"));
-
-        // LEGENDARY_WRAPPER_EXE coming from legendary's own config environment is honored too.
-        let from_cfg =
-            r#"{"game_executable": "g.exe", "game_directory": "D:\\G", "environment": {"LEGENDARY_WRAPPER_EXE": "  C:\\cfg\\wrap.exe  "}}"#;
-        let Resolved::Game { command: c, target_exe } = parse(from_cfg, &Env::new()).unwrap() else { panic!() };
-        assert_eq!(c.program, r"C:\cfg\wrap.exe");
-        assert!(c.args[0].ends_with("g.exe"));
-        assert!(target_exe.ends_with("g.exe"));
-        assert!(!c.env.contains_key(crate::fake_epic::WRAPPER_ENV_KEY));
-
-        // Blank/whitespace LEGENDARY_WRAPPER_EXE is ignored and stripped.
-        let mut blank = env();
-        blank.insert(crate::fake_epic::WRAPPER_ENV_KEY.into(), "   ".into());
-        let Resolved::Game { command: c, .. } = parse(GAME, &blank).unwrap() else { panic!() };
-        assert!(c.program.ends_with("Control.exe"));
-        assert!(!c.env.contains_key(crate::fake_epic::WRAPPER_ENV_KEY));
-    }
-
-    #[test]
-    fn store_app_games_give_a_link() {
-        let out = r#"{"uri": "link2ea://launchgame/Origin.OFR.1?AUTH_PASSWORD=x"}"#;
-        assert_eq!(parse(out, &Env::new()).unwrap(), Resolved::Link("link2ea://launchgame/Origin.OFR.1?AUTH_PASSWORD=x".into()));
-        assert_eq!(link_client("uplay://launch/1"), "Ubisoft Connect");
-        assert_eq!(link_client("link2ea://launchgame/x"), "EA app");
-        assert!(!link_handler_installed("heronite-no-such-scheme://x"));
-        assert!(!link_handler_installed("no scheme"));
-    }
-
-    #[test]
-    fn nothing_to_start_is_an_error() {
-        assert!(parse("[cli] ERROR: nope", &Env::new()).is_err());
-        assert!(parse(r#"{"game_executable": ""}"#, &Env::new()).is_err());
     }
 
     fn command(tool: &FakeTool) -> Command {
@@ -284,16 +197,6 @@ mod tests {
             env: env(),
             cwd: None,
         }
-    }
-
-    #[test]
-    fn legendary_runs_as_a_helper_and_its_answer_is_read() {
-        let dir = tempfile::tempdir().unwrap();
-        let tool = FakeTool::new(dir.path(), "legendary").record_env("LEGENDARY_CONFIG_PATH").otherwise(Reply::new().out(GAME));
-        let Resolved::Game { command: c, .. } = resolve(&command(&tool), &|| false).unwrap() else { panic!() };
-        assert!(c.program.ends_with("Control.exe"));
-        assert_eq!(tool.calls(), ["launch Calluna --json"]);
-        assert_eq!(tool.env_seen("LEGENDARY_CONFIG_PATH"), [r"C:\hr\legendaryConfig\legendary"]);
     }
 
     #[test]

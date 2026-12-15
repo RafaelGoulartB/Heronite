@@ -1,13 +1,3 @@
-//! The metadata pill of the Collection's header, modelled on the downloads
-//! pill. While a bulk update runs: a ring, "Metadata" and its percent.
-//! Once it ended, "Metadata · N to review" in amber when it sent games to
-//! review, "· N not found" when some games were not found or failed, else a
-//! quiet "Metadata · N updated", until its popover (or the dialog's results,
-//! or the review) showed it; the next update replaces it. When the idle fill
-//! queued games, "Metadata · N to review" too, until the review or the
-//! popover opens. Nothing otherwise. Its popover: what runs, Stop, the last
-//! results, Undo, "See all" (the dialog on the results) and "Review".
-
 use std::sync::Arc;
 
 use gpui_kit::prelude::*;
@@ -28,7 +18,6 @@ use crate::ui::controls::{button_sm, icon_button_sm, ButtonKind};
 use crate::ui::dropdown::Align;
 use crate::ui::glass;
 
-/// Results the popover lists.
 const POPOVER_RESULTS: usize = 3;
 
 /// What the popover shows, read before its body is built.
@@ -45,20 +34,14 @@ struct JobView {
     undone: Option<usize>,
     results: Vec<(Arc<GameResult>, Option<ImageSource>)>,
     now: Option<String>,
-    /// The games the job sent to review.
     review: Vec<heronite_metadata::BulkItem>,
 }
 
 impl CollectionView {
-    /// The Collection key of a result's game (`runner_appName`; a game of
-    /// the `zoom` runner is recorded as `sideload`).
     fn result_key(&self, r: &GameResult) -> SharedString {
         self.collection_key(&r.runner, &r.app_name)
     }
 
-    /// The Collection key of a game a metadata record names
-    /// (`runner_appName`; a game of the `zoom` runner is recorded as
-    /// `sideload`).
     pub(super) fn collection_key(&self, runner: &str, app_name: &str) -> SharedString {
         let key = format!("{runner}_{app_name}");
         let zoom = format!("zoom_{app_name}");
@@ -128,8 +111,7 @@ impl CollectionView {
         Some(self.hover_dropdown(Menu::Metadata, pill, Align::Right, move |_, cx| pill_popover(view, cx), cx))
     }
 
-    /// "Metadata · N to review" after the idle fill queued games. Opening
-    /// its popover counts as seen: the pill goes once it closes.
+    /// "Metadata · N to review" after the idle fill queued games.
     fn idle_pill(&mut self, open: bool, waiting: usize, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let hub_entity = hub(cx);
         if open {
@@ -167,8 +149,6 @@ impl CollectionView {
         self.hover_dropdown(Menu::Metadata, pill, Align::Right, move |_, cx| pill_popover(view, cx), cx)
     }
 
-    /// The popover's data: the last results (the ones that need a look,
-    /// when the update ended with some) and their covers.
     fn job_view(&mut self, window: &Window, cx: &mut Context<Self>) -> JobView {
         let h = hub(cx).read(cx);
         let p = h.progress.clone();

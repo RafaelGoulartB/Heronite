@@ -1,6 +1,5 @@
 //! Where each emulator keeps its RetroAchievements login and how it writes
-//! it. Every name below is checked against the emulator's source (the file
-//! is named per emulator).
+//! it.
 
 use super::Emulator;
 

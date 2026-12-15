@@ -1,19 +1,3 @@
-//! What the games take on disk, for Settings → Storage: the installed games,
-//! the Wine prefixes, the Proton / Wine builds and runtimes, what Steam keeps
-//! for games that are no longer installed (Proton prefixes, shader caches),
-//! the caches that rebuild themselves, and game folders nothing points to any
-//! more. And removing what is not needed.
-//!
-//! Without Wine (Windows, `Feature::Wine`) there are no prefixes, builds or
-//! Proton leftovers: the tools folder holds the store tools instead
-//! ([`Group::Tools`]), and what downloads left behind is listed
-//! ([`Group::Downloads`]).
-//!
-//! [`inventory`] lists everything quickly (the sizes stores and manifests give
-//! are filled in, nothing is walked); [`measure`] walks one item whose size is
-//! unknown; [`remove`] cleans one item. All blocking: the app calls them off
-//! the UI thread, only while the Storage section is on screen.
-
 mod builds;
 mod caches;
 mod clean;
@@ -69,18 +53,11 @@ impl Ctx {
 pub enum Group {
     Games,
     Prefixes,
-    /// Proton / Wine builds, runtimes and tools.
     Builds,
-    /// The stores' command-line tools (legendary, gogdl, nile) and what they
-    /// keep, where there is no Wine (with Wine they are among the runtimes).
     Tools,
-    /// Proton prefixes and shader caches Steam keeps for games no longer installed.
     Steam,
     Caches,
-    /// Game folders nothing points to any more.
     Leftovers,
-    /// What downloads left behind: unfinished or unused store tools, store
-    /// installers, the app's own updates (where there is no Wine).
     Downloads,
 }
 
@@ -92,63 +69,33 @@ impl Group {
 /// Whether something is needed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
-    /// An installed game, or what one (or the defaults, or Steam) uses.
     InUse,
-    /// Nothing installed uses it.
     Unused,
-    /// Rebuilt by itself when needed.
     Cache,
-    /// Needed to run games (runtimes, tools): shown, never removed from here.
     Needed,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CacheKind {
-    /// Covers and art resized for the screen.
     Images,
-    /// Covers and art as downloaded (`images-cache`); fetched again when shown.
     Downloads,
-    /// Store and wiki game info (`store_cache`, rebuilt by the stores' refresh).
     StoreInfo,
-    /// Downloads of install scripts.
     InstallScripts,
-    /// Installers winetricks downloaded.
     Winetricks,
-    /// Mesa's and NVIDIA's compiled shaders.
     GpuShaders,
-    /// Steam's shader caches of the installed games.
     SteamShaders,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Kind {
-    /// An installed game (`CollectionGame::key`): removed by uninstalling it.
-    Game {
-        key: String,
-    },
-    /// A Wine prefix of this app's games.
-    Prefix {
-        default: bool,
-    },
-    /// A build of the Wine Manager (`WineVersionInfo::version`).
-    Build {
-        version: String,
-        default: bool,
-    },
-    /// A runtime or tools folder.
+    Game { key: String },
+    Prefix { default: bool },
+    Build { version: String, default: bool },
     Runtime,
-    /// `steamapps/compatdata/<id>` of a game no longer installed.
-    SteamPrefix {
-        app_id: String,
-    },
-    /// `steamapps/shadercache/<id>` of a game no longer installed.
-    SteamShaders {
-        app_id: String,
-    },
+    SteamPrefix { app_id: String },
+    SteamShaders { app_id: String },
     Cache(CacheKind),
-    /// A folder in a games folder that no game uses.
     Leftover,
-    /// A file or folder a download left: downloaded again when needed.
     Download,
 }
 
@@ -159,11 +106,8 @@ pub enum Sweep {
     Steam,
     Builds,
     Leftovers,
-    /// The caches of this app and winetricks.
     Caches,
-    /// Compiled shaders: games stutter for a while after they go.
     Shaders,
-    /// What downloads left behind.
     Downloads,
 }
 
@@ -304,9 +248,6 @@ pub fn inventory(ctx: &Ctx, lib: &Library) -> Inventory {
     Inventory { items, disks: found }
 }
 
-/// A prefix in a game's folder goes with the game: it is left out. A game
-/// installed inside a prefix is noted in the prefix's [`Item::holds`] (and
-/// keeps the prefix in use).
 fn nest_prefixes(items: &mut Vec<Item>) {
     let games: Vec<(String, PathBuf)> = items
         .iter()

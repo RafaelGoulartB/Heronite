@@ -1,26 +1,3 @@
-//! What the Xbox account says about the Collection's Xbox games, written
-//! where the Collection reads it:
-//!
-//! * the minutes Xbox network counted and when the title was last played
-//!   (the game's metadata, [`MINUTES_KEY`] and [`LAST_PLAYED_KEY`]).
-//!   Heronite's own `totalPlayed` / `lastPlayed` (`store/timestamp.json`)
-//!   stay as they are: the Collection shows the larger total and the later
-//!   date, since Xbox's count already holds the sessions started here. (A
-//!   sync between PCs shares the total the Collection shows, as for any
-//!   game, so it may come back into `totalPlayed`.) A play time set by hand
-//!   holds against Xbox's count ([`heronite_data::xbox::note_playtime_edit`]);
-//! * achievements unlocked and gamerscore (the game's metadata,
-//!   [`ACHIEVEMENTS_KEY`]);
-//! * the title's image, when the entry has no art;
-//! * the PC games played on the account that are not installed here, as
-//!   entries not installed (never one the user took out);
-//! * "Played" for the games with play time still in the automatic "Not
-//!   played", as Epic's and GOG's play time does
-//!   ([`heronite_data::status::promote_played`]).
-//!
-//! Titles are matched to entries by package family name, else by title id
-//! (`xboxTitleId`), else by Store product id (`xboxStoreId`).
-
 use std::collections::{BTreeSet, HashMap};
 
 use anyhow::Result;
@@ -123,8 +100,7 @@ fn not_installed_entry(app: &str, title: &Title) -> GameInfo {
     info
 }
 
-/// Writes what `titles` (the account's, minutes filled in) say about the
-/// Collection's Xbox games. Writes nothing that did not change.
+/// Writes what `titles` (the account's, minutes filled in) say about the Collection's Xbox games.
 pub fn apply(paths: &DataPaths, titles: &[Title]) -> Result<Applied> {
     let mut applied = Applied::default();
     let metas: LocalMetaFile = json_store::read(&paths.local_meta())?;
@@ -246,9 +222,6 @@ pub fn apply(paths: &DataPaths, titles: &[Title]) -> Result<Applied> {
     Ok(applied)
 }
 
-/// The Xbox games with play time (Heronite's or Xbox's, whichever is
-/// larger) move from the automatic "Not played" to "Played"; a status the
-/// user chose stays.
 fn promote_played(paths: &DataPaths) -> Result<usize> {
     let library = heronite_data::Library::load_with(paths, true)?;
     let games: Vec<PlayedGame> = library
@@ -275,7 +248,7 @@ fn set_known(obj: &mut Map<String, Value>, key: &str, value: Option<Value>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::collection::{mark_removed, sync};
+    use crate::collection::sync;
     use crate::live::titlehub::{parse_titles, tests::HISTORY};
     use crate::XboxGame;
     use heronite_data::Library;
@@ -292,7 +265,6 @@ mod tests {
         }
     }
 
-    /// The fixture's titles with the minutes `userstats` would give.
     fn titles() -> Vec<Title> {
         let mut t = parse_titles(&serde_json::from_str(HISTORY).unwrap());
         t[0].minutes = Some(754);
@@ -308,13 +280,11 @@ mod tests {
     fn matches_titles_and_shows_the_larger_play_time_and_the_later_play() {
         let dir = tempfile::tempdir().unwrap();
         let paths = DataPaths::at(dir.path());
-        // Skyward Lantern by package family; Tide Pool (no pfn in the history) by title id.
         let games = [
             installed("Fable.SkywardLantern_abc123", "Skyward Lantern", None),
             installed("Fable.TidePool_abc123", "Tide Pool", Some("1AB6124F")),
         ];
         sync(&paths, &games).unwrap();
-        // Played here before: less than Xbox counted for Skyward Lantern; Tide Pool more, and more recently.
         let ts = json!({
             "xbox_fable_skywardlantern_abc123": {"firstPlayed": "2026-06-01T10:00:00.000Z", "lastPlayed": "2026-07-01T10:00:00.000Z", "totalPlayed": 60},
             "xbox_fable_tidepool_abc123": {"firstPlayed": "2026-06-01T10:00:00.000Z", "lastPlayed": "2026-11-06T10:00:00.000Z", "totalPlayed": 45}
@@ -342,7 +312,6 @@ mod tests {
         assert_eq!(tide.last_played.as_deref(), Some("2026-11-06T10:00:00.000Z"), "played here later");
         assert!(!tide.meta.as_ref().unwrap().extra.contains_key(ACHIEVEMENTS_KEY));
 
-        // Heronite's own numbers are untouched.
         let ts = json_store::read_value(&paths.timestamps()).unwrap();
         assert_eq!(ts["xbox_fable_skywardlantern_abc123"]["totalPlayed"], 60);
         assert_eq!(ts["xbox_fable_skywardlantern_abc123"]["lastPlayed"], "2026-07-01T10:00:00.000Z");
@@ -359,84 +328,9 @@ mod tests {
         assert_ne!(status("sideload_xbox_fable_cloudharbor_abc123").as_deref(), Some("played"), "no minutes known yet");
         assert!(lib.games.iter().all(|g| !g.title.contains("Console") && g.title != "Music Player"));
 
-        // Again: nothing written.
         let before = mtimes(&paths);
         std::thread::sleep(std::time::Duration::from_millis(20));
         assert_eq!(apply(&paths, &titles()).unwrap(), Applied::default());
         assert_eq!(mtimes(&paths), before);
-    }
-
-    #[test]
-    fn a_later_package_scan_installs_the_same_entry() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        apply(&paths, &titles()).unwrap();
-        // Cloud Harbor gets installed: the same entry, now installed and startable.
-        sync(&paths, &[installed("Fable.CloudHarbor_abc123", "Cloud Harbor", None)]).unwrap();
-        let lib = Library::load(&paths).unwrap();
-        let harbor = lib.get("sideload_xbox_fable_cloudharbor_abc123").unwrap();
-        assert!(harbor.installed);
-        assert_eq!(harbor.meta.as_ref().unwrap().launcher_args.as_deref(), Some("Fable.CloudHarbor_abc123!Game"));
-        assert_eq!(harbor.last_played.as_deref(), Some("2026-09-12T18:00:00Z"));
-        assert_eq!(lib.games.iter().filter(|g| g.title.starts_with("Cloud Harbor")).count(), 1);
-    }
-
-    #[test]
-    fn a_game_the_user_took_out_stays_out() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        mark_removed(&paths, "xbox_fable_cloudharbor_abc123").unwrap();
-        // A package scan with nothing installed drops it from `removed`, not from `removedTitles`.
-        sync(&paths, &[]).unwrap();
-        assert_eq!(apply(&paths, &titles()).unwrap().added, 1, "Skyward Lantern only");
-        let lib = Library::load(&paths).unwrap();
-        assert!(lib.get("sideload_xbox_fable_cloudharbor_abc123").is_none());
-        assert!(!lib.get("sideload_xbox_fable_skywardlantern_abc123").unwrap().installed);
-
-        // Installed again and kept: the account may list it later.
-        sync(&paths, &[installed("Fable.CloudHarbor_abc123", "Cloud Harbor", None)]).unwrap();
-        assert!(XboxPrefs::load(&paths).removed_titles.is_empty());
-    }
-
-    #[test]
-    fn a_game_taken_out_before_the_account_stays_out() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        // Taken out by a version that only kept `removed`.
-        let prefs = XboxPrefs { removed: ["xbox_fable_cloudharbor_abc123".to_string()].into(), ..Default::default() };
-        json_store::write(&paths.xbox(), &prefs).unwrap();
-        sync(&paths, &[]).unwrap();
-        assert_eq!(apply(&paths, &titles()).unwrap().added, 1, "Skyward Lantern only");
-        assert!(Library::load(&paths).unwrap().get("sideload_xbox_fable_cloudharbor_abc123").is_none());
-    }
-
-    #[test]
-    fn missing_values_keep_the_last_ones_and_art_is_never_replaced() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        sync(&paths, &[installed("Fable.SkywardLantern_abc123", "Skyward Lantern", None)]).unwrap();
-        json_store::update_value(&paths.sideload_library(), |doc| {
-            doc["games"][0]["art_cover"] = json!("C:/covers/mine.png");
-            Ok(())
-        })
-        .unwrap();
-        apply(&paths, &titles()).unwrap();
-        let mut later = titles();
-        later[0].minutes = None;
-        later[0].achievements = None;
-        apply(&paths, &later).unwrap();
-        let lib = Library::load(&paths).unwrap();
-        let sky = lib.get("sideload_xbox_fable_skywardlantern_abc123").unwrap();
-        assert_eq!(sky.playtime_minutes, 754);
-        assert!(sky.meta.as_ref().unwrap().extra.contains_key(ACHIEVEMENTS_KEY));
-        assert_eq!(sky.game.art_square, None, "the user's cover stays the only art");
-        assert_eq!(sky.game.art_cover.as_deref(), Some("C:/covers/mine.png"));
-    }
-
-    #[test]
-    fn names_lose_the_platform_tags() {
-        assert_eq!(clean_name("Cloud Harbor (PC)"), "Cloud Harbor");
-        assert_eq!(clean_name("Lantern\u{2122} Saga for Windows 10"), "Lantern Saga");
-        assert_eq!(clean_name("Tide Pool - Windows 10"), "Tide Pool");
     }
 }

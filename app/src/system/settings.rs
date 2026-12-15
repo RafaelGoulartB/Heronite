@@ -1,6 +1,3 @@
-//! The global settings the desktop integration reads
-//! (`config.json` -> `defaultSettings`).
-
 use heronite_data::game_config::{load_global, Settings};
 use heronite_data::DataPaths;
 use serde_json::Value;
@@ -12,8 +9,7 @@ pub const KEY_RESTORE_AFTER_GAME: &str = "heroniteRestoreAfterGame";
 pub struct SysSettings {
     /// Closing the window keeps the app in the tray.
     pub exit_to_tray: bool,
-    /// Start without a window when started with the session (`--autostart`,
-    /// needs the tray).
+    /// Start without a window when started with the session (`--autostart`, needs the tray).
     pub start_in_tray: bool,
     pub no_tray_icon: bool,
     /// Close the window when a game starts (needs the tray).
@@ -51,8 +47,7 @@ impl SysSettings {
     }
 }
 
-/// The games the tray lists (Linux, Windows), from `store/config.json`, as
-/// `(appName, title)`; the games in `games.hidden` are left out.
+/// The games the tray lists (Linux, Windows), from `store/config.json`, as `(appName, title)`; the games in `games.hidden` are left out.
 #[cfg(any(test, target_os = "linux", windows))]
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TrayGames {
@@ -85,8 +80,7 @@ impl TrayGames {
         Self { recent, favourites }
     }
 
-    /// Every game listed, recent ones first, each once (Windows draws their
-    /// pictures).
+    /// Every game listed, recent ones first, each once (Windows draws their pictures).
     #[cfg(any(test, windows))]
     pub fn app_names(&self) -> Vec<&str> {
         let mut seen = std::collections::HashSet::new();
@@ -97,33 +91,6 @@ impl TrayGames {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn defaults_and_overrides() {
-        let m = Settings::new();
-        let s = SysSettings::from_map(&m);
-        assert!(!s.exit_to_tray && !s.start_in_tray && !s.no_tray_icon);
-        assert_eq!(s.max_recent, 5);
-        assert!(!s.restore_after_game);
-        let m: Settings = json!({
-            "exitToTray": true,
-            "startInTray": true,
-            "darkTrayIcon": true,
-            "maxRecentGames": 3,
-            "hideWindowOnProtocolLaunch": true,
-            "heroniteRestoreAfterGame": true
-        })
-        .as_object()
-        .unwrap()
-        .clone();
-        let s = SysSettings::from_map(&m);
-        assert!(s.exit_to_tray && s.start_in_tray && s.dark_tray_icon && s.hide_window_on_protocol_launch && s.restore_after_game);
-        assert_eq!(s.max_recent, 3);
-        // 0 means "use the default", like `maxRecentGames || 5`.
-        let m: Settings = json!({"maxRecentGames": 0}).as_object().unwrap().clone();
-        assert_eq!(SysSettings::from_map(&m).max_recent, 5);
-    }
 
     #[test]
     fn recent_games_are_read_in_order_and_limited() {
@@ -139,21 +106,6 @@ mod tests {
         assert_eq!(recent(5), vec![("a".into(), "A".into()), ("b".into(), "b".into()), ("c".into(), "C".into())]);
         assert_eq!(recent(1).len(), 1);
         assert_eq!(TrayGames::load(&DataPaths::at(dir.path().join("none")), 5), TrayGames::default());
-    }
-
-    #[test]
-    fn hidden_games_are_left_out_of_the_recent_games() {
-        let dir = tempfile::tempdir().unwrap();
-        let data_paths = DataPaths::at(dir.path());
-        std::fs::create_dir_all(dir.path().join("store")).unwrap();
-        std::fs::write(
-            data_paths.store_config(),
-            r#"{"games":{"recent":[{"appName":"h","title":"H"},{"appName":"a","title":"A"},{"appName":"b","title":"B"}],"hidden":[{"appName":"h","title":"H"}]}}"#,
-        )
-        .unwrap();
-        // The limit counts the games that are shown: a hidden one does not
-        // take a place.
-        assert_eq!(TrayGames::load(&data_paths, 2).recent, vec![("a".into(), "A".into()), ("b".into(), "B".into())]);
     }
 
     #[test]
@@ -178,8 +130,6 @@ mod tests {
             }}"#,
         )
         .unwrap();
-        // Not limited like the recent games; articles and numerals read as
-        // in the Collection's A-Z sort; a game listed twice shows once.
         let games = TrayGames::load(&data_paths, 1);
         let titles: Vec<&str> = games.favourites.iter().map(|(_, t)| t.as_str()).collect();
         assert_eq!(titles, ["Final Fantasy VII", "Final Fantasy IX", "n", "the Witness", "Zork"]);

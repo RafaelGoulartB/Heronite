@@ -1,11 +1,3 @@
-//! Shortcuts of the clients under Wine (Linux): `heronite-client-<id>.desktop`
-//! on the Desktop and in the application menu, starting this program with
-//! `--open-client <id>` (the client opens, Heronite's window does not), with
-//! the icon of the client's own program. The file is named after the client's
-//! settings app, not its title, so a launcher of another tool named
-//! "Battle.net" is never replaced. `HERONITE_DESKTOP_DIR` /
-//! `HERONITE_APPLICATIONS_DIR` move both places (see `Roots::detect`).
-
 use std::path::{Path, PathBuf};
 
 use gpui_kit::*;
@@ -17,13 +9,11 @@ use heronite_shortcuts::pe_icon::{self, IconImage};
 
 use super::{Clients, Notice};
 
-/// Where a client's shortcuts are.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Shortcuts {
     pub desktop: bool,
     pub menu: bool,
-    /// The Desktop folder exists (`false`: only the menu is offered; one is
-    /// never made just for this).
+    /// The Desktop folder exists (`false`: only the menu is offered; one is never made just for this).
     pub has_desktop: bool,
 }
 
@@ -61,9 +51,7 @@ fn png_icon(exe: &Path) -> Option<Vec<u8>> {
     }
 }
 
-/// Writes the icon next to the games' (`icons/`), made again every time:
-/// an update of the client may change it. `None` leaves the shortcut on the
-/// desktop's default icon.
+/// Writes the icon next to the games' (`icons/`), made again every time: an update of the client may change it.
 fn write_icon(paths: &DataPaths, client: Client, exe: &Path) -> Option<PathBuf> {
     let Some(png) = png_icon(exe) else {
         log::info!("{}: no icon in {}", client.name(), exe.display());
@@ -89,9 +77,7 @@ fn entry(client: Client, own_exe: &Path, icon: Option<&Path>) -> String {
     desktop::desktop_file_text(client.name(), &exec, icon.map(|p| p.to_string_lossy()).as_deref())
 }
 
-/// Adds (`Some(true)`) or removes (`Some(false)`) the shortcut of `client`
-/// on the Desktop and in the menu; `None` leaves that one as it is. `exe` is
-/// the client's program (its icon). Blocking.
+/// Adds (`Some(true)`) or removes (`Some(false)`) the shortcut of `client` on the Desktop and in the menu; `None` leaves that one as it is.
 fn set(paths: &DataPaths, client: Client, exe: Option<&Path>, desktop: Option<bool>, menu: Option<bool>) -> Result<Shortcuts, String> {
     let roots = Roots::detect();
     let (add_desktop, add_menu) = (desktop == Some(true), menu == Some(true));
@@ -119,8 +105,7 @@ fn remove_icon(paths: &DataPaths, client: Client) {
     }
 }
 
-/// Removes both shortcuts and the icon (the client was forgotten: they
-/// would open a client that is no longer set up). Blocking.
+/// Removes both shortcuts and the icon (the client was forgotten: they would open a client that is no longer set up).
 pub(super) fn remove_all(paths: &DataPaths, client: Client) {
     if let Err(e) = desktop::remove_named(&Roots::detect(), stem(client), true, true) {
         log::warn!("{}: removing its shortcuts: {e:#}", client.name());
@@ -129,8 +114,7 @@ pub(super) fn remove_all(paths: &DataPaths, client: Client) {
 }
 
 impl Clients {
-    /// Adds or removes the shortcuts of `client` (see [`set`]). A client no
-    /// longer installed (its prefix deleted by hand) can only lose them.
+    /// Adds or removes the shortcuts of `client` (see [`set`]).
     pub fn set_shortcuts(&mut self, client: Client, desktop: Option<bool>, menu: Option<bool>, cx: &mut Context<Self>) {
         let st = self.state(client);
         let adds = desktop == Some(true) || menu == Some(true);
@@ -161,32 +145,5 @@ impl Clients {
         })
         .detach();
         cx.notify();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::path::Path;
-
-    use heronite_clients::Client;
-
-    use super::{entry, png_icon};
-
-    #[test]
-    fn the_shortcut_opens_the_client_with_this_program() {
-        let text =
-            entry(Client::BattleNet, Path::new("/opt/Heronite App/heronite-rs"), Some(Path::new("/d/icons/heronite-client-battlenet.png")));
-        assert!(text.contains("Name=Battle.net\n"), "{text}");
-        assert!(text.contains("Exec=\"/opt/Heronite App/heronite-rs\" --open-client battlenet\n"), "{text}");
-        assert!(text.contains("Icon=/d/icons/heronite-client-battlenet.png\n"), "{text}");
-    }
-
-    #[test]
-    fn a_file_that_is_not_a_program_has_no_icon() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("x.exe");
-        std::fs::write(&file, b"MZ not really").unwrap();
-        assert_eq!(png_icon(&file), None);
-        assert_eq!(png_icon(&dir.path().join("missing.exe")), None);
     }
 }

@@ -1,6 +1,3 @@
-//! The ReShade section before it is installed, and its states that are not
-//! an install: unsupported, banned, in the way, found installed by hand.
-
 use std::sync::Arc;
 
 use gpui_kit::prelude::*;
@@ -31,7 +28,6 @@ pub(super) fn buttons() -> Div {
     div().flex().flex_wrap().items_center().gap(px(8.))
 }
 
-/// "DirectX 11 · 64-bit".
 pub(super) fn api_label(t: Option<&Target>, api: Option<Api>) -> String {
     let api = match (api, t.and_then(|t| t.directx)) {
         (Some(Api::Dxgi), Some(v)) | (Some(Api::D3d9), Some(v)) => format!("DirectX {v}"),

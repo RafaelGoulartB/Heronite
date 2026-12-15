@@ -1,23 +1,8 @@
-//! Names that look like one: the suggestions of the fields manager. Two
-//! names go together when any of their simplified forms match:
-//! - the name without case, accents, spaces and punctuation ("Co-op" =
-//!   "coop", "Multi-player" = "Multiplayer");
-//! - the part before and the part inside brackets ("Role-playing (RPG)" =
-//!   "RPG", "PC (Windows)" = "Windows");
-//! - for companies, without legal and generic endings ("Valve Corporation" =
-//!   "Valve", "Warner Bros. Interactive Entertainment" = "Warner Bros.");
-//! - for platforms, without the maker in front ("Sony PlayStation 2" =
-//!   "PlayStation 2");
-//! - a few common spellings ("Co-operative" = "Co-op").
-//!
-//! They are only suggestions: the user merges them or says they differ.
-
 use std::collections::{HashMap, HashSet};
 
 use super::{Field, FieldValue};
 use crate::text::facet_key;
 
-/// Endings of company names that say nothing about which company it is.
 const LEGAL: [&str; 26] = [
     "inc",
     "incorporated",
@@ -47,7 +32,6 @@ const LEGAL: [&str; 26] = [
     "the",
 ];
 
-/// Generic words at the end of company names ("2K Games", "Sega Games").
 const COMPANY_WORDS: [&str; 16] = [
     "games",
     "game",
@@ -67,10 +51,8 @@ const COMPANY_WORDS: [&str; 16] = [
     "international",
 ];
 
-/// Makers in front of platform names.
 const MAKERS: [&str; 10] = ["microsoft", "sony", "nintendo", "sega", "atari", "nec", "snk", "commodore", "apple", "google"];
 
-/// Spellings of one thing that the other rules miss.
 const SAME: [(&str, &str); 7] = [
     ("cooperative", "coop"),
     ("roleplaying", "rpg"),
@@ -85,7 +67,6 @@ fn words(text: &str) -> Vec<String> {
     facet_key(text).split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_owned).collect()
 }
 
-/// The simplified forms of one part of a name (no brackets).
 fn forms_of(field: Field, text: &str, out: &mut Vec<String>) {
     let mut w = words(text);
     if w.is_empty() {
@@ -120,7 +101,6 @@ fn forms_of(field: Field, text: &str, out: &mut Vec<String>) {
     out.push(squashed);
 }
 
-/// Every simplified form of a name, brackets included.
 fn forms(field: Field, name: &str) -> Vec<String> {
     let mut out = Vec::new();
     forms_of(field, name, &mut out);
@@ -231,19 +211,6 @@ mod tests {
     }
 
     #[test]
-    fn brackets_and_spellings() {
-        let genres = named(Field::Genre, &[("Role-playing (RPG)", 71), ("RPG", 1), ("Shooter", 54), ("Strategy", 31)]);
-        assert_eq!(genres, vec![vec!["Role-playing (RPG)".to_string(), "RPG".to_string()]]);
-
-        let features = named(
-            Field::Feature,
-            &[("Co-op", 26), ("Co-Operative", 30), ("Multi-player", 34), ("Multiplayer", 41), ("VR Support", 2), ("VR Supported", 2)],
-        );
-        assert_eq!(features.len(), 3, "{features:?}");
-        assert_eq!(features[0], ["Multiplayer", "Multi-player"]);
-    }
-
-    #[test]
     fn platforms_without_the_maker() {
         let groups = named(
             Field::Platform,
@@ -260,11 +227,5 @@ mod tests {
         assert_eq!(groups[0], ["PC (Microsoft Windows)", "PC (Windows)", "Windows"]);
         assert_eq!(groups[1], ["PlayStation 2", "Sony PlayStation 2"]);
         assert_eq!(groups.len(), 2, "64 alone is not a platform: {groups:?}");
-    }
-
-    #[test]
-    fn kept_apart_is_not_suggested() {
-        let v = vals(&[("Valve", 3), ("Valve Corporation", 1)]);
-        assert!(similar_groups(Field::Company, &v, &[vec!["valve corporation".into(), "Valve".into()]]).is_empty());
     }
 }

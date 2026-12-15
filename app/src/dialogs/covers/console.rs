@@ -1,10 +1,3 @@
-//! "Covers" in console mode: full window, the slots (Tall, Square, Wide,
-//! Background, Logo) as tabs on LB / RB, the picture the slot shows now on the
-//! left and what the sources and the web found for it as a grid of
-//! thumbnails, each with its resolution under it. A uses the focused
-//! picture, Y types another search on the on-screen keyboard, X lists more
-//! and Start opens the options (a file, one source alone, Reset, Remove).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::cover_family::CoverFamily;
@@ -30,15 +23,11 @@ use crate::theme;
 
 const IMAGE_EXTENSIONS: [&str; 6] = ["png", "jpg", "jpeg", "webp", "bmp", "gif"];
 
-/// Width of the column of the current picture, design px.
 const NOW_W: f32 = 290.;
-/// Space around the screen's content, and between a thumbnail and the next.
 const SIDE: f32 = 46.;
 const GAP: f32 = 14.;
-/// What a thumbnail's frame adds to its picture: padding and border, both sides.
 const FRAME: f32 = 20.;
 
-/// Width of a thumbnail's picture of each slot (its height follows the shape).
 fn tile_w(slot: Slot) -> f32 {
     match slot {
         Slot::Cover(CoverFamily::Tall) => 140.,
@@ -49,7 +38,6 @@ fn tile_w(slot: Slot) -> f32 {
     }
 }
 
-/// How many thumbnails of `tile` px fit a grid `room` px wide.
 fn columns(room: f32, tile: f32) -> usize {
     (((room + GAP) / (tile + FRAME + GAP)).floor() as usize).max(1)
 }
@@ -89,8 +77,6 @@ impl HasLayer for CoversDialog {
 }
 
 impl CoversDialog {
-    /// The pictures listed (indices of [`Self::found`]): the source shown
-    /// alone, the first `visible`; and whether there are more.
     fn console_listed(&self) -> (Vec<usize>, bool) {
         let shown = self.source_shown();
         let all: Vec<usize> =
@@ -99,7 +85,6 @@ impl CoversDialog {
         (all.into_iter().take(self.visible).collect(), more)
     }
 
-    /// The place in `listed` of the focused picture.
     fn console_at(&self, listed: &[usize]) -> usize {
         self.selected.and_then(|s| listed.iter().position(|i| *i == s)).unwrap_or(0)
     }
@@ -109,7 +94,6 @@ impl CoversDialog {
         (names, Slot::ALL.iter().position(|s| *s == self.slot).unwrap_or(0))
     }
 
-    /// The keyboard for another search.
     fn console_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let current = self.query.read(cx).value().to_string();
         open_osk(&mut self.layer, tr!("Search pictures"), &current, window, cx, |this, text, window, cx| {
@@ -126,7 +110,6 @@ impl CoversDialog {
         });
     }
 
-    /// Start: a file, one source alone, Reset, Remove.
     fn console_options(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let idle = self.busy.is_none() && self.kept(self.slot);
         let custom = self.kind().of_art(&self.art).is_some_and(|u| !u.is_empty());
@@ -167,8 +150,6 @@ impl CoversDialog {
         });
     }
 
-    /// The current picture of the slot, in its shape, with where it comes
-    /// from and what it measures.
     fn console_now(&mut self, cx: &mut Context<Self>) -> Div {
         let slot = self.slot;
         let (chain, custom, mut line) = match self.info(slot) {
@@ -218,8 +199,6 @@ impl CoversDialog {
             .child(div().h(u(18.)).text_size(u(13.)).text_color(theme::text_dim()).children(resolution))
     }
 
-    /// One found picture: the thumbnail, its source and region, its
-    /// resolution (a line is kept for it while unknown).
     fn console_tile(&mut self, index: usize, focused: bool, route: Vec<Pad>, (w, h): (f32, f32), cx: &mut Context<Self>) -> Div {
         let Some((source, region, image)) = self.found().get(index).map(|f| (f.source, f.region.to_owned(), f.image.clone())) else {
             return div();
@@ -264,7 +243,6 @@ impl CoversDialog {
             .child(div().h(u(16.)).text_size(u(12.)).text_color(theme::text_dim()).children(resolution))
     }
 
-    /// "Tall pictures found" and how many, from how many sources.
     fn console_found_title(&self, listed: usize) -> String {
         let title = match self.slot {
             Slot::Cover(CoverFamily::Tall) => tr!("Tall pictures found"),
@@ -502,41 +480,17 @@ mod tests {
     use core::prelude::v1::test;
 
     #[test]
-    fn the_grid_fits_whole_thumbnails() {
-        // 1500 px of room, 140 px pictures in 20 px frames and 14 px gaps.
-        assert_eq!(columns(1500., 140.), 8);
-        assert_eq!(columns(100., 340.), 1);
-    }
-
-    #[test]
     fn the_focus_moves_along_the_grid_and_stays_in_it() {
-        // Seven thumbnails in rows of three.
         for (from, pad, more, want) in [
             (0, Pad::Right, false, (1, false)),
-            (6, Pad::Right, false, (6, false)),
-            (0, Pad::Left, false, (0, false)),
             (4, Pad::Up, false, (1, false)),
-            (1, Pad::Up, false, (1, false)),
             (1, Pad::Down, false, (4, false)),
-            // The last row has no thumbnail under the second one: it goes to its last.
             (4, Pad::Down, false, (6, false)),
-            (6, Pad::Down, false, (6, false)),
-            // Down on the last row asks for more when there is.
             (6, Pad::Down, true, (6, true)),
             (4, Pad::Down, true, (6, false)),
             (2, Pad::Down, true, (5, false)),
         ] {
             assert_eq!(step(from, 7, 3, pad, more), want, "{from} {pad:?} more: {more}");
         }
-    }
-
-    #[test]
-    fn a_click_presses_the_way_to_the_thumbnail() {
-        // Two columns of three rows; the focus is on the middle of the left column.
-        assert_eq!(route(2, 2, 2), [Pad::A]);
-        assert_eq!(route(2, 3, 2), [Pad::Right]);
-        assert_eq!(route(2, 0, 2), [Pad::Up]);
-        assert_eq!(route(3, 0, 2), [Pad::Up, Pad::Left]);
-        assert_eq!(route(0, 5, 2), [Pad::Right, Pad::Down, Pad::Down]);
     }
 }

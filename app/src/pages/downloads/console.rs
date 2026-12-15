@@ -1,7 +1,3 @@
-//! Downloads in console mode: the running install large (cover, progress),
-//! then rows for its controls, the queue and the history. A on a queued
-//! game opens a sheet (move up / down, remove); stopping asks first.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_epic::manager::{DmState, Snapshot};

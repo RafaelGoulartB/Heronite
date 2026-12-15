@@ -1,9 +1,3 @@
-//! "Modify Installation" of an installed Epic game (port of Heroic's
-//! `ModifyInstallModal` -> `DLCList`): the DLCs the account owns for the game
-//! with their download size, and for each one install (queued like any
-//! install, into the game's folder), uninstall or cancel the install in the
-//! queue.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::DataPaths;
@@ -26,10 +20,8 @@ use crate::ui::icon;
 
 struct Row {
     dlc: Dlc,
-    /// Library entry of the DLC (its `GameInfo`); `None` until loaded.
     info: Option<Value>,
     installed: bool,
-    /// Bytes to download; `None` while `legendary info` runs.
     size: Option<f64>,
 }
 
@@ -41,10 +33,8 @@ pub struct EpicModifyDialog {
     platform: String,
     install_path: String,
     rows: Vec<Row>,
-    /// `legendary info` of the game has been answered.
     loaded: bool,
     error: Option<String>,
-    /// DLC waiting for the answer to "Do you want to uninstall...".
     confirm: Option<usize>,
     _subs: Vec<Subscription>,
     console_list: crate::console::list::ListNav,
@@ -83,7 +73,6 @@ impl EpicModifyDialog {
         this
     }
 
-    /// The DLC list from `legendary info`, then each DLC's library entry and size.
     fn load(&mut self, cx: &mut Context<Self>) {
         let (data_paths, app, platform) = (self.data_paths.clone(), self.app_name.clone(), self.platform.clone());
         cx.spawn(async move |this, cx| {
@@ -145,7 +134,6 @@ impl EpicModifyDialog {
         .detach();
     }
 
-    /// Reads which DLCs are installed again after the library changed.
     fn reload_installed(&mut self, cx: &mut Context<Self>) {
         let data_paths = self.data_paths.clone();
         let names: Vec<String> = self.rows.iter().map(|r| r.dlc.app_name.clone()).collect();
@@ -199,7 +187,6 @@ impl EpicModifyDialog {
         cx.notify();
     }
 
-    /// Takes the DLC out of the queue (or stops its running download).
     fn cancel(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some(row) = self.rows.get(i) else { return };
         let app = row.dlc.app_name.clone();

@@ -1,20 +1,3 @@
-//! Desktop themes (☰ → Themes): the theme in use, its
-//! variant and options, the installed themes, the lists of themes and a
-//! theme folder being worked on (`--theme-dev <dir>`).
-//!
-//! [`init_startup`] runs before the first window: the theme saved in
-//! `appearance.json` is read, resolved, its fonts given to GPUI and its
-//! tokens made active, so the first frame is already drawn in it. Applying
-//! a theme is guarded ([`heronite_themes::store::mark_activating`]): when a
-//! theme crashed the app before the guard was cleared, the next start
-//! leaves it off and says so ([`ThemeService::crash_notice`]).
-//!
-//! Reading lists, installing and removing run off the UI thread; each
-//! change announces [`ThemeEvent::Changed`].
-//!
-//! The texts of [`ThemeEvent::Notice`] and [`ThemeService::crash_notice`]
-//! are English: whoever shows them translates them.
-
 // The themes dialog (☰ → Themes) uses most of this.
 #![allow(dead_code, reason = "the API of the themes dialog")]
 
@@ -37,51 +20,42 @@ use heronite_themes::{
 
 use crate::theme;
 
-/// How long a theme just applied must keep the app alive before the crash
-/// guard is cleared.
+/// How long a theme just applied must keep the app alive before the crash guard is cleared.
 const CRASH_GUARD: Duration = Duration::from_secs(5);
 
-/// A theme folder being worked on is read again this long after its last
-/// change (an editor saves in a few steps).
+/// A theme folder being worked on is read again this long after its last change (an editor saves in a few steps).
 const DEV_SETTLE: Duration = Duration::from_millis(150);
 
-/// How often a theme folder is looked at where changes are not reported
-/// (inside a Flatpak, files of the host).
+/// How often a theme folder is looked at where changes are not reported (inside a Flatpak, files of the host).
 const DEV_POLL: Duration = Duration::from_secs(1);
 
-/// What the themes dialog opens on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ThemesRequest {
-    /// Installed themes, variants, options and recommended look.
     Manage,
     /// The gallery, on the theme `pick` (an id) when given.
-    Gallery { pick: Option<String> },
+    Gallery {
+        pick: Option<String>,
+    },
     /// A package or folder to install (a file opened with the app, dropped).
     File(PathBuf),
-    /// "From a repository…" with this address, downloaded at once (empty:
-    /// the field, to fill).
+    /// "From a repository…" with this address, downloaded at once (empty: the field, to fill).
     Repo(String),
 }
 
 /// What a list's entry is to what is installed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ThemeOfferState {
-    /// Not installed.
     New,
     /// Installed in this version or a newer one.
     Installed,
     /// Installed in an older version: the one installed.
     Update(String),
-    /// For a later build of the app.
     Unsupported,
 }
 
-/// A theme a list offers.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ThemeOffer {
-    /// The list's address or path.
     pub list: String,
-    /// The app's own list.
     pub builtin: bool,
     pub entry: ThemeIndexEntry,
     pub state: ThemeOfferState,
@@ -112,34 +86,26 @@ impl ThemeSnapshot {
 pub enum ThemeEvent {
     /// The theme in use, its options, what is installed or the lists changed.
     Changed,
-    /// Something asks for the themes dialog.
     OpenDialog(ThemesRequest),
     /// Something to tell the user (an install done, a theme that failed).
     Notice(String),
-    /// A theme was turned on (or Heronite's own look), with the views it
-    /// opens in (`[start]`; none for most): the Collection switches to them
-    /// once, then the user's choices stay, and gives back the views an
-    /// earlier theme set.
+    /// A theme was turned on (or Heronite's own look), with the views it opens in (`[start]`; none for most): the Collection switches to them once, then the user's choices stay, and gives back the views an earlier theme set.
     Start(heronite_themes::manifest::StartView),
 }
 
-/// See the module.
 pub struct ThemeService {
     data_paths: DataPaths,
     app_paths: AppPaths,
     lists: ThemeLists,
-    /// The app's own list when it is the mirror of heronite-addons next to
-    /// this repository (`checkout_index`), by its key.
+    /// The app's own list when it is the mirror of heronite-addons next to this repository (`checkout_index`), by its key.
     checkout: Option<String>,
     snapshot: ThemeSnapshot,
     prefs: DesktopThemePrefs,
     active_package: Option<Arc<ThemePackage>>,
     active_resolved: Option<Arc<ResolvedTheme>>,
-    /// The theme folder being worked on (`--theme-dev`): it is what is
-    /// drawn while it reads, whatever theme is saved.
+    /// The theme folder being worked on (`--theme-dev`): it is what is drawn while it reads, whatever theme is saved.
     dev_dir: Option<PathBuf>,
-    /// Why the folder being worked on does not read now (the theme drawn
-    /// is its last good state).
+    /// Why the folder being worked on does not read now (the theme drawn is its last good state).
     dev_error: Option<String>,
     /// The lists are being read from the network.
     reading: bool,
@@ -151,8 +117,7 @@ pub struct ThemeService {
     generation: u64,
     /// Bumped by each guarded apply; only the latest clears the guard.
     guard_generation: u64,
-    /// Bumped by each [`Self::activate_theme`]; a theme that finishes reading
-    /// after a later choice is dropped.
+    /// Bumped by each [`Self::activate_theme`]; a theme that finishes reading after a later choice is dropped.
     activation: u64,
     /// Stops the watcher of [`Self::dev_dir`] when dropped or replaced.
     dev_watch: Option<DevWatch>,
@@ -168,8 +133,7 @@ pub fn themes_started(cx: &App) -> Option<Entity<ThemeService>> {
     cx.try_global::<ThemesGlobal>().map(|g| g.0.clone())
 }
 
-/// The service (started on first use without a theme when [`init_startup`]
-/// did not run).
+/// The service (started on first use without a theme when [`init_startup`] did not run).
 pub fn themes(cx: &mut App) -> Entity<ThemeService> {
     if let Some(e) = themes_started(cx) {
         return e;
@@ -181,9 +145,7 @@ pub fn themes(cx: &mut App) -> Entity<ThemeService> {
     entity
 }
 
-/// Starts the service before the first window and applies the saved theme
-/// (or the folder `dev_dir`), so the first frame is drawn in it. See the
-/// module.
+/// Starts the service before the first window and applies the saved theme (or the folder `dev_dir`), so the first frame is drawn in it.
 pub fn init_startup(data_paths: DataPaths, app_paths: AppPaths, safe_mode: bool, dev_dir: Option<PathBuf>, cx: &mut App) {
     if themes_started(cx).is_some() {
         return;
@@ -198,12 +160,7 @@ pub fn init_startup(data_paths: DataPaths, app_paths: AppPaths, safe_mode: bool,
     cx.set_global(ThemesGlobal(entity));
 }
 
-/// Where the app's own list is read from (as for metadata extensions):
-/// `HERONITE_THEMES_INDEX` when set (an `https` address or the path of an
-/// `index.json`), else in a debug build `mirror/themes/desktop/index.json`
-/// of a clone of heronite-addons next to this repository when it is there
-/// (`scripts/addons.py mirror mirror` writes it), else
-/// [`HERONITE_THEMES_LIST`].
+/// Where the app's own list is read from (as for metadata extensions): `HERONITE_THEMES_INDEX` when set (an `https` address or the path of an `index.json`), else in a debug build `mirror/themes/desktop/index.json` of a clone of heronite-addons next to this repository when it is there (`scripts/addons.py mirror mirror` writes it), else [`HERONITE_THEMES_LIST`].
 fn own_list(debug: bool, env: Option<String>, checkout_index: Option<PathBuf>) -> ListLocation {
     match (env, checkout_index) {
         (Some(text), _) => match ListLocation::of(&text) {
@@ -215,9 +172,7 @@ fn own_list(debug: bool, env: Option<String>, checkout_index: Option<PathBuf>) -
     }
 }
 
-/// `heronite-addons/mirror/themes/desktop/index.json` beside the folder of
-/// the repository this build was made from, when it is there (never in a
-/// release build).
+/// `heronite-addons/mirror/themes/desktop/index.json` beside the folder of the repository this build was made from, when it is there (never in a release build).
 #[cfg(debug_assertions)]
 fn checkout_index() -> Option<PathBuf> {
     let addons = Path::new(env!("CARGO_MANIFEST_DIR")).parent()?.parent()?.join("heronite-addons");
@@ -336,8 +291,7 @@ impl ThemeService {
             self.link_dev(dir, cx);
             return;
         }
-        // Read cached theme lists off disk so ☰ → Themes can show update dots
-        // right away without waiting for the modal to open.
+        // Read cached theme lists off disk so ☰ → Themes can show update dots right away without waiting for the modal to open.
         self.refresh_lists(false, cx);
         let Some(id) = self.prefs.active_theme.clone() else { return };
         match load_installed(&self.data_paths, &id, &self.prefs.options_of(&id)) {
@@ -376,7 +330,6 @@ impl ThemeService {
         &self.prefs
     }
 
-    /// The package of the theme drawn now.
     pub fn active_package(&self) -> Option<&Arc<ThemePackage>> {
         self.active_package.as_ref()
     }
@@ -436,8 +389,7 @@ impl ThemeService {
         cx.notify();
     }
 
-    /// Notes that `id` is being applied and forgets it after
-    /// [`CRASH_GUARD`] (see the module).
+    /// Notes that `id` is being applied and forgets it after [`CRASH_GUARD`] (see the module).
     fn guard(&mut self, id: &str, cx: &mut Context<Self>) {
         if let Err(e) = store::mark_activating(&self.app_paths, id) {
             log::warn!("the desktop theme's crash guard: {e}");
@@ -457,12 +409,7 @@ impl ThemeService {
         .detach();
     }
 
-    /// Uses the installed theme `id` (`None`: the app's own look) and saves
-    /// it as the theme in use. A theme folder being worked on is let go.
-    ///
-    /// The theme is read and checked off the UI thread (its pictures, icons
-    /// and fonts are decoded to be checked), so the click does not hold the
-    /// window; a later activation that ends first wins.
+    /// Uses the installed theme `id` (`None`: the app's own look) and saves it as the theme in use.
     pub fn activate_theme(&mut self, id: Option<String>, cx: &mut Context<Self>) {
         self.activation += 1;
         let activation = self.activation;
@@ -496,8 +443,7 @@ impl ThemeService {
         .detach();
     }
 
-    /// Saves `id` as the theme in use and draws `loaded` (`None`: the app's
-    /// own look).
+    /// Saves `id` as the theme in use and draws `loaded` (`None`: the app's own look).
     fn finish_activation(&mut self, id: Option<String>, loaded: Option<(Arc<ThemePackage>, Arc<ResolvedTheme>)>, cx: &mut Context<Self>) {
         self.unlink_dev();
         let saved = id.clone();
@@ -523,8 +469,7 @@ impl ThemeService {
         }
     }
 
-    /// Draws the theme in use again for what is saved for it (after its
-    /// variant or options changed, or a new version was installed).
+    /// Draws the theme in use again for what is saved for it (after its variant or options changed, or a new version was installed).
     fn reresolve(&mut self, theme_id: &str, cx: &mut Context<Self>) {
         if self.dev_dir.is_some() {
             if self.active_resolved.as_ref().is_some_and(|t| t.id == theme_id) {
@@ -544,8 +489,7 @@ impl ThemeService {
         }
     }
 
-    /// Changes what is saved for `theme_id` with `f`, then draws it again
-    /// when it is the theme in use.
+    /// Changes what is saved for `theme_id` with `f`, then draws it again when it is the theme in use.
     fn change_options(&mut self, theme_id: &str, f: impl FnOnce(&mut ThemeOptionsState), cx: &mut Context<Self>) {
         let id = theme_id.to_owned();
         let result = DesktopThemePrefs::update(&self.app_paths, |p| {
@@ -569,9 +513,7 @@ impl ThemeService {
         cx.notify();
     }
 
-    /// [`Self::reresolve`] after only the variant or an option changed: the
-    /// package drawn now is resolved again, without reading and checking the
-    /// theme's files (its pictures, icons and fonts) from disk again.
+    /// [`Self::reresolve`] after only the variant or an option changed: the package drawn now is resolved again, without reading and checking the theme's files (its pictures, icons and fonts) from disk again.
     fn redraw_with_options(&mut self, theme_id: &str, cx: &mut Context<Self>) {
         let loaded = self.active_package.clone().filter(|p| p.id() == theme_id);
         match loaded {
@@ -601,9 +543,7 @@ impl ThemeService {
         );
     }
 
-    /// Reads the installed themes and the lists again off the UI thread
-    /// (the network only when `network`), then announces
-    /// [`ThemeEvent::Changed`].
+    /// Reads the installed themes and the lists again off the UI thread (the network only when `network`), then announces [`ThemeEvent::Changed`].
     pub fn refresh_lists(&mut self, network: bool, cx: &mut Context<Self>) {
         self.generation += 1;
         let generation = self.generation;
@@ -669,8 +609,7 @@ impl ThemeService {
         cx.background_spawn(async move { store::inspect(&data, &path) })
     }
 
-    /// Fetches and checks `entry` of the list `list`, for the user to
-    /// confirm before [`Self::install_prepared`].
+    /// Fetches and checks `entry` of the list `list`, for the user to confirm before [`Self::install_prepared`].
     pub fn prepare_entry(
         &self,
         list: String,
@@ -681,8 +620,7 @@ impl ThemeService {
         cx.background_spawn(async move { lists.prepare(&data, &list, &entry).map(Arc::new) })
     }
 
-    /// What an install did: told, the lists read again, and the theme in
-    /// use drawn again when it was the one replaced.
+    /// What an install did: told, the lists read again, and the theme in use drawn again when it was the one replaced.
     fn installed(&mut self, result: Result<InstallOutcome, ThemeError>, cx: &mut Context<Self>) {
         match result {
             Ok(out) => {
@@ -698,8 +636,7 @@ impl ThemeService {
         self.refresh_lists(false, cx);
     }
 
-    /// Installs the package or folder at `path`; the same or an older
-    /// version than the one installed needs `confirmed`.
+    /// Installs the package or folder at `path`; the same or an older version than the one installed needs `confirmed`.
     pub fn install_file(&mut self, path: PathBuf, confirmed: bool, cx: &mut Context<Self>) {
         let data = self.data_paths.clone();
         cx.spawn(async move |this, cx| {
@@ -719,8 +656,7 @@ impl ThemeService {
         .detach();
     }
 
-    /// Deletes the installed theme `id`; the app's own look first when it
-    /// is the theme in use.
+    /// Deletes the installed theme `id`; the app's own look first when it is the theme in use.
     pub fn remove_installed(&mut self, id: &str, cx: &mut Context<Self>) {
         if self.prefs.active_theme.as_deref() == Some(id) {
             self.activate_theme(None, cx);
@@ -744,8 +680,7 @@ impl ThemeService {
         .detach();
     }
 
-    /// Works on the theme folder `dir`: drawn at once and again each time it
-    /// changes. `None` lets it go and goes back to the saved theme.
+    /// Works on the theme folder `dir`: drawn at once and again each time it changes.
     pub fn link_dev_folder(&mut self, dir: Option<PathBuf>, cx: &mut Context<Self>) {
         match dir {
             Some(dir) => self.link_dev(dir, cx),
@@ -781,8 +716,7 @@ impl ThemeService {
         self.dev_error = None;
     }
 
-    /// Reads the theme folder being worked on again; when it does not read,
-    /// its last good state stays and [`Self::dev_error`] says why.
+    /// Reads the theme folder being worked on again; when it does not read, its last good state stays and [`Self::dev_error`] says why.
     pub fn reload_dev(&mut self, cx: &mut Context<Self>) {
         let Some(dir) = self.dev_dir.clone() else { return };
         match load_dev(&dir, &self.prefs) {
@@ -801,21 +735,17 @@ impl ThemeService {
         }
     }
 
-    /// Asks for the themes dialog.
     pub fn request_dialog(&mut self, req: ThemesRequest, cx: &mut Context<Self>) {
         cx.emit(ThemeEvent::OpenDialog(req));
     }
 
-    /// Announces an appearance change made from the themes dialog (e.g.
-    /// applying a theme's recommended look) so the Collection redraws.
+    /// Announces an appearance change made from the themes dialog (e.g. applying a theme's recommended look) so the Collection redraws.
     pub fn notify_changed(&mut self, cx: &mut Context<Self>) {
         cx.emit(ThemeEvent::Changed);
         cx.notify();
     }
 
-    /// `pkg` resolved for what is saved for it, for a preview drawn with
-    /// [`theme::drawn_as_theme`] (register its fonts with
-    /// [`crate::assets::register_theme_fonts`] for them to show).
+    /// `pkg` resolved for what is saved for it, for a preview drawn with [`theme::drawn_as_theme`] (register its fonts with [`crate::assets::register_theme_fonts`] for them to show).
     pub fn preview_theme_in_memory(&self, pkg: &ThemePackage) -> Arc<ResolvedTheme> {
         let installed = store::root(&self.data_paths).join(pkg.id());
         let root = installed.is_dir().then_some(installed);
@@ -825,8 +755,7 @@ impl ThemeService {
     }
 }
 
-/// Watches a theme folder for changes (see [`ThemeService::link_dev_folder`]);
-/// dropping it stops the watch.
+/// Watches a theme folder for changes (see [`ThemeService::link_dev_folder`]); dropping it stops the watch.
 struct DevWatch {
     stop: Arc<AtomicBool>,
     _task: Task<()>,
@@ -858,8 +787,7 @@ impl DevWatch {
     }
 }
 
-/// The newest change under `dir` (files and folders), to notice a change
-/// where the folder's events do not come.
+/// The newest change under `dir` (files and folders), to notice a change where the folder's events do not come.
 fn newest_change(dir: &Path) -> Option<SystemTime> {
     let mut newest = std::fs::metadata(dir).and_then(|m| m.modified()).ok();
     let mut stack = vec![dir.to_path_buf()];
@@ -883,9 +811,7 @@ fn newest_change(dir: &Path) -> Option<SystemTime> {
     newest
 }
 
-/// Sends on `tx` each time something under `dir` changes (once things
-/// settle), until `stop` or the receiver is gone. Polls the folder where
-/// its events do not come (a Flatpak, a watch refused).
+/// Sends on `tx` each time something under `dir` changes (once things settle), until `stop` or the receiver is gone.
 pub(crate) fn watch_folder(dir: &Path, tx: &UnboundedSender<()>, stop: &AtomicBool) {
     use notify::{RecursiveMode, Watcher};
     let alive = || !stop.load(Ordering::Relaxed) && !tx.is_closed();
@@ -939,12 +865,12 @@ pub(crate) fn watch_folder(dir: &Path, tx: &UnboundedSender<()>, stop: &AtomicBo
 #[cfg(test)]
 mod tests {
     // Not `super::*`: GPUI's own `test` macro would shadow `#[test]`.
-    use std::path::{Path, PathBuf};
+    use std::path::PathBuf;
 
-    use heronite_themes::lists::{self as theme_lists, ListLocation};
-    use heronite_themes::{InstalledTheme, ThemeListCopy, HERONITE_THEMES_LIST};
+    use heronite_themes::lists::ListLocation;
+    use heronite_themes::HERONITE_THEMES_LIST;
 
-    use super::{offers_of, own_list, ThemeOfferState};
+    use super::own_list;
 
     #[test]
     fn the_own_list() {
@@ -953,27 +879,5 @@ mod tests {
         let index = PathBuf::from("/repo/extensions/themes/index.json");
         assert_eq!(own_list(true, None, Some(index.clone())), ListLocation::File(index.clone()));
         assert_eq!(own_list(false, None, Some(index)).key(), HERONITE_THEMES_LIST);
-    }
-
-    #[test]
-    fn offers_say_what_is_installed() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates/themes/tests/fixtures/showcase/index.json");
-        let Ok((_, index)) = theme_lists::read_list_file(&dir) else { return };
-        let Some(first) = index.entries.first().cloned() else { return };
-        let copy = ThemeListCopy { url: "list".into(), builtin: true, index: Some(index), read_at: None, error: None };
-        let installed = |version: &str| InstalledTheme {
-            id: first.id.clone(),
-            dir: PathBuf::new(),
-            name: first.name.clone(),
-            version: version.to_owned(),
-            record: None,
-            error: None,
-        };
-        let state = |installed: &[InstalledTheme]| {
-            offers_of(std::slice::from_ref(&copy), installed).into_iter().find(|o| o.entry.id == first.id).unwrap().state
-        };
-        assert_eq!(state(&[]), ThemeOfferState::New);
-        assert_eq!(state(&[installed(&first.version.to_string())]), ThemeOfferState::Installed);
-        assert_eq!(state(&[installed("0.0.1")]), ThemeOfferState::Update("0.0.1".into()));
     }
 }

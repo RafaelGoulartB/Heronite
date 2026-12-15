@@ -1,8 +1,3 @@
-//! The Emulators page in console mode: the global actions first, then one
-//! group per emulator with the emulator itself and its ROM folders. A on an
-//! emulator or a folder opens a sheet with what the desktop buttons do; the
-//! dialogs those flows open take the controller through the registry.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_emulation::manager::EmulatorSummary;

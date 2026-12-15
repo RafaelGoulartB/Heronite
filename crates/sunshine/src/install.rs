@@ -1,11 +1,5 @@
-//! Whether Sunshine (or its fork Apollo, whose executable is also called
-//! `sunshine.exe`) looks installed on this computer. Only used to word
-//! the message when nothing answers at the address: "not installed" and
-//! "not running" call for different steps.
-
 use std::path::{Path, PathBuf};
 
-/// Where the installers put the program.
 fn candidates() -> Vec<PathBuf> {
     let mut out = Vec::new();
     if cfg!(windows) {

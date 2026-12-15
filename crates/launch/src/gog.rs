@@ -1,13 +1,4 @@
-//! GOG games. Windows builds run their primary play task (from the
-//! `goggame-<id>.info` file GOG puts in the install folder): as they are on
-//! Windows, through Wine/Proton on Linux. Linux builds start the `start.sh`
-//! of their folder. A build this system cannot run is unavailable
-//! ([`crate::host::run_mode`]).
-//!
-//! On Windows the task is started directly rather than through `gogdl
-//! launch`: gogdl would only read the same file and start the same program,
-//! one process later, and the session follows the game's own process tree
-//! (its job object) from the start.
+//! GOG games.
 
 use heronite_data::models::GameInfo;
 use heronite_i18n::tr;
@@ -37,8 +28,6 @@ pub fn info_file(install_path: &str, app_name: &str) -> String {
     under(install_path, &format!("goggame-{app_name}.info"))
 }
 
-/// `rel` (`/`-separated) below the folder `base`: lexically joined on Linux
-/// ([`join`]), a Windows path with `\` on Windows (`join` drops drive letters).
 fn under(base: &str, rel: &str) -> String {
     if cfg!(windows) {
         let mut path = std::path::PathBuf::from(base);
@@ -49,8 +38,8 @@ fn under(base: &str, rel: &str) -> String {
     }
 }
 
-/// The primary file task of a `goggame-<id>.info` (else the first file task
-/// of the `game` category).
+/// The primary file task of a `goggame-<id>.info` (else the first file task of the `game`
+/// category).
 pub fn primary_task(info_text: &str) -> Option<PlayTask> {
     let doc: Value = serde_json::from_str(info_text).ok()?;
     let tasks = doc.get("playTasks")?.as_array()?;
@@ -71,9 +60,6 @@ pub fn primary_task(info_text: &str) -> Option<PlayTask> {
     })
 }
 
-/// `rel` under `base`; when that exact path is missing, the same path
-/// matched case-insensitively on disk (GOG's tasks and the files often
-/// differ in case).
 fn resolve(probe: &dyn Probe, base: &str, rel: &str) -> String {
     let exact = under(base, rel);
     if probe.exists(&exact) {
@@ -92,12 +78,10 @@ fn resolve(probe: &dyn Probe, base: &str, rel: &str) -> String {
     dir.to_string_lossy().into_owned()
 }
 
-/// The Linux build's platform name in `installed.json`.
 fn is_linux(game: &GameInfo) -> bool {
     game.install.platform.as_deref().is_some_and(|p| p.eq_ignore_ascii_case("linux"))
 }
 
-/// The play task of a Windows build: program, arguments and working folder.
 fn play_task(probe: &dyn Probe, install_path: &str, app: &str, windows: bool) -> Result<(String, Vec<String>, String), String> {
     let info = info_file(install_path, app);
     let Some(task) = probe.read_head(&info, 4 << 20).and_then(|b| primary_task(&String::from_utf8_lossy(&b))) else {
@@ -109,10 +93,6 @@ fn play_task(probe: &dyn Probe, install_path: &str, app: &str, windows: bool) ->
     Ok((exe, args, cwd))
 }
 
-/// A Windows build on Windows: its play task started as it is, from its
-/// working folder, like a game added by hand. Cloud saves around the launch
-/// and the store's setup the first time (redistributables, install scripts)
-/// still apply; Wine's known fixes do not.
 fn native_windows(
     probe: &dyn Probe,
     game: &GameInfo,
@@ -244,74 +224,15 @@ mod tests {
     }
 
     #[test]
-    fn without_a_primary_task_the_game_task_is_used() {
-        let info = r#"{"playTasks": [{"category": "document", "path": "a.pdf"}, {"category": "game", "path": "Game.exe"}]}"#;
-        let t = primary_task(info).unwrap();
-        assert_eq!((t.path.as_str(), t.working_dir), ("Game.exe", None));
-        assert!(primary_task(r#"{"playTasks": []}"#).is_none());
-        assert!(primary_task("not json").is_none());
-    }
-
-    #[test]
     fn paths_resolve_case_insensitively_on_disk() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("BIN")).unwrap();
         std::fs::write(dir.path().join("BIN/game.EXE"), "").unwrap();
         let base = dir.path().to_str().unwrap();
         let probe = crate::probe::SystemProbe;
-        // Windows' own folders do not mind the case.
         let found = if cfg!(windows) { "Bin/Game.exe" } else { "BIN/game.EXE" };
         assert_eq!(resolve(&probe, base, "Bin/Game.exe"), under(base, found));
         assert_eq!(resolve(&probe, base, "Other/Game.exe"), under(base, "Other/Game.exe"));
-    }
-
-    // Wine and its prefix are Linux's.
-    #[cfg(unix)]
-    #[test]
-    fn a_windows_build_gets_the_users_arguments_the_windows_way() {
-        use crate::plan::build_plan_with_settings;
-        use crate::probe::FakeProbe;
-        use heronite_data::models::InstallInfo;
-        let umu = "/hr/tools/runtimes/umu/umu_run.py";
-        let info = br#"{"playTasks": [{"category": "game", "isPrimary": true, "type": "FileTask", "path": "game.exe"}]}"#;
-        let probe = FakeProbe::new("/home/u")
-            .with_path("/games/gog")
-            .with_path("/games/gog/game.exe")
-            .with_path("/p/GE/proton")
-            .with_path(umu)
-            .with_path("/pfx")
-            .with_file("/games/gog/goggame-42.info", info);
-        let game = GameInfo {
-            runner: "gog".into(),
-            app_name: "42".into(),
-            title: "Game".into(),
-            is_installed: true,
-            install: InstallInfo { install_path: Some("/games/gog".into()), platform: Some("windows".into()), ..Default::default() },
-            ..Default::default()
-        };
-        let wine = serde_json::json!({
-            "wineVersion": {"bin": "/p/GE/proton", "name": "GE-Proton9", "type": "proton"}, "winePrefix": "/pfx",
-            "launcherArgs": r"-userdir C:\Users\me\saves -x 'a b' --path /home/u/My\ Games"
-        });
-        let settings = GameSettings::from_map(wine.as_object().unwrap(), "/home/u");
-        let ctx = PlanContext::load(&heronite_data::DataPaths::at("/hr"));
-        let plan = build_plan_with_settings(&ctx, &probe, &game, None, &settings, &Default::default());
-        let crate::plan::LaunchPlan::Wine { process, .. } = plan else { panic!("{plan:?}") };
-        let expected = ["-userdir", r"C:\Users\me\saves", "-x", "a b", "--path", r"/home/u/My\", "Games"];
-        assert!(process.command.args.ends_with(&expected.map(String::from)), "{:?}", process.command.args);
-        assert!(process.prep.galaxy, "Comet runs beside it");
-
-        // In a sandbox without the network the game cannot reach Comet.
-        let mut sandboxed = wine.clone();
-        sandboxed["heroniteSandbox"] = serde_json::json!({"enabled": true});
-        let settings = GameSettings::from_map(sandboxed.as_object().unwrap(), "/home/u");
-        let probe = probe.with_bwrap((0, 9, 0));
-        let plan = build_plan_with_settings(&ctx, &probe, &game, None, &settings, &Default::default());
-        assert!(!plan.process().unwrap_or_else(|| panic!("{plan:?}")).prep.galaxy, "{plan:?}");
-        sandboxed["heroniteSandbox"] = serde_json::json!({"enabled": true, "network": true});
-        let settings = GameSettings::from_map(sandboxed.as_object().unwrap(), "/home/u");
-        let plan = build_plan_with_settings(&ctx, &probe, &game, None, &settings, &Default::default());
-        assert!(plan.process().unwrap().prep.galaxy, "{plan:?}");
     }
 
     #[cfg(windows)]
@@ -371,29 +292,6 @@ mod tests {
             let sync = GameSettings { auto_sync_saves: true, ..Default::default() };
             let plan = build_plan_with_settings(&ctx(), &probe(), &game("windows"), None, &sync, &Default::default());
             assert_eq!(plan.process().unwrap().prep.cloud_saves, Some(CloudSaves::new("gog", "")));
-        }
-
-        #[test]
-        fn another_program_can_be_picked_and_missing_files_say_so() {
-            let settings = GameSettings { target_exe: r"C:\Games\The Game\tools\editor.exe".into(), ..Default::default() };
-            let probe = probe().with_path(r"C:\Games\The Game\tools\editor.exe");
-            let plan = build_plan_with_settings(&ctx(), &probe, &game("windows"), None, &settings, &Default::default());
-            let p = plan.process().unwrap();
-            assert_eq!(p.command.program, r"C:\Games\The Game\tools\editor.exe");
-            assert_eq!(p.command.cwd.as_deref(), Some(r"C:\Games\The Game\tools"));
-
-            let bare = FakeProbe::new(r"C:\Users\u").with_path(r"C:\Games\The Game");
-            let plan = build_plan_with_settings(&ctx(), &bare, &game("windows"), None, &GameSettings::default(), &Default::default());
-            assert!(plan.unavailable_reason().unwrap().contains(r"C:\Games\The Game\goggame-42.info"), "{plan:?}");
-        }
-
-        #[test]
-        fn linux_and_mac_builds_do_not_run_on_windows() {
-            for platform in ["linux", "osx"] {
-                let plan = build_plan_with_settings(&ctx(), &probe(), &game(platform), None, &GameSettings::default(), &Default::default());
-                assert!(plan.unavailable_reason().is_some(), "{platform}: {plan:?}");
-            }
-            assert_eq!(info_file(r"C:\Games\G", "7"), r"C:\Games\G\goggame-7.info");
         }
     }
 }

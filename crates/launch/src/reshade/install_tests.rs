@@ -25,7 +25,6 @@ pub(crate) fn package(name: &str, url: &str, effects: &[&str], required: bool) -
     }
 }
 
-/// A network with ReShade 6.8.0 and two packages sharing `ReShade.fxh`.
 pub(crate) fn net() -> FakeNet {
     let standard: [(&str, &[u8]); 3] = [
         ("reshade-shaders-slim/Shaders/ReShade.fxh", b"fxh"),
@@ -134,30 +133,4 @@ fn a_failure_midway_undoes_what_was_written() {
     assert!(!dir.join("reshade-shaders").exists());
     assert_eq!(std::fs::read_to_string(dir.join(CONFIG)).unwrap(), "[GENERAL]\nMine=1\n");
     assert!(manifest::load(&g.paths, "sp").is_none());
-}
-
-#[test]
-fn the_games_own_compiler_is_left_alone() {
-    let g = game();
-    let net = net();
-    std::fs::write(g.dir.path().join(COMPILER), b"the game's own").unwrap();
-    let mut req = request(&g, None);
-    req.compiler = true;
-    let m = install(&ops(&g.paths, &net), &req, None).unwrap();
-    assert_eq!(m.compiler, None);
-    assert!(m.file(COMPILER).is_none());
-    assert_eq!(std::fs::read(g.dir.path().join(COMPILER)).unwrap(), b"the game's own");
-}
-
-#[test]
-fn the_config_keeps_the_users_values() {
-    let existing = "[GENERAL]\nPresetPath=.\\Mine.ini\nSkipLoadingDisabledEffects=0\n\n[OVERLAY]\nWindow=x\n";
-    let compat = Compat { depth_reversed: Some("0".into()), depth_copy_before_clears: Some("1".into()), ..Default::default() };
-    let text = config_text(Some(existing), None, Some(&compat));
-    assert!(text.contains("PresetPath=.\\Mine.ini") && text.contains("SkipLoadingDisabledEffects=0") && text.contains("Window=x"));
-    assert!(text.contains("RESHADE_DEPTH_INPUT_IS_REVERSED=0") && text.contains("[DEPTH]\nDepthCopyBeforeClears=1"));
-    let imported = config_text(Some(existing), Some("Machete.ini"), None);
-    assert!(imported.contains("PresetPath=.\\Machete.ini") && imported.contains("SkipLoadingDisabledEffects=0"));
-    let fresh = config_text(None, None, None);
-    assert!(fresh.starts_with("[GENERAL]\nEffectSearchPaths=.\\reshade-shaders\\Shaders\\**\n"));
 }

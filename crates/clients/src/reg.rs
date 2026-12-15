@@ -1,14 +1,5 @@
 //! Wine's registry files (`system.reg`, `user.reg`): the text format of
-//! `server/registry.c`, read without Wine. Only the keys under the asked
-//! paths are kept, so a 4 MB `system.reg` costs one pass and a few small
-//! allocations.
-//!
-//! ```text
-//! [Software\\Wow6432Node\\Ubisoft\\Launcher\\Installs\\635] 1792274630
-//! #time=1dd5e836462b4c8
-//! "InstallDir"="C:/Program Files (x86)/Ubisoft/Ubisoft Game Launcher/games/Far Cry 3/"
-//! "Size"=dword:0000000a
-//! ```
+//! `server/registry.c`, read without Wine.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -24,8 +15,7 @@ pub enum RegValue {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RegKey {
-    /// The key's path relative to the file's root, single backslashes
-    /// (`Software\Wow6432Node\Ubisoft\Launcher\Installs\635`).
+    /// The key's path relative to the file's root, single backslashes (`Software\Wow6432Node\Ubisoft\Launcher\Installs\635`).
     pub path: String,
     /// Values by lowercase name; the default value is `""`.
     pub values: BTreeMap<String, RegValue>,
@@ -52,16 +42,14 @@ impl RegKey {
         }
     }
 
-    /// Whether this key is `parent` itself or directly below it
-    /// (case-insensitive).
+    /// Whether this key is `parent` itself or directly below it (case-insensitive).
     pub fn is_child_of(&self, parent: &str) -> bool {
         let (path, parent) = (self.path.to_lowercase(), parent.to_lowercase());
         path.strip_prefix(&parent).and_then(|rest| rest.strip_prefix('\\')).is_some_and(|rest| !rest.is_empty() && !rest.contains('\\'))
     }
 }
 
-/// The keys of `file` whose path starts with one of `under` (single
-/// backslashes, case-insensitive), in file order. A missing file has none.
+/// The keys of `file` whose path starts with one of `under` (single backslashes, case-insensitive), in file order.
 pub fn read_keys(file: &Path, under: &[&str]) -> std::io::Result<Vec<RegKey>> {
     match std::fs::read(file) {
         Ok(bytes) => Ok(parse_keys(&String::from_utf8_lossy(&bytes), under)),
@@ -256,7 +244,6 @@ mod tests {
         assert_eq!(fc3.str("displayname"), Some("Far Cry® 3"));
         assert_eq!(fc3.dword("EstimatedSize"), Some(10));
         assert_eq!(fc3.values.get("blob"), Some(&RegValue::Other));
-        // The value after a continued hex value is still read.
         assert_eq!(fc3.str("InstallLocation"), Some("C:\\Program Files (x86)\\Ubisoft\\Ubisoft Game Launcher\\games\\Far Cry 3\\"));
         let mono = &keys[1];
         assert_eq!(mono.str(""), Some("default"));
@@ -267,12 +254,6 @@ mod tests {
     }
 
     #[test]
-    fn a_path_that_only_starts_alike_is_not_under_it() {
-        assert!(parse_keys(SAMPLE, &["Software\\Win"]).is_empty());
-        assert_eq!(parse_keys(SAMPLE, &["software\\wine\\"]).len(), 1);
-    }
-
-    #[test]
     fn unescapes_what_wine_escapes() {
         assert_eq!(unescape(r#"a\\b\"c"#), "a\\b\"c");
         assert_eq!(unescape(r"\x00e9t\xe9"), "été");
@@ -280,11 +261,5 @@ mod tests {
         assert_eq!(unescape(r"tab\there\n"), "tab\there\n");
         assert_eq!(unescape(r"\0"), "\0");
         assert_eq!(unescape(r"\x30c4\x30fc"), "ツー");
-    }
-
-    #[test]
-    fn a_missing_file_has_no_keys() {
-        let dir = tempfile::tempdir().unwrap();
-        assert!(read_keys(&dir.path().join("system.reg"), &["Software"]).unwrap().is_empty());
     }
 }

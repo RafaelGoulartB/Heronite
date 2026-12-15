@@ -1,15 +1,3 @@
-//! The graphics card that draws Heronite's windows (Linux; Settings →
-//! Advanced → Troubleshooting). GPUI picks the card the compositor reports,
-//! else the dedicated one. On a hybrid laptop that can be the card the screen
-//! is not on, and every frame is then copied between the two cards, which
-//! makes scrolling stutter (COSMIC on hybrid NVIDIA laptops). The saved card
-//! is handed to GPUI through `ZED_DEVICE_ID`, which it reads when it creates
-//! its GPU context: before the first window, so a change needs a restart.
-//!
-//! A card the compositor cannot show leaves the window black. A new choice is
-//! therefore on trial (`heronite_data::interface_gpu`): kept only once the
-//! user confirms it, else the next start goes back to automatic.
-
 use std::sync::{Mutex, OnceLock};
 
 use heronite_data::interface_gpu::{self, InterfaceGpu};
@@ -19,7 +7,6 @@ use heronite_i18n::tr;
 /// GPUI's override: a PCI device id in hex.
 const ENV: &str = "ZED_DEVICE_ID";
 
-/// What this run draws with.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Applied {
     /// `None`: automatic, or a `ZED_DEVICE_ID` from the environment.
@@ -34,8 +21,7 @@ static APPLIED: OnceLock<Applied> = OnceLock::new();
 /// The toast of this start (a card on trial, or one given up), once.
 static NOTICE: Mutex<Option<(String, bool)>> = Mutex::new(None);
 
-/// Before the first window (and before the app starts its threads): hands
-/// the saved card to GPUI.
+/// Before the first window (and before the app starts its threads): hands the saved card to GPUI.
 pub fn apply(paths: &AppPaths) {
     let applied = if cfg!(target_os = "linux") { choose(paths) } else { Applied::default() };
     let _ = APPLIED.set(applied);
@@ -76,7 +62,6 @@ fn set_notice(text: impl Into<String>, error: bool) {
     *NOTICE.lock().unwrap_or_else(|e| e.into_inner()) = Some((text.into(), error));
 }
 
-/// What this run draws with.
 pub fn applied() -> Applied {
     APPLIED.get().copied().unwrap_or_default()
 }

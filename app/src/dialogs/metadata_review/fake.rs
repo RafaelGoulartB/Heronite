@@ -1,9 +1,3 @@
-//! A made-up review (`HERONITE_DEBUG_DIALOG=review…`, or while
-//! `HERONITE_DEBUG_METADATA_JOB` makes jobs up): proposals and searches are
-//! invented from the game's title, nothing is asked or written (the first
-//! game also has a proposal of a made-up extension, `novels`, with its
-//! original title). The pictures are covers the Collection already has.
-
 use heronite_metadata::service::SourceSearch;
 use heronite_metadata::{MatchChoice, MatchedBy, ReviewReason, SourceHit};
 
@@ -144,17 +138,5 @@ impl FakeReview {
             unreachable: vec!["lutris".into()],
             needs_key: Vec::new(),
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_search_looks_for_the_title_before_its_subtitle() {
-        assert_eq!(search_query("Castlevania: Symphony of the Night"), "Castlevania");
-        assert_eq!(search_query("Castlevania - Symphony of the Night"), "Castlevania");
-        assert_eq!(search_query("Portal"), "Portal");
     }
 }

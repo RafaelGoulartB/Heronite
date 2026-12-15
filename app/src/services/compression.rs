@@ -1,18 +1,3 @@
-//! Background lossless compression of the captures folder (Settings →
-//! Screenshots; the conversion itself is `heronite_media::compress`).
-//!
-//! Nothing is stored about the queue: the work left is "the PNGs still in the
-//! folder", and each converted file carries its own marker. So a quit, a
-//! crash or a game starting just stops the current file (the PNG stays) and
-//! the next run picks up where this one left.
-//!
-//! It stays out of the way:
-//! - one worker thread, at idle CPU and I/O priority, one file at a time,
-//!   libwebp single-threaded (a file is ~1 s and ~170 MB at peak);
-//! - never while a game launched from here runs: a launch aborts the current
-//!   encode at once, and work resumes [`AFTER_GAME`] after the last game ends;
-//! - the first run waits [`AFTER_START`] so startup is not slowed down.
-
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -38,23 +23,25 @@ const REFS_BATCH: usize = 25;
 /// Where the service is, for the settings page.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Phase {
-    /// Compression is off.
     Off,
-    /// No screenshots folder is set.
     NoFolder,
     /// A run is scheduled (after the start or after a game).
     Waiting,
-    /// Listing the folder.
     Scanning,
     /// `done` of `total` files handled; `current` is the file being encoded.
-    Working { done: usize, total: usize, current: String },
+    Working {
+        done: usize,
+        total: usize,
+        current: String,
+    },
     /// A game runs; `left` files were not reached yet (`None`: not scanned).
-    Paused { left: Option<usize> },
+    Paused {
+        left: Option<usize>,
+    },
     /// The last run went through everything it found.
     Idle,
 }
 
-/// Totals of the current or last run.
 #[derive(Clone, Debug, Default)]
 pub struct RunTotals {
     pub converted: usize,
@@ -128,7 +115,6 @@ pub fn init(cx: &mut App, data_paths: DataPaths) -> Entity<Compression> {
     entity
 }
 
-/// The service, once the hub created it.
 pub fn get(cx: &App) -> Option<Entity<Compression>> {
     cx.try_global::<CompressionGlobal>().map(|g| g.0.clone())
 }
@@ -193,7 +179,6 @@ impl Compression {
         }
     }
 
-    /// Every launch state change, from the hub.
     pub fn set_game_running(&mut self, app_name: &str, running: bool, cx: &mut Context<Self>) {
         let was = self.game_running();
         if running {
@@ -223,7 +208,6 @@ impl Compression {
         cx.notify();
     }
 
-    /// The settings toggle.
     pub fn set_enabled(&mut self, on: bool, cx: &mut Context<Self>) {
         if self.prefs.compress_lossless == on {
             return;
@@ -247,7 +231,6 @@ impl Compression {
         cx.notify();
     }
 
-    /// The screenshots folder changed in the settings.
     pub fn folder_changed(&mut self, cx: &mut Context<Self>) {
         self.usage = None;
         self.refresh_usage(cx);
@@ -301,8 +284,7 @@ impl Compression {
         cx.notify();
     }
 
-    /// The worker thread, started by the first run (compression is off by
-    /// default: most sessions never need it).
+    /// The worker thread, started by the first run (compression is off by default: most sessions never need it).
     fn runs(&mut self) -> Option<&Sender<Run>> {
         if self.runs.is_none() {
             let (runs, rx) = channel::<Run>();

@@ -1,22 +1,5 @@
 //! What Playnite's games carry over, and its games brought over as this
-//! app's own. Every Playnite game comes with what Playnite knew of it (its
-//! details, status, favourite and hidden flags, categories, notes, extra
-//! actions, the day it was added), whether it starts here or still asks
-//! Playnite (or its store's link) to start it. A game whose play action this
-//! app can run without Playnite ([`Transfer::start`]) is also brought over:
-//! it starts here. A game is brought over once (when it first comes in, or
-//! when an entry that still asked Playnite to start it can start here); from
-//! then on how it starts is the user's.
-//!
-//! The entry ([`entry`], [`set_meta`]) is written with the other games of
-//! the import; the rest of what the game carries goes to its own files
-//! afterwards: the arguments of a game brought over ([`settle_starts`],
-//! `GamesConfig`), once per game the user's data ([`settle`]: favourite and
-//! hidden flags, categories, extra actions, the day it was added; never
-//! again, so what the user changes here stays), and at every import its
-//! details ([`seed`], `heronite_metadata`'s Playnite candidate, which never
-//! undoes what the user edited). Its rating comes in like every Playnite
-//! game's (`crate::collection`).
+//! app's own.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -36,9 +19,7 @@ use serde_json::Value;
 use crate::Game;
 
 /// `meta` key: the user's data a Playnite game carries ([`settle`]) was
-/// copied. Copied once: a favourite, hidden flag, category, action or note
-/// the user changes here stays so. A game brought over before this key
-/// existed was settled then ([`needs_settle`]).
+/// copied.
 pub(crate) const SETTLED_KEY: &str = "heronitePlayniteSettled";
 
 /// How a game brought over starts here.
@@ -72,10 +53,8 @@ pub struct Rom {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Transfer {
     /// How it starts here without Playnite: only an installed game whose
-    /// play action this app can run. `None`: it keeps asking Playnite (or
-    /// its store's link) to start it ([`Game::command`]).
+    /// play action this app can run.
     pub start: Option<Start>,
-    /// Its details, for the metadata.
     pub details: PlayniteGame,
     /// Playnite's library folder (its pictures are under `files`).
     pub library: PathBuf,
@@ -87,7 +66,6 @@ pub struct Transfer {
     /// `YYYY-MM-DD`.
     pub added: Option<String>,
     pub categories: Vec<String>,
-    /// Its other actions.
     pub actions: Vec<Action>,
     /// Bytes, as Playnite measured them.
     pub install_size: Option<u64>,
@@ -137,7 +115,6 @@ pub(crate) struct Statuses {
     /// The list as it was before the import linked Playnite's statuses to it
     /// (`heronite_data::status::ensure_playnite_statuses`).
     pub before: Vec<CompletionStatus>,
-    /// The list now.
     pub now: Vec<CompletionStatus>,
     /// Playnite's statuses `(id, name)` of the games imported.
     pub incoming: Vec<(String, String)>,
@@ -145,8 +122,7 @@ pub(crate) struct Statuses {
 
 /// Sets on the Collection entry of the Playnite game `game` what it carries:
 /// its Playnite id and status, its Steam app id and its notes (how it starts
-/// here is [`set_start`]'s). `fresh`: a new entry. `settle`: its notes are
-/// still to copy ([`needs_settle`], read before the entry changes).
+/// here is [`set_start`]'s).
 pub(crate) fn set_meta(meta: &mut LocalGameMeta, game: &Game, transfer: &Transfer, statuses: &Statuses, fresh: bool, settle: bool) {
     meta.playnite_id = game.id.clone();
     if (fresh || settle) && meta.notes.as_deref().is_none_or(|n| n.trim().is_empty()) {
@@ -160,7 +136,6 @@ pub(crate) fn set_meta(meta: &mut LocalGameMeta, game: &Game, transfer: &Transfe
     set_status(meta, game, transfer, statuses, fresh);
 }
 
-/// Sets how a game brought over starts here.
 pub(crate) fn set_start(meta: &mut LocalGameMeta, start: &Start) {
     meta.launcher_args = None;
     meta.extra.remove(PREFIX_KEY);
@@ -185,17 +160,7 @@ pub(crate) fn set_start(meta: &mut LocalGameMeta, start: &Start) {
     }
 }
 
-/// Sets the game's status from Playnite's, never undoing the user's:
-///
-/// - a new entry takes Playnite's;
-/// - an entry that never had Playnite's (an import before this one gave it
-///   one by its play time) takes it unless the user picked another;
-/// - else Playnite's moves in only when the user kept the one Playnite gave
-///   (`heronite_data::status::decide_status_merge`); also when that one
-///   had no match then and has one now: v2.2.0 linked none of Playnite's
-///   statuses, and "not played" stood in for the ones it did not know (one
-///   of Playnite's own, a translated name: `v2_2_playnite_status_id`). One
-///   it knew that the user changed (to "not played" too) stays the user's.
+/// Sets the game's status from Playnite's, never undoing the user's pick (`heronite_data::status::decide_status_merge`).
 fn set_status(meta: &mut LocalGameMeta, game: &Game, transfer: &Transfer, statuses: &Statuses, fresh: bool) {
     let Some((pid, _)) = &transfer.status else {
         if meta.completion_status_id.as_deref().is_none_or(str::is_empty) {
@@ -228,12 +193,10 @@ fn set_status(meta: &mut LocalGameMeta, game: &Game, transfer: &Transfer, status
     }
 }
 
-/// The game's key in the files keyed by `CollectionGame.key`.
 fn key(app_name: &str) -> String {
     heronite_data::journal::collection_key("sideload", app_name)
 }
 
-/// Logs the parts of an import that failed.
 struct Failures(Vec<String>);
 
 impl Failures {
@@ -253,7 +216,6 @@ impl Drop for Failures {
 }
 
 /// The arguments (`GamesConfig`) of the games about to be brought over.
-/// `home` is the user's home folder.
 pub(crate) fn settle_starts(paths: &DataPaths, home: &Path, games: &[(String, &Game, &Transfer)]) {
     let mut failed = Failures(Vec::new());
     let home = home.to_string_lossy();
@@ -269,13 +231,7 @@ pub(crate) fn settle_starts(paths: &DataPaths, home: &Path, games: &[(String, &G
 
 /// Writes the user's data the games carry, for the ones whose was not
 /// copied yet ([`needs_settle`]): the days they were added to Playnite,
-/// favourite and hidden flags, categories and extra actions. Copied before
-/// their entries are written (a Collection load in between would give them
-/// today as the day they were added). What the user already has for a game
-/// (actions) stays. A part that fails is logged; the others are still
-/// written. Whether every part was written: else the games are not marked
-/// settled ([`SETTLED_KEY`]), and the next import writes them again (each
-/// part adds only what is missing).
+/// favourite and hidden flags, categories and extra actions.
 pub(crate) fn settle(paths: &DataPaths, games: &[(String, &Game, &Transfer)]) -> bool {
     if games.is_empty() {
         return true;

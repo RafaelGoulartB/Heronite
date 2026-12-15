@@ -1,8 +1,3 @@
-//! The FOMOD installer wizard: a modal over the Collection that walks the
-//! installer's steps. The `Wizard` (in `heronite_mods::fomod`) holds the
-//! rules; this view copies the current step out of it after every change and
-//! never locks it while drawing.
-
 mod debug;
 mod render;
 
@@ -26,16 +21,12 @@ pub struct ModInstallerDialog {
     version: String,
     author: String,
     step: StepView,
-    /// (position of the step, steps going by the flags now).
     index: (usize, usize),
     can_next: bool,
     has_next: bool,
     has_back: bool,
-    /// What the installer's own dependencies still want.
     missing: Vec<String>,
-    /// The option shown on the right: (group, option) of the step.
     focus: Option<(usize, usize)>,
-    /// Pixel size of the pictures seen so far, read off the UI thread.
     sizes: HashMap<PathBuf, (u32, u32)>,
     scroll: ScrollHandle,
 }
@@ -66,7 +57,6 @@ impl ModInstallerDialog {
         this
     }
 
-    /// Copies the wizard's current step, locking it only for this.
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let Ok(w) = self.req.wizard.lock() else { return };
         let info = w.info();
@@ -97,7 +87,6 @@ impl ModInstallerDialog {
         cx.notify();
     }
 
-    /// Reads the size of every picture of the step (header only), off the UI thread.
     fn read_sizes(&mut self, cx: &mut Context<Self>) {
         let wanted: Vec<PathBuf> = self
             .step
@@ -155,7 +144,6 @@ impl ModInstallerDialog {
         self.refresh(cx);
     }
 
-    /// Ends the installer: `plain` installs the archive as it is.
     fn cancel(&mut self, plain: bool, cx: &mut Context<Self>) {
         let job = self.req.job_id;
         mods::service(cx).update(cx, |s, cx| s.cancel_fomod(job, plain, cx));

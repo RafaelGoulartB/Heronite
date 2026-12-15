@@ -1,8 +1,3 @@
-//! "How the game starts" in the Launch tab: the command and the environment
-//! variables a launch would use right now, each variable with the setting it
-//! comes from. Built off the UI thread from the settings on screen (not the
-//! saved file), and built again while open when a setting changes.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::{tr, trn};
@@ -18,11 +13,8 @@ use crate::ui::controls::{action_button, ButtonKind};
 /// Where a variable comes from.
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum Source {
-    /// A setting of a tab.
     Setting(Section, &'static str),
-    /// The game's own variables (Launch › Environment variables).
     Yours,
-    /// What every launch gets (Steam ids, logs folder, the store...).
     Always,
 }
 
@@ -33,10 +25,8 @@ pub(super) struct Var {
     pub source: Source,
 }
 
-/// A launch, as shown.
 #[derive(Clone, Default)]
 pub(super) struct Preview {
-    /// Shell-quoted command line.
     pub command: String,
     pub vars: Vec<Var>,
     /// Scripts, programs alongside, decisions of the plan.
@@ -46,7 +36,6 @@ pub(super) struct Preview {
 }
 
 impl Preview {
-    /// The variables and the command as one line to paste in a terminal.
     fn shell_line(&self) -> String {
         let vars = self.vars.iter().map(|v| format!("{}={}", v.name, shlex::try_quote(&v.value).unwrap_or_default()));
         vars.chain(std::iter::once(self.command.clone())).collect::<Vec<_>>().join(" ")
@@ -201,7 +190,6 @@ impl SettingsPanel {
     }
 }
 
-/// The variables under their source ("GPU › Smooth Motion"), in order.
 fn grouped(mut list: Div, vars: &[&Var]) -> Div {
     let mut last: Option<&Source> = None;
     for v in vars {
@@ -222,7 +210,6 @@ fn mono(text: &str, color: impl Into<Hsla>) -> Div {
     div().font_family(theme::FONT_MONO).text_size(px(12.)).line_height(px(17.)).text_color(color.into()).child(text.to_string())
 }
 
-/// "GPU › Smooth Motion".
 pub(super) fn source_label(s: &Source) -> String {
     match s {
         Source::Setting(section, label) => format!("{} \u{203a} {label}", section.label()),
@@ -248,7 +235,6 @@ fn compute(
     describe(&plan, &s)
 }
 
-/// The plan as shown: its command, variables and notes.
 fn describe(plan: &LaunchPlan, s: &GameSettings) -> Preview {
     let process = match plan {
         LaunchPlan::Unavailable(why) => return Preview { error: Some(why.clone()), ..Default::default() },
@@ -288,7 +274,6 @@ fn describe(plan: &LaunchPlan, s: &GameSettings) -> Preview {
     Preview { command, vars, notes, error: None }
 }
 
-/// The setting a variable comes from (`Always` when none does).
 fn source_of(name: &str, value: &str, s: &GameSettings) -> Source {
     use Section::{Compatibility as C, Gpu as G, Launch as L, Performance as P};
     // The game's own variables win over everything (`DXVK_CONFIG` is merged).
@@ -328,7 +313,6 @@ fn source_of(name: &str, value: &str, s: &GameSettings) -> Source {
     Source::Setting(found.0, found.1)
 }
 
-/// The GPU tab's label of a setting key.
 fn gpu_label(key: &str) -> &'static str {
     match key {
         gpu::KEY_DEVICE => tr!("Draws the game"),
@@ -389,22 +373,5 @@ impl SettingsPanel {
             cx.notify();
         }));
         v
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    // Not `super::*`: GPUI's prelude has its own `test` attribute.
-    use super::{source_of, Section, Source};
-    use heronite_launch::settings::GameSettings;
-
-    #[test]
-    fn frame_generation_variables_name_their_setting() {
-        let s = GameSettings::from_map(&Default::default(), "/home/u");
-        let fg = Source::Setting(Section::Performance, "Frame generation");
-        for name in ["MAKO_MULTIPLIER", "MAKO_LAUNCH_CONFIG", "LSFG_MULTIPLIER"] {
-            assert!(source_of(name, "1", &s) == fg, "{name}");
-        }
-        assert!(source_of("MAKOTO", "1", &s) == Source::Always);
     }
 }

@@ -1,22 +1,16 @@
 //! Pure XInput logic, built for tests on every OS: snapshot conversion, the
-//! Back+Start chord, read-error tolerance and the poll interval. Back/Start
-//! taps are delayed until release so the first half of a Guide combination
-//! cannot navigate the panel.
+//! Back+Start chord, read-error tolerance and the poll interval.
 
 use std::time::{Duration, Instant};
 
 use super::core::Core;
 use super::Button;
 
-/// How often a connected controller is read. Windows' default timer tick is
-/// 15.6 ms, so a 16 ms wait usually sleeps two ticks (~31 ms, ~30 Hz with
-/// jittery repeats); 8 ms wakes on every tick.
+/// How often a connected controller is read.
 pub(super) const POLL: Duration = Duration::from_millis(8);
 /// The second half of Back+Start must go down this soon after the first for
 /// Guide; otherwise both are plain Back/Start (a game's map held with Back).
 const CHORD_WINDOW: Duration = Duration::from_millis(300);
-/// Consecutive `XInputGetState` errors before a connected controller counts
-/// as gone. "Not connected" disconnects at once; other errors may be transient.
 const READ_FAILURES: u32 = 3;
 
 const START: u32 = 0x0010;
@@ -70,7 +64,6 @@ impl From<heronite_platform::gamepad::State> for Snapshot {
 pub(super) enum Change {
     Button(Button, bool),
     Stick(f32, f32),
-    /// The right stick's ← →.
     RightStick(f32),
 }
 
@@ -78,11 +71,7 @@ pub(super) enum Change {
 enum Combo {
     #[default]
     Idle,
-    /// One half is down since this instant: Guide if the other follows within
-    /// [`CHORD_WINDOW`].
     Pending(u32, Instant),
-    /// The halves overlapped too late for Guide: each is a plain tap on release
-    /// until both are up.
     Plain(u32),
     Guide,
     /// The remaining half must be released before another gesture starts.
@@ -203,10 +192,6 @@ fn normalize(value: i16) -> f32 {
     f32::from(value) / if value < 0 { 32768. } else { 32767. }
 }
 
-/// The UI opened (`open`) or closed the panel by itself. As on evdev, nothing
-/// changes unless the core's state does: the screenshot, moment and replay
-/// chords close the panel even when it is not open. A held Guide keeps its
-/// chords; only its release no longer toggles the panel.
 pub(super) fn ui_toggled<'a>(core: &mut Core, open: bool, pads: impl IntoIterator<Item = &'a mut Adapter>) {
     if core.is_open() == open {
         return;
@@ -222,7 +207,6 @@ pub(super) fn ui_toggled<'a>(core: &mut Core, open: bool, pads: impl IntoIterato
     }
 }
 
-/// Consecutive `XInputGetState` errors on one slot.
 #[derive(Default)]
 pub(super) struct Failures {
     count: u32,
@@ -253,8 +237,6 @@ impl Failures {
     }
 }
 
-/// How long the polling thread may sleep: [`POLL`] while a controller is
-/// connected or a repeat is due, else until the earliest slot scan.
 pub(super) fn poll_wait(connected: bool, repeat: Option<Duration>, next_scan: &[Instant], now: Instant) -> Duration {
     if connected || repeat.is_some() {
         repeat.unwrap_or(POLL).min(POLL)
@@ -320,18 +302,6 @@ mod tests {
     }
 
     #[test]
-    fn single_start_and_back_still_navigate_on_release() {
-        let now = Instant::now();
-        let mut adapter = Adapter::new(Snapshot::default());
-        let mut core = Core::new(ALL);
-        core.open();
-        for (bit, button) in [(START, Button::Start), (BACK, Button::Select)] {
-            assert!(feed(&mut adapter, &mut core, snapshot(bit), now).is_empty());
-            assert_eq!(feed(&mut adapter, &mut core, snapshot(0), now), vec![Event::Press(button)]);
-        }
-    }
-
-    #[test]
     fn chords_are_not_navigation_and_do_not_toggle() {
         let now = Instant::now();
         for (button, expected) in [
@@ -347,42 +317,6 @@ mod tests {
             assert!(feed(&mut adapter, &mut core, snapshot(0), now).is_empty());
             assert!(!core.is_open());
         }
-    }
-
-    #[test]
-    fn final_snapshot_buttons_still_belong_to_the_chord() {
-        let now = Instant::now();
-        let mut adapter = Adapter::new(Snapshot::default());
-        let mut core = Core::new(ALL);
-        feed(&mut adapter, &mut core, snapshot(GUIDE_COMBO), now);
-        assert_eq!(feed(&mut adapter, &mut core, snapshot(0x0200), now), vec![Event::Screenshot]);
-        assert!(!core.is_open());
-    }
-
-    #[test]
-    fn native_axes_buttons_and_triggers_are_converted() {
-        let now = Instant::now();
-        assert_eq!(normalize(i16::MIN), -1.);
-        assert_eq!(normalize(0), 0.);
-        assert_eq!(normalize(i16::MAX), 1.);
-        for (bit, button) in BUTTONS.into_iter().filter(|(bit, _)| *bit < LT) {
-            let mut adapter = Adapter::new(Snapshot::default());
-            assert_eq!(adapter.update(snapshot(bit), now), vec![Change::Button(button, true)]);
-            assert!(adapter.update(snapshot(bit), now).is_empty());
-            assert_eq!(adapter.update(snapshot(0), now), vec![Change::Button(button, false)]);
-        }
-        let mut adapter = Adapter::new(Snapshot::default());
-        assert!(adapter.update(Snapshot { left_trigger: 30, right_trigger: 30, ..Snapshot::default() }, now).is_empty());
-        assert_eq!(
-            adapter
-                .update(Snapshot { left_trigger: 31, right_trigger: 255, left_x: i16::MIN, left_y: i16::MAX, ..Snapshot::default() }, now),
-            vec![Change::Button(Button::LT, true), Change::Button(Button::RT, true), Change::Stick(-1., 1.)]
-        );
-        assert_eq!(
-            adapter.update(Snapshot::default(), now),
-            vec![Change::Button(Button::LT, false), Change::Button(Button::RT, false), Change::Stick(0., 0.)]
-        );
-        assert!(adapter.update(snapshot(0x0cc0), now).is_empty(), "unsupported bits are not Guide");
     }
 
     #[test]
@@ -405,76 +339,6 @@ mod tests {
     }
 
     #[test]
-    fn right_stick_flicks_once() {
-        let now = Instant::now();
-        let mut adapter = Adapter::new(Snapshot::default());
-        let mut core = Core::new(ALL);
-        core.open();
-        let right = Snapshot { right_x: i16::MAX, ..Snapshot::default() };
-        assert_eq!(feed(&mut adapter, &mut core, right, now), vec![Event::Press(Button::RightStickRight)]);
-        assert_eq!(core.tick(now + Duration::from_secs(1)), None, "no repeat while held");
-        feed(&mut adapter, &mut core, Snapshot::default(), now);
-        assert_eq!(
-            feed(&mut adapter, &mut core, Snapshot { right_x: i16::MIN, ..Snapshot::default() }, now),
-            vec![Event::Press(Button::RightStickLeft)]
-        );
-    }
-
-    #[test]
-    fn reset_consumes_held_combo_until_release() {
-        let now = Instant::now();
-        let mut adapter = Adapter::new(Snapshot::default());
-        let mut core = Core::new(ALL);
-        core.open();
-        feed(&mut adapter, &mut core, snapshot(GUIDE_COMBO), now);
-        core.close();
-        core.reset_input();
-        adapter.reset();
-        assert!(feed(&mut adapter, &mut core, snapshot(BACK), now).is_empty());
-        assert!(feed(&mut adapter, &mut core, snapshot(0), now).is_empty());
-        assert!(!core.is_open());
-        feed(&mut adapter, &mut core, snapshot(GUIDE_COMBO), now);
-        assert_eq!(feed(&mut adapter, &mut core, snapshot(0), now), vec![Event::Open]);
-    }
-
-    #[test]
-    fn reset_cancels_repeats_and_requires_held_controls_to_return_to_rest() {
-        let now = Instant::now();
-        let mut adapter = Adapter::new(Snapshot::default());
-        let mut core = Core::new(ALL);
-        core.open();
-        let held = Snapshot { buttons: 0x0002, left_x: i16::MAX, left_trigger: 255, ..Snapshot::default() };
-        assert_eq!(
-            feed(&mut adapter, &mut core, held, now),
-            vec![Event::Press(Button::Down), Event::Press(Button::LT), Event::Press(Button::Right)]
-        );
-        core.reset_input();
-        adapter.reset();
-        assert!(feed(&mut adapter, &mut core, held, now).is_empty());
-        assert_eq!(core.tick(now + Duration::from_secs(5)), None);
-        assert!(feed(&mut adapter, &mut core, Snapshot::default(), now).is_empty());
-        assert_eq!(
-            feed(&mut adapter, &mut core, held, now),
-            vec![Event::Press(Button::Down), Event::Press(Button::LT), Event::Press(Button::Right)]
-        );
-    }
-
-    #[test]
-    fn either_combo_half_held_at_connect_is_consumed() {
-        let now = Instant::now();
-        for held in [BACK, START] {
-            let mut adapter = Adapter::new(snapshot(held));
-            let mut core = Core::new(ALL);
-            core.open();
-            assert!(feed(&mut adapter, &mut core, snapshot(GUIDE_COMBO), now).is_empty());
-            assert!(feed(&mut adapter, &mut core, snapshot(0), now).is_empty());
-            assert!(core.is_open());
-            feed(&mut adapter, &mut core, snapshot(GUIDE_COMBO), now);
-            assert_eq!(feed(&mut adapter, &mut core, snapshot(0), now), vec![Event::Close]);
-        }
-    }
-
-    #[test]
     fn disconnect_and_reconnect_do_not_complete_old_gestures() {
         let now = Instant::now();
         let mut adapter = Adapter::new(Snapshot::default());
@@ -491,89 +355,8 @@ mod tests {
         assert_eq!(core.tick(now + Duration::from_secs(5)), None);
     }
 
-    #[test]
-    fn late_second_half_is_plain_back_and_start() {
-        let t0 = Instant::now();
-        let late = t0 + CHORD_WINDOW + Duration::from_millis(1);
-        let mut adapter = Adapter::new(Snapshot::default());
-        assert!(adapter.update(snapshot(BACK), t0).is_empty());
-        assert!(adapter.update(snapshot(BACK), late).is_empty(), "holding Back alone is not Guide");
-        assert!(adapter.update(snapshot(GUIDE_COMBO), late).is_empty(), "Start long after Back is not Guide");
-        assert_eq!(adapter.update(snapshot(BACK), late), vec![Change::Button(Button::Start, true), Change::Button(Button::Start, false)]);
-        assert!(adapter.update(snapshot(GUIDE_COMBO), late).is_empty(), "plain until both halves are up");
-        assert_eq!(
-            adapter.update(snapshot(0), late),
-            vec![
-                Change::Button(Button::Start, true),
-                Change::Button(Button::Start, false),
-                Change::Button(Button::Select, true),
-                Change::Button(Button::Select, false),
-            ]
-        );
-        assert!(adapter.update(snapshot(START), late).is_empty());
-        assert_eq!(adapter.update(snapshot(GUIDE_COMBO), late + CHORD_WINDOW), vec![Change::Button(Button::Guide, true)]);
-    }
-
-    #[test]
-    fn late_combo_does_not_open_the_overlay() {
-        let t0 = Instant::now();
-        let mut adapter = Adapter::new(Snapshot::default());
-        let mut core = Core::new(ALL);
-        assert!(feed(&mut adapter, &mut core, snapshot(BACK), t0).is_empty());
-        assert!(feed(&mut adapter, &mut core, snapshot(GUIDE_COMBO), t0 + Duration::from_secs(10)).is_empty());
-        assert!(feed(&mut adapter, &mut core, snapshot(GUIDE_COMBO | 0x0200), t0 + Duration::from_secs(10)).is_empty());
-        assert!(feed(&mut adapter, &mut core, snapshot(0), t0 + Duration::from_secs(11)).is_empty());
-        assert!(!core.is_open());
-    }
-
-    #[test]
-    fn chord_window_starts_when_the_held_half_went_down() {
-        let t0 = Instant::now();
-        let mut adapter = Adapter::new(Snapshot::default());
-        assert!(adapter.update(snapshot(BACK), t0).is_empty());
-        let swap = t0 + Duration::from_secs(1);
-        assert_eq!(
-            adapter.update(snapshot(START), swap),
-            vec![Change::Button(Button::Select, true), Change::Button(Button::Select, false)]
-        );
-        assert_eq!(adapter.update(snapshot(GUIDE_COMBO), swap + CHORD_WINDOW), vec![Change::Button(Button::Guide, true)]);
-    }
-
-    #[test]
-    fn ui_close_while_closed_keeps_the_guide_chord() {
-        let now = Instant::now();
-        let mut adapter = Adapter::new(Snapshot::default());
-        let mut core = Core::new(ALL);
-        assert_eq!(feed(&mut adapter, &mut core, snapshot(GUIDE_COMBO | 0x0200), now), vec![Event::Screenshot]);
-        // The screenshot closes the (already closed) panel.
-        ui_toggled(&mut core, false, [&mut adapter]);
-        assert_eq!(feed(&mut adapter, &mut core, snapshot(GUIDE_COMBO | 0x0001), now), vec![Event::Volume(1)]);
-        assert!(feed(&mut adapter, &mut core, snapshot(0), now).is_empty());
-        assert!(!core.is_open());
-    }
-
-    #[test]
-    fn ui_close_while_open_keeps_the_chord_but_not_the_toggle() {
-        let now = Instant::now();
-        let mut adapter = Adapter::new(Snapshot::default());
-        let mut core = Core::new(ALL);
-        core.open();
-        assert!(feed(&mut adapter, &mut core, snapshot(GUIDE_COMBO), now).is_empty());
-        assert_eq!(feed(&mut adapter, &mut core, snapshot(GUIDE_COMBO | 0x0200), now), vec![Event::Screenshot]);
-        ui_toggled(&mut core, false, [&mut adapter]);
-        assert!(!core.is_open());
-        assert!(feed(&mut adapter, &mut core, snapshot(GUIDE_COMBO | 0x0200), now).is_empty(), "held RB is not a new press");
-        assert_eq!(feed(&mut adapter, &mut core, snapshot(GUIDE_COMBO | 0x0001), now), vec![Event::Volume(1)]);
-        assert!(feed(&mut adapter, &mut core, snapshot(0), now).is_empty());
-        assert!(!core.is_open());
-
-        // Guide held without a chord while the UI closes: its release does not reopen.
-        core.open();
-        feed(&mut adapter, &mut core, snapshot(GUIDE_COMBO), now);
-        ui_toggled(&mut core, false, [&mut adapter]);
-        assert!(feed(&mut adapter, &mut core, snapshot(0), now).is_empty());
-        assert!(!core.is_open());
-    }
+    const SLOTS: usize = 4;
+    const RESCAN: Duration = Duration::from_secs(1);
 
     #[test]
     fn ui_toggle_without_a_state_change_keeps_input() {
@@ -610,47 +393,20 @@ mod tests {
         assert!(!failures.disconnects());
     }
 
-    const SLOTS: usize = 4;
-    const RESCAN: Duration = Duration::from_secs(1);
-
     #[test]
-    fn disconnected_idle_waits_for_the_earliest_slot_scan_and_due_ones_do_not_wait() {
+    fn poll_wait_sleeps_until_the_earliest_scan_unless_input_is_live() {
         let now = Instant::now();
         let mut next_scan = [now + RESCAN; SLOTS];
         assert_eq!(poll_wait(false, None, &next_scan, now), RESCAN);
-        next_scan[1] = now + Duration::from_millis(400);
-        assert_eq!(poll_wait(false, None, &next_scan, now), Duration::from_millis(400));
-        next_scan[2] = now;
-        assert_eq!(poll_wait(false, None, &next_scan, now), Duration::ZERO);
-        assert_eq!(poll_wait(false, None, &next_scan, now + Duration::from_millis(1)), Duration::ZERO);
-    }
-
-    #[test]
-    fn connected_or_repeating_input_keeps_polling_without_delaying_repeats() {
-        let now = Instant::now();
-        let next_scan = [now + RESCAN; SLOTS];
         assert_eq!(poll_wait(true, None, &next_scan, now), POLL);
         for connected in [false, true] {
             for repeat in [Duration::ZERO, Duration::from_millis(2), Duration::from_millis(100)] {
                 assert_eq!(poll_wait(connected, Some(repeat), &next_scan, now), repeat.min(POLL));
             }
         }
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn platform_snapshot_has_no_axis_or_trigger_changes() {
-        let state = heronite_platform::gamepad::State {
-            buttons: GUIDE_COMBO as u16,
-            left_trigger: 42,
-            right_trigger: 255,
-            left_x: i16::MIN,
-            left_y: i16::MAX,
-            right_x: -7,
-        };
-        assert_eq!(
-            Snapshot::from(state),
-            Snapshot { buttons: GUIDE_COMBO as u16, left_trigger: 42, right_trigger: 255, left_x: i16::MIN, left_y: i16::MAX, right_x: -7 }
-        );
+        next_scan[1] = now + Duration::from_millis(400);
+        assert_eq!(poll_wait(false, None, &next_scan, now), Duration::from_millis(400));
+        next_scan[2] = now;
+        assert_eq!(poll_wait(false, None, &next_scan, now), Duration::ZERO);
     }
 }

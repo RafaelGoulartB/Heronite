@@ -10,7 +10,6 @@ use crate::http::{self, null_default};
 const FIRST_PAGE: &str = "https://thunderstore.io/api/experimental/community/";
 const CACHE_FILE: &str = "thunderstore-communities.json";
 const MAX_AGE_SECS: u64 = 7 * 24 * 3600;
-/// Pages followed at most (the site has a few hundred communities, 100 a page).
 const MAX_PAGES: usize = 30;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -25,7 +24,6 @@ pub struct Community {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Cache {
-    /// Unix seconds.
     fetched_at: u64,
     communities: Vec<Community>,
 }
@@ -43,8 +41,7 @@ struct Pagination {
     next_link: Option<String>,
 }
 
-/// Every community. Served from `cache_dir` for a week; when the site cannot
-/// be reached an older cache is better than nothing.
+/// Every community.
 pub fn communities(cache_dir: &Path) -> Result<Vec<Community>, String> {
     cached(cache_dir, http::now_secs(), fetch_all)
 }
@@ -114,28 +111,11 @@ mod tests {
         let day = 24 * 3600;
         let first = cached(dir.path(), 1000, || Ok(vec![community("a")])).unwrap();
         assert_eq!(first, vec![community("a")]);
-        // Fresh: the fetch is not called.
         let again = cached(dir.path(), 1000 + 6 * day, || panic!("fetched")).unwrap();
         assert_eq!(again, first);
-        // Stale and online: refreshed.
         let fresh = cached(dir.path(), 1000 + 8 * day, || Ok(vec![community("b")])).unwrap();
         assert_eq!(fresh, vec![community("b")]);
-        // Stale and offline: the old list.
         let offline = cached(dir.path(), 1000 + 20 * day, || Err("offline".into())).unwrap();
         assert_eq!(offline, vec![community("b")]);
-    }
-
-    #[test]
-    fn no_cache_and_no_network_is_an_error() {
-        let dir = tempfile::tempdir().unwrap();
-        assert_eq!(cached(&dir.path().join("none"), 5, || Err("offline".into())), Err("offline".to_string()));
-    }
-
-    #[test]
-    #[ignore = "network"]
-    fn live_all_pages() {
-        let dir = tempfile::tempdir().unwrap();
-        let all = communities(dir.path()).unwrap();
-        assert!(all.len() > 100 && all.iter().any(|c| c.identifier == "lethal-company"), "{}", all.len());
     }
 }

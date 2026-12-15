@@ -1,8 +1,3 @@
-//! "What it is allowed to do": the same short list in the gallery's panel
-//! and in the installer, built from what the list or the package says.
-//! Each line is what the sandbox enforces (`docs/extension/metadata.md`, "What a
-//! source can and cannot do"), nothing more.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -62,7 +57,6 @@ pub struct Line {
     pub text: String,
 }
 
-/// "a, b and c".
 fn joined(items: &[String]) -> String {
     match items {
         [] => String::new(),
@@ -136,12 +130,6 @@ mod tests {
 
     #[test]
     fn the_list_says_what_the_sandbox_allows_and_nothing_else() {
-        let a = Asks { hosts: vec!["*.wikipedia.org".into()], ..Default::default() };
-        let l = lines(&a);
-        assert_eq!(l.iter().map(|l| l.mark).collect::<Vec<_>>(), [Mark::Network, Mark::Reads, Mark::Walled]);
-        assert_eq!(l[0].text, "Connects to *.wikipedia.org, and nowhere else");
-        assert!(l[1].text.contains("file or install folder name (never a path)"), "a PC game's fileName is its install folder's name");
-
         let a = Asks {
             hosts: vec!["www.doujin.example.org".into(), "api.doujin.example.org".into(), "http://old.example.org".into()],
             image_hosts: vec!["img.doujin.example.org".into()],

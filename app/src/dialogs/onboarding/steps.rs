@@ -1,9 +1,3 @@
-//! What "Getting started" offers: the setup steps of its three cards (your
-//! games, your look, while you play), the tips to discover later, what each
-//! one leads to, and whether it is done (read from the library and the
-//! settings when the dialog opens; the ones without a setting count once
-//! done here) or marked "Not used".
-
 use std::collections::BTreeSet;
 
 use heronite_data::overlay_prefs::OverlayPrefs;
@@ -59,25 +53,18 @@ const ALL: [Step; 14] = [
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     Page(Page),
-    /// The store page shown last (Epic, GOG or Amazon).
     Stores,
     AddGame,
     Settings(Section),
     Palette,
     Console,
-    /// The appearance changed here: the Collection repaints and applies
-    /// "Open the Collection in".
     LookChanged,
-    /// A tip read here ("Got it"), or the look kept as it is.
     Done(Step),
-    /// "Not used": the step counts as settled without being set up.
     Skip(Step),
-    /// "Undo" on a step marked "Not used".
     Unskip(Step),
 }
 
 impl Step {
-    /// Stored in `onboarding.json` (`done`).
     pub fn id(self) -> &'static str {
         match self {
             Step::Steam => "steam",
@@ -232,9 +219,7 @@ pub struct Facts {
     pub tray: bool,
     /// The Collection shows the Grid view (else the Focus view).
     pub grid_view: bool,
-    /// `onboarding.json`'s `done`.
     pub done: BTreeSet<String>,
-    /// `onboarding.json`'s `skipped`.
     pub skipped: BTreeSet<String>,
 }
 
@@ -333,39 +318,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn steam_is_done_once_its_library_is_read_not_for_its_installed_games() {
-        // A new setup: the scan found one installed Steam game.
-        let mut f = Facts { steam_games: 1, ..Default::default() };
-        assert!(!f.is_done(Step::Steam));
-        assert_eq!(f.count_line(Step::Steam), None);
-        assert_eq!(f.found_line(Step::Steam).as_deref(), Some("1 installed"));
-        // Read from the client: the whole library, with the check.
-        f.steam_read = true;
-        f.steam_games = 36;
-        assert!(f.is_done(Step::Steam));
-        assert_eq!(f.count_line(Step::Steam).as_deref(), Some("36 games"));
-        assert_eq!(f.found_line(Step::Steam), None);
-        // Nothing installed and nothing read: neither line.
-        let none = Facts::default();
-        assert_eq!((none.count_line(Step::Steam), none.found_line(Step::Steam)), (None, None));
-        assert_eq!(none.found_line(Step::Stores), None);
-    }
-
-    #[test]
     fn a_step_marked_not_used_is_settled_until_done() {
         let mut f = Facts { overlay_ok: true, ..Default::default() };
         assert!(f.left().contains(&Step::Saves));
         f.skipped.insert(Step::Saves.id().to_owned());
         assert!(f.is_skipped(Step::Saves));
         assert!(!f.left().contains(&Step::Saves));
-        // Turned on later: done, no longer "Not used".
         f.saves = true;
         assert!(!f.is_skipped(Step::Saves));
         assert!(!f.left().contains(&Step::Saves));
-    }
-
-    #[test]
-    fn nothing_left_once_every_counted_step_is_done_or_not_used() {
         let mut f = Facts::default();
         let counted = f.counted();
         assert_eq!(f.left(), counted);

@@ -1,7 +1,3 @@
-//! The install / import dialog in console mode: sizes and free space, platform
-//! and language with ◀ ▶, the folder (picked with the console browser), DLCs
-//! as switches, the Wine choices, then Install (or Import).
-
 use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;

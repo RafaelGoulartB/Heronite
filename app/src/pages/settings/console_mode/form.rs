@@ -1,8 +1,3 @@
-//! The generic part of the desktop page: a console [`Row`] drawn as a
-//! settings row (switch, segmented choice, select, stepper, text input), so
-//! every option is written once (`console::theme_rows`) and shows here and
-//! on the TV.
-
 use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -16,7 +11,6 @@ use crate::theme;
 use crate::ui::controls::{button_sm, row, segmented, toggle, ButtonKind};
 use crate::ui::fields::{input_box, new_input, on_commit, select_field};
 
-/// A text input kept between frames: `shown` is the text last put in it.
 pub(in crate::pages::settings) struct Field {
     input: Entity<InputState>,
     shown: String,
@@ -28,8 +22,7 @@ const SEG_MAX: usize = 4;
 const SEG_CHARS: usize = 44;
 
 /// The input kept under `key`, created on first use; it shows `current`
-/// unless it is being typed in. Pressing Enter or leaving it sends the text
-/// as the command `id`.
+/// unless it is being typed in.
 pub(super) fn text_input(
     d: &mut SettingsPage,
     key: &str,

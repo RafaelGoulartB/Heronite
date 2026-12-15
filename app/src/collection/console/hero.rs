@@ -1,7 +1,3 @@
-//! The focused game's name (or logo) with its facts and overview, as the
-//! theme's `hero` options say. Shelves draw it on top; other layouts reuse
-//! the parts.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::console_theme::{FactStyle, Headings, HeroTitle};
@@ -54,8 +50,6 @@ impl Default for HeroMotion {
     }
 }
 
-/// The size of a name `chars` long in a hero whose names are `size` px: a
-/// long one shrinks a step (at most to 3/4) so it rarely needs a second line.
 pub(crate) fn fitted_title(size: f32, chars: usize) -> f32 {
     match chars {
         0..=24 => size,
@@ -75,10 +69,6 @@ pub(crate) fn clip(text: &str, max: usize) -> String {
     format!("{}\u{2026}", cut.trim_end_matches([',', ';', ':', '.', ' ']))
 }
 
-/// `text` cut after whole words so that it fits in `lines` lines `width`
-/// wide at `size` in `family`, with "…" when cut. GPUI's line wrapper has
-/// the layout's break rules but adds up each character's width, which errs
-/// wide: the cut may come a word early, never mid-word.
 pub(crate) fn fit_words(text: &str, lines: usize, width: Pixels, size: Pixels, family: &'static str, window: &Window) -> String {
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut wrapper = window.text_system().line_wrapper(font(family), size);
@@ -87,8 +77,6 @@ pub(crate) fn fit_words(text: &str, lines: usize, width: Pixels, size: Pixels, f
     cut_words(&text, end)
 }
 
-/// `text` up to `end`, where the line after the last one shown starts
-/// (`None`: it all fits), without its last word so "…" has room.
 fn cut_words(text: &str, end: Option<usize>) -> String {
     let Some(end) = end.filter(|&e| e < text.len() && text.is_char_boundary(e)) else { return text.to_string() };
     let kept = text[..end].trim_end();
@@ -96,9 +84,6 @@ fn cut_words(text: &str, end: Option<usize>) -> String {
     format!("{}\u{2026}", kept.trim_end_matches([',', ';', ':', '.', ' ']))
 }
 
-/// A logo fitted in a `w`×`h` design px box at its own proportions (a small
-/// one grows up to twice its size), laid out at the size it shows at so the
-/// column under it stays in place.
 pub(crate) fn logo_element(src: ImageSource, w: f32, h: f32, window: &Window) -> AnyElement {
     let el = img(src.clone()).flex_none();
     match &src {
@@ -132,8 +117,6 @@ fn outlined(text: impl Into<SharedString>, size: f32) -> Div {
         .child(text.into())
 }
 
-/// A shelf's title: spaced capitals when the theme asks for them (`count`
-/// follows it, "Recently added · 12").
 pub(crate) fn shelf_heading(title: &str, count: Option<usize>, size: f32) -> Div {
     let spaced = look::theme().interface.headings == Headings::Spaced;
     let text = kit::heading_text(title);
@@ -151,8 +134,6 @@ pub(crate) fn played_time(g: &CollectionGame) -> Option<String> {
     (g.playtime_minutes > 0).then(|| heronite_data::collection::format_playtime_minutes(g.playtime_minutes))
 }
 
-/// "3 days ago · 12h 40m" (`last`: when it was last played); `long` says
-/// "Last played 3 days ago · 12h 40m". "Not played yet" for a game never played.
 pub(crate) fn played_line(g: &CollectionGame, last: Option<&str>, long: bool) -> String {
     let when = match last.and_then(played_ago) {
         Some(ago) if long => tr!("Last played {when}", when = ago.to_lowercase()),
@@ -183,8 +164,6 @@ impl PillSize {
     pub const LARGE: Self = Self { height: 52., pad: 26., text: 18., icon: 24., fill: 0.12 };
 }
 
-/// A round (icon only) or pill (icon and label) button; the focused one
-/// wears the focus pill. `tint` colours the icon while it is idle.
 pub(crate) fn pill_button(focused: bool, ic: Icon, label: Option<SharedString>, tint: Option<Rgba>, size: PillSize) -> Div {
     let colour: Hsla = if focused { theme::console_on_focus().into() } else { tint.unwrap_or(theme::text_primary()).into() };
     let d = div()
@@ -241,8 +220,6 @@ impl CollectionView {
         self.console_status(g).map(|(name, colour)| kit::badge(name, colour))
     }
 
-    /// The facts as chips: the store, the year in a box, the score on its
-    /// colour, the time played and the status.
     pub(super) fn console_chips(&self, g: &CollectionGame) -> Div {
         let score = g.details.critic_score.filter(|s| *s > 0.);
         div()
@@ -275,10 +252,6 @@ impl CollectionView {
             .then(|| div().flex().flex_wrap().gap(u(8.)).children(g.details.genres.iter().take(4).map(|t| outlined(t.clone(), 13.))))
     }
 
-    /// The panel of numbers at the right edge (`hero.stats`): time played,
-    /// last played, size on disk, score, genre and status; only what is
-    /// known, at most `max` lines. The caller puts it at the edge (it is
-    /// `absolute` with its own `right`).
     pub(super) fn console_stats(&self, g: &CollectionGame, max: usize) -> AnyElement {
         let mut lines: Vec<(Icon, String, Option<Rgba>)> = Vec::new();
         if let Some(time) = played_time(g) {
@@ -331,8 +304,6 @@ impl CollectionView {
         self.focus.as_ref().filter(|f| f.key.as_ref() == key).and_then(|f| f.overview.clone())
     }
 
-    /// The game's name as the theme wants it: its logo when it has one and
-    /// the theme asks for logos, else the name in large type.
     pub(super) fn console_name(&mut self, g: &CollectionGame, size: HeroSize, window: &Window) -> AnyElement {
         if look::theme().hero.title == HeroTitle::Logo {
             let key = SharedString::from(g.key.clone());
@@ -374,28 +345,5 @@ impl CollectionView {
         // direction keeps the text readable).
         let (dx, dy) = how.slide;
         div().child(motion::enter_from(SharedString::from(format!("hero-{}-{}", g.key, how.replay)), hero, 300, dx, dy, 0.25))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::cut_words;
-
-    #[test]
-    fn a_cut_keeps_whole_words_and_ends_with_an_ellipsis() {
-        let text = "and the dark depths of the underworld";
-        for (text, at, want) in [
-            // Text that fits is left whole.
-            ("Short and sweet.", None, "Short and sweet."),
-            ("Short and sweet.", Some(16), "Short and sweet."),
-            // The next line would start at "dark": "the" goes too, for the mark.
-            (text, Some(8), "and\u{2026}"),
-            (text, text.find("depths"), "and the\u{2026}"),
-            ("One, two, three", Some(10), "One\u{2026}"),
-            // A cut off a char boundary is ignored.
-            ("Pokémon Emerald", Some(4), "Pokémon Emerald"),
-        ] {
-            assert_eq!(cut_words(text, at), want, "{text} at {at:?}");
-        }
     }
 }

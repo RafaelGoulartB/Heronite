@@ -1,7 +1,3 @@
-//! `ScanFolderDialog` ("Add games from a folder"): pick a folder, see the
-//! games whose programs [`scan`] finds in it and add the chosen ones to the
-//! Collection at once, as local games (what "Add game" adds one at a time).
-
 mod actions;
 mod render;
 pub mod scan;
@@ -21,23 +17,16 @@ use scan::Scan;
 pub struct ScanFolderDialog {
     ctx: DialogCtx,
     directory: Entity<InputState>,
-    /// The folder of the last scan, `scan` its result.
     scanned: String,
     scan: Option<Scan>,
     scanning: bool,
-    /// Bumped by each scan: the result of an older one is dropped.
     generation: u64,
     importing: bool,
     error: String,
-    /// Linux: each Windows game gets a Wine prefix named after it (else
-    /// they share the default one).
     own_prefixes: bool,
-    /// The game whose title is being edited, in `rename`.
     renaming: Option<usize>,
     rename: Entity<InputState>,
-    /// The game whose list of programs is open.
     programs_open: Option<usize>,
-    /// A folder to put in the input once a `Window` is at hand.
     pending_dir: Option<String>,
     _subs: Vec<Subscription>,
 }
@@ -115,8 +104,6 @@ impl ScanFolderDialog {
         self.scan.as_ref().map_or(0, |s| s.games.iter().filter(|g| g.import).count())
     }
 
-    /// The line above the list: how many games the last scan found, and how
-    /// many of them the Collection has.
     fn summary(&self) -> Option<String> {
         let scan = self.scan.as_ref()?;
         let found = trn!(scan.games.len(), "{n} game found", "{n} games found");

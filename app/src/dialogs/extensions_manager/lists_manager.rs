@@ -1,7 +1,3 @@
-//! Face 3 of [`ExtensionsManagerDialog`]: Lists Manager.
-//! Shows Heronite's official extension list plus user-added HTTPS or local
-//! lists, with Add URL / Remove list controls.
-
 use std::time::SystemTime;
 
 use gpui_kit::prelude::*;

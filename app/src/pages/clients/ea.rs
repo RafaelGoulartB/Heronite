@@ -1,8 +1,3 @@
-//! The EA page's "Your EA library" card: the EA account (optional), signed
-//! in on EA's page in the login window (`heronite-epic-login --store ea`),
-//! which brings the games the account owns that are not installed
-//! (`services::clients::EaAccount`).
-
 use std::process::{Command, Stdio};
 
 use gpui_kit::prelude::*;
@@ -51,7 +46,6 @@ impl<K: ClientKind> ClientPage<K> {
                         this.svc.update(cx, |s, cx| s.ea_signed_in(output, cx));
                     }
                     Ok(o) if o.status.code() == Some(LOGIN_NO_WEBVIEW) => this.ea_notice = Some(no_webview_notice().to_string()),
-                    // The user closed the window.
                     Ok(o) if o.status.code() == Some(4) => {}
                     Ok(o) => {
                         log::warn!("the EA sign-in window stopped ({}): {}", o.status, String::from_utf8_lossy(&o.stderr).trim());
@@ -138,7 +132,6 @@ impl<K: ClientKind> ClientPage<K> {
             )
             .child(actions);
         let mut rows = vec![line.into_any_element()];
-        // What connecting does, before the user does it.
         if name.is_none() {
             rows.push(
                 div()

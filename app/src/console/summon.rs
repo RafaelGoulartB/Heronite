@@ -1,23 +1,3 @@
-//! Entering console mode from anywhere: the app's, not the window's, so it
-//! works with the window closed to the tray or behind another app.
-//!
-//! - A controller connecting does what "When a controller connects" says:
-//!   nothing, enter console mode, or ask. Asking shows a notice in the
-//!   bottom right corner of the screen (a layer-shell surface over every
-//!   window, the overlay's; a desktop notification where there is none) for
-//!   [`ASK_FOR`], saying which button to hold.
-//! - Holding that button ([`hold::HOLD_FOR`]) enters console mode, asked or
-//!   not ("Button to enter console mode"; with it off, Ask still takes the
-//!   system's button). The notice shows while it is held, a ring filling.
-//!
-//! Nothing happens while a game runs (Guide is the in-game overlay's then)
-//! or while console mode is in front. While the overlay listens without a
-//! game, it owns its button (Guide; Back + Start on Windows): a tap opens
-//! it, and it tells when that button is held instead
-//! (`heronite_overlay::input::Event::ConsoleMode`, [`overlay_held`]). The
-//! controllers are read without focus by `console::input`
-//! ([`input::start_buttons`]), which also says when one connects.
-
 mod hold;
 mod notice;
 
@@ -42,20 +22,17 @@ use crate::runtime::GameRuntime;
 const ASK_FOR: Duration = Duration::from_secs(8);
 /// How long "Opening console mode…" stays.
 const OPENING_FOR: Duration = Duration::from_millis(1200);
-/// Connections this close to the last count as the same (Steam adds a
-/// virtual controller for the one that connected).
+/// Connections this close to the last count as the same (Steam adds a virtual controller for the one that connected).
 const SAME_CONNECTION: Duration = Duration::from_secs(4);
 /// The notice's size, in design px (the overlay's scale).
 const NOTICE_SIZE: (f32, f32) = (360., 84.);
-/// A Guide held through the overlay shows its ring after this: a tap (the
-/// overlay) does not flash it.
+/// A Guide held through the overlay shows its ring after this: a tap (the overlay) does not flash it.
 const RING_AFTER: Duration = Duration::from_millis(250);
 
 /// Whether the overlay should tell when its button is held ([`guide_held_wanted`]).
 static GUIDE_HELD: AtomicBool = AtomicBool::new(false);
 
-/// The overlay's own button (Guide) is the one to hold: while the overlay
-/// listens without a game, it says when that button is held.
+/// The overlay's own button (Guide) is the one to hold: while the overlay listens without a game, it says when that button is held.
 pub fn guide_held_wanted() -> bool {
     GUIDE_HELD.load(Ordering::Relaxed)
 }
@@ -70,15 +47,13 @@ pub fn overlay_hold(since: Option<Instant>, cx: &mut App) {
     }
 }
 
-/// The overlay's Guide was held long enough.
 pub fn overlay_held(cx: &mut App) {
     if let Some(entity) = cx.try_global::<Global>().map(|g| g.0.clone()) {
         entity.update(cx, |s, cx| s.overlay_done(cx));
     }
 }
 
-/// Holding LB + RB enters console mode ("Button to enter console mode"): the
-/// desktop leaves the bumpers to it (`collection::desktop_pad`).
+/// Holding LB + RB enters console mode ("Button to enter console mode"): the desktop leaves the bumpers to it (`collection::desktop_pad`).
 pub fn holds_bumpers(cx: &App) -> bool {
     cx.try_global::<Global>().is_some_and(|g| g.0.read(cx).button.resolved() == ConsoleButton::Bumpers)
 }
@@ -91,11 +66,9 @@ pub struct ConsoleSummon {
     runtime: Arc<GameRuntime>,
     auto: AutoConsole,
     button: ConsoleButton,
-    /// Reads the controllers (and hears them connect) while either option
-    /// is on. Dropping it stops the thread.
+    /// Reads the controllers (and hears them connect) while either option is on.
     reader: Option<(PadThread, Task<()>)>,
-    /// The controllers there when the reader starts count as just connected
-    /// (the app started with its window open).
+    /// The controllers there when the reader starts count as just connected (the app started with its window open).
     include_present: bool,
     hold: Hold,
     /// The overlay's Guide is held (it reads that button: [`overlay_hold`]).
@@ -107,8 +80,7 @@ pub struct ConsoleSummon {
     notice: Option<WindowHandle<NoticeView>>,
     /// Bumped by every notice shown: an older timer leaves the new one alone.
     notice_gen: u64,
-    /// No surface can float over the other windows (no layer-shell, X11):
-    /// desktop notifications instead.
+    /// No surface can float over the other windows (no layer-shell, X11): desktop notifications instead.
     no_surface: bool,
     last_found: Option<Instant>,
     /// `HERONITE_DEBUG_SUMMON=…:window`: the notice in a normal window.
@@ -120,8 +92,6 @@ struct Asking {
     until: Instant,
 }
 
-/// Starts it (once). `include_present`: the controllers connected now count
-/// as just connected (the window opens at this start, not in console mode).
 pub fn init(cx: &mut App, data_paths: &DataPaths, runtime: Arc<GameRuntime>, include_present: bool) {
     if cx.has_global::<Global>() {
         return;
@@ -186,8 +156,7 @@ fn label(combo: &[PadButton]) -> String {
         .join(" + ")
 }
 
-/// The overlay reads these while it listens (Guide; Back + Start stands for
-/// it on Windows).
+/// The overlay reads these while it listens (Guide; Back + Start stands for it on Windows).
 fn overlay_owns(combo: &[PadButton]) -> bool {
     combo.contains(&PadButton::Guide) || (cfg!(windows) && combo == hold::combo(ConsoleButton::BackStart))
 }
@@ -276,9 +245,7 @@ impl ConsoleSummon {
         }
     }
 
-    /// [`combo`](Self::combo) as this reader sees it: none while the
-    /// overlay reads them (it grabs the controller: the release never
-    /// comes here), which tells instead ([`overlay_hold`]).
+    /// [`combo`](Self::combo) as this reader sees it: none while the overlay reads them (it grabs the controller: the release never comes here), which tells instead ([`overlay_hold`]).
     fn read_combo(&self, cx: &App) -> &'static [PadButton] {
         let combo = self.combo();
         if overlay_owns(combo) && OverlayService::listening(cx) {
@@ -288,7 +255,6 @@ impl ConsoleSummon {
         }
     }
 
-    /// A controller connected.
     fn found(&mut self, name: String, cx: &mut Context<Self>) {
         let now = Instant::now();
         if self.last_found.is_some_and(|t| now.duration_since(t) < SAME_CONNECTION) {
@@ -446,7 +412,6 @@ impl ConsoleSummon {
         }
     }
 
-    /// Held long enough: console mode.
     fn done(&mut self, cx: &mut Context<Self>) {
         self.asking = None;
         if let Some(why) = self.blocked(cx) {
@@ -512,8 +477,7 @@ impl ConsoleSummon {
         }
     }
 
-    /// `HERONITE_DEBUG_SUMMON=ask|hold|opening[:window]`: the notice in that
-    /// state for a made-up controller (nothing is entered).
+    /// `HERONITE_DEBUG_SUMMON=ask|hold|opening[:window]`: the notice in that state for a made-up controller (nothing is entered).
     fn debug(&mut self, mode: &str, cx: &mut Context<Self>) {
         let name = "Xbox Wireless Controller".to_string();
         let button = label(self.combo());

@@ -1,19 +1,4 @@
-//! Installed general extensions, under the data folder `<root>`:
-//!
-//! - `<root>/extensions/general/<id>/`: the package's files as checked,
-//!   and `install.json` ([`InstallRecord`]), written together and swapped
-//!   in whole ([`heronite_package::store`]), so a crash leaves the old or
-//!   the new version;
-//! - `<root>/extensions/general/.kept/<id>.json` ([`Kept`]): who made an
-//!   extension removed with its settings kept, and where it connected, so
-//!   a later install by someone else (or to other hosts) is shown as such
-//!   before those settings reach it;
-//! - `<root>/extensions/data/<id>/`: what the extension keeps (settings,
-//!   storage, grants, caches), never replaced by an update.
-//!
-//! Nothing revoked is installed or loaded ([`check_revoked`]), and an
-//! installed folder whose files are not the ones installed (their digest
-//! differs) does not load.
+//! Installed general extensions, under the data folder `<root>`.
 
 use std::path::{Path, PathBuf};
 
@@ -38,14 +23,10 @@ const KEPT_DIR: &str = ".kept";
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase", tag = "kind", content = "at")]
 pub enum InstallOrigin {
-    /// A file or folder the user chose.
     #[default]
     File,
-    /// Heronite's own list.
     Heronite,
-    /// A list the user added (its address).
     List(String),
-    /// A list on this computer (its path).
     Local(String),
 }
 
@@ -53,25 +34,18 @@ pub enum InstallOrigin {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InstallRecord {
-    /// ISO 8601, UTC.
     pub installed_at: String,
-    /// The file, folder or address it was installed from.
     pub from: String,
     pub origin: InstallOrigin,
-    /// [`ExtPackage::sha256`].
     pub sha256: String,
-    /// [`ExtPackage::content_sha256`]: what the folder is checked against.
     pub content_sha256: String,
     pub version: String,
     pub author: String,
-    /// [`permissions_digest`] of what the user approved.
     pub permissions_digest: String,
     #[serde(default = "yes")]
     pub enabled: bool,
     #[serde(default)]
     pub failures_in_a_row: u32,
-    /// Why it was stopped (the circuit breaker, a revocation), until the
-    /// user enables it again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stopped_reason: Option<String>,
     #[serde(flatten)]
@@ -88,7 +62,6 @@ fn yes() -> bool {
 #[serde(rename_all = "camelCase")]
 pub struct Kept {
     pub author: String,
-    /// `[permissions.network] hosts`, as the manifest wrote them.
     pub hosts: Vec<String>,
     pub permissions_digest: String,
     pub version: String,
@@ -109,10 +82,7 @@ pub struct Installed {
 #[derive(Debug, Clone)]
 pub struct InstallOutcome {
     pub installed: Installed,
-    /// The version it replaced, if any.
     pub replaced: Option<String>,
-    /// What was kept of an earlier removal: the caller asks the user before
-    /// settings and secrets reach a new author (see [`Kept`]).
     pub kept: Option<Kept>,
 }
 
@@ -287,8 +257,7 @@ impl ExtStore {
     }
 
     /// Installs `pkg` (replacing the version installed, keeping whether it
-    /// was enabled), recording where it came from. A version a list in
-    /// `revoked` revokes, or one for another system, is refused.
+    /// was enabled), recording where it came from.
     pub fn install(
         &self,
         pkg: &ExtPackage,
@@ -327,10 +296,7 @@ impl ExtStore {
         })
     }
 
-    /// Removes `id`. With `keep_settings`, its data folder stays and what is
-    /// needed to tell a later install apart is kept (`.kept/<id>.json`);
-    /// without, its data folder goes too. Secrets in the keyring are the
-    /// caller's to delete (their keys: `SettingsSchema::secret_keys`).
+    /// Removes `id`.
     pub fn remove(&self, id: &str, keep_settings: bool) -> Result<bool, ExtError> {
         let dir = self.package_dir(id)?;
         if !dir.is_dir() {

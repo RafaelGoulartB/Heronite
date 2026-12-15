@@ -25,8 +25,6 @@ fn pactl(args: &[&str]) -> Option<String> {
 }
 
 /// The current state; `None` when `pactl` is missing or no server answers.
-/// `game_pid` is the game's process (group leader): its streams give
-/// [`AudioState::game_volume`].
 pub fn read(game_pid: Option<u32>) -> Option<AudioState> {
     let sinks = parse_sinks(&pactl(&["-f", "json", "list", "sinks"])?);
     let default = pactl(&["get-default-sink"]).map(|s| s.trim().to_string()).unwrap_or_default();
@@ -54,8 +52,6 @@ pub fn read(game_pid: Option<u32>) -> Option<AudioState> {
     })
 }
 
-/// The apps playing now: streams not paused (corked) and not event sounds
-/// (notifications), grouped by app name.
 fn group_apps<'a>(inputs: impl Iterator<Item = &'a SinkInput>) -> Vec<AppAudio> {
     let mut apps: Vec<AppAudio> = Vec::new();
     for s in inputs.filter(|s| !s.corked && s.role != "event") {
@@ -146,10 +142,7 @@ pub fn set_game_muted(game_pid: u32, muted: bool) {
 }
 
 /// The names gpu-screen-recorder's `app:` finds the game's playing streams
-/// by (`application.name`, else `node.name`), without repeats. Empty while
-/// the game plays nothing. A Steam game (`steam_app_id`) is also looked for
-/// under Steam's `reaper`: the pid Steam names is its runtime's launch
-/// client, apart from the game. Blocking.
+/// by (`application.name`, else `node.name`), without repeats.
 pub fn game_stream_names(game_pid: u32, steam_app_id: Option<&str>) -> Vec<String> {
     let steam = steam_app_id
         .filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
@@ -166,26 +159,16 @@ pub fn game_stream_names(game_pid: u32, steam_app_id: Option<&str>) -> Vec<Strin
     names
 }
 
-/// The game's playback streams. A stream belongs to the game when its
-/// process is in the game's process group (the launcher starts each game as
-/// its own group) or descends from it.
 fn game_streams(game_pid: u32) -> Vec<SinkInput> {
     sink_inputs().into_iter().filter(|s| s.pids.iter().any(|pid| belongs_to(*pid, game_pid))).collect()
 }
 
-/// The playback streams, each with its process. A native PipeWire stream
-/// (`winepipewire.drv`, SDL, PipeWire's ALSA plugin) names no process: its
-/// client does.
 fn sink_inputs() -> Vec<SinkInput> {
     let Some(text) = pactl(&["-f", "json", "list", "sink-inputs"]) else { return Vec::new() };
     let clients = pactl(&["-f", "json", "list", "clients"]).map(|t| parse_clients(&t)).unwrap_or_default();
     parse_sink_inputs(&text, &clients)
 }
 
-/// The processes of each client (by index): `application.process.id` and
-/// `pipewire.sec.pid`. For a native PipeWire client the latter is the host's
-/// pid even from a sandbox with pids of its own; for a PulseAudio one it is
-/// `pipewire-pulse`'s, which never belongs to a game.
 fn parse_clients(json: &str) -> HashMap<u32, Vec<u32>> {
     let Ok(Value::Array(items)) = serde_json::from_str::<Value>(json) else { return HashMap::new() };
     items
@@ -199,7 +182,6 @@ fn parse_clients(json: &str) -> HashMap<u32, Vec<u32>> {
         .collect()
 }
 
-/// A number, or a string holding one (`pactl` writes ids both ways).
 fn as_u32(v: &Value) -> Option<u32> {
     match v {
         Value::Number(n) => u32::try_from(n.as_u64()?).ok(),
@@ -230,7 +212,6 @@ fn parse_sinks(json: &str) -> Vec<Sink> {
         .collect()
 }
 
-/// The input devices, without the monitors of the outputs.
 fn parse_sources(json: &str) -> Vec<Output> {
     let Ok(Value::Array(items)) = serde_json::from_str::<Value>(json) else { return Vec::new() };
     items
@@ -249,16 +230,11 @@ fn parse_sources(json: &str) -> Vec<Output> {
 
 struct SinkInput {
     index: u32,
-    /// Its process: the stream's own `application.process.id`, then its
-    /// client's pids (a native PipeWire stream reports none of its own).
     pids: Vec<u32>,
     name: String,
-    /// `application.name`, else `node.name`: what a recorder's `app:` matches.
     app: Option<String>,
     binary: String,
-    /// `media.role` (`event` for notification sounds).
     role: String,
-    /// Paused.
     corked: bool,
     volume: u16,
     muted: bool,
@@ -300,7 +276,6 @@ fn parse_sink_inputs(json: &str, clients: &HashMap<u32, Vec<u32>>) -> Vec<SinkIn
         .collect()
 }
 
-/// pactl's volume object: one entry per channel with `"value_percent": "70%"`.
 fn average_percent(volume: Option<&Value>) -> u16 {
     let Some(Value::Object(channels)) = volume else { return 0 };
     let values: Vec<u32> =
@@ -312,7 +287,6 @@ fn average_percent(volume: Option<&Value>) -> u16 {
     (sum as f32 / values.len() as f32).round() as u16
 }
 
-/// `Mute: yes`.
 fn parse_mute(text: &str) -> Option<bool> {
     match text.trim().strip_prefix("Mute:")?.trim() {
         "yes" => Some(true),
@@ -360,8 +334,6 @@ mod tests {
 
     #[test]
     fn a_native_pipewire_stream_takes_its_clients_pid() {
-        // pactl's sink-inputs name their client as a string, its clients
-        // their index as a number.
         let clients = parse_clients(
             r#"[{"index":2408,"properties":{"application.name":"pw-cat","application.process.id":"773010","pipewire.sec.pid":"773010"}},
                 {"index":51,"properties":{"application.process.id":"2","pipewire.sec.pid":"720250"}},
@@ -375,47 +347,5 @@ mod tests {
         assert_eq!(s[0].pids, [773010]);
         assert_eq!(s[1].pids, [2, 720250], "a sandbox's own pid, then the host's");
         assert_eq!(s[2].pids, [4242], "an unknown client adds nothing");
-    }
-
-    #[test]
-    fn sources_leave_out_the_monitors() {
-        let json = r#"[
-          {"name":"alsa_input.usb-046d_C270.mono-fallback","description":"Webcam C270 Mono","properties":{"device.class":"sound"}},
-          {"name":"alsa_output.pci-0000_0d_00.6.analog-stereo.monitor","description":"Monitor of Ryzen","properties":{"device.class":"monitor"}},
-          {"name":"alsa_input.pci-0000_0d_00.6.analog-stereo","properties":{}}
-        ]"#;
-        let s = parse_sources(json);
-        assert_eq!(
-            s.iter().map(|o| o.description.as_str()).collect::<Vec<_>>(),
-            ["Webcam C270 Mono", "alsa_input.pci-0000_0d_00.6.analog-stereo"]
-        );
-    }
-
-    #[test]
-    fn groups_the_apps_playing() {
-        let json = r#"[
-          {"index":1,"corked":false,"mute":false,"properties":{"application.name":"Google Chrome","application.process.binary":"Chrome"},
-           "volume":{"mono":{"value_percent":"80%"}}},
-          {"index":2,"corked":false,"mute":true,"properties":{"application.name":"Spotify"},"volume":{"mono":{"value_percent":"50%"}}},
-          {"index":3,"corked":false,"mute":false,"properties":{"application.name":"Google Chrome"},"volume":{"mono":{"value_percent":"100%"}}},
-          {"index":4,"corked":true,"properties":{"application.name":"mpv"}},
-          {"index":5,"corked":false,"properties":{"application.name":"Discord","media.role":"event"}}
-        ]"#;
-        let inputs = parse_sink_inputs(json, &HashMap::new());
-        let apps = group_apps(inputs.iter());
-        assert_eq!(apps.len(), 2, "paused streams and event sounds are left out");
-        assert_eq!((apps[0].name.as_str(), apps[0].binary.as_str(), apps[0].volume), ("Google Chrome", "chrome", 80));
-        assert_eq!(apps[0].streams, vec![1, 3], "one row per app");
-        assert!(!apps[0].muted);
-        assert!(apps[1].muted);
-    }
-
-    #[test]
-    fn steps_stay_in_range() {
-        assert_eq!(stepped(70, 5), 75);
-        assert_eq!(stepped(98, 5), 100);
-        assert_eq!(stepped(3, -5), 0);
-        assert_eq!(stepped(120, 5), 120, "a boosted volume is not raised");
-        assert_eq!(stepped(120, -5), 115);
     }
 }

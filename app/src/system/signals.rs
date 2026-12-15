@@ -1,18 +1,3 @@
-//! SIGTERM / SIGINT / SIGHUP are a quit: the desktop session ending, `kill`,
-//! Ctrl-C in the terminal that started the app. GPUI installs no handler, so
-//! without this the process would just die and lose the running games'
-//! playtime and the Epic queue's orderly pause.
-//!
-//! A thread reads the signals (`signal-hook` iterator, nothing runs inside the
-//! handler) and forwards them to the foreground loop, which runs the graceful
-//! quit of the hub. The thread alone decides the escalation, so it works even
-//! if the UI thread is stuck: a signal while a quit is already under way (a
-//! second signal, or one after a menu Quit) ends the process at once with
-//! `128 + signal`.
-//!
-//! Windows has no such signals for a windowed app: the session's end reaches
-//! the window instead, and [`spawn`] installs nothing.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use futures::channel::mpsc::UnboundedReceiver;
@@ -38,11 +23,9 @@ pub fn exit_code_for(signal: i32) -> i32 {
 }
 
 #[cfg(unix)]
-/// What to do with a signal given what happened before. Separate from the
-/// thread so it can be tested.
+/// What to do with a signal given what happened before.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Action {
-    /// Start the graceful quit.
     Quit,
     /// A quit is already under way: leave now.
     ExitNow(i32),
@@ -57,9 +40,6 @@ pub fn decide(signal: i32, quit_under_way: bool, already_signalled: bool) -> Act
     }
 }
 
-/// Starts the signal thread. The receiver gets the signal numbers that ask
-/// for a graceful quit. `None` if the signals cannot be registered (the app
-/// then runs without them).
 #[cfg(not(unix))]
 pub fn spawn() -> Option<UnboundedReceiver<i32>> {
     None

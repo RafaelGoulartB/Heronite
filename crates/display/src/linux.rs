@@ -1,7 +1,3 @@
-//! Linux: runs the desktop's read command (through `flatpak-spawn --host` in
-//! the Flatpak) or asks Mutter over D-Bus, and hands the answer to
-//! [`crate::parse`]. Only reading commands are run.
-
 use std::collections::HashMap;
 use std::io::{ErrorKind, Read};
 use std::process::{Command, Stdio};
@@ -12,10 +8,8 @@ use zbus::zvariant::OwnedValue;
 use crate::model::{Backend, Monitor, Unsupported};
 use crate::parse::{self, mutter};
 
-/// How long a tool may take before the probe gives up on it.
 const TIMEOUT: Duration = Duration::from_secs(5);
 
-/// The monitors `backend` reports.
 pub(crate) fn monitors(backend: Backend) -> Result<Vec<Monitor>, Unsupported> {
     let parsed = match backend {
         Backend::Kde => parse::kscreen::parse(&run("kscreen-doctor", &["-j"])?),
@@ -27,7 +21,6 @@ pub(crate) fn monitors(backend: Backend) -> Result<Vec<Monitor>, Unsupported> {
     parsed.map_err(|e| Unsupported::Failed(format!("unexpected output: {e}")))
 }
 
-/// `program args` on the host, its standard output, within [`TIMEOUT`].
 fn run(program: &str, args: &[&str]) -> Result<String, Unsupported> {
     let mut cmd = Command::new(program);
     cmd.args(args);
@@ -75,7 +68,6 @@ fn prop<T: TryFrom<OwnedValue>>(props: &Props, key: &str) -> Option<T> {
     props.get(key).and_then(|v| v.try_clone().ok()).and_then(|v| T::try_from(v).ok())
 }
 
-/// `GetCurrentState`, unpacked for [`mutter::monitors`].
 fn mutter_monitors() -> Result<Vec<Monitor>, Unsupported> {
     let failed = |e: zbus::Error| Unsupported::Failed(format!("Mutter DisplayConfig: {e}"));
     let conn = zbus::blocking::Connection::session().map_err(failed)?;

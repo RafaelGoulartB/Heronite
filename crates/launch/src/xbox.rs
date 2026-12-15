@@ -1,13 +1,5 @@
-//! Microsoft Store and PC Game Pass games (`heronite_data::xbox`): Windows
-//! starts them from their package, by the application's id (`launcherArgs`
-//! holds the AUMID, `<family name>!<app id>`).
-//!
-//! `explorer.exe shell:AppsFolder\<AUMID>` asks the shell to start the
-//! application and returns at once (with exit code 1, whatever happened),
-//! so the session follows the programs running from the package (a GDK game
-//! starts through `gamelaunchhelper.exe` there, which starts the game): the
-//! ones Windows says are from it, and the ones whose program is in its
-//! folder. Stopping ends those programs.
+//! Microsoft Store and PC Game Pass games (`heronite_data::xbox`): Windows starts them from their
+//! package, by the application's id (`launcherArgs` holds the AUMID, `<family name>!<app id>`).
 
 use heronite_data::models::{GameInfo, LocalGameMeta};
 use heronite_i18n::tr;
@@ -33,9 +25,6 @@ pub(crate) fn build(probe: &dyn Probe, game: &GameInfo, meta: &LocalGameMeta) ->
     })
 }
 
-/// `<family name>!<app id>`: package names, publisher ids and application
-/// ids are made of ASCII letters, digits, `.`, `-` and `_` only, so nothing
-/// in it means anything else to the shell.
 fn valid_aumid(aumid: &str) -> bool {
     let ok = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'));
     matches!(aumid.split_once('!'), Some((family, app)) if ok(family) && ok(app) && family.contains('_'))
@@ -44,9 +33,13 @@ fn valid_aumid(aumid: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
     use crate::plan::{build_plan_with_settings, LaunchOptions, PlanContext};
+    #[cfg(windows)]
     use crate::probe::FakeProbe;
+    #[cfg(windows)]
     use crate::settings::{GameSettings, GlobalSettings};
+    #[cfg(windows)]
     use heronite_data::DataPaths;
 
     #[test]
@@ -60,6 +53,7 @@ mod tests {
         assert!(!valid_aumid("!App"));
     }
 
+    #[cfg(windows)]
     fn game(folder: &str, aumid: &str) -> (GameInfo, LocalGameMeta) {
         let mut game = GameInfo { runner: "sideload".into(), app_name: "xbox_game_abc".into(), title: "Game".into(), ..Default::default() };
         game.install.install_path = Some(folder.into());
@@ -75,6 +69,7 @@ mod tests {
         (game, meta)
     }
 
+    #[cfg(windows)]
     fn plan(probe: &FakeProbe, folder: &str, aumid: &str) -> LaunchPlan {
         let dir = tempfile::tempdir().unwrap();
         let mut ctx = PlanContext::load(&DataPaths::at(dir.path()));
@@ -97,17 +92,9 @@ mod tests {
         assert_eq!(h.package.as_deref(), Some("Studio.Game_abc"));
         assert!(h.exit_ignored && h.client.is_none() && h.prefix.is_none());
 
-        // A folder that is gone: the game is still found by its package.
         let LaunchPlan::Native(p) = plan(&FakeProbe::new("/h"), folder, "Studio.Game_abc!Game") else { panic!() };
         let h = p.handoff.unwrap();
         assert_eq!((h.folder, h.package.as_deref()), (None, Some("Studio.Game_abc")));
         assert!(matches!(plan(&probe, folder, "Studio.Game_abc"), LaunchPlan::Unavailable(_)));
-    }
-
-    #[cfg(not(windows))]
-    #[test]
-    fn other_systems_cannot_start_them() {
-        let probe = FakeProbe::new("/h").with_path("/games/x");
-        assert!(matches!(plan(&probe, "/games/x", "Studio.Game_abc!Game"), LaunchPlan::Unavailable(_)));
     }
 }

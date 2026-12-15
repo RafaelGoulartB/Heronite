@@ -6,13 +6,9 @@ use crate::model::CopyRule;
 
 use super::{is_loader_file, join, Ctx, Entry, Placer};
 
-/// Unreal's packaged content; a `~mods` folder of `Paks` is loaded last.
 const PAK_EXTENSIONS: &[&str] = &["pak", "ucas", "utoc", "sig"];
 
 impl Ctx<'_> {
-    /// Each top entry is placed by itself: what the game has at its root or
-    /// the game's tree stays, loose game files go where the game reads them,
-    /// the rest goes to the mod folder (`Mods/<mod>`).
     pub(super) fn generic(&self, top: &[Entry], place: &Placer) -> Vec<CopyRule> {
         let is_pak = |(n, d): &Entry| !d && PAK_EXTENSIONS.contains(&extension(n).as_str());
         let is_mods_folder = |(n, d): &Entry| *d && same_name(n, "~mods");

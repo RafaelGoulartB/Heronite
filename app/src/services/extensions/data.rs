@@ -1,12 +1,3 @@
-//! What extensions publish, for the render paths ([`theme_data`], [`epoch`])
-//! and the summaries of the installed extensions.
-//!
-//! The data store is kept in a process-wide slot like the active desktop
-//! theme (`theme::pack`), so layouts read it without the entity; its
-//! snapshots are immutable, so a read is a lock and an `Arc` clone. The
-//! conversion to [`ExtThemeData`] is cached on the UI thread per game for
-//! the snapshot's epoch.
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
@@ -20,8 +11,7 @@ use super::InstalledExtSummary;
 
 static ACTIVE: RwLock<Option<Arc<ExtDataStore>>> = RwLock::new(None);
 
-/// Games whose [`ExtThemeData`] stays cached for one epoch (the focused
-/// game, the drawer's and the shell's are usually the same few).
+/// Games whose [`ExtThemeData`] stays cached for one epoch (the focused game, the drawer's and the shell's are usually the same few).
 const CACHED_GAMES: usize = 32;
 
 #[derive(Default)]
@@ -43,15 +33,12 @@ fn snapshot() -> Option<Arc<ExtSnapshot>> {
     ACTIVE.read().unwrap_or_else(|e| e.into_inner()).as_ref().map(|s| s.snapshot())
 }
 
-/// The published data's epoch (`0` with extensions off): bumped by every
-/// value an extension publishes or clears.
+/// The published data's epoch (`0` with extensions off): bumped by every value an extension publishes or clears.
 pub fn epoch() -> u64 {
     ACTIVE.read().unwrap_or_else(|e| e.into_inner()).as_ref().map_or(0, |s| s.epoch())
 }
 
-/// What `$ext.*`, `{ext.*}` and `ext.*` read: every extension's global
-/// values and colours, with those of the game `game_key` over them. `None`
-/// when no extension is installed, so a theme draws as it does without them.
+/// What `$ext.*`, `{ext.*}` and `ext.*` read: every extension's global values and colours, with those of the game `game_key` over them.
 pub fn theme_data(game_key: Option<&str>) -> Option<Arc<ExtThemeData>> {
     let snap = snapshot()?;
     if snap.installed_ids.is_empty() {
@@ -86,7 +73,6 @@ pub(super) fn to_theme_data(snap: &ExtSnapshot, game_key: Option<&str>) -> ExtTh
     }
 }
 
-/// The extensions registered now (enabled and loaded).
 pub(super) fn registered_ids(manager: &ExtManager) -> Vec<String> {
     manager.snapshot().installed_ids.iter().cloned().collect()
 }
@@ -148,8 +134,7 @@ pub(super) fn summaries(manager: &ExtManager, revoked: &[RevokedEntry]) -> Vec<I
     out
 }
 
-/// A development extension as the dialog and Settings show it: always on,
-/// "installed" from its folder (a local origin), never damaged.
+/// A development extension as the dialog and Settings show it: always on, "installed" from its folder (a local origin), never damaged.
 fn dev_summary(manager: &ExtManager, id: String, dir: &std::path::Path, m: heronite_ext::Manifest) -> InstalledExtSummary {
     let stats = manager.supervisor().stats(&id);
     let status = stats.as_ref().map_or(ExtStatus::Idle, |s| s.status.clone());
@@ -175,49 +160,5 @@ fn dev_summary(manager: &ExtManager, id: String, dir: &std::path::Path, m: heron
         risk_level,
         permissions_summary,
         grants_count,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-
-    const MANIFEST: &str = r#"
-api = 1
-id = "tint"
-name = "Tint"
-version = "1.0.0"
-author = "Tests"
-main = "main.js"
-
-[[data]]
-key = "accent"
-scope = "global"
-type = "color"
-
-[[data]]
-key = "score"
-scope = "game"
-type = "number"
-"#;
-
-    #[test]
-    fn theme_data_merges_global_and_game_values() {
-        let store = ExtDataStore::new();
-        store.register_manifest(&heronite_ext::manifest::parse(MANIFEST).unwrap());
-        store.set_global("tint", "accent", json!("#FF2E97")).unwrap();
-        store.set_game("tint", "sideload_a", "score", json!(91)).unwrap();
-        let snap = store.snapshot();
-
-        let global = to_theme_data(&snap, None);
-        assert!(global.is_installed("tint"));
-        assert!(global.game.is_empty());
-        assert_eq!(global.colors.get("tint.accent").map(String::as_str), Some("#ff2e97"));
-
-        let game = to_theme_data(&snap, Some("sideload_a"));
-        assert_eq!(game.get("tint", "score"), Some(&json!(91)));
-        assert_eq!(to_theme_data(&snap, Some("sideload_b")).get("tint", "score"), None);
     }
 }

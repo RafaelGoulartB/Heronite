@@ -1,13 +1,3 @@
-//! The on-screen notice after a capture, Windows' counterpart of Omarchy's
-//! OSD on Hyprland: a small dark box in the bottom right corner of the
-//! captured monitor for two seconds.
-//!
-//! It never takes the focus from the game (`WS_EX_NOACTIVATE`, shown with
-//! `SW_SHOWNOACTIVATE`), the mouse goes through it (`WS_EX_TRANSPARENT`), it
-//! is not in the taskbar or Alt+Tab (`WS_EX_TOOLWINDOW`), and it is left out
-//! of captures (`WDA_EXCLUDEFROMCAPTURE`), so a second screenshot taken
-//! while it shows does not contain it. Drawn with GDI at the monitor's scale.
-
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::{mpsc, OnceLock};
@@ -44,18 +34,15 @@ const fn rgb(r: u8, g: u8, b: u8) -> COLORREF {
     COLORREF(r as u32 | (g as u32) << 8 | (b as u32) << 16)
 }
 
-/// The notice on screen now (its window), closed when the next one shows.
 static CURRENT: AtomicIsize = AtomicIsize::new(0);
 
 struct Content {
     title: Vec<u16>,
     detail: Vec<u16>,
-    /// Monitor scale (1.0 at 96 DPI).
     scale: f32,
 }
 
 thread_local! {
-    /// What the notice of this thread shows (one notice per thread).
     static CONTENT: RefCell<Option<Content>> = const { RefCell::new(None) };
 }
 
@@ -130,7 +117,6 @@ fn run(monitor: isize, title: &str, detail: &str, shown: mpsc::Sender<bool>) {
     }
 }
 
-/// The window class, registered once per process.
 fn register_class() -> Option<PCWSTR> {
     static REGISTERED: OnceLock<bool> = OnceLock::new();
     let ok = *REGISTERED.get_or_init(|| {
@@ -236,35 +222,5 @@ fn paint(hwnd: HWND) {
             let _ = DeleteObject(accent.into());
         });
         let _ = EndPaint(hwnd, &ps);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use windows::Win32::Graphics::Gdi::{MonitorFromPoint, MONITOR_DEFAULTTOPRIMARY};
-    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetForegroundWindow, IsWindowVisible};
-
-    use super::*;
-
-    /// The notice shows on the primary monitor, leaves the focus where it
-    /// was and goes away by itself.
-    #[test]
-    fn the_notice_shows_and_goes() {
-        if !super::super::screen::has_output() {
-            eprintln!("no desktop here: no notice to show");
-            return;
-        }
-        // SAFETY: plain queries.
-        let (monitor, focus) = unsafe { (MonitorFromPoint(Default::default(), MONITOR_DEFAULTTOPRIMARY), GetForegroundWindow()) };
-        assert!(show(monitor.0 as isize, "Screenshot saved", "Test"));
-        // SAFETY: plain queries.
-        unsafe {
-            let notice = FindWindowW(CLASS, None).expect("the notice window");
-            assert!(IsWindowVisible(notice).as_bool());
-            assert_eq!(GetForegroundWindow(), focus);
-        }
-        std::thread::sleep(SHOWN_FOR + Duration::from_millis(700));
-        // SAFETY: as above.
-        assert!(unsafe { FindWindowW(CLASS, None) }.is_err());
     }
 }

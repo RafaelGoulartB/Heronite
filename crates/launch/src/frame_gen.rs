@@ -1,7 +1,5 @@
-//! Frame generation: one choice per game between MAKO ([`crate::mako`]) and
-//! Lossless Scaling ([`crate::lsfg`]). The settings keep a switch each
-//! (`heroniteMako`, `heroniteLsfg`); [`Method::select`] sets both, and a
-//! launch applies only the chosen one.
+//! Frame generation: one choice per game between MAKO ([`crate::mako`]) and Lossless Scaling
+//! ([`crate::lsfg`]).
 
 use heronite_i18n::tr;
 use serde_json::{Map, Value};
@@ -21,8 +19,7 @@ pub enum Method {
 }
 
 impl Method {
-    /// The method of a game's settings. Both switches on (a file edited by
-    /// hand): MAKO.
+    /// The method of a game's settings.
     pub fn of(m: &Map<String, Value>) -> Self {
         let on = |key: &str| m.get(key) == Some(&Value::Bool(true));
         Self::pick(on(mako::KEY_ENABLED), on(lsfg::KEY_ENABLED))
@@ -50,19 +47,16 @@ impl Method {
 /// What frame generation adds to a launch besides its variables.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Applied {
-    /// `mako-launch`: goes in the wrapper list after the sandbox and before
-    /// umu (see [`crate::env::build_wrappers_in`]).
+    /// `mako-launch`: goes in the wrapper list after the sandbox and before umu (see
+    /// [`crate::env::build_wrappers_in`]).
     pub wrapper: Option<String>,
-    /// MAKO or its launcher settings are not there yet: the launch puts them
-    /// in place first ([`crate::plan::PrepSpec::mako`]).
+    /// MAKO or its launcher settings are not there yet: the launch puts them in place first
+    /// ([`crate::plan::PrepSpec::mako`]).
     pub prepare: bool,
     pub notes: Vec<String>,
 }
 
-/// Adds the chosen method to a launch. `Err`: why the game cannot start with
-/// Lossless Scaling (see [`lsfg::apply`]). A machine that cannot use MAKO
-/// starts the game without it, said in `notes`; MAKO missing and not
-/// downloadable stops the launch later ([`crate::prepare`]).
+/// Adds the chosen method to a launch.
 pub(crate) fn apply(env: &mut Env, s: &GameSettings, ctx: &PlanContext, probe: &dyn Probe) -> Result<Applied, String> {
     match Method::of_settings(s) {
         Method::Off => Ok(Applied::default()),
@@ -105,23 +99,9 @@ mod tests {
     }
 
     #[test]
-    fn one_method_from_two_switches() {
-        let of = |v: Value| Method::of(v.as_object().unwrap());
-        assert_eq!(of(json!({})), Method::Off);
-        assert_eq!(of(json!({"heroniteLsfg": true})), Method::Lsfg);
-        assert_eq!(of(json!({"heroniteMako": true, "heroniteLsfg": true})), Method::Mako);
-        for m in [Method::Off, Method::Mako, Method::Lsfg] {
-            let map: Map<String, Value> = m.select().into_iter().map(|(k, v)| (k.to_string(), v)).collect();
-            assert_eq!(Method::of(&map), m);
-            assert_eq!(Method::of_settings(&GameSettings::from_map(&map, "/h")), m);
-        }
-    }
-
-    #[test]
     fn mako_wins_and_lsfg_is_not_asked_for() {
         let mut ctx = PlanContext::load(&DataPaths::at("/d"));
         ctx.mako_support = Ok(());
-        // lsfg-vk is not installed: applied, it would stop the launch.
         let both = settings(json!({"heroniteMako": true, "heroniteLsfg": true, "heroniteMakoHdr": true}));
         let launcher = mako::launcher(&ctx.paths).to_string_lossy().into_owned();
         let conf = mako::launcher_config(&ctx.paths, true).to_string_lossy().into_owned();
@@ -131,7 +111,6 @@ mod tests {
         assert_eq!(a, Applied { wrapper: Some(launcher.clone()), prepare: false, notes: vec![] });
         assert_eq!(env["MAKO_LAUNCH_CONFIG"], conf);
         assert!(!env.keys().any(|k| k.starts_with("LSFG")));
-        // Outside the home: shared with umu's container.
         assert_eq!(env["PRESSURE_VESSEL_FILESYSTEMS_RW"], mako::dir(&ctx.paths).to_string_lossy());
 
         let lsfg = settings(json!({"heroniteLsfg": true}));

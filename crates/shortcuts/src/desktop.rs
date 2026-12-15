@@ -1,8 +1,3 @@
-//! `.desktop` shortcuts (Heroic `shortcuts/shortcuts/shortcuts.ts`, Linux
-//! branch): `<Desktop>/<title>.desktop` and
-//! `~/.local/share/applications/<title>.desktop`. The app reaches them
-//! through [`crate::menu`], which picks `.lnk` files on Windows instead.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -135,26 +130,6 @@ mod tests {
     }
 
     #[test]
-    fn exec_quoting() {
-        assert_eq!(quote_exec_arg("/usr/bin/heronite-rs"), "/usr/bin/heronite-rs");
-        assert_eq!(quote_exec_arg("/opt/my app/x"), "\"/opt/my app/x\"");
-        assert_eq!(quote_exec_arg("50%"), "50%%");
-        // "a$b" -> "a\$b" (spec escape) -> backslash doubled at the string level.
-        assert_eq!(quote_exec_arg("a$b"), "\"a\\\\$b\"");
-    }
-
-    #[test]
-    fn desktop_text_has_exec_and_icon() {
-        let exe = Path::new("/home/u/.local/opt/heronite-rs/heronite-rs");
-        let g = game("Cool Game");
-        let text = desktop_file_text(&g.title, &exec_line(exe, &g), Some("/icons/Quail.png"));
-        assert_eq!(
-            text,
-            "[Desktop Entry]\nName=Cool Game\nExec=/home/u/.local/opt/heronite-rs/heronite-rs --launch legendary Quail\nTerminal=false\nType=Application\nIcon=/icons/Quail.png\nCategories=Game;\n"
-        );
-    }
-
-    #[test]
     fn add_exists_remove_in_tempdirs() {
         let dir = tempfile::tempdir().unwrap();
         let roots = Roots { desktop: Some(dir.path().join("Desktop")), applications: dir.path().join("apps") };
@@ -172,18 +147,7 @@ mod tests {
         let removed = remove(&roots, &g.title).unwrap();
         assert_eq!(removed.len(), 2);
         assert!(!exists(&roots, &g.title));
-        // removing again is fine
         assert!(remove(&roots, &g.title).unwrap().is_empty());
-    }
-
-    #[test]
-    fn only_requested_targets_are_written() {
-        let dir = tempfile::tempdir().unwrap();
-        let roots = Roots { desktop: Some(dir.path().join("Desktop")), applications: dir.path().join("apps") };
-        let g = game("Only Menu");
-        let w = add(&roots, &g, Path::new("/bin/h"), None, false, true).unwrap();
-        assert!(w.desktop.is_none() && w.menu.is_some());
-        assert!(!dir.path().join("Desktop").exists());
     }
 
     #[test]

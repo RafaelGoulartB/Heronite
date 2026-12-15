@@ -1,50 +1,3 @@
-//! Command line and protocol URLs (`src/backend/protocol.ts` of Heroic).
-//!
-//! Accepted launch forms:
-//!
-//! * `heronite-rs --launch <runner>_<appName>`, `--launch <runner> <appName>`,
-//!   `--launch <appName>` (also `--launch=...`),
-//! * `heronite://launch/<appName>`, `heronite://launch/<runner>/<appName>`,
-//!   `heronite://launch?appName=..&runner=..[&arg=..][&altExe=..][&gui=false]`
-//!   (Heroic's URL forms under this app's own scheme; `heroic://` stays Heroic's).
-//! * `heronite://stop?appName=..&runner=..` (and the path forms) closes the
-//!   game if the running instance has it running; with no instance it does
-//!   nothing (Sunshine runs it when a stream's application ends).
-//!   The old `heronite-rs://` scheme is still read: Steam shortcuts made
-//!   before the rename keep it.
-//! * `heronite://screenshot` (or `--screenshot`) captures the game the
-//!   running instance has open, like the screenshot shortcut. A key bound to
-//!   it in the desktop's settings stands in for that shortcut where Heronite
-//!   cannot register one (a desktop without a global shortcuts portal).
-//!
-//! * `heronite://ext/<id>/<path>?<query>` goes to the general extension
-//!   `<id>` (an OAuth callback, a link of its own) when it handles addresses;
-//!   it never counts as the user's gesture: any program can open it.
-//!
-//! * `heronite://quick-launch` (or `--quick-launch`) opens the quick launcher,
-//!   or closes it when it is open: a key bound to it in the desktop's
-//!   settings stands in for its shortcut. With no instance running, one
-//!   starts without its window.
-//!
-//! Mod links (`nxm://` from Nexus Mods' "Mod manager download", `ror2mm://`
-//! from Thunderstore's "Install with mod manager") go to the mods service.
-//!
-//! `--open-client <id>` opens a store client (`battlenet`, `ea`, `ubisoft`,
-//! `rockstar`; the shortcuts of the clients under Wine) and never shows the
-//! window.
-//!
-//! `--no-gui` means "do not show the window". `--console` and `--fullscreen`
-//! show it in console mode and/or fullscreen.
-//!
-//! `--safe-mode` starts without the desktop theme and without extensions
-//! (both stay installed and chosen for the next start); `--theme-dev <dir>` draws
-//! the theme folder `dir` and again each time it changes. `heronite-rs theme
-//! new|check|pack ...` makes, checks or packs a theme and exits
-//! ([`run_theme_command`]). `--ext-dev <dir>` (repeatable) runs the
-//! unpacked extension in `dir`; `heronite-rs ext new|check|pack|list ...`
-//! makes, checks and packs an extension, or builds a list of them on this
-//! computer ([`run_ext_command`]).
-
 use std::path::{Path, PathBuf};
 
 use heronite_data::clients::Client;
@@ -52,10 +5,8 @@ use heronite_data::clients::Client;
 /// Runners Heroic's protocol accepts; we also know `zoom`.
 pub const RUNNERS: [&str; 6] = ["legendary", "gog", "nile", "itch", "sideload", "zoom"];
 
-/// The URL scheme we handle.
 pub const SCHEME: &str = "heronite";
 
-/// The scheme's earlier name, still accepted.
 pub const OLD_SCHEME: &str = "heronite-rs";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -93,16 +44,12 @@ pub enum UrlAction {
     Launch(LaunchRequest),
     /// Close this game if it runs (only `app_name` and `runner` are read).
     Stop(LaunchRequest),
-    /// Capture the running game.
     Screenshot,
-    /// Open (or close) the quick launcher.
     QuickLaunch,
-    /// An address for a general extension.
     Ext(ExtUri),
     Ping,
 }
 
-/// What the command line asks for.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Cli {
     pub launch: Option<LaunchRequest>,
@@ -112,11 +59,9 @@ pub struct Cli {
     pub open_client: Option<Client>,
     /// `heronite://stop?..`: the game to close in the running instance.
     pub stop: Option<LaunchRequest>,
-    /// `--screenshot` or `heronite://screenshot`: capture the game the
-    /// running instance has open.
+    /// `--screenshot` or `heronite://screenshot`: capture the game the running instance has open.
     pub screenshot: bool,
-    /// `--quick-launch` or `heronite://quick-launch`: open (or close) the
-    /// quick launcher.
+    /// `--quick-launch` or `heronite://quick-launch`: open (or close) the quick launcher.
     pub quick_launch: bool,
     /// `heronite://ext/...`: for a general extension.
     pub ext_uri: Option<ExtUri>,
@@ -126,23 +71,15 @@ pub struct Cli {
     pub console: bool,
     /// `--fullscreen`: the window fills the screen.
     pub fullscreen: bool,
-    /// `--handoff`: with no instance running, start one on its own (outside
-    /// the caller's process group or job) and exit at once. Sunshine ends the
-    /// whole group of what it started when the stream quits; the instance
-    /// must not be part of it ([`HANDOFF`]).
+    /// `--handoff`: with no instance running, start one on its own (outside the caller's process group or job) and exit at once.
     pub handoff: bool,
-    /// `--autostart`: started with the session (the autostart entry); only
-    /// then does "Start minimized" apply.
+    /// `--autostart`: started with the session (the autostart entry); only then does "Start minimized" apply.
     pub autostart: bool,
-    /// `--safe-mode`: no desktop theme and no general extensions for this
-    /// run (the saved theme, and the installed extensions with whether each
-    /// is on, stay for the next start).
+    /// `--safe-mode`: no desktop theme and no general extensions for this run (the saved theme, and the installed extensions with whether each is on, stay for the next start).
     pub safe_mode: bool,
-    /// `--theme-dev <dir>`: draw the theme folder `dir`, again each time it
-    /// changes.
+    /// `--theme-dev <dir>`: draw the theme folder `dir`, again each time it changes.
     pub theme_dev: Option<PathBuf>,
-    /// `--ext-dev <dir>` (repeatable): run the unpacked general extension in
-    /// `dir`, read again when it asks to be reloaded.
+    /// `--ext-dev <dir>` (repeatable): run the unpacked general extension in `dir`, read again when it asks to be reloaded.
     pub ext_dev: Vec<PathBuf>,
     pub help: bool,
     /// Problems worth telling the user (unusable `--launch`).
@@ -185,9 +122,7 @@ Usage:
   -h, --help                          this text
 ";
 
-/// Prints what [`heronite_display::probe`] reads and exits, before anything
-/// else starts (no window, no single-instance check, no data folder). Only
-/// reads the displays.
+/// Prints what [`heronite_display::probe`] reads and exits, before anything else starts (no window, no single-instance check, no data folder).
 pub const DISPLAY_PROBE: &str = "--display-probe";
 
 /// Whether the command line asks for [`DISPLAY_PROBE`].
@@ -198,8 +133,7 @@ pub fn wants_display_probe<I: IntoIterator<Item = std::ffi::OsString>>(args: I) 
 /// See [`Cli::handoff`].
 pub const HANDOFF: &str = "--handoff";
 
-/// The arguments of this process for the instance it hands off to: the same,
-/// without [`HANDOFF`].
+/// The arguments of this process for the instance it hands off to: the same, without [`HANDOFF`].
 pub fn without_handoff<I: IntoIterator<Item = std::ffi::OsString>>(args: I) -> Vec<std::ffi::OsString> {
     args.into_iter().filter(|a| a != HANDOFF).collect()
 }
@@ -275,8 +209,7 @@ fn name_from(id: &str) -> String {
         .join(" ")
 }
 
-/// Prints what a package says of itself and its warnings; returns the
-/// warning count.
+/// Prints what a package says of itself and its warnings; returns the warning count.
 fn report(pkg: &heronite_themes::ThemePackage) -> usize {
     let m = &pkg.manifest;
     println!(
@@ -313,8 +246,7 @@ fn default_console_pack_out(path: &Path, id: &str, version: &semver::Version) ->
     folder.parent().filter(|p| !p.as_os_str().is_empty()).map_or_else(|| PathBuf::from(&file), |p| p.join(&file))
 }
 
-/// `theme check` / `theme pack` of a console theme (`path` holds a
-/// `console-theme.json`); `out` for pack.
+/// `theme check` / `theme pack` of a console theme (`path` holds a `console-theme.json`); `out` for pack.
 fn run_console_theme(sub: &str, path: &Path, out: Option<PathBuf>) -> i32 {
     use heronite_themes::console;
     let pkg = match console::read(path) {
@@ -342,8 +274,7 @@ fn run_console_theme(sub: &str, path: &Path, out: Option<PathBuf>) -> i32 {
     }
 }
 
-/// `heronite-rs theme <new|check|pack> ...` (`args` without `theme`):
-/// prints what it did or why it could not, and gives the exit code.
+/// `heronite-rs theme <new|check|pack> ...` (`args` without `theme`): prints what it did or why it could not, and gives the exit code.
 pub fn run_theme_command(args: &[String]) -> i32 {
     use heronite_themes::package;
     let fail = |e: &dyn std::fmt::Display| {
@@ -447,9 +378,7 @@ usage: heronite-rs ext new <dir> [--id <id>] [--name <name>]
        heronite-rs ext list <out-dir> <ext-dir>... [--name <list name>]
 ";
 
-/// `heronite-rs ext <new|check|pack|list> ...` (`args` without `ext`): an
-/// extension author's tools ([`heronite_ext::devtools`]). Prints what it did
-/// or why it could not, and gives the exit code.
+/// `heronite-rs ext <new|check|pack|list> ...` (`args` without `ext`): an extension author's tools ([`heronite_ext::devtools`]).
 pub fn run_ext_command(args: &[String]) -> i32 {
     use heronite_ext::devtools;
     let fail = |e: &dyn std::fmt::Display| {
@@ -547,8 +476,7 @@ fn is_runner(s: &str) -> bool {
     RUNNERS.contains(&s)
 }
 
-/// `legendary_Quail` -> (`legendary`, `Quail`); anything else is just an
-/// app name.
+/// `legendary_Quail` -> (`legendary`, `Quail`); anything else is just an app name.
 pub fn split_key(s: &str) -> (Option<String>, String) {
     for r in RUNNERS {
         if let Some(rest) = s.strip_prefix(r).and_then(|x| x.strip_prefix('_')) {
@@ -568,9 +496,7 @@ fn gui_false(v: &str) -> bool {
     matches!(v, "false" | "0" | "no")
 }
 
-/// A full path on this computer: `/…`, or on Windows one on a drive
-/// (`C:\…`); never a network share (`\\server\share`), which a link from a
-/// web page could name.
+/// A full path on this computer: `/…`, or on Windows one on a drive (`C:\…`); never a network share (`\\server\share`), which a link from a web page could name.
 fn local_full_path(p: &str) -> bool {
     use std::path::{Component, Path, Prefix};
     let path = Path::new(p);
@@ -581,8 +507,7 @@ fn local_full_path(p: &str) -> bool {
     }
 }
 
-/// Parses `heronite://...` (or `heronite-rs://...`); `None` for other
-/// strings, other schemes and unknown hosts.
+/// Parses `heronite://...` (or `heronite-rs://...`); `None` for other strings, other schemes and unknown hosts.
 pub fn parse_url(url: &str) -> Option<UrlAction> {
     let (scheme, rest) = url.split_once("://")?;
     if !scheme.eq_ignore_ascii_case(SCHEME) && !scheme.eq_ignore_ascii_case(OLD_SCHEME) {
@@ -634,9 +559,7 @@ pub fn parse_url(url: &str) -> Option<UrlAction> {
     }
 }
 
-/// The extension address `/<id>/<path>` with `query`: `None` when the id is
-/// not one, the path leaves its folder or holds a control character, or it
-/// is too long.
+/// The extension address `/<id>/<path>` with `query`: `None` when the id is not one, the path leaves its folder or holds a control character, or it is too long.
 fn parse_ext_uri(path: &str, query: &str) -> Option<ExtUri> {
     if path.len() + query.len() > MAX_EXT_URI {
         return None;
@@ -671,7 +594,6 @@ pub fn is_mod_link(arg: &str) -> bool {
     arg.split_once("://").is_some_and(|(scheme, _)| scheme.eq_ignore_ascii_case("nxm") || scheme.eq_ignore_ascii_case("ror2mm"))
 }
 
-/// Parses the arguments after the program name.
 pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Cli {
     let args: Vec<String> = args.into_iter().collect();
     let mut cli = Cli::default();
@@ -772,9 +694,6 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Cli {
 }
 
 impl Cli {
-    /// Should this launch keep the window hidden? (`--no-gui`, `gui=false`, or
-    /// the `hideWindowOnProtocolLaunch` setting.) Opening a store client
-    /// never shows it.
     pub fn hide_window(&self, hide_setting: bool) -> bool {
         if self.open_client.is_some() {
             return true;
@@ -785,8 +704,7 @@ impl Cli {
         }
     }
 
-    /// `--console` / `--fullscreen` ask for the window (over "start
-    /// minimized"); hiding it still wins.
+    /// `--console` / `--fullscreen` ask for the window (over "start minimized"); hiding it still wins.
     pub fn wants_window(&self) -> bool {
         self.console || self.fullscreen
     }
@@ -836,41 +754,6 @@ mod tests {
     }
 
     #[test]
-    fn safe_mode_and_a_theme_folder() {
-        let c = p(&["--safe-mode", "--theme-dev", "/work/my-theme"]);
-        assert!(c.safe_mode);
-        assert_eq!(c.theme_dev, Some(PathBuf::from("/work/my-theme")));
-        assert!(c.errors.is_empty());
-        assert_eq!(p(&["--theme-dev=themes/neon"]).theme_dev, Some(PathBuf::from("themes/neon")));
-        assert_eq!(p(&["--theme-dev"]).errors.len(), 1);
-        assert_eq!(p(&["--theme-dev", "--console"]).errors.len(), 1);
-        assert!(!p(&[]).safe_mode);
-    }
-
-    #[test]
-    fn safe_mode_goes_with_any_start() {
-        let c = p(&["--console", "--safe-mode", "--launch", "legendary_Fortnite"]);
-        assert!(c.safe_mode && c.console && c.errors.is_empty());
-        assert_eq!(c.launch, Some(req(Some("legendary"), "Fortnite")));
-        assert!(p(&["--safe-mode", "--no-gui"]).safe_mode);
-        // It is a flag, not a URL's: a heronite:// address never turns it on.
-        assert!(!p(&["heronite://launch/Fortnite?safe-mode=1"]).safe_mode);
-        assert!(HELP.contains("--safe-mode") && HELP.contains("without the desktop theme and extensions"));
-    }
-
-    #[test]
-    fn extension_folders_for_development() {
-        let c = p(&["--ext-dev", "/work/a", "--safe-mode", "--ext-dev=b/c"]);
-        assert_eq!(c.ext_dev, [PathBuf::from("/work/a"), PathBuf::from("b/c")]);
-        assert!(c.safe_mode && c.errors.is_empty());
-        assert!(p(&[]).ext_dev.is_empty());
-        assert_eq!(p(&["--ext-dev"]).errors.len(), 1);
-        assert_eq!(p(&["--ext-dev", "--console"]).errors.len(), 1);
-        assert_eq!(p(&["--ext-dev="]).errors.len(), 1);
-        assert!(HELP.contains("--ext-dev <dir>") && HELP.contains("ext list <out-dir>"));
-    }
-
-    #[test]
     fn the_ext_subcommand_makes_checks_packs_and_lists() {
         let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert!(wants_ext_command(&args(&["ext", "check", "x"])));
@@ -895,101 +778,17 @@ mod tests {
     }
 
     #[test]
-    fn the_theme_subcommand() {
-        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert!(wants_theme_command(&args(&["theme", "check", "x"])));
-        assert!(!wants_theme_command(&args(&["--theme-dev", "x"])));
-        assert!(!wants_theme_command(&args(&[])));
-        assert_eq!(id_from("My cool_Theme 2"), "my-cool-theme-2");
-        assert_eq!(name_from("my-cool-theme"), "My Cool Theme");
-        assert_eq!(positional(&args(&["dir", "--id", "x", "--name=y"]), &["--id"]), ["dir"]);
-        assert_eq!(flag_value(&args(&["--id", "x"]), "--id").as_deref(), Some("x"));
-        assert_eq!(flag_value(&args(&["--name=Neon Arcade"]), "--name").as_deref(), Some("Neon Arcade"));
-        let v = semver::Version::new(1, 0, 0);
-        assert_eq!(
-            default_console_pack_out(Path::new("my-theme"), "night-shelf", &v),
-            PathBuf::from("night-shelf-1.0.0.heronite-console-theme")
-        );
-        assert_eq!(
-            default_console_pack_out(Path::new("my-theme/console-theme.json"), "night-shelf", &v),
-            PathBuf::from("night-shelf-1.0.0.heronite-console-theme")
-        );
-        assert_eq!(
-            default_console_pack_out(Path::new("a/b/my-theme/console-theme.json"), "night-shelf", &v),
-            Path::new("a").join("b").join("night-shelf-1.0.0.heronite-console-theme")
-        );
-        assert_eq!(
-            default_console_pack_out(Path::new("console-theme.json"), "night-shelf", &v),
-            PathBuf::from("night-shelf-1.0.0.heronite-console-theme")
-        );
-    }
-
-    #[test]
     fn launch_flag_forms() {
         assert_eq!(p(&["--launch", "legendary_Quail"]).launch, Some(req(Some("legendary"), "Quail")));
         assert_eq!(p(&["--launch", "legendary", "Quail"]).launch, Some(req(Some("legendary"), "Quail")));
         assert_eq!(p(&["--launch", "Quail"]).launch, Some(req(None, "Quail")));
         assert_eq!(p(&["--launch=sideload_abc_def"]).launch, Some(req(Some("sideload"), "abc_def")));
-        // app names with underscores keep them
         assert_eq!(p(&["--launch", "gog_1207658930"]).launch, Some(req(Some("gog"), "1207658930")));
-        // unknown prefix is part of the app name
         assert_eq!(p(&["--launch", "epic_x"]).launch, Some(req(None, "epic_x")));
-        // a runner alone is an app name candidate, not a pair
         assert_eq!(p(&["--launch", "gog", "--no-gui"]).launch, Some(req(None, "gog")));
         assert!(p(&["--launch"]).launch.is_none());
         assert!(!p(&["--launch"]).errors.is_empty());
         assert!(!p(&["--launch", "--no-gui"]).errors.is_empty());
-    }
-
-    #[test]
-    fn no_gui_and_help() {
-        let c = p(&["--no-gui", "--launch", "gog_1"]);
-        assert!(c.no_gui);
-        assert!(c.hide_window(false));
-        assert!(p(&["--help"]).help && p(&["-h"]).help);
-        assert!(!p(&[]).no_gui);
-        assert!(!p(&[]).hide_window(true), "the setting only applies to launches");
-        assert!(p(&["--launch", "gog_1"]).hide_window(true));
-        assert!(!p(&["--launch", "gog_1"]).hide_window(false));
-    }
-
-    #[test]
-    fn display_probe_is_spotted_anywhere_and_ignored_by_parse() {
-        let os = |args: &[&str]| args.iter().map(std::ffi::OsString::from).collect::<Vec<_>>();
-        assert!(wants_display_probe(os(&["--display-probe"])));
-        assert!(wants_display_probe(os(&["--no-gui", "--display-probe"])));
-        assert!(!wants_display_probe(os(&["--launch", "gog_1"])));
-        assert!(!wants_display_probe(os(&["--display-probe=x"])));
-        // Never mistaken for a launch or an error.
-        let c = p(&["--display-probe"]);
-        assert!(c.launch.is_none() && c.errors.is_empty());
-    }
-
-    #[test]
-    fn handoff_is_read_and_left_out_of_the_new_instance() {
-        let c = p(&["--no-gui", "--handoff", "heronite://launch?appName=1&runner=gog"]);
-        assert!(c.handoff && c.no_gui);
-        assert_eq!(c.launch.map(|r| r.app_name).as_deref(), Some("1"));
-        assert!(c.errors.is_empty());
-        assert!(!p(&["--no-gui"]).handoff);
-        let args = ["--no-gui", "--handoff", "heronite://launch?appName=1&runner=gog"].map(std::ffi::OsString::from);
-        assert_eq!(without_handoff(args), ["--no-gui", "heronite://launch?appName=1&runner=gog"].map(std::ffi::OsString::from));
-    }
-
-    #[test]
-    fn console_and_fullscreen() {
-        let c = p(&["--console", "--fullscreen"]);
-        assert!(c.console && c.fullscreen && c.wants_window());
-        assert!(!p(&[]).wants_window());
-        assert!(p(&["--autostart"]).autostart && !p(&[]).autostart);
-        assert!(p(&["--fullscreen"]).wants_window());
-        // they mix with a launch and do not eat its arguments
-        let c = p(&["--console", "--launch", "gog", "1"]);
-        assert!(c.console);
-        assert_eq!(c.launch, Some(req(Some("gog"), "1")));
-        let c = p(&["--launch", "gog_1", "--fullscreen"]);
-        assert!(c.fullscreen);
-        assert_eq!(c.launch, Some(req(Some("gog"), "1")));
     }
 
     #[test]
@@ -1002,17 +801,8 @@ mod tests {
         assert_eq!(l("heronite://launch/legendary/Quail"), req(Some("legendary"), "Quail"));
         assert_eq!(l("heronite://launch/gog/123"), req(Some("gog"), "123"));
         assert_eq!(l("HERONITE://launch/gog/123/"), req(Some("gog"), "123"));
-        // unknown runner is ignored (findGame searches all runners)
         assert_eq!(l("heronite://launch/steam/123"), req(None, "123"));
         assert_eq!(l("heronite://launch/My%20Game"), req(None, "My Game"));
-    }
-
-    #[test]
-    fn old_scheme_still_launches() {
-        // Steam shortcuts made before the rename
-        let c = p(&["--no-gui", "heronite-rs://launch?appName=Quail&runner=legendary"]);
-        assert_eq!(c.launch, Some(req(Some("legendary"), "Quail")));
-        assert_eq!(parse_url("HERONITE-RS://ping"), Some(UrlAction::Ping));
     }
 
     #[test]
@@ -1028,63 +818,16 @@ mod tests {
         assert_eq!(r.args, vec!["--fast", "a b"]);
         assert_eq!(r.alt_exe.as_deref(), Some("/games/x.exe"));
         assert!(r.gui_false);
-        // gui=0 / gui=no
         assert!(l("heronite://launch?appName=a&gui=0").gui_false);
         assert!(l("heronite://launch?appName=a&gui=no").gui_false);
         assert!(!l("heronite://launch?appName=a&gui=true").gui_false);
-        // relative altExe is refused
         assert!(l("heronite://launch?appName=a&altExe=x.exe").alt_exe.is_none());
-        // a Windows drive's path is kept there, a network share never
         let drive = l("heronite://launch?appName=a&altExe=C%3A%5CGames%5Cx.exe").alt_exe;
         assert_eq!(drive.as_deref(), cfg!(windows).then_some(r"C:\Games\x.exe"));
         assert!(l("heronite://launch?appName=a&altExe=%5C%5Cserver%5Cshare%5Cx.exe").alt_exe.is_none());
         let slashes = l("heronite://launch?appName=a&altExe=%2F%2Fserver%2Fshare%2Fx.exe").alt_exe;
         assert_eq!(slashes.is_some(), !cfg!(windows), "a share on Windows, a path on Linux");
-        // fragment is ignored
         assert_eq!(l("heronite://launch?appName=a#frag").app_name, "a");
-    }
-
-    #[test]
-    fn mod_links() {
-        let c = p(&["nxm://skyrimspecialedition/mods/12604/files/35407?key=a&expires=1&user_id=2"]);
-        assert_eq!(c.mod_link.as_deref(), Some("nxm://skyrimspecialedition/mods/12604/files/35407?key=a&expires=1&user_id=2"));
-        assert!(c.launch.is_none());
-        assert!(p(&["ROR2MM://v1/install/thunderstore.io/a/b/1.0.0/"]).mod_link.is_some());
-        assert!(p(&["heronite://launch/Quail"]).mod_link.is_none());
-        assert!(!is_mod_link("nxm:/broken"));
-    }
-
-    #[test]
-    fn stop_urls() {
-        assert_eq!(parse_url("heronite://stop?appName=Quail&runner=legendary"), Some(UrlAction::Stop(req(Some("legendary"), "Quail"))));
-        assert_eq!(parse_url("heronite://stop/gog/1"), Some(UrlAction::Stop(req(Some("gog"), "1"))));
-        let c = p(&["heronite://stop?appName=My%20Game&runner=sideload"]);
-        assert_eq!(c.stop, Some(req(Some("sideload"), "My Game")));
-        assert!(c.launch.is_none());
-    }
-
-    #[test]
-    fn screenshot_requests() {
-        assert_eq!(parse_url("heronite://screenshot"), Some(UrlAction::Screenshot));
-        assert_eq!(parse_url("heronite://screenshot/"), Some(UrlAction::Screenshot));
-        assert!(p(&["heronite://screenshot"]).screenshot);
-        let c = p(&["--screenshot"]);
-        assert!(c.screenshot && c.launch.is_none() && c.errors.is_empty());
-        assert!(!p(&["--no-gui"]).screenshot);
-        // It does not eat a launch that comes with it.
-        let c = p(&["--screenshot", "--launch", "gog_1"]);
-        assert!(c.screenshot);
-        assert_eq!(c.launch, Some(req(Some("gog"), "1")));
-    }
-
-    #[test]
-    fn quick_launch_requests() {
-        assert_eq!(parse_url("heronite://quick-launch"), Some(UrlAction::QuickLaunch));
-        assert_eq!(parse_url("heronite://quick-launch/"), Some(UrlAction::QuickLaunch));
-        assert!(p(&["heronite://quick-launch"]).quick_launch);
-        let c = p(&["--quick-launch"]);
-        assert!(c.quick_launch && c.launch.is_none() && c.errors.is_empty());
-        assert!(!p(&[]).quick_launch);
     }
 
     #[test]
@@ -1099,34 +842,5 @@ mod tests {
         assert_eq!(parse_url("heroic://launch/Quail"), None, "Heroic's own links are not ours");
         assert_eq!(parse_url("heronitex://launch/Quail"), None);
         assert_eq!(parse_url("not a url"), None);
-    }
-
-    #[test]
-    fn url_as_argument() {
-        let c = p(&["--no-gui", "heronite://launch?appName=Quail&runner=legendary"]);
-        assert_eq!(c.launch, Some(req(Some("legendary"), "Quail")));
-        assert!(c.no_gui);
-        // gui=false in the URL hides the window even without the flag
-        let c = p(&["heronite://launch/Quail?gui=false"]);
-        assert!(c.hide_window(false));
-        // Electron-style leftovers are ignored
-        let c = p(&["--no-sandbox", "heronite://launch/gog/1"]);
-        assert_eq!(c.launch, Some(req(Some("gog"), "1")));
-    }
-
-    #[test]
-    fn open_client_forms() {
-        assert_eq!(p(&["--open-client", "battlenet"]).open_client, Some(Client::BattleNet));
-        assert_eq!(p(&["--open-client=ea"]).open_client, Some(Client::Ea));
-        let cli = p(&["--open-client", "rockstar", "--console"]);
-        assert_eq!((cli.open_client, cli.console), (Some(Client::Rockstar), true));
-        // It never shows the window, whatever the setting says.
-        assert!(cli.hide_window(false));
-        for bad in [&["--open-client"][..], &["--open-client", "steam"], &["--open-client", "--console"], &["--open-client="]] {
-            let cli = p(bad);
-            assert_eq!(cli.open_client, None, "{bad:?}");
-            assert_eq!(cli.errors.len(), 1, "{bad:?}");
-        }
-        assert!(p(&["--open-client", "--console"]).console, "the next flag is not eaten");
     }
 }

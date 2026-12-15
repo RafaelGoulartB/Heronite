@@ -1,8 +1,5 @@
-//! The installed extensions: `<data>/extensions/metadata/<id>/` holds the
-//! package's files as they were and `install.json`, what the host records
-//! (when, from where, the package's SHA-256, whether it was stopped after
-//! failing). A folder is replaced whole: the new one is written beside it
-//! and swapped in by renames, so a crash leaves the old or the new one.
+//! The installed extensions: `<data>/extensions/metadata/<id>/` holds the package's files as they
+//! were and `install.json`.
 
 use std::path::{Path, PathBuf};
 

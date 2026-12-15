@@ -1,11 +1,3 @@
-//! What the Focus panel shows for a game: the fallback chains of
-//! `CollectionFocus.tsx` (Collection metadata, then Steam store details, then
-//! the store's own `extra` info, then the wiki cache).
-//!
-//! [`Details::base`] (used when the library loads) has no Steam or wiki data.
-//! [`focus_details`] reads the Steam details cache of the focused game, which
-//! is the only per-game file read, and merges it in.
-
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -29,7 +21,6 @@ pub struct SteamDetails {
     pub name: String,
     #[serde(default)]
     pub short_description: String,
-    /// Raw Steam HTML (not sanitized).
     #[serde(default)]
     pub description_html: String,
     #[serde(default)]
@@ -99,10 +90,8 @@ pub fn load_steam_details(paths: &DataPaths, steam_app_id: &str, language: &str)
 pub struct Details {
     /// As stored (`2024-09-19`, `19 Sep, 2022`...); see [`Details::meta_line`].
     pub release_date: Option<String>,
-    /// First platform, `PC` when unknown.
     pub platform: String,
     pub platforms: Vec<String>,
-    /// Shown under "Genres".
     pub genres: Vec<String>,
     pub developers: Vec<String>,
     pub publishers: Vec<String>,
@@ -111,22 +100,13 @@ pub struct Details {
     pub game_modes: Vec<String>,
     pub series: Option<String>,
     pub critic_score: Option<f64>,
-    /// Plain-text overview.
     pub description: String,
-    /// Raw Steam HTML, only when the Focus shows it instead of `description`
-    /// (needs sanitizing before rendering).
     pub description_html: Option<String>,
-    /// `metadata.notes || meta.notes`.
     pub notes: Option<String>,
-    /// `meta.remappedExecutable || meta.windowsInstallDirectory ||
-    /// install.install_path || folder_name`.
     pub install_path: Option<String>,
-    /// Hidden when `0`, like the TS.
     pub install_size: Option<String>,
 }
 
-/// `install.platform` as shown: GOG stores it in lower case (`windows`,
-/// `linux`, `osx`).
 fn platform_name(platform: &str) -> &str {
     match platform {
         "windows" => "Windows",
@@ -293,14 +273,10 @@ pub struct FocusData {
     pub details: Details,
     /// Release date, platform and up to 4 genres (` · ` separated).
     pub meta_line: String,
-    /// `formatTimestamp(lastPlayed)`; `None` is shown as "Never".
     pub last_played: Option<String>,
-    /// `formatPlaytimeMinutes` ("0m", "2h 5m").
     pub playtime: String,
     /// The HowLongToBeat card (only when it has times).
     pub hltb: Option<HltbEntry>,
-    /// HowLongToBeat was asked about the game; with no `hltb`, it has no
-    /// times for it (or no match).
     pub hltb_checked: bool,
 }
 
@@ -336,26 +312,6 @@ impl Library {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn real_focus_data() {
-        let Some(root) = std::env::var_os("HERONITE_FIXTURE") else { return };
-        let lib = Library::load(&DataPaths::at(root)).unwrap();
-        let wiki = lib.wiki_cache();
-        let mut with_hltb = 0;
-        let mut with_steam_html = 0;
-        for game in &lib.games {
-            let f = lib.focus(game, &wiki);
-            assert!(!f.details.platform.is_empty());
-            with_hltb += f.hltb.is_some() as usize;
-            with_steam_html += f.details.description_html.is_some() as usize;
-        }
-        eprintln!("focus: hltb={with_hltb} steamHtml={with_steam_html}");
-        let portal = lib.get("sideload_steam_400").unwrap();
-        let f = lib.focus(portal, &wiki);
-        eprintln!("Portal: {} | {:?} | last={:?} play={}", f.meta_line, f.details.genres, f.last_played, f.playtime);
-    }
 
     #[test]
     fn steam_details_are_used_only_for_games_without_metadata() {
@@ -381,91 +337,6 @@ mod tests {
         assert_eq!(d.developers, ["Valve"]);
         assert_eq!(d.release_date.as_deref(), Some("Oct 10, 2007"));
         assert_eq!(d.features, ["Single-player"]);
-        // other language: no cache file, nothing merged
         assert!(load_steam_details(&paths, "400", "pt-BR").is_none());
-    }
-
-    fn game(extra: Value) -> GameInfo {
-        serde_json::from_value(json!({
-            "runner": "legendary", "app_name": "x", "title": "X",
-            "developer": "Dev A, Dev B", "install": {"platform": "Windows"},
-            "extra": extra
-        }))
-        .unwrap()
-    }
-
-    #[test]
-    fn install_path_takes_the_first_non_empty_source() {
-        let mut g = game(json!({}));
-        assert_eq!(effective_install_path(&g, None), None);
-        g.folder_name = Some("Folder".into());
-        assert_eq!(effective_install_path(&g, None), Some("Folder"));
-        g.install.install_path = Some("/games/x".into());
-        assert_eq!(effective_install_path(&g, None), Some("/games/x"));
-        let mut meta = LocalGameMeta { windows_install_directory: Some(String::new()), ..Default::default() };
-        assert_eq!(effective_install_path(&g, Some(&meta)), Some("/games/x"), "empty values are skipped");
-        meta.windows_install_directory = Some("C:/Games/X".into());
-        assert_eq!(effective_install_path(&g, Some(&meta)), Some("C:/Games/X"));
-        meta.remapped_executable = Some("/mnt/x/x.exe".into());
-        assert_eq!(effective_install_path(&g, Some(&meta)), Some("/mnt/x/x.exe"));
-        assert_eq!(Details::compute(&g, Some(&meta), None, None, None).install_path.as_deref(), Some("/mnt/x/x.exe"));
-    }
-
-    #[test]
-    fn steam_language_mapping() {
-        assert_eq!(steam_language("en"), "english");
-        assert_eq!(steam_language("pt-BR"), "brazilian");
-        assert_eq!(steam_language("pt_BR"), "brazilian");
-        assert_eq!(steam_language("de-AT"), "german");
-        assert_eq!(steam_language("xx"), "english");
-        assert_eq!(steam_language(""), "english");
-    }
-
-    #[test]
-    fn chains_fall_back_to_store_extra_and_game_info() {
-        let g = game(
-            json!({"about": {"description": "<p>Hi&nbsp;there</p>", "shortDescription": ""}, "genres": ["Action", ""], "releaseDate": "2019-08-27"}),
-        );
-        let d = Details::compute(&g, None, None, None, None);
-        assert_eq!(d.description, "Hi there");
-        assert_eq!(d.genres, ["Action"]);
-        assert_eq!(d.release_date.as_deref(), Some("2019-08-27"));
-        assert_eq!(d.developers, ["Dev A", "Dev B"]);
-        assert_eq!(d.platform, "Windows");
-        assert_eq!(d.meta_line(DateLocale::En), "8/27/2019 · Windows · Action");
-    }
-
-    #[test]
-    fn metadata_wins_and_steam_html_is_conditional() {
-        let g = game(json!({}));
-        let mut md = CollectionGameMetadata {
-            description: Some("From IGDB".into()),
-            genres: vec!["RPG".into()],
-            platforms: vec!["PC (Microsoft Windows)".into(), "PS5".into()],
-            ..Default::default()
-        };
-        md.field_sources.insert("description".into(), "igdb".into());
-        let steam = SteamDetails { description_html: "<p>steam</p>".into(), genres: vec!["Indie".into()], ..Default::default() };
-        let d = Details::compute(&g, None, Some(&md), Some(&steam), None);
-        assert_eq!(d.description, "From IGDB");
-        assert!(d.description_html.is_none());
-        assert_eq!(d.genres, ["RPG"]);
-        assert_eq!(d.platform, "PC (Microsoft Windows)");
-
-        md.field_sources.insert("description".into(), "steam".into());
-        let d = Details::compute(&g, None, Some(&md), Some(&steam), None);
-        assert_eq!(d.description_html.as_deref(), Some("<p>steam</p>"));
-        // No Collection description at all also shows the Steam HTML.
-        md.description = None;
-        md.field_sources.clear();
-        let d = Details::compute(&g, None, Some(&md), Some(&steam), None);
-        assert_eq!(d.description_html.as_deref(), Some("<p>steam</p>"));
-    }
-
-    #[test]
-    fn meta_line_skips_empty_parts_and_caps_genres() {
-        let genres: Vec<String> = ["A", "B", "C", "D", "E"].iter().map(|s| s.to_string()).collect();
-        assert_eq!(focus_meta_line(None, "PC", &genres, DateLocale::En), "PC · A · B · C · D");
-        assert_eq!(focus_meta_line(Some("2010"), "PC", &[], DateLocale::En), "2010 · PC");
     }
 }

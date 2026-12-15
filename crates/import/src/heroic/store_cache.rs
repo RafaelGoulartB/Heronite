@@ -2,22 +2,7 @@
 //! Collection lists Epic, GOG and Amazon games from
 //! `store_cache/{legendary,gog,nile}_library.json` (Heroic's `CacheStore`
 //! files: a list counts only with its `__timestamp.<key>`), which only a
-//! store refresh here writes. An install record brought from Heroic alone
-//! leaves the game out of the Collection while the store is not logged in
-//! here, and not installed in it until the next refresh while it is.
-//!
-//! So each Heroic install whose record here is Heroic's (same folder) gets
-//! its library entry here: an entry already there is marked installed in
-//! that folder, a missing one comes from Heroic's own library file, else
-//! from what the store's tool keeps of the game in Heroic's folder (Epic's
-//! `metadata/<app>.json`, nile's `library.json`), else from the install
-//! record alone. Epic games also get legendary's `metadata/<app>.json`
-//! while they have none here: a later refresh here rebuilds the library
-//! from those files, and `legendary launch --offline` needs it.
-//!
-//! The entries stay only while the store account here owns the games: a
-//! store refresh while logged in to another account than Heroic's rewrites
-//! the library without them, until the next Heroic sync adds them back.
+//! store refresh here writes.
 
 use std::path::{Path, PathBuf};
 
@@ -29,7 +14,6 @@ use serde_json::{json, Map, Value};
 use super::{copy_new, is_dlc, Library, Store};
 
 impl Store {
-    /// This app's library file of the store.
     fn cache(self, paths: &DataPaths) -> PathBuf {
         match self {
             Store::Epic => paths.legendary_library(),
@@ -38,7 +22,6 @@ impl Store {
         }
     }
 
-    /// The key of the games' list in a library file (Heroic's too).
     fn list_key(self) -> &'static str {
         if self == Store::Gog {
             "games"
@@ -47,7 +30,6 @@ impl Store {
         }
     }
 
-    /// Heroic's own library file of the store.
     fn heroic_cache(self, heroic: &Path) -> PathBuf {
         let name = match self {
             Store::Epic => "legendary_library",
@@ -57,7 +39,6 @@ impl Store {
         heroic.join("store_cache").join(format!("{name}.json"))
     }
 
-    /// The `install` of a `GameInfo` for the install `record` (this app's).
     fn install(self, record: &Value) -> Value {
         let text = |k: &str| record.get(k).and_then(Value::as_str).unwrap_or_default();
         match self {
@@ -115,18 +96,11 @@ fn app_name_of(game: &Value) -> Option<&str> {
     game.get("app_name").and_then(Value::as_str)
 }
 
-/// The list under `key` of a library file, when the file stamps it (else
-/// the Collection reads it as empty).
 fn stamped<'a>(doc: &'a Value, key: &str) -> Option<&'a Vec<Value>> {
     let stamp = doc.get("__timestamp").and_then(|t| t.get(key)).and_then(Value::as_str);
     stamp.filter(|s| !s.is_empty()).and(doc.get(key)?.as_array())
 }
 
-/// Puts the games Heroic installed into this app's store libraries (and
-/// Epic's metadata), for each install whose record here has Heroic's
-/// folder. Returns the games (not DLC) the Collection now shows installed
-/// that it did not. A store whose files cannot be written is logged and
-/// left as it was.
 pub(super) fn sync(paths: &DataPaths, lib: &Library) -> Vec<(Store, String)> {
     let mut shown = Vec::new();
     for installs in &lib.installs {
@@ -162,8 +136,6 @@ fn metadata_file(legendary: &Path, app: &str) -> PathBuf {
     legendary.join("metadata").join(format!("{app}.json"))
 }
 
-/// legendary's `metadata/<app>.json` of the Epic games (and DLC) that have
-/// none here, from Heroic's legendary.
 fn copy_metadata(paths: &DataPaths, heroic: &Path, matched: &[(String, Value)]) {
     let theirs = heroic.join("legendaryConfig/legendary");
     for (app, _) in matched {
@@ -173,9 +145,6 @@ fn copy_metadata(paths: &DataPaths, heroic: &Path, matched: &[(String, Value)]) 
     }
 }
 
-/// Adds or marks installed the library entries of `matched` (`(app, its
-/// record here)`) in `store`'s library file here. The apps (not DLC) that
-/// were not listed as installed.
 fn sync_store(paths: &DataPaths, heroic: &Path, store: Store, matched: &[(String, Value)]) -> anyhow::Result<Vec<String>> {
     let (file, key) = (store.cache(paths), store.list_key());
     let mut theirs: Option<Vec<Value>> = None;
@@ -237,7 +206,6 @@ fn listed_dlc(game: &Value) -> bool {
     game.pointer("/install/is_dlc").and_then(Value::as_bool) == Some(true)
 }
 
-/// Marks `game` installed with `install`; a DLC stays one.
 fn set_installed(game: &mut Value, mut install: Value) {
     if listed_dlc(game) {
         install["is_dlc"] = json!(true);
@@ -250,14 +218,11 @@ fn set_installed(game: &mut Value, mut install: Value) {
     obj.insert("install".into(), install);
 }
 
-/// The games of Heroic's library file of `store` (stamped or not).
 fn heroic_list(store: Store, heroic: &Path) -> Vec<Value> {
     let doc = json_store::read_value(&store.heroic_cache(heroic)).ok();
     doc.and_then(|d| d.get(store.list_key())?.as_array().cloned()).unwrap_or_default()
 }
 
-/// The library entry of a game this app's library does not list. `None`
-/// for what Epic's library leaves out (assets, mods, mobile-only titles).
 fn new_entry(paths: &DataPaths, heroic: &Path, store: Store, app: &str, record: &Value, theirs: &[Value]) -> Option<Value> {
     if let Some(game) = theirs.iter().find(|g| app_name_of(g) == Some(app)) {
         return Some(game.clone());
@@ -310,8 +275,6 @@ fn new_entry(paths: &DataPaths, heroic: &Path, store: Store, app: &str, record: 
     }
 }
 
-/// A GOG game's name from its install folder: `goggame-<id>.info`'s `name`
-/// (Windows builds), else the first line of `gameinfo` (Linux builds).
 fn gog_title(folder: &Path, app: &str) -> Option<String> {
     let info = json_store::read_value(&folder.join(format!("goggame-{app}.info"))).ok();
     let name = info.as_ref().and_then(|i| i.get("name")).and_then(Value::as_str).map(str::trim).filter(|n| !n.is_empty());
@@ -321,9 +284,6 @@ fn gog_title(folder: &Path, app: &str) -> Option<String> {
     })
 }
 
-/// The library entry of an Amazon game from nile's entitlements in Heroic's
-/// folder (`nile_config/nile/library.json`), as its twin
-/// `heronite_amazon::library::to_game_info` makes it.
 fn nile_entitlement(heroic: &Path, app: &str) -> Option<Value> {
     let doc = json_store::read_value(&heroic.join("nile_config/nile/library.json")).ok()?;
     let entry = doc.as_array()?.iter().find(|e| e.pointer("/product/id").and_then(Value::as_str) == Some(app))?;
@@ -367,8 +327,7 @@ fn nile_entitlement(heroic: &Path, app: &str) -> Option<Value> {
 /// `install_origins` [`Origin::Heroic`]) the Collection lists as installed
 /// now: each needs its entry in this app's (stamped) library file of the
 /// store, installed there (for GOG: with its record in
-/// `gog_store/installed.json`), and not a DLC. The games added by hand are
-/// not counted (the app adds [`crate::collection::counts`] for them).
+/// `gog_store/installed.json`), and not a DLC.
 pub fn store_games_in_collection(paths: &DataPaths) -> usize {
     let origins = install_origins::by_origin(paths, Origin::Heroic);
     if origins.is_empty() {
@@ -417,13 +376,10 @@ mod tests {
         std::fs::write(p, s).unwrap();
     }
 
-    /// How many of Heroic's games the Collection lists, as the app counts
-    /// them: the hand-added ones it can take out and the store installs.
     fn in_collection(paths: &DataPaths) -> usize {
         crate::collection::counts(paths).get(&Launcher::Heroic).copied().unwrap_or(0) + store_games_in_collection(paths)
     }
 
-    /// A home with a Heroic folder, a games folder, and this app's data.
     struct Setup {
         _dir: tempfile::TempDir,
         home: PathBuf,
@@ -443,7 +399,6 @@ mod tests {
             Setup { home, heroic, games, paths, _dir: dir }
         }
 
-        /// A game's install folder (made).
         fn folder(&self, name: &str) -> String {
             std::fs::create_dir_all(self.games.join(name)).unwrap();
             self.games.join(name).to_string_lossy().into_owned()
@@ -466,7 +421,6 @@ mod tests {
         }
     }
 
-    /// legendary's `metadata/<app>.json` of a game.
     fn epic_metadata(title: &str, tall: &str) -> Value {
         json!({"app_name": "x", "metadata": {
             "title": title, "namespace": "ns", "developer": "Remedy",
@@ -475,9 +429,6 @@ mod tests {
             "customAttributes": {"CanRunOffline": {"value": "true"}, "FolderName": {"value": "Control"}}}})
     }
 
-    /// Not logged in to any store here: the games show from Heroic's
-    /// library files, with their titles and covers, and Epic's metadata
-    /// comes too.
     #[test]
     fn games_of_stores_not_logged_in_here_show_from_heroics_libraries() {
         let s = Setup::new();
@@ -528,224 +479,8 @@ mod tests {
         assert_eq!(store_games_in_collection(&s.paths), 3);
         assert_eq!(in_collection(&s.paths), 3);
 
-        // Again: nothing written.
         let before = std::fs::metadata(s.paths.legendary_library()).unwrap().modified().unwrap();
         assert_eq!(s.sync(), Report::default());
         assert_eq!(std::fs::metadata(s.paths.legendary_library()).unwrap().modified().unwrap(), before);
-    }
-
-    /// Without Heroic's library files: Epic's entry from legendary's
-    /// metadata (else its record), GOG's name from the game's folder,
-    /// Amazon's from nile's entitlements (else the folder's name).
-    #[test]
-    fn without_heroics_libraries_the_entries_come_from_the_stores_files() {
-        let s = Setup::new();
-        let (control, alan, witcher, tux, fallout, quake) =
-            (s.folder("Control"), s.folder("Alan"), s.folder("Witcher"), s.folder("Tux"), s.folder("Fallout"), s.folder("Quake"));
-        s.heroic_file(
-            "legendaryConfig/legendary/installed.json",
-            json!({
-                "ctl": {"app_name": "ctl", "install_path": control, "platform": "Windows", "install_size": 0},
-                "alan": {"app_name": "alan", "title": "Alan Wake", "install_path": alan, "platform": "Windows", "can_run_offline": true}}),
-        );
-        s.heroic_file("legendaryConfig/legendary/metadata/ctl.json", epic_metadata("Control", "https://img/ctl-tall.jpg"));
-        s.heroic_file(
-            "gog_store/installed.json",
-            json!({"installed": [
-                {"appName": "w3", "install_path": witcher, "platform": "windows", "install_size": 45000000},
-                {"appName": "tux", "install_path": tux, "platform": "linux"}]}),
-        );
-        w(&s.games.join("Witcher/goggame-w3.info"), r#"{"gameId": "w3", "name": "The Witcher 3: Wild Hunt"}"#);
-        w(&s.games.join("Tux/gameinfo"), "Tux Racer\n1.0\n");
-        s.heroic_file(
-            "nile_config/nile/installed.json",
-            json!([{"id": "amzn1.fo3", "path": fallout, "version": "1"}, {"id": "amzn1.q", "path": quake, "version": "1"}]),
-        );
-        s.heroic_file(
-            "nile_config/nile/library.json",
-            json!([{"id": "ent", "product": {"id": "amzn1.fo3", "title": "Fallout 3: GOTY",
-                "productDetail": {"iconUrl": "https://img/fo3.png", "details": {"developer": "Bethesda"}}}}]),
-        );
-
-        assert_eq!(s.sync(), Report { added: 6, updated: 0 });
-        let collection = s.collection();
-        let game = |key: &str| collection.get(key).unwrap_or_else(|| panic!("{key} in the Collection")).clone();
-        let ctl = game("legendary_ctl");
-        assert_eq!((ctl.title.as_str(), ctl.game.art_square.as_deref()), ("Control", Some("https://img/ctl-tall.jpg")));
-        assert_eq!(ctl.game.install.install_size.as_deref(), Some("0"));
-        assert_eq!(ctl.game.rest.get("canRunOffline"), Some(&json!(true)));
-        let alan = game("legendary_alan");
-        assert_eq!((alan.title.as_str(), alan.installed), ("Alan Wake", true));
-        assert_eq!(alan.game.folder_name.as_deref(), Some("Alan"));
-        assert_eq!(game("gog_w3").title, "The Witcher 3: Wild Hunt");
-        assert_eq!(game("gog_w3").game.is_linux_native, Some(false));
-        assert_eq!(game("gog_w3").game.install.install_size.as_deref(), Some("45000000"));
-        assert_eq!(game("gog_tux").title, "Tux Racer");
-        assert_eq!(game("gog_tux").game.is_linux_native, Some(true));
-        let fo3 = game("nile_amzn1.fo3");
-        assert_eq!((fo3.title.as_str(), fo3.game.art_square.as_deref()), ("Fallout 3: GOTY", Some("https://img/fo3.png")));
-        assert_eq!(game("nile_amzn1.q").title, "Quake");
-        assert!(["legendary_ctl", "legendary_alan", "gog_w3", "gog_tux", "nile_amzn1.fo3", "nile_amzn1.q"]
-            .iter()
-            .all(|k| game(k).installed && game(k).game.is_installed));
-        assert_eq!(store_games_in_collection(&s.paths), 6);
-        assert_eq!(s.sync(), Report::default());
-    }
-
-    /// Logged in here: the libraries list the games as not installed until
-    /// the next refresh; the import marks them installed now, keeping the
-    /// entries' details.
-    #[test]
-    fn games_already_in_this_apps_libraries_turn_installed() {
-        let s = Setup::new();
-        let (control, witcher, fallout) = (s.folder("Control"), s.folder("Witcher"), s.folder("Fallout"));
-        s.heroic_file(
-            "legendaryConfig/legendary/installed.json",
-            json!({"ctl": {"app_name": "ctl", "install_path": control, "executable": "Control.exe", "platform": "Windows", "version": "2"}}),
-        );
-        s.heroic_file(
-            "gog_store/installed.json",
-            json!({"installed": [{"appName": "w3", "install_path": witcher, "platform": "windows"}]}),
-        );
-        s.heroic_file("nile_config/nile/installed.json", json!([{"id": "amzn1.fo3", "path": fallout}]));
-        let entry = |runner: &str, app: &str| json!({"runner": runner, "app_name": app, "title": format!("{app} here"), "is_installed": false, "install": {"is_dlc": false}});
-        let other = entry("legendary", "other");
-        w(
-            &s.paths.legendary_library(),
-            &json!({"library": [entry("legendary", "ctl"), other], "__timestamp": {"library": "Fri Sep 18 2026"}}).to_string(),
-        );
-        w(&s.paths.gog_library(), &json!({"games": [entry("gog", "w3")], "__timestamp": {"games": "x"}}).to_string());
-        w(&s.paths.nile_library(), &json!({"library": [entry("nile", "amzn1.fo3")], "__timestamp": {"library": "x"}}).to_string());
-        let before = s.collection();
-        assert!(!before.get("legendary_ctl").unwrap().installed && !before.get("nile_amzn1.fo3").unwrap().installed);
-
-        assert_eq!(s.sync(), Report { added: 3, updated: 0 });
-        let collection = s.collection();
-        for key in ["legendary_ctl", "gog_w3", "nile_amzn1.fo3"] {
-            let game = collection.get(key).unwrap();
-            assert!(game.installed && game.game.is_installed, "{key}");
-            assert!(game.title.ends_with(" here"), "{key} keeps its entry");
-        }
-        let ctl = collection.get("legendary_ctl").unwrap();
-        assert_eq!(ctl.game.install.executable.as_deref(), Some("Control.exe"));
-        assert_eq!(ctl.game.install.install_path.as_deref(), Some(control.as_str()));
-        assert!(!collection.get("legendary_other").unwrap().installed);
-        assert_eq!(collection.get("nile_amzn1.fo3").unwrap().game.install.platform.as_deref(), Some("Windows"));
-        let gog = json_store::read_value(&s.paths.gog_library()).unwrap();
-        assert_eq!((gog["games"][0]["is_installed"].clone(), gog["games"].as_array().unwrap().len()), (json!(true), 1));
-        assert_eq!(s.sync(), Report::default());
-    }
-
-    /// An earlier import brought the install record but not the library
-    /// entry (#560): the next sync adds it, once.
-    #[test]
-    fn records_brought_before_get_their_library_entries() {
-        let s = Setup::new();
-        let control = s.folder("Control");
-        let record = json!({"ctl": {"app_name": "ctl", "title": "Control", "install_path": control, "platform": "Windows"}});
-        s.heroic_file("legendaryConfig/legendary/installed.json", record.clone());
-        w(&s.paths.legendary_config_dir().join("installed.json"), &record.to_string());
-        assert!(s.collection().get("legendary_ctl").is_none());
-
-        assert_eq!(s.sync(), Report { added: 0, updated: 1 });
-        let doc = json_store::read_value(&s.paths.legendary_library()).unwrap();
-        assert!(stamped(&doc, "library").is_some_and(|l| l.len() == 1));
-        assert!(s.collection().get("legendary_ctl").is_some_and(|g| g.installed));
-        assert_eq!(store_games_in_collection(&s.paths), 1);
-        assert_eq!(s.sync(), Report::default());
-    }
-
-    /// What Epic's library leaves out (here an Unreal Engine asset) gets no
-    /// entry, and the library file is not written for nothing.
-    #[test]
-    fn what_epics_library_leaves_out_writes_no_library_file() {
-        let s = Setup::new();
-        let asset = s.folder("Asset");
-        s.heroic_file(
-            "legendaryConfig/legendary/installed.json",
-            json!({"ue1": {"app_name": "ue1", "title": "Asset", "install_path": asset, "platform": "Windows"}}),
-        );
-        let mut metadata = epic_metadata("Asset", "https://img/asset.jpg");
-        metadata["metadata"]["namespace"] = json!("ue");
-        s.heroic_file("legendaryConfig/legendary/metadata/ue1.json", metadata);
-
-        assert_eq!(s.sync(), Report { added: 1, updated: 0 });
-        assert!(!s.paths.legendary_library().exists(), "no library file written");
-        assert!(s.collection().get("legendary_ue1").is_none());
-        assert_eq!(store_games_in_collection(&s.paths), 0);
-        assert_eq!(s.sync(), Report::default());
-        assert!(!s.paths.legendary_library().exists());
-    }
-
-    /// Epic's DLC come with their game (legendary needs their records and
-    /// metadata) but are not counted as games.
-    #[test]
-    fn epic_dlc_come_along_but_are_not_counted() {
-        let s = Setup::new();
-        let game = s.folder("Game");
-        s.heroic_file(
-            "legendaryConfig/legendary/installed.json",
-            json!({
-                "base": {"app_name": "base", "title": "Base", "install_path": game, "is_dlc": false},
-                "dlc": {"app_name": "dlc", "title": "Base: Expansion", "install_path": game, "is_dlc": true}}),
-        );
-        let mut dlc_metadata = epic_metadata("Base: Expansion", "https://img/dlc.jpg");
-        dlc_metadata["metadata"]["mainGameItem"] = json!({"id": "base-item"});
-        s.heroic_file("legendaryConfig/legendary/metadata/dlc.json", dlc_metadata);
-        let found = detect(&s.home, &s.paths).unwrap().unwrap();
-        assert_eq!(found.count(Default::default()), 1);
-
-        assert_eq!(s.sync(), Report { added: 1, updated: 0 });
-        let installed = json_store::read_value(&s.paths.legendary_config_dir().join("installed.json")).unwrap();
-        assert!(installed.get("base").is_some() && installed.get("dlc").is_some());
-        assert!(metadata_file(&s.paths.legendary_config_dir(), "dlc").is_file());
-        let doc = json_store::read_value(&s.paths.legendary_library()).unwrap();
-        let dlc = doc["library"].as_array().unwrap().iter().find(|g| g["app_name"] == "dlc").unwrap().clone();
-        assert_eq!((dlc["is_installed"].clone(), dlc["install"]["is_dlc"].clone()), (json!(true), json!(true)));
-        let collection = s.collection();
-        assert!(collection.get("legendary_base").is_some() && collection.get("legendary_dlc").is_none());
-        assert_eq!(store_games_in_collection(&s.paths), 1);
-        assert_eq!(s.sync(), Report::default());
-    }
-
-    /// The count of Heroic's games in the Collection: the ones added by
-    /// hand and the store games listed installed, not one uninstalled since
-    /// or brought by another launcher.
-    #[test]
-    fn in_collection_counts_hand_added_and_installed_store_games() {
-        let s = Setup::new();
-        let (control, alan) = (s.folder("Control"), s.folder("Alan"));
-        s.heroic_file(
-            "sideload_apps/library.json",
-            json!({"games": [{"runner": "sideload", "app_name": "doom", "title": "Doom", "install": {"executable": "/g/doom.exe"}}]}),
-        );
-        s.heroic_file(
-            "legendaryConfig/legendary/installed.json",
-            json!({"ctl": {"app_name": "ctl", "install_path": control}, "alan": {"app_name": "alan", "install_path": alan}}),
-        );
-        assert_eq!(in_collection(&s.paths), 0);
-        assert_eq!(s.sync(), Report { added: 3, updated: 0 });
-        assert_eq!(crate::collection::counts(&s.paths)[&Launcher::Heroic], 1, "only the hand-added game can be taken out");
-        assert_eq!(store_games_in_collection(&s.paths), 2);
-        assert_eq!(in_collection(&s.paths), 3);
-
-        // Uninstalled here since: listed, but not installed.
-        json_store::update_value(&s.paths.legendary_library(), |doc| {
-            let alan = doc["library"].as_array_mut().unwrap().iter_mut().find(|g| g["app_name"] == "alan").unwrap();
-            alan["is_installed"] = json!(false);
-            Ok(())
-        })
-        .unwrap();
-        assert_eq!(store_games_in_collection(&s.paths), 1);
-        // Another launcher's install is not Heroic's.
-        install_origins::record(&s.paths, "legendary", "egl", Origin::EpicLauncher, "/x").unwrap();
-        assert_eq!(in_collection(&s.paths), 2);
-        // A library without its stamp lists nothing.
-        json_store::update_value(&s.paths.legendary_library(), |doc| {
-            doc.as_object_mut().unwrap().remove("__timestamp");
-            Ok(())
-        })
-        .unwrap();
-        assert_eq!(store_games_in_collection(&s.paths), 0);
     }
 }

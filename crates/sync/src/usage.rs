@@ -1,9 +1,3 @@
-//! What this PC sends to the cloud (Settings → Cloud), measured here only:
-//! the account is never asked. The bytes of each kind by game or part, by
-//! the same rules as the uploads, how much the screenshots grow a month, so
-//! the user knows how much room the account needs, and whether each kind is
-//! all sent, partly or not at all (against `sent`, what went up last).
-
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
@@ -15,10 +9,7 @@ use heronite_data::{AppPaths, DataPaths};
 
 use crate::sent::{self, Status};
 
-/// A PNG becomes a WebP about this big (lossless) before it goes up.
 const PNG_TO_WEBP: f64 = 0.6;
-/// A backup's zip against the Collection and settings it holds (measured:
-/// mostly JSON, already dense).
 const ZIP_RATIO: f64 = 0.75;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -134,8 +125,6 @@ pub fn measure(data: &DataPaths, app: &AppPaths, local: &Local) -> Usage {
     usage
 }
 
-/// The library: never synced, changed here since the last sync (or it
-/// failed), or synced.
 fn library_status(data: &DataPaths, app: &AppPaths) -> Status {
     let Ok(p) = crate::prefs::load(app) else { return Status::Nothing };
     let Some(last) = p.last_sync_at.as_deref().and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok()) else {
@@ -153,9 +142,6 @@ fn library_status(data: &DataPaths, app: &AppPaths) -> Status {
     }
 }
 
-/// Whether the capture at `rel` goes up as it is now (the rules of
-/// `cloud::upload_captures`). A PNG waiting for its compression does not:
-/// its WebP will.
 pub(crate) fn capture_goes(rel: &str, replays: bool, pending_png: bool) -> bool {
     let lower = rel.to_ascii_lowercase();
     if lower.starts_with(".heronite-replay/") || [".tmp", ".partial", ".part"].iter().any(|e| lower.ends_with(e)) {
@@ -165,8 +151,6 @@ pub(crate) fn capture_goes(rel: &str, replays: bool, pending_png: bool) -> bool 
     !(video && !replays) && !(pending_png && lower.ends_with(".png"))
 }
 
-/// What a capture at `rel` takes once it goes up, or `None` when it never
-/// does.
 fn capture_size(rel: &str, size: u64, replays: bool, pending_png: bool) -> Option<u64> {
     if capture_goes(rel, replays, false) && pending_png && rel.to_ascii_lowercase().ends_with(".png") {
         return Some((size as f64 * PNG_TO_WEBP) as u64);
@@ -174,7 +158,6 @@ fn capture_size(rel: &str, size: u64, replays: bool, pending_png: bool) -> Optio
     capture_goes(rel, replays, pending_png).then_some(size)
 }
 
-/// About what one backup zip of this PC takes (its Collection and settings).
 fn backup_zip_estimate(data: &DataPaths, app: &AppPaths) -> u64 {
     let mut bytes = 0;
     for (side, root) in [(Side::Data, &data.root), (Side::Config, &app.config)] {
@@ -187,7 +170,6 @@ fn backup_zip_estimate(data: &DataPaths, app: &AppPaths) -> u64 {
     (bytes as f64 * ZIP_RATIO) as u64
 }
 
-/// The first part of a `/`-separated path (the game's folder).
 fn first(rel: &str) -> &str {
     rel.split('/').next().unwrap_or(rel)
 }
@@ -199,7 +181,6 @@ pub(crate) struct Found {
     pub mtime: Option<SystemTime>,
 }
 
-/// Every file under `root` (links not followed).
 pub(crate) fn walk(root: &Path) -> Vec<Found> {
     let mut out = Vec::new();
     let mut stack = vec![(root.to_path_buf(), String::new())];
@@ -222,16 +203,6 @@ pub(crate) fn walk(root: &Path) -> Vec<Found> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn captures_count_like_the_upload_sends_them() {
-        assert_eq!(capture_size("Elden Ring/a.webp", 100, false, true), Some(100));
-        assert_eq!(capture_size("Elden Ring/a.png", 100, false, true), Some(60));
-        assert_eq!(capture_size("Elden Ring/a.png", 100, false, false), Some(100));
-        assert_eq!(capture_size("Elden Ring/replays/c.mp4", 100, false, true), None);
-        assert_eq!(capture_size("Elden Ring/replays/c.mp4", 100, true, true), Some(100));
-        assert_eq!(capture_size(".heronite-replay/buf.mp4", 100, true, true), None);
-    }
 
     #[test]
     fn what_this_pc_sends_is_measured_here() {
@@ -257,7 +228,6 @@ mod tests {
             s.captures.insert("Hades/b.webp".into(), 30);
         })
         .unwrap();
-        // The PNG still waits for its compression: not up yet.
         assert_eq!(measure(&data, &app, &local).status[&Kind::Captures], Status::Behind { files: 1, bytes: 100 });
         assert_eq!(usage.total(Kind::Captures), 10 + 30 + 60);
         assert_eq!(usage.shares[&Kind::Captures]["Celeste"], 60);

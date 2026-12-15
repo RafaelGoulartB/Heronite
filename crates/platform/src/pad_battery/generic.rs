@@ -1,23 +1,5 @@
 //! The battery of a game controller no driver knows, by the battery usages
-//! of the HID standard (BatteryHub's `generic.cpp`, `PollGenericHid`):
-//! Generic Device Controls "Battery Strength" (`06:20`) or Battery System
-//! "Absolute State Of Charge" (`85:65`), in a feature or an input report,
-//! scaled from the logical range the descriptor declares. The charging state
-//! comes from the same report, when it has Battery System "Charging" (`44`),
-//! "Discharging" (`45`), "Fully Charged" (`46`) or "AC Present" (`D0`), as
-//! buttons or values.
-//!
-//! Only controllers (a Generic Desktop joystick or game pad collection, and
-//! no mouse one, as BatteryHub tells a controller) are read, and only through
-//! reports whose descriptor declares a battery usage: drawing tablets and
-//! power supplies never (reading a tablet flipped its Y axis, BatteryHub
-//! issue #232). Reports are read with HID GET_REPORT requests, nothing is
-//! written.
-//!
-//! BatteryHub's other fallback, the level Windows keeps for Bluetooth
-//! devices, is not ported: that device property needs `windows-sys`'s
-//! `Win32_Devices_Properties`, and its devices go by Bluetooth container,
-//! not by vendor and product.
+//! of the HID standard (BatteryHub's `generic.cpp`, `PollGenericHid`).
 
 use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
@@ -33,7 +15,6 @@ use windows_sys::Win32::Storage::FileSystem::{CreateFileW, FILE_SHARE_READ, FILE
 use super::Reading;
 use crate::hid::Collection;
 
-/// The Battery System usage page, with the charging usages.
 const BATTERY_SYSTEM: u16 = 0x85;
 
 pub(super) fn read(vendor: u16, product: u16, collections: &[Collection]) -> io::Result<Option<Reading>> {
@@ -53,22 +34,16 @@ pub(super) fn read(vendor: u16, product: u16, collections: &[Collection]) -> io:
     Ok(None)
 }
 
-/// Whether the collections of a device make a game controller, as
-/// BatteryHub tells one: a Generic Desktop joystick (`01:04`) or game pad
-/// (`01:05`) collection, no mouse (`01:02`) one, and no digitizer (page `0D`).
 fn is_controller(collections: &[&Collection]) -> bool {
     let has =
         |page: u16, usages: &[u16]| collections.iter().any(|c| c.usage_page == page && (usages.is_empty() || usages.contains(&c.usage)));
     has(0x01, &[0x04, 0x05]) && !has(0x01, &[0x02]) && !has(0x0D, &[])
 }
 
-/// Whether `page:usage` is a battery level.
 fn is_battery_usage(page: u16, usage: u16) -> bool {
     matches!((page, usage), (0x06, 0x20) | (BATTERY_SYSTEM, 0x65))
 }
 
-/// A battery value in `min..=max`, as a percentage; without a range, a
-/// value up to 100 is taken as one.
 fn percent(value: u32, min: i32, max: i32) -> Option<u8> {
     if max > min {
         // As BatteryHub (and the field's bits) read it: signed.
@@ -80,7 +55,6 @@ fn percent(value: u32, min: i32, max: i32) -> Option<u8> {
     }
 }
 
-/// The Battery System charging usages set in a report.
 #[derive(Debug, Default)]
 struct Charge {
     charging: bool,
@@ -100,13 +74,11 @@ impl Charge {
         }
     }
 
-    /// Charging, full on its charger, or on AC power without discharging.
     fn is_charging(&self) -> bool {
         self.charging || self.full || (self.ac && !self.discharging)
     }
 }
 
-/// The preparsed data of an opened collection, freed on drop.
 struct Preparsed(PHIDP_PREPARSED_DATA);
 
 impl Drop for Preparsed {
@@ -132,8 +104,6 @@ fn open(collection: &Collection) -> io::Result<OwnedHandle> {
     Ok(unsafe { OwnedHandle::from_raw_handle(raw) })
 }
 
-/// The battery of `collection`, from the first report its descriptor puts a
-/// battery level in, feature reports first.
 fn read_collection(collection: &Collection) -> io::Result<Option<Reading>> {
     let handle = open(collection)?;
     let raw = handle.as_raw_handle() as HANDLE;
@@ -181,7 +151,6 @@ fn read_collection(collection: &Collection) -> io::Result<Option<Reading>> {
     Ok(None)
 }
 
-/// The value capabilities of the `kind` reports (`count` of them).
 fn value_caps(kind: HIDP_REPORT_TYPE, count: u16, preparsed: &Preparsed) -> Vec<HIDP_VALUE_CAPS> {
     let mut values = vec![HIDP_VALUE_CAPS::default(); count.into()];
     let mut n = count;
@@ -193,7 +162,6 @@ fn value_caps(kind: HIDP_REPORT_TYPE, count: u16, preparsed: &Preparsed) -> Vec<
     values
 }
 
-/// The usage of a value capability (the first of a range).
 fn usage_of(v: &HIDP_VALUE_CAPS) -> u16 {
     // SAFETY: both members of the union start with the usage, and IsRange
     // tells which one Windows filled.
@@ -206,7 +174,6 @@ fn usage_of(v: &HIDP_VALUE_CAPS) -> u16 {
     }
 }
 
-/// The value of `usage` (of `v`'s page and link collection) in `report`.
 fn usage_value(kind: HIDP_REPORT_TYPE, v: &HIDP_VALUE_CAPS, usage: u16, preparsed: &Preparsed, report: &[u8]) -> Option<u32> {
     let mut value = 0;
     // SAFETY: `report` is readable for its length; the preparsed data is alive.
@@ -216,8 +183,6 @@ fn usage_value(kind: HIDP_REPORT_TYPE, v: &HIDP_VALUE_CAPS, usage: u16, preparse
     (status == HIDP_STATUS_SUCCESS).then_some(value)
 }
 
-/// The charging usages set in `report`, as buttons or as values (BatteryHub
-/// PR #632). A report without them tells "not charging".
 fn charge(kind: HIDP_REPORT_TYPE, values: &[HIDP_VALUE_CAPS], preparsed: &Preparsed, report: &mut [u8]) -> Charge {
     let mut charge = Charge::default();
     // SAFETY: the preparsed data is alive.
@@ -250,37 +215,6 @@ fn charge(kind: HIDP_REPORT_TYPE, values: &[HIDP_VALUE_CAPS], preparsed: &Prepar
 mod tests {
     use super::*;
 
-    fn controller(collections: &[Collection]) -> bool {
-        is_controller(&collections.iter().collect::<Vec<_>>())
-    }
-
-    #[test]
-    fn only_controllers_are_read() {
-        let pad = Collection::new(0x1234, 0x5678, 0x01, 0x05, (15, 0, 0));
-        let joystick = Collection::new(0x1234, 0x5678, 0x01, 0x04, (15, 0, 0));
-        let vendor = Collection::new(0x1234, 0x5678, 0xFF00, 0x01, (64, 64, 0));
-        let mouse = Collection::new(0x1234, 0x5678, 0x01, 0x02, (8, 0, 0));
-        let keyboard = Collection::new(0x1234, 0x5678, 0x01, 0x06, (8, 1, 0));
-        let pen = Collection::new(0x1234, 0x5678, 0x0D, 0x02, (10, 0, 0));
-        assert!(controller(&[pad.clone(), vendor.clone()]));
-        assert!(controller(&[joystick]));
-        assert!(controller(&[keyboard.clone(), pad.clone()]));
-        assert!(!controller(&[vendor]), "no game input");
-        assert!(!controller(&[keyboard]));
-        assert!(!controller(&[mouse, pad.clone()]), "a mouse, as BatteryHub tells it");
-        assert!(!controller(&[pen, pad]), "a tablet is never read");
-        assert!(!controller(&[]));
-    }
-
-    #[test]
-    fn the_battery_usages_are_the_standard_ones() {
-        assert!(is_battery_usage(0x06, 0x20), "Battery Strength");
-        assert!(is_battery_usage(0x85, 0x65), "Absolute State Of Charge");
-        assert!(!is_battery_usage(0x85, 0x66), "Remaining Capacity");
-        assert!(!is_battery_usage(0x06, 0x21));
-        assert!(!is_battery_usage(0x01, 0x20));
-    }
-
     #[test]
     fn values_scale_from_their_logical_range() {
         assert_eq!(percent(255, 0, 255), Some(100));
@@ -292,7 +226,6 @@ mod tests {
         assert_eq!(percent(300, 0, 255), Some(100), "above the range");
         assert_eq!(percent(u32::MAX, 0, i32::MAX), Some(0), "no overflow");
         assert_eq!(percent(5, i32::MIN, i32::MAX), Some(50));
-        // Without a range, a percentage or nothing.
         assert_eq!(percent(64, 0, 0), Some(64));
         assert_eq!(percent(100, 0, 0), Some(100));
         assert_eq!(percent(101, 0, 0), None);

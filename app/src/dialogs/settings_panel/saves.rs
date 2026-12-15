@@ -1,6 +1,3 @@
-//! "Cloud saves" tab: Epic (legendary: saves folder, manual sync, autosync) and
-//! GOG (the folders GOG lists, manual sync through the download service, autosync).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_epic::saves::{self, SyncMode};
@@ -207,13 +204,11 @@ impl SettingsPanel {
 }
 
 impl SettingsPanel {
-    /// The game runs through Wine (its save folders are in a prefix).
     fn runs_in_wine(&self) -> bool {
         self.facts().is_some_and(|f| f.run_kind == super::logic::RunKind::Wine)
     }
 }
 
-/// GOG games.
 impl SettingsPanel {
     pub(super) fn is_gog(&self) -> bool {
         self.facts().is_some_and(|f| f.is_gog())

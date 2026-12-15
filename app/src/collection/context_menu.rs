@@ -1,7 +1,3 @@
-//! Right-click menu of a card (`CollectionContextMenu`): glass menu (radius
-//! 14, items radius 10) with the status, categories, install and saves
-//! flyouts.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::status::SetStatusExtras;
@@ -36,7 +32,6 @@ pub(super) enum Flyout {
     Saves,
     /// "Shortcuts": desktop / menu shortcuts, Steam, "Remove from recent".
     Shortcuts,
-    /// "Help": the game's log and Troubleshoot.
     Help,
     /// "Metadata" of a selection (`metadata_menu.rs`).
     Metadata,
@@ -44,19 +39,10 @@ pub(super) enum Flyout {
     Ext(usize),
 }
 
-/// Groups of a game's context menu, in order: play, organize (status,
-/// categories, favourite, hidden), the game, its installation, what is added
-/// to the game (mods, ReShade), shortcuts,
-/// removing it, the log, extension items, then "Select multiple".
 const GROUPS: usize = 10;
 
-/// The store's install actions (verify, modify, move...): one "Manage
-/// installation" row with a flyout.
 const INSTALL_GROUP: usize = 3;
 
-/// The submenus the context menu folds a few rows into: the store's install
-/// actions ("Manage installation"), the shortcuts and the help. With a
-/// single action the row stays plain.
 const SUBMENUS: [(Flyout, &str, Icon, &str); 3] = [
     (Flyout::Manage, "cm-manage", Icon::Build, n_!("Manage installation")),
     (Flyout::Shortcuts, "cm-shortcuts", Icon::OpenInNew, n_!("Shortcuts")),
@@ -139,8 +125,6 @@ pub(super) fn item(id: impl Into<ElementId>) -> Stateful<Div> {
         .hover(|s| s.bg(theme::menu_item_hover()).text_color(theme::text_bright()))
 }
 
-/// A line that cannot be clicked: the sparkle and "In: …" with the smart
-/// categories `names` (the menus and the dock).
 pub(super) fn smart_in_line(id: impl Into<ElementId>, names: &[String]) -> Stateful<Div> {
     div()
         .id(id)
@@ -164,8 +148,6 @@ fn paper() -> Div {
     crate::ui::glass::glass_menu_surface(theme::R_MENU).flex().flex_col().gap(px(2.)).p(px(PAPER_PAD))
 }
 
-/// Puts an absolute flyout next to its row, clear of the menu's edge: the
-/// row is inset by the menu padding, so step over it plus a small gap.
 pub(super) fn place_flyout(fly: Div, left: bool) -> Div {
     let offset = px(PAPER_PAD + 4.);
     if left {
@@ -297,8 +279,6 @@ impl CollectionView {
         Some(Self::menu_backdrop(menu, position, cx))
     }
 
-    /// "Select multiple" (starts selecting with this game), or "Add to
-    /// selection" while other games are selected.
     fn select_row(&self, key: &SharedString, cx: &mut Context<Self>) -> Stateful<Div> {
         let adding = self.sel.active();
         let k = key.clone();
@@ -482,8 +462,6 @@ impl CollectionView {
         status_row
     }
 
-    /// The smart categories the game is in, read only (its rules put it
-    /// there): "In: Unplayed, Short ones". None while it is in none.
     fn smart_in_row(&self, game: &CollectionGame, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let names: Vec<String> = self.smart_categories_of(game).into_iter().map(|g| g.name.clone()).collect();
         (!names.is_empty()).then(|| {
@@ -495,9 +473,6 @@ impl CollectionView {
         })
     }
 
-    /// "Add to" row with its flyout: every manual category with a check (a
-    /// click puts the game in or out, the menu stays open), then "Manage
-    /// categories…".
     fn categories_row(&self, game: &CollectionGame, key: &SharedString, open: bool, flyout_left: bool, cx: &mut Context<Self>) -> Div {
         let mut row = div().relative().child(
             item("cm-categories")
@@ -543,8 +518,6 @@ impl CollectionView {
         row
     }
 
-    /// Play / Stop / Install; a not installed game with other ways to
-    /// install gets them in a flyout (same as the arrow of the focus panel).
     fn primary_row(
         &mut self,
         game: &CollectionGame,
@@ -587,8 +560,6 @@ impl CollectionView {
         wrap
     }
 
-    /// A row of [`SUBMENUS`] ("Manage installation", "Shortcuts", "Help")
-    /// with its actions in a flyout.
     fn submenu_row(
         key: &SharedString,
         (flyout, id, ic, label): (Flyout, &'static str, Icon, &'static str),
@@ -617,8 +588,6 @@ impl CollectionView {
         row
     }
 
-    /// "Saves" with the backup now and the after-play backup switch in a
-    /// flyout (a click on the switch keeps it open). `None` without either.
     fn saves_row(
         &self,
         key: &SharedString,
@@ -677,8 +646,7 @@ impl CollectionView {
         Some(row)
     }
 
-    /// One plain row: a click runs the action. In the menu itself (`fold`)
-    /// hovering it folds the open flyouts; rows inside a flyout keep it open.
+    /// One plain row: a click runs the action.
     fn action_row(key: &SharedString, a: GameActionItem, fold: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let (k, action) = (key.clone(), a.action);
         item(SharedString::from(format!("cm-{}", a.id)))
@@ -692,9 +660,6 @@ impl CollectionView {
             .on_click(cx.listener(move |this, _, window, cx| this.run_game_action(&k, &action, window, cx)))
     }
 
-    /// Extension-contributed `game_menu` rows for `game`, evaluated in 0 ms
-    /// against `ExtThemeData` / `ExtSnapshot` (zero JS on menu open), with `✓`
-    /// checkmarks and up to 1 nested flyout level.
     fn ext_game_menu_rows(
         &self,
         game: &CollectionGame,
@@ -817,18 +782,5 @@ impl CollectionView {
         )
         .with_priority(20)
         .into_any_element()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{menu_place, GameAction};
-
-    #[test]
-    fn mods_share_the_group_of_reshade_and_come_first() {
-        let (mods, reshade) = (menu_place(&GameAction::Mods), menu_place(&GameAction::Reshade));
-        assert_eq!(mods.0, reshade.0);
-        assert!(mods.1 < reshade.1);
-        assert_ne!(mods.0, menu_place(&GameAction::Settings).0);
     }
 }

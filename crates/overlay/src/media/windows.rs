@@ -1,7 +1,6 @@
 //! The system media transport controls (`heronite_platform::media`): every
 //! app that shows in Windows' volume flyout (Spotify, Apple Music, a
-//! browser's tab playing media). Their thumbnails come as bytes: each is
-//! kept as a file in the art folder, so the panel loads it like a cover.
+//! browser's tab playing media).
 
 use std::path::Path;
 
@@ -10,8 +9,7 @@ use heronite_platform::media::{self as native, Command, MediaSession};
 use super::{art_file, base_id, keep_art, unique_ids, Action, Art, Playback, Player};
 
 /// The players worth showing (see [`super::shown`]); Windows' current
-/// session counts as the one used last. `None` when the media controls
-/// cannot be asked.
+/// session counts as the one used last.
 pub fn read(art_dir: &Path) -> Option<Vec<Player>> {
     let key = |s: &MediaSession| format!("{}\u{1f}{}\u{1f}{}\u{1f}{}", s.app_id, s.title, s.artist, s.album);
     let mut sessions = native::sessions(|s| !s.title.is_empty() && !art_file(art_dir, &key(s)).exists())

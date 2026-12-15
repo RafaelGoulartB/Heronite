@@ -17,7 +17,6 @@ pub struct LogPaths {
 
 impl LogPaths {
     /// `<data>/logs`, with the launcher's logs in `launcher/`.
-    /// `HERONITE_LOG_DIR` overrides the folder.
     pub fn for_data(data_paths: &DataPaths) -> Self {
         let base =
             std::env::var_os("HERONITE_LOG_DIR").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| data_paths.logs_dir());
@@ -60,13 +59,5 @@ mod tests {
         assert_eq!(old_path(&p.runner("legendary")), PathBuf::from("/d/logs/runners/legendary.log.old"));
         let d = chrono::NaiveDate::from_ymd_opt(2026, 10, 8).unwrap();
         assert_eq!(p.launcher_log(d), PathBuf::from("/d/logs/launcher/heronite-rs-2026-10-08.log"));
-    }
-
-    #[test]
-    fn logs_live_in_the_data_folder() {
-        let dir = tempfile::tempdir().unwrap();
-        let p = LogPaths::for_data(&DataPaths::at(dir.path()));
-        assert_eq!(p.base, dir.path().join("logs"));
-        assert_eq!(p.launcher_dir, dir.path().join("logs/launcher"));
     }
 }

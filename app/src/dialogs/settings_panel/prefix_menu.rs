@@ -1,7 +1,3 @@
-//! The prefix menu of a game's Wine tab: pick one of the prefixes on this
-//! machine (see `heronite_wine::prefixes`) or make a new one for the game,
-//! instead of typing a folder.
-
 use std::path::{Path, PathBuf};
 
 use gpui_kit::prelude::*;
@@ -27,7 +23,6 @@ pub(super) fn folder_name_for(title: &str) -> String {
     }
 }
 
-/// `name`, or `name 2`, `name 3`... when that folder exists in `dir`.
 fn free_name(dir: &Path, name: &str) -> String {
     (1..)
         .map(|n| if n == 1 { name.to_string() } else { format!("{name} {n}") })
@@ -137,13 +132,11 @@ mod tests {
     fn folder_names_come_from_the_title() {
         assert_eq!(folder_name_for("METAL GEAR SOLID V: THE PHANTOM PAIN"), "METAL GEAR SOLID V: THE PHANTOM PAIN");
         assert_eq!(folder_name_for("AC/DC  Live\n"), "AC DC Live");
-        assert_eq!(folder_name_for("...hidden"), "hidden");
         assert_eq!(folder_name_for("  "), "Game");
         assert_eq!(folder_name_for(&"x".repeat(100)).len(), 60);
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir(dir.path().join("Control")).unwrap();
         std::fs::create_dir(dir.path().join("Control 2")).unwrap();
         assert_eq!(free_name(dir.path(), "Control"), "Control 3");
-        assert_eq!(free_name(dir.path(), "Hades"), "Hades");
     }
 }

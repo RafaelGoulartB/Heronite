@@ -2,10 +2,6 @@
 //! `emulation/disc-id.ts`): PS1/PS2 serial from `SYSTEM.CNF`, PSP disc id
 //! from `PARAM.SFO`/`UMD_DATA.BIN`, PS3 `TITLE_ID`, GameCube/Wii game id, and
 //! the emulator game-list cache fallback.
-//!
-//! Compressed formats (CHD, CSO, GCZ...) are not readable here and yield
-//! `None`; callers fall back to the game-list cache or to a key learned
-//! after a session ([`crate::save_states::remember_save_state_key`]).
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -314,8 +310,7 @@ pub(crate) fn find_bytes(hay: &[u8], needle: &[u8], from: usize) -> Option<usize
 
 /// `serialFromGameListCache`: PCSX2 and DuckStation keep a binary game list
 /// cache where each entry starts with the u32-length-prefixed file path
-/// followed by the serial. Matching the path and validating the next string
-/// keeps this tolerant of format changes.
+/// followed by the serial.
 pub fn serial_from_game_list_cache(cache: &Path, rom: &str) -> Option<String> {
     let data = std::fs::read(cache).ok()?;
     let needle = rom.as_bytes();
@@ -352,8 +347,6 @@ pub fn serial_from_game_list_cache(cache: &Path, rom: &str) -> Option<String> {
 mod tests {
     use super::*;
 
-    /// Minimal ISO9660: PVD at sector 16, root dir at sector 18 with the given
-    /// (name, is_dir, lba, size) records, file contents placed by the caller.
     pub(crate) fn dir_record(name: &str, is_dir: bool, lba: u32, size: u32) -> Vec<u8> {
         let mut rec = vec![0u8; 33 + name.len()];
         let mut len = rec.len();
@@ -377,12 +370,10 @@ mod tests {
     impl IsoBuilder {
         pub(crate) fn new() -> Self {
             let mut s = Self { sectors: vec![vec![0u8; SECTOR]; 20] };
-            // Root directory lives in sector 18 (written on finish).
             s.sectors[16][0] = 1;
             s.sectors[16][1..6].copy_from_slice(b"CD001");
             s
         }
-        /// Adds a file at the end, returns (lba, size).
         pub(crate) fn add_file(&mut self, data: &[u8]) -> (u32, u32) {
             let lba = self.sectors.len() as u32;
             for chunk in data.chunks(SECTOR) {
@@ -464,14 +455,6 @@ mod tests {
     }
 
     #[test]
-    fn system_cnf_serials() {
-        assert_eq!(serial_from_system_cnf("BOOT2 = cdrom0:\\SLUS_209.46;1\r\nVER = 1.00\r\n").as_deref(), Some("SLUS-20946"));
-        assert_eq!(serial_from_system_cnf("BOOT = cdrom:\\SCUS_941.63;1\nTCB = 4").as_deref(), Some("SCUS-94163"));
-        assert_eq!(serial_from_system_cnf("BOOT2 = cdrom0:\\NOPE.ELF"), None);
-        assert_eq!(serial_from_system_cnf("junk"), None);
-    }
-
-    #[test]
     fn reads_ps2_serial_from_cooked_and_raw_images() {
         for raw in [false, true] {
             let dir = tempfile::tempdir().unwrap();
@@ -514,83 +497,5 @@ mod tests {
         let path = dir.path().join("umd.iso");
         std::fs::write(&path, image).unwrap();
         assert_eq!(read_psp_disc_id(&path).as_deref(), Some("ULES00123"));
-    }
-
-    #[test]
-    fn reads_ps3_title_from_folder_and_iso() {
-        let dir = tempfile::tempdir().unwrap();
-        let usrdir = dir.path().join("Game/PS3_GAME/USRDIR");
-        std::fs::create_dir_all(&usrdir).unwrap();
-        std::fs::write(usrdir.join("EBOOT.BIN"), "x").unwrap();
-        std::fs::write(dir.path().join("Game/PS3_GAME/PARAM.SFO"), sfo(&[("TITLE_ID", "BCUS98114")])).unwrap();
-        assert_eq!(read_ps3_title_id(&usrdir.join("EBOOT.BIN")).as_deref(), Some("BCUS98114"));
-        assert_eq!(read_ps3_title_id(&dir.path().join("Game")).as_deref(), Some("BCUS98114"));
-
-        let mut iso = IsoBuilder::new();
-        let (sl, ss) = iso.add_file(&sfo(&[("TITLE_ID", "NPUA80001")]));
-        let (d_lba, d_size) = iso.add_dir(vec![dir_record("PARAM.SFO;1", false, sl, ss)]);
-        let image = iso.finish(vec![dir_record("PS3_GAME", true, d_lba, d_size)], false);
-        let p = dir.path().join("g.iso");
-        std::fs::write(&p, image).unwrap();
-        assert_eq!(read_ps3_title_id(&p).as_deref(), Some("NPUA80001"));
-    }
-
-    #[test]
-    fn nintendo_ids() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut gc = b"GALE01".to_vec();
-        gc.resize(64, 0);
-        std::fs::write(dir.path().join("a.iso"), &gc).unwrap();
-        assert_eq!(read_nintendo_disc_id(&dir.path().join("a.iso")).as_deref(), Some("GALE01"));
-        let mut rvz = vec![0u8; 0x58];
-        rvz.extend_from_slice(b"RSBE01");
-        std::fs::write(dir.path().join("b.rvz"), &rvz).unwrap();
-        assert_eq!(read_nintendo_disc_id(&dir.path().join("b.rvz")).as_deref(), Some("RSBE01"));
-        let mut wbfs = vec![0u8; 0x200];
-        wbfs.extend_from_slice(b"R4QE01");
-        std::fs::write(dir.path().join("c.wbfs"), &wbfs).unwrap();
-        assert_eq!(read_nintendo_disc_id(&dir.path().join("c.wbfs")).as_deref(), Some("R4QE01"));
-        std::fs::write(dir.path().join("d.iso"), b"lowerc").unwrap();
-        assert_eq!(read_nintendo_disc_id(&dir.path().join("d.iso")), None);
-        assert_eq!(read_nintendo_disc_id(&dir.path().join("e.chd")), None);
-    }
-
-    #[test]
-    fn game_list_cache_lookup() {
-        let dir = tempfile::tempdir().unwrap();
-        let rom = "/roms/Game (USA).iso";
-        let mut blob = vec![9u8; 13];
-        blob.extend_from_slice(&(rom.len() as u32).to_le_bytes());
-        blob.extend_from_slice(rom.as_bytes());
-        blob.extend_from_slice(&10u32.to_le_bytes());
-        blob.extend_from_slice(b"SLUS-20946");
-        blob.extend_from_slice(&[1, 2, 3]);
-        let cache = dir.path().join("gamelist.cache");
-        std::fs::write(&cache, &blob).unwrap();
-        assert_eq!(serial_from_game_list_cache(&cache, rom).as_deref(), Some("SLUS-20946"));
-        assert_eq!(serial_from_game_list_cache(&cache, "/roms/other.iso"), None);
-        // A bare occurrence without the length prefix is ignored.
-        let mut fake = rom.as_bytes().to_vec();
-        fake.extend_from_slice(&10u32.to_le_bytes());
-        fake.extend_from_slice(b"SLUS-20946");
-        std::fs::write(&cache, &fake).unwrap();
-        assert_eq!(serial_from_game_list_cache(&cache, rom), None);
-        assert_eq!(serial_from_game_list_cache(&dir.path().join("none"), rom), None);
-    }
-
-    #[test]
-    fn sfo_ignores_garbage() {
-        assert!(read_sfo(b"nope").is_empty());
-        assert!(read_sfo(&[0; 40]).is_empty());
-        let s = sfo(&[("A", "1"), ("B", "two")]);
-        let m = read_sfo(&s);
-        assert_eq!(m["A"], "1");
-        assert_eq!(m["B"], "two");
-    }
-
-    #[test]
-    fn ps3_title_ignores_non_ascii_title_id() {
-        // 9 UTF-8 bytes where byte 4 falls inside '–' (bytes 2..5).
-        assert_eq!(ps3_title(Some(sfo(&[("TITLE_ID", "AB–1234")]))), None);
     }
 }

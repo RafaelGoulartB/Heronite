@@ -1,10 +1,3 @@
-//! "Add game" / "Edit game": Heroic's sideload dialog (`SideloadDialog` +
-//! the platform and Wine selectors of `InstallModal`) for the Collection. Adds
-//! a native Linux program, a Windows program (Wine/Proton) or a browser game
-//! to `sideload_apps/library.json` the way Heroic does, and edits or removes
-//! such games later. The file formats live in `heronite_data::sideload`; the
-//! pure rules of the form in [`logic`].
-
 mod actions;
 mod art;
 mod console;
@@ -41,15 +34,12 @@ use logic::*;
 pub(crate) use logic::{clean_title, default_wine, install_folder, suggested_prefix};
 use picker::{ImagePicker, Slot};
 
-/// Id of the store note in `ui-state.json` once "Got it" hides it.
 const STORE_NOTE: &str = "add-game-stores";
 
 #[derive(Clone, Debug)]
 pub enum Mode {
     Add,
     Edit(String),
-    /// "Install manually" of a game from the library: the Add form (Wine,
-    /// prefix, "Run Installer First") with the game's title and art filled in.
     Install(Prefill),
 }
 
@@ -72,8 +62,6 @@ enum Select {
     Wine,
 }
 
-/// The form's fields, to tell whether anything was typed since it opened.
-/// The Wine pick is left out: it is filled in by itself once the list loads.
 #[derive(Clone, Default, PartialEq)]
 struct FormState {
     texts: [String; 9],
@@ -106,50 +94,34 @@ pub struct AddGameDialog {
     bottle: String,
     fullscreen: bool,
     platform: SideloadPlatform,
-    /// The user picked the platform; executable detection stops changing it.
     platform_manual: bool,
     open_select: Option<Select>,
     shared_prefix: bool,
-    /// Adding: the note about store games, until "Got it" hides it for good.
     store_note: bool,
-    /// The art slot whose menu (find, search, file, address, remove) is open.
     art_menu: Option<Slot>,
-    /// The art slot under the pointer: a click on it toggles its menu, so the
-    /// menu's click-outside leaves that click alone.
     art_hover: Option<Slot>,
     /// The art slot whose address field shows under the images (until it
     /// loses focus).
     art_address: Option<Slot>,
-    /// A new game in the sandbox (`heroniteSandbox`): its installer too.
     sandbox: bool,
     show_wine: bool,
-    /// Last prefix this dialog suggested (typing over it stops suggestions).
     last_suggested: String,
-    /// Last title the executable gave (typing over it stops it following).
     last_auto_title: String,
     wine_list: Option<Vec<WineInstallation>>,
     wine: Option<WineInstallation>,
     images: Entity<DialogImages>,
     picker: Option<(Entity<ImagePicker>, Subscription)>,
-    /// "Use an install script": the script's faces shown in place of the form.
     script: Option<(Entity<ScriptInstallDialog>, [Subscription; 2])>,
-    /// `runAs` the game had when it was opened for editing.
     existing_run_as: Option<String>,
-    /// Looking for art on the network.
     finding: bool,
     auto_art_tried: Option<String>,
     saving: bool,
     installer_running: bool,
-    /// The form as it opened (after the stored values were filled in).
     initial: FormState,
-    /// Asking whether to throw away what was typed.
     confirm_discard: bool,
-    /// Edit mode: asking to remove the game.
     confirm_remove: bool,
     remove_prefix_too: bool,
-    /// Wine prefix of the edited game when it may be deleted with it.
     removable_prefix: Option<String>,
-    /// Why `removable_prefix` is kept anyway: other games use it.
     prefix_shared: Option<String>,
     error: String,
     notice: String,
@@ -378,7 +350,6 @@ impl AddGameDialog {
         }
     }
 
-    /// Something was typed or changed since the dialog opened.
     fn dirty(&self, cx: &App) -> bool {
         self.form_state(cx) != self.initial
     }
@@ -427,8 +398,6 @@ impl AddGameDialog {
         cx.notify();
     }
 
-    /// Shows an install script's faces in place of the form (back arrow or
-    /// Esc returns to it; the install keeps going either way).
     fn open_script(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let ctx = self.ctx.clone();
         let view = cx.new(|cx| ScriptInstallDialog::inside_add_game(ctx, window, cx));
@@ -452,8 +421,6 @@ impl AddGameDialog {
         matches!(self.mode, Mode::Edit(_))
     }
 
-    /// Text above the form: the store warning when adding, what to do when
-    /// installing.
     fn top_note(&self) -> Option<&'static str> {
         match self.mode {
             Mode::Add => Some(tr!(
@@ -473,7 +440,6 @@ impl AddGameDialog {
         }
     }
 
-    /// How the game starts, as the form has it now.
     fn start<'a>(&self, exe: &'a str, folder: &'a str, command: &'a str) -> Start<'a> {
         if self.platform == SideloadPlatform::Linux && self.by_command {
             Start::Command { folder, command }
@@ -482,7 +448,6 @@ impl AddGameDialog {
         }
     }
 
-    /// What the form still needs before it can be saved, as a sentence.
     fn missing_now(&self, cx: &App) -> Option<&'static str> {
         let url = normalize_url(&text_of(&self.url, cx));
         let (exe, folder, command) = (text_of(&self.exe, cx), text_of(&self.folder, cx), text_of(&self.command, cx));

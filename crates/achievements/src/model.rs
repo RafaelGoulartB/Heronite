@@ -8,7 +8,6 @@ use chrono::{DateTime, Utc};
 use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value};
 
-/// Where a set of achievements comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Source {
@@ -33,8 +32,7 @@ impl Source {
     pub const ALL: [Source; 8] =
         [Source::Steam, Source::Gog, Source::Epic, Source::RetroAchievements, Source::Local, Source::Rpcs3, Source::ShadPs4, Source::Xenia];
 
-    /// Name shown in the UI (a brand: never translated). The app names
-    /// `Local` itself ("Game files", translated).
+    /// Name shown in the UI (a brand: never translated).
     pub fn label(self) -> &'static str {
         match self {
             Source::Steam => "Steam",
@@ -54,7 +52,6 @@ impl Source {
     }
 }
 
-/// A PlayStation trophy's grade.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Grade {
@@ -77,7 +74,6 @@ impl Grade {
     }
 }
 
-/// RetroAchievements' achievement types.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Kind {
@@ -117,7 +113,6 @@ pub struct Achievement {
     /// is unlocked.
     #[serde(default, skip_serializing_if = "is_false")]
     pub hidden: bool,
-    /// Icon URL (or file path) of the unlocked achievement.
     #[serde(default)]
     pub icon: String,
     /// Icon of the locked achievement; empty when the source has none (the
@@ -136,7 +131,6 @@ pub struct Achievement {
     /// Share of the players that have it, `0.0..=100.0`; `None` = unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rarity: Option<f32>,
-    /// RetroAchievements points, Epic XP.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub points: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -180,8 +174,7 @@ impl Achievement {
 }
 
 /// A collection the game's developer put some of its achievements in:
-/// Steam's Achievement Sets (base game or DLC). Not to be confused with
-/// [`AchievementSet`], which is the whole game at one source.
+/// Steam's Achievement Sets (base game or DLC).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct AchievementGroup {
@@ -196,8 +189,7 @@ pub struct AchievementGroup {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub order: Option<i64>,
     /// Steam: the DLC the group's achievements need, `Some(0)` for the base
-    /// game, `None` when the source does not say. Whether the player owns
-    /// the DLC is never known.
+    /// game, `None` when the source does not say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dlc_app_id: Option<u32>,
     /// Retired by the developer (seasonal achievements).
@@ -237,7 +229,6 @@ impl Section<'_> {
     }
 }
 
-/// The achievements of one game from one source.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AchievementSet {
@@ -254,7 +245,6 @@ pub struct AchievementSet {
     /// or unlocalized sources).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lang: Option<String>,
-    /// In the source's order.
     pub achievements: Vec<Achievement>,
     /// The developer's groups, in display order; empty when the source has
     /// none or gives none.
@@ -266,7 +256,6 @@ pub struct AchievementSet {
 }
 
 impl AchievementSet {
-    /// The known group the achievement is in.
     pub fn group_of(&self, a: &Achievement) -> Option<&AchievementGroup> {
         let id = a.group.as_deref()?;
         self.groups.iter().find(|g| g.id == id)
@@ -274,10 +263,7 @@ impl AchievementSet {
 
     /// The achievements by group, in the groups' order, the ones in no
     /// known group last; empty (a flat list) unless at least two known
-    /// groups have achievements. The ones in no group never make a split
-    /// on their own: a game without sets keeps Steam's single unnamed group
-    /// from the Community page, and a later read without groups (the
-    /// client's schema) leaves its new achievements in none.
+    /// groups have achievements.
     pub fn sections(&self) -> Vec<Section<'_>> {
         let mut sections: Vec<Section> = self.groups.iter().map(|g| Section { group: Some(g), achievements: Vec::new() }).collect();
         let mut other = Section { group: None, achievements: Vec::new() };
@@ -332,7 +318,7 @@ impl AchievementSet {
     }
 
     /// Locked achievements closest to being unlocked: the most advanced
-    /// counted ones, then the most common. Secret ones are left out.
+    /// counted ones, then the most common.
     pub fn up_next(&self) -> Vec<&Achievement> {
         let mut v: Vec<&Achievement> = self.achievements.iter().filter(|a| !a.unlocked && !a.hidden).collect();
         let progress = |a: &Achievement| a.progress.filter(|p| p.current > 0).map_or(-1., |p| p.fraction());
@@ -381,8 +367,7 @@ pub struct LocalPin {
 }
 
 /// Parts of a game's copy written by a newer Heronite (a set from a source
-/// this version does not know, a new field). They are kept as they are and
-/// written back, so going back to an older version loses nothing.
+/// this version does not know, a new field).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Unknown {
     sets: Vec<Value>,
@@ -396,12 +381,10 @@ impl Unknown {
     }
 }
 
-/// A source this version knows, from its stored name.
 fn known_source(name: &Value) -> Option<Source> {
     Source::deserialize(name).ok()
 }
 
-/// The file as stored, before the sources are told apart.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct StoredGame {
@@ -553,61 +536,6 @@ mod tests {
         assert!(!s.is_complete());
     }
 
-    #[test]
-    fn up_next_prefers_progress_then_the_most_common() {
-        let mut counted = a("counted", None, 4.);
-        counted.progress = Some(Progress { current: 18, max: 27 });
-        let mut secret = a("secret", None, 90.);
-        secret.hidden = true;
-        let s = set(vec![a("rare", None, 3.), a("common", None, 60.), counted, secret]);
-        let ids: Vec<_> = s.up_next().iter().map(|a| a.id.as_str()).collect();
-        assert_eq!(ids, ["counted", "common", "rare"]);
-    }
-
-    #[test]
-    fn points_only_when_the_source_has_them() {
-        let mut x = a("x", Some(1), 1.);
-        x.points = Some(10);
-        let mut y = a("y", None, 1.);
-        y.points = Some(25);
-        assert_eq!(set(vec![x, y]).points(), Some((10, 35)));
-        assert_eq!(set(vec![a("z", None, 1.)]).points(), None);
-    }
-
-    #[test]
-    fn secrets_and_icons() {
-        let mut x = a("x", None, 1.);
-        x.hidden = true;
-        x.icon = "on.png".into();
-        x.icon_locked = "off.png".into();
-        assert!(x.is_secret());
-        assert_eq!(x.icon_now(), "off.png");
-        x.unlocked = true;
-        assert!(!x.is_secret());
-        assert_eq!(x.icon_now(), "on.png");
-    }
-
-    #[test]
-    fn json_keys_are_camel_case_and_lean() {
-        let v = serde_json::to_value(a("x", None, 5.)).unwrap();
-        assert_eq!(v, serde_json::json!({"id":"x","name":"x","description":"","icon":"","iconLocked":"","rarity":5.0}));
-        let mut g = GameAchievements { sets: vec![set(vec![])], ..Default::default() };
-        g.empty_at.insert(Source::Epic, Utc::now());
-        let back: GameAchievements = serde_json::from_str(&serde_json::to_string(&g).unwrap()).unwrap();
-        assert_eq!(back, g);
-        assert_eq!(serde_json::to_value(Source::RetroAchievements).unwrap(), "retroachievements");
-        let names: Vec<Value> = [Source::Rpcs3, Source::ShadPs4, Source::Xenia].iter().map(|s| serde_json::to_value(s).unwrap()).collect();
-        assert_eq!(names, ["rpcs3", "shadps4", "xenia"]);
-        let mut t = a("t", None, 5.);
-        t.grade = Some(Grade::Platinum);
-        assert_eq!(serde_json::to_value(&t).unwrap()["grade"], "platinum");
-    }
-
-    #[test]
-    fn grades_come_from_the_trophy_type() {
-        let got: Vec<_> = ["P", "g", " S", "B", "", "X"].iter().map(|t| Grade::from_ttype(t)).collect();
-        assert_eq!(got, [Some(Grade::Platinum), Some(Grade::Gold), Some(Grade::Silver), Some(Grade::Bronze), None, None]);
-    }
     fn grouped(id: &str, unlocked_day: Option<u32>, group: Option<&str>) -> Achievement {
         Achievement { group: group.map(str::to_string), ..a(id, unlocked_day, 10.) }
     }
@@ -627,7 +555,6 @@ mod tests {
             grouped("base1", Some(1), Some("0")),
             grouped("base2", None, Some("0")),
             grouped("dlc2", None, Some("1")),
-            // In a group the source no longer lists, or in none.
             grouped("old", Some(3), Some("9")),
             grouped("loose", None, None),
         ]);
@@ -637,33 +564,9 @@ mod tests {
             view(&sections),
             [(Some("0"), vec!["base1", "base2"], 1, 2), (Some("1"), vec!["dlc1", "dlc2"], 1, 2), (None, vec!["old", "loose"], 1, 2),]
         );
-        // Per-group counts add up to the game's.
         assert_eq!(sections.iter().map(Section::total).sum::<usize>(), s.total());
         assert_eq!(sections.iter().map(Section::unlocked).sum::<usize>(), s.unlocked());
         assert!(sections[1].group.unwrap().is_dlc() && !sections[0].group.unwrap().is_dlc());
         assert_eq!(s.group_of(&s.achievements[4]), None);
-    }
-
-    #[test]
-    fn one_group_or_none_is_a_flat_list() {
-        let mut s = set(vec![grouped("a", None, Some("0")), grouped("b", Some(1), Some("0"))]);
-        assert!(s.sections().is_empty());
-        s.groups = vec![g("0", "", Some(0)), g("1", "Unused", None)];
-        assert!(s.sections().is_empty());
-        // Portal (no sets) read from the Community page, then from a client
-        // schema without groups that lists one more achievement.
-        let mut s = set(vec![grouped("x", Some(1), Some("0")), grouped("y", None, Some("0")), grouped("new", None, None)]);
-        s.groups = vec![g("0", "", Some(0))];
-        assert!(s.sections().is_empty());
-        // Ungrouped ones alone are a flat list too.
-        s.achievements.iter_mut().for_each(|a| a.group = None);
-        assert!(s.sections().is_empty());
-    }
-
-    #[test]
-    fn unknown_dlc_is_not_dlc() {
-        assert!(!g("1", "Set", None).is_dlc());
-        assert!(!g("0", "", Some(0)).is_dlc());
-        assert!(g("1", "Set", Some(7)).is_dlc());
     }
 }

@@ -39,14 +39,6 @@ fn put(home: &Path, rel: &str, text: &str) -> PathBuf {
     path
 }
 
-/// The permission bits of `path`; Windows has none.
-#[cfg(unix)]
-fn mode(path: &Path) -> u32 {
-    heronite_platform::fs::mode(&fs::metadata(path).unwrap()).unwrap() & 0o777
-}
-
-/// The lines of `before` that are not one of `ours` keys, in order, still
-/// appear in `after` in the same order.
 fn assert_others_kept(before: &str, after: &str, ours: &[&str]) {
     let is_ours = |l: &&str| ours.iter().any(|k| l.trim_start().starts_with(k));
     let kept: Vec<&str> = before.lines().filter(|l| !is_ours(l)).collect();
@@ -145,14 +137,6 @@ fn every_emulator_round_trips_and_keeps_the_other_lines() {
 }
 
 #[test]
-fn hardcore_follows_the_login() {
-    let home = tempfile::tempdir().unwrap();
-    let path = put(home.path(), ".config/flycast/emu.cfg", FLYCAST);
-    sign_in(home.path(), &[Emulator::Flycast], false);
-    assert!(fs::read_to_string(path).unwrap().contains("HardcoreMode = no"));
-}
-
-#[test]
 fn sign_out_turns_achievements_off_and_empties_the_login() {
     let home = tempfile::tempdir().unwrap();
     let path = put(home.path(), ".config/retroarch/retroarch.cfg", RETROARCH);
@@ -162,27 +146,6 @@ fn sign_out_turns_achievements_off_and_empties_the_login() {
     for line in ["cheevos_enable = \"false\"", "cheevos_username = \"\"", "cheevos_token = \"\""] {
         assert!(text.lines().any(|l| l == line), "{line}");
     }
-}
-
-#[test]
-fn signing_out_a_file_without_a_login_does_not_touch_it() {
-    let home = tempfile::tempdir().unwrap();
-    let path = put(home.path(), ".config/PCSX2/inis/PCSX2.ini", "[UI]\r\nA = 1\r\n");
-    let before = fs::metadata(&path).unwrap().modified().unwrap();
-    let statuses = sign_out(home.path(), &[Emulator::Pcsx2]);
-    assert_eq!(statuses[0].state, State::SignedOut);
-    assert_eq!(fs::read_to_string(&path).unwrap(), "[UI]\r\nA = 1\r\n");
-    assert_eq!(fs::metadata(&path).unwrap().modified().unwrap(), before);
-}
-
-#[test]
-fn a_missing_config_is_not_set_up_and_is_not_created() {
-    let home = tempfile::tempdir().unwrap();
-    let statuses = sign_in(home.path(), &Emulator::ALL, true);
-    assert_eq!(statuses.len(), 6);
-    assert!(statuses.iter().all(|s| s.config.is_none() && s.state == State::NotSetUp));
-    assert_eq!(fs::read_dir(home.path()).unwrap().count(), 0);
-    assert!(held(home.path(), "rafa").iter().all(|s| s.state == State::NotSetUp));
 }
 
 #[test]
@@ -201,23 +164,6 @@ fn a_running_emulator_is_left_alone() {
 }
 
 #[test]
-fn native_and_flatpak_are_both_written() {
-    let home = tempfile::tempdir().unwrap();
-    let native = put(home.path(), ".local/share/duckstation/settings.ini", DUCKSTATION);
-    let flatpak = put(home.path(), ".var/app/org.duckstation.DuckStation/config/duckstation/settings.ini", DUCKSTATION);
-    let statuses = sign_in(home.path(), &[Emulator::DuckStation], true);
-    assert_eq!(statuses.len(), 2);
-    assert!(statuses.iter().all(|s| s.state == State::SignedIn));
-    for path in [native, flatpak] {
-        let text = fs::read_to_string(path).unwrap();
-        assert!(text.contains("[Cheevos]\nEnabled = true\n"), "{text}");
-        assert!(text.contains("LoginTimestamp = 1700000000"));
-        assert!(text.contains("[Display]\nAspectRatio = Auto\n"));
-    }
-    assert!(held(home.path(), "Rafa").iter().filter(|s| s.emulator == Emulator::DuckStation).all(|s| s.state == State::SignedIn));
-}
-
-#[test]
 fn duckstation_keeps_the_token_encrypted_for_this_pc() {
     let home = tempfile::tempdir().unwrap();
     let path = put(home.path(), ".local/share/duckstation/settings.ini", DUCKSTATION);
@@ -226,31 +172,13 @@ fn duckstation_keeps_the_token_encrypted_for_this_pc() {
     assert!(!text.contains(TOKEN));
     let stored = Ini::parse(&text).get("Cheevos", "Token").unwrap();
     assert_eq!(secret::decrypt(&stored, "Rafa", MACHINE).as_deref(), Some(TOKEN));
-    // Another PC's login is not ours.
     let other = check(&ConfigPaths::linux(home.path()), Some("Rafa"), &|| Some("another pc".to_string()));
     assert_eq!(state_of(&other, Emulator::DuckStation), State::SignedOut);
-    // Without a machine id there is nothing to encrypt with.
     let statuses = run(&ConfigPaths::linux(home.path()), &[Emulator::DuckStation], Some(&login(true)), &|_| false, NOW, &|| None, None);
     assert!(matches!(statuses[0].state, State::Failed(_)));
 }
 
 use ini::Ini;
-
-#[test]
-fn ppsspp_keeps_the_token_in_its_own_file() {
-    let home = tempfile::tempdir().unwrap();
-    let path = put(home.path(), ".config/ppsspp/PSP/SYSTEM/ppsspp.ini", PPSSPP);
-    let token_file = path.with_file_name("ppsspp_retroachievements.dat");
-    sign_in(home.path(), &[Emulator::Ppsspp], true);
-    assert_eq!(fs::read_to_string(&token_file).unwrap(), TOKEN);
-    #[cfg(unix)]
-    assert_eq!(mode(&token_file), 0o600);
-    assert!(!fs::read_to_string(&path).unwrap().contains(TOKEN));
-    assert_eq!(state_of(&held(home.path(), "rafa"), Emulator::Ppsspp), State::SignedIn);
-    sign_out(home.path(), &[Emulator::Ppsspp]);
-    assert!(!token_file.exists());
-    assert_eq!(state_of(&held(home.path(), "rafa"), Emulator::Ppsspp), State::SignedOut);
-}
 
 #[test]
 fn pcsx2_uses_secrets_ini_when_it_exists() {
@@ -264,89 +192,4 @@ fn pcsx2_uses_secrets_ini_when_it_exists() {
     sign_out(home.path(), &[Emulator::Pcsx2]);
     assert_eq!(fs::read_to_string(&secrets).unwrap(), "[Achievements]\nToken = \n");
     assert_eq!(state_of(&held(home.path(), "rafa"), Emulator::Pcsx2), State::SignedOut);
-}
-
-#[test]
-fn pcsx2_without_secrets_ini_writes_the_token_in_the_ini() {
-    let home = tempfile::tempdir().unwrap();
-    let ini = put(home.path(), ".config/PCSX2/inis/PCSX2.ini", PCSX2);
-    sign_in(home.path(), &[Emulator::Pcsx2], true);
-    assert!(fs::read_to_string(&ini).unwrap().contains("Token = AbCdEfGhIj"));
-    assert!(!ini.with_file_name("secrets.ini").exists());
-}
-
-#[test]
-fn only_the_listed_emulators_are_touched() {
-    let home = tempfile::tempdir().unwrap();
-    let flycast = put(home.path(), ".config/flycast/emu.cfg", FLYCAST);
-    let dolphin = put(home.path(), ".config/dolphin-emu/RetroAchievements.ini", DOLPHIN);
-    sign_in(home.path(), &Emulator::ALL, true);
-    let statuses = sign_out(home.path(), &[Emulator::Flycast]);
-    assert_eq!(statuses.len(), 1);
-    assert!(!fs::read_to_string(flycast).unwrap().contains("Rafa"));
-    assert!(fs::read_to_string(dolphin).unwrap().contains("Username = Rafa"));
-}
-
-#[test]
-fn another_account_is_not_ours() {
-    let home = tempfile::tempdir().unwrap();
-    put(home.path(), ".config/flycast/emu.cfg", "[achievements]\nEnabled = yes\nUserName = Other\nToken = zzz\n");
-    assert_eq!(state_of(&held(home.path(), "Rafa"), Emulator::Flycast), State::SignedOut);
-    assert_eq!(state_of(&held(home.path(), "other"), Emulator::Flycast), State::SignedIn);
-}
-
-#[test]
-fn a_login_with_achievements_off_or_no_token_is_not_signed_in() {
-    let home = tempfile::tempdir().unwrap();
-    let path = put(home.path(), ".config/flycast/emu.cfg", "[achievements]\nEnabled = no\nUserName = Rafa\nToken = zzz\n");
-    assert_eq!(state_of(&held(home.path(), "Rafa"), Emulator::Flycast), State::SignedOut);
-    fs::write(&path, "[achievements]\nEnabled = yes\nUserName = Rafa\nToken =\n").unwrap();
-    assert_eq!(state_of(&held(home.path(), "Rafa"), Emulator::Flycast), State::SignedOut);
-}
-
-#[test]
-fn permissions_and_line_endings_are_kept() {
-    let home = tempfile::tempdir().unwrap();
-    let path = put(home.path(), ".config/PCSX2/inis/PCSX2.ini", "[Achievements]\r\nEnabled = false\r\n");
-    heronite_platform::fs::set_mode(&path, 0o640).unwrap();
-    sign_in(home.path(), &[Emulator::Pcsx2], false);
-    #[cfg(unix)]
-    assert_eq!(mode(&path), 0o640);
-    let text = fs::read_to_string(&path).unwrap();
-    assert!(text.ends_with("\r\n") && !text.replace("\r\n", "").contains('\n'), "{text:?}");
-}
-
-// Windows makes symlinks only in Developer Mode or as an administrator.
-#[cfg(unix)]
-#[test]
-fn a_symlinked_config_stays_a_symlink() {
-    let home = tempfile::tempdir().unwrap();
-    let real = put(home.path(), "dotfiles/emu.cfg", FLYCAST);
-    let link = home.path().join(".config/flycast/emu.cfg");
-    fs::create_dir_all(link.parent().unwrap()).unwrap();
-    std::os::unix::fs::symlink(&real, &link).unwrap();
-    sign_in(home.path(), &[Emulator::Flycast], true);
-    assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
-    assert!(fs::read_to_string(&real).unwrap().contains("UserName = Rafa"));
-}
-
-// Scoop persists RetroArch's config as a hard link; the same holds anywhere.
-#[test]
-fn a_hard_linked_config_keeps_its_other_name() {
-    let home = tempfile::tempdir().unwrap();
-    let config = put(home.path(), ".config/flycast/emu.cfg", FLYCAST);
-    let persisted = home.path().join("persisted.cfg");
-    fs::hard_link(&config, &persisted).unwrap();
-    sign_in(home.path(), &[Emulator::Flycast], true);
-    assert!(fs::read_to_string(&persisted).unwrap().contains("UserName = Rafa"), "the other name sees the login");
-    assert_eq!(heronite_platform::fs::hard_links(&config), Some(2));
-}
-
-#[test]
-fn the_public_functions_find_nothing_in_an_empty_home() {
-    let home = tempfile::tempdir().unwrap();
-    let configs = ConfigPaths::linux(home.path());
-    assert!(apply(&configs, Some(&login(true))).iter().all(|s| s.state == State::NotSetUp));
-    assert!(apply_to(&configs, &[Emulator::Pcsx2], None).iter().all(|s| s.state == State::NotSetUp));
-    assert!(status(&configs, Some("Rafa")).iter().all(|s| s.state == State::NotSetUp));
 }

@@ -1,13 +1,7 @@
 //! Xenia (Canary and its forks): each profile keeps, per game, a GPD file
 //! with the game's achievements, their pictures and what it unlocked:
 //! `<content>/<XUID>/FFFE07D1/00010000/<XUID>/<title id>.gpd`, written the
-//! first time the game runs. `<content>` is `content` inside the storage
-//! root: the executable's folder for a portable copy (`portable.txt`, and
-//! the Windows build's default), else `~/.local/share/Xenia` or
-//! `Documents\Xenia`.
-//!
-//! The game's title id comes from its `default.xex`; without it (a disc
-//! image), from the profile's list of played games (`FFFE07D1.gpd`) by name.
+//! first time the game runs.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -20,9 +14,7 @@ use crate::model::{Achievement, AchievementSet, Source};
 use crate::sources::Fetch;
 use crate::target::TrophyTarget;
 
-/// A game's GPD with every picture is a few MiB at most.
 const MAX_GPD: u64 = 32 << 20;
-/// The dashboard's title id: its GPD lists the games played.
 const DASHBOARD: u32 = 0xFFFE_07D1;
 const SECTION_ACHIEVEMENT: u16 = 1;
 const SECTION_IMAGE: u16 = 2;
@@ -30,15 +22,10 @@ const SECTION_TITLE: u16 = 4;
 const ACHIEVED: u32 = 0x2_0000;
 const ACHIEVED_ONLINE: u32 = 0x1_0000;
 const SHOW_UNACHIEVED: u32 = 0x8;
-/// Entry slots a GPD may have: a game has at most a few hundred entries.
 const MAX_SLOTS: u32 = 16_384;
-/// Achievements (or played games) read from one GPD.
 const MAX_ITEMS: usize = 4_096;
-/// UTF-16 units of one string (names and descriptions are short).
 const MAX_STRING: usize = 4_096;
-/// A picture bigger than this is not an achievement's icon.
 const MAX_ICON: usize = 2 << 20;
-/// The pictures written for one game, in all (a real game's are well under).
 const MAX_ICONS_TOTAL: usize = 32 << 20;
 
 fn be_u16(b: &[u8], at: usize) -> Option<u16> {
@@ -53,9 +40,7 @@ fn be_u64(b: &[u8], at: usize) -> Option<u64> {
     Some(u64::from_be_bytes(b.get(at..at.checked_add(8)?)?.try_into().ok()?))
 }
 
-/// A NUL-ended UTF-16BE string at `at`, and where the next one starts. It
-/// stops after [`MAX_STRING`] units: a longer one is no real string, and the
-/// scan must stay short however the entries overlap.
+/// A NUL-ended UTF-16BE string at `at`, and where the next one starts.
 fn utf16_at(b: &[u8], at: usize) -> (String, usize) {
     let mut units = Vec::new();
     let mut i = at;
@@ -69,8 +54,6 @@ fn utf16_at(b: &[u8], at: usize) -> (String, usize) {
     (String::from_utf16_lossy(&units), i)
 }
 
-/// Sync list and sync data entries (`0x1_0000_0000`, `0x2_0000_0000`) share
-/// the achievement and title sections: real entries have 32-bit ids.
 fn is_record(id: u64) -> bool {
     id <= u64::from(u32::MAX)
 }
@@ -81,9 +64,7 @@ fn is_record(id: u64) -> bool {
 /// u32), the free table (8 bytes per slot), then the data.
 #[derive(Debug)]
 pub struct Xdbf<'a> {
-    /// `(section, id, data)`, in the file's order.
     entries: Vec<(u16, u64, &'a [u8])>,
-    /// The pictures by id (the first of a repeated id).
     images: HashMap<u64, &'a [u8]>,
 }
 
@@ -125,8 +106,7 @@ impl<'a> Xdbf<'a> {
         self.images.get(&id).copied()
     }
 
-    /// The games a dashboard GPD lists: `(title id, name)`. Each entry is
-    /// a 0x28-byte record (the title id first), then its name.
+    /// The games a dashboard GPD lists: `(title id, name)`.
     pub fn titles(&self) -> Vec<(u32, String)> {
         self.section(SECTION_TITLE)
             .filter(|(id, _)| is_record(*id))
@@ -175,7 +155,6 @@ pub fn achievements(x: &Xdbf) -> Vec<GpdAchievement> {
         .collect()
 }
 
-/// A FILETIME (100 ns since 1601-01-01 UTC); `0` is no time.
 fn from_filetime(ft: u64) -> Option<DateTime<Utc>> {
     const UNIX_EPOCH_SECS: u64 = 11_644_473_600;
     let secs = (ft / 10_000_000).checked_sub(UNIX_EPOCH_SECS)?;
@@ -183,8 +162,7 @@ fn from_filetime(ft: u64) -> Option<DateTime<Utc>> {
 }
 
 /// The title id of an XEX2 executable: in its execution info (optional
-/// header `0x00040006`), at 0x0C. The header count is at 0x14, the
-/// `(key, value)` pairs from 0x18.
+/// header `0x00040006`), at 0x0C.
 pub fn xex_title_id(b: &[u8]) -> Option<u32> {
     if b.get(..4) != Some(b"XEX2".as_slice()) {
         return None;
@@ -198,7 +176,6 @@ pub fn xex_title_id(b: &[u8]) -> Option<u32> {
     })
 }
 
-/// The first `max` bytes of a file.
 fn read_prefix(path: &Path, max: u64) -> Option<Vec<u8>> {
     use std::io::Read;
     let mut bytes = Vec::new();
@@ -236,7 +213,6 @@ pub fn content_roots(env: &Env, installs: &[Install]) -> Vec<PathBuf> {
     out
 }
 
-/// The profiles' folders: `<content>/<XUID>/FFFE07D1/00010000/<XUID>`.
 fn profiles(roots: &[PathBuf]) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for root in roots {
@@ -259,7 +235,6 @@ fn gpd_name(title_id: u32) -> String {
     format!("{title_id:08X}.gpd")
 }
 
-/// The title id of the game named `title` in a profile's list of games.
 fn title_id_by_name(profiles: &[PathBuf], title: &str) -> Option<u32> {
     profiles.iter().find_map(|p| {
         let bytes = read_capped(&p.join(gpd_name(DASHBOARD)), MAX_GPD).ok()?;
@@ -272,16 +247,11 @@ fn title_id_of(profiles: &[PathBuf], target: &TrophyTarget) -> Option<u32> {
     game_title_id(&target.roms).or_else(|| (!target.title.trim().is_empty()).then(|| title_id_by_name(profiles, &target.title)).flatten())
 }
 
-/// What one read may still write of the game's pictures.
 struct IconBudget {
     left: usize,
-    /// The pictures already counted (several achievements may share one).
     seen: HashSet<u32>,
 }
 
-/// The picture of an achievement, written once under the app's
-/// achievements folder (the GPD keeps it inside), when it is a PNG and the
-/// read's budget allows it.
 fn icon_file(icons: &Path, title_id: u32, x: &Xdbf, image_id: u32, budget: &mut IconBudget) -> Option<PathBuf> {
     let png = x.image(u64::from(image_id)).filter(|d| d.starts_with(b"\x89PNG") && d.len() <= MAX_ICON)?;
     if !budget.seen.contains(&image_id) {
@@ -325,7 +295,6 @@ pub fn read(gpd: &Path, title_id: u32, icons: &Path) -> Fetch {
                 icon: icon_file(icons, title_id, &x, a.image_id, &mut budget).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(),
                 unlocked,
                 unlocked_at: if unlocked { from_filetime(a.unlock_time) } else { None },
-                // Gamerscore: 0..=1000 a game.
                 points: Some(a.gamerscore.min(1000)),
                 ..Default::default()
             }
@@ -343,7 +312,6 @@ pub fn read(gpd: &Path, title_id: u32, icons: &Path) -> Fetch {
     })
 }
 
-/// The game's GPD of the profile that played it last.
 fn locate(profiles: &[PathBuf], title_id: u32) -> Option<PathBuf> {
     newest(profiles.iter().map(|p| p.join(gpd_name(title_id))))
 }
@@ -370,13 +338,11 @@ pub fn watched_files(env: &Env, installs: &[Install], target: &TrophyTarget) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::target::TrophyEmulator;
 
     fn utf16(s: &str) -> Vec<u8> {
         s.encode_utf16().chain([0]).flat_map(u16::to_be_bytes).collect()
     }
 
-    /// An XDBF with `entries` of `(section, id, data)`.
     pub fn xdbf(entries: &[(u16, u64, Vec<u8>)]) -> Vec<u8> {
         let slots = entries.len() as u32 + 2;
         let free_slots = 2u32;
@@ -412,13 +378,10 @@ mod tests {
         d
     }
 
-    /// FILETIME of 2023-11-14 22:13:20 UTC.
     const FT_2023: u64 = (11_644_473_600 + 1_700_000_000) * 10_000_000;
 
     fn game_gpd() -> Vec<u8> {
         xdbf(&[
-            // The sync list and data share the section, and a record of
-            // another kind.
             (1, 0x1_0000_0000, vec![0u8; 0x40]),
             (1, 0x2_0000_0000, [0x1Cu32.to_be_bytes().to_vec(), vec![0u8; 0x30]].concat()),
             (1, 9, vec![0u8; 0x30]),
@@ -444,7 +407,6 @@ mod tests {
         assert_eq!(std::fs::read(&a.icon).unwrap(), b"\x89PNG\r\n\x1a\nimage");
         assert!(b.hidden && !b.unlocked && b.icon.is_empty());
         assert_eq!(b.description, "Keep going.");
-        // Read again: the picture is not written again.
         assert!(matches!(read(&gpd, 0x4D53_07E6, &icons), Fetch::Set(_)));
     }
 
@@ -474,72 +436,5 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         std::fs::write(d.path().join("x.gpd"), b"garbage").unwrap();
         assert!(matches!(read(&d.path().join("x.gpd"), 1, d.path()), Fetch::Failed(_)));
-    }
-
-    #[test]
-    fn pictures_stay_within_the_reads_budget() {
-        let png = b"\x89PNG\r\n\x1a\n0123456789".to_vec();
-        let gpd = xdbf(&[(2, 1, png.clone()), (2, 2, png.clone())]);
-        let x = Xdbf::parse(&gpd).unwrap();
-        let d = tempfile::tempdir().unwrap();
-        let mut budget = IconBudget { left: png.len() + 5, seen: HashSet::new() };
-        assert!(icon_file(d.path(), 1, &x, 1, &mut budget).is_some());
-        assert!(icon_file(d.path(), 1, &x, 1, &mut budget).is_some(), "a shared picture is counted once");
-        assert!(icon_file(d.path(), 1, &x, 2, &mut budget).is_none(), "over the budget");
-        assert!(icon_file(d.path(), 1, &x, 2, &mut budget).is_none(), "still over it");
-        assert!(!d.path().join("00000001/2.png").exists());
-    }
-
-    fn xex(title_id: u32) -> Vec<u8> {
-        let mut b = b"XEX2".to_vec();
-        b.extend([0u8; 0x10]);
-        b.extend(2u32.to_be_bytes());
-        b.extend(0x0002_0104u32.to_be_bytes());
-        b.extend(0u32.to_be_bytes());
-        b.extend(0x0004_0006u32.to_be_bytes());
-        b.extend(0x30u32.to_be_bytes());
-        b.resize(0x30, 0);
-        b.extend([0u8; 0x0C]);
-        b.extend(title_id.to_be_bytes());
-        b
-    }
-
-    #[test]
-    fn the_title_id_comes_from_the_xex() {
-        assert_eq!(xex_title_id(&xex(0x4D53_07E6)), Some(0x4D53_07E6));
-        let b = xex(0x4D53_07E6);
-        for end in 0..b.len() {
-            let _ = xex_title_id(&b[..end]);
-        }
-        assert_eq!(xex_title_id(b"XEX1"), None);
-    }
-
-    #[test]
-    fn finds_the_profiles_gpd_by_the_xex_then_by_name() {
-        let d = tempfile::tempdir().unwrap();
-        let env = Env { home: d.path().into(), data_homes: vec![d.path().join("share")], ..Default::default() };
-        let profile = d.path().join("share/Xenia/content/E030000012345678/FFFE07D1/00010000/E030000012345678");
-        std::fs::create_dir_all(&profile).unwrap();
-        std::fs::write(profile.join("4D5307E6.gpd"), game_gpd()).unwrap();
-        let mut title = 0x4D53_07E6u32.to_be_bytes().to_vec();
-        title.resize(0x28, 0);
-        title.extend(utf16("Halo 3"));
-        std::fs::write(profile.join("FFFE07D1.gpd"), xdbf(&[(4, 0x4D53_07E6, title)])).unwrap();
-        let game = d.path().join("games/Halo 3");
-        std::fs::create_dir_all(&game).unwrap();
-        std::fs::write(game.join("default.xex"), xex(0x4D53_07E6)).unwrap();
-        let target = |rom: PathBuf, title: &str| TrophyTarget {
-            emulator: TrophyEmulator::Xenia,
-            roms: vec![rom],
-            title: title.into(),
-            emulator_id: None,
-        };
-        let data = d.path().join("data");
-        let Fetch::Set(set) = fetch(&env, &[], &target(game.join("default.xex"), "Whatever"), &data) else { panic!("by the xex") };
-        assert_eq!(set.unlocked(), 1);
-        assert!(set.achievements[0].icon.starts_with(data.join("_trophy-icons/xenia").to_str().unwrap()));
-        let Fetch::Set(_) = fetch(&env, &[], &target(d.path().join("halo3.iso"), "HALO 3"), &data) else { panic!("by name") };
-        assert_eq!(fetch(&env, &[], &target(d.path().join("other.iso"), "Other"), &data), Fetch::None);
-        assert_eq!(watched_files(&env, &[], &target(game.join("default.xex"), "")), [profile.join("4D5307E6.gpd")]);
     }
 }

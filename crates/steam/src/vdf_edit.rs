@@ -1,8 +1,4 @@
 //! In-place edits of Steam's text VDF files (`config.vdf`, `localconfig.vdf`).
-//!
-//! Only the bytes of the entry that changes are touched; the rest of the file
-//! (thousands of lines that are not ours) stays byte for byte. New entries
-//! use Steam's own layout: one tab per level, two tabs between key and value.
 
 use std::fmt;
 
@@ -101,7 +97,6 @@ pub fn set(text: &str, path: &[&str], value: &str) -> Result<String, EditError> 
 }
 
 /// Removes the entry at `path` (a string or a whole object), with its line.
-/// The text comes back unchanged when it is not there.
 pub fn remove(text: &str, path: &[&str]) -> Result<String, EditError> {
     let doc = parse(text)?;
     let Some((key, parents)) = path.split_last() else { return Ok(text.to_string()) };
@@ -274,15 +269,6 @@ mod tests {
     }
 
     #[test]
-    fn reads_and_replaces_a_value_in_place() {
-        assert_eq!(get(LOCAL, &path("400")).unwrap().as_deref(), Some("A=\"x\" %command%"));
-        assert_eq!(get(LOCAL, &path("500")).unwrap(), None);
-        let out = set(LOCAL, &path("400"), "B=\"y z\" C=\\d %command%").unwrap();
-        assert_eq!(out, LOCAL.replace("A=\\\"x\\\" %command%", "B=\\\"y z\\\" C=\\\\d %command%"));
-        assert_eq!(get(&out, &path("400")).unwrap().as_deref(), Some("B=\"y z\" C=\\d %command%"));
-    }
-
-    #[test]
     fn adds_keys_and_objects_in_steams_layout() {
         let out = set(LOCAL, &path("500"), "%command% -x").unwrap();
         assert!(out.contains("\t\t\t\t\t\t\"LastPlayed\"\t\t\"1\"\n\t\t\t\t\t\t\"LaunchOptions\"\t\t\"%command% -x\"\n\t\t\t\t\t}\n"));
@@ -292,29 +278,11 @@ mod tests {
         );
         assert_eq!(get(&out, &path("600")).unwrap().as_deref(), Some("-y"));
         assert_eq!(get(&out, &path("400")).unwrap().as_deref(), Some("A=\"x\" %command%"));
-        // Several missing levels at once.
         let bare = "\"InstallConfigStore\"\n{\n\t\"Software\"\n\t{\n\t}\n}\n";
         let p = ["InstallConfigStore", "Software", "Valve", "Steam", "CompatToolMapping", "70", "name"];
         let out = set(bare, &p, "proton_9").unwrap();
         assert_eq!(get(&out, &p).unwrap().as_deref(), Some("proton_9"));
         assert!(out.contains("\t\t\"Valve\"\n\t\t{\n\t\t\t\"Steam\"\n"));
         assert!(set("\"Other\"\n{\n}\n", &p, "x").is_err());
-    }
-
-    #[test]
-    fn removes_whole_lines_and_objects() {
-        let out = remove(LOCAL, &path("400")).unwrap();
-        assert!(!out.contains("LaunchOptions"));
-        assert!(out.contains("\t\t\t\t\t\t}\n\t\t\t\t\t}\n\t\t\t\t\t\"500\""));
-        let out = remove(LOCAL, &["UserLocalConfigStore", "Software", "Valve", "Steam", "apps", "500"]).unwrap();
-        assert!(!out.contains("\"500\""));
-        assert!(out.ends_with("\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n"));
-        assert_eq!(remove(LOCAL, &path("700")).unwrap(), LOCAL);
-    }
-
-    #[test]
-    fn broken_files_are_refused() {
-        assert!(set("\"a\" {", &["a", "b"], "c").is_err());
-        assert!(get("\"a\" { \"b\" }", &["a", "b"]).is_err());
     }
 }

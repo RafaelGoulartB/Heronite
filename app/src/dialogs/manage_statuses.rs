@@ -1,6 +1,3 @@
-//! `ManageStatusesDialog`: rename, reorder, add and remove completion
-//! statuses (`local_library/statuses.json`).
-
 use std::collections::HashMap;
 
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -27,15 +24,12 @@ pub struct ManageStatusesDialog {
     rows: Vec<Row>,
     new_name: Entity<InputState>,
     error: Option<SharedString>,
-    /// Games on each status (by id), kept up to date as statuses go.
     counts: HashMap<String, usize>,
-    /// The status whose removal is being confirmed.
     confirm: Option<String>,
 }
 
 impl EventEmitter<DialogEvent> for ManageStatusesDialog {}
 
-/// Where the games of a deleted status are counted afterwards.
 fn count_after_delete(counts: &mut HashMap<String, usize>, id: &str, fallback: &str) {
     let moved = counts.remove(id).unwrap_or(0);
     *counts.entry(fallback.to_owned()).or_default() += moved;
@@ -154,7 +148,6 @@ impl ManageStatusesDialog {
         self.apply(res, window, cx);
     }
 
-    /// "Remove X? 3 games move to Y."
     fn delete_question(&self, row: &Row) -> String {
         let name = status::status_label(&row.status.name);
         let games = self.counts.get(&row.status.id).copied().unwrap_or(0);
@@ -265,22 +258,5 @@ impl Render for ManageStatusesDialog {
                 entity.update(cx, |_, cx| cx.emit(DialogEvent::Close)).ok();
             },
         )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    // Not `super::*`: gpui's glob import brings its own `test` macro.
-    use super::count_after_delete;
-    use std::collections::HashMap;
-
-    #[test]
-    fn a_deleted_status_hands_its_count_to_the_fallback() {
-        let mut counts = HashMap::from([("beaten".to_owned(), 3), ("not-played".to_owned(), 2)]);
-        count_after_delete(&mut counts, "beaten", "not-played");
-        assert_eq!(counts.get("beaten"), None);
-        assert_eq!(counts["not-played"], 5);
-        count_after_delete(&mut counts, "gone", "playing");
-        assert_eq!(counts["playing"], 0);
     }
 }

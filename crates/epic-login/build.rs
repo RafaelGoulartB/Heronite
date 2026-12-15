@@ -1,11 +1,3 @@
-//! Windows resources of `heronite-epic-login.exe`: Heronite's icon (the
-//! title bar, the taskbar and Explorer), the version information (file
-//! properties, Task Manager's name for it) and the application manifest
-//! (per-monitor DPI awareness, Windows 10/11, no elevation). Nothing on other
-//! systems.
-//!
-//! The window loads its icon from resource id 1.
-
 use std::path::Path;
 
 fn main() {
@@ -26,9 +18,6 @@ fn main() {
     embed_resource::compile(&rc, embed_resource::NONE).manifest_required().unwrap_or_else(|e| panic!("login.rc: {e}"));
 }
 
-/// `path` as the resource compiler reads it: it takes backslashes in strings
-/// as escapes (forward slashes work as separators) and does not understand
-/// `\\?\` (from canonicalize).
 fn rc_path(path: &Path) -> String {
     let path = path.canonicalize().unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     println!("cargo:rerun-if-changed={}", path.display());
@@ -36,8 +25,7 @@ fn rc_path(path: &Path) -> String {
     path.strip_prefix(r"\\?\").unwrap_or(&path).replace('\\', "/")
 }
 
-/// `0.18.0` -> `0,18,0,0`; a pre-release or build suffix is left out of the
-/// numeric version, the text versions keep it.
+/// `0.18.0` -> `0,18,0,0`; a pre-release or build suffix is left out of the numeric version, the text versions keep it.
 fn numeric_version(version: &str) -> String {
     let mut parts: Vec<u16> = version.split(['-', '+']).next().unwrap_or("").split('.').map(|p| p.parse().unwrap_or(0)).take(4).collect();
     parts.resize(4, 0);

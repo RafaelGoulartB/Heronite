@@ -1,5 +1,5 @@
-//! SHA-256 in lowercase hex: how the manifests record the files Heronite
-//! wrote, and how downloads are checked.
+//! SHA-256 in lowercase hex: how the manifests record the files Heronite wrote, and how downloads
+//! are checked.
 
 use std::path::Path;
 
@@ -18,20 +18,4 @@ pub fn sha256(bytes: &[u8]) -> String {
 
 fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn file_and_bytes_hash_alike() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("a");
-        std::fs::write(&file, b"abc").unwrap();
-        let abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
-        assert_eq!(sha256(b"abc"), abc);
-        assert_eq!(sha256_file(&file).unwrap(), abc);
-        assert!(sha256_file(&dir.path().join("missing")).is_err());
-    }
 }

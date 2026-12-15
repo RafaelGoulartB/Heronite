@@ -58,9 +58,7 @@ pub trait Http: Send + Sync {
     fn send(&self, req: Request) -> Result<Response>;
 }
 
-/// The network, through ureq. Redirects are not followed here:
-/// [`super::api::token`] follows the ones that stay on `accounts.ea.com`,
-/// with the cookies each one sets.
+/// The network, through ureq.
 pub struct Net {
     agent: ureq::Agent,
 }

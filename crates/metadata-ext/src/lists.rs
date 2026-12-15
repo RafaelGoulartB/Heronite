@@ -1,30 +1,4 @@
-//! The lists of extensions the gallery shows ("Get more sources"): the
-//! app's own list ([`HERONITE_LIST`]) and the ones the user added
-//! (`settings.metadata.extensionLists`). Each is fetched with the service's
-//! `Http` (so tests point it at a fixture server), checked strictly
-//! (`index.rs`) and its last good copy kept in
-//! `store_cache/extensions/metadata/` with the time it was read, so the
-//! gallery opens offline with that copy.
-//!
-//! A list may also be a file on this computer ([`ListLocation::File`]: a
-//! debug build's own list is `mirror/metadata/index.json` of a clone of
-//! heronite-addons next to the repository, and `HERONITE_EXTENSIONS_INDEX`
-//! may name one). It is read as strictly, without the network and without a kept
-//! copy, and its entries' files come from the folders beside it, never from
-//! their `url`s.
-//!
-//! Installing an entry downloads its two files, or its one zip for an entry
-//! that names a `package` (or reads them beside a list on this computer:
-//! `<id>/` for the two files; the zip by its file name or `<id>.zip`, else
-//! the folder `<id>/` as a working copy, for a package), checks every
-//! SHA-256 and size against the list, then goes through the same `inspect` → `install` path as a file: [`prepare`] gives the [`PackageInfo`] the user confirms, refusing a
-//! manifest that is not what the entry says (another id, version or kind,
-//! more fields, a host the entry does not list, adult while the entry is
-//! not); [`install_prepared`] installs it and records the list it came
-//! from. Nothing updates by itself: [`updates`] only says which installed
-//! extensions their list offers in a newer version.
-//!
-//! Everything is blocking (network, files): call it from a worker thread.
+//! The lists of extensions the gallery shows ("Get more sources").
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -61,25 +35,17 @@ pub fn current_address(url: &str) -> &str {
     }
 }
 
-/// The longest a list or one of an entry's files may take to come.
 const TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Why a list could not be read now, added or removed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ListError {
-    /// The address is not `https` (or has a user and password).
     NotHttps,
-    /// No answer (offline, DNS, timeout).
     Unreachable(String),
-    /// The server answered with this status (404: nothing there).
     Status(u16),
-    /// Over [`MAX_INDEX_BYTES`].
     TooLarge,
-    /// Not a list this build reads, or a wrong one.
     Invalid(IndexError),
-    /// The list is in use already.
     AlreadyAdded,
-    /// Saving the settings failed.
     Io(String),
     /// A list on this computer cannot be opened or read; the text says
     /// which file and why.
@@ -262,8 +228,6 @@ impl Lists {
     }
 }
 
-/// A list on this computer, read now. No copy is kept: the file is always
-/// at hand, and a copy would only hide that it changed or went.
 fn local_copy(url: &str, builtin: bool, path: &Path) -> ListCopy {
     match read_list_file(path) {
         Ok((_, index)) => ListCopy { url: url.to_owned(), builtin, index: Some(index), read_at: Some(SystemTime::now()), error: None },
@@ -280,8 +244,6 @@ fn local_copy(url: &str, builtin: bool, path: &Path) -> ListCopy {
 pub fn origin_among(lists: &Lists, in_use: &[(String, bool)], list: Option<&str>) -> Origin {
     match list {
         None => Origin::File,
-        // Before the app's own: a debug build's own list is a file, and
-        // what came from it is not from the Heronite list.
         Some(u) if is_local(u) => Origin::Local(u.to_owned()),
         Some(u) if current_address(u) == HERONITE_LIST => Origin::Heronite,
         Some(u) if u == lists.builtin || in_use.iter().any(|(x, _)| x == u) => Origin::List(u.to_owned()),
@@ -293,11 +255,8 @@ pub fn origin_among(lists: &Lists, in_use: &[(String, bool)], list: Option<&str>
 /// words what was checked.
 pub use heronite_package::lists::Origin;
 
-/// GETs `url` with the app's user agent, at most `max` bytes, without
-/// following redirects (a list could move to plain `http` otherwise).
-/// `public`: only to a public address ([`crate::net::public_client`]), for
-/// an entry's files, whose addresses whoever keeps the list chose (a test
-/// serves its origins itself).
+/// GETs `url` with the app's user agent, at most `max` bytes, without following redirects (a list
+/// could move to plain `http` otherwise).
 fn get(http: &Http, url: &str, max: u64, public: bool) -> Result<Vec<u8>, ListError> {
     let resp = send(http, url, max, public)?;
     if !resp.ok() {
@@ -306,7 +265,6 @@ fn get(http: &Http, url: &str, max: u64, public: bool) -> Result<Vec<u8>, ListEr
     Ok(resp.body)
 }
 
-/// One GET of [`get`], answered as it came (a redirect included).
 fn send(http: &Http, url: &str, max: u64, public: bool) -> Result<Response, ListError> {
     let (to, routed) = http.route(url);
     let client = if public && !routed { crate::net::public_client() } else { http };
@@ -319,14 +277,8 @@ fn send(http: &Http, url: &str, max: u64, public: bool) -> Result<Response, List
     })
 }
 
-/// The most redirects a package's address may take: a release asset's
-/// address answers with one to where it is stored.
 const MAX_PACKAGE_REDIRECTS: usize = 4;
 
-/// [`get`] for a package's zip (public addresses only), following a few
-/// redirects, each to an `https` address: a release's file on GitHub, say,
-/// is served from another host. What comes is checked against the list's
-/// SHA-256 anyway; the redirects only decide where it is asked.
 fn get_package(http: &Http, url: &str, max: u64) -> Result<Vec<u8>, ListError> {
     let mut at = url.to_owned();
     for _ in 0..=MAX_PACKAGE_REDIRECTS {
@@ -410,17 +362,11 @@ pub struct Prepared {
     pub info: PackageInfo,
     /// The list's address (or path, [`ListLocation::key`]).
     pub list: String,
-    /// Deleted with it.
     _dir: Folder,
-    /// What is inspected and installed: `_dir` with the two files (or a
-    /// package's files), or the package's zip in it.
     path: PathBuf,
-    /// The address (or path) of its manifest, or of its package, recorded
-    /// as where it came from.
     from: String,
 }
 
-/// A folder of downloaded files, deleted with it.
 #[derive(Debug)]
 struct Folder(PathBuf);
 
@@ -431,12 +377,10 @@ impl Drop for Folder {
 }
 
 fn download(http: &Http, file: &IndexFile, name: &str) -> Result<Vec<u8>, ExtensionError> {
-    // One byte over: a longer file is caught here rather than read whole.
     let fetched =
         if name.ends_with(".zip") { get_package(http, &file.url, file.size + 1) } else { get(http, &file.url, file.size + 1, true) };
     let bytes = match fetched {
         Ok(b) => b,
-        // Larger than the list says: not the file it names.
         Err(ListError::TooLarge) => return Err(ExtensionError::Checksum(name.to_owned())),
         Err(e) => return Err(ExtensionError::Download(format!("{name}: {e}"))),
     };
@@ -444,7 +388,6 @@ fn download(http: &Http, file: &IndexFile, name: &str) -> Result<Vec<u8>, Extens
     Ok(bytes)
 }
 
-/// Whether `bytes` are the file the list names: its size and SHA-256.
 fn as_listed(bytes: &[u8], file: &IndexFile, name: &str) -> Result<(), ExtensionError> {
     if !file.matches(bytes) {
         return Err(ExtensionError::Checksum(name.to_owned()));
@@ -482,26 +425,17 @@ fn read_beside(root: &Path, dir: &Path, file: &IndexFile, name: &str) -> Result<
         return Err(ExtensionError::UnexpectedFile(path.display().to_string()));
     }
     let mut bytes = Vec::new();
-    // One byte over: a longer file is caught without reading it whole.
     std::fs::File::open(&real).and_then(|f| f.take(file.size + 1).read_to_end(&mut bytes)).map_err(missing)?;
     as_listed(&bytes, file, name)?;
     Ok(bytes)
 }
 
-/// An entry's files, fetched and checked against its list.
 enum Fetched {
-    /// `source.toml` and `source.js`.
     Two { manifest: Vec<u8>, script: Vec<u8> },
-    /// The bytes of its package's zip.
     Zip(Vec<u8>),
-    /// A package's files, read from the folder `<id>/` beside a list on
-    /// this computer (an author's working copy, before the zip is made).
     Files(Vec<(String, Vec<u8>)>),
 }
 
-/// The name of a package's zip: the last part of its address when that is
-/// a plain `.zip` name, else `<id>.zip`. A list on this computer keeps it
-/// beside itself under that name.
 fn zip_name(entry: &IndexEntry, package: &IndexFile) -> String {
     let last = url::Url::parse(&package.url).ok().and_then(|u| u.path_segments()?.next_back().map(str::to_owned)).unwrap_or_default();
     let plain = last.len() > 4
@@ -517,8 +451,6 @@ fn zip_name(entry: &IndexEntry, package: &IndexFile) -> String {
     }
 }
 
-/// The files of `entry` of the list at `list`, checked, and where they
-/// came from.
 fn entry_files(service: &MetadataService, list: &str, entry: &IndexEntry) -> Result<(Fetched, String), ExtensionError> {
     match (ListLocation::of(list), &entry.package) {
         (ListLocation::Address(_), None) => Ok((
@@ -550,8 +482,6 @@ fn entry_files(service: &MetadataService, list: &str, entry: &IndexEntry) -> Res
     }
 }
 
-/// A package beside a list on this computer: its zip (by [`zip_name`],
-/// then `<id>.zip`), checked as a download is, or else the folder `<id>/`.
 fn local_package(
     index: &Path,
     root: &Path,
@@ -567,9 +497,6 @@ fn local_package(
         return Ok((Fetched::Zip(bytes), beside.join(name).display().to_string()));
     }
     if dir.is_dir() {
-        // The working copy has no zip to check against the list: it is read
-        // as a package (only its own files, no links) and checked against
-        // the entry by what it says, nothing outside the list's folder.
         let real = dir.canonicalize().map_err(|e| ExtensionError::NotAPackage(format!("{}: {e}", dir.display())))?;
         if !real.starts_with(root) {
             return Err(ExtensionError::UnsafePath(format!("{} leaves the list's folder", dir.display())));
@@ -580,7 +507,6 @@ fn local_package(
     Err(ExtensionError::MissingFile(format!("{} or {}/", names[0], entry.id)))
 }
 
-/// Whether the package read from the files is what `entry` says.
 fn check_as_listed(info: &PackageInfo, entry: &IndexEntry) -> Result<(), ExtensionError> {
     let wrong = |what: String| Err(ExtensionError::NotAsListed(what));
     if info.id != entry.id {
@@ -636,8 +562,6 @@ pub fn prepare(service: &MetadataService, list: &str, entry: &IndexEntry) -> Res
             zip
         }
         Fetched::Files(files) => {
-            // Top-level names of a package only (`package::read` lets no
-            // other through).
             for (name, bytes) in files {
                 std::fs::write(dir.0.join(name), bytes).map_err(io)?;
             }

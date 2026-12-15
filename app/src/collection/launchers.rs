@@ -1,9 +1,3 @@
-//! The Collection's side of the other launchers' import
-//! (`services::launcher_imports`): the service starts with the Collection
-//! (and keeps the launchers turned on in sync), and the Collection reloads
-//! when their games come in or go. A game found in the Collection twice gets
-//! a toast whose Review opens Settings → Other launchers, where it is merged.
-
 use gpui_kit::*;
 use heronite_i18n::{tr, trn};
 

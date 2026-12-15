@@ -1,16 +1,3 @@
-//! Wine Manager page: browse the Proton builds of several sources (see
-//! `heronite_wine::Repository::offered`), install / update / remove them.
-//! Only the source on screen is checked for new releases (see
-//! `heronite_wine::checks`). Port of Heroic's `screens/WineManager`
-//! with this app's look. All work happens in `heronite_wine::WineManager`
-//! (background threads); its state is owned by this entity, which the
-//! Collection keeps alive, so downloads continue while another page is shown.
-//!
-//! Debug: `HERONITE_WINE_OFFLINE=1` disables every network request;
-//! `HERONITE_DEBUG_WINE=progress,confirm,ge,source=<type>,install=<version>` fakes an install in
-//! progress, an open removal confirmation, opens the GE-Proton or another source (`DW-Proton`),
-//! or runs a real install of `<version>` (use a fixture dir!) for screenshots.
-
 mod add_source;
 mod console;
 mod palette;
@@ -34,7 +21,6 @@ use crate::ui::fields;
 pub struct WineManagerPage {
     ctx: PageCtx,
     manager: WineManager,
-    /// Built-in and user-added sources, in display order.
     sources: Vec<Source>,
     source: Source,
     /// The Prefixes view is shown instead of the builds of `source`.
@@ -45,32 +31,20 @@ pub struct WineManagerPage {
     loaded: bool,
     search: Entity<InputState>,
     query: String,
-    /// Version whose removal awaits confirmation.
     confirm_remove: Option<String>,
-    /// The builds past the recommended and installed ones are listed
-    /// ("Other versions"); folded by default.
     show_other: bool,
     download_to_steam: bool,
-    /// The installed `-latest` builds update by themselves
-    /// (`services::proton_setup`).
     auto_update_latest: bool,
-    /// `WineManager::revision` last seen by `poll`.
     last_rev: u64,
-    /// The page is on screen (set by the Collection): decides how often `poll` runs.
     shown: bool,
-    /// The polling loop; set again when the page is shown, so it speeds up at once.
     poll_task: Option<Task<()>>,
     offline: bool,
-    /// GitHub refused to list the releases of these sources until then (Unix
-    /// seconds), keyed by source `kind`, shown while their list is empty.
     limited: HashMap<String, u64>,
     /// Screenshot helper: fake jobs shown instead of real ones.
     fake: HashMap<String, Job>,
-    /// Console mode: focused row, open sheet / keyboard, search text.
     console_list: crate::console::list::ListNav,
     layer: crate::console::Layer,
     console_query: String,
-    /// Palette command waiting for the release list (see `palette.rs`).
     palette_pending: Option<String>,
 }
 
@@ -161,8 +135,7 @@ impl WineManagerPage {
         this
     }
 
-    /// The Collection shows or hides the page. Hidden, the page still reports
-    /// finished jobs (toasts) but looks less often; shown, it polls again at once.
+    /// The Collection shows or hides the page.
     pub fn set_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
         if self.shown == shown {
             return;
@@ -174,9 +147,7 @@ impl WineManagerPage {
         }
     }
 
-    /// Polls the manager (progress, finished jobs). On screen: fast while busy.
-    /// Hidden only the finished jobs matter, and the background GE-Proton update
-    /// can start one at any time, so an idle hidden page looks every few seconds.
+    /// Polls the manager (progress, finished jobs).
     fn start_poll(&mut self, cx: &mut Context<Self>) {
         self.poll_task = Some(cx.spawn(async move |this, cx| loop {
             let Ok((busy, shown)) = this.update(cx, |this, cx| {
@@ -397,9 +368,6 @@ impl WineManagerPage {
         rows.iter().find(|r| r.version.ends_with("-latest")).or_else(|| rows.first()).map(|r| r.version.clone())
     }
 
-    /// The rows shown at first (the recommended build, the installed ones
-    /// and any being installed or removed) and the others, folded under
-    /// "Other versions". A search lists every match.
     fn split_rows(&self, rows: Vec<WineVersionInfo>) -> (Vec<WineVersionInfo>, Vec<WineVersionInfo>) {
         if !self.query.is_empty() {
             return (rows, Vec::new());

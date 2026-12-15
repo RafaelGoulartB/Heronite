@@ -1,10 +1,3 @@
-//! The Actions tab: Play and, under it, what the user adds to the game
-//! besides Play (`heronite_data::game_actions`), listed in the menu next to
-//! Play, the context menu, the palette and the console. All of it is one
-//! card of one-line rows; a row opens its editor in place (one at a time)
-//! and the others step back until it is saved or cancelled. Rows are
-//! reordered by dragging them.
-
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -33,7 +26,6 @@ pub(super) struct ActionsState {
 }
 
 pub(super) struct Editor {
-    /// `None`: a new action.
     pub(super) id: Option<String>,
     pub(super) name: Entity<InputState>,
     pub(super) kind: ActionKind,
@@ -103,7 +95,6 @@ impl GameSettingsDialog {
         cx.notify();
     }
 
-    /// Opens the editor on a new action of one of the empty menu's shortcuts.
     fn edit_new_action(&mut self, kind: ActionKind, name: &str, plays: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.edit_action(None, window, cx);
         if let Some(e) = self.actions.editor.as_mut() {
@@ -144,7 +135,6 @@ impl GameSettingsDialog {
         self.write_actions(list, cx);
     }
 
-    /// Puts `id` where the action at `to` is (a drop on that row).
     fn move_action_to(&mut self, id: &str, to: usize, cx: &mut Context<Self>) {
         let mut list = self.actions.list.clone();
         let Some(from) = list.iter().position(|a| a.id == id) else { return };
@@ -156,7 +146,6 @@ impl GameSettingsDialog {
         self.write_actions(list, cx);
     }
 
-    /// Saves the list off the UI thread; the Collection reloads it.
     fn write_actions(&mut self, list: Vec<Action>, cx: &mut Context<Self>) {
         if self.actions.saving {
             return;
@@ -186,8 +175,6 @@ impl GameSettingsDialog {
         cx.notify();
     }
 
-    /// "Ask how to play" switched: saved off the UI thread; the Collection
-    /// reloads it.
     fn toggle_ask(&mut self, cx: &mut Context<Self>) {
         let on = !self.actions.ask;
         self.actions.ask = on;
@@ -211,8 +198,6 @@ impl GameSettingsDialog {
         cx.notify();
     }
 
-    /// Under the card, once an action counts as playing: whether Play asks
-    /// which way to start the game.
     fn ask_card(&self, cx: &mut Context<Self>) -> Option<Div> {
         if !self.actions.list.iter().any(Action::plays) {
             return None;
@@ -268,8 +253,6 @@ impl GameSettingsDialog {
         div().flex().flex_col().gap(px(12.)).child(c).children(self.ask_card(cx))
     }
 
-    /// Play: what it starts, in one line. Local games open its editor here;
-    /// the others start the way they were added (a store, an emulator...).
     fn play_row(&self, open: bool, other_open: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let editable = self.launch.is_some();
         let summary = match self.launch.as_ref() {
@@ -339,7 +322,6 @@ impl GameSettingsDialog {
         )
     }
 
-    /// The row of the action being edited, above its editor: a click closes it.
     fn open_action_row(&self, name: SharedString, ic: Icon, cx: &mut Context<Self>) -> Stateful<Div> {
         let title = div().text_size(px(14.)).font_weight(theme::W_BOLD).text_color(theme::text_primary()).truncate().child(name);
         clickable(line("gs-action-open", tile(ic, false), title, None, icon(Icon::ExpandMore, px(18.), theme::text_muted()))).on_click(
@@ -369,7 +351,6 @@ impl GameSettingsDialog {
         clickable(row).on_click(cx.listener(|this, _, window, cx| this.edit_action(None, window, cx)))
     }
 
-    /// No actions yet: what they are for and a shortcut per common kind.
     fn empty_menu(&self, free: bool, cx: &mut Context<Self>) -> Div {
         let shortcuts = TEMPLATES.iter().enumerate().filter(|(_, t)| KINDS.contains(&t.kind)).map(|(i, t)| {
             let (kind, name, plays) = (t.kind, t.name, t.plays);
@@ -534,12 +515,10 @@ impl GameSettingsDialog {
     }
 }
 
-/// A shortcut of the empty menu: how the new action starts.
 struct Template {
     label: &'static str,
     icon: Icon,
     kind: ActionKind,
-    /// Its name ("" lets the file or address name it).
     name: &'static str,
     plays: bool,
 }
@@ -552,7 +531,6 @@ const TEMPLATES: [Template; 5] = [
     Template { label: "Other", icon: Icon::Add, kind: ActionKind::Program, name: "", plays: false },
 ];
 
-/// The translation of a template's text ("" stays empty).
 fn template_text(english: &'static str) -> &'static str {
     match english {
         "Mod manager" => tr!("Mod manager"),
@@ -564,13 +542,11 @@ fn template_text(english: &'static str) -> &'static str {
     }
 }
 
-/// A row being dragged to another place in the menu.
 struct ActionDrag {
     id: String,
     name: SharedString,
 }
 
-/// What follows the pointer while a row is dragged.
 struct ActionGhost(SharedString);
 
 impl Render for ActionGhost {
@@ -588,8 +564,6 @@ impl Render for ActionGhost {
     }
 }
 
-/// One row of the card: leading icon, a title over an optional dim line,
-/// trailing bits. Bleeds 8px into the card's padding so its hover fill has room.
 fn line(
     id: impl Into<ElementId>,
     leading: impl IntoElement,
@@ -624,7 +598,6 @@ fn clickable(row: Stateful<Div>) -> Stateful<Div> {
     row.cursor_pointer().hover(|s| s.bg(theme::ink_a(0.04)))
 }
 
-/// The square icon of a row (accent for Play).
 fn tile(ic: Icon, accent: bool) -> Div {
     let (bg, fg): (Hsla, Hsla) =
         if accent { (theme::accent().into(), theme::on_accent().into()) } else { (theme::ink_a(0.06), theme::text_muted().into()) };
@@ -635,7 +608,6 @@ fn separator() -> Div {
     div().h(px(1.)).w_full().bg(theme::row_separator())
 }
 
-/// "In the menu next to Play", with the drag hint while rows can move.
 fn menu_heading(can_drag: bool) -> Div {
     div()
         .flex()
@@ -649,7 +621,6 @@ fn menu_heading(can_drag: bool) -> Div {
         .when(can_drag, |d| d.child(div().text_color(theme::text_dim()).child(tr!("Drag to reorder"))))
 }
 
-/// "Playtime" on an action that starts as the game's session.
 fn playtime_pill(id: &str) -> Stateful<Div> {
     let c: Hsla = theme::success().into();
     div()

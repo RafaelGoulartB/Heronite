@@ -1,20 +1,3 @@
-//! The Xbox app's games (`heronite_xbox`): the Microsoft Store and PC Game
-//! Pass games installed on this PC as Windows packages, kept in the
-//! Collection. The service reads them a few seconds after the start, then
-//! every few minutes, and when asked (the Xbox page, the refresh button).
-//! A read walks the registry and a few small files; nothing is started.
-//! After a read, the games with no size yet (or updated since) are measured
-//! in the background (`heronite_xbox::size`), one at a time.
-//! The Collection reloads on [`XboxLibraryEvent::Synced`].
-//!
-//! With an Xbox account signed in (optional, Windows; Heronite signs in as
-//! its own app registration, `heronite_xbox::live::client_id`), the
-//! account is read after a package read, at most once an hour (or when
-//! asked): play time, last play, achievements, art, and the PC games played
-//! on it that are not installed here.
-//!
-//! `HERONITE_DISABLE_IDLE_JOBS` turns the timer off.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -36,7 +19,6 @@ pub enum XboxLibraryEvent {
     Synced(Report),
 }
 
-/// What a read found.
 #[derive(Clone, Debug, Default)]
 pub struct Found {
     pub xbox_app: bool,
@@ -47,7 +29,6 @@ pub struct Found {
 pub struct XboxLibrary {
     paths: DataPaths,
     pub syncing: bool,
-    /// A measure of the games' sizes runs.
     measuring: bool,
     /// Set when the service goes away: a measure stops.
     stop: Arc<AtomicBool>,
@@ -97,8 +78,7 @@ impl XboxLibrary {
         let client_id = live::client_id().filter(|_| cfg!(windows));
         let gamertag = client_id.as_ref().and_then(|_| account::load(&paths)).map(|a| a.gamertag().to_string());
         let mut account = AccountState { client_id, gamertag, ..Default::default() };
-        // `HERONITE_DEBUG_XBOX_ACCOUNT=signed|out` shows the account card in
-        // that state on any system, without Microsoft (for screenshots).
+        // `HERONITE_DEBUG_XBOX_ACCOUNT=signed|out` shows the account card in that state on any system, without Microsoft (for screenshots).
         if let Some(debug) = crate::env::value("HERONITE_DEBUG_XBOX_ACCOUNT") {
             account.client_id = Some("debug".into());
             account.gamertag = (debug == "signed").then(|| "Heronite Player".into());
@@ -165,8 +145,7 @@ impl XboxLibrary {
         cx.notify();
     }
 
-    /// Measures the games with no size yet, or updated since, and has the
-    /// Collection reload when one got a size.
+    /// Measures the games with no size yet, or updated since, and has the Collection reload when one got a size.
     fn measure(&mut self, games: Vec<XboxGame>, cx: &mut Context<Self>) {
         if self.measuring || games.is_empty() {
             return;
@@ -212,8 +191,7 @@ impl XboxLibrary {
         }
     }
 
-    /// Ends the sign-in with the address it ended on (the login window
-    /// prints it; the user may paste it), then reads the account.
+    /// Ends the sign-in with the address it ended on (the login window prints it; the user may paste it), then reads the account.
     pub fn finish_sign_in(&mut self, address: String, cx: &mut Context<Self>) {
         let (Some(client), Some(sign_in)) = (self.account.client_id.clone(), self.account.sign_in.clone()) else {
             self.account.last = Some(Err(tr!("Open the sign-in page first").to_string()));
@@ -332,9 +310,7 @@ impl XboxLibrary {
         cx.notify();
     }
 
-    /// Settings → Library brought back one of the Xbox app's games
-    /// (`removed_games::release` already let it in): the installed games and
-    /// the account are read now.
+    /// Settings → Library brought back one of the Xbox app's games (`removed_games::release` already let it in): the installed games and the account are read now.
     pub fn restored(&mut self, cx: &mut Context<Self>) {
         self.sync_quietly(cx);
         self.sync_account(true, cx);
@@ -358,8 +334,7 @@ impl Drop for XboxLibrary {
     }
 }
 
-/// Opens the Xbox app, or its page in the Microsoft Store when it is not
-/// installed.
+/// Opens the Xbox app, or its page in the Microsoft Store when it is not installed.
 pub fn open_xbox_app(installed: bool) -> std::io::Result<()> {
     if installed {
         heronite_platform::shell::open(format!(r"shell:AppsFolder\{}", heronite_xbox::XBOX_APP))
@@ -368,8 +343,7 @@ pub fn open_xbox_app(installed: bool) -> std::io::Result<()> {
     }
 }
 
-/// Opens a game's page in the Microsoft Store (where an Xbox game not
-/// installed here is installed): by its product id, else the Xbox app.
+/// Opens a game's page in the Microsoft Store (where an Xbox game not installed here is installed): by its product id, else the Xbox app.
 pub fn open_store_page(product_id: Option<&str>) -> std::io::Result<()> {
     let valid = product_id.filter(|p| !p.is_empty() && p.len() <= 16 && p.chars().all(|c| c.is_ascii_alphanumeric()));
     match valid {

@@ -1,7 +1,3 @@
-//! Off-UI-thread actions for [`ExtensionsManagerDialog`]: picking & inspecting
-//! a package file, downloading a list entry, installing what was approved,
-//! removing an extension, and adding/removing lists.
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 

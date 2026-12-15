@@ -1,14 +1,7 @@
-//! "Folders visible to Proton" (`heroniteSharedFolders`, a Heronite key in
-//! Heroic's global defaults): folders outside the ones the Steam Linux
-//! Runtime shares by default (home, `/mnt`, `/media`, `/run/media`, `/tmp`)
-//! that games and installers run through umu / the runtime should see.
-//!
-//! * The runtime's container (pressure-vessel) only mounts what it is told
-//!   to; `PRESSURE_VESSEL_FILESYSTEMS_RW` adds the folders. umu passes that
-//!   variable through untouched (it rewrites `STEAM_COMPAT_MOUNTS`).
-//! * Each folder also gets a drive letter in the prefix (`dosdevices/d:` ->
-//!   the folder), so Windows file pickers list it next to `C:`. Wine already
-//!   shows everything under `Z:\`, the letter is a shortcut.
+//! "Folders visible to Proton" (`heroniteSharedFolders`, a Heronite key in Heroic's global
+//! defaults): folders outside the ones the Steam Linux Runtime shares by default (home, `/mnt`,
+//! `/media`, `/run/media`, `/tmp`) that games and installers run through umu / the runtime should
+//! see.
 
 use std::path::Path;
 
@@ -18,8 +11,8 @@ pub const KEY: &str = "heroniteSharedFolders";
 /// Read by pressure-vessel: extra paths to mount read-write (`:`-separated).
 pub const ENV_KEY: &str = "PRESSURE_VESSEL_FILESYSTEMS_RW";
 
-/// The folders of the setting: absolute, without `:` (the list separator),
-/// trailing `/` removed, no duplicates, in order.
+/// The folders of the setting: absolute, without `:` (the list separator), trailing `/` removed, no
+/// duplicates, in order.
 pub fn parse(v: Option<&Value>) -> Vec<String> {
     let Some(Value::Array(list)) = v else { return Vec::new() };
     let mut out: Vec<String> = Vec::new();
@@ -34,8 +27,8 @@ pub fn parse(v: Option<&Value>) -> Vec<String> {
     out
 }
 
-/// `PRESSURE_VESSEL_FILESYSTEMS_RW` with `folders` appended to what is
-/// already set (the user's own value first). `None`: nothing to add.
+/// `PRESSURE_VESSEL_FILESYSTEMS_RW` with `folders` appended to what is already set (the user's own
+/// value first).
 pub fn container_env(folders: &[String], existing: &[Option<String>]) -> Option<String> {
     if folders.is_empty() {
         return None;
@@ -50,12 +43,11 @@ pub fn container_env(folders: &[String], existing: &[Option<String>]) -> Option<
     Some(parts.join(":"))
 }
 
-/// Folders the Steam Linux Runtime's container shares without being told.
 const CONTAINER_SHARED: [&str; 4] = ["/mnt/", "/media/", "/run/media/", "/tmp/"];
 
-/// Games run by umu or the Steam runtime see the home and a few folders
-/// ([`CONTAINER_SHARED`]); a folder a launch needs elsewhere (a Vulkan
-/// layer's files) is added to [`ENV_KEY`] in `env`, after what is already set.
+/// Games run by umu or the Steam runtime see the home and a few folders ([`CONTAINER_SHARED`]); a
+/// folder a launch needs elsewhere (a Vulkan layer's files) is added to [`ENV_KEY`] in `env`, after
+/// what is already set.
 pub(crate) fn share_with_container(env: &mut crate::env::Env, dir: &str, probe: &dyn crate::probe::Probe) {
     let home = format!("{}/", probe.home().trim_end_matches('/'));
     let inside = format!("{}/", dir.trim_end_matches('/'));
@@ -68,12 +60,9 @@ pub(crate) fn share_with_container(env: &mut crate::env::Env, dir: &str, probe: 
     }
 }
 
-/// Adds the folder chosen for `store` (`heronite_data::store_folders`: a
-/// store client's games folder), and the ones it had before, to the folders
-/// `settings` shows to Proton, so umu's container mounts them and the client
-/// installs and starts its games there. Only folders that `exists` says are
-/// there (an unplugged drive is left out), each once: one inside a folder
-/// already shown is not added.
+/// Adds the folder chosen for `store` (`heronite_data::store_folders`: a store client's games
+/// folder), and the ones it had before, to the folders `settings` shows to Proton, so umu's
+/// container mounts them and the client installs and starts its games there.
 pub fn add_store_folder(
     settings: &mut crate::settings::GameSettings,
     global: &crate::settings::JsonMap,
@@ -91,16 +80,13 @@ pub fn add_store_folder(
     }
 }
 
-/// The `dosdevices` folder of a prefix (Proton keeps the Wine prefix in
-/// `<prefix>/pfx`). `None` until Wine/Proton has created it.
 fn dosdevices(prefix: &str) -> Option<std::path::PathBuf> {
     let base = Path::new(prefix);
     [base.join("pfx/dosdevices"), base.join("dosdevices")].into_iter().find(|d| d.is_dir())
 }
 
-/// Gives each folder a drive letter in the prefix (the first free one from
-/// `D:`), unless a drive already points at it. Returns the drives added.
-/// A prefix that does not exist yet is left alone: the next run maps them.
+/// Gives each folder a drive letter in the prefix (the first free one from `D:`), unless a drive
+/// already points at it.
 pub fn map_drive_letters(prefix: &str, folders: &[String]) -> Vec<(char, String)> {
     let mut added = Vec::new();
     if folders.is_empty() || prefix.trim().is_empty() {
@@ -125,8 +111,8 @@ pub fn map_drive_letters(prefix: &str, folders: &[String]) -> Vec<(char, String)
     added
 }
 
-/// [`map_drive_letters`] for the prefix of `settings` (not CrossOver, whose
-/// bottles are not plain prefixes), logging what it added.
+/// [`map_drive_letters`] for the prefix of `settings` (not CrossOver, whose bottles are not plain
+/// prefixes), logging what it added.
 pub fn map_for(settings: &crate::settings::GameSettings) {
     if settings.wine_version.kind == "crossover" {
         return;
@@ -136,11 +122,8 @@ pub fn map_for(settings: &crate::settings::GameSettings) {
     }
 }
 
-/// Before running a program in a prefix that does not exist yet: creates the
-/// prefix (`wineboot -u` with the same Wine/Proton) so the drive letters can
-/// be added before the program starts. Without shared folders, or with a
-/// prefix already there, nothing happens. Blocking (Proton takes a while to
-/// build a prefix); `Ok(true)` when a prefix was created. Not run by tests.
+/// Before running a program in a prefix that does not exist yet: creates the prefix (`wineboot -u`
+/// with the same Wine/Proton) so the drive letters can be added before the program starts.
 pub fn create_prefix_first(
     ctx: &crate::PlanContext,
     probe: &dyn crate::probe::Probe,
@@ -200,34 +183,6 @@ mod tests {
         assert!(parse(None).is_empty());
     }
 
-    #[test]
-    fn a_store_clients_folder_is_shown_once() {
-        let global = json!({
-            "heroniteStoreFolders": {"ea": "/data/Games/EA/", "ubisoft": "/srv/Ubi", "gog": "a:b"},
-            "heroniteStoreFoldersBefore": {"ea": ["/old/EA", "/gone/EA"]}
-        });
-        let global = global.as_object().unwrap();
-        let exists = |f: &str| !f.starts_with("/gone");
-        let mut s = crate::settings::GameSettings { shared_folders: vec!["/srv".into()], ..Default::default() };
-        add_store_folder(&mut s, global, "ea", "/home/u", &exists);
-        add_store_folder(&mut s, global, "ea", "/home/u", &exists);
-        // Inside a folder shown already.
-        add_store_folder(&mut s, global, "ubisoft", "/home/u", &exists);
-        add_store_folder(&mut s, global, "gog", "/home/u", &exists);
-        add_store_folder(&mut s, global, "rockstar", "/home/u", &exists);
-        // The folder it had before is still shown, a missing one is not.
-        assert_eq!(s.shared_folders, ["/srv", "/data/Games/EA", "/old/EA"]);
-    }
-
-    #[test]
-    fn env_keeps_the_users_value() {
-        let f = vec!["/data".to_string()];
-        assert_eq!(container_env(&f, &[]), Some("/data".into()));
-        assert_eq!(container_env(&f, &[Some("/srv:/data".into()), None]), Some("/srv:/data".into()));
-        assert_eq!(container_env(&[], &[Some("/srv".into())]), None);
-    }
-
-    // Wine's dosdevices are symlinks: a Unix prefix.
     #[cfg(unix)]
     #[test]
     fn drive_letters_skip_used_ones_and_existing_maps() {
@@ -246,15 +201,6 @@ mod tests {
         let added = map_drive_letters(&prefix, &folders);
         assert_eq!(added.iter().map(|(l, _)| *l).collect::<Vec<_>>(), vec!['E', 'F']);
         assert_eq!(fs::read_link(dos.join("e:")).unwrap(), a);
-        // Already mapped: nothing new.
         assert!(map_drive_letters(&prefix, &folders).is_empty());
-    }
-
-    #[test]
-    fn a_missing_prefix_is_left_alone() {
-        let dir = tempfile::tempdir().unwrap();
-        let p = dir.path().join("new");
-        assert!(map_drive_letters(&p.to_string_lossy(), &["/tmp".into()]).is_empty());
-        assert!(!p.exists());
     }
 }

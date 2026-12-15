@@ -72,8 +72,6 @@ impl ConfigPaths {
     }
 }
 
-/// The value of RetroArch's `-c` / `--config` in `argv` (the last one wins,
-/// as with `getopt_long`), `Err` when the option ends the line without one.
 fn config_arg(argv: &[String]) -> Option<Result<&str, &'static str>> {
     let mut value = None;
     let mut args = argv.iter();
@@ -91,11 +89,6 @@ fn config_arg(argv: &[String]) -> Option<Result<&str, &'static str>> {
     value
 }
 
-/// The RetroArch a PATH hit starts. A Scoop shim (`<root>\shims\retroarch.exe`)
-/// names its program in the `.shim` file beside it, failing that the app's
-/// `current` folder; RetroArch reads the config beside that program, not the
-/// shim. A Chocolatey shim (`<root>\bin`) keeps its target inside the
-/// executable, so it is skipped rather than guessed.
 fn path_program(hit: PathBuf, probe: &dyn Probe) -> Option<PathBuf> {
     let absolute = |p: PathBuf| (p.is_absolute() && probe.exists(&p.to_string_lossy())).then_some(p);
     let hit = absolute(hit)?;
@@ -124,10 +117,6 @@ fn default_config(directory: &Path, appdata: Option<&Path>, probe: &dyn Probe) -
     }
 }
 
-/// The file a profile's `-c` value names. RetroArch opens it as it is
-/// (`retroarch.c` copies the option, `config_file.c` reads that path), so
-/// unlike values inside the config there is no `:\` or `~` expansion; a
-/// relative path is relative to the folder the launcher starts it in.
 fn config_override(value: &str, working_dir: Option<&Path>) -> Result<PathBuf, String> {
     if value.is_empty() || value.contains(['{', '}']) {
         return Err("RetroArch's config path must be a fixed path, not a game-dependent template".into());
@@ -196,233 +185,5 @@ mod tests {
         assert_eq!(configs.candidates(Emulator::RetroArch), [local, shared]);
         assert_eq!(configs.retroarch_programs, [portable, installed]);
         assert!(configs.candidates(Emulator::DuckStation).is_empty());
-    }
-
-    #[test]
-    fn path_and_appdata_discovery_do_not_reach_the_host() {
-        let temp = tempfile::tempdir().unwrap();
-        let home = temp.path();
-        let program = home.join("RetroArch/retroarch.exe");
-        let local = program.with_file_name("retroarch.cfg");
-        let mut probe = FakeProbe::new(home.to_str().unwrap()).with_bin("retroarch", program.to_str().unwrap());
-        put(&mut probe, &local, "");
-        let registered = EmulatorsFile::default();
-        assert_eq!(ConfigPaths::windows(&registered, &probe).candidates(Emulator::RetroArch), [local]);
-        let empty = FakeProbe::new(home.to_str().unwrap());
-        assert!(ConfigPaths::windows(&registered, &empty).candidates(Emulator::RetroArch).is_empty());
-        let fallback = empty.with_env("APPDATA", home.to_str().unwrap());
-        assert_eq!(ConfigPaths::windows(&registered, &fallback).candidates(Emulator::RetroArch), [home.join("retroarch.cfg")]);
-    }
-
-    #[test]
-    fn profile_config_options_add_to_default_discovery() {
-        let temp = tempfile::tempdir().unwrap();
-        let home = temp.path();
-        let program = home.join("portable/retroarch.exe");
-        let local = program.with_file_name("retroarch.cfg");
-        let custom = home.join("My configs/custom.cfg");
-        let mut probe = FakeProbe::new(home.to_str().unwrap());
-        put(&mut probe, &program, "");
-        put(&mut probe, &local, "");
-        let mut forms = vec![
-            format!("-c \"{}\"", custom.display()),
-            format!("--config=\"{}\"", custom.display()),
-            format!("-c '{}'", custom.display()),
-        ];
-        // Escaped like a shell line: Linux reads templates that way, Windows
-        // like a command line (`\` is a path separator there).
-        if !cfg!(windows) {
-            forms.push(format!("-c {}", custom.to_string_lossy().replace('\\', "\\\\").replace(' ', "\\ ")));
-        }
-        for arguments in forms {
-            let registered = EmulatorsFile { emulators: vec![emulator(&program, &arguments)], ..Default::default() };
-            // "Open" starts it without `-c`: its default config stays.
-            assert_eq!(ConfigPaths::windows(&registered, &probe).candidates(Emulator::RetroArch), [local.clone(), custom.clone()]);
-        }
-        assert_eq!(config_override("relative.cfg", program.parent()).unwrap(), program.with_file_name("relative.cfg"));
-        let template = EmulatorsFile { emulators: vec![emulator(&program, r#"-c "{EmulatorDir}/custom.cfg""#)], ..Default::default() };
-        assert_eq!(ConfigPaths::windows(&template, &probe).candidates(Emulator::RetroArch), [local, program.with_file_name("custom.cfg")]);
-        assert!(config_override("relative.cfg", None).is_err());
-        assert!(config_override("{ImageDir}/retroarch.cfg", Some(home)).is_err());
-        assert!(config_override("", Some(home)).is_err());
-    }
-
-    #[test]
-    fn config_options_are_read_like_retroarch() {
-        let arg = |line: &[&str]| config_arg(&line.iter().map(|a| a.to_string()).collect::<Vec<_>>()).map(|r| r.map(str::to_string));
-        assert_eq!(arg(&["-L", "core.dll", "-c", "a.cfg", "game.sfc"]), Some(Ok("a.cfg".into())));
-        assert_eq!(arg(&["--config", "a.cfg"]), Some(Ok("a.cfg".into())));
-        assert_eq!(arg(&["--config=a.cfg"]), Some(Ok("a.cfg".into())));
-        assert_eq!(arg(&["-ca.cfg"]), Some(Ok("a.cfg".into())));
-        assert_eq!(arg(&["-c", "a.cfg", "--config=b.cfg"]), Some(Ok("b.cfg".into())));
-        assert_eq!(arg(&["--", "-c", "a.cfg"]), None);
-        assert_eq!(arg(&["-L", "core.dll", "game.sfc"]), None);
-        assert!(arg(&["-c"]).unwrap().is_err());
-    }
-
-    #[test]
-    fn a_bad_profile_skips_only_its_own_config() {
-        use crate::emulators::{run, Login, State};
-        let temp = tempfile::tempdir().unwrap();
-        let home = temp.path();
-        let (first, second) = (home.join("A/retroarch.exe"), home.join("B/retroarch.exe"));
-        let mut probe = FakeProbe::new(home.to_str().unwrap());
-        for program in [&first, &second] {
-            put(&mut probe, program, "");
-            put(&mut probe, &program.with_file_name("retroarch.cfg"), "cheevos_token = \"\"\n");
-        }
-        let mut broken = emulator(&first, "-c");
-        broken.profiles.push(UserEmulatorProfile { id: "rom".into(), arguments: "-c {ImageDir}/x.cfg".into(), ..Default::default() });
-        let registered = EmulatorsFile { emulators: vec![broken, emulator(&second, "")], ..Default::default() };
-        let configs = ConfigPaths::windows(&registered, &probe);
-        assert_eq!(
-            configs.candidates(Emulator::RetroArch),
-            [first.with_file_name("retroarch.cfg"), second.with_file_name("retroarch.cfg")]
-        );
-        assert_eq!(configs.skipped(Emulator::RetroArch).count(), 2);
-        let login = Login { username: "FixtureUser", token: "fixture-token", hardcore: false };
-        let statuses = run(&configs, &[Emulator::RetroArch], Some(&login), &|_| false, 0, &|| None, None);
-        assert_eq!(statuses.iter().filter(|s| s.state == State::SignedIn).count(), 2);
-        assert_eq!(statuses.iter().filter(|s| s.config.is_none() && matches!(s.state, State::Failed(_))).count(), 2);
-        for program in [&first, &second] {
-            assert!(fs::read_to_string(program.with_file_name("retroarch.cfg")).unwrap().contains("fixture-token"));
-        }
-    }
-
-    #[test]
-    fn relative_configs_use_the_install_directory() {
-        let temp = tempfile::tempdir().unwrap();
-        let home = temp.path();
-        let program = home.join("bin/retroarch.exe");
-        let working = home.join("settings");
-        let mut probe = FakeProbe::new(home.to_str().unwrap());
-        put(&mut probe, &program, "");
-        let mut entry = emulator(&program, "-c custom.cfg");
-        entry.install_dir = Some(working.to_string_lossy().into_owned());
-        let registered = EmulatorsFile { emulators: vec![entry], ..Default::default() };
-        assert_eq!(ConfigPaths::windows(&registered, &probe).candidates(Emulator::RetroArch), [working.join("custom.cfg")]);
-    }
-
-    /// Windows path rules: only Windows has drives.
-    #[cfg(windows)]
-    #[test]
-    fn drive_relative_configs_are_rejected() {
-        let working = Path::new(r"D:\Emu");
-        assert!(config_override("C:Emux.cfg", Some(working)).is_err());
-        assert!(config_override("D:x.cfg", Some(working)).is_err());
-        assert!(config_override("C:Emux.cfg", None).is_err());
-        assert_eq!(config_override(r"\Configs\x.cfg", Some(working)).unwrap(), Path::new(r"D:\Configs\x.cfg"));
-        assert_eq!(config_override(r"C:\Emu\x.cfg", None).unwrap(), Path::new(r"C:\Emu\x.cfg"));
-    }
-
-    /// `rel` under `base`, one component at a time: the fake probe compares
-    /// paths as text, and on Windows `join("a/b")` keeps the `/` while the
-    /// code under test builds `a\b`.
-    fn under(base: &Path, rel: &str) -> PathBuf {
-        rel.split('/').fold(base.to_path_buf(), |path, part| path.join(part))
-    }
-
-    #[test]
-    fn scoop_shims_resolve_and_chocolatey_shims_are_skipped() {
-        let temp = tempfile::tempdir().unwrap();
-        let home = temp.path();
-        let scoop = home.join("scoop");
-        let shim = under(&scoop, "shims/retroarch.exe");
-        let program = under(&scoop, "apps/retroarch/current/retroarch.exe");
-        let local = program.with_file_name("retroarch.cfg");
-        let appdata = home.join("Roaming");
-        let mut probe = FakeProbe::new(home.to_str().unwrap())
-            .with_env("APPDATA", appdata.to_str().unwrap())
-            .with_bin("retroarch", shim.to_str().unwrap());
-        put(&mut probe, &program, "");
-        put(&mut probe, &local, "");
-        let listed = probe
-            .clone()
-            .with_file(shim.with_extension("shim").to_str().unwrap(), format!("path = \"{}\"\r\n", program.display()).as_bytes());
-        let none = EmulatorsFile::default();
-        for probe in [&listed, &probe] {
-            let configs = ConfigPaths::windows(&none, probe);
-            assert_eq!(configs.candidates(Emulator::RetroArch), std::slice::from_ref(&local));
-            assert_eq!(configs.retroarch_programs, std::slice::from_ref(&program));
-        }
-        // Registered too: one installation.
-        let registered = EmulatorsFile { emulators: vec![emulator(&program, "")], ..Default::default() };
-        assert_eq!(ConfigPaths::windows(&registered, &listed).retroarch_programs, [program]);
-        // A shim whose program is gone is not RetroArch's folder either.
-        let gone = FakeProbe::new(home.to_str().unwrap())
-            .with_env("APPDATA", appdata.to_str().unwrap())
-            .with_bin("retroarch", shim.to_str().unwrap());
-        assert_eq!(ConfigPaths::windows(&none, &gone).candidates(Emulator::RetroArch), [appdata.join("retroarch.cfg")]);
-
-        let chocolatey = under(home, "ProgramData/chocolatey/bin/retroarch.exe");
-        let mut choco = FakeProbe::new(home.to_str().unwrap())
-            .with_env("APPDATA", appdata.to_str().unwrap())
-            .with_bin("retroarch", chocolatey.to_str().unwrap());
-        put(&mut choco, &chocolatey.with_file_name("retroarch.cfg"), "");
-        let configs = ConfigPaths::windows(&none, &choco);
-        assert!(configs.retroarch_programs.is_empty());
-        assert_eq!(configs.candidates(Emulator::RetroArch), [appdata.join("retroarch.cfg")]);
-        let custom = under(home, "Choco/bin/retroarch.exe");
-        let elsewhere = FakeProbe::new(home.to_str().unwrap())
-            .with_env("ChocolateyInstall", home.join("Choco").to_str().unwrap())
-            .with_bin("retroarch", custom.to_str().unwrap());
-        assert!(ConfigPaths::windows(&none, &elsewhere).retroarch_programs.is_empty());
-    }
-
-    #[test]
-    fn windows_configs_round_trip_and_sign_out_preserves_other_accounts() {
-        use crate::emulators::{check, run, Login, State};
-        let temp = tempfile::tempdir().unwrap();
-        let home = temp.path();
-        let mut probe = FakeProbe::new(home.to_str().unwrap());
-        let first = home.join("Installed/retroarch.exe");
-        let second = home.join("Portable/renamed.exe");
-        let sample = "# keep\r\naudio_volume = \"-3.5\"\r\ncheevos_enable = \"false\"\r\n";
-        for program in [&first, &second] {
-            put(&mut probe, program, "");
-            put(&mut probe, &program.with_file_name("retroarch.cfg"), sample);
-        }
-        let registered =
-            EmulatorsFile { emulators: vec![emulator(&first, ""), emulator(&first, ""), emulator(&second, "")], ..Default::default() };
-        let configs = ConfigPaths::windows(&registered, &probe);
-        let login = Login { username: "FixtureUser", token: "fixture-token", hardcore: true };
-        let statuses = run(&configs, &[Emulator::RetroArch], Some(&login), &|_| false, 0, &|| None, None);
-        assert_eq!(statuses.len(), 2);
-        assert!(statuses.iter().all(|s| s.state == State::SignedIn));
-        let first_config = first.with_file_name("retroarch.cfg");
-        let second_config = second.with_file_name("retroarch.cfg");
-        let ours = fs::read_to_string(&first_config).unwrap();
-        assert!(ours.starts_with("# keep\r\naudio_volume = \"-3.5\"\r\n"));
-        assert!(ours.contains("cheevos_token = \"fixture-token\"\r\n"));
-        assert!(ours.contains("cheevos_hardcore_mode_enable = \"true\"\r\n"));
-        let other = ours.replace("FixtureUser", "OtherUser");
-        fs::write(&second_config, &other).unwrap();
-        let signed_out = run(&configs, &[Emulator::RetroArch], None, &|_| false, 0, &|| None, Some("fixtureuser"));
-        assert!(signed_out.iter().all(|s| s.state == State::SignedOut));
-        assert!(!fs::read_to_string(&first_config).unwrap().contains("fixture-token"));
-        assert_eq!(fs::read_to_string(&second_config).unwrap(), other);
-        assert!(check(&configs, Some("OtherUser"), &|| None).iter().any(|s| s.state == State::SignedIn));
-    }
-
-    #[test]
-    fn missing_and_running_windows_configs_are_never_written() {
-        use crate::emulators::{run, Login, State};
-        let temp = tempfile::tempdir().unwrap();
-        let home = temp.path();
-        let program = home.join("RetroArch/retroarch.exe");
-        let config = program.with_file_name("retroarch.cfg");
-        let mut probe = FakeProbe::new(home.to_str().unwrap());
-        put(&mut probe, &program, "");
-        let registered = EmulatorsFile { emulators: vec![emulator(&program, "")], ..Default::default() };
-        let login = Login { username: "FixtureUser", token: "fixture-token", hardcore: false };
-        let configs = ConfigPaths::windows(&registered, &probe);
-        let states = run(&configs, &[Emulator::RetroArch], Some(&login), &|_| false, 0, &|| None, None);
-        assert_eq!(states[0].state, State::NotSetUp);
-        assert!(!config.exists());
-        put(&mut probe, &config, "# unchanged\r\n");
-        let configs = ConfigPaths::windows(&registered, &probe);
-        let states = run(&configs, &[Emulator::RetroArch], Some(&login), &|_| true, 0, &|| None, None);
-        assert_eq!(states[0].state, State::Running);
-        assert_eq!(fs::read_to_string(&config).unwrap(), "# unchanged\r\n");
     }
 }

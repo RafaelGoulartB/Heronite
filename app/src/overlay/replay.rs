@@ -1,12 +1,3 @@
-//! The overlay's side of the replay buffer (`services::replay`): Guide + X
-//! or the panel's "Save replay" saves the last seconds of the game and marks
-//! them as a moment in its journal, to write about later like any other.
-//!
-//! Saved from the panel, the replay asks for the time the panel was open
-//! too and that time is cut off its end afterwards: the panel is in the
-//! picture (the recorder captures the whole monitor). The panel can also
-//! turn the replay off until the game ends.
-
 use std::time::Duration;
 
 use chrono::Utc;
@@ -21,8 +12,7 @@ use crate::icons::Icon;
 use crate::services::replay::PanelState;
 
 impl OverlayService {
-    /// The replay of the game running, for the panel's rows (`None` when it
-    /// is off for it).
+    /// The replay of the game running, for the panel's rows (`None` when it is off for it).
     pub fn replay_panel(cx: &App) -> Option<PanelState> {
         if !heronite_platform::supported(heronite_platform::Feature::Replay) {
             return None;
@@ -38,8 +28,6 @@ impl OverlayService {
     }
 
     /// Saves the replay of the running game and marks it in its journal.
-    /// Nothing happens (no notice either) when the replay does not record:
-    /// off in Settings, for this game or until it ends, or no game.
     pub fn save_replay(&mut self, cx: &mut Context<Self>) {
         if !Self::replay_panel(cx).is_some_and(|r| r.on) {
             return;

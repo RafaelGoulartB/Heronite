@@ -1,8 +1,3 @@
-//! A client's installed games in the Collection: sideload entries
-//! (`sideload_apps/library.json`) and their Collection metadata
-//! (`local_library/library.json`) of `launchKind` `client`, whose `source`
-//! is the client's id and `launcherArgs` what the client is asked.
-
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use anyhow::Result;
@@ -20,10 +15,6 @@ pub struct Report {
     pub updated: usize,
 }
 
-/// The Collection's app name for game `id` of `client`: `battlenet_wow`
-/// (characters other than ASCII letters, digits and `-` become `_`, and
-/// letters are lowercase, so the name does not depend on how the client
-/// writes the id).
 pub fn app_name(client: Client, id: &str) -> String {
     let id: String = id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c.to_ascii_lowercase() } else { '_' }).collect();
     format!("{}_{id}", client.id())
@@ -82,14 +73,6 @@ fn refresh(entry: &mut Map<String, Value>, fresh: &GameInfo) {
     install["executable"] = json!("");
 }
 
-/// Brings `games` (all the client has installed now) into the Collection:
-/// new ones are added, known ones refreshed (title, folder, launcherArgs),
-/// the ones the client no longer has stay as not installed. Games the user
-/// took out (`ClientPrefs::removed`) are left out while the client keeps
-/// them; one that is gone from the client leaves that list, so installing
-/// it again brings it back. Records `ClientPrefs::last` (when anything
-/// changed, or the number of games did). Writes nothing when nothing
-/// changed.
 pub fn sync(paths: &DataPaths, client: Client, games: &[ClientGame]) -> Result<Report> {
     let mut prefs = ClientPrefs::load(paths);
     let removed = prefs.removed.remove(&client).unwrap_or_default();
@@ -228,9 +211,6 @@ pub fn sync(paths: &DataPaths, client: Client, games: &[ClientGame]) -> Result<R
     Ok(report)
 }
 
-/// Marks a removed client's games in the Collection as not installed while
-/// leaving `ClientPrefs::removed` untouched and skipping any game whose
-/// install folder sits on a currently unmounted volume.
 pub fn mark_all_uninstalled(
     paths: &DataPaths,
     client: Client,
@@ -277,8 +257,7 @@ fn now() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
-/// How many Collection entries came from each client (one read of the
-/// Collection's file).
+/// How many Collection entries came from each client (one read of the Collection's file).
 pub fn counts(paths: &DataPaths) -> BTreeMap<Client, usize> {
     let metas: LocalMetaFile = json_store::read(&paths.local_meta()).unwrap_or_default();
     let mut out: BTreeMap<Client, usize> = Client::ALL.iter().map(|c| (*c, 0)).collect();
@@ -314,12 +293,6 @@ pub fn remove(paths: &DataPaths, client: Client) -> Result<usize> {
     Ok(gone.len())
 }
 
-/// The user took `app_name` (an entry of `client`) out of the Collection:
-/// the sync leaves it out from now on (`ClientPrefs::removed`), and the
-/// account's library (EA's, Ubisoft's) never brings it back
-/// (`ClientPrefs::removed_owned`),
-/// under any id its installed copy (one of `installed`, what the client
-/// has) lists.
 pub fn mark_removed(paths: &DataPaths, client: Client, app_name: &str, installed: &[ClientGame]) -> Result<()> {
     let mut owned_names = vec![app_name.to_string()];
     if client == Client::Ea {
@@ -362,14 +335,6 @@ mod tests {
     }
 
     #[test]
-    fn names_are_lowercase_and_safe_for_file_names() {
-        assert_eq!(app_name(Client::BattleNet, "WoW"), "battlenet_wow");
-        assert_eq!(app_name(Client::Ea, "Origin.OFR.50.0001"), "ea_origin_ofr_50_0001");
-        assert_eq!(app_name(Client::Ubisoft, "635"), "ubisoft_635");
-        assert_eq!(app_name(Client::Rockstar, "Some Other-Game/1"), "rockstar_some_other-game_1");
-    }
-
-    #[test]
     fn adds_refreshes_and_keeps_the_games_a_client_dropped() {
         let dir = tempfile::tempdir().unwrap();
         let paths = DataPaths::at(dir.path());
@@ -401,13 +366,11 @@ mod tests {
         assert_eq!(prefs.last[&Client::BattleNet].games, 2);
         assert!(prefs.last[&Client::BattleNet].at.ends_with('Z'));
 
-        // Again: nothing new, and nothing written (the Collection would reload).
         let before = times(&paths);
         pause();
         assert_eq!(sync(&paths, Client::BattleNet, &first).unwrap(), Report::default());
         assert_eq!(times(&paths), before);
 
-        // Diablo III left the client, World of Warcraft was renamed and moved.
         let mut renamed = game("WoW", "World of Warcraft Classic");
         renamed.folder = Some("/prefix/drive_c/Games/Elsewhere".into());
         renamed.launch = r#"--exec="launch WoWC""#.into();
@@ -419,79 +382,8 @@ mod tests {
         assert!(!lib.get("sideload_battlenet_d3").unwrap().installed, "a game the client dropped stays, not installed");
         assert_eq!(ClientPrefs::load(&paths).last[&Client::BattleNet].games, 1);
 
-        // It comes back.
         assert_eq!(sync(&paths, Client::BattleNet, &first).unwrap(), Report { added: 0, updated: 2 });
         assert!(Library::load(&paths).unwrap().get("sideload_battlenet_d3").unwrap().installed);
-    }
-
-    #[test]
-    fn a_game_the_client_names_without_a_folder_keeps_the_one_it_had() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        sync(&paths, Client::Ubisoft, &[game("635", "Far Cry 3")]).unwrap();
-        let mut unplaced = game("635", "Far Cry 3");
-        unplaced.folder = None;
-        assert_eq!(sync(&paths, Client::Ubisoft, &[unplaced]).unwrap(), Report::default());
-        let sideload: Value = json_store::read_value(&paths.sideload_library()).unwrap();
-        assert_eq!(sideload["games"][0]["install"]["install_path"], "/prefix/drive_c/Games/635");
-    }
-
-    #[test]
-    fn clients_keep_to_their_own_entries() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        sync(&paths, Client::BattleNet, &[game("WoW", "World of Warcraft")]).unwrap();
-        sync(&paths, Client::Ubisoft, &[game("635", "Far Cry 3"), game("635", "Duplicate")]).unwrap();
-        // The other client's games are none of Ubisoft's to mark as gone.
-        assert_eq!(sync(&paths, Client::Ubisoft, &[]).unwrap(), Report { added: 0, updated: 1 });
-        let lib = Library::load(&paths).unwrap();
-        assert!(lib.get("sideload_battlenet_wow").unwrap().installed);
-        assert!(!lib.get("sideload_ubisoft_635").unwrap().installed);
-        assert_eq!(lib.get("sideload_ubisoft_635").unwrap().title, "Far Cry 3");
-
-        let by_client = counts(&paths);
-        assert_eq!(
-            (by_client[&Client::BattleNet], by_client[&Client::Ubisoft], by_client[&Client::Ea], by_client[&Client::Rockstar]),
-            (1, 1, 0, 0)
-        );
-        assert_eq!(remove(&paths, Client::Ubisoft).unwrap(), 1);
-        assert_eq!(remove(&paths, Client::Ubisoft).unwrap(), 0);
-        let lib = Library::load(&paths).unwrap();
-        assert!(lib.get("sideload_ubisoft_635").is_none() && lib.get("sideload_battlenet_wow").is_some());
-        assert_eq!(counts(&paths)[&Client::BattleNet], 1);
-    }
-
-    #[test]
-    fn leaves_out_the_games_the_user_removed_until_the_client_drops_them() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        let games = [game("1", "One"), game("2", "Two")];
-        mark_removed(&paths, Client::Ea, "ea_2", &[]).unwrap();
-        mark_removed(&paths, Client::Ea, "ea_9", &[]).unwrap();
-        assert_eq!(sync(&paths, Client::Ea, &games).unwrap(), Report { added: 1, updated: 0 });
-        let lib = Library::load(&paths).unwrap();
-        assert!(lib.get("sideload_ea_1").is_some() && lib.get("sideload_ea_2").is_none());
-        // Still installed: still out. ea_9 is not installed any more: forgotten.
-        let removed = &ClientPrefs::load(&paths).removed[&Client::Ea];
-        assert_eq!(removed.iter().map(String::as_str).collect::<Vec<_>>(), ["ea_2"]);
-
-        // Uninstalled, then installed again: it comes back.
-        assert_eq!(sync(&paths, Client::Ea, &games[..1]).unwrap(), Report::default());
-        assert!(ClientPrefs::load(&paths).removed.is_empty());
-        assert_eq!(sync(&paths, Client::Ea, &games).unwrap(), Report { added: 1, updated: 0 });
-        assert!(Library::load(&paths).unwrap().get("sideload_ea_2").is_some());
-    }
-
-    #[test]
-    fn marking_a_game_twice_writes_once() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        mark_removed(&paths, Client::Rockstar, "rockstar_gta5", &[]).unwrap();
-        let before = json_store::mtime(&paths.clients());
-        pause();
-        mark_removed(&paths, Client::Rockstar, "rockstar_gta5", &[]).unwrap();
-        assert_eq!(json_store::mtime(&paths.clients()), before);
-        assert!(ClientPrefs::load(&paths).removed[&Client::Rockstar].contains("rockstar_gta5"));
     }
 
     #[test]

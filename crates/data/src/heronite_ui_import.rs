@@ -1,11 +1,3 @@
-//! Import of Heronite's Collection UI state during the Heroic migration
-//! (`migrate`). It lives in Chromium's localStorage (LevelDB under
-//! `<heroic>/Local Storage/leveldb`).
-//!
-//! Keys look like `_file://\0\x01collection_install_filter`; values start
-//! with an encoding byte (`0x01` Latin-1, `0x00` UTF-16LE). The DB is copied
-//! to a temp dir first because a running Heronite holds its lock.
-
 use std::collections::HashMap;
 use std::path::Path;
 

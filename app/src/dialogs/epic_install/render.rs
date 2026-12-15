@@ -1,5 +1,3 @@
-//! Rendering of the install / import dialog.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_epic::util::file_size_local;

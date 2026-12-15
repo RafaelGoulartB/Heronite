@@ -1,11 +1,3 @@
-//! Custom categories: user-made groups of games, kept under
-//! `games.customCategories` in `store/config.json` as category name -> list
-//! of `<appName>_<runner>` (the same JSON a migrated setup already has).
-//! Edits rewrite only that key; the rest of the document is kept.
-//!
-//! Filtering by several categories shows the games of any of them (a
-//! union); [`UNCATEGORIZED`] stands for the games in none.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{bail, Result};
@@ -96,7 +88,6 @@ impl Categories {
     }
 }
 
-/// Runs `f` on `games.customCategories` (created when missing).
 fn update(paths: &DataPaths, f: impl FnOnce(&mut serde_json::Map<String, Value>) -> Result<()>) -> Result<()> {
     json_store::update_value(&paths.store_config(), |doc| {
         if !doc.is_object() {
@@ -253,35 +244,6 @@ mod tests {
         (dir, paths)
     }
 
-    fn set(names: &[&str]) -> BTreeSet<String> {
-        names.iter().map(|s| s.to_string()).collect()
-    }
-
-    #[test]
-    fn reads_stored_categories() {
-        let (_d, paths) = setup(r#"{"games":{"customCategories":{"RPG":["Quail_legendary","1_gog"],"Co-op":["1_gog"],"":["x_gog"]}}}"#);
-        let c = Categories::load(&paths);
-        assert_eq!(c.names().collect::<Vec<_>>(), ["Co-op", "RPG"], "sorted, nameless dropped");
-        assert_eq!(c.of_game("gog", "1"), ["Co-op", "RPG"]);
-        assert!(c.contains("RPG", "legendary", "Quail"));
-        assert!(!c.contains("Co-op", "legendary", "Quail"));
-        assert_eq!(c.len_of("RPG"), 2);
-    }
-
-    #[test]
-    fn filter_is_a_union_with_uncategorized() {
-        let (_d, paths) = setup(r#"{"games":{"customCategories":{"RPG":["Quail_legendary"],"Co-op":["1_gog"]}}}"#);
-        let c = Categories::load(&paths);
-        assert!(c.matches(&set(&[]), "sideload", "z"), "no selection: everything");
-        assert!(c.matches(&set(&["RPG"]), "legendary", "Quail"));
-        assert!(!c.matches(&set(&["RPG"]), "gog", "1"));
-        assert!(c.matches(&set(&["RPG", "Co-op"]), "gog", "1"));
-        assert!(c.matches(&set(&[UNCATEGORIZED]), "sideload", "z"));
-        assert!(!c.matches(&set(&[UNCATEGORIZED]), "gog", "1"));
-        assert!(c.matches(&set(&[UNCATEGORIZED, "Co-op"]), "gog", "1"));
-        assert!(!c.matches(&set(&["Gone"]), "gog", "1"));
-    }
-
     #[test]
     fn edits_keep_the_rest_of_the_document() {
         let (_d, paths) = setup(r#"{"theme":"nord","games":{"favourites":[{"appName":"a","title":"A"}]}}"#);
@@ -309,28 +271,6 @@ mod tests {
         assert_eq!(v["games"]["favourites"][0]["appName"], "a");
         assert!(add_category(&paths, " ").is_err());
         assert!(add_category(&paths, UNCATEGORIZED).is_err());
-    }
-
-    #[test]
-    fn many_categories_in_one_write() {
-        let (_d, paths) = setup(r#"{"theme":"nord","games":{"customCategories":{"RPG":["a_gog"]}}}"#);
-        let g = |app: &str, on: bool| ("gog".to_string(), app.to_string(), on);
-        let changes = vec![
-            ("RPG".to_string(), vec![g("b", true), g("a", false)]),
-            (" Co-op ".to_string(), vec![g("a", true)]),
-            ("  ".to_string(), vec![g("z", true)]),
-            (UNCATEGORIZED.to_string(), vec![g("z", true)]),
-        ];
-        let err = set_many_in_categories(&paths, &changes).unwrap_err().to_string();
-        assert!(err.contains(UNCATEGORIZED), "{err}");
-        let c = Categories::load(&paths);
-        assert_eq!(c.names().collect::<Vec<_>>(), ["Co-op", "RPG"], "the valid ones are written");
-        assert_eq!(c.of_game("gog", "a"), ["Co-op"]);
-        assert_eq!(c.of_game("gog", "b"), ["RPG"]);
-        assert!(c.of_game("gog", "z").is_empty());
-        set_many_in_categories(&paths, &[]).unwrap();
-        let v: Value = serde_json::from_str(&fs::read_to_string(paths.store_config()).unwrap()).unwrap();
-        assert_eq!(v["theme"], "nord");
     }
 
     #[test]

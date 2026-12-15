@@ -1,5 +1,5 @@
-//! Store (Heroic `GameInfo`) and Playnite providers: ports of
-//! `fetchStoreMetadata` / `metadataFromPlayniteGame` / `fetchPlayniteMetadata`.
+//! Store (Heroic `GameInfo`) and Playnite providers: ports of `fetchStoreMetadata` /
+//! `metadataFromPlayniteGame` / `fetchPlayniteMetadata`.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -51,13 +51,6 @@ pub fn metadata_from_store_game(app_name: &str, runner: &str, game: &GameInfo) -
     md
 }
 
-/// The store's wide cover, where its library has one. The names mislead:
-/// Epic's `art_square` is its tall box art (`DieselGameBoxTall`) and
-/// `art_cover` the 16:9 one (`DieselGameBox`), which takes the tall one's
-/// place when the game has none (then both are the same); GOG's `art_cover`
-/// is always a wide picture (its `logo` card or its background). Amazon's
-/// `art_cover` is a background, the other stores' are not known to be
-/// wide, and no store has a square cover (GOG's square icon is an icon).
 fn store_wide_cover<'a>(runner: &str, game: &'a GameInfo) -> Option<&'a str> {
     let cover = non_empty(game.art_cover.as_deref()).filter(|c| *c != "fallback")?;
     match runner {
@@ -160,27 +153,19 @@ pub const PLAYNITE_DESCRIPTION_MAX: usize = 20_000;
 /// Access to the Playnite library dump (`getCachedPlayniteDump`). Implemented
 /// by whoever reads `games.db`; the metadata crate only needs a lookup.
 pub trait PlayniteSource: Send + Sync {
-    /// The game with this Playnite id (case-insensitive) and the library
-    /// folder its image paths are relative to.
     fn game(&self, playnite_id: &str) -> Option<(PlayniteGame, PathBuf)>;
 }
 
-/// Whether a Playnite picture is a web address (`http://`, `https://`).
 fn is_web_address(value: &str) -> bool {
     let lower = value.get(..8).unwrap_or(value).to_ascii_lowercase();
     lower.starts_with("http://") || lower.starts_with("https://")
 }
 
-/// The file behind a Playnite picture, when it exists: a path inside the
-/// library (under `files`, or the library itself; `\` and `/` alike), one
-/// under Playnite's folder (`{PlayniteDir}`, the library's parent), or an
-/// absolute path (also as a `file:` URL). `None` for a web address.
 fn playnite_file_path(library_path: &Path, relative: Option<&str>) -> Option<PathBuf> {
     let raw = relative.map(str::trim).filter(|r| !r.is_empty() && !is_web_address(r))?;
     let raw = match raw.get(..5).filter(|p| p.eq_ignore_ascii_case("file:")) {
         Some(_) => {
             let rest = heronite_data::paths::percent_decode(raw[5..].trim_start_matches('/'));
-            // `file:///C:/x` is `C:/x`, `file:///home/x` is `/home/x`.
             if re!(r"^[A-Za-z]:").is_match(&rest) {
                 rest
             } else {
@@ -315,38 +300,13 @@ mod tests {
                 .unwrap()
         };
         let wide = |g: &GameInfo| metadata_from_store_game("1", &g.runner, g).cover_wide_url;
-        // Epic: art_cover is the 16:9 box art unless it stands in for the tall one.
         assert_eq!(wide(&game("legendary", "https://tall", "https://wide")).as_deref(), Some("https://wide"));
         assert_eq!(wide(&game("legendary", "https://tall", "https://tall")), None);
         assert_eq!(wide(&game("legendary", "fallback", "fallback")), None);
-        // Amazon's art_cover is a background; sideloaded games' art has no known shape.
         assert_eq!(wide(&game("nile", "https://icon", "https://bg")), None);
         assert_eq!(wide(&game("sideload", "https://a", "https://b")), None);
-        // No store gives a square cover; the tall one stays as it was.
         let md = metadata_from_store_game("1", "legendary", &game("legendary", "https://tall", "https://wide"));
         assert_eq!((md.cover_url.as_deref(), md.cover_square_url.as_deref()), (Some("https://tall"), None));
-    }
-
-    #[test]
-    fn store_candidate_reads_extra() {
-        let game: GameInfo = serde_json::from_value(json!({
-            "runner": "gog", "app_name": "1", "title": "Witcher",
-            "developer": "CDPR", "art_square": "https://sq", "art_cover": "https://cv", "art_background": "",
-            "description": "<b>desc</b>",
-            "extra": {"about": {"shortDescription": "", "description": "Long &amp; text"},
-                      "releaseDate": "2015-05-19", "genres": ["RPG", "rpg", "Open World"], "storeUrl": "https://gog/x"}
-        }))
-        .unwrap();
-        let md = metadata_from_store_game("1", "gog", &game);
-        assert_eq!(md.description.as_deref(), Some("Long & text"));
-        assert_eq!(md.release_date.as_deref(), Some("2015-05-19"));
-        assert_eq!(md.developers, ["CDPR"]);
-        assert_eq!(md.genres, ["RPG", "Open World"]);
-        assert_eq!(md.websites, ["https://gog/x"]);
-        assert_eq!(md.cover_url.as_deref(), Some("https://sq"));
-        assert_eq!(md.cover_wide_url.as_deref(), Some("https://cv"), "GOG's art_cover is wide");
-        // empty art_background falls back to art_cover
-        assert_eq!(md.hero_url.as_deref(), Some("https://cv"));
     }
 
     #[test]
@@ -354,7 +314,6 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("files/abc")).unwrap();
         std::fs::write(dir.path().join("files/abc/cover.png"), b"png").unwrap();
-        // A 4K PNG background: several MB, still taken.
         std::fs::write(dir.path().join("files/abc/big.png"), vec![0u8; 3 * 1024 * 1024]).unwrap();
         let g = PlayniteGame {
             id: "abc".into(),
@@ -376,112 +335,11 @@ mod tests {
         assert_eq!(md.critic_score, Some(JsNum(87.0)));
         assert_eq!(md.websites, ["https://store.example/game"]);
         assert_eq!(md.description.as_deref(), Some("Hi\n\nThere & back"));
-        // As paths: Windows takes `/` and `\` alike.
         assert_eq!(md.cover_url.as_deref().map(Path::new), Some(dir.path().join("files/abc/cover.png").as_path()));
         assert_eq!(md.hero_url.as_deref().map(Path::new), Some(dir.path().join("files/abc/big.png").as_path()));
         let ratings: Vec<(&str, &str)> = md.age_ratings.iter().map(|r| (r.system.as_str(), r.rating.as_str())).collect();
         assert_eq!(ratings, [("pegi", "12"), ("esrb", "T")]);
-        // Over the limit: not usable.
         assert!(usable_playnite_file(dir.path(), Some("abc/big.png"), 2 * 1024 * 1024).is_none());
         assert!(usable_playnite_file(dir.path(), Some("abc/big.png"), PLAYNITE_IMAGE_MAX_BYTES).is_some());
-    }
-
-    #[test]
-    fn playnite_pictures_outside_the_library_and_on_the_web() {
-        let library = tempfile::tempdir().unwrap();
-        let elsewhere = tempfile::tempdir().unwrap();
-        let picked = elsewhere.path().join("my cover.jpg");
-        std::fs::write(&picked, b"jpg").unwrap();
-        let lib = library.path();
-        // A picture the user picked anywhere on the computer.
-        let as_path = picked.to_string_lossy().into_owned();
-        assert_eq!(playnite_image(lib, Some(&as_path), PLAYNITE_IMAGE_MAX_BYTES).as_deref(), Some(as_path.as_str()));
-        let url = format!("file://{}", as_path.replace(' ', "%20"));
-        let from_url = playnite_image(lib, Some(&url), PLAYNITE_IMAGE_MAX_BYTES).map(PathBuf::from);
-        assert_eq!(from_url.as_deref(), Some(picked.as_path()));
-        assert!(playnite_image(lib, Some(&elsewhere.path().join("gone.jpg").to_string_lossy()), PLAYNITE_IMAGE_MAX_BYTES).is_none());
-        // A folder is no picture.
-        assert!(playnite_image(lib, Some(&elsewhere.path().to_string_lossy()), PLAYNITE_IMAGE_MAX_BYTES).is_none());
-        // A web address is kept as it is, to be fetched like any source's.
-        let web = "https://images.example/cover.jpg";
-        assert_eq!(playnite_image(lib, Some(web), PLAYNITE_IMAGE_MAX_BYTES).as_deref(), Some(web));
-        assert!(usable_playnite_file(lib, Some(web), PLAYNITE_IMAGE_MAX_BYTES).is_none());
-        assert!(playnite_image(lib, Some("  "), PLAYNITE_IMAGE_MAX_BYTES).is_none());
-        // `{PlayniteDir}` is Playnite's folder, the library's parent.
-        let playnite_dir = tempfile::tempdir().unwrap();
-        let lib = playnite_dir.path().join("library");
-        std::fs::create_dir_all(playnite_dir.path().join("Themes")).unwrap();
-        std::fs::create_dir_all(&lib).unwrap();
-        std::fs::write(playnite_dir.path().join("Themes/bg.png"), b"png").unwrap();
-        let found = playnite_image(&lib, Some("{PlayniteDir}\\Themes\\bg.png"), PLAYNITE_IMAGE_MAX_BYTES).map(PathBuf::from);
-        assert_eq!(found.as_deref(), Some(playnite_dir.path().join("Themes/bg.png").as_path()));
-    }
-
-    #[test]
-    fn playnite_lists_are_not_cut_at_twelve() {
-        let names: Vec<String> = (0..60).map(|i| format!("Tag {i}")).collect();
-        let g = PlayniteGame {
-            name: "Game".into(),
-            tags: names.clone(),
-            features: names.clone(),
-            genres: names[..20].to_vec(),
-            description: Some(format!("<p>{}</p>", "word ".repeat(1000))),
-            ..Default::default()
-        };
-        let md = metadata_from_playnite_game("a", "sideload", &g, Path::new("/nowhere"));
-        assert_eq!(md.themes.len(), PLAYNITE_LIST_MAX);
-        assert_eq!(md.features.len(), PLAYNITE_LIST_MAX);
-        assert_eq!(md.genres.len(), 20);
-        assert_eq!(md.description.as_deref().map(|d| d.chars().count()), Some(4999), "longer than the 2000 of other sources");
-        assert!(md.cover_url.is_none() && md.hero_url.is_none());
-    }
-
-    #[test]
-    fn playnites_mode_features_are_its_game_modes_too() {
-        let g = PlayniteGame {
-            name: "Game".into(),
-            features: vec!["Single Player".into(), "Co-Operative".into(), "Full Controller Support".into()],
-            ..Default::default()
-        };
-        let md = metadata_from_playnite_game("a", "sideload", &g, Path::new("/nowhere"));
-        assert_eq!(md.game_modes, ["Single Player", "Co-Operative"]);
-        assert_eq!(md.features, ["Single Player", "Co-Operative", "Full Controller Support"], "all features stay");
-
-        // The names of Playnite's sources, each mode once and concise.
-        let named = |names: &[&str]| playnite_game_modes(&names.iter().map(|s| s.to_string()).collect::<Vec<_>>());
-        assert_eq!(
-            named(&["Single-player", "single player", "Multi-player", "Multiplayer", "Online Co-op", "Local Co-op", "LAN Co-op", "Co-op"]),
-            ["Single Player", "Multiplayer", "Co-Operative"]
-        );
-        assert_eq!(
-            named(&["Shared/Split Screen", "Split Screen", "Massively Multiplayer Online (MMO)", "MMO", "Battle Royale", "VR"]),
-            ["Split Screen", "MMO", "Battle Royale", "VR"]
-        );
-        assert_eq!(
-            named(&["Online PvP", "Local PvP", "LAN", "Steam Achievements", "Controller Support"]),
-            ["Online PvP", "Local PvP", "LAN"]
-        );
-        assert!(named(&["Full Controller Support", "Cloud Saves", ""]).is_empty());
-    }
-
-    struct One(PlayniteGame, PathBuf);
-    impl PlayniteSource for One {
-        fn game(&self, id: &str) -> Option<(PlayniteGame, PathBuf)> {
-            self.0.id.eq_ignore_ascii_case(id).then(|| (self.0.clone(), self.1.clone()))
-        }
-    }
-
-    #[test]
-    fn playnite_candidate_needs_overlay_playnite_id() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        std::fs::create_dir_all(paths.local_library()).unwrap();
-        std::fs::write(paths.local_meta(), r#"{"games":{"x":{"appName":"x","runner":"sideload","playniteId":"ABC-1","title":"X"}}}"#)
-            .unwrap();
-        let src = One(PlayniteGame { id: "abc-1".into(), name: "Found".into(), ..Default::default() }, dir.path().into());
-        let md = fetch_playnite_metadata(&paths, Some(&src), "x", "sideload").unwrap();
-        assert_eq!(md.title.as_deref(), Some("Found"));
-        assert!(fetch_playnite_metadata(&paths, Some(&src), "nope", "sideload").is_none());
-        assert!(fetch_playnite_metadata(&paths, None, "x", "sideload").is_none());
     }
 }

@@ -1,6 +1,3 @@
-//! End-to-end checks against a copy of the real data.
-//! `HERONITE_FIXTURE=/tmp/heronite-fixture cargo test -p heronite-data --features manual-tests --test real_collection`
-
 use heronite_data::collection::*;
 use heronite_data::{art, DataPaths, Library};
 
@@ -23,10 +20,7 @@ fn groups_and_filters_look_sane() {
         println!("  {:<16} {:>4}  {:?}", g.name, g.games.len(), g.color);
     }
     assert_eq!(groups.iter().map(|g| g.games.len()).sum::<usize>(), all.len());
-    // Real library: Epic games without an overlay entry land in "Not Played",
-    // nothing should end up in "Other".
     assert!(groups.iter().all(|g| !g.is_other()));
-    // Group order follows the status sortOrder.
     let orders: Vec<_> = groups.iter().map(|g| lib.statuses.iter().position(|s| s.id == g.id).unwrap()).collect();
     assert!(orders.windows(2).all(|w| w[0] < w[1]));
 

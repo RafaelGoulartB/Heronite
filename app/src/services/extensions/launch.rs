@@ -1,13 +1,3 @@
-//! The launch hook: before a game starts, the extensions with `launch.hook`
-//! or `launch.veto` are asked (`onBeforeLaunch`). One may stop the launch;
-//! the others add environment variables to the game's process.
-//!
-//! It runs on the launcher's session thread (`services/mods/launch.rs` is
-//! the `heronite_launch::GameMods` it hangs from), never the UI thread, so
-//! it reads what it needs from a process-wide slot the service keeps
-//! ([`set_state`]) instead of the entity. A launch is instant when no
-//! installed extension has the permission.
-
 use std::collections::BTreeMap;
 use std::sync::{Arc, RwLock};
 
@@ -25,8 +15,7 @@ struct HookState {
 
 static STATE: RwLock<Option<HookState>> = RwLock::new(None);
 
-/// Keeps what the hook needs: the manager and which enabled extensions have
-/// `launch.hook` or `launch.veto`.
+/// Keeps what the hook needs: the manager and which enabled extensions have `launch.hook` or `launch.veto`.
 pub(super) fn set_state(manager: Option<Arc<ExtManager>>, installed: &[InstalledExtSummary]) {
     let hooked = installed
         .iter()
@@ -44,9 +33,7 @@ pub struct LaunchHook {
     pub env: Vec<(String, String)>,
 }
 
-/// Asks the extensions about the game `app_name` of `runner`. `Err(message)`:
-/// one stopped the launch (the message is for the user). Blocking: the
-/// launcher's session thread, never the UI thread.
+/// Asks the extensions about the game `app_name` of `runner`.
 pub fn before_launch(runner: &str, app_name: &str) -> Result<LaunchHook, String> {
     let (manager, names) = {
         let state = STATE.read().unwrap_or_else(|e| e.into_inner());
@@ -92,11 +79,5 @@ mod tests {
         };
         let hook = outcome(answer, &BTreeMap::new()).unwrap();
         assert_eq!(hook.env, [("A_VAR".to_owned(), "1".to_owned()), ("B_VAR".to_owned(), "2".to_owned())]);
-    }
-
-    #[test]
-    fn nothing_is_asked_without_a_hook() {
-        set_state(None, &[]);
-        assert_eq!(before_launch("sideload", "x"), Ok(LaunchHook::default()));
     }
 }

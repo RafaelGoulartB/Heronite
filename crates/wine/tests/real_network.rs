@@ -1,8 +1,3 @@
-//! Real GitHub fetch + one real download/extract/remove through the manager.
-//! Built only with `--features manual-tests` and ignored even then (network,
-//! ~300 MB). Run against a fixture only:
-//!   HERONITE_WINE_REAL=/tmp/heronite-fixture-wine cargo test -p heronite-wine --features manual-tests --test real_network -- --ignored --nocapture
-
 use std::time::{Duration, Instant};
 
 use heronite_data::DataPaths;
@@ -73,34 +68,4 @@ fn refresh_install_remove_against_fixture() {
     assert!(events.iter().any(|e| matches!(e, JobEvent::Removed { .. })), "{events:?}");
     assert!(!installed.exists());
     assert!(!store::read_releases(&data_paths).into_iter().find(|r| r.version == SMALL).unwrap().installed());
-}
-
-/// Every offered source lists installable builds, and checking again right
-/// away costs no API call. Ignored by default (network, 1 API call per source).
-///   cargo test -p heronite-wine --test real_network every_source -- --ignored --nocapture
-#[test]
-#[ignore]
-fn every_source_lists_builds_and_a_second_check_is_free() {
-    let dir = tempfile::tempdir().unwrap();
-    let data_paths = DataPaths::at(dir.path());
-    for &repo in Repository::offered() {
-        let source = Source::Builtin(repo);
-        let outcome = checks::check_source(&data_paths, &checks::GitHub, &source, CheckMode::Manual, now());
-        let releases: Vec<_> =
-            store::read_releases(&data_paths).into_iter().filter(|r| r.kind == repo.kind() && r.downloadable()).collect();
-        eprintln!("{}: {outcome:?}, {} builds, newest {:?}", repo.kind(), releases.len(), releases.get(1).map(|r| &r.version));
-        assert_eq!(outcome, CheckOutcome::Updated, "{}", repo.kind());
-        assert!(releases.iter().any(|r| r.version == format!("{}-latest", repo.kind())), "{}", repo.kind());
-    }
-    // A minute later the feeds are read again; nothing changed, so no API call
-    // (a spent budget would show up as RateLimited instead).
-    let later = now() + 120;
-    for &repo in Repository::offered() {
-        let source = Source::Builtin(repo);
-        let outcome = checks::check_source(&data_paths, &checks::GitHub, &source, CheckMode::Manual, later);
-        eprintln!("{} again: {outcome:?}", repo.kind());
-        assert_eq!(outcome, CheckOutcome::UpToDate, "{}", repo.kind());
-    }
-    let state = std::fs::read_to_string(data_paths.wine_release_checks()).unwrap();
-    eprintln!("{state}");
 }

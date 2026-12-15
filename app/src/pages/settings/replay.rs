@@ -1,14 +1,3 @@
-//! Settings → Replay: the replay buffer (off by default), its length, the
-//! video and sound it keeps, and what that costs: the memory it takes while
-//! a game runs, worked out from the screen, the frame rate and the bitrate
-//! (`heronite_overlay::replay::estimate`), and how to spare it (the encoder,
-//! the buffer on disk, the panel's margin). The options live in
-//! `replay.json` (`heronite_data::replay_prefs`), are the same for every
-//! game and reach the running service at once; a game can only have it on or
-//! off on its own (Game settings → Performance). Guide + X is the overlay's
-//! (`overlay::replay_shortcut_row`); the keyboard shortcut, none unless set,
-//! is registered by the service while a game records.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::replay_prefs::{Audio, Codec, Encoder, Options, Quality, ReplayPrefs, Resolution, Storage, FPS, PANEL_MARGINS, SECONDS};
@@ -30,29 +19,19 @@ use crate::ui::controls::{
 use crate::ui::fields::{hotkey_box, hotkey_press, labeled, meta_text, needs_modifier_text, select_field, HotkeyPress};
 use crate::ui::icon;
 
-/// Width of the column beside the options: the status and the cost.
 const SIDE_W: f32 = 250.;
-/// Least width of the settings beside the side column.
 const MAIN_MIN_W: f32 = 520.;
 
-/// The section's width: the options and the column beside them.
 pub const MAX_W: f32 = 1080.;
 
-/// Screen the estimate assumes until the recorder says which ones there are.
 const ASSUMED_SCREEN: (u32, u32) = (1920, 1080);
 
 pub struct State {
-    /// `None` until it is looked for: once per visit of Settings (it wakes
-    /// the graphics card), or what the recorder found while a game runs.
     detected: Option<Detected>,
     looking: bool,
-    /// The menu of the monitor is open.
     monitor_open: bool,
-    /// Show advanced is open.
     advanced: bool,
-    /// The keyboard shortcut field.
     hotkey: FocusHandle,
-    /// The combination last pressed in it is another shortcut's.
     hotkey_taken: Option<String>,
 }
 
@@ -66,10 +45,6 @@ impl State {
     }
 }
 
-/// Looks for gpu-screen-recorder and what it can do the first time the
-/// section shows (what the recorder found, while a game runs): `--info`
-/// opens the graphics card's encoders, so scrolling past the section or
-/// coming back to it does not ask again.
 pub fn shown(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
     if d.replay.detected.is_some() || d.replay.looking {
         return;
@@ -200,9 +175,6 @@ fn encoder_name(vulkan: bool, info: Option<&Info>) -> &'static str {
     }
 }
 
-/// The estimate on the monitor chosen, else the largest one (the game may
-/// be on it), else a 1080p screen until they are known; with how it is
-/// encoded and the screen's name, when known.
 fn estimate_for(o: &Options, st: &State) -> (Estimate, Encoding, Option<String>) {
     let info = info_of(st);
     let screens = info.map(|i| i.screens.as_slice()).unwrap_or_default();
@@ -277,10 +249,6 @@ fn cost_bar(label: &'static str, bytes: u64, max: u64) -> Div {
         )
 }
 
-/// What the replay costs while a game runs: its RAM (against the longest
-/// length), its video memory (against the screen's resolution) and each
-/// replay on disk (against the longest length), with how it was worked out
-/// in the (i).
 fn cost_card(o: &Options, st: &State) -> Div {
     let (e, encoding, name) = estimate_for(o, st);
     let longest = Options { seconds: SECONDS[SECONDS.len() - 1], ..o.clone() };
@@ -496,9 +464,6 @@ fn picture_sound_card(d: &SettingsPage, o: &Options, cx: &mut Context<SettingsPa
     ])
 }
 
-/// The rest, under Show advanced: frame rate, resolution, format and
-/// monitor, then what spares memory and video memory (the encoder, where the
-/// buffer is kept, the panel's margin).
 fn advanced_card(d: &SettingsPage, o: &Options, cx: &mut Context<SettingsPage>) -> Div {
     let info = info_of(&d.replay);
     let rates: Vec<(u32, &'static str)> = FPS.iter().map(|f| (*f, fps_label(*f))).collect();
@@ -566,7 +531,6 @@ fn advanced_card(d: &SettingsPage, o: &Options, cx: &mut Context<SettingsPage>) 
     card(rows)
 }
 
-/// The settings [`advanced_card`] holds (`search::INDEX` labels).
 const ADVANCED: [&str; 7] = ["Frame rate", "Resolution", "Format", "Monitor", "Encoder", "Buffer", "Room for the panel"];
 
 /// The search jumped to `label`: open Show advanced when it is in there.
@@ -602,7 +566,6 @@ fn advanced_part(d: &SettingsPage, o: &Options, cx: &mut Context<SettingsPage>) 
 }
 
 /// `CommandOrControl` as the keyboard says it.
-/// The key that saves the replay, as the keyboard says it; `None` unless set.
 pub(super) fn accelerator(d: &SettingsPage, cx: &App) -> Option<String> {
     let p = prefs(d, cx);
     let a = p.keyboard_accelerator.trim();
@@ -721,7 +684,6 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
         )
         .into_any_element()],
     )];
-    // Missing or too old (not while it is still looked for).
     let (program, program_ok) = program_text(d.replay.detected.as_ref());
     if !program_ok {
         main_rows.push(missing_recorder(program).into_any_element());
@@ -764,16 +726,12 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
         tr!("Choose a screenshots folder in Settings → Screenshots").into()
     };
     let status = status.child(status_item(has_folder, tr!("Saved in"), saved_in, None)).child(status_item(now_ok, tr!("Now"), now, None));
-    // A narrow window puts the side column under the settings.
     let beside = super::room(window) >= MAIN_MIN_W + SIDE_W + 18.;
     let side = div()
         .flex()
         .flex_col()
         .gap(px(12.))
-        .when(beside, |d| {
-            // Level with the first card, under its caption.
-            d.flex_none().w(px(SIDE_W)).mt(px(CAPTION_H + 20.))
-        })
+        .when(beside, |d| d.flex_none().w(px(SIDE_W)).mt(px(CAPTION_H + 20.)))
         .when(!beside, |d| d.w_full().mt(px(18.)))
         .child(side_card(tr!("Status"), status))
         .child(div().when(!p.any_enabled(), |d| d.opacity(0.5)).child(cost_card(o, &d.replay)));

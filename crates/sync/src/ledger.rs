@@ -1,12 +1,3 @@
-//! What this PC remembers between syncs (`local_library/sync-ledger.json`):
-//! each field's value (a game's custom categories included) and each smart
-//! group as last published or taken in, with its stamp, the sessions taken
-//! in from other PCs, and the play time last published.
-//!
-//! The data files keep Heroic's formats, which have no time of change per
-//! field: a field whose value differs from the one here was changed on this
-//! PC since the last sync, and gets a new stamp then.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::Result;

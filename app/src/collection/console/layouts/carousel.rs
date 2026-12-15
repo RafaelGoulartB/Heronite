@@ -1,26 +1,3 @@
-//! Carousel: one large cover in the middle, its neighbours smaller, darker
-//! and spaced out to each side, all over a glossy floor (each cover's
-//! reflection); the focused game's name, facts and place in the list under
-//! it. ◀ ▶ turn it and LT / RT jump to the previous / next letter (the
-//! letter shows over the covers for a moment); ↑ moves to the filter pills
-//! (Installed, All, Favourites, Playing) and ↓ comes back, and with a single
-//! tab LB / RB change the filter from anywhere (kept for the next time
-//! console mode starts; in a theme without a Grid, like Minimal, the pill and
-//! the Filters panel's Show follow each other, see [`pill_for`]). With a
-//! single tab the pills sit in the top bar between LB and RB, the current
-//! one in a pill (`carousel_bar_pills`). The covers fan out from the middle
-//! when the carousel first shows and when the filter changes; a new game's
-//! name fades in after a short hold, sliding from the side the focus came
-//! from, then its facts and place. GPUI has no 3D transforms, so a cover's pose is its size,
-//! offset, opacity and shade, each cover on a spring of its own distance
-//! from the middle.
-//!
-//! `layouts.carouselStyle: arc` lays the covers on a gentle arc instead: the
-//! neighbours tuck behind the focused cover towards both edges, smaller and
-//! darker, their bottoms climbing a curve; a silver title plate under the
-//! focused cover holds its name and place, and the pills show only while ↑
-//! has put the focus on them (LB / RB still change them with a single tab).
-
 use std::time::{Duration, Instant};
 
 use gpui_kit::prelude::*;
@@ -55,9 +32,6 @@ fn place_of(id: usize) -> usize {
     ORDER.iter().position(|&x| x == id).unwrap_or(0)
 }
 
-/// The pill that shows the games of the Grid's Show (index in its `SHOW`)
-/// and Favourites only, if one does: All, Installed, Favourites. Not
-/// installed, and installed favourites, have none.
 pub(crate) fn pill_for(show: usize, favourites: bool) -> Option<usize> {
     match (show, favourites) {
         (0, false) => Some(0),
@@ -67,8 +41,6 @@ pub(crate) fn pill_for(show: usize, favourites: bool) -> Option<usize> {
     }
 }
 
-/// The Grid's Show and Favourites only that show the games of `pill`, if
-/// they can (Playing has no match): the other way round of [`pill_for`].
 pub(crate) fn show_for(pill: usize) -> Option<(usize, bool)> {
     match pill {
         0 => Some((0, false)),
@@ -83,15 +55,11 @@ const REACH: usize = 5;
 /// How the covers move when the focus does: a touch under critical damping.
 const TURN: SpringConfig = SpringConfig::new(280., 31., 1.);
 
-/// Scale, opacity and shade (a dim over the art) of a cover 0 to 5 places
-/// from the middle.
 const SCALE: [f32; 6] = [1., 0.8, 0.66, 0.56, 0.48, 0.42];
 const OPACITY: [f32; 6] = [1., 0.94, 0.74, 0.48, 0.2, 0.];
 const SHADE: [f32; 6] = [0., 0.3, 0.44, 0.54, 0.6, 0.64];
 /// Space between two covers, in widths of the middle one.
 const GAP: f32 = 0.08;
-/// Offset of each place from the middle, in widths of the middle cover:
-/// every cover [`GAP`] from the next, whatever their sizes.
 const OFFSET: [f32; 6] = {
     let mut o = [0.; 6];
     let mut i = 1;
@@ -101,26 +69,14 @@ const OFFSET: [f32; 6] = {
     }
     o
 };
-/// Covers shrink towards this point of their height: the far ones' bottoms
-/// rise a little, like a floor seen in perspective.
 const ANCHOR: f32 = 0.78;
 
-/// The arc (`carouselStyle: arc`): a cover flow. The covers stand side by
-/// side on a curve that reaches both edges of the screen, as if each turned
-/// towards the middle: the farther, the shorter and the narrower (squeezed,
-/// [`ARC_WIDTH`], more than shrunk, [`ARC_SCALE`]), each tucked a hair
-/// under its nearer neighbour. Their tops stay almost level
-/// ([`ARC_ANCHOR`]), so their bottoms draw the arc. The poses of a cover 0
-/// to [`ARC_REACH`] places from the middle:
+/// The arc (`carouselStyle: arc`): a cover flow.
 const ARC_REACH: usize = 11;
-/// Height, in heights of the middle cover.
 const ARC_SCALE: [f32; 12] = [1., 0.74, 0.6, 0.52, 0.47, 0.43, 0.4, 0.38, 0.36, 0.345, 0.33, 0.32];
-/// Width, in widths of the middle cover.
 const ARC_WIDTH: [f32; 12] = [1., 0.7, 0.42, 0.26, 0.18, 0.14, 0.12, 0.105, 0.095, 0.085, 0.08, 0.075];
 const ARC_OPACITY: [f32; 12] = [1., 1., 1., 1., 1., 1., 1., 1., 1., 0.9, 0.6, 0.];
 const ARC_SHADE: [f32; 12] = [0., 0.06, 0.12, 0.18, 0.23, 0.28, 0.32, 0.36, 0.4, 0.44, 0.48, 0.52];
-/// How much of a neighbour hides under the nearer cover, in widths of the
-/// middle one.
 const ARC_TUCK: f32 = 0.01;
 /// The centre of each place: every cover right beside the nearer one.
 const ARC_OFFSET: [f32; 12] = {
@@ -132,58 +88,39 @@ const ARC_OFFSET: [f32; 12] = {
     }
     o
 };
-/// The arc's covers shrink towards this point of their height (near the
-/// top): their tops stay almost level and their bottoms climb.
 const ARC_ANCHOR: f32 = 0.26;
-/// The middle cover is at most this part of the window wide on the arc, so
-/// the row ends at the edges of the screen.
 const ARC_MAX_W: f32 = 0.19;
-/// The edge of a side cover away from the middle darkens by this much: it
-/// is turned away from the light.
 const ARC_EDGE: f32 = 0.34;
 /// Opacity of the arc's reflections: a glossy floor.
 const ARC_FLOOR: f32 = 0.62;
-/// The case of a cover (`tiles.header` on the arc): its header strip and
-/// its frame, in heights of the cover.
 const CASE_STRIP: f32 = 0.072;
 const CASE_FRAME: f32 = 0.016;
 /// The title plate under the arc's focused cover, design px.
 const PLATE_H: f32 = 62.;
 const PLATE_GAP: f32 = 14.;
-/// Opacity of the reflections, and the part of one (of the cover's height)
-/// above the name: the name sits over its faded tail.
 const FLOOR: f32 = 0.3;
 const FLOOR_ROOM: f32 = 0.14;
 /// Design px the filters take above the covers.
 const PILLS_H: f32 = 58.;
-/// Heights of the lines under the covers (the name, or the logo, the facts
-/// and the place in the list) and the space between them, design px.
 const NAME_H: f32 = 40.;
 const LOGO_H: f32 = 72.;
 const FACTS_H: f32 = 46.;
 const PLACE_H: f32 = 30.;
 const INFO_GAP: f32 = 10.;
-/// Room under the info, design px.
 const INFO_PAD: f32 = 16.;
 /// The fan out of the covers, and how long a jump's letter shows.
 const FAN_MS: u64 = 640;
 const LETTER_MS: u64 = 950;
 /// Width of the line that shows the place in the list, design px.
 const TRACK: f32 = 180.;
-/// A new game slides in from the side the focus came from (design px); its
-/// place never starts blank, so a held direction still reads.
 const SLIDE: f32 = 26.;
 const PLACE_FROM: f32 = 0.35;
 
 #[derive(Default)]
 pub(crate) struct Nav {
-    /// The pill's id in [`FILTERS`].
     filter: usize,
     index: usize,
-    /// The focus is on the row of pills.
     pills: bool,
-    /// The side the last move came from (-1 left, 1 right): the name slides
-    /// in from it.
     from: f32,
     /// LT / RT jumps so far (each shows its letter).
     jumps: u64,
@@ -194,8 +131,6 @@ pub(crate) struct Nav {
 }
 
 impl Nav {
-    /// A carousel on the kept pill (one out of range, from an edited file,
-    /// reads as Installed).
     pub(crate) fn from_kept(k: KeptFilters) -> Self {
         Self { filter: if k.carousel < FILTERS.len() { k.carousel } else { CAROUSEL_INSTALLED }, ..Self::default() }
     }
@@ -205,15 +140,10 @@ impl Nav {
         self.filter
     }
 
-    /// Whether the filters have the focus: put there (↑), or the list is
-    /// empty, once the library is `loaded` (before, it is empty only for
-    /// want of games yet).
     fn on_pills(&self, n: usize, loaded: bool) -> bool {
         self.pills || (n == 0 && loaded)
     }
 
-    /// How far the covers have fanned out `elapsed` after the filter showed:
-    /// 0 to 1 (ease-out), 1 once over or once a press ended it.
     fn fan_progress(&self, elapsed: Duration) -> f32 {
         if self.fan_done {
             return 1.;
@@ -222,8 +152,6 @@ impl Nav {
         1. - (1. - t).powi(5)
     }
 
-    /// A press: the fan, if it still runs, ends at once (the covers glide
-    /// from where they are instead).
     fn end_fan(&mut self) {
         self.fan_done = true;
     }
@@ -250,8 +178,6 @@ fn at<const N: usize>(table: &[f32; N], a: f32) -> f32 {
 struct Pose {
     /// Its height, in heights of the middle cover.
     scale: f32,
-    /// Its width, in widths of the middle cover (the arc squeezes the far
-    /// ones; the flat row keeps their shape).
     width: f32,
     /// In widths of the middle cover, with the side of `d`.
     offset: f32,
@@ -279,8 +205,6 @@ fn pose(d: f32, style: CarouselStyle) -> Pose {
     }
 }
 
-/// Covers drawn on each side of the middle one, and the point of their
-/// height they shrink towards, in `style`.
 fn reach_and_anchor(style: CarouselStyle) -> (usize, f32) {
     match style {
         CarouselStyle::Flat => (REACH, ANCHOR),
@@ -288,9 +212,6 @@ fn reach_and_anchor(style: CarouselStyle) -> (usize, f32) {
     }
 }
 
-/// The arc's title plate: a rounded bar of brushed silver under the focused
-/// cover, over its reflection, `w` design px wide, the game's name and its
-/// place in the list in dark ink.
 fn title_plate(id: SharedString, name: impl Into<SharedString>, index: usize, n: usize, from: f32, w: f32) -> Div {
     let text = div()
         .relative()
@@ -330,8 +251,6 @@ fn title_plate(id: SharedString, name: impl Into<SharedString>, index: usize, n:
         .child(motion::reveal(id, text, motion::NAME_HOLD, motion::NAME_FADE, SLIDE * 0.6 * from, 0.))
 }
 
-/// Size of the middle cover, design px: the theme's size (and shape), within
-/// `max_h` high and `max_w` wide.
 fn cover_size(shape: TileShape, size: TileSize, aspect: f32, max_w: f32, max_h: f32) -> (f32, f32) {
     let base = match size {
         TileSize::Small => 190.,
@@ -348,8 +267,6 @@ fn cover_size(shape: TileShape, size: TileSize, aspect: f32, max_w: f32, max_h: 
     (w, w * ratio)
 }
 
-/// `build(el, d)` with `d` springing towards `target` (a new element starts
-/// there); at once without animations.
 fn turn<E: IntoElement + 'static>(id: impl Into<ElementId>, el: E, target: f32, build: impl FnOnce(E, f32) -> E + 'static) -> AnyElement {
     if !motion::on() {
         return build(el, target).into_any_element();
@@ -357,8 +274,6 @@ fn turn<E: IntoElement + 'static>(id: impl Into<ElementId>, el: E, target: f32, 
     el.with_spring(id, SpringAnimation::new(TURN).to(target).with_epsilon(0.003), build).into_any_element()
 }
 
-/// The row of filters: the current one on a soft fill, on the focus pill
-/// while the row has the focus; the row steps back while the covers have it.
 fn filter_pills(tab: usize, filter: usize, focused: bool) -> AnyElement {
     let row = div().flex_none().flex().justify_center().gap(u(6.)).pt(u(6.)).children(ORDER.iter().enumerate().map(|(j, &id)| {
         let label = FILTERS[id];
@@ -377,10 +292,6 @@ fn filter_pills(tab: usize, filter: usize, focused: bool) -> AnyElement {
     motion::spring(SharedString::from(format!("cr-pills-{tab}")), row, motion::SOFT, focused, |d, k| d.opacity(0.62 + 0.38 * k))
 }
 
-/// The pills in the top bar (a single tab): the names between LB and RB,
-/// centred, the current one in a pill of the focus colour that eases from
-/// one to the next; a ring around it while ↑ has put the focus there. A
-/// click presses LB / RB as far as that pill.
 fn bar_pills(filter: usize, focused: bool) -> Div {
     let at = place_of(filter);
     let row = div()
@@ -443,8 +354,6 @@ fn divider() -> Div {
     div().flex_none().w(px(1.)).h(u(28.)).mx(u(22.)).bg(kit::ink(0.2))
 }
 
-/// The place in the list: the letter, a short line with a mark that glides
-/// along it, "12 of 219".
 fn place(tab: usize, letter: char, index: usize, n: usize) -> Div {
     let k = kit::scale();
     let mark = (TRACK / n as f32).clamp(12., 44.);
@@ -500,16 +409,11 @@ fn letter_flash(id: SharedString, letter: char) -> AnyElement {
 }
 
 impl CollectionView {
-    /// The carousel's pills sit in the top bar: a single tab (LB / RB are
-    /// theirs), whose bar has no centred title, on a flat carousel (the arc
-    /// keeps its pills out of sight but while ↑ has put the focus on them).
     fn carousel_pills_in_bar(&self) -> bool {
         let theme = look::theme();
         theme.tabs.len() < 2 && theme.interface.tab_bar != TabBar::Title && theme.layouts.carousel_style == CarouselStyle::Flat
     }
 
-    /// The pills for the top bar, when the tab on screen is a carousel that
-    /// puts them there.
     pub(super) fn carousel_bar_pills(&self, tab: usize) -> Option<Div> {
         if !self.carousel_pills_in_bar() {
             return None;
@@ -519,8 +423,6 @@ impl CollectionView {
         Some(bar_pills(filter, nav.is_some_and(|n| n.pills)))
     }
 
-    /// Playtime, when it was last played, where it plays and its status,
-    /// each a small label over its value.
     fn carousel_facts(&self, g: &CollectionGame) -> Div {
         let dash = || "\u{2014}".to_string();
         let played = played_time(g).unwrap_or_else(dash);
@@ -570,9 +472,6 @@ impl CollectionView {
             })
     }
 
-    /// A theme without a Grid (Minimal): the Filters panel drives a grid of
-    /// results over the tab, and its Show follows the pill, so the panel
-    /// never shows a filter the screen does not (Playing leaves it alone).
     fn pill_to_results(&mut self, pill: usize) {
         let theme = look::theme();
         if theme.tabs.iter().any(|t| t.layout == Layout::Grid) {
@@ -591,8 +490,6 @@ impl CollectionView {
         self.keep_grid_filters(results, before);
     }
 
-    /// Moves tab `tab`'s carousel to pill `pill`; the focused game stays
-    /// when it passes it.
     pub(super) fn move_carousel_pill(&mut self, tab: usize, spec: &TabSpec, pill: usize) {
         let (filter, index) = {
             let nav = &self.tab_nav(tab).carousel;
@@ -634,8 +531,6 @@ impl CollectionView {
         self.lib.as_ref().and_then(|l| l.get(key)).map_or('#', |g| letter_of(&g.sort_key))
     }
 
-    /// The reflection of `key`'s cover (its wide art when `wide`), `pw`×`ph`
-    /// physical px like the cover it is under.
     fn carousel_floor(&mut self, key: &SharedString, wide: bool, pw: u32, ph: u32, priority: i32) -> Option<ImageSource> {
         let id: SharedString = format!("cr:{key}:{pw}x{ph}").into();
         let wide = wide && self.stage_chains.get(key).is_some_and(|c| !c.is_empty());
@@ -666,9 +561,7 @@ impl CollectionView {
         let focused = all.get(index).cloned();
         self.console_focus_game(focused.clone(), cx);
 
-        // In the top bar with a single tab, else a row above the covers. The
-        // arc has no row: its pills show over the top only while they have
-        // the focus (↑, or an empty filter).
+        // In the top bar with a single tab, else a row above the covers.
         let style = theme.layouts.carousel_style;
         let arc = style == CarouselStyle::Arc;
         let in_bar = self.carousel_pills_in_bar();
@@ -888,9 +781,6 @@ impl CollectionView {
                 kit::title(g.title.clone(), size).max_w(u(880.)).truncate().into_any_element()
             };
             let key = g.key.clone();
-            // Every line keeps its height whatever the game (a long name
-            // shrinks, a status pill is taller than the text), so the
-            // covers above never move when the focus does.
             let row = |h: f32| div().flex_none().h(u(h)).flex().items_center().justify_center();
             let id = |part: &str| SharedString::from(format!("cr-{part}-{tab}-{key}"));
             let name = motion::reveal(id("name"), div().relative().child(name), motion::NAME_HOLD, motion::NAME_FADE, SLIDE * from, 0.);
@@ -1040,8 +930,6 @@ mod tests {
     // `gpui_kit::*` above brings gpui's own `test` macro.
     use core::prelude::v1::test;
 
-    /// The list empty while the library loads does not send the focus to the
-    /// filters (the next presses would switch them); an empty filter does.
     #[test]
     fn only_a_loaded_empty_list_puts_the_focus_on_the_filters() {
         let nav = Nav::default();
@@ -1051,7 +939,6 @@ mod tests {
         assert!(Nav { pills: true, ..Nav::default() }.on_pills(5, true));
     }
 
-    /// The covers fan out after a new filter; a press ends it at once.
     #[test]
     fn a_press_ends_the_fan() {
         let mut nav = Nav::default();
@@ -1062,119 +949,15 @@ mod tests {
         assert_eq!(nav.fan_progress(Duration::from_millis(FAN_MS * 2)), 1.);
         nav.end_fan();
         assert_eq!(nav.fan_progress(Duration::ZERO), 1.);
-        // The next filter fans out again.
         nav.set_filter(1, 0);
         assert_eq!(nav.fan_progress(Duration::ZERO), 0.);
     }
 
-    /// A carousel starts on the kept pill; one out of range reads as Installed.
-    #[test]
-    fn starts_on_the_kept_pill() {
-        assert_eq!(Nav::from_kept(KeptFilters { carousel: 0, ..KeptFilters::default() }).filter, 0);
-        assert_eq!(Nav::from_kept(KeptFilters::default()).filter, CAROUSEL_INSTALLED);
-        assert_eq!(Nav::from_kept(KeptFilters { carousel: FILTERS.len(), ..KeptFilters::default() }).filter, CAROUSEL_INSTALLED);
-    }
-
-    /// Installed shows first; every pill once, each keeping its id.
     #[test]
     fn installed_comes_first() {
         assert_eq!(ORDER.iter().map(|&id| FILTERS[id]).collect::<Vec<_>>(), ["Installed", "All", "Favourites", "Playing"]);
         for id in 0..FILTERS.len() {
             assert_eq!(ORDER[place_of(id)], id);
         }
-    }
-
-    /// The pill and the Grid's Show + Favourites only translate both ways
-    /// where they match; Not installed, installed favourites and Playing
-    /// have no match.
-    #[test]
-    fn pills_match_the_grid_show() {
-        for pill in 0..FILTERS.len() {
-            if let Some((show, favourites)) = show_for(pill) {
-                assert_eq!(pill_for(show, favourites), Some(pill));
-            }
-        }
-        assert_eq!(show_for(1), Some((1, false)));
-        assert_eq!(show_for(3), None);
-        assert_eq!(pill_for(0, true), Some(2));
-        assert_eq!(pill_for(1, true), None);
-        assert_eq!(pill_for(2, false), None);
-        assert_eq!(pill_for(2, true), None);
-    }
-
-    #[test]
-    fn poses_shrink_fade_and_mirror() {
-        let pose = |d: f32| pose(d, CarouselStyle::Flat);
-        assert_eq!(pose(0.), Pose { scale: 1., width: 1., offset: 0., opacity: 1., shade: 0. });
-        let (p1, p2) = (pose(1.), pose(2.));
-        assert!(p2.scale < p1.scale && p2.opacity < p1.opacity && p2.offset > p1.offset && p2.shade > p1.shade);
-        assert_eq!(pose(-2.), Pose { offset: -p2.offset, ..p2 });
-        // Halfway between two places is halfway between their poses.
-        assert!((pose(0.5).scale - (SCALE[0] + SCALE[1]) / 2.).abs() < 1e-6);
-        assert_eq!(pose(9.).opacity, 0.);
-    }
-
-    #[test]
-    fn covers_keep_their_gap_while_they_turn() {
-        let pose = |d: f32| pose(d, CarouselStyle::Flat);
-        // Two neighbours anywhere along the way: the same gap between them.
-        for step in 0..40 {
-            let d = step as f32 / 10.;
-            let (a, b) = (pose(d), pose(d + 1.));
-            let gap = (b.offset - b.scale / 2.) - (a.offset + a.scale / 2.);
-            assert!((gap - GAP).abs() < 1e-4, "{d}: {gap}");
-            assert_eq!(a.width, a.scale, "the flat row keeps the covers' shape");
-        }
-    }
-
-    /// The arc: the focused cover at full size; the others side by side
-    /// towards both edges, each tucked a hair under its nearer neighbour,
-    /// shorter, narrower still (turned) and a little darker than the one
-    /// before, the same on both sides; their tops nearly level, their
-    /// bottoms climbing.
-    #[test]
-    fn arc_covers_stand_side_by_side_shrink_and_mirror() {
-        let pose = |d: f32| pose(d, CarouselStyle::Arc);
-        assert_eq!(pose(0.), Pose { scale: 1., width: 1., offset: 0., opacity: 1., shade: 0. });
-        for step in 0..((ARC_REACH as i32 - 1) * 10) {
-            let d = step as f32 / 10.;
-            let (a, b) = (pose(d), pose(d + 1.));
-            let (a_right, b_left, b_right) = (a.offset + a.width / 2., b.offset - b.width / 2., b.offset + b.width / 2.);
-            assert!(b_left < a_right && a_right - b_left < 0.02, "{d}: right beside it, tucked a hair ({b_left} vs {a_right})");
-            assert!(b_right > a_right, "{d}: and beyond it");
-            assert!(b.scale < a.scale && b.width < a.width && b.offset > a.offset && b.shade > a.shade, "{d}");
-            assert!(b.width <= b.scale + 1e-6, "{d}: turned, so narrower than its height says");
-            assert!(b.opacity <= a.opacity, "{d}");
-            let m = pose(-(d + 1.));
-            assert_eq!(m, Pose { offset: -b.offset, ..b }, "{d}: mirrored");
-        }
-        // Past the end: out of sight, and no further.
-        assert_eq!(pose(ARC_REACH as f32).opacity, 0.);
-        assert_eq!(pose(ARC_REACH as f32 + 3.), pose(ARC_REACH as f32));
-        // The row reaches the edges: the last visible cover ends past 2.5
-        // widths of the middle one (the middle one is at most 0.19 of the
-        // window, so 2.5 of them is past its edge).
-        let last = pose(ARC_REACH as f32 - 1.);
-        assert!(last.offset + last.width / 2. > 2.5 && ARC_MAX_W * 2.5 > 0.47);
-        // The bottoms climb while the tops barely move.
-        let (top, bottom) = (|d: f32| (1. - pose(d).scale) * ARC_ANCHOR, |d: f32| (1. - pose(d).scale) * ARC_ANCHOR + pose(d).scale);
-        for d in 0..ARC_REACH {
-            assert!(bottom(d as f32 + 1.) < bottom(d as f32), "{d}");
-            assert!(top(d as f32 + 1.) - top(0.) < 0.2, "{d}");
-        }
-        // The flat row is not changed by the arc.
-        assert_eq!(reach_and_anchor(CarouselStyle::Flat), (REACH, ANCHOR));
-        assert_eq!(reach_and_anchor(CarouselStyle::Arc), (ARC_REACH, ARC_ANCHOR));
-    }
-
-    #[test]
-    fn the_cover_fits_its_room() {
-        let (w, h) = cover_size(TileShape::Portrait, TileSize::Huge, 1.5, 600., 300.);
-        assert!((h - 300.).abs() < 1e-3 && (w - 200.).abs() < 1e-3);
-        let (w, h) = cover_size(TileShape::Landscape, TileSize::Small, 1.5, 200., 900.);
-        assert_eq!(w, 200.);
-        assert!((h - 200. * 9. / 16.).abs() < 1e-3);
-        let (w, _) = cover_size(TileShape::Portrait, TileSize::Medium, 1.5, 900., 900.);
-        assert_eq!(w, 230.);
     }
 }

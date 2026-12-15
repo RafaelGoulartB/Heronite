@@ -1,8 +1,3 @@
-//! Power in the console menu: suspend, restart or shut down the computer
-//! from the couch, log out (back to the login screen, to switch to another
-//! user), or quit Heronite. Restart, shut down and log out ask first, naming
-//! the games that would close (see `system::power`).
-
 use gpui_kit::*;
 use heronite_i18n::{tr, trc};
 
@@ -50,8 +45,6 @@ impl CollectionView {
     }
 
     /// "Restart the computer?" / "Shut down the computer?" / "Log out?".
-    /// Cancel comes first and has the focus, so pressing A twice does not
-    /// shut down.
     fn confirm_power(&mut self, action: PowerAction, cx: &mut Context<Self>) {
         let (title, yes, icon) = match action {
             PowerAction::Reboot => (tr!("Restart the computer?"), tr!("Restart"), Icon::PowerSettingsNew),

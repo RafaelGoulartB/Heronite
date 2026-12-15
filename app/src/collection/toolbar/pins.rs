@@ -1,11 +1,3 @@
-//! The pinned categories, manual and smart: a track like the quick
-//! controls' after them (or first in the lane while the controls are off),
-//! one segment per category in its colour (a smart one with the sparkle). A
-//! click shows only that category's games and a second click shows every
-//! game again; a right click opens the smart one's editor, or the manager
-//! for a manual one. Nothing is drawn while none is pinned, and the pins
-//! that do not fit wait off screen as the controls do (`layout::fit`).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;

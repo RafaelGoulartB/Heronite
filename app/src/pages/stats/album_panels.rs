@@ -1,7 +1,3 @@
-//! The Album tab's panels under the moments: the most photographed games,
-//! when you capture against when you play, a photo per month and the
-//! captures per session.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::stats::{fmt_secs, month_name, Span, Stats};

@@ -1,9 +1,3 @@
-//! Desktop HUI surface host view ([`HuiSurfaceView`]): renders `Dialog`,
-//! `Wizard` (host-owned stepper + validation), `Page`, `Sheet`, and `Widget`,
-//! retains `InputState` per namespaced node ID with debounced dispatch,
-//! executes pending `HuiEffect`s, and isolates surface errors with a Retry
-//! banner over the last good tree.
-
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::Duration;
@@ -62,14 +56,11 @@ pub struct HuiSurfaceView {
     confirm: Option<PendingConfirm>,
     /// Last known surface tree (kept visible if a later turn fails).
     last_good: Option<HuiSurface>,
-    /// The text of each input the script last was told (by a change, a submit
-    /// or the `values` of a click), or set itself: a frame whose value
-    /// differs sets the field only if the user has not typed since.
+    /// The text of each input the script last was told (by a change, a submit or the `values` of a click), or set itself: a frame whose value differs sets the field only if the user has not typed since.
     sent: HashMap<String, String>,
     /// The `name` each retained input reports under.
     input_names: HashMap<String, String>,
-    /// The `active` each `Tabs` node had in the last frame: when the script
-    /// changes it, it wins over the tab the user picked.
+    /// The `active` each `Tabs` node had in the last frame: when the script changes it, it wins over the tab the user picked.
     tabs_seen: HashMap<String, Option<String>>,
     /// The click in flight (a second identical one waits for the answer).
     last_click: Option<Value>,
@@ -83,7 +74,6 @@ pub struct HuiSurfaceView {
     dismissed: bool,
 }
 
-/// Where the view is drawn.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
     /// A dialog, wizard, sheet or page over the Collection.
@@ -103,8 +93,7 @@ impl HuiSurfaceView {
         Self::build(surface_id, Mode::Dialog, cx)
     }
 
-    /// A `Widget` surface drawn inline (Focus and Drawer panels, the shell):
-    /// interactive, with its callbacks routed to the surface.
+    /// A `Widget` surface drawn inline (Focus and Drawer panels, the shell): interactive, with its callbacks routed to the surface.
     pub fn new_inline(surface_id: ActiveSurfaceId, cx: &mut Context<Self>) -> Self {
         Self::build(surface_id, Mode::Inline, cx)
     }
@@ -119,8 +108,7 @@ impl HuiSurfaceView {
         Self::build(surface_id, Mode::Overlay, cx)
     }
 
-    /// The fields and tabs follow the frame when the view draws (it has the
-    /// window then), so a view needs none to be made.
+    /// The fields and tabs follow the frame when the view draws (it has the window then), so a view needs none to be made.
     fn build(surface_id: ActiveSurfaceId, mode: Mode, cx: &mut Context<Self>) -> Self {
         let svc = extensions::extensions_service(cx);
         let (ext_id, initial) = {
@@ -191,10 +179,7 @@ impl HuiSurfaceView {
         }
     }
 
-    /// One player per `video` node of the frame, started when it first
-    /// appears (or its `src` changes) and stopped when it leaves. A source
-    /// that cannot be found, a video that ends or cannot play sends the
-    /// node's `onEnd`.
+    /// One player per `video` node of the frame, started when it first appears (or its `src` changes) and stopped when it leaves.
     fn sync_videos(&mut self, surface: &HuiSurface, window: &mut Window, cx: &mut Context<Self>) {
         struct Wanted {
             id: String,
@@ -293,9 +278,7 @@ impl HuiSurfaceView {
         .detach();
     }
 
-    /// The user pressed a key, clicked or pressed a controller button over an
-    /// overlay: a dismissible one sends its `onDismiss` and closes at once
-    /// (its videos stop). `false` when it is not dismissible.
+    /// The user pressed a key, clicked or pressed a controller button over an overlay: a dismissible one sends its `onDismiss` and closes at once (its videos stop).
     pub fn dismiss(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(HuiSurface::Overlay { dismissible, on_dismiss, .. }) = self.last_good.clone() else { return false };
         if !dismissible {
@@ -317,8 +300,7 @@ impl HuiSurfaceView {
         true
     }
 
-    /// A `Tabs` whose `active` the script changed leaves the tab the user
-    /// picked: the script's wins.
+    /// A `Tabs` whose `active` the script changed leaves the tab the user picked: the script's wins.
     fn sync_tabs(&mut self, surface: &HuiSurface) {
         let mut live = HashSet::new();
         each_surface_node(surface, &mut |node| {
@@ -336,8 +318,7 @@ impl HuiSurfaceView {
         self.tabs.retain(|k, _| live.contains(k));
     }
 
-    /// Creates retained `InputState` entities for every `TextInput` / `Search`
-    /// node in `tree` (keyed by namespaced node ID) so caret & IME never reset.
+    /// Creates retained `InputState` entities for every `TextInput` / `Search` node in `tree` (keyed by namespaced node ID) so caret & IME never reset.
     fn ensure_retained_inputs(&mut self, surface: &HuiSurface, idle: bool, window: &mut Window, cx: &mut Context<Self>) {
         let mut live = HashSet::new();
         let mut inputs: Vec<(String, String, String, Option<String>, Option<String>, Option<String>)> = Vec::new();
@@ -376,9 +357,7 @@ impl HuiSurfaceView {
     ) {
         self.input_names.insert(id.to_owned(), name.to_owned());
         if let Some(entity) = self.inputs.get(id).cloned() {
-            // The script changed the value (a clear button, a suggestion): the
-            // field follows, unless it is the last word of an older turn or
-            // the user has typed since the script was told.
+            // The script changed the value (a clear button, a suggestion): the field follows, unless it is the last word of an older turn or the user has typed since the script was told.
             let known = self.sent.get(id).map_or("", String::as_str);
             if idle && value != known && entity.read(cx).value().as_ref() == known {
                 self.sent.insert(id.to_owned(), value.to_owned());
@@ -452,8 +431,7 @@ impl HuiSurfaceView {
         self.dispatch(json!({ "action": action, "name": name, "value": value }), cx);
     }
 
-    /// What every text field holds now, by name: sent with what the user
-    /// clicks, so a click right after typing never acts on older text.
+    /// What every text field holds now, by name: sent with what the user clicks, so a click right after typing never acts on older text.
     fn field_values(&mut self, cx: &mut Context<Self>) -> Option<Value> {
         if self.inputs.is_empty() {
             return None;
@@ -470,8 +448,6 @@ impl HuiSurfaceView {
         Some(Value::Object(values))
     }
 
-    /// Sends what the user did. A field's own message carries its value;
-    /// any other (a click, a choice) carries `values` of the text fields.
     fn dispatch(&mut self, mut msg: Value, cx: &mut Context<Self>) {
         let id = self.surface_id;
         if msg.get("name").is_none() {
@@ -641,8 +617,7 @@ impl HuiSurfaceView {
     }
 }
 
-/// Validates whether a wizard step's required pickers have been filled in
-/// before enabling the host Next/Finish button.
+/// Validates whether a wizard step's required pickers have been filled in before enabling the host Next/Finish button.
 fn step_valid(step: &WizardStep) -> bool {
     let mut ok = true;
     for n in &step.body {
@@ -671,9 +646,7 @@ fn check_step_node(node: &HuiNode, ok: &mut bool) {
 }
 
 impl HuiSurfaceView {
-    /// An `overlay`: black over the whole window, its videos filling it and
-    /// the rest of its nodes centred above them. A click dismisses it (keys
-    /// and controller buttons reach it through the Collection).
+    /// An `overlay`: black over the whole window, its videos filling it and the rest of its nodes centred above them.
     fn render_overlay(
         &self,
         body: &[HuiNode],

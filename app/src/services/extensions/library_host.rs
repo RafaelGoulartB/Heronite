@@ -1,13 +1,3 @@
-//! [`AppLibraryHost`]: the app's side of `heronite_ext::LibraryHost`. Every
-//! call comes from a worker thread answering an extension's host call, so
-//! reading files here is fine; the interface's part (dialogs, toasts, the
-//! grid, launching) goes to the UI thread as an [`ExtAppAction`].
-//!
-//! Reads use the library the Collection loaded last (handed over by
-//! `ExtensionsService::library_loaded`); before the first load one is read
-//! here. Categories, ratings and smart groups are read when asked: they
-//! change without a reload of the library. Writes are `library_write.rs`.
-
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, RwLock};
@@ -32,12 +22,10 @@ use serde_json::Value;
 use super::interaction::{wait, Reply, Unanswered};
 use super::{ExtAppAction, GridProposal};
 
-/// How long a write of an extension names it as the cause of the change the
-/// next library load sees (the Collection reloads within a few seconds).
+/// How long a write of an extension names it as the cause of the change the next library load sees (the Collection reloads within a few seconds).
 const CAUSE_TTL: Duration = Duration::from_secs(60);
 
-/// The metadata fields an extension may read and write (`metadata.<key>`),
-/// as `metadata.json` names them.
+/// The metadata fields an extension may read and write (`metadata.<key>`), as `metadata.json` names them.
 pub(super) const METADATA_FIELDS: &[&str] = &[
     "title",
     "sortName",
@@ -53,7 +41,6 @@ pub(super) const METADATA_FIELDS: &[&str] = &[
     "features",
 ];
 
-/// See the module.
 pub struct AppLibraryHost {
     pub(super) paths: DataPaths,
     library: RwLock<Option<Arc<Library>>>,
@@ -89,9 +76,7 @@ impl AppLibraryHost {
         self.actions.unbounded_send(action).map_err(|_| "the app is closing".to_owned())
     }
 
-    /// Asks the interface a question and waits for its answer (at most five
-    /// minutes): `make` builds the action around the [`Reply`]. `Ok(None)`
-    /// when whoever was to answer let go of it without answering.
+    /// Asks the interface a question and waits for its answer (at most five minutes): `make` builds the action around the [`Reply`].
     fn ask<T>(&self, make: impl FnOnce(Reply<T>) -> ExtAppAction) -> Result<Option<T>, String> {
         let (reply, rx) = Reply::channel();
         self.send(make(reply))?;
@@ -109,9 +94,7 @@ impl AppLibraryHost {
         recent.insert((key.to_owned(), field.to_owned()), (ext_id.to_owned(), Instant::now()));
     }
 
-    /// Who changed `field` of `key`: the extension that wrote it a moment
-    /// ago (taken, so the change is told once), else the user. An extension
-    /// never hears of its own changes (`ExtEvent::should_deliver_to`).
+    /// Who changed `field` of `key`: the extension that wrote it a moment ago (taken, so the change is told once), else the user.
     pub fn cause_of(&self, key: &str, field: &str) -> EventCause {
         let mut recent = self.recent.lock().unwrap_or_else(|e| e.into_inner());
         match recent.remove(&(key.to_owned(), field.to_owned())) {
@@ -124,9 +107,7 @@ impl AppLibraryHost {
         self.record_for(g, cats, ratings, None)
     }
 
-    /// The record of `g`, leaving out the costly parts (metadata, categories,
-    /// the cover's file) when `projection` would drop them anyway: what
-    /// [`project`] keeps of it is the same.
+    /// The record of `g`, leaving out the costly parts (metadata, categories, the cover's file) when `projection` would drop them anyway: what [`project`] keeps of it is the same.
     fn record_for(
         &self,
         g: &CollectionGame,
@@ -168,8 +149,7 @@ impl AppLibraryHost {
     }
 }
 
-/// Where a game comes from, as extensions see it: the overlay's `source`
-/// (`steam`, `epic`, `ext:<store>`, ...), else its runner.
+/// Where a game comes from, as extensions see it: the overlay's `source` (`steam`, `epic`, `ext:<store>`, ...), else its runner.
 fn store_of(g: &CollectionGame) -> String {
     store_str(g).to_owned()
 }
@@ -188,9 +168,7 @@ fn game_paths(g: &CollectionGame) -> impl Iterator<Item = &Path> {
         .filter(|p| p.is_absolute())
 }
 
-/// `path` as [`AppLibraryHost::find_games_by_path`] compares it: links
-/// resolved as far as it exists, and lowercased on Windows, whose paths
-/// ignore case.
+/// `path` as [`AppLibraryHost::find_games_by_path`] compares it: links resolved as far as it exists, and lowercased on Windows, whose paths ignore case.
 fn path_key(path: &Path) -> PathBuf {
     let real = canonicalize_prefix(path);
     if cfg!(windows) {
@@ -208,10 +186,7 @@ fn local_cover(g: &CollectionGame) -> Option<PathBuf> {
     (path.is_absolute() && path.is_file()).then(|| path.to_path_buf())
 }
 
-/// A query's `filter` (`installed`, `favourite`, `hidden`, `status`,
-/// `store`, `category`, `platform`, `search`, `keys`; a key not given, or not
-/// of its type, does not filter), read once and checked against the game
-/// itself: a page then builds the records of its own games only.
+/// A query's `filter` (`installed`, `favourite`, `hidden`, `status`, `store`, `category`, `platform`, `search`, `keys`; a key not given, or not of its type, does not filter), read once and checked against the game itself: a page then builds the records of its own games only.
 #[derive(Default)]
 struct GameFilter<'a> {
     installed: Option<bool>,
@@ -221,7 +196,6 @@ struct GameFilter<'a> {
     /// Against [`store_of`], ignoring ASCII case.
     store: Option<&'a str>,
     category: Option<&'a str>,
-    /// Against the metadata's platforms, ignoring ASCII case.
     platform: Option<&'a str>,
     /// Trimmed and lowercased: found in the lowercased title.
     search: Option<String>,
@@ -260,8 +234,7 @@ impl<'a> GameFilter<'a> {
     }
 }
 
-/// Keeps only the fields `projection` names (the key, title, app name,
-/// store and Steam app id always stay); `metadata.<key>` keeps one metadata field.
+/// Keeps only the fields `projection` names (the key, title, app name, store and Steam app id always stay); `metadata.<key>` keeps one metadata field.
 pub(super) fn project(rec: &mut GameRecord, projection: &[String]) {
     let has = |f: &str| projection.iter().any(|p| p == f);
     if !has("status") {
@@ -331,8 +304,7 @@ impl LibraryHost for AppLibraryHost {
             updates: None,
             today: chrono::Local::now().date_naive(),
         };
-        // Games before `offset` are only counted: a page builds the records
-        // of its own games, not of every game before it.
+        // Games before `offset` are only counted: a page builds the records of its own games, not of every game before it.
         let filter = GameFilter::new(query.filter.as_ref());
         let mut out = Vec::new();
         let mut skipped = 0;
@@ -531,9 +503,7 @@ impl LibraryHost for AppLibraryHost {
     }
 }
 
-/// The achievements of `g` as the last read left them (the achievements
-/// service keeps them per game on disk): its first source with any. The
-/// name of a secret one is kept back until it is unlocked.
+/// The achievements of `g` as the last read left them (the achievements service keeps them per game on disk): its first source with any.
 fn achievements_of(paths: &DataPaths, g: &CollectionGame) -> Vec<AchievementRecord> {
     let prefs = heronite_achievements::prefs::read(&heronite_data::AppPaths::for_data(paths));
     let order = heronite_achievements::target::order_of(&heronite_achievements::targets_with(g, &prefs));

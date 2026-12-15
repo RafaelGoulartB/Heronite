@@ -1,25 +1,3 @@
-//! Application lifecycle: the main window (created on demand and dropped when
-//! it is closed to the tray), the game runtime shared by every window, launch
-//! requests from the command line / protocol URLs / other instances / the
-//! tray, and when the process quits.
-//!
-//! Quitting has two parts. A *request* (window closed without a tray to stay
-//! in, tray "Quit") asks first when games are running or post-game work is in
-//! flight ([`request_quit`]). The *graceful quit* ([`graceful_quit`], also run
-//! by the signals and by the confirmation's "Quit anyway") saves the running
-//! games' playtime, pauses the Epic queue in order, releases the
-//! single-instance socket and the tray, and only then ends the loop. Games are
-//! independent processes: quitting never stops them.
-//!
-//! State lives in a global [`Hub`] (`Rc<RefCell<..>>`): borrow it only for
-//! short scopes and never while calling into GPUI (opening a window builds
-//! the Collection, which calls back into [`attach_runtime`]).
-//!
-//! Split by responsibility: `start` (setup), `window` (main window), `quit`
-//! (quit requests and the graceful quit), `events` (launch events, tray and
-//! second-instance messages), `launch` (launch requests) and `debug`
-//! (`HERONITE_DEBUG_*` hooks).
-
 mod debug;
 mod events;
 mod launch;
@@ -73,30 +51,23 @@ struct State {
     data_paths: DataPaths,
     runtime: Arc<GameRuntime>,
     window: Option<MainWindow>,
-    /// The open Collection's channel for launch events.
     subscriber: Option<UnboundedSender<LaunchEvent>>,
     /// Games started by this process (pid once known).
     running: HashMap<String, Option<u32>>,
-    /// The step of each launch that has not started its game yet (message,
-    /// cancellable), replayed to a window that opens meanwhile.
+    /// The step of each launch that has not started its game yet (message, cancellable), replayed to a window that opens meanwhile.
     steps: HashMap<String, (String, bool)>,
     tray: Option<TrayHandle>,
-    /// `HERONITE_DEBUG_FAKE_TRAY`: behave as if a tray icon existed (measure
-    /// the app closed to the tray without putting an icon in the user's bar).
+    /// `HERONITE_DEBUG_FAKE_TRAY`: behave as if a tray icon existed (measure the app closed to the tray without putting an icon in the user's bar).
     fake_tray: bool,
-    /// Quit when the last game ends and no window was shown (started only to
-    /// launch a game without UI).
+    /// Quit when the last game ends and no window was shown (started only to launch a game without UI).
     exit_when_idle: bool,
-    /// Store clients a start for `--open-client` waits for: in a Flatpak
-    /// they live in this process's sandbox, which ends with it.
+    /// Store clients a start for `--open-client` waits for: in a Flatpak they live in this process's sandbox, which ends with it.
     clients_followed: usize,
     /// The next window close is ours (tray / minimize on launch): stay alive.
     hiding: bool,
-    /// The window was closed because a game started (minimize on launch):
-    /// it may open again once no game runs.
+    /// The window was closed because a game started (minimize on launch): it may open again once no game runs.
     hidden_for_game: bool,
-    /// Minimize on launch waits for console mode's launch screen: it closes
-    /// the window once the game's own window is up ([`hide_after_cover`]).
+    /// Minimize on launch waits for console mode's launch screen: it closes the window once the game's own window is up ([`hide_after_cover`]).
     hide_after_cover: bool,
     /// The graceful quit began: no new windows, requests or quits.
     quitting: bool,
@@ -105,8 +76,7 @@ struct State {
     fullscreen: bool,
     settings: SysSettings,
     settings_stamp: Option<SystemTime>,
-    /// The main window's placement, written so the next window opens as this
-    /// one was left.
+    /// The main window's placement, written so the next window opens as this one was left.
     placement: window::PlacementSave,
 }
 
@@ -139,8 +109,7 @@ pub fn running_games(cx: &App) -> std::collections::HashSet<String> {
     cx.try_global::<Hub>().map(|h| h.0.borrow().running.keys().cloned().collect()).unwrap_or_default()
 }
 
-/// The pid of the running game `app_name` started by this process, once
-/// known.
+/// The pid of the running game `app_name` started by this process, once known.
 pub fn game_pid(cx: &App, app_name: &str) -> Option<u32> {
     cx.try_global::<Hub>().and_then(|h| h.0.borrow().runtime.pid_of(app_name))
 }
@@ -150,15 +119,13 @@ pub fn main_view(cx: &App) -> Option<WeakEntity<CollectionView>> {
     cx.try_global::<Hub>().and_then(|h| h.0.borrow().window.as_ref().map(|w| w.view.clone()))
 }
 
-/// Runs `f` on the open window's Collection, with its window, without
-/// bringing it up. `None` when no window is open.
+/// Runs `f` on the open window's Collection, with its window, without bringing it up.
 pub fn update_main<R>(cx: &mut App, f: impl FnOnce(&mut CollectionView, &mut Window, &mut Context<CollectionView>) -> R) -> Option<R> {
     let (handle, view) = cx.try_global::<Hub>().and_then(|h| h.0.borrow().window.as_ref().map(|w| (w.handle, w.view.clone())))?;
     handle.update(cx, |_, window, cx| view.update(cx, |v, cx| f(v, window, cx)).ok()).ok().flatten()
 }
 
-/// Quits if the app was started only for something that is over (a launch
-/// without a window, the quick launcher with no tray to stay in).
+/// Quits if the app was started only for something that is over (a launch without a window, the quick launcher with no tray to stay in).
 pub fn exit_if_idle(cx: &mut App) {
     if cx.has_global::<Hub>() {
         quit::maybe_exit_idle(cx);
@@ -174,8 +141,7 @@ pub fn refresh_tray(cx: &App) {
     }
 }
 
-/// Called by `CollectionView::new`: the shared runtime plus a fresh stream of
-/// launch events (games already running are announced first).
+/// Called by `CollectionView::new`: the shared runtime plus a fresh stream of launch events (games already running are announced first).
 pub fn attach_runtime(data_paths: &DataPaths, cx: &mut App) -> (Arc<GameRuntime>, UnboundedReceiver<LaunchEvent>) {
     let Some(hub) = cx.try_global::<Hub>().cloned() else {
         let (runtime, rx) = GameRuntime::new(data_paths.clone());

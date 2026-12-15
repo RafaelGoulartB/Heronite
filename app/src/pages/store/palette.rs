@@ -1,6 +1,3 @@
-//! Command palette commands of the GOG / Amazon Games / itch.io pages (see
-//! `pages/commands.rs`): log in / out, refresh, update all, import.
-
 use std::ops::Not;
 
 use gpui_kit::*;
@@ -70,7 +67,6 @@ impl<K: StoreKind> PaletteCommands for StorePage<K> {
             .keywords(keywords(store))
             .disabled(logged_in.not().then(|| tr!("Not logged in"))),
         ];
-        // butler cannot import a copy already on disk.
         if store == Store::Itch {
             commands.retain(|c| c.id != "import");
         }
@@ -80,7 +76,6 @@ impl<K: StoreKind> PaletteCommands for StorePage<K> {
     fn run_palette_command(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let store = self.store();
         match id {
-            // Without the helper the page shows the browser method.
             "login" if store == Store::Itch || login_helper().is_some() => self.start_window_login(cx),
             "logout" => self.confirm_logout = true,
             "refresh" => self.svc.update(cx, |s, cx| s.store_refresh(store, false, false, cx)),

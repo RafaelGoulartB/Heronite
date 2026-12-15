@@ -1,6 +1,3 @@
-//! Settings → Appearance → Profiles: the built-in looks and the user's own,
-//! applied with one click; "Save as profile", export and import.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::appearance::{export_look, import_look, load_profiles, presets, save_profiles, Accent, Appearance, Profile};

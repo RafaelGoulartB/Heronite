@@ -1,5 +1,3 @@
-//! Library refresh, update detection and `autoUpdateGames`.
-
 use std::collections::HashSet;
 use std::time::Duration;
 
@@ -17,9 +15,7 @@ use super::library_file::{library_entry, read_stats};
 use super::stores::any_library_entry;
 use super::{Downloads, DownloadsEvent, Store};
 
-/// How often the background check for game updates repeats while the app
-/// lives (Heroic only checks at startup and on refresh; a tray-resident app
-/// would otherwise never notice an update).
+/// How often the background check for game updates repeats while the app lives (Heroic only checks at startup and on refresh; a tray-resident app would otherwise never notice an update).
 const PERIODIC_CHECK: Duration = Duration::from_secs(3 * 3600);
 
 /// [`PERIODIC_CHECK`], or `HERONITE_DEBUG_UPDATE_INTERVAL_SECS` (tests).
@@ -35,12 +31,10 @@ fn update_settings(data_paths: &DataPaths) -> (bool, bool) {
 }
 
 impl Downloads {
-    /// Heroic starts the queue 5 s after launch; the update check (network) a
-    /// little later, then periodically while the app lives.
+    /// Heroic starts the queue 5 s after launch; the update check (network) a little later, then periodically while the app lives.
     pub(super) fn spawn_idle_jobs(&mut self, cx: &mut Context<Self>) {
         let data_paths = self.data_paths.clone();
-        // An install move cut short by a quit / kill is finished first; the
-        // queue starts after it (two legendary runs would both write installed.json).
+        // An install move cut short by a quit / kill is finished first; the queue starts after it (two legendary runs would both write installed.json).
         let move_first = heronite_platform::supported(heronite_platform::Feature::EpicStore) && self.resume_interrupted_move(cx);
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_secs(5)).await;
@@ -58,9 +52,7 @@ impl Downloads {
                 }
                 let h = data_paths.clone();
                 let (on_startup, auto) = cx.background_spawn(async move { update_settings(&h) }).await;
-                // The startup check is what `checkForUpdatesOnStartup` asks
-                // for (Heroic checks game updates then regardless); the
-                // periodic ones only matter for unattended auto-updates.
+                // The startup check is what `checkForUpdatesOnStartup` asks for (Heroic checks game updates then regardless); the periodic ones only matter for unattended auto-updates.
                 if ((first && on_startup) || auto) && this.update(cx, |this, cx| this.check_for_updates(true, cx)).is_err() {
                     break;
                 }
@@ -188,9 +180,7 @@ impl Downloads {
         }
     }
 
-    /// The background update check (startup and periodic): skipped offline,
-    /// otherwise refreshes the libraries of the stores logged in and, with
-    /// `autoUpdateGames`, queues the updates found (see [`autoupdate`]).
+    /// The background update check (startup and periodic): skipped offline, otherwise refreshes the libraries of the stores logged in and, with `autoUpdateGames`, queues the updates found (see [`autoupdate`]).
     pub fn check_for_updates(&mut self, auto: bool, cx: &mut Context<Self>) {
         // Only the stores this system has: a backup from Linux can bring their logins.
         let epic = !self.refreshing && self.account.logged_in && heronite_platform::supported(heronite_platform::Feature::EpicStore);
@@ -220,9 +210,7 @@ impl Downloads {
         .detach();
     }
 
-    /// Of `apps`, those an update can be queued for now. A game that is
-    /// running or has an operation in progress is left out (one toast counts
-    /// them); one already in the queue is left out silently.
+    /// Of `apps`, those an update can be queued for now.
     pub(super) fn updatable(&mut self, apps: Vec<String>, cx: &mut Context<Self>) -> Vec<String> {
         let (free, held): (Vec<String>, Vec<String>) =
             apps.into_iter().filter(|a| self.queued(a).is_none()).partition(|a| !self.busy.contains_key(a) && !self.playing.contains(a));
@@ -237,8 +225,7 @@ impl Downloads {
         free
     }
 
-    /// The hub tells which games are being played: such a game is not
-    /// updated; its update is queued once it exits.
+    /// The hub tells which games are being played: such a game is not updated; its update is queued once it exits.
     pub fn game_running(&mut self, app_name: &str, running: bool, cx: &mut Context<Self>) {
         if running {
             self.playing.insert(app_name.to_string());
@@ -250,11 +237,7 @@ impl Downloads {
         }
     }
 
-    /// `autoUpdateGames`: queues the updates found, except for games that
-    /// ignore updates (`ignoreGameUpdates` in their settings), games being
-    /// played and games with a verify or move running (those wait for their
-    /// exit / the end of the operation); not at all offline or on a
-    /// metered connection. `only`: just that game.
+    /// `autoUpdateGames`: queues the updates found, except for games that ignore updates (`ignoreGameUpdates` in their settings), games being played and games with a verify or move running (those wait for their exit / the end of the operation); not at all offline or on a metered connection.
     pub(super) fn queue_auto_updates(&mut self, only: Option<String>, cx: &mut Context<Self>) {
         let data_paths = self.data_paths.clone();
         let apps: Vec<String> = self
@@ -300,8 +283,7 @@ impl Downloads {
                         autoupdate::Gates::default()
                     };
                     let plan = autoupdate::plan(&gates, &candidates);
-                    // An operation that just ended may have uninstalled the game,
-                    // or the game's folder/drive may be missing or offline.
+                    // An operation that just ended may have uninstalled the game, or the game's folder/drive may be missing or offline.
                     let mounts = heronite_data::install_health::Mounts::current();
                     let mount_cache = heronite_data::install_health::MountCache::load(&data_paths);
                     let entries: Vec<Value> = plan

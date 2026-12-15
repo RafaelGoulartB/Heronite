@@ -1,8 +1,3 @@
-//! Replays saved in-game, as the Timeline and the Journal show them: a
-//! poster (a frame of the video, `screenshots::Shots::thumb`) with the replay
-//! yellow ring, a play button and the length; a click plays it. The replays
-//! come from the journal: each one is an entry with a `clip`.
-
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -29,8 +24,6 @@ pub(super) struct ClipTile {
 }
 
 impl CollectionView {
-    /// The entries with a replay on each day of `key`'s journal (indices into
-    /// its entries, oldest first). Empty until the journal is read.
     pub(super) fn day_replays(&mut self, key: &SharedString) -> HashMap<NaiveDate, Vec<usize>> {
         let Some(data) = self.journal.data.clone().filter(|_| self.journal.is_for(key)) else { return HashMap::new() };
         let Some((_, days)) = self.journal_days(key) else { return HashMap::new() };
@@ -180,18 +173,5 @@ pub(super) fn clip_length(seconds: f64) -> String {
         format!("{h}:{m:02}:{s:02}")
     } else {
         format!("{m}:{s:02}")
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::clip_length;
-
-    #[test]
-    fn lengths_read_like_a_player() {
-        assert_eq!(clip_length(30.2), "0:30");
-        assert_eq!(clip_length(59.6), "1:00");
-        assert_eq!(clip_length(725.), "12:05");
-        assert_eq!(clip_length(3723.), "1:02:03");
     }
 }

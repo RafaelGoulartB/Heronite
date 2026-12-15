@@ -1,9 +1,3 @@
-//! The palette overlay: input, grouped results, footer.
-//!
-//! Two levels: the main list, and the actions of one game (→ or Ctrl Enter
-//! on a game, its chevron, or "All actions"). Esc, or Backspace in the empty
-//! box, goes back to the main list with its text as it was.
-
 mod preview;
 mod render;
 
@@ -23,10 +17,7 @@ use super::sources::{Act, Entry};
 /// Where the palette is drawn.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Mode {
-    /// Over the main window (Ctrl K).
     InApp,
-    /// The quick launcher's own window (`crate::quick_launch`): it fills the
-    /// window, Enter plays a game, and what opens Heronite is marked ↗.
     Launcher,
 }
 
@@ -49,8 +40,6 @@ pub(crate) enum PaletteEvent {
         act: Act,
         id: SharedString,
     },
-    /// List every action of this game (the host answers with
-    /// [`PaletteView::show_game`]).
     OpenGame(String),
     Close,
 }
@@ -80,7 +69,6 @@ struct GameLevel {
 pub(crate) struct PaletteView {
     mode: Mode,
     entries: Rc<Vec<Entry>>,
-    /// Ids run lately, most recent first.
     recent: Rc<Vec<String>>,
     game: Option<GameLevel>,
     input: Entity<InputState>,
@@ -158,8 +146,6 @@ impl PaletteView {
         self.results.items().nth(self.selected).map(|i| self.entry(i))
     }
 
-    /// Top and bottom of the selected row inside the list content (a group's
-    /// first row includes its caption).
     fn selected_span(&self) -> Option<(f32, f32)> {
         let mut y = LIST_PAD;
         let mut n = 0;
@@ -228,9 +214,7 @@ impl PaletteView {
         }
     }
 
-    /// Runs the selected item. A disabled one only tells why (it is shown).
-    /// In the quick launcher a game of the list is played (or, running, goes
-    /// back to its window or opens its actions).
+    /// Runs the selected item.
     pub fn activate(&mut self, cx: &mut Context<Self>) {
         let Some(e) = self.selected_entry() else { return };
         if e.disabled.is_some() {
@@ -247,15 +231,11 @@ impl PaletteView {
         cx.emit(ev);
     }
 
-    /// Shift Enter in the quick launcher: the selected game (or the game the
-    /// selected action is about) shown in Heronite.
     fn show_in_app(&mut self, cx: &mut Context<Self>) {
         let Some(key) = self.selected_entry().and_then(|e| e.game_key()).map(str::to_string) else { return };
         cx.emit(PaletteEvent::Run { act: Act::SelectGame(key.clone()), id: format!("game:{key}").into() });
     }
 
-    /// The main list's entries changed (the quick launcher's games came in);
-    /// the text typed and the filter stay.
     pub fn set_entries(&mut self, entries: Rc<Vec<Entry>>, covers: Rc<HashMap<SharedString, Vec<ImageRef>>>, cx: &mut Context<Self>) {
         self.entries = entries;
         self.covers.set_chains(covers);
@@ -270,9 +250,6 @@ impl PaletteView {
         }
     }
 
-    /// The same rows with fresh facts (a game started or ended): the main
-    /// list and a game's actions shown (`game_entries`, by the host) are
-    /// replaced in place; the text typed, the filter and the selected row stay.
     pub fn refresh_entries(&mut self, entries: Rc<Vec<Entry>>, game_entries: Option<Vec<Entry>>, cx: &mut Context<Self>) {
         let kept = self.selected_entry().map(|e| e.id.clone());
         self.entries = entries;
@@ -291,8 +268,6 @@ impl PaletteView {
         self.entries.iter().find(|e| matches!(&e.act, Act::SelectGame(k) if k == key)).and_then(|e| e.game.clone())
     }
 
-    /// The quick launcher's window: the panel's size, nothing around it (a
-    /// shadow would be cut square by the window's edge).
     pub fn launcher_size() -> Size<Pixels> {
         size(px(PANEL_W + preview::PANE_W), px(INPUT_H + LIST_MAX_H + FOOTER_H + 2.))
     }
@@ -302,8 +277,6 @@ impl PaletteView {
         px(FOOTER_H)
     }
 
-    /// Asks for the actions of the selected game (or of the game the
-    /// selected verb is about). Returns whether there was one.
     pub fn open_selected_game(&mut self, cx: &mut Context<Self>) -> bool {
         if self.game.is_some() {
             return false;
@@ -314,8 +287,6 @@ impl PaletteView {
     }
 
     /// The second level, for the game `title` (entries from `action_entries`).
-    /// Shown again over a game's list (another random pick), Esc still goes
-    /// back to the main list as it was.
     pub fn show_game(&mut self, title: SharedString, entries: Vec<Entry>, window: &mut Window, cx: &mut Context<Self>) {
         let (root_query, root_selected) = match self.game.take() {
             Some(g) => (g.root_query, g.root_selected),
@@ -346,9 +317,6 @@ impl PaletteView {
         true
     }
 
-    /// The palette's keys, fed by its host while it is open (before the
-    /// input sees them). Returns whether the key was taken. Esc on the main
-    /// list asks the host to close it ([`PaletteEvent::Close`]).
     pub fn key(&mut self, ks: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let m = &ks.modifiers;
         let key = ks.key.as_str();
@@ -398,9 +366,6 @@ impl PaletteView {
     }
 }
 
-/// The row to select in `ids` (the rows listed) after they were made again:
-/// the one that was selected (`kept`, by id) where it still is, else the
-/// same place, within the list.
 fn reselect(ids: &[SharedString], kept: Option<&SharedString>, old: usize) -> usize {
     kept.and_then(|k| ids.iter().position(|id| id == k)).unwrap_or(old.min(ids.len().saturating_sub(1)))
 }
@@ -414,11 +379,8 @@ mod tests {
     #[test]
     fn the_selected_row_stays_selected_when_the_rows_are_made_again() {
         let ids: Vec<SharedString> = ["game:a", "game:b:primary", "game:c"].into_iter().map(SharedString::from).collect();
-        // Found where it is now.
         assert_eq!(reselect(&ids, Some(&"game:b:primary".into()), 0), 1);
-        // Gone (the settings row of a game that started): the same place.
         assert_eq!(reselect(&ids, Some(&"game:b:settings".into()), 2), 2);
-        // Past the end of a shorter list: its last row.
         assert_eq!(reselect(&ids, Some(&"gone".into()), 7), 2);
         assert_eq!(reselect(&[], None, 3), 0);
     }

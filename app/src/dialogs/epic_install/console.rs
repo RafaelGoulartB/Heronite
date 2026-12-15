@@ -1,7 +1,3 @@
-//! The Epic install / import dialog in console mode: sizes and free space,
-//! the folder (picked with the console browser), components and DLCs as
-//! switches, the Wine choices with ◀ ▶, then Install (or Import).
-
 use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;

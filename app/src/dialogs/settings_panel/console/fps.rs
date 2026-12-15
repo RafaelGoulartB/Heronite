@@ -1,7 +1,3 @@
-//! Console rows of "FPS limit" (see `settings_panel::fps_limit`). The
-//! numbers are picked from common values with ◀ ▶ (a value set on the
-//! desktop stays in the list).
-
 use std::rc::Rc;
 
 use gpui_kit::*;
@@ -94,8 +90,6 @@ impl SettingsPanel {
     }
 }
 
-/// A ◀ ▶ choice of `values` (`0` shown as `zero`) plus `current` when it is
-/// not one of them.
 fn number_row(
     id: &'static str,
     label: &str,

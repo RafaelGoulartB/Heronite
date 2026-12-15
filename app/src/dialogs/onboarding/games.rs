@@ -1,6 +1,3 @@
-//! "Where do your games come from?": the sources, each with what it brought
-//! in or a way to set it up, over a strip of what the Collection holds.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::{tr, trn};
@@ -13,7 +10,6 @@ use crate::theme;
 use crate::ui::controls::{button_sm, ButtonKind};
 use crate::ui::icon;
 
-/// Covers in the strip under the sources.
 const STRIP: usize = 9;
 
 fn tile(head: Div, title: &'static str, sub: Div, description: &'static str, foot: Div) -> Div {
@@ -43,9 +39,6 @@ fn tile(head: Div, title: &'static str, sub: Div, description: &'static str, foo
 }
 
 impl OnboardingDialog {
-    /// The launchers on this PC with games not brought in yet (Lutris,
-    /// Bottles, Faugus; Heroic only from Settings): a button each turns its
-    /// import on.
     fn other_launchers(&self, cx: &mut Context<Self>) -> Option<Div> {
         let svc = crate::services::launcher_imports(cx);
         let offers = svc.read(cx).offers();

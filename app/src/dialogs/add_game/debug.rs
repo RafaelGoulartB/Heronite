@@ -1,5 +1,3 @@
-//! Debug hook for pre-filling the dialog.
-
 use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;

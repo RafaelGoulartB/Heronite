@@ -1,8 +1,3 @@
-//! "Change match" of the How Long To Beat section: search HowLongToBeat and
-//! pick the game the times are of, or say the game is not on HowLongToBeat.
-//! The choice is kept (`local_library/hltb_overrides.json`) until "Match
-//! automatically".
-
 use std::sync::Arc;
 
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -28,11 +23,8 @@ enum Busy {
 
 pub struct HltbMatchDialog {
     service: Arc<MetadataService>,
-    /// The Collection title (the cache key).
     title: String,
-    /// The HowLongToBeat game shown now.
     current: Option<u64>,
-    /// A match the user picked earlier (or "not on HowLongToBeat").
     has_choice: bool,
     search: Entity<InputState>,
     hits: Vec<SearchHit>,
@@ -90,7 +82,6 @@ impl HltbMatchDialog {
         cx.notify();
     }
 
-    /// Saves `hit` (`None`: not on HowLongToBeat) and closes.
     fn choose(&mut self, hit: Option<SearchHit>, cx: &mut Context<Self>) {
         if self.busy.is_some() {
             return;
@@ -100,7 +91,6 @@ impl HltbMatchDialog {
         self.save(cx, move || service.set_how_long_to_beat_match(&title, hit.as_ref()).map(|_| ()));
     }
 
-    /// Drops the picked match; the next look searches by name again.
     fn automatic(&mut self, cx: &mut Context<Self>) {
         if self.busy.is_some() {
             return;

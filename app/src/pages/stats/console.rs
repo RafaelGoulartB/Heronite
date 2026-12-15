@@ -1,7 +1,3 @@
-//! Statistics in console mode: the same numbers as the desktop page, laid
-//! out for a TV — LB / RB pick the span, ◀ ▶ the period, ↑ ↓ (or the right
-//! stick) scroll, Y shows every game.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::stats::{fmt_hours_short, fmt_secs, Span, Stats, TOP_N};

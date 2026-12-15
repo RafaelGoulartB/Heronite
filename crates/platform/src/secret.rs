@@ -1,12 +1,8 @@
 //! Protected storage for user secrets (tokens, cookies, extension credentials).
 //!
-//! * [`protect`] / [`unprotect`]: DPAPI (`CryptProtectData`, bound to the
-//!   Windows user's logon credentials). Unsupported on other systems, so
-//!   nothing secret is ever written in the clear.
-//! * [`store_secret`] / [`load_secret`] / [`delete_secret`]: keyed secret
-//!   storage across platforms. On Linux this talks to the desktop keyring
-//!   (`oo7`, using the Secret Service D-Bus API or the Flatpak Secret portal);
-//!   on Windows it seals each entry with DPAPI via [`SealedFileStore`].
+//! Windows seals entries with DPAPI (bound to the user's logon); Linux uses the
+//! desktop keyring (Secret Service or the Flatpak portal). Elsewhere it is
+//! unsupported, so nothing secret is ever written in the clear.
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -14,8 +10,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use sha2::{Digest, Sha256};
 
-/// Purpose text mixed into DPAPI protection, so a blob made for something else
-/// does not open here.
 #[cfg(windows)]
 const ENTROPY: &[u8] = b"Heronite secret v1";
 
@@ -104,9 +98,7 @@ fn validate_key(service: &str, key: &str) -> io::Result<()> {
 }
 
 /// Keyed secret store backed by private files sealed with [`protect`] /
-/// [`unprotect`] (DPAPI on Windows). Each `(service, key)` maps to a
-/// collision-free hashed filename written atomically with owner-only
-/// permissions.
+/// [`unprotect`] (DPAPI on Windows).
 #[derive(Debug, Clone)]
 pub struct SealedFileStore {
     dir: PathBuf,
@@ -372,7 +364,6 @@ mod tests {
 
         store.delete("ext.demo", "token").unwrap();
         assert_eq!(store.load_with("ext.demo", "token", xor_seal).unwrap(), None);
-        // Deleting a missing entry succeeds.
         store.delete("ext.demo", "token").unwrap();
     }
 

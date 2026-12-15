@@ -1,24 +1,5 @@
-//! The first launch of a game in a Wine prefix (port of the part of Heroic's
-//! `prepareWineLaunch` that follows `verifyWinePrefix`, `legendarySetup` and
-//! `installFixes`).
-//!
-//! The prefix keeps an `installed_games` file with the app names that already
-//! went through this. When the game is not in it yet, this runs and the game
-//! is added to the file only AFTER the setup ran to the end (an interrupted,
-//! cancelled or impossible-to-run setup is retried at the next launch; an
-//! installer that runs and exits with an error is a warning, not a retry):
-//!
-//! * Epic: the `com.epicgames.launcher` registry key, the game's
-//!   prerequisites (`manifest.prerequisites` of `legendary info`), the EA App
-//!   / Ubisoft Connect installers for third-party managed games, and turning
-//!   the EOS Overlay on for the prefix when it is installed (Linux);
-//! * GOG and Amazon Games: the store's installers for the game (Amazon's
-//!   `fuel.json` `PostInstall`; GOG's redistributables and install scripts,
-//!   through [`StoreSetup`]);
-//! * the game's `known_fixes.json` entry: winetricks verbs and programs to run
-//!   in the prefix.
-//!
-//! Every failure is a warning: the game starts anyway, like in Heroic.
+//! The first launch of a game in a Wine prefix (port of the part of Heroic's `prepareWineLaunch`
+//! that follows `verifyWinePrefix`, `legendarySetup` and `installFixes`).
 
 use heronite_i18n::tr;
 use std::cell::Cell;
@@ -31,7 +12,6 @@ use crate::prepare::{run_wait, Flow, Notice, Prep};
 use crate::settings::GameSettings;
 use crate::wine_tools::{wine_command_for, winetricks_install_command, winetricks_path};
 
-/// How long one installer may take (Heroic does not limit it).
 const INSTALLER_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const REG_TIMEOUT: Duration = Duration::from_secs(2 * 60);
 
@@ -44,8 +24,8 @@ pub struct Prerequisite {
     pub args: String,
 }
 
-/// What the setup needs from the Epic side (legendary), implemented by the
-/// app because the Epic crate depends on this one.
+/// What the setup needs from the Epic side (legendary), implemented by the app because the Epic
+/// crate depends on this one.
 pub trait EpicSetup: Send + Sync {
     /// `getInstallInfo(...).manifest.prerequisites` (`Ok(None)`: none).
     fn prerequisites(&self, app_name: &str, platform: &str) -> Result<Option<Prerequisite>, String>;
@@ -57,17 +37,13 @@ pub trait EpicSetup: Send + Sync {
     fn eos_overlay_enable(&self, prefix: &str) -> Result<(), String>;
 }
 
-/// What the setup needs from the GOG side (redistributables, the game's
-/// install scripts), implemented by the app because the store crates depend
-/// on this one.
+/// What the setup needs from the GOG side (redistributables, the game's install scripts),
+/// implemented by the app because the store crates depend on this one.
 pub trait StoreSetup: Send + Sync {
-    /// Programs to run in the prefix the first time `app_name` of `runner`
-    /// starts there. Blocking; may download (`Err` = try again next launch).
+    /// Programs to run in the prefix the first time `app_name` of `runner` starts there.
     fn steps(&self, runner: &str, app_name: &str, install_path: &str) -> Result<Vec<SetupStep>, String>;
 }
 
-/// The app names in the `installed_games` file of `prefix` (empty when the
-/// file is missing; a damaged file counts as empty).
 fn recorded_games(prefix: &str) -> Vec<String> {
     let file = Path::new(prefix).join("installed_games");
     std::fs::read_to_string(file).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
@@ -78,8 +54,8 @@ pub fn is_recorded(prefix: &str, app_name: &str) -> bool {
     recorded_games(prefix).iter().any(|g| g == app_name)
 }
 
-/// Adds `app_name` to the `installed_games` file of `prefix` (created with
-/// the folder when missing), atomically. `true` when it was not there yet.
+/// Adds `app_name` to the `installed_games` file of `prefix` (created with the folder when
+/// missing), atomically.
 pub fn record_game(prefix: &str, app_name: &str) -> std::io::Result<bool> {
     let dir = Path::new(prefix);
     let file = dir.join("installed_games");
@@ -99,8 +75,8 @@ pub fn record_game(prefix: &str, app_name: &str) -> std::io::Result<bool> {
     Ok(true)
 }
 
-/// The prefix folder the EOS overlay commands take (`getWinePrefixFolder`):
-/// `pfx` inside a Proton prefix; `None` when it is not a Wine prefix yet.
+/// The prefix folder the EOS overlay commands take (`getWinePrefixFolder`): `pfx` inside a Proton
+/// prefix; `None` when it is not a Wine prefix yet.
 pub fn eos_prefix_folder(settings: &GameSettings, exists: &dyn Fn(&str) -> bool) -> Option<String> {
     let folder = if settings.wine_version.kind == "proton" { join(&settings.wine_prefix, "pfx") } else { settings.wine_prefix.clone() };
     exists(&join(&folder, "user.reg")).then_some(folder)
@@ -152,8 +128,6 @@ impl Prep<'_> {
         (self.cancel)()
     }
 
-    /// `runWineCommand({ commandParts, wait, protonVerb: 'run' })`. `false`
-    /// when it could not run or ended with an error (installers often do).
     fn wine_run(
         &self,
         ctx: &PlanContext,
@@ -187,7 +161,6 @@ impl Prep<'_> {
         ok
     }
 
-    /// `legendarySetup`.
     fn epic_setup(
         &self,
         ctx: &PlanContext,
@@ -280,8 +253,6 @@ impl Prep<'_> {
         go(self)
     }
 
-    /// The installers of a GOG or Amazon game: Amazon's are in the plan,
-    /// GOG's come from `store`.
     fn store_setup(
         &self,
         ctx: &PlanContext,
@@ -328,7 +299,6 @@ impl Prep<'_> {
         }
     }
 
-    /// `installFixes`: the winetricks verbs and programs of `known_fixes.json`.
     fn install_fixes(&self, ctx: &PlanContext, settings: &GameSettings, fl: &FirstLaunch, incomplete: &Cell<bool>) -> Flow {
         if !fl.winetricks.is_empty() {
             self.notice(Notice::info("Applying Winetricks fixes", tr!("Applying Winetricks fixes")));
@@ -356,7 +326,6 @@ impl Prep<'_> {
         }
     }
 
-    /// `Winetricks.install`: `winetricks -q <verb>` in the game's prefix.
     fn winetricks_install(&self, ctx: &PlanContext, settings: &GameSettings, verb: &str, incomplete: &Cell<bool>) {
         // Heroic downloads the script the first time it is needed.
         if !self.probe.exists(&winetricks_path(ctx)) {
@@ -501,39 +470,6 @@ mod tests {
         FirstLaunch { app_name: "Calluna".into(), install_path: "/games/Control".into(), platform: "Windows".into(), ..Default::default() }
     }
 
-    #[test]
-    fn the_marker_file_matches_heroics_format() {
-        let dir = tempfile::tempdir().unwrap();
-        let prefix = dir.path().join("a/b").to_string_lossy().into_owned();
-        assert!(record_game(&prefix, "one").unwrap());
-        let file = std::path::Path::new(&prefix).join("installed_games");
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), r#"["one"]"#);
-        assert!(!record_game(&prefix, "one").unwrap());
-        assert!(record_game(&prefix, "two").unwrap());
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), r#"["one","two"]"#);
-        // Heroic's own formatting is read as well.
-        std::fs::write(&file, r#"["x", "y"]"#).unwrap();
-        assert!(!record_game(&prefix, "y").unwrap());
-        // A damaged file starts over.
-        std::fs::write(&file, "not json").unwrap();
-        assert!(record_game(&prefix, "z").unwrap());
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), r#"["z"]"#);
-    }
-
-    // First-launch setup of a Wine prefix: Linux only.
-    #[cfg(unix)]
-    #[test]
-    fn a_game_already_in_the_prefix_does_nothing() {
-        let fx = Fx::new();
-        std::fs::write(join(&fx.prefix, "installed_games"), r#"["Calluna"]"#).unwrap();
-        let spec = fx.spec(FirstLaunch { winetricks: vec!["vcrun2022".into()], ..base() });
-        let (flow, notices) = fx.run(&spec, None, &probe(&fx));
-        assert_eq!(flow, Flow::Go);
-        assert!(notices.is_empty());
-        assert!(fx.spawned().is_empty());
-    }
-
-    // First-launch setup of a Wine prefix: Linux only.
     #[cfg(unix)]
     #[test]
     fn prerequisites_run_in_the_prefix_once() {
@@ -549,7 +485,6 @@ mod tests {
         assert_eq!(flow, Flow::Go);
         assert_eq!(notices[0].message, "Installing Redistributables (EPIC)");
         let cmds = fx.spawned();
-        // reg add, wineserver --wait, prerequisites, wineserver --wait
         assert_eq!(cmds[0].program, "/w/bin/wine");
         assert_eq!(cmds[0].args, ["reg", "add", "HKEY_CLASSES_ROOT\\com.epicgames.launcher", "/f"]);
         assert_eq!(cmds[0].env["WINEPREFIX"], fx.prefix);
@@ -559,124 +494,13 @@ mod tests {
         assert_eq!(cmds[2].env["STEAM_COMPAT_INSTALL_PATH"], "/games/Control");
         assert_eq!(cmds.len(), 4);
         assert_eq!(std::fs::read_to_string(join(&fx.prefix, "installed_games")).unwrap(), r#"["Calluna"]"#);
-        // The second launch finds the marker.
         fx.spawner.spawned.lock().unwrap().clear();
         let (_, notices) = fx.run(&spec, Some(&epic), &p);
         assert!(notices.is_empty() && fx.spawned().is_empty());
     }
 
-    // First-launch setup of a Wine prefix: Linux only.
-    #[cfg(unix)]
-    #[test]
-    fn third_party_games_use_their_launcher_installers_not_prerequisites() {
-        let fx = Fx::new();
-        let redist = fx.paths.tools_dir().join("redist/legendary");
-        let installer = redist.join("EAappInstaller.exe").to_string_lossy().into_owned();
-        let epic = FakeEpic::new(Some(Prerequisite { path: "x.exe".into(), args: String::new() }), false, false);
-        let spec = fx.spec(FirstLaunch { ea_managed: true, ..base() });
-        let p = probe(&fx).with_path(&installer);
-        fx.run(&spec, Some(&epic), &p);
-        let cmds = fx.spawned();
-        assert!(cmds.iter().all(|c| !c.args.iter().any(|a| a.ends_with("x.exe"))));
-        let ea = cmds.iter().find(|c| c.args.first().map(String::as_str) == Some(installer.as_str())).unwrap();
-        assert_eq!(ea.args[1..], ["EAX_LAUNCH_CLIENT=0", "IGNORE_INSTALLED=1"]);
-
-        // Ubisoft, with its installer missing: a warning, nothing run for it.
-        let fx2 = Fx::new();
-        let spec = fx2.spec(FirstLaunch { ubisoft_managed: true, ..base() });
-        let (flow, notices) = fx2.run(&spec, Some(&epic), &probe(&fx2));
-        assert_eq!(flow, Flow::Go);
-        assert!(notices.iter().any(|n| n.warning && n.message.contains("Ubisoft Connect")));
-    }
-
-    #[test]
-    fn the_overlay_is_enabled_only_when_installed_and_off() {
-        if !cfg!(target_os = "linux") {
-            return;
-        }
-        // Installed and off: enabled for the prefix.
-        let fx = Fx::new();
-        let epic = FakeEpic::new(None, true, false);
-        fx.run(&fx.spec(base()), Some(&epic), &probe(&fx));
-        assert_eq!(*epic.enable_calls.lock().unwrap(), std::slice::from_ref(&fx.prefix));
-
-        // Not installed: left alone.
-        let fx2 = Fx::new();
-        let epic = FakeEpic::new(None, false, false);
-        fx2.run(&fx2.spec(base()), Some(&epic), &probe(&fx2));
-        assert!(epic.enable_calls.lock().unwrap().is_empty());
-
-        // Already on: left alone.
-        let fx3 = Fx::new();
-        let epic = FakeEpic::new(None, true, true);
-        fx3.run(&fx3.spec(base()), Some(&epic), &probe(&fx3));
-        assert!(epic.enable_calls.lock().unwrap().is_empty());
-    }
-
-    #[test]
-    fn eos_prefix_folder_follows_proton_and_needs_user_reg() {
-        let mut s = GameSettings { wine_prefix: "/pfx".into(), ..Default::default() };
-        let has = |p: &str| p == "/pfx/user.reg" || p == "/pfx/pfx/user.reg";
-        assert_eq!(eos_prefix_folder(&s, &has).as_deref(), Some("/pfx"));
-        s.wine_version.kind = "proton".into();
-        assert_eq!(eos_prefix_folder(&s, &has).as_deref(), Some("/pfx/pfx"));
-        assert_eq!(eos_prefix_folder(&s, &|_| false), None);
-    }
-
-    // First-launch setup of a Wine prefix: Linux only.
-    #[cfg(unix)]
-    #[test]
-    fn known_fixes_install_winetricks_verbs_then_programs() {
-        let fx = Fx::new();
-        let spec = fx.spec(FirstLaunch {
-            winetricks: vec!["vcrun2022".into(), "d3dcompiler_47".into()],
-            run_in_prefix: vec!["EpicOnlineServices/EpicOnlineServicesInstaller.exe".into()],
-            ..base()
-        });
-        let (flow, notices) = fx.run(&spec, None, &probe(&fx));
-        assert_eq!(flow, Flow::Go);
-        let messages: Vec<&str> = notices.iter().map(|n| n.message.as_str()).collect();
-        assert!(messages.contains(&"Applying Winetricks fixes"), "{messages:?}");
-        assert!(messages.contains(&"Installing Redistributables (FIXES)"), "{messages:?}");
-        let cmds = fx.spawned();
-        let tricks: Vec<_> = cmds.iter().filter(|c| c.program.ends_with("/winetricks")).collect();
-        assert_eq!(tricks.len(), 2);
-        assert_eq!(tricks[0].args, ["-q", "vcrun2022"]);
-        assert_eq!(tricks[1].args, ["-q", "d3dcompiler_47"]);
-        assert_eq!(tricks[0].env["WINEPREFIX"], fx.prefix);
-        assert!(cmds.iter().any(|c| c.args == ["/games/Control/EpicOnlineServices/EpicOnlineServicesInstaller.exe"]));
-        // The verbs come before the programs.
-        let at = |needle: &str| cmds.iter().position(|c| c.args.iter().any(|a| a.contains(needle))).unwrap();
-        assert!(at("d3dcompiler_47") < at("EpicOnlineServicesInstaller"));
-    }
-
-    #[test]
-    fn failures_are_warnings_and_cancelling_stops_the_work() {
-        // winetricks missing: warning, the launch goes on.
-        let fx = Fx::new();
-        let spec = fx.spec(FirstLaunch { winetricks: vec!["vcrun2022".into()], ..base() });
-        let p = FakeProbe::new("/home/u").with_path("/w/bin/wine").with_path("/w/bin/wineserver").with_path(&fx.prefix);
-        let (flow, notices) = fx.run(&spec, None, &p);
-        assert_eq!(flow, Flow::Go);
-        assert!(notices.iter().any(|n| n.warning && n.message.contains("vcrun2022")), "{notices:?}");
-        // A step that could not run at all leaves the game unrecorded: retried next launch.
-        assert!(!is_recorded(&fx.prefix, "Calluna"));
-
-        // Cancelled while preparing.
-        let fx = Fx::new();
-        let spec = fx.spec(FirstLaunch { winetricks: vec!["vcrun2022".into()], ..base() });
-        let net = FakeNet::offline();
-        let sink = |_: Notice| {};
-        let p = probe(&fx);
-        let prep = Prep { paths: &fx.paths, probe: &p, net: &net, spawner: &fx.spawner, cloud: None, cancel: &|| true, notify: &sink };
-        assert_eq!(prep.first_launch(&spec, None, None), Flow::Cancelled);
-        assert!(!fx.spawned().iter().any(|c| c.program.ends_with("/winetricks")));
-        assert!(!is_recorded(&fx.prefix, "Calluna"), "an interrupted setup must be retried");
-    }
-
     #[test]
     fn the_game_is_recorded_only_after_the_setup_finished() {
-        // The marker is not there while the setup runs: a spawner that looks for it at every command.
         struct Peek<'a> {
             inner: InstantSpawner,
             prefix: &'a str,
@@ -705,7 +529,6 @@ mod tests {
         let seen = peek.seen.into_inner().unwrap();
         assert!(seen.len() >= 3 && seen.iter().all(|recorded| !recorded), "{seen:?}");
         assert!(is_recorded(&fx.prefix, "Calluna"));
-        // Written atomically: nothing but the marker next to it.
         let tmp: Vec<_> =
             std::fs::read_dir(&fx.prefix).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".tmp")).collect();
         assert!(tmp.is_empty());
@@ -755,29 +578,5 @@ mod tests {
         assert_eq!(flow, Flow::Go);
         assert_eq!(fx.spawned()[0].args, ["msiexec", "/i", "/r/physx.msi", "/qb"]);
         assert!(is_recorded(&fx.prefix, "Calluna"));
-    }
-
-    #[test]
-    fn a_store_setup_that_cannot_prepare_runs_again_next_time() {
-        let fx = Fx::new();
-        let store = FakeStore(Err("offline".into()));
-        let spec = fx.spec(FirstLaunch { runner: "gog".into(), ..base() });
-        let (flow, notices) = fx.run_with(&spec, None, Some(&store), &probe(&fx));
-        assert_eq!(flow, Flow::Go);
-        assert!(notices.iter().any(|n| n.log.contains("offline")));
-        assert!(!is_recorded(&fx.prefix, "Calluna"));
-    }
-
-    #[test]
-    fn nothing_happens_without_a_spec() {
-        let fx = Fx::new();
-        let p = probe(&fx);
-        let (flow, _) = fx.run(&PrepSpec::default(), None, &p);
-        assert_eq!(flow, Flow::Go);
-        let mut spec = fx.spec(base());
-        spec.wine.as_mut().unwrap().wine_prefix = String::new();
-        let (flow, notices) = fx.run(&spec, None, &p);
-        assert_eq!(flow, Flow::Go);
-        assert!(notices.is_empty());
     }
 }

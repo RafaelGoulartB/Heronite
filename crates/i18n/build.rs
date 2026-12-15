@@ -1,7 +1,3 @@
-//! Embeds every `locales/<lang>/*.json` (one folder per language, one file per
-//! area of the app) so a new file needs no code change. `locales/pt-BR`
-//! becomes `PT_BR`, `locales/es` becomes `ES`.
-
 use std::fmt::Write;
 use std::path::Path;
 

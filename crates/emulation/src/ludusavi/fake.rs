@@ -7,7 +7,6 @@ use super::runner::{CommandOutput, CommandRunner};
 #[derive(Default)]
 pub(super) struct Fake {
     pub(super) calls: Mutex<Vec<Vec<String>>>,
-    /// (prefix of args joined by space) -> output
     pub(super) replies: Vec<(String, CommandOutput)>,
 }
 

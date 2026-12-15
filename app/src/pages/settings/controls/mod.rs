@@ -1,18 +1,3 @@
-//! Settings → Controller ([`Section::Controls`]): the controller this PC
-//! sees (looked for again every few seconds while the page shows), how its
-//! buttons are drawn and which one confirms (the controller's options,
-//! `ConsolePrefs::controller`: console mode, the overlay and this page
-//! follow them, `change_controller`), then one tab at a time (In a game,
-//! Outside games, Overlay open, Console mode): the drawn controller with
-//! what each button does (`pad`) and its shortcuts in a table (`table`),
-//! where a click on a shortcut changes it. Every button is drawn as the
-//! controller has it (`glyph`, `face`: ✕ ○ □ △ for PlayStation, B A Y X for
-//! Nintendo). What can stop a shortcut sits under the table (Steam's Guide
-//! setting). The overlay's options change through its own setters
-//! (`overlay::update`); console mode's rows come from its saved theme, where
-//! what A does on a cover changes (`change_console_theme`), the rest is
-//! fixed.
-
 mod pad;
 mod table;
 
@@ -33,27 +18,15 @@ use crate::ui::controls::{button_sm, tabs, ButtonKind};
 use crate::ui::icon;
 use table::Edit;
 
-/// What the Controller page shows and which of its popovers is open.
 pub struct State {
-    /// The tab: where the shortcuts work.
     show: Show,
-    /// The button picked on the drawing or in the table: its callout and its
-    /// row light up.
     selected: Option<pad::Part>,
-    /// The popover open in the table.
     edit: Option<table::Edit>,
-    /// The box that records a keyboard shortcut.
     key_focus: FocusHandle,
-    /// The open popover (Esc closes it).
     pop_focus: FocusHandle,
-    /// It has the focus (read each frame).
     recording: bool,
-    /// Why the keys just pressed were not taken.
     key_error: Option<String>,
-    /// The Settings search's jump this page last followed to its tab.
     found: u64,
-    /// Bumped each time the page shows: the loop that looks for controllers
-    /// of an earlier showing stops.
     watch: u64,
 }
 
@@ -74,11 +47,6 @@ impl State {
     }
 }
 
-/// `HERONITE_DEBUG_CONTROLS=<tab>[:<popover>]` (for captures): the tab
-/// (`ingame`, `outside`, `desktop`, `overlay`, `console`) and a popover open in it
-/// (`shot`, `replay`, `moment`, `volume`, `anywhere`, `console-button`,
-/// `key-overlay`, `key-shot`, `key-replay`, `console-a`, `glyphs`,
-/// `confirm`).
 fn debug_start() -> (Option<Show>, Option<table::Edit>) {
     use table::{Edit, Fixed, Key};
     let Some(v) = crate::env::value("HERONITE_DEBUG_CONTROLS") else { return (None, None) };
@@ -109,23 +77,15 @@ fn debug_start() -> (Option<Show>, Option<table::Edit>) {
     (show, edit)
 }
 
-/// Where a shortcut works: the page's tabs.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Show {
-    /// During a game, through the overlay.
     InGame,
-    /// Outside games, on this PC.
     Outside,
-    /// On the desktop, outside console mode.
     Desktop,
-    /// While the overlay is open.
     Overlay,
-    /// In console mode.
     Console,
 }
 
-/// The button(s) that stand for Guide on this system, as key caps (names:
-/// not translated).
 const GUIDE: &[&str] = if cfg!(windows) { &["Back", "Start"] } else { &["Guide"] };
 
 /// The page is hidden (Settings left for another page): it stops looking
@@ -134,9 +94,6 @@ pub(super) fn hidden(d: &mut SettingsPage) {
     d.controls.watch += 1;
 }
 
-/// Looks for the controllers, as the Overlay section does, and again every
-/// few seconds while the page shows: one plugged in (or its batteries put
-/// back) shows up, and the automatic choices follow it.
 pub(super) fn shown(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
     overlay::shown(cx);
     d.controls.watch += 1;
@@ -185,7 +142,6 @@ fn change_console_theme(
     let prefs = crate::console::themes::update(&d.ctx.app, |p| change(&mut p.theme));
     if let Some(s) = d.console_mode.as_mut() {
         s.theme.prefs = prefs;
-        // Its Undo holds whole themes from before this change.
         s.theme.forget_steps();
     }
     cx.notify();
@@ -198,9 +154,6 @@ fn shares_guide(d: &SettingsPage) -> bool {
     supported(Feature::Overlay) && console_button(d) == overlay_button
 }
 
-/// Outside games, a tap of that button opens the overlay and a hold enters
-/// console mode (the overlay opens without a game too): two gestures, one
-/// button, no clash.
 pub(super) fn tap_and_hold(d: &SettingsPage) -> bool {
     let p = &d.overlay.prefs;
     shares_guide(d) && p.enabled && p.without_game
@@ -297,9 +250,6 @@ pub(super) fn face(style: Glyphs, f: Face, size: f32, lit: bool) -> Div {
     }
 }
 
-/// A controller button as the controller has it (`look::pad_glyphs`): the
-/// face buttons round (A, B, X and Y name them by position), the others in
-/// a pill under their name for that controller ("LB + RB" names both).
 fn glyph(name: &str) -> Div {
     let style = look::pad_glyphs();
     if let Some(f) = face_of(name) {
@@ -361,7 +311,6 @@ fn confirm_face() -> (Face, &'static str) {
     (face, name)
 }
 
-/// The id of the confirm button's chip at the top of the page.
 const CONFIRM_CHIP: &str = "controls-confirm";
 
 /// Changes the controller's options (console mode, the overlay and this
@@ -402,9 +351,6 @@ fn follow_search(d: &mut SettingsPage) {
     }
 }
 
-/// The controller found (from the overlay's detection), then how its
-/// buttons are drawn and which one confirms: a chip each, whose popover
-/// picks it.
 fn device_bar(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
     let list = overlay::controllers(d);
     let (name, hint, found) = match list {
@@ -526,8 +472,7 @@ fn glyphs_popover(current: Glyphs, cx: &mut Context<SettingsPage>) -> Div {
 }
 
 /// A chip of the confirm button (its glyph; `words` adds what it is) whose
-/// popover picks it. `id` tells the chips apart: the page's and the rows'
-/// of Overlay open and Console mode.
+/// popover picks it.
 fn confirm_chip(d: &SettingsPage, id: &'static str, words: bool, cx: &mut Context<SettingsPage>) -> AnyElement {
     let edit = Edit::Confirm(id);
     let c = look::controls();

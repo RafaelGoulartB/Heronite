@@ -1,10 +1,3 @@
-//! The section list without the mouse, as the Collection's search and list:
-//! ↓ in the search moves the keyboard to the list (the current section, or
-//! the first result), ↑ ↓ Home End move its cursor, ↑ on the first item goes
-//! back to the search, Enter or Space opens the item, a letter or `/` types
-//! in the search again. Esc is left to the page (it empties the search, then
-//! closes the page).
-
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -14,11 +7,8 @@ use gpui_kit::*;
 use super::search::{self, Pick};
 use super::{Section, SettingsPage};
 
-/// Bounds of the list's items in the last frame, by item index (to keep the
-/// cursor in view).
 pub(super) type ItemBounds = Rc<RefCell<Vec<Option<Bounds<Pixels>>>>>;
 
-/// Room kept above and below the cursor when the list scrolls to it.
 const MARGIN: f32 = 12.;
 
 impl SettingsPage {
@@ -72,7 +62,6 @@ impl SettingsPage {
         match typed {
             Some(typed) => {
                 let text = format!("{}{typed}", self.nav_search.read(cx).value());
-                // `set_value` sends no change event.
                 self.nav_search.update(cx, |s, cx| {
                     s.set_value(text.clone(), window, cx);
                     s.focus(window, cx);
@@ -157,7 +146,7 @@ impl SettingsPage {
 }
 
 /// An invisible layer over item `ix` that records where it is drawn, with
-/// the keyboard cursor's ring when it is on it. The item must be `relative()`.
+/// the keyboard cursor's ring when it is on it.
 pub(super) fn item_layer(bounds: &ItemBounds, ix: usize, cursor: bool, radius: Pixels) -> AnyElement {
     let bounds = bounds.clone();
     div()

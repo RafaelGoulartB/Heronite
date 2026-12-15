@@ -1,8 +1,3 @@
-//! "Make it yours": a profile, the theme, the accent colour, the corners of
-//! the covers and the view the Collection opens in, next to a preview drawn
-//! with the current look. Each choice applies at once, as in Settings →
-//! Appearance.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::appearance::{presets, Accent, Appearance, Corners, StartView, Theme};
@@ -68,7 +63,6 @@ pub(super) fn accent_dot(a: Accent, size: f32) -> Div {
     }
 }
 
-/// A small picture of a built-in look (44x32).
 fn swatch(id: &str) -> Div {
     let base = div().relative().flex_none().w(px(44.)).h(px(32.)).rounded(px(8.)).overflow_hidden();
     let panel = || div().absolute().left(px(5.)).top(px(5.)).bottom(px(5.)).w(relative(0.38)).rounded(px(3.));
@@ -218,8 +212,6 @@ impl OnboardingDialog {
         )
     }
 
-    /// The two ways the Collection opens, as big choices over the preview,
-    /// and "Remember the last one used".
     fn render_views(&self, cx: &mut Context<Self>) -> Div {
         let last = theme::appearance().start_view == StartView::Last;
         let grid = self.preview_grid();

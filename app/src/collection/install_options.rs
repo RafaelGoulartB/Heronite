@@ -1,19 +1,3 @@
-//! Other ways to install a game that is not installed. "Install" keeps doing
-//! what the game's store does (Epic downloads it, Steam opens the client);
-//! the arrow next to it lists the rest:
-//!
-//! * the store's own install, and Epic's "Import game";
-//! * "Install with Steam" for a game also owned on Steam (its Steam twin);
-//! * "Install manually": the Add game dialog in [`Mode::Install`] with the
-//!   game's title and art filled in, so only the files are left to choose
-//!   (run a setup program in a prefix, or pick an existing executable).
-//!
-//! A sideloaded entry (Steam / Playnite imports, local games) is installed
-//! into that same entry, so it keeps its playtime and status. A game of
-//! another store gets a new local entry. A game without a store install
-//! (no Steam id, not Epic: emulated games, browser games...) opens the manual
-//! install from "Install" itself.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::CollectionGame;
@@ -53,9 +37,6 @@ pub(super) fn store_install_label(game: &CollectionGame) -> Option<&'static str>
     }
 }
 
-/// The game can be installed from files: every game that is not installed
-/// (an emulated one becomes an executable game), except a DLC and a store
-/// client's game (the client installs it).
 pub(super) fn can_install_manually(game: &CollectionGame) -> bool {
     !game.installed && game.game.install.is_dlc != Some(true) && game.client().is_none()
 }
@@ -65,8 +46,6 @@ pub(super) fn has_more_ways(game: &CollectionGame) -> bool {
     can_install_manually(game) && store_install_label(game).is_some()
 }
 
-/// Steam's install is a way of its own: the game is owned on Steam and its
-/// store installs it some other way.
 pub(super) fn steam_way(game: &CollectionGame) -> bool {
     !game.installed && game.steam_installable().is_some() && store_install_label(game) != Some(tr!("Install with Steam"))
 }
@@ -102,8 +81,6 @@ fn prefill(game: &CollectionGame) -> Prefill {
 }
 
 impl CollectionView {
-    /// "Install" of the focus panel, the context menu and console mode: the
-    /// store's install, or the manual one when the store has none.
     pub(super) fn install_or_play(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         if self.ask_which_version(key, cx) || self.ask_how_to_play(key, cx) {
             return;
@@ -113,8 +90,6 @@ impl CollectionView {
         self.install_or_play_on(&game, window, cx);
     }
 
-    /// [`Self::install_or_play`] for `game` itself, never another copy of it
-    /// (the Copies card's buttons, "Install with GOG").
     pub(super) fn install_or_play_on(&mut self, game: &heronite_data::collection::Game, window: &mut Window, cx: &mut Context<Self>) {
         if !self.playing.contains_key(&game.app_name) && store_install_label(game).is_none() && can_install_manually(game) {
             self.open_manual_install(&game.key, window, cx);
@@ -123,9 +98,6 @@ impl CollectionView {
         self.primary_action_on(game, cx);
     }
 
-    /// An emulated game becomes a PC game (a native port or a PC version):
-    /// the install form, converting the entry in place (playtime and status
-    /// stay).
     pub(super) fn open_play_as_pc(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(game) = self.lib.as_ref().and_then(|l| l.get(key)).cloned() else { return };
         if game.runner != "sideload" {
@@ -186,9 +158,6 @@ impl CollectionView {
         ways
     }
 
-    /// The other ways as game actions (the palette; the context menu shows
-    /// them in the Install flyout). The store's own install is the main
-    /// action already.
     pub(super) fn install_way_actions(
         &mut self,
         game: &CollectionGame,
@@ -275,8 +244,6 @@ impl CollectionView {
         )
     }
 
-    /// The list under the Install button, over a window-wide catcher that
-    /// closes it (same layering as the status menu).
     pub(super) fn install_menu(&mut self, game: &CollectionGame, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.facts.install_menu_open {
             return None;

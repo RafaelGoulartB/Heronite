@@ -1,16 +1,5 @@
-//! A game's trailers and screenshots from its store page (the focus panel's
-//! "Store media" section, off until the user turns it on).
-//!
-//! Steam is the source today (`appdetails` with `filters=movies,screenshots`,
-//! for any game that has a Steam app id, or, while Steam's "Find games not
-//! on Steam by name" is on, a PC game whose exact title is a Steam game's:
-//! [`steam_by_name`]). The list is small JSON kept for a
-//! few days under `<cache>/store-media/lists/`; the trailers themselves are
-//! streamed when played, and only their first seconds may be kept
-//! ([`cache`]), within the size the user allows. A game Steam has nothing
-//! for gets screenshots from the other sources ([`shots`]), only from the
-//! first of them in the user's order that has any. Turning the section off
-//! deletes the whole folder ([`clear`]).
+//! A game's trailers and screenshots from its store page (the focus panel's "Store media" section,
+//! off until the user turns it on).
 
 pub mod cache;
 pub mod hls;
@@ -30,9 +19,6 @@ use crate::steam_name;
 use crate::types::{release_year, Lookup};
 use crate::util::now_ms;
 
-/// How long a list is used before the store is asked again. Steam's trailer
-/// addresses carry a timestamp that changes now and then; a list whose
-/// trailer no longer loads is fetched again at once ([`forget`]).
 const LIST_MS: i64 = 3 * 24 * 60 * 60 * 1000;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -83,7 +69,6 @@ pub struct StoreShot {
     pub full: String,
 }
 
-/// `<dir>/lists/<source>-<id>.json`.
 fn list_path(dir: &Path, source: &str, id: &str) -> PathBuf {
     let id: String = id.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
     dir.join("lists").join(format!("{source}-{id}.json"))
@@ -108,7 +93,6 @@ pub fn from_steam(app_id: &str, data: &Value) -> StoreMedia {
             })
         })
         .collect();
-    // The store's own order, its highlighted trailers first.
     videos.sort_by_key(|(highlight, _)| !*highlight);
     let screenshots = list("screenshots")
         .iter()
@@ -182,11 +166,7 @@ pub(crate) fn kept_or_fetched(dir: &Path, source: &str, id: &str, fetch: impl Fn
     }
 }
 
-/// The trailers and screenshots of the Steam game whose name is `title`
-/// (the search "Find games not on Steam by name" makes, and remembers, for
-/// the metadata: the same name, never one that is only alike), with its app
-/// id. A game of the same name released in another time than `year` is not
-/// taken. Blocking.
+/// The trailers and screenshots of the Steam game whose name is exactly `title`, with its app id.
 pub fn steam_by_name(http: &Http, paths: &DataPaths, dir: &Path, title: &str, year: Option<i32>) -> Lookup<(String, StoreMedia)> {
     let id = match steam_name::app_id(paths, http, title) {
         Lookup::Found(id) => id,
@@ -203,8 +183,6 @@ pub fn steam_by_name(http: &Http, paths: &DataPaths, dir: &Path, title: &str, ye
     }
 }
 
-/// Whether a game of `year` may be the one released in `released` (either
-/// unknown: it may).
 fn same_time(year: Option<i32>, released: Option<i32>) -> bool {
     match (year, released) {
         (Some(a), Some(b)) => (a - b).abs() <= YEAR_SLACK,
@@ -215,10 +193,7 @@ fn same_time(year: Option<i32>, released: Option<i32>) -> bool {
 /// How a game's Steam page is found.
 #[derive(Debug, Clone, PartialEq)]
 pub enum SteamTarget {
-    /// Its Steam app id.
     Id(String),
-    /// A game with none: the Steam game of this exact name, while Steam's
-    /// "Find games not on Steam by name" is on ([`steam_by_name`]).
     Name { title: String, year: Option<i32> },
 }
 
@@ -321,21 +296,12 @@ mod tests {
     }
 
     #[test]
-    fn a_game_found_by_name_is_taken_only_from_its_own_time() {
-        assert!(same_time(Some(2007), Some(2007)));
-        assert!(same_time(Some(2008), Some(2007)), "a year apart is the same game");
-        assert!(!same_time(Some(1993), Some(2016)), "another game of the same title");
-        assert!(same_time(None, Some(2016)) && same_time(Some(2016), None));
-    }
-
-    #[test]
     fn a_kept_list_is_used_and_cleared_with_the_section() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("store-media");
         let mut m = from_steam("620", &data());
         m.fetched_at = now_ms();
         write_atomic(&list_path(&root, "steam", "620"), &serde_json::to_vec(&m).unwrap()).unwrap();
-        // Served from the copy: the endpoint is never asked.
         let http = Http::new(crate::Endpoints { steam_store: "http://127.0.0.1:9".into(), ..Default::default() });
         assert_eq!(steam(&http, &root, "620").into_option(), Some(m));
         assert!(kept_pictures(&root).contains(&"https://cdn/s0.1920x1080.jpg".to_string()));

@@ -10,8 +10,8 @@ pub struct LoadedGame {
     pub meta: Option<LocalGameMeta>,
 }
 
-/// Looks `app_name` up in the Collection metadata, then in the library of the
-/// runner it names (sideload first when there is no metadata).
+/// Looks `app_name` up in the Collection metadata, then in the library of the runner it names
+/// (sideload first when there is no metadata).
 pub fn load_game(paths: &DataPaths, app_name: &str) -> Option<LoadedGame> {
     let metas: LocalMetaFile = json_store::read(&paths.local_meta()).unwrap_or_default();
     let meta = metas.games.get(app_name).cloned();
@@ -47,8 +47,7 @@ pub fn find_in_library(paths: &DataPaths, runner: &str, app_name: &str) -> Optio
     }
 }
 
-/// Loads the game and builds its launch plan in one go. `None` if the game is
-/// not in any library.
+/// Loads the game and builds its launch plan in one go.
 pub fn plan_for_app(
     ctx: &crate::plan::PlanContext,
     probe: &dyn crate::probe::Probe,

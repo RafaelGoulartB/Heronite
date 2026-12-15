@@ -1,8 +1,3 @@
-//! The Collection's side of the general extensions: what they ask of the
-//! interface (`ExtAppAction`), HUI surface hosting (`OpenSurface` /
-//! `CloseSurface`), `heronite-epic-login --store ext` web-login bridge,
-//! library/launch events, slot preference ordering, and grid policy proposals.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -22,9 +17,6 @@ use crate::ui::hui::{ext_display_name, sync_ext_cache, HuiSurfaceView};
 const EXTENSIONS_OFF_TOAST: Duration = Duration::from_secs(15);
 
 impl CollectionView {
-    /// Starts the extensions service (it reads the installed extensions off
-    /// the UI thread), mirrors its snapshot/manifests into the 0 ms UI cache,
-    /// and acts on what extensions ask.
     pub(super) fn init_extensions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let service = extensions::extensions_service(cx);
         {
@@ -52,8 +44,6 @@ impl CollectionView {
         self.tell_extensions_off_after_failed_start(cx);
     }
 
-    /// The start guard turned the extensions off for this run: said once,
-    /// in the first window of the run, with a way to the Extensions window.
     fn tell_extensions_off_after_failed_start(&mut self, cx: &mut Context<Self>) {
         static TOLD: AtomicBool = AtomicBool::new(false);
         if extensions::off_for_this_run() != Some(extensions::OffReason::PreviousStartFailed) || TOLD.swap(true, Ordering::SeqCst) {
@@ -119,10 +109,6 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// Asks the user whether `ext_id` may have the optional permission `req`
-    /// (the extension waits for `reply`). The question comes over whatever
-    /// dialog is open, the extension's own surface included, which is shown
-    /// again once the question is answered.
     fn ask_ext_permission(&mut self, ext_id: &str, req: PermissionRequest, reply: Reply<bool>, cx: &mut Context<Self>) {
         let prompt = cx.new(|_| PermissionPromptDialog::new(ext_display_name(ext_id), req, reply));
         let behind = (self.dialog.take(), self.dialog_sub.take(), self.dialog_hook.take());
@@ -220,8 +206,6 @@ impl CollectionView {
         .detach();
     }
 
-    /// Invokes a contributed extension command with `with_gesture = true` and
-    /// surfaces any failure as a toast.
     pub(super) fn invoke_ext_command(&mut self, ext_id: String, command: String, args: Value, cx: &mut Context<Self>) {
         let Some(svc) = extensions::extensions_started(cx) else { return };
         let ext_name = ext_display_name(&ext_id);
@@ -237,8 +221,6 @@ impl CollectionView {
         .detach();
     }
 
-    /// Applies `UiState.ext_slots` visibility (`hidden`) and custom ordering
-    /// (`order`) to a list of `(item_key, T)` contributions for `slot_id`.
     pub(super) fn ext_slot_filter_and_order<T>(&self, slot_id: &str, items: Vec<(String, T)>) -> Vec<(String, T)> {
         let Some(prefs) = self.ui.ext_slots.get(slot_id) else {
             return items;
@@ -250,8 +232,6 @@ impl CollectionView {
         kept
     }
 
-    /// Hands a freshly loaded library to the extensions (`library.loaded`,
-    /// then what changed at each reload).
     pub(super) fn ext_library_loaded(&mut self, cx: &mut Context<Self>) {
         let (Some(lib), Some(service)) = (self.lib.clone(), extensions::extensions_started(cx)) else { return };
         service.update(cx, |s, cx| s.library_loaded(lib, cx));

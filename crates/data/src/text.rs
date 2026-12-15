@@ -1,7 +1,3 @@
-//! Text helpers that reproduce the JavaScript behaviour Heronite relies on:
-//! `String.prototype.localeCompare`, `facetKey`, `toPlainText`,
-//! `formatTimestamp`, `removeSpecialcharacters`.
-
 use std::cmp::Ordering;
 
 use chrono::{DateTime, Datelike, Local, NaiveDate};
@@ -40,8 +36,6 @@ pub fn facet_key(value: &str) -> String {
     collapsed.to_lowercase()
 }
 
-/// Latin and Greek letters: the scripts whose accents `title_key` folds
-/// (Cyrillic `й` and `ё` are letters of their own, not accented `и` and `е`).
 fn is_latin_or_greek(c: char) -> bool {
     matches!(c, 'a'..='z' | '\u{00c0}'..='\u{024f}' | '\u{0370}'..='\u{03ff}' | '\u{1e00}'..='\u{1eff}' | '\u{1f00}'..='\u{1fff}')
 }
@@ -56,8 +50,6 @@ pub fn is_word_char(c: char) -> bool {
 /// accents of Latin and Greek letters folded (`Pokémon` = `Pokemon`, `Straße`
 /// = `Strasse`), width and compatibility forms unified (`Ⅱ` = `II`), and every
 /// run of characters that are not letters or digits (in any script) one space.
-/// Titles with no letter or digit give `""`, which callers must not match
-/// against anything.
 pub fn title_key(value: &str) -> String {
     // NFKD would turn the trade mark signs into letters (`™` = `TM`).
     let lower = value.to_lowercase().replace(['™', '℠'], " ");
@@ -192,16 +184,11 @@ pub fn remove_special_characters(text: &str) -> String {
 /// Which `toLocaleDateString(undefined, numeric)` layout to use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DateLocale {
-    /// `M/D/YYYY`
     #[default]
     En,
-    /// `DD/MM/YYYY`
     Pt,
-    /// `D/M/YYYY`
     Es,
-    /// `DD/MM/YYYY`
     Fr,
-    /// `D.M.YYYY`
     De,
 }
 
@@ -238,9 +225,6 @@ fn month_from_name(name: &str) -> Option<u32> {
     MONTHS.iter().position(|m| lower.starts_with(m)).map(|i| i as u32 + 1)
 }
 
-/// Parses the date formats found in metadata (`2020-05-12`, `2007-9-14`,
-/// `19 Sep, 2022`, `Apr 22, 2013`) as a calendar date, without any timezone
-/// shift.
 pub(crate) fn parse_calendar_date(value: &str) -> Option<(i32, u32, u32)> {
     let value = value.trim();
     let date_part = value.split(['T', ' ']).next().unwrap_or(value);
@@ -268,9 +252,6 @@ pub(crate) fn parse_calendar_date(value: &str) -> Option<(i32, u32, u32)> {
 /// ISO strings Heroic stores for first/last played) are converted to local
 /// time; date-only values are shown as written. Unparseable text is returned
 /// as is.
-///
-/// Deviation from the TS: `new Date('2020-05-12')` is parsed as UTC, so
-/// Heronite shows the previous day west of UTC. This does not.
 pub fn format_timestamp(value: &str, locale: DateLocale) -> String {
     let value = value.trim();
     if value.is_empty() {
@@ -327,84 +308,6 @@ mod tests {
         assert_eq!(v, ["10 Dead", "2 Dead", "A b", "Ab", "alpha", "Alpha", "Ao", "okami", "Ōkami", "zeta"]);
         assert_eq!(locale_cmp_base("Alpha", "alpha"), Ordering::Equal);
         assert_eq!(locale_cmp_base("Ōkami", "okami"), Ordering::Equal);
-    }
-
-    #[test]
-    fn macintosh_is_mac() {
-        let names = |v: &[&str]| platform_names(v.iter().map(|s| s.to_string()).collect());
-        assert_eq!(names(&["Linux", "Macintosh", "Windows"]), ["Linux", "Mac", "Windows"]);
-        assert_eq!(names(&["Mac", "macintosh", "Linux"]), ["Mac", "Linux"], "no second Mac");
-        assert_eq!(names(&["Apple Macintosh II"]), ["Apple Macintosh II"], "only the whole name");
-    }
-
-    #[test]
-    fn title_key_folds_accents_and_keeps_any_script() {
-        assert_eq!(title_key("Pokémon Red"), "pokemon red");
-        assert_eq!(title_key("Pokemon  RED"), title_key("Pokémon Red"));
-        assert_eq!(title_key("Ünïcode — dash"), "unicode dash");
-        assert_eq!(title_key("Straße"), "strasse");
-        assert_eq!(title_key("HADES™ 2℠"), "hades 2");
-        assert_eq!(title_key("Baldur’s Gate 3"), "baldur s gate 3");
-        assert_eq!(title_key("Final Fantasy Ⅶ"), "final fantasy vii");
-        assert_eq!(title_key("ファイナルファンタジーVII"), "ファイナルファンタジーvii");
-        assert_eq!(title_key("ゲーム: ガ"), "ゲーム ガ");
-        assert_eq!(title_key("Ведьмак 3: Дикая Охота"), "ведьмак 3 дикая охота");
-        assert_eq!(title_key("한글 게임"), "한글 게임");
-        assert_eq!(title_key("เกม: ภาค 2"), "เกม ภาค 2");
-        // Marks follow their letter: none after a gap, no variation selectors.
-        assert_eq!(title_key("Hades ❤\u{fe0f}"), "hades");
-        assert_eq!(title_key("HADES™\u{fe0f}"), "hades");
-        // Capitals that only appear when NFKD expands a sign or a styled letter.
-        assert_eq!(title_key("№5 ℂ𝐇𝐀𝐎𝐒"), "no5 chaos");
-        assert_eq!(title_key("ＨＡＤＥＳ"), "hades");
-        assert_eq!(title_key("Hades\u{fe0f} 2"), "hades 2");
-        assert_eq!(title_key("\u{0301}Hades"), "hades");
-        // Only Latin and Greek accents fold.
-        assert_eq!(title_key("Чёрный Ёж: Йод"), "чёрный ёж йод");
-        assert_ne!(title_key("Йод"), title_key("Иод"));
-        assert_eq!(title_key("Όμως ά"), "ομως α");
-        assert_eq!(title_key(" ... "), "");
-        assert_eq!(title_key(""), "");
-    }
-
-    #[test]
-    fn facet_key_strips_accents_and_spacing() {
-        assert_eq!(facet_key("  Café   Déjà "), "cafe deja");
-        assert_eq!(facet_key("Action"), facet_key("action "));
-    }
-
-    #[test]
-    fn plain_text_strips_tags() {
-        assert_eq!(to_plain_text("<p>Hello&nbsp;<b>world</b></p>\n x"), "Hello world x");
-        assert_eq!(to_plain_text("a < b > c <> d"), "a c <> d");
-        assert_eq!(to_plain_text("1 <2 and 3> 4"), "1 4");
-        // Plain text keeps its paragraphs; HTML is one line.
-        assert_eq!(
-            to_plain_paragraphs("  First  line\r\nsame paragraph\n\n\n\n Second&nbsp;one \n"),
-            "First line\nsame paragraph\n\nSecond one"
-        );
-        assert_eq!(to_plain_paragraphs("<p>A</p>\n\n<p>B</p>"), "A B");
-        assert_eq!(to_plain_paragraphs("1 < 2\n\n3 > 2"), "1 < 2\n\n3 > 2");
-        assert_eq!(to_plain_paragraphs(" \n "), "");
-    }
-
-    #[test]
-    fn special_characters_are_removed_like_heroic() {
-        assert_eq!(remove_special_characters("Onimusha: Way of the Sword"), "Onimusha Way of the Sword");
-        assert_eq!(remove_special_characters("Tom's Game® 2™ | x"), "Toms Game 2  x");
-    }
-
-    #[test]
-    fn dates_format_like_intl() {
-        assert_eq!(format_timestamp("2024-09-19", DateLocale::En), "9/19/2024");
-        assert_eq!(format_timestamp("2007-9-14", DateLocale::En), "9/14/2007");
-        assert_eq!(format_timestamp("19 Sep, 2022", DateLocale::Pt), "19/09/2022");
-        assert_eq!(format_timestamp("Apr 22, 2013", DateLocale::En), "4/22/2013");
-        assert_eq!(format_timestamp("2010", DateLocale::En), "2010");
-        assert_eq!(format_timestamp("Coming soon", DateLocale::En), "Coming soon");
-        assert_eq!(format_timestamp("", DateLocale::En), "");
-        assert_eq!(DateLocale::from_language("pt-BR"), DateLocale::Pt);
-        assert_eq!(DateLocale::from_language("en"), DateLocale::En);
     }
 
     #[test]

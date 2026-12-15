@@ -1,29 +1,5 @@
-//! The LaunchBox Games Database (gamesdb.launchbox-app.com): every game of
-//! every platform LaunchBox knows, published as one archive
-//! (`Metadata.zip`, about 105 MB, refreshed daily) with no API and no
-//! account. Its pictures are served by file name from
-//! `images.launchbox-app.com`.
-//!
-//! Nothing is fetched until the user downloads the database from the
-//! source's row in Settings ([`LaunchBox::download`]); then it is refreshed
-//! at most weekly by the idle maintenance, or by hand. The archive becomes
-//! a local index ([`index`], built by [`build`] from the XML read as a
-//! stream) that a lookup queries in well under a millisecond.
-//!
-//! A lookup of an emulated game stays on its platform: the dump's file
-//! name in LaunchBox's own file table, then that name cleaned the way dump
-//! names are written ([`crate::rom_names`]) against the names and
-//! alternate names, then the game's title; an exact match of one game is
-//! [`MatchedBy::ExactTitle`], anything looser [`MatchedBy::FuzzyTitle`]. A
-//! PC game is looked up on LaunchBox's PC platforms, by its Steam id first.
-//! Only a search by hand looks at every platform.
-//!
-//! The database gives no picture sizes, and box art is tall on most
-//! platforms but square for CD cases and landscape for Nintendo's cartridge
-//! boxes (and changes with the region). A picture's size is read from its
-//! first bytes when its shape matters ([`LaunchBox::picture_size`]): to put
-//! the box art in the cover family of its shape ([`map::record`]), and for
-//! the pictures the Covers dialog offers ([`map::choices`]).
+//! The LaunchBox Games Database (gamesdb.launchbox-app.com): every game of every platform LaunchBox
+//! knows.
 
 mod build;
 mod fetch;
@@ -57,16 +33,11 @@ use crate::util::score_title;
 pub const SOURCE: &str = "launchbox";
 /// The archive under [`Endpoints::launchbox`](crate::http::Endpoints).
 pub const ARCHIVE: &str = "Metadata.zip";
-/// Games a search by hand shows at most.
 const SEARCH_RESULTS: usize = 20;
-/// Names of each kind (exact, start, inside) a search ranks at most.
 const SEARCH_SCAN: usize = 300;
-/// The shortest key a loose match starts from: shorter ones begin too many names.
 const MIN_LOOSE_KEY: usize = 5;
-/// Picture sizes remembered at most; past it the memory starts over.
 const SIZES_CAP: usize = 20_000;
 
-/// The index in use, opened once and again when its file changes.
 struct Opened {
     stamp: (Option<SystemTime>, u64),
     index: Index,
@@ -76,8 +47,6 @@ struct Opened {
 #[derive(Default)]
 pub struct LaunchBox {
     open: Mutex<Option<Opened>>,
-    /// By file name (a file name is one picture for good); `None`: not a
-    /// picture whose size can be read.
     sizes: Mutex<HashMap<String, Option<(u32, u32)>>>,
 }
 
@@ -96,10 +65,6 @@ impl LaunchBox {
     }
 
     /// Whether the database is downloaded, when, and how big its index is.
-    /// An index that no longer opens (damaged, or of another schema after
-    /// an update) is not ready: the source is not asked, and the idle
-    /// maintenance downloads the database again (at once, or after the
-    /// back-off of the refreshes that failed).
     pub fn state(&self, paths: &DataPaths) -> DownloadState {
         let mut state = Self::files(paths).download_state();
         if state.ready && !matches!(self.with_index(paths, |_| Ok(())), Some(Ok(()))) {
@@ -109,7 +74,6 @@ impl LaunchBox {
         state
     }
 
-    /// Runs `f` on the index; `None` when there is none (not downloaded).
     fn with_index<T>(&self, paths: &DataPaths, f: impl FnOnce(&Index) -> Result<T>) -> Option<Result<T>> {
         let path = Self::files(paths).index();
         let meta = std::fs::metadata(&path).ok()?;
@@ -142,11 +106,8 @@ impl LaunchBox {
         answer(self.with_index(paths, |index| index.game(id)), &id.to_string())
     }
 
-    /// Games of any platform whose name is like `query`, best first: those
-    /// named so, then those whose name starts so, then those whose name holds
-    /// it (each by how close the name is, then by votes). Digits are a name
-    /// too, and the game with that DatabaseID comes right after those named
-    /// so ("1942").
+    /// Games of any platform whose name is like `query`, best first: those named so, then those
+    /// whose name starts so.
     pub fn search(&self, paths: &DataPaths, query: &str) -> Lookup<Vec<LbGame>> {
         let query = query.trim();
         if query.is_empty() {
@@ -192,11 +153,8 @@ impl LaunchBox {
         games.into_iter().nth(first)
     }
 
-    /// Downloads the archive (only when it changed since the index in use
-    /// was built), builds a new index and swaps it in. The old index stays
-    /// until then: a failed or cancelled download changes nothing, but a
-    /// failure is recorded, and the idle maintenance waits before it tries
-    /// again ([`fetch::Stored::retry_at`]). Blocking.
+    /// Downloads the archive (only when it changed since the index in use was built), builds a new
+    /// index and swaps it in.
     pub fn download(&self, paths: &DataPaths, http: &Http, progress: &DownloadProgress) -> Result<()> {
         let files = Self::files(paths);
         let result = self.refresh(&files, http, progress);
@@ -209,7 +167,6 @@ impl LaunchBox {
     }
 
     fn refresh(&self, files: &Files, http: &Http, progress: &DownloadProgress) -> Result<()> {
-        // An index that no longer opens is built again, whatever the archive's ETag says.
         let current = files.stored().filter(|_| Index::open(&files.index()).is_ok());
         let url = format!("{}/{ARCHIVE}", http.endpoints.launchbox.trim_end_matches('/'));
         let (etag, last_modified) = match fetch_archive(files, http, &url, current.as_ref().and_then(|s| s.etag.as_deref()), progress)? {
@@ -221,7 +178,6 @@ impl LaunchBox {
         };
         let part = files.index_part();
         let built = build(&files.archive_part(), &part, progress).and_then(|built| {
-            // Only an index that opens and has games replaces the one in use.
             let games = Index::open(&part)?.game_count()?;
             anyhow::ensure!(games > 0, "the new LaunchBox index has no games");
             Ok(built)
@@ -230,9 +186,6 @@ impl LaunchBox {
             Ok(built) => built,
             Err(e) => {
                 let _ = std::fs::remove_file(&part);
-                // An archive that does not read is downloaded again; one
-                // whose index could not be written (a full disk) or that
-                // was cancelled is kept for the next try.
                 if e.is::<BadArchive>() {
                     drop_archive(files);
                 }
@@ -291,7 +244,6 @@ impl LaunchBox {
     }
 }
 
-/// A lookup's answer: no index is "not asked", a broken one "not found".
 fn answer<T>(found: Option<Result<Option<T>>>, what: &str) -> Lookup<T> {
     match found {
         None => Lookup::Skipped,
@@ -304,8 +256,6 @@ fn answer<T>(found: Option<Result<Option<T>>>, what: &str) -> Lookup<T> {
     }
 }
 
-/// LaunchBox's platforms a game is looked up on: an emulated game's own
-/// (none when its platform is unknown), a PC game's PC platforms.
 fn platform_names(game: &SourceGame) -> Vec<&'static str> {
     if !game.emulated {
         return LAUNCHBOX_PC.to_vec();
@@ -313,11 +263,6 @@ fn platform_names(game: &SourceGame) -> Vec<&'static str> {
     game.platform.as_deref().and_then(platforms::by_id).map(|p| p.names_in(Database::LaunchBox).to_vec()).unwrap_or_default()
 }
 
-/// The game among `hits`: own names before alternate names, then the
-/// platform first in `order`; and whether it is the only game of that kind
-/// of name on all of `order`'s platforms (a game of the same name on the
-/// platform's other LaunchBox platform, as the Famicom Disk System's is on
-/// the NES list, makes it a guess).
 fn choose(hits: &[NameHit], order: &[i64]) -> Option<(i64, bool)> {
     let rank = |h: &NameHit| (h.alt, order.iter().position(|p| *p == h.platform).unwrap_or(order.len()));
     let best = hits.iter().min_by_key(|h| (rank(h), h.game))?;
@@ -325,13 +270,11 @@ fn choose(hits: &[NameHit], order: &[i64]) -> Option<(i64, bool)> {
     Some((best.game, alone))
 }
 
-/// The game named exactly `key` on `platforms`: sure when it is the only one.
 fn exact(index: &Index, platforms: &[i64], key: &str) -> Result<Option<(i64, MatchedBy)>> {
     let hits = index.by_key(platforms, key)?;
     Ok(choose(&hits, platforms).map(|(game, alone)| (game, if alone { MatchedBy::ExactTitle } else { MatchedBy::FuzzyTitle })))
 }
 
-/// How `game` is found in the index (see the module docs).
 fn find(index: &Index, game: &SourceGame) -> Result<Option<(i64, MatchedBy)>> {
     let platforms = index.platform_ids(&platform_names(game))?;
     if platforms.is_empty() {
@@ -359,9 +302,6 @@ fn find(index: &Index, game: &SourceGame) -> Result<Option<(i64, MatchedBy)>> {
             return Ok(Some(found));
         }
     }
-    // Looser: a longer name of LaunchBox's starting with the whole name
-    // (`Metal Gear Solid 2` → `… 2: Sons of Liberty`), else the name without
-    // its last words (`Gran Turismo 4 Spec II` → `Gran Turismo 4`).
     for name in &names {
         let key = match_key(name);
         if key.chars().count() >= MIN_LOOSE_KEY {

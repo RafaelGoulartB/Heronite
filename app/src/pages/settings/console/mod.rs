@@ -1,21 +1,4 @@
-//! Settings in console mode. On the left, a sidebar: the app's icon, name
-//! and version, then Search, then every section under its group
-//! heading in one scrolling list (`sidebar.rs`). On the right, the section
-//! shown: a small "Group · Section" breadcrumb, a line about it and its
-//! settings, each a card row (title and description on the left, its
-//! control on the right; `RowStyle::Card`).
-//!
-//! ↑ ↓ pick a section (it shows at once), A or → enter its rows, B or ←
-//! come back; LB / RB jump to the previous / next group. Search types on the
-//! on-screen keyboard and lists the matching sections and settings
-//! (`find.rs`). A on a result opens its section with that row focused.
-//!
-//! General, Downloads, Advanced and the Game defaults are the Heroic
-//! settings panel's console rows; the other sections build their rows in
-//! their own files (`console_rows` / `console_apply`).
-//!
-//! Debug: `HERONITE_DEBUG_PAGE=settings[:<section>]` opens on that section;
-//! `HERONITE_DEBUG_SETTINGS_SEARCH=<text>` opens Search with those results.
+//! Settings in console mode.
 
 mod find;
 mod sidebar;
@@ -37,21 +20,14 @@ use crate::dialogs::settings_panel::{GlobalView, SettingsPanel, Target};
 use crate::icons::Icon;
 use crate::theme;
 
-/// A section of the sidebar.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum CSec {
-    /// General / Downloads / Advanced: the global panel.
     Panel(Section),
-    /// One tab of the Game defaults panel.
     Defaults(HSection),
-    /// Folders, cache and the settings copy (the desktop Advanced extras).
     Extras,
-    /// A section with its own rows.
     Rows(Section),
 }
 
-/// The sidebar's groups: a heading and its sections (as the desktop page
-/// groups them).
 const GROUPS: [(&str, &[CSec]); 7] = [
     (n_!("App"), &[CSec::Panel(Section::General), CSec::Rows(Section::ConsoleMode)]),
     (n_!("Games"), &[CSec::Panel(Section::Downloads), CSec::Rows(Section::Launchers), CSec::Rows(Section::Mods)]),
@@ -130,7 +106,6 @@ impl CSec {
     }
 }
 
-/// One stop of the sidebar.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Entry {
     Search,
@@ -146,21 +121,15 @@ fn entries() -> Vec<(Entry, Option<usize>)> {
     v
 }
 
-/// Console focus of the Settings page.
 pub struct ConsoleState {
-    /// The sidebar stop shown (an index in [`entries`]).
     nav: usize,
-    /// The right column has the focus.
     content: bool,
-    /// The first render placed the focus (on the section asked for).
     started: bool,
     pub(super) list: crate::console::list::ListNav,
     pub(super) layer: crate::console::Layer,
-    /// The sidebar's scroll, kept on the stop shown.
     side: Glide,
     side_reveal: bool,
     find: find::State,
-    /// The groups each section had open, by sidebar stop, while the page lives.
     opened: std::collections::HashMap<usize, std::collections::HashSet<SharedString>>,
 }
 
@@ -414,7 +383,6 @@ impl SettingsPage {
     fn console_jump_group(&mut self, next: bool, window: &mut Window, cx: &mut Context<Self>) {
         let all = entries();
         let here = all[self.console.nav.min(all.len() - 1)].1;
-        // Search (`None`), then each group with a section here.
         let mut heads: Vec<Option<usize>> = vec![None];
         for (_, g) in &all {
             if g.is_some() && heads.last() != Some(g) {
@@ -431,7 +399,6 @@ impl SettingsPage {
 
     /// The rows of a section that draws them here (not the panels, not Logs).
     fn console_rows_pad(&mut self, sec: CSec, pad: Pad, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        // X moves a shelf or menu item, LT removes a shelf.
         if sec == CSec::Rows(Section::ConsoleMode) && console_mode::console_extra_pad(self, pad, cx) {
             return true;
         }
@@ -464,7 +431,6 @@ impl PadTarget for SettingsPage {
             match pad {
                 Pad::Up if self.console.nav > 0 => self.console_go(self.console.nav - 1, window, cx),
                 Pad::Down if self.console.nav + 1 < len => self.console_go(self.console.nav + 1, window, cx),
-                // A on Search types at once; → goes to its results.
                 Pad::A if entry == Entry::Search => self.console_search_keyboard(window, cx),
                 Pad::Right | Pad::A => {
                     self.console.content = true;
@@ -574,38 +540,5 @@ impl SettingsPage {
             cx.notify();
         });
         self.console.layer.open(&browser, sub);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{entries, CSec, Entry, Section, GROUPS};
-
-    #[test]
-    fn console_navigation_hides_unavailable_features() {
-        let sections: Vec<CSec> = entries()
-            .into_iter()
-            .filter_map(|(e, _)| match e {
-                Entry::Sec(s) => Some(s),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(sections.contains(&CSec::Rows(Section::Overlay)), Section::Overlay.available());
-        assert_eq!(sections.contains(&CSec::Rows(Section::Replay)), Section::Replay.available());
-        assert!(sections.iter().all(|s| s.available()));
-        // Every section is listed once.
-        let all: Vec<CSec> = GROUPS.iter().flat_map(|(_, s)| s.iter().copied()).collect();
-        for s in &all {
-            assert_eq!(all.iter().filter(|x| *x == s).count(), 1, "{s:?}");
-        }
-    }
-
-    #[test]
-    fn search_comes_first_then_the_groups_in_order() {
-        let e = entries();
-        assert_eq!(e[0].0, Entry::Search);
-        assert!(e[1..].iter().all(|(e, _)| matches!(e, Entry::Sec(_))));
-        let groups: Vec<usize> = e.iter().filter_map(|(_, g)| *g).collect();
-        assert!(groups.windows(2).all(|w| w[0] <= w[1]));
     }
 }

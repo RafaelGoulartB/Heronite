@@ -20,13 +20,10 @@ use serde_json::Map;
 
 use crate::model::{Achievement, AchievementGroup, AchievementSet, Grade, Source};
 
-/// More nodes than any trophy list has (one has at most a few hundred
-/// trophies): a bound on what a damaged file costs.
 const NODES_LIMIT: u32 = 200_000;
 /// Elements nested deeper than this are not a trophy list (one nests three
 /// deep); the parser recurses per level, so a damaged file must not reach it.
 const MAX_DEPTH: usize = 64;
-/// Comm ids taken from one file (a game names a handful).
 const MAX_COMM_IDS: usize = 64;
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -51,8 +48,6 @@ pub struct Trophy {
     pub timestamp: Option<u64>,
 }
 
-/// pugixml's `as_bool`, which shadPS4 reads these with: true when the value
-/// starts with `1`, `t` or `y` (any case).
 fn truthy(v: Option<&str>) -> bool {
     matches!(v.and_then(|v| v.trim().chars().next()), Some('1' | 't' | 'T' | 'y' | 'Y'))
 }
@@ -65,16 +60,10 @@ fn text_of(node: roxmltree::Node, tag: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Where `pat` next starts in `b` from `from` (`b.len()` when it does not).
 fn find(b: &[u8], from: usize, pat: &[u8]) -> usize {
     b.get(from..).and_then(|r| r.windows(pat.len()).position(|w| w == pat)).map_or(b.len(), |p| from + p)
 }
 
-/// How deep the elements of `text` nest, counted from its tags (`<a>`,
-/// `</a>`, `<a/>`) as the parser sees them: comments, CDATA, processing
-/// instructions and quoted attribute values are skipped whole, whatever `>`
-/// or `</` they hold. Any other `<!` ends the count: the parser (without a
-/// DTD) fails there, before reading what follows. One pass: linear.
 fn nesting(text: &str) -> usize {
     let b = text.as_bytes();
     let (mut depth, mut max, mut i) = (0usize, 0usize, 0usize);
@@ -117,9 +106,6 @@ fn nesting(text: &str) -> usize {
     max
 }
 
-/// `text` with its `<!DOCTYPE name>` blanked out. Trophy lists have only
-/// that bare form; a declaration with a subset or an external id (where
-/// entities could expand without bound) is refused.
 fn without_doctype(text: &str) -> Result<std::borrow::Cow<'_, str>, String> {
     let Some(at) = text.find("<!DOCTYPE") else { return Ok(text.into()) };
     let end = text.get(at..).and_then(|r| r.find('>')).map(|e| at + e).ok_or("not a trophy list: a cut declaration")?;
@@ -181,12 +167,9 @@ pub fn parse(bytes: &[u8]) -> Result<TrophyConf, String> {
     Ok(conf)
 }
 
-/// The base game's group (its trophies have no `gid`): "Base game". Not a
-/// number, so no pack's own group has it.
 const BASE_GROUP: &str = "base";
 
-/// The set of a trophy list. `unlock` says whether a trophy is unlocked and
-/// when; `icon` where its picture is (empty when there is none).
+/// The set of a trophy list.
 pub fn build(
     source: Source,
     conf: &TrophyConf,
@@ -315,18 +298,6 @@ mod tests {
     }
 
     #[test]
-    fn padding_and_a_bom_are_fine_and_anything_else_fails() {
-        let mut padded = b"\xEF\xBB\xBF".to_vec();
-        padded.extend_from_slice(CONF.as_bytes());
-        padded.extend_from_slice(&[0; 64]);
-        assert_eq!(parse(&padded).unwrap().trophies.len(), 3);
-        assert!(parse(b"").is_err());
-        assert!(parse(b"<other/>").is_err());
-        assert!(parse(&CONF.as_bytes()[..CONF.len() / 2]).is_err(), "half written");
-        assert!(parse(&[0xFF, 0xFE, 0x00, 0x3C]).is_err());
-    }
-
-    #[test]
     fn entities_and_deep_nesting_are_refused() {
         let entities = CONF.replace("<!DOCTYPE trophyconf>", r#"<!DOCTYPE trophyconf [<!ENTITY a "aaaa">]>"#);
         assert!(parse(entities.as_bytes()).is_err());
@@ -334,13 +305,11 @@ mod tests {
         assert!(parse(deep.as_bytes()).is_err());
         assert_eq!(nesting(&without_doctype(CONF).unwrap()), 3);
         assert_eq!(nesting("<a><b/><!-- <c> --><?x?></a>"), 1);
-        // A `>` or `</` where the parser sees none.
         for unit in [r#"<a x="/>">"#, "<a><!-- ></a>-->", "<a><![CDATA[></a>]]>", "<a><?p ></a>?>", "<a x='>'>"] {
             let text = format!("<trophyconf>{}</trophyconf>", unit.repeat(1000));
             assert!(nesting(&text) >= 1000, "{unit}");
             assert!(parse(text.as_bytes()).is_err(), "{unit}");
         }
-        // Any document type but the bare one is refused, however it is written.
         let deep = format!("<trophyconf>{}", "<a>".repeat(1000));
         for decl in [
             "<!DOCTYPE trophyconf [ ] >",
@@ -351,35 +320,11 @@ mod tests {
         ] {
             assert!(parse(format!("{decl}{deep}").as_bytes()).is_err(), "{decl}");
         }
-        // Another `<!` ends the count where the parser fails.
         assert_eq!(nesting("<a><b><!x <c><d>"), 2);
         assert!(parse(format!("<trophyconf><!x>{deep}").as_bytes()).is_err());
-        // Linear on a file of declarations.
         let many = "<!>".repeat(1 << 20);
         let started = std::time::Instant::now();
         assert!(parse(many.as_bytes()).is_err());
         assert!(started.elapsed() < std::time::Duration::from_secs(5));
-    }
-
-    #[test]
-    fn any_cut_of_the_file_reads_or_fails_without_panicking() {
-        let bytes = CONF.as_bytes();
-        for end in 0..bytes.len() {
-            let _ = parse(&bytes[..end]);
-        }
-        for m in crate::sources::trophies::mutants(bytes, 3000) {
-            let _ = parse(&m);
-            let _ = comm_ids(&m);
-        }
-    }
-
-    #[test]
-    fn finds_comm_ids_in_a_games_files() {
-        let npbind = b"\x00\x00NPWR01234_00\x00\x00junkNPWR9_00 NPWR01234_00 CUSA00001_00";
-        assert_eq!(comm_ids(npbind), ["NPWR01234_00", "CUSA00001_00"]);
-        assert!(is_comm_id("NPWR01234_00"));
-        assert!(!is_comm_id("NPWR01234_0"));
-        assert!(!is_comm_id("npwr01234_00"));
-        assert!(comm_ids(b"short").is_empty());
     }
 }

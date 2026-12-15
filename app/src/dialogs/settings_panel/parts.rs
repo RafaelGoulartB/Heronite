@@ -1,5 +1,3 @@
-//! Row widgets shared by the tabs.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -10,7 +8,6 @@ use crate::theme;
 use crate::ui::controls::{action_button, caption, card, row, toggle, ButtonKind};
 use crate::ui::fields::{choose_path, field_label, input_box, path_field, select_field, select_menu_field, SelectOption};
 
-/// Menus longer than this get a search box.
 const SEARCH_FROM: usize = 8;
 
 /// Info callout (`.defaults-hint`): a quiet glass box.
@@ -159,8 +156,6 @@ impl SettingsPanel {
         row.into_any_element()
     }
 
-    /// A field with its reset button on the label line; one without a label
-    /// has it on the caption of its card instead (`marked_heading`).
     fn marked_field(&self, id: &str, labeled: bool, field: impl IntoElement, cx: &mut Context<Self>) -> Div {
         if labeled {
             self.marked(id, field, cx)

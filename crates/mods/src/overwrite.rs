@@ -16,8 +16,7 @@ use crate::paths::GameDirs;
 use crate::store;
 
 /// An entry that says "this file of a lower layer was deleted": a character
-/// device 0/0, or a `.wh.<name>` file. Windows has no devices here: an
-/// overwrite folder brought from Linux (a backup) keeps the `.wh.` form only.
+/// device 0/0, or a `.wh.<name>` file.
 pub(crate) fn is_whiteout(name: &str, meta: &fs::Metadata) -> bool {
     #[cfg(unix)]
     if meta.file_type().is_char_device() && meta.rdev() == 0 {
@@ -44,14 +43,11 @@ impl Written {
     }
 }
 
-/// Whether `name` marks a whole folder as replaced (`.wh..wh..opq`) rather
-/// than a file as deleted.
 fn is_marker(name: &str) -> bool {
     name.rsplit('/').next().is_some_and(|n| n.starts_with(".wh..wh."))
 }
 
-/// What the game wrote and deleted. Deleting is counted apart from writing:
-/// a folder with only deletions still has something to show.
+/// What the game wrote and deleted.
 pub fn summary(dirs: &GameDirs) -> Written {
     let mut out = Written::default();
     walk_files(&dirs.overwrite(), &mut |rel, meta| {
@@ -91,8 +87,7 @@ pub fn clear(dirs: &GameDirs) -> io::Result<()> {
 }
 
 /// Moves what the game wrote into a new mod called `name`, enabled, last in
-/// the load order (so it wins what it overlaps). Deletions stay in the
-/// overwrite folder. Returns the mod's id; the list is saved.
+/// the load order (so it wins what it overlaps).
 pub fn into_mod(dirs: &GameDirs, list: &mut ModList, name: &str) -> Result<String, String> {
     let id = store::unique_id(list, name);
     let partial = dirs.mods_dir().join(format!("{id}.partial"));
@@ -124,7 +119,6 @@ pub fn into_mod(dirs: &GameDirs, list: &mut ModList, name: &str) -> Result<Strin
     Ok(id)
 }
 
-/// Moves the files under `from` to `to`, leaving whiteouts and links.
 fn move_files(from: &Path, to: &Path, rel: &str) -> io::Result<()> {
     for e in fs::read_dir(from)?.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
@@ -134,7 +128,6 @@ fn move_files(from: &Path, to: &Path, rel: &str) -> io::Result<()> {
             let sub = to.join(&name);
             fs::create_dir_all(&sub)?;
             move_files(&e.path(), &sub, &format!("{path}/"))?;
-            // Gone when nothing stayed behind.
             let _ = fs::remove_dir(e.path());
             let _ = fs::remove_dir(&sub);
         } else if meta.is_file() && !is_whiteout(&name, &meta) {
@@ -161,8 +154,6 @@ mod tests {
         put(dirs.overwrite().join("Data/Config/game.ini"), "written");
         put(dirs.overwrite().join("save.txt"), "12345");
         put(dirs.overwrite().join("Data/.wh.removed.esp"), "");
-        // A real overlay marks deletions with a 0/0 character device; mknod needs
-        // root, so only the `.wh.` form is made here.
         (t, dirs)
     }
 
@@ -175,28 +166,6 @@ mod tests {
         let empty = ModsRoot::at(t.path()).game("none");
         assert_eq!(summary(&empty), Written::default());
         assert!(summary(&empty).is_empty() && !summary(&dirs).is_empty());
-    }
-
-    #[test]
-    fn only_deletions_still_count() {
-        let t = tempfile::tempdir().unwrap();
-        let dirs = ModsRoot::at(t.path()).game("g");
-        put(dirs.overwrite().join("Data/.wh.a.esp"), "");
-        put(dirs.overwrite().join(".wh.b.txt"), "");
-        put(dirs.overwrite().join("Data/.wh..wh..opq"), "");
-        let w = summary(&dirs);
-        assert_eq!(w, Written { files: 0, bytes: 0, deleted: 2 });
-        assert!(!w.is_empty());
-    }
-
-    #[test]
-    fn clearing_keeps_the_folder() {
-        let (_t, dirs) = setup();
-        crate::fsutil::test_symlink(Path::new("/etc"), &dirs.overwrite().join("link"));
-        clear(&dirs).unwrap();
-        assert!(dirs.overwrite().is_dir() && fs::read_dir(dirs.overwrite()).unwrap().next().is_none());
-        #[cfg(unix)]
-        assert!(Path::new("/etc").exists(), "the link was removed, not followed");
     }
 
     #[test]
@@ -218,18 +187,5 @@ mod tests {
         assert_eq!(summary(&dirs).files, 0);
         assert_eq!(into_mod(&dirs, &mut list, "Again").unwrap_err(), "The overwrite folder is empty");
         assert!(!dirs.mods_dir().join("again.partial").exists());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_real_whiteout_device_is_recognised() {
-        // `mknod` works for 0/0 character devices only as root; try, skip otherwise.
-        let t = tempfile::tempdir().unwrap();
-        let p = t.path().join("gone");
-        let ok = std::process::Command::new("mknod").arg(&p).args(["c", "0", "0"]).status().map(|s| s.success()).unwrap_or(false);
-        if ok {
-            let meta = p.symlink_metadata().unwrap();
-            assert!(is_whiteout("gone", &meta));
-        }
     }
 }

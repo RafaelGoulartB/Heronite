@@ -1,5 +1,4 @@
-//! The localised name indexes actually published by GameDB. These names
-//! can locate an ID, but don't establish a game's identity by themselves.
+//! The localised name indexes actually published by GameDB.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
@@ -9,8 +8,6 @@ use super::{Gate, OwnId, Recovery, MAX_CANDIDATES};
 use crate::sources::{SourceContext, SourceGame};
 use crate::util::{normalize_title, score_title, MIN_MATCH_SCORE};
 
-/// Only the regions currently present in the published `buckets/localized`
-/// directory. No caller-supplied language becomes a path segment.
 const EU: &str = "eu";
 const JA: &str = "ja-jp";
 const KO: &str = "ko-kr";
@@ -29,7 +26,6 @@ fn language_region(language: &str) -> Option<&'static str> {
     match base {
         "ja" => Some(JA),
         "ko" => Some(KO),
-        // IGDB uses a region here, not a separate directory per language.
         "de" | "fr" | "es" | "it" | "nl" | "pl" | "sv" | "da" | "fi" | "no" | "nb" | "nn" | "cs" | "sk" | "hu" | "ro" | "bg" | "hr"
         | "sl" | "et" | "lv" | "lt" | "el" | "eu" | "ca" | "gl" | "is" => Some(EU),
         "pt" if region.is_empty() || region == "pt" => Some(EU),
@@ -69,10 +65,6 @@ fn regions(title: &str, language: &str) -> Vec<&'static str> {
     }
     if regions.is_empty() {
         regions.extend(language_region(language));
-        // The European index includes alternate UK English names too.
-        // For a Latin-script query a bounded EU lookup is useful even when
-        // no European language is configured (still native-ID-only or a
-        // deliberate search).
         if regions.is_empty()
             && title.chars().any(|c| matches!(c, 'A'..='Z' | 'a'..='z' | '\u{00c0}'..='\u{024f}' | '\u{1e00}'..='\u{1eff}'))
         {
@@ -82,9 +74,6 @@ fn regions(title: &str, language: &str) -> Vec<&'static str> {
     regions
 }
 
-/// The generator's localized rule differs from its original-name rule:
-/// take the first two Unicode alphanumerics anywhere in the title, lower
-/// case first (an expanding lowercase mapping consumes two positions).
 fn prefix(title: &str) -> String {
     let key: String = title.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).take(2).collect();
     if key.is_empty() {
@@ -108,7 +97,6 @@ fn plans(titles: &[&str], language: &str) -> BTreeSet<Plan> {
             plans.extend(prefixes.iter().map(|prefix| (region, prefix.clone())));
         }
     }
-    // Do not arbitrarily truncate a possible identity search.
     if plans.len() > MAX_BUCKETS {
         BTreeSet::new()
     } else {

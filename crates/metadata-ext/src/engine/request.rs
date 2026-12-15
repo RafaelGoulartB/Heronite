@@ -1,7 +1,5 @@
-//! `ctx.http.get` / `ctx.http.post`: a request to a host of the manifest,
-//! with the app's user agent, at the manifest's rate, within the call's
-//! budgets. Redirects are followed here, each one checked like the first
-//! address. Resolves to `{ status, url, headers, text, json() }`.
+//! `ctx.http.get` / `ctx.http.post`: a request to a host of the manifest, with the app's user
+//! agent, at the manifest's rate, within the call's budgets.
 
 use std::time::{Duration, Instant};
 
@@ -17,17 +15,11 @@ use super::host::Host;
 use super::{CallError, Limit};
 use crate::net::{self, Denied};
 
-/// Redirects one request may follow (each counts as a request too).
 const MAX_REDIRECTS: u32 = 5;
-/// The least time worth sending a request in.
 const MIN_REQUEST: Duration = Duration::from_millis(50);
 
-/// Headers a script may not set: the host sets them or they could change
-/// where the request goes.
 const FORBIDDEN_HEADERS: [&str; 7] = ["host", "user-agent", "content-length", "connection", "transfer-encoding", "te", "upgrade"];
 
-/// Bytes of all the header, query and form names and values of one
-/// request, and of its address.
 const MAX_OPTION_BYTES: usize = 64 * 1024;
 const MAX_ADDRESS_BYTES: usize = 8 * 1024;
 
@@ -37,9 +29,6 @@ struct Outgoing {
     content_type: Option<&'static str>,
 }
 
-/// The names and values of `object` (`headers`, `query` or `form`), each
-/// value as text, all within `budget` bytes, checked before each is copied
-/// out of the engine.
 fn pairs<'js>(ctx: &Ctx<'js>, object: &Object<'js>, what: &str, budget: &mut usize) -> rquickjs::Result<Vec<(String, String)>> {
     let mut take = |s: &rquickjs::String<'js>| -> rquickjs::Result<String> {
         let text = text_within(s, *budget)?
@@ -56,8 +45,6 @@ fn pairs<'js>(ctx: &Ctx<'js>, object: &Object<'js>, what: &str, budget: &mut usi
     Ok(out)
 }
 
-/// A header name is a token; a value has no line breaks or other control
-/// characters (it would end the header and start another).
 fn valid_header(name: &str, value: &str) -> bool {
     !name.is_empty()
         && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
@@ -101,7 +88,6 @@ fn options<'js>(ctx: &Ctx<'js>, url: &mut Url, opts: Option<&Object<'js>>) -> rq
     Ok(out)
 }
 
-/// Ends the call with `e` and throws it to the script.
 fn abort(ctx: &Ctx<'_>, host: &Host, e: CallError) -> rquickjs::Error {
     let message = e.to_string();
     host.abort(e);
@@ -124,7 +110,6 @@ pub(super) fn send<'js>(
     let rules = host.env.hosts.clone();
     let mut url = net::check(address, &rules).map_err(|why| denied(ctx, host, address, why))?;
     let outgoing = options(ctx, &mut url, opts.as_ref())?;
-    // Options may add a query; the address is still the one checked.
     let mut post = post;
     let mut body = outgoing.body;
     let mut redirects = 0;
@@ -153,7 +138,6 @@ pub(super) fn send<'js>(
     }
 }
 
-/// One request, without following a redirect.
 fn once(
     ctx: &Ctx<'_>,
     host: &Host,
@@ -172,13 +156,7 @@ fn once(
     let http = &host.env.http;
     let (target, routed) = http.route(url.as_str());
     let shown = net::shown(url.as_str());
-    // A test serves the origin itself; elsewhere the request goes through a
-    // client that connects to public addresses only (the address it
-    // checked is the one it connects to).
     let client = if routed { http } else { net::public_client() };
-    // A slot of the rate is taken only when it leaves time for the request;
-    // the call's own time is the limit, so this is no failure of the
-    // extension: it could not be asked now.
     let Some(slot) = host.env.rate.slot(host.deadline().checked_sub(MIN_REQUEST).unwrap_or_else(Instant::now)) else {
         let why = "its rate leaves no time for this request in the call".to_owned();
         return Err(abort(ctx, host, CallError::Unreachable(format!("{shown}: {why}"))));
@@ -216,8 +194,6 @@ fn once(
             Err(denied(ctx, host, url.as_str(), Denied::Private(url.host_str().unwrap_or("").to_owned())))
         }
         Err(e) => {
-            // The client's text names the address with its query: keep only
-            // what went wrong.
             let why = format!("{e:#}");
             let why = why.rsplit_once(": ").map_or(why.as_str(), |(_, w)| w).to_owned();
             let message = format!("could not reach {shown}");

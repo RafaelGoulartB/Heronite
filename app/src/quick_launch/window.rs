@@ -1,20 +1,8 @@
-//! The launcher's surface. Wayland with layer-shell (Hyprland, KDE, Sway): a
-//! layer surface centred on the focused screen, over every window, that takes
-//! the keyboard. Elsewhere (GNOME, X11, Windows): a borderless window centred
-//! on the screen (on Windows the foreground window's, as a topmost pop-up
-//! out of the taskbar). `HERONITE_DEBUG_QUICK_LAUNCH` always draws it in a
-//! normal window, so captures can find it.
-//!
-//! The window is the panel's size and holds the view alone, like the
-//! overlay's: the component library's `Root` would paint the theme's
-//! background and a window frame around it.
-
 use gpui_kit::*;
 
 use crate::collection::palette::PaletteView;
 
-/// Opens the window with the view `build` makes. `activation_token`: the
-/// xdg-activation token of the process that asked for it (see [`activated`]).
+/// Opens the window with the view `build` makes.
 pub(super) fn open<V: Render>(
     cx: &mut App,
     activation_token: Option<String>,
@@ -30,9 +18,7 @@ pub(super) fn open<V: Render>(
             opened => return Ok(opened?.into()),
         }
     }
-    // The bounds are that screen's: GPUI checks them against `display_id`
-    // (the primary screen without one) and, off it, opens its default size
-    // there instead (Windows).
+    // The bounds are that screen's: GPUI checks them against `display_id` (the primary screen without one) and, off it, opens its default size there instead (Windows).
     let display = display(cx);
     let options = WindowOptions {
         titlebar: None,
@@ -50,9 +36,7 @@ pub(super) fn open<V: Render>(
     };
     let handle = activated(activation_token, || {
         cx.open_window(options, |window, cx| {
-            // Its own title, not the main window's: window rules (GNOME
-            // extensions that keep a window's size and place) match on it.
-            // English always, so a saved rule survives a change of language.
+            // Its own title, not the main window's: window rules (GNOME extensions that keep a window's size and place) match on it.
             window.set_window_title("Heronite - Quick launcher");
             build(window, cx)
         })
@@ -63,20 +47,13 @@ pub(super) fn open<V: Render>(
     Ok(handle.into())
 }
 
-/// Linux (Wayland): `open` activates the window it opens with `token`, the
-/// one the process that forwarded the request was started with (the
-/// desktop's key binding, `xdg-open` for `heronite://quick-launch`). The
-/// keyboard is a focus a compositor that prevents focus stealing (GNOME)
-/// only gives with a token: without one the launcher opens behind the
-/// focused window, and typing goes to that one. A layer surface has the
-/// keyboard anyway, so only the normal window gets it.
+/// Linux (Wayland): `open` activates the window it opens with `token`, the one the process that forwarded the request was started with (the desktop's key binding, `xdg-open` for `heronite://quick-launch`).
 #[cfg(target_os = "linux")]
 fn activated<T>(token: Option<String>, open: impl FnOnce() -> T) -> T {
     let Some(token) = token else { return open() };
     let start = gpui_linux::replace_activation_token(Some(token));
     let opened = open();
-    // Back to the start's (still unused, or none): a token the window did
-    // not take (it did not open) goes to no later window.
+    // Back to the start's (still unused, or none): a token the window did not take (it did not open) goes to no later window.
     gpui_linux::replace_activation_token(start);
     opened
 }
@@ -86,11 +63,7 @@ fn activated<T>(_token: Option<String>, open: impl FnOnce() -> T) -> T {
     open()
 }
 
-/// Windows: no frame around the panel (see `overlay_window::drop_frame`),
-/// and the foreground with the keyboard, which Windows refuses a window
-/// opened on a request from outside (`heronite://quick-launch` through the
-/// socket: no input came to Heronite; `cx.activate` does nothing there).
-/// Run once the borrows unwind, as both send GPUI synchronous messages.
+/// Windows: no frame around the panel (see `overlay_window::drop_frame`), and the foreground with the keyboard, which Windows refuses a window opened on a request from outside (`heronite://quick-launch` through the socket: no input came to Heronite; `cx.activate` does nothing there).
 #[cfg(windows)]
 fn finish(cx: &mut App, handle: AnyWindowHandle) {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -116,9 +89,7 @@ fn finish(cx: &mut App, handle: AnyWindowHandle) {
         .detach();
 }
 
-/// Windows: the screen of the foreground window (where the user is), else
-/// the primary one; the overlay's (`HERONITE_DEBUG_OVERLAY_MONITOR` picks
-/// another in debug runs).
+/// Windows: the screen of the foreground window (where the user is), else the primary one; the overlay's (`HERONITE_DEBUG_OVERLAY_MONITOR` picks another in debug runs).
 #[cfg(windows)]
 fn display(cx: &App) -> Option<DisplayId> {
     let screen = crate::overlay::window::target_screen(None).ok()?;

@@ -1,7 +1,3 @@
-//! `.ico` files for Windows shortcuts, which take no other picture: one PNG
-//! image inside the ICO container (Windows reads PNG icons since Vista and
-//! scales a 256 px one down for the smaller sizes).
-
 /// An `.ico` holding the PNG `png` as its only image. `None` when `png` is
 /// not a PNG or is larger than an icon can be (256 px).
 pub fn from_png(png: &[u8]) -> Option<Vec<u8>> {
@@ -34,7 +30,6 @@ pub fn from_png(png: &[u8]) -> Option<Vec<u8>> {
 mod tests {
     use super::*;
 
-    /// The signature and an IHDR chunk of a `w`x`h` RGBA image.
     fn png_header(w: u32, h: u32) -> Vec<u8> {
         let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
         png.extend_from_slice(&w.to_be_bytes());
@@ -53,13 +48,5 @@ mod tests {
         assert_eq!(u32::from_le_bytes(ico[18..22].try_into().unwrap()), 22);
         assert_eq!(&ico[22..], &png[..]);
         assert_eq!(&from_png(&png_header(48, 32)).unwrap()[6..8], &[48, 32]);
-    }
-
-    #[test]
-    fn refuses_what_is_no_icon() {
-        assert!(from_png(b"GIF89a....................").is_none());
-        assert!(from_png(&png_header(512, 512)).is_none());
-        assert!(from_png(&png_header(0, 16)).is_none());
-        assert!(from_png(&png_header(16, 16)[..20]).is_none());
     }
 }

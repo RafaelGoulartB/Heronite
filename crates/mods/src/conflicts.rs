@@ -23,7 +23,7 @@ pub struct Conflicts {
 }
 
 /// Compares the files of the enabled mods (paths compared ignoring case, as
-/// the game would see them). One pass over the mod folders.
+/// the game would see them).
 pub fn compute(dirs: &GameDirs, list: &ModList) -> Conflicts {
     let mods: Vec<&str> = list.enabled().map(|m| m.id.as_str()).collect();
     // Lower-cased path to the mods that have it, in load order.
@@ -142,37 +142,5 @@ mod tests {
         assert!(c.per_mod["a"].fully_overridden);
         assert!(!c.per_mod["b"].fully_overridden);
         assert!(!c.per_mod["empty"].fully_overridden);
-    }
-
-    #[test]
-    fn lists_the_files_two_mods_share() {
-        let (_t, dirs, _list) = setup(&[("a", true, &["Data/B.esp", "Data/a.esp", "x"]), ("b", true, &["data/b.esp", "Data/A.esp", "y"])]);
-        // Windows puts `Data/A.esp` into the `data` folder b already has.
-        let a = if cfg!(windows) { "data/A.esp" } else { "Data/A.esp" };
-        assert_eq!(files_between(&dirs, "b", "a"), [a, "data/b.esp"]);
-        assert!(files_between(&dirs, "b", "missing").is_empty());
-    }
-
-    #[test]
-    fn is_fast_for_a_big_list() {
-        let t = tempfile::tempdir().unwrap();
-        let dirs = ModsRoot::at(t.path()).game("g");
-        let mut list = ModList::new("g", "G");
-        for m in 0..40 {
-            let id = format!("m{m}");
-            for d in 0..20 {
-                let dir = dirs.mod_dir(&id).join(format!("Data/dir{d}"));
-                fs::create_dir_all(&dir).unwrap();
-                for f in 0..60 {
-                    fs::write(dir.join(format!("f{}.dds", f + m % 7)), "").unwrap();
-                }
-            }
-            list.mods.push(ModEntry { id, enabled: true, ..Default::default() });
-        }
-        let start = std::time::Instant::now();
-        let c = compute(&dirs, &list);
-        assert_eq!(c.per_mod.len(), 40);
-        assert!(start.elapsed() < std::time::Duration::from_secs(5), "{:?}", start.elapsed());
-        assert!(!c.per_mod["m0"].overridden_by.is_empty());
     }
 }

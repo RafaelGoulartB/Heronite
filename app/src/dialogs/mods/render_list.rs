@@ -1,6 +1,3 @@
-//! Installed tab: notices, jobs, the mods in load order, the overwrite row
-//! and the footer.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::{tr, trn};
@@ -102,7 +99,6 @@ impl ModsDialog {
             .child(actions)
     }
 
-    /// The last row: what the game wrote while modded.
     fn overwrite_card(&mut self, v: &View, _window: &mut Window, cx: &mut Context<Self>) -> Div {
         let written = v.g.overwrite;
         if written.is_empty() {

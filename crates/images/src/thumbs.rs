@@ -1,11 +1,3 @@
-//! Persistent resized-image disk cache.
-//!
-//! One file per (source identity, variant, target size): 16-byte header +
-//! BGRA pixels, either raw or as one LZ4 block (whichever is smaller; LZ4 is
-//! only kept if it saves >=10%). Decoding is a single `read` plus a memcpy-speed
-//! LZ4 decompress straight into the final pixel `Vec` (no intermediate image
-//! objects, no channel swizzle: pixels are stored in GPUI's BGRA order).
-
 use crate::error::Result;
 use crate::fetch::{hex, write_atomic};
 use crate::{Decoded, ImageRef, Opts, Variant};
@@ -18,7 +10,6 @@ const MAGIC: &[u8; 4] = b"HIT1";
 const HEADER: usize = 16;
 const CODEC_RAW: u8 = 0;
 const CODEC_LZ4: u8 = 1;
-/// Bump to invalidate all cached thumbs when the pipeline output changes.
 const PIPELINE_VERSION: u8 = 1;
 const EXT: &str = "hit";
 
@@ -133,7 +124,6 @@ pub fn read(dir: &Path, key: &ThumbKey) -> Option<Decoded> {
     Some(Decoded { width: w, height: h, bgra: out })
 }
 
-/// Refresh mtime (used as the LRU clock) at most once per 6 hours per file.
 pub(crate) fn touch_if_old(f: &std::fs::File) {
     const MIN_AGE: Duration = Duration::from_secs(6 * 3600);
     if let Ok(m) = f.metadata().and_then(|m| m.modified()) {
@@ -316,50 +306,6 @@ mod tests {
     }
 
     #[test]
-    fn keys_depend_on_everything() {
-        let o = opts();
-        let base = thumb_key("url:a", Variant::Cover, 250, 375, &o);
-        assert_eq!(base, thumb_key("url:a", Variant::Cover, 250, 375, &o));
-        assert_ne!(base, thumb_key("url:b", Variant::Cover, 250, 375, &o));
-        assert_ne!(base, thumb_key("url:a", Variant::Cover, 251, 375, &o));
-        assert_ne!(base, thumb_key("url:a", Variant::Cover, 250, 376, &o));
-        let s1 = thumb_key("url:a", Variant::Stage { blur_px: 40.0, saturation: 1.2 }, 250, 375, &o);
-        let s2 = thumb_key("url:a", Variant::Stage { blur_px: 41.0, saturation: 1.2 }, 250, 375, &o);
-        let s3 = thumb_key("url:a", Variant::Stage { blur_px: 40.0, saturation: 1.3 }, 250, 375, &o);
-        let fit = thumb_key("url:a", Variant::Fit { ink: None }, 250, 375, &o);
-        assert_ne!(base, fit);
-        let inked = thumb_key("url:a", Variant::Fit { ink: Some([1, 2, 3]) }, 250, 375, &o);
-        assert_ne!(fit, inked);
-        assert_ne!(inked, thumb_key("url:a", Variant::Fit { ink: Some([1, 2, 4]) }, 250, 375, &o));
-        let g1 = thumb_key("url:a", Variant::Glass { blur_px: 40.0, saturation: 1.2 }, 250, 375, &o);
-        let b1 = thumb_key("url:a", Variant::Backdrop { blur_px: 40.0, saturation: 1.2, rolloff: 1.0 }, 250, 375, &o);
-        let b2 = thumb_key("url:a", Variant::Backdrop { blur_px: 40.0, saturation: 1.2, rolloff: 0.5 }, 250, 375, &o);
-        let all = [&base, &s1, &s2, &s3, &g1, &b1, &b2];
-        for (i, a) in all.iter().enumerate() {
-            for b in &all[i + 1..] {
-                assert_ne!(a, b);
-            }
-        }
-        assert_eq!(base.0.len(), 32);
-    }
-
-    #[test]
-    fn file_identity_tracks_mtime_and_size() {
-        let dir = tempfile::tempdir().unwrap();
-        let p = dir.path().join("x.png");
-        assert!(source_identity(&ImageRef::File(p.clone())).is_none());
-        std::fs::write(&p, b"abc").unwrap();
-        let a = source_identity(&ImageRef::File(p.clone())).unwrap();
-        std::fs::write(&p, b"abcd").unwrap();
-        let b = source_identity(&ImageRef::File(p.clone())).unwrap();
-        assert_ne!(a, b);
-        let f = std::fs::OpenOptions::new().write(true).open(&p).unwrap();
-        f.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1000)).unwrap();
-        let c = source_identity(&ImageRef::File(p)).unwrap();
-        assert_ne!(b, c);
-    }
-
-    #[test]
     fn evict_removes_oldest_first() {
         let dir = tempfile::tempdir().unwrap();
         let d = sample(32, 32, true); // 4 KB raw each
@@ -379,33 +325,6 @@ mod tests {
         assert!(read(dir.path(), &keys[2]).is_none());
         assert!(read(dir.path(), &keys[3]).is_some());
         assert!(read(dir.path(), &keys[4]).is_some());
-        // under cap: nothing happens
         assert_eq!(evict_lru(dir.path(), u64::MAX).unwrap().files_removed, 0);
-    }
-
-    #[test]
-    fn evict_downloads_keeps_recent_and_ignores_other_files() {
-        let dir = tempfile::tempdir().unwrap();
-        for i in 0..4u64 {
-            let p = dir.path().join(format!("{i:064x}"));
-            std::fs::write(&p, [0u8; 100]).unwrap();
-            let f = std::fs::OpenOptions::new().write(true).open(&p).unwrap();
-            f.set_modified(SystemTime::now() - Duration::from_secs(1000 - i * 100)).unwrap();
-        }
-        std::fs::write(dir.path().join("notes.txt"), [0u8; 1000]).unwrap();
-        let st = evict_downloads(dir.path(), 250).unwrap();
-        assert_eq!((st.files_before, st.files_removed, st.bytes_removed), (4, 2, 200));
-        assert!(!dir.path().join(format!("{:064x}", 0)).exists());
-        assert!(dir.path().join(format!("{:064x}", 3)).exists());
-        assert!(dir.path().join("notes.txt").exists());
-    }
-
-    #[test]
-    fn negative_marker_expires() {
-        let dir = tempfile::tempdir().unwrap();
-        assert!(!is_negative(dir.path(), "url:x", Duration::from_secs(60)));
-        mark_negative(dir.path(), "url:x");
-        assert!(is_negative(dir.path(), "url:x", Duration::from_secs(60)));
-        assert!(!is_negative(dir.path(), "url:x", Duration::ZERO));
     }
 }

@@ -1,5 +1,5 @@
-//! Downloads of mod files and lists: HTTPS only, into a temporary name so
-//! a cut download never looks complete, and lists refreshed at most daily.
+//! Downloads of mod files and lists: HTTPS only, into a temporary name so a cut download never
+//! looks complete, and lists refreshed at most daily.
 
 use std::path::Path;
 use std::time::{Duration, SystemTime};

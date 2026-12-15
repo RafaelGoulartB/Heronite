@@ -1,11 +1,3 @@
-//! butler's database (`itch_config/butler.db`, SQLite), read without butler,
-//! read only: the signed-in account (`profiles`, `users`), the games it owns
-//! (`download_keys`, `games`) and the installed ones (`caves`,
-//! `install_locations`). Times are RFC 3339 text; an installed game's folder
-//! is its install location's path and the cave's folder name (butler's
-//! `Cave.GetInstallFolder`), and the programs butler found in it are the
-//! cave's `verdict` (paths relative to the folder).
-
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -105,8 +97,7 @@ fn account_in(conn: &Connection) -> Result<Option<Account>> {
     }))
 }
 
-/// The games `user_id` owns (its download keys) that are games or tools,
-/// by title.
+/// The games `user_id` owns (its download keys) that are games or tools, by title.
 pub fn owned(conn: &Connection, user_id: i64) -> Result<Vec<Owned>> {
     games(
         conn,
@@ -141,9 +132,6 @@ fn games(conn: &Connection, from: &str, params: impl rusqlite::Params) -> Result
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// The installed games, one per game: of a game installed twice (two of its
-/// uploads), the one the itch app would pick (butler's `caveFreshness`: last
-/// played here, else last played, else installed).
 pub fn caves(conn: &Connection) -> Result<Vec<Cave>> {
     // `c.*`: the columns an older butler lacks (`local_last_run_at`) read as none.
     let mut stmt =
@@ -179,10 +167,6 @@ fn cave(row: &Row) -> Option<Cave> {
     Some(Cave { id, game_id, folder, program, size })
 }
 
-/// The program of `verdict` (butler's `Verdict`: candidates with a path
-/// relative to the game's `folder`, `/` between its parts) that runs here:
-/// a native program (64-bit first), on Linux else a shell script, then a
-/// Windows program for Wine. Of equals, butler's first.
 pub fn program_in(verdict: &Value, folder: &Path) -> Option<Program> {
     let (path, windows) = program(verdict)?;
     Some(Program { path: path.split('/').fold(folder.to_path_buf(), |p, part| p.join(part)), windows })
@@ -218,7 +202,6 @@ pub(crate) mod tests {
     use super::*;
     use serde_json::json;
 
-    /// butler 15.32's tables (dumped from a database it made).
     pub(crate) fn library(paths: &DataPaths) -> Connection {
         let db = paths.itch_db();
         std::fs::create_dir_all(db.parent().unwrap()).unwrap();
@@ -285,14 +268,10 @@ pub(crate) mod tests {
         cave(&conn, "c1", 10, ("celeste-classic", ""), &both, "2026-01-01T10:00:00.123456789Z");
         let windows = verdict(&[("x86/game.exe", "windows", "386"), ("x64/game.exe", "windows", "amd64")]);
         cave(&conn, "c2", 20, ("windows-only", ""), &windows, "2026-01-01T00:00:00Z");
-        // A demo installed first, the full game after: the one played last wins.
         let custom = dir.path().join("Elsewhere").join("two-uploads");
         let script = verdict(&[("run.sh", "script", ""), ("Game.exe", "windows", "amd64")]);
         cave(&conn, "c4", 40, ("two-uploads-demo", ""), &script, "2026-01-01T00:00:00Z");
         cave(&conn, "c5", 40, ("", &custom.to_string_lossy()), &script, "2026-05-01T00:00:00Z");
-        // A web game, a program out of its folder and a Windows game butler
-        // on Linux found nothing in (`"candidates": null`): installed, with no
-        // program here.
         cave(&conn, "c6", 30, ("soundtrack", ""), &verdict(&[("index.html", "html", "")]), "2026-01-01T00:00:00Z");
         cave(&conn, "c7", 50, ("escapes", ""), &verdict(&[("../../bin/sh", "linux", "")]), "2026-01-01T00:00:00Z");
         let none = json!({"basePath": "/x", "totalSize": 1, "candidates": null}).to_string();

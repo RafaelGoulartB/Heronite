@@ -1,6 +1,3 @@
-//! The "⋯" menu of a mod, drawn at the root of the dialog where it was
-//! clicked (the drawer clips its children, a menu must not be).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;

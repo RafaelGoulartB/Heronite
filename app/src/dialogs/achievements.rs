@@ -1,14 +1,3 @@
-//! "All achievements" of a game: every achievement of the set the focus
-//! panel shows, filtered (all, unlocked, locked) and searched, the latest
-//! unlock or the rarest first, with the date, rarity, points and progress of
-//! each. Secret ones keep their text hidden until revealed one by one. It
-//! follows `services::achievements`, so a refresh shows at once.
-//!
-//! A game with Steam Achievement Sets gets a row of its sets (All first),
-//! each with its unlocked/total count; in All every achievement carries its
-//! set's name. Counts are Heronite's own: Steam leaves out the DLC sets a
-//! player doesn't own, which no source tells.
-
 mod listing;
 
 use std::collections::HashSet;
@@ -35,20 +24,15 @@ use crate::ui::icon;
 const ICON: f32 = 44.;
 
 pub struct AchievementsDialog {
-    /// `runner_appName`.
     key: String,
     title: String,
     images: Entity<DialogImages>,
     search: Entity<InputState>,
-    /// The set shown (Steam's Achievement Sets).
     pick: Pick,
     filter: Filter,
     sort: Sort,
-    /// Secret achievements revealed by hand (their ids).
     revealed: HashSet<String>,
     scroll: ScrollHandle,
-    /// A ROM no set matched: the RetroAchievements games found for the
-    /// search (`None` before the first search).
     hits: Option<Vec<GameHit>>,
     searching: bool,
 }
@@ -88,8 +72,6 @@ impl AchievementsDialog {
         }
     }
 
-    /// Looks the search up among the RetroAchievements games (picking the
-    /// game of a ROM no set matched).
     fn search_games(&mut self, cx: &mut Context<Self>) {
         let query = self.search.read(cx).value().trim().to_string();
         if query.is_empty() || self.searching {
@@ -110,7 +92,6 @@ impl AchievementsDialog {
         .detach();
     }
 
-    /// A ROM no set matched: what it is, a search and the games found.
     fn picker(&mut self, file: &str, hash: Option<&str>, cx: &mut Context<Self>) -> Div {
         let mut col = div()
             .flex()
@@ -243,8 +224,6 @@ impl AchievementsDialog {
             )
     }
 
-    /// The sets row: All, then each set with its count; a note when some
-    /// are DLC sets.
     fn sets_row(&self, set: &AchievementSet, sections: &[Section], cx: &mut Context<Self>) -> Div {
         let mut picks = vec![Pick::All];
         let mut items = vec![(0usize, tr!("All · {got}/{all}", got = set.unlocked(), all = set.total()))];
@@ -378,7 +357,6 @@ pub(crate) fn kind_label(kind: Kind) -> &'static str {
 }
 
 impl AchievementsDialog {
-    /// Where a game-files set comes from, and the choices about it.
     fn game_files_footer(&self, app_id: &str, pin: Option<heronite_achievements::LocalPin>, cx: &mut Context<Self>) -> Div {
         let link = |id: &'static str, text: String| div().id(id).cursor_pointer().text_color(theme::accent()).child(text);
         let (key, key2, key3) = (self.key.clone(), self.key.clone(), self.key.clone());

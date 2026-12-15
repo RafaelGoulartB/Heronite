@@ -1,7 +1,3 @@
-//! Running the helper programs of an install (archivers, Wine, shell
-//! commands): guarded (they die with the app), stopped on cancel, their
-//! output passed on line by line.
-
 use std::process::Command;
 
 use heronite_data::proc::Run;
@@ -15,8 +11,7 @@ pub struct Io<'a> {
     pub log: &'a dyn Fn(&str),
 }
 
-/// Runs `cmd` to the end; its exit code. `Err` when it could not start,
-/// was cancelled or was killed by a signal.
+/// Runs `cmd` to the end; its exit code.
 pub fn run(cmd: &mut Command, io: &Io) -> Result<i32, String> {
     let program = cmd.get_program().to_string_lossy().into_owned();
     let mut on_line = |line: &str| (io.log)(line);

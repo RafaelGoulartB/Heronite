@@ -1,13 +1,3 @@
-//! Optional Collection shortcuts, off by default: a track like the Focus /
-//! Grid switch (`view_mode.rs`) after the View button. A control at its
-//! default is only its icon; a value in use adds its label and a chevron
-//! (the accent pill when it hides games). While a control is shown, its
-//! filter chip is not (`layout::fit`).
-//!
-//! The zero-basis header lane is measured after layout; text is shaped in the
-//! same font as the controls. Resizing never writes settings, and a vanished
-//! trigger cannot keep its menu open.
-
 mod layout;
 mod pins;
 
@@ -41,18 +31,14 @@ const SEG_PAD: f32 = 11.;
 const ICON: f32 = 15.;
 const ICON_GAP: f32 = 6.;
 const LABEL: f32 = 12.5;
-/// An icon-only segment.
 const ICON_SEG: f32 = 30.;
 /// The chevron after a label, 4px before it and 8px after it.
 const CARET: f32 = 12.;
 const CARET_SLOT: f32 = 4. + CARET + 8.;
-/// A preset's colour dot.
 const DOT: f32 = 8.;
 /// Between a label's dimmed kind ("by") and its value.
 const KIND_GAP: f32 = 4.;
 const PRESET_LABEL_MAX: f32 = 160.;
-/// The arrow that shows or hides the toolbar, joined to the View button
-/// while the pointer is over either.
 const TOGGLE_W: f32 = 24.;
 const TOGGLE_ICON: f32 = 20.;
 /// Out in about 130ms, back in about 300ms, without overshoot.
@@ -81,8 +67,6 @@ impl QuickMenu {
 /// Favourites' place in the priority order (it has no menu).
 const FAVOURITES: usize = 2;
 
-/// What the lane shows: a prefix of the quick controls, then of the pinned
-/// groups (all of the controls before any pin).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Shown {
     pub controls: usize,
@@ -110,8 +94,6 @@ impl State {
     }
 }
 
-/// Whether a toolbar showing `shown` controls already carries this filter,
-/// so its chip would repeat it.
 pub(super) fn covers(pick: &Pick, shown: usize) -> bool {
     match pick {
         Pick::Show(_) => shown > QuickMenu::Install.index(),
@@ -150,15 +132,8 @@ pub(super) struct Widths {
 }
 
 impl Widths {
-    /// Lane cost of each control in priority order, so that each plus `GAP`
-    /// is what it adds to the lane: the first carries the track's padding
-    /// and the direction button, the others their `SEG_GAP`, and the last
-    /// `GAP` is the space before the chips.
     fn items(&self, controls: bool) -> Vec<f32> {
         let next = |w: f32| w + SEG_GAP - GAP;
-        // The arrow takes `TOGGLE_W` from the lane while it shows: kept
-        // free (`quick_fit` measures the lane as if the arrow were out), so
-        // hovering the View button never hides a control.
         let mut items = Vec::new();
         if controls {
             items.extend([
@@ -203,7 +178,7 @@ fn idle() -> Hsla {
     theme::ink_a(0.68)
 }
 
-/// A segment of the track. `filter`: the accent pill of a filter in use.
+/// A segment of the track.
 fn segment(id: impl Into<ElementId>, width: f32, filter: bool, open: bool) -> Stateful<Div> {
     let hover = if filter { theme::accent_alpha(0.24).into() } else { theme::ink_a(0.08) };
     div()
@@ -253,9 +228,6 @@ impl CollectionView {
         }
     }
 
-    /// How many controls the toolbar shows and how many pinned groups follow
-    /// them, given each filter chip's `(pick, width)`. `reserved`: the lane's
-    /// width taken by what follows them (the "Getting started" button).
     pub(super) fn quick_fit(&self, widths: &Widths, chips: &[(Pick, f32)], reserved: f32) -> Shown {
         // The lane as if the arrow were out; it is reserved in `items`.
         let lane = (self.toolbar.width.get().unwrap_or(0.) + TOGGLE_W * self.toolbar.toggle_out.get() - reserved).max(0.);
@@ -269,8 +241,6 @@ impl CollectionView {
         split(layout::fit(on || !widths.pins.is_empty(), lane, &widths.items(on), chip_width))
     }
 
-    /// A filter chip the toolbar already carries: its control, or the pin of
-    /// its category.
     pub(super) fn chip_shown_elsewhere(&self, pick: &Pick, shown: Shown) -> bool {
         let pinned = |r: CategoryRef| self.pinned_categories().into_iter().take(shown.pins).any(|c| c.r == r);
         match pick {
@@ -280,10 +250,6 @@ impl CollectionView {
         }
     }
 
-    /// The View button and, on its right while the pointer is over either,
-    /// the arrow that shows (→) or hides (←) the toolbar. The pair is drawn
-    /// with `t` (0 to 1) of the arrow out: it grows from the button's edge and
-    /// shares one fill with it, like a split button.
     pub(super) fn view_button_group(&self, view: Stateful<Div>, cx: &mut Context<Self>) -> impl FnOnce(f32) -> Stateful<Div> + use<> {
         let on = theme::appearance().quick_toolbar_controls;
         let toggle = div()
@@ -332,9 +298,6 @@ impl CollectionView {
         }
     }
 
-    /// The header's left part: `fixed` wide, plus the View button's arrow
-    /// while it shows (the pointer is over the button or the arrow, or the
-    /// View menu is open), so the search never shrinks under the pointer.
     pub(super) fn header_left(&self, fixed: f32, build: impl FnOnce(Stateful<Div>, f32) -> Stateful<Div> + 'static) -> AnyElement {
         let shown = self.toolbar.view_hovered || self.open_menu == Some(Menu::View);
         let left = div().id("hdr-left").flex().flex_none().items_center().gap(px(6.));
@@ -451,8 +414,6 @@ impl CollectionView {
     }
 
     /// A segment that opens `menu` on hover, like the header's other menus.
-    /// Without a label it is only its icon; `kind` goes dimmed before the
-    /// label ("by Status": a grouping, not a filter).
     #[allow(clippy::too_many_arguments)]
     fn quick_select(
         &self,
@@ -590,9 +551,7 @@ mod tests {
         assert_eq!(with[4], 2. * TRACK_PAD + 90.);
         let alone = w.items(false);
         assert_eq!(alone, vec![TOGGLE_W + 2. * TRACK_PAD + 90., 70. + SEG_GAP - GAP]);
-        // No pins and no controls: the lane shows nothing.
         assert!(widths(Vec::new()).items(false).is_empty());
-        // The pins alone fit in their track's width (and the space before the chips).
         let lane = layout::DRAG_SPACE + alone.iter().map(|i| i + GAP).sum::<f32>();
         assert_eq!(layout::fit(true, lane, &alone, |_| 0.), 2);
         assert_eq!(layout::fit(true, lane - 1., &alone, |_| 0.), 1);

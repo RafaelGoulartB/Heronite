@@ -1,6 +1,3 @@
-//! Sway through `swaymsg`: which output has the focus, so a capture shows
-//! one display. Only the JSON parsing is unit-tested.
-
 use heronite_data::proc::Run;
 use serde::Deserialize;
 use std::process::Command;
@@ -37,7 +34,6 @@ fn yes() -> bool {
     true
 }
 
-/// The focused output in `get_outputs`, else the first active one.
 fn focused_in(json: &str) -> Result<String, String> {
     let outputs: Vec<Output> = serde_json::from_str(json).map_err(|e| format!("get_outputs: {e}"))?;
     let active = || outputs.iter().filter(|o| o.active);
@@ -56,7 +52,6 @@ mod tests {
           {"id": 5, "type": "output", "name": "HDMI-A-1", "active": true, "focused": true}
         ]"#;
         assert_eq!(focused_in(json).unwrap(), "HDMI-A-1");
-        // None focused (a moment between outputs): the first active one.
         let none = r#"[{"name": "DP-1", "active": false}, {"name": "eDP-1", "active": true, "focused": false}]"#;
         assert_eq!(focused_in(none).unwrap(), "eDP-1");
         assert!(focused_in(r#"[{"name": "DP-1", "active": false}]"#).is_err());

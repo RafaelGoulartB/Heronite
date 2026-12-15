@@ -74,19 +74,13 @@ pub fn filter_env(raw: &Value) -> BTreeMap<String, String> {
     out
 }
 
-/// The extension data this computer syncs ([`ExtManager::synced_values`]):
-/// keys written `ext:<id>/<key>`.
+/// The extension data this computer syncs ([`ExtManager::synced_values`]).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SyncedValues {
-    /// Global keys.
     pub global: BTreeMap<String, Value>,
-    /// Per game (the Collection's key), then per key.
     pub per_game: BTreeMap<String, BTreeMap<String, Value>>,
 }
 
-/// The background schedule `m` may run on: its manifest's, when the user
-/// approved it if it is optional; without `while_playing` when that part is
-/// optional and not approved. `None`: not scheduled.
 fn background_allowed(m: &Manifest, grants: &GrantStore) -> Option<crate::manifest::BackgroundPermission> {
     let mut bg = m.permissions.background?;
     let approved = |key: &str| !m.permissions.covers_optional(key) || grants.is_optional_approved(key);
@@ -101,15 +95,11 @@ fn background_allowed(m: &Manifest, grants: &GrantStore) -> Option<crate::manife
 /// game starts ([`ExtManager::before_launch`]).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct BeforeLaunch {
-    /// The first veto: the extension's id and its reason (one line, scrubbed).
-    /// Only an extension with `launch.veto` (approved) can cancel.
     pub cancelled: Option<(String, String)>,
     /// Environment variables to add to the game's process (`launch.hook`),
     /// already checked: names `[A-Z_][A-Z0-9_]*`, values one line, never a
     /// variable the launcher owns (`PATH`, `LD_PRELOAD`, `WINE*`...).
     pub env: BTreeMap<String, String>,
-    /// Per extension that ran: its id and how it went (`Ok` or the error),
-    /// for the activity log.
     pub ran: Vec<(String, Result<(), String>)>,
 }
 
@@ -127,7 +117,6 @@ pub struct ExtManager {
     broker: Arc<RuntimeBroker>,
     manifests: RwLock<BTreeMap<String, Manifest>>,
     secrets: Arc<dyn SecretBackend>,
-    /// Extensions loaded from an unpacked folder (`--ext-dev`), by id.
     dev: RwLock<BTreeMap<String, PathBuf>>,
 }
 
@@ -319,9 +308,7 @@ impl ExtManager {
     /// Registers the unpacked extension in `dir` for development, as if
     /// installed: its manifest and files read like an install does
     /// ([`package::read`]), nothing written to the installed packages and no
-    /// install record or digest check. Its data folder is the normal one for
-    /// its id. Replaces an extension of the same id registered before (that
-    /// one's process is stopped), installed or not.
+    /// install record or digest check.
     pub fn register_dev(&self, dir: &Path) -> Result<Manifest, ExtError> {
         let dir = std::fs::canonicalize(dir).map_err(|e| ExtError::Package(format!("{}: {e}", dir.display())))?;
         let pkg = package::read(&dir)?;
@@ -338,8 +325,7 @@ impl ExtManager {
     }
 
     /// Reads the folder of development extension `id` again and registers
-    /// what it holds now; the old process is stopped. A folder that no longer
-    /// reads is an error and leaves the running one as it was.
+    /// what it holds now; the old process is stopped.
     pub fn reload_dev(&self, id: &str) -> Result<Manifest, ExtError> {
         let dir = self.dev.read().get(id).cloned().ok_or_else(|| ExtError::NotInstalled(id.to_owned()))?;
         let pkg = package::read(&dir)?;
@@ -354,8 +340,7 @@ impl ExtManager {
 
     /// The file a `video` (or other media) node of registered extension
     /// `ext_id` names: `ext-asset:<name>` in its package's `assets/`, or
-    /// `handle:<id>` a file the user granted it. `None` for anything else,
-    /// a folder, or a file that is not there.
+    /// `handle:<id>` a file the user granted it.
     pub fn media_path(&self, ext_id: &str, src: &str) -> Option<PathBuf> {
         let ctx = self.broker.context(ext_id)?;
         if let Some(name) = src.strip_prefix("ext-asset:") {
@@ -407,10 +392,7 @@ impl ExtManager {
     }
 
     /// Invokes an exported handler of `ext_id` with a fresh, host-minted
-    /// user-gesture token. The token belongs to this one invocation: only the
-    /// host calls this handler makes (and what its `await`s lead to) see it,
-    /// not another request of the extension running at the same time, and it
-    /// ends with the call.
+    /// user-gesture token.
     pub fn invoke_with_gesture(&self, ext_id: &str, handler: &str, args: Value, opts: InvokeOptions) -> Result<Value, ExtError> {
         let invocation = next_invocation();
         let _token = self.gestures.mint_for(ext_id, invocation, DEFAULT_GESTURE_TTL);
@@ -421,10 +403,7 @@ impl ExtManager {
 
     /// Moves a folder between `ext_id`'s picked handles for a `moveDir`
     /// effect of a turn the user caused (the app keeps the others out), as
-    /// [`crate::ConfinedFsBroker::move_dir_with_progress`] does. It runs
-    /// outside any script turn: no time limit, and nothing counted against
-    /// the extension. The gesture minted for it belongs to an invocation no
-    /// script call has, so it covers this move only.
+    /// [`crate::ConfinedFsBroker::move_dir_with_progress`] does.
     #[allow(clippy::too_many_arguments)]
     pub fn move_dir_for_user(
         &self,
@@ -458,9 +437,7 @@ impl ExtManager {
         Ok(())
     }
 
-    /// Takes back one grant of `ext_id` ([`crate::permissions::GrantEntry::id`]:
-    /// `optional:<key>`, `handle:<id>`...); `false` when there was none. An
-    /// optional `background` leaves the schedule.
+    /// Takes back one grant of `ext_id` ([`crate::permissions::GrantEntry::id`].
     pub fn revoke_grant(&self, ext_id: &str, grant_id: &str) -> Result<bool, ExtError> {
         let grants = self.grants(ext_id).ok_or_else(|| ExtError::NotInstalled(ext_id.to_owned()))?;
         let revoked = grants.revoke(grant_id)?;
@@ -521,12 +498,7 @@ impl ExtManager {
         outcomes
     }
 
-    /// Tells one extension what the others were told when the app started:
-    /// `startup`, and `library.loaded` when `library_loaded` (the library has
-    /// loaded already). For an extension enabled or installed after that, or
-    /// reloaded in development. Each event is delivered only if the manifest
-    /// listens for it, as in [`Self::flush_events`]; returns what was
-    /// delivered, by event name.
+    /// Tells one extension what the others were told when the app started.
     pub fn deliver_startup(&self, ext_id: &str, library_loaded: bool) -> Vec<(&'static str, Result<(), ExtError>)> {
         let Some(m) = self.manifests.read().get(ext_id).cloned() else {
             return vec![("startup", Err(ExtError::NotInstalled(ext_id.to_owned())))];
@@ -563,15 +535,7 @@ impl ExtManager {
     }
 
     /// Asks every registered extension with `launch.hook` or `launch.veto`
-    /// (approved, when optional) about the game `game_key` about to start:
-    /// it calls the extension's exported `onBeforeLaunch({ game, key })` (`game`
-    /// is the game's record as its read scopes show it, `null` when it may
-    /// read none). The answer is `{ cancel?: bool, reason?: string, env?:
-    /// { NAME: value } }`: only `launch.veto` may cancel, only `launch.hook`
-    /// may add environment variables ([`filter_env`]). Each has
-    /// [`BEFORE_LAUNCH_EACH`], all together [`BEFORE_LAUNCH_TOTAL`] (they run
-    /// at once); blocking, a worker thread's. A slow or failing extension
-    /// never blocks the launch: it is skipped and noted in `ran`.
+    /// (approved, when optional) about the game `game_key` about to start.
     pub fn before_launch(&self, game_key: &str) -> BeforeLaunch {
         let mut asked: Vec<Manifest> = Vec::new();
         for (id, m) in self.manifests.read().iter() {
@@ -652,8 +616,7 @@ impl ExtManager {
     /// manifest when there is one, and every one it wrote with
     /// `ctx.secrets.set`, from its registry), the sealed cookie jars, and its
     /// data folder (settings, storage, grants, synced values, caches) and
-    /// undo journal. It is unregistered first (its process stops). Everything
-    /// that can be deleted is; the error names what could not.
+    /// undo journal. It is unregistered first (its process stops).
     pub fn forget_private(&self, id: &str) -> Result<(), ExtError> {
         if !heronite_package::id::valid_id(id) {
             return Err(ExtError::NotInstalled(crate::manifest::shown(id)));
@@ -703,8 +666,7 @@ impl ExtManager {
     }
 
     /// What this computer has under `[[data]]` keys with `sync = true`, for
-    /// `heronite-sync` to send: keys as `ext:<id>/<key>`. Values that are not
-    /// published are left out.
+    /// `heronite-sync` to send: keys as `ext:<id>/<key>`.
     pub fn synced_values(&self) -> SyncedValues {
         let snapshot = self.data_store.snapshot();
         let mut out = SyncedValues::default();
@@ -731,12 +693,7 @@ impl ExtManager {
         out
     }
 
-    /// Takes in what `heronite-sync` brought for extension keys:
-    /// `global` is `(ext:<id>/<key>, value)`, `per_game` is `(game key,
-    /// ext:<id>/<key>, value)`; `null` clears. Only keys of a registered
-    /// extension that declares them with `sync = true` (and a value that fits
-    /// their type) are taken; they are kept on disk too. Returns how many
-    /// were taken.
+    /// Takes in what `heronite-sync` brought for extension keys.
     pub fn apply_synced(&self, global: &[(String, Value)], per_game: &[(String, String, Value)]) -> usize {
         let split = |full: &str| -> Option<(String, String)> {
             let rest = full.strip_prefix("ext:")?;

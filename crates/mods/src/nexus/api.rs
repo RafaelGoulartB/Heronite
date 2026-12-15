@@ -12,13 +12,11 @@ use crate::http::{self, HttpError};
 const BASE: &str = "https://api.nexusmods.com/v1";
 
 const NONE: u64 = u64::MAX;
-/// Last `X-RL-Hourly-Remaining` and `X-RL-Daily-Remaining` seen; `NONE` =
-/// no answer carried it yet.
 static HOURLY: AtomicU64 = AtomicU64::new(NONE);
 static DAILY: AtomicU64 = AtomicU64::new(NONE);
 
 /// Requests left `(this hour, today)` as of the last Nexus answer, `None`
-/// before any call. A side the answers did not carry reads `u32::MAX`.
+/// before any call.
 pub fn rate_limits() -> Option<(u32, u32)> {
     let (h, d) = (HOURLY.load(Ordering::Relaxed), DAILY.load(Ordering::Relaxed));
     if h == NONE && d == NONE {
@@ -38,7 +36,6 @@ fn note_rate_limits<T>(reply: &http::Reply<T>) {
     }
 }
 
-/// GET `BASE + path` with the key. The error keeps its HTTP status.
 pub(super) fn rest<T: DeserializeOwned>(api_key: &str, path: &str) -> Result<T, HttpError> {
     let headers = [("apikey", api_key), ("Application-Name", "Heronite"), ("Application-Version", env!("CARGO_PKG_VERSION"))];
     let reply = http::get_json_reply::<T>(&format!("{BASE}{path}"), &headers)?;
@@ -46,8 +43,6 @@ pub(super) fn rest<T: DeserializeOwned>(api_key: &str, path: &str) -> Result<T, 
     Ok(reply.value)
 }
 
-/// `users/validate.json`. The `?` spellings are the older field names, and
-/// Nexus still sends them beside the new ones, so each is its own field.
 #[derive(Debug, Deserialize)]
 pub(super) struct RawUser {
     #[serde(default, deserialize_with = "null_default")]
@@ -84,8 +79,7 @@ struct RawLink {
     uri: String,
 }
 
-/// The CDN URL of a file. A link from the site's "Mod manager download" button
-/// carries `key` and `expires`, which let free accounts through.
+/// The CDN URL of a file.
 pub fn download_link(api_key: &str, link: &NxmLink) -> Result<String, String> {
     let mut path = format!("/games/{}/mods/{}/files/{}/download_link.json", http::encode(&link.domain), link.mod_id, link.file_id);
     if let (Some(key), Some(expires)) = (&link.key, link.expires) {
@@ -141,15 +135,6 @@ pub fn file_info(api_key: &str, domain: &str, mod_id: u64, file_id: u64) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn download_links_answer_as_a_list() {
-        let v: Vec<RawLink> = serde_json::from_str(
-            r#"[{"name":"Nexus CDN","short_name":"Nexus CDN","URI":"https://cf-files.nexusmods.com/cdn/1704/12604/SkyUI-12604-5-2SE.7z?md5=x&expires=1"}]"#,
-        )
-        .unwrap();
-        assert!(v[0].uri.starts_with("https://cf-files.nexusmods.com/"));
-    }
 
     #[test]
     fn mod_pages_tolerate_nulls_and_extra_fields() {

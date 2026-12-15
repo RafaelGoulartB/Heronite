@@ -1,12 +1,3 @@
-//! When each game entered the library (`local_library/added.json`), for the
-//! Collection's "Date added" sort.
-//!
-//! The file is `{ "added": { "<game key>": "2026-10-17" } }`, keyed by
-//! `CollectionGame.key`. Heroic keeps no such date, so a game gets one the
-//! first time a load sees it: the day it was first played when there is a
-//! play history (it was in the library by then), else the day of that load.
-//! Other fields in the file are kept on write.
-
 use std::collections::HashMap;
 
 use anyhow::Result;
@@ -26,14 +17,12 @@ struct AddedFile {
     extra: Extra,
 }
 
-/// The `YYYY-MM-DD` start of an ISO date or instant.
 fn day(value: &str) -> Option<&str> {
     let d = value.trim().get(..10)?;
     let b = d.as_bytes();
     (b[4] == b'-' && b[7] == b'-' && d.bytes().enumerate().all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())).then_some(d)
 }
 
-/// The day a game with no date yet entered the library: its first play, else `today`.
 fn first_day(game: &CollectionGame, today: &str) -> String {
     let sessions = game.sessions.iter().flat_map(|s| s.iter()).filter_map(|s| day(&s.started_at));
     let first = game.first_played.as_deref().and_then(day).into_iter().chain(sessions).min();
@@ -108,7 +97,6 @@ mod tests {
         assert_eq!(load(&paths), dates);
         assert_eq!(dates["sideload_p"], "2025-12-24");
         assert_eq!(dates["sideload_n"], "2026-10-17");
-        // a later load keeps the stored day
         let dates = sync_on(&paths, &games, "2027-01-01");
         assert_eq!(dates["sideload_n"], "2026-10-17");
         assert_eq!(day("2026-1-5"), None);

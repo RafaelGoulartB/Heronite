@@ -1,9 +1,3 @@
-//! Settings → Cloud: what this PC sends to the cloud, measured on this PC
-//! (`heronite_sync::usage`; the account is never asked), at the top of the
-//! card of what goes. A bar of each kind (faded when it is off), the total of
-//! what is on, how fast the screenshots grow, and, on demand, a treemap of
-//! what takes the space by game.
-
 use std::path::Path;
 
 use gpui_kit::prelude::*;
@@ -21,7 +15,6 @@ use crate::theme;
 use crate::ui::controls::{button_sm, ButtonKind};
 use crate::ui::fields::meta_text;
 
-/// Tiles of the treemap; the rest share one.
 const TILES: usize = 24;
 const MAP_W: f32 = 808.;
 const MAP_H: f32 = 240.;
@@ -192,9 +185,6 @@ fn map(u: &Usage, p: &SyncPrefs) -> Div {
     area
 }
 
-/// The top of the card of what goes: what is on takes in all and how the
-/// screenshots grow, "Show what takes space" (the treemap) and "Measure
-/// again", and the bar of each kind (the lines below carry its colours).
 pub(super) fn render(d: &mut SettingsPage, p: &SyncPrefs, cx: &mut Context<SettingsPage>) -> Div {
     let col = div().flex().flex_col().gap(px(10.)).py(px(12.));
     let Some(u) = d.cloud.usage.clone() else {

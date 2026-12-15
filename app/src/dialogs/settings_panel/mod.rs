@@ -1,13 +1,3 @@
-//! Heroic's game settings (Wine, Other, Advanced, Gamescope, Cloud saves) and
-//! its global settings (General) as one reusable view, bound either to one
-//! game (`GamesConfig/<app>.json`) or to the global defaults (`config.json`
-//! -> `defaultSettings`). Hosted by the "Game settings" dialog and the
-//! "Collection settings" dialog; settings are saved as soon as they change,
-//! like Heroic does.
-//!
-//! Layout: `logic` (pure rules, tested), `parts` (row widgets), one file per
-//! tab.
-
 mod advanced;
 mod antimicrox;
 mod changes;
@@ -61,29 +51,29 @@ pub(crate) use reshade::Place as ReshadePlace;
 #[derive(Clone, Debug)]
 pub enum Target {
     Game(GameFacts),
-    /// Global defaults new games inherit.
     Defaults,
 }
 
 #[derive(Clone, Copy)]
 enum Bind {
-    /// A string setting.
-    Str { key: &'static str, trim: bool },
-    /// A field of the `gamescope` object; `digits`: numbers only.
-    Gamescope { field: &'static str, digits: bool },
+    Str {
+        key: &'static str,
+        trim: bool,
+    },
+    Gamescope {
+        field: &'static str,
+        digits: bool,
+    },
     /// Scratch input (a "new row" form), never saved by itself.
     Scratch,
-    /// A Steam game's launch options as text (saved on Enter or blur).
     SteamLine,
-    /// A number of the FPS limit (`heronite_launch::fps_limit`), digits only.
-    Fps { key: &'static str },
+    Fps {
+        key: &'static str,
+    },
 }
 
-/// Prefix of the ReShade settings keys (`heronite_launch::reshade::KEY_*`).
 const RESHADE_KEYS: &str = heronite_launch::reshade::KEY_ENABLED;
 
-/// `parsed` (a Steam game's launch options as settings) with the ReShade
-/// keys of `current`, which the line does not hold.
 fn with_reshade_keys(mut parsed: Settings, current: &Settings) -> Settings {
     parsed.extend(current.iter().filter(|(k, _)| k.starts_with(RESHADE_KEYS)).map(|(k, v)| (k.clone(), v.clone())));
     parsed
@@ -93,7 +83,6 @@ const fn s(key: &'static str) -> Bind {
     Bind::Str { key, trim: true }
 }
 
-/// `(input id, binding, placeholder)`.
 const INPUTS: &[(&str, Bind, &str)] = &[
     ("launcherArgs", Bind::Str { key: "launcherArgs", trim: false }, n_!("Like -nolauncher")),
     ("winePrefix", s("winePrefix"), ""),
@@ -140,7 +129,6 @@ pub struct SavesState {
     pub detecting: bool,
     pub detect_tried: bool,
     pub syncing: bool,
-    /// Index into `saves::MODES`.
     pub mode: usize,
     pub output: Option<Vec<String>>,
     pub gog: GogSaves,
@@ -177,15 +165,12 @@ pub struct SettingsPanel {
     pub(super) path_copied_task: Option<Task<()>>,
     pub(super) inputs: HashMap<&'static str, Entity<InputState>>,
     pub(super) notice: Option<Notice>,
-    /// "Reset this tab" asked for and waiting for its answer.
     confirm_reset: bool,
     /// Name of the Wine tool running.
     pub(super) tool_busy: Option<&'static str>,
-    /// The Winetricks page, while open (it takes the tab's place).
     winetricks: Option<winetricks::WinetricksPage>,
     /// An Epic game's other ways to start (Advanced tab).
     pub(super) launch_options: Vec<heronite_launch::launch_option::LaunchOption>,
-    /// Console mode: focused row, open keyboard / picker, rows focused.
     console_list: crate::console::list::ListNav,
     console_layer: crate::console::Layer,
     console_active: bool,
@@ -203,14 +188,9 @@ pub struct SettingsPanel {
     pub(super) runtimes: (bool, bool),
     /// Frame generation on this machine (`None` while looked for).
     pub(super) lsfg: Option<heronite_launch::lsfg::Install>,
-    /// `lsfg-vk-ui`, when installed.
     pub(super) lsfg_ui: Option<String>,
-    /// MAKO on this computer: installed, updates, downloads.
     mako: mako::MakoUi,
-    /// The frame generation method last on in this panel: turning the
-    /// switch on again picks it.
     fg_last: Option<heronite_launch::frame_gen::Method>,
-    /// The ReShade section (read when the Performance tab opens).
     reshade: reshade::ReshadeUi,
     /// The umu database, for the Game fixes section (`None` while read).
     pub(super) umu: Option<fixes::UmuData>,
@@ -222,16 +202,13 @@ pub struct SettingsPanel {
     /// The environment variables edited as text (`NAME=value` lines), while open.
     pub(super) env_text: Option<Entity<gpui_kit::component::input::TextareaState>>,
     pub(super) saves: SavesState,
-    /// Steam games: what Steam has (the settings map mirrors its launch options).
     steam: Option<steam::SteamState>,
-    /// The game's ProtonDB tier, for the Proton picker.
     protondb: protondb::ProtonDb,
     /// Name of the Wine version new games get (marked in a game's menu).
     pub(super) global_wine: Option<String>,
     /// What the game would have without its own values (`None` for the
     /// defaults themselves): the base of the changed marks.
     inherited: Option<Settings>,
-    /// "How the game starts" (Launch tab).
     preview: launch_preview::PreviewState,
     debounce: HashMap<&'static str, Task<()>>,
     queue: Vec<(String, Value)>,
@@ -429,8 +406,6 @@ impl SettingsPanel {
         this
     }
 
-    /// Debug: HERONITE_DEBUG_SETTINGS_SET='key=<json or text>,gamescope.field=<value>' saves values as if
-    /// the user had changed them (exercises the write path without clicks).
     fn apply_debug_settings(&mut self, cx: &mut Context<Self>) {
         let Some(spec) = crate::env::value("HERONITE_DEBUG_SETTINGS_SET") else { return };
         for pair in spec.split(',') {
@@ -619,7 +594,6 @@ impl SettingsPanel {
         self.set("gamescope", Value::Object(g), cx);
     }
 
-    /// Writes queued changes off the UI thread, one batch at a time, in order.
     fn flush(&mut self, cx: &mut Context<Self>) {
         if self.writing || self.queue.is_empty() {
             return;
@@ -693,8 +667,6 @@ impl SettingsPanel {
         }
     }
 
-    /// Shows the current settings in every bound input (after the map was
-    /// replaced, like a Steam read).
     fn reload_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         for (id, bind, _) in INPUTS {
             if !matches!(bind, Bind::Scratch | Bind::SteamLine) {
@@ -725,7 +697,6 @@ impl SettingsPanel {
     }
 }
 
-/// What input `bind` shows for `settings`.
 fn bound_text(settings: &Settings, bind: &Bind) -> String {
     match bind {
         Bind::Str { key, .. } => value_text(settings.get(*key)),

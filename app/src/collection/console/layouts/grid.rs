@@ -1,10 +1,3 @@
-//! Grid: every game of the tab in a cover grid, with Show / Sort / Status /
-//! Category / Search filters on top, and the Store, System and Genre picked
-//! in one chip while there are some (↑ from the first row; Y opens them all
-//! in the Filters panel, `super::super::filters`). Its filters are
-//! console-only state: they never change the desktop Collection's filters.
-//! Show, Sort and Favourites outlast console mode (`Filters::keep_in`).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::categories::{Categories, UNCATEGORIZED};
@@ -61,19 +54,13 @@ pub(crate) struct Filters {
     /// Index in [`category_options`].
     pub category: usize,
     /// 0 = any, else the smart category `group - 1` (`CollectionView::smart_groups`).
-    /// At most one of `category` and `group` is set: the Category chip and
-    /// row go through the manual choices, then the smart ones.
     pub group: usize,
-    /// The store, system and genre picked, by the name the Filters panel
-    /// lists (`None` = any; see `super::super::choices`).
     pub store: Option<String>,
     pub system: Option<String>,
     pub genre: Option<String>,
 }
 
 impl Filters {
-    /// Where the Category choice is among the `category_n` manual choices
-    /// ("any" included) followed by the smart categories.
     pub(crate) fn category_pick(&self, category_n: usize) -> usize {
         if self.group > 0 {
             category_n + self.group - 1
@@ -96,8 +83,6 @@ impl Filters {
         (k.show, k.sort, k.favourites) = (self.show, self.sort, self.favourites);
     }
 
-    /// The filters a grid starts with: the kept ones (a value out of range,
-    /// from an edited file, reads as the first), any status and category.
     pub(crate) fn from_kept(k: KeptFilters) -> Self {
         let pick = |v: usize, n: usize| if v < n { v } else { 0 };
         Self { show: pick(k.show, SHOW.len()), sort: pick(k.sort, SORT.len()), favourites: k.favourites, ..Self::default() }
@@ -122,11 +107,7 @@ impl Default for Filters {
 }
 
 pub(crate) const SHOW: [&str; 3] = [n_!("All games"), n_!("Installed"), n_!("Not installed")];
-/// The orders of `Filters::sort`; the last one is by the day the game
-/// entered the library, newest first.
 pub(crate) const SORT: [&str; 4] = [n_!("A\u{2013}Z"), n_!("Last played"), n_!("Most played"), n_!("Recently added")];
-/// The steps of the Show chip (`show`, `favourites`): all, installed,
-/// favourites, not installed.
 const SHOW_STEPS: [(usize, bool); 4] = [(0, false), (1, false), (0, true), (2, false)];
 /// A chip of the filter bar.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -135,8 +116,6 @@ enum Chip {
     Sort,
     Status,
     Category,
-    /// The Store, System and Genre picked in the Filters panel, together;
-    /// only while one is.
     More,
     Search,
 }
@@ -153,8 +132,6 @@ impl Chip {
     }
 }
 
-/// The Category chip's values: any, each category, then the games in none
-/// (only "any" while there are no categories).
 pub(crate) fn category_options(cats: &Categories) -> Vec<Option<String>> {
     let mut v = vec![None];
     if !cats.is_empty() {
@@ -171,9 +148,6 @@ pub(crate) fn status_options(lib: &Library) -> Vec<SharedString> {
 }
 
 impl Nav {
-    /// Filters that show the games of a shelf of `kind` (`installed`,
-    /// `favourites`, `status:<id>` with its index in the library's
-    /// `status`...), the most recently played first, from the top.
     pub(super) fn show_like(&mut self, kind: &str, status: Option<usize>) {
         self.filters = Filters {
             show: usize::from(kind == "installed"),
@@ -224,9 +198,6 @@ fn rail_letters() -> impl Iterator<Item = char> {
     std::iter::once('#').chain('A'..='Z')
 }
 
-/// The rail letter of a game's [`sort_key`](CollectionGame::sort_key): its
-/// first letter without accents, `#` for digits and symbols (they sort
-/// before A).
 pub(super) fn letter_of(key: &str) -> char {
     let first = key.trim_start().chars().next().unwrap_or('#');
     heronite_data::fuzzy::fold(first.encode_utf8(&mut [0; 4]))
@@ -236,9 +207,6 @@ pub(super) fn letter_of(key: &str) -> char {
         .map_or('#', |c| c.to_ascii_uppercase())
 }
 
-/// Where LT / RT land among games sorted A–Z whose letters are `letters`:
-/// the first game of the next letter, or of the previous one (of the
-/// current one when the focus is not on its first game). Stays put at the ends.
 pub(super) fn jump_letter(letters: &[char], i: usize, forward: bool) -> usize {
     let n = letters.len();
     if n == 0 {
@@ -303,8 +271,6 @@ impl CollectionView {
         self.collapse_keys(&lib, keys)
     }
 
-    /// LT / RT jump by letter: the theme asks for it and the games are
-    /// sorted A–Z (not a search, which orders by match).
     fn grid_letters(&self, tab: usize) -> bool {
         look::theme().layouts.jump_letters
             && self.console.search.is_empty()
@@ -432,8 +398,6 @@ impl CollectionView {
             .into_any_element()
     }
 
-    /// The scrolling rows of covers; only those on screen (and around the
-    /// focus) hold tiles, the others are empty boxes of the same height.
     fn grid_scroller(&mut self, tab: usize, keys: &[SharedString], cols: usize, grid_focus: bool, window: &Window) -> Stateful<Div> {
         let (tw, th) = self.console_tile_size();
         let line_h = th + GAP + label_room();
@@ -479,9 +443,6 @@ impl CollectionView {
         grid.child(glide.driver())
     }
 
-    /// The focused game on the right of the grid: its picture (background or
-    /// wide cover), name, facts, when it was last played, time to beat,
-    /// genres, overview.
     fn grid_panel(&mut self, g: &CollectionGame, w: f32, window: &Window) -> AnyElement {
         let theme = look::theme();
         let key = SharedString::from(g.key.clone());
@@ -691,13 +652,9 @@ mod tests {
     // `gpui_kit::*` above brings gpui's own `test` macro.
     use core::prelude::v1::test;
 
-    /// Show, Sort and Favourites outlast console mode; Status, Category,
-    /// Store, System and Genre start from "any"; a value out of range reads
-    /// as the first.
     #[test]
     fn kept_filters_round_trip() {
         let f = Filters { show: 1, sort: 3, favourites: true, status: 3, category: 2, genre: Some("RPG".into()), ..Filters::default() };
-        // The carousel's part stays as it was.
         let mut k = KeptFilters { carousel: 2, ..KeptFilters::default() };
         f.keep_in(&mut k);
         assert_eq!(k, KeptFilters { show: 1, sort: 3, favourites: true, carousel: 2 });
@@ -708,16 +665,10 @@ mod tests {
     }
 
     #[test]
-    fn letters_ignore_accents_and_group_symbols() {
-        assert_eq!(letter_of("Álvaro"), 'A');
-        assert_eq!(letter_of("  zelda"), 'Z');
-        assert_eq!(letter_of("1942"), '#');
-        assert_eq!(letter_of("!Hola"), '#');
-        assert_eq!(letter_of(""), '#');
-    }
-
-    #[test]
-    fn letter_jumps_land_on_the_first_game_of_a_letter() {
+    fn letters_ignore_accents_and_jumps_land_on_the_first_game_of_a_letter() {
+        for (title, want) in [("Álvaro", 'A'), ("  zelda", 'Z'), ("1942", '#'), ("!Hola", '#'), ("", '#')] {
+            assert_eq!(letter_of(title), want, "{title}");
+        }
         let l = ['#', 'A', 'A', 'B', 'B', 'B', 'C'];
         assert_eq!(jump_letter(&l, 1, true), 3);
         assert_eq!(jump_letter(&l, 4, true), 6);
@@ -730,8 +681,6 @@ mod tests {
         assert_eq!(jump_letter(&[], 0, true), 0);
     }
 
-    /// The Category choice goes through "any", the manual categories and
-    /// "Uncategorized" (4 here), then the smart ones; only one kind is set.
     #[test]
     fn the_category_choice_runs_through_manual_then_smart() {
         let mut f = Filters { category: 2, ..Default::default() };

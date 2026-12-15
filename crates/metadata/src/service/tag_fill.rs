@@ -1,6 +1,5 @@
-//! Steam store tags for every game of the Collection with a Steam app id
-//! (see [`crate::steam_tags`]), asked in the idle pass and when the setting
-//! is turned on.
+//! Steam store tags for every game of the Collection with a Steam app id (see
+//! [`crate::steam_tags`]), asked in the idle pass and when the setting is turned on.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -11,7 +10,6 @@ use heronite_data::library::Library;
 use super::MetadataService;
 use crate::steam_tags::{self, Refreshed};
 
-/// One refresh at a time (the idle pass and the Settings toggle can meet).
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
 /// Holds [`RUNNING`] while a refresh runs and lets it go when dropped, even
@@ -19,13 +17,11 @@ static RUNNING: AtomicBool = AtomicBool::new(false);
 /// until the app restarts.
 pub(super) struct Running;
 
-/// Whether a refresh of the Steam tags runs.
 pub(super) fn running() -> bool {
     RUNNING.load(Ordering::SeqCst)
 }
 
 impl Running {
-    /// `None` when another refresh holds it.
     pub(super) fn take() -> Option<Self> {
         (!RUNNING.swap(true, Ordering::SeqCst)).then_some(Running)
     }

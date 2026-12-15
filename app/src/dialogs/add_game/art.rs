@@ -1,6 +1,3 @@
-//! Cover and background art: the previews and their menu, pickers, file
-//! choosers and the automatic search.
-
 use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -18,7 +15,6 @@ use crate::ui::dropdown::{menu_item, menu_panel, menu_separator};
 use crate::ui::fields::{choose_path, input_box, labeled, meta_text};
 use crate::ui::icon;
 
-/// Cover/background preview box sizes (600x900 and 1600x650 ratios).
 const SQUARE_W: f32 = 168.;
 const SQUARE_H: f32 = 252.;
 const HERO_W: f32 = 168.;
@@ -139,7 +135,6 @@ impl AddGameDialog {
         col
     }
 
-    /// A preview and, when open, its menu below it.
     fn art_slot(&self, id: &'static str, slot: Slot, url: &str, w: f32, h: f32, cx: &mut Context<Self>) -> Div {
         div()
             .relative()
@@ -195,8 +190,6 @@ impl AddGameDialog {
             })
     }
 
-    /// Find art (while the slot is empty), search the web, a file, an
-    /// address, remove. Each closes the menu.
     fn art_menu_panel(&self, slot: Slot, top: f32, cx: &mut Context<Self>) -> impl IntoElement {
         let has = !text_of(self.art_input(slot), cx).trim().is_empty();
         let can_find = !has && !self.finding && !text_of(&self.title, cx).trim().is_empty();

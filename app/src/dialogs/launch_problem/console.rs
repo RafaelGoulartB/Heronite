@@ -1,5 +1,3 @@
-//! Console mode: the findings as text, their fixes as rows.
-
 use gpui_kit::*;
 use heronite_i18n::tr;
 

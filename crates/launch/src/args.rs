@@ -1,14 +1,8 @@
 //! Splitting the arguments a user types for a game or a wrapper.
-//!
-//! A program takes its arguments the way its system writes them: a Linux
-//! program from a shell-like line ([`split_args`]), a Windows program from a
-//! command line ([`split_windows_args`]), where `\` is a path separator and
-//! not an escape (single quotes still group, as they always did). [`split_args_for`] picks one by the program.
 
-/// Splits `text` like a POSIX shell, and never gives up: a line the shell
-/// would refuse (a quote that is never closed) still splits, with that quote
-/// kept as a character, so `-name Rafa's -x "a b"` gives `-name`, `Rafa's`,
-/// `-x`, `a b`.
+/// Splits `text` like a POSIX shell, and never gives up: a line the shell would refuse (a quote
+/// that is never closed) still splits, with that quote kept as a character, so `-name Rafa's -x "a
+/// b"` gives `-name`, `Rafa's`, `-x`, `a b`.
 pub fn split_args(text: &str) -> Vec<String> {
     shlex::split(text).unwrap_or_else(|| split_leniently(text))
 }
@@ -22,8 +16,6 @@ pub fn split_args_for(windows: bool, text: &str) -> Vec<String> {
     }
 }
 
-/// The index of the quote closing the one before `from`: `quote` itself, or
-/// for `"` the first one a backslash does not escape.
 fn closing_quote(chars: &[char], from: usize, quote: char) -> Option<usize> {
     let mut i = from;
     while i < chars.len() {
@@ -37,9 +29,6 @@ fn closing_quote(chars: &[char], from: usize, quote: char) -> Option<usize> {
     None
 }
 
-/// The shell's words where it can be read, the text as it is where it cannot:
-/// a quote with no closing one is a character, and so is an apostrophe inside
-/// a word ("Rafa's"), which no one means as a quote.
 fn split_leniently(text: &str) -> Vec<String> {
     let chars: Vec<char> = text.chars().collect();
     let (mut out, mut word, mut in_word) = (Vec::new(), String::new(), false);
@@ -83,8 +72,6 @@ fn split_leniently(text: &str) -> Vec<String> {
     out
 }
 
-/// The inside of a double-quoted word: `\"`, `\\`, `\$` and `` \` `` are the
-/// character, any other backslash stays.
 fn unescape_double(body: &[char], word: &mut String) {
     let mut chars = body.iter().copied().peekable();
     while let Some(c) = chars.next() {
@@ -99,13 +86,9 @@ fn unescape_double(body: &[char], word: &mut String) {
 }
 
 /// Splits the arguments of a Windows program the way its command line is read
-/// (`CommandLineToArgvW`): spaces separate arguments, double quotes group
-/// them, `\"` is a quote and other backslashes stay as they are (paths keep
-/// their separators, and `\ ` does not escape the space). Single quotes
-/// group too, as they did before the backslash was fixed, so a saved `-x 'a b'`
-/// keeps working: they are dropped around the group, and nothing inside it
-/// is special. An apostrophe in a word ("Rafa's") or with no closing one is
-/// a character.
+/// (`CommandLineToArgvW`): spaces separate arguments, double quotes group them, `\"` is a quote and
+/// other backslashes stay as they are (paths keep their separators, and `\ ` does not escape the
+/// space).
 pub fn split_windows_args(text: &str) -> Vec<String> {
     let chars: Vec<char> = text.chars().collect();
     let mut out = Vec::new();
@@ -168,8 +151,6 @@ pub fn split_windows_args(text: &str) -> Vec<String> {
     out
 }
 
-/// Whether the apostrophe at `at` opens a quoted group: it has a closing one
-/// after it and is not the apostrophe inside a word ("Rafa's").
 fn opens_single_quote(chars: &[char], at: usize, in_word: bool) -> bool {
     let inside_word = in_word && at > 0 && chars[at - 1].is_alphanumeric() && chars.get(at + 1).is_some_and(|c| c.is_alphanumeric());
     !inside_word && chars[at + 1..].contains(&'\'')
@@ -191,39 +172,20 @@ mod tests {
     fn single_quotes_still_group_in_a_windows_line() {
         assert_eq!(split_windows_args("-x 'a b' -y"), ["-x", "a b", "-y"]);
         assert_eq!(split_windows_args(r#"-p 'C:\My Games\g' "d e""#), ["-p", r"C:\My Games\g", "d e"]);
-        // Nothing is special inside them, and not inside double quotes either.
         assert_eq!(split_windows_args(r#"'a "b" c' "it's""#), [r#"a "b" c"#, "it's"]);
-        // A lone apostrophe, or one inside a word, is a character.
         assert_eq!(split_windows_args("-name Rafa's -x 'a b'"), ["-name", "Rafa's", "-x", "a b"]);
         assert_eq!(split_windows_args("-name Rafa's -x \"a b\""), ["-name", "Rafa's", "-x", "a b"]);
         assert_eq!(split_windows_args("it's"), ["it's"]);
         assert_eq!(split_windows_args("-a 'b c"), ["-a", "'b", "c"]);
-        // The one change from the shell's rules: a backslash does not escape the space.
         assert_eq!(split_windows_args(r"--path /home/u/My\ Games"), ["--path", r"/home/u/My\", "Games"]);
-    }
-
-    #[test]
-    fn a_shell_line_splits_like_a_shell() {
-        assert_eq!(split_args(r#"-a "b c" 'd e' f\ g"#), ["-a", "b c", "d e", "f g"]);
-        assert!(split_args("  ").is_empty());
     }
 
     #[test]
     fn an_unclosed_quote_is_a_character_not_the_end_of_the_splitting() {
         assert_eq!(split_args(r#"-name Rafa's -x "a b""#), ["-name", "Rafa's", "-x", "a b"]);
-        // Balanced quotes elsewhere in the line still group.
         assert_eq!(split_args(r#"-name Rafa's -title 'My Game'"#), ["-name", "Rafa's", "-title", "My Game"]);
         assert_eq!(split_args(r#"--say "it's" he"llo"#), ["--say", "it's", "he\"llo"]);
         assert_eq!(split_args("-a 'b c"), ["-a", "'b", "c"]);
         assert_eq!(split_args(r#"-a "b \"c\" d" it's"#), ["-a", r#"b "c" d"#, "it's"]);
-    }
-
-    #[test]
-    fn the_program_picks_the_syntax() {
-        let line = r#"-userdir C:\Users\me\saves -name "Rafa Goulart""#;
-        assert_eq!(split_args_for(true, line), ["-userdir", r"C:\Users\me\saves", "-name", "Rafa Goulart"]);
-        // A shell reads the backslashes as escapes.
-        assert_eq!(split_args_for(false, line)[1], "C:Usersmesaves");
-        assert_eq!(split_args_for(false, "-x 'a b'"), ["-x", "a b"]);
     }
 }

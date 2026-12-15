@@ -1,6 +1,3 @@
-//! View models: what the Collection widgets render, precomputed from the
-//! data layer so `render` does no formatting or lookups.
-
 use std::sync::Arc;
 
 use gpui_kit::{Hsla, Pixels, Rgba, SharedString};
@@ -35,8 +32,6 @@ pub(super) struct CardVm {
     pub favourite: bool,
     /// Index into the images the view keeps (cover chain id).
     pub cover_key: SharedString,
-    /// How many copies of the game (from several stores) this card stands
-    /// for; `0` when it is the only one.
     pub copies: usize,
     /// Shared by the Steam Family: the owner's name (empty when unknown).
     pub family: Option<SharedString>,
@@ -58,14 +53,8 @@ pub(super) struct GroupVm {
 /// Rows of the virtual list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ListItem {
-    Header {
-        group: usize,
-    },
-    Row {
-        group: usize,
-        start: usize,
-    },
-    /// Bottom padding of the list (2rem).
+    Header { group: usize },
+    Row { group: usize, start: usize },
     End,
 }
 
@@ -88,21 +77,14 @@ pub(super) fn build_items(groups: &[GroupVm], columns: usize) -> Vec<ListItem> {
     items
 }
 
-/// What the top of the list shows, in terms that survive a rebuild of the
-/// rows: the group, and the first card of the row (none for a header).
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct ScrollAnchor {
     group: SharedString,
     card: Option<SharedString>,
-    /// Column of the row's first card when the anchor was taken, to tell a
-    /// row that still holds the same cards (keep the pixel offset) from one
-    /// that got re-wrapped.
     start: usize,
     offset: Pixels,
 }
 
-/// Anchors the item at the top of the list; `None` for the end padding or an
-/// index out of range.
 pub(super) fn scroll_anchor(items: &[ListItem], groups: &[GroupVm], ix: usize, offset: Pixels) -> Option<ScrollAnchor> {
     match *items.get(ix)? {
         ListItem::Header { group } => Some(ScrollAnchor { group: groups[group].id.clone(), card: None, start: 0, offset }),
@@ -114,10 +96,7 @@ pub(super) fn scroll_anchor(items: &[ListItem], groups: &[GroupVm], ix: usize, o
     }
 }
 
-/// Where `anchor` lives in the rebuilt `items`, with the offset to keep. The
-/// row holding the anchor card, else (the card is gone or its group
-/// collapsed) the group's header; `None` when the group is gone, and the list
-/// goes back to the top.
+/// Where `anchor` lives in the rebuilt `items`, with the offset to keep.
 pub(super) fn resolve_anchor(items: &[ListItem], groups: &[GroupVm], columns: usize, anchor: &ScrollAnchor) -> Option<(usize, Pixels)> {
     let gi = groups.iter().position(|g| g.id == anchor.group)?;
     let header = || items.iter().position(|it| *it == ListItem::Header { group: gi }).map(|ix| (ix, Pixels::ZERO));
@@ -146,8 +125,6 @@ pub(super) enum DetailValue {
     },
 }
 
-/// A kind of "Details" row, which the user can turn off (Details → Edit
-/// rows…). The key is what `UiState::detail_rows_hidden` stores.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum DetailField {
     Developer,
@@ -205,8 +182,6 @@ impl DetailField {
         }
     }
 
-    /// The name in the Edit rows dialog (the rows' own labels; the folders
-    /// are one switch).
     pub fn label(self) -> &'static str {
         match self {
             Self::Developer => tr!("Developer"),
@@ -321,16 +296,12 @@ pub(super) struct FocusVm {
     pub score_source: Option<SharedString>,
     /// "Library" of the facts card: Steam, Epic, GOG...
     pub library: SharedString,
-    /// Size shown under the install folder (the folders themselves are
-    /// resolved on disk, see `game_facts.rs`).
     pub install_size: Option<SharedString>,
     pub installed: bool,
     pub playing: bool,
     pub favourite: bool,
     /// "12h 27m", the same as the Playtime row of Details.
     pub playtime: SharedString,
-    /// When the last session was ("4 days ago", else its date), `None`
-    /// when never played.
     pub last_played: Option<SharedString>,
 }
 
@@ -379,7 +350,6 @@ mod tests {
     #[test]
     fn same_rows_keep_the_pixel_offset() {
         let groups = [group("a", &["1", "2", "3", "4", "5"], false), group("b", &["6", "7"], false)];
-        // items: Header a, Row a 0, Row a 2, Row a 4, Header b, Row b 0, End
         let anchor = at(&groups, 2, 2, 17.).unwrap();
         let items = build_items(&groups, 2);
         assert_eq!(resolve_anchor(&items, &groups, 2, &anchor), Some((2, px(17.))));
@@ -390,17 +360,7 @@ mod tests {
         let groups = [group("a", &["1", "2", "3", "4", "5", "6"], false)];
         let anchor = at(&groups, 2, 3, 9.).unwrap(); // row of cards 5 and 6
         let items = build_items(&groups, 3);
-        // Header, Row 0 (1-3), Row 3 (4-6): card 5 is in the last row.
         assert_eq!(resolve_anchor(&items, &groups, 3, &anchor), Some((2, Pixels::ZERO)));
-    }
-
-    #[test]
-    fn a_header_keeps_its_offset() {
-        let groups = [group("a", &["1"], false), group("b", &["2"], false)];
-        let anchor = at(&groups, 4, 2, 5.).unwrap();
-        assert_eq!(anchor.card, None);
-        let items = build_items(&groups, 4);
-        assert_eq!(resolve_anchor(&items, &groups, 4, &anchor), Some((2, px(5.))));
     }
 
     #[test]
@@ -414,7 +374,6 @@ mod tests {
     #[test]
     fn a_moved_card_keeps_its_row_and_a_filtered_out_one_falls_back_to_the_header() {
         let anchor = at(&[group("a", &["1", "2"], false)], 4, 1, 3.).unwrap();
-        // The card moved but is still in the group: its row.
         let groups = [group("a", &["2", "3", "4", "5", "1"], false)];
         let items = build_items(&groups, 4);
         assert_eq!(resolve_anchor(&items, &groups, 4, &anchor), Some((2, Pixels::ZERO)));
@@ -424,15 +383,14 @@ mod tests {
     }
 
     #[test]
-    fn a_vanished_group_goes_to_the_top() {
+    fn headers_keep_their_offset_and_gone_groups_or_the_end_have_none() {
+        let groups = [group("a", &["1"], false), group("b", &["2"], false)];
+        let anchor = at(&groups, 4, 2, 5.).unwrap();
+        assert_eq!(anchor.card, None);
+        assert_eq!(resolve_anchor(&build_items(&groups, 4), &groups, 4, &anchor), Some((2, px(5.))));
         let anchor = at(&[group("a", &["1"], false)], 4, 1, 0.).unwrap();
         let groups = [group("b", &["1"], false)];
         assert_eq!(resolve_anchor(&build_items(&groups, 4), &groups, 4, &anchor), None);
-    }
-
-    #[test]
-    fn the_end_padding_has_no_anchor() {
-        let groups = [group("a", &["1"], false)];
-        assert_eq!(at(&groups, 4, 2, 0.), None);
+        assert_eq!(at(&[group("a", &["1"], false)], 4, 2, 0.), None);
     }
 }

@@ -1,6 +1,3 @@
-//! Rendering of the Wine Manager page: toolbar, tabs, the list of versions
-//! and one row per version with its progress and actions.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -223,7 +220,6 @@ impl WineManagerPage {
             list = list.child(item);
         }
 
-        // "Add source" row at the bottom of the sources list.
         list = list.child(
             div()
                 .id("wine-source-add")
@@ -435,9 +431,6 @@ impl WineManagerPage {
             .children(fraction.map(|p| div().pb(px(10.)).child(progress_bar(Some(p), 4., theme::accent()))))
     }
 
-    /// Buttons at the end of a row, by state: removal confirmation, running
-    /// job (cancel), installed (open folder, update, remove) or available
-    /// (install: the main button for the recommended build).
     fn render_row_actions(&self, r: &WineVersionInfo, job: Option<&Job>, recommended: bool, cx: &mut Context<Self>) -> Div {
         let confirming = self.confirm_remove.as_deref() == Some(r.version.as_str());
         let key = r.version.clone();
@@ -467,7 +460,6 @@ impl WineManagerPage {
                 },
             )));
         } else if job.is_some() {
-            // Removing: nothing to click.
         } else if r.installed() {
             if let Some(dir) = r.install_dir.clone() {
                 actions = actions.child(icon_action(row_id("folder", r), Icon::FolderOpen, true).on_click(move |_, _, _| open_path(&dir)));
@@ -513,9 +505,6 @@ fn row_id(part: &str, r: &WineVersionInfo) -> SharedString {
     SharedString::from(format!("wine-{part}-{}", r.version))
 }
 
-/// Version name (opens the release notes) with its "Recommended",
-/// "Installed" / "Update available" pills and, for the recommended build, a
-/// line saying why.
 fn version_cell(r: &WineVersionInfo, recommended: Option<&'static str>) -> Div {
     let installed = r.installed();
     let notes = r.release_notes_link.clone();

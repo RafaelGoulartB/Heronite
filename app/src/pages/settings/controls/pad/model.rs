@@ -1,18 +1,9 @@
-//! The controllers Settings → Controller draws, one per family of buttons
-//! (`look::pad_glyphs`): an Xbox Series controller, a DualSense and a
-//! Switch Pro Controller, from Zacksly's "Button Icons and Controls" packs
-//! (CC BY 3.0) without the makers' logos; the triggers behind the bumpers
-//! are ours. For each: where its parts are and where their callouts' lines
-//! leave them (in its own units, those of the drawings, 4096 wide), and its
-//! shapes, each with what it is (`Role`), painted in the theme's colours.
-
 use std::sync::OnceLock;
 
 use heronite_data::console_theme::Glyphs;
 
 use super::{Part, Side};
 
-/// A drawn controller.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Model {
     Xbox,
@@ -20,8 +11,6 @@ pub(super) enum Model {
     Nintendo,
 }
 
-/// Where a model sits in the drawing: its point `top` (the middle of its
-/// top) is drawn at `origin` in box units, its units times `scale`.
 struct Frame {
     top: (f32, f32),
     origin: (f32, f32),
@@ -68,8 +57,7 @@ impl Model {
         2. * self.frame().top.0 - x
     }
 
-    /// A part's centre in pad units. The face buttons by position: A south,
-    /// B east, X west, Y north.
+    /// A part's centre in pad units.
     pub(super) fn centre(self, part: Part) -> (f32, f32) {
         let m = |x: f32| self.mirror(x);
         match self {
@@ -125,8 +113,7 @@ impl Model {
     }
 
     /// A part's callout side, where its line leaves it (on its rim) and
-    /// where the line bends, in pad units. The face buttons' lines leave
-    /// between their neighbours, so no line crosses another button.
+    /// where the line bends, in pad units.
     pub(super) fn route(self, part: Part) -> (Side, (f32, f32), (f32, f32)) {
         let m = |x: f32| self.mirror(x);
         let top = |p: (f32, f32), r: f32| (Side::Top, (p.0, p.1 - r), (p.0, p.1 - r));
@@ -231,11 +218,6 @@ impl Model {
         }
     }
 
-    /// The drawing's shapes in pad units, in the order they are painted:
-    /// read once from `svg` (`usvg` turns its circles, arcs and rounded
-    /// boxes into curves), painted as paths by `pad::paint_controller` in
-    /// the theme's colours. No picture is made: nothing to rasterize or
-    /// keep when the lit buttons change.
     pub(super) fn shapes(self) -> &'static [Shape] {
         static XBOX: OnceLock<Vec<Shape>> = OnceLock::new();
         static PLAYSTATION: OnceLock<Vec<Shape>> = OnceLock::new();
@@ -271,41 +253,26 @@ impl Model {
     }
 }
 
-/// What a shape of a drawing is, which says how it is painted.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Role {
-    /// A part: filled and outlined in its look.
     Part(Part),
     /// A button that is never lit (Share, the touchpad, Capture...).
     Idle,
-    /// A trigger: in the shade behind the bumpers while idle.
     Trigger(Part),
-    /// The line across a trigger.
     Ridge(Part),
     Body,
-    /// A recess (a stick's or the d-pad's well).
     Well,
-    /// Seams and edges of the shell: thin lines.
     Seam,
-    /// The speaker's holes.
     Dots,
-    /// The shade under a face button.
     Seat,
-    /// Lines on parts (View's icon...), in the brighter look of the two
-    /// (`None`: idle).
     Marks(Option<Part>, Option<Part>),
-    /// The d-pad's arrows, filled.
     Arrows,
-    /// One of the DualSense's d-pad buttons: up or down (`true`), or not.
     Arm(bool),
-    /// A one-piece d-pad; its vertical arm, lit alone for up and down; and
-    /// its outline again over that arm.
     Cross,
     CrossArm,
     CrossLine,
 }
 
-/// A piece of a shape's outline, in pad units.
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Seg {
     Move(f32, f32),
@@ -315,7 +282,6 @@ pub(super) enum Seg {
     Close,
 }
 
-/// A shape of a drawing.
 pub(super) struct Shape {
     pub role: Role,
     pub segs: Vec<Seg>,
@@ -359,7 +325,6 @@ fn parse(svg: &str, roles: &[Role]) -> Vec<Shape> {
     out
 }
 
-/// A drawing's SVG being written: its elements, each with the id of its role.
 struct Svg {
     o: String,
     roles: Vec<Role>,
@@ -465,7 +430,6 @@ fn playstation(s: &mut Svg) {
     s.path(Role::Seam, PS_PAD_EDGE);
     s.path(Role::Idle, PS_MIC);
     s.each(Role::Dots, PS_DOTS);
-    // Four separate arrows.
     for (d, vertical) in [(PS_UP, true), (PS_DOWN, true), (PS_LEFT, false), (PS_RIGHT, false)] {
         s.path(Role::Arm(vertical), d);
     }
@@ -501,9 +465,6 @@ fn nintendo(s: &mut Svg) {
     s.each(Role::Marks(None, None), PRO_CAPTURE_MARKS);
 }
 
-// The outlines, in pad units. Xbox: the body, the left bumper (mirrored for
-// the right one), the d-pad's cross, View's, Menu's and Share's marks and
-// Share's pill; the left trigger and its ridge are ours.
 const XBOX_BODY: &str = "M2662,630.58c-136.49-129.36-351.3-108-351.3-108L2049,515.49v0l-.51,0-.5,0v0l-261.66,7.09s-214.81-21.36-351.3,108c0,0-265.38,583.77-246,815.34,0,0-9.13,188.61,171.26,231.58,0,0,95.74-55.93,242.11-252.94,0,0,68-93.36,177.23-84.66l268.39.79h1l268.39-.79c109.18-8.7,177.23,84.66,177.23,84.66,146.37,197,242.11,252.94,242.11,252.94,180.39-43,171.26-231.58,171.26-231.58C2927.35,1214.35,2662,630.58,2662,630.58Z";
 const XBOX_BUMPER: [(f32, f32); 7] =
     [(1443., 623.26), (1486.32, 485.67), (1720., 482.5), (1737.41, 485.), (1742.55, 489.15), (1772.85, 519.33), (1791.65, 522.44)];
@@ -527,9 +488,6 @@ const XBOX_CROSS: &str = "M1940.49,1053.79s-3-7.32-12.85-7.91h-65v-65c-.6-9.89-7
 const XBOX_MARKS: &str = "<line x1='2151.97' y1='807.76' x2='2194.09' y2='807.76'/><line x1='2151.97' y1='796.43' x2='2194.09' y2='796.43'/><line x1='2151.97' y1='819.09' x2='2194.09' y2='819.09'/><rect x='1917.97' y='805.21' width='21.22' height='16.29'/><polyline points='1910.96 807.76 1904.33 807.76 1904.33 790.43 1925.93 790.43 1925.93 796.55'/><polyline points='2025.55 898.43 2025.55 914.16 2070.45 914.16 2070.45 898.43'/><line x1='2048' y1='905.39' x2='2048' y2='890.81'/><polyline points='2038.78 900.02 2048 890.81 2057.22 900.02'/>";
 const XBOX_SHARE: &str = "M2069.1,879.86h-45.2a24.92,24.92,0,0,0,0,49.84h45.2a24.92,24.92,0,1,0,0-49.84Z";
 
-// PlayStation (DualSense): body, touchpad, the d-pad's four arrows, L1 and
-// R1, Create and Options, the microphone button, seams, the speaker's dots
-// and the marks; the PS logo is left out. The left trigger (L2) is ours.
 const PS_TRIGGER: [(f32, f32); 13] = [
     (1320., 500.),
     (1340., 448.),
@@ -547,9 +505,6 @@ const PS_TRIGGER: [(f32, f32); 13] = [
 ];
 const PS_RIDGE: [(f32, f32); 4] = [(1370., 462.), (1400., 440.), (1440., 428.), (1495., 426.)];
 
-// Nintendo (Switch Pro Controller): L and R, body, seams, the d-pad's cross
-// and arrows, Capture and the marks of −, + and Home; the Switch logo is
-// left out. The left trigger (ZL) is ours.
 const PRO_TRIGGER: [(f32, f32); 13] = [
     (1430., 560.),
     (1460., 500.),
@@ -604,7 +559,6 @@ const PRO_CAPTURE_MARKS: &str = "<circle cx='1927.99' cy='842.8' r='20.7'/>";
 mod tests {
     use super::{Model, Part, Role};
 
-    /// Every drawing reads, with each part it lights.
     #[test]
     fn every_drawing_reads_with_its_parts() {
         for model in Model::ALL {

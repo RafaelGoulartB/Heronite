@@ -1,10 +1,3 @@
-//! "HDR (RenoDX)" in the installed ReShade's card: RenoDX's HDR mod for the
-//! game and the ReShade version with add-on support it needs
-//! (`heronite_launch::gfxmods`). It is one closed line by default, so the
-//! card reads as before; opened, it shows the two steps in order (the
-//! version, then the mod) and what HDR needs before playing, since an HDR
-//! mod cannot fix a system whose HDR is off.
-
 use std::sync::Arc;
 
 use gpui_kit::prelude::*;
@@ -26,10 +19,8 @@ use crate::theme;
 use crate::ui::controls::{action_button, row, ButtonKind};
 use crate::ui::icon;
 
-/// RenoDX's list of mods, for what the catalog does not say.
 const RENODX_LIST: &str = "https://github.com/clshortfuse/renodx/wiki/mods";
 
-/// Why RenoDX cannot be installed here, as the panel says it.
 fn renodx_refusal(o: &Overview, m: &Manifest, found: &Found) -> Option<String> {
     if o.risk.blocks(Policy::Block) {
         return Some(tr!("Not available for games with anti-cheat.").to_string());
@@ -54,7 +45,6 @@ fn how_line(found: &Found) -> String {
     }
 }
 
-/// The link to RenoDX's list of mods.
 fn renodx_list(cx: &mut Context<SettingsPanel>) -> Div {
     div().flex().child(link("renodx-page", tr!("RenoDX's mod list")).on_click(cx.listener(|_, _, _, cx| cx.open_url(RENODX_LIST))))
 }
@@ -185,8 +175,6 @@ impl SettingsPanel {
         section.child(inner)
     }
 
-    /// "Before playing": what HDR needs on this system. Under Wine or
-    /// Proton it also says whether the game's own HDR option is on.
     fn hdr_needs(&self) -> Div {
         let bullet = |text: &str| div().flex().gap(px(6.)).child(help("•")).child(help(text).flex_1().min_w_0());
         let mut list = div()

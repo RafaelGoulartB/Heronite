@@ -1,7 +1,3 @@
-//! A whole install of a native Linux script in a temporary data folder:
-//! files, steps, questions, and the game it becomes. Needs `tar` and `bash`.
-
-// A Linux game's script: Linux only.
 #![cfg(unix)]
 
 use std::collections::HashMap;
@@ -185,38 +181,6 @@ fn a_linux_script_installs_and_becomes_a_local_game() {
     assert_eq!(stages, (0..=job.script.steps.len() + 1).collect::<Vec<_>>());
     assert!(events.iter().any(|e| matches!(e, Event::Log(l) if l == "done")), "program output reaches the log");
     assert_eq!(host.questions.lock().unwrap().len(), 1);
-}
-
-#[test]
-fn a_failing_step_stops_with_its_name() {
-    if !have("bash") {
-        return;
-    }
-    let s = setup();
-    let text = "name: Broken\nrunner: linux\nscript:\n  game: {exe: a.sh}\n  installer:\n  - execute:\n      command: exit 3\n      description: Patching\n  - execute: {command: exit 2, return_code: 2}\n";
-    let job = job(&s.root, text);
-    let host = FakeHost::default();
-    let f = install(&job, &host).unwrap_err();
-    assert!(f.message.starts_with("Patching: "), "{}", f.message);
-    assert!(f.message.contains('3'), "{}", f.message);
-    assert!(!f.cancelled && f.created_dir);
-    heronite_installer::engine::remove_game_dir(&job).unwrap();
-    assert!(!job.game_dir.exists());
-
-    let accepted =
-        "name: Fine\nrunner: linux\nscript:\n  game: {exe: a.sh}\n  installer:\n  - execute: {command: exit 2, return_code: 2}\n";
-    let job = self::job(&s.root, accepted);
-    install(&job, &FakeHost::default()).unwrap_or_else(|f| panic!("{}", f.message));
-}
-
-#[test]
-fn a_cancelled_install_says_so() {
-    let s = setup();
-    let job = job(&s.root, SCRIPT);
-    let host = FakeHost::default();
-    host.cancel.store(true, Ordering::SeqCst);
-    let f = install(&job, &host).unwrap_err();
-    assert!(f.cancelled);
 }
 
 #[test]

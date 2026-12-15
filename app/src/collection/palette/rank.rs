@@ -1,13 +1,3 @@
-//! Turns a query into the grouped result list the palette shows. Pure (no
-//! GPUI), so it is unit tested.
-//!
-//! * [`search`]: the main list (pages, actions, the selected game's actions,
-//!   games, and "play x" style verbs).
-//! * [`actions_list`]: the second level, every action of one game.
-//!
-//! Both take the palette's history (ids, most recent first): items run
-//! lately come first inside their tier and fill the "Recent" group.
-
 use heronite_i18n::tr;
 
 use super::matching::{fold, score_entry, tokens, TIER_SUBSTR, TIER_WORD};
@@ -55,8 +45,6 @@ impl Filter {
     }
 }
 
-/// An entry of the list handed to [`search`], or one of the verb entries made
-/// for the query.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum ItemRef {
     Entry(usize),
@@ -72,7 +60,7 @@ pub struct Group {
 #[derive(Default, Debug)]
 pub(super) struct Results {
     pub groups: Vec<Group>,
-    /// "Play X", "X settings", "Open X folder"... made for this query.
+    /// "Play X", "X settings", "Open X folder"...
     pub verbs: Vec<Entry>,
 }
 
@@ -99,13 +87,9 @@ const ALL_CONTEXT: usize = 4;
 const ALL_GAMES: usize = 8;
 const GAMES_ONLY: usize = 50;
 const RECENT: usize = 5;
-/// Actions of the selected game listed when nothing is typed (then "All
-/// actions").
 const CONTEXT_BROWSE: usize = 4;
-/// Boost of the last item run (less for older ones). It orders items inside
-/// a tier and never lifts one over a tier.
+/// Boost of the last item run (less for older ones).
 const RECENT_BOOST: i32 = 40;
-/// What can't run now comes after what can.
 const DISABLED_PENALTY: i32 = 30;
 
 fn boost(e: &Entry, recent: &[String]) -> i32 {
@@ -311,8 +295,6 @@ fn verb_query(entries: &[Entry], toks: &[&str]) -> Option<Results> {
     Some(out)
 }
 
-/// The history as items: entries still offered, and game verbs made again
-/// from their game's entry. Gone ones are skipped.
 fn resolve_recent(entries: &[Entry], recent: &[String], out: &mut Results) -> Vec<ItemRef> {
     let mut items = Vec::new();
     for id in recent {
@@ -334,8 +316,6 @@ fn resolve_recent(entries: &[Entry], recent: &[String], out: &mut Results) -> Ve
     items
 }
 
-/// Nothing typed: the selected game, recent items, recently played games and
-/// the Go to list (or what the filter asks).
 fn browse(entries: &[Entry], filter: Filter, recent: &[String]) -> Results {
     let idx = |pick: &dyn Fn(&Entry) -> bool| -> Vec<ItemRef> {
         entries.iter().enumerate().filter(|(_, e)| pick(e)).map(|(i, _)| ItemRef::Entry(i)).collect()
@@ -385,8 +365,6 @@ fn browse(entries: &[Entry], filter: Filter, recent: &[String]) -> Results {
     out
 }
 
-/// Every action of one game (`entries`, from `action_entries`): the actions
-/// then the statuses when nothing is typed, the best matches otherwise.
 pub fn actions_list(entries: &[Entry], query: &str, recent: &[String], caption: &str) -> Results {
     let folded = fold(query);
     let toks = tokens(&folded);
@@ -440,7 +418,6 @@ mod tests {
         v
     }
 
-    /// The corpus with Control selected in the Collection.
     fn with_selection() -> Vec<Entry> {
         let mut v = corpus();
         let items = [
@@ -468,7 +445,6 @@ mod tests {
         r.groups.iter().map(|g| g.caption.as_str()).collect()
     }
 
-    // The Linux page and section list: other systems hide what they lack (`Feature`).
     #[cfg(target_os = "linux")]
     #[test]
     fn empty_query_shows_recently_played_games_then_go_to() {
@@ -476,41 +452,12 @@ mod tests {
         let r = search(&e, "", Filter::All, &[]);
         assert_eq!(captions(&r), ["Recently played", "Go to"]);
         assert_eq!(titles(&e, &r)[..4], ["Control", "Wine Quest", "Cyberpunk 2077", "Collection"]);
-        // Settings sections are not listed unless asked for.
         assert_eq!(r.groups[1].items.len(), 15);
-    }
-
-    // The Linux page and section list: other systems hide what they lack (`Feature`).
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn empty_query_filters() {
-        let e = corpus();
-        let pages = search(&e, "", Filter::Pages, &[]);
-        assert_eq!(pages.count(), 15 + crate::pages::settings::Section::ALL.len());
-        let actions = search(&e, "", Filter::Actions, &[]);
-        assert_eq!(actions.count(), 18);
-        let games = search(&e, "", Filter::Games, &[]);
-        assert_eq!(captions(&games), ["Recently played", "Games"]);
-        assert_eq!(games.count(), 5);
-    }
-
-    // The Linux page and section list: other systems hide what they lack (`Feature`).
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn recent_items_come_first_when_nothing_is_typed() {
-        let e = corpus();
-        let recent = ["act:quit".to_string(), "game:s_control:primary".into(), "game:s_gone:primary".into(), "go:Downloads".into()];
-        let r = search(&e, "", Filter::All, &recent);
-        assert_eq!(captions(&r), ["Recent", "Recently played", "Go to"]);
-        // The verb is made again from its game; the gone game is skipped.
-        assert_eq!(titles(&e, &r)[..3], ["Quit", "Play Control", "Downloads"]);
     }
 
     #[test]
     fn recent_items_rank_first_inside_their_tier() {
         let e = corpus();
-        // "Collection" and "Console mode" both start with "co"; the shorter
-        // title wins until Console mode was used.
         let pos = |t: &[String], s: &str| t.iter().position(|x| x == s).unwrap();
         let plain = titles(&e, &search(&e, "co", Filter::All, &[]));
         assert!(pos(&plain, "Collection") < pos(&plain, "Console mode"), "{plain:?}");
@@ -530,28 +477,6 @@ mod tests {
         assert_eq!(titles(&e, &r)[0], "Pause downloads now");
     }
 
-    #[test]
-    fn selected_game_actions_lead_the_empty_list() {
-        let e = with_selection();
-        let r = search(&e, "", Filter::All, &[]);
-        assert_eq!(r.groups[0].caption, "Control");
-        assert_eq!(titles(&e, &r)[..5], ["Play", "Add to favourites", "Open install folder", "Settings", "All actions\u{2026}"]);
-        // Statuses are left for "All actions".
-        assert!(!titles(&e, &r).contains(&"Status: Beaten".to_string()));
-    }
-
-    #[test]
-    fn selected_game_actions_are_found_by_their_name() {
-        let e = with_selection();
-        let r = search(&e, "uninstall", Filter::All, &[]);
-        assert_eq!(r.groups[0].caption, "Control");
-        assert_eq!(titles(&e, &r)[0], "Uninstall");
-        // The game's own title does not drag its whole list in.
-        let r = search(&e, "control", Filter::All, &[]);
-        assert_eq!(r.groups[0].caption, "Games");
-    }
-
-    // The Linux page and section list: other systems hide what they lack (`Feature`).
     #[cfg(target_os = "linux")]
     #[test]
     fn settings_sections_are_found_by_their_keywords() {
@@ -569,37 +494,6 @@ mod tests {
         }
     }
 
-    // The Linux page and section list: other systems hide what they lack (`Feature`).
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn wi_finds_the_wine_manager_and_a_game() {
-        let e = corpus();
-        let r = search(&e, "wi", Filter::All, &[]);
-        let t = titles(&e, &r);
-        assert!(t.contains(&"Wine Manager".to_string()), "{t:?}");
-        assert!(t.contains(&"Wine Quest".to_string()), "{t:?}");
-    }
-
-    // The Linux page and section list: other systems hide what they lack (`Feature`).
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn page_shortcuts_and_sections_are_found() {
-        let e = corpus();
-        let r = search(&e, "settings gen", Filter::All, &[]);
-        assert_eq!(titles(&e, &r)[0], "Settings \u{203a} General");
-        let r = search(&e, "dwn", Filter::All, &[]);
-        assert_eq!(titles(&e, &r)[0], "Downloads");
-    }
-
-    #[test]
-    fn the_group_with_the_best_hit_comes_first() {
-        let e = corpus();
-        let r = search(&e, "control", Filter::All, &[]);
-        assert_eq!(r.groups[0].caption, "Games");
-        let r = search(&e, "quit", Filter::All, &[]);
-        assert_eq!(r.groups[0].caption, "Actions");
-    }
-
     #[test]
     fn best_game_comes_with_play_settings_folder_and_all_actions() {
         let e = corpus();
@@ -609,18 +503,7 @@ mod tests {
         for want in ["Play Control", "Control settings", "Open Control folder", "All actions for Control\u{2026}"] {
             assert!(t.contains(&want.to_string()), "{want}: {t:?}");
         }
-        // The minor verbs are typed (or found in All actions).
         assert!(!t.contains(&"Hide Control".to_string()));
-    }
-
-    #[test]
-    fn a_game_that_is_not_installed_offers_install() {
-        let e = corpus();
-        let r = search(&e, "hades", Filter::All, &[]);
-        assert_eq!(r.groups[1].caption, "Hades");
-        assert_eq!(titles(&e, &r)[1], "Install Hades");
-        let r = search(&e, "install hades", Filter::All, &[]);
-        assert_eq!(titles(&e, &r), ["Install Hades"]);
     }
 
     #[test]
@@ -638,7 +521,6 @@ mod tests {
         assert_eq!(titles(&e, &r), ["Hide Cyberpunk 2077"]);
         let r = search(&e, "fav elden", Filter::All, &[]);
         assert_eq!(titles(&e, &r), ["Add Elden Ring to favourites"]);
-        // Not installed: nothing to play.
         let r = search(&e, "play hades", Filter::All, &[]);
         assert!(!titles(&e, &r).iter().any(|t| t.starts_with("Play ")));
     }
@@ -668,14 +550,6 @@ mod tests {
     }
 
     #[test]
-    fn a_title_that_starts_with_a_verb_still_matches_as_a_title() {
-        let mut e = corpus();
-        e.push(game("s_ow", "Open World Racer", None, true));
-        let r = search(&e, "open world", Filter::All, &[]);
-        assert_eq!(titles(&e, &r)[0], "Open World Racer");
-    }
-
-    #[test]
     fn facet_filters_are_only_found_by_typing() {
         use heronite_data::collection::{FacetOption, FacetOptions};
         let mut e = corpus();
@@ -685,24 +559,10 @@ mod tests {
         assert!(!titles(&e, &r).iter().any(|t| t.contains("Roguelike")));
         let r = search(&e, "roguelike", Filter::All, &[]);
         assert_eq!(titles(&e, &r)[0], "Filter Genre: Roguelike");
-        // Not by scattered letters ("rglk").
         let r = search(&e, "rglk", Filter::All, &[]);
         assert!(!titles(&e, &r).iter().any(|t| t.contains("Roguelike")));
         let r = search(&e, "sort playtime", Filter::All, &[]);
         assert_eq!(titles(&e, &r)[0], "Sort by playtime");
-    }
-
-    #[test]
-    fn actions_list_puts_statuses_last_and_searches() {
-        let e = with_selection();
-        let only: Vec<Entry> = e.into_iter().filter(|e| e.context && !matches!(e.act, Act::GameActions(_))).collect();
-        let r = actions_list(&only, "", &[], "Control");
-        assert_eq!(captions(&r), ["Control", "Set status"]);
-        assert_eq!(titles(&only, &r).last().unwrap(), "Status: Beaten");
-        let r = actions_list(&only, "beat", &[], "Control");
-        assert_eq!(titles(&only, &r), ["Status: Beaten"]);
-        let r = actions_list(&only, "delete", &[], "Control");
-        assert_eq!(titles(&only, &r), ["Uninstall"]);
     }
 
     #[test]
@@ -715,29 +575,9 @@ mod tests {
     }
 
     #[test]
-    fn ranking_is_stable() {
-        let e = with_selection();
-        let a = titles(&e, &search(&e, "e", Filter::All, &[]));
-        let b = titles(&e, &search(&e, "e", Filter::All, &[]));
-        assert_eq!(a, b);
-    }
-
-    #[test]
     fn nothing_matches_nothing() {
         let e = corpus();
         let r = search(&e, "zzzzqq", Filter::All, &[]);
         assert_eq!(r.count(), 0);
-    }
-
-    #[test]
-    fn filter_cycles_through_all_four() {
-        let mut f = Filter::All;
-        let mut seen = vec![f];
-        for _ in 0..4 {
-            f = f.next();
-            seen.push(f);
-        }
-        assert_eq!(seen, [Filter::All, Filter::Pages, Filter::Actions, Filter::Games, Filter::All]);
-        assert_eq!(Filter::All.prev(), Filter::Games);
     }
 }

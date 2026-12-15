@@ -1,9 +1,3 @@
-//! MAKO FG in "Frame generation" (`heronite_launch::mako`): whether it is
-//! downloaded, its updates and its settings. Picking it downloads it at once
-//! (a launch would too, except for Steam games: Steam starts them, so their
-//! launch options name `mako-launch` only once it is there). An update is a
-//! click, never while a game runs.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -28,7 +22,6 @@ pub(super) struct MakoUi {
     pub job: Job,
     /// The last download or check that failed, and why.
     pub failed: Option<(Job, String)>,
-    /// The panel asked for a newer release once already.
     checked: bool,
     /// A Steam game whose method becomes MAKO once the download ends.
     pub steam_pending: bool,
@@ -56,7 +49,6 @@ pub(super) struct MakoStatus {
     pub action: Option<(&'static str, ButtonKind, bool, MakoAction)>,
     /// A download runs (an endless bar under the row).
     pub busy: bool,
-    /// The newer release's notes.
     pub notes_url: Option<String>,
 }
 
@@ -310,7 +302,6 @@ impl SettingsPanel {
         .child(credit(cx))
     }
 
-    /// Fixed (a multiplier) or Adaptive (a target FPS and a highest multiplier).
     fn mako_mode_rows(&self, card: Rows, s: &Mako, disabled: bool, cx: &mut Context<Self>) -> Rows {
         let modes = vec![(SharedString::from(tr!("Fixed")), !s.adaptive), (SharedString::from(tr!("Adaptive")), s.adaptive)];
         let shown = if s.adaptive { tr!("Adaptive") } else { tr!("Fixed") };
@@ -384,8 +375,6 @@ impl SettingsPanel {
     }
 }
 
-/// An error of `heronite_launch::mako` (lower case, a sentence's tail) as a
-/// sentence of its own.
 fn sentence(e: &str) -> String {
     let mut c = e.chars();
     c.next().map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())

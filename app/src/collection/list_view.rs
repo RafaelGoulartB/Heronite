@@ -1,5 +1,3 @@
-//! Game list rows and cards, column layout and the sticky group header.
-
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -17,8 +15,6 @@ use crate::ui::controls::{button_sm, ButtonKind};
 use crate::ui::icon;
 use heronite_i18n::tr;
 
-/// How far a Focus list row reaches past the covers' padding on each side:
-/// its highlight has room around the thumbnail and the caption.
 pub(super) const ROW_INSET: f32 = 4.;
 
 type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
@@ -61,16 +57,11 @@ impl CollectionView {
         self.card_aspect = card_aspect(shape);
     }
 
-    /// How much wider than a 2:3 cover a card of the current shape is, for
-    /// about the same area: a square or a banner card of the same "size"
-    /// does not shrink to a strip.
     pub(super) fn card_widen(&self) -> f32 {
         (1.5 / self.card_aspect).sqrt()
     }
 
-    /// Size the covers are requested at. The grid's cards change width with
-    /// the window and the drawer: steps of 16px keep a resize from decoding
-    /// every cover again for each pixel (the image scales to the card).
+    /// Size the covers are requested at.
     fn cover_request(&self) -> (f32, f32) {
         if self.focus_rows() {
             return (list_row::THUMB_W, list_row::THUMB_W * self.cover_aspect);
@@ -82,10 +73,6 @@ impl CollectionView {
         (w, w * self.card_aspect)
     }
 
-    /// The art of a card of the Cover aspect's family for the game `key`:
-    /// its own square or wide cover, else (Banner) its background, else its
-    /// cover cropped to the card (see `family_art.rs`).
-    /// `whole`: the whole picture, for "Cover fit" → "Whole cover".
     fn card_art(
         &mut self,
         key: &SharedString,
@@ -100,14 +87,10 @@ impl CollectionView {
         (pick.src, pick.failed)
     }
 
-    /// The tall cover's texture for `key` at `w`×`h` logical px (requested
-    /// on demand): what every view of the tall family draws.
     pub(super) fn cover(&mut self, key: &SharedString, w: f32, h: f32, scale: f32, priority: i32) -> Option<ImageSource> {
         self.tall_cover(key, w, h, scale, priority, false)
     }
 
-    /// [`Self::cover`], or with `whole` the whole picture in its own shape
-    /// inside `w`×`h` (see `whole_cover.rs`).
     pub(super) fn tall_cover(&mut self, key: &SharedString, w: f32, h: f32, scale: f32, priority: i32, whole: bool) -> Option<ImageSource> {
         let (pw, ph) = ((w * scale).round() as u32, (h * scale).round() as u32);
         let id = cover_id(key, w, h, scale, whole);
@@ -173,8 +156,6 @@ impl CollectionView {
         }
     }
 
-    /// The picture of a card, and whether every source of it failed (the
-    /// card then shows the title).
     fn card_cover_art(&mut self, c: &CardVm, scale: f32) -> (Option<ImageSource>, bool) {
         let (rw, rh) = self.cover_request();
         let whole = whole_cover::on();
@@ -257,8 +238,6 @@ impl CollectionView {
         self.with_context_menu(key, el, cx)
     }
 
-    /// The colour of the status of the game under `key` (a theme's
-    /// `card.status_dot`).
     fn card_status_colour(&self, key: &str) -> Option<Hsla> {
         let lib = self.lib.as_ref()?;
         let game = lib.get(key)?;
@@ -266,11 +245,6 @@ impl CollectionView {
         Some(theme::status_color(&status.slug).into())
     }
 
-    /// The logos of the stores of the game under `key`, its emulator's for
-    /// a ROM (and, with "Show
-    /// every store a game is in" while copies are grouped, of its other
-    /// copies), its own first. None while the Collection is grouped by store
-    /// and "Hide while grouped by store" is on: the section's header names it.
     fn card_stores(&self, key: &str) -> Vec<Icon> {
         let a = theme::appearance();
         if a.cover_stores_hide_grouped && self.ui.group_by == heronite_data::GroupBy::Store {
@@ -312,8 +286,6 @@ impl CollectionView {
         self.with_context_menu(key, el, cx)
     }
 
-    /// What a card (or a row) of the game under `key` does when clicked,
-    /// hovered and when its play button is clicked.
     fn card_listeners(&self, key: &SharedString, cx: &mut Context<Self>) -> (OnClick, OnHover, OnClick) {
         let (k1, k2, k3) = (key.clone(), key.clone(), key.clone());
         (
@@ -350,8 +322,6 @@ impl CollectionView {
             .into_any_element()
     }
 
-    /// Group whose header should be pinned at the top of the list, and how
-    /// far it is pushed up by the next group's header.
     pub(super) fn sticky(&self) -> Option<(usize, f32)> {
         let top = self.list_state.logical_scroll_top();
         let item = self.items.get(top.item_ix)?;
@@ -383,8 +353,6 @@ impl CollectionView {
         Some((group, shift))
     }
 
-    /// The list column: rows, smooth-wheel layer, pinned group header and
-    /// scrollbar.
     pub(super) fn render_list_column(&mut self, list_w: f32, surface: ListSurface, cx: &mut Context<Self>) -> Div {
         let themed = surface != ListSurface::Default;
         // The list's padding lives inside each row: GPUI clips list content to
@@ -425,9 +393,7 @@ impl CollectionView {
             let gid = self.groups[g].id.clone();
             let pick = self.group_pick(&gid, cx);
             // Clickable like the header it stands in for, which is out of
-            // reach above the list; the shade under it is not. Clicks stop
-            // here (not on the card or the hidden header under it); the
-            // wheel goes through to the list.
+            // reach above the list; the shade under it is not.
             let header = list::group_header(&self.groups[g], pick)
                 .id(SharedString::from(format!("group-pinned-{gid}")))
                 .block_mouse_except_scroll()
@@ -474,8 +440,6 @@ impl CollectionView {
             .when(no_match, |d| d.child(self.render_no_match(cx)))
     }
 
-    /// While selecting: the group header's "Select group" (the whole group
-    /// in, or out once all of it is in).
     fn group_pick(&self, gid: &SharedString, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let (n, total) = self.sel.active().then(|| self.group_selection(gid)).flatten()?;
         let tri = if n == 0 {
@@ -551,8 +515,6 @@ impl CollectionView {
     }
 }
 
-/// How far the stores' chip sits from the corner of a Focus view cover, px
-/// (6 in the grid).
 const FOCUS_STORES_INSET: f32 = 3.;
 
 /// How every card looks, from Settings → Appearance → Covers.

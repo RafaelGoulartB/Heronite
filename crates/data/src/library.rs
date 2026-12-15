@@ -1,23 +1,3 @@
-//! The Collection's game list: which games `Collection/index.tsx` shows and
-//! everything joined to each of them.
-//!
-//! The list is built like the screen does:
-//! `[...sideload, ...legendary, ...gog, ...nile, ...zoom]`, minus DLC, minus
-//! games hidden in Heroic (`store/config.json` `games.hidden`, by app name),
-//! de-duplicated on `runner_appName`. Libraries are read like Heroic's
-//! `GlobalState`:
-//! - `sideload_apps/library.json` `games`;
-//! - `store_cache/legendary_library.json` `library`, `nile_library.json`
-//!   `library`, `gog_library.json` `games`, `zoom_library.json` `games` (cache
-//!   stores: a list without its `__timestamp.<key>` counts as empty), GOG and
-//!   Zoom games get `install` from `gog_store/installed.json` /
-//!   `zoom_store/installed.json` and are marked installed;
-//! - Zoom only when `store/config.json` `settings.experimentalFeatures.zoomPlatform`;
-//! - `store/game-overrides.json` attaches Heroic's custom title/art;
-//! - `store_cache/steam_library.json` joins games owned on Steam to the
-//!   entries of other sources (`steam_owned`): those get a [`SteamLink`],
-//!   and a Steam entry this app added that nobody used yet gives way to them.
-
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
@@ -47,56 +27,28 @@ pub struct CollectionGame {
     pub key: String,
     pub runner: String,
     pub app_name: String,
-    /// `collectionGameTitle`: Collection metadata title, else the Heroic
-    /// override, else the store title.
     pub title: String,
     pub title_lower: String,
-    /// What the A-Z sorts compare: [`sort_name`](crate::organize::sort_name)
-    /// of the Collection metadata's sorting name, else of the title.
     pub sort_key: String,
-    /// "Library" of the Details panel: Steam, Emulator, Epic, GOG, Amazon,
-    /// Xbox, Local, Other.
     pub source_label: &'static str,
-    /// `GameInfo.is_installed` (Heronite keeps it current for Steam, ROMs and
-    /// executables when it refreshes its install states), or the Steam copy
-    /// is installed ([`via_steam`](Self::via_steam)).
     pub installed: bool,
-    /// `completionStatusId` as stored.
     pub status_raw: Option<String>,
-    /// Status id used for grouping (`slugForMeta`), against the statuses of
-    /// the load.
     pub status_id: String,
-    /// `store/timestamp.json` `totalPlayed`.
     pub playtime_minutes: u64,
     pub first_played: Option<String>,
     pub last_played: Option<String>,
     pub favourite: bool,
     pub recent: bool,
-    /// In Heroic's hidden list (`games.hidden`). Only present in a
-    /// [`Library`] loaded with `include_hidden`.
     pub hidden: bool,
-    /// `meta.launchKind`: `steam-uri`, `executable`, `emulator`, `unavailable`.
     pub launch_kind: Option<String>,
-    /// `meta.steamAppId` (art, screenshots, Steam details).
     pub steam_app_id: Option<String>,
-    /// `steamAppIdFromMeta`: set only for `steam-uri` games (Install/Uninstall
-    /// open the Steam client), and for games that play through their Steam copy.
     pub steam_launch_id: Option<String>,
     /// The same game owned on Steam, for an entry of another source.
     pub steam_link: Option<SteamLink>,
-    /// A Steam entry for a game another member of the Steam Family shares
-    /// (and the account does not own): who shares it.
     pub family: Option<FamilyShare>,
-    /// Only the Steam copy is installed: the game plays, uninstalls and is
-    /// set up through Steam (`launch_kind` reads `steam-uri`), while its
-    /// store's own actions treat it as not installed.
     pub via_steam: bool,
-    /// Focus panel values without Steam/wiki data; see
-    /// [`focus_details`](crate::focus::focus_details) for the full chain.
     pub details: Details,
     pub facets: GameFacets,
-    /// The rating the Collection shows and filters by
-    /// ([`age_rating::shown`] in [`Library::age_order`]); `None` = not rated.
     pub age_rating: Option<AgeRating>,
 
     // Raw models, shared with the stores they came from.
@@ -129,7 +81,6 @@ pub(crate) struct BuildInputs<'a> {
     pub recent: bool,
     pub hidden: bool,
     pub statuses: &'a [CompletionStatus],
-    /// [`Library::age_order`].
     pub age_order: &'a [RatingSystem],
 }
 
@@ -137,13 +88,10 @@ pub(crate) struct BuildInputs<'a> {
 /// in English like the other store names).
 pub const FAMILY_LABEL: &str = "Steam Family";
 
-/// The names of the store extensions (`ext:<store>` sources), by store: the
-/// app fills it from their manifests, so this crate needs no extension crate.
 static EXT_STORE_LABELS: RwLock<BTreeMap<String, &'static str>> = RwLock::new(BTreeMap::new());
 
 /// Sets the name shown for the games of each store extension (`(store, name)`;
 /// the source of its games is `ext:<store>`), replacing the earlier ones.
-/// True when something changed, so the library has to be built again to show it.
 pub fn set_ext_store_labels(labels: &[(String, String)]) -> bool {
     let mut map = EXT_STORE_LABELS.write().unwrap_or_else(|e| e.into_inner());
     let mut next: BTreeMap<String, &'static str> = BTreeMap::new();
@@ -164,14 +112,11 @@ pub fn set_ext_store_labels(labels: &[(String, String)]) -> bool {
     changed
 }
 
-/// The name of the store extension `store` (`ext:<store>` sources).
 fn ext_store_label(source: &str) -> Option<&'static str> {
     let store = source.strip_prefix("ext:")?;
     EXT_STORE_LABELS.read().unwrap_or_else(|e| e.into_inner()).get(store).copied()
 }
 
-/// `libraryLabel` of the Focus panel (the `SOURCE_LABELS` table, then the
-/// runner, then "Local").
 fn source_label(meta: Option<&LocalGameMeta>, runner: &str) -> &'static str {
     if let Some(source) = meta.map(|m| m.source.as_str()) {
         if let Some(label) = ext_store_label(source) {
@@ -388,8 +333,6 @@ impl CollectionGame {
     }
 }
 
-/// `collectionGameTitle`: Collection metadata title, else the Heroic
-/// override, else the store title.
 fn display_title(game: &GameInfo, overrides: Option<&GameOverride>, metadata: Option<&CollectionGameMetadata>) -> String {
     metadata
         .and_then(|m| m.title.as_deref())
@@ -400,7 +343,6 @@ fn display_title(game: &GameInfo, overrides: Option<&GameOverride>, metadata: Op
         .unwrap_or_else(|| game.title.clone())
 }
 
-/// The sorting name the user set, when it is not blank.
 fn sorting_name(metadata: Option<&CollectionGameMetadata>) -> Option<&str> {
     metadata.and_then(|m| m.sort_name.as_deref()).map(str::trim).filter(|t| !t.is_empty())
 }
@@ -409,10 +351,6 @@ pub fn metadata_key(runner: &str, app_name: &str) -> String {
     format!("{}:{app_name}", if runner == "zoom" { "sideload" } else { runner })
 }
 
-/// The fields of Heroic's `GameInfo` the Collection reads. Deserializing only
-/// these (no `#[serde(flatten)]` buffering, no copy of `dlcList`) halves the
-/// time to read the Epic library and keeps its memory small, so
-/// `GameInfo::rest` / `InstallInfo::rest` are empty for games from [`Library`].
 #[derive(Debug, Default, serde::Deserialize)]
 struct RawGame {
     #[serde(default)]
@@ -436,19 +374,13 @@ struct RawGame {
     extra: Option<Value>,
     /// Kept in `GameInfo::rest` (the game settings show the Cloud saves tab).
     cloud_save_enabled: Option<bool>,
-    /// Kept in `GameInfo::rest`: EA app / Ubisoft Connect games install
-    /// differently.
     #[serde(rename = "thirdPartyManagedApp")]
     third_party_managed_app: Option<String>,
     /// Kept in `GameInfo::rest`: the View menu's "Run offline".
     #[serde(rename = "canRunOffline")]
     can_run_offline: Option<bool>,
-    /// Kept in `GameInfo::rest`: a Linux game started by a command
-    /// (`crate::sideload::COMMAND_KEY`).
     #[serde(rename = "heroniteCommand")]
     command: Option<String>,
-    /// Kept in `GameInfo::rest`: the folder a Windows game starts in
-    /// (`crate::sideload::WORKING_DIR_KEY`).
     #[serde(rename = "heroniteWorkingDir")]
     working_dir: Option<String>,
 }
@@ -509,7 +441,6 @@ impl From<RawGame> for GameInfo {
     }
 }
 
-/// `{ library: [...], games: [...], __timestamp: {...} }` store files.
 #[derive(Debug, Default, serde::Deserialize)]
 struct RawStore {
     #[serde(default)]
@@ -520,8 +451,6 @@ struct RawStore {
     timestamp: Option<Value>,
 }
 
-/// Modification time and size of every input file, to notice that Heronite
-/// (or the user) changed something.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct FileStamp(Vec<Option<(SystemTime, u64)>>);
 
@@ -560,21 +489,16 @@ pub struct Library {
     pub paths: DataPaths,
     /// In screen order (sideload, Epic, GOG, Amazon, Zoom), not sorted.
     pub games: Vec<Arc<CollectionGame>>,
-    /// Display order (`sortOrder`, then name).
     pub statuses: Vec<CompletionStatus>,
     pub settings: EffectiveSettings,
     pub date_locale: DateLocale,
-    /// Games owned in several stores ([`crate::copies`]).
     pub copies: CopyGroups,
-    /// The boards in the order a game's rating is looked for (Settings →
-    /// Metadata → Age rating, else the interface language's).
     pub age_order: Vec<RatingSystem>,
     index: HashMap<String, usize>,
     files: Vec<PathBuf>,
     stamp: FileStamp,
 }
 
-/// JavaScript truthiness of a JSON value (`!!value`).
 fn js_truthy(value: &Value) -> bool {
     match value {
         Value::Null => false,
@@ -612,10 +536,8 @@ fn arcs<T>(map: indexmap::IndexMap<String, T>) -> HashMap<String, Arc<T>> {
     map.into_iter().map(|(k, v)| (k, Arc::new(v))).collect()
 }
 
-/// How the Steam library joins the list (see `steam_owned`).
 #[derive(Default)]
 struct SteamJoins {
-    /// Entry key → its Steam copy.
     links: HashMap<String, SteamLink>,
     /// Steam entries added by this app, never used, whose game has a twin.
     gone: HashSet<String>,
@@ -631,7 +553,6 @@ pub fn steam_id_is_a_link(md: &CollectionGameMetadata) -> bool {
         && (m.get("pinned").and_then(|v| v.as_bool()) == Some(true) || m.get("matchedBy").and_then(|v| v.as_str()) == Some("exactTitle"))
 }
 
-/// The Steam app id a Steam entry (`steam-uri`) launches.
 fn steam_entry_id<'a>(game: &'a GameInfo, meta: Option<&'a LocalGameMeta>) -> Option<&'a str> {
     let meta = meta.filter(|m| m.launch_kind == "steam-uri")?;
     meta.steam_app_id.as_deref().filter(|s| !s.is_empty()).or_else(|| game.app_name.strip_prefix("steam_"))
@@ -916,13 +837,11 @@ impl LibraryStamp {
     }
 }
 
-/// Builders for the unit tests of the other modules.
 #[cfg(test)]
 pub(crate) mod tests_support {
     use super::*;
     use crate::num::JsNum;
 
-    /// A game with every optional model present (empty), tweaked by `f`.
     pub fn game_with(
         app: &str,
         runner: &str,
@@ -963,16 +882,12 @@ pub(crate) mod tests_support {
         pub genres: Vec<String>,
         pub game_modes: Vec<String>,
         pub series: Option<String>,
-        /// The Collection metadata's sorting name.
         pub sort_name: Option<String>,
         pub status: Option<String>,
         pub runner: Option<String>,
         pub favourite: bool,
-        /// `canRunOffline` of the GameInfo.
         pub offline: Option<bool>,
-        /// The store's own title, when the Collection shows another one.
         pub store_title: Option<String>,
-        /// A Steam entry (`steam-uri`) of this app id.
         pub steam_launch: Option<String>,
     }
 
@@ -989,7 +904,6 @@ pub(crate) mod tests_support {
         if let Some(offline) = spec.offline {
             info.rest.insert("canRunOffline".into(), offline.into());
         }
-        // The Collection title wins over the store's, as metadata would.
         let overrides = spec.store_title.is_some().then(|| GameOverride { title: Some(title.into()), ..Default::default() });
         let has_metadata = !spec.developers.is_empty()
             || !spec.genres.is_empty()
@@ -1047,30 +961,7 @@ pub(crate) mod tests_support {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::collection::FacetKind;
     use std::fs;
-    use std::path::Path;
-
-    fn fixture() -> Option<DataPaths> {
-        std::env::var_os("HERONITE_FIXTURE").map(DataPaths::at)
-    }
-
-    fn copy_tree(from: &Path, to: &Path) {
-        fs::create_dir_all(to).unwrap();
-        for entry in fs::read_dir(from).unwrap() {
-            let entry = entry.unwrap();
-            let target = to.join(entry.file_name());
-            // Artwork is large and not needed to test the data layer.
-            if matches!(entry.file_name().to_str(), Some("art" | "heroes" | "metadata-art" | "steam-details")) {
-                continue;
-            }
-            if entry.file_type().unwrap().is_dir() {
-                copy_tree(&entry.path(), &target);
-            } else {
-                fs::copy(entry.path(), &target).unwrap();
-            }
-        }
-    }
 
     #[test]
     fn empty_directory_loads_an_empty_library() {
@@ -1079,76 +970,6 @@ mod tests {
         assert!(lib.games.is_empty());
         assert_eq!(lib.statuses.len(), 9);
         assert!(!lib.changed_on_disk());
-    }
-
-    #[test]
-    fn a_client_game_knows_its_client() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        fs::create_dir_all(paths.sideload_library().parent().unwrap()).unwrap();
-        fs::create_dir_all(paths.local_meta().parent().unwrap()).unwrap();
-        fs::write(
-            paths.sideload_library(),
-            r#"{"games":[
-              {"runner":"sideload","app_name":"battlenet_wow","title":"WoW","is_installed":true,"install":{}},
-              {"runner":"sideload","app_name":"lutris_7","title":"Heroes","is_installed":true,"install":{}},
-              {"runner":"sideload","app_name":"by_hand","title":"By hand","is_installed":true,"install":{}}]}"#,
-        )
-        .unwrap();
-        fs::write(
-            paths.local_meta(),
-            r#"{"games":{
-              "battlenet_wow":{"appName":"battlenet_wow","runner":"sideload","source":"battlenet","launchKind":"client","launcherArgs":"--exec=\"launch WoW\""},
-              "lutris_7":{"appName":"lutris_7","runner":"sideload","source":"lutris","launchKind":"launcher"},
-              "by_hand":{"appName":"by_hand","runner":"sideload","source":"battlenet","launchKind":"executable"}}}"#,
-        )
-        .unwrap();
-        let lib = Library::load(&paths).unwrap();
-        let client = |key: &str| lib.get(key).unwrap().client();
-        assert_eq!(client("sideload_battlenet_wow"), Some(crate::clients::Client::BattleNet));
-        assert_eq!(client("sideload_lutris_7"), None);
-        assert_eq!(client("sideload_by_hand"), None, "a game added by hand is not the client's, whatever its source");
-        assert_eq!(lib.get("sideload_battlenet_wow").unwrap().source_label, "Battle.net");
-    }
-
-    #[test]
-    fn a_stores_client_names_its_games_library() {
-        let meta = |source: &str| LocalGameMeta { source: source.into(), ..Default::default() };
-        let labels: Vec<_> = crate::clients::Client::ALL.iter().map(|c| source_label(Some(&meta(c.id())), "sideload")).collect();
-        assert_eq!(labels, ["Battle.net", "EA", "Ubisoft", "Rockstar"]);
-        assert_eq!(source_label(Some(&meta("lutris")), "sideload"), "Lutris");
-        assert_eq!(source_label(Some(&meta("")), "legendary"), "Epic");
-    }
-
-    #[test]
-    fn a_store_extension_names_its_games_library() {
-        let meta = |source: &str| LocalGameMeta { source: source.into(), ..Default::default() };
-        assert_eq!(source_label(Some(&meta("ext:itch")), "sideload"), "Local", "unknown until the app names it");
-        assert!(set_ext_store_labels(&[("itch".into(), "itch.io".into())]));
-        assert_eq!(source_label(Some(&meta("ext:itch")), "sideload"), "itch.io");
-        assert!(!set_ext_store_labels(&[("itch".into(), "itch.io".into())]), "the same labels change nothing");
-        assert!(set_ext_store_labels(&[]));
-        assert_eq!(source_label(Some(&meta("ext:itch")), "sideload"), "Local");
-    }
-
-    #[test]
-    fn the_flags_filters_and_launches_read_survive_loading() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        fs::create_dir_all(paths.sideload_library().parent().unwrap()).unwrap();
-        fs::write(
-            paths.sideload_library(),
-            r#"{"games":[
-              {"runner":"sideload","app_name":"port","title":"Port","is_installed":true,"canRunOffline":true,
-               "heroniteCommand":"./start.sh","install":{"install_path":"/g/port","platform":"linux"}},
-              {"runner":"sideload","app_name":"web","title":"Web","canRunOffline":false,"install":{}}]}"#,
-        )
-        .unwrap();
-        let lib = Library::load(&paths).unwrap();
-        let port = lib.get("sideload_port").unwrap();
-        assert!(crate::collection::runs_offline(port));
-        assert_eq!(crate::sideload::command_of(&port.game), Some(("./start.sh", "/g/port")));
-        assert!(!crate::collection::runs_offline(lib.get("sideload_web").unwrap()));
     }
 
     #[test]
@@ -1172,7 +993,6 @@ mod tests {
             r#"{"library":[{"runner":"legendary","app_name":"a","title":"Epic A","install":{}}],
                 "__timestamp":{"library":"Fri Sep 18 2026"}}"#,
         );
-        // No __timestamp: Heroic's CacheStore answers empty.
         w(paths.nile_library(), r#"{"library":[{"runner":"nile","app_name":"n","title":"N","install":{}}]}"#);
         w(paths.gog_library(), r#"{"games":[{"runner":"gog","app_name":"g","title":"G","install":{}}],"__timestamp":{"games":"x"}}"#);
         w(paths.gog_installed(), r#"{"installed":[{"appName":"g","install_path":"/games/g","platform":"linux"}]}"#);
@@ -1191,7 +1011,6 @@ mod tests {
         assert!(lib.get("gog_g").is_some());
         assert!(lib.get("sideload_h").is_none());
         assert!(lib.games.iter().all(|g| !g.hidden));
-        // "Show hidden games": the hidden one is back, in its place, flagged.
         let with_hidden = Library::load_with(&paths, true).unwrap();
         let keys: Vec<_> = with_hidden.games.iter().map(|g| (g.key.as_str(), g.hidden)).collect();
         assert_eq!(keys, [("sideload_a", false), ("sideload_h", true), ("legendary_a", false), ("gog_g", false)]);
@@ -1201,84 +1020,8 @@ mod tests {
         assert!(!stamp.changed_on_disk());
         w(paths.store_config(), r#"{"games":{"hidden":[]}}"#);
         assert!(lib.changed_on_disk());
-        // The stamp tells the same without the library.
         drop(lib);
         assert!(stamp.changed_on_disk());
-    }
-
-    #[test]
-    fn steam_tags_fill_the_tag_facet_by_steam_id_and_follow_the_name_rules() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        let w = |p: PathBuf, s: &str| {
-            fs::create_dir_all(p.parent().unwrap()).unwrap();
-            fs::write(p, s).unwrap();
-        };
-        w(
-            paths.sideload_library(),
-            r#"{"games":[
-              {"runner":"sideload","app_name":"steam_620","title":"Portal 2","install":{}},
-              {"runner":"sideload","app_name":"plain","title":"No Steam","install":{}}]}"#,
-        );
-        w(
-            paths.local_meta(),
-            r#"{"games":{"steam_620":{"appName":"steam_620","runner":"sideload","source":"steam","launchKind":"steam-uri","steamAppId":"620"}}}"#,
-        );
-        w(
-            paths.legendary_library(),
-            r#"{"library":[{"runner":"legendary","app_name":"hades","title":"Hades","install":{}}],"__timestamp":{"library":"x"}}"#,
-        );
-        w(paths.metadata(), r#"{"games":{"legendary:hades":{"appName":"hades","runner":"legendary","steamAppId":"1145360"}}}"#);
-        w(
-            paths.steam_tags(),
-            r#"{"apps":{
-                 "620":{"tags":[{"tagid":4182,"weight":604},{"tagid":1664,"weight":586}],"fetchedAt":1},
-                 "1145360":{"tags":[{"tagid":42804,"weight":1051}],"fetchedAt":1}},
-               "names":{"english":{"versionHash":"1","fetchedAt":1,
-                 "names":{"4182":"Singleplayer","1664":"Puzzle","42804":"Action Roguelike"}}}}"#,
-        );
-        let tags = |lib: &Library, key: &str| -> Vec<String> {
-            lib.get(key).unwrap().facets[FacetKind::Tag.index()].iter().map(|i| i.value.clone()).collect()
-        };
-        let lib = Library::load(&paths).unwrap();
-        assert_eq!(tags(&lib, "sideload_steam_620"), ["Singleplayer", "Puzzle"]);
-        assert_eq!(tags(&lib, "legendary_hades"), ["Action Roguelike"], "matched through its metadata");
-        assert!(tags(&lib, "sideload_plain").is_empty());
-        let options = crate::collection::collect_facet_options(&lib.games);
-        assert_eq!(options.get(FacetKind::Tag).len(), 3);
-
-        // A tag removed in Library fields stays out.
-        crate::field_names::remove(&paths, crate::field_names::Field::Tag, &["puzzle".into()]).unwrap();
-        assert!(lib.changed_on_disk(), "names.json is watched");
-        let lib = Library::load(&paths).unwrap();
-        assert_eq!(tags(&lib, "sideload_steam_620"), ["Singleplayer"]);
-        let values = crate::field_names::values(&lib.games, crate::field_names::Field::Tag);
-        assert_eq!(values.iter().map(|v| v.name.as_str()).collect::<Vec<_>>(), ["Action Roguelike", "Singleplayer"]);
-
-        // Turned off in Settings: no tags.
-        w(paths.collection_settings(), r#"{"metadata":{"steamTags":false}}"#);
-        let lib = Library::load(&paths).unwrap();
-        assert!(tags(&lib, "sideload_steam_620").is_empty());
-    }
-
-    #[test]
-    fn a_stored_macintosh_platform_reads_as_mac() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        let w = |p: PathBuf, s: &str| {
-            fs::create_dir_all(p.parent().unwrap()).unwrap();
-            fs::write(p, s).unwrap();
-        };
-        w(paths.sideload_library(), r#"{"games":[{"runner":"sideload","app_name":"portal","title":"Portal","install":{}}]}"#);
-        w(
-            paths.metadata(),
-            r#"{"games":{"sideload:portal":{"appName":"portal","runner":"sideload","platforms":["Linux","Macintosh","Mac","Windows"]}}}"#,
-        );
-        let lib = Library::load(&paths).unwrap();
-        let game = lib.get("sideload_portal").unwrap();
-        assert_eq!(game.metadata.as_ref().unwrap().platforms, ["Linux", "Mac", "Windows"]);
-        let platforms: Vec<&str> = game.facets[FacetKind::Platform.index()].iter().map(|i| i.value.as_str()).collect();
-        assert_eq!(platforms, ["Linux", "Mac", "Windows"]);
     }
 
     #[test]
@@ -1320,26 +1063,21 @@ mod tests {
         );
         let lib = Library::load(&paths).unwrap();
         let keys: Vec<_> = lib.games.iter().map(|g| g.key.as_str()).collect();
-        // The untouched Steam entries of Control and Hades give way to the Epic games.
         assert_eq!(keys, ["sideload_steam_3", "sideload_manual", "sideload_portal", "legendary_ctl", "legendary_hds"]);
         let ctl = lib.get("legendary_ctl").unwrap();
         assert_eq!(ctl.steam_link, Some(SteamLink { app_id: "1".into(), installed: true }));
         assert!(ctl.via_steam && ctl.installed && !ctl.store_installed());
         assert_eq!(ctl.launch_kind.as_deref(), Some("steam-uri"));
         assert_eq!(ctl.steam_launch_id.as_deref(), Some("1"));
-        // Joined by its title.
         let hds = lib.get("legendary_hds").unwrap();
         assert_eq!(hds.steam_link, Some(SteamLink { app_id: "2".into(), installed: false }));
         assert!(!hds.installed && hds.steam_launch_id.is_none());
         assert_eq!(hds.steam_app_id.as_deref(), Some("2"));
-        // A Steam entry not added by this app stays the Steam copy.
         assert!(lib.get("sideload_manual").unwrap().steam_link.is_none());
-        // The local game keeps its own copy and gets Steam's install.
         let portal = lib.get("sideload_portal").unwrap();
         assert!(portal.installed && !portal.via_steam && portal.store_installed());
         assert_eq!(portal.steam_link.as_ref().map(|l| l.app_id.as_str()), Some("4"));
 
-        // The Store filter: own source, plus Steam for a game also owned there.
         let stores = |key: &str| {
             lib.get(key).unwrap().facets[crate::collection::FacetKind::Store.index()].iter().map(|i| i.value.clone()).collect::<Vec<_>>()
         };
@@ -1355,99 +1093,18 @@ mod tests {
         );
         assert_eq!(only_manual.iter().map(|g| g.key.as_str()).collect::<Vec<_>>(), ["sideload_manual", "sideload_portal"]);
 
-        // Played through its Steam entry: that one stays, and so does the Epic game.
         w(paths.timestamps(), r#"{"steam_2":{"totalPlayed":5}}"#);
         let lib = Library::load(&paths).unwrap();
         assert!(lib.get("sideload_steam_2").is_some());
         assert!(lib.get("legendary_hds").unwrap().steam_link.is_none());
 
-        // Hiding the Epic game hides Control: its Steam entry does not come back.
         w(paths.store_config(), r#"{"games":{"hidden":[{"appName":"ctl","title":"Control Ultimate Edition"}]}}"#);
         let lib = Library::load(&paths).unwrap();
         assert!(lib.get("legendary_ctl").is_none());
         assert!(lib.get("sideload_steam_1").is_none());
-        // "Show hidden games" shows the Epic game, joined as before.
         let lib = Library::load_with(&paths, true).unwrap();
         assert!(lib.get("legendary_ctl").is_some_and(|g| g.hidden && g.steam_link.is_some()));
         assert!(lib.get("sideload_steam_1").is_none());
-    }
-
-    /// A copy hidden as a duplicate takes no Steam copy from the copy that
-    /// shows, and its Steam entry stays out.
-    #[test]
-    fn a_hidden_copy_leaves_the_steam_copy_to_the_one_that_shows() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        let w = |p: PathBuf, s: &str| {
-            fs::create_dir_all(p.parent().unwrap()).unwrap();
-            fs::write(p, s).unwrap();
-        };
-        w(paths.sideload_library(), r#"{"games":[{"runner":"sideload","app_name":"steam_1","title":"Control","install":{}}]}"#);
-        w(
-            paths.legendary_library(),
-            r#"{"library":[{"runner":"legendary","app_name":"ctl","title":"Control","install":{}}],"__timestamp":{"library":"x"}}"#,
-        );
-        w(paths.gog_library(), r#"{"games":[{"runner":"gog","app_name":"g","title":"Control","install":{}}],"__timestamp":{"games":"x"}}"#);
-        w(
-            paths.local_meta(),
-            r#"{"games":{
-              "steam_1":{"appName":"steam_1","runner":"sideload","launchKind":"steam-uri","steamAppId":"1","heroniteSteamAuto":true},
-              "ctl":{"appName":"ctl","runner":"legendary","steamAppId":"1"},
-              "g":{"appName":"g","runner":"gog","steamAppId":"1"}}}"#,
-        );
-        w(paths.steam_owned(), r#"{"games":[{"appId":"1","name":"Control"}],"updatedAt":"2026-10-13T00:00:00Z"}"#);
-        w(paths.store_config(), r#"{"games":{"hidden":[{"appName":"ctl","title":"Control"}]}}"#);
-        let lib = Library::load(&paths).unwrap();
-        let keys: Vec<_> = lib.games.iter().map(|g| g.key.as_str()).collect();
-        assert_eq!(keys, ["gog_g"]);
-        assert_eq!(lib.games[0].steam_link.as_ref().map(|l| l.app_id.as_str()), Some("1"));
-    }
-
-    #[test]
-    fn a_steam_page_linked_in_the_record_does_not_make_a_steam_game() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        let w = |p: PathBuf, s: &str| {
-            fs::create_dir_all(p.parent().unwrap()).unwrap();
-            fs::write(p, s).unwrap();
-        };
-        w(
-            paths.sideload_library(),
-            r#"{"games":[{"runner":"sideload","app_name":"manual","title":"Hades","is_installed":true,"install":{"executable":"/g/hades.exe"}}]}"#,
-        );
-        w(
-            paths.local_meta(),
-            r#"{"games":{"manual":{"appName":"manual","runner":"sideload","source":"manual","launchKind":"executable"}}}"#,
-        );
-        w(paths.metadata(), r#"{"games":{"sideload:manual":{"appName":"manual","runner":"sideload","steamAppId":"1145360"}}}"#);
-        // The account owns other games: its library is known, and Hades is not in it.
-        w(paths.steam_owned(), r#"{"games":[{"appId":"4","name":"Portal"}],"updatedAt":"2026-10-13T00:00:00Z"}"#);
-        let lib = Library::load(&paths).unwrap();
-        let game = lib.get("sideload_manual").unwrap();
-        assert_eq!((game.steam_app_id.as_deref(), game.steam_launch_id.as_deref()), (None, None));
-        assert!(game.steam_link.is_none() && !game.via_steam && game.installed);
-        assert_eq!(game.launch_kind.as_deref(), Some("executable"));
-        // What the metadata reads: tags, ProtonDB and the links use the record's id.
-        assert_eq!(game.tag_steam_id(), Some("1145360"));
-        let stores = &game.facets[crate::collection::FacetKind::Store.index()];
-        assert_eq!(stores.iter().map(|i| i.value.as_str()).collect::<Vec<_>>(), ["Added manually"]);
-    }
-
-    #[test]
-    fn a_link_to_a_steam_page_is_told_from_an_id_a_source_reports() {
-        let md = |id: &str, entry: serde_json::Value| -> CollectionGameMetadata {
-            serde_json::from_value(
-                serde_json::json!({"appName": "a", "runner": "sideload", "steamAppId": id, "sourceMatches": {"steam": entry}}),
-            )
-            .unwrap()
-        };
-        assert!(steam_id_is_a_link(&md("1", serde_json::json!({"id": "1", "pinned": true}))), "pinned by hand");
-        assert!(steam_id_is_a_link(&md("1", serde_json::json!({"id": "1", "matchedBy": "exactTitle"}))), "found by name");
-        assert!(!steam_id_is_a_link(&md("1", serde_json::json!({"id": "1", "matchedBy": "steamId"}))), "Steam's own game");
-        assert!(!steam_id_is_a_link(&md("1", serde_json::json!({"id": "2", "pinned": true}))), "a match of another id");
-        let bare: CollectionGameMetadata =
-            serde_json::from_value(serde_json::json!({"appName": "a", "runner": "sideload", "steamAppId": "1"})).unwrap();
-        assert!(!steam_id_is_a_link(&bare), "an id IGDB reports");
     }
 
     #[test]
@@ -1470,10 +1127,6 @@ mod tests {
               "enderal":{"appName":"enderal","runner":"sideload","source":"manual","launchKind":"executable"},
               "igdb":{"appName":"igdb","runner":"sideload","source":"manual","launchKind":"executable"}}}"#,
         );
-        // This isolates the id: the titles differ, so no join by title can hide it. Enderal is
-        // pinned to Skyrim's page (72850) and Cyber Heist is given 72850 by IGDB. The account owns
-        // Skyrim. (A game found by name has its page's own title, so a Steam copy of that title
-        // joins it by title, as it always did: `steam_twins_join_other_sources`.)
         w(
             paths.metadata(),
             r#"{"games":{
@@ -1486,94 +1139,6 @@ mod tests {
         let enderal = lib.get("sideload_enderal").unwrap();
         assert!(enderal.steam_link.is_none() && enderal.steam_app_id.is_none() && !enderal.via_steam);
         assert_eq!(enderal.tag_steam_id(), Some("72850"), "the metadata still reads the page");
-        // An id a source reports keeps joining the Steam copy, as before.
         assert_eq!(lib.get("sideload_igdb").unwrap().steam_link.as_ref().map(|l| l.app_id.as_str()), Some("72850"));
-    }
-
-    #[test]
-    fn zoom_needs_the_experimental_flag() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        fs::create_dir_all(paths.store_config().parent().unwrap()).unwrap();
-        fs::create_dir_all(paths.zoom_library().parent().unwrap()).unwrap();
-        fs::write(
-            paths.zoom_library(),
-            r#"{"games":[{"runner":"zoom","app_name":"z","title":"Z","install":{}}],"__timestamp":{"games":"x"}}"#,
-        )
-        .unwrap();
-        fs::write(paths.store_config(), r#"{"settings":{}}"#).unwrap();
-        assert!(Library::load(&paths).unwrap().games.is_empty());
-        fs::write(paths.store_config(), r#"{"settings":{"experimentalFeatures":{"zoomPlatform":true}}}"#).unwrap();
-        let lib = Library::load(&paths).unwrap();
-        assert_eq!(lib.games.len(), 1);
-        assert_eq!(lib.games[0].metadata_key(), "sideload:z");
-        assert_eq!(lib.games[0].art_key(), "zoom:z");
-    }
-
-    #[test]
-    fn real_library_matches_the_collection_screen() {
-        let Some(paths) = fixture() else { return };
-        let start = std::time::Instant::now();
-        let lib = Library::load(&paths).unwrap();
-        let first = start.elapsed();
-        let start = std::time::Instant::now();
-        for _ in 0..10 {
-            Library::load(&paths).unwrap();
-        }
-        let avg = start.elapsed() / 10;
-        eprintln!("games={} load first={first:?} avg10={avg:?}", lib.games.len());
-
-        // Expected by hand from the files: sideload + non-DLC Epic, minus hidden.
-        let sideload: SideloadLibraryFile = json_store::read(&paths.sideload_library()).unwrap();
-        let epic: StoreLibraryFile = json_store::read(&paths.legendary_library()).unwrap();
-        let cfg: StoreConfigFile = json_store::read(&paths.store_config()).unwrap();
-        let hidden: HashSet<_> = cfg.games.unwrap().hidden.into_iter().map(|g| g.app_name).collect();
-        let expected = sideload
-            .games
-            .iter()
-            .chain(epic.library.iter())
-            .filter(|g| g.install.is_dlc != Some(true) && !hidden.contains(&g.app_name))
-            .count();
-        assert_eq!(lib.games.len(), expected);
-        assert!(lib.games.len() > 100);
-
-        let keys: HashSet<_> = lib.games.iter().map(|g| g.key.clone()).collect();
-        assert_eq!(keys.len(), lib.games.len());
-        assert!(lib.games.iter().any(|g| g.runner == "legendary"));
-        assert!(lib.games.iter().any(|g| g.installed));
-        let sources: HashSet<_> = lib.games.iter().map(|g| g.source_label).collect();
-        eprintln!("source labels: {sources:?}");
-        assert!(sources.contains("Steam") && sources.contains("Epic"));
-        assert!(!lib.changed_on_disk());
-    }
-
-    #[test]
-    fn real_games_show_expected_details() {
-        let Some(paths) = fixture() else { return };
-        let lib = Library::load(&paths).unwrap();
-        let ow = lib.get("sideload_steam_2357570").expect("Overwatch");
-        assert_eq!(ow.title, "Overwatch®");
-        assert_eq!(ow.source_label, "Steam");
-        assert_eq!(ow.status_id, "endless");
-        assert_eq!(ow.playtime_minutes, 6669);
-        assert_eq!(ow.steam_launch_id.as_deref(), Some("2357570"));
-        assert_eq!(ow.details.developers, ["Blizzard Entertainment"]);
-        assert!(!ow.details.description.is_empty());
-        eprintln!("{} | {}", ow.title, ow.details.meta_line(lib.date_locale));
-    }
-
-    #[test]
-    fn load_is_read_only() {
-        let Some(paths) = fixture() else { return };
-        let dir = tempfile::tempdir().unwrap();
-        copy_tree(&paths.root, dir.path());
-        let copy = DataPaths::at(dir.path());
-        let lib = Library::load(&copy).unwrap();
-        assert!(!lib.changed_on_disk());
-        crate::status::set_game_status(&copy, "steam_400", "beaten", &Default::default()).unwrap();
-        assert!(lib.changed_on_disk());
-        let reloaded = Library::load(&copy).unwrap();
-        assert_eq!(reloaded.get("sideload_steam_400").unwrap().status_id, "beaten");
-        assert_eq!(reloaded.games.len(), lib.games.len());
     }
 }

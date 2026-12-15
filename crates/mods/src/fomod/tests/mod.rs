@@ -1,6 +1,3 @@
-//! Fixtures are written here (no third-party files): each test builds the
-//! archive it needs in a temp folder.
-
 mod flow;
 mod read;
 
@@ -10,7 +7,6 @@ use tempfile::TempDir;
 
 use super::*;
 
-/// A content root holding `fomod/ModuleConfig.xml` (and any `extra` file).
 fn archive(config: &str, extra: &[(&str, &[u8])]) -> TempDir {
     let dir = TempDir::new().unwrap();
     write(dir.path(), "fomod/ModuleConfig.xml", config.as_bytes());
@@ -46,7 +42,6 @@ fn wizard(config: &str) -> Wizard {
     wizard_with(config, &[], None)
 }
 
-/// `(source, destination)` of every rule.
 fn copies(w: &Wizard) -> Vec<(String, String)> {
     w.files().into_iter().map(|r| (r.source, r.destination)).collect()
 }

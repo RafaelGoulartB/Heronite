@@ -1,7 +1,4 @@
-//! The archive's XML read as a stream of flat records: each child of the
-//! root (`<Game>`, `<GameAlternateName>`, `<GameImage>`, `<File>`, ...) with
-//! the text of its own children. Nothing is held beyond one record, so a
-//! 500 MB `Metadata.xml` costs a few kilobytes of memory.
+//! The archive's XML read as a stream of flat records.
 
 use std::io::BufRead;
 
@@ -10,7 +7,6 @@ use quick_xml::errors::IllFormedError;
 use quick_xml::events::{BytesRef, Event};
 use quick_xml::Reader;
 
-/// One child of the root: its element name and its children's texts.
 #[derive(Debug, Default)]
 pub(super) struct Record {
     pub kind: String,
@@ -29,7 +25,6 @@ impl Record {
     }
 }
 
-/// The text a general reference stands for (`&amp;`, `&#8217;`).
 fn reference(r: &BytesRef<'_>) -> Result<Option<String>> {
     if let Some(c) = r.resolve_char_ref()? {
         return Ok(Some(c.to_string()));
@@ -44,12 +39,7 @@ fn reference(r: &BytesRef<'_>) -> Result<Option<String>> {
     })
 }
 
-/// Calls `each` with every record of the document, in order, and returns how
-/// many it left out. Stops at the first error (`each`'s, or a document that
-/// is not well formed or ends early: a truncated file never passes for a
-/// whole one). A record whose text alone does not read (a reference left
-/// open, a character reference to no character, bytes that are not text) is
-/// left out: the reader carries on past it in step with the elements.
+/// Calls `each` with every record of the document, in order, and returns how many it left out.
 pub(super) fn each_record(input: impl BufRead, mut each: impl FnMut(&Record) -> Result<()>) -> Result<u64> {
     let mut reader = Reader::from_reader(input);
     let mut buf = Vec::with_capacity(64 * 1024);
@@ -58,13 +48,11 @@ pub(super) fn each_record(input: impl BufRead, mut each: impl FnMut(&Record) -> 
     let mut field = String::new();
     let mut text = String::new();
     let mut ended = false;
-    // The record being read has text that does not read.
     let mut bad = false;
     let mut skipped = 0;
     loop {
         let event = match reader.read_event_into(&mut buf) {
             Ok(event) => event,
-            // The reader has consumed the reference and goes on in step.
             Err(quick_xml::Error::IllFormed(IllFormedError::UnclosedReference)) if depth >= 2 => {
                 bad = true;
                 buf.clear();
@@ -173,7 +161,6 @@ mod tests {
         })
         .unwrap();
         assert_eq!((names, skipped), (vec!["A".to_string(), "C".to_string()], 2));
-        // An element closed out of turn is no record's own problem: the build stops.
         assert!(records("<LaunchBox><Game><Name>A</Game></Name></LaunchBox>").is_err());
     }
 

@@ -1,5 +1,3 @@
-//! The Nexus Mods account (the user's personal API key), and fuse-overlayfs.
-
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
@@ -82,8 +80,7 @@ impl ModsService {
         .detach();
     }
 
-    /// A job without a game that downloads fuse-overlayfs; its progress shows
-    /// in `jobs(None)` with the `Tool` stage.
+    /// A job without a game that downloads fuse-overlayfs; its progress shows in `jobs(None)` with the `Tool` stage.
     pub(super) fn download_tool(&mut self, cx: &mut Context<Self>) {
         if self.jobs.iter().any(|j| j.stage == JobStage::Tool) {
             return;

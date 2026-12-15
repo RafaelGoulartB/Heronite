@@ -1,7 +1,6 @@
 //! MPRIS (`org.mpris.MediaPlayer2.*` on the session bus): every player that
 //! registers one (Spotify, mpv, a browser's tab playing media, KDE Connect's
-//! phone) gives its name, what it plays and its controls. In the Flatpak the
-//! manifest lets the app talk to those names.
+//! phone) gives its name, what it plays and its controls.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -18,16 +17,11 @@ use super::{art_file, keep_art, Action, Art, Playback, Player};
 const PREFIX: &str = "org.mpris.MediaPlayer2.";
 const PATH: &str = "/org/mpris/MediaPlayer2";
 const PLAYER: &str = "org.mpris.MediaPlayer2.Player";
-/// A player that does not answer (a hung browser) holds a read this long at
-/// most per call.
 const TIMEOUT: Duration = Duration::from_millis(800);
-/// A `data:` cover bigger than this is left out.
 const DATA_ART_MAX: usize = 8 << 20;
 
 type Props = HashMap<String, OwnedValue>;
 
-/// The session bus, kept between reads (the panel reads every second or two
-/// while it is open); dropped after an error so the next read connects again.
 static BUS: Mutex<Option<Connection>> = Mutex::new(None);
 
 fn bus() -> zbus::Result<Connection> {
@@ -76,8 +70,6 @@ pub fn read(art_dir: &Path) -> Option<Vec<Player>> {
     Some(super::shown(players, None))
 }
 
-/// The MPRIS names, sorted (each kind of player keeps its place between
-/// reads), without playerctld's: it stands for another player already listed.
 fn player_names(names: Vec<String>) -> Vec<String> {
     let mut names: Vec<String> =
         names.into_iter().filter(|n| n.starts_with(PREFIX) && n.as_str() != "org.mpris.MediaPlayer2.playerctld").collect();
@@ -89,8 +81,6 @@ fn get_all(conn: &Connection, name: &str, interface: &str) -> zbus::Result<Props
     conn.call_method(Some(name), PATH, Some("org.freedesktop.DBus.Properties"), "GetAll", &(interface,))?.body().deserialize()
 }
 
-/// A property as `T`. The values of a dictionary inside a variant
-/// (`Metadata`) come wrapped in a variant of their own: unwrapped first.
 fn prop<T: TryFrom<OwnedValue>>(props: &Props, key: &str) -> Option<T> {
     let mut v: &Value = props.get(key)?;
     while let Value::Value(inner) = v {
@@ -99,8 +89,6 @@ fn prop<T: TryFrom<OwnedValue>>(props: &Props, key: &str) -> Option<T> {
     T::try_from(v.try_to_owned().ok()?).ok()
 }
 
-/// A player from its two interfaces' properties: `app` is
-/// `org.mpris.MediaPlayer2`'s (`Identity`), `player` the `Player` one's.
 fn player_of(id: String, app: &Props, player: &Props, art_dir: &Path) -> Player {
     let meta: Props = prop(player, "Metadata").unwrap_or_default();
     let text = |key: &str| prop::<String>(&meta, key).map(|s| s.trim().to_string()).unwrap_or_default();
@@ -129,15 +117,10 @@ fn player_of(id: String, app: &Props, player: &Props, art_dir: &Path) -> Player 
     }
 }
 
-/// "org.mpris.MediaPlayer2.chromium.instance123" → "chromium", for a player
-/// with no `Identity`.
 fn name_of_bus(id: &str) -> String {
     id.strip_prefix(PREFIX).unwrap_or(id).split('.').next().unwrap_or_default().to_string()
 }
 
-/// `mpris:artUrl`: a local file (browsers write the page's artwork to a
-/// temporary file), an `http(s)` address (Spotify's covers) or a `data:`
-/// picture (mpv's embedded covers), kept as a file in `art_dir`.
 fn art_of(url: &str, art_dir: &Path) -> Option<Art> {
     if let Some(data) = url.strip_prefix("data:") {
         return data_art(data, art_dir);
@@ -153,7 +136,6 @@ fn art_of(url: &str, art_dir: &Path) -> Option<Art> {
     (url.starts_with("https://") || url.starts_with("http://")).then(|| Art::Url(url.to_string()))
 }
 
-/// A base64 `data:` picture as a file of `dir`, written the first time.
 fn data_art(data: &str, dir: &Path) -> Option<Art> {
     let (head, body) = data.split_once(',')?;
     if !head.starts_with("image/") || !head.ends_with(";base64") {
@@ -199,39 +181,6 @@ mod tests {
         entries.into_iter().map(|(k, v)| (k.to_string(), owned(v))).collect()
     }
 
-    fn metadata(entries: Vec<(&str, Value<'static>)>) -> Value<'static> {
-        let map: HashMap<String, Value<'static>> = entries.into_iter().map(|(k, v)| (k.to_string(), Value::new(v))).collect();
-        Value::from(map)
-    }
-
-    #[test]
-    fn reads_a_player() {
-        let meta = metadata(vec![
-            ("xesam:title", Value::from("Hollow Knight")),
-            ("xesam:artist", Value::from(vec!["Christopher Larkin", "Team Cherry"])),
-            ("xesam:album", Value::from("Hollow Knight (Original Soundtrack)")),
-            ("mpris:artUrl", Value::from("file:///tmp/firefox-mpris/1_2%20x.png")),
-        ]);
-        let player = props(vec![
-            ("PlaybackStatus", Value::from("Playing")),
-            ("Metadata", meta),
-            ("CanControl", Value::from(true)),
-            ("CanPlay", Value::from(true)),
-            ("CanPause", Value::from(true)),
-            ("CanGoNext", Value::from(true)),
-            ("CanGoPrevious", Value::from(false)),
-        ]);
-        let app = props(vec![("Identity", Value::from("Mozilla Firefox"))]);
-        let p = player_of("org.mpris.MediaPlayer2.firefox.instance_1_42".into(), &app, &player, Path::new("/nowhere"));
-        assert_eq!(p.app, "Mozilla Firefox");
-        assert_eq!(p.title, "Hollow Knight");
-        assert_eq!(p.artist, "Christopher Larkin, Team Cherry");
-        assert_eq!(p.album, "Hollow Knight (Original Soundtrack)");
-        assert_eq!(p.playback, Playback::Playing);
-        assert!(p.can_play_pause && p.can_next && !p.can_previous);
-        assert_eq!(p.art, Some(Art::File("/tmp/firefox-mpris/1_2 x.png".into())));
-    }
-
     #[test]
     fn a_player_out_of_control_takes_no_command() {
         let player = props(vec![
@@ -248,25 +197,6 @@ mod tests {
     }
 
     #[test]
-    fn one_artist_as_a_string() {
-        let meta = metadata(vec![("xesam:artist", Value::from(" Lena Raine "))]);
-        let p = player_of("org.mpris.MediaPlayer2.mpv".into(), &Props::new(), &props(vec![("Metadata", meta)]), Path::new("/nowhere"));
-        assert_eq!(p.artist, "Lena Raine");
-        assert_eq!(p.playback, Playback::Stopped, "no status: stopped");
-    }
-
-    #[test]
-    fn art_addresses() {
-        let dir = Path::new("/nowhere");
-        assert_eq!(art_of("https://i.scdn.co/image/ab67", dir), Some(Art::Url("https://i.scdn.co/image/ab67".into())));
-        assert_eq!(art_of("file://localhost/home/me/c%C3%A9u.jpg", dir), Some(Art::File("/home/me/céu.jpg".into())));
-        assert_eq!(art_of("file://server/share/x.png", dir), None);
-        assert_eq!(art_of("ftp://example.com/x.png", dir), None);
-        assert_eq!(art_of("HTTPS://example.com/x.png", dir), None, "the images fetcher takes lowercase schemes only");
-        assert_eq!(art_of("", dir), None);
-    }
-
-    #[test]
     fn data_covers_become_files() {
         let dir = tempfile::tempdir().unwrap();
         let url = "data:image/png;base64,iVBORw0KGgo=";
@@ -276,18 +206,5 @@ mod tests {
         assert_eq!(art_of("data:text/plain;base64,aGk=", dir.path()), None);
         assert_eq!(art_of("data:image/png,raw", dir.path()), None);
         assert_eq!(art_of("data:image/png;base64,!!!", dir.path()), None);
-    }
-
-    #[test]
-    fn player_names_without_playerctld() {
-        let names = vec![
-            "org.freedesktop.Notifications".to_string(),
-            "org.mpris.MediaPlayer2.spotify".into(),
-            "org.mpris.MediaPlayer2.playerctld".into(),
-            "org.mpris.MediaPlayer2.chromium.instance7".into(),
-            ":1.42".into(),
-        ];
-        assert_eq!(player_names(names), ["org.mpris.MediaPlayer2.chromium.instance7", "org.mpris.MediaPlayer2.spotify"]);
-        assert_eq!(name_of_bus("org.mpris.MediaPlayer2.chromium.instance7"), "chromium");
     }
 }

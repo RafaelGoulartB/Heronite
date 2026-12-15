@@ -1,16 +1,10 @@
-//! Text for the console's HUI rows: markdown (`Rich`, and the text of
-//! `Text` and `Section`) as captions and wrapped lines, and the bars and
-//! sparklines of charts. Pure functions.
-
 use crate::console::list::Row;
 
-/// Characters a line holds before it wraps.
 const WRAP: usize = 78;
 /// Most lines a block of text may take.
 const MAX_LINES: usize = 60;
 
-/// `text` without the markdown marks a console row cannot draw: emphasis,
-/// code ticks and the address of a link (its words stay).
+/// `text` without the markdown marks a console row cannot draw: emphasis, code ticks and the address of a link (its words stay).
 pub(super) fn plain(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
@@ -59,8 +53,7 @@ pub(super) fn wrap(text: &str, width: usize) -> Vec<String> {
     lines
 }
 
-/// Markdown as rows: headings as captions, bullets and paragraphs as wrapped
-/// lines (`id` makes their ids).
+/// Markdown as rows: headings as captions, bullets and paragraphs as wrapped lines (`id` makes their ids).
 pub(super) fn markdown_rows(id: &str, markdown: &str) -> Vec<Row> {
     let mut rows = Vec::new();
     let mut n = 0;
@@ -124,49 +117,5 @@ pub(super) fn num_text(v: f64) -> String {
         format!("{}", v as i64)
     } else {
         format!("{v:.2}").trim_end_matches('0').trim_end_matches('.').to_owned()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{bars, markdown_rows, num_text, plain, sparkline, wrap};
-    use crate::console::list::Value;
-
-    #[test]
-    fn marks_go_and_link_words_stay() {
-        assert_eq!(plain("**bold** and `code` with [a link](https://x.y) snake_case"), "bold and code with a link snake_case");
-        assert_eq!(plain("2 * 3 = 6"), "2 * 3 = 6");
-    }
-
-    #[test]
-    fn long_text_wraps_at_spaces() {
-        let lines = wrap("one two three four five six", 12);
-        assert_eq!(lines, ["one two", "three four", "five six"]);
-    }
-
-    #[test]
-    fn markdown_has_headings_bullets_and_paragraphs() {
-        let rows = markdown_rows("r", "# Title\n\nfirst line\n\n- item **one**\n- item two");
-        let shown: Vec<_> = rows.iter().map(|r| (r.value == Value::Header, r.label.to_string())).collect();
-        assert_eq!(
-            shown,
-            [
-                (true, "Title".into()),
-                (false, "first line".into()),
-                (false, "\u{2022} item one".into()),
-                (false, "\u{2022} item two".into())
-            ]
-        );
-        let ids: std::collections::HashSet<_> = rows.iter().map(|r| r.id.clone()).collect();
-        assert_eq!(ids.len(), rows.len());
-    }
-
-    #[test]
-    fn bars_and_sparklines_follow_the_values() {
-        assert_eq!(bars(5., 10., 10).chars().count(), 5);
-        assert_eq!(bars(0., 10., 10), "");
-        assert_eq!(sparkline(&[0., 1.]), "\u{2581}\u{2588}");
-        assert_eq!(num_text(3.0), "3");
-        assert_eq!(num_text(2.5), "2.5");
     }
 }

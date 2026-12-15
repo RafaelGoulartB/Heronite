@@ -1,6 +1,3 @@
-//! The View menu's "Ages up to" section: hides the games rated for older
-//! players (`heronite_data::age_rating`), and maybe the unrated ones.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::age_rating::AgeFilter;
@@ -66,8 +63,6 @@ impl CollectionView {
             .children(unrated)
     }
 
-    /// Games the list would show at each step (`Any` first), with the
-    /// other filters as they are.
     fn age_counts(&self) -> Vec<usize> {
         let Some(lib) = self.lib.as_deref() else { return Vec::new() };
         let base = super::super::data::view_query(&self.ui, &self.search);

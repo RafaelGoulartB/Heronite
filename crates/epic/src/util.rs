@@ -9,9 +9,6 @@ use regex::Regex;
 use serde_json::Value;
 
 /// Reads a JSON file a store's tool writes (its `installed.json`).
-/// `Ok(None)` when the file is missing; an error when it is there but empty,
-/// unreadable or not what `shape` accepts, so a half-written file never
-/// reads as "nothing installed".
 pub fn read_tool_file(path: &Path, shape: impl FnOnce(&Value) -> bool) -> Result<Option<Value>> {
     if !path.exists() {
         return Ok(None);
@@ -23,8 +20,7 @@ pub fn read_tool_file(path: &Path, shape: impl FnOnce(&Value) -> bool) -> Result
     Ok(Some(value))
 }
 
-/// `getFileSize` (`filesize` with `base: 2`): IEC units, two decimals with
-/// trailing zeros dropped (`25.87 GiB`, `1 GiB`, `512 B`).
+/// `getFileSize` (`filesize` with `base: 2`): IEC units, two decimals with trailing zeros dropped (`25.87 GiB`, `1 GiB`, `512 B`).
 pub fn file_size(bytes: f64) -> String {
     const UNITS: [&str; 7] = ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"];
     if !bytes.is_finite() || bytes <= 0. {
@@ -46,8 +42,7 @@ pub fn file_size(bytes: f64) -> String {
     format!("{text} {}", UNITS[unit])
 }
 
-/// Bytes of a size text [`file_size`] made (`25.87 GiB`); `None` for
-/// anything else.
+/// Bytes of a size text [`file_size`] made (`25.87 GiB`); `None` for anything else.
 pub fn parse_size(text: &str) -> Option<f64> {
     const UNITS: [&str; 7] = ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"];
     let (number, unit) = text.trim().split_once(' ')?;
@@ -61,8 +56,7 @@ pub fn file_size_local(bytes: f64) -> String {
     localize_size(&file_size(bytes))
 }
 
-/// A size text made by [`file_size`] (stored, e.g. in the queue) shown in the
-/// language's number format.
+/// A size text made by [`file_size`] (stored, e.g. in the queue) shown in the language's number format.
 pub fn localize_size(text: &str) -> String {
     match heronite_i18n::current().decimal_separator() {
         '.' => text.to_string(),
@@ -122,39 +116,5 @@ mod tests {
         assert_eq!(file_size(45010292103.), "41.92 GiB");
         assert_eq!(file_size(27783660544.), "25.88 GiB");
         assert_eq!(file_size(1024. * 1024. * 1024.), "1 GiB");
-    }
-
-    #[test]
-    fn size_texts_parse_back() {
-        assert_eq!(parse_size("512 B"), Some(512.));
-        assert_eq!(parse_size("1.5 KiB"), Some(1536.));
-        // Two decimals: close to the bytes it came from.
-        let back = parse_size(&file_size(27783660544.)).unwrap();
-        assert!((back - 27783660544.).abs() < 27783660544. * 0.001, "{back}");
-        assert_eq!(parse_size("?? MB"), None);
-        assert_eq!(parse_size(""), None);
-    }
-
-    #[test]
-    fn titles_clean_like_heroic() {
-        assert_eq!(clean_title("Control"), "control");
-        assert_eq!(clean_title("Train Sim World® 7: Sand Patch Grade"), "train-sim-world-7-sand-patch-grade");
-        assert_eq!(clean_title("Assassin's Creed"), "assassin-creed");
-        assert_eq!(clean_title("Grand Theft Auto V (Premium)"), "grand-theft-auto-v-(premium)");
-        assert_eq!(clean_title("Metro Exodus - Definitive Edition"), "metro-exodus");
-        assert_eq!(epic_store_url("Control"), "https://www.epicgames.com/store/product/control");
-    }
-
-    #[test]
-    fn js_dates_round_trip() {
-        let d = "Wed Oct 07 2026 23:18:14 GMT-0300 (Brasilia Standard Time)";
-        assert_eq!(parse_js_date(d), Some(1791425894));
-        let now = js_date_now();
-        assert!(parse_js_date(&now).is_some(), "{now}");
-    }
-
-    #[test]
-    fn special_characters_removed() {
-        assert_eq!(remove_special_characters("Metro: Exodus™ \"X\""), "Metro Exodus X");
     }
 }

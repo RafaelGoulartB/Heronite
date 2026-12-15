@@ -1,7 +1,4 @@
-//! Age ratings for games whose metadata was stored before ratings were read:
-//! only the ratings are asked for (IGDB in batches, cached GameDB records,
-//! the Steam store page),
-//! the rest of each record stays as it is.
+//! Age ratings for games whose metadata was stored before ratings were read.
 
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
@@ -23,8 +20,6 @@ use crate::store::get_all_game_metadata;
 use crate::types::Lookup;
 use crate::util::now_iso;
 
-/// Steam store pages read per pass (the store answers about 200 requests
-/// in five minutes, and the Focus panel asks it too).
 const STEAM_PER_PASS: usize = 100;
 const GAMEDB_PER_PASS: usize = 100;
 const STEAM_GAP: Duration = Duration::from_millis(400);
@@ -48,12 +43,8 @@ fn gamedb_id(md: &CollectionGameMetadata) -> Option<u64> {
 }
 
 impl MetadataService {
-    /// Fills the age ratings of stored records that have none and were
-    /// never asked (when the background fill is on), checking `should_stop`
-    /// before each game. Returns how many got a rating. A record whose
-    /// sources answered is marked asked, rated or not; one whose source
-    /// could not be reached waits for the next pass.
-    /// Gives way to a bulk job like the other idle fills.
+    /// Fills the age ratings of stored records that have none and were never asked (when the
+    /// background fill is on), checking `should_stop` before each game.
     pub fn fill_missing_age_ratings_while(&self, should_stop: &dyn Fn() -> bool) -> Result<usize> {
         if self.rating_fill.swap(true, Ordering::SeqCst) {
             return Ok(0);
@@ -68,8 +59,6 @@ impl MetadataService {
         if !settings.auto_fill_missing {
             return Ok(0);
         }
-        // The sources age ratings are taken from, in order: IGDB, GameDB and Steam
-        // unless the user turned them, or their age ratings, off.
         let order = self.sources().field_order(&settings, AGE_RATINGS);
         let (ask_igdb, ask_steam) = (order.iter().any(|s| s == "igdb"), order.iter().any(|s| s == "steam"));
         let ask_gamedb = order.iter().any(|s| s == crate::gamedb::ID);
@@ -145,7 +134,6 @@ impl MetadataService {
                     steam_asked += 1;
                     match steam::lookup_steam_app_details(&self.paths, &self.http, &self.steam, id, None) {
                         Lookup::Found(d) => Some(d.age_ratings.unwrap_or_default()),
-                        // The other pages would not answer either.
                         Lookup::Unreachable => break,
                         _ => Some(Vec::new()),
                     }
@@ -173,7 +161,6 @@ impl MetadataService {
         json_store::update::<MetadataFile, _>(&self.paths.metadata(), |file| {
             let mut rated = 0;
             for (key, result) in found {
-                // A fetch or an edit may have written the record meanwhile.
                 let Some(md) = file.games.get_mut(&key).filter(|md| needs_age_ratings(md)) else { continue };
                 if let Some((source, ratings)) = result {
                     md.age_ratings = ratings;

@@ -1,7 +1,3 @@
-//! The confirmation dialog in console mode: the message, its switches and
-//! folder as console rows (the folder is picked with the console browser),
-//! then Cancel / the confirm action.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 

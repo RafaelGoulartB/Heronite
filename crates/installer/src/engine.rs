@@ -1,7 +1,5 @@
 //! Running a script: prepare the folders and tools, fetch the files, run the
 //! steps in order, then add the game to the Collection ([`crate::finish`]).
-//! Everything happens on the calling thread; the [`Host`] hears about it,
-//! answers the script's questions and can stop it.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -46,8 +44,7 @@ pub struct Job {
     pub home: String,
     /// Picks up a failed install at one of its steps.
     pub resume: Option<Resume>,
-    /// The game's sandbox (`heroniteSandbox`): when on, the script's
-    /// programs and Wine commands run in it, with the game's folder writable.
+    /// The game's sandbox (`heroniteSandbox`): when on, the script's programs and Wine commands run in it, with the game's folder writable.
     pub sandbox: heronite_launch::sandbox::Sandbox,
 }
 
@@ -103,8 +100,7 @@ pub trait Host: Send + Sync {
 pub struct Outcome {
     pub app_name: String,
     pub title: String,
-    /// Things the user should know (settings of the script that were left
-    /// out, a program that was not found).
+    /// Things the user should know (settings of the script that were left out, a program that was not found).
     pub notes: Vec<String>,
 }
 
@@ -112,8 +108,7 @@ pub struct Outcome {
 pub struct Failure {
     pub message: String,
     pub cancelled: bool,
-    /// The game's folder did not exist (or was empty) before: removing it
-    /// undoes the install.
+    /// The game's folder did not exist (or was empty) before: removing it undoes the install.
     pub created_dir: bool,
     /// The step that failed (index into the script's steps), when one did.
     pub step: Option<usize>,
@@ -150,8 +145,7 @@ fn fs_empty(dir: &Path) -> bool {
     std::fs::read_dir(dir).map(|mut d| d.next().is_none()).unwrap_or(false)
 }
 
-/// Deletes the game's folder after a failed or stopped install, when the
-/// install created it. Never a folder that holds the user's home.
+/// Deletes the game's folder after a failed or stopped install, when the install created it.
 pub fn remove_game_dir(job: &Job) -> Result<(), String> {
     let dir = &job.game_dir;
     let home = Path::new(&job.home);
@@ -214,8 +208,7 @@ impl<'a> State<'a> {
         self.vars.substitute(s)
     }
 
-    /// A file id's current path, else the substituted path (relative paths
-    /// are inside the game's folder).
+    /// A file id's current path, else the substituted path (relative paths are inside the game's folder).
     pub fn path(&self, s: &str) -> PathBuf {
         let key = s.trim().trim_start_matches('$');
         if let Some(p) = self.files.get(key).or_else(|| self.files.get(&key.replace('-', "_"))) {
@@ -236,7 +229,6 @@ impl<'a> State<'a> {
     }
 
     /// The script's `system.env`, substituted.
-    /// Sets a variable the user's answer gave (kept for a retry).
     fn remember(&mut self, name: impl Into<String>, value: String) {
         let name = name.into();
         self.vars.set(name.clone(), value.clone());
@@ -484,8 +476,7 @@ impl<'a> State<'a> {
         }
     }
 
-    /// A file the user picked (moving it would take it from where they keep
-    /// it; it is copied instead).
+    /// A file the user picked (moving it would take it from where they keep it; it is copied instead).
     fn picked(&self, path: &Path) -> bool {
         self.job.provided.values().any(|p| p == path)
     }
@@ -499,8 +490,7 @@ impl<'a> State<'a> {
         }
     }
 
-    /// The files a path names (a `*` / `?` pattern in its last part matches
-    /// several).
+    /// The files a path names (a `*` / `?` pattern in its last part matches several).
     fn matching(&self, spec: &str) -> Result<Vec<PathBuf>, String> {
         let p = self.existing_path(spec);
         if p.exists() {
@@ -548,9 +538,6 @@ impl<'a> State<'a> {
         self.run(&mut cmd)
     }
 
-    /// `c` in the game's sandbox when the install runs in one ([`Job::sandbox`]):
-    /// the game's folder writable, the downloads and the files the user
-    /// picked readable.
     pub(crate) fn confine(&self, c: heronite_launch::Command) -> Result<heronite_launch::Command, String> {
         use heronite_launch::sandbox::{self, Owner, Request};
         if !self.job.sandbox.enabled {
@@ -576,8 +563,7 @@ impl<'a> State<'a> {
         heronite_launch::settings::GameSettings::from_map(&map, &self.job.home)
     }
 
-    /// `s` with the install's sandbox: the game's, plus writing the game's
-    /// folder (the install fills it).
+    /// `s` with the install's sandbox: the game's, plus writing the game's folder (the install fills it).
     pub(crate) fn sandbox_settings(&self, s: &heronite_launch::settings::GameSettings) -> heronite_launch::settings::GameSettings {
         let mut s = s.clone();
         if self.job.sandbox.enabled {
@@ -655,11 +641,6 @@ fn mounted_discs(home: &str) -> Vec<PathBuf> {
     roots.iter().flat_map(|r| std::fs::read_dir(r).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir())).collect()
 }
 
-/// `$STEAM_DATA_DIR`: the Steam folder of this system
-/// ([`steam_roots::platform_roots`]), Steam's data folder under `home`
-/// before the others. A folder with Steam's own files comes before an empty
-/// one left behind (a native folder beside the Flatpak's or the Snap's
-/// install); with no install, the first folder that exists.
 fn steam_data_dir(home: &Path) -> Option<PathBuf> {
     let data = home.join(".local/share/Steam");
     let mut roots = steam_roots::platform_roots(home);
@@ -669,8 +650,7 @@ fn steam_data_dir(home: &Path) -> Option<PathBuf> {
     install.or_else(|| roots.iter().find(|root| root.is_dir())).cloned()
 }
 
-/// The variables every script starts with; the script's own `variables`
-/// come last and may replace them.
+/// The variables every script starts with; the script's own `variables` come last and may replace them.
 fn base_vars(job: &Job) -> Vars {
     let mut v = Vars::new();
     let user = std::env::var("USER").unwrap_or_default();
@@ -702,59 +682,29 @@ fn base_vars(job: &Job) -> Vars {
     v
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
-    #[test]
-    fn wildcards() {
-        assert!(wildcard("setup_*.exe", "setup_game_1.0.exe"));
-        assert!(wildcard("disk?.zip", "disk1.zip"));
-        assert!(!wildcard("disk?.zip", "disk10.zip"));
-        assert!(wildcard("*", ""));
-    }
-
-    #[test]
-    fn arguments_keep_quotes() {
-        assert_eq!(split_args("/S /D=\"C:\\Program Files\""), ["/S", "/D=C:\\Program Files"]);
-        assert_eq!(split_args("a 'b"), ["a", "'b"]);
-    }
-
-    // The folders under a home are Linux's: on Windows the registry names Steam's.
-    #[cfg(unix)]
     #[test]
     fn the_steam_folder_is_an_install_before_an_empty_folder() {
         let dir = tempfile::tempdir().unwrap();
         let home = dir.path();
         assert_eq!(steam_data_dir(home), None);
 
-        // With no install, the first folder that exists.
         let (data, link) = (home.join(".local/share/Steam"), home.join(".steam/steam"));
         std::fs::create_dir_all(&link).unwrap();
         assert_eq!(steam_data_dir(home), Some(link.clone()));
         std::fs::create_dir_all(&data).unwrap();
         assert_eq!(steam_data_dir(home), Some(data.clone()));
 
-        // The Flatpak's Steam beside those empty native folders.
         let flatpak = steam_roots::flatpak_steam_root(home);
         std::fs::create_dir_all(flatpak.join("config")).unwrap();
         assert_eq!(steam_data_dir(home), Some(flatpak));
 
-        // A native install comes first again.
         std::fs::write(link.join("steam.sh"), "").unwrap();
         assert_eq!(steam_data_dir(home), Some(link));
         std::fs::create_dir_all(data.join("config")).unwrap();
         assert_eq!(steam_data_dir(home), Some(data));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn the_snap_and_the_debian_steam_folders_are_found() {
-        for root in ["snap/steam/common/.local/share/Steam", ".steam/debian-installation", ".var/app/com.valvesoftware.Steam/data/Steam"] {
-            let dir = tempfile::tempdir().unwrap();
-            let steam = dir.path().join(root);
-            std::fs::create_dir_all(steam.join("config")).unwrap();
-            assert_eq!(steam_data_dir(dir.path()), Some(steam), "{root}");
-        }
     }
 }

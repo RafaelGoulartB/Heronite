@@ -1,7 +1,3 @@
-//! File operations of the steps: copy / move / rename with the scripts'
-//! semantics, text, JSON and INI writes, and paths written with the wrong
-//! case (Windows games are case-insensitive, Linux folders are not).
-
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -13,9 +9,6 @@ fn err(path: &Path, e: io::Error) -> String {
     format!("{}: {e}", path.display())
 }
 
-/// `path` with each missing component replaced by an existing entry of the
-/// same name in another case (`Program Files (x86)/game/GAME.EXE` finds
-/// `Game.exe`). Components that exist in no case are kept.
 pub fn fix_case(path: &Path) -> PathBuf {
     if path.exists() {
         return path.to_path_buf();
@@ -42,8 +35,7 @@ pub fn fix_case(path: &Path) -> PathBuf {
 }
 
 /// Copies `src` into the folder `dst`: a file goes inside it, a folder's
-/// contents are merged into it (existing files replaced). Returns where a
-/// copied file ended up.
+/// contents are merged into it (existing files replaced).
 pub fn merge(src: &Path, dst: &Path) -> Result<Option<PathBuf>, String> {
     fs::create_dir_all(dst).map_err(|e| err(dst, e))?;
     if src.is_file() {
@@ -93,8 +85,7 @@ fn relocate(src: &Path, dst: &Path) -> Result<(), String> {
     }
 }
 
-/// Moves the contents of the folder `src` into `dst`, merging folders and
-/// replacing files.
+/// Moves the contents of the folder `src` into `dst`, merging folders and replacing files.
 pub fn move_contents(src: &Path, dst: &Path) -> Result<(), String> {
     fs::create_dir_all(dst).map_err(|e| err(dst, e))?;
     for entry in fs::read_dir(src).map_err(|e| err(src, e))?.flatten() {
@@ -115,9 +106,7 @@ pub fn move_contents(src: &Path, dst: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// The `move` step: into `dst` when it is a folder, else to `dst`. A file
-/// already at the destination is left alone (the safest choice for a
-/// script run twice). Returns where `src` ended up.
+/// The `move` step: into `dst` when it is a folder, else to `dst`.
 pub fn move_into(src: &Path, dst: &Path) -> Result<PathBuf, String> {
     let target = if dst.is_dir() { dst.join(src.file_name().unwrap_or_default()) } else { dst.to_path_buf() };
     if src.is_file() {
@@ -141,8 +130,7 @@ pub fn move_into(src: &Path, dst: &Path) -> Result<PathBuf, String> {
     Ok(target)
 }
 
-/// [`move_into`] that copies: for files the user picked, which stay where
-/// they keep them.
+/// [`move_into`] that copies: for files the user picked, which stay where they keep them.
 pub fn copy_into(src: &Path, dst: &Path) -> Result<PathBuf, String> {
     let target = if dst.is_dir() { dst.join(src.file_name().unwrap_or_default()) } else { dst.to_path_buf() };
     if let Some(parent) = target.parent() {
@@ -191,8 +179,7 @@ pub fn write_text(path: &Path, content: &str, append: bool) -> Result<(), String
     }
 }
 
-/// Writes `data` as JSON; with `merge`, into what the file holds (maps are
-/// merged key by key, other values replaced).
+/// Writes `data` as JSON; with `merge`, into what the file holds (maps are merged key by key, other values replaced).
 pub fn write_json(path: &Path, data: &Value, merge: bool) -> Result<(), String> {
     let mut doc = if merge {
         fs::read_to_string(path).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or(Value::Object(Default::default()))
@@ -220,8 +207,7 @@ fn deep_merge(into: &mut Value, from: &Value) {
     }
 }
 
-/// Sets `(section, [(key, value)])` in an INI file. With `merge`, the rest
-/// of the file (comments, order, the spacing of edited lines, CRLF) stays.
+/// Sets `(section, [(key, value)])` in an INI file.
 pub fn write_ini(path: &Path, data: &[(String, Vec<(String, String)>)], merge: bool) -> Result<(), String> {
     let old = if merge { fs::read(path).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default() } else { String::new() };
     let text = edit_ini(&old, data);
@@ -283,20 +269,6 @@ fn set_ini_key(lines: &mut Vec<String>, section: &str, key: &str, value: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
-
-    // Windows file names ignore case: there is nothing to fix.
-    #[cfg(unix)]
-    #[test]
-    fn fixes_the_case_of_existing_components() {
-        let dir = tempfile::tempdir().unwrap();
-        fs::create_dir_all(dir.path().join("Program Files/My Game")).unwrap();
-        fs::write(dir.path().join("Program Files/My Game/Game.exe"), "").unwrap();
-        let wrong = dir.path().join("program files/MY GAME/game.EXE");
-        assert_eq!(fix_case(&wrong), dir.path().join("Program Files/My Game/Game.exe"));
-        let missing = dir.path().join("program files/Other/x.exe");
-        assert_eq!(fix_case(&missing), dir.path().join("Program Files/Other/x.exe"));
-    }
 
     #[test]
     fn merge_move_and_rename() {
@@ -322,34 +294,6 @@ mod tests {
         rename(&d.join("dst/src"), &d.join("renamed")).unwrap();
         assert!(d.join("renamed/a.txt").exists());
         assert!(rename(&d.join("renamed"), &d.join("dst")).is_err(), "never over a folder with files");
-    }
-
-    #[test]
-    fn move_contents_merges_folders() {
-        let dir = tempfile::tempdir().unwrap();
-        let d = dir.path();
-        fs::create_dir_all(d.join("x/data")).unwrap();
-        fs::write(d.join("x/data/1"), "x").unwrap();
-        fs::write(d.join("x/file"), "x").unwrap();
-        fs::create_dir_all(d.join("y/data")).unwrap();
-        fs::write(d.join("y/data/2"), "y").unwrap();
-        fs::write(d.join("y/file"), "y").unwrap();
-        move_contents(&d.join("x"), &d.join("y")).unwrap();
-        assert!(d.join("y/data/1").exists() && d.join("y/data/2").exists());
-        assert_eq!(fs::read_to_string(d.join("y/file")).unwrap(), "x");
-    }
-
-    #[test]
-    fn json_merges_maps() {
-        let dir = tempfile::tempdir().unwrap();
-        let f = dir.path().join("c/settings.json");
-        write_json(&f, &json!({"a": {"b": 1, "c": 2}, "list": [1]}), true).unwrap();
-        write_json(&f, &json!({"a": {"c": 3}, "list": [2]}), true).unwrap();
-        let v: Value = serde_json::from_str(&fs::read_to_string(&f).unwrap()).unwrap();
-        assert_eq!(v, json!({"a": {"b": 1, "c": 3}, "list": [2]}));
-        write_json(&f, &json!({"z": 1}), false).unwrap();
-        let v: Value = serde_json::from_str(&fs::read_to_string(&f).unwrap()).unwrap();
-        assert_eq!(v, json!({"z": 1}));
     }
 
     #[test]

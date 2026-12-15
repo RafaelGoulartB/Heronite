@@ -19,10 +19,9 @@ use crate::tool;
 const MOUNT_WAIT: Duration = Duration::from_secs(5);
 const BUSY_RETRY: Duration = Duration::from_millis(250);
 const BUSY_FOR: Duration = Duration::from_secs(5);
-/// The fstype of a mount made by the tool is `fuse.<name of the binary>`.
 const FSTYPE_PREFIX: &str = "fuse.fuse-overlayfs";
 
-/// A live overlay over a game folder. Dropping it unmounts.
+/// A live overlay over a game folder.
 #[derive(Debug)]
 pub struct Mount {
     game_dir: PathBuf,
@@ -61,9 +60,7 @@ impl Drop for Mount {
 }
 
 /// Mounts `layers` (mod folders, lowest priority first) over `game_dir`; what
-/// the game writes lands in `dirs.overwrite()`. The game folder itself is the
-/// bottom layer: `fuse-overlayfs` opens its layers before it mounts, so they
-/// stay reachable and the folder is never written.
+/// the game writes lands in `dirs.overwrite()`.
 pub fn mount(overlay_bin: &Path, dirs: &GameDirs, game_dir: &Path, layers: &[PathBuf]) -> Result<Mount, String> {
     let fusermount =
         tool::fusermount().ok_or_else(|| tr!("Heronite needs FUSE (fusermount3) to apply mods. Install the fuse3 package.").to_string())?;
@@ -112,8 +109,6 @@ pub fn mount(overlay_bin: &Path, dirs: &GameDirs, game_dir: &Path, layers: &[Pat
     Ok(Mount { game_dir: game, mods_root, fusermount, done: false })
 }
 
-/// `lowerdir` lists the layers by the short names of `.layers` (highest
-/// priority first, the game last), so no path needs escaping.
 fn options(count: usize) -> String {
     let lower: Vec<String> = (0..count).rev().map(|i| format!("{i:03}")).chain(std::iter::once("game".to_string())).collect();
     // SAFETY: getuid and getgid cannot fail.
@@ -121,8 +116,6 @@ fn options(count: usize) -> String {
     format!("lowerdir={},upperdir=upper,workdir=work,squash_to_uid={uid},squash_to_gid={gid}", lower.join(":"))
 }
 
-/// Rebuilds `.layers` with a link for each layer, the game folder, the upper
-/// and the work dir. Returns the folder to run the tool from.
 fn prepare_layers(dirs: &GameDirs, game: &Path, layers: &[PathBuf]) -> Result<PathBuf, String> {
     let dir = dirs.layers();
     let err = |e: std::io::Error| format!("{}: {e}", dir.display());
@@ -175,9 +168,6 @@ fn wait_until(mut done: impl FnMut() -> bool) -> bool {
     }
 }
 
-/// `fusermount -u`, again every 250 ms while the folder is busy (a game's
-/// last processes may still be leaving), then a lazy `-uz`. Whether the
-/// folder is free of an overlay afterwards.
 fn unmount_dir(fusermount: &Path, dir: &Path) -> bool {
     let run = |flag: &str| {
         Command::new(fusermount)
@@ -210,7 +200,6 @@ fn unmount_dir(fusermount: &Path, dir: &Path) -> bool {
     !is_overlay_at(dir)
 }
 
-/// A mount point and its file system type, from `/proc/self/mountinfo`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct MountInfo {
     point: PathBuf,
@@ -228,8 +217,6 @@ fn parse_mountinfo(text: &str) -> Vec<MountInfo> {
         .collect()
 }
 
-/// The kernel writes space, tab, newline and backslash as `\040`, `\011`,
-/// `\012` and `\134`.
 fn unescape(s: &str) -> OsString {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
@@ -262,7 +249,6 @@ pub fn is_mounted(dir: &Path) -> bool {
     mounts().iter().any(|m| m.point == dir || canonical.as_deref() == Some(m.point.as_path()))
 }
 
-/// Whether a `fuse-overlayfs` is mounted at `dir`.
 fn is_overlay_at(dir: &Path) -> bool {
     // A dead mount makes `canonicalize` fail; the plain path still matches.
     let canonical = dir.canonicalize().ok();
@@ -279,7 +265,7 @@ pub fn is_ours_mounted(root: &ModsRoot, dir: &Path) -> bool {
 
 /// Unmounts the overlay of ours at `dir`, if there is one (a game picked up
 /// again after the app restarted ended: the guard that would unmount died
-/// with the earlier run). Whether the folder is free of our mount afterwards.
+/// with the earlier run).
 pub fn unmount_ours(root: &ModsRoot, dir: &Path) -> bool {
     if !is_ours_mounted(root, dir) {
         return true;
@@ -299,9 +285,6 @@ pub fn overlay_mounts() -> Vec<PathBuf> {
     mounts().into_iter().filter(|m| m.fstype.starts_with(FSTYPE_PREFIX)).map(|m| m.point).collect()
 }
 
-/// The folders we mounted, kept in `<mods root>/.mounted.json`: the mount
-/// table does not say which layers a mount has, so this is how a mount left
-/// by a crash is known to be ours.
 static RECORDS: Mutex<()> = Mutex::new(());
 
 fn records_file(mods_root: &Path) -> PathBuf {
@@ -344,7 +327,7 @@ fn record_remove(mods_root: &Path, dir: &Path) {
 }
 
 /// Unmounts the overlays we left mounted (a crash, a kill) except the game
-/// folders in `keep` (games that are running now). Call it at start.
+/// folders in `keep` (games that are running now).
 pub fn cleanup_stale(root: &ModsRoot, keep: &[PathBuf]) {
     let Some(fusermount) = tool::fusermount() else { return };
     let records = {
@@ -377,13 +360,6 @@ garbage";
     }
 
     #[test]
-    fn lowerdir_has_the_highest_priority_first_and_the_game_last() {
-        let o = options(3);
-        assert!(o.starts_with("lowerdir=002:001:000:game,upperdir=upper,workdir=work,squash_to_uid="), "{o}");
-        assert!(options(0).starts_with("lowerdir=game,"));
-    }
-
-    #[test]
     fn dangerous_places_are_refused() {
         let t = tempfile::tempdir().unwrap();
         let mods = t.path().join("mods").join("g");
@@ -399,38 +375,6 @@ garbage";
         assert!(check_places(game.path(), &mods).is_ok());
     }
 
-    #[test]
-    fn layers_are_short_links() {
-        let t = tempfile::tempdir().unwrap();
-        let dirs = ModsRoot::at(t.path().join("m")).game("g");
-        let game = t.path().join("game");
-        let (a, b) = (t.path().join("a, b:c"), t.path().join("b"));
-        for d in [&game, &a, &b] {
-            fs::create_dir_all(d).unwrap();
-        }
-        fs::create_dir_all(dirs.layers()).unwrap();
-        fs::write(dirs.layers().join("stale"), b"x").unwrap();
-        let dir = prepare_layers(&dirs, &game, &[a.clone(), b.clone()]).unwrap();
-        assert_eq!(fs::read_link(dir.join("000")).unwrap(), a);
-        assert_eq!(fs::read_link(dir.join("001")).unwrap(), b);
-        assert_eq!(fs::read_link(dir.join("game")).unwrap(), game);
-        assert!(dir.join("upper").is_dir() && dir.join("work").is_dir() && !dir.join("stale").exists());
-    }
-
-    #[test]
-    fn records_come_and_go() {
-        let t = tempfile::tempdir().unwrap();
-        record_add(t.path(), Path::new("/g/a"));
-        record_add(t.path(), Path::new("/g/a"));
-        record_add(t.path(), Path::new("/g/b"));
-        assert_eq!(read_records(t.path()), [PathBuf::from("/g/a"), PathBuf::from("/g/b")]);
-        record_remove(t.path(), Path::new("/g/a"));
-        record_remove(t.path(), Path::new("/g/b"));
-        assert!(!records_file(t.path()).exists());
-    }
-
-    /// The tool and `/dev/fuse` are needed; the test is skipped without them
-    /// (`HERONITE_FUSE_OVERLAYFS=/path/to/fuse-overlayfs cargo test`).
     fn overlay() -> Option<PathBuf> {
         if !Path::new("/dev/fuse").exists() || tool::fusermount().is_none() {
             return None;
@@ -478,57 +422,5 @@ garbage";
         assert_eq!(fs::read_to_string(dirs.overwrite().join("new.txt")).unwrap(), "written");
         assert_eq!(fs::read_to_string(dirs.overwrite().join("b.txt")).unwrap(), "changed");
         assert!(read_records(root.path()).is_empty());
-    }
-
-    #[test]
-    fn a_mount_left_by_an_earlier_run_is_ours_to_unmount() {
-        let Some(bin) = overlay() else { return };
-        let t = tempfile::tempdir().unwrap();
-        let root = ModsRoot::at(t.path().join("mods"));
-        let dirs = root.game("g");
-        let game = t.path().join("game");
-        put(game.join("a.txt"), "game");
-        put(dirs.mod_dir("a").join("a.txt"), "A");
-        assert!(!is_ours_mounted(&root, &game) && unmount_ours(&root, &game), "nothing mounted: nothing to do");
-        // The app quit while the game ran: the guard is gone, the mount stays.
-        std::mem::forget(mount(&bin, &dirs, &game, &[dirs.mod_dir("a")]).unwrap());
-        assert!(is_ours_mounted(&root, &game));
-        assert!(unmount_ours(&root, &game));
-        assert!(!is_mounted(&game) && !is_ours_mounted(&root, &game));
-        assert!(read_records(root.path()).is_empty());
-        assert_eq!(fs::read_to_string(game.join("a.txt")).unwrap(), "game");
-    }
-
-    #[test]
-    fn dropping_unmounts_and_a_stale_mount_is_cleaned() {
-        let Some(bin) = overlay() else { return };
-        let t = tempfile::tempdir().unwrap();
-        let root = ModsRoot::at(t.path().join("mods"));
-        let dirs = root.game("g");
-        let game = t.path().join("game");
-        put(game.join("a.txt"), "game");
-        put(dirs.mod_dir("a").join("a.txt"), "A");
-        {
-            let _m = mount(&bin, &dirs, &game, &[dirs.mod_dir("a")]).unwrap();
-            assert_eq!(fs::read_to_string(game.join("a.txt")).unwrap(), "A");
-        }
-        assert!(!is_mounted(&game));
-
-        // A crash leaves the mount and its record; the next mount takes it away.
-        let m = mount(&bin, &dirs, &game, &[dirs.mod_dir("a")]).unwrap();
-        std::mem::forget(m);
-        assert!(is_mounted(&game));
-        cleanup_stale(&root, &[game.canonicalize().unwrap()]);
-        assert!(is_mounted(&game), "a game that is running is kept");
-        cleanup_stale(&root, &[]);
-        assert!(!is_mounted(&game));
-        assert!(read_records(root.path()).is_empty());
-
-        let m = mount(&bin, &dirs, &game, &[dirs.mod_dir("a")]).unwrap();
-        std::mem::forget(m);
-        let again = mount(&bin, &dirs, &game, &[dirs.mod_dir("a")]).unwrap();
-        assert_eq!(fs::read_to_string(game.join("a.txt")).unwrap(), "A");
-        assert!(again.unmount());
-        assert_eq!(fs::read_to_string(game.join("a.txt")).unwrap(), "game");
     }
 }

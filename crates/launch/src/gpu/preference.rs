@@ -1,27 +1,6 @@
-//! Windows' own choice of graphics card for a program: the value named by
-//! the program's full path under `HKCU\Software\Microsoft\DirectX\UserGpuPreferences`,
-//! which Settings → Display → Graphics writes. Its data is a list of
-//! `name=value;` fields; `GpuPreference=1;` is "Power saving" and
-//! `GpuPreference=2;` "High performance" (other fields, like
-//! `AutoHDREnable` or `SwapEffectUpgradeEnable`, are other settings of the
-//! same page and are kept as they are).
-//!
-//! A game set to a [`Preference`] in its GPU tab ([`KEY_PREFERENCE`]) gets
-//! the value for the program Heronite actually starts, right before it starts
-//! ([`apply`]), and the value goes back to what it was once the game is over
-//! ([`restore`]): put back when there was one, removed when there was none.
-//! It goes back only while it still holds what Heronite wrote, so a choice
-//! made in Windows' Settings meanwhile is never overwritten.
-//!
-//! What Heronite wrote and what it replaced are kept in
-//! `local_library/gpu-preferences.json` before the registry is touched, so a
-//! session the app could not finish (it crashed, the computer went off) is
-//! put back later: when the game is picked up again and ends, at the next
-//! start of the app ([`restore_all_except`]), or at the next launch of the
-//! same program.
-//!
-//! Every registry access goes through [`Registry`]: [`SystemRegistry`] in
-//! the app, [`FakeRegistry`] in tests, which never touch the real one.
+//! Windows' own choice of graphics card for a program: the value named by the program's full path
+//! under `HKCU\Software\Microsoft\DirectX\UserGpuPreferences`, which Settings → Display → Graphics
+//! writes.
 
 use std::collections::BTreeMap;
 use std::io;
@@ -41,14 +20,12 @@ pub const KEY_PREFERENCE: &str = "heroniteGpuPreference";
 /// Where Windows keeps the per-program values (under `HKEY_CURRENT_USER`).
 pub const REGISTRY_KEY: &str = r"Software\Microsoft\DirectX\UserGpuPreferences";
 
-/// The field of the value that holds the choice.
 const FIELD: &str = "GpuPreference";
 
 /// The card a game asks Windows for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Preference {
-    /// Nothing is written: whatever Windows (or the user, in its Settings)
-    /// decides for the program.
+    /// Nothing is written: whatever Windows (or the user, in its Settings) decides for the program.
     #[default]
     System,
     /// `GpuPreference=1;`: the integrated card of a laptop.
@@ -84,8 +61,7 @@ impl Preference {
 
 /// The per-program values of the registry.
 pub trait Registry: Send + Sync {
-    /// The data of `exe`'s value; `None` when there is none. A value of
-    /// another type than text is an error: it is not Heronite's to replace.
+    /// The data of `exe`'s value; `None` when there is none.
     fn read(&self, exe: &str) -> io::Result<Option<String>>;
     fn write(&self, exe: &str, data: &str) -> io::Result<()>;
     fn delete(&self, exe: &str) -> io::Result<()>;
@@ -131,7 +107,7 @@ impl Registry for SystemRegistry {
     }
 }
 
-/// A registry in memory, for tests. Names are compared without case.
+/// A registry in memory, for tests.
 #[derive(Default)]
 pub struct FakeRegistry {
     values: Mutex<BTreeMap<String, (String, String)>>,
@@ -186,8 +162,7 @@ impl Registry for FakeRegistry {
     }
 }
 
-/// `current` with its `GpuPreference` set to `value`; the other fields stay,
-/// in their order. Every field ends with `;`, as Windows writes them.
+/// `current` with its `GpuPreference` set to `value`; the other fields stay, in their order.
 pub fn with_preference(current: Option<&str>, value: u32) -> String {
     let ours = format!("{FIELD}={value}");
     let mut fields: Vec<String> = current.unwrap_or("").split(';').map(str::trim).filter(|f| !f.is_empty()).map(str::to_string).collect();
@@ -207,9 +182,8 @@ fn is_field(field: &str) -> bool {
     field.split_once('=').is_some_and(|(k, _)| k.trim().eq_ignore_ascii_case(FIELD))
 }
 
-/// The value name for a program the launch starts: a full path to an `.exe`
-/// with Windows' separators. `None` for anything else (a command found on
-/// `PATH`, a script, a URI), which the value cannot name.
+/// The value name for a program the launch starts: a full path to an `.exe` with Windows'
+/// separators.
 pub fn target_exe(program: &str) -> Option<String> {
     let path = program.trim().trim_matches('"').replace('/', "\\");
     let b = path.as_bytes();
@@ -225,25 +199,20 @@ pub fn ledger_path(paths: &DataPaths) -> PathBuf {
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct LedgerFile {
-    /// By the program's path in lower case.
     #[serde(default)]
     written: BTreeMap<String, Written>,
     #[serde(flatten)]
     extra: Map<String, Value>,
 }
 
-/// One value Heronite wrote and has not put back yet.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Written {
     exe: String,
-    /// The data Heronite wrote.
     wrote: String,
-    /// The data before; `None`: there was no value.
     previous: Option<String>,
 }
 
-/// One change at a time to the file and the registry, across sessions.
 static LOCK: Mutex<()> = Mutex::new(());
 
 /// What [`apply`] did.
@@ -255,17 +224,15 @@ pub enum Applied {
     AlreadySet,
 }
 
-/// Sets `exe`'s value to ask for `preference`'s card, right before the game
-/// starts. Nothing is written for [`Preference::System`].
+/// Sets `exe`'s value to ask for `preference`'s card, right before the game starts.
 pub fn apply(reg: &dyn Registry, file: &Path, exe: &str, preference: Preference) -> anyhow::Result<Applied> {
     let Some(value) = preference.value() else { return Ok(Applied::AlreadySet) };
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let key = exe.to_lowercase();
     let mut f: LedgerFile = json_store::read(file)?;
     let current = reg.read(exe)?;
-    // Left by a session that could not put it back: what was there before
-    // that session is still what goes back. A value changed since is the
-    // user's.
+    // Left by a session that could not put it back: what was there before that session is still
+    // what goes back.
     let stale = f.written.remove(&key).filter(|w| current.as_deref() == Some(w.wrote.as_str()));
     let previous = match &stale {
         Some(w) => w.previous.clone(),
@@ -299,13 +266,12 @@ pub enum Restored {
     PutBack,
     /// There was no value before: it is gone again.
     Removed,
-    /// The value changed since Heronite wrote it (in Windows' Settings): it
-    /// stays as it is.
+    /// The value changed since Heronite wrote it (in Windows' Settings): it stays as it is.
     LeftAlone,
 }
 
-/// Puts `exe`'s value back after the game, if Heronite wrote it and it still
-/// holds what Heronite wrote.
+/// Puts `exe`'s value back after the game, if Heronite wrote it and it still holds what Heronite
+/// wrote.
 pub fn restore(reg: &dyn Registry, file: &Path, exe: &str) -> anyhow::Result<Restored> {
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut f: LedgerFile = json_store::read(file)?;
@@ -326,9 +292,8 @@ fn put_back(reg: &dyn Registry, w: &Written) -> io::Result<Restored> {
     }
 }
 
-/// Puts back every value of a session that ended without doing it, except
-/// the programs of games that still run (`running`). Called when the app
-/// starts. Returns the programs put back or left alone.
+/// Puts back every value of a session that ended without doing it, except the programs of games
+/// that still run (`running`).
 pub fn restore_all_except(reg: &dyn Registry, file: &Path, running: &dyn Fn(&str) -> bool) -> Vec<(String, Restored)> {
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut f: LedgerFile = match json_store::read(file) {
@@ -363,8 +328,6 @@ pub fn restore_all_except(reg: &dyn Registry, file: &Path, running: &dyn Fn(&str
 }
 
 /// Asks the runtime to set the value for the program it starts (Windows).
-/// Not for a game another program starts (a store client, Steam): the
-/// program that runs it is not the one Heronite starts. Nor for emulators.
 pub fn attach(plan: &mut LaunchPlan, g: &Gpu) {
     attach_on(plan, g, cfg!(windows));
 }

@@ -1,8 +1,3 @@
-//! The Details tab: the metadata form and the time played, their dirty
-//! check and saving. A change saves by itself a moment after the last
-//! keystroke ([`SAVE_DELAY`]); closing the drawer saves what is pending
-//! first, and "Undo" puts back what the drawer opened with.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -69,7 +64,6 @@ pub(super) fn form_from(title: &str, md: Option<&CollectionGameMetadata>, meta: 
     }
 }
 
-/// The patch sets at least one field.
 fn changes_anything(p: &DetailsPatch) -> bool {
     [&p.title, &p.sort_name, &p.notes, &p.description, &p.release_date, &p.series].iter().any(|f| f.is_some())
         || [&p.developers, &p.publishers, &p.genres, &p.themes, &p.game_modes, &p.platforms, &p.features, &p.websites]
@@ -78,7 +72,6 @@ fn changes_anything(p: &DetailsPatch) -> bool {
         || p.critic_score.is_some()
 }
 
-/// How long after the last change the Details tab saves.
 const SAVE_DELAY: Duration = Duration::from_millis(700);
 
 fn split_list(value: &str) -> Vec<String> {
@@ -104,7 +97,6 @@ pub(super) struct Details {
     pub(super) score: Entity<InputState>,
     pub(super) websites: Entity<InputState>,
     pub(super) notes: Entity<TextareaState>,
-    /// In [`TAG_FIELDS`] order.
     pub(super) tags: Vec<Entity<TagField>>,
     /// Time played (`store/timestamp.json` `totalPlayed`): hours and minutes.
     pub(super) hours: Entity<InputState>,
@@ -366,7 +358,6 @@ impl GameSettingsDialog {
         cx.notify();
     }
 
-    /// "Fetch metadata": the Collection metadata dialog over this one.
     fn open_metadata(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (ctx, game) = (self.ctx.clone(), self.game.clone());
         let view = cx.new(|cx| MetadataDialog::new(ctx, game, window, cx));
@@ -375,8 +366,6 @@ impl GameSettingsDialog {
         cx.notify();
     }
 
-    /// After Apply: the cover, background and form show what was fetched
-    /// (the form only when nothing in it was edited yet).
     fn on_metadata_event(&mut self, view: &Entity<MetadataDialog>, ev: &DialogEvent, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(ev, DialogEvent::Changed | DialogEvent::ChangedAndClose) {
             // Pictures set in its "More options…".

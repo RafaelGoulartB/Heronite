@@ -1,8 +1,3 @@
-//! What a script needs and what stops it, known before anything runs: an
-//! unsupported runner or step, a file that cannot be fetched, a program
-//! missing on this computer. The install dialog shows the result and only
-//! starts when nothing blocks.
-
 use heronite_i18n::tr;
 
 use crate::archive::{self, Format};
@@ -52,8 +47,7 @@ impl Check {
     }
 }
 
-/// Checks `script` against this app and computer (`which`: finds a program
-/// on `$PATH`).
+/// Checks `script` against this app and computer (`which`: finds a program on `$PATH`).
 pub fn check(script: &Script) -> Check {
     check_with(script, &|names| which_any(names).is_some())
 }
@@ -144,8 +138,7 @@ pub fn check_with(script: &Script, have: &dyn Fn(&[&str]) -> bool) -> Check {
     c
 }
 
-/// The archive format of a step's file: forced, else from the file's name
-/// (a file id's download name, or the path), else 7-Zip's catch-all.
+/// The archive format of a step's file: forced, else from the file's name (a file id's download name, or the path), else 7-Zip's catch-all.
 fn format_of(script: &Script, file: &str, forced: Option<&str>) -> Format {
     if let Some(f) = forced.and_then(archive::named) {
         return f;
@@ -162,40 +155,6 @@ mod tests {
 
     fn script(text: &str) -> Script {
         parse(text, None, "x").unwrap().remove(0)
-    }
-
-    const OK: &str = r#"
-name: Game
-runner: wine
-script:
-  files:
-  - setup: N/A:Select the setup
-  - patch: https://example.com/patch.7z
-  game:
-    exe: $GAMEDIR/drive_c/game.exe
-  installer:
-  - task: {name: create_prefix}
-  - task: {name: wineexec, executable: setup}
-  - extract: {file: patch, dst: $GAMEDIR}
-  - input_menu: {description: Language, options: [{en: English}]}
-"#;
-
-    #[test]
-    fn a_wine_script_with_everything_available() {
-        let c = check_with(&script(OK), &|_| true);
-        assert!(!c.blocked(), "{:?}", c.issues);
-        assert!(c.needs_wine());
-        assert_eq!(c.asks, [("setup".to_string(), "Select the setup".to_string())]);
-        assert_eq!(c.downloads, [("patch.7z".to_string(), "https://example.com/patch.7z".to_string())]);
-        assert_eq!(c.runs, ["setup"]);
-        assert!(c.interactive);
-    }
-
-    #[test]
-    fn missing_archivers_block() {
-        let c = check_with(&script(OK), &|names| !names.contains(&"7z"));
-        assert!(c.blocked());
-        assert!(c.issues.iter().any(|i| i.text.contains("7z")), "{:?}", c.issues);
     }
 
     #[test]

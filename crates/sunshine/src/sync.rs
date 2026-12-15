@@ -1,15 +1,3 @@
-//! Brings the host's application list in line with the entries Heronite
-//! wants there. Only applications with Heronite's marker are changed or
-//! removed; the user's own are never touched.
-//!
-//! Sunshine addresses applications by their place in the list and sorts
-//! the list by name after every save, so the list is read again before
-//! each change that needs an index. Apollo addresses them by `uuid`,
-//! which travels with the application, so the same reads are harmless
-//! there. Either way the changes are addressed by [`Place`], deletions
-//! go last and from the highest index down: a deletion keeps the order
-//! of the rest.
-
 use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
@@ -31,7 +19,6 @@ impl Report {
     }
 }
 
-/// The index of the first application marked `id`.
 fn find(apps: &[Value], id: &str) -> Option<usize> {
     apps.iter().position(|a| marker(a) == Some(id))
 }

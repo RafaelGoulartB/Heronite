@@ -1,6 +1,5 @@
-//! An extension as a metadata source: [`ScriptSource`] runs its script for
-//! a lookup, a search or a test; [`BrokenExtension`] stands for one that
-//! could not be loaded, so Settings can show it and why.
+//! An extension as a metadata source: [`ScriptSource`] runs its script for a lookup, a search or a
+//! test.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -28,10 +27,7 @@ pub struct ScriptSource {
     script: Script,
     rate: Arc<RateLimiter>,
     limits: Limits,
-    /// Hosts its pictures may come from: its hosts and image hosts.
     pictures: Vec<HostRule>,
-    /// Its installed folder, where the failing state is kept, and the
-    /// SHA-256 of the package it was loaded from.
     dir: Option<(PathBuf, String)>,
     in_a_row: AtomicU32,
     failing: Mutex<Option<String>>,
@@ -83,7 +79,6 @@ impl ScriptSource {
         &self.manifest
     }
 
-    /// The `ctx` of a call: its own options' values, the interface language.
     fn env(&self, ctx: &SourceContext<'_>, language: Option<&str>) -> HostEnv {
         let settings: Map<String, Value> = option_values(ctx.paths, ctx.settings(), &self.descriptor)
             .into_iter()
@@ -106,19 +101,16 @@ impl ScriptSource {
         }
     }
 
-    /// Whether a setting it cannot be asked without is empty.
     fn lacks_required(&self, ctx: &SourceContext<'_>) -> bool {
         option_values(ctx.paths, ctx.settings(), &self.descriptor).iter().any(|(o, v)| o.required && v.as_text().trim().is_empty())
     }
 
-    /// Counts a failure towards stopping the extension; a success resets the count.
     fn account<T>(&self, what: &str, out: Result<T, CallError>) -> Result<T, CallError> {
         match &out {
             Ok(_) => self.in_a_row.store(0, Ordering::Relaxed),
             Err(e) if e.is_failure() => {
                 log::warn!("Extension {} failed ({what}): {}", self.descriptor.id, one_line(&scrub(&e.to_string())));
                 let n = self.in_a_row.fetch_add(1, Ordering::Relaxed) + 1;
-                // A thread left running is not asked to run another.
                 let stuck = matches!(e, CallError::Limit(Limit::Stuck, _));
                 if stuck || n >= self.limits.failures_in_a_row {
                     let why = scrub(&format!("{what}: {e}"));
@@ -136,7 +128,6 @@ impl ScriptSource {
         out
     }
 
-    /// Runs `f` in a session of a call with `ctx`, and counts its failure.
     fn session<T: Send + 'static>(
         &self,
         ctx: &SourceContext<'_>,
@@ -162,7 +153,6 @@ impl ScriptSource {
         ) else {
             return Lookup::NotFound;
         };
-        // A title match holds only if the record is the game the hit named.
         let by = match (by, hit) {
             (MatchedBy::ExactTitle, Some(h)) if !h.is_named(fetched.metadata.title.as_deref()) => {
                 if fetched.metadata.title.is_some() {
@@ -195,14 +185,11 @@ fn lookup_of<T>(out: Result<Lookup<T>, CallError>) -> Lookup<T> {
     match out {
         Ok(l) => l,
         Err(CallError::Unreachable(_)) => Lookup::Unreachable,
-        // Other extensions' stuck threads kept it from starting: not asked.
         Err(CallError::Busy(_)) => Lookup::Skipped,
         Err(_) => Lookup::NotFound,
     }
 }
 
-/// The code `manifest`'s `[ids] pattern` finds in `texts` (a game's
-/// title and file name), keyed by the extension's id.
 fn pattern_id<'a>(manifest: &Manifest, texts: impl IntoIterator<Item = &'a str>) -> Option<(String, String)> {
     let mut codes = manifest.id_pattern.as_ref()?.codes(texts);
     if codes.len() > 1 {
@@ -253,8 +240,6 @@ impl MetadataSource for ScriptSource {
         &self.descriptor
     }
 
-    /// Exactly one code of its `[ids] pattern` in the title or file name,
-    /// the code its script would get.
     fn claims(&self, game: &SourceGame) -> bool {
         let texts = [Some(game.title.as_str()), game.file_name.as_deref()];
         self.manifest.id_pattern.as_ref().is_some_and(|p| p.find(texts.into_iter().flatten()).is_some())
@@ -301,7 +286,6 @@ impl MetadataSource for ScriptSource {
         if self.lacks_required(ctx) {
             return Lookup::Skipped;
         }
-        // A code typed in the search is passed like one in a game's title.
         let ids: Map<String, Value> = pattern_id(&self.manifest, [query]).map(|(k, c)| (k, json!(c))).into_iter().collect();
         let input = json!({ "title": query, "ids": ids, "hashes": {} });
         let out = self.session(ctx, None, "search", move |calls| calls.call("find", Some(input)));
@@ -330,8 +314,6 @@ impl MetadataSource for ScriptSource {
         self.script.exports("test")
     }
 
-    /// `test(ctx)`: `true` (or nothing) is ok, `false` failed, a string is
-    /// what failed.
     fn test(&self, ctx: &SourceContext<'_>) -> Option<SourceTest> {
         if !self.has_test() {
             return None;

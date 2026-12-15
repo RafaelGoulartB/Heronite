@@ -1,19 +1,4 @@
-//! Controller input for the overlay. Linux reads evdev nodes and can grab
-//! them (`EVIOCGRAB`) while Guide is down or the overlay is open.
-//!
-//! Linux limits: a game using `hidraw` (SDL's HIDAPI drivers, Steam Input)
-//! is not affected by the grab; it also sees the initial Guide press.
-//! Steam Input's virtual pad copies a controller whose node we read too:
-//! its presses count only while no physical controller is connected (the
-//! Steam Deck), but it is grabbed with the others. So with Steam running, a
-//! Steam Deck or Steam Controller next to another controller does not drive
-//! the overlay: Steam's pads cannot be told apart.
-//!
-//! Windows polls documented XInput. Back+Start acts as Guide; neither that
-//! combination nor navigation is exclusive: the game can receive both. The
-//! open panel takes the foreground (`heronite_platform::overlay_window`),
-//! which keeps navigation out of the games that ignore the controller in the
-//! background (SDL, Unity and Unreal ones, most of them).
+//! Controller input for the overlay.
 
 // Unsupported systems use only the public input types.
 #[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
@@ -41,9 +26,7 @@ use std::path::PathBuf;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Controller {
     pub name: String,
-    /// Which device it is, for [`crate::controller::battery`].
     pub id: ControllerId,
-    /// Known Bluetooth address. `None` does not imply a wired connection.
     pub bluetooth: Option<String>,
 }
 

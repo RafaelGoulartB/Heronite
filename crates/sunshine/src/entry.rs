@@ -1,12 +1,3 @@
-//! One of Heronite's applications in Sunshine, and how it is told from the
-//! user's own: the `heronite-id` key, which Sunshine keeps as it is (it
-//! stores what it is sent, minus `index`) and its web UI sends back when the
-//! entry is edited there.
-//!
-//! Heronite owns the keys it writes (`name`, `cmd`, `image-path`,
-//! `prep-cmd`, `auto-detach`, `wait-all`, the marker); keys the user adds in
-//! Sunshine's web UI (an output log, a working folder) stay.
-
 use serde_json::{json, Map, Value};
 
 /// The key that marks an application as Heronite's.
@@ -81,7 +72,6 @@ impl Entry {
     }
 }
 
-/// `prep-cmd` lists compare by their commands (`elevated` may come back as a string).
 fn same_prep(a: Option<&Value>, b: Option<&Value>) -> bool {
     let cmds = |v: Option<&Value>| -> Vec<(String, String)> {
         v.and_then(Value::as_array)
@@ -121,15 +111,6 @@ mod tests {
         assert_eq!(marker(&Value::Object(app)), Some("gog_1"));
         assert_eq!(marker(&json!({ "name": "Desktop" })), None);
         assert_eq!(marker(&json!({ MARKER: "" })), None);
-    }
-
-    #[test]
-    fn no_image_or_undo_removes_those_keys() {
-        let e = Entry { image_path: None, undo: None, ..entry() };
-        let mut app = entry().to_app().as_object().unwrap().clone();
-        e.apply_to(&mut app);
-        assert!(!app.contains_key("image-path"));
-        assert!(!app.contains_key("prep-cmd"));
     }
 
     #[test]

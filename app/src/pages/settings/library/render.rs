@@ -1,7 +1,3 @@
-//! Rendering of Settings → Library: the "Show hidden games" switch, the
-//! hidden and favourite lists with their pagers, the recent games and
-//! "Removed games".
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::config_games;
@@ -238,8 +234,7 @@ impl SettingsPage {
         .into_any_element()
     }
 
-    /// The button that opens the question for `which`. Nothing while that
-    /// question is open: it sits in the card under the caption.
+    /// The button that opens the question for `which`.
     fn clear_button(
         &self,
         asking: bool,
@@ -397,9 +392,6 @@ fn confirm_row(id: &'static str, text: String, yes: &'static str, which: Clear, 
     row(text, None, buttons).into_any_element()
 }
 
-/// [`caption_with`] that grows to its button: this page is one column, so
-/// nothing needs it as short as a plain caption, and the full-size button
-/// would otherwise overflow onto the card below.
 fn list_caption(text: String, action: impl IntoElement) -> Div {
     caption_with(text, action).h_auto().mt(px(8.))
 }

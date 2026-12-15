@@ -1,8 +1,3 @@
-//! Left column of the focus panel: the cover, Play (or the Epic progress),
-//! the status selector with favourite / settings, the user's star
-//! rating and a facts card (score, library, save backup, Linux). When the
-//! panel is narrow the same pieces sit in a row under the title.
-
 use std::time::SystemTime;
 
 use gpui_kit::prelude::*;
@@ -129,7 +124,6 @@ impl CollectionView {
                 }))
         });
         // Installed, with other ways to start or actions: an arrow with them.
-        // Playing: an arrow back to the game's window.
         let more = match (vm.installed, vm.playing) {
             (_, true) => self.back_to_game_button(&vm.key, cx),
             (true, false) => self.launch_more_button(&vm.key, cx),
@@ -172,8 +166,6 @@ impl CollectionView {
         div().flex().flex_col().gap(px(8.)).children(play).children(epic_el).into_any_element()
     }
 
-    /// Notice card shown below Play when the acting copy's install folder is
-    /// missing, incomplete, or sitting on a disconnected drive.
     pub(super) fn install_health_card(&self, key: &SharedString, cx: &mut Context<Self>) -> Option<AnyElement> {
         use heronite_data::install_health::{InstallPresence, MissingReason};
 
@@ -359,8 +351,6 @@ impl CollectionView {
         div().flex().items_center().gap(px(6.)).child(self.status_picker(vm, vh, cx)).child(self.action_buttons(vm, cx))
     }
 
-    /// The status pill and, while open, its menu; it takes the room left
-    /// in its row (give it a width where nothing grows).
     pub(super) fn status_picker(&mut self, vm: &FocusVm, vh: f32, cx: &mut Context<Self>) -> Div {
         let open = self.facts.status_open;
         let (name, color) = match &vm.status {
@@ -461,8 +451,6 @@ impl CollectionView {
             .into_any_element()
     }
 
-    /// The journal's "Where I left off", only once the player wrote it;
-    /// clicking it shows the Journal.
     pub(super) fn left_off_card(&self, key: &SharedString, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.journal.is_for(key) {
             return None;
@@ -649,8 +637,6 @@ pub(super) fn fact_row(label: &'static str, value: Div) -> Div {
         .child(value.min_w_0().truncate().text_color(theme::ink_a(0.94)))
 }
 
-/// A facts row that does something on click: pointer and a faint highlight
-/// that reaches a little past the text.
 fn clickable(row: Div, id: &'static str) -> Stateful<Div> {
     row.id(id).mx(px(-8.)).px(px(8.)).rounded(px(7.)).cursor_pointer().hover(|s| s.bg(theme::ink_a(0.06)))
 }

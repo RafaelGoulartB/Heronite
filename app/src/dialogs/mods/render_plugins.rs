@@ -1,6 +1,3 @@
-//! Plugins tab (Bethesda games): the `.esp` / `.esm` / `.esl` of the enabled
-//! mods in load order, each with a switch.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;

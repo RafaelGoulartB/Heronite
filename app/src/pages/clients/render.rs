@@ -1,6 +1,3 @@
-//! Desktop layout of the client pages: the client, its account, the games
-//! it installed and how it works.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_clients::ClientGame;
@@ -19,8 +16,6 @@ fn home() -> String {
     crate::env::home().unwrap_or_default()
 }
 
-/// The click handler of a button that runs `$action` of
-/// [`ClientPage::run_action`].
 macro_rules! act {
     ($cx:expr, $action:expr) => {{
         let action: &'static str = $action;
@@ -237,9 +232,6 @@ impl<K: ClientKind> ClientPage<K> {
         div().child(caption(tr!("Account"))).child(card([line.into_any_element()]))
     }
 
-    /// The client's shortcuts on the Desktop and in the application menu
-    /// (Linux: on Windows the client's installer makes its own; see
-    /// [`logic::shows_shortcuts`]).
     fn render_shortcuts(&self, st: &ClientState, cx: &mut Context<Self>) -> Div {
         let sc = st.shortcuts;
         let switch = |name: &'static str, label: &str, desc: String, on: bool, enabled: bool, cx: &mut Context<Self>| {
@@ -290,7 +282,6 @@ impl<K: ClientKind> ClientPage<K> {
         );
         let mut rows: Vec<AnyElement> = Vec::new();
         if games.is_empty() && st.owned.is_some() {
-            // The games the account owns are in the Collection.
             rows.push(empty_row(tr!("Nothing installed")).into_any_element());
         } else if games.is_empty() {
             rows.push(
@@ -311,7 +302,6 @@ impl<K: ClientKind> ClientPage<K> {
 
     fn render_about(&self) -> Div {
         let client = K::CLIENT;
-        // The notes are about Wine and Linux.
         if heronite_clients::native() {
             return div().child(caption(tr!("About"))).child(card([paragraph(tr!(
                 "You sign in, install and update games in {client}; Heronite starts them through it and counts the play time for the game, not for {client}.",

@@ -1,10 +1,3 @@
-//! The emulators signed in to RetroAchievements with the account's token
-//! (`heronite_achievements::emulators`): when the user signs in, at start
-//! (an emulator installed since gets it too), when the options change and
-//! after a game, for an emulator that was open the last time. Signing out
-//! only clears the emulators that hold this account, so a login made by hand
-//! inside an emulator with another account stays.
-
 use gpui_kit::*;
 use heronite_achievements::emulators::{self, ConfigPaths, Emulator, Login, State, Status};
 use heronite_data::DataPaths;
@@ -30,9 +23,7 @@ impl Achievements {
         self.accounts.retro_achievements.as_ref().filter(|a| !a.token.is_empty()).map(|a| a.username.clone())
     }
 
-    /// Writes the login into every emulator, or clears it (from those that
-    /// hold `before`, the user they may have been given earlier) when the
-    /// account is gone or the option is off. Off the UI thread.
+    /// Writes the login into every emulator, or clears it (from those that hold `before`, the user they may have been given earlier) when the account is gone or the option is off.
     pub(super) fn sync_emulators(&mut self, before: Option<String>, cx: &mut Context<Self>) {
         let account = self.accounts.retro_achievements.clone().filter(|a| !a.token.is_empty() && self.prefs.emulators);
         let (home, hardcore) = (self.home.clone(), self.prefs.hardcore);
@@ -92,8 +83,7 @@ impl Achievements {
         .detach();
     }
 
-    /// An emulator that was open at the last write gets the login (or, after
-    /// a sign-out, loses it) once a game ends (it has closed by then, usually).
+    /// An emulator that was open at the last write gets the login (or, after a sign-out, loses it) once a game ends (it has closed by then, usually).
     pub(super) fn retry_running_emulators(&mut self, cx: &mut Context<Self>) {
         if self.emulators.iter().any(|s| s.state == State::Running) {
             self.sync_emulators(self.emulator_sign_out.clone(), cx);

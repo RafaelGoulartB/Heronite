@@ -1,15 +1,3 @@
-//! `HERONITE_DEBUG_METADATA_JOB=running|done|clean|review|idle-review[+queued]`:
-//! every bulk job (from the dock, the dialog or the Collection at start) is
-//! made up: nothing is fetched or written, no network. `running` holds at
-//! about 60% with the next game "being fetched"; `done` finishes with some
-//! games not found and one failed; `clean` finishes with every game updated
-//! or unchanged; `review` finishes with some games sent to review;
-//! `idle-review` starts no job but fills the review queue the hub shows with
-//! the first games on screen, as the idle fill would; `+queued` adds a job
-//! waiting behind it. Stop and Undo act on the made-up job, and "Review
-//! matches" makes up its entries while jobs are made up. For captures of the
-//! dialog's results and the header pill.
-
 use std::sync::Arc;
 
 use gpui_kit::*;
@@ -27,7 +15,6 @@ enum Ends {
     Done,
     Clean,
     Review,
-    /// No job: the idle fill queued games.
     IdleReview,
 }
 
@@ -35,7 +22,6 @@ pub(super) struct Fake {
     ends: Ends,
     queued: bool,
     next_id: u64,
-    /// The games of the made-up job running (Stop marks the rest).
     games: Vec<BulkItem>,
 }
 
@@ -54,7 +40,6 @@ impl Fake {
     }
 }
 
-/// The fields a made-up update changes, with their source.
 const CHANGES: [(&str, &str); 7] = [
     ("cover", "steamgriddb"),
     ("description", "igdb"),
@@ -65,7 +50,6 @@ const CHANGES: [(&str, &str); 7] = [
     ("steamTags", "steamtags"),
 ];
 
-/// What the made-up job did with game `i`.
 fn outcome(i: usize, ends: Ends) -> (GameOutcome, Vec<FieldChange>) {
     let clean = ends == Ends::Clean;
     match i % 9 {

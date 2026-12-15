@@ -1,15 +1,3 @@
-//! A game's shortcuts on this computer: one on the Desktop and one in the
-//! menu of programs, each named after the game's title. What the app calls
-//! on every system:
-//!
-//! * Linux: `.desktop` files on the Desktop and in the application menu
-//!   (`~/.local/share/applications`), see [`crate::desktop`].
-//! * Windows: `.lnk` files on the Desktop and in the Start menu
-//!   (`%APPDATA%\Microsoft\Windows\Start Menu\Programs`, where Heroic puts
-//!   them too), see `crate::lnk`.
-//!
-//! Both start this program with `--launch <runner> <appName>`.
-
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
@@ -56,7 +44,6 @@ impl Roots {
     }
 }
 
-/// The menu of programs under `dirs::data_dir()` (`%APPDATA%` on Windows).
 #[cfg(not(windows))]
 const MENU_UNDER_DATA_DIR: &str = "applications";
 #[cfg(windows)]

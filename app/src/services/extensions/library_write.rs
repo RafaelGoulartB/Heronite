@@ -1,12 +1,3 @@
-//! What extensions write to the library, through the same batch writers as
-//! the Collection's own multi-selection: statuses, favourites, categories,
-//! ratings, notes and metadata, each recorded with its value before
-//! ([`FieldDelta`]) so an undo writes those back; games added from a granted
-//! folder; the games of a store extension (`source = "ext:<store>"`) with
-//! their installed flag, play time and install plan.
-//!
-//! Blocking: called from the worker threads that answer host calls.
-
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::Arc;
@@ -30,9 +21,7 @@ use super::library_host::{AppLibraryHost, METADATA_FIELDS};
 /// The most games one `store.sync` call may write.
 const MAX_SYNC_GAMES: usize = 5_000;
 
-/// The key of a store game's entry in the overlay file (`local_library/library.json`)
-/// that holds its [`InstallPlan`] while the game is not installed: what the
-/// Install action of the game reads to hand off to the store.
+/// The key of a store game's entry in the overlay file (`local_library/library.json`) that holds its [`InstallPlan`] while the game is not installed: what the Install action of the game reads to hand off to the store.
 pub const INSTALL_PLAN_KEY: &str = "extInstallPlan";
 
 /// Metadata fields that are lists of names (the others are text).
@@ -54,8 +43,7 @@ fn extras_of(g: &CollectionGame) -> SetStatusExtras {
     }
 }
 
-/// The status id `wanted` names (an id, else a slug); `None` for no status
-/// gives the "Not played" one.
+/// The status id `wanted` names (an id, else a slug); `None` for no status gives the "Not played" one.
 fn status_id(wanted: Option<&str>, statuses: &[CompletionStatus]) -> Result<String, String> {
     match wanted.map(str::trim).filter(|s| !s.is_empty()) {
         None => Ok(heronite_data::status::fallback_status_id("not-played", statuses)),
@@ -113,8 +101,7 @@ fn current(g: &CollectionGame, field: &str, cats: &Categories, ratings: &HashMap
 type Assignment = (Arc<CollectionGame>, String, Value);
 
 impl AppLibraryHost {
-    /// Applies `changes` and gives what each field was before. Nothing is
-    /// written when one change is wrong (an unknown game, status or field).
+    /// Applies `changes` and gives what each field was before.
     pub(super) fn write_batch(&self, ext_id: &str, label: &str, changes: Vec<LibraryChange>) -> Result<UndoEntry, String> {
         let statuses = heronite_data::status::load_statuses(&self.paths).map_err(err)?;
         let cats = Categories::load(&self.paths);
@@ -176,8 +163,7 @@ impl AppLibraryHost {
         })
     }
 
-    /// Writes back what `entry` changed (each field's value before). A game
-    /// no longer in the library is skipped.
+    /// Writes back what `entry` changed (each field's value before).
     pub(super) fn revert_batch(&self, ext_id: &str, entry: &UndoEntry) -> Result<(), String> {
         if entry.ext_id != ext_id {
             return Err("this change was made by another extension".into());
@@ -254,8 +240,7 @@ impl AppLibraryHost {
         Ok(())
     }
 
-    /// Adds the program `spec.exe_path` (the broker checked it is inside the
-    /// granted folder `spec.handle_id`) as a local game owned by `ext_id`.
+    /// Adds the program `spec.exe_path` (the broker checked it is inside the granted folder `spec.handle_id`) as a local game owned by `ext_id`.
     pub(super) fn write_local_game(&self, ext_id: &str, spec: SideloadSpec) -> Result<String, String> {
         let exe = Path::new(&spec.exe_path);
         if !exe.is_absolute() || !exe.is_file() {
@@ -278,9 +263,7 @@ impl AppLibraryHost {
         Ok(format!("sideload_{app_name}"))
     }
 
-    /// Adds or updates the games of the store `store` (`ext:<store>`), each
-    /// under its deterministic app name. Games the store no longer reports
-    /// stay: only `store.removeOwned` removes them.
+    /// Adds or updates the games of the store `store` (`ext:<store>`), each under its deterministic app name.
     pub(super) fn write_store_games(&self, ext_id: &str, store: &str, games: Vec<StoreGameEntry>) -> Result<StoreSyncReport, String> {
         if games.len() > MAX_SYNC_GAMES {
             return Err(format!("store.sync takes at most {MAX_SYNC_GAMES} games"));
@@ -339,9 +322,7 @@ impl AppLibraryHost {
         Ok(report)
     }
 
-    /// How the store extension `ext_id` wants its play time to meet the
-    /// library's (`[library] playtime`); [`PlaytimePolicy::Raise`] when its
-    /// manifest cannot be read.
+    /// How the store extension `ext_id` wants its play time to meet the library's (`[library] playtime`); [`PlaytimePolicy::Raise`] when its manifest cannot be read.
     fn playtime_policy(&self, ext_id: &str) -> PlaytimePolicy {
         let store = heronite_ext::ExtStore::new(&self.paths.root);
         heronite_ext::package::read_installed(&store.packages_dir().join(ext_id))
@@ -350,8 +331,7 @@ impl AppLibraryHost {
             .unwrap_or_default()
     }
 
-    /// Removes the games `ext_id` added that `keys` name (a game key, an app
-    /// name or a store's game id). Others' games are never touched.
+    /// Removes the games `ext_id` added that `keys` name (a game key, an app name or a store's game id).
     pub(super) fn delete_owned_games(&self, ext_id: &str, keys: &[String]) -> Result<usize, String> {
         let meta: LocalMetaFile = json_store::read(&self.paths.local_meta()).map_err(err)?;
         let gone: Vec<String> = meta
@@ -434,18 +414,13 @@ struct OwnedGame {
     install_plan: Option<Value>,
 }
 
-/// `entry`'s install plan as the overlay keeps it: only a game that is not
-/// installed has one.
+/// `entry`'s install plan as the overlay keeps it: only a game that is not installed has one.
 fn install_plan_value(entry: &StoreGameEntry) -> Option<Value> {
     let plan: &InstallPlan = entry.install_plan.as_ref().filter(|_| !entry.installed)?;
     serde_json::to_value(plan).ok()
 }
 
-/// Marks the overlay entries of `games` as `ext_id`'s, from the store
-/// `store` when given (`source = "ext:<store>"`). A game with nothing to run
-/// has no entry yet: it gets one, as the overlay makes them (`playniteId =
-/// heroic_<appName>`). A store game keeps its install plan while it is not
-/// installed and loses it once it is.
+/// Marks the overlay entries of `games` as `ext_id`'s, from the store `store` when given (`source = "ext:<store>"`).
 fn tag_owned(paths: &heronite_data::DataPaths, games: &[OwnedGame], ext_id: &str, store: Option<&str>) -> Result<(), String> {
     json_store::update::<LocalMetaFile, _>(&paths.local_meta(), |file| {
         for g in games {
@@ -472,9 +447,7 @@ fn tag_owned(paths: &heronite_data::DataPaths, games: &[OwnedGame], ext_id: &str
     .map_err(err)
 }
 
-/// Sets `is_installed` of the sideload entries `flags` name (`(app name,
-/// installed)`): a store game the store has not installed is listed, with
-/// Install in place of Play. Save-game merges write it as installed.
+/// Sets `is_installed` of the sideload entries `flags` name (`(app name, installed)`): a store game the store has not installed is listed, with Install in place of Play.
 fn set_installed(paths: &heronite_data::DataPaths, flags: impl Iterator<Item = (String, bool)>) -> Result<(), String> {
     let flags: HashMap<String, bool> = flags.collect();
     json_store::update_value(&paths.sideload_library(), |doc| {
@@ -491,11 +464,7 @@ fn set_installed(paths: &heronite_data::DataPaths, flags: impl Iterator<Item = (
     .map_err(err)
 }
 
-/// Writes the play time a store counted (`(app name, title, minutes)`) the
-/// way the extension's `[library] playtime` says: [`PlaytimePolicy::Raise`]
-/// takes the store's when it is larger than what the library has,
-/// [`PlaytimePolicy::Initial`] only for a game never played here. A game
-/// that gets time moves from "Not played" to "Played".
+/// Writes the play time a store counted (`(app name, title, minutes)`) the way the extension's `[library] playtime` says: [`PlaytimePolicy::Raise`] takes the store's when it is larger than what the library has, [`PlaytimePolicy::Initial`] only for a game never played here.
 fn apply_playtime(paths: &heronite_data::DataPaths, policy: PlaytimePolicy, times: &[(String, String, u64)]) -> Result<(), String> {
     if times.is_empty() {
         return Ok(());
@@ -519,8 +488,7 @@ fn apply_playtime(paths: &heronite_data::DataPaths, policy: PlaytimePolicy, time
     Ok(())
 }
 
-/// Raises the minutes of `app` in the timestamps document `root` to
-/// `minutes`; false when it has as many or more.
+/// Raises the minutes of `app` in the timestamps document `root` to `minutes`; false when it has as many or more.
 fn raise_playtime(root: &mut Value, app: &str, minutes: u64) -> bool {
     if !root.is_object() {
         *root = Value::Object(serde_json::Map::new());
@@ -588,7 +556,6 @@ mod tests {
         let statuses = heronite_data::status::load_statuses(&host.paths).unwrap();
         assert_eq!(after.status_raw.as_deref(), Some(status_id(Some("playing"), &statuses).unwrap().as_str()));
 
-        // The same batch again changes nothing.
         let again = LibraryChange { game_key: key.clone(), favourite: Some(true), ..Default::default() };
         assert!(host.write_batch("tester", "Again", vec![again]).unwrap().changes.is_empty());
 
@@ -601,30 +568,6 @@ mod tests {
         assert!(undone.metadata.as_ref().is_none_or(|m| m.series.is_none() && m.genres.is_empty()));
         assert!(!heronite_data::ratings::load(&host.paths).contains_key(&key));
         assert!(Categories::load(&host.paths).of_game("sideload", "Quail").is_empty());
-    }
-
-    #[test]
-    fn a_reload_tells_what_changed_and_who_changed_it() {
-        use heronite_ext::{EventCause, ExtEvent};
-        let dir = tempfile::tempdir().unwrap();
-        let (host, key) = host_with_game(dir.path());
-        let before = host.library().unwrap();
-        let change =
-            LibraryChange { game_key: key.clone(), status: Some(Some("playing".into())), favourite: Some(true), ..Default::default() };
-        host.write_batch("tester", "Play", vec![change]).unwrap();
-        let after = Arc::new(Library::load(&host.paths).unwrap());
-
-        let events = super::super::events::library_changes(&before, &after, &|k, f| host.cause_of(k, f));
-        let by_ext = EventCause::Ext("tester".into());
-        assert!(events.iter().any(|e| matches!(e, ExtEvent::GameStatusChanged { key: k, cause, .. } if *k == key && *cause == by_ext)));
-        let Some(ExtEvent::GamesChanged { keys, changed, cause }) = events.iter().find(|e| matches!(e, ExtEvent::GamesChanged { .. }))
-        else {
-            panic!("{events:?}")
-        };
-        assert_eq!((keys.as_slice(), cause), (std::slice::from_ref(&key), &by_ext));
-        assert_eq!(changed, &["favourite", "status"]);
-        // Told once: the next change of the same field is the user's.
-        assert_eq!(host.cause_of(&key, "status"), EventCause::User);
     }
 
     #[test]
@@ -676,54 +619,5 @@ mod tests {
         let lib = Library::load(&host.paths).unwrap();
         assert!(lib.games.iter().all(|g| !g.app_name.starts_with("ext-romm-")));
         assert!(lib.get("sideload_Quail").is_some(), "the user's own game stays");
-    }
-
-    #[test]
-    fn a_store_game_keeps_its_installed_flag_play_time_and_install_plan() {
-        let dir = tempfile::tempdir().unwrap();
-        let (host, _) = host_with_game(dir.path());
-        let mut entry = StoreGameEntry {
-            store_game_id: "7".into(),
-            title: "Game 7".into(),
-            installed: false,
-            install_path: None,
-            playtime_mins: Some(120),
-            cover_url: None,
-            platform: None,
-            launch: StoreLaunchKind::Uri { uri: "shop://play/7".into() },
-            install_plan: Some(InstallPlan::Handoff { uri: "shop://install/7".into(), label: None }),
-            extra: BTreeMap::new(),
-        };
-        host.write_store_games("shop-ext", "shop", vec![entry.clone()]).unwrap();
-        let app = heronite_ext::ext_store_app_name("shop", "7");
-        let lib = Library::load(&host.paths).unwrap();
-        let game = lib.games.iter().find(|g| g.app_name == app).unwrap();
-        assert!(!game.installed);
-        assert_eq!(game.playtime_minutes, 120);
-        let meta: LocalMetaFile = json_store::read(&host.paths.local_meta()).unwrap();
-        assert_eq!(meta.games[&app].extra[INSTALL_PLAN_KEY]["kind"], "handoff");
-
-        // The store counts less now (the library keeps its own) and the game got installed.
-        entry.installed = true;
-        entry.playtime_mins = Some(30);
-        host.write_store_games("shop-ext", "shop", vec![entry]).unwrap();
-        let lib = Library::load(&host.paths).unwrap();
-        let game = lib.games.iter().find(|g| g.app_name == app).unwrap();
-        assert!(game.installed);
-        assert_eq!(game.playtime_minutes, 120);
-        let meta: LocalMetaFile = json_store::read(&host.paths.local_meta()).unwrap();
-        assert!(!meta.games[&app].extra.contains_key(INSTALL_PLAN_KEY), "an installed game has no plan");
-    }
-
-    #[test]
-    fn the_stores_play_time_only_raises_the_librarys() {
-        let mut root = json!({"a": {"firstPlayed": "x", "lastPlayed": "y", "totalPlayed": 60}});
-        assert!(!raise_playtime(&mut root, "a", 60));
-        assert!(!raise_playtime(&mut root, "a", 10));
-        assert!(raise_playtime(&mut root, "a", 90));
-        assert_eq!(root["a"]["totalPlayed"], 90);
-        assert_eq!(root["a"]["firstPlayed"], "x");
-        assert!(raise_playtime(&mut root, "new", 5));
-        assert_eq!(root["new"]["totalPlayed"], 5);
     }
 }

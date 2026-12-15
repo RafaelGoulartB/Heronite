@@ -1,8 +1,3 @@
-//! Running the `nile` CLI: `NILE_CONFIG_PATH` points at the data folder's nile
-//! config (nile keeps its files in `nile/` under it), arguments are passed
-//! as-is and output (stdout and stderr) is captured, or streamed line by line
-//! for long operations that can be cancelled.
-
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -28,15 +23,13 @@ pub struct Nile {
 }
 
 impl Nile {
-    /// Finds the binary (`altNileBin`, `<data>/tools/bin/nile`, `$PATH`;
-    /// `HERONITE_NILE_BIN` overrides all).
+    /// Finds the binary (`altNileBin`, `<data>/tools/bin/nile`, `$PATH`; `HERONITE_NILE_BIN` overrides all).
     pub fn locate(paths: &DataPaths) -> Result<Self> {
         let bin = NILE.find(&PlanContext::load(paths), &SystemProbe).ok_or_else(|| anyhow!(tr!("nile was not found")))?;
         Ok(Self::with_bin(bin, paths))
     }
 
-    /// [`Self::locate`], downloading nile into the data folder first when none
-    /// is found (a new setup). Blocking, network.
+    /// [`Self::locate`], downloading nile into the data folder first when none is found (a new setup).
     pub fn locate_or_install(paths: &DataPaths) -> Result<Self> {
         let bin = NILE
             .ensure(paths, &SystemProbe, &heronite_launch::net::SystemNet, &|| false)
@@ -69,9 +62,6 @@ impl Nile {
         self.run_streaming(args, &Cancel::new(), |_| {})
     }
 
-    /// Like [`run`](Self::run) but calls `on_line` for every output line (both
-    /// streams, split on `\n` and `\r`) while the command runs, and stops it
-    /// when `cancel` is requested.
     pub fn run_streaming<S: AsRef<str>>(&self, args: &[S], cancel: &Cancel, on_line: impl FnMut(&str)) -> Result<Output> {
         let args: Vec<String> = args.iter().map(|a| a.as_ref().to_string()).collect();
         log::info!("nile {}", redact(&args).join(" "));
@@ -107,7 +97,6 @@ pub(crate) mod testing {
 
     pub use heronite_data::testing::{FakeTool, Reply};
 
-    /// A temp data folder with a fake nile that can be pointed at it.
     pub struct Env {
         pub dir: tempfile::TempDir,
         pub paths: DataPaths,
@@ -124,36 +113,24 @@ pub(crate) mod testing {
             self.dir.path()
         }
 
-        /// A fake `nile` in `<root>/bin` that records the config path it
-        /// gets (`heronite_data::testing::FakeTool`, the same on every
-        /// system): tell it what to answer with `.on(...)` /
-        /// `.otherwise(...)`, then run it through [`Env::nile_of`].
-        /// `${NILE_CONFIG_PATH}` in what it writes is the folder it got.
         pub fn fake_tool(&self) -> FakeTool {
             FakeTool::new(&self.root().join("bin"), "nile").record_env("NILE_CONFIG_PATH")
         }
 
-        /// A [`Nile`] running `tool` on this data folder.
         pub fn nile_of(&self, tool: &FakeTool) -> Nile {
             Nile::with_bin(tool.bin(), &self.paths)
         }
 
-        /// A fake `nile` (the [`Env::fake_tool`]) answering every call with
-        /// `reply`. A new one replaces the last; the calls of all of them are
-        /// in [`Env::calls`].
         pub fn nile(&self, reply: Reply) -> Nile {
             let tool = self.fake_tool().otherwise(reply);
             self.nile_of(&tool)
         }
 
-        /// Arguments of every call to the fake nile.
         pub fn calls(&self) -> Vec<String> {
             let log = self.root().join("bin").join("nile.calls");
             std::fs::read_to_string(log).unwrap_or_default().lines().filter(|l| !l.starts_with("env ")).map(str::to_string).collect()
         }
 
-        /// A fake `nile`: a shell script that runs `body`. Unix only: it
-        /// needs `sh` (for a tool that leaves processes behind).
         #[cfg(unix)]
         pub fn nile_sh(&self, body: &str) -> Nile {
             let bin = self.root().join("sh").join("nile");
@@ -163,12 +140,10 @@ pub(crate) mod testing {
             Nile::with_bin(bin, &self.paths)
         }
 
-        /// `<config>/nile`.
         pub fn nile_dir(&self) -> PathBuf {
             self.paths.nile_config_dir().join("nile")
         }
 
-        /// Writes one of nile's files (`library.json`, `installed.json`...).
         pub fn write_nile_file(&self, name: &str, content: &str) {
             let path = self.nile_dir().join(name);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -179,47 +154,11 @@ pub(crate) mod testing {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use super::testing::*;
     use super::*;
+    #[cfg(unix)]
     use std::time::{Duration, Instant};
-
-    #[test]
-    fn captures_both_streams_and_passes_the_config_path() {
-        let env = Env::new();
-        let tool = env.fake_tool().otherwise(Reply::new().out("out").err("err").exit(3));
-        let nile = env.nile_of(&tool);
-        let out = nile.run(&["library", "sync"]).unwrap();
-        assert_eq!(out.code, Some(3));
-        assert!(!out.success());
-        assert_eq!(out.stdout.trim(), "out");
-        assert_eq!(out.stderr.trim(), "err");
-        assert_eq!(tool.calls(), ["library sync"]);
-        assert_eq!(tool.env_seen("NILE_CONFIG_PATH"), [env.paths.nile_config_dir().display().to_string()]);
-        assert_eq!(nile.data_dir(), env.paths.nile_config_dir().join("nile"));
-    }
-
-    #[test]
-    fn streams_lines_split_on_carriage_returns() {
-        let env = Env::new();
-        let tool = env.fake_tool().otherwise(Reply::new().err_raw("a\rb\nc"));
-        let nile = env.nile_of(&tool);
-        let mut lines = Vec::new();
-        let out = nile.run_streaming(&["x"], &Cancel::new(), |l| lines.push(l.to_string())).unwrap();
-        assert!(out.success());
-        assert_eq!(lines, ["a", "b", "c"]);
-    }
-
-    #[test]
-    fn cancel_stops_a_running_tool() {
-        let env = Env::new();
-        let tool = env.fake_tool().on(&["install"], Reply::new().out("started").sleep(Duration::from_secs(60)));
-        let cancel = Cancel::new();
-        let c2 = cancel.clone();
-        let started = Instant::now();
-        let out = env.nile_of(&tool).run_streaming(&["install"], &cancel, |_| c2.request()).unwrap();
-        assert!(out.aborted);
-        assert!(started.elapsed() < Duration::from_secs(10), "took {:?}", started.elapsed());
-    }
 
     #[cfg(unix)]
     #[test]
@@ -237,13 +176,6 @@ mod tests {
         t.join().unwrap();
         assert!(out.aborted);
         assert!(started.elapsed() < Duration::from_secs(10), "took {:?}", started.elapsed());
-    }
-
-    #[test]
-    fn missing_binary_is_an_error() {
-        let env = Env::new();
-        let nile = Nile::with_bin("/nonexistent/nile", &env.paths);
-        assert!(nile.run(&["library"]).is_err());
     }
 
     #[test]

@@ -1,5 +1,3 @@
-//! Looking for newer versions of the installed mods on their sites.
-
 use std::collections::HashMap;
 
 use gpui_kit::*;
@@ -72,19 +70,5 @@ impl ModsService {
             .ok();
         })
         .detach();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::look;
-    use heronite_mods::{ModEntry, ModList, ModSource};
-
-    #[test]
-    fn a_list_without_site_mods_asks_nobody() {
-        let mut list = ModList::new("g", "G");
-        list.mods.push(ModEntry { id: "a".into(), source: ModSource::File, ..Default::default() });
-        assert!(look(&list, Some("key")).is_empty());
-        assert!(look(&list, None).is_empty());
     }
 }

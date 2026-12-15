@@ -1,6 +1,3 @@
-//! Step 1, which games: a radio card per set with its count, then a strip of
-//! the first covers.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::{tr, trn};
@@ -10,7 +7,6 @@ use crate::dialogs::pick_rom::radio;
 use crate::theme;
 use crate::ui::controls::{action_button, button, ButtonKind};
 
-/// Covers in the strip under the cards.
 const STRIP: usize = 10;
 
 impl MetadataUpdate {
@@ -54,7 +50,6 @@ impl MetadataUpdate {
             .on_click(cx.listener(move |this, _, _, cx| this.set_scope(scope, cx)))
     }
 
-    /// What "needs attention" counts, as chips ("No details 14").
     fn attention_chips(&self) -> Option<Div> {
         let c = self.all_counts.as_ref()?;
         let chip = |label: String| {
@@ -78,7 +73,6 @@ impl MetadataUpdate {
         (c.needs_attention > 0).then(|| row.children(chips.into_iter().filter(|(n, _)| *n > 0).map(|(_, label)| chip(label))))
     }
 
-    /// The first covers of the chosen games and how many there are.
     fn strip(&mut self, window: &Window) -> Div {
         let scale = window.scale_factor();
         let keys: Vec<String> =

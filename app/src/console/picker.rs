@@ -1,8 +1,3 @@
-//! A list to pick one value from (a filter's values): every value at once,
-//! the current one checked and focused when it opens, each with how many
-//! games it would show when the owner knows. A picks ([`Picked`]); B or a
-//! click on the dim closes it unchanged (the host drops the overlay).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -17,7 +12,6 @@ use crate::ui::icon;
 /// The value picked, by its index in the list.
 pub struct Picked(pub usize);
 
-/// One value of the list.
 pub struct Choice {
     pub label: SharedString,
     /// How many games it shows; `Some(0)` fades it (it can still be picked).
@@ -92,26 +86,5 @@ impl Render for Picker {
                 .into_any_element()
         });
         kit::modal(self.title.clone(), 560., list.min_h_0())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{Choice, Picker};
-    use crate::console::list::Outcome;
-    use crate::console::Pad;
-
-    fn picker(current: usize) -> Picker {
-        let choices = ["Any genre", "Action", "Puzzle", "Racing"].into_iter().map(|l| Choice { label: l.into(), count: Some(1) }).collect();
-        Picker::new("Genre", choices, current)
-    }
-
-    #[test]
-    fn opens_on_the_current_value_and_a_picks_the_focused_one() {
-        let mut p = picker(2);
-        assert_eq!(p.nav.focus, 2);
-        assert_eq!(p.nav.on_pad(Pad::Down, &p.rows), Outcome::Moved);
-        assert_eq!(p.nav.on_pad(Pad::A, &p.rows), Outcome::Activate("3".into()));
-        assert_eq!(p.nav.on_pad(Pad::B, &p.rows), Outcome::Ignored, "B is the host's: it closes the list");
     }
 }

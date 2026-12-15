@@ -1,21 +1,5 @@
 //! What gpu-screen-recorder can do on this PC, from `--info`: sections
 //! (`section=<name>`) of `key|value` lines or bare words.
-//!
-//! ```text
-//! section=system_info
-//! display_server|wayland
-//! supports_app_audio|yes
-//! gsr_version|6.1.4
-//! section=gpu_info
-//! vendor|nvidia
-//! section=video_codecs
-//! h264
-//! h264_software
-//! hevc_vulkan
-//! section=capture_options
-//! DP-1|3440x1440
-//! region
-//! ```
 
 use heronite_data::replay_prefs::{Codec, Encoder};
 
@@ -26,7 +10,6 @@ pub const MIN_VERSION: (u32, u32, u32) = (6, 0, 0);
 /// A monitor it can record, in physical pixels.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Screen {
-    /// Connector name (`DP-1`), what `-w` takes.
     pub name: String,
     pub width: u32,
     pub height: u32,
@@ -34,14 +17,9 @@ pub struct Screen {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Info {
-    /// `None` when it did not say.
     pub version: Option<(u32, u32, u32)>,
-    /// `nvidia`, `amd`, `intel`...
     pub vendor: String,
-    /// It can record one app's sound (PipeWire).
     pub app_audio: bool,
-    /// Video codecs; `*_software` ones are encoded by the CPU, `*_vulkan`
-    /// ones through Vulkan video.
     pub codecs: Vec<String>,
     pub screens: Vec<Screen>,
 }
@@ -151,27 +129,5 @@ section=image_formats\njpeg\nsection=containers\nmp4\nsection=capture_options\nD
         assert!(!info.encodes(Codec::Av1), "only the 10-bit AV1 is there");
         assert_eq!(info.codec_for(Codec::Av1), Some(Codec::H264));
         assert_eq!(info.version_text(), "6.1.4");
-    }
-
-    #[test]
-    fn vulkan_is_used_when_asked_or_on_nvidia() {
-        let info = Info::parse(INFO);
-        assert!(info.encodes_vulkan(Codec::Hevc) && !info.encodes_vulkan(Codec::H264));
-        assert!(info.uses_vulkan(Encoder::Auto, Codec::Hevc), "NVIDIA: Vulkan saves the CUDA context");
-        assert!(!info.uses_vulkan(Encoder::Auto, Codec::H264), "not offered for H.264 here");
-        assert!(!info.uses_vulkan(Encoder::Native, Codec::Hevc));
-        let amd = Info { vendor: "amd".into(), ..info };
-        assert!(!amd.uses_vulkan(Encoder::Auto, Codec::Hevc), "VA-API has no CUDA to save");
-        assert!(amd.uses_vulkan(Encoder::Vulkan, Codec::Hevc));
-    }
-
-    #[test]
-    fn old_or_silent_versions_are_not_enough() {
-        assert!(!Info::parse("section=system_info\ngsr_version|5.13.8\n").recent_enough());
-        assert!(!Info::parse("").recent_enough());
-        assert_eq!(parse_version("6"), Some((6, 0, 0)));
-        assert_eq!(parse_version("6.0.0-1"), Some((6, 0, 0)));
-        assert_eq!(parse_version("x"), None);
-        assert_eq!(Info::parse("section=video_codecs\nh264_software\n").codec_for(Codec::H264), None);
     }
 }

@@ -1,9 +1,4 @@
-//! Settings → Integrations: Sunshine, or its fork Apollo. The switch, the
-//! web UI's address, user name and password (typed once, kept encrypted),
-//! which games go there, and the two extras: quitting the stream closes the
-//! game, and an entry that opens console mode. Everything goes through
-//! `services::sunshine`, which saves it and syncs. The texts name the host
-//! the sync found ("Sunshine or Apollo" until one answers).
+//! Settings → Integrations: Sunshine, or its fork Apollo.
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
@@ -58,8 +53,7 @@ fn set(cx: &mut Context<SettingsPage>, change: impl FnOnce(&mut heronite_sunshin
     service::get(cx).update(cx, |s, cx| s.set_prefs(change, cx));
 }
 
-/// The pill next to the name, and the line under the form. `host`: what
-/// the texts call the host.
+/// The pill next to the name, and the line under the form.
 fn status_parts(status: &Status, enabled: bool, host: &str) -> (SharedString, Rgba, Option<(String, bool)>) {
     let off = (SharedString::from(tr!("Off")), theme::text_dim(), None);
     if !enabled {

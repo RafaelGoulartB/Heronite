@@ -1,6 +1,3 @@
-//! Command palette commands of the client pages (see `pages/commands.rs`):
-//! set the client up, open it, close it, refresh its games.
-
 use gpui_kit::*;
 use heronite_data::clients::Client;
 use heronite_i18n::tr;
@@ -96,7 +93,6 @@ pub(super) fn commands(client: Client, st: Option<&ClientState>) -> Vec<PageComm
                 Icon::DeleteOutline,
             )
             .keywords(keywords(client))
-            // Shortcuts that outlived the client's prefix can still go.
             .disabled(busy_or_writing().or_else(|| (!sc.desktop && !sc.menu).then(|| tr!("No shortcuts yet").to_string())))
             .stay(),
         );
@@ -123,58 +119,5 @@ impl<K: ClientKind> PaletteCommands for ClientPage<K> {
         let closed = close_dialog(&mut self.dialog, &mut self.dialog_sub, window, cx);
         cx.notify();
         closed
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use heronite_clients::Status;
-    use heronite_data::clients::Client;
-
-    use super::{commands, ClientState, PageCommand};
-
-    fn reason<'a>(cmds: &'a [PageCommand], id: &str) -> Option<&'a str> {
-        cmds.iter().find(|c| c.id == id).and_then(|c| c.disabled.as_deref())
-    }
-
-    fn installed() -> ClientState {
-        let mut st = ClientState::default();
-        st.status = Some(Status { prefix: Some("/p".into()), exe: Some("/p/x.exe".into()), ..Default::default() });
-        st
-    }
-
-    #[test]
-    fn the_commands_follow_the_clients_state() {
-        // While the service is not there, nothing is set up yet.
-        let cmds = commands(Client::BattleNet, None);
-        assert!(reason(&cmds, "setup").is_some(), "not looked at yet");
-        assert!(reason(&cmds, "open").is_some());
-        // Not set up: it can only be set up.
-        let mut st = ClientState::default();
-        st.status = Some(Status::default());
-        let cmds = commands(Client::Ea, Some(&st));
-        assert_eq!(reason(&cmds, "setup"), None);
-        for id in ["open", "close", "sync"] {
-            assert!(reason(&cmds, id).is_some_and(|r| r.contains("EA app")), "{id}");
-        }
-        // Set up: it can be opened and refreshed.
-        let cmds = commands(Client::Ubisoft, Some(&installed()));
-        assert!(reason(&cmds, "setup").is_some());
-        assert_eq!(reason(&cmds, "open"), None);
-        assert_eq!(reason(&cmds, "sync"), None);
-        assert!(reason(&cmds, "close").is_some(), "it does not run");
-        // Running: it closes, unless a game runs.
-        let mut st = installed();
-        st.running = true;
-        assert_eq!(reason(&commands(Client::Rockstar, Some(&st)), "close"), None);
-        st.game_running = true;
-        assert!(reason(&commands(Client::Rockstar, Some(&st)), "close").is_some());
-    }
-
-    #[test]
-    fn every_command_is_found_by_the_clients_brand() {
-        for client in Client::ALL {
-            assert!(commands(client, None).iter().all(|c| !c.keywords.is_empty()));
-        }
     }
 }

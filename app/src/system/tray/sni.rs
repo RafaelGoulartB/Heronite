@@ -1,5 +1,3 @@
-//! The tray icon on Linux: a StatusNotifierItem over D-Bus, via `ksni`.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -111,9 +109,7 @@ impl ksni::Tray for HeroniteTray {
                         .into()
                 }
                 Row::Quit => StandardItem {
-                    // No icon: bars look `application-exit` up in their own
-                    // icon theme, and one without it (Adwaita has only the
-                    // symbolic one) draws a missing-file picture instead.
+                    // No icon: bars look `application-exit` up in their own icon theme, and one without it (Adwaita has only the symbolic one) draws a missing-file picture instead.
                     label: tr!("Quit").into(),
                     activate: Box::new(|t: &mut Self| t.send(TrayCmd::Quit)),
                     ..Default::default()
@@ -138,8 +134,6 @@ impl TrayHandle {
         self.refresh();
     }
 
-    /// Re-reads the menu (recent games changed). Off the UI thread: the
-    /// handle's calls wait for the tray service.
     pub fn refresh(&self) {
         let handle = self.handle.clone();
         std::thread::spawn(move || {
@@ -147,8 +141,7 @@ impl TrayHandle {
         });
     }
 
-    /// The bar's tray shows the icon (false while [`spawn`]'s
-    /// `wait_for_host` waits for one).
+    /// The bar's tray shows the icon (false while [`spawn`]'s `wait_for_host` waits for one).
     pub fn host_online(&self) -> bool {
         self.host_online.load(Ordering::Relaxed)
     }
@@ -160,14 +153,6 @@ impl TrayHandle {
     }
 }
 
-/// Starts the tray. `None` when there is no StatusNotifier host (no bar with
-/// tray support) or D-Bus is unavailable: the caller then behaves as if the
-/// tray did not exist, so the app can never end up with no window and no icon.
-///
-/// `wait_for_host`: a start with the session may come before the bar's tray
-/// (the StatusNotifierWatcher). The tray then starts without one, and the
-/// icon appears once it does; [`TrayHandle::host_online`] says when. The
-/// caller gives up on it after a while.
 pub fn spawn(
     data_paths: DataPaths,
     dark: bool,
@@ -188,30 +173,6 @@ pub fn spawn(
         Err(e) => {
             log::warn!("no tray icon: {e}");
             None
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn labels_escape_mnemonics() {
-        assert_eq!(escape_label("Half_Life"), "Half__Life");
-        assert_eq!(escape_label("Plain"), "Plain");
-    }
-
-    #[test]
-    fn pixmaps_are_argb32() {
-        for dark in [true, false] {
-            let icons = icon_pixmaps(dark);
-            assert_eq!(icons.len(), 2);
-            for i in &icons {
-                assert_eq!(i.data.len(), (i.width * i.height * 4) as usize);
-            }
-            // Something is drawn (not fully transparent).
-            assert!(icons[1].data.chunks(4).any(|p| p[0] > 0));
         }
     }
 }

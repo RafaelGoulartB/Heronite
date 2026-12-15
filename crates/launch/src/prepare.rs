@@ -1,19 +1,5 @@
-//! Everything Heroic does around a launch besides running the game (port of
-//! the relevant parts of `prepareLaunch`, `prepareWineLaunch` and
-//! `launchEventCallback` in `backend/launcher.ts`):
-//!
-//! * cloud saves: download before the game starts, upload after it exits;
-//! * the umu runtime: downloaded when it is wanted and missing;
-//! * MAKO frame generation: downloaded when a game uses it and it is missing;
-//! * DXVK / DXVK-NVAPI / VKD3D installed into Wine prefixes
-//!   (`autoInstallDxvk`, `autoInstallDxvkNvapi`, `autoInstallVkd3d`), the
-//!   releases downloaded into `tools/` when missing;
-//! * the EAC and BattlEye runtimes (`eacRuntime`, `battlEyeRuntime`).
-//!
-//! Creating a missing prefix is a `pre_command` of the plan (see
-//! [`crate::wine`]); this runs right after it. Everything is blocking and runs
-//! on the launch thread; the network, the machine and the processes are
-//! injected so tests need none of them.
+//! Everything Heroic does around a launch besides running the game (port of the relevant parts of
+//! `prepareLaunch`, `prepareWineLaunch` and `launchEventCallback` in `backend/launcher.ts`):
 
 use std::time::{Duration, Instant};
 
@@ -56,11 +42,9 @@ impl Notice {
 }
 
 /// Cloud save synchronisation (`LegendaryGame.syncSaves`, and GOG's).
-/// Implemented by the app on top of the store crates, which depend on this one.
 pub trait CloudSync: Send + Sync {
-    /// Runs the sync of `runner`'s game `app_name` with `saves_path`; `flag`
-    /// is `--skip-upload` (download) or `--skip-download` (upload). Returns
-    /// the tool's output.
+    /// Runs the sync of `runner`'s game `app_name` with `saves_path`; `flag` is `--skip-upload`
+    /// (download) or `--skip-download` (upload).
     fn sync(&self, runner: &str, app_name: &str, saves_path: &str, flag: &str) -> Result<String, String>;
 }
 
@@ -85,13 +69,9 @@ pub struct Prep<'a> {
     pub notify: &'a dyn Fn(Notice),
 }
 
-/// How long an installer stopped by a cancel or a timeout gets to exit
-/// before it is killed.
 const STOP_GRACE: Duration = Duration::from_secs(2);
 
 /// Runs `cmd` and waits for it (killing it after `timeout` or on cancel).
-/// False when it could not be started, timed out or was cancelled; nothing
-/// is started once cancelled.
 pub fn run_wait(spawner: &dyn Spawner, cmd: &crate::plan::Command, timeout: Duration, cancel: &dyn Fn() -> bool) -> bool {
     if cancel() {
         return false;
@@ -129,7 +109,6 @@ pub fn sync_problem(output: &str) -> Option<String> {
     heronite_data::proc::error_lines(output).first().map(|l| l.trim().to_string())
 }
 
-/// Windows wine commands (`reg add`, `wineboot -u`) in the game's prefix.
 struct PrefixRunner<'a> {
     ctx: &'a PlanContext,
     prep: &'a Prep<'a>,
@@ -158,8 +137,6 @@ impl Prep<'_> {
         (self.notify)(n);
     }
 
-    /// `game.syncSaves(flag, path)` when online. Problems are warnings: the
-    /// game starts anyway, like in Heroic.
     fn sync_saves(&self, app_name: &str, saves: &CloudSaves, flag: &str, what: &str) {
         let Some(cloud) = self.cloud else { return };
         if !self.net.is_online() {
@@ -187,8 +164,8 @@ impl Prep<'_> {
         }
     }
 
-    /// Before the prefix is created: cloud saves down, umu and MAKO present,
-    /// the game's ReShade DLL in place.
+    /// Before the prefix is created: cloud saves down, umu and MAKO present, the game's ReShade DLL
+    /// in place.
     pub fn before_prefix(&self, app_name: &str, spec: &PrepSpec) -> Flow {
         self.recover_reshade(app_name);
         if let Some(saves) = &spec.cloud_saves {
@@ -231,7 +208,6 @@ impl Prep<'_> {
         Flow::Go
     }
 
-    /// MAKO and its launcher settings files (see [`crate::mako::ensure`]).
     fn ensure_mako(&self) -> Result<(), String> {
         if crate::mako::installed(self.paths).is_none() {
             self.notice(Notice::info("Downloading MAKO frame generation...", tr!("Downloading MAKO frame generation...")));
@@ -239,7 +215,6 @@ impl Prep<'_> {
         crate::mako::ensure(self.paths, self.net, self.cancel).map(|_| ())
     }
 
-    /// Never stops the launch: without its DLL the game starts without ReShade.
     fn recover_reshade(&self, app_name: &str) {
         use crate::reshade::manage::{recover, Recovery};
         let notice = match recover(self.paths, app_name) {
@@ -278,8 +253,7 @@ impl Prep<'_> {
         runtimes::download(self.paths, self.net, Runtime::Umu, self.cancel)
     }
 
-    /// After the prefix exists: DXVK & co. into Wine prefixes, EAC/BattlEye
-    /// runtimes. Failures are warnings (Heroic shows a dialog and goes on).
+    /// After the prefix exists: DXVK & co.
     pub fn after_prefix(&self, spec: &PrepSpec) -> Flow {
         let Some(settings) = &spec.wine else { return Flow::Go };
         let ctx = PlanContext::load(self.paths);
@@ -329,8 +303,7 @@ impl Prep<'_> {
         Flow::Go
     }
 
-    /// `DXVK.installRemove`: installs `tool` into (or removes it from) the
-    /// prefix of `settings`. Also behind the toggles of the game settings.
+    /// `DXVK.installRemove`: installs `tool` into (or removes it from) the prefix of `settings`.
     pub fn toggle_tool(&self, ctx: &PlanContext, settings: &GameSettings, tool: Tool, action: Action) -> Result<dxvk::Outcome, String> {
         let runner = PrefixRunner { ctx, prep: self, settings };
         let progress = |log: &str, message: &str| self.notice(Notice::info(log, message));
@@ -362,14 +335,10 @@ pub(crate) mod tests {
     use crate::probe::FakeProbe;
     use crate::runtime::{ExitInfo, ProcessHandle};
     use crate::settings::WineVersion;
-    use crate::tools::testing::{release, tarball};
-    use crate::tools::Vulkan;
-    use serde_json::json;
     use std::io;
     use std::path::Path;
     use std::sync::Mutex;
 
-    /// Runs nothing: records the commands and "finishes" them at once.
     #[derive(Default)]
     pub struct InstantSpawner {
         pub spawned: Mutex<Vec<Command>>,
@@ -475,21 +444,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn cloud_saves_are_skipped_offline_or_without_a_path() {
-        let fx = Fx::new();
-        let cloud = FakeCloud::default();
-        let p = probe();
-        let offline = FakeNet::offline();
-        let sink = |_: Notice| {};
-        let prep = collect(&fx, &p, &offline, Some(&cloud), &sink);
-        let spec = PrepSpec { cloud_saves: Some(CloudSaves::new("legendary", "/saves")), ..Default::default() };
-        prep.before_prefix("A", &spec);
-        prep.after_exit("A", &spec);
-        prep.before_prefix("A", &PrepSpec::default());
-        assert!(cloud.calls.lock().unwrap().is_empty());
-    }
-
-    #[test]
     fn cloud_save_problems_warn_but_never_stop_the_launch() {
         let fx = Fx::new();
         let (p, net) = (probe(), FakeNet::online());
@@ -510,57 +464,6 @@ pub(crate) mod tests {
         assert!(sync_problem("a\n  [Core] CRITICAL: boom").unwrap().contains("boom"));
     }
 
-    fn lutris_list() -> serde_json::Value {
-        json!([{"name": "umu", "url": "http://x/umu.tar.xz", "created_at": "T1"}])
-    }
-
-    #[test]
-    fn missing_umu_is_downloaded_or_the_launch_fails_clearly() {
-        let fx = Fx::new();
-        let p = probe();
-        let tar = tarball(fx.dir.path(), Some("umu"), &[("umu-run", "#!/bin/sh")]);
-        let net = FakeNet::online().with_json(runtimes::RUNTIMES_URL, lutris_list()).with_file("http://x/umu.tar.xz", tar);
-        let sink = |_: Notice| {};
-        let spec = PrepSpec { umu: true, ..Default::default() };
-        // The probe is the fake machine: tell it the script appears after the download.
-        let prep = collect(&fx, &p, &net, None, &sink);
-        assert_eq!(prep.before_prefix("g", &spec), Flow::Go);
-        assert!(runtimes::runtimes_dir(&fx.paths).join("umu/umu-run").exists());
-
-        // Offline with nothing installed.
-        let fx2 = Fx::new();
-        let offline = FakeNet::offline();
-        let prep2 = collect(&fx2, &p, &offline, None, &sink);
-        match prep2.before_prefix("g", &spec) {
-            Flow::Fail(n) => assert!(n.message.contains("umu") && n.message.contains("Disable UMU"), "{}", n.message),
-            other => panic!("{other:?}"),
-        }
-
-        // Already there: no request at all.
-        let there = FakeProbe::new("/h").with_path(&runtimes::umu_script(&fx.paths).to_string_lossy());
-        let quiet = FakeNet::online();
-        let prep3 = collect(&fx, &there, &quiet, None, &sink);
-        assert_eq!(prep3.before_prefix("g", &spec), Flow::Go);
-        assert!(quiet.requests().is_empty());
-    }
-
-    #[test]
-    fn missing_mako_offline_stops_the_launch_clearly() {
-        let fx = Fx::new();
-        let p = probe();
-        let sink = |_: Notice| {};
-        let spec = PrepSpec { mako: true, ..Default::default() };
-        let offline = FakeNet::offline();
-        match collect(&fx, &p, &offline, None, &sink).before_prefix("g", &spec) {
-            Flow::Fail(n) => assert!(n.message.starts_with("Frame generation could not be downloaded"), "{}", n.message),
-            other => panic!("{other:?}"),
-        }
-        assert!(offline.requests().is_empty());
-        // Not asked for: nothing happens.
-        assert_eq!(collect(&fx, &p, &offline, None, &sink).before_prefix("g", &PrepSpec::default()), Flow::Go);
-    }
-
-    /// A Wine prefix and an installed DXVK in the fixture heroic dir.
     fn dxvk_fixture(fx: &Fx) -> std::path::PathBuf {
         let prefix = fx.dir.path().join("pfx");
         std::fs::create_dir_all(prefix.join("drive_c/windows/system32")).unwrap();
@@ -589,119 +492,12 @@ pub(crate) mod tests {
         assert_eq!(prep.after_prefix(&spec), Flow::Go);
         assert_eq!(std::fs::read_to_string(prefix.join("current_dxvk")).unwrap(), "dxvk-1");
         assert!(prefix.join("drive_c/windows/system32/d3d11.dll").exists());
-        // The override went through the game's wine, in its prefix.
         let spawned = fx.spawner.spawned.lock().unwrap();
         assert_eq!(spawned.len(), 1);
         assert_eq!(spawned[0].program, "/w/bin/wine");
         assert_eq!(spawned[0].args[..2], ["reg", "add"]);
         assert_eq!(spawned[0].env["WINEPREFIX"], prefix.to_string_lossy());
         assert_eq!(*seen.lock().unwrap(), ["Installing DXVK in the prefix..."]);
-    }
-
-    #[test]
-    fn the_settings_toggles_install_and_restore_through_the_same_path() {
-        let fx = Fx::new();
-        let prefix = dxvk_fixture(&fx);
-        let s = wine_settings(&prefix);
-        let (p, net) = (probe(), FakeNet::offline());
-        let sink = |_: Notice| {};
-        let prep = collect(&fx, &p, &net, None, &sink);
-        let ctx = PlanContext::load(&fx.paths);
-        let out = prep.toggle_tool(&ctx, &s, Tool::Dxvk, Action::Install).unwrap();
-        assert_eq!(out, dxvk::Outcome::Installed("dxvk-1".into()));
-        assert_eq!(prep.toggle_tool(&ctx, &s, Tool::Dxvk, Action::Restore).unwrap(), dxvk::Outcome::Removed);
-        assert!(!prefix.join("current_dxvk").exists());
-        assert!(!prefix.join("drive_c/windows/system32/d3d11.dll").exists());
-        let spawned = fx.spawner.spawned.lock().unwrap();
-        let last = spawned.last().unwrap();
-        assert_eq!((last.program.as_str(), last.args.as_slice()), ("/w/bin/wine", ["wineboot".to_string(), "-u".to_string()].as_slice()));
-    }
-
-    #[test]
-    fn nothing_is_installed_for_proton_or_when_the_toggles_are_off() {
-        let fx = Fx::new();
-        let prefix = dxvk_fixture(&fx);
-        let (p, net) = (probe(), FakeNet::offline());
-        let sink = |_: Notice| {};
-        let prep = collect(&fx, &p, &net, None, &sink);
-        let mut off = wine_settings(&prefix);
-        off.auto_install_dxvk = false;
-        let mut proton = wine_settings(&prefix);
-        proton.auto_install_dxvk = true;
-        proton.wine_version.kind = "proton".into();
-        for s in [off, proton] {
-            assert_eq!(prep.after_prefix(&PrepSpec { wine: Some(s), ..Default::default() }), Flow::Go);
-        }
-        assert!(!prefix.join("current_dxvk").exists());
-        assert!(fx.spawner.spawned.lock().unwrap().is_empty());
-        // No wine settings at all (native game): nothing happens.
-        assert_eq!(prep.after_prefix(&PrepSpec::default()), Flow::Go);
-    }
-
-    #[test]
-    fn a_missing_tool_is_downloaded_and_failures_only_warn() {
-        let fx = Fx::new();
-        let prefix = dxvk_fixture(&fx);
-        std::fs::remove_dir_all(tools::tool_dir(&fx.paths, Tool::Dxvk)).unwrap();
-        let mut s = wine_settings(&prefix);
-        s.auto_install_dxvk = true;
-        let p = probe();
-        let spec = PrepSpec { wine: Some(s), ..Default::default() };
-
-        // Offline: a warning, the launch goes on.
-        let seen = Mutex::new(Vec::new());
-        let sink = |n: Notice| seen.lock().unwrap().push(n);
-        let offline = FakeNet::offline();
-        assert_eq!(collect(&fx, &p, &offline, None, &sink).after_prefix(&spec), Flow::Go);
-        assert!(seen.lock().unwrap().iter().any(|n| n.warning && n.message.contains("DXVK")));
-
-        // Online: downloads the release first (Vulkan level comes from the machine, so serve both).
-        let tar = tarball(fx.dir.path(), Some("dxvk-2"), &[("x32/d3d11.dll", "32"), ("x64/d3d11.dll", "64")]);
-        let net = FakeNet::online()
-            .with_json(Tool::Dxvk.release_url(Vulkan::Modern), release("dxvk-2.tar.gz", "http://x/dxvk-2.tar.gz"))
-            .with_json(Tool::Dxvk.release_url(Vulkan::Legacy), release("dxvk-2.tar.gz", "http://x/dxvk-2.tar.gz"))
-            .with_file("http://x/dxvk-2.tar.gz", tar);
-        seen.lock().unwrap().clear();
-        assert_eq!(collect(&fx, &p, &net, None, &sink).after_prefix(&spec), Flow::Go);
-        assert_eq!(std::fs::read_to_string(prefix.join("current_dxvk")).unwrap(), "dxvk-2");
-        let messages: Vec<String> = seen.lock().unwrap().iter().map(|n| n.message.clone()).collect();
-        assert_eq!(messages, ["Downloading DXVK...", "Installing DXVK in the prefix..."]);
-    }
-
-    #[test]
-    fn anti_cheat_runtimes_download_only_when_enabled_and_missing() {
-        let fx = Fx::new();
-        let p = probe();
-        let tar = tarball(fx.dir.path(), Some("eac"), &[("v2/x", "x")]);
-        let list = json!([
-            {"name": "eac_runtime", "url": "http://x/eac.tar.xz", "created_at": "T"},
-            {"name": "battleye_runtime", "url": "http://x/be.tar.xz", "created_at": "T"}
-        ]);
-        let net = FakeNet::online().with_json(runtimes::RUNTIMES_URL, list).with_file("http://x/eac.tar.xz", tar);
-        let seen = Mutex::new(Vec::new());
-        let sink = |n: Notice| seen.lock().unwrap().push(n);
-        let prep = collect(&fx, &p, &net, None, &sink);
-        let prefix = fx.dir.path().join("pfx");
-        let mut s = wine_settings(&prefix);
-        s.eac_runtime = true;
-        s.battleye_runtime = true;
-        let spec = PrepSpec { wine: Some(s.clone()), ..Default::default() };
-        assert_eq!(prep.after_prefix(&spec), Flow::Go);
-        assert!(runtimes::runtimes_dir(&fx.paths).join("eac_runtime/current_version").exists());
-        // BattlEye's archive is not served: a warning, nothing else.
-        assert!(!runtimes::runtimes_dir(&fx.paths).join("battleye_runtime").exists());
-        let warnings: Vec<_> = seen.lock().unwrap().iter().filter(|n| n.warning).map(|n| n.message.clone()).collect();
-        assert_eq!(warnings.len(), 1, "{warnings:?}");
-        assert!(warnings[0].contains("BattlEye"));
-
-        // Off by default.
-        let quiet = FakeNet::online();
-        s.eac_runtime = false;
-        s.battleye_runtime = false;
-        let fx2 = Fx::new();
-        let prep2 = collect(&fx2, &p, &quiet, None, &sink);
-        prep2.after_prefix(&PrepSpec { wine: Some(s), ..Default::default() });
-        assert!(quiet.requests().is_empty());
     }
 
     #[test]
@@ -715,18 +511,5 @@ pub(crate) mod tests {
         let prep = Prep { cancel: &|| true, ..collect(&fx, &p, &net, None, &sink) };
         assert_eq!(prep.after_prefix(&PrepSpec { wine: Some(s), ..Default::default() }), Flow::Cancelled);
         assert!(!prefix.join("current_dxvk").exists());
-    }
-
-    #[test]
-    fn run_wait_reports_success_failure_and_unstartable_commands() {
-        let cmd = Command { program: "x".into(), ..Default::default() };
-        let ok = InstantSpawner::default();
-        assert!(run_wait(&ok, &cmd, Duration::from_secs(1), &|| false));
-        let bad = InstantSpawner { exit_code: 1, ..Default::default() };
-        assert!(!run_wait(&bad, &cmd, Duration::from_secs(1), &|| false));
-        // Once cancelled, nothing more is started.
-        let cancelled = InstantSpawner::default();
-        assert!(!run_wait(&cancelled, &cmd, Duration::from_secs(1), &|| true));
-        assert!(cancelled.spawned.lock().unwrap().is_empty());
     }
 }

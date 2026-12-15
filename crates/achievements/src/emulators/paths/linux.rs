@@ -13,14 +13,12 @@ impl ConfigPaths {
     }
 }
 
-/// An absolute `$name` that points inside `home`. Anything else is ignored,
-/// so a test home never reaches the real one.
+/// An absolute `$name` that points inside `home`.
 fn env_dir(name: &str, home: &Path) -> Option<PathBuf> {
     let dir = PathBuf::from(std::env::var_os(name)?);
     (dir.is_absolute() && dir.starts_with(home)).then_some(dir)
 }
 
-/// `$XDG_CONFIG_HOME` (when set) and `~/.config`.
 fn config_homes(home: &Path) -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = env_dir("XDG_CONFIG_HOME", home).into_iter().collect();
     let default = home.join(".config");
@@ -30,9 +28,6 @@ fn config_homes(home: &Path) -> Vec<PathBuf> {
     dirs
 }
 
-/// Every place the config file can be: native (and AppImage) then Flatpak,
-/// whose sandbox sets `XDG_CONFIG_HOME` to `~/.var/app/<id>/config`.
-/// The files may not exist.
 fn candidates(home: &Path, emulator: Emulator) -> Vec<PathBuf> {
     let under = |config_home: PathBuf| -> PathBuf {
         match emulator {

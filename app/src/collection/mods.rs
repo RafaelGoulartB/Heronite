@@ -1,7 +1,3 @@
-//! Mods in the Collection: opens the manager, the FOMOD wizard and the game
-//! picker, and turns the mods service's events into dialogs and toasts. The
-//! work itself is in `services::mods` and `dialogs::mods`.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -102,8 +98,6 @@ impl CollectionView {
         }
     }
 
-    /// The FOMOD wizard for the installer the service holds; the manager
-    /// comes back when it ends.
     fn open_installer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (Some(req), Some(ctx)) = (mods::service(cx).read(cx).fomod().cloned(), self.dialog_ctx()) else { return };
         self.open_installer_request(req, ctx, window, cx);

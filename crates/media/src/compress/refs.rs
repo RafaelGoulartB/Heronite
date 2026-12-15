@@ -1,7 +1,3 @@
-//! Covers and backgrounds picked from a capture point at its file
-//! (`localart://screenshots/<game>/<file>` or an absolute path in
-//! `local_library/art.json`); a conversion renames the file, so they follow.
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 

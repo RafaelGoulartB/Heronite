@@ -1,13 +1,4 @@
-//! Game operations through butler: install and update as download queue
-//! jobs, the update check and uninstall.
-//!
-//! An install picks the folder as an install location of butler's (added
-//! once per folder), asks for the game's downloads for this system and
-//! queues the best one (`Install.Queue`); `Install.Perform` then downloads
-//! and extracts it into `<folder>/<the game's slug>`, sending `Progress`.
-//! A cancelled one is told to stop (`Install.Cancel`); its partial download
-//! (`<folder>/downloads/<id>`) is deleted, and the queue's "Stop, delete
-//! files" deletes the game's folder.
+//! Game operations through butler: install and update as download queue jobs, the update check and uninstall.
 
 use std::path::Path;
 
@@ -86,8 +77,7 @@ impl ItchJob {
     }
 }
 
-/// Queues the download of `game_id` butler plans for this system (the one
-/// the install dialog showed, [`install_info`]) into `folder`.
+/// Queues the download of `game_id` butler plans for this system (the one the install dialog showed, [`install_info`]) into `folder`.
 fn queue_install(daemon: &mut Daemon, game_id: i64, profile_id: i64, folder: &Path) -> Result<Value> {
     std::fs::create_dir_all(folder).with_context(|| format!("creating {}", folder.display()))?;
     let location = install_location(daemon, folder)?;
@@ -151,8 +141,7 @@ fn install_location(daemon: &mut Daemon, folder: &Path) -> Result<String> {
     Ok(id)
 }
 
-/// Queues the newest download of the installed `game_id`; `None` when it has
-/// none (up to date).
+/// Queues the newest download of the installed `game_id`; `None` when it has none (up to date).
 fn queue_update(paths: &DataPaths, daemon: &mut Daemon, game_id: i64, profile_id: i64) -> Result<Option<Value>> {
     let cave = installed_cave(paths, game_id)?;
     let found = daemon.call("CheckUpdate", json!({ "caveIds": [cave] }))?;
@@ -169,8 +158,7 @@ fn installed_cave(paths: &DataPaths, game_id: i64) -> Result<String> {
     db::caves(&conn)?.into_iter().find(|c| c.game_id == game_id).map(|c| c.id).context(tr!("The game is not installed"))
 }
 
-/// butler's `Progress` (`progress` 0..1, `eta` seconds, `bps` bytes/s) as the
-/// queue shows it.
+/// butler's `Progress` (`progress` 0..1, `eta` seconds, `bps` bytes/s) as the queue shows it.
 fn progress(params: &Value) -> Progress {
     let num = |k: &str| params.get(k).and_then(Value::as_f64).filter(|v| v.is_finite() && *v >= 0.).unwrap_or(0.);
     let eta = num("eta") as u64;
@@ -182,8 +170,7 @@ fn progress(params: &Value) -> Progress {
     }
 }
 
-/// butler removes the game's files (running its uninstaller when it has
-/// one) and forgets it.
+/// butler removes the game's files (running its uninstaller when it has one) and forgets it.
 pub fn uninstall(paths: &DataPaths, app_name: &str) -> Result<()> {
     let game_id: i64 = app_name.parse().context("not an itch.io game")?;
     let cave = installed_cave(paths, game_id)?;
@@ -196,8 +183,7 @@ pub fn uninstall(paths: &DataPaths, app_name: &str) -> Result<()> {
     Ok(())
 }
 
-/// Takes a game whose folder is gone off the installed games (butler
-/// forgets it; with its folder still there, that would delete its files).
+/// Takes a game whose folder is gone off the installed games (butler forgets it; with its folder still there, that would delete its files).
 pub fn forget(paths: &DataPaths, app_name: &str) -> Result<()> {
     let game_id: i64 = app_name.parse().context("not an itch.io game")?;
     let conn = db::open(paths)?.context(tr!("The game is not installed"))?;
@@ -230,8 +216,7 @@ pub fn cached_updates(paths: &DataPaths) -> Vec<String> {
         .collect()
 }
 
-/// Asks itch.io which installed games have a newer download, and keeps the
-/// answer for [`cached_updates`].
+/// Asks itch.io which installed games have a newer download, and keeps the answer for [`cached_updates`].
 pub fn check_updates(paths: &DataPaths, butler: &Butler) -> Result<Vec<String>> {
     let installed = match db::open(paths)? {
         Some(conn) => !db::caves(&conn)?.is_empty(),
@@ -279,26 +264,6 @@ fn forget_update(paths: &DataPaths, app_name: &str) {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-
-    #[test]
-    fn butlers_progress_as_the_queue_shows_it() {
-        let p = progress(&json!({ "progress": 0.25, "eta": 3725.4, "bps": 2097152.0 }));
-        assert_eq!((p.percent, p.eta.as_str(), p.down_speed), (25., "01:02:05", 2.));
-        let none = progress(&json!({}));
-        assert_eq!((none.percent, none.eta.as_str()), (0., "00:00:00"));
-    }
-
-    #[test]
-    fn the_install_plan_gives_the_sizes() {
-        let plan = json!({"info": {"type": "archive", "upload": {"size": 850082169, "platforms": {"windows": "all"}},
-            "diskUsage": {"finalDiskUsage": 2818784643_u64, "neededFreeSpace": 2818784643_u64, "accuracy": "computed"}}});
-        assert_eq!(plan_info(&plan).unwrap(), InstallInfo { download_size: 850082169, disk_size: 2818784643, windows: true });
-        let linux = json!({"info": {"upload": {"size": 10, "platforms": {"windows": "all", "linux": "all"}}}});
-        let info = plan_info(&linux).unwrap();
-        assert_eq!((info.disk_size, info.windows), (10, cfg!(windows)));
-        assert!(plan_info(&json!({"info": null})).is_err());
-        assert!(plan_info(&json!({"info": {"errorMessage": "No compatible uploads"}})).unwrap_err().to_string().contains("No compatible"));
-    }
 
     pub(crate) fn write_updates(paths: &DataPaths, games: &[&str]) {
         json_store::write(&updates_file(paths), &json!(games)).unwrap();

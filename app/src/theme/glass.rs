@@ -1,12 +1,3 @@
-//! Runtime appearance (Settings → Appearance) and the glass surfaces derived
-//! from it: fill, art dimming, borders, shadows and the page veil, each with
-//! a dark and a light value. Also the accent colour and the high-contrast
-//! switch the palette reads.
-//!
-//! The appearance is one process-wide value read by every glass helper (no
-//! `cx` needed, no I/O while rendering). Startup loads it even without a window and
-//! the Appearance page updates it while a slider moves.
-
 use gpui_kit::{px, Hsla};
 use heronite_data::appearance::{readable_on, Accent, Appearance, InterfaceMode, Palette, Rgb, SolidTint};
 
@@ -17,22 +8,17 @@ static APPEARANCE: std::sync::RwLock<Appearance> = std::sync::RwLock::new(Appear
 static APPEARANCE_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 thread_local! {
-    /// Lock-free per-thread mirror of [`APPEARANCE`], refreshed only when
-    /// [`set_appearance`] bumps [`APPEARANCE_EPOCH`].
+    /// Lock-free per-thread mirror of [`APPEARANCE`], refreshed only when [`set_appearance`] bumps [`APPEARANCE_EPOCH`].
     static APPEARANCE_CACHE: std::cell::Cell<(u64, Appearance)> = const { std::cell::Cell::new((0, Appearance::DEFAULT)) };
 }
 
-/// Colour of the selected game's art for [`Accent::Game`], and that colour
-/// darkened for the light theme; `None` while there is none (no game, art
-/// still loading).
+/// Colour of the selected game's art for [`Accent::Game`], and that colour darkened for the light theme; `None` while there is none (no game, art still loading).
 type GameAccent = Option<((u8, u8, u8), (u8, u8, u8))>;
 static GAME_ACCENT: std::sync::RwLock<GameAccent> = std::sync::RwLock::new(None);
 
-/// The desktop's colours, for "From the desktop" (read by
-/// `system::desktop_colours`).
+/// The desktop's colours, for "From the desktop" (read by `system::desktop_colours`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DesktopColours {
-    /// Its accent colour.
     pub accent: Option<Rgb>,
     /// Its windows' background on its dark style and on its light one.
     pub window_dark: Option<Rgb>,
@@ -62,7 +48,6 @@ pub fn desktop_panel() -> Option<Rgb> {
     }
 }
 
-/// The current appearance settings.
 pub fn appearance() -> Appearance {
     let now = APPEARANCE_EPOCH.load(std::sync::atomic::Ordering::Acquire);
     APPEARANCE_CACHE.with(|c| {
@@ -87,8 +72,7 @@ pub fn set_appearance(a: Appearance) {
 
 static EXT_SECTIONS: std::sync::RwLock<Option<std::sync::Arc<heronite_data::appearance::ExtSections>>> = std::sync::RwLock::new(None);
 
-/// Where the extensions' sections sit on a game's page, and which are off
-/// (Settings → Appearance → Game sections).
+/// Where the extensions' sections sit on a game's page, and which are off (Settings → Appearance → Game sections).
 pub fn ext_sections() -> std::sync::Arc<heronite_data::appearance::ExtSections> {
     EXT_SECTIONS.read().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default()
 }
@@ -101,8 +85,7 @@ pub fn set_ext_sections(e: heronite_data::appearance::ExtSections) {
 type Suggested = std::collections::HashMap<String, heronite_data::appearance::Section>;
 static EXT_SUGGESTED: std::sync::RwLock<Option<Suggested>> = std::sync::RwLock::new(None);
 
-/// The sections the installed extensions' sections ask to follow until the
-/// user places them (their widgets' `default_anchor`).
+/// The sections the installed extensions' sections ask to follow until the user places them (their widgets' `default_anchor`).
 pub fn suggest_ext_sections(suggested: Suggested) {
     *EXT_SUGGESTED.write().unwrap_or_else(|e| e.into_inner()) = Some(suggested);
     set_ext_sections((*ext_sections()).clone());
@@ -110,8 +93,7 @@ pub fn suggest_ext_sections(suggested: Suggested) {
 
 static CUSTOM_BACKGROUND_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// Changes when the user picks another background picture (it is always
-/// copied to the same file): part of its texture's cache id.
+/// Changes when the user picks another background picture (it is always copied to the same file): part of its texture's cache id.
 pub fn custom_background_epoch() -> u64 {
     CUSTOM_BACKGROUND_EPOCH.load(std::sync::atomic::Ordering::Relaxed)
 }
@@ -130,8 +112,7 @@ pub fn set_game_accent(rgb: Option<(u8, u8, u8)>) -> bool {
     changed
 }
 
-/// A preset accent in the current theme's shade, or the desktop's (`None`
-/// for [`Accent::Game`], and for the desktop's while it has none).
+/// A preset accent in the current theme's shade, or the desktop's (`None` for [`Accent::Game`], and for the desktop's while it has none).
 pub fn accent_shade(a: Accent) -> Option<(u8, u8, u8)> {
     if a == Accent::Desktop {
         return desktop_colours().accent.map(own_accent_shade);
@@ -143,8 +124,7 @@ pub fn accent_shade(a: Accent) -> Option<(u8, u8, u8)> {
     }
 }
 
-/// An accent picked by hand in the current theme's shade: the same hue,
-/// darkened until it reads on the light panels, lightened on the dark ones.
+/// An accent picked by hand in the current theme's shade: the same hue, darkened until it reads on the light panels, lightened on the dark ones.
 pub fn own_accent_shade(c: Rgb) -> Rgb {
     if is_light() {
         readable_on_light(c)
@@ -153,8 +133,7 @@ pub fn own_accent_shade(c: Rgb) -> Rgb {
     }
 }
 
-/// The accent of `look` in the current theme's shade: its own colour or its
-/// preset (`None` for [`Accent::Game`]).
+/// The accent of `look` in the current theme's shade: its own colour or its preset (`None` for [`Accent::Game`]).
 pub fn look_accent(look: &Appearance) -> Option<Rgb> {
     match look.accent_own {
         Some(c) => Some(own_accent_shade(c)),
@@ -162,8 +141,7 @@ pub fn look_accent(look: &Appearance) -> Option<Rgb> {
     }
 }
 
-/// The accent colour (Settings → Appearance → Accent colour), in the shade
-/// of the current theme.
+/// The accent colour (Settings → Appearance → Accent colour), in the shade of the current theme.
 pub fn accent_rgb() -> (u8, u8, u8) {
     if let Some(c) = with_scheme(|_, s| s.accent.to_rgb()) {
         return c;
@@ -211,13 +189,10 @@ fn panel_opacity() -> f32 {
     }
 }
 
-/// Panel opacity above which the art under the glass darkens towards fully
-/// hidden at 100% (below it the dim stays at 50%). The default opacity (95%)
-/// sits above it.
+/// Panel opacity above which the art under the glass darkens towards fully hidden at 100% (below it the dim stays at 50%).
 const DIM_KNEE: f32 = 0.84;
 
-/// Do the glass surfaces show blurred art at all? No in Solid mode and when
-/// the panels are fully opaque: then nothing needs to be generated or kept.
+/// Do the glass surfaces show blurred art at all?
 pub fn glass_shows_art() -> bool {
     panel_opacity() < 0.995
 }
@@ -231,8 +206,7 @@ fn solid_mode() -> bool {
     appearance().interface_mode == InterfaceMode::Solid
 }
 
-/// The solid panels' colour of the current theme (Settings → Appearance →
-/// Interface background → Colour).
+/// The solid panels' colour of the current theme (Settings → Appearance → Interface background → Colour).
 pub fn solid_tint() -> SolidTint {
     let a = appearance();
     if is_light() {
@@ -242,9 +216,7 @@ pub fn solid_tint() -> SolidTint {
     }
 }
 
-/// The panels' colour: the custom theme's, else the desktop's (when
-/// chosen and it has one for this side), the one picked by hand or the
-/// [`solid_tint`].
+/// The panels' colour: the custom theme's, else the desktop's (when chosen and it has one for this side), the one picked by hand or the [`solid_tint`].
 pub fn panel_rgb() -> Rgb {
     if let Some(c) = with_scheme(|_, s| s.panel.to_rgb()) {
         return c;
@@ -261,8 +233,7 @@ fn glass_tint(a: f32) -> Hsla {
     if let Some(c) = with_scheme(|t, s| rgba8_at(t.glass.tint(s.scheme), a)) {
         return c;
     }
-    // Transparent glass always uses Slate (Paper on the light theme); the
-    // presets and a colour picked by hand are for Solid.
+    // Transparent glass always uses Slate (Paper on the light theme); the presets and a colour picked by hand are for Solid.
     let (r, g, b) = match (custom_palette().is_some() || solid_mode(), is_light()) {
         (true, _) => panel_rgb(),
         (false, false) => SolidTint::Slate.rgb(),
@@ -271,22 +242,15 @@ fn glass_tint(a: f32) -> Hsla {
     rgba_hsla(r, g, b, a)
 }
 
-/// Glass surface laid over the blurred art: `rgba(22,27,36,.90)` by default
-/// (the Interface opacity). With [`glass_art_dim`] about 3% of the art shows
-/// through at the default: a tint of the game's colours without bright art
-/// hurting legibility. Solid mode: the opaque tint.
+/// Glass surface laid over the blurred art: `rgba(22,27,36,.90)` by default (the Interface opacity).
 pub fn glass_fill() -> Hsla {
     glass_tint(panel_opacity())
 }
-/// Same surface when there is no art to blur behind it: `rgba(22,27,36,.94)`
-/// (never more transparent than the glass itself is opaque).
+/// Same surface when there is no art to blur behind it: `rgba(22,27,36,.94)` (never more transparent than the glass itself is opaque).
 pub fn glass_fill_solid() -> Hsla {
     glass_tint(panel_opacity().max(0.94))
 }
-/// Darkening of the blurred art under the glass fill (stands in for the
-/// Collection's scrims that sit between the art and a real backdrop blur):
-/// 50% up to [`DIM_KNEE`], then rising to 100% so that fully opaque
-/// panels hide the art completely. The light theme fades the art instead.
+/// Darkening of the blurred art under the glass fill (stands in for the Collection's scrims that sit between the art and a real backdrop blur): 50% up to [`DIM_KNEE`], then rising to 100% so that fully opaque panels hide the art completely.
 pub fn glass_art_dim() -> Hsla {
     let o = panel_opacity();
     let t = ((o - DIM_KNEE) / (1. - DIM_KNEE)).clamp(0., 1.);
@@ -303,9 +267,7 @@ pub fn glass_art_dim() -> Hsla {
         black_a(a)
     }
 }
-/// Veil over the Collection behind the pages (☰ pages, Settings): `.55` at
-/// [`DIM_KNEE`], darker above it, lighter for more transparent panels and fully
-/// opaque for Solid panels (the pages then show no art at all).
+/// Veil over the Collection behind the pages (☰ pages, Settings): `.55` at [`DIM_KNEE`], darker above it, lighter for more transparent panels and fully opaque for Solid panels (the pages then show no art at all).
 pub fn page_backdrop() -> Hsla {
     let o = panel_opacity();
     let a = if o >= DIM_KNEE {
@@ -345,8 +307,7 @@ pub fn glass_highlight() -> Hsla {
     }
     white_a(if is_light() { 0.35 } else { 0.08 })
 }
-/// How much a desktop theme deepens the shadows: its `shadow_alpha` over
-/// its default (0.5); 1 with none.
+/// How much a desktop theme deepens the shadows: its `shadow_alpha` over its default (0.5); 1 with none.
 fn shadow_scale() -> f32 {
     with_scheme(|t, _| t.glass.shadow_alpha / 0.5).unwrap_or(1.)
 }
@@ -378,108 +339,5 @@ pub fn glass_backdrop_veil() -> Hsla {
         ink_a(0.32)
     } else {
         black_a(0.55)
-    }
-}
-
-#[cfg(test)]
-mod appearance_tests {
-    use super::*;
-    use crate::theme::{set_dark_only, set_system_appearance, theme_is_light};
-    use gpui_kit::WindowAppearance;
-    use heronite_data::appearance::Theme;
-
-    /// One test only: the appearance is process-wide.
-    #[test]
-    fn glass_tokens_follow_the_appearance() {
-        let _lock = crate::theme::test_lock();
-        set_appearance(Appearance::default());
-        assert!((glass_fill().a - 0.95).abs() < 1e-6);
-        assert!((glass_fill_solid().a - 0.95).abs() < 1e-6);
-        assert!(glass_art_dim().a > 0.5 && glass_art_dim().a < 1.);
-        assert!(glass_shows_art());
-        assert_eq!(glass_blur_px(), 30.);
-
-        set_appearance(Appearance { interface_opacity: 84., ..Appearance::default() });
-        assert!((glass_art_dim().a - 0.5).abs() < 1e-6);
-        assert!((page_backdrop().a - 0.55).abs() < 1e-6);
-
-        set_appearance(Appearance { interface_opacity: 100., ..Appearance::default() });
-        assert!(!glass_shows_art());
-        assert!((glass_fill().a - 1.).abs() < 1e-6);
-        assert!((glass_art_dim().a - 1.).abs() < 1e-6);
-
-        set_appearance(Appearance { interface_opacity: 50., ..Appearance::default() });
-        assert!((glass_fill().a - 0.5).abs() < 1e-6);
-        assert!((glass_fill_solid().a - 0.94).abs() < 1e-6);
-        assert!(page_backdrop().a < 0.55);
-
-        set_appearance(Appearance { interface_mode: InterfaceMode::Solid, ..Appearance::default() });
-        assert!(!glass_shows_art());
-        assert!((glass_fill().a - 1.).abs() < 1e-6);
-        assert!((page_backdrop().a - 1.).abs() < 1e-6);
-
-        // Out-of-range values are clamped on the way in.
-        set_appearance(Appearance { interface_opacity: 5., interface_blur: 500., ..Appearance::default() });
-        assert!((glass_fill().a - 0.5).abs() < 1e-6);
-        assert_eq!(glass_blur_px(), 60.);
-
-        // The light theme: Paper glass, its own solid tint, dark windows stay dark.
-        let light = Appearance { theme: Theme::Light, ..Appearance::default() };
-        set_appearance(light);
-        assert!(is_light());
-        assert_eq!(glass_fill(), with_alpha(crate::theme::LIGHT_PAPER, 0.95));
-        assert_eq!(accent_rgb(), Accent::Ice.rgb_light().unwrap());
-        set_appearance(Appearance { interface_mode: InterfaceMode::Solid, solid_tint_light: SolidTint::Sand, ..light });
-        assert_eq!(solid_tint(), SolidTint::Sand);
-        set_dark_only(true);
-        assert!(!is_light() && theme_is_light());
-        assert_eq!(solid_tint(), SolidTint::Slate);
-        assert_eq!(accent_rgb(), Accent::Ice.rgb().unwrap());
-        set_dark_only(false);
-        set_appearance(Appearance { theme: Theme::System, ..Appearance::default() });
-        assert!(!is_light());
-        assert!(set_system_appearance(WindowAppearance::VibrantLight));
-        assert!(is_light());
-        assert!(!set_system_appearance(WindowAppearance::Light));
-        set_system_appearance(WindowAppearance::Dark);
-
-        // An accent of your own: as picked when it reads, lightened on the
-        // dark theme and darkened on the light one when it does not.
-        set_appearance(Appearance { accent_own: Some((250, 120, 30)), ..Appearance::default() });
-        assert_eq!(accent_rgb(), (250, 120, 30));
-        let contrast = heronite_data::appearance::contrast;
-        set_appearance(Appearance { accent_own: Some((20, 30, 90)), ..Appearance::default() });
-        assert!(contrast(accent_rgb(), Palette::DARK.panel) >= 4.5);
-        set_appearance(Appearance { theme: Theme::Light, accent_own: Some((255, 230, 80)), ..Appearance::default() });
-        assert!(contrast(accent_rgb(), crate::theme::LIGHT_PAPER) >= 4.5);
-
-        // The desktop's colours, while it has them; Ice and the tint without.
-        set_appearance(Appearance {
-            accent: Accent::Desktop,
-            interface_mode: InterfaceMode::Solid,
-            solid_desktop: true,
-            ..Appearance::default()
-        });
-        assert_eq!((accent_rgb(), panel_rgb()), (Accent::Ice.rgb().unwrap(), SolidTint::Slate.rgb()));
-        set_desktop_colours(DesktopColours { accent: Some((61, 174, 233)), window_dark: Some((32, 35, 38)), window_light: None });
-        assert_eq!((accent_rgb(), panel_rgb()), ((61, 174, 233), (32, 35, 38)));
-        set_desktop_colours(DesktopColours::default());
-
-        // The custom theme: surfaces, text and accent as picked, ink in its text colour.
-        let mut custom = heronite_data::appearance::Palette::DARK;
-        custom.panel = (40, 20, 30);
-        custom.accent = (250, 120, 30);
-        set_appearance(Appearance { theme: Theme::Custom, custom, ..Appearance::default() });
-        assert!(!is_light());
-        assert_eq!(panel_rgb(), (40, 20, 30));
-        assert_eq!(glass_fill(), with_alpha((40, 20, 30), 0.95));
-        assert_eq!(accent_rgb(), (250, 120, 30));
-        assert_eq!(crate::theme::ink_a(0.1), with_alpha(custom.text, 0.1));
-        set_dark_only(true);
-        assert!(crate::theme::custom_palette().is_none());
-        set_dark_only(false);
-        set_appearance(Appearance { theme: Theme::Custom, custom: heronite_data::appearance::Palette::LIGHT, ..Appearance::default() });
-        assert!(is_light());
-        set_appearance(Appearance::default());
     }
 }

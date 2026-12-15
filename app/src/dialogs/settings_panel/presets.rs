@@ -1,8 +1,3 @@
-//! "Presets" in the Advanced tab: save the game's environment variables,
-//! wrappers and arguments under a name, apply them to another game in one
-//! pick (`heronite_data::launch_presets`). Shared by every game. Windows has
-//! no wrappers: its presets keep variables and arguments.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::launch_presets::{self, Preset};
@@ -17,8 +12,6 @@ use crate::ui::controls::{action_button, ButtonKind};
 use crate::ui::fields::input_box;
 use crate::ui::icon;
 
-/// `p` as this system applies it: without wrappers where there are none
-/// (a preset made on Linux, from a restored backup).
 fn usable(mut p: Preset) -> Preset {
     if !logic::wrappers() {
         p.wrappers.clear();

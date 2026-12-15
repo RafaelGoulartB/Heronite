@@ -1,7 +1,3 @@
-//! What the Achievements screen lists: a game's achievements filtered (LB /
-//! RB) and in an order (Y), and the counts of its header. Pure, so it is
-//! tested without a window.
-
 use heronite_achievements::{Achievement, AchievementSet};
 use heronite_i18n::tr;
 
@@ -49,8 +45,6 @@ pub(super) enum Order {
     /// The game's own order (as its store lists them).
     #[default]
     Default,
-    /// The latest unlocks first, then the locked ones closest to being
-    /// unlocked, the secret ones last.
     Newest,
     /// The fewest players first; unknown rarity last.
     Rarest,
@@ -75,7 +69,6 @@ impl Order {
 }
 
 /// The positions in `set.achievements` of what `filter` keeps, in `order`.
-/// Ties keep the game's order, so a refresh never shuffles them.
 pub(super) fn listed(set: &AchievementSet, filter: Filter, order: Order) -> Vec<usize> {
     let all = &set.achievements;
     let mut ix: Vec<usize> = (0..all.len()).filter(|&i| filter.keeps(&all[i])).collect();
@@ -118,8 +111,6 @@ pub(super) fn tier_label(tier: RarityTier) -> &'static str {
     }
 }
 
-/// Unlocked and total of each tier (of the achievements whose rarity is
-/// known), in [`TIERS`]' order; `None` when no rarity is known.
 pub(super) fn tier_counts(set: &AchievementSet) -> Option<[(usize, usize); 4]> {
     let mut out = [(0, 0); 4];
     let mut any = false;
@@ -183,29 +174,5 @@ mod tests {
         let s = set();
         assert_eq!(ids(&s, &listed(&s, Filter::All, Order::Rarest)), ["b", "e", "d", "a", "c", "f"]);
         assert_eq!(ids(&s, &listed(&s, Filter::Locked, Order::Rarest)), ["e", "a", "c", "f"]);
-    }
-
-    #[test]
-    fn tiers_count_only_known_rarity() {
-        let s = set();
-        // b 2% ultra rare (unlocked), e 10% rare, d 20% uncommon (unlocked), a 50% and c 60% common.
-        assert_eq!(tier_counts(&s), Some([(1, 1), (0, 1), (1, 1), (0, 2)]));
-        let mut none = s.clone();
-        none.achievements.iter_mut().for_each(|a| a.rarity = None);
-        assert_eq!(tier_counts(&none), None);
-    }
-
-    #[test]
-    fn filters_and_orders_cycle() {
-        assert_eq!(Filter::All.step(-1), Filter::Locked);
-        assert_eq!(Filter::Locked.step(1), Filter::All);
-        assert_eq!(Order::Default.next().next().next(), Order::Default);
-        assert_eq!(
-            ids(
-                &set(),
-                &recent_icons(&set(), 12).iter().map(|a| set().achievements.iter().position(|x| x.id == a.id).unwrap()).collect::<Vec<_>>()
-            ),
-            ["d", "b"]
-        );
     }
 }

@@ -35,8 +35,7 @@ impl Request {
     }
 }
 
-/// Sends a request; the status and the body's text come back whatever the
-/// status (the caller decides what an error status means).
+/// Sends a request; the status and the body's text come back whatever the status (the caller decides what an error status means).
 pub trait Http: Send + Sync {
     fn send(&self, req: Request) -> Result<(u16, String)>;
 }

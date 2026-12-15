@@ -1,18 +1,3 @@
-//! Per-game display settings, phase 1: reading the displays.
-//!
-//! [`probe`] reports the monitors (identified by EDID, see
-//! [`MonitorId::key`]), their current and available modes, HDR and VRR, and
-//! what the desktop lets Heronite change ([`Capabilities`], which the
-//! settings UI uses to hide what a compositor cannot do).
-//!
-//! * Windows: `QueryDisplayConfig` and `DisplayConfigGetDeviceInfo`.
-//! * KDE: `kscreen-doctor -j`. GNOME: Mutter's `org.gnome.Mutter.DisplayConfig`.
-//!   wlroots: `wlr-randr --json`. Hyprland: `hyprctl monitors all -j`.
-//!
-//! **Nothing in this crate changes a display.** Applying and restoring
-//! settings come in later phases (see the design shared on
-//! RafaelGoulartB/Heronite#233).
-
 pub mod desktop;
 pub mod edid;
 #[cfg(target_os = "linux")]

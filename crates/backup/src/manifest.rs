@@ -1,7 +1,3 @@
-//! `manifest.json` of a backup: what it holds and where it came from, so a
-//! restore can check every file and point paths at the folders of this
-//! machine.
-
 use std::fs;
 use std::path::Path;
 
@@ -20,7 +16,6 @@ pub const FORMAT: u32 = 2;
 pub enum Reason {
     Scheduled,
     Manual,
-    /// Made by a restore of what was there before it.
     BeforeRestore,
 }
 
@@ -91,8 +86,6 @@ pub(crate) fn hostname() -> String {
         .unwrap_or_default()
 }
 
-/// Counts of the Collection files in `data` (a data folder or a backup's
-/// `data/`); missing or unreadable files count 0.
 pub(crate) fn summarize(data: &Path) -> Summary {
     let count = |rel: &str, key: &str| -> usize {
         let Ok(text) = fs::read_to_string(data.join(rel)) else { return 0 };

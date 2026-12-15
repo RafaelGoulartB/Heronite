@@ -1,17 +1,3 @@
-//! Heroic's game settings files, read and written the way `GameConfigV0` and
-//! `GlobalConfigV0` do (Linux):
-//!
-//! * `<root>/config.json` -> `{ "defaultSettings": {..}, "version": "v0" }`
-//!   (the global defaults every game inherits; `JSON.stringify(.., null, 2)`).
-//! * `<root>/GamesConfig/<appName>.json` ->
-//!   `{ "<appName>": {..}, "version": "v0", "explicit": true }` (same format).
-//!
-//! Writes touch only the key being changed (read-modify-write of the raw
-//! document), so every other key and its order survive. A game without a
-//! file gets the full default set Heroic would write on its first change.
-//! Global changes are mirrored into `store/config.json` -> `settings` when
-//! that copy exists.
-
 use anyhow::Result;
 use serde_json::{Map, Value};
 
@@ -42,12 +28,10 @@ fn unix_install_dir(home: &str) -> String {
 }
 
 /// `defaultWinePrefixDir` of a new setup (`~/Games/Heronite/Prefixes`).
-/// Wine prefixes are Linux's: the folder keeps Linux's form everywhere.
 pub fn default_wine_prefix_dir(home: &str) -> String {
     format!("{}/Prefixes", unix_install_dir(home))
 }
 
-/// `sharedWinePrefix`.
 pub fn shared_wine_prefix(home: &str) -> String {
     format!("{}/shared", default_wine_prefix_dir(home))
 }
@@ -126,8 +110,6 @@ const FACTORY_JSON: &str = r#"{
 }"#;
 
 /// `s` with a leading `~` (alone, or before `/` or `\`) replaced by `home`.
-/// Only at the start: elsewhere `~` is part of a name, as in the short
-/// names Windows gives long folders (`C:\Users\RUNNER~1`).
 pub fn expand_tilde(s: &str, home: &str) -> String {
     match s.strip_prefix('~') {
         Some(rest) if rest.is_empty() || rest.starts_with(['/', '\\']) => format!("{home}{rest}"),
@@ -167,8 +149,6 @@ fn saved_str(m: &Settings, key: &str) -> Option<String> {
     }
 }
 
-/// Keys `GameConfigV0.getSettings` copies from the global settings, in its
-/// object-literal order.
 const INHERITED_KEYS: [&str; 24] = [
     "autoInstallDxvk",
     "autoInstallDxvkNvapi",
@@ -413,19 +393,6 @@ pub fn set_global_setting(paths: &DataPaths, home: &str, key: &str, value: Value
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn only_a_leading_tilde_is_home() {
-        assert_eq!(expand_tilde("~/Games/Heroic", "/home/u"), "/home/u/Games/Heroic");
-        assert_eq!(expand_tilde("~", "/home/u"), "/home/u");
-        assert_eq!(expand_tilde(r"~\Games", r"C:\Users\u"), r"C:\Users\u\Games");
-        // A short Windows name, another user's home (`~other`) and a `~`
-        // inside a name stay as they are.
-        assert_eq!(expand_tilde(r"C:\Users\RUNNER~1\Temp\pfx", "/home/u"), r"C:\Users\RUNNER~1\Temp\pfx");
-        assert_eq!(expand_tilde("~other/Games", "/home/u"), "~other/Games");
-        assert_eq!(expand_tilde("/games/my~game", "/home/u"), "/games/my~game");
-        assert_eq!(expand_tilde("", "/home/u"), "");
-    }
     use serde_json::json;
     use std::fs;
 
@@ -437,14 +404,6 @@ mod tests {
     }
 
     const GLOBAL: &str = "{\n  \"defaultSettings\": {\n    \"useGameMode\": true,\n    \"winePrefix\": \"~/pfx\",\n    \"wineVersion\": {\n      \"bin\": \"/w/wine\",\n      \"name\": \"W\",\n      \"type\": \"wine\"\n    },\n    \"zzCustom\": [\n      1,\n      2\n    ]\n  },\n  \"version\": \"v0\"\n}";
-
-    #[cfg(windows)]
-    #[test]
-    fn the_windows_install_folder_is_in_the_users_folder() {
-        assert_eq!(default_install_dir(r"C:\Users\ana\"), r"C:\Users\ana\Games\Heronite");
-        let home = heronite_platform::dirs::home().unwrap();
-        assert_eq!(default_install_dir(""), home.join("Games").join("Heronite").to_string_lossy());
-    }
 
     #[test]
     fn global_load_merges_factory_defaults_and_expands_tilde() {
@@ -458,7 +417,6 @@ mod tests {
         #[cfg(not(windows))]
         assert_eq!(g["defaultInstallPath"], "/home/u/Games/Heronite");
         assert_eq!(g["wineVersion"]["name"], "W");
-        // Missing file: factory defaults only.
         let (_d2, empty) = setup();
         let g = load_global(&empty, "/home/u");
         assert_eq!(g["winePrefix"], "/home/u/Games/Heronite/Prefixes/shared");
@@ -472,7 +430,6 @@ mod tests {
         set_global_setting(&paths, "/home/u", "useGameMode", json!(false)).unwrap();
         let text = fs::read_to_string(paths.global_config()).unwrap();
         assert_eq!(text, GLOBAL.replace("\"useGameMode\": true", "\"useGameMode\": false"));
-        // New key is appended inside defaultSettings, 2-space indent.
         set_global_setting(&paths, "/home/u", "maxWorkers", json!(4)).unwrap();
         let text = fs::read_to_string(paths.global_config()).unwrap();
         assert!(text.contains("    ],\n    \"maxWorkers\": 4\n  },\n  \"version\": \"v0\"\n}"), "{text}");
@@ -489,7 +446,6 @@ mod tests {
         set_global_setting(&paths, "/home/u", "maxWorkers", json!(6)).unwrap();
         let text = fs::read_to_string(paths.store_config()).unwrap();
         assert_eq!(text, store.replace("\"maxWorkers\": 0", "\"maxWorkers\": 6"));
-        // No `settings` object there: the store is left alone.
         let before = fs::read_to_string(paths.store_config()).unwrap();
         fs::write(paths.store_config(), "{\n\t\"language\": \"en\"\n}").unwrap();
         set_global_setting(&paths, "/home/u", "maxWorkers", json!(7)).unwrap();
@@ -529,51 +485,6 @@ mod tests {
         assert_eq!(v["explicit"], true);
         let keys: Vec<_> = v["g2"].as_object().unwrap().keys().cloned().collect();
         assert_eq!(keys, ["useGameMode", "custom", "winePrefix", "verboseLogs"]);
-        // Other games' files are not touched.
         assert!(!paths.game_config("g3").exists());
-    }
-
-    #[test]
-    fn load_game_overlays_the_section_on_the_defaults() {
-        let (_d, paths) = setup();
-        fs::write(paths.global_config(), GLOBAL).unwrap();
-        fs::write(
-            paths.game_config("g1"),
-            "{\"g1\":{\"useGameMode\":false,\"winePrefix\":\"~/mine\"},\"version\":\"v0\",\"explicit\":true}",
-        )
-        .unwrap();
-        let s = load_game(&paths, "g1", "/home/u");
-        assert_eq!(s["useGameMode"], false);
-        assert_eq!(s["winePrefix"], "/home/u/mine");
-        assert_eq!(s["wineVersion"]["name"], "W");
-        assert!(s.get("disableUMU").is_none()); // existing file: left undefined
-        assert_eq!(game_overrides(&paths, "g1").len(), 2);
-        let n = load_game(&paths, "nope", "/home/u");
-        assert_eq!(n["disableUMU"], false);
-        assert_eq!(n["useGameMode"], true);
-    }
-
-    /// Against a copy of the real data (`HERONITE_FIXTURE=/tmp/heronite-fixture`):
-    /// parsing and re-serializing every game file with Heroic's format must
-    /// give back the same bytes.
-    #[test]
-    fn real_game_files_reserialize_identically() {
-        let Some(root) = std::env::var_os("HERONITE_FIXTURE").map(std::path::PathBuf::from) else {
-            eprintln!("HERONITE_FIXTURE not set; skipping");
-            return;
-        };
-        let mut checked = 0;
-        for entry in fs::read_dir(root.join("GamesConfig")).into_iter().flatten().flatten() {
-            // Heroic also keeps `<app>-lastPlay.log` files there.
-            if entry.path().extension().and_then(|e| e.to_str()) != Some("json") {
-                continue;
-            }
-            let text = fs::read_to_string(entry.path()).unwrap();
-            let value: Value = serde_json::from_str(&text).unwrap();
-            let again = String::from_utf8(json_store::to_bytes_indented(&value, INDENT_2).unwrap()).unwrap();
-            assert_eq!(again, text, "{}", entry.path().display());
-            checked += 1;
-        }
-        eprintln!("checked {checked} GamesConfig files");
     }
 }

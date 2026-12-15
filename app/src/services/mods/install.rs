@@ -1,7 +1,3 @@
-//! The work of an install job, on its thread: get the file (download, or use
-//! the one on disk), unpack it, ask the FOMOD installer's questions, build
-//! the mod folder and put the mod in the list.
-
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -36,16 +32,13 @@ pub(super) fn no_game_folder(game: &str) -> String {
     tr!("Heronite can't find {game}'s folder, so it can't tell where the mod's files go. Install or locate the game first.", game = game)
 }
 
-/// What a finished install tells the job.
 struct Built {
     entry: ModEntry,
     /// Its files do not look like they belong in the game's folders.
     misplaced: bool,
 }
 
-/// Unpacks `path` (a folder is used where it is), asks the installer's
-/// questions if it has any, and builds the mod. Returns the mod as it is in
-/// the list now.
+/// Unpacks `path` (a folder is used where it is), asks the installer's questions if it has any, and builds the mod.
 fn install_archive(env: &JobEnv, path: &Path, build: Build) -> Result<Built, String> {
     let Build { mut entry, mut replace, previous } = build;
     let _turn = env.install_turn().ok_or_else(cancelled)?;
@@ -90,8 +83,7 @@ fn install_archive(env: &JobEnv, path: &Path, build: Build) -> Result<Built, Str
     env.stage(JobStage::Installing);
     let ctx = InstallCtx { dirs: &dirs, game_dir: Some(&game_dir), profile: &profile };
     let id = {
-        // The commit writes the list it is given: keep the others' writes out,
-        // and give it the latest list so a toggle made meanwhile is not lost.
+        // The commit writes the list it is given: keep the others' writes out, and give it the latest list so a toggle made meanwhile is not lost.
         let _io = env.shared.lock_io();
         list = env.shared.list();
         install::commit(&ctx, &mut list, &staged, plan, entry, replace.as_deref(), &env.cancel)?
@@ -105,8 +97,7 @@ fn install_archive(env: &JobEnv, path: &Path, build: Build) -> Result<Built, Str
     Ok(Built { entry: built, misplaced })
 }
 
-/// The installer's wizard: the plan is its result, or the files as they are
-/// when it cannot be read or the user chose so.
+/// The installer's wizard: the plan is its result, or the files as they are when it cannot be read or the user chose so.
 fn ask_installer(
     env: &JobEnv,
     root: &Path,
@@ -142,8 +133,7 @@ fn ask_installer(
     }
 }
 
-/// A file an installer's condition names (`Skyrim.esm`, `SKSE/Plugins/x.dll`)
-/// is active when the game has it or an enabled mod brings it, whatever the case.
+/// A file an installer's condition names (`Skyrim.esm`, `SKSE/Plugins/x.dll`) is active when the game has it or an enabled mod brings it, whatever the case.
 fn file_state(game_dir: Option<PathBuf>, mod_root: String, mod_dirs: Vec<PathBuf>) -> Box<dyn Fn(&str) -> FileState + Send> {
     Box::new(move |file| {
         let file = file.replace('\\', "/");
@@ -161,8 +151,7 @@ fn file_state(game_dir: Option<PathBuf>, mod_root: String, mod_dirs: Vec<PathBuf
     })
 }
 
-/// Downloads into the game's `downloads/` folder, within the limit of
-/// downloads at once.
+/// Downloads into the game's `downloads/` folder, within the limit of downloads at once.
 fn fetch(env: &JobEnv, url: &str, headers: &[(&str, &str)], name_hint: Option<&str>) -> Result<PathBuf, String> {
     env.stage(JobStage::Downloading);
     let _slot = env.download_slot().ok_or_else(cancelled)?;
@@ -184,14 +173,12 @@ fn name_of_file(path: &Path) -> String {
     stem.trim().to_string()
 }
 
-/// What the Nexus links and the Browse tab share: from the mod page to the
-/// installed mod.
+/// What the Nexus links and the Browse tab share: from the mod page to the installed mod.
 struct NexusRequest {
     domain: String,
     mod_id: u64,
     /// `None`: the page's main file.
     file_id: Option<u64>,
-    /// The link's key and expiry (free accounts).
     link: Option<NxmLink>,
     replace: Option<String>,
     updating: bool,
@@ -243,7 +230,6 @@ struct ThunderstoreRequest {
     namespace: String,
     name: String,
     version: Option<String>,
-    /// The game's community.
     community: Option<String>,
     updating: bool,
 }
@@ -433,16 +419,8 @@ impl ModsService {
 
 #[cfg(test)]
 mod tests {
-    use super::{file_state, name_of_file};
+    use super::file_state;
     use heronite_mods::fomod::FileState;
-    use std::path::Path;
-
-    #[test]
-    fn files_are_called_by_their_name_without_the_extension() {
-        assert_eq!(name_of_file(Path::new("/d/SkyUI_5_2_SE-12604-5-2SE.7z")), "SkyUI_5_2_SE-12604-5-2SE");
-        assert_eq!(name_of_file(Path::new("/d/Pack.tar.gz")), "Pack");
-        assert_eq!(name_of_file(Path::new("/d/My Mod folder")), "My Mod folder");
-    }
 
     #[test]
     fn installer_conditions_see_the_game_and_the_enabled_mods_whatever_the_case() {

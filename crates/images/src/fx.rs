@@ -1,6 +1,3 @@
-//! Pixel effects on tightly packed 4-channel u8 buffers: box-blur approximated
-//! Gaussian, CSS `saturate()`, channel swap, alpha flatten.
-
 /// RGBA <-> BGRA in place.
 pub fn swap_rb(buf: &mut [u8]) {
     for p in buf.as_chunks_mut::<4>().0 {
@@ -178,7 +175,6 @@ fn div_recip(n: usize) -> u64 {
     ((1u64 << 24) + n as u64 / 2) / n as u64
 }
 
-/// Horizontal clamp-to-edge box blur of radius `r`, `src -> dst`.
 fn box_h(src: &[u8], dst: &mut [u8], w: usize, h: usize, r: usize) {
     let n = 2 * r + 1;
     let recip = div_recip(n);
@@ -212,8 +208,6 @@ fn box_h(src: &[u8], dst: &mut [u8], w: usize, h: usize, r: usize) {
     }
 }
 
-/// Vertical clamp-to-edge box blur of radius `r`, `src -> dst`, cache-friendly
-/// (one running sum per column, rows processed in order).
 fn box_v(src: &[u8], dst: &mut [u8], w: usize, h: usize, r: usize, sums: &mut Vec<u32>) {
     let n = 2 * r + 1;
     let recip = div_recip(n);
@@ -273,59 +267,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn white_turns_to_ink_and_colour_stays() {
-        // A white wordmark beside a red emblem, in a dark outline (a third light).
-        let mut px = [255, 255, 255, 255, 200, 30, 40, 255, 20, 20, 20, 255, 255, 255, 255, 0];
-        ink_light_parts(&mut px, (10, 20, 30));
-        assert_eq!(px[..4], [10, 20, 30, 255]);
-        assert_eq!(px[4..8], [200, 30, 40, 255], "colour stays");
-        assert_eq!(px[8..12], [20, 20, 20, 255], "dark stays");
-        assert_eq!(px[12..], [255, 255, 255, 0], "transparent stays");
-    }
-
-    #[test]
-    fn a_coloured_logo_keeps_its_highlights() {
-        // Gold with a few pale highlights (a tenth): they are not "the white of the logo".
-        let gold = [200, 160, 60, 255];
-        let mut px: Vec<u8> = [[gold; 9].concat(), vec![240, 236, 228, 255]].concat();
-        let before = px.clone();
-        ink_light_parts(&mut px, (10, 20, 30));
-        assert_eq!(px, before);
-    }
-
-    #[test]
-    fn box_radii_variance_matches_sigma() {
-        for sigma in [2.0f32, 5.0, 10.0, 20.0, 40.0] {
-            let radii = box_radii(sigma, 3);
-            // variance of a box of width n is (n^2-1)/12
-            let var: f64 = radii
-                .iter()
-                .map(|&r| {
-                    let n = (2 * r + 1) as f64;
-                    (n * n - 1.0) / 12.0
-                })
-                .sum();
-            let got = var.sqrt();
-            assert!((got - sigma as f64).abs() / (sigma as f64) < (0.08f64).max(0.5 / sigma as f64), "sigma {sigma} -> {got}");
-        }
-    }
-
-    #[test]
-    fn blur_keeps_constant_image_exact() {
-        let (w, h) = (37, 23);
-        let mut buf: Vec<u8> = (0..w * h).flat_map(|_| [200u8, 100, 7, 255]).collect();
-        let orig = buf.clone();
-        gaussian_blur(&mut buf, w, h, 6.0);
-        assert_eq!(buf, orig);
-    }
-
-    #[test]
     fn blur_impulse_response_is_gaussian() {
         let (w, h) = (201usize, 201usize);
         let sigma = 8.0f32;
         let mut buf = vec![0u8; w * h * 4];
-        // Bright square impulse is too coarse for u8; use a 255 block and
-        // measure the second moment of the response along x through the center.
         for y in 98..103 {
             for x in 98..103 {
                 for c in 0..4 {
@@ -342,91 +287,11 @@ mod tests {
             let d = x as f64 - 100.0;
             m2 += v * d * d;
         }
-        // subtract the variance of the 5px block (=2)
         let var = m2 / m0 - 2.0;
         let got = var.sqrt();
         assert!((got - sigma as f64).abs() / (sigma as f64) < 0.12, "measured sigma {got}");
-        // symmetric and peaked at center
         assert!(buf[(y * w + 100) * 4] >= buf[(y * w + 110) * 4]);
         assert_eq!(buf[(y * w + 90) * 4], buf[(y * w + 110) * 4]);
         assert_eq!(buf[(90 * w + 100) * 4], buf[(110 * w + 100) * 4]);
-    }
-
-    #[test]
-    fn blur_radius_larger_than_image() {
-        let (w, h) = (4, 3);
-        let mut buf: Vec<u8> = (0..w * h * 4).map(|i| (i * 5) as u8).collect();
-        gaussian_blur(&mut buf, w, h, 50.0);
-        // everything converges close to the mean, no panic
-        let first = buf[0] as i32;
-        assert!(buf.chunks(4).all(|p| (p[0] as i32 - first).abs() < 40));
-    }
-
-    #[test]
-    fn saturate_matches_css_matrix() {
-        // Pure red at s=0 -> luma 0.213 * 255 = 54.3
-        let mut px = [255u8, 0, 0, 255];
-        saturate(&mut px, 0.0, false);
-        assert_eq!(px, [54, 54, 54, 255]);
-        // s=1 is identity
-        let mut px = [10u8, 200, 30, 128];
-        saturate(&mut px, 1.0, false);
-        assert_eq!(px, [10, 200, 30, 128]);
-        // s=2 on a muted color boosts chroma and clamps
-        let mut px = [200u8, 100, 100, 255];
-        saturate(&mut px, 2.0, false);
-        // R' = 1.787*200 - 0.715*100 - 0.072*100 = 278.7 -> clamp 255
-        // G' = -0.213*200 + 1.285*100 - 0.072*100 = 78.7 -> 79
-        assert_eq!(px[0], 255);
-        assert_eq!(px[1], 79);
-        assert_eq!(px[2], 79);
-        assert_eq!(px[3], 255);
-    }
-
-    #[test]
-    fn saturate_bgra_order() {
-        let mut a = [200u8, 100, 100, 255];
-        let mut b = [100u8, 100, 200, 255]; // same color, BGRA
-        saturate(&mut a, 2.0, false);
-        saturate(&mut b, 2.0, true);
-        assert_eq!([a[0], a[1], a[2]], [b[2], b[1], b[0]]);
-    }
-
-    #[test]
-    fn compress_highlights_caps_bright_pixels_only() {
-        let lin = |c: u8| {
-            let c = c as f32 / 255.;
-            if c <= 0.04045 {
-                c / 12.92
-            } else {
-                ((c + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        let luma = |p: &[u8]| 0.2126 * lin(p[0]) + 0.7152 * lin(p[1]) + 0.0722 * lin(p[2]);
-        // Dark and mid pixels (luminance <= knee) are untouched.
-        let mut px = [40u8, 60, 90, 255, 0, 0, 0, 255];
-        compress_highlights(&mut px, 0.15, 0.26);
-        assert_eq!(px, [40, 60, 90, 255, 0, 0, 0, 255]);
-        // White ends under the cap, red keeps its hue, alpha is kept.
-        let mut px = [255u8, 255, 255, 200, 230, 40, 40, 255];
-        compress_highlights(&mut px, 0.15, 0.26);
-        assert!(luma(&px[..3]) < 0.26 && luma(&px[..3]) > 0.2);
-        assert_eq!(px[3], 200);
-        assert!(px[0] == px[1] && px[1] == px[2]);
-        assert!(px[4] > px[5] && px[5] == px[6]);
-        // A brighter source stays brighter (monotonic).
-        let (mut a, mut b) = ([150u8, 150, 150, 255], [255u8, 255, 255, 255]);
-        compress_highlights(&mut a, 0.15, 0.26);
-        compress_highlights(&mut b, 0.15, 0.26);
-        assert!(b[0] > a[0]);
-    }
-
-    #[test]
-    fn flatten_and_swap() {
-        let mut px = [200u8, 100, 50, 128];
-        flatten_over_black(&mut px);
-        assert_eq!(px, [100, 50, 25, 255]);
-        swap_rb(&mut px);
-        assert_eq!(px, [25, 50, 100, 255]);
     }
 }

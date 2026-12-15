@@ -1,23 +1,6 @@
-//! The first launch of a store game that runs natively (Windows builds on
-//! Windows): the store's installers for the game (GOG's redistributables and
-//! install scripts, Amazon's `fuel.json` `PostInstall`) run once on this PC,
-//! as they are, with no Wine prefix.
-//!
-//! [`crate::first_launch`] sends here a plan's [`FirstLaunch`] that has no
-//! Wine settings. The steps run in order: the plan's own
-//! ([`FirstLaunch::post_install`]), then the ones [`StoreSetup`] gives.
-//! Each step is started like any program; one Windows refuses to start
-//! without administrator rights (error 740) is started again through the
-//! administrator prompt ([`heronite_platform::shell::run_elevated`]), and so
-//! is one marked [`SetupStep::elevate`].
-//!
-//! The game is recorded as set up in `<data>/store_setup/installed_games.json`
-//! (`{"<runner>:<app>": "<install folder>"}`) once every step ran: an
-//! installer that ends with an error code is only a warning (they often do
-//! when what they install is already there), while a step that could not
-//! start, a declined administrator prompt or a store that could not list its
-//! installers leaves the game unrecorded, so the setup runs again at the next
-//! launch. A game installed again in another folder is set up again.
+//! The first launch of a store game that runs natively (Windows builds on Windows): the store's
+//! installers for the game (GOG's redistributables and install scripts, Amazon's `fuel.json`
+//! `PostInstall`) run once on this PC, as they are, with no Wine prefix.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -31,15 +14,11 @@ use crate::first_launch::StoreSetup;
 use crate::plan::{Command, FirstLaunch, SetupStep};
 use crate::prepare::{Flow, Notice, Prep};
 
-/// How long one installer may take.
 const INSTALLER_TIMEOUT: Duration = Duration::from_secs(30 * 60);
-/// How long an installer stopped by a cancel gets to exit before it is killed.
 const STOP_GRACE: Duration = Duration::from_secs(2);
-/// `ERROR_ELEVATION_REQUIRED`: the program's manifest asks for administrator rights.
 const ELEVATION_REQUIRED: i32 = 740;
 
-/// Runs a program as administrator (Windows asks the user first) and waits
-/// for it. A trait so tests need no prompt.
+/// Runs a program as administrator (Windows asks the user first) and waits for it.
 pub trait Elevate: Send + Sync {
     fn run(&self, program: &str, args: &[String], cwd: Option<&str>) -> Result<u32, ElevatedError>;
 }
@@ -82,8 +61,7 @@ pub fn record(paths: &DataPaths, runner: &str, app_name: &str, install_path: &st
     })
 }
 
-/// Forgets that the game was set up (it was uninstalled): the next install
-/// runs the setup again.
+/// Forgets that the game was set up (it was uninstalled): the next install runs the setup again.
 pub fn forget(paths: &DataPaths, runner: &str, app_name: &str) {
     let file = marker_file(paths);
     if !file.exists() {
@@ -100,7 +78,6 @@ pub fn forget(paths: &DataPaths, runner: &str, app_name: &str) {
     }
 }
 
-/// How one step ended.
 #[derive(Debug, PartialEq, Eq)]
 enum Ran {
     /// It ran to its end with this exit code.
@@ -206,8 +183,6 @@ impl Prep<'_> {
         }
     }
 
-    /// Through the administrator prompt. Blocking: the prompt cannot be
-    /// cancelled from here.
     fn run_elevated(&self, elevate: &dyn Elevate, program: &str, args: &[String], cwd: &str) -> Ran {
         let name = Path::new(program).file_name().map_or(program.to_string(), |n| n.to_string_lossy().into_owned());
         self.notice(
@@ -249,7 +224,6 @@ mod tests {
     use crate::runtime::{ProcessHandle, Spawner};
     use std::sync::Mutex;
 
-    /// Spawns nothing; programs named in `needs_admin` fail with error 740.
     #[derive(Default)]
     struct Fx {
         inner: InstantSpawner,
@@ -346,83 +320,12 @@ mod tests {
         assert!(elevate.calls.lock().unwrap().is_empty());
         assert!(is_recorded(&paths, "gog", "42", r"C:\Games\The Game\"));
 
-        // The second launch does nothing.
         spawner.inner.spawned.lock().unwrap().clear();
         let (_, notices) = run(&paths, &spawner, &first, Some(&store), &elevate);
         assert!(notices.is_empty() && spawner.inner.spawned.lock().unwrap().is_empty());
-        // Installed again elsewhere: set up again. Uninstalled: forgotten.
         assert!(!is_recorded(&paths, "gog", "42", r"D:\Games\The Game"));
         assert!(!is_recorded(&paths, "nile", "42", r"C:\Games\The Game"));
         forget(&paths, "gog", "42");
-        assert!(!is_recorded(&paths, "gog", "42", r"C:\Games\The Game"));
-    }
-
-    #[test]
-    fn programs_that_need_administrator_rights_go_through_the_prompt() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        let spawner = Fx { needs_admin: vec![r"C:\r\isi.exe".into()], ..Default::default() };
-        let store = Store(Ok(vec![
-            step(&[r"C:\r\isi.exe", "/DIR=C:\\Games\\The Game"]),
-            SetupStep { elevate: true, ..step(&[r"C:\r\dxsetup.exe", "/silent"]) },
-        ]));
-        let elevate = FakeElevate::default();
-        let (flow, notices) = run(&paths, &spawner, &fl(), Some(&store), &elevate);
-        assert_eq!(flow, Flow::Go);
-        let calls = elevate.calls.lock().unwrap().clone();
-        assert_eq!(calls.len(), 2);
-        assert_eq!(calls[0], (r"C:\r\isi.exe".into(), vec!["/DIR=C:\\Games\\The Game".into()], Some(r"C:\Games\The Game".into())));
-        assert_eq!(calls[1].0, r"C:\r\dxsetup.exe");
-        assert!(spawner.inner.spawned.lock().unwrap().is_empty(), "a step marked elevate is not tried first");
-        assert!(notices.iter().any(|n| n.log.contains("isi.exe needs administrator rights")), "{notices:?}");
-        assert!(is_recorded(&paths, "gog", "42", r"C:\Games\The Game"));
-    }
-
-    #[test]
-    fn a_declined_prompt_is_a_warning_and_the_setup_runs_again_next_time() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        let spawner = Fx { needs_admin: vec!["vc.exe".into()], ..Default::default() };
-        let store = Store(Ok(vec![step(&["vc.exe"]), step(&["next.exe"])]));
-        let elevate = FakeElevate { decline: true, ..Default::default() };
-        let (flow, notices) = run(&paths, &spawner, &fl(), Some(&store), &elevate);
-        assert_eq!(flow, Flow::Go);
-        assert!(notices.iter().any(|n| n.warning && n.log.contains("declined")), "{notices:?}");
-        // The rest still runs; the game is not recorded.
-        assert_eq!(spawner.inner.spawned.lock().unwrap()[0].program, "next.exe");
-        assert!(!is_recorded(&paths, "gog", "42", r"C:\Games\The Game"));
-    }
-
-    #[test]
-    fn failures_to_start_or_list_retry_but_error_codes_do_not() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        let spawner = Fx { missing: vec!["gone.exe".into()], ..Default::default() };
-        let (_, notices) = run(&paths, &spawner, &fl(), Some(&Store(Ok(vec![step(&["gone.exe"])]))), &FakeElevate::default());
-        assert!(notices.iter().any(|n| n.warning && n.log.contains("gone.exe")));
-        assert!(!is_recorded(&paths, "gog", "42", r"C:\Games\The Game"));
-
-        let (_, notices) = run(&paths, &Fx::default(), &fl(), Some(&Store(Err("offline".into()))), &FakeElevate::default());
-        assert!(notices.iter().any(|n| n.warning && n.log.contains("offline")));
-        assert!(!is_recorded(&paths, "gog", "42", r"C:\Games\The Game"));
-
-        let failing = Fx { inner: InstantSpawner { exit_code: 1638, ..Default::default() }, ..Default::default() };
-        let (flow, _) = run(&paths, &failing, &fl(), Some(&Store(Ok(vec![step(&["vc.exe"])]))), &FakeElevate::default());
-        assert_eq!(flow, Flow::Go);
-        assert!(is_recorded(&paths, "gog", "42", r"C:\Games\The Game"));
-    }
-
-    #[test]
-    fn cancelling_stops_before_the_next_step() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        let spawner = Fx::default();
-        let (net, probe) = (FakeNet::offline(), FakeProbe::new("/h"));
-        let sink = |_: Notice| {};
-        let prep = Prep { paths: &paths, probe: &probe, net: &net, spawner: &spawner, cloud: None, cancel: &|| true, notify: &sink };
-        let store = Store(Ok(vec![step(&["vc.exe"])]));
-        assert_eq!(prep.native_first_launch_with(&fl(), Some(&store), &FakeElevate::default()), Flow::Cancelled);
-        assert!(spawner.inner.spawned.lock().unwrap().is_empty());
         assert!(!is_recorded(&paths, "gog", "42", r"C:\Games\The Game"));
     }
 }

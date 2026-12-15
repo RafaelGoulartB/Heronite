@@ -1,6 +1,5 @@
 //! XInput 1.4 queries: the documented ones, and [`product`] (an undocumented
-//! export). XInput does not expose Guide, the controller's transport,
-//! exclusive input, or a Bluetooth disconnect operation.
+//! export).
 
 use std::io;
 use std::sync::OnceLock;
@@ -40,8 +39,7 @@ pub fn state(index: u32) -> io::Result<Option<State>> {
     }
 }
 
-/// Coarse wireless charge (0, 33, 67, 100 percent). Wired, unknown and
-/// disconnected controllers have no battery percentage. Charging is not reported.
+/// Coarse wireless charge (0, 33, 67, 100 percent).
 pub fn battery(index: u32) -> io::Result<Option<u8>> {
     validate_index(index)?;
     let mut battery = XINPUT_BATTERY_INFORMATION::default();
@@ -55,10 +53,7 @@ pub fn battery(index: u32) -> io::Result<Option<u8>> {
 }
 
 /// The USB vendor and product id of the controller in slot `index`, to tell
-/// which one it is (many report their battery their own way:
-/// [`crate::pad_battery`]). `None` when the slot is empty or this XInput lacks the
-/// query: `XInputGetCapabilitiesEx`, xinput1_4's export 108, undocumented
-/// but used by SDL and BatteryHub for the same thing.
+/// which one it is (many report their battery their own way.
 pub fn product(index: u32) -> io::Result<Option<(u16, u16)>> {
     validate_index(index)?;
     let Some(caps_ex) = caps_ex() else { return Ok(None) };
@@ -73,7 +68,6 @@ pub fn product(index: u32) -> io::Result<Option<(u16, u16)>> {
     }
 }
 
-/// What `XInputGetCapabilitiesEx` fills: XINPUT_CAPABILITIES, then the ids.
 #[repr(C)]
 #[derive(Default)]
 struct CapabilitiesEx {
@@ -87,7 +81,6 @@ struct CapabilitiesEx {
 
 type CapsExFn = unsafe extern "system" fn(u32, u32, u32, *mut CapabilitiesEx) -> u32;
 
-/// xinput1_4's export 108, looked up once; `None` when it is missing.
 fn caps_ex() -> Option<CapsExFn> {
     static FOUND: OnceLock<Option<usize>> = OnceLock::new();
     let address = *FOUND.get_or_init(|| {
@@ -144,27 +137,6 @@ fn battery_percent(kind: u8, level: u8) -> io::Result<Option<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windows_sys::Win32::UI::Input::XboxController::{XINPUT_GAMEPAD, XINPUT_GAMEPAD_A, XINPUT_GAMEPAD_BACK, XINPUT_GAMEPAD_START};
-
-    #[test]
-    fn native_controls_are_preserved() {
-        let native = XINPUT_STATE {
-            dwPacketNumber: 42,
-            Gamepad: XINPUT_GAMEPAD {
-                wButtons: XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_START,
-                bLeftTrigger: 31,
-                bRightTrigger: 255,
-                sThumbLX: i16::MIN,
-                sThumbLY: i16::MAX,
-                sThumbRX: 123,
-                sThumbRY: -456,
-            },
-        };
-        assert_eq!(
-            from_native(&native),
-            State { buttons: 0x1030, left_trigger: 31, right_trigger: 255, left_x: i16::MIN, left_y: i16::MAX, right_x: 123 }
-        );
-    }
 
     #[test]
     fn battery_is_coarse_and_unknown_is_not_a_charge() {

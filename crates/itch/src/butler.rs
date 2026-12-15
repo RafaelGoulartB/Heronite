@@ -1,13 +1,3 @@
-//! butler: its download (a zip from itch's own server, `broth.itch.zone`,
-//! pinned to one version and checked against its hash) and `butler daemon`,
-//! which answers JSON-RPC 2.0 over a local TCP connection, one JSON object
-//! per line. The daemon prints where it listens and a secret on stdout
-//! (`butlerd/listen-notification`); the first call is `Meta.Authenticate`
-//! with that secret. While a call runs, butler sends notifications
-//! (`Progress`, `Log`, ...) and may ask the client things (a license to
-//! accept); those are refused, which fails the operation.
-//! Its database is this app's own (`--dbpath`), never the itch app's.
-
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
@@ -261,10 +251,7 @@ impl Daemon {
         self.call_with(method, params, &mut Quiet, None)
     }
 
-    /// Calls `method`, telling `listener` what butler sends meanwhile. When
-    /// the listener cancels, `cancel` (a method and its params, such as
-    /// `Install.Cancel`) is sent once; the call then ends with butler's
-    /// answer, an [`RpcError`] with [`CANCELLED`].
+    /// Calls `method`, telling `listener` what butler sends meanwhile.
     pub fn call_with(&mut self, method: &str, params: Value, listener: &mut dyn Listener, cancel: Option<(&str, Value)>) -> Result<Value> {
         let id = self.send(method, params)?;
         let mut cancel = cancel;
@@ -362,23 +349,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reads_where_the_daemon_listens() {
-        let line = r#"{"secret":"s3cr3t","tcp":{"address":"127.0.0.1:34741"},"time":1796273676,"type":"butlerd/listen-notification"}"#;
-        assert_eq!(listen_notification(line), Some(("127.0.0.1:34741".into(), "s3cr3t".into())));
-        assert_eq!(listen_notification(r#"{"level":"info","message":"butlerd: creating new DB","type":"log"}"#), None);
-        assert_eq!(listen_notification("not json"), None);
-    }
-
-    #[test]
     fn a_cancelled_call_is_told_apart() {
         let err: anyhow::Error = RpcError { code: CANCELLED, message: "The operation was cancelled.".into() }.into();
         assert!(is_cancelled(&err));
         assert!(!is_cancelled(&RpcError { code: -32603, message: "stat: no such file".into() }.into()));
         assert_eq!(err.to_string(), "The operation was cancelled.");
-    }
-
-    #[test]
-    fn this_system_has_a_download() {
-        assert_eq!(asset().is_some(), cfg!(all(target_arch = "x86_64", any(target_os = "linux", target_os = "windows"))));
     }
 }

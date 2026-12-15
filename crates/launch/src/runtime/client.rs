@@ -1,14 +1,4 @@
-//! Games a store client starts (see [`ClientHandoff`]). The client runs in a
-//! Wine prefix of its own (on Windows, on the PC as it is) and stays open
-//! after the game ends, maybe started long before: the session follows the
-//! game, not the command that asked for it. That command is the client
-//! itself, or a request to the client that already runs; either may outlive
-//! the game or exit at once, and neither ends the session.
-//!
-//! The game is any Windows program running from the game's folder (any in
-//! the prefix when the folder is not known) that is not one of the client's.
-//! The session clock starts when it shows up. A stop signals only the game's
-//! programs.
+//! Games a store client starts (see [`ClientHandoff`]).
 
 use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
@@ -43,7 +33,6 @@ pub(super) struct Session<'a> {
     pub(super) status: &'a dyn Fn(Notice),
 }
 
-/// How the wait for the game, and the game, ended.
 enum End {
     /// The game is gone (or was stopped).
     Closed,
@@ -55,22 +44,16 @@ enum End {
     GaveUp(Notice),
 }
 
-/// What runs in the prefix right now.
 #[derive(Default)]
 struct Seen {
-    /// The game's programs, oldest first.
     game: Vec<u32>,
-    /// A program of the client (or its helpers) runs.
     client: bool,
-    /// The client's main program runs.
     main: bool,
 }
 
-/// Tells the game's programs from the client's.
 struct Watch<'a> {
     handoff: &'a Handoff,
     client: &'a ClientHandoff,
-    /// Programs run alongside the game: neither the game nor the client.
     ours: Vec<String>,
 }
 
@@ -90,9 +73,8 @@ impl Watch<'_> {
                 // With the game's folder known, only what runs from it: the
                 // client may run installers (redistributables) first.
                 Some(f) => p.from_folder || windows_path_under(&p.path, prefix, f),
-                // Without it, any program of the prefix; with no prefix
-                // either (Windows: every program of the PC) nothing tells
-                // the game apart.
+                // Without it, any program of the prefix; with no prefix either (Windows: every
+                // program of the PC) nothing tells the game apart.
                 None => !prefix.is_empty(),
             } {
                 seen.game.push(p.pid);
@@ -103,7 +85,6 @@ impl Watch<'_> {
     }
 }
 
-/// What runs while the game does.
 struct Play<'a> {
     companions: Companions<'a>,
     awake: Option<Box<dyn ProcessHandle>>,
@@ -245,7 +226,6 @@ impl Session<'_> {
         finish(shared, log, self.req, control, elapsed, None);
     }
 
-    /// The game is running: the session clock starts here, not when the client was asked.
     fn game_started(&self, pid: u32) -> Play<'_> {
         let (shared, log, control, plan) = (self.shared, self.log, self.control, self.plan);
         log.info(&format!("The game started (pid {pid})"));
@@ -269,9 +249,6 @@ impl Session<'_> {
         Play { companions: Companions::new(&plan.companions, Instant::now(), None), awake, held }
     }
 
-    /// Why the game cannot be expected any more, if so. Before the game
-    /// shows up the client may be updating itself or waiting for the user to
-    /// sign in, so only a client that is gone, or a command that failed, ends the wait early.
     fn given_up(&self, name: &str, spawned: Instant, exit: Option<ExitInfo>, seen: &Seen) -> Option<Notice> {
         let cfg = self.shared.cfg.handoff;
         if spawned.elapsed() >= cfg.client_wait {

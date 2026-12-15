@@ -1,12 +1,3 @@
-//! The Battle.net, EA app, Ubisoft Connect and Rockstar Games pages of the
-//! Stores: the store's own program, run by Wine in a prefix of its own
-//! (`services::clients`), or on Windows installed on the PC as it is. The
-//! page sets it up, opens and closes it, lists the games it installed (they
-//! come into the Collection by themselves) and opens its Wine settings
-//! (Linux only, like the prefix and using an existing install). One view
-//! serves the four; the client is a type parameter so each page has its own
-//! palette commands.
-
 mod console;
 mod ea;
 mod logic;
@@ -26,7 +17,6 @@ use crate::dialogs::client_settings::ClientSettingsDialog;
 use crate::dialogs::DialogEvent;
 use crate::services::clients::{debug_client, Clients};
 
-/// Picks the client a [`ClientPage`] shows.
 pub trait ClientKind: 'static {
     const CLIENT: Client;
     const PAGE: Page;
@@ -65,21 +55,14 @@ pub type RockstarPage = ClientPage<RockstarKind>;
 pub struct ClientPage<K: ClientKind> {
     ctx: PageCtx,
     svc: Entity<Clients>,
-    /// "Remove from Heronite" asked and waiting for the answer.
     confirm_forget: bool,
-    /// Name of the Wine build the client runs with (`None` while read).
     wine: Option<String>,
-    /// The prefix `wine` was read for.
     wine_for: Option<PathBuf>,
     dialog: Option<AnyView>,
     dialog_sub: Option<Subscription>,
-    /// The EA page's login window is open.
     ea_window: bool,
-    /// Why the login window last failed, shown under the card.
     ea_notice: Option<String>,
-    /// Where the client installs its games, when one is chosen.
     folder: Entity<StoreFolder>,
-    /// Console mode: focused row and the open sheet / browser.
     console_list: crate::console::list::ListNav,
     layer: crate::console::Layer,
     kind: PhantomData<K>,
@@ -117,7 +100,6 @@ impl<K: ClientKind> ClientPage<K> {
             layer: Default::default(),
             kind: PhantomData,
         };
-        // Screenshots: see `services::clients::debug`.
         match debug_client().filter(|(c, _)| *c == K::CLIENT).as_ref().map(|(_, s)| s.as_str()) {
             Some("forget") => this.confirm_forget = true,
             Some("settings") => this.open_settings(window, cx),

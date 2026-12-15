@@ -1,6 +1,3 @@
-//! Details → "Edit rows…": a switch per kind of row of the focus panel's
-//! "Details". Each change is applied (and saved by the Collection) at once.
-
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
@@ -13,9 +10,7 @@ use crate::ui::controls::{button, checkbox, help_text, ButtonKind};
 use crate::ui::dialog::{dialog, DialogProps};
 
 pub struct DetailRowsDialog {
-    /// Key and name of every kind of row, in the order Details shows them.
     rows: Vec<(&'static str, SharedString)>,
-    /// Keys of the rows turned off.
     hidden: BTreeSet<String>,
     on_change: Rc<dyn Fn(BTreeSet<String>, &mut App)>,
 }

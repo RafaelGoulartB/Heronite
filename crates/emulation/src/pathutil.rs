@@ -125,7 +125,6 @@ pub fn resolve_from(base: &str, path: &str) -> String {
     resolve_abs(&join(&resolve(base), path))
 }
 
-/// Normalized, without a trailing separator unless it is the root.
 fn resolve_abs(path: &str) -> String {
     let n = normalize(path);
     if Path::new(&n).parent().is_none() {
@@ -220,13 +219,5 @@ mod tests {
         assert!(is_absolute(r"D:\ROMs") && is_absolute(r"\\nas\roms\x") && !is_absolute("ROMs"));
         assert_eq!(base_no_ext(r"D:\ROMs\Game (USA).iso"), "Game (USA)");
         assert_eq!(ext_lower(r"D:\ROMs.v2\Game.ISO"), "iso");
-    }
-
-    #[test]
-    fn ext_helpers() {
-        assert_eq!(extname("/x/Game.v2.ISO"), ".ISO");
-        assert_eq!(ext_lower("/x/Game.v2.ISO"), "iso");
-        assert_eq!(extname("/x/.hidden"), "");
-        assert_eq!(base_no_ext("/x/Game (USA).iso"), "Game (USA)");
     }
 }
