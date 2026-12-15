@@ -280,8 +280,10 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::fs;
 
+    #[cfg(unix)]
     fn ctx() -> EngineContext {
         EngineContext::default()
     }

@@ -216,6 +216,7 @@ pub fn list_backups(env: &LudusaviEnv, tool: &Tool, game: &LudusaviGame, picked:
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     fn settings(backup_path: &str, extra: &[&str]) -> LudusaviSettings {
         LudusaviSettings {
             use_installed_config: false,
