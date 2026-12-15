@@ -237,6 +237,11 @@ impl GameRuntime {
         self.start(game, plan)
     }
 
+    /// The action the Play button starts instead of the game's own way (`heronite_data::game_actions::PlaySetup`).
+    pub fn main_action(&self, game: &CollectionGame) -> Option<heronite_data::game_actions::Action> {
+        heronite_data::game_actions::main_of(&self.paths, &game.key)
+    }
+
     /// Starts one of the game's own actions (`heronite_data::game_actions`): opens it, spawns it, or launches it as the game's session.
     pub fn run_action(&self, game: &CollectionGame, action: &heronite_data::game_actions::Action) -> Result<(), String> {
         use heronite_launch::actions::{build, ActionRun};

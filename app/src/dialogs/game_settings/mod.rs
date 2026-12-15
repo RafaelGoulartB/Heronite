@@ -1,9 +1,11 @@
+mod action_editor;
 mod actions;
 mod console;
 mod console_actions;
 mod details;
 mod images;
 mod launch;
+mod own_play;
 mod sessions;
 
 use std::sync::Arc;
@@ -175,7 +177,7 @@ impl GameSettingsDialog {
         let initial = form_from(&game.title, game.metadata.as_deref(), game.meta.as_deref());
         let details = Self::build_details(&ctx, &initial, game.playtime_minutes, window, cx);
         let launch = Self::build_launch(&game, window, cx);
-        let actions = Self::build_actions(&game, &ctx.data_paths);
+        let actions = Self::build_actions(&game, &ctx.data_paths, window, cx);
         let facts = GameFacts::of(&game);
         let mut sections = facts.sections();
         // The Sandbox tab only for a game put in the sandbox (when it was

@@ -83,6 +83,10 @@ impl CollectionView {
         if let Some((_, names, index)) = self.default_copy_choices(g) {
             rows.push(Row::choice("copy-default", tr!("Default copy"), names, index).icon(Icon::Star));
         }
+        // The game's own way, while Play starts one of its actions.
+        if g.installed && !playing && self.main_action(&g.key).is_some() {
+            rows.push(Row::action("x:play-own", self.own_way_label(g)).icon(Icon::PlayArrow));
+        }
         // The actions the user added; one that plays waits for the game to end.
         for a in self.actions_of(&g.key) {
             if a.plays() && playing {
@@ -544,6 +548,7 @@ impl CollectionView {
             Outcome::Activate(id) if id.starts_with("ua:") => self.run_user_action(key, &id["ua:".len()..], cx),
             Outcome::Activate(id) => match id.as_ref() {
                 "primary" => self.install_or_play(key, window, cx),
+                "x:play-own" => self.play_now(key, cx),
                 "x:manual-install" => self.open_manual_install(key, window, cx),
                 "x:ludusavi" => self.open_ludusavi_backup(key, cx),
                 "x:pictures" => self.open_covers_for(key, window, cx),

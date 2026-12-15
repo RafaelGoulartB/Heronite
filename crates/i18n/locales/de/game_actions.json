@@ -26,8 +26,6 @@
   "{title} is already running.": "{title} läuft bereits.",
   "Starts like Play, with this game's settings; counts as playtime and Stop closes it.": "Startet wie Spielen, mit den Einstellungen dieses Spiels; zählt als Spielzeit und Beenden schließt es.",
   "Linux programs run directly; .exe files run with this game's Wine or Proton.": "Linux-Programme werden direkt ausgeführt; .exe-Dateien mit dem Wine oder Proton dieses Spiels.",
-  "Add to menu": "Zum Menü hinzufügen",
-  "In the menu next to Play": "Im Menü neben Spielen",
   "Main": "Haupt",
   "Nothing here yet. Add a mod manager, a settings tool, a script or a web page.": "Noch nichts hier. Füge einen Mod-Manager, ein Einstellungsprogramm, ein Skript oder eine Webseite hinzu.",
   "Script": "Skript",
@@ -37,5 +35,16 @@
   "Covers…": "Cover…",
   "Ask how to play": "Fragen, wie gespielt wird",
   "Pressing Play asks whether to start the game normally or with one of the actions that count as playing.": "Beim Drücken auf Spielen wird gefragt, ob das Spiel normal oder mit einer der Aktionen startet, die als Spielen zählen.",
-  "Choose how to start the game.": "Wähle, wie das Spiel starten soll."
+  "Choose how to start the game.": "Wähle, wie das Spiel starten soll.",
+  "Add an action to start it instead": "Aktion hinzufügen, die stattdessen startet",
+  "How it shows in the menu next to Play and when Play asks how to play.": "So erscheint es im Menü neben Spielen und wenn Spielen fragt, wie gespielt wird.",
+  "How it starts": "Wie es startet",
+  "Main action": "Hauptaktion",
+  "Or start from": "Oder beginne mit",
+  "Original": "Original",
+  "Play and the menu next to it": "Spielen und das Menü daneben",
+  "Start the game's program again": "Wieder mit dem Programm des Spiels starten",
+  "Start with {name} again": "Wieder mit {name} starten",
+  "The Play button starts this instead of the game's usual way.": "Die Spielen-Schaltfläche startet dies statt des üblichen Wegs des Spiels.",
+  "To start it another way, such as with another Steam client, add an action and turn on “Main action”.": "Um es anders zu starten, etwa mit einem anderen Steam-Client, füge eine Aktion hinzu und schalte „Hauptaktion“ ein."
 }

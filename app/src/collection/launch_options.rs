@@ -1,5 +1,6 @@
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use heronite_data::game_actions::Action;
 use heronite_data::CollectionGame;
 use heronite_epic::launch_options::{self, LaunchOption};
 use heronite_i18n::tr;
@@ -163,54 +164,86 @@ impl CollectionView {
         }
         let heading =
             |text: &str| div().px(px(10.)).pt(px(4.)).pb(px(4.)).text_size(px(12.)).text_color(theme::text_muted()).child(text.to_string());
+        // `main`: what the Play button starts, marked when the game has other ways to play.
         let row =
-            |id: String, active: bool, ic: Icon, tint: Rgba, label: String, desc: String| {
-                crate::ui::dropdown::menu_item(SharedString::from(id), active).child(icon(ic, px(18.), tint)).child(
-                    div().flex().flex_col().min_w_0().child(div().truncate().child(label)).when(!desc.is_empty(), |d| {
+            |id: String, active: bool, ic: Icon, tint: Rgba, label: String, desc: String, main: bool| {
+                crate::ui::dropdown::menu_item(SharedString::from(id), active)
+                    .child(icon(ic, px(18.), tint))
+                    .child(div().flex().flex_col().flex_1().min_w_0().child(div().truncate().child(label)).when(!desc.is_empty(), |d| {
                         d.child(div().text_size(px(12.)).text_color(theme::text_muted()).truncate().child(desc))
-                    }),
-                )
+                    }))
+                    .when(main, |d| d.child(crate::pages::status_pill(tr!("Main"), theme::accent())))
             };
+        let setup = self.play_setup(key);
+        let actions = self.actions_of(key).to_vec();
+        let main = setup.main_action(&actions).map(|a| a.id.clone());
+        let more_ways = actions.iter().any(Action::can_be_main);
+        let own_main = more_ways && main.is_none();
+        let renamed = !setup.name.trim().is_empty();
         let mut menu = crate::ui::dropdown::menu_panel(300.);
-        if self.facts.launch_options.is_empty() {
-            let k = key.to_string();
-            menu = menu.child(heading(tr!("Play"))).child(
-                row(
-                    "focus-launch-play".into(),
-                    false,
-                    Icon::PlayArrow,
-                    theme::accent(),
-                    tr!("Play").into(),
-                    tr!("How the game starts normally").into(),
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.facts.launch_menu_open = false;
-                    this.play_now(&k, cx);
-                    cx.notify();
-                })),
-            );
-        } else {
-            let current = self.facts.launch_current.clone();
-            menu = menu.child(heading(tr!("Play with")));
-            for (i, choice) in choices(&self.facts.launch_options).into_iter().enumerate() {
-                let on = choice == current;
-                let desc = match &choice {
-                    None => tr!("How the game starts normally").to_string(),
-                    Some(LaunchOption::Basic { parameters, .. }) => parameters.clone(),
-                    Some(LaunchOption::Dlc { .. }) => tr!("Starts this DLC instead of the game").to_string(),
-                };
-                let (ic, tint) = if on { (Icon::Check, theme::accent()) } else { (Icon::PlayArrow, theme::text_muted()) };
-                let k = key.to_string();
-                menu = menu.child(
-                    row(format!("focus-launch-{i}"), on, ic, tint, choice_label(&choice), desc)
-                        .on_click(cx.listener(move |this, _, _, cx| this.play_with(&k, choice.clone(), cx))),
-                );
+        menu = menu.child(heading(if self.facts.launch_options.is_empty() && !more_ways { tr!("Play") } else { tr!("Play with") }));
+        // The game's own way and the actions that play, in the Actions tab's order.
+        for way in setup.ordered(&actions) {
+            match way {
+                None if self.facts.launch_options.is_empty() => {
+                    let k = key.to_string();
+                    menu = menu.child(
+                        row(
+                            "focus-launch-play".into(),
+                            false,
+                            Icon::PlayArrow,
+                            theme::accent(),
+                            self.own_play_label(key),
+                            tr!("How the game starts normally").into(),
+                            own_main,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.facts.launch_menu_open = false;
+                            this.play_now(&k, cx);
+                            cx.notify();
+                        })),
+                    );
+                }
+                None => {
+                    let current = self.facts.launch_current.clone();
+                    for (i, choice) in choices(&self.facts.launch_options).into_iter().enumerate() {
+                        let on = choice == current;
+                        let desc = match &choice {
+                            None => tr!("How the game starts normally").to_string(),
+                            Some(LaunchOption::Basic { parameters, .. }) => parameters.clone(),
+                            Some(LaunchOption::Dlc { .. }) => tr!("Starts this DLC instead of the game").to_string(),
+                        };
+                        let label = if choice.is_none() && renamed { self.own_play_label(key) } else { choice_label(&choice) };
+                        let (ic, tint) = if on { (Icon::Check, theme::accent()) } else { (Icon::PlayArrow, theme::text_muted()) };
+                        let k = key.to_string();
+                        menu = menu.child(
+                            row(format!("focus-launch-{i}"), on, ic, tint, label, desc, own_main && choice.is_none())
+                                .on_click(cx.listener(move |this, _, _, cx| this.play_with(&k, choice.clone(), cx))),
+                        );
+                    }
+                }
+                Some(a) if a.can_be_main() => {
+                    let (k, id) = (key.to_string(), a.id.clone());
+                    menu = menu.child(
+                        row(
+                            format!("focus-action-{}", a.id),
+                            false,
+                            crate::ui::game_actions::icon_of(a),
+                            theme::text_muted(),
+                            a.name.clone(),
+                            crate::ui::game_actions::menu_note(a),
+                            main.as_deref() == Some(a.id.as_str()),
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| this.run_user_action(&k, &id, cx))),
+                    );
+                }
+                Some(_) => {}
             }
         }
-        let actions = self.actions_of(key).to_vec();
-        if !actions.is_empty() {
+        let tools: Vec<Action> = actions.iter().filter(|a| !a.can_be_main()).cloned().collect();
+        if !tools.is_empty() {
             menu = menu.child(crate::ui::dropdown::menu_separator()).child(heading(tr!("Actions")));
-            for a in actions {
+            for a in tools {
                 let (k, id) = (key.to_string(), a.id.clone());
                 menu = menu.child(
                     row(
@@ -220,6 +253,7 @@ impl CollectionView {
                         theme::text_muted(),
                         a.name.clone(),
                         crate::ui::game_actions::menu_note(&a),
+                        false,
                     )
                     .on_click(cx.listener(move |this, _, _, cx| this.run_user_action(&k, &id, cx))),
                 );
@@ -228,7 +262,7 @@ impl CollectionView {
         let k = key.to_string();
         let edit_label = if self.actions_of(key).is_empty() { tr!("Add an action\u{2026}") } else { tr!("Edit actions\u{2026}") };
         menu = menu.child(crate::ui::dropdown::menu_separator()).child(
-            row("focus-action-edit".into(), false, Icon::Edit, theme::text_muted(), edit_label.into(), String::new())
+            row("focus-action-edit".into(), false, Icon::Edit, theme::text_muted(), edit_label.into(), String::new(), false)
                 .on_click(cx.listener(move |this, _, window, cx| this.open_actions_editor(&k, window, cx))),
         );
         let close = cx.listener(|this, _, _, cx| {

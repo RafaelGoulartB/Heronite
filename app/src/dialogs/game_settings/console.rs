@@ -60,6 +60,7 @@ impl GameSettingsDialog {
                 if self.actions.editor.is_none() {
                     rows.push(Row::header(tr!("Play")));
                     rows.extend(if self.launch.is_some() { self.console_local_play_rows(cx) } else { vec![self.console_play_row()] });
+                    rows.extend(self.console_own_rows(cx));
                 }
                 rows.extend(self.console_action_rows(cx));
                 rows

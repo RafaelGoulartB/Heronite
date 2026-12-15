@@ -82,7 +82,7 @@ fn prefill(game: &CollectionGame) -> Prefill {
 
 impl CollectionView {
     pub(super) fn install_or_play(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if self.ask_which_version(key, cx) || self.ask_how_to_play(key, cx) {
+        if self.ask_which_version(key, cx) || self.ask_how_to_play(key, cx) || self.play_main(key, cx) {
             return;
         }
         let lib = self.lib.clone();

@@ -18,6 +18,8 @@ pub(crate) enum GameAction {
     PlayWith(Option<heronite_epic::launch_options::LaunchOption>),
     /// Runs one of the actions the user added to the game (by id).
     User(String),
+    /// Starts the game its own way while the Play button starts one of its actions.
+    PlayOwn,
     /// Opens the store client that starts the game (Battle.net, the EA app...).
     OpenClient,
     /// The game settings on the Actions tab, where the actions are edited.
@@ -148,6 +150,18 @@ impl CollectionView {
                 Icon::Storefront,
                 "store client launcher sign in install update loja cliente entrar instalar atualizar abrir",
             ));
+        }
+        if game.installed && !playing && self.main_action(&game.key).is_some() {
+            v.push(
+                GameActionItem::new(
+                    A::PlayOwn,
+                    "play-own",
+                    self.own_way_label(game),
+                    Icon::PlayArrow,
+                    "launch run start store usual jogar iniciar loja",
+                )
+                .palette_only(),
+            );
         }
         for a in self.actions_of(&game.key).to_vec() {
             // One that plays waits for the game to end.
@@ -363,6 +377,7 @@ impl CollectionView {
             A::PlayWith(choice) => self.play_with(key, choice.clone(), cx),
             A::OpenClient => self.open_client_of(key, cx),
             A::User(id) => self.run_user_action(key, id, cx),
+            A::PlayOwn => self.play_now(key, cx),
             A::EditActions => self.open_actions_editor(key, window, cx),
             A::InstallWay(kind) => self.run_way(key, *kind, window, cx),
             A::Status(id) => self.set_status(key, id.clone(), cx),
