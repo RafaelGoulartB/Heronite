@@ -91,6 +91,17 @@ pub const SOURCE_IDS: [&str; 8] = ["igdb", "steam", "store", "playnite", "lutris
 /// so a new source fills those fields without a migration of the file.
 pub const ADDED_SOURCES: [&str; 3] = ["launchbox", "libretro", "gamedb"];
 
+/// `(field, source)`: like [`ADDED_SOURCES`], for one field only: a source
+/// that was already in other fields' lists when it joined this one's
+/// default (Playnite's age ratings, read since its names are).
+pub const ADDED_TO_FIELDS: [(&str, &str); 1] = [("ageRatings", "playnite")];
+
+/// The sources added to `field`'s default after files had saved it: the
+/// [`ADDED_SOURCES`] and that field's [`ADDED_TO_FIELDS`].
+pub fn added_sources(field: &str) -> Vec<&'static str> {
+    ADDED_SOURCES.into_iter().chain(ADDED_TO_FIELDS.into_iter().filter(|(f, _)| *f == field).map(|(_, id)| id)).collect()
+}
+
 /// Ids of extensions that the default lists of some saved files name, as
 /// the builds that wrote them had the source built in (VNDB): last of the
 /// sources of their time, followed only by [`ADDED_SOURCES`]. A saved list that is a default but for one of
@@ -115,8 +126,9 @@ pub fn default_field_priority(field: &str) -> Vec<String> {
         "platforms" => &["igdb", "gamedb", "store", "playnite", "lutris", "launchbox"],
         "features" => &["igdb", "steam", "playnite"],
         "criticScore" => &["igdb", "gamedb", "steam", "playnite", "launchbox"],
-        // Both are read: the first fills the boards it has, the next the rest.
-        "ageRatings" => &["igdb", "gamedb", "steam"],
+        // All are read: the first fills the boards it has, the next the rest.
+        // Playnite's (asked when its games come over) last.
+        "ageRatings" => &["igdb", "gamedb", "steam", "playnite"],
         "cover" => &["igdb", "gamedb", "steam", "lutris", "playnite", "store", "launchbox", "libretro"],
         // Steam’s native library backgrounds generally suit the wide hero better.
         "hero" => &["igdb", "steam", "gamedb", "lutris", "playnite", "launchbox"],

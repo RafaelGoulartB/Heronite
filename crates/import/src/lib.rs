@@ -16,12 +16,13 @@
 //!   whether the store is logged in here or not; each comes with its game
 //!   settings (its Wine prefix) while it has none here.
 //! * [`playnite`] reads Playnite's library (a LiteDB file, [`litedb`]) on
-//!   Windows. Its installed games are brought over as this app's own
-//!   ([`transfer`]): they start here, with their settings, emulator, details,
-//!   status, favourite, categories, rating and play time, and the play
-//!   sessions its Game Activity add-on recorded. A game only
-//!   Playnite can start (one of its add-ons', or a script) keeps starting
-//!   through it, like Lutris'. Its games that are not installed and its
+//!   Windows. Every game comes with what Playnite knew of it ([`transfer`]):
+//!   its details, status, favourite and hidden flags, categories, notes,
+//!   rating and play time, and the play sessions its Game Activity add-on
+//!   recorded. Its installed games it starts with a program or an emulator
+//!   are brought over as this app's own: they start here, with their
+//!   settings and emulator. A game only Playnite can start (one of its
+//!   add-ons', or a script) keeps starting through it, like Lutris'. Its games that are not installed and its
 //!   store games (Steam, Epic, GOG...) come in only when the user picks so
 //!   ([`Include`]). A game it cannot bring over opens its play action's link
 //!   or its store's own link where it has one, else asks Playnite.
@@ -116,8 +117,9 @@ pub struct Game {
     /// Where the program that runs it is when that is not its folder (the
     /// emulator of a Playnite game): the session follows it there.
     pub runs_from: Option<String>,
-    /// A Playnite game that starts here without Playnite: how, and what it
-    /// carries. `command` then starts it only until it is brought over.
+    /// A Playnite game: what it carries, and how it starts here without
+    /// Playnite when it can ([`transfer::Transfer::start`]; `command` then
+    /// starts it only until it is brought over).
     pub transfer: Option<Box<transfer::Transfer>>,
     /// A game of Lutris, Bottles or Faugus: how it starts here without its
     /// launcher, when it can. Used only when the user picks that its games

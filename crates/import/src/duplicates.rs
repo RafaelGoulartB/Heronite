@@ -311,18 +311,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let paths = DataPaths::at(dir.path().join("data"));
         let start = Start::Program { path: "/g/Hades/Hades.exe".into(), args: String::new(), working_dir: None };
-        let transfer = Transfer {
-            start,
-            details: Default::default(),
-            library: "/playnite/library".into(),
-            favourite: false,
-            hidden: false,
-            status: None,
-            notes: None,
-            added: None,
-            categories: vec![],
-            actions: vec![],
-        };
+        let transfer = Transfer { start: Some(start), library: "/playnite/library".into(), ..Default::default() };
         let hades = Game { transfer: Some(Box::new(transfer)), ..lutris("1", "Hades", "/g/Hades", None) };
         collection::sync(&paths, std::path::Path::new("/home/u"), Launcher::Playnite, &[hades], &BTreeSet::new(), false).unwrap();
         add_mine(&paths, &[("m1", "My Hades", "/g/Hades/Hades.exe")]);

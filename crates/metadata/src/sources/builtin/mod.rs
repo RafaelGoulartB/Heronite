@@ -233,6 +233,7 @@ fn descriptors() -> Vec<SourceDescriptor> {
                     "series",
                     "features",
                     "criticScore",
+                    "ageRatings",
                     "cover",
                     "hero",
                 ],

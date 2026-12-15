@@ -97,6 +97,111 @@ pub fn strip_html(value: Option<&str>) -> String {
     s.trim().to_owned()
 }
 
+/// HTML (or plain text) as text that keeps its paragraphs, for a
+/// description shown whole (Playnite's): block ends (`</p>`, `</div>`,
+/// headings, lists...) become a blank line, `<br>` a line break, `<li>` a
+/// line with a bullet; scripts and styles go, other tags leave nothing (`<b>`
+/// is inside a word as often as not); entities are decoded once (named
+/// ones the common list knows, and numeric ones). Text without block tags
+/// keeps its own line breaks. Spaces are collapsed, lines trimmed, at most
+/// one blank line in a row.
+pub fn html_to_text(value: Option<&str>) -> String {
+    let Some(value) = value.filter(|v| !v.trim().is_empty()) else {
+        return String::new();
+    };
+    let s = value.replace("\r\n", "\n").replace('\r', "\n");
+    let is_html = re!(r"(?i)<\s*(p|br|div|li|ul|ol|h[1-6]|blockquote|hr|table|tr)\b").is_match(&s);
+    // In HTML a line break is a space: the tags make the lines.
+    let s = if is_html { re!(r"\s*\n\s*").replace_all(&s, " ").into_owned() } else { s };
+    let s = re!(r"(?is)<\s*(script|style)\b.*?<\s*/\s*(script|style)\s*>").replace_all(&s, "");
+    let s = re!(r"(?i)<\s*br\s*/?\s*>").replace_all(&s, "\n");
+    let s = re!(r"(?i)<\s*li\b[^>]*>").replace_all(&s, "\n• ");
+    // The next item (or the list's end) starts the next line.
+    let s = re!(r"(?i)<\s*/\s*li\s*>").replace_all(&s, "");
+    let s = re!(r"(?i)<\s*/?\s*(p|div|h[1-6]|ul|ol|blockquote|table|section|article|header|footer|pre)\b[^>]*>|<\s*hr\b[^>]*>")
+        .replace_all(&s, "\n\n");
+    let s = re!(r"(?i)<\s*/\s*(td|th)\s*>").replace_all(&s, " ");
+    let s = re!(r"<[^>]+>").replace_all(&s, "");
+    let s = decode_entities(&s);
+    let s = re!(r"[ \t\u{a0}\u{2007}\u{202f}]+").replace_all(&s, " ");
+    let lines: Vec<&str> = s.split('\n').map(str::trim).collect();
+    let s = lines.join("\n");
+    let s = re!(r"\n{3,}").replace_all(&s, "\n\n");
+    s.trim().to_owned()
+}
+
+/// Decodes the HTML entities of `text` in one pass (`&amp;lt;` is `&lt;`):
+/// numeric ones and the named ones text commonly has; others stay as written.
+pub fn decode_entities(text: &str) -> String {
+    re!(r"&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z]{2,8});")
+        .replace_all(text, |caps: &regex::Captures| {
+            let name = &caps[1];
+            let numeric = match name.strip_prefix('#') {
+                Some(n) => match n.strip_prefix(['x', 'X']) {
+                    Some(hex) => u32::from_str_radix(hex, 16).ok(),
+                    None => n.parse::<u32>().ok(),
+                },
+                None => None,
+            };
+            if name.starts_with('#') {
+                return numeric.filter(|c| *c != 0).and_then(char::from_u32).map(String::from).unwrap_or_else(|| caps[0].to_owned());
+            }
+            let named = match name {
+                "amp" => "&",
+                "lt" => "<",
+                "gt" => ">",
+                "quot" => "\"",
+                "apos" => "'",
+                "nbsp" => " ",
+                "ndash" => "–",
+                "mdash" => "—",
+                "hellip" => "…",
+                "lsquo" => "‘",
+                "rsquo" => "’",
+                "sbquo" => "‚",
+                "ldquo" => "“",
+                "rdquo" => "”",
+                "bdquo" => "„",
+                "laquo" => "«",
+                "raquo" => "»",
+                "bull" => "•",
+                "middot" => "·",
+                "copy" => "©",
+                "reg" => "®",
+                "trade" => "™",
+                "deg" => "°",
+                "times" => "×",
+                "euro" => "€",
+                "pound" => "£",
+                "yen" => "¥",
+                "cent" => "¢",
+                "sect" => "§",
+                "para" => "¶",
+                "iexcl" => "¡",
+                "iquest" => "¿",
+                _ => return caps[0].to_owned(),
+            };
+            named.to_owned()
+        })
+        .into_owned()
+}
+
+/// [`clip_text`] for text whose lines matter ([`html_to_text`]): `None`
+/// when empty; over-long text is cut to `max - 1` characters plus an
+/// ellipsis; the line breaks stay.
+pub fn clip_lines(value: &str, max: usize) -> Option<String> {
+    let text = value.trim();
+    if text.is_empty() {
+        return None;
+    }
+    if text.chars().count() > max {
+        let cut: String = text.chars().take(max.saturating_sub(1)).collect();
+        Some(format!("{}…", cut.trim_end()))
+    } else {
+        Some(text.to_owned())
+    }
+}
+
 /// `normalizeTitle` of `playnite/mapper.ts`, but accents fold and letters of
 /// any script stay ([`title_key`]). `""` when the title has no letter or digit.
 pub fn normalize_title(title: &str) -> String {
@@ -303,6 +408,33 @@ mod tests {
             strip_html(Some("<p>Hello&nbsp;<b>world</b> &amp; co</p><p>Line2<br/>Line3</p>")),
             "Hello world & co\n Line2\nLine3" // the space of the opening <p> survives, as in the TS
         );
+    }
+
+    #[test]
+    fn html_to_text_keeps_paragraphs() {
+        let html = "<h2>About</h2>\n<p>Hello&nbsp;<b>wor</b>ld &amp; co.</p>\n<p>Line2<br/>Line3</p><ul><li>One</li><li>Two &#8217;s</li></ul><div>Done&hellip;</div>";
+        assert_eq!(html_to_text(Some(html)), "About\n\nHello world & co.\n\nLine2\nLine3\n\n• One\n• Two ’s\n\nDone…");
+        // Plain text keeps its own lines.
+        assert_eq!(html_to_text(Some("First line\r\n\r\n\r\n\r\nSecond  line &quot;x&quot;\n")), "First line\n\nSecond line \"x\"");
+        // In HTML a line break is a space.
+        assert_eq!(html_to_text(Some("<p>one\ntwo</p>")), "one two");
+        assert_eq!(html_to_text(Some("<style>p{}</style><script>x()</script><p>a</p>")), "a");
+        assert_eq!(html_to_text(Some("   ")), "");
+        assert_eq!(html_to_text(None), "");
+    }
+
+    #[test]
+    fn entities_decode_once() {
+        assert_eq!(decode_entities("&amp;lt; &lt;b&gt; &#39;q&#x27; &#8217; &unknown; &#0; &"), "&lt; <b> 'q' ’ &unknown; &#0; &");
+    }
+
+    #[test]
+    fn clip_lines_keeps_breaks() {
+        assert_eq!(clip_lines("a\n\nb", 10).as_deref(), Some("a\n\nb"));
+        assert_eq!(clip_lines(" \n ", 10), None);
+        let c = clip_lines(&"x".repeat(30), 10).unwrap();
+        assert_eq!(c.chars().count(), 10);
+        assert!(c.ends_with('…'));
     }
 
     #[test]

@@ -3,9 +3,11 @@
 //! and the games' covers and backgrounds are under `files`. Play time is in
 //! seconds.
 //!
-//! Its games are brought over as this app's own ([`crate::transfer`]): they
-//! start here the way Playnite starts them ([`start`]: a program or one of
-//! its emulators), with their details and the user's data ([`library`]). A
+//! Every game comes with its details and the user's data ([`library`],
+//! [`crate::transfer`]: status, favourite, hidden flag, categories, notes,
+//! actions, the day it was added). The installed ones Playnite starts with
+//! a program or one of its emulators are brought over as this app's own:
+//! they start here the way Playnite starts them ([`start`]). A
 //! game whose play action is a link opens that link, and a game of a store
 //! starts through that store's own link ([`store_link`]: Steam, Epic,
 //! Amazon, EA, Ubisoft), without Playnite: the shell opens the link
@@ -22,7 +24,7 @@
 //! brought over (the ones not installed, as not installed).
 //! Every game comes with the user's rating, and with the play sessions Game
 //! Activity recorded when that add-on is there ([`activity`]). A hidden game
-//! comes in hidden when it starts here, else not at all.
+//! comes in hidden.
 //!
 //! Where it is: the program the `playnite://` link opens (the last Playnite
 //! started, portable or not), else the usual install folder. A portable copy
@@ -224,16 +226,22 @@ fn absolute(path: &str) -> Option<PathBuf> {
     path.is_absolute().then_some(path)
 }
 
-/// A picture of the game: a file of the library's `files` folder (or a full
-/// path). Links Playnite has not downloaded are left out.
-fn media(value: &str, library: &Path) -> Option<String> {
+/// A picture of the game: a file of the library's `files` folder (or the
+/// library's own), of Playnite's folder (`{PlayniteDir}`), or a full path
+/// (also a `file:` link); `\` and `/` alike, as Playnite writes them on
+/// Windows. Links Playnite has not downloaded are left out.
+fn media(value: &str, install: &Install) -> Option<String> {
+    use heronite_metadata::providers::{usable_playnite_file, PLAYNITE_IMAGE_MAX_BYTES};
+    // A web address is none (`usable_playnite_file`).
     let value = value.trim();
-    if value.is_empty() || value.contains("://") {
-        return None;
-    }
-    let path = Path::new(value);
-    let path = if path.is_absolute() { path.to_path_buf() } else { library.join("files").join(path) };
-    path.is_file().then(|| path.to_string_lossy().into_owned())
+    let found = usable_playnite_file(&install.library, Some(value), PLAYNITE_IMAGE_MAX_BYTES).or_else(|| {
+        // `{PlayniteDir}` is Playnite's program folder, which need not hold its library.
+        let rest = value.get(..13).filter(|p| p.eq_ignore_ascii_case("{PlayniteDir}")).map(|_| &value[13..])?;
+        let path = install.program.join(rest.replace('\\', "/").trim_start_matches('/'));
+        path.is_file().then_some(path)
+    });
+    // One separator throughout (`\` on Windows).
+    found.map(|p| p.components().collect::<PathBuf>().to_string_lossy().into_owned())
 }
 
 /// Lower-case for comparing Windows paths.
@@ -261,8 +269,9 @@ fn runs_from(d: &Document, folder: Option<&Path>, install: &Install, emulators: 
     Some(dir.to_string_lossy().into_owned())
 }
 
-/// One game of the library, unless it has no name or is hidden and only
-/// Playnite can start it. One that is not installed is never brought over.
+/// One game of the library, unless it has no name. Every one carries what
+/// Playnite knew of it; one that is not installed is never brought over
+/// (it has no [`crate::transfer::Transfer::start`]).
 fn game(d: &Document, install: &Install, resolver: &Resolver, names: &library::Names, activity: &activity::Activity) -> Option<Game> {
     let id = d.guid("_id")?;
     let title = d.str("Name").map(str::trim).filter(|t| !t.is_empty())?.to_string();
@@ -271,20 +280,19 @@ fn game(d: &Document, install: &Install, resolver: &Resolver, names: &library::N
     let store = left_to_stores(&plugin);
     let folder = d.str("InstallDirectory").filter(|_| installed).and_then(|f| absolute(&expand(f, &install.program, None)));
     let vars = Vars::of(d, install, folder.as_deref(), names.platform(d).as_deref());
-    let transfer = resolver.start(d, &vars).filter(|_| installed).map(|(play, start)| {
-        let actions = start::other_actions(d, play, &vars);
-        Box::new(library::transfer(d, install, names, start, actions))
-    });
-    if transfer.is_none() && d.bool("Hidden").unwrap_or(false) {
-        return None;
-    }
+    let (play, start) = match resolver.start(d, &vars).filter(|_| installed) {
+        Some((play, start)) => (Some(play), Some(start)),
+        None => (start::play_index(d), None),
+    };
+    let actions = start::other_actions(d, play, &vars);
+    let transfer = Some(Box::new(library::transfer(d, install, names, start, actions)));
     let seconds = d.int("Playtime").unwrap_or(0).max(0);
     let last_played = d
         .date("LastActivity")
         .filter(|ms| *ms > 0)
         .and_then(chrono::DateTime::from_timestamp_millis)
         .map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
-    let media = |key: &str| d.str(key).and_then(|v| media(v, &install.library));
+    let media = |key: &str| d.str(key).and_then(|v| media(v, install));
     // Without Playnite where something else can start it: the store's link
     // first, as Playnite offers its plugin's action first, unless the user
     // turned that off for the game.
@@ -368,7 +376,7 @@ mod tests {
     }
 
     #[test]
-    fn reads_its_games_but_hidden_ones_only_playnite_starts() {
+    fn reads_its_games_hidden_ones_too() {
         let d = tempfile::tempdir().unwrap();
         let root = d.path();
         let games = [
@@ -438,20 +446,24 @@ mod tests {
         assert!(!found.in_use && !found.flatpak);
         assert_eq!(found.launcher, Launcher::Playnite);
         let names: Vec<_> = found.games.iter().map(|g| g.title.as_str()).collect();
-        assert_eq!(names, ["Castlevania - Symphony of the Night", "Not installed", "Portal", "Sekiro: Shadows Die Twice"]);
+        assert_eq!(names, ["Castlevania - Symphony of the Night", "Hidden", "Not installed", "Portal", "Sekiro: Shadows Die Twice"]);
         // Only the installed ones of no store come in unless the user picks more.
-        assert_eq!(found.count(crate::Include::default()), 2);
-        assert_eq!(found.count(crate::Include { not_installed: true, store_games: true }), 4);
+        assert_eq!(found.count(crate::Include::default()), 3);
+        assert_eq!(found.count(crate::Include { not_installed: true, store_games: true }), 5);
+        let starts = |g: &Game| g.transfer.as_ref().unwrap().start.is_some();
 
-        let portal = &found.games[2];
-        assert!(portal.store && !portal.not_installed && portal.transfer.is_none());
+        // Hidden, and only Playnite starts it: it comes in, hidden.
+        let hidden = &found.games[1];
+        assert!(hidden.transfer.as_ref().unwrap().hidden && !starts(hidden));
+        let portal = &found.games[3];
+        assert!(portal.store && !portal.not_installed && !starts(portal));
         assert_eq!(portal.stars, Some(4));
         // Not installed: it never starts here, and has no folder.
-        let gone = &found.games[1];
-        assert!(gone.not_installed && !gone.store && gone.transfer.is_none());
+        let gone = &found.games[2];
+        assert!(gone.not_installed && !gone.store && !starts(gone));
         assert_eq!((gone.folder.as_deref(), gone.runs_from.as_deref(), gone.stars), (None, None, None));
 
-        let sekiro = &found.games[3];
+        let sekiro = &found.games[4];
         assert!(!sekiro.not_installed && !sekiro.store);
         assert_eq!(sekiro.id, "00000001-0000-0000-0000-000000000001");
         assert_eq!(sekiro.command, "explorer.exe playnite://playnite/start/00000001-0000-0000-0000-000000000001");

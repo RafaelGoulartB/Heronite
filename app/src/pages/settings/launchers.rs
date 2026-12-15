@@ -301,7 +301,7 @@ fn not_installed_label() -> &'static str {
 }
 
 fn not_installed_desc() -> &'static str {
-    tr!("They show as not installed, with their covers, play time and rating.")
+    tr!("They show as not installed, with their details, covers, status, play time and rating.")
 }
 
 fn store_games_label() -> &'static str {

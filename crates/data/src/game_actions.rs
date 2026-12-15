@@ -69,21 +69,18 @@ struct ActionsFile {
     extra: Extra,
 }
 
+/// The entries of `list` that read as actions.
+fn actions_of(list: impl IntoIterator<Item = Value>) -> Vec<Action> {
+    list.into_iter()
+        .filter_map(|v| serde_json::from_value::<Action>(v).ok())
+        .filter(|a| !a.id.is_empty() && !a.target.trim().is_empty())
+        .collect()
+}
+
 /// Every game's actions by game key, in the order the user gave them.
 pub fn load(paths: &DataPaths) -> HashMap<String, Vec<Action>> {
     let file: ActionsFile = json_store::read(&paths.game_actions()).unwrap_or_default();
-    file.games
-        .into_iter()
-        .map(|(key, list)| {
-            let actions: Vec<Action> = list
-                .into_iter()
-                .filter_map(|v| serde_json::from_value::<Action>(v).ok())
-                .filter(|a| !a.id.is_empty() && !a.target.trim().is_empty())
-                .collect();
-            (key, actions)
-        })
-        .filter(|(_, list)| !list.is_empty())
-        .collect()
+    file.games.into_iter().map(|(key, list)| (key, actions_of(list))).filter(|(_, list)| !list.is_empty()).collect()
 }
 
 /// The games whose Play asks how to play (keys).
@@ -111,6 +108,29 @@ pub fn save(paths: &DataPaths, key: &str, actions: &[Action]) -> Result<()> {
         } else {
             let list = actions.iter().map(serde_json::to_value).collect::<Result<Vec<_>, _>>()?;
             file.games.insert(key.to_owned(), list);
+        }
+        Ok(())
+    })
+}
+
+/// Gives each game `(key, actions, ask on play)` its actions, and asks on
+/// its Play when `ask on play`, unless it has actions already (the user's
+/// stay, and so does whether its Play asks). One write for all of them, none
+/// when nothing changed.
+pub fn add_missing(paths: &DataPaths, games: &[(String, Vec<Action>, bool)]) -> Result<()> {
+    if games.iter().all(|(_, actions, _)| actions.is_empty()) {
+        return Ok(());
+    }
+    json_store::update_if_changed::<ActionsFile, _>(&paths.game_actions(), |file| {
+        for (key, actions, ask) in games.iter().filter(|(_, actions, _)| !actions.is_empty()) {
+            if file.games.get(key).is_some_and(|list| !actions_of(list.iter().cloned()).is_empty()) {
+                continue;
+            }
+            let list = actions.iter().map(serde_json::to_value).collect::<Result<Vec<_>, _>>()?;
+            file.games.insert(key.clone(), list);
+            if *ask && !file.ask_on_play.contains(key) {
+                file.ask_on_play.push(key.clone());
+            }
         }
         Ok(())
     })
@@ -186,6 +206,44 @@ mod tests {
         assert_eq!(raw["askOnPlay"], serde_json::json!(["a", "b"]));
         set_ask_on_play(&p, "b", false).unwrap();
         assert_eq!(load_ask_on_play(&p), HashSet::from(["a".to_string()]));
+    }
+
+    #[test]
+    fn missing_actions_are_added_in_one_write_and_the_users_stay() {
+        let (_d, p) = paths();
+        let mine = vec![action("m", ActionKind::Open, "https://mine.example")];
+        save(&p, "a", &mine).unwrap();
+        let playing = Action { counts_as_playing: true, ..action("1", ActionKind::Program, "/g/alt.exe") };
+        let theirs = vec![playing.clone(), action("2", ActionKind::Open, "https://wiki.example")];
+        let games = [
+            ("a".to_string(), theirs.clone(), true),
+            ("b".to_string(), theirs.clone(), true),
+            ("c".to_string(), vec![action("3", ActionKind::Open, "/x")], false),
+            ("d".to_string(), Vec::new(), true),
+        ];
+        add_missing(&p, &games).unwrap();
+        let read = load(&p);
+        assert_eq!(read["a"], mine, "the user's stay");
+        assert_eq!(read["b"], theirs);
+        assert_eq!(read["c"], [action("3", ActionKind::Open, "/x")]);
+        assert!(!read.contains_key("d"));
+        assert_eq!(load_ask_on_play(&p), HashSet::from(["b".to_string()]), "only a game given its actions now asks");
+
+        // Again: nothing changes, nothing is written.
+        let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(86_400);
+        std::fs::File::options().write(true).open(p.game_actions()).unwrap().set_modified(old).unwrap();
+        add_missing(&p, &games).unwrap();
+        assert_eq!(json_store::mtime(&p.game_actions()), Some(old));
+        add_missing(&p, &[]).unwrap();
+    }
+
+    #[test]
+    fn a_game_whose_actions_do_not_read_gets_the_new_ones() {
+        let (_d, p) = paths();
+        std::fs::create_dir_all(p.game_actions().parent().unwrap()).unwrap();
+        std::fs::write(p.game_actions(), r#"{"games":{"a":["junk"]}}"#).unwrap();
+        add_missing(&p, &[("a".into(), vec![action("1", ActionKind::Open, "/x")], false)]).unwrap();
+        assert_eq!(load(&p)["a"], [action("1", ActionKind::Open, "/x")]);
     }
 
     #[test]

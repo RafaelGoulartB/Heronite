@@ -180,6 +180,34 @@ pub fn set_many_in_category(paths: &DataPaths, name: &str, games: &[(String, Str
     })
 }
 
+/// [`set_many_in_category`] for many categories in one write: `(name,
+/// [(runner, app_name, on)])`. A name a category cannot take is left out,
+/// the others are still written; the error names it.
+pub fn set_many_in_categories(paths: &DataPaths, changes: &[(String, Vec<(String, String, bool)>)]) -> Result<()> {
+    let mut refused = Vec::new();
+    let mut valid = Vec::new();
+    for (name, games) in changes {
+        match clean(name) {
+            Ok(name) => valid.push((name, games)),
+            Err(e) => refused.push(format!("{name:?}: {e}")),
+        }
+    }
+    if !valid.is_empty() {
+        update(paths, |cats| {
+            for (name, games) in &valid {
+                for (runner, app_name, on) in games.iter() {
+                    put_in_category(cats, name, runner, app_name, *on);
+                }
+            }
+            Ok(())
+        })?;
+    }
+    if !refused.is_empty() {
+        bail!("{}", refused.join("; "));
+    }
+    Ok(())
+}
+
 /// Puts each game back in exactly the categories listed for it:
 /// `(runner, app_name, categories)`. Used to undo category changes.
 pub fn restore_categories(paths: &DataPaths, games: &[(String, String, Vec<String>)]) -> Result<()> {
@@ -281,6 +309,28 @@ mod tests {
         assert_eq!(v["games"]["favourites"][0]["appName"], "a");
         assert!(add_category(&paths, " ").is_err());
         assert!(add_category(&paths, UNCATEGORIZED).is_err());
+    }
+
+    #[test]
+    fn many_categories_in_one_write() {
+        let (_d, paths) = setup(r#"{"theme":"nord","games":{"customCategories":{"RPG":["a_gog"]}}}"#);
+        let g = |app: &str, on: bool| ("gog".to_string(), app.to_string(), on);
+        let changes = vec![
+            ("RPG".to_string(), vec![g("b", true), g("a", false)]),
+            (" Co-op ".to_string(), vec![g("a", true)]),
+            ("  ".to_string(), vec![g("z", true)]),
+            (UNCATEGORIZED.to_string(), vec![g("z", true)]),
+        ];
+        let err = set_many_in_categories(&paths, &changes).unwrap_err().to_string();
+        assert!(err.contains(UNCATEGORIZED), "{err}");
+        let c = Categories::load(&paths);
+        assert_eq!(c.names().collect::<Vec<_>>(), ["Co-op", "RPG"], "the valid ones are written");
+        assert_eq!(c.of_game("gog", "a"), ["Co-op"]);
+        assert_eq!(c.of_game("gog", "b"), ["RPG"]);
+        assert!(c.of_game("gog", "z").is_empty());
+        set_many_in_categories(&paths, &[]).unwrap();
+        let v: Value = serde_json::from_str(&fs::read_to_string(paths.store_config()).unwrap()).unwrap();
+        assert_eq!(v["theme"], "nord");
     }
 
     #[test]

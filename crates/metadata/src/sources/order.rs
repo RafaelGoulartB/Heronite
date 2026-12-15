@@ -20,7 +20,7 @@
 //! still the default one (no field set by hand, no source moved).
 
 use heronite_data::models::MetadataSettings;
-use heronite_data::settings::{default_field_priority, ADDED_SOURCES, ALL_FIELDS, STORE_MEDIA};
+use heronite_data::settings::{added_sources, default_field_priority, ALL_FIELDS, STORE_MEDIA};
 use heronite_data::source_prefs::{is_field_customised, is_field_on, is_on};
 use indexmap::IndexMap;
 
@@ -98,14 +98,15 @@ impl SourceRegistry {
 
     /// The user's list for `field` when set, else [`Self::base_order`],
     /// before leaving out the sources that are off. A list set before one of
-    /// the [`ADDED_SOURCES`] existed ends with it, where the field's default
-    /// order names it.
+    /// the [`ADDED_SOURCES`](heronite_data::settings::ADDED_SOURCES) existed (or joined the field,
+    /// [`ADDED_TO_FIELDS`](heronite_data::settings::ADDED_TO_FIELDS)) ends
+    /// with it, where the field's default order names it.
     fn field_list(&self, m: &MetadataSettings, field: &str) -> Vec<String> {
         match m.field_priority.get(field) {
             Some(list) if is_field_customised(m, field) => {
                 let mut list = list.clone();
                 let default = default_field_priority(field);
-                for id in ADDED_SOURCES.iter().filter(|id| default.iter().any(|d| d == *id)) {
+                for id in added_sources(field).into_iter().filter(|id| default.iter().any(|d| d == id)) {
                     if !list.iter().any(|l| l == id) {
                         list.push(id.to_string());
                     }
@@ -193,7 +194,7 @@ impl SourceRegistry {
 
 #[cfg(test)]
 mod tests {
-    use heronite_data::settings::{normalize_metadata, METADATA_FIELDS};
+    use heronite_data::settings::{normalize_metadata, ADDED_SOURCES, METADATA_FIELDS};
     use heronite_data::source_prefs::{reset_field, set_field_on, set_on};
 
     use super::*;
@@ -424,6 +425,23 @@ mod tests {
         assert_eq!(reg.field_order(&m, "cover"), [TEST_FALLBACK, "igdb", "launchbox", "libretro"]);
         set_on(&mut m, TEST_FALLBACK, false);
         assert_eq!(reg.field_order(&m, "cover"), ["igdb", "launchbox", "libretro"]);
+    }
+
+    #[test]
+    fn playnite_joins_age_ratings_saved_before_it() {
+        let reg = SourceRegistry::for_tests();
+        let mut m = untouched();
+        m.field_priority.insert("ageRatings".into(), vec!["igdb".into(), "gamedb".into(), "steam".into()]);
+        assert!(!is_field_customised(&m, "ageRatings"));
+        assert_eq!(reg.field_order(&m, "ageRatings").last().map(String::as_str), Some("playnite"));
+        // The user's own order gets it at its end too.
+        m.field_priority.insert("ageRatings".into(), vec!["steam".into(), "igdb".into()]);
+        assert!(is_field_customised(&m, "ageRatings"));
+        let order = reg.field_order(&m, "ageRatings");
+        assert_eq!((&order[..2], order.last().map(String::as_str)), (&["steam".to_string(), "igdb".to_string()][..], Some("playnite")));
+        // Only the age ratings: a themes list without Playnite stays without it.
+        m.field_priority.insert("themes".into(), vec!["igdb".into()]);
+        assert!(!reg.field_order(&m, "themes").contains(&"playnite".to_string()));
     }
 
     #[test]

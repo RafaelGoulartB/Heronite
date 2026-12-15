@@ -16,6 +16,7 @@ mod gather;
 mod job_run;
 mod launchbox_art;
 mod picture_sizes;
+mod playnite_seed;
 mod record_edits;
 mod review;
 mod source_settings;
@@ -54,7 +55,6 @@ use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::Arc;
 
 use anyhow::Result;
-use heronite_data::field_names::NameRules;
 use heronite_data::models::{CollectionGameArt, CollectionGameMetadata, MetadataSettings};
 use heronite_data::paths::DataPaths;
 use heronite_i18n::tr;
@@ -66,8 +66,7 @@ use crate::edit;
 use crate::hltb::{self, HltbClient, HltbLookup, HltbQuery, HowLongToBeat, SearchHit};
 use crate::http::{Endpoints, Http};
 use crate::igdb::{Igdb, IgdbCredentials};
-use crate::merge::{merge_metadata, MergeArgs, MergeCandidate};
-use crate::providers::{metadata_from_playnite_game, PlayniteGame, PlayniteSource, StoreLibraries};
+use crate::providers::{PlayniteSource, StoreLibraries};
 use crate::sources::rows::TestResults;
 use crate::sources::{self, ids, Shared, SourceRegistry};
 use crate::steam::{self, SteamAppDetails, SteamState};
@@ -201,78 +200,6 @@ impl MetadataService {
     /// websites.
     pub fn all_metadata(&self) -> Result<IndexMap<String, CollectionGameMetadata>> {
         list_game_metadata(&self.paths)
-    }
-
-    /// `seedPlayniteMetadata`: first import of a Playnite game's own metadata
-    /// (skipped when the game already has field sources).
-    pub fn seed_playnite_metadata(
-        &self,
-        app_name: &str,
-        runner: &str,
-        game: &PlayniteGame,
-        library_path: &std::path::Path,
-    ) -> Result<CollectionGameMetadata> {
-        self.seed_playnite_games(&[(app_name, runner, game, library_path)])?;
-        let runner = as_runner(runner);
-        Ok(get_game_metadata(&self.paths, runner, app_name)?.unwrap_or_else(|| crate::util::blank_metadata(app_name, runner)))
-    }
-
-    /// [`Self::seed_playnite_metadata`] for many games `(app name, runner,
-    /// game, library folder)`: one read and one write of the records, however
-    /// many games a first import brings.
-    pub fn seed_playnite_games(&self, games: &[(&str, &str, &PlayniteGame, &std::path::Path)]) -> Result<()> {
-        let all = crate::store::get_all_game_metadata(&self.paths)?;
-        let settings = self.metadata_settings();
-        let priority = self.sources().field_orders(&settings);
-        let names = NameRules::load(&self.paths);
-        let mut seeded = Vec::new();
-        for (app_name, runner, game, library_path) in games {
-            let runner = as_runner(runner);
-            let existing = all.get(&heronite_data::library::metadata_key(runner, app_name));
-            if existing.is_some_and(|e| !e.field_sources.is_empty()) {
-                continue;
-            }
-            let from_playnite = MetadataCandidate::new(
-                "playnite",
-                metadata_from_playnite_game(app_name, runner, game, library_path),
-                Some(MatchedBy::SourceId),
-            );
-            let usable = Self::usable(&settings, std::slice::from_ref(&from_playnite));
-            let Some((_, from_playnite)) = usable.first() else { continue };
-            let mut merged = merge_metadata(MergeArgs {
-                app_name,
-                runner,
-                current: existing,
-                candidates: &[MergeCandidate { source: "playnite", metadata: from_playnite }],
-                priority: &priority,
-                overwrite_existing: false,
-                preserve_manual: true,
-                field_picks: None,
-                fields: None,
-            });
-            names.apply_metadata(&mut merged);
-            for field in existing.map(crate::record::locked_fields).unwrap_or_default() {
-                crate::merge::copy_field(existing, &mut merged, &field);
-            }
-            // Links are not a merged field: Playnite's are kept when there are none.
-            if merged.websites.is_empty() {
-                merged.websites = from_playnite.websites.clone();
-            }
-            seeded.push(self.persist_images(merged, false));
-        }
-        if seeded.is_empty() {
-            return Ok(());
-        }
-        heronite_data::json_store::update::<heronite_data::models::MetadataFile, _>(&self.paths.metadata(), |file| {
-            for md in seeded {
-                let key = heronite_data::library::metadata_key(&md.runner, &md.app_name);
-                // A fetch stored while the pictures were copied wins.
-                if file.games.get(&key).is_none_or(|e| e.field_sources.is_empty()) {
-                    file.games.insert(key, md);
-                }
-            }
-            Ok(())
-        })
     }
 
     /// `updateCollectionGameDetails`.
