@@ -441,6 +441,7 @@ mod tests {
             .collect()
     }
 
+    #[cfg(target_os = "linux")]
     fn captions(r: &Results) -> Vec<&str> {
         r.groups.iter().map(|g| g.caption.as_str()).collect()
     }

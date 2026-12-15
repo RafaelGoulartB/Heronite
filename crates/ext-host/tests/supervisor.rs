@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use heronite_ext::supervisor::{ExtensionSupervisor, HostBroker, InvokeOptions, LaunchSpec, SupervisorConfig};
 use heronite_ext::{ExtError, ExtStatus};
+#[cfg(unix)]
 use heronite_ext_runtime::Limit;
 use serde_json::{json, Value};
 
