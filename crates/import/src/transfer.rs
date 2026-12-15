@@ -273,10 +273,12 @@ pub(crate) fn settle_starts(paths: &DataPaths, home: &Path, games: &[(String, &G
 /// their entries are written (a Collection load in between would give them
 /// today as the day they were added). What the user already has for a game
 /// (actions) stays. A part that fails is logged; the others are still
-/// written.
-pub(crate) fn settle(paths: &DataPaths, games: &[(String, &Game, &Transfer)]) {
+/// written. Whether every part was written: else the games are not marked
+/// settled ([`SETTLED_KEY`]), and the next import writes them again (each
+/// part adds only what is missing).
+pub(crate) fn settle(paths: &DataPaths, games: &[(String, &Game, &Transfer)]) -> bool {
     if games.is_empty() {
-        return;
+        return true;
     }
     let mut failed = Failures(Vec::new());
     let dates: Vec<(String, String)> = games.iter().filter_map(|(app, _, t)| Some((key(app), t.added.clone()?))).collect();
@@ -304,6 +306,7 @@ pub(crate) fn settle(paths: &DataPaths, games: &[(String, &Game, &Transfer)]) {
         .map(|(app, _, t)| (key(app), t.actions.clone(), t.actions.iter().any(Action::plays)))
         .collect();
     failed.note("actions", heronite_data::game_actions::add_missing(paths, &actions));
+    failed.0.is_empty()
 }
 
 /// Puts Playnite's details of `games` into their metadata records, at every

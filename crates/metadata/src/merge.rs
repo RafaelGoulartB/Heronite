@@ -545,7 +545,7 @@ mod tests {
         let pr = priority();
         let out = with_preferred_source(&pr, Some("lutris"));
         assert_eq!(out["description"], ["lutris", "igdb", "gamedb", "steam", "store", "playnite", "launchbox"]);
-        assert_eq!(out["gameModes"], ["lutris", "igdb", "gamedb", "launchbox"]);
+        assert_eq!(out["gameModes"], ["lutris", "igdb", "gamedb", "playnite", "launchbox"]);
         assert_eq!(with_preferred_source(&pr, Some("auto")), pr);
         assert_eq!(with_preferred_source(&pr, None), pr);
     }

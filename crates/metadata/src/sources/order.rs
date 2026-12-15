@@ -274,7 +274,7 @@ mod tests {
             assert!(base.iter().all(|id| reg.has_lookup(id) && reg.get(id).unwrap().provides(field)), "{field}");
         }
         assert_eq!(reg.field_order(&m, "cover"), ["lutris", "igdb", "steam", "store", "playnite", "launchbox", "libretro"]);
-        assert_eq!(reg.field_order(&m, "gameModes"), ["igdb", "launchbox"]);
+        assert_eq!(reg.field_order(&m, "gameModes"), ["igdb", "playnite", "launchbox"]);
         // SteamGridDB joins only the families whose default names it.
         assert_eq!(reg.field_order(&m, "hero"), ["lutris", "igdb", "steam", "store", "playnite", "launchbox"]);
         assert_eq!(reg.field_order(&m, "coverWide"), ["steam", "store", "launchbox", "steamgriddb", "libretro"]);
@@ -369,7 +369,7 @@ mod tests {
         set_field_on(&mut m, "steam", "description", false);
         assert_eq!(reg.field_order(&m, "description"), ["store", "lutris", "playnite", "launchbox"]);
         assert_eq!(reg.field_order(&m, "releaseDate"), ["steam", "store", "lutris", "playnite", "launchbox"]);
-        assert_eq!(reg.field_order(&m, "gameModes"), ["launchbox"]);
+        assert_eq!(reg.field_order(&m, "gameModes"), ["playnite", "launchbox"]);
         // Also from a list the user set, which keeps them for later.
         m.field_priority.insert("description".into(), vec!["steam".into(), "igdb".into(), "elsewhere".into()]);
         assert_eq!(reg.field_order(&m, "description"), ["elsewhere", "launchbox"], "an unknown id stays and never answers");
@@ -444,6 +444,23 @@ mod tests {
         assert!(!reg.field_order(&m, "themes").contains(&"playnite".to_string()));
     }
 
+    /// Settings saved before Playnite's critic score and game modes joined
+    /// their defaults still give them Playnite's.
+    #[test]
+    fn playnite_joins_critic_scores_and_game_modes_saved_before_it() {
+        let reg = SourceRegistry::for_tests();
+        let mut m = untouched();
+        m.field_priority.insert("criticScore".into(), strings(&["igdb", "gamedb", "steam", "launchbox"]));
+        m.field_priority.insert("gameModes".into(), strings(&["igdb", "gamedb", "launchbox"]));
+        assert!(!is_field_customised(&m, "criticScore") && !is_field_customised(&m, "gameModes"));
+        assert!(reg.field_order(&m, "criticScore").contains(&"playnite".to_string()));
+        assert!(reg.field_order(&m, "gameModes").contains(&"playnite".to_string()));
+        // The user's own order gets it at its end.
+        m.field_priority.insert("criticScore".into(), strings(&["steam", "igdb"]));
+        assert!(is_field_customised(&m, "criticScore"));
+        assert_eq!(reg.field_order(&m, "criticScore").last().map(String::as_str), Some("playnite"));
+    }
+
     #[test]
     fn a_list_saved_before_launchbox_still_follows_the_default() {
         let reg = SourceRegistry::for_tests();
@@ -501,7 +518,7 @@ mod tests {
         let orders = led(&m, &["igdb", "lutris"]);
         assert_eq!(orders["description"], ["launchbox", "igdb", "steam", "store", "lutris", "playnite"]);
         assert_eq!(orders["cover"], ["launchbox", "igdb", "steam", "lutris", "playnite", "store", "libretro"]);
-        assert_eq!(orders["gameModes"], ["launchbox", "igdb"]);
+        assert_eq!(orders["gameModes"], ["launchbox", "igdb", "playnite"]);
         assert_eq!(orders["coverSquare"], ["steamgriddb", "launchbox", "libretro"], "SteamGridDB did not match by title here");
         assert_eq!(orders["themes"], enabled_default(&m, "themes"), "LaunchBox does not fill it");
         // SteamGridDB matched by title too: LaunchBox's square cover first.

@@ -93,8 +93,10 @@ pub const ADDED_SOURCES: [&str; 3] = ["launchbox", "libretro", "gamedb"];
 
 /// `(field, source)`: like [`ADDED_SOURCES`], for one field only: a source
 /// that was already in other fields' lists when it joined this one's
-/// default (Playnite's age ratings, read since its names are).
-pub const ADDED_TO_FIELDS: [(&str, &str); 1] = [("ageRatings", "playnite")];
+/// default (Playnite's age ratings, read since its names are; its critic
+/// score, saved without it before 2026-11-20; its game modes, read from its
+/// features).
+pub const ADDED_TO_FIELDS: [(&str, &str); 3] = [("ageRatings", "playnite"), ("criticScore", "playnite"), ("gameModes", "playnite")];
 
 /// The sources added to `field`'s default after files had saved it: the
 /// [`ADDED_SOURCES`] and that field's [`ADDED_TO_FIELDS`].
@@ -122,7 +124,8 @@ pub fn default_field_priority(field: &str) -> Vec<String> {
         "publishers" => &["igdb", "steam", "store", "playnite", "launchbox"],
         "themes" => &["igdb", "gamedb", "playnite"],
         "series" => &["igdb", "gamedb", "playnite"],
-        "gameModes" => &["igdb", "gamedb", "launchbox"],
+        // Playnite's: the modes among its features (`Single Player`, `Co-op`...).
+        "gameModes" => &["igdb", "gamedb", "playnite", "launchbox"],
         "platforms" => &["igdb", "gamedb", "store", "playnite", "lutris", "launchbox"],
         "features" => &["igdb", "steam", "playnite"],
         "criticScore" => &["igdb", "gamedb", "steam", "playnite", "launchbox"],

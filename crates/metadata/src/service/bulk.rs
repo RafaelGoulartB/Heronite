@@ -15,11 +15,12 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use heronite_data::json_store;
 use heronite_data::library::metadata_key;
-use heronite_data::models::LocalMetaFile;
+use heronite_data::models::{CollectionGameMetadata, LocalMetaFile, MetadataFile};
 use heronite_data::status::STATUS_ONLY_KEY;
 
 use super::fetch::{NoSourceAsked, SourceUnreachable};
 use super::job_run::result_of;
+use super::playnite_seed::{needs_playnite_fill, PLAYNITE_FILLED};
 use super::undo::UndoLog;
 use super::{is_offline, is_sent_to_review, tag_fill, MetadataService};
 use crate::job::{GameOutcome, JobKind, QueuedJob, SkipReason};
@@ -260,8 +261,9 @@ impl MetadataService {
 
     /// `refreshMissingCollectionMetadata`: when `autoFillMissing` is on,
     /// fetches metadata for up to 40 overlay games that have none (or whose
-    /// last attempt failed more than a week ago) and returns how many got
-    /// data. Games waiting for review, or that the user said are in no
+    /// last attempt failed more than a week ago, or that Playnite seeded
+    /// without some core details: once, filling only the empty fields,
+    /// [`needs_playnite_fill`]) and returns how many got data. Games waiting for review, or that the user said are in no
     /// source (under their title), are left alone, as are those no source
     /// that is on is for; a game the sources are not sure about goes to
     /// review. Stops at the first game when offline
@@ -296,6 +298,7 @@ impl MetadataService {
         // Nothing writes metadata.json while this scan runs.
         let known = get_all_game_metadata(&self.paths)?;
         let queued = review::load(&self.paths).games;
+        // (the game, whether it is a Playnite record's one pass)
         let mut missing = Vec::new();
         for meta in overlay.games.values() {
             // An entry that only holds a status was never a game to search for.
@@ -306,20 +309,8 @@ impl MetadataService {
             if queued.contains_key(&key) {
                 continue;
             }
-            let needs = match known.get(&key) {
-                // Asked again only once renamed.
-                Some(c) if record::no_match(c).is_some() => !record::marked_no_match(c, &meta.title),
-                None => true,
-                Some(c) if c.fetch_error.is_some() => match c.fetched_at.as_deref() {
-                    None | Some("") => true,
-                    Some(at) => {
-                        chrono::DateTime::parse_from_rfc3339(at).map(|t| now_ms() - t.timestamp_millis() > WEEK_MS).unwrap_or(false)
-                    }
-                },
-                Some(_) => false,
-            };
-            if needs {
-                missing.push(meta);
+            if let Some(playnite_pass) = needs_fill(known.get(&key), &meta.title) {
+                missing.push((meta, playnite_pass));
             }
         }
         if missing.is_empty() {
@@ -327,10 +318,11 @@ impl MetadataService {
         }
         log::info!("Filling Collection metadata for {} game(s)", missing.len());
         let (mut filled, mut tried) = (0, 0);
-        for meta in missing {
+        for (meta, playnite_pass) in missing {
             if tried == AUTO_FILL_BATCH || should_stop() || self.job_pending() {
                 break;
             }
+            let key = metadata_key(&meta.runner, &meta.app_name);
             let fetched = self.apply_game_metadata(&MetadataApplyArgs {
                 app_name: meta.app_name.clone(),
                 runner: meta.runner.clone(),
@@ -349,24 +341,62 @@ impl MetadataService {
             }
             tried += 1;
             let saved = match fetched {
-                Ok(saved) => saved,
+                Ok(saved) => Some(saved),
                 // Offline: the other games would fail the same way. They stay
                 // unfetched, so the next start tries again.
                 Err(e) if is_offline(&e) => {
                     log::info!("Collection metadata fill stopped: {e}");
                     break;
                 }
-                Err(e) if is_sent_to_review(&e).is_some() => continue,
+                Err(e) if is_sent_to_review(&e).is_some() => None,
                 // Left as it was: asked again at the next pass.
                 Err(e) if e.is::<SourceUnreachable>() => continue,
                 Err(e) => return Err(e),
             };
-            if saved.fetch_error.is_none() {
+            // A Playnite record's pass is its only one, whatever it found.
+            if playnite_pass {
+                self.mark_playnite_filled(&key)?;
+            }
+            if saved.is_some_and(|s| s.fetch_error.is_none()) {
                 filled += 1;
             }
         }
         Ok(filled)
     }
+
+    /// Marks the record of `key` as having had the idle fill's one pass at
+    /// what Playnite left empty ([`PLAYNITE_FILLED`]), clearing any not-found
+    /// `fetch_error` left by that pass so the game's Playnite data isn't
+    /// flagged as failed or retried weekly.
+    fn mark_playnite_filled(&self, key: &str) -> Result<()> {
+        json_store::update_if_changed::<MetadataFile, _>(&self.paths.metadata(), |file| {
+            if let Some(md) = file.games.get_mut(key) {
+                md.extra.insert(PLAYNITE_FILLED.into(), serde_json::Value::Bool(true));
+                md.fetch_error = None;
+            }
+            Ok(())
+        })
+    }
+}
+
+/// Whether the idle fill looks up the game titled `title` whose record is
+/// `record`: `Some(true)` for the one pass at a record Playnite seeded
+/// without some core details ([`needs_playnite_fill`]), `Some(false)` for a
+/// game without metadata (or whose last attempt failed more than a week
+/// ago), `None` for the others.
+fn needs_fill(record: Option<&CollectionGameMetadata>, title: &str) -> Option<bool> {
+    let needs = match record {
+        // Asked again only once renamed.
+        Some(c) if record::no_match(c).is_some() => !record::marked_no_match(c, title),
+        None => true,
+        Some(c) if c.extra.get(PLAYNITE_FILLED).and_then(serde_json::Value::as_bool) == Some(true) => return None,
+        Some(c) if c.fetch_error.is_some() => match c.fetched_at.as_deref() {
+            None | Some("") => true,
+            Some(at) => chrono::DateTime::parse_from_rfc3339(at).map(|t| now_ms() - t.timestamp_millis() > WEEK_MS).unwrap_or(false),
+        },
+        Some(c) => return needs_playnite_fill(c).then_some(true),
+    };
+    needs.then_some(false)
 }
 
 /// When the job thread panics outside a job's games (those end the job as a
@@ -415,5 +445,70 @@ impl Drop for Release<'_> {
                 BulkProgress { state: BulkState::Done, results: stopped.collect(), finished_at_ms: now_ms(), ..initial(q.id, &q.args) };
             (q.on_progress)(&done);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::service::playnite_seed::{PLAYNITE_SEED, PLAYNITE_SEED_VERSION};
+
+    fn seeded() -> CollectionGameMetadata {
+        let mut md = crate::util::blank_metadata("a", "sideload");
+        md.extra.insert(PLAYNITE_SEED.into(), PLAYNITE_SEED_VERSION.into());
+        md.fetched_at = Some(crate::util::now_iso());
+        md
+    }
+
+    fn complete() -> CollectionGameMetadata {
+        let mut md = seeded();
+        md.description = Some("From Playnite.".into());
+        md.release_date = Some("2001-02-03".into());
+        md.developers = vec!["Dev".into()];
+        md.genres = vec!["Action".into()];
+        md.cover_url = Some("localart://metadata-art/sideload_a/cover.jpg".into());
+        md
+    }
+
+    #[test]
+    fn a_game_without_a_record_is_filled() {
+        assert_eq!(needs_fill(None, "Game"), Some(false));
+    }
+
+    #[test]
+    fn a_partial_playnite_record_gets_one_pass() {
+        let mut partial = complete();
+        partial.genres.clear();
+        partial.release_date = None;
+        assert_eq!(needs_fill(Some(&partial), "Game"), Some(true));
+        // Its pass ran: never again, whatever it found (even if a stale
+        // fetch_error were present and more than a week old).
+        partial.extra.insert(PLAYNITE_FILLED.into(), true.into());
+        assert_eq!(needs_fill(Some(&partial), "Game"), None);
+        partial.fetch_error = Some("not found".into());
+        partial.fetched_at = Some("2020-01-01T00:00:00Z".into());
+        assert_eq!(needs_fill(Some(&partial), "Game"), None);
+    }
+
+    #[test]
+    fn a_complete_playnite_record_is_not_looked_up() {
+        assert_eq!(needs_fill(Some(&complete()), "Game"), None);
+        // Nor a record of another source that lacks details: it was fetched.
+        let mut web = complete();
+        web.extra.clear();
+        web.genres.clear();
+        assert_eq!(needs_fill(Some(&web), "Game"), None);
+    }
+
+    #[test]
+    fn the_details_the_user_emptied_or_locked_are_not_missing() {
+        let mut md = complete();
+        md.genres.clear();
+        md.field_sources.insert("genres".into(), "manual".into());
+        assert_eq!(needs_fill(Some(&md), "Game"), None);
+        let mut md = complete();
+        md.description = None;
+        record::set_locked(&mut md, "description", true);
+        assert_eq!(needs_fill(Some(&md), "Game"), None);
     }
 }

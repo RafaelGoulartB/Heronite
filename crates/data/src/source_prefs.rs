@@ -216,6 +216,19 @@ mod tests {
         }
         let m = read(r#"{"metadata":{"fieldPriority":{"ageRatings":["steam","igdb","gamedb"]}}}"#);
         assert!(is_field_customised(&m, "ageRatings"));
+        // Its critic score (saved without it before 2026-11-20) and game
+        // modes, likewise.
+        for (field, saved) in [
+            ("criticScore", r#"["igdb","gamedb","steam","launchbox"]"#),
+            ("criticScore", r#"["igdb","steam","launchbox"]"#),
+            ("gameModes", r#"["igdb","gamedb","launchbox"]"#),
+            ("gameModes", r#"["igdb","launchbox"]"#),
+        ] {
+            let m = read(&format!(r#"{{"metadata":{{"fieldPriority":{{"{field}":{saved}}}}}}}"#));
+            assert!(!is_field_customised(&m, field), "{field}: {saved}");
+        }
+        let m = read(r#"{"metadata":{"fieldPriority":{"criticScore":["steam","igdb","gamedb","launchbox"]}}}"#);
+        assert!(is_field_customised(&m, "criticScore"));
         // Playnite joined the age ratings only: an older list of another field without it is the user's.
         let m = read(r#"{"metadata":{"fieldPriority":{"themes":["igdb","gamedb"]}}}"#);
         assert!(is_field_customised(&m, "themes"));

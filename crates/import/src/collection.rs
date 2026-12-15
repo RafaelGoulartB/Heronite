@@ -251,10 +251,11 @@ pub fn sync(
     let bringing: Vec<(String, &Game, &Own)> =
         fresh.iter().filter_map(|(i, g)| Some((i.app_name.clone(), *g, here(g, start_here)?))).collect();
     let statuses = playnite_statuses(paths, &carrying);
+    let titles = launcher_titles(paths, &ours);
     // What they carry goes first: a game is brought over (or settled) once
     // its entry is written, and never again (writing it twice changes
-    // nothing).
-    transfer::settle(paths, &settling);
+    // nothing). Settled only when all of it was written.
+    let settled = transfer::settle(paths, &settling);
     transfer::settle_starts(paths, home, &copying);
     transfer::seed(paths, &carrying);
     settle_own(paths, home, &bringing);
@@ -263,6 +264,9 @@ pub fn sync(
 
     json_store::update_if_changed::<LocalMetaFile, _>(&paths.local_meta(), |file| {
         for (info, game) in &fresh {
+            if let Some(m) = file.games.get_mut(&info.app_name) {
+                follow_title(m, titles.get(&info.app_name), &game.title);
+            }
             match (file.games.get_mut(&info.app_name), here(game, start_here)) {
                 (Some(m), Some(own)) => set_own_meta(m, game, own),
                 (Some(m), None) => {
@@ -307,7 +311,9 @@ pub fn sync(
                 let settle = transfer::needs_settle(Some(m));
                 transfer::set_meta(m, game, t, &statuses, false, settle);
             }
-            m.extra.insert(transfer::SETTLED_KEY.into(), Value::Bool(true));
+            if settled || !settling.iter().any(|(a, ..)| a == app) {
+                m.extra.insert(transfer::SETTLED_KEY.into(), Value::Bool(true));
+            }
         }
         // Also the games brought over before: their sessions keep coming.
         for (app, until) in &sessions_until {
@@ -372,9 +378,8 @@ pub fn sync(
     let played: Vec<_> = games
         .iter()
         .map(|g| {
-            // The first play: the earliest session the launcher recorded.
-            let first = g.sessions.iter().map(|s| s.started_at.clone()).filter(|s| !s.is_empty()).min();
-            (app_name(launcher, &g.id), g.minutes, g.last_played.clone(), first)
+            let (minutes, last, first) = played_by_sessions(g);
+            (app_name(launcher, &g.id), minutes, last, first)
         })
         .collect();
     // A new entry's play time is part of adding it.
@@ -386,6 +391,48 @@ pub fn sync(
         log::info!("Brought {} game(s) over from {}: they start here", copying.len() + bringing.len(), launcher.name());
     }
     Ok(report)
+}
+
+/// The play time (minutes), last play and first play of `game`: the
+/// launcher's, raised by the sessions it recorded (Playnite's Game
+/// Activity), which also stand in when the launcher has none (a game whose
+/// `LastActivity` or `Playtime` is missing). The first play is the earliest
+/// session's start.
+fn played_by_sessions(game: &Game) -> (u64, Option<String>, Option<String>) {
+    let started = game.sessions.iter().map(|s| s.started_at.clone()).filter(|s| !s.is_empty());
+    let first = started.clone().min();
+    let ended = game.sessions.iter().map(|s| s.ended_at.clone()).filter(|s| !s.is_empty());
+    // A session cut short has no end: its start is the latest moment known.
+    let session_last = ended.chain(started).max();
+    let seconds: f64 = game.sessions.iter().map(|s| s.elapsed_seconds.get()).filter(|s| s.is_finite() && *s > 0.0).sum();
+    let minutes = game.minutes.max((seconds / 60.0).round() as u64);
+    let last = game.last_played.clone().filter(|l| !l.is_empty()).into_iter().chain(session_last).max();
+    (minutes, last, first)
+}
+
+/// The titles the entries of `ours` had at the launcher's last import (the
+/// sideload entries keep the launcher's title).
+fn launcher_titles(paths: &DataPaths, ours: &HashSet<String>) -> HashMap<String, String> {
+    let doc = json_store::read_value(&paths.sideload_library()).unwrap_or_default();
+    let Some(list) = doc.get("games").and_then(Value::as_array) else { return HashMap::new() };
+    list.iter()
+        .filter_map(|g| Some((g.get("app_name")?.as_str()?, g.get("title")?.as_str()?)))
+        .filter(|(app, _)| ours.contains(*app))
+        .map(|(app, title)| (app.to_owned(), title.to_owned()))
+        .collect()
+}
+
+/// The Collection title of `meta` follows the launcher's rename (to
+/// `title`) while it is empty or still the launcher's title of the last
+/// import (`last`): one the user changed here stays.
+fn follow_title(meta: &mut LocalGameMeta, last: Option<&String>, title: &str) {
+    let title = title.trim();
+    if title.is_empty() || meta.title == title {
+        return;
+    }
+    if meta.title.trim().is_empty() || last.is_some_and(|l| l.trim() == meta.title.trim()) {
+        meta.title = title.to_owned();
+    }
 }
 
 /// The completion statuses Playnite's games of an import are set by: every
@@ -1144,6 +1191,86 @@ mod tests {
     fn a_launchers_score_is_stars() {
         let stars: Vec<_> = [-5, 0, 1, 9, 10, 30, 50, 89, 90, 100, 250].into_iter().map(transfer::stars).collect();
         assert_eq!(stars, [None, None, Some(1), Some(1), Some(1), Some(2), Some(3), Some(4), Some(5), Some(5), Some(5)]);
+    }
+
+    /// A game whose last play or play time the launcher lost (Playnite's
+    /// `LastActivity` or `Playtime` empty) still gets them from the sessions
+    /// it recorded.
+    #[test]
+    fn the_play_time_comes_from_the_sessions_too() {
+        use heronite_data::sessions::session_from;
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let at = |day: u32| chrono::NaiveDate::from_ymd_opt(2024, 3, day).unwrap().and_hms_opt(20, 0, 0).unwrap().and_utc();
+        let sessions = vec![session_from(at(1), 3600, "playnite"), session_from(at(9), 5430, "playnite")];
+        let lost = Game { last_played: None, sessions: sessions.clone(), ..game("1", "Celeste", 0) };
+        assert_eq!(
+            played_by_sessions(&lost),
+            (151, Some(sessions[1].ended_at.clone()), Some(sessions[0].started_at.clone())),
+            "an hour and an hour and a half (rounded)"
+        );
+        // The launcher's own when it is ahead.
+        let ahead = Game { last_played: Some("2025-01-01T00:00:00.000Z".into()), ..game("1", "Celeste", 600) };
+        let ahead = Game { sessions: sessions.clone(), ..ahead };
+        assert_eq!(played_by_sessions(&ahead).0, 600);
+        assert_eq!(played_by_sessions(&ahead).1.as_deref(), Some("2025-01-01T00:00:00.000Z"));
+
+        sync(&paths, Path::new("/home/u"), Launcher::Playnite, &[lost], &BTreeSet::new(), false).unwrap();
+        let times: TimestampFile = json_store::read(&paths.timestamps()).unwrap();
+        let t = times.get("playnite_1").unwrap();
+        assert_eq!(t.total_played.get(), 151.0);
+        assert_eq!(t.last_played.as_deref(), Some(sessions[1].ended_at.as_str()));
+        assert_eq!(t.first_played.as_deref(), Some(sessions[0].started_at.as_str()));
+    }
+
+    /// The launcher renames a game: its Collection title follows, unless the
+    /// user named it here.
+    #[test]
+    fn the_title_follows_the_launchers_rename_unless_the_user_named_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let home = Path::new("/home/u");
+        sync(&paths, home, Launcher::Lutris, &[game("1", "Celeste", 1), game("2", "Hades", 1)], &BTreeSet::new(), false).unwrap();
+        json_store::update::<LocalMetaFile, _>(&paths.local_meta(), |f| {
+            f.games.get_mut("lutris_2").unwrap().title = "Hades (mine)".into();
+            Ok(())
+        })
+        .unwrap();
+        let renamed = [game("1", "Celeste (2018)", 1), game("2", "Hades II", 1)];
+        sync(&paths, home, Launcher::Lutris, &renamed, &BTreeSet::new(), false).unwrap();
+        let metas: LocalMetaFile = json_store::read(&paths.local_meta()).unwrap();
+        assert_eq!(metas.games["lutris_1"].title, "Celeste (2018)");
+        assert_eq!(metas.games["lutris_2"].title, "Hades (mine)");
+        // Nothing more to follow: nothing written.
+        let before = json_store::mtime(&paths.local_meta());
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        assert_eq!(sync(&paths, home, Launcher::Lutris, &renamed, &BTreeSet::new(), false).unwrap(), Report::default());
+        assert_eq!(json_store::mtime(&paths.local_meta()), before);
+    }
+
+    /// A Playnite game whose favourite, categories or actions could not be
+    /// written is not marked settled: the next import writes them.
+    #[test]
+    fn a_game_is_settled_only_once_its_data_is_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let home = Path::new("/home/u");
+        let id = "71581114-f5b5-44e2-b5c9-d2ff835b199e";
+        let app = format!("playnite_{id}");
+        let mut sotn = copied(id, "Castlevania", program("/g/sotn.exe", "", None));
+        sotn.transfer.as_mut().unwrap().start = None;
+        // The file of the favourites and categories cannot be written.
+        std::fs::create_dir_all(paths.store_config()).unwrap();
+        sync(&paths, home, Launcher::Playnite, std::slice::from_ref(&sotn), &BTreeSet::new(), false).unwrap();
+        let metas: LocalMetaFile = json_store::read(&paths.local_meta()).unwrap();
+        assert!(!metas.games[&app].extra.contains_key(transfer::SETTLED_KEY));
+
+        std::fs::remove_dir(paths.store_config()).unwrap();
+        sync(&paths, home, Launcher::Playnite, &[sotn], &BTreeSet::new(), false).unwrap();
+        let metas: LocalMetaFile = json_store::read(&paths.local_meta()).unwrap();
+        assert_eq!(metas.games[&app].extra.get(transfer::SETTLED_KEY), Some(&Value::Bool(true)));
+        let lib = Library::load(&paths).unwrap();
+        assert!(lib.get(&format!("sideload_{app}")).unwrap().favourite);
     }
 
     #[test]

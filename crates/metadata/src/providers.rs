@@ -211,14 +211,52 @@ pub fn usable_playnite_file(library_path: &Path, relative: Option<&str>, max_byt
 }
 
 /// A Playnite picture as a record keeps it: its file
-/// ([`usable_playnite_file`]), or its web address (fetched like any
-/// source's).
+/// ([`usable_playnite_file`]) when it is a picture this app can keep
+/// ([`crate::images::local_image_ext`]: not empty, an icon or a Targa), or
+/// its web address (fetched like any source's).
 pub fn playnite_image(library_path: &Path, value: Option<&str>, max_bytes: u64) -> Option<String> {
     let value = value.map(str::trim).filter(|v| !v.is_empty())?;
     if is_web_address(value) {
         return Some(value.to_owned());
     }
-    usable_playnite_file(library_path, Some(value), max_bytes).map(|p| p.to_string_lossy().into_owned())
+    usable_playnite_file(library_path, Some(value), max_bytes)
+        .filter(|p| crate::images::local_image_ext(p).is_some())
+        .map(|p| p.to_string_lossy().into_owned())
+}
+
+/// The game mode a Playnite feature names (`Single Player`, `Co-op`,
+/// `Shared/Split Screen`...), as one concise name: Playnite keeps the modes
+/// its metadata sources give (IGDB's, Steam's, GOG's) among its features.
+/// `None` for a feature that is no mode (`Full Controller Support`).
+pub fn playnite_game_mode(feature: &str) -> Option<&'static str> {
+    let key: String = feature.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
+    Some(match key.as_str() {
+        "singleplayer" | "singleplayeronly" => "Single Player",
+        "multiplayer" | "onlinemultiplayer" | "localmultiplayer" | "crossplatformmultiplayer" => "Multiplayer",
+        "coop" | "cooperative" | "onlinecoop" | "localcoop" | "lancoop" | "onlinecooperative" | "localcooperative" | "lancooperative" => {
+            "Co-Operative"
+        }
+        "splitscreen" | "sharedsplitscreen" | "sharedscreen" | "splitscreencoop" | "splitscreenpvp" => "Split Screen",
+        "massivelymultiplayeronlinemmo" | "massivelymultiplayeronline" | "mmo" => "MMO",
+        "battleroyale" => "Battle Royale",
+        "vr" | "vrsupport" | "vronly" | "vrsupported" => "VR",
+        "onlinepvp" | "pvp" => "Online PvP",
+        "localpvp" | "sharedsplitscreenpvp" => "Local PvP",
+        "lan" | "lanpvp" => "LAN",
+        _ => return None,
+    })
+}
+
+/// The game modes among a Playnite game's features ([`playnite_game_mode`]),
+/// each once, in the features' order.
+pub fn playnite_game_modes(features: &[String]) -> Vec<String> {
+    let mut modes: Vec<String> = Vec::new();
+    for mode in features.iter().filter_map(|f| playnite_game_mode(f)) {
+        if !modes.iter().any(|m| m == mode) {
+            modes.push(mode.to_owned());
+        }
+    }
+    modes
 }
 
 /// `metadataFromPlayniteGame`. The user's own data, so taken whole: the
@@ -238,6 +276,7 @@ pub fn metadata_from_playnite_game(app_name: &str, runner: &str, game: &Playnite
     md.platforms = platform_names(list(&game.platforms));
     md.series = game.series.clone().filter(|s| !s.is_empty());
     md.features = list(&game.features);
+    md.game_modes = playnite_game_modes(&md.features);
     md.critic_score = game.critic_score.filter(|s| (0..=100).contains(s)).map(|s| JsNum(s as f64));
     md.websites = unique_names(game.links.iter().filter(|l| l.contains("://")).map(|l| Some(l.as_str())), PLAYNITE_LIST_MAX);
     md.age_ratings = heronite_data::age_rating::parse_texts(&game.age_ratings);
@@ -395,6 +434,34 @@ mod tests {
         assert_eq!(md.genres.len(), 20);
         assert_eq!(md.description.as_deref().map(|d| d.chars().count()), Some(4999), "longer than the 2000 of other sources");
         assert!(md.cover_url.is_none() && md.hero_url.is_none());
+    }
+
+    #[test]
+    fn playnites_mode_features_are_its_game_modes_too() {
+        let g = PlayniteGame {
+            name: "Game".into(),
+            features: vec!["Single Player".into(), "Co-Operative".into(), "Full Controller Support".into()],
+            ..Default::default()
+        };
+        let md = metadata_from_playnite_game("a", "sideload", &g, Path::new("/nowhere"));
+        assert_eq!(md.game_modes, ["Single Player", "Co-Operative"]);
+        assert_eq!(md.features, ["Single Player", "Co-Operative", "Full Controller Support"], "all features stay");
+
+        // The names of Playnite's sources, each mode once and concise.
+        let named = |names: &[&str]| playnite_game_modes(&names.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert_eq!(
+            named(&["Single-player", "single player", "Multi-player", "Multiplayer", "Online Co-op", "Local Co-op", "LAN Co-op", "Co-op"]),
+            ["Single Player", "Multiplayer", "Co-Operative"]
+        );
+        assert_eq!(
+            named(&["Shared/Split Screen", "Split Screen", "Massively Multiplayer Online (MMO)", "MMO", "Battle Royale", "VR"]),
+            ["Split Screen", "MMO", "Battle Royale", "VR"]
+        );
+        assert_eq!(
+            named(&["Online PvP", "Local PvP", "LAN", "Steam Achievements", "Controller Support"]),
+            ["Online PvP", "Local PvP", "LAN"]
+        );
+        assert!(named(&["Full Controller Support", "Cloud Saves", ""]).is_empty());
     }
 
     struct One(PlayniteGame, PathBuf);

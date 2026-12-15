@@ -525,10 +525,10 @@ impl Reader<'_> {
     }
 }
 
-/// Writes LiteDB 4 files for tests: documents in data pages, the big ones in
-/// extend pages.
-#[cfg(test)]
-pub(crate) mod write {
+/// Writes LiteDB 4 files for tests (this crate's and its integration
+/// tests'): documents in data pages, the big ones in extend pages.
+#[doc(hidden)]
+pub mod write {
     use super::*;
 
     fn cstring(out: &mut Vec<u8>, s: &str) {

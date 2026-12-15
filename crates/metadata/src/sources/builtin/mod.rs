@@ -229,6 +229,7 @@ fn descriptors() -> Vec<SourceDescriptor> {
                     "publishers",
                     "genres",
                     "themes",
+                    "gameModes",
                     "platforms",
                     "series",
                     "features",

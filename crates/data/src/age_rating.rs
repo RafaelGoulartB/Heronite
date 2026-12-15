@@ -199,8 +199,14 @@ impl AgeRating {
     /// rating of a board that has none in [`AgeRating::rating`] (CERO `RP`,
     /// GRAC `Testing`, ACB `CTC`) and for a code the board does not have.
     /// A PEGI age outside the five bands (Portugal rated 4 and 6) is kept
-    /// as it is.
+    /// as it is. What follows the code in brackets is read only when the
+    /// whole is not a rating (`CERO Z (18+)`, `ESRB M (Mature 17+)`), and
+    /// ages may be written out in English words (`PEGI Twelve`, `USK Zero`).
     pub fn parse_text(raw: &str) -> Option<Self> {
+        Self::parse_whole_text(raw).or_else(|| raw.find(['(', '[']).and_then(|at| Self::parse_whole_text(&raw[..at])))
+    }
+
+    fn parse_whole_text(raw: &str) -> Option<Self> {
         let cleaned = raw
             .chars()
             .map(|c| if matches!(c, '-' | '_' | ':' | '/' | '(' | ')' | '[' | ']' | '.' | ',' | ';') { ' ' } else { c })
@@ -208,6 +214,14 @@ impl AgeRating {
             .to_uppercase();
         let cleaned = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
         let (system, rest) = board_of_text(&cleaned)?;
+        let rest = rest
+            .split_whitespace()
+            .map(|w| match number_word(w.trim_end_matches('+')) {
+                Some(age) => format!("{age}{}", &w[w.trim_end_matches('+').len()..]),
+                None => w.to_owned(),
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
         // Letters and digits only: "MA 15+" is "MA15", "Adults Only 18+" "ADULTSONLY18".
         let compact: String = rest.chars().filter(|c| c.is_alphanumeric()).collect();
         let number = || {
@@ -288,6 +302,26 @@ impl AgeRating {
             None => tr!("Rating pending").to_owned(),
         }
     }
+}
+
+/// The age an English number word (upper case) names, as digits: the ages
+/// the boards rate at (`TWELVE` is `12`).
+fn number_word(word: &str) -> Option<&'static str> {
+    Some(match word {
+        "ZERO" => "0",
+        "THREE" => "3",
+        "SIX" => "6",
+        "SEVEN" => "7",
+        "TEN" => "10",
+        "TWELVE" => "12",
+        "FOURTEEN" => "14",
+        "FIFTEEN" => "15",
+        "SIXTEEN" => "16",
+        "SEVENTEEN" => "17",
+        "EIGHTEEN" => "18",
+        "NINETEEN" => "19",
+        _ => return None,
+    })
 }
 
 /// The board's code of `raw` in [`AgeRating::rating`]'s spelling. Steam
@@ -602,6 +636,56 @@ mod tests {
         for raw in ["CERO RP", "GRAC Testing", "ACB CTC", "USK 14", "ClassInd 13", "CERO X", "ACBX 12", "Steam 18", "Rating Pending", ""] {
             assert_eq!(text(raw), None, "{raw}");
         }
+    }
+
+    #[test]
+    fn codes_followed_by_their_meaning_in_brackets() {
+        for (raw, system, code) in [
+            ("CERO Z (18+)", "cero", "Z"),
+            ("CERO D (17+)", "cero", "D"),
+            ("CERO A (All Ages)", "cero", "A"),
+            ("ESRB M (Mature 17+)", "esrb", "M"),
+            ("ESRB E10+ (Everyone 10+)", "esrb", "E10+"),
+            ("ESRB T (Teen)", "esrb", "T"),
+            ("ESRB AO [Adults Only 18+]", "esrb", "AO"),
+            ("PEGI 16 (Europe)", "pegi", "16"),
+            ("USK 12 (ab 12 Jahren)", "usk", "12"),
+            ("GRAC 15 (15+)", "grac", "15"),
+            ("ACB MA15+ (Mature Accompanied)", "acb", "MA15+"),
+            ("ClassInd 14 (Não recomendado para menores de 14 anos)", "classind", "14"),
+        ] {
+            assert_eq!(text(raw), is(system, code), "{raw}");
+        }
+        // Still no board's code before the brackets.
+        assert_eq!(text("CERO X (18+)"), None);
+    }
+
+    #[test]
+    fn ages_written_in_words() {
+        for (raw, system, code) in [
+            ("PEGI Three", "pegi", "3"),
+            ("PEGI Seven", "pegi", "7"),
+            ("PEGI Twelve", "pegi", "12"),
+            ("PEGI Sixteen", "pegi", "16"),
+            ("PEGI Eighteen", "pegi", "18"),
+            ("pegi eighteen", "pegi", "18"),
+            ("GRAC Twelve", "grac", "12"),
+            ("GRAC Fifteen", "grac", "15"),
+            ("GRAC Eighteen", "grac", "18"),
+            ("USK Zero", "usk", "0"),
+            ("USK Six", "usk", "6"),
+            ("USK Twelve", "usk", "12"),
+            ("USK Sixteen", "usk", "16"),
+            ("USK Eighteen", "usk", "18"),
+            ("USK ab Sixteen", "usk", "16"),
+            ("ClassInd Fourteen", "classind", "14"),
+            ("ESRB Everyone Ten+", "esrb", "E10+"),
+            ("ESRB Mature Seventeen+", "esrb", "M"),
+        ] {
+            assert_eq!(text(raw), is(system, code), "{raw}");
+        }
+        assert_eq!(text("PEGI Eleven"), None);
+        assert_eq!(text("USK Fifteen"), None, "no USK band");
     }
 
     #[test]

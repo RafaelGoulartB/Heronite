@@ -327,10 +327,11 @@ pub fn art_ext_allowed(kind: crate::types::ArtKind, ext: &str) -> bool {
     ALLOWED_EXT.contains(&ext) || (kind == crate::types::ArtKind::Hero && VIDEO_EXT.contains(&ext))
 }
 
-/// Lowercase extension without the dot; `jpeg` becomes `jpg`.
+/// Lowercase extension without the dot; the JPEG ones (`jpeg`, `jfif`,
+/// `jpe`, `jif`) become `jpg`.
 pub fn normalize_ext(ext: &str) -> String {
     let v = ext.trim_start_matches('.').to_lowercase();
-    if v == "jpeg" {
+    if matches!(v.as_str(), "jpeg" | "jfif" | "jpe" | "jif") {
         "jpg".into()
     } else {
         v

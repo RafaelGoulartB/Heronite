@@ -28,6 +28,7 @@ pub use attention::Attention;
 pub use bulk::AUTO_FILL_BATCH;
 pub use families::FamilyLack;
 pub use fetch::{is_sent_to_review, SentToReview};
+pub use playnite_seed::{needs_playnite_fill, PLAYNITE_CORE_FIELDS, PLAYNITE_FILLED};
 pub use review::{MatchUnavailable, Resolution, Resolved, SourceSearch};
 
 /// The `fetchError` of a game no source had.
