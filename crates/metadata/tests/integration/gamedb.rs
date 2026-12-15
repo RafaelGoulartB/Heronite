@@ -907,7 +907,7 @@ fn persisted_library_title_is_a_second_native_id_hint_without_rewriting_the_quer
     assert_eq!(c.match_id.as_deref(), Some("9541"));
     assert_eq!(c.matched_by, Some(MatchedBy::SteamId));
     assert_eq!(p.proposed.release_date.as_deref(), Some("2008"));
-    assert!(paths.source_cache_dir("gamedb").join("v1/matches-v1/steam-37420.json").exists());
+    assert!(paths.source_cache_dir("gamedb").join("v1/matches-v2/steam-37420.json").exists());
     assert_eq!(server.count(|r| r.path().starts_with("/steam")), 0);
 }
 
@@ -945,11 +945,13 @@ fn store_index_finds_native_records_without_title_buckets() {
     let dir = tempfile::tempdir().unwrap();
     let server = Server::start(|req| match req.path() {
         "/gamedb/store-index/v1/manifest.json" => Resp::json(json!({
-            "schema_version":1,"shards_per_store":256,"shard_algorithm":"uid-sha256-first-byte-hex","partial":false
+            "schema_version":1,"shards_per_store":256,"shard_algorithm":"uid-sha256-first-byte-hex","partial":false,
+            "stores":{"steam":{"external_game_source_id":1,"uid_count":1},"gog":{"external_game_source_id":5,"uid_count":1}}
         })),
-        // Every shard answers the same few uids; the path is checked below.
-        p if p.starts_with("/gamedb/store-index/v1/steam/") => Resp::json(json!({"292030":[1942]})),
-        p if p.starts_with("/gamedb/store-index/v1/gog/") => Resp::json(json!({"1207664643":[1942]})),
+        // Only the shard owning each canonical UID contains it.
+        "/gamedb/store-index/v1/steam/97.json" => Resp::json(json!({"292030":[1942]})),
+        "/gamedb/store-index/v1/gog/78.json" => Resp::json(json!({"1207664643":[1942]})),
+        p if p.starts_with("/gamedb/store-index/v1/") => Resp::json(json!({})),
         "/gamedb/games/1942.json" => Resp::json(json!({
             "id":1942,"name":"The Witcher 3: Wild Hunt","platforms":[6],"release_dates":[{"y":2015}],
             "external_games":[{"uid":"292030","external_game_source":{"id":1}},{"uid":"1207664643","external_game_source":{"id":5}}]
@@ -1055,3 +1057,6 @@ fn a_record_no_source_can_rate_is_marked_asked() {
     assert!(md.extra.contains_key(heronite_metadata::merge::AGE_CHECKED), "not asked again on every pass");
     assert_eq!(server.count(|_| true), 0);
 }
+
+#[path = "gamedb/store_index.rs"]
+mod store_index;

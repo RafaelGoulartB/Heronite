@@ -145,5 +145,5 @@ fn cached_native_decision_is_rechecked_when_detail_loses_store_link() {
     seed_game(&ctx, 1, &game.title, true, None);
     let (row, how) = offline_gate().lookup(&ctx, &game, own).unwrap().unwrap();
     assert_eq!((row.id, how), (1, MatchedBy::FuzzyTitle));
-    assert!(root(&ctx).join("matches-v1/steam-123.json").exists() && detail_path(&ctx, 1).exists());
+    assert!(root(&ctx).join("matches-v2/steam-123.json").exists() && detail_path(&ctx, 1).exists());
 }

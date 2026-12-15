@@ -107,7 +107,7 @@ fn numeric_alias_reuses_verified_cached_records() {
     let (found, how) = recovery_tests::offline_gate().lookup(&ctx, &owned, id).unwrap().unwrap();
     assert_eq!(found.id, 127);
     assert_eq!(how, MatchedBy::SteamId);
-    assert!(root(&ctx).join("matches-v1/steam-33230.json").exists());
+    assert!(root(&ctx).join("matches-v2/steam-33230.json").exists());
     let (cached, how) = recovery_tests::offline_gate().lookup(&ctx, &owned, id).unwrap().unwrap();
     assert_eq!((cached.id, how), (127, MatchedBy::SteamId));
 }
