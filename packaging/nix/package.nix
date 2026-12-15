@@ -60,6 +60,8 @@
   withStoreTools ? true,
   # More programs on the app's PATH (gamescope, mangohud, gamemode...).
   extraPackages ? [ ],
+  # Fast unoptimised build for pull-request CI (still runs installCheckPhase).
+  fastBuild ? false,
 }:
 
 let
@@ -147,10 +149,19 @@ rustPlatform.buildRustPackage {
   # Cargo.toml uses fat LTO with 1 codegen unit (~20 min and ~8.5 GiB RAM for
   # 6 MB less binary, same startup time). Thin LTO keeps Nix builds practical
   # on user machines and CI runners without a binary cache.
-  env = {
-    CARGO_PROFILE_RELEASE_LTO = "thin";
-    CARGO_PROFILE_RELEASE_CODEGEN_UNITS = "16";
-  };
+  env =
+    if fastBuild then
+      {
+        CARGO_PROFILE_RELEASE_OPT_LEVEL = "0";
+        CARGO_PROFILE_RELEASE_LTO = "false";
+        CARGO_PROFILE_RELEASE_CODEGEN_UNITS = "256";
+        CARGO_PROFILE_RELEASE_STRIP = "false";
+      }
+    else
+      {
+        CARGO_PROFILE_RELEASE_LTO = "thin";
+        CARGO_PROFILE_RELEASE_CODEGEN_UNITS = "16";
+      };
 
   cargoBuildFlags = [
     "-p"

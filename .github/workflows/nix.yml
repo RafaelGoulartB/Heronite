@@ -54,5 +54,15 @@ jobs:
       - uses: DeterminateSystems/magic-nix-cache-action@v15
       - name: Evaluate
         run: nix flake check --no-build --print-build-logs
+      # Pull requests build the package unoptimised (checks.ci-fast: same
+      # install, fixup and install check); main and manual runs build the
+      # release package.
       - name: Build
-        run: nix build .#heronite --print-build-logs
+        run: |
+          if [[ "$EVENT" == pull_request ]]; then
+            nix build .#checks.x86_64-linux.ci-fast --print-build-logs
+          else
+            nix build .#heronite --print-build-logs
+          fi
+        env:
+          EVENT: ${{ github.event_name }}

@@ -35,8 +35,12 @@ jobs:
           path: target/flatpak/state
           key: flatpak-${{ hashFiles('packaging/flatpak/app.heronite.Heronite.yml', 'Cargo.lock') }}
           restore-keys: flatpak-
+      # Pull requests build without LTO (the release profile overridden in a
+      # copy of the manifest); manual runs build like a release.
       - name: Build
         run: scripts/flatpak.sh
+        env:
+          HERONITE_FLATPAK_FAST: ${{ github.event_name == 'pull_request' && '1' || '0' }}
       # What Flathub's reviewers run on the submission: its linter on the
       # manifest, the AppStream data and the repository the build made.
       - name: Lint
