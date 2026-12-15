@@ -768,7 +768,8 @@ fn syncs_full_multi_year_library_end_to_end() {
         assert_eq!(md.websites, d.links, "{title}");
         let copied = |kind: &str, from: &Option<String>| match from {
             Some(file) => {
-                let ext = Path::new(file).extension().unwrap().to_str().unwrap();
+                // Named after what its bytes are (the fixture's are PNGs, whatever their names).
+                let ext = heronite_metadata::images::local_image_ext(Path::new(file)).unwrap();
                 let name = format!("{kind}.{ext}");
                 assert!(art.join(key(g)).join(&name).is_file(), "{title}: {name}");
                 Some(format!("localart://metadata-art/{}/{name}", key(g)))
@@ -1286,4 +1287,526 @@ fn pictures_of_an_installed_playnites_folder_come_over() {
     let md = &read_json(&paths.metadata())["games"][format!("sideload:{}", app(sentinel))];
     assert!(md["coverUrl"].as_str().is_some_and(|u| u.starts_with("localart://")), "{}", md["coverUrl"]);
     assert_eq!(md["fieldSources"]["cover"], json!("playnite"));
+}
+
+// ---------------------------------------------------------------- libraries made here
+
+use heronite_import::litedb::write::{file as litedb_file, guid_bytes};
+use heronite_metadata::store::get_game_metadata;
+
+fn bguid(text: &str) -> Bson {
+    Bson::Binary(4, guid_bytes(text))
+}
+
+fn bs(text: &str) -> Bson {
+    Bson::String(text.into())
+}
+
+fn bdoc(fields: Vec<(&str, Bson)>) -> Document {
+    Document(fields.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
+}
+
+fn bids(list: &[&str]) -> Bson {
+    Bson::Array(list.iter().map(|i| bguid(i)).collect())
+}
+
+/// A Guid of its own for item `n` of kind `kind`.
+fn uid(kind: u32, n: u32) -> String {
+    format!("{kind:08x}-0000-4000-8000-{n:012x}")
+}
+
+/// A small JPEG's first bytes: what a picture is is read from them.
+fn jpeg(seed: u8, len: usize) -> Vec<u8> {
+    let mut bytes = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01".to_vec();
+    bytes.resize(len, seed);
+    bytes
+}
+
+/// Game Activity's add-on id (`playnite::activity`).
+const GAME_ACTIVITY: &str = "afbb1a0d-04a1-4d0c-9afa-c6e42ca855b4";
+
+/// A portable Playnite made in a folder of its own: `games.db`, the files of
+/// named items (`(kind, [(id, name)])`), pictures under `library/files`.
+struct Made {
+    dir: tempfile::TempDir,
+    install: Install,
+}
+
+impl Made {
+    fn new(games: &[Document], named: &[(&str, Vec<(String, String)>)]) -> Made {
+        let dir = tempfile::tempdir().unwrap();
+        let program = dir.path().join("Playnite");
+        let install = Install { library: program.join("library"), config: program.clone(), program };
+        std::fs::create_dir_all(&install.library).unwrap();
+        let made = Made { dir, install };
+        made.write_games(games);
+        for (kind, items) in named {
+            let docs: Vec<Document> = items.iter().map(|(id, name)| bdoc(vec![("_id", bguid(id)), ("Name", bs(name))])).collect();
+            std::fs::write(made.install.library.join(format!("{kind}.db")), litedb_file(&docs)).unwrap();
+        }
+        made
+    }
+
+    fn write_games(&self, games: &[Document]) {
+        std::fs::write(self.install.library.join("games.db"), litedb_file(games)).unwrap();
+    }
+
+    fn picture(&self, relative: &str, bytes: &[u8]) {
+        let file = self.install.library.join("files").join(relative);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        // A new file, as Playnite writes one: never the old one changed in place.
+        let _ = std::fs::remove_file(&file);
+        std::fs::write(file, bytes).unwrap();
+    }
+
+    /// Game Activity's sessions of game `id`: `(start, seconds)`.
+    fn sessions(&self, id: &str, sessions: &[(&str, u64)]) {
+        let dir = self.install.config.join("ExtensionsData").join(GAME_ACTIVITY).join("GameActivity");
+        std::fs::create_dir_all(&dir).unwrap();
+        let items: Vec<Value> = sessions.iter().map(|(at, secs)| json!({"DateSession": at, "ElapsedSeconds": secs})).collect();
+        std::fs::write(dir.join(format!("{id}.json")), json!({"Id": id, "Items": items}).to_string()).unwrap();
+    }
+
+    fn home(&self) -> PathBuf {
+        self.dir.path().join("home")
+    }
+
+    fn import(&self, paths: &DataPaths) -> (heronite_import::Found, Report) {
+        let found = playnite::read(&self.install).unwrap();
+        let report = heronite_import::sync(paths, &self.home(), &found, &Default::default(), false, ALL).unwrap();
+        (found, report)
+    }
+}
+
+fn mtime(file: &Path) -> std::time::SystemTime {
+    std::fs::metadata(file).unwrap().modified().unwrap()
+}
+
+/// The Collection title of the game `app` and its entry's.
+fn titles(paths: &DataPaths, app: &str) -> (String, String, Option<String>) {
+    let lib = Library::load(paths).unwrap();
+    let e = lib.get(&format!("sideload_{app}")).unwrap_or_else(|| panic!("{app} is not in the Collection"));
+    let md = get_game_metadata(paths, "sideload", app).unwrap();
+    (e.title.clone(), e.meta.as_ref().unwrap().title.clone(), md.and_then(|m| m.title))
+}
+
+/// Playnite libraries as users have them, odd corners included: games
+/// Playnite knows nothing or part of, features that are game modes, renames
+/// on both sides, pictures of every kind (and broken ones), age ratings
+/// spelled oddly, play time only Game Activity knows, names in every
+/// script, `Guid.Empty` ids, missing and broken files of named items, a game
+/// installed later and the library taken out and brought in again.
+#[test]
+fn uncommon_and_hostile_library_scenarios() {
+    const EMPTY_ID: &str = "00000000-0000-0000-0000-000000000000";
+    let game_id = |n: u32| uid(1, n);
+    let (single, coop, multi, split, pad) = (uid(2, 1), uid(2, 2), uid(2, 3), uid(2, 4), uid(2, 5));
+    let (cero, esrb, pegi, grac) = (uid(3, 1), uid(3, 2), uid(3, 3), uid(3, 4));
+    let (action, dev, beaten, couch) = (uid(4, 1), uid(5, 1), uid(6, 1), uid(7, 1));
+    let named = [
+        (
+            "features",
+            vec![
+                (single.clone(), "Single Player".to_string()),
+                (coop.clone(), "Co-Operative".into()),
+                (multi.clone(), "Multiplayer".into()),
+                (split.clone(), "Split Screen".into()),
+                (pad.clone(), "Full Controller Support".into()),
+            ],
+        ),
+        (
+            "ageratings",
+            vec![
+                (cero.clone(), "CERO Z (18+)".to_string()),
+                (esrb.clone(), "ESRB M (Mature 17+)".into()),
+                (pegi.clone(), "PEGI Eighteen".into()),
+                (grac.clone(), "GRAC Twelve".into()),
+            ],
+        ),
+        ("genres", vec![(action.clone(), "Action".to_string())]),
+        ("companies", vec![(dev.clone(), "Dev Studio".to_string())]),
+        ("completionstatuses", vec![(beaten.clone(), "Beaten".to_string())]),
+        ("categories", vec![(couch.clone(), "Couch".to_string())]),
+    ];
+    let base = |n: u32, name: &str, installed: bool, extra: Vec<(&str, Bson)>| {
+        let mut fields = vec![("_id", bguid(&game_id(n))), ("Name", bs(name)), ("IsInstalled", Bson::Bool(installed))];
+        fields.extend(extra);
+        bdoc(fields)
+    };
+    const BLANK: u32 = 1;
+    const PARTIAL: u32 = 2;
+    const MODES: u32 = 3;
+    const RENAMED: u32 = 4;
+    const MINE: u32 = 5;
+    const JFIF: u32 = 6;
+    const BARE: u32 = 7;
+    const EMPTY_COVER: u32 = 8;
+    const ICON: u32 = 9;
+    const RATED: u32 = 10;
+    const SESSIONS: u32 = 11;
+    const EMPTY_IDS: u32 = 12;
+    const LATER: u32 = 13;
+    let hostile = [
+        (20, "🎮 Emoji Quest ✨"),
+        (21, "لعبة المغامرة"),
+        (22, "משחק הרפתקאות"),
+        (23, r#"Quote "the" 'Game' \ back"#),
+        (24, "Tab\tand\nNewline"),
+        (25, "Twin"),
+        (26, "Twin"),
+    ];
+    let later_dir = "/games/later";
+    let games = |renamed: bool, later_installed: bool| -> Vec<Document> {
+        let mut list = vec![
+            base(BLANK, "Blank Game", false, vec![]),
+            base(PARTIAL, "Partial Game", false, vec![("Description", bs("<p>Only this.</p>")), ("CoverImage", bs("p\\cover.jpg"))]),
+            base(
+                MODES,
+                "Coop Game",
+                false,
+                vec![("Description", bs("Together.")), ("FeatureIds", bids(&[&single, &coop, &multi, &split, &pad]))],
+            ),
+            base(RENAMED, if renamed { "New Name" } else { "Old Name" }, false, vec![("Description", bs("Renamed."))]),
+            base(MINE, if renamed { "Keep Name 2" } else { "Keep Name" }, false, vec![("Description", bs("Mine."))]),
+            base(JFIF, "Jfif Game", false, vec![("Description", bs("d")), ("CoverImage", bs("j\\cover.jfif"))]),
+            base(BARE, "Bare Game", false, vec![("Description", bs("d")), ("CoverImage", bs("b\\0a1b2c3d"))]),
+            base(EMPTY_COVER, "Empty Cover", false, vec![("Description", bs("d")), ("CoverImage", bs("e\\cover.jpg"))]),
+            base(ICON, "Icon Cover", false, vec![("Description", bs("d")), ("CoverImage", bs("i\\cover.ico"))]),
+            base(RATED, "Rated Game", false, vec![("AgeRatingIds", bids(&[&cero, &esrb, &pegi, &grac]))]),
+            base(SESSIONS, "Session Game", false, vec![("Playtime", Bson::Int64(0))]),
+            base(
+                EMPTY_IDS,
+                "Empty Ids",
+                false,
+                vec![
+                    ("CompletionStatusId", bguid(EMPTY_ID)),
+                    ("GenreIds", bids(&[EMPTY_ID, &action])),
+                    ("DeveloperIds", bids(&[EMPTY_ID])),
+                ],
+            ),
+        ];
+        let mut later = vec![
+            ("CompletionStatusId", bguid(&beaten)),
+            ("CategoryIds", bids(&[&couch])),
+            ("Notes", bs("Notes from Playnite")),
+            ("Description", bs("Installed later.")),
+            ("Playtime", Bson::Int64(7200)),
+            (
+                "GameActions",
+                Bson::Array(vec![Bson::Document(bdoc(vec![
+                    ("Name", bs("Play")),
+                    ("Type", bs("File")),
+                    ("Path", bs("{InstallDir}/later.exe")),
+                    ("IsPlayAction", Bson::Bool(true)),
+                ]))]),
+            ),
+        ];
+        if later_installed {
+            later.push(("InstallDirectory", bs(later_dir)));
+        }
+        list.push(base(LATER, "Later Installed", later_installed, later));
+        list.extend(hostile.iter().map(|(n, name)| base(*n, name, false, vec![("Description", bs(name))])));
+        list
+    };
+    let pn = Made::new(&games(false, false), &named);
+    pn.picture("p/cover.jpg", &jpeg(1, 64));
+    pn.picture("j/cover.jfif", &jpeg(2, 64));
+    pn.picture("b/0a1b2c3d", &jpeg(3, 64));
+    pn.picture("e/cover.jpg", b"");
+    pn.picture("i/cover.ico", b"\x00\x00\x01\x00\x01\x00 an icon");
+    pn.sessions(&game_id(SESSIONS), &[("2024-03-01T20:00:00Z", 3600), ("2024-03-09T20:00:00Z", 5430)]);
+    pn.sessions(&game_id(LATER), &[("2024-01-01T10:00:00Z", 600)]);
+    // Files of named items that are missing, empty or not LiteDB at all.
+    std::fs::write(pn.install.library.join("series.db"), b"").unwrap();
+    std::fs::write(pn.install.library.join("platforms.db"), b"not a LiteDB file at all").unwrap();
+
+    let paths = DataPaths::at(pn.dir.path().join("data"));
+    let (found, report) = pn.import(&paths);
+    assert_eq!(found.games.len(), 20);
+    assert_eq!(report.added, 20);
+    let app = |n: u32| format!("playnite_{}", game_id(n));
+    let md = |n: u32| get_game_metadata(&paths, "sideload", &app(n)).unwrap();
+    let art = paths.metadata_art_dir();
+    let art_of = |n: u32, name: &str| art.join(format!("sideload_{}", app(n))).join(name);
+
+    // Nothing to seed: no record, so the idle fill looks it up.
+    assert!(md(BLANK).is_none(), "no shell record for a game Playnite knows nothing of");
+    // In part: seeded, and the idle fill completes it once.
+    let partial = md(PARTIAL).unwrap();
+    assert_eq!(partial.description.as_deref(), Some("Only this."));
+    assert!(partial.cover_url.as_deref().is_some_and(|u| u.starts_with("localart://")));
+    assert!(heronite_metadata::service::needs_playnite_fill(&partial));
+    // Features that are game modes are both.
+    let modes = md(MODES).unwrap();
+    assert_eq!(modes.game_modes, ["Single Player", "Co-Operative", "Multiplayer", "Split Screen"]);
+    assert_eq!(modes.features.len(), 5);
+    // Pictures: by their bytes; the broken ones left out.
+    assert_eq!(md(JFIF).unwrap().cover_url.unwrap(), format!("localart://metadata-art/sideload_{}/cover.jpg", app(JFIF)));
+    assert_eq!(md(BARE).unwrap().cover_url.unwrap(), format!("localart://metadata-art/sideload_{}/cover.jpg", app(BARE)));
+    assert_eq!(std::fs::read(art_of(BARE, "cover.jpg")).unwrap(), jpeg(3, 64));
+    for broken in [EMPTY_COVER, ICON] {
+        let record = md(broken).unwrap();
+        assert_eq!((record.cover_url.as_deref(), record.description.as_deref()), (None, Some("d")));
+    }
+    // Age ratings however Playnite's sources spelled them.
+    let ratings: Vec<(String, String)> = md(RATED).unwrap().age_ratings.into_iter().map(|r| (r.system, r.rating)).collect();
+    let want = [("cero", "Z"), ("esrb", "M"), ("pegi", "18"), ("grac", "12")].map(|(s, r)| (s.to_string(), r.to_string()));
+    assert_eq!(ratings, want);
+    // Play time Playnite lost, from Game Activity.
+    let times = read_json(&paths.timestamps());
+    let t = &times[app(SESSIONS)];
+    assert_eq!(t["totalPlayed"], json!(151));
+    assert_eq!(t["firstPlayed"], json!("2024-03-01T20:00:00.000Z"));
+    assert_eq!(t["lastPlayed"], json!("2024-03-09T21:30:30.000Z"));
+    // Empty ids are none: no genre, no status of Playnite's.
+    let empty = md(EMPTY_IDS);
+    assert_eq!(empty.as_ref().map(|m| m.genres.clone()), Some(vec!["Action".to_string()]));
+    assert!(empty.unwrap().developers.is_empty());
+    let lib = Library::load(&paths).unwrap();
+    assert_eq!(lib.get(&format!("sideload_{}", app(EMPTY_IDS))).unwrap().status_id, "not-played");
+    // Every name as it is, twins apart.
+    for (n, name) in hostile {
+        assert_eq!(titles(&paths, &app(n)).0, name.trim(), "{name}");
+        // As text: the description's tab is a space.
+        let spaced = name.trim().replace('\t', " ");
+        assert_eq!(md(n).unwrap().description.as_deref(), Some(spaced.as_str()), "{name}");
+    }
+
+    // ---- The user renames one here and changes another game's status.
+    heronite_metadata::edit::update_collection_game_details(
+        &paths,
+        &heronite_metadata::DetailsPatch {
+            app_name: app(MINE),
+            runner: "sideload".into(),
+            title: Some("My Title".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    heronite_data::status::set_game_status(&paths, &app(LATER), "on-hold", &Default::default()).unwrap();
+
+    // ---- A second import with nothing new: nothing written, broken pictures not tried again.
+    let watched = [paths.metadata(), paths.local_meta(), paths.sideload_library(), paths.game_actions(), paths.store_config()];
+    let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(86_400);
+    for f in watched.iter().filter(|f| f.exists()) {
+        std::fs::File::options().write(true).open(f).unwrap().set_modified(old).unwrap();
+    }
+    let before = written(&pn.dir.path().join("data"));
+    let (_, report) = pn.import(&paths);
+    assert_eq!(report, Report::default());
+    assert_eq!(written(&pn.dir.path().join("data")), before, "not one byte changed");
+    for f in watched.iter().filter(|f| f.exists()) {
+        assert_eq!(mtime(f), old, "{} not written", f.display());
+    }
+
+    // ---- Renamed in Playnite, a cover changed, a game installed.
+    pn.write_games(&games(true, true));
+    pn.picture("j/cover.jfif", &jpeg(9, 96));
+    let (found, _) = pn.import(&paths);
+    assert_eq!(titles(&paths, &app(RENAMED)), ("New Name".into(), "New Name".into(), Some("New Name".into())));
+    assert_eq!(titles(&paths, &app(MINE)), ("My Title".into(), "My Title".into(), Some("My Title".into())), "the user's name stays");
+    assert_eq!(std::fs::read(art_of(JFIF, "cover.jpg")).unwrap(), jpeg(9, 96), "the new cover");
+    // Installed now, it starts here and keeps what the user had.
+    let lib = Library::load(&paths).unwrap();
+    let later = lib.get(&format!("sideload_{}", app(LATER))).unwrap();
+    assert_eq!(later.launch_kind.as_deref(), Some("executable"));
+    assert!(later.installed);
+    assert_eq!(later.status_id, "on-hold", "the user's status");
+    let m = later.meta.as_ref().unwrap();
+    assert_eq!(m.notes.as_deref(), Some("Notes from Playnite"));
+    assert!(m.remapped_executable.as_deref().is_some_and(|p| p.ends_with("later.exe")));
+    let sessions = read_json(&paths.sessions());
+    assert_eq!(sessions["sessions"][app(LATER)].as_array().map(Vec::len), Some(1));
+    let store = read_json(&paths.store_config());
+    let couch_games = store["games"]["customCategories"]["Couch"].as_array().unwrap().clone();
+    assert!(couch_games.contains(&json!(heronite_data::categories::game_ref("sideload", &app(LATER)))));
+    assert_eq!(found.games.iter().filter(|g| g.transfer.as_ref().is_some_and(|t| t.start.is_some())).count(), 1);
+
+    // ---- Taken out of the Collection and brought in again: whole again.
+    assert_eq!(heronite_import::collection::remove(&paths, heronite_data::launchers::Launcher::Playnite).unwrap(), 20);
+    assert!(Library::load(&paths).unwrap().get(&format!("sideload_{}", app(RENAMED))).is_none());
+    let (_, report) = pn.import(&paths);
+    assert_eq!(report.added, 20);
+    let lib = Library::load(&paths).unwrap();
+    assert_eq!(lib.get(&format!("sideload_{}", app(RENAMED))).unwrap().title, "New Name");
+    assert_eq!(lib.get(&format!("sideload_{}", app(MINE))).unwrap().title, "My Title", "its details stayed");
+    let (_, report) = pn.import(&paths);
+    assert_eq!(report, Report::default());
+}
+
+/// A library of a thousand games (installed, not installed, store games,
+/// with categories, actions, ratings, details, pictures and Game Activity
+/// sessions) comes over whole and fast, and a second import writes
+/// nothing.
+#[test]
+fn large_library_1000_games_scale_and_idempotency() {
+    const GAMES: u32 = 1000;
+    const STEAM: &str = "cb91dfc9-b977-43bf-8e70-55f46e410fab";
+    let genres: Vec<(String, String)> = (0..20).map(|i| (uid(2, i), format!("Genre {i}"))).collect();
+    let companies: Vec<(String, String)> = (0..50).map(|i| (uid(3, i), format!("Studio {i}"))).collect();
+    let categories: Vec<(String, String)> = (0..5).map(|i| (uid(4, i), format!("Category {i}"))).collect();
+    let features: Vec<(String, String)> =
+        ["Single Player", "Co-op", "Full Controller Support"].iter().enumerate().map(|(i, n)| (uid(5, i as u32), n.to_string())).collect();
+    let ratings: Vec<(String, String)> =
+        ["PEGI 3", "PEGI 12", "ESRB T", "USK 16"].iter().enumerate().map(|(i, n)| (uid(6, i as u32), n.to_string())).collect();
+    let statuses: Vec<(String, String)> =
+        ["Playing", "Beaten", "Plan to Play"].iter().enumerate().map(|(i, n)| (uid(7, i as u32), n.to_string())).collect();
+    let named = [
+        ("genres", genres.clone()),
+        ("companies", companies.clone()),
+        ("categories", categories.clone()),
+        ("features", features.clone()),
+        ("ageratings", ratings.clone()),
+        ("completionstatuses", statuses.clone()),
+    ];
+    let id = |i: u32| uid(1, i);
+    let docs: Vec<Document> = (0..GAMES)
+        .map(|i| {
+            let installed = i % 4 != 1;
+            let mut fields = vec![
+                ("_id", bguid(&id(i))),
+                ("Name", bs(&format!("Game {i:04} — Édition «{}»", i % 7))),
+                ("IsInstalled", Bson::Bool(installed)),
+                ("Description", bs(&format!("<p>Game number {i}.</p><p>{}</p>", "Lore. ".repeat((i % 9) as usize)))),
+                ("ReleaseDate", bs(&format!("{}-{}-{}", 1990 + i % 35, 1 + i % 12, 1 + i % 28))),
+                ("GenreIds", bids(&[&genres[(i % 20) as usize].0, &genres[((i + 3) % 20) as usize].0])),
+                ("DeveloperIds", bids(&[&companies[(i % 50) as usize].0])),
+                ("PublisherIds", bids(&[&companies[((i + 7) % 50) as usize].0])),
+                ("FeatureIds", bids(&[&features[(i % 3) as usize].0])),
+                ("AgeRatingIds", bids(&[&ratings[(i % 4) as usize].0])),
+                ("CategoryIds", bids(&[&categories[(i % 5) as usize].0])),
+                ("CompletionStatusId", bguid(&statuses[(i % 3) as usize].0)),
+                ("Favorite", Bson::Bool(i % 7 == 0)),
+                ("Hidden", Bson::Bool(i % 11 == 0)),
+                ("UserScore", Bson::Int32((i % 101) as i32)),
+                ("CriticScore", Bson::Int32((i * 7 % 101) as i32)),
+                ("Playtime", Bson::Int64(i64::from(i) * 60)),
+                ("Added", Bson::DateTime(1_600_000_000_000 + i64::from(i) * 86_400_000)),
+                (
+                    "Links",
+                    Bson::Array(vec![Bson::Document(bdoc(vec![("Name", bs("Site")), ("Url", bs(&format!("https://example.com/{i}")))]))]),
+                ),
+            ];
+            if i % 3 == 0 {
+                fields.push(("CoverImage", bs(&format!("{}\\cover.jpg", id(i)))));
+            }
+            if i > 0 && i % 4 != 3 {
+                fields.push(("LastActivity", Bson::DateTime(1_700_000_000_000 + i64::from(i) * 3_600_000)));
+            }
+            match i % 4 {
+                // Starts here: its program.
+                0 => {
+                    fields.push(("InstallDirectory", bs(&format!("/games/g{i}"))));
+                    fields.push((
+                        "GameActions",
+                        Bson::Array(vec![
+                            Bson::Document(bdoc(vec![
+                                ("Name", bs("Play")),
+                                ("Type", bs("File")),
+                                ("Path", bs("{InstallDir}/game.exe")),
+                                ("Arguments", bs("-windowed")),
+                                ("IsPlayAction", Bson::Bool(true)),
+                            ])),
+                            Bson::Document(bdoc(vec![
+                                ("Name", bs("Manual")),
+                                ("Type", bs("URL")),
+                                ("Path", bs(&format!("https://manual.example/{i}"))),
+                            ])),
+                        ]),
+                    ));
+                }
+                // A store's game.
+                2 => {
+                    fields.push(("PluginId", bguid(STEAM)));
+                    fields.push(("GameId", bs(&format!("{}", 100_000 + i))));
+                }
+                // Asks Playnite to start it.
+                3 => fields.push(("InstallDirectory", bs(&format!("/games/g{i}")))),
+                _ => {}
+            }
+            bdoc(fields)
+        })
+        .collect();
+    let pn = Made::new(&docs, &named);
+    for i in (0..GAMES).filter(|i| i % 3 == 0) {
+        pn.picture(&format!("{}/cover.jpg", id(i)), &jpeg((i % 251) as u8, 2048));
+    }
+    for i in (0..GAMES).filter(|i| i % 5 == 0) {
+        let day = 1 + i % 27;
+        pn.sessions(
+            &id(i),
+            &[
+                (&format!("2024-02-{day:02}T18:00:00Z"), 1800),
+                (&format!("2024-03-{day:02}T18:00:00Z"), 3600),
+                (&format!("2024-04-{day:02}T18:00:00Z"), 5400),
+            ],
+        );
+    }
+    let paths = DataPaths::at(pn.dir.path().join("data"));
+
+    let started = std::time::Instant::now();
+    let (found, report) = pn.import(&paths);
+    let first = started.elapsed();
+    assert_eq!(found.games.len(), GAMES as usize);
+    assert_eq!(report.added, GAMES as usize);
+
+    let lib = Library::load_with(&paths, true).unwrap();
+    let all = heronite_metadata::store::get_all_game_metadata(&paths).unwrap();
+    let actions = heronite_data::game_actions::load(&paths);
+    let times = read_json(&paths.timestamps());
+    let sessions = read_json(&paths.sessions());
+    let ratings_here = heronite_data::ratings::load(&paths);
+    for i in 0..GAMES {
+        let g = &found.games.iter().find(|g| g.id == id(i)).unwrap();
+        let app = format!("playnite_{}", id(i));
+        let key = format!("sideload_{app}");
+        let e = lib.get(&key).unwrap_or_else(|| panic!("game {i} is not in the Collection"));
+        assert_eq!(e.title, g.title);
+        assert_eq!(e.installed, i % 4 != 1, "{i}");
+        assert_eq!((e.favourite, e.hidden), (i % 7 == 0, i % 11 == 0), "{i}");
+        assert_eq!(e.launch_kind.as_deref(), Some(if i % 4 == 0 { "executable" } else { "launcher" }), "{i}");
+        let md = all.get(&format!("sideload:{app}")).unwrap_or_else(|| panic!("game {i} has no details"));
+        assert_eq!(md.description.as_deref().map(|d| d.starts_with(&format!("Game number {i}."))), Some(true));
+        assert_eq!(md.genres.len(), 2, "{i}");
+        assert_eq!(md.age_ratings.len(), 1, "{i}");
+        assert_eq!(md.game_modes.len(), usize::from(i % 3 != 2), "{i}: {:?}", md.features);
+        assert_eq!(md.cover_url.is_some(), i % 3 == 0, "{i}");
+        assert_eq!(md.websites, [format!("https://example.com/{i}")]);
+        assert_eq!(ratings_here.get(&key).copied(), transfer_stars((i % 101) as i64), "{i}");
+        assert_eq!(actions.get(&key).map(Vec::len), (i % 4 == 0).then_some(1), "{i}: the manual");
+        let total = times.get(&app).and_then(|t| t["totalPlayed"].as_u64()).unwrap_or(0);
+        let session_minutes = if i % 5 == 0 { 180 } else { 0 };
+        assert_eq!(total, u64::from(i).max(session_minutes), "{i}");
+        let n = sessions["sessions"].get(&app).and_then(Value::as_array).map_or(0, Vec::len);
+        assert_eq!(n, if i % 5 == 0 { 3 } else { 0 }, "{i}");
+    }
+    let store = read_json(&paths.store_config());
+    let in_category: usize =
+        (0..5).map(|c| store["games"]["customCategories"][format!("Category {c}")].as_array().map_or(0, Vec::len)).sum();
+    assert_eq!(in_category, GAMES as usize);
+
+    // ---- Again: nothing new, nothing written.
+    let data = pn.dir.path().join("data");
+    let watched =
+        [paths.metadata(), paths.local_meta(), paths.sideload_library(), paths.game_actions(), paths.store_config(), paths.timestamps()];
+    let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(86_400);
+    for f in &watched {
+        std::fs::File::options().write(true).open(f).unwrap().set_modified(old).unwrap();
+    }
+    let before = written(&data);
+    let started = std::time::Instant::now();
+    let (_, report) = pn.import(&paths);
+    let second = started.elapsed();
+    assert_eq!((report.added, report.updated), (0, 0));
+    assert_eq!(written(&data), before, "not one byte changed");
+    for f in &watched {
+        assert_eq!(mtime(f), old, "{} not written", f.display());
+    }
+    eprintln!("1,000 games: first import {first:?}, second import {second:?}");
+    // Generous for a debug build on a slow machine: the work is linear.
+    assert!(first < std::time::Duration::from_secs(60) && second < std::time::Duration::from_secs(30), "{first:?} / {second:?}");
+}
+
+fn transfer_stars(score: i64) -> Option<u8> {
+    heronite_import::transfer::stars(score)
 }
