@@ -26,11 +26,11 @@ jobs:
     name: Flatpak bundle (x86_64)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: flatpak-builder
         run: scripts/ci-flatpak-deps.sh
       # The downloads (crates, the tools' sources) and the tools' builds.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: target/flatpak/state
           key: flatpak-${{ hashFiles('packaging/flatpak/app.heronite.Heronite.yml', 'Cargo.lock') }}
@@ -49,7 +49,7 @@ jobs:
           lint manifest packaging/flatpak/app.heronite.Heronite.yml
           lint appstream packaging/linux/app.heronite.Heronite.metainfo.xml
           lint repo target/flatpak/repo
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Heronite-flatpak
           path: dist/Heronite-x86_64.flatpak

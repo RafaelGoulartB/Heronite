@@ -45,7 +45,7 @@ jobs:
       clippy_reason: ${{ steps.affected.outputs.clippy_reason }}
       test_reason: ${{ steps.affected.outputs.test_reason }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # On pull_request, HEAD is the merge commit (HEAD^1 = base, HEAD^2 = PR).
           fetch-depth: 2
@@ -61,7 +61,7 @@ jobs:
     if: needs.plan.outputs.run_rust == 'true'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: System packages
         run: scripts/ci-deps.sh
       - uses: dtolnay/rust-toolchain@stable
@@ -85,7 +85,7 @@ jobs:
     if: needs.plan.outputs.run_rust == 'true'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: System packages
         run: scripts/ci-deps.sh
       - uses: dtolnay/rust-toolchain@stable
@@ -115,7 +115,7 @@ jobs:
       # proc macros here). .cargo/config.toml does the same on Linux.
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Exclude build paths from Windows Defender
         shell: pwsh
         run: |
@@ -145,7 +145,7 @@ jobs:
       # Releases still link with link.exe (scripts/windows/package.ps1).
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Exclude build paths from Windows Defender
         shell: pwsh
         run: |
