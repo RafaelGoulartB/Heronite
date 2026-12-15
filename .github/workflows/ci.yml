@@ -75,7 +75,9 @@ jobs:
       - name: Formatting
         run: cargo fmt --all -- --check
       - name: Clippy (${{ needs.plan.outputs.clippy_reason }})
-        run: cargo clippy ${{ needs.plan.outputs.clippy_args }} --all-targets -- -D warnings
+        # Override Cargo.toml's `[profile.dev.package."*"] opt-level = 2` so
+        # cold builds (e.g. Cargo.lock changes) do not optimize ~700 deps.
+        run: cargo --config "profile.dev.package.'*'.opt-level=0" clippy ${{ needs.plan.outputs.clippy_args }} --all-targets -- -D warnings
 
   linux-tests:
     name: Tests (Linux)
@@ -95,8 +97,9 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Tests (${{ needs.plan.outputs.test_reason }})
         # --lib --bins --tests skips 30+ empty rustdoc --test invocations
-        # (the workspace has no doctests).
-        run: cargo test ${{ needs.plan.outputs.test_args }} --lib --bins --tests --no-fail-fast
+        # (the workspace has no doctests). Overriding dep opt-level keeps cold
+        # builds fast without affecting local dev builds.
+        run: cargo --config "profile.dev.package.'*'.opt-level=0" test ${{ needs.plan.outputs.test_args }} --lib --bins --tests --no-fail-fast
 
   # Keep the Windows port building: the same clippy and tests on Windows
   # (formatting is the same on both, the Linux job checks it). Clippy and the
@@ -128,7 +131,9 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Clippy (${{ needs.plan.outputs.clippy_reason }})
-        run: cargo clippy ${{ needs.plan.outputs.clippy_args }} --all-targets -- -D warnings
+        # Override Cargo.toml's `[profile.dev.package."*"] opt-level = 2` so
+        # cold builds (e.g. Cargo.lock changes) do not optimize ~700 deps.
+        run: cargo --config "profile.dev.package.'*'.opt-level=0" clippy ${{ needs.plan.outputs.clippy_args }} --all-targets -- -D warnings
 
   windows-tests:
     name: Tests (Windows)
@@ -154,4 +159,4 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Tests (${{ needs.plan.outputs.test_reason }})
-        run: cargo test ${{ needs.plan.outputs.test_args }} --lib --bins --tests --no-fail-fast
+        run: cargo --config "profile.dev.package.'*'.opt-level=0" test ${{ needs.plan.outputs.test_args }} --lib --bins --tests --no-fail-fast

@@ -14,9 +14,9 @@
 #          else flatpak run org.flatpak.Builder)
 #          FLATPAK_STATE=flatpak-builder's cache folder (default:
 #          target/flatpak/state; CI keeps it between runs)
-#          HERONITE_FLATPAK_FAST=1 builds without LTO, with 256 codegen
-#          units and unstripped (pull-request CI); off by default, so
-#          releases and local builds use the manifest as it is
+#          HERONITE_FLATPAK_FAST=1 builds unoptimized, without LTO, with
+#          256 codegen units and unstripped (pull-request CI); off by default,
+#          so releases and local builds use the manifest as it is
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -81,6 +81,7 @@ found = len(pattern.findall(text))
 if found != 1:
     sys.exit(f"{src}: expected one CARGO_NET_OFFLINE: 'true' line, found {found}")
 overrides = {
+    "CARGO_PROFILE_RELEASE_OPT_LEVEL": "0",
     "CARGO_PROFILE_RELEASE_LTO": "false",
     "CARGO_PROFILE_RELEASE_CODEGEN_UNITS": "256",
     "CARGO_PROFILE_RELEASE_STRIP": "false",
@@ -97,7 +98,7 @@ with open(dst, "w", encoding="utf-8") as f:
     f.write(text)
 PY
   BUILD_MANIFEST=$FAST_MANIFEST
-  echo "HERONITE_FLATPAK_FAST=1: building $BUILD_MANIFEST (no LTO, 256 codegen units)"
+  echo "HERONITE_FLATPAK_FAST=1: building $BUILD_MANIFEST (opt-level 0, no LTO, 256 codegen units)"
 fi
 
 # The repository is the build's output; the bundle is made from it. Like
