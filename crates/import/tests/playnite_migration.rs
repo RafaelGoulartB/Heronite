@@ -333,10 +333,16 @@ fn reads_real_playnite10_library_completely() {
         assert_eq!(d.series, lookups.names("series", &guids(doc, "SeriesIds")).into_iter().next(), "{title}");
         assert_eq!(d.critic_score, int(doc, "CriticScore"), "{title}");
         // As written, but one in Playnite's folder: its file there.
+        let join_parts = |base: &Path, rel: &str| {
+            rel.trim_start_matches(['\\', '/'])
+                .split(['\\', '/'])
+                .filter(|p| !p.is_empty())
+                .fold(base.to_path_buf(), |p, part| p.join(part))
+        };
         let in_program = |field: &str| {
             let v = text(doc, field)?;
             match v.strip_prefix("{PlayniteDir}") {
-                Some(rest) => Some(pn.program.join(rest.trim_start_matches('\\').replace('\\', "/")).to_string_lossy().into_owned()),
+                Some(rest) => Some(join_parts(&pn.program, rest).to_string_lossy().into_owned()),
                 None => Some(v.to_string()),
             }
         };
@@ -359,8 +365,8 @@ fn reads_real_playnite10_library_completely() {
                 return None;
             }
             Some(match v.strip_prefix("{PlayniteDir}") {
-                Some(rest) => pn.program.join(rest.trim_start_matches('\\').replace('\\', "/")),
-                None => files.join(v.replace('\\', "/")),
+                Some(rest) => join_parts(&pn.program, rest),
+                None => join_parts(&files, v),
             })
         };
         assert_eq!(g.cover.as_deref().map(Path::new), picture("CoverImage").as_deref(), "{title}");
@@ -876,11 +882,12 @@ fn respects_include_filters() {
         "Ultimate SNES Collection",
     ];
     let mut not_installed = vec!["Ancient Sentinel", "Retro Year Only", "Starfall Odyssey"];
-    let mut stores = vec!["Ashen Ring", "Glacier Run", "Rogue Signal", "Velocity League"];
-    let store_and_not_installed = ["Frost Legion", "Skyforge Arena", "Witchwood Tales"];
+    let stores = ["Ashen Ring", "Glacier Run", "Rogue Signal", "Velocity League"];
+    let mut store_and_not_installed = vec!["Frost Legion", "Skyforge Arena", "Witchwood Tales"];
     if xbox_is_a_store() {
-        // Xbox's app is a store here.
+        // Xbox's app is a store here, and Aurora Fields is not installed.
         assert!(game(&found, "Aurora Fields").store);
+        store_and_not_installed.push("Aurora Fields");
     } else {
         not_installed.push("Aurora Fields");
     }
@@ -890,10 +897,7 @@ fn respects_include_filters() {
     assert_eq!(found.count(only_not_installed), 12 + not_installed.len());
     assert_eq!(found.count(only_stores), 12 + stores.len());
     assert_eq!(found.count(ALL), 23);
-    if xbox_is_a_store() {
-        stores.push("Aurora Fields");
-    }
-    assert_eq!(installed.len() + not_installed.len() + stores.len() + store_and_not_installed.len(), 23 + usize::from(xbox_is_a_store()));
+    assert_eq!(installed.len() + not_installed.len() + stores.len() + store_and_not_installed.len(), 23);
 
     let in_collection = |paths: &DataPaths| -> BTreeSet<String> {
         Library::load_with(paths, true).unwrap().games.iter().map(|g| g.title.clone()).collect()
@@ -1050,9 +1054,12 @@ fn upgrades_v2_2_0_broken_import_preserving_manual_edits() {
         }
     }
     // The web gave Elden Saga a link of its own, and one Playnite has too.
+    // On Linux Elden is bare; on Windows it is brought over, and either way
+    // its first seed under these rules merges Playnite's links ahead of the web's.
     let elden = app(game(&found, "Elden Saga: Chronicles of the Ashen Crown"));
-    assert!(bare.contains(&elden));
-    metadata["games"][format!("sideload:{elden}")]["websites"] = json!(["https://igdb.example/elden", "https://eldensaga.example.com"]);
+    let elden_md = &mut metadata["games"][format!("sideload:{elden}")];
+    elden_md["websites"] = json!(["https://igdb.example/elden", "https://eldensaga.example.com"]);
+    elden_md["fieldSources"]["websites"] = json!("igdb");
     let portable_md = &mut metadata["games"][format!("sideload:{portable}")];
     portable_md["description"] = json!("My own words.");
     portable_md["fieldSources"]["description"] = json!("manual");
@@ -1143,19 +1150,21 @@ fn upgrades_v2_2_0_broken_import_preserving_manual_edits() {
             ours["fieldSources"].as_object_mut().unwrap().remove(&field);
         }
         if *a == elden {
-            // Playnite's links first, then the web's own.
-            let playnite_links = theirs["websites"].as_array().unwrap().clone();
-            assert_eq!(playnite_links.len(), 3);
-            let mut want = playnite_links;
-            want.push(json!("https://igdb.example/elden"));
-            assert_eq!(ours["websites"], json!(want), "{a}: its links");
-            assert_eq!(ours["fieldSources"]["websites"], json!("playnite"));
             ours["websites"] = theirs["websites"].clone();
         }
         assert_eq!(ours, theirs, "{a}: its details");
         assert_eq!(added.get(&k), fresh_added.get(&k), "{a}: the day it was added");
         assert_eq!(actions.get(&k), fresh_actions.get(&k), "{a}: its actions");
     }
+    // Playnite's links come ahead of the web's own (both bare on Linux and
+    // brought over on Windows).
+    let elden_ours = &metadata["games"][format!("sideload:{elden}")];
+    let elden_theirs = &fresh_metadata["games"][format!("sideload:{elden}")];
+    let mut want = elden_theirs["websites"].as_array().unwrap().clone();
+    assert_eq!(want.len(), 3);
+    want.push(json!("https://igdb.example/elden"));
+    assert_eq!(elden_ours["websites"], json!(want), "elden: its links");
+    assert_eq!(elden_ours["fieldSources"]["websites"], json!("playnite"));
     let neon_md = &metadata["games"][format!("sideload:{neon}")];
     let neon_text = neon_md["description"].as_str().unwrap();
     assert!(neon_text.starts_with("Neon Drift Underground, part 1:") && neon_text.matches("\n\n").count() == 59, "Playnite's, whole");
@@ -1455,7 +1464,8 @@ fn uncommon_and_hostile_library_scenarios() {
         (25, "Twin"),
         (26, "Twin"),
     ];
-    let later_dir = "/games/later";
+    let later_dir = if cfg!(windows) { r"C:\games\later" } else { "/games/later" };
+    let later_exe = if cfg!(windows) { r"{InstallDir}\later.exe" } else { "{InstallDir}/later.exe" };
     let games = |renamed: bool, later_installed: bool| -> Vec<Document> {
         let mut list = vec![
             base(BLANK, "Blank Game", false, vec![]),
@@ -1496,7 +1506,7 @@ fn uncommon_and_hostile_library_scenarios() {
                 Bson::Array(vec![Bson::Document(bdoc(vec![
                     ("Name", bs("Play")),
                     ("Type", bs("File")),
-                    ("Path", bs("{InstallDir}/later.exe")),
+                    ("Path", bs(later_exe)),
                     ("IsPlayAction", Bson::Bool(true)),
                 ]))]),
             ),
@@ -1696,14 +1706,16 @@ fn large_library_1000_games_scale_and_idempotency() {
             match i % 4 {
                 // Starts here: its program.
                 0 => {
-                    fields.push(("InstallDirectory", bs(&format!("/games/g{i}"))));
+                    let dir = if cfg!(windows) { format!(r"C:\games\g{i}") } else { format!("/games/g{i}") };
+                    let exe = if cfg!(windows) { r"{InstallDir}\game.exe" } else { "{InstallDir}/game.exe" };
+                    fields.push(("InstallDirectory", bs(&dir)));
                     fields.push((
                         "GameActions",
                         Bson::Array(vec![
                             Bson::Document(bdoc(vec![
                                 ("Name", bs("Play")),
                                 ("Type", bs("File")),
-                                ("Path", bs("{InstallDir}/game.exe")),
+                                ("Path", bs(exe)),
                                 ("Arguments", bs("-windowed")),
                                 ("IsPlayAction", Bson::Bool(true)),
                             ])),
@@ -1721,7 +1733,10 @@ fn large_library_1000_games_scale_and_idempotency() {
                     fields.push(("GameId", bs(&format!("{}", 100_000 + i))));
                 }
                 // Asks Playnite to start it.
-                3 => fields.push(("InstallDirectory", bs(&format!("/games/g{i}")))),
+                3 => {
+                    let dir = if cfg!(windows) { format!(r"C:\games\g{i}") } else { format!("/games/g{i}") };
+                    fields.push(("InstallDirectory", bs(&dir)));
+                }
                 _ => {}
             }
             bdoc(fields)
