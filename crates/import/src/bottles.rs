@@ -183,7 +183,7 @@ fn read(install: &Install) -> Result<Vec<Game>> {
     Ok(games)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::fs;

@@ -198,11 +198,10 @@ fn own(install: &Install, home: &Path, runner: &str, directory: &str, settings: 
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
-    #[cfg(unix)]
     fn library(data: &Path) {
         std::fs::create_dir_all(data).unwrap();
         let conn = Connection::open(data.join("pga.db")).unwrap();
