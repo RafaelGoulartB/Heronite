@@ -13,7 +13,7 @@ gpui-kit.workspace = true
 # The interface scale every window opens at (Settings → Appearance).
 gpui-zoom = { path = "../vendor/gpui-zoom" }
 # The controller drawings of Settings → Controller (GPUI uses the same build).
-usvg = { version = "0.46.0", default-features = false }
+usvg.workspace = true
 anyhow.workspace = true
 log.workspace = true
 rust-embed = "8"
@@ -31,7 +31,7 @@ heronite-metadata-ext = { path = "../crates/metadata-ext" }
 # Desktop themes: their packages, lists and what a theme draws.
 heronite-package = { path = "../crates/package" }
 heronite-themes = { path = "../crates/themes" }
-semver = "1"
+semver.workspace = true
 serde_json.workspace = true
 heronite-media = { path = "../crates/media" }
 heronite-mods = { path = "../crates/mods" }
@@ -48,23 +48,25 @@ heronite-gog = { path = "../crates/gog" }
 heronite-amazon = { path = "../crates/amazon" }
 heronite-itch = { path = "../crates/itch" }
 heronite-update = { path = "../crates/update" }
-image = { version = "0.25", default-features = false, features = ["jpeg", "png", "ico"] }
+image = { workspace = true, features = ["jpeg", "png", "ico"] }
 smallvec = "1"
-indexmap = "2"
-libc = "0.2"
-signal-hook = "0.3"
+indexmap.workspace = true
 futures = "0.3"
-trash = "5"
-chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+trash.workspace = true
+chrono.workspace = true
 heronite-shortcuts = { path = "../crates/shortcuts" }
 heronite-steam = { path = "../crates/steam" }
 heronite-xbox = { path = "../crates/xbox" }
 heronite-storage = { path = "../crates/storage" }
 heronite-sunshine = { path = "../crates/sunshine" }
-dirs = "6"
-notify = "8"
-notify-rust = "4"
-shlex = "1"
+dirs.workspace = true
+notify = "8.2.2"
+notify-rust.workspace = true
+shlex.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+signal-hook.workspace = true
 
 # Controllers for console mode. Windows reads them through SDL instead
 # (heronite-platform's `controllers`).
@@ -76,19 +78,19 @@ gilrs = "0.11"
 # xdg-activation token (the quick launcher), which GPUI has no API for.
 gpui-pre-linux = "=0.3.8"
 ksni = { version = "0.3", default-features = false, features = ["async-io", "blocking"] }
-ashpd = { version = "0.13", default-features = false, features = ["async-io", "settings"] }
+ashpd = { workspace = true, features = ["async-io", "settings"] }
 
 [target.'cfg(windows)'.dependencies]
 gpui-pre-windows = "=0.3.8"
 raw-window-handle = "0.6"
 # Console mode's UI sounds (winmm's PlaySound).
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Media_Audio"] }
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Media_Audio"] }
 
 [dev-dependencies]
-tempfile = "3"
+tempfile.workspace = true
 
 [lints]
 workspace = true
 
 [build-dependencies]
-embed-resource = "3"
+embed-resource.workspace = true
