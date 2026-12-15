@@ -225,4 +225,5 @@ if ($failures -gt 0) {
     exit 1
 }
 Write-Host 'all checks passed'
+# Temporary CI warm-cache benchmark (do not merge).
 exit 0

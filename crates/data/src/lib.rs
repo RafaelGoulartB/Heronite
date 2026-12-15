@@ -79,3 +79,5 @@ pub use library::{CollectionGame, Library, LibraryStamp};
 pub use num::JsNum;
 pub use organize::GroupBy;
 pub use paths::{AppPaths, DataPaths};
+
+// Temporary CI warm-cache benchmark (do not merge).
