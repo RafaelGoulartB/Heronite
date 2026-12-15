@@ -9,9 +9,9 @@ description = "Desktop / application-menu shortcuts and Steam non-Steam shortcut
 heronite-data = { path = "../data" }
 heronite-i18n = { path = "../i18n" }
 heronite-platform = { path = "../platform" }
-anyhow = "1"
-log = "0.4"
-dirs = "6"
+anyhow.workspace = true
+log.workspace = true
+dirs.workspace = true
 serde_json.workspace = true
 
 [features]
@@ -19,7 +19,7 @@ serde_json.workspace = true
 test-support = []
 
 [dev-dependencies]
-tempfile = "3"
+tempfile.workspace = true
 
 [lints]
 workspace = true

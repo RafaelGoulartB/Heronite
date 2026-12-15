@@ -13,24 +13,24 @@ heronite-platform = { path = "../platform" }
 heronite-epic = { path = "../epic" }
 # The details of a game brought over from Playnite (its metadata candidate).
 heronite-metadata = { path = "../metadata" }
-anyhow = "1"
-log = "0.4"
+anyhow = { workspace = true }
+log = { workspace = true }
 serde_json.workspace = true
 # Game Activity's files: only the fields read are parsed.
 serde.workspace = true
 # Bottles keeps its bottles' settings and Library in YAML.
-serde-saphyr = { version = "1.3", default-features = false, features = ["deserialize"] }
-chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+serde-saphyr = { workspace = true }
+chrono = { workspace = true }
 # Lutris keeps its library in SQLite; the library is compiled in (no system
 # libsqlite3 needed by the packages or the AppImage).
-rusqlite = { version = "0.40", features = ["bundled"] }
+rusqlite = { workspace = true }
 # Playnite's built-in emulator profiles name their program by a pattern.
-regex = "1"
+regex = { workspace = true }
 # Faugus' launch arguments are a shell line.
-shlex = "1"
+shlex = { workspace = true }
 
 [dev-dependencies]
-tempfile = "3"
+tempfile = { workspace = true }
 
 [lints]
 workspace = true

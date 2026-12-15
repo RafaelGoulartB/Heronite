@@ -9,14 +9,15 @@ description = "Per-game mods: install, load order, fuse-overlayfs layers, Nexus 
 heronite-data = { path = "../data" }
 heronite-i18n = { path = "../i18n" }
 heronite-installer = { path = "../installer" }
-serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
-anyhow = "1"
-log = "0.4"
-ureq = "3"
-sha2 = "0.10"
-roxmltree = "0.21"
-libc = "0.2"
+serde = { workspace = true }
+serde_json = { workspace = true }
+log = { workspace = true }
+ureq = { workspace = true }
+sha2 = { workspace = true }
+roxmltree = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
 
 [features]
 # Opt-in tests against real data, real tools or the network, and benchmarks:
@@ -25,7 +26,7 @@ libc = "0.2"
 manual-tests = []
 
 [dev-dependencies]
-tempfile = "3"
+tempfile = { workspace = true }
 
 [[test]]
 name = "live"

@@ -13,20 +13,20 @@ heronite-gog = { path = "../gog" }
 heronite-epic = { path = "../epic" }
 heronite-steam = { path = "../steam" }
 heronite-launch = { path = "../launch" }
-serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
-anyhow = "1"
-log = "0.4"
-sha2 = "0.10"
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+log.workspace = true
+sha2.workspace = true
 aes = "0.8"
 cbc = "0.1"
-base64 = "0.22"
-chrono = { version = "0.4", default-features = false, features = ["std", "clock", "serde"] }
-rusqlite = { version = "0.40", features = ["bundled"] }
-roxmltree = "0.21"
+base64.workspace = true
+chrono = { workspace = true, features = ["serde"] }
+rusqlite.workspace = true
+roxmltree.workspace = true
 
 [dev-dependencies]
-tempfile = "3"
+tempfile.workspace = true
 
 [build-dependencies]
 cc = "1"

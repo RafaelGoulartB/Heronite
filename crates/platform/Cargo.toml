@@ -7,20 +7,20 @@ description = "What differs between operating systems: processes, files, folders
 
 [dependencies]
 log.workspace = true
-dirs = "6"
-sha2 = "0.10"
+dirs.workspace = true
+sha2.workspace = true
 
 [target.'cfg(unix)'.dependencies]
-libc = "0.2"
+libc.workspace = true
 
 # The Notification portal (`flatpak::notify`) and Secret Service / portal keyring (`secret`).
 [target.'cfg(target_os = "linux")'.dependencies]
-ashpd = { version = "0.13", default-features = false, features = ["async-io", "notification"] }
+ashpd = { workspace = true, features = ["async-io", "notification"] }
 oo7 = { version = "0.6", default-features = false, features = ["async-std", "native_crypto"] }
-pollster = "0.4"
+pollster.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = [
+windows-sys = { workspace = true, features = [
     "Wdk_System_Threading",
     "Win32_Devices_DeviceAndDriverInstallation",
     "Win32_Devices_HumanInterfaceDevice",
@@ -64,7 +64,7 @@ sdl3-sys = { version = "=0.7.2", default-features = false, features = [
 # COM interfaces (`.lnk` shortcuts through the shell's ShellLink, DXGI's
 # graphics adapters for the GPU preference) and WinRT (controllers' battery,
 # media controls).
-windows = { version = "0.62", features = [
+windows = { workspace = true, features = [
     # A packaged app's name (`media`).
     "ApplicationModel",
     # Xbox controllers' battery (`pad_battery::xbox`).
@@ -92,7 +92,7 @@ windows = { version = "0.62", features = [
 windows-core = "0.62"
 
 [dev-dependencies]
-tempfile = "3"
+tempfile.workspace = true
 
 # Its own main: it starts itself again as the programs it stops.
 [[test]]
