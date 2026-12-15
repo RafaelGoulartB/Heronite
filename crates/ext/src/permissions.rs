@@ -692,18 +692,6 @@ pub struct Grants {
     pub hosts: BTreeMap<String, HostGrant>,
 }
 
-/// What pinning a certificate found.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PinOutcome {
-    Pinned,
-    Same,
-    /// Another one is pinned: nothing changed; the user must approve the
-    /// new one ([`GrantStore::approve_certificate`]).
-    Changed {
-        pinned: String,
-    },
-}
-
 /// One revocable grant, for the Permissions tab.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GrantEntry {
@@ -956,23 +944,6 @@ impl GrantStore {
         self.grants.lock().local_origins.get(&origin).cloned()
     }
 
-    /// Pins `sha256` (the certificate the origin showed) on first use.
-    pub fn pin_certificate(&self, address: &str, sha256: &str) -> Result<PinOutcome, ExtError> {
-        let origin = origin_of(address)?;
-        let sha = check_fingerprint(sha256)?;
-        self.change(|g| match g.local_origins.get_mut(&origin) {
-            None => Err(ExtError::Permission(format!("{origin} is not an approved local origin"))),
-            Some(o) => match &o.tls_sha256 {
-                None => {
-                    o.tls_sha256 = Some(sha);
-                    Ok(PinOutcome::Pinned)
-                }
-                Some(p) if *p == sha => Ok(PinOutcome::Same),
-                Some(p) => Ok(PinOutcome::Changed { pinned: p.clone() }),
-            },
-        })?
-    }
-
     /// The user approved another certificate for an origin.
     pub fn approve_certificate(&self, address: &str, sha256: &str) -> Result<(), ExtError> {
         let origin = origin_of(address)?;
@@ -1016,10 +987,6 @@ impl GrantStore {
             g.hosts.insert(rule.host.clone(), HostGrant { setting: setting.to_owned(), granted_at: at });
         })?;
         Ok(rule.host)
-    }
-
-    pub fn is_host_granted(&self, host: &str) -> bool {
-        self.grants.lock().hosts.contains_key(&host.to_ascii_lowercase())
     }
 
     /// Every grant, for the Permissions tab.

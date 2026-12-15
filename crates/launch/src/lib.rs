@@ -29,7 +29,6 @@ pub mod launch_option;
 pub mod legendary;
 pub mod legendary_install;
 pub mod legendary_windows;
-pub mod library;
 pub mod live_fps;
 pub mod log_reader;
 pub mod log_writer;

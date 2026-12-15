@@ -115,7 +115,7 @@ fn console_cover(dir: &Path) -> Option<PathBuf> {
         return Some(path);
     }
     let made = (|| -> Result<(), String> {
-        let icon = image::load_from_memory(include_bytes!("../../../assets/app-icon/graphite.png")).map_err(|e| e.to_string())?;
+        let icon = image::load_from_memory(crate::system::app_icon::PNG).map_err(|e| e.to_string())?;
         let icon = icon.resize(360, 360, image::imageops::FilterType::Lanczos3).to_rgba8();
         let mut card = image::RgbaImage::from_pixel(COVER_W, COVER_H, image::Rgba([18, 20, 26, 255]));
         let (x, y) = ((COVER_W - icon.width()) / 2, (COVER_H - icon.height()) / 2);

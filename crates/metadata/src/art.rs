@@ -75,12 +75,6 @@ fn hydrate(paths: &DataPaths, art: Option<&CollectionGameArt>) -> CollectionGame
     next
 }
 
-/// `getAllCollectionArt`.
-pub fn get_all_collection_art(paths: &DataPaths) -> Result<indexmap::IndexMap<String, CollectionGameArt>> {
-    let file: ArtFile = json_store::read(&paths.art())?;
-    Ok(file.games.iter().map(|(k, a)| (k.clone(), hydrate(paths, Some(a)))).collect())
-}
-
 /// `getCollectionGameArt`.
 pub fn get_collection_game_art(paths: &DataPaths, runner: &str, app_name: &str) -> Result<CollectionGameArt> {
     let file: ArtFile = json_store::read(&paths.art())?;

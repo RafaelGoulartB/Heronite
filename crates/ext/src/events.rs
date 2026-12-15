@@ -292,11 +292,6 @@ impl Scheduler {
         self.entries.lock().remove(ext_id);
     }
 
-    /// Sets whether any game is running: one game, or none.
-    pub fn set_game_running(&self, running: bool) {
-        self.games_running.store(usize::from(running), Ordering::SeqCst);
-    }
-
     /// A game started.
     pub fn game_started(&self) {
         self.games_running.fetch_add(1, Ordering::SeqCst);

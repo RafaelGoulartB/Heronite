@@ -317,26 +317,6 @@ fn detect_one(env: &dyn DetectEnv, def: &EmulatorDefinition, existing: &[UserEmu
     })
 }
 
-/// `listCorePaths`: every `*_libretro.so` (`.dll` on Windows) in the known
-/// core folders.
-pub fn list_core_paths(env: &dyn DetectEnv, install_dir: Option<&str>) -> Vec<String> {
-    let suffix = core_file_name("_libretro");
-    let mut files = Vec::new();
-    for dir in retroarch_core_dirs(env, install_dir) {
-        if !env.exists(&dir) {
-            continue;
-        }
-        let mut names = env.read_dir(&dir);
-        names.sort();
-        for name in names {
-            if name.ends_with(&suffix) {
-                files.push(join(&dir, &name));
-            }
-        }
-    }
-    files
-}
-
 /// `addDetectedEmulators`: registers every detected emulator that is not
 /// yet known (and refreshes the core paths of known ones).
 pub fn add_detected_emulators(paths: &DataPaths, env: &dyn DetectEnv) -> Result<Vec<UserEmulator>> {

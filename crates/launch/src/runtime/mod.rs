@@ -124,11 +124,6 @@ impl Launcher {
         Some((ran - away, away))
     }
 
-    /// Changes how often running games' playtime is saved (tests).
-    pub fn set_checkpoint_interval(&self, every: Duration) {
-        self.shared.checkpoint_ms.store(every.as_millis().max(1) as u64, Ordering::SeqCst);
-    }
-
     /// Saves the playtime of every running game right now (before the app quits).
     pub fn checkpoint_all(&self) -> usize {
         let running: Vec<(String, Arc<Control>)> =

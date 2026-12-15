@@ -305,17 +305,6 @@ impl HltbClient {
             .map(|(m, kind)| HowLongToBeat { match_kind: Some(kind), ..entry_from_hit(Self::base(http), m) }))
     }
 
-    /// `searchHowLongToBeatByTitle`.
-    pub fn search_by_title(&self, http: &Http, title: &str) -> Option<HowLongToBeat> {
-        match self.search_by_title_checked(http, title, None) {
-            Ok(entry) => entry,
-            Err(e) => {
-                log::error!("Error searching HLTB for {title}: {e}");
-                None
-            }
-        }
-    }
-
     /// `getGameDataById`: scrapes the game page (`/game/{id}`).
     pub fn by_id(&self, http: &Http, game_id: &str) -> Option<HowLongToBeat> {
         self.by_id_checked(http, game_id).unwrap_or_else(|e| {

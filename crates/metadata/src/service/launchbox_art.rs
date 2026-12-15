@@ -16,7 +16,7 @@ const MAX_PICTURES: usize = 24;
 const AT_ONCE: usize = 6;
 
 impl MetadataService {
-    /// The Covers dialog's search for `game`: [`Self::search_art_images`] of `query`, plus
+    /// The Covers dialog's search for `game`: [`Self::search_game_images`] of `query`, plus
     /// LaunchBox's pictures apart.
     pub fn search_game_art_images(&self, game: &MetadataApplyArgs, typed: &str, query: &str, kind: ArtKind) -> Result<ArtImages> {
         let (launchbox, rest) = std::thread::scope(|s| {

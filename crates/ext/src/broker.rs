@@ -147,18 +147,8 @@ impl RuntimeBroker {
     }
 
     /// Registers an installed extension into the broker, opening its grants, KV,
-    /// settings, undo journal, and removed-store-games stores.
-    pub fn register_extension(
-        &self,
-        manifest: Manifest,
-        data_dir: PathBuf,
-        local_library_ext_dir: &std::path::Path,
-    ) -> Result<Arc<ExtRuntimeContext>, ExtError> {
-        self.register_extension_in(manifest, data_dir, local_library_ext_dir, None)
-    }
-
-    /// [`Self::register_extension`] for an extension whose package files are
-    /// in `package_dir` (what `assets.*` reads).
+    /// settings, undo journal, and removed-store-games stores; its package
+    /// files, when given, are in `package_dir` (what `assets.*` reads).
     pub fn register_extension_in(
         &self,
         manifest: Manifest,

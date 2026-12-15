@@ -13,12 +13,6 @@ use crate::sandbox;
 use crate::settings::GameSettings;
 use crate::wine;
 
-/// Where the legendary binary may live, in priority order (`HERONITE_LEGENDARY_BIN`,
-/// `altLegendaryBin`, the data folder's copy).
-pub fn legendary_candidates(ctx: &PlanContext, probe: &dyn Probe) -> Vec<String> {
-    crate::store_tools::LEGENDARY.candidates(ctx, probe)
-}
-
 /// First existing candidate, else `legendary` on `PATH`.
 pub fn find_legendary(ctx: &PlanContext, probe: &dyn Probe) -> Option<String> {
     crate::store_tools::LEGENDARY.find(ctx, probe)

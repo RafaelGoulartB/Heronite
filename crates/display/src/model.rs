@@ -29,14 +29,6 @@ impl Refresh {
     pub fn millihertz(self) -> u32 {
         (self.hz() * 1000.).round() as u32
     }
-
-    /// Whether two rates are the same one written differently (59.94 as
-    /// `60000/1001` and as `59940/1000`, or as the tools' two-decimal floats):
-    /// within 10 mHz. Tight on purpose: 59.94 and 60 Hz are two modes, 60 mHz
-    /// apart.
-    pub fn close_to(self, other: Refresh) -> bool {
-        self.millihertz().abs_diff(other.millihertz()) <= 10
-    }
 }
 
 impl fmt::Display for Refresh {

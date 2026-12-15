@@ -232,14 +232,6 @@ impl FakeProcs {
     pub fn set_game_pids(&self, pids: &[u32]) {
         self.inner.lock().unwrap().game = pids.to_vec();
     }
-    /// The processes [`Procs::package_pids`] finds for `family` (while alive).
-    pub fn set_package_pids(&self, family: &str, pids: &[u32]) {
-        self.inner.lock().unwrap().packages.insert(family.to_string(), pids.to_vec());
-    }
-    /// What [`Procs::windows_programs`] reports for `prefix`.
-    pub fn set_windows_programs(&self, prefix: &str, names: &[&str]) {
-        self.inner.lock().unwrap().windows.insert(prefix.to_string(), names.iter().map(|n| n.to_string()).collect());
-    }
     /// How many times [`Procs::windows_programs`] was asked: a test can wait for a look at a prefix
     /// before it changes.
     pub fn windows_asked(&self) -> usize {
@@ -248,16 +240,9 @@ impl FakeProcs {
     pub fn set_start_ticks(&self, pid: u32, ticks: u64) {
         self.inner.lock().unwrap().ticks.insert(pid, ticks);
     }
-    /// Puts `pid` in process group `pgid`.
-    pub fn set_group(&self, pid: u32, pgid: u32) {
-        self.inner.lock().unwrap().groups.insert(pid, pgid);
-    }
     /// Makes `pid` the `reaper` Steam runs the game `app_id` under.
     pub fn set_steam_app(&self, pid: u32, app_id: &str) {
         self.inner.lock().unwrap().steam_apps.insert(pid, app_id.to_string());
-    }
-    pub fn set_boot_id(&self, id: &str) {
-        self.inner.lock().unwrap().boot = Some(id.to_string());
     }
     pub fn group_signals(&self) -> Vec<(u32, Sig)> {
         self.inner.lock().unwrap().group_signals.clone()

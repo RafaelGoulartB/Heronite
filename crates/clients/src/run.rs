@@ -38,10 +38,7 @@ fn not_set_up(client: Client) -> String {
     tr!("{client} is not set up. Set it up in Stores → {client}.", client = client.name())
 }
 
-pub fn open_command(paths: &DataPaths, client: Client, home: &str) -> Result<Command, String> {
-    command_with(paths, client, home, &SystemProbe, &SystemProcs)
-}
-
+#[cfg(test)]
 fn command_with(paths: &DataPaths, client: Client, home: &str, probe: &dyn Probe, procs: &dyn Procs) -> Result<Command, String> {
     prepare_open(paths, client, home, probe, procs, None)
 }

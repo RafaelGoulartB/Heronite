@@ -12,9 +12,6 @@ use crate::text::locale_cmp;
 /// Slug id of the group collecting games whose status id is unknown.
 pub const UNKNOWN_GROUP_ID: &str = "ungrouped";
 
-pub const SLUGS: [&str; 10] =
-    ["playing", "plan-to-play", "on-hold", "played", "endless", "beaten", "completed", "abandoned", "not-played", "custom"];
-
 /// `STATUS_COLORS` of `statusColors.ts` (`None` for an unknown slug, like the
 /// `undefined` the TS produces).
 pub fn status_color(slug: &str) -> Option<&'static str> {
@@ -31,13 +28,6 @@ pub fn status_color(slug: &str) -> Option<&'static str> {
         "custom" => "#e5e7eb",
         _ => return None,
     })
-}
-
-/// Same colors as `(r, g, b)`.
-pub fn status_color_rgb(slug: &str) -> Option<(u8, u8, u8)> {
-    let hex = status_color(slug)?.trim_start_matches('#');
-    let v = u32::from_str_radix(hex, 16).ok()?;
-    Some(((v >> 16) as u8, (v >> 8) as u8, v as u8))
 }
 
 fn status(id: &str, name: &str, slug: &str, order: i64) -> CompletionStatus {
@@ -637,16 +627,6 @@ pub fn new_custom_status(name: &str, statuses: &[CompletionStatus]) -> Completio
         playnite_ids: None,
         extra: Default::default(),
     }
-}
-
-/// Renames the status `id`. `None` when it does not exist.
-pub fn rename_status(paths: &DataPaths, id: &str, name: &str) -> Result<Option<Vec<CompletionStatus>>> {
-    let current = load_statuses(paths)?;
-    let Some(mut status) = current.into_iter().find(|s| s.id == id) else {
-        return Ok(None);
-    };
-    status.name = name.trim().to_owned();
-    upsert_status(paths, status).map(Some)
 }
 
 /// The status the games of `id` move to when it is deleted: "not-played", or

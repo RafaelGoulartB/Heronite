@@ -40,18 +40,6 @@ pub fn delete_game_metadata(paths: &DataPaths, runner: &str, app_name: &str) -> 
     })
 }
 
-/// `listGameMetadata`: the same map without the heavy fields (description,
-/// notes, websites), for the screen's bulk load.
-pub fn list_game_metadata(paths: &DataPaths) -> Result<IndexMap<String, CollectionGameMetadata>> {
-    let mut games = get_all_game_metadata(paths)?;
-    for md in games.values_mut() {
-        md.description = None;
-        md.notes = None;
-        md.websites.clear();
-    }
-    Ok(games)
-}
-
 /// `currentOrBlank`.
 pub fn current_or_blank(paths: &DataPaths, runner: &str, app_name: &str) -> Result<CollectionGameMetadata> {
     Ok(get_game_metadata(paths, runner, app_name)?.unwrap_or_else(|| blank_metadata(app_name, runner)))

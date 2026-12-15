@@ -297,11 +297,6 @@ pub fn focus_data(library: &Library, game: &CollectionGame, wiki: &WikiCache) ->
 }
 
 impl Library {
-    /// The wiki cache (`wikigameinfo.json`), to pass to [`Library::focus`].
-    pub fn wiki_cache(&self) -> WikiCache {
-        WikiCache::load(&self.paths)
-    }
-
     /// Focus panel data of `game` (one small file read for Steam details when
     /// they apply).
     pub fn focus(&self, game: &CollectionGame, wiki: &WikiCache) -> FocusData {

@@ -14,7 +14,6 @@ use heronite_package::revocation::RevokedEntry;
 use crate::index::{self, EntryFiles, Index, IndexEntry, MAX_INDEX_BYTES};
 use crate::package::{self, ExtPackage, PACKAGE_EXTENSION};
 use crate::permissions::permissions_digest;
-use crate::store::InstallOrigin;
 use crate::ExtError;
 
 /// Heronite's own list of general extensions.
@@ -87,18 +86,6 @@ pub fn read_list(fetcher: &dyn ListFetcher, cache_dir: &Path, location: &ListLoc
                 }
             }
         }
-    }
-}
-
-/// Where an extension installed from the list at `location` is said to have
-/// come from ([`InstallRecord::origin`](crate::store::InstallRecord)): a list
-/// on this computer is [`InstallOrigin::Local`] (its path), Heronite's own is
-/// [`InstallOrigin::Heronite`], any other address [`InstallOrigin::List`].
-pub fn install_origin(location: &ListLocation) -> InstallOrigin {
-    match location {
-        ListLocation::File(path) => InstallOrigin::Local(path.display().to_string()),
-        ListLocation::Address(url) if url == HERONITE_LIST => InstallOrigin::Heronite,
-        ListLocation::Address(url) => InstallOrigin::List(url.clone()),
     }
 }
 

@@ -65,16 +65,6 @@ impl SideloadPlatform {
             SideloadPlatform::Browser => "Browser",
         }
     }
-
-    /// Reads `install.platform` (any case; macOS counts as Linux-native here).
-    pub fn from_install_platform(p: &str) -> Option<Self> {
-        match p.to_ascii_lowercase().as_str() {
-            "linux" | "mac" | "osx" => Some(Self::Linux),
-            "windows" | "win32" => Some(Self::Windows),
-            "browser" => Some(Self::Browser),
-            _ => None,
-        }
-    }
 }
 
 /// What the Add/Edit dialog collects.

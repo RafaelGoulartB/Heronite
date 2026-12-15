@@ -109,13 +109,6 @@ impl MetadataService {
         self.source_game(sources, &bare, None).steam_app_id.is_some()
     }
 
-    /// `gatherCandidates`: asks every provider that is on and applies to the
-    /// game at once (IGDB calls queue among themselves) and keeps those that
-    /// answered, in provider order.
-    pub fn gather_candidates(&self, game: &MetadataApplyArgs) -> Vec<MetadataCandidate> {
-        self.gather(game).candidates
-    }
-
     fn steam_tag_names(&self, steam_app_id: &str) -> Vec<String> {
         let path = self.paths.steam_tags();
         let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();

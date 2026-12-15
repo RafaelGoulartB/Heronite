@@ -338,12 +338,6 @@ fn missing_dependencies(probe: &dyn Probe) -> Vec<String> {
         .collect()
 }
 
-/// The environment of `command` on top of the process one, as `KEY=value` pairs (debug / log
-/// output).
-pub fn display_env(env: &Env) -> Vec<String> {
-    env.iter().map(|(k, v)| format!("{k}={v}")).collect()
-}
-
 /// Whether `path` looks like a Windows program the user may run in a prefix.
 pub fn is_windows_program(path: &str) -> bool {
     let ext = Path::new(path).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();

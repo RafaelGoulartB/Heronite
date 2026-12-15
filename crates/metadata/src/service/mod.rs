@@ -52,7 +52,6 @@ use anyhow::Result;
 use heronite_data::models::{CollectionGameArt, CollectionGameMetadata, MetadataSettings};
 use heronite_data::paths::DataPaths;
 use heronite_i18n::tr;
-use indexmap::IndexMap;
 use parking_lot::{Mutex, RwLock};
 
 use crate::art;
@@ -64,7 +63,7 @@ use crate::providers::{PlayniteSource, StoreLibraries};
 use crate::sources::rows::TestResults;
 use crate::sources::{self, ids, Shared, SourceRegistry};
 use crate::steam::{self, SteamAppDetails, SteamState};
-use crate::store::{as_runner, get_game_metadata, list_game_metadata};
+use crate::store::{as_runner, get_game_metadata};
 use crate::types::*;
 use crate::{covers, web_images};
 
@@ -166,11 +165,6 @@ impl MetadataService {
         self.igdb.test_credentials(&self.http, &self.credentials())
     }
 
-    /// Same with credentials typed in the settings dialog (not saved).
-    pub fn test_igdb_credentials_with(&self, client_id: &str, client_secret: &str) -> IgdbCredentialTest {
-        self.igdb.test_credentials(&self.http, &IgdbCredentials::new(client_id, client_secret))
-    }
-
     /// `searchGameMetadata`: IGDB title search for the manual picker.
     pub fn search_game_metadata(&self, title: &str) -> Vec<MetadataSearchHit> {
         self.igdb.search(&self.http, &self.credentials(), title)
@@ -181,33 +175,9 @@ impl MetadataService {
         get_game_metadata(&self.paths, as_runner(runner), app_name)
     }
 
-    /// `getAllCollectionMetadata`: every record without description, notes and
-    /// websites.
-    pub fn all_metadata(&self) -> Result<IndexMap<String, CollectionGameMetadata>> {
-        list_game_metadata(&self.paths)
-    }
-
     /// `updateCollectionGameDetails`.
     pub fn update_game_details(&self, patch: &DetailsPatch) -> Result<DetailsResult> {
         edit::update_collection_game_details(&self.paths, patch)
-    }
-
-    /// Notes only (`updateCollectionGameDetails({ notes })`).
-    pub fn set_notes(&self, runner: &str, app_name: &str, notes: &str) -> Result<DetailsResult> {
-        self.update_game_details(&DetailsPatch {
-            app_name: app_name.into(),
-            runner: runner.into(),
-            notes: Some(notes.into()),
-            ..Default::default()
-        })
-    }
-
-    pub fn get_collection_art(&self, runner: &str, app_name: &str) -> Result<CollectionGameArt> {
-        art::get_collection_game_art(&self.paths, runner, app_name)
-    }
-
-    pub fn all_collection_art(&self) -> Result<IndexMap<String, CollectionGameArt>> {
-        art::get_all_collection_art(&self.paths)
     }
 
     /// Custom art from a local file (or a screenshot): `kind` is the
@@ -271,16 +241,10 @@ impl MetadataService {
         web_images::search_web_images_shaped(&self.http, query, transparent, family)
     }
 
-    /// The art picker's image search: SteamGridDB's art when it is on and an API key is set (not
-    /// for transparent images, which it does not have, but for its logos) and the web's (when on),
-    /// apart.
-    pub fn search_art_images(&self, query: &str, kind: ArtKind, transparent: bool) -> Result<ArtImages> {
-        self.search_art_images_of(None, query, kind, transparent)
-    }
-
-    /// [`search_art_images`](Self::search_art_images) for `game`: while the
-    /// query is for its title, SteamGridDB's art is of the SteamGridDB game it
-    /// was matched with, else of its Steam app id, before a search by title.
+    /// The art picker's image search for `game`: SteamGridDB's art when it is on and an API key
+    /// is set (not for transparent images, which it does not have, but for its logos) and the
+    /// web's (when on), apart. While the query is for its title, SteamGridDB's art is of the
+    /// SteamGridDB game it was matched with, else of its Steam app id, before a search by title.
     pub fn search_game_images(&self, game: &MetadataApplyArgs, query: &str, kind: ArtKind, transparent: bool) -> Result<ArtImages> {
         self.search_art_images_of(Some(game), query, kind, transparent)
     }

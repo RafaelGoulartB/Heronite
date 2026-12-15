@@ -31,8 +31,6 @@ pub const SUFFIX: &str = ".heronite-console-theme";
 /// The theme itself.
 pub const MANIFEST: &str = "console-theme.json";
 pub const PREVIEW: &str = "preview.webp";
-/// The size of a list's preview: a TV's 16:9.
-pub const PREVIEW_SIZE: (u32, u32) = (960, 540);
 /// The largest `console-theme.json`.
 pub const MAX_MANIFEST: u64 = 256 * 1024;
 /// The most files a package may have, and together how much.
@@ -259,10 +257,6 @@ impl InstalledConsoleTheme {
     /// The list it came from.
     pub fn list(&self) -> Option<&str> {
         self.record.as_ref()?.list.as_deref()
-    }
-
-    pub fn preview_path(&self) -> PathBuf {
-        self.dir.join(PREVIEW)
     }
 }
 

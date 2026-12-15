@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use anyhow::{bail, Result};
+use anyhow::Result;
 use heronite_data::game_config;
 use heronite_data::sideload::{self, PrefixOutcome};
 use heronite_data::DataPaths;
@@ -460,14 +460,6 @@ impl JobResult {
     pub fn error(message: impl Into<String>) -> Self {
         Self { status: DmStatus::Error, error: Some(message.into()) }
     }
-}
-
-/// Convenience: errors if legendary is not logged in.
-pub fn ensure_logged_in(data_paths: &DataPaths) -> Result<()> {
-    if !crate::user::is_logged_in(data_paths) {
-        bail!(tr!("Log in to your Epic account first"));
-    }
-    Ok(())
 }
 
 #[cfg(test)]

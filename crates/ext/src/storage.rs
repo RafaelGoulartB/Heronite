@@ -100,12 +100,6 @@ impl ExtKvStore {
         self.quota_bytes
     }
 
-    /// Total logical bytes currently stored across global KV, per-game KV, and external IDs.
-    pub fn used_bytes(&self) -> Result<usize, ExtError> {
-        let conn = self.conn.lock();
-        Self::used_bytes_locked(&conn)
-    }
-
     fn used_bytes_locked(conn: &Connection) -> Result<usize, ExtError> {
         let total: i64 = conn
             .query_row(

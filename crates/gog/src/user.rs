@@ -17,8 +17,6 @@ use crate::cmd::{last_json_object, Gogdl};
 pub(crate) const CLIENT_ID: &str = "46899977096215655";
 
 pub const LOGIN_URL: &str = "https://auth.gog.com/auth?client_id=46899977096215655&redirect_uri=https%3A%2F%2Fembed.gog.com%2Fon_login_success%3Forigin%3Dclient&response_type=code&layout=galaxy";
-/// The login page navigates here on success; the `code` parameter is the authorization code.
-pub const REDIRECT_PREFIX: &str = "https://embed.gog.com/on_login_success";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Account {

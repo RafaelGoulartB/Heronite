@@ -431,17 +431,6 @@ impl Step {
             Action::Unsupported { name, .. } => name.clone(),
         }
     }
-
-    /// Whether the step runs programs or shell commands (shown before the install starts: the user decides whether to trust the script).
-    pub fn runs_code(&self) -> bool {
-        matches!(
-            self.action,
-            Action::Execute(_)
-                | Action::InstallOrExtract(_)
-                | Action::ExtractOrRun { .. }
-                | Action::Task(Task::WineExec { .. } | Task::DosExec { .. })
-        )
-    }
 }
 
 impl Task {

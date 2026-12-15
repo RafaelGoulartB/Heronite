@@ -45,17 +45,6 @@ impl InstallPresence {
     pub fn is_storage_unavailable(&self) -> bool {
         matches!(self, InstallPresence::StorageUnavailable { .. })
     }
-
-    pub fn is_missing(&self) -> bool {
-        matches!(self, InstallPresence::Missing(_))
-    }
-
-    pub fn missing_reason(&self) -> Option<MissingReason> {
-        match self {
-            InstallPresence::Missing(r) => Some(*r),
-            _ => None,
-        }
-    }
 }
 
 /// One mounted filesystem entry used for volume matching.

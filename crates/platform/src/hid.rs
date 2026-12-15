@@ -10,8 +10,8 @@ use windows_sys::Win32::Devices::DeviceAndDriverInstallation::{
     DIGCF_DEVICEINTERFACE, DIGCF_PRESENT, SP_DEVICE_INTERFACE_DATA, SP_DEVICE_INTERFACE_DETAIL_DATA_W,
 };
 use windows_sys::Win32::Devices::HumanInterfaceDevice::{
-    HidD_FlushQueue, HidD_FreePreparsedData, HidD_GetAttributes, HidD_GetFeature, HidD_GetHidGuid, HidD_GetInputReport,
-    HidD_GetPreparsedData, HidD_SetFeature, HidP_GetCaps, HIDD_ATTRIBUTES, HIDP_CAPS, HIDP_STATUS_SUCCESS,
+    HidD_FlushQueue, HidD_FreePreparsedData, HidD_GetAttributes, HidD_GetHidGuid, HidD_GetPreparsedData, HidP_GetCaps, HIDD_ATTRIBUTES,
+    HIDP_CAPS, HIDP_STATUS_SUCCESS,
 };
 use windows_sys::Win32::Foundation::{
     GetLastError, ERROR_IO_PENDING, GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
@@ -171,7 +171,6 @@ pub struct Device {
     event: OwnedHandle,
     input_len: usize,
     output_len: usize,
-    feature_len: usize,
 }
 
 impl Device {
@@ -199,7 +198,6 @@ impl Device {
             event: unsafe { OwnedHandle::from_raw_handle(event) },
             input_len: collection.input_len,
             output_len: collection.output_len,
-            feature_len: collection.feature_len,
         })
     }
 
@@ -246,40 +244,6 @@ impl Device {
             report.remove(0);
         }
         Ok((!report.is_empty()).then_some(report))
-    }
-
-    /// Reads feature report `id`: the report, `[0]` being its id.
-    pub fn get_feature(&self, id: u8) -> io::Result<Vec<u8>> {
-        let mut report = vec![0u8; self.feature_len.max(1)];
-        report[0] = id;
-        // SAFETY: the handle is open; `report` is writable for its length.
-        if !unsafe { HidD_GetFeature(self.raw(), report.as_mut_ptr().cast(), report.len() as u32) } {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(report)
-    }
-
-    /// Sends feature report `data` (`data[0]` its id), padded to its length.
-    pub fn set_feature(&self, data: &[u8]) -> io::Result<()> {
-        let mut report = vec![0u8; self.feature_len.max(data.len())];
-        report[..data.len()].copy_from_slice(data);
-        // SAFETY: the handle is open; `report` is readable for its length.
-        if !unsafe { HidD_SetFeature(self.raw(), report.as_ptr().cast(), report.len() as u32) } {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(())
-    }
-
-    /// The current input report `id` through the control pipe (without
-    /// waiting for the device to send one): `[0]` is its id.
-    pub fn get_input_report(&self, id: u8) -> io::Result<Vec<u8>> {
-        let mut report = vec![0u8; self.input_len.max(1)];
-        report[0] = id;
-        // SAFETY: the handle is open; `report` is writable for its length.
-        if !unsafe { HidD_GetInputReport(self.raw(), report.as_mut_ptr().cast(), report.len() as u32) } {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(report)
     }
 
     fn run(&self, timeout: Duration, start: impl FnOnce(*mut OVERLAPPED) -> i32) -> io::Result<Option<usize>> {

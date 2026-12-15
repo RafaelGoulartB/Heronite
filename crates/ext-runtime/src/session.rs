@@ -117,11 +117,6 @@ impl Script {
     pub fn exports(&self, name: &str) -> bool {
         self.exports.iter().any(|e| e == name)
     }
-
-    /// The names of the functions it exports.
-    pub fn export_names(&self) -> &[String] {
-        &self.exports
-    }
 }
 
 /// The functions a script exports, called one at a time.

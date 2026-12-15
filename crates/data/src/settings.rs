@@ -1,7 +1,6 @@
 use indexmap::IndexMap;
 
 use anyhow::Result;
-use serde_json::json;
 
 use crate::json_store;
 use crate::models::{
@@ -35,13 +34,8 @@ pub const METADATA_FIELDS: [&str; 15] = [
     "logo",
 ];
 
-/// The fields of the cover families beside the tall one (`cover`), see
-/// [`crate::cover_family`]. They are merged like [`METADATA_FIELDS`], but
-/// only for the families an installation keeps; the screens that list
-/// `METADATA_FIELDS` leave them out.
-pub const FAMILY_COVER_FIELDS: [&str; 2] = ["coverSquare", "coverWide"];
-
-/// Every field the merge knows: [`METADATA_FIELDS`], then [`FAMILY_COVER_FIELDS`].
+/// Every field the merge knows: [`METADATA_FIELDS`], then the cover family
+/// fields (`coverSquare`, `coverWide`).
 pub const ALL_FIELDS: [&str; 17] = [
     "description",
     "releaseDate",
@@ -654,15 +648,6 @@ pub fn set_fill_cover_families(paths: &DataPaths, on: bool) -> Result<EffectiveS
 /// Saves just the grey-uninstalled flag (the toggle in the settings dialog).
 pub fn save_grey_uninstalled(paths: &DataPaths, grey: bool) -> Result<EffectiveSettings> {
     save_ui(paths, Some(grey), None)
-}
-
-/// Heroic's `allTilesInColor` toggle (`store/config.json`), written like
-/// `configStore.set('allTilesInColor', value)`.
-pub fn save_all_tiles_in_color(paths: &DataPaths, value: bool) -> Result<()> {
-    json_store::update_value(&paths.store_config(), |doc| {
-        doc["allTilesInColor"] = json!(value);
-        Ok(())
-    })
 }
 
 #[cfg(test)]

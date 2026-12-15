@@ -149,18 +149,10 @@ impl DataPaths {
     pub fn general_extensions_dir(&self) -> PathBuf {
         self.j("extensions/general")
     }
-    /// `extensions/data/`: per-extension runtime data (`settings.json`,
-    /// secrets, webview storage, caches).
-    pub fn general_extensions_data_dir(&self) -> PathBuf {
-        self.j("extensions/data")
-    }
     /// `local_library/extensions/`: per-library extension data stored with the
     /// Collection.
     pub fn general_extensions_local_dir(&self) -> PathBuf {
         self.j("local_library/extensions")
-    }
-    pub fn steam_details_dir(&self) -> PathBuf {
-        self.j("local_library/steam-details")
     }
     pub fn emulators(&self) -> PathBuf {
         self.j("local_library/emulators.json")

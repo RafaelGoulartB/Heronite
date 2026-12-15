@@ -1,8 +1,6 @@
 //! Read-only Steam ROM Manager (`userConfigurations.json`) parser discovery
 //! and import into Heronite's native emulators and ROM scanners.
 
-use std::path::Path;
-
 use anyhow::{Context, Result};
 use heronite_data::DataPaths;
 use heronite_i18n::tr;
@@ -150,11 +148,6 @@ pub fn translate_srm_args_checked(raw: &str) -> (String, Vec<String>) {
     }
     out.push_str(rest);
     (out, unresolved)
-}
-
-/// Translates SRM's `${...}` argument placeholders into Heronite's `{...}` variables.
-pub fn translate_srm_args(raw: &str) -> String {
-    translate_srm_args_checked(raw).0
 }
 
 fn parse_launch(raw_exe: &str, raw_args: &str) -> (String, String, Option<String>, String, Vec<String>) {
@@ -467,12 +460,6 @@ pub fn import_srm_parsers(paths: &DataPaths, items: &[SrmParserItem], scan_now: 
     }
 
     Ok(result)
-}
-
-/// Checks whether a path looks like an existing file on disk.
-pub fn config_exists(path: &str) -> bool {
-    let expanded = expand_config_path(path, &SystemEnv);
-    !expanded.is_empty() && Path::new(&expanded).is_file()
 }
 
 #[cfg(test)]

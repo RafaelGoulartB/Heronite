@@ -145,11 +145,6 @@ impl Ini {
     }
 }
 
-/// `iniValue(readIni(path), section, key)`.
-pub fn ini_value(path: &Path, section: &str, key: &str) -> Option<String> {
-    Ini::read(path)?.get(section, key).map(str::to_string)
-}
-
 /// `resolveConfiguredDir`: `default`/empty -> `None`, `~` expanded, relative
 /// paths resolved against `base`.
 pub fn resolve_configured_dir(value: Option<&str>, base: &str, home: &Path) -> Option<String> {

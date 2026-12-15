@@ -13,20 +13,11 @@ use crate::JsNum;
 /// `source` of a session added by hand.
 pub const MANUAL_SOURCE: &str = "manual";
 
-/// How many rows the history shows (`sessions.slice(0, 12)`).
-pub const SHOWN_SESSIONS: usize = 12;
-
 /// `getLocalSessions`: newest `startedAt` first (string compare, like the TS).
 pub fn sorted_newest_first(sessions: &[LocalGameSession]) -> Vec<&LocalGameSession> {
     let mut list: Vec<&LocalGameSession> = sessions.iter().collect();
     list.sort_by(|a, b| b.started_at.cmp(&a.started_at));
     list
-}
-
-/// `formatDuration`: `HH:MM` (zero padded; hours are not wrapped).
-pub fn format_session_duration(seconds: f64) -> String {
-    let seconds = if seconds.is_finite() { seconds.max(0.0) as u64 } else { 0 };
-    format!("{:02}:{:02}", seconds / 3600, (seconds % 3600) / 60)
 }
 
 /// Subtitle source: Playnite imports say "Playnite", sessions added by hand
