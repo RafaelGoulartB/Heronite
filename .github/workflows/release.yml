@@ -64,7 +64,7 @@ jobs:
       tag: ${{ steps.out.outputs.tag }}
     steps:
       # Always main (or the pushed tag), never the pull request's own code.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'push' && github.ref || 'main' }}
           fetch-depth: 0
@@ -106,7 +106,7 @@ jobs:
     # glibc (2.35) or newer.
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.version.outputs.tag }}
       - name: System packages
@@ -146,7 +146,7 @@ jobs:
       - name: Check the packages
         run: scripts/package-smoke.sh
       # Not signed yet: the publish job signs them with the Windows files.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Heronite-linux
           path: dist/*
@@ -157,20 +157,20 @@ jobs:
     needs: version
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.version.outputs.tag }}
       - name: flatpak-builder
         run: scripts/ci-flatpak-deps.sh
       # The downloads (crates, the tools' sources) and the tools' builds.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: target/flatpak/state
           key: flatpak-${{ hashFiles('packaging/flatpak/app.heronite.Heronite.yml', 'Cargo.lock') }}
           restore-keys: flatpak-
       - name: Build
         run: scripts/flatpak.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Heronite-flatpak
           path: dist/Heronite-x86_64.flatpak
@@ -186,7 +186,7 @@ jobs:
       run:
         shell: pwsh
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.version.outputs.tag }}
       - uses: dtolnay/rust-toolchain@stable
@@ -239,7 +239,7 @@ jobs:
         run: ./scripts/windows/smoke.ps1
       # Not minisign-signed yet: the publish job signs them with the Linux
       # files.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Heronite-windows
           path: |
@@ -252,16 +252,16 @@ jobs:
     needs: [version, appimage, flatpak, windows]
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.version.outputs.tag }}
           # The release notes read the history back to the previous tag.
           fetch-depth: 0
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: Heronite-linux
           path: dist
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: Heronite-windows
           path: dist
@@ -288,7 +288,7 @@ jobs:
           done
           scripts/sign-release.sh "${TAG#v}" dist
           ls -l dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Heronite-release
           path: dist/*

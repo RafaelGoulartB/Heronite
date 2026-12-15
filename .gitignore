@@ -2,3 +2,5 @@
 /dist
 /packaging/flatpak/cargo-sources.json
 /packaging/flatpak/.ci-fast.yml
+__pycache__/
+*.pyc

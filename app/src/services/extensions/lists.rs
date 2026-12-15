@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -59,7 +59,7 @@ const ADDONS_CHECKOUTS: [&str; 2] = ["heronite-addons", "heronite-addons-officia
 /// `mirror/extensions/index.json` of the add-ons' clone next to the folder of the repository this build was made from, when it is there (never in a release build).
 #[cfg(debug_assertions)]
 fn checkout_index() -> Option<PathBuf> {
-    let beside = Path::new(env!("CARGO_MANIFEST_DIR")).parent()?.parent()?;
+    let beside = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent()?.parent()?;
     ADDONS_CHECKOUTS.iter().map(|name| beside.join(name).join("mirror").join("extensions").join("index.json")).find(|p| p.is_file())
 }
 

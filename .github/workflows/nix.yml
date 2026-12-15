@@ -45,7 +45,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # The Rust build and WebKitGTK's closure need more than the runner's
       # free space.
       - name: Free disk space
