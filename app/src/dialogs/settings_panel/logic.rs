@@ -137,12 +137,11 @@ impl GameFacts {
         } else {
             g.rest.get("cloud_save_enabled").and_then(Value::as_bool).unwrap_or(false)
         };
-        let protondb_id =
-            [steam_app_id.as_deref(), game.steam_app_id.as_deref(), game.metadata.as_ref().and_then(|m| m.steam_app_id.as_deref())]
-                .into_iter()
-                .flatten()
-                .find(|s| !s.is_empty())
-                .map(str::to_owned);
+        let protondb_id = [steam_app_id.as_deref(), game.steam_app_id.as_deref(), game.metadata_steam_id()]
+            .into_iter()
+            .flatten()
+            .find(|s| !s.is_empty())
+            .map(str::to_owned);
         // Only a game whose settings (or launch options) are Steam's reads them from Steam.
         let steam_app_id = steam_app_id.filter(|_| run_kind == RunKind::Steam || (run_kind == RunKind::SteamDirect && steam_line()));
         Self {

@@ -61,6 +61,39 @@ fn an_ungrouped_pair_stays_apart_and_a_manual_link_joins_anything() {
     assert!(g.get("nile_goty").unwrap().manual);
 }
 
+/// #606: a game unlinked from Steam is no copy of the Steam game it shares a title and an IGDB
+/// id with (IGDB matched the Steam game too), so its group brings back no Steam copy or
+/// trailer; a link the user makes by hand still joins them.
+#[test]
+fn a_game_unlinked_from_steam_is_no_copy_of_a_steam_game() {
+    let steam = game_with("steam_9", "sideload", |info, _, md, meta, _| {
+        info.title = "UNI".into();
+        md.igdb_id = Some(JsNum(77.0));
+        meta.launch_kind = "steam-uri".into();
+        meta.steam_app_id = Some("9".into());
+    });
+    let uni = |not_on: &[&str]| {
+        let not_on: Vec<String> = not_on.iter().map(|s| s.to_string()).collect();
+        game_with("uni", "sideload", |info, _, md, meta, _| {
+            info.title = "UNI".into();
+            md.igdb_id = Some(JsNum(77.0));
+            md.extra.insert("notOn".into(), serde_json::json!(not_on));
+            meta.source = "manual".into();
+            meta.launch_kind = "executable".into();
+        })
+    };
+    let linked = [steam.clone(), uni(&[])];
+    assert_eq!(keys(&groups(&linked, &CopiesFile::default())), [vec!["sideload_steam_9", "sideload_uni"]]);
+
+    let games = [steam, uni(&["steam"])];
+    let g = groups(&games, &CopiesFile::default());
+    assert!(g.is_empty());
+    assert!(g.suggested("sideload_uni").is_empty());
+
+    let file = CopiesFile { links: vec![vec!["sideload_uni".into(), "sideload_steam_9".into()]], ..Default::default() };
+    assert_eq!(keys(&groups(&games, &file)), [vec!["sideload_steam_9", "sideload_uni"]]);
+}
+
 fn paths() -> (tempfile::TempDir, DataPaths) {
     let dir = tempfile::tempdir().unwrap();
     let paths = DataPaths::at(dir.path());

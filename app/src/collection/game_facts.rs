@@ -169,11 +169,8 @@ impl CollectionView {
         let emulator_id = LudusaviGame::emulator_of(game.meta.as_deref());
         let rom_path = LudusaviGame::rom_path_of(game.meta.as_deref());
         // The game's own Steam id, else the one the metadata found.
-        let known_steam = [game.steam_app_id.as_deref(), game.metadata.as_ref().and_then(|m| m.steam_app_id.as_deref())]
-            .into_iter()
-            .flatten()
-            .find(|s| !s.is_empty())
-            .map(str::to_owned);
+        let known_steam =
+            [game.steam_app_id.as_deref(), game.metadata_steam_id()].into_iter().flatten().find(|s| !s.is_empty()).map(str::to_owned);
         let native = known_steam.is_none()
             && !emulated
             && (game.game.is_linux_native == Some(true)

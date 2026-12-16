@@ -11,4 +11,5 @@ mod review;
 mod sources;
 mod steam_link;
 mod steam_tags;
+mod steamgriddb;
 mod unlink;

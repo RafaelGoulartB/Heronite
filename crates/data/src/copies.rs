@@ -142,6 +142,12 @@ fn stores(game: &CollectionGame) -> BTreeSet<&str> {
     out
 }
 
+/// Whether the user unlinked the game from Steam: it is no copy of a Steam game, whatever
+/// title and id it shares with one (#606), unless the user links them by hand.
+fn unlinked_from_steam(game: &CollectionGame) -> bool {
+    game.metadata.as_deref().is_some_and(crate::library::not_on_steam)
+}
+
 /// Emulated and browser games never link by themselves (same rule as Steam twins).
 fn joinable(game: &CollectionGame) -> bool {
     let browser = game.game.install.platform.as_deref().is_some_and(|p| p.eq_ignore_ascii_case("browser"));
@@ -153,8 +159,13 @@ fn ids(game: &CollectionGame) -> Vec<String> {
     if let Some(id) = game.metadata.as_deref().and_then(|m| m.igdb_id).map(|n| n.get()).filter(|n| *n >= 1.0) {
         out.push(format!("igdb:{}", id as i64));
     }
-    // A link to a Steam page (by hand, or found by name) is metadata: it does not make copies.
-    let record_id = game.metadata.as_deref().filter(|m| !crate::library::steam_id_is_a_link(m)).and_then(|m| m.steam_app_id.as_deref());
+    // A link to a Steam page (by hand, or found by name) is metadata: it does not make copies, nor
+    // does the id of a record unlinked from Steam (#606).
+    let record_id = game
+        .metadata
+        .as_deref()
+        .filter(|m| !crate::library::steam_id_is_a_link(m) && !crate::library::not_on_steam(m))
+        .and_then(|m| m.steam_app_id.as_deref());
     let steam = [game.meta.as_deref().and_then(|m| m.steam_app_id.as_deref()), record_id];
     for id in steam.into_iter().flatten().map(str::trim).filter(|s| !s.is_empty()) {
         let id = format!("steam:{id}");
@@ -257,6 +268,8 @@ struct Sets<'a> {
     members: Vec<Vec<usize>>,
     stores: Vec<BTreeSet<&'a str>>,
     manual: Vec<bool>,
+    /// The set holds a game unlinked from Steam.
+    not_on_steam: Vec<bool>,
 }
 
 impl Sets<'_> {
@@ -283,7 +296,14 @@ impl Sets<'_> {
         let members = std::mem::take(&mut self.members[rb]);
         self.members[ra].extend(members);
         self.manual[ra] |= self.manual[rb] | manual;
+        self.not_on_steam[ra] |= self.not_on_steam[rb];
         self.parent[rb] = ra;
+    }
+
+    /// Whether one set holds a game unlinked from Steam and the other a Steam copy: they never
+    /// link by themselves.
+    fn steam_apart(&self, ra: usize, rb: usize) -> bool {
+        (self.not_on_steam[ra] && self.stores[rb].contains("steam")) || (self.not_on_steam[rb] && self.stores[ra].contains("steam"))
     }
 }
 
@@ -296,6 +316,7 @@ pub fn groups(games: &[Arc<CollectionGame>], file: &CopiesFile) -> CopyGroups {
         members: (0..games.len()).map(|i| vec![i]).collect(),
         stores: games.iter().map(|g| stores(g)).collect(),
         manual: vec![false; games.len()],
+        not_on_steam: games.iter().map(|g| unlinked_from_steam(g)).collect(),
     };
 
     for link in &file.links {
@@ -327,7 +348,7 @@ pub fn groups(games: &[Arc<CollectionGame>], file: &CopiesFile) -> CopyGroups {
         }
         for &b in &bucket[1..] {
             let (ra, rb) = (sets.find(bucket[0]), sets.find(b));
-            if ra == rb || !sets.stores[ra].is_disjoint(&sets.stores[rb]) {
+            if ra == rb || !sets.stores[ra].is_disjoint(&sets.stores[rb]) || sets.steam_apart(ra, rb) {
                 continue;
             }
             let apart = sets.members[ra].iter().any(|x| sets.members[rb].iter().any(|y| file.is_apart(&games[*x].key, &games[*y].key)));
@@ -375,7 +396,8 @@ fn suggestions(games: &[Arc<CollectionGame>], sets: &mut Sets<'_>, file: &Copies
         for (n, &a) in ids.iter().enumerate() {
             for &b in &ids[n + 1..] {
                 let (ka, kb) = (&games[a].key, &games[b].key);
-                if store_of(&games[a]) == store_of(&games[b]) || sets.find(a) == sets.find(b) || file.is_apart(ka, kb) {
+                let (ra, rb) = (sets.find(a), sets.find(b));
+                if store_of(&games[a]) == store_of(&games[b]) || ra == rb || file.is_apart(ka, kb) || sets.steam_apart(ra, rb) {
                     continue;
                 }
                 offer(ka, kb);

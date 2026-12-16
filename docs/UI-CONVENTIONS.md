@@ -744,7 +744,10 @@ source…"), and again after a match is pinned and after "Search every source ag
   a sideloaded one, one from another store; not an emulated game), keeps its row too: "Not linked" with "Link" (tooltip
   "Pick this game's page to get its details from there."); once linked it reads like any match, with the pin and
   "Change". So does any source the user unlinked the game from (tooltip "Unlinked: pick its game to use this source
-  again."). The other sources not asked fold into one muted line per
+  again."). The game's own store entry (the "Store" source: what Epic, GOG, Amazon, itch.io or the entry added by hand
+  keeps about the game on this PC) is named after that store, "Store (Epic)", here and in the field chips, reads "This
+  game's own entry", and has no Change: it is always this game, which its tooltip says ("…so it cannot be unlinked;
+  turn it off in Settings → Metadata."). The other sources not asked fold into one muted line per
   reason under the rows: "Not for this game: Lutris", "Off: …", "Needs a key: …", "Not asked: …". Above the rows: the offline line, the IGDB key hint with
   "Open Settings → Metadata" (closes the dialog), and, for a game that waits for review, "The sources are not sure which
   game this is: nothing is picked for you. Pick the values, or change a match." The refresh button below ("Search every
@@ -801,7 +804,8 @@ source…"), and again after a match is pinned and after "Search every source ag
   pins, unlinks and locks of what is on screen without asking the sources again ("Saving…") and closes; with no source
   having answered it saves only the unlinks, the fields emptied and the locks.
 `HERONITE_DEBUG_DIALOG=metadata:<state>` opens the selected game's "Metadata" over a made-up preview: `fake` (a pinned
-match, a match left out, a locked field, a field picked from another source, a fallback source not asked), `fallback` (as
+match, a match left out, a locked field, a field picked from another source, a fallback source not asked, SteamGridDB's
+row: a pictures source the user can pick a game in, so Change and Unlink), `fallback` (as
 `fake`, with that source found by name; `novels`, a made-up extension id, shows by its id and cannot be searched),
 `link` (a game that is not on Steam: Steam "Not linked" with "Link"), `link-change` (the same with "Change" open on Steam, whose
 made-up hits have covers) and `linked` (Steam pinned for it; the debug game must have no Steam id of its own, as a game

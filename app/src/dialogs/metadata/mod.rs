@@ -86,6 +86,8 @@ fn is_picture(field: &str) -> bool {
 }
 
 const KEEP: &str = "keep";
+/// The source of what the game's own store keeps about it (its library entry).
+const STORE_SOURCE: &str = "store";
 const CLEAR: &str = heronite_metadata::merge::CLEAR;
 
 #[derive(Clone, Copy, PartialEq, Eq)]

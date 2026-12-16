@@ -17,7 +17,8 @@ use super::{
     SourceTest,
 };
 use crate::covers::{
-    find_steamgrid_game, search_steam, steam_id_alone, steam_id_in, steamgrid_api_key, steamgrid_pictures, strict_steam_score,
+    find_steamgrid_game, search_steam, search_steamgrid, steam_id_alone, steam_id_in, steamgrid_api_key, steamgrid_game_by_id,
+    steamgrid_pictures, strict_steam_score, SteamGridGame,
 };
 use crate::gamedb::{GameDbSource, GameDbState};
 use crate::igdb::{Igdb, IgdbCredentials};
@@ -275,9 +276,12 @@ fn descriptors() -> Vec<SourceDescriptor> {
                 ],
             )
         },
+        // Searchable like the sources of details: the user can pick its game, pin it or unlink
+        // it (#527), as a title it does not know gets no other game's pictures.
         SourceDescriptor {
-            finds_by: vec![SteamId, FuzzyTitle],
+            finds_by: vec![SourceId, SteamId, ExactTitle, FuzzyTitle],
             needs: Needs::ApiKey,
+            searchable: true,
             options: vec![key(
                 "apiKey",
                 n_!("SteamGridDB API key"),
@@ -601,13 +605,34 @@ impl MetadataSource for SteamGridSource {
     }
 
     fn lookup(&self, ctx: &SourceContext<'_>, game: &SourceGame) -> Lookup<MetadataCandidate> {
+        self.pictures(ctx, game, |key| find_steamgrid_game(ctx.http, key, game.steam_app_id.as_deref(), &game.title, game.year))
+    }
+
+    fn lookup_id(&self, ctx: &SourceContext<'_>, game: &SourceGame, id: &str) -> Lookup<MetadataCandidate> {
+        self.pictures(ctx, game, |key| steamgrid_game_by_id(ctx.http, key, id))
+    }
+
+    fn search(&self, ctx: &SourceContext<'_>, query: &str) -> Lookup<Vec<SourceHit>> {
+        let Some(key) = steamgrid_api_key(ctx.paths) else { return Lookup::Skipped };
+        search_steamgrid(ctx.http, &key, query)
+    }
+}
+
+impl SteamGridSource {
+    /// The pictures of the SteamGridDB game `find` finds, for the fields asked.
+    fn pictures(
+        &self,
+        ctx: &SourceContext<'_>,
+        game: &SourceGame,
+        find: impl FnOnce(&str) -> Lookup<SteamGridGame>,
+    ) -> Lookup<MetadataCandidate> {
         let Some(key) = steamgrid_api_key(ctx.paths) else { return Lookup::Skipped };
         let wanted = |f: &String| game.fields.as_ref().is_none_or(|list| list.contains(f));
         let kinds: Vec<ArtKind> = self.d.provides.iter().filter(|f| wanted(f)).filter_map(|f| ArtKind::from_field(f)).collect();
         if kinds.is_empty() {
             return Lookup::Skipped;
         }
-        let found = match find_steamgrid_game(ctx.http, &key, game.steam_app_id.as_deref(), &game.title) {
+        let found = match find(&key) {
             Lookup::Found(found) => found,
             Lookup::NotFound => return Lookup::NotFound,
             Lookup::Unreachable => return Lookup::Unreachable,

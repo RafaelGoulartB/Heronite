@@ -33,6 +33,12 @@ fn lookups_keep_the_provider_order() {
     assert_eq!(lookups, ["igdb", "steam", "store", "lutris", "playnite", "launchbox", "steamgriddb", "libretro", "gamedb"]);
     let online: Vec<&str> = reg.lookups().map(|s| s.descriptor()).filter(|d| d.network).map(|d| d.id.as_str()).collect();
     assert_eq!(online, ["igdb", "steam", "lutris", "steamgriddb", "libretro", "gamedb"], "the sources that use the network");
+    let searchable: Vec<&str> = reg.lookups().map(|s| s.descriptor()).filter(|d| d.searchable).map(|d| d.id.as_str()).collect();
+    assert_eq!(
+        searchable,
+        ["igdb", "steam", "lutris", "launchbox", "steamgriddb", "gamedb"],
+        "the sources a game can be linked to and unlinked from"
+    );
     assert_eq!(
         ids(reg.descriptors()),
         [

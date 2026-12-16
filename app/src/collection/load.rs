@@ -186,6 +186,7 @@ impl CollectionView {
         // Sunshine's list follows the installed games (when that is on).
         crate::services::sunshine::library_loaded(&lib, cx);
         self.lib = Some(lib);
+        self.store_media_reloaded();
         self.ext_library_loaded(cx);
         self.relist_home_shots(cx);
         if first {

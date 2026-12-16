@@ -250,13 +250,20 @@ impl CollectionGame {
 
     /// The Steam app id whose store tags the game shows: its own (a Steam
     /// game, or one joined to its Steam copy), else the one its metadata
-    /// matched (a game from another store that is also on Steam).
+    /// matched (a game from another store that is also on Steam), unless the game was unlinked
+    /// from Steam (an older record may still name one).
     pub fn tag_steam_id(&self) -> Option<&str> {
         self.steam_app_id
             .as_deref()
-            .or_else(|| self.metadata.as_deref().and_then(|m| m.steam_app_id.as_deref()))
+            .or_else(|| self.metadata_steam_id())
             .map(str::trim)
             .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+    }
+
+    /// The Steam app id the game's metadata record names, unless the user unlinked the game from
+    /// Steam (an older record may still name one): the id every reader of the record uses.
+    pub fn metadata_steam_id(&self) -> Option<&str> {
+        self.metadata.as_deref().filter(|m| !not_on_steam(m)).and_then(|m| m.steam_app_id.as_deref())
     }
 
     /// `collectionMetadataKey`: `runner:appName`, with `zoom` stored as
@@ -556,6 +563,12 @@ pub fn steam_id_is_a_link(md: &CollectionGameMetadata) -> bool {
         && (m.get("pinned").and_then(|v| v.as_bool()) == Some(true) || m.get("matchedBy").and_then(|v| v.as_str()) == Some("exactTitle"))
 }
 
+/// Whether the user unlinked the record's game from Steam (`notOn`, written by the metadata
+/// service's Unlink): the game is not on Steam, whatever its title.
+pub fn not_on_steam(md: &CollectionGameMetadata) -> bool {
+    md.extra.get("notOn").and_then(Value::as_array).is_some_and(|list| list.iter().any(|s| s.as_str() == Some("steam")))
+}
+
 fn steam_entry_id<'a>(game: &'a GameInfo, meta: Option<&'a LocalGameMeta>) -> Option<&'a str> {
     let meta = meta.filter(|m| m.launch_kind == "steam-uri")?;
     meta.steam_app_id.as_deref().filter(|s| !s.is_empty()).or_else(|| game.app_name.strip_prefix("steam_"))
@@ -591,12 +604,16 @@ fn steam_joins(
             let steam_ids =
                 [meta.and_then(|m| m.steam_app_id.as_deref()), record_id].into_iter().flatten().filter(|s| !s.is_empty()).collect();
             let browser = g.install.platform.as_deref().is_some_and(|p| p.eq_ignore_ascii_case("browser"));
+            // A game unlinked from Steam joins no Steam copy, not even one of the same title (#606).
+            let unlinked = metadata.is_some_and(|m| not_on_steam(m));
+            let year = metadata.and_then(|m| m.release_date.as_deref()).and_then(crate::organize::release_ymd).map(|(y, _, _)| y);
             Candidate {
                 key: &keys[i],
                 title: &titles[i],
                 steam_ids,
                 steam_entry: steam_entry_id(g, meta),
-                joinable: !browser && meta.is_none_or(|m| m.launch_kind != "emulator"),
+                joinable: !browser && !unlinked && meta.is_none_or(|m| m.launch_kind != "emulator"),
+                year,
             }
         })
         .collect();
@@ -1153,5 +1170,103 @@ mod tests {
         assert!(enderal.steam_link.is_none() && enderal.steam_app_id.is_none() && !enderal.via_steam);
         assert_eq!(enderal.tag_steam_id(), Some("72850"), "the metadata still reads the page");
         assert_eq!(lib.get("sideload_igdb").unwrap().steam_link.as_ref().map(|l| l.app_id.as_str()), Some("72850"));
+    }
+
+    /// #606: a game the user unlinked from Steam joins no Steam copy, by title or by an id, so it
+    /// is no longer under "Steam" in the store facet (Group by Store), has no Steam app id (the
+    /// Store media's trailers) and no Steam copy to play, and the Steam game it was mistaken for
+    /// is back as a game of its own.
+    #[test]
+    fn a_game_unlinked_from_steam_joins_no_steam_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let w = |p: PathBuf, s: &str| {
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, s).unwrap();
+        };
+        w(
+            paths.sideload_library(),
+            r#"{"games":[
+              {"runner":"sideload","app_name":"steam_9","title":"Unbound","install":{}},
+              {"runner":"sideload","app_name":"uni","title":"Unbound","is_installed":true,"install":{}}]}"#,
+        );
+        w(
+            paths.local_meta(),
+            r#"{"games":{
+              "steam_9":{"appName":"steam_9","runner":"sideload","launchKind":"steam-uri","steamAppId":"9","heroniteSteamAuto":true},
+              "uni":{"appName":"uni","runner":"sideload","source":"manual","launchKind":"executable"}}}"#,
+        );
+        w(paths.steam_owned(), r#"{"games":[{"appId":"9","name":"Unbound"}],"updatedAt":"2026-10-13T00:00:00Z"}"#);
+        let stores = |lib: &Library, key: &str| {
+            lib.get(key).unwrap().facets[crate::collection::FacetKind::Store.index()].iter().map(|i| i.value.clone()).collect::<Vec<_>>()
+        };
+
+        // Joined by its title alone: the Steam entry stands in for it.
+        let lib = Library::load(&paths).unwrap();
+        let uni = lib.get("sideload_uni").unwrap();
+        assert_eq!(uni.steam_link.as_ref().map(|l| l.app_id.as_str()), Some("9"));
+        assert_eq!(uni.steam_app_id.as_deref(), Some("9"));
+        assert_eq!(stores(&lib, "sideload_uni"), ["Added manually", "Steam"]);
+        assert!(lib.get("sideload_steam_9").is_none());
+
+        // Unlinked from Steam in the Metadata dialog (the record says so; an id an old record
+        // still names does not join it either).
+        w(paths.metadata(), r#"{"games":{"sideload:uni":{"appName":"uni","runner":"sideload","steamAppId":"9","notOn":["steam"]}}}"#);
+        let lib = Library::load(&paths).unwrap();
+        let uni = lib.get("sideload_uni").unwrap();
+        assert!(uni.steam_link.is_none() && uni.steam_app_id.is_none() && !uni.via_steam);
+        assert!(uni.steam_installable().is_none() && uni.tag_steam_id().is_none());
+        assert_eq!(stores(&lib, "sideload_uni"), ["Added manually"]);
+        assert!(lib.get("sideload_steam_9").is_some(), "the Steam game is a game of its own again");
+        assert!(lib.copies.get("sideload_uni").is_none(), "and not a copy of the unlinked game");
+    }
+
+    /// #527: a hand-added game joins no Steam game the account owns by a short title (`uni`), or
+    /// by the title of a Steam game that came out years before it.
+    #[test]
+    fn a_short_title_or_another_year_joins_no_steam_copy_by_title() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let w = |p: PathBuf, s: &str| {
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, s).unwrap();
+        };
+        w(
+            paths.sideload_library(),
+            r#"{"games":[
+              {"runner":"sideload","app_name":"steam_9","title":"uni","install":{}},
+              {"runner":"sideload","app_name":"steam_8","title":"Control","install":{}},
+              {"runner":"sideload","app_name":"uni","title":"UNI","install":{}},
+              {"runner":"sideload","app_name":"control","title":"Control","install":{}}]}"#,
+        );
+        w(
+            paths.local_meta(),
+            r#"{"games":{
+              "steam_9":{"appName":"steam_9","runner":"sideload","launchKind":"steam-uri","steamAppId":"9","heroniteSteamAuto":true},
+              "steam_8":{"appName":"steam_8","runner":"sideload","launchKind":"steam-uri","steamAppId":"8","heroniteSteamAuto":true},
+              "uni":{"appName":"uni","runner":"sideload","source":"manual","launchKind":"executable"},
+              "control":{"appName":"control","runner":"sideload","source":"manual","launchKind":"executable"}}}"#,
+        );
+        w(
+            paths.metadata(),
+            r#"{"games":{
+              "sideload:steam_8":{"appName":"steam_8","runner":"sideload","releaseDate":"2019-08-27"},
+              "sideload:control":{"appName":"control","runner":"sideload","releaseDate":"2026-03-02"}}}"#,
+        );
+        w(
+            paths.steam_owned(),
+            r#"{"games":[{"appId":"9","name":"uni"},{"appId":"8","name":"Control"}],"updatedAt":"2026-10-13T00:00:00Z"}"#,
+        );
+        let lib = Library::load(&paths).unwrap();
+        for key in ["sideload_uni", "sideload_control"] {
+            let g = lib.get(key).unwrap();
+            assert!(g.steam_link.is_none() && g.steam_app_id.is_none(), "{key}");
+        }
+        assert!(lib.get("sideload_steam_9").is_some() && lib.get("sideload_steam_8").is_some());
+
+        // The same year (or none known): the same game.
+        w(paths.metadata(), r#"{"games":{"sideload:control":{"appName":"control","runner":"sideload","releaseDate":"2019"}}}"#);
+        let lib = Library::load(&paths).unwrap();
+        assert_eq!(lib.get("sideload_control").unwrap().steam_link.as_ref().map(|l| l.app_id.as_str()), Some("8"));
     }
 }

@@ -135,7 +135,15 @@ impl FakePreview {
                 SourceState { source: "igdb".into(), answer: found(&candidates[0], true) },
                 SourceState { source: "steam".into(), answer: found(&candidates[1], true) },
                 SourceState { source: "lutris".into(), answer: found(&candidates[3], false) },
-                SourceState { source: "store".into(), answer: SourceAnswer::NotAsked { why: NotAsked::NotForThisGame } },
+                // The game's own store entry, as the real one answers: always this game.
+                SourceState {
+                    source: "store".into(),
+                    answer: SourceAnswer::Found {
+                        hit: self.candidate("store", t, "2004-11-17", MatchedBy::Game, &game.app_name, |_| {}).hit(),
+                        pinned: false,
+                        used: true,
+                    },
+                },
                 SourceState {
                     source: FALLBACK.into(),
                     answer: match candidates.get(4).filter(|c| c.source == FALLBACK) {
@@ -143,6 +151,8 @@ impl FakePreview {
                         None => SourceAnswer::NotAsked { why: NotAsked::Fallback },
                     },
                 },
+                // A pictures source the user can pick a game in: its row, to change or unlink it.
+                SourceState { source: "steamgriddb".into(), answer: found(&candidates[2], true) },
                 SourceState {
                     source: "launchbox".into(),
                     answer: match candidates.iter().find(|c| c.source == "launchbox") {
