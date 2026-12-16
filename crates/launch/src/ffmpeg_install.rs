@@ -19,6 +19,7 @@
 //! [`DOWNLOAD_LIMIT`] (a connection that stalled) gives up, so a play never
 //! waits on it forever.
 
+use std::ffi::OsString;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -75,9 +76,12 @@ pub fn download_url(file: &str) -> String {
 /// [`ffmpeg::find`] looks again. Blocking, network; one download at a time
 /// per process (a second call waits, then finds them).
 pub fn ensure(paths: &DataPaths, tools: &[Tool], net: &dyn Net, cancel: Cancel) -> Result<(), String> {
+    ensure_with_path(paths, tools, net, cancel, std::env::var_os("PATH"))
+}
+
+fn ensure_with_path(paths: &DataPaths, tools: &[Tool], net: &dyn Net, cancel: Cancel, path_var: Option<OsString>) -> Result<(), String> {
     static BUSY: Mutex<()> = Mutex::new(());
     let _guard = BUSY.lock().unwrap_or_else(|e| e.into_inner());
-    let path_var = std::env::var_os("PATH");
     let dir = ffmpeg::data_bin_dir(paths);
     let missing: Vec<Tool> = tools.iter().copied().filter(|t| ffmpeg::find_in(*t, path_var.clone(), &dir).is_none()).collect();
     if missing.is_empty() {
@@ -240,14 +244,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let paths = DataPaths::at(dir.path().join("heronite"));
         let Some(assets) = assets_for(std::env::consts::OS, std::env::consts::ARCH) else {
-            let err = ensure(&paths, &[Tool::Ffmpeg], &FakeNet::online(), &|| false).unwrap_err();
+            let err = ensure_with_path(&paths, &[Tool::Ffmpeg], &FakeNet::online(), &|| false, None).unwrap_err();
             assert!(err.contains("not downloaded on"), "{err}");
             return;
         };
         // Not the release's bytes: refused, after asking for ffmpeg only.
         let url = download_url(assets[0].file);
         let net = FakeNet::online().with_file(&url, fake_bin(true));
-        let err = ensure(&paths, &[Tool::Ffmpeg], &net, &|| false).unwrap_err();
+        let err = ensure_with_path(&paths, &[Tool::Ffmpeg], &net, &|| false, None).unwrap_err();
         assert!(err.contains("not the expected file"), "{err}");
         assert_eq!(net.requests(), [url]);
         assert!(!ffmpeg::data_bin(&paths, Tool::Ffmpeg).exists());

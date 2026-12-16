@@ -16,7 +16,7 @@ use heronite_launch::plan::SteamExtras;
 use heronite_launch::plan::{CloudSaves, CompanionPlan, Handoff, PrepSpec};
 use heronite_launch::playtime_watch::SteamWaitConfig;
 use heronite_launch::prepare::CloudSync;
-use heronite_launch::probe::SystemProbe;
+use heronite_launch::probe::{FakeProbe, SystemProbe};
 use heronite_launch::procs::{FakeProcs, Procs, SystemProcs};
 use heronite_launch::runtime::{FakeSpawner, PrepServices, ProcessHandle, Spawner};
 use heronite_launch::steam::SteamLocator;
@@ -1888,9 +1888,17 @@ fn gog_port() -> std::sync::MutexGuard<'static, ()> {
 
 fn galaxy_rig(signed_in: bool) -> (Rig, String) {
     let r = rig();
-    let bin = heronite_launch::store_tools::COMET.data_bin(&r.paths);
-    fs::create_dir_all(bin.parent().unwrap()).unwrap();
+    // A user-supplied override is not subject to the managed release checksum.
+    let bin = r._dir.path().join(format!("comet-fixture{}", std::env::consts::EXE_SUFFIX));
     fs::write(&bin, "comet").unwrap();
+    let bin = bin.to_string_lossy().into_owned();
+    let probe = FakeProbe::default().with_file(&bin, b"comet").with_env("HERONITE_COMET_BIN", &bin);
+    r.launcher.set_prep_services(PrepServices {
+        probe: Arc::new(probe),
+        net: Arc::new(FakeNet::offline()),
+        cloud: None,
+        gpu_registry: Arc::new(FakeRegistry::default()),
+    });
     let login = heronite_launch::galaxy::GalaxyLogin {
         access_token: "SECRET-ACCESS".into(),
         refresh_token: "SECRET-REFRESH".into(),
@@ -1898,7 +1906,7 @@ fn galaxy_rig(signed_in: bool) -> (Rig, String) {
         username: "player".into(),
     };
     r.launcher.set_galaxy_account(Arc::new(Account(signed_in.then_some(login))));
-    (r, bin.to_string_lossy().into_owned())
+    (r, bin)
 }
 
 fn gog_plan() -> ProcessPlan {
