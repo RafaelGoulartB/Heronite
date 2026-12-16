@@ -1011,15 +1011,21 @@ its own for scripts (the palette still opens them directly). `HERONITE_DEBUG_DIA
 searches the chosen folder at once; a typed path when the field is left), "Scan folder" / "Scan again", then the games
 found: one row each with a switch, the title (the pencil edits it in place; Enter or leaving the field keeps it), the
 program that starts it relative to the folder (a chevron when there are others: a menu lists them with their platform)
-and a Windows / Linux pill. A game whose program or folder is already in the Collection is dimmed and locked ("Already in
-Collection"); one with the same name only starts unselected. On Linux, "Give each Windows game its own Wine prefix"
+and a Windows / Linux pill. A game whose program or folder is already in the Collection (its own program, or one its
+actions start) is dimmed and locked ("Already in Collection"); one with the same name only starts unselected. The eye
+at the end of a row hides it from later searches (all its programs, kept in `local_library/scan-hidden.json`,
+`heronite_data::scan_hidden`): a game all of whose programs are hidden is left out and counted in the summary ("{n}
+games hidden"); "Show {n} hidden" lists them dimmed, each with an eye to unhide it. On Linux, "Give each Windows game its own Wine prefix"
 (on: a prefix named after the title, as in Add game; off: the default prefix) shows while a Windows game is selected.
 "Add {n} to Collection" writes them in one go and their covers are fetched afterwards. `scan::scan` walks up to six
-levels (links to folders are not followed; redistributables, anti-cheat installers, runtimes and Windows' folders are
+levels, level by level, and stops after `scan::MAX_ENTRIES` files and folders ("This folder is very big: only part of it
+was searched." with "Search the whole folder", which has no limit; a new search or closing the dialog stops the one
+running) (links to folders are not followed; redistributables, anti-cheat installers, runtimes and Windows' folders are
 skipped), groups programs by the game's folder (past `bin` / `Win64` folders; one folder takes in the ones with
 programs close inside it, unless that is many: a folder of games) and puts first the program named after the folder,
 near its top, big, and native on Linux (a `start.sh` at the top wins). `HERONITE_DEBUG_DIALOG=scan-folder[:<folder>[#<states>]]`
-(joined with `+`): `programs`, `rename`, `none`, `import`.
+(joined with `+`): `limit=<n>` (the search stops after n files and folders), `hidden`, `programs`, `rename`, `none`,
+`import`.
 
 **Launch problem** (`dialogs/launch_problem/`, `crate::diagnosis`): when a game ends on its own within 30 s with an
 error (a non-zero exit code or a signal; an exit code 0 opens nothing) and the diagnosis knows the cause and a fix for

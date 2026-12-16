@@ -89,6 +89,10 @@ impl DataPaths {
     pub fn removed_games(&self) -> PathBuf {
         self.j("local_library/removed-games.json")
     }
+    /// Programs hidden from "Add games from a folder" (`scan_hidden`).
+    pub fn scan_hidden(&self) -> PathBuf {
+        self.j("local_library/scan-hidden.json")
+    }
     pub fn sessions(&self) -> PathBuf {
         self.j("local_library/sessions.json")
     }

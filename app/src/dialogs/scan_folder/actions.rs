@@ -1,9 +1,13 @@
+use std::collections::HashMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use heronite_data::game_actions::{self, Action, ActionKind};
 use heronite_data::sideload::{self, SideloadPlatform, SideloadSpec};
-use heronite_data::{game_config, DataPaths, Library};
+use heronite_data::{game_config, scan_hidden, DataPaths, Library};
 use heronite_i18n::tr;
 use serde_json::Value;
 
@@ -22,9 +26,20 @@ impl ScanFolderDialog {
         self.error.clear();
     }
 
-    /// Searches the folder in the field. A scan started meanwhile wins.
+    /// Searches the folder in the field, up to [`scan::MAX_ENTRIES`].
     pub(super) fn scan(&mut self, cx: &mut Context<Self>) {
+        self.start_scan(Some(scan::MAX_ENTRIES), cx);
+    }
+
+    /// Searches the whole folder, however big.
+    pub(super) fn scan_all(&mut self, cx: &mut Context<Self>) {
+        self.start_scan(None, cx);
+    }
+
+    /// Any scan running stops: this one replaces it.
+    fn start_scan(&mut self, max_entries: Option<usize>, cx: &mut Context<Self>) {
         let dir = text_of(&self.directory, cx);
+        self.stop_scan();
         self.clear_results();
         if dir.is_empty() || self.importing {
             cx.notify();
@@ -35,13 +50,12 @@ impl ScanFolderDialog {
             cx.notify();
             return;
         }
-        self.generation += 1;
         let generation = self.generation;
         self.scanning = true;
-        let lib = self.ctx.lib.clone();
+        let (lib, paths, stop) = (self.ctx.lib.clone(), self.ctx.data_paths.clone(), self.stop.clone());
         let root = dir.clone();
         cx.spawn(async move |this, cx| {
-            let found = cx.background_spawn(async move { find_games(Path::new(&root), &lib) }).await;
+            let found = cx.background_spawn(async move { find_games(Path::new(&root), &lib, &paths, max_entries, &stop) }).await;
             this.update(cx, |this, cx| {
                 if this.generation != generation {
                     return;
@@ -57,19 +71,55 @@ impl ScanFolderDialog {
         cx.notify();
     }
 
+    /// Ends the scan running, if any, and drops what it finds.
+    pub(super) fn stop_scan(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        self.stop = Arc::new(AtomicBool::new(false));
+        self.generation += 1;
+        self.scanning = false;
+    }
+
     /// Screenshots: the hidden window does not repaint late results.
-    pub(super) fn scan_now(&mut self, dir: &str) {
+    pub(super) fn scan_now(&mut self, dir: &str, max_entries: Option<usize>) {
         self.pending_dir = Some(dir.to_string());
         self.scanned = dir.to_string();
-        self.scan = Some(find_games(Path::new(dir), &self.ctx.lib));
+        self.scan = Some(find_games(Path::new(dir), &self.ctx.lib, &self.ctx.data_paths, max_entries, &AtomicBool::new(false)));
     }
 
     pub(super) fn select_all(&mut self, on: bool) {
         if let Some(scan) = self.scan.as_mut() {
-            for g in scan.games.iter_mut().filter(|g| g.known != scan::Known::Path) {
+            for g in scan.games.iter_mut().filter(|g| g.known != scan::Known::Path && !g.hidden) {
                 g.import = on;
             }
         }
+    }
+
+    /// Hides game `i` from this and later searches (all its programs), or
+    /// shows it again.
+    pub(super) fn set_hidden(&mut self, i: usize, hide: bool, cx: &mut Context<Self>) {
+        let Some(g) = self.scan.as_mut().and_then(|s| s.games.get_mut(i)) else { return };
+        g.hidden = hide;
+        g.import = !hide && g.known == scan::Known::No;
+        let programs = g.program_paths();
+        self.show_hidden &= self.hidden() > 0;
+        self.programs_open = None;
+        if self.renaming == Some(i) {
+            self.renaming = None;
+        }
+        let paths = self.ctx.data_paths.clone();
+        cx.spawn(async move |this, cx| {
+            let res = cx.background_spawn(async move { scan_hidden::set(&paths, &programs, hide) }).await;
+            if let Err(err) = res {
+                log::warn!("scan folder: could not save the hidden programs: {err:#}");
+                this.update(cx, |this, cx| {
+                    this.error = tr!("Could not save the setting: {error}", error = format!("{err:#}"));
+                    cx.notify();
+                })
+                .ok();
+            }
+        })
+        .detach();
+        cx.notify();
     }
 
     pub(super) fn start_rename(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -98,7 +148,8 @@ impl ScanFolderDialog {
             return;
         }
         self.finish_rename(cx);
-        let games: Vec<FoundGame> = self.scan.as_ref().map(|s| s.games.iter().filter(|g| g.import).cloned().collect()).unwrap_or_default();
+        let games: Vec<FoundGame> =
+            self.scan.as_ref().map(|s| s.games.iter().filter(|g| g.import && !g.hidden).cloned().collect()).unwrap_or_default();
         if games.is_empty() {
             return;
         }
@@ -126,18 +177,27 @@ impl ScanFolderDialog {
     }
 }
 
-fn find_games(root: &Path, lib: &Library) -> scan::Scan {
-    let mut found = scan::scan(root, !cfg!(windows));
+fn find_games(root: &Path, lib: &Library, paths: &DataPaths, max_entries: Option<usize>, stop: &AtomicBool) -> scan::Scan {
+    let mut found = scan::scan(root, !cfg!(windows), max_entries, stop);
+    scan::mark_known(&mut found.games, &known_games(lib, &game_actions::load(paths)));
+    scan::mark_hidden(&mut found.games, &scan_hidden::load(paths));
+    found
+}
+
+/// What the Collection has: each game's program, folder and title, and the
+/// programs its actions start (a mod manager or a settings tool next to it).
+fn known_games(lib: &Library, actions: &HashMap<String, Vec<Action>>) -> KnownGames {
     let mut known = KnownGames::default();
     for g in &lib.games {
         let install = &g.game.install;
         let remapped = g.meta.as_ref().and_then(|m| m.remapped_executable.as_deref());
-        let executables: Vec<&str> = [install.executable.as_deref(), remapped].into_iter().flatten().collect();
+        let programs = actions.get(&g.key).into_iter().flatten().filter(|a| matches!(a.kind, ActionKind::Program | ActionKind::Open));
+        let executables: Vec<&str> =
+            [install.executable.as_deref(), remapped].into_iter().flatten().chain(programs.map(|a| a.target.as_str())).collect();
         let folders: Vec<&str> = [install.install_path.as_deref(), g.game.folder_name.as_deref()].into_iter().flatten().collect();
         known.add(&executables, &folders, &g.title);
     }
-    scan::mark_known(&mut found.games, &known);
-    found
+    known
 }
 
 fn spec_for(g: &FoundGame) -> SideloadSpec {
@@ -191,4 +251,49 @@ fn add_games(paths: &DataPaths, games: &[FoundGame], own_prefixes: bool) -> anyh
     }
     log::info!("added {} game(s) found in a folder", specs.len());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use core::prelude::v1::test;
+
+    use super::*;
+    use scan::Known;
+
+    fn marks(found: &scan::Scan) -> Vec<(&str, Known, bool, bool)> {
+        found.games.iter().map(|g| (g.title.as_str(), g.known, g.hidden, g.import)).collect()
+    }
+
+    #[test]
+    fn action_programs_count_as_in_the_collection_and_hidden_programs_stay_hidden() {
+        let (data, games) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let paths = DataPaths::at(data.path());
+        let root = games.path();
+        for rel in ["Hades/Hades.exe", "Mods/Vortex/Vortex.exe", "Other/Other.exe"] {
+            std::fs::create_dir_all(root.join(rel).parent().unwrap()).unwrap();
+            std::fs::write(root.join(rel), b"MZ").unwrap();
+        }
+        let find = |lib: &Library| find_games(root, lib, &paths, None, &AtomicBool::new(false));
+        let lib = Library::load(&paths).unwrap();
+        let found = find(&lib);
+        assert!(found.games.iter().all(|g| g.known == Known::No && g.import), "{:?}", marks(&found));
+
+        let game = found.games.iter().find(|g| g.title == "Hades").unwrap();
+        sideload::save_games(&paths, &[spec_for(game)]).unwrap();
+        let lib = Library::load(&paths).unwrap();
+        let key = lib.games.iter().find(|g| g.title == "Hades").unwrap().key.clone();
+        let vortex = root.join("Mods/Vortex/Vortex.exe").to_string_lossy().into_owned();
+        let action = Action { id: "1".into(), name: "Vortex".into(), kind: ActionKind::Program, target: vortex, ..Default::default() };
+        game_actions::save(&paths, &key, &[action]).unwrap();
+        assert_eq!(
+            marks(&find(&lib)),
+            [("Hades", Known::Path, false, false), ("Other", Known::No, false, true), ("Vortex", Known::Path, false, false)]
+        );
+
+        scan_hidden::set(&paths, &[root.join("Other/Other.exe").to_string_lossy().into_owned()], true).unwrap();
+        assert_eq!(
+            marks(&find(&lib)),
+            [("Hades", Known::Path, false, false), ("Other", Known::No, true, false), ("Vortex", Known::Path, false, false)]
+        );
+    }
 }

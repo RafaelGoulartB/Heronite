@@ -2,14 +2,14 @@ use std::path::Path;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_i18n::tr;
+use heronite_i18n::{tr, trn};
 
 use super::scan::{FoundGame, Kind, Known};
 use super::ScanFolderDialog;
 use crate::icons::Icon;
 use crate::pages::tag_pill;
 use crate::theme;
-use crate::ui::controls::{button, card_box, checkbox, icon_button, mini_checkbox, ButtonKind};
+use crate::ui::controls::{action_button, button, card_box, checkbox, icon_button, mini_checkbox, ButtonKind};
 use crate::ui::dropdown::{menu_item, menu_panel};
 use crate::ui::fields::{choose_path, input_box, meta_text, panel, path_field};
 use crate::ui::icon;
@@ -26,6 +26,7 @@ impl ScanFolderDialog {
             cx.listener(move |this, _, window, cx| {
                 if has {
                     this.directory.update(cx, |s, cx| s.set_value("", window, cx));
+                    this.stop_scan();
                     this.clear_results();
                     cx.notify();
                 } else {
@@ -35,6 +36,22 @@ impl ScanFolderDialog {
                     });
                 }
             }),
+        )
+    }
+
+    /// A search cut short: says so, and offers to search all of the folder.
+    pub(super) fn render_truncated(&self, dir_value: &str, busy: bool, cx: &mut Context<Self>) -> Option<Div> {
+        self.scan.as_ref().filter(|s| s.truncated)?;
+        Some(
+            div().flex().items_center().gap(px(12.)).child(meta_text(tr!("This folder is very big: only part of it was searched."))).child(
+                action_button(
+                    "sf-scan-all",
+                    ButtonKind::Glass,
+                    tr!("Search the whole folder"),
+                    !busy && dir_value == self.scanned,
+                    cx.listener(|this, _, _, cx| this.scan_all(cx)),
+                ),
+            ),
         )
     }
 
@@ -67,9 +84,20 @@ impl ScanFolderDialog {
         }
         let root = Path::new(&self.scanned);
         let mut list = div().id("sf-games").flex().flex_col().gap(px(2.)).max_h(px(420.)).overflow_y_scroll();
-        for (i, g) in scan.games.iter().enumerate() {
+        let mut shown = 0;
+        for (i, g) in scan.games.iter().enumerate().filter(|(_, g)| self.show_hidden || !g.hidden) {
             list = list.child(self.render_game(i, g, root, cx));
+            shown += 1;
         }
+        let hidden = self.hidden();
+        let hidden_toggle = (hidden > 0).then(|| {
+            let label =
+                if self.show_hidden { tr!("Hide the hidden ones").to_string() } else { trn!(hidden, "Show {n} hidden", "Show {n} hidden") };
+            button("sf-show-hidden", ButtonKind::Ghost, label).on_click(cx.listener(|this, _, _, cx| {
+                this.show_hidden = !this.show_hidden;
+                cx.notify();
+            }))
+        });
         let header = div()
             .flex()
             .justify_between()
@@ -80,6 +108,7 @@ impl ScanFolderDialog {
                 div()
                     .flex()
                     .gap(px(8.))
+                    .children(hidden_toggle)
                     .child(button("sf-all", ButtonKind::Glass, tr!("Select all")).on_click(cx.listener(|this, _, _, cx| {
                         this.select_all(true);
                         cx.notify();
@@ -89,11 +118,11 @@ impl ScanFolderDialog {
                         cx.notify();
                     }))),
             );
-        Some(div().flex().flex_col().gap(px(8.)).child(header).child(card_box().py(px(6.)).child(list)))
+        Some(div().flex().flex_col().gap(px(8.)).child(header).when(shown > 0, |d| d.child(card_box().py(px(6.)).child(list))))
     }
 
     fn render_game(&self, i: usize, g: &FoundGame, root: &Path, cx: &mut Context<Self>) -> Stateful<Div> {
-        let locked = g.known == Known::Path;
+        let locked = g.known == Known::Path || g.hidden;
         let renaming = self.renaming == Some(i);
         let relative = |p: &Path| p.strip_prefix(root).unwrap_or(p).display().to_string();
         let title = if renaming {
@@ -127,10 +156,23 @@ impl ScanFolderDialog {
                 .into_any_element()
         };
         let note = match g.known {
+            _ if g.hidden => Some(tr!("Hidden from later searches")),
             Known::Path => Some(tr!("Already in Collection")),
             Known::Title => Some(tr!("A game with this name is in your Collection")),
             Known::No => None,
         };
+        // A game already in the Collection is left out anyway.
+        let hide = (g.hidden || g.known != Known::Path).then(|| {
+            let (ic, tip) =
+                if g.hidden { (Icon::Visibility, tr!("Unhide")) } else { (Icon::VisibilityOff, tr!("Hide from later searches")) };
+            let hide = !g.hidden;
+            icon_button(SharedString::from(format!("sf-hide-{i}")), ic, 16., true).size(px(24.)).tooltip(crate::ui::tooltip(tip)).on_click(
+                cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.set_hidden(i, hide, cx);
+                }),
+            )
+        });
         let more = g.programs.len() > 1 && !locked;
         let program = div()
             .id(SharedString::from(format!("sf-program-{i}")))
@@ -186,6 +228,7 @@ impl ScanFolderDialog {
                 Kind::Windows => "Windows",
                 Kind::Linux => "Linux",
             })))
+            .children(hide)
             .children(menu)
     }
 

@@ -2,6 +2,9 @@ mod actions;
 mod render;
 pub mod scan;
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -11,7 +14,7 @@ use super::{text_of, DialogCtx, DialogEvent};
 use crate::theme;
 use crate::ui::controls::{action_button, button, ButtonKind};
 use crate::ui::dialog::{dialog, DialogProps};
-use crate::ui::fields::{meta_text, new_input, on_commit, paragraph};
+use crate::ui::fields::{new_input, on_commit, paragraph};
 use scan::Scan;
 
 pub struct ScanFolderDialog {
@@ -21,6 +24,10 @@ pub struct ScanFolderDialog {
     scan: Option<Scan>,
     scanning: bool,
     generation: u64,
+    /// Set to end the scan running (a newer one, or the dialog closed).
+    stop: Arc<AtomicBool>,
+    /// The games hidden from searches show in the list.
+    show_hidden: bool,
     importing: bool,
     error: String,
     own_prefixes: bool,
@@ -61,6 +68,8 @@ impl ScanFolderDialog {
             scan: None,
             scanning: false,
             generation: 0,
+            stop: Arc::new(AtomicBool::new(false)),
+            show_hidden: false,
             importing: false,
             error: String::new(),
             own_prefixes: true,
@@ -83,13 +92,16 @@ impl ScanFolderDialog {
     }
 
     /// Debug hook: `folder` searched at once, then the `+`-joined states:
-    /// `programs` (the first game with several programs shows them),
-    /// `rename` (the first game's title in its field), `none` (nothing
-    /// selected), `import` (adds the selected games).
+    /// `limit=<n>` (the search stops after n files and folders), `hidden`
+    /// (the hidden games show), `programs` (the first game with several
+    /// programs shows them), `rename` (the first game's title in its field),
+    /// `none` (nothing selected), `import` (adds the selected games).
     pub fn debug_state(&mut self, folder: &str, states: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.scan_now(folder);
+        let limit = states.split('+').find_map(|s| s.strip_prefix("limit=")).and_then(|n| n.parse().ok());
+        self.scan_now(folder, Some(limit.unwrap_or(scan::MAX_ENTRIES)));
         for state in states.split('+') {
             match state {
+                "hidden" => self.show_hidden = true,
                 "programs" => self.programs_open = self.scan.as_ref().and_then(|s| s.games.iter().position(|g| g.programs.len() > 1)),
                 "rename" => self.start_rename(0, window, cx),
                 "none" => self.select_all(false),
@@ -101,18 +113,31 @@ impl ScanFolderDialog {
     }
 
     fn selected(&self) -> usize {
-        self.scan.as_ref().map_or(0, |s| s.games.iter().filter(|g| g.import).count())
+        self.scan.as_ref().map_or(0, |s| s.games.iter().filter(|g| g.import && !g.hidden).count())
+    }
+
+    fn hidden(&self) -> usize {
+        self.scan.as_ref().map_or(0, |s| s.games.iter().filter(|g| g.hidden).count())
     }
 
     fn summary(&self) -> Option<String> {
         let scan = self.scan.as_ref()?;
-        let found = trn!(scan.games.len(), "{n} game found", "{n} games found");
-        let known = scan.games.iter().filter(|g| g.known == scan::Known::Path).count();
-        Some(if known > 0 {
-            format!("{found} \u{b7} {}", trn!(known, "{n} already in Collection", "{n} already in Collection"))
-        } else {
-            found
-        })
+        let hidden = self.hidden();
+        let mut parts = vec![trn!(scan.games.len() - hidden, "{n} game found", "{n} games found")];
+        let known = scan.games.iter().filter(|g| g.known == scan::Known::Path && !g.hidden).count();
+        if known > 0 {
+            parts.push(trn!(known, "{n} already in Collection", "{n} already in Collection"));
+        }
+        if hidden > 0 {
+            parts.push(trn!(hidden, "{n} game hidden", "{n} games hidden"));
+        }
+        Some(parts.join(" \u{b7} "))
+    }
+}
+
+impl Drop for ScanFolderDialog {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
     }
 }
 
@@ -147,14 +172,7 @@ impl Render for ScanFolderDialog {
                 "Choose the folder your games are in. Heronite looks for the programs that start them, and you choose the games to add."
             )))
             .child(self.render_folder(&dir_value, cx))
-            .child(
-                div().flex().items_center().gap(px(12.)).child(scan_button).children(
-                    self.scan
-                        .as_ref()
-                        .filter(|s| s.truncated)
-                        .map(|_| meta_text(tr!("This folder is very big: only part of it was searched."))),
-                ),
-            )
+            .child(div().flex().items_center().gap(px(12.)).child(scan_button).children(self.render_truncated(&dir_value, busy, cx)))
             .children(self.render_results(cx))
             .children(self.render_prefix_option(cx))
             .children(
