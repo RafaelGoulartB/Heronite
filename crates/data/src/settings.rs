@@ -80,7 +80,8 @@ pub const STORE_MEDIA: &str = "storeMedia";
 /// `MetadataSourceId`: the built-in ids of a `fieldPriority`. Every one but
 /// `manual` is a details source of `heronite_metadata::sources` (its tests
 /// check the two agree). A saved list keeps other ids too.
-pub const SOURCE_IDS: [&str; 11] = ["igdb", "steam", "store", "storeReviews", "gog", "epic", "playnite", "lutris", "launchbox", "manual", "gamedb"];
+pub const SOURCE_IDS: [&str; 11] =
+    ["igdb", "steam", "store", "storeReviews", "gog", "epic", "playnite", "lutris", "launchbox", "manual", "gamedb"];
 
 /// Sources added after `fieldPriority` lists were already saved in
 /// every settings file (the lists are written whole), to some fields or

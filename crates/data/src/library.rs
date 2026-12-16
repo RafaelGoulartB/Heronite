@@ -1061,7 +1061,10 @@ mod tests {
             let entry = entry.unwrap();
             let target = to.join(entry.file_name());
             // Artwork is large and not needed to test the data layer.
-            if matches!(entry.file_name().to_str(), Some("art" | "heroes" | "metadata-art" | "steam-details" | "steam-reviews" | "review-cache")) {
+            if matches!(
+                entry.file_name().to_str(),
+                Some("art" | "heroes" | "metadata-art" | "steam-details" | "steam-reviews" | "review-cache")
+            ) {
                 continue;
             }
             if entry.file_type().unwrap().is_dir() {

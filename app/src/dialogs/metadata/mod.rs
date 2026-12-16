@@ -93,11 +93,7 @@ fn format_value(md: Option<&CollectionGameMetadata>, field: &str) -> String {
                     heronite_data::reviews::STEAM_REVIEWS_RECENT => tr!("Steam reviews, last 30 days"),
                     heronite_data::reviews::GOG_REVIEWS_ALL_TIME => tr!("GOG rating"),
                     heronite_data::reviews::EPIC_REVIEWS_ALL_TIME => tr!("Epic rating"),
-                    _ => rating
-                        .label
-                        .as_deref()
-                        .or_else(|| heronite_data::reviews::definition(id).map(|d| d.label))
-                        .unwrap_or(id.as_str()),
+                    _ => rating.label.as_deref().or_else(|| heronite_data::reviews::definition(id).map(|d| d.label)).unwrap_or(id.as_str()),
                 };
                 if rating.total_reviews == Some(0) {
                     return Some(format!("{label}: {}", tr!("No reviews")));

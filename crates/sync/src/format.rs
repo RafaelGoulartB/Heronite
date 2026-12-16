@@ -246,7 +246,9 @@ mod tests {
         // File with `ext` and per-game `ext:<id>/<key>` fields round-trips under FORMAT = 1.
         let mut with_ext = parsed;
         let s = stamp(3, "2026-11-02T10:00:00Z", "pc1");
-        with_ext.ext.insert("ext:aniki/theme_preset".into(), Stamped { value: serde_json::json!("neon"), stamp: s.clone(), my_score: None });
+        with_ext
+            .ext
+            .insert("ext:aniki/theme_preset".into(), Stamped { value: serde_json::json!("neon"), stamp: s.clone(), my_score: None });
         with_ext.games.insert(
             "sideload_steam_1".into(),
             GameState {

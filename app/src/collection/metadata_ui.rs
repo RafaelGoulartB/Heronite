@@ -251,12 +251,8 @@ impl CollectionView {
     pub(super) fn refresh_reviews_for_focused(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(key) = self.selected.as_deref() else { return };
         let Some(game) = self.lib.as_ref().and_then(|lib| lib.get(key)).map(|game| bulk_item(game)) else { return };
-        let args = BulkArgs::update(
-            vec![game],
-            UpdateMode::Refresh,
-            Some(vec![heronite_data::reviews::COMMUNITY_RATINGS.to_owned()]),
-            None,
-        );
+        let args =
+            BulkArgs::update(vec![game], UpdateMode::Refresh, Some(vec![heronite_data::reviews::COMMUNITY_RATINGS.to_owned()]), None);
         hub(cx).update(cx, |h, cx| h.start(args, cx));
         self.open_metadata_update_for_focused(window, cx);
     }
@@ -353,9 +349,7 @@ pub(super) fn bulk_item(g: &heronite_data::CollectionGame) -> BulkItem {
         runner: if g.runner == "zoom" { "sideload".into() } else { g.runner.clone() },
         title: g.title.clone(),
         steam_app_id: g.steam_app_id.clone().or_else(|| {
-            g.metadata.as_deref().and_then(|md| {
-                heronite_data::library::steam_id_is_a_link(md).then(|| md.steam_app_id.clone()).flatten()
-            })
+            g.metadata.as_deref().and_then(|md| heronite_data::library::steam_id_is_a_link(md).then(|| md.steam_app_id.clone()).flatten())
         }),
     }
 }

@@ -3,8 +3,8 @@
 //! (library, save backup, Linux). When the
 //! panel is narrow the same pieces sit in a row under the title.
 
-use std::time::SystemTime;
 use std::rc::Rc;
+use std::time::SystemTime;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -549,12 +549,10 @@ impl CollectionView {
 
     /// Critic scores, player reviews, and the personal score in one card.
     pub(super) fn reviews_card(&self, vm: &FocusVm, on_title: &super::focus::OnTitle, cx: &mut Context<Self>) -> Option<Div> {
-        let is_critic = |rating: &&super::vm::CommunityRatingVm| {
-            match rating.kind {
-                Some(heronite_data::reviews::RatingKind::CriticScore) => true,
-                Some(_) => false,
-                None => !rating.percentage && rating.score_scale.is_none(),
-            }
+        let is_critic = |rating: &&super::vm::CommunityRatingVm| match rating.kind {
+            Some(heronite_data::reviews::RatingKind::CriticScore) => true,
+            Some(_) => false,
+            None => !rating.percentage && rating.score_scale.is_none(),
         };
         let mut critics: Vec<_> = vm.community_ratings.iter().filter(|rating| is_critic(rating)).collect();
         let mut players: Vec<_> = vm.community_ratings.iter().filter(|rating| !is_critic(rating)).collect();
@@ -584,13 +582,11 @@ impl CollectionView {
             let active = chosen_source(self.facts.critic_review_source.as_deref(), default, &sources).unwrap_or_default();
             let selector = self.review_source_selector("critic", &sources, &active, cx);
             let mut group = div().flex().flex_col().child(review_group_header(tr!("Critic reviews"), selector));
-            let mut rows = 0;
-            for rating in critics.into_iter().filter(|rating| review_source_key(rating.id.as_ref()) == active) {
+            for (rows, rating) in critics.into_iter().filter(|rating| review_source_key(rating.id.as_ref()) == active).enumerate() {
                 if rows > 0 {
                     group = group.child(review_row_gap());
                 }
                 group = group.child(self.review_rating_row(rating, cx));
-                rows += 1;
             }
             card = card.child(group);
             has_group = true;
@@ -601,7 +597,9 @@ impl CollectionView {
             for rating in &players {
                 push_review_source(&mut sources, review_source_key(rating.id.as_ref()));
             }
-            sources.sort_by_key(|source| (heronite_data::reviews::review_provider_order(&source.id, false, vm.review_priority.as_deref()), source.id.clone()));
+            sources.sort_by_key(|source| {
+                (heronite_data::reviews::review_provider_order(&source.id, false, vm.review_priority.as_deref()), source.id.clone())
+            });
             let preferred = vm
                 .review_priority
                 .as_deref()
@@ -610,15 +608,14 @@ impl CollectionView {
             let active = chosen_source(self.facts.player_review_source.as_deref(), default, &sources).unwrap_or_default();
             let selector = self.review_source_selector("player", &sources, &active, cx);
             let mut group = div().flex().flex_col().child(review_group_header(tr!("Player reviews"), selector));
-            let mut rows = 0;
-            for rating in players.into_iter().filter(|rating| review_source_key(rating.id.as_ref()) == active) {
+            for (rows, rating) in players.into_iter().filter(|rating| review_source_key(rating.id.as_ref()) == active).enumerate() {
                 if rows > 0 {
                     group = group.child(review_row_gap());
                 }
                 group = group.child(self.review_rating_row(rating, cx));
-                rows += 1;
             }
-            card = card.child(div().when(has_group, |d| d.mt(px(16.)).pt(px(12.)).border_t_1().border_color(theme::ink_a(0.16))).child(group));
+            card =
+                card.child(div().when(has_group, |d| d.mt(px(16.)).pt(px(12.)).border_t_1().border_color(theme::ink_a(0.16))).child(group));
             has_group = true;
         }
 
@@ -820,12 +817,9 @@ impl CollectionView {
             );
         }
         let title: SharedString = match score {
-            Some(value) => format!(
-                "{} · {}",
-                tr!("My score"),
-                heronite_data::reviews::ScoreBand::from_score(f64::from(value) * 10.).label()
-            )
-            .into(),
+            Some(value) => {
+                format!("{} · {}", tr!("My score"), heronite_data::reviews::ScoreBand::from_score(f64::from(value) * 10.).label()).into()
+            }
             None => tr!("My score").into(),
         };
         let info = div()
@@ -843,11 +837,7 @@ impl CollectionView {
                     .child(div().min_w_0().text_size(px(14.)).font_weight(theme::W_BOLD).text_color(theme::ink_a(0.94)).child(title)),
             )
             .child(div().text_size(px(12.)).line_height(px(16.)).text_color(theme::ink_a(0.62)).child(note));
-        div()
-            .flex()
-            .flex_col()
-            .child(div().flex().items_center().gap(px(12.)).child(info).child(badge))
-            .child(segments)
+        div().flex().flex_col().child(div().flex().items_center().gap(px(12.)).child(info).child(badge)).child(segments)
     }
 
     /// Library, last save backup and Linux compatibility.
@@ -1027,7 +1017,11 @@ fn score_badge(score: Option<f64>, percentage: bool, scale: Option<f64>) -> Div 
 fn score_date_label(date: chrono::NaiveDate) -> String {
     let day = date.format("%-d %B").to_string();
     let year = date.format("%Y").to_string();
-    if year == chrono::Local::now().format("%Y").to_string() { day } else { format!("{day} {year}") }
+    if year == chrono::Local::now().format("%Y").to_string() {
+        day
+    } else {
+        format!("{day} {year}")
+    }
 }
 
 fn review_group_header(title: impl Into<SharedString>, selector: Div) -> Div {
@@ -1038,13 +1032,7 @@ fn review_group_header(title: impl Into<SharedString>, selector: Div) -> Div {
         .justify_between()
         .gap(px(8.))
         .mb(px(16.))
-        .child(
-            div()
-                .text_size(px(15.))
-                .font_weight(theme::W_BOLD)
-                .text_color(theme::ink_a(0.94))
-                .child(title.into()),
-        )
+        .child(div().text_size(px(15.)).font_weight(theme::W_BOLD).text_color(theme::ink_a(0.94)).child(title.into()))
         .child(selector)
 }
 

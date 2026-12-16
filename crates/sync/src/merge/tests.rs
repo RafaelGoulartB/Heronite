@@ -61,7 +61,9 @@ impl Pc {
         for c in &out.changes.fields {
             let game = self.local.games.get_mut(&c.key).unwrap();
             game.values.insert(c.field, c.value.clone());
-            if c.field == Field::Rating { game.my_score = c.my_score; }
+            if c.field == Field::Rating {
+                game.my_score = c.my_score;
+            }
         }
         for c in &out.changes.categories {
             let g = self.local.games.values_mut().find(|g| g.app_name == c.app_name).unwrap();

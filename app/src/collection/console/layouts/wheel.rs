@@ -340,7 +340,7 @@ impl CollectionView {
             .child(
                 row()
                     .child(fact_cell(tr!("Release year"), value(release_year(g).map_or_else(dash, |y| y.to_string()))))
-                    .child(fact_cell(tr!("Genre"), value(g.details.genres.first().cloned().unwrap_or_else(dash))))
+                    .child(fact_cell(tr!("Genre"), value(g.details.genres.first().cloned().unwrap_or_else(dash)))),
             )
             .child(
                 row()

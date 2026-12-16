@@ -206,27 +206,19 @@ impl CollectionView {
                     .pt(px(18.))
                     .pb(px(24.))
                     .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(12.))
-                            .child(play)
-                            .children(health)
-                            .child(status)
-                            .child(numbers)
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap(px(24.))
-                                    .mt(px(12.))
-                                    .children(reviews)
-                                    .child(facts)
-                                    .children(copies)
-                                    .children(left_off)
-                                    .child(details)
-                                    .child(div().flex().justify_center().child(open_page)),
-                            ),
+                        div().flex().flex_col().gap(px(12.)).child(play).children(health).child(status).child(numbers).child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(24.))
+                                .mt(px(12.))
+                                .children(reviews)
+                                .child(facts)
+                                .children(copies)
+                                .children(left_off)
+                                .child(details)
+                                .child(div().flex().justify_center().child(open_page)),
+                        ),
                     ),
             )
             .children(scrollbar);

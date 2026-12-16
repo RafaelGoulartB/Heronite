@@ -238,7 +238,8 @@ pub fn record(
             let mut rating = IntegrationRating::score(score.round());
             rating.score_label = text(r.get("scoreLabel"), 100);
             rating.total_reviews = r.get("scoreCount").and_then(Value::as_u64).or_else(|| r.get("reviewCount").and_then(Value::as_u64));
-            rating.review_url = r.get("reviewUrl").and_then(Value::as_str).map(str::trim).filter(|url| url.starts_with("https://")).map(str::to_owned);
+            rating.review_url =
+                r.get("reviewUrl").and_then(Value::as_str).map(str::trim).filter(|url| url.starts_with("https://")).map(str::to_owned);
             md.community_ratings.insert(format!("{source}.score"), rating);
         }
     }

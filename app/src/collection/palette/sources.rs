@@ -535,12 +535,7 @@ fn facet_keywords(k: FacetKind) -> &'static str {
 /// The Collection's View menu (sort, show, grouping, hidden games, facet
 /// filters, categories of both kinds) as commands, for the state in `ui`.
 /// `smart`: the smart categories, `(id, name)`.
-pub(super) fn view_entries(
-    ui: &UiState,
-    facets: &FacetOptions,
-    categories: &Categories,
-    smart: &[(String, String)],
-) -> Vec<Entry> {
+pub(super) fn view_entries(ui: &UiState, facets: &FacetOptions, categories: &Categories, smart: &[(String, String)]) -> Vec<Entry> {
     let mut v = Vec::new();
     let cmd = |c: ViewCmd, id: String, title: &str, sub: &str, icon: Icon, kw: &str| {
         Entry::new(Kind::Action, Act::View(c), id, title, sub, icon, kw)

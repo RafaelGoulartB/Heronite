@@ -247,10 +247,7 @@ fn manual_clears(md: &CollectionGameMetadata) -> Vec<String> {
 }
 
 pub fn is_manually_cleared(md: &CollectionGameMetadata, field: &str) -> bool {
-    md.extra
-        .get(MANUAL_CLEARS)
-        .and_then(Value::as_array)
-        .is_some_and(|fields| fields.iter().any(|f| f.as_str() == Some(field)))
+    md.extra.get(MANUAL_CLEARS).and_then(Value::as_array).is_some_and(|fields| fields.iter().any(|f| f.as_str() == Some(field)))
 }
 
 /// Marks or unmarks an explicit field clear. Kept separately from

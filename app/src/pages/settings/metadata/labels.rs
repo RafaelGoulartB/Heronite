@@ -230,15 +230,7 @@ pub(crate) fn gives(fields: &[String]) -> String {
         }
     }
     let known = |f: &str| {
-        TEXT.contains(&f)
-            || COVERS.contains(&f)
-            || [
-                heronite_data::reviews::COMMUNITY_RATINGS,
-                "ageRatings",
-                "hero",
-                "logo",
-            ]
-            .contains(&f)
+        TEXT.contains(&f) || COVERS.contains(&f) || [heronite_data::reviews::COMMUNITY_RATINGS, "ageRatings", "hero", "logo"].contains(&f)
     };
     parts.extend(fields.iter().filter(|f| !known(f)).map(|f| field_name(f)));
     parts.join(" \u{b7} ")

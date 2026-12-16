@@ -390,12 +390,17 @@ fn searching_every_source_groups_the_hits_by_game() {
     json_store::write(&s.paths.collection_settings(), &json!({"metadata": {}})).unwrap();
     let keyless = s.svc.search_sources("Portal 2", None);
     assert_eq!(keyless.needs_key, ["igdb"]);
-    assert!(s
-        .svc
-        .sources()
-        .descriptors()
-        .filter(|d| d.searchable)
-        .all(|d| ["igdb", "steam", "gog", "epic", "lutris", "launchbox", "gamedb", FALLBACK].contains(&d.id.as_str())));
+    assert!(s.svc.sources().descriptors().filter(|d| d.searchable).all(|d| [
+        "igdb",
+        "steam",
+        "gog",
+        "epic",
+        "lutris",
+        "launchbox",
+        "gamedb",
+        FALLBACK
+    ]
+    .contains(&d.id.as_str())));
     assert!(!keyless.asked.contains(&"launchbox".to_string()), "searchable, but not asked before its download");
 }
 
@@ -514,7 +519,9 @@ fn the_preview_says_what_each_source_did() {
     );
     let answer = |id| states.iter().find(|(source, _)| *source == id).unwrap().1.clone();
     assert_eq!(answer("launchbox"), SourceAnswer::NotAsked { why: NotAsked::NotForThisGame });
-    assert!(matches!(answer("igdb"), SourceAnswer::Found { used: false, pinned: false, hit } if hit.matched_by == Some(MatchedBy::FuzzyTitle)));
+    assert!(
+        matches!(answer("igdb"), SourceAnswer::Found { used: false, pinned: false, hit } if hit.matched_by == Some(MatchedBy::FuzzyTitle))
+    );
     assert_eq!(answer("steam"), SourceAnswer::NotAsked { why: NotAsked::NotLinked });
     assert_eq!(answer("store"), SourceAnswer::NotFound);
     assert_eq!(answer("gamedb"), SourceAnswer::NotAsked { why: NotAsked::Off });

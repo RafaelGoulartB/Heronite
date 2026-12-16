@@ -165,12 +165,8 @@ impl MetadataDialog {
     fn source_picker(&self, field: &'static str, cx: &mut Context<Self>) -> Div {
         if field == heronite_data::reviews::COMMUNITY_RATINGS {
             let column = div().flex().items_center().w(px(SOURCE_W)).flex_none().min_w_0();
-            return column.child(
-                div()
-                    .text_size(px(12.))
-                    .text_color(theme::text_muted())
-                    .child(tr!("Combined from all available sources")),
-            );
+            return column
+                .child(div().text_size(px(12.)).text_color(theme::text_muted()).child(tr!("Combined from all available sources")));
         }
         let choices = self.choices(field);
         let column = div().flex().items_center().w(px(SOURCE_W)).flex_none().min_w_0();

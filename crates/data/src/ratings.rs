@@ -63,12 +63,8 @@ fn clamp(value: &Value) -> u8 {
 /// empty map; zeros are dropped.
 pub fn load(paths: &DataPaths) -> HashMap<String, u8> {
     let file: RatingsFile = json_store::read(&paths.ratings()).unwrap_or_default();
-    let mut ratings: HashMap<String, u8> = file
-        .ratings
-        .into_iter()
-        .map(|(key, stars)| (key, clamp(&stars)))
-        .filter(|(_, stars)| *stars > 0)
-        .collect();
+    let mut ratings: HashMap<String, u8> =
+        file.ratings.into_iter().map(|(key, stars)| (key, clamp(&stars))).filter(|(_, stars)| *stars > 0).collect();
     // Keep sorting and older launcher APIs useful: a 10-point score maps to
     // the nearest 1..=5 star value. Its exact value and date remain in
     // `my_scores`.
@@ -130,10 +126,7 @@ pub fn clear_my_score(paths: &DataPaths, key: &str) -> Result<()> {
 
 /// Applies synchronized ratings in one write. A legacy star update replaces
 /// any previously recorded precise score, even when the stars are unchanged.
-pub fn set_synced<'a>(
-    paths: &DataPaths,
-    entries: impl IntoIterator<Item = (&'a str, Option<u8>, Option<MyScore>)>,
-) -> Result<()> {
+pub fn set_synced<'a>(paths: &DataPaths, entries: impl IntoIterator<Item = (&'a str, Option<u8>, Option<MyScore>)>) -> Result<()> {
     json_store::update::<RatingsFile, _>(&paths.ratings(), |file| {
         for (key, stars, precise) in entries {
             match stars.filter(|s| *s > 0) {
@@ -141,8 +134,12 @@ pub fn set_synced<'a>(
                     let stars = stars.min(5);
                     file.ratings.insert(key.to_owned(), Value::from(stars));
                     match precise.filter(|s| (1..=10).contains(&s.score) && s.score.div_ceil(2) == stars) {
-                        Some(score) => { file.my_scores.insert(key.to_owned(), serde_json::to_value(score)?); }
-                        None => { file.my_scores.shift_remove(key); }
+                        Some(score) => {
+                            file.my_scores.insert(key.to_owned(), serde_json::to_value(score)?);
+                        }
+                        None => {
+                            file.my_scores.shift_remove(key);
+                        }
                     }
                 }
                 None => {

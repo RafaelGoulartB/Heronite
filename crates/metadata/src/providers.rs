@@ -8,8 +8,8 @@ use std::time::SystemTime;
 
 use heronite_data::json_store;
 use heronite_data::models::{CollectionGameMetadata, GameInfo, LocalMetaFile};
-use heronite_data::reviews::{IntegrationRating, PLAYNITE_CRITIC_SCORE};
 use heronite_data::paths::DataPaths;
+use heronite_data::reviews::{IntegrationRating, PLAYNITE_CRITIC_SCORE};
 use heronite_data::text::platform_names;
 use parking_lot::Mutex;
 use serde_json::Value;

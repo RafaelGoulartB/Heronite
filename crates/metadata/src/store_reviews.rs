@@ -21,7 +21,6 @@ use crate::util::now_ms;
 
 const REVIEW_CACHE_MS: i64 = 24 * 60 * 60 * 1000;
 
-
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ReviewCache {
@@ -92,14 +91,24 @@ fn epic_review_url(http: &Http, sandbox_id: &str) -> Result<String> {
     anyhow::ensure!(valid_linked_id("epic", sandbox_id), "Invalid Epic sandbox ID");
     let query = "query productSlugForSandbox($sandboxId: String!) { Product { sandbox(sandboxId: $sandboxId) { product { slug } } } }";
     let url = format!("{}/graphql", http.endpoints.epic_store_graphql.trim_end_matches('/'));
-    let body = http.post(url)
+    let body = http
+        .post(url)
         .header("Content-Type", "application/json")
         .body(serde_json::json!({"query": query, "variables": {"sandboxId": sandbox_id}}).to_string())
-        .timeout_secs(20).send_ok()?.json::<Value>()?;
-    let slug = body.pointer("/data/Product/sandbox/product/slug").and_then(Value::as_str)
-        .map(str::trim).filter(|slug| !slug.is_empty() && slug.split('/').all(|part|
-            !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-        )).ok_or_else(|| anyhow::anyhow!("Epic did not return a product slug"))?;
+        .timeout_secs(20)
+        .send_ok()?
+        .json::<Value>()?;
+    let slug = body
+        .pointer("/data/Product/sandbox/product/slug")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|slug| {
+            !slug.is_empty()
+                && slug
+                    .split('/')
+                    .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')))
+        })
+        .ok_or_else(|| anyhow::anyhow!("Epic did not return a product slug"))?;
     Ok(format!("https://store.epicgames.com/en-US/p/{slug}"))
 }
 
@@ -157,8 +166,7 @@ impl ReviewProvider for EpicReviews {
         }
         // Legendary keeps the sandbox namespace in its per-game metadata,
         // rather than in the library entry.
-        let from_entry = game.rest.get("namespace").and_then(Value::as_str)
-            .filter(|id| valid_linked_id("epic", id)).map(str::to_owned);
+        let from_entry = game.rest.get("namespace").and_then(Value::as_str).filter(|id| valid_linked_id("epic", id)).map(str::to_owned);
         from_entry.or_else(|| {
             // An app name is a filename, never a path.
             if game.app_name.is_empty() || game.app_name.contains(['/', '\\']) || matches!(game.app_name.as_str(), "." | "..") {
@@ -166,8 +174,7 @@ impl ReviewProvider for EpicReviews {
             }
             let file = paths.legendary_config_dir().join("metadata").join(format!("{}.json", game.app_name));
             let doc = json_store::read_value(&file).ok()?;
-            doc.pointer("/metadata/namespace").and_then(Value::as_str)
-                .filter(|id| valid_linked_id("epic", id)).map(str::to_owned)
+            doc.pointer("/metadata/namespace").and_then(Value::as_str).filter(|id| valid_linked_id("epic", id)).map(str::to_owned)
         })
     }
 
@@ -200,7 +207,9 @@ pub fn for_game(
     let mut applicable = false;
     let mut unreachable = false;
     for provider in REVIEW_PROVIDERS {
-        if !enabled(provider.id()) { continue; }
+        if !enabled(provider.id()) {
+            continue;
+        }
         let native_id = provider.external_id(paths, game);
         let linked_id = linked_store_ids.get(provider.id()).map(String::as_str).filter(|id| valid_linked_id(provider.id(), id));
         // A pinned product replaces the native product for this provider.
@@ -271,18 +280,9 @@ fn valid_linked_id(provider: &str, id: &str) -> bool {
 
 fn fetch_gog(http: &Http, product_id: &str) -> Result<IndexMap<String, IntegrationRating>> {
     let url = format!("{}/v1/products/{product_id}/reviews", http.endpoints.gog_reviews.trim_end_matches('/'));
-    let body = http
-        .get(url)
-        .query(&[("language", "en-US"), ("limit", "1")])
-        .timeout_secs(20)
-        .send_ok()
-        .and_then(|r| r.json::<Value>())?;
+    let body = http.get(url).query(&[("language", "en-US"), ("limit", "1")]).timeout_secs(20).send_ok().and_then(|r| r.json::<Value>())?;
     let data = body.get("data").unwrap_or(&body);
-    let Some(average) = data
-        .get("overallAvgRating")
-        .and_then(Value::as_f64)
-        .filter(|n| n.is_finite() && *n > 0.0)
-    else {
+    let Some(average) = data.get("overallAvgRating").and_then(Value::as_f64).filter(|n| n.is_finite() && *n > 0.0) else {
         return Ok(IndexMap::new());
     };
     let score = normalize_five_star(average);
@@ -308,10 +308,8 @@ fn fetch_epic(http: &Http, sandbox_id: &str) -> Result<IndexMap<String, Integrat
     if body.get("errors").and_then(Value::as_array).is_some_and(|errors| !errors.is_empty()) {
         anyhow::bail!("Epic ratings GraphQL request failed");
     }
-    let Some(average) = body
-        .pointer("/data/RatingsPolls/getProductResult/averageRating")
-        .and_then(Value::as_f64)
-        .filter(|n| n.is_finite() && *n > 0.0)
+    let Some(average) =
+        body.pointer("/data/RatingsPolls/getProductResult/averageRating").and_then(Value::as_f64).filter(|n| n.is_finite() && *n > 0.0)
     else {
         return Ok(IndexMap::new());
     };
@@ -325,7 +323,13 @@ fn fetch_epic(http: &Http, sandbox_id: &str) -> Result<IndexMap<String, Integrat
 fn normalize_five_star(value: f64) -> f64 {
     // The reviews site uses 0–5, while other GOG product responses have used
     // integer 0–50 and 0–500 scales. Normalize all three for sorting.
-    let score = if value <= 5.0 { value * 20.0 } else if value <= 50.0 { value * 2.0 } else { value / 5.0 };
+    let score = if value <= 5.0 {
+        value * 20.0
+    } else if value <= 50.0 {
+        value * 2.0
+    } else {
+        value / 5.0
+    };
     JsNum(score.clamp(0.0, 100.0)).get()
 }
 

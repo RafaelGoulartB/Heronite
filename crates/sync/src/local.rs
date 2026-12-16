@@ -339,9 +339,10 @@ fn write_ratings(paths: &DataPaths, changes: &Changes) -> Result<()> {
     if list.is_empty() {
         return Ok(());
     }
-    ratings::set_synced(paths, list.iter().map(|c| {
-        (c.key.as_str(), c.value.as_u64().filter(|n| *n > 0).map(|n| n.min(5) as u8), c.my_score)
-    }))
+    ratings::set_synced(
+        paths,
+        list.iter().map(|c| (c.key.as_str(), c.value.as_u64().filter(|n| *n > 0).map(|n| n.min(5) as u8), c.my_score)),
+    )
 }
 
 /// Adds the sessions (`mergeLocalSessions`: a session already there is not

@@ -18,7 +18,7 @@
 
 use heronite_data::collection::Game;
 use heronite_data::models::CollectionGameMetadata;
-use heronite_data::reviews::{IntegrationRating, IGDB_CRITIC_SCORE, METACRITIC_SCORE, LAUNCHBOX_COMMUNITY_RATING};
+use heronite_data::reviews::{IntegrationRating, IGDB_CRITIC_SCORE, LAUNCHBOX_COMMUNITY_RATING, METACRITIC_SCORE};
 use heronite_metadata::service::SourceSearch;
 use heronite_metadata::{MatchChoice, MatchedBy, MetadataCandidate, MetadataPreview, NotAsked, SourceAnswer, SourceHit, SourceState};
 use indexmap::IndexMap;

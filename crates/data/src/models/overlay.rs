@@ -266,10 +266,14 @@ impl CollectionGameMetadata {
 
         // Earlier versions stored extension scores under the same suffix as
         // built-in critic scores. Extensions now publish their `.score` field.
-        let old_ids: Vec<_> = self.community_ratings.keys().filter_map(|id| {
-            let provider = id.strip_suffix(".criticScore")?;
-            (!matches!(provider, "igdb" | "gamedb" | "playnite" | "manual")).then(|| (id.clone(), format!("{provider}.score")))
-        }).collect();
+        let old_ids: Vec<_> = self
+            .community_ratings
+            .keys()
+            .filter_map(|id| {
+                let provider = id.strip_suffix(".criticScore")?;
+                (!matches!(provider, "igdb" | "gamedb" | "playnite" | "manual")).then(|| (id.clone(), format!("{provider}.score")))
+            })
+            .collect();
         for (old, new) in old_ids {
             if let Some(mut rating) = self.community_ratings.shift_remove(&old) {
                 // Older standalone integrations have no built-in source match.

@@ -157,9 +157,12 @@ impl SortMode {
             "criticScore" | "metacriticScore" | "igdbCriticScore" | "gamedbCriticScore" | "playniteCriticScore" | "manualScore" => {
                 Some(Self::CriticReviews)
             }
-            "igdbUserRating" | "launchboxCommunityRating" | "steamReviewsAllTime" | "steamReviewsRecent" | "gogReviewsAllTime" | "epicReviewsAllTime" => {
-                Some(Self::UserReviews)
-            }
+            "igdbUserRating"
+            | "launchboxCommunityRating"
+            | "steamReviewsAllTime"
+            | "steamReviewsRecent"
+            | "gogReviewsAllTime"
+            | "epicReviewsAllTime" => Some(Self::UserReviews),
             "communityRating" => Some(Self::UserReviews),
             _ => Self::ALL.into_iter().find(|m| m.as_str() == value),
         }

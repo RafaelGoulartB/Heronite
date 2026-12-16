@@ -168,9 +168,8 @@ pub(super) fn decide(
 /// cover families' pictures (a family's download) is no fetch of the
 /// details: it neither marks the game as fetched nor as failed.
 pub(super) fn asks_details(fields: Option<&[String]>) -> bool {
-    fields.is_none_or(|fields| {
-        fields.iter().any(|f| f != heronite_data::reviews::COMMUNITY_RATINGS && METADATA_FIELDS.contains(&f.as_str()))
-    })
+    fields
+        .is_none_or(|fields| fields.iter().any(|f| f != heronite_data::reviews::COMMUNITY_RATINGS && METADATA_FIELDS.contains(&f.as_str())))
 }
 
 /// Marks `md` as found in no source (`fetchError`, so the idle fill tries
@@ -549,9 +548,8 @@ impl MetadataService {
         let pinned: HashSet<&str> =
             args.pins.iter().flat_map(|p| p.iter().filter(|(_, id)| id.is_some()).map(|(s, _)| s.as_str())).collect();
         let picked: HashSet<&str> = args.field_picks.iter().flat_map(|p| p.values()).map(String::as_str).collect();
-        let picked_ratings = args.field_picks.as_ref()
-            .and_then(|picks| picks.get(heronite_data::reviews::COMMUNITY_RATINGS))
-            .map(String::as_str);
+        let picked_ratings =
+            args.field_picks.as_ref().and_then(|picks| picks.get(heronite_data::reviews::COMMUNITY_RATINGS)).map(String::as_str);
         let matched = |c: &MetadataCandidate| pinned.contains(c.source.as_str()) || decision.used.iter().any(|u| u.source == c.source);
         let used: Vec<MetadataCandidate> = preview
             .candidates
@@ -657,11 +655,15 @@ mod tests {
         current.community_ratings.insert(GOG_REVIEWS_ALL_TIME.into(), IntegrationRating::score(80.0));
         current.community_ratings.insert(IGDB_CRITIC_SCORE.into(), IntegrationRating::score(90.0));
         let args = MetadataApplyArgs {
-            app_name: "local".into(), runner: "sideload".into(), title: "Game".into(),
-            only_fields: Some(vec![heronite_data::reviews::COMMUNITY_RATINGS.into()]), ..Default::default()
+            app_name: "local".into(),
+            runner: "sideload".into(),
+            title: "Game".into(),
+            only_fields: Some(vec![heronite_data::reviews::COMMUNITY_RATINGS.into()]),
+            ..Default::default()
         };
-        let candidate = |id: &str| MetadataCandidate::new("gog", blank_metadata("local", "sideload"), Some(MatchedBy::SourceId))
-            .with_id(Some(id.to_owned()));
+        let candidate = |id: &str| {
+            MetadataCandidate::new("gog", blank_metadata("local", "sideload"), Some(MatchedBy::SourceId)).with_id(Some(id.to_owned()))
+        };
         let same = service.propose(&service.sources(), &args, Some(&current), &[candidate("123")]);
         assert!(same.community_ratings.contains_key(GOG_REVIEWS_ALL_TIME));
         let changed = service.propose(&service.sources(), &args, Some(&current), &[candidate("456")]);

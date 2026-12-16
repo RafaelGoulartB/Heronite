@@ -129,9 +129,7 @@ pub(in crate::collection) fn sort_direction(mode: SortMode, descending: bool) ->
         | SortMode::SteamReviewsRecent
         | SortMode::GogReviewsAllTime
         | SortMode::EpicReviewsAllTime
-        | SortMode::CommunityRating => {
-            (tr!("Highest first"), tr!("Lowest first"))
-        }
+        | SortMode::CommunityRating => (tr!("Highest first"), tr!("Lowest first")),
     };
     if descending {
         turned
@@ -281,13 +279,17 @@ impl CollectionView {
         let quick: Vec<_> = quick.collect();
         let extra = (!QUICK_SORTS.contains(&current)).then_some(current);
         let more = self.more_segment("vm-sort-more", More::Sort, extra.map(|m| (Some(sort_icon(m)), sort_short(m))), d, cx);
-        let options: Vec<MoreOption> = SortMode::ALL.into_iter().filter(|m| !QUICK_SORTS.contains(m)).map(|m| MoreOption {
-            id: m as usize,
-            label: sort_label(m).into(),
-            icon: sort_icon(m),
-            section: sort_section(m),
-            on: current == m,
-        }).collect();
+        let options: Vec<MoreOption> = SortMode::ALL
+            .into_iter()
+            .filter(|m| !QUICK_SORTS.contains(m))
+            .map(|m| MoreOption {
+                id: m as usize,
+                label: sort_label(m).into(),
+                icon: sort_icon(m),
+                section: sort_section(m),
+                on: current == m,
+            })
+            .collect();
         let list = (self.view_menu.more == Some(More::Sort)).then(|| {
             self.more_list("vm-sort-list", options, cx, |this, id, cx| {
                 if let Some(mode) = SortMode::ALL.into_iter().find(|m| *m as usize == id) {

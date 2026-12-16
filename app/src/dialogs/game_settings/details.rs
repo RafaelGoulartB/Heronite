@@ -151,7 +151,15 @@ impl GameSettingsDialog {
             hours: new_input(window, cx, &split_minutes(playtime).0.to_string(), "0"),
             minutes: new_input(window, cx, &split_minutes(playtime).1.to_string(), "0"),
         };
-        for input in [&details.name, &details.sort_name, &details.release, &details.manual_score, &details.websites, &details.hours, &details.minutes] {
+        for input in [
+            &details.name,
+            &details.sort_name,
+            &details.release,
+            &details.manual_score,
+            &details.websites,
+            &details.hours,
+            &details.minutes,
+        ] {
             cx.subscribe_in(input, window, |this, _, ev: &InputEvent, _, cx| {
                 if matches!(ev, InputEvent::Change) {
                     this.schedule_save(cx);

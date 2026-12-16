@@ -8,9 +8,7 @@ use anyhow::{anyhow, Result};
 use heronite_data::age_rating::{self, AgeRating, RatingSystem};
 use heronite_data::models::CollectionGameMetadata;
 use heronite_data::num::JsNum;
-use heronite_data::reviews::{
-    IntegrationRating, IGDB_CRITIC_SCORE, IGDB_USER_RATING,
-};
+use heronite_data::reviews::{IntegrationRating, IGDB_CRITIC_SCORE, IGDB_USER_RATING};
 use heronite_i18n::tr;
 use parking_lot::Mutex;
 use serde::Deserialize;

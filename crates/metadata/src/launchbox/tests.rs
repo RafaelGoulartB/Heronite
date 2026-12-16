@@ -303,7 +303,10 @@ fn a_record_with_box_art_of_the_region() {
     // A rating of one vote is no score.
     let hack = lb.by_id(&paths, "457477").into_option().unwrap();
     assert_eq!(
-        (hack.detail.votes, record("a", "s", &hack, &[], base, None).community_ratings.get(heronite_data::reviews::LAUNCHBOX_COMMUNITY_RATING)),
+        (
+            hack.detail.votes,
+            record("a", "s", &hack, &[], base, None).community_ratings.get(heronite_data::reviews::LAUNCHBOX_COMMUNITY_RATING)
+        ),
         (1, None)
     );
     let sor = lb.by_id(&paths, "694").into_option().unwrap();

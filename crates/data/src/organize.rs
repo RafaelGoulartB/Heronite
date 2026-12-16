@@ -143,9 +143,7 @@ impl Organize<'_> {
 
     /// The displayed 10-point personal score, falling back to legacy stars.
     pub fn my_score(&self, g: &CollectionGame) -> Option<u8> {
-        self.my_scores
-            .and_then(|scores| scores.get(&g.key).map(|score| score.score))
-            .or_else(|| self.rating(g).map(|stars| stars * 2))
+        self.my_scores.and_then(|scores| scores.get(&g.key).map(|score| score.score)).or_else(|| self.rating(g).map(|stars| stars * 2))
     }
 
     /// The local emulated system's id, for consumers that need a stable
@@ -241,31 +239,42 @@ pub fn sort_value(g: &CollectionGame, sort: SortMode, sort_metric: Option<&str>,
             .and_then(|(_, rating)| rating.score.map(|score| score.get()))
             .filter(|score| *score >= 0.)
             .map(|score| Num((score * 100.).round() as i64)),
-        SortMode::MetacriticScore => integration_score(g, crate::reviews::METACRITIC_SCORE).filter(|s| *s >= 0.).map(|s| Num((s * 100.).round() as i64)),
-        SortMode::IgdbCriticScore => integration_score(g, crate::reviews::IGDB_CRITIC_SCORE).filter(|s| *s >= 0.).map(|s| Num((s * 100.).round() as i64)),
-        SortMode::IgdbUserRating => integration_score(g, crate::reviews::IGDB_USER_RATING)
-            .filter(|s| *s >= 0.)
-            .map(|s| Num((s * 100.).round() as i64)),
-        SortMode::GamedbCriticScore => integration_score(g, crate::reviews::GAMEDB_CRITIC_SCORE).filter(|s| *s >= 0.).map(|s| Num((s * 100.).round() as i64)),
-        SortMode::PlayniteCriticScore => integration_score(g, crate::reviews::PLAYNITE_CRITIC_SCORE).filter(|s| *s >= 0.).map(|s| Num((s * 100.).round() as i64)),
-        SortMode::LaunchboxCommunityRating => integration_score(g, crate::reviews::LAUNCHBOX_COMMUNITY_RATING).filter(|s| *s >= 0.).map(|s| Num((s * 100.).round() as i64)),
-        SortMode::ManualScore => integration_score(g, crate::reviews::MANUAL_CRITIC_SCORE).filter(|s| *s >= 0.).map(|s| Num((s * 100.).round() as i64)),
-        SortMode::SteamReviewsAllTime => integration_score(g, crate::reviews::STEAM_REVIEWS_ALL_TIME)
-            .filter(|s| *s >= 0.)
-            .map(|s| Num((s * 100.).round() as i64)),
-        SortMode::SteamReviewsRecent => integration_score(g, crate::reviews::STEAM_REVIEWS_RECENT)
-            .filter(|s| *s >= 0.)
-            .map(|s| Num((s * 100.).round() as i64)),
-        SortMode::GogReviewsAllTime => integration_score(g, crate::reviews::GOG_REVIEWS_ALL_TIME)
-            .filter(|s| *s >= 0.)
-            .map(|s| Num((s * 100.).round() as i64)),
-        SortMode::EpicReviewsAllTime => integration_score(g, crate::reviews::EPIC_REVIEWS_ALL_TIME)
-            .filter(|s| *s >= 0.)
-            .map(|s| Num((s * 100.).round() as i64)),
-        SortMode::CommunityRating => sort_metric
-            .and_then(|id| integration_score(g, id))
-            .filter(|s| *s >= 0.)
-            .map(|s| Num((s * 100.).round() as i64)),
+        SortMode::MetacriticScore => {
+            integration_score(g, crate::reviews::METACRITIC_SCORE).filter(|s| *s >= 0.).map(|s| Num((s * 100.).round() as i64))
+        }
+        SortMode::IgdbCriticScore => {
+            integration_score(g, crate::reviews::IGDB_CRITIC_SCORE).filter(|s| *s >= 0.).map(|s| Num((s * 100.).round() as i64))
+        }
+        SortMode::IgdbUserRating => {
+            integration_score(g, crate::reviews::IGDB_USER_RATING).filter(|s| *s >= 0.).map(|s| Num((s * 100.).round() as i64))
+        }
+        SortMode::GamedbCriticScore => {
+            integration_score(g, crate::reviews::GAMEDB_CRITIC_SCORE).filter(|s| *s >= 0.).map(|s| Num((s * 100.).round() as i64))
+        }
+        SortMode::PlayniteCriticScore => {
+            integration_score(g, crate::reviews::PLAYNITE_CRITIC_SCORE).filter(|s| *s >= 0.).map(|s| Num((s * 100.).round() as i64))
+        }
+        SortMode::LaunchboxCommunityRating => {
+            integration_score(g, crate::reviews::LAUNCHBOX_COMMUNITY_RATING).filter(|s| *s >= 0.).map(|s| Num((s * 100.).round() as i64))
+        }
+        SortMode::ManualScore => {
+            integration_score(g, crate::reviews::MANUAL_CRITIC_SCORE).filter(|s| *s >= 0.).map(|s| Num((s * 100.).round() as i64))
+        }
+        SortMode::SteamReviewsAllTime => {
+            integration_score(g, crate::reviews::STEAM_REVIEWS_ALL_TIME).filter(|s| *s >= 0.).map(|s| Num((s * 100.).round() as i64))
+        }
+        SortMode::SteamReviewsRecent => {
+            integration_score(g, crate::reviews::STEAM_REVIEWS_RECENT).filter(|s| *s >= 0.).map(|s| Num((s * 100.).round() as i64))
+        }
+        SortMode::GogReviewsAllTime => {
+            integration_score(g, crate::reviews::GOG_REVIEWS_ALL_TIME).filter(|s| *s >= 0.).map(|s| Num((s * 100.).round() as i64))
+        }
+        SortMode::EpicReviewsAllTime => {
+            integration_score(g, crate::reviews::EPIC_REVIEWS_ALL_TIME).filter(|s| *s >= 0.).map(|s| Num((s * 100.).round() as i64))
+        }
+        SortMode::CommunityRating => {
+            sort_metric.and_then(|id| integration_score(g, id)).filter(|s| *s >= 0.).map(|s| Num((s * 100.).round() as i64))
+        }
     }
 }
 
@@ -443,10 +452,7 @@ fn values_of(g: &CollectionGame, by: GroupBy, o: &Organize) -> Vec<(String, Stri
                 GroupBy::MyScore => o.my_score(g).map(|score| f64::from(score) * 10.0),
                 _ => unreachable!(),
             };
-            score
-                .map(crate::reviews::ScoreBand::from_score)
-                .map(|band| vec![(band.key().into(), band.label().into())])
-                .unwrap_or_default()
+            score.map(crate::reviews::ScoreBand::from_score).map(|band| vec![(band.key().into(), band.label().into())]).unwrap_or_default()
         }
     }
 }
@@ -520,9 +526,12 @@ pub fn group_games(filtered: &[Game], by: GroupBy, o: &Organize) -> Vec<GameGrou
     };
     sections.sort_by(|a, b| match by {
         GroupBy::Year => b.0.cmp(&a.0),
-        GroupBy::Playtime | GroupBy::InstallSize | GroupBy::Installed | GroupBy::CriticReviews | GroupBy::UserReviews | GroupBy::MyScore => {
-            rank(&a.0).cmp(&rank(&b.0))
-        }
+        GroupBy::Playtime
+        | GroupBy::InstallSize
+        | GroupBy::Installed
+        | GroupBy::CriticReviews
+        | GroupBy::UserReviews
+        | GroupBy::MyScore => rank(&a.0).cmp(&rank(&b.0)),
         _ => locale_cmp(&a.1, &b.1).then_with(|| a.0.cmp(&b.0)),
     });
     let field = by.as_str();

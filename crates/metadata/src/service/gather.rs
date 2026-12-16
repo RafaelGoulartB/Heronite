@@ -234,9 +234,7 @@ impl MetadataService {
             .collect();
         // A provider-only fetch still needs the shared store-review lookup.
         // Limit that lookup to the requested providers unless it was asked for directly.
-        game_view.review_providers = game.only_sources.as_ref()
-            .filter(|ids| !ids.iter().any(|id| id == "storeReviews"))
-            .cloned();
+        game_view.review_providers = game.only_sources.as_ref().filter(|ids| !ids.iter().any(|id| id == "storeReviews")).cloned();
         let game_view = game_view;
         let fields = self.fetch_fields(game);
         // A pictures source sees the game with the fields asked of it.
@@ -501,9 +499,10 @@ impl MetadataService {
             Some(fields) => !fields.is_empty(),
             None => args.only_fields.as_ref().is_none_or(|f| f.iter().any(|field| d.provides(field))),
         };
-        let source_wanted = args.only_sources.as_ref().is_none_or(|s| {
-            s.contains(&d.id) || (d.id == "storeReviews" && s.iter().any(|id| matches!(id.as_str(), "gog" | "epic")))
-        });
+        let source_wanted = args
+            .only_sources
+            .as_ref()
+            .is_none_or(|s| s.contains(&d.id) || (d.id == "storeReviews" && s.iter().any(|id| matches!(id.as_str(), "gog" | "epic"))));
         source_wanted && fields
     }
 }

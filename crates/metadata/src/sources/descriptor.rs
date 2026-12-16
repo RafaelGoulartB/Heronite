@@ -335,9 +335,10 @@ impl SourceGame {
             review_store_ids: BTreeMap::new(),
             review_providers: None,
             force_refresh: args.overwrite_existing == Some(true),
-            fetch_ratings: args.only_fields.as_ref().is_none_or(|fields| {
-                fields.iter().any(|field| field == heronite_data::reviews::COMMUNITY_RATINGS)
-            }),
+            fetch_ratings: args
+                .only_fields
+                .as_ref()
+                .is_none_or(|fields| fields.iter().any(|field| field == heronite_data::reviews::COMMUNITY_RATINGS)),
             metadata_store_id: crate::gamedb::store_key(args, overlay),
             igdb_id: args.igdb_id,
             lutris_slug: args.lutris_slug.clone(),

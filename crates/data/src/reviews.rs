@@ -1,7 +1,7 @@
 //! Provider-specific review and score results shown in the Collection.
 
-use serde::{Deserialize, Serialize};
 use heronite_i18n::tr;
+use serde::{Deserialize, Serialize};
 
 use crate::num::JsNum;
 
@@ -17,13 +17,8 @@ pub enum ScoreBand {
 }
 
 impl ScoreBand {
-    pub const ALL: [Self; 5] = [
-        Self::UniversalAcclaim,
-        Self::GenerallyFavorable,
-        Self::MixedOrAverage,
-        Self::GenerallyUnfavorable,
-        Self::OverwhelmingDislike,
-    ];
+    pub const ALL: [Self; 5] =
+        [Self::UniversalAcclaim, Self::GenerallyFavorable, Self::MixedOrAverage, Self::GenerallyUnfavorable, Self::OverwhelmingDislike];
 
     pub fn from_score(score: f64) -> Self {
         match score.round().clamp(0.0, 100.0) as u8 {
@@ -188,17 +183,12 @@ pub fn review_provider_order(provider: &str, critic: bool, native: Option<&str>)
 }
 
 /// The preferred available score in a review group.
-pub fn preferred_rating(
-    game: &crate::library::CollectionGame,
-    critic: bool,
-) -> Option<(&str, &IntegrationRating)> {
+pub fn preferred_rating(game: &crate::library::CollectionGame, critic: bool) -> Option<(&str, &IntegrationRating)> {
     let ratings = &game.metadata.as_deref()?.community_ratings;
     let native = native_review_provider(game);
     ratings
         .iter()
-        .filter(|(id, rating)| {
-            rating.score.is_some() && rating_available(game, id) && is_critic_rating(id, rating) == critic
-        })
+        .filter(|(id, rating)| rating.score.is_some() && rating_available(game, id) && is_critic_rating(id, rating) == critic)
         .min_by_key(|(id, _)| {
             let provider = id.split_once('.').map_or(id.as_str(), |(provider, _)| provider);
             (review_provider_order(provider, critic, native), usize::from(id.ends_with(".recent")), id.as_str())
@@ -218,9 +208,7 @@ pub fn provider_available(game: &crate::library::CollectionGame, provider: &str)
     let native = match provider {
         "steam" => game.source_label.starts_with("Steam") || game.runner == "steam",
         "gog" => game.runner == "gog" || game.source_label.eq_ignore_ascii_case("gog"),
-        "epic" => {
-            matches!(game.runner.as_str(), "legendary" | "epic") || game.source_label.eq_ignore_ascii_case("epic")
-        }
+        "epic" => matches!(game.runner.as_str(), "legendary" | "epic") || game.source_label.eq_ignore_ascii_case("epic"),
         other => game.runner.eq_ignore_ascii_case(other) || game.source_label.eq_ignore_ascii_case(other),
     };
     if native {
@@ -231,33 +219,23 @@ pub fn provider_available(game: &crate::library::CollectionGame, provider: &str)
         // A Steam id on the Collection game comes from an explicit local
         // Steam link (or a Steam-owned copy). IGDB's incidental Steam id is
         // only on the metadata record and must not expose Steam reviews.
-        return game
-            .steam_app_id
-            .as_deref()
-            .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
+        return game.steam_app_id.as_deref().is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
             || game.metadata.as_deref().is_some_and(crate::library::steam_id_is_a_link);
     }
     let Some(metadata) = game.metadata.as_deref() else { return false };
     if matches!(provider, "gog" | "epic") {
         // Store review lookups outside the native library must come from an
         // explicit user-selected source match, never a title-only guess.
-        return metadata
-            .extra
-            .get("sourceMatches")
-            .and_then(|matches| matches.get(provider))
-            .is_some_and(|matched| {
-                matched.get("pinned").and_then(serde_json::Value::as_bool) == Some(true)
-                    && matched.get("id").and_then(serde_json::Value::as_str).is_some_and(|id| !id.trim().is_empty())
-            });
+        return metadata.extra.get("sourceMatches").and_then(|matches| matches.get(provider)).is_some_and(|matched| {
+            matched.get("pinned").and_then(serde_json::Value::as_bool) == Some(true)
+                && matched.get("id").and_then(serde_json::Value::as_str).is_some_and(|id| !id.trim().is_empty())
+        });
     }
     if provider == "igdb" && metadata.igdb_id.is_some_and(|id| id.get() != 0.0) {
         return true;
     }
     if provider == "playnite" {
-        let seeded_from_playnite = metadata
-            .field_sources
-            .get(crate::reviews::COMMUNITY_RATINGS)
-            .is_some_and(|source| source == "playnite");
+        let seeded_from_playnite = metadata.field_sources.get(crate::reviews::COMMUNITY_RATINGS).is_some_and(|source| source == "playnite");
         let linked_in_overlay = game.meta.as_deref().is_some_and(|meta| {
             let id = meta.playnite_id.trim();
             let generated_id = format!("heroic_{}", game.app_name);
@@ -395,7 +373,6 @@ impl IntegrationRating {
         (!caption.is_some_and(|caption| label.eq_ignore_ascii_case(caption))).then_some(label)
     }
 }
-
 
 #[cfg(test)]
 mod display_tests {

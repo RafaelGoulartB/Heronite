@@ -376,8 +376,7 @@ fn local_day<Tz: chrono::TimeZone>(text: &str, tz: &Tz) -> Option<NaiveDate> {
 }
 
 fn integration_score(g: &CollectionGame, id: &str) -> Option<f64> {
-    crate::reviews::rating_available(g, id)
-        .then_some(())?;
+    crate::reviews::rating_available(g, id).then_some(())?;
     g.metadata.as_ref()?.community_ratings.get(id)?.score.map(|score| score.get())
 }
 

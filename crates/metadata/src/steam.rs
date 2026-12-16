@@ -255,16 +255,11 @@ fn fetch_review_rating(http: &Http, steam_app_id: &str, recent: bool) -> Option<
     let response = body.get("response").unwrap_or(&body);
     let summary = response.get("query_summary")?;
     let positive = summary.get("total_positive")?.as_u64()?;
-    let total = summary.get("total_reviews").and_then(Value::as_u64).or_else(|| {
-        positive.checked_add(summary.get("total_negative")?.as_u64()?)
-    })?;
+    let total =
+        summary.get("total_reviews").and_then(Value::as_u64).or_else(|| positive.checked_add(summary.get("total_negative")?.as_u64()?))?;
     let mut rating = IntegrationRating::from_review_counts(positive, total);
-    rating.score_label = summary
-        .get("review_score_desc")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|label| !label.is_empty())
-        .map(str::to_owned);
+    rating.score_label =
+        summary.get("review_score_desc").and_then(Value::as_str).map(str::trim).filter(|label| !label.is_empty()).map(str::to_owned);
     Some(rating)
 }
 
@@ -288,9 +283,9 @@ fn steam_review_ratings(
     let now = now_ms();
     let fresh = |entry: &Option<CachedReviewRating>| {
         !force_refresh
-            && entry.as_ref().is_some_and(|entry| {
-                (0..REVIEW_CACHE_MS).contains(&(now - entry.fetched_at)) && entry.rating.score_label.is_some()
-            })
+            && entry
+                .as_ref()
+                .is_some_and(|entry| (0..REVIEW_CACHE_MS).contains(&(now - entry.fetched_at)) && entry.rating.score_label.is_some())
     };
     if fresh(&cache.all_time) && fresh(&cache.recent) {
         return review_ratings(&cache);
@@ -312,13 +307,10 @@ fn steam_review_ratings(
 }
 
 fn review_ratings(cache: &SteamReviewCache) -> Vec<(&'static str, IntegrationRating)> {
-    [
-        (STEAM_REVIEWS_ALL_TIME, cache.all_time.as_ref()),
-        (STEAM_REVIEWS_RECENT, cache.recent.as_ref()),
-    ]
-    .into_iter()
-    .filter_map(|(field, rating)| rating.map(|v| (field, v.rating.clone())))
-    .collect()
+    [(STEAM_REVIEWS_ALL_TIME, cache.all_time.as_ref()), (STEAM_REVIEWS_RECENT, cache.recent.as_ref())]
+        .into_iter()
+        .filter_map(|(field, rating)| rating.map(|v| (field, v.rating.clone())))
+        .collect()
 }
 
 /// `fetchDetails`: asks for `language`, then English.

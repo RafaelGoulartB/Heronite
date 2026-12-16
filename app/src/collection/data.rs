@@ -15,10 +15,10 @@ use heronite_data::ui_state::UiState;
 use heronite_data::{CollectionGame, GroupBy, Library, SortMode, ViewQuery};
 
 use super::review_display::{provider_icon, score_name};
-use heronite_data::reviews::{display_scale, score_text};
 use super::vm::*;
 use crate::icons::Icon;
 use crate::theme;
+use heronite_data::reviews::{display_scale, score_text};
 use heronite_i18n::{tr, trn};
 
 fn parse_hex(hex: &str) -> Rgba {
@@ -88,17 +88,33 @@ fn caption(g: &CollectionGame, sort: SortMode, sort_metric: Option<&str>, o: &Or
         },
         SortMode::CriticReviews => category_rating_caption(g, true, &shown, &missing),
         SortMode::UserReviews => category_rating_caption(g, false, &shown, &missing),
-        SortMode::MetacriticScore => rating_caption(g, heronite_data::reviews::METACRITIC_SCORE, tr!("No Metacritic score"), &shown, &missing),
-        SortMode::IgdbCriticScore => rating_caption(g, heronite_data::reviews::IGDB_CRITIC_SCORE, tr!("No IGDB critic score"), &shown, &missing),
+        SortMode::MetacriticScore => {
+            rating_caption(g, heronite_data::reviews::METACRITIC_SCORE, tr!("No Metacritic score"), &shown, &missing)
+        }
+        SortMode::IgdbCriticScore => {
+            rating_caption(g, heronite_data::reviews::IGDB_CRITIC_SCORE, tr!("No IGDB critic score"), &shown, &missing)
+        }
         SortMode::IgdbUserRating => rating_caption(g, heronite_data::reviews::IGDB_USER_RATING, tr!("No IGDB rating"), &shown, &missing),
-        SortMode::GamedbCriticScore => rating_caption(g, heronite_data::reviews::GAMEDB_CRITIC_SCORE, tr!("No GameDB score"), &shown, &missing),
-        SortMode::PlayniteCriticScore => rating_caption(g, heronite_data::reviews::PLAYNITE_CRITIC_SCORE, tr!("No Playnite score"), &shown, &missing),
-        SortMode::LaunchboxCommunityRating => rating_caption(g, heronite_data::reviews::LAUNCHBOX_COMMUNITY_RATING, tr!("No LaunchBox rating"), &shown, &missing),
+        SortMode::GamedbCriticScore => {
+            rating_caption(g, heronite_data::reviews::GAMEDB_CRITIC_SCORE, tr!("No GameDB score"), &shown, &missing)
+        }
+        SortMode::PlayniteCriticScore => {
+            rating_caption(g, heronite_data::reviews::PLAYNITE_CRITIC_SCORE, tr!("No Playnite score"), &shown, &missing)
+        }
+        SortMode::LaunchboxCommunityRating => {
+            rating_caption(g, heronite_data::reviews::LAUNCHBOX_COMMUNITY_RATING, tr!("No LaunchBox rating"), &shown, &missing)
+        }
         SortMode::ManualScore => rating_caption(g, heronite_data::reviews::MANUAL_CRITIC_SCORE, tr!("No manual score"), &shown, &missing),
-        SortMode::SteamReviewsAllTime => rating_caption(g, heronite_data::reviews::STEAM_REVIEWS_ALL_TIME, tr!("No reviews"), &shown, &missing),
-        SortMode::SteamReviewsRecent => rating_caption(g, heronite_data::reviews::STEAM_REVIEWS_RECENT, tr!("No reviews"), &shown, &missing),
+        SortMode::SteamReviewsAllTime => {
+            rating_caption(g, heronite_data::reviews::STEAM_REVIEWS_ALL_TIME, tr!("No reviews"), &shown, &missing)
+        }
+        SortMode::SteamReviewsRecent => {
+            rating_caption(g, heronite_data::reviews::STEAM_REVIEWS_RECENT, tr!("No reviews"), &shown, &missing)
+        }
         SortMode::GogReviewsAllTime => rating_caption(g, heronite_data::reviews::GOG_REVIEWS_ALL_TIME, tr!("No reviews"), &shown, &missing),
-        SortMode::EpicReviewsAllTime => rating_caption(g, heronite_data::reviews::EPIC_REVIEWS_ALL_TIME, tr!("No reviews"), &shown, &missing),
+        SortMode::EpicReviewsAllTime => {
+            rating_caption(g, heronite_data::reviews::EPIC_REVIEWS_ALL_TIME, tr!("No reviews"), &shown, &missing)
+        }
         SortMode::CommunityRating => custom_rating_caption(g, sort_metric, &shown, &missing),
     })
 }
@@ -177,11 +193,14 @@ fn integration_review_url(g: &CollectionGame, id: &str, stored: Option<&str>) ->
     if id.starts_with("epic.") && g.game.runner == "legendary" {
         // A manually linked Epic product may differ from the library entry.
         // Its URL must come from the linked rating itself.
-        let linked = g.metadata.as_ref()
+        let linked = g
+            .metadata
+            .as_ref()
             .and_then(|md| md.extra.get("sourceMatches"))
             .and_then(|matches| matches.get("epic"))
             .and_then(|m| m.get("pinned"))
-            .and_then(serde_json::Value::as_bool) == Some(true);
+            .and_then(serde_json::Value::as_bool)
+            == Some(true);
         if linked {
             return None;
         }
@@ -203,16 +222,18 @@ fn integration_review_target(g: &CollectionGame, id: &str, stored: Option<&str>)
     if id.starts_with("gog.") {
         let valid_id = |id: &str| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit());
         // A pinned GOG match takes precedence over the native library entry.
-        let pinned = g.metadata.as_ref()
+        let pinned = g
+            .metadata
+            .as_ref()
             .and_then(|md| md.extra.get("sourceMatches"))
             .and_then(|matches| matches.get("gog"))
             .filter(|m| m.get("pinned").and_then(serde_json::Value::as_bool) == Some(true))
             .and_then(|m| m.get("id").and_then(serde_json::Value::as_str))
             .filter(|id| valid_id(id));
-        let native = (g.runner == "gog").then_some(g.app_name.as_str())
+        let native = (g.runner == "gog")
+            .then_some(g.app_name.as_str())
             .filter(|id| valid_id(id))
-            .or_else(|| g.meta.as_ref().filter(|m| m.source == "gog")
-                .and_then(|m| m.store_game_id.as_deref()).filter(|id| valid_id(id)));
+            .or_else(|| g.meta.as_ref().filter(|m| m.source == "gog").and_then(|m| m.store_game_id.as_deref()).filter(|id| valid_id(id)));
         return pinned.or(native).map(|id| ReviewTarget::GogProduct(id.to_owned().into()));
     }
     integration_review_url(g, id, stored).map(ReviewTarget::Url)
@@ -471,9 +492,7 @@ pub(super) fn focus_vm(lib: &Library, wiki: &WikiCache, g: &CollectionGame, play
                 continue;
             }
             let critic = heronite_data::reviews::is_critic_rating(id, rating);
-            let average = rating
-                .kind
-                .or_else(|| heronite_data::reviews::definition(id).map(|definition| definition.kind))
+            let average = rating.kind.or_else(|| heronite_data::reviews::definition(id).map(|definition| definition.kind))
                 == Some(heronite_data::reviews::RatingKind::AverageRating)
                 || (rating.score_scale.is_some() && rating.positive_reviews.is_none());
             let detail = rating.total_reviews.map(|total| {
@@ -504,9 +523,7 @@ pub(super) fn focus_vm(lib: &Library, wiki: &WikiCache, g: &CollectionGame, play
         // no user rating. Never substitute the critic aggregate for a rating
         // from players.
         let igdb = heronite_data::reviews::IGDB_USER_RATING;
-        if heronite_data::reviews::rating_available(g, igdb)
-            && !community_ratings.iter().any(|rating| rating.id.as_ref() == igdb)
-        {
+        if heronite_data::reviews::rating_available(g, igdb) && !community_ratings.iter().any(|rating| rating.id.as_ref() == igdb) {
             if let Some(critic) = metadata.community_ratings.get(heronite_data::reviews::IGDB_CRITIC_SCORE) {
                 community_ratings.push(CommunityRatingVm {
                     id: igdb.into(),

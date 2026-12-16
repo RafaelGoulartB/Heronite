@@ -300,9 +300,8 @@ impl CollectionView {
         let revision = if self.facts.scores_loaded { self.facts.score_revision } else { 0 };
         let paths = self.data_paths.clone();
         cx.spawn(async move |this, cx| {
-            let (mut stars, mut scores) = cx
-                .background_spawn(async move { (ratings::load(&paths), ratings::load_my_scores(&paths)) })
-                .await;
+            let (mut stars, mut scores) =
+                cx.background_spawn(async move { (ratings::load(&paths), ratings::load_my_scores(&paths)) }).await;
             this.update(cx, |this, cx| {
                 let facts = &mut this.facts;
                 if facts.score_load_generation != generation {
@@ -310,12 +309,20 @@ impl CollectionView {
                 }
                 for (key, _) in facts.score_edits.iter().filter(|(_, rev)| **rev > revision) {
                     match facts.ratings.as_ref().and_then(|map| map.get(key)).copied() {
-                        Some(value) => { stars.insert(key.clone(), value); }
-                        None => { stars.remove(key); }
+                        Some(value) => {
+                            stars.insert(key.clone(), value);
+                        }
+                        None => {
+                            stars.remove(key);
+                        }
                     }
                     match facts.my_scores.as_ref().and_then(|map| map.get(key)).copied() {
-                        Some(value) => { scores.insert(key.clone(), value); }
-                        None => { scores.remove(key); }
+                        Some(value) => {
+                            scores.insert(key.clone(), value);
+                        }
+                        None => {
+                            scores.remove(key);
+                        }
                     }
                 }
                 facts.ratings = Some(stars);
@@ -403,9 +410,7 @@ impl CollectionView {
         self.refresh_personal_score_groups();
         let paths = self.data_paths.clone();
         cx.spawn(async move |this, cx| {
-            let res = cx
-                .background_spawn(async move { keys.iter().try_for_each(|k| ratings::clear_my_score(&paths, k)) })
-                .await;
+            let res = cx.background_spawn(async move { keys.iter().try_for_each(|k| ratings::clear_my_score(&paths, k)) }).await;
             if let Err(err) = res {
                 this.update(cx, |this, cx| this.show_toast(tr!("Could not save the rating: {err}", err = format!("{err:#}")), true, cx))
                     .ok();
@@ -417,11 +422,7 @@ impl CollectionView {
 
     /// Clicking the selected value clears it; clicking another value sets it.
     pub(super) fn toggle_my_score(&mut self, key: &str, score: u8, cx: &mut Context<Self>) {
-        let current = self
-            .facts
-            .my_score(key)
-            .map(|record| record.score)
-            .or_else(|| self.facts.rating(key).map(|stars| stars * 2));
+        let current = self.facts.my_score(key).map(|record| record.score).or_else(|| self.facts.rating(key).map(|stars| stars * 2));
         if current == Some(score) {
             self.clear_my_score(key, cx);
         } else {

@@ -31,9 +31,16 @@ fn ids<'a>(list: impl Iterator<Item = &'a SourceDescriptor>) -> Vec<&'a str> {
 fn lookups_keep_the_provider_order() {
     let reg = registry();
     let lookups: Vec<&str> = reg.lookups().map(|s| s.descriptor().id.as_str()).collect();
-    assert_eq!(lookups, ["igdb", "steam", "store", "storeReviews", "gog", "epic", "lutris", "playnite", "launchbox", "steamgriddb", "libretro", "gamedb"]);
+    assert_eq!(
+        lookups,
+        ["igdb", "steam", "store", "storeReviews", "gog", "epic", "lutris", "playnite", "launchbox", "steamgriddb", "libretro", "gamedb"]
+    );
     let online: Vec<&str> = reg.lookups().map(|s| s.descriptor()).filter(|d| d.network).map(|d| d.id.as_str()).collect();
-    assert_eq!(online, ["igdb", "steam", "storeReviews", "lutris", "steamgriddb", "libretro", "gamedb"], "the sources that use the network");
+    assert_eq!(
+        online,
+        ["igdb", "steam", "storeReviews", "lutris", "steamgriddb", "libretro", "gamedb"],
+        "the sources that use the network"
+    );
     assert_eq!(
         ids(reg.descriptors()),
         [

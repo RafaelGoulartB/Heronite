@@ -266,8 +266,8 @@ pub fn restore_details(paths: &DataPaths, before: &DetailsBefore) -> Result<()> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use heronite_data::num::JsNum;
     use heronite_data::json_store::read_value;
+    use heronite_data::num::JsNum;
 
     fn patch(f: impl FnOnce(&mut DetailsPatch)) -> DetailsPatch {
         let mut p = DetailsPatch { app_name: "g".into(), runner: "sideload".into(), ..Default::default() };

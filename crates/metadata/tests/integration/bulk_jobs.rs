@@ -701,10 +701,7 @@ fn fill_asks_only_the_sources_of_the_missing_fields() {
     let mut md = mixed_portal();
     md.release_date = Some("2011".into());
     md.series = Some("Portal".into());
-    md.community_ratings.insert(
-        heronite_data::reviews::IGDB_CRITIC_SCORE.into(),
-        heronite_data::reviews::IntegrationRating::score(95.0),
-    );
+    md.community_ratings.insert(heronite_data::reviews::IGDB_CRITIC_SCORE.into(), heronite_data::reviews::IntegrationRating::score(95.0));
     md.cover_url = Some("https://c".into());
     md.hero_url = Some("https://h".into());
     md.age_ratings = serde_json::from_value(json!([{"system": "esrb", "rating": "E10"}])).unwrap();

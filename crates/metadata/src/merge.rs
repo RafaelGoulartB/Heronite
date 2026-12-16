@@ -145,11 +145,7 @@ pub fn copy_field(from: Option<&CollectionGameMetadata>, target: &mut Collection
         }
     }
     if field == COMMUNITY_RATINGS {
-        crate::record::set_manually_cleared(
-            target,
-            field,
-            from.is_some_and(|md| crate::record::is_manually_cleared(md, field)),
-        );
+        crate::record::set_manually_cleared(target, field, from.is_some_and(|md| crate::record::is_manually_cleared(md, field)));
     }
 }
 
@@ -232,8 +228,8 @@ pub fn merge_metadata(args: MergeArgs<'_>) -> CollectionGameMetadata {
             next.field_sources.insert(field.to_owned(), kept);
             continue;
         }
-        let is_manual_clear = field == COMMUNITY_RATINGS
-            && args.current.is_some_and(|current| crate::record::is_manually_cleared(current, field));
+        let is_manual_clear =
+            field == COMMUNITY_RATINGS && args.current.is_some_and(|current| crate::record::is_manually_cleared(current, field));
         let locked_manual = pick.is_none()
             && args.preserve_manual
             && (is_manual_clear

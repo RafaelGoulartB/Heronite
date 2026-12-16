@@ -261,7 +261,8 @@ fn stamp_local_changes(local: &LocalLibrary, ledger: &mut Ledger, me: &DeviceInf
                     Stamp { clock: 0, at, device: me.id.clone() }
                 }
             };
-            lg.fields.insert(field.key().to_owned(), Stamped { value, stamp, my_score: if field == Field::Rating { g.my_score } else { None } });
+            lg.fields
+                .insert(field.key().to_owned(), Stamped { value, stamp, my_score: if field == Field::Rating { g.my_score } else { None } });
         }
         if publish_edits && lg.published_minutes.is_some_and(|before| g.playtime.minutes < before) {
             *clock += 1;

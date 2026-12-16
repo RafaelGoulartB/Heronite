@@ -54,8 +54,7 @@ impl CollectionView {
         self.open_external(
             move || {
                 let http = heronite_metadata::Http::default();
-                let url = heronite_metadata::store_reviews::gog_review_url(&http, &product_id)
-                    .map_err(|err| format!("{err:#}"))?;
+                let url = heronite_metadata::store_reviews::gog_review_url(&http, &product_id).map_err(|err| format!("{err:#}"))?;
                 xdg_open(&url)
             },
             cx,

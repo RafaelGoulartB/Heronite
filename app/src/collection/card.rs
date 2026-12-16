@@ -706,21 +706,15 @@ pub(super) fn caption_line(vm: &CardVm) -> Div {
         })
         .map(|d| match &c.score {
             Some(score) => d.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(5.))
-                    .min_w_0()
-                    .child(div().min_w_0().truncate().child(c.text.clone()))
-                    .child(
-                        div()
-                            .flex_none()
-                            .px(px(6.))
-                            .rounded_full()
-                            .bg(super::focus_left::score_color_background(score.normalized))
-                            .text_color(theme::readable(super::focus_left::score_color(score.normalized)))
-                            .child(score.value.clone()),
-                    ),
+                div().flex().items_center().gap(px(5.)).min_w_0().child(div().min_w_0().truncate().child(c.text.clone())).child(
+                    div()
+                        .flex_none()
+                        .px(px(6.))
+                        .rounded_full()
+                        .bg(super::focus_left::score_color_background(score.normalized))
+                        .text_color(theme::readable(super::focus_left::score_color(score.normalized)))
+                        .child(score.value.clone()),
+                ),
             ),
             None => d.child(div().min_w_0().truncate().child(c.text.clone())),
         })

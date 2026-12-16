@@ -112,10 +112,11 @@ impl SourceRegistry {
                 }
                 // IGDB was already a source, but its community rating only
                 // joined this field after earlier custom priorities existed.
-                if field == heronite_data::reviews::COMMUNITY_RATINGS && default.iter().any(|id| id == "igdb") {
-                    if !list.iter().any(|id| id == "igdb") {
-                        list.push("igdb".into());
-                    }
+                if field == heronite_data::reviews::COMMUNITY_RATINGS
+                    && default.iter().any(|id| id == "igdb")
+                    && !list.iter().any(|id| id == "igdb")
+                {
+                    list.push("igdb".into());
                 }
                 self.with_extensions(m, field, list)
             }

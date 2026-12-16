@@ -577,11 +577,20 @@ impl SteamSource {
     }
 
     fn app(&self, ctx: &SourceContext<'_>, game: &SourceGame, id: Option<&str>, matched_by: MatchedBy) -> Lookup<MetadataCandidate> {
-        let fetch_ratings = game.fetch_ratings
-            && crate::sources::is_field_on(ctx.settings(), STEAM, heronite_data::reviews::COMMUNITY_RATINGS);
+        let fetch_ratings =
+            game.fetch_ratings && crate::sources::is_field_on(ctx.settings(), STEAM, heronite_data::reviews::COMMUNITY_RATINGS);
         steam::fetch_steam_metadata(
-            ctx.paths, ctx.http, &self.state, &game.app_name, &game.runner, id, game.language.as_deref(), game.force_refresh, fetch_ratings,
-        ).map(|md| {
+            ctx.paths,
+            ctx.http,
+            &self.state,
+            &game.app_name,
+            &game.runner,
+            id,
+            game.language.as_deref(),
+            game.force_refresh,
+            fetch_ratings,
+        )
+        .map(|md| {
             let id = md.steam_app_id.clone();
             candidate(self.d, matched_by)(md).with_id(id)
         })
@@ -600,9 +609,7 @@ impl MetadataSource for StoreSource {
 
     fn lookup(&self, ctx: &SourceContext<'_>, game: &SourceGame) -> Lookup<MetadataCandidate> {
         let (app, runner) = (game.app_name.as_str(), game.runner.as_str());
-        local(self.stores.find(ctx.paths, runner, app).map(|g| {
-            metadata_from_store_game(app, runner, &g)
-        }))
+        local(self.stores.find(ctx.paths, runner, app).map(|g| metadata_from_store_game(app, runner, &g)))
             .map(candidate(self.d, MatchedBy::Game))
     }
 }
@@ -675,14 +682,16 @@ impl MetadataSource for StoreReviewsSource {
                 && crate::sources::is_on(ctx.settings(), source)
                 && crate::sources::is_field_on(ctx.settings(), source, heronite_data::reviews::COMMUNITY_RATINGS)
         };
-        crate::store_reviews::for_game(ctx.paths, ctx.http, &store_game, &game.review_store_ids, &enabled, game.force_refresh).and_then(|community_ratings| {
-            if community_ratings.is_empty() {
-                return Lookup::NotFound;
-            }
-            let mut metadata = crate::util::blank_metadata(&game.app_name, &game.runner);
-            metadata.community_ratings = community_ratings;
-            Lookup::Found(candidate(self.d, MatchedBy::Game)(metadata))
-        })
+        crate::store_reviews::for_game(ctx.paths, ctx.http, &store_game, &game.review_store_ids, &enabled, game.force_refresh).and_then(
+            |community_ratings| {
+                if community_ratings.is_empty() {
+                    return Lookup::NotFound;
+                }
+                let mut metadata = crate::util::blank_metadata(&game.app_name, &game.runner);
+                metadata.community_ratings = community_ratings;
+                Lookup::Found(candidate(self.d, MatchedBy::Game)(metadata))
+            },
+        )
     }
 }
 
