@@ -12,6 +12,7 @@ anyhow = "1"
 ashpd = { version = "0.13", default-features = false }
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+des = "0.8"
 dirs = "6"
 embed-resource = "3"
 flate2 = "1"
@@ -28,6 +29,7 @@ quick-xml = "0.41"
 regex = "1"
 regex-syntax = "0.8"
 roxmltree = "0.21"
+ring = { version = "0.17", default-features = false }
 rquickjs = { version = "=0.14.0", default-features = false, features = ["std"] }
 rusqlite = { version = "0.40", features = ["bundled"] }
 semver = "1"

@@ -1,17 +1,23 @@
-//! Ubisoft Connect: its games from the registry (`Ubisoft\Launcher\Installs`), its sign-in from `ConnectSecureStorage.dat`.
+//! Ubisoft Connect: its games from the registry (`Ubisoft\Launcher\Installs`), its sign-in from `ConnectSecureStorage.dat`
+//! and the account's name from `user.vdat` (`user.dat` before version 175).
 
 use std::collections::HashSet;
 use std::path::Path;
 
 use crate::files::{last_part, UNINSTALL};
 use crate::pbuf::{Fields, Value};
+use crate::place::User;
+use crate::ubisoft_vdat::{self, Unsealer};
 use crate::winpath::join_ci;
 use crate::{Account, ClientGame, Place};
 
 /// The key of each game the launcher installed, in the 32-bit view (where the launcher writes it) and in the native one.
 const INSTALLS: [&str; 2] = ["Software\\Wow6432Node\\Ubisoft\\Launcher\\Installs", "Software\\Ubisoft\\Launcher\\Installs"];
 const STORAGE: &str = "AppData/Local/Ubisoft Game Launcher/ConnectSecureStorage.dat";
+const LOCAL: &str = "AppData/Local/Ubisoft Game Launcher";
 const USER_DAT: &str = "AppData/Local/Ubisoft Game Launcher/user.dat";
+/// `user.dat` encrypted, since version 175 (which may leave the old one behind).
+const USER_VDAT: &str = "AppData/Local/Ubisoft Game Launcher/user.vdat";
 /// In the secure storage while the account is remembered.
 const REMEMBER_ME: &[u8] = b"RememberMeTicket";
 /// The first byte of `uplay_install.state` once the game is installed.
@@ -63,12 +69,23 @@ pub fn account(place: &Place) -> Account {
     for user in place.users() {
         let Ok(storage) = std::fs::read(user.path(STORAGE)) else { continue };
         if storage.windows(REMEMBER_ME.len()).any(|w| w == REMEMBER_ME) {
-            let name = std::fs::read(user.path(USER_DAT)).ok().and_then(|dat| account_name(&dat));
+            let name = user_file(&user, place).and_then(|dat| account_name(&dat));
             return Account::SignedIn(name);
         }
         out = Account::SignedOut;
     }
     out
+}
+
+/// The account's message: `user.vdat` decrypted, else `user.dat`.
+fn user_file(user: &User, place: &Place) -> Option<Vec<u8>> {
+    let encrypted = user.path(USER_VDAT);
+    if !encrypted.is_file() {
+        return std::fs::read(user.path(USER_DAT)).ok();
+    }
+    ubisoft_vdat::read(&encrypted, &[user.path(LOCAL)], &Unsealer::of(place))
+        .inspect_err(|e| log::warn!("Ubisoft Connect: the account's name could not be read: {e:#}"))
+        .ok()
 }
 
 /// The username (field 1 of `user.dat`), else the email (field 5), when the file is a message and they read as a name.
@@ -153,5 +170,28 @@ mod tests {
             ]
         );
         assert_eq!(games[0].folder.as_deref(), Some(games_dir.join("Far Cry 3").as_path()));
+    }
+
+    fn user_dat(name: &str, email: &str) -> Vec<u8> {
+        crate::pbuf::tests::Writer::default().text(1, name).num(2, 7).text(5, email).0
+    }
+
+    const SIGNED_IN: &[u8] = b"\x00RememberMeTicket\x00";
+
+    #[test]
+    fn the_account_name_from_user_vdat_over_a_stale_user_dat() {
+        use crate::ubisoft_vdat::tests::{prefix_with_key, seal, KEY, KEY_ID};
+        let (prefix, local) = prefix_with_key("rafa");
+        let place = Place::Prefix(prefix.path().to_path_buf());
+        put(&local.join("ConnectSecureStorage.dat"), SIGNED_IN);
+        put(&local.join("user.dat"), user_dat("OldName", "old@example.com"));
+        assert_eq!(account(&place), Account::SignedIn(Some("OldName".into())), "before 175");
+
+        put(&local.join("user.vdat"), seal(&user_dat("NewName", "new@example.com"), KEY_ID, &KEY, [4; 12]));
+        assert_eq!(account(&place), Account::SignedIn(Some("NewName".into())));
+
+        // Unreadable: still signed in, without a name (not the stale one).
+        put(&local.join("user.vdat"), seal(&user_dat("NewName", ""), KEY_ID, &[1; 32], [4; 12]));
+        assert_eq!(account(&place), Account::SignedIn(None));
     }
 }

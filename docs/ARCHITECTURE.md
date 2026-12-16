@@ -479,9 +479,10 @@ the menus and "Ask how to play" follow that order and names. A game listed in th
   `system.reg` / `user.reg`), `winpath` (`C:\` paths through `dosdevices`,
   ignoring case), and one module per client (`battlenet`: the Agent's
   `product.db` protobuf and `Battle.net.config`; `ea`: `installerdata.xml`
-  of each game; `ubisoft`: its `Installs` keys and
-  `ConnectSecureStorage.dat`, and `ubisoft_library` the account's library
-  from its cache; `rockstar`: its uninstall and `Rockstar
+  of each game; `ubisoft`: its `Installs` keys,
+  `ConnectSecureStorage.dat` and the account's name (`user.vdat`, else
+  `user.dat`), `ubisoft_library` the account's library from its cache and
+  `ubisoft_vdat` the client's encrypted files; `rockstar`: its uninstall and `Rockstar
   Games` keys and the Social Club profiles). `games_folder` is the folder
   out of the prefix a client installs its games to, when one is chosen on
   its page: shown to Proton with the shared folders, with the ones it had
@@ -536,13 +537,24 @@ the menus and "Ask how to play" follow that order and names. A game listed in th
   older versions; in the prefix on Linux), `configuration/configurations`
   (a protobuf record per product the client knows, with its YAML) and the
   newest `ownership/<account>` (what the account owns, after a 264-byte
-  header), as Playnite's and GOG Galaxy's integrations do. The games the
+  header), as Playnite's and GOG Galaxy's integrations do. Since version 175
+  the client writes them encrypted instead, as `configurations.vdat` and
+  `ownership/<account>.vdat` (its ownership message with no header), and
+  may leave the old files beside them, frozen: a `.vdat` file always wins.
+  A `.vdat` file is a protobuf envelope (key id, nonce, tag, ciphertext)
+  around AES-256-GCM; its key, `store/<key id>.bin` in the client's folder,
+  is sealed by `CryptProtectData`. On Windows DPAPI unseals it; in a prefix
+  it is Wine's `CryptProtectData`, which `ubisoft_vdat` undoes without Wine
+  (3DES with a key from the prefix's Windows user name, a constant of
+  Wine's and the blob's salt; each user folder of the prefix is tried, then
+  `steamuser`). The games the
   account bought (not expired, not a trial, not lent by Ubisoft+), that are no DLC (`is_ulc`,
   another product's `addons`), not another platform's
   (`third_party_platform`), have something to start and a name (a
   `localizations.default` key resolved) go through `owned::sync` under the
   installed copy's app name (`ubisoft_<product id>`). A cache that is missing
-  or unreadable changes nothing.
+  or unreadable changes nothing (an unreadable one is logged as a warning),
+  and the installed games still sync.
 
 - **heronite-steam:** Steam games keep launching through Steam
   (`steam://rungameid`), with Steam's Proton and prefix, unless Settings → General → "Steam launch command"

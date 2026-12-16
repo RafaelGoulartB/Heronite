@@ -17,6 +17,7 @@ pub mod winpath;
 mod files;
 mod pbuf;
 mod spawn;
+mod ubisoft_vdat;
 mod xml;
 
 use std::path::{Path, PathBuf};
