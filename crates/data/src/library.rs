@@ -497,6 +497,9 @@ pub struct Library {
     index: HashMap<String, usize>,
     files: Vec<PathBuf>,
     stamp: FileStamp,
+    /// Games hidden in Heroic were left out of [`Self::games`] (loaded
+    /// without them, and there are some).
+    hidden_left_out: bool,
 }
 
 fn js_truthy(value: &Value) -> bool {
@@ -771,6 +774,7 @@ impl Library {
         let index = games.iter().enumerate().map(|(i, g)| (g.key.clone(), i)).collect();
         let copies = crate::copies::groups(&games, &CopiesFile::read(paths));
         Ok(Library {
+            hidden_left_out: !left_out.is_empty(),
             copies,
             paths: paths.clone(),
             date_locale: DateLocale::from_language(&settings.language),
@@ -782,6 +786,12 @@ impl Library {
             files,
             stamp,
         })
+    }
+
+    /// Whether games hidden in Heroic were left out (see [`Library::load_with`]):
+    /// a reader that must see every game loads it again with them.
+    pub fn hidden_left_out(&self) -> bool {
+        self.hidden_left_out
     }
 
     /// A game by its `runner_appName` key.
@@ -1014,6 +1024,8 @@ mod tests {
         let with_hidden = Library::load_with(&paths, true).unwrap();
         let keys: Vec<_> = with_hidden.games.iter().map(|g| (g.key.as_str(), g.hidden)).collect();
         assert_eq!(keys, [("sideload_a", false), ("sideload_h", true), ("legendary_a", false), ("gog_g", false)]);
+        assert!(lib.hidden_left_out(), "the hidden game was left out");
+        assert!(!with_hidden.hidden_left_out());
         assert!(!lib.changed_on_disk());
         let stamp = lib.stamp();
         drop(with_hidden);
@@ -1022,6 +1034,7 @@ mod tests {
         assert!(lib.changed_on_disk());
         drop(lib);
         assert!(stamp.changed_on_disk());
+        assert!(!Library::load(&paths).unwrap().hidden_left_out(), "nothing hidden, nothing left out");
     }
 
     #[test]

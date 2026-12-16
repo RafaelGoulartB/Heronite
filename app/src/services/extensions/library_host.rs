@@ -9,7 +9,7 @@ use heronite_data::focus::effective_install_path;
 use heronite_data::install_origins::canonicalize_prefix;
 use heronite_data::library::{CollectionGame, Library};
 use heronite_data::smart_groups::{Facts, SmartGroups};
-use heronite_data::DataPaths;
+use heronite_data::{AppPaths, DataPaths};
 use heronite_ext::hui::Tone;
 use heronite_ext::library_host::{
     AchievementRecord, GameQuery, GameRecord, GridPolicyPatch, HardwareInfo, LibraryChange, LibraryHost, NamedItem, NotificationRequest,
@@ -43,6 +43,8 @@ pub(super) const METADATA_FIELDS: &[&str] = &[
 
 pub struct AppLibraryHost {
     pub(super) paths: DataPaths,
+    /// Where the PIN of the hidden games is kept ([`LibraryHost::hidden_locked`]).
+    app_paths: AppPaths,
     library: RwLock<Option<Arc<Library>>>,
     actions: UnboundedSender<ExtAppAction>,
     /// `(game key, field)` → the extension that wrote it, and when.
@@ -51,10 +53,12 @@ pub struct AppLibraryHost {
 
 impl AppLibraryHost {
     pub fn new(paths: DataPaths, actions: UnboundedSender<ExtAppAction>) -> Self {
-        Self { paths, library: RwLock::new(None), actions, recent: Default::default() }
+        Self { app_paths: AppPaths::for_data(&paths), paths, library: RwLock::new(None), actions, recent: Default::default() }
     }
 
-    /// Keeps `lib` as the library reads use; gives the one it replaces.
+    /// Keeps `lib` as the library reads use (every game, hidden ones too: the
+    /// broker leaves them out for the extensions that may not see them); gives
+    /// the one it replaces.
     pub fn set_library(&self, lib: Arc<Library>) -> Option<Arc<Library>> {
         self.library.write().unwrap_or_else(|e| e.into_inner()).replace(lib)
     }
@@ -64,7 +68,7 @@ impl AppLibraryHost {
         if let Some(lib) = self.library.read().unwrap_or_else(|e| e.into_inner()).clone() {
             return Ok(lib);
         }
-        let lib = Arc::new(Library::load(&self.paths).map_err(|e| format!("the library could not be read: {e:#}"))?);
+        let lib = Arc::new(Library::load_with(&self.paths, true).map_err(|e| format!("the library could not be read: {e:#}"))?);
         Ok(self.library.write().unwrap_or_else(|e| e.into_inner()).get_or_insert(lib).clone())
     }
 
@@ -396,6 +400,10 @@ impl LibraryHost for AppLibraryHost {
     fn stop_command(&self, key: &str) -> Result<(), String> {
         self.game(key)?;
         self.send(ExtAppAction::Stop(key.to_owned()))
+    }
+
+    fn hidden_locked(&self) -> bool {
+        !crate::services::hidden_lock::open(&self.app_paths)
     }
 
     fn hardware(&self) -> Result<Option<HardwareInfo>, String> {

@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use serde_json::json;
 
@@ -27,6 +27,7 @@ struct Fake {
     paths_asked: Mutex<Vec<PathBuf>>,
     added: Mutex<Vec<SideloadSpec>>,
     hardware: Mutex<Option<HardwareInfo>>,
+    locked: AtomicBool,
 }
 
 impl LibraryHost for Fake {
@@ -34,7 +35,11 @@ impl LibraryHost for Fake {
         Ok(self.games.lock().iter().find(|g| g.key == key).cloned())
     }
     fn query_games(&self, q: &GameQuery) -> Result<Vec<GameRecord>, String> {
-        self.noop.query_games(q)
+        let hidden = q.filter.as_ref().and_then(|f| f.get("hidden")).and_then(Value::as_bool);
+        Ok(self.games.lock().iter().filter(|g| hidden.is_none_or(|h| g.hidden == h)).cloned().collect())
+    }
+    fn hidden_locked(&self) -> bool {
+        self.locked.load(Ordering::SeqCst)
     }
     fn list_statuses(&self) -> Result<Vec<NamedItem>, String> {
         Ok(Vec::new())
@@ -314,4 +319,66 @@ fn find_by_path_needs_games_and_keeps_hidden_games_hidden() {
     let (r, _, handle) = rig_with_folder(&LOCAL.replace(r#"read = ["games"]"#, "read = []"));
     let e = r.call("games.findByPath", json!({ "handle": handle }), 1).unwrap_err();
     assert!(e.contains("library.read.games"), "{e}");
+}
+
+/// The keys `games.query` gives, in order.
+fn queried(r: &Rig) -> Vec<String> {
+    let got = r.call("games.query", Value::Null, 1).unwrap();
+    got.as_array().unwrap().iter().map(|g| g["key"].as_str().unwrap().to_owned()).collect()
+}
+
+fn with_a_hidden_game(read: &str) -> Rig {
+    let r = rig(&format!("[permissions.library]\nread = {read}\n[permissions.launch]\ncontrol = true\n"));
+    r.host.games.lock().extend([
+        GameRecord { key: "shown".into(), ..Default::default() },
+        GameRecord { key: "secret".into(), hidden: true, ..Default::default() },
+    ]);
+    r.with_gesture(1);
+    r
+}
+
+#[test]
+fn library_read_hidden_sees_the_hidden_games() {
+    let r = with_a_hidden_game(r#"["games", "hidden"]"#);
+    assert_eq!(queried(&r), ["shown", "secret"]);
+    let got = r.call("games.get", json!({ "key": "secret" }), 1).unwrap();
+    assert_eq!((got["key"].as_str(), got["hidden"].as_bool()), (Some("secret"), Some(true)));
+    assert!(r.broker.game_for("gate-demo", "secret").is_some());
+    r.call("launch.start", json!({ "key": "secret" }), 1).unwrap();
+    assert_eq!(*r.host.started.lock(), ["secret"]);
+}
+
+#[test]
+fn without_library_read_hidden_a_hidden_game_is_not_there() {
+    let r = with_a_hidden_game(r#"["games"]"#);
+    assert_eq!(queried(&r), ["shown"]);
+    let asked_hidden = r.call("games.query", json!({ "filter": { "hidden": true } }), 1).unwrap();
+    assert!(asked_hidden.as_array().unwrap().iter().all(|g| g["key"] != "secret"), "asking for hidden games gives none: {asked_hidden}");
+    assert_eq!(r.call("games.get", json!({ "key": "secret" }), 1).unwrap(), Value::Null);
+    assert!(r.broker.game_for("gate-demo", "secret").is_none());
+    for (op, args) in [
+        ("launch.start", json!({ "key": "secret" })),
+        ("launch.stop", json!({ "key": "secret" })),
+        ("games.applyBatch", json!({ "changes": [{ "gameKey": "secret", "favourite": true }] })),
+    ] {
+        let e = r.call(op, args, 1).unwrap_err();
+        assert!(e.contains("no game secret"), "{op}: {e}");
+    }
+    r.with_gesture(2);
+    let e = r.call("app.openMetadataEditor", json!({ "key": "secret" }), 2).unwrap_err();
+    assert!(e.contains("no game secret"), "{e}");
+    assert!(r.host.started.lock().is_empty() && r.host.opened.lock().is_empty());
+    r.call("launch.start", json!({ "key": "shown" }), 1).unwrap();
+    assert_eq!(*r.host.started.lock(), ["shown"]);
+}
+
+#[test]
+fn hidden_games_behind_the_pin_stay_out_until_it_is_typed() {
+    let r = with_a_hidden_game(r#"["games", "hidden"]"#);
+    r.host.locked.store(true, Ordering::SeqCst);
+    assert_eq!(queried(&r), ["shown"]);
+    assert_eq!(r.call("games.get", json!({ "key": "secret" }), 1).unwrap(), Value::Null);
+    assert!(r.call("launch.start", json!({ "key": "secret" }), 1).is_err());
+    r.host.locked.store(false, Ordering::SeqCst);
+    assert_eq!(queried(&r), ["shown", "secret"]);
 }

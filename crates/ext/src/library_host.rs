@@ -276,6 +276,12 @@ pub trait LibraryHost: Send + Sync {
     fn game_achievements(&self, key: &str) -> Result<Vec<AchievementRecord>, String>;
     fn stats_period(&self, days: u32) -> Result<PeriodStats, String>;
     fn cover_path(&self, key: &str) -> Result<Option<PathBuf>, String>;
+    /// Whether the hidden games are locked now (behind a PIN not typed this
+    /// run): `library.read.hidden` then reads none of them, as if it were not
+    /// granted. The library itself still has them, flagged hidden.
+    fn hidden_locked(&self) -> bool {
+        false
+    }
     fn find_games_by_path(&self, path: &Path) -> Result<Vec<String>, String> {
         let _ = path;
         Ok(Vec::new())

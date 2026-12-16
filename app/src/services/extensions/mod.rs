@@ -217,6 +217,8 @@ pub struct ExtensionsService {
     next_surface: u64,
     /// The library was handed over at least once ([`Self::library_loaded`]).
     library_seen: bool,
+    /// Bumped by each library the Collection hands over; a full read of an older one that ends later is dropped.
+    library_generation: u64,
     /// Events are queued and a flush is on its way.
     flush_scheduled: bool,
     /// Bumped by each read of the installed extensions; an older one that ends later is dropped.
@@ -354,6 +356,7 @@ impl ExtensionsService {
             surfaces: BTreeMap::new(),
             next_surface: 1,
             library_seen: false,
+            library_generation: 0,
             flush_scheduled: false,
             generation: 0,
             seen_epoch: Cell::new(0),
