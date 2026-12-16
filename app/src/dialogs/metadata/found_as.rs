@@ -4,7 +4,7 @@ use heronite_data::source_prefs::ids::GAMEDB;
 use heronite_i18n::tr;
 use heronite_metadata::{MetadataPreview, NotAsked, SourceAnswer, SourceState};
 
-use super::{Busy, MetadataDialog};
+use super::{Busy, MetadataDialog, STORE_SOURCE};
 use crate::dialogs::metadata_update::words;
 use crate::dialogs::DialogEvent;
 use crate::icons::Icon;
@@ -81,7 +81,7 @@ impl MetadataDialog {
     /// found. The whole of it (title, year, platform, how) in the tooltip.
     fn source_row(&self, state: &SourceState, agreed: Option<&Agreed>, cx: &mut Context<Self>) -> Stateful<Div> {
         let id = state.source.clone();
-        let name = words::source_name(&self.service, &id);
+        let name = self.source_name(&id);
         let sources = self.service.sources();
         let descriptor = sources.get(&id);
         let searchable = descriptor.is_some_and(|d| d.searchable);
@@ -137,6 +137,12 @@ impl MetadataDialog {
             ),
             // Folded into the line under the rows.
             SourceAnswer::NotAsked { .. } => (String::new(), String::new(), false, None),
+        };
+        // The game's own store entry is always this game: it says so, and why it has no Unlink.
+        let (how, full) = match &state.answer {
+            SourceAnswer::Found { .. } if id == STORE_SOURCE && !amber => (tr!("This game's own entry").into(), self.store_row_tip()),
+            _ if id == STORE_SOURCE => (how, self.store_row_tip()),
+            _ => (how, full),
         };
         let pinned = self.pinned(&id);
         let found = matches!(state.answer, SourceAnswer::Found { .. });
@@ -196,13 +202,21 @@ impl MetadataDialog {
             .children(action.map(|label| self.link(SharedString::from(format!("md-change-{id}")), label, id.clone(), cx)))
     }
 
+    /// The tooltip of the "Store" row: what it is, and why it cannot be unlinked.
+    fn store_row_tip(&self) -> String {
+        tr!(
+            "What {store} keeps about this game in its library on this PC. It is always this game, so it cannot be unlinked; turn it off in Settings \u{2192} Metadata.",
+            store = self.game.source_label
+        )
+    }
+
     fn not_asked(&self) -> Vec<Div> {
         let Some(p) = &self.preview else { return Vec::new() };
         let names = |why: NotAsked| {
             p.sources
                 .iter()
                 .filter(|s| matches!(s.answer, SourceAnswer::NotAsked { why: w } if w == why))
-                .map(|s| words::source_name(&self.service, &s.source))
+                .map(|s| self.source_name(&s.source))
                 .collect::<Vec<_>>()
         };
         [NotAsked::NotForThisGame, NotAsked::Off, NotAsked::NeedsKey, NotAsked::NeedsDownload, NotAsked::Failing, NotAsked::NotChosen]

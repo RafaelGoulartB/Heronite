@@ -7,7 +7,6 @@ use heronite_metadata::{SourceAnswer, SourceHit};
 
 use super::found_as::busy_line;
 use super::MetadataDialog;
-use crate::dialogs::metadata_update::words;
 use crate::icons::Icon;
 use crate::theme;
 use crate::ui::fields::{new_input, search_box};
@@ -143,7 +142,7 @@ impl MetadataDialog {
     pub(super) fn render_change(&mut self, cx: &mut Context<Self>) -> Div {
         let Some(change) = &self.change else { return div() };
         let source = change.source.clone();
-        let name = words::source_name(&self.service, &source);
+        let name = self.source_name(&source);
         let (input, searching, hits, note) = (change.input.clone(), change.searching, change.hits.clone(), change.note.clone());
         let current = self.matched_id(&source);
         let pinned = self.pinned(&source);

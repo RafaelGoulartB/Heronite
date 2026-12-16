@@ -4,7 +4,6 @@ use heronite_i18n::tr;
 
 use super::found_as::busy_line;
 use super::{field_label, format_value, is_picture, Busy, MetadataDialog, KEEP};
-use crate::dialogs::metadata_update::words;
 use crate::icons::Icon;
 use crate::pages::settings::metadata_labels as labels;
 use crate::theme;
@@ -89,7 +88,7 @@ impl MetadataDialog {
         choice
             .sources()
             .map(|id| {
-                let name = words::source_name(&self.service, id);
+                let name = self.source_name(id);
                 if field == "series"
                     && self.preview.as_ref().is_some_and(|p| p.candidates.iter().any(|c| &c.source == id && c.series_needs_review))
                 {
@@ -169,7 +168,7 @@ impl MetadataDialog {
         };
         let mut row = div().flex().items_center().gap(px(5.)).min_w_0().text_size(px(12.)).text_color(theme::text_muted());
         for id in choice.sources() {
-            row = row.child(labels::mark(id, &words::source_name(&self.service, id), 16.));
+            row = row.child(labels::mark(id, &self.source_name(id), 16.));
         }
         row = row.child(div().min_w_0().truncate().child(line));
         if choice.keeps() && choice.sources().count() > 0 {

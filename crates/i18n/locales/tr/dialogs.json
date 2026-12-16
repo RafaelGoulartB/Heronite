@@ -581,5 +581,8 @@
   "Shown instead of the name in console mode": "Konsol modunda adın yerine gösterilir",
   "Console mode shows the name instead": "Konsol modu bunun yerine adı gösterir",
   "Set in Images": "Görseller bölümünde ayarla",
-  "Your logo from Images is shown instead": "Bunun yerine Görseller bölümündeki logonuz gösterilir"
+  "Your logo from Images is shown instead": "Bunun yerine Görseller bölümündeki logonuz gösterilir",
+  "Store ({store})": "Mağaza ({store})",
+  "This game's own entry": "Bu oyunun kendi kaydı",
+  "What {store} keeps about this game in its library on this PC. It is always this game, so it cannot be unlinked; turn it off in Settings → Metadata.": "{store} mağazasının bu bilgisayardaki kütüphanesinde bu oyun hakkında tuttukları. Her zaman bu oyundur, bu yüzden bağlantısı kaldırılamaz; Ayarlar → Üst veriler bölümünden kapatın."
 }

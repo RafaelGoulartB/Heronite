@@ -125,6 +125,8 @@ pub(super) struct StoreMediaUi {
     /// The game whose media are shown, and the Steam app id they come from.
     game: Option<SharedString>,
     app_id: Option<String>,
+    /// What the sources were asked about the game (`None` before the list is asked).
+    asked: Option<MediaGame>,
     list: List,
     /// The item on the stage: the videos first, then the screenshots.
     pick: usize,
@@ -164,6 +166,7 @@ impl StoreMediaUi {
         self.stop();
         self.game = None;
         self.app_id = None;
+        self.asked = None;
         self.list = List::None;
         self.pick = 0;
         self.strip = ScrollHandle::new();
@@ -287,9 +290,13 @@ impl CollectionView {
 
     fn media_target(&self, key: &str) -> Option<SteamTarget> {
         let copies = self.with_copies(key);
+        // A record unlinked from Steam may still name an id an older build kept: not its page.
+        let record_id = |g: &heronite_data::CollectionGame| {
+            g.metadata.as_deref().filter(|m| !heronite_data::library::not_on_steam(m)).and_then(|m| m.steam_app_id.clone())
+        };
         let id = copies
             .iter()
-            .find_map(|g| g.steam_app_id.clone().or_else(|| g.metadata.as_ref().and_then(|m| m.steam_app_id.clone())))
+            .find_map(|g| g.steam_app_id.clone().or_else(|| record_id(g)))
             .filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()));
         if let Some(id) = id {
             return Some(SteamTarget::Id(id));
@@ -349,17 +356,35 @@ impl CollectionView {
         out
     }
 
+    /// What the sources are asked about the game `key` for `kinds`.
+    fn media_game(&self, key: &str, kinds: StoreMediaKinds) -> MediaGame {
+        MediaGame {
+            steam: self.media_target(key),
+            // The other sources have screenshots only.
+            others: if kinds.screenshots() { self.media_shots_game(key) } else { ShotsGame::default() },
+            videos: kinds.videos(),
+            screenshots: kinds.screenshots(),
+            not_on: self.media_not_on(key),
+        }
+    }
+
+    /// The Collection was read again: the focused game's media are asked again when what its
+    /// sources are asked changed (unlinked from Steam, linked to another game, a copy added or
+    /// taken out), so the trailers of the game it was mistaken for do not stay (#606).
+    pub(super) fn store_media_reloaded(&mut self) {
+        let Some(key) = self.media.game.clone() else { return };
+        let Some(asked) = &self.media.asked else { return };
+        if self.lib.as_ref().is_none_or(|l| l.get(&key).is_none()) || self.media_game(&key, self.media.kinds) != *asked {
+            // The next frame's sync finds no game shown and asks again.
+            self.media.reset();
+        }
+    }
+
     fn load_store_media(&mut self, cx: &mut Context<Self>) {
         let Some(key) = self.media.game.clone() else { return };
         let kinds = self.media.kinds;
-        let game = MediaGame {
-            steam: self.media_target(&key),
-            // The other sources have screenshots only.
-            others: if kinds.screenshots() { self.media_shots_game(&key) } else { ShotsGame::default() },
-            videos: kinds.videos(),
-            screenshots: kinds.screenshots(),
-            not_on: self.media_not_on(&key),
-        };
+        let game = self.media_game(&key, kinds);
+        self.media.asked = Some(game.clone());
         if game.steam.is_none() && game.others == ShotsGame::default() {
             self.media.list = List::Missing;
             return;
@@ -378,6 +403,7 @@ impl CollectionView {
             })
             .detach();
         }
+        let asked = game.clone();
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(LIST_DELAY).await;
             if this.read_with(cx, |this, _| this.media.game.as_ref() != Some(&key)).unwrap_or(true) {
@@ -395,8 +421,8 @@ impl CollectionView {
                 })
                 .await;
             this.update(cx, |this, cx| {
-                // Another game, or the same one asked again for other kinds.
-                if this.media.game.as_ref() != Some(&key) || this.media.kinds != kinds {
+                // Another game, or the same one asked again for other kinds or other sources.
+                if this.media.game.as_ref() != Some(&key) || this.media.kinds != kinds || this.media.asked.as_ref() != Some(&asked) {
                     return;
                 }
                 let found = found.map(|(id, m)| {

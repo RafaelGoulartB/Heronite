@@ -8,7 +8,6 @@ use heronite_metadata::ArtKind;
 use super::fields::{Choice, LABEL_W};
 use super::{field_label, is_picture, MetadataDialog};
 use crate::dialogs::covers::Slot;
-use crate::dialogs::metadata_update::words;
 use crate::icons::Icon;
 use crate::pages::settings::metadata_labels as labels;
 use crate::theme;
@@ -131,7 +130,7 @@ impl MetadataDialog {
     }
 
     fn choice_name(&self, choice: &Choice) -> String {
-        let names = choice.sources().map(|id| words::source_name(&self.service, id)).collect::<Vec<_>>().join(" + ");
+        let names = choice.sources().map(|id| self.source_name(id)).collect::<Vec<_>>().join(" + ");
         match (names.is_empty(), choice.keeps()) {
             (true, _) => tr!("Now").to_string(),
             (false, true) => tr!("{from} \u{b7} now", from = names),
@@ -142,7 +141,7 @@ impl MetadataDialog {
     fn marks(&self, choice: &Choice, size: f32) -> Div {
         let mut row = div().flex().flex_none().items_center().gap(px(2.));
         for id in choice.sources() {
-            row = row.child(labels::mark(id, &words::source_name(&self.service, id), size));
+            row = row.child(labels::mark(id, &self.source_name(id), size));
         }
         row
     }

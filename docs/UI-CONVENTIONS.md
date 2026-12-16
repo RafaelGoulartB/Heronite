@@ -744,7 +744,10 @@ source…"), and again after a match is pinned and after "Search every source ag
   a sideloaded one, one from another store; not an emulated game), keeps its row too: "Not linked" with "Link" (tooltip
   "Pick this game's page to get its details from there."); once linked it reads like any match, with the pin and
   "Change". So does any source the user unlinked the game from (tooltip "Unlinked: pick its game to use this source
-  again."). The other sources not asked fold into one muted line per
+  again."). The game's own store entry (the "Store" source: what Epic, GOG, Amazon, itch.io or the entry added by hand
+  keeps about the game on this PC) is named after that store, "Store (Epic)", here and in the field chips, reads "This
+  game's own entry", and has no Change: it is always this game, which its tooltip says ("…so it cannot be unlinked;
+  turn it off in Settings → Metadata."). The other sources not asked fold into one muted line per
   reason under the rows: "Not for this game: Lutris", "Off: …", "Needs a key: …", "Not asked: …". Above the rows: the offline line, the IGDB key hint with
   "Open Settings → Metadata" (closes the dialog), and, for a game that waits for review, "The sources are not sure which
   game this is: nothing is picked for you. Pick the values, or change a match." The refresh button below ("Search every

@@ -990,7 +990,13 @@ text size) and applies it.
   link by hand nor a match by name joins the game to a Steam copy the user
   owns by id, or groups copies by id (`library::steam_id_is_a_link`, read in
   `steam_joins` and `copies`; an id IGDB reports still does; a Steam copy of
-  the same title still joins by its title, as it always did), and "own Steam
+  the same title still joins by its title, as it always did). A game marked
+  not on Steam (`library::not_on_steam`) joins no Steam copy at all, by id or
+  by title, and its record's Steam id makes no copies: it leaves Steam in
+  Group by Store, its Steam app id and Steam's Store media, and the Steam
+  game it was mistaken for is a game of its own again. The Collection asks
+  the focused game's Store media again when what the sources are asked
+  changed after a reload (`store_media_reloaded`). "Own Steam
   id" for unlinking is the library entry's (`has_own_steam_id`, read only
   when a link may go), not a joined copy's.
   `service/attention` classifies a set of games from

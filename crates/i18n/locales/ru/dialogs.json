@@ -581,5 +581,8 @@
   "Shown instead of the name in console mode": "Отображается вместо названия в консольном режиме",
   "Console mode shows the name instead": "В консольном режиме отображается название",
   "Set in Images": "Задано в «Изображениях»",
-  "Your logo from Images is shown instead": "Вместо этого отображается логотип из «Изображений»"
+  "Your logo from Images is shown instead": "Вместо этого отображается логотип из «Изображений»",
+  "Store ({store})": "Магазин ({store})",
+  "This game's own entry": "Собственная запись этой игры",
+  "What {store} keeps about this game in its library on this PC. It is always this game, so it cannot be unlinked; turn it off in Settings → Metadata.": "То, что {store} хранит об этой игре в своей библиотеке на этом ПК. Это всегда эта игра, поэтому её нельзя отвязать; отключите источник в «Настройки → Метаданные»."
 }
