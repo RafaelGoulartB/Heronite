@@ -1,20 +1,27 @@
 //! The games the Ubisoft account owns, from Ubisoft Connect's own cache: no
-//! network and no sign-in of Heronite's.
+//! network and no sign-in of Heronite's. Since version 175 the client keeps
+//! it encrypted (`*.vdat`, see [`crate::ubisoft_vdat`]); older versions left
+//! it in the clear, and an updated client can leave that old copy behind.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use anyhow::{Context, Result};
+
 use crate::owned::{plain, OwnedGame};
 use crate::pbuf::{Fields, Value};
+use crate::ubisoft_vdat::{self, Unsealer};
 use crate::winpath::join_ci;
 use crate::{Client, Place};
 
-/// Where the client keeps its cache today, in the user's folder.
+/// The client's folder in the user's: its cache today, and the keys of its `.vdat` files (`store`).
+const USER_LOCAL: &str = "AppData/Local/Ubisoft Game Launcher";
 const USER_CACHE: &str = "AppData/Local/Ubisoft Game Launcher/cache";
 const CONFIGURATIONS: &str = "configuration/configurations";
+const CONFIGURATIONS_VDAT: &str = "configuration/configurations.vdat";
 const OWNERSHIP: &str = "ownership";
-/// The ownership file's signature (256 bytes), checksum and length (4 each) before its message.
+/// The signature (256 bytes), checksum and length (4 each) before the message of an ownership file in the clear (none in a `.vdat`).
 const OWNERSHIP_HEADER: usize = 0x108;
 /// `state` of an owned product whose license ended.
 const EXPIRED: u64 = 4;
@@ -25,14 +32,18 @@ const PLACEHOLDERS: [&str; 5] = ["", "gamename", "l1", "ubisoft game", "name"];
 
 /// The games the account signed in to Ubisoft Connect in `place` owns, once each.
 pub fn owned(place: &Place) -> Option<Vec<OwnedGame>> {
-    let cache = caches(place).into_iter().find_map(|dir| {
-        let configurations = std::fs::read(join_ci(&dir, CONFIGURATIONS)).ok()?;
-        let ownership = std::fs::read(newest_file(&join_ci(&dir, OWNERSHIP))?).ok()?;
-        Some((configurations, ownership))
-    });
-    let Some((configurations, ownership)) = cache else {
+    let Some(mut cache) = caches(place).iter().find_map(|dir| Cache::find(dir)) else {
         log::debug!("Ubisoft Connect: no cache of the account's library");
         return None;
+    };
+    // A cache beside the program still has its keys in the user's folder.
+    cache.locals.extend(place.users().iter().map(|u| u.path(USER_LOCAL)));
+    let (configurations, ownership) = match cache.read(&Unsealer::of(place)) {
+        Ok(files) => files,
+        Err(e) => {
+            log::warn!("Ubisoft Connect: its cache of the account's library could not be read: {e:#}");
+            return None;
+        }
     };
     let games = games(&configurations, &ownership);
     if games.is_none() {
@@ -50,20 +61,59 @@ fn caches(place: &Place) -> Vec<PathBuf> {
     out
 }
 
-/// The file of `dir` written last: the account that signed in last.
-fn newest_file(dir: &Path) -> Option<PathBuf> {
-    std::fs::read_dir(dir)
+/// The files of the account's library in one `cache` folder.
+#[derive(Debug, PartialEq)]
+struct Cache {
+    /// The client's folders whose `store` may hold the keys of the `.vdat` files, the cache's own first.
+    locals: Vec<PathBuf>,
+    configurations: PathBuf,
+    ownership: PathBuf,
+}
+
+impl Cache {
+    /// The library in `dir`, when it has both files: the encrypted ones over the
+    /// old ones in the clear that an updated client may leave behind, frozen.
+    fn find(dir: &Path) -> Option<Self> {
+        let configurations = [CONFIGURATIONS_VDAT, CONFIGURATIONS].iter().map(|rel| join_ci(dir, rel)).find(|p| p.is_file())?;
+        let ownership = newest_ownership(&join_ci(dir, OWNERSHIP))?;
+        Some(Self { locals: vec![dir.parent()?.to_path_buf()], configurations, ownership })
+    }
+
+    /// `configurations` and the ownership message, out of their envelopes.
+    fn read(&self, unsealer: &Unsealer) -> Result<(Vec<u8>, Vec<u8>)> {
+        let read = |path: &Path| {
+            if ubisoft_vdat::is_encrypted(path) {
+                ubisoft_vdat::read(path, &self.locals, unsealer)
+            } else {
+                std::fs::read(path).with_context(|| format!("could not read {}", path.display()))
+            }
+        };
+        let configurations = read(&self.configurations)?;
+        let mut ownership = read(&self.ownership)?;
+        if !ubisoft_vdat::is_encrypted(&self.ownership) {
+            anyhow::ensure!(ownership.len() >= OWNERSHIP_HEADER, "{} is cut", self.ownership.display());
+            ownership.drain(..OWNERSHIP_HEADER);
+        }
+        Ok((configurations, ownership))
+    }
+}
+
+/// The ownership file written last (the account that signed in last), a
+/// `.vdat` one over any in the clear.
+fn newest_ownership(dir: &Path) -> Option<PathBuf> {
+    let files: Vec<(SystemTime, PathBuf)> = std::fs::read_dir(dir)
         .ok()?
         .flatten()
         .filter_map(|e| {
             let meta = e.metadata().ok().filter(|m| m.is_file())?;
             Some((meta.modified().unwrap_or(SystemTime::UNIX_EPOCH), e.path()))
         })
-        .max()
-        .map(|(_, path)| path)
+        .collect();
+    let newest = |encrypted: bool| files.iter().filter(|(_, p)| ubisoft_vdat::is_encrypted(p) == encrypted).max().map(|(_, p)| p.clone());
+    newest(true).or_else(|| newest(false))
 }
 
-/// The games of `configurations` that `ownership` says the account owns.
+/// The games of `configurations` that the `ownership` message says the account owns.
 fn games(configurations: &[u8], ownership: &[u8]) -> Option<Vec<OwnedGame>> {
     let owned = owned_ids(ownership)?;
     let mut records = Vec::new();
@@ -96,9 +146,8 @@ fn games(configurations: &[u8], ownership: &[u8]) -> Option<Vec<OwnedGame>> {
     Some(out)
 }
 
-/// The product and uplay ids the account owns now.
-fn owned_ids(file: &[u8]) -> Option<HashSet<u32>> {
-    let message = file.get(OWNERSHIP_HEADER..)?;
+/// The product and uplay ids the account owns now, from the ownership message.
+fn owned_ids(message: &[u8]) -> Option<HashSet<u32>> {
     let mut ids = HashSet::new();
     let mut fields = Fields::new(message);
     for (number, value) in fields.by_ref() {
@@ -310,7 +359,12 @@ mod tests {
     }
 
     fn ownership(games: &[Vec<u8>]) -> Vec<u8> {
-        let message = games.iter().fold(Writer::default(), |w, g| w.bytes(1, g)).num(2, 17138).0;
+        games.iter().fold(Writer::default(), |w, g| w.bytes(1, g)).num(2, 17138).0
+    }
+
+    /// An ownership file in the clear, as clients before 175 wrote it.
+    fn legacy_ownership(games: &[Vec<u8>]) -> Vec<u8> {
+        let message = ownership(games);
         let mut file = vec![0xA5; 256];
         file.extend_from_slice(&[0x6E, 0xE7, 0x38, 0x1E]);
         file.extend_from_slice(&(message.len() as u32).to_le_bytes());
@@ -395,5 +449,86 @@ root:
         let got = games(&configurations(&records), &owned).unwrap();
         let got: Vec<(&str, &str)> = got.iter().map(|g| (g.id.as_str(), g.title.as_str())).collect();
         assert_eq!(got, [("46", "Far Cry® 3"), ("54", "Assassin's Creed® III"), ("635", "Assassin's Creed® Unity")]);
+    }
+
+    fn put(path: &Path, bytes: impl AsRef<[u8]>) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+    }
+
+    fn titles(place: &Place) -> Option<Vec<String>> {
+        owned(place).map(|games| games.into_iter().map(|g| g.title).collect())
+    }
+
+    /// Far Cry 3 and Anno 1800 in `configurations`.
+    fn two_games() -> Vec<u8> {
+        configurations(&[record(46, 46, &game_yaml("Far Cry® 3")), record(5595, 5595, &game_yaml("Anno 1800"))])
+    }
+
+    #[test]
+    fn reads_the_encrypted_cache_of_client_175_over_the_frozen_one_in_the_clear() {
+        use crate::ubisoft_vdat::tests::{prefix_with_key, seal, KEY, KEY_ID};
+        // A Wine prefix whose user is not Proton's.
+        let (prefix, local) = prefix_with_key("rafa");
+        let cache = local.join("cache");
+        // What the client left in the clear before it updated: only Far Cry 3 then, and a stale `configurations` (175 deletes it).
+        put(&cache.join("configuration/configurations"), configurations(&[record(46, 46, &game_yaml("Old Name"))]));
+        put(&cache.join("ownership/2a3b"), legacy_ownership(&[owned_game(46, 3, 0)]));
+        // What 175 writes: both games, its ownership message without the header.
+        put(&cache.join("configuration/configurations.vdat"), seal(&two_games(), KEY_ID, &KEY, [1; 12]));
+        put(&cache.join("ownership/2a3b.vdat"), seal(&ownership(&[owned_game(46, 3, 0), owned_game(5595, 3, 0)]), KEY_ID, &KEY, [2; 12]));
+        // The plain one is written later (its mtime), yet the encrypted one wins.
+        let later = SystemTime::now() + std::time::Duration::from_secs(60);
+        std::fs::File::options().write(true).open(cache.join("ownership/2a3b")).unwrap().set_modified(later).unwrap();
+
+        let place = Place::Prefix(prefix.path().to_path_buf());
+        assert_eq!(titles(&place).unwrap(), ["Far Cry® 3", "Anno 1800"]);
+
+        // Only the encrypted configurations, as 175 leaves it.
+        std::fs::remove_file(cache.join("configuration/configurations")).unwrap();
+        assert_eq!(titles(&place).unwrap(), ["Far Cry® 3", "Anno 1800"]);
+    }
+
+    #[test]
+    fn still_reads_the_cache_in_the_clear_of_older_clients() {
+        let prefix = tempfile::tempdir().unwrap();
+        let cache = prefix.path().join("drive_c/users/steamuser/AppData/Local/Ubisoft Game Launcher/cache");
+        put(&cache.join("configuration/configurations"), two_games());
+        put(&cache.join("ownership/2a3b"), legacy_ownership(&[owned_game(5595, 3, 0)]));
+        assert_eq!(titles(&Place::Prefix(prefix.path().to_path_buf())).unwrap(), ["Anno 1800"]);
+    }
+
+    #[test]
+    fn an_encrypted_cache_it_cannot_open_gives_nothing() {
+        use crate::ubisoft_vdat::tests::{prefix_with_key, seal, KEY, KEY_ID};
+        let (prefix, local) = prefix_with_key("steamuser");
+        let place = Place::Prefix(prefix.path().to_path_buf());
+        let cache = local.join("cache");
+        put(&cache.join("configuration/configurations.vdat"), seal(&two_games(), KEY_ID, &KEY, [1; 12]));
+        put(&cache.join("ownership/2a3b.vdat"), seal(&ownership(&[owned_game(46, 3, 0)]), KEY_ID, &KEY, [2; 12]));
+        assert_eq!(titles(&place).unwrap(), ["Far Cry® 3"]);
+
+        // A damaged file, even with a readable one in the clear beside it.
+        put(&cache.join("ownership/2a3b"), legacy_ownership(&[owned_game(46, 3, 0)]));
+        put(&cache.join("ownership/2a3b.vdat"), b"\x0a\x05garbage");
+        assert_eq!(titles(&place), None);
+        // Another key.
+        put(&cache.join("ownership/2a3b.vdat"), seal(&ownership(&[owned_game(46, 3, 0)]), KEY_ID, &[9; 32], [2; 12]));
+        assert_eq!(titles(&place), None);
+        // No key.
+        put(&cache.join("ownership/2a3b.vdat"), seal(&ownership(&[owned_game(46, 3, 0)]), KEY_ID, &KEY, [2; 12]));
+        std::fs::remove_dir_all(local.join("store")).unwrap();
+        assert_eq!(titles(&place), None);
+    }
+
+    #[test]
+    fn an_encrypted_cache_beside_the_program_has_its_keys_in_the_users_folder() {
+        use crate::ubisoft_vdat::tests::{prefix_with_key, seal, KEY, KEY_ID};
+        let (prefix, _local) = prefix_with_key("steamuser");
+        let client = prefix.path().join("drive_c/Program Files (x86)/Ubisoft/Ubisoft Game Launcher");
+        put(&client.join("upc.exe"), "");
+        put(&client.join("cache/configuration/configurations.vdat"), seal(&two_games(), KEY_ID, &KEY, [1; 12]));
+        put(&client.join("cache/ownership/2a3b.vdat"), seal(&ownership(&[owned_game(5595, 3, 0)]), KEY_ID, &KEY, [2; 12]));
+        assert_eq!(titles(&Place::Prefix(prefix.path().to_path_buf())).unwrap(), ["Anno 1800"]);
     }
 }

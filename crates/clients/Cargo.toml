@@ -19,6 +19,10 @@ chrono.workspace = true
 serde.workspace = true
 ureq.workspace = true
 url.workspace = true
+# Ubisoft Connect's encrypted cache (`ubisoft_vdat`): AES-256-GCM and SHA-1
+# (ring, already built for TLS), and the 3DES of Wine's `CryptProtectData`.
+ring.workspace = true
+des.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

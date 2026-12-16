@@ -46,14 +46,20 @@ mod imp {
     }
 
     pub fn unprotect(data: &[u8]) -> io::Result<Vec<u8>> {
-        let (input, entropy) = (blob(data), blob(ENTROPY));
+        unprotect_with(data, Some(ENTROPY))
+    }
+
+    pub fn unprotect_with(data: &[u8], entropy: Option<&[u8]>) -> io::Result<Vec<u8>> {
+        let input = blob(data);
+        let entropy = entropy.map(blob);
+        let entropy_ptr = entropy.as_ref().map_or(std::ptr::null(), |e| e as *const CRYPT_INTEGER_BLOB);
         let mut out = CRYPT_INTEGER_BLOB { cbData: 0, pbData: std::ptr::null_mut() };
-        // SAFETY: as in `protect`.
+        // SAFETY: as in `protect`; `entropy` outlives the call.
         let ok = unsafe {
             CryptUnprotectData(
                 &input,
                 std::ptr::null_mut(),
-                &entropy,
+                entropy_ptr,
                 std::ptr::null(),
                 std::ptr::null(),
                 CRYPTPROTECT_UI_FORBIDDEN,
@@ -78,6 +84,10 @@ mod imp {
     pub fn unprotect(_: &[u8]) -> io::Result<Vec<u8>> {
         Err(io::Error::new(io::ErrorKind::Unsupported, "no protected storage on this system"))
     }
+
+    pub fn unprotect_with(_: &[u8], _: Option<&[u8]>) -> io::Result<Vec<u8>> {
+        Err(io::Error::new(io::ErrorKind::Unsupported, "no protected storage on this system"))
+    }
 }
 
 /// `data` sealed for this Windows user.
@@ -88,6 +98,12 @@ pub fn protect(data: &[u8]) -> io::Result<Vec<u8>> {
 /// What [`protect`] sealed, when this user sealed it on this PC.
 pub fn unprotect(data: &[u8]) -> io::Result<Vec<u8>> {
     imp::unprotect(data)
+}
+
+/// What another program sealed for this Windows user with `CryptProtectData`
+/// and no extra entropy (Ubisoft Connect's cache keys). Unsupported off Windows.
+pub fn unprotect_foreign(data: &[u8]) -> io::Result<Vec<u8>> {
+    imp::unprotect_with(data, None)
 }
 
 fn validate_key(service: &str, key: &str) -> io::Result<()> {
