@@ -1,0 +1,629 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Heronite · Reviews section PoC</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --page: #111318;
+      --panel: #191c22;
+      --panel-2: #20242c;
+      --line: rgba(235, 239, 247, .10);
+      --line-strong: rgba(235, 239, 247, .18);
+      --seg-track: rgba(0, 0, 0, .28);
+      --seg-active: rgba(255, 255, 255, .14);
+      --seg-text: #b5bfcc;
+      --ink: #edf0f5;
+      --muted: #9aa3b0;
+      --dim: #707a88;
+      --link: #9cd6ef;
+      --good: #3ecf8e;
+      --mixed: #f0a202;
+      --bad: #e5534b;
+      --score-good-bg: #17392f;
+      --score-mixed-bg: #3d321a;
+      --score-bad-bg: #402423;
+      --card-surface: rgba(18, 22, 28, .45);
+      --review-inset-y: 10px;
+      --review-inset-x: 16px;
+      --shadow: 0 16px 40px rgba(0, 0, 0, .28);
+      font: 14px/1.45 Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(ellipse at 20% 0%, rgba(87, 115, 145, .10), transparent 42%), var(--page);
+      color: var(--ink);
+    }
+    body.light {
+      color-scheme: light;
+      --page: #eceef2;
+      --panel: #fff;
+      --panel-2: #f5f6f8;
+      --line: rgba(27, 35, 46, .10);
+      --line-strong: rgba(27, 35, 46, .18);
+      --seg-track: rgba(27, 35, 46, .07);
+      --seg-active: rgba(255, 255, 255, .95);
+      --seg-text: #687281;
+      --ink: #20252d;
+      --muted: #687281;
+      --dim: #8992a0;
+      --link: #24799f;
+      --shadow: 0 14px 36px rgba(30, 42, 56, .10);
+      --card-surface: rgba(27, 35, 46, .05);
+    }
+    button, select, input { font: inherit; }
+    button, select {
+      color: var(--ink);
+      background: var(--panel-2);
+      border: 1px solid var(--line-strong);
+      border-radius: 9px;
+      padding: 8px 10px;
+    }
+    button { cursor: pointer; }
+    button:hover { border-color: var(--link); }
+    a { color: var(--link); text-decoration: underline; text-underline-offset: 3px; }
+    .shell { max-width: 1380px; margin: 0 auto; padding: 30px 24px 48px; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 24px; }
+    .brand { display: flex; align-items: center; gap: 11px; color: var(--muted); font-size: 12px; letter-spacing: .13em; text-transform: uppercase; }
+    .brand-mark { width: 27px; height: 27px; border: 1px solid var(--line-strong); border-radius: 8px; display: grid; place-items: center; color: var(--link); font-weight: 800; letter-spacing: 0; }
+    .top-actions { display: flex; gap: 8px; align-items: center; }
+    .layout { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 22px; align-items: start; }
+    .preview-column { min-width: 0; }
+    .game-heading { margin: 0 0 14px; }
+    .eyebrow { color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; }
+    h1 { margin: 4px 0 0; font-size: 26px; letter-spacing: -.025em; }
+    .demo-note { margin: 0 0 14px; color: var(--muted); font-size: 12px; }
+    .focus-preview {
+      width: min(410px, 100%);
+      transition: width .18s ease;
+    }
+    .focus-preview.drawer { width: min(700px, 100%); }
+    .game-context { margin-bottom: 15px; }
+    .game-title-row { display: flex; align-items: end; gap: 12px; margin-bottom: 14px; }
+    .game-cover {
+      display: grid;
+      flex: none;
+      place-items: center;
+      width: 78px;
+      height: 98px;
+      overflow: hidden;
+      border-radius: 10px;
+      background: radial-gradient(circle at 70% 22%, rgba(166, 219, 255, .9), transparent 5%), radial-gradient(ellipse at 68% 115%, #f9a35a 0 15%, transparent 42%), linear-gradient(145deg, #203859, #0d1118 55%, #1c344b);
+      color: rgba(255,255,255,.92);
+      font-size: 13px;
+      font-weight: 850;
+      letter-spacing: .08em;
+      text-shadow: 0 2px 6px #000;
+    }
+    .game-title-copy { min-width: 0; padding-bottom: 3px; }
+    .game-title-copy h2 { margin: 0 0 4px; font-size: 19px; line-height: 1.18; letter-spacing: -.025em; }
+    .game-title-copy p { margin: 0; color: var(--muted); font-size: 12px; }
+    .play-button {
+      width: 100%;
+      margin: 0 0 10px;
+      padding: 11px 14px;
+      border: 0;
+      border-radius: 999px;
+      background: #edf0f4;
+      color: #101318;
+      font-size: 17px;
+      font-weight: 750;
+    }
+    .play-button:hover { border: 0; background: #fff; }
+    .play-button span { margin-right: 8px; font-size: 14px; }
+    .status-row { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+    .status-pill { flex: 1; padding: 8px 11px; border: 0; border-radius: 999px; background: rgba(0,0,0,.24); color: var(--ink); text-align: left; }
+    .status-dot { display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: #8d9cff; }
+    .round-action { width: 35px; height: 35px; padding: 0; border: 0; border-radius: 50%; background: rgba(0,0,0,.24); color: var(--ink); font-size: 17px; }
+    .usage-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; margin-bottom: 14px; }
+    .usage-stat { min-width: 0; padding: 9px 10px; border: 1px solid var(--line); border-radius: 11px; background: rgba(255,255,255,.035); }
+    .usage-stat span { display: block; color: var(--muted); font-size: 11px; }
+    .usage-stat strong { display: block; margin-top: 3px; font-size: 13px; }
+    .existing-rating { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 0 0 12px; color: var(--muted); font-size: 13px; }
+    .existing-stars { color: #858b95; font-size: 20px; letter-spacing: 1px; white-space: nowrap; }
+    .review-card, .controls-panel {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    .review-card, .metadata-card { background: var(--card-surface); }
+    .controls-panel { background: color-mix(in srgb, var(--panel) 96%, transparent); box-shadow: var(--shadow); }
+    .review-block-heading { margin: 0 0 8px; font-size: 17px; font-weight: 750; letter-spacing: -.015em; color: var(--ink); }
+    .score-section { padding: 0; }
+    .score-section + .score-section { margin-top: var(--review-inset-x); padding-top: 12px; border-top: 1px solid var(--line-strong); }
+    .score-section-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; min-width: 0; margin-bottom: var(--review-inset-x); }
+    .score-section-head h3 { margin: 0; color: var(--ink); font-size: 15px; font-weight: 750; letter-spacing: -.01em; }
+    .source-switcher { display: inline-flex; align-items: center; gap: 2px; width: max-content; max-width: 100%; margin-left: auto; padding: 2px; overflow-x: auto; border: 0; border-radius: 12px; background: var(--seg-track); }
+    .source-switch { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; padding: 2px 10px; border: 0; border-radius: 10px; color: var(--seg-text); background: transparent; font-size: 12px; font-weight: 400; white-space: nowrap; }
+    .source-switch:hover { border-color: transparent; color: var(--ink); }
+    .source-switch[aria-pressed="true"] { color: var(--ink); background: var(--seg-active); box-shadow: none; }
+    .source-switch .brand-icon { width: 14px; height: 14px; opacity: .58; }
+    .source-switch[aria-pressed="true"] .brand-icon { opacity: .86; }
+    .score-entry { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 0; }
+    .steam-row-gap { height: var(--review-inset-x); }
+    .score-info { flex: 1; min-width: 0; }
+    .entry-source { display: flex; align-items: center; gap: 6px; color: var(--ink); font-size: 14px; font-weight: 700; line-height: 19px; }
+    .brand-icon { display: inline-block; flex: none; width: 16px; height: 16px; object-fit: contain; filter: brightness(0) invert(1); opacity: .8; }
+    body.light .brand-icon { filter: none; }
+    .entry-detail { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; margin-top: 3px; color: var(--muted); font-size: 12px; line-height: 16px; }
+    .entry-link { color: var(--link); font-size: 12px; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+    .entry-separator { color: var(--dim); }
+    .score-badge { flex: none; width: 52px; height: 52px; display: grid; place-items: center; border-radius: 7px; font-size: 20px; font-weight: 800; letter-spacing: -.045em; }
+    .score-badge.compact { font-size: 16px; letter-spacing: -.02em; }
+    .score-badge.good { background: var(--score-good-bg); color: var(--good); }
+    .score-badge.mixed { background: var(--score-mixed-bg); color: var(--mixed); }
+    .score-badge.bad { background: var(--score-bad-bg); color: var(--bad); }
+    .my-score-head { align-items: center; flex-wrap: nowrap; margin-bottom: 0; }
+    .my-score-heading-copy { min-width: 0; }
+    .my-score-note { margin-top: 4px; color: var(--muted); font-size: 12px; line-height: 16px; }
+    .my-score-display { flex: none; width: 52px; height: 52px; display: grid; place-items: center; border: 1px solid var(--line-strong); border-radius: 7px; color: var(--muted); font-size: 20px; font-weight: 800; letter-spacing: -.04em; transition: color .12s ease, border-color .12s ease, background .12s ease; }
+    .my-score-display.good { color: var(--good); border-color: var(--score-good-bg); background: var(--score-good-bg); }
+    .my-score-display.mixed { color: var(--mixed); border-color: var(--score-mixed-bg); background: var(--score-mixed-bg); }
+    .my-score-display.bad { color: var(--bad); border-color: var(--score-bad-bg); background: var(--score-bad-bg); }
+    .my-score-content { padding: 0 0 0; }
+    .my-score-scale { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 3px; width: 100%; min-inline-size: 0; margin: 10px 0 0; padding: 0; border: 0; }
+    .my-score-option { position: relative; display: block; min-width: 0; height: 12px; cursor: pointer; }
+    .my-score-option input { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+    .my-score-segment { display: block; height: 12px; border-radius: 4px; transition: filter .12s ease, transform .12s ease; }
+    .my-score-option.bad .my-score-segment { background: color-mix(in srgb, var(--bad) 34%, var(--panel)); }
+    .my-score-option.mixed .my-score-segment { background: color-mix(in srgb, var(--mixed) 38%, var(--panel)); }
+    .my-score-option.good .my-score-segment { background: color-mix(in srgb, var(--good) 38%, var(--panel)); }
+    .my-score-option[data-active="true"].bad .my-score-segment { background: var(--bad); }
+    .my-score-option[data-active="true"].mixed .my-score-segment { background: var(--mixed); }
+    .my-score-option[data-active="true"].good .my-score-segment { background: var(--good); }
+    .my-score-option:hover .my-score-segment { filter: brightness(1.08); transform: translateY(-1px); }
+    .my-score-option input:focus-visible + .my-score-segment { outline: 2px solid var(--ink); outline-offset: 2px; }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+    .empty-state { padding: 18px 0 5px; color: var(--muted); font-size: 12px; }
+    .metadata-context { margin-top: 16px; }
+    .metadata-context h2 { margin: 0 0 8px; font-size: 17px; font-weight: 750; }
+    .metadata-card { padding: 9px 14px; border: 1px solid var(--line); border-radius: 12px; }
+    .metadata-row { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+    .metadata-row:last-child { border-bottom: 0; }
+    .metadata-row span:first-child { color: var(--muted); }
+    .metadata-row strong { text-align: right; font-weight: 600; }
+    .metadata-score { display: inline-block; min-width: 32px; padding: 2px 6px; border-radius: 6px; text-align: center; font-weight: 750; }
+    .metadata-score.good { color: var(--good); background: var(--score-good-bg); }
+    .metadata-score.mixed { color: var(--mixed); background: var(--score-mixed-bg); }
+    .metadata-score.bad { color: var(--bad); background: var(--score-bad-bg); }
+
+    .controls-panel { position: sticky; top: 16px; }
+    .controls-head { padding: 16px 17px 13px; border-bottom: 1px solid var(--line); }
+    .controls-head h2 { margin: 0; font-size: 15px; }
+    .controls-head p { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
+    .controls-body { padding: 14px 17px 17px; }
+    .field { display: grid; gap: 6px; margin: 0 0 14px; }
+    .field label, .field-title { color: var(--muted); font-size: 11px; font-weight: 650; }
+    .field input[type="text"], .field input[type="url"], .field input[type="number"], .field input[type="date"] { width: 100%; color: var(--ink); background: var(--panel-2); border: 1px solid var(--line-strong); border-radius: 8px; padding: 8px 9px; }
+    .toggles { display: grid; gap: 8px; margin: 2px 0 16px; }
+    .toggle { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 12px; }
+    .toggle input { accent-color: var(--good); }
+    details.editor { border-top: 1px solid var(--line); padding-top: 12px; }
+    details.editor summary { color: var(--muted); cursor: pointer; font-size: 12px; font-weight: 650; }
+    .editor-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; padding-top: 12px; }
+    .editor-grid .field { margin-bottom: 3px; }
+    .editor-grid input { padding: 7px !important; }
+    .tip { margin: 13px 0 0; padding-top: 11px; border-top: 1px solid var(--line); color: var(--dim); font-size: 11px; }
+    @media (max-width: 860px) {
+      .layout { grid-template-columns: 1fr; }
+      .controls-panel { position: static; grid-row: 1; }
+      .controls-body { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; }
+      .toggles, details.editor, .tip { grid-column: 1 / -1; }
+    }
+    @media (max-width: 620px) {
+      .shell { padding: 17px 12px 30px; }
+      .topbar { margin-bottom: 17px; }
+      .layout { gap: 15px; }
+      .controls-body { display: block; }
+      .score-section { padding-left: 14px; padding-right: 14px; }
+      h1 { font-size: 22px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div class="brand"><span class="brand-mark">H</span><span>Heronite · review section PoC</span></div>
+      <div class="top-actions">
+        <button id="theme-button" type="button" aria-label="Toggle light and dark theme">Toggle theme</button>
+      </div>
+    </header>
+
+    <div class="layout">
+      <section class="preview-column" aria-label="Live review section preview">
+        <header class="game-heading">
+          <div class="eyebrow">Heronite · Collection focus</div>
+          <h1>Review section placement</h1>
+        </header>
+        <p class="demo-note">Preview the review card in the same narrow column or drawer context as the app.</p>
+        <div class="field preview-size-field">
+          <label for="preview-size">Focus panel width</label>
+          <select id="preview-size">
+            <option value="column">Desktop focus column · 410px</option>
+            <option value="drawer">Focus drawer · 700px</option>
+          </select>
+        </div>
+        <div class="focus-preview" id="focus-preview">
+          <section class="game-context" aria-label="Surrounding app context">
+            <div class="game-title-row">
+              <div class="game-cover" aria-hidden="true">PORTAL</div>
+              <div class="game-title-copy">
+                <h2>Portal</h2>
+                <p>10/10/2007 · Puzzle · Single player</p>
+              </div>
+            </div>
+            <button type="button" class="play-button"><span aria-hidden="true">▶</span>Play</button>
+            <div class="status-row">
+              <button type="button" class="status-pill"><span class="status-dot"></span>Played <span style="float:right">⌄</span></button>
+              <button type="button" class="round-action" aria-label="Favorite">☆</button>
+              <button type="button" class="round-action" aria-label="Settings">⚙</button>
+            </div>
+            <div class="usage-stats" aria-label="Play activity">
+              <div class="usage-stat"><span>Played</span><strong>11h</strong></div>
+              <div class="usage-stat"><span>Last played</span><strong>9 days ago</strong></div>
+              <div class="usage-stat"><span>Sessions</span><strong>14</strong></div>
+            </div>
+            <div class="existing-rating"><span>Your rating</span><span class="existing-stars" aria-label="Not rated">☆ ☆ ☆ ☆ ☆</span></div>
+          </section>
+          <div id="review-preview"></div>
+          <section class="metadata-context" aria-label="Nearby metadata card">
+            <h2>Details</h2>
+            <div class="metadata-card">
+              <div class="metadata-row"><span>Score</span><strong>IGDB&nbsp; <b class="metadata-score good">88</b></strong></div>
+              <div class="metadata-row"><span>Age rating</span><strong>ESRB&nbsp; E10+</strong></div>
+              <div class="metadata-row"><span>Library</span><strong>Steam</strong></div>
+              <div class="metadata-row"><span>Save backup</span><strong>Never</strong></div>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <aside class="controls-panel" aria-label="Mockup controls">
+        <div class="controls-head">
+          <h2>Mockup controls</h2>
+          <p>Try source selection, personal rating, and score values live.</p>
+        </div>
+        <div class="controls-body">
+          <div class="field">
+            <label for="primary-store">Primary library</label>
+            <select id="primary-store">
+              <option value="steam">Steam</option>
+              <option value="gog">GOG</option>
+              <option value="epic">Epic</option>
+              <option value="none">No preferred store</option>
+            </select>
+          </div>
+          <div class="toggles">
+            <div class="field-title">Available sources</div>
+            <label class="toggle"><input type="checkbox" data-show="metacritic" checked> Metacritic critic score</label>
+            <label class="toggle"><input type="checkbox" data-show="legacy" checked> IGDB legacy score</label>
+            <label class="toggle"><input type="checkbox" data-show="steamAll" checked> Steam · all time</label>
+            <label class="toggle"><input type="checkbox" data-show="steamRecent" checked> Steam · last 30 days</label>
+            <label class="toggle"><input type="checkbox" data-show="gog" checked> GOG reviews</label>
+            <label class="toggle"><input type="checkbox" data-show="epic" checked> Epic reviews</label>
+            <label class="toggle"><input type="checkbox" id="your-rating-toggle" checked> My rating</label>
+          </div>
+
+          <details class="editor">
+            <summary>Edit demo values and review links</summary>
+            <div class="editor-grid">
+              <div class="field"><label for="meta-score">Metascore</label><input id="meta-score" data-number="metacritic.score" type="number" min="0" max="100" value="96"></div>
+              <div class="field"><label for="meta-count">Critic reviews</label><input id="meta-count" data-number="metacritic.count" type="number" min="0" value="86"></div>
+              <div class="field"><label for="steam-all-label">Steam all-time label</label><input id="steam-all-label" data-label="steamAll" type="text" value="Overwhelmingly Positive"></div>
+              <div class="field"><label for="steam-recent-label">Steam recent label</label><input id="steam-recent-label" data-label="steamRecent" type="text" value="Very Positive"></div>
+              <div class="field"><label for="legacy-score">Legacy score</label><input id="legacy-score" data-number="legacy.score" type="number" min="0" max="100" value="88"></div>
+              <div class="field"><label for="steam-score">Steam all-time %</label><input id="steam-score" data-number="steamAll.score" type="number" min="0" max="100" value="95"></div>
+              <div class="field"><label for="steam-count">Steam reviews</label><input id="steam-count" data-number="steamAll.count" type="number" min="0" value="146819"></div>
+              <div class="field"><label for="recent-score">Steam recent %</label><input id="recent-score" data-number="steamRecent.score" type="number" min="0" max="100" value="91"></div>
+              <div class="field"><label for="recent-count">Recent reviews</label><input id="recent-count" data-number="steamRecent.count" type="number" min="0" value="1288"></div>
+              <div class="field"><label for="gog-score">GOG rating / 5</label><input id="gog-score" data-number="gog.score" type="number" min="0" max="5" step="0.1" value="4.4"></div>
+              <div class="field"><label for="gog-count">GOG reviews</label><input id="gog-count" data-number="gog.count" type="number" min="0" value="823"></div>
+              <div class="field"><label for="epic-score">Epic rating / 5</label><input id="epic-score" data-number="epic.score" type="number" min="0" max="5" step="0.1" value="4.2"></div>
+              <div class="field"><label for="epic-count">Epic reviews</label><input id="epic-count" data-number="epic.count" type="number" min="0" value="0"></div>
+              <div class="field" style="grid-column:1/-1"><label for="meta-url">Metacritic reviews URL</label><input id="meta-url" data-url="metacritic" type="url" value="https://www.metacritic.com/game/portal/"></div>
+              <div class="field" style="grid-column:1/-1"><label for="igdb-url">IGDB source URL</label><input id="igdb-url" data-url="igdb" type="url" placeholder="Optional source link for the legacy score"></div>
+              <div class="field" style="grid-column:1/-1"><label for="steam-url">Steam reviews URL</label><input id="steam-url" data-url="steam" type="url" value="https://store.steampowered.com/app/400/reviews/"></div>
+              <div class="field" style="grid-column:1/-1"><label for="gog-url">GOG reviews or game URL</label><input id="gog-url" data-url="gog" type="url" placeholder="Paste this game's GOG page URL"></div>
+              <div class="field" style="grid-column:1/-1"><label for="epic-url">Epic reviews or game URL</label><input id="epic-url" data-url="epic" type="url" placeholder="Paste this game's Epic page URL"></div>
+              <div class="field" style="grid-column:1/-1"><label for="my-score-date">My score date</label><input id="my-score-date" type="date"></div>
+            </div>
+          </details>
+          <p class="tip">Steam shows its all-time and last-30-day scores together. Other player sources can be selected above. Score colors use one Heronite scale.</p>
+        </div>
+      </aside>
+    </div>
+  </main>
+  <script>
+    const state = {
+      primary: "steam",
+      yourRating: true,
+      myScore: null,
+      myScoreDate: null,
+      selected: { critic: "metacritic", player: "steam" },
+      show: { metacritic: true, legacy: true, steamAll: true, steamRecent: true, gog: true, epic: true },
+      labels: { steamAll: "Overwhelmingly Positive", steamRecent: "Very Positive", gog: "", epic: "" },
+      values: {
+        metacritic: { score: 96, count: 86 },
+        legacy: { score: 88 },
+        steamAll: { score: 95, count: 146819 },
+        steamRecent: { score: 91, count: 1288 },
+        gog: { score: 4.4, count: 823 },
+        epic: { score: 4.2, count: 0 },
+      },
+      urls: {
+        metacritic: "https://www.metacritic.com/game/portal/",
+        igdb: "",
+        steam: "https://store.steampowered.com/app/400/reviews/",
+        gog: "",
+        epic: "",
+      },
+    };
+
+    const formatCount = value => new Intl.NumberFormat().format(Number(value || 0));
+    const localDateValue = date => [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
+    const scoreDateLabel = () => {
+      if (state.myScore === null) return "Hover and click to give a rating";
+      if (!state.myScoreDate) return "Date not recorded";
+      const [year, month, day] = state.myScoreDate.split("-").map(Number);
+      const date = new Date(year, month - 1, day, 12);
+      const options = { day: "numeric", month: "long" };
+      if (year !== new Date().getFullYear()) options.year = "numeric";
+      return new Intl.DateTimeFormat("en-GB", options).format(date);
+    };
+    const todayDateValue = () => localDateValue(new Date());
+    const scoreBand = score => Number(score) >= 75 ? "good" : Number(score) >= 50 ? "mixed" : "bad";
+    const safeHref = url => /^https:\/\//i.test(url || "") ? url : "";
+    const brandFiles = {
+      steam: "brand-steam.svg", gog: "brand-gog.svg", epic: "brand-epic-games.svg",
+      metacritic: "brand-metacritic.svg", igdb: "brand-igdb.svg",
+    };
+    const icon = provider => brandFiles[provider]
+      ? `<img class="brand-icon" src="../../app/assets/icons/${brandFiles[provider]}" alt="" aria-hidden="true">`
+      : "";
+    const sourceLink = (url, label) => safeHref(url)
+      ? `<a class="entry-link" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${label}<span aria-hidden="true">↗</span></a>`
+      : "";
+    const escapeHtml = text => String(text).replace(/[&<>"']/g, char => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;",
+    }[char]));
+    const sourceTitle = (provider, descriptor = "") => {
+      const names = { metacritic: "Metacritic", igdb: "IGDB", steam: "Steam", gog: "GOG", epic: "Epic" };
+      const name = names[provider] || provider;
+      return descriptor.trim() ? `${name} · ${descriptor.trim()}` : name;
+    };
+    const metacriticLabel = score => score >= 90 ? "Universal acclaim"
+      : score >= 75 ? "Generally favorable"
+      : score >= 50 ? "Mixed or average"
+      : score >= 20 ? "Generally unfavorable" : "Overwhelming dislike";
+
+    function sourceSwitcher(group, options, selected) {
+      return `<div class="source-switcher" role="group" aria-label="Choose ${group === "critic" ? "critic" : "player"} review source">${options.map(option => `
+        <button type="button" class="source-switch" data-select-group="${group}" data-select-source="${option.id}" aria-pressed="${selected === option.id}">${icon(option.icon)}<span>${option.label}</span></button>`).join("")}
+      </div>`;
+    }
+
+    function criticOptions() {
+      return [
+        { id: "metacritic", label: "Metacritic", icon: "metacritic" },
+        { id: "legacy", label: "IGDB", icon: "igdb" },
+      ].filter(option => state.show[option.id]);
+    }
+
+    function playerOptions() {
+      const options = [];
+      if (state.show.steamAll || state.show.steamRecent) options.push({ id: "steam", label: "Steam", icon: "steam" });
+      if (state.show.gog) options.push({ id: "gog", label: "GOG", icon: "gog" });
+      if (state.show.epic) options.push({ id: "epic", label: "Epic", icon: "epic" });
+      return options;
+    }
+
+    function normalizeSelection() {
+      const critics = criticOptions();
+      if (!critics.some(option => option.id === state.selected.critic)) state.selected.critic = critics[0]?.id || "";
+      const players = playerOptions();
+      if (!players.some(option => option.id === state.selected.player)) {
+        state.selected.player = players.some(option => option.id === state.primary) ? state.primary : players[0]?.id || "";
+      }
+    }
+
+    function renderScoreEntry({ provider, label, detail, url, linkLabel, score, display }) {
+      const tone = scoreBand(score);
+      const link = linkLabel ? sourceLink(url, linkLabel) : "";
+      const compact = display.length >= 5 ? " compact" : "";
+      const safeLabel = escapeHtml(label);
+      return `<article class="score-entry">
+        <div class="score-info">
+          <div class="entry-source">${provider ? icon(provider) : ""}<span>${safeLabel}</span></div>
+          <div class="entry-detail"><span>${escapeHtml(detail)}</span>${link ? `<span class="entry-separator" aria-hidden="true">·</span>${link}` : ""}</div>
+        </div>
+        <div class="score-badge ${tone}${compact}" aria-label="${safeLabel} score ${escapeHtml(display)}">${escapeHtml(display)}</div>
+      </article>`;
+    }
+
+    function renderCritic() {
+      if (state.selected.critic === "metacritic") {
+        const score = Number(state.values.metacritic.score);
+        return renderScoreEntry({
+          provider: "metacritic", label: sourceTitle("metacritic", metacriticLabel(score)),
+          detail: `${formatCount(state.values.metacritic.count)} critic reviews`,
+          url: state.urls.metacritic, linkLabel: "View reviews", score, display: `${score}`,
+        });
+      }
+      if (state.selected.critic === "legacy") {
+        const score = Number(state.values.legacy.score);
+        return renderScoreEntry({
+          provider: "igdb", label: sourceTitle("igdb"),
+          detail: "Review count unavailable", url: state.urls.igdb,
+          linkLabel: "View source", score, display: `${score}`,
+        });
+      }
+      return `<div class="empty-state">No critic scores available.</div>`;
+    }
+
+    function renderPlayers() {
+      const entries = [];
+      if (state.selected.player === "steam") {
+        if (state.show.steamAll) {
+          const value = state.values.steamAll;
+          entries.push(renderScoreEntry({
+            provider: "steam", label: sourceTitle("steam", state.labels.steamAll),
+            detail: `${formatCount(value.count)} reviews · All time`, url: state.urls.steam,
+            linkLabel: "View reviews", score: Number(value.score), display: `${value.score}%`,
+          }));
+        }
+        if (state.show.steamRecent) {
+          const value = state.values.steamRecent;
+          entries.push(renderScoreEntry({
+            provider: "steam", label: sourceTitle("steam", state.labels.steamRecent),
+            detail: `${formatCount(value.count)} reviews · Last 30 days`, url: state.urls.steam,
+            linkLabel: "View reviews", score: Number(value.score), display: `${value.score}%`,
+          }));
+        }
+      } else if (state.selected.player === "gog") {
+        const value = state.values.gog;
+        entries.push(renderScoreEntry({
+          provider: "gog", label: sourceTitle("gog", state.labels.gog),
+          detail: value.count ? `${formatCount(value.count)} reviews` : "Review count unavailable",
+          url: state.urls.gog, linkLabel: "View reviews", score: Number(value.score) * 20,
+          display: `${Number(value.score).toFixed(1)}/5`,
+        }));
+      } else if (state.selected.player === "epic") {
+        const value = state.values.epic;
+        entries.push(renderScoreEntry({
+          provider: "epic", label: sourceTitle("epic", state.labels.epic),
+          detail: value.count ? `${formatCount(value.count)} reviews` : "Review count unavailable",
+          url: state.urls.epic, linkLabel: "View reviews", score: Number(value.score) * 20,
+          display: `${Number(value.score).toFixed(1)}/5`,
+        }));
+      }
+      return entries.length
+        ? entries.map((entry, index) => `${index ? '<div class="steam-row-gap" aria-hidden="true"></div>' : ""}${entry}`).join("")
+        : `<div class="empty-state">No player ratings available.</div>`;
+    }
+
+    function renderMyScore() {
+      const score = state.myScore;
+      const tone = score === null ? "" : scoreBand(score * 10);
+      const segments = Array.from({ length: 10 }, (_, index) => index + 1).map(value => {
+        const segmentTone = scoreBand(value * 10);
+        const active = score !== null && value <= score;
+        return `<label class="my-score-option ${segmentTone}" data-my-score="${value}" data-active="${active}" title="${value} out of 10">
+          <input type="radio" name="my-score" value="${value}" aria-label="${value} out of 10" ${score === value ? "checked" : ""}>
+          <span class="my-score-segment"></span>
+        </label>`;
+      }).join("");
+      return `<section class="score-section">
+        <header class="score-section-head my-score-head"><div class="my-score-heading-copy"><h3>My score</h3><div id="my-score-note" class="my-score-note">${scoreDateLabel()}</div></div><div id="my-score-display" class="my-score-display ${tone}" aria-label="${score === null ? "Your rating is not set" : `Your rating: ${score} out of 10`}">${score ?? ""}</div></header>
+        <fieldset class="my-score-scale"><legend class="sr-only">Choose your score from 1 to 10</legend>${segments}</fieldset>
+      </section>`;
+    }
+
+    function updateMyScoreDisplay(score) {
+      const display = document.querySelector("#my-score-display");
+      if (!display) return;
+      const tone = score === null ? "" : scoreBand(score * 10);
+      display.textContent = score ?? "";
+      display.className = `my-score-display ${tone}`.trim();
+      display.setAttribute("aria-label", score === null ? "Your rating is not set" : `Your rating: ${score} out of 10`);
+      const note = document.querySelector("#my-score-note");
+      if (note) note.textContent = scoreDateLabel();
+      document.querySelectorAll(".my-score-option").forEach(option => {
+        const value = Number(option.dataset.myScore);
+        option.dataset.active = String(score !== null && value <= score);
+      });
+    }
+
+    function render() {
+      normalizeSelection();
+      const preview = document.querySelector("#review-preview");
+      const critics = criticOptions();
+      const players = playerOptions();
+      const sections = [];
+      if (critics.length) sections.push(`<section class="score-section"><header class="score-section-head"><h3>Critic reviews</h3>${sourceSwitcher("critic", critics, state.selected.critic)}</header>${renderCritic()}</section>`);
+      if (players.length) sections.push(`<section class="score-section"><header class="score-section-head"><h3>Player reviews</h3>${sourceSwitcher("player", players, state.selected.player)}</header>${renderPlayers()}</section>`);
+      if (state.yourRating) sections.push(renderMyScore());
+      preview.innerHTML = `<section class="review-block">
+        <h2 class="review-block-heading">Reviews &amp; scores</h2>
+        <div class="review-card"><div class="score-list" style="padding:var(--review-inset-y) var(--review-inset-x) 13px">${sections.join("") || `<div class="empty-state">No review scores selected.</div>`}</div></div>
+      </section>`;
+    }
+
+    function bindControls() {
+      document.querySelectorAll("[data-show]").forEach(input => input.addEventListener("change", () => {
+        state.show[input.dataset.show] = input.checked;
+        render();
+      }));
+      document.querySelectorAll("[data-number]").forEach(input => input.addEventListener("input", () => {
+        const [group, field] = input.dataset.number.split(".");
+        state.values[group][field] = Number(input.value || 0);
+        render();
+      }));
+      document.querySelectorAll("[data-url]").forEach(input => input.addEventListener("input", () => {
+        state.urls[input.dataset.url] = input.value.trim();
+        render();
+      }));
+      document.querySelectorAll("[data-label]").forEach(input => input.addEventListener("input", () => {
+        state.labels[input.dataset.label] = input.value;
+        render();
+      }));
+      document.querySelector("#review-preview").addEventListener("click", event => {
+        const source = event.target.closest("[data-select-group]");
+        if (source) {
+          state.selected[source.dataset.selectGroup] = source.dataset.selectSource;
+          render();
+        }
+      });
+      document.querySelector("#review-preview").addEventListener("change", event => {
+        const rating = event.target.closest('input[name="my-score"]');
+        if (rating) {
+          state.myScore = Number(rating.value);
+          state.myScoreDate = todayDateValue();
+          document.querySelector("#my-score-date").value = state.myScoreDate;
+          updateMyScoreDisplay(state.myScore);
+        }
+      });
+      document.querySelector("#my-score-date").addEventListener("input", event => {
+        state.myScoreDate = event.target.value || null;
+        const note = document.querySelector("#my-score-note");
+        if (note) note.textContent = scoreDateLabel();
+      });
+      document.querySelector("#review-preview").addEventListener("pointerover", event => {
+        const rating = event.target.closest("[data-my-score]");
+        if (rating) updateMyScoreDisplay(Number(rating.dataset.myScore));
+      });
+      document.querySelector("#review-preview").addEventListener("pointerout", event => {
+        const rating = event.target.closest("[data-my-score]");
+        if (rating && !rating.contains(event.relatedTarget)) updateMyScoreDisplay(state.myScore);
+      });
+      document.querySelector("#review-preview").addEventListener("focusin", event => {
+        const rating = event.target.closest("[data-my-score]");
+        if (rating) updateMyScoreDisplay(Number(rating.dataset.myScore));
+      });
+      document.querySelector("#review-preview").addEventListener("focusout", event => {
+        const rating = event.target.closest("[data-my-score]");
+        if (rating && !rating.contains(event.relatedTarget)) updateMyScoreDisplay(state.myScore);
+      });
+      document.querySelector("#primary-store").addEventListener("change", event => {
+        state.primary = event.target.value;
+        if (state.primary !== "none" && playerOptions().some(option => option.id === state.primary)) state.selected.player = state.primary;
+        render();
+      });
+      document.querySelector("#your-rating-toggle").addEventListener("change", event => {
+        state.yourRating = event.target.checked;
+        render();
+      });
+      document.querySelector("#theme-button").addEventListener("click", () => document.body.classList.toggle("light"));
+      document.querySelector("#preview-size").addEventListener("change", event => {
+        document.querySelector("#focus-preview").classList.toggle("drawer", event.target.value === "drawer");
+      });
+    }
+
+    bindControls();
+    render();
+  </script>
+</body>
+</html>
