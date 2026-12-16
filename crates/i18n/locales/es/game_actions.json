@@ -9,11 +9,9 @@
   "Link or file": "Enlace o archivo",
   "Mod manager": "Gestor de mods",
   "New action": "Nueva acción",
-  "Opened with your default app: a web page, a manual, the mods folder...": "Se abre con tu app predeterminada: una página web, un manual, la carpeta de mods...",
   "Optional": "Opcional",
   "Other actions": "Otras acciones",
   "Press A again to delete": "Pulsa A otra vez para eliminar",
-  "Runs in the game's folder, like a terminal opened there. Example: ./tools/patch.sh --all": "Se ejecuta en la carpeta del juego, como una terminal abierta allí. Ejemplo: ./tools/patch.sh --all",
   "Starting {name}…": "Iniciando {name}…",
   "Starts like Play, with this game's settings; its time counts as playtime": "Se inicia como Jugar, con los ajustes de este juego; su tiempo cuenta como tiempo de juego",
   "Starts the ROM in its emulator.": "Inicia la ROM en su emulador.",
@@ -25,12 +23,10 @@
   "This action has nothing to start.": "Esta acción no tiene nada que iniciar.",
   "{title} is already running.": "{title} ya se está ejecutando.",
   "Starts like Play, with this game's settings; counts as playtime and Stop closes it.": "Se inicia como Jugar, con los ajustes de este juego; cuenta como tiempo de juego y Detener lo cierra.",
-  "Linux programs run directly; .exe files run with this game's Wine or Proton.": "Los programas de Linux se ejecutan directamente; los .exe, con el Wine o Proton de este juego.",
   "Main": "Principal",
   "Script": "Script",
   "Settings tool": "Herramienta de configuración",
   "Web page": "Página web",
-  "What it opens": "Qué abre",
   "Covers…": "Portadas…",
   "Ask how to play": "Preguntar cómo jugar",
   "Pressing Play asks whether to start the game normally or with one of the actions that count as playing.": "Al pulsar Jugar, pregunta si iniciar el juego normalmente o con una de las acciones que cuentan como jugar.",
@@ -44,5 +40,6 @@
   "Start the game's program again": "Volver a iniciar con el programa del juego",
   "Start with {name} again": "Volver a iniciar con {name}",
   "The Play button starts this instead of the game's usual way.": "El botón Jugar inicia esto en lugar de la forma habitual del juego.",
-  "To start it another way, such as with another Steam client, add an action and turn on “Main action”.": "Para iniciarlo de otra forma, como con otro cliente de Steam, añade una acción y activa “Acción principal”."
+  "To start it another way, such as with another Steam client, add an action and turn on “Main action”.": "Para iniciarlo de otra forma, como con otro cliente de Steam, añade una acción y activa “Acción principal”.",
+  "What it opens": "Qué abre"
 }

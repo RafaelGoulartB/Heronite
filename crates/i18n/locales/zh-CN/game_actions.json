@@ -9,11 +9,9 @@
   "Link or file": "链接或文件",
   "Mod manager": "模组管理器",
   "New action": "新操作",
-  "Opened with your default app: a web page, a manual, the mods folder...": "用默认应用打开：网页、手册、模组文件夹...",
   "Optional": "可选",
   "Other actions": "其他操作",
   "Press A again to delete": "再按一次 A 删除",
-  "Runs in the game's folder, like a terminal opened there. Example: ./tools/patch.sh --all": "在游戏文件夹中运行，就像在那里打开终端。示例：./tools/patch.sh --all",
   "Starting {name}…": "正在启动 {name}…",
   "Starts like Play, with this game's settings; its time counts as playtime": "像“开始游戏”一样启动，使用此游戏的设置；其时长计入游玩时长",
   "Starts the ROM in its emulator.": "在模拟器中启动 ROM。",
@@ -25,12 +23,10 @@
   "This action has nothing to start.": "此操作没有可启动的内容。",
   "{title} is already running.": "{title} 正在运行。",
   "Starts like Play, with this game's settings; counts as playtime and Stop closes it.": "像“开始游戏”一样启动，使用此游戏的设置；计入游玩时长，“停止”会关闭它。",
-  "Linux programs run directly; .exe files run with this game's Wine or Proton.": "Linux 程序直接运行；.exe 文件使用此游戏的 Wine 或 Proton 运行。",
   "Main": "主要",
   "Script": "脚本",
   "Settings tool": "设置工具",
   "Web page": "网页",
-  "What it opens": "打开的内容",
   "Covers…": "封面…",
   "Ask how to play": "询问如何游玩",
   "Pressing Play asks whether to start the game normally or with one of the actions that count as playing.": "按下“开始游戏”时会询问是正常启动游戏，还是使用某个计入游玩时长的操作。",
@@ -44,5 +40,6 @@
   "Start the game's program again": "重新使用游戏自身的程序启动",
   "Start with {name} again": "重新使用 {name} 启动",
   "The Play button starts this instead of the game's usual way.": "“开始游戏”按钮将启动此项，而不是游戏的常规方式。",
-  "To start it another way, such as with another Steam client, add an action and turn on “Main action”.": "要用其他方式启动（例如另一个 Steam 客户端），请添加一个动作并打开“主要动作”。"
+  "To start it another way, such as with another Steam client, add an action and turn on “Main action”.": "要用其他方式启动（例如另一个 Steam 客户端），请添加一个动作并打开“主要动作”。",
+  "What it opens": "打开的内容"
 }

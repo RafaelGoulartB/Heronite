@@ -8,7 +8,7 @@ use super::actions::kind_can_be_main;
 use super::GameSettingsDialog;
 use crate::icons::Icon;
 use crate::theme;
-use crate::ui::controls::{action_button, help_text, icon_button, tabs, toggle_row, ButtonKind};
+use crate::ui::controls::{action_button, icon_button, tabs, toggle_row, ButtonKind};
 use crate::ui::fields::{choose_path, input_box, labeled, new_input};
 use crate::ui::game_actions::{default_name, kind_label};
 use crate::ui::icon;
@@ -49,6 +49,8 @@ impl GameSettingsDialog {
     /// Opens the editor on `id`, or on a new action.
     pub(super) fn edit_action(&mut self, id: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         let current = id.as_ref().and_then(|id| self.actions.list.iter().find(|a| &a.id == id)).cloned().unwrap_or_default();
+        // A command brought from Linux is edited into a program on Windows.
+        let kind = if KINDS.contains(&current.kind) { current.kind } else { ActionKind::Program };
         let name = new_input(window, cx, &current.name, tr!("Mod manager"));
         let target = new_input(window, cx, &current.target, "");
         let args = new_input(window, cx, &current.args, tr!("Optional"));
@@ -60,8 +62,6 @@ impl GameSettingsDialog {
             })
             .detach();
         }
-        // A command brought from Linux is edited into a program on Windows.
-        let kind = if KINDS.contains(&current.kind) { current.kind } else { ActionKind::Program };
         let main = id.is_some() && self.main_id() == id;
         self.actions.editor = Some(Editor { id, name, kind, target, args, plays: current.counts_as_playing, main });
         self.actions.deleting = None;
@@ -165,19 +165,7 @@ impl GameSettingsDialog {
             })
             .ok();
         });
-        let (target_label, target_help, browse) = match e.kind {
-            // Windows runs its programs as they are: no Wine there.
-            ActionKind::Program if cfg!(windows) => (tr!("Program"), tr!("Runs the program from its folder."), true),
-            ActionKind::Program => {
-                (tr!("Program"), tr!("Linux programs run directly; .exe files run with this game's Wine or Proton."), true)
-            }
-            ActionKind::Command => {
-                (tr!("Command"), tr!("Runs in the game's folder, like a terminal opened there. Example: ./tools/patch.sh --all"), false)
-            }
-            ActionKind::Open => {
-                (tr!("Address, file or folder"), tr!("Opened with your default app: a web page, a manual, the mods folder..."), true)
-            }
-        };
+        let browse = e.kind != ActionKind::Command;
         let target_field =
             div().flex().items_center().gap(px(8.)).child(div().flex_1().min_w_0().child(input_box(&e.target, false))).when(browse, |d| {
                 d.child(action_button(
@@ -198,50 +186,37 @@ impl GameSettingsDialog {
         let mut col = div()
             .flex()
             .flex_col()
-            .gap(px(14.))
+            .gap(px(12.))
             .pt(px(2.))
             .pb(px(14.))
             .child(labeled(tr!("Name"), input_box(&e.name, false)))
-            .child(labeled(tr!("What it opens"), kind_tabs))
-            .child(div().flex().flex_col().gap(px(6.)).child(labeled(target_label, target_field)).child(help_text(target_help)));
+            .child(labeled(tr!("What it opens"), div().flex().child(kind_tabs)))
+            .child(labeled(target_label(e.kind), target_field));
         if e.kind == ActionKind::Program {
             col = col.child(labeled(tr!("Arguments"), input_box(&e.args, false)));
         }
+        let mut toggles = div().flex().flex_col().pt(px(2.));
         if e.kind != ActionKind::Open {
-            col = col.child(
-                toggle_row(
-                    "gs-action-plays",
-                    tr!("Counts as playing"),
-                    Some(tr!("Starts like Play, with this game's settings; counts as playtime and Stop closes it.")),
-                    e.plays,
-                )
-                .py(px(0.))
-                .on_click(cx.listener(|this, _, _, cx| {
+            toggles = toggles.child(toggle_row("gs-action-plays", tr!("Counts as playing"), None, e.plays).py(px(6.)).on_click(
+                cx.listener(|this, _, _, cx| {
                     if let Some(e) = this.actions.editor.as_mut() {
                         e.plays = !e.plays;
                     }
                     cx.notify();
-                })),
-            );
+                }),
+            ));
         }
         if e.can_be_main() {
-            col = col.child(
-                toggle_row(
-                    "gs-action-main",
-                    tr!("Main action"),
-                    Some(tr!("The Play button starts this instead of the game's usual way.")),
-                    e.main,
-                )
-                .py(px(0.))
-                .on_click(cx.listener(|this, _, _, cx| {
+            toggles = toggles.child(toggle_row("gs-action-main", tr!("Main action"), None, e.main).py(px(6.)).on_click(cx.listener(
+                |this, _, _, cx| {
                     if let Some(e) = this.actions.editor.as_mut() {
                         e.main = !e.main;
                     }
                     cx.notify();
-                })),
-            );
+                },
+            )));
         }
-        col.child(self.action_footer(e, saving, cx))
+        col.child(toggles).child(self.action_footer(e, saving, cx))
     }
 
     fn action_footer(&self, e: &Editor, saving: bool, cx: &mut Context<Self>) -> Div {
@@ -358,5 +333,14 @@ fn template_text(english: &'static str) -> &'static str {
         "Script" => tr!("Script"),
         "Web page" => tr!("Web page"),
         other => other,
+    }
+}
+
+/// The target field's label for `kind`.
+fn target_label(kind: ActionKind) -> &'static str {
+    match kind {
+        ActionKind::Program => tr!("Program"),
+        ActionKind::Command => tr!("Command"),
+        ActionKind::Open => tr!("Address, file or folder"),
     }
 }

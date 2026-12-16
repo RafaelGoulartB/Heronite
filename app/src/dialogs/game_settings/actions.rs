@@ -272,17 +272,15 @@ impl GameSettingsDialog {
     }
 
     fn add_row(&self, free: bool, cx: &mut Context<Self>) -> Stateful<Div> {
-        let lead = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_center()
-            .size(px(34.))
-            .rounded(px(10.))
-            .bg(theme::accent_alpha(0.12))
-            .child(icon(Icon::Add, px(18.), theme::accent()));
+        // Smaller than an action's tile, in the same slot: a button, not an action; the title stays aligned.
+        let tile = div().flex().items_center().justify_center().size(px(24.)).rounded(px(7.)).bg(theme::accent_alpha(0.12)).child(icon(
+            Icon::Add,
+            px(14.),
+            theme::accent(),
+        ));
+        let lead = div().flex().flex_none().items_center().justify_center().size(px(34.)).child(tile);
         let title = div().text_size(px(14.)).font_weight(theme::W_BOLD).text_color(theme::accent()).child(tr!("Add action"));
-        let row = line("gs-action-add", lead, title, None, div());
+        let row = line("gs-action-add", lead, title, None, div()).py(px(8.));
         if !free {
             return row.opacity(0.4);
         }
