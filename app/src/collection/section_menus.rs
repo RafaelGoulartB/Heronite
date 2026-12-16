@@ -13,7 +13,7 @@ use super::CollectionView;
 use crate::dialogs::detail_rows::DetailRowsDialog;
 
 impl CollectionView {
-    pub(super) fn on_title_action(&mut self, action: TitleAction, cx: &mut Context<Self>) {
+    pub(super) fn on_title_action(&mut self, action: TitleAction, window: &mut Window, cx: &mut Context<Self>) {
         let titles = self.facts.titles;
         self.facts.titles = match action {
             TitleAction::Hovered(menu, on) => titles.hovered(menu, on),
@@ -29,6 +29,20 @@ impl CollectionView {
             }
             TitleAction::EditDetails => {
                 self.open_detail_rows(cx);
+                titles
+            }
+            TitleAction::UpdateMetadata => {
+                self.open_metadata_update_for_focused(window, cx);
+                titles
+            }
+            TitleAction::RefreshReviews => {
+                self.refresh_reviews_for_focused(window, cx);
+                titles
+            }
+            TitleAction::EditMetadataMatches => {
+                if let Some(key) = self.selected.clone() {
+                    self.open_metadata_for(&key, window, cx);
+                }
                 titles
             }
         };

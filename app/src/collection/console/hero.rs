@@ -10,7 +10,6 @@ use heronite_data::CollectionGame;
 use heronite_i18n::tr;
 
 use super::super::data::played_ago;
-use super::super::focus_left::score_color;
 use super::super::CollectionView;
 use crate::console::kit::{self, u};
 use crate::console::{look, motion};
@@ -241,10 +240,9 @@ impl CollectionView {
         self.console_status(g).map(|(name, colour)| kit::badge(name, colour))
     }
 
-    /// The facts as chips: the store, the year in a box, the score on its
-    /// colour, the time played and the status.
+    /// The facts as chips: the store, the year in a box, time played and the
+    /// status.
     pub(super) fn console_chips(&self, g: &CollectionGame) -> Div {
-        let score = g.details.critic_score.filter(|s| *s > 0.);
         div()
             .flex()
             .flex_wrap()
@@ -253,18 +251,6 @@ impl CollectionView {
             .text_size(u(16.))
             .child(div().font_weight(theme::W_BOLD).text_color(theme::text_primary()).child(g.source_label))
             .children(release_year(g).map(|y| outlined(y.to_string(), 14.)))
-            .children(score.map(|s| {
-                div()
-                    .flex_none()
-                    .px(u(8.))
-                    .py(u(2.))
-                    .rounded(u(4.))
-                    .bg(score_color(s))
-                    .text_size(u(14.))
-                    .font_weight(theme::W_BOLD)
-                    .text_color(theme::black_a(0.85))
-                    .child(format!("{s:.0}"))
-            }))
             .children(played_time(g).map(|t| div().text_color(theme::text_muted()).child(t)))
             .children(self.console_status_badge(g))
     }
@@ -289,9 +275,6 @@ impl CollectionView {
         }
         if let Some(size) = g.details.install_size.as_deref().filter(|s| g.installed && !s.is_empty() && *s != "0") {
             lines.push((Icon::FaHardDrive, size.to_string(), None));
-        }
-        if let Some(s) = g.details.critic_score.filter(|s| *s > 0.) {
-            lines.push((Icon::Star, format!("{s:.0}"), Some(score_color(s))));
         }
         if let Some(genre) = g.details.genres.first() {
             lines.push((Icon::Label, genre.clone(), None));

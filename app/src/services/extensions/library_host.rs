@@ -315,6 +315,7 @@ impl LibraryHost for AppLibraryHost {
     fn query_games(&self, query: &GameQuery) -> Result<Vec<GameRecord>, String> {
         let lib = self.library()?;
         let (cats, ratings) = (Categories::load(&self.paths), heronite_data::ratings::load(&self.paths));
+        let my_scores = query.smart_group.as_ref().map(|_| heronite_data::ratings::load_my_scores(&self.paths));
         let groups = query.smart_group.as_ref().map(|_| SmartGroups::load(&self.paths));
         let group = match (&query.smart_group, &groups) {
             (Some(id), Some(groups)) => Some(groups.get(id).ok_or_else(|| format!("no smart group {id}"))?),
@@ -324,6 +325,7 @@ impl LibraryHost for AppLibraryHost {
             organize: heronite_data::organize::Organize {
                 extras: None,
                 ratings: Some(&ratings),
+                my_scores: my_scores.as_ref(),
                 categories: Some(&cats),
                 statuses: &lib.statuses,
             },

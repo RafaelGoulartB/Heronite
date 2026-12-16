@@ -122,7 +122,6 @@
   "Saved": "Kaydedildi",
   "Saved a Ludusavi backup for {name} in {path}.": "{name} oyununun Ludusavi yedeği {path} konumuna kaydedildi.",
   "Saved a Ludusavi backup for {name}.": "{name} için Ludusavi yedeği kaydedildi.",
-  "Score must be a number, or empty.": "Puan bir sayı olmalı ya da boş bırakılmalı.",
   "Screenshot": "Ekran görüntüsü",
   "Screenshot failed": "Ekran görüntüsü alınamadı",
   "Screenshot not found.": "Ekran görüntüsü bulunamadı.",

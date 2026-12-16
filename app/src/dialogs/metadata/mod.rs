@@ -62,7 +62,7 @@ pub fn field_label(field: &str) -> &'static str {
         "platforms" => tr!("Platforms"),
         "series" => tr!("Series"),
         "features" => tr!("Features"),
-        "criticScore" => tr!("Score"),
+        heronite_data::reviews::COMMUNITY_RATINGS => tr!("Community ratings"),
         "ageRatings" => tr!("Age ratings"),
         "cover" => tr!("Cover \u{b7} Tall"),
         "coverSquare" => tr!("Cover \u{b7} Square"),
@@ -83,10 +83,49 @@ fn format_value(md: Option<&CollectionGameMetadata>, field: &str) -> String {
         "description" => m.description.clone().unwrap_or_default(),
         "releaseDate" => m.release_date.clone().unwrap_or_default(),
         "series" => m.series.clone().unwrap_or_default(),
-        "criticScore" => m
-            .critic_score
-            .map(|n| if n.get().fract() == 0.0 { format!("{}", n.get() as i64) } else { n.get().to_string() })
-            .unwrap_or_default(),
+        heronite_data::reviews::COMMUNITY_RATINGS => m
+            .community_ratings
+            .iter()
+            .filter_map(|(id, rating)| {
+                let label = match id.as_str() {
+                    heronite_data::reviews::METACRITIC_SCORE => tr!("Metacritic"),
+                    heronite_data::reviews::STEAM_REVIEWS_ALL_TIME => tr!("Steam reviews, all time"),
+                    heronite_data::reviews::STEAM_REVIEWS_RECENT => tr!("Steam reviews, last 30 days"),
+                    heronite_data::reviews::GOG_REVIEWS_ALL_TIME => tr!("GOG rating"),
+                    heronite_data::reviews::EPIC_REVIEWS_ALL_TIME => tr!("Epic rating"),
+                    _ => rating
+                        .label
+                        .as_deref()
+                        .or_else(|| heronite_data::reviews::definition(id).map(|d| d.label))
+                        .unwrap_or(id.as_str()),
+                };
+                if rating.total_reviews == Some(0) {
+                    return Some(format!("{label}: {}", tr!("No reviews")));
+                }
+                let score = rating.score.map(|n| n.get())?;
+                let kind = heronite_data::reviews::definition(id).map(|d| d.kind);
+                let display = heronite_data::reviews::score_text(
+                    score,
+                    rating.positive_reviews.is_some(),
+                    heronite_data::reviews::display_scale(id, rating.score_scale),
+                );
+                let value = if kind == Some(heronite_data::reviews::RatingKind::CriticScore) {
+                    display
+                } else if rating.positive_reviews.is_some() {
+                    match rating.total_reviews {
+                        Some(total) if total > 0 => format!("{display} positive · {} reviews", heronite_i18n::grouped(total as i64)),
+                        Some(_) => tr!("No reviews").to_string(),
+                        None => format!("{display} positive"),
+                    }
+                } else if let Some(total) = rating.total_reviews {
+                    format!("{display} · {} ratings", heronite_i18n::grouped(total as i64))
+                } else {
+                    display
+                };
+                Some(format!("{label}: {value}"))
+            })
+            .collect::<Vec<_>>()
+            .join(" · "),
         "cover" => m.cover_url.clone().unwrap_or_default(),
         "coverSquare" => m.cover_square_url.clone().unwrap_or_default(),
         "coverWide" => m.cover_wide_url.clone().unwrap_or_default(),

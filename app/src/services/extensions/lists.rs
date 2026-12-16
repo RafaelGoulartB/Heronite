@@ -12,7 +12,9 @@
 //! [`ExtensionsService::fetch_lists`] (when the dialog opens, soon after
 //! startup, then every 12 hours); startup reads its offline copy.
 
-use std::path::{Path, PathBuf};
+#[cfg(debug_assertions)]
+use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::SystemTime;
 

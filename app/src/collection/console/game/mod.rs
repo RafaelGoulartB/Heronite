@@ -499,13 +499,11 @@ impl CollectionView {
     }
 
     /// The numbers at the top of Classic's card: the time played (once
-    /// played), when it was last played, How Long To Beat's main story and
-    /// the score when known.
+    /// played), when it was last played and How Long To Beat's main story.
     fn classic_numbers(&self, g: &CollectionGame, f: Option<&super::super::vm::FocusVm>) -> Div {
         let played = super::hero::played_time(g);
         let last = g.last_played.as_deref().and_then(super::super::data::played_ago).unwrap_or_else(|| tr!("Never").to_string());
         let beat = f.and_then(|f| f.hltb.as_ref()?.main).filter(|h| *h > 0.).map(|h| format!("{h:.0}h"));
-        let score = g.details.critic_score.filter(|s| *s > 0.);
         let cell = |label: &str, value: String, colour: Option<Rgba>| {
             div()
                 .flex_1()
@@ -535,7 +533,6 @@ impl CollectionView {
             .children(played.map(|p| cell(tr!("Playtime"), p, None)))
             .child(cell(tr!("Last played"), last, None))
             .children(beat.map(|b| cell(tr!("Main story"), b, None)))
-            .children(score.map(|s| cell(tr!("Score"), format!("{s:.0}"), Some(super::super::focus_left::score_color(s)))))
     }
 
     fn game_pad_classic(&mut self, key: &SharedString, pad: Pad, window: &mut Window, cx: &mut Context<Self>) -> bool {

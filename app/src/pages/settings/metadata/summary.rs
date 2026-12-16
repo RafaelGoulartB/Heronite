@@ -44,7 +44,8 @@ fn has_details(m: Option<&CollectionGameMetadata>) -> bool {
         || !m.developers.is_empty()
         || !m.publishers.is_empty()
         || !m.genres.is_empty()
-        || m.critic_score.is_some()
+        || m.community_ratings.values().any(heronite_data::reviews::IntegrationRating::has_value)
+        || !m.community_ratings.is_empty()
 }
 
 /// Counts the games with details in the library the page was handed, and

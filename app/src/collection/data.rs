@@ -14,6 +14,8 @@ use heronite_data::text::{format_timestamp, DateLocale};
 use heronite_data::ui_state::UiState;
 use heronite_data::{CollectionGame, GroupBy, Library, SortMode, ViewQuery};
 
+use super::review_display::{provider_icon, score_name};
+use heronite_data::reviews::{display_scale, score_text};
 use super::vm::*;
 use crate::icons::Icon;
 use crate::theme;
@@ -34,7 +36,7 @@ fn card_vm_with(g: &CollectionGame, playing: bool, caption: Option<Caption>, cop
             icon: Icon::AccessTime,
             text: collection::playtime_label(g.playtime_minutes).into(),
             muted: false,
-            stars: None,
+            score: None,
             tint: None,
         }),
         installed: g.installed || copies.iter().any(|c| c.installed),
@@ -49,9 +51,9 @@ fn card_vm_with(g: &CollectionGame, playing: bool, caption: Option<Caption>, cop
 
 /// The line under a card's cover: the value the list is sorted by, so the
 /// order explains itself (the playtime for title, last played and playtime).
-fn caption(g: &CollectionGame, sort: SortMode, o: &Organize, locale: DateLocale) -> Option<Caption> {
-    let shown = |icon, text: String| Caption { icon, text: text.into(), muted: false, stars: None, tint: None };
-    let missing = |icon, text: &str| Caption { icon, text: text.to_string().into(), muted: true, stars: None, tint: None };
+fn caption(g: &CollectionGame, sort: SortMode, sort_metric: Option<&str>, o: &Organize, locale: DateLocale) -> Option<Caption> {
+    let shown = |icon, text: String| Caption { icon, text: text.into(), muted: false, score: None, tint: None };
+    let missing = |icon, text: &str| Caption { icon, text: text.to_string().into(), muted: true, score: None, tint: None };
     Some(match sort {
         SortMode::Title | SortMode::LastPlayed | SortMode::Playtime => return None,
         SortMode::DateAdded => match o.added(g) {
@@ -71,32 +73,166 @@ fn caption(g: &CollectionGame, sort: SortMode, o: &Organize, locale: DateLocale)
             Some(d) => shown(Icon::Event, format_timestamp(d, locale)),
             None => missing(Icon::Event, tr!("Unknown")),
         },
-        SortMode::Rating => match o.rating(g) {
-            Some(stars) => Caption { icon: Icon::Star, text: SharedString::default(), muted: false, stars: Some(stars), tint: None },
+        SortMode::Rating => match o.my_score(g) {
+            Some(score) => {
+                let name = heronite_data::reviews::ScoreBand::from_score(f64::from(score) * 10.).label();
+                Caption {
+                    icon: Icon::Star,
+                    text: name.into(),
+                    muted: false,
+                    score: Some(CaptionScore { value: score.to_string().into(), normalized: f64::from(score) * 10. }),
+                    tint: None,
+                }
+            }
             None => missing(Icon::StarBorder, tr!("Not rated")),
         },
-        SortMode::CriticScore => match g.details.critic_score.filter(|s| *s > 0.) {
-            Some(score) => shown(Icon::BarChart, tr!("Score {score}", score = format!("{score:.0}"))),
-            None => missing(Icon::BarChart, tr!("No score")),
-        },
+        SortMode::CriticReviews => category_rating_caption(g, true, &shown, &missing),
+        SortMode::UserReviews => category_rating_caption(g, false, &shown, &missing),
+        SortMode::MetacriticScore => rating_caption(g, heronite_data::reviews::METACRITIC_SCORE, tr!("No Metacritic score"), &shown, &missing),
+        SortMode::IgdbCriticScore => rating_caption(g, heronite_data::reviews::IGDB_CRITIC_SCORE, tr!("No IGDB critic score"), &shown, &missing),
+        SortMode::IgdbUserRating => rating_caption(g, heronite_data::reviews::IGDB_USER_RATING, tr!("No IGDB rating"), &shown, &missing),
+        SortMode::GamedbCriticScore => rating_caption(g, heronite_data::reviews::GAMEDB_CRITIC_SCORE, tr!("No GameDB score"), &shown, &missing),
+        SortMode::PlayniteCriticScore => rating_caption(g, heronite_data::reviews::PLAYNITE_CRITIC_SCORE, tr!("No Playnite score"), &shown, &missing),
+        SortMode::LaunchboxCommunityRating => rating_caption(g, heronite_data::reviews::LAUNCHBOX_COMMUNITY_RATING, tr!("No LaunchBox rating"), &shown, &missing),
+        SortMode::ManualScore => rating_caption(g, heronite_data::reviews::MANUAL_CRITIC_SCORE, tr!("No manual score"), &shown, &missing),
+        SortMode::SteamReviewsAllTime => rating_caption(g, heronite_data::reviews::STEAM_REVIEWS_ALL_TIME, tr!("No reviews"), &shown, &missing),
+        SortMode::SteamReviewsRecent => rating_caption(g, heronite_data::reviews::STEAM_REVIEWS_RECENT, tr!("No reviews"), &shown, &missing),
+        SortMode::GogReviewsAllTime => rating_caption(g, heronite_data::reviews::GOG_REVIEWS_ALL_TIME, tr!("No reviews"), &shown, &missing),
+        SortMode::EpicReviewsAllTime => rating_caption(g, heronite_data::reviews::EPIC_REVIEWS_ALL_TIME, tr!("No reviews"), &shown, &missing),
+        SortMode::CommunityRating => custom_rating_caption(g, sort_metric, &shown, &missing),
     })
+}
+
+fn category_rating_caption(
+    g: &CollectionGame,
+    critic: bool,
+    shown: &dyn Fn(Icon, String) -> Caption,
+    missing: &dyn Fn(Icon, &str) -> Caption,
+) -> Caption {
+    let Some((id, rating)) = heronite_data::reviews::preferred_rating(g, critic) else {
+        return missing(Icon::BarChart, if critic { tr!("No critic reviews") } else { tr!("No user reviews") });
+    };
+    score_caption(id, rating, shown, missing, tr!("No score"))
+}
+
+fn score_caption(
+    id: &str,
+    rating: &heronite_data::reviews::IntegrationRating,
+    shown: &dyn Fn(Icon, String) -> Caption,
+    missing: &dyn Fn(Icon, &str) -> Caption,
+    missing_label: &str,
+) -> Caption {
+    let Some(score) = rating.score.map(|score| score.get()) else { return missing(Icon::BarChart, missing_label) };
+    let name = score_name(id, Some(score), rating.qualitative_label(id));
+    let value = score_text(score, rating.positive_reviews.is_some(), display_scale(id, rating.score_scale));
+    let mut caption = shown(provider_icon(id), name.to_string());
+    caption.score = Some(CaptionScore { value: value.into(), normalized: score });
+    caption
+}
+
+fn custom_rating_caption(
+    g: &CollectionGame,
+    metric: Option<&str>,
+    shown: &dyn Fn(Icon, String) -> Caption,
+    missing: &dyn Fn(Icon, &str) -> Caption,
+) -> Caption {
+    let Some(metric) = metric else { return missing(Icon::BarChart, tr!("No rating")) };
+    rating_caption(g, metric, tr!("No rating"), shown, missing)
+}
+
+fn rating_caption(
+    g: &CollectionGame,
+    field: &str,
+    missing_label: &str,
+    shown: &dyn Fn(Icon, String) -> Caption,
+    missing: &dyn Fn(Icon, &str) -> Caption,
+) -> Caption {
+    if !heronite_data::reviews::rating_available(g, field) {
+        return missing(Icon::BarChart, missing_label);
+    }
+    let Some(rating) = g.metadata.as_ref().and_then(|md| md.community_ratings.get(field)) else {
+        return missing(Icon::BarChart, missing_label);
+    };
+    score_caption(field, rating, shown, missing, missing_label)
+}
+
+fn integration_review_url(g: &CollectionGame, id: &str, stored: Option<&str>) -> Option<SharedString> {
+    let web = |url: &str| url.trim().starts_with("https://");
+    if let Some(url) = stored.map(str::trim).filter(|url| web(url)) {
+        return Some(url.to_owned().into());
+    }
+    if id.starts_with("igdb.") {
+        let slug = g.metadata.as_ref()?.igdb_slug.as_deref()?;
+        if !slug.is_empty() && slug.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')) {
+            return Some(format!("https://www.igdb.com/games/{slug}").into());
+        }
+    }
+    if id.starts_with("steam.") {
+        let steam_id = [g.steam_app_id.as_deref(), g.metadata.as_ref().and_then(|m| m.steam_app_id.as_deref())]
+            .into_iter()
+            .flatten()
+            .find(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))?;
+        return Some(format!("https://store.steampowered.com/app/{steam_id}/reviews/").into());
+    }
+    if id.starts_with("epic.") && g.game.runner == "legendary" {
+        // A manually linked Epic product may differ from the library entry.
+        // Its URL must come from the linked rating itself.
+        let linked = g.metadata.as_ref()
+            .and_then(|md| md.extra.get("sourceMatches"))
+            .and_then(|matches| matches.get("epic"))
+            .and_then(|m| m.get("pinned"))
+            .and_then(serde_json::Value::as_bool) == Some(true);
+        if linked {
+            return None;
+        }
+        return g
+            .game
+            .extra
+            .as_ref()
+            .and_then(|extra| extra.get("storeUrl"))
+            .or_else(|| g.game.rest.get("store_url"))
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|url| web(url))
+            .map(Into::into);
+    }
+    None
+}
+
+fn integration_review_target(g: &CollectionGame, id: &str, stored: Option<&str>) -> Option<ReviewTarget> {
+    if id.starts_with("gog.") {
+        let valid_id = |id: &str| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit());
+        // A pinned GOG match takes precedence over the native library entry.
+        let pinned = g.metadata.as_ref()
+            .and_then(|md| md.extra.get("sourceMatches"))
+            .and_then(|matches| matches.get("gog"))
+            .filter(|m| m.get("pinned").and_then(serde_json::Value::as_bool) == Some(true))
+            .and_then(|m| m.get("id").and_then(serde_json::Value::as_str))
+            .filter(|id| valid_id(id));
+        let native = (g.runner == "gog").then_some(g.app_name.as_str())
+            .filter(|id| valid_id(id))
+            .or_else(|| g.meta.as_ref().filter(|m| m.source == "gog")
+                .and_then(|m| m.store_game_id.as_deref()).filter(|id| valid_id(id)));
+        return pinned.or(native).map(|id| ReviewTarget::GogProduct(id.to_owned().into()));
+    }
+    integration_review_url(g, id, stored).map(ReviewTarget::Url)
 }
 
 /// The line under a cover for Settings → Appearance → "Under the cover";
 /// `None` keeps the playtime. Title and Nothing hide the line.
 fn chosen_caption(g: &CollectionGame, lib: &Library, ui: &UiState, o: &Organize) -> Option<Caption> {
     match theme::appearance().cover_label {
-        CoverLabel::Auto => caption(g, ui.sort, o, lib.date_locale),
+        CoverLabel::Auto => caption(g, ui.sort, ui.sort_metric.as_deref(), o, lib.date_locale),
         CoverLabel::Playtime | CoverLabel::Title | CoverLabel::Nothing => None,
         CoverLabel::LastPlayed => Some(match g.last_played.as_deref().and_then(days_since) {
-            Some(days) => Caption { icon: Icon::History, text: days_ago(days).into(), muted: false, stars: None, tint: None },
-            None => Caption { icon: Icon::History, text: tr!("Never played").into(), muted: true, stars: None, tint: None },
+            Some(days) => Caption { icon: Icon::History, text: days_ago(days).into(), muted: false, score: None, tint: None },
+            None => Caption { icon: Icon::History, text: tr!("Never played").into(), muted: true, score: None, tint: None },
         }),
         CoverLabel::Status => display_status(g.status_raw.as_deref(), &lib.statuses).map(|st| Caption {
             icon: Icon::Flag,
             text: heronite_data::status::status_label(&st.name).to_string().into(),
             muted: false,
-            stars: None,
+            score: None,
             tint: Some(theme::status_color(&st.slug).into()),
         }),
     }
@@ -118,6 +254,8 @@ pub(super) fn group_icon(by: GroupBy) -> Option<Icon> {
         GroupBy::Playtime => Icon::AccessTime,
         GroupBy::InstallSize => Icon::FaHardDrive,
         GroupBy::Installed => Icon::Download,
+        GroupBy::CriticReviews | GroupBy::UserReviews => Icon::BarChart,
+        GroupBy::MyScore => Icon::Star,
     })
 }
 
@@ -129,6 +267,7 @@ pub(super) fn view_query(ui: &UiState, search: &str) -> ViewQuery {
         install: ui.install_filter,
         facets: ui.facet_filters.clone(),
         sort: ui.sort,
+        sort_metric: ui.sort_metric.clone(),
         descending: ui.sort_descending,
         favourites_only: ui.only.favourites,
         offline_only: ui.only.offline,
@@ -156,7 +295,7 @@ pub(super) fn build_groups(
     let copies = |g: &Game| if ui.group_copies && lib.copies.get(&g.key).is_some() { lib.copies_of(&g.key) } else { Vec::new() };
     let card = |g: &Game| {
         // A launch that is preparing says its step under the cover.
-        let step = launch_step(&g.key).map(|text| Caption { icon: Icon::Refresh, text, muted: false, stars: None, tint: None });
+        let step = launch_step(&g.key).map(|text| Caption { icon: Icon::Refresh, text, muted: false, score: None, tint: None });
         card_vm_with(g, is_playing(&g.key), step.or_else(|| chosen_caption(g, lib, ui, organize)), &copies(g))
     };
     let icon = group_icon(ui.group_by);
@@ -319,7 +458,69 @@ pub(super) fn focus_vm(lib: &Library, wiki: &WikiCache, g: &CollectionGame, play
 
     let overview = if !d.description.trim().is_empty() { Some(d.description.clone().into()) } else { None };
     let overview_html = d.description_html.as_deref().map(super::html::parse).filter(|b| !b.is_empty()).map(Arc::new);
-
+    let metadata = g.metadata.as_ref();
+    let mut community_ratings = Vec::new();
+    if let Some(metadata) = metadata {
+        for (id, rating) in &metadata.community_ratings {
+            if !heronite_data::reviews::rating_available(g, id) {
+                continue;
+            }
+            if rating.total_reviews == Some(0)
+                || (rating.score.is_none() && rating.score_label.as_deref().is_none_or(|label| label.trim().is_empty()))
+            {
+                continue;
+            }
+            let critic = heronite_data::reviews::is_critic_rating(id, rating);
+            let average = rating
+                .kind
+                .or_else(|| heronite_data::reviews::definition(id).map(|definition| definition.kind))
+                == Some(heronite_data::reviews::RatingKind::AverageRating)
+                || (rating.score_scale.is_some() && rating.positive_reviews.is_none());
+            let detail = rating.total_reviews.map(|total| {
+                if total == 0 {
+                    tr!("No reviews").into()
+                } else if critic {
+                    trn!(total, "{count} critic review", "{count} critic reviews", count = heronite_i18n::grouped(total as i64)).into()
+                } else if average {
+                    trn!(total, "{count} rating", "{count} ratings", count = heronite_i18n::grouped(total as i64)).into()
+                } else {
+                    trn!(total, "{count} review", "{count} reviews", count = heronite_i18n::grouped(total as i64)).into()
+                }
+            });
+            community_ratings.push(CommunityRatingVm {
+                id: id.clone().into(),
+                kind: rating.kind.or_else(|| heronite_data::reviews::definition(id).map(|definition| definition.kind)),
+                score: rating.score.map(|s| s.get()),
+                score_label: rating.qualitative_label(id).map(|label| label.to_owned().into()),
+                percentage: rating.positive_reviews.is_some(),
+                // Older IGDB user ratings were stored on the normalized
+                // 100-point scale without their display scale.
+                score_scale: display_scale(id, rating.score_scale),
+                detail,
+                review_target: integration_review_target(g, id, rating.review_url.as_deref()),
+            });
+        }
+        // Keep a linked IGDB source discoverable when it has critic data but
+        // no user rating. Never substitute the critic aggregate for a rating
+        // from players.
+        let igdb = heronite_data::reviews::IGDB_USER_RATING;
+        if heronite_data::reviews::rating_available(g, igdb)
+            && !community_ratings.iter().any(|rating| rating.id.as_ref() == igdb)
+        {
+            if let Some(critic) = metadata.community_ratings.get(heronite_data::reviews::IGDB_CRITIC_SCORE) {
+                community_ratings.push(CommunityRatingVm {
+                    id: igdb.into(),
+                    kind: Some(heronite_data::reviews::RatingKind::AverageRating),
+                    score: None,
+                    score_label: Some(tr!("No user reviews").into()),
+                    percentage: false,
+                    score_scale: Some(10.0),
+                    detail: None,
+                    review_target: integration_review_target(g, igdb, critic.review_url.as_deref()),
+                });
+            }
+        }
+    }
     FocusVm {
         key: g.key.clone().into(),
         title: g.title.clone().into(),
@@ -353,12 +554,8 @@ pub(super) fn focus_vm(lib: &Library, wiki: &WikiCache, g: &CollectionGame, play
             name: heronite_data::status::status_label(&st.name).to_string().into(),
             color: theme::status_color(&st.slug),
         }),
-        score: d.critic_score.filter(|s| *s > 0.),
-        score_source: g.metadata.as_ref().and_then(|m| m.field_sources.get("criticScore")).and_then(|s| match s.as_str() {
-            "igdb" => Some("IGDB".into()),
-            "steam" => Some("Steam".into()),
-            _ => None,
-        }),
+        community_ratings,
+        review_priority: heronite_data::reviews::native_review_provider(g).map(Into::into),
         library: library_label(g).into(),
         install_size: d.install_size.clone().filter(|s| s != "0").map(Into::into),
         installed: g.installed,

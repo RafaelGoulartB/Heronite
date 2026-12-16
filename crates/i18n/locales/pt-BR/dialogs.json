@@ -122,7 +122,6 @@
   "Saved": "Salvo",
   "Saved a Ludusavi backup for {name} in {path}.": "Backup do Ludusavi de {name} salvo em {path}.",
   "Saved a Ludusavi backup for {name}.": "Backup do Ludusavi de {name} salvo.",
-  "Score must be a number, or empty.": "A nota deve ser um número ou ficar vazia.",
   "Screenshot": "Captura de tela",
   "Screenshot failed": "Falha na captura de tela",
   "Screenshot not found.": "Captura de tela não encontrada.",

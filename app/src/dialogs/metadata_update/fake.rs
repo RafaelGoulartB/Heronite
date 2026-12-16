@@ -60,7 +60,7 @@ const CHANGES: [(&str, &str); 7] = [
     ("description", "igdb"),
     ("genres", "igdb"),
     ("releaseDate", "steam"),
-    ("criticScore", "igdb"),
+    ("communityRatings", "igdb"),
     ("hero", "steamgriddb"),
     ("steamTags", "steamtags"),
 ];

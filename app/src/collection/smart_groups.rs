@@ -36,6 +36,7 @@ impl CollectionView {
             organize: heronite_data::organize::Organize {
                 extras: Some(&self.game_extras),
                 ratings: self.facts.ratings(),
+                my_scores: self.facts.my_scores(),
                 categories: Some(&self.categories),
                 statuses,
             },
@@ -150,6 +151,7 @@ impl CollectionView {
             categories: self.categories.clone(),
             extras: self.game_extras.clone(),
             ratings: self.facts.ratings().cloned().unwrap_or_default(),
+            my_scores: self.facts.my_scores().cloned().unwrap_or_default(),
             wiki: self.wiki.clone(),
             updates: self.update_apps.clone(),
         };

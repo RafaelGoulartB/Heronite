@@ -1,16 +1,18 @@
 //! Left column of the focus panel: the cover, Play (or the Epic progress),
-//! the status selector with favourite / settings, the user's star
-//! rating and a facts card (score, library, save backup, Linux). When the
+//! the status selector with favourite / settings, and a facts card
+//! (library, save backup, Linux). When the
 //! panel is narrow the same pieces sit in a row under the title.
 
 use std::time::SystemTime;
+use std::rc::Rc;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 use super::epic::FocusEpic;
-use super::focus::{panel, Layout};
+use super::focus::{panel, Layout, MenuEntry, TitleAction, TitleMenu};
 use super::game_facts::{Backup, Linux};
+use super::review_display::{provider_icon, score_name};
 use super::vm::FocusVm;
 use super::{whole_cover, CollectionView};
 use crate::icons::Icon;
@@ -18,9 +20,11 @@ use crate::theme;
 use crate::ui::{icon, round_button, tooltip};
 use heronite_i18n::tr;
 
-/// Gold of a favourite heart and of the rating stars.
+/// Gold of a favourite.
 pub(super) const STAR: u32 = 0xf4d35e;
 const NARROW_COVER_W: f32 = 120.;
+const SCORE_BADGE_W: f32 = 60.;
+const SCORE_BADGE_H: f32 = 52.;
 
 impl CollectionView {
     pub(super) fn focus_left(
@@ -30,6 +34,7 @@ impl CollectionView {
         epic: Option<FocusEpic>,
         scale: f32,
         vh: f32,
+        include_reviews: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let cover_w = if lay.narrow { NARROW_COVER_W } else { lay.left_w };
@@ -54,6 +59,22 @@ impl CollectionView {
             }])
             .children(cover.map(|src| img(src).size_full().rounded(px(12.)).object_fit(ObjectFit::Cover)));
         let cover = div().flex_none().flex().items_end().justify_center().w(px(cover_w)).h(px(cover_h)).child(cover);
+        let reviews = if include_reviews {
+            let on_title = self.on_title(cx);
+            self.reviews_card(vm, &on_title, cx)
+        } else {
+            None
+        };
+
+        let sections = div()
+            .flex()
+            .flex_col()
+            .gap(px(24.))
+            .mt(px(14.))
+            .children(reviews)
+            .child(self.facts_card(vm, cx))
+            .children(self.copies_card(&vm.key, cx))
+            .children(self.left_off_card(&vm.key, cx));
 
         let controls = div()
             .flex()
@@ -63,15 +84,25 @@ impl CollectionView {
             .child(self.play_area(vm, epic, cx))
             .children(self.install_health_card(&vm.key, cx))
             .child(self.focus_status_row(vm, vh, cx))
-            .children(self.left_off_card(&vm.key, cx))
-            .child(self.rating_row(&vm.key, cx))
-            .child(self.facts_card(vm, cx))
-            .children(self.copies_card(&vm.key, cx));
+            .child(self.activity_numbers(vm))
+            .child(sections);
 
         if lay.narrow {
             return div().flex().items_start().gap(px(20.)).child(cover).child(controls.flex_1().max_w(px(380.))).into_any_element();
         }
         div().flex().flex_col().gap(px(16.)).w(px(lay.left_w)).child(cover).child(controls).into_any_element()
+    }
+
+    /// Played, last played and sessions, shared by the focus sidebar and drawer.
+    pub(super) fn activity_numbers(&mut self, vm: &FocusVm) -> Div {
+        let sessions = self.timeline_days(&vm.key).map(|days| days.iter().map(|d| d.sessions).sum::<usize>().to_string());
+        let last = vm.last_played.clone().unwrap_or_else(|| tr!("Never").into());
+        div()
+            .flex()
+            .gap(px(8.))
+            .child(activity_number_tile(tr!("Played"), vm.playtime.clone()))
+            .child(activity_number_tile(tr!("Last played"), last))
+            .child(activity_number_tile(tr!("Sessions"), sessions.unwrap_or_else(|| "—".into()).into()))
     }
 
     /// Play / Stop / Install, or the Epic install progress that replaces it.
@@ -511,73 +542,317 @@ impl CollectionView {
         )
     }
 
-    /// "Your rating" and five clickable stars (clicking the current rating clears it).
+    /// Personal score for custom focus themes that expose `game.rating`.
     pub(super) fn rating_row(&self, key: &SharedString, cx: &mut Context<Self>) -> Div {
-        let rating = self.facts.rating(key);
-        let shown = self.facts.rating_hover.or(rating).unwrap_or(0);
-        let mut stars = div().flex().items_center().gap(px(2.));
-        for n in 1..=5u8 {
-            let key = key.clone();
-            let on = n <= shown;
-            stars = stars.child(
+        self.my_score_component(key, cx)
+    }
+
+    /// Critic scores, player reviews, and the personal score in one card.
+    pub(super) fn reviews_card(&self, vm: &FocusVm, on_title: &super::focus::OnTitle, cx: &mut Context<Self>) -> Option<Div> {
+        let is_critic = |rating: &&super::vm::CommunityRatingVm| {
+            match rating.kind {
+                Some(heronite_data::reviews::RatingKind::CriticScore) => true,
+                Some(_) => false,
+                None => !rating.percentage && rating.score_scale.is_none(),
+            }
+        };
+        let mut critics: Vec<_> = vm.community_ratings.iter().filter(|rating| is_critic(rating)).collect();
+        let mut players: Vec<_> = vm.community_ratings.iter().filter(|rating| !is_critic(rating)).collect();
+
+        critics.sort_by_key(|rating| {
+            let source = review_source_key(rating.id.as_ref());
+            (heronite_data::reviews::review_provider_order(&source, true, None), rating.id.to_string())
+        });
+        players.sort_by_key(|rating| {
+            let source = review_source_key(rating.id.as_ref());
+            (
+                vm.review_priority.as_deref() != Some(source.as_str()),
+                heronite_data::reviews::review_provider_order(&source, false, vm.review_priority.as_deref()),
+                rating.id.ends_with(".recent"),
+            )
+        });
+
+        let mut card = panel(true);
+        let mut has_group = false;
+        if !critics.is_empty() {
+            let mut sources = Vec::new();
+            for rating in &critics {
+                push_review_source(&mut sources, review_source_key(rating.id.as_ref()));
+            }
+            sources.sort_by_key(|source| (heronite_data::reviews::review_provider_order(&source.id, true, None), source.id.clone()));
+            let default = sources.first().map(|source| source.id.as_str());
+            let active = chosen_source(self.facts.critic_review_source.as_deref(), default, &sources).unwrap_or_default();
+            let selector = self.review_source_selector("critic", &sources, &active, cx);
+            let mut group = div().flex().flex_col().child(review_group_header(tr!("Critic reviews"), selector));
+            let mut rows = 0;
+            for rating in critics.into_iter().filter(|rating| review_source_key(rating.id.as_ref()) == active) {
+                if rows > 0 {
+                    group = group.child(review_row_gap());
+                }
+                group = group.child(self.review_rating_row(rating, cx));
+                rows += 1;
+            }
+            card = card.child(group);
+            has_group = true;
+        }
+
+        if !players.is_empty() {
+            let mut sources = Vec::new();
+            for rating in &players {
+                push_review_source(&mut sources, review_source_key(rating.id.as_ref()));
+            }
+            sources.sort_by_key(|source| (heronite_data::reviews::review_provider_order(&source.id, false, vm.review_priority.as_deref()), source.id.clone()));
+            let preferred = vm
+                .review_priority
+                .as_deref()
+                .and_then(|provider| sources.iter().find(|source| source.id == provider).map(|source| source.id.as_str()));
+            let default = preferred.or_else(|| sources.first().map(|source| source.id.as_str()));
+            let active = chosen_source(self.facts.player_review_source.as_deref(), default, &sources).unwrap_or_default();
+            let selector = self.review_source_selector("player", &sources, &active, cx);
+            let mut group = div().flex().flex_col().child(review_group_header(tr!("Player reviews"), selector));
+            let mut rows = 0;
+            for rating in players.into_iter().filter(|rating| review_source_key(rating.id.as_ref()) == active) {
+                if rows > 0 {
+                    group = group.child(review_row_gap());
+                }
+                group = group.child(self.review_rating_row(rating, cx));
+                rows += 1;
+            }
+            card = card.child(div().when(has_group, |d| d.mt(px(16.)).pt(px(12.)).border_t_1().border_color(theme::ink_a(0.16))).child(group));
+            has_group = true;
+        }
+
+        let group = self.my_score_component(&vm.key, cx);
+        card = card.child(div().when(has_group, |d| d.mt(px(16.)).pt(px(12.)).border_t_1().border_color(theme::ink_a(0.16))).child(group));
+
+        let entries = vec![
+            MenuEntry {
+                id: "refresh-reviews",
+                icon: Icon::Refresh,
+                label: tr!("Refresh reviews & scores").into(),
+                run: Rc::new({
+                    let on_title = on_title.clone();
+                    move |window: &mut Window, cx: &mut App| on_title(TitleAction::RefreshReviews, window, cx)
+                }),
+                separated: false,
+            },
+            MenuEntry {
+                id: "edit-metadata-matches",
+                icon: Icon::Tune,
+                label: tr!("Choose metadata matches…").into(),
+                run: Rc::new({
+                    let on_title = on_title.clone();
+                    move |window: &mut Window, cx: &mut App| on_title(TitleAction::EditMetadataMatches, window, cx)
+                }),
+                separated: true,
+            },
+            MenuEntry {
+                id: "update-metadata",
+                icon: Icon::Update,
+                label: tr!("Update metadata…").into(),
+                run: Rc::new({
+                    let on_title = on_title.clone();
+                    move |window: &mut Window, cx: &mut App| on_title(TitleAction::UpdateMetadata, window, cx)
+                }),
+                separated: false,
+            },
+        ];
+        let title = super::focus::section_title(TitleMenu::Reviews, tr!("Reviews & scores"), self.facts.titles, entries, on_title);
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .child(super::focus::hover_section("focus-reviews", TitleMenu::Reviews, on_title).child(title).child(card)),
+        )
+    }
+
+    fn review_source_selector(&self, group: &'static str, sources: &[ReviewSource], active: &str, cx: &mut Context<Self>) -> Div {
+        let mut selector = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_end()
+            .gap(px(2.))
+            .p(px(2.))
+            .rounded(px(12.))
+            .max_w_full()
+            .bg(theme::seg_track());
+        for source in sources {
+            let selected = source.id == active;
+            let id = source.id.clone();
+            let is_critic = group == "critic";
+            selector = selector.child(
                 div()
-                    .id(SharedString::from(format!("focus-star-{n}")))
-                    .p(px(1.))
+                    .id(SharedString::from(format!("review-{group}-{}", source.id)))
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(4.))
+                    .px(px(10.))
+                    .py(px(2.))
+                    .rounded(px(10.))
                     .cursor_pointer()
-                    .child(icon(
-                        if on { Icon::Star } else { Icon::StarBorder },
-                        px(20.),
-                        if on { theme::readable(rgb(STAR)) } else { theme::ink_a(0.42) },
-                    ))
-                    .on_hover(cx.listener(move |this, h: &bool, _, cx| {
-                        if *h {
+                    .when(selected, |d| d.bg(theme::seg_active()).text_color(theme::text_bright()))
+                    .when(!selected, |d| d.text_color(Hsla::from(theme::seg_text())).hover(|s| s.text_color(theme::text_bright())))
+                    .text_size(px(12.))
+                    .font_weight(theme::W_REGULAR)
+                    .child(icon(source.icon, px(14.), theme::ink_a(if selected { 0.86 } else { 0.58 })))
+                    .child(source.label.clone())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if is_critic {
+                            this.facts.critic_review_source = Some(id.clone());
+                        } else {
+                            this.facts.player_review_source = Some(id.clone());
+                        }
+                        cx.notify();
+                    })),
+            );
+        }
+        selector
+    }
+
+    fn review_rating_row(&self, rating: &super::vm::CommunityRatingVm, cx: &mut Context<Self>) -> Div {
+        let title = score_name(&rating.id, rating.score, rating.score_label.as_ref().map(|label| label.as_ref()));
+        // The sidebar can show both Steam periods together.
+        let title: SharedString = if rating.id.as_ref() == heronite_data::reviews::STEAM_REVIEWS_ALL_TIME {
+            format!("{} - {title}", tr!("All time")).into()
+        } else {
+            title
+        };
+        let mut secondary = div().flex().flex_wrap().items_center().gap(px(6.));
+        let mut has_secondary = false;
+        if let Some(detail) = &rating.detail {
+            secondary = secondary.child(div().text_size(px(12.)).text_color(theme::ink_a(0.62)).child(detail.clone()));
+            has_secondary = true;
+        }
+        if let Some(target) = &rating.review_target {
+            if has_secondary {
+                secondary = secondary.child(div().text_size(px(12.)).text_color(theme::ink_a(0.45)).child("·"));
+            }
+            secondary = secondary.child(review_link(tr!("View reviews"), target.clone(), format!("reviews-{}", rating.id), cx));
+        }
+        let info = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(icon(provider_icon(&rating.id), px(15.), theme::ink_a(0.72)))
+                    .child(div().min_w_0().text_size(px(14.)).font_weight(theme::W_BOLD).text_color(theme::ink_a(0.94)).child(title)),
+            )
+            .child(secondary);
+        let row = div().flex().items_center().gap(px(12.)).child(info);
+        if rating.score.is_some() {
+            row.child(score_badge(rating.score, rating.percentage, rating.score_scale))
+        } else {
+            row
+        }
+    }
+
+    fn my_score_component(&self, key: &SharedString, cx: &mut Context<Self>) -> Div {
+        let record = self.facts.my_score(key);
+        let score = record.map(|record| record.score).or_else(|| self.facts.rating(key).map(|stars| stars * 2));
+        let shown = self.facts.rating_hover.or(score);
+        let note = match (record, score) {
+            (Some(record), _) => tr!("Rated on {date}", date = score_date_label(record.scored_at)).to_string(),
+            (None, Some(_)) => tr!("Date not recorded").to_string(),
+            (None, None) => tr!("Hover and click to give a rating").to_string(),
+        };
+        let badge = match shown {
+            Some(value) => {
+                let color = score_color(f64::from(value) * 10.);
+                let background = score_color_background(f64::from(value) * 10.);
+                div()
+                    .flex_none()
+                    .w(px(SCORE_BADGE_W))
+                    .h(px(SCORE_BADGE_H))
+                    .rounded(px(7.))
+                    .bg(background)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .font_weight(theme::W_BOLD)
+                    .text_size(px(20.))
+                    .text_color(color)
+                    .child(value.to_string())
+            }
+            None => div()
+                .flex_none()
+                .w(px(SCORE_BADGE_W))
+                .h(px(SCORE_BADGE_H))
+                .rounded(px(7.))
+                .bg(theme::ink_a(0.055))
+                .border_1()
+                .border_color(theme::ink_a(0.18))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icon(Icon::StarBorder, px(22.), theme::ink_a(0.50))),
+        };
+        let mut segments = div().flex().items_center().gap(px(3.)).w_full().mt(px(10.));
+        for n in 1..=10u8 {
+            let active = shown.is_some_and(|score| n <= score);
+            let color = score_color(f64::from(n) * 10.);
+            let key = key.clone();
+            segments = segments.child(
+                div()
+                    .id(SharedString::from(format!("my-score-{key}-{n}")))
+                    .flex_1()
+                    .h(px(12.))
+                    .rounded(px(4.))
+                    .bg(if active { color } else { Rgba { a: 0.38, ..color } })
+                    .cursor_pointer()
+                    .hover(|style| style.bg(color))
+                    .on_hover(cx.listener(move |this, hovering: &bool, _, cx| {
+                        if *hovering {
                             this.facts.rating_hover = Some(n);
                         } else if this.facts.rating_hover == Some(n) {
                             this.facts.rating_hover = None;
                         }
                         cx.notify();
                     }))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let next = if this.facts.rating(&key) == Some(n) { None } else { Some(n) };
-                        this.set_rating(&key, next, cx);
-                    })),
+                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_my_score(&key, n, cx))),
             );
         }
+        let title: SharedString = match score {
+            Some(value) => format!(
+                "{} · {}",
+                tr!("My score"),
+                heronite_data::reviews::ScoreBand::from_score(f64::from(value) * 10.).label()
+            )
+            .into(),
+            None => tr!("My score").into(),
+        };
+        let info = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(icon(Icon::Star, px(15.), theme::ink_a(0.72)))
+                    .child(div().min_w_0().text_size(px(14.)).font_weight(theme::W_BOLD).text_color(theme::ink_a(0.94)).child(title)),
+            )
+            .child(div().text_size(px(12.)).line_height(px(16.)).text_color(theme::ink_a(0.62)).child(note));
         div()
             .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(12.))
-            .pt(px(4.))
-            .text_size(px(13.))
-            // Sits on the art, not on a panel.
-            .text_color(theme::ink_a(0.66))
-            .child(tr!("Your rating"))
-            .child(stars)
+            .flex_col()
+            .child(div().flex().items_center().gap(px(12.)).child(info).child(badge))
+            .child(segments)
     }
 
-    /// Score, library, last save backup and Linux compatibility.
+    /// Library, last save backup and Linux compatibility.
     pub(super) fn facts_card(&self, vm: &FocusVm, cx: &mut Context<Self>) -> Div {
         let mut rows: Vec<AnyElement> = Vec::new();
-        if let Some(score) = vm.score {
-            let color = score_color(score);
-            let value = div()
-                .flex()
-                .items_center()
-                .justify_end()
-                .gap(px(8.))
-                .children(vm.score_source.clone().map(|s| div().text_size(px(12.)).text_color(theme::ink_a(0.6)).child(s)))
-                .child(
-                    div()
-                        .px(px(7.))
-                        .rounded(px(5.))
-                        .bg(Rgba { a: 0.16, ..color })
-                        .font_weight(theme::W_BOLD)
-                        .text_color(theme::readable(color))
-                        .child(format!("{score:.0}")),
-                );
-            rows.push(fact_row(tr!("Score"), value).into_any_element());
-        }
         if vm.age_shown {
             rows.push(self.age_row(vm.age.as_ref(), cx));
         }
@@ -637,7 +912,33 @@ impl CollectionView {
     }
 }
 
-pub(super) fn fact_row(label: &'static str, value: Div) -> Div {
+fn activity_number_tile(label: &'static str, value: SharedString) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w_0()
+        .gap(px(3.))
+        .px(px(12.))
+        .py(px(9.))
+        .rounded(px(12.))
+        .bg(theme::ink_a(0.05))
+        .border_1()
+        .border_color(theme::ink_a(0.08))
+        .child(div().truncate().text_size(px(11.5)).text_color(theme::ink_a(0.66)).child(label))
+        .child(
+            div()
+                .truncate()
+                .font_family(theme::font_heading())
+                .font_weight(theme::W_BOLD)
+                .text_size(px(15.))
+                .text_color(theme::text_bright())
+                .child(value),
+        )
+}
+
+pub(super) fn fact_row(label: impl Into<SharedString>, value: Div) -> Div {
+    let label = label.into();
     div()
         .flex()
         .items_center()
@@ -647,6 +948,132 @@ pub(super) fn fact_row(label: &'static str, value: Div) -> Div {
         .text_size(px(13.))
         .child(div().flex_none().text_color(theme::ink_a(0.66)).child(label))
         .child(value.min_w_0().truncate().text_color(theme::ink_a(0.94)))
+}
+
+#[derive(Clone)]
+struct ReviewSource {
+    id: String,
+    label: SharedString,
+    icon: Icon,
+}
+
+fn push_review_source(sources: &mut Vec<ReviewSource>, id: String) {
+    if sources.iter().any(|source| source.id == id) {
+        return;
+    }
+    sources.push(ReviewSource { label: review_source_name(&id).into(), icon: provider_icon(&id), id });
+}
+
+fn chosen_source(current: Option<&str>, default: Option<&str>, sources: &[ReviewSource]) -> Option<String> {
+    current
+        .filter(|id| sources.iter().any(|source| source.id == *id))
+        .or_else(|| default.filter(|id| sources.iter().any(|source| source.id == *id)))
+        .or_else(|| sources.first().map(|source| source.id.as_str()))
+        .map(str::to_owned)
+}
+
+fn review_source_key(id: &str) -> String {
+    id.split('.').next().unwrap_or(id).to_ascii_lowercase()
+}
+
+fn review_source_name(source: &str) -> String {
+    match source {
+        "metacritic" => tr!("Metacritic").to_string(),
+        "igdb" => "IGDB".into(),
+        "steam" => tr!("Steam").to_string(),
+        "gog" => "GOG".into(),
+        "epic" => tr!("Epic").to_string(),
+        "gamedb" => "GameDB".into(),
+        "playnite" => "Playnite".into(),
+        "launchbox" => "LaunchBox".into(),
+        other => other
+            .split(['.', '_', '-', ' '])
+            .filter(|word| !word.is_empty())
+            .map(|word| {
+                let mut chars = word.chars();
+                chars.next().map(|first| first.to_uppercase().collect::<String>() + chars.as_str()).unwrap_or_default()
+            })
+            .collect::<Vec<_>>()
+            .join(" "),
+    }
+}
+
+fn score_badge(score: Option<f64>, percentage: bool, scale: Option<f64>) -> Div {
+    let mut badge = div()
+        .flex_none()
+        .w(px(SCORE_BADGE_W))
+        .h(px(SCORE_BADGE_H))
+        .rounded(px(7.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .font_weight(theme::W_BOLD)
+        .text_size(px(20.));
+    match score {
+        Some(score) => {
+            let color = score_color(score);
+            let background = score_color_background(score);
+            badge = badge.bg(background).text_color(color);
+            let label = heronite_data::reviews::score_text(score, percentage, scale);
+            badge = badge.when(label.len() >= 4, |d| d.text_size(px(16.))).child(label);
+        }
+        None => {
+            badge = badge.border_1().border_color(theme::ink_a(0.35)).text_color(theme::ink_a(0.65)).child(tr!("TBD"));
+        }
+    }
+    badge
+}
+
+fn score_date_label(date: chrono::NaiveDate) -> String {
+    let day = date.format("%-d %B").to_string();
+    let year = date.format("%Y").to_string();
+    if year == chrono::Local::now().format("%Y").to_string() { day } else { format!("{day} {year}") }
+}
+
+fn review_group_header(title: impl Into<SharedString>, selector: Div) -> Div {
+    div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap(px(8.))
+        .mb(px(16.))
+        .child(
+            div()
+                .text_size(px(15.))
+                .font_weight(theme::W_BOLD)
+                .text_color(theme::ink_a(0.94))
+                .child(title.into()),
+        )
+        .child(selector)
+}
+
+/// Even spacing between variants from the same review source.
+fn review_row_gap() -> Div {
+    div().h(px(16.))
+}
+
+fn review_link(
+    label: impl Into<SharedString>,
+    target: super::vm::ReviewTarget,
+    id: String,
+    cx: &mut Context<CollectionView>,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap(px(4.))
+        .cursor_pointer()
+        .text_size(px(12.))
+        .text_color(theme::accent())
+        .hover(|style| style.text_color(theme::accent_overlay()))
+        .child(label.into())
+        .child(icon(Icon::OpenInNew, px(12.), theme::accent()))
+        .on_click(cx.listener(move |this, _, _, cx| match &target {
+            super::vm::ReviewTarget::Url(url) => this.open_url(url.to_string(), cx),
+            super::vm::ReviewTarget::GogProduct(id) => this.open_gog_reviews(id.to_string(), cx),
+        }))
 }
 
 /// A facts row that does something on click: pointer and a faint highlight
@@ -661,6 +1088,14 @@ pub(super) fn score_color(score: f64) -> Rgba {
         s if s >= 75. => rgb(0x3ecf8e),
         s if s >= 50. => rgb(0xf0a202),
         _ => rgb(0xe5534b),
+    }
+}
+
+pub(super) fn score_color_background(score: f64) -> Rgba {
+    match score {
+        s if s >= 75. => rgb(0x17392f),
+        s if s >= 50. => rgb(0x3d321a),
+        _ => rgb(0x402423),
     }
 }
 

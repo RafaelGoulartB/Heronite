@@ -163,6 +163,15 @@ impl MetadataDialog {
     /// Where `field` comes from: segments when there is a choice, else a
     /// line naming the sources.
     fn source_picker(&self, field: &'static str, cx: &mut Context<Self>) -> Div {
+        if field == heronite_data::reviews::COMMUNITY_RATINGS {
+            let column = div().flex().items_center().w(px(SOURCE_W)).flex_none().min_w_0();
+            return column.child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(theme::text_muted())
+                    .child(tr!("Combined from all available sources")),
+            );
+        }
         let choices = self.choices(field);
         let column = div().flex().items_center().w(px(SOURCE_W)).flex_none().min_w_0();
         if choices.len() > 1 {
@@ -197,6 +206,20 @@ impl MetadataDialog {
     /// The value shown in the middle: the segment under the pointer's,
     /// else the pick's.
     fn shown_value(&self, field: &'static str) -> AnyElement {
+        if field == heronite_data::reviews::COMMUNITY_RATINGS {
+            let value = self.preview.as_ref().map(|p| format_value(Some(&p.proposed), field)).unwrap_or_default();
+            if value.is_empty() {
+                return div().text_size(px(12.5)).text_color(theme::text_dim()).child(tr!("Empty")).into_any_element();
+            }
+            return div()
+                .text_size(px(13.))
+                .line_height(px(17.))
+                .max_h(px(34.))
+                .overflow_hidden()
+                .text_color(theme::text_primary())
+                .child(value)
+                .into_any_element();
+        }
         let source = match &self.hover {
             Some((f, s)) if *f == field => s.clone(),
             _ => self.pick(field),

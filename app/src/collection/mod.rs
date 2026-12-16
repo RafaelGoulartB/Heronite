@@ -66,6 +66,7 @@ pub(crate) mod palette;
 mod pumps;
 mod render_focus;
 mod replays;
+mod review_display;
 mod reshade_menu;
 mod resize;
 mod screenshot_viewer;

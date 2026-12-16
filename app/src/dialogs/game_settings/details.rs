@@ -28,6 +28,7 @@ pub(super) struct Form {
     sort_name: String,
     description: String,
     release_date: String,
+    manual_score: String,
     series: String,
     developers: Vec<String>,
     publishers: Vec<String>,
@@ -36,7 +37,6 @@ pub(super) struct Form {
     game_modes: Vec<String>,
     platforms: Vec<String>,
     features: Vec<String>,
-    score: String,
     websites: String,
     notes: String,
 }
@@ -48,6 +48,11 @@ pub(super) fn form_from(title: &str, md: Option<&CollectionGameMetadata>, meta: 
         sort_name: md.map(|m| md_str(&m.sort_name)).unwrap_or_default(),
         description: md.map(|m| md_str(&m.description)).unwrap_or_default(),
         release_date: md.map(|m| md_str(&m.release_date)).unwrap_or_default(),
+        manual_score: md
+            .and_then(|m| m.community_ratings.get(heronite_data::reviews::MANUAL_CRITIC_SCORE))
+            .and_then(|rating| rating.score)
+            .map(|score| score.get().to_string())
+            .unwrap_or_default(),
         series: md.map(|m| md_str(&m.series)).unwrap_or_default(),
         developers: md.map(|m| m.developers.clone()).unwrap_or_default(),
         publishers: md.map(|m| m.publishers.clone()).unwrap_or_default(),
@@ -56,10 +61,6 @@ pub(super) fn form_from(title: &str, md: Option<&CollectionGameMetadata>, meta: 
         game_modes: md.map(|m| m.game_modes.clone()).unwrap_or_default(),
         platforms: md.map(|m| m.platforms.clone()).unwrap_or_default(),
         features: md.map(|m| m.features.clone()).unwrap_or_default(),
-        score: md
-            .and_then(|m| m.critic_score)
-            .map(|n| if n.get().fract() == 0.0 { format!("{}", n.get() as i64) } else { n.get().to_string() })
-            .unwrap_or_default(),
         websites: md.map(|m| m.websites.join(", ")).unwrap_or_default(),
         notes: md
             .and_then(|m| m.notes.clone())
@@ -75,7 +76,7 @@ fn changes_anything(p: &DetailsPatch) -> bool {
         || [&p.developers, &p.publishers, &p.genres, &p.themes, &p.game_modes, &p.platforms, &p.features, &p.websites]
             .iter()
             .any(|f| f.is_some())
-        || p.critic_score.is_some()
+        || p.manual_score.is_some()
 }
 
 /// How long after the last change the Details tab saves.
@@ -101,7 +102,7 @@ pub(super) struct Details {
     pub(super) sort_name: Entity<InputState>,
     pub(super) description: Entity<TextareaState>,
     pub(super) release: Entity<InputState>,
-    pub(super) score: Entity<InputState>,
+    pub(super) manual_score: Entity<InputState>,
     pub(super) websites: Entity<InputState>,
     pub(super) notes: Entity<TextareaState>,
     /// In [`TAG_FIELDS`] order.
@@ -143,16 +144,14 @@ impl GameSettingsDialog {
             sort_name: new_input(window, cx, &initial.sort_name, tr!("Same as the name")),
             description: new_textarea(window, cx, &initial.description, 6),
             release: new_input(window, cx, &initial.release_date, ""),
-            score: new_input(window, cx, &initial.score, ""),
+            manual_score: new_input(window, cx, &initial.manual_score, "0–100"),
             websites: new_input(window, cx, &initial.websites, ""),
             notes: new_textarea(window, cx, &initial.notes, 4),
             tags,
             hours: new_input(window, cx, &split_minutes(playtime).0.to_string(), "0"),
             minutes: new_input(window, cx, &split_minutes(playtime).1.to_string(), "0"),
         };
-        for input in
-            [&details.name, &details.sort_name, &details.release, &details.score, &details.websites, &details.hours, &details.minutes]
-        {
+        for input in [&details.name, &details.sort_name, &details.release, &details.manual_score, &details.websites, &details.hours, &details.minutes] {
             cx.subscribe_in(input, window, |this, _, ev: &InputEvent, _, cx| {
                 if matches!(ev, InputEvent::Change) {
                     this.schedule_save(cx);
@@ -181,6 +180,7 @@ impl GameSettingsDialog {
             sort_name: d.sort_name.read(cx).value().to_string(),
             description: d.description.read(cx).value().to_string(),
             release_date: d.release.read(cx).value().to_string(),
+            manual_score: d.manual_score.read(cx).value().to_string(),
             series: d.tags[0].read(cx).value(),
             developers: tag(1),
             publishers: tag(2),
@@ -189,7 +189,6 @@ impl GameSettingsDialog {
             game_modes: tag(5),
             platforms: tag(6),
             features: tag(7),
-            score: d.score.read(cx).value().to_string(),
             websites: d.websites.read(cx).value().to_string(),
             notes: d.notes.read(cx).value().to_string(),
         }
@@ -291,16 +290,14 @@ impl GameSettingsDialog {
             patch.websites = Some(split_list(&form.websites));
         }
         self.error.clear();
-        if form.score != old.score {
-            let t = form.score.trim();
-            if t.is_empty() {
-                patch.critic_score = Some(None);
+        if form.manual_score != old.manual_score {
+            let value = form.manual_score.trim();
+            if value.is_empty() {
+                patch.manual_score = Some(None);
+            } else if let Some(score) = value.parse::<f64>().ok().filter(|score| score.is_finite() && (0.0..=100.0).contains(score)) {
+                patch.manual_score = Some(Some(score));
             } else {
-                match t.parse::<f64>() {
-                    Ok(n) if n.is_finite() => patch.critic_score = Some(Some(n.round())),
-                    // The other fields still save; the score waits for a number.
-                    _ => self.error = tr!("Score must be a number, or empty.").into(),
-                }
+                self.error = tr!("Score must be a number from 0 to 100, or empty.").into();
             }
         }
         let details_changed = changes_anything(&patch);
@@ -415,13 +412,8 @@ impl GameSettingsDialog {
                     .child(help_text(tr!("Only orders the games A–Z: the name shown stays the same."))),
             ),
             block(labeled(tr!("Description"), textarea_box(&d.description, 6))),
-            block(
-                div()
-                    .flex()
-                    .gap(px(12.))
-                    .child(div().flex_1().child(labeled(tr!("Release date"), input_box(&d.release, false))))
-                    .child(div().flex_1().child(labeled(tr!("Score"), input_box(&d.score, false)))),
-            ),
+            block(labeled(tr!("Release date"), input_box(&d.release, false))),
+            block(labeled(tr!("Manual score"), input_box(&d.manual_score, false))),
         ]);
         let playtime = card([
             row(tr!("Time played"), Some(tr!("New sessions keep adding to this time.")), duration_field(&d.hours, &d.minutes))

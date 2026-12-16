@@ -122,7 +122,6 @@
   "Saved": "已保存",
   "Saved a Ludusavi backup for {name} in {path}.": "已在 {path} 为 {name} 保存 Ludusavi 备份。",
   "Saved a Ludusavi backup for {name}.": "已为 {name} 保存 Ludusavi 备份。",
-  "Score must be a number, or empty.": "媒体评分必须是数字，或留空。",
   "Screenshot": "截图",
   "Screenshot failed": "截图失败",
   "Screenshot not found.": "未找到截图。",

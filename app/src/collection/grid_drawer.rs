@@ -143,8 +143,9 @@ impl CollectionView {
         let health = self.install_health_card(&vm.key, cx);
         let status = self.focus_status_row(&vm, vh, cx);
         let left_off = self.left_off_card(&vm.key, cx);
-        let numbers = self.drawer_numbers(&vm);
-        let rating = self.rating_row(&vm.key, cx);
+        let numbers = self.activity_numbers(&vm);
+        let on_title = self.on_title(cx);
+        let reviews = self.reviews_card(&vm, &on_title, cx);
         let facts = self.facts_card(&vm, cx);
         let copies = self.copies_card(&vm.key, cx);
 
@@ -212,13 +213,20 @@ impl CollectionView {
                             .child(play)
                             .children(health)
                             .child(status)
-                            .children(left_off)
                             .child(numbers)
-                            .child(rating)
-                            .child(facts)
-                            .children(copies)
-                            .child(div().mt(px(14.)).child(details))
-                            .child(div().mt(px(10.)).flex().justify_center().child(open_page)),
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(24.))
+                                    .mt(px(12.))
+                                    .children(reviews)
+                                    .child(facts)
+                                    .children(copies)
+                                    .children(left_off)
+                                    .child(details)
+                                    .child(div().flex().justify_center().child(open_page)),
+                            ),
                     ),
             )
             .children(scrollbar);
@@ -337,46 +345,9 @@ impl CollectionView {
             .get_or_request(&id, || chains.get(key).cloned().unwrap_or_default(), pw, ph, Variant::Cover, 300)
             .map(ImageSource::Render)
     }
-
-    /// Played, last played and sessions, as three tiles.
-    fn drawer_numbers(&mut self, vm: &FocusVm) -> Div {
-        let sessions = self.timeline_days(&vm.key).map(|days| days.iter().map(|d| d.sessions).sum::<usize>().to_string());
-        let last = vm.last_played.clone().unwrap_or_else(|| tr!("Never").into());
-        div()
-            .flex()
-            .gap(px(8.))
-            .child(number_tile(tr!("Played"), vm.playtime.clone()))
-            .child(number_tile(tr!("Last played"), last))
-            .child(number_tile(tr!("Sessions"), sessions.unwrap_or_else(|| "—".into()).into()))
-    }
 }
 
 /// The texture id of a game's hero art at a physical size.
 pub(super) fn drawer_art_id(key: &SharedString, pw: u32, ph: u32) -> SharedString {
     format!("d:{key}:{pw}x{ph}").into()
-}
-
-fn number_tile(label: &'static str, value: SharedString) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .flex_1()
-        .min_w_0()
-        .gap(px(3.))
-        .px(px(12.))
-        .py(px(9.))
-        .rounded(px(12.))
-        .bg(theme::ink_a(0.05))
-        .border_1()
-        .border_color(theme::ink_a(0.08))
-        .child(div().truncate().text_size(px(11.5)).text_color(theme::ink_a(0.66)).child(label))
-        .child(
-            div()
-                .truncate()
-                .font_family(theme::font_heading())
-                .font_weight(theme::W_BOLD)
-                .text_size(px(15.))
-                .text_color(theme::text_bright())
-                .child(value),
-        )
 }

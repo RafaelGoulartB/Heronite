@@ -36,8 +36,14 @@ pub(super) struct Change {
 impl MetadataDialog {
     /// Opens "Change" for `source` and searches it for the game's title.
     pub(super) fn open_change(&mut self, source: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let hint = if self.linked_by_hand(source) { tr!("Name, store address or app id") } else { tr!("Search this source") };
-        let input = new_input(window, cx, &self.title, hint);
+        let store_id = matches!(source, "gog" | "epic");
+        let hint = match source {
+            "gog" => tr!("GOG product ID"),
+            "epic" => tr!("Epic sandbox namespace"),
+            _ if self.linked_by_hand(source) => tr!("Name, store address or app id"),
+            _ => tr!("Search this source"),
+        };
+        let input = new_input(window, cx, if store_id { "" } else { &self.title }, hint);
         input.update(cx, |s, cx| s.focus(window, cx));
         let sub = cx.subscribe_in(&input, window, |this, _, ev: &InputEvent, _, cx| {
             if matches!(ev, InputEvent::PressEnter { .. }) {
@@ -52,8 +58,18 @@ impl MetadataDialog {
     fn search_change(&mut self, cx: &mut Context<Self>) {
         let Some(change) = &mut self.change else { return };
         let typed = change.input.read(cx).value().trim().to_string();
-        let query = if typed.is_empty() { self.title.clone() } else { typed };
         let source = change.source.clone();
+        if matches!(source.as_str(), "gog" | "epic") && typed.is_empty() {
+            change.searching = false;
+            change.hits.clear();
+            change.note = Some(match source.as_str() {
+                "gog" => tr!("Enter the GOG product ID to link this game.").into(),
+                _ => tr!("Enter the Epic sandbox namespace to link this game.").into(),
+            });
+            cx.notify();
+            return;
+        }
+        let query = if typed.is_empty() { self.title.clone() } else { typed };
         change.searching = true;
         change.note = None;
         if let Some(fake) = &self.fake {
@@ -94,6 +110,9 @@ impl MetadataDialog {
     /// Whether `source` is one this game is only linked to by hand: the
     /// source is not for it (Steam, for a PC game with no Steam id of its own).
     pub(super) fn linked_by_hand(&self, source: &str) -> bool {
+        if matches!(source, "gog" | "epic") {
+            return true;
+        }
         let sources = self.service.sources();
         // The library entry's own Steam id: the id of a Steam copy the game joined is not it.
         let not_steam = self.game.meta.as_deref().and_then(|m| m.steam_app_id.as_deref()).is_none_or(str::is_empty);

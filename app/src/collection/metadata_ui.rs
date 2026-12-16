@@ -235,6 +235,32 @@ impl CollectionView {
         Some(view)
     }
 
+    /// Reviews & scores → refresh metadata for the focused game only.
+    pub(super) fn open_metadata_update_for_focused(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        let Some(key) = self.selected.as_deref() else { return };
+        let Some(game) = self.lib.as_ref().and_then(|lib| lib.get(key)).map(|game| bulk_item(game)) else { return };
+        let (Some(ctx), Some(mut games)) = (self.dialog_ctx(), self.update_games(false)) else { return };
+        games.shown = vec![game.clone()];
+        games.selected = Some(vec![game]);
+        let view = cx.new(|cx| MetadataUpdate::new(ctx, games, cx));
+        self.open_dialog(view, cx);
+    }
+
+    /// Refreshes the focused game's combined review data, even when scores
+    /// are already present, and opens the job's progress view.
+    pub(super) fn refresh_reviews_for_focused(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(key) = self.selected.as_deref() else { return };
+        let Some(game) = self.lib.as_ref().and_then(|lib| lib.get(key)).map(|game| bulk_item(game)) else { return };
+        let args = BulkArgs::update(
+            vec![game],
+            UpdateMode::Refresh,
+            Some(vec![heronite_data::reviews::COMMUNITY_RATINGS.to_owned()]),
+            None,
+        );
+        hub(cx).update(cx, |h, cx| h.start(args, cx));
+        self.open_metadata_update_for_focused(window, cx);
+    }
+
     /// The dialog on the last job's results (the header pill's "See all").
     pub(super) fn open_metadata_results(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(view) = self.open_metadata_update(false, window, cx) {
@@ -326,6 +352,10 @@ pub(super) fn bulk_item(g: &heronite_data::CollectionGame) -> BulkItem {
         app_name: g.app_name.clone(),
         runner: if g.runner == "zoom" { "sideload".into() } else { g.runner.clone() },
         title: g.title.clone(),
-        steam_app_id: g.steam_app_id.clone(),
+        steam_app_id: g.steam_app_id.clone().or_else(|| {
+            g.metadata.as_deref().and_then(|md| {
+                heronite_data::library::steam_id_is_a_link(md).then(|| md.steam_app_id.clone()).flatten()
+            })
+        }),
     }
 }

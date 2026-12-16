@@ -16,10 +16,16 @@ pub(super) struct Caption {
     pub text: SharedString,
     /// The game has no value for the sort ("Never played", "Not rated").
     pub muted: bool,
-    /// Star rating, drawn instead of the text.
-    pub stars: Option<u8>,
+    /// Score shown beside the caption, coloured by its normalized value.
+    pub score: Option<CaptionScore>,
     /// Colour of the icon (a status's), else the text's.
     pub tint: Option<Hsla>,
+}
+
+#[derive(Clone)]
+pub(super) struct CaptionScore {
+    pub value: SharedString,
+    pub normalized: f64,
 }
 
 #[derive(Clone)]
@@ -292,6 +298,29 @@ pub(super) struct AgeVm {
 }
 
 #[derive(Clone)]
+pub(super) enum ReviewTarget {
+    Url(SharedString),
+    GogProduct(SharedString),
+}
+
+#[derive(Clone)]
+pub(super) struct CommunityRatingVm {
+    /// Stable metric id, used to give provider-specific ratings their own UI.
+    pub id: SharedString,
+    pub kind: Option<heronite_data::reviews::RatingKind>,
+    pub score: Option<f64>,
+    pub score_label: Option<SharedString>,
+    pub percentage: bool,
+    /// Native rating scale (for example 5 stars); `score` remains normalized
+    /// for color and sorting.
+    pub score_scale: Option<f64>,
+    /// Vote count for review summaries, else the missing-review message.
+    pub detail: Option<SharedString>,
+    /// The original review page, or a GOG product to resolve when opened.
+    pub review_target: Option<ReviewTarget>,
+}
+
+#[derive(Clone)]
 pub(super) struct FocusVm {
     pub key: SharedString,
     pub title: SharedString,
@@ -315,10 +344,10 @@ pub(super) struct FocusVm {
     pub release_year: Option<i32>,
     /// Current status (left column selector), `None` when the stored id is unknown.
     pub status: Option<StatusVm>,
-    /// Critic score of the left column's facts card, `0..=100`.
-    pub score: Option<f64>,
-    /// Where the score comes from ("IGDB", "Steam"), `None` when typed by hand.
-    pub score_source: Option<SharedString>,
+    /// Provider-specific Metacritic and Steam review results.
+    pub community_ratings: Vec<CommunityRatingVm>,
+    /// Put this game's library provider first in the player-review section.
+    pub review_priority: Option<SharedString>,
     /// "Library" of the facts card: Steam, Epic, GOG...
     pub library: SharedString,
     /// Size shown under the install folder (the folders themselves are
@@ -351,7 +380,7 @@ mod tests {
             Arc::new(CardVm {
                 key: key.to_string().into(),
                 title: key.to_string().into(),
-                caption: Caption { icon: Icon::Add, text: "".into(), muted: false, stars: None, tint: None },
+                caption: Caption { icon: Icon::Add, text: "".into(), muted: false, score: None, tint: None },
                 installed: true,
                 playing: false,
                 hidden: false,

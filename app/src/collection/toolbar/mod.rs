@@ -239,7 +239,7 @@ impl CollectionView {
         let label = |text: &str| Some(text_width(text, window));
         let preset = self.current_view().map(|i| text_width(&self.ui.saved_views[i].name, window).min(PRESET_LABEL_MAX) + DOT - ICON);
         Widths {
-            sort: segment_width(label(sort_label(self.ui.sort))),
+            sort: segment_width(label(&self.selected_sort_label())),
             install: segment_width(
                 (self.ui.install_filter != InstallFilter::All).then(|| text_width(install_label(self.ui.install_filter), window)),
             ),
@@ -390,7 +390,7 @@ impl CollectionView {
                 QuickMenu::Sort,
                 "quick-sort",
                 Lead::Icon(sort_icon(mode)),
-                Some(sort_label(mode)),
+                Some(&self.selected_sort_label()),
                 None,
                 widths.sort,
                 false,
