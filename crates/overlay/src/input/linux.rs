@@ -1,5 +1,8 @@
 //! The input thread, on evdev.
 
+mod grab;
+mod queue;
+
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
@@ -8,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::{Duration, Instant};
 
+use self::queue::{Queue, GUIDE_CODES, SYN_DROPPED};
 use super::core::{Core, Grab, Output};
 use super::{Button, Controller, ControllerId, Event, Options};
 
@@ -70,6 +74,12 @@ impl Drop for Watcher {
 
 struct Pad {
     dev: evdev::raw_stream::RawDevice,
+    queue: Queue,
+    /// The Guide key the other readers of the node saw go down before this
+    /// thread grabbed it: its release is theirs too.
+    owed: Option<u16>,
+    /// [`Pad::pass_release`] took the grab off: the core may still want it.
+    let_go: bool,
     info: Controller,
     x: (i32, i32),
     y: (i32, i32),
@@ -146,6 +156,10 @@ fn run(opts: Options, rx: Receiver<Cmd>, mut wake: UnixStream, mut on_event: imp
         if core.guide_device().is_some() {
             timeout = timeout.min(GUIDE_CHECK.saturating_sub(last_guide_check.elapsed()));
         }
+        // Read ahead ([`Pad::hold`]) and not handled yet: `poll` does not wake for them.
+        if pads.values().any(|p| !p.queue.unread.is_empty()) {
+            timeout = Duration::ZERO;
+        }
         let ids: Vec<usize> = pads.keys().copied().collect();
         let mut fds: Vec<libc::pollfd> = std::iter::once(wake.as_raw_fd())
             .chain(ids.iter().map(|id| pads[id].dev.as_raw_fd()))
@@ -176,7 +190,7 @@ fn run(opts: Options, rx: Receiver<Cmd>, mut wake: UnixStream, mut on_event: imp
             }
         }
         for (slot, id) in fds[1..].iter().zip(ids) {
-            if slot.revents == 0 {
+            if slot.revents == 0 && pads.get(&id).is_none_or(|p| p.queue.unread.is_empty()) {
                 continue;
             }
             let gone = slot.revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0;
@@ -216,21 +230,27 @@ fn run(opts: Options, rx: Receiver<Cmd>, mut wake: UnixStream, mut on_event: imp
 }
 
 fn read_pad(id: usize, pads: &mut HashMap<usize, Pad>, core: &mut Core) -> Option<Vec<Event>> {
+    let out = handle_events(id, pads, core)?;
+    if std::mem::take(&mut pads.get_mut(&id)?.let_go) && core.holds(id) {
+        let _ = grab(pads.get_mut(&id), true);
+    }
+    Some(out)
+}
+
+fn handle_events(id: usize, pads: &mut HashMap<usize, Pad>, core: &mut Core) -> Option<Vec<Event>> {
     let mut out = Vec::new();
-    let events: Vec<evdev::InputEvent> = match pads.get_mut(&id)?.dev.fetch_events() {
-        Ok(evs) => evs.collect(),
-        Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Some(out),
-        Err(_) => return None,
-    };
+    pads.get_mut(&id)?.fill().ok()?;
     // Read (so that `poll` does not wake for them again) and left out.
     if shadowed(&pads[&id], pads) {
+        let pad = pads.get_mut(&id)?;
+        while pad.next().is_some() {}
         return Some(out);
     }
     let positional_xy = pads[&id].positional_xy;
     let now = Instant::now();
     let mut stick_moved = false;
     let mut dropped = false;
-    for ev in events {
+    while let Some(ev) = pads.get_mut(&id)?.next() {
         let (ty, code, value) = (ev.event_type(), ev.code(), ev.value());
         let step = if ty == evdev::EventType::KEY {
             // 2 = autorepeat of a held key: the core repeats on its own.
@@ -290,9 +310,11 @@ fn resync_guide(id: usize, pads: &mut HashMap<usize, Pad>, core: &mut Core) {
     if !core.guide_held_on(id) {
         return;
     }
-    let Some(pad) = pads.get(&id) else { return };
-    let down = pad.dev.get_key_state().map(|keys| GUIDE_CODES.iter().any(|&c| keys.contains(evdev::KeyCode::new(c))));
-    if let Ok(false) = down {
+    let Some(pad) = pads.get_mut(&id) else { return };
+    let Ok(keys) = pad.dev.get_key_state() else { return };
+    let down = GUIDE_CODES.into_iter().find(|&c| keys.contains(evdev::KeyCode::new(c)));
+    pad.queue.set_guide(down);
+    if down.is_none() {
         log::info!("overlay input: {}: Guide is up but its release never came: forgetting it", pad.info.name);
         let out = core.lost_guide(id);
         apply_grabs(out.grabs, pads, core);
@@ -349,7 +371,7 @@ fn apply_grabs(grabs: Vec<Grab>, pads: &mut HashMap<usize, Pad>, core: &mut Core
 
 fn grab(pad: Option<&mut Pad>, on: bool) -> io::Result<()> {
     let Some(pad) = pad else { return Ok(()) };
-    let res = if on { pad.dev.grab() } else { pad.dev.ungrab() };
+    let res = if on { pad.hold() } else { pad.release() };
     if let Err(e) = &res {
         log::warn!("overlay input: {} {}: {e}", if on { "grabbing" } else { "releasing" }, pad.info.name);
     }
@@ -437,8 +459,6 @@ const ABS_Y: u16 = 0x01;
 const ABS_RX: u16 = 0x03;
 const ABS_HAT0X: u16 = 0x10;
 const ABS_HAT0Y: u16 = 0x11;
-const SYN_DROPPED: u16 = 0x03;
-const GUIDE_CODES: [u16; 2] = [0x13c, 172];
 /// Kernel drivers that follow Linux's gamepad spec for the top and left face
 /// buttons: `BTN_NORTH` (0x133) is the top button (Triangle / Nintendo X,
 /// [`Button::Y`]) and `BTN_WEST` (0x134) is the left button (Square /
@@ -474,7 +494,7 @@ fn open_pad(path: &Path) -> io::Result<Option<Pad>> {
     let positional_xy = is_positional_driver(driver_of(Path::new("/sys/class/input"), path).as_deref());
     let bluetooth = (id.bus_type().0 == BUS_BLUETOOTH).then(|| dev.unique_name().unwrap_or_default().to_uppercase()).filter(|m| is_mac(m));
     let info = Controller { name: dev.name().unwrap_or("Controller").to_string(), id: ControllerId::Evdev(path.to_path_buf()), bluetooth };
-    Ok(Some(Pad { dev, info, x, y, rx, sx: 0., sy: 0., kind, positional_xy }))
+    Ok(Some(Pad { dev, queue: Queue::default(), owed: None, let_go: false, info, x, y, rx, sx: 0., sy: 0., kind, positional_xy }))
 }
 
 fn driver_of(sysfs_input: &Path, node: &Path) -> Option<String> {
@@ -527,7 +547,6 @@ fn map_key(code: u16, positional_xy: bool) -> Option<Button> {
         0x139 => Button::RT,
         0x13a => Button::Select,
         0x13b => Button::Start,
-        // BTN_MODE, and KEY_HOMEPAGE (what some controllers report for Guide).
         c if GUIDE_CODES.contains(&c) => Button::Guide,
         0x220 => Button::Up,
         0x221 => Button::Down,
@@ -547,6 +566,7 @@ fn normalize(value: i32, (min, max): (i32, i32)) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    use super::queue::key_report;
     use super::*;
 
     #[test]
@@ -569,5 +589,132 @@ mod tests {
         assert_eq!(map_key(0x2c0, false), None);
         assert!(is_mac("aa:bb:cc:dd:ee:ff"));
         assert!(!is_mac("usb-0000:00:14.0-1/input0"));
+    }
+
+    const TEST_OPTS: Options =
+        Options { screenshot: true, screenshot_button: Button::RB, volume: true, moment: true, replay: true, console_hold: true };
+
+    /// A virtual controller with a Guide, A and RB, once this user may read it.
+    fn virtual_pad() -> (evdev::uinput::VirtualDevice, PathBuf) {
+        let keys: evdev::AttributeSet<evdev::KeyCode> = [BTN_SOUTH, 0x137, GUIDE_CODES[0]].map(evdev::KeyCode::new).iter().collect();
+        let mut hw = evdev::uinput::VirtualDevice::builder().unwrap().name("Heronite test pad").with_keys(&keys).unwrap().build().unwrap();
+        let node = hw.enumerate_dev_nodes_blocking().unwrap().next().unwrap().unwrap();
+        // The seat's access rule comes a moment after the node.
+        let readable = (0..100).any(|_| {
+            std::thread::sleep(Duration::from_millis(50));
+            open_pad(&node).is_ok_and(|pad| pad.is_some())
+        });
+        assert!(readable, "the virtual controller is readable");
+        (hw, node)
+    }
+
+    /// A program that reads the node beside this thread, as a recorder does for its shortcuts.
+    fn other_reader(node: &Path) -> evdev::raw_stream::RawDevice {
+        let reader = evdev::raw_stream::RawDevice::open(node).unwrap();
+        set_nonblocking(&reader).unwrap();
+        reader
+    }
+
+    /// The Guide values `reader` got since the last call.
+    fn guide_seen(reader: &mut evdev::raw_stream::RawDevice) -> Vec<i32> {
+        let mut seen = Vec::new();
+        while let Ok(events) = reader.fetch_events() {
+            seen.extend(events.filter(|ev| ev.event_type() == evdev::EventType::KEY && ev.code() == GUIDE_CODES[0]).map(|ev| ev.value()));
+        }
+        seen
+    }
+
+    #[test]
+    #[ignore = "makes a virtual controller: needs /dev/uinput"]
+    fn guide_is_not_left_held_for_the_other_readers() {
+        let (mut hw, node) = virtual_pad();
+        let mut other = other_reader(&node);
+        let mut pads = HashMap::from([(0, open_pad(&node).unwrap().unwrap())]);
+        let mut core = Core::new(Options { console_hold: false, ..TEST_OPTS });
+        let mut key = |code: u16, down: bool| hw.emit(&[key_report(code, down)[0]]).unwrap();
+        let guide = GUIDE_CODES[0];
+        let is_down = |pads: &HashMap<usize, Pad>| pads[&0].dev.get_key_state().unwrap().contains(evdev::KeyCode::new(guide));
+
+        key(guide, true);
+        assert!(read_pad(0, &mut pads, &mut core).unwrap().is_empty());
+        assert!(pads[&0].dev.is_grabbed() && core.guide_held_on(0));
+        key(guide, false);
+        assert_eq!(guide_seen(&mut other), [1], "held, as far as the others know");
+        assert_eq!(read_pad(0, &mut pads, &mut core).unwrap(), [Event::Open]);
+        assert_eq!(guide_seen(&mut other), [0], "the release this thread alone got is passed on");
+        assert!(pads[&0].dev.is_grabbed() && !is_down(&pads), "the overlay holds it again, and the kernel knows Guide up");
+
+        key(guide, true);
+        key(guide, false);
+        assert_eq!(read_pad(0, &mut pads, &mut core).unwrap(), [Event::Close]);
+        assert!(!pads[&0].dev.is_grabbed());
+        assert!(guide_seen(&mut other).is_empty(), "the tap that closes is this thread's alone");
+
+        // A tap read whole: the others got its release, nothing is written.
+        key(guide, true);
+        key(guide, false);
+        assert_eq!(read_pad(0, &mut pads, &mut core).unwrap(), [Event::Open]);
+        assert_eq!(guide_seen(&mut other), [1, 0]);
+        assert!(!is_down(&pads) && !core.guide_held_on(0));
+
+        // What a grab reads ahead is handled after it.
+        let mut events = Vec::new();
+        apply(core.close(), &mut pads, &mut core, &mut |ev| events.push(ev));
+        key(BTN_SOUTH, true);
+        apply(core.open(), &mut pads, &mut core, &mut |ev| events.push(ev));
+        assert_eq!(pads[&0].queue.unread.len(), 2, "the press and its report");
+        assert_eq!(read_pad(0, &mut pads, &mut core).unwrap(), [Event::Press(Button::A)]);
+    }
+
+    #[test]
+    #[ignore = "makes a virtual controller: needs /dev/uinput"]
+    fn the_thread_opens_closes_and_chords_with_no_guide_left_behind() {
+        let (mut hw, node) = virtual_pad();
+        let mut other = other_reader(&node);
+        let (tx, rx) = channel();
+        let watcher = Watcher::start(TEST_OPTS, move |ev| {
+            if !matches!(ev, Event::Controllers(_) | Event::ConsoleHolding(_) | Event::ConsoleCancelled) {
+                let _ = tx.send(ev);
+            }
+        })
+        .unwrap();
+        let mut key = |code: u16, down: bool| {
+            hw.emit(&[key_report(code, down)[0]]).unwrap();
+            std::thread::sleep(Duration::from_millis(40));
+        };
+        let guide = GUIDE_CODES[0];
+        let next = || rx.recv_timeout(Duration::from_secs(3)).ok();
+        // The thread's first scan.
+        std::thread::sleep(Duration::from_millis(300));
+
+        key(guide, true);
+        key(guide, false);
+        assert_eq!(next(), Some(Event::Open));
+        key(guide, true);
+        key(guide, false);
+        assert_eq!(next(), Some(Event::Close));
+        assert_eq!(guide_seen(&mut other), [1, 0], "the tap that opens, and nothing of the one that closes");
+
+        key(guide, true);
+        key(0x137, true);
+        key(0x137, false);
+        key(guide, false);
+        assert_eq!(next(), Some(Event::Screenshot));
+        assert_eq!(guide_seen(&mut other), [1, 0]);
+
+        // Held past the thread's check of the kernel's state, short of console mode.
+        key(guide, true);
+        std::thread::sleep(GUIDE_CHECK + Duration::from_millis(150));
+        key(guide, false);
+        assert_eq!(next(), Some(Event::Open), "a Guide still down is not taken for lost");
+        watcher.close();
+        // The thread lets go of the controller.
+        std::thread::sleep(Duration::from_millis(200));
+
+        key(guide, true);
+        assert_eq!(next(), Some(Event::ConsoleMode));
+        key(guide, false);
+        assert_eq!(guide_seen(&mut other), [1, 0, 1, 0]);
+        assert_eq!(rx.recv_timeout(Duration::from_millis(300)).ok(), None, "console mode's release opens nothing");
     }
 }
