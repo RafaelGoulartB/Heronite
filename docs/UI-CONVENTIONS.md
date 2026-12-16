@@ -1017,10 +1017,11 @@ at the end of a row hides it from later searches (all its programs, kept in `loc
 `heronite_data::scan_hidden`): a game all of whose programs are hidden is left out and counted in the summary ("{n}
 games hidden"); "Show {n} hidden" lists them dimmed, each with an eye to unhide it. On Linux, "Give each Windows game its own Wine prefix"
 (on: a prefix named after the title, as in Add game; off: the default prefix) shows while a Windows game is selected.
-"Add {n} to Collection" writes them in one go and their covers are fetched afterwards. `scan::scan` walks up to six
+"Add {n} to Collection" writes them in one go and their covers are fetched afterwards. A list of more than 12 games is a
+virtual `list` (only the rows in view are built). `scan::scan` walks up to six
 levels, level by level, and stops after `scan::MAX_ENTRIES` files and folders ("This folder is very big: only part of it
 was searched." with "Search the whole folder", which has no limit; a new search or closing the dialog stops the one
-running) (links to folders are not followed; redistributables, anti-cheat installers, runtimes and Windows' folders are
+running, also within one big folder) (a file's name is looked at first: only possible programs are read further; links to folders are not followed; redistributables, anti-cheat installers, runtimes and Windows' folders are
 skipped), groups programs by the game's folder (past `bin` / `Win64` folders; one folder takes in the ones with
 programs close inside it, unless that is many: a folder of games) and puts first the program named after the folder,
 near its top, big, and native on Linux (a `start.sh` at the top wins). `HERONITE_DEBUG_DIALOG=scan-folder[:<folder>[#<states>]]`

@@ -20,6 +20,7 @@ use crate::dialogs::DialogEvent;
 impl ScanFolderDialog {
     pub(super) fn clear_results(&mut self) {
         self.scan = None;
+        self.reset_rows();
         self.scanned.clear();
         self.renaming = None;
         self.programs_open = None;
@@ -63,6 +64,7 @@ impl ScanFolderDialog {
                 this.scanning = false;
                 this.scanned = dir;
                 this.scan = Some(found);
+                this.reset_rows();
                 cx.notify();
             })
             .ok();
@@ -84,6 +86,7 @@ impl ScanFolderDialog {
         self.pending_dir = Some(dir.to_string());
         self.scanned = dir.to_string();
         self.scan = Some(find_games(Path::new(dir), &self.ctx.lib, &self.ctx.data_paths, max_entries, &AtomicBool::new(false)));
+        self.reset_rows();
     }
 
     pub(super) fn select_all(&mut self, on: bool) {

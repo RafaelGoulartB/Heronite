@@ -34,6 +34,11 @@ pub struct ScanFolderDialog {
     renaming: Option<usize>,
     rename: Entity<InputState>,
     programs_open: Option<usize>,
+    /// The rows of a long list of games, built only while in view.
+    games_list: ListState,
+    /// The games the list shows (indices in `scan.games`), as `games_list`
+    /// last knew them.
+    list_rows: Vec<usize>,
     pending_dir: Option<String>,
     _subs: Vec<Subscription>,
 }
@@ -76,6 +81,8 @@ impl ScanFolderDialog {
             renaming: None,
             rename,
             programs_open: None,
+            games_list: ListState::new(0, ListAlignment::Top, px(200.)),
+            list_rows: Vec::new(),
             pending_dir: None,
             _subs: subs,
         }
@@ -120,6 +127,31 @@ impl ScanFolderDialog {
         self.scan.as_ref().map_or(0, |s| s.games.iter().filter(|g| g.hidden).count())
     }
 
+    /// The list starts again from its top: new results, or none.
+    fn reset_rows(&mut self) {
+        self.list_rows.clear();
+        self.games_list.reset(0);
+    }
+
+    /// Keeps the list in step with the games it shows. Only the rows that
+    /// changed (one hidden, the hidden ones shown) are measured again, and
+    /// the list stays where it was scrolled.
+    fn sync_rows(&mut self) {
+        let show_hidden = self.show_hidden;
+        let rows: Vec<usize> = self
+            .scan
+            .as_ref()
+            .map_or_else(Vec::new, |s| s.games.iter().enumerate().filter(|(_, g)| show_hidden || !g.hidden).map(|(i, _)| i).collect());
+        if rows == self.list_rows {
+            return;
+        }
+        let old = &self.list_rows;
+        let head = old.iter().zip(&rows).take_while(|(a, b)| a == b).count();
+        let tail = old[head..].iter().rev().zip(rows[head..].iter().rev()).take_while(|(a, b)| a == b).count();
+        self.games_list.splice(head..old.len() - tail, rows.len() - head - tail);
+        self.list_rows = rows;
+    }
+
     fn summary(&self) -> Option<String> {
         let scan = self.scan.as_ref()?;
         let hidden = self.hidden();
@@ -146,6 +178,7 @@ impl Render for ScanFolderDialog {
         if let Some(dir) = self.pending_dir.take() {
             self.directory.update(cx, |s, cx| s.set_value(dir, window, cx));
         }
+        self.sync_rows();
         let dir_value = text_of(&self.directory, cx);
         let selected = self.selected();
         let busy = self.scanning || self.importing;

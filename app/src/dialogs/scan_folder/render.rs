@@ -14,6 +14,13 @@ use crate::ui::dropdown::{menu_item, menu_panel};
 use crate::ui::fields::{choose_path, input_box, meta_text, panel, path_field};
 use crate::ui::icon;
 
+/// Lists this long or shorter are laid out whole. A longer one fills the
+/// list's height anyway (a row is over 50px), and only the rows in view
+/// are built, so a folder with thousands of games stays quick.
+const PLAIN_ROWS: usize = 12;
+const LIST_H: f32 = 420.;
+const ROW_GAP: f32 = 2.;
+
 impl ScanFolderDialog {
     pub(super) fn render_folder(&self, dir_value: &str, cx: &mut Context<Self>) -> Div {
         let has = !dir_value.is_empty();
@@ -83,12 +90,19 @@ impl ScanFolderDialog {
             );
         }
         let root = Path::new(&self.scanned);
-        let mut list = div().id("sf-games").flex().flex_col().gap(px(2.)).max_h(px(420.)).overflow_y_scroll();
-        let mut shown = 0;
-        for (i, g) in scan.games.iter().enumerate().filter(|(_, g)| self.show_hidden || !g.hidden) {
-            list = list.child(self.render_game(i, g, root, cx));
-            shown += 1;
-        }
+        let shown = self.list_rows.len();
+        let list = if shown > PLAIN_ROWS {
+            div().id("sf-games").h(px(LIST_H)).child(list(self.games_list.clone(), cx.processor(Self::render_row)).size_full())
+        } else {
+            div()
+                .id("sf-games")
+                .flex()
+                .flex_col()
+                .gap(px(ROW_GAP))
+                .max_h(px(LIST_H))
+                .overflow_y_scroll()
+                .children(self.list_rows.iter().filter_map(|&i| Some(self.render_game(i, scan.games.get(i)?, root, cx))))
+        };
         let hidden = self.hidden();
         let hidden_toggle = (hidden > 0).then(|| {
             let label =
@@ -119,6 +133,22 @@ impl ScanFolderDialog {
                     }))),
             );
         Some(div().flex().flex_col().gap(px(8.)).child(header).when(shown > 0, |d| d.child(card_box().py(px(6.)).child(list))))
+    }
+
+    /// Row `ix` of a long list (see [`PLAIN_ROWS`]).
+    fn render_row(&mut self, ix: usize, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let (Some(&i), Some(scan)) = (self.list_rows.get(ix), self.scan.as_ref()) else {
+            return div().into_any_element();
+        };
+        let Some(g) = scan.games.get(i) else { return div().into_any_element() };
+        let last = ix + 1 == self.list_rows.len();
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .when(!last, |d| d.pb(px(ROW_GAP)))
+            .child(self.render_game(i, g, Path::new(&self.scanned), cx))
+            .into_any_element()
     }
 
     fn render_game(&self, i: usize, g: &FoundGame, root: &Path, cx: &mut Context<Self>) -> Stateful<Div> {
