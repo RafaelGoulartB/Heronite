@@ -35,12 +35,12 @@ fn cached(
     id: &str,
     force_refresh: bool,
     fetch: impl FnOnce() -> Result<IndexMap<String, IntegrationRating>>,
-) -> Lookup<IndexMap<String, IntegrationRating>> {
+) -> Lookup<(IndexMap<String, IntegrationRating>, bool)> {
     let path = paths.integration_reviews(provider, id);
     let old = read_cache(&path);
     if !force_refresh {
         if let Some(entry) = old.as_ref().filter(|entry| (0..REVIEW_CACHE_MS).contains(&(now_ms() - entry.fetched_at))) {
-            return if entry.ratings.is_empty() { Lookup::NotFound } else { Lookup::Found(entry.ratings.clone()) };
+            return if entry.ratings.is_empty() { Lookup::NotFound } else { Lookup::Found((entry.ratings.clone(), true)) };
         }
     }
     match fetch() {
@@ -52,15 +52,16 @@ fn cached(
             if ratings.is_empty() {
                 Lookup::NotFound
             } else {
-                Lookup::Found(ratings)
+                Lookup::Found((ratings, true))
             }
         }
         Err(e) => {
             log::warn!("{provider} review lookup failed for {id}: {e}");
             if let Some(entry) = old.filter(|entry| !entry.ratings.is_empty()) {
-                Lookup::Found(entry.ratings)
+                Lookup::Found((entry.ratings, false))
             } else {
-                Lookup::from_error(&e)
+                // A failed request cannot confirm that a rating disappeared.
+                Lookup::Unreachable
             }
         }
     }
@@ -128,6 +129,7 @@ fn fallback_review_url(game: &GameInfo) -> Option<String> {
 /// map. A new integration adds an adapter and registers it below.
 pub trait ReviewProvider: Sync {
     fn id(&self) -> &'static str;
+    fn metric_id(&self) -> &'static str;
     fn external_id(&self, paths: &DataPaths, game: &GameInfo) -> Option<String>;
     fn fetch(&self, http: &Http, external_id: &str) -> Result<IndexMap<String, IntegrationRating>>;
     fn review_url(&self, http: &Http, external_id: &str, native_game: Option<&GameInfo>) -> Result<String>;
@@ -138,6 +140,10 @@ struct GogReviews;
 impl ReviewProvider for GogReviews {
     fn id(&self) -> &'static str {
         "gog"
+    }
+
+    fn metric_id(&self) -> &'static str {
+        GOG_REVIEWS_ALL_TIME
     }
 
     fn external_id(&self, _paths: &DataPaths, game: &GameInfo) -> Option<String> {
@@ -158,6 +164,10 @@ struct EpicReviews;
 impl ReviewProvider for EpicReviews {
     fn id(&self) -> &'static str {
         "epic"
+    }
+
+    fn metric_id(&self) -> &'static str {
+        EPIC_REVIEWS_ALL_TIME
     }
 
     fn external_id(&self, paths: &DataPaths, game: &GameInfo) -> Option<String> {
@@ -203,7 +213,23 @@ pub fn for_game(
     enabled: &dyn Fn(&str) -> bool,
     force_refresh: bool,
 ) -> Lookup<IndexMap<String, IntegrationRating>> {
+    for_game_checked(paths, http, game, linked_store_ids, enabled, force_refresh).and_then(|(ratings, _)| {
+        if ratings.is_empty() { Lookup::NotFound } else { Lookup::Found(ratings) }
+    })
+}
+
+/// Keep track of successful empty responses as well as scores. A failed
+/// lookup must not remove a previously saved rating for that store.
+pub fn for_game_checked(
+    paths: &DataPaths,
+    http: &Http,
+    game: &GameInfo,
+    linked_store_ids: &std::collections::BTreeMap<String, String>,
+    enabled: &dyn Fn(&str) -> bool,
+    force_refresh: bool,
+) -> Lookup<(IndexMap<String, IntegrationRating>, Vec<String>)> {
     let mut ratings = IndexMap::new();
+    let mut checked = Vec::new();
     let mut applicable = false;
     let mut unreachable = false;
     for provider in REVIEW_PROVIDERS {
@@ -218,7 +244,10 @@ pub fn for_game(
         applicable = true;
         let native = Some(external_id) == native_id.as_deref();
         match cached(paths, provider.id(), external_id, force_refresh, || provider.fetch(http, external_id)) {
-            Lookup::Found(mut provider_ratings) => {
+            Lookup::Found((mut provider_ratings, confirmed)) => {
+                if confirmed {
+                    checked.push(provider.metric_id().to_owned());
+                }
                 // Retry a failed URL lookup on the next refresh without
                 // discarding or re-fetching the cached rating itself.
                 if provider_ratings.values().any(|rating| rating.review_url.is_none()) {
@@ -243,11 +272,12 @@ pub fn for_game(
                 ratings.extend(provider_ratings);
             }
             Lookup::Unreachable => unreachable = true,
-            Lookup::NotFound | Lookup::Skipped => {}
+            Lookup::NotFound => checked.push(provider.metric_id().to_owned()),
+            Lookup::Skipped => {}
         }
     }
-    if !ratings.is_empty() {
-        Lookup::Found(ratings)
+    if !ratings.is_empty() || !checked.is_empty() {
+        Lookup::Found((ratings, checked))
     } else if unreachable {
         Lookup::Unreachable
     } else if applicable {

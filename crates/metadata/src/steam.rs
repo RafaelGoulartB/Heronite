@@ -271,9 +271,9 @@ fn steam_review_ratings(
     state: &SteamState,
     steam_app_id: &str,
     force_refresh: bool,
-) -> Vec<(&'static str, IntegrationRating)> {
+) -> (Vec<(&'static str, IntegrationRating)>, Vec<String>) {
     if steam_app_id.parse::<u32>().is_err() {
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     }
     let path = paths.steam_reviews(steam_app_id);
     let mut cache = read_review_cache(&path).unwrap_or_default();
@@ -287,23 +287,27 @@ fn steam_review_ratings(
                 .as_ref()
                 .is_some_and(|entry| (0..REVIEW_CACHE_MS).contains(&(now - entry.fetched_at)) && entry.rating.score_label.is_some())
     };
-    if fresh(&cache.all_time) && fresh(&cache.recent) {
-        return review_ratings(&cache);
-    }
-    if !fresh(&cache.all_time) {
+    let mut checked = Vec::new();
+    if fresh(&cache.all_time) {
+        checked.push(STEAM_REVIEWS_ALL_TIME.to_owned());
+    } else {
         if let Some(rating) = fetch_review_rating(http, steam_app_id, false) {
             cache.all_time = Some(CachedReviewRating { rating, fetched_at: now });
+            checked.push(STEAM_REVIEWS_ALL_TIME.to_owned());
         }
     }
-    if !fresh(&cache.recent) {
+    if fresh(&cache.recent) {
+        checked.push(STEAM_REVIEWS_RECENT.to_owned());
+    } else {
         if let Some(rating) = fetch_review_rating(http, steam_app_id, true) {
             cache.recent = Some(CachedReviewRating { rating, fetched_at: now });
+            checked.push(STEAM_REVIEWS_RECENT.to_owned());
         }
     }
     if let Err(e) = write_review_cache(&path, &cache) {
         log::warn!("could not write {}: {e}", path.display());
     }
-    review_ratings(&cache)
+    (review_ratings(&cache), checked)
 }
 
 fn review_ratings(cache: &SteamReviewCache) -> Vec<(&'static str, IntegrationRating)> {
@@ -366,7 +370,7 @@ pub(crate) fn lookup_steam_app_details(
     steam_app_id: &str,
     language: Option<&str>,
 ) -> Lookup<SteamAppDetails> {
-    lookup_steam_app_details_with_force(paths, http, state, steam_app_id, language, false)
+    lookup_steam_app_details_with_force(paths, http, state, steam_app_id, language, false).map(|(details, _)| details)
 }
 
 fn lookup_steam_app_details_with_force(
@@ -376,7 +380,7 @@ fn lookup_steam_app_details_with_force(
     steam_app_id: &str,
     language: Option<&str>,
     force_refresh: bool,
-) -> Lookup<SteamAppDetails> {
+) -> Lookup<(SteamAppDetails, bool)> {
     let steam_app_id = steam_app_id.trim();
     if steam_app_id.is_empty() {
         return Lookup::Skipped;
@@ -391,15 +395,15 @@ fn lookup_steam_app_details_with_force(
             && c.fetched_at.is_some_and(|t| now_ms() - t < CACHE_MS)
     };
     // A stale cache still beats a failed fetch.
-    let stale_or = |cached: Option<SteamAppDetails>, miss: Lookup<SteamAppDetails>| match cached {
-        Some(c) => Lookup::Found(strip_fetched(c)),
+    let stale_or = |cached: Option<SteamAppDetails>, miss: Lookup<(SteamAppDetails, bool)>| match cached {
+        Some(c) => Lookup::Found((strip_fetched(c), false)),
         None => miss,
     };
 
     let cached = read_cache(&file);
     if !force_refresh {
         if let Some(c) = cached.as_ref().filter(|c| fresh(c)) {
-            return Lookup::Found(strip_fetched(c.clone()));
+            return Lookup::Found((strip_fetched(c.clone()), true));
         }
     }
     let blocked = !force_refresh && state.missing_until.lock().get(&key).is_some_and(|t| *t > Instant::now());
@@ -412,7 +416,7 @@ fn lookup_steam_app_details_with_force(
     // Another thread may have finished while we waited.
     if !force_refresh {
         if let Some(c) = read_cache(&file).filter(|c| fresh(c)) {
-            return Lookup::Found(strip_fetched(c));
+            return Lookup::Found((strip_fetched(c), true));
         }
     }
     match fetch_details(http, steam_app_id, language) {
@@ -424,12 +428,12 @@ fn lookup_steam_app_details_with_force(
                 log::warn!("could not write {}: {e}", file.display());
             }
             fetched.fetched_at = None;
-            Lookup::Found(fetched)
+            Lookup::Found((fetched, true))
         }
         Lookup::Unreachable => stale_or(cached, Lookup::Unreachable),
         miss => {
             state.missing_until.lock().insert(key, Instant::now() + MISSING_FOR);
-            stale_or(cached, miss)
+            stale_or(cached, miss.map(|details| (details, true)))
         }
     }
 }
@@ -499,12 +503,19 @@ pub fn fetch_steam_metadata(
     language: Option<&str>,
     force_refresh: bool,
     fetch_ratings: bool,
-) -> Lookup<CollectionGameMetadata> {
+) -> Lookup<(CollectionGameMetadata, Vec<String>)> {
     let Some(id) = steam_app_id.filter(|s| !s.is_empty()) else { return Lookup::Skipped };
-    lookup_steam_app_details_with_force(paths, http, state, id, language, force_refresh).map(|details| {
+    lookup_steam_app_details_with_force(paths, http, state, id, language, force_refresh).map(|(details, confirmed)| {
         let mut metadata = metadata_from_details(app_name, runner, id, &details);
+        let mut checked = Vec::new();
         if fetch_ratings {
-            for (field, rating) in steam_review_ratings(paths, http, state, id, force_refresh) {
+            // The Metascore belongs to the successful app-details response.
+            if confirmed {
+                checked.push(METACRITIC_SCORE.to_owned());
+            }
+            let (ratings, reviews_checked) = steam_review_ratings(paths, http, state, id, force_refresh);
+            checked.extend(reviews_checked);
+            for (field, rating) in ratings {
                 let mut rating = rating;
                 rating.review_url = Some(format!("https://store.steampowered.com/app/{id}/reviews/"));
                 metadata.community_ratings.insert(field.to_owned(), rating);
@@ -512,7 +523,7 @@ pub fn fetch_steam_metadata(
         } else {
             metadata.community_ratings.clear();
         }
-        metadata
+        (metadata, checked)
     })
 }
 

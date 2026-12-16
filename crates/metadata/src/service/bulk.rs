@@ -316,6 +316,12 @@ impl MetadataService {
                         chrono::DateTime::parse_from_rfc3339(at).map(|t| now_ms() - t.timestamp_millis() > WEEK_MS).unwrap_or(false)
                     }
                 },
+                Some(c)
+                    if c.fetched_at.as_deref().is_none_or(str::is_empty)
+                        && super::counts::waits_for_details(Some(c)) =>
+                {
+                    true
+                }
                 Some(_) => false,
             };
             if needs {

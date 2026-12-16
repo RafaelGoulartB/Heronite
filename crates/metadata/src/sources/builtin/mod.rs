@@ -590,9 +590,9 @@ impl SteamSource {
             game.force_refresh,
             fetch_ratings,
         )
-        .map(|md| {
+        .map(|(md, checked)| {
             let id = md.steam_app_id.clone();
-            candidate(self.d, matched_by)(md).with_id(id)
+            candidate(self.d, matched_by)(md).with_id(id).with_checked_ratings(checked)
         })
     }
 }
@@ -634,7 +634,9 @@ impl MetadataSource for StoreLinkSource {
         let Some(id) = crate::store_reviews::parse_linked_id(&self.d.id, input) else { return Lookup::NotFound };
         let mut metadata = crate::util::blank_metadata(&game.app_name, &game.runner);
         metadata.title = Some(game.title.clone());
-        Lookup::Found(candidate(self.d, MatchedBy::SourceId)(metadata).with_id(Some(id.to_owned())))
+        Lookup::Found(
+            candidate(self.d, MatchedBy::SourceId)(metadata).with_id(Some(id.to_owned())).with_checked_ratings(Vec::new()),
+        )
     }
 
     fn search(&self, _: &SourceContext<'_>, query: &str) -> Lookup<Vec<SourceHit>> {
@@ -682,14 +684,11 @@ impl MetadataSource for StoreReviewsSource {
                 && crate::sources::is_on(ctx.settings(), source)
                 && crate::sources::is_field_on(ctx.settings(), source, heronite_data::reviews::COMMUNITY_RATINGS)
         };
-        crate::store_reviews::for_game(ctx.paths, ctx.http, &store_game, &game.review_store_ids, &enabled, game.force_refresh).and_then(
-            |community_ratings| {
-                if community_ratings.is_empty() {
-                    return Lookup::NotFound;
-                }
+        crate::store_reviews::for_game_checked(ctx.paths, ctx.http, &store_game, &game.review_store_ids, &enabled, game.force_refresh).map(
+            |(community_ratings, checked)| {
                 let mut metadata = crate::util::blank_metadata(&game.app_name, &game.runner);
                 metadata.community_ratings = community_ratings;
-                Lookup::Found(candidate(self.d, MatchedBy::Game)(metadata))
+                candidate(self.d, MatchedBy::Game)(metadata).with_checked_ratings(checked)
             },
         )
     }
@@ -789,6 +788,7 @@ impl MetadataSource for SteamGridSource {
                 matched_by: Some(found.matched_by),
                 match_id: Some(found.id.to_string()),
                 metadata: md,
+                checked_ratings: Some(Vec::new()),
                 adult_pictures: Vec::new(),
                 series_options: Vec::new(),
                 series_needs_review: false,

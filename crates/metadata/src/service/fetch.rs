@@ -172,6 +172,11 @@ pub(super) fn asks_details(fields: Option<&[String]>) -> bool {
         .is_none_or(|fields| fields.iter().any(|f| f != heronite_data::reviews::COMMUNITY_RATINGS && METADATA_FIELDS.contains(&f.as_str())))
 }
 
+/// A review-only request can run before the game's other details are filled.
+pub(super) fn asks_reviews(fields: Option<&[String]>) -> bool {
+    fields.is_none_or(|fields| fields.iter().any(|f| f == heronite_data::reviews::COMMUNITY_RATINGS))
+}
+
 /// Marks `md` as found in no source (`fetchError`, so the idle fill tries
 /// again after a week). A "in no source" said under another title goes:
 /// it no longer holds, and kept it would have the idle fill ask again at
@@ -204,7 +209,13 @@ pub(super) fn found(sources: &SourceRegistry, fields: Option<&[String]>, candida
     if asks_details(fields) {
         candidates.iter().any(|c| !is_auxiliary_source(sources, &c.source))
     } else if fields.is_some_and(|fields| fields.iter().any(|f| f == heronite_data::reviews::COMMUNITY_RATINGS)) {
-        candidates.iter().any(|c| c.metadata.community_ratings.values().any(|r| r.has_value()))
+        candidates.iter().any(|c| {
+            c.metadata.community_ratings.values().any(|r| r.has_value())
+                || c.checked_ratings.as_ref().map_or_else(
+                    || sources.get(&c.source).is_some_and(|d| d.provides(heronite_data::reviews::COMMUNITY_RATINGS)),
+                    |ids| !ids.is_empty(),
+                )
+        })
     } else {
         !candidates.is_empty()
     }
@@ -313,6 +324,13 @@ impl MetadataService {
             if candidates.iter().any(|c| c.source == *source && c.series_needs_review) && series_pick != Some(source) {
                 clear_field(md, "series");
             }
+            if let Some(candidate) = candidates.iter().find(|c| c.source == *source && c.checked_ratings.is_some()) {
+                // A failed lookup may have returned a cached score. Use it
+                // to fill gaps without replacing a newer saved value.
+                md.community_ratings.retain(|id, _| {
+                    candidate.checks_rating(id) || !current.and_then(|m| m.community_ratings.get(id)).is_some_and(|r| r.has_value())
+                });
+            }
         }
         let merge_candidates: Vec<MergeCandidate<'_>> = usable.iter().map(|(source, md)| MergeCandidate { source, metadata: md }).collect();
         // A field the user picked a source for is merged, kept family or not.
@@ -336,10 +354,33 @@ impl MetadataService {
                 }
             }
         }
+        // A successful refresh can report that a score no longer exists.
+        // Keep the original record for locks and unrequested fields, and
+        // remove only metrics that this lookup actually checked.
+        let mut merge_current = current_for_merge.clone();
+        let rating_field = heronite_data::reviews::COMMUNITY_RATINGS;
+        let pick = args.field_picks.as_ref().and_then(|p| p.get(rating_field)).map(String::as_str);
+        if fields.iter().any(|f| f == rating_field) && (overwrite || pick.is_some()) && !matches!(pick, Some("keep" | "manual" | CLEAR)) {
+            if let Some(md) = merge_current.as_mut() {
+                md.community_ratings.retain(|id, rating| {
+                    if rating.explicitly_selected {
+                        return true;
+                    }
+                    !candidates.iter().any(|c| {
+                        is_on(&settings, &c.source)
+                            && crate::sources::is_field_on(&settings, &c.source, rating_field)
+                            && sources.get(&c.source).is_some_and(|d| d.provides(rating_field))
+                            && pick.is_none_or(|source| source == c.source)
+                            && c.checks_rating(id)
+                            && !c.metadata.community_ratings.get(id).is_some_and(|r| r.has_value())
+                    })
+                });
+            }
+        }
         let mut proposed = merge_metadata(MergeArgs {
             app_name: &args.app_name,
             runner: &args.runner,
-            current: current_for_merge.as_ref(),
+            current: merge_current.as_ref(),
             candidates: &merge_candidates,
             priority: &priority,
             overwrite_existing: overwrite,
@@ -595,6 +636,7 @@ fn picked_only(c: &MetadataCandidate, selected_ratings: bool) -> MetadataCandida
         }
     } else {
         c.metadata.community_ratings.clear();
+        c.checked_ratings = Some(Vec::new());
     }
     c
 }
@@ -646,6 +688,69 @@ mod tests {
     }
 
     #[test]
+    fn refresh_removes_only_scores_confirmed_missing() {
+        use heronite_data::reviews::{IntegrationRating, IGDB_CRITIC_SCORE, IGDB_USER_RATING, STEAM_REVIEWS_ALL_TIME};
+        let dir = tempfile::tempdir().unwrap();
+        let service = crate::service::MetadataService::new(heronite_data::paths::DataPaths::at(dir.path()));
+        let mut current = blank_metadata("local", "sideload");
+        for id in [IGDB_CRITIC_SCORE, IGDB_USER_RATING, STEAM_REVIEWS_ALL_TIME] {
+            current.community_ratings.insert(id.into(), IntegrationRating::score(80.0));
+        }
+        let mut updated = blank_metadata("local", "sideload");
+        updated.community_ratings.insert(IGDB_CRITIC_SCORE.into(), IntegrationRating::score(90.0));
+        let candidates = [
+            MetadataCandidate::new("igdb", updated, Some(MatchedBy::SourceId)),
+            // Steam's review lookup failed, so it did not check this metric.
+            MetadataCandidate::new("steam", blank_metadata("local", "sideload"), Some(MatchedBy::Game))
+                .with_checked_ratings(Vec::new()),
+        ];
+        let mut args = MetadataApplyArgs {
+            app_name: "local".into(),
+            runner: "sideload".into(),
+            title: "Game".into(),
+            only_fields: Some(vec![heronite_data::reviews::COMMUNITY_RATINGS.into()]),
+            ..Default::default()
+        };
+        let refreshed = service.propose(&service.sources(), &args, Some(&current), &candidates);
+        assert_eq!(refreshed.community_ratings[IGDB_CRITIC_SCORE].score.map(|s| s.get()), Some(90.0));
+        assert!(!refreshed.community_ratings.contains_key(IGDB_USER_RATING));
+        assert!(refreshed.community_ratings.contains_key(STEAM_REVIEWS_ALL_TIME));
+
+        args.overwrite_existing = Some(false);
+        let filled = service.propose(&service.sources(), &args, Some(&current), &candidates);
+        assert!(filled.community_ratings.contains_key(IGDB_USER_RATING));
+
+        args.overwrite_existing = Some(true);
+        record::set_locked(&mut current, heronite_data::reviews::COMMUNITY_RATINGS, true);
+        let locked = service.propose(&service.sources(), &args, Some(&current), &candidates);
+        assert!(locked.community_ratings.contains_key(IGDB_USER_RATING));
+    }
+
+    #[test]
+    fn a_failed_lookup_cannot_replace_a_newer_saved_score_with_its_cache() {
+        use heronite_data::reviews::{IntegrationRating, GOG_REVIEWS_ALL_TIME};
+        let dir = tempfile::tempdir().unwrap();
+        let service = crate::service::MetadataService::new(heronite_data::paths::DataPaths::at(dir.path()));
+        let mut current = blank_metadata("local", "sideload");
+        current.community_ratings.insert(GOG_REVIEWS_ALL_TIME.into(), IntegrationRating::score(90.0));
+        let mut cached = blank_metadata("local", "sideload");
+        cached.community_ratings.insert(GOG_REVIEWS_ALL_TIME.into(), IntegrationRating::score(70.0));
+        let candidate =
+            MetadataCandidate::new("storeReviews", cached, Some(MatchedBy::Game)).with_checked_ratings(Vec::new());
+        let args = MetadataApplyArgs {
+            app_name: "local".into(),
+            runner: "sideload".into(),
+            title: "Game".into(),
+            only_fields: Some(vec![heronite_data::reviews::COMMUNITY_RATINGS.into()]),
+            ..Default::default()
+        };
+        let saved = service.propose(&service.sources(), &args, Some(&current), std::slice::from_ref(&candidate));
+        assert_eq!(saved.community_ratings[GOG_REVIEWS_ALL_TIME].score.map(|s| s.get()), Some(90.0));
+        let filled = service.propose(&service.sources(), &args, None, &[candidate]);
+        assert_eq!(filled.community_ratings[GOG_REVIEWS_ALL_TIME].score.map(|s| s.get()), Some(70.0));
+    }
+
+    #[test]
     fn changing_a_link_drops_old_ratings_but_refreshing_the_same_link_keeps_them() {
         use heronite_data::reviews::{IntegrationRating, GOG_REVIEWS_ALL_TIME, IGDB_CRITIC_SCORE};
         let dir = tempfile::tempdir().unwrap();
@@ -663,6 +768,7 @@ mod tests {
         };
         let candidate = |id: &str| {
             MetadataCandidate::new("gog", blank_metadata("local", "sideload"), Some(MatchedBy::SourceId)).with_id(Some(id.to_owned()))
+                .with_checked_ratings(Vec::new())
         };
         let same = service.propose(&service.sources(), &args, Some(&current), &[candidate("123")]);
         assert!(same.community_ratings.contains_key(GOG_REVIEWS_ALL_TIME));
@@ -689,8 +795,10 @@ mod tests {
             ..Default::default()
         };
         args.pins = Some(indexmap::IndexMap::from([("gog".into(), Some("12345".into()))]));
-        let preview = service.preview_game_metadata(&args).unwrap();
-        let saved = service.apply_preview(&preview, &args).unwrap();
+        let candidate = MetadataCandidate::new("gog", blank_metadata("local-game", "sideload"), Some(MatchedBy::SourceId))
+            .with_id(Some("12345".into()))
+            .with_checked_ratings(Vec::new());
+        let saved = service.propose(&service.sources(), &args, None, &[candidate]);
         let link = crate::record::source_match(&saved, "gog").unwrap();
         assert_eq!(link.id, "12345");
         assert!(link.pinned);

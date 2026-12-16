@@ -93,6 +93,45 @@ fn a_missing_pinned_rating_does_not_fall_back_to_the_native_game() {
 }
 
 #[test]
+fn refreshing_a_store_rating_that_was_removed_clears_it() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    use heronite_metadata::{MetadataApplyArgs, MetadataService};
+    use indexmap::IndexMap;
+
+    let removed = Arc::new(AtomicBool::new(false));
+    let state = removed.clone();
+    let server = Server::start(move |req| match req.path() {
+        "/gog-reviews/v1/products/123/reviews" => {
+            let score = if state.load(Ordering::SeqCst) { Value::Null } else { json!(4.5) };
+            Resp::json(json!({"data":{"overallAvgRating":score,"ratingCount":12}}))
+        }
+        "/gog/products/123" => Resp::json(json!({"slug":"example_game"})),
+        _ => Resp::status(404),
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let service = MetadataService::with_endpoints(DataPaths::at(dir.path()), server.endpoints());
+    let mut args = MetadataApplyArgs {
+        app_name: "local".into(),
+        runner: "sideload".into(),
+        title: "Example".into(),
+        only_sources: Some(vec!["gog".into()]),
+        only_fields: Some(vec!["communityRatings".into()]),
+        pins: Some(IndexMap::from([("gog".into(), Some("123".into()))])),
+        download_images: Some(false),
+        overwrite_existing: Some(true),
+        ..Default::default()
+    };
+    let preview = service.preview_game_metadata(&args).unwrap();
+    let saved = service.apply_preview(&preview, &args).unwrap();
+    assert!(saved.community_ratings.contains_key(GOG_REVIEWS_ALL_TIME));
+    removed.store(true, Ordering::SeqCst);
+    args.pins = None;
+    let refreshed = service.apply_game_metadata(&args).unwrap();
+    assert!(!refreshed.community_ratings.contains_key(GOG_REVIEWS_ALL_TIME));
+}
+
+#[test]
 fn a_failed_product_link_is_retried_without_refetching_the_rating() {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
