@@ -110,7 +110,6 @@ pub struct Details {
     pub themes: Vec<String>,
     pub game_modes: Vec<String>,
     pub series: Option<String>,
-    pub critic_score: Option<f64>,
     /// Plain-text overview.
     pub description: String,
     /// Raw Steam HTML, only when the Focus shows it instead of `description`
@@ -249,7 +248,6 @@ impl Details {
             themes: metadata.map(|m| m.themes.clone()).unwrap_or_default(),
             game_modes: metadata.map(|m| m.game_modes.clone()).unwrap_or_default(),
             series,
-            critic_score: metadata.and_then(|m| m.critic_score).map(|n| n.get()),
             description,
             description_html,
             notes,

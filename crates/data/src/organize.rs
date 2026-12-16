@@ -40,10 +40,14 @@ pub enum GroupBy {
     InstallSize,
     /// Installed or not: two sections, installed first.
     Installed,
+    /// Review and personal scores, grouped by the same bands as score names.
+    CriticReviews,
+    UserReviews,
+    MyScore,
 }
 
 impl GroupBy {
-    pub const ALL: [GroupBy; 14] = [
+    pub const ALL: [GroupBy; 17] = [
         GroupBy::None,
         GroupBy::Status,
         GroupBy::Category,
@@ -58,6 +62,9 @@ impl GroupBy {
         GroupBy::Year,
         GroupBy::Playtime,
         GroupBy::InstallSize,
+        GroupBy::CriticReviews,
+        GroupBy::UserReviews,
+        GroupBy::MyScore,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -76,6 +83,9 @@ impl GroupBy {
             Self::Playtime => "playtime",
             Self::InstallSize => "installSize",
             Self::Installed => "installed",
+            Self::CriticReviews => "criticReviews",
+            Self::UserReviews => "userReviews",
+            Self::MyScore => "myScore",
         }
     }
 
@@ -112,6 +122,8 @@ pub struct Organize<'a> {
     pub extras: Option<&'a GameExtras>,
     /// Star ratings, `1..=5`.
     pub ratings: Option<&'a HashMap<String, u8>>,
+    /// Precise Collection ratings, `1..=10`, keyed by game key.
+    pub my_scores: Option<&'a HashMap<String, crate::ratings::MyScore>>,
     pub categories: Option<&'a Categories>,
     pub statuses: &'a [CompletionStatus],
 }
@@ -127,6 +139,13 @@ impl Organize<'_> {
 
     pub fn rating(&self, g: &CollectionGame) -> Option<u8> {
         self.ratings?.get(&g.key).copied().filter(|r| *r > 0)
+    }
+
+    /// The displayed 10-point personal score, falling back to legacy stars.
+    pub fn my_score(&self, g: &CollectionGame) -> Option<u8> {
+        self.my_scores
+            .and_then(|scores| scores.get(&g.key).map(|score| score.score))
+            .or_else(|| self.rating(g).map(|stars| stars * 2))
     }
 
     /// The local emulated system's id, for consumers that need a stable
@@ -198,7 +217,7 @@ pub enum SortValue {
 
 /// The value `sort` orders `g` by (bigger and newer first); `None` when the
 /// game has none (never played, no rating...). Not used for the title.
-pub fn sort_value(g: &CollectionGame, sort: SortMode, o: &Organize) -> Option<SortValue> {
+pub fn sort_value(g: &CollectionGame, sort: SortMode, sort_metric: Option<&str>, o: &Organize) -> Option<SortValue> {
     use SortValue::{Num, Text};
     match sort {
         SortMode::Title => None,
@@ -213,9 +232,48 @@ pub fn sort_value(g: &CollectionGame, sort: SortMode, o: &Organize) -> Option<So
             .as_deref()
             .and_then(release_ymd)
             .map(|(y, m, d)| Num(i64::from(y) * 10_000 + i64::from(m) * 100 + i64::from(d))),
-        SortMode::Rating => o.rating(g).map(|r| Num(i64::from(r))),
-        SortMode::CriticScore => g.details.critic_score.filter(|s| *s > 0.).map(|s| Num((s * 100.).round() as i64)),
+        SortMode::Rating => o.my_score(g).map(|score| Num(i64::from(score))),
+        SortMode::CriticReviews => crate::reviews::preferred_rating(g, true)
+            .and_then(|(_, rating)| rating.score.map(|score| score.get()))
+            .filter(|score| *score >= 0.)
+            .map(|score| Num((score * 100.).round() as i64)),
+        SortMode::UserReviews => crate::reviews::preferred_rating(g, false)
+            .and_then(|(_, rating)| rating.score.map(|score| score.get()))
+            .filter(|score| *score >= 0.)
+            .map(|score| Num((score * 100.).round() as i64)),
+        SortMode::MetacriticScore => integration_score(g, crate::reviews::METACRITIC_SCORE).filter(|s| *s >= 0.).map(|s| Num((s * 100.).round() as i64)),
+        SortMode::IgdbCriticScore => integration_score(g, crate::reviews::IGDB_CRITIC_SCORE).filter(|s| *s >= 0.).map(|s| Num((s * 100.).round() as i64)),
+        SortMode::IgdbUserRating => integration_score(g, crate::reviews::IGDB_USER_RATING)
+            .filter(|s| *s >= 0.)
+            .map(|s| Num((s * 100.).round() as i64)),
+        SortMode::GamedbCriticScore => integration_score(g, crate::reviews::GAMEDB_CRITIC_SCORE).filter(|s| *s >= 0.).map(|s| Num((s * 100.).round() as i64)),
+        SortMode::PlayniteCriticScore => integration_score(g, crate::reviews::PLAYNITE_CRITIC_SCORE).filter(|s| *s >= 0.).map(|s| Num((s * 100.).round() as i64)),
+        SortMode::LaunchboxCommunityRating => integration_score(g, crate::reviews::LAUNCHBOX_COMMUNITY_RATING).filter(|s| *s >= 0.).map(|s| Num((s * 100.).round() as i64)),
+        SortMode::ManualScore => integration_score(g, crate::reviews::MANUAL_CRITIC_SCORE).filter(|s| *s >= 0.).map(|s| Num((s * 100.).round() as i64)),
+        SortMode::SteamReviewsAllTime => integration_score(g, crate::reviews::STEAM_REVIEWS_ALL_TIME)
+            .filter(|s| *s >= 0.)
+            .map(|s| Num((s * 100.).round() as i64)),
+        SortMode::SteamReviewsRecent => integration_score(g, crate::reviews::STEAM_REVIEWS_RECENT)
+            .filter(|s| *s >= 0.)
+            .map(|s| Num((s * 100.).round() as i64)),
+        SortMode::GogReviewsAllTime => integration_score(g, crate::reviews::GOG_REVIEWS_ALL_TIME)
+            .filter(|s| *s >= 0.)
+            .map(|s| Num((s * 100.).round() as i64)),
+        SortMode::EpicReviewsAllTime => integration_score(g, crate::reviews::EPIC_REVIEWS_ALL_TIME)
+            .filter(|s| *s >= 0.)
+            .map(|s| Num((s * 100.).round() as i64)),
+        SortMode::CommunityRating => sort_metric
+            .and_then(|id| integration_score(g, id))
+            .filter(|s| *s >= 0.)
+            .map(|s| Num((s * 100.).round() as i64)),
     }
+}
+
+fn integration_score(g: &CollectionGame, field: &str) -> Option<f64> {
+    if !crate::reviews::rating_available(g, field) {
+        return None;
+    }
+    g.metadata.as_ref()?.community_ratings.get(field)?.score.map(|s| s.get())
 }
 
 /// Roman numeral made of I, V and X, two letters or more ("II", "VII", "XIV").
@@ -378,6 +436,18 @@ fn values_of(g: &CollectionGame, by: GroupBy, o: &Organize) -> Vec<(String, Stri
         }
         GroupBy::Installed if g.installed => vec![("yes".into(), tr!("Installed").into())],
         GroupBy::Installed => vec![("no".into(), tr!("Not installed").into())],
+        GroupBy::CriticReviews | GroupBy::UserReviews | GroupBy::MyScore => {
+            let score = match by {
+                GroupBy::CriticReviews | GroupBy::UserReviews => crate::reviews::preferred_rating(g, by == GroupBy::CriticReviews)
+                    .and_then(|(_, rating)| rating.score.map(|score| score.get())),
+                GroupBy::MyScore => o.my_score(g).map(|score| f64::from(score) * 10.0),
+                _ => unreachable!(),
+            };
+            score
+                .map(crate::reviews::ScoreBand::from_score)
+                .map(|band| vec![(band.key().into(), band.label().into())])
+                .unwrap_or_default()
+        }
     }
 }
 
@@ -392,6 +462,9 @@ fn empty_label(by: GroupBy) -> &'static str {
         GroupBy::Emulator => tr!("Not emulated"),
         GroupBy::GameMode => tr!("No game mode"),
         GroupBy::Year => tr!("Unknown year"),
+        GroupBy::CriticReviews => tr!("No critic reviews"),
+        GroupBy::UserReviews => tr!("No user reviews"),
+        GroupBy::MyScore => tr!("Not rated"),
         _ => tr!("Other"),
     }
 }
@@ -438,13 +511,18 @@ pub fn group_games(filtered: &[Game], by: GroupBy, o: &Organize) -> Vec<GameGrou
             GroupBy::Playtime => playtime_ranges().iter().map(|r| r.0).collect(),
             GroupBy::InstallSize => size_ranges().iter().map(|r| r.0).chain(["unknown", "none"]).collect(),
             GroupBy::Installed => vec!["yes", "no"],
+            GroupBy::CriticReviews | GroupBy::UserReviews | GroupBy::MyScore => {
+                crate::reviews::ScoreBand::ALL.into_iter().map(|band| band.key()).collect()
+            }
             _ => Vec::new(),
         };
         ids.iter().position(|id| *id == key).unwrap_or(usize::MAX)
     };
     sections.sort_by(|a, b| match by {
         GroupBy::Year => b.0.cmp(&a.0),
-        GroupBy::Playtime | GroupBy::InstallSize | GroupBy::Installed => rank(&a.0).cmp(&rank(&b.0)),
+        GroupBy::Playtime | GroupBy::InstallSize | GroupBy::Installed | GroupBy::CriticReviews | GroupBy::UserReviews | GroupBy::MyScore => {
+            rank(&a.0).cmp(&rank(&b.0))
+        }
         _ => locale_cmp(&a.1, &b.1).then_with(|| a.0.cmp(&b.0)),
     });
     let field = by.as_str();
@@ -522,8 +600,8 @@ pub(crate) struct Keyed {
 }
 
 impl Keyed {
-    pub fn of(g: &CollectionGame, sort: SortMode, o: &Organize) -> Self {
-        Self { value: sort_value(g, sort, o), name: g.sort_key.clone(), title: g.title.clone() }
+    pub fn of(g: &CollectionGame, sort: SortMode, sort_metric: Option<&str>, o: &Organize) -> Self {
+        Self { value: sort_value(g, sort, sort_metric, o), name: g.sort_key.clone(), title: g.title.clone() }
     }
 }
 

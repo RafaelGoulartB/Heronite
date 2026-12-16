@@ -108,6 +108,15 @@ pub fn set_option(m: &mut MetadataSettings, id: &str, key: &str, value: Option<s
 pub fn is_field_customised(m: &MetadataSettings, field: &str) -> bool {
     m.field_priority.get(field).is_some_and(|saved| {
         let list = without_default_listed(saved);
+        if field == crate::reviews::COMMUNITY_RATINGS
+            && list.len() == 2
+            && list[0] == "steam"
+            && matches!(list[1].as_str(), "store" | "storeReviews")
+        {
+            // Older reviews-feature builds used these two sources before
+            // IGDB community ratings were added to the same field.
+            return false;
+        }
         let default = default_field_priority(field);
         // The default as each earlier build saved it: without the sources
         // added to the field after it, whichever they are (a source joined

@@ -357,6 +357,25 @@ impl DataPaths {
     pub fn steam_details(&self, steam_app_id: &str, steam_language: &str) -> PathBuf {
         self.j("local_library/steam-details").join(format!("{steam_app_id}.{steam_language}.json"))
     }
+    /// Cached Steam review summaries for an app (`{appId}.json`).
+    pub fn steam_reviews(&self, steam_app_id: &str) -> PathBuf {
+        self.j("local_library/steam-reviews").join(format!("{steam_app_id}.json"))
+    }
+    /// Cached rating results from a store integration (`provider/id.json`).
+    pub fn integration_reviews(&self, provider: &str, external_id: &str) -> PathBuf {
+        fn safe_part(value: &str) -> String {
+            let mut out = String::new();
+            for byte in value.bytes() {
+                if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_') {
+                    out.push(char::from(byte));
+                } else {
+                    out.push_str(&format!("%{byte:02X}"));
+                }
+            }
+            out
+        }
+        self.j("local_library/review-cache").join(safe_part(provider)).join(format!("{}.json", safe_part(external_id)))
+    }
     /// Cached Steam hero: `local_library/heroes/{appId}.jpg`.
     pub fn steam_hero(&self, steam_app_id: &str) -> PathBuf {
         self.j("local_library/heroes").join(format!("{steam_app_id}.jpg"))
