@@ -146,7 +146,7 @@ pub fn links(copies: &[&CollectionGame], linux: bool) -> Vec<GameLink> {
         if let Some(url) = g.game.rest.get("store_url").and_then(|v| v.as_str()) {
             found.push(url.trim().to_owned());
         }
-        let id = g.steam_app_id.as_deref().or(g.metadata.as_ref().and_then(|m| m.steam_app_id.as_deref()));
+        let id = g.steam_app_id.as_deref().or(g.metadata_steam_id());
         if let Some(id) = id.map(str::trim).filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())) {
             steam_id.get_or_insert_with(|| id.to_owned());
         }

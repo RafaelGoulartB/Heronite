@@ -151,6 +151,8 @@ impl FakePreview {
                         None => SourceAnswer::NotAsked { why: NotAsked::Fallback },
                     },
                 },
+                // A pictures source the user can pick a game in: its row, to change or unlink it.
+                SourceState { source: "steamgriddb".into(), answer: found(&candidates[2], true) },
                 SourceState {
                     source: "launchbox".into(),
                     answer: match candidates.iter().find(|c| c.source == "launchbox") {

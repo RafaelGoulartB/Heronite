@@ -149,11 +149,23 @@ pub struct Candidate<'a> {
     pub steam_entry: Option<&'a str>,
     /// Emulated and browser games never join Steam games.
     pub joinable: bool,
+    /// The year the entry's game came out, when its record knows it.
+    pub year: Option<i32>,
 }
+
+/// The shortest title (as [`title_key`] reads it) a match by title alone
+/// trusts: shorter ones are shared by too many games (`uni`, `ico`, `abe`).
+pub const MIN_TITLE_LEN: usize = 4;
+
+/// Years further apart than this are two games of one title (a remake, a
+/// game named like an older one), never twins by title.
+const MAX_YEAR_GAP: i32 = 1;
 
 /// Steam app id → key of its twin entry. An id goes to the first entry that
 /// names it; a title match only counts when the title is unique on both
-/// sides and no entry names that id.
+/// sides, no entry names that id, the title is not too short to tell games
+/// apart ([`MIN_TITLE_LEN`]) and the two games did not come out years apart
+/// (the Steam game's year is its Steam entry's, when the Collection has one).
 pub fn twins(candidates: &[Candidate<'_>], owned: &SteamOwnedFile) -> HashMap<String, String> {
     let owned_ids: HashSet<&str> = owned.games.iter().map(|g| g.app_id.as_str()).collect();
     let mut out: HashMap<String, String> = HashMap::new();
@@ -172,10 +184,16 @@ pub fn twins(candidates: &[Candidate<'_>], owned: &SteamOwnedFile) -> HashMap<St
     for c in candidates.iter().filter(|c| c.joinable && c.steam_entry.is_none()) {
         entries_by_title.entry(title_key(c.title)).and_modify(|v| *v = None).or_insert(Some(c));
     }
+    let steam_years: HashMap<&str, i32> = candidates.iter().filter_map(|c| Some((c.steam_entry?, c.year?))).collect();
     for (title, entry) in entries_by_title {
         let (Some(c), Some(Some(id))) = (entry, owned_by_title.get(&title)) else { continue };
-        if title.is_empty() || linked_keys.contains(c.key) || out.contains_key(*id) {
+        if title.chars().count() < MIN_TITLE_LEN || linked_keys.contains(c.key) || out.contains_key(*id) {
             continue;
+        }
+        if let (Some(a), Some(b)) = (c.year, steam_years.get(*id)) {
+            if (a - b).abs() > MAX_YEAR_GAP {
+                continue;
+            }
         }
         out.insert(id.to_string(), c.key.to_string());
     }
@@ -246,7 +264,7 @@ mod tests {
     }
 
     fn cand<'a>(key: &'a str, title: &'a str, ids: &[&'a str]) -> Candidate<'a> {
-        Candidate { key, title, steam_ids: ids.to_vec(), steam_entry: None, joinable: true }
+        Candidate { key, title, steam_ids: ids.to_vec(), steam_entry: None, joinable: true, year: None }
     }
 
     #[test]
@@ -257,8 +275,15 @@ mod tests {
             cand("gog_b", "Portal", &[]),
             cand("sideload_c", "Hades", &[]),
             cand("sideload_d", "Portal", &["9"]),
-            Candidate { key: "sideload_steam_2", title: "Portal", steam_ids: vec!["2"], steam_entry: Some("2"), joinable: true },
-            Candidate { key: "sideload_emu", title: "Control", steam_ids: vec![], steam_entry: None, joinable: false },
+            Candidate {
+                key: "sideload_steam_2",
+                title: "Portal",
+                steam_ids: vec!["2"],
+                steam_entry: Some("2"),
+                joinable: true,
+                year: None,
+            },
+            Candidate { key: "sideload_emu", title: "Control", steam_ids: vec![], steam_entry: None, joinable: false, year: None },
         ];
         let t = twins(&c, &o);
         assert_eq!(t.get("1").map(String::as_str), Some("legendary_a"));
@@ -266,6 +291,29 @@ mod tests {
         assert_eq!(t.get("3"), None);
         assert_eq!(t.len(), 1);
         assert!(twins(&c, &SteamOwnedFile::default()).is_empty());
+    }
+
+    /// #527: a title too short to tell games apart (`uni`), or a game that came out years
+    /// after the Steam game of its title, joins nothing by its title; an id still joins.
+    #[test]
+    fn short_titles_and_years_apart_join_nothing_by_title() {
+        let o = owned(&[("1", "uni"), ("2", "Control"), ("3", "Hades"), ("4", "DOOM"), ("5", "ICO")]);
+        let steam = |key, id, year| Candidate { key, title: "", steam_ids: vec![id], steam_entry: Some(id), joinable: true, year };
+        let c = [
+            Candidate { year: Some(2026), ..cand("sideload_uni", "UNI", &[]) },
+            Candidate { year: Some(2026), ..cand("sideload_control", "Control", &[]) },
+            steam("sideload_steam_2", "2", Some(2019)),
+            Candidate { year: Some(2021), ..cand("gog_hades", "HADES", &[]) },
+            steam("sideload_steam_3", "3", Some(2020)),
+            cand("gog_doom", "DOOM™", &[]),
+            cand("gog_ico", "ICO", &["5"]),
+        ];
+        let t = twins(&c, &o);
+        assert_eq!(t.get("1"), None, "a three-letter title");
+        assert_eq!(t.get("2"), None, "2026 is not 2019");
+        assert_eq!(t.get("3").map(String::as_str), Some("gog_hades"), "a year apart is the same game");
+        assert_eq!(t.get("4").map(String::as_str), Some("gog_doom"));
+        assert_eq!(t.get("5").map(String::as_str), Some("gog_ico"), "an id joins whatever the title");
     }
 
     #[test]

@@ -183,7 +183,9 @@ text size) and applies it.
   as rules in `local_library/names.json` that the metadata service and the
   library load apply too, plus the duplicate suggestions), `steam_roots` (where Steam can live on Linux and Windows, install validity markers, sandbox kind and path translation for Flatpak/Snap, and `DevToolsActivePort` locations), `steam_owned` (the cached Steam library and its twins: a game
   owned on Steam that the Collection has from another source joins that
-  entry instead of getting a Steam entry of its own), `smart_groups` (groups of games defined by rules, in
+  entry instead of getting a Steam entry of its own; by title alone only when
+  the title has `MIN_TITLE_LEN` letters or more and the two games did not come
+  out more than a year apart, the Steam game's year being its Steam entry's), `smart_groups` (groups of games defined by rules, in
   `local_library/groups.json`: `all` / `any` / `not` over conditions on what the Collection knows of a game
   and how it is played (sessions: times played, average session, hours in the last 30 days, progress against
   HowLongToBeat),
@@ -878,7 +880,14 @@ text size) and applies it.
   `protondb`), but SteamGridDB also has a lookup: a pictures source asked
   only for the cover families it is in the order of (the square and wide
   covers by default, only while kept), whose unsure match never sends a
-  game to review (`fetch::decide`). A cover family is a field of its own
+  game to review (`fetch::decide`). By title it takes the autocomplete hit
+  that is the game (`covers::steamgrid_title_hit`: `pick_best_match` from
+  `MIN_MATCH_SCORE`, as IGDB and Lutris pick theirs, within `YEAR_SLACK` of
+  the record's year), never merely the first, and nothing when no hit is;
+  the covers of a game added with none (`fetch_covers_for_game`) and the art
+  picker's search follow the same rule. It is searchable, so the Metadata
+  dialog has its row (`gather` lists a searchable pictures source while it
+  is asked) to change, pin or unlink its game. A cover family is a field of its own
   (`coverSquare`, `coverWide`: `heronite_data::settings::ALL_FIELDS`, own
   source, lock, order, file `cover-square.*` / `cover-wide.*` beside
   `cover.*`); a fetch fills the kept families only, and
@@ -942,7 +951,7 @@ text size) and applies it.
   slug stay in their own keys), pinned or not; the locked fields
   (`lockedFields`, kept by every update); the user's "in no source"
   (`noMatch`). Searchable sources (`SourceDescriptor::searchable`: IGDB,
-  Steam, Lutris) implement `search` and `lookup_id`, so a pinned game is
+  Steam, Lutris, LaunchBox, SteamGridDB, GameDB) implement `search` and `lookup_id`, so a pinned game is
   looked up by its id (a pin is asked whatever the source's audience).
   Steam is for games with a Steam id (`HasSteamId`), but `link_for`
   (`SourceDescriptor`, Steam's is `Pc`: not emulated games) lets the user
@@ -994,7 +1003,10 @@ text size) and applies it.
   not on Steam (`library::not_on_steam`) joins no Steam copy at all, by id or
   by title, and its record's Steam id makes no copies: it leaves Steam in
   Group by Store, its Steam app id and Steam's Store media, and the Steam
-  game it was mistaken for is a game of its own again. The Collection asks
+  game it was mistaken for is a game of its own again, and no copy of it
+  either: `copies::groups` links no such game to a Steam copy by a shared
+  title and IGDB id (only a link made by hand does), and every reader of the
+  record's Steam id goes through `CollectionGame::metadata_steam_id`. The Collection asks
   the focused game's Store media again when what the sources are asked
   changed after a reload (`store_media_reloaded`). "Own Steam
   id" for unlinking is the library entry's (`has_own_steam_id`, read only

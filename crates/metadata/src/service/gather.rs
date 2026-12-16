@@ -343,7 +343,11 @@ impl MetadataService {
                     }),
                 },
             };
-            if d.kind == SourceKind::Details && (!d.hidden || matches!(answer, SourceAnswer::Found { .. })) {
+            // A source of pictures the user can pick a game in (SteamGridDB) has its row too, to
+            // change or unlink its game, while the fields asked are some it fills (#527).
+            let row =
+                d.kind == SourceKind::Details || (d.searchable && !matches!(answer, SourceAnswer::NotAsked { why: NotAsked::NotChosen }));
+            if row && (!d.hidden || matches!(answer, SourceAnswer::Found { .. })) {
                 states.push(SourceState { source: d.id.clone(), answer });
             }
         }

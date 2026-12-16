@@ -804,7 +804,8 @@ source…"), and again after a match is pinned and after "Search every source ag
   pins, unlinks and locks of what is on screen without asking the sources again ("Saving…") and closes; with no source
   having answered it saves only the unlinks, the fields emptied and the locks.
 `HERONITE_DEBUG_DIALOG=metadata:<state>` opens the selected game's "Metadata" over a made-up preview: `fake` (a pinned
-match, a match left out, a locked field, a field picked from another source, a fallback source not asked), `fallback` (as
+match, a match left out, a locked field, a field picked from another source, a fallback source not asked, SteamGridDB's
+row: a pictures source the user can pick a game in, so Change and Unlink), `fallback` (as
 `fake`, with that source found by name; `novels`, a made-up extension id, shows by its id and cannot be searched),
 `link` (a game that is not on Steam: Steam "Not linked" with "Link"), `link-change` (the same with "Change" open on Steam, whose
 made-up hits have covers) and `linked` (Steam pinned for it; the debug game must have no Steam id of its own, as a game

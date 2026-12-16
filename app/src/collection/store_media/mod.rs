@@ -291,12 +291,9 @@ impl CollectionView {
     fn media_target(&self, key: &str) -> Option<SteamTarget> {
         let copies = self.with_copies(key);
         // A record unlinked from Steam may still name an id an older build kept: not its page.
-        let record_id = |g: &heronite_data::CollectionGame| {
-            g.metadata.as_deref().filter(|m| !heronite_data::library::not_on_steam(m)).and_then(|m| m.steam_app_id.clone())
-        };
         let id = copies
             .iter()
-            .find_map(|g| g.steam_app_id.clone().or_else(|| record_id(g)))
+            .find_map(|g| g.steam_app_id.clone().or_else(|| g.metadata_steam_id().map(str::to_owned)))
             .filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()));
         if let Some(id) = id {
             return Some(SteamTarget::Id(id));
