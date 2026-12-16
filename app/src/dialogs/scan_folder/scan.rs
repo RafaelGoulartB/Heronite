@@ -531,7 +531,7 @@ mod tests {
         }
 
         fn file(&self, rel: &str, bytes: &[u8]) -> PathBuf {
-            let p = self.0.join(rel);
+            let p = rel.split('/').fold(self.0.clone(), |acc, seg| acc.join(seg));
             fs::create_dir_all(p.parent().unwrap()).unwrap();
             fs::write(&p, bytes).unwrap();
             p
