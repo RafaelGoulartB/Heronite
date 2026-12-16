@@ -8,10 +8,11 @@ use super::actions::kind_can_be_main;
 use super::GameSettingsDialog;
 use crate::icons::Icon;
 use crate::theme;
-use crate::ui::controls::{action_button, help_text, icon_button_sm, tabs, toggle_row, ButtonKind};
+use crate::ui::controls::{action_button, help_text, icon_button, tabs, toggle_row, ButtonKind};
 use crate::ui::fields::{choose_path, input_box, labeled, new_input};
 use crate::ui::game_actions::{default_name, kind_label};
 use crate::ui::icon;
+use crate::ui::tooltip;
 
 pub(super) struct Editor {
     pub(super) id: Option<String>,
@@ -138,36 +139,17 @@ impl GameSettingsDialog {
         }
     }
 
-    pub(super) fn empty_menu(&self, free: bool, cx: &mut Context<Self>) -> Div {
+    /// The templates, as icons (named by their tooltip) beside "Add action" while the menu is empty.
+    pub(super) fn template_shortcuts(&self, free: bool, cx: &mut Context<Self>) -> Div {
         let shortcuts = TEMPLATES.iter().enumerate().filter(|(_, t)| KINDS.contains(&t.kind)).map(|(i, t)| {
             let (kind, name, plays) = (t.kind, t.name, t.plays);
-            icon_button_sm(
-                SharedString::from(format!("gs-action-tpl-{i}")),
-                ButtonKind::Glass,
-                t.icon,
-                template_text(t.label),
-                free,
-                cx.listener(move |this, _, window, cx| this.edit_new_action(kind, template_text(name), plays, window, cx)),
-            )
+            icon_button(SharedString::from(format!("gs-action-tpl-{i}")), t.icon, 16., free)
+                .tooltip(tooltip(template_text(t.label)))
+                .when(free, |b| {
+                    b.on_click(cx.listener(move |this, _, window, cx| this.edit_new_action(kind, template_text(name), plays, window, cx)))
+                })
         });
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(10.))
-            .pt(px(12.))
-            .pb(px(14.))
-            .when(!free, |d| d.opacity(0.4))
-            .child(help_text(tr!("Nothing here yet. Add a mod manager, a settings tool, a script or a web page.")))
-            .child(div().flex().child(icon_button_sm(
-                "gs-action-new",
-                ButtonKind::Primary,
-                Icon::Add,
-                tr!("Add action"),
-                free,
-                cx.listener(|this, _, window, cx| this.edit_action(None, window, cx)),
-            )))
-            .child(div().text_size(px(12.)).text_color(theme::text_dim()).child(tr!("Or start from")))
-            .child(div().flex().flex_wrap().gap(px(6.)).children(shortcuts))
+        div().flex().flex_none().items_center().gap(px(4.)).children(shortcuts)
     }
 
     pub(super) fn action_editor(&self, cx: &mut Context<Self>) -> Div {

@@ -1066,7 +1066,8 @@ editor in place, one at a time, with its own Cancel / Save while the other rows 
 for store games, shows how it starts behind a lock. Dragging (the own way too) sets the order of the menu next to Play and
 of "Ask how to play"; it never picks what Play does: the "Main action" toggle of an action that counts as playing does,
 with a "Main" pill, and only that action's editor offers "Start with {name} again" to give Play back. Below the list an
-"Add action" row; an empty menu shows an "Add action" button and template shortcuts (Mod manager, Settings tool...);
+"Add action" row; while the menu is empty the templates sit beside it as icons named by their tooltip (Mod manager,
+Settings tool...);
 `HERONITE_DEBUG_PLAY_EDIT=1`, `HERONITE_DEBUG_ACTION_EDIT=new|<id>`),
 Launch (the panel's launch settings), Compatibility (Wine / Proton), Performance (overlays, FPS limit, frame
 generation, image, system) and Saves (Ludusavi backups + cloud saves); a tab only goes away when the

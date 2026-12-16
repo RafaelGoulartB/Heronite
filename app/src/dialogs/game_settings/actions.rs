@@ -193,10 +193,9 @@ impl GameSettingsDialog {
         }
         if editing.as_ref().is_some_and(|id| id.is_none()) {
             c = c.child(separator()).child(self.open_action_row(tr!("New action").into(), Icon::Add, cx)).child(self.action_editor(cx));
-        } else if list.is_empty() {
-            c = c.child(separator()).child(self.empty_menu(free, cx));
         } else {
-            c = c.child(separator()).child(self.add_row(free, cx));
+            let add = div().flex().items_center().gap(px(8.)).child(self.add_row(free, cx).flex_1());
+            c = c.child(separator()).child(add.when(list.is_empty(), |d| d.child(self.template_shortcuts(free, cx))));
         }
         div().flex().flex_col().gap(px(12.)).child(c).children(self.ask_card(cx))
     }
