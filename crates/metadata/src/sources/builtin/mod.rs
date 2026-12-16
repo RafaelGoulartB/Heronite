@@ -35,6 +35,9 @@ use libretro_source::LibretroSource;
 const IGDB: &str = "igdb";
 const STEAM: &str = "steam";
 const STORE: &str = "store";
+pub(crate) const STORE_REVIEWS: &str = "storeReviews";
+const GOG: &str = "gog";
+const EPIC: &str = "epic";
 const LUTRIS: &str = "lutris";
 const PLAYNITE: &str = "playnite";
 const LAUNCHBOX: &str = launchbox::SOURCE;
@@ -61,7 +64,7 @@ const IGDB_FIELDS: [&str; 14] = [
     "platforms",
     "series",
     "features",
-    "criticScore",
+    heronite_data::reviews::COMMUNITY_RATINGS,
     "ageRatings",
     "cover",
     "hero",
@@ -77,7 +80,7 @@ const GAMEDB_FIELDS: [&str; 12] = [
     "gameModes",
     "platforms",
     "series",
-    "criticScore",
+    heronite_data::reviews::COMMUNITY_RATINGS,
     "ageRatings",
     "cover",
     "hero",
@@ -193,7 +196,7 @@ fn descriptors() -> Vec<SourceDescriptor> {
                     "publishers",
                     "genres",
                     "features",
-                    "criticScore",
+                    heronite_data::reviews::COMMUNITY_RATINGS,
                     "ageRatings",
                     "cover",
                     "hero",
@@ -203,8 +206,39 @@ fn descriptors() -> Vec<SourceDescriptor> {
         },
         SourceDescriptor {
             finds_by: vec![Game],
+            // Its metadata comes from the local library and remains available offline.
             network: false,
-            ..source(STORE, n_!("Store"), Details, &["description", "releaseDate", "developers", "genres", "cover", "hero", "coverWide"])
+            ..source(
+                STORE,
+                n_!("Store"),
+                Details,
+                &["description", "releaseDate", "developers", "genres", "cover", "hero", "coverWide"],
+            )
+        },
+        SourceDescriptor {
+            finds_by: vec![Game],
+            hidden: true,
+            ..source(STORE_REVIEWS, n_!("Store reviews"), Details, &[heronite_data::reviews::COMMUNITY_RATINGS])
+        },
+        // These sources link a specific store product by its identifier.
+        // StoreReviewsSource reads their ratings alongside native store data.
+        SourceDescriptor {
+            applies_to: AppliesTo::Stores(Vec::new()),
+            finds_by: vec![SourceId],
+            searchable: true,
+            manual_only: true,
+            link_for: Some(AppliesTo::Pc),
+            network: false,
+            ..source(GOG, "GOG", Details, &[heronite_data::reviews::COMMUNITY_RATINGS])
+        },
+        SourceDescriptor {
+            applies_to: AppliesTo::Stores(Vec::new()),
+            finds_by: vec![SourceId],
+            searchable: true,
+            manual_only: true,
+            link_for: Some(AppliesTo::Pc),
+            network: false,
+            ..source(EPIC, "Epic", Details, &[heronite_data::reviews::COMMUNITY_RATINGS])
         },
         SourceDescriptor {
             finds_by: vec![SourceId, ExactTitle, FuzzyTitle],
@@ -232,7 +266,7 @@ fn descriptors() -> Vec<SourceDescriptor> {
                     "platforms",
                     "series",
                     "features",
-                    "criticScore",
+                    heronite_data::reviews::COMMUNITY_RATINGS,
                     "cover",
                     "hero",
                 ],
@@ -282,7 +316,7 @@ fn descriptors() -> Vec<SourceDescriptor> {
                     "genres",
                     "gameModes",
                     "platforms",
-                    "criticScore",
+                    heronite_data::reviews::COMMUNITY_RATINGS,
                     "cover",
                     "hero",
                     "coverSquare",
@@ -379,6 +413,8 @@ pub(super) fn registry(shared: Shared) -> SourceRegistry {
             STEAM => Entry::Lookup(Arc::new(SteamSource { d, state: shared.steam.clone() })),
             GAMEDB => Entry::Lookup(Arc::new(GameDbSource::new(d, shared.gamedb.clone()))),
             STORE => Entry::Lookup(Arc::new(StoreSource { d, stores: shared.stores.clone() })),
+            STORE_REVIEWS => Entry::Lookup(Arc::new(StoreReviewsSource { d, stores: shared.stores.clone() })),
+            GOG | EPIC => Entry::Lookup(Arc::new(StoreLinkSource { d })),
             LUTRIS => Entry::Lookup(Arc::new(LutrisSource { d })),
             PLAYNITE => Entry::Lookup(Arc::new(PlayniteDump { d, source: shared.playnite.clone() })),
             LAUNCHBOX => Entry::Lookup(Arc::new(LaunchBoxSource { d, db: shared.launchbox.clone() })),
@@ -541,12 +577,14 @@ impl SteamSource {
     }
 
     fn app(&self, ctx: &SourceContext<'_>, game: &SourceGame, id: Option<&str>, matched_by: MatchedBy) -> Lookup<MetadataCandidate> {
-        steam::fetch_steam_metadata(ctx.paths, ctx.http, &self.state, &game.app_name, &game.runner, id, game.language.as_deref()).map(
-            |md| {
-                let id = md.steam_app_id.clone();
-                candidate(self.d, matched_by)(md).with_id(id)
-            },
-        )
+        let fetch_ratings = game.fetch_ratings
+            && crate::sources::is_field_on(ctx.settings(), STEAM, heronite_data::reviews::COMMUNITY_RATINGS);
+        steam::fetch_steam_metadata(
+            ctx.paths, ctx.http, &self.state, &game.app_name, &game.runner, id, game.language.as_deref(), game.force_refresh, fetch_ratings,
+        ).map(|md| {
+            let id = md.steam_app_id.clone();
+            candidate(self.d, matched_by)(md).with_id(id)
+        })
     }
 }
 
@@ -562,8 +600,89 @@ impl MetadataSource for StoreSource {
 
     fn lookup(&self, ctx: &SourceContext<'_>, game: &SourceGame) -> Lookup<MetadataCandidate> {
         let (app, runner) = (game.app_name.as_str(), game.runner.as_str());
-        local(self.stores.find(ctx.paths, runner, app).map(|g| metadata_from_store_game(app, runner, &g)))
+        local(self.stores.find(ctx.paths, runner, app).map(|g| {
+            metadata_from_store_game(app, runner, &g)
+        }))
             .map(candidate(self.d, MatchedBy::Game))
+    }
+}
+
+/// An explicit cross-store link. The user supplies the store's identifier;
+/// the reviews source fetches the corresponding ratings. No title-only
+/// guesses are made for these links.
+struct StoreLinkSource {
+    d: &'static SourceDescriptor,
+}
+
+impl MetadataSource for StoreLinkSource {
+    fn descriptor(&self) -> &SourceDescriptor {
+        self.d
+    }
+
+    fn lookup(&self, _: &SourceContext<'_>, _: &SourceGame) -> Lookup<MetadataCandidate> {
+        Lookup::Skipped
+    }
+
+    fn lookup_id(&self, _: &SourceContext<'_>, game: &SourceGame, input: &str) -> Lookup<MetadataCandidate> {
+        let Some(id) = crate::store_reviews::parse_linked_id(&self.d.id, input) else { return Lookup::NotFound };
+        let mut metadata = crate::util::blank_metadata(&game.app_name, &game.runner);
+        metadata.title = Some(game.title.clone());
+        Lookup::Found(candidate(self.d, MatchedBy::SourceId)(metadata).with_id(Some(id.to_owned())))
+    }
+
+    fn search(&self, _: &SourceContext<'_>, query: &str) -> Lookup<Vec<SourceHit>> {
+        let Some(id) = crate::store_reviews::parse_linked_id(&self.d.id, query) else { return Lookup::NotFound };
+        Lookup::Found(vec![SourceHit {
+            source: self.d.id.clone(),
+            id: Some(id.to_owned()),
+            title: Some(format!("{} · {id}", self.d.name)),
+            year: None,
+            platform: None,
+            thumb_url: None,
+            matched_by: None,
+            alt_title: None,
+            thumb_adult: false,
+        }])
+    }
+}
+
+struct StoreReviewsSource {
+    d: &'static SourceDescriptor,
+    stores: Arc<StoreLibraries>,
+}
+
+impl MetadataSource for StoreReviewsSource {
+    fn descriptor(&self) -> &SourceDescriptor {
+        self.d
+    }
+
+    fn lookup(&self, ctx: &SourceContext<'_>, game: &SourceGame) -> Lookup<MetadataCandidate> {
+        if !game.fetch_ratings || !crate::sources::is_field_on(ctx.settings(), STORE_REVIEWS, heronite_data::reviews::COMMUNITY_RATINGS) {
+            return Lookup::Skipped;
+        }
+        let native_game = self.stores.find(ctx.paths, &game.runner, &game.app_name);
+        if native_game.is_none() && game.review_store_ids.is_empty() {
+            return Lookup::Skipped;
+        }
+        let store_game = native_game.unwrap_or_else(|| heronite_data::models::GameInfo {
+            runner: game.runner.clone(),
+            app_name: game.app_name.clone(),
+            title: game.title.clone(),
+            ..Default::default()
+        });
+        let enabled = |source: &str| {
+            game.review_providers.as_ref().is_none_or(|ids| ids.iter().any(|id| id == source))
+                && crate::sources::is_on(ctx.settings(), source)
+                && crate::sources::is_field_on(ctx.settings(), source, heronite_data::reviews::COMMUNITY_RATINGS)
+        };
+        crate::store_reviews::for_game(ctx.paths, ctx.http, &store_game, &game.review_store_ids, &enabled, game.force_refresh).and_then(|community_ratings| {
+            if community_ratings.is_empty() {
+                return Lookup::NotFound;
+            }
+            let mut metadata = crate::util::blank_metadata(&game.app_name, &game.runner);
+            metadata.community_ratings = community_ratings;
+            Lookup::Found(candidate(self.d, MatchedBy::Game)(metadata))
+        })
     }
 }
 

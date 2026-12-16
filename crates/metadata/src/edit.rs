@@ -5,7 +5,6 @@ use heronite_data::field_names::NameRules;
 use heronite_data::json_store;
 use heronite_data::library::metadata_key;
 use heronite_data::models::{CollectionGameMetadata, LocalMetaFile, MetadataFile};
-use heronite_data::num::JsNum;
 use heronite_data::paths::DataPaths;
 
 use crate::store::{as_runner, current_or_blank, upsert_game_metadata};
@@ -75,14 +74,14 @@ pub fn update_collection_game_details(paths: &DataPaths, patch: &DetailsPatch) -
     if let Some(v) = &patch.websites {
         next.websites = unique_names(v.iter().map(|s| Some(s.as_str())), 20);
     }
-    match patch.critic_score {
+    match patch.manual_score {
         Some(None) => {
-            next.critic_score = None;
-            manual(&mut next, "criticScore");
+            next.community_ratings.shift_remove(heronite_data::reviews::MANUAL_CRITIC_SCORE);
         }
         Some(Some(n)) if n.is_finite() => {
-            next.critic_score = Some(JsNum(n));
-            manual(&mut next, "criticScore");
+            let mut rating = heronite_data::reviews::IntegrationRating::score(n);
+            rating.score_label = Some("Manual score".into());
+            next.community_ratings.insert(heronite_data::reviews::MANUAL_CRITIC_SCORE.into(), rating);
         }
         _ => {}
     }
@@ -267,6 +266,7 @@ pub fn restore_details(paths: &DataPaths, before: &DetailsBefore) -> Result<()> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use heronite_data::num::JsNum;
     use heronite_data::json_store::read_value;
 
     fn patch(f: impl FnOnce(&mut DetailsPatch)) -> DetailsPatch {
@@ -294,7 +294,7 @@ mod tests {
                 p.description = Some(" Desc ".into());
                 p.genres = Some(vec!["A".into(), "a".into(), " ".into(), "B".into()]);
                 p.websites = Some(vec!["https://x".into()]);
-                p.critic_score = Some(Some(77.0));
+                p.manual_score = Some(Some(77.0));
             }),
         )
         .unwrap();
@@ -305,7 +305,7 @@ mod tests {
         assert_eq!(md.genres, ["A", "B"]);
         assert_eq!(md.field_sources["genres"], "manual");
         assert_eq!(md.field_sources["description"], "manual");
-        assert_eq!(md.critic_score, Some(JsNum(77.0)));
+        assert_eq!(md.community_ratings[heronite_data::reviews::MANUAL_CRITIC_SCORE].score, Some(JsNum(77.0)));
         assert!(!md.field_sources.contains_key("publishers"));
         assert_eq!(md.websites, ["https://x"]);
         let meta = r.meta.unwrap();
@@ -314,13 +314,13 @@ mod tests {
         // The overlay entry keeps fields we do not model.
         assert_eq!(read_value(&paths.local_meta()).unwrap()["games"]["g"]["zzUnknown"], true);
 
-        // null clears the score but still marks it manual; absent fields stay.
+        // null clears the score without locking the provider ratings map; absent fields stay.
         let json = r#"{"appName":"g","runner":"zoom","criticScore":null,"series":""}"#;
         let p: DetailsPatch = serde_json::from_str(json).unwrap();
         let md = update_collection_game_details(&paths, &p).unwrap().metadata;
         assert_eq!(md.runner, "sideload");
-        assert_eq!(md.critic_score, None);
-        assert_eq!(md.field_sources["criticScore"], "manual");
+        assert!(!md.community_ratings.contains_key(heronite_data::reviews::MANUAL_CRITIC_SCORE));
+        assert!(!md.field_sources.contains_key(heronite_data::reviews::COMMUNITY_RATINGS));
         assert_eq!(md.series, None);
         assert_eq!(md.field_sources["series"], "manual");
         assert_eq!(md.description.as_deref(), Some("Desc"));

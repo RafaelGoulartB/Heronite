@@ -269,7 +269,13 @@ fn entry(value: &Value, i: usize) -> Result<IndexEntry, IndexError> {
         Some("extras") => SourceKind::Extras,
         _ => return Err(e.err("kind must be details, pictures or extras")),
     };
-    let fields: Vec<String> = e.strings("fields")?.into_iter().filter(|f| ALL_FIELDS.contains(&f.as_str())).collect();
+    // Older published manifests and their indexes use the legacy score field.
+    let fields: Vec<String> = e
+        .strings("fields")?
+        .into_iter()
+        .map(|field| if field == "criticScore" { heronite_data::reviews::COMMUNITY_RATINGS.to_owned() } else { field })
+        .filter(|field| ALL_FIELDS.contains(&field.as_str()))
+        .collect();
     if fields.is_empty() {
         return Err(e.err("fields names no field this app knows"));
     }

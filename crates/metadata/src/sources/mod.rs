@@ -42,7 +42,7 @@ use heronite_data::models::MetadataSettings;
 use heronite_data::paths::DataPaths;
 use heronite_data::settings;
 
-pub(crate) use builtin::{box_regions, Shared};
+pub(crate) use builtin::{box_regions, Shared, STORE_REVIEWS};
 pub use builtin::{builtin_descriptors, offered};
 pub use descriptor::{extra_fields, AlsoFor, AppliesTo, Asked, ExtensionInfo, GameKind, Needs, SourceDescriptor, SourceGame, SourceKind};
 pub use download::{DownloadProgress, DownloadState, Phase, ProgressSnapshot, SourceDownload};
@@ -418,7 +418,7 @@ pub(crate) const TEST_FALLBACK: &str = "novels";
 pub(crate) fn test_fallback() -> TestFallback {
     let d = serde_json::from_value(serde_json::json!({
         "id": TEST_FALLBACK, "name": "Novels", "kind": "details", "network": true, "searchable": true,
-        "provides": ["description", "releaseDate", "developers", "genres", "themes", "criticScore", "cover", "hero"],
+        "provides": ["description", "releaseDate", "developers", "genres", "themes", "communityRatings", "cover", "hero"],
         "asked": "asFallback", "gameKind": {"name": "Visual novels", "signals": ["Visual Novel"]},
         "options": [
             {"key": "titleOrder", "label": "Title to show", "kind": "select",

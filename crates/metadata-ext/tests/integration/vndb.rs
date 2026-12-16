@@ -268,7 +268,7 @@ fn it_installs_as_written() {
     svc.install_extension(&example("vndb"), false).unwrap();
     let d = svc.sources().get("vndb").cloned().unwrap();
     assert!(d.is_fallback() && d.kind == SourceKind::Details && d.searchable && !d.extension.as_ref().unwrap().adult);
-    assert_eq!(d.provides, ["description", "releaseDate", "developers", "genres", "themes", "criticScore", "cover", "hero"]);
+    assert_eq!(d.provides, ["description", "releaseDate", "developers", "genres", "themes", "communityRatings", "cover", "hero"]);
     let kind = d.game_kind.as_ref().unwrap();
     assert_eq!((kind.name.as_str(), kind.signals.clone()), ("Visual novels", vec!["Visual Novel".to_string()]));
     assert!(svc.sources().has_test("vndb"));
@@ -288,7 +288,7 @@ fn a_game_no_other_source_has_is_found_by_its_title() {
     assert_eq!(saved.release_date.as_deref(), Some("2009-10-15"));
     assert_eq!(saved.developers, ["NITRO PLUS", "MAGES.", "MAGES. Inc."]);
     assert_eq!(saved.genres, ["Visual Novel"]);
-    assert_eq!(saved.critic_score.map(|n| n.get()), Some(90.0), "VNDB's 10..=100 rating, rounded");
+    assert_eq!(saved.community_ratings["vndb.score"].score.map(|n| n.get()), Some(90.0), "VNDB's 10..=100 rating, rounded");
     // Plain text: no codes, the source note kept.
     let text = saved.description.as_deref().unwrap();
     assert!(text.starts_with("-Decide The Fate Of All Mankind- CAN YOU CHANGE"), "{text}");
@@ -300,7 +300,7 @@ fn a_game_no_other_source_has_is_found_by_its_title() {
     assert!(!saved.themes.iter().any(|t| t == "One True End" || t == "ADV"), "technical tags");
     assert_eq!(saved.cover_url.as_deref(), Some("https://t.vndb.org/cv/19/77819.jpg#heronite-extension"));
     assert!(saved.hero_url.as_deref().is_some_and(|u| u.starts_with("https://t.vndb.org/sf/")));
-    for field in ["description", "releaseDate", "developers", "genres", "themes", "criticScore", "cover", "hero"] {
+    for field in ["description", "releaseDate", "developers", "genres", "themes", "communityRatings", "cover", "hero"] {
         assert_eq!(saved.field_sources[field], "vndb", "{field}");
     }
     assert!(saved.publishers.is_empty() && saved.platforms.is_empty() && saved.series.is_none() && saved.age_ratings.is_empty());
@@ -330,7 +330,7 @@ fn every_field_is_read_the_way_vndb_writes_it() {
     assert_eq!(md.release_date.as_deref(), Some("2012-03"), "a partial date is kept");
     assert_eq!(md.description.as_deref(), Some("Bold and it. Read more. [From VNDB]"), "codes and spoilers out");
     assert_eq!(md.themes, ["Drama", "Mystery"], "no spoiler, lie, sexual, technical or weak tag");
-    assert_eq!(md.critic_score.map(|n| n.get()), Some(71.0));
+    assert_eq!(md.community_ratings["vndb.score"].score.map(|n| n.get()), Some(71.0));
     assert_eq!(md.hero_url.as_deref(), Some("https://t.vndb.org/sf/ok.jpg#heronite-extension"), "the safe landscape one");
     assert!(c.adult_pictures.is_empty() && md.cover_url.is_none());
     // Only an explicit landscape: kept in the candidate, flagged, and so
@@ -672,7 +672,7 @@ fn what_the_settings_say_of_vndb_applies_to_the_extension() {
             // The defaults a build with VNDB built in saved, and a list the user set.
             "fieldPriority": {"themes": ["igdb", "playnite", "vndb"], "hero": ["igdb", "steam", "lutris", "playnite", "vndb", "launchbox"],
                               "cover": ["vndb", "igdb", "steam"]},
-            "sources": {"vndb": {"options": {"titleOrder": "original"}, "fieldsOff": ["criticScore"]}}
+            "sources": {"vndb": {"options": {"titleOrder": "original"}, "fieldsOff": ["communityRatings"]}}
         }),
     );
     let pin = SourceMatch { id: "v97".into(), pinned: true, ..Default::default() };
@@ -689,7 +689,7 @@ fn what_the_settings_say_of_vndb_applies_to_the_extension() {
     assert_eq!(svc.field_order(&s, "cover"), ["vndb", "igdb", "steam", "launchbox", "libretro"], "where the user put it");
     assert_eq!(svc.field_order(&s, "themes"), ["igdb", "playnite", "vndb"], "a default of then is the default");
     assert_eq!(svc.field_order(&s, "hero"), ["igdb", "steam", "lutris", "playnite", "launchbox", "vndb"]);
-    assert!(!svc.field_order(&s, "criticScore").contains(&"vndb".to_string()), "a field switched off stays off");
+    assert!(!svc.field_order(&s, "communityRatings").contains(&"vndb".to_string()), "a field switched off stays off");
     let preview = svc.preview_game_metadata(&args("portal")).unwrap();
     let c = vndb_candidate(&preview).unwrap();
     assert_eq!((c.match_id.as_deref(), c.matched_by), (Some("v97"), Some(MatchedBy::SourceId)), "the pinned entry");

@@ -9,8 +9,8 @@
 //! (the square and wide covers): the tall cover and the background keep
 //! the details sources they always had. Sources that are off, or have the
 //! field switched off, are then left out. A source added after the lists
-//! were saved (`ADDED_SOURCES`: LaunchBox, libretro) joins a saved list at its
-//! end, and so does an extension, in every list of a field it fills (the
+//! were saved (`ADDED_SOURCES`) joins a saved list at its end, and so does an
+//! extension, in every list of a field it fills (the
 //! default ones and the user's): it is asked after the sources already there.
 //!
 //! One rule depends on the game ([`SourceRegistry::field_orders_led`]): a
@@ -108,6 +108,13 @@ impl SourceRegistry {
                 for id in ADDED_SOURCES.iter().filter(|id| default.iter().any(|d| d == *id)) {
                     if !list.iter().any(|l| l == id) {
                         list.push(id.to_string());
+                    }
+                }
+                // IGDB was already a source, but its community rating only
+                // joined this field after earlier custom priorities existed.
+                if field == heronite_data::reviews::COMMUNITY_RATINGS && default.iter().any(|id| id == "igdb") {
+                    if !list.iter().any(|id| id == "igdb") {
+                        list.push("igdb".into());
                     }
                 }
                 self.with_extensions(m, field, list)
@@ -258,7 +265,10 @@ mod tests {
         m.field_priority.insert("genres".into(), vec!["steam".into(), "igdb".into()]);
         moved(&reg, &mut m, "lutris", 0);
         assert!(reg.is_order_customised(&m));
-        assert_eq!(ids(&reg.ordered(&m, SourceKind::Details)), ["lutris", "igdb", "steam", "store", "playnite", "launchbox", "gamedb"]);
+        assert_eq!(
+            ids(&reg.ordered(&m, SourceKind::Details)),
+            ["lutris", "igdb", "steam", "storeReviews", "store", "gog", "epic", "playnite", "launchbox", "gamedb"]
+        );
         for field in METADATA_FIELDS {
             let order = reg.field_order(&m, field);
             if field == "genres" {
@@ -281,7 +291,7 @@ mod tests {
 
         // Pictures and extras keep their own places; moving back is the default again.
         assert_eq!(m.source_order.len(), reg.descriptors().count());
-        moved(&reg, &mut m, "lutris", 3);
+        moved(&reg, &mut m, "lutris", 5);
         assert!(m.source_order.is_empty() && !reg.is_order_customised(&m));
         assert_eq!(reg.field_order(&m, "cover"), enabled_default(&m, "cover"));
         // A hidden or unknown source cannot be moved.
@@ -349,7 +359,10 @@ mod tests {
         assert!(!reg.is_order_customised(&m), "an unknown id alone is not a move");
         moved(&reg, &mut m, "webimages", 0);
         assert_eq!(ids(&reg.ordered(&m, SourceKind::Pictures)), ["webimages", "steamgriddb", "libretro"]);
-        assert_eq!(ids(&reg.ordered(&m, SourceKind::Details)), ["igdb", "steam", "store", "lutris", "playnite", "launchbox", "gamedb"]);
+        assert_eq!(
+            ids(&reg.ordered(&m, SourceKind::Details)),
+            ["igdb", "steam", "store", "storeReviews", "gog", "epic", "lutris", "playnite", "launchbox", "gamedb"]
+        );
         assert_eq!(m.source_order.first().map(String::as_str), Some("elsewhere"));
         // Back in order, the unknown id still keeps the list.
         moved(&reg, &mut m, "webimages", 2);
@@ -357,7 +370,10 @@ mod tests {
         assert!(!reg.is_order_customised(&m));
         // Past the end: last.
         moved(&reg, &mut m, "igdb", 99);
-        assert_eq!(ids(&reg.ordered(&m, SourceKind::Details)), ["steam", "store", "lutris", "launchbox", "playnite", "gamedb", "igdb"]);
+        assert_eq!(
+            ids(&reg.ordered(&m, SourceKind::Details)),
+            ["steam", "store", "gog", "storeReviews", "epic", "lutris", "launchbox", "playnite", "gamedb", "igdb"]
+        );
     }
 
     #[test]

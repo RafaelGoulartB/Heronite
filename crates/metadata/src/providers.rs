@@ -8,7 +8,7 @@ use std::time::SystemTime;
 
 use heronite_data::json_store;
 use heronite_data::models::{CollectionGameMetadata, GameInfo, LocalMetaFile};
-use heronite_data::num::JsNum;
+use heronite_data::reviews::{IntegrationRating, PLAYNITE_CRITIC_SCORE};
 use heronite_data::paths::DataPaths;
 use heronite_data::text::platform_names;
 use parking_lot::Mutex;
@@ -174,7 +174,11 @@ pub fn metadata_from_playnite_game(app_name: &str, runner: &str, game: &Playnite
     md.platforms = platform_names(list(&game.platforms));
     md.series = game.series.clone().filter(|s| !s.is_empty());
     md.features = list(&game.features);
-    md.critic_score = game.critic_score.filter(|s| (0..=100).contains(s)).map(|s| JsNum(s as f64));
+    if let Some(score) = game.critic_score.filter(|s| (0..=100).contains(s)) {
+        let mut rating = IntegrationRating::score(score as f64);
+        rating.score_label = Some("Critic score".into());
+        md.community_ratings.insert(PLAYNITE_CRITIC_SCORE.into(), rating);
+    }
     md.websites = unique_names(game.links.iter().filter(|l| l.contains("://")).map(|l| Some(l.as_str())), 20);
     let max = 2 * 1024 * 1024;
     md.cover_url = usable_playnite_file(library_path, game.cover_image.as_deref(), max).map(|p| p.to_string_lossy().into_owned());
@@ -203,6 +207,7 @@ pub fn fetch_playnite_metadata(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use heronite_data::num::JsNum;
     use serde_json::json;
 
     #[test]
@@ -268,7 +273,7 @@ mod tests {
         };
         let md = metadata_from_playnite_game("a", "sideload", &g, dir.path());
         assert_eq!(md.themes, ["Action"]);
-        assert_eq!(md.critic_score, Some(JsNum(87.0)));
+        assert_eq!(md.community_ratings[PLAYNITE_CRITIC_SCORE].score, Some(JsNum(87.0)));
         assert_eq!(md.websites, ["https://store.example/game"]);
         assert_eq!(md.description.as_deref(), Some("Hi"));
         // As paths: Windows takes `/` and `\` alike.

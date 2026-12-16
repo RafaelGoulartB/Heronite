@@ -151,11 +151,14 @@ default = "us"
 
 - **fields**: `description`, `releaseDate`, `developers`, `publishers`,
   `genres`, `themes`, `gameModes`, `platforms`, `series`, `features`,
-  `criticScore`, `ageRatings`, `cover` (the tall cover), `coverSquare`,
+  `communityRatings`, `ageRatings`, `cover` (the tall cover), `coverSquare`,
   `coverWide`, `hero` (the background) and `logo` (the title on a
   transparent background, for console mode). Anything else the script
   returns is ignored. A source's fields are taken after the sources already
-  in a field's order; the user can move it like any source.
+  in a field's order; the user can move it like any source. A score is stored
+  under this extension's own id, so it remains separate from scores reported
+  by other integrations. `criticScore` in an older manifest is accepted as a
+  compatibility alias for `communityRatings`.
 - **platforms**: the app's platform ids (`nintendo_super_nes`,
   `sony_playstation2`) or the names and short names it knows them by
   (`Super Nintendo Entertainment System`, `snes`, `ps2`). A name the app
@@ -278,7 +281,10 @@ Every key is optional; what the manifest does not provide is left out.
 | `releaseDate` | `"YYYY-MM-DD"`, `"YYYY-MM"` or `"YYYY"` (`ctx.date.parse` helps) |
 | `developers`, `publishers`, `genres`, `themes`, `gameModes`, `platforms`, `features` | Lists of names, 12 at most, 100 characters each |
 | `series` | A name |
-| `score` | 0 to 100 (the `criticScore` field) |
+| `score` | 0 to 100; stored as this source's `communityRatings` result |
+| `scoreLabel` | The source's name for its score, such as "Generally favorable" |
+| `scoreCount` or `reviewCount` | Number of critic reviews or player ratings |
+| `reviewUrl` | HTTPS link to the original score or reviews |
 | `ageRatings` | `[{ system: "esrb", rating: "E10+", descriptors: ["Fantasy Violence"] }]` |
 | `websites` | Addresses |
 | `images` | `{ kind, url }`, kind `cover`, `background` or `logo`; a cover may add `shape: "square"` or `"wide"`; `adult: true` hides one unless the user allows adult pictures |

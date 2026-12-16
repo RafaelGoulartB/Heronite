@@ -6,7 +6,7 @@
 use chrono::{Datelike, NaiveDate};
 use heronite_data::age_rating::{AgeRating, RatingSystem};
 use heronite_data::models::CollectionGameMetadata;
-use heronite_data::num::JsNum;
+use heronite_data::reviews::{IntegrationRating, COMMUNITY_RATINGS};
 use heronite_metadata::merge::clear_field;
 use heronite_metadata::util::{blank_metadata, clip, clip_text, strip_html, unique_names12};
 use heronite_metadata::{ArtKind, MatchedBy};
@@ -210,6 +210,7 @@ pub struct Fetched {
 /// counts as adult.
 pub fn record(
     value: &Value,
+    source: &str,
     app_name: &str,
     runner: &str,
     provides: &[String],
@@ -230,7 +231,17 @@ pub fn record(
     md.platforms = names(r.get("platforms"));
     md.features = names(r.get("features"));
     md.series = text(r.get("series"), 200);
-    md.critic_score = r.get("score").and_then(Value::as_f64).filter(|s| (0.0..=100.0).contains(s)).map(|s| JsNum(s.round()));
+    let ratings_requested = provides.iter().any(|field| field == COMMUNITY_RATINGS)
+        && asked.is_none_or(|fields| fields.iter().any(|field| field == COMMUNITY_RATINGS));
+    if ratings_requested {
+        if let Some(score) = r.get("score").and_then(Value::as_f64).filter(|s| (0.0..=100.0).contains(s)) {
+            let mut rating = IntegrationRating::score(score.round());
+            rating.score_label = text(r.get("scoreLabel"), 100);
+            rating.total_reviews = r.get("scoreCount").and_then(Value::as_u64).or_else(|| r.get("reviewCount").and_then(Value::as_u64));
+            rating.review_url = r.get("reviewUrl").and_then(Value::as_str).map(str::trim).filter(|url| url.starts_with("https://")).map(str::to_owned);
+            md.community_ratings.insert(format!("{source}.score"), rating);
+        }
+    }
     md.age_ratings = age_ratings(r.get("ageRatings"));
     if let Some(Value::Array(sites)) = r.get("websites") {
         md.websites = sites

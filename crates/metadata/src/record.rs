@@ -7,6 +7,8 @@
 //!   `igdbId`, `steamAppId` and `lutrisSlug`, which stay the truth: an entry
 //!   whose id differs from them (another build changed them) is dropped.
 //! - `lockedFields`: fields no update changes until they are unlocked.
+//! - `manualClears`: fields explicitly cleared in the metadata picker; these
+//!   stay empty across ordinary refreshes.
 //! - `noMatch`: the user said no source has this game (under this title):
 //!   automatic updates stop asking until it is fetched by hand or renamed.
 //! - `notOn`: the sources the user unlinked the game from ([`unlink`]):
@@ -24,6 +26,7 @@ use crate::util::{normalize_title, now_iso};
 
 pub const SOURCE_MATCHES: &str = "sourceMatches";
 pub const LOCKED_FIELDS: &str = "lockedFields";
+const MANUAL_CLEARS: &str = "manualClears";
 pub const NO_MATCH: &str = "noMatch";
 pub const NOT_ON: &str = "notOn";
 
@@ -156,7 +159,17 @@ pub fn drop_link(md: &mut CollectionGameMetadata, source: &str) {
     if source == STEAM {
         md.steam_app_id = None;
     }
+    clear_source_ratings(md, source);
     clear_source_match(md, source);
+}
+
+/// Remove metrics belonging to a source whose game identity changed.
+/// Metacritic scores are supplied by the Steam integration.
+pub fn clear_source_ratings(md: &mut CollectionGameMetadata, source: &str) {
+    md.community_ratings.retain(|id, _| {
+        let provider = id.split('.').next().unwrap_or(id);
+        provider != source && !(source == STEAM && provider == "metacritic")
+    });
 }
 
 /// The sources the user said the game is not on (see [`unlink`]).
@@ -225,6 +238,33 @@ pub fn set_locked(md: &mut CollectionGameMetadata, field: &str, locked: bool) {
         md.extra.remove(LOCKED_FIELDS);
     } else {
         write(md, LOCKED_FIELDS, &list);
+    }
+}
+
+/// Fields the user explicitly cleared in the metadata picker.
+fn manual_clears(md: &CollectionGameMetadata) -> Vec<String> {
+    md.extra.get(MANUAL_CLEARS).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default()
+}
+
+pub fn is_manually_cleared(md: &CollectionGameMetadata, field: &str) -> bool {
+    md.extra
+        .get(MANUAL_CLEARS)
+        .and_then(Value::as_array)
+        .is_some_and(|fields| fields.iter().any(|f| f.as_str() == Some(field)))
+}
+
+/// Marks or unmarks an explicit field clear. Kept separately from
+/// `fieldSources: manual`, which older builds also used for manual scores.
+pub fn set_manually_cleared(md: &mut CollectionGameMetadata, field: &str, cleared: bool) {
+    let mut fields = manual_clears(md);
+    fields.retain(|f| f != field);
+    if cleared {
+        fields.push(field.to_owned());
+    }
+    if fields.is_empty() {
+        md.extra.remove(MANUAL_CLEARS);
+    } else {
+        write(md, MANUAL_CLEARS, &fields);
     }
 }
 

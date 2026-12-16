@@ -168,7 +168,9 @@ pub(super) fn decide(
 /// cover families' pictures (a family's download) is no fetch of the
 /// details: it neither marks the game as fetched nor as failed.
 pub(super) fn asks_details(fields: Option<&[String]>) -> bool {
-    fields.is_none_or(|fields| fields.iter().any(|f| METADATA_FIELDS.contains(&f.as_str())))
+    fields.is_none_or(|fields| {
+        fields.iter().any(|f| f != heronite_data::reviews::COMMUNITY_RATINGS && METADATA_FIELDS.contains(&f.as_str()))
+    })
 }
 
 /// Marks `md` as found in no source (`fetchError`, so the idle fill tries
@@ -183,11 +185,14 @@ pub(super) fn mark_not_found(md: &mut CollectionGameMetadata, title: &str) {
     }
 }
 
-/// Whether `source` only follows the details sources in `sources` (a
-/// pictures source such as SteamGridDB, or an extras one): see [`decide`].
+/// Whether `source` supplies auxiliary fields without identifying the game.
+/// A ratings-only source still participates in field ordering and settings.
 /// A source `sources` lacks counts as a details source.
-pub(super) fn is_picture_source(sources: &SourceRegistry, source: &str) -> bool {
-    sources.get(source).is_some_and(|d| d.kind != SourceKind::Details)
+pub(super) fn is_auxiliary_source(sources: &SourceRegistry, source: &str) -> bool {
+    sources.get(source).is_some_and(|d| {
+        d.kind != SourceKind::Details
+            || (!d.provides.is_empty() && d.provides.iter().all(|f| f == heronite_data::reviews::COMMUNITY_RATINGS))
+    })
 }
 
 /// Whether `candidates` answer a fetch of `fields` (`None`: every field).
@@ -198,7 +203,9 @@ pub(super) fn is_picture_source(sources: &SourceRegistry, source: &str) -> bool 
 /// by any source.
 pub(super) fn found(sources: &SourceRegistry, fields: Option<&[String]>, candidates: &[MetadataCandidate]) -> bool {
     if asks_details(fields) {
-        candidates.iter().any(|c| !is_picture_source(sources, &c.source))
+        candidates.iter().any(|c| !is_auxiliary_source(sources, &c.source))
+    } else if fields.is_some_and(|fields| fields.iter().any(|f| f == heronite_data::reviews::COMMUNITY_RATINGS)) {
+        candidates.iter().any(|c| c.metadata.community_ratings.values().any(|r| r.has_value()))
     } else {
         !candidates.is_empty()
     }
@@ -206,13 +213,13 @@ pub(super) fn found(sources: &SourceRegistry, fields: Option<&[String]>, candida
 
 /// [`decide`] with the kinds `sources` gives.
 pub(super) fn decide_in(sources: &SourceRegistry, candidates: &[MetadataCandidate], current: Option<&CollectionGameMetadata>) -> Decision {
-    decide(candidates, current, &|s| is_picture_source(sources, s))
+    decide(candidates, current, &|s| is_auxiliary_source(sources, s))
 }
 
 /// The candidates a review entry lists: those of details sources (a
 /// pictures or extras source does not decide which game it is).
 pub(super) fn review_candidates(sources: &SourceRegistry, candidates: &[MetadataCandidate]) -> Vec<MetadataCandidate> {
-    candidates.iter().filter(|c| !is_picture_source(sources, &c.source)).cloned().collect()
+    candidates.iter().filter(|c| !is_auxiliary_source(sources, &c.source)).cloned().collect()
 }
 
 impl MetadataService {
@@ -316,10 +323,24 @@ impl MetadataService {
                 fields.push(picked.clone());
             }
         }
+        // A newly selected source ID must never inherit the old game's
+        // ratings, even if the new lookup returned no reviews or failed.
+        let mut current_for_merge = current.cloned();
+        if let Some(md) = current_for_merge.as_mut() {
+            for candidate in candidates.iter().filter(|c| is_on(&settings, &c.source)) {
+                if let Some(id) = candidate.match_id.as_deref() {
+                    let old = record::source_match(md, &candidate.source);
+                    let explicitly_pinned = args.pins.as_ref().and_then(|pins| pins.get(&candidate.source)).is_some_and(Option::is_some);
+                    if old.as_ref().is_some_and(|old| old.id != id) || (old.is_none() && explicitly_pinned) {
+                        record::clear_source_ratings(md, &candidate.source);
+                    }
+                }
+            }
+        }
         let mut proposed = merge_metadata(MergeArgs {
             app_name: &args.app_name,
             runner: &args.runner,
-            current,
+            current: current_for_merge.as_ref(),
             candidates: &merge_candidates,
             priority: &priority,
             overwrite_existing: overwrite,
@@ -332,7 +353,7 @@ impl MetadataService {
         // The rules above touch every field: those not chosen stay as stored.
         if args.only_fields.is_some() {
             for field in METADATA_FIELDS.iter().filter(|f| !fields.iter().any(|c| c == *f)) {
-                copy_field(current, &mut proposed, field);
+                copy_field(current_for_merge.as_ref(), &mut proposed, field);
             }
         }
         // A locked field stays as it is, unless the arguments set its lock
@@ -340,7 +361,7 @@ impl MetadataService {
         let named = |f: &str| args.locks.as_ref().is_some_and(|l| l.contains_key(f));
         for field in current.map(record::locked_fields).unwrap_or_default() {
             if ALL_FIELDS.contains(&field.as_str()) && !named(&field) {
-                copy_field(current, &mut proposed, &field);
+                copy_field(current_for_merge.as_ref(), &mut proposed, &field);
             }
         }
         for (field, locked) in args.locks.iter().flatten() {
@@ -528,12 +549,15 @@ impl MetadataService {
         let pinned: HashSet<&str> =
             args.pins.iter().flat_map(|p| p.iter().filter(|(_, id)| id.is_some()).map(|(s, _)| s.as_str())).collect();
         let picked: HashSet<&str> = args.field_picks.iter().flat_map(|p| p.values()).map(String::as_str).collect();
+        let picked_ratings = args.field_picks.as_ref()
+            .and_then(|picks| picks.get(heronite_data::reviews::COMMUNITY_RATINGS))
+            .map(String::as_str);
         let matched = |c: &MetadataCandidate| pinned.contains(c.source.as_str()) || decision.used.iter().any(|u| u.source == c.source);
         let used: Vec<MetadataCandidate> = preview
             .candidates
             .iter()
             .filter(|c| matched(c) || picked.contains(c.source.as_str()))
-            .map(|c| if matched(c) { c.clone() } else { picked_only(c) })
+            .map(|c| if matched(c) { c.clone() } else { picked_only(c, picked_ratings == Some(c.source.as_str())) })
             .collect();
         let mut proposed = self.propose(&sources, &args, current.as_ref(), &used);
         record::clear_no_match(&mut proposed);
@@ -560,13 +584,20 @@ fn without_unlinked(args: &MetadataApplyArgs, current: Option<&CollectionGameMet
 
 /// `c` for the fields picked from it alone: without its match and the ids
 /// the merge would copy into the record (IGDB, Lutris, Steam).
-fn picked_only(c: &MetadataCandidate) -> MetadataCandidate {
+fn picked_only(c: &MetadataCandidate, selected_ratings: bool) -> MetadataCandidate {
     let mut c = c.clone();
     c.match_id = None;
     c.metadata.igdb_id = None;
     c.metadata.igdb_slug = None;
     c.metadata.lutris_slug = None;
     c.metadata.steam_app_id = None;
+    if selected_ratings {
+        for rating in c.metadata.community_ratings.values_mut() {
+            rating.explicitly_selected = true;
+        }
+    } else {
+        c.metadata.community_ratings.clear();
+    }
     c
 }
 
@@ -614,6 +645,54 @@ mod tests {
 
     fn decide_details(candidates: &[MetadataCandidate], current: Option<&CollectionGameMetadata>) -> Decision {
         decide(candidates, current, &|s| s == "steamgriddb")
+    }
+
+    #[test]
+    fn changing_a_link_drops_old_ratings_but_refreshing_the_same_link_keeps_them() {
+        use heronite_data::reviews::{IntegrationRating, GOG_REVIEWS_ALL_TIME, IGDB_CRITIC_SCORE};
+        let dir = tempfile::tempdir().unwrap();
+        let service = crate::service::MetadataService::new(heronite_data::paths::DataPaths::at(dir.path()));
+        let mut current = blank_metadata("local", "sideload");
+        record::set_source_match(&mut current, "gog", SourceMatch { id: "123".into(), pinned: true, ..Default::default() }, None);
+        current.community_ratings.insert(GOG_REVIEWS_ALL_TIME.into(), IntegrationRating::score(80.0));
+        current.community_ratings.insert(IGDB_CRITIC_SCORE.into(), IntegrationRating::score(90.0));
+        let args = MetadataApplyArgs {
+            app_name: "local".into(), runner: "sideload".into(), title: "Game".into(),
+            only_fields: Some(vec![heronite_data::reviews::COMMUNITY_RATINGS.into()]), ..Default::default()
+        };
+        let candidate = |id: &str| MetadataCandidate::new("gog", blank_metadata("local", "sideload"), Some(MatchedBy::SourceId))
+            .with_id(Some(id.to_owned()));
+        let same = service.propose(&service.sources(), &args, Some(&current), &[candidate("123")]);
+        assert!(same.community_ratings.contains_key(GOG_REVIEWS_ALL_TIME));
+        let changed = service.propose(&service.sources(), &args, Some(&current), &[candidate("456")]);
+        assert!(!changed.community_ratings.contains_key(GOG_REVIEWS_ALL_TIME));
+        assert!(changed.community_ratings.contains_key(IGDB_CRITIC_SCORE));
+        record::unlink(&mut current, "gog");
+        assert!(!current.community_ratings.contains_key(GOG_REVIEWS_ALL_TIME));
+        assert!(current.community_ratings.contains_key(IGDB_CRITIC_SCORE));
+    }
+
+    #[test]
+    fn a_manually_linked_store_product_is_saved_as_a_pin() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = heronite_data::paths::DataPaths::at(dir.path());
+        let service = crate::service::MetadataService::new(paths);
+        let mut args = MetadataApplyArgs {
+            app_name: "local-game".into(),
+            runner: "sideload".into(),
+            title: "Local Game".into(),
+            only_fields: Some(vec![heronite_data::reviews::COMMUNITY_RATINGS.into()]),
+            only_sources: Some(vec!["gog".into()]),
+            download_images: Some(false),
+            ..Default::default()
+        };
+        args.pins = Some(indexmap::IndexMap::from([("gog".into(), Some("12345".into()))]));
+        let preview = service.preview_game_metadata(&args).unwrap();
+        let saved = service.apply_preview(&preview, &args).unwrap();
+        let link = crate::record::source_match(&saved, "gog").unwrap();
+        assert_eq!(link.id, "12345");
+        assert!(link.pinned);
+        assert_eq!(crate::record::pinned_ids(&saved).get("gog").map(String::as_str), Some("12345"));
     }
 
     #[test]

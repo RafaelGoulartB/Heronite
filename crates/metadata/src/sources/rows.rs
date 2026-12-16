@@ -262,6 +262,8 @@ mod tests {
                 "igdb",
                 "steam",
                 "store",
+                "gog",
+                "epic",
                 "lutris",
                 "launchbox",
                 "steamgriddb",

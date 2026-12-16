@@ -12,17 +12,18 @@ use heronite_data::age_rating::{self, AgeRating, RatingSystem};
 use heronite_data::art::{steam_hero_download_urls, steam_library_cover, steam_library_hero};
 use heronite_data::focus::steam_language;
 use heronite_data::models::CollectionGameMetadata;
-use heronite_data::num::JsNum;
 use heronite_data::paths::DataPaths;
+use heronite_data::reviews::{IntegrationRating, METACRITIC_SCORE, STEAM_REVIEWS_ALL_TIME, STEAM_REVIEWS_RECENT};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::http::Http;
 use crate::types::{Lookup, SteamHeroCacheResult};
 use crate::util::{blank_metadata, clip, local_art_url, now_ms, strip_html, unique_names, unique_names12};
 
 const CACHE_MS: i64 = 30 * 24 * 60 * 60 * 1000;
+const REVIEW_CACHE_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 const MISSING_FOR: Duration = Duration::from_secs(30 * 60);
 
 /// `CollectionSteamDetails` + `fetchedAt`, exactly the file Heronite writes
@@ -63,9 +64,28 @@ pub struct SteamAppDetails {
     /// `metacritic.score` (0..=100); `None` when the store shows none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metacritic: Option<u32>,
+    /// The Metacritic page for this game's critic reviews.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metacritic_url: Option<String>,
     /// Milliseconds since the epoch (`Date.now()`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fetched_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CachedReviewRating {
+    rating: IntegrationRating,
+    fetched_at: i64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SteamReviewCache {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    all_time: Option<CachedReviewRating>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    recent: Option<CachedReviewRating>,
 }
 
 /// In-process state: negative cache for failed lookups, per-key locks that
@@ -139,6 +159,12 @@ pub fn map_details(steam_app_id: &str, language: &str, data: &Value) -> Option<S
         header_image: non_empty(js_str(data, "header_image")),
         age_ratings: Some(age_ratings(data)),
         metacritic: data.pointer("/metacritic/score").and_then(Value::as_u64).filter(|s| (1..=100).contains(s)).map(|s| s as u32),
+        metacritic_url: data
+            .pointer("/metacritic/url")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|url| url.starts_with("https://"))
+            .map(str::to_owned),
         fetched_at: None,
     })
 }
@@ -182,6 +208,117 @@ fn write_cache(path: &Path, details: &SteamAppDetails) -> Result<()> {
     fs::write(&tmp, serde_json::to_vec(details)?)?;
     fs::rename(&tmp, path)?;
     Ok(())
+}
+
+fn read_review_cache(path: &Path) -> Option<SteamReviewCache> {
+    serde_json::from_slice(&fs::read(path).ok()?).ok()
+}
+
+fn write_review_cache(path: &Path, reviews: &SteamReviewCache) -> Result<()> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
+    fs::write(&tmp, serde_json::to_vec(reviews)?)?;
+    fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+/// Reads one Steam review aggregate. `recent` is limited to the last 30 days;
+/// the all-time query asks Steam for its full review history.
+fn fetch_review_rating(http: &Http, steam_app_id: &str, recent: bool) -> Option<IntegrationRating> {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as u32;
+    let mut query = json!({
+        "appid": steam_app_id.parse::<u32>().ok()?,
+        "filter": if recent { 1 } else { 0 },
+        "review_type": 0,
+        "purchase_type": 1,
+        "num_per_page": 1,
+        "languages": ["all"],
+    });
+    if recent {
+        let start = now.saturating_sub(30 * 24 * 60 * 60);
+        query["date_range_start"] = json!(start);
+        query["date_range_end"] = json!(now);
+    } else {
+        query["day_range"] = json!(0);
+    }
+    let input = query.to_string();
+    let url = format!("{}/IUserReviewsService/GetAppReviews/v1/", http.endpoints.steam_api);
+    let body = match http.get(url).query(&[("input_json", input.as_str())]).timeout_secs(20).send_ok().and_then(|r| r.json::<Value>()) {
+        Ok(body) => body,
+        Err(e) => {
+            log::warn!("Steam {} reviews failed for {steam_app_id}: {e}", if recent { "recent" } else { "all-time" });
+            return None;
+        }
+    };
+    let response = body.get("response").unwrap_or(&body);
+    let summary = response.get("query_summary")?;
+    let positive = summary.get("total_positive")?.as_u64()?;
+    let total = summary.get("total_reviews").and_then(Value::as_u64).or_else(|| {
+        positive.checked_add(summary.get("total_negative")?.as_u64()?)
+    })?;
+    let mut rating = IntegrationRating::from_review_counts(positive, total);
+    rating.score_label = summary
+        .get("review_score_desc")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|label| !label.is_empty())
+        .map(str::to_owned);
+    Some(rating)
+}
+
+/// Refreshes Steam's two public review summaries independently. Explicit
+/// refreshes bypass the cache, which also supplies a fallback when offline.
+fn steam_review_ratings(
+    paths: &DataPaths,
+    http: &Http,
+    state: &SteamState,
+    steam_app_id: &str,
+    force_refresh: bool,
+) -> Vec<(&'static str, IntegrationRating)> {
+    if steam_app_id.parse::<u32>().is_err() {
+        return Vec::new();
+    }
+    let path = paths.steam_reviews(steam_app_id);
+    let mut cache = read_review_cache(&path).unwrap_or_default();
+    let lock = state.lock_for(&format!("reviews:{steam_app_id}"));
+    let _guard = lock.lock();
+    cache = read_review_cache(&path).unwrap_or(cache);
+    let now = now_ms();
+    let fresh = |entry: &Option<CachedReviewRating>| {
+        !force_refresh
+            && entry.as_ref().is_some_and(|entry| {
+                (0..REVIEW_CACHE_MS).contains(&(now - entry.fetched_at)) && entry.rating.score_label.is_some()
+            })
+    };
+    if fresh(&cache.all_time) && fresh(&cache.recent) {
+        return review_ratings(&cache);
+    }
+    if !fresh(&cache.all_time) {
+        if let Some(rating) = fetch_review_rating(http, steam_app_id, false) {
+            cache.all_time = Some(CachedReviewRating { rating, fetched_at: now });
+        }
+    }
+    if !fresh(&cache.recent) {
+        if let Some(rating) = fetch_review_rating(http, steam_app_id, true) {
+            cache.recent = Some(CachedReviewRating { rating, fetched_at: now });
+        }
+    }
+    if let Err(e) = write_review_cache(&path, &cache) {
+        log::warn!("could not write {}: {e}", path.display());
+    }
+    review_ratings(&cache)
+}
+
+fn review_ratings(cache: &SteamReviewCache) -> Vec<(&'static str, IntegrationRating)> {
+    [
+        (STEAM_REVIEWS_ALL_TIME, cache.all_time.as_ref()),
+        (STEAM_REVIEWS_RECENT, cache.recent.as_ref()),
+    ]
+    .into_iter()
+    .filter_map(|(field, rating)| rating.map(|v| (field, v.rating.clone())))
+    .collect()
 }
 
 /// `fetchDetails`: asks for `language`, then English.
@@ -237,6 +374,17 @@ pub(crate) fn lookup_steam_app_details(
     steam_app_id: &str,
     language: Option<&str>,
 ) -> Lookup<SteamAppDetails> {
+    lookup_steam_app_details_with_force(paths, http, state, steam_app_id, language, false)
+}
+
+fn lookup_steam_app_details_with_force(
+    paths: &DataPaths,
+    http: &Http,
+    state: &SteamState,
+    steam_app_id: &str,
+    language: Option<&str>,
+    force_refresh: bool,
+) -> Lookup<SteamAppDetails> {
     let steam_app_id = steam_app_id.trim();
     if steam_app_id.is_empty() {
         return Lookup::Skipped;
@@ -245,7 +393,11 @@ pub(crate) fn lookup_steam_app_details(
     let language = steam_language(language.unwrap_or(heronite_i18n::current().code()));
     let key = format!("{steam_app_id}:{language}");
     let file = paths.steam_details(steam_app_id, language);
-    let fresh = |c: &SteamAppDetails| c.age_ratings.is_some() && c.fetched_at.is_some_and(|t| now_ms() - t < CACHE_MS);
+    let fresh = |c: &SteamAppDetails| {
+        c.age_ratings.is_some()
+            && !(c.metacritic.is_some() && c.metacritic_url.is_none())
+            && c.fetched_at.is_some_and(|t| now_ms() - t < CACHE_MS)
+    };
     // A stale cache still beats a failed fetch.
     let stale_or = |cached: Option<SteamAppDetails>, miss: Lookup<SteamAppDetails>| match cached {
         Some(c) => Lookup::Found(strip_fetched(c)),
@@ -253,10 +405,12 @@ pub(crate) fn lookup_steam_app_details(
     };
 
     let cached = read_cache(&file);
-    if let Some(c) = cached.as_ref().filter(|c| fresh(c)) {
-        return Lookup::Found(strip_fetched(c.clone()));
+    if !force_refresh {
+        if let Some(c) = cached.as_ref().filter(|c| fresh(c)) {
+            return Lookup::Found(strip_fetched(c.clone()));
+        }
     }
-    let blocked = state.missing_until.lock().get(&key).is_some_and(|t| *t > Instant::now());
+    let blocked = !force_refresh && state.missing_until.lock().get(&key).is_some_and(|t| *t > Instant::now());
     if blocked {
         return stale_or(cached, Lookup::NotFound);
     }
@@ -264,8 +418,10 @@ pub(crate) fn lookup_steam_app_details(
     let lock = state.lock_for(&key);
     let _guard = lock.lock();
     // Another thread may have finished while we waited.
-    if let Some(c) = read_cache(&file).filter(|c| fresh(c)) {
-        return Lookup::Found(strip_fetched(c));
+    if !force_refresh {
+        if let Some(c) = read_cache(&file).filter(|c| fresh(c)) {
+            return Lookup::Found(strip_fetched(c));
+        }
     }
     match fetch_details(http, steam_app_id, language) {
         Lookup::Found(mut fetched) => {
@@ -325,9 +481,12 @@ pub fn metadata_from_details(app_name: &str, runner: &str, steam_app_id: &str, d
     // CDN's. Steam has no square cover.
     md.cover_wide_url = d.header_image.clone().or_else(|| Some(heronite_data::art::steam_header_image(steam_app_id)));
     md.age_ratings = d.age_ratings.clone().unwrap_or_default();
-    // The Metacritic score the store page shows: the "steam" source of the
-    // critic score. No score stays empty (never 0).
-    md.critic_score = d.metacritic.map(|s| JsNum(f64::from(s)));
+    // Keep the store's Metascore in its own provider-specific result.
+    if let Some(score) = d.metacritic {
+        let mut rating = IntegrationRating::score(f64::from(score));
+        rating.review_url = d.metacritic_url.clone();
+        md.community_ratings.insert(METACRITIC_SCORE.into(), rating);
+    }
     if let Some(header) = &d.header_image {
         md.extra.insert(HEADER_URL.into(), Value::String(header.clone()));
     }
@@ -346,9 +505,23 @@ pub fn fetch_steam_metadata(
     runner: &str,
     steam_app_id: Option<&str>,
     language: Option<&str>,
+    force_refresh: bool,
+    fetch_ratings: bool,
 ) -> Lookup<CollectionGameMetadata> {
     let Some(id) = steam_app_id.filter(|s| !s.is_empty()) else { return Lookup::Skipped };
-    lookup_steam_app_details(paths, http, state, id, language).map(|details| metadata_from_details(app_name, runner, id, &details))
+    lookup_steam_app_details_with_force(paths, http, state, id, language, force_refresh).map(|details| {
+        let mut metadata = metadata_from_details(app_name, runner, id, &details);
+        if fetch_ratings {
+            for (field, rating) in steam_review_ratings(paths, http, state, id, force_refresh) {
+                let mut rating = rating;
+                rating.review_url = Some(format!("https://store.steampowered.com/app/{id}/reviews/"));
+                metadata.community_ratings.insert(field.to_owned(), rating);
+            }
+        } else {
+            metadata.community_ratings.clear();
+        }
+        metadata
+    })
 }
 
 // Heroes (`heroes.ts`)
@@ -465,7 +638,7 @@ mod tests {
         assert_eq!(d.name, "Portal");
         assert_eq!(d.metacritic, Some(90));
         let md = metadata_from_details("400", "sideload", "400", &d);
-        assert_eq!(md.critic_score, Some(JsNum(90.0)), "the store's Metacritic score is the steam critic score");
+        assert_eq!(md.community_ratings[METACRITIC_SCORE].score, Some(heronite_data::num::JsNum(90.0)));
         assert_eq!(d.store_url, "https://store.steampowered.com/app/400");
         assert_eq!(d.developers, ["Valve"]);
         assert!(d.genres.iter().any(|g| g == "Action"));

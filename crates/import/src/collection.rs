@@ -655,7 +655,7 @@ mod tests {
         let md = heronite_metadata::store::get_game_metadata(&paths, "sideload", &app).unwrap().unwrap();
         assert_eq!(md.description.as_deref(), Some("A gothic castle."));
         assert_eq!((md.release_date.as_deref(), md.developers.as_slice()), (Some("1997-03-20"), &["Konami".to_string()][..]));
-        assert_eq!(md.critic_score.map(|s| s.get()), Some(93.0));
+        assert_eq!(md.community_ratings[heronite_data::reviews::PLAYNITE_CRITIC_SCORE].score.map(|s| s.get()), Some(93.0));
         assert_eq!(md.websites, ["https://example.com/sotn"]);
 
         // The user changes it here; Playnite renames it and drops it later:

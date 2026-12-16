@@ -363,12 +363,15 @@ fn provides(top: &Keys<'_>, kind: SourceKind, warnings: &mut Vec<String>) -> Res
     let fields = keys.strings("fields")?.ok_or_else(|| err("provides.fields is missing"))?;
     let mut out: Vec<String> = Vec::new();
     for f in fields {
-        if !ALL_FIELDS.contains(&f.as_str()) {
+        // Older extensions named the shared score field. Treat that entry as
+        // provider-specific ratings while keeping existing manifests usable.
+        let field = if f == "criticScore" { heronite_data::reviews::COMMUNITY_RATINGS.to_owned() } else { f.clone() };
+        if !ALL_FIELDS.contains(&field.as_str()) {
             warnings.push(format!("provides.fields: unknown field \"{}\" left out", escaped(&f)));
-        } else if kind == SourceKind::Pictures && !PICTURE_FIELDS.contains(&f.as_str()) {
-            return Err(err(format!("a pictures source provides pictures only, not \"{f}\"")));
-        } else if !out.contains(&f) {
-            out.push(f);
+        } else if kind == SourceKind::Pictures && !PICTURE_FIELDS.contains(&field.as_str()) {
+            return Err(err(format!("a pictures source provides pictures only, not \"{field}\"")));
+        } else if !out.contains(&field) {
+            out.push(field);
         }
     }
     if out.is_empty() {

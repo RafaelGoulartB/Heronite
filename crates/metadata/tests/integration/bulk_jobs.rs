@@ -614,7 +614,7 @@ fn counts_for_two_thousand_games_read_each_file_once() {
                 md["description"] = json!("d");
                 md["releaseDate"] = json!("2001");
                 md["series"] = json!("s");
-                md["criticScore"] = json!(80);
+                md["communityRatings"] = json!({"igdb.criticScore": {"score": 80}});
                 md["coverUrl"] = json!("https://c");
                 md["logoUrl"] = json!("https://l");
                 md["ageRatings"] = json!([{"system": "esrb", "rating": "T"}]);
@@ -701,7 +701,10 @@ fn fill_asks_only_the_sources_of_the_missing_fields() {
     let mut md = mixed_portal();
     md.release_date = Some("2011".into());
     md.series = Some("Portal".into());
-    md.critic_score = Some(heronite_data::num::JsNum(95.0));
+    md.community_ratings.insert(
+        heronite_data::reviews::IGDB_CRITIC_SCORE.into(),
+        heronite_data::reviews::IntegrationRating::score(95.0),
+    );
     md.cover_url = Some("https://c".into());
     md.hero_url = Some("https://h".into());
     md.age_ratings = serde_json::from_value(json!([{"system": "esrb", "rating": "E10"}])).unwrap();

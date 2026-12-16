@@ -6,6 +6,7 @@
 use heronite_data::cover_family::CoverFamily;
 use heronite_data::models::CollectionGameMetadata;
 use heronite_data::num::JsNum;
+use heronite_data::reviews::{IntegrationRating, LAUNCHBOX_COMMUNITY_RATING};
 use heronite_i18n::Lang;
 
 use super::index::{ImageKind, LbGame, LbImage};
@@ -157,7 +158,12 @@ pub fn record(
     md.publishers = split(d.publisher.as_deref());
     md.genres = split(d.genres.as_deref());
     md.game_modes = game_modes(d.max_players, d.cooperative);
-    md.critic_score = score(d.rating, d.votes);
+    if let Some(score) = score(d.rating, d.votes) {
+        let mut rating = IntegrationRating::average_rating(score.get(), Some(u64::from(d.votes)), "Community rating");
+        rating.score_scale = Some(5.0);
+        rating.score_label = Some("Community rating".into());
+        md.community_ratings.insert(LAUNCHBOX_COMMUNITY_RATING.into(), rating);
+    }
     md.platforms = vec![platform_name(&game.platform)];
     let url = |img: &LbImage| image_url(images_base, &img.file);
     let front = box_front(game, regions);

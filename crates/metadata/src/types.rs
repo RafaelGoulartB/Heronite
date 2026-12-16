@@ -489,8 +489,8 @@ pub struct BulkProgress {
     pub can_undo: bool,
 }
 
-/// `CollectionGameDetailsPatch`. `critic_score`: `None` leaves it, `Some(None)`
-/// clears it (JSON `null`), `Some(Some(n))` sets it.
+/// `CollectionGameDetailsPatch`. `manual_score`: `None` leaves it,
+/// `Some(None)` clears the manual score (JSON `null`), `Some(Some(n))` sets it.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DetailsPatch {
@@ -523,8 +523,10 @@ pub struct DetailsPatch {
     pub series: Option<String>,
     #[serde(default)]
     pub features: Option<Vec<String>>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub critic_score: Option<Option<f64>>,
+    /// Old clients send this property as `criticScore`; treat it as a manual
+    /// provider score and store it under `manual.criticScore`.
+    #[serde(default, rename = "criticScore", deserialize_with = "double_option")]
+    pub manual_score: Option<Option<f64>>,
     #[serde(default)]
     pub websites: Option<Vec<String>>,
 }

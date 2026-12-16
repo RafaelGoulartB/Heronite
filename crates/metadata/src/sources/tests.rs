@@ -31,15 +31,18 @@ fn ids<'a>(list: impl Iterator<Item = &'a SourceDescriptor>) -> Vec<&'a str> {
 fn lookups_keep_the_provider_order() {
     let reg = registry();
     let lookups: Vec<&str> = reg.lookups().map(|s| s.descriptor().id.as_str()).collect();
-    assert_eq!(lookups, ["igdb", "steam", "store", "lutris", "playnite", "launchbox", "steamgriddb", "libretro", "gamedb"]);
+    assert_eq!(lookups, ["igdb", "steam", "store", "storeReviews", "gog", "epic", "lutris", "playnite", "launchbox", "steamgriddb", "libretro", "gamedb"]);
     let online: Vec<&str> = reg.lookups().map(|s| s.descriptor()).filter(|d| d.network).map(|d| d.id.as_str()).collect();
-    assert_eq!(online, ["igdb", "steam", "lutris", "steamgriddb", "libretro", "gamedb"], "the sources that use the network");
+    assert_eq!(online, ["igdb", "steam", "storeReviews", "lutris", "steamgriddb", "libretro", "gamedb"], "the sources that use the network");
     assert_eq!(
         ids(reg.descriptors()),
         [
             "igdb",
             "steam",
             "store",
+            "storeReviews",
+            "gog",
+            "epic",
             "lutris",
             "playnite",
             "launchbox",
@@ -79,10 +82,10 @@ fn details_sources_and_two_pictures_sources_have_a_lookup() {
 
 #[test]
 fn offered_details_sources_leave_playnite_out() {
-    assert_eq!(ids(offered(SourceKind::Details)), ["igdb", "steam", "store", "lutris", "launchbox", "gamedb"]);
+    assert_eq!(ids(offered(SourceKind::Details)), ["igdb", "steam", "store", "gog", "epic", "lutris", "launchbox", "gamedb"]);
     assert!(registry().get("playnite").is_some_and(|d| d.hidden));
     let names: Vec<&str> = offered(SourceKind::Details).map(|d| d.name.as_str()).collect();
-    assert_eq!(names, ["IGDB", "Steam", "Store", "Lutris", "LaunchBox", "LizardByte GameDB"]);
+    assert_eq!(names, ["IGDB", "Steam", "Store", "GOG", "Epic", "Lutris", "LaunchBox", "LizardByte GameDB"]);
 }
 
 #[test]
@@ -308,9 +311,9 @@ fn steam_is_for_games_with_an_id_and_can_be_linked_to_the_other_pc_games() {
     assert!(link.matches(&game(None, false)), "a game added by hand");
     assert!(!link.matches(&game(None, true)), "an emulated game is never linked to a Steam page");
     assert!(d.applies_to.matches(&game(Some("620"), false)) && !d.applies_to.matches(&game(None, false)));
-    // Only Steam can be linked by hand.
+    // Store products and Steam games can be linked by hand.
     let linkable: Vec<_> = reg.lookups().map(|s| s.descriptor()).filter(|d| d.link_for.is_some()).map(|d| d.id.as_str()).collect();
-    assert_eq!(linkable, ["steam"]);
+    assert_eq!(linkable, ["steam", "gog", "epic"]);
 }
 
 #[test]
@@ -383,7 +386,7 @@ fn gamedb_offers_only_supported_pc_game_metadata() {
             "gameModes",
             "platforms",
             "series",
-            "criticScore",
+            heronite_data::reviews::COMMUNITY_RATINGS,
             "ageRatings",
             "cover",
             "hero",

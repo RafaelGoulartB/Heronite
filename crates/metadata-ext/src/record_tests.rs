@@ -187,7 +187,7 @@ fn a_record_is_clamped_like_the_built_in_mappings() {
         ],
         "extras": { "engine": "Source" },
     });
-    let r = record(&value, "a", "sideload", &all_fields(), None, &rules(), false).unwrap();
+    let r = record(&value, "test-source", "a", "sideload", &all_fields(), None, &rules(), false).unwrap();
     let md = &r.metadata;
     assert_eq!(md.title.as_deref(), Some("Portal 2"));
     let description = md.description.as_deref().unwrap();
@@ -196,7 +196,7 @@ fn a_record_is_clamped_like_the_built_in_mappings() {
     assert_eq!(md.release_date.as_deref(), Some("2011-04-18"));
     assert_eq!(md.developers, ["Valve", "Valve South"]);
     assert_eq!(md.genres.len(), 12);
-    assert_eq!(md.critic_score.map(|s| s.get()), Some(95.0));
+    assert_eq!(md.community_ratings["test-source.score"].score.map(|s| s.get()), Some(95.0));
     assert_eq!(md.age_ratings.len(), 1);
     assert_eq!(md.websites, ["https://portal2.example.org"]);
     assert_eq!(md.cover_url.as_deref(), Some(mark("https://api.example.org/c.jpg").as_str()), "the first cover wins");
@@ -208,14 +208,18 @@ fn a_record_is_clamped_like_the_built_in_mappings() {
     assert_eq!(r.adult, ["coverWide"]);
 
     // Only what the manifest provides, and of that what was asked.
-    let r = record(&value, "a", "sideload", &["description".into(), "cover".into()], None, &rules(), false).unwrap();
+    let r = record(&value, "test-source", "a", "sideload", &["description".into(), "cover".into()], None, &rules(), false).unwrap();
     assert!(r.metadata.developers.is_empty() && r.metadata.series.is_none() && r.metadata.cover_wide_url.is_none());
     assert!(r.metadata.description.is_some() && r.metadata.cover_url.is_some() && r.adult.is_empty());
-    let r = record(&value, "a", "sideload", &all_fields(), Some(&["cover".into()]), &rules(), false).unwrap();
+    let r = record(&value, "test-source", "a", "sideload", &all_fields(), Some(&["cover".into()]), &rules(), false).unwrap();
     assert!(r.metadata.description.is_none() && r.metadata.cover_url.is_some());
     // An adult source: every picture is adult.
-    let r = record(&value, "a", "sideload", &all_fields(), None, &rules(), true).unwrap();
+    let r = record(&value, "test-source", "a", "sideload", &all_fields(), None, &rules(), true).unwrap();
     assert_eq!(r.adult, ["cover", "coverWide", "logo"]);
-    assert!(record(&Value::Null, "a", "sideload", &all_fields(), None, &rules(), false).is_none());
-    assert!(record(&json!({"score": 400}), "a", "sideload", &all_fields(), None, &rules(), false).unwrap().metadata.critic_score.is_none());
+    assert!(record(&Value::Null, "test-source", "a", "sideload", &all_fields(), None, &rules(), false).is_none());
+    assert!(record(&json!({"score": 400}), "test-source", "a", "sideload", &all_fields(), None, &rules(), false)
+        .unwrap()
+        .metadata
+        .community_ratings
+        .is_empty());
 }
