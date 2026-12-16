@@ -152,6 +152,10 @@ fn build_sideload(
     // 3. Steam URI games.
     if let Some(m) = meta.filter(|m| m.launch_kind == "steam-uri") {
         if let Some(app_id) = m.steam_app_id.as_deref().filter(|s| !s.is_empty()) {
+            if let Some(command) = crate::steam_command::of(&ctx.global) {
+                let folder = crate::steam_command::folder(&ctx.global, probe, game, app_id);
+                return crate::steam_command::plan(probe, &command, app_id, folder);
+            }
             if steam::find_steam_binary(probe).is_none() {
                 return LaunchPlan::Unavailable(steam::not_found_message());
             }

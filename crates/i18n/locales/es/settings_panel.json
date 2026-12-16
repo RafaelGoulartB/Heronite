@@ -599,5 +599,8 @@
   "Screen {n} (main)": "Pantalla {n} (principal)",
   "Applies the next time the window opens. Screens are numbered from left to right. If the screen is not connected, the window opens where it was left.": "Se aplica la próxima vez que se abra la ventana. Las pantallas se numeran de izquierda a derecha. Si la pantalla no está conectada, la ventana se abre donde se dejó.",
   "Applies the next time the window opens.": "Se aplica la próxima vez que se abra la ventana.",
-  "A screen that is not connected": "Una pantalla que no está conectada"
+  "A screen that is not connected": "Una pantalla que no está conectada",
+  "Restore default": "Restaurar valor predeterminado",
+  "Steam launch command": "Comando para iniciar juegos de Steam",
+  "What Play runs for Steam games, to start them with another Steam client, such as Aurora. {token} is the game's Steam ID.": "Lo que Jugar ejecuta en los juegos de Steam, para iniciarlos con otro cliente de Steam, como Aurora. {token} es el ID del juego en Steam."
 }

@@ -32,6 +32,7 @@ const INDEX: &[(Section, &[&str])] = &[
             "Stay hidden when a shortcut starts a game",
             "Start Steam in the background",
             "Close Steam when the game ends",
+            "Steam launch command",
             "Count play time only while the game is in focus",
             "Game shortcuts",
             "Add desktop shortcuts automatically",

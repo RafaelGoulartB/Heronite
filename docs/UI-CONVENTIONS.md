@@ -1060,10 +1060,15 @@ ended with that log (`launch-problem-toast:` for the toast, `troubleshoot[:<log>
 segmented pills in the header slot; each tab is a stack of `caption` + `card`. The tabs are the same for
 every game, by what the user wants to change: Game (images, details, the time played and, in the same card, the "Sessions" row:
 their sum, Recalculate, and when expanded the sessions 3 per page to fix, delete or add by hand, `sessions.rs`; `HERONITE_DEBUG_SESSION=open|page:<n>|new|invalid|edit:<row>|delete:<row>|recalc`;
-the card menu has no "Edit playtime"), Actions (one card: Play, then "In the menu next to Play" with the
-user's actions; each is a one-line summary that opens its editor in place, one at a time, with its own Cancel / Save while
-the other rows dim; Play opens only for local games, others show a lock; actions reorder by dragging, an empty menu
-offers shortcuts (Mod manager, Settings tool...); `HERONITE_DEBUG_PLAY_EDIT=1`, `HERONITE_DEBUG_ACTION_EDIT=new|<id>`),
+the card menu has no "Edit playtime"), Actions (one card, "Play and the menu next to it": the game's own way to start
+(tagged "Original" once there are actions, renamable) among the user's actions; each is a one-line summary that opens its
+editor in place, one at a time, with its own Cancel / Save while the other rows dim; the own way's editor names it and,
+for store games, shows how it starts behind a lock. Dragging (the own way too) sets the order of the menu next to Play and
+of "Ask how to play"; it never picks what Play does: the "Main action" toggle of an action that counts as playing does,
+with a "Main" pill, and only that action's editor offers "Start with {name} again" to give Play back. Below the list an
+"Add action" row; while the menu is empty the templates sit beside it as icons named by their tooltip (Mod manager,
+Settings tool...);
+`HERONITE_DEBUG_PLAY_EDIT=1`, `HERONITE_DEBUG_ACTION_EDIT=new|<id>`),
 Launch (the panel's launch settings), Compatibility (Wine / Proton), Performance (overlays, FPS limit, frame
 generation, image, system) and Saves (Ludusavi backups + cloud saves); a tab only goes away when the
 game has nothing for it. Sandbox shows only for a game whose settings have the sandbox on (set when it

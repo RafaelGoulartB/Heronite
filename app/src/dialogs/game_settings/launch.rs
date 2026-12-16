@@ -346,7 +346,8 @@ impl GameSettingsDialog {
         let Some(l) = self.launch.as_ref() else { return div() };
         let dirty = l.dirty(cx);
         let can_save = l.can_save(cx);
-        let busy = self.busy.is_some();
+        let busy = self.busy.is_some() || self.actions.saving;
+        let renamed = self.own_name_changed(cx);
         let by_command = l.by_command;
         let weak = cx.entity().downgrade();
         let start = labeled(
@@ -361,7 +362,14 @@ impl GameSettingsDialog {
             ),
         );
         // Windows starts a game by its executable alone.
-        let mut col = div().flex().flex_col().gap(px(14.)).pt(px(2.)).pb(px(14.)).when(linux_options(), |d| d.child(start));
+        let mut col = div()
+            .flex()
+            .flex_col()
+            .gap(px(14.))
+            .pt(px(2.))
+            .pb(px(14.))
+            .child(self.own_name_field())
+            .when(linux_options(), |d| d.child(start));
         if by_command {
             let problem = l.command_problem(cx);
             col = col
@@ -464,14 +472,17 @@ impl GameSettingsDialog {
                     ButtonKind::Ghost,
                     tr!("Cancel"),
                     !busy,
-                    cx.listener(|this, _, window, cx| this.close_play(window, cx)),
+                    cx.listener(|this, _, window, cx| {
+                        this.close_own(window, cx);
+                        cx.notify();
+                    }),
                 ))
                 .child(action_button(
                     "gs-launch-save",
                     ButtonKind::Primary,
                     if self.busy == Some(Busy::Launch) { tr!("Saving…") } else { tr!("Save") },
-                    !busy && dirty && can_save,
-                    cx.listener(|this, _, _, cx| this.save_launch(cx)),
+                    !busy && ((dirty && can_save) || (renamed && (!dirty || can_save))),
+                    cx.listener(|this, _, _, cx| this.save_own(cx)),
                 )),
         )
     }

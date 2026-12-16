@@ -52,10 +52,12 @@ impl CollectionView {
             log::info!("[fake-launch] window {} ({}/{}) installed={}", game.title, game.runner, game.app_name, game.installed);
             return;
         }
-        // A shortcut or a link starts the game the way it always did: the
-        // window may be hidden, so it is not asked how to play.
+        // A shortcut or a link starts what Play starts: the window may be
+        // hidden, so it is not asked how to play.
         let key = game.key.clone();
-        self.play_now(&key, cx);
+        if !self.play_main(&key, cx) {
+            self.play_now(&key, cx);
+        }
     }
 
     /// What the window-independent post-game service reports.

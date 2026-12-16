@@ -111,8 +111,12 @@ pub fn play_game(cx: &mut App, game: Arc<CollectionGame>) {
         maybe_exit_idle(cx);
         return;
     }
-    // `--no-gui` skips legendary's version check (Heroic does the same).
-    let result = if game.runner == "legendary" { runtime.play_skip_version_check(&game) } else { runtime.play(&game) };
+    // What the Play button starts; `--no-gui` skips legendary's version check (Heroic does the same).
+    let result = match runtime.main_action(&game) {
+        Some(action) => runtime.run_action(&game, &action),
+        None if game.runner == "legendary" => runtime.play_skip_version_check(&game),
+        None => runtime.play(&game),
+    };
     match result {
         Ok(()) => {
             hub.0.borrow_mut().running.entry(game.app_name.clone()).or_insert(None);

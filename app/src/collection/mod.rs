@@ -176,6 +176,8 @@ pub struct CollectionView {
     user_actions: std::collections::HashMap<String, Vec<heronite_data::game_actions::Action>>,
     /// Games whose Play asks how to play (`game_actions::load_ask_on_play`).
     ask_on_play: std::collections::HashSet<String>,
+    /// How each game's own Play shows and what Play starts (`game_actions::load_play`).
+    play_setups: HashMap<String, heronite_data::game_actions::PlaySetup>,
     last_play_choice: HashMap<String, Option<String>>,
     /// Games with an update waiting (app names), for "Only with updates".
     update_apps: std::collections::HashSet<String>,
@@ -427,6 +429,7 @@ impl CollectionView {
             user_actions: Default::default(),
             last_play_choice: HashMap::new(),
             ask_on_play: Default::default(),
+            play_setups: Default::default(),
             update_apps: Default::default(),
             search: String::new(),
             search_input,

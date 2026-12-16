@@ -229,6 +229,20 @@ fn steam_games_become_uris_when_steam_exists() {
 }
 
 #[test]
+fn steam_games_start_with_the_users_command_even_without_steam() {
+    let m = LocalGameMeta { steam_app_id: Some("400".into()), ..meta("steam-uri") };
+    let mut game = sideload("steam_400", "/usr/bin/steam", "linux");
+    game.install.install_path = Some("/lib/common/Portal".into());
+    let probe = FakeProbe::new("/h").with_bin("aurora", "/usr/bin/aurora").with_path("/lib/common/Portal");
+    let c = ctx(json!({ crate::steam_command::KEY: "aurora launch {id}" }));
+    let LaunchPlan::Native(p) = build_plan_with_settings(&c, &probe, &game, Some(&m), &settings(json!({})), &Default::default()) else {
+        panic!("not the user's command")
+    };
+    assert_eq!((p.command.program.as_str(), p.command.args.as_slice()), ("aurora", &["launch".to_string(), "400".to_string()][..]));
+    assert_eq!(p.handoff.and_then(|h| h.folder).as_deref(), Some("/lib/common/Portal"));
+}
+
+#[test]
 fn another_launcher_starts_its_games_and_the_session_can_follow_them() {
     let mut m = LocalGameMeta {
         source: "lutris".into(),

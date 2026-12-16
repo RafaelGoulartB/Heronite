@@ -40,6 +40,48 @@ impl Action {
     pub fn plays(&self) -> bool {
         self.counts_as_playing && self.kind != ActionKind::Open
     }
+
+    /// Whether Play can start it instead of the game's own way: it starts as
+    /// the game's session, and here (a command needs Linux's shell).
+    pub fn can_be_main(&self) -> bool {
+        self.plays() && !(cfg!(windows) && self.kind == ActionKind::Command)
+    }
+}
+
+/// The game's own way to start (its store, launcher or program) as the
+/// Actions tab shows it, and the action Play starts instead of it.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaySetup {
+    /// The name the user gave the game's own way; empty: "Play".
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    /// Its place among the actions in the menus (`0`: before them all). The
+    /// order never picks what Play starts: `main` does.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub at: usize,
+    /// The action (its id) Play starts instead; `None`: the game's own way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub main: Option<String>,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
+}
+
+impl PlaySetup {
+    /// The action Play starts: `main`, while it is one of `actions` that can
+    /// stand in for Play. A deleted or changed one gives Play back to the game.
+    pub fn main_action<'a>(&self, actions: &'a [Action]) -> Option<&'a Action> {
+        let id = self.main.as_deref()?;
+        actions.iter().find(|a| a.id == id && a.can_be_main())
+    }
+
+    /// The game's own way (`None`) and the actions, in the menus' order.
+    pub fn ordered<'a>(&self, actions: &'a [Action]) -> Vec<Option<&'a Action>> {
+        let at = self.at.min(actions.len());
+        actions[..at].iter().map(Some).chain(std::iter::once(None)).chain(actions[at..].iter().map(Some)).collect()
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -49,6 +91,9 @@ struct ActionsFile {
     games: IndexMap<String, Vec<Value>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     ask_on_play: Vec<String>,
+    /// Each game's [`PlaySetup`] that is not the default.
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    play: IndexMap<String, Value>,
     #[serde(flatten)]
     extra: Extra,
 }
@@ -83,17 +128,59 @@ pub fn set_ask_on_play(paths: &DataPaths, key: &str, on: bool) -> Result<()> {
     })
 }
 
+/// Every game's [`PlaySetup`] that is not the default, by game key.
+pub fn load_play(paths: &DataPaths) -> HashMap<String, PlaySetup> {
+    let file: ActionsFile = json_store::read(&paths.game_actions()).unwrap_or_default();
+    file.play
+        .into_iter()
+        .filter_map(|(key, v)| serde_json::from_value::<PlaySetup>(v).ok().map(|p| (key, p)))
+        .filter(|(_, p)| *p != PlaySetup::default())
+        .collect()
+}
+
+/// The action Play of the game under `key` starts instead of the game's own way.
+pub fn main_of(paths: &DataPaths, key: &str) -> Option<Action> {
+    let file: ActionsFile = json_store::read(&paths.game_actions()).unwrap_or_default();
+    let play: PlaySetup = file.play.get(key).and_then(|v| serde_json::from_value(v.clone()).ok())?;
+    let actions = actions_of(file.games.get(key).cloned().unwrap_or_default());
+    play.main_action(&actions).cloned()
+}
+
 /// Replaces a game's actions (`[]` removes the game from the file).
 pub fn save(paths: &DataPaths, key: &str, actions: &[Action]) -> Result<()> {
+    json_store::update::<ActionsFile, _>(&paths.game_actions(), |file| put_actions(file, key, actions))
+}
+
+/// Replaces a game's actions and its [`PlaySetup`] in one write.
+pub fn save_with_play(paths: &DataPaths, key: &str, actions: &[Action], play: &PlaySetup) -> Result<()> {
     json_store::update::<ActionsFile, _>(&paths.game_actions(), |file| {
-        if actions.is_empty() {
-            file.games.shift_remove(key);
-        } else {
-            let list = actions.iter().map(serde_json::to_value).collect::<Result<Vec<_>, _>>()?;
-            file.games.insert(key.to_owned(), list);
-        }
-        Ok(())
+        put_actions(file, key, actions)?;
+        put_play(file, key, play)
     })
+}
+
+/// Replaces a game's [`PlaySetup`] (the default removes it from the file).
+pub fn set_play(paths: &DataPaths, key: &str, play: &PlaySetup) -> Result<()> {
+    json_store::update::<ActionsFile, _>(&paths.game_actions(), |file| put_play(file, key, play))
+}
+
+fn put_actions(file: &mut ActionsFile, key: &str, actions: &[Action]) -> Result<()> {
+    if actions.is_empty() {
+        file.games.shift_remove(key);
+    } else {
+        let list = actions.iter().map(serde_json::to_value).collect::<Result<Vec<_>, _>>()?;
+        file.games.insert(key.to_owned(), list);
+    }
+    Ok(())
+}
+
+fn put_play(file: &mut ActionsFile, key: &str, play: &PlaySetup) -> Result<()> {
+    if *play == PlaySetup::default() {
+        file.play.shift_remove(key);
+    } else {
+        file.play.insert(key.to_owned(), serde_json::to_value(play)?);
+    }
+    Ok(())
 }
 
 /// Gives each game `(key, actions, ask on play)` its actions, and asks on
@@ -188,6 +275,47 @@ mod tests {
         add_missing(&p, &games).unwrap();
         assert_eq!(json_store::mtime(&p.game_actions()), Some(old));
         add_missing(&p, &[]).unwrap();
+    }
+
+    #[test]
+    fn play_setup_is_kept_apart_and_names_a_main_that_still_plays() {
+        let (_d, p) = paths();
+        let alt = Action { counts_as_playing: true, ..action("alt", ActionKind::Program, "/g/alt.exe") };
+        let tool = action("tool", ActionKind::Program, "/g/tool.exe");
+        let list = vec![alt.clone(), tool.clone()];
+        let play = PlaySetup { name: "Steam".into(), at: 1, main: Some("alt".into()) };
+        save_with_play(&p, "g", &list, &play).unwrap();
+        assert_eq!(load(&p)["g"], list, "the actions read as before");
+        assert_eq!(load_play(&p)["g"], play);
+        assert_eq!(main_of(&p, "g"), Some(alt.clone()));
+
+        // A main that no longer plays, or is gone, gives Play back to the game.
+        assert_eq!(PlaySetup { main: Some("tool".into()), ..Default::default() }.main_action(&list), None);
+        assert_eq!(PlaySetup { main: Some("gone".into()), ..Default::default() }.main_action(&list), None);
+
+        // The default is not written; saving the actions alone keeps it.
+        save(&p, "g", std::slice::from_ref(&tool)).unwrap();
+        assert_eq!(load_play(&p)["g"], play);
+        assert_eq!(main_of(&p, "g"), None);
+        set_play(&p, "g", &PlaySetup::default()).unwrap();
+        assert!(load_play(&p).is_empty());
+        let raw: Value = serde_json::from_str(&std::fs::read_to_string(p.game_actions()).unwrap()).unwrap();
+        assert!(raw.get("play").is_none());
+    }
+
+    #[test]
+    fn the_games_own_way_takes_its_place_among_the_actions() {
+        let list = [action("a", ActionKind::Open, "/a"), action("b", ActionKind::Open, "/b")];
+        let ids = |at: usize| {
+            PlaySetup { at, ..Default::default() }
+                .ordered(&list)
+                .into_iter()
+                .map(|w| w.map_or("play", |a| a.id.as_str()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(0), ["play", "a", "b"]);
+        assert_eq!(ids(1), ["a", "play", "b"]);
+        assert_eq!(ids(9), ["a", "b", "play"], "past the end: last");
     }
 
     impl Action {

@@ -23,6 +23,8 @@ pub struct Choice {
     /// What it starts ("Steam", "mGBA", "mkrecomp.exe").
     pub note: String,
     pub icon: Icon,
+    /// What the Play button starts.
+    pub main: bool,
 }
 
 pub struct PlayChoiceDialog {
@@ -37,7 +39,8 @@ pub struct PlayChoiceDialog {
 impl EventEmitter<DialogEvent> for PlayChoiceDialog {}
 
 impl PlayChoiceDialog {
-    /// `last`: the action picked last time (`Some(None)`: Play), focused first.
+    /// `last`: the action picked last time (`Some(None)`: Play), focused first;
+    /// else the main one.
     pub fn new(
         title: String,
         choices: Vec<Choice>,
@@ -45,7 +48,8 @@ impl PlayChoiceDialog {
         on_play: Rc<dyn Fn(Option<String>, &mut App)>,
         on_edit: Rc<dyn Fn(&mut Window, &mut App)>,
     ) -> Self {
-        let focus = last.and_then(|l| choices.iter().position(|c| c.action == l)).unwrap_or(0);
+        let focus =
+            last.and_then(|l| choices.iter().position(|c| c.action == l)).or_else(|| choices.iter().position(|c| c.main)).unwrap_or(0);
         let mut console_list = ListNav::default();
         console_list.focus = focus;
         Self { title, choices, focus, on_play, on_edit, console_list }
@@ -130,11 +134,19 @@ impl PlayChoiceDialog {
                     .min_w_0()
                     .child(
                         div()
-                            .truncate()
-                            .font_weight(theme::W_BOLD)
-                            .text_size(px(15.))
-                            .text_color(theme::text_primary())
-                            .child(c.label.clone()),
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .truncate()
+                                    .font_weight(theme::W_BOLD)
+                                    .text_size(px(15.))
+                                    .text_color(theme::text_primary())
+                                    .child(c.label.clone()),
+                            )
+                            .when(c.main, |d| d.child(crate::pages::status_pill(tr!("Main"), theme::accent()))),
                     )
                     .when(!c.note.is_empty(), |d| {
                         d.child(div().truncate().text_size(px(12.)).text_color(theme::text_dim()).child(c.note.clone()))
@@ -148,7 +160,10 @@ impl PlayChoiceDialog {
             .choices
             .iter()
             .enumerate()
-            .map(|(i, c)| Row::action(format!("c:{i}"), c.label.clone()).desc(c.note.clone()).icon(c.icon))
+            .map(|(i, c)| {
+                let note = if c.main { format!("{} \u{b7} {}", tr!("Main"), c.note) } else { c.note.clone() };
+                Row::action(format!("c:{i}"), c.label.clone()).desc(note).icon(c.icon)
+            })
             .collect();
         rows.push(Row::action("cancel", tr!("Cancel")));
         rows
@@ -244,7 +259,7 @@ mod tests {
     use crate::icons::Icon;
 
     fn choice(action: Option<&str>) -> Choice {
-        Choice { action: action.map(str::to_owned), label: "x".into(), note: String::new(), icon: Icon::PlayArrow }
+        Choice { action: action.map(str::to_owned), label: "x".into(), note: String::new(), icon: Icon::PlayArrow, main: false }
     }
 
     fn dialog_with(last: Option<Option<String>>) -> PlayChoiceDialog {
@@ -258,5 +273,14 @@ mod tests {
         assert_eq!(dialog_with(Some(Some("b".into()))).focus, 2);
         assert_eq!(dialog_with(Some(Some("gone".into()))).focus, 0);
         assert_eq!(dialog_with(Some(Some("b".into()))).console_list.focus, 2);
+    }
+
+    #[test]
+    fn with_no_last_pick_the_main_one_starts_focused() {
+        let choices = vec![choice(None), Choice { main: true, ..choice(Some("a")) }];
+        let d = PlayChoiceDialog::new("G".into(), choices.clone(), None, Rc::new(|_, _| {}), Rc::new(|_, _| {}));
+        assert_eq!(d.focus, 1);
+        let d = PlayChoiceDialog::new("G".into(), choices, Some(None), Rc::new(|_, _| {}), Rc::new(|_, _| {}));
+        assert_eq!(d.focus, 0);
     }
 }

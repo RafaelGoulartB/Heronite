@@ -276,7 +276,9 @@ text size) and applies it.
   is kept in `local_library/gpu-preferences.json`; the registry is behind a trait), and
   `gpu::detect` asks DXGI (`heronite_platform::gpu_adapters`) which card each choice gets. `actions` turns a game's own actions (`heronite_data::game_actions`,
   `local_library/actions.json`) into something to open, spawn or launch as
-  the game's session. A game listed in that file's `askOnPlay` (the Actions tab's "Ask how to play", turned on
+  the game's session. That file's `play` holds, per game, the own way's name, its place among the actions and the
+main action (`PlaySetup`): Play runs the main action instead of the game's own way (`Runtime::main_action`), and
+the menus and "Ask how to play" follow that order and names. A game listed in that file's `askOnPlay` (the Actions tab's "Ask how to play", turned on
   for Playnite games brought over with more than one play action) asks on Play which way to start it, Play or an
   action that counts as playing (`dialogs/play_choice.rs`, `HERONITE_DEBUG_DIALOG=play-choice:<key>`); the menu
   next to Play and a launch from a shortcut never ask. `galaxy` stands in for GOG Galaxy's communication service, which the GOG
@@ -543,7 +545,9 @@ text size) and applies it.
   or unreadable changes nothing.
 
 - **heronite-steam:** Steam games keep launching through Steam
-  (`steam://rungameid`), with Steam's Proton and prefix. Their game settings
+  (`steam://rungameid`), with Steam's Proton and prefix, unless Settings → General → "Steam launch command"
+  names another client such as Aurora (`heronite_launch::steam_command`: a URI is opened, a command line runs in the
+  game's folder, `{id}` is the app ID; the session then follows the processes in that folder). Their game settings
   tabs edit what Steam stores per game instead: the compatibility tool and the
   launch options line. `options` maps the line to the panel's settings keys
   and back (lines with shell syntax are only edited as text). While Steam

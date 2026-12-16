@@ -237,6 +237,11 @@ impl GameRuntime {
         self.start(game, plan)
     }
 
+    /// The action the Play button starts instead of the game's own way (`heronite_data::game_actions::PlaySetup`).
+    pub fn main_action(&self, game: &CollectionGame) -> Option<heronite_data::game_actions::Action> {
+        heronite_data::game_actions::main_of(&self.paths, &game.key)
+    }
+
     /// Starts one of the game's own actions (`heronite_data::game_actions`): opens it, spawns it, or launches it as the game's session.
     pub fn run_action(&self, game: &CollectionGame, action: &heronite_data::game_actions::Action) -> Result<(), String> {
         use heronite_launch::actions::{build, ActionRun};
@@ -370,6 +375,10 @@ pub fn epic_signed_out_message(title: &str) -> String {
 /// Opens `app_id` through the Steam client, with the game's scripts and programs alongside where Heronite runs them (`heronite_launch::steam_extras`).
 fn steam_plan(ctx: &PlanContext, game: &CollectionGame, app_id: &str) -> LaunchPlan {
     let probe = SystemProbe;
+    if let Some(command) = heronite_launch::steam_command::of(&ctx.global) {
+        let folder = heronite_launch::steam_command::folder(&ctx.global, &probe, &game.game, app_id);
+        return heronite_launch::steam_command::plan(&probe, &command, app_id, folder);
+    }
     let settings = heronite_launch::settings::load_game_settings(&ctx.paths, &game.app_name, &ctx.global, &probe);
     let mut info = (*game.game).clone();
     // The scripts run in the game's folder.

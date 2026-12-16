@@ -251,12 +251,14 @@ impl CollectionView {
     }
 
     pub(super) fn play_copy_now(&mut self, key: &str, cx: &mut Context<Self>) {
-        if self.ask_how_to_play(key, cx) {
+        if self.ask_how_to_play(key, cx) || self.play_main(key, cx) {
             return;
         }
         self.play_now(key, cx);
     }
 
+    /// Starts the game its own way (its store, launcher or program), also when
+    /// the Play button starts one of its actions instead.
     pub(super) fn play_now(&mut self, key: &str, cx: &mut Context<Self>) {
         let Some(lib) = self.lib.clone() else { return };
         let Some(game) = self.copy_to_play(&lib, key).cloned() else { return };

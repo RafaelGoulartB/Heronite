@@ -194,6 +194,29 @@ impl SettingsPanel {
         self.marked_field(id, label.is_some(), field, cx)
     }
 
+    /// [`Self::text_row`] whose setting is empty by default: "Restore default"
+    /// beside the field empties it, while it holds something.
+    pub(super) fn text_row_restore(&self, id: &'static str, label: &str, help_text: &str, cx: &mut Context<Self>) -> Div {
+        let filled = !self.input_text(id, cx).trim().is_empty();
+        let input = div().flex().items_center().gap(px(8.)).child(div().flex_1().min_w_0().child(input_box(&self.input(id), false))).when(
+            filled,
+            |d| {
+                d.child(action_button(
+                    SharedString::from(format!("{id}-restore")),
+                    ButtonKind::Glass,
+                    tr!("Restore default"),
+                    true,
+                    cx.listener(move |this, _, window, cx| {
+                        this.set_input(id, "", window, cx);
+                        this.commit(id, cx);
+                    }),
+                ))
+            },
+        );
+        let field = div().flex().flex_col().child(field_label(label.to_string())).child(input).child(help(help_text).pt(px(5.)));
+        self.marked_field(id, true, field, cx)
+    }
+
     /// `PathSelectionBox`: input + folder/clear icon. `deletable`: the icon
     /// clears a non-empty value.
     pub(super) fn path_row(

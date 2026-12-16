@@ -322,6 +322,15 @@ impl SettingsPanel {
                 Some(tr!("Only when Steam was not running before Heronite started the game.")),
                 false,
                 cx,
+            ))
+            .field(self.text_row_restore(
+                "steamLaunchCommand",
+                tr!("Steam launch command"),
+                &tr!(
+                    "What Play runs for Steam games, to start them with another Steam client, such as Aurora. {token} is the game's Steam ID.",
+                    token = "{id}"
+                ),
+                cx,
             ));
         match focus_only {
             Some(row) => list.child(row),
