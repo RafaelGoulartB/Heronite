@@ -59,7 +59,9 @@ impl Pc {
         let remotes: Vec<DeviceFile> = others.iter().filter_map(|p| p.own.clone()).collect();
         let out = merge(&self.local, std::mem::take(&mut self.ledger), &remotes, &self.me, now, !self.play_only);
         for c in &out.changes.fields {
-            self.local.games.get_mut(&c.key).unwrap().values.insert(c.field, c.value.clone());
+            let game = self.local.games.get_mut(&c.key).unwrap();
+            game.values.insert(c.field, c.value.clone());
+            if c.field == Field::Rating { game.my_score = c.my_score; }
         }
         for c in &out.changes.categories {
             let g = self.local.games.values_mut().find(|g| g.app_name == c.app_name).unwrap();
@@ -208,6 +210,35 @@ fn turning_a_flag_off_syncs_too() {
     linux.sync(&[&windows], "2026-11-01T13:00:00.000Z");
     assert_eq!(linux.get(ELDEN, Field::Favourite), Value::Null);
     assert_eq!(linux.get(ELDEN, Field::Rating), json!(4));
+}
+
+#[test]
+fn precise_scores_sync_even_when_the_legacy_stars_do_not_change() {
+    use heronite_data::ratings::MyScore;
+    let score = |n, day| MyScore { score: n, scored_at: chrono::NaiveDate::from_ymd_opt(2026, 12, day).unwrap() };
+    let (mut linux, mut windows) = dual_boot();
+    linux.set(ELDEN, Field::Rating, json!(4));
+    linux.game(ELDEN).my_score = Some(score(7, 10));
+    linux.sync(&[], "2026-12-10T10:00:00Z");
+    windows.sync(&[&linux], "2026-12-10T11:00:00Z");
+    assert_eq!(windows.game(ELDEN).my_score, Some(score(7, 10)));
+
+    windows.game(ELDEN).my_score = Some(score(8, 11));
+    windows.sync(&[&linux], "2026-12-11T10:00:00Z");
+    linux.sync(&[&windows], "2026-12-11T11:00:00Z");
+    assert_eq!(linux.game(ELDEN).my_score, Some(score(8, 11)));
+
+    // A legacy client can change or clear a rating without a precise score.
+    windows.game(ELDEN).my_score = None;
+    windows.sync(&[&linux], "2026-12-12T10:00:00Z");
+    linux.sync(&[&windows], "2026-12-12T11:00:00Z");
+    assert_eq!(linux.game(ELDEN).my_score, None);
+    assert_eq!(linux.get(ELDEN, Field::Rating), json!(4));
+    windows.set(ELDEN, Field::Rating, Value::Null);
+    windows.sync(&[&linux], "2026-12-13T10:00:00Z");
+    linux.sync(&[&windows], "2026-12-13T11:00:00Z");
+    assert_eq!(linux.get(ELDEN, Field::Rating), Value::Null);
+    assert_eq!(linux.game(ELDEN).my_score, None);
 }
 
 #[test]

@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use anyhow::Result;
 use heronite_data::categories::{self, Categories};
 use heronite_data::models::{CompletionStatus, LocalGameSession, LocalMetaFile, SessionsFile, MAX_SESSIONS_PER_GAME};
+use heronite_data::ratings::MyScore;
 use heronite_data::smart_groups::{self, SmartGroup, SmartGroups};
 use heronite_data::status::SetStatusExtras;
 use heronite_data::{config_games, json_store, ratings, status, status_history, DataPaths, Library};
@@ -26,6 +27,8 @@ pub struct LocalGame {
     pub title: String,
     /// Every [`Field`]; `null` for none or off.
     pub values: BTreeMap<Field, Value>,
+    /// Exact Collection rating when one was recorded.
+    pub my_score: Option<MyScore>,
     /// When the status became what it is (`status-history.json`), if known.
     pub status_at: Option<String>,
     pub playtime: Playtime,
@@ -108,6 +111,7 @@ pub fn read(paths: &DataPaths) -> Result<LocalLibrary> {
     let lib = Library::load_with(paths, true)?;
     let cats = Categories::load(paths);
     let ratings = ratings::load(paths);
+    let my_scores = ratings::load_my_scores(paths);
     let history = status_history::load(paths);
     let mut games = BTreeMap::new();
     for g in &lib.games {
@@ -128,6 +132,7 @@ pub fn read(paths: &DataPaths) -> Result<LocalLibrary> {
                 app_name: g.app_name.clone(),
                 title: g.title.clone(),
                 values,
+                my_score: my_scores.get(&g.key).copied(),
                 status_at,
                 playtime: Playtime {
                     minutes: g.playtime_minutes,
@@ -156,6 +161,7 @@ pub struct FieldChange {
     pub title: String,
     pub field: Field,
     pub value: Value,
+    pub my_score: Option<MyScore>,
     /// When it was changed on the other PC.
     pub at: String,
 }
@@ -333,28 +339,9 @@ fn write_ratings(paths: &DataPaths, changes: &Changes) -> Result<()> {
     if list.is_empty() {
         return Ok(());
     }
-    json_store::update_value(&paths.ratings(), |doc| {
-        if !doc.is_object() {
-            *doc = json!({});
-        }
-        let root = doc.as_object_mut().expect("object");
-        let map = root.entry("ratings").or_insert_with(|| json!({}));
-        if !map.is_object() {
-            *map = json!({});
-        }
-        let map = map.as_object_mut().expect("object");
-        for c in list {
-            match c.value.as_u64().filter(|n| *n > 0) {
-                Some(n) => {
-                    map.insert(c.key.clone(), json!(n.min(5)));
-                }
-                None => {
-                    map.shift_remove(&c.key);
-                }
-            }
-        }
-        Ok(())
-    })
+    ratings::set_synced(paths, list.iter().map(|c| {
+        (c.key.as_str(), c.value.as_u64().filter(|n| *n > 0).map(|n| n.min(5) as u8), c.my_score)
+    }))
 }
 
 /// Adds the sessions (`mergeLocalSessions`: a session already there is not

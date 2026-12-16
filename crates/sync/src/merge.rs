@@ -125,7 +125,7 @@ pub fn merge(local: &LocalLibrary, mut ledger: Ledger, remotes: &[DeviceFile], m
                 continue;
             }
             let Some(field) = Field::parse(field_key) else { continue };
-            if stamped.value != g.value(field) {
+            if stamped.value != g.value(field) || (field == Field::Rating && stamped.my_score != g.my_score) {
                 changes.fields.push(FieldChange {
                     key: key.clone(),
                     runner: g.runner.clone(),
@@ -133,6 +133,7 @@ pub fn merge(local: &LocalLibrary, mut ledger: Ledger, remotes: &[DeviceFile], m
                     title: g.title.clone(),
                     field,
                     value: stamped.value.clone(),
+                    my_score: (field == Field::Rating).then_some(stamped.my_score).flatten(),
                     at: stamped.stamp.at.clone(),
                 });
             }
@@ -209,14 +210,14 @@ fn stamp_local_changes(local: &LocalLibrary, ledger: &mut Ledger, me: &DeviceInf
         }
         let value = local.groups.get(&id).cloned().unwrap_or(Value::Null);
         if let Some(stamp) = restamp(held, &value, publish_edits, || fresh(clock), &me.id) {
-            groups.insert(id, Stamped { value, stamp });
+            groups.insert(id, Stamped { value, stamp, my_score: None });
         }
     }
     let ext_keys: BTreeSet<String> = local.ext.keys().chain(ext.keys()).filter(|k| ext_key_of(k).is_some()).cloned().collect();
     for key in ext_keys {
         let value = local.ext.get(&key).cloned().unwrap_or(Value::Null);
         if let Some(stamp) = restamp(ext.get(&key), &value, publish_edits, || fresh(clock), &me.id) {
-            ext.insert(key, Stamped { value, stamp });
+            ext.insert(key, Stamped { value, stamp, my_score: None });
         }
     }
     for (key, g) in &local.games {
@@ -227,7 +228,7 @@ fn stamp_local_changes(local: &LocalLibrary, ledger: &mut Ledger, me: &DeviceInf
             let value = if g.categories.contains(&name) { Value::Bool(true) } else { Value::Null };
             let key = format!("{CATEGORY_PREFIX}{name}");
             if let Some(stamp) = restamp(lg.fields.get(&key), &value, publish_edits, || fresh(clock), &me.id) {
-                lg.fields.insert(key, Stamped { value, stamp });
+                lg.fields.insert(key, Stamped { value, stamp, my_score: None });
             }
         }
         let game_ext_keys: BTreeSet<String> =
@@ -235,7 +236,7 @@ fn stamp_local_changes(local: &LocalLibrary, ledger: &mut Ledger, me: &DeviceInf
         for ext_key in game_ext_keys {
             let value = g.ext_fields.get(&ext_key).cloned().unwrap_or(Value::Null);
             if let Some(stamp) = restamp(lg.fields.get(&ext_key), &value, publish_edits, || fresh(clock), &me.id) {
-                lg.fields.insert(ext_key, Stamped { value, stamp });
+                lg.fields.insert(ext_key, Stamped { value, stamp, my_score: None });
             }
         }
         lg.runner.clone_from(&g.runner);
@@ -244,7 +245,7 @@ fn stamp_local_changes(local: &LocalLibrary, ledger: &mut Ledger, me: &DeviceInf
         for field in Field::ALL {
             let value = g.value(field);
             let stamp = match lg.fields.get(field.key()) {
-                Some(s) if s.value == value => continue,
+                Some(s) if s.value == value && (field != Field::Rating || s.my_score == g.my_score) => continue,
                 _ if !publish_edits => Stamp::default(),
                 Some(_) => {
                     *clock += 1;
@@ -260,7 +261,7 @@ fn stamp_local_changes(local: &LocalLibrary, ledger: &mut Ledger, me: &DeviceInf
                     Stamp { clock: 0, at, device: me.id.clone() }
                 }
             };
-            lg.fields.insert(field.key().to_owned(), Stamped { value, stamp });
+            lg.fields.insert(field.key().to_owned(), Stamped { value, stamp, my_score: if field == Field::Rating { g.my_score } else { None } });
         }
         if publish_edits && lg.published_minutes.is_some_and(|before| g.playtime.minutes < before) {
             *clock += 1;
