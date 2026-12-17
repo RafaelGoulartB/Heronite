@@ -198,7 +198,7 @@ impl CollectionView {
     /// Enter on a game: what its big button does, Play or Install.
     pub(super) fn enter_primary(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(app) = self.lib.as_ref().and_then(|l| l.get(key)).map(|g| g.app_name.clone()) else { return false };
-        if self.playing.contains_key(&app) || self.preparing.contains_key(&app) {
+        if self.playing.contains_key(&app) || self.preparing.contains_key(&app) || self.primary_hidden(key) {
             return false;
         }
         self.install_or_play(key, window, cx);

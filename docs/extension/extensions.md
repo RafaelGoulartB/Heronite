@@ -137,6 +137,66 @@ refused there ("cannot move the granted root folder itself").
 | `card_badges` | a badge on game cards from a game-scoped `[[data]]` key |
 | `moments` | a surface opened by Heronite itself: `on = "boot"` (when it starts) or `"console_enter"` |
 | `uri` | handles `heronite://ext/<id>/...` (an OAuth answer, a link) |
+| `hide` | takes parts of Heronite's own interface away (below) |
+
+### Hiding parts of Heronite
+
+`[[contributes.hide]]` takes a part of Heronite's interface away while the
+extension runs: a "viewer" that shows the library without Play or Install,
+a kiosk without the store pages.
+
+```toml
+[[contributes.hide]]
+target = "action.play"
+
+[[contributes.hide]]
+target = "nav.downloads"
+when = "data.viewer"   # optional
+```
+
+`target` is one of these (the same list a theme's `[interface] hide` reads):
+
+| Group | Targets |
+| --- | --- |
+| Actions, hidden everywhere they are offered: the game page and the drawer, the bar on covers, a game's context menu, the command palette and the quick launcher, console mode's game page and menus | `action.play`, `action.install`, `action.uninstall` |
+| Pages: the ☰ menu's row, the page's entry in the palette, console mode's menu, the bumpers' page order | `nav.downloads`, `nav.stats`, `nav.wine`, `nav.emulators`, `nav.stores` (the Stores row and every store page) |
+| The header | `view.filter_button`, `view.quick_toolbar`, `view.filter_chips`, `view.mode_switch`, `status.pills` |
+| The game page and the drawer | `game.status_picker`, `game.action_buttons` (favourite and settings), `game.rating`, `game.quick_facts`, `game.left_off`, `game.copies`, `game.overview`, `game.screenshots`, `game.media`, `game.details`, `game.hltb`, `game.achievements`, `game.timeline`, `game.related`, `game.links` |
+| Covers | `card.title`, `card.caption`, `card.store_badges`, `card.category_badges`, `card.favourite_star`, `card.status_dot`, `card.copies_badge` |
+
+The ids of the last three groups are a theme layout's widget ids: they go
+from Heronite's own screens and from a theme's layout alike, taking no room
+there. `action.play` and `action.install` take the bar on covers
+(`card.play_overlay`) and the Play button (`game.play_button`) away for the
+games they apply to; Stop, and the progress of a launch, stay.
+
+- The ☰ button, the search box, the window's controls, Settings, the
+  Extensions and Add-ons entries and the Collection always stay, so the
+  user can find what is hidden and show it again: naming one is an error.
+  So is a target that is not in the list (the error lists them), one given
+  twice, and more than 32 entries.
+- `when` takes the expressions of the other contributions, read against
+  the extension's own global data (`data.publish`): hidden while it holds.
+  It never reads a game (`game.installed` is refused); what is hidden is the
+  same for every game.
+- The installer and `heronite-rs ext check` say it in one line ("Hides parts
+  of Heronite: Play, Install, the Downloads page"), without the "Sensitive
+  access" mark: it changes only how Heronite looks. An update that hides
+  one more part waits for the user, as a new permission does.
+- Each part is listed in Settings → Extensions → the extension → UI &
+  Activity, with a switch that shows it again. Everything comes back when
+  the extension is turned off, removed or stopped after errors, and in
+  safe mode.
+- Hiding is a matter of looks, not a lock: a hidden page's shortcut
+  (`Ctrl 2`) still opens it, another extension's `launch.start` still
+  starts a game, and a game's command line still runs. An extension that
+  must stop a launch vetoes it with `[permissions.launch] veto`
+  (`onBeforeLaunch`).
+
+`[[contributes.hide]]` is new in the Heronite release after 2.2; older ones
+refuse the manifest, as they refuse any key they do not know. An extension
+that should also install there ships without it and does what it can
+without it; a later version adds it once that release is out.
 
 ### Settings
 

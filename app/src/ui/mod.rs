@@ -7,6 +7,7 @@ pub mod fields;
 pub mod find;
 pub mod game_actions;
 pub mod glass;
+pub mod hidden_parts;
 pub mod hui;
 pub mod lsfg;
 pub mod ludusavi;

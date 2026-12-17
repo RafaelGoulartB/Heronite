@@ -59,7 +59,9 @@ pub(crate) fn enter_act_with(e: &Entry, can_focus: bool) -> Act {
     match (&e.act, &e.game) {
         (Act::SelectGame(k), Some(b)) if b.playing && can_focus => Act::Game(k.clone(), GameAction::BackToGame),
         (Act::SelectGame(k), Some(b)) if b.playing => Act::GameActions(k.clone()),
-        (Act::SelectGame(k), Some(b)) if b.installed => Act::Game(k.clone(), GameAction::Primary),
+        (Act::SelectGame(k), Some(b)) if b.installed && !crate::ui::hidden_parts::primary_hidden(true) => {
+            Act::Game(k.clone(), GameAction::Primary)
+        }
         (act, _) => act.clone(),
     }
 }

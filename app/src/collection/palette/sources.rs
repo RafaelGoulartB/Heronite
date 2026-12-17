@@ -316,7 +316,7 @@ pub(super) fn static_entries() -> Vec<Entry> {
         "stats playtime hours activity chart most played estatisticas tempo de jogo horas atividade grafico mais jogados",
     ));
     v.push(page(Page::Settings, tr!("Global settings"), "Ctrl ,", "preferences options config preferencias opcoes configuracoes ajustes"));
-    v.retain(|e| !matches!(e.act, Act::Go(p) if !p.available()));
+    v.retain(|e| !matches!(e.act, Act::Go(p) if !p.available() || crate::ui::hidden_parts::page_hidden(p)));
     for s in Section::ALL.into_iter().filter(|s| s.available()) {
         let mut e = Entry::new(
             Kind::Page,
@@ -880,13 +880,15 @@ pub(super) fn game_verbs(title: &str, bits: &GameBits) -> Vec<Entry> {
         e.game = Some(bits.clone());
         e
     };
-    v.push(if bits.playing {
-        mk(GameAction::Primary, "primary", tr!("Stop {title}", title), tr!("Close the running game"), Icon::Stop)
+    if bits.playing {
+        v.push(mk(GameAction::Primary, "primary", tr!("Stop {title}", title), tr!("Close the running game"), Icon::Stop));
+    } else if crate::ui::hidden_parts::primary_hidden(bits.installed) {
+        // Play or Install hidden (`action.play`, `action.install`).
     } else if bits.installed {
-        mk(GameAction::Primary, "primary", tr!("Play {title}", title), tr!("Launch the game"), Icon::PlayArrow)
+        v.push(mk(GameAction::Primary, "primary", tr!("Play {title}", title), tr!("Launch the game"), Icon::PlayArrow));
     } else {
-        mk(GameAction::Primary, "primary", tr!("Install {title}", title), tr!("Install the game"), Icon::Download)
-    });
+        v.push(mk(GameAction::Primary, "primary", tr!("Install {title}", title), tr!("Install the game"), Icon::Download));
+    }
     if bits.installed && !bits.playing {
         let what = if heronite_platform::supported(heronite_platform::Feature::Wine) {
             tr!("Wine, launch options, art\u{2026}")

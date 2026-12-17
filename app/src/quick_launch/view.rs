@@ -54,6 +54,14 @@ impl QuickLauncher {
         let data_paths = DataPaths::detect();
         let app_paths = AppPaths::for_data(&data_paths);
         let ui = UiState::load(&app_paths);
+        // What is hidden (`[[contributes.hide]]`) is read from the extensions
+        // and the user's switches, which the Collection's window keeps up
+        // when there is one; with the tray alone, from here.
+        crate::ui::hui::slots::seed_prefs(&ui.ext_slots);
+        if let Some(svc) = crate::services::extensions::extensions_started(cx) {
+            let read = svc.read(cx);
+            crate::ui::hui::sync_ext_cache(read.snapshot(), read.installed());
+        }
         // The open window's history may be newer than the file.
         let recent = crate::system::main_view(cx)
             .and_then(|v| v.upgrade())

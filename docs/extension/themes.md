@@ -151,6 +151,36 @@ view = "focus"   # focus or grid
 list = "rows"    # covers or rows
 ```
 
+### Hiding parts of Heronite
+
+`[interface]` changes Heronite's own interface beyond its looks. Its one
+key today, `hide`, takes parts away while the theme is on, whether or not
+it has `layouts/`:
+
+```toml
+[interface]
+hide = ["view.quick_toolbar", "game.hltb", "card.caption"]
+```
+
+| Key | What it does |
+| --- | --- |
+| `hide` | a list of parts to take away: the same list as an extension's [`[[contributes.hide]]`](extensions.md#hiding-parts-of-heronite) (`action.play`, `nav.downloads`, `game.overview`, `card.title`, ...) |
+
+- A part that is not in the list, or one that always stays (the ☰
+  button, the search box, the window's controls, Settings, Extensions and
+  Add-ons, the Collection), makes the theme fail to load, with the list in
+  the error. A part named twice counts once.
+- A hidden widget takes no room in a layout, as a widget with nothing to
+  show; Heronite's own screens leave it out too.
+- It applies only while the theme is active, never in safe mode. Variants
+  and options do not change it.
+- Hiding is a matter of looks: a hidden Play button does not stop a launch
+  started another way.
+
+`[interface]` is new in the Heronite release after 2.2. Older ones leave
+the table out with a warning ("unknown key interface left out") and hide
+nothing.
+
 ### Fonts, icons and background
 
 ```toml

@@ -206,7 +206,10 @@ impl CollectionView {
         if let Some(h) = self.shot_viewer_hints() {
             return h;
         }
-        let primary = self.lib.as_ref().and_then(|l| l.get(key)).map(|g| self.primary_label(g)).unwrap_or(tr!("Play"));
-        vec![hint(Btn::A, tr!("Select")), hint(Btn::LeftRight, tr!("Change")), hint(Btn::X, primary), hint(Btn::B, tr!("Close"))]
+        let primary = self.primary_hint(key).map(|p| hint(Btn::X, p));
+        [Some(hint(Btn::A, tr!("Select"))), Some(hint(Btn::LeftRight, tr!("Change"))), primary, Some(hint(Btn::B, tr!("Close")))]
+            .into_iter()
+            .flatten()
+            .collect()
     }
 }

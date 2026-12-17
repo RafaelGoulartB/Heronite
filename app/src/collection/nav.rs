@@ -452,12 +452,13 @@ impl CollectionView {
                 ]
                 .into_iter()
                 .enumerate()
-                .filter(|(_, g)| !g.is_empty())
+                .filter(|(_, g)| g.iter().any(|p| p.available() && !crate::ui::hidden_parts::page_hidden(*p)))
                 {
                     if i > 0 {
                         p = p.child(menu_separator());
                     }
-                    for &page in group.iter().filter(|p| p.available()) {
+                    // A page hidden by `nav.<route>` leaves the menu.
+                    for &page in group.iter().filter(|p| p.available() && !crate::ui::hidden_parts::page_hidden(**p)) {
                         let is_stores = pages::stores::is_store_page(page);
                         let (id, ic, title) = if is_stores {
                             (SharedString::from("nav-stores"), Icon::Storefront, pages::stores::title())

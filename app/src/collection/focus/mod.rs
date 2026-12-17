@@ -165,6 +165,9 @@ type OnHltb = Rc<dyn Fn(HltbAction, &mut Window, &mut App)>;
 
 /// "How Long To Beat": the times, or a note when HowLongToBeat has none.
 fn hltb_section(vm: &FocusVm, titles: TitleState, on: &OnHltb, on_title: &OnTitle) -> Option<Div> {
+    if crate::ui::hidden_parts::hidden(heronite_package::ui_parts::UiPart::Hltb) {
+        return None;
+    }
     let panel = match &vm.hltb {
         Some(h) => hltb_panel(h),
         None if vm.hltb_checked => hltb_missing_panel(),
@@ -508,7 +511,7 @@ pub(super) fn theme_parts(
     wanted: impl Fn(&str) -> bool,
     bare: impl Fn(&str) -> bool,
 ) -> ThemeParts {
-    let look = theme::appearance().sections;
+    let look = crate::ui::hidden_parts::sections(theme::appearance().sections);
     let vm = p.vm;
     let overview = (wanted("game.overview") && look.shown(Section::Overview))
         .then(|| with_bare_panels(bare("game.overview"), || self::overview(vm, &p.html_images, p.overview_w).into_any_element()));
@@ -541,7 +544,7 @@ pub(super) fn theme_parts(
 }
 
 pub(super) fn theme_section_shown(id: &str) -> bool {
-    let look = theme::appearance().sections;
+    let look = crate::ui::hidden_parts::sections(theme::appearance().sections);
     let section = match id {
         "game.screenshots" => Section::Screenshots,
         "game.media" => Section::Media,
@@ -602,7 +605,7 @@ fn overview(vm: &FocusVm, html_images: &CoverFor, column_w: f32) -> Div {
 
 fn body(lay: &Layout, s: Sections) -> Div {
     let Sections { screenshots, overview, timeline, related, achievements, media, links, ext_sections, details, hltb } = s;
-    let look = theme::appearance().sections;
+    let look = crate::ui::hidden_parts::sections(theme::appearance().sections);
     let mut main_parts = [
         (Section::Screenshots, screenshots),
         (Section::Media, media),

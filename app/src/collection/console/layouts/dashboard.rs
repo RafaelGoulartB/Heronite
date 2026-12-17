@@ -432,6 +432,8 @@ impl CollectionView {
         let name = self.console_name(&game, HeroSize { title: 30., logo: (w * 0.7, 66.), ..HeroSize::default() }, window);
         let running = self.playing.contains_key(&game.app_name) || self.preparing.contains_key(&game.app_name);
         let label = if game.installed && !running { tr!("Continue") } else { self.primary_label(&game) };
+        // Its Play or Install hidden: no pill that offers it.
+        let pill = !self.primary_hidden(key);
         let line = played_line(&game, self.console_last_played(&game).as_deref(), false);
         let r = u(look::tile_radius());
         let pill_ink: Rgba = if kit::light() { rgb(0xffffff) } else { rgb(DARK) };
@@ -460,22 +462,24 @@ impl CollectionView {
                             .flex()
                             .items_center()
                             .gap(u(12.))
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_none()
-                                    .items_center()
-                                    .gap(u(6.))
-                                    .h(u(38.))
-                                    .px(u(16.))
-                                    .rounded_full()
-                                    .bg(if kit::light() { kit::ink(0.92) } else { white().opacity(0.92) })
-                                    .text_size(u(15.))
-                                    .font_weight(theme::W_BOLD)
-                                    .text_color(pill_ink)
-                                    .child(crate::ui::icon(Icon::PlayArrow, u(18.), pill_ink))
-                                    .child(label),
-                            )
+                            .when(pill, |d| {
+                                d.child(
+                                    div()
+                                        .flex()
+                                        .flex_none()
+                                        .items_center()
+                                        .gap(u(6.))
+                                        .h(u(38.))
+                                        .px(u(16.))
+                                        .rounded_full()
+                                        .bg(if kit::light() { kit::ink(0.92) } else { white().opacity(0.92) })
+                                        .text_size(u(15.))
+                                        .font_weight(theme::W_BOLD)
+                                        .text_color(pill_ink)
+                                        .child(crate::ui::icon(Icon::PlayArrow, u(18.), pill_ink))
+                                        .child(label),
+                                )
+                            })
                             .child(div().truncate().text_size(u(14.)).text_color(theme::text_muted()).child(line)),
                     ),
             )

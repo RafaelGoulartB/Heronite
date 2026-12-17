@@ -3,7 +3,7 @@ name = "heronite-package"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "What every kind of extension shares: ids and text checks, reading a zip safely, installing a folder atomically, lists and their kept copies (no GPUI)"
+description = "What every kind of extension shares: ids and text checks, reading a zip safely, installing a folder atomically, lists and their kept copies, the parts of the interface that can be hidden (no GPUI)"
 
 [dependencies]
 heronite-data = { path = "../data" }

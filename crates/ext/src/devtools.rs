@@ -161,7 +161,15 @@ impl CheckReport {
         }
         if self.manifest.is_some() {
             out.push_str(&format!("risk: {}\n", self.risk.map_or("low".to_owned(), |r| format!("{r:?}").to_lowercase())));
+            // The parts it hides read as one line, as in the installer.
+            let mut hides_shown = false;
             for p in &self.permissions {
+                if p.key.starts_with("ui.hide.") {
+                    if hides_shown {
+                        continue;
+                    }
+                    hides_shown = true;
+                }
                 let kind = if p.kind == ItemKind::Permission { "permission" } else { "adds" };
                 let optional = if p.optional { " (asked later)" } else { "" };
                 out.push_str(&format!("  [{:?}] {kind}: {}{optional}\n", p.level, p.title));

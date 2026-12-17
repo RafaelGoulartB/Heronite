@@ -210,7 +210,7 @@ impl CollectionView {
 }
 
 fn shown() -> bool {
-    crate::theme::appearance().sections.shown(Section::Media)
+    crate::ui::hidden_parts::sections(crate::theme::appearance().sections).shown(Section::Media)
 }
 
 impl CollectionView {

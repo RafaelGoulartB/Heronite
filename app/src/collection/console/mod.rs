@@ -701,11 +701,18 @@ impl CollectionView {
 
     /// A / X on a cover (as the theme's `nav.aButton` says), Y search, tabs, menu.
     pub(super) fn console_cover_hints(&self) -> Vec<Hint> {
-        let primary = self.selected.as_ref().and_then(|k| self.lib.as_ref()?.get(k)).map(|g| self.primary_label(g)).unwrap_or(tr!("Play"));
+        let primary = match &self.selected {
+            Some(k) => self.primary_hint(k),
+            None => Some(tr!("Play")),
+        };
         let mut h = if look::theme().nav.a_button == AButton::Details {
-            vec![hint(Btn::A, tr!("Details")), hint(Btn::X, primary)]
+            let mut h = vec![hint(Btn::A, tr!("Details"))];
+            h.extend(primary.map(|p| hint(Btn::X, p)));
+            h
         } else {
-            vec![hint(Btn::A, primary), hint(Btn::X, tr!("Details"))]
+            let mut h: Vec<Hint> = primary.map(|p| hint(Btn::A, p)).into_iter().collect();
+            h.push(hint(Btn::X, tr!("Details")));
+            h
         };
         h.push(hint(Btn::Y, tr!("Search")));
         h.extend(self.console_tab_hints());

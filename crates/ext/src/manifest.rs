@@ -656,6 +656,27 @@ pub struct CardBadge {
     pub text: Option<String>,
 }
 
+/// `[[contributes.hide]]`: a part of Heronite's interface the extension
+/// hides while it runs ([`heronite_package::ui_parts`]). The user can show
+/// each one again in Settings → Extensions → UI & Activity.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HideContribution {
+    /// A [`heronite_package::ui_parts::UiPart`] id, `action.play`.
+    pub target: String,
+    /// Hidden only while this holds, read against the extension's own
+    /// global data (never a game's).
+    #[serde(default)]
+    pub when: Option<String>,
+}
+
+impl HideContribution {
+    /// The part, once [`parse`] has checked the manifest.
+    pub fn part(&self) -> Option<heronite_package::ui_parts::UiPart> {
+        heronite_package::ui_parts::UiPart::parse(&self.target)
+    }
+}
+
 /// When a [`Moment`] happens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -730,6 +751,8 @@ pub struct Contributes {
     pub uri: bool,
     #[serde(default)]
     pub moments: Vec<Moment>,
+    #[serde(default)]
+    pub hide: Vec<HideContribution>,
 }
 
 impl Contributes {
@@ -1451,7 +1474,36 @@ fn check_contributes(c: &Contributes, data: &[DataKey]) -> Result<(), ExtError> 
         icon(&format!("{at}.icon"), b.icon.as_deref())?;
         opt_line(&format!("{at}.text"), b.text.as_deref(), 24)?;
     }
-    Ok(())
+    check_hide(&c.hide)
+}
+
+fn check_hide(hide: &[HideContribution]) -> Result<(), ExtError> {
+    if hide.len() > MAX_CONTRIBUTIONS {
+        return Err(err(format!("contributes.hide lists more than {MAX_CONTRIBUTIONS} parts")));
+    }
+    for h in hide {
+        if h.part().is_none() {
+            // Checked as shown, so the error quotes it safely; no part's id
+            // changes by being shown.
+            let why = heronite_package::ui_parts::check(&shown(&h.target)).err().unwrap_or_default();
+            return Err(err(format!("contributes.hide.target: {why}")));
+        }
+        let at = format!("contributes.hide.{}.when", h.target);
+        expression(&at, h.when.as_deref())?;
+        if h.when.as_deref().is_some_and(reads_game) {
+            return Err(err(format!(
+                "{at} reads a game; what is hidden is the same for every game, so it may read only the extension's data"
+            )));
+        }
+    }
+    unique("contributes.hide", hide.iter().map(|h| h.target.as_str()))
+}
+
+/// Whether an expression names a game's flag (`game.installed`), as opposed
+/// to a key that merely ends in `game.`.
+fn reads_game(expr: &str) -> bool {
+    expr.match_indices("game.")
+        .any(|(i, _)| expr[..i].chars().next_back().is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '_' || c == '.')))
 }
 
 fn check_status_binds(settings: &SettingsSchema, data: &[DataKey]) -> Result<(), ExtError> {

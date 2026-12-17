@@ -86,11 +86,14 @@ enum SpotAct {
     Options,
 }
 
-/// The buttons the theme gives the actions row, in order.
-fn actions() -> &'static [SpotAct] {
-    match look::theme().layouts.spotlight_actions {
-        SpotActions::Full => &[SpotAct::Play, SpotAct::Options, SpotAct::Status, SpotAct::Favourite],
-        SpotActions::Play => &[SpotAct::Play, SpotAct::Options, SpotAct::Favourite],
+/// The buttons the theme gives the actions row, in order; without Play
+/// when the game's Play or Install is hidden (`action.play`, `action.install`).
+fn actions(hide_play: bool) -> &'static [SpotAct] {
+    match (look::theme().layouts.spotlight_actions, hide_play) {
+        (SpotActions::Full, false) => &[SpotAct::Play, SpotAct::Options, SpotAct::Status, SpotAct::Favourite],
+        (SpotActions::Full, true) => &[SpotAct::Options, SpotAct::Status, SpotAct::Favourite],
+        (SpotActions::Play, false) => &[SpotAct::Play, SpotAct::Options, SpotAct::Favourite],
+        (SpotActions::Play, true) => &[SpotAct::Options, SpotAct::Favourite],
     }
 }
 
@@ -480,7 +483,7 @@ impl CollectionView {
     /// The buttons of the actions row for `g`.
     fn spotlight_actions(&self, g: &CollectionGame, focused: Option<usize>) -> Div {
         let (label, play_icon) = self.primary_state(g);
-        let buttons = actions().iter().enumerate().map(|(i, act)| {
+        let buttons = actions(self.primary_hidden(&g.key)).iter().enumerate().map(|(i, act)| {
             let on = focused == Some(i);
             let id = ("spot-act", i);
             let el = match act {
@@ -624,6 +627,7 @@ impl CollectionView {
         let game_key = found.get(index).cloned();
         self.console_focus_game(Some(game_key.clone().unwrap_or_else(|| found[0].clone())), cx);
         let game = game_key.as_ref().and_then(|k| self.lib.as_ref()?.get(k)).cloned();
+        let hide_play = game_key.as_ref().is_some_and(|k| self.primary_hidden(k));
         let shape = match &game {
             Some(g) => {
                 let logo = self.spot_has_logo(g, view_w, host, window);
@@ -718,7 +722,7 @@ impl CollectionView {
         let from = nav.from;
         let focus = Focus {
             zone,
-            action: nav.action.min(actions().len() - 1),
+            action: nav.action.min(actions(hide_play).len() - 1),
             media: nav.media,
             mid: nav.mid,
             link: nav.link,
@@ -1505,9 +1509,10 @@ impl CollectionView {
         if self.shot_viewer_pad(pad) {
             return true;
         }
-        let nav = &self.spot_nav(host);
-        let index = nav.index.min(n);
+        let index = self.spot_nav(host).index.min(n);
         let game = found.get(index).cloned();
+        let hide_play = game.as_ref().is_some_and(|k| self.primary_hidden(k));
+        let nav = &self.spot_nav(host);
         // On the row A and X do what the theme's `nav.aButton` says.
         let pad = if game_page || nav.zone != Zone::Row || game.is_none() { pad } else { row_pad(pad, play_first()) };
         if pad == Pad::Y && !game_page {
@@ -1550,14 +1555,15 @@ impl CollectionView {
             (Zone::Row, Pad::A) => self.console_open_library(window, cx),
             (Zone::Row, _) => return false,
             (Zone::Actions, Pad::Left) => nav.action = nav.action.saturating_sub(1),
-            (Zone::Actions, Pad::Right) => nav.action = (nav.action + 1).min(actions().len() - 1),
+            (Zone::Actions, Pad::Right) => nav.action = (nav.action + 1).min(actions(hide_play).len() - 1),
             // The game page has nothing above its buttons: B leaves it.
             (Zone::Actions, Pad::Up) if game_page => {}
             (Zone::Actions, Pad::B) if game_page => return false,
             (Zone::Actions, Pad::Up | Pad::B) => nav.zone = Zone::Row,
             (Zone::Actions, Pad::A) => {
                 let (Some(key), at) = (game, nav.action) else { return true };
-                self.spotlight_act(host, &key, actions()[at.min(actions().len() - 1)], window, cx);
+                let row = actions(hide_play);
+                self.spotlight_act(host, &key, row[at.min(row.len() - 1)], window, cx);
             }
             // ↓ from the buttons: the left column's first section, else the sidebar.
             (Zone::Actions, Pad::Down) => {
@@ -1684,10 +1690,14 @@ impl CollectionView {
             return h;
         }
         let game = found.get(nav.index).and_then(|k| self.lib.as_ref()?.get(k));
-        let primary = game.map_or(tr!("Play"), |g| self.primary_label(g));
+        let primary = match game {
+            Some(g) => self.primary_hint(&g.key),
+            None => Some(tr!("Play")),
+        };
         // The row with A to play (`nav.aButton`): A plays, X opens the buttons.
         if nav.zone == Zone::Row && game.is_some() && play_first() {
-            let mut h = vec![hint(Btn::A, primary), hint(Btn::X, tr!("Actions")), hint(Btn::Y, tr!("Search"))];
+            let mut h: Vec<Hint> = primary.map(|p| hint(Btn::A, p)).into_iter().collect();
+            h.extend([hint(Btn::X, tr!("Actions")), hint(Btn::Y, tr!("Search"))]);
             h.extend(self.console_tab_hints());
             return h;
         }
@@ -1701,7 +1711,7 @@ impl CollectionView {
         };
         let mut h = vec![hint(Btn::A, a)];
         if game.is_some() {
-            h.push(hint(Btn::X, primary));
+            h.extend(primary.map(|p| hint(Btn::X, p)));
         }
         if nav.zone == Zone::Row {
             h.push(hint(Btn::Y, tr!("Search")));

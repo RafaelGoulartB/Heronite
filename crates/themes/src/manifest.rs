@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use heronite_data::appearance::{Corners, CoverHover, CoverLabel, Density};
 use heronite_data::ui_state::{DrawerMode, GridGap, GRID_COLUMNS};
 use heronite_package::id::{check_text, https_url, valid_id};
+use heronite_package::ui_parts::{self, UiPart};
 use serde_json::Value as Json;
 use toml::{Table, Value};
 
@@ -349,6 +350,15 @@ impl Default for ThemeExtensionsConfig {
     }
 }
 
+/// `[interface]`: how the theme changes Heronite's own interface, beyond
+/// its looks. Applies while the theme is active, whatever its variant and
+/// options, and whether or not it has `layouts/`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ThemeInterface {
+    /// `hide`: the parts it hides, each once, in the manifest's order.
+    pub hide: Vec<UiPart>,
+}
+
 /// What a variant or an option's state changes: colours of a scheme and
 /// tokens.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
@@ -470,6 +480,7 @@ pub struct ThemeManifest {
     pub start: StartView,
     pub grid: ThemeGridConfig,
     pub extensions: ThemeExtensionsConfig,
+    pub interface: ThemeInterface,
     pub variants: Vec<VariantSpec>,
     pub options: Vec<OptionSpec>,
 }
@@ -557,6 +568,7 @@ const TOP_KEYS: &[&str] = &[
     "start",
     "grid",
     "extensions",
+    "interface",
     "variants",
     "options",
 ];
@@ -789,6 +801,10 @@ impl Reader {
             Some(v) => self.extensions(as_table(v, "extensions")?)?,
             None => ThemeExtensionsConfig::default(),
         };
+        let interface = match t.get("interface") {
+            Some(v) => self.interface(as_table(v, "interface")?)?,
+            None => ThemeInterface::default(),
+        };
 
         let variants = match t.get("variants") {
             None => Vec::new(),
@@ -851,6 +867,7 @@ impl Reader {
             start,
             grid,
             extensions,
+            interface,
             variants,
             options,
         })
@@ -1137,6 +1154,26 @@ impl Reader {
         Ok(ThemeExtensionsConfig { supports, auto_place })
     }
 
+    fn interface(&mut self, t: &Table) -> Result<ThemeInterface, ThemeError> {
+        self.unknown(t, "interface", &["hide"]);
+        let hide = match t.get("hide") {
+            None => Vec::new(),
+            Some(Value::Array(items)) => {
+                let mut out: Vec<UiPart> = Vec::new();
+                for v in items {
+                    let id = as_str(v, "interface.hide")?;
+                    let part = ui_parts::check(id).map_err(|e| bad(format!("interface.hide: {}", heronite_package::id::one_line(&e))))?;
+                    if !out.contains(&part) {
+                        out.push(part);
+                    }
+                }
+                out
+            }
+            Some(_) => return Err(bad("interface.hide must be a list of parts (\"action.play\", \"game.overview\", ...)")),
+        };
+        Ok(ThemeInterface { hide })
+    }
+
     fn look(&mut self, t: &Table) -> Result<LookPreset, ThemeError> {
         self.unknown(t, "look", &["cover_corners", "density", "cover_hover", "cover_label", "cover_stores", "cover_badges"]);
         fn pick<T: Copy>(
@@ -1290,5 +1327,23 @@ label = "Sharp"
         assert!(parse(&with("[[options]]\nid = \"a\"\nlabel = \"x\"\ntype = \"slider\"\ndefault = 1\n")).is_err());
         let bad_default = "[[options]]\nid = \"a\"\nlabel = \"x\"\ntype = \"select\"\ndefault = \"z\"\n[[options.choices]]\nid = \"b\"\nlabel = \"B\"\n[[options.choices]]\nid = \"c\"\nlabel = \"C\"\n";
         assert!(parse(&with(bad_default)).unwrap_err().to_string().contains("default"));
+    }
+
+    #[test]
+    fn interface_hides_parts_from_the_shared_list() {
+        assert_eq!(parse(MINIMAL).unwrap().interface, ThemeInterface::default());
+        let (m, warnings) =
+            ThemeManifest::parse_with_warnings(&with("[interface]\nhide = [\"game.hltb\", \"card.caption\", \"game.hltb\"]\ntabs = 1\n"))
+                .unwrap();
+        assert_eq!(m.interface.hide, [UiPart::Hltb, UiPart::CardCaption], "each once, in order");
+        assert_eq!(warnings, ["unknown key interface.tabs left out"]);
+
+        let err = |extra: &str| parse(&with(extra)).unwrap_err().to_string();
+        assert!(err("[interface]\nhide = [\"game.trailer\"]")
+            .contains("interface.hide: \"game.trailer\" is not a part Heronite can hide; one of: action.play"));
+        assert!(err("[interface]\nhide = [\"search.box\"]").contains("\"search.box\" cannot be hidden"));
+        assert!(err("[interface]\nhide = \"action.play\"").contains("interface.hide must be a list"));
+        assert!(err("[interface]\nhide = [1]").contains("interface.hide must be text"));
+        assert!(parse(&format!("interface = 1\n{MINIMAL}")).unwrap_err().to_string().contains("interface must be a table"));
     }
 }

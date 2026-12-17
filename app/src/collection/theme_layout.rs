@@ -64,8 +64,9 @@ pub(super) struct CardPlan {
 
 #[derive(Default)]
 pub(super) struct CardPlanCache {
-    /// The theme's epoch, the extensions' data epoch, the scheme and the card geometry.
-    key: Option<(u64, u64, BaseScheme, u32, u32, bool, u32)>,
+    /// The theme's epoch, the extensions' data epoch, the hidden parts'
+    /// epoch, the scheme and the card geometry.
+    key: Option<(u64, u64, u64, BaseScheme, u32, u32, bool, u32)>,
     drawn: Option<Drawn>,
     tree: Option<Arc<LayoutTree>>,
     flag_mask: u8,
@@ -92,6 +93,7 @@ impl CardPlanCache {
         let key = (
             theme::pack::epoch(),
             crate::services::extensions::epoch(),
+            crate::ui::hidden_parts::epoch(),
             drawn.scheme,
             card_w.to_bits(),
             vw.to_bits(),
@@ -136,7 +138,9 @@ impl CardPlanCache {
         ctx.game_favourite = (flags & (1 << 3)) != 0;
         let root = tree.evaluate(&ctx);
         let no_tabs = HashMap::new();
-        let contents = collect(&root, LayoutTarget::Card, &no_tabs);
+        let mut contents = collect(&root, LayoutTarget::Card, &no_tabs);
+        // A hidden part is not built (and the status dot not looked up).
+        contents.widgets.retain(|w| !crate::ui::hidden_parts::widget_hidden(w));
         let slots = measure(&root, card_w, LayoutTarget::Card, &no_tabs);
         // `$tile` in a card is the covers' corners of Settings → Appearance
         // (`fallback_radius`), so a theme's cards follow Square / Soft / Round.
@@ -230,7 +234,7 @@ fn tab_has_content(tab: &TabNode, avail: Option<&HashSet<String>>) -> bool {
         c.visit(&mut |n| match n {
             LayoutNode::Widget { id, .. } => {
                 has_widget = true;
-                if avail.contains(id) {
+                if avail.contains(id) && !crate::ui::hidden_parts::widget_hidden(id) {
                     has_available = true;
                 }
             }
@@ -894,6 +898,11 @@ impl<'a> Renderer<'a> {
                 Some(self.styled(div().flex_none().w_full().h(px(1.)).bg(theme::row_separator()), style).into_any_element())
             }
             LayoutNode::Widget { id, style } => {
+                // Hidden (`[interface] hide`, `[[contributes.hide]]`): no
+                // room, as a widget with nothing to show.
+                if crate::ui::hidden_parts::widget_hidden(id) {
+                    return None;
+                }
                 let el = match self.widgets.remove(id.as_str()) {
                     Some(el) => el,
                     None if id == "card.ext_badges" && self.target == LayoutTarget::Card => {

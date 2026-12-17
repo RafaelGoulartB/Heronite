@@ -18,6 +18,9 @@ pub enum Contribution {
     CardBadge,
     /// A widget, for each place it may be drawn in.
     Widget(WidgetTarget),
+    /// A part of the interface it hides (`[[contributes.hide]]`, the
+    /// target as the local id); switched off, the part shows again.
+    Hide,
 }
 
 /// The slot (the key of `UiState.ext_slots`) and the item id inside it (what `hidden` and `order` hold) of the contribution `local_id` of `ext_id`.
@@ -35,6 +38,7 @@ pub fn contribution_slot(kind: Contribution, ext_id: &str, local_id: &str) -> (&
         Contribution::Widget(WidgetTarget::Drawer) => "drawer.panels",
         Contribution::Widget(WidgetTarget::Shell) => "shell.widgets",
         Contribution::Widget(WidgetTarget::Console) => "console.widgets",
+        Contribution::Hide => "ui.hide",
     };
     (slot, format!("ext:{ext_id}.{local_id}"))
 }
@@ -52,12 +56,15 @@ pub fn seed_prefs(ui: &BTreeMap<String, ExtSlotPrefs>) {
     let mut guard = PREFS.write().unwrap_or_else(|e| e.into_inner());
     if guard.is_none() {
         *guard = Some(ui.clone());
+        drop(guard);
+        crate::ui::hidden_parts::rebuild_ext();
     }
 }
 
 /// Sets the shared prefs (Settings → Extensions → UI & Activity).
 pub fn set_prefs(prefs: BTreeMap<String, ExtSlotPrefs>) {
     *PREFS.write().unwrap_or_else(|e| e.into_inner()) = Some(prefs);
+    crate::ui::hidden_parts::rebuild_ext();
 }
 
 /// The shared prefs (empty before anything seeded them).

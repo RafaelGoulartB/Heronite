@@ -3,6 +3,7 @@ use std::rc::Rc;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_images::Variant;
+use heronite_package::ui_parts::UiPart;
 use heronite_themes::layout::{LayoutTarget, LayoutTree};
 
 use super::grid::DRAWER_INSET;
@@ -13,6 +14,7 @@ use super::vm::FocusVm;
 use super::{focus, whole_cover, CollectionView};
 use crate::theme;
 use crate::ui::controls::{button, close_button, ButtonKind};
+use crate::ui::hidden_parts::hidden;
 use heronite_i18n::tr;
 
 const PAD: f32 = 22.;
@@ -135,8 +137,8 @@ impl CollectionView {
         let status = self.focus_status_row(&vm, vh, cx);
         let left_off = self.left_off_card(&vm.key, cx);
         let numbers = self.drawer_numbers(&vm);
-        let rating = self.rating_row(&vm.key, cx);
-        let facts = self.facts_card(&vm, cx);
+        let rating = (!hidden(UiPart::Rating)).then(|| self.rating_row(&vm.key, cx));
+        let facts = (!hidden(UiPart::QuickFacts)).then(|| self.facts_card(&vm, cx));
         let copies = self.copies_card(&vm.key, cx);
 
         let covers = self.focus_covers(&vm, scale);
@@ -202,11 +204,11 @@ impl CollectionView {
                             .gap(px(12.))
                             .child(play)
                             .children(health)
-                            .child(status)
+                            .children(status)
                             .children(left_off)
                             .child(numbers)
-                            .child(rating)
-                            .child(facts)
+                            .children(rating)
+                            .children(facts)
                             .children(copies)
                             .child(div().mt(px(14.)).child(details))
                             .child(div().mt(px(10.)).flex().justify_center().child(open_page)),

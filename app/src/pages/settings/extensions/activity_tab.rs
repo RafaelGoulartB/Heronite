@@ -109,6 +109,19 @@ fn collect_contributions(ext_id: &str, c: &Contributes) -> Vec<UiContribItem> {
             detail: Some(b.from.clone()),
         });
     }
+    // On: the part is hidden; off, the user shows it again.
+    for h in &c.hide {
+        let Some(part) = h.part() else { continue };
+        out.push(UiContribItem {
+            slots: one(Contribution::Hide, &h.target),
+            kind_label: tr!("Hides this part of Heronite"),
+            title: crate::ui::hidden_parts::label(part).to_owned(),
+            detail: Some(match &h.when {
+                Some(when) => format!("{} \u{b7} when {when}", h.target),
+                None => h.target.clone(),
+            }),
+        });
+    }
     out
 }
 

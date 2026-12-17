@@ -213,6 +213,9 @@ impl CollectionView {
     }
 
     pub(super) fn copies_card(&self, key: &SharedString, cx: &mut Context<Self>) -> Option<Div> {
+        if crate::ui::hidden_parts::hidden(heronite_package::ui_parts::UiPart::Copies) {
+            return None;
+        }
         let lib = self.lib.as_ref()?;
         let group = lib.copies.get(key);
         let suggested: Vec<_> = lib.copies.suggested(key).iter().filter_map(|k| lib.get(k).cloned()).collect();

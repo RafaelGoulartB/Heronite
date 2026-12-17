@@ -4,12 +4,14 @@ use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::{FacetKind, InstallFilter};
+use heronite_package::ui_parts::UiPart;
 
 use super::view_menu::Pick;
 use super::CollectionView;
 use crate::icons::Icon;
 use crate::theme;
 use crate::ui::dropdown::{dropdown, Align, PART_BUTTON};
+use crate::ui::hidden_parts::hidden;
 use crate::ui::window_controls;
 use crate::ui::{icon, tool_button_base};
 use heronite_i18n::tr;
@@ -255,6 +257,9 @@ impl CollectionView {
     }
 
     pub(super) fn header_widget(&mut self, id: &str, w: f32, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if crate::ui::hidden_parts::widget_hidden(id) {
+            return None;
+        }
         Some(match id {
             "nav.menu_button" => self.nav_dropdown(cx).into_any_element(),
             "search.box" => div().flex().flex_none().w(px(w.clamp(180., 360.))).child(self.search_box(window, cx)).into_any_element(),
@@ -318,19 +323,24 @@ impl CollectionView {
             self.ui.ext_slots = shared;
         }
         crate::ui::hui::pictures::sync_library(self.lib.as_ref(), &self.cover_chains, cx);
-        let view = self.view_dropdown(cx);
-        let view = self.view_button_group(view, cx);
+        // `[interface] hide` and `[[contributes.hide]]` take these away.
+        let (quick_on, pills) = (!hidden(UiPart::QuickToolbar), !hidden(UiPart::StatusPills));
+        let view = (!hidden(UiPart::FilterButton)).then(|| {
+            let view = self.view_dropdown(cx);
+            self.view_button_group(view, cx)
+        });
         let (nav, search, onboarding) = (self.nav_dropdown(cx), self.search_box(window, cx), self.onboarding_button(cx));
         // Spans the list column (up to its border) so the search reads as
         // the list's own.
-        let left = self.header_left((list_w - 24.).max(300.), move |el, t| el.child(nav).child(search).child(view(t)));
+        let left = self.header_left((list_w - 24.).max(300.), move |el, t| el.child(nav).child(search).children(view.map(|v| v(t))));
         let widths = self.quick_widths(window);
         // "Getting started" follows the quick controls in their lane.
         let reserved = if onboarding.is_some() { f32::from(theme::TOOL_BTN) + super::toolbar::GAP } else { 0. };
-        let shown = self.quick_fit(&widths, &self.chip_widths(window), reserved);
-        let chips = self.filter_chips(shown, window, cx);
-        let quick = self.quick_toolbar(shown.controls, &widths, window, cx);
-        let pins = self.pinned_groups(shown.pins, &widths, window, cx);
+        // With no quick toolbar, no chip is shown there instead.
+        let shown = if quick_on { self.quick_fit(&widths, &self.chip_widths(window), reserved) } else { super::toolbar::Shown::default() };
+        let chips = if hidden(UiPart::FilterChips) { Vec::new() } else { self.filter_chips(shown, window, cx) };
+        let quick = self.quick_toolbar(shown.controls, &widths, window, cx).filter(|_| quick_on);
+        let pins = self.pinned_groups(shown.pins, &widths, window, cx).filter(|_| quick_on);
         // This flex lane has zero basis and min-width: its children cannot
         // change its allocation.
         let watch = self.quick_lane_watch(cx);
@@ -370,14 +380,14 @@ impl CollectionView {
                         .children(chips.into_iter().map(|chip| chip.occlude())),
                     ),
             )
-            .children(self.ffmpeg_pill(cx))
-            .children(self.steam_pill(cx))
-            .children(self.update_pill(cx))
-            .children(self.downloads_pill(window, cx))
-            .children(self.ext_status_pills())
+            .children(self.ffmpeg_pill(cx).filter(|_| pills))
+            .children(self.steam_pill(cx).filter(|_| pills))
+            .children(self.update_pill(cx).filter(|_| pills))
+            .children(self.downloads_pill(window, cx).filter(|_| pills))
+            .children(if pills { self.ext_status_pills() } else { Vec::new() })
             .children(self.ext_header_actions_row(cx))
-            .child(self.view_mode_controls(window, cx))
-            .children(self.metadata_pill(window, cx))
+            .children((!hidden(UiPart::ModeSwitch)).then(|| self.view_mode_controls(window, cx)))
+            .children(self.metadata_pill(window, cx).filter(|_| pills))
             .children(window_controls::controls(window, cx))
     }
 

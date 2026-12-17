@@ -173,3 +173,35 @@ fn only_a_file_pick_may_grant_its_parent() {
     let text = format!("{}{setting}", edit(CUSTOM_IMPORTER, "pick = [", &format!("pick = [\n  {exe}")));
     assert_refused(&text, "a file setting cannot hold");
 }
+
+#[test]
+fn hidden_parts_are_checked_against_the_shared_list() {
+    let hide = |rows: &[(&str, Option<&str>)]| {
+        let mut text = MINIMAL.to_owned();
+        for (target, when) in rows {
+            text.push_str(&format!("\n[[contributes.hide]]\ntarget = \"{target}\"\n"));
+            if let Some(when) = when {
+                text.push_str(&format!("when = \"{when}\"\n"));
+            }
+        }
+        text
+    };
+    let m = parse(&hide(&[("action.play", Some("data.viewer")), ("nav.downloads", None)])).unwrap();
+    assert_eq!(m.contributes.hide.len(), 2);
+    assert_eq!(m.contributes.hide[0].part(), Some(heronite_package::ui_parts::UiPart::Play));
+    assert_eq!(m.contributes.hide[0].when.as_deref(), Some("data.viewer"));
+    assert!(m.contributes.hide[1].when.is_none());
+
+    assert_refused(&hide(&[("action.delete", None)]), "is not a part Heronite can hide; one of: action.play");
+    assert_refused(&hide(&[("nav.settings", None)]), "\"nav.settings\" cannot be hidden");
+    assert_refused(&hide(&[("search.box", None)]), "cannot be hidden");
+    assert_refused(&hide(&[("action.play", None), ("action.play", Some("data.x"))]), "contributes.hide: \"action.play\" is given twice");
+    assert_refused(&hide(&[("action.play", Some("game.installed"))]), "reads a game");
+    assert_refused(&hide(&[("action.play", Some("!game.favourite"))]), "reads a game");
+    assert!(parse(&hide(&[("action.play", Some("data.endgame.on"))])).is_ok(), "a key ending in game. is not a game's flag");
+    assert_refused(&hide(&[("action.play", Some(&"x".repeat(201)))]), "contributes.hide.action.play.when");
+    assert_refused(&with(MINIMAL, "[[contributes.hide]]\ntarget = \"action.play\"\nwhere = \"x\""), "unknown field");
+
+    let many: Vec<(&str, Option<&str>)> = (0..=MAX_CONTRIBUTIONS).map(|_| ("action.play", None)).collect();
+    assert_refused(&hide(&many), "contributes.hide lists more than 32 parts");
+}

@@ -225,3 +225,25 @@ fn a_parent_pick_grants_the_chosen_files_folder() {
     store.retain_allowed(&own).unwrap();
     assert!(store.handle(&granted.handle).is_none());
 }
+
+#[test]
+fn hidden_parts_are_one_low_line_and_a_new_one_waits_for_the_user() {
+    let base = "api = 1\nid = \"viewer\"\nname = \"Viewer\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n\n[[contributes.hide]]\ntarget = \"action.play\"\n";
+    let both = format!("{base}\n[[contributes.hide]]\ntarget = \"nav.downloads\"\nwhen = \"data.viewer\"\n");
+    let m = parse(&both).unwrap();
+    let items = summary(&m);
+    let hides: Vec<&PermissionItem> = items.iter().filter(|i| i.key.starts_with("ui.hide.")).collect();
+    assert_eq!(hides.iter().map(|i| i.key.as_str()).collect::<Vec<_>>(), ["ui.hide.action.play", "ui.hide.nav.downloads"]);
+    assert!(hides.iter().all(|i| i.kind == ItemKind::Permission && i.level == RiskLevel::Low));
+    assert_eq!(hides[0].title, "Hides parts of Heronite: Play, the Downloads page");
+    let lines = merged(&items);
+    let line = lines.iter().find(|l| l.item.key.starts_with("ui.hide.")).unwrap();
+    assert_eq!((line.keys.len(), line.area), (2, Area::Interface));
+    assert_eq!(risk_level(&m), RiskLevel::Low, "no Sensitive access mark");
+
+    let diff = PermissionDiff::between(&parse(base).unwrap(), &m);
+    assert_eq!(diff.added.iter().map(|i| i.key.as_str()).collect::<Vec<_>>(), ["ui.hide.nav.downloads"]);
+    assert!(diff.needs_approval());
+    let back = PermissionDiff::between(&m, &parse(base).unwrap());
+    assert!(!back.needs_approval(), "showing a part again needs no approval");
+}

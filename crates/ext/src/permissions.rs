@@ -304,6 +304,21 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
     if p.ui.layout {
         out.push(item("ui.layout", Low, "Changes how the library is laid out", "grid and view options"));
     }
+    // One item per part, so an update that hides one more waits for the
+    // user; they read the same, so the installer shows one line. Low: it
+    // only changes how Heronite looks, and each part can be shown again.
+    let hidden: Vec<_> = m.contributes.hide.iter().filter_map(|h| h.part()).collect();
+    if !hidden.is_empty() {
+        let title = format!("Hides parts of Heronite: {}", heronite_package::ui_parts::describe(&hidden));
+        for part in &hidden {
+            out.push(item(
+                format!("ui.hide.{}", part.id()),
+                Low,
+                title.clone(),
+                "you can show each again in Settings → Extensions → UI & Activity",
+            ));
+        }
+    }
     if m.memory > DEFAULT_MEMORY {
         out.push(item("memory", Low, format!("Uses up to {} MB of memory", m.memory / (1024 * 1024)), "more than the usual 32 MB"));
     }

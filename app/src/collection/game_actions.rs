@@ -1,6 +1,7 @@
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::CollectionGame;
+use heronite_package::ui_parts::UiPart;
 
 use super::epic::EpicAction;
 use super::install_options::WayKind;
@@ -360,7 +361,29 @@ impl CollectionView {
                 .palette_only(),
             );
         }
+        if crate::ui::hidden_parts::any() {
+            v.retain(|i| self.action_part(game, playing, &i.action).is_none_or(|p| !crate::ui::hidden_parts::hidden(p)));
+        }
         v
+    }
+
+    /// The part (`action.play`, `action.install`, `action.uninstall`) that
+    /// hides `action` of `game` wherever it is offered; Stop and the rest
+    /// have none.
+    fn action_part(&self, game: &CollectionGame, playing: bool, action: &GameAction) -> Option<UiPart> {
+        use GameAction as A;
+        let installed = |key: &str| self.lib.as_ref().and_then(|l| l.get(key)).is_some_and(|g| g.installed);
+        match action {
+            A::Primary if playing => None,
+            A::Primary if game.installed => Some(UiPart::Play),
+            A::Primary => Some(UiPart::Install),
+            A::PlayWith(_) | A::PlayOwn | A::SteamPlay => Some(UiPart::Play),
+            A::User(id) => self.actions_of(&game.key).iter().any(|a| a.id == *id && a.plays()).then_some(UiPart::Play),
+            A::PlayCopy(copy) if installed(copy) => Some(UiPart::Play),
+            A::PlayCopy(_) | A::InstallWay(_) | A::SteamInstall | A::Epic(EpicAction::Import) => Some(UiPart::Install),
+            A::SteamUninstall | A::LocalUninstall | A::Epic(EpicAction::Uninstall) => Some(UiPart::Uninstall),
+            _ => None,
+        }
     }
 
     /// Runs `action` on the game under `key` (closing the context menu).

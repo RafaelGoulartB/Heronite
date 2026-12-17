@@ -242,9 +242,22 @@ impl CollectionView {
         self.acting_copy(key).map_or_else(|| key.clone(), |g| g.key.clone().into())
     }
 
+    /// Whether the main button of the game under `key` is hidden
+    /// (`action.play`, `action.install`): its shortcuts do nothing then.
+    /// Stop, and cancelling a launch that prepares, stay.
+    pub(super) fn primary_hidden(&self, key: &str) -> bool {
+        if !crate::ui::hidden_parts::any() {
+            return false;
+        }
+        let Some(game) = self.acting_copy(key) else { return false };
+        !self.playing.contains_key(&game.app_name)
+            && !self.preparing.contains_key(&game.app_name)
+            && crate::ui::hidden_parts::primary_hidden(game.installed)
+    }
+
     /// Card play button / focus primary button.
     pub(super) fn primary_action(&mut self, key: &str, cx: &mut Context<Self>) {
-        if self.ask_which_version(key, cx) {
+        if self.primary_hidden(key) || self.ask_which_version(key, cx) {
             return;
         }
         self.play_copy_now(key, cx);
