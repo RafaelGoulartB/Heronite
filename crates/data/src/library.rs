@@ -391,6 +391,9 @@ struct RawGame {
     command: Option<String>,
     #[serde(rename = "heroniteWorkingDir")]
     working_dir: Option<String>,
+    /// Kept in `GameInfo::rest`: the address a browser game (or a store extension's `uri` or `steam` game) opens.
+    #[serde(rename = "browserUrl")]
+    browser_url: Option<String>,
 }
 
 #[derive(Debug, Default, serde::Deserialize)]
@@ -442,6 +445,9 @@ impl From<RawGame> for GameInfo {
                 }
                 if let Some(d) = g.working_dir.filter(|s| !s.trim().is_empty()) {
                     rest.insert(crate::sideload::WORKING_DIR_KEY.to_string(), Value::String(d));
+                }
+                if let Some(url) = g.browser_url.filter(|s| !s.trim().is_empty()) {
+                    rest.insert("browserUrl".to_string(), Value::String(url));
                 }
                 rest
             },
@@ -998,6 +1004,24 @@ mod tests {
         assert!(lib.games.is_empty());
         assert_eq!(lib.statuses.len(), 9);
         assert!(!lib.changed_on_disk());
+    }
+
+    #[test]
+    fn a_browser_game_keeps_its_address() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        fs::create_dir_all(paths.sideload_library().parent().unwrap()).unwrap();
+        fs::write(
+            paths.sideload_library(),
+            r#"{"games":[
+              {"runner":"sideload","app_name":"web","title":"Web","install":{"platform":"Browser"},"browserUrl":"https://play.example.org"},
+              {"runner":"sideload","app_name":"none","title":"None","install":{"platform":"Browser"},"browserUrl":""}]}"#,
+        )
+        .unwrap();
+        let lib = Library::load(&paths).unwrap();
+        let url = |key: &str| lib.get(key).unwrap().game.rest.get("browserUrl").cloned();
+        assert_eq!(url("sideload_web"), Some(Value::String("https://play.example.org".into())));
+        assert_eq!(url("sideload_none"), None);
     }
 
     #[test]

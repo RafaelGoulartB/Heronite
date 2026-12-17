@@ -145,6 +145,10 @@ fn build_sideload(
     // 2. Local executables (tryLaunchNativeLocalGame, else Heroic's launchGame).
     if is_executable_game(game, meta) {
         if is_browser_game(game) {
+            // A store extension's `steam` game keeps `steam://rungameid/<id>` as its address.
+            if let Some(app_id) = browser_url(game).and_then(steam_run_id) {
+                return steam_game_plan(ctx, probe, game, app_id);
+            }
             return build_browser(game);
         }
         return executable_plan(ctx, probe, game, meta, settings, opts);
@@ -153,18 +157,29 @@ fn build_sideload(
     // 3. Steam URI games.
     if let Some(m) = meta.filter(|m| m.launch_kind == "steam-uri") {
         if let Some(app_id) = m.steam_app_id.as_deref().filter(|s| !s.is_empty()) {
-            if let Some(command) = crate::steam_command::of(&ctx.global) {
-                let folder = crate::steam_command::folder(&ctx.global, probe, game, app_id);
-                return crate::steam_command::plan(probe, &command, app_id, folder);
-            }
-            if steam::find_steam_binary(probe).is_none() {
-                return LaunchPlan::Unavailable(steam::not_found_message());
-            }
-            let uri = steam::steam_uri("rungameid", app_id);
-            return LaunchPlan::SteamUri { app_id: app_id.to_string(), uri, extras: Default::default() };
+            return steam_game_plan(ctx, probe, game, app_id);
         }
     }
     LaunchPlan::Unavailable(tr!("This game has no launch method").into())
+}
+
+/// The Steam app id of a `steam://rungameid/<id>` address.
+fn steam_run_id(url: &str) -> Option<&str> {
+    let id = url.strip_prefix("steam://rungameid/")?.trim_end_matches('/');
+    (!id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())).then_some(id)
+}
+
+/// Starts the Steam game `app_id` through the user's Steam command, else the Steam client.
+fn steam_game_plan(ctx: &PlanContext, probe: &dyn Probe, game: &GameInfo, app_id: &str) -> LaunchPlan {
+    if let Some(command) = crate::steam_command::of(&ctx.global) {
+        let folder = crate::steam_command::folder(&ctx.global, probe, game, app_id);
+        return crate::steam_command::plan(probe, &command, app_id, folder);
+    }
+    if steam::find_steam_binary(probe).is_none() {
+        return LaunchPlan::Unavailable(steam::not_found_message());
+    }
+    let uri = steam::steam_uri("rungameid", app_id);
+    LaunchPlan::SteamUri { app_id: app_id.to_string(), uri, extras: Default::default() }
 }
 
 fn launcher_plan(probe: &dyn Probe, game: &GameInfo, meta: &LocalGameMeta) -> LaunchPlan {
