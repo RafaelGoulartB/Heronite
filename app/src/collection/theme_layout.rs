@@ -651,6 +651,12 @@ fn is_ext_widget(id: &str) -> bool {
     id.starts_with("ext:") || id.starts_with("ext.")
 }
 
+/// Whether the view of `target` builds the extensions' widgets it shows
+/// (`build_ext_widgets`), so that a placed one it did not build stays out.
+fn builds_ext_widgets(target: LayoutTarget) -> bool {
+    matches!(target, LayoutTarget::Focus | LayoutTarget::Drawer)
+}
+
 pub(super) fn inject_ext_widgets_for(
     root: &mut LayoutNode,
     target: LayoutTarget,
@@ -909,7 +915,14 @@ impl<'a> Renderer<'a> {
                         render_card_ext_badges(self.id_prefix.as_ref())?
                     }
                     None if is_ext_widget(id) => {
-                        let part = self.ext_widgets.remove(id.as_str()).or_else(|| render_cached_ext_widget(id, self.ext.as_deref()))?;
+                        let part = match self.ext_widgets.remove(id.as_str()) {
+                            Some(part) => part,
+                            // The game page and the drawer built every widget they show: one
+                            // missing is switched off, empty for this game or not for this
+                            // place, and takes no room.
+                            None if builds_ext_widgets(self.target) => return None,
+                            None => render_cached_ext_widget(id, self.ext.as_deref())?,
+                        };
                         // Framed as the page's own sections, bare in a box of the theme's.
                         super::focus::with_bare_panels(has_box_chrome(style), || super::focus::ext_section(part))
                     }
@@ -1399,7 +1412,15 @@ mod tests {
 
     use heronite_themes::layout::{parse_layout, EvalCtx, LayoutTarget};
 
-    use super::{collect, measure, tabs_key};
+    use super::{builds_ext_widgets, collect, measure, tabs_key};
+
+    #[test]
+    fn only_the_game_page_and_the_drawer_leave_out_a_widget_they_did_not_build() {
+        assert!(builds_ext_widgets(LayoutTarget::Focus));
+        assert!(builds_ext_widgets(LayoutTarget::Drawer));
+        assert!(!builds_ext_widgets(LayoutTarget::Shell));
+        assert!(!builds_ext_widgets(LayoutTarget::Card));
+    }
 
     fn tree(target: LayoutTarget, xml: &str, options: &[&str]) -> heronite_themes::LayoutTree {
         parse_layout(target, xml, options).expect("the test layout reads").0
