@@ -14,6 +14,7 @@ mod lists;
 mod off;
 mod revocations;
 mod settings;
+mod store_emulated;
 mod surfaces;
 
 use std::cell::Cell;
@@ -47,6 +48,7 @@ pub use lists::{Inspected, ListsState};
 pub use off::{any_enabled, off_for_this_run, set_off_for_this_run, OffExt, OffReason, DISABLE_ENV};
 #[allow(unused_imports, reason = "Settings → Extensions reaches it through here")]
 pub use settings::SettingsView;
+pub(crate) use store_emulated::{missing_emulator, store_rom_present};
 pub use surfaces::{ActiveSurface, ActiveSurfaceId};
 
 /// Heronite's own list of general extensions (`HERONITE_GENERAL_EXTENSIONS_INDEX` replaces it, see [`lists`]).

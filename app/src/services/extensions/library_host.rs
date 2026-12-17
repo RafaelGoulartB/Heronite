@@ -12,8 +12,8 @@ use heronite_data::smart_groups::{Facts, SmartGroups};
 use heronite_data::{AppPaths, DataPaths};
 use heronite_ext::hui::Tone;
 use heronite_ext::library_host::{
-    AchievementRecord, GameQuery, GameRecord, GridPolicyPatch, HardwareInfo, LibraryChange, LibraryHost, NamedItem, NotificationRequest,
-    PeriodStats, PermissionRequest, PickRequest, SaveAsRequest, SessionRecord, SideloadSpec, WebLoginRequest,
+    AchievementRecord, EmulatorInfo, GameQuery, GameRecord, GridPolicyPatch, HardwareInfo, LibraryChange, LibraryHost, NamedItem,
+    NotificationRequest, PeriodStats, PermissionRequest, PickRequest, SaveAsRequest, SessionRecord, SideloadSpec, WebLoginRequest,
 };
 use heronite_ext::store_sync::{StoreGameEntry, StoreSyncReport};
 use heronite_ext::{EventCause, UndoEntry};
@@ -411,6 +411,10 @@ impl LibraryHost for AppLibraryHost {
         static HARDWARE: OnceLock<HardwareInfo> = OnceLock::new();
         let info = HARDWARE.get_or_init(|| crate::pages::settings::sysinfo::hardware_info(&crate::pages::settings::sysinfo::gather()));
         Ok(Some(info.clone()))
+    }
+
+    fn list_emulators(&self) -> Result<Vec<EmulatorInfo>, String> {
+        super::store_emulated::list_emulators(&self.paths)
     }
 
     fn apply_batch(&self, ext_id: &str, label: &str, changes: Vec<LibraryChange>) -> Result<UndoEntry, String> {

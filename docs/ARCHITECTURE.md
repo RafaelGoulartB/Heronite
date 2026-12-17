@@ -342,6 +342,24 @@ the menus and "Ask how to play" follow that order and names. A game listed in th
   never follow links the sandbox could have planted. bubblewrap must create
   a user namespace (`--unshare-user`, checked once it works and then kept):
   the running sandbox is found by it, for at most `sandbox::FOUND_WITHIN`.
+- **Store extensions' games** (`store.sync`, `app/src/services/extensions/library_write.rs`
+  and `store_emulated.rs`): each is a sideload entry under its deterministic
+  `ext-<store>-<hash>` app name, its overlay `source = "ext:<store>"` and
+  `pluginId` the extension's. An `exec` game goes through
+  `heronite_data::sideload::save_games`; a `uri` or `steam` one is a browser
+  game whose `browserUrl` (kept by the library load) opens in the browser,
+  or through Steam for `steam://rungameid/<id>` (`plan::build`); an
+  `emulator` one is written by `heronite_emulation::import::emulated_entry`
+  and `write_emulated_entries`, as the ROM scan writes the games it finds
+  (never through `save_games`, which takes a game with no program of its
+  own for one that cannot start), its ROM confined to the folder the
+  extension was granted by the broker. The overlay keeps the launch as the
+  store gave it (`extLaunch`: emulator, profile, folder handle, ROM path,
+  and what the user lacks when the emulator or profile is unknown) and its
+  install plan (`extInstallPlan`). The ROM scan leaves these games and
+  their ROMs alone (`scan::store_owned`); `install_state` keeps the
+  store's `installed` for a game with no program of its own, and follows
+  the ROM for an emulated one.
 - **heronite-epic:** `cmd` runs legendary. `manager` + `queue` are the
   download queue (`store/download-manager.json`), shared by every store: an
   element's `params.runner` picks the job (legendary, gogdl or nile), and

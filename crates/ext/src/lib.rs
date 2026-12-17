@@ -53,7 +53,7 @@ pub use package::{asset_path, AssetKind, ExtPackage};
 pub use permissions::{GrantStore, GrantedPick, HandleId, PermissionDiff, PermissionItem, RiskLevel};
 pub use storage::{ExtKvStore, ExtSettingsStore, FieldDelta, SecretRegistry, UndoEntry, UndoJournal};
 pub use store::{ExtStore, InstallOrigin, InstallRecord, Kept};
-pub use store_sync::{ext_store_app_name, InstallPlan, RemovedStoreGames, StoreGameEntry, StoreLaunchKind, StoreSyncReport};
+pub use store_sync::{ext_store_app_name, InstallPlan, NotPlayable, RemovedStoreGames, StoreGameEntry, StoreLaunchKind, StoreSyncReport};
 pub use supervisor::{
     next_invocation, ActivityStats, ExtStatus, ExtensionSupervisor, FailureKind, FailureNote, HostBroker, InvokeOptions, LaunchSpec,
     SupervisorConfig,

@@ -17,6 +17,7 @@ use heronite_metadata::types::DetailsPatch;
 use serde_json::{json, Value};
 
 use super::library_host::{AppLibraryHost, METADATA_FIELDS};
+use super::store_emulated::{emulated_store_game, launch_record, EmulatedStoreGame, EXT_LAUNCH_KEY};
 
 /// The most games one `store.sync` call may write.
 const MAX_SYNC_GAMES: usize = 5_000;
@@ -262,6 +263,8 @@ impl AppLibraryHost {
                 store_game_id: None,
                 install_plan: None,
                 platform_id: None,
+                launch: None,
+                emulated: false,
             }],
             ext_id,
             None,
@@ -282,7 +285,17 @@ impl AppLibraryHost {
             .map(|list| list.iter().filter_map(|g| g.get("app_name").and_then(Value::as_str)).collect())
             .unwrap_or_default();
         let mut report = StoreSyncReport::default();
+        let any_emulated = games.iter().any(|g| matches!(g.launch, StoreLaunchKind::Emulator { .. }));
+        let emulators = if any_emulated { heronite_emulation::store::list_user_emulators(&self.paths).map_err(err)? } else { Vec::new() };
+        let metas: LocalMetaFile =
+            if any_emulated { json_store::read(&self.paths.local_meta()).map_err(err)? } else { LocalMetaFile::default() };
+        let not_played = if any_emulated {
+            heronite_data::status::inferred_status_id(0.0, &heronite_data::status::load_statuses(&self.paths).map_err(err)?)
+        } else {
+            String::new()
+        };
         let mut specs = Vec::with_capacity(games.len());
+        let mut emulated = Vec::new();
         let mut owned = Vec::with_capacity(games.len());
         let mut times = Vec::new();
         let mut dates = Vec::new();
@@ -295,33 +308,60 @@ impl AppLibraryHost {
                 report.added += 1;
             }
             let folder = entry.install_path.clone().unwrap_or_default();
-            let system = listed_system(entry);
-            let spec = match &entry.launch {
-                StoreLaunchKind::Exec { path, .. } => {
-                    sideload_spec(&app_name, &entry.title, path, platform_of(entry.platform.as_deref(), path), &folder)
+            let mut installed = entry.installed;
+            let mut missing = None;
+            let mut emulated_platform = None;
+            if matches!(entry.launch, StoreLaunchKind::Emulator { .. }) {
+                let made = emulated_store_game(entry, &app_name, &store, &emulators, metas.games.get(&app_name), &not_played)?;
+                let rom_there = match made {
+                    EmulatedStoreGame::Ready { entry: made, installed } => {
+                        emulated_platform = Some(made.meta.platform_id.clone());
+                        emulated.push(*made);
+                        installed
+                    }
+                    EmulatedStoreGame::Missing { why, installed } => {
+                        missing = Some(why);
+                        installed
+                    }
+                };
+                if entry.installed && !rom_there {
+                    report.missing_rom.push(entry.store_game_id.clone());
                 }
-                StoreLaunchKind::Uri { uri } => sideload::SideloadSpec {
-                    browser_url: uri.clone(),
-                    ..sideload_spec(&app_name, &entry.title, "", SideloadPlatform::Browser, &folder)
-                },
-                StoreLaunchKind::Steam { app_id } => sideload::SideloadSpec {
-                    browser_url: format!("steam://rungameid/{app_id}"),
-                    ..sideload_spec(&app_name, &entry.title, "", SideloadPlatform::Browser, &folder)
-                },
-                StoreLaunchKind::Emulator { .. } | StoreLaunchKind::None => {
-                    sideload_spec(&app_name, &entry.title, "", SideloadPlatform::Linux, &folder)
-                }
-            };
-            let cover = entry.cover_url.clone().filter(|u| u.starts_with("https://")).unwrap_or_default();
-            specs.push(sideload::SideloadSpec { art_square: cover, ..spec });
+                installed = rom_there;
+            }
+            let system = listed_system(entry).filter(|_| emulated_platform.is_none());
+            let launch = launch_record(entry, missing.as_ref(), &emulators);
+            if emulated_platform.is_none() {
+                let spec = match &entry.launch {
+                    StoreLaunchKind::Exec { path, .. } => {
+                        sideload_spec(&app_name, &entry.title, path, platform_of(entry.platform.as_deref(), path), &folder)
+                    }
+                    StoreLaunchKind::Uri { uri } => sideload::SideloadSpec {
+                        browser_url: uri.clone(),
+                        ..sideload_spec(&app_name, &entry.title, "", SideloadPlatform::Browser, &folder)
+                    },
+                    StoreLaunchKind::Steam { app_id } => sideload::SideloadSpec {
+                        browser_url: format!("steam://rungameid/{app_id}"),
+                        ..sideload_spec(&app_name, &entry.title, "", SideloadPlatform::Browser, &folder)
+                    },
+                    StoreLaunchKind::Emulator { .. } | StoreLaunchKind::None => {
+                        sideload_spec(&app_name, &entry.title, "", SideloadPlatform::Linux, &folder)
+                    }
+                };
+                let cover = entry.cover_url.clone().filter(|u| u.starts_with("https://")).unwrap_or_default();
+                specs.push(sideload::SideloadSpec { art_square: cover, ..spec });
+                flags.push((app_name.clone(), installed, system.map(|p| p.id)));
+            }
+            report.not_playable.extend(missing);
             owned.push(OwnedGame {
                 app_name: app_name.clone(),
                 title: entry.title.clone(),
                 store_game_id: Some(entry.store_game_id.clone()),
-                install_plan: install_plan_value(entry),
-                platform_id: system.map(|p| p.id.to_owned()),
+                install_plan: install_plan_value(entry, installed),
+                platform_id: emulated_platform.clone().unwrap_or_else(|| system.map(|p| p.id.to_owned())),
+                launch,
+                emulated: emulated_platform.is_some(),
             });
-            flags.push((app_name.clone(), entry.installed, system.map(|p| p.id)));
             if let Some(minutes) = entry.playtime_mins.filter(|m| *m > 0) {
                 times.push((app_name.clone(), entry.title.clone(), minutes));
             }
@@ -330,6 +370,8 @@ impl AppLibraryHost {
             }
         }
         sideload::save_games(&self.paths, &specs).map_err(err)?;
+        // Not through `save_games`: it would take a game with no program of its own for one that cannot start.
+        heronite_emulation::import::write_emulated_entries(&self.paths, &emulated).map_err(err)?;
         set_install_fields(&self.paths, &flags)?;
         tag_owned(&self.paths, &owned, ext_id, Some(&store))?;
         seed_platforms(&self.paths, &owned)?;
@@ -404,7 +446,7 @@ fn platform_of(given: Option<&str>, exe: &str) -> SideloadPlatform {
     }
 }
 
-/// The system of a game Heronite does not start (`launch` `none`, or `emulator`, which is not wired yet): its `platform` when that is one of the app's platform ids.
+/// The system of a game Heronite does not start (`launch` `none`, or `emulator` with an emulator or profile the user does not have): its `platform` when that is one of the app's platform ids.
 fn listed_system(entry: &StoreGameEntry) -> Option<&'static heronite_metadata::platforms::Platform> {
     if !matches!(entry.launch, StoreLaunchKind::None | StoreLaunchKind::Emulator { .. }) {
         return None;
@@ -437,13 +479,17 @@ struct OwnedGame {
     store_game_id: Option<String>,
     /// How to install it while it is not installed ([`INSTALL_PLAN_KEY`]).
     install_plan: Option<Value>,
-    /// The system of a store game Heronite does not start ([`listed_system`]).
+    /// The system of a store game Heronite does not start ([`listed_system`]), or of an emulated one.
     platform_id: Option<String>,
+    /// Its `emulator` launch as the store gave it ([`EXT_LAUNCH_KEY`]).
+    launch: Option<Value>,
+    /// Started by one of the user's emulators: its overlay entry was written as an emulated game's.
+    emulated: bool,
 }
 
-/// `entry`'s install plan as the overlay keeps it: only a game that is not installed has one.
-fn install_plan_value(entry: &StoreGameEntry) -> Option<Value> {
-    let plan: &InstallPlan = entry.install_plan.as_ref().filter(|_| !entry.installed)?;
+/// `entry`'s install plan as the overlay keeps it: only a game that is not `installed` has one.
+fn install_plan_value(entry: &StoreGameEntry, installed: bool) -> Option<Value> {
+    let plan: &InstallPlan = entry.install_plan.as_ref().filter(|_| !installed)?;
     serde_json::to_value(plan).ok()
 }
 
@@ -468,11 +514,31 @@ fn tag_owned(paths: &heronite_data::DataPaths, games: &[OwnedGame], ext_id: &str
                     Some(plan) => m.extra.insert(INSTALL_PLAN_KEY.to_owned(), plan.clone()),
                     None => m.extra.remove(INSTALL_PLAN_KEY),
                 };
+                match &g.launch {
+                    Some(launch) => m.extra.insert(EXT_LAUNCH_KEY.to_owned(), launch.clone()),
+                    None => m.extra.remove(EXT_LAUNCH_KEY),
+                };
+                if !g.emulated {
+                    not_emulated(m);
+                }
             }
         }
         Ok(())
     })
     .map_err(err)
+}
+
+/// Makes the overlay entry `m` of a store game no emulator starts (any more) read as such: its program's (`exec`), else none.
+fn not_emulated(m: &mut heronite_data::models::LocalGameMeta) {
+    if m.launch_kind == "emulator" {
+        m.emulator_id = None;
+        m.emulator_profile_id = None;
+        m.emulator_name = None;
+        m.roms = None;
+        m.launcher_args = None;
+    }
+    let program = m.remapped_executable.as_deref().is_some_and(|e| !e.trim().is_empty());
+    m.launch_kind = if program { "executable".into() } else { String::new() };
 }
 
 /// Sets `is_installed` of the sideload entries `flags` name (`(app name, installed, system)`): a store game the store has not installed is listed, with Install in place of Play. A game with a system ([`listed_system`]) has it as its `install.platform`, and is not a Linux one.
@@ -499,8 +565,10 @@ fn set_install_fields(paths: &heronite_data::DataPaths, flags: &[(String, bool, 
 
 /// Adds the name of each game's system ([`OwnedGame::platform_id`]) to its metadata's platforms, as a ROM import does, so the game page, the Platform filter and `games.get` name it.
 fn seed_platforms(paths: &heronite_data::DataPaths, games: &[OwnedGame]) -> Result<(), String> {
+    // An emulated game's system is its profile's, named when it was written.
     let names: Vec<(&str, &str)> = games
         .iter()
+        .filter(|g| !g.emulated)
         .filter_map(|g| Some((g.app_name.as_str(), heronite_metadata::platforms::by_id(g.platform_id.as_deref()?)?.name)))
         .collect();
     if names.is_empty() {

@@ -54,9 +54,18 @@ pub enum StoreLaunchKind {
     Uri {
         uri: String,
     },
+    /// A ROM one of the user's emulators starts (`emulators.list` gives the ids).
     Emulator {
         emulator_id: String,
+        profile_id: String,
+        /// A folder the user granted to the extension.
+        handle_id: String,
+        /// The ROM's path inside that folder, `/`-separated; it may not be there yet.
         rom_path: String,
+        /// Where the ROM is: set by the broker once it checked `rom_path` stays
+        /// inside the granted folder, never read from the extension.
+        #[serde(skip)]
+        rom_file: Option<PathBuf>,
     },
     Steam {
         app_id: u32,
@@ -147,13 +156,31 @@ fn last_played<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Err
 }
 
 /// Summary of what a `sync_store_games` call applied.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StoreSyncReport {
     pub added: usize,
     pub updated: usize,
     pub skipped_removed: usize,
     pub removed: usize,
+    /// `emulator` games written as not playable: the user has no such emulator or profile.
+    #[serde(default)]
+    pub not_playable: Vec<NotPlayable>,
+    /// The `storeGameId`s of `emulator` games given as `installed` whose ROM is not in
+    /// the folder: written as not installed.
+    #[serde(default)]
+    pub missing_rom: Vec<String>,
+}
+
+/// An entry of [`StoreSyncReport::not_playable`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotPlayable {
+    pub store_game_id: String,
+    /// What the user does not have: `emulator` or `profile`.
+    pub missing: String,
+    /// The same in a sentence, for a log.
+    pub message: String,
 }
 
 /// Persisted set of user-removed store game IDs (`<data_dir>/removed.json`) so
@@ -240,6 +267,18 @@ mod tests {
         assert!(entry("2999-01-01T00:00:00Z".into()).unwrap_err().to_string().contains("in the future"));
         let absent: StoreGameEntry = serde_json::from_value(serde_json::json!({ "storeGameId": "1", "title": "A" })).unwrap();
         assert_eq!(absent.last_played, None);
+    }
+
+    #[test]
+    fn an_emulator_launch_names_its_profile_and_folder_and_never_its_file() {
+        let launch = |v: Value| serde_json::from_value::<StoreLaunchKind>(v);
+        let got = launch(serde_json::json!({ "kind": "emulator", "emulator_id": "e", "profile_id": "p", "handle_id": "h",
+            "rom_path": "a.sfc", "rom_file": "/etc/passwd" }))
+        .unwrap();
+        let StoreLaunchKind::Emulator { profile_id, rom_file, .. } = got else { panic!() };
+        assert_eq!((profile_id.as_str(), rom_file), ("p", None), "only the broker sets the file");
+        assert!(launch(serde_json::json!({ "kind": "emulator", "emulator_id": "e", "handle_id": "h", "rom_path": "a" })).is_err());
+        assert!(launch(serde_json::json!({ "kind": "emulator", "emulator_id": "e", "profile_id": "p", "rom_path": "/a" })).is_err());
     }
 
     #[test]

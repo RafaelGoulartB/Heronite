@@ -82,6 +82,7 @@ pub const OPS: &[&str] = &[
     "store.sync",
     "store.removeOwned",
     "store.appName",
+    "emulators.list",
     "launch.start",
     "launch.stop",
     "images.palette",

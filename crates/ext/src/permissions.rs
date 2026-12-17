@@ -209,8 +209,13 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
             LibraryReadScope::Notes => (Medium, "your notes on games"),
             LibraryReadScope::Paths => (Medium, "where your games are installed"),
             LibraryReadScope::Hidden => (Medium, "the games you hid"),
+            LibraryReadScope::Emulators => (Low, "which emulators you have and the systems they play"),
         };
-        out.push(item(format!("library.read.{}", enum_text(scope)), level, format!("Reads {what}"), "from Heronite's library"));
+        let detail = match scope {
+            LibraryReadScope::Emulators => "their names and systems, never where they are",
+            _ => "from Heronite's library",
+        };
+        out.push(item(format!("library.read.{}", enum_text(scope)), level, format!("Reads {what}"), detail));
     }
     for scope in &p.library.write {
         let what = match scope {
@@ -496,6 +501,9 @@ pub fn granted_modules(m: &Manifest) -> Vec<String> {
     }
     if p.library.store {
         out.push("store");
+    }
+    if p.library.read.contains(&LibraryReadScope::Emulators) {
+        out.push("emulators");
     }
     if p.launch != Default::default() {
         out.push("launch");

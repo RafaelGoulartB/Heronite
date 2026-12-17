@@ -345,6 +345,8 @@ pub enum LibraryReadScope {
     Notes,
     Paths,
     Hidden,
+    /// The user's emulators and their profiles (`emulators.list`), not the games.
+    Emulators,
 }
 
 /// What of the library an extension may change (never what runs a game).

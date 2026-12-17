@@ -5,7 +5,8 @@ use serde_json::json;
 use super::*;
 use crate::fs_broker::DEFAULT_GESTURE_TTL;
 use crate::library_host::{
-    AchievementRecord, GameQuery, GridPolicyPatch, HardwareInfo, NamedItem, NoopLibraryHost, PeriodStats, SessionRecord, WebLoginRequest,
+    AchievementRecord, EmulatorInfo, EmulatorProfileInfo, GameQuery, GridPolicyPatch, HardwareInfo, NamedItem, NoopLibraryHost,
+    PeriodStats, SessionRecord, WebLoginRequest,
 };
 use crate::manifest::parse;
 use crate::net_broker::MemorySecretBackend;
@@ -28,6 +29,7 @@ struct Fake {
     added: Mutex<Vec<SideloadSpec>>,
     hardware: Mutex<Option<HardwareInfo>>,
     locked: AtomicBool,
+    synced: Mutex<Vec<StoreGameEntry>>,
 }
 
 impl LibraryHost for Fake {
@@ -86,8 +88,19 @@ impl LibraryHost for Fake {
         self.added.lock().push(s);
         Ok("sideload_new".into())
     }
-    fn sync_store_games(&self, e: &str, s: &str, g: Vec<StoreGameEntry>) -> Result<StoreSyncReport, String> {
-        self.noop.sync_store_games(e, s, g)
+    fn sync_store_games(&self, _: &str, _: &str, g: Vec<StoreGameEntry>) -> Result<StoreSyncReport, String> {
+        let added = g.len();
+        self.synced.lock().extend(g);
+        Ok(StoreSyncReport { added, ..Default::default() })
+    }
+    fn list_emulators(&self) -> Result<Vec<EmulatorInfo>, String> {
+        let profile = EmulatorProfileInfo {
+            id: "p1".into(),
+            name: "SNES".into(),
+            platform_id: Some("nintendo_super_nes".into()),
+            ..Default::default()
+        };
+        Ok(vec![EmulatorInfo { id: "e1".into(), name: "RetroArch".into(), definition_id: "retroarch".into(), profiles: vec![profile] }])
     }
     fn remove_owned_games(&self, e: &str, k: Vec<String>) -> Result<usize, String> {
         self.noop.remove_owned_games(e, k)
@@ -399,4 +412,101 @@ fn store_sync_refuses_a_last_played_that_is_not_a_date() {
     let r = rig("\n[permissions.library]\nstore = true\n\n[library]\nstore = \"demo\"\nname = \"Demo\"\n");
     let e = r.call("store.sync", json!({ "games": [{ "storeGameId": "1", "title": "A", "lastPlayed": "soon" }] }), 1).unwrap_err();
     assert!(e.contains("lastPlayed \"soon\" is not a date and time"), "{e}");
+}
+
+const ROMS: &str = r#"
+[permissions.library]
+store = true
+read = ["emulators"]
+
+[permissions.files]
+pick = [{ id = "roms", kind = "folder", access = "read-write", purpose = "ROMs" }]
+
+[library]
+store = "demo"
+name = "Demo"
+"#;
+
+/// A store extension with a granted ROM folder holding `Snes/Here.sfc`, its handle, and a folder beside it.
+fn rig_with_roms() -> (Rig, PathBuf, String) {
+    let r = rig(ROMS);
+    let folder = r.dir.path().join("roms");
+    std::fs::create_dir_all(folder.join("Snes")).unwrap();
+    std::fs::write(folder.join("Snes/Here.sfc"), b"rom").unwrap();
+    std::fs::create_dir_all(r.dir.path().join("outside")).unwrap();
+    std::fs::write(r.dir.path().join("outside/Away.sfc"), b"rom").unwrap();
+    *r.host.pick_answer.lock() = Some(folder.clone());
+    r.with_gesture(1);
+    let handle = r.call("files.pick", json!({ "pickId": "roms" }), 1).unwrap()["handle"].as_str().unwrap().to_owned();
+    (r, std::fs::canonicalize(folder).unwrap(), handle)
+}
+
+fn emulator_game(id: &str, handle: &str, rom: &str, installed: bool) -> Value {
+    json!({ "storeGameId": id, "title": id, "installed": installed,
+        "launch": { "kind": "emulator", "emulator_id": "e1", "profile_id": "p1", "handle_id": handle, "rom_path": rom } })
+}
+
+#[test]
+fn store_sync_finds_an_emulated_game_s_rom_inside_its_granted_folder() {
+    let (r, folder, handle) = rig_with_roms();
+    let games =
+        json!([emulator_game("here", &handle, "Snes/Here.sfc", true), emulator_game("later", &handle, "Snes/New/Later.sfc", false)]);
+    r.call("store.sync", json!({ "games": games }), 1).unwrap();
+    let synced = r.host.synced.lock().clone();
+    let file = |i: usize| match &synced[i].launch {
+        StoreLaunchKind::Emulator { rom_file, profile_id, .. } => (rom_file.clone(), profile_id.clone()),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(file(0), (Some(folder.join("Snes/Here.sfc")), "p1".to_owned()));
+    assert_eq!(file(1).0, Some(folder.join("Snes/New/Later.sfc")), "a ROM not downloaded yet is fine");
+}
+
+#[test]
+fn store_sync_refuses_a_rom_outside_its_granted_folder() {
+    let (r, folder, handle) = rig_with_roms();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(r.dir.path().join("outside"), folder.join("Link")).unwrap();
+    let refused = |rom: &str, handle: &str| {
+        let e = r.call("store.sync", json!({ "games": [emulator_game("x", handle, rom, false)] }), 1).unwrap_err();
+        assert!(e.starts_with("game \"x\": rom_path"), "{rom}: {e}");
+        e
+    };
+    assert!(refused("../outside/Away.sfc", &handle).contains("'..'"));
+    assert!(refused("/etc/passwd", &handle).contains("absolute paths are not allowed"));
+    assert!(refused("", &handle).contains("names no file"));
+    assert!(refused("Snes/../../outside/Away.sfc", &handle).contains("'..'"));
+    assert!(refused("Snes/Here.sfc", "h-nope").contains("unknown or revoked file handle"));
+    #[cfg(unix)]
+    assert!(refused("Link/Away.sfc", &handle).contains("symbolic links are refused"));
+    assert!(r.host.synced.lock().is_empty(), "nothing is written when one entry is refused");
+    // A ROM the extension could not name a folder for.
+    let e = r
+        .call(
+            "store.sync",
+            json!({ "games": [{ "storeGameId": "y", "title": "Y",
+        "launch": { "kind": "emulator", "emulator_id": "e1", "rom_path": "a.sfc" } }] }),
+            1,
+        )
+        .unwrap_err();
+    assert!(e.contains("profile_id") || e.contains("handle_id"), "{e}");
+}
+
+#[test]
+fn emulators_list_needs_its_read_scope_and_names_no_path() {
+    let (r, ..) = rig_with_roms();
+    let got = r.call("emulators.list", Value::Null, 1).unwrap();
+    assert_eq!(got[0]["id"], "e1");
+    assert_eq!(got[0]["profiles"][0]["platformId"], "nintendo_super_nes");
+    let m = parse(&format!("{BASE}{ROMS}")).unwrap();
+    assert!(crate::ops::allowed(&permissions::granted_modules(&m), "emulators.list"));
+    let line = permissions::summary(&m).into_iter().find(|i| i.key == "library.read.emulators").unwrap();
+    assert_eq!(line.level, RiskLevel::Low);
+
+    let r = rig("\n[permissions.library]\nread = [\"games\"]\n");
+    let e = r.call("emulators.list", Value::Null, 1).unwrap_err();
+    assert!(e.contains("library.read.emulators"), "{e}");
+    assert!(!crate::ops::allowed(
+        &permissions::granted_modules(&parse(&format!("{BASE}\n[permissions.library]\nread = [\"games\"]\n")).unwrap()),
+        "emulators.list"
+    ));
 }

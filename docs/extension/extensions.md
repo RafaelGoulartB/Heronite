@@ -79,7 +79,7 @@ with the internet) get a "Sensitive access" badge. Ask only for what you use.
 | --- | --- |
 | `[permissions.network]` | `hosts = ["api.example.org", "*.example.org"]`, `rate = "2/s"`, `cookies`, `local = { origins_from = ["serverUrl"], tls = "pin-first-use" }` |
 | `[permissions.files]` | `pick = [{ id, kind = "file"\|"folder", access = "read"\|"read-write"\|"read+trash", purpose, grant = "self"\|"parent" }]`, `export` |
-| `[permissions.library]` | `read = ["games","playtime","activity","art","notes","paths","hidden"]`, `write = ["status","categories","metadata","favourite","rating","notes"]`, `create = ["sideload"]`, `store` |
+| `[permissions.library]` | `read = ["games","playtime","activity","art","notes","paths","hidden","emulators"]`, `write = ["status","categories","metadata","favourite","rating","notes"]`, `create = ["sideload"]`, `store` |
 | `[permissions.launch]` | `observe`, `hook`, `veto`, `control` |
 | `[permissions.auth]` | `web_login = [{ id, start, done, session_for }]`, `secrets`, `oauth` |
 | `[permissions.images]` | `render`, `palette` |
@@ -345,7 +345,7 @@ Host calls (the permission each needs is in the table above):
 `games.get/query/statuses/categories/smartGroups/sessions/achievements/applyBatch/addLocal/findByPath`,
 `stats.period`, `http.get/post/request/local`, `files.pick/saveAs/list/stat/readText/readJson/writeText/mkdir/findPrograms/space/moveDir/trash`,
 `storage.get/set/delete/list` and `storage.game.*`, `settings.get/all/getSecret`,
-`secrets.get/set/delete/has`, `data.set/setGame/publishList`, `store.sync/removeOwned`,
+`secrets.get/set/delete/has`, `data.set/setGame/publishList`, `store.sync/removeOwned`, `emulators.list`,
 `launch.start/stop`, `images.palette/render`, `system.hardware`, `assets.list/readText/readBytes`,
 `ui.notify`, `ui.openSurface`, `auth.webLogin`, `auth.openBrowser`,
 `app.navigate/openMetadataEditor/openCovers/openGameSettings`, `log.info/warn/error/debug`.
@@ -360,12 +360,23 @@ A few of them in more detail:
 | `http.request` | `{ url, method?, headers?, body?, responseType?, sessionId?, timeoutMs?, redirect? }` (`http.get` / `http.post` / `http.local` take the same, `get` and `post` without `method`) | `{ status, headers, body, encoding, url }`. `redirect` is `"follow"` (the default: up to 5, each target checked like the first address) or `"manual"`: the first response is the answer, a 3xx too, with its `location` header as the server wrote it (`com.example.app://redirect/?code=...` included) and nothing sent to the target. Hosts, rate, budgets, forbidden headers and sealed cookies apply as ever: the `Set-Cookie` of a 3xx still goes to the session, never to the script |
 | `system.hardware` | none (needs `[permissions.system] hardware = true`) | `{ os: { family, name, version }, cpu: { name, threads }, memoryBytes, gpus: [{ vendor, name, vramBytes }] }`, what Settings → About shows, or `null` when Heronite cannot tell. `family` is `linux` or `windows`; `memoryBytes` is what the system can use (a little less than what is installed); a card's `vramBytes` is `null` unless its driver tells it, and an integrated card's is only what the firmware set aside. On Linux a card's `name` is its chip's in the PCI database, which may list every card made of it (`Radeon RX 470/480/570/570X/580/580X/590`; the chip's codename before it is left out). Nothing in it names the user or the computer |
 
+| `emulators.list` | none (needs `read = ["emulators"]`) | `[{ id, name, definitionId, profiles: [{ id, name, platformId, platformName, extensions }] }]`: the emulators the user has (those Heronite found installed and those added by hand on the Emulators page, not every emulator Heronite knows of), each with its profiles, one system each. `definitionId` is the catalog's emulator (`retroarch`, `pcsx2`, `custom` for one added by hand); `platformId` is one of the app's platform ids (`nintendo_super_nes`), `null` for a profile for no system in particular; `extensions` are the file types the profile opens (`["sfc", "smc"]`). Nothing in it says where an emulator, a core or a game is, nor names the user or the computer |
+
 `[permissions.system] hardware` is new in the Heronite release after 2.1;
 older ones refuse the key, as they refuse any key they do not know. An
 extension that should also run there ships without it, calls
 `system.hardware` in a `try` (refused there, the call throws) and does
 without the answer; a later version adds the permission once that release
 is out.
+
+`read = ["emulators"]` and `emulators.list` are new in the Heronite release
+after 2.2, and so is the `emulator` launch of `store.sync` as described
+under [Store extensions](#store-extensions). An older release refuses the
+unknown scope in the manifest (the extension does not install), so an
+extension that should also run there ships without it, calls
+`emulators.list` in a `try` (refused there, the call throws) and lets the
+user type the emulator's id instead, or lists the games with `none` until a
+later version adds the scope.
 
 `redirect` (of the http calls and the `http` effect) and a store game's
 `lastPlayed` are new in the Heronite release after 2.2. Older ones ignore
@@ -466,7 +477,8 @@ playtime = "raise"         # or "initial"
 ```
 
 `store.sync({ games })` adds or updates up to 5,000 games in one call and
-answers `{ added, updated, ... }`; each game keeps its key from one sync to
+answers `{ added, updated, skippedRemoved, removed, notPlayable, missingRom }`
+(the last two below); each game keeps its key from one sync to
 the next (`store.appName({ storeGameId })` gives its app name, the game's
 key being `sideload_<appName>`). `store.removeOwned({ keys })` removes games
 it added (a key, an app name or a `storeGameId`) and answers
@@ -476,20 +488,66 @@ syncs. An entry:
 | Key | |
 | --- | --- |
 | `storeGameId`, `title` | needed; the id is the store's own |
-| `installed` | `false` by default: the game is listed with Install in place of Play. Heronite checks again at start and when its window is active again: an `exec` game is installed while its program is there, a game of another kind is not |
+| `installed` | `false` by default: the game is listed with Install in place of Play. Heronite checks again at start and when its window is active again: an `exec` game is installed while its program is there, an `emulator` game while its ROM (and its emulator) is there, whatever `installed` says; a `uri`, `steam` or `none` game stays as the last sync said |
 | `installPath` | its folder |
 | `playtimeMins` | the store's count. `playtime = "raise"` takes it when it is more than the library has; `"initial"` only for a game never played here |
 | `lastPlayed` | when the store last saw it played, RFC 3339 (`2026-11-07T12:00:00Z`; kept as `games.get` gives it, `2026-11-07T12:00:00.000Z`). Taken only when it is later than the library's date; a value that is not a date and time, or is more than a day ahead, fails the whole call |
 | `coverUrl` | an `https://` picture, else ignored |
-| `launch` | `{ kind: "exec", path }` (a program; `args` and `cwd` are accepted, not used yet), `{ kind: "uri", uri }`, `{ kind: "steam", app_id }`, `{ kind: "emulator", emulator_id, rom_path }` or `{ kind: "none" }` (the default) |
-| `platform` | for `exec`: `windows`, `linux` or `browser` (else by the file's extension). For `none` and `emulator`: one of the app's platform ids (`sony_playstation4`, `nintendo_switch`, `microsoft_xbox360`, ...), shown as the game's platform in place of Linux; one it does not know is ignored |
+| `launch` | `{ kind: "exec", path }` (a program; `args` and `cwd` are accepted, not used yet), `{ kind: "uri", uri }`, `{ kind: "steam", app_id }`, `{ kind: "emulator", emulator_id, profile_id, handle_id, rom_path }` or `{ kind: "none" }` (the default) |
+| `platform` | for `exec`: `windows`, `linux` or `browser` (else by the file's extension). For `none` and `emulator`: one of the app's platform ids (`sony_playstation4`, `nintendo_switch`, `microsoft_xbox360`, ...), shown as the game's platform in place of Linux; one it does not know is ignored. An `emulator` game's platform is its profile's, this one only when the profile names none |
 
-Only `exec` starts a game today. `uri` and `steam` are kept as the address
-of a browser game (`steam://rungameid/<app_id>` for `steam`), which does not
-start yet. `emulator` and `none` do not start either: Play or Install says
-"*title* is listed by *store name* and cannot be started from Heronite".
-`installPlan` (and `[library] install`) is read but not used yet. Keys of
-an entry that Heronite does not know are ignored.
+What Play does for each kind:
+
+- `exec` starts the program.
+- `uri` opens an `https://` or `http://` address in the user's browser.
+  Another scheme (`romm://`, `file://`) does not open: Play says the
+  address is not supported.
+- `steam` opens `steam://rungameid/<app_id>` through Steam (or the user's
+  own Steam command), as Heronite starts a Steam game; Play says so when
+  Steam is not installed.
+- `emulator` starts the ROM with one of the user's emulators, the way a
+  game found by a ROM scan starts (the profile's arguments, save states,
+  the game's settings).
+- `none` does not start: Play or Install says "*title* is listed by *store
+  name* and cannot be started from Heronite".
+
+An `emulator` launch:
+
+| Key | |
+| --- | --- |
+| `emulator_id`, `profile_id` | one of the user's emulators and one of its profiles, as `emulators.list` gives them (`profile_id` may also be the catalog's profile id, `snes`) |
+| `handle_id` | a folder the user granted to the extension (a `folder` pick) |
+| `rom_path` | the ROM inside that folder, `/`-separated (`Snes/Chrono Trigger.sfc`) |
+
+`rom_path` is checked as `games.addLocal` checks a program: `..`, an
+absolute path, a drive, or a symbolic link anywhere on the way fail the
+whole call with `game "<storeGameId>": rom_path "<rom_path>": <why>`
+(`parent traversal ('..') is not allowed`, `absolute paths are not
+allowed`, `symbolic links are refused: "<name>"`, `unknown or revoked file
+handle "<handle>"`, `names no file in the folder`). The file need not be
+there: the game is then not installed, and Play and Install say "*title* is
+not installed: *store name* has not downloaded its ROM yet". An entry given
+as `installed: true` whose ROM is not there is written as not installed too,
+and its `storeGameId` is in the answer's `missingRom`.
+
+An emulator or a profile the user does not have does not fail the call: the
+game is listed with its `platform`, Play says "*title* is listed by *store
+name* and cannot be started from Heronite: there is no emulator *id*" (or
+"*emulator* has no profile *id*"), and the answer's `notPlayable` has
+`{ storeGameId, missing, message }`, `missing` being `"emulator"` or
+`"profile"`. The next sync that names one the user has makes it playable.
+
+Each sync writes the game again, as a ROM scan writes one it found again:
+its play time, status, notes, categories, the ROM the user selected, its
+save states and its settings stay, and so does a profile the user picked
+for it (one other than the store asked for last time) while the store asks
+for the same one. A ROM scan of a folder that holds the extension's ROMs
+leaves them to the extension's games: it neither imports them a second time
+nor takes the games over. The games keep the store as their source (its
+filter and badge) and go with the extension.
+
+`installPlan` (and `[library] install`) is read and kept, not used yet.
+Keys of an entry that Heronite does not know are ignored.
 
 ## Limits
 

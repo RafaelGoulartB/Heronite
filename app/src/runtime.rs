@@ -197,6 +197,9 @@ impl GameRuntime {
         if !opts.offline && self.needs_epic_sign_in(game) {
             return Err(epic_signed_out_message(&game.title));
         }
+        if let Some(why) = rom_not_downloaded(game) {
+            return Err(why);
+        }
         let ctx = PlanContext::load(&self.paths);
         // A store client that starts one of its games installs the next ones in its games folder.
         if let Some(client) = client_of(game).filter(|_| !heronite_clients::native()) {
@@ -351,7 +354,7 @@ impl GameRuntime {
         if let Some(id) = game.steam_app_id.as_deref() {
             return open_steam_client_uri(&SystemSpawner::default(), &SystemProbe, SteamAction::Install, id);
         }
-        if let Some(why) = listed_only(game) {
+        if let Some(why) = rom_not_downloaded(game).or_else(|| listed_only(game)) {
             return Err(why);
         }
         Err(match game.runner.as_str() {
@@ -378,8 +381,9 @@ pub fn epic_signed_out_message(title: &str) -> String {
     )
 }
 
-/// Why `game` does not start, when a store extension lists it (`ext:<store>`) with no way to start it (`launch` `none` or
-/// `emulator` in `store.sync`): no program, command, or address (a browser game's).
+/// Why `game` does not start, when a store extension lists it (`ext:<store>`) with no way to start it (`launch` `none`, or
+/// `emulator` with an emulator or profile the user does not have, in `store.sync`): no program, command, or address (a
+/// browser game's).
 pub(crate) fn listed_only(game: &CollectionGame) -> Option<String> {
     let meta = game.meta.as_deref()?;
     let store = meta.source.strip_prefix("ext:")?;
@@ -392,7 +396,32 @@ pub(crate) fn listed_only(game: &CollectionGame) -> Option<String> {
         return None;
     }
     let store = heronite_data::library::ext_store_label(&meta.source).unwrap_or(store);
-    Some(tr!("{title} is listed by {store} and cannot be started from Heronite", title = game.title, store))
+    let title = &game.title;
+    Some(match crate::services::extensions::missing_emulator(meta) {
+        Some(("profile", emulator, profile)) => {
+            tr!(
+                "{title} is listed by {store} and cannot be started from Heronite: {emulator} has no profile {profile}",
+                title,
+                store,
+                emulator,
+                profile
+            )
+        }
+        Some((_, emulator, _)) => {
+            tr!("{title} is listed by {store} and cannot be started from Heronite: there is no emulator {emulator}", title, store, emulator)
+        }
+        None => tr!("{title} is listed by {store} and cannot be started from Heronite", title, store),
+    })
+}
+
+/// Why a store extension's emulated game does not start: its ROM is not in its folder (not downloaded yet).
+pub(crate) fn rom_not_downloaded(game: &CollectionGame) -> Option<String> {
+    let meta = game.meta.as_deref()?;
+    if crate::services::extensions::store_rom_present(meta)? {
+        return None;
+    }
+    let store = heronite_data::library::ext_store_label(&meta.source).unwrap_or(meta.source.trim_start_matches("ext:"));
+    Some(tr!("{title} is not installed: {store} has not downloaded its ROM yet", title = game.title, store))
 }
 
 /// Opens `app_id` through the Steam client, with the game's scripts and programs alongside where Heronite runs them (`heronite_launch::steam_extras`).

@@ -31,7 +31,7 @@ use crate::net_broker::{
 use crate::package::{asset_kind, asset_path, ASSETS_DIR};
 use crate::permissions::{self, GrantStore, HandleId, RiskLevel};
 use crate::storage::{ExtKvStore, ExtSettingsStore, SecretRegistry, UndoEntry, UndoJournal};
-use crate::store_sync::{ext_store_app_name, RemovedStoreGames, StoreGameEntry};
+use crate::store_sync::{ext_store_app_name, RemovedStoreGames, StoreGameEntry, StoreLaunchKind};
 use crate::supervisor::HostBroker;
 use crate::synced::SyncedStore;
 use crate::ExtError;
@@ -714,8 +714,11 @@ impl RuntimeBroker {
                 let games: Vec<StoreGameEntry> =
                     serde_json::from_value(args.get("games").cloned().ok_or_else(|| "store.sync requires \"games\"".to_owned())?)
                         .map_err(|e| format!("invalid store games: {e}"))?;
-                let filtered: Vec<StoreGameEntry> =
+                let mut filtered: Vec<StoreGameEntry> =
                     games.into_iter().filter(|g| !ctx.removed_store_games.is_removed(&g.store_game_id)).collect();
+                for entry in &mut filtered {
+                    confine_rom(ctx, entry)?;
+                }
                 let report = self.library.sync_store_games(ext_id, &lib_plugin.store, filtered)?;
                 serde_json::to_value(report).map_err(|e| e.to_string())
             }
@@ -734,6 +737,10 @@ impl RuntimeBroker {
                 let lib_plugin = self.need_store(ctx, call)?;
                 let store_game_id = req_str(&args, "storeGameId")?;
                 Ok(Value::String(ext_store_app_name(&lib_plugin.store, store_game_id)))
+            }
+            "emulators.list" => {
+                self.need_read(ctx, call, LibraryReadScope::Emulators)?;
+                serde_json::to_value(self.library.list_emulators()?).map_err(|e| e.to_string())
             }
 
             "launch.start" => {
@@ -1245,6 +1252,21 @@ fn check_browser_url(url: &str) -> Result<String, String> {
         return Err("auth.openBrowser opens https addresses with a host and no user name or password".into());
     }
     Ok(parsed.to_string())
+}
+
+/// Sets where the ROM of an `emulator` entry is: `rom_path` inside the granted
+/// folder `handle_id`, as `games.addLocal` checks a program's (no `..`, no
+/// absolute path, no link), whether or not the file is there yet.
+fn confine_rom(ctx: &ExtRuntimeContext, entry: &mut StoreGameEntry) -> Result<(), String> {
+    let StoreLaunchKind::Emulator { handle_id, rom_path, rom_file, .. } = &mut entry.launch else { return Ok(()) };
+    let shown = crate::manifest::shown;
+    let fail = |why: &str| format!("game \"{}\": rom_path \"{}\": {why}", shown(&entry.store_game_id), shown(rom_path));
+    if parse_relative_components(rom_path).is_ok_and(|parts| parts.is_empty()) {
+        return Err(fail("names no file in the folder"));
+    }
+    let (_grant, path) = ctx.fs.resolve_confined_path(&HandleId(handle_id.clone()), rom_path, false).map_err(|e| fail(&e.to_string()))?;
+    *rom_file = Some(path);
+    Ok(())
 }
 
 fn asset_file(ctx: &ExtRuntimeContext, name: &str) -> Result<(PathBuf, String), String> {

@@ -13,7 +13,7 @@ fn every_operation_the_broker_answers_is_importable_with_the_right_permissions()
     let mut granted: Vec<String> =
         ["settings", "storage", "data", "ui", "log", "ids", "text", "app", "notify", "assets"].iter().map(|m| (*m).to_owned()).collect();
     granted.extend(all.iter().map(|m| (*m).to_owned()));
-    granted.extend(["fs", "games", "stats"].iter().map(|m| (*m).to_owned()));
+    granted.extend(["fs", "games", "stats", "emulators"].iter().map(|m| (*m).to_owned()));
     for op in crate::ops::OPS {
         assert!(crate::ops::allowed(&granted, op), "{op}");
     }

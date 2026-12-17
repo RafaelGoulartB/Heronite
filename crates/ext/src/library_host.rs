@@ -264,6 +264,31 @@ pub struct GpuInfo {
     pub vram_bytes: Option<u64>,
 }
 
+/// One of the user's emulators (`emulators.list`): what a store extension
+/// needs to name it in an `emulator` launch, never where it is.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EmulatorInfo {
+    pub id: String,
+    pub name: String,
+    /// The catalog's emulator it is (`retroarch`, `pcsx2`, `custom`).
+    pub definition_id: String,
+    pub profiles: Vec<EmulatorProfileInfo>,
+}
+
+/// A profile of [`EmulatorInfo`]: one system the emulator runs.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EmulatorProfileInfo {
+    pub id: String,
+    pub name: String,
+    /// One of the app's platform ids (`nintendo_snes`); `None` when the profile names none.
+    pub platform_id: Option<String>,
+    pub platform_name: Option<String>,
+    /// The file extensions it opens, lowercase, without the dot.
+    pub extensions: Vec<String>,
+}
+
 /// Domain bridge between `heronite-ext` and the host application (`app`).
 pub trait LibraryHost: Send + Sync {
     // -- Read --
@@ -290,6 +315,10 @@ pub trait LibraryHost: Send + Sync {
     fn stop_command(&self, key: &str) -> Result<(), String>;
     fn hardware(&self) -> Result<Option<HardwareInfo>, String> {
         Ok(None)
+    }
+    /// The emulators the user has (found installed or added by hand), with their profiles.
+    fn list_emulators(&self) -> Result<Vec<EmulatorInfo>, String> {
+        Ok(Vec::new())
     }
 
     // -- Write (staged batch with cause = "ext:<id>" + UndoEntry returned) --
