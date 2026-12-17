@@ -19,6 +19,7 @@ mod dock;
 mod downloads_pill;
 mod emulation;
 mod epic;
+mod ext_game_flows;
 mod ext_glue;
 mod ext_keys;
 mod extras;

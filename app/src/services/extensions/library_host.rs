@@ -408,6 +408,22 @@ impl LibraryHost for AppLibraryHost {
         self.send(ExtAppAction::Stop(key.to_owned()))
     }
 
+    fn install_game(&self, ext_id: &str, key: &str) -> Result<(), String> {
+        self.game(key)?;
+        let answer = self.ask(|reply| ExtAppAction::Install { ext_id: ext_id.to_owned(), key: key.to_owned(), reply })?;
+        answer.unwrap_or_else(|| Err("Heronite could not show the install".to_owned()))
+    }
+
+    fn uninstall_game(&self, ext_id: &str, key: &str) -> Result<(), String> {
+        self.game(key)?;
+        let answer = self.ask(|reply| ExtAppAction::Uninstall { ext_id: ext_id.to_owned(), key: key.to_owned(), reply })?;
+        answer.unwrap_or_else(|| Err("Heronite could not show the uninstall".to_owned()))
+    }
+
+    fn running_games(&self) -> Result<Vec<String>, String> {
+        Ok(super::events::running_now())
+    }
+
     fn hidden_locked(&self) -> bool {
         !crate::services::hidden_lock::open(&self.app_paths)
     }

@@ -7,5 +7,6 @@
   "Pick a file, not a folder.": "Выберите файл, а не папку.",
   "Pick a folder, not a file.": "Выберите папку, а не файл.",
   "This option is no longer available.": "Этот параметр больше недоступен.",
-  "This page is not available.": "Эта страница недоступна."
+  "This page is not available.": "Эта страница недоступна.",
+  "{extension} asks to download \"{title}\". It goes in the download queue.": "{extension} просит загрузить «{title}». Игра будет добавлена в очередь загрузки."
 }

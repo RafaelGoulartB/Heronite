@@ -261,7 +261,13 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
             "May stop a game from starting",
             "it tells you why; a slow or failing extension never blocks a launch",
         ),
-        (p.launch.control, "launch.control", Medium, "Starts and stops games", "only from something you click"),
+        (
+            p.launch.control,
+            "launch.control",
+            Medium,
+            "Starts and stops games, and opens Install and Uninstall for them",
+            "only from something you click; you confirm each install and uninstall in Heronite",
+        ),
     ] {
         if on {
             out.push(item(key, level, title, detail));

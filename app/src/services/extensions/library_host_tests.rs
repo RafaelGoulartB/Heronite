@@ -260,3 +260,57 @@ fn a_question_goes_to_the_interface_and_closing_it_unanswered_cancels_it() {
         assert_eq!(shown, vec![("capability-test".to_owned(), "Remove 12 tags?".to_owned()); 2]);
     });
 }
+
+#[test]
+fn install_and_uninstall_go_to_the_interface_which_answers_the_call() {
+    use futures::StreamExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let paths = synthetic_host(dir.path(), 0).paths.clone();
+    let (tx, mut rx) = unbounded();
+    let host = AppLibraryHost::new(paths, tx);
+    assert!(host.install_game("capability-test", "sideload_Gone").unwrap_err().contains("no game sideload_Gone"));
+    std::thread::scope(|s| {
+        let interface = s.spawn(move || {
+            let mut shown = Vec::new();
+            for answer in [Some(Ok(())), Some(Err("Base has no Uninstall in Heronite".to_owned())), None] {
+                let (what, ext_id, key, reply) = match futures::executor::block_on(rx.next()) {
+                    Some(ExtAppAction::Install { ext_id, key, reply }) => ("install", ext_id, key, reply),
+                    Some(ExtAppAction::Uninstall { ext_id, key, reply }) => ("uninstall", ext_id, key, reply),
+                    other => panic!("not an install or uninstall: {other:?}"),
+                };
+                shown.push(format!("{what}:{key} by {ext_id}"));
+                // `None`: nobody answered (the Collection was gone).
+                if let Some(answer) = answer {
+                    reply.send(answer);
+                }
+            }
+            shown
+        });
+        assert_eq!(host.install_game("capability-test", "sideload_Base"), Ok(()));
+        assert_eq!(host.uninstall_game("capability-test", "sideload_Base"), Err("Base has no Uninstall in Heronite".to_owned()));
+        assert!(host.install_game("capability-test", "sideload_Base").unwrap_err().contains("could not show"));
+        let shown = interface.join().unwrap();
+        assert_eq!(
+            shown,
+            [
+                "install:sideload_Base by capability-test",
+                "uninstall:sideload_Base by capability-test",
+                "install:sideload_Base by capability-test"
+            ]
+        );
+    });
+}
+
+#[test]
+fn the_games_running_are_those_started_and_not_stopped() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = synthetic_host(dir.path(), 0);
+    crate::services::extensions::game_running("sideload_TestRunA", true);
+    crate::services::extensions::game_running("sideload_TestRunB", true);
+    crate::services::extensions::game_running("sideload_TestRunA", false);
+    let running = host.running_games().unwrap();
+    assert!(running.iter().any(|k| k == "sideload_TestRunB") && !running.iter().any(|k| k == "sideload_TestRunA"), "{running:?}");
+    crate::services::extensions::game_running("sideload_TestRunB", false);
+    assert!(!host.running_games().unwrap().iter().any(|k| k.starts_with("sideload_TestRun")));
+}

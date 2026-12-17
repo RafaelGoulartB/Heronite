@@ -87,6 +87,9 @@ pub const OPS: &[&str] = &[
     "emulators.list",
     "launch.start",
     "launch.stop",
+    "launch.install",
+    "launch.uninstall",
+    "launch.running",
     "images.palette",
     "images.render",
     "system.hardware",
@@ -179,6 +182,9 @@ mod tests {
         assert!(!allowed(&ui, "games.selected"), "the selection is a library read");
         assert!(allowed(&ui, "app.info") && allowed(&granted(&["app"]), "app.info"));
         assert!(!allowed(&lib, "app.info"));
+        let launch = granted(&["launch"]);
+        assert!(["launch.install", "launch.uninstall", "launch.running"].iter().all(|op| allowed(&launch, op)));
+        assert!(!allowed(&lib, "launch.install") && !allowed(&ui, "launch.running"));
     }
 
     #[test]

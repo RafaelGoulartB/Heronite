@@ -7,5 +7,6 @@
   "Pick a file, not a folder.": "Klasör değil, dosya seçin.",
   "Pick a folder, not a file.": "Dosya değil, klasör seçin.",
   "This option is no longer available.": "Bu seçenek artık mevcut değildir.",
-  "This page is not available.": "Bu sayfa kullanılamıyor."
+  "This page is not available.": "Bu sayfa kullanılamıyor.",
+  "{extension} asks to download \"{title}\". It goes in the download queue.": "{extension}, \"{title}\" oyununu indirmek istiyor. Oyun indirme kuyruğuna eklenecek."
 }

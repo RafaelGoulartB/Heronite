@@ -108,7 +108,30 @@ impl GameActionItem {
 }
 
 impl CollectionView {
+    /// What the game's menu, the palette and console mode offer for `game`:
+    /// [`Self::every_game_action`] but the parts hidden now.
     pub(super) fn game_actions(&mut self, game: &CollectionGame, cx: &mut Context<Self>) -> Vec<GameActionItem> {
+        let mut v = self.every_game_action(game, cx);
+        if crate::ui::hidden_parts::any() {
+            let playing = self.playing.contains_key(&game.app_name);
+            v.retain(|i| self.action_part(game, playing, &i.action).is_none_or(|p| !crate::ui::hidden_parts::hidden(p)));
+        }
+        v
+    }
+
+    /// The Uninstall `game`'s menu has (Heronite's own, its store's, else
+    /// Steam's), also while `action.uninstall` hides it: hiding is a matter
+    /// of looks, and another extension's `launch.uninstall` still opens it.
+    /// Steam's comes last: for a game whose Steam copy is installed too, it
+    /// uninstalls that copy, not this one.
+    pub(super) fn uninstall_action(&mut self, game: &CollectionGame, cx: &mut Context<Self>) -> Option<GameAction> {
+        let actions: Vec<GameAction> = self.every_game_action(game, cx).into_iter().map(|i| i.action).collect();
+        let own = actions.iter().find(|a| matches!(a, GameAction::LocalUninstall | GameAction::Epic(EpicAction::Uninstall)));
+        own.or_else(|| actions.iter().find(|a| **a == GameAction::SteamUninstall)).cloned()
+    }
+
+    /// Every action of `game`, hidden parts included.
+    fn every_game_action(&mut self, game: &CollectionGame, cx: &mut Context<Self>) -> Vec<GameActionItem> {
         use GameAction as A;
         let item = GameActionItem::new;
         let playing = self.playing.contains_key(&game.app_name);
@@ -360,9 +383,6 @@ impl CollectionView {
                 )
                 .palette_only(),
             );
-        }
-        if crate::ui::hidden_parts::any() {
-            v.retain(|i| self.action_part(game, playing, &i.action).is_none_or(|p| !crate::ui::hidden_parts::hidden(p)));
         }
         v
     }

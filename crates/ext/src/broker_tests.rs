@@ -19,6 +19,9 @@ struct Fake {
     asked: Mutex<Vec<String>>,
     opened: Mutex<Vec<String>>,
     started: Mutex<Vec<String>>,
+    /// `install:<key>` / `uninstall:<key>`, as the extensions asked.
+    flows: Mutex<Vec<String>>,
+    running: Mutex<Vec<String>>,
     notified: AtomicUsize,
     picks: Mutex<Vec<PickRequest>>,
     pick_answer: Mutex<Option<PathBuf>>,
@@ -82,6 +85,17 @@ impl LibraryHost for Fake {
     }
     fn stop_command(&self, _: &str) -> Result<(), String> {
         Ok(())
+    }
+    fn install_game(&self, ext_id: &str, key: &str) -> Result<(), String> {
+        self.flows.lock().push(format!("install:{key} by {ext_id}"));
+        Ok(())
+    }
+    fn uninstall_game(&self, ext_id: &str, key: &str) -> Result<(), String> {
+        self.flows.lock().push(format!("uninstall:{key} by {ext_id}"));
+        Ok(())
+    }
+    fn running_games(&self) -> Result<Vec<String>, String> {
+        Ok(self.running.lock().clone())
     }
     fn hardware(&self) -> Result<Option<HardwareInfo>, String> {
         Ok(self.hardware.lock().clone())
@@ -749,4 +763,76 @@ fn a_notification_s_action_runs_one_of_the_extension_s_own_commands() {
         .unwrap_err();
     assert!(e.contains("larger than 2048 bytes"), "{e}");
     assert_eq!(r.host.notified.load(Ordering::SeqCst), 2, "a refused action shows nothing");
+}
+
+#[test]
+fn install_and_uninstall_need_launch_control_a_gesture_and_a_game_it_may_see() {
+    let r = rig("[permissions.library]\nread = [\"games\"]\n[permissions.launch]\nobserve = true\n");
+    r.host.games.lock().push(GameRecord { key: "shown".into(), title: "Shown".into(), ..Default::default() });
+    r.with_gesture(1);
+    for op in ["launch.install", "launch.uninstall"] {
+        let e = r.call(op, json!({ "key": "shown" }), 1).unwrap_err();
+        assert!(e.contains("launch.control permission is not granted"), "{op}: {e}");
+    }
+
+    let r = with_a_hidden_game(r#"["games"]"#);
+    r.host.games.lock().push(GameRecord { key: "owned".into(), installed: true, ..Default::default() });
+    for (op, key) in [("launch.install", "shown"), ("launch.uninstall", "owned")] {
+        let e = r.call(op, json!({ "key": key }), 2).unwrap_err();
+        assert!(e.contains("requires an active user gesture"), "{op}: {e}");
+        let e = r.call(op, json!({ "key": "secret" }), 1).unwrap_err();
+        assert!(e.contains("no game secret"), "{op}: a hidden game acts as not there: {e}");
+        assert!(r.call(op, json!({ "key": "gone" }), 1).unwrap_err().contains("no game gone"), "{op}");
+        assert!(r.call(op, Value::Null, 1).unwrap_err().contains("\"key\""), "{op}");
+    }
+    assert!(r.host.flows.lock().is_empty(), "nothing refused reaches the app");
+    assert_eq!(r.call("launch.install", json!({ "key": "shown" }), 1).unwrap(), json!(true));
+    assert_eq!(r.call("launch.uninstall", json!({ "key": "owned" }), 1).unwrap(), json!(true));
+    assert_eq!(*r.host.flows.lock(), ["install:shown by gate-demo", "uninstall:owned by gate-demo"]);
+
+    let r = with_a_hidden_game(r#"["games", "hidden"]"#);
+    r.call("launch.install", json!({ "key": "secret" }), 1).unwrap();
+    assert_eq!(*r.host.flows.lock(), ["install:secret by gate-demo"]);
+}
+
+#[test]
+fn install_refuses_a_game_that_is_installed_and_uninstall_one_that_is_not() {
+    let r = with_a_hidden_game(r#"["games"]"#);
+    r.host.games.lock().extend([
+        GameRecord { key: "hades".into(), title: "Hades".into(), installed: true, ..Default::default() },
+        GameRecord { key: "celeste".into(), title: "Celeste".into(), ..Default::default() },
+        GameRecord { key: "untitled".into(), installed: true, ..Default::default() },
+    ]);
+    let e = r.call("launch.install", json!({ "key": "hades" }), 1).unwrap_err();
+    assert_eq!(e, "Hades is already installed");
+    let e = r.call("launch.uninstall", json!({ "key": "celeste" }), 1).unwrap_err();
+    assert_eq!(e, "Celeste is not installed");
+    let e = r.call("launch.install", json!({ "key": "untitled" }), 1).unwrap_err();
+    assert_eq!(e, "untitled is already installed", "a game with no title is named by its key");
+    assert!(r.host.flows.lock().is_empty());
+}
+
+#[test]
+fn running_needs_launch_observe_and_leaves_hidden_games_out() {
+    let r = with_a_hidden_game(r#"["games"]"#);
+    *r.host.running.lock() = vec!["shown".into()];
+    let e = r.call("launch.running", Value::Null, 0).unwrap_err();
+    assert!(e.contains("launch.observe permission is not granted"), "launch.control is not enough: {e}");
+
+    let r = rig("[permissions.launch]\nobserve = true\n");
+    r.host.games.lock().extend([
+        GameRecord { key: "shown".into(), ..Default::default() },
+        GameRecord { key: "secret".into(), hidden: true, ..Default::default() },
+    ]);
+    *r.host.running.lock() = vec!["shown".into(), "secret".into()];
+    assert_eq!(r.call("launch.running", Value::Null, 0).unwrap(), json!({ "keys": ["shown"] }), "no gesture needed");
+    *r.host.running.lock() = Vec::new();
+    assert_eq!(r.call("launch.running", Value::Null, 0).unwrap(), json!({ "keys": [] }));
+
+    let r = rig("[permissions.library]\nread = [\"games\", \"hidden\"]\n[permissions.launch]\nobserve = true\n");
+    r.host.games.lock().push(GameRecord { key: "secret".into(), hidden: true, ..Default::default() });
+    *r.host.running.lock() = vec!["secret".into()];
+    assert_eq!(r.call("launch.running", Value::Null, 0).unwrap(), json!({ "keys": ["secret"] }));
+    r.host.locked.store(true, Ordering::SeqCst);
+    assert_eq!(r.call("launch.running", Value::Null, 0).unwrap(), json!({ "keys": [] }), "locked behind the PIN");
 }

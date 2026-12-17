@@ -64,6 +64,26 @@ pub(super) fn selected_now() -> Vec<String> {
     }
 }
 
+/// The games running now, as `launch.running` reads them on the broker's
+/// threads: those `game.started` told and `game.stopped` did not yet.
+static RUNNING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+/// The game `key` runs now (`game.started`), or ended (`game.stopped`).
+/// Kept also before the extensions start, so one started later reads it.
+pub fn game_running(key: &str, running: bool) {
+    let mut set = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
+    if running {
+        set.insert(key.to_owned());
+    } else {
+        set.remove(key);
+    }
+}
+
+/// The keys of the games running now, in key order.
+pub(super) fn running_now() -> Vec<String> {
+    RUNNING.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned().collect()
+}
+
 /// The Collection's focused game is gone (Esc, or console mode moved off every game).
 pub fn selection_cleared() {
     shown().focused = None;

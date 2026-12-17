@@ -113,6 +113,8 @@ impl CollectionView {
                     crate::system::stop_running(cx, &game.app_name);
                 }
             }
+            ExtAppAction::Install { ext_id, key, reply } => reply.send(self.install_for_ext(&ext_id, &key, window, cx)),
+            ExtAppAction::Uninstall { key, reply, .. } => reply.send(self.uninstall_for_ext(&key, window, cx)),
             ExtAppAction::ReloadLibrary => self.reload(cx),
             ExtAppAction::BootMomentEnded => self.end_boot_cover(cx),
             ExtAppAction::OpenSurface(surface_id) => self.open_ext_surface(surface_id, window, cx),

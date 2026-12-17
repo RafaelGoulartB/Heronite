@@ -406,6 +406,25 @@ pub trait LibraryHost: Send + Sync {
     }
     fn launch_command(&self, key: &str) -> Result<(), String>;
     fn stop_command(&self, key: &str) -> Result<(), String>;
+    /// Starts what Install on game `key`'s page starts (its install dialog,
+    /// the download queue, the store's client, or the message that it cannot
+    /// be installed), as `ext_id` asks: the user decides there. `Ok` once it
+    /// was handed to the interface, not when the install ends.
+    fn install_game(&self, ext_id: &str, key: &str) -> Result<(), String> {
+        let _ = (ext_id, key);
+        Err("install_game unavailable".into())
+    }
+    /// Starts what Uninstall in game `key`'s menu starts (Heronite's own
+    /// confirmation, which the user confirms or cancels), as `ext_id` asks.
+    fn uninstall_game(&self, ext_id: &str, key: &str) -> Result<(), String> {
+        let _ = (ext_id, key);
+        Err("uninstall_game unavailable".into())
+    }
+    /// The keys of the games running now, as `game.started` and
+    /// `game.stopped` told them.
+    fn running_games(&self) -> Result<Vec<String>, String> {
+        Ok(Vec::new())
+    }
     fn hardware(&self) -> Result<Option<HardwareInfo>, String> {
         Ok(None)
     }

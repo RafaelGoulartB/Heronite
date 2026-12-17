@@ -44,7 +44,7 @@ use serde_json::Value;
 
 pub use data::{epoch, theme_data};
 pub use dev::{dev_folders, set_dev_folders};
-pub use events::{achievements_unlocked, mode_changed, page_changed, picked_changed, selection_changed, selection_cleared};
+pub use events::{achievements_unlocked, game_running, mode_changed, page_changed, picked_changed, selection_changed, selection_cleared};
 pub use interaction::Reply;
 pub use launch::before_launch;
 pub use library_host::AppLibraryHost;
@@ -132,6 +132,21 @@ pub enum ExtAppAction {
     Launch(String),
     /// Close the game `key` if it runs (`launch.control`).
     Stop(String),
+    /// `launch.install` (checked by the broker): the Collection starts what
+    /// Install on the game's page starts and answers `reply` once it did, or
+    /// why it cannot.
+    Install {
+        ext_id: String,
+        key: String,
+        reply: Reply<Result<(), String>>,
+    },
+    /// `launch.uninstall` (checked by the broker): the Collection opens the
+    /// game's Uninstall, with its confirmation, and answers `reply`.
+    Uninstall {
+        ext_id: String,
+        key: String,
+        reply: Reply<Result<(), String>>,
+    },
     /// An extension changed the library: read it again.
     ReloadLibrary,
     /// The boot moment asked for ([`ExtensionsService::request_boot_moment`]) will show nothing: its extension did not load, or its surface answered no frame.
@@ -530,6 +545,9 @@ impl ExtensionsService {
             ExtAppAction::RequestPermission { reply, .. } if !crate::system::has_window(cx) => reply.send(false),
             ExtAppAction::AskUser { reply, .. } if !crate::system::has_window(cx) => {
                 reply.send(Err("Heronite has no window open to ask the user in".to_owned()));
+            }
+            ExtAppAction::Install { reply, .. } | ExtAppAction::Uninstall { reply, .. } if !crate::system::has_window(cx) => {
+                reply.send(Err("Heronite has no window open to show it in".to_owned()));
             }
             other => cx.emit(ExtensionsEvent::Action(other)),
         }

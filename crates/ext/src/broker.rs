@@ -793,6 +793,34 @@ impl RuntimeBroker {
                 self.library.stop_command(key)?;
                 Ok(json!(true))
             }
+            "launch.install" => {
+                self.need(ctx, call, ctx.manifest.permissions.launch.control, "launch.control")?;
+                let key = req_str(&args, "key")?;
+                self.need_visible(ctx, key)?;
+                let game = self.library.get_game(key)?.ok_or_else(|| format!("no game {key} in the library"))?;
+                if game.installed {
+                    return Err(format!("{} is already installed", shown_title(&game)));
+                }
+                self.library.install_game(ext_id, key)?;
+                Ok(json!(true))
+            }
+            "launch.uninstall" => {
+                self.need(ctx, call, ctx.manifest.permissions.launch.control, "launch.control")?;
+                let key = req_str(&args, "key")?;
+                self.need_visible(ctx, key)?;
+                let game = self.library.get_game(key)?.ok_or_else(|| format!("no game {key} in the library"))?;
+                if !game.installed {
+                    return Err(format!("{} is not installed", shown_title(&game)));
+                }
+                self.library.uninstall_game(ext_id, key)?;
+                Ok(json!(true))
+            }
+            "launch.running" => {
+                self.need(ctx, call, ctx.manifest.permissions.launch.observe, "launch.observe")?;
+                let mut keys = self.library.running_games()?;
+                keys.retain(|key| !self.hidden_to(ctx, key));
+                Ok(json!({ "keys": keys }))
+            }
 
             "system.hardware" => {
                 self.need(ctx, call, ctx.manifest.permissions.system.hardware, "system.hardware")?;
@@ -1257,6 +1285,15 @@ fn req_handle(args: &Value, key: &str) -> Result<HandleId, String> {
     Ok(HandleId(req_str(args, key)?.to_owned()))
 }
 
+/// How a refusal names `game`: its title, else its key.
+fn shown_title(game: &GameRecord) -> &str {
+    if game.title.trim().is_empty() {
+        &game.key
+    } else {
+        &game.title
+    }
+}
+
 fn needs_gesture(op: &str) -> bool {
     matches!(
         op,
@@ -1269,6 +1306,8 @@ fn needs_gesture(op: &str) -> bool {
             | "auth.webLogin"
             | "launch.start"
             | "launch.stop"
+            | "launch.install"
+            | "launch.uninstall"
             | "ui.openSurface"
             | "ui.confirm"
             | "ui.prompt"

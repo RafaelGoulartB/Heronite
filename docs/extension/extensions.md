@@ -206,9 +206,11 @@ games they apply to; Stop, and the progress of a launch, stay.
   safe mode.
 - Hiding is a matter of looks, not a lock: a hidden page's shortcut
   (`Ctrl 2`) still opens it, another extension's `launch.start` still
-  starts a game, and a game's command line still runs. An extension that
-  must stop a launch vetoes it with `[permissions.launch] veto`
-  (`onBeforeLaunch`).
+  starts a game, its `launch.install` and `launch.uninstall` still open
+  Heronite's Install and Uninstall of a game (hidden `action.install` and
+  `action.uninstall` included), and a game's command line still runs. An
+  extension that must stop a launch vetoes it with
+  `[permissions.launch] veto` (`onBeforeLaunch`).
 
 `[[contributes.hide]]` is new in the Heronite release after 2.2; older ones
 refuse the manifest, as they refuse any key they do not know. An extension
@@ -539,7 +541,7 @@ Host calls (the permission each needs is in the table above):
 `stats.period`, `http.get/post/request/local`, `files.pick/saveAs/list/stat/readText/readJson/writeText/mkdir/findPrograms/space/moveDir/trash`,
 `storage.get/set/delete/list` and `storage.game.*`, `settings.get/all/getSecret`,
 `secrets.get/set/delete/has`, `data.set/setGame/publishList`, `store.sync/removeOwned`, `emulators.list`,
-`launch.start/stop`, `images.palette/render`, `system.hardware`, `assets.list/readText/readBytes`,
+`launch.start/stop/install/uninstall/running`, `images.palette/render`, `system.hardware`, `assets.list/readText/readBytes`,
 `ui.notify`, `ui.openSurface`, `ui.confirm/prompt/choose`, `auth.webLogin`, `auth.openBrowser`,
 `app.info/navigate/openMetadataEditor/openCovers/openGameSettings`, `log.info/warn/error/debug`.
 A few of them in more detail:
@@ -554,6 +556,9 @@ A few of them in more detail:
 | `app.info` | none (no permission, no user action) | `{ version, language, mode, scheme, os, route }`: Heronite's version (`"2.3.0"`), the interface language (`"en"`, `"pt-BR"`), `"desktop"` or `"console"`, `"dark"` or `"light"` (what the theme is drawn in now), `"linux"` or `"windows"`, and the route of the desktop page on screen as `page.changed` names it (`null` in console mode). Nothing in it names the user or the computer |
 | `http.request` | `{ url, method?, headers?, body?, responseType?, sessionId?, timeoutMs?, redirect? }` (`http.get` / `http.post` / `http.local` take the same, `get` and `post` without `method`) | `{ status, headers, body, encoding, url }`. `redirect` is `"follow"` (the default: up to 5, each target checked like the first address) or `"manual"`: the first response is the answer, a 3xx too, with its `location` header as the server wrote it (`com.example.app://redirect/?code=...` included) and nothing sent to the target. Hosts, rate, budgets, forbidden headers and sealed cookies apply as ever: the `Set-Cookie` of a 3xx still goes to the session, never to the script |
 | `system.hardware` | none (needs `[permissions.system] hardware = true`) | `{ os: { family, name, version }, cpu: { name, threads }, memoryBytes, gpus: [{ vendor, name, vramBytes }] }`, what Settings → About shows, or `null` when Heronite cannot tell. `family` is `linux` or `windows`; `memoryBytes` is what the system can use (a little less than what is installed); a card's `vramBytes` is `null` unless its driver tells it, and an integrated card's is only what the firmware set aside. On Linux a card's `name` is its chip's in the PCI database, which may list every card made of it (`Radeon RX 470/480/570/570X/580/580X/590`; the chip's codename before it is left out). Nothing in it names the user or the computer |
+| `launch.install` | `{ key }` (needs `[permissions.launch] control`, and a user action) | `true` once Heronite started what Install on the game's page starts, for this very game: its store's install dialog (where to install it), Steam's own install window, the manual install, the store client that installs it, the download queue, or the message that says why it cannot be installed ("… cannot be started from Heronite"). The user decides there: the extension cannot choose the folder, skip the dialog or confirm for the user. A store extension's download, which Install queues at once, is asked first ("<extension> asks to download …", Download or Cancel). `true` does not mean installed: `game.installed` tells that. Refused for a game that is installed ("Hades is already installed"), one that starts or runs, one hidden to the extension, and a hidden game while the Collection does not show hidden games |
+| `launch.uninstall` | `{ key }` (needs `[permissions.launch] control`, and a user action) | `true` once Heronite opened the Uninstall of the game's menu: its own confirmation, with its options (the game's files, its Wine prefix, its settings and log), or the one that offers to open the store's client or Steam, which uninstall it there. The user confirms or cancels it; nothing is deleted without that. Refused for a game that is not installed ("Hades is not installed"), one whose menu has no Uninstall ("… has no Uninstall in Heronite"), one hidden to the extension, and a hidden game while the Collection does not show hidden games |
+| `launch.running` | none (needs `[permissions.launch] observe`, no user action) | `{ keys }`: the games running now, those `game.started` told and `game.stopped` did not yet, also for an extension started after them. Hidden games are left out without `read = ["hidden"]`, as the events leave them out |
 
 | `emulators.list` | none (needs `read = ["emulators"]`) | `[{ id, name, definitionId, profiles: [{ id, name, platformId, platformName, extensions }] }]`: the emulators the user has (those Heronite found installed and those added by hand on the Emulators page, not every emulator Heronite knows of), each with its profiles, one system each. `definitionId` is the catalog's emulator (`retroarch`, `pcsx2`, `custom` for one added by hand); `platformId` is one of the app's platform ids (`nintendo_super_nes`), `null` for a profile for no system in particular; `extensions` are the file types the profile opens (`["sfc", "smc"]`). Nothing in it says where an emulator, a core or a game is, nor names the user or the computer |
 
@@ -580,6 +585,15 @@ older one an unknown call throws (call `app.info` and `games.selected` in a
 opens nothing and answers as if it had, and the two events are accepted in
 `[activation] on` (any `event:<name>` is) but never come.
 
+`launch.install`, `launch.uninstall` and `launch.running` are new in the
+Heronite release after 2.2. On an older one an unknown call throws: call
+them in a `try`, and when `launch.install` or `launch.uninstall` throws,
+fall back to the game's page (`app.navigate({ route: "game:<key>" })`) so
+the user presses Install or Uninstall there. That route is as new as the
+calls, so where the calls throw it opens nothing either: say in a toast
+which game to install or uninstall too. Without `launch.running`, follow
+`game.started` and `game.stopped`.
+
 `redirect` (of the http calls and the `http` effect) and a store game's
 `lastPlayed` are new in the Heronite release after 2.2. Older ones ignore
 an argument or an entry key they do not know (only the manifest's keys are
@@ -590,8 +604,9 @@ not written.
 
 Calls that open something or act for the user (`ui.openSurface`,
 `ui.confirm`, `ui.prompt`, `ui.choose`, `files.pick`, `files.saveAs`,
-`launch.start`, `app.*` but `app.info`, `auth.*`) only work while answering
-something the user did (a click, a command).
+`launch.start`, `launch.stop`, `launch.install`, `launch.uninstall`,
+`app.*` but `app.info`, `auth.*`) only work while answering something the
+user did (a click, a command).
 
 ### Asking the user a quick question
 
