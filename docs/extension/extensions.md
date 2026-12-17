@@ -88,6 +88,20 @@ with the internet) get a "Sensitive access" badge. Ask only for what you use.
 | `[permissions.system]` | `hardware`: what the computer is (`system.hardware`) |
 | `[permissions.optional]` | `list = ["network.hosts", "files.pick.source"]`: asked when first used, not at install |
 
+`local` lets the extension reach a server the user typed into one of its
+`local-origin` settings (`http.local`): the origin they typed is granted
+when they save the setting, and every request to it must lead to this
+computer or a private network: `127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`,
+`192.168.0.0/16`, `100.64.0.0/10` (where Tailscale puts its machines, so
+`http://100.101.102.103:8080` or `http://nas.tailnet.ts.net:8080` works), `::1`
+and `fc00::/7`. A name is checked by what it resolves to when it connects.
+Ports such as SSH, SMB and databases are refused. Under `tls =
+"pin-first-use"` an `https://` server whose certificate is valid for its name
+(a Let's Encrypt one, as `tailscale cert` gives) is accepted as on the
+internet; a self-signed one is refused, as Heronite has no way yet to approve
+its fingerprint, so use `http://` on the local network for such a server.
+The internet (`hosts`) never reaches these addresses.
+
 A `file` pick with `grant = "parent"` grants the **folder the chosen file is
 in**, with the pick's access: for a file that needs the ones beside it (a
 game's executable and its data). The installer and the picker say so, and

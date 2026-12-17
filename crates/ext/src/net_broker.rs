@@ -3,7 +3,8 @@
 //! - [`PublicHttpBroker`]: manifest/granted hosts only, public-only DNS/IP, every
 //!   redirect re-checked, byte and request budgets, scrubbed errors.
 //! - [`LocalHttpBroker`]: granted local origins only, strict inverse IP check
-//!   (loopback, RFC 1918, ULA), same-origin redirects, `pin-first-use` TLS pinning.
+//!   (loopback, RFC 1918, Tailscale's 100.64.0.0/10, ULA), same-origin redirects,
+//!   `pin-first-use` TLS: a certificate the usual roots accept for the name, else the pinned one.
 //! - [`CookieJarStore`]: sealed per-session cookies, attached only to the session's
 //!   domain and subdomains, never exposed to guest JS.
 
@@ -20,8 +21,9 @@ use heronite_package::id::{https_url, sha256_hex};
 use heronite_package::net::{check as check_host_rules, scrub, shown, HostRule, RateLimiter};
 use parking_lot::Mutex;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::client::WebPkiServerVerifier;
 use rustls::crypto::{verify_tls12_signature, verify_tls13_signature};
-use rustls::{ClientConfig, ClientConnection, DigitallySignedStruct, SignatureScheme, StreamOwned};
+use rustls::{ClientConfig, ClientConnection, DigitallySignedStruct, RootCertStore, SignatureScheme, StreamOwned};
 use rustls_pki_types::{CertificateDer, ServerName, UnixTime};
 use serde::{Deserialize, Serialize};
 use ureq::http::Uri;
@@ -905,6 +907,7 @@ fn is_allowed_local_v4(a: Ipv4Addr) -> bool {
         || o0 == 10 // 10.0.0.0/8 RFC 1918
         || (o0 == 172 && (o1 & 0xf0) == 16) // 172.16.0.0/12 RFC 1918
         || (o0 == 192 && o1 == 168) // 192.168.0.0/16 RFC 1918
+        || (o0 == 100 && (o1 & 0xc0) == 64) // 100.64.0.0/10, where Tailscale puts its machines
 }
 
 fn is_allowed_local_v6(a: Ipv6Addr) -> bool {
@@ -986,21 +989,45 @@ impl Resolver for LocalResolver {
     }
 }
 
+/// The check of a local origin's certificate under `pin-first-use`: one that
+/// `trusted` accepts for the name (the roots the public broker trusts, so a
+/// Let's Encrypt certificate of `nas.example.ts.net`) is accepted as it is;
+/// the pin is only asked of another one (self-signed, another name).
 #[derive(Debug)]
 struct PinningCertVerifier {
+    trusted: Arc<dyn ServerCertVerifier>,
     expected_sha256: Option<String>,
     observed_sha256: Arc<Mutex<Option<String>>>,
+}
+
+/// The usual check: Mozilla's roots, as bundled for ureq's own TLS.
+fn web_roots_verifier() -> Result<Arc<dyn ServerCertVerifier>, LocalHttpError> {
+    static VERIFIER: OnceLock<Result<Arc<WebPkiServerVerifier>, String>> = OnceLock::new();
+    let made = VERIFIER.get_or_init(|| {
+        let roots = RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
+        WebPkiServerVerifier::builder_with_provider(Arc::new(roots), Arc::new(rustls::crypto::ring::default_provider()))
+            .build()
+            .map_err(|e| e.to_string())
+    });
+    match made {
+        Ok(v) => Ok(v.clone()),
+        Err(e) => Err(LocalHttpError::RequestFailed(e.clone())),
+    }
 }
 
 impl ServerCertVerifier for PinningCertVerifier {
     fn verify_server_cert(
         &self,
         end_entity: &CertificateDer<'_>,
-        _intermediates: &[CertificateDer<'_>],
-        _server_name: &ServerName<'_>,
-        _ocsp_response: &[u8],
-        _now: UnixTime,
+        intermediates: &[CertificateDer<'_>],
+        server_name: &ServerName<'_>,
+        ocsp_response: &[u8],
+        now: UnixTime,
     ) -> Result<ServerCertVerified, rustls::Error> {
+        if self.trusted.verify_server_cert(end_entity, intermediates, server_name, ocsp_response, now).is_ok() {
+            return Ok(ServerCertVerified::assertion());
+        }
+        // Noted only here: a failure after a trusted handshake is not a pin to ask for.
         let fp = sha256_hex(end_entity.as_ref());
         *self.observed_sha256.lock() = Some(fp.clone());
         match &self.expected_sha256 {
@@ -1080,7 +1107,7 @@ struct PinningTlsConnector {
 impl PinningTlsConnector {
     fn new(expected_sha256: Option<String>, observed_sha256: Arc<Mutex<Option<String>>>) -> Result<Self, LocalHttpError> {
         let provider = Arc::new(rustls::crypto::ring::default_provider());
-        let verifier = Arc::new(PinningCertVerifier { expected_sha256, observed_sha256 });
+        let verifier = Arc::new(PinningCertVerifier { trusted: web_roots_verifier()?, expected_sha256, observed_sha256 });
         let config = ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
             .map_err(|e| LocalHttpError::RequestFailed(e.to_string()))?
@@ -1453,7 +1480,7 @@ mod tests {
     use crate::manifest::parse;
 
     #[test]
-    fn inverse_ip_check_allows_only_loopback_rfc1918_and_ula() {
+    fn inverse_ip_check_allows_only_loopback_rfc1918_tailscale_and_ula() {
         for ok in [
             "127.0.0.1",
             "127.255.255.254",
@@ -1468,6 +1495,11 @@ mod tests {
             "fd12:3456:789a::1",
             "::ffff:127.0.0.1",
             "::ffff:192.168.1.5",
+            "100.64.0.0", // 100.64.0.0/10 (Tailscale)
+            "100.101.102.103",
+            "100.127.255.255",
+            "::ffff:100.64.0.1",
+            "::ffff:100.127.255.255",
         ] {
             assert!(is_allowed_local_ip(ok.parse().unwrap()), "expected local IP allowed: {ok}");
         }
@@ -1479,7 +1511,10 @@ mod tests {
             "169.254.169.254", // cloud metadata / link-local
             "169.254.0.1",
             "0.0.0.0",
-            "100.64.0.1", // CGNAT
+            "100.63.255.255", // just below 100.64.0.0/10
+            "100.128.0.0",    // just above it
+            "::ffff:100.63.255.255",
+            "::ffff:100.128.0.0",
             "172.15.0.1",
             "172.32.0.1",
             "224.0.0.1", // multicast
@@ -1529,6 +1564,74 @@ mod tests {
             broker.check_tls_pin("https://127.0.0.1:47990", &fp_b),
             Err(LocalHttpError::TlsPinRequired { origin: "https://127.0.0.1:47990".into(), fingerprint: fp_b, pinned: Some(fp_a) })
         );
+    }
+
+    #[test]
+    fn a_server_on_tailscale_is_a_local_one_and_never_a_public_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let grants = Arc::new(GrantStore::open(dir.path()));
+        let cookies = Arc::new(CookieJarStore::new(Arc::new(MemorySecretBackend::new())));
+        let m = parse(APOLLO_SYNC).unwrap();
+        let local = LocalHttpBroker::from_manifest(&m, grants.clone(), cookies.clone(), None);
+        // What the user types in the server's setting is granted as it is.
+        for typed in ["http://100.101.102.103:8080", "http://machine.tailnet.ts.net:8080", "http://100.128.0.1:8080"] {
+            grants.grant_local_origin(typed, "apolloUrl").unwrap();
+        }
+        assert!(local.validate_url("http://100.101.102.103:8080/api/roms").is_ok());
+        // A name is checked by what it resolves to, when it connects (`LocalResolver`, the same rule).
+        assert!(local.validate_url("http://machine.tailnet.ts.net:8080/api/roms").is_ok());
+        assert_eq!(local.validate_url("http://100.128.0.1:8080/x"), Err(LocalHttpError::AddressNotLocal("100.128.0.1".into())));
+
+        // Never through the public broker, even for a host it may reach.
+        let public = PublicHttpBroker::from_manifest(&parse(BACKLOGGD_STATUS).unwrap(), grants.clone(), cookies, None);
+        grants.grant_host("https://machine.tailnet.ts.net/", "rssUrl").unwrap();
+        assert!(public.check_url("https://100.101.102.103/").is_err());
+        for ip in ["100.64.0.0", "100.101.102.103", "100.127.255.255", "::ffff:100.101.102.103"] {
+            assert!(!heronite_images::public::is_public(ip.parse().unwrap()), "{ip} must stay refused by the public broker");
+        }
+    }
+
+    /// A `pin-first-use` verifier over `roots` (the test CA), with `pin`.
+    fn pinning(roots: &[&[u8]], pin: Option<String>) -> PinningCertVerifier {
+        let mut store = RootCertStore::empty();
+        for der in roots {
+            store.add(CertificateDer::from(der.to_vec())).unwrap();
+        }
+        let trusted = WebPkiServerVerifier::builder_with_provider(Arc::new(store), Arc::new(rustls::crypto::ring::default_provider()))
+            .build()
+            .unwrap();
+        PinningCertVerifier { trusted, expected_sha256: pin, observed_sha256: Arc::new(Mutex::new(None)) }
+    }
+
+    #[test]
+    fn a_local_certificate_the_roots_accept_needs_no_pin_and_another_one_does() {
+        const CA: &[u8] = include_bytes!("testdata/tls/ca.der");
+        const LEAF: &[u8] = include_bytes!("testdata/tls/leaf.der");
+        const SELF_SIGNED: &[u8] = include_bytes!("testdata/tls/self.der");
+        // 2030: the test certificates are valid from 2026 to 2126.
+        let now = UnixTime::since_unix_epoch(Duration::from_secs(1_900_000_000));
+        let name = ServerName::try_from("nas.home.test").unwrap();
+        let check = |v: &PinningCertVerifier, cert: &[u8], name: &ServerName<'_>| {
+            v.verify_server_cert(&CertificateDer::from(cert.to_vec()), &[], name, &[], now).is_ok()
+        };
+
+        // Signed by a root the verifier trusts, for this name: accepted, no pin asked.
+        let v = pinning(&[CA], None);
+        assert!(check(&v, LEAF, &name));
+        assert_eq!(*v.observed_sha256.lock(), None);
+        // For another name it is any certificate: the pin decides.
+        assert!(!check(&v, LEAF, &ServerName::try_from("other.home.test").unwrap()));
+        assert_eq!(v.observed_sha256.lock().clone(), Some(sha256_hex(LEAF)));
+        // Self-signed: refused until its pin is the approved one, and then accepted.
+        assert!(!check(&v, SELF_SIGNED, &name));
+        assert!(check(&pinning(&[CA], Some(sha256_hex(SELF_SIGNED))), SELF_SIGNED, &name));
+        assert!(!check(&pinning(&[CA], Some(sha256_hex(LEAF))), SELF_SIGNED, &name), "another certificate's pin");
+
+        // The real roots know neither the test CA nor a self-signed certificate.
+        let real =
+            PinningCertVerifier { trusted: web_roots_verifier().unwrap(), expected_sha256: None, observed_sha256: Default::default() };
+        assert!(!check(&real, LEAF, &name));
+        assert!(!check(&real, SELF_SIGNED, &name));
     }
 
     #[test]

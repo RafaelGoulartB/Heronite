@@ -22,6 +22,7 @@ regex-syntax.workspace = true
 rusqlite.workspace = true
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rustls-pki-types = "1"
+webpki-roots = "1"
 trash.workspace = true
 ureq.workspace = true
 url.workspace = true

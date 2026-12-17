@@ -3831,6 +3831,7 @@ dependencies = [
  "trash",
  "ureq",
  "url",
+ "webpki-roots",
  "zip",
 ]
 
