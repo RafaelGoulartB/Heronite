@@ -72,7 +72,8 @@ app (bin heronite-rs) ── GPUI UI, desktop integration
  │                      Settings Schema v2, permissions & update diff,
  │                      grants, revocation, out-of-process supervisor
  │                      (`bwrap`/Flatpak/JobObject + SIGKILL watchdog),
- │                      HTTP public/local (`pin-first-use`), confined
+ │                      HTTP public/local (`pin-first-use`), store ROM
+ │                      downloads (`store_download`), confined
  │                      handles + Trash, KV SQLite + Undo, HUI AST,
  │                      `ExtDataStore` (`Arc<ExtSnapshot>`), EventBus
  │                      & `LibraryHost`                              → data, platform, package, images, ext-runtime
@@ -356,13 +357,30 @@ the menus and "Ask how to play" follow that order and names. A game listed in th
   extension was granted by the broker. The overlay keeps the launch as the
   store gave it (`extLaunch`: emulator, profile, folder handle, ROM path,
   and what the user lacks when the emulator or profile is unknown) and its
-  install plan (`extInstallPlan`). The ROM scan leaves these games and
-  their ROMs alone (`scan::store_owned`); `install_state` keeps the
-  store's `installed` for a game with no program of its own, and follows
-  the ROM for an emulated one.
+  install plan (`extInstallPlan`, checked by `store_sync::check_install_plan`
+  when it arrives and kept on every sync; it names a secret, never holds
+  one). The ROM scan leaves these games and their ROMs alone
+  (`scan::store_owned`); `install_state` keeps the store's `installed` for a
+  game with no program of its own, and follows the ROM for an emulated one.
+  A `download` plan is carried out by the download queue (below): Install
+  queues an element of runner `sideload` (`extensions::queue_element`: the
+  game's name, title, cover, store and folder, never the address or the
+  secret), and its job (`extensions::store_download::run_job`, off the UI
+  thread) reads the plan from the overlay, the running extension's context
+  and the secret from the keyring, then calls
+  `heronite_ext::store_download::download_rom`: the URL goes through the
+  local broker when its origin is a granted local origin and through the
+  public broker otherwise (`open_stream`: the same checks, resolvers and
+  redirects as `send`, no response caps or whole-call timeout, the auth
+  header only on the plan URL's origin), into `<ROM>.part` (created without
+  following links, hashed while written, removed on any failure or cancel)
+  renamed over the ROM confined to the read-write grant. Uninstall of such a
+  ROM (`collection/sideload_uninstall.rs`) removes that one file through the
+  same confinement.
 - **heronite-epic:** `cmd` runs legendary. `manager` + `queue` are the
   download queue (`store/download-manager.json`), shared by every store: an
-  element's `params.runner` picks the job (legendary, gogdl or nile), and
+  element's `params.runner` picks the job (legendary, gogdl or nile, or
+  `sideload` for a store extension's ROM download), and
   `progress` parses the reports of all three tools. `ops` covers install,
   repair, uninstall and import. `moves` is the resumable install move with
   its journal. `eos_overlay` manages the EOS overlay.

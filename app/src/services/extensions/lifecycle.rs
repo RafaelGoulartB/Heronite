@@ -51,6 +51,7 @@ impl ExtensionsService {
     /// What is installed changed: tells the parts of the app that read it without the service (the launch hook) and names the games of the store extensions.
     pub(super) fn installed_changed(&mut self, cx: &mut Context<Self>) {
         launch::set_state(self.manager.clone(), &self.installed);
+        super::store_download::set_manager(self.manager.clone());
         let labels = store_labels(self.installed.iter().filter_map(|e| e.manifest.as_deref()));
         // The library shows the names it was built with: it is read again for the new ones.
         if heronite_data::library::set_ext_store_labels(&labels) {

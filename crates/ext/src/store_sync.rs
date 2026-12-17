@@ -74,16 +74,23 @@ pub enum StoreLaunchKind {
     None,
 }
 
-/// How an uninstalled store game can be installed by Heronite.
+/// How an uninstalled store game can be installed by Heronite. Only
+/// `download` is carried out; the other kinds are read and kept.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum InstallPlan {
+    /// One file Heronite downloads from the extension's server: the ROM of the
+    /// entry's `emulator` launch (where it goes is not in the plan).
     Download {
-        urls: Vec<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        dest_subdir: Option<String>,
+        url: String,
+        /// 64 hexadecimal digits: the file is checked against it before it takes the ROM's place.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sha256: Option<String>,
+        /// Bytes: for the progress and the free-space check when the server sends no length.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        size: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        auth: Option<DownloadAuth>,
     },
     Script {
         handler: String,
@@ -99,6 +106,118 @@ pub enum InstallPlan {
         handle_id: String,
         rel: String,
     },
+}
+
+impl InstallPlan {
+    /// The plan's `kind`, as the extension writes it.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Download { .. } => "download",
+            Self::Script { .. } => "script",
+            Self::Handoff { .. } => "handoff",
+            Self::Copy { .. } => "copy",
+        }
+    }
+}
+
+/// The header of a `download` plan that carries one of the extension's
+/// secrets: only its name is in the plan, Heronite reads the value from the
+/// keyring when the download starts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DownloadAuth {
+    /// The name of the secret (`secrets.set`, or a `secret` setting).
+    pub secret: String,
+    /// `Authorization` when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub header: Option<String>,
+    /// Written before the value, with a space (`Bearer`); the value alone when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scheme: Option<String>,
+}
+
+impl DownloadAuth {
+    pub fn header_name(&self) -> &str {
+        self.header.as_deref().unwrap_or("Authorization")
+    }
+
+    /// The header's value for the secret `value`.
+    pub fn header_value(&self, value: &str) -> String {
+        match self.scheme.as_deref() {
+            Some(scheme) => format!("{scheme} {value}"),
+            None => value.to_owned(),
+        }
+    }
+}
+
+/// Checks the `installPlan` of `entry` as `store.sync` takes it: a kind the
+/// manifest's `[library] install` lists, and for `download` an entry whose
+/// launch is `emulator` (the file is its ROM) and a plan whose address,
+/// checksum and header are well formed. Whys are for the extension's developer.
+pub fn check_install_plan(entry: &StoreGameEntry, listed: &[crate::manifest::InstallMethod]) -> Result<(), String> {
+    use crate::manifest::InstallMethod;
+    let Some(plan) = &entry.install_plan else { return Ok(()) };
+    let shown = crate::manifest::shown;
+    let fail = |why: String| format!("game \"{}\": installPlan: {why}", shown(&entry.store_game_id));
+    let method = match plan {
+        InstallPlan::Download { .. } => Some(InstallMethod::Download),
+        InstallPlan::Handoff { .. } => Some(InstallMethod::Handoff),
+        InstallPlan::Script { .. } | InstallPlan::Copy { .. } => None,
+    };
+    if !method.is_some_and(|m| listed.contains(&m)) {
+        return Err(fail(format!("the manifest's [library] install does not list \"{}\"", plan.kind())));
+    }
+    if let InstallPlan::Download { url, sha256, auth, .. } = plan {
+        if !matches!(entry.launch, StoreLaunchKind::Emulator { .. }) {
+            return Err(fail(
+                "a download plan needs an \"emulator\" launch: the file it downloads is the game's ROM, rom_path in handle_id".into(),
+            ));
+        }
+        check_download_fields(url, sha256.as_deref(), auth.as_ref()).map_err(fail)?;
+    }
+    Ok(())
+}
+
+/// The fields of a `download` plan: `url` an http(s) address with no
+/// credentials, `sha256` 64 hexadecimal digits, `auth` a secret's name and a
+/// header extensions may set.
+pub fn check_download_fields(url: &str, sha256: Option<&str>, auth: Option<&DownloadAuth>) -> Result<(), String> {
+    let shown = heronite_package::net::shown;
+    let parsed = url::Url::parse(url.trim()).map_err(|_| format!("url \"{}\" is not an address", shown(url)))?;
+    if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
+        return Err(format!("url \"{}\" is not an http or https address", shown(url)));
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err(format!("url \"{}\" has a user name or password in it: send the token with auth", shown(url)));
+    }
+    if let Some(sum) = sha256 {
+        if sum.len() != 64 || !sum.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err("sha256 is not 64 hexadecimal digits".into());
+        }
+    }
+    if let Some(auth) = auth {
+        let name = &auth.secret;
+        if name.is_empty() || name.len() > 256 || name.chars().any(char::is_control) {
+            return Err(format!("auth.secret \"{}\" is not a secret's name", crate::manifest::shown(name)));
+        }
+        let header = auth.header_name();
+        if header.is_empty() || !header.bytes().all(is_token_byte) {
+            return Err(format!("auth.header \"{}\" is not a header name", crate::manifest::shown(header)));
+        }
+        if crate::net_broker::is_forbidden_request_header(header) {
+            return Err(format!("auth.header \"{header}\" is a header extensions may not set"));
+        }
+        if let Some(scheme) = auth.scheme.as_deref() {
+            if scheme.is_empty() || !scheme.bytes().all(is_token_byte) {
+                return Err(format!("auth.scheme \"{}\" is not one word such as Bearer", crate::manifest::shown(scheme)));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A character of an HTTP token (a header's name, an auth scheme).
+fn is_token_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b)
 }
 
 /// One game entry reported by a store extension during sync.
@@ -279,6 +398,73 @@ mod tests {
         assert_eq!((profile_id.as_str(), rom_file), ("p", None), "only the broker sets the file");
         assert!(launch(serde_json::json!({ "kind": "emulator", "emulator_id": "e", "handle_id": "h", "rom_path": "a" })).is_err());
         assert!(launch(serde_json::json!({ "kind": "emulator", "emulator_id": "e", "profile_id": "p", "rom_path": "/a" })).is_err());
+    }
+
+    #[test]
+    fn a_download_plan_is_checked_when_it_arrives() {
+        use crate::manifest::InstallMethod::{Download, Handoff};
+        let entry = |launch: Value, plan: Value| {
+            serde_json::from_value::<StoreGameEntry>(
+                serde_json::json!({ "storeGameId": "7", "title": "A", "launch": launch, "installPlan": plan }),
+            )
+        };
+        let rom = serde_json::json!({ "kind": "emulator", "emulator_id": "e", "profile_id": "p", "handle_id": "h", "rom_path": "a.sfc" });
+        let check = |launch: &Value, plan: Value, listed: &[crate::manifest::InstallMethod]| {
+            check_install_plan(&entry(launch.clone(), plan).unwrap(), listed)
+        };
+        let good = serde_json::json!({ "kind": "download", "url": "http://192.168.1.10:8080/api/roms/42/content", "sha256": "AB".repeat(32),
+            "size": 1_048_576, "auth": { "secret": "token", "header": "Authorization", "scheme": "Bearer" } });
+        assert_eq!(check(&rom, good.clone(), &[Download]), Ok(()));
+        let plan = entry(rom.clone(), good.clone()).unwrap().install_plan.unwrap();
+        let InstallPlan::Download { size, auth: Some(auth), .. } = &plan else { panic!("{plan:?}") };
+        assert_eq!((*size, auth.header_value("v")), (Some(1_048_576), "Bearer v".to_owned()));
+        // Kept as written: no value, only the secret's name.
+        assert_eq!(serde_json::to_value(&plan).unwrap(), good);
+
+        let why = |launch: &Value, plan: Value, listed: &[crate::manifest::InstallMethod]| check(launch, plan, listed).unwrap_err();
+        let with = |key: &str, value: Value| {
+            let mut p = good.clone();
+            p[key] = value;
+            p
+        };
+        assert_eq!(
+            why(&rom, good.clone(), &[Handoff]),
+            "game \"7\": installPlan: the manifest's [library] install does not list \"download\""
+        );
+        assert_eq!(why(&rom, good.clone(), &[]), "game \"7\": installPlan: the manifest's [library] install does not list \"download\"");
+        let script = serde_json::json!({ "kind": "script", "handler": "get" });
+        assert_eq!(
+            why(&rom, script, &[Download, Handoff]),
+            "game \"7\": installPlan: the manifest's [library] install does not list \"script\""
+        );
+        let exec = serde_json::json!({ "kind": "exec", "path": "game.exe" });
+        assert!(why(&exec, good.clone(), &[Download]).contains("a download plan needs an \"emulator\" launch"));
+        assert_eq!(
+            why(&rom, with("url", "ftp://server/rom".into()), &[Download]),
+            "game \"7\": installPlan: url \"ftp://server/rom\" is not an http or https address"
+        );
+        assert_eq!(
+            why(&rom, with("url", "http://me:pw@server/rom?k=secret".into()), &[Download]),
+            "game \"7\": installPlan: url \"http://server/rom\" has a user name or password in it: send the token with auth"
+        );
+        assert!(why(&rom, with("url", "not an address".into()), &[Download]).ends_with("is not an address"));
+        assert_eq!(why(&rom, with("sha256", "abc".into()), &[Download]), "game \"7\": installPlan: sha256 is not 64 hexadecimal digits");
+        assert!(why(&rom, with("sha256", "g".repeat(64).into()), &[Download]).ends_with("sha256 is not 64 hexadecimal digits"));
+        assert!(
+            why(&rom, with("auth", serde_json::json!({ "secret": "" })), &[Download]).ends_with("auth.secret \"\" is not a secret's name")
+        );
+        assert_eq!(
+            why(&rom, with("auth", serde_json::json!({ "secret": "t", "header": "Cookie" })), &[Download]),
+            "game \"7\": installPlan: auth.header \"Cookie\" is a header extensions may not set"
+        );
+        assert!(why(&rom, with("auth", serde_json::json!({ "secret": "t", "header": "Bad Header" })), &[Download])
+            .ends_with("auth.header \"Bad Header\" is not a header name"));
+        assert!(why(&rom, with("auth", serde_json::json!({ "secret": "t", "scheme": "Bearer x" })), &[Download])
+            .ends_with("auth.scheme \"Bearer x\" is not one word such as Bearer"));
+        // The old fields are gone: a plan without `url` does not parse.
+        assert!(entry(rom.clone(), serde_json::json!({ "kind": "download", "urls": ["http://a/b"] })).is_err());
+        // No plan, nothing to check.
+        assert_eq!(check_install_plan(&entry(rom, Value::Null).unwrap(), &[]), Ok(()));
     }
 
     #[test]

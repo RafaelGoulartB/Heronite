@@ -492,6 +492,27 @@ fn store_sync_refuses_a_rom_outside_its_granted_folder() {
 }
 
 #[test]
+fn store_sync_refuses_a_download_plan_the_manifest_does_not_list_or_a_bad_one() {
+    let (r, _folder, handle) = rig_with_roms();
+    let mut game = emulator_game("x", &handle, "Snes/Later.sfc", false);
+    game["installPlan"] = json!({ "kind": "download", "url": "http://192.168.1.10:8080/rom", "auth": { "secret": "token" } });
+    let e = r.call("store.sync", json!({ "games": [game.clone()] }), 1).unwrap_err();
+    assert_eq!(e, "game \"x\": installPlan: the manifest's [library] install does not list \"download\"");
+    assert!(r.host.synced.lock().is_empty());
+
+    let r = rig(&ROMS.replace("name = \"Demo\"", "name = \"Demo\"\ninstall = [\"download\"]"));
+    *r.host.pick_answer.lock() = Some(r.dir.path().to_path_buf());
+    r.with_gesture(1);
+    let handle = r.call("files.pick", json!({ "pickId": "roms" }), 1).unwrap()["handle"].as_str().unwrap().to_owned();
+    game["launch"]["handle_id"] = json!(handle);
+    r.call("store.sync", json!({ "games": [game.clone()] }), 1).unwrap();
+    assert_eq!(r.host.synced.lock().len(), 1);
+    game["installPlan"]["sha256"] = json!("nope");
+    let e = r.call("store.sync", json!({ "games": [game] }), 1).unwrap_err();
+    assert_eq!(e, "game \"x\": installPlan: sha256 is not 64 hexadecimal digits");
+}
+
+#[test]
 fn emulators_list_needs_its_read_scope_and_names_no_path() {
     let (r, ..) = rig_with_roms();
     let got = r.call("emulators.list", Value::Null, 1).unwrap();

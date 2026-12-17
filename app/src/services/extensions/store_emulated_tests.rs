@@ -75,9 +75,10 @@ fn entry(id: &str, emulator: &str, profile: &str, rom: &Path, installed: bool) -
             rom_file: Some(rom.to_path_buf()),
         },
         install_plan: Some(heronite_ext::InstallPlan::Download {
-            urls: vec!["https://romm.example.org/rom".into()],
-            dest_subdir: None,
+            url: "https://romm.example.org/rom".into(),
             sha256: None,
+            size: None,
+            auth: None,
         }),
         extra: BTreeMap::new(),
     }
@@ -121,7 +122,11 @@ fn an_emulator_entry_is_written_as_the_rom_scan_writes_a_game() {
     assert_eq!(m.platform_id.as_deref(), Some("nintendo_super_nes"));
     assert_eq!(m.launcher_args.as_deref(), Some("{ImagePath}"));
     assert_eq!(m.plugin_id.as_deref(), Some("romm-ext"));
-    assert!(m.extra.get(crate::services::extensions::library_write::INSTALL_PLAN_KEY).is_none(), "installed: no install plan");
+    assert_eq!(
+        m.extra[crate::services::extensions::library_write::INSTALL_PLAN_KEY]["url"],
+        "https://romm.example.org/rom",
+        "installed: the plan stays, to install it again after an uninstall"
+    );
     assert_eq!(m.extra[EXT_LAUNCH_KEY]["romPath"], "Here.sfc");
 
     let g = r.game("1");

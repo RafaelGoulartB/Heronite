@@ -316,6 +316,12 @@ impl CollectionView {
             }
             return;
         }
+        // A store extension's ROM it offers to download: Heronite downloads it in the queue.
+        if !game.installed && crate::services::extensions::has_download_plan(game) {
+            // Through the Collection's subscription: its toasts show, and the library is read again when it ends.
+            self.epic_service(cx).update(cx, |s, cx| s.queue_store_download(game, cx));
+            return;
+        }
         let result = if game.installed { self.runtime.play(game) } else { self.runtime.install(game) };
         if let Err(err) = result {
             self.report_launch_error(err, cx);

@@ -292,7 +292,59 @@ impl CallBudget {
     }
 }
 
-fn is_forbidden_request_header(name: &str) -> bool {
+/// A response whose body the caller reads as it comes, with no size cap (a
+/// download Heronite runs for an extension, never one its script reads).
+pub struct HttpStream {
+    pub status: u16,
+    /// `Content-Length`, when the server sent one.
+    pub length: Option<u64>,
+    /// The address that answered, without its query ([`shown`]).
+    pub url: String,
+    pub body: Box<dyn Read + Send>,
+}
+
+impl fmt::Debug for HttpStream {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HttpStream").field("status", &self.status).field("length", &self.length).field("url", &self.url).finish()
+    }
+}
+
+/// A header sent only to the origin (scheme, host and port) of the address
+/// first asked for, never to a redirect's other origin: a download's token.
+#[derive(Clone, Copy)]
+pub struct OriginHeader<'a> {
+    pub name: &'a str,
+    pub value: &'a str,
+}
+
+/// How long a request may take.
+#[derive(Debug, Clone, Copy)]
+enum Timing {
+    /// The whole exchange, body included (`send`).
+    Whole(Duration),
+    /// The connection and the response's head; the body as long as it keeps coming (a download).
+    Stream,
+}
+
+/// Time for a download's server to answer once the request is sent.
+const STREAM_RESPONSE_TIMEOUT: Duration = Duration::from_secs(60);
+
+fn content_length(resp: &ureq::http::Response<ureq::Body>) -> Option<u64> {
+    resp.headers().get("content-length").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse().ok())
+}
+
+fn into_stream(resp: ureq::http::Response<ureq::Body>, current: &Url) -> HttpStream {
+    let status = resp.status().as_u16();
+    let length = content_length(&resp);
+    let body = resp.into_body().into_with_config().limit(u64::MAX).reader();
+    HttpStream { status, length, url: shown(current.as_str()), body: Box::new(body) }
+}
+
+fn same_origin(a: &Url, b: &Url) -> bool {
+    a.origin() == b.origin()
+}
+
+pub(crate) fn is_forbidden_request_header(name: &str) -> bool {
     matches!(
         name.to_ascii_lowercase().as_str(),
         "host" | "cookie" | "content-length" | "transfer-encoding" | "connection" | "proxy-authorization" | "proxy-connection"
@@ -567,6 +619,8 @@ pub struct PublicHttpBroker {
     grants: Arc<GrantStore>,
     cookies: Arc<CookieJarStore>,
     on_request: Option<Arc<dyn Fn(&str) + Send + Sync>>,
+    /// Set by tests only ([`Self::with_test_agent`]).
+    test_agent: Option<Agent>,
 }
 
 impl PublicHttpBroker {
@@ -588,6 +642,7 @@ impl PublicHttpBroker {
             grants,
             cookies,
             on_request,
+            test_agent: None,
         }
     }
 
@@ -672,11 +727,58 @@ impl PublicHttpBroker {
     /// Executes a public HTTP request with host checks, rate limiting, public-IP
     /// enforcement, redirect re-checks, byte/count budgets, and sealed cookies.
     pub fn send(&self, req: &HttpRequest, budget: &CallBudget) -> Result<HttpResponse, String> {
-        self.send_with(Self::shared_agent(), req, budget)
+        self.send_with(self.agent(), req, budget)
+    }
+
+    fn agent(&self) -> &Agent {
+        match &self.test_agent {
+            Some(agent) => agent,
+            None => Self::shared_agent(),
+        }
+    }
+
+    /// A test's agent, whose resolver may lead to this computer.
+    #[cfg(test)]
+    pub(crate) fn with_test_agent(mut self, agent: Agent) -> Self {
+        self.test_agent = Some(agent);
+        self
+    }
+
+    /// GETs `url` with every rule of [`Self::send`] (allowed hosts, public
+    /// addresses only, each redirect checked, the rate, sealed cookies) but no
+    /// byte or request budget, and answers the response with its body still to
+    /// read: a download Heronite runs for the extension. `auth` goes only to the
+    /// origin of `url`, never to another a redirect leads to. A 3xx without a
+    /// `Location` is the answer.
+    pub fn open_stream(&self, url: &str, auth: Option<OriginHeader<'_>>) -> Result<HttpStream, String> {
+        let req = HttpRequest::get(url);
+        let (resp, current, _) = self.open(self.agent(), &req, None, Timing::Stream, auth)?;
+        Ok(into_stream(resp, &current))
     }
 
     /// [`Self::send`] through `agent` (a test's, whose resolver may lead to this computer).
     fn send_with(&self, agent: &Agent, req: &HttpRequest, budget: &CallBudget) -> Result<HttpResponse, String> {
+        let timeout = req.timeout.unwrap_or(DEFAULT_HTTP_TIMEOUT).min(Duration::from_secs(60));
+        let (mut resp, current, method) = self.open(agent, req, Some(budget), Timing::Whole(timeout), None)?;
+        let status = resp.status().as_u16();
+        let headers = safe_response_headers(&resp);
+        let max_resp = budget.remaining_bytes_for_response()?;
+        let body = if method == HttpMethod::Head { Vec::new() } else { read_capped_body(&mut resp, max_resp, current.as_str())? };
+        budget.record_bytes(body.len())?;
+        Ok(HttpResponse { status, headers, body, url: shown(current.as_str()) })
+    }
+
+    /// Sends `req` and follows its redirects (each target checked): the last
+    /// response, its body unread, the address that gave it and the method it
+    /// was asked with. `budget` counts each request when there is one.
+    fn open(
+        &self,
+        agent: &Agent,
+        req: &HttpRequest,
+        budget: Option<&CallBudget>,
+        timing: Timing,
+        auth: Option<OriginHeader<'_>>,
+    ) -> Result<(ureq::http::Response<ureq::Body>, Url, HttpMethod), String> {
         if let Some(body) = &req.body {
             if body.len() > MAX_REQUEST_BODY_BYTES {
                 return Err(format!("request body exceeds {MAX_REQUEST_BODY_BYTES} bytes"));
@@ -684,12 +786,14 @@ impl PublicHttpBroker {
         }
         let rules = self.effective_rules();
         let mut current = check_host_rules(&req.url, &rules).map_err(|d| scrub(&d.to_string()))?;
+        let initial = current.clone();
         let initial_host = current.host_str().unwrap_or("").to_ascii_lowercase();
-        let timeout = req.timeout.unwrap_or(DEFAULT_HTTP_TIMEOUT).min(Duration::from_secs(60));
 
         for hop in 0..=MAX_REDIRECTS {
-            budget.take_request()?;
-            let max_resp = budget.remaining_bytes_for_response()?;
+            if let Some(budget) = budget {
+                budget.take_request()?;
+                budget.remaining_bytes_for_response()?;
+            }
 
             let deadline = Instant::now() + MAX_RATE_WAIT;
             let Some(slot) = self.rate.slot(deadline) else {
@@ -708,15 +812,16 @@ impl PublicHttpBroker {
             let session = self.session_domain(req, &current);
             let cookie_header = session.as_ref().and_then(|(sid, _)| self.cookies.cookie_header_for(&self.ext_id, sid, &current));
 
-            let mut resp = execute_ureq(
+            let resp = execute_ureq(
                 agent,
                 method,
                 current.as_str(),
                 &req.headers,
                 same_host,
+                auth.filter(|_| same_origin(&current, &initial)),
                 cookie_header.as_deref(),
                 if hop == 0 && method.has_body() { req.body.as_deref() } else { None },
-                timeout,
+                timing,
             )
             .map_err(|e| match not_public(&e) {
                 Some(n) => n.to_string(),
@@ -740,12 +845,7 @@ impl PublicHttpBroker {
                     continue;
                 }
             }
-
-            let headers = safe_response_headers(&resp);
-            let body = if method == HttpMethod::Head { Vec::new() } else { read_capped_body(&mut resp, max_resp, current.as_str())? };
-            budget.record_bytes(body.len())?;
-
-            return Ok(HttpResponse { status, headers, body, url: shown(current.as_str()) });
+            return Ok((resp, current, method));
         }
 
         Err(format!("{}: more than {MAX_REDIRECTS} redirects", shown(current.as_str())))
@@ -1109,6 +1209,42 @@ impl LocalHttpBroker {
     /// Executes a local-network HTTP request with origin grant verification, inverse
     /// IP enforcement, same-origin redirects, and `pin-first-use` TLS verification.
     pub fn send(&self, req: &HttpRequest, budget: &CallBudget) -> Result<HttpResponse, LocalHttpError> {
+        let timeout = req.timeout.unwrap_or(DEFAULT_HTTP_TIMEOUT).min(Duration::from_secs(60));
+        let (mut resp, current, method) = self.open(req, Some(budget), Timing::Whole(timeout), None)?;
+        let status = resp.status().as_u16();
+        let headers = safe_response_headers(&resp);
+        let max_resp = budget.remaining_bytes_for_response().map_err(LocalHttpError::BudgetExceeded)?;
+        let body = if method == HttpMethod::Head {
+            Vec::new()
+        } else {
+            read_capped_body(&mut resp, max_resp, current.as_str()).map_err(LocalHttpError::BudgetExceeded)?
+        };
+        budget.record_bytes(body.len()).map_err(LocalHttpError::BudgetExceeded)?;
+        Ok(HttpResponse { status, headers, body, url: shown(current.as_str()) })
+    }
+
+    /// GETs `url` with every rule of [`Self::send`] (a granted origin, local
+    /// addresses only, no blocked port, redirects on the same origin, the pinned
+    /// certificate, the rate, sealed cookies) but no byte or request budget, and
+    /// answers the response with its body still to read: a download Heronite
+    /// runs for the extension. `auth` goes with each request; a redirect to
+    /// another origin is an error, as for `send`.
+    pub fn open_stream(&self, url: &str, auth: Option<OriginHeader<'_>>) -> Result<HttpStream, LocalHttpError> {
+        let req = HttpRequest::get(url);
+        let (resp, current, _) = self.open(&req, None, Timing::Stream, auth)?;
+        Ok(into_stream(resp, &current))
+    }
+
+    /// Sends `req` and follows its redirects on the granted origin: the last
+    /// response, its body unread, the address that gave it and the method it
+    /// was asked with. `budget` counts each request when there is one.
+    fn open(
+        &self,
+        req: &HttpRequest,
+        budget: Option<&CallBudget>,
+        timing: Timing,
+        auth: Option<OriginHeader<'_>>,
+    ) -> Result<(ureq::http::Response<ureq::Body>, Url, HttpMethod), LocalHttpError> {
         if let Some(body) = &req.body {
             if body.len() > MAX_REQUEST_BODY_BYTES {
                 return Err(LocalHttpError::BudgetExceeded(format!("request body exceeds {MAX_REQUEST_BODY_BYTES} bytes")));
@@ -1117,7 +1253,6 @@ impl LocalHttpBroker {
         let tls_policy =
             self.tls_policy.ok_or_else(|| LocalHttpError::NotPermitted("manifest does not declare [permissions.network] local".into()))?;
         let (mut current, granted_origin) = self.validate_url(&req.url)?;
-        let timeout = req.timeout.unwrap_or(DEFAULT_HTTP_TIMEOUT).min(Duration::from_secs(60));
 
         let grant = self.grants.local_origin(&granted_origin).ok_or_else(|| LocalHttpError::OriginNotGranted(granted_origin.clone()))?;
 
@@ -1152,8 +1287,10 @@ impl LocalHttpBroker {
         };
 
         for hop in 0..=MAX_REDIRECTS {
-            budget.take_request().map_err(LocalHttpError::BudgetExceeded)?;
-            let max_resp = budget.remaining_bytes_for_response().map_err(LocalHttpError::BudgetExceeded)?;
+            if let Some(budget) = budget {
+                budget.take_request().map_err(LocalHttpError::BudgetExceeded)?;
+                budget.remaining_bytes_for_response().map_err(LocalHttpError::BudgetExceeded)?;
+            }
 
             let deadline = Instant::now() + MAX_RATE_WAIT;
             let Some(slot) = self.rate.slot(deadline) else {
@@ -1172,15 +1309,17 @@ impl LocalHttpBroker {
             let session_id = req.session_id.as_deref().filter(|_| !pending).or(if self.cookies_on() { Some("local") } else { None });
             let cookie_header = session_id.and_then(|sid| self.cookies.cookie_header_for(&self.ext_id, sid, &current));
 
-            let mut resp = execute_ureq(
+            let resp = execute_ureq(
                 &agent,
                 method,
                 current.as_str(),
                 &req.headers,
                 true,
+                // Every hop is on the granted origin (another one is an error below).
+                auth,
                 cookie_header.as_deref(),
                 if hop == 0 && method.has_body() { req.body.as_deref() } else { None },
-                timeout,
+                timing,
             )
             .map_err(|e| {
                 if let Some(fp) = observed_fp.lock().clone() {
@@ -1222,15 +1361,7 @@ impl LocalHttpBroker {
                     continue;
                 }
             }
-
-            let headers = safe_response_headers(&resp);
-            let body = if method == HttpMethod::Head {
-                Vec::new()
-            } else {
-                read_capped_body(&mut resp, max_resp, current.as_str()).map_err(LocalHttpError::BudgetExceeded)?
-            };
-            budget.record_bytes(body.len()).map_err(LocalHttpError::BudgetExceeded)?;
-            return Ok(HttpResponse { status, headers, body, url: shown(current.as_str()) });
+            return Ok((resp, current, method));
         }
 
         Err(LocalHttpError::RequestFailed(format!("{}: more than {MAX_REDIRECTS} redirects", shown(current.as_str()))))
@@ -1243,9 +1374,10 @@ fn execute_ureq(
     url: &str,
     headers: &BTreeMap<String, String>,
     allow_auth: bool,
+    origin_header: Option<OriginHeader<'_>>,
     cookie_header: Option<&str>,
     body: Option<&[u8]>,
-    timeout: Duration,
+    timing: Timing,
 ) -> Result<ureq::http::Response<ureq::Body>, ureq::Error> {
     macro_rules! apply_headers {
         ($req:expr) => {{
@@ -1259,10 +1391,21 @@ fn execute_ureq(
                 }
                 r = r.header(k.as_str(), v.as_str());
             }
+            if let Some(h) = origin_header {
+                r = r.header(h.name, h.value);
+            }
             if let Some(cookie) = cookie_header {
                 r = r.header("Cookie", cookie);
             }
-            r.config().timeout_global(Some(timeout)).build()
+            match timing {
+                Timing::Whole(timeout) => r.config().timeout_global(Some(timeout)).build(),
+                Timing::Stream => r
+                    .config()
+                    .timeout_global(None)
+                    .timeout_connect(Some(DEFAULT_HTTP_TIMEOUT))
+                    .timeout_recv_response(Some(STREAM_RESPONSE_TIMEOUT))
+                    .build(),
+            }
         }};
     }
 

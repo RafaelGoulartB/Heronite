@@ -31,7 +31,7 @@ use crate::net_broker::{
 use crate::package::{asset_kind, asset_path, ASSETS_DIR};
 use crate::permissions::{self, GrantStore, HandleId, RiskLevel};
 use crate::storage::{ExtKvStore, ExtSettingsStore, SecretRegistry, UndoEntry, UndoJournal};
-use crate::store_sync::{ext_store_app_name, RemovedStoreGames, StoreGameEntry, StoreLaunchKind};
+use crate::store_sync::{check_install_plan, ext_store_app_name, RemovedStoreGames, StoreGameEntry, StoreLaunchKind};
 use crate::supervisor::HostBroker;
 use crate::synced::SyncedStore;
 use crate::ExtError;
@@ -717,6 +717,7 @@ impl RuntimeBroker {
                 let mut filtered: Vec<StoreGameEntry> =
                     games.into_iter().filter(|g| !ctx.removed_store_games.is_removed(&g.store_game_id)).collect();
                 for entry in &mut filtered {
+                    check_install_plan(entry, &lib_plugin.install)?;
                     confine_rom(ctx, entry)?;
                 }
                 let report = self.library.sync_store_games(ext_id, &lib_plugin.store, filtered)?;

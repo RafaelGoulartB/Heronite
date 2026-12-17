@@ -72,10 +72,12 @@ impl DownloadsPage {
 
 fn meta_line(el: &DmElement) -> String {
     let kind = if el.kind == ElementKind::Install { trc!("download kind", "Install") } else { trc!("download kind", "Update") };
+    let ext_store = crate::services::extensions::store_of(el);
     let store = match el.params.runner.as_str() {
         "gog" => "GOG",
         "nile" => "Amazon",
         "itch" => "itch.io",
+        crate::services::extensions::STORE_RUNNER => ext_store.as_deref().unwrap_or_default(),
         _ => "Epic",
     };
     let platform = match el.params.platform_to_install.as_str() {

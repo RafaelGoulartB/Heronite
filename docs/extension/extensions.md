@@ -546,8 +546,93 @@ leaves them to the extension's games: it neither imports them a second time
 nor takes the games over. The games keep the store as their source (its
 filter and badge) and go with the extension.
 
-`installPlan` (and `[library] install`) is read and kept, not used yet.
 Keys of an entry that Heronite does not know are ignored.
+
+### Downloading a ROM: `installPlan`
+
+An `emulator` game whose ROM is not there yet can say how to get it, and
+Install then downloads it: Heronite fetches the file from the extension's
+server into the folder the user granted, and the game is installed and
+plays. The entry's `installPlan`:
+
+```js
+installPlan: {
+  kind: "download",
+  url: "https://romm.example.org/api/roms/11/content",
+  sha256: "4ec57890...",        // optional: 64 hexadecimal digits
+  size: 8388608,                // optional: bytes
+  auth: { secret: "token", header: "Authorization", scheme: "Bearer" }, // optional
+}
+```
+
+| Key | |
+| --- | --- |
+| `url` | the file: an `http://` or `https://` address with no user name or password in it. A local server the user granted to the extension (a `local-origin` setting, `[permissions.network] local`) is reached as `http.local` reaches it, any other address as `http.request` does (its `hosts`, blocked ports, redirects and TLS); one neither allows is refused before anything is sent. The answer has no size limit |
+| `sha256` | the file's SHA-256. The download is checked against it before it takes the ROM's place; a file that differs is deleted |
+| `size` | for the progress and the free-space check when the server sends no length |
+| `auth.secret` | the name of one of the extension's `secret` settings. Heronite reads its value from the system's keyring when the download starts and sends it as `<header>: <scheme> <value>` (the value alone without `scheme`) |
+| `auth.header` | `Authorization` by default; not one of the headers extensions may not set (`Host`, `Cookie`, `Content-Length`, ...) |
+| `auth.scheme` | one word (`Bearer`, `Token`), or nothing |
+
+Where the file goes is not in the plan: it is the entry's own `emulator`
+launch, `rom_path` in `handle_id`. The grant must be a `read-write` folder.
+The token is not in the plan either, only its name: the value never reaches
+the library, the download queue, a log or a message. It goes to the `url`'s
+own origin only: a redirect to another address on the internet gets the
+request without it (whatever the header is called), and a redirect away
+from a granted local server fails, as `http.local` fails it.
+
+`store.sync` checks each plan when it arrives, and a plan that fails fails
+the whole call with `game "<storeGameId>": installPlan: <why>`:
+
+- `the manifest's [library] install does not list "<kind>"`: the manifest
+  has to list the kind, `install = ["download"]`.
+- `a download plan needs an "emulator" launch: the file it downloads is the
+  game's ROM, rom_path in handle_id`
+- `url "<url>" is not an address`, `url "<url>" is not an http or https
+  address`, `url "<url>" has a user name or password in it: send the token
+  with auth`
+- `sha256 is not 64 hexadecimal digits`
+- `auth.secret "<name>" is not a secret's name`, `auth.header "<name>" is
+  not a header name`, `auth.header "<name>" is a header extensions may not
+  set`, `auth.scheme "<scheme>" is not one word such as Bearer`
+
+The plan is kept with the game on every sync, while it is installed too,
+and the next sync replaces it.
+
+What the user sees: Install puts the download in the Downloads queue, with
+its progress, speed, pause and stop, in the header and on the Downloads
+page, as a store's game installs. The file is written next to the ROM as
+`<ROM>.part` and takes the ROM's place once it is whole (and matches
+`sha256`); a pause, a stop or a failure deletes the `.part` and leaves an
+older ROM as it was. A download is not resumed: after a pause or a restart
+it starts again from the beginning. When it is done the game is installed,
+Play starts it with the emulator, and extensions get `game.installed`. A
+download that fails says why on the Downloads page and in the header, as
+other installs do: the store is off or removed, its secret is not set, the
+server answered an error, the address is not allowed, the folder was
+granted read-only, there is not enough space, the file differs from
+`sha256`. Nothing is sent while the extension is off, stopped or removed,
+or while its secret is missing.
+
+Uninstall on such a game deletes the one ROM file (never a link, never
+another file of the folder): the game stays in the library, not installed,
+with its play time and status, Install downloads it again, and extensions
+get `game.uninstalled`. A store ROM with no plan has no Uninstall, and its
+Install still says the store has not downloaded its ROM yet.
+
+The other kinds (`script`, `handoff`, `copy`) are read and do nothing yet:
+Install of such a game behaves as if it had no plan. `[library] install`
+can list `download` and `handoff` only, so a `script` or `copy` plan fails
+the sync.
+
+`download` plans as described here are new in the Heronite release after
+2.2. Heronite 2.2 and older read a different `download` shape (`urls`), so
+there an entry with this plan fails the whole `store.sync` ("invalid store
+games: ... `urls`"). An extension that should also run there catches that
+failure and syncs again without `installPlan`; its games then list as not
+installed until the user puts the ROM in the folder. Heronite 2.2 already
+accepts `[library] install = ["download"]`.
 
 ## Limits
 

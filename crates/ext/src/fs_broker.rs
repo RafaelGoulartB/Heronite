@@ -926,6 +926,12 @@ fn walk_programs(
     Ok(())
 }
 
+/// `O_NOFOLLOW`: an open that fails on a symbolic link.
+#[cfg(unix)]
+pub(crate) fn o_nofollow() -> i32 {
+    libc_o_nofollow()
+}
+
 #[cfg(unix)]
 fn libc_o_nofollow() -> i32 {
     // O_NOFOLLOW across Linux (0x20000 on x86_64/aarch64; use target-checked constant).

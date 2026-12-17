@@ -74,6 +74,8 @@ mod scroll;
 mod section_menus;
 mod selection;
 mod sideload_uninstall;
+#[cfg(test)]
+pub(crate) use sideload_uninstall::can_uninstall_local as can_uninstall_local_for_tests;
 mod smart_groups;
 mod steam_copy;
 mod steam_installs;

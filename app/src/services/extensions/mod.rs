@@ -14,6 +14,7 @@ mod lists;
 mod off;
 mod revocations;
 mod settings;
+mod store_download;
 mod store_emulated;
 mod surfaces;
 
@@ -48,6 +49,9 @@ pub use lists::{Inspected, ListsState};
 pub use off::{any_enabled, off_for_this_run, set_off_for_this_run, OffExt, OffReason, DISABLE_ENV};
 #[allow(unused_imports, reason = "Settings → Extensions reaches it through here")]
 pub use settings::SettingsView;
+pub use store_download::{
+    can_remove_rom, has_download_plan, queue_element, remove_rom, run_job as run_download_job, store_of, RUNNER as STORE_RUNNER,
+};
 pub(crate) use store_emulated::{missing_emulator, store_rom_present};
 pub use surfaces::{ActiveSurface, ActiveSurfaceId};
 
@@ -376,6 +380,7 @@ impl ExtensionsService {
             data::set_active(Some(manager.data_store().clone()));
             service.start(manager, cx);
         } else {
+            store_download::set_manager(None);
             if !dev::folders().is_empty() {
                 log::info!("the --ext-dev folders are not run: extensions are off for this run");
             }

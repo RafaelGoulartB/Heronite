@@ -22,7 +22,7 @@ use super::store_emulated::{emulated_store_game, launch_record, EmulatedStoreGam
 /// The most games one `store.sync` call may write.
 const MAX_SYNC_GAMES: usize = 5_000;
 
-/// The key of a store game's entry in the overlay file (`local_library/library.json`) that holds its [`InstallPlan`] while the game is not installed: what the Install action of the game reads to hand off to the store.
+/// The key of a store game's entry in the overlay file (`local_library/library.json`) that holds its [`InstallPlan`] as the store gave it (also while the game is installed, so it can be installed again): what the Install action of the game reads (a `download` plan is queued, [`super::store_download`]). It names a secret, never its value.
 pub const INSTALL_PLAN_KEY: &str = "extInstallPlan";
 
 /// Metadata fields that are lists of names (the others are text).
@@ -357,7 +357,7 @@ impl AppLibraryHost {
                 app_name: app_name.clone(),
                 title: entry.title.clone(),
                 store_game_id: Some(entry.store_game_id.clone()),
-                install_plan: install_plan_value(entry, installed),
+                install_plan: install_plan_value(entry),
                 platform_id: emulated_platform.clone().unwrap_or_else(|| system.map(|p| p.id.to_owned())),
                 launch,
                 emulated: emulated_platform.is_some(),
@@ -477,7 +477,7 @@ struct OwnedGame {
     app_name: String,
     title: String,
     store_game_id: Option<String>,
-    /// How to install it while it is not installed ([`INSTALL_PLAN_KEY`]).
+    /// How to install it ([`INSTALL_PLAN_KEY`]).
     install_plan: Option<Value>,
     /// The system of a store game Heronite does not start ([`listed_system`]), or of an emulated one.
     platform_id: Option<String>,
@@ -487,9 +487,9 @@ struct OwnedGame {
     emulated: bool,
 }
 
-/// `entry`'s install plan as the overlay keeps it: only a game that is not `installed` has one.
-fn install_plan_value(entry: &StoreGameEntry, installed: bool) -> Option<Value> {
-    let plan: &InstallPlan = entry.install_plan.as_ref().filter(|_| !installed)?;
+/// `entry`'s install plan as the overlay keeps it, installed or not.
+fn install_plan_value(entry: &StoreGameEntry) -> Option<Value> {
+    let plan: &InstallPlan = entry.install_plan.as_ref()?;
     serde_json::to_value(plan).ok()
 }
 
