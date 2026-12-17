@@ -158,7 +158,9 @@ mod tests {
         let spec = sideload::SideloadSpec {
             app_name: "Quail".into(),
             title: "Quail Quest".into(),
-            executable: "/opt/quail/run".into(),
+            // Inside `dir`, so it is an absolute path on Windows too (the
+            // game's files are a source only for a program with one).
+            executable: dir.join("quail").join("run").to_string_lossy().into_owned(),
             platform: SideloadPlatform::Linux,
             art_cover: String::new(),
             art_square: String::new(),
