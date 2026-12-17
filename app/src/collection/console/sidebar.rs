@@ -27,7 +27,7 @@ pub(super) enum Item {
     /// ☰ → Customize: the console theme over the live screen.
     Customize,
     Desktop,
-    /// Suspend, restart, shut down (`power.rs`).
+    /// Suspend, restart, shut down, keep running in tray, quit (`power.rs`).
     Power,
     /// The installed extensions: their commands and settings.
     Extensions,
@@ -51,7 +51,7 @@ impl Item {
             Item::AddGame => tr!("Add game").into(),
             Item::Customize => tr!("Customize").into(),
             Item::Desktop => tr!("Desktop mode").into(),
-            Item::Power => tr!("Power").into(),
+            Item::Power => tr!("Power & exit").into(),
             Item::Extensions => tr!("Extensions").into(),
             Item::Ext(e) => e.label.clone().into(),
             Item::Separator => "".into(),

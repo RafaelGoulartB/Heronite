@@ -504,7 +504,7 @@ pub fn menu_item_name(item: &str) -> &'static str {
         "customize" => tr!("Customize"),
         "settings" => tr!("Settings"),
         "desktop" => tr!("Desktop mode"),
-        "power" => tr!("Power"),
+        "power" => tr!("Power & exit"),
         "separator" => tr!("Separator"),
         _ => "",
     }

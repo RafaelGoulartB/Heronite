@@ -423,15 +423,6 @@ impl Menu {
         }
     }
 
-    /// A click on row `i`: a click on the row of the open submenu closes it.
-    fn click(&mut self, level: Level, i: usize, cx: &mut Context<Self>) {
-        if level == Level::Main && self.open_sub == Some(i) {
-            self.close_submenu(cx);
-        } else {
-            self.pick(level, i, cx);
-        }
-    }
-
     fn open_submenu(&mut self, i: usize, cx: &mut Context<Self>) {
         if self.open_sub == Some(i) {
             return;
@@ -628,7 +619,8 @@ impl Pane {
             .when(hot, |d| d.bg(theme::menu_item_hover()))
             .cursor_pointer()
             .on_hover(on_hover)
-            .on_click(move |_, _, cx| menu.update(cx, |m, cx| m.click(level, i, cx)))
+            // A click on the open submenu's row keeps it open, as in Windows' own menus: the delayed opening may come just before the click.
+            .on_click(move |_, _, cx| menu.update(cx, |m, cx| m.pick(level, i, cx)))
             .when(pictures, |d| d.child(slot))
             .child(div().flex_1().min_w_0().truncate().child(label))
             .when(submenu, |d| d.child(icon(Icon::ChevronRight, px(18.), theme::text_muted())))
