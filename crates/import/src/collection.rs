@@ -436,27 +436,8 @@ fn copy_sessions(paths: &DataPaths, launcher: Launcher, metas: &LocalMetaFile, g
     if new.is_empty() {
         return BTreeMap::new();
     }
-    let written = json_store::update_if_changed::<SessionsFile, _>(&paths.sessions(), |file| {
-        for (app, sessions) in &new {
-            let list = file.sessions.entry(app.clone()).or_default();
-            for s in sessions {
-                // Also the same play recorded here: a game this app asked the
-                // launcher to start.
-                let known = |o: &LocalGameSession| {
-                    (o.started_at == s.started_at && o.source == s.source)
-                        || (o.source != s.source && o.started_at < s.ended_at && s.started_at < o.ended_at)
-                };
-                if !list.iter().any(known) {
-                    list.push(s.clone());
-                }
-            }
-            list.sort_by(|a, b| b.started_at.cmp(&a.started_at));
-            list.truncate(MAX_SESSIONS_PER_GAME);
-        }
-        Ok(())
-    });
-    match written {
-        Ok(()) => new.into_iter().filter_map(|(app, s)| Some((app, s.into_iter().map(|s| s.started_at).max()?))).collect(),
+    match add_sessions(paths, &new) {
+        Ok(_) => new.into_iter().filter_map(|(app, s)| Some((app, s.into_iter().map(|s| s.started_at).max()?))).collect(),
         Err(e) => {
             log::warn!("Copying the launcher's play sessions: {e:#}");
             BTreeMap::new()
@@ -464,11 +445,71 @@ fn copy_sessions(paths: &DataPaths, launcher: Launcher, metas: &LocalMetaFile, g
     }
 }
 
+/// Whether the sessions of a game (`list`) already hold the play `s`
+/// records: one of the same source that started at the same moment, or one
+/// of another source that overlaps it (the same play recorded twice: a game
+/// this app asked another program to start). Times are RFC 3339 in UTC with
+/// milliseconds, compared as text.
+pub fn already_recorded(list: &[LocalGameSession], s: &LocalGameSession) -> bool {
+    list.iter().any(|o| {
+        (o.started_at == s.started_at && o.source == s.source)
+            || (o.source != s.source && o.started_at < s.ended_at && s.started_at < o.ended_at)
+    })
+}
+
+/// Adds the past play sessions of each game (`new`, by app name) to the
+/// journal (`local_library/sessions.json`), leaving out the ones it already
+/// has ([`already_recorded`]); a game keeps its newest
+/// [`MAX_SESSIONS_PER_GAME`]. Gives how many of each game's were added. The
+/// file is not written when none is new.
+pub fn add_sessions(paths: &DataPaths, new: &BTreeMap<String, Vec<LocalGameSession>>) -> Result<BTreeMap<String, usize>> {
+    json_store::update_if_changed::<SessionsFile, _>(&paths.sessions(), |file| {
+        let mut added = BTreeMap::new();
+        for (app, sessions) in new {
+            let list = file.sessions.entry(app.clone()).or_default();
+            let mut n = 0;
+            for s in sessions {
+                if !already_recorded(list, s) {
+                    list.push(s.clone());
+                    n += 1;
+                }
+            }
+            list.sort_by(|a, b| b.started_at.cmp(&a.started_at));
+            list.truncate(MAX_SESSIONS_PER_GAME);
+            added.insert(app.clone(), n);
+        }
+        Ok(added)
+    })
+}
+
+/// Takes out of the journal the sessions of the games `apps` (app names)
+/// that `added` picks: what an [`add_sessions`] wrote, told apart by what it
+/// marked them with. Gives how many of each game's were taken out.
+pub fn take_back_sessions(
+    paths: &DataPaths,
+    apps: &[String],
+    added: impl Fn(&LocalGameSession) -> bool,
+) -> Result<BTreeMap<String, usize>> {
+    json_store::update_if_changed::<SessionsFile, _>(&paths.sessions(), |file| {
+        let mut taken = BTreeMap::new();
+        for app in apps {
+            let Some(list) = file.sessions.get_mut(app) else { continue };
+            let before = list.len();
+            list.retain(|s| !added(s));
+            taken.insert(app.clone(), before - list.len());
+            if list.is_empty() {
+                file.sessions.shift_remove(app);
+            }
+        }
+        Ok(taken)
+    })
+}
+
 /// Raises `totalPlayed` / `lastPlayed` of each `(app, minutes, last played,
 /// first played)` to the launcher's when it is ahead, and lowers
 /// `firstPlayed` to the launcher's first play when that is earlier (else,
 /// when it has none, it is the last play).
-pub(crate) fn raise_playtime(paths: &DataPaths, entries: &[(String, u64, Option<String>, Option<String>)]) -> Result<Vec<String>> {
+pub fn raise_playtime(paths: &DataPaths, entries: &[(String, u64, Option<String>, Option<String>)]) -> Result<Vec<String>> {
     let current: TimestampFile = json_store::read(&paths.timestamps())?;
     let behind = |app: &str, minutes: u64, last: &Option<String>, first: &Option<String>| {
         let t = current.get(app);
@@ -568,6 +609,24 @@ mod tests {
             prefix: Some(format!("/prefixes/{id}")),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn added_sessions_leave_out_the_plays_the_journal_has_and_are_taken_back_by_their_mark() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let at = |t: &str| chrono::DateTime::parse_from_rfc3339(t).unwrap().with_timezone(&chrono::Utc);
+        let session = |t: &str, secs, source: &str| heronite_data::sessions::session_from(at(t), secs, source);
+        let here = session("2024-01-01T20:30:00Z", 600, "heroic");
+        add_sessions(&paths, &BTreeMap::from([("g".to_owned(), vec![here.clone()])])).unwrap();
+        let brought = vec![session("2024-01-01T20:00:00Z", 3600, "elsewhere"), session("2024-01-02T20:00:00Z", 60, "elsewhere")];
+        let new = BTreeMap::from([("g".to_owned(), brought.clone())]);
+        assert_eq!(add_sessions(&paths, &new).unwrap()["g"], 1, "the play recorded here as well is left out");
+        assert_eq!(add_sessions(&paths, &new).unwrap()["g"], 0, "the same sessions again add nothing");
+        let taken = take_back_sessions(&paths, &["g".to_owned()], |s| s.source == "elsewhere").unwrap();
+        assert_eq!(taken["g"], 1);
+        let journal: SessionsFile = json_store::read(&paths.sessions()).unwrap();
+        assert_eq!(journal.sessions["g"], [here]);
     }
 
     #[test]

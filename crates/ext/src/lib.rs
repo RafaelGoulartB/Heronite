@@ -23,6 +23,7 @@ pub mod net_broker;
 pub mod ops;
 pub mod package;
 pub mod permissions;
+pub mod play_history;
 pub mod schema;
 pub mod search;
 pub mod storage;

@@ -90,6 +90,10 @@ pub fn update_collection_game_details(paths: &DataPaths, patch: &DetailsPatch) -
         }
         _ => {}
     }
+    if let Some(v) = &patch.age_ratings {
+        next.age_ratings = heronite_data::age_rating::merge([v.as_slice()]);
+        manual(&mut next, "ageRatings");
+    }
 
     let metadata = upsert_game_metadata(paths, next)?;
     let meta = sync_local_game_meta(paths, patch)?;

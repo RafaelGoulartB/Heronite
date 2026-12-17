@@ -6,6 +6,7 @@ mod boot;
 mod data;
 mod dev;
 mod events;
+mod history_write;
 mod interaction;
 mod launch;
 mod library_host;

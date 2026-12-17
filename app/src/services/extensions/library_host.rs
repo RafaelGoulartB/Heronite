@@ -13,8 +13,8 @@ use heronite_data::{AppPaths, DataPaths};
 use heronite_ext::hui::Tone;
 use heronite_ext::library_host::{
     AchievementImport, AchievementRecord, AppInfo, AppMode, ColorScheme, EmulatorInfo, GameQuery, GameRecord, GridPolicyPatch,
-    HardwareInfo, ImportCount, LibraryChange, LibraryHost, NamedItem, NotificationRequest, PeriodStats, PermissionRequest, PickRequest,
-    Question, QuestionAnswer, SaveAsRequest, SessionRecord, SideloadSpec, WebLoginRequest,
+    HardwareInfo, HistoryCount, ImportCount, LibraryChange, LibraryHost, NamedItem, NotificationRequest, PeriodStats, PermissionRequest,
+    PickRequest, PlayHistory, Question, QuestionAnswer, SaveAsRequest, SessionRecord, SideloadSpec, WebLoginRequest,
 };
 use heronite_ext::store_sync::{StoreGameEntry, StoreSyncReport};
 use heronite_ext::{EventCause, UndoEntry};
@@ -40,6 +40,9 @@ pub(super) const METADATA_FIELDS: &[&str] = &[
     "gameModes",
     "platforms",
     "features",
+    "criticScore",
+    "websites",
+    "ageRatings",
 ];
 
 pub struct AppLibraryHost {
@@ -476,6 +479,15 @@ impl LibraryHost for AppLibraryHost {
         // Written already: the call succeeded even if the app is closing.
         if !keys.is_empty() && self.send(ExtAppAction::AchievementsChanged(keys)).is_err() {
             log::debug!("extension {ext_id}: the achievements it imported show at the next start");
+        }
+        Ok((entry, counts))
+    }
+
+    fn add_sessions(&self, ext_id: &str, label: &str, games: Vec<PlayHistory>) -> Result<(UndoEntry, Vec<HistoryCount>), String> {
+        let (entry, counts, _) = self.write_history(ext_id, label, games)?;
+        // Written already: the call succeeded even if the app is closing.
+        if !entry.changes.is_empty() && self.send(ExtAppAction::ReloadLibrary).is_err() {
+            log::debug!("extension {ext_id}: the play history it imported shows at the next start");
         }
         Ok((entry, counts))
     }

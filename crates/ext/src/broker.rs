@@ -716,6 +716,19 @@ impl RuntimeBroker {
                 }
                 Ok(crate::achievement_import::answer(&counts, request.bulk))
             }
+            "games.addSessions" | "library.addSessions" => {
+                let declared = ctx.manifest.permissions.library.write.contains(&LibraryWriteScope::Playtime);
+                self.need(ctx, call, declared, "library.write.playtime")?;
+                let request = crate::play_history::request_of(&args)?;
+                for game in &request.games {
+                    self.need_visible(ctx, &game.key)?;
+                }
+                let (undo, counts) = self.library.add_sessions(ext_id, &request.label, request.games)?;
+                if !undo.changes.is_empty() {
+                    ctx.undo.push(undo).map_err(|e| e.to_string())?;
+                }
+                Ok(crate::play_history::answer(&counts))
+            }
             "games.addLocal" | "library.addLocal" => {
                 self.need(
                     ctx,

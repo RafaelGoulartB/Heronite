@@ -79,7 +79,7 @@ with the internet) get a "Sensitive access" badge. Ask only for what you use.
 | --- | --- |
 | `[permissions.network]` | `hosts = ["api.example.org", "*.example.org"]`, `rate = "2/s"`, `cookies`, `local = { origins_from = ["serverUrl"], tls = "pin-first-use" }` |
 | `[permissions.files]` | `pick = [{ id, kind = "file"\|"folder", access = "read"\|"read-write"\|"read+trash", purpose, grant = "self"\|"parent" }]`, `export` |
-| `[permissions.library]` | `read = ["games","playtime","activity","art","notes","paths","hidden","emulators"]`, `write = ["status","categories","metadata","favourite","rating","notes","achievements"]`, `create = ["sideload"]`, `store` |
+| `[permissions.library]` | `read = ["games","playtime","activity","art","notes","paths","hidden","emulators"]`, `write = ["status","categories","metadata","favourite","rating","notes","achievements","playtime"]`, `create = ["sideload"]`, `store` |
 | `[permissions.launch]` | `observe`, `hook`, `veto`, `control` |
 | `[permissions.auth]` | `web_login = [{ id, start, done, session_for }]`, `secrets`, `oauth` |
 | `[permissions.images]` | `render`, `palette` |
@@ -617,7 +617,7 @@ them either. Hiding or showing a game is a `games.changed` with `"hidden"` in
 `changed`.
 
 Host calls (the permission each needs is in the table above):
-`games.get/query/statuses/categories/smartGroups/sessions/achievements/applyBatch/setAchievements/addLocal/findByPath/selected`,
+`games.get/query/statuses/categories/smartGroups/sessions/achievements/applyBatch/setAchievements/addSessions/addLocal/findByPath/selected`,
 `stats.period`, `http.get/post/request/local`, `files.pick/saveAs/list/stat/readText/readJson/writeText/mkdir/findPrograms/space/moveDir/trash`,
 `storage.get/set/delete/list` and `storage.game.*`, `settings.get/all/getSecret`,
 `secrets.get/set/delete/has`, `data.set/setGame/publishList`, `store.sync/removeOwned`, `emulators.list`,
@@ -633,6 +633,8 @@ A few of them in more detail:
 | `games.addLocal` | `{ title, exePath, workDir?, args?, platform?, coverPath?, handleId }` | `{ key }`. `exePath` and `workDir` are relative to the handle and must exist inside it; `workDir` must be a folder |
 | `games.findByPath` | `{ handle, rel? }` (needs `read = ["games"]`) | the keys of the games whose executable or install folder is that path or inside it; hidden games only with `read = ["hidden"]` |
 | `games.setAchievements` (or `library.setAchievements`) | `{ key, achievements, label? }`, or `{ games: [{ key, achievements }], label? }` for up to 200 games (needs `write = ["achievements"]`, no user action) | `{ total, unlocked }`, or `{ games: [{ key, total, unlocked }] }`. See [Achievements a game has no source for](#achievements-a-game-has-no-source-for) |
+| `games.addSessions` (or `library.addSessions`) | `{ games: [{ key, sessions?, playtimeMins?, lastPlayed?, added? }], label? }` for up to 200 games (needs `write = ["playtime"]`, no user action) | `{ games: [{ key, added, skipped, playtimeMins }] }`. See [A game's play history](#a-games-play-history) |
+| `games.applyBatch` (or `library.applyBatch`) | `{ changes: [{ gameKey, status?, addCategories?, removeCategories?, favourite?, rating?, notes?, metadata? }], label? }` (each part needs its `write` scope, no user action) | the undo entry it made. What `metadata` may hold: [Details an extension may write](#details-an-extension-may-write) |
 | `games.selected` (or `library.selected`) | none (needs `read = ["games"]`) | `{ keys }`: the games selected in the Collection now, the ones picked together when there are several, else the one in focus (in console mode, the one the focus is on); `[]` when none is. Hidden games are left out without `read = ["hidden"]`, as `selection.changed` leaves them out. For a command that acts on "the selected game" |
 | `app.info` | none (no permission, no user action) | `{ version, language, mode, scheme, os, route }`: Heronite's version (`"2.3.0"`), the interface language (`"en"`, `"pt-BR"`), `"desktop"` or `"console"`, `"dark"` or `"light"` (what the theme is drawn in now), `"linux"` or `"windows"`, and the route of the desktop page on screen as `page.changed` names it (`null` in console mode). Nothing in it names the user or the computer |
 | `http.request` | `{ url, method?, headers?, body?, responseType?, sessionId?, timeoutMs?, redirect? }` (`http.get` / `http.post` / `http.local` take the same, `get` and `post` without `method`) | `{ status, headers, body, encoding, url }`. `redirect` is `"follow"` (the default: up to 5, each target checked like the first address) or `"manual"`: the first response is the answer, a 3xx too, with its `location` header as the server wrote it (`com.example.app://redirect/?code=...` included) and nothing sent to the target. Hosts, rate, budgets, forbidden headers and sealed cookies apply as ever: the `Set-Cookie` of a 3xx still goes to the session, never to the script |
@@ -688,6 +690,16 @@ Heronite release after 2.2. An older release refuses the unknown scope in
 the manifest, so the extension does not install there: an extension that
 should also run on it ships a version without the scope (and without the
 import) until that release is out.
+
+`write = ["playtime"]` and `games.addSessions` are new in the Heronite
+release after 2.2, and so are the `metadata` fields `criticScore`,
+`websites` and `ageRatings` of `games.applyBatch`. An older release refuses
+the unknown scope in the manifest, so the extension does not install there
+(ship a version without the scope and the import until that release is
+out). The new `metadata` fields need no new scope, but an older release
+fails the whole `applyBatch` with "metadata.<field> cannot be written" and
+writes nothing of it: an extension that should also run there catches that
+error and calls `applyBatch` again without those fields.
 
 Calls that open something or act for the user (`ui.openSurface`,
 `ui.confirm`, `ui.prompt`, `ui.choose`, `files.pick`, `files.saveAs`,
@@ -752,6 +764,36 @@ and throw: call them in a `try` and, when they throw, ask with a surface
 instead (`ui.openSurface` with a small `dialog`). An older release ignores
 `action`: the toast is only its text, so do not make the button the only way
 to reach what it runs.
+
+### Details an extension may write
+
+`games.applyBatch` with `write = ["metadata"]` writes a game's details, the
+ones its Details tab (the game's settings) and Fetch metadata set. A change's
+`metadata` holds any of these fields; `games.get` gives them back in
+`metadata` under the same names, as they were written (so a value read back
+and written again changes nothing). `null` clears a field; so does an empty
+text or list.
+
+| Field | Shape |
+| --- | --- |
+| `title` | a text: the name shown |
+| `sortName` | a text: the name the A–Z order uses |
+| `description` | a text, line breaks allowed |
+| `releaseDate` | a text (`"2023-11-04"`) |
+| `series` | a text |
+| `developers`, `publishers`, `genres`, `themes`, `gameModes`, `platforms`, `features` | a list of names |
+| `criticScore` | the score shown as "Score": a number from 0 to 100, rounded to a whole one as the Details tab rounds it (`87.4` is `87`) |
+| `websites` | the game's links: a list of up to 20 `https://` or `http://` addresses, each once, without a user name or password (at most 2,048 characters each). Heronite names a link by its site |
+| `ageRatings` | a list of `{ system, rating, descriptors? }`, one per board. `system` is one of `esrb`, `pegi`, `usk`, `classind`, `acb`, `cero`, `grac`, `steam`; `rating` is one the board gives: ESRB `EC`, `E`, `E10+`, `T`, `M`, `AO`, `RP`; PEGI `3`, `7`, `12`, `16`, `18`; USK `0`, `6`, `12`, `16`, `18`; ClassInd `L`, `10`, `12`, `14`, `16`, `18`; CERO `A` to `D`, `Z`; ACB `G`, `PG`, `M`, `MA15+`, `R18+`, `X18+`, `RC`; GRAC `ALL`, `12`, `15`, `18`, `19`; Steam an age from 1 to 21. It is written as Heronite keeps it (`"e10"` is `"E10+"`, `12` is `"12"`); a rating a board does not give is refused with the ones it does. `descriptors` (the reasons: `"Violence"`) is a list of up to 20 texts of at most 120 characters |
+
+The texts of `websites` and `descriptors` are checked as a surface's are:
+control or invisible characters are refused. Anything else in `metadata`
+(the pictures, whether a game is hidden, what runs it) fails the whole call
+with "metadata.<field> cannot be written", and nothing of the call is
+written. A value of the wrong shape fails it the same way, saying which
+field and why (`metadata.ageRatings: PEGI has no rating "13" (it has 3, 7,
+12, 16, 18)`). Each call is one entry of the extension's undo history,
+which puts back what each field held before.
 
 ### Achievements a game has no source for
 
@@ -848,6 +890,93 @@ for (let i = 0; i < games.length; i += 200) {
   await new Promise((r) => setTimeout(r, 0));
 }
 ```
+
+### A game's play history
+
+A library is also the hours played and when. An extension that brings a
+library over from another program, or from a site that tracks what the user
+plays, writes it with `games.addSessions`:
+
+```toml
+[permissions.library]
+read = ["games"]
+write = ["playtime"]
+```
+
+```js
+const answer = await ctx.call("games.addSessions", {
+  games: [
+    { key, sessions: [{ startedAt: "2023-11-04T19:02:00Z", durationSecs: 5400 }, { startedAt: "2023-11-05T20:10:00Z", durationSecs: 2700 }], added: "2023-01-15T12:00:00Z" },
+    { key: other, playtimeMins: 7260, lastPlayed: "2024-06-01T21:00:00Z" },   // a total, with no sessions known
+  ],
+  label: "From my old library",
+});   // { games: [{ key, added: 2, skipped: 0, playtimeMins: 135 }, { key: other, added: 0, skipped: 0, playtimeMins: 7260 }] }
+```
+
+Each game gives any of:
+
+| Key | |
+| --- | --- |
+| `sessions` | past play sessions: `startedAt` (RFC 3339) and `durationSecs`, a whole number from 1 to 604,800 (7 days). Two sessions of a game that overlap are refused, and so is one that starts or ends more than a day in the future |
+| `playtimeMins` | the time played in all, in whole minutes (at most 10,000,000), of which `sessions` are the part known |
+| `lastPlayed` | when it was last played (RFC 3339), not in the future |
+| `added` | when it joined the user's library (RFC 3339), not in the future |
+
+**Sessions.** They go to the game's play history as Heronite's imports of
+other programs add theirs: the game's page, Statistics, the Timeline and
+`games.sessions` show them, and the session list in the game's settings
+marks them "Imported by an extension". A session the game has already is skipped and
+counted in `skipped`: one this extension gave before with the same start,
+or one Heronite (or another import) recorded that overlaps it, the same play
+counted twice otherwise. Running an import again adds nothing. Heronite
+keeps at most 5,000 sessions a game; a call that would leave a game with
+more is refused, naming the game.
+
+**Time played and dates.** One rule: the game's time played becomes the
+larger of what Heronite has and what the call gives, which is
+`playtimeMins`, else the sessions' sum (with both, the larger of the two:
+the total, of which the sessions are known). It is never lowered and never
+added on top: hours the user played in Heronite and in the other program
+both are not summed, as Heronite's imports of other programs do not sum them.
+`lastPlayed` (or the end of the last session) moves the last play forwards
+only, the first session moves the first play back only. `added` moves the
+day the game joined the library (the Collection's "Date added") earlier
+only: an import brings the older date, it never makes an old game look new.
+`playtimeMins` in the answer is the game's time played after the call.
+
+Anything malformed fails the whole call with `game "<key>": <why>`
+(`game "<key>": session 3: it overlaps session 1`) and changes nothing; so
+does a game the extension may not see. Keys this table does not list are
+ignored.
+
+**No events of play.** An import is history: it raises no `game.started`,
+`game.stopped` or `session.recorded`. When the time played or the last play
+of a game moves, the other extensions get `games.changed` with
+`"playtime"`, caused by this extension, which does not get it back.
+
+**Undo.** Each call is one entry of the extension's undo history (Settings →
+Extensions → the extension → UI & Activity, with `label`, else "Imported
+play history", as its name). Undoing it takes out exactly the sessions that
+call added (each is marked as the call's) and never one Heronite recorded,
+takes the call's raise off the time played (what was played since stays),
+and puts the last and first play and the day added back where they are
+still what the call made them.
+
+**A large library.** The call needs no user action, so an import runs from
+one command. Give up to 200 games and 100,000 sessions a call, well under
+the 8 MB of text a call may hold, build each list in a turn of its own and
+say how far it got in a toast:
+
+```js
+for (let i = 0; i < games.length; i += 100) {
+  const chunk = games.slice(i, i + 100).map((g) => ({ key: g.key, sessions: toSessions(g), playtimeMins: g.minutes }));
+  await ctx.call("games.addSessions", { games: chunk, label: "From my old library" });
+  await new Promise((r) => setTimeout(r, 0));
+}
+```
+
+The undo history keeps an extension's last five entries, so only the last
+five lists of a long import can be undone from it.
 
 ## Publishing data
 

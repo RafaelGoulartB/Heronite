@@ -237,6 +237,17 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
                 ));
                 continue;
             }
+            // It changes the user's statistics, as a batch changes their
+            // statuses: never Heronite's own sessions, and undone in one go.
+            LibraryWriteScope::Playtime => {
+                out.push(item(
+                    key,
+                    Medium,
+                    "Adds past play sessions and time played to games",
+                    "shown in your statistics; never changes the sessions Heronite recorded; each import can be undone",
+                ));
+                continue;
+            }
         };
         out.push(item(key, Medium, format!("Changes {what}"), "never what runs a game; each change can be undone"));
     }

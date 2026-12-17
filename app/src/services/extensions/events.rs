@@ -343,7 +343,7 @@ pub(super) fn library_changes(old: &Library, new: &Library, cause_of: &dyn Fn(&s
             note(EventCause::User, &g.key, "hidden");
         }
         if o.playtime_minutes != g.playtime_minutes || o.last_played != g.last_played {
-            note(EventCause::User, &g.key, "playtime");
+            note(cause_of(&g.key, "playtime"), &g.key, "playtime");
         }
         match (o.installed, g.installed) {
             (false, true) => out.push(ExtEvent::GameInstalled { key: g.key.clone() }),
@@ -427,5 +427,21 @@ mod tests {
         assert_eq!(changes(&before, &after), [hidden()]);
         hide(&paths, false);
         assert_eq!(changes(&after, &Library::load_with(&paths, true).unwrap()), [hidden()]);
+    }
+
+    #[test]
+    fn a_play_time_an_extension_wrote_is_told_as_its_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = two_games(dir.path());
+        let before = Library::load_with(&paths, true).unwrap();
+        heronite_data::playtime::set_playtime_minutes(&paths, "Shown", 90.0).unwrap();
+        let after = Library::load_with(&paths, true).unwrap();
+        let cause = |_: &str, field: &str| if field == "playtime" { EventCause::Ext("migrate".into()) } else { EventCause::User };
+        let changed = ExtEvent::GamesChanged {
+            keys: vec!["sideload_Shown".into()],
+            changed: vec!["playtime".into()],
+            cause: EventCause::Ext("migrate".into()),
+        };
+        assert_eq!(library_changes(&before, &after, &cause), [changed], "the broker does not send it back to the extension that wrote it");
     }
 }

@@ -289,6 +289,7 @@
   "A session lasts at least one minute.": "Bir oturum en az bir dakika sürer.",
   "Add session": "Oturum ekle",
   "Added by hand": "Elle eklendi",
+  "Imported by an extension": "Bir uzantı tarafından içe aktarıldı",
   "Date": "Tarih",
   "Delete the session of {date}?": "{date} tarihli oturum silinsin mi?",
   "Ends {when}.": "Bitiş: {when}.",

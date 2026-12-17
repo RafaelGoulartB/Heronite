@@ -491,6 +491,10 @@ pub struct DetailsPatch {
     pub critic_score: Option<Option<f64>>,
     #[serde(default)]
     pub websites: Option<Vec<String>>,
+    /// One rating per board, as `ageRatings` stores them; `Some(vec![])`
+    /// clears them.
+    #[serde(default)]
+    pub age_ratings: Option<Vec<heronite_data::age_rating::AgeRating>>,
 }
 
 fn double_option<'de, D, T>(d: D) -> Result<Option<Option<T>>, D::Error>

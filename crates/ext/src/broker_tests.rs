@@ -6,7 +6,7 @@ use super::*;
 use crate::fs_broker::DEFAULT_GESTURE_TTL;
 use crate::library_host::{
     AchievementImport, AchievementRecord, AppInfo, AppMode, ColorScheme, EmulatorInfo, EmulatorProfileInfo, GameQuery, GridPolicyPatch,
-    HardwareInfo, ImportCount, NamedItem, NoopLibraryHost, PeriodStats, SessionRecord, WebLoginRequest,
+    HardwareInfo, HistoryCount, ImportCount, NamedItem, NoopLibraryHost, PeriodStats, PlayHistory, SessionRecord, WebLoginRequest,
 };
 use crate::manifest::parse;
 use crate::net_broker::MemorySecretBackend;
@@ -44,6 +44,8 @@ struct Fake {
     /// What `games.setAchievements` handed the host, and the refusal it answers with when set.
     imports: Mutex<Vec<AchievementImport>>,
     import_refusal: Mutex<Option<String>>,
+    /// What `games.addSessions` handed the host.
+    histories: Mutex<Vec<PlayHistory>>,
 }
 
 impl LibraryHost for Fake {
@@ -165,6 +167,29 @@ impl LibraryHost for Fake {
             })
             .collect();
         self.imports.lock().extend(games);
+        let undo = UndoEntry { id: "1".into(), ext_id: ext_id.into(), label: label.into(), created_at: 0, changes };
+        Ok((undo, counts))
+    }
+    fn add_sessions(&self, ext_id: &str, label: &str, games: Vec<PlayHistory>) -> Result<(UndoEntry, Vec<HistoryCount>), String> {
+        let counts = games
+            .iter()
+            .map(|g| HistoryCount {
+                key: g.key.clone(),
+                added: g.sessions.len(),
+                skipped: 0,
+                playtime_mins: g.playtime_mins.unwrap_or_default(),
+            })
+            .collect();
+        let changes = games
+            .iter()
+            .map(|g| crate::FieldDelta {
+                game_key: g.key.clone(),
+                field: "playtime".into(),
+                before: Value::Null,
+                after: json!(g.sessions.len()),
+            })
+            .collect();
+        self.histories.lock().extend(games);
         let undo = UndoEntry { id: "1".into(), ext_id: ext_id.into(), label: label.into(), created_at: 0, changes };
         Ok((undo, counts))
     }
@@ -943,4 +968,79 @@ fn set_achievements_passes_on_the_refusal_of_a_game_another_extension_imported()
     let e = r.call("games.setAchievements", json!({ "key": "alpha", "achievements": achievements(1) }), 0).unwrap_err();
     assert_eq!(e, "Alpha already has achievements imported by Other Importer");
     assert!(r.broker.context("gate-demo").unwrap().undo.list().is_empty(), "no undo entry for a refused call");
+}
+
+const HISTORIAN: &str = "[permissions.library]\nread = [\"games\"]\nwrite = [\"playtime\"]\n";
+
+fn historian() -> Rig {
+    let r = rig(HISTORIAN);
+    r.host.games.lock().extend([
+        GameRecord { key: "alpha".into(), ..Default::default() },
+        GameRecord { key: "bravo".into(), ..Default::default() },
+        GameRecord { key: "secret".into(), hidden: true, ..Default::default() },
+    ]);
+    r
+}
+
+fn sessions(n: usize) -> Value {
+    json!((0..n).map(|i| json!({ "startedAt": format!("2024-01-{:02}T20:00:00Z", i + 1), "durationSecs": 3600 })).collect::<Vec<_>>())
+}
+
+#[test]
+fn the_playtime_write_scope_is_read_from_the_manifest() {
+    let m = parse(&format!("{BASE}{HISTORIAN}")).unwrap();
+    assert_eq!(m.permissions.library.write, [LibraryWriteScope::Playtime]);
+    let item = permissions::summary(&m).into_iter().find(|i| i.key == "library.write.playtime").unwrap();
+    assert_eq!((item.title.as_str(), item.level), ("Adds past play sessions and time played to games", RiskLevel::Medium));
+}
+
+#[test]
+fn add_sessions_needs_the_playtime_write_scope() {
+    let r = rig("[permissions.library]\nread = [\"games\", \"playtime\"]\nwrite = [\"status\"]\n");
+    r.host.games.lock().push(GameRecord { key: "alpha".into(), ..Default::default() });
+    let e = r.call("games.addSessions", json!({ "games": [{ "key": "alpha", "sessions": sessions(1) }] }), 1).unwrap_err();
+    assert_eq!(e, "library.write.playtime permission is not granted");
+    assert!(r.host.histories.lock().is_empty());
+}
+
+#[test]
+fn add_sessions_needs_no_gesture_and_answers_each_game_with_one_undo_entry() {
+    let r = historian();
+    let got = r
+        .call(
+            "games.addSessions",
+            json!({ "games": [{ "key": "alpha", "sessions": sessions(3) }, { "key": "bravo", "playtimeMins": 7260 }], "label": "From my old library" }),
+            0,
+        )
+        .unwrap();
+    assert_eq!(
+        got,
+        json!({ "games": [{ "key": "alpha", "added": 3, "skipped": 0, "playtimeMins": 0 }, { "key": "bravo", "added": 0, "skipped": 0, "playtimeMins": 7260 }] })
+    );
+    r.call("library.addSessions", json!({ "games": [{ "key": "alpha", "lastPlayed": "2024-06-01T21:00:00Z" }] }), 0).unwrap();
+    let undo = r.broker.context("gate-demo").unwrap().undo.list();
+    assert_eq!(
+        undo.iter().map(|u| (u.label.as_str(), u.changes.len())).collect::<Vec<_>>(),
+        [("From my old library", 2), ("Imported play history", 1)]
+    );
+}
+
+#[test]
+fn add_sessions_refuses_a_game_the_extension_may_not_see() {
+    let r = historian();
+    let e = r
+        .call("games.addSessions", json!({ "games": [{ "key": "alpha", "playtimeMins": 5 }, { "key": "secret", "playtimeMins": 5 }] }), 0)
+        .unwrap_err();
+    assert_eq!(e, "no game secret in the library");
+    assert!(r.host.histories.lock().is_empty(), "nothing of the call is written");
+}
+
+#[test]
+fn add_sessions_writes_nothing_of_a_malformed_call() {
+    let r = historian();
+    let bad = json!({ "games": [{ "key": "alpha", "sessions": sessions(2) }, { "key": "bravo", "sessions": [{ "startedAt": "2024-01-01T00:00:00Z", "durationSecs": 0 }] }] });
+    let e = r.call("games.addSessions", bad, 0).unwrap_err();
+    assert!(e.starts_with("game \"bravo\": session 1: durationSecs"), "{e}");
+    assert!(r.host.histories.lock().is_empty());
+    assert!(r.broker.context("gate-demo").unwrap().undo.list().is_empty());
 }

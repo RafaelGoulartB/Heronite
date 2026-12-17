@@ -63,6 +63,7 @@ dirs.workspace = true
 notify = "8.2.2"
 notify-rust.workspace = true
 shlex.workspace = true
+url.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true

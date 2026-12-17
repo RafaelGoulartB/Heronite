@@ -289,6 +289,7 @@
   "A session lasts at least one minute.": "一次会话至少持续一分钟。",
   "Add session": "添加会话",
   "Added by hand": "手动添加",
+  "Imported by an extension": "由扩展导入",
   "Date": "日期",
   "Delete the session of {date}?": "删除 {date} 的会话？",
   "Ends {when}.": "结束于 {when}。",

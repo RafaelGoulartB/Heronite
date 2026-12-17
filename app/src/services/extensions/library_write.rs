@@ -18,6 +18,7 @@ use heronite_metadata::types::DetailsPatch;
 use serde_json::{json, Value};
 
 use super::achievements_write::ACHIEVEMENTS_FIELD;
+use super::history_write::PLAYTIME_FIELD;
 use super::library_host::{AppLibraryHost, METADATA_FIELDS};
 use super::store_emulated::{emulated_store_game, launch_record, public_cover, EmulatedStoreGame, EXT_LAUNCH_KEY};
 
@@ -27,8 +28,15 @@ const MAX_SYNC_GAMES: usize = 5_000;
 /// The key of a store game's entry in the overlay file (`local_library/library.json`) that holds its [`InstallPlan`] as the store gave it (also while the game is installed, so it can be installed again): what the Install action of the game reads (a `download` plan is queued, [`super::store_download`]). It names a secret, never its value.
 pub const INSTALL_PLAN_KEY: &str = "extInstallPlan";
 
-/// Metadata fields that are lists of names (the others are text).
+/// Metadata fields that are lists of names (the others are text, but `criticScore`, `websites` and `ageRatings`: see [`metadata_value`]).
 const LIST_FIELDS: &[&str] = &["developers", "publishers", "genres", "themes", "gameModes", "platforms", "features"];
+/// Metadata fields that `null` clears to an empty list.
+const EMPTY_LIST_FIELDS: &[&str] = &["websites", "ageRatings"];
+/// The most links a game may be given.
+const MAX_WEBSITES: usize = 20;
+const MAX_URL: usize = 2048;
+const MAX_DESCRIPTORS: usize = 20;
+const MAX_DESCRIPTOR: usize = 120;
 
 fn err(e: anyhow::Error) -> String {
     format!("{e:#}")
@@ -63,19 +71,124 @@ fn stars(rating: Option<f32>) -> Option<u8> {
     rating.filter(|r| r.is_finite() && *r > 0.).map(|r| r.round().clamp(1., 5.) as u8)
 }
 
-/// A metadata value checked for its field: text, or a list of names, or `null`.
+/// A metadata value checked for its field: text, or a list of names, the score, links and age ratings in their own shapes, or `null`; as `games.get` gives it back.
 fn metadata_value(field: &str, value: &Value) -> Result<Value, String> {
     if !METADATA_FIELDS.contains(&field) {
         return Err(format!("metadata.{field} cannot be written"));
     }
+    match (field, value) {
+        (_, Value::Null) => Ok(Value::Null),
+        ("criticScore", v) => critic_score(v),
+        ("websites", v) => websites(v),
+        ("ageRatings", v) => age_ratings(v),
+        (_, value) => text_or_names(field, value),
+    }
+}
+
+fn text_or_names(field: &str, value: &Value) -> Result<Value, String> {
     match value {
-        Value::Null => Ok(Value::Null),
         Value::String(s) if !LIST_FIELDS.contains(&field) => {
             Ok(s.trim().to_owned()).map(|s| if s.is_empty() { Value::Null } else { s.into() })
         }
         Value::Array(items) if LIST_FIELDS.contains(&field) && items.iter().all(Value::is_string) => Ok(value.clone()),
         _ => Err(format!("metadata.{field} takes {}", if LIST_FIELDS.contains(&field) { "a list of names" } else { "a text" })),
     }
+}
+
+/// A text an extension gave, on one line and clipped, for an error message.
+fn shown(text: &str) -> String {
+    heronite_package::id::one_line(&text.chars().take(80).collect::<String>())
+}
+
+/// The score critics gave, as the game's Details tab takes it: a whole number from 0 to 100 (a fraction is rounded).
+fn critic_score(value: &Value) -> Result<Value, String> {
+    match value.as_f64().filter(|n| n.is_finite() && (0.0..=100.0).contains(n)) {
+        Some(n) => Ok(json!(n.round() as u64)),
+        None => Err("metadata.criticScore takes a number from 0 to 100".into()),
+    }
+}
+
+/// The game's links: up to [`MAX_WEBSITES`] `https://` or `http://` addresses, each once (an empty list clears them).
+fn websites(value: &Value) -> Result<Value, String> {
+    let list = value.as_array().ok_or("metadata.websites takes a list of web addresses")?;
+    if list.len() > MAX_WEBSITES {
+        return Err(format!("metadata.websites takes at most {MAX_WEBSITES} links"));
+    }
+    let mut out: Vec<String> = Vec::with_capacity(list.len());
+    for (i, item) in list.iter().enumerate() {
+        let fail = |why: &str| format!("metadata.websites: link {}: {why}", i + 1);
+        let text = item.as_str().ok_or_else(|| fail("it is not a text"))?.trim();
+        heronite_package::id::check_text("the address", text, MAX_URL, false).map_err(|e| fail(&e))?;
+        let url = url::Url::parse(text).map_err(|_| fail("it is not a web address such as https://example.org"))?;
+        if !matches!(url.scheme(), "https" | "http") || url.host_str().is_none_or(str::is_empty) {
+            return Err(fail("only https:// and http:// addresses are links"));
+        }
+        if !url.username().is_empty() || url.password().is_some() {
+            return Err(fail("an address with a user name or password is not a link"));
+        }
+        if out.iter().any(|o| o.trim_end_matches('/').eq_ignore_ascii_case(text.trim_end_matches('/'))) {
+            return Err(fail("the list has it twice"));
+        }
+        out.push(text.to_owned());
+    }
+    Ok(if out.is_empty() { Value::Null } else { json!(out) })
+}
+
+/// The game's age ratings: a list of `{ system, rating, descriptors? }`, one per board, each a rating the board gives (written as `ageRatings` keeps them: `"e10"` is ESRB `"E10+"`); an empty list clears them.
+fn age_ratings(value: &Value) -> Result<Value, String> {
+    use heronite_data::age_rating::{AgeRating, RatingSystem};
+    let shape = "metadata.ageRatings takes a list of { system, rating, descriptors? }";
+    let list = value.as_array().ok_or(shape)?;
+    let boards: Vec<RatingSystem> = RatingSystem::BOARDS.into_iter().chain([RatingSystem::Steam]).collect();
+    let board_ids = || boards.iter().map(|b| b.id()).collect::<Vec<_>>().join(", ");
+    let mut out: Vec<AgeRating> = Vec::with_capacity(list.len());
+    for item in list {
+        let item = item.as_object().ok_or(shape)?;
+        let system = item.get("system").and_then(Value::as_str).unwrap_or_default();
+        let board = RatingSystem::parse(&system.trim().to_ascii_lowercase())
+            .ok_or_else(|| format!("metadata.ageRatings: \"{}\" is not a rating board Heronite knows ({})", shown(system), board_ids()))?;
+        let raw = match item.get("rating") {
+            Some(Value::String(r)) => r.clone(),
+            Some(Value::Number(n)) => n.to_string(),
+            _ => String::new(),
+        };
+        let descriptors = descriptors_of(board, item.get("descriptors"))?;
+        let rating = AgeRating::new(board, &raw, descriptors).ok_or_else(|| {
+            let given = shown(&raw);
+            match board.codes() {
+                [] => format!("metadata.ageRatings: {} has no rating \"{given}\" (it rates by age, from 1 to 21)", board.name()),
+                codes => format!("metadata.ageRatings: {} has no rating \"{given}\" (it has {})", board.name(), codes.join(", ")),
+            }
+        })?;
+        if out.iter().any(|r| r.system == rating.system) {
+            return Err(format!("metadata.ageRatings: {} is given twice (one rating per board)", board.name()));
+        }
+        out.push(rating);
+    }
+    if out.is_empty() {
+        return Ok(Value::Null);
+    }
+    serde_json::to_value(out).map_err(|e| e.to_string())
+}
+
+/// An age rating's reasons (`"Violence"`, `"In-game purchases"`): up to [`MAX_DESCRIPTORS`] one-line texts.
+fn descriptors_of(board: heronite_data::age_rating::RatingSystem, value: Option<&Value>) -> Result<Vec<String>, String> {
+    let fail = |why: String| format!("metadata.ageRatings: {}: {why}", board.name());
+    let list = match value {
+        None | Some(Value::Null) => return Ok(Vec::new()),
+        Some(Value::Array(list)) => list,
+        Some(_) => return Err(fail("descriptors is a list of texts".into())),
+    };
+    if list.len() > MAX_DESCRIPTORS {
+        return Err(fail(format!("descriptors holds at most {MAX_DESCRIPTORS} texts")));
+    }
+    list.iter()
+        .map(|d| {
+            let d = d.as_str().ok_or_else(|| fail("descriptors is a list of texts".into()))?.trim();
+            heronite_package::id::check_text("a descriptor", d, MAX_DESCRIPTOR, false).map_err(fail)?;
+            Ok(d.to_owned())
+        })
+        .collect()
 }
 
 /// The value `field` of `g` has now, as a [`FieldDelta`] stores it.
@@ -166,12 +279,14 @@ impl AppLibraryHost {
         })
     }
 
-    /// Writes back what `entry` changed (each field's value before); gives the achievements service's keys of the games whose imported achievements it took back.
+    /// Writes back what `entry` changed (each field's value before, the play history it imported taken back); gives the achievements service's keys of the games whose imported achievements it took back.
     pub(super) fn revert_batch(&self, ext_id: &str, entry: &UndoEntry) -> Result<Vec<String>, String> {
         if entry.ext_id != ext_id {
             return Err("this change was made by another extension".into());
         }
         let (imports, fields): (Vec<&FieldDelta>, Vec<&FieldDelta>) = entry.changes.iter().partition(|d| d.field == ACHIEVEMENTS_FIELD);
+        let (history, fields): (Vec<&FieldDelta>, Vec<&FieldDelta>) = fields.into_iter().partition(|d| d.field == PLAYTIME_FIELD);
+        self.revert_history(ext_id, &entry.id, &history)?;
         let achievements = self.revert_achievements(ext_id, &imports)?;
         if fields.is_empty() {
             return Ok(achievements);
@@ -222,9 +337,10 @@ impl AppLibraryHost {
                     } else {
                         other.strip_prefix("metadata.").ok_or_else(|| format!("unknown field {other}"))?
                     };
-                    // `null` clears: an empty text, an empty list.
+                    // `null` clears: an empty text, an empty list, no score.
                     let value = match value {
-                        Value::Null if LIST_FIELDS.contains(&name) => json!([]),
+                        Value::Null if LIST_FIELDS.contains(&name) || EMPTY_LIST_FIELDS.contains(&name) => json!([]),
+                        Value::Null if name == "criticScore" => Value::Null,
                         Value::Null => json!(""),
                         v => v.clone(),
                     };
@@ -777,6 +893,155 @@ mod tests {
         assert!(host.write_batch("tester", "Unknown", vec![LibraryChange { game_key: "nope".into(), ..Default::default() }]).is_err());
         reload(&host);
         assert!(!host.game(&key).unwrap().favourite);
+    }
+
+    fn details() -> BTreeMap<String, Value> {
+        BTreeMap::from([
+            ("criticScore".to_owned(), json!(87.4)),
+            ("websites".to_owned(), json!(["https://quail.example.org", "http://wiki.example.org/Quail_Quest"])),
+            (
+                "ageRatings".to_owned(),
+                json!([{ "system": "pegi", "rating": "12", "descriptors": ["Violence"] }, { "system": "ESRB", "rating": "e10" }]),
+            ),
+        ])
+    }
+
+    #[test]
+    fn the_score_links_and_age_ratings_round_trip_and_their_undo_clears_them() {
+        use heronite_ext::library_host::LibraryHost;
+        let dir = tempfile::tempdir().unwrap();
+        let (host, key) = host_with_game(dir.path());
+        let change = |metadata| LibraryChange { game_key: key.clone(), metadata, ..Default::default() };
+        let entry = host.write_batch("tester", "Details", vec![change(details())]).unwrap();
+        let fields: Vec<&str> = entry.changes.iter().map(|d| d.field.as_str()).collect();
+        assert_eq!(fields, ["metadata.ageRatings", "metadata.criticScore", "metadata.websites"]);
+
+        reload(&host);
+        let md = host.get_game(&key).unwrap().unwrap().metadata;
+        assert_eq!(md["criticScore"], json!(87), "rounded, as the Details tab rounds it");
+        assert_eq!(md["websites"], json!(["https://quail.example.org", "http://wiki.example.org/Quail_Quest"]));
+        assert_eq!(
+            md["ageRatings"],
+            json!([{ "system": "pegi", "rating": "12", "descriptors": ["Violence"] }, { "system": "esrb", "rating": "E10+" }])
+        );
+        let given_back: BTreeMap<String, Value> =
+            ["criticScore", "websites", "ageRatings"].into_iter().map(|f| (f.to_owned(), md[f].clone())).collect();
+        assert!(
+            host.write_batch("tester", "Again", vec![change(given_back)]).unwrap().changes.is_empty(),
+            "what games.get gives is what was written"
+        );
+
+        host.revert_batch("tester", &entry).unwrap();
+        reload(&host);
+        let md = host.get_game(&key).unwrap().unwrap().metadata;
+        assert!(!md.contains_key("criticScore") && !md.contains_key("ageRatings"), "{md:?}");
+        assert_eq!(md["websites"], json!([]));
+
+        let cleared = BTreeMap::from([("criticScore".to_owned(), Value::Null), ("websites".to_owned(), json!([]))]);
+        host.write_batch("tester", "Details", vec![change(details())]).unwrap();
+        reload(&host);
+        host.write_batch("tester", "Clear", vec![change(cleared)]).unwrap();
+        reload(&host);
+        let md = host.get_game(&key).unwrap().unwrap().metadata;
+        assert!(!md.contains_key("criticScore") && md["websites"] == json!([]) && md.contains_key("ageRatings"));
+    }
+
+    fn refused(field: &str, value: Value) -> String {
+        metadata_value(field, &value).unwrap_err()
+    }
+
+    #[test]
+    fn a_score_is_a_number_from_0_to_100() {
+        assert_eq!(refused("criticScore", json!(100.5)), "metadata.criticScore takes a number from 0 to 100");
+        assert_eq!(refused("criticScore", json!("92")), "metadata.criticScore takes a number from 0 to 100");
+        assert_eq!(metadata_value("criticScore", &json!(0)).unwrap(), json!(0));
+    }
+
+    #[test]
+    fn links_are_a_list() {
+        assert_eq!(refused("websites", json!("https://example.org")), "metadata.websites takes a list of web addresses");
+    }
+
+    #[test]
+    fn a_link_is_an_https_or_http_address() {
+        assert_eq!(
+            refused("websites", json!(["ftp://example.org/game"])),
+            "metadata.websites: link 1: only https:// and http:// addresses are links"
+        );
+        assert!(refused("websites", json!(["https://ok.example.org", "example.org"]))
+            .starts_with("metadata.websites: link 2: it is not a web address"));
+    }
+
+    #[test]
+    fn a_link_with_a_user_name_or_password_is_refused() {
+        assert!(refused("websites", json!(["https://me:secret@example.org"]))
+            .ends_with("an address with a user name or password is not a link"));
+    }
+
+    #[test]
+    fn a_link_is_checked_as_a_surface_text() {
+        assert!(refused("websites", json!(["https://example.org/\u{202e}gpj.exe"])).contains("invisible formatting characters"));
+    }
+
+    #[test]
+    fn a_link_is_given_once() {
+        assert_eq!(
+            refused("websites", json!(["https://example.org", "https://EXAMPLE.org/"])),
+            "metadata.websites: link 2: the list has it twice"
+        );
+    }
+
+    #[test]
+    fn a_game_takes_at_most_20_links() {
+        let many: Vec<String> = (0..21).map(|i| format!("https://example.org/{i}")).collect();
+        assert_eq!(refused("websites", json!(many)), "metadata.websites takes at most 20 links");
+    }
+
+    #[test]
+    fn an_age_rating_names_a_board_heronite_knows() {
+        assert_eq!(
+            refused("ageRatings", json!([{ "system": "bbfc", "rating": "12" }])),
+            "metadata.ageRatings: \"bbfc\" is not a rating board Heronite knows (esrb, pegi, usk, classind, acb, cero, grac, steam)"
+        );
+    }
+
+    #[test]
+    fn an_age_rating_is_one_the_board_gives() {
+        assert_eq!(
+            refused("ageRatings", json!([{ "system": "pegi", "rating": "13" }])),
+            "metadata.ageRatings: PEGI has no rating \"13\" (it has 3, 7, 12, 16, 18)"
+        );
+        assert!(refused("ageRatings", json!([{ "system": "steam", "rating": 0 }])).ends_with("(it rates by age, from 1 to 21)"));
+        assert_eq!(
+            metadata_value("ageRatings", &json!([{ "system": "steam", "rating": 16 }])).unwrap(),
+            json!([{ "system": "steam", "rating": "16" }])
+        );
+    }
+
+    #[test]
+    fn a_board_is_given_once() {
+        assert_eq!(
+            refused("ageRatings", json!([{ "system": "pegi", "rating": "12" }, { "system": "PEGI", "rating": "16" }])),
+            "metadata.ageRatings: PEGI is given twice (one rating per board)"
+        );
+    }
+
+    #[test]
+    fn an_age_rating_s_descriptors_are_checked_as_surface_texts() {
+        let e = refused("ageRatings", json!([{ "system": "esrb", "rating": "T", "descriptors": ["Blood\nand gore"] }]));
+        assert_eq!(e, "metadata.ageRatings: ESRB: a descriptor has control characters or line breaks");
+    }
+
+    #[test]
+    fn age_ratings_are_a_list_of_objects() {
+        assert_eq!(refused("ageRatings", json!("PEGI 12")), "metadata.ageRatings takes a list of { system, rating, descriptors? }");
+    }
+
+    #[test]
+    fn pictures_and_what_runs_a_game_cannot_be_written() {
+        for field in ["cover", "hero", "logo", "hidden", "executable"] {
+            assert_eq!(refused(field, json!("x")), format!("metadata.{field} cannot be written"));
+        }
     }
 
     fn store_entry(id: &str, launch: StoreLaunchKind) -> StoreGameEntry {

@@ -289,6 +289,7 @@
   "A session lasts at least one minute.": "Сеанс должен длиться не менее одной минуты.",
   "Add session": "Добавить сеанс",
   "Added by hand": "Добавлено вручную",
+  "Imported by an extension": "Импортировано расширением",
   "Date": "Дата",
   "Delete the session of {date}?": "Удалить сеанс от {date}?",
   "Ends {when}.": "Заканчивается: {when}.",

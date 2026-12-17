@@ -154,6 +154,48 @@ pub struct ImportCount {
     pub unlocked: usize,
 }
 
+/// A past play session an extension brings for a game (`games.addSessions`),
+/// checked by the broker: it started in the past and lasted a sane time.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportedSession {
+    /// When it started, in UTC with milliseconds (`2023-11-04T19:02:00.000Z`),
+    /// as the journal writes times.
+    pub started_at: String,
+    /// 1 second to 7 days.
+    pub duration_secs: u64,
+}
+
+/// What an extension brings of one game's play history: past sessions, a
+/// total when they are not known, when it was last played, when it joined
+/// the user's library. Times are in UTC, as [`ImportedSession::started_at`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayHistory {
+    pub key: String,
+    /// Oldest first; none overlaps another.
+    #[serde(default)]
+    pub sessions: Vec<ImportedSession>,
+    /// The time played in all, of which `sessions` are the part known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub playtime_mins: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_played: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added: Option<String>,
+}
+
+/// What a game has of a [`PlayHistory`] once written: the sessions added,
+/// the ones it had already (left out), and its time played now.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryCount {
+    pub key: String,
+    pub added: usize,
+    pub skipped: usize,
+    pub playtime_mins: u64,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PeriodStats {
@@ -507,6 +549,16 @@ pub trait LibraryHost: Send + Sync {
     fn set_achievements(&self, ext_id: &str, label: &str, games: Vec<AchievementImport>) -> Result<(UndoEntry, Vec<ImportCount>), String> {
         let _ = (ext_id, label, games);
         Err("set_achievements unavailable".into())
+    }
+    /// Adds to each game of `games` the play history `ext_id` brings for it,
+    /// as one change the user can undo (`label` names it): its sessions go to
+    /// the game's journal marked as this call's (the ones it has already are
+    /// left out), its time played and last play only move forwards, the day
+    /// it was added only backwards. Refused whole, before anything is
+    /// written, when a game would hold more sessions than Heronite keeps.
+    fn add_sessions(&self, ext_id: &str, label: &str, games: Vec<PlayHistory>) -> Result<(UndoEntry, Vec<HistoryCount>), String> {
+        let _ = (ext_id, label, games);
+        Err("add_sessions unavailable".into())
     }
 
     // -- App Actions --

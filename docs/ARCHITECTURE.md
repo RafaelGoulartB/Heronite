@@ -390,6 +390,18 @@ the menus and "Ask how to play" follow that order and names. A game listed in th
   a fetched metadata cover (not before `art.json`, nor before a metadata
   cover typed or locked by the user), and `metadata::covers`' search for
   local games without art skips a game whose store cover is on its way.
+- **Play history from extensions** (`games.addSessions`,
+  `app/src/services/extensions/history_write.rs`): the sessions go to
+  `sessions.json` through `heronite_import::collection::add_sessions`, the
+  writer the imports of other launchers use (its `already_recorded` decides
+  what is there already: the same start and source, or an overlap with
+  another source), with `source = "ext:<id>"` and `heroniteImport` set to
+  the id of the call's undo entry; the time played, last and first play
+  move as those imports move them (`raise_playtime`); `added.json` only
+  moves earlier. The undo takes out the sessions with the call's mark
+  (`take_back_sessions`), never another's, and takes the call's raise off
+  `totalPlayed`. No launch event is sent for them; the library diff tells
+  `games.changed` with `"playtime"` with the extension as its cause.
 - **heronite-epic:** `cmd` runs legendary. `manager` + `queue` are the
   download queue (`store/download-manager.json`), shared by every store: an
   element's `params.runner` picks the job (legendary, gogdl or nile, or

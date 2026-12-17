@@ -69,6 +69,21 @@ pub fn set(paths: &DataPaths, dates: &[(String, String)]) -> Result<()> {
     })
 }
 
+/// Forgets the day each of `keys` was added: the next [`sync`] gives the game
+/// one again (its first play, else that day). Undoes a [`set`] for a game
+/// that had none.
+pub fn unset(paths: &DataPaths, keys: &[String]) -> Result<()> {
+    if keys.is_empty() {
+        return Ok(());
+    }
+    json_store::update::<AddedFile, _>(&paths.added(), |file| {
+        for key in keys {
+            file.added.shift_remove(key);
+        }
+        Ok(())
+    })
+}
+
 fn record(paths: &DataPaths, new: &[(String, String)]) -> Result<()> {
     json_store::update::<AddedFile, _>(&paths.added(), |file| {
         for (key, date) in new {

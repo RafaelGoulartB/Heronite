@@ -362,6 +362,9 @@ pub enum LibraryWriteScope {
     /// Achievements for games (`games.setAchievements`), kept apart from the
     /// ones Heronite's own sources read and shown only where they have none.
     Achievements,
+    /// Games' play history (`games.addSessions`): past play sessions, the
+    /// time played and when, kept apart from the sessions Heronite records.
+    Playtime,
 }
 
 /// What an extension may add to the library.
