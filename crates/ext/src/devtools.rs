@@ -201,6 +201,18 @@ pub fn check(dir: &Path) -> CheckReport {
         report.warnings.push(format!("it does not run on this system (platforms: {:?})", m.platforms));
     }
 
+    // A manifest with one of Heronite's own shortcuts still loads (a later
+    // release may take a key an installed extension uses), but it never
+    // fires: a mistake when the extension is written.
+    for b in &m.contributes.keybindings {
+        if let Some(what) = crate::keybinding::reserved(&b.key) {
+            report.errors.push(format!(
+                "contributes.keybindings: \"{}\" is Heronite's own shortcut ({what}), so it would never run \"{}\"; pick another",
+                b.key, b.command
+            ));
+        }
+    }
+
     let granted = permissions::granted_modules(m);
     let ops = crate::ops::ops_for(&granted);
     let memory = usize::try_from(m.memory).unwrap_or(usize::MAX);
@@ -393,6 +405,17 @@ mod tests {
         let report = check(&ext);
         assert!(!report.ok() && report.manifest.is_none());
         assert!(report.render().contains("not ok"));
+        let ext = scaffold(dir.path(), "keys-ext");
+        let manifest = std::fs::read_to_string(ext.join("extension.toml")).unwrap();
+        let binding = "[[contributes.keybindings]]\ncommand = \"hello\"\nkey = \"ctrl+k\"\n";
+        std::fs::write(ext.join("extension.toml"), format!("{manifest}\n{binding}")).unwrap();
+        let report = check(&ext);
+        assert!(!report.ok() && report.manifest.is_some(), "it loads, but the check refuses it");
+        assert!(
+            report.errors.iter().any(|e| e.contains("\"ctrl+k\" is Heronite's own shortcut (the command palette)")),
+            "{:?}",
+            report.errors
+        );
         let ext = scaffold(dir.path(), "quiet-ext");
         std::fs::write(ext.join("main.js"), "export function other() {}").unwrap();
         let report = check(&ext);

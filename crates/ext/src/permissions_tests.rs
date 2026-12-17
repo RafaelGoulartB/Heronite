@@ -261,3 +261,17 @@ fn nav_tabs_are_a_contribution_that_needs_no_approval() {
     assert_eq!(risk_level(&m), RiskLevel::Low);
     assert!(!PermissionDiff::between(&parse(base).unwrap(), &m).needs_approval(), "a tab opens a page that is there already");
 }
+
+#[test]
+fn keybindings_are_a_contribution_that_needs_no_approval() {
+    let base = "api = 1\nid = \"keys\"\nname = \"Keys\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n[[contributes.commands]]\nid = \"export\"\nlabel = \"Export\"\n";
+    let keys = format!(
+        "{base}\n[[contributes.keybindings]]\ncommand = \"export\"\nkey = \"ctrl+shift+e\"\n[[contributes.keybindings]]\ncommand = \"export\"\nkey = \"alt+e\"\n"
+    );
+    let m = parse(&keys).unwrap();
+    let items = summary(&m);
+    let item = items.iter().find(|i| i.key == "contributes.keybindings").unwrap();
+    assert_eq!((item.kind, item.level, item.title.as_str()), (ItemKind::Contribution, RiskLevel::Low, "Adds 2 keyboard shortcuts"));
+    assert_eq!(risk_level(&m), RiskLevel::Low);
+    assert!(!PermissionDiff::between(&parse(base).unwrap(), &m).needs_approval(), "a shortcut runs a command the palette has already");
+}

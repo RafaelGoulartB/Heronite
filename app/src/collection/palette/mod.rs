@@ -368,10 +368,7 @@ impl CollectionView {
             Act::GameActions(_) => {}
             // Run with the palette open (`on_palette_event`).
             Act::Random(_) => {}
-            Act::ExtCommand { ext_id, command } => {
-                let args = self.selected.as_deref().map(|k| serde_json::json!({ "gameKey": k })).unwrap_or(serde_json::Value::Null);
-                self.invoke_ext_command(ext_id, command, args, cx);
-            }
+            Act::ExtCommand { ext_id, command } => self.run_ext_command_for_user(ext_id, command, cx),
         }
     }
 

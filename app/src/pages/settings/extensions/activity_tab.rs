@@ -109,6 +109,19 @@ fn collect_contributions(ext_id: &str, c: &Contributes) -> Vec<UiContribItem> {
             }),
         });
     }
+    for k in &c.keybindings {
+        let title = c.commands.iter().find(|cmd| cmd.id == k.command).map_or_else(|| k.command.clone(), |cmd| cmd.label.clone());
+        let key = heronite_ext::keybinding::label(&k.key);
+        out.push(UiContribItem {
+            slots: one(Contribution::KeyBinding, &k.key),
+            kind_label: tr!("Keyboard shortcut"),
+            title,
+            detail: Some(match &k.when {
+                Some(when) => format!("{key} \u{b7} {} \u{b7} when {when}", k.command),
+                None => format!("{key} \u{b7} {}", k.command),
+            }),
+        });
+    }
     for s in &c.console_shelves {
         out.push(UiContribItem {
             slots: one(Contribution::ConsoleShelf, &s.id),
@@ -359,5 +372,27 @@ impl ExtensionSettingsPanel {
         col = col.child(div().flex().flex_col().child(caption(tr!("Undo history"))).child(card(undo_rows)));
 
         col
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::collect_contributions;
+    use crate::ui::hui::{contribution_slot, Contribution};
+
+    #[test]
+    fn each_keyboard_shortcut_is_listed_with_its_command_and_key_and_a_switch_of_its_own() {
+        let text = "api = 1\nid = \"keys\"\nname = \"Keys\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n\
+                    [[contributes.commands]]\nid = \"export\"\nlabel = \"Export the list\"\n\
+                    [[contributes.keybindings]]\ncommand = \"export\"\nkey = \"shift+ctrl+e\"\n\
+                    [[contributes.keybindings]]\ncommand = \"export\"\nkey = \"alt+e\"\nwhen = \"data.ready\"\n";
+        let m = heronite_ext::manifest::parse(text).unwrap();
+        let items = collect_contributions(&m.id, &m.contributes);
+        let keys: Vec<_> = items.iter().filter(|i| i.slots[0].0 == "keybindings").collect();
+        assert_eq!(keys.len(), 2);
+        assert_eq!(keys[0].title, "Export the list");
+        assert_eq!(keys[0].detail.as_deref(), Some("Ctrl Shift E \u{b7} export"));
+        assert_eq!(keys[0].slots, [contribution_slot(Contribution::KeyBinding, "keys", "ctrl+shift+e")]);
+        assert_eq!(keys[1].detail.as_deref(), Some("Alt E \u{b7} export \u{b7} when data.ready"));
     }
 }

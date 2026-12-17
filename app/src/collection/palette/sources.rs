@@ -151,7 +151,7 @@ pub(crate) struct Entry {
     pub title: SharedString,
     pub subtitle: SharedString,
     pub icon: Icon,
-    pub shortcut: Option<&'static str>,
+    pub shortcut: Option<SharedString>,
     pub secondary: bool,
     pub search_only: bool,
     /// Why it cannot run now (listed dimmed with this text).
@@ -190,8 +190,8 @@ impl Entry {
         }
     }
 
-    fn shortcut(mut self, s: &'static str) -> Entry {
-        self.shortcut = Some(s);
+    fn shortcut(mut self, s: impl Into<SharedString>) -> Entry {
+        self.shortcut = Some(s.into());
         self
     }
 
@@ -795,6 +795,7 @@ pub(super) fn emulated_filter_entries(ui: &UiState, systems: &[FacetOption], emu
 
 pub(super) fn ext_command_entries() -> Vec<Entry> {
     let mut out = Vec::new();
+    let keys = crate::collection::ext_keys::current();
     for m in crate::ui::hui::cached_manifests() {
         for cmd in &m.contributes.commands {
             // Switched off in Settings → Extensions → UI & Activity.
@@ -805,7 +806,7 @@ pub(super) fn ext_command_entries() -> Vec<Entry> {
             let ic = cmd.icon.as_deref().map(crate::ui::hui::ext_icon).unwrap_or(Icon::Extension);
             let id = format!("ext:{}:{}", m.id, cmd.id);
             let kw = format!("{} {} extension", m.name, cmd.id);
-            out.push(Entry::new(
+            let mut e = Entry::new(
                 Kind::Action,
                 Act::ExtCommand { ext_id: m.id.clone(), command: cmd.id.clone() },
                 id,
@@ -813,7 +814,12 @@ pub(super) fn ext_command_entries() -> Vec<Entry> {
                 &m.name,
                 ic,
                 &kw,
-            ));
+            );
+            // Its shortcut (`[[contributes.keybindings]]`), the first that fires.
+            if let Some(b) = keys.iter().find(|b| b.ext_id == m.id && b.command == cmd.id) {
+                e = e.shortcut(b.key_label());
+            }
+            out.push(e);
         }
     }
     out

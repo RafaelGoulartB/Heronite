@@ -142,7 +142,7 @@ impl PaletteView {
                     .child(e.disabled.clone().unwrap_or_else(|| e.subtitle.clone())),
             )
             .when(self.mode == Mode::Launcher && !launcher::runs_alone(e), |d| d.child(icon(Icon::OpenInNew, px(13.), theme::text_dim())))
-            .children(e.shortcut.map(kbd))
+            .children(e.shortcut.clone().map(kbd))
             .children(chevron)
     }
 

@@ -713,6 +713,22 @@ impl NavTab {
     }
 }
 
+/// `[[contributes.keybindings]]`: a keyboard shortcut of the desktop that
+/// runs one of the extension's `commands`, as its palette entry does. `key`
+/// is kept as [`crate::keybinding::Chord::text`] writes it
+/// (`ctrl+alt+shift+<key>`). The user can switch each off in Settings →
+/// Extensions → UI & Activity.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KeyBinding {
+    pub command: String,
+    pub key: String,
+    /// Fires only while this holds, read against the extension's own global
+    /// data (never a game's).
+    #[serde(default)]
+    pub when: Option<String>,
+}
+
 /// When a [`Moment`] happens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -791,6 +807,8 @@ pub struct Contributes {
     pub hide: Vec<HideContribution>,
     #[serde(default)]
     pub nav_tabs: Vec<NavTab>,
+    #[serde(default)]
+    pub keybindings: Vec<KeyBinding>,
 }
 
 impl Contributes {
@@ -1153,10 +1171,11 @@ pub fn parse(text: &str) -> Result<Manifest, ExtError> {
         }
     }
 
-    let contributes = raw.contributes.unwrap_or_default();
+    let mut contributes = raw.contributes.unwrap_or_default();
     let permissions = permissions(raw.permissions.unwrap_or_default())?;
     let data = check_data(raw.data)?;
     check_contributes(&id, &contributes, &data)?;
+    check_keybindings(&mut contributes)?;
     if activation.contains(&ActivationEvent::Uri) && !contributes.uri {
         return Err(err("activation.on has uri, but [contributes] uri is not true"));
     }
@@ -1560,6 +1579,40 @@ fn check_nav_tabs(ext_id: &str, tabs: &[NavTab], pages: &[NavPage]) -> Result<()
     }
     unique("contributes.nav_tabs", tabs.iter().map(|t| t.id.as_str()))?;
     unique("contributes.nav_tabs.route", tabs.iter().map(|t| t.route.as_str()))
+}
+
+const MAX_KEYBINDINGS: usize = 16;
+
+/// Checks `[[contributes.keybindings]]` and keeps each `key` in one order
+/// (`ctrl+alt+shift+<key>`). One of Heronite's own shortcuts
+/// ([`crate::keybinding::RESERVED`]) is not refused here: the list grows
+/// with Heronite, and an installed extension must still load when a later
+/// release takes its key (the shortcut then never fires). `ext check`
+/// refuses it ([`crate::devtools::check`]).
+fn check_keybindings(c: &mut Contributes) -> Result<(), ExtError> {
+    use crate::keybinding::Chord;
+    if c.keybindings.len() > MAX_KEYBINDINGS {
+        return Err(err(format!("contributes.keybindings lists more than {MAX_KEYBINDINGS} shortcuts")));
+    }
+    for (i, b) in c.keybindings.iter_mut().enumerate() {
+        let at = format!("contributes.keybindings[{i}]");
+        let chord = Chord::parse(&shown(&b.key)).map_err(|why| err(format!("{at}.key: {why}")))?;
+        let key = chord.text();
+        if !c.commands.iter().any(|cmd| cmd.id == b.command) {
+            let ids: Vec<&str> = c.commands.iter().map(|cmd| cmd.id.as_str()).collect();
+            let has = if ids.is_empty() { "it has none".to_owned() } else { format!("it has {}", ids.join(", ")) };
+            return Err(err(format!("{at}.command: \"{}\" names no command of contributes.commands ({has})", shown(&b.command))));
+        }
+        let when = format!("{at}.when");
+        expression(&when, b.when.as_deref())?;
+        if b.when.as_deref().is_some_and(reads_game) {
+            return Err(err(format!(
+                "{when} reads a game; a shortcut is the same for every game, so it may read only the extension's data"
+            )));
+        }
+        b.key = key;
+    }
+    unique("contributes.keybindings.key", c.keybindings.iter().map(|b| b.key.as_str()))
 }
 
 fn check_hide(hide: &[HideContribution]) -> Result<(), ExtError> {

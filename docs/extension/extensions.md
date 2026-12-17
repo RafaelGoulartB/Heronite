@@ -153,6 +153,7 @@ refused there ("cannot move the granted root folder itself").
 | `uri` | handles `heronite://ext/<id>/...` (an OAuth answer, a link) |
 | `hide` | takes parts of Heronite's own interface away (below) |
 | `nav_tabs` | tabs in the header that open a page of Heronite or one of its own `nav_pages` (below) |
+| `keybindings` | keyboard shortcuts of the desktop that run its `commands` (below) |
 
 ### Hiding parts of Heronite
 
@@ -271,6 +272,62 @@ ones refuse the manifest, as they refuse any key they do not know. An
 extension that should also install there ships without it (its
 `nav_pages` are in the ☰ menu there, and a `header_actions` button can
 run a command that calls `app.navigate`); a later version adds the tabs
+once that release is out.
+
+### Keyboard shortcuts
+
+`[[contributes.keybindings]]` gives one of its commands a keyboard shortcut
+on the desktop, so a command the user runs often is a key away instead of
+a trip through the command palette.
+
+```toml
+[[contributes.keybindings]]
+command = "export"        # one of its [[contributes.commands]]
+key = "ctrl+shift+e"
+when = "data.ready"       # optional
+```
+
+- `key` is modifiers and one key joined by `+`, in lowercase: the
+  modifiers `ctrl`, `alt` and `shift`, in any order and each at most once,
+  then a letter `a`-`z`, a digit `0`-`9` or `f1`-`f12`. Heronite keeps it
+  as `ctrl+alt+shift+<key>` (`shift+ctrl+e` is `ctrl+shift+e`). It holds
+  `ctrl` or `alt`: a key alone, or with `shift` only, types into the search
+  field.
+- Heronite's own shortcuts never run an extension's command: those the
+  `?` dialog lists (`ctrl+k`, `ctrl+n`, `ctrl+0` to `ctrl+6`, `ctrl+f`,
+  `ctrl+a`, `ctrl+z`), the text-editing ones (`ctrl+c`, `ctrl+v`, `ctrl+x`,
+  `ctrl+y`, `ctrl+shift+z`) and `alt+f4`. `heronite-rs ext check` refuses a
+  manifest that names one, with the error naming the shortcut. Heronite's
+  own keys come first at run time all the same (a key Heronite or one of
+  its pages answers never reaches an extension), so when a later release
+  takes a key an installed extension uses, the extension keeps working
+  without that shortcut.
+- `command` is one of its `[[contributes.commands]]`; a `key` given twice,
+  and more than 16 shortcuts, are errors.
+- `when` takes the expressions of the other contributions, read against
+  the extension's own global data (`data.set`): the shortcut fires while it
+  holds. It never reads a game (`game.installed` is refused).
+- It needs no permission (it runs a command the palette offers already).
+  The installer and `heronite-rs ext check` list it with the other
+  contributions ("Adds 2 keyboard shortcuts").
+- The shortcut runs the command as its palette entry does: a user action,
+  with the selected game as `gameKey`, that may open a surface, ask a
+  question or navigate. It fires on any page of the desktop while no
+  dialog, menu, command palette or screenshot viewer is open and no text
+  field has the keyboard. The palette shows it beside the command's entry,
+  and the `?` dialog lists the extensions' shortcuts in a group of their
+  own, "Extensions", with the command's label and the extension's name.
+- When two extensions ask for the same key, the first of the installed
+  extensions in the order of their ids has it. Each shortcut is listed in Settings →
+  Extensions → the extension → UI & Activity with a switch; switched off,
+  it does not fire (and another extension's shortcut for the same key
+  does). The shortcuts go away when the extension is turned off, removed or
+  stopped after errors, and in safe mode. Console mode has none.
+
+`[[contributes.keybindings]]` is new in the Heronite release after 2.2;
+older ones refuse the manifest, as they refuse any key they do not know.
+An extension that should also install there ships without it (its
+commands are in the palette there); a later version adds the shortcuts
 once that release is out.
 
 ### Route names

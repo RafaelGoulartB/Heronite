@@ -356,6 +356,13 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
     if !c.nav_tabs.is_empty() {
         out.push(contribution("contributes.nav_tabs", format!("Adds {} to the header", plural(c.nav_tabs.len(), "tab", "tabs"))));
     }
+    // No permission: a shortcut runs a command the palette offers already.
+    if !c.keybindings.is_empty() {
+        out.push(contribution(
+            "contributes.keybindings",
+            format!("Adds {}", plural(c.keybindings.len(), "keyboard shortcut", "keyboard shortcuts")),
+        ));
+    }
     if !c.widgets.is_empty() {
         out.push(contribution("contributes.widgets", widgets_text(&c.widgets)));
     }

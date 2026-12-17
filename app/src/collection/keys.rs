@@ -87,14 +87,7 @@ impl CollectionView {
         if ks.key_char.as_deref() != Some("?") || m.control || m.alt || m.platform {
             return false;
         }
-        let floating = crate::console::active()
-            || self.dialog.is_some()
-            || self.context_menu.is_some()
-            || self.open_menu.is_some()
-            || self.palette_open()
-            || self.shots.is_open();
-        let typing = !self.focus_handle.is_focused(window) && window.focused(cx).is_some() && !self.settings_nav_focused(window, cx);
-        if floating || typing {
+        if self.keys_taken() || self.typing(window, cx) {
             return false;
         }
         cx.stop_propagation();
@@ -102,9 +95,29 @@ impl CollectionView {
         true
     }
 
-    /// The keyboard shortcuts dialog (`?`, the palette).
+    /// Console mode is on, or a dialog, a menu, the palette or the
+    /// screenshot viewer is up: the keys are theirs.
+    pub(super) fn keys_taken(&self) -> bool {
+        crate::console::active()
+            || self.dialog.is_some()
+            || self.context_menu.is_some()
+            || self.open_menu.is_some()
+            || self.palette_open()
+            || self.shots.is_open()
+    }
+
+    /// A field (the search, a page's or a dialog's) has the keyboard;
+    /// Settings' list of sections does not count.
+    pub(super) fn typing(&self, window: &Window, cx: &App) -> bool {
+        !self.focus_handle.is_focused(window) && window.focused(cx).is_some() && !self.settings_nav_focused(window, cx)
+    }
+
+    /// The keyboard shortcuts dialog (`?`, the palette), with the running
+    /// extensions' shortcuts last.
     pub(super) fn open_shortcuts(&mut self, cx: &mut Context<Self>) {
-        self.open_dialog(cx.new(|_| crate::dialogs::shortcuts::ShortcutsDialog::new()), cx);
+        let ext: Vec<(String, String)> =
+            super::ext_keys::current().iter().map(|b| (format!("{} \u{b7} {}", b.label, b.ext_name), b.key_label())).collect();
+        self.open_dialog(cx.new(|_| crate::dialogs::shortcuts::ShortcutsDialog::new(ext)), cx);
         cx.notify();
     }
 

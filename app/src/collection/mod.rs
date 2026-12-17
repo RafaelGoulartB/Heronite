@@ -20,6 +20,7 @@ mod downloads_pill;
 mod emulation;
 mod epic;
 mod ext_glue;
+mod ext_keys;
 mod extras;
 mod family_art;
 mod ffmpeg_pill;
@@ -720,6 +721,8 @@ impl CollectionView {
             || self.selection_key(ev, window, cx)
             || self.list_key(ev, window, cx)
             || self.grid_key(ev, window, cx)
+            // An extension's shortcut: only a key Heronite left (`ext_keys`).
+            || self.ext_key(ev, window, cx)
         {
             cx.notify();
             return;

@@ -12,6 +12,7 @@ mod fixtures;
 pub mod fs_broker;
 pub mod hui;
 pub mod index;
+pub mod keybinding;
 pub mod library_host;
 pub mod lists;
 pub mod manager;

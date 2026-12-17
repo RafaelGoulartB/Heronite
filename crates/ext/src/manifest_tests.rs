@@ -258,3 +258,59 @@ fn nav_tabs_open_pages_of_heronite_or_its_own() {
     let many: Vec<&str> = (0..=MAX_CONTRIBUTIONS).map(|_| "route = \"stats\"").collect();
     assert_refused(&tabs(&many), "contributes.nav_tabs lists more than 32 tabs");
 }
+
+#[test]
+fn keybindings_run_its_own_commands_and_are_kept_in_one_order() {
+    const COMMANDS: &str =
+        "\n[[contributes.commands]]\nid = \"export\"\nlabel = \"Export\"\n[[contributes.commands]]\nid = \"info\"\nlabel = \"Info\"\n";
+    let keys = |rows: &[&str]| {
+        let mut text = format!("{MINIMAL}{COMMANDS}");
+        for row in rows {
+            text.push_str(&format!("\n[[contributes.keybindings]]\ncommand = \"export\"\n{row}\n"));
+        }
+        text
+    };
+    let m = parse(&keys(&[
+        "key = \"ctrl+shift+e\"",
+        "key = \"shift+alt+g\"\nwhen = \"data.ready\"",
+        "key = \"f5+ctrl+alt\"",
+        "key = \"alt+9\"",
+        "key = \"ctrl+shift+f12\"",
+    ]))
+    .unwrap();
+    let k: Vec<&str> = m.contributes.keybindings.iter().map(|b| b.key.as_str()).collect();
+    assert_eq!(k, ["ctrl+shift+e", "alt+shift+g", "ctrl+alt+f5", "alt+9", "ctrl+shift+f12"]);
+    assert_eq!(m.contributes.keybindings[1].when.as_deref(), Some("data.ready"));
+    let info = format!("{MINIMAL}{COMMANDS}\n[[contributes.keybindings]]\ncommand = \"info\"\nkey = \"ctrl+i\"\n");
+    assert_eq!(parse(&info).unwrap().contributes.keybindings[0].command, "info");
+
+    assert_refused(&keys(&["key = \"e\""]), "contributes.keybindings[0].key: \"e\" needs ctrl or alt");
+    assert_refused(&keys(&["key = \"shift+e\""]), "\"shift+e\" needs ctrl or alt");
+    assert_refused(&keys(&["key = \"ctrl+space\""]), "\"space\" in \"ctrl+space\" is neither a modifier");
+    assert_refused(&keys(&["key = \"ctrl+f13\""]), "\"f13\" in \"ctrl+f13\"");
+    assert_refused(&keys(&["key = \"super+e\""]), "\"super\" in \"super+e\"");
+    assert_refused(&keys(&["key = \"Ctrl+E\""]), "\"Ctrl+E\" is written in lowercase: \"ctrl+e\"");
+    assert_refused(&keys(&["key = \"ctrl+shift+ctrl+e\""]), "\"ctrl+shift+ctrl+e\" names ctrl twice");
+    assert_refused(&keys(&["key = \"ctrl+a+b\""]), "holds two keys, a and b");
+    assert_refused(&keys(&["key = \"ctrl+alt\""]), "\"ctrl+alt\" has no key");
+    // One of Heronite's own shortcuts still loads (it never fires): a later
+    // release that takes a key must not stop an installed extension.
+    for own in ["ctrl+k", "ctrl+3", "ctrl+f", "ctrl+a", "ctrl+c", "ctrl+v", "ctrl+x", "ctrl+z", "ctrl+y", "shift+ctrl+z", "alt+f4"] {
+        let m = parse(&keys(&[&format!("key = \"{own}\"")])).unwrap();
+        assert!(crate::keybinding::reserved(&m.contributes.keybindings[0].key).is_some(), "{own}");
+    }
+    let unknown = format!("{MINIMAL}{COMMANDS}\n[[contributes.keybindings]]\ncommand = \"nope\"\nkey = \"ctrl+e\"\n");
+    assert_refused(&unknown, "contributes.keybindings[0].command: \"nope\" names no command of contributes.commands (it has export, info)");
+    let none = format!("{MINIMAL}\n[[contributes.keybindings]]\ncommand = \"export\"\nkey = \"ctrl+e\"\n");
+    assert_refused(&none, "(it has none)");
+    assert_refused(
+        &keys(&["key = \"ctrl+shift+e\"", "key = \"shift+ctrl+e\""]),
+        "contributes.keybindings.key: \"ctrl+shift+e\" is given twice",
+    );
+    assert_refused(&keys(&["key = \"ctrl+e\"\nwhen = \"game.installed\""]), "contributes.keybindings[0].when reads a game");
+    assert_refused(&keys(&["key = \"ctrl+e\"\nlabel = \"x\""]), "unknown field");
+    let rows: Vec<String> = (0..=16).map(|i| format!("key = \"ctrl+alt+{}\"", (b'a' + i) as char)).collect();
+    let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
+    assert_refused(&keys(&rows), "contributes.keybindings lists more than 16 shortcuts");
+    assert!(parse(&keys(&rows[..16])).is_ok(), "16 are allowed");
+}

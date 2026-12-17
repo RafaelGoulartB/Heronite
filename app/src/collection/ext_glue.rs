@@ -275,6 +275,13 @@ impl CollectionView {
         .detach();
     }
 
+    /// Runs a command of an extension as something the user did, with the
+    /// game selected in the Collection (its palette entry, its shortcut).
+    pub(super) fn run_ext_command_for_user(&mut self, ext_id: String, command: String, cx: &mut Context<Self>) {
+        let args = self.selected.as_deref().map(|k| serde_json::json!({ "gameKey": k })).unwrap_or(serde_json::Value::Null);
+        self.invoke_ext_command(ext_id, command, args, cx);
+    }
+
     pub(super) fn ext_slot_filter_and_order<T>(&self, slot_id: &str, items: Vec<(String, T)>) -> Vec<(String, T)> {
         let Some(prefs) = self.ui.ext_slots.get(slot_id) else {
             return items;
