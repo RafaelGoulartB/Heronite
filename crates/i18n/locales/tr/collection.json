@@ -211,6 +211,7 @@
   "Could not copy the Heroic data into {path}: {err}": "Heroic verileri {path} konumuna kopyalanamadı: {err}",
   "Epic games are installed from the install dialog.": "Epic oyunları kurulum penceresinden kurulur.",
   "This game has no install action.": "Bu oyun için kurulum işlemi yok.",
+  "{title} is listed by {store} and cannot be started from Heronite": "{title}, {store} tarafından listeleniyor ve Heronite'tan başlatılamaz",
   "shelf|Installed": "Yüklü",
   "Added manually": "Elle eklendi",
   "Emulated": "Emüle ediliyor",

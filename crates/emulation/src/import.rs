@@ -59,7 +59,9 @@ fn upsert_sideload_game(games: &mut Vec<Value>, game: Value) {
     }
 }
 
-fn seed_platforms(file: &mut MetadataFile, app_name: &str, platform_name: Option<&str>) {
+/// Adds `platform_name` to the platforms of the sideloaded game `app_name` in the metadata `file`
+/// (its field source `manual`, as an edit by hand).
+pub fn seed_platforms(file: &mut MetadataFile, app_name: &str, platform_name: Option<&str>) {
     let Some(platform) = platform_name.filter(|p| !p.is_empty()) else {
         return;
     };

@@ -211,6 +211,7 @@
   "Could not copy the Heroic data into {path}: {err}": "Не удалось скопировать данные Heroic в {path}: {err}",
   "Epic games are installed from the install dialog.": "Игры Epic устанавливаются через окно установки.",
   "This game has no install action.": "Для этой игры недоступна установка.",
+  "{title} is listed by {store} and cannot be started from Heronite": "{title} есть в {store}, но запустить эту игру из Heronite нельзя",
   "shelf|Installed": "Установленные",
   "Added manually": "Добавлено вручную",
   "Emulated": "Эмулируемые",

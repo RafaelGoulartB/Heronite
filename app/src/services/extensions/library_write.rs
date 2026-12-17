@@ -6,7 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use heronite_data::categories::Categories;
 use heronite_data::json_store;
 use heronite_data::library::CollectionGame;
-use heronite_data::models::{CompletionStatus, LocalMetaFile};
+use heronite_data::models::{CompletionStatus, LocalMetaFile, MetadataFile};
 use heronite_data::sideload::{self, SideloadPlatform};
 use heronite_data::status::SetStatusExtras;
 use heronite_ext::library_host::{LibraryChange, SideloadSpec};
@@ -256,7 +256,13 @@ impl AppLibraryHost {
         sideload::save_games(&self.paths, &[data_spec]).map_err(err)?;
         tag_owned(
             &self.paths,
-            &[OwnedGame { app_name: app_name.clone(), title: spec.title.clone(), store_game_id: None, install_plan: None }],
+            &[OwnedGame {
+                app_name: app_name.clone(),
+                title: spec.title.clone(),
+                store_game_id: None,
+                install_plan: None,
+                platform_id: None,
+            }],
             ext_id,
             None,
         )?;
@@ -279,6 +285,8 @@ impl AppLibraryHost {
         let mut specs = Vec::with_capacity(games.len());
         let mut owned = Vec::with_capacity(games.len());
         let mut times = Vec::new();
+        let mut dates = Vec::new();
+        let mut flags = Vec::with_capacity(games.len());
         for entry in &games {
             let app_name = entry.app_name(&store);
             if known.contains(app_name.as_str()) {
@@ -287,6 +295,7 @@ impl AppLibraryHost {
                 report.added += 1;
             }
             let folder = entry.install_path.clone().unwrap_or_default();
+            let system = listed_system(entry);
             let spec = match &entry.launch {
                 StoreLaunchKind::Exec { path, .. } => {
                     sideload_spec(&app_name, &entry.title, path, platform_of(entry.platform.as_deref(), path), &folder)
@@ -310,15 +319,23 @@ impl AppLibraryHost {
                 title: entry.title.clone(),
                 store_game_id: Some(entry.store_game_id.clone()),
                 install_plan: install_plan_value(entry),
+                platform_id: system.map(|p| p.id.to_owned()),
             });
+            flags.push((app_name.clone(), entry.installed, system.map(|p| p.id)));
             if let Some(minutes) = entry.playtime_mins.filter(|m| *m > 0) {
-                times.push((app_name, entry.title.clone(), minutes));
+                times.push((app_name.clone(), entry.title.clone(), minutes));
+            }
+            if let Some(at) = &entry.last_played {
+                dates.push((app_name, at.clone()));
             }
         }
         sideload::save_games(&self.paths, &specs).map_err(err)?;
-        set_installed(&self.paths, games.iter().map(|g| (g.app_name(&store), g.installed)))?;
+        set_install_fields(&self.paths, &flags)?;
         tag_owned(&self.paths, &owned, ext_id, Some(&store))?;
+        seed_platforms(&self.paths, &owned)?;
+        // After the play time: [`PlaytimePolicy::Initial`] fills only a game with no date.
         apply_playtime(&self.paths, self.playtime_policy(ext_id), &times)?;
+        apply_last_played(&self.paths, &dates)?;
         Ok(report)
     }
 
@@ -387,6 +404,14 @@ fn platform_of(given: Option<&str>, exe: &str) -> SideloadPlatform {
     }
 }
 
+/// The system of a game Heronite does not start (`launch` `none`, or `emulator`, which is not wired yet): its `platform` when that is one of the app's platform ids.
+fn listed_system(entry: &StoreGameEntry) -> Option<&'static heronite_metadata::platforms::Platform> {
+    if !matches!(entry.launch, StoreLaunchKind::None | StoreLaunchKind::Emulator { .. }) {
+        return None;
+    }
+    heronite_metadata::platforms::by_id(&entry.platform.as_deref()?.trim().to_ascii_lowercase())
+}
+
 fn sideload_spec(app_name: &str, title: &str, exe: &str, platform: SideloadPlatform, folder: &str) -> sideload::SideloadSpec {
     sideload::SideloadSpec {
         app_name: app_name.to_owned(),
@@ -412,6 +437,8 @@ struct OwnedGame {
     store_game_id: Option<String>,
     /// How to install it while it is not installed ([`INSTALL_PLAN_KEY`]).
     install_plan: Option<Value>,
+    /// The system of a store game Heronite does not start ([`listed_system`]).
+    platform_id: Option<String>,
 }
 
 /// `entry`'s install plan as the overlay keeps it: only a game that is not installed has one.
@@ -436,6 +463,7 @@ fn tag_owned(paths: &heronite_data::DataPaths, games: &[OwnedGame], ext_id: &str
             if let Some(store) = store {
                 m.source = format!("ext:{store}");
                 m.store_game_id = g.store_game_id.clone();
+                m.platform_id = g.platform_id.clone();
                 match &g.install_plan {
                     Some(plan) => m.extra.insert(INSTALL_PLAN_KEY.to_owned(), plan.clone()),
                     None => m.extra.remove(INSTALL_PLAN_KEY),
@@ -447,17 +475,48 @@ fn tag_owned(paths: &heronite_data::DataPaths, games: &[OwnedGame], ext_id: &str
     .map_err(err)
 }
 
-/// Sets `is_installed` of the sideload entries `flags` name (`(app name, installed)`): a store game the store has not installed is listed, with Install in place of Play.
-fn set_installed(paths: &heronite_data::DataPaths, flags: impl Iterator<Item = (String, bool)>) -> Result<(), String> {
-    let flags: HashMap<String, bool> = flags.collect();
+/// Sets `is_installed` of the sideload entries `flags` name (`(app name, installed, system)`): a store game the store has not installed is listed, with Install in place of Play. A game with a system ([`listed_system`]) has it as its `install.platform`, and is not a Linux one.
+fn set_install_fields(paths: &heronite_data::DataPaths, flags: &[(String, bool, Option<&str>)]) -> Result<(), String> {
+    let flags: HashMap<&str, (bool, Option<&str>)> =
+        flags.iter().map(|(app, installed, system)| (app.as_str(), (*installed, *system))).collect();
     json_store::update_value(&paths.sideload_library(), |doc| {
         if let Some(list) = doc.get_mut("games").and_then(Value::as_array_mut) {
             for g in list.iter_mut().filter_map(Value::as_object_mut) {
-                let installed = g.get("app_name").and_then(Value::as_str).and_then(|a| flags.get(a)).copied();
-                if let Some(installed) = installed {
-                    g.insert("is_installed".into(), Value::Bool(installed));
+                let Some(&(installed, system)) = g.get("app_name").and_then(Value::as_str).and_then(|a| flags.get(a)) else { continue };
+                g.insert("is_installed".into(), Value::Bool(installed));
+                if let Some(system) = system {
+                    g.insert("is_linux_native".into(), Value::Bool(false));
+                    if let Some(install) = g.get_mut("install").and_then(Value::as_object_mut) {
+                        install.insert("platform".into(), json!(system));
+                    }
                 }
             }
+        }
+        Ok(())
+    })
+    .map_err(err)
+}
+
+/// Adds the name of each game's system ([`OwnedGame::platform_id`]) to its metadata's platforms, as a ROM import does, so the game page, the Platform filter and `games.get` name it.
+fn seed_platforms(paths: &heronite_data::DataPaths, games: &[OwnedGame]) -> Result<(), String> {
+    let names: Vec<(&str, &str)> = games
+        .iter()
+        .filter_map(|g| Some((g.app_name.as_str(), heronite_metadata::platforms::by_id(g.platform_id.as_deref()?)?.name)))
+        .collect();
+    if names.is_empty() {
+        return Ok(());
+    }
+    let has = |file: &MetadataFile, app: &str, name: &str| {
+        file.games.get(&format!("sideload:{app}")).is_some_and(|m| m.platforms.iter().any(|p| p.eq_ignore_ascii_case(name)))
+    };
+    // Nothing new: the file is not written again.
+    let current: MetadataFile = json_store::read(&paths.metadata()).map_err(err)?;
+    if names.iter().all(|(app, name)| has(&current, app, name)) {
+        return Ok(());
+    }
+    json_store::update::<MetadataFile, _>(&paths.metadata(), |file| {
+        for (app, name) in &names {
+            heronite_emulation::import::seed_platforms(file, app, Some(name));
         }
         Ok(())
     })
@@ -488,18 +547,47 @@ fn apply_playtime(paths: &heronite_data::DataPaths, policy: PlaytimePolicy, time
     Ok(())
 }
 
-/// Raises the minutes of `app` in the timestamps document `root` to `minutes`; false when it has as many or more.
-fn raise_playtime(root: &mut Value, app: &str, minutes: u64) -> bool {
+/// Writes the dates a store last saw its games played (`(app name, date)`, in the library's form) where the library has none or an earlier one: a game's last play never goes back.
+fn apply_last_played(paths: &heronite_data::DataPaths, dates: &[(String, String)]) -> Result<(), String> {
+    if dates.is_empty() {
+        return Ok(());
+    }
+    json_store::update_value_if_changed(&paths.timestamps(), |root| {
+        for (app, at) in dates {
+            raise_last_played(root, app, at);
+        }
+        Ok(())
+    })
+    .map_err(err)
+}
+
+/// The timestamps entry of `app` in the document `root`, made when it has none; `None` when it is not an object.
+fn timestamps_entry<'a>(root: &'a mut Value, app: &str) -> Option<&'a mut serde_json::Map<String, Value>> {
     if !root.is_object() {
         *root = Value::Object(serde_json::Map::new());
     }
-    let map = root.as_object_mut().expect("object");
-    let entry = map.entry(app.to_owned()).or_insert_with(|| json!({"firstPlayed": "", "lastPlayed": "", "totalPlayed": 0}));
-    let Some(entry) = entry.as_object_mut() else { return false };
+    let map = root.as_object_mut()?;
+    map.entry(app.to_owned()).or_insert_with(|| json!({"firstPlayed": "", "lastPlayed": "", "totalPlayed": 0})).as_object_mut()
+}
+
+/// Raises the minutes of `app` in the timestamps document `root` to `minutes`; false when it has as many or more.
+fn raise_playtime(root: &mut Value, app: &str, minutes: u64) -> bool {
+    let Some(entry) = timestamps_entry(root, app) else { return false };
     if entry.get("totalPlayed").and_then(Value::as_f64).unwrap_or(0.) >= minutes as f64 {
         return false;
     }
     entry.insert("totalPlayed".into(), json!(minutes));
+    true
+}
+
+/// Sets the last play of `app` in the timestamps document `root` to `at` when that is later (a date that does not read as one loses); false when it is not.
+fn raise_last_played(root: &mut Value, app: &str, at: &str) -> bool {
+    let Some(entry) = timestamps_entry(root, app) else { return false };
+    let current = entry.get("lastPlayed").and_then(Value::as_str).filter(|d| !d.is_empty()).map(str::to_owned);
+    if current.as_deref() == Some(at) || heronite_data::xbox::later(current, Some(at.to_owned())).as_deref() != Some(at) {
+        return false;
+    }
+    entry.insert("lastPlayed".into(), json!(at));
     true
 }
 
@@ -584,22 +672,27 @@ mod tests {
         assert!(!host.game(&key).unwrap().favourite);
     }
 
-    #[test]
-    fn store_games_are_tagged_and_only_their_owner_removes_them() {
-        let dir = tempfile::tempdir().unwrap();
-        let (host, _) = host_with_game(dir.path());
-        let entry = |id: &str| StoreGameEntry {
+    fn store_entry(id: &str, launch: StoreLaunchKind) -> StoreGameEntry {
+        StoreGameEntry {
             store_game_id: id.into(),
             title: format!("Game {id}"),
             installed: false,
             install_path: None,
             playtime_mins: None,
+            last_played: None,
             cover_url: None,
             platform: None,
-            launch: StoreLaunchKind::Uri { uri: format!("romm://play/{id}") },
+            launch,
             install_plan: None,
             extra: BTreeMap::new(),
-        };
+        }
+    }
+
+    #[test]
+    fn store_games_are_tagged_and_only_their_owner_removes_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = host_with_game(dir.path());
+        let entry = |id: &str| store_entry(id, StoreLaunchKind::Uri { uri: format!("romm://play/{id}") });
         let report = host.write_store_games("romm-ext", "RomM", vec![entry("1"), entry("2")]).unwrap();
         assert_eq!((report.added, report.updated), (2, 0));
         let report = host.write_store_games("romm-ext", "romm", vec![entry("1")]).unwrap();
@@ -619,5 +712,73 @@ mod tests {
         let lib = Library::load(&host.paths).unwrap();
         assert!(lib.games.iter().all(|g| !g.app_name.starts_with("ext-romm-")));
         assert!(lib.get("sideload_Quail").is_some(), "the user's own game stays");
+    }
+
+    #[test]
+    fn a_store_moves_the_last_play_forward_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = host_with_game(dir.path());
+        let key = format!("sideload_{}", heronite_ext::ext_store_app_name("psn", "1"));
+        let sync = |last: Option<&str>| {
+            let entry = StoreGameEntry { last_played: last.map(str::to_owned), ..store_entry("1", StoreLaunchKind::None) };
+            host.write_store_games("psn-ext", "psn", vec![entry]).unwrap();
+            Library::load(&host.paths).unwrap().get(&key).unwrap().last_played.clone()
+        };
+        assert_eq!(sync(None), None, "no date, none written");
+        assert_eq!(sync(Some("2026-03-01T10:00:00.000Z")).as_deref(), Some("2026-03-01T10:00:00.000Z"));
+        assert_eq!(sync(Some("2026-01-01T10:00:00.000Z")).as_deref(), Some("2026-03-01T10:00:00.000Z"), "an older date is ignored");
+        assert_eq!(sync(None).as_deref(), Some("2026-03-01T10:00:00.000Z"));
+        assert_eq!(sync(Some("2026-04-02T08:30:00.000Z")).as_deref(), Some("2026-04-02T08:30:00.000Z"));
+        let times = json_store::read_value(&host.paths.timestamps()).unwrap();
+        let app = heronite_ext::ext_store_app_name("psn", "1");
+        assert_eq!(times[&app]["totalPlayed"], 0, "a date alone gives no play time");
+
+        let mut root = json!({ "a": { "firstPlayed": "", "lastPlayed": "not a date", "totalPlayed": 3 } });
+        assert!(raise_last_played(&mut root, "a", "2026-01-01T00:00:00.000Z"), "a date that does not read as one loses");
+        assert!(!raise_last_played(&mut root, "a", "2026-01-01T00:00:00.000Z"));
+        assert_eq!(root["a"], json!({ "firstPlayed": "", "lastPlayed": "2026-01-01T00:00:00.000Z", "totalPlayed": 3 }));
+    }
+
+    #[test]
+    fn a_listed_console_game_keeps_its_platform_and_says_why_it_does_not_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = host_with_game(dir.path());
+        let with_platform = |id: &str, platform: &str, launch: StoreLaunchKind| StoreGameEntry {
+            platform: Some(platform.into()),
+            ..store_entry(id, launch)
+        };
+        let games = vec![
+            with_platform("ps4", "Sony_PlayStation4", StoreLaunchKind::None),
+            with_platform("unknown", "sony_playstation9", StoreLaunchKind::None),
+            with_platform("web", "sony_playstation4", StoreLaunchKind::Uri { uri: "https://store.example.org/play".into() }),
+        ];
+        host.write_store_games("psn-ext", "psn-test", games.clone()).unwrap();
+        host.write_store_games("psn-ext", "psn-test", games).unwrap();
+
+        let app = |id: &str| heronite_ext::ext_store_app_name("psn-test", id);
+        let lib = Library::load(&host.paths).unwrap();
+        let game = |id: &str| lib.get(&format!("sideload_{}", app(id))).unwrap().clone();
+        let ps4 = game("ps4");
+        assert_eq!(ps4.game.install.platform.as_deref(), Some("sony_playstation4"));
+        assert_eq!(ps4.game.is_linux_native, Some(false));
+        assert_eq!(ps4.meta.as_ref().and_then(|m| m.platform_id.as_deref()), Some("sony_playstation4"));
+        let metadata: MetadataFile = json_store::read(&host.paths.metadata()).unwrap();
+        assert_eq!(metadata.games[&format!("sideload:{}", app("ps4"))].platforms, ["PlayStation 4"], "named once, also after two syncs");
+        let systems = crate::collection::organize::system_extras(&lib).systems;
+        assert_eq!(systems.get(&ps4.key).map(String::as_str), Some("PlayStation 4"));
+        assert_eq!(
+            crate::runtime::listed_only(&ps4).as_deref(),
+            Some("Game ps4 is listed by psn-test and cannot be started from Heronite")
+        );
+
+        // A platform the app does not know, or a game it starts: as before.
+        let unknown = game("unknown");
+        assert_eq!(unknown.game.install.platform.as_deref(), Some("linux"));
+        assert_eq!(unknown.meta.as_ref().and_then(|m| m.platform_id.as_deref()), None);
+        assert!(!systems.contains_key(&unknown.key));
+        assert!(crate::runtime::listed_only(&unknown).is_some(), "it does not start either");
+        let web = game("web");
+        assert_eq!(web.meta.as_ref().and_then(|m| m.platform_id.as_deref()), None);
+        assert_eq!(crate::runtime::listed_only(&web), None);
     }
 }

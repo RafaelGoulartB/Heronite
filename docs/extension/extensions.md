@@ -215,6 +215,7 @@ A few of them in more detail:
 | `files.space` | `{ handle }` | `{ free, total }`: bytes of the disk the picked folder or file is on (`free`: what the user may still write) |
 | `games.addLocal` | `{ title, exePath, workDir?, args?, platform?, coverPath?, handleId }` | `{ key }`. `exePath` and `workDir` are relative to the handle and must exist inside it; `workDir` must be a folder |
 | `games.findByPath` | `{ handle, rel? }` (needs `read = ["games"]`) | the keys of the games whose executable or install folder is that path or inside it; hidden games only with `read = ["hidden"]` |
+| `http.request` | `{ url, method?, headers?, body?, responseType?, sessionId?, timeoutMs?, redirect? }` (`http.get` / `http.post` / `http.local` take the same, `get` and `post` without `method`) | `{ status, headers, body, encoding, url }`. `redirect` is `"follow"` (the default: up to 5, each target checked like the first address) or `"manual"`: the first response is the answer, a 3xx too, with its `location` header as the server wrote it (`com.example.app://redirect/?code=...` included) and nothing sent to the target. Hosts, rate, budgets, forbidden headers and sealed cookies apply as ever: the `Set-Cookie` of a 3xx still goes to the session, never to the script |
 | `system.hardware` | none (needs `[permissions.system] hardware = true`) | `{ os: { family, name, version }, cpu: { name, threads }, memoryBytes, gpus: [{ vendor, name, vramBytes }] }`, what Settings → About shows, or `null` when Heronite cannot tell. `family` is `linux` or `windows`; `memoryBytes` is what the system can use (a little less than what is installed); a card's `vramBytes` is `null` unless its driver tells it, and an integrated card's is only what the firmware set aside. On Linux a card's `name` is its chip's in the PCI database, which may list every card made of it (`Radeon RX 470/480/570/570X/580/580X/590`; the chip's codename before it is left out). Nothing in it names the user or the computer |
 
 `[permissions.system] hardware` is new in the Heronite release after 2.1;
@@ -223,6 +224,14 @@ extension that should also run there ships without it, calls
 `system.hardware` in a `try` (refused there, the call throws) and does
 without the answer; a later version adds the permission once that release
 is out.
+
+`redirect` (of the http calls and the `http` effect) and a store game's
+`lastPlayed` are new in the Heronite release after 2.2. Older ones ignore
+an argument or an entry key they do not know (only the manifest's keys are
+refused): there `redirect: "manual"` follows the redirect as before, so one
+to an address that is not an allowed host fails with "redirect refused",
+which an extension can catch to ask the user to update; `lastPlayed` is
+not written.
 
 Calls that open something or act for the user (`ui.openSurface`, `files.pick`,
 `files.saveAs`, `launch.start`, `app.*`, `auth.*`) only work while answering
@@ -278,7 +287,8 @@ export function onSurface({ surface, phase, state, msg }, ctx) {
 - **Messages**: a button sends `{ action, values }` (the text fields'
   values); an input with `onChange` sends `{ action, name, value }`.
 - **Effects**: `close`, `toast`, `navigate`, `openSurface`, `schedule`
-  (`delay_ms`, `action`), `startJob`, `http` (`request_id`, `method`, `url`),
+  (`delay_ms`, `action`), `startJob`, `http` (`request_id`, `method`, `url`,
+  `headers`, `body`, `redirect` as `http.request` takes it),
   `pickFolder` / `pickFile` (`pick_id`, `on_result`), `authWebSignIn`,
   `openMetadataEditor`, `openCovers`, `openGameSettings`, `moveDir` (below).
   An answer may hold only effects or state: the surface on screen stays as
@@ -297,6 +307,47 @@ export function onSurface({ surface, phase, state, msg }, ctx) {
   `src_rel` `""` moves the whole folder of a `grant = "parent"` handle and
   then revokes it (see `grant = "parent"` above). At most 8 per answer. If the extension is turned off during a copy, the copy
   is removed and the source stays whole.
+
+## Store extensions
+
+A store extension brings the games of a store into the library, under the
+store's name. Its manifest has both of these:
+
+```toml
+[permissions.library]
+store = true
+
+[library]
+store = "mystore"          # 2 to 24 lowercase letters, digits and -; the games' source is ext:mystore
+name = "My Store"          # shown as the games' store (at most 40 characters)
+playtime = "raise"         # or "initial"
+```
+
+`store.sync({ games })` adds or updates up to 5,000 games in one call and
+answers `{ added, updated, ... }`; each game keeps its key from one sync to
+the next (`store.appName({ storeGameId })` gives its app name, the game's
+key being `sideload_<appName>`). `store.removeOwned({ keys })` removes games
+it added (a key, an app name or a `storeGameId`) and answers
+`{ removed }`; one removed by its `storeGameId` is left out of later
+syncs. An entry:
+
+| Key | |
+| --- | --- |
+| `storeGameId`, `title` | needed; the id is the store's own |
+| `installed` | `false` by default: the game is listed with Install in place of Play. Heronite checks again at start and when its window is active again: an `exec` game is installed while its program is there, a game of another kind is not |
+| `installPath` | its folder |
+| `playtimeMins` | the store's count. `playtime = "raise"` takes it when it is more than the library has; `"initial"` only for a game never played here |
+| `lastPlayed` | when the store last saw it played, RFC 3339 (`2026-11-07T12:00:00Z`; kept as `games.get` gives it, `2026-11-07T12:00:00.000Z`). Taken only when it is later than the library's date; a value that is not a date and time, or is more than a day ahead, fails the whole call |
+| `coverUrl` | an `https://` picture, else ignored |
+| `launch` | `{ kind: "exec", path }` (a program; `args` and `cwd` are accepted, not used yet), `{ kind: "uri", uri }`, `{ kind: "steam", app_id }`, `{ kind: "emulator", emulator_id, rom_path }` or `{ kind: "none" }` (the default) |
+| `platform` | for `exec`: `windows`, `linux` or `browser` (else by the file's extension). For `none` and `emulator`: one of the app's platform ids (`sony_playstation4`, `nintendo_switch`, `microsoft_xbox360`, ...), shown as the game's platform in place of Linux; one it does not know is ignored |
+
+Only `exec` starts a game today. `uri` and `steam` are kept as the address
+of a browser game (`steam://rungameid/<app_id>` for `steam`), which does not
+start yet. `emulator` and `none` do not start either: Play or Install says
+"*title* is listed by *store name* and cannot be started from Heronite".
+`installPlan` (and `[library] install`) is read but not used yet. Keys of
+an entry that Heronite does not know are ignored.
 
 ## Limits
 

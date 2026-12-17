@@ -211,6 +211,7 @@
   "Could not copy the Heroic data into {path}: {err}": "无法将 Heroic 数据复制到 {path}：{err}",
   "Epic games are installed from the install dialog.": "Epic 游戏通过安装对话框安装。",
   "This game has no install action.": "此游戏没有安装操作。",
+  "{title} is listed by {store} and cannot be started from Heronite": "{title} 由 {store} 列出，无法从 Heronite 启动",
   "shelf|Installed": "已安装",
   "Added manually": "手动添加",
   "Emulated": "模拟",

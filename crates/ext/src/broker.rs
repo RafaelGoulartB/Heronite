@@ -25,7 +25,9 @@ use crate::library_host::{
     SideloadSpec, WebLoginRequest, MAX_QUERY_LIMIT,
 };
 use crate::manifest::{DataScope, FileGrantTarget, LibraryCreateScope, LibraryReadScope, LibraryWriteScope, Manifest, PickKind};
-use crate::net_broker::{CallBudget, CookieJarStore, HttpMethod, HttpRequest, LocalHttpBroker, PublicHttpBroker, SecretBackend};
+use crate::net_broker::{
+    CallBudget, CookieJarStore, HttpMethod, HttpRequest, LocalHttpBroker, PublicHttpBroker, RedirectMode, SecretBackend,
+};
 use crate::package::{asset_kind, asset_path, ASSETS_DIR};
 use crate::permissions::{self, GrantStore, HandleId, RiskLevel};
 use crate::storage::{ExtKvStore, ExtSettingsStore, SecretRegistry, UndoEntry, UndoJournal};
@@ -956,7 +958,7 @@ impl RuntimeBroker {
     }
 
     /// A HUI `http` effect of `ext_id`'s surface: the same request a script's
-    /// `http.fetch` sends (`{ url, method?, headers?, body?, timeoutMs? }`),
+    /// `http.fetch` sends (`{ url, method?, headers?, body?, timeoutMs?, redirect? }`),
     /// under the same hosts, rate and budget, answered as
     /// `{ status, headers, body, url }`. Blocking: a worker thread's.
     pub fn effect_http(&self, ext_id: &str, request: Value) -> Result<Value, String> {
@@ -1008,7 +1010,11 @@ impl RuntimeBroker {
             ctx.secret_registry.add_session(sid).map_err(|e| e.to_string())?;
         }
         let timeout = args.get("timeoutMs").and_then(Value::as_u64).map(Duration::from_millis);
-        let req = HttpRequest { method, url, headers, body, session_id, timeout };
+        let redirect = match args.get("redirect") {
+            None | Some(Value::Null) => RedirectMode::Follow,
+            Some(v) => RedirectMode::parse(v.as_str().ok_or("redirect is \"follow\" or \"manual\"")?)?,
+        };
+        let req = HttpRequest { method, url, headers, body, session_id, timeout, redirect };
         let budget = &*call.budget;
 
         let resp = if local {

@@ -47,7 +47,7 @@ pub use manager::{BeforeLaunch, ExtManager, SyncedValues};
 pub use manifest::{Manifest, API_VERSION, MANIFEST_FILE};
 pub use net_broker::{
     CallBudget, CookieJarStore, HttpMethod, HttpRequest, HttpResponse, LocalHttpBroker, LocalHttpError, MemorySecretBackend,
-    OsSecretBackend, PublicHttpBroker, SecretBackend, StoredCookie, UreqListFetcher,
+    OsSecretBackend, PublicHttpBroker, RedirectMode, SecretBackend, StoredCookie, UreqListFetcher,
 };
 pub use package::{asset_path, AssetKind, ExtPackage};
 pub use permissions::{GrantStore, GrantedPick, HandleId, PermissionDiff, PermissionItem, RiskLevel};

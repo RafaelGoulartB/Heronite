@@ -112,7 +112,8 @@ pub fn set_ext_store_labels(labels: &[(String, String)]) -> bool {
     changed
 }
 
-fn ext_store_label(source: &str) -> Option<&'static str> {
+/// The name of the store extension a game's `source` (`ext:<store>`) names, while it is installed.
+pub fn ext_store_label(source: &str) -> Option<&'static str> {
     let store = source.strip_prefix("ext:")?;
     EXT_STORE_LABELS.read().unwrap_or_else(|e| e.into_inner()).get(store).copied()
 }

@@ -4,9 +4,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use chrono::{DateTime, SecondsFormat, Utc};
 use heronite_data::temps::write_atomic;
 use parking_lot::Mutex;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 use crate::ExtError;
@@ -103,8 +104,14 @@ pub struct StoreGameEntry {
     pub install_path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub playtime_mins: Option<u64>,
+    /// When the store last saw the game played: read as RFC 3339, kept in the
+    /// library's own form (UTC, milliseconds: `2026-11-07T12:00:00.000Z`).
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "last_played")]
+    pub last_played: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cover_url: Option<String>,
+    /// `windows`, `linux` or `browser` for an `exec` game; one of the app's
+    /// platform ids (`sony_playstation4`) for a game Heronite does not start.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub platform: Option<String>,
     #[serde(default)]
@@ -120,6 +127,23 @@ impl StoreGameEntry {
     pub fn app_name(&self, store: &str) -> String {
         ext_store_app_name(store, &self.store_game_id)
     }
+}
+
+/// A day of leeway for a store whose clock runs ahead: a date later than that
+/// would stay the game's last play until it is really played past it.
+const MAX_FUTURE_SECS: i64 = 24 * 60 * 60;
+
+/// `lastPlayed` of a [`StoreGameEntry`]: a date and time that is not in the future, in UTC.
+fn last_played<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    let Some(text) = Option::<String>::deserialize(d)? else { return Ok(None) };
+    let shown = crate::manifest::shown(&text);
+    let at = DateTime::parse_from_rfc3339(text.trim())
+        .map_err(|_| serde::de::Error::custom(format!("lastPlayed \"{shown}\" is not a date and time such as 2026-11-07T12:00:00.000Z")))?
+        .with_timezone(&Utc);
+    if (at - Utc::now()).num_seconds() > MAX_FUTURE_SECS {
+        return Err(serde::de::Error::custom(format!("lastPlayed \"{shown}\" is in the future")));
+    }
+    Ok(Some(at.to_rfc3339_opts(SecondsFormat::Millis, true)))
 }
 
 /// Summary of what a `sync_store_games` call applied.
@@ -199,6 +223,23 @@ mod tests {
         assert_ne!(a1, b);
         assert_ne!(a1, c);
         assert_ne!(ext_store_app_name("ab", "c"), ext_store_app_name("a", "bc"));
+    }
+
+    #[test]
+    fn last_played_is_a_date_in_the_library_form() {
+        let entry = |last: Value| {
+            serde_json::from_value::<StoreGameEntry>(serde_json::json!({ "storeGameId": "1", "title": "A", "lastPlayed": last }))
+        };
+        assert_eq!(entry(Value::Null).unwrap().last_played, None);
+        assert_eq!(entry("2026-11-07T12:00:00Z".into()).unwrap().last_played.as_deref(), Some("2026-11-07T12:00:00.000Z"));
+        assert_eq!(entry("2026-11-07T14:30:00.5+02:00".into()).unwrap().last_played.as_deref(), Some("2026-11-07T12:30:00.500Z"));
+        let e = entry("yesterday".into()).unwrap_err().to_string();
+        assert!(e.contains("lastPlayed \"yesterday\" is not a date and time"), "{e}");
+        assert!(entry("2026-11-07".into()).is_err(), "a date needs its time");
+        assert!(entry(1_700_000_000.into()).is_err());
+        assert!(entry("2999-01-01T00:00:00Z".into()).unwrap_err().to_string().contains("in the future"));
+        let absent: StoreGameEntry = serde_json::from_value(serde_json::json!({ "storeGameId": "1", "title": "A" })).unwrap();
+        assert_eq!(absent.last_played, None);
     }
 
     #[test]

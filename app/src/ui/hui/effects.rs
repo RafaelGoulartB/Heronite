@@ -387,7 +387,7 @@ fn execute_effect(surface_id: ActiveSurfaceId, ext_id: &str, effect: HuiEffect, 
             })
             .detach();
         }
-        HuiEffect::Http { request_id, method, url, headers, body, local, .. } => {
+        HuiEffect::Http { request_id, method, url, headers, body, local, redirect } => {
             let manager = svc.read(cx).manager().cloned();
             let ext_id = ext_id.to_owned();
             let svc = svc.clone();
@@ -396,7 +396,7 @@ fn execute_effect(surface_id: ActiveSurfaceId, ext_id: &str, effect: HuiEffect, 
                     _ if local => Err("a surface cannot reach the local network".to_owned()),
                     None => Err("extensions are disabled".to_owned()),
                     Some(m) => {
-                        let request = json!({ "url": url, "method": method, "headers": headers, "body": body });
+                        let request = json!({ "url": url, "method": method, "headers": headers, "body": body, "redirect": redirect });
                         cx.background_spawn(async move { m.broker().effect_http(&ext_id, request) }).await
                     }
                 };

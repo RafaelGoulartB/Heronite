@@ -170,6 +170,28 @@ impl HttpMethod {
     }
 }
 
+/// What a request does with a redirect answer (`redirect` of the http host
+/// calls and the `http` effect).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RedirectMode {
+    /// Follows up to [`MAX_REDIRECTS`], each target checked like the first address.
+    #[default]
+    Follow,
+    /// Answers the first response as it is, a 3xx with its `location` included;
+    /// nothing is sent to the target.
+    Manual,
+}
+
+impl RedirectMode {
+    pub fn parse(s: &str) -> Result<Self, String> {
+        match s {
+            "follow" => Ok(Self::Follow),
+            "manual" => Ok(Self::Manual),
+            other => Err(format!("redirect \"{}\" is not \"follow\" or \"manual\"", crate::manifest::shown(other))),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct HttpRequest {
     pub method: HttpMethod,
@@ -178,15 +200,24 @@ pub struct HttpRequest {
     pub body: Option<Vec<u8>>,
     pub session_id: Option<String>,
     pub timeout: Option<Duration>,
+    pub redirect: RedirectMode,
 }
 
 impl HttpRequest {
     pub fn get(url: impl Into<String>) -> Self {
-        Self { method: HttpMethod::Get, url: url.into(), headers: BTreeMap::new(), body: None, session_id: None, timeout: None }
+        Self {
+            method: HttpMethod::Get,
+            url: url.into(),
+            headers: BTreeMap::new(),
+            body: None,
+            session_id: None,
+            timeout: None,
+            redirect: RedirectMode::Follow,
+        }
     }
 
     pub fn post(url: impl Into<String>, body: Vec<u8>) -> Self {
-        Self { method: HttpMethod::Post, url: url.into(), headers: BTreeMap::new(), body: Some(body), session_id: None, timeout: None }
+        Self { method: HttpMethod::Post, body: Some(body), ..Self::get(url) }
     }
 }
 
@@ -641,6 +672,11 @@ impl PublicHttpBroker {
     /// Executes a public HTTP request with host checks, rate limiting, public-IP
     /// enforcement, redirect re-checks, byte/count budgets, and sealed cookies.
     pub fn send(&self, req: &HttpRequest, budget: &CallBudget) -> Result<HttpResponse, String> {
+        self.send_with(Self::shared_agent(), req, budget)
+    }
+
+    /// [`Self::send`] through `agent` (a test's, whose resolver may lead to this computer).
+    fn send_with(&self, agent: &Agent, req: &HttpRequest, budget: &CallBudget) -> Result<HttpResponse, String> {
         if let Some(body) = &req.body {
             if body.len() > MAX_REQUEST_BODY_BYTES {
                 return Err(format!("request body exceeds {MAX_REQUEST_BODY_BYTES} bytes"));
@@ -650,7 +686,6 @@ impl PublicHttpBroker {
         let mut current = check_host_rules(&req.url, &rules).map_err(|d| scrub(&d.to_string()))?;
         let initial_host = current.host_str().unwrap_or("").to_ascii_lowercase();
         let timeout = req.timeout.unwrap_or(DEFAULT_HTTP_TIMEOUT).min(Duration::from_secs(60));
-        let agent = Self::shared_agent();
 
         for hop in 0..=MAX_REDIRECTS {
             budget.take_request()?;
@@ -698,7 +733,7 @@ impl PublicHttpBroker {
             }
 
             let status = resp.status().as_u16();
-            if (300..400).contains(&status) {
+            if req.redirect == RedirectMode::Follow && (300..400).contains(&status) {
                 if let Some(loc) = resp.headers().get("location").and_then(|v| v.to_str().ok()) {
                     let next = current.join(loc).map_err(|_| format!("{}: invalid redirect address", shown(current.as_str())))?;
                     current = check_host_rules(next.as_str(), &rules).map_err(|d| scrub(&format!("redirect refused: {d}")))?;
@@ -1174,7 +1209,7 @@ impl LocalHttpBroker {
             }
 
             let status = resp.status().as_u16();
-            if (300..400).contains(&status) {
+            if req.redirect == RedirectMode::Follow && (300..400).contains(&status) {
                 if let Some(loc) = resp.headers().get("location").and_then(|v| v.to_str().ok()) {
                     let next = current
                         .join(loc)
@@ -1359,7 +1394,7 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let origin = format!("http://127.0.0.1:{port}");
         let srv = std::thread::spawn(move || {
-            for _ in 0..2 {
+            for _ in 0..3 {
                 let (mut stream, _) = listener.accept().unwrap();
                 let mut buf = [0u8; 2048];
                 let n = stream.read(&mut buf).unwrap();
@@ -1395,6 +1430,10 @@ mod tests {
 
         let err = broker.send(&HttpRequest::get(format!("{origin}/redirect")), &budget).unwrap_err();
         assert!(matches!(err, LocalHttpError::CrossOriginRedirect { .. }), "{err:?}");
+        // Not followed, the redirect is the answer.
+        let manual = HttpRequest { redirect: RedirectMode::Manual, ..HttpRequest::get(format!("{origin}/redirect")) };
+        let resp = broker.send(&manual, &budget).unwrap();
+        assert_eq!((resp.status, resp.headers.get("location").map(String::as_str)), (302, Some("http://127.0.0.1:1/escape")));
         srv.join().unwrap();
     }
 
@@ -1429,6 +1468,106 @@ mod tests {
         assert_eq!(store.cookie_header_for("backloggd-status", "backloggd", &plain), None, "secure cookie not sent over http");
         assert_eq!(store.cookie_header_for("backloggd-status", "backloggd", &evil), None);
         assert_eq!(store.cookie_header_for("backloggd-status", "backloggd", &other), None);
+    }
+
+    /// Resolves every name to `0` (a server on this computer), so a test reaches it as a public host.
+    #[derive(Debug)]
+    struct EveryNameTo(std::net::SocketAddr);
+
+    impl Resolver for EveryNameTo {
+        fn resolve(&self, _: &Uri, _: &ureq::config::Config, _: NextTimeout) -> Result<ResolvedSocketAddrs, ureq::Error> {
+            let mut out = self.empty();
+            out.push(self.0);
+            Ok(out)
+        }
+    }
+
+    /// A server that answers `routes` (`(path, head lines, body)`) and notes the request line
+    /// and `Cookie` header of each request it gets.
+    fn serve(routes: Vec<(&'static str, String, &'static str)>) -> (std::net::SocketAddr, Arc<Mutex<Vec<String>>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { break };
+                let mut buf = [0u8; 4096];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let path = req.split_whitespace().nth(1).unwrap_or("/").to_owned();
+                let cookie = req.lines().find_map(|l| l.strip_prefix("cookie: ").or_else(|| l.strip_prefix("Cookie: "))).unwrap_or("");
+                log.lock().push(format!("{path} [{cookie}]"));
+                let Some((_, head, body)) = routes.iter().find(|r| r.0 == path) else { continue };
+                let resp = format!("{head}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                let _ = stream.write_all(resp.as_bytes());
+            }
+        });
+        (addr, seen)
+    }
+
+    #[test]
+    fn a_manual_redirect_answers_the_3xx_itself_and_keeps_every_other_rule() {
+        let (addr, seen) = serve(vec![
+            (
+                "/authorize?client=app",
+                "HTTP/1.1 302 Found\r\nLocation: com.example.app://redirect/?code=v3.ABC\r\nSet-Cookie: npsso=sealed; Path=/".into(),
+                "moved",
+            ),
+            ("/to-page", "HTTP/1.1 302 Found\r\nLocation: /page".into(), ""),
+            ("/page", "HTTP/1.1 200 OK".into(), "page"),
+        ]);
+        let manifest = r#"
+api = 1
+id = "store-login"
+name = "Store login"
+version = "1.0.0"
+author = "Tests"
+main = "main.js"
+
+[permissions.network]
+hosts = ["http://store.test"]
+cookies = true
+rate = "10/s"
+"#;
+        let dir = tempfile::tempdir().unwrap();
+        let grants = Arc::new(GrantStore::open(dir.path()));
+        let cookies = Arc::new(CookieJarStore::new(Arc::new(MemorySecretBackend::new())));
+        let broker = PublicHttpBroker::from_manifest(&parse(manifest).unwrap(), grants, cookies, None);
+        let agent = Agent::with_parts(
+            Agent::config_builder().http_status_as_error(false).max_redirects(0).max_redirects_will_error(false).proxy(None).build(),
+            ureq::unversioned::transport::DefaultConnector::default(),
+            EveryNameTo(addr),
+        );
+        let manual = |url: &str| HttpRequest { redirect: RedirectMode::Manual, ..HttpRequest::get(url) };
+
+        let budget = CallBudget::default();
+        let resp = broker.send_with(&agent, &manual("http://store.test/authorize?client=app"), &budget).unwrap();
+        assert_eq!(resp.status, 302);
+        assert_eq!(resp.headers.get("location").map(String::as_str), Some("com.example.app://redirect/?code=v3.ABC"));
+        assert!(!resp.headers.contains_key("set-cookie"), "Set-Cookie must never be exposed to JS");
+        assert_eq!(resp.body_text(), "moved");
+        assert_eq!(resp.url, "http://store.test/authorize");
+        assert_eq!((budget.requests_used(), budget.bytes_used()), (1, 5));
+        assert_eq!(*seen.lock(), ["/authorize?client=app []"], "nothing is sent to the target");
+
+        // The 3xx's cookie went to the sealed jar: the next request carries it.
+        let resp = broker.send_with(&agent, &manual("http://store.test/to-page"), &budget).unwrap();
+        assert_eq!((resp.status, resp.headers.get("location").map(String::as_str)), (302, Some("/page")));
+        assert_eq!(seen.lock().last().map(String::as_str), Some("/to-page [npsso=sealed]"));
+
+        // Following stays the default, each target checked as before.
+        let resp = broker.send_with(&agent, &HttpRequest::get("http://store.test/to-page"), &budget).unwrap();
+        assert_eq!((resp.status, resp.body_text().as_str()), (200, "page"));
+        let err = broker.send_with(&agent, &HttpRequest::get("http://store.test/authorize?client=app"), &budget).unwrap_err();
+        assert!(err.contains("redirect refused"), "{err}");
+
+        // The address asked for still has to be allowed.
+        let before = seen.lock().len();
+        assert!(broker.send_with(&agent, &manual("http://other.test/authorize"), &budget).is_err());
+        assert_eq!(seen.lock().len(), before);
+
+        assert_eq!(RedirectMode::parse("never").unwrap_err(), "redirect \"never\" is not \"follow\" or \"manual\"");
     }
 
     #[test]

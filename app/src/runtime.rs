@@ -234,6 +234,9 @@ impl GameRuntime {
                 }
             }
         };
+        if let (LaunchPlan::Unavailable(_), Some(why)) = (&plan, listed_only(game)) {
+            return Err(why);
+        }
         self.start(game, plan)
     }
 
@@ -348,6 +351,9 @@ impl GameRuntime {
         if let Some(id) = game.steam_app_id.as_deref() {
             return open_steam_client_uri(&SystemSpawner::default(), &SystemProbe, SteamAction::Install, id);
         }
+        if let Some(why) = listed_only(game) {
+            return Err(why);
+        }
         Err(match game.runner.as_str() {
             "legendary" => tr!("Epic games are installed from the install dialog.").into(),
             _ => tr!("This game has no install action.").into(),
@@ -370,6 +376,23 @@ pub fn epic_signed_out_message(title: &str) -> String {
         "{title} needs your Epic Games account, and you are signed out of it. Log in on the Epic Games page, or turn on \"Play offline\" in the game's settings.",
         title
     )
+}
+
+/// Why `game` does not start, when a store extension lists it (`ext:<store>`) with no way to start it (`launch` `none` or
+/// `emulator` in `store.sync`): no program, command, or address (a browser game's).
+pub(crate) fn listed_only(game: &CollectionGame) -> Option<String> {
+    let meta = game.meta.as_deref()?;
+    let store = meta.source.strip_prefix("ext:")?;
+    let set = |s: Option<&str>| s.is_some_and(|s| !s.trim().is_empty());
+    let startable = set(game.game.install.executable.as_deref())
+        || set(meta.remapped_executable.as_deref())
+        || game.game.install.platform.as_deref().is_some_and(|p| p.eq_ignore_ascii_case("browser"))
+        || heronite_data::sideload::command_of(&game.game).is_some();
+    if startable {
+        return None;
+    }
+    let store = heronite_data::library::ext_store_label(&meta.source).unwrap_or(store);
+    Some(tr!("{title} is listed by {store} and cannot be started from Heronite", title = game.title, store))
 }
 
 /// Opens `app_id` through the Steam client, with the game's scripts and programs alongside where Heronite runs them (`heronite_launch::steam_extras`).

@@ -382,3 +382,21 @@ fn hidden_games_behind_the_pin_stay_out_until_it_is_typed() {
     r.host.locked.store(false, Ordering::SeqCst);
     assert_eq!(queried(&r), ["shown", "secret"]);
 }
+
+#[test]
+fn http_redirect_is_follow_or_manual() {
+    let r = rig("\n[permissions.network]\nhosts = [\"api.example.org\"]\n");
+    for bad in [json!("never"), json!(true)] {
+        let e = r.call("http.request", json!({ "url": "https://api.example.org/x", "redirect": bad }), 1).unwrap_err();
+        assert!(e.contains("\"follow\" or \"manual\""), "{e}");
+    }
+    let e = r.broker.effect_http("gate-demo", json!({ "url": "https://api.example.org/x", "redirect": "Manual" })).unwrap_err();
+    assert!(e.contains("\"follow\" or \"manual\""), "{e}");
+}
+
+#[test]
+fn store_sync_refuses_a_last_played_that_is_not_a_date() {
+    let r = rig("\n[permissions.library]\nstore = true\n\n[library]\nstore = \"demo\"\nname = \"Demo\"\n");
+    let e = r.call("store.sync", json!({ "games": [{ "storeGameId": "1", "title": "A", "lastPlayed": "soon" }] }), 1).unwrap_err();
+    assert!(e.contains("lastPlayed \"soon\" is not a date and time"), "{e}");
+}
