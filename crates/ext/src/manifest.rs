@@ -365,6 +365,9 @@ pub enum LibraryWriteScope {
     /// Games' play history (`games.addSessions`): past play sessions, the
     /// time played and when, kept apart from the sessions Heronite records.
     Playtime,
+    /// Games' pictures (`games.setArt`): covers, backgrounds and logos read
+    /// from a folder the user granted, copied into Heronite's art store.
+    Art,
 }
 
 /// What an extension may add to the library.

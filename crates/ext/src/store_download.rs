@@ -276,7 +276,7 @@ pub fn existing_cover(dir: &Path, stem: &str) -> Option<PathBuf> {
 }
 
 /// The file type of a picture by its first bytes, if it is one a cover may be.
-fn picture_type(head: &[u8]) -> Option<&'static str> {
+pub(crate) fn picture_type(head: &[u8]) -> Option<&'static str> {
     if head.starts_with(b"\x89PNG\r\n\x1a\n") {
         Some("png")
     } else if head.starts_with(&[0xff, 0xd8, 0xff]) {

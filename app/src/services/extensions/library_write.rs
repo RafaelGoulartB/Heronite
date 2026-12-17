@@ -18,6 +18,7 @@ use heronite_metadata::types::DetailsPatch;
 use serde_json::{json, Value};
 
 use super::achievements_write::ACHIEVEMENTS_FIELD;
+use super::art_write::ART_FIELD_PREFIX;
 use super::history_write::PLAYTIME_FIELD;
 use super::library_host::{AppLibraryHost, METADATA_FIELDS};
 use super::store_emulated::{emulated_store_game, launch_record, public_cover, EmulatedStoreGame, EXT_LAUNCH_KEY};
@@ -279,14 +280,16 @@ impl AppLibraryHost {
         })
     }
 
-    /// Writes back what `entry` changed (each field's value before, the play history it imported taken back); gives the achievements service's keys of the games whose imported achievements it took back.
+    /// Writes back what `entry` changed (each field's value before, the play history it imported taken back, the pictures it gave replaced by the ones before); gives the achievements service's keys of the games whose imported achievements it took back.
     pub(super) fn revert_batch(&self, ext_id: &str, entry: &UndoEntry) -> Result<Vec<String>, String> {
         if entry.ext_id != ext_id {
             return Err("this change was made by another extension".into());
         }
         let (imports, fields): (Vec<&FieldDelta>, Vec<&FieldDelta>) = entry.changes.iter().partition(|d| d.field == ACHIEVEMENTS_FIELD);
         let (history, fields): (Vec<&FieldDelta>, Vec<&FieldDelta>) = fields.into_iter().partition(|d| d.field == PLAYTIME_FIELD);
+        let (art, fields): (Vec<&FieldDelta>, Vec<&FieldDelta>) = fields.into_iter().partition(|d| d.field.starts_with(ART_FIELD_PREFIX));
         self.revert_history(ext_id, &entry.id, &history)?;
+        self.revert_art(ext_id, &art)?;
         let achievements = self.revert_achievements(ext_id, &imports)?;
         if fields.is_empty() {
             return Ok(achievements);

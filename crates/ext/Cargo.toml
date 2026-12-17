@@ -34,6 +34,8 @@ sha2.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+# Real pictures for the tests of `games.setArt`.
+image = { workspace = true, features = ["png"] }
 
 [lints]
 workspace = true

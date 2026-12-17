@@ -12,9 +12,9 @@ use heronite_data::smart_groups::{Facts, SmartGroups};
 use heronite_data::{AppPaths, DataPaths};
 use heronite_ext::hui::Tone;
 use heronite_ext::library_host::{
-    AchievementImport, AchievementRecord, AppInfo, AppMode, ColorScheme, EmulatorInfo, GameQuery, GameRecord, GridPolicyPatch,
-    HardwareInfo, HistoryCount, ImportCount, LibraryChange, LibraryHost, NamedItem, NotificationRequest, PeriodStats, PermissionRequest,
-    PickRequest, PlayHistory, Question, QuestionAnswer, SaveAsRequest, SessionRecord, SideloadSpec, WebLoginRequest,
+    AchievementImport, AchievementRecord, AppInfo, AppMode, ArtGift, ArtOutcome, ColorScheme, EmulatorInfo, GameQuery, GameRecord,
+    GridPolicyPatch, HardwareInfo, HistoryCount, ImportCount, LibraryChange, LibraryHost, NamedItem, NotificationRequest, PeriodStats,
+    PermissionRequest, PickRequest, PlayHistory, Question, QuestionAnswer, SaveAsRequest, SessionRecord, SideloadSpec, WebLoginRequest,
 };
 use heronite_ext::store_sync::{StoreGameEntry, StoreSyncReport};
 use heronite_ext::{EventCause, UndoEntry};
@@ -490,6 +490,16 @@ impl LibraryHost for AppLibraryHost {
             log::debug!("extension {ext_id}: the play history it imported shows at the next start");
         }
         Ok((entry, counts))
+    }
+
+    fn set_art(&self, ext_id: &str, label: &str, games: Vec<ArtGift>) -> Result<(UndoEntry, Vec<ArtOutcome>), String> {
+        let (entry, outcomes) = self.write_art(ext_id, label, games)?;
+        // Written already: the call succeeded even if the app is closing. The
+        // library read again shows the new pictures (new files, new addresses).
+        if !entry.changes.is_empty() && self.send(ExtAppAction::ReloadLibrary).is_err() {
+            log::debug!("extension {ext_id}: the pictures it gave show at the next start");
+        }
+        Ok((entry, outcomes))
     }
 
     fn add_local_game(&self, ext_id: &str, spec: SideloadSpec) -> Result<String, String> {

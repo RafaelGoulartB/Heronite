@@ -79,7 +79,7 @@ with the internet) get a "Sensitive access" badge. Ask only for what you use.
 | --- | --- |
 | `[permissions.network]` | `hosts = ["api.example.org", "*.example.org"]`, `rate = "2/s"`, `cookies`, `local = { origins_from = ["serverUrl"], tls = "pin-first-use" }` |
 | `[permissions.files]` | `pick = [{ id, kind = "file"\|"folder", access = "read"\|"read-write"\|"read+trash", purpose, grant = "self"\|"parent" }]`, `export` |
-| `[permissions.library]` | `read = ["games","playtime","activity","art","notes","paths","hidden","emulators"]`, `write = ["status","categories","metadata","favourite","rating","notes","achievements","playtime"]`, `create = ["sideload"]`, `store` |
+| `[permissions.library]` | `read = ["games","playtime","activity","art","notes","paths","hidden","emulators"]`, `write = ["status","categories","metadata","favourite","rating","notes","achievements","playtime","art"]`, `create = ["sideload"]`, `store` |
 | `[permissions.launch]` | `observe`, `hook`, `veto`, `control` |
 | `[permissions.auth]` | `web_login = [{ id, start, done, session_for }]`, `secrets`, `oauth` |
 | `[permissions.images]` | `render`, `palette` |
@@ -617,8 +617,8 @@ them either. Hiding or showing a game is a `games.changed` with `"hidden"` in
 `changed`.
 
 Host calls (the permission each needs is in the table above):
-`games.get/query/statuses/categories/smartGroups/sessions/achievements/applyBatch/setAchievements/addSessions/addLocal/findByPath/selected`,
-`stats.period`, `http.get/post/request/local`, `files.pick/saveAs/list/stat/readText/readJson/writeText/mkdir/findPrograms/space/moveDir/trash`,
+`games.get/query/statuses/categories/smartGroups/sessions/achievements/applyBatch/setAchievements/addSessions/setArt/addLocal/findByPath/selected`,
+`stats.period`, `http.get/post/request/local`, `files.pick/saveAs/list/stat/readText/readBytes/readJson/writeText/mkdir/findPrograms/space/moveDir/trash`,
 `storage.get/set/delete/list` and `storage.game.*`, `settings.get/all/getSecret`,
 `secrets.get/set/delete/has`, `data.set/setGame/publishList`, `store.sync/removeOwned`, `emulators.list`,
 `launch.start/stop/install/uninstall/running`, `images.palette/render`, `system.hardware`, `assets.list/readText/readBytes`,
@@ -628,12 +628,14 @@ A few of them in more detail:
 
 | Call | Arguments | Answer |
 | --- | --- | --- |
+| `files.readBytes` (or `fs.readBytes`) | `{ handle, rel?, offset?, length? }`: `offset` from 0 to the file's size (default 0), `length` from 1 to 2,097,152 bytes (2 MiB, the default) | `{ bytes, encoding: "base64", size, offset, length, eof }`: `length` bytes of the file from `offset` (fewer at its end), `size` the file's whole size, `eof` once the piece reaches its end. Any file of a folder or file the user granted, of any size, read in pieces: a picture, a database of another program. The path is checked as for `files.readText` (no `..`, no absolute path, no symbolic link, the same errors), a `read` grant is enough and no user action is needed |
 | `files.findPrograms` | `{ handle, rel?, depth?, max? }`: `depth` 1 to 8 (default 4), `max` 1 to 1,000 (default 256) | `[{ rel, name, size, depth }]`, installers and redistributables left out |
 | `files.space` | `{ handle }` | `{ free, total }`: bytes of the disk the picked folder or file is on (`free`: what the user may still write) |
 | `games.addLocal` | `{ title, exePath, workDir?, args?, platform?, coverPath?, handleId }` | `{ key }`. `exePath` and `workDir` are relative to the handle and must exist inside it; `workDir` must be a folder |
 | `games.findByPath` | `{ handle, rel? }` (needs `read = ["games"]`) | the keys of the games whose executable or install folder is that path or inside it; hidden games only with `read = ["hidden"]` |
 | `games.setAchievements` (or `library.setAchievements`) | `{ key, achievements, label? }`, or `{ games: [{ key, achievements }], label? }` for up to 200 games (needs `write = ["achievements"]`, no user action) | `{ total, unlocked }`, or `{ games: [{ key, total, unlocked }] }`. See [Achievements a game has no source for](#achievements-a-game-has-no-source-for) |
 | `games.addSessions` (or `library.addSessions`) | `{ games: [{ key, sessions?, playtimeMins?, lastPlayed?, added? }], label? }` for up to 200 games (needs `write = ["playtime"]`, no user action) | `{ games: [{ key, added, skipped, playtimeMins }] }`. See [A game's play history](#a-games-play-history) |
+| `games.setArt` (or `library.setArt`) | `{ games: [{ key, cover?, coverSquare?, coverWide?, hero?, logo? }], label? }` for up to 100 games, each picture `{ handle, rel }` or `null` (needs `write = ["art"]`, no user action) | `{ games: [{ key, set, removed, skipped: [{ kind, why }] }] }`. See [A game's pictures](#a-games-pictures) |
 | `games.applyBatch` (or `library.applyBatch`) | `{ changes: [{ gameKey, status?, addCategories?, removeCategories?, favourite?, rating?, notes?, metadata? }], label? }` (each part needs its `write` scope, no user action) | the undo entry it made. What `metadata` may hold: [Details an extension may write](#details-an-extension-may-write) |
 | `games.selected` (or `library.selected`) | none (needs `read = ["games"]`) | `{ keys }`: the games selected in the Collection now, the ones picked together when there are several, else the one in focus (in console mode, the one the focus is on); `[]` when none is. Hidden games are left out without `read = ["hidden"]`, as `selection.changed` leaves them out. For a command that acts on "the selected game" |
 | `app.info` | none (no permission, no user action) | `{ version, language, mode, scheme, os, route }`: Heronite's version (`"2.3.0"`), the interface language (`"en"`, `"pt-BR"`), `"desktop"` or `"console"`, `"dark"` or `"light"` (what the theme is drawn in now), `"linux"` or `"windows"`, and the route of the desktop page on screen as `page.changed` names it (`null` in console mode). Nothing in it names the user or the computer |
@@ -700,6 +702,14 @@ out). The new `metadata` fields need no new scope, but an older release
 fails the whole `applyBatch` with "metadata.<field> cannot be written" and
 writes nothing of it: an extension that should also run there catches that
 error and calls `applyBatch` again without those fields.
+
+`write = ["art"]`, `games.setArt` and `files.readBytes` are new in the
+Heronite release after 2.2. An older release refuses the unknown scope in
+the manifest, so the extension does not install there: ship a version
+without the scope (and without the pictures) until that release is out.
+`files.readBytes` needs no new permission, but an older release does not
+know the call and throws: call it in a `try` and read the file with
+`files.readText` there when it is text.
 
 Calls that open something or act for the user (`ui.openSurface`,
 `ui.confirm`, `ui.prompt`, `ui.choose`, `files.pick`, `files.saveAs`,
@@ -788,7 +798,7 @@ text or list.
 
 The texts of `websites` and `descriptors` are checked as a surface's are:
 control or invisible characters are refused. Anything else in `metadata`
-(the pictures, whether a game is hidden, what runs it) fails the whole call
+(the pictures, which [`games.setArt`](#a-games-pictures) gives, whether a game is hidden, what runs it) fails the whole call
 with "metadata.<field> cannot be written", and nothing of the call is
 written. A value of the wrong shape fails it the same way, saying which
 field and why (`metadata.ageRatings: PEGI has no rating "13" (it has 3, 7,
@@ -977,6 +987,109 @@ for (let i = 0; i < games.length; i += 100) {
 
 The undo history keeps an extension's last five entries, so only the last
 five lists of a long import can be undone from it.
+
+### A game's pictures
+
+A library brought over from another program has its pictures too: the
+covers, backgrounds and logos the user chose there, kept in that program's
+folder. An extension that has the user pick that folder gives them to the
+games with `games.setArt`:
+
+```toml
+[permissions.library]
+read = ["games"]
+write = ["art"]
+
+[permissions.files]
+pick = [{ id = "old-library", kind = "folder", access = "read", purpose = "Read the pictures of your old library" }]
+```
+
+```js
+const answer = await ctx.call("games.setArt", {
+  games: [
+    { key, cover: { handle, rel: "covers/abc.png" }, hero: { handle, rel: "backgrounds/abc.jpg" }, logo: { handle, rel: "logos/abc.png" } },
+    { key: other, cover: null },   // null: take back the picture this extension gave
+  ],
+  label: "From my old library",
+});
+// { games: [{ key, set: ["cover", "hero"], removed: [], skipped: [{ kind: "logo", why: "there is no file logos/abc.png" }] },
+//           { key: other, set: [], removed: ["cover"], skipped: [] }] }
+```
+
+**The kinds.** The pictures a game keeps, as the Covers dialog (a game's
+menu → Covers…) names them: `cover` (the Tall cover), `coverSquare` (the
+Square one), `coverWide` (the Wide one), `hero` (the Background) and `logo`
+(the Logo). Each view draws the shape it shows; a Square or Wide cover is
+kept even where no view draws that shape now. Any other key of a game fails
+the call.
+
+**Where a picture comes from.** Only a file inside a folder or file the user
+granted the extension: `{ handle, rel }`, the handle of a pick or a setting
+and the file inside it (`rel` may be left out for the handle of one file),
+checked as `files.readBytes` checks it. Never a path of its own, never an
+address on the internet: a store extension gives its own games a cover with
+`coverUrl` or [`cover`](#covers-from-your-own-server), and an extension can
+download a picture into a folder it was granted with `read-write` and give
+it from there. Heronite reads the file itself and **copies** it into its own
+art store, as it copies a picture the user chooses: the game keeps it when
+the other program, or its folder, is gone, and when the extension is turned
+off or removed.
+
+**What it replaces.** A picture an extension gives takes the place of the
+one Heronite found on its own (from the store, the game's metadata, its
+sources), and no later update of the game's metadata or covers replaces it.
+It **never** takes the place of a picture the user chose: one set in the
+Covers dialog or the game's settings, or typed or locked in the game's
+Metadata dialog. Then that kind is in `skipped` ("the user chose this
+picture in Heronite") and nothing changes for it. A picture another
+extension gave is left as well ("another extension (…) gave this
+picture"); an extension replaces its own. The user choosing another picture
+in the Covers dialog replaces the extension's, as any picture; Reset there
+goes back to what Heronite finds. `null` takes back the picture this
+extension gave (in `removed`), so the game shows what Heronite finds again;
+`null` for a picture it did not give is in `skipped`.
+
+**Formats and limits.** A PNG, JPEG, WebP or GIF picture by its content
+(not by its name), of at most 8 MiB and at most 120 million pixels (what
+Heronite's image loader draws). It is kept as the type it is.
+
+**What is left out.** A malformed call fails whole and changes nothing: a
+kind Heronite does not know, a picture without `handle`, a handle the
+extension does not hold, a `rel` with `..` or an absolute path, a game the
+extension may not see. A picture whose file is the problem is only left out,
+in `skipped` with why, and the game's other pictures are set: there is no
+such file, it is a symbolic link (never followed) or a folder, it is not a
+PNG, JPEG, WebP or GIF picture, it is larger than 8 MiB or has too many
+pixels.
+
+**Undo.** Each call is one entry of the extension's undo history (Settings →
+Extensions → the extension → UI & Activity, with `label`, else "Imported
+pictures", as its name). Undoing it gives each game back the picture it
+showed before: what Heronite found, or the picture this extension had
+given it before. Heronite keeps that earlier picture until the extension
+gives the same kind once more, so undoing an older call whose picture was
+replaced twice since shows what Heronite finds. A picture the user chose
+since the call stays. The Collection shows the pictures as soon as the call
+returns.
+
+**How many per call.** The call needs no user action, so an import runs
+from one command. Give up to 100 games a call. Heronite reads, checks and
+copies every picture before it answers, and that time counts in the 30
+seconds of a command: pictures of a few hundred KB take a few milliseconds
+each, so 100 games with three pictures each answer in a second or two on an
+ordinary disk; with large pictures (several MB) or a slow disk (a network
+share), give 20 to 30 games a call, and say how far it got in a toast:
+
+```js
+for (let i = 0; i < games.length; i += 25) {
+  const chunk = games.slice(i, i + 25).map((g) => ({ key: g.key, cover: { handle, rel: `covers/${g.id}.png` } }));
+  const answer = await ctx.call("games.setArt", { games: chunk, label: "From my old library" });
+  await new Promise((r) => setTimeout(r, 0));
+}
+```
+
+The undo history keeps an extension's last five entries, so only the last
+five calls of a long import can be undone from it.
 
 ## Publishing data
 

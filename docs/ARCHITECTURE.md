@@ -402,6 +402,23 @@ the menus and "Ask how to play" follow that order and names. A game listed in th
   (`take_back_sessions`), never another's, and takes the call's raise off
   `totalPlayed`. No launch event is sent for them; the library diff tells
   `games.changed` with `"playtime"` with the extension as its cause.
+- **Pictures from extensions** (`games.setArt`,
+  `app/src/services/extensions/art_write.rs`): the broker parses the call
+  (`heronite_ext::art_import`) and turns each `{ handle, rel }` into a
+  `PictureFile` through `ConfinedFsBroker::picture_file` (the checks of
+  `files.readBytes`; a missing file, a link or a folder is a reason, an
+  unknown handle or a bad `rel` refuses the call). The app reads each file
+  (opened without following links, 8 MiB, PNG/JPEG/WebP/GIF by their first
+  bytes as a store's fetched cover, the header's size against
+  `heronite_images::fits_source_pixels`), copies it as
+  `art/<runner_app>/<kind>-ext-<ms>.<type>` and puts every picture in place in
+  one write of `art.json` (`heronite_metadata::ext_art`): the entry's
+  `extArt` names the extension of each picture it gave, valid while the
+  entry still shows that address, so anything else there is the user's and
+  is never replaced (nor a metadata picture typed or locked by the user).
+  `art.json` comes before metadata in every chain, so no refresh replaces
+  them. The undo puts back the address before where the picture is still the
+  call's; the file a call replaced is kept until that kind is given again.
 - **heronite-epic:** `cmd` runs legendary. `manager` + `queue` are the
   download queue (`store/download-manager.json`), shared by every store: an
   element's `params.runner` picks the job (legendary, gogdl or nile, or

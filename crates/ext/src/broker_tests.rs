@@ -5,8 +5,9 @@ use serde_json::json;
 use super::*;
 use crate::fs_broker::DEFAULT_GESTURE_TTL;
 use crate::library_host::{
-    AchievementImport, AchievementRecord, AppInfo, AppMode, ColorScheme, EmulatorInfo, EmulatorProfileInfo, GameQuery, GridPolicyPatch,
-    HardwareInfo, HistoryCount, ImportCount, NamedItem, NoopLibraryHost, PeriodStats, PlayHistory, SessionRecord, WebLoginRequest,
+    AchievementImport, AchievementRecord, AppInfo, AppMode, ArtGift, ArtOutcome, ColorScheme, EmulatorInfo, EmulatorProfileInfo, GameQuery,
+    GridPolicyPatch, HardwareInfo, HistoryCount, ImportCount, NamedItem, NoopLibraryHost, PeriodStats, PlayHistory, SessionRecord,
+    WebLoginRequest,
 };
 use crate::manifest::parse;
 use crate::net_broker::MemorySecretBackend;
@@ -46,6 +47,8 @@ struct Fake {
     import_refusal: Mutex<Option<String>>,
     /// What `games.addSessions` handed the host.
     histories: Mutex<Vec<PlayHistory>>,
+    /// What `games.setArt` handed the host.
+    art: Mutex<Vec<ArtGift>>,
 }
 
 impl LibraryHost for Fake {
@@ -192,6 +195,36 @@ impl LibraryHost for Fake {
         self.histories.lock().extend(games);
         let undo = UndoEntry { id: "1".into(), ext_id: ext_id.into(), label: label.into(), created_at: 0, changes };
         Ok((undo, counts))
+    }
+    fn set_art(&self, ext_id: &str, label: &str, games: Vec<ArtGift>) -> Result<(UndoEntry, Vec<ArtOutcome>), String> {
+        let mut outcomes = Vec::new();
+        let mut changes = Vec::new();
+        for g in &games {
+            let mut out = ArtOutcome { key: g.key.clone(), ..Default::default() };
+            for p in &g.pictures {
+                let kind = p.kind.clone();
+                match &p.source {
+                    PictureSource::File(f) => match f.read() {
+                        Ok(_) => out.set.push(kind.clone()),
+                        Err(why) => out.skipped.push(crate::library_host::SkippedPicture { kind: kind.clone(), why }),
+                    },
+                    PictureSource::Unusable(why) => {
+                        out.skipped.push(crate::library_host::SkippedPicture { kind: kind.clone(), why: why.clone() })
+                    }
+                    PictureSource::TakeBack => out.removed.push(kind.clone()),
+                }
+                changes.push(crate::FieldDelta {
+                    game_key: g.key.clone(),
+                    field: format!("art.{kind}"),
+                    before: Value::Null,
+                    after: Value::Null,
+                });
+            }
+            outcomes.push(out);
+        }
+        self.art.lock().extend(games);
+        let undo = UndoEntry { id: "1".into(), ext_id: ext_id.into(), label: label.into(), created_at: 0, changes };
+        Ok((undo, outcomes))
     }
     fn open_metadata_editor(&self, key: &str) -> Result<(), String> {
         self.opened.lock().push(format!("editor:{key}"));
@@ -1043,4 +1076,177 @@ fn add_sessions_writes_nothing_of_a_malformed_call() {
     assert!(e.starts_with("game \"bravo\": session 1: durationSecs"), "{e}");
     assert!(r.host.histories.lock().is_empty());
     assert!(r.broker.context("gate-demo").unwrap().undo.list().is_empty());
+}
+
+const OLD_LIBRARY: &str = r#"
+[permissions.library]
+read = ["games"]
+write = ["art"]
+
+[permissions.files]
+pick = [{ id = "work", kind = "folder", access = "read", purpose = "Test" }, { id = "one", kind = "file", access = "read", purpose = "Test" }]
+"#;
+
+/// An extension with `write = ["art"]`, the games `alpha`, `bravo` and the
+/// hidden `secret`, and a granted folder with `covers/a.png` (a real
+/// picture) and `notes.txt`: its handle.
+fn art_rig() -> (Rig, String) {
+    let r = rig(OLD_LIBRARY);
+    r.host.games.lock().extend([
+        GameRecord { key: "alpha".into(), ..Default::default() },
+        GameRecord { key: "bravo".into(), ..Default::default() },
+        GameRecord { key: "secret".into(), hidden: true, ..Default::default() },
+    ]);
+    let folder = r.dir.path().join("old");
+    std::fs::create_dir_all(folder.join("covers")).unwrap();
+    std::fs::write(folder.join("covers/a.png"), crate::art_import::tests::png(6, 9)).unwrap();
+    std::fs::write(folder.join("notes.txt"), "not a picture").unwrap();
+    *r.host.pick_answer.lock() = Some(folder);
+    r.with_gesture(1);
+    let handle = r.call("files.pick", json!({ "pickId": "work" }), 1).unwrap()["handle"].as_str().unwrap().to_owned();
+    (r, handle)
+}
+
+#[test]
+fn read_bytes_answers_a_piece_of_a_granted_file_in_base64() {
+    let (r, handle) = art_rig();
+    let png = crate::art_import::tests::png(6, 9);
+    let got = r.call("files.readBytes", json!({ "handle": handle, "rel": "covers/a.png", "length": 16 }), 0).unwrap();
+    assert_eq!(
+        got,
+        json!({ "bytes": BASE64.encode(&png[..16]), "encoding": "base64", "size": png.len(), "offset": 0, "length": 16, "eof": false })
+    );
+    let rest = r.call("fs.readBytes", json!({ "handle": handle, "rel": "covers/a.png", "offset": 16 }), 0).unwrap();
+    assert_eq!(
+        (rest["length"].as_u64(), rest["eof"].as_bool()),
+        (Some(png.len() as u64 - 16), Some(true)),
+        "the default is the rest, up to 2 MiB"
+    );
+    assert_eq!(BASE64.decode(rest["bytes"].as_str().unwrap()).unwrap(), &png[16..]);
+}
+
+#[test]
+fn read_bytes_needs_a_handle_and_keeps_to_its_folder() {
+    let (r, handle) = art_rig();
+    let e = r.call("files.readBytes", json!({ "handle": "hnope", "rel": "covers/a.png" }), 0).unwrap_err();
+    assert_eq!(e, "permission: unknown or revoked file handle \"hnope\"");
+    let e = r.call("files.readBytes", json!({ "handle": handle, "rel": "../data/grants.json" }), 0).unwrap_err();
+    assert_eq!(e, "permission: parent traversal ('..') is not allowed");
+    assert!(r.call("files.readBytes", json!({ "rel": "covers/a.png" }), 0).is_err());
+}
+
+#[test]
+fn read_bytes_gives_at_most_2_mib_a_call() {
+    let (r, handle) = art_rig();
+    let e = r.call("files.readBytes", json!({ "handle": handle, "rel": "notes.txt", "length": 2 * 1024 * 1024 + 1 }), 0).unwrap_err();
+    assert_eq!(e, "length is a number of bytes from 1 to 2097152 (2 MiB)");
+    assert!(r.call("files.readBytes", json!({ "handle": handle, "rel": "notes.txt", "length": -1 }), 0).is_err());
+    let e = r.call("files.readBytes", json!({ "handle": handle, "rel": "notes.txt", "offset": 100 }), 0).unwrap_err();
+    assert_eq!(e, "offset 100 is past the end of the file (13 bytes)");
+}
+
+#[test]
+fn the_art_write_scope_is_read_from_the_manifest_and_says_what_it_does() {
+    let m = parse(&format!("{BASE}{OLD_LIBRARY}")).unwrap();
+    assert_eq!(m.permissions.library.write, [LibraryWriteScope::Art]);
+    let item = permissions::summary(&m).into_iter().find(|i| i.key == "library.write.art").unwrap();
+    assert_eq!((item.title.as_str(), item.level), ("Gives games covers, backgrounds and logos", RiskLevel::Medium));
+    let metadata = parse(&format!("{BASE}[permissions.library]\nwrite = [\"metadata\"]\n")).unwrap();
+    let item = permissions::summary(&metadata).into_iter().find(|i| i.key == "library.write.metadata").unwrap();
+    assert!(!item.title.contains("pictures"), "details do not change pictures: {}", item.title);
+}
+
+#[test]
+fn set_art_needs_the_art_write_scope() {
+    let r = rig("[permissions.library]\nread = [\"games\", \"art\"]\nwrite = [\"metadata\"]\n");
+    r.host.games.lock().push(GameRecord { key: "alpha".into(), ..Default::default() });
+    let e = r.call("games.setArt", json!({ "games": [{ "key": "alpha", "cover": null }] }), 1).unwrap_err();
+    assert_eq!(e, "library.write.art permission is not granted");
+    assert!(r.host.art.lock().is_empty());
+}
+
+#[test]
+fn set_art_needs_no_gesture_and_answers_each_game_with_one_undo_entry() {
+    let (r, handle) = art_rig();
+    let got = r
+        .call(
+            "games.setArt",
+            json!({
+                "games": [
+                    { "key": "alpha", "cover": { "handle": handle, "rel": "covers/a.png" }, "hero": { "handle": handle, "rel": "notes.txt" }, "logo": { "handle": handle, "rel": "logos/a.png" } },
+                    { "key": "bravo", "cover": null },
+                ],
+                "label": "From my old library",
+            }),
+            0,
+        )
+        .unwrap();
+    assert_eq!(
+        got,
+        json!({ "games": [
+            { "key": "alpha", "set": ["cover"], "removed": [], "skipped": [
+                { "kind": "hero", "why": "notes.txt is not a PNG, JPEG, WebP or GIF picture" },
+                { "kind": "logo", "why": "there is no file logos/a.png" },
+            ] },
+            { "key": "bravo", "set": [], "removed": ["cover"], "skipped": [] },
+        ] })
+    );
+    r.call("library.setArt", json!({ "games": [{ "key": "alpha", "logo": null }] }), 0).unwrap();
+    let undo = r.broker.context("gate-demo").unwrap().undo.list();
+    assert_eq!(
+        undo.iter().map(|u| (u.label.as_str(), u.changes.len())).collect::<Vec<_>>(),
+        [("From my old library", 4), ("Imported pictures", 1)]
+    );
+}
+
+#[test]
+fn set_art_refuses_a_game_the_extension_may_not_see() {
+    let (r, handle) = art_rig();
+    let e = r
+        .call("games.setArt", json!({ "games": [{ "key": "alpha", "cover": { "handle": handle, "rel": "covers/a.png" } }, { "key": "secret", "cover": null }] }), 0)
+        .unwrap_err();
+    assert_eq!(e, "no game secret in the library");
+    assert!(r.host.art.lock().is_empty(), "nothing of the call is written");
+}
+
+#[test]
+fn set_art_refuses_a_handle_the_extension_does_not_hold() {
+    let (r, handle) = art_rig();
+    let e = r
+        .call("games.setArt", json!({ "games": [{ "key": "alpha", "cover": { "handle": handle, "rel": "covers/a.png" } }, { "key": "bravo", "hero": { "handle": "hnope", "rel": "a.png" } }] }), 0)
+        .unwrap_err();
+    assert_eq!(e, "game \"bravo\": hero: permission: unknown or revoked file handle \"hnope\"");
+    assert!(r.host.art.lock().is_empty(), "nothing of the call is written");
+}
+
+#[test]
+fn set_art_refuses_a_rel_outside_the_folder() {
+    let (r, handle) = art_rig();
+    let e =
+        r.call("games.setArt", json!({ "games": [{ "key": "alpha", "cover": { "handle": handle, "rel": "../a.png" } }] }), 0).unwrap_err();
+    assert_eq!(e, "game \"alpha\": cover: permission: parent traversal ('..') is not allowed");
+    assert!(r.host.art.lock().is_empty());
+}
+
+#[test]
+fn set_art_refuses_an_unknown_kind() {
+    let (r, handle) = art_rig();
+    let e = r
+        .call("games.setArt", json!({ "games": [{ "key": "alpha", "banner": { "handle": handle, "rel": "covers/a.png" } }] }), 0)
+        .unwrap_err();
+    assert!(e.starts_with("game \"alpha\": \"banner\" is not a kind of picture"), "{e}");
+    assert!(r.host.art.lock().is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn set_art_leaves_out_a_link_without_following_it() {
+    let (r, handle) = art_rig();
+    let outside = r.dir.path().join("outside.png");
+    std::fs::write(&outside, crate::art_import::tests::png(2, 2)).unwrap();
+    std::os::unix::fs::symlink(&outside, r.dir.path().join("old/covers/link.png")).unwrap();
+    let got = r
+        .call("games.setArt", json!({ "games": [{ "key": "alpha", "cover": { "handle": handle, "rel": "covers/link.png" } }] }), 0)
+        .unwrap();
+    assert_eq!(got["games"][0]["skipped"][0]["why"], "covers/link.png is a symbolic link, which Heronite does not follow");
 }

@@ -2,6 +2,7 @@
 #![allow(dead_code, reason = "the API of the extensions dialog, Settings → Extensions and the HUI renderers")]
 
 mod achievements_write;
+mod art_write;
 mod boot;
 mod data;
 mod dev;

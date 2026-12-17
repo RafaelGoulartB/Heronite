@@ -222,7 +222,7 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
         let what = match scope {
             LibraryWriteScope::Status => "games' statuses",
             LibraryWriteScope::Categories => "games' categories",
-            LibraryWriteScope::Metadata => "games' details (titles, descriptions, pictures)",
+            LibraryWriteScope::Metadata => "games' details (titles, descriptions, genres)",
             LibraryWriteScope::Favourite => "which games are favourites",
             LibraryWriteScope::Rating => "games' ratings",
             LibraryWriteScope::Notes => "your notes on games",
@@ -245,6 +245,17 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
                     Medium,
                     "Adds past play sessions and time played to games",
                     "shown in your statistics; never changes the sessions Heronite recorded; each import can be undone",
+                ));
+                continue;
+            }
+            // Pictures as the user's own choice would be, but never over one:
+            // read only from a folder the user picked (a permission of its own).
+            LibraryWriteScope::Art => {
+                out.push(item(
+                    key,
+                    Medium,
+                    "Gives games covers, backgrounds and logos",
+                    "only from folders you picked; never in place of a picture you chose; each import can be undone",
                 ));
                 continue;
             }

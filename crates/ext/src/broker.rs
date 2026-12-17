@@ -17,12 +17,13 @@ use serde_json::{json, Value};
 use crate::data_store::ExtDataStore;
 use crate::fs_broker::{
     parse_relative_components, ConfinedFsBroker, GestureGuard, ListOptions, UserGesture, DEFAULT_PROGRAM_DEPTH, DEFAULT_PROGRAM_RESULTS,
-    MAX_WRITE_BYTES,
+    MAX_READ_CHUNK, MAX_WRITE_BYTES,
 };
 use crate::hui::Tone;
 use crate::library_host::{
-    GameQuery, GameRecord, GridPolicyPatch, LibraryChange, LibraryHost, NotificationAction, NotificationRequest, PermissionRequest,
-    PickRequest, Question, QuestionAnswer, QuestionChoice, QuestionKind, SaveAsRequest, SideloadSpec, WebLoginRequest, MAX_QUERY_LIMIT,
+    ArtGift, GameQuery, GameRecord, GivenPicture, GridPolicyPatch, LibraryChange, LibraryHost, NotificationAction, NotificationRequest,
+    PermissionRequest, PickRequest, PictureSource, Question, QuestionAnswer, QuestionChoice, QuestionKind, SaveAsRequest, SideloadSpec,
+    WebLoginRequest, MAX_QUERY_LIMIT,
 };
 use crate::manifest::{DataScope, FileGrantTarget, LibraryCreateScope, LibraryReadScope, LibraryWriteScope, Manifest, PickKind};
 use crate::net_broker::{
@@ -428,6 +429,27 @@ impl RuntimeBroker {
                 let text = ctx.fs.read_text(&handle, rel).map_err(|e| e.to_string())?;
                 Ok(Value::String(text))
             }
+            "fs.readBytes" | "files.readBytes" => {
+                let handle = req_handle(&args, "handle")?;
+                let rel = opt_str(&args, "rel").unwrap_or("");
+                let offset = match args.get("offset") {
+                    None | Some(Value::Null) => 0,
+                    Some(o) => o.as_u64().ok_or("offset is a whole number of bytes from 0")?,
+                };
+                let length = match args.get("length") {
+                    None | Some(Value::Null) => MAX_READ_CHUNK,
+                    Some(l) => l.as_u64().ok_or(format!("length is a number of bytes from 1 to {MAX_READ_CHUNK} (2 MiB)"))?,
+                };
+                let chunk = ctx.fs.read_bytes(&handle, rel, offset, length).map_err(|e| e.to_string())?;
+                Ok(json!({
+                    "bytes": BASE64.encode(&chunk.bytes),
+                    "encoding": "base64",
+                    "size": chunk.size,
+                    "offset": chunk.offset,
+                    "length": chunk.bytes.len(),
+                    "eof": chunk.eof,
+                }))
+            }
             "fs.readJson" | "files.readJson" => {
                 let handle = req_handle(&args, "handle")?;
                 let rel = opt_str(&args, "rel").unwrap_or("");
@@ -728,6 +750,37 @@ impl RuntimeBroker {
                     ctx.undo.push(undo).map_err(|e| e.to_string())?;
                 }
                 Ok(crate::play_history::answer(&counts))
+            }
+            "games.setArt" | "library.setArt" => {
+                let declared = ctx.manifest.permissions.library.write.contains(&LibraryWriteScope::Art);
+                self.need(ctx, call, declared, "library.write.art")?;
+                let request = crate::art_import::request_of(&args)?;
+                for game in &request.games {
+                    self.need_visible(ctx, &game.key)?;
+                }
+                // Every file is checked before anything is written: a handle the
+                // extension does not hold refuses the whole call.
+                let mut gifts = Vec::with_capacity(request.games.len());
+                for game in request.games {
+                    let mut pictures = Vec::with_capacity(game.pictures.len());
+                    for picture in game.pictures {
+                        let source = match picture.source {
+                            None => PictureSource::TakeBack,
+                            Some((handle, rel)) => match ctx.fs.picture_file(&handle, &rel) {
+                                Ok(Ok(file)) => PictureSource::File(file),
+                                Ok(Err(why)) => PictureSource::Unusable(why),
+                                Err(e) => return Err(format!("game \"{}\": {}: {e}", crate::manifest::shown(&game.key), picture.kind)),
+                            },
+                        };
+                        pictures.push(GivenPicture { kind: picture.kind.to_owned(), source });
+                    }
+                    gifts.push(ArtGift { key: game.key, pictures });
+                }
+                let (undo, outcomes) = self.library.set_art(ext_id, &request.label, gifts)?;
+                if !undo.changes.is_empty() {
+                    ctx.undo.push(undo).map_err(|e| e.to_string())?;
+                }
+                Ok(crate::art_import::answer(&outcomes))
             }
             "games.addLocal" | "library.addLocal" => {
                 self.need(

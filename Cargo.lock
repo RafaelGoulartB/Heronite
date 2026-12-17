@@ -3816,6 +3816,7 @@ dependencies = [
  "heronite-images",
  "heronite-package",
  "heronite-platform",
+ "image",
  "log",
  "parking_lot",
  "regex",

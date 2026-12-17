@@ -196,6 +196,51 @@ pub struct HistoryCount {
     pub playtime_mins: u64,
 }
 
+/// Where a picture an extension gives a game (`games.setArt`) comes from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PictureSource {
+    /// A file inside a grant of the extension, its path checked by the broker.
+    File(crate::art_import::PictureFile),
+    /// The file named cannot be one (not there, a link, a folder): why.
+    Unusable(String),
+    /// `null`: the picture this extension gave the game is taken back.
+    TakeBack,
+}
+
+/// One kind of picture an extension gives a game: `kind` is one of
+/// [`crate::art_import::KINDS`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GivenPicture {
+    pub kind: String,
+    pub source: PictureSource,
+}
+
+/// The pictures an extension gives one game.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArtGift {
+    pub key: String,
+    pub pictures: Vec<GivenPicture>,
+}
+
+/// A picture of an [`ArtGift`] that was left out, and why.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkippedPicture {
+    pub kind: String,
+    pub why: String,
+}
+
+/// What a game has of an [`ArtGift`] once written: the kinds it now shows the
+/// extension's picture for, the ones taken back, and the ones left out.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtOutcome {
+    pub key: String,
+    pub set: Vec<String>,
+    pub removed: Vec<String>,
+    pub skipped: Vec<SkippedPicture>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PeriodStats {
@@ -559,6 +604,15 @@ pub trait LibraryHost: Send + Sync {
     fn add_sessions(&self, ext_id: &str, label: &str, games: Vec<PlayHistory>) -> Result<(UndoEntry, Vec<HistoryCount>), String> {
         let _ = (ext_id, label, games);
         Err("add_sessions unavailable".into())
+    }
+    /// Gives each game of `games` the pictures `ext_id` brings for it, copied
+    /// into Heronite's own art store, as one change the user can undo
+    /// (`label` names it): in place of the pictures Heronite found on its
+    /// own, never of one the user chose (or another extension gave), which
+    /// is left out with why, as is a file that is not a picture it shows.
+    fn set_art(&self, ext_id: &str, label: &str, games: Vec<ArtGift>) -> Result<(UndoEntry, Vec<ArtOutcome>), String> {
+        let _ = (ext_id, label, games);
+        Err("set_art unavailable".into())
     }
 
     // -- App Actions --

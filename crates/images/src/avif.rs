@@ -14,7 +14,7 @@ use rav1d::src::lib::{
     dav1d_send_data,
 };
 
-use crate::decode::{Channels, Raster, MAX_SOURCE_PIXELS};
+use crate::decode::{fits_source_pixels, Channels, Raster, MAX_SOURCE_PIXELS};
 use crate::error::{ImageError, Result};
 
 const BRANDS: [&[u8; 4]; 2] = [b"avif", b"avis"];
@@ -58,7 +58,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<Raster> {
     // buffer exists.
     let meta = avif.primary_item_metadata().map_err(failed)?;
     let (mw, mh) = (meta.max_frame_width.get(), meta.max_frame_height.get());
-    if u64::from(mw) * u64::from(mh) > MAX_SOURCE_PIXELS {
+    if !fits_source_pixels(mw, mh) {
         return Err(ImageError::Decode(format!("image too large ({mw}x{mh})")));
     }
     let color = Picture::decode(&avif.primary_item)?;
