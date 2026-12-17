@@ -18,6 +18,8 @@ const SEPARATOR: f32 = 9.;
 const PAD: f32 = 5.;
 const BORDER: f32 = 1.;
 const GAP: f32 = 4.;
+/// How long the pointer rests on a submenu's row before the submenu opens, as in Windows' own menus: crossing the row on the way to another one does not open it. A click opens it at once.
+const SUBMENU_DELAY: Duration = Duration::from_millis(300);
 /// How long the pointer may cross other rows on its way to an open submenu before the submenu closes.
 const SUBMENU_GRACE: Duration = Duration::from_millis(300);
 /// After a window lost the keyboard, how long to wait for the other one to get it (a click from the menu on its submenu) before closing both.
@@ -139,6 +141,8 @@ struct Menu {
     hot: Option<usize>,
     sub_hot: Option<usize>,
     keys_in_sub: bool,
+    /// The menu's row under the pointer.
+    pointer_on: Option<usize>,
     /// Counts the submenu's openings and closings, so a late one is dropped.
     sub_gen: u64,
     work: Rect,
@@ -174,6 +178,7 @@ pub fn open(cx: &mut App, menu: &TrayMenu, native: Rc<dyn Fn(&mut App)>) -> anyh
         hot: None,
         sub_hot: None,
         keys_in_sub: false,
+        pointer_on: None,
         sub_gen: 0,
         work,
         scale,
@@ -366,13 +371,25 @@ impl Menu {
     fn hover(&mut self, level: Level, i: usize, cx: &mut Context<Self>) {
         match level {
             Level::Main => {
+                self.pointer_on = Some(i);
                 if self.hot == Some(i) && !self.keys_in_sub {
                     return;
                 }
                 self.hot = Some(i);
                 self.keys_in_sub = false;
                 if matches!(self.rows.get(i), Some(Row::Submenu { .. })) {
-                    self.open_submenu(i, cx);
+                    // A click meanwhile (or closing the menu) has the last word.
+                    let gen = self.sub_gen;
+                    cx.spawn(async move |this, cx| {
+                        cx.background_executor().timer(SUBMENU_DELAY).await;
+                        this.update(cx, |m, cx| {
+                            if m.sub_gen == gen && m.pointer_on == Some(i) && m.hot == Some(i) && !m.keys_in_sub {
+                                m.open_submenu(i, cx);
+                            }
+                        })
+                        .ok();
+                    })
+                    .detach();
                 } else if self.open_sub.is_some() {
                     // On its way to the submenu the pointer may cross a row.
                     let gen = self.sub_gen;
@@ -397,6 +414,22 @@ impl Menu {
             }
         }
         cx.notify();
+    }
+
+    /// The pointer left row `i`.
+    fn unhover(&mut self, level: Level, i: usize) {
+        if level == Level::Main && self.pointer_on == Some(i) {
+            self.pointer_on = None;
+        }
+    }
+
+    /// A click on row `i`: a click on the row of the open submenu closes it.
+    fn click(&mut self, level: Level, i: usize, cx: &mut Context<Self>) {
+        if level == Level::Main && self.open_sub == Some(i) {
+            self.close_submenu(cx);
+        } else {
+            self.pick(level, i, cx);
+        }
     }
 
     fn open_submenu(&mut self, i: usize, cx: &mut Context<Self>) {
@@ -579,9 +612,7 @@ impl Pane {
         let on_hover = {
             let menu = menu.clone();
             move |hovered: &bool, _: &mut Window, cx: &mut App| {
-                if *hovered {
-                    menu.update(cx, |m, cx| m.hover(level, i, cx));
-                }
+                menu.update(cx, |m, cx| if *hovered { m.hover(level, i, cx) } else { m.unhover(level, i) });
             }
         };
         div()
@@ -597,7 +628,7 @@ impl Pane {
             .when(hot, |d| d.bg(theme::menu_item_hover()))
             .cursor_pointer()
             .on_hover(on_hover)
-            .on_click(move |_, _, cx| menu.update(cx, |m, cx| m.pick(level, i, cx)))
+            .on_click(move |_, _, cx| menu.update(cx, |m, cx| m.click(level, i, cx)))
             .when(pictures, |d| d.child(slot))
             .child(div().flex_1().min_w_0().truncate().child(label))
             .when(submenu, |d| d.child(icon(Icon::ChevronRight, px(18.), theme::text_muted())))

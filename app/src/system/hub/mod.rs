@@ -132,6 +132,11 @@ pub fn exit_if_idle(cx: &mut App) {
     }
 }
 
+/// Whether the app has a tray icon to stay in with its window closed.
+pub fn has_tray(cx: &App) -> bool {
+    cx.try_global::<Hub>().is_some_and(|h| h.0.borrow().has_tray())
+}
+
 /// Rebuilds the tray menu (its labels follow the interface language).
 pub fn refresh_tray(cx: &App) {
     if let Some(hub) = cx.try_global::<Hub>() {

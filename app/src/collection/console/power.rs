@@ -9,13 +9,16 @@ use crate::system::power::{self, PowerAction};
 
 impl CollectionView {
     pub(super) fn console_power_menu(&mut self, cx: &mut Context<Self>) {
-        let rows = vec![
+        let mut rows = vec![
             Row::action("suspend", tr!("Suspend")).icon(Icon::Moon),
             Row::action("reboot", tr!("Restart")).icon(Icon::Replay),
             Row::action("poweroff", tr!("Shut down")).icon(Icon::PowerSettingsNew),
             Row::action("logout", trc!("session", "Log out")).icon(Icon::Logout),
-            Row::action("quit", tr!("Quit Heronite")).icon(Icon::Close),
         ];
+        if crate::system::has_tray(cx) {
+            rows.push(Row::action("tray", tr!("Keep running in tray")).icon(Icon::VisibilityOff));
+        }
+        rows.push(Row::action("quit", tr!("Quit Heronite")).icon(Icon::Close));
         let sheet = cx.new(|_| Sheet::new(tr!("Power"), None, rows));
         let sub = cx.subscribe(&sheet, |this, _, ev: &SheetEvent, cx| {
             let SheetEvent::Activate(id) = ev;
@@ -25,6 +28,7 @@ impl CollectionView {
                 "reboot" => this.confirm_power(PowerAction::Reboot, cx),
                 "poweroff" => this.confirm_power(PowerAction::PowerOff, cx),
                 "logout" => this.confirm_power(PowerAction::LogOut, cx),
+                "tray" => crate::system::keep_in_tray(cx),
                 // Asks first when games run; not while this view is updating.
                 "quit" => cx.defer(crate::system::request_quit),
                 _ => {}

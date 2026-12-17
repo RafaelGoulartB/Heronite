@@ -8,7 +8,7 @@ use ksni::menu::{MenuItem, StandardItem, SubMenu};
 
 use heronite_i18n::tr;
 
-use super::common::{click_cmd, icon_images, menu_rows, show_hide, Row};
+use super::common::{click_cmd, icon_images, library_app_names, menu_rows, show_hide, Row};
 use super::TrayCmd;
 use crate::system::settings::TrayGames;
 
@@ -92,7 +92,9 @@ impl ksni::Tray for HeroniteTray {
             }
             .into()
         };
-        menu_rows(&TrayGames::load(&self.data_paths, self.max_recent), open)
+        let library = library_app_names(&self.data_paths);
+        let games = TrayGames::load(&self.data_paths).shown(self.max_recent, |app| library.as_ref().is_none_or(|l| l.contains(app)));
+        menu_rows(&games, open)
             .into_iter()
             .map(|row| match row {
                 Row::Recent { app_name, title } => game(app_name, &title),
