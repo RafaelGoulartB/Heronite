@@ -1132,7 +1132,7 @@ impl CollectionView {
     pub(super) fn offer_stats_data(&self, cx: &mut Context<Self>) {
         let (Some(lib), Some(view)) = (self.lib.clone(), self.pages.stats.clone()) else { return };
         let Ok(view) = view.downcast::<pages::stats::StatsPage>() else { return };
-        view.update(cx, |p, cx| p.set_library(lib, &self.cover_chains, &self.stage_chains, cx));
+        view.update(cx, |p, cx| p.set_library(lib, self.art.clone(), cx));
     }
 
     /// Shows the Statistics page with the Year in review of this year.

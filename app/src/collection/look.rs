@@ -68,8 +68,8 @@ impl CollectionView {
         };
         let (w, h) = ACCENT_SAMPLE;
         let id: SharedString = format!("a:{key}").into();
-        let chains = &self.cover_chains;
-        let img = self.images.get_or_request(&id, || chains.get(&key).cloned().unwrap_or_default(), w, h, Variant::Cover, 200);
+        let art = &self.art;
+        let img = self.images.get_or_request(&id, || art.cover(&key), w, h, Variant::Cover, 200);
         // Keep the last colour while the next one loads.
         if let Some(rgb) = img.as_ref().and_then(|img| img.as_bytes(0)).and_then(accent_from_bgra) {
             theme::set_game_accent(Some(rgb));
@@ -101,11 +101,11 @@ impl CollectionView {
     }
 
     pub(super) fn stage_source(&self, key: &SharedString) -> Option<(String, Vec<ImageRef>)> {
-        let art = || ("art".to_string(), self.stage_chains.get(key).cloned().unwrap_or_default());
+        let art = || ("art".to_string(), self.art.stage(key));
         Some(match theme::appearance().background {
             BackgroundSource::GameArt => art(),
             BackgroundSource::Solid => return None,
-            BackgroundSource::Cover => ("cover".into(), self.cover_chains.get(key).cloned().unwrap_or_default()),
+            BackgroundSource::Cover => ("cover".into(), self.art.cover(key)),
             BackgroundSource::Screenshot => {
                 let shots = &self.shots.items;
                 if self.shots.game.as_ref() != Some(key) || shots.is_empty() {

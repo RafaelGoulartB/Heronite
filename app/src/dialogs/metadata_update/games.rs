@@ -79,7 +79,8 @@ impl MetadataUpdate {
             self.chosen().iter().take(STRIP).map(|g| heronite_data::library::metadata_key(&g.runner, &g.app_name)).collect();
         let mut row = div().flex().items_center().gap(px(5.));
         for key in keys {
-            let src = self.games.covers.get(&key).and_then(|chain| self.covers.get_chain(&format!("mu:{key}"), chain, 24., 32., scale));
+            let chain = self.games.art.cover_by_metadata_key(&key);
+            let src = (!chain.is_empty()).then(|| self.covers.get_chain(&format!("mu:{key}"), &chain, 24., 32., scale)).flatten();
             row = row.child(crate::services::widgets::cover_box(src, 24., 32.).rounded(px(4.)));
         }
         let n = self.chosen().len();

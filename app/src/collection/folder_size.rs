@@ -18,7 +18,7 @@ const SETTLE: Duration = Duration::from_millis(300);
 impl CollectionView {
     /// Measures the focused game when its store gave no install size.
     pub(super) fn load_folder_size(&mut self, key: SharedString, game: Arc<CollectionGame>, cx: &mut Context<Self>) {
-        if game.details.install_size.as_deref().is_some_and(|s| !s.is_empty() && s != "0") || self.facts.folders.is_empty() {
+        if game.install_size().is_some() || self.facts.folders.is_empty() {
             return;
         }
         let generation = self.facts.size_generation.clone();
@@ -95,7 +95,7 @@ fn measure(
 fn holds_other_games(dir: &Path, game: &CollectionGame, lib: Option<&Library>) -> bool {
     let Some(lib) = lib else { return false };
     lib.games.iter().filter(|g| g.key != game.key).any(|g| {
-        [g.details.install_path.as_deref(), g.game.install.install_path.as_deref()]
+        [g.install_path(), g.game.install.install_path.as_deref()]
             .into_iter()
             .flatten()
             .filter(|p| !p.trim().is_empty())

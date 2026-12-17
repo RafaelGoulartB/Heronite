@@ -106,13 +106,13 @@ fn clock(secs: u64) -> String {
 /// "Remedy Entertainment · 2019 · Action, Adventure".
 fn about_line(g: &CollectionGame) -> String {
     let mut parts = Vec::new();
-    if let Some(dev) = g.details.developers.first() {
-        parts.push(dev.clone());
+    if let Some(dev) = g.developers().into_iter().next() {
+        parts.push(dev.into_owned());
     }
     if let Some(year) = heronite_data::organize::release_year(g) {
         parts.push(year.to_string());
     }
-    let genres: Vec<&str> = g.details.genres.iter().take(2).map(String::as_str).collect();
+    let genres: Vec<&str> = g.genres().into_iter().take(2).collect();
     if !genres.is_empty() {
         parts.push(genres.join(", "));
     }
@@ -228,9 +228,12 @@ impl CollectionView {
     fn now_playing_glass(&mut self, key: &SharedString, window: &Window) -> Option<Arc<RenderImage>> {
         let (w, h) = backdrop_size(window);
         let size = ((w / 6).max(1), (h / 6).max(1));
-        let chain = self.stage_chains.get(key).filter(|c| !c.is_empty())?.clone();
+        if !self.art.has_stage(key) {
+            return None;
+        }
         let id = backdrop_id(Some(key), "glass", size, 8.);
-        self.images.get_or_request(&id, || chain, size.0, size.1, Variant::Stage { blur_px: 8., saturation: 1.2 }, 900)
+        let art = &self.art;
+        self.images.get_or_request(&id, || art.stage(key), size.0, size.1, Variant::Stage { blur_px: 8., saturation: 1.2 }, 900)
     }
 
     pub(super) fn render_now_playing(&mut self, key: &SharedString, id: u64, window: &mut Window) -> Vec<AnyElement> {

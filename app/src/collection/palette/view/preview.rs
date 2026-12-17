@@ -1,18 +1,15 @@
-use std::collections::HashMap;
-use std::rc::Rc;
-
 use futures::StreamExt;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::{AppPaths, DataPaths};
 use heronite_i18n::tr;
-use heronite_images::{ImageRef, Variant};
+use heronite_images::Variant;
 
 use super::super::launcher;
 use super::super::sources::{Entry, GameBits, GameCard, Kind};
 use super::{Mode, PaletteView};
 use crate::icons::Icon;
-use crate::images::ImageStore;
+use crate::images::{ArtChains, ImageStore};
 use crate::theme;
 use crate::ui::controls::kbd;
 use crate::ui::icon;
@@ -26,25 +23,27 @@ const COVER_H: f32 = 168.;
 
 /// The listed games' covers, loaded at the sizes they are drawn.
 pub(super) struct Covers {
-    /// Each game's cover chain (`art::card_cover`), by key.
-    chains: Rc<HashMap<SharedString, Vec<ImageRef>>>,
+    art: ArtChains,
     data_paths: DataPaths,
     store: Option<ImageStore>,
 }
 
 impl Covers {
-    pub fn new(chains: Rc<HashMap<SharedString, Vec<ImageRef>>>, data_paths: DataPaths) -> Self {
-        Self { chains, data_paths, store: None }
+    pub fn new(art: ArtChains, data_paths: DataPaths) -> Self {
+        Self { art, data_paths, store: None }
     }
 
-    pub fn set_chains(&mut self, chains: Rc<HashMap<SharedString, Vec<ImageRef>>>) {
-        self.chains = chains;
+    pub fn set_art(&mut self, art: ArtChains) {
+        self.art = art;
     }
 }
 
 impl PaletteView {
     pub(super) fn cover(&mut self, key: &str, w: f32, h: f32, scale: f32, priority: i32, cx: &mut Context<Self>) -> Option<ImageSource> {
-        let chain = self.covers.chains.get(key)?.clone();
+        let chain = self.covers.art.cover(key);
+        if chain.is_empty() {
+            return None;
+        }
         if self.covers.store.is_none() {
             let paths = &self.covers.data_paths;
             let (store, mut rx) = ImageStore::new(paths.images_cache_dir(), &AppPaths::for_data(paths));

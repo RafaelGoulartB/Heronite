@@ -74,7 +74,7 @@ pub(crate) fn items(ctx: &Ctx, lib: &Library, listed: &[Item], walked: &SizeCach
 
 fn game_paths(g: &CollectionGame) -> Vec<PathBuf> {
     let meta = g.meta.as_deref();
-    [g.details.install_path.as_deref(), g.game.install.install_path.as_deref(), g.game.install.executable.as_deref()]
+    [g.install_path(), g.game.install.install_path.as_deref(), g.game.install.executable.as_deref()]
         .into_iter()
         .flatten()
         .chain(meta.and_then(|m| m.selected_rom_path.as_deref()))

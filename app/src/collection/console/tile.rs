@@ -118,12 +118,9 @@ impl CollectionView {
         let s = kit::scale() * window.scale_factor();
         let (pw, ph) = ((w * s).round() as u32, (h * s).round() as u32);
         let id: SharedString = format!("cw:{key}:{pw}x{ph}").into();
-        if self.stage_chains.get(key).is_some_and(|c| !c.is_empty()) && !self.images.is_failed(&id) {
-            let chains = &self.stage_chains;
-            return self
-                .images
-                .get_or_request(&id, || chains.get(key).cloned().unwrap_or_default(), pw, ph, Variant::Cover, priority)
-                .map(ImageSource::Render);
+        if self.art.has_stage(key) && !self.images.is_failed(&id) {
+            let art = &self.art;
+            return self.images.get_or_request(&id, || art.stage(key), pw, ph, Variant::Cover, priority).map(ImageSource::Render);
         }
         self.cover(key, w * kit::scale(), h * kit::scale(), window.scale_factor(), priority)
     }

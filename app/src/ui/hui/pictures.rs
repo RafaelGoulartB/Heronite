@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::rc::Rc;
 use std::sync::Arc;
 
 use futures::StreamExt;
@@ -8,7 +7,7 @@ use heronite_data::{AppPaths, Library};
 use heronite_images::{ImageRef, Variant};
 
 use super::image::{self, HuiImageSource};
-use crate::images::ImageStore;
+use crate::images::{ArtChains, ImageStore};
 
 /// Cover of a `GameGrid` card, logical px.
 pub const GAME_COVER_W: f32 = 36.;
@@ -17,7 +16,7 @@ pub const GAME_COVER_H: f32 = 48.;
 pub struct HuiPictures {
     store: ImageStore,
     scale: f32,
-    chains: Rc<HashMap<SharedString, Vec<ImageRef>>>,
+    art: ArtChains,
     lib: Option<Arc<Library>>,
     /// `ext_id|src` resolved once (resolving an asset looks at the disk).
     resolved: HashMap<String, HuiImageSource>,
@@ -40,11 +39,11 @@ pub fn pictures(cx: &mut App) -> Option<Entity<HuiPictures>> {
 }
 
 /// The Collection hands over its library and cover chains (cheap: nothing is copied when they are the ones it handed last).
-pub fn sync_library(lib: Option<&Arc<Library>>, chains: &Rc<HashMap<SharedString, Vec<ImageRef>>>, cx: &mut App) {
+pub fn sync_library(lib: Option<&Arc<Library>>, art: &ArtChains, cx: &mut App) {
     let Some(p) = pictures(cx) else { return };
     let same = {
         let read = p.read(cx);
-        Rc::ptr_eq(&read.chains, chains)
+        read.art.same_as(art)
             && match (&read.lib, lib) {
                 (Some(a), Some(b)) => Arc::ptr_eq(a, b),
                 (None, None) => true,
@@ -53,7 +52,7 @@ pub fn sync_library(lib: Option<&Arc<Library>>, chains: &Rc<HashMap<SharedString
     };
     if !same {
         p.update(cx, |p, _| {
-            p.chains = chains.clone();
+            p.art = art.clone();
             p.lib = lib.cloned();
         });
     }
@@ -82,7 +81,7 @@ impl HuiPictures {
             }
         })
         .detach();
-        Self { store, scale: 1., chains: Rc::default(), lib: None, resolved: HashMap::new() }
+        Self { store, scale: 1., art: ArtChains::default(), lib: None, resolved: HashMap::new() }
     }
 
     /// Call from a view's `render` (needs the window for the scale and for freeing the textures that left).
@@ -115,8 +114,9 @@ impl HuiPictures {
                 }),
             ),
             HuiImageSource::GameArt(key) => {
-                let chain = self.chains.get(key.as_str()).cloned().unwrap_or_default();
-                (format!("hg:{key}"), Box::new(move || chain))
+                let art = self.art.clone();
+                let k = key.clone();
+                (format!("hg:{key}"), Box::new(move || art.cover(&k)))
             }
             HuiImageSource::None => return None,
         };

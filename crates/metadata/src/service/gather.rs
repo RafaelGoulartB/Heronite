@@ -53,6 +53,7 @@ fn missed(sources: &SourceRegistry, unreachable: &[String], fields: Option<&[Str
 }
 
 pub(super) type SteamTagsCache = parking_lot::Mutex<Option<(Option<SystemTime>, Arc<SteamTagsFile>)>>;
+pub(super) type LocalMetaCache = parking_lot::Mutex<Option<(Option<(SystemTime, u64)>, Arc<LocalMetaFile>)>>;
 
 /// The games of each source the lookups must use: the record's pinned
 /// ones, changed by the arguments' `pins` and `unlinks`.
@@ -84,6 +85,20 @@ impl MetadataService {
         fields.iter().filter(|f| d.provides(f) && sources.field_order(settings, f).contains(&d.id)).cloned().collect()
     }
 
+    fn local_meta_file(&self) -> Option<Arc<LocalMetaFile>> {
+        let path = self.paths.local_meta();
+        let stamp = std::fs::metadata(&path).ok().and_then(|m| Some((m.modified().ok()?, m.len())));
+        let mut cache = self.local_meta.lock();
+        if let Some((saved, file)) = cache.as_ref() {
+            if *saved == stamp {
+                return Some(file.clone());
+            }
+        }
+        let file = Arc::new(json_store::read::<LocalMetaFile>(&path).ok()?);
+        *cache = Some((stamp, file.clone()));
+        Some(file)
+    }
+
     pub(super) fn source_game(
         &self,
         sources: &SourceRegistry,
@@ -91,11 +106,9 @@ impl MetadataService {
         current: Option<&CollectionGameMetadata>,
     ) -> SourceGame {
         let has_steam_id = args.steam_app_id.as_deref().is_some_and(|s| !s.is_empty());
-        let overlay = (!has_steam_id || sources.needs_overlay())
-            .then(|| json_store::read::<LocalMetaFile>(&self.paths.local_meta()).ok())
-            .flatten()
-            .and_then(|mut file| file.games.shift_remove(&args.app_name));
-        let mut game = SourceGame::new(args, overlay.as_ref(), current.map_or(&[], |md| md.platforms.as_slice()));
+        let file = (!has_steam_id || sources.needs_overlay()).then(|| self.local_meta_file()).flatten();
+        let overlay = file.as_deref().and_then(|f| f.games.get(&args.app_name));
+        let mut game = SourceGame::new(args, overlay, current.map_or(&[], |md| md.platforms.as_slice()));
         game.year = current.and_then(|md| release_year(md.release_date.as_deref()));
         game
     }

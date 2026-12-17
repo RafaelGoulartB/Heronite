@@ -456,7 +456,8 @@ impl CollectionView {
         let last = self.console_last_played(g).as_deref().and_then(played_ago).unwrap_or_else(|| tr!("Never").to_string());
         let beat =
             self.wiki.hltb(&g.title, &g.game.title).map(|h| h.main_story).filter(|h| *h > 0.).map_or_else(|| "\u{2014}".into(), hours_text);
-        let genres = if g.details.genres.is_empty() { "\u{2014}".to_string() } else { g.details.genres.join(", ") };
+        let genre_list = g.genres();
+        let genres = if genre_list.is_empty() { "\u{2014}".to_string() } else { genre_list.join(", ") };
         let overview = theme.hero.overview.then(|| self.console_overview(&g.key)).flatten();
         let panel = div()
             .relative()

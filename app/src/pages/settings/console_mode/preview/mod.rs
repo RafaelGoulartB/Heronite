@@ -9,11 +9,12 @@ use gpui_kit::*;
 use heronite_data::console_theme::{
     parse_hex, BackgroundSource, ConsoleFont, ConsoleTheme, Corners, GamePage, HintStyle, Hints, Side, TabBar, TileShape, TileSize,
 };
+use heronite_data::cover_family::CoverFamily;
 use heronite_data::Library;
 use heronite_images::ImageRef;
-use std::collections::HashMap;
 
 use crate::console::look::{ACCENTS, INK};
+use crate::images::ArtChains;
 use crate::services::widgets::Covers;
 use crate::theme;
 
@@ -33,26 +34,26 @@ pub(super) struct Sample {
 
 /// The games the pictures show: the ones played last that have a cover,
 /// then any with a cover.
-pub(super) fn samples(
-    lib: &Library,
-    chains: &HashMap<SharedString, Vec<ImageRef>>,
-    stages: &HashMap<SharedString, Vec<ImageRef>>,
-    wide_covers: &HashMap<SharedString, Vec<ImageRef>>,
-) -> Vec<Sample> {
-    let mut games: Vec<_> = lib
-        .games
-        .iter()
-        .filter(|g| !g.hidden)
-        .filter_map(|g| {
-            let key = SharedString::from(g.key.clone());
-            let cover = chains.get(&key).filter(|c| !c.is_empty())?.clone();
-            let art = stages.get(&key).filter(|c| !c.is_empty()).cloned().unwrap_or_else(|| cover.clone());
-            let wide = wide_covers.get(&key).filter(|c| !c.is_empty()).map(|w| w.iter().chain(&art).cloned().collect()).unwrap_or_default();
-            Some((g.last_played.clone().unwrap_or_default(), Sample { key, title: g.title.clone().into(), cover, art, wide }))
-        })
-        .collect();
-    games.sort_by(|a, b| b.0.cmp(&a.0));
-    games.into_iter().take(SAMPLES).map(|(_, s)| s).collect()
+pub(super) fn samples(lib: &Library, chains: &ArtChains) -> Vec<Sample> {
+    let mut order: Vec<usize> = (0..lib.games.len()).filter(|&i| !lib.games[i].hidden).collect();
+    order.sort_by(|&a, &b| lib.games[b].last_played.as_deref().cmp(&lib.games[a].last_played.as_deref()));
+    let mut out = Vec::with_capacity(SAMPLES);
+    for i in order {
+        if out.len() >= SAMPLES {
+            break;
+        }
+        let g = &lib.games[i];
+        let cover = chains.cover(&g.key);
+        if cover.is_empty() {
+            continue;
+        }
+        let stage = chains.stage(&g.key);
+        let art = if !stage.is_empty() { stage } else { cover.clone() };
+        let own_wide = chains.family_own(CoverFamily::Wide, &g.key);
+        let wide = if !own_wide.is_empty() { own_wide.into_iter().chain(art.iter().cloned()).collect() } else { Vec::new() };
+        out.push(Sample { key: g.key.clone().into(), title: g.title.clone().into(), cover, art, wide });
+    }
+    out
 }
 
 pub(super) struct Art<'a> {

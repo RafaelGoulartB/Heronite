@@ -246,7 +246,7 @@ impl CollectionView {
         let (pick, variant, tag, mut id): (Pick, Variant, Cow<'static, str>, Option<SharedString>) = match theme.background.source {
             BackgroundSource::Solid | BackgroundSource::GameColour => return None,
             BackgroundSource::Art => {
-                let art_id = self.stage_chains.get(key).is_some_and(|c| !c.is_empty()).then(|| backdrop_id(Some(key), "art", size, blur));
+                let art_id = self.art.has_stage(key).then(|| backdrop_id(Some(key), "art", size, blur));
                 match art_id {
                     Some(id) if !self.images.is_failed(&id) => (Pick::Stage, plain, "art".into(), Some(id)),
                     // No wide art: the cover, blurred, rather than nothing.
@@ -276,10 +276,10 @@ impl CollectionView {
         };
         let owner = (theme.background.source != BackgroundSource::Image).then_some(key.as_ref());
         let id = id.take().unwrap_or_else(|| backdrop_id(owner, &tag, size, blur));
-        let (stage, covers) = (&self.stage_chains, &self.cover_chains);
+        let art = &self.art;
         let chain = || match pick {
-            Pick::Stage => stage.get(key).cloned().unwrap_or_default(),
-            Pick::Cover => covers.get(key).cloned().unwrap_or_default(),
+            Pick::Stage => art.stage(key),
+            Pick::Cover => art.cover(key),
             Pick::Own(r) => vec![r],
         };
         self.images.get_or_request(&id, chain, size.0, size.1, variant, 1000)
@@ -294,7 +294,7 @@ impl CollectionView {
         let size = backdrop_size(window);
         let blur = f32::from(theme.background.blur);
         let (owner, tag, chain): (Option<&str>, Cow<'static, str>, Vec<ImageRef>) = match theme.background.source {
-            BackgroundSource::Art => (Some(key.as_ref()), "art".into(), self.stage_chains.get(key).cloned().unwrap_or_default()),
+            BackgroundSource::Art => (Some(key.as_ref()), "art".into(), self.art.stage(key)),
             BackgroundSource::Image => {
                 let src = theme.background.image.trim();
                 if src.is_empty() || src.starts_with("http://") || src.starts_with("https://") {

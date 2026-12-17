@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 use anyhow::{anyhow, bail, Result};
@@ -184,13 +184,20 @@ pub fn import_from(paths: &DataPaths, read: LibraryRead, steam_bin: Option<&str>
     let family: Vec<SteamOwnedGame> = family.into_iter().filter(|g| g.share.is_some() && !owned_ids.contains(&g.app_id)).collect();
     let family_ids: HashSet<String> = family.iter().map(|g| g.app_id.clone()).collect();
     let mut report = ImportReport { owned: owned.len(), family: family.len(), ..Default::default() };
-    json_store::update::<SteamOwnedFile, _>(&paths.steam_owned(), |f| {
-        f.games = owned.clone();
-        f.family = family.clone();
-        f.updated_at = Some(chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
-        f.source = Some(source);
-        Ok(())
-    })?;
+    // Avoid rewriting `steam_owned.json` on periodic 10-minute reads when the
+    // library is unchanged; rewriting `updatedAt` alone trips the UI disk
+    // watcher and forces an unnecessary full library reload.
+    let existing = SteamOwnedFile::read(paths);
+    if existing.games != owned || existing.family != family || existing.source != Some(source) || existing.updated_at.is_none() {
+        json_store::update::<SteamOwnedFile, _>(&paths.steam_owned(), |f| {
+            f.games = owned.clone();
+            f.family = family.clone();
+            f.updated_at = Some(chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
+            f.source = Some(source);
+            Ok(())
+        })?;
+    }
+    drop(existing);
 
     let metas: LocalMetaFile = json_store::read(&paths.local_meta())?;
     // Family entries whose game is neither shared nor owned any more.
@@ -206,11 +213,14 @@ pub fn import_from(paths: &DataPaths, read: LibraryRead, steam_bin: Option<&str>
     let mut known: HashSet<String> =
         metas.games.values().filter(|m| !gone.contains(&m.app_name)).filter_map(|m| m.steam_app_id.clone()).collect();
     known.extend(metas.games.keys().filter(|k| !gone.contains(*k)).filter_map(|k| k.strip_prefix("steam_")).map(str::to_string));
-    let lib = Library::load_with(paths, true)?;
-    known.extend(lib.games.iter().filter_map(|g| g.steam_link.as_ref().map(|l| l.app_id.clone())));
-    known.extend(
-        lib.games.iter().filter(|g| !gone.contains(&g.app_name)).filter_map(|g| g.app_name.strip_prefix("steam_").map(str::to_string)),
-    );
+    drop(metas);
+    {
+        let lib = Library::load_with(paths, true)?;
+        known.extend(lib.games.iter().filter_map(|g| g.steam_link.as_ref().map(|l| l.app_id.clone())));
+        known.extend(
+            lib.games.iter().filter(|g| !gone.contains(&g.app_name)).filter_map(|g| g.app_name.strip_prefix("steam_").map(str::to_string)),
+        );
+    }
 
     let statuses = heronite_data::status::load_statuses(paths).unwrap_or_else(|_| heronite_data::status::default_statuses());
     // A Family game shared again gets back the status it left with: its
@@ -295,14 +305,15 @@ pub fn import_from(paths: &DataPaths, read: LibraryRead, steam_bin: Option<&str>
 
     // Play time of the Steam entries (new ones included): the account's own
     // time, shared games included.
+    let by_app_id: HashMap<&str, &SteamOwnedGame> = owned.iter().chain(&family).map(|g| (g.app_id.as_str(), g)).collect();
     let metas: LocalMetaFile = json_store::read(&paths.local_meta())?;
     let entries: Vec<(String, &SteamOwnedGame)> = metas
         .games
         .values()
         .filter(|m| m.launch_kind == "steam-uri")
         .filter_map(|m| {
-            let id = m.steam_app_id.as_ref()?;
-            Some((m.app_name.clone(), owned.iter().chain(&family).find(|g| &g.app_id == id)?))
+            let id = m.steam_app_id.as_deref()?;
+            Some((m.app_name.clone(), *by_app_id.get(id)?))
         })
         .collect();
     report.playtime = sync_playtime(paths, &entries)?;
@@ -608,5 +619,18 @@ mod tests {
         let read = LibraryRead { owned: Vec::new(), family: vec![shared("870780", "Control", false, 0)] };
         import(&paths, read, None).unwrap();
         assert_eq!(Library::load(&paths).unwrap().get("sideload_steam_870780").unwrap().status_id, "not-played");
+    }
+
+    #[test]
+    fn unchanged_reimport_does_not_rewrite_steam_owned_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let read = LibraryRead { owned: vec![owned("620", "Portal 2", true, 60, None)], family: Vec::new() };
+        import(&paths, read.clone(), None).unwrap();
+        let first_mtime = json_store::mtime(&paths.steam_owned());
+        std::thread::sleep(std::time::Duration::from_millis(25));
+        let report = import(&paths, read, None).unwrap();
+        assert!(!report.changed());
+        assert_eq!(json_store::mtime(&paths.steam_owned()), first_mtime, "no-op sync must not trip disk watchers");
     }
 }

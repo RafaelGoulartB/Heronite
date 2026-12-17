@@ -111,9 +111,9 @@ pub(super) fn derive(st: &Stats, lib: &Library, shots: Option<&HashMap<usize, Ve
     let mut beaten = Vec::new();
     for g in &st.games {
         let Some(game) = lib.games.get(g.game) else { continue };
-        let names: Vec<&String> = game.details.genres.iter().take(3).collect();
+        let names: Vec<&str> = game.genres().into_iter().take(3).collect();
         for name in &names {
-            *genres.entry((*name).clone()).or_default() += g.secs / names.len() as f64;
+            *genres.entry((*name).to_owned()).or_default() += g.secs / names.len() as f64;
         }
         *sources.entry(game.source_label).or_default() += g.secs;
         let slug = slug_of.get(game.status_id.as_str()).copied().unwrap_or(game.status_id.as_str());

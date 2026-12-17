@@ -435,12 +435,9 @@ fn games(d: &mut SettingsPage, column: f32, window: &mut Window, cx: &mut Contex
         let Kind::Game { key } = &item.kind else { continue };
         let days = days_since(item.last_played.as_deref());
         let old = stale(days);
-        let cover = d
-            .storage
-            .chains
-            .get(key.as_str())
-            .cloned()
-            .and_then(|chain| d.storage.covers.as_mut()?.get_chain(&format!("st:{key}"), &chain, 30., 40., scale));
+        let chain = d.storage.art.cover(key.as_str());
+        let cover =
+            (!chain.is_empty()).then(|| d.storage.covers.as_mut()?.get_chain(&format!("st:{key}"), &chain, 30., 40., scale)).flatten();
         let source = item.source.clone().map(|s| format!("{s} \u{b7} ")).unwrap_or_default();
         let content = div()
             .flex()
@@ -521,8 +518,11 @@ fn treemap(d: &mut SettingsPage, games: &[Item], width: f32, window: &mut Window
             continue;
         };
         let Kind::Game { key } = &item.kind else { continue };
-        let chain = d.storage.stages.get(key.as_str()).filter(|c| !c.is_empty()).or_else(|| d.storage.chains.get(key.as_str())).cloned();
-        let art = chain.and_then(|c| d.storage.covers.as_mut()?.get_art(&format!("st-tile:{key}"), &c, w.max(1.), h.max(1.), scale));
+        let stage = d.storage.art.stage(key.as_str());
+        let chain = if !stage.is_empty() { stage } else { d.storage.art.cover(key.as_str()) };
+        let art = (!chain.is_empty())
+            .then(|| d.storage.covers.as_mut()?.get_art(&format!("st-tile:{key}"), &chain, w.max(1.), h.max(1.), scale))
+            .flatten();
         let on = hovered.as_ref().is_some_and(|h| h.id == item.id);
         let label = h >= 46. && w >= 76.;
         area = area.child(
@@ -625,8 +625,9 @@ fn leading(d: &mut SettingsPage, item: &Item, scale: f32) -> AnyElement {
     if !keys.is_empty() {
         let mut stack = div().relative().flex_none().w(px(32. + 10. * (keys.len() as f32 - 1.))).h(px(40.));
         for (i, key) in keys.iter().enumerate() {
-            let chain = d.storage.chains.get(key.as_str()).cloned();
-            let src = chain.and_then(|c| d.storage.covers.as_mut()?.get_chain(&format!("st:{key}"), &c, 30., 40., scale));
+            let chain = d.storage.art.cover(key.as_str());
+            let src =
+                (!chain.is_empty()).then(|| d.storage.covers.as_mut()?.get_chain(&format!("st:{key}"), &chain, 30., 40., scale)).flatten();
             stack = stack
                 .child(cover_box(src, 30., 40.).absolute().left(px(10. * i as f32)).top_0().border_1().border_color(theme::black_a(0.6)));
         }

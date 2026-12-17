@@ -313,8 +313,8 @@ impl CollectionView {
             .child(
                 row()
                     .child(fact_cell(tr!("Release year"), value(release_year(g).map_or_else(dash, |y| y.to_string()))))
-                    .child(fact_cell(tr!("Genre"), value(g.details.genres.first().cloned().unwrap_or_else(dash))))
-                    .child(fact_cell(tr!("Rating"), value(g.details.critic_score.map_or_else(dash, |s| format!("{s:.0}"))))),
+                    .child(fact_cell(tr!("Genre"), value(g.genres().first().map(|s| (*s).to_owned()).unwrap_or_else(dash))))
+                    .child(fact_cell(tr!("Rating"), value(g.critic_score().map_or_else(dash, |s| format!("{s:.0}"))))),
             )
             .child(
                 row()
@@ -326,7 +326,10 @@ impl CollectionView {
                             None => value(dash()),
                         },
                     ))
-                    .child(fact_cell(tr!("Developer"), value(g.details.developers.first().cloned().unwrap_or_else(dash)))),
+                    .child(fact_cell(
+                        tr!("Developer"),
+                        value(g.developers().into_iter().next().map(std::borrow::Cow::into_owned).unwrap_or_else(dash)),
+                    )),
             );
         let overview = theme.hero.overview.then(|| self.console_overview(&g.key)).flatten();
         let frame = div()

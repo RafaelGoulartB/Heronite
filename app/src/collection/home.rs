@@ -40,7 +40,7 @@ impl CollectionView {
             }
         }
         // The library came in (or got its first art) after the Home showed.
-        let pool = self.stage_chains.len();
+        let pool = self.art.game_count();
         if self.home.art_pool != pool && !self.home.art.as_ref().is_some_and(|k| self.has_stage_art(k)) {
             self.home.art_pool = pool;
             self.home_pick();
@@ -62,14 +62,14 @@ impl CollectionView {
     }
 
     fn has_stage_art(&self, key: &SharedString) -> bool {
-        self.stage_chains.get(key).is_some_and(|c| !c.is_empty())
+        self.art.has_stage(key)
     }
 
     /// Another game's art and another screenshot than the ones on screen.
     fn home_pick(&mut self) {
-        let keys: Vec<&SharedString> = self.stage_chains.iter().filter(|(_, c)| !c.is_empty()).map(|(k, _)| k).collect();
-        self.home.art_pool = self.stage_chains.len();
-        self.home.art = pick(&keys, self.home.art.as_ref().as_ref()).map(|k| (*k).clone());
+        let keys = self.art.stage_keys();
+        self.home.art_pool = self.art.game_count();
+        self.home.art = pick(&keys, self.home.art.as_ref()).cloned();
         self.home.shot = pick(&self.home.shots, self.home.shot.as_ref()).cloned();
     }
 
@@ -144,7 +144,7 @@ impl CollectionView {
             }
             HomeBackground::RandomArt | HomeBackground::RandomScreenshot => {
                 let key = self.home.art.as_ref()?;
-                Some((format!("art:{key}"), self.stage_chains.get(key).cloned().unwrap_or_default()))
+                Some((format!("art:{key}"), self.art.stage(key)))
             }
         }
     }

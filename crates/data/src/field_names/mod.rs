@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 pub use similar::similar_groups;
 
-use crate::collection::{FacetItem, FacetKind, GameFacets};
+use crate::collection::{FacetInterner, FacetItem, FacetKind, GameFacets};
 use crate::json_store;
 use crate::library::CollectionGame;
 use crate::models::{CollectionGameMetadata, Extra, MetadataFile};
@@ -153,12 +153,32 @@ impl NameRules {
         if self.map.is_empty() {
             return;
         }
+        let mut interner = FacetInterner::default();
         for field in FIELDS {
             for kind in field.facet_kinds() {
-                let slot = &mut facets[kind.index()];
-                let mut names: Vec<String> = slot.iter().map(|i| i.value.clone()).collect();
+                let slot = &facets[kind.index()];
+                let mut names: Vec<String> = slot.iter().map(|i| i.value.to_string()).collect();
                 if rewrite(&mut names, &|v| self.lookup(field, v)) {
-                    *slot = names.into_iter().map(|value| FacetItem { key: facet_key(&value), value }).collect();
+                    let next = interner.items(names);
+                    facets.set(*kind, next);
+                }
+            }
+        }
+    }
+
+    pub(crate) fn apply_facet_lists(&self, lists: &mut [Vec<FacetItem>; 10], interner: &mut FacetInterner) {
+        if self.map.is_empty() {
+            return;
+        }
+        for field in FIELDS {
+            for kind in field.facet_kinds() {
+                let slot = &mut lists[kind.index()];
+                if slot.is_empty() {
+                    continue;
+                }
+                let mut names: Vec<String> = slot.iter().map(|i| i.value.to_string()).collect();
+                if rewrite(&mut names, &|v| self.lookup(field, v)) {
+                    *slot = interner.items(names);
                 }
             }
         }
@@ -294,14 +314,14 @@ pub struct FieldValue {
 /// The names of `field` across `games`, sorted by name. Spellings that only
 /// differ in case or accents are one name, as in the View menu.
 pub fn values(games: &[Arc<CollectionGame>], field: Field) -> Vec<FieldValue> {
-    let mut by_key: HashMap<String, (IndexMap<String, usize>, usize)> = HashMap::new();
+    let mut by_key: HashMap<&str, (IndexMap<&str, usize>, usize)> = HashMap::new();
     for game in games {
         let mut seen = HashSet::new();
         for kind in field.facet_kinds() {
             for item in &game.facets[kind.index()] {
-                let entry = by_key.entry(item.key.clone()).or_default();
-                *entry.0.entry(item.value.clone()).or_default() += 1;
-                if seen.insert(item.key.as_str()) {
+                let entry = by_key.entry(item.key.as_ref()).or_default();
+                *entry.0.entry(item.value.as_ref()).or_default() += 1;
+                if seen.insert(item.key.as_ref()) {
                     entry.1 += 1;
                 }
             }
@@ -311,8 +331,8 @@ pub fn values(games: &[Arc<CollectionGame>], field: Field) -> Vec<FieldValue> {
         .into_iter()
         .map(|(key, (spellings, games))| {
             // `rev`: on a tie the first spelling seen wins.
-            let name = spellings.iter().rev().max_by_key(|(_, n)| **n).map(|(s, _)| s.clone()).unwrap_or_default();
-            FieldValue { name, key, games }
+            let name = spellings.iter().rev().max_by_key(|(_, n)| **n).map(|(s, _)| (*s).to_owned()).unwrap_or_default();
+            FieldValue { name, key: key.to_owned(), games }
         })
         .collect();
     out.sort_by(|a, b| a.key.cmp(&b.key).then_with(|| a.name.cmp(&b.name)));

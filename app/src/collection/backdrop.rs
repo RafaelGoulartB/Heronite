@@ -63,7 +63,7 @@ impl CollectionView {
         // The selected game's art, else the Home's picture.
         let (key, chain): (SharedString, Vec<_>) = match self.selected.clone() {
             Some(key) => {
-                let chain = self.stage_chains.get(&key).cloned().unwrap_or_default();
+                let chain = self.art.stage(&key);
                 (key, chain)
             }
             None => self.home_source().map(|(source, chain)| (format!("home:{source}").into(), chain))?,

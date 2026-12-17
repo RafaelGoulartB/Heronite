@@ -201,9 +201,12 @@ impl CollectionView {
     fn session_card_art(&mut self, key: &SharedString, window: &Window) -> Option<std::sync::Arc<RenderImage>> {
         let px = kit::scale() * window.scale_factor();
         let size = ((CARD_W * px).round() as u32, (CARD_H * px).round() as u32);
-        let chain = self.stage_chains.get(key).filter(|c| !c.is_empty())?.clone();
+        if !self.art.has_stage(key) {
+            return None;
+        }
         let id = backdrop_id(Some(key), "card", size, 0.);
-        self.images.get_or_request(&id, || chain, size.0, size.1, Variant::Stage { blur_px: 0., saturation: 1. }, 600)
+        let art = &self.art;
+        self.images.get_or_request(&id, || art.stage(key), size.0, size.1, Variant::Stage { blur_px: 0., saturation: 1. }, 600)
     }
 
     /// The card, for the top right corner (`None` when none shows).

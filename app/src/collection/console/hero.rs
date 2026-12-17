@@ -221,7 +221,7 @@ impl CollectionView {
     }
 
     pub(super) fn console_chips(&self, g: &CollectionGame) -> Div {
-        let score = g.details.critic_score.filter(|s| *s > 0.);
+        let score = g.critic_score().filter(|s| *s > 0.);
         div()
             .flex()
             .flex_wrap()
@@ -248,8 +248,9 @@ impl CollectionView {
 
     /// The first genres as outlined tags.
     fn console_genre_tags(g: &CollectionGame) -> Option<Div> {
-        (!g.details.genres.is_empty())
-            .then(|| div().flex().flex_wrap().gap(u(8.)).children(g.details.genres.iter().take(4).map(|t| outlined(t.clone(), 13.))))
+        let genres = g.genres();
+        (!genres.is_empty())
+            .then(|| div().flex().flex_wrap().gap(u(8.)).children(genres.into_iter().take(4).map(|t| outlined(t.to_owned(), 13.))))
     }
 
     pub(super) fn console_stats(&self, g: &CollectionGame, max: usize) -> AnyElement {
@@ -260,14 +261,14 @@ impl CollectionView {
         if let Some(ago) = self.console_last_played(g).as_deref().and_then(played_ago) {
             lines.push((Icon::History, ago, None));
         }
-        if let Some(size) = g.details.install_size.as_deref().filter(|s| g.installed && !s.is_empty() && *s != "0") {
+        if let Some(size) = g.install_size().filter(|_| g.installed) {
             lines.push((Icon::FaHardDrive, size.to_string(), None));
         }
-        if let Some(s) = g.details.critic_score.filter(|s| *s > 0.) {
+        if let Some(s) = g.critic_score().filter(|s| *s > 0.) {
             lines.push((Icon::Star, format!("{s:.0}"), Some(score_color(s))));
         }
-        if let Some(genre) = g.details.genres.first() {
-            lines.push((Icon::Label, genre.clone(), None));
+        if let Some(genre) = g.genres().first().copied() {
+            lines.push((Icon::Label, genre.to_owned(), None));
         }
         if let Some((name, colour)) = self.console_status(g) {
             lines.push((Icon::Flag, name, Some(colour)));

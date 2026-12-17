@@ -111,7 +111,6 @@ use gpui_kit::*;
 use heronite_data::hltb::WikiCache;
 use heronite_data::ui_state::UiState;
 use heronite_data::{AppPaths, DataPaths, Library};
-use heronite_images::ImageRef;
 
 use crate::images::ImageStore;
 use crate::runtime::GameRuntime;
@@ -229,11 +228,8 @@ pub struct CollectionView {
     media: store_media::StoreMediaUi,
     toast_task: Option<Task<()>>,
     images: ImageStore,
-    /// Shared with the command palette (Ctrl K), which only reads it.
-    cover_chains: std::rc::Rc<HashMap<SharedString, Vec<ImageRef>>>,
-    stage_chains: HashMap<SharedString, Vec<ImageRef>>,
-    /// The games' own square and wide covers (`family_art.rs`).
-    family_chains: family_art::FamilyChains,
+    /// Computes cover, stage and cover-family image chains on demand from `lib`.
+    art: crate::images::ArtChains,
     /// Last stage texture shown, kept while the next one loads.
     shown_stage: Option<(SharedString, Arc<RenderImage>)>,
     /// The background playing, when it moves (`live_stage.rs`).
@@ -467,9 +463,7 @@ impl CollectionView {
             shots: Default::default(),
             media: Default::default(),
             images,
-            cover_chains: Default::default(),
-            stage_chains: HashMap::new(),
-            family_chains: Default::default(),
+            art: Default::default(),
             shown_stage: None,
             live: Default::default(),
             shown_glass: None,
@@ -954,7 +948,7 @@ impl CollectionView {
                 ctx.game_installed = f.installed;
                 ctx.game_playing = f.playing;
                 ctx.game_favourite = f.favourite;
-                ctx.game_has_hero = self.stage_chains.get(&f.key).is_some_and(|c| !c.is_empty());
+                ctx.game_has_hero = self.art.has_stage(&f.key);
             }
             tree.evaluate(&ctx)
         };

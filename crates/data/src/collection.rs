@@ -286,23 +286,98 @@ pub fn matches_name(selected: &[String], value: Option<&str>) -> bool {
     value.is_some_and(|v| contains_name(selected, v))
 }
 
-/// One facet value of a game with its normalised key.
+/// One facet value of a game with its normalised key, interned across games
+/// so repeated tags, genres and stores share a single allocation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FacetItem {
-    pub value: String,
-    pub key: String,
+    pub value: Arc<str>,
+    pub key: Arc<str>,
 }
 
-/// Facet values of a game, indexed by [`FacetKind::index`].
-pub type GameFacets = [Vec<FacetItem>; 10];
+/// Deduplicates `(value, key)` pairs during a library load so 40k games with
+/// repeated Steam tags and genres share a few hundred `Arc<str>` buffers
+/// instead of hundreds of thousands of separate heap `String`s.
+#[derive(Default)]
+pub(crate) struct FacetInterner {
+    by_value: HashMap<String, FacetItem>,
+}
 
-pub(crate) fn items(values: Vec<String>) -> Vec<FacetItem> {
-    values.into_iter().map(|value| FacetItem { key: facet_key(&value), value }).collect()
+impl FacetInterner {
+    pub(crate) fn get(&mut self, value: &str) -> FacetItem {
+        if let Some(item) = self.by_value.get(value) {
+            return item.clone();
+        }
+        let item = FacetItem { key: Arc::from(facet_key(value)), value: Arc::from(value) };
+        self.by_value.insert(value.to_owned(), item.clone());
+        item
+    }
+
+    pub(crate) fn items(&mut self, values: impl IntoIterator<Item = String>) -> Vec<FacetItem> {
+        values.into_iter().map(|v| self.get(&v)).collect()
+    }
+}
+
+/// Facet values of a game, packed contiguously in one exact-sized slice and
+/// indexed by [`FacetKind::index`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameFacets {
+    items: Box<[FacetItem]>,
+    ends: [u16; 10],
+}
+
+impl Default for GameFacets {
+    fn default() -> Self {
+        Self { items: Box::new([]), ends: [0; 10] }
+    }
+}
+
+impl GameFacets {
+    pub(crate) fn from_lists(lists: [Vec<FacetItem>; 10]) -> Self {
+        let total: usize = lists.iter().map(Vec::len).sum();
+        let mut flat = Vec::with_capacity(total);
+        let mut ends = [0u16; 10];
+        for (i, list) in lists.into_iter().enumerate() {
+            let room = usize::from(u16::MAX).saturating_sub(flat.len());
+            flat.extend(list.into_iter().take(room));
+            ends[i] = flat.len() as u16;
+        }
+        Self { items: flat.into_boxed_slice(), ends }
+    }
+
+    pub(crate) fn set(&mut self, kind: FacetKind, replacement: Vec<FacetItem>) {
+        let idx = kind.index();
+        let mut lists: [Vec<FacetItem>; 10] = std::array::from_fn(|i| self[i].to_vec());
+        lists[idx] = replacement;
+        *self = Self::from_lists(lists);
+    }
+
+    pub fn get(&self, kind: FacetKind) -> &[FacetItem] {
+        &self[kind.index()]
+    }
+}
+
+impl std::ops::Index<usize> for GameFacets {
+    type Output = [FacetItem];
+
+    fn index(&self, idx: usize) -> &Self::Output {
+        let start = if idx == 0 { 0 } else { usize::from(self.ends[idx - 1]) };
+        let end = usize::from(self.ends[idx]);
+        &self.items[start..end]
+    }
 }
 
 /// `gameFacets`: the Collection metadata wins, the store's own info fills the
 /// gaps (developer, genres).
 pub fn game_facets(game: &GameInfo, metadata: Option<&CollectionGameMetadata>) -> GameFacets {
+    let mut interner = FacetInterner::default();
+    GameFacets::from_lists(game_facet_lists(game, metadata, &mut interner))
+}
+
+pub(crate) fn game_facet_lists(
+    game: &GameInfo,
+    metadata: Option<&CollectionGameMetadata>,
+    interner: &mut FacetInterner,
+) -> [Vec<FacetItem>; 10] {
     let series: Vec<String> =
         metadata.and_then(|m| m.series.as_deref()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).into_iter().collect();
     let developers = match metadata.filter(|m| !m.developers.is_empty()) {
@@ -328,15 +403,15 @@ pub fn game_facets(game: &GameInfo, metadata: Option<&CollectionGameMetadata>) -
     let platforms = listed(|m| &m.platforms);
     // The stores are known from the overlay (`store_facet`).
     [
-        items(series),
-        items(developers),
-        items(publishers),
-        items(genres),
-        items(platforms),
+        interner.items(series),
+        interner.items(developers),
+        interner.items(publishers),
+        interner.items(genres),
+        interner.items(platforms),
         Vec::new(),
-        items(listed(|m| &m.themes)),
-        items(listed(|m| &m.features)),
-        items(listed(|m| &m.game_modes)),
+        interner.items(listed(|m| &m.themes)),
+        interner.items(listed(|m| &m.features)),
+        interner.items(listed(|m| &m.game_modes)),
         // Filled from the Steam tags cache at load (`steam_tags`).
         Vec::new(),
     ]
@@ -346,6 +421,17 @@ pub fn game_facets(game: &GameInfo, metadata: Option<&CollectionGameMetadata>) -
 /// is a Steam game whatever imported it), plus Steam for a game also owned
 /// there. Brand names stay in English.
 pub fn store_facet(source: Option<&str>, runner: &str, steam_entry: bool, also_on_steam: bool) -> Vec<FacetItem> {
+    let mut interner = FacetInterner::default();
+    store_facet_interned(source, runner, steam_entry, also_on_steam, &mut interner)
+}
+
+pub(crate) fn store_facet_interned(
+    source: Option<&str>,
+    runner: &str,
+    steam_entry: bool,
+    also_on_steam: bool,
+    interner: &mut FacetInterner,
+) -> Vec<FacetItem> {
     let own = match (source.unwrap_or(""), runner) {
         _ if steam_entry => "Steam",
         ("steam", _) => "Steam",
@@ -368,11 +454,11 @@ pub fn store_facet(source: Option<&str>, runner: &str, steam_entry: bool, also_o
         ("other", _) => heronite_i18n::tr!("Other"),
         _ => heronite_i18n::tr!("Added manually"),
     };
-    let mut values = vec![own.to_string()];
+    let mut out = vec![interner.get(own)];
     if also_on_steam && own != "Steam" {
-        values.push("Steam".into());
+        out.push(interner.get("Steam"));
     }
-    items(values)
+    out
 }
 
 /// `matchesFacets`: every active kind must match one of the game's values
@@ -386,7 +472,7 @@ pub fn matches_facets(game: &CollectionGame, filters: &FacetFilters) -> bool {
         selected.is_empty()
             || selected.iter().any(|s| {
                 let wanted = facet_key(s);
-                game.facets[kind.index()].iter().any(|item| item.key == wanted)
+                game.facets[kind.index()].iter().any(|item| item.key.as_ref() == wanted)
             })
     })
 }
@@ -437,7 +523,7 @@ pub fn collect_facet_options(games: &[Game]) -> FacetOptions {
         for kind in FACET_KINDS {
             let bucket = &mut buckets[kind.index()];
             for item in &game.facets[kind.index()] {
-                let entry = bucket.entry(item.key.as_str()).or_insert((0, item.value.as_str()));
+                let entry = bucket.entry(item.key.as_ref()).or_insert((0, item.value.as_ref()));
                 entry.0 += 1;
             }
         }
@@ -484,10 +570,10 @@ pub fn collect_tag_options(games: &[Game]) -> Vec<(&'static str, Vec<String>)> {
     for game in games {
         let md = game.metadata.as_deref();
         let lists: [Vec<String>; 8] = [
-            game.facets[0].iter().map(|i| i.value.clone()).collect(),
-            game.facets[1].iter().map(|i| i.value.clone()).collect(),
-            game.facets[2].iter().map(|i| i.value.clone()).collect(),
-            game.facets[3].iter().map(|i| i.value.clone()).collect(),
+            game.facets[0].iter().map(|i| i.value.to_string()).collect(),
+            game.facets[1].iter().map(|i| i.value.to_string()).collect(),
+            game.facets[2].iter().map(|i| i.value.to_string()).collect(),
+            game.facets[3].iter().map(|i| i.value.to_string()).collect(),
             unique_names(md.map(|m| m.themes.as_slice()).unwrap_or(&[]).iter().map(String::as_str)),
             unique_names(md.map(|m| m.game_modes.as_slice()).unwrap_or(&[]).iter().map(String::as_str)),
             unique_names(md.map(|m| m.platforms.as_slice()).unwrap_or(&[]).iter().map(String::as_str)),
@@ -663,7 +749,7 @@ pub struct RelatedGroup {
 }
 
 fn has_overlap(current_keys: &HashSet<String>, candidates: &[FacetItem]) -> bool {
-    !current_keys.is_empty() && candidates.iter().any(|c| current_keys.contains(&c.key))
+    !current_keys.is_empty() && candidates.iter().any(|c| current_keys.contains(c.key.as_ref()))
 }
 
 /// `collectRelatedGames` with explicit series/developers of the current game
@@ -674,7 +760,7 @@ pub fn related_games(current: &CollectionGame, series: &[String], developers: &[
     let series = keys(series);
     let developers = keys(developers);
     let tastes: HashSet<String> =
-        [FacetKind::Genre, FacetKind::Theme].iter().flat_map(|k| current.facets[k.index()].iter().map(|f| f.key.clone())).collect();
+        [FacetKind::Genre, FacetKind::Theme].iter().flat_map(|k| current.facets[k.index()].iter().map(|f| f.key.to_string())).collect();
     let mut series_items: Vec<Game> = Vec::new();
     let mut developer_items: Vec<Game> = Vec::new();
     let mut similar_items: Vec<(usize, Game)> = Vec::new();
@@ -694,7 +780,7 @@ pub fn related_games(current: &CollectionGame, series: &[String], developers: &[
             let shared = [FacetKind::Genre, FacetKind::Theme]
                 .iter()
                 .flat_map(|k| game.facets[k.index()].iter())
-                .filter(|f| tastes.contains(&f.key))
+                .filter(|f| tastes.contains(f.key.as_ref()))
                 .count();
             if shared >= SIMILAR_MIN_SHARED {
                 similar_items.push((shared, game.clone()));
@@ -723,8 +809,9 @@ pub fn related_games(current: &CollectionGame, series: &[String], developers: &[
 
 /// [`related_games`] using the game's own metadata (no Steam fallback).
 pub fn related_games_for(current: &CollectionGame, games: &[Game]) -> Vec<RelatedGroup> {
-    let series: Vec<String> = current.details.series.iter().cloned().collect();
-    related_games(current, &series, &current.details.developers, games)
+    let series: Vec<String> = current.series().map(str::to_owned).into_iter().collect();
+    let developers: Vec<String> = current.developers().into_iter().map(std::borrow::Cow::into_owned).collect();
+    related_games(current, &series, &developers, games)
 }
 
 /// `formatPlaytimeMinutes`: `0m`, `45m`, `2h`, `2h 5m`.
@@ -871,5 +958,27 @@ mod tests {
         assert_eq!(run(AgeFilter { max: Some(12), unrated: false }), ["pegi7"]);
         assert_eq!(run(AgeFilter { max: Some(12), unrated: true }), ["none", "pegi7"]);
         assert_eq!(run(AgeFilter { max: Some(16), unrated: false }), ["pegi7", "teen"]);
+    }
+
+    #[test]
+    fn facet_interner_shares_allocations_and_packed_facets_preserve_slots() {
+        let mut interner = FacetInterner::default();
+        let a = interner.get("Singleplayer");
+        let b = interner.get("Singleplayer");
+        assert!(Arc::ptr_eq(&a.value, &b.value));
+        assert!(Arc::ptr_eq(&a.key, &b.key));
+
+        let mut lists: [Vec<FacetItem>; 10] = Default::default();
+        lists[FacetKind::Genre.index()] = vec![interner.get("Action"), interner.get("RPG")];
+        lists[FacetKind::Tag.index()] = vec![a.clone()];
+        let mut packed = GameFacets::from_lists(lists);
+        assert_eq!(packed[FacetKind::Genre.index()].len(), 2);
+        assert_eq!(packed[FacetKind::Tag.index()][0].value.as_ref(), "Singleplayer");
+        assert!(packed[FacetKind::Series.index()].is_empty());
+
+        packed.set(FacetKind::Store, vec![interner.get("Steam")]);
+        assert_eq!(packed[FacetKind::Store.index()][0].value.as_ref(), "Steam");
+        assert_eq!(packed[FacetKind::Genre.index()].len(), 2);
+        assert_eq!(packed[FacetKind::Tag.index()].len(), 1);
     }
 }

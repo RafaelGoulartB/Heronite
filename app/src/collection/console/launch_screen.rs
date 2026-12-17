@@ -476,14 +476,15 @@ impl CollectionView {
     fn launch_art(&mut self, key: &SharedString, window: &Window) -> Option<std::sync::Arc<RenderImage>> {
         let size = backdrop_size(window);
         let art_id = backdrop_id(Some(key), "art", size, 0.);
-        let has_art = self.stage_chains.get(key).is_some_and(|c| !c.is_empty()) && !self.images.is_failed(&art_id);
-        let (id, variant, chain) = if has_art {
-            (art_id, Variant::Stage { blur_px: 0., saturation: 1. }, self.stage_chains.get(key).cloned().unwrap_or_default())
+        let has_art = self.art.has_stage(key) && !self.images.is_failed(&art_id);
+        let (id, variant, use_stage) = if has_art {
+            (art_id, Variant::Stage { blur_px: 0., saturation: 1. }, true)
         } else {
             let id = backdrop_id(Some(key), "cover", size, 30.);
-            (id, Variant::Stage { blur_px: 30., saturation: 1.2 }, self.cover_chains.get(key).cloned().unwrap_or_default())
+            (id, Variant::Stage { blur_px: 30., saturation: 1.2 }, false)
         };
-        self.images.get_or_request(&id, || chain, size.0, size.1, variant, 1000)
+        let art = &self.art;
+        self.images.get_or_request(&id, || if use_stage { art.stage(key) } else { art.cover(key) }, size.0, size.1, variant, 1000)
     }
 
     pub(super) fn render_launch_layers(&mut self, top_bar: bool, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {

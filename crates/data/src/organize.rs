@@ -170,7 +170,7 @@ pub fn release_ymd(raw: &str) -> Option<(i32, u32, u32)> {
 }
 
 pub fn release_year(g: &CollectionGame) -> Option<i32> {
-    g.details.release_date.as_deref().and_then(release_ymd).map(|(y, _, _)| y)
+    g.release_date().and_then(release_ymd).map(|(y, _, _)| y)
 }
 
 /// A key the sort compares; games without one go last.
@@ -191,14 +191,11 @@ pub fn sort_value(g: &CollectionGame, sort: SortMode, o: &Organize) -> Option<So
         SortMode::DateAdded => o.added(g).map(|d| Text(d.to_owned())),
         SortMode::TimesPlayed => Some(times_played(g)).filter(|n| *n > 0).map(|n| Num(n as i64)),
         SortMode::InstallSize => o.size(g).filter(|_| g.installed).map(|b| Num(b as i64)),
-        SortMode::ReleaseDate => g
-            .details
-            .release_date
-            .as_deref()
-            .and_then(release_ymd)
-            .map(|(y, m, d)| Num(i64::from(y) * 10_000 + i64::from(m) * 100 + i64::from(d))),
+        SortMode::ReleaseDate => {
+            g.release_date().and_then(release_ymd).map(|(y, m, d)| Num(i64::from(y) * 10_000 + i64::from(m) * 100 + i64::from(d)))
+        }
         SortMode::Rating => o.rating(g).map(|r| Num(i64::from(r))),
-        SortMode::CriticScore => g.details.critic_score.filter(|s| *s > 0.).map(|s| Num((s * 100.).round() as i64)),
+        SortMode::CriticScore => g.critic_score().filter(|s| *s > 0.).map(|s| Num((s * 100.).round() as i64)),
     }
 }
 
@@ -317,7 +314,7 @@ fn size_ranges() -> [(&'static str, &'static str, u64); 4] {
 }
 
 fn values_of(g: &CollectionGame, by: GroupBy, o: &Organize) -> Vec<(String, String)> {
-    let facet = |kind: FacetKind| g.facets[kind.index()].iter().map(|f| (f.key.clone(), f.value.clone())).collect();
+    let facet = |kind: FacetKind| g.facets[kind.index()].iter().map(|f| (f.key.to_string(), f.value.to_string())).collect();
     match by {
         GroupBy::None | GroupBy::Status => Vec::new(),
         GroupBy::Store => facet(FacetKind::Store),

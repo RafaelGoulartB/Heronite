@@ -2,7 +2,7 @@
 use std::collections::HashSet;
 
 #[cfg(target_os = "linux")]
-use heronite_data::{DataPaths, Library};
+use heronite_data::DataPaths;
 use heronite_i18n::tr;
 use image::RgbaImage;
 
@@ -50,8 +50,7 @@ pub fn menu_rows(games: &TrayGames, window_open: bool) -> Vec<Row> {
 /// The `appName`s of the library's games; `None` when it cannot be read (then no game is left out). Windows learns them with the pictures (`GameIcons`).
 #[cfg(target_os = "linux")]
 pub fn library_app_names(data_paths: &DataPaths) -> Option<HashSet<String>> {
-    let lib = Library::load(data_paths).inspect_err(|e| log::warn!("tray: reading the library: {e:#}")).ok()?;
-    Some(lib.games.iter().map(|g| g.app_name.clone()).collect())
+    heronite_data::library::load_app_names(data_paths).inspect_err(|e| log::warn!("tray: reading the library: {e:#}")).ok()
 }
 
 /// A click on the icon: hide or show when closing the window keeps the app, else show.

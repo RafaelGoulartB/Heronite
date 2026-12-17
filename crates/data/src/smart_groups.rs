@@ -260,7 +260,7 @@ fn flag(field: Field, g: &CollectionGame, facts: &Facts) -> bool {
         Field::Played => g.playtime_minutes > 0 || g.last_played.as_deref().is_some_and(|s| !s.is_empty()),
         Field::HasUpdate => facts.updates.is_some_and(|u| u.contains(&g.app_name)),
         Field::Hidden => g.hidden,
-        Field::HasNotes => g.details.notes.as_deref().is_some_and(|n| !n.trim().is_empty()),
+        Field::HasNotes => g.notes().is_some_and(|n| !n.trim().is_empty()),
         Field::AlsoOnSteam => g.steam_link.is_some(),
         Field::FamilyShared => g.family.is_some(),
         _ => false,
@@ -280,7 +280,7 @@ fn names_match(field: Field, names: &[String], g: &CollectionGame, facts: &Facts
         }
         Field::Facet(kind) => names.iter().any(|n| {
             let wanted = facet_key(n);
-            g.facets[kind.index()].iter().any(|item| item.key == wanted)
+            g.facets[kind.index()].iter().any(|item| item.key.as_ref() == wanted)
         }),
         Field::System => {
             let Some(system) = facts.organize.extras.and_then(|e| e.systems.get(&g.key)).map(|s| facet_key(s)) else { return false };
@@ -314,7 +314,7 @@ fn number(field: Field, g: &CollectionGame, facts: &Facts) -> Option<f64> {
         Field::Added => o.added(g).and_then(|s| days_ago(s, facts.today)),
         Field::ReleaseYear => release_year(g).map(f64::from),
         Field::Rating => o.rating(g).map(f64::from),
-        Field::CriticScore => g.details.critic_score.filter(|s| *s > 0.),
+        Field::CriticScore => g.critic_score().filter(|s| *s > 0.),
         Field::InstallSize => o.size(g).filter(|_| g.installed).map(|b| b as f64 / (1024. * 1024. * 1024.)),
         Field::Hltb => facts.wiki?.main_story(&g.title, &g.game.title),
         Field::FirstPlayed => g.first_played.as_deref().and_then(|s| days_ago(s, facts.today)),

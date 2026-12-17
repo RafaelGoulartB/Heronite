@@ -20,7 +20,7 @@ pub(crate) fn library_entries(lib: &Library, playing: &dyn Fn(&str) -> bool) -> 
             source: g.source_label,
             playtime: &playtime,
             installed: g.installed,
-            has_folder: g.details.install_path.is_some(),
+            has_folder: g.install_path().is_some(),
             playing: playing(&g.app_name),
             favourite: g.favourite,
             hidden: g.hidden,
