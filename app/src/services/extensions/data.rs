@@ -162,3 +162,36 @@ fn dev_summary(manager: &ExtManager, id: String, dir: &std::path::Path, m: heron
         grants_count,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_theme_reads_every_global_value_and_those_of_its_game_only() {
+        let mut snap = ExtSnapshot::default();
+        snap.installed_ids.insert("capability-test".into());
+        snap.global.insert("capability-test.ready".into(), json!(true));
+        snap.colors.insert("capability-test.accent".into(), "#ff5a36".into());
+        snap.game.insert(("sideload_a".into(), "capability-test.tier".into()), json!("gold"));
+        snap.game.insert(("sideload_b".into(), "capability-test.tier".into()), json!("silver"));
+        snap.game_colors.insert(("sideload_b".into(), "capability-test.tint".into()), "#112233".into());
+
+        let a = to_theme_data(&snap, Some("sideload_a"));
+        assert!(a.is_installed("capability-test"));
+        assert_eq!(a.get("capability-test", "tier"), Some(&json!("gold")));
+        assert_eq!(a.get("capability-test", "ready"), Some(&json!(true)));
+        assert!(a.get_color("capability-test", "accent").is_some());
+        assert!(a.get_color("capability-test", "tint").is_none(), "another game's colour");
+
+        let b = to_theme_data(&snap, Some("sideload_b"));
+        assert_eq!(b.get("capability-test", "tier"), Some(&json!("silver")));
+        assert!(b.get_color("capability-test", "tint").is_some());
+
+        let none = to_theme_data(&snap, None);
+        assert_eq!(none.get("capability-test", "tier"), None, "no game: global values only");
+        assert_eq!(none.get("capability-test", "ready"), Some(&json!(true)));
+    }
+}

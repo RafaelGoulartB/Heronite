@@ -409,3 +409,148 @@ fn recompute_badges(schemas: &BTreeMap<String, RegisteredExt>, snapshot: &mut Ex
     }
     snapshot.badges_by_game = by_game;
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    const MANIFEST: &str = r#"
+api = 1
+id = "capability-test"
+name = "Capability Test"
+version = "0.1.0"
+author = "Heronite"
+description = "Publishes data."
+main = "main.js"
+
+[[data]]
+key = "accent"
+scope = "global"
+type = "color"
+
+[[data]]
+key = "ready"
+scope = "global"
+type = "bool"
+
+[[data]]
+key = "tier"
+scope = "game"
+type = "string"
+
+[[data]]
+key = "mood"
+scope = "game"
+type = "enum"
+values = ["calm", "busy"]
+
+[[data]]
+key = "account"
+scope = "global"
+type = "status"
+
+[[data]]
+key = "tint"
+scope = "game"
+type = "color"
+
+[[contributes.card_badges]]
+from = "tier"
+when = "'gold'"
+tone = "accent"
+"#;
+
+    fn store() -> ExtDataStore {
+        let s = ExtDataStore::new();
+        s.register_manifest(&crate::manifest::parse(MANIFEST).expect("the manifest reads"));
+        s
+    }
+
+    #[test]
+    fn values_are_kept_as_their_type_says() {
+        let s = store();
+        s.set_global("capability-test", "accent", json!("#FF5A36")).unwrap();
+        s.set_global("capability-test", "ready", json!(true)).unwrap();
+        s.set_game("capability-test", "sideload_a", "tier", json!("gold")).unwrap();
+        s.set_game("capability-test", "sideload_a", "mood", json!("calm")).unwrap();
+        s.set_global("capability-test", "account", json!({ "tone": "success", "text": "Signed in" })).unwrap();
+
+        for (key, bad) in [
+            ("accent", json!("red")),
+            ("accent", json!("#ff5a3")),
+            ("ready", json!("true")),
+            ("account", json!({ "tone": "loud", "text": "x" })),
+            ("account", json!({ "text": "x", "extra": 1 })),
+        ] {
+            assert!(s.set_global("capability-test", key, bad.clone()).is_err(), "{key} = {bad}");
+        }
+        assert!(s.set_game("capability-test", "sideload_a", "mood", json!("angry")).is_err());
+        assert!(s.set_global("capability-test", "tier", json!("gold")).is_err(), "a game's key is not global");
+        assert!(s.set_game("capability-test", "sideload_a", "ready", json!(true)).is_err(), "a global key is not a game's");
+        assert!(s.set_global("capability-test", "undeclared", json!(1)).is_err());
+        assert!(s.set_game("capability-test", " ", "tier", json!("gold")).is_err());
+        assert!(s.set_global("capability-test", "ready", json!("x".repeat(MAX_DATA_ENTRY_BYTES))).is_err());
+        assert!(s.set_global("not-registered", "ready", json!(true)).is_err());
+
+        let snap = s.snapshot();
+        assert_eq!(snap.get_global("capability-test", "ready"), Some(&json!(true)));
+        assert_eq!(snap.colors_for(None)["capability-test.accent"], "#ff5a36", "a colour is kept in lowercase");
+        assert_eq!(snap.game_values_for("sideload_a")["capability-test.tier"], json!("gold"));
+        assert!(snap.game_values_for("sideload_b").is_empty());
+    }
+
+    #[test]
+    fn a_games_colour_is_read_over_the_global_ones_for_that_game_only() {
+        let s = store();
+        s.set_global("capability-test", "accent", json!("#ff5a36")).unwrap();
+        s.set_game("capability-test", "sideload_a", "tint", json!("#112233")).unwrap();
+        let snap = s.snapshot();
+        assert_eq!(snap.colors_for(Some("sideload_a")).get("capability-test.tint").map(String::as_str), Some("#112233"));
+        assert_eq!(snap.colors_for(Some("sideload_b")).get("capability-test.tint"), None);
+        assert_eq!(snap.colors_for(Some("sideload_b")).get("capability-test.accent").map(String::as_str), Some("#ff5a36"));
+    }
+
+    #[test]
+    fn null_clears_a_value_and_its_badge() {
+        let s = store();
+        s.set_game("capability-test", "sideload_a", "tier", json!("gold")).unwrap();
+        s.set_global("capability-test", "accent", json!("#ff5a36")).unwrap();
+        assert_eq!(s.snapshot().card_badges("sideload_a").len(), 1);
+        s.set_game("capability-test", "sideload_a", "tier", Value::Null).unwrap();
+        s.set_global("capability-test", "accent", Value::Null).unwrap();
+        let snap = s.snapshot();
+        assert!(snap.card_badges("sideload_a").is_empty());
+        assert!(snap.get_global("capability-test", "accent").is_none());
+        assert!(snap.colors_for(None).is_empty());
+    }
+
+    #[test]
+    fn an_extension_turned_off_leaves_nothing_behind() {
+        let s = store();
+        s.set_global("capability-test", "ready", json!(true)).unwrap();
+        s.set_global("capability-test", "accent", json!("#ff5a36")).unwrap();
+        s.set_game("capability-test", "sideload_a", "tier", json!("gold")).unwrap();
+        s.publish_list("capability-test", "picks", vec!["sideload_a".into()]).unwrap();
+        let before = s.epoch();
+        s.unregister("capability-test");
+        let snap = s.snapshot();
+        assert!(snap.epoch > before);
+        assert!(!snap.installed_ids.contains("capability-test"));
+        assert!(snap.global.is_empty() && snap.game.is_empty() && snap.colors.is_empty() && snap.game_lists.is_empty());
+        assert!(snap.card_badges("sideload_a").is_empty());
+        assert!(s.set_global("capability-test", "ready", json!(true)).is_err());
+    }
+
+    #[test]
+    fn a_published_list_keeps_its_order_within_its_limits() {
+        let s = store();
+        s.publish_list("capability-test", "picks", vec!["b".into(), "a".into()]).unwrap();
+        assert_eq!(s.snapshot().get_list("capability-test", "picks"), Some(&["b".to_owned(), "a".to_owned()][..]));
+        assert!(s.publish_list("capability-test", "Picks", vec![]).is_err());
+        assert!(s.publish_list("capability-test", "picks", vec!["k".into(); MAX_GAME_LIST_LEN + 1]).is_err());
+        s.publish_list("capability-test", "picks", Vec::new()).unwrap();
+        assert_eq!(s.snapshot().get_list("capability-test", "picks"), None, "an empty list clears it");
+    }
+}

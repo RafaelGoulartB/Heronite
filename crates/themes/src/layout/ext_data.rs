@@ -560,4 +560,201 @@ mod tests {
         assert_eq!(resolve_ext_templates_at("{ext.aniki.count|eval}", Some(&data), now), "{ext.aniki.count|eval}");
         assert_eq!(resolve_ext_templates_at("plain {not_ext}", Some(&data), now), "plain {not_ext}");
     }
+
+    use crate::layout::{parse_layout, ColorExpr, ColorVars, EvalCtx, LayoutTree};
+
+    const DRAWER: &str = r#"<col>
+      <widget id="drawer.head"/>
+      <widget id="ext:capability-test.tips"/>
+      <when expr="ext.capability-test.installed &amp;&amp; ext.capability-test.ready">
+        <panel bg="$ext.capability-test.accent"><text value="EXT READY"/></panel>
+      </when>
+      <when expr="ext.capability-test.tier == 'gold'"><text value="GOLD TIER"/></when>
+      <when expr="ext.not-installed.installed"><text value="MUST NOT SHOW"/></when>
+      <when expr="!ext.capability-test.installed"><text value="WITHOUT IT"/></when>
+      <widget id="game.details"/>
+    </col>"#;
+
+    /// What a `shell.xml` cannot do without.
+    const SHELL_NEEDS: &str = r#"<widget id="header.bar"/><widget id="library.body"/>"#;
+
+    fn tree(target: LayoutTarget, xml: &str) -> LayoutTree {
+        parse_layout(target, xml, &[]).expect("the layout reads").0
+    }
+
+    fn capability_data(tier: Option<&str>) -> ExtThemeData {
+        ExtThemeData {
+            installed: BTreeSet::from(["capability-test".into()]),
+            global: BTreeMap::from([("capability-test.ready".into(), json!(true)), ("capability-test.accent".into(), json!("#ff5a36"))]),
+            game: tier.map(|t| BTreeMap::from([("capability-test.tier".into(), json!(t))])).unwrap_or_default(),
+            colors: BTreeMap::from([("capability-test.accent".into(), "#ff5a36".into())]),
+        }
+    }
+
+    /// The texts and widgets drawn, in order.
+    fn drawn(node: &LayoutNode) -> Vec<String> {
+        let mut out = Vec::new();
+        node.visit(&mut |n| match n {
+            LayoutNode::Text { value, .. } => out.push(value.clone()),
+            LayoutNode::Widget { id, .. } => out.push(id.clone()),
+            _ => {}
+        });
+        out
+    }
+
+    #[test]
+    fn a_layout_reads_an_extensions_data_and_without_it_shows_nothing_of_it() {
+        let t = tree(LayoutTarget::Drawer, DRAWER);
+        let options = BTreeMap::new();
+
+        let gold = capability_data(Some("gold"));
+        let root = t.evaluate(&EvalCtx::new(&options).with_ext(Some(&gold)));
+        assert_eq!(drawn(&root), ["drawer.head", "ext:capability-test.tips", "EXT READY", "GOLD TIER", "game.details"]);
+
+        let silver = capability_data(Some("silver"));
+        let root = t.evaluate(&EvalCtx::new(&options).with_ext(Some(&silver)));
+        assert_eq!(drawn(&root), ["drawer.head", "ext:capability-test.tips", "EXT READY", "game.details"]);
+
+        // Off, removed, safe mode: no data at all, or other extensions' only.
+        let other = ExtThemeData { installed: BTreeSet::from(["aniki".into()]), ..ExtThemeData::default() };
+        for data in [None, Some(&other)] {
+            let root = t.evaluate(&EvalCtx::new(&options).with_ext(data));
+            assert_eq!(drawn(&root), ["drawer.head", "ext:capability-test.tips", "WITHOUT IT", "game.details"]);
+        }
+    }
+
+    #[test]
+    fn a_missing_value_compares_as_nothing() {
+        let data = capability_data(None);
+        let options = BTreeMap::new();
+        let ctx = EvalCtx::new(&options).with_ext(Some(&data));
+        let holds = |expr: &str| crate::layout::WhenExpr::parse(expr, &[]).unwrap().eval(&ctx);
+        assert!(!holds("ext.capability-test.tier == 'gold'"));
+        assert!(holds("ext.capability-test.tier != 'gold'"));
+        assert!(holds("ext.capability-test.tier == null"));
+        assert!(!holds("ext.capability-test.tier"));
+        assert!(!holds("ext.capability-test.count > 0"), "no order with a missing value");
+        assert!(holds("ext.capability-test.ready == true"));
+    }
+
+    #[test]
+    fn a_games_value_wins_over_a_global_one_of_the_same_key() {
+        let data = sample_ext_data();
+        assert_eq!(data.get("aniki", "label"), Some(&json!("Per-Game")));
+        assert_eq!(data.get_global("aniki", "label"), Some(&json!("Global")));
+        assert_eq!(data.get("aniki", "count"), Some(&json!(12345)));
+        assert_eq!(data.get("hltb-pro", "count"), None);
+    }
+
+    #[test]
+    fn an_extensions_colour_falls_back_to_the_accent() {
+        let grey = Rgba8 { r: 9, g: 9, b: 9, a: 255 };
+        let vars = ColorVars {
+            page: grey,
+            panel: grey,
+            lift: grey,
+            text: grey,
+            muted: grey,
+            bright: grey,
+            accent: Rgba8 { r: 1, g: 2, b: 3, a: 255 },
+            ink: grey,
+            border: grey,
+            play: grey,
+        };
+        let data = capability_data(None);
+        let c = ColorExpr::parse("$ext.capability-test.accent").unwrap();
+        assert_eq!(c.solid_with_ext(&vars, Some(&data)), Rgba8 { r: 0xff, g: 0x5a, b: 0x36, a: 255 });
+        assert_eq!(c.solid_with_ext(&vars, None), vars.accent);
+        let missing = ColorExpr::parse("$ext.capability-test.other/50").unwrap();
+        assert_eq!(missing.solid_with_ext(&vars, Some(&data)), vars.accent.with_alpha(0.5));
+        // A value that is not a colour (a bool, text) is no colour.
+        let not_a_colour = ExtThemeData { colors: BTreeMap::from([("capability-test.accent".into(), "gold".into())]), ..data };
+        assert_eq!(c.solid_with_ext(&vars, Some(&not_a_colour)), vars.accent);
+    }
+
+    #[test]
+    fn every_layout_reads_extension_conditions_colours_and_texts() {
+        let inner = r#"<when expr="ext.aniki.installed &amp;&amp; ext.aniki.stats.month_h > 2"><text value="{ext.aniki.label}" color="$ext.aniki.accent/80"/></when>"#;
+        for target in LayoutTarget::ALL {
+            let needs = if target == LayoutTarget::Shell { SHELL_NEEDS } else { "" };
+            let xml = format!(r#"<col bg="gradient(90deg, $ext.aniki.accent, $page)" border-color="$ext.aniki.edge">{needs}{inner}</col>"#);
+            assert!(parse_layout(target, &xml, &[]).is_ok(), "{target:?}");
+        }
+        for bad in [
+            r#"<col bg="$ext.aniki"/>"#,
+            r#"<col bg="$ext.Aniki.accent"/>"#,
+            r#"<col bg="$ext.aniki.accent/120"/>"#,
+            r#"<col><when expr="ext.aniki"><col/></when></col>"#,
+            r#"<col><when expr="ext..installed"><col/></when></col>"#,
+        ] {
+            assert!(parse_layout(LayoutTarget::Drawer, bad, &[]).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn region_ids_belong_to_one_layout_each() {
+        let place = |target: LayoutTarget, id: &str| {
+            let needs = if target == LayoutTarget::Shell { SHELL_NEEDS } else { "" };
+            parse_layout(target, &format!(r#"<col>{needs}<widget id="{id}"/></col>"#), &[]).is_ok()
+        };
+        for target in LayoutTarget::ALL {
+            assert_eq!(place(target, "ext.header_actions"), target == LayoutTarget::Shell, "{target:?}");
+            assert_eq!(place(target, "ext.region.header_actions"), target == LayoutTarget::Shell, "{target:?}");
+            assert_eq!(place(target, "ext.region.focus_panels"), target == LayoutTarget::Focus, "{target:?}");
+            assert_eq!(place(target, "ext.region.drawer_panels"), target == LayoutTarget::Drawer, "{target:?}");
+            assert!(place(target, "ext:capability-test.tips"), "{target:?}");
+            assert!(!place(target, "ext.region.nowhere"), "{target:?}");
+        }
+    }
+
+    fn placement(id: &str, region: &str, anchor: Option<&str>) -> ExtWidgetPlacement {
+        ExtWidgetPlacement { id: id.into(), region: region.into(), default_anchor: anchor.map(str::to_owned) }
+    }
+
+    fn injected(target: LayoutTarget, xml: &str, widgets: &[ExtWidgetPlacement], auto_place: bool) -> Vec<String> {
+        let mut nodes = vec![tree(target, xml).root];
+        inject_ext_widgets(&mut nodes, target, widgets, auto_place);
+        nodes.iter().flat_map(drawn).collect()
+    }
+
+    #[test]
+    fn a_placed_widget_stays_where_the_theme_put_it() {
+        let xml = r#"<scroll><widget id="ext:aniki.stats"/><widget id="game.details"/><widget id="ext.region.drawer_panels"/></scroll>"#;
+        let widgets =
+            [placement("ext:aniki.stats", "drawer_panels", Some("after:game.details")), placement("ext:hltb.times", "drawer_panels", None)];
+        assert_eq!(
+            injected(LayoutTarget::Drawer, xml, &widgets, true),
+            ["ext:aniki.stats", "game.details", "ext:hltb.times"],
+            "placed once, the rest where the region is"
+        );
+    }
+
+    #[test]
+    fn a_widget_the_theme_does_not_place_follows_its_anchor_unless_the_theme_says_no() {
+        let xml = r#"<scroll><widget id="game.overview"/><widget id="game.details"/></scroll>"#;
+        let widgets = [
+            placement("ext:aniki.stats", "drawer_panels", Some("before:game.details")),
+            placement("ext:hltb.times", "drawer_panels", Some("after:game.nowhere")),
+        ];
+        assert_eq!(
+            injected(LayoutTarget::Drawer, xml, &widgets, true),
+            ["game.overview", "ext:aniki.stats", "game.details", "ext:hltb.times"]
+        );
+        assert_eq!(injected(LayoutTarget::Drawer, xml, &widgets, false), ["game.overview", "game.details"]);
+        // The window and the covers are never given one.
+        let shell = format!("<col>{SHELL_NEEDS}</col>");
+        assert_eq!(
+            injected(LayoutTarget::Shell, &shell, &[placement("ext:aniki.bar", "header_actions", None)], true),
+            ["header.bar", "library.body"]
+        );
+    }
+
+    #[test]
+    fn a_header_region_takes_the_window_widgets() {
+        let xml = r#"<col><row><widget id="nav.menu_button"/><widget id="search.box"/><widget id="ext.header_actions"/></row><widget id="library.body"/></col>"#;
+        assert_eq!(
+            injected(LayoutTarget::Shell, xml, &[placement("ext:aniki.bar", "header_actions", None)], true),
+            ["nav.menu_button", "search.box", "ext:aniki.bar", "library.body"]
+        );
+    }
 }

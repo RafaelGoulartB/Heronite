@@ -666,6 +666,82 @@ instead (`ui.openSurface` with a small `dialog`). An older release ignores
 `action`: the toast is only its text, so do not make the button the only way
 to reach what it runs.
 
+## Publishing data
+
+An extension publishes small typed values that Heronite reads without
+running its script: whether its menu items show, badges on covers, what a
+theme draws. Each one is declared in `extension.toml`:
+
+```toml
+[[data]]
+key = "ready"
+scope = "global"     # one value for the extension
+type = "bool"
+
+[[data]]
+key = "tier"
+scope = "game"       # one value per game
+type = "enum"
+values = ["gold", "silver"]
+sync = true          # optional
+```
+
+| Field | What it is |
+| --- | --- |
+| `key` | lowercase letters, digits and `_`, in parts joined by dots (`stats.month_h`), starting with a letter; 64 characters at most, each key once |
+| `scope` | `global` (one value) or `game` (a value for each game, by its key) |
+| `type` | `bool`, `number` (finite), `string`, `enum` (one of `values`), `color` (`#rrggbb` or `#rrggbbaa`, kept in lowercase), `status` (`{ tone?, text }`: `tone` one of `neutral`, `accent`, `info`, `success`, `warning`, `danger`, `muted`; `text` one line of at most 200 characters) or `list` (a JSON array) |
+| `values` | an `enum`'s values: 1 to 32, each one line of at most 40 characters; only an `enum` has them |
+| `sync` | `false` by default. `true`: the value is kept on this computer and published again when Heronite starts, before the script runs, and Heronite's sync carries it to the user's other computers |
+| `expose` | read, but it changes nothing yet: every value is readable as below, whatever it says |
+
+Up to 64 keys. The script publishes with three calls; none needs a
+permission, and each answers `{ epoch }`:
+
+- `data.set({ key, value })`: a `global` key.
+- `data.setGame({ gameKey, key, value })`: a `game` key, for the game
+  `gameKey` (at most 256 characters).
+- `data.publishList({ list, gameKeys })`: an ordered list of game keys
+  under the id `list` (lowercase letters, digits, `-`, `_` and `.`, 64
+  characters at most; up to 500 keys). An empty list removes it.
+
+A `value` of `null`, or none, clears it. A key not declared, one of the
+other scope, a value not of its type and a value over 64 KiB as JSON are
+refused, with a message that says which. Values live for the run: when
+Heronite starts, only the `sync` ones are there until the script publishes
+the others again (with `on = ["startup"]`, say). When the extension is
+turned off or removed, everything it published goes at once, and with
+extensions off for the run (safe mode included) nothing is published.
+
+Who reads them:
+
+- **Its own expressions**: `when` and `checked` of `game_menu`, and the
+  `when` of `hide`, `nav_tabs`, `keybindings`, `search` and `header_actions`,
+  read `data.<key>`. In a game's menu, and in a header action's `when` for
+  the selected game, a value of that game wins over a global one of the
+  same name; the others read only global values.
+  `ext.<extension id>.<key>` reads another extension's.
+- **`card_badges`**: a badge reads a `game` key (`from`), and shows while it
+  is set (or while it equals `when`).
+- **Settings**: a `status` field shows a global `status` or `string` key
+  (`bind = "data:<key>"`).
+- **A widget with no `surface`**: its frame lists up to four of the
+  extension's values (the game's first) as label and value.
+- **Desktop themes**: conditions (`ext.<id>.<key>`), colours
+  (`$ext.<id>.<key>`, from a `color` key) and texts (`{ext.<id>.<key>}`); see
+  [Using what extensions add](themes.md#using-what-extensions-add). On the
+  game page and the drawer they read the values of the game shown, and on
+  covers only the global ones.
+- **Console mode**: a `console_shelves` entry shows the games of the list
+  `data.publishList` published under its `id`, in that order (the games the
+  library does not have, or does not show, are left out). Nothing else reads
+  a list.
+
+A `list` or `status` value is nothing to a condition or a theme's text; an
+`enum` reads as its text. Every theme and every extension's expression can
+read every published value: publish nothing private (an account's name, a
+token).
+
 ## Surfaces (HUI)
 
 A surface is drawn by Heronite from a JSON frame the script returns; the
@@ -705,7 +781,10 @@ export function onSurface({ surface, phase, state, msg }, ctx) {
   `game.screenshots`, `game.details`, `game.achievements`,
   `game.timeline`, `game.related`, `game.media` or `game.links`), else
   Achievements. Heronite 2.1 and older place it after Achievements whatever
-  it names; desktop themes read `default_anchor` in their own layouts.
+  it names; desktop themes read `default_anchor` in their own layouts, and
+  a theme places it by its id, `<widget id="ext:<extension id>.<widget
+  id>"/>`, in its `focus.xml` or `drawer.xml` (see
+  [Using what extensions add](themes.md#using-what-extensions-add)).
 - **Nodes**: `stack`, `row`, `section`, `card`, `tabs`, `divider`, `spacer`,
   `text`, `rich` (markdown), `image` (`ext-asset:`, `game-art:<key>`,
   `https://`), `video` (`ext-asset:` or `handle:<picked file>`, `onEnd`),
