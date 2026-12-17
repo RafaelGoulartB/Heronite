@@ -463,6 +463,8 @@ fn store_sync_finds_an_emulated_game_s_rom_inside_its_granted_folder() {
 
 #[test]
 fn store_sync_refuses_a_rom_outside_its_granted_folder() {
+    // The folder is only linked into where links exist.
+    #[cfg_attr(not(unix), allow(unused_variables))]
     let (r, folder, handle) = rig_with_roms();
     #[cfg(unix)]
     std::os::unix::fs::symlink(r.dir.path().join("outside"), folder.join("Link")).unwrap();
