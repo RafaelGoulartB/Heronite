@@ -108,3 +108,24 @@ fn a_host_that_exits_fails_its_requests() {
     assert_eq!(sup.stats("crash").unwrap().failures_in_a_row, 1, "a crash counts");
     drop(sup);
 }
+
+#[test]
+fn time_spent_waiting_for_the_user_does_not_count_against_the_limit() {
+    let invocation = next_invocation();
+    let (tx, rx) = mpsc::channel::<u8>();
+    let wait = waiting_for_user(invocation);
+    let answer = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        drop(wait);
+        std::thread::sleep(Duration::from_millis(10));
+        tx.send(7).unwrap();
+    });
+    assert_eq!(recv_within(&rx, Duration::from_millis(150), invocation), Ok(7), "the 300 ms the user took are not counted");
+    answer.join().unwrap();
+
+    let (_tx, rx) = mpsc::channel::<u8>();
+    let other = next_invocation();
+    assert_eq!(recv_within(&rx, Duration::from_millis(50), other), Err(mpsc::RecvTimeoutError::Timeout), "without a wait the limit holds");
+    forget_user_wait(invocation);
+    assert_eq!(user_waited(invocation), (Duration::ZERO, false));
+}

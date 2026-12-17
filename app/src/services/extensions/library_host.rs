@@ -13,8 +13,8 @@ use heronite_data::{AppPaths, DataPaths};
 use heronite_ext::hui::Tone;
 use heronite_ext::library_host::{
     AchievementRecord, AppInfo, AppMode, ColorScheme, EmulatorInfo, GameQuery, GameRecord, GridPolicyPatch, HardwareInfo, LibraryChange,
-    LibraryHost, NamedItem, NotificationRequest, PeriodStats, PermissionRequest, PickRequest, SaveAsRequest, SessionRecord, SideloadSpec,
-    WebLoginRequest,
+    LibraryHost, NamedItem, NotificationRequest, PeriodStats, PermissionRequest, PickRequest, Question, QuestionAnswer, SaveAsRequest,
+    SessionRecord, SideloadSpec, WebLoginRequest,
 };
 use heronite_ext::store_sync::{StoreGameEntry, StoreSyncReport};
 use heronite_ext::{EventCause, UndoEntry};
@@ -501,7 +501,7 @@ impl LibraryHost for AppLibraryHost {
 
     fn notify(&self, ext_id: &str, req: NotificationRequest) -> Result<(), String> {
         let error = matches!(req.tone, Tone::Danger | Tone::Warning);
-        self.send(ExtAppAction::Notify { ext_id: ext_id.to_owned(), title: req.title, body: req.message, error })
+        self.send(ExtAppAction::Notify { ext_id: ext_id.to_owned(), title: req.title, body: req.message, error, action: req.action })
     }
 
     fn navigate(&self, route: &str) -> Result<(), String> {
@@ -544,6 +544,12 @@ impl LibraryHost for AppLibraryHost {
     fn request_permission(&self, ext_id: &str, req: PermissionRequest) -> Result<bool, String> {
         // Nobody to answer (no window): not allowed this time.
         Ok(self.ask(|reply| ExtAppAction::RequestPermission { ext_id: ext_id.to_owned(), req, reply })?.unwrap_or(false))
+    }
+
+    fn ask_user(&self, ext_id: &str, question: Question) -> Result<QuestionAnswer, String> {
+        // Closed without an answer (the extension went away, the window closed): cancelled.
+        let answer = self.ask(|reply| ExtAppAction::AskUser { ext_id: ext_id.to_owned(), question, reply })?;
+        answer.unwrap_or(Ok(QuestionAnswer::Cancelled))
     }
 }
 

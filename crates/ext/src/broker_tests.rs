@@ -32,6 +32,12 @@ struct Fake {
     synced: Mutex<Vec<StoreGameEntry>>,
     selected: Mutex<Vec<String>>,
     route: Mutex<Option<String>>,
+    notes: Mutex<Vec<NotificationRequest>>,
+    questions: Mutex<Vec<Question>>,
+    answer: Mutex<Option<QuestionAnswer>>,
+    /// When set, the next question waits for a message on it before it is answered.
+    hold: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+    holding: AtomicBool,
 }
 
 impl LibraryHost for Fake {
@@ -136,7 +142,8 @@ impl LibraryHost for Fake {
         self.opened.lock().push(format!("fetch:{key}"));
         Ok(())
     }
-    fn notify(&self, _: &str, _: NotificationRequest) -> Result<(), String> {
+    fn notify(&self, _: &str, req: NotificationRequest) -> Result<(), String> {
+        self.notes.lock().push(req);
         self.notified.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
@@ -169,6 +176,15 @@ impl LibraryHost for Fake {
     fn request_permission(&self, _: &str, req: PermissionRequest) -> Result<bool, String> {
         self.asked.lock().push(req.key);
         Ok(self.allow.load(Ordering::SeqCst) == 1)
+    }
+    fn ask_user(&self, _: &str, question: Question) -> Result<QuestionAnswer, String> {
+        self.questions.lock().push(question);
+        let hold = self.hold.lock().take();
+        if let Some(release) = hold {
+            self.holding.store(true, Ordering::SeqCst);
+            let _ = release.recv();
+        }
+        Ok(self.answer.lock().clone().unwrap_or(QuestionAnswer::Cancelled))
     }
 }
 
@@ -603,4 +619,134 @@ fn navigating_to_a_game_needs_a_gesture_and_a_game_it_may_see() {
     let r = with_a_hidden_game(r#"["games", "hidden"]"#);
     r.call("app.navigate", json!({ "route": "game:secret" }), 1).unwrap();
     assert!(r.broker.sees_game("gate-demo", "secret"));
+}
+
+const COMMANDS: &str = r#"
+[[contributes.commands]]
+id = "app-info"
+label = "App info"
+"#;
+
+#[test]
+fn a_question_is_asked_only_while_answering_the_user() {
+    let r = rig("");
+    for (op, args) in [
+        ("ui.confirm", json!({ "title": "Sure?" })),
+        ("ui.prompt", json!({ "title": "Name" })),
+        ("ui.choose", json!({ "title": "Pick", "items": [{ "id": "a", "label": "A" }] })),
+    ] {
+        let e = r.call(op, args.clone(), 1).unwrap_err();
+        assert!(e.contains("requires an active user gesture"), "{op}: {e}");
+        assert!(r.call(op, args, 0).is_err());
+    }
+    assert!(r.host.questions.lock().is_empty(), "nothing was shown");
+}
+
+#[test]
+fn a_question_that_breaks_a_limit_is_refused() {
+    let r = rig("");
+    r.with_gesture(1);
+    let refused = |op: &str, args: Value, why: &str| {
+        let e = r.call(op, args.clone(), 1).unwrap_err();
+        assert!(e.contains(why), "{op} {args}: {e}");
+    };
+    let item = |id: &str| json!({ "id": id, "label": "L" });
+    refused("ui.confirm", json!({}), "\"title\"");
+    refused("ui.confirm", json!({ "title": "t".repeat(121) }), "title is longer than 120");
+    refused("ui.confirm", json!({ "title": "a\u{200b}b" }), "invisible");
+    refused("ui.confirm", json!({ "title": "a\nb" }), "control characters");
+    refused("ui.confirm", json!({ "title": "T", "message": "m".repeat(4_001) }), "message is longer than 4000");
+    refused("ui.confirm", json!({ "title": "T", "message": "a\u{202e}b" }), "invisible");
+    refused("ui.confirm", json!({ "title": "T", "confirm": "c".repeat(65) }), "confirm is longer than 64");
+    refused("ui.confirm", json!({ "title": "T", "cancel": "c".repeat(65) }), "cancel is longer than 64");
+    refused("ui.confirm", json!({ "title": "T", "danger": "yes" }), "danger");
+    refused("ui.prompt", json!({ "title": "T", "label": "l".repeat(65) }), "label is longer than 64");
+    refused("ui.prompt", json!({ "title": "T", "value": "v".repeat(4_001) }), "value is longer than 4000");
+    refused("ui.prompt", json!({ "title": "T", "value": "two\nlines" }), "control characters");
+    refused("ui.prompt", json!({ "title": "T", "placeholder": "p".repeat(121) }), "placeholder is longer than 120");
+    refused("ui.choose", json!({ "title": "T", "items": [] }), "1 to 50");
+    refused("ui.choose", json!({ "title": "T", "items": (0..51).map(|i| item(&i.to_string())).collect::<Vec<_>>() }), "1 to 50");
+    refused("ui.choose", json!({ "title": "T", "items": [item("a"), item("a")] }), "two items have the id \"a\"");
+    refused("ui.choose", json!({ "title": "T", "items": [item(&"i".repeat(65))] }), "id is longer than 64");
+    refused("ui.choose", json!({ "title": "T", "items": [{ "id": "a", "label": "l".repeat(121) }] }), "label is longer than 120");
+    refused(
+        "ui.choose",
+        json!({ "title": "T", "items": [{ "id": "a", "label": "L", "description": "d".repeat(241) }] }),
+        "description is longer than 240",
+    );
+    refused("ui.choose", json!({ "title": "T", "items": [{ "id": "a" }] }), "\"label\"");
+    assert!(r.host.questions.lock().is_empty(), "nothing was shown");
+}
+
+#[test]
+fn the_answers_of_the_questions_have_their_shapes() {
+    let r = rig("");
+    r.with_gesture(1);
+    let confirm = json!({ "title": "Remove 12 tags?", "message": "This cannot be undone.\nReally.", "confirm": "Remove", "danger": true });
+    assert_eq!(r.call("ui.confirm", confirm.clone(), 1).unwrap(), json!(false), "closing it is a no");
+    *r.host.answer.lock() = Some(QuestionAnswer::Confirmed);
+    assert_eq!(r.call("ui.confirm", confirm, 1).unwrap(), json!(true));
+    let shown = r.host.questions.lock().last().cloned().unwrap();
+    assert_eq!(shown.message.as_deref(), Some("This cannot be undone.\nReally."));
+    assert_eq!(shown.kind, QuestionKind::Confirm { confirm: Some("Remove".into()), cancel: None, danger: true });
+
+    let prompt = json!({ "title": "New collection", "label": "Name", "value": "Backlog", "placeholder": "A name" });
+    *r.host.answer.lock() = Some(QuestionAnswer::Text("Back\nlog\u{200b}".into()));
+    assert_eq!(r.call("ui.prompt", prompt.clone(), 1).unwrap(), json!("Backlog"), "one line, cleaned");
+    *r.host.answer.lock() = Some(QuestionAnswer::Text(String::new()));
+    assert_eq!(r.call("ui.prompt", prompt.clone(), 1).unwrap(), json!(""));
+    *r.host.answer.lock() = Some(QuestionAnswer::Text("x".repeat(5_000)));
+    assert_eq!(r.call("ui.prompt", prompt.clone(), 1).unwrap().as_str().map(str::len), Some(4_000));
+    *r.host.answer.lock() = Some(QuestionAnswer::Cancelled);
+    assert_eq!(r.call("ui.prompt", prompt, 1).unwrap(), Value::Null);
+
+    let choose = json!({ "title": "Move to", "items": [{ "id": "a", "label": "Arcade", "description": "12 games" }, { "id": "b", "label": "Backlog" }] });
+    *r.host.answer.lock() = Some(QuestionAnswer::Chosen("b".into()));
+    assert_eq!(r.call("ui.choose", choose.clone(), 1).unwrap(), json!("b"));
+    *r.host.answer.lock() = Some(QuestionAnswer::Chosen("z".into()));
+    assert_eq!(r.call("ui.choose", choose.clone(), 1).unwrap(), Value::Null, "only an id it offered");
+    *r.host.answer.lock() = Some(QuestionAnswer::Cancelled);
+    assert_eq!(r.call("ui.choose", choose, 1).unwrap(), Value::Null);
+}
+
+#[test]
+fn a_second_question_while_one_is_open_is_refused() {
+    let r = rig("");
+    r.with_gesture(1);
+    r.with_gesture(2);
+    let (release, hold) = std::sync::mpsc::channel();
+    *r.host.hold.lock() = Some(hold);
+    *r.host.answer.lock() = Some(QuestionAnswer::Confirmed);
+    std::thread::scope(|s| {
+        let first = s.spawn(|| r.call("ui.confirm", json!({ "title": "First" }), 1));
+        while !r.host.holding.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let e = r.call("ui.prompt", json!({ "title": "Second" }), 2).unwrap_err();
+        assert!(e.contains("another question of this extension is open"), "{e}");
+        release.send(()).unwrap();
+        assert_eq!(first.join().unwrap().unwrap(), json!(true));
+    });
+    assert_eq!(r.call("ui.prompt", json!({ "title": "Third" }), 2).unwrap(), Value::Null, "once answered, another may be asked");
+}
+
+#[test]
+fn a_notification_s_action_runs_one_of_the_extension_s_own_commands() {
+    let r = rig(COMMANDS);
+    let action = json!({ "label": "Open info", "command": "app-info", "args": { "from": "toast" } });
+    assert_eq!(r.call("ui.notify", json!({ "message": "Done", "action": action }), 0).unwrap(), json!(true), "no gesture needed");
+    let sent = r.host.notes.lock().last().cloned().unwrap().action.unwrap();
+    assert_eq!((sent.label.as_str(), sent.command.as_str(), sent.args), ("Open info", "app-info", json!({ "from": "toast" })));
+    r.call("ui.notify", json!({ "message": "Plain" }), 0).unwrap();
+    assert_eq!(r.host.notes.lock().last().unwrap().action, None);
+
+    let e = r.call("ui.notify", json!({ "message": "x", "action": { "label": "Go", "command": "nope" } }), 0).unwrap_err();
+    assert!(e.contains("\"nope\" is not one of the extension's [[contributes.commands]]"), "{e}");
+    let e = r.call("ui.notify", json!({ "message": "x", "action": { "label": "l".repeat(41), "command": "app-info" } }), 0).unwrap_err();
+    assert!(e.contains("label is longer than 40"), "{e}");
+    let e = r
+        .call("ui.notify", json!({ "message": "x", "action": { "label": "Go", "command": "app-info", "args": "a".repeat(2_100) } }), 0)
+        .unwrap_err();
+    assert!(e.contains("larger than 2048 bytes"), "{e}");
+    assert_eq!(r.host.notified.load(Ordering::SeqCst), 2, "a refused action shows nothing");
 }

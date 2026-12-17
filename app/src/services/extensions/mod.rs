@@ -30,7 +30,9 @@ use futures::StreamExt;
 use gpui_kit::*;
 use heronite_data::ui_state::{DrawerMode, GridGap};
 use heronite_data::DataPaths;
-use heronite_ext::library_host::{GridPolicyPatch, PermissionRequest, PickRequest, SaveAsRequest, WebLoginRequest};
+use heronite_ext::library_host::{
+    GridPolicyPatch, NotificationAction, PermissionRequest, PickRequest, Question, QuestionAnswer, SaveAsRequest, WebLoginRequest,
+};
 use heronite_ext::manifest::Manifest;
 use heronite_ext::permissions::{self, PermissionItem};
 use heronite_ext::store::InstallRecord;
@@ -103,12 +105,13 @@ pub enum ExtAppAction {
     FetchMetadata(String),
     /// A page by its route (`collection`, `stats`, `settings:…`).
     Navigate(String),
-    /// A toast; `title` and `body` are one line each, already scrubbed.
+    /// A toast; `title` and `body` are one line each, already scrubbed; `action` (checked by the broker) is its button, which runs one of `ext_id`'s commands.
     Notify {
         ext_id: String,
         title: Option<String>,
         body: String,
         error: bool,
+        action: Option<NotificationAction>,
     },
     /// The grid policy `ext_id` proposes (empty: it withdraws its proposal).
     SetGridPolicy {
@@ -155,6 +158,12 @@ pub enum ExtAppAction {
         ext_id: String,
         req: PermissionRequest,
         reply: Reply<bool>,
+    },
+    /// `ui.confirm`, `ui.prompt`, `ui.choose` (checked by the broker): the Collection asks the user in a dialog of its own and answers `reply`.
+    AskUser {
+        ext_id: String,
+        question: Question,
+        reply: Reply<Result<QuestionAnswer, String>>,
     },
 }
 
@@ -515,6 +524,9 @@ impl ExtensionsService {
             ExtAppAction::SaveAs { req, reply, .. } => self.save_as(req, reply, cx),
             // Without a window nobody can answer: refused (the extension may ask again).
             ExtAppAction::RequestPermission { reply, .. } if !crate::system::has_window(cx) => reply.send(false),
+            ExtAppAction::AskUser { reply, .. } if !crate::system::has_window(cx) => {
+                reply.send(Err("Heronite has no window open to ask the user in".to_owned()));
+            }
             other => cx.emit(ExtensionsEvent::Action(other)),
         }
     }

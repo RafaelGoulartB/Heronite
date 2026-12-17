@@ -223,3 +223,40 @@ fn the_library_read_by_the_host_itself_has_the_hidden_games() {
     assert_eq!(all.iter().filter(|g| g.hidden).count(), 1, "the broker, not the host, leaves hidden games out");
     assert!(!host.hidden_locked(), "no PIN: the hidden games are not locked");
 }
+
+#[test]
+fn a_question_goes_to_the_interface_and_closing_it_unanswered_cancels_it() {
+    use futures::StreamExt;
+    use heronite_ext::library_host::{Question, QuestionAnswer, QuestionKind};
+
+    let dir = tempfile::tempdir().unwrap();
+    let (tx, mut rx) = unbounded();
+    let host = AppLibraryHost::new(DataPaths::at(dir.path()), tx);
+    let question = Question {
+        title: "Remove 12 tags?".into(),
+        message: None,
+        kind: QuestionKind::Confirm { confirm: None, cancel: None, danger: true },
+    };
+    std::thread::scope(|s| {
+        let interface = s.spawn(move || {
+            let mut shown = Vec::new();
+            for answer in [Some(QuestionAnswer::Confirmed), None] {
+                match futures::executor::block_on(rx.next()) {
+                    Some(ExtAppAction::AskUser { ext_id, question, reply }) => {
+                        shown.push((ext_id, question.title));
+                        // `None`: the dialog closed without an answer (the reply dropped).
+                        if let Some(answer) = answer {
+                            reply.send(Ok(answer));
+                        }
+                    }
+                    other => panic!("not a question: {other:?}"),
+                }
+            }
+            shown
+        });
+        assert_eq!(host.ask_user("capability-test", question.clone()), Ok(QuestionAnswer::Confirmed));
+        assert_eq!(host.ask_user("capability-test", question), Ok(QuestionAnswer::Cancelled));
+        let shown = interface.join().unwrap();
+        assert_eq!(shown, vec![("capability-test".to_owned(), "Remove 12 tags?".to_owned()); 2]);
+    });
+}

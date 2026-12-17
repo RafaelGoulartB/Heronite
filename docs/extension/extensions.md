@@ -375,7 +375,7 @@ Host calls (the permission each needs is in the table above):
 `storage.get/set/delete/list` and `storage.game.*`, `settings.get/all/getSecret`,
 `secrets.get/set/delete/has`, `data.set/setGame/publishList`, `store.sync/removeOwned`, `emulators.list`,
 `launch.start/stop`, `images.palette/render`, `system.hardware`, `assets.list/readText/readBytes`,
-`ui.notify`, `ui.openSurface`, `auth.webLogin`, `auth.openBrowser`,
+`ui.notify`, `ui.openSurface`, `ui.confirm/prompt/choose`, `auth.webLogin`, `auth.openBrowser`,
 `app.info/navigate/openMetadataEditor/openCovers/openGameSettings`, `log.info/warn/error/debug`.
 A few of them in more detail:
 
@@ -423,9 +423,68 @@ to an address that is not an allowed host fails with "redirect refused",
 which an extension can catch to ask the user to update; `lastPlayed` is
 not written.
 
-Calls that open something or act for the user (`ui.openSurface`, `files.pick`,
-`files.saveAs`, `launch.start`, `app.*` but `app.info`, `auth.*`) only work while
-answering something the user did (a click, a command).
+Calls that open something or act for the user (`ui.openSurface`,
+`ui.confirm`, `ui.prompt`, `ui.choose`, `files.pick`, `files.saveAs`,
+`launch.start`, `app.*` but `app.info`, `auth.*`) only work while answering
+something the user did (a click, a command).
+
+### Asking the user a quick question
+
+A yes or no, a line of text or a choice from a list needs no surface:
+
+```js
+const ok = await ctx.call("ui.confirm", { title: "Remove 12 tags?", message: "This cannot be undone.", confirm: "Remove", cancel: "Keep", danger: true });   // true | false
+const name = await ctx.call("ui.prompt", { title: "New collection", label: "Name", value: "Backlog", placeholder: "A name" });                           // string | null
+const id = await ctx.call("ui.choose", { title: "Move to", message: "...", items: [{ id: "a", label: "Arcade", description: "12 games" }, ...] });        // id | null
+```
+
+Heronite draws the question as one of its own dialogs, with the extension's
+name on it (as on a surface), and the call waits for the answer. No
+permission is needed, but, like `ui.openSurface`, only while answering
+something the user did. Enter answers (the highlighted item of a list), Esc
+cancels, ↑ and ↓ move in a list; the text field of `ui.prompt` has the focus
+when it opens.
+
+| Call | Takes | Answers |
+| --- | --- | --- |
+| `ui.confirm` | `title`, `message?`, `confirm?`, `cancel?` (the buttons' labels), `danger?` (draws the confirm button as a destructive one) | `true`, or `false` when cancelled or closed |
+| `ui.prompt` | `title`, `message?`, `label?`, `value?` (the text it starts with), `placeholder?`, `confirm?`, `cancel?` | the text (`""` when the field was left empty), or `null` when cancelled |
+| `ui.choose` | `title`, `message?`, `items` (`[{ id, label, description? }]`), `cancel?` | the chosen item's `id`, or `null` when cancelled |
+
+`title` is at most 120 characters, `message` 4,000 (it may hold line
+breaks), the button labels and `label` 64, `placeholder` 120, `value` 4,000
+on one line; `ui.choose` takes 1 to 50 items with different ids, an `id` of
+at most 64 characters, a `label` of 120 and a `description` of 240. The
+answer of `ui.prompt` is one line of at most 4,000 characters. A text with
+control or invisible characters is refused, as a frame with one is, and so
+is a call that breaks a limit, with a message that says which.
+
+An extension asks one question at a time: another one while the first is
+open is refused ("another question of this extension is open"). If the
+extension is turned off, stopped or removed while its question is open, the
+dialog closes, and the call fails as every pending call of a stopped
+extension does. The time the user takes
+to answer is not counted in the handler's limits (see [Limits](#limits)).
+In console mode the question is a console dialog: the controller (or Enter
+and Esc) answers it, and `ui.prompt`'s text is typed on the on-screen
+keyboard.
+
+`ui.notify` may give the toast one button: `{ message, title?, tone?,
+action: { label, command, args? } }`. A click runs `command` as its palette
+entry runs it, as something the user did (so it may open a surface or ask a
+question), with `args` as `onCommand`'s `args`. `command` must be the `id` of
+one of the extension's own `[[contributes.commands]]`, else the call is
+refused; `label` is at most 40 characters and `args` at most 2,048 bytes of
+JSON. Such a toast stays 10 seconds. The button is drawn on the desktop only
+(console mode shows the toast's text), and it is clicked with the pointer:
+no key reaches it. The notification rate limit applies as to any toast.
+
+`ui.confirm`, `ui.prompt`, `ui.choose` and `ui.notify`'s `action` are new in
+the Heronite release after 2.2. On an older one the three calls are unknown
+and throw: call them in a `try` and, when they throw, ask with a surface
+instead (`ui.openSurface` with a small `dialog`). An older release ignores
+`action`: the toast is only its text, so do not make the button the only way
+to reach what it runs.
 
 ## Surfaces (HUI)
 
@@ -732,6 +791,9 @@ network are not counted in it, only the work in between.
 | The handler of a `startJob` effect | 500 ms | 300 s |
 
 A `moveDir` effect is not a handler: it runs in Heronite, with no limit.
+The time a call spends waiting for the user (`files.pick`, `files.saveAs`,
+an optional permission's prompt, `ui.confirm`, `ui.prompt`, `ui.choose`) is
+not counted in "the whole call"; the user has up to five minutes to answer.
 
 A turn that runs over fails the call it is part of, and no other call. That
 counts as a failure; after 5 failures in a row the extension is stopped

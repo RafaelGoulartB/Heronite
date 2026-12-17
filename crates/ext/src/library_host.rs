@@ -158,6 +158,62 @@ pub struct NotificationRequest {
     pub message: String,
     #[serde(default)]
     pub tone: Tone,
+    /// The one button of the toast, when the script gave one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<NotificationAction>,
+}
+
+/// The button of a toast (`ui.notify`'s `action`): a click runs `command`, one
+/// of the extension's own `[[contributes.commands]]`, with `args`, as a
+/// palette entry runs it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationAction {
+    pub label: String,
+    pub command: String,
+    #[serde(default)]
+    pub args: Value,
+}
+
+/// A quick question a script asks the user (`ui.confirm`, `ui.prompt`,
+/// `ui.choose`), checked and cleaned by the broker. Heronite draws it as
+/// one of its own dialogs, under the extension's name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Question {
+    pub title: String,
+    /// May hold line breaks.
+    pub message: Option<String>,
+    pub kind: QuestionKind,
+}
+
+/// What a [`Question`] asks for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum QuestionKind {
+    /// Yes or no; `danger` draws the confirm button as a destructive one.
+    Confirm { confirm: Option<String>, cancel: Option<String>, danger: bool },
+    /// A line of text, starting as `value`.
+    Prompt { label: Option<String>, value: String, placeholder: Option<String>, confirm: Option<String>, cancel: Option<String> },
+    /// One item of a list.
+    Choose { items: Vec<QuestionChoice>, cancel: Option<String> },
+}
+
+/// An item `ui.choose` offers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QuestionChoice {
+    pub id: String,
+    pub label: String,
+    pub description: Option<String>,
+}
+
+/// What the user answered to a [`Question`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum QuestionAnswer {
+    /// Cancel, Esc, or the dialog closed.
+    Cancelled,
+    Confirmed,
+    Text(String),
+    /// The id of the item chosen.
+    Chosen(String),
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -406,6 +462,11 @@ pub trait LibraryHost: Send + Sync {
     fn request_permission(&self, ext_id: &str, req: PermissionRequest) -> Result<bool, String> {
         let _ = (ext_id, req);
         Ok(false)
+    }
+    /// Shows `question` and waits for the user's answer.
+    fn ask_user(&self, ext_id: &str, question: Question) -> Result<QuestionAnswer, String> {
+        let _ = (ext_id, question);
+        Err("ask_user unavailable".into())
     }
 }
 

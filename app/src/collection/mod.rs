@@ -145,6 +145,13 @@ enum ToastAction {
     UndoCopies(std::sync::Arc<heronite_data::copies::CopiesFile>),
     /// Opens the Extensions window (they are off for this run).
     OpenExtensions,
+    /// Runs a command of an extension (`ui.notify`'s `action`), as its palette entry does; `label` is the extension's.
+    ExtCommand {
+        ext_id: String,
+        label: String,
+        command: String,
+        args: serde_json::Value,
+    },
 }
 
 pub struct CollectionView {
@@ -553,6 +560,8 @@ impl CollectionView {
             ToastAction::UndoMetadata => metadata_undo,
             // A desktop window: console mode has its own Extensions screen.
             ToastAction::OpenExtensions => !crate::console::active(),
+            // No pointer in console mode: the toast is only its text there.
+            ToastAction::ExtCommand { .. } => !crate::console::active(),
             _ => true,
         });
         self.toast.clone().map(|(text, error)| {
@@ -589,25 +598,29 @@ impl CollectionView {
                             .font_weight(theme::W_BOLD)
                             .cursor_pointer()
                             .hover(|s| s.bg(theme::accent_tint_border()))
-                            .child(match &action {
-                                ToastAction::Undo
-                                | ToastAction::RestoreNote(..)
-                                | ToastAction::RestoreLeftOff(..)
-                                | ToastAction::ShowAgeRatings
-                                | ToastAction::UndoMetadata
-                                | ToastAction::UndoCopies(_) => {
-                                    heronite_i18n::tr!("Undo")
+                            .child(SharedString::from(
+                                match &action {
+                                    ToastAction::Undo
+                                    | ToastAction::RestoreNote(..)
+                                    | ToastAction::RestoreLeftOff(..)
+                                    | ToastAction::ShowAgeRatings
+                                    | ToastAction::UndoMetadata
+                                    | ToastAction::UndoCopies(_) => {
+                                        heronite_i18n::tr!("Undo")
+                                    }
+                                    ToastAction::ViewLog(_) => heronite_i18n::tr!("View log"),
+                                    ToastAction::ScriptInstall => heronite_i18n::tr!("Details"),
+                                    ToastAction::OpenMods(_) => heronite_i18n::tr!("Open"),
+                                    ToastAction::ReviewDuplicates => heronite_i18n::tr!("Review"),
+                                    ToastAction::LaunchProblem(r) if r.opens_by_itself() => {
+                                        heronite_i18n::tr!("How to fix")
+                                    }
+                                    ToastAction::LaunchProblem(_) => heronite_i18n::tr!("Details"),
+                                    ToastAction::OpenExtensions => heronite_i18n::tr!("Extensions"),
+                                    ToastAction::ExtCommand { label, .. } => label.as_str(),
                                 }
-                                ToastAction::ViewLog(_) => heronite_i18n::tr!("View log"),
-                                ToastAction::ScriptInstall => heronite_i18n::tr!("Details"),
-                                ToastAction::OpenMods(_) => heronite_i18n::tr!("Open"),
-                                ToastAction::ReviewDuplicates => heronite_i18n::tr!("Review"),
-                                ToastAction::LaunchProblem(r) if r.opens_by_itself() => {
-                                    heronite_i18n::tr!("How to fix")
-                                }
-                                ToastAction::LaunchProblem(_) => heronite_i18n::tr!("Details"),
-                                ToastAction::OpenExtensions => heronite_i18n::tr!("Extensions"),
-                            })
+                                .to_owned(),
+                            ))
                             .when(matches!(action, ToastAction::Undo | ToastAction::UndoCopies(_)), |d| {
                                 d.child(crate::ui::controls::kbd("Ctrl Z"))
                             })
@@ -652,6 +665,10 @@ impl CollectionView {
                                     ToastAction::UndoMetadata => {
                                         this.toast = None;
                                         crate::dialogs::metadata_update::hub::hub(cx).update(cx, |h, cx| h.undo(cx));
+                                    }
+                                    ToastAction::ExtCommand { ext_id, command, args, .. } => {
+                                        this.toast = None;
+                                        this.invoke_ext_command(ext_id.clone(), command.clone(), args.clone(), cx);
                                     }
                                     ToastAction::OpenExtensions => {
                                         this.toast = None;

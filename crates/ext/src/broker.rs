@@ -21,8 +21,8 @@ use crate::fs_broker::{
 };
 use crate::hui::Tone;
 use crate::library_host::{
-    GameQuery, GameRecord, GridPolicyPatch, LibraryChange, LibraryHost, NotificationRequest, PermissionRequest, PickRequest, SaveAsRequest,
-    SideloadSpec, WebLoginRequest, MAX_QUERY_LIMIT,
+    GameQuery, GameRecord, GridPolicyPatch, LibraryChange, LibraryHost, NotificationAction, NotificationRequest, PermissionRequest,
+    PickRequest, Question, QuestionAnswer, QuestionChoice, QuestionKind, SaveAsRequest, SideloadSpec, WebLoginRequest, MAX_QUERY_LIMIT,
 };
 use crate::manifest::{DataScope, FileGrantTarget, LibraryCreateScope, LibraryReadScope, LibraryWriteScope, Manifest, PickKind};
 use crate::net_broker::{
@@ -32,7 +32,7 @@ use crate::package::{asset_kind, asset_path, ASSETS_DIR};
 use crate::permissions::{self, GrantStore, HandleId, RiskLevel};
 use crate::storage::{ExtKvStore, ExtSettingsStore, SecretRegistry, UndoEntry, UndoJournal};
 use crate::store_sync::{check_cover, check_install_plan, ext_store_app_name, RemovedStoreGames, StoreGameEntry, StoreLaunchKind};
-use crate::supervisor::HostBroker;
+use crate::supervisor::{waiting_for_user, HostBroker};
 use crate::synced::SyncedStore;
 use crate::ExtError;
 
@@ -95,6 +95,21 @@ const MAX_LOG_LINE: usize = 2000;
 pub const MAX_ASSET_READ: u64 = 4 * 1024 * 1024;
 const MAX_ASSET_LIST: usize = 256;
 const MAX_SURFACE_PROPS: usize = 64 * 1024;
+/// A toast's button label (`ui.notify`'s `action.label`), as a list item's badge.
+const MAX_ACTION_LABEL: usize = 40;
+/// The JSON of `ui.notify`'s `action.args`.
+const MAX_ACTION_ARGS: usize = 2048;
+const MAX_QUESTION_TITLE: usize = crate::hui::MAX_TITLE_CHARS;
+const MAX_QUESTION_MESSAGE: usize = crate::hui::MAX_TEXT_CHARS;
+/// Button labels and `ui.prompt`'s `label`, as a HUI button's.
+const MAX_QUESTION_BUTTON: usize = 64;
+/// `ui.prompt`'s starting text and its answer.
+const MAX_PROMPT_TEXT: usize = crate::hui::MAX_TEXT_CHARS;
+const MAX_PROMPT_PLACEHOLDER: usize = 120;
+const MAX_CHOICES: usize = 50;
+const MAX_CHOICE_ID: usize = 64;
+const MAX_CHOICE_LABEL: usize = 120;
+const MAX_CHOICE_DESCRIPTION: usize = 240;
 
 /// Routes all guest host calls (`ctx.*` / `heronite:<module>`) to their
 /// respective brokers with full permission, scope, gesture, and budget checks.
@@ -111,6 +126,8 @@ pub struct RuntimeBroker {
     buckets: Mutex<HashMap<(String, &'static str), Bucket>>,
     asking: Mutex<()>,
     denied: Mutex<HashMap<(String, String), Instant>>,
+    /// The extensions with a question (`ui.confirm`, ...) open now: one each.
+    questions: Mutex<BTreeSet<String>>,
 }
 
 impl RuntimeBroker {
@@ -134,6 +151,7 @@ impl RuntimeBroker {
             buckets: Mutex::new(HashMap::new()),
             asking: Mutex::new(()),
             denied: Mutex::new(HashMap::new()),
+            questions: Mutex::new(BTreeSet::new()),
         }
     }
 
@@ -345,7 +363,11 @@ impl RuntimeBroker {
             return Err(format!("the user did not allow \"{key}\""));
         }
         let (title, risk) = describe_key(m, key);
-        match self.library.request_permission(ext_id, PermissionRequest { key: key.to_owned(), title, risk })? {
+        let asked = {
+            let _waiting = waiting_for_user(call.invocation);
+            self.library.request_permission(ext_id, PermissionRequest { key: key.to_owned(), title, risk })?
+        };
+        match asked {
             true => {
                 self.denied.lock().remove(&memo);
                 ctx.grants.approve_optional(m, key).map_err(|e| e.to_string())
@@ -925,13 +947,14 @@ impl RuntimeBroker {
             "notify" | "notify.send" | "ui.notify" | "app.notify" => {
                 let message =
                     args.as_str().or_else(|| opt_str(&args, "message")).ok_or_else(|| "notify requires a \"message\"".to_owned())?;
+                let action = notify_action(&ctx.manifest, args.get("action"))?;
                 if !self.allow_rate(ext_id, "notify", NOTIFY_BURST, NOTIFY_PER_SEC) {
                     return Err("too many notifications: wait a moment before showing another".into());
                 }
                 let title = opt_str(&args, "title").map(|s| clip(&heronite_package::id::one_line(&scrub(s)), MAX_NOTIFY_TITLE));
                 let tone: Tone = args.get("tone").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or(Tone::Neutral);
                 let message = clip(&heronite_package::id::one_line(&scrub(message)), MAX_NOTIFY_MESSAGE);
-                self.library.notify(ext_id, NotificationRequest { title, message, tone })?;
+                self.library.notify(ext_id, NotificationRequest { title, message, tone, action })?;
                 Ok(json!(true))
             }
             "ui.openSurface" => {
@@ -947,6 +970,7 @@ impl RuntimeBroker {
                 self.library.open_surface(ext_id, surface, props)?;
                 Ok(json!(true))
             }
+            "ui.confirm" | "ui.prompt" | "ui.choose" => self.ask_user(ctx, call, op, &args),
             "auth.openBrowser" => {
                 self.need(ctx, call, ctx.manifest.permissions.auth.oauth, "auth.oauth")?;
                 let url =
@@ -1084,7 +1108,11 @@ impl RuntimeBroker {
         let title = opt_str(args, "title").map(|t| clip(&heronite_package::id::one_line(&scrub(t)), MAX_NOTIFY_TITLE));
         let grant_parent = pick.grant == FileGrantTarget::Parent;
         let request = PickRequest { pick_id: pick.id.clone(), kind: pick.kind, filters, title, grant_parent };
-        let Some(chosen) = self.library.pick_path(&ctx.manifest.id, request)? else {
+        let chosen = {
+            let _waiting = waiting_for_user(call.invocation);
+            self.library.pick_path(&ctx.manifest.id, request)?
+        };
+        let Some(chosen) = chosen else {
             return Ok(Value::Null);
         };
         // What was chosen is what the pick says (never the other kind), and real.
@@ -1142,7 +1170,11 @@ impl RuntimeBroker {
             filters: filters_of(args.get("filters"))?,
             title: opt_str(args, "title").map(|t| clip(&heronite_package::id::one_line(&scrub(t)), MAX_NOTIFY_TITLE)),
         };
-        let Some(dest) = self.library.save_as(&ctx.manifest.id, request)? else {
+        let dest = {
+            let _waiting = waiting_for_user(call.invocation);
+            self.library.save_as(&ctx.manifest.id, request)?
+        };
+        let Some(dest) = dest else {
             return Ok(Value::Null);
         };
         if dest.is_dir() || dest.file_name().is_none() {
@@ -1150,6 +1182,23 @@ impl RuntimeBroker {
         }
         heronite_data::temps::write_atomic(&dest, &content, None).map_err(|e| format!("cannot save the file: {e}"))?;
         Ok(json!({ "name": dest.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned()), "bytes": content.len() }))
+    }
+
+    /// `ui.confirm`, `ui.prompt`, `ui.choose`: asks the user and waits for the
+    /// answer (`true`/`false`, the text or `null`, the item's id or `null`).
+    /// One question of an extension at a time.
+    fn ask_user(&self, ctx: &ExtRuntimeContext, call: &CallCtx, op: &str, args: &Value) -> Result<Value, String> {
+        let question = question_of(op, args)?;
+        let ext_id = &ctx.manifest.id;
+        if !self.questions.lock().insert(ext_id.clone()) {
+            return Err("another question of this extension is open: wait for its answer".into());
+        }
+        let _open = OpenQuestion { questions: &self.questions, ext_id };
+        let answer = {
+            let _waiting = waiting_for_user(call.invocation);
+            self.library.ask_user(ext_id, question.clone())?
+        };
+        Ok(answer_value(&question.kind, answer))
     }
 
     fn need_secrets(&self, ctx: &ExtRuntimeContext, call: &CallCtx) -> Result<(), String> {
@@ -1221,10 +1270,136 @@ fn needs_gesture(op: &str) -> bool {
             | "launch.start"
             | "launch.stop"
             | "ui.openSurface"
+            | "ui.confirm"
+            | "ui.prompt"
+            | "ui.choose"
             | "files.pick"
             | "files.saveAs"
             | "auth.openBrowser"
     )
+}
+
+/// Marks an extension's question open while it lives.
+struct OpenQuestion<'a> {
+    questions: &'a Mutex<BTreeSet<String>>,
+    ext_id: &'a str,
+}
+
+impl Drop for OpenQuestion<'_> {
+    fn drop(&mut self) {
+        self.questions.lock().remove(self.ext_id);
+    }
+}
+
+/// The text `key` of `args`: required, at most `max` characters, no control
+/// or invisible characters (line breaks only when `newlines`).
+fn question_text(args: &Value, key: &str, max: usize, newlines: bool) -> Result<String, String> {
+    match args.get(key) {
+        Some(Value::String(s)) => heronite_package::id::check_text(key, s, max, newlines).map(|()| s.clone()),
+        None | Some(Value::Null) => Err(format!("missing required string argument \"{key}\"")),
+        Some(_) => Err(format!("{key} is not a string")),
+    }
+}
+
+/// [`question_text`] for a text that may be left out (an empty one is left out).
+fn opt_question_text(args: &Value, key: &str, max: usize, newlines: bool) -> Result<Option<String>, String> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) if s.is_empty() => Ok(None),
+        Some(_) => question_text(args, key, max, newlines).map(Some),
+    }
+}
+
+/// The question `op` asks with `args`, checked: what breaks a limit is
+/// refused, as a HUI frame is.
+fn question_of(op: &str, args: &Value) -> Result<Question, String> {
+    if !args.is_object() {
+        return Err(format!("{op} takes an object such as {{ title, message }}"));
+    }
+    let title = question_text(args, "title", MAX_QUESTION_TITLE, false)?;
+    let message = opt_question_text(args, "message", MAX_QUESTION_MESSAGE, true)?;
+    let button = |key| opt_question_text(args, key, MAX_QUESTION_BUTTON, false);
+    let kind = match op {
+        "ui.confirm" => QuestionKind::Confirm {
+            confirm: button("confirm")?,
+            cancel: button("cancel")?,
+            danger: match args.get("danger") {
+                None | Some(Value::Null) => false,
+                Some(v) => v.as_bool().ok_or("danger is true or false")?,
+            },
+        },
+        "ui.prompt" => {
+            let value = match args.get("value") {
+                None | Some(Value::Null) => String::new(),
+                Some(Value::String(s)) if s.is_empty() => String::new(),
+                Some(_) => question_text(args, "value", MAX_PROMPT_TEXT, false)?,
+            };
+            QuestionKind::Prompt {
+                label: button("label")?,
+                value,
+                placeholder: opt_question_text(args, "placeholder", MAX_PROMPT_PLACEHOLDER, false)?,
+                confirm: button("confirm")?,
+                cancel: button("cancel")?,
+            }
+        }
+        _ => QuestionKind::Choose { items: choices_of(args.get("items"))?, cancel: button("cancel")? },
+    };
+    Ok(Question { title, message, kind })
+}
+
+/// `ui.choose`'s `items`: 1 to [`MAX_CHOICES`] of `{ id, label, description? }`, ids unique.
+fn choices_of(items: Option<&Value>) -> Result<Vec<QuestionChoice>, String> {
+    let list = items.and_then(Value::as_array).ok_or("items is a list of { id, label, description? }")?;
+    if list.is_empty() || list.len() > MAX_CHOICES {
+        return Err(format!("items holds 1 to {MAX_CHOICES} items"));
+    }
+    let mut ids = BTreeSet::new();
+    let mut out = Vec::with_capacity(list.len());
+    for item in list {
+        let id = question_text(item, "id", MAX_CHOICE_ID, false).map_err(|e| format!("an item's {e}"))?;
+        if !ids.insert(id.clone()) {
+            return Err(format!("two items have the id \"{id}\""));
+        }
+        let label = question_text(item, "label", MAX_CHOICE_LABEL, false).map_err(|e| format!("item \"{id}\": {e}"))?;
+        let description =
+            opt_question_text(item, "description", MAX_CHOICE_DESCRIPTION, false).map_err(|e| format!("item \"{id}\": {e}"))?;
+        out.push(QuestionChoice { id, label, description });
+    }
+    Ok(out)
+}
+
+/// What the script gets for `answer`: `ui.confirm` `true` or `false`,
+/// `ui.prompt` the text (one line, cleaned, clipped) or `null`, `ui.choose`
+/// the id of an item it offered or `null`.
+fn answer_value(kind: &QuestionKind, answer: QuestionAnswer) -> Value {
+    match (kind, answer) {
+        (QuestionKind::Confirm { .. }, answer) => json!(answer == QuestionAnswer::Confirmed),
+        (QuestionKind::Prompt { .. }, QuestionAnswer::Text(text)) => {
+            let clean: String = text.chars().filter(|c| !c.is_control() && !heronite_package::id::is_format_char(*c)).collect();
+            json!(clip(&clean, MAX_PROMPT_TEXT))
+        }
+        (QuestionKind::Choose { items, .. }, QuestionAnswer::Chosen(id)) if items.iter().any(|i| i.id == id) => json!(id),
+        _ => Value::Null,
+    }
+}
+
+/// `ui.notify`'s `action` (`{ label, command, args? }`), checked: `command`
+/// must be one of the extension's `[[contributes.commands]]`.
+fn notify_action(m: &Manifest, action: Option<&Value>) -> Result<Option<NotificationAction>, String> {
+    let Some(action) = action.filter(|a| !a.is_null()) else { return Ok(None) };
+    if !action.is_object() {
+        return Err("action is { label, command, args? }".into());
+    }
+    let label = question_text(action, "label", MAX_ACTION_LABEL, false).map_err(|e| format!("action: {e}"))?;
+    let command = req_str(action, "command").map_err(|e| format!("action: {e}"))?;
+    if !m.contributes.commands.iter().any(|c| c.id == command) {
+        return Err(format!("action: \"{}\" is not one of the extension's [[contributes.commands]]", crate::manifest::shown(command)));
+    }
+    let args = action.get("args").cloned().unwrap_or(Value::Null);
+    if serde_json::to_vec(&args).map_or(true, |b| b.len() > MAX_ACTION_ARGS) {
+        return Err(format!("action: args are larger than {MAX_ACTION_ARGS} bytes"));
+    }
+    Ok(Some(NotificationAction { label, command: command.to_owned(), args }))
 }
 
 fn optional_approved(ctx: &ExtRuntimeContext, key: &str) -> bool {

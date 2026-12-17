@@ -51,6 +51,86 @@ pub fn next_invocation() -> u64 {
     INVOCATIONS.fetch_add(1, Ordering::SeqCst) + 1
 }
 
+/// How long each running invocation has waited for the user (a file
+/// chooser, a permission prompt, a question), and whether it waits now.
+static USER_WAITS: Mutex<BTreeMap<u64, UserWait>> = Mutex::new(BTreeMap::new());
+
+/// While a request waits for the user, its time limit is checked this often.
+const USER_WAIT_POLL: Duration = Duration::from_millis(250);
+
+#[derive(Default)]
+struct UserWait {
+    waited: Duration,
+    /// When the oldest wait still open began.
+    since: Option<Instant>,
+    open: usize,
+}
+
+/// Held while a host call of `invocation` waits for the user's answer: that
+/// time does not count against the invocation's time limit (the user may
+/// take a minute to choose a folder). Invocation `0` (calls of no request)
+/// has no limit to keep.
+pub struct WaitingForUser(u64);
+
+/// Starts a wait of `invocation` for the user; it ends when the guard drops.
+pub fn waiting_for_user(invocation: u64) -> WaitingForUser {
+    if invocation != 0 {
+        let mut waits = USER_WAITS.lock();
+        let wait = waits.entry(invocation).or_default();
+        if wait.open == 0 {
+            wait.since = Some(Instant::now());
+        }
+        wait.open += 1;
+    }
+    WaitingForUser(invocation)
+}
+
+impl Drop for WaitingForUser {
+    fn drop(&mut self) {
+        let mut waits = USER_WAITS.lock();
+        let Some(wait) = waits.get_mut(&self.0) else { return };
+        wait.open = wait.open.saturating_sub(1);
+        if wait.open == 0 {
+            if let Some(since) = wait.since.take() {
+                wait.waited += since.elapsed();
+            }
+        }
+    }
+}
+
+/// How long `invocation` has waited for the user so far, and whether it
+/// waits now.
+fn user_waited(invocation: u64) -> (Duration, bool) {
+    USER_WAITS
+        .lock()
+        .get(&invocation)
+        .map_or((Duration::ZERO, false), |w| (w.waited + w.since.map_or(Duration::ZERO, |s| s.elapsed()), w.open > 0))
+}
+
+fn forget_user_wait(invocation: u64) {
+    USER_WAITS.lock().remove(&invocation);
+}
+
+/// Waits on `rx` for at most `timeout`, plus whatever time `invocation`
+/// spends waiting for the user meanwhile.
+fn recv_within<T>(rx: &mpsc::Receiver<T>, timeout: Duration, invocation: u64) -> Result<T, mpsc::RecvTimeoutError> {
+    let started = Instant::now();
+    loop {
+        let (waited, waiting) = user_waited(invocation);
+        let left = (timeout + waited).saturating_sub(started.elapsed());
+        let left = if waiting { left.max(USER_WAIT_POLL) } else { left };
+        match rx.recv_timeout(left) {
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                let (waited, waiting) = user_waited(invocation);
+                if !waiting && started.elapsed() >= timeout + waited {
+                    return Err(mpsc::RecvTimeoutError::Timeout);
+                }
+            }
+            other => return other,
+        }
+    }
+}
+
 /// What the supervisor tells whoever persists the circuit breaker
 /// ([`ExtensionSupervisor::set_failure_hook`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1090,7 +1170,8 @@ impl ExtensionSupervisor {
             proc.pending.lock().remove(&req_id);
             return Err(ExtError::Runtime(format!("cannot reach the extension process: {e}")));
         }
-        let mut outcome = rx.recv_timeout(opts.timeout);
+        // The time a host call spends waiting for the user is not counted.
+        let mut outcome = recv_within(&rx, opts.timeout, invocation);
         if outcome.is_err() {
             proc.pending.lock().remove(&req_id);
             // A result the reader sent before the entry went still counts.
@@ -1252,6 +1333,7 @@ impl Drop for InvocationEnd {
     fn drop(&mut self) {
         self.proc.invocations.lock().remove(&self.req_id);
         self.broker.invocation_ended(&self.proc.ext_id, self.invocation);
+        forget_user_wait(self.invocation);
     }
 }
 

@@ -340,6 +340,7 @@ impl ExtensionsService {
                     title: None,
                     body: heronite_package::id::one_line(&message),
                     error: matches!(tone, Tone::Danger | Tone::Warning),
+                    action: None,
                 }),
                 HuiEffect::Close => {
                     self.close_surface(id, cx);

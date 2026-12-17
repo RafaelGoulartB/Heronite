@@ -2,19 +2,21 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use gpui_kit::*;
-use heronite_ext::library_host::{PermissionRequest, WebLoginRequest};
+use heronite_ext::library_host::{PermissionRequest, Question, QuestionAnswer, WebLoginRequest};
 use heronite_i18n::tr;
 use serde_json::Value;
 
 use super::CollectionView;
 use crate::console::ext_surface::ExtSurfaceView;
-use crate::dialogs::extensions_manager::PermissionPromptDialog;
+use crate::dialogs::extensions_manager::{ExtQuestionDialog, PermissionPromptDialog};
 use crate::services::extensions::{self, ActiveSurfaceId, ExtAppAction, ExtensionsEvent, Reply};
 use crate::ui::hui::effects::{spawn_web_login, WebLoginOutcome};
 use crate::ui::hui::{ext_display_name, sync_ext_cache, HuiSurfaceView};
 
 /// How long the toast that says the extensions are off after a failed start stays.
 const EXTENSIONS_OFF_TOAST: Duration = Duration::from_secs(15);
+/// How long an extension's toast with a button stays.
+const ACTION_TOAST: Duration = Duration::from_secs(10);
 
 impl CollectionView {
     pub(super) fn init_extensions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -77,12 +79,23 @@ impl CollectionView {
                     None => log::info!("an extension asked for the unknown page {route:?}"),
                 },
             },
-            ExtAppAction::Notify { title, body, error, .. } => {
+            ExtAppAction::Notify { ext_id, title, body, error, action } => {
                 let text = match title.filter(|t| !t.is_empty()) {
                     Some(t) => format!("{t}: {body}"),
                     None => body,
                 };
-                self.show_toast(text, error, cx);
+                match action {
+                    Some(action) => {
+                        self.show_toast_for(text, error, ACTION_TOAST, cx);
+                        self.toast_action = Some(super::ToastAction::ExtCommand {
+                            ext_id,
+                            label: action.label,
+                            command: action.command,
+                            args: action.args,
+                        });
+                    }
+                    None => self.show_toast(text, error, cx),
+                }
             }
             ExtAppAction::SetGridPolicy { policy, .. } => {
                 if policy != self.ext_grid {
@@ -106,6 +119,7 @@ impl CollectionView {
             ExtAppAction::CloseSurface(surface_id) => self.close_ext_surface(surface_id, cx),
             ExtAppAction::RequestWebLogin { ext_id, spec } => self.start_ext_web_login(ext_id, spec, cx),
             ExtAppAction::RequestPermission { ext_id, req, reply } => self.ask_ext_permission(&ext_id, req, reply, cx),
+            ExtAppAction::AskUser { ext_id, question, reply } => self.ask_ext_question(&ext_id, question, reply, window, cx),
             // The service answers these itself.
             ExtAppAction::OpenSurfaceFor { .. } | ExtAppAction::PickPath { .. } | ExtAppAction::SaveAs { .. } => {}
         }
@@ -131,6 +145,26 @@ impl CollectionView {
 
     fn ask_ext_permission(&mut self, ext_id: &str, req: PermissionRequest, reply: Reply<bool>, cx: &mut Context<Self>) {
         let prompt = cx.new(|_| PermissionPromptDialog::new(ext_display_name(ext_id), req, reply));
+        self.open_over(prompt, cx);
+    }
+
+    fn ask_ext_question(
+        &mut self,
+        ext_id: &str,
+        question: Question,
+        reply: Reply<Result<QuestionAnswer, String>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let dialog = cx.new(|cx| ExtQuestionDialog::new(ext_id, question, reply, window, cx));
+        self.open_over(dialog, cx);
+    }
+
+    /// Opens `prompt` (a question for the user) over the dialog that is open, which comes back once it closes.
+    fn open_over<V>(&mut self, prompt: Entity<V>, cx: &mut Context<Self>)
+    where
+        V: Render + EventEmitter<crate::dialogs::DialogEvent>,
+    {
         let behind = (self.dialog.take(), self.dialog_sub.take(), self.dialog_hook.take());
         self.open_dialog(prompt.clone(), cx);
         let mut behind = Some(behind).filter(|(dialog, ..)| dialog.is_some());
