@@ -2,6 +2,7 @@
 //! they may do, where they are installed, where they come from, the processes
 //! they run in, and the brokers that answer every host call.
 
+pub mod achievement_import;
 pub mod broker;
 pub mod data_store;
 pub mod devtools;

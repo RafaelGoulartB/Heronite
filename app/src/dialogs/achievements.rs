@@ -15,7 +15,7 @@ use super::{DialogCtx, DialogEvent};
 use crate::icons::Icon;
 use crate::services::achievements as service;
 use crate::theme;
-use crate::ui::achievements::{badge, bar, grade_label, long_day, rarity_pill, section_label, section_line, source_chip, synced_label};
+use crate::ui::achievements::{badge, bar, grade_label, long_day, rarity_pill, section_label, section_line, set_chip, synced_label};
 use crate::ui::controls::{button_sm, tabs, ButtonKind};
 use crate::ui::dialog::{dialog_scrolled, DialogProps};
 use crate::ui::fields::{new_input, search_box};
@@ -35,6 +35,8 @@ pub struct AchievementsDialog {
     scroll: ScrollHandle,
     hits: Option<Vec<GameHit>>,
     searching: bool,
+    /// "Remove these achievements…" of an imported set was clicked: it asks to confirm.
+    confirm_remove: bool,
 }
 
 impl EventEmitter<DialogEvent> for AchievementsDialog {}
@@ -69,6 +71,7 @@ impl AchievementsDialog {
             scroll: ScrollHandle::new(),
             hits: None,
             searching: false,
+            confirm_remove: false,
         }
     }
 
@@ -274,7 +277,7 @@ impl AchievementsDialog {
                     .gap(px(10.))
                     .text_size(px(12.))
                     .text_color(theme::ink_a(0.55))
-                    .child(source_chip(set.source))
+                    .child(set_chip(set))
                     .children(set.title.clone().filter(|t| *t != self.title).map(|t| div().truncate().child(t)))
                     .child(if refreshing { tr!("Updating…").to_string() } else { synced_label(set.fetched_at) })
                     .child(div().flex_1())
@@ -399,6 +402,46 @@ impl AchievementsDialog {
     }
 }
 
+impl AchievementsDialog {
+    /// Who imported the set shown, and the way to remove it (asked twice).
+    fn imported_footer(&self, set: &AchievementSet, cx: &mut Context<Self>) -> Div {
+        let name = crate::ui::hui::ext_display_name(&set.external_id);
+        let line = tr!(
+            "Imported by {name} on {date}. Heronite shows them while none of the game's own sources has achievements.",
+            name = name.as_str(),
+            date = long_day(set.fetched_at.with_timezone(&chrono::Local).date_naive())
+        );
+        let link = |id: &'static str, text: String| div().id(id).cursor_pointer().text_color(theme::accent()).child(text);
+        let ask = |this: &mut Self, on: bool, cx: &mut Context<Self>| {
+            this.confirm_remove = on;
+            cx.notify();
+        };
+        let links = if self.confirm_remove {
+            let key = self.key.clone();
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(px(14.))
+                .child(div().text_color(theme::ink_a(0.72)).child(tr!("Remove the imported achievements?")))
+                .child(link("ach-imported-remove-yes", tr!("Remove").into()).text_color(theme::danger_text()).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        ask(this, false, cx);
+                        service::get(cx).update(cx, |s, cx| s.remove_imported(&key, cx));
+                    },
+                )))
+                .child(
+                    link("ach-imported-remove-no", tr!("Cancel").into()).on_click(cx.listener(move |this, _, _, cx| ask(this, false, cx))),
+                )
+        } else {
+            div().flex().child(
+                link("ach-imported-remove", tr!("Remove these achievements…").into())
+                    .on_click(cx.listener(move |this, _, _, cx| ask(this, true, cx))),
+            )
+        };
+        div().flex().flex_col().gap(px(6.)).text_size(px(12.)).text_color(theme::ink_a(0.5)).child(line).child(links)
+    }
+}
+
 impl Render for AchievementsDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.images.update(cx, |im, _| im.frame(window));
@@ -472,6 +515,9 @@ impl Render for AchievementsDialog {
             let app_id = set.as_ref().map(|s| s.external_id.clone()).unwrap_or_default();
             let pin = entry.as_ref().and_then(|e| e.game.local.clone());
             body = body.child(self.game_files_footer(&app_id, pin, cx));
+        }
+        if let Some(set) = set.as_ref().filter(|s| s.source == Source::Extension) {
+            body = body.child(self.imported_footer(set, cx));
         }
         if self.scroll.bounds().size.height <= px(0.) {
             cx.notify();

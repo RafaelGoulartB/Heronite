@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::Mutex;
 
 use anyhow::Result;
 use chrono::{DateTime, Utc};
@@ -37,6 +38,30 @@ pub fn read(paths: &DataPaths, runner: &str, app_name: &str) -> GameAchievements
         log::warn!("achievements of {runner}_{app_name}: {e:#}");
         GameAchievements::default()
     })
+}
+
+/// Held by every [`update`], so a refresh, an extension's import and the
+/// user's removal of it never write over one another's change.
+static UPDATES: Mutex<()> = Mutex::new(());
+
+/// Reads a game's copy, lets `change` change it, and writes it back (with
+/// its line of the index) when it changed; one update at a time. Gives the
+/// copy as written and what `change` answered.
+pub fn update<R>(
+    paths: &DataPaths,
+    runner: &str,
+    app_name: &str,
+    order: &[Source],
+    change: impl FnOnce(&mut GameAchievements) -> R,
+) -> Result<(GameAchievements, R)> {
+    let _one_at_a_time = UPDATES.lock().unwrap_or_else(|e| e.into_inner());
+    let before = read(paths, runner, app_name);
+    let mut game = before.clone();
+    let answer = change(&mut game);
+    if game != before {
+        write(paths, runner, app_name, &game, order)?;
+    }
+    Ok((game, answer))
 }
 
 /// Writes a game's copy and its line of the index.

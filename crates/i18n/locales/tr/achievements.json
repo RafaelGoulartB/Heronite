@@ -178,5 +178,11 @@
   "Platinum": "Platin",
   "Gold": "Altın",
   "Silver": "Gümüş",
-  "Bronze": "Bronz"
+  "Bronze": "Bronz",
+  "Imported": "İçe aktarılan",
+  "Imported · {name}": "İçe aktarılan · {name}",
+  "Remove the imported achievements?": "İçe aktarılan başarımlar kaldırılsın mı?",
+  "The achievements {name} imported for {game} are removed from Heronite. The game's own achievements stay, and the extension can import them again.": "{name} uzantısının {game} için içe aktardığı başarımlar Heronite'tan kaldırılır. Oyunun kendi başarımları kalır ve uzantı bunları yeniden içe aktarabilir.",
+  "Imported by {name} on {date}. Heronite shows them while none of the game's own sources has achievements.": "{date} tarihinde {name} tarafından içe aktarıldı. Heronite, oyunun kendi kaynaklarından hiçbirinde başarım olmadığı sürece bunları gösterir.",
+  "Remove these achievements…": "Bu başarımları kaldır…"
 }

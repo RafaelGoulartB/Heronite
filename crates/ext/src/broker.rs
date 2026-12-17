@@ -703,6 +703,19 @@ impl RuntimeBroker {
                 ctx.undo.push(undo.clone()).map_err(|e| e.to_string())?;
                 serde_json::to_value(undo).map_err(|e| e.to_string())
             }
+            "games.setAchievements" | "library.setAchievements" => {
+                let declared = ctx.manifest.permissions.library.write.contains(&LibraryWriteScope::Achievements);
+                self.need(ctx, call, declared, "library.write.achievements")?;
+                let request = crate::achievement_import::request_of(&args)?;
+                for game in &request.games {
+                    self.need_visible(ctx, &game.key)?;
+                }
+                let (undo, counts) = self.library.set_achievements(ext_id, &request.label, request.games)?;
+                if !undo.changes.is_empty() {
+                    ctx.undo.push(undo).map_err(|e| e.to_string())?;
+                }
+                Ok(crate::achievement_import::answer(&counts, request.bulk))
+            }
             "games.addLocal" | "library.addLocal" => {
                 self.need(
                     ctx,

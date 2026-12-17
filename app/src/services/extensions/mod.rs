@@ -1,6 +1,7 @@
 // The extensions dialog, Settings → Extensions and the HUI renderers use most of this.
 #![allow(dead_code, reason = "the API of the extensions dialog, Settings → Extensions and the HUI renderers")]
 
+mod achievements_write;
 mod boot;
 mod data;
 mod dev;
@@ -149,6 +150,8 @@ pub enum ExtAppAction {
     },
     /// An extension changed the library: read it again.
     ReloadLibrary,
+    /// An extension imported achievements for these games (`runner_appName`), or an undo took them back: the achievements service reads their copies again.
+    AchievementsChanged(Vec<String>),
     /// The boot moment asked for ([`ExtensionsService::request_boot_moment`]) will show nothing: its extension did not load, or its surface answered no frame.
     BootMomentEnded,
     /// `ext_id` opens its HUI surface `surface` (`ui.openSurface`).
@@ -538,6 +541,9 @@ impl ExtensionsService {
                 if let Err(e) = self.open_surface(&ext_id, &surface, props, cx) {
                     log::info!("extension {ext_id}: could not open its surface {surface}: {e}");
                 }
+            }
+            ExtAppAction::AchievementsChanged(keys) => {
+                crate::services::achievements::get(cx).update(cx, |s, cx| s.reload(&keys, cx));
             }
             ExtAppAction::PickPath { req, reply, .. } => self.pick_path(req, reply, cx),
             ExtAppAction::SaveAs { req, reply, .. } => self.save_as(req, reply, cx),

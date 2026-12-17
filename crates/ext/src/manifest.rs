@@ -359,6 +359,9 @@ pub enum LibraryWriteScope {
     Favourite,
     Rating,
     Notes,
+    /// Achievements for games (`games.setAchievements`), kept apart from the
+    /// ones Heronite's own sources read and shown only where they have none.
+    Achievements,
 }
 
 /// What an extension may add to the library.

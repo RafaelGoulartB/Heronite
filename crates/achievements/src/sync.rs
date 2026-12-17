@@ -118,7 +118,14 @@ fn read_sources(ctx: &Ctx, runner: &str, app_name: &str, targets: &[SourceTarget
         }
     }
     if changed {
-        if let Err(e) = store::write(ctx.paths, runner, app_name, &game, &order_of(targets)) {
+        // What an extension imported (or the user removed) while the sources
+        // were read is the copy's as it is now, not as it was read.
+        let saved = store::update(ctx.paths, runner, app_name, &order_of(targets), |now| {
+            game.sets.retain(|s| s.source.is_read());
+            game.sets.extend(now.sets.iter().filter(|s| !s.source.is_read()).cloned());
+            *now = game.clone();
+        });
+        if let Err(e) = saved {
             log::warn!("could not save the achievements of {runner}_{app_name}: {e:#}");
         }
     }
@@ -128,28 +135,30 @@ fn read_sources(ctx: &Ctx, runner: &str, app_name: &str, targets: &[SourceTarget
 
 /// Pins (or unpins) the RetroAchievements game of a ROM.
 pub fn pin_retro_game(ctx: &Ctx, runner: &str, app_name: &str, game_id: Option<u32>, order: &[Source]) -> anyhow::Result<()> {
-    let mut game = store::read(ctx.paths, runner, app_name);
-    if game.retro_game_id == game_id {
-        return Ok(());
-    }
-    game.retro_game_id = game_id;
-    // The set of the other game no longer applies.
-    game.sets.retain(|s| s.source != Source::RetroAchievements);
-    store::write(ctx.paths, runner, app_name, &game, order)
+    store::update(ctx.paths, runner, app_name, order, |game| {
+        if game.retro_game_id == game_id {
+            return;
+        }
+        game.retro_game_id = game_id;
+        // The set of the other game no longer applies.
+        game.sets.retain(|s| s.source != Source::RetroAchievements);
+    })
+    .map(|_| ())
 }
 
 /// Sets (or clears) the game-files choice of a game: a folder, an app id,
 /// or off.
 pub fn pin_local(ctx: &Ctx, runner: &str, app_name: &str, pin: Option<LocalPin>, forget: bool, order: &[Source]) -> anyhow::Result<()> {
-    let mut game = store::read(ctx.paths, runner, app_name);
     let pin = pin.filter(|p| *p != LocalPin::default());
-    if game.local == pin && !forget {
-        return Ok(());
-    }
-    game.local = pin;
-    game.sets.retain(|s| s.source != Source::Local);
-    game.empty_at.remove(&Source::Local);
-    store::write(ctx.paths, runner, app_name, &game, order)
+    store::update(ctx.paths, runner, app_name, order, |game| {
+        if game.local == pin && !forget {
+            return;
+        }
+        game.local = pin;
+        game.sets.retain(|s| s.source != Source::Local);
+        game.empty_at.remove(&Source::Local);
+    })
+    .map(|_| ())
 }
 
 #[cfg(test)]

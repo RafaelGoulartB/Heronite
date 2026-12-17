@@ -178,5 +178,11 @@
   "Platinum": "Платина",
   "Gold": "Золото",
   "Silver": "Серебро",
-  "Bronze": "Бронза"
+  "Bronze": "Бронза",
+  "Imported": "Импортированные",
+  "Imported · {name}": "Импортированные · {name}",
+  "Remove the imported achievements?": "Удалить импортированные достижения?",
+  "The achievements {name} imported for {game} are removed from Heronite. The game's own achievements stay, and the extension can import them again.": "Достижения, которые {name} импортировало для {game}, будут удалены из Heronite. Собственные достижения игры останутся, а расширение сможет импортировать их снова.",
+  "Imported by {name} on {date}. Heronite shows them while none of the game's own sources has achievements.": "Импортировано {name} {date}. Heronite показывает их, пока ни один из собственных источников игры не содержит достижений.",
+  "Remove these achievements…": "Удалить эти достижения…"
 }

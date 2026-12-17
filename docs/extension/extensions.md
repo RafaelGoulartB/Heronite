@@ -79,7 +79,7 @@ with the internet) get a "Sensitive access" badge. Ask only for what you use.
 | --- | --- |
 | `[permissions.network]` | `hosts = ["api.example.org", "*.example.org"]`, `rate = "2/s"`, `cookies`, `local = { origins_from = ["serverUrl"], tls = "pin-first-use" }` |
 | `[permissions.files]` | `pick = [{ id, kind = "file"\|"folder", access = "read"\|"read-write"\|"read+trash", purpose, grant = "self"\|"parent" }]`, `export` |
-| `[permissions.library]` | `read = ["games","playtime","activity","art","notes","paths","hidden","emulators"]`, `write = ["status","categories","metadata","favourite","rating","notes"]`, `create = ["sideload"]`, `store` |
+| `[permissions.library]` | `read = ["games","playtime","activity","art","notes","paths","hidden","emulators"]`, `write = ["status","categories","metadata","favourite","rating","notes","achievements"]`, `create = ["sideload"]`, `store` |
 | `[permissions.launch]` | `observe`, `hook`, `veto`, `control` |
 | `[permissions.auth]` | `web_login = [{ id, start, done, session_for }]`, `secrets`, `oauth` |
 | `[permissions.images]` | `render`, `palette` |
@@ -617,7 +617,7 @@ them either. Hiding or showing a game is a `games.changed` with `"hidden"` in
 `changed`.
 
 Host calls (the permission each needs is in the table above):
-`games.get/query/statuses/categories/smartGroups/sessions/achievements/applyBatch/addLocal/findByPath/selected`,
+`games.get/query/statuses/categories/smartGroups/sessions/achievements/applyBatch/setAchievements/addLocal/findByPath/selected`,
 `stats.period`, `http.get/post/request/local`, `files.pick/saveAs/list/stat/readText/readJson/writeText/mkdir/findPrograms/space/moveDir/trash`,
 `storage.get/set/delete/list` and `storage.game.*`, `settings.get/all/getSecret`,
 `secrets.get/set/delete/has`, `data.set/setGame/publishList`, `store.sync/removeOwned`, `emulators.list`,
@@ -632,6 +632,7 @@ A few of them in more detail:
 | `files.space` | `{ handle }` | `{ free, total }`: bytes of the disk the picked folder or file is on (`free`: what the user may still write) |
 | `games.addLocal` | `{ title, exePath, workDir?, args?, platform?, coverPath?, handleId }` | `{ key }`. `exePath` and `workDir` are relative to the handle and must exist inside it; `workDir` must be a folder |
 | `games.findByPath` | `{ handle, rel? }` (needs `read = ["games"]`) | the keys of the games whose executable or install folder is that path or inside it; hidden games only with `read = ["hidden"]` |
+| `games.setAchievements` (or `library.setAchievements`) | `{ key, achievements, label? }`, or `{ games: [{ key, achievements }], label? }` for up to 200 games (needs `write = ["achievements"]`, no user action) | `{ total, unlocked }`, or `{ games: [{ key, total, unlocked }] }`. See [Achievements a game has no source for](#achievements-a-game-has-no-source-for) |
 | `games.selected` (or `library.selected`) | none (needs `read = ["games"]`) | `{ keys }`: the games selected in the Collection now, the ones picked together when there are several, else the one in focus (in console mode, the one the focus is on); `[]` when none is. Hidden games are left out without `read = ["hidden"]`, as `selection.changed` leaves them out. For a command that acts on "the selected game" |
 | `app.info` | none (no permission, no user action) | `{ version, language, mode, scheme, os, route }`: Heronite's version (`"2.3.0"`), the interface language (`"en"`, `"pt-BR"`), `"desktop"` or `"console"`, `"dark"` or `"light"` (what the theme is drawn in now), `"linux"` or `"windows"`, and the route of the desktop page on screen as `page.changed` names it (`null` in console mode). Nothing in it names the user or the computer |
 | `http.request` | `{ url, method?, headers?, body?, responseType?, sessionId?, timeoutMs?, redirect? }` (`http.get` / `http.post` / `http.local` take the same, `get` and `post` without `method`) | `{ status, headers, body, encoding, url }`. `redirect` is `"follow"` (the default: up to 5, each target checked like the first address) or `"manual"`: the first response is the answer, a 3xx too, with its `location` header as the server wrote it (`com.example.app://redirect/?code=...` included) and nothing sent to the target. Hosts, rate, budgets, forbidden headers and sealed cookies apply as ever: the `Set-Cookie` of a 3xx still goes to the session, never to the script |
@@ -681,6 +682,12 @@ refused): there `redirect: "manual"` follows the redirect as before, so one
 to an address that is not an allowed host fails with "redirect refused",
 which an extension can catch to ask the user to update; `lastPlayed` is
 not written.
+
+`write = ["achievements"]` and `games.setAchievements` are new in the
+Heronite release after 2.2. An older release refuses the unknown scope in
+the manifest, so the extension does not install there: an extension that
+should also run on it ships a version without the scope (and without the
+import) until that release is out.
 
 Calls that open something or act for the user (`ui.openSurface`,
 `ui.confirm`, `ui.prompt`, `ui.choose`, `files.pick`, `files.saveAs`,
@@ -745,6 +752,102 @@ and throw: call them in a `try` and, when they throw, ask with a surface
 instead (`ui.openSurface` with a small `dialog`). An older release ignores
 `action`: the toast is only its text, so do not make the button the only way
 to reach what it runs.
+
+### Achievements a game has no source for
+
+Heronite reads a game's achievements from its store, RetroAchievements, its
+own files or its emulator. An extension can bring them for a game none of
+those knows: from a program the user moves from, or a site that tracks them.
+
+```toml
+[permissions.library]
+read = ["games"]
+write = ["achievements"]
+```
+
+```js
+const answer = await ctx.call("games.setAchievements", {
+  key,
+  achievements: [
+    { id: "first-blood", name: "First blood", description: "Win a fight", unlocked: true, unlockedAt: "2024-03-02T20:15:00Z" },
+    { id: "pacifist", name: "Pacifist", description: "Finish without a fight", unlocked: false, hidden: true },
+    { id: "collector", name: "Collector", unlocked: false, progress: { current: 64, max: 100 }, rarity: 12.5 },
+  ],
+});   // { total: 3, unlocked: 1 }
+```
+
+The list replaces everything this extension gave that game before; an
+empty list removes it. Each achievement has:
+
+| Key | |
+| --- | --- |
+| `id` | required, at most 128 characters, once in the list |
+| `name` | required, at most 120 characters, one line |
+| `description` | at most 500 characters |
+| `unlocked` | `true` or `false` (the default) |
+| `unlockedAt` | when it was unlocked (RFC 3339), only with `unlocked: true`; more than a day in the future is refused |
+| `hidden` | a secret achievement: its name and description stay hidden until it is unlocked (when the user hides secrets) |
+| `progress` | `{ current, max }` in whole numbers, `max` at least 1 and `current` at most `max` |
+| `rarity` | the share of players that have it, from 0 to 100 |
+| `grade` | `platinum`, `gold`, `silver` or `bronze` |
+| `kind` | `progression`, `winCondition` or `missable` |
+
+A game takes at most 2,000 achievements, and a call at most 200 games. The
+texts are checked as a surface's are: control or invisible characters are
+refused. Keys this table does not list are ignored, so a newer key does no
+harm on an older release. Anything malformed fails the whole call with
+`achievement "<id>": <why>` (`game "<key>": achievement "<id>": <why>` in a
+list of games) and changes nothing; so does a game the extension may not
+see. There are no pictures yet: an imported achievement is drawn with
+Heronite's own badge.
+
+**What wins.** The achievements stay apart from what Heronite reads, as one
+more source of the game, "Imported", named with the extension. They never
+change, merge into or hide what the game's own sources give: a game with
+achievements at its store, RetroAchievements, its files or its emulator
+shows those, exactly as before, and the imported ones only show where none
+of them has any. They are never sent to a store or any site, and no refresh
+reads them again. `games.achievements` answers what the game shows, so the
+imported achievements for such a game. One extension's achievements per
+game: when another extension already imported a game's achievements, the
+call is refused ("… already has achievements imported by <name>") and
+nothing of it is written, so two extensions never overwrite each other; an
+extension replaces only its own.
+
+**No notifications.** An import is history: it raises no
+`achievement.unlocked`, no notification, no notice over a game and no
+event of its own, however many unlocks it holds. The unlocks show on the
+game's page and its Timeline days at their dates.
+
+**What the user sees and how it goes away.** The game's Achievements
+section shows them with an "Imported · <extension>" chip and a "Remove…"
+link beside its update time, which asks before it removes them; "View all"
+says who imported them and has "Remove these achievements…" too. Each call
+is one entry of the extension's undo history (Settings → Extensions → the
+extension → UI & Activity, with `label`, else "Imported achievements", as
+its name), and undoing it gives each game what the extension had imported
+there before. The achievements are the user's library data: they are kept
+in Heronite's own achievements store with the game, not in the extension's
+data, and stay when the extension is turned off, removed, or Heronite starts
+in safe mode.
+
+**Many games.** The call needs no user action, so an import runs from one
+command. Give the games in lists of up to 200 (`{ games: [...] }`): each call
+is a single entry in the undo history, which keeps an extension's last five,
+while a call per game would leave only the last five games undoable. Host
+calls are not counted in a turn, but the work between them is, and a command
+has 30 seconds in all: build each list in a turn of its own and let the next
+one wait with `await new Promise((r) => setTimeout(r, 0))`, keep each call
+well under the 8 MB of text a call may hold, and say how far it got in a
+toast.
+
+```js
+for (let i = 0; i < games.length; i += 200) {
+  const chunk = games.slice(i, i + 200).map((g) => ({ key: g.key, achievements: toAchievements(g) }));
+  await ctx.call("games.setAchievements", { games: chunk, label: "From the tracker" });
+  await new Promise((r) => setTimeout(r, 0));
+}
+```
 
 ## Publishing data
 

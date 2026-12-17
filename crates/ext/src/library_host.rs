@@ -103,6 +103,57 @@ pub struct AchievementRecord {
     pub unlocked_at: Option<String>,
 }
 
+/// An achievement an extension brings for a game (`games.setAchievements`),
+/// checked by the broker: its texts are clean and within their limits.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportedAchievement {
+    pub id: String,
+    pub name: String,
+    /// Empty when the extension gave none.
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub unlocked: bool,
+    /// When it was unlocked, in UTC (RFC 3339); only for an unlocked one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unlocked_at: Option<String>,
+    /// A secret achievement: its name and description stay hidden until it
+    /// is unlocked.
+    #[serde(default)]
+    pub hidden: bool,
+    /// `(current, max)`, `max` at least 1 and `current` at most `max`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<(u32, u32)>,
+    /// Share of the players that have it, `0.0..=100.0`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rarity: Option<f32>,
+    /// `platinum`, `gold`, `silver` or `bronze`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grade: Option<String>,
+    /// `progression`, `winCondition` or `missable`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+}
+
+/// The achievements an extension gives one game: they replace what it gave
+/// that game before (none: it gives it none any more).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AchievementImport {
+    pub key: String,
+    pub achievements: Vec<ImportedAchievement>,
+}
+
+/// What a game has of an [`AchievementImport`] once written.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportCount {
+    pub key: String,
+    pub total: usize,
+    pub unlocked: usize,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PeriodStats {
@@ -449,6 +500,14 @@ pub trait LibraryHost: Send + Sync {
     fn add_local_game(&self, ext_id: &str, spec: SideloadSpec) -> Result<String, String>;
     fn sync_store_games(&self, ext_id: &str, store: &str, games: Vec<StoreGameEntry>) -> Result<StoreSyncReport, String>;
     fn remove_owned_games(&self, ext_id: &str, keys: Vec<String>) -> Result<usize, String>;
+    /// Gives each game of `games` the achievements `ext_id` imports for it
+    /// (in place of what it imported there before), as one change the user
+    /// can undo (`label` names it). Refused whole, before anything is
+    /// written, when another extension imported a game's achievements.
+    fn set_achievements(&self, ext_id: &str, label: &str, games: Vec<AchievementImport>) -> Result<(UndoEntry, Vec<ImportCount>), String> {
+        let _ = (ext_id, label, games);
+        Err("set_achievements unavailable".into())
+    }
 
     // -- App Actions --
     fn open_metadata_editor(&self, key: &str) -> Result<(), String>;

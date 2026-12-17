@@ -161,9 +161,9 @@ pub fn on_language_changed(cx: &mut App) {
     });
 }
 
-/// Whether any source of `order` in `copy` needs a refresh (too old, or fetched in another interface language for a localized source).
+/// Whether any source of `order` in `copy` needs a refresh (too old, or fetched in another interface language for a localized source); what an extension imported is never read again.
 fn is_stale(copy: &GameAchievements, order: &[Source], lang: &str, now: DateTime<Utc>) -> bool {
-    order.iter().any(|s| match (copy.set(*s), copy.empty_at.get(s)) {
+    order.iter().filter(|s| s.is_read()).any(|s| match (copy.set(*s), copy.empty_at.get(s)) {
         (Some(set), _) => now - set.fetched_at > STALE || (s.is_localized() && set.lang.as_deref() != Some(lang)),
         (None, Some(at)) => now - *at > STALE_NONE,
         (None, None) => true,
@@ -219,10 +219,8 @@ impl Achievements {
         if !enabled() {
             return;
         }
+        // A game with no source of its own is read too: an extension may have imported its achievements.
         let targets = heronite_achievements::targets_with(game, &self.prefs);
-        if targets.is_empty() {
-            return;
-        }
         let key = key_of(&game.runner, &game.app_name);
         self.known.insert(
             game.app_name.clone(),
@@ -796,6 +794,48 @@ impl Achievements {
         .detach();
     }
 
+    /// An extension imported achievements for these games, or an undo took them back: their loaded copies are read again (their sources are not asked).
+    pub fn reload(&mut self, keys: &[String], cx: &mut Context<Self>) {
+        for key in keys {
+            let Some(known) = self.known.values().find(|k| key_of(&k.runner, &k.app_name) == *key) else { continue };
+            if !self.games.contains_key(key) {
+                continue;
+            }
+            let (paths, runner, app_name, key) = (self.data_paths.clone(), known.runner.clone(), known.app_name.clone(), key.clone());
+            cx.spawn(async move |this, cx| {
+                let copy = cx.background_spawn(async move { store::read(&paths, &runner, &app_name) }).await;
+                this.update(cx, |this, cx| {
+                    let Some(entry) = this.games.get_mut(&key) else { return };
+                    entry.game = Arc::new(copy);
+                    entry.loaded = true;
+                    cx.notify();
+                })
+                .ok();
+            })
+            .detach();
+        }
+    }
+
+    /// The user removes the achievements an extension imported for a game (whichever extension did; its own sources stay as they are).
+    pub fn remove_imported(&mut self, key: &str, cx: &mut Context<Self>) {
+        let Some(known) = self.known.values().find(|k| key_of(&k.runner, &k.app_name) == key).cloned() else { return };
+        let (paths, key) = (self.data_paths.clone(), key.to_string());
+        cx.spawn(async move |this, cx| {
+            let removed = cx
+                .background_spawn(async move {
+                    heronite_achievements::imported::remove(&paths, &known.runner, &known.app_name, &order_of(&known.targets))
+                })
+                .await;
+            match removed {
+                Ok(Some(set)) => log::info!("achievements of {key}: removed the {} that {} imported", set.total(), set.external_id),
+                Ok(None) => {}
+                Err(e) => log::warn!("removing the imported achievements of {key}: {e:#}"),
+            }
+            this.update(cx, |this, cx| this.reload(std::slice::from_ref(&key), cx)).ok();
+        })
+        .detach();
+    }
+
     /// Sets the game-files choice of a game (a folder, an app id, or off; `None` = found by itself again), or with `forget` starts its game-files set over.
     pub fn pin_local(&mut self, key: &str, pin: Option<heronite_achievements::LocalPin>, forget: bool, cx: &mut Context<Self>) {
         let Some(known) = self.known.values().find(|k| key_of(&k.runner, &k.app_name) == key).cloned() else { return };
@@ -908,7 +948,7 @@ fn every_game(paths: &DataPaths, prefs: &Prefs) -> Vec<Known> {
 #[cfg(test)]
 mod tests {
     // Not `super::*`: gpui's own `test` macro would shadow `#[test]`.
-    use super::{in_session, over_game};
+    use super::{in_session, is_stale, over_game};
     use chrono::{TimeZone, Utc};
     use heronite_achievements::{Achievement, AchievementGroup, AchievementSet, GameAchievements, Source};
 
@@ -970,5 +1010,16 @@ mod tests {
 
         let u = over_game(&GameAchievements::default(), vec![(Source::Steam, in_group("b", "7"))]);
         assert_eq!(u[0].group, None);
+    }
+
+    #[test]
+    fn what_an_extension_imported_never_makes_a_game_stale() {
+        let old = Utc.with_ymd_and_hms(2024, 3, 2, 20, 0, 0).unwrap();
+        let imported = AchievementSet { fetched_at: old, ..set(Source::Extension, vec![unlock("a", 1)], Vec::new()) };
+        let game = GameAchievements { sets: vec![imported], ..Default::default() };
+        let order = heronite_achievements::target::order_of(&[]);
+        assert!(!is_stale(&game, &order, "en", Utc::now()), "nothing to read again: no refresh, nothing announced");
+        let with_gog = heronite_achievements::target::order_of(&[heronite_achievements::SourceTarget::Gog { product_id: "1".into() }]);
+        assert!(is_stale(&game, &with_gog, "en", Utc::now()), "the game's own source is still read");
     }
 }

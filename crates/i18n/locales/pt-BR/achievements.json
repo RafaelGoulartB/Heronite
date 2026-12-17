@@ -178,5 +178,11 @@
   "Platinum": "Platina",
   "Gold": "Ouro",
   "Silver": "Prata",
-  "Bronze": "Bronze"
+  "Bronze": "Bronze",
+  "Imported": "Importadas",
+  "Imported · {name}": "Importadas · {name}",
+  "Remove the imported achievements?": "Remover as conquistas importadas?",
+  "The achievements {name} imported for {game} are removed from Heronite. The game's own achievements stay, and the extension can import them again.": "As conquistas que {name} importou para {game} são removidas do Heronite. As conquistas do próprio jogo continuam, e a extensão pode importá-las de novo.",
+  "Imported by {name} on {date}. Heronite shows them while none of the game's own sources has achievements.": "Importadas por {name} em {date}. O Heronite as mostra enquanto nenhuma das fontes do próprio jogo tiver conquistas.",
+  "Remove these achievements…": "Remover estas conquistas…"
 }

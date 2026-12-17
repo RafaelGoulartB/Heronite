@@ -178,5 +178,11 @@
   "Platinum": "白金",
   "Gold": "金",
   "Silver": "银",
-  "Bronze": "铜"
+  "Bronze": "铜",
+  "Imported": "已导入",
+  "Imported · {name}": "已导入 · {name}",
+  "Remove the imported achievements?": "移除导入的成就？",
+  "The achievements {name} imported for {game} are removed from Heronite. The game's own achievements stay, and the extension can import them again.": "{name} 为 {game} 导入的成就将从 Heronite 中移除。游戏自身的成就保持不变，扩展可以再次导入它们。",
+  "Imported by {name} on {date}. Heronite shows them while none of the game's own sources has achievements.": "由 {name} 于 {date} 导入。只要游戏自身的来源都没有成就，Heronite 就会显示它们。",
+  "Remove these achievements…": "移除这些成就…"
 }

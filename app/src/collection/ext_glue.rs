@@ -123,7 +123,10 @@ impl CollectionView {
             ExtAppAction::RequestPermission { ext_id, req, reply } => self.ask_ext_permission(&ext_id, req, reply, cx),
             ExtAppAction::AskUser { ext_id, question, reply } => self.ask_ext_question(&ext_id, question, reply, window, cx),
             // The service answers these itself.
-            ExtAppAction::OpenSurfaceFor { .. } | ExtAppAction::PickPath { .. } | ExtAppAction::SaveAs { .. } => {}
+            ExtAppAction::OpenSurfaceFor { .. }
+            | ExtAppAction::PickPath { .. }
+            | ExtAppAction::SaveAs { .. }
+            | ExtAppAction::AchievementsChanged(_) => {}
         }
         cx.notify();
     }

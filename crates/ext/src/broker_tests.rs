@@ -5,8 +5,8 @@ use serde_json::json;
 use super::*;
 use crate::fs_broker::DEFAULT_GESTURE_TTL;
 use crate::library_host::{
-    AchievementRecord, AppInfo, AppMode, ColorScheme, EmulatorInfo, EmulatorProfileInfo, GameQuery, GridPolicyPatch, HardwareInfo,
-    NamedItem, NoopLibraryHost, PeriodStats, SessionRecord, WebLoginRequest,
+    AchievementImport, AchievementRecord, AppInfo, AppMode, ColorScheme, EmulatorInfo, EmulatorProfileInfo, GameQuery, GridPolicyPatch,
+    HardwareInfo, ImportCount, NamedItem, NoopLibraryHost, PeriodStats, SessionRecord, WebLoginRequest,
 };
 use crate::manifest::parse;
 use crate::net_broker::MemorySecretBackend;
@@ -41,6 +41,9 @@ struct Fake {
     /// When set, the next question waits for a message on it before it is answered.
     hold: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
     holding: AtomicBool,
+    /// What `games.setAchievements` handed the host, and the refusal it answers with when set.
+    imports: Mutex<Vec<AchievementImport>>,
+    import_refusal: Mutex<Option<String>>,
 }
 
 impl LibraryHost for Fake {
@@ -139,6 +142,31 @@ impl LibraryHost for Fake {
     }
     fn remove_owned_games(&self, e: &str, k: Vec<String>) -> Result<usize, String> {
         self.noop.remove_owned_games(e, k)
+    }
+    fn set_achievements(&self, ext_id: &str, label: &str, games: Vec<AchievementImport>) -> Result<(UndoEntry, Vec<ImportCount>), String> {
+        if let Some(refusal) = self.import_refusal.lock().clone() {
+            return Err(refusal);
+        }
+        let counts = games
+            .iter()
+            .map(|g| ImportCount {
+                key: g.key.clone(),
+                total: g.achievements.len(),
+                unlocked: g.achievements.iter().filter(|a| a.unlocked).count(),
+            })
+            .collect();
+        let changes = games
+            .iter()
+            .map(|g| crate::FieldDelta {
+                game_key: g.key.clone(),
+                field: "achievements".into(),
+                before: Value::Null,
+                after: json!(g.achievements.len()),
+            })
+            .collect();
+        self.imports.lock().extend(games);
+        let undo = UndoEntry { id: "1".into(), ext_id: ext_id.into(), label: label.into(), created_at: 0, changes };
+        Ok((undo, counts))
     }
     fn open_metadata_editor(&self, key: &str) -> Result<(), String> {
         self.opened.lock().push(format!("editor:{key}"));
@@ -835,4 +863,84 @@ fn running_needs_launch_observe_and_leaves_hidden_games_out() {
     assert_eq!(r.call("launch.running", Value::Null, 0).unwrap(), json!({ "keys": ["secret"] }));
     r.host.locked.store(true, Ordering::SeqCst);
     assert_eq!(r.call("launch.running", Value::Null, 0).unwrap(), json!({ "keys": [] }), "locked behind the PIN");
+}
+
+const IMPORTER: &str = "[permissions.library]\nread = [\"games\"]\nwrite = [\"achievements\"]\n";
+
+fn importer() -> Rig {
+    let r = rig(IMPORTER);
+    r.host.games.lock().extend([
+        GameRecord { key: "alpha".into(), ..Default::default() },
+        GameRecord { key: "bravo".into(), ..Default::default() },
+        GameRecord { key: "secret".into(), hidden: true, ..Default::default() },
+    ]);
+    r
+}
+
+fn achievements(n: usize) -> Value {
+    json!((0..n).map(|i| json!({ "id": format!("a{i}"), "name": format!("A {i}"), "unlocked": i == 0 })).collect::<Vec<_>>())
+}
+
+#[test]
+fn the_achievements_scope_is_read_from_the_manifest() {
+    let m = parse(&format!("{BASE}{IMPORTER}")).unwrap();
+    assert_eq!(m.permissions.library.write, [LibraryWriteScope::Achievements]);
+    let item = permissions::summary(&m).into_iter().find(|i| i.key == "library.write.achievements").unwrap();
+    assert_eq!((item.title.as_str(), item.level), ("Adds achievements to games that have none of their own", RiskLevel::Medium));
+    assert!(parse(&format!("{BASE}[permissions.library]\nwrite = [\"trophies\"]\n")).is_err(), "an unknown scope is refused");
+}
+
+#[test]
+fn set_achievements_needs_the_achievements_write_scope() {
+    let r = rig("[permissions.library]\nread = [\"games\"]\nwrite = [\"status\"]\n");
+    r.host.games.lock().push(GameRecord { key: "alpha".into(), ..Default::default() });
+    let e = r.call("games.setAchievements", json!({ "key": "alpha", "achievements": achievements(1) }), 1).unwrap_err();
+    assert_eq!(e, "library.write.achievements permission is not granted");
+    assert!(r.host.imports.lock().is_empty());
+}
+
+#[test]
+fn set_achievements_needs_no_gesture_and_answers_the_counts_with_one_undo_entry() {
+    let r = importer();
+    let got = r.call("games.setAchievements", json!({ "key": "alpha", "achievements": achievements(3) }), 0).unwrap();
+    assert_eq!(got, json!({ "total": 3, "unlocked": 1 }));
+    let got = r.call("library.setAchievements", json!({ "games": [{ "key": "alpha", "achievements": [] }, { "key": "bravo", "achievements": achievements(2) }], "label": "From the tracker" }), 0).unwrap();
+    assert_eq!(got, json!({ "games": [{ "key": "alpha", "total": 0, "unlocked": 0 }, { "key": "bravo", "total": 2, "unlocked": 1 }] }));
+    let undo = r.broker.context("gate-demo").unwrap().undo.list();
+    assert_eq!(
+        undo.iter().map(|u| (u.label.as_str(), u.changes.len())).collect::<Vec<_>>(),
+        [("Imported achievements", 1), ("From the tracker", 2)]
+    );
+}
+
+#[test]
+fn set_achievements_refuses_a_game_the_extension_may_not_see() {
+    let r = importer();
+    let e = r
+        .call(
+            "games.setAchievements",
+            json!({ "games": [{ "key": "alpha", "achievements": [] }, { "key": "secret", "achievements": [] }] }),
+            0,
+        )
+        .unwrap_err();
+    assert_eq!(e, "no game secret in the library");
+    assert!(r.host.imports.lock().is_empty(), "nothing of the call is written");
+}
+
+#[test]
+fn set_achievements_writes_nothing_of_a_malformed_call() {
+    let r = importer();
+    let bad = json!({ "games": [{ "key": "alpha", "achievements": achievements(2) }, { "key": "bravo", "achievements": [{ "id": "x", "name": "X", "rarity": -1 }] }] });
+    let e = r.call("games.setAchievements", bad, 0).unwrap_err();
+    assert!(e.starts_with("game \"bravo\": achievement \"x\": rarity"), "{e}");
+    assert!(r.host.imports.lock().is_empty());
+}
+
+#[test]
+fn set_achievements_passes_on_the_refusal_of_a_game_another_extension_imported() {
+    let r = importer();
+    *r.host.import_refusal.lock() = Some("Alpha already has achievements imported by Other Importer".into());
+    let e = r.call("games.setAchievements", json!({ "key": "alpha", "achievements": achievements(1) }), 0).unwrap_err();
+    assert_eq!(e, "Alpha already has achievements imported by Other Importer");
+    assert!(r.broker.context("gate-demo").unwrap().undo.list().is_empty(), "no undo entry for a refused call");
 }

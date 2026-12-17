@@ -17,6 +17,7 @@ use heronite_ext::{FieldDelta, UndoEntry};
 use heronite_metadata::types::DetailsPatch;
 use serde_json::{json, Value};
 
+use super::achievements_write::ACHIEVEMENTS_FIELD;
 use super::library_host::{AppLibraryHost, METADATA_FIELDS};
 use super::store_emulated::{emulated_store_game, launch_record, public_cover, EmulatedStoreGame, EXT_LAUNCH_KEY};
 
@@ -165,15 +166,20 @@ impl AppLibraryHost {
         })
     }
 
-    /// Writes back what `entry` changed (each field's value before).
-    pub(super) fn revert_batch(&self, ext_id: &str, entry: &UndoEntry) -> Result<(), String> {
+    /// Writes back what `entry` changed (each field's value before); gives the achievements service's keys of the games whose imported achievements it took back.
+    pub(super) fn revert_batch(&self, ext_id: &str, entry: &UndoEntry) -> Result<Vec<String>, String> {
         if entry.ext_id != ext_id {
             return Err("this change was made by another extension".into());
+        }
+        let (imports, fields): (Vec<&FieldDelta>, Vec<&FieldDelta>) = entry.changes.iter().partition(|d| d.field == ACHIEVEMENTS_FIELD);
+        let achievements = self.revert_achievements(ext_id, &imports)?;
+        if fields.is_empty() {
+            return Ok(achievements);
         }
         let statuses = heronite_data::status::load_statuses(&self.paths).map_err(err)?;
         let lib = self.library()?;
         let mut sets: Vec<Assignment> = Vec::new();
-        for d in entry.changes.iter().rev() {
+        for d in fields.into_iter().rev() {
             let Some(g) = lib.get(&d.game_key) else {
                 log::info!("extension {ext_id}: undo skips {}: no longer in the library", d.game_key);
                 continue;
@@ -185,7 +191,7 @@ impl AppLibraryHost {
         for (g, field, _) in &sets {
             self.note_write(ext_id, &g.key, field);
         }
-        Ok(())
+        Ok(achievements)
     }
 
     /// One write per file for every assignment of `sets`.

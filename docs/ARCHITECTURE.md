@@ -1290,6 +1290,13 @@ the menus and "Ask how to play" follow that order and names. A game listed in th
   (`local_library/achievement-accounts.json`, 0600, a backup's sign-ins);
   `prefs` Settings → Achievements (`achievements.json` in the app state);
   `sync::refresh` one game's sources at once, saying what is new.
+  `imported` keeps what an extension brought for a game (`games.setAchievements`)
+  as one more set, `Source::Extension`, in the same copy (its `externalId` the
+  extension's id): last in every game's order (`target::order_of`), so a game's
+  own source with achievements is shown in its place; never read by a refresh
+  or a live check, nothing sends it anywhere, and none of its unlocks is new.
+  Every read-modify-write of a copy goes through `store::update`, one at a time,
+  so a refresh, an import and the user's removal never undo each other.
 - **heronite-wine:** the Wine Manager (`manager`: download, install, remove
   builds from `repos`) and `detect`, the Wine/Proton list the settings pick
   from. `default` keeps a global default that can run games: when none is

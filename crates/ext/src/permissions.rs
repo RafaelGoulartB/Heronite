@@ -218,6 +218,7 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
         out.push(item(format!("library.read.{}", enum_text(scope)), level, format!("Reads {what}"), detail));
     }
     for scope in &p.library.write {
+        let key = format!("library.write.{}", enum_text(scope));
         let what = match scope {
             LibraryWriteScope::Status => "games' statuses",
             LibraryWriteScope::Categories => "games' categories",
@@ -225,13 +226,19 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
             LibraryWriteScope::Favourite => "which games are favourites",
             LibraryWriteScope::Rating => "games' ratings",
             LibraryWriteScope::Notes => "your notes on games",
+            // Library data like the others: what the stores and Heronite's
+            // own sources say stays as it is and wins where they have any.
+            LibraryWriteScope::Achievements => {
+                out.push(item(
+                    key,
+                    Medium,
+                    "Adds achievements to games that have none of their own",
+                    "shown only where Heronite finds none, never sent to a store; each import can be undone or removed",
+                ));
+                continue;
+            }
         };
-        out.push(item(
-            format!("library.write.{}", enum_text(scope)),
-            Medium,
-            format!("Changes {what}"),
-            "never what runs a game; each change can be undone",
-        ));
+        out.push(item(key, Medium, format!("Changes {what}"), "never what runs a game; each change can be undone"));
     }
     for scope in &p.library.create {
         out.push(item(

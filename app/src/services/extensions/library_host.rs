@@ -12,9 +12,9 @@ use heronite_data::smart_groups::{Facts, SmartGroups};
 use heronite_data::{AppPaths, DataPaths};
 use heronite_ext::hui::Tone;
 use heronite_ext::library_host::{
-    AchievementRecord, AppInfo, AppMode, ColorScheme, EmulatorInfo, GameQuery, GameRecord, GridPolicyPatch, HardwareInfo, LibraryChange,
-    LibraryHost, NamedItem, NotificationRequest, PeriodStats, PermissionRequest, PickRequest, Question, QuestionAnswer, SaveAsRequest,
-    SessionRecord, SideloadSpec, WebLoginRequest,
+    AchievementImport, AchievementRecord, AppInfo, AppMode, ColorScheme, EmulatorInfo, GameQuery, GameRecord, GridPolicyPatch,
+    HardwareInfo, ImportCount, LibraryChange, LibraryHost, NamedItem, NotificationRequest, PeriodStats, PermissionRequest, PickRequest,
+    Question, QuestionAnswer, SaveAsRequest, SessionRecord, SideloadSpec, WebLoginRequest,
 };
 use heronite_ext::store_sync::{StoreGameEntry, StoreSyncReport};
 use heronite_ext::{EventCause, UndoEntry};
@@ -45,7 +45,7 @@ pub(super) const METADATA_FIELDS: &[&str] = &[
 pub struct AppLibraryHost {
     pub(super) paths: DataPaths,
     /// Where the PIN of the hidden games is kept ([`LibraryHost::hidden_locked`]).
-    app_paths: AppPaths,
+    pub(super) app_paths: AppPaths,
     library: RwLock<Option<Arc<Library>>>,
     actions: UnboundedSender<ExtAppAction>,
     /// `(game key, field)` → the extension that wrote it, and when.
@@ -464,8 +464,20 @@ impl LibraryHost for AppLibraryHost {
     }
 
     fn undo_batch(&self, ext_id: &str, entry: &UndoEntry) -> Result<(), String> {
-        self.revert_batch(ext_id, entry)?;
+        let achievements = self.revert_batch(ext_id, entry)?;
+        if !achievements.is_empty() {
+            self.send(ExtAppAction::AchievementsChanged(achievements))?;
+        }
         self.send(ExtAppAction::ReloadLibrary)
+    }
+
+    fn set_achievements(&self, ext_id: &str, label: &str, games: Vec<AchievementImport>) -> Result<(UndoEntry, Vec<ImportCount>), String> {
+        let (entry, counts, keys) = self.write_achievements(ext_id, label, games)?;
+        // Written already: the call succeeded even if the app is closing.
+        if !keys.is_empty() && self.send(ExtAppAction::AchievementsChanged(keys)).is_err() {
+            log::debug!("extension {ext_id}: the achievements it imported show at the next start");
+        }
+        Ok((entry, counts))
     }
 
     fn add_local_game(&self, ext_id: &str, spec: SideloadSpec) -> Result<String, String> {
@@ -569,7 +581,7 @@ impl LibraryHost for AppLibraryHost {
     }
 }
 
-/// The achievements of `g` as the last read left them (the achievements service keeps them per game on disk): its first source with any.
+/// The achievements of `g` as the last read left them (the achievements service keeps them per game on disk): its first source with any, what an extension imported last (as the app shows them).
 fn achievements_of(paths: &DataPaths, g: &CollectionGame) -> Vec<AchievementRecord> {
     let prefs = heronite_achievements::prefs::read(&heronite_data::AppPaths::for_data(paths));
     let order = heronite_achievements::target::order_of(&heronite_achievements::targets_with(g, &prefs));
