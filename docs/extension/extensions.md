@@ -506,7 +506,8 @@ syncs. An entry:
 | `installPath` | its folder |
 | `playtimeMins` | the store's count. `playtime = "raise"` takes it when it is more than the library has; `"initial"` only for a game never played here |
 | `lastPlayed` | when the store last saw it played, RFC 3339 (`2026-11-07T12:00:00Z`; kept as `games.get` gives it, `2026-11-07T12:00:00.000Z`). Taken only when it is later than the library's date; a value that is not a date and time, or is more than a day ahead, fails the whole call |
-| `coverUrl` | an `https://` picture, else ignored |
+| `coverUrl` | an `https://` picture on the internet, which the app's image loader fetches as it fetches any cover (no token, public addresses only); another address is ignored |
+| `cover` | `{ url, auth? }`: a picture on the extension's own server, which Heronite fetches with the token `auth` names. Used in place of `coverUrl` when both are given. See [Covers from your own server](#covers-from-your-own-server) |
 | `launch` | `{ kind: "exec", path }` (a program; `args` and `cwd` are accepted, not used yet), `{ kind: "uri", uri }`, `{ kind: "steam", app_id }`, `{ kind: "emulator", emulator_id, profile_id, handle_id, rom_path }` or `{ kind: "none" }` (the default) |
 | `platform` | for `exec`: `windows`, `linux` or `browser` (else by the file's extension). For `none` and `emulator`: one of the app's platform ids (`sony_playstation4`, `nintendo_switch`, `microsoft_xbox360`, ...), shown as the game's platform in place of Linux; one it does not know is ignored. An `emulator` game's platform is its profile's, this one only when the profile names none |
 
@@ -647,6 +648,49 @@ games: ... `urls`"). An extension that should also run there catches that
 failure and syncs again without `installPlan`; its games then list as not
 installed until the user puts the ROM in the folder. Heronite 2.2 already
 accepts `[library] install = ["download"]`.
+
+### Covers from your own server
+
+A store on a server of the user's (RomM, on the local network or on
+Tailscale) keeps its covers there, often behind the same token as its ROMs.
+The entry's `cover` names one, with the same `auth` as a `download` plan:
+
+```js
+cover: {
+  url: "http://192.168.1.10:8080/covers/11.png",
+  auth: { secret: "token", scheme: "Bearer" }, // optional
+}
+```
+
+`url` is an `http://` or `https://` address with no user name or password
+in it, reached as a `download` plan's is: through `http.local` when it is
+on a local server the user granted to the extension, else through
+`http.request` (its `hosts`), else not at all. The token is read from the
+keyring when the picture is fetched, sent to the `url`'s origin only, and
+never written anywhere. A `cover` that is not well formed fails the whole
+`store.sync` with `game "<storeGameId>": cover: <why>` (the same whys as a
+plan's `url` and `auth`).
+
+`store.sync` only notes the cover: Heronite fetches the missing ones
+afterwards, one at a time, at the extension's `rate`, after each sync and
+once when the app starts. A picture is kept when it is a PNG, JPEG, WebP or
+GIF of at most 4 MiB; it is kept in the extension's data folder, and fetched
+again only when its `url` changes (put a version in the address to send a
+new picture). It becomes the game's cover in place of
+the one Heronite finds on its own, never in place of one the user chose.
+A cover that fails (an error from the server, not a picture, too large, an
+address not allowed, the secret not set) is written to Heronite's log,
+without the address's query, and tried again at the next sync; meanwhile
+Heronite may find a cover for the game on its own. A game removed with
+`store.removeOwned`, or synced without `cover`, loses its fetched picture,
+and removing the extension (without keeping its settings) removes them all.
+
+For a server on Tailscale, put its Tailscale address in the extension's
+`local-origin` setting (`http://100.101.102.103:8080`, or its MagicDNS name
+`http://nas.tailnet.ts.net:8080`) and give its covers' addresses on that same
+origin. Extensions that run on older Heronite releases do not know `cover`:
+the key is ignored there, so give `coverUrl` too when the server also has a
+public `https://` picture.
 
 ## Limits
 

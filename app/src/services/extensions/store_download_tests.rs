@@ -61,6 +61,7 @@ fn entry(id: &str, rom: &std::path::Path, plan: Option<InstallPlan>) -> StoreGam
         playtime_mins: None,
         last_played: None,
         cover_url: None,
+        cover: None,
         platform: None,
         launch: StoreLaunchKind::Emulator {
             emulator_id: "fake".into(),

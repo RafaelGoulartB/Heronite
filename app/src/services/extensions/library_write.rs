@@ -3,6 +3,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use heronite_data::art::EXT_COVER_KEY;
 use heronite_data::categories::Categories;
 use heronite_data::json_store;
 use heronite_data::library::CollectionGame;
@@ -17,7 +18,7 @@ use heronite_metadata::types::DetailsPatch;
 use serde_json::{json, Value};
 
 use super::library_host::{AppLibraryHost, METADATA_FIELDS};
-use super::store_emulated::{emulated_store_game, launch_record, EmulatedStoreGame, EXT_LAUNCH_KEY};
+use super::store_emulated::{emulated_store_game, launch_record, public_cover, EmulatedStoreGame, EXT_LAUNCH_KEY};
 
 /// The most games one `store.sync` call may write.
 const MAX_SYNC_GAMES: usize = 5_000;
@@ -262,6 +263,7 @@ impl AppLibraryHost {
                 title: spec.title.clone(),
                 store_game_id: None,
                 install_plan: None,
+                cover: None,
                 platform_id: None,
                 launch: None,
                 emulated: false,
@@ -348,8 +350,7 @@ impl AppLibraryHost {
                         sideload_spec(&app_name, &entry.title, "", SideloadPlatform::Linux, &folder)
                     }
                 };
-                let cover = entry.cover_url.clone().filter(|u| u.starts_with("https://")).unwrap_or_default();
-                specs.push(sideload::SideloadSpec { art_square: cover, ..spec });
+                specs.push(sideload::SideloadSpec { art_square: public_cover(entry).unwrap_or_default(), ..spec });
                 flags.push((app_name.clone(), installed, system.map(|p| p.id)));
             }
             report.not_playable.extend(missing);
@@ -358,6 +359,7 @@ impl AppLibraryHost {
                 title: entry.title.clone(),
                 store_game_id: Some(entry.store_game_id.clone()),
                 install_plan: install_plan_value(entry),
+                cover: cover_record(entry),
                 platform_id: emulated_platform.clone().unwrap_or_else(|| system.map(|p| p.id.to_owned())),
                 launch,
                 emulated: emulated_platform.is_some(),
@@ -373,7 +375,8 @@ impl AppLibraryHost {
         // Not through `save_games`: it would take a game with no program of its own for one that cannot start.
         heronite_emulation::import::write_emulated_entries(&self.paths, &emulated).map_err(err)?;
         set_install_fields(&self.paths, &flags)?;
-        tag_owned(&self.paths, &owned, ext_id, Some(&store))?;
+        let dropped = tag_owned(&self.paths, &owned, ext_id, Some(&store))?;
+        super::store_covers::remove_files(&dropped);
         seed_platforms(&self.paths, &owned)?;
         // After the play time: [`PlaytimePolicy::Initial`] fills only a game with no date.
         apply_playtime(&self.paths, self.playtime_policy(ext_id), &times)?;
@@ -393,7 +396,7 @@ impl AppLibraryHost {
     /// Removes the games `ext_id` added that `keys` name (a game key, an app name or a store's game id).
     pub(super) fn delete_owned_games(&self, ext_id: &str, keys: &[String]) -> Result<usize, String> {
         let meta: LocalMetaFile = json_store::read(&self.paths.local_meta()).map_err(err)?;
-        let gone: Vec<String> = meta
+        let gone_metas: Vec<&heronite_data::models::LocalGameMeta> = meta
             .games
             .values()
             .filter(|m| m.plugin_id.as_deref() == Some(ext_id))
@@ -404,8 +407,9 @@ impl AppLibraryHost {
                         || m.store_game_id.as_deref() == Some(k.as_str())
                 })
             })
-            .map(|m| m.app_name.clone())
             .collect();
+        let gone: Vec<String> = gone_metas.iter().map(|m| m.app_name.clone()).collect();
+        let covers: Vec<String> = gone_metas.iter().filter_map(|m| super::store_covers::fetched_file(m)).collect();
         if gone.is_empty() {
             return Ok(0);
         }
@@ -425,6 +429,7 @@ impl AppLibraryHost {
             Ok(())
         })
         .map_err(err)?;
+        super::store_covers::remove_files(&covers);
         Ok(gone.len())
     }
 }
@@ -479,6 +484,8 @@ struct OwnedGame {
     store_game_id: Option<String>,
     /// How to install it ([`INSTALL_PLAN_KEY`]).
     install_plan: Option<Value>,
+    /// Its cover on the store's server ([`EXT_COVER_KEY`]).
+    cover: Option<Value>,
     /// The system of a store game Heronite does not start ([`listed_system`]), or of an emulated one.
     platform_id: Option<String>,
     /// Its `emulator` launch as the store gave it ([`EXT_LAUNCH_KEY`]).
@@ -493,8 +500,18 @@ fn install_plan_value(entry: &StoreGameEntry) -> Option<Value> {
     serde_json::to_value(plan).ok()
 }
 
-/// Marks the overlay entries of `games` as `ext_id`'s, from the store `store` when given (`source = "ext:<store>"`).
-fn tag_owned(paths: &heronite_data::DataPaths, games: &[OwnedGame], ext_id: &str, store: Option<&str>) -> Result<(), String> {
+/// `entry`'s cover on its server as the overlay keeps it ([`EXT_COVER_KEY`]): the address and the secret's name (never its value), and the `coverUrl` given beside it, which the fetched picture may replace as the game's art.
+fn cover_record(entry: &StoreGameEntry) -> Option<Value> {
+    let mut record = serde_json::to_value(entry.cover.as_ref()?).ok()?;
+    if let Some(url) = &entry.cover_url {
+        record["coverUrl"] = json!(url);
+    }
+    Some(record)
+}
+
+/// Marks the overlay entries of `games` as `ext_id`'s, from the store `store` when given (`source = "ext:<store>"`). Answers the fetched covers no game has any more (the store gives none now).
+fn tag_owned(paths: &heronite_data::DataPaths, games: &[OwnedGame], ext_id: &str, store: Option<&str>) -> Result<Vec<String>, String> {
+    let mut dropped = Vec::new();
     json_store::update::<LocalMetaFile, _>(&paths.local_meta(), |file| {
         for g in games {
             let app = &g.app_name;
@@ -518,6 +535,21 @@ fn tag_owned(paths: &heronite_data::DataPaths, games: &[OwnedGame], ext_id: &str
                     Some(launch) => m.extra.insert(EXT_LAUNCH_KEY.to_owned(), launch.clone()),
                     None => m.extra.remove(EXT_LAUNCH_KEY),
                 };
+                let fetched = m.extra.get(EXT_COVER_KEY).and_then(|c| Some((c.get("url")?.clone(), c.get("file")?.clone())));
+                match (&g.cover, fetched) {
+                    (Some(cover), fetched) => {
+                        let mut record = cover.clone();
+                        // The same address: the file fetched from it is still the cover.
+                        if let Some((_, file)) = fetched.filter(|(url, _)| Some(url) == cover.get("url")) {
+                            record["file"] = file;
+                        }
+                        m.extra.insert(EXT_COVER_KEY.to_owned(), record);
+                    }
+                    (None, fetched) => {
+                        dropped.extend(fetched.and_then(|(_, file)| file.as_str().map(str::to_owned)));
+                        m.extra.remove(EXT_COVER_KEY);
+                    }
+                }
                 if !g.emulated {
                     not_emulated(m);
                 }
@@ -525,7 +557,8 @@ fn tag_owned(paths: &heronite_data::DataPaths, games: &[OwnedGame], ext_id: &str
         }
         Ok(())
     })
-    .map_err(err)
+    .map_err(err)?;
+    Ok(dropped)
 }
 
 /// Makes the overlay entry `m` of a store game no emulator starts (any more) read as such: its program's (`exec`), else none.
@@ -749,6 +782,7 @@ mod tests {
             playtime_mins: None,
             last_played: None,
             cover_url: None,
+            cover: None,
             platform: None,
             launch,
             install_plan: None,

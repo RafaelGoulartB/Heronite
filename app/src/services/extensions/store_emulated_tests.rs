@@ -66,6 +66,7 @@ fn entry(id: &str, emulator: &str, profile: &str, rom: &Path, installed: bool) -
         playtime_mins: None,
         last_played: None,
         cover_url: Some("https://romm.example.org/cover.png".into()),
+        cover: None,
         platform: Some("nintendo_super_nes".into()),
         launch: StoreLaunchKind::Emulator {
             emulator_id: emulator.into(),
@@ -132,7 +133,7 @@ fn an_emulator_entry_is_written_as_the_rom_scan_writes_a_game() {
     let g = r.game("1");
     assert!(g.installed);
     assert_eq!(g.launch_kind.as_deref(), Some("emulator"));
-    assert_eq!(g.game.art_square.as_deref(), Some("https://romm.example.org/cover.png"));
+    assert_eq!(g.game.art_square.as_deref(), Some("https://romm.example.org/cover.png#heronite-extension"), "public addresses only");
     let metadata: MetadataFile = json_store::read(&r.host.paths.metadata()).unwrap();
     assert_eq!(metadata.games[&format!("sideload:{}", g.app_name)].platforms, ["SNES"]);
     let lib = r.host.library().unwrap();
@@ -269,6 +270,7 @@ fn uri_and_steam_store_games_open_their_address() {
     let store_entry = |id: &str, launch: StoreLaunchKind| StoreGameEntry {
         installed: true,
         cover_url: None,
+        cover: None,
         install_plan: None,
         launch,
         ..entry(id, "fake", "snes", &r.roms.join("Here.sfc"), true)

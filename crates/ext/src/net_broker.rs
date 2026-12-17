@@ -53,6 +53,8 @@ pub const MAX_REQUEST_BODY_BYTES: usize = 2 * 1024 * 1024;
 pub const DEFAULT_HTTP_TIMEOUT: Duration = Duration::from_secs(20);
 /// Maximum wait allowed for a rate-limit slot before rejecting the call.
 pub const MAX_RATE_WAIT: Duration = Duration::from_secs(15);
+/// The error of a request that found no rate-limit slot in [`MAX_RATE_WAIT`].
+pub const RATE_LIMITED: &str = "rate limit exceeded for this extension";
 
 /// Secret-store service name for sealed extension cookie jars.
 pub const COOKIE_SECRET_SERVICE: &str = "heronite-ext-cookies";
@@ -326,6 +328,12 @@ enum Timing {
     Whole(Duration),
     /// The connection and the response's head; the body as long as it keeps coming (a download).
     Stream,
+}
+
+impl Timing {
+    fn of(whole: Option<Duration>) -> Self {
+        whole.map_or(Self::Stream, Self::Whole)
+    }
 }
 
 /// Time for a download's server to answer once the request is sent.
@@ -751,10 +759,11 @@ impl PublicHttpBroker {
     /// byte or request budget, and answers the response with its body still to
     /// read: a download Heronite runs for the extension. `auth` goes only to the
     /// origin of `url`, never to another a redirect leads to. A 3xx without a
-    /// `Location` is the answer.
-    pub fn open_stream(&self, url: &str, auth: Option<OriginHeader<'_>>) -> Result<HttpStream, String> {
+    /// `Location` is the answer. `whole`: the most the request and its body
+    /// may take (a small file); none for a download that may take long.
+    pub fn open_stream(&self, url: &str, auth: Option<OriginHeader<'_>>, whole: Option<Duration>) -> Result<HttpStream, String> {
         let req = HttpRequest::get(url);
-        let (resp, current, _) = self.open(self.agent(), &req, None, Timing::Stream, auth)?;
+        let (resp, current, _) = self.open(self.agent(), &req, None, Timing::of(whole), auth)?;
         Ok(into_stream(resp, &current))
     }
 
@@ -799,7 +808,7 @@ impl PublicHttpBroker {
 
             let deadline = Instant::now() + MAX_RATE_WAIT;
             let Some(slot) = self.rate.slot(deadline) else {
-                return Err("rate limit exceeded for this extension".to_owned());
+                return Err(RATE_LIMITED.to_owned());
             };
             if let Some(wait) = slot.checked_duration_since(Instant::now()) {
                 std::thread::sleep(wait);
@@ -1255,10 +1264,11 @@ impl LocalHttpBroker {
     /// certificate, the rate, sealed cookies) but no byte or request budget, and
     /// answers the response with its body still to read: a download Heronite
     /// runs for the extension. `auth` goes with each request; a redirect to
-    /// another origin is an error, as for `send`.
-    pub fn open_stream(&self, url: &str, auth: Option<OriginHeader<'_>>) -> Result<HttpStream, LocalHttpError> {
+    /// another origin is an error, as for `send`. `whole` as for
+    /// [`PublicHttpBroker::open_stream`].
+    pub fn open_stream(&self, url: &str, auth: Option<OriginHeader<'_>>, whole: Option<Duration>) -> Result<HttpStream, LocalHttpError> {
         let req = HttpRequest::get(url);
-        let (resp, current, _) = self.open(&req, None, Timing::Stream, auth)?;
+        let (resp, current, _) = self.open(&req, None, Timing::of(whole), auth)?;
         Ok(into_stream(resp, &current))
     }
 
@@ -1321,7 +1331,7 @@ impl LocalHttpBroker {
 
             let deadline = Instant::now() + MAX_RATE_WAIT;
             let Some(slot) = self.rate.slot(deadline) else {
-                return Err(LocalHttpError::RateLimited("rate limit exceeded for this extension".into()));
+                return Err(LocalHttpError::RateLimited(RATE_LIMITED.into()));
             };
             if let Some(wait) = slot.checked_duration_since(Instant::now()) {
                 std::thread::sleep(wait);

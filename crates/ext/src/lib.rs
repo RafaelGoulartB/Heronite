@@ -55,7 +55,8 @@ pub use permissions::{GrantStore, GrantedPick, HandleId, PermissionDiff, Permiss
 pub use storage::{ExtKvStore, ExtSettingsStore, FieldDelta, SecretRegistry, UndoEntry, UndoJournal};
 pub use store::{ExtStore, InstallOrigin, InstallRecord, Kept};
 pub use store_sync::{
-    ext_store_app_name, DownloadAuth, InstallPlan, NotPlayable, RemovedStoreGames, StoreGameEntry, StoreLaunchKind, StoreSyncReport,
+    ext_store_app_name, DownloadAuth, InstallPlan, NotPlayable, RemovedStoreGames, StoreCover, StoreGameEntry, StoreLaunchKind,
+    StoreSyncReport,
 };
 pub use supervisor::{
     next_invocation, ActivityStats, ExtStatus, ExtensionSupervisor, FailureKind, FailureNote, HostBroker, InvokeOptions, LaunchSpec,

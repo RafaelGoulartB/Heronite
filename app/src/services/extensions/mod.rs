@@ -14,6 +14,7 @@ mod lists;
 mod off;
 mod revocations;
 mod settings;
+mod store_covers;
 mod store_download;
 mod store_emulated;
 mod surfaces;

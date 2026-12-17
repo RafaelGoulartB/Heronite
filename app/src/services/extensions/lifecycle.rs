@@ -52,6 +52,9 @@ impl ExtensionsService {
     pub(super) fn installed_changed(&mut self, cx: &mut Context<Self>) {
         launch::set_state(self.manager.clone(), &self.installed);
         super::store_download::set_manager(self.manager.clone());
+        if self.manager.is_some() {
+            super::store_covers::started(&self.host);
+        }
         let labels = store_labels(self.installed.iter().filter_map(|e| e.manifest.as_deref()));
         // The library shows the names it was built with: it is read again for the new ones.
         if heronite_data::library::set_ext_store_labels(&labels) {

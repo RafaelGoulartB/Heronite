@@ -4,6 +4,9 @@
 //! in a folder the user granted it read-write. The token the plan names is
 //! read from the keyring here, sent only to the plan's origin, and never
 //! written anywhere.
+//!
+//! A game's [`StoreCover`] is fetched the same way ([`fetch_cover`]), into the
+//! extension's data folder.
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
@@ -17,10 +20,10 @@ use sha2::{Digest, Sha256};
 use crate::broker::ExtRuntimeContext;
 use crate::fs_broker::{parse_relative_components, ConfinedFsBroker};
 use crate::manifest::{FileAccess, InstallMethod, Manifest, PickKind};
-use crate::net_broker::{HttpStream, LocalHttpBroker, LocalHttpError, OriginHeader, PublicHttpBroker};
+use crate::net_broker::{HttpStream, LocalHttpBroker, LocalHttpError, OriginHeader, PublicHttpBroker, RATE_LIMITED};
 use crate::permissions::{origin_of, GrantStore, HandleId};
 use crate::storage::ExtSettingsStore;
-use crate::store_sync::{check_download_fields, InstallPlan};
+use crate::store_sync::{check_cover_fields, check_download_fields, DownloadAuth, InstallPlan, StoreCover};
 
 /// How often the progress is reported, at most.
 const REPORT_EVERY: Duration = Duration::from_millis(250);
@@ -75,6 +78,8 @@ pub enum DownloadError {
     Status(u16),
     /// The connection failed or was refused by the broker's rules.
     Network(String),
+    /// The extension's rate left no room for the request in time: try again later.
+    RateLimited,
     /// The file is larger than the room left on the folder's disk.
     NoSpace { needed: u64, free: u64 },
     /// The server closed the connection before the length it announced.
@@ -119,25 +124,12 @@ pub fn download_rom(
     let dest = writable_place(t, &handle, rom_path)?;
 
     // The token, read now (never kept), and only for the plan's origin.
-    let header = match auth {
-        Some(auth) => {
-            let value = match t.settings.get_secret(&auth.secret) {
-                Ok(Some(value)) => value,
-                Ok(None) => return Err(DownloadError::SecretMissing(auth.secret.clone())),
-                Err(_) => return Err(DownloadError::SecretUnusable(auth.secret.clone())),
-            };
-            if value.is_empty() || !value.bytes().all(|b| b == b'\t' || (b' '..=b'~').contains(&b) || b >= 0x80) {
-                return Err(DownloadError::SecretUnusable(auth.secret.clone()));
-            }
-            Some((auth.header_name().to_owned(), auth.header_value(&value)))
-        }
-        None => None,
-    };
+    let header = auth_header(t, auth.as_ref())?;
     let origin_header = header.as_ref().map(|(name, value)| OriginHeader { name, value });
     if cancel.is_requested() {
         return Err(DownloadError::Cancelled);
     }
-    let stream = open(t, url, origin_header)?;
+    let stream = open(t, url, origin_header, None)?;
     drop(header);
     if !(200..300).contains(&stream.status) {
         return Err(DownloadError::Status(stream.status));
@@ -183,21 +175,166 @@ fn writable_place(t: &DownloadTarget<'_>, handle: &HandleId, rom_path: &str) -> 
     Ok(dest)
 }
 
+/// The header `auth` names, its value read from the keyring now (the caller
+/// drops it once the request is sent).
+fn auth_header(t: &DownloadTarget<'_>, auth: Option<&DownloadAuth>) -> Result<Option<(String, String)>, DownloadError> {
+    let Some(auth) = auth else { return Ok(None) };
+    let value = match t.settings.get_secret(&auth.secret) {
+        Ok(Some(value)) => value,
+        Ok(None) => return Err(DownloadError::SecretMissing(auth.secret.clone())),
+        Err(_) => return Err(DownloadError::SecretUnusable(auth.secret.clone())),
+    };
+    if value.is_empty() || !value.bytes().all(|b| b == b'\t' || (b' '..=b'~').contains(&b) || b >= 0x80) {
+        return Err(DownloadError::SecretUnusable(auth.secret.clone()));
+    }
+    Ok(Some((auth.header_name().to_owned(), auth.header_value(&value))))
+}
+
 /// Sends the request through the extension's local broker when `url` is on
 /// one of its granted local origins, else through its public one when the
-/// address is a host it may reach; else nothing is sent.
-fn open(t: &DownloadTarget<'_>, url: &str, auth: Option<OriginHeader<'_>>) -> Result<HttpStream, DownloadError> {
+/// address is a host it may reach; else nothing is sent. `whole` as for
+/// [`PublicHttpBroker::open_stream`].
+fn open(t: &DownloadTarget<'_>, url: &str, auth: Option<OriginHeader<'_>>, whole: Option<Duration>) -> Result<HttpStream, DownloadError> {
     let local = origin_of(url).ok().is_some_and(|o| t.grants.local_origin(&o).is_some());
     if local {
-        return t.local.open_stream(url, auth).map_err(|e| match e {
+        return t.local.open_stream(url, auth, whole).map_err(|e| match e {
             LocalHttpError::NotPermitted(_) | LocalHttpError::OriginNotGranted(_) => DownloadError::NotAllowed(shown(url)),
+            LocalHttpError::RateLimited(_) => DownloadError::RateLimited,
             other => DownloadError::Network(scrub(&other.to_string())),
         });
     }
     if t.public.check_url(url).is_err() {
         return Err(DownloadError::NotAllowed(shown(url)));
     }
-    t.public.open_stream(url, auth).map_err(|e| DownloadError::Network(scrub(&e)))
+    t.public.open_stream(url, auth, whole).map_err(|e| {
+        if e == RATE_LIMITED {
+            DownloadError::RateLimited
+        } else {
+            DownloadError::Network(scrub(&e))
+        }
+    })
+}
+
+/// The largest cover Heronite keeps.
+pub const MAX_COVER_BYTES: u64 = 4 * 1024 * 1024;
+/// The folder of an extension's data folder its fetched covers are in.
+pub const COVERS_DIR: &str = "covers";
+/// The most a cover's request may take, its body included.
+const COVER_TIMEOUT: Duration = Duration::from_secs(30);
+/// The file types a cover may be, by their first bytes.
+const COVER_TYPES: [&str; 4] = ["png", "jpg", "webp", "gif"];
+
+/// Why a cover was not fetched (for the log: addresses [`shown`], no secret).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CoverError {
+    /// As for a download (never [`DownloadError::Cancelled`], `ReadOnly`, `Place`, `NoSpace` or `Checksum`).
+    Fetch(DownloadError),
+    /// Larger than [`MAX_COVER_BYTES`].
+    TooLarge,
+    /// Not a PNG, JPEG, WebP or GIF picture.
+    NotAnImage,
+}
+
+impl From<DownloadError> for CoverError {
+    fn from(e: DownloadError) -> Self {
+        Self::Fetch(e)
+    }
+}
+
+impl std::fmt::Display for CoverError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Fetch(DownloadError::Plan(why)) => write!(f, "the cover is not valid: {why}"),
+            Self::Fetch(DownloadError::SecretMissing(name)) => write!(f, "no secret \"{name}\" is saved"),
+            Self::Fetch(DownloadError::SecretUnusable(name)) => write!(f, "the secret \"{name}\" could not be read or cannot be sent"),
+            Self::Fetch(DownloadError::NotAllowed(address)) => {
+                write!(f, "{address} is neither a granted local server nor a host the extension may reach: nothing was sent")
+            }
+            Self::Fetch(DownloadError::Status(status)) => write!(f, "the server answered HTTP {status}"),
+            Self::Fetch(DownloadError::Network(why)) => write!(f, "the server could not be reached: {why}"),
+            Self::Fetch(DownloadError::RateLimited) => write!(f, "{RATE_LIMITED}"),
+            Self::Fetch(DownloadError::Incomplete { got, expected }) => write!(f, "the server stopped after {got} of {expected} bytes"),
+            Self::Fetch(DownloadError::Disk(why)) => write!(f, "the file could not be written: {why}"),
+            Self::Fetch(other) => write!(f, "{other:?}"),
+            Self::TooLarge => write!(f, "the picture is larger than {} MiB", MAX_COVER_BYTES / (1024 * 1024)),
+            Self::NotAnImage => write!(f, "the answer is not a PNG, JPEG, WebP or GIF picture"),
+        }
+    }
+}
+
+/// The name of the cover file of the game `app_name` from `url`, without its
+/// extension: a changed address is another file, an unchanged one the same.
+pub fn cover_stem(app_name: &str, url: &str) -> String {
+    let digest = Sha256::digest(url.trim().as_bytes());
+    let short: String = digest[..6].iter().map(|b| format!("{b:02x}")).collect();
+    format!("{app_name}-{short}")
+}
+
+/// The cover file `stem` ([`cover_stem`]) in `dir`, when it was fetched already.
+pub fn existing_cover(dir: &Path, stem: &str) -> Option<PathBuf> {
+    COVER_TYPES.iter().map(|ext| dir.join(format!("{stem}.{ext}"))).find(|p| fs::symlink_metadata(p).is_ok_and(|m| m.is_file()))
+}
+
+/// The file type of a picture by its first bytes, if it is one a cover may be.
+fn picture_type(head: &[u8]) -> Option<&'static str> {
+    if head.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("png")
+    } else if head.starts_with(&[0xff, 0xd8, 0xff]) {
+        Some("jpg")
+    } else if head.len() >= 12 && head.starts_with(b"RIFF") && &head[8..12] == b"WEBP" {
+        Some("webp")
+    } else if head.starts_with(b"GIF87a") || head.starts_with(b"GIF89a") {
+        Some("gif")
+    } else {
+        None
+    }
+}
+
+/// Fetches `cover` into `dir` as `<stem>.<type>` (through `<file>.part`):
+/// through the extension's brokers as [`download_rom`] does, the token its
+/// `auth` names read now and sent only to the cover's origin. At most
+/// [`MAX_COVER_BYTES`], and only a PNG, JPEG, WebP or GIF picture. Answers
+/// where the file is.
+pub fn fetch_cover(t: &DownloadTarget<'_>, cover: &StoreCover, dir: &Path, stem: &str) -> Result<PathBuf, CoverError> {
+    check_cover_fields(cover).map_err(DownloadError::Plan)?;
+    let header = auth_header(t, cover.auth.as_ref())?;
+    let origin_header = header.as_ref().map(|(name, value)| OriginHeader { name, value });
+    let mut stream = open(t, &cover.url, origin_header, Some(COVER_TIMEOUT))?;
+    drop(header);
+    if !(200..300).contains(&stream.status) {
+        return Err(DownloadError::Status(stream.status).into());
+    }
+    if stream.length.is_some_and(|len| len > MAX_COVER_BYTES) {
+        return Err(CoverError::TooLarge);
+    }
+    let mut bytes = Vec::new();
+    if let Err(e) = (&mut stream.body).take(MAX_COVER_BYTES + 1).read_to_end(&mut bytes) {
+        return Err(match stream.length {
+            Some(expected) if e.kind() == io::ErrorKind::UnexpectedEof => DownloadError::Incomplete { got: bytes.len() as u64, expected },
+            _ => DownloadError::Network(scrub(&format!("{}: {e}", stream.url))),
+        }
+        .into());
+    }
+    if bytes.len() as u64 > MAX_COVER_BYTES {
+        return Err(CoverError::TooLarge);
+    }
+    if let Some(expected) = stream.length.filter(|len| (bytes.len() as u64) < *len) {
+        return Err(DownloadError::Incomplete { got: bytes.len() as u64, expected }.into());
+    }
+    let kind = picture_type(&bytes).ok_or(CoverError::NotAnImage)?;
+    let disk = |e: io::Error| CoverError::Fetch(DownloadError::Disk(e.to_string()));
+    fs::create_dir_all(dir).map_err(disk)?;
+    let dest = dir.join(format!("{stem}.{kind}"));
+    let part = part_of(&dest);
+    remove_part(&part).map_err(disk)?;
+    let mut file = create_part(&part).map_err(disk)?;
+    let mut guard = PartGuard(Some(part.clone()));
+    file.write_all(&bytes).map_err(disk)?;
+    file.sync_all().map_err(disk)?;
+    drop(file);
+    fs::rename(&part, &dest).map_err(disk)?;
+    guard.0 = None;
+    Ok(dest)
 }
 
 /// Makes the folders of `rom_path` that are not there yet, inside the grant.

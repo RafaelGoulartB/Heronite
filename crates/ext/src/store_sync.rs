@@ -120,9 +120,9 @@ impl InstallPlan {
     }
 }
 
-/// The header of a `download` plan that carries one of the extension's
-/// secrets: only its name is in the plan, Heronite reads the value from the
-/// keyring when the download starts.
+/// The header of a `download` plan (or a [`StoreCover`]) that carries one of
+/// the extension's secrets: only its name is in the plan, Heronite reads the
+/// value from the keyring when the download starts.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DownloadAuth {
     /// The name of the secret (`secrets.set`, or a `secret` setting).
@@ -181,6 +181,29 @@ pub fn check_install_plan(entry: &StoreGameEntry, listed: &[crate::manifest::Ins
 /// credentials, `sha256` 64 hexadecimal digits, `auth` a secret's name and a
 /// header extensions may set.
 pub fn check_download_fields(url: &str, sha256: Option<&str>, auth: Option<&DownloadAuth>) -> Result<(), String> {
+    check_url(url)?;
+    if let Some(sum) = sha256 {
+        if sum.len() != 64 || !sum.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err("sha256 is not 64 hexadecimal digits".into());
+        }
+    }
+    auth.map_or(Ok(()), check_auth)
+}
+
+/// The fields of a [`StoreCover`], checked as a `download` plan's.
+pub fn check_cover_fields(cover: &StoreCover) -> Result<(), String> {
+    check_url(&cover.url)?;
+    cover.auth.as_ref().map_or(Ok(()), check_auth)
+}
+
+/// Checks the `cover` of `entry` as `store.sync` takes it. Whys are for the extension's developer.
+pub fn check_cover(entry: &StoreGameEntry) -> Result<(), String> {
+    let Some(cover) = &entry.cover else { return Ok(()) };
+    check_cover_fields(cover).map_err(|why| format!("game \"{}\": cover: {why}", crate::manifest::shown(&entry.store_game_id)))
+}
+
+/// An http(s) address with no credentials.
+fn check_url(url: &str) -> Result<(), String> {
     let shown = heronite_package::net::shown;
     let parsed = url::Url::parse(url.trim()).map_err(|_| format!("url \"{}\" is not an address", shown(url)))?;
     if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
@@ -189,27 +212,25 @@ pub fn check_download_fields(url: &str, sha256: Option<&str>, auth: Option<&Down
     if !parsed.username().is_empty() || parsed.password().is_some() {
         return Err(format!("url \"{}\" has a user name or password in it: send the token with auth", shown(url)));
     }
-    if let Some(sum) = sha256 {
-        if sum.len() != 64 || !sum.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err("sha256 is not 64 hexadecimal digits".into());
-        }
+    Ok(())
+}
+
+/// A secret's name and a header extensions may set.
+fn check_auth(auth: &DownloadAuth) -> Result<(), String> {
+    let name = &auth.secret;
+    if name.is_empty() || name.len() > 256 || name.chars().any(char::is_control) {
+        return Err(format!("auth.secret \"{}\" is not a secret's name", crate::manifest::shown(name)));
     }
-    if let Some(auth) = auth {
-        let name = &auth.secret;
-        if name.is_empty() || name.len() > 256 || name.chars().any(char::is_control) {
-            return Err(format!("auth.secret \"{}\" is not a secret's name", crate::manifest::shown(name)));
-        }
-        let header = auth.header_name();
-        if header.is_empty() || !header.bytes().all(is_token_byte) {
-            return Err(format!("auth.header \"{}\" is not a header name", crate::manifest::shown(header)));
-        }
-        if crate::net_broker::is_forbidden_request_header(header) {
-            return Err(format!("auth.header \"{header}\" is a header extensions may not set"));
-        }
-        if let Some(scheme) = auth.scheme.as_deref() {
-            if scheme.is_empty() || !scheme.bytes().all(is_token_byte) {
-                return Err(format!("auth.scheme \"{}\" is not one word such as Bearer", crate::manifest::shown(scheme)));
-            }
+    let header = auth.header_name();
+    if header.is_empty() || !header.bytes().all(is_token_byte) {
+        return Err(format!("auth.header \"{}\" is not a header name", crate::manifest::shown(header)));
+    }
+    if crate::net_broker::is_forbidden_request_header(header) {
+        return Err(format!("auth.header \"{header}\" is a header extensions may not set"));
+    }
+    if let Some(scheme) = auth.scheme.as_deref() {
+        if scheme.is_empty() || !scheme.bytes().all(is_token_byte) {
+            return Err(format!("auth.scheme \"{}\" is not one word such as Bearer", crate::manifest::shown(scheme)));
         }
     }
     Ok(())
@@ -218,6 +239,16 @@ pub fn check_download_fields(url: &str, sha256: Option<&str>, auth: Option<&Down
 /// A character of an HTTP token (a header's name, an auth scheme).
 fn is_token_byte(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b)
+}
+
+/// A game's cover on the extension's own server: Heronite fetches it itself,
+/// after the sync, through the extension's brokers, with the header `auth`
+/// names (as a `download` plan's), and keeps it in the extension's data folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StoreCover {
+    pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth: Option<DownloadAuth>,
 }
 
 /// One game entry reported by a store extension during sync.
@@ -236,8 +267,13 @@ pub struct StoreGameEntry {
     /// library's own form (UTC, milliseconds: `2026-11-07T12:00:00.000Z`).
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "last_played")]
     pub last_played: Option<String>,
+    /// A public `https://` picture the app's image loader fetches (no token).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cover_url: Option<String>,
+    /// A picture Heronite fetches from the extension's own server; used in
+    /// place of `cover_url` when both are given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover: Option<StoreCover>,
     /// `windows`, `linux` or `browser` for an `exec` game; one of the app's
     /// platform ids (`sony_playstation4`) for a game Heronite does not start.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -465,6 +501,45 @@ mod tests {
         assert!(entry(rom.clone(), serde_json::json!({ "kind": "download", "urls": ["http://a/b"] })).is_err());
         // No plan, nothing to check.
         assert_eq!(check_install_plan(&entry(rom, Value::Null).unwrap(), &[]), Ok(()));
+    }
+
+    #[test]
+    fn a_cover_is_checked_as_a_download_plan_is() {
+        let entry = |cover: Value| {
+            serde_json::from_value::<StoreGameEntry>(serde_json::json!({ "storeGameId": "7", "title": "A", "cover": cover })).unwrap()
+        };
+        let good = serde_json::json!({ "url": "http://100.101.102.103:8080/assets/covers/7.png?t=1", "auth": { "secret": "token", "scheme": "Bearer" } });
+        let e = entry(good.clone());
+        assert_eq!(check_cover(&e), Ok(()));
+        let cover = e.cover.clone().unwrap();
+        assert_eq!(
+            (cover.auth.as_ref().unwrap().header_name(), cover.auth.as_ref().unwrap().header_value("v")),
+            ("Authorization", "Bearer v".to_owned())
+        );
+        // Kept as written: the secret's name, never a value.
+        assert_eq!(serde_json::to_value(&cover).unwrap(), good);
+        assert_eq!(check_cover(&entry(serde_json::json!({ "url": "https://romm.example.org/c.jpg" }))), Ok(()));
+        assert_eq!(check_cover(&entry(Value::Null)), Ok(()), "no cover, nothing to check");
+
+        let why = |cover: Value| check_cover(&entry(cover)).unwrap_err();
+        assert_eq!(
+            why(serde_json::json!({ "url": "file:///etc/passwd" })),
+            "game \"7\": cover: url \"file:///etc/passwd\" is not an http or https address"
+        );
+        assert_eq!(
+            why(serde_json::json!({ "url": "http://me:pw@nas/c.png?k=secret" })),
+            "game \"7\": cover: url \"http://nas/c.png\" has a user name or password in it: send the token with auth"
+        );
+        assert_eq!(
+            why(serde_json::json!({ "url": "http://nas/c.png", "auth": { "secret": "t", "header": "Cookie" } })),
+            "game \"7\": cover: auth.header \"Cookie\" is a header extensions may not set"
+        );
+        assert!(why(serde_json::json!({ "url": "http://nas/c.png", "auth": { "secret": "" } }))
+            .ends_with("auth.secret \"\" is not a secret's name"));
+        assert!(serde_json::from_value::<StoreGameEntry>(
+            serde_json::json!({ "storeGameId": "7", "title": "A", "cover": "http://nas/c.png" })
+        )
+        .is_err());
     }
 
     #[test]

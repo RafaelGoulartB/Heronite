@@ -76,6 +76,11 @@ impl AppLibraryHost {
         self.library()?.get(key).cloned().ok_or_else(|| format!("no game {key} in the library"))
     }
 
+    /// Where the host's worker threads send what they ask of the app.
+    pub(super) fn actions(&self) -> UnboundedSender<ExtAppAction> {
+        self.actions.clone()
+    }
+
     pub(super) fn send(&self, action: ExtAppAction) -> Result<(), String> {
         self.actions.unbounded_send(action).map_err(|_| "the app is closing".to_owned())
     }
@@ -435,9 +440,14 @@ impl LibraryHost for AppLibraryHost {
     }
 
     fn sync_store_games(&self, ext_id: &str, store: &str, games: Vec<StoreGameEntry>) -> Result<StoreSyncReport, String> {
+        let covers = games.iter().any(|g| g.cover.is_some());
         let report = self.write_store_games(ext_id, store, games)?;
         if report.added + report.updated > 0 {
             self.send(ExtAppAction::ReloadLibrary)?;
+        }
+        // Fetched afterwards, on their own thread: a sync may list thousands of games.
+        if covers {
+            super::store_covers::synced(self, ext_id);
         }
         Ok(report)
     }

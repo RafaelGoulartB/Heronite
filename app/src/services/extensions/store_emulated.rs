@@ -62,10 +62,20 @@ pub(super) fn emulated_store_game(
     }
     let exe_known = made.game["is_installed"].as_bool().unwrap_or(false);
     made.game["is_installed"] = json!(exe_known && installed);
-    if let Some(cover) = entry.cover_url.as_deref().filter(|u| u.starts_with("https://")) {
+    if let Some(cover) = public_cover(entry) {
         made.game["art_square"] = json!(cover);
     }
     Ok(EmulatedStoreGame::Ready { entry: Box::new(made), installed })
+}
+
+/// `entry`'s `coverUrl` as the game's art keeps it: a public `https://` picture, marked as an
+/// extension's so the image loader fetches it from a public address only; none when the entry has
+/// a `cover` (Heronite fetches that one from the extension's server, [`super::store_covers`]).
+pub(super) fn public_cover(entry: &StoreGameEntry) -> Option<String> {
+    if entry.cover.is_some() {
+        return None;
+    }
+    entry.cover_url.as_deref().filter(|u| u.starts_with("https://")).map(heronite_images::public::marked)
 }
 
 /// The profile of `emulator` a store game runs with: the one the user picked for it (another than

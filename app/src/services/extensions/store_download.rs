@@ -50,6 +50,14 @@ pub(super) fn set_manager(manager: Option<Arc<ExtManager>>) {
     };
 }
 
+/// The extensions, when they run.
+pub(super) fn running_manager() -> Option<Arc<ExtManager>> {
+    match EXTENSIONS.read().unwrap_or_else(|e| e.into_inner()).clone() {
+        Extensions::Running(m) => Some(m),
+        _ => None,
+    }
+}
+
 /// How long a job that resumed at start waits for the extensions to be read.
 const START_WAIT: Duration = Duration::from_secs(90);
 
@@ -232,6 +240,9 @@ fn why(e: &DownloadError, store: &str) -> String {
         DownloadError::Place(reason) => tr!("The ROM's place in {store}'s folder is not valid: {reason}", store, reason),
         DownloadError::Status(status) => tr!("{store}'s server answered HTTP {status}", store, status),
         DownloadError::Network(reason) => tr!("{store}'s server could not be reached: {reason}", store, reason),
+        DownloadError::RateLimited => {
+            tr!("{store}'s server could not be reached: {reason}", store, reason = heronite_ext::net_broker::RATE_LIMITED)
+        }
         DownloadError::NoSpace { needed, free } => {
             tr!("Not enough free space: {needed} needed, {free} free", needed = file_size(*needed as f64), free = file_size(*free as f64))
         }

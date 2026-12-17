@@ -24,6 +24,8 @@ enum Answer {
     Slow(Vec<u8>, usize, u64),
     /// Announces `length` bytes, sends `body` and closes.
     Short(usize, Vec<u8>),
+    /// The body with no length: it ends when the connection closes.
+    Unsized(Vec<u8>),
     Redirect(String),
     Status(u16),
 }
@@ -76,6 +78,9 @@ impl Server {
                             Ok(())
                         }
                         Answer::Short(length, body) => stream.write_all(ok(length).as_bytes()).and_then(|()| stream.write_all(&body)),
+                        Answer::Unsized(body) => {
+                            stream.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n").and_then(|()| stream.write_all(&body))
+                        }
                         Answer::Redirect(to) => stream.write_all(
                             format!("HTTP/1.1 302 Found\r\nLocation: {to}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes(),
                         ),
@@ -440,4 +445,91 @@ fn uninstall_removes_the_file_only() {
         assert!(matches!(remove_rom(&rig.target(), &rig.rw, "link.sfc"), Err(DownloadError::Place(_))));
         assert!(outside.exists());
     }
+}
+
+fn png(n: usize) -> Vec<u8> {
+    let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
+    bytes.resize(n, 7);
+    bytes
+}
+
+fn cover(url: &str, auth: Option<DownloadAuth>) -> StoreCover {
+    StoreCover { url: url.into(), auth }
+}
+
+/// Every file of `dir`, by name.
+fn names(dir: &Path) -> Vec<String> {
+    let mut out: Vec<String> =
+        std::fs::read_dir(dir).map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();
+    out.sort();
+    out
+}
+
+#[test]
+fn a_cover_comes_from_the_granted_server_with_the_token_and_lands_in_the_folder() {
+    let jpeg = [&[0xff, 0xd8, 0xff, 0xe0][..], &[1; 100]].concat();
+    let server = Server::start(vec![("/covers/1.png?v=2", Answer::File(png(2_000))), ("/covers/2", Answer::File(jpeg.clone()))]);
+    let rig = Rig::new(&[]);
+    rig.grant_local(&server);
+    let dir = rig.dir.path().join("data/covers");
+    let url = format!("{}/covers/1.png?v=2", server.origin());
+    let stem = cover_stem("ext-romm-1", &url);
+    assert!(stem.starts_with("ext-romm-1-") && stem.len() == "ext-romm-1-".len() + 12, "{stem}");
+    assert_eq!(cover_stem("ext-romm-1", &url), stem, "the same address, the same file");
+    assert_ne!(cover_stem("ext-romm-1", &format!("{url}0")), stem, "another address, another file");
+    assert_eq!(existing_cover(&dir, &stem), None);
+
+    let got = fetch_cover(&rig.target(), &cover(&url, bearer()), &dir, &stem).unwrap();
+    assert_eq!(got, dir.join(format!("{stem}.png")));
+    assert_eq!(std::fs::read(&got).unwrap(), png(2_000));
+    assert_eq!(existing_cover(&dir, &stem), Some(got));
+    assert_eq!(server.seen(), [format!("/covers/1.png?v=2 host={} auth=Bearer {TOKEN} key=", server.addr)]);
+    // The type is the picture's, not the address's.
+    let got = fetch_cover(&rig.target(), &cover(&format!("{}/covers/2", server.origin()), None), &dir, "b").unwrap();
+    assert_eq!(got, dir.join("b.jpg"));
+    assert_eq!(names(&dir), ["b.jpg".into(), format!("{stem}.png")], "no .part left");
+}
+
+#[test]
+fn a_cover_that_is_too_large_not_a_picture_or_refused_leaves_no_file() {
+    let server = Server::start(vec![
+        ("/big", Answer::Short(5 * 1024 * 1024, Vec::new())),
+        ("/big-unsized", Answer::Unsized(png(MAX_COVER_BYTES as usize + 10))),
+        ("/just-right", Answer::Unsized(png(MAX_COVER_BYTES as usize))),
+        ("/html", Answer::File(b"<html>not found</html>".to_vec())),
+        ("/gone", Answer::Status(404)),
+        ("/short", Answer::Short(10_000, png(100))),
+    ]);
+    let rig = Rig::new(&[("store.test", &server)]);
+    let dir = rig.dir.path().join("data/covers");
+    let fetch = |path: &str| fetch_cover(&rig.target(), &cover(&format!("http://store.test{path}"), None), &dir, "c");
+    assert_eq!(fetch("/big"), Err(CoverError::TooLarge), "refused by its length");
+    assert_eq!(fetch("/big-unsized"), Err(CoverError::TooLarge), "not read past the cap");
+    assert_eq!(fetch("/html"), Err(CoverError::NotAnImage));
+    assert_eq!(fetch("/gone"), Err(CoverError::Fetch(DownloadError::Status(404))));
+    assert!(matches!(fetch("/short"), Err(CoverError::Fetch(DownloadError::Incomplete { .. } | DownloadError::Network(_)))));
+    assert!(names(&dir).is_empty(), "{:?}", names(&dir));
+    assert_eq!(fetch("/just-right").unwrap(), dir.join("c.png"));
+    assert_eq!(CoverError::NotAnImage.to_string(), "the answer is not a PNG, JPEG, WebP or GIF picture");
+    for kind in [&b"GIF89a..."[..], b"RIFF\0\0\0\0WEBPVP8 "] {
+        assert!(picture_type(kind).is_some());
+    }
+    assert_eq!(picture_type(b"RIFF\0\0\0\0WAVE"), None);
+}
+
+#[test]
+fn a_cover_on_an_origin_not_granted_or_with_a_missing_secret_sends_nothing() {
+    let server = Server::start(vec![("/c.png", Answer::File(png(100)))]);
+    let rig = Rig::new(&[("store.test", &server)]);
+    let dir = rig.dir.path().join("data/covers");
+    let err = fetch_cover(&rig.target(), &cover(&format!("{}/c.png?token=abc", server.origin()), bearer()), &dir, "c").unwrap_err();
+    assert!(matches!(&err, CoverError::Fetch(DownloadError::NotAllowed(shown)) if !shown.contains("token=")), "{err:?}");
+    assert!(!err.to_string().contains(TOKEN) && !err.to_string().contains("abc"), "{err}");
+    let missing = Some(DownloadAuth { secret: "nope".into(), header: None, scheme: None });
+    let err = fetch_cover(&rig.target(), &cover("http://store.test/c.png", missing), &dir, "c").unwrap_err();
+    assert_eq!(err, CoverError::Fetch(DownloadError::SecretMissing("nope".into())));
+    let err = fetch_cover(&rig.target(), &cover("http://me:pw@store.test/c.png", None), &dir, "c").unwrap_err();
+    assert!(matches!(err, CoverError::Fetch(DownloadError::Plan(_))), "{err:?}");
+    assert!(server.seen().is_empty());
+    assert!(names(&dir).is_empty());
 }

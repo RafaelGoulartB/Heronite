@@ -377,6 +377,19 @@ the menus and "Ask how to play" follow that order and names. A game listed in th
   renamed over the ROM confined to the read-write grant. Uninstall of such a
   ROM (`collection/sideload_uninstall.rs`) removes that one file through the
   same confinement.
+  A store entry's `cover` (`{ url, auth }`) is noted in the overlay
+  (`extCover`, `heronite_data::art::EXT_COVER_KEY`: address, secret's name,
+  then `file` or `failed`); `extensions::store_covers` fetches the missing
+  ones on one thread after a sync and once the extensions are ready, through
+  `heronite_ext::store_download::fetch_cover` (the same broker choice and
+  auth header, a whole-call timeout, 4 MiB, PNG/JPEG/WebP/GIF by their first
+  bytes, `<file>.part` then renamed) into `<ext data>/covers/<app>-<hash of
+  the url>.<type>`, sets the game's `art_square` to it when that is still
+  the store's (empty, an earlier fetched file, or its `coverUrl`), and reads
+  the library again per batch of 50. `art::card_cover` puts that file before
+  a fetched metadata cover (not before `art.json`, nor before a metadata
+  cover typed or locked by the user), and `metadata::covers`' search for
+  local games without art skips a game whose store cover is on its way.
 - **heronite-epic:** `cmd` runs legendary. `manager` + `queue` are the
   download queue (`store/download-manager.json`), shared by every store: an
   element's `params.runner` picks the job (legendary, gogdl or nile, or
