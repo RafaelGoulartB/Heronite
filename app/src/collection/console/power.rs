@@ -19,7 +19,7 @@ impl CollectionView {
             rows.push(Row::action("tray", tr!("Keep running in tray")).icon(Icon::VisibilityOff));
         }
         rows.push(Row::action("quit", tr!("Quit Heronite")).icon(Icon::Close));
-        let sheet = cx.new(|_| Sheet::new(tr!("Power"), None, rows));
+        let sheet = cx.new(|_| Sheet::new(tr!("Power & exit"), None, rows));
         let sub = cx.subscribe(&sheet, |this, _, ev: &SheetEvent, cx| {
             let SheetEvent::Activate(id) = ev;
             this.close_console_overlay(cx);
