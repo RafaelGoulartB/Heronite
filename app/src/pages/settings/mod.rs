@@ -361,7 +361,7 @@ impl SettingsPage {
     /// needs (`refresh` brings it back when the page is shown).
     pub fn hidden(&mut self, window: &mut Window) {
         controls::hidden(self);
-        self.storage.hidden(window);
+        self.storage.page_hidden(window);
         console_mode::hidden(self, window);
         self.logs.release();
     }
@@ -419,7 +419,7 @@ impl SettingsPage {
     /// Starts the background work a section needs.
     fn on_section_shown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.section != Section::Storage {
-            self.storage.hidden(window);
+            self.storage.section_hidden(window);
         }
         if self.section != Section::Logs {
             self.logs.release();

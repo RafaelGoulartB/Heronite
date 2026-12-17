@@ -118,16 +118,23 @@ impl State {
         }
     }
 
-    pub fn hidden(&mut self, window: &mut Window) {
+    /// Another section is shown: stops the walk and frees the pictures. The
+    /// library stays, since the other sections read it too.
+    pub fn section_hidden(&mut self, window: &mut Window) {
         self.stop();
-        // Release the library handle so reloading in the Collection does not
-        // keep a stale 40k-game snapshot pinned while Settings is hidden.
-        self.lib = None;
-        self.art.clear();
-        self.inv = None;
         if let Some(covers) = self.covers.as_mut() {
             covers.release(window);
         }
+    }
+
+    /// The Settings page is hidden: also lets go of the library, so a reload
+    /// in the Collection does not keep a stale 40k-game snapshot pinned. The
+    /// Collection offers it again before showing the page.
+    pub fn page_hidden(&mut self, window: &mut Window) {
+        self.section_hidden(window);
+        self.lib = None;
+        self.art.clear();
+        self.inv = None;
         crate::trim_heap_later();
     }
 
