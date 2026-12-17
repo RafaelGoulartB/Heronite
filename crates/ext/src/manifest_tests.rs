@@ -260,6 +260,59 @@ fn nav_tabs_open_pages_of_heronite_or_its_own() {
 }
 
 #[test]
+fn a_page_may_take_the_place_of_one_of_heronites_pages() {
+    let page = |id: &str, extra: &str| format!("\n[[contributes.nav_pages]]\nid = \"{id}\"\nlabel = \"P\"\nsurface = \"p\"\n{extra}\n");
+    let m = parse(&format!("{MINIMAL}{}{}", page("stats", "replaces = \"stats\""), page("notes", ""))).unwrap();
+    let p = &m.contributes.nav_pages;
+    assert_eq!((p[0].replaced(), p[1].replaced()), (Some(heronite_package::ui_parts::Route::Stats), None));
+    assert!(parse(&format!("{MINIMAL}{}", page("shop", "replaces = \"battlenet\""))).is_ok(), "a store client's page");
+
+    let one = |extra: &str| format!("{MINIMAL}{}", page("p", extra));
+    assert_refused(&one("replaces = \"collection\""), "contributes.nav_pages.p.replaces: \"collection\" cannot be replaced");
+    assert_refused(&one("replaces = \"settings\""), "the settings that turn the extension off");
+    assert_refused(&one("replaces = \"ext:other/board\""), "is an extension's page; only a page of Heronite can be replaced");
+    assert_refused(&one("replaces = \"ext:minimal/p\""), "is an extension's page");
+    assert_refused(
+        &one("replaces = \"library\""),
+        "contributes.nav_pages.p.replaces: \"library\" is not a page of Heronite an extension can replace; one of: downloads, stats,",
+    );
+    assert_refused(
+        &format!("{MINIMAL}{}{}", page("a", "replaces = \"stats\""), page("b", "replaces = \"stats\""),),
+        "contributes.nav_pages.replaces: \"stats\" is given twice",
+    );
+    assert_refused(&one("replaces = \"stats\"\nwhen = \"data.ready\""), "unknown field");
+}
+
+#[test]
+fn a_page_cannot_both_take_the_place_of_a_page_and_hide_it() {
+    let text = |replaces: &str, target: &str| {
+        format!(
+            "{MINIMAL}\n[[contributes.nav_pages]]\nid = \"p\"\nlabel = \"P\"\nsurface = \"p\"\nreplaces = \"{replaces}\"\n\n[[contributes.hide]]\ntarget = \"{target}\"\n"
+        )
+    };
+    assert_refused(
+        &text("stats", "nav.stats"),
+        "contributes.nav_pages.p.replaces: \"stats\" is also hidden by contributes.hide (\"nav.stats\")",
+    );
+    assert_refused(&text("steam", "nav.stores"), "\"steam\" is also hidden by contributes.hide (\"nav.stores\")");
+    assert!(parse(&text("stats", "nav.downloads")).is_ok(), "another page may be hidden");
+}
+
+#[test]
+fn a_tab_names_the_page_a_replacing_page_takes_the_place_of() {
+    let text = |route: &str| {
+        format!(
+            "{MINIMAL}\n[[contributes.nav_pages]]\nid = \"p\"\nlabel = \"P\"\nsurface = \"p\"\nreplaces = \"stats\"\n\n[[contributes.nav_tabs]]\nid = \"t\"\nroute = \"{route}\"\nlabel = \"T\"\n"
+        )
+    };
+    assert!(parse(&text("stats")).is_ok());
+    assert_refused(
+        &text("ext:minimal/p"),
+        "contributes.nav_tabs.t.route: the page \"p\" takes the place of \"stats\"; name route = \"stats\"",
+    );
+}
+
+#[test]
 fn keybindings_run_its_own_commands_and_are_kept_in_one_order() {
     const COMMANDS: &str =
         "\n[[contributes.commands]]\nid = \"export\"\nlabel = \"Export\"\n[[contributes.commands]]\nid = \"info\"\nlabel = \"Info\"\n";

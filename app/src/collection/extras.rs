@@ -78,8 +78,9 @@ impl CollectionView {
             });
             self.open_dialog(view, cx);
         }
+        // Proton is downloaded in Heronite's own Wine Manager.
         if let Some(page) = self.extras.go_to.take() {
-            self.navigate(page, window, cx);
+            self.navigate_own(page, window, cx);
         }
 
         // A game removed from the Collection leaves the focus panel.

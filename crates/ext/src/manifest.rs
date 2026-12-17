@@ -576,6 +576,20 @@ pub struct NavPage {
     #[serde(default)]
     pub icon: Option<String>,
     pub surface: String,
+    /// A page of Heronite ([`heronite_package::ui_parts::Route`], `stats`)
+    /// this page takes the place of while the extension runs: every way to
+    /// that page opens this one. The user can switch it off in Settings →
+    /// Extensions → UI & Activity.
+    #[serde(default)]
+    pub replaces: Option<String>,
+}
+
+impl NavPage {
+    /// The page of Heronite it replaces, once [`parse`] has checked the
+    /// manifest.
+    pub fn replaced(&self) -> Option<heronite_package::ui_parts::Route> {
+        heronite_package::ui_parts::Route::parse(self.replaces.as_deref()?)
+    }
 }
 
 /// `[contributes] game_menu`: an item of a game's context menu.
@@ -1557,7 +1571,27 @@ fn check_contributes(ext_id: &str, c: &Contributes, data: &[DataKey]) -> Result<
         opt_line(&format!("{at}.text"), b.text.as_deref(), 24)?;
     }
     check_hide(&c.hide)?;
+    check_replaces(&c.nav_pages, &c.hide)?;
     check_nav_tabs(ext_id, &c.nav_tabs, &c.nav_pages)
+}
+
+/// Checks each `[[contributes.nav_pages]] replaces`: a page of Heronite that
+/// may be replaced ([`heronite_package::ui_parts::check_replace`]), named by
+/// one page at most, and not also hidden by the same manifest.
+fn check_replaces(pages: &[NavPage], hide: &[HideContribution]) -> Result<(), ExtError> {
+    for p in pages {
+        let Some(replaces) = &p.replaces else { continue };
+        let at = format!("contributes.nav_pages.{}.replaces", p.id);
+        let route = heronite_package::ui_parts::check_replace(&shown(replaces)).map_err(|why| err(format!("{at}: {why}")))?;
+        if let Some(h) = hide.iter().find(|h| h.part().is_some_and(|part| route.part() == Some(part))) {
+            return Err(err(format!(
+                "{at}: \"{}\" is also hidden by contributes.hide (\"{}\"); a page cannot both take the place of a page and hide it",
+                route.id(),
+                h.target
+            )));
+        }
+    }
+    unique("contributes.nav_pages.replaces", pages.iter().filter_map(|p| p.replaces.as_deref()))
 }
 
 fn check_nav_tabs(ext_id: &str, tabs: &[NavTab], pages: &[NavPage]) -> Result<(), ExtError> {
@@ -1578,10 +1612,18 @@ fn check_nav_tabs(ext_id: &str, tabs: &[NavTab], pages: &[NavPage]) -> Result<()
                     shown(&t.route)
                 )));
             };
-            if !pages.iter().any(|p| p.id == page) {
+            let Some(own_page) = pages.iter().find(|p| p.id == page) else {
                 let ids: Vec<&str> = pages.iter().map(|p| p.id.as_str()).collect();
                 let has = if ids.is_empty() { "it has none".to_owned() } else { format!("it has {}", ids.join(", ")) };
                 return Err(err(format!("{at}.route: \"{}\" names no page of contributes.nav_pages ({has})", shown(&t.route))));
+            };
+            // Its tab is the replaced page's, which opens it while it replaces it.
+            if let Some(route) = own_page.replaced() {
+                return Err(err(format!(
+                    "{at}.route: the page \"{page}\" takes the place of \"{}\"; name route = \"{}\", whose tab opens it",
+                    route.id(),
+                    route.id()
+                )));
             }
             if t.label.is_none() {
                 return Err(err(format!("{at}.label is required for a tab that opens one of the extension's own pages")));

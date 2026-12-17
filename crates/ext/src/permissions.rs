@@ -330,6 +330,22 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
             ));
         }
     }
+    // As the parts it hides: one item per page, so an update that replaces
+    // one more waits for the user, and one line in the installer. Low: it
+    // changes what a page shows, the extension gains no data from it, and
+    // each page can be given back.
+    let replaced: Vec<_> = m.contributes.nav_pages.iter().filter_map(|p| p.replaced()).collect();
+    if !replaced.is_empty() {
+        let title = format!("Replaces pages of Heronite: {}", heronite_package::ui_parts::describe_routes(&replaced));
+        for route in &replaced {
+            out.push(item(
+                format!("ui.replace.{}", route.id()),
+                Low,
+                title.clone(),
+                "you can have each of Heronite's own pages back in Settings → Extensions → UI & Activity",
+            ));
+        }
+    }
     if m.memory > DEFAULT_MEMORY {
         out.push(item("memory", Low, format!("Uses up to {} MB of memory", m.memory / (1024 * 1024)), "more than the usual 32 MB"));
     }

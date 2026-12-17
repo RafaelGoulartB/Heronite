@@ -325,7 +325,11 @@ impl CollectionView {
                 let (slot, id) = contribution_slot(Contribution::NavPage, &m.id, &pg.id);
                 page_slot = slot;
                 let ic = pg.icon.as_deref().map_or(Icon::Extension, ext_icon);
-                pages_items.push((id, pages::ext_page::ExtPage::of(&m.id, &pg.id, &pg.label, ic)));
+                let page = pages::ext_page::ExtPage::of(&m.id, &pg.id, &pg.label, ic);
+                // The row of the page it replaces is its own.
+                if !crate::ui::replaced_pages::replaces_one(page) {
+                    pages_items.push((id, page));
+                }
             }
             let visible = |a: &heronite_ext::manifest::ActionItem| {
                 a.when.as_deref().is_none_or(|e| eval_ext_when(e, &m.id, ext_data.as_deref(), gctx))
@@ -445,6 +449,8 @@ impl CollectionView {
                 // Where the games are, then where they come from and what
                 // runs them.
                 let stores = this.pages.stores_page();
+                // An extension's page in the place of one of Heronite's marks that one's row.
+                let on_screen = crate::ui::replaced_pages::page_of(this.page);
                 for (i, group) in [
                     &[Page::Collection, Page::Downloads, Page::Statistics][..],
                     &[stores, Page::Emulators, Page::WineManager][..],
@@ -465,7 +471,7 @@ impl CollectionView {
                         } else {
                             (SharedString::from(format!("nav-{page:?}")), page.icon(), page.title())
                         };
-                        let active = this.page == page || (is_stores && pages::stores::is_store_page(this.page));
+                        let active = on_screen == page || (is_stores && pages::stores::is_store_page(on_screen));
                         p = p.child(
                             nav_row(id, ic, title, trailing(page), active)
                                 .when(page == Page::Collection, |row| {
@@ -659,7 +665,21 @@ impl CollectionView {
         )
     }
 
+    /// Opens the page the user asked for: every way to a page goes here (the
+    /// ☰ menu's rows, the header's tabs, `Ctrl 1`..`6`, the palette's pages,
+    /// `app.navigate` and the `navigate` effect). On the desktop, a page of
+    /// Heronite an extension's page takes the place of opens that page
+    /// ([`crate::ui::replaced_pages`]); console mode has its own screens.
     pub(super) fn navigate(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
+        let page = if crate::console::active() { page } else { crate::ui::replaced_pages::page_for(page) };
+        self.navigate_own(page, window, cx);
+    }
+
+    /// Opens `page` itself, Heronite's own even while an extension's page
+    /// takes its place: for the flows that need what only Heronite's page
+    /// shows or does (an install's progress, signing in to a store, setting
+    /// up what a game needs, the onboarding's tour).
+    pub(super) fn navigate_own(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
         self.open_menu = None;
         self.context_menu = None;
         if !page.available() {
@@ -676,8 +696,10 @@ impl CollectionView {
         if page == Page::Statistics {
             self.mark_onboarding(crate::dialogs::onboarding::Step::Stats);
         }
-        if pages::stores::is_store_page(page) {
-            self.pages.last_store = Some(page);
+        // A store page an extension's page replaces is the one "Stores" opens too.
+        let heronite = crate::ui::replaced_pages::page_of(page);
+        if pages::stores::is_store_page(heronite) {
+            self.pages.last_store = Some(heronite);
         }
         self.ensure_page(page, window, cx);
         self.sync_shown(window, cx);
@@ -962,8 +984,9 @@ impl CollectionView {
                 e.update(cx, |p, cx| p.run_palette_command(id, window, cx));
             }
         }
+        // A command of Heronite's own page runs, and is seen, there.
         if navigate {
-            self.navigate(page, window, cx);
+            self.navigate_own(page, window, cx);
         } else {
             self.ensure_page(page, window, cx);
         }
@@ -1142,7 +1165,8 @@ impl CollectionView {
 
     /// Shows the Statistics page with the Year in review of this year.
     pub(super) fn open_year_review(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.navigate(Page::Statistics, window, cx);
+        // The review is a part of Heronite's own page.
+        self.navigate_own(Page::Statistics, window, cx);
         let Some(view) = self.pages.stats.clone() else { return };
         let Ok(view) = view.downcast::<pages::stats::StatsPage>() else { return };
         let year = chrono::Datelike::year(&chrono::Local::now().date_naive());

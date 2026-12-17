@@ -145,6 +145,12 @@ impl Page {
         }
     }
 
+    /// The route of a page of Heronite ([`Self::of_route`] takes it back);
+    /// none for an extension's page.
+    pub fn as_route(self) -> Option<heronite_package::ui_parts::Route> {
+        heronite_package::ui_parts::Route::parse(&self.route())
+    }
+
     /// The page's route name, which [`Self::from_debug`] takes back: what
     /// `page.changed` and `app.info` tell an extension.
     pub fn route(self) -> String {
@@ -406,6 +412,7 @@ mod tests {
             let page = Page::of_route(route);
             assert_eq!(page.route(), route.id());
             assert_eq!(Page::from_debug(&page.route()), Some(page));
+            assert_eq!(page.as_route(), Some(route));
         }
     }
 }

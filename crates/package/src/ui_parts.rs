@@ -9,7 +9,9 @@
 //!
 //! It also holds the names of Heronite's pages ([`Route`]), which an
 //! extension's `[[contributes.nav_tabs]]` and a theme's `[interface] tabs`
-//! put in the header as tabs, and which `app.navigate` opens.
+//! put in the header as tabs, which `app.navigate` opens, and which an
+//! extension's page may take the place of (`[[contributes.nav_pages]]
+//! replaces`).
 
 /// What kind of part an id names, for the words that describe it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -202,6 +204,88 @@ impl Route {
     pub fn parse(id: &str) -> Option<Route> {
         Route::ALL.iter().copied().find(|r| r.id() == id)
     }
+
+    /// English words for the page, for what the installer and `ext check`
+    /// say ("Replaces pages of Heronite: Statistics"). The app has its own
+    /// translated titles.
+    pub fn label(self) -> &'static str {
+        match self {
+            Route::Collection => "Collection",
+            Route::Downloads => "Downloads",
+            Route::Stats => "Statistics",
+            Route::Wine => "Wine Manager",
+            Route::Emulators => "Emulators",
+            Route::Epic => "Epic Games",
+            Route::Gog => "GOG",
+            Route::Amazon => "Amazon Games",
+            Route::Itch => "itch.io",
+            Route::Steam => "Steam",
+            Route::Xbox => "Xbox",
+            Route::BattleNet => "Battle.net",
+            Route::Ea => "EA app",
+            Route::Ubisoft => "Ubisoft Connect",
+            Route::Rockstar => "Rockstar Games",
+            Route::Settings => "Settings",
+        }
+    }
+
+    /// The part that hides the page from the ☰ menu (`nav.stats`; every
+    /// store page is `nav.stores`); none for the Collection and Settings.
+    pub fn part(self) -> Option<UiPart> {
+        match self {
+            Route::Collection | Route::Settings => None,
+            Route::Downloads => Some(UiPart::NavDownloads),
+            Route::Stats => Some(UiPart::NavStats),
+            Route::Wine => Some(UiPart::NavWine),
+            Route::Emulators => Some(UiPart::NavEmulators),
+            Route::Epic
+            | Route::Gog
+            | Route::Amazon
+            | Route::Itch
+            | Route::Steam
+            | Route::Xbox
+            | Route::BattleNet
+            | Route::Ea
+            | Route::Ubisoft
+            | Route::Rockstar => Some(UiPart::NavStores),
+        }
+    }
+
+    /// Whether an extension's page may take its place: every page but the
+    /// Collection and Settings, which the user must always reach (the
+    /// library, and the settings that turn the extension off).
+    pub fn replaceable(self) -> bool {
+        !matches!(self, Route::Collection | Route::Settings)
+    }
+}
+
+/// The pages an extension's page may replace, for errors.
+pub fn replaceable_routes() -> String {
+    Route::ALL.iter().filter(|r| r.replaceable()).map(|r| r.id()).collect::<Vec<_>>().join(", ")
+}
+
+/// Checks a manifest's word for the page of Heronite an extension's page
+/// replaces (`replaces = "stats"`): the page, or what to tell its author.
+pub fn check_replace(id: &str) -> Result<Route, String> {
+    match Route::parse(id) {
+        Some(route) if route.replaceable() => Ok(route),
+        Some(route) => Err(format!(
+            "\"{}\" cannot be replaced: the Collection and Settings always stay Heronite's own, so the user can reach the library and the settings that turn the extension off",
+            route.id()
+        )),
+        None if id.starts_with(EXT_ROUTE_PREFIX) => {
+            Err(format!("\"{id}\" is an extension's page; only a page of Heronite can be replaced, one of: {}", replaceable_routes()))
+        }
+        None => Err(format!("\"{id}\" is not a page of Heronite an extension can replace; one of: {}", replaceable_routes())),
+    }
+}
+
+/// What the pages are, in words: "Downloads, Statistics".
+pub fn describe_routes(routes: &[Route]) -> String {
+    let mut sorted = routes.to_vec();
+    sorted.sort();
+    sorted.dedup();
+    sorted.iter().map(|r| r.label()).collect::<Vec<_>>().join(", ")
 }
 
 /// The prefix of an extension's own page in a route.
@@ -287,5 +371,28 @@ mod tests {
         assert!(e.contains("\"library\" is not a page of Heronite; one of: downloads, stats,"), "{e}");
         assert!(e.ends_with("rockstar, settings") && !e.contains("collection"), "{e}");
         assert!(check_tab("ext:x/y").is_err(), "an extension's page is the caller's to check");
+    }
+
+    #[test]
+    fn every_page_but_the_collection_and_settings_can_be_replaced() {
+        assert_eq!(check_replace("stats"), Ok(Route::Stats));
+        assert_eq!(check_replace("rockstar"), Ok(Route::Rockstar));
+        for id in ["collection", "settings"] {
+            let e = check_replace(id).unwrap_err();
+            assert!(e.contains("cannot be replaced") && e.contains("turn the extension off"), "{e}");
+        }
+        let e = check_replace("ext:other/board").unwrap_err();
+        assert!(e.contains("is an extension's page") && e.contains("downloads, stats,"), "{e}");
+        let e = check_replace("library").unwrap_err();
+        assert!(e.contains("\"library\" is not a page of Heronite an extension can replace; one of: downloads, stats,"), "{e}");
+        assert!(e.ends_with("ubisoft, rockstar") && !e.contains("collection") && !e.contains("settings"), "{e}");
+    }
+
+    #[test]
+    fn a_replaced_page_is_named_by_its_title_and_hidden_by_its_nav_part() {
+        assert_eq!(describe_routes(&[Route::Stats, Route::Downloads, Route::Stats]), "Downloads, Statistics");
+        assert_eq!(Route::Stats.part(), Some(UiPart::NavStats));
+        assert_eq!(Route::Steam.part(), Some(UiPart::NavStores));
+        assert_eq!(Route::Settings.part(), None);
     }
 }

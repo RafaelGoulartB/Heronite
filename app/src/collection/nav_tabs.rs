@@ -223,8 +223,10 @@ impl CollectionView {
         let mut track =
             div().id("nav-tabs").flex().flex_none().items_center().gap(px(SEG_GAP)).p(px(TRACK_PAD)).rounded_full().bg(theme::ink_a(0.06));
         let mut current_shown = false;
+        // An extension's page in the place of one of Heronite's marks that one's tab.
+        let on_screen = crate::ui::replaced_pages::page_of(self.page);
         for (i, (tab, w)) in tabs.iter().zip(&widths).take(n).enumerate() {
-            let current = self.page == tab.page;
+            let current = on_screen == tab.page;
             current_shown |= current;
             let fg: Hsla = if current { theme::on_solid_pill().into() } else { theme::ink_a(0.68) };
             let page = tab.page;

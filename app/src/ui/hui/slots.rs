@@ -29,6 +29,10 @@ pub enum Contribution {
     /// A search of its own in the command palette
     /// (`[[contributes.search]]`).
     Search,
+    /// A page of Heronite one of its pages takes the place of
+    /// (`[[contributes.nav_pages]] replaces`, the route as the local id);
+    /// switched off, Heronite's own page is back.
+    Replace,
 }
 
 /// The slot (the key of `UiState.ext_slots`) and the item id inside it (what `hidden` and `order` hold) of the contribution `local_id` of `ext_id`.
@@ -50,6 +54,7 @@ pub fn contribution_slot(kind: Contribution, ext_id: &str, local_id: &str) -> (&
         Contribution::NavTab => "nav.tabs",
         Contribution::KeyBinding => "keybindings",
         Contribution::Search => "palette.search",
+        Contribution::Replace => "nav.replace",
     };
     (slot, format!("ext:{ext_id}.{local_id}"))
 }
@@ -69,6 +74,7 @@ pub fn seed_prefs(ui: &BTreeMap<String, ExtSlotPrefs>) {
         *guard = Some(ui.clone());
         drop(guard);
         crate::ui::hidden_parts::rebuild_ext();
+        crate::ui::replaced_pages::rebuild();
     }
 }
 
@@ -76,6 +82,7 @@ pub fn seed_prefs(ui: &BTreeMap<String, ExtSlotPrefs>) {
 pub fn set_prefs(prefs: BTreeMap<String, ExtSlotPrefs>) {
     *PREFS.write().unwrap_or_else(|e| e.into_inner()) = Some(prefs);
     crate::ui::hidden_parts::rebuild_ext();
+    crate::ui::replaced_pages::rebuild();
 }
 
 /// The shared prefs (empty before anything seeded them).

@@ -195,7 +195,10 @@ those pages through the ☰ menu only:
   (`ext:...`). A page named twice counts once.
 - The tab of the page on screen is marked; a click opens the page as its
   ☰ menu row does. A page hidden with `hide` (`nav.downloads`, ...) or not
-  available on this system has no tab.
+  available on this system has no tab. A page an extension's page
+  [takes the place of](extensions.md#taking-the-place-of-a-page) keeps its
+  tab, with its own title and icon: the tab opens the extension's page, and
+  is marked while it is on screen.
 - The strip is in Heronite's own header between the ☰ button and the
   search field, and in the top bar of every other page, so the way back is
   always there. A layout of your own places it with the `nav.tabs` widget

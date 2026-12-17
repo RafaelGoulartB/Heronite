@@ -85,7 +85,8 @@ fn steam_popover(notice: SteamNotice, cx: &mut Context<CollectionView>) -> AnyEl
         button_sm("steam-page", ButtonKind::Glass, tr!("Steam page")).on_click(move |_, window, cx| {
             view.update(cx, |this, cx| {
                 this.open_menu = None;
-                this.navigate(Page::Steam, window, cx);
+                // Heronite's own page says what to change.
+                this.navigate_own(Page::Steam, window, cx);
             })
             .ok();
         })

@@ -115,11 +115,12 @@ impl CollectionView {
         if matches!(action, Action::Page(_) | Action::Stores | Action::Settings(_) | Action::Palette | Action::Console) {
             self.onboarding.resume = Some(step);
         }
+        // The tour shows Heronite's own pages.
         match action {
-            Action::Page(page) => self.navigate(page, window, cx),
+            Action::Page(page) => self.navigate_own(page, window, cx),
             Action::Stores => {
                 let page = self.pages.stores_page();
-                self.navigate(page, window, cx);
+                self.navigate_own(page, window, cx);
             }
             Action::AddGame => {
                 self.open_add_game(window, cx);

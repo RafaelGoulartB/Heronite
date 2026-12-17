@@ -150,7 +150,8 @@ impl CollectionView {
         if self.modal_open(cx) {
             return;
         }
-        if let Some(to) = step_page(&nav_pages(self.pages.stores_page()), self.page, dir) {
+        let on_screen = crate::ui::replaced_pages::page_of(self.page);
+        if let Some(to) = step_page(&nav_pages(self.pages.stores_page()), on_screen, dir) {
             self.navigate(to, window, cx);
         }
     }

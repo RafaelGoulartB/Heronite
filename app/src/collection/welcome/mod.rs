@@ -4,7 +4,8 @@
 //! where the games will show. While it shows, Steam is checked every few
 //! seconds so its games come in as soon as Steam opens, and emulation is set
 //! up once by itself. Also the screen shown when the library cannot be
-//! loaded.
+//! loaded. Its rows and tiles open Heronite's own pages (to sign in, to set
+//! up), also where an extension's page takes the place of one.
 //!
 //! `HERONITE_DEBUG_WELCOME=<steam>[:<emulation>]` shows a state for
 //! screenshots (with `HERONITE_DISABLE_IDLE_JOBS`): `checking`, `off`, `missing`,
@@ -248,7 +249,7 @@ impl CollectionView {
             // The Steam page says what to change in the other tool.
             SteamState::Failed | SteamState::NotAnswering | SteamState::Blocked | SteamState::PortTaken => Some(
                 button_sm("welcome-steam-page", ButtonKind::Ghost, tr!("Steam page"))
-                    .on_click(cx.listener(|this, _, window, cx| this.navigate(Page::Steam, window, cx))),
+                    .on_click(cx.listener(|this, _, window, cx| this.navigate_own(Page::Steam, window, cx))),
             ),
             _ => None,
         };
@@ -270,10 +271,10 @@ impl CollectionView {
             .id("welcome-steam")
             .cursor_pointer()
             .hover(|s| s.bg(theme::accent_alpha(0.11)).border_color(theme::accent_alpha(0.4)))
-            .on_click(cx.listener(|this, _, window, cx| this.navigate(Page::Steam, window, cx)));
+            .on_click(cx.listener(|this, _, window, cx| this.navigate_own(Page::Steam, window, cx)));
         let store = |id: &'static str, page: Page, name: &'static str, tint: (u8, u8, u8)| {
             tile(id, Icon::Storefront, name, tr!("Log in").into(), tint)
-                .on_click(cx.listener(move |this, _, window, cx| this.navigate(page, window, cx)))
+                .on_click(cx.listener(move |this, _, window, cx| this.navigate_own(page, window, cx)))
         };
         // The stores this system has (`heronite_platform::features`).
         let stores = div()
@@ -359,7 +360,7 @@ impl CollectionView {
             };
             let action = if ready { tr!("Ready") } else { tr!("Set up") };
             client_tile(SharedString::from(format!("welcome-{}", client.id())), page.icon(), page.title(), action, ready, tint)
-                .on_click(cx.listener(move |this, _, window, cx| this.navigate(page, window, cx)))
+                .on_click(cx.listener(move |this, _, window, cx| this.navigate_own(page, window, cx)))
         });
         div().mt(px(10.)).flex().gap(px(8.)).children(tiles)
     }
@@ -407,7 +408,7 @@ impl CollectionView {
         let setup = |label: &'static str| {
             Some(
                 button_sm("welcome-emulators", ButtonKind::Glass, label)
-                    .on_click(cx.listener(|this, _, window, cx| this.navigate(Page::Emulators, window, cx))),
+                    .on_click(cx.listener(|this, _, window, cx| this.navigate_own(Page::Emulators, window, cx))),
             )
         };
         let debug = debug_welcome().map(|(_, emu)| debug_emulation(&emu));
@@ -450,7 +451,7 @@ impl CollectionView {
             .child(div().flex_1().child(tr!("No emulator or ROM folder on this PC.")))
             .child(
                 button_sm("welcome-emulators", ButtonKind::Ghost, tr!("Set up emulators"))
-                    .on_click(cx.listener(|this, _, window, cx| this.navigate(Page::Emulators, window, cx))),
+                    .on_click(cx.listener(|this, _, window, cx| this.navigate_own(Page::Emulators, window, cx))),
             )
     }
 }

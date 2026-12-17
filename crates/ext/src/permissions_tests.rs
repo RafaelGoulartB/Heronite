@@ -249,6 +249,34 @@ fn hidden_parts_are_one_low_line_and_a_new_one_waits_for_the_user() {
 }
 
 #[test]
+fn replaced_pages_are_one_low_line_and_a_new_one_waits_for_the_user() {
+    let base = "api = 1\nid = \"pages\"\nname = \"Pages\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n\n[[contributes.nav_pages]]\nid = \"stats\"\nlabel = \"Stats\"\nsurface = \"stats\"\nreplaces = \"stats\"\n";
+    let both =
+        format!("{base}\n[[contributes.nav_pages]]\nid = \"queue\"\nlabel = \"Queue\"\nsurface = \"queue\"\nreplaces = \"downloads\"\n");
+    let m = parse(&both).unwrap();
+    let items = summary(&m);
+    let replaced: Vec<&PermissionItem> = items.iter().filter(|i| i.key.starts_with("ui.replace.")).collect();
+    assert_eq!(replaced.iter().map(|i| i.key.as_str()).collect::<Vec<_>>(), ["ui.replace.stats", "ui.replace.downloads"]);
+    assert!(replaced.iter().all(|i| i.kind == ItemKind::Permission && i.level == RiskLevel::Low));
+    assert_eq!(replaced[0].title, "Replaces pages of Heronite: Downloads, Statistics");
+    let lines = merged(&items);
+    let line = lines.iter().find(|l| l.item.key.starts_with("ui.replace.")).unwrap();
+    assert_eq!((line.keys.len(), line.area), (2, Area::Interface));
+    assert_eq!(risk_level(&m), RiskLevel::Low, "no Sensitive access mark");
+
+    let diff = PermissionDiff::between(&parse(base).unwrap(), &m);
+    assert_eq!(diff.added.iter().map(|i| i.key.as_str()).collect::<Vec<_>>(), ["ui.replace.downloads"]);
+    assert!(diff.needs_approval());
+    let back = PermissionDiff::between(&m, &parse(base).unwrap());
+    assert!(!back.needs_approval(), "giving a page back needs no approval");
+    let plain = base.replace("replaces = \"stats\"\n", "");
+    assert!(
+        PermissionDiff::between(&parse(&plain).unwrap(), &parse(base).unwrap()).needs_approval(),
+        "an ordinary page that starts replacing one"
+    );
+}
+
+#[test]
 fn nav_tabs_are_a_contribution_that_needs_no_approval() {
     let base = "api = 1\nid = \"top-bar\"\nname = \"Top bar\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n";
     let tabs = format!(

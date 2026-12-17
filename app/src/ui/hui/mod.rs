@@ -58,6 +58,7 @@ pub fn sync_ext_cache(snapshot: Arc<ExtSnapshot>, installed: &[InstalledExtSumma
     *guard = Some(ExtUiCache { snapshot, manifests, active_jobs });
     drop(guard);
     crate::ui::hidden_parts::rebuild_ext();
+    crate::ui::replaced_pages::rebuild();
 }
 
 /// Where the widgets on a game's page ask to go until the user places them: `default_anchor = "after:game.<section>"`, one of the page's own sections.

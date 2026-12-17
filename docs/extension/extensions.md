@@ -144,7 +144,7 @@ refused there ("cannot move the granted root folder itself").
 | `sidebar` | rows of the ☰ menu (and the console menu) that run a command |
 | `library_add_menu` | rows of the Add-game menu |
 | `header_actions` | buttons beside the search field |
-| `nav_pages` | a page of its own (`surface` draws it) |
+| `nav_pages` | a page of its own (`surface` draws it); with `replaces`, in the place of one of Heronite's pages (below) |
 | `game_menu` | items of a game's context menu, with `when`, `checked` and one level of sub-items |
 | `widgets` | panels on a game's page (`targets = ["focus","drawer","shell","console"]`); a frame with an empty `body` takes no room |
 | `console_shelves` | shelves of console mode fed by `data.publishList` |
@@ -276,6 +276,80 @@ extension that should also install there ships without it (its
 `nav_pages` are in the ☰ menu there, and a `header_actions` button can
 run a command that calls `app.navigate`); a later version adds the tabs
 once that release is out.
+
+### Taking the place of a page
+
+`replaces` on a `[[contributes.nav_pages]]` entry makes the extension's page
+one of Heronite's own while the extension runs: a Statistics page of its
+own, its own view of the downloads. Every way the user has to that page
+opens the extension's instead.
+
+```toml
+[[contributes.nav_pages]]
+id = "stats"
+label = "Statistics"
+icon = "chart"
+surface = "stats"
+replaces = "stats"     # one of Heronite's pages, by its route name
+```
+
+- `replaces` is the [route name](#route-names) of a page of Heronite:
+  `downloads`, `stats`, `wine`, `emulators`, or a store's or store client's
+  page (`epic`, `gog`, `amazon`, `itch`, `steam`, `xbox`, `battlenet`, `ea`,
+  `ubisoft`, `rockstar`). `collection` and `settings` are refused: the user
+  must always reach the library, and the settings that turn the extension
+  off. So are another extension's page and a name that is not a page (the
+  error lists the allowed ones), two of its pages replacing the same one,
+  and a page it also hides with `[[contributes.hide]]` (`nav.stats` for
+  `stats`; `nav.stores` covers every store page): the error names both. A
+  tab of its own for the replacing page is refused too: its tab names the
+  route it replaces (`route = "stats"`), and opens it.
+- There is no `when`: the page is replaced while the extension runs.
+- What opens the extension's page: the ☰ menu's row, the page's tab
+  (`nav_tabs`, a theme's `[interface] tabs`), its `Ctrl` shortcut (`Ctrl 6`
+  for Statistics), its entry in the command palette, the bumpers of a
+  controller on the desktop, `app.navigate({ route: "stats" })` and the
+  `navigate` effect of any extension. The row, the tab and the palette's
+  entry keep the page's own title and icon (the user asked for
+  "Statistics") and show as on screen while the extension's page is; the
+  extension's page has no row of its own in the ☰ menu then.
+- `page.changed` and `app.info`'s `route` name the page on screen, the
+  extension's (`ext:<its id>/<page id>`, `"extension"` for the others).
+- The installer and `heronite-rs ext check` say it in one line ("Replaces
+  pages of Heronite: Statistics"), without the "Sensitive access" mark: it
+  changes what a page shows, and the extension learns nothing from it. An
+  update that replaces one more page waits for the user, as a new
+  permission does.
+- Each replaced page is listed in Settings → Extensions → the extension →
+  UI & Activity with a switch: switched off, Heronite's own page is back
+  and the extension's is an ordinary page, with its own row in the ☰ menu.
+  Everything comes back when the extension is turned off, removed or
+  stopped after errors, and in safe mode. Stopped while its page is on
+  screen, the page stays until the user leaves it (Esc, the ☰ menu, a tab
+  or a shortcut), and the next visit opens Heronite's own.
+- When two extensions replace the same page, the first of the installed
+  extensions in the order of their ids has it; the other's page is an
+  ordinary page.
+- A page hidden by a theme or an extension (`nav.stats`) stays hidden: the
+  replacement does not bring its row or tab back. A page this system does
+  not have (Wine on Windows, a store not supported here) is not replaced,
+  and the extension's page is an ordinary page there.
+- Console mode has its own screens: nothing changes there.
+
+Some of Heronite's own flows still open its own page, because what they
+lead to is only there: Downloads from the header's download progress, a
+game's "Show in Downloads" and its Play while it downloads (the progress
+the user was just promised); the Epic Games page to sign in again; the
+Wine Manager to download Proton for a game; Statistics for the Year in
+review; a page's own commands in the palette ("Pause downloads"); the
+pages the first-run screen and the onboarding's tour show (signing in to a
+store, setting up emulators).
+
+`replaces` is new in the Heronite release after 2.2; older ones refuse the
+manifest, as they refuse any key they do not know. An extension that
+should also install there ships the page as an ordinary `nav_pages` entry
+(a row of its own in the ☰ menu); a later version adds `replaces` once
+that release is out.
 
 ### Keyboard shortcuts
 
@@ -459,7 +533,9 @@ take:
 | `game:<key>` | a game's page: the Collection with the game selected and its drawer open, as a click on its cover leaves it; in console mode, console mode's page of the game. Only for `app.navigate` and the `navigate` effect (not a tab), and only for a game the extension may see: a hidden one without `read = ["hidden"]` is not there ("no game … in the library"). A game the Collection does not show (hidden while "Show hidden games" is off) opens nothing |
 
 A page this system does not have (Wine on Windows, a store not supported
-here) opens nothing and has no tab.
+here) opens nothing and has no tab. A page an extension's page
+[takes the place of](#taking-the-place-of-a-page) opens that page under its
+route name, from a tab and `app.navigate` alike.
 
 ### Settings
 
@@ -513,7 +589,11 @@ enters or leaves console mode; `page.changed` (`{ route }`) when another page
 of the desktop is on screen, by its [route name](#route-names) (`collection`,
 `stats`, `settings`, ...). A page another extension adds is
 `{ route: "extension" }`: an extension does not learn which other extensions
-the user has; its own pages are `ext:<its id>/<page id>`. Neither names a game,
+the user has; its own pages are `ext:<its id>/<page id>`. A page that
+[takes the place of one of Heronite's](#taking-the-place-of-a-page) is
+named as the page it is (`ext:<its id>/<page id>` for its own extension,
+`"extension"` for the others), not as the page it replaces, in
+`page.changed` and in `app.info`'s `route` alike. Neither names a game,
 so neither needs a library permission. Neither comes for the state Heronite
 starts in (`app.info` tells it), and of a quick series only the last one comes
 (as for `selection.changed`). Console mode's own screens are not pages:

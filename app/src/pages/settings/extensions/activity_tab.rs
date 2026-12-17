@@ -162,6 +162,17 @@ fn collect_contributions(ext_id: &str, c: &Contributes) -> Vec<UiContribItem> {
             }),
         });
     }
+    // On: the extension's page is shown in the page's place; off, Heronite's
+    // own page is back and the extension's is an ordinary page.
+    for p in &c.nav_pages {
+        let Some(route) = p.replaced() else { continue };
+        out.push(UiContribItem {
+            slots: one(Contribution::Replace, route.id()),
+            kind_label: tr!("Takes the place of this page of Heronite"),
+            title: crate::pages::Page::of_route(route).title().to_owned(),
+            detail: Some(format!("{} \u{b7} {}", route.id(), p.label)),
+        });
+    }
     out
 }
 
@@ -405,6 +416,21 @@ mod tests {
         assert_eq!(keys[0].detail.as_deref(), Some("Ctrl Shift E \u{b7} export"));
         assert_eq!(keys[0].slots, [contribution_slot(Contribution::KeyBinding, "keys", "ctrl+shift+e")]);
         assert_eq!(keys[1].detail.as_deref(), Some("Alt E \u{b7} export \u{b7} when data.ready"));
+    }
+
+    #[test]
+    fn each_replaced_page_is_listed_with_heronites_title_and_a_switch_of_its_own() {
+        let text = "api = 1\nid = \"capability-pages\"\nname = \"Pages\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n\
+                    [[contributes.nav_pages]]\nid = \"stats\"\nlabel = \"Capability statistics\"\nsurface = \"stats\"\nreplaces = \"stats\"\n\
+                    [[contributes.nav_pages]]\nid = \"notes\"\nlabel = \"Notes\"\nsurface = \"notes\"\n";
+        let m = heronite_ext::manifest::parse(text).unwrap();
+        let items = collect_contributions(&m.id, &m.contributes);
+        let replaced: Vec<_> = items.iter().filter(|i| i.slots[0].0 == "nav.replace").collect();
+        assert_eq!(replaced.len(), 1);
+        assert_eq!((replaced[0].title.as_str(), replaced[0].kind_label), ("Statistics", "Takes the place of this page of Heronite"));
+        assert_eq!(replaced[0].detail.as_deref(), Some("stats \u{b7} Capability statistics"));
+        assert_eq!(replaced[0].slots, [contribution_slot(Contribution::Replace, "capability-pages", "stats")]);
+        assert_eq!(items.iter().filter(|i| i.slots[0].0 == "nav.pages").count(), 2, "both pages keep their own switch");
     }
 
     #[test]

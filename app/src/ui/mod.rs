@@ -12,6 +12,7 @@ pub mod hui;
 pub mod lsfg;
 pub mod ludusavi;
 pub mod release_notes;
+pub mod replaced_pages;
 mod scrollbar;
 pub mod video;
 mod window_area;
