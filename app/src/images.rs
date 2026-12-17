@@ -137,7 +137,11 @@ impl ArtChains {
                 "c" | "a" => {
                     cover_keys.insert(key);
                 }
-                "s" | "g" | "b" | "cw" | "d" => {
+                "s" | "cr" => {
+                    stage_keys.insert(key);
+                    cover_keys.insert(key);
+                }
+                "g" | "b" | "cw" | "d" => {
                     stage_keys.insert(key);
                 }
                 "q" => {
@@ -152,22 +156,32 @@ impl ArtChains {
         let mut stale = Vec::new();
         for key in cover_keys {
             if self.cover(key) != next.cover(key) {
-                stale.push(format!("c:{key}:"));
-                stale.push(format!("a:{key}"));
+                stale.extend([format!("c:{key}:"), format!("a:{key}"), format!("s:{key}:cover:"), format!("cr:{key}:")]);
             }
         }
         for key in stage_keys {
             if self.stage(key) != next.stage(key) {
-                stale.extend([format!("s:{key}:"), format!("g:{key}:"), format!("b:{key}:"), format!("cw:{key}:"), format!("d:{key}:")]);
+                stale.extend([
+                    format!("s:{key}:"),
+                    format!("g:{key}:"),
+                    format!("b:{key}:"),
+                    format!("cw:{key}:"),
+                    format!("d:{key}:"),
+                    format!("cr:{key}:"),
+                ]);
             }
         }
         for key in square_keys {
-            if self.family_own(CoverFamily::Square, key) != next.family_own(CoverFamily::Square, key) {
+            if self.family_own(CoverFamily::Square, key) != next.family_own(CoverFamily::Square, key) || self.cover(key) != next.cover(key)
+            {
                 stale.push(format!("q:{key}:"));
             }
         }
         for key in wide_keys {
-            if self.family_own(CoverFamily::Wide, key) != next.family_own(CoverFamily::Wide, key) {
+            if self.family_own(CoverFamily::Wide, key) != next.family_own(CoverFamily::Wide, key)
+                || self.stage(key) != next.stage(key)
+                || self.cover(key) != next.cover(key)
+            {
                 stale.push(format!("w:{key}:"));
             }
         }

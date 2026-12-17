@@ -198,6 +198,10 @@ pub struct SteamLibrary {
     pub removing: bool,
     /// How the last removal ended: how many games left, or what went wrong.
     pub removal: Option<Result<Removal, String>>,
+    /// When this session last read Steam successfully (kept in memory so a
+    /// no-op check updates the Steam page's timestamp without rewriting
+    /// `steam-owned.json` on disk).
+    last_read_at: Option<String>,
 }
 
 impl EventEmitter<SteamLibraryEvent> for SteamLibrary {}
@@ -228,6 +232,7 @@ impl SteamLibrary {
             removable: 0,
             removing: false,
             removal: None,
+            last_read_at: None,
         };
         this.load_summary(cx);
         let retire = this.paths.clone();
@@ -417,6 +422,14 @@ impl SteamLibrary {
                 })
                 .await;
             this.update(cx, |this, cx| {
+                let mut summary = summary;
+                if summary.updated_at.is_some() {
+                    if let Some(at) = this.last_read_at.as_ref() {
+                        if summary.updated_at.as_ref().is_none_or(|disk| at > disk) {
+                            summary.updated_at = Some(at.clone());
+                        }
+                    }
+                }
                 this.summary = summary;
                 this.removable = removable;
                 this.summary_loaded = true;
@@ -557,6 +570,7 @@ impl SteamLibrary {
                 this.syncing = false;
                 let res = match res {
                     Ok(report) => {
+                        this.last_read_at = Some(chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
                         this.set_access(LibraryAccess::Ready, None);
                         cx.emit(SteamLibraryEvent::Imported(report));
                         Ok(report)
@@ -622,6 +636,7 @@ mod tests {
             removable: 0,
             removing: false,
             removal: None,
+            last_read_at: None,
         }
     }
 

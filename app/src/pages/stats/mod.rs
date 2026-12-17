@@ -359,6 +359,7 @@ impl StatsPage {
         self.months = Arc::default();
         self.memories = Arc::default();
         self.album = None;
+        self.sheet = None;
         self.review = None;
         crate::trim_heap_later();
     }
