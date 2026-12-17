@@ -60,7 +60,7 @@ fn other_paths(lib: &Library, app_name: &str) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for g in lib.games.iter().filter(|g| g.app_name != app_name) {
         let raw = [
-            g.details.install_path.as_deref(),
+            g.install_path(),
             g.game.install.install_path.as_deref(),
             g.game.folder_name.as_deref(),
             g.game.install.executable.as_deref(),

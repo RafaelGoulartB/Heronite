@@ -22,6 +22,159 @@ pub fn to_chain(chain: &[heronite_data::ImageRef]) -> Vec<heronite_images::Image
         .collect()
 }
 
+/// Computes a game's cover, stage and cover-family image chains on demand from
+/// the loaded [`heronite_data::Library`] instead of pre-allocating URL vectors
+/// for every game in the library.
+#[derive(Clone, Default)]
+pub struct ArtChains {
+    lib: Option<Arc<heronite_data::Library>>,
+    shots: Option<Arc<std::path::PathBuf>>,
+}
+
+impl ArtChains {
+    pub fn new(lib: Arc<heronite_data::Library>) -> Self {
+        let shots =
+            (!lib.settings.screenshots.folder.is_empty()).then(|| Arc::new(std::path::PathBuf::from(&lib.settings.screenshots.folder)));
+        Self { lib: Some(lib), shots }
+    }
+
+    pub fn clear(&mut self) {
+        self.lib = None;
+        self.shots = None;
+    }
+
+    pub fn same_as(&self, other: &Self) -> bool {
+        match (&self.lib, &other.lib) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        }
+    }
+
+    fn ctx<'a>(&'a self, lib: &'a heronite_data::Library) -> heronite_data::ArtContext<'a> {
+        heronite_data::ArtContext::new(&lib.paths, self.shots.as_deref().map(std::path::PathBuf::as_path))
+    }
+
+    pub fn cover(&self, key: &str) -> Vec<heronite_images::ImageRef> {
+        let Some(lib) = self.lib.as_deref() else { return Vec::new() };
+        let Some(g) = lib.get(key) else { return Vec::new() };
+        to_chain(&heronite_data::art::card_cover(&self.ctx(lib), g))
+    }
+
+    pub fn stage(&self, key: &str) -> Vec<heronite_images::ImageRef> {
+        let Some(lib) = self.lib.as_deref() else { return Vec::new() };
+        let Some(g) = lib.get(key) else { return Vec::new() };
+        to_chain(&heronite_data::art::stage_art(&self.ctx(lib), g))
+    }
+
+    pub fn has_stage(&self, key: &str) -> bool {
+        let Some(lib) = self.lib.as_deref() else { return false };
+        let Some(g) = lib.get(key) else { return false };
+        heronite_data::art::has_stage_art(&self.ctx(lib), g)
+    }
+
+    pub fn family_own(&self, family: heronite_data::cover_family::CoverFamily, key: &str) -> Vec<heronite_images::ImageRef> {
+        let Some(lib) = self.lib.as_deref() else { return Vec::new() };
+        let Some(g) = lib.get(key) else { return Vec::new() };
+        to_chain(&heronite_data::art::family_art(&self.ctx(lib), g, family))
+    }
+
+    pub fn has_family_own(&self, family: heronite_data::cover_family::CoverFamily, key: &str) -> bool {
+        let Some(lib) = self.lib.as_deref() else { return false };
+        let Some(g) = lib.get(key) else { return false };
+        heronite_data::art::has_family_art(&self.ctx(lib), g, family)
+    }
+
+    /// Cover chain for a `runner:appName` metadata key (`zoom` stored as `sideload`).
+    pub fn cover_by_metadata_key(&self, metadata_key: &str) -> Vec<heronite_images::ImageRef> {
+        let Some(lib) = self.lib.as_deref() else { return Vec::new() };
+        let Some((runner, app_name)) = metadata_key.split_once(':') else { return Vec::new() };
+        let key = format!("{runner}_{app_name}");
+        let g = lib.get(&key).or_else(|| (runner == "sideload").then(|| lib.get(&format!("zoom_{app_name}"))).flatten());
+        let Some(g) = g else { return Vec::new() };
+        to_chain(&heronite_data::art::card_cover(&self.ctx(lib), g))
+    }
+
+    pub fn game_count(&self) -> usize {
+        self.lib.as_ref().map_or(0, |l| l.games.len())
+    }
+
+    pub fn stage_keys(&self) -> Vec<SharedString> {
+        let Some(lib) = self.lib.as_deref() else { return Vec::new() };
+        let ctx = self.ctx(lib);
+        lib.games.iter().filter(|g| heronite_data::art::has_stage_art(&ctx, g)).map(|g| g.key.clone().into()).collect()
+    }
+
+    /// Texture id prefixes to invalidate in `ImageStore` when switching from
+    /// `self` to `next`, checking only the keys actually tracked in the store.
+    pub fn stale_prefixes<'a>(&self, next: &ArtChains, tracked_ids: impl Iterator<Item = &'a SharedString>) -> Vec<String> {
+        use heronite_data::cover_family::CoverFamily;
+        if self.lib.is_none() || self.same_as(next) {
+            return Vec::new();
+        }
+        let has_key =
+            |k: &str| self.lib.as_deref().is_some_and(|l| l.get(k).is_some()) || next.lib.as_deref().is_some_and(|l| l.get(k).is_some());
+        let extract_key = |rest: &'a str| -> Option<&'a str> {
+            if has_key(rest) {
+                return Some(rest);
+            }
+            for (idx, _) in rest.match_indices(':') {
+                let candidate = &rest[..idx];
+                if has_key(candidate) {
+                    return Some(candidate);
+                }
+            }
+            None
+        };
+        let mut cover_keys = HashSet::new();
+        let mut stage_keys = HashSet::new();
+        let mut square_keys = HashSet::new();
+        let mut wide_keys = HashSet::new();
+        for id in tracked_ids {
+            let Some((prefix, rest)) = id.split_once(':') else { continue };
+            let Some(key) = extract_key(rest) else { continue };
+            match prefix {
+                "c" | "a" => {
+                    cover_keys.insert(key);
+                }
+                "s" | "g" | "b" | "cw" | "d" => {
+                    stage_keys.insert(key);
+                }
+                "q" => {
+                    square_keys.insert(key);
+                }
+                "w" => {
+                    wide_keys.insert(key);
+                }
+                _ => {}
+            }
+        }
+        let mut stale = Vec::new();
+        for key in cover_keys {
+            if self.cover(key) != next.cover(key) {
+                stale.push(format!("c:{key}:"));
+                stale.push(format!("a:{key}"));
+            }
+        }
+        for key in stage_keys {
+            if self.stage(key) != next.stage(key) {
+                stale.extend([format!("s:{key}:"), format!("g:{key}:"), format!("b:{key}:"), format!("cw:{key}:"), format!("d:{key}:")]);
+            }
+        }
+        for key in square_keys {
+            if self.family_own(CoverFamily::Square, key) != next.family_own(CoverFamily::Square, key) {
+                stale.push(format!("q:{key}:"));
+            }
+        }
+        for key in wide_keys {
+            if self.family_own(CoverFamily::Wide, key) != next.family_own(CoverFamily::Wide, key) {
+                stale.push(format!("w:{key}:"));
+            }
+        }
+        stale
+    }
+}
+
 /// File Steam keeps a game's logo in, inside its library cache folder.
 const STEAM_LOGO_FILE: &str = "logo.png";
 
@@ -244,6 +397,11 @@ impl ImageStore {
                 self.loader.cancel(key);
             }
         }
+    }
+
+    /// Every texture id currently tracked (ready, pending, or failed).
+    pub fn tracked_ids(&self) -> impl Iterator<Item = &SharedString> {
+        self.ready.keys().chain(self.pending.keys()).chain(self.failed.iter())
     }
 
     /// Every source of `id` failed: there is no image to wait for.

@@ -153,7 +153,7 @@ impl StatsPage {
             lists.push((tr!("Your queue").into(), queue));
             lists.push((tr!("In progress").into(), self.facts.with(&["playing", "on-going", "on-hold", "played"])));
         } else {
-            let found = (0..lib.games.len()).filter(|g| open(*g) && lib.games[*g].title_lower.contains(&text)).collect();
+            let found = (0..lib.games.len()).filter(|g| open(*g) && lib.games[*g].title_contains_lower(&text)).collect();
             lists.push((tr!("Results").into(), found));
         }
         let mut body = div().flex().flex_col().gap(px(18.));

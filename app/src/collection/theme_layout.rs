@@ -1352,7 +1352,7 @@ impl CollectionView {
 
     pub(super) fn theme_has_hero(&self, key: &SharedString, w: f32, h: f32, scale: f32) -> bool {
         let (pw, ph) = ((w * scale).round() as u32, (h * scale).round() as u32);
-        self.stage_chains.get(key).is_some_and(|c| !c.is_empty()) && !self.images.is_failed(&super::grid_drawer::drawer_art_id(key, pw, ph))
+        self.art.has_stage(key) && !self.images.is_failed(&super::grid_drawer::drawer_art_id(key, pw, ph))
     }
 
     pub(super) fn theme_picture(&mut self, drawn: &Drawn, rel: &str, w: f32, h: f32, scale: f32) -> Option<ImageSource> {

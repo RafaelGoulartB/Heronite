@@ -77,8 +77,11 @@ impl MetadataUpdate {
     }
 
     fn cover_of(&mut self, key: &str, w: f32, h: f32, scale: f32) -> Option<ImageSource> {
-        let chain = self.games.covers.get(key)?;
-        self.covers.get_chain(&format!("mu:{key}"), chain, w, h, scale)
+        let chain = self.games.art.cover_by_metadata_key(key);
+        if chain.is_empty() {
+            return None;
+        }
+        self.covers.get_chain(&format!("mu:{key}"), &chain, w, h, scale)
     }
 
     fn review_items(&self, cx: &App) -> Vec<BulkItem> {

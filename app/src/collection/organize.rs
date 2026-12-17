@@ -177,7 +177,7 @@ pub(crate) fn system_names() -> HashMap<String, String> {
 }
 
 fn size_of<'a>(g: &CollectionGame, steam: impl FnOnce() -> Option<&'a SteamLocator>, walked: &SizeCache) -> Option<u64> {
-    if let Some(bytes) = g.details.install_size.as_deref().and_then(parse_store_size) {
+    if let Some(bytes) = g.install_size().and_then(parse_store_size) {
         return Some(bytes);
     }
     let meta = g.meta.as_deref();
@@ -194,7 +194,7 @@ fn size_of<'a>(g: &CollectionGame, steam: impl FnOnce() -> Option<&'a SteamLocat
     if g.launch_kind.as_deref() == Some("steam-uri") {
         return g.steam_app_id.as_deref().and_then(|id| steam()?.size_on_disk(id));
     }
-    let dir = [g.details.install_path.as_deref(), g.game.install.install_path.as_deref()]
+    let dir = [g.install_path(), g.game.install.install_path.as_deref()]
         .into_iter()
         .flatten()
         .map(|p| Path::new(p.trim()))

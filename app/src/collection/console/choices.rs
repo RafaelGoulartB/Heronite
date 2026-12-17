@@ -138,7 +138,7 @@ fn names_of(pick: Pick, games: &[Arc<CollectionGame>], org: &Organize) -> Vec<St
         match pick.facet() {
             Some(kind) => {
                 for i in &g.facets[kind.index()] {
-                    seen.entry(i.key.clone()).or_insert_with(|| i.value.clone());
+                    seen.entry(i.key.to_string()).or_insert_with(|| i.value.to_string());
                 }
             }
             // The systems are the app's own names: one spelling each.
@@ -171,7 +171,9 @@ impl<'f> Named<'f> {
     }
 
     fn passes(&self, g: &CollectionGame, org: &Organize) -> bool {
-        let has = |kind: FacetKind, key: &Option<String>| key.as_ref().is_none_or(|k| g.facets[kind.index()].iter().any(|i| &i.key == k));
+        let has = |kind: FacetKind, key: &Option<String>| {
+            key.as_ref().is_none_or(|k| g.facets[kind.index()].iter().any(|i| i.key.as_ref() == k.as_str()))
+        };
         has(FacetKind::Store, &self.store) && has(FacetKind::Genre, &self.genre) && self.system.is_none_or(|s| org.platform(g) == s)
     }
 }

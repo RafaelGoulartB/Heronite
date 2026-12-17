@@ -44,7 +44,7 @@ fn locate(
         return Some((PathBuf::from(exe), Some(meta.len()), false));
     }
     let dir = install_dir(g)?;
-    let store = g.details.install_size.as_deref().and_then(parse_store_size);
+    let store = g.install_size().and_then(parse_store_size);
     let size = store.or_else(|| walked.get(&dir));
     let walk = walkable(&dir, home) && !holds_other_games(&dir, g, lib);
     Some((dir, size, walk))
@@ -61,7 +61,7 @@ fn rom_paths(g: &CollectionGame) -> Vec<PathBuf> {
 }
 
 pub(crate) fn install_dir(g: &CollectionGame) -> Option<PathBuf> {
-    [g.details.install_path.as_deref(), g.game.install.install_path.as_deref()]
+    [g.install_path(), g.game.install.install_path.as_deref()]
         .into_iter()
         .flatten()
         .map(|p| PathBuf::from(p.trim()))
@@ -70,7 +70,7 @@ pub(crate) fn install_dir(g: &CollectionGame) -> Option<PathBuf> {
 
 fn holds_other_games(dir: &Path, game: &CollectionGame, lib: &Library) -> bool {
     lib.games.iter().filter(|g| g.key != game.key).any(|g| {
-        [g.details.install_path.as_deref(), g.game.install.install_path.as_deref()]
+        [g.install_path(), g.game.install.install_path.as_deref()]
             .into_iter()
             .flatten()
             .filter(|p| !p.trim().is_empty())

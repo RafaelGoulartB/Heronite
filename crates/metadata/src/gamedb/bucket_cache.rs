@@ -112,6 +112,11 @@ impl BucketCache {
         let stamp = DiskStamp::read(&path);
         self.remember(path, stamp, Instant::now() + MISS_FRESH, rows)
     }
+
+    pub(super) fn clear(&mut self) {
+        self.entries.clear();
+        self.bytes = 0;
+    }
 }
 
 #[cfg(test)]

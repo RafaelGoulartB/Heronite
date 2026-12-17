@@ -121,7 +121,7 @@ impl CollectionView {
         self.context_menu = None;
         let entries = Rc::new(self.palette_entries(cx));
         let recent = Rc::new(self.ui.palette_recent.clone());
-        let setup = Setup { entries, recent, covers: self.cover_chains.clone(), data_paths: self.data_paths.clone(), mode: Mode::InApp };
+        let setup = Setup { entries, recent, art: self.art.clone(), data_paths: self.data_paths.clone(), mode: Mode::InApp };
         let view = cx.new(|cx| PaletteView::new(setup, query, window, cx));
         self.palette.sub = Some(cx.subscribe_in(&view, window, Self::on_palette_event));
         self.palette.view = Some(view.clone());

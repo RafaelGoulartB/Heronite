@@ -302,7 +302,7 @@ impl CollectionView {
             .gap(u(18.))
             .text_size(u(14.))
             .text_color(kit::ink(0.72))
-            .children(g.details.genres.iter().take(5).map(|genre| div().whitespace_nowrap().child(genre.clone())));
+            .children(g.genres().into_iter().take(5).map(|genre| div().whitespace_nowrap().child(genre.to_owned())));
         let rest = div()
             .relative()
             .flex()

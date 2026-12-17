@@ -56,7 +56,6 @@ fn synthetic_host(dir: &Path, n: usize) -> AppLibraryHost {
             g.app_name = format!("g{i}");
             g.key = format!("sideload_g{i}");
             g.title = format!("{} Game {i}", ["Alpha", "beta", "Gamma Quest"][i % 3]);
-            g.title_lower = g.title.to_lowercase();
             g.installed = i % 3 == 0;
             g.favourite = i % 5 == 0;
             g.hidden = i % 7 == 0;

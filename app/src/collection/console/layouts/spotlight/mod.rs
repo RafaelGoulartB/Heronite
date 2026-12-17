@@ -532,7 +532,7 @@ impl CollectionView {
             Ok(n) => (n < found.len()).then_some(n),
             Err(_) => {
                 let g = g.to_lowercase();
-                found.iter().position(|k| self.lib.as_ref().and_then(|l| l.get(k)).is_some_and(|x| x.title_lower.contains(&g)))
+                found.iter().position(|k| self.lib.as_ref().and_then(|l| l.get(k)).is_some_and(|x| x.title_contains_lower(&g)))
             }
         });
         let nav = &mut self.spot_nav(host);

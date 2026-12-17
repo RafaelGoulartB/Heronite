@@ -145,7 +145,7 @@ impl AppLibraryHost {
             installed: g.installed,
             playtime_mins: Some(g.playtime_minutes),
             last_played: g.last_played.clone(),
-            notes: g.details.notes.clone(),
+            notes: g.notes().map(str::to_owned),
             install_path: effective_install_path(&g.game, g.meta.as_deref()).map(str::to_owned),
             cover_path: wants("coverPath").then(|| local_cover(g)).flatten().map(|p| p.to_string_lossy().into_owned()),
             metadata,

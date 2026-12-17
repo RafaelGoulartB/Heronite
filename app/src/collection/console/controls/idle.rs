@@ -51,7 +51,7 @@ impl CollectionView {
         if mode == IdleMode::Off || self.console.controls.idle.is_some() {
             return;
         }
-        let mut keys: Vec<SharedString> = self.stage_chains.iter().filter(|(_, c)| !c.is_empty()).map(|(k, _)| k.clone()).collect();
+        let mut keys = self.art.stage_keys();
         keys.sort();
         let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.as_nanos() as u64);
         let order = if mode == IdleMode::Attract { shuffled(keys, seed) } else { Vec::new() };
@@ -119,15 +119,8 @@ impl CollectionView {
         let (pw, ph) = backdrop_size(window);
         // The id of the console background with no blur: the texture is shared.
         let id = backdrop_id(Some(key), "art", (pw, ph), 0.);
-        let chains = &self.stage_chains;
-        let ready = self.images.get_or_request(
-            &id,
-            || chains.get(key).cloned().unwrap_or_default(),
-            pw,
-            ph,
-            Variant::Stage { blur_px: 0., saturation: 1. },
-            1000,
-        );
+        let art = &self.art;
+        let ready = self.images.get_or_request(&id, || art.stage(key), pw, ph, Variant::Stage { blur_px: 0., saturation: 1. }, 1000);
         let (cur, prev) = match self.console.controls.idle.as_mut() {
             Some(idle) => {
                 if let Some(img) = ready.filter(|_| idle.cur.as_ref().is_none_or(|(k, _)| k != key)) {

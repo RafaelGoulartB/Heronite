@@ -1,18 +1,17 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::ui_state::UiState;
-use heronite_data::{art, AppPaths, ArtContext, DataPaths, Library};
+use heronite_data::{AppPaths, DataPaths, Library};
 use heronite_i18n::tr;
-use heronite_images::ImageRef;
 
 use super::run;
 use crate::collection::palette::launcher::{chosen, Chosen};
 use crate::collection::palette::{self, global_entries, library_entries, Act, Mode, PaletteEvent, PaletteView, Setup};
-use crate::images::to_chain;
+use crate::images::ArtChains;
 use crate::theme;
 use crate::ui::controls::{button_sm, kbd, ButtonKind};
 
@@ -36,17 +35,8 @@ pub(super) struct QuickLauncher {
     _subs: Vec<Subscription>,
 }
 
-struct Loaded {
-    lib: Library,
-    covers: HashMap<SharedString, Vec<ImageRef>>,
-}
-
-fn load(paths: &DataPaths, include_hidden: bool) -> anyhow::Result<Loaded> {
-    let lib = Library::load_with(paths, include_hidden)?;
-    let shots = (!lib.settings.screenshots.folder.is_empty()).then(|| std::path::PathBuf::from(&lib.settings.screenshots.folder));
-    let ctx = ArtContext::new(paths, shots.as_deref());
-    let covers = lib.games.iter().map(|g| (SharedString::from(g.key.clone()), to_chain(&art::card_cover(&ctx, g)))).collect();
-    Ok(Loaded { lib, covers })
+fn load(paths: &DataPaths, include_hidden: bool) -> anyhow::Result<Library> {
+    Library::load_with(paths, include_hidden)
 }
 
 impl QuickLauncher {
@@ -62,7 +52,7 @@ impl QuickLauncher {
         let setup = Setup {
             entries: Rc::new(global_entries(cx)),
             recent: Rc::new(recent),
-            covers: Rc::default(),
+            art: ArtChains::default(),
             data_paths: data_paths.clone(),
             mode: Mode::Launcher,
         };
@@ -139,13 +129,14 @@ impl QuickLauncher {
         Self::spawn_load(self.data_paths.clone(), self.include_hidden, window, cx);
     }
 
-    fn apply_loaded(&mut self, l: Loaded, keys: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
-        log::info!("quick launcher: {} games listed {:?} after opening", l.lib.games.len(), self.opened.elapsed());
+    fn apply_loaded(&mut self, lib: Library, keys: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        log::info!("quick launcher: {} games listed {:?} after opening", lib.games.len(), self.opened.elapsed());
         self.running = crate::system::running_games(cx);
-        let entries = self.entries_for(&l.lib, cx);
-        self.lib = Some(Arc::new(l.lib));
-        let covers = Rc::new(l.covers);
-        self.palette.update(cx, |p, cx| p.set_entries(Rc::new(entries), covers, cx));
+        let entries = self.entries_for(&lib, cx);
+        let lib = Arc::new(lib);
+        let art = ArtChains::new(lib.clone());
+        self.lib = Some(lib);
+        self.palette.update(cx, |p, cx| p.set_entries(Rc::new(entries), art, cx));
         if let Some(ks) = self.pending_enter.take() {
             self.key(&ks, window, cx);
         }

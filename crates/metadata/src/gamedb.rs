@@ -750,6 +750,10 @@ pub(crate) struct GameDbState {
 }
 
 impl GameDbState {
+    pub(crate) fn clear_cache(&self) {
+        self.gate.lock().title_cache.clear();
+    }
+
     pub(crate) fn media(&self, ctx: &SourceContext<'_>, id: u64) -> Lookup<StoreMedia> {
         if id == 0 {
             return Lookup::Skipped;

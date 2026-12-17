@@ -37,7 +37,6 @@ pub use launchers::launcher_icon;
 pub(crate) use metadata::labels as metadata_labels;
 pub use section::Section;
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui_kit::component::input::{InputEvent, InputState, MoveDown};
@@ -115,9 +114,7 @@ impl Global for Offer {}
 
 pub struct LibraryOffer {
     pub lib: Arc<Library>,
-    pub chains: HashMap<SharedString, Vec<ImageRef>>,
-    pub stages: HashMap<SharedString, Vec<ImageRef>>,
-    pub wide: HashMap<SharedString, Vec<ImageRef>>,
+    pub art: crate::images::ArtChains,
 }
 
 /// Called by the Collection right before it shows the Settings page.
@@ -195,7 +192,7 @@ impl SettingsPage {
         };
         let mut storage = storage::State::new(&ctx);
         if let Some(l) = library {
-            storage.set_library(l.lib, l.chains, l.stages, l.wide);
+            storage.set_library(l.lib, l.art);
         }
         let appearance = appearance::State::new(&ctx, &settings, chain, window, cx);
         let screenshots = screenshots::State::new(&ctx, &settings, window, cx);
@@ -335,7 +332,7 @@ impl SettingsPage {
             let offer = cx.remove_global::<Offer>();
             self.appearance.set_chain(offer.chain);
             if let Some(l) = offer.library {
-                self.storage.set_library(l.lib, l.chains, l.stages, l.wide);
+                self.storage.set_library(l.lib, l.art);
                 console_mode::library_changed(self);
             }
         }
@@ -372,7 +369,7 @@ impl SettingsPage {
     /// The Collection reloaded its library while the page is on screen (a
     /// game was uninstalled from Storage): Storage looks again.
     pub fn set_library(&mut self, offer: LibraryOffer, cx: &mut Context<Self>) {
-        let changed = self.storage.set_library(offer.lib, offer.chains, offer.stages, offer.wide);
+        let changed = self.storage.set_library(offer.lib, offer.art);
         console_mode::library_changed(self);
         if changed {
             metadata::library_changed(self, cx);

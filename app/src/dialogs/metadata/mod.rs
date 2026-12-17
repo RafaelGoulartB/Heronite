@@ -396,7 +396,7 @@ impl Render for MetadataDialog {
 pub(crate) fn origin(g: &heronite_data::CollectionGame) -> String {
     let store = heronite_data::copies::store_label(g).to_string();
     let emulated = g.meta.as_deref().is_some_and(|m| m.launch_kind == "emulator");
-    let platform = g.facets[heronite_data::collection::FacetKind::Platform.index()].first().map(|f| f.value.clone());
+    let platform = g.facets[heronite_data::collection::FacetKind::Platform.index()].first().map(|f| f.value.as_ref());
     match platform.filter(|_| emulated) {
         Some(p) if p != store => format!("{p} \u{b7} {store}"),
         _ => store,

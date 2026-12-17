@@ -164,7 +164,7 @@ fn divider() -> Div {
 
 /// The genres as soft chips, at most four.
 pub(super) fn genre_chips(g: &CollectionGame) -> Div {
-    div().flex().gap(u(6.)).h(u(CHIPS_H)).children(g.details.genres.iter().take(4).map(|genre| {
+    div().flex().gap(u(6.)).h(u(CHIPS_H)).children(g.genres().into_iter().take(4).map(|genre| {
         div()
             .flex()
             .items_center()
@@ -174,7 +174,7 @@ pub(super) fn genre_chips(g: &CollectionGame) -> Div {
             .text_size(u(11.5))
             .text_color(theme::text_primary())
             .whitespace_nowrap()
-            .child(genre.clone())
+            .child(genre.to_owned())
     }))
 }
 

@@ -287,14 +287,38 @@ fn tune_allocator() {
     }
 }
 
-/// Gives freed heap pages back to the OS a moment after a burst of frees (startup parsing, the window closing to the tray); glibc keeps them otherwise.
+/// Gives freed heap pages back to the OS a moment after a burst of frees
+/// (startup parsing, library reloads, background jobs, the window closing to
+/// the tray); glibc keeps them otherwise. Repeated calls coalesce onto a
+/// single timer thread that waits for 3 seconds of quiet before trimming.
 pub fn trim_heap_later() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
-    std::thread::spawn(|| {
-        std::thread::sleep(std::time::Duration::from_secs(3));
-        // SAFETY: malloc_trim only releases free memory.
-        unsafe { libc::malloc_trim(0) };
-    });
+    {
+        use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+        static GEN: AtomicU64 = AtomicU64::new(0);
+        static RUNNING: AtomicBool = AtomicBool::new(false);
+
+        GEN.fetch_add(1, Ordering::SeqCst);
+        if RUNNING.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        std::thread::Builder::new()
+            .name("heap-trim".into())
+            .spawn(|| loop {
+                let seen = GEN.load(Ordering::SeqCst);
+                std::thread::sleep(std::time::Duration::from_secs(3));
+                if GEN.load(Ordering::SeqCst) != seen {
+                    continue;
+                }
+                // SAFETY: malloc_trim only releases free memory back to the OS.
+                unsafe { libc::malloc_trim(0) };
+                RUNNING.store(false, Ordering::SeqCst);
+                if GEN.load(Ordering::SeqCst) == seen || RUNNING.swap(true, Ordering::SeqCst) {
+                    break;
+                }
+            })
+            .ok();
+    }
 }
 
 fn env_logger_init() {

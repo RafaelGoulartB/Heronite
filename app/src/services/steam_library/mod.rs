@@ -576,6 +576,7 @@ impl SteamLibrary {
                 if std::mem::take(&mut this.remove_after_read) {
                     this.start_removal(cx);
                 }
+                crate::trim_heap_later();
                 cx.notify();
             })
             .ok();

@@ -285,7 +285,7 @@ impl CollectionView {
             }
         }
         let ordered = crate::ui::hui::slots::filter_and_order(slot_key, items);
-        crate::ui::hui::pictures::sync_library(self.lib.as_ref(), &self.cover_chains, cx);
+        crate::ui::hui::pictures::sync_library(self.lib.as_ref(), &self.art, cx);
         if ordered.is_empty() {
             return std::collections::HashMap::new();
         }
