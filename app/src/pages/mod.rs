@@ -145,6 +145,35 @@ impl Page {
         }
     }
 
+    /// The page's route name, which [`Self::from_debug`] takes back: what
+    /// `page.changed` and `app.info` tell an extension.
+    pub fn route(self) -> String {
+        let id = match self {
+            Page::Collection => "collection",
+            Page::Downloads => "downloads",
+            Page::WineManager => "wine",
+            Page::Epic => "epic",
+            Page::Gog => "gog",
+            Page::Amazon => "amazon",
+            Page::Itch => "itch",
+            Page::Steam => "steam",
+            Page::Xbox => "xbox",
+            Page::BattleNet => "battlenet",
+            Page::Ea => "ea",
+            Page::Ubisoft => "ubisoft",
+            Page::Rockstar => "rockstar",
+            Page::Emulators => "emulators",
+            Page::Statistics => "stats",
+            Page::Settings => "settings",
+            Page::Ext(p) => {
+                return p
+                    .ids()
+                    .map_or_else(|| heronite_ext::events::OTHER_EXTENSION_ROUTE.to_owned(), |(ext, page)| format!("ext:{ext}/{page}"))
+            }
+        };
+        id.to_owned()
+    }
+
     /// Parses a `HERONITE_DEBUG_PAGE` value, which is also a route
     /// `app.navigate` takes (the same names as a header tab's).
     pub fn from_debug(s: &str) -> Option<Page> {
@@ -368,6 +397,15 @@ mod tests {
     fn every_route_opens_the_page_app_navigate_opens() {
         for &route in heronite_package::ui_parts::Route::ALL {
             assert_eq!(Page::from_debug(route.id()), Some(Page::of_route(route)), "{}", route.id());
+        }
+    }
+
+    #[test]
+    fn a_page_s_route_opens_the_same_page_again() {
+        for &route in heronite_package::ui_parts::Route::ALL {
+            let page = Page::of_route(route);
+            assert_eq!(page.route(), route.id());
+            assert_eq!(Page::from_debug(&page.route()), Some(page));
         }
     }
 }

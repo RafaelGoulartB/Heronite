@@ -40,6 +40,9 @@ impl CollectionView {
         };
         if self.page != crate::pages::Page::Collection {
             self.page = crate::pages::Page::Collection;
+            if !crate::console::active() {
+                crate::services::extensions::page_changed(cx, self.page.route());
+            }
         }
         self.select(game.key.clone().into(), true);
         self.reveal_selected();

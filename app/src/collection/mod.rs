@@ -725,6 +725,7 @@ impl CollectionView {
                 // Heronite clears the selected game on Esc.
                 self.focus = None;
                 self.selected = None;
+                crate::services::extensions::selection_cleared();
             }
             cx.notify();
         }

@@ -67,6 +67,7 @@ pub const OPS: &[&str] = &[
     "games.applyBatch",
     "games.addLocal",
     "games.findByPath",
+    "games.selected",
     "library.get",
     "library.query",
     "library.statuses",
@@ -78,6 +79,7 @@ pub const OPS: &[&str] = &[
     "library.applyBatch",
     "library.addLocal",
     "library.findByPath",
+    "library.selected",
     "stats.period",
     "store.sync",
     "store.removeOwned",
@@ -96,6 +98,7 @@ pub const OPS: &[&str] = &[
     "app.openGameSettings",
     "app.fetchMetadata",
     "app.navigate",
+    "app.info",
     "app.setGridPolicy",
     "app.startWebLogin",
     "app.notify",
@@ -169,6 +172,10 @@ mod tests {
         assert!(!allowed(&storage, "store.sync"), "the store's own sync is a library permission");
         assert!(allowed(&granted(&["store"]), "store.sync"));
         assert!(allowed(&granted(&["files"]), "fs.list"));
+        assert!(allowed(&lib, "games.selected") && allowed(&lib, "library.selected"));
+        assert!(!allowed(&ui, "games.selected"), "the selection is a library read");
+        assert!(allowed(&ui, "app.info") && allowed(&granted(&["app"]), "app.info"));
+        assert!(!allowed(&lib, "app.info"));
     }
 
     #[test]

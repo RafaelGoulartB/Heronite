@@ -41,7 +41,7 @@ use serde_json::Value;
 
 pub use data::{epoch, theme_data};
 pub use dev::{dev_folders, set_dev_folders};
-pub use events::{achievements_unlocked, selection_changed};
+pub use events::{achievements_unlocked, mode_changed, page_changed, picked_changed, selection_changed, selection_cleared};
 pub use interaction::Reply;
 pub use launch::before_launch;
 pub use library_host::AppLibraryHost;

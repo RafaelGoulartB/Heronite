@@ -197,6 +197,7 @@ impl CollectionView {
             self.page = Page::Collection;
             cx.notify();
         }
+        crate::services::extensions::mode_changed(cx, on);
     }
 
     /// Closes the dialog over the console and its controller hook.
@@ -773,6 +774,7 @@ impl CollectionView {
             None => {
                 self.selected = None;
                 self.focus = None;
+                crate::services::extensions::selection_cleared();
             }
         }
         let wanted = key.clone();

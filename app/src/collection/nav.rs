@@ -669,6 +669,10 @@ impl CollectionView {
             self.pages.downloads_seen = heronite_epic::queue::now_ms();
         }
         self.page = page;
+        // Console mode has pages of its own: only the desktop's are told.
+        if !crate::console::active() {
+            crate::services::extensions::page_changed(cx, page.route());
+        }
         if page == Page::Statistics {
             self.mark_onboarding(crate::dialogs::onboarding::Step::Stats);
         }
@@ -1146,7 +1150,7 @@ impl CollectionView {
     }
 
     /// Back on the Collection with `key` selected (when it is in the library).
-    fn show_game(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn show_game(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.navigate(Page::Collection, window, cx);
         if self.lib.as_ref().is_some_and(|l| l.get(key).is_some()) {
             self.select(key.to_string().into(), true);

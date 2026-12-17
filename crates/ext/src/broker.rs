@@ -277,6 +277,12 @@ impl RuntimeBroker {
         Ok(())
     }
 
+    /// Whether `ext_id` may be shown game `key` (a HUI effect that names it):
+    /// a game hidden to it is not there, as for its calls.
+    pub fn sees_game(&self, ext_id: &str, key: &str) -> bool {
+        self.context(ext_id).is_some_and(|ctx| !self.hidden_to(&ctx, key))
+    }
+
     /// `g` as `ctx`'s extension may see it (see [`redact_for`]).
     fn redact(&self, ctx: &ExtRuntimeContext, g: GameRecord) -> Option<GameRecord> {
         redact_for(&ctx.manifest, &ctx.grants, self.reads_hidden(&ctx.manifest, &ctx.grants), g)
@@ -740,6 +746,12 @@ impl RuntimeBroker {
                 let store_game_id = req_str(&args, "storeGameId")?;
                 Ok(Value::String(ext_store_app_name(&lib_plugin.store, store_game_id)))
             }
+            "games.selected" | "library.selected" => {
+                self.need_read(ctx, call, LibraryReadScope::Games)?;
+                let mut keys = self.library.selected_games()?;
+                keys.retain(|key| !self.hidden_to(ctx, key));
+                Ok(json!({ "keys": keys }))
+            }
             "emulators.list" => {
                 self.need_read(ctx, call, LibraryReadScope::Emulators)?;
                 serde_json::to_value(self.library.list_emulators()?).map_err(|e| e.to_string())
@@ -871,8 +883,16 @@ impl RuntimeBroker {
             }
             "app.navigate" => {
                 let route = req_str(&args, "route")?;
+                if let Some(key) = route.strip_prefix("game:") {
+                    self.need_visible(ctx, key)?;
+                }
                 self.library.navigate(route)?;
                 Ok(json!(true))
+            }
+            "app.info" => {
+                let mut info = self.library.app_info()?;
+                info.route = info.route.map(|route| crate::events::route_seen_by(&route, ext_id));
+                serde_json::to_value(info).map_err(|e| e.to_string())
             }
             "app.setGridPolicy" | "layout.setGridPolicy" => {
                 self.need(ctx, call, ctx.manifest.permissions.ui.layout, "ui.layout")?;

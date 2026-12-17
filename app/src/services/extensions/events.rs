@@ -6,7 +6,7 @@ use futures::channel::mpsc::{unbounded, UnboundedReceiver, UnboundedSender};
 use futures::StreamExt;
 use gpui_kit::*;
 use heronite_data::library::Library;
-use heronite_ext::{EventCause, ExtEvent};
+use heronite_ext::{AppMode, EventCause, ExtEvent};
 
 use super::{extensions_started, lifecycle, ExtensionsService, STARTUP_DELAY};
 
@@ -27,8 +27,78 @@ struct SelectionSlot {
 
 static SELECTION: Mutex<SelectionSlot> = Mutex::new(SelectionSlot { latest: None, wake: None });
 
+/// What the Collection shows, as `app.info` and `games.selected` read it on
+/// the broker's threads (they cannot ask the views).
+struct Shown {
+    /// The route of the desktop page on screen; empty for the Collection.
+    route: String,
+    /// The focused game.
+    focused: Option<String>,
+    /// The multi-selection, in the order the games were picked.
+    picked: Vec<String>,
+}
+
+static SHOWN: Mutex<Shown> = Mutex::new(Shown { route: String::new(), focused: None, picked: Vec::new() });
+
+fn shown() -> std::sync::MutexGuard<'static, Shown> {
+    SHOWN.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The route of the desktop page on screen (`collection`, `stats`, `ext:<id>/<page>`).
+pub(super) fn shown_route() -> String {
+    let route = shown().route.clone();
+    if route.is_empty() {
+        crate::pages::Page::Collection.route()
+    } else {
+        route
+    }
+}
+
+/// The games selected in the Collection now: the multi-selection, else the focused game.
+pub(super) fn selected_now() -> Vec<String> {
+    let s = shown();
+    if s.picked.is_empty() {
+        s.focused.iter().cloned().collect()
+    } else {
+        s.picked.clone()
+    }
+}
+
+/// The Collection's focused game is gone (Esc, or console mode moved off every game).
+pub fn selection_cleared() {
+    shown().focused = None;
+}
+
+/// The Collection's multi-selection is now `keys` (empty: none).
+pub fn picked_changed(keys: &[impl AsRef<str>]) {
+    shown().picked = keys.iter().map(|k| k.as_ref().to_owned()).collect();
+}
+
+/// The desktop now shows the page of `route` (`page.changed`, when it is another page).
+pub fn page_changed(cx: &mut App, route: String) {
+    {
+        let mut s = shown();
+        let now = if route == crate::pages::Page::Collection.route() { String::new() } else { route.clone() };
+        if s.route == now {
+            return;
+        }
+        s.route = now;
+    }
+    let Some(service) = extensions_started(cx) else { return };
+    service.update(cx, |s, cx| s.dispatch_event(ExtEvent::PageChanged { route }, cx));
+}
+
+/// The user entered (`console`) or left console mode (`mode.changed`); either way the desktop's page is the Collection.
+pub fn mode_changed(cx: &mut App, console: bool) {
+    shown().route.clear();
+    let Some(service) = extensions_started(cx) else { return };
+    let mode = if console { AppMode::Console } else { AppMode::Desktop };
+    service.update(cx, |s, cx| s.dispatch_event(ExtEvent::ModeChanged { mode }, cx));
+}
+
 /// The Collection selected the game `key` (`selection.changed`, once it rests).
 pub fn selection_changed(key: &str) {
+    shown().focused = Some(key.to_owned());
     let mut slot = SELECTION.lock().unwrap_or_else(|e| e.into_inner());
     if slot.latest.as_deref() == Some(key) {
         return;

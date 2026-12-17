@@ -12,8 +12,9 @@ use heronite_data::smart_groups::{Facts, SmartGroups};
 use heronite_data::{AppPaths, DataPaths};
 use heronite_ext::hui::Tone;
 use heronite_ext::library_host::{
-    AchievementRecord, EmulatorInfo, GameQuery, GameRecord, GridPolicyPatch, HardwareInfo, LibraryChange, LibraryHost, NamedItem,
-    NotificationRequest, PeriodStats, PermissionRequest, PickRequest, SaveAsRequest, SessionRecord, SideloadSpec, WebLoginRequest,
+    AchievementRecord, AppInfo, AppMode, ColorScheme, EmulatorInfo, GameQuery, GameRecord, GridPolicyPatch, HardwareInfo, LibraryChange,
+    LibraryHost, NamedItem, NotificationRequest, PeriodStats, PermissionRequest, PickRequest, SaveAsRequest, SessionRecord, SideloadSpec,
+    WebLoginRequest,
 };
 use heronite_ext::store_sync::{StoreGameEntry, StoreSyncReport};
 use heronite_ext::{EventCause, UndoEntry};
@@ -422,6 +423,24 @@ impl LibraryHost for AppLibraryHost {
         super::store_emulated::list_emulators(&self.paths)
     }
 
+    fn selected_games(&self) -> Result<Vec<String>, String> {
+        let lib = self.library()?;
+        Ok(super::events::selected_now().into_iter().filter(|key| lib.get(key).is_some()).collect())
+    }
+
+    fn app_info(&self) -> Result<AppInfo, String> {
+        // Each of these is process-wide: readable off the UI thread.
+        let console = crate::console::active();
+        Ok(AppInfo {
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            language: heronite_i18n::current().code().to_owned(),
+            mode: if console { AppMode::Console } else { AppMode::Desktop },
+            scheme: if crate::theme::is_light() { ColorScheme::Light } else { ColorScheme::Dark },
+            os: std::env::consts::OS.to_owned(),
+            route: (!console).then(super::events::shown_route),
+        })
+    }
+
     fn apply_batch(&self, ext_id: &str, label: &str, changes: Vec<LibraryChange>) -> Result<UndoEntry, String> {
         let entry = self.write_batch(ext_id, label, changes)?;
         self.send(ExtAppAction::ReloadLibrary)?;
@@ -486,6 +505,9 @@ impl LibraryHost for AppLibraryHost {
     }
 
     fn navigate(&self, route: &str) -> Result<(), String> {
+        if let Some(key) = route.strip_prefix("game:") {
+            self.game(key)?;
+        }
         self.send(ExtAppAction::Navigate(route.to_owned()))
     }
 

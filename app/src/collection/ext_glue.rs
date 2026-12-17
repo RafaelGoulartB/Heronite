@@ -70,9 +70,12 @@ impl CollectionView {
             }
             // The idle fill's next pass looks the game up (with the others that have none).
             ExtAppAction::FetchMetadata(_) => self.fill_metadata_now(cx),
-            ExtAppAction::Navigate(route) => match crate::pages::Page::from_debug(&route) {
-                Some(page) => self.navigate(page, window, cx),
-                None => log::info!("an extension asked for the unknown page {route:?}"),
+            ExtAppAction::Navigate(route) => match route.strip_prefix("game:") {
+                Some(key) => self.open_game_for_ext(key, window, cx),
+                None => match crate::pages::Page::from_debug(&route) {
+                    Some(page) => self.navigate(page, window, cx),
+                    None => log::info!("an extension asked for the unknown page {route:?}"),
+                },
             },
             ExtAppAction::Notify { title, body, error, .. } => {
                 let text = match title.filter(|t| !t.is_empty()) {
@@ -107,6 +110,23 @@ impl CollectionView {
             ExtAppAction::OpenSurfaceFor { .. } | ExtAppAction::PickPath { .. } | ExtAppAction::SaveAs { .. } => {}
         }
         cx.notify();
+    }
+
+    /// `game:<key>`: the game's page, as a click on its cover shows it (the
+    /// Collection with the game selected and its drawer open), or console
+    /// mode's game page while console mode is on.
+    fn open_game_for_ext(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.lib.as_ref().is_some_and(|l| l.get(key).is_some()) {
+            // Hidden while "Show hidden games" is off, or gone since.
+            log::info!("an extension asked for the game {key:?}, which the Collection does not show");
+            return;
+        }
+        if crate::console::active() {
+            self.open_game_page(key.to_owned().into());
+            return;
+        }
+        self.show_game(key, window, cx);
+        self.grid.drawer_closed = false;
     }
 
     fn ask_ext_permission(&mut self, ext_id: &str, req: PermissionRequest, reply: Reply<bool>, cx: &mut Context<Self>) {

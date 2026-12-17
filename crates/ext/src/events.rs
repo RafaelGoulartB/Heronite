@@ -9,7 +9,22 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::library_host::AppMode;
 use crate::manifest::{ActivationEvent, BackgroundPermission, LibraryReadScope, Manifest, MIN_BACKGROUND_EVERY};
+
+/// What an extension is told in place of the route of a page another
+/// extension adds (it does not learn which extensions the user has).
+pub const OTHER_EXTENSION_ROUTE: &str = "extension";
+
+/// `route` as extension `ext_id` may be told it: `ext:<id>/<page>` only for
+/// its own pages, [`OTHER_EXTENSION_ROUTE`] for another extension's.
+pub fn route_seen_by(route: &str, ext_id: &str) -> String {
+    match route.strip_prefix("ext:") {
+        Some(rest) if rest.split_once('/').is_some_and(|(id, _)| id == ext_id) => route.to_owned(),
+        Some(_) => OTHER_EXTENSION_ROUTE.to_owned(),
+        None => route.to_owned(),
+    }
+}
 
 /// Who caused a library mutation (used to suppress extension echo loops).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -49,17 +64,59 @@ pub enum ExtEvent {
     Startup,
     Shutdown,
     LibraryLoaded,
-    GamesChanged { keys: Vec<String>, changed: Vec<String>, cause: EventCause },
-    GameStatusChanged { key: String, from: Option<String>, to: Option<String>, cause: EventCause },
-    GameInstalled { key: String },
-    GameUninstalled { key: String },
-    GameStarted { key: String },
-    GameStopped { key: String, duration_secs: u64 },
-    SessionRecorded { key: String, duration_secs: u64 },
-    AchievementUnlocked { key: String, achievement_id: String, name: String },
-    SelectionChanged { keys: Vec<String> },
-    SettingsChanged { ext_id: String, keys: Vec<String> },
-    Uri { ext_id: String, path: String, query: BTreeMap<String, String> },
+    GamesChanged {
+        keys: Vec<String>,
+        changed: Vec<String>,
+        cause: EventCause,
+    },
+    GameStatusChanged {
+        key: String,
+        from: Option<String>,
+        to: Option<String>,
+        cause: EventCause,
+    },
+    GameInstalled {
+        key: String,
+    },
+    GameUninstalled {
+        key: String,
+    },
+    GameStarted {
+        key: String,
+    },
+    GameStopped {
+        key: String,
+        duration_secs: u64,
+    },
+    SessionRecorded {
+        key: String,
+        duration_secs: u64,
+    },
+    AchievementUnlocked {
+        key: String,
+        achievement_id: String,
+        name: String,
+    },
+    SelectionChanged {
+        keys: Vec<String>,
+    },
+    SettingsChanged {
+        ext_id: String,
+        keys: Vec<String>,
+    },
+    Uri {
+        ext_id: String,
+        path: String,
+        query: BTreeMap<String, String>,
+    },
+    /// The user entered or left console mode.
+    ModeChanged {
+        mode: AppMode,
+    },
+    /// Another page is on screen on the desktop (its route name, see [`Self::seen_by`]).
+    PageChanged {
+        route: String,
+    },
 }
 
 impl ExtEvent {
@@ -80,6 +137,8 @@ impl ExtEvent {
             Self::SelectionChanged { .. } => "selection.changed",
             Self::SettingsChanged { .. } => "settings.changed",
             Self::Uri { .. } => "uri",
+            Self::ModeChanged { .. } => "mode.changed",
+            Self::PageChanged { .. } => "page.changed",
         }
     }
 
@@ -109,13 +168,32 @@ impl ExtEvent {
             Self::SelectionChanged { keys } => json!({ "keys": keys }),
             Self::SettingsChanged { keys, .. } => json!({ "keys": keys }),
             Self::Uri { path, query, .. } => json!({ "path": path, "query": query }),
+            Self::ModeChanged { mode } => json!({ "mode": mode }),
+            Self::PageChanged { route } => json!({ "route": route }),
         }
     }
 
     /// Whether the event is about games of the library (so an extension needs
     /// `library.read.games` to hear it).
     pub fn carries_games(&self) -> bool {
-        !matches!(self, Self::Startup | Self::Shutdown | Self::SettingsChanged { .. } | Self::Uri { .. })
+        !matches!(
+            self,
+            Self::Startup
+                | Self::Shutdown
+                | Self::SettingsChanged { .. }
+                | Self::Uri { .. }
+                | Self::ModeChanged { .. }
+                | Self::PageChanged { .. }
+        )
+    }
+
+    /// The event as extension `ext_id` hears it: the route of a page another
+    /// extension adds is [`OTHER_EXTENSION_ROUTE`] ([`route_seen_by`]).
+    pub fn seen_by(&self, ext_id: &str) -> ExtEvent {
+        match self {
+            Self::PageChanged { route } => Self::PageChanged { route: route_seen_by(route, ext_id) },
+            other => other.clone(),
+        }
     }
 
     /// The game keys the event names (none for the ones that carry no game).
@@ -226,6 +304,15 @@ impl EventBus {
             ExtEvent::SelectionChanged { keys } => {
                 q.retain(|e| !matches!(e, ExtEvent::SelectionChanged { .. }));
                 q.push_back(ExtEvent::SelectionChanged { keys });
+            }
+            // Only where the user ended up matters.
+            ExtEvent::ModeChanged { mode } => {
+                q.retain(|e| !matches!(e, ExtEvent::ModeChanged { .. }));
+                q.push_back(ExtEvent::ModeChanged { mode });
+            }
+            ExtEvent::PageChanged { route } => {
+                q.retain(|e| !matches!(e, ExtEvent::PageChanged { .. }));
+                q.push_back(ExtEvent::PageChanged { route });
             }
             ExtEvent::SettingsChanged { ext_id, keys } => {
                 for existing in q.iter_mut() {
@@ -406,5 +493,58 @@ mod tests {
             assert!(e.should_deliver_to(&observing), "{}", e.name());
         }
         assert!(ExtEvent::Startup.should_deliver_to(&listening_only) && ExtEvent::Shutdown.should_deliver_to(&listening_only));
+    }
+
+    fn listening(events: &str) -> Manifest {
+        parse(&format!(
+            "api = 1\nid = \"pager\"\nname = \"Pager\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n[activation]\non = [{events}]\n"
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn the_mode_and_the_page_need_no_permission_only_to_be_listened_for() {
+        let mode = ExtEvent::ModeChanged { mode: AppMode::Console };
+        let page = ExtEvent::PageChanged { route: "stats".into() };
+        assert_eq!((mode.name(), mode.payload()), ("mode.changed", json!({ "mode": "console" })));
+        assert_eq!(ExtEvent::ModeChanged { mode: AppMode::Desktop }.payload(), json!({ "mode": "desktop" }));
+        assert_eq!((page.name(), page.payload()), ("page.changed", json!({ "route": "stats" })));
+        for e in [&mode, &page] {
+            assert!(!e.carries_games() && e.game_keys().is_empty(), "{}", e.name());
+        }
+        let both = listening("\"event:mode.changed\", \"event:page.changed\"");
+        assert!(mode.should_deliver_to(&both) && page.should_deliver_to(&both));
+        let other = listening("\"event:selection.changed\"");
+        assert!(!mode.should_deliver_to(&other) && !page.should_deliver_to(&other));
+    }
+
+    #[test]
+    fn only_the_latest_mode_and_page_are_delivered() {
+        let bus = EventBus::new();
+        bus.push(ExtEvent::PageChanged { route: "stats".into() });
+        bus.push(ExtEvent::ModeChanged { mode: AppMode::Console });
+        bus.push(ExtEvent::LibraryLoaded);
+        bus.push(ExtEvent::PageChanged { route: "downloads".into() });
+        bus.push(ExtEvent::ModeChanged { mode: AppMode::Desktop });
+        assert_eq!(
+            bus.drain(),
+            [
+                ExtEvent::LibraryLoaded,
+                ExtEvent::PageChanged { route: "downloads".into() },
+                ExtEvent::ModeChanged { mode: AppMode::Desktop },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_page_of_another_extension_is_only_an_extension_page() {
+        let mine = ExtEvent::PageChanged { route: "ext:pager/board".into() };
+        assert_eq!(mine.seen_by("pager"), mine);
+        assert_eq!(mine.seen_by("other"), ExtEvent::PageChanged { route: OTHER_EXTENSION_ROUTE.into() });
+        assert_eq!(route_seen_by("ext:pager-two/board", "pager"), "extension", "an id that only starts the same is another's");
+        assert_eq!(route_seen_by("ext:pager", "pager"), "extension");
+        assert_eq!(route_seen_by("settings", "pager"), "settings");
+        let selection = ExtEvent::SelectionChanged { keys: vec!["g".into()] };
+        assert_eq!(selection.seen_by("other"), selection);
     }
 }

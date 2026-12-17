@@ -290,6 +290,7 @@ take:
 | `battlenet`, `ea`, `ubisoft`, `rockstar` | a store client's page |
 | `settings` | Settings |
 | `ext:<extension id>/<page id>` | a page an extension adds with `nav_pages` |
+| `game:<key>` | a game's page: the Collection with the game selected and its drawer open, as a click on its cover leaves it; in console mode, console mode's page of the game. Only for `app.navigate` and the `navigate` effect (not a tab), and only for a game the extension may see: a hidden one without `read = ["hidden"]` is not there ("no game … in the library"). A game the Collection does not show (hidden while "Show hidden games" is off) opens nothing |
 
 A page this system does not have (Wine on Windows, a store not supported
 here) opens nothing and has no tab.
@@ -336,8 +337,21 @@ export async function onEvent({ name, payload }, ctx) {
 Events: `startup`, `shutdown`, `library.loaded`, `games.changed`,
 `game.status_changed`, `game.installed`, `game.uninstalled`, `game.started`,
 `game.stopped`, `session.recorded`, `achievement.unlocked`,
-`selection.changed`, `settings.changed`, `uri`. Listeners can also be added
-with `ctx.on(name, fn)` from any handler.
+`selection.changed`, `settings.changed`, `uri`, `mode.changed`,
+`page.changed`. Listeners can also be added with `ctx.on(name, fn)` from any
+handler.
+
+`mode.changed` (`{ mode }`, `"desktop"` or `"console"`) comes when the user
+enters or leaves console mode; `page.changed` (`{ route }`) when another page
+of the desktop is on screen, by its [route name](#route-names) (`collection`,
+`stats`, `settings`, ...). A page another extension adds is
+`{ route: "extension" }`: an extension does not learn which other extensions
+the user has; its own pages are `ext:<its id>/<page id>`. Neither names a game,
+so neither needs a library permission. Neither comes for the state Heronite
+starts in (`app.info` tells it), and of a quick series only the last one comes
+(as for `selection.changed`). Console mode's own screens are not pages:
+leaving console mode is a `mode.changed`, and the desktop is then on the
+Collection.
 
 A game, as `games.get` and `games.query` give it: `key`, `title`, `store`,
 `appName`, `steamAppId` (its own, or the one its metadata matched),
@@ -356,13 +370,13 @@ them either. Hiding or showing a game is a `games.changed` with `"hidden"` in
 `changed`.
 
 Host calls (the permission each needs is in the table above):
-`games.get/query/statuses/categories/smartGroups/sessions/achievements/applyBatch/addLocal/findByPath`,
+`games.get/query/statuses/categories/smartGroups/sessions/achievements/applyBatch/addLocal/findByPath/selected`,
 `stats.period`, `http.get/post/request/local`, `files.pick/saveAs/list/stat/readText/readJson/writeText/mkdir/findPrograms/space/moveDir/trash`,
 `storage.get/set/delete/list` and `storage.game.*`, `settings.get/all/getSecret`,
 `secrets.get/set/delete/has`, `data.set/setGame/publishList`, `store.sync/removeOwned`, `emulators.list`,
 `launch.start/stop`, `images.palette/render`, `system.hardware`, `assets.list/readText/readBytes`,
 `ui.notify`, `ui.openSurface`, `auth.webLogin`, `auth.openBrowser`,
-`app.navigate/openMetadataEditor/openCovers/openGameSettings`, `log.info/warn/error/debug`.
+`app.info/navigate/openMetadataEditor/openCovers/openGameSettings`, `log.info/warn/error/debug`.
 A few of them in more detail:
 
 | Call | Arguments | Answer |
@@ -371,6 +385,8 @@ A few of them in more detail:
 | `files.space` | `{ handle }` | `{ free, total }`: bytes of the disk the picked folder or file is on (`free`: what the user may still write) |
 | `games.addLocal` | `{ title, exePath, workDir?, args?, platform?, coverPath?, handleId }` | `{ key }`. `exePath` and `workDir` are relative to the handle and must exist inside it; `workDir` must be a folder |
 | `games.findByPath` | `{ handle, rel? }` (needs `read = ["games"]`) | the keys of the games whose executable or install folder is that path or inside it; hidden games only with `read = ["hidden"]` |
+| `games.selected` (or `library.selected`) | none (needs `read = ["games"]`) | `{ keys }`: the games selected in the Collection now, the ones picked together when there are several, else the one in focus (in console mode, the one the focus is on); `[]` when none is. Hidden games are left out without `read = ["hidden"]`, as `selection.changed` leaves them out. For a command that acts on "the selected game" |
+| `app.info` | none (no permission, no user action) | `{ version, language, mode, scheme, os, route }`: Heronite's version (`"2.3.0"`), the interface language (`"en"`, `"pt-BR"`), `"desktop"` or `"console"`, `"dark"` or `"light"` (what the theme is drawn in now), `"linux"` or `"windows"`, and the route of the desktop page on screen as `page.changed` names it (`null` in console mode). Nothing in it names the user or the computer |
 | `http.request` | `{ url, method?, headers?, body?, responseType?, sessionId?, timeoutMs?, redirect? }` (`http.get` / `http.post` / `http.local` take the same, `get` and `post` without `method`) | `{ status, headers, body, encoding, url }`. `redirect` is `"follow"` (the default: up to 5, each target checked like the first address) or `"manual"`: the first response is the answer, a 3xx too, with its `location` header as the server wrote it (`com.example.app://redirect/?code=...` included) and nothing sent to the target. Hosts, rate, budgets, forbidden headers and sealed cookies apply as ever: the `Set-Cookie` of a 3xx still goes to the session, never to the script |
 | `system.hardware` | none (needs `[permissions.system] hardware = true`) | `{ os: { family, name, version }, cpu: { name, threads }, memoryBytes, gpus: [{ vendor, name, vramBytes }] }`, what Settings → About shows, or `null` when Heronite cannot tell. `family` is `linux` or `windows`; `memoryBytes` is what the system can use (a little less than what is installed); a card's `vramBytes` is `null` unless its driver tells it, and an integrated card's is only what the firmware set aside. On Linux a card's `name` is its chip's in the PCI database, which may list every card made of it (`Radeon RX 470/480/570/570X/580/580X/590`; the chip's codename before it is left out). Nothing in it names the user or the computer |
 
@@ -392,6 +408,13 @@ extension that should also run there ships without it, calls
 user type the emulator's id instead, or lists the games with `none` until a
 later version adds the scope.
 
+`app.info`, `games.selected`, the `mode.changed` and `page.changed` events
+and the `game:<key>` route are new in the Heronite release after 2.2. On an
+older one an unknown call throws (call `app.info` and `games.selected` in a
+`try` and do without the answer), `app.navigate({ route: "game:<key>" })`
+opens nothing and answers as if it had, and the two events are accepted in
+`[activation] on` (any `event:<name>` is) but never come.
+
 `redirect` (of the http calls and the `http` effect) and a store game's
 `lastPlayed` are new in the Heronite release after 2.2. Older ones ignore
 an argument or an entry key they do not know (only the manifest's keys are
@@ -401,8 +424,8 @@ which an extension can catch to ask the user to update; `lastPlayed` is
 not written.
 
 Calls that open something or act for the user (`ui.openSurface`, `files.pick`,
-`files.saveAs`, `launch.start`, `app.*`, `auth.*`) only work while answering
-something the user did (a click, a command).
+`files.saveAs`, `launch.start`, `app.*` but `app.info`, `auth.*`) only work while
+answering something the user did (a click, a command).
 
 ## Surfaces (HUI)
 

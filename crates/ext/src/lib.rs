@@ -42,7 +42,8 @@ pub use hui::{
 };
 pub use index::{Index, IndexEntry};
 pub use library_host::{
-    GameQuery, GameRecord, LibraryChange, LibraryHost, NoopLibraryHost, PermissionRequest, PickRequest, SaveAsRequest, SideloadSpec,
+    AppInfo, AppMode, ColorScheme, GameQuery, GameRecord, LibraryChange, LibraryHost, NoopLibraryHost, PermissionRequest, PickRequest,
+    SaveAsRequest, SideloadSpec,
 };
 pub use manager::{BeforeLaunch, ExtManager, SyncedValues};
 pub use manifest::{Manifest, API_VERSION, MANIFEST_FILE};

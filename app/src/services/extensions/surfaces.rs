@@ -345,7 +345,14 @@ impl ExtensionsService {
                     self.close_surface(id, cx);
                     None
                 }
-                HuiEffect::Navigate { route } => Some(ExtAppAction::Navigate(route)),
+                // A game hidden to the extension is not there, as for `app.navigate`.
+                HuiEffect::Navigate { route } => match route.strip_prefix("game:") {
+                    Some(key) if !self.manager.as_ref().is_some_and(|m| m.broker().sees_game(ext_id, key)) => {
+                        log::info!("extension {ext_id}: navigate: no game {key} in the library");
+                        None
+                    }
+                    _ => Some(ExtAppAction::Navigate(route)),
+                },
                 HuiEffect::OpenMetadataEditor { game_key } => Some(ExtAppAction::OpenMetadataEditor(game_key)),
                 HuiEffect::OpenCovers { game_key } => Some(ExtAppAction::OpenCovers(game_key)),
                 HuiEffect::OpenGameSettings { game_key } => Some(ExtAppAction::OpenGameSettings { key: game_key, tab: None }),

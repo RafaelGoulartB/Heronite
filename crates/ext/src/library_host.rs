@@ -289,6 +289,43 @@ pub struct EmulatorProfileInfo {
     pub extensions: Vec<String>,
 }
 
+/// Whether the app shows its desktop window or console mode.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AppMode {
+    #[default]
+    Desktop,
+    Console,
+}
+
+/// Whether the app's theme is drawn dark or light now.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ColorScheme {
+    #[default]
+    Dark,
+    Light,
+}
+
+/// What an extension may know of the app (`app.info`): nothing in it names
+/// the user or the computer.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppInfo {
+    /// Heronite's version ("2.3.0").
+    pub version: String,
+    /// The interface language as the i18n crate names it ("en", "pt-BR").
+    pub language: String,
+    pub mode: AppMode,
+    pub scheme: ColorScheme,
+    /// `linux` or `windows`.
+    pub os: String,
+    /// The page on screen on the desktop, by its route name (`collection`,
+    /// `stats`, `ext:<id>/<page>`); `None` in console mode.
+    #[serde(default)]
+    pub route: Option<String>,
+}
+
 /// Domain bridge between `heronite-ext` and the host application (`app`).
 pub trait LibraryHost: Send + Sync {
     // -- Read --
@@ -319,6 +356,16 @@ pub trait LibraryHost: Send + Sync {
     /// The emulators the user has (found installed or added by hand), with their profiles.
     fn list_emulators(&self) -> Result<Vec<EmulatorInfo>, String> {
         Ok(Vec::new())
+    }
+    /// The keys of the games selected in the Collection now: the
+    /// multi-selection when there is one, else the focused game (none when
+    /// nothing is selected). Games the library does not have are left out.
+    fn selected_games(&self) -> Result<Vec<String>, String> {
+        Ok(Vec::new())
+    }
+    /// The app's version, language, mode, colour scheme, system and page.
+    fn app_info(&self) -> Result<AppInfo, String> {
+        Err("app_info unavailable".into())
     }
 
     // -- Write (staged batch with cause = "ext:<id>" + UndoEntry returned) --

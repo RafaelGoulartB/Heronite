@@ -87,6 +87,7 @@ impl CollectionView {
             if lib.get(&key).is_none() {
                 self.selected = None;
                 self.focus = None;
+                crate::services::extensions::selection_cleared();
             }
         }
 

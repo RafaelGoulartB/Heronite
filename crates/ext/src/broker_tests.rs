@@ -5,8 +5,8 @@ use serde_json::json;
 use super::*;
 use crate::fs_broker::DEFAULT_GESTURE_TTL;
 use crate::library_host::{
-    AchievementRecord, EmulatorInfo, EmulatorProfileInfo, GameQuery, GridPolicyPatch, HardwareInfo, NamedItem, NoopLibraryHost,
-    PeriodStats, SessionRecord, WebLoginRequest,
+    AchievementRecord, AppInfo, AppMode, ColorScheme, EmulatorInfo, EmulatorProfileInfo, GameQuery, GridPolicyPatch, HardwareInfo,
+    NamedItem, NoopLibraryHost, PeriodStats, SessionRecord, WebLoginRequest,
 };
 use crate::manifest::parse;
 use crate::net_broker::MemorySecretBackend;
@@ -30,6 +30,8 @@ struct Fake {
     hardware: Mutex<Option<HardwareInfo>>,
     locked: AtomicBool,
     synced: Mutex<Vec<StoreGameEntry>>,
+    selected: Mutex<Vec<String>>,
+    route: Mutex<Option<String>>,
 }
 
 impl LibraryHost for Fake {
@@ -101,6 +103,19 @@ impl LibraryHost for Fake {
             ..Default::default()
         };
         Ok(vec![EmulatorInfo { id: "e1".into(), name: "RetroArch".into(), definition_id: "retroarch".into(), profiles: vec![profile] }])
+    }
+    fn selected_games(&self) -> Result<Vec<String>, String> {
+        Ok(self.selected.lock().clone())
+    }
+    fn app_info(&self) -> Result<AppInfo, String> {
+        Ok(AppInfo {
+            version: "2.3.0".into(),
+            language: "pt-BR".into(),
+            mode: AppMode::Desktop,
+            scheme: ColorScheme::Light,
+            os: "linux".into(),
+            route: self.route.lock().clone(),
+        })
     }
     fn remove_owned_games(&self, e: &str, k: Vec<String>) -> Result<usize, String> {
         self.noop.remove_owned_games(e, k)
@@ -532,4 +547,60 @@ fn emulators_list_needs_its_read_scope_and_names_no_path() {
         &permissions::granted_modules(&parse(&format!("{BASE}\n[permissions.library]\nread = [\"games\"]\n")).unwrap()),
         "emulators.list"
     ));
+}
+
+#[test]
+fn app_info_needs_no_permission_nor_gesture_and_hides_other_extensions_pages() {
+    let r = rig("");
+    *r.host.route.lock() = Some("stats".into());
+    let got = r.call("app.info", Value::Null, 0).unwrap();
+    assert_eq!(
+        got,
+        json!({ "version": "2.3.0", "language": "pt-BR", "mode": "desktop", "scheme": "light", "os": "linux", "route": "stats" })
+    );
+    *r.host.route.lock() = Some("ext:gate-demo/board".into());
+    assert_eq!(r.call("app.info", Value::Null, 0).unwrap()["route"], "ext:gate-demo/board", "its own page is named");
+    *r.host.route.lock() = Some("ext:other-ext/board".into());
+    assert_eq!(r.call("app.info", Value::Null, 0).unwrap()["route"], "extension", "another extension's page is not");
+    *r.host.route.lock() = None;
+    assert_eq!(r.call("app.info", Value::Null, 0).unwrap()["route"], Value::Null);
+    let m = parse(BASE).unwrap();
+    assert!(crate::ops::allowed(&permissions::granted_modules(&m), "app.info"));
+}
+
+#[test]
+fn games_selected_needs_the_games_scope_and_leaves_hidden_games_out() {
+    let r = rig("");
+    assert!(r.call("games.selected", Value::Null, 0).unwrap_err().contains("library.read.games"));
+    assert!(!crate::ops::allowed(&permissions::granted_modules(&parse(BASE).unwrap()), "games.selected"));
+
+    let r = with_a_hidden_game(r#"["games"]"#);
+    *r.host.selected.lock() = vec!["shown".into(), "secret".into()];
+    assert_eq!(r.call("games.selected", Value::Null, 0).unwrap(), json!({ "keys": ["shown"] }), "no gesture needed");
+    assert_eq!(r.call("library.selected", Value::Null, 0).unwrap(), json!({ "keys": ["shown"] }));
+    *r.host.selected.lock() = vec!["secret".into()];
+    assert_eq!(r.call("games.selected", Value::Null, 0).unwrap(), json!({ "keys": [] }));
+
+    let r = with_a_hidden_game(r#"["games", "hidden"]"#);
+    *r.host.selected.lock() = vec!["shown".into(), "secret".into()];
+    assert_eq!(r.call("games.selected", Value::Null, 0).unwrap(), json!({ "keys": ["shown", "secret"] }));
+    r.host.locked.store(true, Ordering::SeqCst);
+    assert_eq!(r.call("games.selected", Value::Null, 0).unwrap(), json!({ "keys": ["shown"] }), "locked behind the PIN");
+}
+
+#[test]
+fn navigating_to_a_game_needs_a_gesture_and_a_game_it_may_see() {
+    let r = with_a_hidden_game(r#"["games"]"#);
+    let e = r.call("app.navigate", json!({ "route": "game:shown" }), 2).unwrap_err();
+    assert!(e.contains("requires an active user gesture"), "{e}");
+    assert_eq!(r.call("app.navigate", json!({ "route": "game:shown" }), 1).unwrap(), json!(true));
+    let e = r.call("app.navigate", json!({ "route": "game:secret" }), 1).unwrap_err();
+    assert!(e.contains("no game secret"), "a hidden game acts as not there: {e}");
+    assert_eq!(*r.host.opened.lock(), ["navigate:game:shown"]);
+    assert!(r.broker.sees_game("gate-demo", "shown") && !r.broker.sees_game("gate-demo", "secret"));
+    assert!(!r.broker.sees_game("not-registered", "shown"));
+
+    let r = with_a_hidden_game(r#"["games", "hidden"]"#);
+    r.call("app.navigate", json!({ "route": "game:secret" }), 1).unwrap();
+    assert!(r.broker.sees_game("gate-demo", "secret"));
 }

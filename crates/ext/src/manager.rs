@@ -456,13 +456,14 @@ impl ExtManager {
     /// Whether extension `m` may be told `ev`: what its manifest and the
     /// approvals say ([`ExtEvent::should_deliver_to`]; an optional read of
     /// games must be approved), and the games it may not see (hidden ones
-    /// without `library.read.hidden`) left out. `None`: not at all.
+    /// without `library.read.hidden`) left out, and another extension's page
+    /// named only as one ([`ExtEvent::seen_by`]). `None`: not at all.
     fn event_for(&self, ev: &ExtEvent, m: &Manifest) -> Option<ExtEvent> {
         if !ev.should_deliver_to(m) {
             return None;
         }
         if !ev.carries_games() {
-            return Some(ev.clone());
+            return Some(ev.seen_by(&m.id));
         }
         let grants = self.grants(&m.id)?;
         let launch = matches!(ev, ExtEvent::GameStarted { .. } | ExtEvent::GameStopped { .. } | ExtEvent::SessionRecorded { .. });
