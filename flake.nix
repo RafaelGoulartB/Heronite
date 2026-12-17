@@ -4,6 +4,14 @@
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
+  # The binary cache that .github/workflows/nix.yml pushes the package to.
+  # Nix asks before using it, and only a trusted user may say yes: see
+  # "Binary cache" in packaging/nix/README.md.
+  nixConfig = {
+    extra-substituters = [ "https://heronite.cachix.org" ];
+    extra-trusted-public-keys = [ "heronite.cachix.org-1:MZ92ZIg83F/JKIuREz6mKZrsyGP3+oGCIdPV31yIgaA=" ];
+  };
+
   outputs =
     { self, nixpkgs }:
     let
