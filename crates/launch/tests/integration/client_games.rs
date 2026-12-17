@@ -24,6 +24,7 @@ fn fast_cfg() -> LauncherConfig {
             client_wait: Duration::from_millis(900),
             client_gone: Duration::from_millis(100),
             client_settle: Duration::from_millis(300),
+            client_close: Duration::from_millis(700),
             ..Default::default()
         },
         focus: Default::default(),
@@ -66,6 +67,7 @@ fn client_plan() -> ProcessPlan {
                 programs: vec!["battle.net.exe".into(), "agent.exe".into()],
                 main: "battle.net.exe".into(),
                 join: command("/umu", &["join", "Battle.net.exe", "--exec=launch WoW"]),
+                ..Default::default()
             }),
             ..Default::default()
         }),
@@ -239,4 +241,105 @@ fn only_what_runs_from_the_game_folder_is_the_game() {
     r.procs.set_win_programs(vec![client, redist, wow]);
     assert_eq!(next_after_waiting(&r.rx), LaunchEvent::Running { app_name: "wow".into(), pid: 900 });
     r.launcher.stop("wow");
+}
+
+const MARK_VAR: &str = heronite_launch::client_game::MARK_VAR;
+
+/// A game with settings of its own (`mark`), or with the client's alone, of a client that can be
+/// closed.
+fn plan_marked(mark: Option<&str>) -> ProcessPlan {
+    let mut plan = client_plan();
+    let client = plan.handoff.as_mut().unwrap().client.as_mut().unwrap();
+    client.mark = mark.map(str::to_owned);
+    client.close = Some(command("/wineserver", &["-k"]));
+    plan
+}
+
+fn preparing(rx: &Receiver<LaunchEvent>) -> Vec<String> {
+    let mut seen = Vec::new();
+    while let Ok(event) = rx.recv_timeout(Duration::from_millis(100)) {
+        match event {
+            LaunchEvent::Preparing { message, .. } => seen.push(message),
+            LaunchEvent::Launching { .. } => {}
+            other => panic!("{other:?}"),
+        }
+    }
+    seen
+}
+
+#[test]
+fn a_client_running_with_other_settings_than_the_games_starts_again() {
+    for (started_with, wanted) in [(None, Some("aa11")), (Some("aa11"), Some("bb22")), (Some("aa11"), None)] {
+        let r = rig();
+        running(&r, &[]);
+        if let Some(mark) = started_with {
+            r.procs.set_env_var(800, MARK_VAR, mark);
+        }
+        launch(&r, plan_marked(wanted));
+        wait_until("the close", || !r.spawner.spawned().is_empty());
+        assert_eq!(r.spawner.spawned()[0].args, ["-k"], "{started_with:?} -> {wanted:?}");
+        assert!(preparing(&r.rx).contains(&"Restarting Battle.net to use this game's settings…".to_string()));
+        assert_eq!(r.spawner.spawned().len(), 1, "not started while it still closes");
+
+        r.spawner.finish(0, 0);
+        r.procs.exit(800);
+        r.procs.exit(801);
+        wait_until("the start", || r.spawner.spawned().len() == 2);
+        assert_eq!(r.spawner.spawned()[1].args, ["Battle.net.exe", "--exec=launch WoW"]);
+        r.procs.start(810, "battle.net.exe", None);
+        r.procs.start(900, "wow.exe", None);
+        r.procs.set_prefix_programs(&[(810, "battle.net.exe"), (900, "wow.exe")]);
+        assert!(matches!(next_after_waiting(&r.rx), LaunchEvent::Running { pid: 900, .. }));
+        r.procs.exit(900);
+        assert!(matches!(next(&r.rx), LaunchEvent::Exited { stopped: false, .. }));
+    }
+}
+
+#[test]
+fn a_client_running_with_the_games_settings_is_asked() {
+    // The mark of the client's main program counts; without one, another of its programs'.
+    for holder in [800, 801] {
+        let r = rig();
+        running(&r, &[]);
+        r.procs.set_env_var(holder, MARK_VAR, "aa11");
+        launch(&r, plan_marked(Some("aa11")));
+        wait_until("the request", || !r.spawner.spawned().is_empty());
+        assert_eq!(r.spawner.spawned()[0].args, ["join", "Battle.net.exe", "--exec=launch WoW"]);
+        r.launcher.stop("wow");
+    }
+    let r = rig();
+    running(&r, &[]);
+    launch(&r, plan_marked(None));
+    wait_until("the request", || !r.spawner.spawned().is_empty());
+    assert_eq!(r.spawner.spawned()[0].args[0], "join", "the client's settings alone on both sides");
+    r.launcher.stop("wow");
+}
+
+#[test]
+fn a_client_with_a_game_running_is_not_closed_for_another_games_settings() {
+    let r = rig();
+    running(&r, &[(950, "sc2.exe")]);
+    launch(&r, plan_marked(Some("aa11")));
+    let LaunchEvent::Error { message: error, .. } = next_after_waiting(&r.rx) else { panic!() };
+    assert_eq!(error, "Battle.net has to start again to use this game's settings. Close the game it is running first.");
+    assert!(r.spawner.spawned().is_empty() && r.procs.signals().is_empty());
+    assert!(nothing_played(&r));
+}
+
+#[test]
+fn a_client_that_does_not_close_fails_the_launch_and_stopping_gives_up_at_once() {
+    let r = rig();
+    running(&r, &[]);
+    launch(&r, plan_marked(Some("aa11")));
+    let LaunchEvent::Error { message: error, .. } = next_after_waiting(&r.rx) else { panic!() };
+    assert_eq!(error, "Battle.net did not close in time");
+    assert_eq!(r.spawner.spawned().len(), 1, "the client was not started over one still open");
+
+    let r = rig();
+    running(&r, &[]);
+    launch(&r, plan_marked(Some("aa11")));
+    wait_until("the close", || !r.spawner.spawned().is_empty());
+    r.launcher.stop("wow");
+    assert!(matches!(next_after_waiting(&r.rx), LaunchEvent::Exited { stopped: true, .. } | LaunchEvent::Error { .. }));
+    assert_eq!(r.spawner.spawned().len(), 1);
 }

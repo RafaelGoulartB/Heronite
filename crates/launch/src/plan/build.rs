@@ -30,9 +30,10 @@ pub fn build_plan_with_settings(
     opts: &LaunchOptions,
 ) -> LaunchPlan {
     // A store client starts these games, with the client's settings (its
-    // sandbox and Wine), not the game's. Their umu id stays `umu-0`.
+    // sandbox and Wine) under what the game sets of the client's start
+    // (`client_game`). Their umu id stays `umu-0`.
     if let Some(m) = meta.filter(|m| game.runner == "sideload" && m.launch_kind == heronite_data::clients::LAUNCH_KIND) {
-        let mut plan = crate::clients::build(ctx, probe, game, m);
+        let mut plan = crate::clients::build(ctx, probe, game, m, opts.client_own.as_ref());
         crate::keep_awake::attach(&mut plan, probe, &game.title, settings);
         crate::scripts::attach(&mut plan, probe, game, settings);
         crate::clients::attach_companions(&mut plan, ctx, probe, game, settings);

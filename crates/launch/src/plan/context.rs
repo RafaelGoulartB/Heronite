@@ -71,4 +71,7 @@ pub struct LaunchOptions {
     pub state_args: Vec<String>,
     /// Emulators: the state boots the game by itself, so the ROM argument is dropped from argv.
     pub state_replaces_image: bool,
+    /// A store client's game: what it sets for itself of how its client starts, instead of what its
+    /// file says (a settings panel shows the launch before it saves, see [`crate::client_game`]).
+    pub client_own: Option<crate::settings::JsonMap>,
 }

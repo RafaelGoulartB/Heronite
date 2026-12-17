@@ -144,7 +144,7 @@ fn save_kind(game: &Game) -> Option<RunKind> {
         return windows_save_kind(game, &platform);
     }
     if game.installed {
-        return Some(GameFacts::of(game).run_kind).filter(|k| *k != RunKind::None);
+        return Some(GameFacts::of(game).run_kind).filter(|k| !matches!(k, RunKind::None | RunKind::Client));
     }
     Some(if game.steam_launch_id.as_deref().is_some_and(|s| !s.is_empty()) {
         RunKind::Steam

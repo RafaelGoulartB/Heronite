@@ -507,7 +507,17 @@ the menus and "Ask how to play" follow that order and names. A game listed in th
   is run by `runtime::client`, which follows the game (a program of the
   prefix running from the game's folder that is not one of the client's,
   `Procs::prefix_programs`), starts the clock when it shows up, never stops
-  the client and gives up after ten minutes or when the client closed. On
+  the client and gives up after ten minutes or when the client closed. A
+  game of a client keeps settings of its own for how the client starts
+  (`client_game`: variables, wrappers, the Performance and GPU tabs; never
+  the prefix or the Wine build, which are the client's): the keys named in
+  its `heroniteOwnSettings` that differ from the client's are laid over the
+  client's settings in the plan. A game inherits the environment its client
+  was started with, so the client's command carries `HERONITE_CLIENT_SETTINGS`
+  (a hash of the game's own settings, absent without any), and a client open
+  with another mark (`Procs::env_var`) is closed and started again before
+  the game is asked for (`ClientHandoff::close`; the launch fails instead
+  while another program of the prefix, such as another game, runs). On
   Windows the plan runs the client's program as it is with `launcherArgs`
   (a client already open takes the same command as a request) and
   `Procs::prefix_programs` lists every program of the PC, the game being the

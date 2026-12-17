@@ -99,6 +99,8 @@ pub struct HandoffConfig {
     /// After the client was asked, how long before a client with none of its programs running
     /// counts as closed instead of starting.
     pub client_settle: Duration,
+    /// How long a client may take to close before it starts again with a game's own settings.
+    pub client_close: Duration,
 }
 
 impl Default for HandoffConfig {
@@ -111,6 +113,7 @@ impl Default for HandoffConfig {
             client_wait: Duration::from_secs(600),
             client_gone: Duration::from_secs(10),
             client_settle: Duration::from_secs(15),
+            client_close: Duration::from_secs(30),
         }
     }
 }

@@ -64,7 +64,7 @@ impl Watch<'_> {
         let folder = self.handoff.folder.as_deref();
         for p in procs.prefix_programs(prefix, folder) {
             let name = p.name.to_lowercase();
-            if self.client.programs.iter().any(|c| c.eq_ignore_ascii_case(&name)) {
+            if self.of_client(&name) {
                 seen.client = true;
                 seen.main |= self.client.main.eq_ignore_ascii_case(&name);
             } else if self.ours.contains(&name) {
@@ -82,6 +82,27 @@ impl Watch<'_> {
         }
         seen.game.sort_unstable();
         seen
+    }
+
+    fn of_client(&self, name: &str) -> bool {
+        self.client.programs.iter().any(|c| c.eq_ignore_ascii_case(name))
+    }
+
+    /// The game's own settings the running client was started with (`client_game::MARK_VAR`): its
+    /// main program's, else another of its programs'.
+    fn started_with(&self, procs: &dyn Procs) -> Option<String> {
+        let prefix = self.handoff.prefix.as_deref().unwrap_or_default();
+        let mut programs = procs.prefix_programs(prefix, None);
+        programs.retain(|p| self.of_client(&p.name));
+        programs.sort_by_key(|p| !self.client.main.eq_ignore_ascii_case(&p.name));
+        programs.iter().find_map(|p| procs.env_var(p.pid, crate::client_game::MARK_VAR))
+    }
+
+    /// Whether a program that is neither the client's nor one of this launch's runs in the prefix:
+    /// another game of the client, or an installer.
+    fn busy(&self, procs: &dyn Procs) -> bool {
+        let prefix = self.handoff.prefix.as_deref().unwrap_or_default();
+        procs.prefix_programs(prefix, None).iter().any(|p| !self.of_client(&p.name) && !self.ours.contains(&p.name.to_lowercase()))
     }
 }
 
@@ -108,7 +129,16 @@ impl Session<'_> {
         }
 
         // A client that already runs gets the request; one that does not is started with it.
-        let open = watch.look(&*shared.procs).main;
+        let mut open = watch.look(&*shared.procs).main;
+        // The game gets the environment its client was started with: a client that runs with
+        // other settings than this game's starts again.
+        if let Some(close) = client.close.as_ref().filter(|_| open && watch.started_with(&*shared.procs) != client.mark) {
+            match self.close_client(&watch, close) {
+                Ok(()) => open = false,
+                Err(Some(notice)) => return fail(shared, log, self.req, notice),
+                Err(None) => return finish_aborted(shared, log, self.req),
+            }
+        }
         let command = if open { &client.join } else { &plan.command };
         if open {
             log.info(&format!("{name} is already open: asking it to start the game"));
@@ -224,6 +254,45 @@ impl Session<'_> {
             self.prep.after_exit(&self.req.app_name, &plan.prep);
         }
         finish(shared, log, self.req, control, elapsed, None);
+    }
+
+    /// Ends the client and waits until none of its programs is left. `Err(None)`: stopped by the
+    /// user meanwhile.
+    fn close_client(&self, watch: &Watch, close: &crate::plan::Command) -> Result<(), Option<Notice>> {
+        let (shared, log, control) = (self.shared, self.log, self.control);
+        let name = watch.client.name.as_str();
+        // Closing the client ends every program in its prefix.
+        if watch.busy(&*shared.procs) {
+            return Err(Some(Notice::warn(
+                format!("{name} runs with other settings than this game's, and something else runs in its prefix: not restarted"),
+                tr!("{client} has to start again to use this game's settings. Close the game it is running first.", client = name),
+            )));
+        }
+        (self.status)(Notice::info(
+            format!("Restarting {name} to use this game's settings..."),
+            tr!("Restarting {client} to use this game's settings…", client = name),
+        ));
+        log.info(&format!("{name} runs with other settings than this game's: closing it ({})", log_writer::command_line_for_log(close)));
+        let mut handle = shared.spawner.spawn_logged(close, Some(log.clone())).map_err(|e| {
+            Some(Notice::warn(format!("could not close {name}: {e}"), tr!("Could not close {client}: {error}", client = name, error = e)))
+        })?;
+        let deadline = Instant::now() + shared.cfg.handoff.client_close;
+        loop {
+            if control.stopped() {
+                return Err(None);
+            }
+            let ended = !matches!(handle.poll(), Ok(None));
+            if ended && !watch.look(&*shared.procs).client {
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                return Err(Some(Notice::warn(
+                    format!("{name} did not close in time"),
+                    tr!("{client} did not close in time", client = name),
+                )));
+            }
+            control.wake.wait_while(shared.cfg.poll_interval, || !control.stopped());
+        }
     }
 
     fn game_started(&self, pid: u32) -> Play<'_> {

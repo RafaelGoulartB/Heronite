@@ -68,7 +68,11 @@ impl SettingsPanel {
 
     /// Adds preset `i` to the game's settings.
     pub(super) fn apply_preset(&mut self, i: usize, cx: &mut Context<Self>) {
-        let Some(p) = self.presets.get(i).cloned().map(usable) else { return };
+        let Some(mut p) = self.presets.get(i).cloned().map(usable) else { return };
+        // Its client starts the game: there is no one to give arguments to.
+        if self.client().is_some() {
+            p.args.clear();
+        }
         let changes = launch_presets::apply(&p, &self.settings);
         let none = changes.is_empty();
         for (key, value) in changes {

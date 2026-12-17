@@ -121,6 +121,12 @@ pub struct ClientHandoff {
     pub main: String,
     /// Asks the client that already runs to start the game.
     pub join: Command,
+    /// The game's own settings the client is started with ([`crate::client_game::mark`]); `None`:
+    /// the client's alone. A client running with another mark is closed and started again.
+    pub mark: Option<String>,
+    /// Ends the client and every program in its prefix, before it starts again. `None`: the client
+    /// is never restarted (Windows, where it runs as it is).
+    pub close: Option<Command>,
 }
 
 /// A program run alongside the game (see [`crate::companions`]).

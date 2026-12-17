@@ -75,6 +75,11 @@ pub trait Procs: Send + Sync {
     /// The Windows programs (not Wine's own, see [`WINE_SERVICES`]) running in the Wine prefix
     /// `prefix` or from `folder`.
     fn prefix_programs(&self, prefix: &str, folder: Option<&str>) -> Vec<WinProgram>;
+    /// The variable `name` of the environment `pid` was started with (Linux).
+    fn env_var(&self, pid: u32, name: &str) -> Option<String> {
+        let _ = (pid, name);
+        None
+    }
 }
 
 /// A Windows program running in a Wine prefix, or on Windows (see [`Procs::prefix_programs`]).
@@ -208,6 +213,7 @@ struct FakeState {
     user_ns: HashMap<u32, String>,
     programs: Vec<WinProgram>,
     steam_apps: HashMap<u32, String>,
+    env: HashMap<(u32, String), String>,
 }
 
 impl FakeProcs {
@@ -259,6 +265,10 @@ impl FakeProcs {
             .map(|(pid, name)| WinProgram { pid: *pid, name: name.to_string(), path: format!("C:\\games\\{name}"), from_folder: true })
             .collect();
         self.set_win_programs(programs);
+    }
+    /// What [`Procs::env_var`] answers for `pid`.
+    pub fn set_env_var(&self, pid: u32, name: &str, value: &str) {
+        self.inner.lock().unwrap().env.insert((pid, name.to_string()), value.to_string());
     }
     /// [`set_prefix_programs`](Self::set_prefix_programs) with every detail.
     pub fn set_win_programs(&self, programs: Vec<WinProgram>) {
@@ -334,6 +344,10 @@ impl Procs for FakeProcs {
     fn prefix_programs(&self, _prefix: &str, _folder: Option<&str>) -> Vec<WinProgram> {
         let s = self.inner.lock().unwrap();
         s.programs.iter().filter(|p| s.alive.contains(&p.pid)).cloned().collect()
+    }
+
+    fn env_var(&self, pid: u32, name: &str) -> Option<String> {
+        self.inner.lock().unwrap().env.get(&(pid, name.to_string())).cloned()
     }
 }
 

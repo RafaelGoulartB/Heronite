@@ -458,7 +458,10 @@ close and reopen it (`HERONITE_DEBUG_STORE_FOLDER=reopen` with `HERONITE_DEBUG_C
 have none. A client's page
 (`pages/clients/`, one `ClientPage<K>` for the four) is a card with the client's state and its main action (Set up, the
 setup's step with Cancel, Open, Close), its prefix and Wine with "Wine settings" (`dialogs/client_settings`: the game
-settings panel bound to the client's own settings), the sign-in the client's files show, on Linux its Shortcuts (a
+settings panel bound to the client's own settings; under Wine a game of the client gets the Launch, Performance and GPU
+tabs in its own settings, `RunKind::Client`, showing the client's values until changed, with a line saying the client
+starts the game and restarts when open with other settings, and without the game arguments, which are the client's to
+give), the sign-in the client's files show, on Linux its Shortcuts (a
 switch for the Desktop and one for the application menu: `heronite-client-<id>.desktop` running `--open-client <id>`,
 with the icon read from the client's `.exe`; `services/clients/shortcuts.rs`, `HERONITE_DEBUG_CLIENT=<id>:shortcuts`),
 the games it installed (Show selects one in the Collection) and an About card with the anti-cheats that keep some of

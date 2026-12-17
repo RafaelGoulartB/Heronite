@@ -227,7 +227,14 @@ impl SettingsPanel {
         // Windows: only Steam's launch options are Steam's; the rest is ours.
         let steam_line_only = matches!(&target, Target::Game(f) if f.run_kind == logic::RunKind::SteamDirect);
         let steam_settings = steam_app.is_some() && !steam_line_only;
+        // A store client's game: the client's settings under the game's own.
+        let of_client = match &target {
+            Target::Game(f) => f.client.map(|c| heronite_launch::client_game::load(&paths, c, &f.app_name, &home)),
+            Target::Defaults => None,
+        };
+        let (client_settings, client_inherited) = of_client.map(|s| (s.settings, s.inherited)).unzip();
         let settings = match &target {
+            _ if client_settings.is_some() => client_settings.unwrap_or_default(),
             // Filled from Steam once it is read; ReShade's keys are ours.
             Target::Game(f) if steam_settings => {
                 let mut s = heronite_steam::options::defaults();
@@ -278,6 +285,7 @@ impl SettingsPanel {
             inputs.insert(*id, input);
         }
         let inherited = match &target {
+            _ if client_inherited.is_some() => client_inherited,
             _ if steam_settings => Some(heronite_steam::options::defaults()),
             Target::Game(_) => Some(game_config::default_game_settings(&game_config::load_global(&paths, &home), false, &home)),
             Target::Defaults => None,
@@ -448,6 +456,20 @@ impl SettingsPanel {
         }
     }
 
+    /// The store client that starts the game (`logic::RunKind::Client`).
+    pub(super) fn client(&self) -> Option<heronite_data::clients::Client> {
+        self.facts().and_then(|f| f.client)
+    }
+
+    /// What a client's game can set, and where the rest is.
+    pub(super) fn client_note(&self) -> Option<String> {
+        let client = self.client()?.name();
+        Some(tr!(
+            "{client} starts this game with what is set here. When {client} is open with other settings, Heronite restarts it first. The Wine version and the prefix are set in Stores → {client}.",
+            client
+        ))
+    }
+
     pub(super) fn flag(&self, key: &str, default: bool) -> bool {
         match self.settings.get(key) {
             Some(Value::Bool(b)) => *b,
@@ -602,12 +624,13 @@ impl SettingsPanel {
         self.writing = true;
         let batch = std::mem::take(&mut self.queue);
         let (paths, home) = (self.paths.clone(), self.home.clone());
-        let app = self.facts().map(|f| f.app_name.clone());
+        let app = self.facts().map(|f| (f.app_name.clone(), f.client));
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_spawn(async move {
                     match app {
-                        Some(app) => game_config::set_game_settings(&paths, &app, &home, &batch),
+                        Some((app, Some(client))) => heronite_launch::client_game::save(&paths, client, &app, &home, &batch),
+                        Some((app, None)) => game_config::set_game_settings(&paths, &app, &home, &batch),
                         None => game_config::set_global_settings(&paths, &home, &batch),
                     }
                 })
@@ -772,7 +795,16 @@ impl Render for SettingsPanel {
                 .text_color(if n.error { theme::danger_text() } else { theme::success() })
                 .child(n.text)
         });
-        div().flex().flex_col().gap(px(8.)).child(content).children(notice).when(self.is_game(), |d| d.child(footer)).into_any_element()
+        let client_note = self.client_note().map(|text| parts::help(&text).px(px(6.)).pb(px(4.)));
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .children(client_note)
+            .child(content)
+            .children(notice)
+            .when(self.is_game(), |d| d.child(footer))
+            .into_any_element()
     }
 }
 

@@ -56,13 +56,15 @@ impl SettingsPanel {
         let legendary = self.facts().is_some_and(|f| f.runner == "legendary");
         let game = self.is_game();
         let native = self.native();
+        // Its client starts it: the game's arguments are the client's to give.
+        let client = self.client().is_some();
         let mut col = column();
 
         let mut start = rows();
         if game && !self.launch_options.is_empty() {
             start = start.field_help(self.launch_option_select(cx), vec![help(tr!("A mode the game offers, or a playable DLC"))]);
         }
-        if game {
+        if game && !client {
             let err = launcher_args_error(&self.input_text("launcherArgs", cx));
             let mut notes = Vec::new();
             if !err.is_empty() {
@@ -99,7 +101,9 @@ impl SettingsPanel {
                 vec![help(tr!("A code like en or pt-BR; empty: the app's language. Not every game reads it."))],
             );
         }
-        col = col.child(heading(tr!("Starting"))).child(start.card());
+        if !client {
+            col = col.child(heading(tr!("Starting"))).child(start.card());
+        }
         let (extras, wrappers) = (logic::extras(), logic::wrappers());
         if extras {
             col = col.child(self.scripts_section(false, cx));
@@ -127,7 +131,7 @@ impl SettingsPanel {
                 vec![help(tr!("Steam's libraries for Linux games; can help a game that misses some"))],
             );
         }
-        if game && !native && self.wine_version().kind == "proton" {
+        if game && !native && !client && self.wine_version().kind == "proton" {
             advanced = advanced.child(self.toggle_row(
                 "disable-umu",
                 "disableUMU",

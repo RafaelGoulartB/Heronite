@@ -298,6 +298,12 @@ impl Procs for SystemProcs {
         }
         out
     }
+
+    fn env_var(&self, pid: u32, name: &str) -> Option<String> {
+        let env = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
+        let value = env.split(|b| *b == 0).find_map(|kv| kv.strip_prefix(name.as_bytes())?.strip_prefix(b"="))?;
+        Some(String::from_utf8_lossy(value).into_owned())
+    }
 }
 
 fn in_wine_prefix(pid: u32, prefix: &str) -> bool {
