@@ -23,6 +23,7 @@ pub mod ops;
 pub mod package;
 pub mod permissions;
 pub mod schema;
+pub mod search;
 pub mod storage;
 pub mod store;
 pub mod store_download;

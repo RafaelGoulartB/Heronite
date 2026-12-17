@@ -26,6 +26,9 @@ pub enum Contribution {
     /// A keyboard shortcut of one of its commands
     /// (`[[contributes.keybindings]]`, its normalised key as the local id).
     KeyBinding,
+    /// A search of its own in the command palette
+    /// (`[[contributes.search]]`).
+    Search,
 }
 
 /// The slot (the key of `UiState.ext_slots`) and the item id inside it (what `hidden` and `order` hold) of the contribution `local_id` of `ext_id`.
@@ -46,6 +49,7 @@ pub fn contribution_slot(kind: Contribution, ext_id: &str, local_id: &str) -> (&
         Contribution::Hide => "ui.hide",
         Contribution::NavTab => "nav.tabs",
         Contribution::KeyBinding => "keybindings",
+        Contribution::Search => "palette.search",
     };
     (slot, format!("ext:{ext_id}.{local_id}"))
 }

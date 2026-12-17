@@ -70,7 +70,26 @@ pub(crate) enum Act {
         ext_id: String,
         command: String,
     },
+    /// An extension's search (`[[contributes.search]]`): puts its keyword in
+    /// the field, the palette stays open (`ext_search.rs`).
+    ExtSearch {
+        keyword: String,
+    },
+    /// An item an extension's search answered: runs its command with its
+    /// `args`.
+    ExtResult {
+        ext_id: String,
+        command: String,
+        args: ExtArgs,
+    },
 }
+
+/// The `args` an extension gave an item of its search's answer.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ExtArgs(pub serde_json::Value);
+
+// JSON has no NaN: a value always equals itself.
+impl Eq for ExtArgs {}
 
 impl Act {
     /// The game it is about (a game or one of its actions).

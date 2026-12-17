@@ -729,6 +729,28 @@ pub struct KeyBinding {
     pub when: Option<String>,
 }
 
+/// `[[contributes.search]]`: a search of the extension's own in the command
+/// palette. Typing `keyword` and a space puts the palette in its scope: what
+/// follows is given to `onSearch` ([`crate::search`]), and its answer is
+/// listed. The user can switch each off in Settings → Extensions → UI &
+/// Activity.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SearchContribution {
+    pub id: String,
+    pub label: String,
+    pub keyword: String,
+    #[serde(default)]
+    pub icon: Option<String>,
+    /// Shown while nothing is typed after the keyword.
+    #[serde(default)]
+    pub placeholder: Option<String>,
+    /// Offered only while this holds, read against the extension's own
+    /// global data (never a game's).
+    #[serde(default)]
+    pub when: Option<String>,
+}
+
 /// When a [`Moment`] happens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -809,6 +831,8 @@ pub struct Contributes {
     pub nav_tabs: Vec<NavTab>,
     #[serde(default)]
     pub keybindings: Vec<KeyBinding>,
+    #[serde(default)]
+    pub search: Vec<SearchContribution>,
 }
 
 impl Contributes {
@@ -1176,6 +1200,7 @@ pub fn parse(text: &str) -> Result<Manifest, ExtError> {
     let data = check_data(raw.data)?;
     check_contributes(&id, &contributes, &data)?;
     check_keybindings(&mut contributes)?;
+    check_search(&contributes.search)?;
     if activation.contains(&ActivationEvent::Uri) && !contributes.uri {
         return Err(err("activation.on has uri, but [contributes] uri is not true"));
     }
@@ -1613,6 +1638,30 @@ fn check_keybindings(c: &mut Contributes) -> Result<(), ExtError> {
         b.key = key;
     }
     unique("contributes.keybindings.key", c.keybindings.iter().map(|b| b.key.as_str()))
+}
+
+/// Checks `[[contributes.search]]` ([`crate::search::check_keyword`] for
+/// each `keyword`).
+fn check_search(searches: &[SearchContribution]) -> Result<(), ExtError> {
+    use crate::search::MAX_SEARCHES;
+    if searches.len() > MAX_SEARCHES {
+        return Err(err(format!("contributes.search lists more than {MAX_SEARCHES} searches")));
+    }
+    for s in searches {
+        local_id("contributes.search.id", &s.id)?;
+        let at = format!("contributes.search.{}", s.id);
+        line(&format!("{at}.label"), &s.label, 60)?;
+        crate::search::check_keyword(&s.keyword).map_err(|why| err(format!("{at}.keyword: {why}")))?;
+        icon(&format!("{at}.icon"), s.icon.as_deref())?;
+        opt_line(&format!("{at}.placeholder"), s.placeholder.as_deref(), 120)?;
+        let when = format!("{at}.when");
+        expression(&when, s.when.as_deref())?;
+        if s.when.as_deref().is_some_and(reads_game) {
+            return Err(err(format!("{when} reads a game; a search is the same for every game, so it may read only the extension's data")));
+        }
+    }
+    unique("contributes.search", searches.iter().map(|s| s.id.as_str()))?;
+    unique("contributes.search.keyword", searches.iter().map(|s| s.keyword.as_str()))
 }
 
 fn check_hide(hide: &[HideContribution]) -> Result<(), ExtError> {

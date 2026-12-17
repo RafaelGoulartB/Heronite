@@ -154,6 +154,7 @@ refused there ("cannot move the granted root folder itself").
 | `hide` | takes parts of Heronite's own interface away (below) |
 | `nav_tabs` | tabs in the header that open a page of Heronite or one of its own `nav_pages` (below) |
 | `keybindings` | keyboard shortcuts of the desktop that run its `commands` (below) |
+| `search` | a search of its own in the command palette, answered by `onSearch` (below) |
 
 ### Hiding parts of Heronite
 
@@ -330,6 +331,112 @@ An extension that should also install there ships without it (its
 commands are in the palette there); a later version adds the shortcuts
 once that release is out.
 
+### A search in the command palette
+
+`[[contributes.search]]` lets the command palette answer what the user
+types with the extension's own results: pages of a wiki, a store's
+catalogue, its own notes. The user types the search's keyword, a space and
+the query (`wiki mario`); Heronite asks the extension's `onSearch` and
+lists what it answers.
+
+```toml
+[[contributes.search]]
+id = "wiki"
+label = "Search the wiki"
+keyword = "wiki"                # what the user types first: "wiki mario"
+icon = "search"                 # optional, the names other contributions take
+placeholder = "A page's name"   # optional, shown while nothing is typed after the keyword
+when = "data.ready"             # optional, the extension's own global data only
+```
+
+```js
+export async function onSearch({ search, query }, ctx) {
+  const pages = await find(query, ctx);
+  return { items: pages.map((p) => ({ id: p.id, title: p.title, subtitle: p.summary, command: "open-page", args: { id: p.id } })) };
+}
+```
+
+- `id` is an id as the other contributions' (`open-page`), and `label` (at
+  most 60 characters) is required. `keyword` is 2 to 16 characters of `a`
+  to `z`, `0` to `9` and `-`, starting with a letter. The words the palette
+  reads itself when they start what is typed (`play`, `install`,
+  `settings`, `open`, `hide`, `log`, `actions` and the like, as in
+  `play <game>`) are refused, with the error naming the word.
+  `placeholder` is at most 120 characters, and `icon` takes the names the
+  other contributions take.
+- An `id` or a `keyword` given twice, and more than 8 searches, are errors.
+- `when` takes the expressions of the other contributions, read against
+  the extension's own global data (`data.set`): the search is offered
+  while it holds. It never reads a game (`game.installed` is refused).
+- It needs no permission. The installer and `heronite-rs ext check` list it
+  with the other contributions ("Adds 1 search to the command palette"),
+  and `ext check` warns when the script exports no `onSearch`.
+
+What the user sees: each search is an entry of the palette, with its label,
+the extension's name and its keyword where a command's shortcut shows.
+Choosing it puts the keyword and a space in the field, and the palette
+stays open. While the field starts with the keyword and a space, the
+palette lists only that search's results, under its label (no pages,
+actions or games); while nothing is typed after the keyword it shows the
+`placeholder` (or the label). Once the user stops typing for about a
+quarter of a second, Heronite calls `onSearch({ search, query })`:
+`search` is the search's `id`, `query` the text after the keyword, trimmed,
+at most 200 characters. A newer query takes the place of an older one: the
+answer to a query that is no longer in the field is dropped. While an
+answer is awaited the last results stay, marked "Searching…"; a failure or
+a time-out shows "No results" with the reason on one line, and is in the
+log.
+
+The extension is given only what is typed after its own keyword. What the
+user types anywhere else in the palette, another extension's query and the
+Collection's search field never reach it, and nothing is sent until the
+field starts with its keyword and a space.
+
+The answer is `{ items: [...] }`, at most 20 items (the rest are left
+out). An item is `{ id, title, subtitle, icon, command, args }`:
+
+- `id` (a string, or a number taken as its text) tells the items apart;
+  one given twice is left out.
+- `title` (at most 120 characters) is required, `subtitle` (at most 240)
+  is optional; both are checked as HUI text (no line breaks, control or
+  invisible characters).
+- `command` is one of its `[[contributes.commands]]`, and `args` (optional)
+  is at most 2,048 bytes of JSON.
+- `icon` takes the names the other contributions take; one Heronite does
+  not know shows the default icon.
+
+An item that breaks a rule is left out and the reason logged; the other
+items still show. An answer that is not `{ items: [...] }` shows no
+results, and the log says why.
+
+Choosing an item closes the palette and runs its `command` as a palette
+command runs: a user action (it may open a surface, ask a question or
+navigate), with the item's `args` as `onCommand`'s `args` (the selected
+game's `gameKey` is not added). `onSearch` itself is not a user action: it
+may call the host as any handler does (`http` with its network permission,
+`games.query` with its library permission), but it cannot open a surface,
+a file chooser or a page; only the chosen item's command can.
+
+One `onSearch` of an extension runs at a time. A query typed while one runs
+waits, and only the latest waits; a call that is no longer needed is not
+stopped but runs to its end, and its answer is dropped. Such a call is not
+a failure; an error, a turn over its budget or a call over its time count
+as any handler's do ([Limits](#limits)).
+
+When two extensions ask for the same keyword, the first of the installed
+extensions in the order of their ids has it. Each search is listed in
+Settings → Extensions → the extension → UI & Activity with its label and
+keyword and a switch; switched off, it is not offered (and another
+extension's search for the same keyword is). The searches go away when the
+extension is turned off, removed or stopped after errors, and in safe mode.
+Console mode and the quick launcher have none.
+
+`[[contributes.search]]` is new in the Heronite release after 2.2; older
+ones refuse the manifest, as they refuse any key they do not know. An
+extension that should also install there ships without it (a command can
+open a surface with a search field of its own); a later version adds the
+search once that release is out.
+
 ### Route names
 
 The pages of Heronite, by the names a tab's `route`, a theme's
@@ -389,6 +496,7 @@ export async function onEvent({ name, payload }, ctx) {
 | `onSurface({ surface, phase, props, state, msg })` | drawing a surface (see below) |
 | `onEvent({ name, payload })` | every event in `[activation] on` (`event:game.started`, ...) |
 | `onBeforeLaunch({ game, key })` | `launch.hook` / `launch.veto`: answer `{ env }` or `{ cancel, reason }` |
+| `onSearch({ search, query })` | a search of its own in the command palette (`[[contributes.search]]`): answer `{ items }` |
 | `backgroundTick()` | `[permissions.background]`, on its schedule |
 
 Events: `startup`, `shutdown`, `library.loaded`, `games.changed`,
@@ -842,6 +950,7 @@ network are not counted in it, only the work in between.
 | --- | --- | --- |
 | `onSurface` (dialogs, pages, widgets, overlays) | 50 ms | 120 s |
 | `onCommand` (commands, menu items, settings buttons) | 500 ms | 30 s |
+| `onSearch` (a search in the command palette) | 500 ms | 5 s |
 | `onEvent` | 500 ms | 3 s |
 | `onBeforeLaunch` | 500 ms | 3 s (6 s for all extensions together) |
 | `backgroundTick` | 500 ms | 300 s |

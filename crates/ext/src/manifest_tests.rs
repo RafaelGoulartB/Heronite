@@ -314,3 +314,53 @@ fn keybindings_run_its_own_commands_and_are_kept_in_one_order() {
     assert_refused(&keys(&rows), "contributes.keybindings lists more than 16 shortcuts");
     assert!(parse(&keys(&rows[..16])).is_ok(), "16 are allowed");
 }
+
+#[test]
+fn a_search_has_a_label_and_a_keyword_of_its_own() {
+    let search = |rows: &[&str]| {
+        let mut text = MINIMAL.to_owned();
+        for row in rows {
+            text.push_str(&format!("\n[[contributes.search]]\n{row}\n"));
+        }
+        text
+    };
+    let wiki = "id = \"wiki\"\nlabel = \"Search the wiki\"\nkeyword = \"wiki\"";
+    let m = parse(&search(&[&format!("{wiki}\nicon = \"search\"\nplaceholder = \"A page's name\"\nwhen = \"data.ready\"")])).unwrap();
+    let s = &m.contributes.search[0];
+    assert_eq!((s.id.as_str(), s.label.as_str(), s.keyword.as_str()), ("wiki", "Search the wiki", "wiki"));
+    assert_eq!(
+        (s.icon.as_deref(), s.placeholder.as_deref(), s.when.as_deref()),
+        (Some("search"), Some("A page's name"), Some("data.ready"))
+    );
+    assert!(parse(&search(&[wiki, "id = \"notes\"\nlabel = \"Notes\"\nkeyword = \"my-notes2\""])).is_ok());
+
+    assert_refused(
+        &search(&["id = \"wiki page\"\nlabel = \"W\"\nkeyword = \"wiki\""]),
+        "contributes.search.id: \"wiki page\" is not an id",
+    );
+    assert_refused(&search(&["id = \"wiki\"\nkeyword = \"wiki\""]), "missing field `label`");
+    assert_refused(&search(&[&format!("id = \"wiki\"\nlabel = \"{}\"\nkeyword = \"wiki\"", "x".repeat(61))]), "longer than 60 characters");
+    assert_refused(&search(&["id = \"wiki\"\nlabel = \"W\""]), "missing field `keyword`");
+    assert_refused(&search(&["id = \"wiki\"\nlabel = \"W\"\nkeyword = \"w\""]), "contributes.search.wiki.keyword: \"w\" is not a keyword");
+    assert_refused(&search(&["id = \"wiki\"\nlabel = \"W\"\nkeyword = \"abcdefghijklmnopq\""]), "is not a keyword");
+    assert_refused(&search(&["id = \"wiki\"\nlabel = \"W\"\nkeyword = \"Wiki\""]), "\"Wiki\" is not a keyword");
+    assert_refused(&search(&["id = \"wiki\"\nlabel = \"W\"\nkeyword = \"9wiki\""]), "\"9wiki\" is not a keyword");
+    assert_refused(&search(&["id = \"wiki\"\nlabel = \"W\"\nkeyword = \"wiki_\""]), "\"wiki_\" is not a keyword");
+    assert_refused(&search(&["id = \"wiki\"\nlabel = \"W\"\nkeyword = \"play\""]), "\"play\" is a word the command palette reads itself");
+    assert_refused(&search(&[&format!("{wiki}\nicon = \"Big Icon\"")]), "contributes.search.wiki.icon");
+    assert_refused(&search(&[&format!("{wiki}\nplaceholder = \"{}\"", "x".repeat(121))]), "placeholder is longer than 120 characters");
+    assert_refused(&search(&[&format!("{wiki}\nwhen = \"game.installed\"")]), "contributes.search.wiki.when reads a game");
+    assert_refused(
+        &search(&[wiki, "id = \"wiki\"\nlabel = \"Other\"\nkeyword = \"other\""]),
+        "contributes.search: \"wiki\" is given twice",
+    );
+    assert_refused(
+        &search(&[wiki, "id = \"other\"\nlabel = \"Other\"\nkeyword = \"wiki\""]),
+        "contributes.search.keyword: \"wiki\" is given twice",
+    );
+    assert_refused(&search(&[&format!("{wiki}\nshortcut = \"ctrl+w\"")]), "unknown field");
+    let rows: Vec<String> = (0..=8).map(|i| format!("id = \"s{i}\"\nlabel = \"S{i}\"\nkeyword = \"s{i}\"")).collect();
+    let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
+    assert_refused(&search(&rows), "contributes.search lists more than 8 searches");
+    assert!(parse(&search(&rows[..8])).is_ok(), "8 are allowed");
+}

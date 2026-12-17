@@ -245,6 +245,9 @@ fn handler_warnings(pkg: &ExtPackage, exports: &[String]) -> Vec<String> {
     if surfaces && !has("onSurface") {
         out.push("it contributes pages or widgets but exports no onSurface(payload, ctx)".into());
     }
+    if !c.search.is_empty() && !has(crate::search::HANDLER) {
+        out.push("it contributes a search but exports no onSearch({ search, query }, ctx)".into());
+    }
     if m.permissions.background.is_some() && !has("backgroundTick") {
         out.push("it asks to run in the background but exports no backgroundTick()".into());
     }
@@ -421,5 +424,24 @@ mod tests {
         let report = check(&ext);
         assert!(report.ok());
         assert!(report.warnings.iter().any(|w| w.contains("onCommand")) && report.warnings.iter().any(|w| w.contains("onSurface")));
+        assert!(!report.warnings.iter().any(|w| w.contains("onSearch")), "it has no search");
+    }
+
+    #[test]
+    fn check_warns_of_a_search_without_on_search() {
+        let dir = tempfile::tempdir().unwrap();
+        let ext = scaffold(dir.path(), "search-ext");
+        let manifest = std::fs::read_to_string(ext.join("extension.toml")).unwrap();
+        let search = "[[contributes.search]]\nid = \"wiki\"\nlabel = \"Search the wiki\"\nkeyword = \"wiki\"\n";
+        std::fs::write(ext.join("extension.toml"), format!("{manifest}\n{search}")).unwrap();
+        let report = check(&ext);
+        assert!(report.ok(), "{:?}", report.errors);
+        let warning = "it contributes a search but exports no onSearch({ search, query }, ctx)";
+        assert!(report.warnings.iter().any(|w| w == warning), "{:?}", report.warnings);
+        let main = std::fs::read_to_string(ext.join("main.js")).unwrap();
+        std::fs::write(ext.join("main.js"), format!("{main}\nexport async function onSearch() {{ return {{ items: [] }}; }}\n")).unwrap();
+        assert!(!check(&ext).warnings.iter().any(|w| w.contains("onSearch")));
+        let summary = check(&ext).render();
+        assert!(summary.contains("Adds 1 search to the command palette"), "{summary}");
     }
 }

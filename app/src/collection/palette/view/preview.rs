@@ -263,7 +263,8 @@ impl PaletteView {
                     .gap(px(8.))
                     .text_size(px(12.))
                     .text_color(theme::text_dim())
-                    .child(tr!("Shortcut"))
+                    // A search's hint is the keyword to type, not a shortcut.
+                    .children((!matches!(e.act, super::super::sources::Act::ExtSearch { .. })).then(|| tr!("Shortcut")))
                     .child(kbd(s))
             }))
     }

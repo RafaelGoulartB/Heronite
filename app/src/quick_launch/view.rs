@@ -73,6 +73,8 @@ impl QuickLauncher {
             covers: Rc::default(),
             data_paths: data_paths.clone(),
             mode: Mode::Launcher,
+            // The extensions' searches are the window's palette's only.
+            searches: Rc::default(),
         };
         let palette = cx.new(|cx| PaletteView::new(setup, query, window, cx));
         let handle = window.window_handle();

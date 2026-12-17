@@ -60,7 +60,8 @@ pub struct Group {
 #[derive(Default, Debug)]
 pub(super) struct Results {
     pub groups: Vec<Group>,
-    /// "Play X", "X settings", "Open X folder"...
+    /// Entries made for this query, not in the main list: "Play X", "X
+    /// settings", "Open X folder"..., or what an extension's search answered.
     pub verbs: Vec<Entry>,
 }
 
@@ -74,7 +75,7 @@ impl Results {
         self.groups.iter().map(|g| g.items.len()).sum()
     }
 
-    fn push(&mut self, caption: &str, items: Vec<ItemRef>) {
+    pub(super) fn push(&mut self, caption: &str, items: Vec<ItemRef>) {
         if !items.is_empty() {
             self.groups.push(Group { caption: caption.to_string(), items });
         }
@@ -116,20 +117,23 @@ enum Verb {
     Actions,
 }
 
+/// The words that name a verb, in both languages. No extension's search may
+/// take one as its keyword (`heronite_ext::search::RESERVED_KEYWORDS`).
+const VERB_WORDS: &[(&[&str], Verb)] = &[
+    (&["play", "launch", "run", "jogar", "iniciar", "executar"], Verb::Play),
+    (&["stop", "kill", "close", "parar", "encerrar", "fechar"], Verb::Stop),
+    (&["install", "download", "instalar", "baixar"], Verb::Install),
+    (&["settings", "config", "configure", "options", "configuracoes", "configuracao", "configurar", "opcoes"], Verb::Settings),
+    (&["open", "folder", "abrir", "pasta"], Verb::Folder),
+    (&["fav", "favourite", "favorite", "unfavourite", "unfavorite", "favorito", "favoritar", "desfavoritar"], Verb::Favourite),
+    (&["hide", "unhide", "ocultar", "mostrar", "esconder"], Verb::Hide),
+    (&["log", "logs", "registro"], Verb::Log),
+    (&["actions", "menu", "acoes"], Verb::Actions),
+];
+
 impl Verb {
     fn of(token: &str) -> Option<Verb> {
-        Some(match token {
-            "play" | "launch" | "run" | "jogar" | "iniciar" | "executar" => Verb::Play,
-            "stop" | "kill" | "close" | "parar" | "encerrar" | "fechar" => Verb::Stop,
-            "install" | "download" | "instalar" | "baixar" => Verb::Install,
-            "settings" | "config" | "configure" | "options" | "configuracoes" | "configuracao" | "configurar" | "opcoes" => Verb::Settings,
-            "open" | "folder" | "abrir" | "pasta" => Verb::Folder,
-            "fav" | "favourite" | "favorite" | "unfavourite" | "unfavorite" | "favorito" | "favoritar" | "desfavoritar" => Verb::Favourite,
-            "hide" | "unhide" | "ocultar" | "mostrar" | "esconder" => Verb::Hide,
-            "log" | "logs" | "registro" => Verb::Log,
-            "actions" | "menu" | "acoes" => Verb::Actions,
-            _ => return None,
-        })
+        VERB_WORDS.iter().find(|(words, _)| words.contains(&token)).map(|(_, verb)| *verb)
     }
 
     /// The verb entry (`game_verbs`) it picks, by the end of its id.
@@ -573,6 +577,16 @@ mod tests {
         assert!(r.groups.iter().all(|g| g.caption != "Go to" && g.caption != "Actions" && g.caption != "Control"));
         let r = search(&e, "e", Filter::Pages, &[]);
         assert!(r.items().all(|i| matches!(i, ItemRef::Entry(i) if e[i].kind == Kind::Page)));
+    }
+
+    #[test]
+    fn no_extension_s_search_may_take_a_word_the_palette_reads_itself() {
+        for (words, _) in VERB_WORDS {
+            for w in *words {
+                assert!(heronite_ext::search::RESERVED_KEYWORDS.contains(w), "{w} is not kept from the extensions' keywords");
+                assert!(heronite_ext::search::check_keyword(w).is_err(), "{w}");
+            }
+        }
     }
 
     #[test]

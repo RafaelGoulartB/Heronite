@@ -16,11 +16,14 @@
 //!   Ctrl N and F5 work wherever the focus is (not over a dialog, also a
 //!   page's own), and the arrows, Tab, Enter and Esc drive the list while
 //!   the palette is open.
+//! * The running extensions' searches (`ext_search.rs`) are entries too;
+//!   typing one's keyword and a space lists what its `onSearch` answers.
 //!
 //! Debug: `HERONITE_DEBUG_PALETTE=<query>` opens it with that query (`-` for
 //! none); `HERONITE_DEBUG_PALETTE=<query>@pages|actions|games` also picks the
 //! filter, and `HERONITE_DEBUG_PALETTE_KEYS=down,right,...` feeds it keys.
 
+mod ext_search;
 mod games;
 pub(crate) mod launcher;
 mod random;
@@ -119,9 +122,15 @@ impl CollectionView {
         }
         self.open_menu = None;
         self.context_menu = None;
-        let entries = Rc::new(self.palette_entries(cx));
+        // The extensions' searches are the window's palette's only (console
+        // mode has none, the quick launcher offers none).
+        let searches = Rc::new(ext_search::current());
+        let mut entries = self.palette_entries(cx);
+        entries.extend(searches.iter().map(ext_search::entry));
+        let entries = Rc::new(entries);
         let recent = Rc::new(self.ui.palette_recent.clone());
-        let setup = Setup { entries, recent, covers: self.cover_chains.clone(), data_paths: self.data_paths.clone(), mode: Mode::InApp };
+        let setup =
+            Setup { entries, recent, covers: self.cover_chains.clone(), data_paths: self.data_paths.clone(), mode: Mode::InApp, searches };
         let view = cx.new(|cx| PaletteView::new(setup, query, window, cx));
         self.palette.sub = Some(cx.subscribe_in(&view, window, Self::on_palette_event));
         self.palette.view = Some(view.clone());
@@ -157,6 +166,15 @@ impl CollectionView {
             PaletteEvent::Run { act: Act::Random(scope), id } => {
                 self.remember_palette_item(id);
                 self.palette_random(scope.clone(), view, window, cx);
+            }
+            PaletteEvent::Run { act: Act::ExtSearch { keyword }, id } => {
+                self.remember_palette_item(id);
+                view.update(cx, |p, cx| p.enter_search(keyword, window, cx));
+            }
+            // An answer of a search is not kept in the history: it is not there to choose again.
+            PaletteEvent::Run { act: act @ Act::ExtResult { .. }, .. } => {
+                self.close_palette(window, cx);
+                self.run_palette_act(act.clone(), window, cx);
             }
             PaletteEvent::Run { act, id } => {
                 self.remember_palette_item(id);
@@ -369,6 +387,10 @@ impl CollectionView {
             // Run with the palette open (`on_palette_event`).
             Act::Random(_) => {}
             Act::ExtCommand { ext_id, command } => self.run_ext_command_for_user(ext_id, command, cx),
+            // Run with the palette open (`on_palette_event`).
+            Act::ExtSearch { .. } => {}
+            // As the user chose it, with the item's own `args` (no `gameKey`).
+            Act::ExtResult { ext_id, command, args } => self.invoke_ext_command(ext_id, command, args.0, cx),
         }
     }
 

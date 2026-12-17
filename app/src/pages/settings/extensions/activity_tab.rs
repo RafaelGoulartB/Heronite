@@ -122,6 +122,17 @@ fn collect_contributions(ext_id: &str, c: &Contributes) -> Vec<UiContribItem> {
             }),
         });
     }
+    for s in &c.search {
+        out.push(UiContribItem {
+            slots: one(Contribution::Search, &s.id),
+            kind_label: tr!("Command palette search"),
+            title: s.label.clone(),
+            detail: Some(match &s.when {
+                Some(when) => format!("{} \u{b7} when {when}", s.keyword),
+                None => s.keyword.clone(),
+            }),
+        });
+    }
     for s in &c.console_shelves {
         out.push(UiContribItem {
             slots: one(Contribution::ConsoleShelf, &s.id),
@@ -394,5 +405,20 @@ mod tests {
         assert_eq!(keys[0].detail.as_deref(), Some("Ctrl Shift E \u{b7} export"));
         assert_eq!(keys[0].slots, [contribution_slot(Contribution::KeyBinding, "keys", "ctrl+shift+e")]);
         assert_eq!(keys[1].detail.as_deref(), Some("Alt E \u{b7} export \u{b7} when data.ready"));
+    }
+
+    #[test]
+    fn each_search_is_listed_with_its_label_and_keyword_and_a_switch_of_its_own() {
+        let text = "api = 1\nid = \"wiki\"\nname = \"Wiki\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n\
+                    [[contributes.search]]\nid = \"pages\"\nlabel = \"Search the wiki\"\nkeyword = \"wiki\"\n\
+                    [[contributes.search]]\nid = \"notes\"\nlabel = \"Notes\"\nkeyword = \"notes\"\nwhen = \"data.ready\"\n";
+        let m = heronite_ext::manifest::parse(text).unwrap();
+        let items = collect_contributions(&m.id, &m.contributes);
+        let searches: Vec<_> = items.iter().filter(|i| i.slots[0].0 == "palette.search").collect();
+        assert_eq!(searches.len(), 2);
+        assert_eq!((searches[0].title.as_str(), searches[0].kind_label), ("Search the wiki", "Command palette search"));
+        assert_eq!(searches[0].detail.as_deref(), Some("wiki"));
+        assert_eq!(searches[0].slots, [contribution_slot(Contribution::Search, "wiki", "pages")]);
+        assert_eq!(searches[1].detail.as_deref(), Some("notes \u{b7} when data.ready"));
     }
 }

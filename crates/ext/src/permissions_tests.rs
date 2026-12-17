@@ -275,3 +275,21 @@ fn keybindings_are_a_contribution_that_needs_no_approval() {
     assert_eq!(risk_level(&m), RiskLevel::Low);
     assert!(!PermissionDiff::between(&parse(base).unwrap(), &m).needs_approval(), "a shortcut runs a command the palette has already");
 }
+
+#[test]
+fn searches_are_a_contribution_that_needs_no_approval() {
+    let base = "api = 1\nid = \"wiki\"\nname = \"Wiki\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n";
+    let one = format!("{base}\n[[contributes.search]]\nid = \"wiki\"\nlabel = \"Search the wiki\"\nkeyword = \"wiki\"\n");
+    let m = parse(&one).unwrap();
+    let items = summary(&m);
+    let item = items.iter().find(|i| i.key == "contributes.search").unwrap();
+    assert_eq!(
+        (item.kind, item.level, item.title.as_str()),
+        (ItemKind::Contribution, RiskLevel::Low, "Adds 1 search to the command palette")
+    );
+    assert_eq!(risk_level(&m), RiskLevel::Low);
+    assert!(!PermissionDiff::between(&parse(base).unwrap(), &m).needs_approval(), "a search is given only what is typed after its keyword");
+    let two = format!("{one}\n[[contributes.search]]\nid = \"notes\"\nlabel = \"Notes\"\nkeyword = \"notes\"\n");
+    let items = summary(&parse(&two).unwrap());
+    assert_eq!(items.iter().find(|i| i.key == "contributes.search").unwrap().title, "Adds 2 searches to the command palette");
+}

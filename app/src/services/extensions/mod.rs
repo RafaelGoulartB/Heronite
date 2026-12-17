@@ -13,6 +13,7 @@ mod lifecycle;
 mod lists;
 mod off;
 mod revocations;
+mod search;
 mod settings;
 mod store_covers;
 mod store_download;
@@ -256,6 +257,8 @@ pub struct ExtensionsService {
     background: bool,
     /// Held while queued events are delivered, so a flush that finds the queue empty still waits for the one that is delivering.
     deliver: Arc<std::sync::Mutex<()>>,
+    /// The command palette's searches, by extension: one call of each at a time.
+    searches: std::collections::HashMap<String, search::SearchQueue>,
 }
 
 impl EventEmitter<ExtensionsEvent> for ExtensionsService {}
@@ -384,6 +387,7 @@ impl ExtensionsService {
             startup_sent: false,
             background: false,
             deliver: Default::default(),
+            searches: Default::default(),
         };
         Self::pump_actions(actions_rx, cx);
         if let Some(manager) = service.manager.clone() {

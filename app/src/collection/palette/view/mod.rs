@@ -11,6 +11,7 @@ use heronite_data::DataPaths;
 use heronite_i18n::tr;
 use heronite_images::ImageRef;
 
+use super::ext_search::{self, ExtSearch, SearchState};
 use super::rank::{actions_list, search, Filter, ItemRef, Results};
 use super::sources::{Act, Entry};
 
@@ -31,6 +32,8 @@ pub(crate) struct Setup {
     /// Where the image cache is.
     pub data_paths: DataPaths,
     pub mode: Mode,
+    /// The extensions' searches it offers (`ext_search.rs`).
+    pub searches: Rc<Vec<ExtSearch>>,
 }
 
 #[derive(Clone, Debug)]
@@ -78,6 +81,11 @@ pub(crate) struct PaletteView {
     selected: usize,
     scroll: ScrollHandle,
     covers: preview::Covers,
+    searches: Rc<Vec<ExtSearch>>,
+    /// The search the field is in, and what it answered.
+    search: SearchState,
+    /// The pause before a query goes out, then the call (a newer query drops it).
+    search_task: Option<Task<()>>,
     _sub: Subscription,
 }
 
@@ -85,7 +93,7 @@ impl EventEmitter<PaletteEvent> for PaletteView {}
 
 impl PaletteView {
     pub fn new(setup: Setup, query: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let Setup { entries, recent, covers, data_paths, mode } = setup;
+        let Setup { entries, recent, covers, data_paths, mode, searches } = setup;
         let input = cx.new(|cx| {
             let mut s = InputState::new(window, cx);
             s.set_placeholder(root_placeholder(), window, cx);
@@ -114,20 +122,102 @@ impl PaletteView {
             selected: 0,
             scroll: ScrollHandle::new(),
             covers: preview::Covers::new(covers, data_paths),
+            searches,
+            search: SearchState::default(),
+            search_task: None,
             _sub: sub,
         };
+        this.update_search(cx);
         this.results = this.rank();
         this
     }
 
     fn rank(&self) -> Results {
-        match &self.game {
-            Some(g) => actions_list(&g.entries, &self.query, &self.recent, &g.title),
-            None => search(&self.entries, &self.query, self.filter, &self.recent),
+        if let Some(g) = &self.game {
+            return actions_list(&g.entries, &self.query, &self.recent, &g.title);
+        }
+        // In an extension's search: its answers only.
+        if let Some(s) = self.search.wanted().and_then(|w| self.searches.get(w.search)) {
+            return ext_search::results(s, &self.search);
+        }
+        search(&self.entries, &self.query, self.filter, &self.recent)
+    }
+
+    /// The search the field is in now ([`ext_search::scope`]); asks it once
+    /// the typing pauses when its query changed.
+    fn update_search(&mut self, cx: &mut Context<Self>) {
+        let ask = if self.game.is_none() { ext_search::scope(&self.query, &self.searches) } else { None };
+        if self.search.set(ask) {
+            self.ask_search(cx);
+        } else if !self.search.searching() {
+            self.search_task = None;
         }
     }
 
+    fn ask_search(&mut self, cx: &mut Context<Self>) {
+        let Some(ask) = self.search.wanted().cloned() else { return };
+        let Some(search) = self.searches.get(ask.search).cloned() else { return };
+        // Replacing the task drops the one of the older query: its answer, should
+        // it still come, is not waited for.
+        self.search_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(ext_search::PAUSE).await;
+            let call = this.update(cx, |_, cx| {
+                crate::services::extensions::extensions_started(cx)
+                    .map(|svc| svc.update(cx, |svc, cx| svc.search(&search.ext_id, &search.search_id, &ask.query, cx)))
+            });
+            let Ok(call) = call else { return };
+            let answer = match call {
+                Some(call) => call.await,
+                None => Err("extensions are not running".to_owned()),
+            };
+            let entries = answer.map(|a| a.items.into_iter().map(|item| ext_search::item_entry(&search, item)).collect());
+            this.update(cx, |this, cx| {
+                if this.search.answer(&ask, entries) {
+                    this.show_search_answer(cx);
+                }
+            })
+            .ok();
+        }));
+    }
+
+    /// Lists what the search answered; a row the user moved to stays selected.
+    fn show_search_answer(&mut self, cx: &mut Context<Self>) {
+        let kept = (self.selected != 0).then(|| self.selected_entry().map(|e| e.id.clone())).flatten();
+        self.results = self.rank();
+        let ids: Vec<SharedString> = self.results.items().map(|i| self.entry(i).id.clone()).collect();
+        self.selected = reselect(&ids, kept.as_ref(), 0);
+        self.reveal_selected();
+        cx.notify();
+    }
+
+    /// Puts `keyword` and a space in the field: the palette is in that search's scope.
+    pub fn enter_search(&mut self, keyword: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.query = format!("{keyword} ");
+        self.filter = Filter::All;
+        let value = self.query.clone();
+        self.input.update(cx, |s, cx| s.set_value(value, window, cx));
+        self.recompute(cx);
+    }
+
+    /// What the list says when it has no row: the search's placeholder while
+    /// nothing is typed after its keyword, "Searching…" while its answer is
+    /// awaited, "No results" (and why, after a failure) once it came.
+    pub(super) fn empty_text(&self) -> (SharedString, Option<SharedString>) {
+        let Some((wanted, s)) = self.search.wanted().and_then(|w| Some((w, self.searches.get(w.search)?))) else {
+            let text = if self.query.trim().is_empty() { tr!("Nothing to show here") } else { tr!("No results") };
+            return (text.into(), None);
+        };
+        if wanted.query.is_empty() {
+            return (s.placeholder.clone().unwrap_or_else(|| s.label.clone()).into(), None);
+        }
+        if self.search.searching() {
+            return (tr!("Searching\u{2026}").into(), None);
+        }
+        (tr!("No results").into(), self.search.error.clone().map(Into::into))
+    }
+
     fn recompute(&mut self, cx: &mut Context<Self>) {
+        self.update_search(cx);
         self.results = self.rank();
         self.selected = 0;
         self.scroll.set_offset(point(px(0.), px(0.)));
@@ -310,6 +400,7 @@ impl PaletteView {
             s.set_value(g.root_query, window, cx);
             s.set_placeholder(root_placeholder(), window, cx);
         });
+        self.update_search(cx);
         self.results = self.rank();
         self.selected = g.root_selected.min(self.results.count().saturating_sub(1));
         self.reveal_selected();

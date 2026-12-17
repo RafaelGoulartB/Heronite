@@ -217,15 +217,21 @@ impl Render for PaletteView {
             .overflow_y_scroll()
             .track_scroll(&self.scroll);
         if self.results.count() == 0 {
+            let (text, why) = self.empty_text();
             list = list.child(
                 div()
                     .flex()
+                    .flex_col()
                     .items_center()
                     .justify_center()
+                    .gap(px(2.))
                     .h(px(64.))
+                    .px(px(24.))
                     .text_size(px(13.))
                     .text_color(theme::text_dim())
-                    .child(if self.query.trim().is_empty() { tr!("Nothing to show here") } else { tr!("No results") }),
+                    .child(div().max_w_full().truncate().child(text))
+                    // Why a search gave nothing, on one line.
+                    .children(why.map(|why| div().max_w_full().truncate().text_size(px(12.)).text_color(theme::text_muted()).child(why))),
             );
         }
         let mut n = 0;

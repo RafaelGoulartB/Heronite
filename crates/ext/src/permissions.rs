@@ -363,6 +363,14 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
             format!("Adds {}", plural(c.keybindings.len(), "keyboard shortcut", "keyboard shortcuts")),
         ));
     }
+    // No permission: a search is given only what the user types after its
+    // keyword, and its host calls need their own permissions.
+    if !c.search.is_empty() {
+        out.push(contribution(
+            "contributes.search",
+            format!("Adds {} to the command palette", plural(c.search.len(), "search", "searches")),
+        ));
+    }
     if !c.widgets.is_empty() {
         out.push(contribution("contributes.widgets", widgets_text(&c.widgets)));
     }
