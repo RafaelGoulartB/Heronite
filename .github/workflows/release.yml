@@ -16,6 +16,8 @@ name: Release
 # Flatpak bundle is not published until Heronite is on Flathub (a bundle
 # gets no updates): it stays an artifact of the run, and a release whose
 # Flatpak does not build fails.
+# The nix job starts nix.yml on the tag, which builds the Nix package and
+# pushes it to the binary cache; the release does not wait for it.
 # Last, the winget job opens the new version's pull request on
 # microsoft/winget-pkgs. Scoop's bucket (packaging/scoop) needs nothing from
 # here: its Excavator finds the release by itself.
@@ -98,6 +100,22 @@ jobs:
           echo "TAG=$GITHUB_REF_NAME" >> "$GITHUB_ENV"
       - id: out
         run: echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+  # The tag's Nix package, for the binary cache (heronite.cachix.org): nix.yml
+  # builds it and pushes it there. Started here because the tag is pushed with
+  # GITHUB_TOKEN, which starts no workflow. The release does not wait for it.
+  nix:
+    name: Nix binary cache
+    needs: version
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    steps:
+      - name: Start the Nix workflow on the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: gh workflow run nix.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"
 
   appimage:
     name: AppImage and packages (x86_64)

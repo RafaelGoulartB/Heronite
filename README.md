@@ -95,7 +95,7 @@ On atomic desktops (Bazzite, Silverblue, Kinoite), add the [COPR repo file](http
 
 #### ❄️ NixOS and Nix
 
-Run it from the flake (it builds from source the first time):
+Run it from the flake. Nix asks whether to use Heronite's binary cache; without it, the first run builds the app from source:
 
 ```bash
 nix run github:RafaelGoulartB/Heronite
@@ -106,9 +106,14 @@ On NixOS, add the flake as an input and its module:
 ```nix
 imports = [ inputs.heronite.nixosModules.default ];
 programs.heronite.enable = true;
+# Optional: download the built package instead of compiling it.
+nix.settings = {
+  substituters = [ "https://heronite.cachix.org" ];
+  trusted-public-keys = [ "heronite.cachix.org-1:MZ92ZIg83F/JKIuREz6mKZrsyGP3+oGCIdPV31yIgaA=" ];
+};
 ```
 
-`nix flake update` and a rebuild install new versions. The overlay, Home Manager, the package's options, and the note on native Linux games (`programs.nix-ld`) are in [`packaging/nix`](packaging/nix/README.md).
+`nix flake update` and a rebuild install new versions. More on the binary cache (when it is used, and other ways to add it), the overlay, Home Manager, the package's options, and the note on native Linux games (`programs.nix-ld`) are in [`packaging/nix`](packaging/nix/README.md).
 
 </details>
 
