@@ -36,6 +36,7 @@ impl ClientSettingsDialog {
             steam_app_id: None,
             protondb_id: None,
             game: None,
+            client: None,
         };
         let panel = cx.new(|cx| {
             let mut p = SettingsPanel::new(data_paths, Target::Game(facts), SECTIONS[0], window, cx);

@@ -153,6 +153,10 @@ impl SettingsPanel {
             return self.c_winetricks(cx);
         }
         let mut v = self.console_items_at(self.section, self.global_view, cx);
+        if let (Some(client), Some(note)) = (self.client(), self.client_note()) {
+            let label = tr!("Started by {client}", client = client.name());
+            v.insert(0, item(Row::info("i:client-game", label, "").desc(note), Act::None));
+        }
         if let Some(n) = &self.notice {
             v.push(Self::c_info("notice", if n.error { tr!("Problem") } else { tr!("Done") }, n.text.clone()));
         }
@@ -589,7 +593,8 @@ impl SettingsPanel {
             v.push(it);
         }
         v.push(Self::c_header(tr!("Launch")));
-        if game {
+        let client = self.client().is_some();
+        if game && !client {
             let err = launcher_args_error(&self.input_text("launcherArgs", cx));
             let mut it = self.c_text("launcherArgs", tr!("Game arguments"), cx);
             it.row = it.row.desc(if err.is_empty() { tr!("Appended to the launch command, like -nolauncher") } else { err });
@@ -612,7 +617,7 @@ impl SettingsPanel {
         }
         v.extend(self.c_pairs(ENV));
         v.extend(self.c_preview());
-        if game && !self.native() && self.wine_version().kind == "proton" {
+        if game && !self.native() && !client && self.wine_version().kind == "proton" {
             v.push(Self::c_header(tr!("Legacy (mostly deprecated)")));
             v.push(self.c_toggle("disableUMU", false, tr!("Disable umu"), None, false));
         }

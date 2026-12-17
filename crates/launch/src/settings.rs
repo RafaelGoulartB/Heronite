@@ -324,14 +324,14 @@ impl GlobalSettings {
 /// Reads `GamesConfig/<appName>.json` (the section named after the game) and merges it over the
 /// global defaults.
 pub fn load_game_settings(paths: &DataPaths, app_name: &str, global: &GlobalSettings, probe: &dyn Probe) -> GameSettings {
+    GameSettings::from_map(&game_map(paths, app_name, global), &probe.home())
+}
+
+/// The map [`load_game_settings`] reads: the global defaults under the game's own section.
+pub fn game_map(paths: &DataPaths, app_name: &str, global: &GlobalSettings) -> JsonMap {
     let mut merged = global.defaults.clone();
-    let file = heronite_data::json_store::read_value(&paths.game_config(app_name)).unwrap_or(Value::Null);
-    if let Some(Value::Object(section)) = file.get(app_name) {
-        for (k, v) in section {
-            merged.insert(k.clone(), v.clone());
-        }
-    }
-    GameSettings::from_map(&merged, &probe.home())
+    merged.extend(heronite_data::game_config::game_overrides(paths, app_name));
+    merged
 }
 
 #[cfg(test)]

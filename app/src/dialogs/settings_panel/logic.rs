@@ -1,5 +1,6 @@
 use heronite_data::collection::Game;
 use heronite_i18n::tr;
+use heronite_launch::host::{run_mode, Os, RunMode};
 use heronite_launch::native::{effective_platform, Platform};
 use heronite_launch::SystemProbe;
 use heronite_wine::WineInstallation;
@@ -41,6 +42,10 @@ pub enum RunKind {
     Native,
     Steam,
     SteamDirect,
+    /// A store client starts it in the client's prefix, with the client's
+    /// Wine (Linux): the game sets only how its client starts
+    /// (`heronite_launch::client_game`).
+    Client,
     None,
 }
 
@@ -76,6 +81,8 @@ pub struct GameFacts {
     pub protondb_id: Option<String>,
     /// The game itself, to show how it starts.
     pub game: Option<Game>,
+    /// The store client of a [`RunKind::Client`] game.
+    pub client: Option<heronite_data::clients::Client>,
 }
 
 impl GameFacts {
@@ -86,12 +93,16 @@ impl GameFacts {
         let platform = g.install.platform.clone().unwrap_or_default().to_ascii_lowercase();
         let launch_kind = game.launch_kind.as_deref().unwrap_or("");
         let steam_app_id = game.steam_launch_id.clone().filter(|_| game.installed && launch_kind == "steam-uri");
+        // On Windows the client runs as it is: nothing of its start is Heronite's.
+        let client = game.client().filter(|_| game.installed && run_mode(Os::Windows) == RunMode::Wine);
         let run_kind = if steam_app_id.is_some() {
             steam_run_kind(
                 heronite_steam::PROTON,
                 heronite_platform::supported(heronite_platform::Feature::SteamGameSettings),
                 heronite_launch::steam_extras::supported(),
             )
+        } else if client.is_some() {
+            RunKind::Client
         } else if !game.installed
             || matches!(
                 launch_kind,
@@ -153,6 +164,7 @@ impl GameFacts {
             protondb_id,
             steam_app_id,
             game: Some(game.clone()),
+            client,
         }
     }
 
@@ -174,7 +186,7 @@ impl GameFacts {
         match self.run_kind {
             RunKind::Wine | RunKind::Steam => Some(Section::Compatibility),
             RunKind::Native if !wrappers() => Some(Section::Launch),
-            RunKind::SteamDirect => Some(Section::Launch),
+            RunKind::SteamDirect | RunKind::Client => Some(Section::Launch),
             RunKind::Native => Some(Section::Performance),
             RunKind::None => None,
         }
@@ -250,6 +262,11 @@ pub fn sections_for(run_kind: RunKind, runner: &str, cloud_saves_tab: bool) -> V
             return out;
         }
         RunKind::SteamDirect => return out,
+        // The prefix and its Wine are the client's (Stores → the client).
+        RunKind::Client => {
+            out.extend([Section::Performance, Section::Gpu]);
+            return out;
+        }
         RunKind::Steam | RunKind::Wine => out.extend([Section::Compatibility, Section::Performance, Section::Gpu]),
         RunKind::Native => out.extend([Section::Performance, Section::Gpu]),
     }
@@ -490,6 +507,7 @@ mod tests {
         assert_eq!(sections_for(RunKind::Steam, "sideload", true), [Launch, Compatibility, Performance, Gpu]);
         let direct: &[Section] = if cfg!(windows) { &[Launch, Performance] } else { &[Launch] };
         assert_eq!(sections_for(RunKind::SteamDirect, "sideload", true), direct);
+        assert_eq!(sections_for(RunKind::Client, "sideload", true), [Launch, Performance, Gpu], "the prefix is the client's");
         assert_eq!(steam_run_kind(true, true, false), RunKind::Steam);
         assert_eq!(steam_run_kind(true, false, false), RunKind::None);
         assert_eq!(steam_run_kind(false, true, true), RunKind::SteamDirect);

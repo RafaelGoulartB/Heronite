@@ -12,15 +12,23 @@ use crate::env::join;
 use crate::host::{run_mode, Os, RunMode};
 use crate::plan::{ClientHandoff, Command, Handoff, LaunchPlan, PlanContext, ProcessPlan, StopSpec, WineRuntime};
 use crate::probe::Probe;
-use crate::settings::{load_game_settings, GameSettings};
-use crate::wine_tools::{alongside_command, UMU_NSENTER};
+use crate::settings::{game_map, GameSettings, JsonMap};
+use crate::wine_tools::{alongside_command, kill_prefix_command, UMU_NSENTER};
 
-/// The plan of a game the client named in `meta.source` starts.
-pub(crate) fn build(ctx: &PlanContext, probe: &dyn Probe, game: &GameInfo, meta: &LocalGameMeta) -> LaunchPlan {
-    build_as(ctx, probe, game, meta, run_mode(Os::Windows))
+/// The plan of a game the client named in `meta.source` starts. `own`: what the game sets of how
+/// its client starts, when not what its file says.
+pub(crate) fn build(ctx: &PlanContext, probe: &dyn Probe, game: &GameInfo, meta: &LocalGameMeta, own: Option<&JsonMap>) -> LaunchPlan {
+    build_as(ctx, probe, game, meta, own, run_mode(Os::Windows))
 }
 
-fn build_as(ctx: &PlanContext, probe: &dyn Probe, game: &GameInfo, meta: &LocalGameMeta, mode: RunMode) -> LaunchPlan {
+fn build_as(
+    ctx: &PlanContext,
+    probe: &dyn Probe,
+    game: &GameInfo,
+    meta: &LocalGameMeta,
+    own: Option<&JsonMap>,
+    mode: RunMode,
+) -> LaunchPlan {
     let no_method = || LaunchPlan::Unavailable(tr!("This game has no launch method").into());
     let Some(client) = Client::from_id(&meta.source) else { return no_method() };
     let args = split_windows_args(meta.launcher_args.as_deref().unwrap_or_default());
@@ -29,7 +37,7 @@ fn build_as(ctx: &PlanContext, probe: &dyn Probe, game: &GameInfo, meta: &LocalG
     }
     match mode {
         RunMode::Native => native_plan(probe, game, client, args),
-        RunMode::Wine | RunMode::Unavailable => wine_plan(ctx, probe, game, client, args),
+        RunMode::Wine | RunMode::Unavailable => wine_plan(ctx, probe, game, client, args, own),
     }
 }
 
@@ -47,6 +55,7 @@ fn handoff(client: Client, folder: Option<String>, join: Command) -> Handoff {
         programs: client.programs().iter().map(|p| p.to_string()).collect(),
         main: client.main_program().to_string(),
         join,
+        ..Default::default()
     };
     Handoff { folder, client: Some(client), ..Default::default() }
 }
@@ -109,11 +118,26 @@ fn registered_folders(_client: Client) -> Vec<PathBuf> {
     Vec::new()
 }
 
-fn wine_plan(ctx: &PlanContext, probe: &dyn Probe, game: &GameInfo, client: Client, args: Vec<String>) -> LaunchPlan {
+fn wine_plan(
+    ctx: &PlanContext,
+    probe: &dyn Probe,
+    game: &GameInfo,
+    client: Client,
+    args: Vec<String>,
+    own: Option<&JsonMap>,
+) -> LaunchPlan {
     let Some(prefix) = prefix_of(&ctx.paths, client, &probe.home()) else { return not_set_up(client) };
     let Some(exe) = client_exe(probe, client, &prefix.to_string_lossy()) else { return not_set_up(client) };
 
-    let mut settings = load_game_settings(&ctx.paths, client.config_app(), &ctx.global, probe);
+    // The game gets the environment its client was started with.
+    let mut map = game_map(&ctx.paths, client.config_app(), &ctx.global);
+    let own = match own {
+        Some(own) => own.clone(),
+        None => crate::client_game::own(&heronite_data::game_config::game_overrides(&ctx.paths, &game.app_name), &map),
+    };
+    let mark = crate::client_game::mark(&own);
+    map.extend(own);
+    let mut settings = GameSettings::from_map(&map, &probe.home());
     crate::shared_folders::add_store_folder(&mut settings, &ctx.global.defaults, client.id(), &probe.home(), &|f| probe.exists(f));
     if settings.sandbox.enabled {
         return LaunchPlan::Unavailable(tr!(
@@ -151,9 +175,21 @@ fn wine_plan(ctx: &PlanContext, probe: &dyn Probe, game: &GameInfo, client: Clie
     // take the client down with it.
     process.wait_after_exit = None;
     process.stop = StopSpec::default();
-    process.notes.push(format!("{} starts the game: its prefix and settings are used", client.name()));
+    let name = client.name();
+    process.notes.push(match &mark {
+        Some(_) => format!("{name} starts the game: its prefix and settings are used, with the game's own over them"),
+        None => format!("{name} starts the game: its prefix and settings are used"),
+    });
     let mut handoff = handoff(client, game_folder(probe, game), join);
     handoff.prefix = Some(prefix.clone());
+    if let Some(started) = handoff.client.as_mut() {
+        // A client running with other settings than the game's is started again.
+        started.close = kill_prefix_command(ctx, probe, &settings).ok();
+        started.mark = mark.clone();
+    }
+    if let Some(mark) = mark {
+        process.command.env.insert(crate::client_game::MARK_VAR.into(), mark);
+    }
     process.handoff = Some(handoff);
     LaunchPlan::Wine { process, runtime, prefix }
 }
@@ -291,7 +327,7 @@ mod tests {
         meta: &LocalGameMeta,
         settings: &GameSettings,
     ) -> LaunchPlan {
-        let mut plan = build_as(ctx, probe, game, meta, mode);
+        let mut plan = build_as(ctx, probe, game, meta, None, mode);
         crate::keep_awake::attach(&mut plan, probe, &game.title, settings);
         crate::scripts::attach(&mut plan, probe, game, settings);
         attach_companions(&mut plan, ctx, probe, game, settings);
@@ -374,6 +410,44 @@ mod tests {
         assert_eq!(client.join.args, [BNET_EXE, "--exec=launch WoW"]);
         assert_eq!(client.join.env["PROTON_VERB"], "runinprefix");
         assert_eq!(client.join.env[UMU_NSENTER], "1");
+    }
+
+    #[test]
+    fn a_games_own_settings_change_how_its_client_starts_and_nothing_of_its_prefix() {
+        use crate::client_game::{KEY, MARK_VAR};
+        let mut client = set_up();
+        client["enviromentOptions"] = json!([{"key": "FROM", "value": "client"}]);
+        let r = rig(client);
+        let plain = plan_of(&r, &r.probe(), &game_settings(json!({})));
+        let LaunchPlan::Wine { process, .. } = &plain else { panic!() };
+        assert_eq!(process.command.env["FROM"], "client");
+        assert!(!process.command.env.contains_key(MARK_VAR));
+        let started = process.handoff.as_ref().unwrap().client.as_ref().unwrap();
+        assert_eq!(started.mark, None);
+        let close = started.close.as_ref().unwrap();
+        assert!(close.args.contains(&"-k".to_string()) && close.env["WINEPREFIX"].starts_with("/pfx/bnet"), "{close:?}");
+
+        // The game's file: a copy of the defaults, and the keys it sets itself.
+        let own = json!({
+            "enviromentOptions": [{"key": "FROM", "value": "game"}], "showFps": true, "winePrefix": "/other", "useGameMode": true,
+            KEY: ["enviromentOptions", "showFps", "winePrefix"],
+        });
+        std::fs::write(r.ctx.paths.game_config("battlenet_wow"), json!({ "battlenet_wow": own, "version": "v0" }).to_string()).unwrap();
+        let LaunchPlan::Wine { process, prefix, .. } = plan_of(&r, &r.probe(), &game_settings(json!({}))) else { panic!() };
+        let env = &process.command.env;
+        assert_eq!((env["FROM"].as_str(), env["WINEPREFIX"].as_str(), prefix.as_str()), ("game", "/pfx/bnet", "/pfx/bnet"));
+        assert!(env.contains_key("DXVK_HUD"), "the game's FPS counter: {env:?}");
+        assert!(!process.command.program.contains("gamemoderun") && !process.command.args.iter().any(|a| a.contains("gamemoderun")));
+        let started = process.handoff.unwrap().client.unwrap();
+        assert_eq!(started.mark.as_deref(), Some(env[MARK_VAR].as_str()));
+        assert!(!started.join.env.contains_key(MARK_VAR), "a request to the open client says nothing of how it started");
+
+        // A settings panel's values, not saved yet, instead of the file's.
+        let (game, meta) = wow();
+        let shown = json!({"showFps": true}).as_object().unwrap().clone();
+        let LaunchPlan::Wine { process, .. } = build_as(&r.ctx, &r.probe(), &game, &meta, Some(&shown), RunMode::Wine) else { panic!() };
+        assert_eq!(process.command.env["FROM"], "client");
+        assert_ne!(process.command.env[MARK_VAR], env[MARK_VAR]);
     }
 
     #[test]
