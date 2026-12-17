@@ -370,7 +370,11 @@ are not clipped to the rounded corners: give edge-to-edge children their own rad
 **Collection header** (`collection/header.rs`, the one place the main screen departs from Heronite, by user
 decision): faint, no bar fill. Over the list column: ☰ (`tool_button`, radius 10, icon `theme::tool_icon()`), the
 search pill (`search_fill`, accent ring while focused, clear button) and the View button (`Icon::Tune`, accent while
-anything is filtered). Its menu (`collection/view_menu/`) starts with a search box: the active filters sit in it as
+anything is filtered). When a theme (`[interface] tabs`) or an extension (`[[contributes.nav_tabs]]`) asks for tabs,
+a strip of them sits 6px after ☰ (`collection/nav_tabs.rs`): the Focus / Grid switch's track and 26px segments, icon and
+label, the page on screen on the `solid_pill`, the Collection's first; the left block widens by it, and the tabs that
+do not fit beside the middle lane and the right cluster are left out from the end (none under two). Every other
+page's slim header has the same strip after ☰, its title only while its page has no tab shown. The View button's menu (`collection/view_menu/`) starts with a search box: the active filters sit in it as
 tokens (click or Backspace removes one) and typing lists matching values of every kind (Only, Status, Category,
 Store, Genre, Developer, Publisher, Series, Platform) with counts, four per kind until `kind:` narrows it; ↑ ↓ and
 Enter pick, and an X beside the first kind's title empties the box (back to the menu). Below, when nothing is typed (every control has the cards' faint fill and border, `render::control`): Presets (a select showing the preset on screen, else "Custom", its list drawn like the "More" lists; a preset applies

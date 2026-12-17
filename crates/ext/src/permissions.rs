@@ -347,6 +347,10 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
     if !c.nav_pages.is_empty() {
         out.push(contribution("contributes.nav_pages", format!("Adds {} to the navigation", plural(c.nav_pages.len(), "page", "pages"))));
     }
+    // No permission: a tab is one more way to reach a page that is there.
+    if !c.nav_tabs.is_empty() {
+        out.push(contribution("contributes.nav_tabs", format!("Adds {} to the header", plural(c.nav_tabs.len(), "tab", "tabs"))));
+    }
     if !c.widgets.is_empty() {
         out.push(contribution("contributes.widgets", widgets_text(&c.widgets)));
     }

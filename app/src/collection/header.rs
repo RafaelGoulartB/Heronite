@@ -262,6 +262,8 @@ impl CollectionView {
         }
         Some(match id {
             "nav.menu_button" => self.nav_dropdown(cx).into_any_element(),
+            // The theme's layout gives the tabs their room.
+            "nav.tabs" => self.nav_tabs_strip(&super::nav_tabs::current(), w, window, cx)?.el,
             "search.box" => div().flex().flex_none().w(px(w.clamp(180., 360.))).child(self.search_box(window, cx)).into_any_element(),
             "view.filter_button" => self.view_dropdown(cx).into_any_element(),
             "view.quick_toolbar" => {
@@ -331,8 +333,15 @@ impl CollectionView {
         });
         let (nav, search, onboarding) = (self.nav_dropdown(cx), self.search_box(window, cx), self.onboarding_button(cx));
         // Spans the list column (up to its border) so the search reads as
-        // the list's own.
-        let left = self.header_left((list_w - 24.).max(300.), move |el, t| el.child(nav).child(search).children(view.map(|v| v(t))));
+        // the list's own; the tabs (`nav_tabs`), when there are any, come
+        // between the ☰ button and the search and widen it by their own.
+        let left_w = (list_w - 24.).max(300.);
+        let tabs = super::nav_tabs::current();
+        let strip = self.header_tabs(&tabs, left_w, window, cx);
+        let strip_w = strip.as_ref().map_or(0., |s| s.width + 6.);
+        let strip = strip.map(|s| s.el);
+        let left =
+            self.header_left(left_w + strip_w, move |el, t| el.child(nav).children(strip).child(search).children(view.map(|v| v(t))));
         let widths = self.quick_widths(window);
         // "Getting started" follows the quick controls in their lane.
         let reserved = if onboarding.is_some() { f32::from(theme::TOOL_BTN) + super::toolbar::GAP } else { 0. };
@@ -344,6 +353,19 @@ impl CollectionView {
         // This flex lane has zero basis and min-width: its children cannot
         // change its allocation.
         let watch = self.quick_lane_watch(cx);
+
+        let right: Vec<AnyElement> = [self.ffmpeg_pill(cx), self.steam_pill(cx), self.update_pill(cx), self.downloads_pill(window, cx)]
+            .into_iter()
+            .flatten()
+            .filter(|_| pills)
+            .map(IntoElement::into_any_element)
+            .chain(if pills { self.ext_status_pills() } else { Vec::new() })
+            .chain(self.ext_header_actions_row(cx))
+            .chain((!hidden(UiPart::ModeSwitch)).then(|| self.view_mode_controls(window, cx).into_any_element()))
+            .chain(self.metadata_pill(window, cx).filter(|_| pills).map(IntoElement::into_any_element))
+            .chain(window_controls::controls(window, cx).map(IntoElement::into_any_element))
+            .collect();
+        let measured = !tabs.is_empty();
 
         div()
             .relative()
@@ -380,15 +402,10 @@ impl CollectionView {
                         .children(chips.into_iter().map(|chip| chip.occlude())),
                     ),
             )
-            .children(self.ffmpeg_pill(cx).filter(|_| pills))
-            .children(self.steam_pill(cx).filter(|_| pills))
-            .children(self.update_pill(cx).filter(|_| pills))
-            .children(self.downloads_pill(window, cx).filter(|_| pills))
-            .children(if pills { self.ext_status_pills() } else { Vec::new() })
-            .children(self.ext_header_actions_row(cx))
-            .children((!hidden(UiPart::ModeSwitch)).then(|| self.view_mode_controls(window, cx)))
-            .children(self.metadata_pill(window, cx).filter(|_| pills))
-            .children(window_controls::controls(window, cx))
+            // With tabs, the header and what follows the middle lane are
+            // measured for the room the tabs have; without, it is as it was.
+            .when(measured, |h| h.child(self.header_watch(cx)))
+            .map(|h| if measured { h.child(self.header_right(right, cx)) } else { h.children(right) })
     }
 
     fn ext_header_actions_row(&self, cx: &mut Context<Self>) -> Option<AnyElement> {

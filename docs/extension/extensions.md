@@ -138,6 +138,7 @@ refused there ("cannot move the granted root folder itself").
 | `moments` | a surface opened by Heronite itself: `on = "boot"` (when it starts) or `"console_enter"` |
 | `uri` | handles `heronite://ext/<id>/...` (an OAuth answer, a link) |
 | `hide` | takes parts of Heronite's own interface away (below) |
+| `nav_tabs` | tabs in the header that open a page of Heronite or one of its own `nav_pages` (below) |
 
 ### Hiding parts of Heronite
 
@@ -176,7 +177,7 @@ games they apply to; Stop, and the progress of a launch, stay.
   So is a target that is not in the list (the error lists them), one given
   twice, and more than 32 entries.
 - `when` takes the expressions of the other contributions, read against
-  the extension's own global data (`data.publish`): hidden while it holds.
+  the extension's own global data (`data.set`): hidden while it holds.
   It never reads a game (`game.installed` is refused); what is hidden is the
   same for every game.
 - The installer and `heronite-rs ext check` say it in one line ("Hides parts
@@ -197,6 +198,87 @@ games they apply to; Stop, and the progress of a launch, stay.
 refuse the manifest, as they refuse any key they do not know. An extension
 that should also install there ships without it and does what it can
 without it; a later version adds it once that release is out.
+
+### Tabs in the header
+
+`[[contributes.nav_tabs]]` puts tabs at the top of the desktop window, as
+some launchers have ("Library, Downloads, Statistics"), instead of
+reaching those pages through the ☰ menu only. A header action
+(`header_actions`) is an icon beside the search field that runs a command;
+a tab has a label, opens a page and shows which page is on screen.
+
+```toml
+[[contributes.nav_tabs]]
+id = "downloads"
+route = "downloads"          # a page of Heronite (below), or "ext:<this extension's id>/<page id>"
+label = "Downloads"          # optional for a page of Heronite: its own translated title
+icon = "download"            # optional
+when = "data.ready"          # optional
+
+[[contributes.nav_tabs]]
+id = "board"
+route = "ext:top-bar/board"  # one of its own nav_pages
+label = "Board"              # required for its own page
+```
+
+- `route` is one of the [route names](#route-names) or
+  `ext:<this extension's id>/<page id>` for a page it adds with
+  `nav_pages`. `collection` is refused: Heronite puts the Collection's tab
+  first by itself whenever there are tabs, so the user can always get back.
+  So is a name that is not a page (the error lists them), another
+  extension's page, a page id it does not contribute, a route or an id
+  given twice, and more than 32 tabs.
+- `label` (at most 24 characters) is required for its own page; a page of
+  Heronite has its translated title without one. `icon` takes the names
+  the other contributions take; without it the page's own icon is used.
+- `when` takes the expressions of the other contributions, read against
+  the extension's own global data (`data.set`): the tab shows while it
+  holds. It never reads a game (`game.installed` is refused): the header is
+  the same for every game.
+- It needs no permission (a tab is one more way to a page that is there
+  already). The installer and `heronite-rs ext check` list it with the
+  other contributions ("Adds 2 tabs to the header").
+- The strip starts with the Collection's tab, then the theme's
+  (`[interface] tabs`), then the extensions' in the order the user gave;
+  a page named twice shows once. The tab of the page on screen is marked; a
+  click opens the page as its ☰ menu row does. The strip is in the
+  Collection's header, between the ☰ button and the search field, and in
+  the top bar of every other page. In a narrow window the tabs that do not
+  fit are left out from the end (the ☰ menu still lists every page). Console
+  mode does not show them.
+- A page hidden by a theme or an extension (`nav.downloads`, ...) or not
+  available on this system has no tab. Each tab is listed in Settings →
+  Extensions → the extension → UI & Activity with a switch; the tabs go
+  away when the extension is turned off, removed or stopped after errors,
+  and in safe mode.
+
+`[[contributes.nav_tabs]]` is new in the Heronite release after 2.2; older
+ones refuse the manifest, as they refuse any key they do not know. An
+extension that should also install there ships without it (its
+`nav_pages` are in the ☰ menu there, and a `header_actions` button can
+run a command that calls `app.navigate`); a later version adds the tabs
+once that release is out.
+
+### Route names
+
+The pages of Heronite, by the names a tab's `route`, a theme's
+`[interface] tabs`, `app.navigate({ route })` and the `navigate` effect
+take:
+
+| Route | Page |
+| --- | --- |
+| `collection` | the Collection (not for a tab: it always has one) |
+| `downloads` | Downloads |
+| `stats` | Statistics |
+| `wine` | Wine Manager (Linux) |
+| `emulators` | Emulators |
+| `epic`, `gog`, `amazon`, `itch`, `steam`, `xbox` | a store's page |
+| `battlenet`, `ea`, `ubisoft`, `rockstar` | a store client's page |
+| `settings` | Settings |
+| `ext:<extension id>/<page id>` | a page an extension adds with `nav_pages` |
+
+A page this system does not have (Wine on Windows, a store not supported
+here) opens nothing and has no tab.
 
 ### Settings
 

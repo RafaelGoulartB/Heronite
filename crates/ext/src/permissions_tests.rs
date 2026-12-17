@@ -247,3 +247,17 @@ fn hidden_parts_are_one_low_line_and_a_new_one_waits_for_the_user() {
     let back = PermissionDiff::between(&m, &parse(base).unwrap());
     assert!(!back.needs_approval(), "showing a part again needs no approval");
 }
+
+#[test]
+fn nav_tabs_are_a_contribution_that_needs_no_approval() {
+    let base = "api = 1\nid = \"top-bar\"\nname = \"Top bar\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n";
+    let tabs = format!(
+        "{base}\n[[contributes.nav_tabs]]\nid = \"d\"\nroute = \"downloads\"\n[[contributes.nav_tabs]]\nid = \"s\"\nroute = \"stats\"\n"
+    );
+    let m = parse(&tabs).unwrap();
+    let items = summary(&m);
+    let tab = items.iter().find(|i| i.key == "contributes.nav_tabs").unwrap();
+    assert_eq!((tab.kind, tab.level, tab.title.as_str()), (ItemKind::Contribution, RiskLevel::Low, "Adds 2 tabs to the header"));
+    assert_eq!(risk_level(&m), RiskLevel::Low);
+    assert!(!PermissionDiff::between(&parse(base).unwrap(), &m).needs_approval(), "a tab opens a page that is there already");
+}

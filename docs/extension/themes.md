@@ -153,18 +153,20 @@ list = "rows"    # covers or rows
 
 ### Hiding parts of Heronite
 
-`[interface]` changes Heronite's own interface beyond its looks. Its one
-key today, `hide`, takes parts away while the theme is on, whether or not
-it has `layouts/`:
+`[interface]` changes Heronite's own interface beyond its looks, while the
+theme is on, whether or not it has `layouts/`. `hide` takes parts away;
+`tabs` puts pages in the header as tabs (below):
 
 ```toml
 [interface]
 hide = ["view.quick_toolbar", "game.hltb", "card.caption"]
+tabs = ["downloads", "stats"]
 ```
 
 | Key | What it does |
 | --- | --- |
 | `hide` | a list of parts to take away: the same list as an extension's [`[[contributes.hide]]`](extensions.md#hiding-parts-of-heronite) (`action.play`, `nav.downloads`, `game.overview`, `card.title`, ...) |
+| `tabs` | the pages of Heronite to put in the header as tabs, in order, by their [route names](extensions.md#route-names) (`downloads`, `stats`, `wine`, `emulators`, a store's page, `settings`) |
 
 - A part that is not in the list, or one that always stays (the ☰
   button, the search box, the window's controls, Settings, Extensions and
@@ -177,9 +179,39 @@ hide = ["view.quick_toolbar", "game.hltb", "card.caption"]
 - Hiding is a matter of looks: a hidden Play button does not stop a launch
   started another way.
 
+### Tabs in the header
+
+`tabs` gives the desktop window a strip of tabs at the top, as some
+launchers have ("Library, Downloads, Statistics"), instead of reaching
+those pages through the ☰ menu only:
+
+- The strip starts with a tab for the Collection, which Heronite adds by
+  itself so the user can always get back: naming `collection` is an error
+  that says so. Then come the theme's tabs, then those the running
+  extensions add with [`[[contributes.nav_tabs]]`](extensions.md#tabs-in-the-header);
+  a page named twice shows once. With no tab to show there is no strip.
+- A name that is not a page of Heronite makes the theme fail to load, with
+  the list in the error. A theme cannot name an extension's page
+  (`ext:...`). A page named twice counts once.
+- The tab of the page on screen is marked; a click opens the page as its
+  ☰ menu row does. A page hidden with `hide` (`nav.downloads`, ...) or not
+  available on this system has no tab.
+- The strip is in Heronite's own header between the ☰ button and the
+  search field, and in the top bar of every other page, so the way back is
+  always there. A layout of your own places it with the `nav.tabs` widget
+  (`header.bar` has it already); without it the Collection shows no tabs,
+  the other pages still do.
+- In a narrow window the tabs that do not fit are left out from the end
+  (the ☰ menu still lists every page); when not even the Collection's and
+  one more fit, the strip goes away.
+- Console mode does not show them: its tabs are a console theme's.
+
 `[interface]` is new in the Heronite release after 2.2. Older ones leave
-the table out with a warning ("unknown key interface left out") and hide
-nothing.
+the table out with a warning ("unknown key interface left out"): they
+hide nothing and show no tabs. A `shell.xml` that places `nav.tabs` does
+not load there (`"nav.tabs" is not a shell widget`): a theme that must
+also run on them uses `header.bar`, which shows the tabs where they are
+supported.
 
 ### Fonts, icons and background
 
@@ -300,7 +332,7 @@ parentheses. In XML, write `&&` as `&amp;&amp;` and `<` as `&lt;`.
 
 | File | Widgets |
 | --- | --- |
-| `shell.xml` | `header.bar` (or its parts: `nav.menu_button`, `search.box`, `view.filter_button`, `view.quick_toolbar`, `view.filter_chips`, `view.mode_switch`, `status.pills`, `window.controls`), `library.panel`, `focus.panel` |
+| `shell.xml` | `header.bar` (or its parts: `nav.menu_button`, `nav.tabs` (the [tabs](#tabs-in-the-header), nothing without any), `search.box`, `view.filter_button`, `view.quick_toolbar`, `view.filter_chips`, `view.mode_switch`, `status.pills`, `window.controls`), `library.panel`, `focus.panel` |
 | `focus.xml` | `game.title`, `game.logo`, `game.meta_line`, `game.cover`, `game.hero_banner`, `game.play_button`, `game.status_picker`, `game.action_buttons`, `game.rating`, `game.quick_facts`, `game.left_off`, `game.copies`, `game.overview`, `game.screenshots`, `game.media`, `game.details`, `game.hltb`, `game.achievements`, `game.timeline`, `game.related`, `game.links`; `game.left_column` is the app's whole left column |
 | `card.xml` | `card.cover`, `card.title`, `card.caption`, `card.play_overlay`, `card.store_badges`, `card.category_badges`, `card.favourite_star`, `card.status_dot`, `card.install_progress`, `card.copies_badge` |
 | `drawer.xml` | `drawer.head` (the art, title and close button), `game.play_button`, `game.status_picker`, `game.action_buttons`, `game.rating`, `game.quick_facts`, `game.left_off`, `game.copies`, `game.overview`, `game.screenshots`, `game.details`, `game.hltb`, `game.achievements`, `game.timeline`, `game.related`, `game.open_page_button` |

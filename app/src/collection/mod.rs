@@ -57,6 +57,7 @@ mod metadata_review;
 mod metadata_ui;
 mod mods;
 mod nav;
+mod nav_tabs;
 mod onboarding;
 mod open_links;
 pub(crate) mod organize;
@@ -192,6 +193,8 @@ pub struct CollectionView {
     /// Hovered parts of the open header menu (`ui::dropdown::PART_*`).
     menu_parts: u8,
     toolbar: toolbar::State,
+    /// The widths the header's tabs are fitted in (`nav_tabs`).
+    nav_tab_room: nav_tabs::Room,
     /// Smooth mouse-wheel scrolling of the game list.
     wheel: WheelScroll,
     /// The View menu's search box, typed text and saved-view name box.
@@ -437,6 +440,7 @@ impl CollectionView {
             nav_addons: 0,
             nav_addons_close: None,
             toolbar: toolbar::State::default(),
+            nav_tab_room: nav_tabs::Room::default(),
             menu_open: None,
             menu_close: None,
             menu_parts: 0,

@@ -93,6 +93,22 @@ fn collect_contributions(ext_id: &str, c: &Contributes) -> Vec<UiContribItem> {
             detail: Some(p.surface.clone()),
         });
     }
+    for t in &c.nav_tabs {
+        let title = match (&t.label, t.route()) {
+            (Some(label), _) => label.clone(),
+            (None, Some(route)) => crate::pages::Page::of_route(route).title().to_owned(),
+            (None, None) => t.id.clone(),
+        };
+        out.push(UiContribItem {
+            slots: one(Contribution::NavTab, &t.id),
+            kind_label: tr!("Header tab"),
+            title,
+            detail: Some(match &t.when {
+                Some(when) => format!("{} \u{b7} when {when}", t.route),
+                None => t.route.clone(),
+            }),
+        });
+    }
     for s in &c.console_shelves {
         out.push(UiContribItem {
             slots: one(Contribution::ConsoleShelf, &s.id),

@@ -71,6 +71,7 @@ impl LayoutTarget {
 pub const SHELL_WIDGETS: &[&str] = &[
     "header.bar",
     "nav.menu_button",
+    "nav.tabs",
     "search.box",
     "view.filter_button",
     "view.quick_toolbar",

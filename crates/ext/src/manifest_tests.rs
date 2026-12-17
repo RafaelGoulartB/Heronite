@@ -205,3 +205,56 @@ fn hidden_parts_are_checked_against_the_shared_list() {
     let many: Vec<(&str, Option<&str>)> = (0..=MAX_CONTRIBUTIONS).map(|_| ("action.play", None)).collect();
     assert_refused(&hide(&many), "contributes.hide lists more than 32 parts");
 }
+
+#[test]
+fn nav_tabs_open_pages_of_heronite_or_its_own() {
+    const PAGE: &str = "\n[[contributes.nav_pages]]\nid = \"board\"\nlabel = \"Board\"\nsurface = \"board\"\n";
+    let tabs = |rows: &[&str]| {
+        let mut text = format!("{MINIMAL}{PAGE}");
+        for (i, row) in rows.iter().enumerate() {
+            text.push_str(&format!("\n[[contributes.nav_tabs]]\nid = \"t{i}\"\n{row}\n"));
+        }
+        text
+    };
+    let m = parse(&tabs(&[
+        "route = \"downloads\"",
+        "route = \"stats\"\nlabel = \"Stats\"\nicon = \"chart\"\nwhen = \"data.ready\"",
+        "route = \"settings\"",
+        "route = \"ext:minimal/board\"\nlabel = \"Board\"",
+    ]))
+    .unwrap();
+    let t = &m.contributes.nav_tabs;
+    assert_eq!(t.len(), 4);
+    assert_eq!(t[0].route(), Some(heronite_package::ui_parts::Route::Downloads));
+    assert!(t[0].label.is_none() && t[0].own_page().is_none());
+    assert_eq!((t[1].label.as_deref(), t[1].icon.as_deref(), t[1].when.as_deref()), (Some("Stats"), Some("chart"), Some("data.ready")));
+    assert_eq!((t[3].route(), t[3].own_page()), (None, Some("board")));
+
+    assert_refused(
+        &tabs(&["route = \"library\""]),
+        "contributes.nav_tabs.t0.route: \"library\" is not a page of Heronite; one of: downloads, stats,",
+    );
+    assert_refused(&tabs(&["route = \"library\""]), "or ext:minimal/<page id> for one of its own pages");
+    assert_refused(&tabs(&["route = \"collection\""]), "\"collection\" needs no tab");
+    assert_refused(&tabs(&["route = \"ext:other/board\"\nlabel = \"B\""]), "\"ext:other/board\" is not one of this extension's pages");
+    assert_refused(
+        &tabs(&["route = \"ext:minimal/nope\"\nlabel = \"B\""]),
+        "\"ext:minimal/nope\" names no page of contributes.nav_pages (it has board)",
+    );
+    assert_refused(&tabs(&["route = \"ext:minimal/board\""]), "contributes.nav_tabs.t0.label is required");
+    assert_refused(
+        &tabs(&["route = \"downloads\"", "route = \"downloads\"\nlabel = \"D\""]),
+        "contributes.nav_tabs.route: \"downloads\" is given twice",
+    );
+    assert_refused(&tabs(&["route = \"downloads\"\nwhen = \"game.installed\""]), "reads a game");
+    assert_refused(&tabs(&["route = \"downloads\"\nlabel = \"A label that is far too long for a tab\""]), "contributes.nav_tabs.t0.label");
+    assert_refused(&tabs(&["route = \"downloads\"\nicon = \"Bad Icon\""]), "is not an icon name");
+    assert_refused(&tabs(&["route = \"downloads\"\npage = \"x\""]), "unknown field");
+    let dup = format!(
+        "{MINIMAL}\n[[contributes.nav_tabs]]\nid = \"a\"\nroute = \"stats\"\n[[contributes.nav_tabs]]\nid = \"a\"\nroute = \"wine\"\n"
+    );
+    assert_refused(&dup, "contributes.nav_tabs: \"a\" is given twice");
+
+    let many: Vec<&str> = (0..=MAX_CONTRIBUTIONS).map(|_| "route = \"stats\"").collect();
+    assert_refused(&tabs(&many), "contributes.nav_tabs lists more than 32 tabs");
+}

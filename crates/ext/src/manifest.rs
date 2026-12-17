@@ -677,6 +677,40 @@ impl HideContribution {
     }
 }
 
+/// `[[contributes.nav_tabs]]`: a tab in the header of the desktop window
+/// that opens a page: one of Heronite's ([`heronite_package::ui_parts::Route`])
+/// or one of the extension's own `nav_pages` (`ext:<its id>/<page id>`). The
+/// user can switch each off and order them in Settings → Extensions → UI &
+/// Activity.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NavTab {
+    pub id: String,
+    pub route: String,
+    /// Required for its own page; a page of Heronite has its translated title.
+    #[serde(default)]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub icon: Option<String>,
+    /// Shown only while this holds, read against the extension's own global
+    /// data (never a game's).
+    #[serde(default)]
+    pub when: Option<String>,
+}
+
+impl NavTab {
+    /// The page of Heronite it opens, once [`parse`] has checked the
+    /// manifest; `None` for one of the extension's own pages.
+    pub fn route(&self) -> Option<heronite_package::ui_parts::Route> {
+        heronite_package::ui_parts::Route::parse(&self.route)
+    }
+
+    /// The id of the extension's own page it opens (`ext:<id>/<page id>`).
+    pub fn own_page(&self) -> Option<&str> {
+        self.route.strip_prefix(heronite_package::ui_parts::EXT_ROUTE_PREFIX)?.split_once('/').map(|(_, page)| page)
+    }
+}
+
 /// When a [`Moment`] happens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -753,6 +787,8 @@ pub struct Contributes {
     pub moments: Vec<Moment>,
     #[serde(default)]
     pub hide: Vec<HideContribution>,
+    #[serde(default)]
+    pub nav_tabs: Vec<NavTab>,
 }
 
 impl Contributes {
@@ -1118,7 +1154,7 @@ pub fn parse(text: &str) -> Result<Manifest, ExtError> {
     let contributes = raw.contributes.unwrap_or_default();
     let permissions = permissions(raw.permissions.unwrap_or_default())?;
     let data = check_data(raw.data)?;
-    check_contributes(&contributes, &data)?;
+    check_contributes(&id, &contributes, &data)?;
     if activation.contains(&ActivationEvent::Uri) && !contributes.uri {
         return Err(err("activation.on has uri, but [contributes] uri is not true"));
     }
@@ -1397,7 +1433,7 @@ fn check_menu(at: &str, items: &[MenuItem], depth: usize) -> Result<(), ExtError
     unique(at, items.iter().map(|i| i.id.as_str()))
 }
 
-fn check_contributes(c: &Contributes, data: &[DataKey]) -> Result<(), ExtError> {
+fn check_contributes(ext_id: &str, c: &Contributes, data: &[DataKey]) -> Result<(), ExtError> {
     if c.commands.len() > MAX_CONTRIBUTIONS {
         return Err(err(format!("contributes.commands lists more than {MAX_CONTRIBUTIONS} entries")));
     }
@@ -1474,7 +1510,54 @@ fn check_contributes(c: &Contributes, data: &[DataKey]) -> Result<(), ExtError> 
         icon(&format!("{at}.icon"), b.icon.as_deref())?;
         opt_line(&format!("{at}.text"), b.text.as_deref(), 24)?;
     }
-    check_hide(&c.hide)
+    check_hide(&c.hide)?;
+    check_nav_tabs(ext_id, &c.nav_tabs, &c.nav_pages)
+}
+
+fn check_nav_tabs(ext_id: &str, tabs: &[NavTab], pages: &[NavPage]) -> Result<(), ExtError> {
+    use heronite_package::ui_parts::{check_tab, EXT_ROUTE_PREFIX};
+    if tabs.len() > MAX_CONTRIBUTIONS {
+        return Err(err(format!("contributes.nav_tabs lists more than {MAX_CONTRIBUTIONS} tabs")));
+    }
+    for t in tabs {
+        local_id("contributes.nav_tabs.id", &t.id)?;
+        let at = format!("contributes.nav_tabs.{}", t.id);
+        opt_line(&format!("{at}.label"), t.label.as_deref(), 24)?;
+        icon(&format!("{at}.icon"), t.icon.as_deref())?;
+        if t.route.starts_with(EXT_ROUTE_PREFIX) {
+            let own = format!("{EXT_ROUTE_PREFIX}{ext_id}/");
+            let Some(page) = t.route.strip_prefix(&own) else {
+                return Err(err(format!(
+                    "{at}.route: \"{}\" is not one of this extension's pages; a tab opens a page of Heronite or one of its own, {own}<page id>",
+                    shown(&t.route)
+                )));
+            };
+            if !pages.iter().any(|p| p.id == page) {
+                let ids: Vec<&str> = pages.iter().map(|p| p.id.as_str()).collect();
+                let has = if ids.is_empty() { "it has none".to_owned() } else { format!("it has {}", ids.join(", ")) };
+                return Err(err(format!("{at}.route: \"{}\" names no page of contributes.nav_pages ({has})", shown(&t.route))));
+            }
+            if t.label.is_none() {
+                return Err(err(format!("{at}.label is required for a tab that opens one of the extension's own pages")));
+            }
+        } else if let Err(why) = check_tab(&shown(&t.route)) {
+            let why = if t.route == "collection" {
+                why
+            } else {
+                format!("{why}, or {EXT_ROUTE_PREFIX}{ext_id}/<page id> for one of its own pages")
+            };
+            return Err(err(format!("{at}.route: {why}")));
+        }
+        let when = format!("{at}.when");
+        expression(&when, t.when.as_deref())?;
+        if t.when.as_deref().is_some_and(reads_game) {
+            return Err(err(format!(
+                "{when} reads a game; the header's tabs are the same for every game, so it may read only the extension's data"
+            )));
+        }
+    }
+    unique("contributes.nav_tabs", tabs.iter().map(|t| t.id.as_str()))?;
+    unique("contributes.nav_tabs.route", tabs.iter().map(|t| t.route.as_str()))
 }
 
 fn check_hide(hide: &[HideContribution]) -> Result<(), ExtError> {

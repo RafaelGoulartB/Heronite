@@ -21,6 +21,8 @@ pub enum Contribution {
     /// A part of the interface it hides (`[[contributes.hide]]`, the
     /// target as the local id); switched off, the part shows again.
     Hide,
+    /// A tab in the header (`[[contributes.nav_tabs]]`).
+    NavTab,
 }
 
 /// The slot (the key of `UiState.ext_slots`) and the item id inside it (what `hidden` and `order` hold) of the contribution `local_id` of `ext_id`.
@@ -39,6 +41,7 @@ pub fn contribution_slot(kind: Contribution, ext_id: &str, local_id: &str) -> (&
         Contribution::Widget(WidgetTarget::Shell) => "shell.widgets",
         Contribution::Widget(WidgetTarget::Console) => "console.widgets",
         Contribution::Hide => "ui.hide",
+        Contribution::NavTab => "nav.tabs",
     };
     (slot, format!("ext:{ext_id}.{local_id}"))
 }
@@ -88,7 +91,8 @@ pub fn filter_and_order<T>(slot: &str, items: Vec<(String, T)>) -> Vec<(String, 
     apply_prefs(prefs.as_ref(), items)
 }
 
-fn apply_prefs<T>(prefs: Option<&ExtSlotPrefs>, items: Vec<(String, T)>) -> Vec<(String, T)> {
+/// [`filter_and_order`] with the prefs of one slot given.
+pub fn apply_prefs<T>(prefs: Option<&ExtSlotPrefs>, items: Vec<(String, T)>) -> Vec<(String, T)> {
     let Some(prefs) = prefs else { return items };
     let mut kept: Vec<(String, T)> = items.into_iter().filter(|(k, _)| !prefs.hidden.iter().any(|h| h == k)).collect();
     if !prefs.order.is_empty() {

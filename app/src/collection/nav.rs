@@ -1231,24 +1231,36 @@ impl CollectionView {
             Page::Settings => self.pages.settings.clone(),
             Page::Ext(p) => self.pages.ext.get(&p).cloned(),
         }?;
+        // The header's tabs (`nav_tabs`) are here too, so the way back is
+        // on every page they lead to; the title stays while the page on
+        // screen has no tab among them.
+        let bar = self.page_bar_tabs(window, cx);
+        let squeezed = bar.strip.is_some();
         let header = div()
+            .relative()
             .flex()
             .flex_none()
             .items_center()
             .h(theme::HEADER_H)
             .px(px(12.))
             .gap(px(10.))
-            .child(self.nav_dropdown(cx))
-            .child(
-                div()
-                    .font_family(theme::font_heading())
-                    .text_size(px(17.6))
-                    .font_weight(theme::W_BOLD)
-                    .text_color(theme::page_title())
-                    .child(if pages::stores::is_store_page(self.page) { pages::stores::title() } else { self.page.title() }),
-            )
+            .children(bar.watch)
+            // 6px between the ☰ button and the tabs, as in the Collection's
+            // header, so they stay in place from page to page.
+            .child(div().flex().flex_none().items_center().gap(px(6.)).child(self.nav_dropdown(cx)).children(bar.strip.map(|t| t.el)))
+            .when(bar.title, |d| {
+                d.child(
+                    div()
+                        .when(squeezed, |d| d.min_w_0().truncate())
+                        .font_family(theme::font_heading())
+                        .text_size(px(17.6))
+                        .font_weight(theme::W_BOLD)
+                        .text_color(theme::page_title())
+                        .child(if pages::stores::is_store_page(self.page) { pages::stores::title() } else { self.page.title() }),
+                )
+            })
             .child(window_controls::drag_area(div().id("page-drag").flex_1().h_full(), window))
-            .children(window_controls::controls(window, cx));
+            .children(bar.controls);
         Some(
             div()
                 .absolute()

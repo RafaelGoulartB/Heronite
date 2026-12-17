@@ -6,6 +6,10 @@
 //! Hiding is a matter of looks, not a lock: a hidden Play button does not
 //! stop a launch from elsewhere (an extension that must, vetoes it with
 //! `[permissions.launch] veto`).
+//!
+//! It also holds the names of Heronite's pages ([`Route`]), which an
+//! extension's `[[contributes.nav_tabs]]` and a theme's `[interface] tabs`
+//! put in the header as tabs, and which `app.navigate` opens.
 
 /// What kind of part an id names, for the words that describe it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -152,6 +156,76 @@ pub fn describe(parts: &[UiPart]) -> String {
     sorted.iter().map(|p| p.label()).collect::<Vec<_>>().join(", ")
 }
 
+macro_rules! routes {
+    ($($variant:ident = $id:literal;)*) => {
+        /// A page of Heronite, by the name a header tab (`route = "downloads"`)
+        /// and `app.navigate` use. An extension's own page is
+        /// `ext:<extension id>/<page id>`, which is not one of these.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+        pub enum Route {
+            $($variant,)*
+        }
+
+        impl Route {
+            /// Every page, in the order errors list them.
+            pub const ALL: &'static [Route] = &[$(Route::$variant,)*];
+
+            pub fn id(self) -> &'static str {
+                match self {
+                    $(Route::$variant => $id,)*
+                }
+            }
+        }
+    };
+}
+
+routes! {
+    Collection = "collection";
+    Downloads = "downloads";
+    Stats = "stats";
+    Wine = "wine";
+    Emulators = "emulators";
+    Epic = "epic";
+    Gog = "gog";
+    Amazon = "amazon";
+    Itch = "itch";
+    Steam = "steam";
+    Xbox = "xbox";
+    BattleNet = "battlenet";
+    Ea = "ea";
+    Ubisoft = "ubisoft";
+    Rockstar = "rockstar";
+    Settings = "settings";
+}
+
+impl Route {
+    pub fn parse(id: &str) -> Option<Route> {
+        Route::ALL.iter().copied().find(|r| r.id() == id)
+    }
+}
+
+/// The prefix of an extension's own page in a route.
+pub const EXT_ROUTE_PREFIX: &str = "ext:";
+
+/// The pages a tab may name, for errors: every route but the Collection.
+pub fn tab_routes() -> String {
+    Route::ALL.iter().filter(|r| **r != Route::Collection).map(|r| r.id()).collect::<Vec<_>>().join(", ")
+}
+
+/// Checks a manifest's word for a header tab's page of Heronite: the page,
+/// or what to tell its author. `ext:` routes are the caller's to check (a
+/// theme cannot name one; an extension only its own).
+pub fn check_tab(id: &str) -> Result<Route, String> {
+    match Route::parse(id) {
+        Some(Route::Collection) => Err(
+            "\"collection\" needs no tab: whenever the header shows tabs, Heronite puts the Collection's first by itself, so the user can always get back"
+                .to_owned(),
+        ),
+        Some(route) => Ok(route),
+        None => Err(format!("\"{id}\" is not a page of Heronite; one of: {}", tab_routes())),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -198,5 +272,20 @@ mod tests {
     #[test]
     fn description_is_in_list_order_without_repeats() {
         assert_eq!(describe(&[UiPart::NavDownloads, UiPart::Play, UiPart::Play]), "Play, the Downloads page");
+    }
+
+    #[test]
+    fn tab_routes_name_every_page_but_the_collection() {
+        for &r in Route::ALL {
+            assert_eq!(Route::parse(r.id()), Some(r));
+        }
+        assert_eq!(check_tab("downloads"), Ok(Route::Downloads));
+        assert_eq!(check_tab("settings"), Ok(Route::Settings));
+        let e = check_tab("collection").unwrap_err();
+        assert!(e.contains("needs no tab") && e.contains("first by itself"), "{e}");
+        let e = check_tab("library").unwrap_err();
+        assert!(e.contains("\"library\" is not a page of Heronite; one of: downloads, stats,"), "{e}");
+        assert!(e.ends_with("rockstar, settings") && !e.contains("collection"), "{e}");
+        assert!(check_tab("ext:x/y").is_err(), "an extension's page is the caller's to check");
     }
 }

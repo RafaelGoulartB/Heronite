@@ -39,7 +39,7 @@ const DOT: f32 = 8.;
 /// Between a label's dimmed kind ("by") and its value.
 const KIND_GAP: f32 = 4.;
 const PRESET_LABEL_MAX: f32 = 160.;
-const TOGGLE_W: f32 = 24.;
+pub(super) const TOGGLE_W: f32 = 24.;
 const TOGGLE_ICON: f32 = 20.;
 /// Out in about 130ms, back in about 300ms, without overshoot.
 const REVEAL: SpringConfig = SpringConfig::new(1300., 72., 1.);
