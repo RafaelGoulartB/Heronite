@@ -21,7 +21,9 @@ pub enum HubEvent {
     OpenReview(ReviewRequest),
     OpenAttention,
     OpenSettings,
-    SourceDownloaded,
+    /// Settings rereads the row after every attempt. Only a successful
+    /// download, refresh or removal names a source to invalidate.
+    SourceDownloaded(Option<String>),
     OpenSources(crate::dialogs::extensions::SourcesRequest),
     ExtensionsChanged,
 }
@@ -446,6 +448,32 @@ impl MetadataHub {
             .ok();
         })
         .detach();
+    }
+
+    /// Deliver committed index changes even if the originating console
+    /// worker goes away between publication and its next UI update.
+    pub(crate) fn watch_physical_upgrades(&mut self, cx: &mut Context<Self>) -> UnboundedSender<()> {
+        let (tx, mut rx) = unbounded();
+        cx.spawn(async move |this, cx| {
+            while let Some(()) = rx.next().await {
+                if this
+                    .update(cx, |this, cx| {
+                        // Clear a finished mirror before subscribers redraw.
+                        let id = heronite_metadata::launchbox::SOURCE;
+                        if let Some(row) = this.source_downloads.get_mut(id) {
+                            row.reconcile_mirror(this.service.source_download_progress(id));
+                        }
+                        cx.emit(HubEvent::SourceDownloaded(Some(id.into())));
+                        cx.notify();
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
+        tx
     }
 
     fn refresh_source_downloads(&mut self, cx: &mut Context<Self>) {

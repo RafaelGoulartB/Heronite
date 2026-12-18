@@ -36,6 +36,17 @@ fn every_row_is_unique_and_named_in_launchbox() {
 }
 
 #[test]
+fn launchbox_platforms_for_resolved_system_ids() {
+    for p in PLATFORMS {
+        assert_eq!(launchbox_platforms_for_system(p.id), p.names_in(Database::LaunchBox), "{}", p.id);
+    }
+    assert_eq!(launchbox_platforms_for_system("nintendo_gameboycolor"), ["Nintendo Game Boy Color"]);
+    for id in ["gbc", "Nintendo Game Boy Color", "custom-handheld"] {
+        assert!(launchbox_platforms_for_system(id).is_empty(), "{id}");
+    }
+}
+
+#[test]
 fn the_platform_of_real_entries() {
     let catalog = entry(Some("nintendo_super_nes"), Some("RetroArch"), "/roms/Super Metroid (Japan, USA) (En,Ja).sfc", None);
     assert_eq!(id(&catalog, &[]), Some("nintendo_super_nes"));

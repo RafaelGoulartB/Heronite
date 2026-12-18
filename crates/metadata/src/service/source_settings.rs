@@ -1,6 +1,7 @@
 //! Settings → Metadata's entry points: the rows of the sources and the changes to them.
 
 use std::collections::HashMap;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -140,7 +141,19 @@ impl MetadataService {
     /// source is on or not: the user asked. Blocking; one download per
     /// source at a time. Its progress: [`Self::source_download_progress`].
     pub fn download_source(&self, id: &str) -> Result<()> {
-        let progress = Arc::new(DownloadProgress::new());
+        self.with_source_download(id, Arc::new(DownloadProgress::new()), |progress| {
+            let ctx = SourceContext::new(&self.paths, &self.http);
+            self.sources().download(&ctx, id, progress)
+        })
+    }
+
+    /// Exclusive per source. Each caller owns only its own cancellation handle.
+    pub(super) fn with_source_download(
+        &self,
+        id: &str,
+        progress: Arc<DownloadProgress>,
+        run: impl FnOnce(&DownloadProgress) -> Result<()>,
+    ) -> Result<()> {
         {
             let mut running = self.downloads.lock();
             if running.contains_key(id) {
@@ -148,8 +161,7 @@ impl MetadataService {
             }
             running.insert(id.to_owned(), progress.clone());
         }
-        let ctx = SourceContext::new(&self.paths, &self.http);
-        let result = self.sources().download(&ctx, id, &progress);
+        let result = run(&progress);
         self.downloads.lock().remove(id);
         result
     }
@@ -167,8 +179,17 @@ impl MetadataService {
     /// Asks the download of `id` to stop; what is in use stays.
     pub fn cancel_source_download(&self, id: &str) {
         if let Some(p) = self.downloads.lock().get(id) {
+            if id == crate::launchbox::SOURCE {
+                self.physical_upgrade_declined.store(true, Ordering::Relaxed);
+            }
             p.cancel();
         }
+    }
+
+    /// Lets cart and disc lookups upgrade an old LaunchBox index again, after
+    /// the user downloads it or turns the console option back on.
+    pub fn allow_physical_media_upgrade(&self) {
+        self.physical_upgrade_declined.store(false, Ordering::Relaxed);
     }
 
     /// Frees the space the database of `id` takes; the source waits for a

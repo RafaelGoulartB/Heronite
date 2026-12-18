@@ -29,7 +29,7 @@ use crate::providers::{fetch_playnite_metadata, metadata_from_store_game, Playni
 use crate::steam::{self, SteamState};
 use crate::steam_name;
 use crate::types::{release_year, ArtKind, Lookup, MatchedBy, MetadataCandidate, SourceHit};
-pub(crate) use launchbox_source::box_regions;
+pub(crate) use launchbox_source::{box_regions, physical_regions};
 use launchbox_source::{region_label, LaunchBoxSource};
 use libretro_source::LibretroSource;
 
@@ -43,7 +43,7 @@ const LIBRETRO: &str = libretro::SOURCE;
 
 mod launchbox_source;
 mod libretro_source;
-const BOX_REGION: &str = "boxRegion";
+pub(crate) const BOX_REGION: &str = "boxRegion";
 const PC_GAMES: &str = "pcGames";
 const BY_NAME: &str = "byName";
 

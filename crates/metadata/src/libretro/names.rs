@@ -81,6 +81,14 @@ fn is_region_group(group: &str) -> bool {
     group.split(',').map(str::trim).all(|part| REGIONS.contains(&part))
 }
 
+/// The single region explicitly tagged in a No-Intro or Redump filename.
+/// A multi-region release has no unique region to prefer.
+pub(crate) fn single_rom_region(file: &str) -> Option<&str> {
+    let mut groups = split(strip_extension(file)).groups.into_iter().filter(|group| is_region_group(group));
+    let region = groups.next()?.trim();
+    (groups.next().is_none() && !region.contains(',') && region != "Unknown").then_some(region)
+}
+
 fn is_language_group(group: &str) -> bool {
     group.split(',').map(str::trim).all(|part| {
         let (code, script) = part.split_once('-').map_or((part, None), |(c, s)| (c, Some(s)));
@@ -212,6 +220,23 @@ mod tests {
             ("Is it a/b? <yes>|\"no\" `x` \\", "Is it a_b_ _yes___no_ _x_ _"),
         ] {
             assert_eq!(file_name(dump), file, "{dump}");
+        }
+    }
+
+    #[test]
+    fn unique_region_of_a_release_ignores_language_and_revision_tags() {
+        for (file, region) in [
+            ("Game (Japan) (En,Ja) (Rev 2).gba", Some("Japan")),
+            ("Game (USA) [!].nes", Some("USA")),
+            ("Game (Europe) (Disc 2).chd", Some("Europe")),
+            ("Game (Japan, USA).sfc", None),
+            ("Game (Europe) (Japan).sfc", None),
+            ("Game (En,Fr).iso", None),
+            ("Game [USA].nes", None),
+            ("Game (Unknown).gba", None),
+            ("Game.nes", None),
+        ] {
+            assert_eq!(single_rom_region(file), region, "{file}");
         }
     }
 

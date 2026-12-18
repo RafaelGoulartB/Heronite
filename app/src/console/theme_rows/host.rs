@@ -134,6 +134,12 @@ pub fn change<H: Host>(h: &mut H, cmd: &Command, cx: &mut Context<H>) -> bool {
         }
         // The controller's, not the theme's: no Undo step.
         "controls.glyphs" | "controls.confirm" => themes::update(&app, |p| p.controller = probe.controller),
+        "appearance.physical_media_logos" => {
+            if probe.show_physical_media_logos {
+                allow_physical_media_upgrade(cx);
+            }
+            themes::update(&app, |p| p.show_physical_media_logos = probe.show_physical_media_logos)
+        }
         _ => {
             st.remember(cmd);
             let data = &st.data;
@@ -158,6 +164,14 @@ fn preview_sound(app: &AppPaths, id: &str, theme: &ConsoleTheme) {
     }
     let sound = if id == "controls.sound_volume" { sound::Sound::Move } else { sound::Sound::Confirm };
     sound::preview(&app.cache, sound, sound::Settings::of(c));
+}
+
+/// Turning cart and disc art on again lifts an earlier cancel of the LaunchBox upgrade.
+fn allow_physical_media_upgrade<H: Host>(cx: &mut Context<H>) {
+    use crate::dialogs::metadata_update::hub::{hub, HubGlobal};
+    if cx.has_global::<HubGlobal>() {
+        hub(cx).read(cx).service.allow_physical_media_upgrade();
+    }
 }
 
 /// The theme now draws a cover family the one before did not: the line under the rows says how many games lack it, or that their download started (console mode's idiom of the Cover aspect notice).

@@ -1,3 +1,5 @@
+mod physical;
+
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -7,8 +9,11 @@ use gpui_kit::{RenderImage, SharedString, Window};
 use heronite_data::AppPaths;
 use heronite_images::{Decoded, ImageError, Loader, LoaderConfig, Opts, Request, RequestKey, Variant};
 
-/// A finished load: texture id, request generation, result.
-pub type Loaded = (SharedString, u64, Result<Arc<Decoded>, ImageError>);
+/// Results from the shared loader and the optional physical logo worker.
+pub enum Loaded {
+    Texture(SharedString, u64, heronite_images::LoadResult),
+    PhysicalSourcesChanged { id: SharedString, generation: u64, foreground: bool },
+}
 
 /// Converts the data layer's chain (which ends with the bundled placeholder marker) to the loader's.
 pub fn to_chain(chain: &[heronite_data::ImageRef]) -> Vec<heronite_images::ImageRef> {
@@ -145,12 +150,14 @@ fn kept_by_count(id: &str) -> bool {
 
 pub struct ImageStore {
     loader: Loader,
+    physical: physical::PhysicalLogos,
     tx: UnboundedSender<Loaded>,
     ready: HashMap<SharedString, (Arc<RenderImage>, usize)>,
     order: VecDeque<SharedString>,
     bytes: usize,
-    /// Loads in flight, their generation and the loader's key: a result whose generation is no longer here was [`invalidate`](Self::invalidate)d and is dropped.
-    pending: HashMap<SharedString, (u64, RequestKey)>,
+    /// Ignore results whose generation was invalidated. Physical jobs use
+    /// a cancellation flag instead of the shared loader's request key.
+    pending: HashMap<SharedString, (u64, Option<RequestKey>)>,
     next_gen: u64,
     failed: HashSet<SharedString>,
     evicted: Vec<Arc<RenderImage>>,
@@ -174,6 +181,7 @@ impl ImageStore {
         let (tx, rx) = unbounded();
         let store = Self {
             loader,
+            physical: Default::default(),
             tx,
             ready: HashMap::new(),
             order: VecDeque::new(),
@@ -187,6 +195,20 @@ impl ImageStore {
             recheck: HashSet::new(),
         };
         (store, rx)
+    }
+
+    fn ready_image(&mut self, id: &SharedString) -> Option<Arc<RenderImage>> {
+        if let Some((img, _)) = self.ready.get(id) {
+            self.used.insert(id.clone(), Instant::now());
+            if self.order.back() != Some(id) {
+                if let Some(pos) = self.order.iter().position(|k| k == id) {
+                    self.order.remove(pos);
+                }
+                self.order.push_back(id.clone());
+            }
+            return Some(img.clone());
+        }
+        None
     }
 
     /// Returns the texture if ready (and marks it recently used), otherwise queues the load once.
@@ -208,15 +230,8 @@ impl ImageStore {
             }
             fresh = Some(next);
         }
-        if let Some((img, _)) = self.ready.get(id) {
-            self.used.insert(id.clone(), Instant::now());
-            if self.order.back() != Some(id) {
-                if let Some(pos) = self.order.iter().position(|k| k == id) {
-                    self.order.remove(pos);
-                }
-                self.order.push_back(id.clone());
-            }
-            return Some(img.clone());
+        if let Some(img) = self.ready_image(id) {
+            return Some(img);
         }
         if self.pending.contains_key(id) || self.failed.contains(id) {
             return None;
@@ -236,13 +251,20 @@ impl ImageStore {
         let tx = self.tx.clone();
         let key = id.clone();
         let req_key = self.loader.submit(Request { chain, width, height, variant, priority }, move |res| {
-            let _ = tx.unbounded_send((key, generation, res));
+            let _ = tx.unbounded_send(Loaded::Texture(key, generation, res));
         });
-        self.pending.insert(id.clone(), (generation, req_key));
+        self.pending.insert(id.clone(), (generation, Some(req_key)));
         None
     }
 
-    pub fn on_loaded(&mut self, (id, generation, res): Loaded) {
+    pub fn on_loaded(&mut self, loaded: Loaded) {
+        let (id, generation, res) = match loaded {
+            Loaded::Texture(id, generation, res) => (id, generation, res),
+            Loaded::PhysicalSourcesChanged { id, generation, foreground } => {
+                self.physical_sources_changed(&id, generation, foreground);
+                return;
+            }
+        };
         log::debug!("image loaded {id}: {}", if res.is_ok() { "ok" } else { "err" });
         if self.pending.get(&id).map(|(g, _)| *g) != Some(generation) {
             return;
@@ -261,11 +283,18 @@ impl ImageStore {
                 }
                 self.bytes += size;
                 self.used.insert(id.clone(), Instant::now());
-                self.order.push_back(id);
+                self.order.push_back(id.clone());
+                if self.physical.entries_contain(&id) {
+                    self.bound_physical_textures();
+                }
                 self.evict();
             }
             Err(err) => {
                 log::debug!("image {id}: {err}");
+                if self.physical.entries_contain(&id) {
+                    self.remove(&id);
+                    self.order.retain(|item| item != &id);
+                }
                 self.failed.insert(id);
             }
         }
@@ -358,13 +387,14 @@ impl ImageStore {
         self.used.retain(|k, _| !hit(k));
         self.order.retain(|k| !hit(k));
         self.failed.retain(|k| !hit(k));
+        self.physical.forget(hit);
         self.sources.retain(|k, _| !hit(k));
         self.recheck.retain(|k| !hit(k));
-        let stale: Vec<RequestKey> = self.pending.iter().filter(|(k, _)| hit(k)).map(|(_, (_, key))| *key).collect();
+        let stale: Vec<RequestKey> = self.pending.iter().filter(|(k, _)| hit(k)).filter_map(|(_, (_, key))| *key).collect();
         self.pending.retain(|k, _| !hit(k));
         for key in stale {
             // The same load another id still waits for goes on.
-            if !self.pending.values().any(|(_, k)| *k == key) {
+            if !self.pending.values().any(|(_, k)| *k == Some(key)) {
                 self.loader.cancel(key);
             }
         }
@@ -386,7 +416,10 @@ impl ImageStore {
     /// Forgets the failed loads so they are tried again (e.g. after the library changed on disk).
     pub fn clear_failed(&mut self) {
         for id in std::mem::take(&mut self.failed) {
-            if !self.ready.contains_key(&id) && !self.pending.contains_key(&id) {
+            // Derived images have their own retry interval and source-stamp watcher.
+            if self.physical.entries_contain(&id) {
+                self.failed.insert(id);
+            } else if !self.ready.contains_key(&id) && !self.pending.contains_key(&id) {
                 self.sources.remove(&id);
                 self.recheck.remove(&id);
             }
@@ -414,8 +447,8 @@ mod tests {
         let decoded = Decoded { width: side, height: side, bgra: vec![0; (side * side * 4) as usize] };
         s.next_gen += 1;
         let generation = s.next_gen;
-        s.pending.insert(id.into(), (generation, RequestKey(0)));
-        s.on_loaded((id.into(), generation, Ok(Arc::new(decoded))));
+        s.pending.insert(id.into(), (generation, Some(RequestKey(0))));
+        s.on_loaded(Loaded::Texture(id.into(), generation, Ok(Arc::new(decoded))));
         s.used.insert(id.into(), Instant::now() - IN_USE * 2);
     }
 

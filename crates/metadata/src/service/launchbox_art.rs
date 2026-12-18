@@ -1,21 +1,106 @@
 //! LaunchBox's pictures of one game for the Covers dialog: every region's box art (those of the
 //! slot's shape first) and its background.
 
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+
 use anyhow::Result;
-use heronite_data::source_prefs::is_on;
+use heronite_data::models::MetadataSettings;
+use heronite_data::source_prefs::{is_on, option};
+use heronite_data::CollectionGame;
+use heronite_i18n::Lang;
 
 use super::MetadataService;
 use crate::launchbox::{self, index::LbGame, map as lb_map};
 use crate::record;
 use crate::rom_names::match_key;
-use crate::sources::{box_regions, SourceContext};
+use crate::sources::{box_regions, physical_regions, DownloadProgress, SourceContext, BOX_REGION};
 use crate::store::get_game_metadata;
 use crate::types::{ArtImages, ArtKind, MetadataApplyArgs, RegionImage};
 
 const MAX_PICTURES: usize = 24;
 const AT_ONCE: usize = 6;
 
+/// Everything that can affect a visible game's physical artwork lookup.
+/// A request owns this snapshot, so a later language or settings change cannot
+/// cause an old request to return candidates for a different identity.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct PhysicalMediaLookup {
+    pub game_key: String,
+    system_id: String,
+    match_id: String,
+    lang: Lang,
+    rom: Option<String>,
+    regions: Vec<String>,
+}
+
+impl PhysicalMediaLookup {
+    pub fn new(game: &CollectionGame, system_id: &str, settings: &MetadataSettings, lang: Lang) -> Option<Self> {
+        if game.launch_kind.as_deref() != Some("emulator") || !is_on(settings, launchbox::SOURCE) {
+            return None;
+        }
+        if crate::platforms::launchbox_platforms_for_system(system_id).is_empty() {
+            return None;
+        }
+        let md = game.metadata.as_deref()?;
+        if record::is_not_on(md, launchbox::SOURCE) {
+            return None;
+        }
+        let matched = record::source_match(md, launchbox::SOURCE).filter(|m| m.is_sure() && m.id.parse::<i64>().is_ok_and(|id| id > 0))?;
+        let rom = game.meta.as_deref().and_then(crate::platforms::rom_file);
+        let preference = option(settings, launchbox::SOURCE, BOX_REGION);
+        let preference = preference.as_ref().and_then(serde_json::Value::as_str).unwrap_or(lb_map::AUTO_REGION);
+        let regions = physical_regions(preference, lang, rom.as_deref());
+        Some(Self { game_key: game.key.clone(), system_id: system_id.into(), match_id: matched.id, lang, rom, regions })
+    }
+}
+
 impl MetadataService {
+    /// The lookup owns its progress, even while queued. Report a new index
+    /// only after relinquishing the download slot, so observers can use it.
+    pub fn launchbox_physical_media_for(
+        &self,
+        lookup: &PhysicalMediaLookup,
+        allow_network: bool,
+        progress: Arc<DownloadProgress>,
+        installed: impl FnOnce(),
+    ) -> Vec<String> {
+        if progress.cancelled() || !self.source_on(launchbox::SOURCE) {
+            return Vec::new();
+        }
+        let upgrade_due = || self.launchbox.physical_media_upgrade_due(&self.paths, &lookup.match_id, &lookup.system_id);
+        let declined = self.physical_upgrade_declined.load(Ordering::Relaxed);
+        if allow_network && !declined && upgrade_due() {
+            // Only serialize lookup-owned upgrades. Manual downloads retain
+            // their independent cancellation handles and never wait here.
+            let guard = self.physical_upgrade.lock();
+            let mut published = false;
+            let result = self.with_source_download(launchbox::SOURCE, progress.clone(), |progress| {
+                if progress.cancelled() || !self.source_on(launchbox::SOURCE) || !upgrade_due() {
+                    return Ok(());
+                }
+                self.launchbox.download_index(&self.paths, &self.http, progress, Some(&mut published))
+            });
+            drop(guard);
+            if published {
+                installed();
+            }
+            if let Err(err) = result {
+                if !crate::sources::download::is_cancelled(&err) {
+                    log::info!("LaunchBox physical artwork index refresh: {err:#}");
+                }
+            }
+        }
+        if progress.cancelled() {
+            return Vec::new();
+        }
+        self.launchbox
+            .physical_media_files(&self.paths, &lookup.match_id, &lookup.system_id, &lookup.regions)
+            .iter()
+            .map(|file| lb_map::image_url(&self.http.endpoints.launchbox_images, file))
+            .collect()
+    }
+
     /// The Covers dialog's search for `game`: [`Self::search_game_images`] of `query`, plus
     /// LaunchBox's pictures apart.
     pub fn search_game_art_images(&self, game: &MetadataApplyArgs, typed: &str, query: &str, kind: ArtKind) -> Result<ArtImages> {
