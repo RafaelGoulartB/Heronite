@@ -69,6 +69,7 @@ impl CollectionView {
                     .child(self.vm_only(cx))
                     .child(self.vm_categories(cx))
                     .child(self.vm_filter_by(cx))
+                    .children(self.vm_extensions(cx))
                     .child(self.vm_block_head(super::blocks::organize_block()))
                     .child(self.vm_sort(d, cx))
                     .child(self.vm_group(d, cx))
@@ -532,7 +533,8 @@ pub(super) fn control_hover() -> Hsla {
 }
 
 /// A section's label row (room for an action on the right).
-pub(super) fn section_head(label: &'static str) -> Div {
+pub(super) fn section_head(label: impl Into<SharedString>) -> Div {
+    let label: SharedString = label.into();
     div().flex().items_center().justify_between().px(px(4.)).text_size(px(11.5)).text_color(theme::text_dim()).child(label.to_uppercase())
 }
 

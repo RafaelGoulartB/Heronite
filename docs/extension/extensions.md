@@ -155,6 +155,9 @@ refused there ("cannot move the granted root folder itself").
 | `nav_tabs` | tabs in the header that open a page of Heronite or one of its own `nav_pages` (below) |
 | `keybindings` | keyboard shortcuts of the desktop that run its `commands` (below) |
 | `search` | a search of its own in the command palette, answered by `onSearch` (below) |
+| `collections` | collections of the desktop Collection's filters, each the games of a list it publishes with `data.publishList` (below) |
+| `filters` | filters of the desktop Collection on a game-scoped `bool`, `enum` or `status` `[[data]]` key (below) |
+| `sorts` | sort orders of the desktop Collection on a game-scoped `number` or `string` `[[data]]` key (below) |
 
 ### Hiding parts of Heronite
 
@@ -512,6 +515,135 @@ ones refuse the manifest, as they refuse any key they do not know. An
 extension that should also install there ships without it (a command can
 open a surface with a search field of its own); a later version adds the
 search once that release is out.
+
+### Collections, filters and sort orders
+
+What an extension knows about the user's games ("playable on a handheld",
+"on sale", "friends play this", "in my backlog plan") can be a way to look
+at the library on the desktop: a collection to pick in the Collection's
+filters, a filter, a sort order. All three show what the extension
+publishes already ([Publishing data](#publishing-data)); none needs a
+permission or a host call of its own.
+
+```toml
+[[data]]
+key = "handheld"
+scope = "game"
+type = "enum"
+values = ["verified", "playable", "unsupported"]
+
+[[data]]
+key = "coop"
+scope = "game"
+type = "bool"
+
+[[data]]
+key = "hours"
+scope = "game"
+type = "number"
+
+[[contributes.collections]]
+id = "plan"
+label = "Backlog plan"
+icon = "list"                # optional
+from = "plan"                # a list the script publishes with data.publishList
+when = "data.ready"          # optional, the extension's own global data only
+
+[[contributes.filters]]
+id = "handheld"
+label = "Handheld"
+from = "handheld"            # a [[data]] key with scope = "game": bool, enum or status
+
+[[contributes.filters]]
+id = "coop"
+label = "Co-op"
+from = "coop"
+
+[[contributes.sorts]]
+id = "hours-to-beat"
+label = "Hours to beat"
+from = "hours"               # a [[data]] key with scope = "game": number or string
+```
+
+The script feeds them as it feeds the rest of what it publishes:
+
+```js
+export async function onEvent({ name }, ctx) {
+  if (name !== "startup") return;
+  const plan = await myBacklog(ctx);                     // [{ key, hours, handheld, coop }, ...]
+  await ctx.call("data.publishList", { list: "plan", gameKeys: plan.map((g) => g.key) });
+  for (const g of plan) {
+    await ctx.call("data.setGame", { gameKey: g.key, key: "hours", value: g.hours ?? null });
+    await ctx.call("data.setGame", { gameKey: g.key, key: "handheld", value: g.handheld ?? null });
+    await ctx.call("data.setGame", { gameKey: g.key, key: "coop", value: g.coop === true });
+  }
+}
+```
+
+- `id` is an id as the other contributions' and is given once per kind;
+  `label` (at most 40 characters) is required; `icon` (a collection's only)
+  takes the names the other contributions take. At most 16 of each kind.
+- A collection's `from` is a list id as `data.publishList` takes it
+  (lowercase letters, digits, `-`, `_` and `.`, at most 64 characters). A
+  filter's and a sort order's `from` names a `[[data]]` key of the manifest
+  with `scope = "game"`: a filter takes a `bool`, `enum` or `status` key, a
+  sort order a `number` or `string` key; another type, a global key and a
+  key the manifest does not declare are errors that say which.
+- `when` takes the expressions of the other contributions, read against
+  the extension's own global data (`data.set`): it is offered while it
+  holds. It never reads a game (`game.installed` is refused).
+- It needs no permission. The installer and `heronite-rs ext check` list
+  them with the other contributions ("Adds 2 collections to the library's
+  filters", "Adds 1 filter to the library's filters", "Adds 1 sort order to
+  the library's sort menu").
+
+What the user sees: the Collection's View menu (the filter button beside
+the search field) has a block of its own for the extensions under its
+Filter part, headed by each extension's name: a collection is a pill with
+its icon and its number of games, a `bool` filter a switch ("Co-op"), and
+an `enum` or `status` filter a row of choices, "Any" and one per value,
+labelled by the value title-cased ("Verified", "Playable", "Unsupported";
+for a `status`, each text the games have now). The View menu's search finds
+them too (`extension: hand`), and the command palette has an entry for
+each ("Filter Capability Test: Backlog plan", "Filter Handheld: Verified",
+"Sort by Hours to beat"). What is on shows as a chip in the header, like any
+other filter, and combines with the others as a smart category does: a
+collection is one of the picked categories (a game in any of them shows),
+a filter must hold as the search, the statuses and the other filters must.
+
+A collection shows the games of its list the library has and shows: a key
+the library does not know, or a game hidden from view, is left out. An empty
+or unpublished list is a collection of 0 games. A sort order is one more
+entry of the sort menus (the View menu's "More" list and the quick
+toolbar's), under the extension's name, after Heronite's own; it turns
+around with the direction button ("Lowest first", "Highest first" for a
+number, "A → Z" for a string), and the games without a value come last both
+ways. Picking a collection while no other collection, smart category or
+category is picked sorts the Collection "As listed", the list's own order,
+until the user picks another sort or another collection.
+
+Picks are kept as a smart category's are, across restarts and in the saved
+views (`ui-state.json`: a collection in `smartGroups` as
+`ext:<extension id>.<collection id>`, a filter in `extFilters` as
+`{ "ext:<extension id>.<filter id>": "<value>" }`, `"true"` for a `bool`,
+a sort order in `extSort`, `"listed"` for "As listed"). When the extension
+is turned off, removed or stopped after errors, in safe mode, and when the
+user switches one off in Settings → Extensions → the extension → UI &
+Activity (each has a switch there), its picks are dropped, on screen and in
+the saved views, as a deleted smart category's are: the Collection never
+stays filtered by something the user cannot see. Console mode keeps its
+`console_shelves` and shows none of these.
+
+The extension learns nothing from them: it is not told when the user picks
+its collection, filter or sort order, and nothing of what is picked reaches
+it.
+
+`[[contributes.collections]]`, `[[contributes.filters]]` and
+`[[contributes.sorts]]` are new in the Heronite release after 2.2; older
+ones refuse the manifest, as they refuse any key they do not know. An
+extension that should also install there ships without them (a
+`console_shelves` entry shows the same list in console mode there); a later
+version adds them once that release is out.
 
 ### Route names
 
@@ -1159,8 +1291,12 @@ Who reads them:
   covers only the global ones.
 - **Console mode**: a `console_shelves` entry shows the games of the list
   `data.publishList` published under its `id`, in that order (the games the
-  library does not have, or does not show, are left out). Nothing else reads
-  a list.
+  library does not have, or does not show, are left out).
+- **The desktop Collection**: a `collections` entry shows the games of the
+  list its `from` names, a `filters` entry filters by a game-scoped `bool`,
+  `enum` or `status` key and a `sorts` entry sorts by a game-scoped `number`
+  or `string` key ([Collections, filters and sort orders](#collections-filters-and-sort-orders)).
+  Nothing else reads a list.
 
 A `list` or `status` value is nothing to a condition or a theme's text; an
 `enum` reads as its text. Every theme and every extension's expression can

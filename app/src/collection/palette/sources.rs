@@ -126,6 +126,10 @@ pub(crate) enum ViewCmd {
     SmartCategory(String),
     ManageCategories,
     NewSmartCategory,
+    /// Sets an extension's filter (its id) to a value, or clears it.
+    ExtFilter(String, Option<String>),
+    /// Sorts by an extension's order (its id, or "As listed").
+    ExtSort(String),
 }
 
 /// What the preview pane shows of a game, besides [`GameBits`].
@@ -746,6 +750,7 @@ pub(super) fn view_entries(ui: &UiState, facets: &FacetOptions, categories: &Cat
         "reset filters facets limpar filtros redefinir",
     );
     if !ui.facet_filters.is_active()
+        && ui.ext_filters.is_empty()
         && ui.categories.is_empty()
         && ui.statuses.is_empty()
         && ui.smart_groups.is_empty()

@@ -321,3 +321,27 @@ fn searches_are_a_contribution_that_needs_no_approval() {
     let items = summary(&parse(&two).unwrap());
     assert_eq!(items.iter().find(|i| i.key == "contributes.search").unwrap().title, "Adds 2 searches to the command palette");
 }
+
+#[test]
+fn collections_filters_and_sorts_are_contributions_that_need_no_approval() {
+    let base = "api = 1\nid = \"views\"\nname = \"Views\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n\
+                [[data]]\nkey = \"coop\"\nscope = \"game\"\ntype = \"bool\"\n[[data]]\nkey = \"hours\"\nscope = \"game\"\ntype = \"number\"\n";
+    let views = format!(
+        "{base}\n[[contributes.collections]]\nid = \"plan\"\nlabel = \"Plan\"\nfrom = \"plan\"\n\
+         [[contributes.collections]]\nid = \"sale\"\nlabel = \"On sale\"\nfrom = \"sale\"\n\
+         [[contributes.filters]]\nid = \"coop\"\nlabel = \"Co-op\"\nfrom = \"coop\"\n\
+         [[contributes.sorts]]\nid = \"hours\"\nlabel = \"Hours to beat\"\nfrom = \"hours\"\n"
+    );
+    let m = parse(&views).unwrap();
+    let items = summary(&m);
+    let line = |key: &str| {
+        let item = items.iter().find(|i| i.key == key).unwrap();
+        assert_eq!((item.kind, item.level), (ItemKind::Contribution, RiskLevel::Low), "{key}");
+        item.title.clone()
+    };
+    assert_eq!(line("contributes.collections"), "Adds 2 collections to the library's filters");
+    assert_eq!(line("contributes.filters"), "Adds 1 filter to the library's filters");
+    assert_eq!(line("contributes.sorts"), "Adds 1 sort order to the library's sort menu");
+    assert_eq!(risk_level(&m), RiskLevel::Low);
+    assert!(!PermissionDiff::between(&parse(base).unwrap(), &m).needs_approval(), "they read only what the extension publishes already");
+}

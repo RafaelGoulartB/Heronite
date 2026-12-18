@@ -774,6 +774,56 @@ pub struct SearchContribution {
     pub when: Option<String>,
 }
 
+/// `[[contributes.collections]]`: a collection of the desktop Collection's
+/// filters whose games are the list the script publishes under `from`
+/// (`data.publishList`), in its order. The user can switch each off in
+/// Settings → Extensions → UI & Activity.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CollectionContribution {
+    pub id: String,
+    pub label: String,
+    #[serde(default)]
+    pub icon: Option<String>,
+    /// The id of a list of `data.publishList`.
+    pub from: String,
+    /// Offered only while this holds, read against the extension's own
+    /// global data (never a game's).
+    #[serde(default)]
+    pub when: Option<String>,
+}
+
+/// `[[contributes.filters]]`: a filter of the desktop Collection on a
+/// game-scoped `[[data]]` key `from`: a `bool` key is one switch, an `enum`
+/// or `status` key one choice per value. The user can switch each off in
+/// Settings → Extensions → UI & Activity.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilterContribution {
+    pub id: String,
+    pub label: String,
+    pub from: String,
+    /// Offered only while this holds, read against the extension's own
+    /// global data (never a game's).
+    #[serde(default)]
+    pub when: Option<String>,
+}
+
+/// `[[contributes.sorts]]`: a sort order of the desktop Collection on a
+/// game-scoped `number` or `string` `[[data]]` key `from`. The user can
+/// switch each off in Settings → Extensions → UI & Activity.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SortContribution {
+    pub id: String,
+    pub label: String,
+    pub from: String,
+    /// Offered only while this holds, read against the extension's own
+    /// global data (never a game's).
+    #[serde(default)]
+    pub when: Option<String>,
+}
+
 /// When a [`Moment`] happens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -856,6 +906,12 @@ pub struct Contributes {
     pub keybindings: Vec<KeyBinding>,
     #[serde(default)]
     pub search: Vec<SearchContribution>,
+    #[serde(default)]
+    pub collections: Vec<CollectionContribution>,
+    #[serde(default)]
+    pub filters: Vec<FilterContribution>,
+    #[serde(default)]
+    pub sorts: Vec<SortContribution>,
 }
 
 impl Contributes {
@@ -1224,6 +1280,7 @@ pub fn parse(text: &str) -> Result<Manifest, ExtError> {
     check_contributes(&id, &contributes, &data)?;
     check_keybindings(&mut contributes)?;
     check_search(&contributes.search)?;
+    crate::library_views::check(&contributes, &data)?;
     if activation.contains(&ActivationEvent::Uri) && !contributes.uri {
         return Err(err("activation.on has uri, but [contributes] uri is not true"));
     }
@@ -1739,7 +1796,7 @@ fn check_hide(hide: &[HideContribution]) -> Result<(), ExtError> {
 
 /// Whether an expression names a game's flag (`game.installed`), as opposed
 /// to a key that merely ends in `game.`.
-fn reads_game(expr: &str) -> bool {
+pub(crate) fn reads_game(expr: &str) -> bool {
     expr.match_indices("game.")
         .any(|(i, _)| expr[..i].chars().next_back().is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '_' || c == '.')))
 }

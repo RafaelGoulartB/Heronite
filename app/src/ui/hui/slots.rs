@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::RwLock;
 
 use heronite_data::ui_state::ExtSlotPrefs;
@@ -33,6 +34,12 @@ pub enum Contribution {
     /// (`[[contributes.nav_pages]] replaces`, the route as the local id);
     /// switched off, Heronite's own page is back.
     Replace,
+    /// A collection of the Collection's filters (`[[contributes.collections]]`).
+    Collection,
+    /// A filter of the Collection (`[[contributes.filters]]`).
+    Filter,
+    /// A sort order of the Collection (`[[contributes.sorts]]`).
+    Sort,
 }
 
 /// The slot (the key of `UiState.ext_slots`) and the item id inside it (what `hidden` and `order` hold) of the contribution `local_id` of `ext_id`.
@@ -55,6 +62,9 @@ pub fn contribution_slot(kind: Contribution, ext_id: &str, local_id: &str) -> (&
         Contribution::KeyBinding => "keybindings",
         Contribution::Search => "palette.search",
         Contribution::Replace => "nav.replace",
+        Contribution::Collection => "collection.collections",
+        Contribution::Filter => "collection.filters",
+        Contribution::Sort => "collection.sorts",
     };
     (slot, format!("ext:{ext_id}.{local_id}"))
 }
@@ -66,6 +76,14 @@ pub fn widget_slots(ext_id: &str, widget_id: &str, targets: &[WidgetTarget]) -> 
 
 /// What the user switched off and the order she gave, as the places that draw read it.
 static PREFS: RwLock<Option<BTreeMap<String, ExtSlotPrefs>>> = RwLock::new(None);
+/// Bumped each time [`PREFS`] changes, so a view can tell with one atomic
+/// load that what it built from them is stale.
+static GENERATION: AtomicU64 = AtomicU64::new(0);
+
+/// Changes each time the prefs do.
+pub fn generation() -> u64 {
+    GENERATION.load(Ordering::Acquire)
+}
 
 /// Starts the shared prefs from `ui` (the file's, read at start) unless a toggle or an earlier call set them already.
 pub fn seed_prefs(ui: &BTreeMap<String, ExtSlotPrefs>) {
@@ -73,6 +91,7 @@ pub fn seed_prefs(ui: &BTreeMap<String, ExtSlotPrefs>) {
     if guard.is_none() {
         *guard = Some(ui.clone());
         drop(guard);
+        GENERATION.fetch_add(1, Ordering::AcqRel);
         crate::ui::hidden_parts::rebuild_ext();
         crate::ui::replaced_pages::rebuild();
     }
@@ -81,6 +100,7 @@ pub fn seed_prefs(ui: &BTreeMap<String, ExtSlotPrefs>) {
 /// Sets the shared prefs (Settings → Extensions → UI & Activity).
 pub fn set_prefs(prefs: BTreeMap<String, ExtSlotPrefs>) {
     *PREFS.write().unwrap_or_else(|e| e.into_inner()) = Some(prefs);
+    GENERATION.fetch_add(1, Ordering::AcqRel);
     crate::ui::hidden_parts::rebuild_ext();
     crate::ui::replaced_pages::rebuild();
 }

@@ -133,6 +133,34 @@ fn collect_contributions(ext_id: &str, c: &Contributes) -> Vec<UiContribItem> {
             }),
         });
     }
+    let with_when = |detail: String, when: &Option<String>| match when {
+        Some(when) => format!("{detail} \u{b7} when {when}"),
+        None => detail,
+    };
+    for col in &c.collections {
+        out.push(UiContribItem {
+            slots: one(Contribution::Collection, &col.id),
+            kind_label: tr!("Collection in the library's filters"),
+            title: col.label.clone(),
+            detail: Some(with_when(format!("list {}", col.from), &col.when)),
+        });
+    }
+    for f in &c.filters {
+        out.push(UiContribItem {
+            slots: one(Contribution::Filter, &f.id),
+            kind_label: tr!("Filter of the library"),
+            title: f.label.clone(),
+            detail: Some(with_when(f.from.clone(), &f.when)),
+        });
+    }
+    for o in &c.sorts {
+        out.push(UiContribItem {
+            slots: one(Contribution::Sort, &o.id),
+            kind_label: tr!("Sort order of the library"),
+            title: o.label.clone(),
+            detail: Some(with_when(o.from.clone(), &o.when)),
+        });
+    }
     for s in &c.console_shelves {
         out.push(UiContribItem {
             slots: one(Contribution::ConsoleShelf, &s.id),
@@ -446,5 +474,28 @@ mod tests {
         assert_eq!(searches[0].detail.as_deref(), Some("wiki"));
         assert_eq!(searches[0].slots, [contribution_slot(Contribution::Search, "wiki", "pages")]);
         assert_eq!(searches[1].detail.as_deref(), Some("notes \u{b7} when data.ready"));
+    }
+
+    #[test]
+    fn each_collection_filter_and_sort_order_is_listed_with_a_switch_of_its_own() {
+        let text = "api = 1\nid = \"views\"\nname = \"Views\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n\
+                    [[data]]\nkey = \"coop\"\nscope = \"game\"\ntype = \"bool\"\n\
+                    [[data]]\nkey = \"hours\"\nscope = \"game\"\ntype = \"number\"\n\
+                    [[contributes.collections]]\nid = \"plan\"\nlabel = \"Backlog plan\"\nfrom = \"plan\"\nwhen = \"data.ready\"\n\
+                    [[contributes.filters]]\nid = \"coop\"\nlabel = \"Co-op\"\nfrom = \"coop\"\n\
+                    [[contributes.sorts]]\nid = \"hours\"\nlabel = \"Hours to beat\"\nfrom = \"hours\"\n";
+        let m = heronite_ext::manifest::parse(text).unwrap();
+        let items = collect_contributions(&m.id, &m.contributes);
+        let of = |slot: &str| items.iter().find(|i| i.slots[0].0 == slot).unwrap();
+        let plan = of("collection.collections");
+        assert_eq!((plan.title.as_str(), plan.kind_label), ("Backlog plan", "Collection in the library's filters"));
+        assert_eq!(plan.detail.as_deref(), Some("list plan \u{b7} when data.ready"));
+        assert_eq!(plan.slots, [contribution_slot(Contribution::Collection, "views", "plan")]);
+        let coop = of("collection.filters");
+        assert_eq!((coop.title.as_str(), coop.detail.as_deref()), ("Co-op", Some("coop")));
+        assert_eq!(coop.slots, [contribution_slot(Contribution::Filter, "views", "coop")]);
+        let hours = of("collection.sorts");
+        assert_eq!((hours.title.as_str(), hours.kind_label), ("Hours to beat", "Sort order of the library"));
+        assert_eq!(hours.slots, [contribution_slot(Contribution::Sort, "views", "hours")]);
     }
 }

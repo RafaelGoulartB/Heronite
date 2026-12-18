@@ -214,10 +214,7 @@ impl ExtDataStore {
 
     /// Publishes an ordered list of game keys under `"<ext>.<list>"` (e.g. for Console shelves).
     pub fn publish_list(&self, ext_id: &str, list_id: &str, game_keys: Vec<String>) -> Result<u64, ExtError> {
-        if list_id.is_empty()
-            || list_id.len() > 64
-            || !list_id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-_.".contains(&b))
-        {
+        if !crate::library_views::is_list_id(list_id) {
             return Err(ExtError::Permission(format!("invalid list id \"{}\"", crate::manifest::shown(list_id))));
         }
         if game_keys.len() > MAX_GAME_LIST_LEN {

@@ -24,6 +24,7 @@
 //! filter, and `HERONITE_DEBUG_PALETTE_KEYS=down,right,...` feeds it keys.
 
 mod ext_search;
+mod ext_views;
 mod games;
 pub(crate) mod launcher;
 mod random;
@@ -258,6 +259,7 @@ impl CollectionView {
         v.extend(self.random_entries());
         let smart: Vec<(String, String)> = self.smart_groups.groups.iter().map(|g| (g.id.clone(), g.name.clone())).collect();
         v.extend(sources::view_entries(&self.ui, &collect_facet_options(&lib.games), &self.categories, &smart));
+        v.extend(ext_views::entries(&self.ui, &self.ext_views));
         let (systems, emulators) = (&self.game_extras.systems, &self.game_extras.emulators);
         v.extend(sources::emulated_filter_entries(
             &self.ui,
@@ -416,6 +418,7 @@ impl CollectionView {
                 self.ui.statuses.clear();
                 self.ui.systems.clear();
                 self.ui.emulators.clear();
+                self.ui.ext_filters.clear();
                 self.save_ui();
                 self.refresh_groups();
             }
@@ -428,6 +431,8 @@ impl CollectionView {
             ViewCmd::SmartCategory(id) => self.toggle_smart_group_filter(&id, cx),
             ViewCmd::ManageCategories => self.open_manage_categories(window, cx),
             ViewCmd::NewSmartCategory => self.open_group_editor(None, None, window, cx),
+            ViewCmd::ExtFilter(id, value) => self.toggle_ext_filter(&id, value.as_deref(), cx),
+            ViewCmd::ExtSort(id) => self.set_ext_sort(&id, cx),
         }
         self.reveal_selected();
         cx.notify();

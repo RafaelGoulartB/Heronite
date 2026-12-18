@@ -22,6 +22,7 @@ mod epic;
 mod ext_game_flows;
 mod ext_glue;
 mod ext_keys;
+mod ext_views;
 mod extras;
 mod family_art;
 mod ffmpeg_pill;
@@ -182,6 +183,12 @@ pub struct CollectionView {
     smart_groups: heronite_data::smart_groups::SmartGroups,
     group_today: std::cell::Cell<Option<chrono::NaiveDate>>,
     group_members: std::cell::RefCell<std::collections::HashMap<String, std::rc::Rc<std::collections::HashSet<String>>>>,
+    /// The running extensions' collections, filters and sort orders, as last
+    /// gathered (`ext_views.rs`), and what from.
+    ext_views: std::rc::Rc<ext_views::ExtViews>,
+    ext_views_from: ext_views::BuiltFrom,
+    /// The installed extensions were read when they were last gathered.
+    ext_settled: bool,
     /// Dates added, sizes and systems the extra sorts and groups read (`organize.rs`).
     game_extras: Arc<heronite_data::organize::GameExtras>,
     /// The actions users added to their games, by game key, loaded with the library.
@@ -439,6 +446,9 @@ impl CollectionView {
             smart_groups: Default::default(),
             group_today: Default::default(),
             group_members: Default::default(),
+            ext_views: Default::default(),
+            ext_views_from: Default::default(),
+            ext_settled: false,
             game_extras: Default::default(),
             user_actions: Default::default(),
             last_play_choice: HashMap::new(),
@@ -792,6 +802,7 @@ impl CollectionView {
         self.start_debug_keys(window, cx);
         self.drive_epic(window, cx);
         self.sync_extras(window, cx);
+        self.sync_ext_views(cx);
         self.sync_view_menu(window, cx);
         self.sync_onboarding(window, cx);
         self.sync_language(window, cx);

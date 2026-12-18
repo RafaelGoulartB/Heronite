@@ -1,0 +1,294 @@
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use heronite_data::collection::{filter_games_in_order, Game, ViewQuery};
+use heronite_data::organize::Organize;
+use heronite_data::ui_state::{ExtSlotPrefs, UiState, EXT_SORT_LISTED};
+use heronite_data::CollectionGame;
+use heronite_ext::manifest::Manifest;
+use heronite_ext::{ExtDataStore, ExtSnapshot};
+use serde_json::json;
+
+use super::{build, prune_picks, title_case, ExtOrder, ExtViews};
+use crate::ui::hui::{contribution_slot, Contribution};
+
+const EXT: &str = "capability-test";
+
+const MANIFEST: &str = r#"
+api = 1
+id = "capability-test"
+name = "Capability Test"
+version = "0.1.0"
+author = "T"
+main = "main.js"
+
+[[data]]
+key = "handheld"
+scope = "game"
+type = "enum"
+values = ["verified", "playable", "unsupported"]
+
+[[data]]
+key = "coop"
+scope = "game"
+type = "bool"
+
+[[data]]
+key = "hours"
+scope = "game"
+type = "number"
+
+[[data]]
+key = "deal"
+scope = "game"
+type = "status"
+
+[[data]]
+key = "ready"
+scope = "global"
+type = "bool"
+
+[[contributes.collections]]
+id = "plan"
+label = "Backlog plan"
+icon = "list"
+from = "plan"
+
+[[contributes.collections]]
+id = "later"
+label = "Later"
+from = "later"
+when = "data.ready"
+
+[[contributes.filters]]
+id = "handheld"
+label = "Handheld"
+from = "handheld"
+
+[[contributes.filters]]
+id = "coop"
+label = "Co-op"
+from = "coop"
+
+[[contributes.filters]]
+id = "deal"
+label = "Deal"
+from = "deal"
+
+[[contributes.sorts]]
+id = "hours"
+label = "Hours to beat"
+from = "hours"
+"#;
+
+/// The games the Collection shows; `hidden` (hidden from view) and `ghost`
+/// (not in the library) are in the published list only.
+const SHOWN: [&str; 4] = ["alpha", "bravo", "charlie", "delta"];
+
+/// The test extension's manifest and what it published.
+pub(in crate::collection) fn library_views() -> (Vec<Arc<Manifest>>, Arc<ExtSnapshot>) {
+    let manifest = heronite_ext::manifest::parse(MANIFEST).unwrap();
+    let store = ExtDataStore::new();
+    store.register_manifest(&manifest);
+    store.publish_list(EXT, "plan", ["delta", "ghost", "bravo", "hidden"].map(str::to_owned).to_vec()).unwrap();
+    for (game, value) in [("alpha", "verified"), ("bravo", "playable"), ("charlie", "unsupported"), ("hidden", "verified")] {
+        store.set_game(EXT, game, "handheld", json!(value)).unwrap();
+    }
+    for (game, value) in [("alpha", true), ("bravo", false), ("charlie", true)] {
+        store.set_game(EXT, game, "coop", json!(value)).unwrap();
+    }
+    for (game, value) in [("alpha", 40), ("bravo", 6), ("charlie", 12)] {
+        store.set_game(EXT, game, "hours", json!(value)).unwrap();
+    }
+    store.set_game(EXT, "alpha", "deal", json!({ "text": "on sale" })).unwrap();
+    store.set_game(EXT, "delta", "deal", json!({ "tone": "success", "text": "free" })).unwrap();
+    (vec![Arc::new(manifest)], store.snapshot())
+}
+
+/// [`build`] over `SHOWN`, with no switch turned off.
+pub(in crate::collection) fn views_of((manifests, snapshot): &(Vec<Arc<Manifest>>, Arc<ExtSnapshot>)) -> ExtViews {
+    build(manifests, snapshot, &BTreeMap::new(), &|key| SHOWN.contains(&key))
+}
+
+fn game(key: &str) -> Game {
+    let title = title_case(key);
+    Arc::new(CollectionGame {
+        key: key.to_owned(),
+        runner: "sideload".into(),
+        app_name: key.to_owned(),
+        title_lower: key.to_owned(),
+        sort_key: key.to_owned(),
+        title,
+        source_label: "",
+        installed: false,
+        status_raw: None,
+        status_id: String::new(),
+        playtime_minutes: 0,
+        first_played: None,
+        last_played: None,
+        favourite: false,
+        recent: false,
+        hidden: false,
+        launch_kind: None,
+        steam_app_id: None,
+        steam_launch_id: None,
+        steam_link: None,
+        family: None,
+        via_steam: false,
+        details: Default::default(),
+        facets: Default::default(),
+        age_rating: None,
+        game: Default::default(),
+        overrides: None,
+        meta: None,
+        metadata: None,
+        art: None,
+        sessions: None,
+    })
+}
+
+/// The keys of the games `keep` lets through, in `order` (else by title).
+fn listed(keep: &dyn Fn(&CollectionGame) -> bool, order: Option<(&ExtOrder<'_>, bool)>) -> Vec<String> {
+    let games: Vec<Game> = SHOWN.iter().map(|k| game(k)).collect();
+    let by = order.map(|(o, descending)| move |a: &CollectionGame, b: &CollectionGame| o.compare(a, b, descending));
+    let by = by.as_ref().map(|f| f as &dyn Fn(&CollectionGame, &CollectionGame) -> std::cmp::Ordering);
+    filter_games_in_order(&games, &ViewQuery::default(), keep, &Organize::default(), by).into_iter().map(|g| g.key.clone()).collect()
+}
+
+fn id(kind: Contribution, local: &str) -> String {
+    contribution_slot(kind, EXT, local).1
+}
+
+#[test]
+fn a_collection_holds_the_games_of_its_list_the_library_shows_in_the_lists_order() {
+    let views = views_of(&library_views());
+    let plan = views.collection(&id(Contribution::Collection, "plan")).unwrap();
+    assert_eq!((plan.label.as_str(), plan.ext_name.as_str(), plan.offered), ("Backlog plan", "Capability Test", true));
+    assert_eq!(plan.count, 2, "the game the library does not have and the hidden one are not counted");
+    assert_eq!(listed(&|g| plan.has(&g.key), None), ["bravo", "delta"]);
+
+    let mut ui = UiState::default();
+    ui.toggle_smart_group(&plan.id);
+    ui.ext_sort = Some(EXT_SORT_LISTED.to_owned());
+    let order = views.order(&ui).expect("as listed while it is the one collection picked");
+    assert_eq!(order.label(), "As listed");
+    assert_eq!(listed(&|g| plan.has(&g.key), Some((&order, false))), ["delta", "bravo"]);
+    assert_eq!(listed(&|g| plan.has(&g.key), Some((&order, true))), ["bravo", "delta"]);
+
+    ui.categories.insert("RPG".into());
+    assert!(views.order(&ui).is_none(), "a category beside it brings games that are not in its list");
+    ui.categories.clear();
+    ui.toggle_smart_group("g1");
+    assert!(views.listed(&ui).is_none(), "nor with a smart group beside it");
+}
+
+#[test]
+fn an_empty_or_unpublished_list_is_a_collection_of_no_games() {
+    let views = views_of(&library_views());
+    let later = views.collection(&id(Contribution::Collection, "later")).unwrap();
+    assert_eq!(later.count, 0);
+    assert!(listed(&|g| later.has(&g.key), None).is_empty());
+    assert!(!later.offered, "its when does not hold yet");
+    let (manifests, snapshot) = library_views();
+    let mut ready = (*snapshot).clone();
+    ready.global.insert(format!("{EXT}.ready"), json!(true));
+    assert!(build(&manifests, &ready, &BTreeMap::new(), &|_| true).collection(&later.id).unwrap().offered);
+}
+
+#[test]
+fn a_switch_keeps_the_games_whose_value_is_true() {
+    let views = views_of(&library_views());
+    let coop = views.filter(&id(Contribution::Filter, "coop")).unwrap();
+    assert!(coop.switch);
+    assert_eq!(coop.choices.iter().map(|c| (c.value.as_str(), c.label.as_str(), c.count)).collect::<Vec<_>>(), [("true", "Co-op", 2)]);
+    assert_eq!(coop.pick_label("true"), "Co-op");
+    assert_eq!(listed(&|g| coop.keeps(&g.key, "true"), None), ["alpha", "charlie"]);
+}
+
+#[test]
+fn an_enum_or_a_status_offers_one_choice_per_value() {
+    let views = views_of(&library_views());
+    let handheld = views.filter(&id(Contribution::Filter, "handheld")).unwrap();
+    assert!(!handheld.switch);
+    let choices: Vec<_> = handheld.choices.iter().map(|c| (c.value.as_str(), c.label.as_str(), c.count)).collect();
+    assert_eq!(choices, [("verified", "Verified", 1), ("playable", "Playable", 1), ("unsupported", "Unsupported", 1)]);
+    assert_eq!(handheld.pick_label("playable"), "Handheld: Playable");
+    assert_eq!(listed(&|g| handheld.keeps(&g.key, "verified"), None), ["alpha"]);
+    assert_eq!(listed(&|g| handheld.keeps(&g.key, "unsupported"), None), ["charlie"]);
+
+    let deal = views.filter(&id(Contribution::Filter, "deal")).unwrap();
+    let texts: Vec<_> = deal.choices.iter().map(|c| (c.value.as_str(), c.label.as_str())).collect();
+    assert_eq!(texts, [("free", "Free"), ("on sale", "On Sale")], "a status's texts as published, sorted");
+    assert_eq!(listed(&|g| deal.keeps(&g.key, "free"), None), ["delta"]);
+}
+
+#[test]
+fn a_sort_order_puts_the_games_without_a_value_last_both_ways() {
+    let views = views_of(&library_views());
+    let mut ui = UiState { ext_sort: Some(id(Contribution::Sort, "hours")), ..UiState::default() };
+    let order = views.order(&ui).unwrap();
+    assert_eq!(
+        (order.label(), order.direction(false), order.direction(true)),
+        ("Hours to beat".to_owned(), "Lowest first", "Highest first")
+    );
+    assert_eq!(listed(&|_| true, Some((&order, false))), ["bravo", "charlie", "alpha", "delta"]);
+    assert_eq!(listed(&|_| true, Some((&order, true))), ["alpha", "charlie", "bravo", "delta"]);
+    ui.ext_sort = Some("ext:gone.hours".into());
+    assert!(views.order(&ui).is_none(), "one that is not offered gives the built-in sort back");
+}
+
+#[test]
+fn the_picks_of_an_extension_that_is_gone_are_dropped() {
+    let data = library_views();
+    let mut ui = UiState::default();
+    ui.toggle_smart_group(&id(Contribution::Collection, "plan"));
+    ui.toggle_smart_group("g1");
+    ui.set_ext_filter(&id(Contribution::Filter, "handheld"), Some("verified"));
+    ui.set_ext_filter(&id(Contribution::Filter, "deal"), Some("a text no game has now"));
+    ui.ext_sort = Some(id(Contribution::Sort, "hours"));
+    assert!(!prune_picks(&mut ui.clone(), &views_of(&data)), "it runs: everything stays");
+
+    ui.set_ext_filter(&id(Contribution::Filter, "coop"), Some("maybe"));
+    let mut kept = ui.clone();
+    assert!(prune_picks(&mut kept, &views_of(&data)), "a value a switch does not have goes");
+    assert!(!kept.ext_filters.contains_key(&id(Contribution::Filter, "coop")));
+    assert!(kept.ext_filters.contains_key(&id(Contribution::Filter, "deal")), "a status's texts change as it publishes");
+
+    // Off, removed, stopped or safe mode: it is not among the running ones.
+    let gone = build(&[], &data.1, &BTreeMap::new(), &|_| true);
+    assert!(prune_picks(&mut ui, &gone));
+    assert_eq!(ui.smart_groups.iter().collect::<Vec<_>>(), ["g1"], "a smart group is not the extension's to drop");
+    assert!(ui.ext_filters.is_empty() && ui.ext_sort.is_none());
+}
+
+#[test]
+fn what_the_user_switched_off_is_not_offered_and_its_pick_goes() {
+    let (manifests, snapshot) = library_views();
+    let plan = id(Contribution::Collection, "plan");
+    let hours = id(Contribution::Sort, "hours");
+    let off = BTreeMap::from([
+        (contribution_slot(Contribution::Collection, "", "").0.to_owned(), ExtSlotPrefs { hidden: vec![plan.clone()], order: Vec::new() }),
+        (contribution_slot(Contribution::Sort, "", "").0.to_owned(), ExtSlotPrefs { hidden: vec![hours.clone()], order: Vec::new() }),
+        (
+            contribution_slot(Contribution::Filter, "", "").0.to_owned(),
+            ExtSlotPrefs { hidden: Vec::new(), order: vec![id(Contribution::Filter, "deal")] },
+        ),
+    ]);
+    let views = build(&manifests, &snapshot, &off, &|_| true);
+    assert!(views.collection(&plan).is_none() && views.sort(&hours).is_none());
+    assert!(views.collection(&id(Contribution::Collection, "later")).is_some());
+    assert_eq!(views.filters.iter().map(|f| f.label.as_str()).collect::<Vec<_>>(), ["Deal", "Handheld", "Co-op"], "in the user's order");
+    let mut ui = UiState::default();
+    ui.toggle_smart_group(&plan);
+    ui.ext_sort = Some(hours);
+    assert!(prune_picks(&mut ui, &views));
+    assert!(ui.smart_groups.is_empty() && ui.ext_sort.is_none());
+}
+
+#[test]
+fn a_value_reads_title_cased() {
+    assert_eq!(title_case("verified"), "Verified");
+    assert_eq!(title_case("not yet played"), "Not Yet Played");
+    assert_eq!(title_case("éclair"), "Éclair");
+    assert_eq!(title_case(""), "");
+}

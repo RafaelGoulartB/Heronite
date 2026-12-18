@@ -80,7 +80,15 @@ impl CollectionView {
         };
         let step = |key: &str| lib.get(key).and_then(|g| self.preparing.get(&g.app_name)).map(|s| s.label());
         let smart = if self.ui.group_by == GroupBy::Category { self.smart_sections() } else { Vec::new() };
-        let mut groups = data::build_groups(&lib, &self.ui, &self.search, &keep, &is_playing, &step, &organize, &smart);
+        let views = self.ext_views.clone();
+        let ext_order = views.order(&self.ui);
+        let descending = self.ui.sort_descending;
+        let order = ext_order
+            .as_ref()
+            .map(|o| move |a: &heronite_data::CollectionGame, b: &heronite_data::CollectionGame| o.compare(a, b, descending));
+        let order =
+            order.as_ref().map(|o| o as &dyn Fn(&heronite_data::CollectionGame, &heronite_data::CollectionGame) -> std::cmp::Ordering);
+        let mut groups = data::build_groups(&lib, &self.ui, &self.search, &keep, &is_playing, &step, &organize, &smart, order);
         if self.ui.group_by == GroupBy::Category {
             // A manual category's header has its colour's dot, a smart one's the sparkle.
             for g in &mut groups {
@@ -104,6 +112,7 @@ impl CollectionView {
     pub(super) fn keeps_game(&self, g: &heronite_data::CollectionGame, statuses: &[heronite_data::models::CompletionStatus]) -> bool {
         let ui = &self.ui;
         self.in_picked_categories(g)
+            && self.ext_filters_keep(g)
             && (!ui.only.updates || self.update_apps.contains(&g.app_name))
             && (ui.statuses.is_empty()
                 || ui.statuses.contains(&heronite_data::status::resolve_status_id(g.status_raw.as_deref(), statuses)))

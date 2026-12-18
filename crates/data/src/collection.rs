@@ -562,6 +562,19 @@ pub fn filter_games_where(games: &[Game], query: &ViewQuery, keep: &dyn Fn(&Coll
 }
 
 pub fn filter_games_organized(games: &[Game], query: &ViewQuery, keep: &dyn Fn(&CollectionGame) -> bool, organize: &Organize) -> Vec<Game> {
+    filter_games_in_order(games, query, keep, organize, None)
+}
+
+/// [`filter_games_organized`] with `order` (an extension's sort order, which
+/// turns itself around) in the place of the query's sort when it is given.
+/// While searching, the best matches still come first.
+pub fn filter_games_in_order(
+    games: &[Game],
+    query: &ViewQuery,
+    keep: &dyn Fn(&CollectionGame) -> bool,
+    organize: &Organize,
+    order: Option<&dyn Fn(&CollectionGame, &CollectionGame) -> std::cmp::Ordering>,
+) -> Vec<Game> {
     let folded = crate::fuzzy::fold(query.search.trim());
     let tokens = crate::fuzzy::tokens(&folded);
     let extras = organize.extras;
@@ -582,7 +595,10 @@ pub fn filter_games_organized(games: &[Game], query: &ViewQuery, keep: &dyn Fn(&
             score.map(|s| (s, Keyed::of(g, query.sort, organize), g.clone()))
         })
         .collect();
-    out.sort_by(|(sa, ka, _), (sb, kb, _)| sb.cmp(sa).then_with(|| compare_keyed(ka, kb, query.sort, query.descending)));
+    match order {
+        Some(order) => out.sort_by(|(sa, _, a), (sb, _, b)| sb.cmp(sa).then_with(|| order(a, b))),
+        None => out.sort_by(|(sa, ka, _), (sb, kb, _)| sb.cmp(sa).then_with(|| compare_keyed(ka, kb, query.sort, query.descending))),
+    }
     out.into_iter().map(|(_, _, g)| g).collect()
 }
 

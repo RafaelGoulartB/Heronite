@@ -24,7 +24,11 @@ pub(in crate::collection) enum Pick {
     Emulator(String),
     /// Sets "Ages up to" to this; picking the filter already on clears it.
     Age(AgeFilter),
+    /// A smart group, or an extension's collection (`ext:<id>.<collection>`).
     Group(String),
+    /// Sets an extension's filter (its id) to this value, or clears it
+    /// (`None`, or the value it has).
+    ExtFilter(String, Option<String>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,11 +40,13 @@ pub(in crate::collection) enum Kind {
     Facet(FacetKind),
     System,
     Emulator,
+    /// The running extensions' collections and filters.
+    Ext,
 }
 
 impl Kind {
     /// In the order the results list them.
-    pub const ALL: [Kind; 16] = [
+    pub const ALL: [Kind; 17] = [
         Kind::Only,
         Kind::Status,
         Kind::Category,
@@ -57,6 +63,7 @@ impl Kind {
         Kind::Facet(FacetKind::Platform),
         Kind::System,
         Kind::Emulator,
+        Kind::Ext,
     ];
 
     pub fn label(self) -> &'static str {
@@ -68,6 +75,7 @@ impl Kind {
             Kind::Facet(k) => facet_label(k),
             Kind::System => tr!("System"),
             Kind::Emulator => tr!("Emulator"),
+            Kind::Ext => tr!("Extensions"),
         }
     }
 
@@ -81,6 +89,7 @@ impl Kind {
             Kind::Facet(k) => k.as_str(),
             Kind::System => "system",
             Kind::Emulator => "emulator",
+            Kind::Ext => "extension",
         }
     }
 
@@ -102,6 +111,7 @@ impl Kind {
             Kind::Facet(FacetKind::Tag) => Icon::Bookmark,
             Kind::System => Icon::Tv,
             Kind::Emulator => Icon::Memory,
+            Kind::Ext => Icon::Extension,
         }
     }
 }

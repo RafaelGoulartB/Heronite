@@ -1,6 +1,7 @@
 mod age;
 mod blocks;
 mod choices;
+mod ext;
 pub(super) mod organize;
 mod render;
 mod views;
@@ -208,10 +209,43 @@ impl CollectionView {
                 Kind::Emulator => {
                     emulators.iter().map(|o| choice(Pick::Emulator(o.value.clone()), o, contains_name(&ui.emulators, &o.value))).collect()
                 }
-                Kind::Only | Kind::Status | Kind::Group | Kind::Category => continue,
+                Kind::Only | Kind::Status | Kind::Group | Kind::Category | Kind::Ext => continue,
             };
             choices.sort_by_key(|c| std::cmp::Reverse(c.count));
             out.push(Section { kind, choices });
+        }
+        let ext = self.ext_choices();
+        if !ext.is_empty() {
+            out.push(Section { kind: Kind::Ext, choices: ext });
+        }
+        out
+    }
+
+    /// What the running extensions offer, as the search finds it: their
+    /// collections, the switch of each filter and each choice of the others.
+    fn ext_choices(&self) -> Vec<Choice> {
+        let (views, ui) = (&self.ext_views, &self.ui);
+        let mut out: Vec<Choice> = views
+            .collections
+            .iter()
+            .filter(|c| c.offered)
+            .map(|c| Choice {
+                pick: Pick::Group(c.id.clone()),
+                label: c.label.clone(),
+                count: Some(c.count),
+                on: ui.smart_groups.contains(&c.id),
+                color: None,
+            })
+            .collect();
+        for f in views.filters.iter().filter(|f| f.offered) {
+            let picked = ui.ext_filters.get(&f.id);
+            out.extend(f.choices.iter().map(|c| Choice {
+                pick: Pick::ExtFilter(f.id.clone(), Some(c.value.clone())),
+                label: f.pick_label(&c.value),
+                count: Some(c.count),
+                on: picked == Some(&c.value),
+                color: None,
+            }));
         }
         out
     }
@@ -261,6 +295,13 @@ impl CollectionView {
                     Some(tr!("Category")),
                     token(Pick::Group(id.clone()), g.name.clone(), Some(super::smart_groups::group_colour(g))),
                 ));
+            } else if let Some(c) = self.ext_views.collection(id) {
+                out.push((Some(tr!("Extension")), token(Pick::Group(id.clone()), c.label.clone(), None)));
+            }
+        }
+        for (id, value) in &ui.ext_filters {
+            if let Some(f) = self.ext_views.filter(id) {
+                out.push((Some(tr!("Extension")), token(Pick::ExtFilter(id.clone(), None), f.pick_label(value), None)));
             }
         }
         for name in &ui.categories {
@@ -297,6 +338,7 @@ impl CollectionView {
             }
             Pick::Category(name) => self.toggle_category_filter(name, cx),
             Pick::Group(id) => self.toggle_smart_group_filter(id, cx),
+            Pick::ExtFilter(id, value) => self.toggle_ext_filter(id, value.as_deref(), cx),
             Pick::Facet(kind, value) => self.toggle_facet(kind.as_str(), value),
             Pick::System(name) => {
                 self.ui.toggle_system(name);

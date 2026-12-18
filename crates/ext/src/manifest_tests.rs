@@ -417,3 +417,153 @@ fn a_search_has_a_label_and_a_keyword_of_its_own() {
     assert_refused(&search(&rows), "contributes.search lists more than 8 searches");
     assert!(parse(&search(&rows[..8])).is_ok(), "8 are allowed");
 }
+
+const VIEW_DATA: &str = r#"
+[[data]]
+key = "handheld"
+scope = "game"
+type = "enum"
+values = ["verified", "playable", "unsupported"]
+
+[[data]]
+key = "coop"
+scope = "game"
+type = "bool"
+
+[[data]]
+key = "deal"
+scope = "game"
+type = "status"
+
+[[data]]
+key = "hours"
+scope = "game"
+type = "number"
+
+[[data]]
+key = "studio"
+scope = "game"
+type = "string"
+
+[[data]]
+key = "tint"
+scope = "game"
+type = "color"
+
+[[data]]
+key = "tags"
+scope = "game"
+type = "list"
+
+[[data]]
+key = "ready"
+scope = "global"
+type = "bool"
+"#;
+
+/// `MINIMAL` and its `[[data]]` keys, with an entry of `[[contributes.<kind>]]` per row.
+fn views(kind: &str, rows: &[&str]) -> String {
+    let mut text = format!("{MINIMAL}{VIEW_DATA}");
+    for row in rows {
+        text.push_str(&format!("\n[[contributes.{kind}]]\n{row}\n"));
+    }
+    text
+}
+
+#[test]
+fn a_collection_shows_a_list_the_script_publishes() {
+    let plan = "id = \"plan\"\nlabel = \"Backlog plan\"\nfrom = \"plan\"";
+    let m = parse(&views("collections", &[&format!("{plan}\nicon = \"list\"\nwhen = \"data.ready\"")])).unwrap();
+    let c = &m.contributes.collections[0];
+    assert_eq!((c.id.as_str(), c.label.as_str(), c.from.as_str()), ("plan", "Backlog plan", "plan"));
+    assert_eq!((c.icon.as_deref(), c.when.as_deref()), (Some("list"), Some("data.ready")));
+    assert!(parse(&views("collections", &[plan, "id = \"sale\"\nlabel = \"On sale\"\nfrom = \"deals.today_1\""])).is_ok());
+
+    assert_refused(&views("collections", &["id = \"plan\"\nfrom = \"plan\""]), "missing field `label`");
+    assert_refused(&views("collections", &["id = \"plan\"\nlabel = \"P\""]), "missing field `from`");
+    assert_refused(
+        &views("collections", &["id = \"my plan\"\nlabel = \"P\"\nfrom = \"plan\""]),
+        "contributes.collections.id: \"my plan\" is not an id",
+    );
+    assert_refused(
+        &views("collections", &[&format!("id = \"plan\"\nlabel = \"{}\"\nfrom = \"plan\"", "x".repeat(41))]),
+        "longer than 40 characters",
+    );
+    assert_refused(
+        &views("collections", &["id = \"plan\"\nlabel = \"P\"\nfrom = \"Plan\""]),
+        "contributes.collections.plan.from: \"Plan\" is not a list id",
+    );
+    assert_refused(&views("collections", &[&format!("id = \"plan\"\nlabel = \"P\"\nfrom = \"{}\"", "p".repeat(65))]), "is not a list id");
+    assert_refused(&views("collections", &[&format!("{plan}\nicon = \"Big Icon\"")]), "contributes.collections.plan.icon");
+    assert_refused(
+        &views("collections", &[&format!("{plan}\nwhen = \"game.installed\"")]),
+        "contributes.collections.plan.when reads a game",
+    );
+    assert_refused(&views("collections", &[plan, plan]), "contributes.collections: \"plan\" is given twice");
+    assert_refused(&views("collections", &[&format!("{plan}\nsort = \"title\"")]), "unknown field");
+    let rows: Vec<String> = (0..=16).map(|i| format!("id = \"c{i}\"\nlabel = \"C{i}\"\nfrom = \"c{i}\"")).collect();
+    let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
+    assert_refused(&views("collections", &rows), "contributes.collections lists more than 16 collections");
+    assert!(parse(&views("collections", &rows[..16])).is_ok(), "16 are allowed");
+}
+
+#[test]
+fn a_filter_reads_a_game_key_that_is_a_bool_an_enum_or_a_status() {
+    for from in ["handheld", "coop", "deal"] {
+        let m = parse(&views("filters", &[&format!("id = \"f\"\nlabel = \"F\"\nfrom = \"{from}\"")])).unwrap();
+        assert_eq!(m.contributes.filters[0].from, from);
+    }
+    for (from, kind) in [("hours", "number"), ("studio", "string"), ("tint", "color"), ("tags", "list")] {
+        assert_refused(
+            &views("filters", &[&format!("id = \"f\"\nlabel = \"F\"\nfrom = \"{from}\"")]),
+            &format!("contributes.filters.f.from: \"{from}\" is a [[data]] key of type {kind}; a filter takes a bool, enum or status key"),
+        );
+    }
+    assert_refused(
+        &views("filters", &["id = \"f\"\nlabel = \"F\"\nfrom = \"ready\""]),
+        "contributes.filters.f.from: \"ready\" is a [[data]] key whose scope is not game",
+    );
+    assert_refused(&views("filters", &["id = \"f\"\nlabel = \"F\"\nfrom = \"nothing\""]), "\"nothing\" names no [[data]] key");
+    assert_refused(&views("filters", &["id = \"f\"\nfrom = \"coop\""]), "missing field `label`");
+    assert_refused(&views("filters", &["id = \"f\"\nlabel = \"F\"\nfrom = \"coop\"\nicon = \"star\""]), "unknown field");
+    assert_refused(
+        &views("filters", &["id = \"f\"\nlabel = \"F\"\nfrom = \"coop\"\nwhen = \"!game.installed\""]),
+        "contributes.filters.f.when reads a game",
+    );
+    assert_refused(
+        &views("filters", &["id = \"f\"\nlabel = \"F\"\nfrom = \"coop\"", "id = \"f\"\nlabel = \"G\"\nfrom = \"deal\""]),
+        "contributes.filters: \"f\" is given twice",
+    );
+    let rows: Vec<String> = (0..=16).map(|i| format!("id = \"f{i}\"\nlabel = \"F{i}\"\nfrom = \"coop\"")).collect();
+    let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
+    assert_refused(&views("filters", &rows), "contributes.filters lists more than 16 filters");
+}
+
+#[test]
+fn a_sort_order_reads_a_game_key_that_is_a_number_or_a_string() {
+    for from in ["hours", "studio"] {
+        let m = parse(&views("sorts", &[&format!("id = \"s\"\nlabel = \"S\"\nfrom = \"{from}\"\nwhen = \"data.ready\"")])).unwrap();
+        assert_eq!((m.contributes.sorts[0].from.as_str(), m.contributes.sorts[0].when.as_deref()), (from, Some("data.ready")));
+    }
+    for (from, kind) in [("coop", "bool"), ("handheld", "enum"), ("deal", "status"), ("tint", "color"), ("tags", "list")] {
+        assert_refused(
+            &views("sorts", &[&format!("id = \"s\"\nlabel = \"S\"\nfrom = \"{from}\"")]),
+            &format!("contributes.sorts.s.from: \"{from}\" is a [[data]] key of type {kind}; a sort order takes a number or string key"),
+        );
+    }
+    assert_refused(&views("sorts", &["id = \"s\"\nlabel = \"S\"\nfrom = \"ready\""]), "whose scope is not game");
+    assert_refused(
+        &views("sorts", &[&format!("id = \"s\"\nlabel = \"{}\"\nfrom = \"hours\"", "x".repeat(41))]),
+        "longer than 40 characters",
+    );
+    assert_refused(&views("sorts", &["id = \"s\"\nlabel = \"S\"\nfrom = \"hours\"\nwhen = \"game.favourite\""]), "reads a game");
+    assert_refused(
+        &views("sorts", &["id = \"s\"\nlabel = \"S\"\nfrom = \"hours\"", "id = \"s\"\nlabel = \"T\"\nfrom = \"studio\""]),
+        "contributes.sorts: \"s\" is given twice",
+    );
+    assert_refused(&views("sorts", &["id = \"s\"\nlabel = \"S\"\nfrom = \"hours\"\ndescending = true"]), "unknown field");
+    let rows: Vec<String> = (0..=16).map(|i| format!("id = \"s{i}\"\nlabel = \"S{i}\"\nfrom = \"hours\"")).collect();
+    let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
+    assert_refused(&views("sorts", &rows), "contributes.sorts lists more than 16 sorts");
+    assert!(parse(&views("sorts", &rows[..16])).is_ok(), "16 are allowed");
+}

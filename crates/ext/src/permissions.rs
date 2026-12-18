@@ -422,6 +422,26 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
             format!("Adds {} to the command palette", plural(c.search.len(), "search", "searches")),
         ));
     }
+    // No permission: each reads only what the extension publishes already,
+    // and the extension is not told when the user picks one.
+    if !c.collections.is_empty() {
+        out.push(contribution(
+            "contributes.collections",
+            format!("Adds {} to the library's filters", plural(c.collections.len(), "collection", "collections")),
+        ));
+    }
+    if !c.filters.is_empty() {
+        out.push(contribution(
+            "contributes.filters",
+            format!("Adds {} to the library's filters", plural(c.filters.len(), "filter", "filters")),
+        ));
+    }
+    if !c.sorts.is_empty() {
+        out.push(contribution(
+            "contributes.sorts",
+            format!("Adds {} to the library's sort menu", plural(c.sorts.len(), "sort order", "sort orders")),
+        ));
+    }
     if !c.widgets.is_empty() {
         out.push(contribution("contributes.widgets", widgets_text(&c.widgets)));
     }
