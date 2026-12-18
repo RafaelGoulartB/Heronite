@@ -528,19 +528,21 @@ impl ExtManager {
     /// Asks every registered extension with `launch.hook` or `launch.veto`
     /// (approved, when optional) about the game `game_key` about to start.
     pub fn before_launch(&self, game_key: &str) -> BeforeLaunch {
-        let mut asked: Vec<Manifest> = Vec::new();
+        // Each asked extension with what of its answer counts: `env` with an
+        // active hook, `cancel` with an active veto.
+        let mut asked: Vec<(Manifest, bool, bool)> = Vec::new();
         for (id, m) in self.manifests.read().iter() {
             let Some(grants) = self.grants(id) else { continue };
             let active = |key: &str, declared: bool| declared && (!m.permissions.covers_optional(key) || grants.is_optional_approved(key));
             let (hook, veto) = (active("launch.hook", m.permissions.launch.hook), active("launch.veto", m.permissions.launch.veto));
             if hook || veto {
-                asked.push(m.clone());
+                asked.push((m.clone(), hook, veto));
             }
         }
         let mut out = BeforeLaunch::default();
         let (tx, rx) = mpsc::channel::<(String, Result<Value, ExtError>)>();
         let mut waiting: BTreeSet<String> = BTreeSet::new();
-        for m in &asked {
+        for (m, _, _) in &asked {
             let known = self.supervisor.stats(&m.id).map(|s| s.exports).unwrap_or_default();
             if !known.is_empty() && !known.iter().any(|e| e == BEFORE_LAUNCH_HANDLER) {
                 continue; // started, and has no such handler
@@ -576,9 +578,9 @@ impl ExtManager {
             out.ran.push((id, Err(format!("it did not answer within {} s", BEFORE_LAUNCH_TOTAL.as_secs()))));
         }
         // In the order of their ids, so the first veto and the env are the same each time.
-        for m in &asked {
+        for (m, hook, veto) in &asked {
+            let (hook, veto) = (*hook, *veto);
             let Some(answer) = answers.remove(&m.id) else { continue };
-            let (hook, veto) = (m.permissions.launch.hook, m.permissions.launch.veto);
             match answer {
                 Ok(value) => {
                     if veto && value.get("cancel").and_then(Value::as_bool) == Some(true) && out.cancelled.is_none() {
