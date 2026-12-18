@@ -617,7 +617,7 @@ impl CollectionView {
         if !open {
             return Some(row);
         }
-        let global_enabled = self.lib.as_ref().is_some_and(|l| l.settings.ludusavi.enabled);
+        let global_enabled = self.lib.as_ref().is_some_and(|l| matches!(l.settings.saves.mode(), heronite_data::models::SavesMode::Auto));
         let rows = actions.into_iter().map(|a| match a.action {
             GameAction::AutoBackup { on } => {
                 let k = key.clone();

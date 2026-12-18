@@ -116,7 +116,7 @@ pub fn get(cx: &App) -> Option<Entity<LibrarySync>> {
     cx.try_global::<SyncGlobal>().map(|g| g.0.clone())
 }
 
-/// A game ended (its post-game work, the Ludusavi backup too, is done): its session goes to the other PCs and its saves to the account.
+/// A game ended (its post-game work, the save backup too, is done): its session goes to the other PCs and its saves to the account.
 pub fn after_game(cx: &mut App) {
     let Some(svc) = get(cx) else { return };
     let compression_on = crate::services::compression::get(cx).is_some_and(|c| c.read(cx).enabled());

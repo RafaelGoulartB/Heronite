@@ -1,18 +1,15 @@
 use std::rc::Rc;
-use std::sync::Arc;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::details_url::details_url;
 use heronite_data::CollectionGame;
-use heronite_emulation::ludusavi::{LudusaviGame, SystemRunner};
-use heronite_emulation::settings_ext::set_auto_backup;
+use heronite_emulation::settings_ext::set_saves_auto_backup;
 use heronite_images::{ImageRef, Variant};
 
 use super::game_actions::{GameAction, GameActionItem};
 use super::{achievements, focus, CollectionView};
 use crate::dialogs::epic_confirm::{Confirm, EpicConfirmDialog};
-use crate::dialogs::ludusavi_backup::LudusaviBackupDialog;
 use crate::dialogs::remove_game::RemoveGameDialog;
 use crate::icons::Icon;
 use crate::pages::Page;
@@ -141,29 +138,10 @@ impl CollectionView {
             return;
         }
         let Some(key) = self.selected.as_ref().map(|k| k.to_string()) else { return };
-        if let Some(kind) = which.strip_prefix("ludusavi:") {
-            use crate::dialogs::ludusavi_backup::{describe, Outcome};
-            use heronite_emulation::ludusavi::LudusaviBackupResult;
-            let result = match kind {
-                "busy" => LudusaviBackupResult { skipped_reason: Some("already-running".into()), ..Default::default() },
-                "error" => LudusaviBackupResult { error: Some("Ludusavi was not found".into()), ..Default::default() },
-                _ => LudusaviBackupResult {
-                    ran: true,
-                    game_name: Some("Portal 2".into()),
-                    backup_path: Some("/tmp/heronite-fixture-collection/ludusavi-out/Portal 2".into()),
-                    total_games: Some(1),
-                    ..Default::default()
-                },
-            };
-            let outcome: Outcome = describe(&result, "Portal 2");
-            let view = cx.new(|_| LudusaviBackupDialog::showing(outcome));
-            self.open_dialog(view, cx);
-            return;
-        }
         match which {
             "playtime" => self.open_playtime_settings(&key, window, cx),
             "remove" => self.open_remove_game(&key, cx),
-            _ => self.open_ludusavi_backup(&key, cx),
+            _ => self.open_save_backups(&key, window, cx),
         }
     }
 
@@ -303,25 +281,17 @@ impl CollectionView {
         self.open_dialog(view, cx);
     }
 
-    pub(super) fn open_ludusavi_backup(&mut self, key: &str, cx: &mut Context<Self>) {
+    /// The game settings on the Saves tab (its backups, and backing them up now).
+    pub(super) fn open_save_backups(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::dialogs::game_settings::{GameSettingsDialog, Tab};
         let (Some(ctx), Some(game)) = (self.dialog_ctx(), self.lib.as_ref().and_then(|l| l.get(key)).cloned()) else { return };
-        let target = LudusaviGame {
-            app_name: game.app_name.clone(),
-            title: game.title.clone(),
-            runner: game.runner.clone(),
-            // `steamAppIdFromMeta`: only Steam-launched games.
-            steam_app_id: game.steam_launch_id.clone(),
-            store_game_id: game.meta.as_ref().and_then(|m| m.store_game_id.clone()),
-            emulator_id: LudusaviGame::emulator_of(game.meta.as_deref()),
-            rom_path: LudusaviGame::rom_path_of(game.meta.as_deref()),
-        };
-        let view = cx.new(|cx| LudusaviBackupDialog::new(ctx, target, Arc::new(SystemRunner::default()), cx));
+        let view = cx.new(|cx| GameSettingsDialog::new(ctx, game, Tab::Saves, window, cx));
         self.open_dialog(view, cx);
     }
 
     /// Whether a session of `game` ends with a save backup.
     pub(super) fn auto_backup(&self, game: &CollectionGame) -> bool {
-        self.lib.as_ref().is_some_and(|l| l.settings.ludusavi.auto_backup_for(&game.runner, &game.app_name))
+        self.lib.as_ref().is_some_and(|l| l.settings.saves.auto_backup_for(&game.runner, &game.app_name))
     }
 
     pub(super) fn set_auto_backup(&mut self, key: &str, on: bool, _window: &mut Window, cx: &mut Context<Self>) {
@@ -329,7 +299,7 @@ impl CollectionView {
         let Some(game) = lib.get(key) else { return };
         let (paths, runner, app_name) = (self.data_paths.clone(), game.runner.clone(), game.app_name.clone());
         cx.spawn(async move |this, cx| {
-            let res = cx.background_spawn(async move { set_auto_backup(&paths, &runner, &app_name, on) }).await;
+            let res = cx.background_spawn(async move { set_saves_auto_backup(&paths, &runner, &app_name, on) }).await;
             this.update(cx, |this, cx| {
                 if let Err(err) = res {
                     this.show_toast(tr!("Could not save the setting: {error}", error = format!("{err:#}")), true, cx);

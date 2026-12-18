@@ -6,6 +6,7 @@ use heronite_data::maintenance::human_size;
 use heronite_data::screenshot_prefs::ScreenshotPrefs;
 use heronite_data::settings::DEFAULT_BACKUP_KEEP;
 use heronite_i18n::tr;
+use heronite_launch::probe::Probe as _;
 use heronite_sync::usage::{self, Kind, Local, Usage};
 use heronite_sync::SyncPrefs;
 
@@ -70,12 +71,13 @@ pub(super) fn measure(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
         let measured = cx
             .background_spawn(async move {
                 let captures = s.screenshots_folder().map(Path::to_path_buf).or_else(|| data.default_screenshots());
-                let saves = s.ludusavi.last_backup_path.as_deref().and_then(|p| Path::new(p).parent()).map(Path::to_path_buf);
+                let home = heronite_launch::SystemProbe.home();
+                let saves = heronite_emulation::saves::roots::backup_root(&data, &s.saves, &home);
                 let local = Local {
                     captures: captures.as_deref(),
                     pending_png: ScreenshotPrefs::load(&app).compress_lossless,
                     replays,
-                    saves: saves.as_deref(),
+                    saves: Some(saves.as_path()),
                     backups_kept: s.backup.keep.unwrap_or(DEFAULT_BACKUP_KEEP),
                     latest_backup: s
                         .backup

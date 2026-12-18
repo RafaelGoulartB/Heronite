@@ -9,6 +9,7 @@ use gpui_kit::*;
 use heronite_data::proc::Cancel;
 use heronite_data::screenshot_prefs::ScreenshotPrefs;
 use heronite_data::settings::{self, DEFAULT_BACKUP_KEEP};
+use heronite_launch::probe::Probe as _;
 use heronite_sync::cloud::{self, Upload};
 use heronite_sync::SyncError;
 
@@ -213,9 +214,8 @@ fn run_job(
             cloud::upload_backup(data, app, &path, s.backup.keep.unwrap_or(DEFAULT_BACKUP_KEEP), manual, cancel)
         }
         Job::Saves => {
-            // Where Ludusavi last put a game's backup: its backup folder, whether set here or in Ludusavi.
-            let root = s.ludusavi.last_backup_path.as_deref().and_then(|p| Path::new(p).parent()).map(Path::to_path_buf);
-            let Some(root) = root else { return Err(SyncError::Off) };
+            let probe = heronite_launch::SystemProbe;
+            let root = heronite_emulation::saves::roots::backup_root(data, &s.saves, &probe.home());
             cloud::upload_saves(data, app, &root, manual, cancel, on_percent)
         }
         Job::Captures => {

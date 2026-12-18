@@ -163,7 +163,7 @@ impl CollectionView {
                     .desc(tr!("As a non-Steam game in your Steam library")),
             );
         }
-        manage.push(Row::action("x:ludusavi", tr!("Back up saves (Ludusavi)")).icon(Icon::Save));
+        manage.push(Row::action("x:saves", tr!("Back up saves")).icon(Icon::Save));
         manage.push(
             Row::action("x:pictures", tr!("Change pictures\u{2026}"))
                 .icon(Icon::Image)
@@ -564,7 +564,7 @@ impl CollectionView {
                 "primary" => self.install_or_play(key, window, cx),
                 "x:play-own" => self.play_now(key, cx),
                 "x:manual-install" => self.open_manual_install(key, window, cx),
-                "x:ludusavi" => self.open_ludusavi_backup(key, cx),
+                "x:saves" => self.open_save_backups(key, window, cx),
                 "x:pictures" => self.open_covers_for(key, window, cx),
                 "x:background" => self.open_covers_at(key, Some(crate::dialogs::covers::Slot::Background), window, cx),
                 "x:logo" => self.open_covers_at(key, Some(crate::dialogs::covers::Slot::Logo), window, cx),

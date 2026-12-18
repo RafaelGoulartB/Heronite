@@ -13,18 +13,44 @@ use heronite_emulation::ludusavi::restore::{
     apply_restore, delete_backup, list_backups, plan_restore, set_locked, set_name, steam_game_running, undo, wine_user, BackupEntry,
     FileKind, GameBackups, RestoreOutcome, RestorePlan, RestoreRequest, RestoreTarget, Tool, ToolError,
 };
-use heronite_emulation::ludusavi::{backup_for_game, game_wine_prefix, BackupReason, LudusaviEnv, LudusaviGame, SystemRunner};
+use heronite_emulation::ludusavi::{
+    backup_for_game, game_wine_prefix, BackupReason, LudusaviBackupResult, LudusaviEnv, LudusaviGame, SystemRunner,
+};
 use heronite_emulation::settings_ext::set_auto_backup_override;
 use heronite_i18n::tr;
 use heronite_launch::settings::GlobalSettings;
 use heronite_launch::steam::SteamLocator;
 use heronite_launch::SystemProbe;
 
-use super::ludusavi_backup::{describe, Outcome};
 use super::settings_panel::logic::{GameFacts, RunKind};
 use render::{groups, Group};
 
 const RESTORE_TIMEOUT: Duration = Duration::from_secs(600);
+
+/// What the manual backup says when it finished.
+enum BackupOutcome {
+    Message(String),
+    Error(String),
+    Done { message: String },
+}
+
+fn describe(result: &LudusaviBackupResult, title: &str) -> BackupOutcome {
+    if result.skipped_reason.as_deref() == Some("already-running") {
+        return BackupOutcome::Message(tr!("A save backup is already running. Wait a moment and try again.").into());
+    }
+    if let (Some(error), false) = (&result.error, result.ran) {
+        return if result.skipped_reason.as_deref() == Some("no-match") {
+            BackupOutcome::Message(error.clone())
+        } else {
+            BackupOutcome::Error(error.clone())
+        };
+    }
+    let name = result.game_name.as_deref().filter(|n| !n.is_empty()).unwrap_or(title);
+    match result.backup_path.as_deref().filter(|p| !p.is_empty()) {
+        Some(path) => BackupOutcome::Done { message: tr!("Saved a backup for {name} in {path}.", name, path) },
+        None => BackupOutcome::Done { message: tr!("Saved a backup for {name}.", name) },
+    }
+}
 
 /// What the tab knows once loaded.
 pub(crate) struct Loaded {
@@ -711,9 +737,8 @@ impl SaveBackupsView {
             move |v, result, cx| {
                 v.working = false;
                 v.notice = Some(match describe(&result, &title) {
-                    Outcome::Done { message, .. } | Outcome::Message(message) => (message, false),
-                    Outcome::Error(e) => (e, true),
-                    Outcome::Running => (String::new(), false),
+                    BackupOutcome::Done { message } | BackupOutcome::Message(message) => (message, false),
+                    BackupOutcome::Error(e) => (e, true),
                 });
                 if result.ran {
                     v.backup = None;

@@ -20,7 +20,6 @@ pub fn hook_for(view: &AnyView) -> Option<PadHook> {
         crate::dialogs::restore_removed::RestoreRemovedDialog,
         crate::dialogs::quit_confirm::QuitConfirmDialog,
         crate::dialogs::hidden_pin::HiddenPinDialog,
-        crate::dialogs::ludusavi_backup::LudusaviBackupDialog,
         crate::dialogs::epic_import::EpicImportPicker,
         crate::dialogs::store_import::StoreImportPicker,
         crate::dialogs::epic_modify::EpicModifyDialog,

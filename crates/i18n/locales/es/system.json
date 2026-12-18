@@ -66,7 +66,7 @@
   "Logs of this app and your games": "Logs de esta app y de tus juegos",
   "Logs, folders and cache.": "Logs, carpetas y caché.",
   "Lost track of {title}: the launcher hit an internal error": "Se perdió el rastro de {title}: error interno del launcher",
-  "Ludusavi backup failed: {error}": "Error en la copia de Ludusavi: {error}",
+  "Save backup failed: {error}": "Error en la copia de guardados: {error}",
   "Ludusavi save backups and restoring them": "Copias de partidas guardadas con Ludusavi y su restauración",
   "Scheduled copy of the data folder": "Copia programada de la carpeta de datos",
   "Metadata": "Metadatos",

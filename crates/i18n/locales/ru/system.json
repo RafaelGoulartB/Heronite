@@ -66,7 +66,7 @@
   "Logs of this app and your games": "Логи приложения и запущенных игр",
   "Logs, folders and cache.": "Логи, папки и кэш.",
   "Lost track of {title}: the launcher hit an internal error": "Потеряно отслеживание «{title}» из-за внутренней ошибки лаунчера",
-  "Ludusavi backup failed: {error}": "Ошибка резервного копирования Ludusavi: {error}",
+  "Save backup failed: {error}": "Ошибка резервного копирования сохранений: {error}",
   "Ludusavi save backups and restoring them": "Резервные копии сохранений Ludusavi и их восстановление",
   "Scheduled copy of the data folder": "Резервное копирование папки данных по расписанию",
   "Metadata": "Метаданные",

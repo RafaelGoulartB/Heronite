@@ -66,7 +66,7 @@
   "Logs of this app and your games": "Logs deste app e dos seus jogos",
   "Logs, folders and cache.": "Logs, pastas e cache.",
   "Lost track of {title}: the launcher hit an internal error": "O Heronite perdeu o controle de {title}: erro interno",
-  "Ludusavi backup failed: {error}": "Falha no backup do Ludusavi: {error}",
+  "Save backup failed: {error}": "Falha no backup dos saves: {error}",
   "Ludusavi save backups and restoring them": "Backups de saves com o Ludusavi e como restaurá-los",
   "Scheduled copy of the data folder": "Cópia agendada da pasta de dados",
   "Metadata": "Metadados",

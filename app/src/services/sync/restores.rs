@@ -6,8 +6,8 @@ use futures::StreamExt;
 use gpui_kit::*;
 use heronite_data::proc::Cancel;
 use heronite_data::{settings, AppPaths, DataPaths};
-use heronite_emulation::ludusavi::{detect_ludusavi, SystemRunner};
 use heronite_i18n::tr;
+use heronite_launch::probe::Probe as _;
 use heronite_launch::SystemProbe;
 use heronite_sync::cloud::{self, CloudBackup, InCloud};
 use heronite_sync::SyncError;
@@ -173,7 +173,7 @@ impl LibrarySync {
 fn done_text(what: &Bring) -> String {
     match what {
         Bring::Saves(_) => {
-            tr!("The game saves are in Ludusavi's backup folder. Restore a game from its Saves tab when you want it back.").into()
+            tr!("The game saves are in the save backup folder. Restore a game from its Saves tab when you want it back.").into()
         }
         Bring::Captures => tr!("The screenshots are back in the screenshots folder.").into(),
         Bring::Backup(_) | Bring::Everything(_) => tr!("Brought back.").into(),
@@ -199,7 +199,7 @@ fn run(
     match what {
         Bring::Backup(b) => backup(data, app, b, cancel).map(Some),
         Bring::Saves(pc) => {
-            cloud::download_saves(data, app, pc, &saves_folder(data)?, cancel, &mut on_percent).map_err(localized)?;
+            cloud::download_saves(data, app, pc, &saves_folder(data), cancel, &mut on_percent).map_err(localized)?;
             Ok(None)
         }
         Bring::Captures => {
@@ -209,7 +209,7 @@ fn run(
         Bring::Everything(pc) => {
             if in_cloud.saves.contains(pc) {
                 step(Step::Saves);
-                cloud::download_saves(data, app, pc, &saves_folder(data)?, cancel, &mut on_percent).map_err(localized)?;
+                cloud::download_saves(data, app, pc, &saves_folder(data), cancel, &mut on_percent).map_err(localized)?;
             }
             if in_cloud.captures {
                 step(Step::Captures);
@@ -235,17 +235,11 @@ fn backup(data: &DataPaths, app: &AppPaths, b: &CloudBackup, cancel: &Cancel) ->
     cloud::download_backup(data, app, b, Path::new(folder.trim()), cancel).map_err(|e| e.localized())
 }
 
-/// Ludusavi's backup folder: the one set in Settings → Saves, else the one of the Ludusavi installed, else where its last backup went.
-fn saves_folder(data: &DataPaths) -> Result<PathBuf, String> {
-    let s = settings::load(data).map_err(|e| format!("{e:#}"))?;
-    let l = &s.ludusavi;
-    let configured = Some(l.backup_path.trim()).filter(|p| !p.is_empty() && !l.use_installed_config).map(PathBuf::from);
-    let found = || {
-        let preferred = Some(l.binary_path.as_str()).filter(|p| !p.is_empty());
-        detect_ludusavi(&SystemRunner::default(), &SystemProbe, preferred).and_then(|d| d.backup_path).map(PathBuf::from)
-    };
-    let last = || l.last_backup_path.as_deref().and_then(|p| Path::new(p).parent()).map(Path::to_path_buf);
-    configured.or_else(found).or_else(last).ok_or_else(|| tr!("Set Ludusavi's backup folder in Settings → Saves first.").to_string())
+/// Where the save backups go: `saves.backupPath`, else the old Ludusavi config's folder, else `<data>/saves`.
+fn saves_folder(data: &DataPaths) -> PathBuf {
+    let s = settings::load(data).map(|s| s.saves).unwrap_or_default();
+    let probe = SystemProbe;
+    heronite_emulation::saves::roots::backup_root(data, &s, &probe.home())
 }
 
 fn captures_folder(data: &DataPaths) -> Result<PathBuf, String> {

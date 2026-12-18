@@ -22,6 +22,9 @@ pub struct UiState {
     pub sort: SortMode,
     pub sort_descending: bool,
     pub only: OnlyFilters,
+    /// "Saved only" (games with a save backup, cloud or on disk); kept in the
+    /// UI state only, not in saved views.
+    pub saves_only: bool,
     pub age: AgeFilter,
     pub categories: BTreeSet<String>,
     /// Ids of the selected completion statuses. Empty: all games.
@@ -334,6 +337,7 @@ impl Default for UiState {
             sort: SortMode::Title,
             sort_descending: false,
             only: OnlyFilters::default(),
+            saves_only: false,
             age: AgeFilter::default(),
             categories: BTreeSet::new(),
             statuses: BTreeSet::new(),
@@ -411,6 +415,7 @@ impl UiState {
         }
         state.focused_game = value.get("focusedGame").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
         state.show_hidden = value.get("showHidden").and_then(Value::as_bool).unwrap_or(false);
+        state.saves_only = flag("savesOnly");
         state.group_copies = value.get("groupCopies").and_then(Value::as_bool).unwrap_or(true);
         state.console_mode = value.get("consoleMode").and_then(Value::as_bool).unwrap_or(false);
         if let Some(list) = value.get("paletteRecent").and_then(Value::as_array) {
@@ -476,6 +481,7 @@ impl UiState {
             "collapsedGroups": self.collapsed_groups,
             "focusedGame": self.focused_game,
             "showHidden": self.show_hidden,
+            "savesOnly": self.saves_only,
             "groupCopies": self.group_copies,
             "consoleMode": self.console_mode,
             "paletteRecent": self.palette_recent,
@@ -902,6 +908,7 @@ impl UiState {
             + usize::from(self.only.favourites)
             + usize::from(self.only.updates)
             + usize::from(self.only.offline)
+            + usize::from(self.saves_only)
             + usize::from(self.age.is_active())
             + self.categories.len()
             + self.statuses.len()
@@ -916,6 +923,7 @@ impl UiState {
     pub fn clear_filters(&mut self) {
         self.install_filter = InstallFilter::All;
         self.only = OnlyFilters::default();
+        self.saves_only = false;
         self.age = AgeFilter::default();
         self.facet_filters = FacetFilters::default();
         self.unknown_facets.clear();

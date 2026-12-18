@@ -66,7 +66,7 @@
   "Logs of this app and your games": "此应用及你的游戏的日志",
   "Logs, folders and cache.": "日志、文件夹和缓存。",
   "Lost track of {title}: the launcher hit an internal error": "无法继续跟踪 {title}：启动器发生内部错误",
-  "Ludusavi backup failed: {error}": "Ludusavi 备份失败：{error}",
+  "Save backup failed: {error}": "存档备份失败：{error}",
   "Ludusavi save backups and restoring them": "Ludusavi 存档备份与还原",
   "Scheduled copy of the data folder": "数据文件夹的定时副本",
   "Metadata": "元数据",
