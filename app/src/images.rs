@@ -109,89 +109,6 @@ impl ArtChains {
         let ctx = self.ctx(lib);
         lib.games.iter().filter(|g| heronite_data::art::has_stage_art(&ctx, g)).map(|g| g.key.clone().into()).collect()
     }
-
-    /// Texture id prefixes to invalidate in `ImageStore` when switching from
-    /// `self` to `next`, checking only the keys actually tracked in the store.
-    pub fn stale_prefixes<'a>(&self, next: &ArtChains, tracked_ids: impl Iterator<Item = &'a SharedString>) -> Vec<String> {
-        use heronite_data::cover_family::CoverFamily;
-        if self.lib.is_none() || self.same_as(next) {
-            return Vec::new();
-        }
-        let has_key =
-            |k: &str| self.lib.as_deref().is_some_and(|l| l.get(k).is_some()) || next.lib.as_deref().is_some_and(|l| l.get(k).is_some());
-        let extract_key = |rest: &'a str| -> Option<&'a str> {
-            if has_key(rest) {
-                return Some(rest);
-            }
-            for (idx, _) in rest.match_indices(':') {
-                let candidate = &rest[..idx];
-                if has_key(candidate) {
-                    return Some(candidate);
-                }
-            }
-            None
-        };
-        let mut cover_keys = HashSet::new();
-        let mut stage_keys = HashSet::new();
-        let mut square_keys = HashSet::new();
-        let mut wide_keys = HashSet::new();
-        for id in tracked_ids {
-            let Some((prefix, rest)) = id.split_once(':') else { continue };
-            let Some(key) = extract_key(rest) else { continue };
-            match prefix {
-                "c" | "a" => {
-                    cover_keys.insert(key);
-                }
-                "s" | "cr" => {
-                    stage_keys.insert(key);
-                    cover_keys.insert(key);
-                }
-                "g" | "b" | "cw" | "d" => {
-                    stage_keys.insert(key);
-                }
-                "q" => {
-                    square_keys.insert(key);
-                }
-                "w" => {
-                    wide_keys.insert(key);
-                }
-                _ => {}
-            }
-        }
-        let mut stale = Vec::new();
-        for key in cover_keys {
-            if self.cover(key) != next.cover(key) {
-                stale.extend([format!("c:{key}:"), format!("a:{key}"), format!("s:{key}:cover:"), format!("cr:{key}:")]);
-            }
-        }
-        for key in stage_keys {
-            if self.stage(key) != next.stage(key) {
-                stale.extend([
-                    format!("s:{key}:"),
-                    format!("g:{key}:"),
-                    format!("b:{key}:"),
-                    format!("cw:{key}:"),
-                    format!("d:{key}:"),
-                    format!("cr:{key}:"),
-                ]);
-            }
-        }
-        for key in square_keys {
-            if self.family_own(CoverFamily::Square, key) != next.family_own(CoverFamily::Square, key) || self.cover(key) != next.cover(key)
-            {
-                stale.push(format!("q:{key}:"));
-            }
-        }
-        for key in wide_keys {
-            if self.family_own(CoverFamily::Wide, key) != next.family_own(CoverFamily::Wide, key)
-                || self.stage(key) != next.stage(key)
-                || self.cover(key) != next.cover(key)
-            {
-                stale.push(format!("w:{key}:"));
-            }
-        }
-        stale
-    }
 }
 
 /// File Steam keeps a game's logo in, inside its library cache folder.
@@ -219,6 +136,13 @@ const KEEP_LATEST: [(&str, usize); 2] = [("s:", 2), ("g:", 2)];
 /// A texture asked for this recently is on screen: neither limit drops it (it would be asked for again at once, loaded, and drop another one that is on screen too: pictures flickering between their fallback and themselves).
 const IN_USE: Duration = Duration::from_millis(1500);
 
+fn chain_hash(chain: &[heronite_images::ImageRef]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    chain.hash(&mut h);
+    h.finish()
+}
+
 /// A texture of a [`KEEP_LATEST`] kind.
 fn kept_by_count(id: &str) -> bool {
     KEEP_LATEST.iter().any(|(prefix, _)| id.starts_with(prefix))
@@ -239,6 +163,11 @@ pub struct ImageStore {
     evicted: Vec<Arc<RenderImage>>,
     /// When each ready texture was last asked for.
     used: HashMap<SharedString, Instant>,
+    /// A hash of the chain each tracked texture was loaded from.
+    sources: HashMap<SharedString, u64>,
+    /// Textures whose chain is compared again at their next request (the
+    /// library reloaded: a custom cover reset or a file that appeared).
+    recheck: HashSet<SharedString>,
 }
 
 impl ImageStore {
@@ -262,6 +191,8 @@ impl ImageStore {
             failed: HashSet::new(),
             evicted: Vec::new(),
             used: HashMap::new(),
+            sources: HashMap::new(),
+            recheck: HashSet::new(),
         };
         (store, rx)
     }
@@ -290,13 +221,26 @@ impl ImageStore {
         variant: Variant,
         priority: i32,
     ) -> Option<Arc<RenderImage>> {
+        let mut chain = Some(chain);
+        let mut fresh = None;
+        if self.recheck.remove(id) {
+            let next = (chain.take().expect("not taken yet"))();
+            if self.sources.get(id) != Some(&chain_hash(&next)) {
+                self.invalidate_matching(|k| k == id.as_ref());
+            }
+            fresh = Some(next);
+        }
         if let Some(img) = self.ready_image(id) {
             return Some(img);
         }
         if self.pending.contains_key(id) || self.failed.contains(id) {
             return None;
         }
-        let chain = chain();
+        let chain = match fresh {
+            Some(chain) => chain,
+            None => (chain.take().expect("not taken yet"))(),
+        };
+        self.sources.insert(id.clone(), chain_hash(&chain));
         if chain.is_empty() {
             self.failed.insert(id.clone());
             return None;
@@ -358,6 +302,10 @@ impl ImageStore {
 
     fn remove(&mut self, id: &SharedString) {
         self.used.remove(id);
+        if !self.pending.contains_key(id) && !self.failed.contains(id) {
+            self.sources.remove(id);
+            self.recheck.remove(id);
+        }
         if let Some((img, size)) = self.ready.remove(id) {
             self.bytes -= size;
             self.evicted.push(img);
@@ -402,6 +350,8 @@ impl ImageStore {
     pub fn drain_all(&mut self) -> Vec<Arc<RenderImage>> {
         self.order.clear();
         self.used.clear();
+        self.sources.clear();
+        self.recheck.clear();
         self.bytes = 0;
         let mut out: Vec<Arc<RenderImage>> = self.ready.drain().map(|(_, (img, _))| img).collect();
         out.append(&mut self.evicted);
@@ -427,7 +377,9 @@ impl ImageStore {
         self.invalidate_matching(|k| prefixes.iter().any(|p| k.starts_with(p.as_str())));
     }
 
-    fn invalidate_matching(&mut self, hit: impl Fn(&SharedString) -> bool) {
+    /// [`invalidate`](Self::invalidate) for the ids `hit` says yes to.
+    fn invalidate_matching(&mut self, hit: impl Fn(&str) -> bool) {
+        let hit = |k: &SharedString| hit(k.as_ref());
         let ids: Vec<SharedString> = self.ready.keys().filter(|k| hit(k)).cloned().collect();
         for id in &ids {
             self.remove(id);
@@ -435,7 +387,9 @@ impl ImageStore {
         self.used.retain(|k, _| !hit(k));
         self.order.retain(|k| !hit(k));
         self.failed.retain(|k| !hit(k));
-        self.physical.forget(&hit);
+        self.physical.forget(hit);
+        self.sources.retain(|k, _| !hit(k));
+        self.recheck.retain(|k| !hit(k));
         let stale: Vec<RequestKey> = self.pending.iter().filter(|(k, _)| hit(k)).filter_map(|(_, (_, key))| *key).collect();
         self.pending.retain(|k, _| !hit(k));
         for key in stale {
@@ -446,9 +400,12 @@ impl ImageStore {
         }
     }
 
-    /// Every texture id currently tracked (ready, pending, or failed).
-    pub fn tracked_ids(&self) -> impl Iterator<Item = &SharedString> {
-        self.ready.keys().chain(self.pending.keys()).chain(self.failed.iter())
+    /// The library reloaded: every texture compares the chain it is asked
+    /// with next against the one it was loaded from, and loads again when
+    /// they differ. Textures are keyed by game, not by image, so a reset
+    /// custom cover keeps its id while its picture changes.
+    pub fn recheck_sources(&mut self) {
+        self.recheck = self.sources.keys().cloned().collect();
     }
 
     /// Every source of `id` failed: there is no image to wait for.
@@ -458,8 +415,15 @@ impl ImageStore {
 
     /// Forgets the failed loads so they are tried again (e.g. after the library changed on disk).
     pub fn clear_failed(&mut self) {
-        // Derived images have their own retry interval and source-stamp watcher.
-        self.failed.retain(|id| self.physical.entries_contain(id));
+        for id in std::mem::take(&mut self.failed) {
+            // Derived images have their own retry interval and source-stamp watcher.
+            if self.physical.entries_contain(&id) {
+                self.failed.insert(id);
+            } else if !self.ready.contains_key(&id) && !self.pending.contains_key(&id) {
+                self.sources.remove(&id);
+                self.recheck.remove(&id);
+            }
+        }
     }
 }
 
@@ -503,6 +467,26 @@ mod tests {
         }
         ready(&mut s, "s:e:art", 1 << 20);
         assert!(!s.ready.contains_key("s:a:art") && s.ready.contains_key("s:e:art"));
+    }
+
+    #[test]
+    fn a_reload_loads_again_only_what_changed_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut s, _rx) = store(dir.path());
+        let custom = vec![heronite_images::ImageRef::File(dir.path().join("custom.png"))];
+        let default = vec![heronite_images::ImageRef::Url("https://example.invalid/cover.jpg".into())];
+        let id: SharedString = "c:a:10x10".into();
+        ready(&mut s, &id, 1 << 10);
+        s.sources.insert(id.clone(), chain_hash(&custom));
+
+        s.recheck_sources();
+        assert!(s.get_or_request(&id, || custom.clone(), 10, 10, Variant::Cover, 1).is_some());
+        assert!(s.get_or_request(&id, || default.clone(), 10, 10, Variant::Cover, 1).is_some());
+
+        s.recheck_sources();
+        assert!(s.get_or_request(&id, || default.clone(), 10, 10, Variant::Cover, 1).is_none());
+        assert!(!s.ready.contains_key(&id) && s.pending.contains_key(&id));
+        assert_eq!(s.sources.get(&id), Some(&chain_hash(&default)));
     }
 
     #[test]
