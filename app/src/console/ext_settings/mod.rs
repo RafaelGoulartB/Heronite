@@ -285,7 +285,7 @@ impl Render for ExtensionsConsole {
             Some(d) => {
                 let read = self.svc.read(cx);
                 let ext = read.installed_ext(&d.ext_id).cloned();
-                let page = d.page(ext.as_ref(), &read.grants(&d.ext_id), read.undo_entries(&d.ext_id).len(), &read.snapshot());
+                let page = d.page(ext.as_ref(), &read.grants(&d.ext_id), read.undo_count(&d.ext_id), &read.snapshot());
                 (ext.map_or_else(|| d.ext_id.clone(), |e| e.name().to_owned()), d.tab_names(), d.tab, page.rows)
             }
             // Off for this run: the installed ones only.

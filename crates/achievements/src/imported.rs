@@ -36,38 +36,63 @@ pub fn set_of(ext_id: &str, achievements: Vec<Achievement>, now: DateTime<Utc>) 
     }
 }
 
-/// What [`replace`] did.
+/// What [`replace`] did to a game.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Replaced {
     /// The set is the new one (none, for an empty list); `before` is the one
     /// the extension had given before, if any.
-    Done { before: Option<AchievementSet> },
-    /// Another extension imported the game's achievements: nothing changed.
-    Owned { by: String },
+    Done { before: Option<Box<AchievementSet>> },
+    /// The extension had imported these achievements already (or none, and
+    /// the list is empty): nothing was written.
+    Same,
 }
 
-/// Puts `achievements` in place of what `ext_id` imported for the game
-/// before (an empty list removes it); refused when another extension
-/// imported its achievements.
-pub fn replace(
-    paths: &DataPaths,
-    runner: &str,
-    app_name: &str,
-    order: &[Source],
-    ext_id: &str,
-    achievements: Vec<Achievement>,
-) -> Result<Replaced> {
-    let (_, replaced) = store::update(paths, runner, app_name, order, |game| {
-        if let Some(by) = owner(game).filter(|by| *by != ext_id) {
-            return Replaced::Owned { by: by.to_owned() };
+/// What [`replace`] did.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ReplacedAll {
+    /// What it did to each game, in the order given.
+    Done(Vec<Replaced>),
+    /// Another extension imported the achievements of the game at `index`:
+    /// nothing was written.
+    Owned { index: usize, by: String },
+}
+
+/// A game's achievements for [`replace`].
+pub struct Import<'a> {
+    pub game: store::GameRef<'a>,
+    pub achievements: Vec<Achievement>,
+}
+
+/// Puts each game's achievements in place of what `ext_id` imported for it
+/// before (an empty list removes them), all or none: refused when another
+/// extension imported the achievements of one of the games. A game whose
+/// achievements are the ones `ext_id` imported already is left as it is
+/// (the time of the import aside). The index is written once.
+pub fn replace(paths: &DataPaths, ext_id: &str, imports: Vec<Import<'_>>) -> Result<ReplacedAll> {
+    let games: Vec<store::GameRef<'_>> = imports.iter().map(|i| i.game).collect();
+    store::update_all(paths, &games, |copies| {
+        let owned = copies.iter().enumerate().find_map(|(i, c)| owner(c).filter(|by| *by != ext_id).map(|by| (i, by.to_owned())));
+        if let Some((index, by)) = owned {
+            return ReplacedAll::Owned { index, by };
         }
-        let before = take(game);
-        if !achievements.is_empty() {
-            game.sets.push(set_of(ext_id, achievements, Utc::now()));
-        }
-        Replaced::Done { before }
-    })?;
-    Ok(replaced)
+        let now = Utc::now();
+        let done = copies
+            .iter_mut()
+            .zip(imports)
+            .map(|(game, import)| {
+                let had = game.set(Source::Extension).map_or(&[][..], |s| s.achievements.as_slice());
+                if had == import.achievements.as_slice() {
+                    return Replaced::Same;
+                }
+                let before = take(game).map(Box::new);
+                if !import.achievements.is_empty() {
+                    game.sets.push(set_of(ext_id, import.achievements, now));
+                }
+                Replaced::Done { before }
+            })
+            .collect();
+        ReplacedAll::Done(done)
+    })
 }
 
 /// One change to an achievement of an imported set, while the game is played
@@ -193,6 +218,22 @@ mod tests {
         AchievementSet { source: Source::Gog, ..set_of("", achievements, Utc::now()) }
     }
 
+    /// [`replace`] of one game: what it did to it, else who owns its achievements.
+    fn replace(
+        paths: &DataPaths,
+        runner: &str,
+        app: &str,
+        order: &[Source],
+        ext: &str,
+        list: Vec<Achievement>,
+    ) -> Result<Replaced, String> {
+        let game = store::GameRef { runner, app_name: app, order };
+        match super::replace(paths, ext, vec![Import { game, achievements: list }]).unwrap() {
+            ReplacedAll::Done(mut done) => Ok(done.remove(0)),
+            ReplacedAll::Owned { by, .. } => Err(by),
+        }
+    }
+
     #[test]
     fn an_imported_set_comes_after_every_source_of_the_game() {
         let targets = [
@@ -232,8 +273,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let paths = DataPaths::at(dir.path().join("data"));
         let order = order_of(&[]);
-        let replaced = replace(&paths, "sideload", "g", &order, "migrate", vec![a("old", true), a("next", false)]).unwrap();
-        assert_eq!(replaced, Replaced::Done { before: None });
+        let replaced = replace(&paths, "sideload", "g", &order, "migrate", vec![a("old", true), a("next", false)]);
+        assert_eq!(replaced, Ok(Replaced::Done { before: None }));
 
         let (http, accounts) = (heronite_metadata::Http::default(), crate::accounts::Accounts::default());
         let ctx = crate::sources::Ctx { paths: &paths, http: &http, accounts: &accounts, lang: "en" };
@@ -314,6 +355,37 @@ mod tests {
     }
 
     #[test]
+    fn the_same_achievements_again_write_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let order = order_of(&[]);
+        replace(&paths, "sideload", "g", &order, "migrate", vec![a("x", true), a("y", false)]).unwrap();
+        let file = store::game_file(&paths, "sideload", "g");
+        let at = std::fs::metadata(&file).unwrap().modified().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        assert_eq!(replace(&paths, "sideload", "g", &order, "migrate", vec![a("x", true), a("y", false)]), Ok(Replaced::Same));
+        assert_eq!(std::fs::metadata(&file).unwrap().modified().unwrap(), at, "not written again");
+        let changed = replace(&paths, "sideload", "g", &order, "migrate", vec![a("x", true), a("y", true)]);
+        assert!(matches!(changed, Ok(Replaced::Done { before: Some(_) })), "{changed:?}");
+    }
+
+    #[test]
+    fn a_call_with_a_game_another_extension_imported_writes_none_of_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let order = order_of(&[]);
+        replace(&paths, "sideload", "theirs", &order, "first", vec![a("t", true)]).unwrap();
+        let game = |app_name| store::GameRef { runner: "sideload", app_name, order: &order };
+        let imports = vec![
+            Import { game: game("mine"), achievements: vec![a("m", true)] },
+            Import { game: game("theirs"), achievements: vec![a("x", true)] },
+        ];
+        assert_eq!(super::replace(&paths, "second", imports).unwrap(), ReplacedAll::Owned { index: 1, by: "first".into() });
+        assert_eq!(owner(&store::read(&paths, "sideload", "mine")), None, "the other game is not written either");
+        assert!(!store::read_index(&paths).games.contains_key("sideload_mine"));
+    }
+
+    #[test]
     fn only_the_extension_that_imported_a_set_replaces_it() {
         let dir = tempfile::tempdir().unwrap();
         let paths = DataPaths::at(dir.path());
@@ -321,10 +393,10 @@ mod tests {
         store::write(&paths, "gog", "1", &GameAchievements { sets: vec![gog(vec![a("g", true)])], ..Default::default() }, &order).unwrap();
 
         replace(&paths, "gog", "1", &order, "first", vec![a("x", true)]).unwrap();
-        let refused = replace(&paths, "gog", "1", &order, "second", vec![a("y", true)]).unwrap();
-        assert_eq!(refused, Replaced::Owned { by: "first".into() });
-        let again = replace(&paths, "gog", "1", &order, "first", vec![a("z", false)]).unwrap();
-        let Replaced::Done { before: Some(before) } = again else { panic!("{again:?}") };
+        let refused = replace(&paths, "gog", "1", &order, "second", vec![a("y", true)]);
+        assert_eq!(refused, Err("first".into()));
+        let again = replace(&paths, "gog", "1", &order, "first", vec![a("z", false)]);
+        let Ok(Replaced::Done { before: Some(before) }) = again else { panic!("{again:?}") };
         assert_eq!(before.achievements[0].id, "x");
 
         let copy = store::read(&paths, "gog", "1");
@@ -332,13 +404,13 @@ mod tests {
         assert_eq!(copy.set(Source::Extension).unwrap().achievements[0].id, "z");
 
         assert!(!restore(&paths, "gog", "1", &order, "second", None).unwrap());
-        assert!(restore(&paths, "gog", "1", &order, "first", Some(before)).unwrap());
+        assert!(restore(&paths, "gog", "1", &order, "first", Some(*before)).unwrap());
         assert_eq!(store::read(&paths, "gog", "1").set(Source::Extension).unwrap().achievements[0].id, "x");
 
         assert!(remove(&paths, "gog", "1", &order).unwrap().is_some());
         let copy = store::read(&paths, "gog", "1");
         assert_eq!(owner(&copy), None);
         assert_eq!(copy.sets.len(), 1, "only the imported set goes");
-        assert_eq!(replace(&paths, "gog", "1", &order, "second", Vec::new()).unwrap(), Replaced::Done { before: None });
+        assert_eq!(replace(&paths, "gog", "1", &order, "second", Vec::new()), Ok(Replaced::Same), "nothing to remove");
     }
 }

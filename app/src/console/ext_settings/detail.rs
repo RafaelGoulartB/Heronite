@@ -741,7 +741,7 @@ impl ExtensionsConsole {
         let Some(detail) = self.detail.as_ref() else { return false };
         let ext = self.svc.read(cx).installed_ext(&detail.ext_id).cloned();
         let grants = self.svc.read(cx).grants(&detail.ext_id);
-        let undo = self.svc.read(cx).undo_entries(&detail.ext_id).len();
+        let undo = self.svc.read(cx).undo_count(&detail.ext_id);
         let snapshot = self.svc.read(cx).snapshot();
         let page = detail.page(ext.as_ref(), &grants, undo, &snapshot);
         let busy = detail.busy;

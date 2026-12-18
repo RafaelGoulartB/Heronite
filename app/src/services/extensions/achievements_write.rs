@@ -4,7 +4,7 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use heronite_achievements::imported::{self, Replaced, Updated};
+use heronite_achievements::imported::{self, Replaced, ReplacedAll, Updated};
 use heronite_achievements::{Achievement, AchievementSet, Grade, Kind, Progress};
 use heronite_data::library::CollectionGame;
 use heronite_ext::library_host::{AchievementImport, AchievementUpdate, ImportCount, ImportedAchievement, UnlockCount};
@@ -75,6 +75,11 @@ fn update_of(u: &AchievementUpdate) -> Result<imported::Update, String> {
     })
 }
 
+/// The order the sets of `g` are shown in with the achievements settings `prefs`.
+fn order_with(g: &CollectionGame, prefs: &heronite_achievements::prefs::Prefs) -> Vec<heronite_achievements::Source> {
+    heronite_achievements::target::order_of(&heronite_achievements::targets_with(g, prefs))
+}
+
 /// What a `games.updateAchievements` call wrote, and what of it is announced.
 #[derive(Debug, Default)]
 pub(super) struct Unlocks {
@@ -135,45 +140,45 @@ impl AppLibraryHost {
 
     /// The order the sets of `g` are shown in (its own sources, then what was imported).
     fn achievement_order(&self, g: &CollectionGame) -> Vec<heronite_achievements::Source> {
-        let prefs = heronite_achievements::prefs::read(&self.app_paths);
-        heronite_achievements::target::order_of(&heronite_achievements::targets_with(g, &prefs))
+        order_with(g, &heronite_achievements::prefs::read(&self.app_paths))
     }
 
-    /// Writes what `ext_id` imports for each game, after checking every game: a game another extension imported achievements for refuses the whole call. Gives the undo entry, the counts of each game and the achievements service's keys of the games written.
+    /// Writes what `ext_id` imports for each game, all or none: a game another extension imported achievements for refuses the whole call. A game whose achievements are the ones it imported already is left as it is: no write, no change in the undo entry. Gives the undo entry, the counts of each game and the achievements service's keys of the games written.
     pub(super) fn write_achievements(
         &self,
         ext_id: &str,
         label: &str,
         games: Vec<AchievementImport>,
     ) -> Result<(UndoEntry, Vec<ImportCount>, Vec<String>), String> {
-        let mut planned = Vec::with_capacity(games.len());
+        let prefs = heronite_achievements::prefs::read(&self.app_paths);
+        let (mut planned, mut lists, mut counts) = (Vec::new(), Vec::new(), Vec::new());
         for import in &games {
             let g = self.game(&import.key)?;
-            let copy = heronite_achievements::store::read(&self.paths, &g.runner, &g.app_name);
-            if let Some(by) = imported::owner(&copy).filter(|by| *by != ext_id) {
-                return Err(owned_by(&g, by));
-            }
-            let achievements = import.achievements.iter().map(achievement_of).collect::<Result<Vec<_>, _>>()?;
-            planned.push((g, achievements));
+            let list = import.achievements.iter().map(achievement_of).collect::<Result<Vec<_>, _>>()?;
+            counts.push(ImportCount { key: g.key.clone(), total: list.len(), unlocked: list.iter().filter(|a| a.unlocked).count() });
+            let order = order_with(&g, &prefs);
+            planned.push((g, order));
+            lists.push(list);
         }
-        let (mut deltas, mut counts, mut keys) = (Vec::new(), Vec::new(), Vec::new());
-        for (g, achievements) in planned {
-            let (total, unlocked) = (achievements.len(), achievements.iter().filter(|a| a.unlocked).count());
-            let order = self.achievement_order(&g);
-            match imported::replace(&self.paths, &g.runner, &g.app_name, &order, ext_id, achievements).map_err(err)? {
-                // Another extension imported its achievements since they were checked a moment ago.
-                Replaced::Owned { by } => return Err(owned_by(&g, &by)),
-                Replaced::Done { before } => {
-                    counts.push(ImportCount { key: g.key.clone(), total, unlocked });
-                    if before.is_none() && total == 0 {
-                        continue;
-                    }
-                    let before = before.map_or(Ok(Value::Null), serde_json::to_value).map_err(|e| e.to_string())?;
-                    let after = if total == 0 { Value::Null } else { json!({ "total": total, "unlocked": unlocked }) };
-                    deltas.push(FieldDelta { game_key: g.key.clone(), field: ACHIEVEMENTS_FIELD.into(), before, after });
-                    keys.push(crate::services::achievements::key_of(&g.runner, &g.app_name));
-                }
-            }
+        let imports = planned
+            .iter()
+            .zip(lists)
+            .map(|((g, order), achievements)| imported::Import {
+                game: heronite_achievements::store::GameRef { runner: &g.runner, app_name: &g.app_name, order },
+                achievements,
+            })
+            .collect();
+        let done = match imported::replace(&self.paths, ext_id, imports).map_err(err)? {
+            ReplacedAll::Owned { index, by } => return Err(owned_by(&planned[index].0, &by)),
+            ReplacedAll::Done(done) => done,
+        };
+        let (mut deltas, mut keys) = (Vec::new(), Vec::new());
+        for (((g, _), count), replaced) in planned.iter().zip(&counts).zip(done) {
+            let Replaced::Done { before } = replaced else { continue };
+            let before = before.map_or(Ok(Value::Null), serde_json::to_value).map_err(|e| e.to_string())?;
+            let after = if count.total == 0 { Value::Null } else { json!({ "total": count.total, "unlocked": count.unlocked }) };
+            deltas.push(FieldDelta { game_key: g.key.clone(), field: ACHIEVEMENTS_FIELD.into(), before, after });
+            keys.push(crate::services::achievements::key_of(&g.runner, &g.app_name));
         }
         let created_at = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
@@ -190,6 +195,7 @@ impl AppLibraryHost {
     /// Undoes the imports among `changes` (each game gets back what `ext_id` had imported for it before, or none), unless another extension's achievements are there now. Gives the achievements service's keys of the games written.
     pub(super) fn revert_achievements(&self, ext_id: &str, changes: &[&FieldDelta]) -> Result<Vec<String>, String> {
         let lib = self.library()?;
+        let prefs = heronite_achievements::prefs::read(&self.app_paths);
         let mut keys = Vec::new();
         for d in changes.iter().rev() {
             let Some(g) = lib.get(&d.game_key) else {
@@ -197,7 +203,7 @@ impl AppLibraryHost {
                 continue;
             };
             let before: Option<AchievementSet> = serde_json::from_value(d.before.clone()).map_err(|e| e.to_string())?;
-            let order = self.achievement_order(g);
+            let order = order_with(g, &prefs);
             if imported::restore(&self.paths, &g.runner, &g.app_name, &order, ext_id, before).map_err(err)? {
                 keys.push(crate::services::achievements::key_of(&g.runner, &g.app_name));
             } else {
@@ -293,6 +299,20 @@ mod tests {
         assert_eq!(copy(&host).set(Source::Extension).unwrap().total(), 3, "the undo brings back what it had imported before");
         host.undo_batch("migrate", &entry).unwrap();
         assert_eq!(copy(&host).set(Source::Extension), None);
+    }
+
+    #[test]
+    fn importing_the_same_achievements_again_writes_nothing_and_undoes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let (host, mut rx) = host_with_game(dir.path());
+        host.set_achievements("migrate", "Import", import(3, 2)).unwrap();
+        assert!(matches!(futures::executor::block_on(rx.next()), Some(ExtAppAction::AchievementsChanged(_))));
+        let fetched_at = imported_set(&host).fetched_at;
+        let (again, counts) = host.set_achievements("migrate", "Again", import(3, 2)).unwrap();
+        assert!(again.changes.is_empty(), "no undo change: {:?}", again.changes);
+        assert_eq!(counts, [ImportCount { key: KEY.into(), total: 3, unlocked: 2 }], "still counted");
+        assert!(rx.try_recv().is_err(), "nothing to read again");
+        assert_eq!(imported_set(&host).fetched_at, fetched_at, "not written again");
     }
 
     #[test]

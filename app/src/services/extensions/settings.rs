@@ -156,9 +156,14 @@ impl ExtensionsService {
         })
     }
 
-    /// The last library changes of `id` that can be undone, oldest first (in memory: nothing is read).
-    pub fn undo_entries(&self, id: &str) -> Vec<UndoEntry> {
+    /// The last library changes of `id` that can be undone, oldest first (in memory and shared: nothing is read or copied).
+    pub fn undo_entries(&self, id: &str) -> Vec<std::sync::Arc<UndoEntry>> {
         self.manager.as_ref().and_then(|m| m.broker().context(id)).map(|c| c.undo.list()).unwrap_or_default()
+    }
+
+    /// How many library changes of `id` can be undone.
+    pub fn undo_count(&self, id: &str) -> usize {
+        self.manager.as_ref().and_then(|m| m.broker().context(id)).map_or(0, |c| c.undo.len())
     }
 
     /// Undoes the last library change of `id`; gives it, `None` when there was none.
