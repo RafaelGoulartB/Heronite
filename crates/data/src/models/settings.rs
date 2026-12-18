@@ -14,6 +14,8 @@ pub struct CollectionSettingsFile {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ludusavi: Option<LudusaviSettings>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub saves: Option<SavesSettings>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub grey_uninstalled_games: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub background: Option<BackgroundSettings>,
@@ -104,6 +106,170 @@ pub struct LudusaviSettings {
     pub last_error: Option<String>,
     #[serde(flatten)]
     pub extra: Extra,
+}
+
+/// The three states of the in-app save backup engine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SavesMode {
+    /// Back up automatically after play (and while playing when an interval is set).
+    #[default]
+    Auto,
+    /// Only backups the user asks for.
+    Manual,
+    /// No new backups; old ones stay listed and restorable.
+    Off,
+}
+
+impl SavesMode {
+    pub fn parse(value: &str) -> Self {
+        match value {
+            "manual" => Self::Manual,
+            "off" => Self::Off,
+            _ => Self::Auto,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Manual => "manual",
+            Self::Off => "off",
+        }
+    }
+}
+
+/// A place a game keeps saves, inside a root resolved for the game.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavesPath {
+    /// `prefix`, `install`, `userdata`, `home` or `absolute`.
+    #[serde(default)]
+    pub root: String,
+    /// Subpath inside the root (empty = the whole root), or the full path for `absolute`.
+    #[serde(default)]
+    pub path: String,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+/// The configured save locations of one game.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavesGamePaths {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paths: Vec<SavesPath>,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+/// The in-app save backup engine's settings (`local_library/settings.json`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct SavesSettings {
+    /// `auto` | `manual` | `off`.
+    pub mode: String,
+    /// Backup folder; empty = the old Ludusavi config's, then `<data>/saves`.
+    pub backup_path: String,
+    /// Games whose automatic backups are turned off (`runner:appName`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub auto_backup_off: Vec<String>,
+    /// Games backed up automatically even in `manual` mode.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub auto_backup_on: Vec<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub notify_only_on_failure: bool,
+    /// Minutes between backups while a game runs; `None` = off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub interval_minutes: Option<u32>,
+    /// Extra folders searched read-only for backups (old formats included).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub restore_paths: Vec<String>,
+    /// Per-game save locations (`runner:appName` -> paths).
+    #[serde(skip_serializing_if = "IndexMap::is_empty")]
+    pub game_paths: IndexMap<String, SavesGamePaths>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_backup_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_backup_game: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_backup_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_error: Option<String>,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+impl Default for SavesSettings {
+    fn default() -> Self {
+        Self {
+            mode: "auto".into(),
+            backup_path: String::new(),
+            auto_backup_off: Vec::new(),
+            auto_backup_on: Vec::new(),
+            notify_only_on_failure: false,
+            interval_minutes: None,
+            restore_paths: Vec::new(),
+            game_paths: IndexMap::new(),
+            last_backup_at: None,
+            last_backup_game: None,
+            last_backup_path: None,
+            last_error: None,
+            extra: Extra::new(),
+        }
+    }
+}
+
+impl SavesSettings {
+    pub fn mode(&self) -> SavesMode {
+        SavesMode::parse(&self.mode)
+    }
+
+    /// This game's own automatic-backup override: `Some(true)` = always on,
+    /// `Some(false)` = always off, `None` = follow `mode`.
+    pub fn auto_backup_override(&self, runner: &str, app_name: &str) -> Option<bool> {
+        let key = super::game_key(runner, app_name);
+        if self.auto_backup_off.contains(&key) {
+            Some(false)
+        } else if self.auto_backup_on.contains(&key) {
+            Some(true)
+        } else {
+            None
+        }
+    }
+
+    /// Whether a session of this game ends with a backup.
+    pub fn auto_backup_for(&self, runner: &str, app_name: &str) -> bool {
+        match self.mode() {
+            SavesMode::Off => false,
+            SavesMode::Auto => self.auto_backup_override(runner, app_name).unwrap_or(true),
+            SavesMode::Manual => self.auto_backup_override(runner, app_name) == Some(true),
+        }
+    }
+
+    /// Whether automatic backups can run for at least one game.
+    pub fn any_auto_backup(&self) -> bool {
+        match self.mode() {
+            SavesMode::Off => false,
+            SavesMode::Auto => true,
+            SavesMode::Manual => !self.auto_backup_on.is_empty(),
+        }
+    }
+
+    /// Whether manual backups are allowed at all.
+    pub fn manual_backup_allowed(&self) -> bool {
+        self.mode() != SavesMode::Off
+    }
+
+    /// Time between backups while this game runs, when it gets any.
+    pub fn periodic_interval_for(&self, runner: &str, app_name: &str) -> Option<std::time::Duration> {
+        let minutes = self.interval_minutes.filter(|m| *m > 0)?;
+        self.auto_backup_for(runner, app_name).then(|| std::time::Duration::from_secs(u64::from(minutes) * 60))
+    }
+
+    /// The save locations configured for a game, if any.
+    pub fn game_paths_for(&self, runner: &str, app_name: &str) -> Option<&SavesGamePaths> {
+        self.game_paths.get(&super::game_key(runner, app_name))
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

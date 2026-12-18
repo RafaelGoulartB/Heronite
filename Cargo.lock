@@ -3766,9 +3766,12 @@ dependencies = [
  "log",
  "regex",
  "serde",
+ "serde-saphyr",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "uuid",
+ "zip",
 ]
 
 [[package]]

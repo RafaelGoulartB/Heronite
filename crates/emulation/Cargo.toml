@@ -21,6 +21,9 @@ flate2.workspace = true
 indexmap = { workspace = true, features = ["serde"] }
 # Windows' Documents and AppData folders (known folders, not variables).
 dirs.workspace = true
+sha2.workspace = true
+zip.workspace = true
+serde-saphyr.workspace = true
 
 [features]
 # Opt-in tests against real data, real tools or the network, and benchmarks:

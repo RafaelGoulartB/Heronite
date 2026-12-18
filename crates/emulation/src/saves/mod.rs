@@ -1,0 +1,41 @@
+//! The in-app save backup engine: finds a game's save files, copies them
+//! into self-describing backup folders (`manifest.json`), restores them
+//! into the game's current prefix/folders with an undo copy, and lists the
+//! backups of the old Ludusavi and helper-script formats read-only.
+
+pub mod backup;
+pub mod legacy;
+pub mod list;
+pub mod manifest;
+pub mod periodic;
+pub mod restore;
+pub mod roots;
+pub mod scan;
+pub mod yaml;
+
+use heronite_data::DataPaths;
+use heronite_launch::probe::Probe;
+
+/// What the engine reads from the machine: Heronite's data folder and the
+/// host probe.
+#[derive(Clone, Copy)]
+pub struct SavesEnv<'a> {
+    pub paths: &'a DataPaths,
+    pub probe: &'a dyn Probe,
+}
+
+impl<'a> SavesEnv<'a> {
+    pub fn new(paths: &'a DataPaths, probe: &'a dyn Probe) -> Self {
+        Self { paths, probe }
+    }
+}
+
+pub use backup::{
+    backup_after_play, backup_for_game, notification, AfterPlay, BackupReason, SavesBackupResult, SavesGame, AFTER_PLAY_WAIT,
+    SKIP_SESSION_SECONDS,
+};
+pub use list::{list_backups, BackupEntry, BackupFormat};
+pub use periodic::{periodic_backup, PeriodicBackups, PeriodicTick};
+pub use restore::{
+    apply_restore, plan_restore, steam_game_running, wine_user, PlannedFile, RestoreOutcome, RestorePlan, RestoreStatus, RestoreTarget,
+};
