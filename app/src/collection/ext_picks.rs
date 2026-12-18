@@ -131,6 +131,16 @@ impl CollectionView {
         }
     }
 
+    /// The filters on screen: [`UiState::active_filters`] less the picks of
+    /// extensions that do not run now (kept for later, they filter nothing
+    /// and show no chip), so the View button and the list do not read as
+    /// filtered for them.
+    pub(super) fn filters_on(&self) -> usize {
+        let idle_groups = self.ui.smart_groups.iter().filter(|id| is_ext_id(id) && self.ext_views.collection(id).is_none()).count();
+        let idle_filters = self.ui.ext_filters.keys().filter(|id| self.ext_views.filter(id).is_none()).count();
+        self.ui.active_filters().saturating_sub(idle_groups + idle_filters)
+    }
+
     /// The smart group (or extension's collection) `id` may stay picked:
     /// one that exists, or an extension's not known to be gone.
     pub(super) fn keeps_group_pick(&self, id: &str) -> bool {

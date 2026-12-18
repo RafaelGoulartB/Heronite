@@ -219,7 +219,7 @@ impl CollectionView {
 
     /// Whether the View menu hides any game (its button turns accent).
     fn view_filtered(&self) -> bool {
-        self.ui.active_filters() > 0 || self.ui.show_hidden
+        self.filters_on() > 0 || self.ui.show_hidden
     }
 
     /// The View button and its menu (show / sort / group / filter).

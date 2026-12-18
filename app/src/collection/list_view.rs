@@ -481,7 +481,7 @@ impl CollectionView {
 
     /// The list when the search and the filters hide every game.
     fn render_no_match(&self, cx: &mut Context<Self>) -> Div {
-        let filtered = self.ui.active_filters() > 0;
+        let filtered = self.filters_on() > 0;
         let hint = if filtered { tr!("Try another search, or clear the filters.") } else { tr!("Try another name.") };
         div()
             .absolute()

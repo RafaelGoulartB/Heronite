@@ -495,7 +495,7 @@ impl CollectionView {
         // A game in several groups (genres, game modes...) counts once.
         let shown = distinct(self.groups.iter().flat_map(|g| g.cards.iter().map(|c| &c.key)));
         let total = self.lib.as_deref().map_or(0, |l| l.games.len());
-        let filtered = self.ui.active_filters() > 0 || self.ui.show_hidden;
+        let filtered = self.filters_on() > 0 || self.ui.show_hidden;
         div()
             .flex()
             .flex_none()

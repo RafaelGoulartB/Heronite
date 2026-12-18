@@ -432,7 +432,7 @@ impl CollectionView {
             self.view_menu.ages_open = false;
             self.view_menu.more_hovered = false;
         }
-        let with_tokens = self.ui.active_filters() > 0 || self.ui.show_hidden;
+        let with_tokens = self.filters_on() > 0 || self.ui.show_hidden;
         if with_tokens != self.view_menu.with_tokens {
             self.view_menu.with_tokens = with_tokens;
             let text = if with_tokens { tr!("Add a filter…") } else { tr!("Filter by genre, studio, store, status…") };
