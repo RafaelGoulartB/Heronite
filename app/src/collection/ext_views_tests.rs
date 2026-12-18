@@ -107,7 +107,7 @@ pub(in crate::collection) fn library_views() -> (Vec<Arc<Manifest>>, Arc<ExtSnap
 
 /// [`build`] over `SHOWN`, with no switch turned off.
 pub(in crate::collection) fn views_of((manifests, snapshot): &(Vec<Arc<Manifest>>, Arc<ExtSnapshot>)) -> ExtViews {
-    build(manifests, snapshot, &BTreeMap::new(), &|key| SHOWN.contains(&key))
+    build(manifests, snapshot, &BTreeMap::new(), &|key| SHOWN.contains(&key), &ExtViews::default())
 }
 
 fn game(key: &str) -> Game {
@@ -181,16 +181,50 @@ fn a_collection_holds_the_games_of_its_list_the_library_shows_in_the_lists_order
 }
 
 #[test]
-fn an_empty_or_unpublished_list_is_a_collection_of_no_games() {
-    let views = views_of(&library_views());
-    let later = views.collection(&id(Contribution::Collection, "later")).unwrap();
-    assert_eq!(later.count, 0);
-    assert!(listed(&|g| later.has(&g.key), None).is_empty());
-    assert!(!later.offered, "its when does not hold yet");
+fn a_pick_narrows_once_its_data_is_published_and_while_it_is_offered() {
+    let manifest = Arc::new(heronite_ext::manifest::parse(MANIFEST).unwrap());
+    let store = ExtDataStore::new();
+    store.register_manifest(&manifest);
+    let manifests = vec![manifest];
+    let gather = |before: &ExtViews| build(&manifests, &store.snapshot(), &BTreeMap::new(), &|key| SHOWN.contains(&key), before);
+    let (plan, later) = (id(Contribution::Collection, "plan"), id(Contribution::Collection, "later"));
+    let picked = BTreeMap::from([(id(Contribution::Filter, "coop"), "true".to_owned())]);
+    let kept = |views: &ExtViews| SHOWN.into_iter().filter(|k| views.filters_keep(&picked, k)).collect::<Vec<_>>();
+
+    // Started, its startup handler not run yet: offered (and shown picked),
+    // but the Collection is not emptied meanwhile.
+    let views = gather(&ExtViews::default());
+    assert!(views.collection(&plan).is_some_and(|c| c.offered));
+    assert!(views.narrowing(&plan).is_none());
+    assert_eq!(kept(&views), SHOWN);
+
+    store.set_game(EXT, "alpha", "coop", json!(true)).unwrap();
+    store.publish_list(EXT, "plan", vec!["bravo".into()]).unwrap();
+    store.publish_list(EXT, "later", vec!["bravo".into()]).unwrap();
+    let views = gather(&views);
+    assert_eq!(views.narrowing(&plan).map(|c| c.count), Some(1));
+    assert_eq!(kept(&views), ["alpha"]);
+    assert!(views.narrowing(&later).is_none(), "its when does not hold: it narrows nothing");
+
+    // Emptied since: as strict as before, with no game.
+    store.publish_list(EXT, "plan", Vec::new()).unwrap();
+    store.set_game(EXT, "alpha", "coop", serde_json::Value::Null).unwrap();
+    let views = gather(&views);
+    assert_eq!(views.narrowing(&plan).map(|c| c.count), Some(0));
+    assert!(kept(&views).is_empty());
+
+    // Its extension does not run (off, stopped, safe mode): nothing narrows.
+    assert_eq!(kept(&ExtViews::default()), SHOWN);
+}
+
+#[test]
+fn a_collection_offered_once_its_when_holds() {
     let (manifests, snapshot) = library_views();
+    let later = id(Contribution::Collection, "later");
+    assert!(!views_of(&(manifests.clone(), snapshot.clone())).collection(&later).unwrap().offered);
     let mut ready = (*snapshot).clone();
     std::sync::Arc::make_mut(&mut ready.global).insert(format!("{EXT}.ready"), json!(true));
-    assert!(build(&manifests, &ready, &BTreeMap::new(), &|_| true).collection(&later.id).unwrap().offered);
+    assert!(build(&manifests, &ready, &BTreeMap::new(), &|_| true, &ExtViews::default()).collection(&later).unwrap().offered);
 }
 
 #[test]
@@ -253,7 +287,7 @@ fn the_picks_of_an_extension_that_is_gone_are_dropped() {
     assert!(kept.ext_filters.contains_key(&id(Contribution::Filter, "deal")), "a status's texts change as it publishes");
 
     // Off, removed, stopped or safe mode: it is not among the running ones.
-    let gone = build(&[], &data.1, &BTreeMap::new(), &|_| true);
+    let gone = build(&[], &data.1, &BTreeMap::new(), &|_| true, &ExtViews::default());
     assert!(prune_picks(&mut ui, &gone));
     assert_eq!(ui.smart_groups.iter().collect::<Vec<_>>(), ["g1"], "a smart group is not the extension's to drop");
     assert!(ui.ext_filters.is_empty() && ui.ext_sort.is_none());
@@ -272,7 +306,7 @@ fn what_the_user_switched_off_is_not_offered_and_its_pick_goes() {
             ExtSlotPrefs { hidden: Vec::new(), order: vec![id(Contribution::Filter, "deal")] },
         ),
     ]);
-    let views = build(&manifests, &snapshot, &off, &|_| true);
+    let views = build(&manifests, &snapshot, &off, &|_| true, &ExtViews::default());
     assert!(views.collection(&plan).is_none() && views.sort(&hours).is_none());
     assert!(views.collection(&id(Contribution::Collection, "later")).is_some());
     assert_eq!(views.filters.iter().map(|f| f.label.as_str()).collect::<Vec<_>>(), ["Deal", "Handheld", "Co-op"], "in the user's order");

@@ -620,8 +620,14 @@ collection is one of the picked categories (a game in any of them shows),
 a filter must hold as the search, the statuses and the other filters must.
 
 A collection shows the games of its list the library has and shows: a key
-the library does not know, or a game hidden from view, is left out. An empty
-or unpublished list is a collection of 0 games. A sort order is one more
+the library does not know, or a game hidden from view, is left out. Until
+the extension publishes the list (for a filter, a value of its key) after
+it starts, and while the `when` does not hold, a pick of it narrows
+nothing: its chip and the menus still show it picked, and the Collection
+shows the games the other filters let through, so it is never empty only
+because the extension has not answered yet (its `startup` handler runs a
+while after Heronite opens). Once published, a list emptied since is a
+collection of 0 games. A sort order is one more
 entry of the sort menus (the View menu's "More" list and the quick
 toolbar's), under the extension's name, after Heronite's own; it turns
 around with the direction button ("Lowest first", "Highest first" for a

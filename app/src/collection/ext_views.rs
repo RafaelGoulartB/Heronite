@@ -62,6 +62,8 @@ pub(super) struct Collection {
     pub icon: Icon,
     /// Its `when` holds: the menus and the palette offer it.
     pub offered: bool,
+    /// Its list was published since its extension started.
+    published: bool,
     /// The place of each game of the list (the first, for a key given twice).
     order: HashMap<String, usize>,
     /// Games of the library in it (those it does not have, or does not
@@ -73,6 +75,13 @@ impl Collection {
     pub fn has(&self, key: &str) -> bool {
         self.order.contains_key(key)
     }
+
+    /// A pick of it narrows the Collection: it is offered and its list was
+    /// published. Until then the Collection is not emptied by an extension
+    /// that has not answered yet.
+    pub fn narrows(&self) -> bool {
+        self.offered && self.published
+    }
 }
 
 pub(super) struct Filter {
@@ -81,6 +90,8 @@ pub(super) struct Filter {
     pub ext_name: String,
     pub label: String,
     pub offered: bool,
+    /// A value of its key was published since its extension started.
+    published: bool,
     /// A `bool` key: one switch (its one choice is `"true"`).
     pub switch: bool,
     /// The value of each game that has one, by game key (`"true"` for a
@@ -95,6 +106,11 @@ pub(super) struct Filter {
 }
 
 impl Filter {
+    /// A pick of it narrows the Collection (see [`Collection::narrows`]).
+    pub fn narrows(&self) -> bool {
+        self.offered && self.published
+    }
+
     /// The game `key` passes the filter set to `value`.
     pub fn keeps(&self, key: &str, value: &str) -> bool {
         self.values.get(key).is_some_and(|v| v == value)
@@ -228,6 +244,17 @@ impl ExtViews {
         self.sorts.iter().find(|s| s.id == id)
     }
 
+    /// The collection `id` while a pick of it narrows the Collection.
+    pub fn narrowing(&self, id: &str) -> Option<&Collection> {
+        self.collection(id).filter(|c| c.narrows())
+    }
+
+    /// The game `key` passes every filter of `picked` (value by filter id)
+    /// that narrows the Collection; the others let every game through.
+    pub fn filters_keep(&self, picked: &BTreeMap<String, String>, key: &str) -> bool {
+        picked.iter().all(|(id, value)| self.filter(id).filter(|f| f.narrows()).is_none_or(|f| f.keeps(key, value)))
+    }
+
     /// Nothing is offered now.
     pub fn nothing_offered(&self) -> bool {
         !self.collections.iter().any(|c| c.offered) && !self.filters.iter().any(|f| f.offered)
@@ -243,10 +270,11 @@ impl ExtViews {
     }
 
     /// The order an extension gives the Collection now; `None`: the built-in
-    /// sort's (none picked, or the picked one is not offered now).
+    /// sort's (none picked, or the picked one is not offered now, or "As
+    /// listed" while its collection does not narrow).
     pub fn order(&self, ui: &UiState) -> Option<ExtOrder<'_>> {
         match ui.ext_sort.as_deref()? {
-            EXT_SORT_LISTED => self.listed(ui).map(ExtOrder::Listed),
+            EXT_SORT_LISTED => self.listed(ui).and_then(|c| self.narrowing(&c.id)).map(ExtOrder::Listed),
             id => self.sort(id).filter(|s| s.offered).map(ExtOrder::By),
         }
     }
@@ -254,12 +282,14 @@ impl ExtViews {
 
 /// Gathers what `manifests` (the running extensions) offer from `snapshot`,
 /// less what is switched off in `prefs`; `in_library` says whether the
-/// Collection shows a game (for the counts).
+/// Collection shows a game (for the counts). `before` is what was gathered
+/// last: a list or key published then and emptied since stays published.
 pub(super) fn build(
     manifests: &[Arc<Manifest>],
     snapshot: &ExtSnapshot,
     prefs: &BTreeMap<String, ExtSlotPrefs>,
     in_library: &dyn Fn(&str) -> bool,
+    before: &ExtViews,
 ) -> ExtViews {
     let data =
         ExtThemeData { installed: Arc::new(snapshot.installed_ids.clone()), global: snapshot.global.clone(), ..ExtThemeData::default() };
@@ -286,12 +316,15 @@ pub(super) fn build(
     let mut sorts = Vec::new();
     for m in manifests {
         for c in &m.contributes.collections {
+            let list = snapshot.get_list(&m.id, &c.from);
             let mut order = HashMap::new();
-            for (i, key) in snapshot.get_list(&m.id, &c.from).unwrap_or_default().iter().enumerate() {
+            for (i, key) in list.unwrap_or_default().iter().enumerate() {
                 order.entry(key.clone()).or_insert(i);
             }
             let count = order.keys().filter(|k| in_library(k)).count();
             let id = contribution_slot(Contribution::Collection, &m.id, &c.id).1;
+            // The store keeps no empty list: one emptied since is still published.
+            let published = list.is_some() || before.collection(&id).is_some_and(|c| c.published);
             collections.push((
                 id.clone(),
                 Collection {
@@ -300,6 +333,7 @@ pub(super) fn build(
                     label: c.label.clone(),
                     icon: c.icon.as_deref().map_or(Icon::Extension, hui::ext_icon),
                     offered: holds(m, c.when.as_deref()),
+                    published,
                     order,
                     count,
                 },
@@ -309,8 +343,9 @@ pub(super) fn build(
             let Some(key) = m.data_key(&f.from) else { continue };
             let Some(kind) = FilterKind::of(key.kind) else { continue };
             let switch = kind == FilterKind::Switch;
+            let raw = values_of(m, &f.from);
             let mut values: HashMap<String, String> = HashMap::new();
-            for (game, v) in values_of(m, &f.from).into_iter().flatten() {
+            for (game, v) in raw.into_iter().flatten() {
                 let picked = match (key.kind, v) {
                     (DataType::Bool, Value::Bool(true)) => Some("true".to_owned()),
                     (DataType::Enum, Value::String(s)) => Some(s.clone()),
@@ -340,11 +375,13 @@ pub(super) fn build(
                 })
                 .collect();
             let id = contribution_slot(Contribution::Filter, &m.id, &f.id).1;
+            let published = raw.is_some_and(|r| !r.is_empty()) || before.filter(&id).is_some_and(|f| f.published);
             let filter = Filter {
                 id: id.clone(),
                 ext_name: m.name.clone(),
                 label: f.label.clone(),
                 offered: holds(m, f.when.as_deref()),
+                published,
                 switch,
                 values,
                 choices,
@@ -432,7 +469,7 @@ impl CollectionView {
         self.ext_settled = settled;
         let lib = self.lib.clone();
         let in_library = |key: &str| lib.as_ref().is_some_and(|l| l.get(key).is_some());
-        self.ext_views = Rc::new(build(&manifests, &snapshot, &hui::slots::prefs(), &in_library));
+        self.ext_views = Rc::new(build(&manifests, &snapshot, &hui::slots::prefs(), &in_library, &self.ext_views));
         if self.prune_ext_picks() {
             // Not written from `render`: saved shortly after.
             self.ui_focus_dirty = true;
@@ -466,10 +503,11 @@ impl CollectionView {
         }
     }
 
-    /// `g` passes every extension's filter that is on; one not gathered yet
-    /// (its extension still starting) lets every game through.
+    /// `g` passes every extension's filter that is on; one that does not
+    /// narrow (not gathered, not offered, or nothing published for it yet)
+    /// lets every game through.
     pub(super) fn ext_filters_keep(&self, g: &CollectionGame) -> bool {
-        self.ui.ext_filters.iter().all(|(id, value)| self.ext_views.filter(id).is_none_or(|f| f.keeps(&g.key, value)))
+        self.ext_views.filters_keep(&self.ui.ext_filters, &g.key)
     }
 
     /// Picks `value` of the extension's filter `id`, or clears it (`None`,

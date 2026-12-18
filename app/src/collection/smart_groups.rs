@@ -43,14 +43,15 @@ impl CollectionView {
     pub(super) fn in_picked_categories(&self, g: &CollectionGame) -> bool {
         let views = &self.ext_views;
         let manual = &self.ui.categories;
-        // An extension's collection not gathered yet (its extension still
-        // starting) is no pick: the Collection is not empty meanwhile.
-        let mut smart = self.ui.smart_groups.iter().filter(|id| !is_ext_id(id) || views.collection(id).is_some()).peekable();
+        // An extension's collection that does not narrow (not gathered, not
+        // offered, or its list not published yet) is no pick: the Collection
+        // is not empty meanwhile.
+        let mut smart = self.ui.smart_groups.iter().filter(|id| !is_ext_id(id) || views.narrowing(id).is_some()).peekable();
         if manual.is_empty() && smart.peek().is_none() {
             return true;
         }
         (!manual.is_empty() && self.categories.matches(manual, &g.runner, &g.app_name))
-            || smart.any(|id| match views.collection(id) {
+            || smart.any(|id| match views.narrowing(id) {
                 Some(collection) => collection.has(&g.key),
                 None => self.smart_groups.get(id).is_some_and(|group| self.group_members(group).contains(&g.key)),
             })
