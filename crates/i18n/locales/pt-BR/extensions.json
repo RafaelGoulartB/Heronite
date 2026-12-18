@@ -122,5 +122,6 @@
   "{n} more from the Heronite list": "{n} a mais da lista do Heronite",
   "{n} more from this copy of the repository": "{n} a mais desta cópia do repositório",
   "{n} more from your lists": "{n} a mais das suas listas",
-  "{n} more from {host}": "{n} a mais de {host}"
+  "{n} more from {host}": "{n} a mais de {host}",
+  "{label} copied": "{label} copiado"
 }

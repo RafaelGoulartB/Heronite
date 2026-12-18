@@ -393,6 +393,55 @@ fn end_to_end_ext_manager_with_real_host_process() {
     manager.supervisor().shutdown_all();
 }
 
+/// Registers, as a folder in development, an extension with `hook` and
+/// `veto`, `optional` of them listed as optional, whose `onBeforeLaunch`
+/// answers `answer`.
+fn launch_hook(manager: &ExtManager, root: &std::path::Path, id: &str, optional: &str, answer: &str) {
+    let dir = root.join(id);
+    std::fs::create_dir_all(&dir).unwrap();
+    let manifest = format!(
+        "api = 1\nid = \"{id}\"\nname = \"{id}\"\nversion = \"1.0.0\"\nauthor = \"Tests\"\nmain = \"main.js\"\n\
+         [permissions.launch]\nhook = true\nveto = true\n[permissions.optional]\nlist = [\"{optional}\"]\n"
+    );
+    std::fs::write(dir.join("extension.toml"), manifest).unwrap();
+    std::fs::write(dir.join("main.js"), format!("export function onBeforeLaunch() {{ return {answer}; }}\n")).unwrap();
+    manager.register_dev(&dir).unwrap();
+}
+
+#[test]
+fn an_optional_launch_permission_not_approved_does_not_act() {
+    let dir = tempfile::tempdir().unwrap();
+    let manager_in = |name: &str| {
+        let mut cfg = SupervisorConfig::new(host_binary());
+        cfg.sandboxed = false;
+        cfg.tick = Duration::from_millis(20);
+        ExtManager::with_secrets(dir.path().join(name), cfg, Arc::new(MockLibraryHost::new()), Arc::new(MemorySecretBackend::new()))
+    };
+    let manager = manager_in("root");
+    let answer = r#"{ env: { MY_FLAG: "1" }, cancel: true, reason: "no" }"#;
+    launch_hook(&manager, dir.path(), "a-veto-only", "launch.hook", answer);
+
+    let out = manager.before_launch("steam:1145360");
+    assert_eq!(out.ran.len(), 1, "{:?}", out.ran);
+    assert!(out.env.is_empty(), "env without an approved hook: {:?}", out.env);
+    assert_eq!(out.cancelled, Some(("a-veto-only".to_owned(), "no".to_owned())));
+
+    manager.approve_optional("a-veto-only", "launch.hook").unwrap();
+    let out = manager.before_launch("steam:1145360");
+    assert_eq!(out.env.get("MY_FLAG").map(String::as_str), Some("1"));
+    manager.supervisor().shutdown_all();
+
+    let manager = manager_in("root2");
+    launch_hook(&manager, dir.path(), "a-hook-only", "launch.veto", answer);
+    let out = manager.before_launch("steam:1145360");
+    assert_eq!(out.cancelled, None, "cancel without an approved veto");
+    assert_eq!(out.env.get("MY_FLAG").map(String::as_str), Some("1"));
+
+    manager.approve_optional("a-hook-only", "launch.veto").unwrap();
+    assert!(manager.before_launch("steam:1145360").cancelled.is_some());
+    manager.supervisor().shutdown_all();
+}
+
 #[test]
 fn ureq_list_fetcher_refuses_non_https_and_credentials_and_budget_caps() {
     use heronite_ext::lists::ListFetcher;

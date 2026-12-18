@@ -103,6 +103,170 @@ pub struct AchievementRecord {
     pub unlocked_at: Option<String>,
 }
 
+/// An achievement an extension brings for a game (`games.setAchievements`),
+/// checked by the broker: its texts are clean and within their limits.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportedAchievement {
+    pub id: String,
+    pub name: String,
+    /// Empty when the extension gave none.
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub unlocked: bool,
+    /// When it was unlocked, in UTC (RFC 3339); only for an unlocked one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unlocked_at: Option<String>,
+    /// A secret achievement: its name and description stay hidden until it
+    /// is unlocked.
+    #[serde(default)]
+    pub hidden: bool,
+    /// `(current, max)`, `max` at least 1 and `current` at most `max`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<(u32, u32)>,
+    /// Share of the players that have it, `0.0..=100.0`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rarity: Option<f32>,
+    /// `platinum`, `gold`, `silver` or `bronze`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grade: Option<String>,
+    /// `progression`, `winCondition` or `missable`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+}
+
+/// The achievements an extension gives one game: they replace what it gave
+/// that game before (none: it gives it none any more).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AchievementImport {
+    pub key: String,
+    pub achievements: Vec<ImportedAchievement>,
+}
+
+/// What a game has of an [`AchievementImport`] once written.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportCount {
+    pub key: String,
+    pub total: usize,
+    pub unlocked: usize,
+}
+
+/// A change to one achievement an extension imported for a game, while it is
+/// played (`games.updateAchievements`), checked by the broker.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AchievementUpdate {
+    pub id: String,
+    /// `Some(true)`: unlocked (at `unlocked_at`, else now); `Some(false)`:
+    /// still locked, refused for one that is unlocked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unlocked: Option<bool>,
+    /// When it was unlocked, in UTC (RFC 3339); only with `unlocked: true`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unlocked_at: Option<String>,
+    /// Its progress now, `(current, max)`, in place of what it had.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<(u32, u32)>,
+}
+
+/// What a `games.updateAchievements` call did: how many achievements went
+/// from locked to unlocked, and how many of those were announced.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnlockCount {
+    pub unlocked: usize,
+    pub announced: usize,
+}
+
+/// A past play session an extension brings for a game (`games.addSessions`),
+/// checked by the broker: it started in the past and lasted a sane time.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportedSession {
+    /// When it started, in UTC with milliseconds (`2023-11-04T19:02:00.000Z`),
+    /// as the journal writes times.
+    pub started_at: String,
+    /// 1 second to 7 days.
+    pub duration_secs: u64,
+}
+
+/// What an extension brings of one game's play history: past sessions, a
+/// total when they are not known, when it was last played, when it joined
+/// the user's library. Times are in UTC, as [`ImportedSession::started_at`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayHistory {
+    pub key: String,
+    /// Oldest first; none overlaps another.
+    #[serde(default)]
+    pub sessions: Vec<ImportedSession>,
+    /// The time played in all, of which `sessions` are the part known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub playtime_mins: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_played: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added: Option<String>,
+}
+
+/// What a game has of a [`PlayHistory`] once written: the sessions added,
+/// the ones it had already (left out), and its time played now.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryCount {
+    pub key: String,
+    pub added: usize,
+    pub skipped: usize,
+    pub playtime_mins: u64,
+}
+
+/// Where a picture an extension gives a game (`games.setArt`) comes from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PictureSource {
+    /// A file inside a grant of the extension, its path checked by the broker.
+    File(crate::art_import::PictureFile),
+    /// The file named cannot be one (not there, a link, a folder): why.
+    Unusable(String),
+    /// `null`: the picture this extension gave the game is taken back.
+    TakeBack,
+}
+
+/// One kind of picture an extension gives a game: `kind` is one of
+/// [`crate::art_import::KINDS`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GivenPicture {
+    pub kind: String,
+    pub source: PictureSource,
+}
+
+/// The pictures an extension gives one game.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArtGift {
+    pub key: String,
+    pub pictures: Vec<GivenPicture>,
+}
+
+/// A picture of an [`ArtGift`] that was left out, and why.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkippedPicture {
+    pub kind: String,
+    pub why: String,
+}
+
+/// What a game has of an [`ArtGift`] once written: the kinds it now shows the
+/// extension's picture for, the ones taken back, and the ones left out.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtOutcome {
+    pub key: String,
+    pub set: Vec<String>,
+    pub removed: Vec<String>,
+    pub skipped: Vec<SkippedPicture>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PeriodStats {
@@ -132,6 +296,19 @@ pub struct LibraryChange {
     pub notes: Option<Option<String>>,
     #[serde(default)]
     pub metadata: BTreeMap<String, Value>,
+    /// Hides the game (`true`) or shows it again (`false`).
+    #[serde(default)]
+    pub hidden: Option<bool>,
+}
+
+/// A smart category an extension creates (`games.createSmartGroup`),
+/// checked by the broker: its name is clean and its rule one Heronite reads
+/// whole, within [`crate::library_structure`]'s limits.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NewSmartGroup {
+    pub name: String,
+    pub rule: heronite_data::smart_groups::Rule,
+    pub pinned: bool,
 }
 
 /// Specification for adding a local/sideloaded game inside a user-granted handle.
@@ -158,6 +335,76 @@ pub struct NotificationRequest {
     pub message: String,
     #[serde(default)]
     pub tone: Tone,
+    /// The one button of the toast, when the script gave one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<NotificationAction>,
+    /// Also a notification of the system's (`system: true`, with
+    /// `[permissions.ui] notifications`, within its rate), which the host
+    /// shows only while its window is not in front.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub system: bool,
+}
+
+/// Text a script puts on the clipboard (`ui.copy`), checked by the broker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CopyRequest {
+    /// Any text, line breaks and tabs included.
+    pub text: String,
+    /// What it is ("Test line"), for the toast that says it was copied.
+    pub label: Option<String>,
+}
+
+/// The button of a toast (`ui.notify`'s `action`): a click runs `command`, one
+/// of the extension's own `[[contributes.commands]]`, with `args`, as a
+/// palette entry runs it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationAction {
+    pub label: String,
+    pub command: String,
+    #[serde(default)]
+    pub args: Value,
+}
+
+/// A quick question a script asks the user (`ui.confirm`, `ui.prompt`,
+/// `ui.choose`), checked and cleaned by the broker. Heronite draws it as
+/// one of its own dialogs, under the extension's name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Question {
+    pub title: String,
+    /// May hold line breaks.
+    pub message: Option<String>,
+    pub kind: QuestionKind,
+}
+
+/// What a [`Question`] asks for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum QuestionKind {
+    /// Yes or no; `danger` draws the confirm button as a destructive one.
+    Confirm { confirm: Option<String>, cancel: Option<String>, danger: bool },
+    /// A line of text, starting as `value`.
+    Prompt { label: Option<String>, value: String, placeholder: Option<String>, confirm: Option<String>, cancel: Option<String> },
+    /// One item of a list.
+    Choose { items: Vec<QuestionChoice>, cancel: Option<String> },
+}
+
+/// An item `ui.choose` offers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QuestionChoice {
+    pub id: String,
+    pub label: String,
+    pub description: Option<String>,
+}
+
+/// What the user answered to a [`Question`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum QuestionAnswer {
+    /// Cancel, Esc, or the dialog closed.
+    Cancelled,
+    Confirmed,
+    Text(String),
+    /// The id of the item chosen.
+    Chosen(String),
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -264,6 +511,68 @@ pub struct GpuInfo {
     pub vram_bytes: Option<u64>,
 }
 
+/// One of the user's emulators (`emulators.list`): what a store extension
+/// needs to name it in an `emulator` launch, never where it is.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EmulatorInfo {
+    pub id: String,
+    pub name: String,
+    /// The catalog's emulator it is (`retroarch`, `pcsx2`, `custom`).
+    pub definition_id: String,
+    pub profiles: Vec<EmulatorProfileInfo>,
+}
+
+/// A profile of [`EmulatorInfo`]: one system the emulator runs.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EmulatorProfileInfo {
+    pub id: String,
+    pub name: String,
+    /// One of the app's platform ids (`nintendo_snes`); `None` when the profile names none.
+    pub platform_id: Option<String>,
+    pub platform_name: Option<String>,
+    /// The file extensions it opens, lowercase, without the dot.
+    pub extensions: Vec<String>,
+}
+
+/// Whether the app shows its desktop window or console mode.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AppMode {
+    #[default]
+    Desktop,
+    Console,
+}
+
+/// Whether the app's theme is drawn dark or light now.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ColorScheme {
+    #[default]
+    Dark,
+    Light,
+}
+
+/// What an extension may know of the app (`app.info`): nothing in it names
+/// the user or the computer.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppInfo {
+    /// Heronite's version ("2.3.0").
+    pub version: String,
+    /// The interface language as the i18n crate names it ("en", "pt-BR").
+    pub language: String,
+    pub mode: AppMode,
+    pub scheme: ColorScheme,
+    /// `linux` or `windows`.
+    pub os: String,
+    /// The page on screen on the desktop, by its route name (`collection`,
+    /// `stats`, `ext:<id>/<page>`); `None` in console mode.
+    #[serde(default)]
+    pub route: Option<String>,
+}
+
 /// Domain bridge between `heronite-ext` and the host application (`app`).
 pub trait LibraryHost: Send + Sync {
     // -- Read --
@@ -282,14 +591,72 @@ pub trait LibraryHost: Send + Sync {
     fn hidden_locked(&self) -> bool {
         false
     }
+    /// Whether the library marks game `key` hidden (a game it does not know
+    /// is not): what [`Self::get_game`] says, which a host may answer
+    /// without building the whole record.
+    fn is_hidden(&self, key: &str) -> bool {
+        self.get_game(key).ok().flatten().is_some_and(|g| g.hidden)
+    }
     fn find_games_by_path(&self, path: &Path) -> Result<Vec<String>, String> {
         let _ = path;
         Ok(Vec::new())
     }
     fn launch_command(&self, key: &str) -> Result<(), String>;
     fn stop_command(&self, key: &str) -> Result<(), String>;
+    /// Starts what Install on game `key`'s page starts (its install dialog,
+    /// the download queue, the store's client, or the message that it cannot
+    /// be installed), as `ext_id` asks: the user decides there. `Ok` once it
+    /// was handed to the interface, not when the install ends.
+    fn install_game(&self, ext_id: &str, key: &str) -> Result<(), String> {
+        let _ = (ext_id, key);
+        Err("install_game unavailable".into())
+    }
+    /// Starts what Uninstall in game `key`'s menu starts (Heronite's own
+    /// confirmation, which the user confirms or cancels), as `ext_id` asks.
+    fn uninstall_game(&self, ext_id: &str, key: &str) -> Result<(), String> {
+        let _ = (ext_id, key);
+        Err("uninstall_game unavailable".into())
+    }
+    /// The keys of the games running now, as `game.started` and
+    /// `game.stopped` told them.
+    fn running_games(&self) -> Result<Vec<String>, String> {
+        Ok(Vec::new())
+    }
     fn hardware(&self) -> Result<Option<HardwareInfo>, String> {
         Ok(None)
+    }
+    /// The download queue now, every game of it with its title (the broker
+    /// makes what each extension is told of it).
+    fn downloads(&self) -> Result<crate::downloads::DownloadQueue, String> {
+        Err("downloads unavailable".into())
+    }
+    /// Pauses the download queue for this run only, as `ext_id` asks (a
+    /// restart never finds it paused by an extension). `false`, and nothing
+    /// done, when nothing runs or waits, or it is paused already.
+    fn pause_downloads(&self, ext_id: &str) -> Result<bool, String> {
+        let _ = ext_id;
+        Err("pause_downloads unavailable".into())
+    }
+    /// Resumes the download queue `ext_id` paused itself. `false`, and
+    /// nothing done, when it is not paused, or paused by the user, a lost
+    /// connection or another extension.
+    fn resume_downloads(&self, ext_id: &str) -> Result<bool, String> {
+        let _ = ext_id;
+        Err("resume_downloads unavailable".into())
+    }
+    /// The emulators the user has (found installed or added by hand), with their profiles.
+    fn list_emulators(&self) -> Result<Vec<EmulatorInfo>, String> {
+        Ok(Vec::new())
+    }
+    /// The keys of the games selected in the Collection now: the
+    /// multi-selection when there is one, else the focused game (none when
+    /// nothing is selected). Games the library does not have are left out.
+    fn selected_games(&self) -> Result<Vec<String>, String> {
+        Ok(Vec::new())
+    }
+    /// The app's version, language, mode, colour scheme, system and page.
+    fn app_info(&self) -> Result<AppInfo, String> {
+        Err("app_info unavailable".into())
     }
 
     // -- Write (staged batch with cause = "ext:<id>" + UndoEntry returned) --
@@ -298,8 +665,99 @@ pub trait LibraryHost: Send + Sync {
     fn add_local_game(&self, ext_id: &str, spec: SideloadSpec) -> Result<String, String>;
     fn sync_store_games(&self, ext_id: &str, store: &str, games: Vec<StoreGameEntry>) -> Result<StoreSyncReport, String>;
     fn remove_owned_games(&self, ext_id: &str, keys: Vec<String>) -> Result<usize, String>;
+    /// Gives each game of `games` the achievements `ext_id` imports for it
+    /// (in place of what it imported there before), as one change the user
+    /// can undo (`label` names it). Refused whole, before anything is
+    /// written, when another extension imported a game's achievements.
+    fn set_achievements(&self, ext_id: &str, label: &str, games: Vec<AchievementImport>) -> Result<(UndoEntry, Vec<ImportCount>), String> {
+        let _ = (ext_id, label, games);
+        Err("set_achievements unavailable".into())
+    }
+    /// Changes achievements of the set `ext_id` imported for game `key`
+    /// (`updates` name only ids of it), refused whole when the set is another
+    /// extension's or there is none. An achievement it unlocks is announced
+    /// as Heronite's own while the game runs and the set is the one the game
+    /// shows, each only when `may_announce` allows one more; else it is
+    /// recorded without a notice.
+    fn update_achievements(
+        &self,
+        ext_id: &str,
+        key: &str,
+        updates: Vec<AchievementUpdate>,
+        may_announce: &mut dyn FnMut() -> bool,
+    ) -> Result<UnlockCount, String> {
+        let _ = (ext_id, key, updates, may_announce);
+        Err("update_achievements unavailable".into())
+    }
+    /// Adds to each game of `games` the play history `ext_id` brings for it,
+    /// as one change the user can undo (`label` names it): its sessions go to
+    /// the game's journal marked as this call's (the ones it has already are
+    /// left out), its time played and last play only move forwards, the day
+    /// it was added only backwards. Refused whole, before anything is
+    /// written, when a game would hold more sessions than Heronite keeps.
+    fn add_sessions(&self, ext_id: &str, label: &str, games: Vec<PlayHistory>) -> Result<(UndoEntry, Vec<HistoryCount>), String> {
+        let _ = (ext_id, label, games);
+        Err("add_sessions unavailable".into())
+    }
+    /// Gives each game of `games` the pictures `ext_id` brings for it, copied
+    /// into Heronite's own art store, as one change the user can undo
+    /// (`label` names it): in place of the pictures Heronite found on its
+    /// own, never of one the user chose (or another extension gave), which
+    /// is left out with why, as is a file that is not a picture it shows.
+    fn set_art(&self, ext_id: &str, label: &str, games: Vec<ArtGift>) -> Result<(UndoEntry, Vec<ArtOutcome>), String> {
+        let _ = (ext_id, label, games);
+        Err("set_art unavailable".into())
+    }
+
+    // -- The library's structure (each change one entry the user can undo, `label` naming it) --
+
+    /// Creates the empty category `name` (checked by the broker); refused
+    /// when the category editor would refuse it, or one has that name
+    /// whatever its case. Gives the name as written.
+    fn create_category(&self, ext_id: &str, label: &str, name: &str) -> Result<(UndoEntry, String), String> {
+        let _ = (ext_id, label, name);
+        Err("create_category unavailable".into())
+    }
+    /// Renames category `from` to `to`, as the category editor renames it
+    /// (its games, the smart categories' rules and the saved views follow);
+    /// refused when another category has the name `to` whatever its case.
+    fn rename_category(&self, ext_id: &str, label: &str, from: &str, to: &str) -> Result<(UndoEntry, String), String> {
+        let _ = (ext_id, label, from, to);
+        Err("rename_category unavailable".into())
+    }
+    /// Deletes category `name` (its games stay in the library); `None` when
+    /// there is no such category.
+    fn delete_category(&self, ext_id: &str, label: &str, name: &str) -> Result<Option<UndoEntry>, String> {
+        let _ = (ext_id, label, name);
+        Err("delete_category unavailable".into())
+    }
+    /// Creates a smart category, marked as `ext_id`'s; gives its id.
+    fn create_smart_group(&self, ext_id: &str, label: &str, group: NewSmartGroup) -> Result<(UndoEntry, String), String> {
+        let _ = (ext_id, label, group);
+        Err("create_smart_group unavailable".into())
+    }
+    /// Deletes the smart category `id` that `ext_id` created; `None` when
+    /// there is none with that id (the user deleted it), refused for one
+    /// `ext_id` did not create.
+    fn delete_smart_group(&self, ext_id: &str, label: &str, id: &str) -> Result<Option<UndoEntry>, String> {
+        let _ = (ext_id, label, id);
+        Err("delete_smart_group unavailable".into())
+    }
+    /// Adds a status named `name` to the user's statuses, as Manage statuses
+    /// adds one; refused when one has that name whatever its case.
+    fn create_status(&self, ext_id: &str, label: &str, name: &str) -> Result<(UndoEntry, NamedItem), String> {
+        let _ = (ext_id, label, name);
+        Err("create_status unavailable".into())
+    }
 
     // -- App Actions --
+    /// Opens Heronite's own "Remove from Collection" for game `key`, which the
+    /// user confirms or cancels; refused, with the reason, for a game it
+    /// cannot remove.
+    fn remove_game(&self, ext_id: &str, key: &str) -> Result<(), String> {
+        let _ = (ext_id, key);
+        Err("remove_game unavailable".into())
+    }
     fn open_metadata_editor(&self, key: &str) -> Result<(), String>;
     fn open_covers(&self, key: &str) -> Result<(), String>;
     fn open_game_settings(&self, key: &str) -> Result<(), String>;
@@ -330,6 +788,23 @@ pub trait LibraryHost: Send + Sync {
     fn request_permission(&self, ext_id: &str, req: PermissionRequest) -> Result<bool, String> {
         let _ = (ext_id, req);
         Ok(false)
+    }
+    /// Shows `question` and waits for the user's answer.
+    fn ask_user(&self, ext_id: &str, question: Question) -> Result<QuestionAnswer, String> {
+        let _ = (ext_id, question);
+        Err("ask_user unavailable".into())
+    }
+    /// `ext_id`'s process goes away: every call of it that waits for the
+    /// user ([`Self::ask_user`], [`Self::pick_path`], [`Self::save_as`],
+    /// [`Self::request_permission`], an install it opened) returns now, as
+    /// if the user had closed what it showed.
+    fn dismiss_user_waits(&self, ext_id: &str) {
+        let _ = ext_id;
+    }
+    /// Puts `req.text` on the system's clipboard and says so in a toast.
+    fn copy_text(&self, ext_id: &str, req: CopyRequest) -> Result<(), String> {
+        let _ = (ext_id, req);
+        Err("copy_text unavailable".into())
     }
 }
 

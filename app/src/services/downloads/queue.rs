@@ -78,6 +78,7 @@ impl Downloads {
                 }
                 self.speed.1.push_back(progress.down_speed as f32);
                 self.progress.insert(app_name, progress);
+                self.tell_extensions(true, cx);
             }
             DmEvent::Changed => {
                 self.snapshot = self.manager.snapshot();
@@ -86,6 +87,8 @@ impl Downloads {
                 if !alive.contains(self.speed.0.as_str()) {
                     self.speed = Default::default();
                 }
+                self.ext_pause.on_state(self.snapshot.state);
+                self.tell_extensions(false, cx);
             }
             DmEvent::Finished { element, error } => {
                 let title = element.params.title();
@@ -129,7 +132,8 @@ impl Downloads {
                             self.auto_failed.insert(element.params.app_name.clone());
                         }
                         let why = error.unwrap_or_default();
-                        let legendary = !matches!(element.params.runner.as_str(), "gog" | "nile" | "itch");
+                        // A store extension's download ("sideload") is not legendary's either.
+                        let legendary = !matches!(element.params.runner.as_str(), "gog" | "nile" | "itch" | "sideload");
                         if legendary && heronite_epic::session::legendary_expired(&why) && !self.account.expired {
                             // Its message says what to do; the history keeps legendary's.
                             self.mark_expired(None, cx);
@@ -212,6 +216,20 @@ impl Downloads {
         .detach();
     }
 
+    /// Install of a store extension's game whose plan is a `download`:
+    /// Heronite downloads its ROM as a job of the queue
+    /// ([`crate::services::extensions::run_download_job`]).
+    pub fn queue_store_download(&mut self, game: &heronite_data::CollectionGame, cx: &mut Context<Self>) {
+        if self.queued(&game.app_name).is_some() {
+            self.toast(cx, tr!("{title} is already in the download queue", title = game.title.clone()), false);
+            return;
+        }
+        let Some(params) = crate::services::extensions::queue_element(game) else { return };
+        let manager = self.manager.clone();
+        cx.background_spawn(async move { manager.add(DmElement::new(ElementKind::Install, params)) }).detach();
+        self.toast(cx, tr!("Added to the download queue"), false);
+    }
+
     /// `updateGame`: queues an update of an installed game (any store).
     pub fn queue_update(&mut self, game_info: Value, cx: &mut Context<Self>) {
         let manager = self.manager.clone();
@@ -248,11 +266,13 @@ impl Downloads {
     /// The user's pause: it also holds after a restart (the connection's and the shutdown's pauses do not).
     pub fn pause(&mut self) {
         self.offline.release();
+        self.ext_pause.forget();
         self.manager.pause_by_user();
     }
 
     pub fn resume(&mut self) {
         self.offline.release();
+        self.ext_pause.forget();
         self.manager.resume();
     }
 
@@ -482,6 +502,10 @@ impl Job for LazyJob {
                 Err(err) => failed(err),
             },
             "itch" => heronite_itch::ops::ItchJob { paths }.run(element, cancel, on_progress),
+            // A store extension's game: Heronite downloads the file its plan names.
+            crate::services::extensions::STORE_RUNNER => {
+                crate::services::extensions::run_download_job(&paths, element, cancel, on_progress)
+            }
             _ => match Legendary::locate(&paths) {
                 Ok(legendary) => LegendaryJob { data_paths: paths, legendary }.run(element, cancel, on_progress),
                 Err(err) => failed(err),

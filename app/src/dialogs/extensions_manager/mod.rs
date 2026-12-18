@@ -4,6 +4,7 @@ mod confirm;
 mod installed;
 mod lists_manager;
 mod permission_prompt;
+mod question;
 
 use std::sync::Arc;
 
@@ -14,6 +15,7 @@ use heronite_data::AppPaths;
 use heronite_i18n::tr;
 
 pub use permission_prompt::PermissionPromptDialog;
+pub use question::ExtQuestionDialog;
 
 use super::DialogEvent;
 use crate::pages::settings::extensions::{ExtensionSettingsPanel, PanelEvent};

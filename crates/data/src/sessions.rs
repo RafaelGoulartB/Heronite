@@ -13,6 +13,10 @@ use crate::JsNum;
 /// `source` of a session added by hand.
 pub const MANUAL_SOURCE: &str = "manual";
 
+/// `source` of a session an extension added (`games.addSessions`) starts
+/// with this, then the extension's id.
+pub const EXT_SOURCE_PREFIX: &str = "ext:";
+
 /// `getLocalSessions`: newest `startedAt` first (string compare, like the TS).
 pub fn sorted_newest_first(sessions: &[LocalGameSession]) -> Vec<&LocalGameSession> {
     let mut list: Vec<&LocalGameSession> = sessions.iter().collect();
@@ -21,12 +25,14 @@ pub fn sorted_newest_first(sessions: &[LocalGameSession]) -> Vec<&LocalGameSessi
 }
 
 /// Subtitle source: Playnite imports say "Playnite", sessions added by hand
-/// "Added by hand", everything else (stored as `heroic`, the launcher's own
+/// "Added by hand", the ones an extension brought "Imported by an
+/// extension", everything else (stored as `heroic`, the launcher's own
 /// sessions) "Heronite".
 pub fn session_source_label(source: &str) -> &'static str {
     match source {
         "playnite" => "Playnite",
         MANUAL_SOURCE => tr!("Added by hand"),
+        s if s.starts_with(EXT_SOURCE_PREFIX) => tr!("Imported by an extension"),
         _ => "Heronite",
     }
 }

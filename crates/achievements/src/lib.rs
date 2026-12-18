@@ -1,10 +1,12 @@
 //! Achievements of every game, whatever its store: Steam (the client's files
 //! on this PC), GOG and Epic (the signed-in accounts) and RetroAchievements
 //! (ROMs, with the user's account), and the trophies RPCS3, shadPS4 and
-//! Xenia keep of console games.
+//! Xenia keep of console games; and what an extension imports for a game none
+//! of them knows (`imported`).
 
 pub mod accounts;
 pub mod emulators;
+pub mod imported;
 pub mod live;
 pub mod merge;
 pub mod migrate;

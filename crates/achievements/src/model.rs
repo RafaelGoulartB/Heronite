@@ -26,11 +26,25 @@ pub enum Source {
     ShadPs4,
     /// The achievements Xenia keeps of an Xbox 360 game (its profile's GPD).
     Xenia,
+    /// Achievements an extension brought for the game (`games.setAchievements`:
+    /// from a program the user moves from, a tracker site). Never read from a
+    /// store nor sent to one, and last in every game's order: shown only when
+    /// none of the game's own sources has any ([`crate::imported`]).
+    Extension,
 }
 
 impl Source {
-    pub const ALL: [Source; 8] =
-        [Source::Steam, Source::Gog, Source::Epic, Source::RetroAchievements, Source::Local, Source::Rpcs3, Source::ShadPs4, Source::Xenia];
+    pub const ALL: [Source; 9] = [
+        Source::Steam,
+        Source::Gog,
+        Source::Epic,
+        Source::RetroAchievements,
+        Source::Local,
+        Source::Rpcs3,
+        Source::ShadPs4,
+        Source::Xenia,
+        Source::Extension,
+    ];
 
     /// Name shown in the UI (a brand: never translated).
     pub fn label(self) -> &'static str {
@@ -43,12 +57,19 @@ impl Source {
             Source::Rpcs3 => "RPCS3",
             Source::ShadPs4 => "shadPS4",
             Source::Xenia => "Xenia",
+            Source::Extension => "Imported",
         }
     }
 
     /// Whether this source reads names and descriptions in the interface language.
     pub fn is_localized(self) -> bool {
         matches!(self, Source::Steam | Source::Gog | Source::Epic | Source::Local | Source::ShadPs4)
+    }
+
+    /// Whether a refresh reads this source: every one but what an extension
+    /// imported, which only its extension (or the user removing it) changes.
+    pub fn is_read(self) -> bool {
+        self != Source::Extension
     }
 }
 
@@ -234,7 +255,8 @@ impl Section<'_> {
 pub struct AchievementSet {
     pub source: Source,
     /// The game at the source: Steam app id, GOG product id, Epic sandbox
-    /// (namespace), RetroAchievements game id.
+    /// (namespace), RetroAchievements game id; for [`Source::Extension`], the
+    /// id of the extension that imported the set.
     pub external_id: String,
     /// The game's name at the source, when it differs from ours (a ROM
     /// matched on RetroAchievements).

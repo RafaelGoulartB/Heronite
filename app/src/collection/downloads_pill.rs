@@ -151,7 +151,8 @@ impl CollectionView {
                 .child(div().flex_none().pr(px(4.)).text_size(px(12.)).text_color(theme::readable(color)).child(detail))
                 .children(play)
                 .tooltip(crate::ui::tooltip(tr!("Open Downloads")))
-                .on_click(cx.listener(|this, _, window, cx| this.navigate(Page::Downloads, window, cx))),
+                // The progress it shows, and why it failed, are on Heronite's own page.
+                .on_click(cx.listener(|this, _, window, cx| this.navigate_own(Page::Downloads, window, cx))),
         )
     }
 }
@@ -287,7 +288,7 @@ fn queue_popover(q: QueueView, cx: &mut Context<CollectionView>) -> AnyElement {
             {
                 let view = cx.entity().downgrade();
                 move |_, window, cx| {
-                    view.update(cx, |this, cx| this.navigate(Page::Downloads, window, cx)).ok();
+                    view.update(cx, |this, cx| this.navigate_own(Page::Downloads, window, cx)).ok();
                 }
             },
         )))

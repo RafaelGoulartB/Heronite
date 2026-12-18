@@ -218,7 +218,122 @@ fn the_library_read_by_the_host_itself_has_the_hidden_games() {
     let host = AppLibraryHost::new(paths, tx);
     let secret = host.get_game("sideload_Secret").unwrap().expect("the hidden game is in the library");
     assert!(secret.hidden);
+    assert!(host.is_hidden("sideload_Secret") && !host.is_hidden("sideload_Shown") && !host.is_hidden("sideload_Nope"), "as get_game says");
     let all = host.query_games(&GameQuery { limit: 10, ..Default::default() }).unwrap();
     assert_eq!(all.iter().filter(|g| g.hidden).count(), 1, "the broker, not the host, leaves hidden games out");
     assert!(!host.hidden_locked(), "no PIN: the hidden games are not locked");
+}
+
+#[test]
+fn a_question_goes_to_the_interface_and_closing_it_unanswered_cancels_it() {
+    use futures::StreamExt;
+    use heronite_ext::library_host::{Question, QuestionAnswer, QuestionKind};
+
+    let dir = tempfile::tempdir().unwrap();
+    let (tx, mut rx) = unbounded();
+    let host = AppLibraryHost::new(DataPaths::at(dir.path()), tx);
+    let question = Question {
+        title: "Remove 12 tags?".into(),
+        message: None,
+        kind: QuestionKind::Confirm { confirm: None, cancel: None, danger: true },
+    };
+    std::thread::scope(|s| {
+        let interface = s.spawn(move || {
+            let mut shown = Vec::new();
+            for answer in [Some(QuestionAnswer::Confirmed), None] {
+                match futures::executor::block_on(rx.next()) {
+                    Some(ExtAppAction::AskUser { ext_id, question, reply }) => {
+                        shown.push((ext_id, question.title));
+                        // `None`: the dialog closed without an answer (the reply dropped).
+                        if let Some(answer) = answer {
+                            reply.send(Ok(answer));
+                        }
+                    }
+                    other => panic!("not a question: {other:?}"),
+                }
+            }
+            shown
+        });
+        assert_eq!(host.ask_user("capability-test", question.clone()), Ok(QuestionAnswer::Confirmed));
+        assert_eq!(host.ask_user("capability-test", question), Ok(QuestionAnswer::Cancelled));
+        let shown = interface.join().unwrap();
+        assert_eq!(shown, vec![("capability-test".to_owned(), "Remove 12 tags?".to_owned()); 2]);
+    });
+}
+
+#[test]
+fn a_question_of_an_extension_that_goes_away_is_cancelled_at_once() {
+    use futures::StreamExt;
+    use heronite_ext::library_host::{Question, QuestionAnswer, QuestionKind};
+
+    let dir = tempfile::tempdir().unwrap();
+    let (tx, mut rx) = unbounded();
+    let host = AppLibraryHost::new(DataPaths::at(dir.path()), tx);
+    let question =
+        Question { title: "Sync now?".into(), message: None, kind: QuestionKind::Confirm { confirm: None, cancel: None, danger: false } };
+    std::thread::scope(|s| {
+        let asked = s.spawn(|| host.ask_user("leaving", question));
+        // The dialog is open and keeps its reply; the extension is turned off.
+        let Some(ExtAppAction::AskUser { reply, .. }) = futures::executor::block_on(rx.next()) else { panic!("not a question") };
+        let started = std::time::Instant::now();
+        host.dismiss_user_waits("other");
+        host.dismiss_user_waits("leaving");
+        assert_eq!(asked.join().unwrap(), Ok(QuestionAnswer::Cancelled));
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        reply.send(Ok(QuestionAnswer::Confirmed));
+    });
+}
+
+#[test]
+fn install_and_uninstall_go_to_the_interface_which_answers_the_call() {
+    use futures::StreamExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let paths = synthetic_host(dir.path(), 0).paths.clone();
+    let (tx, mut rx) = unbounded();
+    let host = AppLibraryHost::new(paths, tx);
+    assert!(host.install_game("capability-test", "sideload_Gone").unwrap_err().contains("no game sideload_Gone"));
+    std::thread::scope(|s| {
+        let interface = s.spawn(move || {
+            let mut shown = Vec::new();
+            for answer in [Some(Ok(())), Some(Err("Base has no Uninstall in Heronite".to_owned())), None] {
+                let (what, ext_id, key, reply) = match futures::executor::block_on(rx.next()) {
+                    Some(ExtAppAction::Install { ext_id, key, reply }) => ("install", ext_id, key, reply),
+                    Some(ExtAppAction::Uninstall { ext_id, key, reply }) => ("uninstall", ext_id, key, reply),
+                    other => panic!("not an install or uninstall: {other:?}"),
+                };
+                shown.push(format!("{what}:{key} by {ext_id}"));
+                // `None`: nobody answered (the Collection was gone).
+                if let Some(answer) = answer {
+                    reply.send(answer);
+                }
+            }
+            shown
+        });
+        assert_eq!(host.install_game("capability-test", "sideload_Base"), Ok(()));
+        assert_eq!(host.uninstall_game("capability-test", "sideload_Base"), Err("Base has no Uninstall in Heronite".to_owned()));
+        assert!(host.install_game("capability-test", "sideload_Base").unwrap_err().contains("could not show"));
+        let shown = interface.join().unwrap();
+        assert_eq!(
+            shown,
+            [
+                "install:sideload_Base by capability-test",
+                "uninstall:sideload_Base by capability-test",
+                "install:sideload_Base by capability-test"
+            ]
+        );
+    });
+}
+
+#[test]
+fn the_games_running_are_those_started_and_not_stopped() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = synthetic_host(dir.path(), 0);
+    crate::services::extensions::game_running("sideload_TestRunA", true);
+    crate::services::extensions::game_running("sideload_TestRunB", true);
+    crate::services::extensions::game_running("sideload_TestRunA", false);
+    let running = host.running_games().unwrap();
+    assert!(running.iter().any(|k| k == "sideload_TestRunB") && !running.iter().any(|k| k == "sideload_TestRunA"), "{running:?}");
+    crate::services::extensions::game_running("sideload_TestRunB", false);
+    assert!(!host.running_games().unwrap().iter().any(|k| k.starts_with("sideload_TestRun")));
 }

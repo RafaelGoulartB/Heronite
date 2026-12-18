@@ -1,6 +1,7 @@
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::CollectionGame;
+use heronite_package::ui_parts::UiPart;
 
 use super::epic::EpicAction;
 use super::install_options::WayKind;
@@ -107,7 +108,30 @@ impl GameActionItem {
 }
 
 impl CollectionView {
+    /// What the game's menu, the palette and console mode offer for `game`:
+    /// [`Self::every_game_action`] but the parts hidden now.
     pub(super) fn game_actions(&mut self, game: &CollectionGame, cx: &mut Context<Self>) -> Vec<GameActionItem> {
+        let mut v = self.every_game_action(game, cx);
+        if crate::ui::hidden_parts::any() {
+            let playing = self.playing.contains_key(&game.app_name);
+            v.retain(|i| self.action_part(game, playing, &i.action).is_none_or(|p| !crate::ui::hidden_parts::hidden(p)));
+        }
+        v
+    }
+
+    /// The Uninstall `game`'s menu has (Heronite's own, its store's, else
+    /// Steam's), also while `action.uninstall` hides it: hiding is a matter
+    /// of looks, and another extension's `launch.uninstall` still opens it.
+    /// Steam's comes last: for a game whose Steam copy is installed too, it
+    /// uninstalls that copy, not this one.
+    pub(super) fn uninstall_action(&mut self, game: &CollectionGame, cx: &mut Context<Self>) -> Option<GameAction> {
+        let actions: Vec<GameAction> = self.every_game_action(game, cx).into_iter().map(|i| i.action).collect();
+        let own = actions.iter().find(|a| matches!(a, GameAction::LocalUninstall | GameAction::Epic(EpicAction::Uninstall)));
+        own.or_else(|| actions.iter().find(|a| **a == GameAction::SteamUninstall)).cloned()
+    }
+
+    /// Every action of `game`, hidden parts included.
+    fn every_game_action(&mut self, game: &CollectionGame, cx: &mut Context<Self>) -> Vec<GameActionItem> {
         use GameAction as A;
         let item = GameActionItem::new;
         let playing = self.playing.contains_key(&game.app_name);
@@ -361,6 +385,25 @@ impl CollectionView {
             );
         }
         v
+    }
+
+    /// The part (`action.play`, `action.install`, `action.uninstall`) that
+    /// hides `action` of `game` wherever it is offered; Stop and the rest
+    /// have none.
+    fn action_part(&self, game: &CollectionGame, playing: bool, action: &GameAction) -> Option<UiPart> {
+        use GameAction as A;
+        let installed = |key: &str| self.lib.as_ref().and_then(|l| l.get(key)).is_some_and(|g| g.installed);
+        match action {
+            A::Primary if playing => None,
+            A::Primary if game.installed => Some(UiPart::Play),
+            A::Primary => Some(UiPart::Install),
+            A::PlayWith(_) | A::PlayOwn | A::SteamPlay => Some(UiPart::Play),
+            A::User(id) => self.actions_of(&game.key).iter().any(|a| a.id == *id && a.plays()).then_some(UiPart::Play),
+            A::PlayCopy(copy) if installed(copy) => Some(UiPart::Play),
+            A::PlayCopy(_) | A::InstallWay(_) | A::SteamInstall | A::Epic(EpicAction::Import) => Some(UiPart::Install),
+            A::SteamUninstall | A::LocalUninstall | A::Epic(EpicAction::Uninstall) => Some(UiPart::Uninstall),
+            _ => None,
+        }
     }
 
     /// Runs `action` on the game under `key` (closing the context menu).

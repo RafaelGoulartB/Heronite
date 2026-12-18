@@ -185,6 +185,7 @@ impl CollectionView {
                 (name.to_string(), inside.collect())
             })
             .collect();
+        crate::services::extensions::picked_changed(&keys);
         let s = &mut self.sel;
         s.keys = keys;
         s.shift_range.clear();

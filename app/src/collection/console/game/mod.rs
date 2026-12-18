@@ -238,6 +238,10 @@ impl CollectionView {
             rows.extend(ext_rows.into_iter().map(|e| e.row));
             rows.extend(widgets);
         }
+        if crate::ui::hidden_parts::any() {
+            let primary_hidden = self.primary_hidden(&g.key);
+            rows.retain(|r| !row_hidden(&r.id, primary_hidden, |id| self.actions_of(&g.key).iter().any(|a| a.id == id && a.plays())));
+        }
         rows
     }
 
@@ -299,6 +303,15 @@ impl CollectionView {
     /// "Play", "Install" or "Stop" for the X shortcut.
     pub(super) fn primary_label(&self, g: &CollectionGame) -> &'static str {
         self.primary_state(g).0
+    }
+
+    /// The X shortcut's word for the game under `key`; `None` when its Play
+    /// or Install is hidden (`action.play`, `action.install`).
+    pub(in crate::collection::console) fn primary_hint(&self, key: &str) -> Option<&'static str> {
+        if self.primary_hidden(key) {
+            return None;
+        }
+        Some(self.lib.as_ref().and_then(|l| l.get(key)).map(|g| self.primary_label(g)).unwrap_or(tr!("Play")))
     }
 
     /// The game page in the theme's style.
@@ -605,13 +618,32 @@ impl CollectionView {
     }
 
     fn game_hints_classic(&self, key: &SharedString) -> Vec<Hint> {
-        let primary = self.lib.as_ref().and_then(|l| l.get(key)).map(|g| self.primary_label(g)).unwrap_or(tr!("Play"));
-        vec![
-            hint(Btn::A, tr!("Select")),
-            hint(Btn::LeftRight, tr!("Change")),
-            hint(Btn::X, primary),
-            hint(Btn::B, tr!("Back")),
-            hint(Btn::Start, tr!("Menu")),
+        let primary = self.primary_hint(key).map(|p| hint(Btn::X, p));
+        [
+            Some(hint(Btn::A, tr!("Select"))),
+            Some(hint(Btn::LeftRight, tr!("Change"))),
+            primary,
+            Some(hint(Btn::B, tr!("Back"))),
+            Some(hint(Btn::Start, tr!("Menu"))),
         ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+}
+
+/// Whether the console row `id` of a game is an action that is hidden
+/// (`action.play`, `action.install`, `action.uninstall`), as the desktop's
+/// [`super::super::game_actions`] hides it. `primary_hidden`: its main row's;
+/// `plays`: whether a user action of that id starts the game.
+fn row_hidden(id: &str, primary_hidden: bool, plays: impl Fn(&str) -> bool) -> bool {
+    use crate::ui::hidden_parts::hidden;
+    use heronite_package::ui_parts::UiPart;
+    match id {
+        "primary" => primary_hidden,
+        "x:play-own" | "x:steam-play" | "launch-option" => hidden(UiPart::Play),
+        "x:steam-install" | "x:manual-install" | "epic:import" => hidden(UiPart::Install),
+        "x:steam-uninstall" | "x:local-uninstall" | "epic:uninstall" => hidden(UiPart::Uninstall),
+        id => id.strip_prefix("ua:").is_some_and(plays) && hidden(UiPart::Play),
     }
 }

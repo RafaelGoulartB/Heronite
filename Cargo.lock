@@ -3629,6 +3629,7 @@ dependencies = [
  "smallvec",
  "tempfile",
  "trash",
+ "url",
  "usvg 0.46.0",
  "windows-sys 0.61.2",
 ]
@@ -3812,9 +3813,11 @@ dependencies = [
  "dirs 6.0.0",
  "heronite-data",
  "heronite-ext-runtime",
+ "heronite-i18n",
  "heronite-images",
  "heronite-package",
  "heronite-platform",
+ "image",
  "log",
  "parking_lot",
  "regex",
@@ -3825,11 +3828,13 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "toml 0.8.23",
  "trash",
  "ureq",
  "url",
+ "webpki-roots",
  "zip",
 ]
 

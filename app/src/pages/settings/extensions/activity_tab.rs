@@ -93,6 +93,74 @@ fn collect_contributions(ext_id: &str, c: &Contributes) -> Vec<UiContribItem> {
             detail: Some(p.surface.clone()),
         });
     }
+    for t in &c.nav_tabs {
+        let title = match (&t.label, t.route()) {
+            (Some(label), _) => label.clone(),
+            (None, Some(route)) => crate::pages::Page::of_route(route).title().to_owned(),
+            (None, None) => t.id.clone(),
+        };
+        out.push(UiContribItem {
+            slots: one(Contribution::NavTab, &t.id),
+            kind_label: tr!("Header tab"),
+            title,
+            detail: Some(match &t.when {
+                Some(when) => format!("{} \u{b7} when {when}", t.route),
+                None => t.route.clone(),
+            }),
+        });
+    }
+    for k in &c.keybindings {
+        let title = c.commands.iter().find(|cmd| cmd.id == k.command).map_or_else(|| k.command.clone(), |cmd| cmd.label.clone());
+        let key = heronite_ext::keybinding::label(&k.key);
+        out.push(UiContribItem {
+            slots: one(Contribution::KeyBinding, &k.key),
+            kind_label: tr!("Keyboard shortcut"),
+            title,
+            detail: Some(match &k.when {
+                Some(when) => format!("{key} \u{b7} {} \u{b7} when {when}", k.command),
+                None => format!("{key} \u{b7} {}", k.command),
+            }),
+        });
+    }
+    for s in &c.search {
+        out.push(UiContribItem {
+            slots: one(Contribution::Search, &s.id),
+            kind_label: tr!("Command palette search"),
+            title: s.label.clone(),
+            detail: Some(match &s.when {
+                Some(when) => format!("{} \u{b7} when {when}", s.keyword),
+                None => s.keyword.clone(),
+            }),
+        });
+    }
+    let with_when = |detail: String, when: &Option<String>| match when {
+        Some(when) => format!("{detail} \u{b7} when {when}"),
+        None => detail,
+    };
+    for col in &c.collections {
+        out.push(UiContribItem {
+            slots: one(Contribution::Collection, &col.id),
+            kind_label: tr!("Collection in the library's filters"),
+            title: col.label.clone(),
+            detail: Some(with_when(format!("list {}", col.from), &col.when)),
+        });
+    }
+    for f in &c.filters {
+        out.push(UiContribItem {
+            slots: one(Contribution::Filter, &f.id),
+            kind_label: tr!("Filter of the library"),
+            title: f.label.clone(),
+            detail: Some(with_when(f.from.clone(), &f.when)),
+        });
+    }
+    for o in &c.sorts {
+        out.push(UiContribItem {
+            slots: one(Contribution::Sort, &o.id),
+            kind_label: tr!("Sort order of the library"),
+            title: o.label.clone(),
+            detail: Some(with_when(o.from.clone(), &o.when)),
+        });
+    }
     for s in &c.console_shelves {
         out.push(UiContribItem {
             slots: one(Contribution::ConsoleShelf, &s.id),
@@ -107,6 +175,30 @@ fn collect_contributions(ext_id: &str, c: &Contributes) -> Vec<UiContribItem> {
             kind_label: tr!("Card badge"),
             title: b.text.clone().unwrap_or_else(|| b.from.clone()),
             detail: Some(b.from.clone()),
+        });
+    }
+    // On: the part is hidden; off, the user shows it again.
+    for h in &c.hide {
+        let Some(part) = h.part() else { continue };
+        out.push(UiContribItem {
+            slots: one(Contribution::Hide, &h.target),
+            kind_label: tr!("Hides this part of Heronite"),
+            title: crate::ui::hidden_parts::label(part).to_owned(),
+            detail: Some(match &h.when {
+                Some(when) => format!("{} \u{b7} when {when}", h.target),
+                None => h.target.clone(),
+            }),
+        });
+    }
+    // On: the extension's page is shown in the page's place; off, Heronite's
+    // own page is back and the extension's is an ordinary page.
+    for p in &c.nav_pages {
+        let Some(route) = p.replaced() else { continue };
+        out.push(UiContribItem {
+            slots: one(Contribution::Replace, route.id()),
+            kind_label: tr!("Takes the place of this page of Heronite"),
+            title: crate::pages::Page::of_route(route).title().to_owned(),
+            detail: Some(format!("{} \u{b7} {}", route.id(), p.label)),
         });
     }
     out
@@ -330,5 +422,80 @@ impl ExtensionSettingsPanel {
         col = col.child(div().flex().flex_col().child(caption(tr!("Undo history"))).child(card(undo_rows)));
 
         col
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::collect_contributions;
+    use crate::ui::hui::{contribution_slot, Contribution};
+
+    #[test]
+    fn each_keyboard_shortcut_is_listed_with_its_command_and_key_and_a_switch_of_its_own() {
+        let text = "api = 1\nid = \"keys\"\nname = \"Keys\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n\
+                    [[contributes.commands]]\nid = \"export\"\nlabel = \"Export the list\"\n\
+                    [[contributes.keybindings]]\ncommand = \"export\"\nkey = \"shift+ctrl+e\"\n\
+                    [[contributes.keybindings]]\ncommand = \"export\"\nkey = \"alt+e\"\nwhen = \"data.ready\"\n";
+        let m = heronite_ext::manifest::parse(text).unwrap();
+        let items = collect_contributions(&m.id, &m.contributes);
+        let keys: Vec<_> = items.iter().filter(|i| i.slots[0].0 == "keybindings").collect();
+        assert_eq!(keys.len(), 2);
+        assert_eq!(keys[0].title, "Export the list");
+        assert_eq!(keys[0].detail.as_deref(), Some("Ctrl Shift E \u{b7} export"));
+        assert_eq!(keys[0].slots, [contribution_slot(Contribution::KeyBinding, "keys", "ctrl+shift+e")]);
+        assert_eq!(keys[1].detail.as_deref(), Some("Alt E \u{b7} export \u{b7} when data.ready"));
+    }
+
+    #[test]
+    fn each_replaced_page_is_listed_with_heronites_title_and_a_switch_of_its_own() {
+        let text = "api = 1\nid = \"capability-pages\"\nname = \"Pages\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n\
+                    [[contributes.nav_pages]]\nid = \"stats\"\nlabel = \"Capability statistics\"\nsurface = \"stats\"\nreplaces = \"stats\"\n\
+                    [[contributes.nav_pages]]\nid = \"notes\"\nlabel = \"Notes\"\nsurface = \"notes\"\n";
+        let m = heronite_ext::manifest::parse(text).unwrap();
+        let items = collect_contributions(&m.id, &m.contributes);
+        let replaced: Vec<_> = items.iter().filter(|i| i.slots[0].0 == "nav.replace").collect();
+        assert_eq!(replaced.len(), 1);
+        assert_eq!((replaced[0].title.as_str(), replaced[0].kind_label), ("Statistics", "Takes the place of this page of Heronite"));
+        assert_eq!(replaced[0].detail.as_deref(), Some("stats \u{b7} Capability statistics"));
+        assert_eq!(replaced[0].slots, [contribution_slot(Contribution::Replace, "capability-pages", "stats")]);
+        assert_eq!(items.iter().filter(|i| i.slots[0].0 == "nav.pages").count(), 2, "both pages keep their own switch");
+    }
+
+    #[test]
+    fn each_search_is_listed_with_its_label_and_keyword_and_a_switch_of_its_own() {
+        let text = "api = 1\nid = \"wiki\"\nname = \"Wiki\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n\
+                    [[contributes.search]]\nid = \"pages\"\nlabel = \"Search the wiki\"\nkeyword = \"wiki\"\n\
+                    [[contributes.search]]\nid = \"notes\"\nlabel = \"Notes\"\nkeyword = \"notes\"\nwhen = \"data.ready\"\n";
+        let m = heronite_ext::manifest::parse(text).unwrap();
+        let items = collect_contributions(&m.id, &m.contributes);
+        let searches: Vec<_> = items.iter().filter(|i| i.slots[0].0 == "palette.search").collect();
+        assert_eq!(searches.len(), 2);
+        assert_eq!((searches[0].title.as_str(), searches[0].kind_label), ("Search the wiki", "Command palette search"));
+        assert_eq!(searches[0].detail.as_deref(), Some("wiki"));
+        assert_eq!(searches[0].slots, [contribution_slot(Contribution::Search, "wiki", "pages")]);
+        assert_eq!(searches[1].detail.as_deref(), Some("notes \u{b7} when data.ready"));
+    }
+
+    #[test]
+    fn each_collection_filter_and_sort_order_is_listed_with_a_switch_of_its_own() {
+        let text = "api = 1\nid = \"views\"\nname = \"Views\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n\
+                    [[data]]\nkey = \"coop\"\nscope = \"game\"\ntype = \"bool\"\n\
+                    [[data]]\nkey = \"hours\"\nscope = \"game\"\ntype = \"number\"\n\
+                    [[contributes.collections]]\nid = \"plan\"\nlabel = \"Backlog plan\"\nfrom = \"plan\"\nwhen = \"data.ready\"\n\
+                    [[contributes.filters]]\nid = \"coop\"\nlabel = \"Co-op\"\nfrom = \"coop\"\n\
+                    [[contributes.sorts]]\nid = \"hours\"\nlabel = \"Hours to beat\"\nfrom = \"hours\"\n";
+        let m = heronite_ext::manifest::parse(text).unwrap();
+        let items = collect_contributions(&m.id, &m.contributes);
+        let of = |slot: &str| items.iter().find(|i| i.slots[0].0 == slot).unwrap();
+        let plan = of("collection.collections");
+        assert_eq!((plan.title.as_str(), plan.kind_label), ("Backlog plan", "Collection in the library's filters"));
+        assert_eq!(plan.detail.as_deref(), Some("list plan \u{b7} when data.ready"));
+        assert_eq!(plan.slots, [contribution_slot(Contribution::Collection, "views", "plan")]);
+        let coop = of("collection.filters");
+        assert_eq!((coop.title.as_str(), coop.detail.as_deref()), ("Co-op", Some("coop")));
+        assert_eq!(coop.slots, [contribution_slot(Contribution::Filter, "views", "coop")]);
+        let hours = of("collection.sorts");
+        assert_eq!((hours.title.as_str(), hours.kind_label), ("Hours to beat", "Sort order of the library"));
+        assert_eq!(hours.slots, [contribution_slot(Contribution::Sort, "views", "hours")]);
     }
 }

@@ -111,7 +111,8 @@ impl CollectionView {
         };
         let chips: Vec<Stateful<Div>> =
             (0..count).map(|i| make(i, if i < entries.len() { ("vm-cat", i).into() } else { "vm-cat-none".into() })).collect();
-        let picked = self.ui.categories.len() + self.ui.smart_groups.len();
+        // A smart category's rules cannot read what an extension publishes.
+        let picked = self.ui.categories.len() + self.ui.smart_groups.len() + self.ui.ext_filters.len();
         let save = (self.ui.active_filters() > picked).then(|| {
             div()
                 .id("vm-cats-save")
@@ -252,7 +253,8 @@ impl CollectionView {
     }
 
     fn vm_filter_more_list(&self, cx: &mut Context<Self>) -> Deferred {
-        let kinds = Kind::ALL.into_iter().filter(|k| !matches!(k, Kind::Only | Kind::Group | Kind::Category) && !FILTER_BY.contains(k));
+        let kinds =
+            Kind::ALL.into_iter().filter(|k| !matches!(k, Kind::Only | Kind::Group | Kind::Category | Kind::Ext) && !FILTER_BY.contains(k));
         let mut list = menu_panel(240.).w(px(240.));
         for (i, kind) in kinds.enumerate() {
             list = list.child(

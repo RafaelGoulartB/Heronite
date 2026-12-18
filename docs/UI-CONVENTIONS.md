@@ -42,6 +42,7 @@ Heronite supports Dark (default), Light, System, and Custom themes (`theme/schem
   - Switches: `toggle`, `toggle_row`, `mini_checkbox` (no square checkboxes).
   - Buttons: `button(id, kind, label)` / `button_sm` / `action_button`: pill-shaped, sentence case (`Glass`, `Primary`, `Ghost`, `Danger`; no outlined buttons).
   - Tabs: `tabs(id, items, active, on_select)`: segmented pills (no underlined tabs).
+  - Header tabs (`collection/nav_tabs.rs`, a theme's `[interface] tabs` or an extension's `[[contributes.nav_tabs]]`): a strip after ☰ drawn like the Focus / Grid switch, the Collection's tab first and the page on screen marked; the tabs that do not fit are left out from the end. Every other page's top bar shows the same strip, its title only while its page has no tab.
   - Structure: `card` / `card_box` + `row(label, desc, control)` + `with_sub_rows(parent, rows)`, `caption`, `page_heading`, `dialog_title`, `help_text`, `kicker` (the **only** uppercase text), `kbd`, `close_button`, `nav_pill`.
   - Avoid flat grey modals and hard-coded colours outside `app/src/theme/`.
 - **Forms (`ui::fields`):** always import form elements from `crate::ui::fields` (never create custom local inputs/selects): `new_input`, `new_textarea`, `input_box`, `textarea_box`, `text_field`, `path_field` + `choose_path`, `search_box`, `on_commit`, `labeled`, `field_label`, `select_field`, `TagField`.

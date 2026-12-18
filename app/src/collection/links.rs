@@ -105,7 +105,7 @@ impl CollectionView {
     }
 
     pub(super) fn links_section(&self, key: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !theme::appearance().sections.shown(Section::Links) {
+        if !crate::ui::hidden_parts::sections(theme::appearance().sections).shown(Section::Links) {
             return None;
         }
         let copies = self.with_copies(key);

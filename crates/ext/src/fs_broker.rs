@@ -19,12 +19,16 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::art_import::PictureFile;
 use crate::manifest::{FileAccess, PickKind};
 use crate::permissions::{FileGrant, GrantStore, HandleId};
 use crate::ExtError;
 
 /// Maximum bytes read by `read_text` / `read_json` (4 MiB).
 pub const MAX_READ_BYTES: usize = 4 * 1024 * 1024;
+/// Most bytes one `read_bytes` gives (2 MiB: as base64, far below the 8 MB
+/// of text a host call may answer); a larger file is read in pieces.
+pub const MAX_READ_CHUNK: u64 = 2 * 1024 * 1024;
 /// Maximum bytes written by `write_text` (16 MiB).
 pub const MAX_WRITE_BYTES: usize = 16 * 1024 * 1024;
 /// Maximum traversal depth for `list`.
@@ -198,6 +202,16 @@ pub struct FsEntry {
     pub modified_at: Option<u64>,
 }
 
+/// A piece of a file `read_bytes` read: `bytes` from `offset` of a file of
+/// `size` bytes; `eof` when it reaches the end.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FsChunk {
+    pub bytes: Vec<u8>,
+    pub size: u64,
+    pub offset: u64,
+    pub eof: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FsStat {
@@ -358,6 +372,66 @@ impl ConfinedFsBroker {
             return Err(ExtError::Quota(format!("file exceeds {MAX_READ_BYTES} byte read limit")));
         }
         String::from_utf8(buf).map_err(|_| ExtError::Io("file is not valid UTF-8".into()))
+    }
+
+    /// Reads up to `length` bytes (1 to [`MAX_READ_CHUNK`]) of `(handle, rel)`
+    /// from `offset` (up to the file's size): any file, of any size, in
+    /// pieces. The path is checked as for [`Self::read_text`].
+    pub fn read_bytes(&self, handle: &HandleId, rel: &str, offset: u64, length: u64) -> Result<FsChunk, ExtError> {
+        if !(1..=MAX_READ_CHUNK).contains(&length) {
+            return Err(ExtError::Io(format!("length is a number of bytes from 1 to {MAX_READ_CHUNK} (2 MiB)")));
+        }
+        let (_grant, target) = self.resolve_confined_path(handle, rel, true)?;
+        let meta = fs::symlink_metadata(&target)?;
+        if meta.file_type().is_symlink() {
+            return Err(ExtError::Permission("symbolic links are refused".into()));
+        }
+        if !meta.is_file() {
+            return Err(ExtError::Io("target is not a regular file".into()));
+        }
+        let mut file = open_readonly_nofollow(&target)?;
+        // The size of the file opened, not of the path looked at before.
+        let size = file.metadata()?.len();
+        if offset > size {
+            return Err(ExtError::Io(format!("offset {offset} is past the end of the file ({size} bytes)")));
+        }
+        io::Seek::seek(&mut file, io::SeekFrom::Start(offset))?;
+        let mut bytes = Vec::with_capacity(length.min(size - offset) as usize);
+        file.take(length).read_to_end(&mut bytes)?;
+        let eof = offset + bytes.len() as u64 >= size;
+        Ok(FsChunk { bytes, size, offset, eof })
+    }
+
+    /// The file `(handle, rel)` a picture is read from (`games.setArt`). A
+    /// handle the extension does not hold, or a `rel` that is not a path
+    /// inside it, is an error; a file that is not there, a link (Heronite
+    /// follows none) or a folder is a reason the picture is left out (the
+    /// inner `Err`).
+    pub fn picture_file(&self, handle: &HandleId, rel: &str) -> Result<Result<PictureFile, String>, ExtError> {
+        let grant = self.resolve_grant(handle)?;
+        let components = parse_relative_components(rel)?;
+        if grant.kind == PickKind::File && !components.is_empty() {
+            return Err(ExtError::Permission("cannot traverse inside a single-file handle".into()));
+        }
+        let shown = match components.is_empty() {
+            true => grant.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+            false => components.join("/"),
+        };
+        let target = match self.resolve_confined_path(handle, rel, true) {
+            Ok((_, target)) => target,
+            // `resolve_confined_path`'s refusals of a link and of a missing component.
+            Err(ExtError::Permission(why)) if why.starts_with("symbolic links") || why.contains("escapes") => {
+                return Ok(Err(format!("{shown} is a symbolic link, which Heronite does not follow")));
+            }
+            Err(ExtError::Io(why)) if why.starts_with("not found") => return Ok(Err(format!("there is no file {shown}"))),
+            Err(e) => return Ok(Err(format!("{shown} could not be read: {e}"))),
+        };
+        match fs::symlink_metadata(&target) {
+            Ok(meta) if meta.file_type().is_symlink() => Ok(Err(format!("{shown} is a symbolic link, which Heronite does not follow"))),
+            Ok(meta) if !meta.is_file() => Ok(Err(format!("{shown} is not a file"))),
+            Ok(_) => Ok(Ok(PictureFile::new(target, shown))),
+            Err(e) => Ok(Err(format!("{shown} could not be read: {e}"))),
+        }
     }
 
     /// Reads and parses JSON from `(handle, rel)`, capped at [`MAX_READ_BYTES`].
@@ -926,6 +1000,12 @@ fn walk_programs(
     Ok(())
 }
 
+/// `O_NOFOLLOW`: an open that fails on a symbolic link.
+#[cfg(unix)]
+pub(crate) fn o_nofollow() -> i32 {
+    libc_o_nofollow()
+}
+
 #[cfg(unix)]
 fn libc_o_nofollow() -> i32 {
     // O_NOFOLLOW across Linux (0x20000 on x86_64/aarch64; use target-checked constant).
@@ -937,6 +1017,11 @@ fn libc_o_nofollow() -> i32 {
     {
         0o400000
     }
+}
+
+/// Opens a picture's file to read it, never through a link.
+pub(crate) fn open_picture(path: &Path) -> io::Result<fs::File> {
+    open_readonly_nofollow(path)
 }
 
 fn open_readonly_nofollow(path: &Path) -> io::Result<fs::File> {
@@ -1229,6 +1314,80 @@ pub(crate) mod tests {
         assert!(matches!(broker.stat(&src_h, "escape.txt"), Err(ExtError::Permission(_))));
         let listed = broker.list(&src_h, "", ListOptions::default()).unwrap();
         assert!(listed.is_empty(), "symlinks must not appear in list");
+    }
+
+    #[test]
+    fn read_bytes_reads_a_file_in_pieces() {
+        let (dir, _grants, broker, src_h, _) = setup();
+        let data: Vec<u8> = (0..=255u8).cycle().take(5000).collect();
+        fs::write(dir.path().join("Downloads/library.db"), &data).unwrap();
+        let first = broker.read_bytes(&src_h, "library.db", 0, 16).unwrap();
+        assert_eq!(first, FsChunk { bytes: data[..16].to_vec(), size: 5000, offset: 0, eof: false });
+        let last = broker.read_bytes(&src_h, "library.db", 4990, MAX_READ_CHUNK).unwrap();
+        assert_eq!((last.bytes.as_slice(), last.offset, last.eof), (&data[4990..], 4990, true));
+        let at_end = broker.read_bytes(&src_h, "library.db", 5000, 10).unwrap();
+        assert!(at_end.bytes.is_empty() && at_end.eof);
+        let e = broker.read_bytes(&src_h, "library.db", 5001, 10).unwrap_err();
+        assert_eq!(e.to_string(), "offset 5001 is past the end of the file (5000 bytes)");
+    }
+
+    #[test]
+    fn read_bytes_gives_at_most_2_mib_a_call_from_a_file_of_any_size() {
+        let (dir, _grants, broker, src_h, _) = setup();
+        let big = vec![7u8; MAX_READ_BYTES + 1024];
+        fs::write(dir.path().join("Downloads/big.bin"), &big).unwrap();
+        assert!(matches!(broker.read_text(&src_h, "big.bin"), Err(ExtError::Quota(_))), "readText has its own cap");
+        let whole = broker.read_bytes(&src_h, "big.bin", 0, MAX_READ_CHUNK).unwrap();
+        assert_eq!((whole.bytes.len() as u64, whole.eof), (MAX_READ_CHUNK, false));
+        let tail = broker.read_bytes(&src_h, "big.bin", MAX_READ_BYTES as u64, MAX_READ_CHUNK).unwrap();
+        assert_eq!((tail.bytes.len(), tail.eof), (1024, true));
+        for bad in [0, MAX_READ_CHUNK + 1] {
+            let e = broker.read_bytes(&src_h, "big.bin", 0, bad).unwrap_err();
+            assert_eq!(e.to_string(), "length is a number of bytes from 1 to 2097152 (2 MiB)", "{bad}");
+        }
+    }
+
+    #[test]
+    fn read_bytes_checks_the_path_as_read_text_does() {
+        let (dir, _grants, broker, src_h, _) = setup();
+        fs::create_dir_all(dir.path().join("Downloads/sub")).unwrap();
+        for bad in ["../secret.bin", "/etc/passwd", "sub/../../x"] {
+            assert!(matches!(broker.read_bytes(&src_h, bad, 0, 1), Err(ExtError::Permission(_))), "{bad}");
+        }
+        assert!(matches!(broker.read_bytes(&HandleId("bogus".into()), "a", 0, 1), Err(ExtError::Permission(_))));
+        assert_eq!(broker.read_bytes(&src_h, "none.bin", 0, 1).unwrap_err().to_string(), "not found: none.bin");
+        assert_eq!(broker.read_bytes(&src_h, "sub", 0, 1).unwrap_err().to_string(), "target is not a regular file");
+        #[cfg(unix)]
+        {
+            fs::write(dir.path().join("secret.bin"), b"top secret").unwrap();
+            std::os::unix::fs::symlink(dir.path().join("secret.bin"), dir.path().join("Downloads/link.bin")).unwrap();
+            assert!(matches!(broker.read_bytes(&src_h, "link.bin", 0, 1), Err(ExtError::Permission(_))));
+        }
+    }
+
+    #[test]
+    fn a_picture_s_file_is_refused_or_left_out_by_what_is_wrong_with_it() {
+        let (dir, _grants, broker, src_h, _) = setup();
+        fs::create_dir_all(dir.path().join("Downloads/covers")).unwrap();
+        fs::write(dir.path().join("Downloads/covers/a.png"), b"x").unwrap();
+        let found = broker.picture_file(&src_h, "covers/a.png").unwrap().unwrap();
+        assert_eq!(found.shown(), "covers/a.png");
+        // What the extension got wrong: the whole call is refused.
+        assert!(matches!(broker.picture_file(&HandleId("bogus".into()), "a.png"), Err(ExtError::Permission(_))));
+        assert!(matches!(broker.picture_file(&src_h, "../a.png"), Err(ExtError::Permission(_))));
+        // What the folder holds: the picture is left out, saying why.
+        assert_eq!(broker.picture_file(&src_h, "covers/b.png").unwrap().unwrap_err(), "there is no file covers/b.png");
+        assert_eq!(broker.picture_file(&src_h, "none/b.png").unwrap().unwrap_err(), "there is no file none/b.png");
+        assert_eq!(broker.picture_file(&src_h, "covers").unwrap().unwrap_err(), "covers is not a file");
+        #[cfg(unix)]
+        {
+            fs::write(dir.path().join("secret.png"), b"x").unwrap();
+            std::os::unix::fs::symlink(dir.path().join("secret.png"), dir.path().join("Downloads/covers/link.png")).unwrap();
+            std::os::unix::fs::symlink(dir.path(), dir.path().join("Downloads/up")).unwrap();
+            let why = "is a symbolic link, which Heronite does not follow";
+            assert_eq!(broker.picture_file(&src_h, "covers/link.png").unwrap().unwrap_err(), format!("covers/link.png {why}"));
+            assert_eq!(broker.picture_file(&src_h, "up/secret.png").unwrap().unwrap_err(), format!("up/secret.png {why}"));
+        }
     }
 
     #[test]

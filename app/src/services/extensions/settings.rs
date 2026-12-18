@@ -31,7 +31,10 @@ impl ExtensionsService {
         let Some(manager) = self.manager.clone() else { return Task::ready(Err(disabled_error())) };
         let id = id.to_owned();
         cx.background_spawn(async move {
-            let (store, schema) = registered(&manager, &id)?;
+            let ctx = manager.broker().context(&id).ok_or_else(|| format!("{id} is not enabled"))?;
+            let store = ctx.settings.clone();
+            // Its labels in the interface's language; its keys and values are the same.
+            let schema = ctx.manifest.localized(heronite_i18n::current().code()).settings;
             let values = store.all_for_view(&schema);
             let secrets_set = schema.secret_keys().into_iter().map(|k| (k.to_owned(), store.has_secret(k).unwrap_or(false))).collect();
             Ok(SettingsView { schema, values, secrets_set })
@@ -153,9 +156,14 @@ impl ExtensionsService {
         })
     }
 
-    /// The last library changes of `id` that can be undone, oldest first (in memory: nothing is read).
-    pub fn undo_entries(&self, id: &str) -> Vec<UndoEntry> {
+    /// The last library changes of `id` that can be undone, oldest first (in memory and shared: nothing is read or copied).
+    pub fn undo_entries(&self, id: &str) -> Vec<std::sync::Arc<UndoEntry>> {
         self.manager.as_ref().and_then(|m| m.broker().context(id)).map(|c| c.undo.list()).unwrap_or_default()
+    }
+
+    /// How many library changes of `id` can be undone.
+    pub fn undo_count(&self, id: &str) -> usize {
+        self.manager.as_ref().and_then(|m| m.broker().context(id)).map_or(0, |c| c.undo.len())
     }
 
     /// Undoes the last library change of `id`; gives it, `None` when there was none.

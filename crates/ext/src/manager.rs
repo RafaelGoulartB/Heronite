@@ -81,14 +81,26 @@ pub struct SyncedValues {
     pub per_game: BTreeMap<String, BTreeMap<String, Value>>,
 }
 
+/// What of `[permissions.background]` runs: each part declared and, when
+/// optional, approved (`background` for `every`, `background.playing` for
+/// `playing`, which also needs `launch.observe` as it names the games).
 fn background_allowed(m: &Manifest, grants: &GrantStore) -> Option<crate::manifest::BackgroundPermission> {
     let mut bg = m.permissions.background?;
     let approved = |key: &str| !m.permissions.covers_optional(key) || grants.is_optional_approved(key);
     if !approved("background") {
-        return None;
+        bg.every = None;
     }
-    bg.while_playing = bg.while_playing && approved("background.while_playing");
-    Some(bg)
+    bg.while_playing = bg.while_playing && bg.every.is_some() && approved("background.while_playing");
+    if !approved("background.playing") || !approved("launch.observe") {
+        bg.playing = None;
+    }
+    (bg.every.is_some() || bg.playing.is_some()).then_some(bg)
+}
+
+/// What `backgroundTick` is given while a game runs: `playing` the games
+/// running now that the extension may see.
+pub fn playing_tick_payload(playing: &[String]) -> Value {
+    serde_json::json!({ "reason": "playing", "playing": playing })
 }
 
 /// What the extensions with `launch.hook` / `launch.veto` answered before a
@@ -181,6 +193,9 @@ impl ExtManager {
             let _ = healed.record_success(id);
         });
 
+        let runner: Arc<dyn crate::broker::ExtRunner> = supervisor.clone();
+        broker.set_runner(Arc::downgrade(&runner));
+        drop(runner);
         let sup_req = Arc::downgrade(&supervisor);
         let sup_err = Arc::downgrade(&supervisor);
         broker.set_activity_recorders(
@@ -249,18 +264,25 @@ impl ExtManager {
     /// extensions into the broker, data store, scheduler, and supervisor.
     pub fn load_installed(&self, revoked: &[RevokedEntry]) -> Vec<(String, Result<(), ExtError>)> {
         self.store.recover();
+        self.register_listed(&self.store.list(revoked))
+    }
+
+    /// Registers the enabled extensions of `listed` (what [`ExtStore::list`]
+    /// read, after [`ExtStore::recover`]), so a caller that also shows them
+    /// reads each package once.
+    pub fn register_listed(&self, listed: &[(String, Result<Installed, ExtError>)]) -> Vec<(String, Result<(), ExtError>)> {
         let mut results = Vec::new();
-        for (id, loaded) in self.store.list(revoked) {
+        for (id, loaded) in listed {
             // A folder being worked on (`register_dev`) wins over the installed copy.
-            if self.is_dev(&id) {
+            if self.is_dev(id) {
                 continue;
             }
             match loaded {
                 Ok(inst) if inst.record.enabled && inst.record.stopped_reason.is_none() => {
-                    results.push((id, self.register_installed(&inst)));
+                    results.push((id.clone(), self.register_installed(inst)));
                 }
-                Ok(_) => results.push((id, Ok(()))),
-                Err(e) => results.push((id, Err(e))),
+                Ok(_) => results.push((id.clone(), Ok(()))),
+                Err(e) => results.push((id.clone(), Err(e.clone()))),
             }
         }
         results
@@ -427,7 +449,8 @@ impl ExtManager {
         let manifest = self.manifests.read().get(ext_id).cloned().ok_or_else(|| ExtError::NotInstalled(ext_id.to_owned()))?;
         let grants = self.grants(ext_id).ok_or_else(|| ExtError::NotInstalled(ext_id.to_owned()))?;
         grants.approve_optional(&manifest, key)?;
-        if key.starts_with("background") {
+        // `playing` also needs `launch.observe`.
+        if key.starts_with("background") || key == "launch.observe" {
             self.schedule(ext_id);
         }
         Ok(())
@@ -437,7 +460,7 @@ impl ExtManager {
     pub fn revoke_grant(&self, ext_id: &str, grant_id: &str) -> Result<bool, ExtError> {
         let grants = self.grants(ext_id).ok_or_else(|| ExtError::NotInstalled(ext_id.to_owned()))?;
         let revoked = grants.revoke(grant_id)?;
-        if revoked && grant_id.starts_with("optional:background") {
+        if revoked && (grant_id.starts_with("optional:background") || grant_id == "optional:launch.observe") {
             self.schedule(ext_id);
         }
         Ok(revoked)
@@ -446,8 +469,8 @@ impl ExtManager {
     /// Queues an event on the coalescing [`EventBus`].
     pub fn emit_event(&self, event: ExtEvent) {
         match &event {
-            ExtEvent::GameStarted { .. } => self.scheduler.game_started(),
-            ExtEvent::GameStopped { .. } => self.scheduler.game_stopped(),
+            ExtEvent::GameStarted { key } => self.scheduler.game_started(key, Instant::now()),
+            ExtEvent::GameStopped { key, .. } => self.scheduler.game_stopped(key),
             _ => {}
         }
         self.event_bus.push(event);
@@ -456,13 +479,23 @@ impl ExtManager {
     /// Whether extension `m` may be told `ev`: what its manifest and the
     /// approvals say ([`ExtEvent::should_deliver_to`]; an optional read of
     /// games must be approved), and the games it may not see (hidden ones
-    /// without `library.read.hidden`) left out. `None`: not at all.
+    /// without `library.read.hidden`) left out, and another extension's page
+    /// named only as one ([`ExtEvent::seen_by`]). `None`: not at all.
     fn event_for(&self, ev: &ExtEvent, m: &Manifest) -> Option<ExtEvent> {
         if !ev.should_deliver_to(m) {
             return None;
         }
+        if let ExtEvent::DownloadsChanged(change) = ev {
+            let grants = self.grants(&m.id)?;
+            if m.permissions.covers_optional("downloads.observe") && !grants.is_optional_approved("downloads.observe") {
+                return None;
+            }
+            let titles = read_active(m, &grants, LibraryReadScope::Games);
+            let reads_hidden = self.broker.reads_hidden(m, &grants);
+            return Some(ExtEvent::DownloadsChanged(change.seen_by(titles, &|key| !reads_hidden && self.broker.is_hidden(key))));
+        }
         if !ev.carries_games() {
-            return Some(ev.clone());
+            return Some(ev.seen_by(&m.id));
         }
         let grants = self.grants(&m.id)?;
         let launch = matches!(ev, ExtEvent::GameStarted { .. } | ExtEvent::GameStopped { .. } | ExtEvent::SessionRecorded { .. });
@@ -500,8 +533,12 @@ impl ExtManager {
         let mut outcomes = Vec::new();
         for ext_id in due {
             // The user may have taken the permission back since it was scheduled.
-            let allowed =
-                self.manifests.read().get(&ext_id).zip(self.grants(&ext_id)).is_some_and(|(m, g)| background_allowed(m, &g).is_some());
+            let allowed = self
+                .manifests
+                .read()
+                .get(&ext_id)
+                .zip(self.grants(&ext_id))
+                .is_some_and(|(m, g)| background_allowed(m, &g).is_some_and(|b| b.every.is_some()));
             if !allowed {
                 self.schedule(&ext_id);
                 continue;
@@ -512,22 +549,77 @@ impl ExtManager {
         outcomes
     }
 
+    /// The extensions whose `backgroundTick` is due at `now` while a game
+    /// runs ([`Scheduler::due_playing_at`]), each with the games it is told
+    /// of: those running that it may see (hidden ones only with
+    /// `library.read.hidden`, as `launch.running` gives them). One that may
+    /// see none of them is not called this time.
+    pub fn due_playing(&self, now: Instant) -> Vec<(String, Vec<String>)> {
+        let due = self.scheduler.due_playing_at(now);
+        if due.is_empty() {
+            return Vec::new();
+        }
+        let running = self.scheduler.running_keys();
+        let mut out = Vec::new();
+        for ext_id in due {
+            let seen = self.manifests.read().get(&ext_id).cloned().zip(self.grants(&ext_id)).and_then(|(m, g)| {
+                // The user may have taken the permission back since it was scheduled.
+                background_allowed(&m, &g)?.playing?;
+                let reads_hidden = self.broker.reads_hidden(&m, &g);
+                let seen: Vec<String> = running.iter().filter(|k| reads_hidden || !self.broker.is_hidden(k)).cloned().collect();
+                (!seen.is_empty()).then_some(seen)
+            });
+            match seen {
+                Some(seen) => out.push((ext_id, seen)),
+                None => self.scheduler.playing_done(&ext_id),
+            }
+        }
+        out
+    }
+
+    /// Calls the `backgroundTick` of each extension due while a game runs
+    /// ([`Self::due_playing`]), each on a thread of its own so a slow one
+    /// holds no other back; gives the ones called. A tick has the limits of
+    /// a scheduled one, and the next is skipped while it runs.
+    pub fn tick_playing(&self, now: Instant) -> Vec<String> {
+        let mut started = Vec::new();
+        for (ext_id, playing) in self.due_playing(now) {
+            let (supervisor, scheduler, id) = (self.supervisor.clone(), self.scheduler.clone(), ext_id.clone());
+            let spawned = std::thread::Builder::new().name(format!("ext-{ext_id}-playing")).spawn(move || {
+                if let Err(e) = supervisor.invoke(&id, "backgroundTick", playing_tick_payload(&playing), InvokeOptions::job()) {
+                    log::info!("extension {id}: background run while playing: {e}");
+                }
+                scheduler.playing_done(&id);
+            });
+            match spawned {
+                Ok(_) => started.push(ext_id),
+                Err(e) => {
+                    log::warn!("extension {ext_id}: the run while playing could not start: {e}");
+                    self.scheduler.playing_done(&ext_id);
+                }
+            }
+        }
+        started
+    }
+
     /// Asks every registered extension with `launch.hook` or `launch.veto`
     /// (approved, when optional) about the game `game_key` about to start.
     pub fn before_launch(&self, game_key: &str) -> BeforeLaunch {
-        let mut asked: Vec<Manifest> = Vec::new();
+        // Each asked extension with what of its answer counts: `env` with an
+        // active hook, `cancel` with an active veto.
+        let mut asked: Vec<(Manifest, bool, bool)> = Vec::new();
         for (id, m) in self.manifests.read().iter() {
             let Some(grants) = self.grants(id) else { continue };
             let active = |key: &str, declared: bool| declared && (!m.permissions.covers_optional(key) || grants.is_optional_approved(key));
             let (hook, veto) = (active("launch.hook", m.permissions.launch.hook), active("launch.veto", m.permissions.launch.veto));
             if hook || veto {
-                asked.push(m.clone());
+                asked.push((m.clone(), hook, veto));
             }
         }
         let mut out = BeforeLaunch::default();
         let (tx, rx) = mpsc::channel::<(String, Result<Value, ExtError>)>();
         let mut waiting: BTreeSet<String> = BTreeSet::new();
-        for m in &asked {
+        for (m, _, _) in &asked {
             let known = self.supervisor.stats(&m.id).map(|s| s.exports).unwrap_or_default();
             if !known.is_empty() && !known.iter().any(|e| e == BEFORE_LAUNCH_HANDLER) {
                 continue; // started, and has no such handler
@@ -563,9 +655,9 @@ impl ExtManager {
             out.ran.push((id, Err(format!("it did not answer within {} s", BEFORE_LAUNCH_TOTAL.as_secs()))));
         }
         // In the order of their ids, so the first veto and the env are the same each time.
-        for m in &asked {
+        for (m, hook, veto) in &asked {
+            let (hook, veto) = (*hook, *veto);
             let Some(answer) = answers.remove(&m.id) else { continue };
-            let (hook, veto) = (m.permissions.launch.hook, m.permissions.launch.veto);
             match answer {
                 Ok(value) => {
                     if veto && value.get("cancel").and_then(Value::as_bool) == Some(true) && out.cancelled.is_none() {
@@ -659,7 +751,7 @@ impl ExtManager {
                     }
                     DataScope::Game => {
                         let dotted = format!("{id}.{}", d.key);
-                        for ((game, key), v) in &snapshot.game {
+                        for ((game, key), v) in snapshot.game.iter() {
                             if *key == dotted {
                                 out.per_game.entry(game.clone()).or_default().insert(full.clone(), v.clone());
                             }
@@ -759,5 +851,200 @@ mod tests {
         assert!(filter_env(&json!("not a map")).is_empty() && filter_env(&Value::Null).is_empty());
         let many: serde_json::Map<String, Value> = (0..100).map(|i| (format!("V{i:03}"), json!("x"))).collect();
         assert_eq!(filter_env(&Value::Object(many)).len(), MAX_LAUNCH_ENV);
+    }
+
+    use crate::downloads::{DownloadCurrent, DownloadKind, DownloadsChange, QueueState};
+    use crate::library_host::*;
+    use crate::store_sync::{StoreGameEntry, StoreSyncReport};
+
+    /// A library with one hidden game, `secret`.
+    struct OneHidden(NoopLibraryHost);
+
+    impl LibraryHost for OneHidden {
+        fn get_game(&self, key: &str) -> Result<Option<GameRecord>, String> {
+            Ok((key == "secret").then(|| GameRecord { key: key.into(), hidden: true, ..Default::default() }))
+        }
+        fn query_games(&self, q: &GameQuery) -> Result<Vec<GameRecord>, String> {
+            self.0.query_games(q)
+        }
+        fn list_statuses(&self) -> Result<Vec<NamedItem>, String> {
+            self.0.list_statuses()
+        }
+        fn list_categories(&self) -> Result<Vec<NamedItem>, String> {
+            self.0.list_categories()
+        }
+        fn list_smart_groups(&self) -> Result<Vec<NamedItem>, String> {
+            self.0.list_smart_groups()
+        }
+        fn game_sessions(&self, k: &str) -> Result<Vec<SessionRecord>, String> {
+            self.0.game_sessions(k)
+        }
+        fn game_achievements(&self, k: &str) -> Result<Vec<AchievementRecord>, String> {
+            self.0.game_achievements(k)
+        }
+        fn stats_period(&self, d: u32) -> Result<PeriodStats, String> {
+            self.0.stats_period(d)
+        }
+        fn cover_path(&self, k: &str) -> Result<Option<PathBuf>, String> {
+            self.0.cover_path(k)
+        }
+        fn launch_command(&self, k: &str) -> Result<(), String> {
+            self.0.launch_command(k)
+        }
+        fn stop_command(&self, k: &str) -> Result<(), String> {
+            self.0.stop_command(k)
+        }
+        fn apply_batch(&self, e: &str, l: &str, c: Vec<LibraryChange>) -> Result<UndoEntry, String> {
+            self.0.apply_batch(e, l, c)
+        }
+        fn undo_batch(&self, e: &str, u: &UndoEntry) -> Result<(), String> {
+            self.0.undo_batch(e, u)
+        }
+        fn add_local_game(&self, e: &str, s: SideloadSpec) -> Result<String, String> {
+            self.0.add_local_game(e, s)
+        }
+        fn sync_store_games(&self, e: &str, s: &str, g: Vec<StoreGameEntry>) -> Result<StoreSyncReport, String> {
+            self.0.sync_store_games(e, s, g)
+        }
+        fn remove_owned_games(&self, e: &str, k: Vec<String>) -> Result<usize, String> {
+            self.0.remove_owned_games(e, k)
+        }
+        fn open_metadata_editor(&self, k: &str) -> Result<(), String> {
+            self.0.open_metadata_editor(k)
+        }
+        fn open_covers(&self, k: &str) -> Result<(), String> {
+            self.0.open_covers(k)
+        }
+        fn open_game_settings(&self, k: &str) -> Result<(), String> {
+            self.0.open_game_settings(k)
+        }
+        fn fetch_metadata(&self, k: &str) -> Result<(), String> {
+            self.0.fetch_metadata(k)
+        }
+        fn notify(&self, e: &str, r: NotificationRequest) -> Result<(), String> {
+            self.0.notify(e, r)
+        }
+        fn navigate(&self, r: &str) -> Result<(), String> {
+            self.0.navigate(r)
+        }
+        fn set_grid_policy(&self, e: &str, p: GridPolicyPatch) -> Result<(), String> {
+            self.0.set_grid_policy(e, p)
+        }
+        fn start_web_login(&self, e: &str, r: WebLoginRequest) -> Result<(), String> {
+            self.0.start_web_login(e, r)
+        }
+    }
+
+    /// Registers, as a folder in development, an extension listening for
+    /// `downloads.changed` with `permissions`.
+    fn listening(manager: &ExtManager, dir: &Path, id: &str, permissions: &str) -> Manifest {
+        let folder = dir.join(id);
+        std::fs::create_dir_all(&folder).unwrap();
+        let manifest = format!(
+            "api = 1\nid = \"{id}\"\nname = \"{id}\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n[activation]\non = [\"event:downloads.changed\"]\n{permissions}"
+        );
+        std::fs::write(folder.join(crate::MANIFEST_FILE), manifest).unwrap();
+        std::fs::write(folder.join("main.js"), "export function onEvent() {}\n").unwrap();
+        manager.register_dev(&folder).unwrap()
+    }
+
+    #[test]
+    fn each_extension_is_told_of_the_download_queue_what_it_may_see() {
+        let dir = tempfile::tempdir().unwrap();
+        let manager = ExtManager::with_secrets(
+            dir.path().join("root"),
+            SupervisorConfig::new(dir.path().join("no-host")),
+            Arc::new(OneHidden(NoopLibraryHost)),
+            Arc::new(crate::MemorySecretBackend::new()),
+        );
+        let current = |key: &str| DownloadCurrent {
+            key: key.into(),
+            kind: DownloadKind::Update,
+            title: Some("A title".into()),
+            percent: 50.,
+            downloaded_bytes: 1,
+            speed_bytes: 2,
+            eta_secs: None,
+        };
+        let change = |key: &str| {
+            ExtEvent::DownloadsChanged(DownloadsChange {
+                state: QueueState::Running,
+                current: Some(current(key)),
+                queue: vec![key.into(), "shown".into()],
+            })
+        };
+        let told = |m: &Manifest, key: &str| manager.event_for(&change(key), m).map(|e| e.payload());
+
+        let plain = listening(&manager, dir.path(), "plain", "[permissions.downloads]\nobserve = true\n");
+        let shown = told(&plain, "shown").expect("observing and listening");
+        assert!(shown["current"].get("title").is_none(), "no title without reading games: {shown}");
+        assert_eq!(shown["queued"], 2);
+        let hidden = told(&plain, "secret").unwrap();
+        assert_eq!((hidden["state"].as_str(), hidden["current"].is_null(), hidden["queued"].as_u64()), (Some("running"), true, Some(1)));
+
+        let reader = listening(
+            &manager,
+            dir.path(),
+            "reader",
+            "[permissions.library]\nread = [\"games\", \"hidden\"]\n[permissions.downloads]\nobserve = true\n",
+        );
+        assert_eq!(told(&reader, "secret").unwrap()["current"]["title"], "A title");
+
+        let deaf = listening(&manager, dir.path(), "deaf", "");
+        assert!(told(&deaf, "shown").is_none(), "listening is not observing");
+
+        let later = listening(
+            &manager,
+            dir.path(),
+            "later",
+            "[permissions.downloads]\nobserve = true\n[permissions.optional]\nlist = [\"downloads.observe\"]\n",
+        );
+        assert!(told(&later, "shown").is_none(), "an optional observe not approved yet");
+        manager.approve_optional("later", "downloads.observe").unwrap();
+        assert!(told(&later, "shown").is_some());
+    }
+
+    #[test]
+    fn a_run_while_playing_names_only_the_running_games_the_extension_may_see() {
+        let dir = tempfile::tempdir().unwrap();
+        let manager = ExtManager::with_secrets(
+            dir.path().join("root"),
+            SupervisorConfig::new(dir.path().join("no-host")),
+            Arc::new(OneHidden(NoopLibraryHost)),
+            Arc::new(crate::MemorySecretBackend::new()),
+        );
+        let tick = "[permissions.launch]\nobserve = true\n[permissions.background]\nplaying = \"30s\"\n";
+        listening(&manager, dir.path(), "plain", tick);
+        listening(&manager, dir.path(), "reader", &format!("{tick}[permissions.library]\nread = [\"games\", \"hidden\"]\n"));
+        listening(&manager, dir.path(), "later", &format!("{tick}[permissions.optional]\nlist = [\"background.playing\"]\n"));
+        let soon = || Instant::now() + Duration::from_secs(31);
+        assert!(manager.due_playing(soon()).is_empty(), "no game runs");
+
+        manager.emit_event(ExtEvent::GameStarted { key: "secret".into() });
+        assert_eq!(
+            manager.due_playing(soon()),
+            [("reader".to_owned(), vec!["secret".to_owned()])],
+            "a hidden game alone: only for who sees it"
+        );
+        manager.scheduler().playing_done("reader");
+
+        manager.emit_event(ExtEvent::GameStarted { key: "shown".into() });
+        let later = Instant::now() + Duration::from_secs(62);
+        let due = manager.due_playing(later);
+        assert_eq!(
+            due,
+            [("plain".to_owned(), vec!["shown".to_owned()]), ("reader".to_owned(), vec!["secret".to_owned(), "shown".to_owned()])]
+        );
+        assert_eq!(playing_tick_payload(&due[0].1), json!({ "reason": "playing", "playing": ["shown"] }));
+        for (id, _) in &due {
+            manager.scheduler().playing_done(id);
+        }
+        manager.approve_optional("later", "background.playing").unwrap();
+        let ids: Vec<String> = manager.due_playing(later + Duration::from_secs(31)).into_iter().map(|(id, _)| id).collect();
+        assert_eq!(ids, ["later", "plain", "reader"], "an optional run once the user allows it");
+
+        manager.emit_event(ExtEvent::GameStopped { key: "secret".into(), duration_secs: 1 });
+        manager.emit_event(ExtEvent::GameStopped { key: "shown".into(), duration_secs: 1 });
+        assert!(manager.due_playing(later + Duration::from_secs(3600)).is_empty(), "none after the last game stopped");
     }
 }

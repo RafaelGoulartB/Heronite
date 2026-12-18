@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use chrono::{DateTime, NaiveDate, Utc};
 use serde_json::Value as Json;
@@ -6,22 +7,32 @@ use serde_json::Value as Json;
 use super::{LayoutNode, LayoutTarget, NodeStyle};
 use crate::tokens::{parse_hex_rgba, Rgba8};
 
-/// Extension data exposed to theme layout evaluation and rendering.
+/// Extension data exposed to theme layout evaluation and rendering. The
+/// part every game shares (installed ids, global values and colours) is
+/// behind `Arc`s, so the data of one game is those shared parts plus its own
+/// few values ([`ExtThemeData::with_game`]).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ExtThemeData {
     /// Installed and active extension ids.
-    pub installed: BTreeSet<String>,
+    pub installed: Arc<BTreeSet<String>>,
     /// Global extension values, keyed by `"<ext-id>.<key>"`.
-    pub global: BTreeMap<String, Json>,
+    pub global: Arc<BTreeMap<String, Json>>,
     /// Per-game extension values for the currently evaluated game, keyed by
     /// `"<ext-id>.<key>"`.
     pub game: BTreeMap<String, Json>,
-    /// Extension-provided hex colours (`#rrggbb` or `#rrggbbaa`), keyed by
-    /// `"<ext-id>.<key>"`.
-    pub colors: BTreeMap<String, String>,
+    /// Global extension-provided hex colours (`#rrggbb` or `#rrggbbaa`),
+    /// keyed by `"<ext-id>.<key>"`.
+    pub colors: Arc<BTreeMap<String, String>>,
+    /// The evaluated game's own hex colours, read over `colors`.
+    pub game_colors: BTreeMap<String, String>,
 }
 
 impl ExtThemeData {
+    /// It with `game`'s values and colours over the global ones, sharing the global part.
+    pub fn with_game(&self, game: BTreeMap<String, Json>, game_colors: BTreeMap<String, String>) -> Self {
+        Self { installed: self.installed.clone(), global: self.global.clone(), game, colors: self.colors.clone(), game_colors }
+    }
+
     pub fn is_installed(&self, ext: &str) -> bool {
         self.installed.contains(ext)
     }
@@ -40,9 +51,10 @@ impl ExtThemeData {
         self.game.get(&format!("{ext}.{key}"))
     }
 
-    /// Parses the extension-provided hex colour for `"<ext>.<key>"`.
+    /// Parses the extension-provided hex colour for `"<ext>.<key>"`, the game's over the global one.
     pub fn get_color(&self, ext: &str, key: &str) -> Option<Rgba8> {
-        let raw = self.colors.get(&format!("{ext}.{key}"))?;
+        let full = format!("{ext}.{key}");
+        let raw = self.game_colors.get(&full).or_else(|| self.colors.get(&full))?;
         parse_hex_rgba(raw.trim())
     }
 }
@@ -524,8 +536,8 @@ mod tests {
 
     fn sample_ext_data() -> ExtThemeData {
         ExtThemeData {
-            installed: BTreeSet::from(["aniki".into(), "hltb-pro".into()]),
-            global: BTreeMap::from([("aniki.count".into(), json!(12345)), ("aniki.label".into(), json!("Global"))]),
+            installed: Arc::new(BTreeSet::from(["aniki".into(), "hltb-pro".into()])),
+            global: Arc::new(BTreeMap::from([("aniki.count".into(), json!(12345)), ("aniki.label".into(), json!("Global"))])),
             game: BTreeMap::from([
                 ("aniki.label".into(), json!("Per-Game")),
                 ("hltb-pro.main".into(), json!(12.5)),
@@ -534,7 +546,8 @@ mod tests {
                 ("aniki.updated".into(), json!("2026-11-28T12:00:00Z")),
                 ("aniki.epoch".into(), json!(1_795_953_600i64)),
             ]),
-            colors: BTreeMap::from([("aniki.accent".into(), "#ff2e97".into())]),
+            colors: Arc::new(BTreeMap::from([("aniki.accent".into(), "#ff2e97".into())])),
+            game_colors: BTreeMap::new(),
         }
     }
 
@@ -559,5 +572,332 @@ mod tests {
         assert_eq!(resolve_ext_templates_at("{ext.aniki.count + 1}", Some(&data), now), "{ext.aniki.count + 1}");
         assert_eq!(resolve_ext_templates_at("{ext.aniki.count|eval}", Some(&data), now), "{ext.aniki.count|eval}");
         assert_eq!(resolve_ext_templates_at("plain {not_ext}", Some(&data), now), "plain {not_ext}");
+    }
+
+    use crate::layout::{parse_layout, ColorExpr, ColorVars, EvalCtx, LayoutTree, WhenExpr};
+
+    const DRAWER: &str = r#"<col>
+      <widget id="drawer.head"/>
+      <widget id="ext:capability-test.tips"/>
+      <when expr="ext.capability-test.installed &amp;&amp; ext.capability-test.ready">
+        <panel bg="$ext.capability-test.accent"><text value="EXT READY"/></panel>
+      </when>
+      <when expr="ext.capability-test.tier == 'gold'"><text value="GOLD TIER"/></when>
+      <when expr="ext.not-installed.installed"><text value="MUST NOT SHOW"/></when>
+      <when expr="!ext.capability-test.installed"><text value="WITHOUT IT"/></when>
+      <widget id="game.details"/>
+    </col>"#;
+
+    /// What a `shell.xml` cannot do without.
+    const SHELL_NEEDS: &str = r#"<widget id="header.bar"/><widget id="library.body"/>"#;
+
+    fn tree(target: LayoutTarget, xml: &str) -> LayoutTree {
+        parse_layout(target, xml, &[]).expect("the layout reads").0
+    }
+
+    fn capability_data(tier: Option<&str>) -> ExtThemeData {
+        ExtThemeData {
+            installed: Arc::new(BTreeSet::from(["capability-test".into()])),
+            global: Arc::new(BTreeMap::from([
+                ("capability-test.ready".into(), json!(true)),
+                ("capability-test.accent".into(), json!("#ff5a36")),
+            ])),
+            game: tier.map(|t| BTreeMap::from([("capability-test.tier".into(), json!(t))])).unwrap_or_default(),
+            colors: Arc::new(BTreeMap::from([("capability-test.accent".into(), "#ff5a36".into())])),
+            game_colors: BTreeMap::new(),
+        }
+    }
+
+    /// The texts and widgets drawn, in order.
+    fn drawn(node: &LayoutNode) -> Vec<String> {
+        let mut out = Vec::new();
+        node.visit(&mut |n| match n {
+            LayoutNode::Text { value, .. } => out.push(value.clone()),
+            LayoutNode::Widget { id, .. } => out.push(id.clone()),
+            _ => {}
+        });
+        out
+    }
+
+    #[test]
+    fn a_layout_reads_an_extensions_data_and_without_it_shows_nothing_of_it() {
+        let t = tree(LayoutTarget::Drawer, DRAWER);
+        let options = BTreeMap::new();
+
+        let gold = capability_data(Some("gold"));
+        let root = t.evaluate(&EvalCtx::new(&options).with_ext(Some(&gold)));
+        assert_eq!(drawn(&root), ["drawer.head", "ext:capability-test.tips", "EXT READY", "GOLD TIER", "game.details"]);
+
+        let silver = capability_data(Some("silver"));
+        let root = t.evaluate(&EvalCtx::new(&options).with_ext(Some(&silver)));
+        assert_eq!(drawn(&root), ["drawer.head", "ext:capability-test.tips", "EXT READY", "game.details"]);
+
+        // Off, removed, safe mode: no data at all, or other extensions' only.
+        let other = ExtThemeData { installed: Arc::new(BTreeSet::from(["aniki".into()])), ..ExtThemeData::default() };
+        for data in [None, Some(&other)] {
+            let root = t.evaluate(&EvalCtx::new(&options).with_ext(data));
+            assert_eq!(drawn(&root), ["drawer.head", "ext:capability-test.tips", "WITHOUT IT", "game.details"]);
+        }
+    }
+
+    #[test]
+    fn a_missing_value_compares_as_nothing() {
+        let data = capability_data(None);
+        let options = BTreeMap::new();
+        let ctx = EvalCtx::new(&options).with_ext(Some(&data));
+        let holds = |expr: &str| crate::layout::WhenExpr::parse(expr, &[]).unwrap().eval(&ctx);
+        assert!(!holds("ext.capability-test.tier == 'gold'"));
+        assert!(holds("ext.capability-test.tier != 'gold'"));
+        assert!(holds("ext.capability-test.tier == null"));
+        assert!(!holds("ext.capability-test.tier"));
+        assert!(!holds("ext.capability-test.count > 0"), "no order with a missing value");
+        assert!(holds("ext.capability-test.ready == true"));
+    }
+
+    #[test]
+    fn a_games_value_wins_over_a_global_one_of_the_same_key() {
+        let data = sample_ext_data();
+        assert_eq!(data.get("aniki", "label"), Some(&json!("Per-Game")));
+        assert_eq!(data.get_global("aniki", "label"), Some(&json!("Global")));
+        assert_eq!(data.get("aniki", "count"), Some(&json!(12345)));
+        assert_eq!(data.get("hltb-pro", "count"), None);
+    }
+
+    const CARD: &str = r#"<stack>
+      <widget id="card.cover"/>
+      <when expr="ext.x.tier == 'gold'"><panel bg="$ext.x.tint"><text value="GOLD"/></panel></when>
+      <when expr="ext.x.tier == 'gold'"><text value="again"/></when>
+      <when expr="game.selected &amp;&amp; ext.x.hours > 10"><text value="LONG"/></when>
+      <when expr="game.installed"><text value="{ext.x.hours|hours}"/></when>
+    </stack>"#;
+
+    fn card_tree(xml: &str) -> LayoutTree {
+        tree(LayoutTarget::Card, xml)
+    }
+
+    #[test]
+    fn a_layout_says_once_whether_it_reads_extension_data_and_which_conditions_do() {
+        let t = card_tree(CARD);
+        assert!(t.uses_ext_data());
+        let conds: Vec<String> = t.ext_conditions().iter().map(|e| format!("{e:?}")).collect();
+        assert_eq!(conds.len(), 2, "each condition once, the flag-only one left out: {conds:?}");
+        assert_eq!(t.ext_conditions()[1].card_flags(), 1, "the second reads game.selected");
+
+        // The example of themes.md.
+        let doc = card_tree(
+            r#"<stack>
+              <widget id="card.cover"/>
+              <when expr="ext.x.tier == 'gold'">
+                <panel top="8" left="8" padding="4" radius="4" bg="$ext.x.tier_color">
+                  <text value="GOLD" size="11" weight="bold"/>
+                </panel>
+              </when>
+              <text value="{ext.x.hours|hours}" bottom="8" right="8" color="$ext.x.tier_color"/>
+            </stack>"#,
+        );
+        assert!(doc.uses_ext_data() && doc.ext_conditions().len() == 1);
+
+        assert!(!card_tree(r#"<stack><widget id="card.cover"/><when expr="game.installed"><text value="{not.ext}"/></when></stack>"#)
+            .uses_ext_data());
+        for reads in [
+            r#"<col><text value="{ext.x.label}"/></col>"#,
+            r#"<col><text value="a" color="$ext.x.tint/50"/></col>"#,
+            r#"<col bg="gradient(90deg, $page, $ext.x.tint)"/>"#,
+            r#"<col><panel border="1" border-color="$ext.x.edge"/></col>"#,
+            r#"<col><when expr="ext.x.installed"><col/></when></col>"#,
+            r#"<col><tabs default="a"><tab id="a" label="A" bg="$ext.x.tint"><widget id="card.title"/></tab></tabs></col>"#,
+        ] {
+            assert!(card_tree(reads).uses_ext_data(), "{reads}");
+        }
+    }
+
+    #[test]
+    fn a_card_with_more_conditions_on_extensions_than_it_reads_per_game_is_warned_of() {
+        let whens = |n: usize| (0..n).map(|i| format!(r#"<when expr="ext.x.n == {i}"><col/></when>"#)).collect::<String>();
+        let warnings = |target: LayoutTarget, n: usize| parse_layout(target, &format!("<col>{}</col>", whens(n)), &[]).unwrap().1;
+        assert!(warnings(LayoutTarget::Card, crate::layout::MAX_CARD_EXT_CONDITIONS).is_empty());
+        let w = warnings(LayoutTarget::Card, crate::layout::MAX_CARD_EXT_CONDITIONS + 1);
+        assert_eq!(w.len(), 1);
+        assert!(w[0].contains("17 conditions"), "{w:?}");
+        assert!(warnings(LayoutTarget::Drawer, 20).is_empty(), "the game shown reads them all");
+    }
+
+    fn tier_data(global_tier: Option<&str>, game_tier: Option<&str>, hours: Option<f64>) -> ExtThemeData {
+        let base = ExtThemeData {
+            installed: Arc::new(BTreeSet::from(["x".into()])),
+            global: Arc::new(global_tier.map(|t| BTreeMap::from([("x.tier".into(), json!(t))])).unwrap_or_default()),
+            colors: Arc::new(BTreeMap::from([("x.tint".into(), "#111111".into())])),
+            ..ExtThemeData::default()
+        };
+        let mut game = BTreeMap::new();
+        if let Some(t) = game_tier {
+            game.insert("x.tier".into(), json!(t));
+        }
+        if let Some(h) = hours {
+            game.insert("x.hours".into(), json!(h));
+        }
+        base.with_game(game, BTreeMap::from([("x.tint".into(), "#222222".into())]))
+    }
+
+    #[test]
+    fn a_games_signature_comes_from_its_values_over_the_global_ones() {
+        let t = card_tree(CARD);
+        let conds: Vec<WhenExpr> = t.ext_conditions().into_iter().cloned().collect();
+        let options = BTreeMap::new();
+        let sig = |data: &ExtThemeData, selected: bool| {
+            let mut ctx = EvalCtx::new(&options).with_ext(Some(data));
+            ctx.game_selected = selected;
+            crate::layout::ext_signature(&conds, &ctx)
+        };
+        assert_eq!(sig(&tier_data(Some("silver"), Some("gold"), None), false), 0b01, "the game's tier wins");
+        assert_eq!(sig(&tier_data(Some("gold"), None, None), false), 0b01, "a global one when the game has none");
+        assert_eq!(sig(&tier_data(Some("silver"), None, Some(12.)), false), 0b00);
+        assert_eq!(sig(&tier_data(Some("silver"), None, Some(12.)), true), 0b10);
+        assert_eq!(crate::layout::ext_signature(&conds, &EvalCtx::new(&options)), 0, "no extensions: nothing holds");
+    }
+
+    #[test]
+    fn a_games_data_shares_the_global_part_and_its_values_win_in_texts_and_colours() {
+        let shared = tier_data(Some("silver"), None, None);
+        let game =
+            shared.with_game(BTreeMap::from([("x.tier".into(), json!("gold"))]), BTreeMap::from([("x.tint".into(), "#222222".into())]));
+        assert!(Arc::ptr_eq(&shared.global, &game.global) && Arc::ptr_eq(&shared.colors, &game.colors));
+        assert!(Arc::ptr_eq(&shared.installed, &game.installed));
+        assert_eq!(resolve_ext_templates("{ext.x.tier}", Some(&game)), "gold");
+        assert_eq!(resolve_ext_templates("{ext.x.tier}", Some(&ExtThemeData { game: BTreeMap::new(), ..game.clone() })), "silver");
+        assert_eq!(game.get_color("x", "tint"), Some(Rgba8 { r: 0x22, g: 0x22, b: 0x22, a: 255 }));
+        let global_only = ExtThemeData { game_colors: BTreeMap::new(), ..game };
+        assert_eq!(global_only.get_color("x", "tint"), Some(Rgba8 { r: 0x11, g: 0x11, b: 0x11, a: 255 }));
+    }
+
+    #[test]
+    fn a_signature_decides_its_conditions_and_the_others_read_the_context() {
+        let n = crate::layout::MAX_CARD_EXT_CONDITIONS;
+        let xml = format!(
+            "<col>{}<when expr=\"game.installed\"><text value=\"INSTALLED\"/></when></col>",
+            (0..=n).map(|i| format!(r#"<when expr="ext.x.n == {i}"><text value="{i}"/></when>"#)).collect::<String>()
+        );
+        let t = card_tree(&xml);
+        let conds: Vec<WhenExpr> = t.ext_conditions().into_iter().cloned().collect();
+        assert_eq!(conds.len(), n + 1);
+        let options = BTreeMap::new();
+        // The values for every game say n == 16 (the condition past the bound).
+        let global = ExtThemeData { global: Arc::new(BTreeMap::from([("x.n".into(), json!(n))])), ..ExtThemeData::default() };
+        let mut ctx = EvalCtx::new(&options).with_ext(Some(&global));
+        ctx.game_installed = true;
+        let root = t.evaluate_with_signature(&ctx, &conds, (1 << 3) | (1 << 5));
+        assert_eq!(drawn(&root), ["3", "5", &n.to_string(), "INSTALLED"]);
+    }
+
+    #[test]
+    fn an_extensions_colour_falls_back_to_the_accent() {
+        let grey = Rgba8 { r: 9, g: 9, b: 9, a: 255 };
+        let vars = ColorVars {
+            page: grey,
+            panel: grey,
+            lift: grey,
+            text: grey,
+            muted: grey,
+            bright: grey,
+            accent: Rgba8 { r: 1, g: 2, b: 3, a: 255 },
+            ink: grey,
+            border: grey,
+            play: grey,
+        };
+        let data = capability_data(None);
+        let c = ColorExpr::parse("$ext.capability-test.accent").unwrap();
+        assert_eq!(c.solid_with_ext(&vars, Some(&data)), Rgba8 { r: 0xff, g: 0x5a, b: 0x36, a: 255 });
+        assert_eq!(c.solid_with_ext(&vars, None), vars.accent);
+        let missing = ColorExpr::parse("$ext.capability-test.other/50").unwrap();
+        assert_eq!(missing.solid_with_ext(&vars, Some(&data)), vars.accent.with_alpha(0.5));
+        // A value that is not a colour (a bool, text) is no colour.
+        let not_a_colour = ExtThemeData { colors: Arc::new(BTreeMap::from([("capability-test.accent".into(), "gold".into())])), ..data };
+        assert_eq!(c.solid_with_ext(&vars, Some(&not_a_colour)), vars.accent);
+    }
+
+    #[test]
+    fn every_layout_reads_extension_conditions_colours_and_texts() {
+        let inner = r#"<when expr="ext.aniki.installed &amp;&amp; ext.aniki.stats.month_h > 2"><text value="{ext.aniki.label}" color="$ext.aniki.accent/80"/></when>"#;
+        for target in LayoutTarget::ALL {
+            let needs = if target == LayoutTarget::Shell { SHELL_NEEDS } else { "" };
+            let xml = format!(r#"<col bg="gradient(90deg, $ext.aniki.accent, $page)" border-color="$ext.aniki.edge">{needs}{inner}</col>"#);
+            assert!(parse_layout(target, &xml, &[]).is_ok(), "{target:?}");
+        }
+        for bad in [
+            r#"<col bg="$ext.aniki"/>"#,
+            r#"<col bg="$ext.Aniki.accent"/>"#,
+            r#"<col bg="$ext.aniki.accent/120"/>"#,
+            r#"<col><when expr="ext.aniki"><col/></when></col>"#,
+            r#"<col><when expr="ext..installed"><col/></when></col>"#,
+        ] {
+            assert!(parse_layout(LayoutTarget::Drawer, bad, &[]).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn region_ids_belong_to_one_layout_each() {
+        let place = |target: LayoutTarget, id: &str| {
+            let needs = if target == LayoutTarget::Shell { SHELL_NEEDS } else { "" };
+            parse_layout(target, &format!(r#"<col>{needs}<widget id="{id}"/></col>"#), &[]).is_ok()
+        };
+        for target in LayoutTarget::ALL {
+            assert_eq!(place(target, "ext.header_actions"), target == LayoutTarget::Shell, "{target:?}");
+            assert_eq!(place(target, "ext.region.header_actions"), target == LayoutTarget::Shell, "{target:?}");
+            assert_eq!(place(target, "ext.region.focus_panels"), target == LayoutTarget::Focus, "{target:?}");
+            assert_eq!(place(target, "ext.region.drawer_panels"), target == LayoutTarget::Drawer, "{target:?}");
+            assert!(place(target, "ext:capability-test.tips"), "{target:?}");
+            assert!(!place(target, "ext.region.nowhere"), "{target:?}");
+        }
+    }
+
+    fn placement(id: &str, region: &str, anchor: Option<&str>) -> ExtWidgetPlacement {
+        ExtWidgetPlacement { id: id.into(), region: region.into(), default_anchor: anchor.map(str::to_owned) }
+    }
+
+    fn injected(target: LayoutTarget, xml: &str, widgets: &[ExtWidgetPlacement], auto_place: bool) -> Vec<String> {
+        let mut nodes = vec![tree(target, xml).root];
+        inject_ext_widgets(&mut nodes, target, widgets, auto_place);
+        nodes.iter().flat_map(drawn).collect()
+    }
+
+    #[test]
+    fn a_placed_widget_stays_where_the_theme_put_it() {
+        let xml = r#"<scroll><widget id="ext:aniki.stats"/><widget id="game.details"/><widget id="ext.region.drawer_panels"/></scroll>"#;
+        let widgets =
+            [placement("ext:aniki.stats", "drawer_panels", Some("after:game.details")), placement("ext:hltb.times", "drawer_panels", None)];
+        assert_eq!(
+            injected(LayoutTarget::Drawer, xml, &widgets, true),
+            ["ext:aniki.stats", "game.details", "ext:hltb.times"],
+            "placed once, the rest where the region is"
+        );
+    }
+
+    #[test]
+    fn a_widget_the_theme_does_not_place_follows_its_anchor_unless_the_theme_says_no() {
+        let xml = r#"<scroll><widget id="game.overview"/><widget id="game.details"/></scroll>"#;
+        let widgets = [
+            placement("ext:aniki.stats", "drawer_panels", Some("before:game.details")),
+            placement("ext:hltb.times", "drawer_panels", Some("after:game.nowhere")),
+        ];
+        assert_eq!(
+            injected(LayoutTarget::Drawer, xml, &widgets, true),
+            ["game.overview", "ext:aniki.stats", "game.details", "ext:hltb.times"]
+        );
+        assert_eq!(injected(LayoutTarget::Drawer, xml, &widgets, false), ["game.overview", "game.details"]);
+        // The window and the covers are never given one.
+        let shell = format!("<col>{SHELL_NEEDS}</col>");
+        assert_eq!(
+            injected(LayoutTarget::Shell, &shell, &[placement("ext:aniki.bar", "header_actions", None)], true),
+            ["header.bar", "library.body"]
+        );
+    }
+
+    #[test]
+    fn a_header_region_takes_the_window_widgets() {
+        let xml = r#"<col><row><widget id="nav.menu_button"/><widget id="search.box"/><widget id="ext.header_actions"/></row><widget id="library.body"/></col>"#;
+        assert_eq!(
+            injected(LayoutTarget::Shell, xml, &[placement("ext:aniki.bar", "header_actions", None)], true),
+            ["nav.menu_button", "search.box", "ext:aniki.bar", "library.body"]
+        );
     }
 }

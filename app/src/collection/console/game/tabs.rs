@@ -326,14 +326,16 @@ impl CollectionView {
         if let Some(h) = self.shot_viewer_hints() {
             return h;
         }
-        let primary = self.lib.as_ref().and_then(|l| l.get(key)).map(|g| self.primary_label(g)).unwrap_or(tr!("Play"));
+        let primary = self.primary_hint(key);
         let mut h = Vec::new();
         match self.console.game.tabs.tab {
             Tab::Play | Tab::Manage => h.extend([hint(Btn::A, tr!("Select")), hint(Btn::LeftRight, tr!("Change"))]),
             Tab::Screenshots => h.push(hint(Btn::A, tr!("Open"))),
             Tab::About | Tab::Journal => {}
         }
-        h.extend([hint(Btn::Bumpers, tr!("Tabs")), hint(Btn::X, primary), hint(Btn::B, tr!("Back")), hint(Btn::Start, tr!("Menu"))]);
+        h.push(hint(Btn::Bumpers, tr!("Tabs")));
+        h.extend(primary.map(|p| hint(Btn::X, p)));
+        h.extend([hint(Btn::B, tr!("Back")), hint(Btn::Start, tr!("Menu"))]);
         h
     }
 }

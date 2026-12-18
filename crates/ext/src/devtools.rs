@@ -161,7 +161,33 @@ impl CheckReport {
         }
         if self.manifest.is_some() {
             out.push_str(&format!("risk: {}\n", self.risk.map_or("low".to_owned(), |r| format!("{r:?}").to_lowercase())));
+            if let Some(m) = self.manifest.as_ref().filter(|m| !m.translations.is_empty()) {
+                let languages: Vec<&str> = m.translations.keys().map(String::as_str).collect();
+                out.push_str(&format!("Translated into: {}\n", languages.join(", ")));
+            }
+            if let Some(m) = &self.manifest {
+                let data: Vec<&str> = m.data.iter().filter(|d| d.expose).map(|d| d.key.as_str()).collect();
+                let commands: Vec<&str> = m.contributes.commands.iter().filter(|c| c.expose).map(|c| c.id.as_str()).collect();
+                let parts: Vec<String> = [("data", data), ("commands", commands)]
+                    .into_iter()
+                    .filter(|(_, names)| !names.is_empty())
+                    .map(|(what, names)| format!("{what} {}", names.join(", ")))
+                    .collect();
+                if !parts.is_empty() {
+                    out.push_str(&format!("For other extensions: {}\n", parts.join("; ")));
+                }
+            }
+            // The parts it hides, the pages it replaces and the extensions it
+            // builds on read as one line each, as in the installer.
+            let mut lines_shown: Vec<&str> = Vec::new();
             for p in &self.permissions {
+                let prefixes = ["ui.hide.", "ui.replace.", "extensions.read.", "extensions.run."];
+                if let Some(prefix) = prefixes.into_iter().find(|prefix| p.key.starts_with(prefix)) {
+                    if lines_shown.contains(&prefix) {
+                        continue;
+                    }
+                    lines_shown.push(prefix);
+                }
                 let kind = if p.kind == ItemKind::Permission { "permission" } else { "adds" };
                 let optional = if p.optional { " (asked later)" } else { "" };
                 out.push_str(&format!("  [{:?}] {kind}: {}{optional}\n", p.level, p.title));
@@ -193,6 +219,18 @@ pub fn check(dir: &Path) -> CheckReport {
         report.warnings.push(format!("it does not run on this system (platforms: {:?})", m.platforms));
     }
 
+    // A manifest with one of Heronite's own shortcuts still loads (a later
+    // release may take a key an installed extension uses), but it never
+    // fires: a mistake when the extension is written.
+    for b in &m.contributes.keybindings {
+        if let Some(what) = crate::keybinding::reserved(&b.key) {
+            report.errors.push(format!(
+                "contributes.keybindings: \"{}\" is Heronite's own shortcut ({what}), so it would never run \"{}\"; pick another",
+                b.key, b.command
+            ));
+        }
+    }
+
     let granted = permissions::granted_modules(m);
     let ops = crate::ops::ops_for(&granted);
     let memory = usize::try_from(m.memory).unwrap_or(usize::MAX);
@@ -201,6 +239,10 @@ pub fn check(dir: &Path) -> CheckReport {
         Err(e) => report.errors.push(format!("{} does not load: {}", m.main, e.lines().next().unwrap_or(&e))),
     }
     report.warnings.extend(style_warnings(&pkg));
+    // A table shared by several manifests may hold texts this one has not.
+    for (language, text) in crate::translations::unused(m) {
+        report.warnings.push(format!("translations.{language}: \"{}\" translates a text the manifest does not have", shown(&text)));
+    }
     report.manifest = pkg.manifest.clone().into();
     report
 }
@@ -224,6 +266,9 @@ fn handler_warnings(pkg: &ExtPackage, exports: &[String]) -> Vec<String> {
         || m.settings.all_fields().any(|f| matches!(f.kind, crate::schema::FieldKind::View { .. }));
     if surfaces && !has("onSurface") {
         out.push("it contributes pages or widgets but exports no onSurface(payload, ctx)".into());
+    }
+    if !c.search.is_empty() && !has(crate::search::HANDLER) {
+        out.push("it contributes a search but exports no onSearch({ search, query }, ctx)".into());
     }
     if m.permissions.background.is_some() && !has("backgroundTick") {
         out.push("it asks to run in the background but exports no backgroundTick()".into());
@@ -385,10 +430,75 @@ mod tests {
         let report = check(&ext);
         assert!(!report.ok() && report.manifest.is_none());
         assert!(report.render().contains("not ok"));
+        let ext = scaffold(dir.path(), "keys-ext");
+        let manifest = std::fs::read_to_string(ext.join("extension.toml")).unwrap();
+        let binding = "[[contributes.keybindings]]\ncommand = \"hello\"\nkey = \"ctrl+k\"\n";
+        std::fs::write(ext.join("extension.toml"), format!("{manifest}\n{binding}")).unwrap();
+        let report = check(&ext);
+        assert!(!report.ok() && report.manifest.is_some(), "it loads, but the check refuses it");
+        assert!(
+            report.errors.iter().any(|e| e.contains("\"ctrl+k\" is Heronite's own shortcut (the command palette)")),
+            "{:?}",
+            report.errors
+        );
         let ext = scaffold(dir.path(), "quiet-ext");
         std::fs::write(ext.join("main.js"), "export function other() {}").unwrap();
         let report = check(&ext);
         assert!(report.ok());
         assert!(report.warnings.iter().any(|w| w.contains("onCommand")) && report.warnings.iter().any(|w| w.contains("onSurface")));
+        assert!(!report.warnings.iter().any(|w| w.contains("onSearch")), "it has no search");
+    }
+
+    #[test]
+    fn check_names_what_it_shares_and_the_extensions_it_builds_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let ext = scaffold(dir.path(), "shares-ext");
+        assert!(!check(&ext).render().contains("For other extensions"), "it shares nothing");
+        let manifest = std::fs::read_to_string(ext.join("extension.toml")).unwrap();
+        let manifest = manifest.replacen("label = \"Hello Ext: say hello\" }", "label = \"Hello Ext: say hello\", expose = true }", 1);
+        let extra = "[[data]]\nkey = \"main_h\"\nscope = \"game\"\ntype = \"number\"\nexpose = true\n\n[[data]]\nkey = \"own\"\nscope = \"global\"\ntype = \"bool\"\n\n[permissions.extensions]\nread = [\"a-one\", \"b-two\"]\nrun = [\"a-one\"]\n";
+        std::fs::write(ext.join("extension.toml"), format!("{manifest}\n{extra}")).unwrap();
+        let report = check(&ext);
+        assert!(report.ok(), "{:?}", report.errors);
+        let text = report.render();
+        assert!(text.contains("For other extensions: data main_h; commands hello\n"), "{text}");
+        assert_eq!(text.matches("Reads what these extensions publish for other extensions: a-one, b-two").count(), 1, "{text}");
+        assert!(text.contains("[Low] permission: Runs commands of these extensions: a-one\n"), "{text}");
+    }
+
+    #[test]
+    fn check_warns_of_a_search_without_on_search() {
+        let dir = tempfile::tempdir().unwrap();
+        let ext = scaffold(dir.path(), "search-ext");
+        let manifest = std::fs::read_to_string(ext.join("extension.toml")).unwrap();
+        let search = "[[contributes.search]]\nid = \"wiki\"\nlabel = \"Search the wiki\"\nkeyword = \"wiki\"\n";
+        std::fs::write(ext.join("extension.toml"), format!("{manifest}\n{search}")).unwrap();
+        let report = check(&ext);
+        assert!(report.ok(), "{:?}", report.errors);
+        let warning = "it contributes a search but exports no onSearch({ search, query }, ctx)";
+        assert!(report.warnings.iter().any(|w| w == warning), "{:?}", report.warnings);
+        let main = std::fs::read_to_string(ext.join("main.js")).unwrap();
+        std::fs::write(ext.join("main.js"), format!("{main}\nexport async function onSearch() {{ return {{ items: [] }}; }}\n")).unwrap();
+        assert!(!check(&ext).warnings.iter().any(|w| w.contains("onSearch")));
+        let summary = check(&ext).render();
+        assert!(summary.contains("Adds 1 search to the command palette"), "{summary}");
+    }
+
+    #[test]
+    fn check_names_the_languages_and_warns_of_a_translation_of_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let ext = scaffold(dir.path(), "words-ext");
+        assert!(!check(&ext).render().contains("Translated into"), "it translates nothing");
+        let manifest = std::fs::read_to_string(ext.join("extension.toml")).unwrap();
+        let tables = "[translations.pt-BR]\n\"Greeting\" = \"Saudação\"\n\"Export library…\" = \"Exportar biblioteca…\"\n\
+                      [translations.de]\n\"Greeting\" = \"Gruß\"\n";
+        std::fs::write(ext.join("extension.toml"), format!("{manifest}\n{tables}")).unwrap();
+        let report = check(&ext);
+        assert!(report.ok(), "a text it does not have is no error: {:?}", report.errors);
+        let warning = "translations.pt-BR: \"Export library…\" translates a text the manifest does not have";
+        assert!(report.warnings.iter().any(|w| w == warning), "{:?}", report.warnings);
+        assert_eq!(report.warnings.iter().filter(|w| w.contains("translates a text")).count(), 1, "{:?}", report.warnings);
+        let summary = report.render();
+        assert!(summary.contains("\nTranslated into: de, pt-BR\n"), "{summary}");
     }
 }

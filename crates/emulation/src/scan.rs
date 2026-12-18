@@ -55,12 +55,24 @@ pub fn live_emulator_ids(paths: &DataPaths) -> Result<HashSet<String>> {
     Ok(store::list_user_emulators(paths)?.into_iter().map(|e| e.id).collect())
 }
 
+/// Whether a store extension added the game (`source` `ext:<store>`): the ROM
+/// scan neither adopts it nor imports its ROMs again, whatever the emulator.
+pub fn store_owned(meta: &LocalGameMeta) -> bool {
+    meta.source.starts_with("ext:")
+}
+
+/// The ROMs of the games store extensions added, normalized with [`normalize_key`].
+pub fn store_owned_rom_paths(metas: &LocalMetaFile) -> HashSet<String> {
+    metas.games.values().filter(|m| store_owned(m)).flat_map(|m| m.roms.iter().flatten()).map(|r| normalize_key(&r.path)).collect()
+}
+
 /// The set of ROM paths already imported for this emulator/profile
-/// (`importedRomPaths`), normalized with [`normalize_key`].
+/// (`importedRomPaths`), and every store extension's ROM, normalized with
+/// [`normalize_key`].
 pub fn imported_rom_paths(metas: &LocalMetaFile, emulator_id: &str, profile_id: &str) -> HashSet<String> {
     let mut set = HashSet::new();
     for meta in metas.games.values() {
-        if !imported_with(meta, emulator_id, profile_id) {
+        if !imported_with(meta, emulator_id, profile_id) && !store_owned(meta) {
             continue;
         }
         for rom in meta.roms.iter().flatten() {

@@ -303,8 +303,9 @@ impl CollectionView {
         self.epic_service(cx);
         let Some(req) = self.epic.pending.take() else { return };
         match req {
-            Request::OpenDownloads => self.navigate(Page::Downloads, window, cx),
-            Request::OpenEpic => self.navigate(Page::Epic, window, cx),
+            // The game's progress, and the Epic sign-in, are on Heronite's own pages.
+            Request::OpenDownloads => self.navigate_own(Page::Downloads, window, cx),
+            Request::OpenEpic => self.navigate_own(Page::Epic, window, cx),
             Request::SignedOut(key) => self.epic_open_signed_out(&key, window, cx),
             Request::Install { key, import } => self.epic_open_install(&key, import, window, cx),
             Request::Uninstall(key) => self.epic_open_uninstall(&key, window, cx),
@@ -380,7 +381,8 @@ impl CollectionView {
     }
 
     pub(super) fn epic_card(&self, key: &str, cx: &App) -> Option<CardEpic> {
-        let store_app = app_of(key);
+        // A store extension's game Heronite downloads shows its place in the queue too.
+        let store_app = app_of(key).or_else(|| key.strip_prefix("sideload_").filter(|app| app.starts_with("ext-")));
         let svc = store_app.and(self.epic.service.as_ref()).map(|s| s.read(cx));
         if let (Some(app), Some(svc)) = (store_app, svc) {
             if let Some(b) = svc.busy_of(app) {

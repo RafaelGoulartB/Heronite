@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::Mutex;
 
 use anyhow::Result;
 use chrono::{DateTime, Utc};
@@ -39,26 +40,95 @@ pub fn read(paths: &DataPaths, runner: &str, app_name: &str) -> GameAchievements
     })
 }
 
+/// Held by every [`update`], so a refresh, an extension's import and the
+/// user's removal of it never write over one another's change.
+static UPDATES: Mutex<()> = Mutex::new(());
+
+/// Reads a game's copy, lets `change` change it, and writes it back (with
+/// its line of the index) when it changed; one update at a time. Gives the
+/// copy as written and what `change` answered.
+pub fn update<R>(
+    paths: &DataPaths,
+    runner: &str,
+    app_name: &str,
+    order: &[Source],
+    change: impl FnOnce(&mut GameAchievements) -> R,
+) -> Result<(GameAchievements, R)> {
+    let _one_at_a_time = UPDATES.lock().unwrap_or_else(|e| e.into_inner());
+    let before = read(paths, runner, app_name);
+    let mut game = before.clone();
+    let answer = change(&mut game);
+    if game != before {
+        write(paths, runner, app_name, &game, order)?;
+    }
+    Ok((game, answer))
+}
+
+/// A game of [`update_all`]: its runner and app name, and the order its sets are shown in.
+#[derive(Debug, Clone, Copy)]
+pub struct GameRef<'a> {
+    pub runner: &'a str,
+    pub app_name: &'a str,
+    pub order: &'a [Source],
+}
+
+/// [`update`] of several games as one: `change` sees every game's copy, in
+/// the order of `games`; each copy it changed is written, and the index once
+/// for all of them. Gives what `change` answered.
+pub fn update_all<R>(paths: &DataPaths, games: &[GameRef<'_>], change: impl FnOnce(&mut [GameAchievements]) -> R) -> Result<R> {
+    let _one_at_a_time = UPDATES.lock().unwrap_or_else(|e| e.into_inner());
+    let before: Vec<GameAchievements> = games.iter().map(|g| read(paths, g.runner, g.app_name)).collect();
+    let mut copies = before.clone();
+    let answer = change(&mut copies);
+    let mut lines = Vec::new();
+    let mut failed = Ok(());
+    for ((g, copy), old) in games.iter().zip(&copies).zip(&before) {
+        if copy == old {
+            continue;
+        }
+        if let Err(e) = write_copy(paths, g.runner, g.app_name, copy) {
+            failed = Err(e);
+            break;
+        }
+        lines.push((format!("{}_{}", g.runner, g.app_name), Summary::of(copy, g.order)));
+    }
+    // The copies written so far are in the index even when a later one failed.
+    set_index_lines(paths, lines)?;
+    failed.map(|()| answer)
+}
+
 /// Writes a game's copy and its line of the index.
 pub fn write(paths: &DataPaths, runner: &str, app_name: &str, game: &GameAchievements, order: &[Source]) -> Result<()> {
+    write_copy(paths, runner, app_name, game)?;
+    set_index_lines(paths, vec![(format!("{runner}_{app_name}"), Summary::of(game, order))])
+}
+
+fn write_copy(paths: &DataPaths, runner: &str, app_name: &str, game: &GameAchievements) -> Result<()> {
     let file = game_file(paths, runner, app_name);
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    json_store::write(&file, game)?;
-    let key = format!("{runner}_{app_name}");
-    let summary = Summary::of(game, order);
+    json_store::write(&file, game)
+}
+
+/// Puts each `(runner_appName, counts)` in the index (`None`: the game has none), in one write.
+fn set_index_lines(paths: &DataPaths, lines: Vec<(String, Option<Summary>)>) -> Result<()> {
+    if lines.is_empty() {
+        return Ok(());
+    }
     json_store::update_if_changed(&index_file(paths), |index: &mut Index| {
-        match summary {
-            Some(s) => {
-                // This version's view of the game replaces a newer one's.
-                index.unknown.remove(&key);
-                index.games.insert(key, s);
-            }
-            None => {
-                index.games.remove(&key);
-            }
-        };
+        for (key, summary) in lines {
+            match summary {
+                Some(s) => {
+                    // This version's view of the game replaces a newer one's.
+                    index.unknown.remove(&key);
+                    index.games.insert(key, s);
+                }
+                None => {
+                    index.games.remove(&key);
+                }
+            };
+        }
         Ok(())
     })
 }
@@ -186,6 +256,43 @@ mod tests {
 
         write(&paths, "gog", "1", &GameAchievements::default(), &[Source::Gog]).unwrap();
         assert!(read_index(&paths).games.is_empty());
+    }
+
+    #[test]
+    fn several_games_are_updated_with_one_write_of_the_index() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let set = |ids: &[&str]| AchievementSet {
+            source: Source::Gog,
+            external_id: "1".into(),
+            title: None,
+            fetched_at: Utc::now(),
+            lang: None,
+            groups: Vec::new(),
+            unknown: Default::default(),
+            achievements: ids.iter().map(|id| Achievement { id: (*id).into(), unlocked: true, ..Default::default() }).collect(),
+        };
+        write(&paths, "gog", "same", &GameAchievements { sets: vec![set(&["s"])], ..Default::default() }, &[Source::Gog]).unwrap();
+        let same_file = game_file(&paths, "gog", "same");
+        let written_at = std::fs::metadata(&same_file).unwrap().modified().unwrap();
+        let order = [Source::Gog];
+        let games = [
+            GameRef { runner: "gog", app_name: "a", order: &order },
+            GameRef { runner: "gog", app_name: "same", order: &order },
+            GameRef { runner: "gog", app_name: "b", order: &order },
+        ];
+        let seen = update_all(&paths, &games, |copies| {
+            copies[0].sets.push(set(&["x", "y"]));
+            copies[2].sets.push(set(&["z"]));
+            copies.iter().map(|c| c.sets.len()).collect::<Vec<_>>()
+        })
+        .unwrap();
+        assert_eq!(seen, [1, 1, 1], "each game's copy, in order");
+        let index = read_index(&paths);
+        assert_eq!(index.games.keys().collect::<Vec<_>>(), ["gog_a", "gog_b", "gog_same"]);
+        assert_eq!((index.games["gog_a"].total, index.games["gog_b"].total), (2, 1));
+        assert_eq!(read(&paths, "gog", "b").sets[0].achievements[0].id, "z");
+        assert_eq!(std::fs::metadata(&same_file).unwrap().modified().unwrap(), written_at, "an unchanged copy is not written");
     }
 
     const FROM_A_NEWER_VERSION: &str = r#"{

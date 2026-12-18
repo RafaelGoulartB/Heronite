@@ -70,7 +70,26 @@ pub(crate) enum Act {
         ext_id: String,
         command: String,
     },
+    /// An extension's search (`[[contributes.search]]`): puts its keyword in
+    /// the field, the palette stays open (`ext_search.rs`).
+    ExtSearch {
+        keyword: String,
+    },
+    /// An item an extension's search answered: runs its command with its
+    /// `args`.
+    ExtResult {
+        ext_id: String,
+        command: String,
+        args: ExtArgs,
+    },
 }
+
+/// The `args` an extension gave an item of its search's answer.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ExtArgs(pub serde_json::Value);
+
+// JSON has no NaN: a value always equals itself.
+impl Eq for ExtArgs {}
 
 impl Act {
     /// The game it is about (a game or one of its actions).
@@ -107,6 +126,10 @@ pub(crate) enum ViewCmd {
     SmartCategory(String),
     ManageCategories,
     NewSmartCategory,
+    /// Sets an extension's filter (its id) to a value, or clears it.
+    ExtFilter(String, Option<String>),
+    /// Sorts by an extension's order (its id, or "As listed").
+    ExtSort(String),
 }
 
 /// What the preview pane shows of a game, besides [`GameBits`].
@@ -151,7 +174,7 @@ pub(crate) struct Entry {
     pub title: SharedString,
     pub subtitle: SharedString,
     pub icon: Icon,
-    pub shortcut: Option<&'static str>,
+    pub shortcut: Option<SharedString>,
     pub secondary: bool,
     pub search_only: bool,
     /// Why it cannot run now (listed dimmed with this text).
@@ -190,8 +213,8 @@ impl Entry {
         }
     }
 
-    fn shortcut(mut self, s: &'static str) -> Entry {
-        self.shortcut = Some(s);
+    fn shortcut(mut self, s: impl Into<SharedString>) -> Entry {
+        self.shortcut = Some(s.into());
         self
     }
 
@@ -316,7 +339,7 @@ pub(super) fn static_entries() -> Vec<Entry> {
         "stats playtime hours activity chart most played estatisticas tempo de jogo horas atividade grafico mais jogados",
     ));
     v.push(page(Page::Settings, tr!("Global settings"), "Ctrl ,", "preferences options config preferencias opcoes configuracoes ajustes"));
-    v.retain(|e| !matches!(e.act, Act::Go(p) if !p.available()));
+    v.retain(|e| !matches!(e.act, Act::Go(p) if !p.available() || crate::ui::hidden_parts::page_hidden(p)));
     for s in Section::ALL.into_iter().filter(|s| s.available()) {
         let mut e = Entry::new(
             Kind::Page,
@@ -727,6 +750,7 @@ pub(super) fn view_entries(ui: &UiState, facets: &FacetOptions, categories: &Cat
         "reset filters facets limpar filtros redefinir",
     );
     if !ui.facet_filters.is_active()
+        && ui.ext_filters.is_empty()
         && ui.categories.is_empty()
         && ui.statuses.is_empty()
         && ui.smart_groups.is_empty()
@@ -795,6 +819,7 @@ pub(super) fn emulated_filter_entries(ui: &UiState, systems: &[FacetOption], emu
 
 pub(super) fn ext_command_entries() -> Vec<Entry> {
     let mut out = Vec::new();
+    let keys = crate::collection::ext_keys::current();
     for m in crate::ui::hui::cached_manifests() {
         for cmd in &m.contributes.commands {
             // Switched off in Settings → Extensions → UI & Activity.
@@ -805,7 +830,7 @@ pub(super) fn ext_command_entries() -> Vec<Entry> {
             let ic = cmd.icon.as_deref().map(crate::ui::hui::ext_icon).unwrap_or(Icon::Extension);
             let id = format!("ext:{}:{}", m.id, cmd.id);
             let kw = format!("{} {} extension", m.name, cmd.id);
-            out.push(Entry::new(
+            let mut e = Entry::new(
                 Kind::Action,
                 Act::ExtCommand { ext_id: m.id.clone(), command: cmd.id.clone() },
                 id,
@@ -813,7 +838,12 @@ pub(super) fn ext_command_entries() -> Vec<Entry> {
                 &m.name,
                 ic,
                 &kw,
-            ));
+            );
+            // Its shortcut (`[[contributes.keybindings]]`), the first that fires.
+            if let Some(b) = keys.iter().find(|b| b.ext_id == m.id && b.command == cmd.id) {
+                e = e.shortcut(b.key_label());
+            }
+            out.push(e);
         }
     }
     out
@@ -880,13 +910,15 @@ pub(super) fn game_verbs(title: &str, bits: &GameBits) -> Vec<Entry> {
         e.game = Some(bits.clone());
         e
     };
-    v.push(if bits.playing {
-        mk(GameAction::Primary, "primary", tr!("Stop {title}", title), tr!("Close the running game"), Icon::Stop)
+    if bits.playing {
+        v.push(mk(GameAction::Primary, "primary", tr!("Stop {title}", title), tr!("Close the running game"), Icon::Stop));
+    } else if crate::ui::hidden_parts::primary_hidden(bits.installed) {
+        // Play or Install hidden (`action.play`, `action.install`).
     } else if bits.installed {
-        mk(GameAction::Primary, "primary", tr!("Play {title}", title), tr!("Launch the game"), Icon::PlayArrow)
+        v.push(mk(GameAction::Primary, "primary", tr!("Play {title}", title), tr!("Launch the game"), Icon::PlayArrow));
     } else {
-        mk(GameAction::Primary, "primary", tr!("Install {title}", title), tr!("Install the game"), Icon::Download)
-    });
+        v.push(mk(GameAction::Primary, "primary", tr!("Install {title}", title), tr!("Install the game"), Icon::Download));
+    }
     if bits.installed && !bits.playing {
         let what = if heronite_platform::supported(heronite_platform::Feature::Wine) {
             tr!("Wine, launch options, art\u{2026}")

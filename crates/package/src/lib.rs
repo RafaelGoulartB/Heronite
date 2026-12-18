@@ -4,6 +4,7 @@ pub mod lists;
 pub mod net;
 pub mod revocation;
 pub mod store;
+pub mod ui_parts;
 
 pub use archive::{ArchiveError, ZipLimits};
 pub use lists::{IndexFile, ListLocation, Origin};

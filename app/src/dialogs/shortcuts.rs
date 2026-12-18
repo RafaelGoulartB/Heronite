@@ -8,12 +8,12 @@ use crate::ui::controls::{caption, kbd};
 use crate::ui::dialog::{dialog_scrolled, DialogProps};
 
 struct Line {
-    what: &'static str,
-    keys: &'static [&'static str],
+    what: SharedString,
+    keys: Vec<SharedString>,
 }
 
-const fn line(what: &'static str, keys: &'static [&'static str]) -> Line {
-    Line { what, keys }
+fn line(what: &'static str, keys: &'static [&'static str]) -> Line {
+    Line { what: what.into(), keys: keys.iter().map(|k| SharedString::from(*k)).collect() }
 }
 
 fn groups() -> [(&'static str, Vec<Line>); 5] {
@@ -83,13 +83,17 @@ fn groups() -> [(&'static str, Vec<Line>); 5] {
 
 pub struct ShortcutsDialog {
     scroll: ScrollHandle,
+    /// The running extensions' shortcuts (what, key), listed last.
+    ext: Vec<(String, String)>,
 }
 
 impl EventEmitter<DialogEvent> for ShortcutsDialog {}
 
 impl ShortcutsDialog {
-    pub fn new() -> Self {
-        Self { scroll: ScrollHandle::new() }
+    /// `ext`: the shortcuts of the running extensions' commands, each as
+    /// (the command and its extension, the key).
+    pub fn new(ext: Vec<(String, String)>) -> Self {
+        Self { scroll: ScrollHandle::new(), ext }
     }
 }
 
@@ -106,11 +110,11 @@ fn group(title: &'static str, lines: Vec<Line>) -> Div {
         .border_color(theme::card_border());
     for (i, l) in lines.into_iter().enumerate() {
         let mut keys = div().flex().flex_none().flex_wrap().justify_end().items_center().gap(px(5.)).max_w(px(190.));
-        for (j, k) in l.keys.iter().enumerate() {
+        for (j, k) in l.keys.into_iter().enumerate() {
             if j > 0 {
                 keys = keys.child(div().text_size(px(11.)).text_color(theme::text_dim()).child("/"));
             }
-            keys = keys.child(kbd(*k));
+            keys = keys.child(kbd(k));
         }
         card = card.child(
             div()
@@ -130,7 +134,8 @@ fn group(title: &'static str, lines: Vec<Line>) -> Div {
 
 impl Render for ShortcutsDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // Two columns: Anywhere and the palette on the left, the Collection's and Settings' keys on the right.
+        // Two columns: Anywhere and the palette on the left, the Collection's,
+        // Settings' and the extensions' keys on the right.
         let [anywhere, collection, field, palette, settings] = groups();
         let left =
             div().flex().flex_col().flex_1().min_w_0().gap(px(4.)).child(group(anywhere.0, anywhere.1)).child(group(palette.0, palette.1));
@@ -142,7 +147,11 @@ impl Render for ShortcutsDialog {
             .gap(px(4.))
             .child(group(collection.0, collection.1))
             .child(group(field.0, field.1))
-            .child(group(settings.0, settings.1));
+            .child(group(settings.0, settings.1))
+            .when(!self.ext.is_empty(), |d| {
+                let lines = self.ext.iter().map(|(what, key)| Line { what: what.clone().into(), keys: vec![key.clone().into()] }).collect();
+                d.child(group(tr!("Extensions"), lines))
+            });
         let body = div().flex().items_start().gap(px(18.)).child(left).child(right);
         // The scroll's size is known after a first layout.
         if self.scroll.bounds().size.height <= px(0.) {
@@ -165,5 +174,52 @@ impl Render for ShortcutsDialog {
                 entity.update(cx, |_, cx| cx.emit(DialogEvent::Close)).ok();
             },
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use heronite_ext::keybinding::{is_key, reserved, Chord};
+
+    use super::groups;
+
+    /// The shortcuts an extension could ask for that a key of the dialog
+    /// stands for: `Ctrl 1…6` is six, `Ctrl ,` and `F5` none.
+    fn bindable(key: &str) -> Vec<String> {
+        let mut words: Vec<&str> = key.split(' ').collect();
+        let Some(last) = words.pop() else { return Vec::new() };
+        let mods: Vec<String> = words.iter().map(|w| w.to_ascii_lowercase()).collect();
+        if !mods.iter().any(|m| m == "ctrl" || m == "alt") {
+            return Vec::new();
+        }
+        let keys: Vec<String> = match last.split_once('\u{2026}').map(|(a, b)| (a.parse::<u8>(), b.parse::<u8>())) {
+            Some((Ok(a), Ok(b))) => (a..=b).map(|n| n.to_string()).collect(),
+            _ => vec![last.to_lowercase()],
+        };
+        keys.into_iter()
+            .filter(|k| is_key(k))
+            .map(|k| {
+                let text = format!("{}+{k}", mods.join("+"));
+                Chord::parse(&text).unwrap_or_else(|e| panic!("{key}: {e}")).text()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn every_shortcut_the_dialog_lists_with_ctrl_or_alt_is_refused_to_extensions() {
+        let mut seen = Vec::new();
+        for (_, lines) in groups() {
+            for line in lines {
+                for key in &line.keys {
+                    for chord in bindable(key) {
+                        assert!(reserved(&chord).is_some(), "{chord} ({}) is not in heronite_ext::keybinding::RESERVED", line.what);
+                        seen.push(chord);
+                    }
+                }
+            }
+        }
+        for key in ["ctrl+k", "ctrl+n", "ctrl+1", "ctrl+6", "ctrl+0", "ctrl+f", "ctrl+a", "ctrl+z"] {
+            assert!(seen.iter().any(|s| s == key), "{key} was not read from the dialog");
+        }
     }
 }

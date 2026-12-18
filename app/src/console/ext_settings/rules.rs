@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Arc;
 
 use heronite_ext::permissions::origin_of;
 use heronite_ext::schema::{FieldKind, SettingField, SettingsSchema};
@@ -154,11 +155,11 @@ fn setting_name(key: &str) -> String {
 
 /// Evaluates a `visible` / `enabled` expression over `setting.<key>` (the draft's values) and `ext.<id>.*` (what the extension published).
 pub(super) fn eval_when(expr: &str, ext_id: &str, values: &BTreeMap<String, Value>, snapshot: &ExtSnapshot) -> bool {
-    let mut global = snapshot.global.clone();
+    let mut global = (*snapshot.global).clone();
     for (key, value) in values {
         global.insert(format!("{ext_id}.{}", setting_name(key)), value.clone());
     }
-    let data = ExtThemeData { installed: [ext_id.to_owned()].into(), global, game: BTreeMap::new(), colors: BTreeMap::new() };
+    let data = ExtThemeData { installed: Arc::new([ext_id.to_owned()].into()), global: Arc::new(global), ..ExtThemeData::default() };
     let mut out = String::with_capacity(expr.len() + 16);
     let mut rest = expr;
     while let Some(at) = rest.find("setting.") {

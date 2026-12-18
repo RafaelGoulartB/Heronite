@@ -3,7 +3,8 @@
 //! - [`PublicHttpBroker`]: manifest/granted hosts only, public-only DNS/IP, every
 //!   redirect re-checked, byte and request budgets, scrubbed errors.
 //! - [`LocalHttpBroker`]: granted local origins only, strict inverse IP check
-//!   (loopback, RFC 1918, ULA), same-origin redirects, `pin-first-use` TLS pinning.
+//!   (loopback, RFC 1918, Tailscale's 100.64.0.0/10, ULA), same-origin redirects,
+//!   `pin-first-use` TLS: a certificate the usual roots accept for the name, else the pinned one.
 //! - [`CookieJarStore`]: sealed per-session cookies, attached only to the session's
 //!   domain and subdomains, never exposed to guest JS.
 
@@ -20,8 +21,9 @@ use heronite_package::id::{https_url, sha256_hex};
 use heronite_package::net::{check as check_host_rules, scrub, shown, HostRule, RateLimiter};
 use parking_lot::Mutex;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::client::WebPkiServerVerifier;
 use rustls::crypto::{verify_tls12_signature, verify_tls13_signature};
-use rustls::{ClientConfig, ClientConnection, DigitallySignedStruct, SignatureScheme, StreamOwned};
+use rustls::{ClientConfig, ClientConnection, DigitallySignedStruct, RootCertStore, SignatureScheme, StreamOwned};
 use rustls_pki_types::{CertificateDer, ServerName, UnixTime};
 use serde::{Deserialize, Serialize};
 use ureq::http::Uri;
@@ -51,6 +53,8 @@ pub const MAX_REQUEST_BODY_BYTES: usize = 2 * 1024 * 1024;
 pub const DEFAULT_HTTP_TIMEOUT: Duration = Duration::from_secs(20);
 /// Maximum wait allowed for a rate-limit slot before rejecting the call.
 pub const MAX_RATE_WAIT: Duration = Duration::from_secs(15);
+/// The error of a request that found no rate-limit slot in [`MAX_RATE_WAIT`].
+pub const RATE_LIMITED: &str = "rate limit exceeded for this extension";
 
 /// Secret-store service name for sealed extension cookie jars.
 pub const COOKIE_SECRET_SERVICE: &str = "heronite-ext-cookies";
@@ -170,6 +174,28 @@ impl HttpMethod {
     }
 }
 
+/// What a request does with a redirect answer (`redirect` of the http host
+/// calls and the `http` effect).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RedirectMode {
+    /// Follows up to [`MAX_REDIRECTS`], each target checked like the first address.
+    #[default]
+    Follow,
+    /// Answers the first response as it is, a 3xx with its `location` included;
+    /// nothing is sent to the target.
+    Manual,
+}
+
+impl RedirectMode {
+    pub fn parse(s: &str) -> Result<Self, String> {
+        match s {
+            "follow" => Ok(Self::Follow),
+            "manual" => Ok(Self::Manual),
+            other => Err(format!("redirect \"{}\" is not \"follow\" or \"manual\"", crate::manifest::shown(other))),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct HttpRequest {
     pub method: HttpMethod,
@@ -178,15 +204,24 @@ pub struct HttpRequest {
     pub body: Option<Vec<u8>>,
     pub session_id: Option<String>,
     pub timeout: Option<Duration>,
+    pub redirect: RedirectMode,
 }
 
 impl HttpRequest {
     pub fn get(url: impl Into<String>) -> Self {
-        Self { method: HttpMethod::Get, url: url.into(), headers: BTreeMap::new(), body: None, session_id: None, timeout: None }
+        Self {
+            method: HttpMethod::Get,
+            url: url.into(),
+            headers: BTreeMap::new(),
+            body: None,
+            session_id: None,
+            timeout: None,
+            redirect: RedirectMode::Follow,
+        }
     }
 
     pub fn post(url: impl Into<String>, body: Vec<u8>) -> Self {
-        Self { method: HttpMethod::Post, url: url.into(), headers: BTreeMap::new(), body: Some(body), session_id: None, timeout: None }
+        Self { method: HttpMethod::Post, body: Some(body), ..Self::get(url) }
     }
 }
 
@@ -261,7 +296,65 @@ impl CallBudget {
     }
 }
 
-fn is_forbidden_request_header(name: &str) -> bool {
+/// A response whose body the caller reads as it comes, with no size cap (a
+/// download Heronite runs for an extension, never one its script reads).
+pub struct HttpStream {
+    pub status: u16,
+    /// `Content-Length`, when the server sent one.
+    pub length: Option<u64>,
+    /// The address that answered, without its query ([`shown`]).
+    pub url: String,
+    pub body: Box<dyn Read + Send>,
+}
+
+impl fmt::Debug for HttpStream {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HttpStream").field("status", &self.status).field("length", &self.length).field("url", &self.url).finish()
+    }
+}
+
+/// A header sent only to the origin (scheme, host and port) of the address
+/// first asked for, never to a redirect's other origin: a download's token.
+#[derive(Clone, Copy)]
+pub struct OriginHeader<'a> {
+    pub name: &'a str,
+    pub value: &'a str,
+}
+
+/// How long a request may take.
+#[derive(Debug, Clone, Copy)]
+enum Timing {
+    /// The whole exchange, body included (`send`).
+    Whole(Duration),
+    /// The connection and the response's head; the body as long as it keeps coming (a download).
+    Stream,
+}
+
+impl Timing {
+    fn of(whole: Option<Duration>) -> Self {
+        whole.map_or(Self::Stream, Self::Whole)
+    }
+}
+
+/// Time for a download's server to answer once the request is sent.
+const STREAM_RESPONSE_TIMEOUT: Duration = Duration::from_secs(60);
+
+fn content_length(resp: &ureq::http::Response<ureq::Body>) -> Option<u64> {
+    resp.headers().get("content-length").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse().ok())
+}
+
+fn into_stream(resp: ureq::http::Response<ureq::Body>, current: &Url) -> HttpStream {
+    let status = resp.status().as_u16();
+    let length = content_length(&resp);
+    let body = resp.into_body().into_with_config().limit(u64::MAX).reader();
+    HttpStream { status, length, url: shown(current.as_str()), body: Box::new(body) }
+}
+
+fn same_origin(a: &Url, b: &Url) -> bool {
+    a.origin() == b.origin()
+}
+
+pub(crate) fn is_forbidden_request_header(name: &str) -> bool {
     matches!(
         name.to_ascii_lowercase().as_str(),
         "host" | "cookie" | "content-length" | "transfer-encoding" | "connection" | "proxy-authorization" | "proxy-connection"
@@ -536,6 +629,8 @@ pub struct PublicHttpBroker {
     grants: Arc<GrantStore>,
     cookies: Arc<CookieJarStore>,
     on_request: Option<Arc<dyn Fn(&str) + Send + Sync>>,
+    /// Set by tests only ([`Self::with_test_agent`]).
+    test_agent: Option<Agent>,
 }
 
 impl PublicHttpBroker {
@@ -557,6 +652,7 @@ impl PublicHttpBroker {
             grants,
             cookies,
             on_request,
+            test_agent: None,
         }
     }
 
@@ -641,6 +737,59 @@ impl PublicHttpBroker {
     /// Executes a public HTTP request with host checks, rate limiting, public-IP
     /// enforcement, redirect re-checks, byte/count budgets, and sealed cookies.
     pub fn send(&self, req: &HttpRequest, budget: &CallBudget) -> Result<HttpResponse, String> {
+        self.send_with(self.agent(), req, budget)
+    }
+
+    fn agent(&self) -> &Agent {
+        match &self.test_agent {
+            Some(agent) => agent,
+            None => Self::shared_agent(),
+        }
+    }
+
+    /// A test's agent, whose resolver may lead to this computer.
+    #[cfg(test)]
+    pub(crate) fn with_test_agent(mut self, agent: Agent) -> Self {
+        self.test_agent = Some(agent);
+        self
+    }
+
+    /// GETs `url` with every rule of [`Self::send`] (allowed hosts, public
+    /// addresses only, each redirect checked, the rate, sealed cookies) but no
+    /// byte or request budget, and answers the response with its body still to
+    /// read: a download Heronite runs for the extension. `auth` goes only to the
+    /// origin of `url`, never to another a redirect leads to. A 3xx without a
+    /// `Location` is the answer. `whole`: the most the request and its body
+    /// may take (a small file); none for a download that may take long.
+    pub fn open_stream(&self, url: &str, auth: Option<OriginHeader<'_>>, whole: Option<Duration>) -> Result<HttpStream, String> {
+        let req = HttpRequest::get(url);
+        let (resp, current, _) = self.open(self.agent(), &req, None, Timing::of(whole), auth)?;
+        Ok(into_stream(resp, &current))
+    }
+
+    /// [`Self::send`] through `agent` (a test's, whose resolver may lead to this computer).
+    fn send_with(&self, agent: &Agent, req: &HttpRequest, budget: &CallBudget) -> Result<HttpResponse, String> {
+        let timeout = req.timeout.unwrap_or(DEFAULT_HTTP_TIMEOUT).min(Duration::from_secs(60));
+        let (mut resp, current, method) = self.open(agent, req, Some(budget), Timing::Whole(timeout), None)?;
+        let status = resp.status().as_u16();
+        let headers = safe_response_headers(&resp);
+        let max_resp = budget.remaining_bytes_for_response()?;
+        let body = if method == HttpMethod::Head { Vec::new() } else { read_capped_body(&mut resp, max_resp, current.as_str())? };
+        budget.record_bytes(body.len())?;
+        Ok(HttpResponse { status, headers, body, url: shown(current.as_str()) })
+    }
+
+    /// Sends `req` and follows its redirects (each target checked): the last
+    /// response, its body unread, the address that gave it and the method it
+    /// was asked with. `budget` counts each request when there is one.
+    fn open(
+        &self,
+        agent: &Agent,
+        req: &HttpRequest,
+        budget: Option<&CallBudget>,
+        timing: Timing,
+        auth: Option<OriginHeader<'_>>,
+    ) -> Result<(ureq::http::Response<ureq::Body>, Url, HttpMethod), String> {
         if let Some(body) = &req.body {
             if body.len() > MAX_REQUEST_BODY_BYTES {
                 return Err(format!("request body exceeds {MAX_REQUEST_BODY_BYTES} bytes"));
@@ -648,17 +797,18 @@ impl PublicHttpBroker {
         }
         let rules = self.effective_rules();
         let mut current = check_host_rules(&req.url, &rules).map_err(|d| scrub(&d.to_string()))?;
+        let initial = current.clone();
         let initial_host = current.host_str().unwrap_or("").to_ascii_lowercase();
-        let timeout = req.timeout.unwrap_or(DEFAULT_HTTP_TIMEOUT).min(Duration::from_secs(60));
-        let agent = Self::shared_agent();
 
         for hop in 0..=MAX_REDIRECTS {
-            budget.take_request()?;
-            let max_resp = budget.remaining_bytes_for_response()?;
+            if let Some(budget) = budget {
+                budget.take_request()?;
+                budget.remaining_bytes_for_response()?;
+            }
 
             let deadline = Instant::now() + MAX_RATE_WAIT;
             let Some(slot) = self.rate.slot(deadline) else {
-                return Err("rate limit exceeded for this extension".to_owned());
+                return Err(RATE_LIMITED.to_owned());
             };
             if let Some(wait) = slot.checked_duration_since(Instant::now()) {
                 std::thread::sleep(wait);
@@ -673,15 +823,16 @@ impl PublicHttpBroker {
             let session = self.session_domain(req, &current);
             let cookie_header = session.as_ref().and_then(|(sid, _)| self.cookies.cookie_header_for(&self.ext_id, sid, &current));
 
-            let mut resp = execute_ureq(
+            let resp = execute_ureq(
                 agent,
                 method,
                 current.as_str(),
                 &req.headers,
                 same_host,
+                auth.filter(|_| same_origin(&current, &initial)),
                 cookie_header.as_deref(),
                 if hop == 0 && method.has_body() { req.body.as_deref() } else { None },
-                timeout,
+                timing,
             )
             .map_err(|e| match not_public(&e) {
                 Some(n) => n.to_string(),
@@ -698,19 +849,14 @@ impl PublicHttpBroker {
             }
 
             let status = resp.status().as_u16();
-            if (300..400).contains(&status) {
+            if req.redirect == RedirectMode::Follow && (300..400).contains(&status) {
                 if let Some(loc) = resp.headers().get("location").and_then(|v| v.to_str().ok()) {
                     let next = current.join(loc).map_err(|_| format!("{}: invalid redirect address", shown(current.as_str())))?;
                     current = check_host_rules(next.as_str(), &rules).map_err(|d| scrub(&format!("redirect refused: {d}")))?;
                     continue;
                 }
             }
-
-            let headers = safe_response_headers(&resp);
-            let body = if method == HttpMethod::Head { Vec::new() } else { read_capped_body(&mut resp, max_resp, current.as_str())? };
-            budget.record_bytes(body.len())?;
-
-            return Ok(HttpResponse { status, headers, body, url: shown(current.as_str()) });
+            return Ok((resp, current, method));
         }
 
         Err(format!("{}: more than {MAX_REDIRECTS} redirects", shown(current.as_str())))
@@ -770,6 +916,7 @@ fn is_allowed_local_v4(a: Ipv4Addr) -> bool {
         || o0 == 10 // 10.0.0.0/8 RFC 1918
         || (o0 == 172 && (o1 & 0xf0) == 16) // 172.16.0.0/12 RFC 1918
         || (o0 == 192 && o1 == 168) // 192.168.0.0/16 RFC 1918
+        || (o0 == 100 && (o1 & 0xc0) == 64) // 100.64.0.0/10, where Tailscale puts its machines
 }
 
 fn is_allowed_local_v6(a: Ipv6Addr) -> bool {
@@ -851,21 +998,45 @@ impl Resolver for LocalResolver {
     }
 }
 
+/// The check of a local origin's certificate under `pin-first-use`: one that
+/// `trusted` accepts for the name (the roots the public broker trusts, so a
+/// Let's Encrypt certificate of `nas.example.ts.net`) is accepted as it is;
+/// the pin is only asked of another one (self-signed, another name).
 #[derive(Debug)]
 struct PinningCertVerifier {
+    trusted: Arc<dyn ServerCertVerifier>,
     expected_sha256: Option<String>,
     observed_sha256: Arc<Mutex<Option<String>>>,
+}
+
+/// The usual check: Mozilla's roots, as bundled for ureq's own TLS.
+fn web_roots_verifier() -> Result<Arc<dyn ServerCertVerifier>, LocalHttpError> {
+    static VERIFIER: OnceLock<Result<Arc<WebPkiServerVerifier>, String>> = OnceLock::new();
+    let made = VERIFIER.get_or_init(|| {
+        let roots = RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
+        WebPkiServerVerifier::builder_with_provider(Arc::new(roots), Arc::new(rustls::crypto::ring::default_provider()))
+            .build()
+            .map_err(|e| e.to_string())
+    });
+    match made {
+        Ok(v) => Ok(v.clone()),
+        Err(e) => Err(LocalHttpError::RequestFailed(e.clone())),
+    }
 }
 
 impl ServerCertVerifier for PinningCertVerifier {
     fn verify_server_cert(
         &self,
         end_entity: &CertificateDer<'_>,
-        _intermediates: &[CertificateDer<'_>],
-        _server_name: &ServerName<'_>,
-        _ocsp_response: &[u8],
-        _now: UnixTime,
+        intermediates: &[CertificateDer<'_>],
+        server_name: &ServerName<'_>,
+        ocsp_response: &[u8],
+        now: UnixTime,
     ) -> Result<ServerCertVerified, rustls::Error> {
+        if self.trusted.verify_server_cert(end_entity, intermediates, server_name, ocsp_response, now).is_ok() {
+            return Ok(ServerCertVerified::assertion());
+        }
+        // Noted only here: a failure after a trusted handshake is not a pin to ask for.
         let fp = sha256_hex(end_entity.as_ref());
         *self.observed_sha256.lock() = Some(fp.clone());
         match &self.expected_sha256 {
@@ -945,7 +1116,7 @@ struct PinningTlsConnector {
 impl PinningTlsConnector {
     fn new(expected_sha256: Option<String>, observed_sha256: Arc<Mutex<Option<String>>>) -> Result<Self, LocalHttpError> {
         let provider = Arc::new(rustls::crypto::ring::default_provider());
-        let verifier = Arc::new(PinningCertVerifier { expected_sha256, observed_sha256 });
+        let verifier = Arc::new(PinningCertVerifier { trusted: web_roots_verifier()?, expected_sha256, observed_sha256 });
         let config = ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
             .map_err(|e| LocalHttpError::RequestFailed(e.to_string()))?
@@ -1074,6 +1245,43 @@ impl LocalHttpBroker {
     /// Executes a local-network HTTP request with origin grant verification, inverse
     /// IP enforcement, same-origin redirects, and `pin-first-use` TLS verification.
     pub fn send(&self, req: &HttpRequest, budget: &CallBudget) -> Result<HttpResponse, LocalHttpError> {
+        let timeout = req.timeout.unwrap_or(DEFAULT_HTTP_TIMEOUT).min(Duration::from_secs(60));
+        let (mut resp, current, method) = self.open(req, Some(budget), Timing::Whole(timeout), None)?;
+        let status = resp.status().as_u16();
+        let headers = safe_response_headers(&resp);
+        let max_resp = budget.remaining_bytes_for_response().map_err(LocalHttpError::BudgetExceeded)?;
+        let body = if method == HttpMethod::Head {
+            Vec::new()
+        } else {
+            read_capped_body(&mut resp, max_resp, current.as_str()).map_err(LocalHttpError::BudgetExceeded)?
+        };
+        budget.record_bytes(body.len()).map_err(LocalHttpError::BudgetExceeded)?;
+        Ok(HttpResponse { status, headers, body, url: shown(current.as_str()) })
+    }
+
+    /// GETs `url` with every rule of [`Self::send`] (a granted origin, local
+    /// addresses only, no blocked port, redirects on the same origin, the pinned
+    /// certificate, the rate, sealed cookies) but no byte or request budget, and
+    /// answers the response with its body still to read: a download Heronite
+    /// runs for the extension. `auth` goes with each request; a redirect to
+    /// another origin is an error, as for `send`. `whole` as for
+    /// [`PublicHttpBroker::open_stream`].
+    pub fn open_stream(&self, url: &str, auth: Option<OriginHeader<'_>>, whole: Option<Duration>) -> Result<HttpStream, LocalHttpError> {
+        let req = HttpRequest::get(url);
+        let (resp, current, _) = self.open(&req, None, Timing::of(whole), auth)?;
+        Ok(into_stream(resp, &current))
+    }
+
+    /// Sends `req` and follows its redirects on the granted origin: the last
+    /// response, its body unread, the address that gave it and the method it
+    /// was asked with. `budget` counts each request when there is one.
+    fn open(
+        &self,
+        req: &HttpRequest,
+        budget: Option<&CallBudget>,
+        timing: Timing,
+        auth: Option<OriginHeader<'_>>,
+    ) -> Result<(ureq::http::Response<ureq::Body>, Url, HttpMethod), LocalHttpError> {
         if let Some(body) = &req.body {
             if body.len() > MAX_REQUEST_BODY_BYTES {
                 return Err(LocalHttpError::BudgetExceeded(format!("request body exceeds {MAX_REQUEST_BODY_BYTES} bytes")));
@@ -1082,7 +1290,6 @@ impl LocalHttpBroker {
         let tls_policy =
             self.tls_policy.ok_or_else(|| LocalHttpError::NotPermitted("manifest does not declare [permissions.network] local".into()))?;
         let (mut current, granted_origin) = self.validate_url(&req.url)?;
-        let timeout = req.timeout.unwrap_or(DEFAULT_HTTP_TIMEOUT).min(Duration::from_secs(60));
 
         let grant = self.grants.local_origin(&granted_origin).ok_or_else(|| LocalHttpError::OriginNotGranted(granted_origin.clone()))?;
 
@@ -1117,12 +1324,14 @@ impl LocalHttpBroker {
         };
 
         for hop in 0..=MAX_REDIRECTS {
-            budget.take_request().map_err(LocalHttpError::BudgetExceeded)?;
-            let max_resp = budget.remaining_bytes_for_response().map_err(LocalHttpError::BudgetExceeded)?;
+            if let Some(budget) = budget {
+                budget.take_request().map_err(LocalHttpError::BudgetExceeded)?;
+                budget.remaining_bytes_for_response().map_err(LocalHttpError::BudgetExceeded)?;
+            }
 
             let deadline = Instant::now() + MAX_RATE_WAIT;
             let Some(slot) = self.rate.slot(deadline) else {
-                return Err(LocalHttpError::RateLimited("rate limit exceeded for this extension".into()));
+                return Err(LocalHttpError::RateLimited(RATE_LIMITED.into()));
             };
             if let Some(wait) = slot.checked_duration_since(Instant::now()) {
                 std::thread::sleep(wait);
@@ -1137,15 +1346,17 @@ impl LocalHttpBroker {
             let session_id = req.session_id.as_deref().filter(|_| !pending).or(if self.cookies_on() { Some("local") } else { None });
             let cookie_header = session_id.and_then(|sid| self.cookies.cookie_header_for(&self.ext_id, sid, &current));
 
-            let mut resp = execute_ureq(
+            let resp = execute_ureq(
                 &agent,
                 method,
                 current.as_str(),
                 &req.headers,
                 true,
+                // Every hop is on the granted origin (another one is an error below).
+                auth,
                 cookie_header.as_deref(),
                 if hop == 0 && method.has_body() { req.body.as_deref() } else { None },
-                timeout,
+                timing,
             )
             .map_err(|e| {
                 if let Some(fp) = observed_fp.lock().clone() {
@@ -1174,7 +1385,7 @@ impl LocalHttpBroker {
             }
 
             let status = resp.status().as_u16();
-            if (300..400).contains(&status) {
+            if req.redirect == RedirectMode::Follow && (300..400).contains(&status) {
                 if let Some(loc) = resp.headers().get("location").and_then(|v| v.to_str().ok()) {
                     let next = current
                         .join(loc)
@@ -1187,15 +1398,7 @@ impl LocalHttpBroker {
                     continue;
                 }
             }
-
-            let headers = safe_response_headers(&resp);
-            let body = if method == HttpMethod::Head {
-                Vec::new()
-            } else {
-                read_capped_body(&mut resp, max_resp, current.as_str()).map_err(LocalHttpError::BudgetExceeded)?
-            };
-            budget.record_bytes(body.len()).map_err(LocalHttpError::BudgetExceeded)?;
-            return Ok(HttpResponse { status, headers, body, url: shown(current.as_str()) });
+            return Ok((resp, current, method));
         }
 
         Err(LocalHttpError::RequestFailed(format!("{}: more than {MAX_REDIRECTS} redirects", shown(current.as_str()))))
@@ -1208,9 +1411,10 @@ fn execute_ureq(
     url: &str,
     headers: &BTreeMap<String, String>,
     allow_auth: bool,
+    origin_header: Option<OriginHeader<'_>>,
     cookie_header: Option<&str>,
     body: Option<&[u8]>,
-    timeout: Duration,
+    timing: Timing,
 ) -> Result<ureq::http::Response<ureq::Body>, ureq::Error> {
     macro_rules! apply_headers {
         ($req:expr) => {{
@@ -1224,10 +1428,21 @@ fn execute_ureq(
                 }
                 r = r.header(k.as_str(), v.as_str());
             }
+            if let Some(h) = origin_header {
+                r = r.header(h.name, h.value);
+            }
             if let Some(cookie) = cookie_header {
                 r = r.header("Cookie", cookie);
             }
-            r.config().timeout_global(Some(timeout)).build()
+            match timing {
+                Timing::Whole(timeout) => r.config().timeout_global(Some(timeout)).build(),
+                Timing::Stream => r
+                    .config()
+                    .timeout_global(None)
+                    .timeout_connect(Some(DEFAULT_HTTP_TIMEOUT))
+                    .timeout_recv_response(Some(STREAM_RESPONSE_TIMEOUT))
+                    .build(),
+            }
         }};
     }
 
@@ -1275,7 +1490,7 @@ mod tests {
     use crate::manifest::parse;
 
     #[test]
-    fn inverse_ip_check_allows_only_loopback_rfc1918_and_ula() {
+    fn inverse_ip_check_allows_only_loopback_rfc1918_tailscale_and_ula() {
         for ok in [
             "127.0.0.1",
             "127.255.255.254",
@@ -1290,6 +1505,11 @@ mod tests {
             "fd12:3456:789a::1",
             "::ffff:127.0.0.1",
             "::ffff:192.168.1.5",
+            "100.64.0.0", // 100.64.0.0/10 (Tailscale)
+            "100.101.102.103",
+            "100.127.255.255",
+            "::ffff:100.64.0.1",
+            "::ffff:100.127.255.255",
         ] {
             assert!(is_allowed_local_ip(ok.parse().unwrap()), "expected local IP allowed: {ok}");
         }
@@ -1301,7 +1521,10 @@ mod tests {
             "169.254.169.254", // cloud metadata / link-local
             "169.254.0.1",
             "0.0.0.0",
-            "100.64.0.1", // CGNAT
+            "100.63.255.255", // just below 100.64.0.0/10
+            "100.128.0.0",    // just above it
+            "::ffff:100.63.255.255",
+            "::ffff:100.128.0.0",
             "172.15.0.1",
             "172.32.0.1",
             "224.0.0.1", // multicast
@@ -1354,12 +1577,80 @@ mod tests {
     }
 
     #[test]
+    fn a_server_on_tailscale_is_a_local_one_and_never_a_public_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let grants = Arc::new(GrantStore::open(dir.path()));
+        let cookies = Arc::new(CookieJarStore::new(Arc::new(MemorySecretBackend::new())));
+        let m = parse(APOLLO_SYNC).unwrap();
+        let local = LocalHttpBroker::from_manifest(&m, grants.clone(), cookies.clone(), None);
+        // What the user types in the server's setting is granted as it is.
+        for typed in ["http://100.101.102.103:8080", "http://machine.tailnet.ts.net:8080", "http://100.128.0.1:8080"] {
+            grants.grant_local_origin(typed, "apolloUrl").unwrap();
+        }
+        assert!(local.validate_url("http://100.101.102.103:8080/api/roms").is_ok());
+        // A name is checked by what it resolves to, when it connects (`LocalResolver`, the same rule).
+        assert!(local.validate_url("http://machine.tailnet.ts.net:8080/api/roms").is_ok());
+        assert_eq!(local.validate_url("http://100.128.0.1:8080/x"), Err(LocalHttpError::AddressNotLocal("100.128.0.1".into())));
+
+        // Never through the public broker, even for a host it may reach.
+        let public = PublicHttpBroker::from_manifest(&parse(BACKLOGGD_STATUS).unwrap(), grants.clone(), cookies, None);
+        grants.grant_host("https://machine.tailnet.ts.net/", "rssUrl").unwrap();
+        assert!(public.check_url("https://100.101.102.103/").is_err());
+        for ip in ["100.64.0.0", "100.101.102.103", "100.127.255.255", "::ffff:100.101.102.103"] {
+            assert!(!heronite_images::public::is_public(ip.parse().unwrap()), "{ip} must stay refused by the public broker");
+        }
+    }
+
+    /// A `pin-first-use` verifier over `roots` (the test CA), with `pin`.
+    fn pinning(roots: &[&[u8]], pin: Option<String>) -> PinningCertVerifier {
+        let mut store = RootCertStore::empty();
+        for der in roots {
+            store.add(CertificateDer::from(der.to_vec())).unwrap();
+        }
+        let trusted = WebPkiServerVerifier::builder_with_provider(Arc::new(store), Arc::new(rustls::crypto::ring::default_provider()))
+            .build()
+            .unwrap();
+        PinningCertVerifier { trusted, expected_sha256: pin, observed_sha256: Arc::new(Mutex::new(None)) }
+    }
+
+    #[test]
+    fn a_local_certificate_the_roots_accept_needs_no_pin_and_another_one_does() {
+        const CA: &[u8] = include_bytes!("testdata/tls/ca.der");
+        const LEAF: &[u8] = include_bytes!("testdata/tls/leaf.der");
+        const SELF_SIGNED: &[u8] = include_bytes!("testdata/tls/self.der");
+        // 2030: the test certificates are valid from 2026 to 2126.
+        let now = UnixTime::since_unix_epoch(Duration::from_secs(1_900_000_000));
+        let name = ServerName::try_from("nas.home.test").unwrap();
+        let check = |v: &PinningCertVerifier, cert: &[u8], name: &ServerName<'_>| {
+            v.verify_server_cert(&CertificateDer::from(cert.to_vec()), &[], name, &[], now).is_ok()
+        };
+
+        // Signed by a root the verifier trusts, for this name: accepted, no pin asked.
+        let v = pinning(&[CA], None);
+        assert!(check(&v, LEAF, &name));
+        assert_eq!(*v.observed_sha256.lock(), None);
+        // For another name it is any certificate: the pin decides.
+        assert!(!check(&v, LEAF, &ServerName::try_from("other.home.test").unwrap()));
+        assert_eq!(v.observed_sha256.lock().clone(), Some(sha256_hex(LEAF)));
+        // Self-signed: refused until its pin is the approved one, and then accepted.
+        assert!(!check(&v, SELF_SIGNED, &name));
+        assert!(check(&pinning(&[CA], Some(sha256_hex(SELF_SIGNED))), SELF_SIGNED, &name));
+        assert!(!check(&pinning(&[CA], Some(sha256_hex(LEAF))), SELF_SIGNED, &name), "another certificate's pin");
+
+        // The real roots know neither the test CA nor a self-signed certificate.
+        let real =
+            PinningCertVerifier { trusted: web_roots_verifier().unwrap(), expected_sha256: None, observed_sha256: Default::default() };
+        assert!(!check(&real, LEAF, &name));
+        assert!(!check(&real, SELF_SIGNED, &name));
+    }
+
+    #[test]
     fn local_broker_succeeds_on_loopback_and_blocks_cross_origin_redirect() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let origin = format!("http://127.0.0.1:{port}");
         let srv = std::thread::spawn(move || {
-            for _ in 0..2 {
+            for _ in 0..3 {
                 let (mut stream, _) = listener.accept().unwrap();
                 let mut buf = [0u8; 2048];
                 let n = stream.read(&mut buf).unwrap();
@@ -1395,6 +1686,10 @@ mod tests {
 
         let err = broker.send(&HttpRequest::get(format!("{origin}/redirect")), &budget).unwrap_err();
         assert!(matches!(err, LocalHttpError::CrossOriginRedirect { .. }), "{err:?}");
+        // Not followed, the redirect is the answer.
+        let manual = HttpRequest { redirect: RedirectMode::Manual, ..HttpRequest::get(format!("{origin}/redirect")) };
+        let resp = broker.send(&manual, &budget).unwrap();
+        assert_eq!((resp.status, resp.headers.get("location").map(String::as_str)), (302, Some("http://127.0.0.1:1/escape")));
         srv.join().unwrap();
     }
 
@@ -1429,6 +1724,106 @@ mod tests {
         assert_eq!(store.cookie_header_for("backloggd-status", "backloggd", &plain), None, "secure cookie not sent over http");
         assert_eq!(store.cookie_header_for("backloggd-status", "backloggd", &evil), None);
         assert_eq!(store.cookie_header_for("backloggd-status", "backloggd", &other), None);
+    }
+
+    /// Resolves every name to `0` (a server on this computer), so a test reaches it as a public host.
+    #[derive(Debug)]
+    struct EveryNameTo(std::net::SocketAddr);
+
+    impl Resolver for EveryNameTo {
+        fn resolve(&self, _: &Uri, _: &ureq::config::Config, _: NextTimeout) -> Result<ResolvedSocketAddrs, ureq::Error> {
+            let mut out = self.empty();
+            out.push(self.0);
+            Ok(out)
+        }
+    }
+
+    /// A server that answers `routes` (`(path, head lines, body)`) and notes the request line
+    /// and `Cookie` header of each request it gets.
+    fn serve(routes: Vec<(&'static str, String, &'static str)>) -> (std::net::SocketAddr, Arc<Mutex<Vec<String>>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { break };
+                let mut buf = [0u8; 4096];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let path = req.split_whitespace().nth(1).unwrap_or("/").to_owned();
+                let cookie = req.lines().find_map(|l| l.strip_prefix("cookie: ").or_else(|| l.strip_prefix("Cookie: "))).unwrap_or("");
+                log.lock().push(format!("{path} [{cookie}]"));
+                let Some((_, head, body)) = routes.iter().find(|r| r.0 == path) else { continue };
+                let resp = format!("{head}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                let _ = stream.write_all(resp.as_bytes());
+            }
+        });
+        (addr, seen)
+    }
+
+    #[test]
+    fn a_manual_redirect_answers_the_3xx_itself_and_keeps_every_other_rule() {
+        let (addr, seen) = serve(vec![
+            (
+                "/authorize?client=app",
+                "HTTP/1.1 302 Found\r\nLocation: com.example.app://redirect/?code=v3.ABC\r\nSet-Cookie: npsso=sealed; Path=/".into(),
+                "moved",
+            ),
+            ("/to-page", "HTTP/1.1 302 Found\r\nLocation: /page".into(), ""),
+            ("/page", "HTTP/1.1 200 OK".into(), "page"),
+        ]);
+        let manifest = r#"
+api = 1
+id = "store-login"
+name = "Store login"
+version = "1.0.0"
+author = "Tests"
+main = "main.js"
+
+[permissions.network]
+hosts = ["http://store.test"]
+cookies = true
+rate = "10/s"
+"#;
+        let dir = tempfile::tempdir().unwrap();
+        let grants = Arc::new(GrantStore::open(dir.path()));
+        let cookies = Arc::new(CookieJarStore::new(Arc::new(MemorySecretBackend::new())));
+        let broker = PublicHttpBroker::from_manifest(&parse(manifest).unwrap(), grants, cookies, None);
+        let agent = Agent::with_parts(
+            Agent::config_builder().http_status_as_error(false).max_redirects(0).max_redirects_will_error(false).proxy(None).build(),
+            ureq::unversioned::transport::DefaultConnector::default(),
+            EveryNameTo(addr),
+        );
+        let manual = |url: &str| HttpRequest { redirect: RedirectMode::Manual, ..HttpRequest::get(url) };
+
+        let budget = CallBudget::default();
+        let resp = broker.send_with(&agent, &manual("http://store.test/authorize?client=app"), &budget).unwrap();
+        assert_eq!(resp.status, 302);
+        assert_eq!(resp.headers.get("location").map(String::as_str), Some("com.example.app://redirect/?code=v3.ABC"));
+        assert!(!resp.headers.contains_key("set-cookie"), "Set-Cookie must never be exposed to JS");
+        assert_eq!(resp.body_text(), "moved");
+        assert_eq!(resp.url, "http://store.test/authorize");
+        assert_eq!((budget.requests_used(), budget.bytes_used()), (1, 5));
+        assert_eq!(*seen.lock(), ["/authorize?client=app []"], "nothing is sent to the target");
+
+        // The 3xx's cookie went to the sealed jar: the next request carries it.
+        let resp = broker.send_with(&agent, &manual("http://store.test/to-page"), &budget).unwrap();
+        assert_eq!((resp.status, resp.headers.get("location").map(String::as_str)), (302, Some("/page")));
+        assert_eq!(seen.lock().last().map(String::as_str), Some("/to-page [npsso=sealed]"));
+
+        // Following stays the default, each target checked as before.
+        let resp = broker.send_with(&agent, &HttpRequest::get("http://store.test/to-page"), &budget).unwrap();
+        assert_eq!((resp.status, resp.body_text().as_str()), (200, "page"));
+        let err = broker.send_with(&agent, &HttpRequest::get("http://store.test/authorize?client=app"), &budget).unwrap_err();
+        assert!(err.contains("redirect refused"), "{err}");
+
+        // The address asked for still has to be allowed.
+        let before = seen.lock().len();
+        assert!(broker.send_with(&agent, &manual("http://other.test/authorize"), &budget).is_err());
+        assert_eq!(seen.lock().len(), before);
+
+        assert_eq!(RedirectMode::parse("never").unwrap_err(), "redirect \"never\" is not \"follow\" or \"manual\"");
     }
 
     #[test]

@@ -134,7 +134,8 @@ pub(super) fn view_query(ui: &UiState, search: &str) -> ViewQuery {
     }
 }
 
-/// `keep`: the app's own conditions (categories, statuses, games with an update).
+/// `keep`: the app's own conditions (categories, statuses, games with an
+/// update); `order`: an extension's sort order, in the place of `ui.sort`.
 pub(super) fn build_groups(
     lib: &Library,
     ui: &UiState,
@@ -144,8 +145,9 @@ pub(super) fn build_groups(
     launch_step: &dyn Fn(&str) -> Option<SharedString>,
     organize: &Organize,
     smart: &[organize::SmartSection],
+    order: Option<&collection::RankedOrder<'_>>,
 ) -> Vec<GroupVm> {
-    let mut filtered = collection::filter_games_organized(&lib.games, &view_query(ui, search), keep, organize);
+    let mut filtered = collection::filter_games_in_order(&lib.games, &view_query(ui, search), keep, organize, order);
     if ui.group_copies {
         filtered = lib.copies.collapse(filtered);
     }

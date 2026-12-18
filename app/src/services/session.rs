@@ -113,6 +113,10 @@ impl Session {
             }
             LaunchEvent::Error { app_name, .. } => {
                 self.running.remove(app_name);
+                // Not running any more for `launch.running` either.
+                if let Some(info) = self.runtime.session_info(app_name) {
+                    crate::services::extensions::game_running(&format!("{}_{}", info.runner, info.app_name), false);
+                }
                 self.end_capture(app_name);
                 // Dropping cancels them; one still copying ends on its own.
                 self.periodic.remove(app_name);
@@ -134,8 +138,9 @@ impl Session {
     /// `game.started` (`ended` none) or `game.stopped` / `session.recorded` (`ended`: how long it ran, and whether its session was written) of the game the launch event is about.
     fn tell_extensions(&mut self, app_name: &str, ended: Option<(Duration, bool)>, cx: &mut Context<Self>) {
         let Some(info) = self.runtime.session_info(app_name) else { return };
-        let Some(service) = crate::services::extensions::extensions_started(cx) else { return };
         let key = format!("{}_{}", info.runner, info.app_name);
+        crate::services::extensions::game_running(&key, ended.is_none());
+        let Some(service) = crate::services::extensions::extensions_started(cx) else { return };
         service.update(cx, |s, cx| match ended {
             None => s.game_started(&key, cx),
             Some((elapsed, recorded)) => s.game_stopped(&key, elapsed.as_secs(), recorded, cx),

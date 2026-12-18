@@ -151,6 +151,71 @@ view = "focus"   # focus or grid
 list = "rows"    # covers or rows
 ```
 
+### Hiding parts of Heronite
+
+`[interface]` changes Heronite's own interface beyond its looks, while the
+theme is on, whether or not it has `layouts/`. `hide` takes parts away;
+`tabs` puts pages in the header as tabs (below):
+
+```toml
+[interface]
+hide = ["view.quick_toolbar", "game.hltb", "card.caption"]
+tabs = ["downloads", "stats"]
+```
+
+| Key | What it does |
+| --- | --- |
+| `hide` | a list of parts to take away: the same list as an extension's [`[[contributes.hide]]`](extensions.md#hiding-parts-of-heronite) (`action.play`, `nav.downloads`, `game.overview`, `card.title`, ...) |
+| `tabs` | the pages of Heronite to put in the header as tabs, in order, by their [route names](extensions.md#route-names) (`downloads`, `stats`, `wine`, `emulators`, a store's page, `settings`) |
+
+- A part that is not in the list, or one that always stays (the ☰
+  button, the search box, the window's controls, Settings, Extensions and
+  Add-ons, the Collection), makes the theme fail to load, with the list in
+  the error. A part named twice counts once.
+- A hidden widget takes no room in a layout, as a widget with nothing to
+  show; Heronite's own screens leave it out too.
+- It applies only while the theme is active, never in safe mode. Variants
+  and options do not change it.
+- Hiding is a matter of looks: a hidden Play button does not stop a launch
+  started another way.
+
+### Tabs in the header
+
+`tabs` gives the desktop window a strip of tabs at the top, as some
+launchers have ("Library, Downloads, Statistics"), instead of reaching
+those pages through the ☰ menu only:
+
+- The strip starts with a tab for the Collection, which Heronite adds by
+  itself so the user can always get back: naming `collection` is an error
+  that says so. Then come the theme's tabs, then those the running
+  extensions add with [`[[contributes.nav_tabs]]`](extensions.md#tabs-in-the-header);
+  a page named twice shows once. With no tab to show there is no strip.
+- A name that is not a page of Heronite makes the theme fail to load, with
+  the list in the error. A theme cannot name an extension's page
+  (`ext:...`). A page named twice counts once.
+- The tab of the page on screen is marked; a click opens the page as its
+  ☰ menu row does. A page hidden with `hide` (`nav.downloads`, ...) or not
+  available on this system has no tab. A page an extension's page
+  [takes the place of](extensions.md#taking-the-place-of-a-page) keeps its
+  tab, with its own title and icon: the tab opens the extension's page, and
+  is marked while it is on screen.
+- The strip is in Heronite's own header between the ☰ button and the
+  search field, and in the top bar of every other page, so the way back is
+  always there. A layout of your own places it with the `nav.tabs` widget
+  (`header.bar` has it already); without it the Collection shows no tabs,
+  the other pages still do.
+- In a narrow window the tabs that do not fit are left out from the end
+  (the ☰ menu still lists every page); when not even the Collection's and
+  one more fit, the strip goes away.
+- Console mode does not show them: its tabs are a console theme's.
+
+`[interface]` is new in the Heronite release after 2.2. Older ones leave
+the table out with a warning ("unknown key interface left out"): they
+hide nothing and show no tabs. A `shell.xml` that places `nav.tabs` does
+not load there (`"nav.tabs" is not a shell widget`): a theme that must
+also run on them uses `header.bar`, which shows the tabs where they are
+supported.
+
 ### Fonts, icons and background
 
 ```toml
@@ -262,6 +327,8 @@ setting.
 | `option.<id>` | Your option's value |
 | `game.selected`, `game.installed`, `game.playing`, `game.favourite` | true or false |
 | `game.has_logo`, `game.has_hero` | The game has a logo, or hero art |
+| `ext.<extension id>.installed` | The extension is installed and turned on (see [Using what extensions add](#using-what-extensions-add)) |
+| `ext.<extension id>.<key>` | A value the extension publishes: true or false, a number or a text; nothing when it has none |
 
 Combine them with `==`, `!=`, `<`, `<=`, `>`, `>=`, `&&`, `||`, `!` and
 parentheses. In XML, write `&&` as `&amp;&amp;` and `<` as `&lt;`.
@@ -270,10 +337,10 @@ parentheses. In XML, write `&&` as `&amp;&amp;` and `<` as `&lt;`.
 
 | File | Widgets |
 | --- | --- |
-| `shell.xml` | `header.bar` (or its parts: `nav.menu_button`, `search.box`, `view.filter_button`, `view.quick_toolbar`, `view.filter_chips`, `view.mode_switch`, `status.pills`, `window.controls`), `library.panel`, `focus.panel` |
-| `focus.xml` | `game.title`, `game.logo`, `game.meta_line`, `game.cover`, `game.hero_banner`, `game.play_button`, `game.status_picker`, `game.action_buttons`, `game.rating`, `game.quick_facts`, `game.left_off`, `game.copies`, `game.overview`, `game.screenshots`, `game.media`, `game.details`, `game.hltb`, `game.achievements`, `game.timeline`, `game.related`, `game.links`; `game.left_column` is the app's whole left column |
-| `card.xml` | `card.cover`, `card.title`, `card.caption`, `card.play_overlay`, `card.store_badges`, `card.category_badges`, `card.favourite_star`, `card.status_dot`, `card.install_progress`, `card.copies_badge` |
-| `drawer.xml` | `drawer.head` (the art, title and close button), `game.play_button`, `game.status_picker`, `game.action_buttons`, `game.rating`, `game.quick_facts`, `game.left_off`, `game.copies`, `game.overview`, `game.screenshots`, `game.details`, `game.hltb`, `game.achievements`, `game.timeline`, `game.related`, `game.open_page_button` |
+| `shell.xml` | `header.bar` (or its parts: `nav.menu_button`, `nav.tabs` (the [tabs](#tabs-in-the-header), nothing without any), `search.box`, `view.filter_button`, `view.quick_toolbar`, `view.filter_chips`, `view.mode_switch`, `status.pills`, `ext.header_actions` (the extensions' buttons and header widgets), `window.controls`), `library.panel`, `focus.panel` |
+| `focus.xml` | `game.title`, `game.logo`, `game.meta_line`, `game.cover`, `game.hero_banner`, `game.play_button`, `game.status_picker`, `game.action_buttons`, `game.rating`, `game.quick_facts`, `game.left_off`, `game.copies`, `game.overview`, `game.screenshots`, `game.media`, `game.details`, `game.hltb`, `game.achievements`, `game.timeline`, `game.related`, `game.links`; `game.left_column` is the app's whole left column; an extension's widget `ext:<extension id>.<widget id>`, and `ext.region.focus_panels` for the extensions' widgets you do not name |
+| `card.xml` | `card.cover`, `card.title`, `card.caption`, `card.play_overlay`, `card.store_badges`, `card.category_badges`, `card.favourite_star`, `card.status_dot`, `card.install_progress`, `card.copies_badge`, `card.ext_badges` (the extensions' badges) |
+| `drawer.xml` | `drawer.head` (the art, title and close button), `game.play_button`, `game.status_picker`, `game.action_buttons`, `game.rating`, `game.quick_facts`, `game.left_off`, `game.copies`, `game.overview`, `game.screenshots`, `game.details`, `game.hltb`, `game.achievements`, `game.timeline`, `game.related`, `game.open_page_button`; an extension's widget `ext:<extension id>.<widget id>`, and `ext.region.drawer_panels` for the extensions' widgets you do not name |
 
 `card.play_overlay` is the bar that slides up under the pointer with Play
 at its right, as on Heronite's own covers: place it along the cover's foot,
@@ -286,6 +353,125 @@ bg="$lift" padding="16"/>`) disappears with it.
 Look at Heronite's own themes in
 [heronite-addons-official](https://github.com/RafaelGoulartB/heronite-addons-official/tree/main/themes/desktop) for
 complete examples.
+
+### Using what extensions add
+
+Extensions can [publish values](extensions.md#publishing-data) (a colour,
+a switch, a game's rank) and [widgets](extensions.md#surfaces-hui). A layout
+can show them, and stays the same theme without them: nothing in it needs an
+extension to load or to look right.
+
+**Conditions.** `ext.<extension id>.installed` is true while that extension
+is installed and turned on. `ext.<extension id>.<key>` reads one of its values
+(true or false, a number or a text):
+
+```xml
+<when expr="ext.hltb-pro.installed &amp;&amp; ext.hltb-pro.main_h >= 40">
+  <text value="A long one" />
+</when>
+```
+
+On the game page, the drawer and the window, a value of the game shown wins
+over a value of the same name for every game. In `card.xml`, each cover reads
+the values of its own game the same way. A ribbon for the gold tier, the
+game's hours and a colour of the extension:
+
+```xml
+<stack>
+  <widget id="card.cover"/>
+  <when expr="ext.x.tier == 'gold'">
+    <panel top="8" left="8" padding="4" radius="4" bg="$ext.x.tier_color">
+      <text value="GOLD" size="11" weight="bold"/>
+    </panel>
+  </when>
+  <text value="{ext.x.hours|hours}" bottom="8" right="8" color="$ext.x.tier_color"/>
+</stack>
+```
+
+A cover whose game has no value shows nothing for it: the condition is
+false and the text is empty. The badges an extension puts on covers are the
+`card.ext_badges` widget.
+
+Each condition on `ext.` values in `card.xml` is read for every game the
+library shows. Keep them few: a cover reads its game's values in the first 16
+only, and the ones after them read only the values for every game (`theme
+check` warns). Texts and colours cost nothing more.
+
+On Heronite 2.2 and older, a cover reads only the values for every game: such
+a condition is false there and such a text empty.
+
+**Colours.** `$ext.<extension id>.<key>` is a colour the extension publishes,
+with a transparency after a slash as for your own (`$ext.aniki.accent/40`).
+It works wherever a colour does, a gradient's stops included.
+
+**Text.** In `<text value="…">`, `{ext.<extension id>.<key>}` is replaced by
+the value. Add a format after a bar: `|number` (`12,345`), `|hours`
+(`12.5h`), `|percent` (`87.5%`), `|date` (`2026-11-28`) or `|relative`
+(`2d ago`): `value="Main story: {ext.hltb-pro.main_h|hours}"`.
+
+**Widgets.** `<widget id="ext:<extension id>.<widget id>"/>` places one
+widget of an extension in `focus.xml` or `drawer.xml`, framed as the page's
+own sections (bare inside a box you style on it). It shows only there if the
+extension lists that place in the widget's `targets`. The widgets you do not
+name go where you put `ext.region.focus_panels` (in `focus.xml`) or
+`ext.region.drawer_panels` (in `drawer.xml`), in the order the user chose in
+Settings. Without that region, each one goes where its extension asks
+(`default_anchor`, after or before one of the widgets of your layout), else
+at the end of the layout (of its `<scroll>`, when the layout is one); to keep the extensions' widgets
+to the places you name, turn that off in `theme.toml`:
+
+```toml
+[extensions]
+auto_place = false
+```
+
+In `shell.xml`, `ext.header_actions` (or `ext.region.header_actions`) is the
+extensions' buttons beside the search field, with their header widgets.
+`header.bar` holds it already.
+
+**Without the extension.** When it is not installed or is turned off, when
+extensions are off for the run, and in safe mode, there is nothing to read:
+
+- `ext.<id>.installed` is false and every `ext.<id>.<key>` has no value: a
+  condition on it is false (`!ext.<id>.installed` and `ext.<id>.<key> !=
+  'x'` are true), and so is a comparison of a missing number.
+- A `$ext.…` colour is your `$accent`, with its transparency.
+- A `{ext.…}` text is empty.
+- An extension's widget takes no room, nor does a region with no widget in
+  it. A widget the user switched off in Settings → Appearance → Game
+  sections, or one with nothing to show for this game, takes no room either.
+
+A value the extension has not published yet (it publishes most of them
+when it starts) reads as missing too; once published it shows without a
+restart. A complete example, in `drawer.xml`:
+
+```xml
+<col flex="1">
+  <widget id="drawer.head" />
+  <scroll flex="1">
+    <col px="18" pt="16" gap="12">
+      <widget id="ext:aniki.tips" bg="$panel/55" radius="$tile" padding="14" />
+      <when expr="ext.aniki.installed &amp;&amp; ext.aniki.ready">
+        <panel bg="$ext.aniki.accent/30" radius="$tile" padding="10">
+          <text value="Score: {ext.aniki.score|number}" weight="bold" />
+        </panel>
+      </when>
+      <when expr="ext.aniki.tier == 'gold'">
+        <text value="Gold tier" color="$ext.aniki.accent" />
+      </when>
+      <widget id="game.play_button" />
+      <widget id="game.details" bg="$panel/55" radius="$tile" padding="14" />
+      <widget id="ext.region.drawer_panels" />
+    </col>
+  </scroll>
+</col>
+```
+
+`theme check` refuses a name that is not written as above (an extension id
+or key in capitals, `$ext.aniki` with no key, a region in a layout that has
+none), but it cannot know which extensions and keys exist: test with the
+extension running (`heronite-rs --theme-dev my-theme --ext-dev
+my-extension`) and without it.
 
 ## Pictures
 

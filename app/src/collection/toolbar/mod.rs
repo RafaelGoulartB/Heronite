@@ -13,7 +13,9 @@ use heronite_i18n::{tr, trc};
 use super::category_kinds::CategoryRef;
 use super::header::{install_label, Menu};
 use super::view_filters::Only;
-use super::view_menu::organize::{group_label, sort_direction, sort_direction_icon, sort_icon, sort_label};
+use heronite_data::ui_state::EXT_SORT_LISTED;
+
+use super::view_menu::organize::{group_label, sort_icon, sort_label};
 use super::view_menu::Pick;
 use super::CollectionView;
 use crate::icons::Icon;
@@ -39,7 +41,7 @@ const DOT: f32 = 8.;
 /// Between a label's dimmed kind ("by") and its value.
 const KIND_GAP: f32 = 4.;
 const PRESET_LABEL_MAX: f32 = 160.;
-const TOGGLE_W: f32 = 24.;
+pub(super) const TOGGLE_W: f32 = 24.;
 const TOGGLE_ICON: f32 = 20.;
 /// Out in about 130ms, back in about 300ms, without overshoot.
 const REVEAL: SpringConfig = SpringConfig::new(1300., 72., 1.);
@@ -214,7 +216,7 @@ impl CollectionView {
         let label = |text: &str| Some(text_width(text, window));
         let preset = self.current_view().map(|i| text_width(&self.ui.saved_views[i].name, window).min(PRESET_LABEL_MAX) + DOT - ICON);
         Widths {
-            sort: segment_width(label(sort_label(self.ui.sort))),
+            sort: segment_width(label(&self.sort_shown().1)),
             install: segment_width(
                 (self.ui.install_filter != InstallFilter::All).then(|| text_width(install_label(self.ui.install_filter), window)),
             ),
@@ -339,7 +341,8 @@ impl CollectionView {
             return None;
         }
         let max_h = (f32::from(crate::ui::content_size(window).height) - 58.).max(80.);
-        let (mode, descending) = (self.ui.sort, self.ui.sort_descending);
+        let (sort_icon_shown, sort_shown) = self.sort_shown();
+        let (direction_icon, direction) = self.sort_direction_shown();
         let mut track = div()
             .id("collection-quick-toolbar")
             .flex()
@@ -352,8 +355,8 @@ impl CollectionView {
             .child(self.quick_select(
                 QuickMenu::Sort,
                 "quick-sort",
-                Lead::Icon(sort_icon(mode)),
-                Some(sort_label(mode)),
+                Lead::Icon(sort_icon_shown),
+                Some(&sort_shown),
                 None,
                 widths.sort,
                 false,
@@ -361,8 +364,8 @@ impl CollectionView {
                 cx,
             ))
             .child(
-                icon_segment("quick-sort-direction", sort_direction_icon(mode, descending), false, false)
-                    .tooltip(tooltip(sort_direction(mode, descending)))
+                icon_segment("quick-sort-direction", direction_icon, false, false)
+                    .tooltip(tooltip(direction))
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_sort_direction(cx))),
             );
         if visible > QuickMenu::Install.index() {
@@ -462,15 +465,28 @@ impl CollectionView {
         let mut rows = div().id("quick-menu-scroll").min_h_0().overflow_y_scroll();
         match which {
             QuickMenu::Sort => {
+                let views = self.ext_views.clone();
+                let ext = views.order(&self.ui);
                 for mode in heronite_data::SortMode::ALL {
                     let row = option(
                         ("quick-sort-opt", mode as usize),
                         Some(Lead::Icon(sort_icon(mode))),
                         sort_label(mode),
-                        self.ui.sort == mode,
+                        self.ui.sort == mode && ext.is_none(),
                     );
                     rows = rows.child(row.on_click(cx.listener(move |this, _, _, cx| {
                         this.set_sort(mode, cx);
+                        this.close_quick_menu(cx);
+                    })));
+                }
+                // The extensions' orders, after the built-in ones.
+                let listed = views.listed(&self.ui).map(|_| (EXT_SORT_LISTED.to_owned(), tr!("As listed").to_owned(), Icon::ViewList));
+                let sorts = views.sorts.iter().filter(|s| s.offered).map(|s| (s.id.clone(), s.label.clone(), Icon::Extension));
+                for (i, (id, label, glyph)) in listed.into_iter().chain(sorts).enumerate() {
+                    let on = ext.is_some() && self.ui.ext_sort.as_deref() == Some(id.as_str());
+                    let row = option(("quick-sort-ext", i), Some(Lead::Icon(glyph)), &label, on);
+                    rows = rows.child(row.on_click(cx.listener(move |this, _, _, cx| {
+                        this.set_ext_sort(&id, cx);
                         this.close_quick_menu(cx);
                     })));
                 }

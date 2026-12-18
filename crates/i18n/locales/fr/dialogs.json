@@ -289,6 +289,7 @@
   "A session lasts at least one minute.": "Une session dure au moins une minute.",
   "Add session": "Ajouter une session",
   "Added by hand": "Ajoutée manuellement",
+  "Imported by an extension": "Importée par une extension",
   "Date": "Date",
   "Delete the session of {date}?": "Supprimer la session du {date} ?",
   "Ends {when}.": "Se termine {when}.",

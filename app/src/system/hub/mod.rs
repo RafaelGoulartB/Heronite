@@ -33,7 +33,7 @@ pub use quit::{
 #[cfg(windows)]
 pub use quit::run_on_quit;
 pub use start::init;
-pub use window::{close_window, console_in_front, fullscreen_asked, has_window, show_window, summon_console};
+pub use window::{close_window, console_in_front, fullscreen_asked, has_window, show_window, summon_console, window_in_front};
 
 /// Process exit code (non-zero when a launch from outside failed).
 static EXIT_CODE: AtomicI32 = AtomicI32::new(0);

@@ -780,8 +780,14 @@ pub fn fetch_covers_for_game(http: &Http, api_key: Option<&str>, meta: &LocalGam
     Covers { art_cover: game.art_cover.clone(), art_square: game.art_square.clone() }
 }
 
+/// Whether a store extension's server gives the game its cover (`extCover`), which Heronite
+/// fetches after the sync: not looked for here, unless fetching it failed.
+fn store_cover_pending(meta: &LocalGameMeta) -> bool {
+    meta.extra.get(heronite_data::art::EXT_COVER_KEY).is_some_and(|c| c.get("failed").and_then(Value::as_bool) != Some(true))
+}
+
 /// `refreshMissingLocalCovers`: finds sideloaded games with an overlay entry but no
-/// `art_cover`/`art_square`.
+/// `art_cover`/`art_square` (and no store cover on its way).
 pub fn refresh_missing_local_covers(paths: &DataPaths, http: &Http) -> Result<usize> {
     static RUNNING: Mutex<bool> = Mutex::new(false);
     {
@@ -806,6 +812,7 @@ pub fn refresh_missing_local_covers(paths: &DataPaths, http: &Http) -> Result<us
         .iter()
         .filter(|g| g.art_cover.as_deref().unwrap_or("").is_empty() && g.art_square.as_deref().unwrap_or("").is_empty())
         .filter_map(|g| overlay.games.get(&g.app_name).map(|m| (g, m)))
+        .filter(|(_, m)| !store_cover_pending(m))
         .collect();
     if missing.is_empty() {
         return Ok(0);
@@ -855,6 +862,21 @@ mod tests {
 
     fn fixture(name: &str) -> Value {
         serde_json::from_str(&std::fs::read_to_string(format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_store_game_whose_server_gives_its_cover_is_not_looked_for_unless_that_failed() {
+        let meta = |cover: Option<Value>| {
+            let mut m = LocalGameMeta::default();
+            if let Some(c) = cover {
+                m.extra.insert(heronite_data::art::EXT_COVER_KEY.into(), c);
+            }
+            m
+        };
+        assert!(!store_cover_pending(&meta(None)));
+        assert!(store_cover_pending(&meta(Some(serde_json::json!({ "url": "http://nas/c.png" })))));
+        assert!(store_cover_pending(&meta(Some(serde_json::json!({ "url": "http://nas/c.png", "file": "/c.png" })))));
+        assert!(!store_cover_pending(&meta(Some(serde_json::json!({ "url": "http://nas/c.png", "failed": true })))));
     }
 
     #[test]

@@ -38,7 +38,13 @@ pub(super) fn store_install_label(game: &CollectionGame) -> Option<&'static str>
 }
 
 pub(super) fn can_install_manually(game: &CollectionGame) -> bool {
-    !game.installed && game.game.install.is_dlc != Some(true) && game.client().is_none()
+    !game.installed && game.game.install.is_dlc != Some(true) && game.client().is_none() && !store_brings_its_rom(game)
+}
+
+/// A store extension's emulated game: its store puts the ROM in the folder, not a program picked by hand,
+/// so "Install" says it is not downloaded yet ([`crate::runtime::rom_not_downloaded`]).
+fn store_brings_its_rom(game: &CollectionGame) -> bool {
+    game.meta.as_deref().is_some_and(|m| m.source.starts_with("ext:") && m.launch_kind == "emulator")
 }
 
 /// "Install" has other ways next to it: the arrow / submenu are shown.
@@ -82,7 +88,7 @@ fn prefill(game: &CollectionGame) -> Prefill {
 
 impl CollectionView {
     pub(super) fn install_or_play(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if self.ask_which_version(key, cx) || self.ask_how_to_play(key, cx) || self.play_main(key, cx) {
+        if self.primary_hidden(key) || self.ask_which_version(key, cx) || self.ask_how_to_play(key, cx) || self.play_main(key, cx) {
             return;
         }
         let lib = self.lib.clone();

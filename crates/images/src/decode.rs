@@ -5,6 +5,24 @@ use std::io::Cursor;
 /// Hard cap on decoded source pixels (guards decompression bombs).
 pub const MAX_SOURCE_PIXELS: u64 = 120_000_000;
 
+/// Whether a picture of `w`×`h` is one the loader decodes: at most
+/// [`MAX_SOURCE_PIXELS`].
+pub fn fits_source_pixels(w: u32, h: u32) -> bool {
+    u64::from(w) * u64::from(h) <= MAX_SOURCE_PIXELS
+}
+
+/// The width and height the picture `bytes` hold, read from its header
+/// without decoding a pixel (PNG, JPEG, WebP, GIF, BMP). Whether the loader
+/// decodes it is [`fits_source_pixels`].
+pub fn source_size(bytes: &[u8]) -> Result<(u32, u32)> {
+    let fmt = image::guess_format(bytes).map_err(|e| ImageError::NotAnImage(e.to_string()))?;
+    let mut reader = image::ImageReader::with_format(Cursor::new(bytes), fmt);
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(MAX_SOURCE_PIXELS * 4);
+    reader.limits(limits);
+    reader.into_dimensions().map_err(|e| ImageError::Decode(e.to_string()))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Channels {
     Rgb,
@@ -47,7 +65,7 @@ fn decode_jpeg_scaled(bytes: &[u8], tw: u32, th: u32, scaled: bool) -> std::resu
     dec.read_info()?;
     let info = dec.info().ok_or_else(|| jpeg_decoder::Error::Format("no info".into()))?;
     let (sw, sh) = (info.width as u32, info.height as u32);
-    if sw as u64 * sh as u64 > MAX_SOURCE_PIXELS {
+    if !fits_source_pixels(sw, sh) {
         return Err(jpeg_decoder::Error::Format("image too large".into()));
     }
     if scaled {
@@ -85,7 +103,7 @@ fn decode_generic(bytes: &[u8], fmt: image::ImageFormat) -> Result<Raster> {
     reader.limits(limits);
     let mut decoder = reader.into_decoder().map_err(|e| ImageError::Decode(e.to_string()))?;
     let (w, h) = decoder.dimensions();
-    if w as u64 * h as u64 > MAX_SOURCE_PIXELS {
+    if !fits_source_pixels(w, h) {
         return Err(ImageError::Decode(format!("image too large ({w}x{h})")));
     }
     let orientation = decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);

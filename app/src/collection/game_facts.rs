@@ -165,7 +165,8 @@ impl CollectionView {
         self.load_launch_options(key.clone(), game.clone(), cx);
         let paths = self.data_paths.clone();
         let cache = self.app_paths.cache.join("protondb");
-        let emulated = game.launch_kind.as_deref() == Some("emulator");
+        // A console game a store lists is not a PC one either: no ProtonDB.
+        let emulated = game.launch_kind.as_deref() == Some("emulator") || super::organize::is_listed_system(&game);
         let emulator_id = LudusaviGame::emulator_of(game.meta.as_deref());
         let rom_path = LudusaviGame::rom_path_of(game.meta.as_deref());
         // The game's own Steam id, else the one the metadata found.

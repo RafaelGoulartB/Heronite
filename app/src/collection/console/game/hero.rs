@@ -88,7 +88,8 @@ const OVERVIEW_LINES: usize = 3;
 /// The buttons the row has for these actions.
 fn buttons(rows: &[Row]) -> Vec<Button> {
     let has = |id: &str| rows.iter().any(|r| r.id.as_ref() == id);
-    let mut out = vec![Button::Primary];
+    // No main row: its Play or Install is hidden.
+    let mut out = if has("primary") { vec![Button::Primary] } else { Vec::new() };
     if has("status") {
         out.push(Button::Status);
     }
@@ -539,12 +540,13 @@ impl CollectionView {
         if self.console.game.hero.more.is_some() {
             return vec![hint(Btn::A, tr!("Select")), hint(Btn::LeftRight, tr!("Change")), hint(Btn::B, tr!("Close"))];
         }
-        let primary = self.lib.as_ref().and_then(|l| l.get(key)).map(|g| self.primary_label(g)).unwrap_or(tr!("Play"));
+        let primary = self.primary_hint(key);
         let mut h = vec![hint(Btn::A, tr!("Select"))];
         if self.hero_tabs(key).len() > 1 {
             h.push(hint(Btn::Bumpers, tr!("Tabs")));
         }
-        h.extend([hint(Btn::X, primary), hint(Btn::B, tr!("Back")), hint(Btn::Start, tr!("Menu"))]);
+        h.extend(primary.map(|p| hint(Btn::X, p)));
+        h.extend([hint(Btn::B, tr!("Back")), hint(Btn::Start, tr!("Menu"))]);
         h
     }
 }

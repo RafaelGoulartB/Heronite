@@ -47,7 +47,7 @@ impl Area {
             "files" => Self::Files,
             "network" | "settings" => Self::Internet,
             "library" => Self::Library,
-            "launch" => Self::Games,
+            "launch" | "downloads" => Self::Games,
             "auth" => Self::Accounts,
             "background" | "memory" => Self::Background,
             "system" => Self::Computer,
@@ -209,24 +209,90 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
             LibraryReadScope::Notes => (Medium, "your notes on games"),
             LibraryReadScope::Paths => (Medium, "where your games are installed"),
             LibraryReadScope::Hidden => (Medium, "the games you hid"),
+            LibraryReadScope::Emulators => (Low, "which emulators you have and the systems they play"),
         };
-        out.push(item(format!("library.read.{}", enum_text(scope)), level, format!("Reads {what}"), "from Heronite's library"));
+        let detail = match scope {
+            LibraryReadScope::Emulators => "their names and systems, never where they are",
+            _ => "from Heronite's library",
+        };
+        out.push(item(format!("library.read.{}", enum_text(scope)), level, format!("Reads {what}"), detail));
     }
     for scope in &p.library.write {
+        let key = format!("library.write.{}", enum_text(scope));
         let what = match scope {
             LibraryWriteScope::Status => "games' statuses",
             LibraryWriteScope::Categories => "games' categories",
-            LibraryWriteScope::Metadata => "games' details (titles, descriptions, pictures)",
+            // The library's own lists, not a game's: renaming or deleting asks
+            // for something the user clicked, and each change can be undone.
+            LibraryWriteScope::Structure => {
+                out.push(item(
+                    key,
+                    Medium,
+                    "Adds, renames and deletes categories, smart categories and statuses",
+                    "renames and deletes only from something you click; each change can be undone",
+                ));
+                continue;
+            }
+            LibraryWriteScope::Metadata => "games' details (titles, descriptions, genres)",
             LibraryWriteScope::Favourite => "which games are favourites",
             LibraryWriteScope::Rating => "games' ratings",
             LibraryWriteScope::Notes => "your notes on games",
+            // Library data like the others: what the stores and Heronite's
+            // own sources say stays as it is and wins where they have any.
+            LibraryWriteScope::Achievements => {
+                out.push(item(
+                    key,
+                    Medium,
+                    "Adds achievements to games that have none of their own",
+                    "shown only where Heronite finds none, never sent to a store; each import can be undone or removed",
+                ));
+                continue;
+            }
+            // Low: only the achievements it imported itself, and the notice is
+            // Heronite's own, by the user's preferences and at a capped pace.
+            LibraryWriteScope::Unlocks => {
+                out.push(item(
+                    key,
+                    Low,
+                    "Unlocks achievements while you play, with Heronite's notice",
+                    "only achievements it imported; an unlock is never taken back",
+                ));
+                continue;
+            }
+            // It changes the user's statistics, as a batch changes their
+            // statuses: never Heronite's own sessions, and undone in one go.
+            LibraryWriteScope::Playtime => {
+                out.push(item(
+                    key,
+                    Medium,
+                    "Adds past play sessions and time played to games",
+                    "shown in your statistics; never changes the sessions Heronite recorded; each import can be undone",
+                ));
+                continue;
+            }
+            // Pictures as the user's own choice would be, but never over one:
+            // read only from a folder the user picked (a permission of its own).
+            LibraryWriteScope::Art => {
+                out.push(item(
+                    key,
+                    Medium,
+                    "Gives games covers, backgrounds and logos",
+                    "only from folders you picked; never in place of a picture you chose; each import can be undone",
+                ));
+                continue;
+            }
+            // Sensitive: showing a game the user hid is a matter of privacy.
+            LibraryWriteScope::Hidden => {
+                out.push(item(
+                    key,
+                    High,
+                    "Hides games and shows hidden ones again",
+                    "never while your hidden games are locked behind a PIN; each change can be undone",
+                ));
+                continue;
+            }
         };
-        out.push(item(
-            format!("library.write.{}", enum_text(scope)),
-            Medium,
-            format!("Changes {what}"),
-            "never what runs a game; each change can be undone",
-        ));
+        out.push(item(key, Medium, format!("Changes {what}"), "never what runs a game; each change can be undone"));
     }
     for scope in &p.library.create {
         out.push(item(
@@ -234,6 +300,16 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
             High,
             "Adds games to your library",
             "only programs inside folders you picked, each confirmed by you",
+        ));
+    }
+    // Nothing leaves the library without the user's yes in Heronite's own
+    // dialog, so it is not sensitive.
+    if p.library.remove {
+        out.push(item(
+            "library.remove",
+            Medium,
+            "Opens Remove from Collection for a game",
+            "you confirm each one in Heronite; only from something you click",
         ));
     }
     if p.library.store {
@@ -256,10 +332,37 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
             "May stop a game from starting",
             "it tells you why; a slow or failing extension never blocks a launch",
         ),
-        (p.launch.control, "launch.control", Medium, "Starts and stops games", "only from something you click"),
+        (
+            p.launch.control,
+            "launch.control",
+            Medium,
+            "Starts and stops games, and opens Install and Uninstall for them",
+            "only from something you click; you confirm each install and uninstall in Heronite",
+        ),
     ] {
         if on {
             out.push(item(key, level, title, detail));
+        }
+    }
+    for (on, key, title) in [
+        (p.downloads.observe, "downloads.observe", "Sees what Heronite is downloading and installing, and how far it is"),
+        (p.downloads.control, "downloads.control", "Pauses and resumes downloads"),
+    ] {
+        if on {
+            out.push(item(key, Low, title, ""));
+        }
+    }
+    // One item per extension, so an update that names one more waits for
+    // the user; they read the same, so the installer shows one line. Low:
+    // what it reads is what the other extension chose to share, and what it
+    // runs is a command the other one offers.
+    for (list, ids, what) in [
+        ("extensions.read", &p.extensions.read, "Reads what these extensions publish for other extensions"),
+        ("extensions.run", &p.extensions.run, "Runs commands of these extensions"),
+    ] {
+        let title = format!("{what}: {}", ids.join(", "));
+        for id in ids {
+            out.push(item(format!("{list}.{id}"), Low, title.clone(), ""));
         }
     }
     for w in &p.auth.web_login {
@@ -296,13 +399,62 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
         ));
     }
     if let Some(b) = &p.background {
-        out.push(item("background", Low, format!("Runs in the background every {}", duration_text(b.every)), "paused while you play"));
+        if let Some(every) = b.every {
+            out.push(item("background", Low, format!("Runs in the background every {}", duration_text(every)), "paused while you play"));
+        }
         if b.while_playing {
             out.push(item("background.while_playing", Medium, "Also runs while you play", "may use the computer during games"));
+        }
+        if let Some(playing) = b.playing {
+            out.push(item(
+                "background.playing",
+                Medium,
+                format!("Runs every {} while you play", short_duration_text(playing)),
+                "may use the computer during games",
+            ));
         }
     }
     if p.ui.layout {
         out.push(item("ui.layout", Low, "Changes how the library is laid out", "grid and view options"));
+    }
+    if p.ui.notifications {
+        out.push(item(
+            "ui.notifications",
+            Low,
+            "Shows system notifications",
+            "under its own name, while Heronite's window is not in front; at most one every 30 seconds",
+        ));
+    }
+    // One item per part, so an update that hides one more waits for the
+    // user; they read the same, so the installer shows one line. Low: it
+    // only changes how Heronite looks, and each part can be shown again.
+    let hidden: Vec<_> = m.contributes.hide.iter().filter_map(|h| h.part()).collect();
+    if !hidden.is_empty() {
+        let title = format!("Hides parts of Heronite: {}", heronite_package::ui_parts::describe(&hidden));
+        for part in &hidden {
+            out.push(item(
+                format!("ui.hide.{}", part.id()),
+                Low,
+                title.clone(),
+                "you can show each again in Settings → Extensions → UI & Activity",
+            ));
+        }
+    }
+    // As the parts it hides: one item per page, so an update that replaces
+    // one more waits for the user, and one line in the installer. Low: it
+    // changes what a page shows, the extension gains no data from it, and
+    // each page can be given back.
+    let replaced: Vec<_> = m.contributes.nav_pages.iter().filter_map(|p| p.replaced()).collect();
+    if !replaced.is_empty() {
+        let title = format!("Replaces pages of Heronite: {}", heronite_package::ui_parts::describe_routes(&replaced));
+        for route in &replaced {
+            out.push(item(
+                format!("ui.replace.{}", route.id()),
+                Low,
+                title.clone(),
+                "you can have each of Heronite's own pages back in Settings → Extensions → UI & Activity",
+            ));
+        }
     }
     if m.memory > DEFAULT_MEMORY {
         out.push(item("memory", Low, format!("Uses up to {} MB of memory", m.memory / (1024 * 1024)), "more than the usual 32 MB"));
@@ -331,6 +483,45 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
     }
     if !c.nav_pages.is_empty() {
         out.push(contribution("contributes.nav_pages", format!("Adds {} to the navigation", plural(c.nav_pages.len(), "page", "pages"))));
+    }
+    // No permission: a tab is one more way to reach a page that is there.
+    if !c.nav_tabs.is_empty() {
+        out.push(contribution("contributes.nav_tabs", format!("Adds {} to the header", plural(c.nav_tabs.len(), "tab", "tabs"))));
+    }
+    // No permission: a shortcut runs a command the palette offers already.
+    if !c.keybindings.is_empty() {
+        out.push(contribution(
+            "contributes.keybindings",
+            format!("Adds {}", plural(c.keybindings.len(), "keyboard shortcut", "keyboard shortcuts")),
+        ));
+    }
+    // No permission: a search is given only what the user types after its
+    // keyword, and its host calls need their own permissions.
+    if !c.search.is_empty() {
+        out.push(contribution(
+            "contributes.search",
+            format!("Adds {} to the command palette", plural(c.search.len(), "search", "searches")),
+        ));
+    }
+    // No permission: each reads only what the extension publishes already,
+    // and the extension is not told when the user picks one.
+    if !c.collections.is_empty() {
+        out.push(contribution(
+            "contributes.collections",
+            format!("Adds {} to the library's filters", plural(c.collections.len(), "collection", "collections")),
+        ));
+    }
+    if !c.filters.is_empty() {
+        out.push(contribution(
+            "contributes.filters",
+            format!("Adds {} to the library's filters", plural(c.filters.len(), "filter", "filters")),
+        ));
+    }
+    if !c.sorts.is_empty() {
+        out.push(contribution(
+            "contributes.sorts",
+            format!("Adds {} to the library's sort menu", plural(c.sorts.len(), "sort order", "sort orders")),
+        ));
     }
     if !c.widgets.is_empty() {
         out.push(contribution("contributes.widgets", widgets_text(&c.widgets)));
@@ -365,7 +556,8 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
 
 fn is_optional(optional: &[String], key: &str) -> bool {
     let base = key.split(':').next().unwrap_or(key);
-    optional.iter().any(|o| o == base || (o == "network.hosts" && base.starts_with("network.hosts.")))
+    let list = crate::manifest::list_key_of(base);
+    optional.iter().any(|o| o == base || Some(o.as_str()) == list)
 }
 
 fn rate_text(m: &Manifest) -> String {
@@ -379,6 +571,15 @@ fn duration_text(d: std::time::Duration) -> String {
         s if s % 86_400 == 0 => plural((s / 86_400) as usize, "day", "days"),
         s if s % 3600 == 0 => plural((s / 3600) as usize, "hour", "hours"),
         s => plural((s / 60) as usize, "minute", "minutes"),
+    }
+}
+
+/// A duration of seconds when it is not whole minutes (`30 seconds`, `90
+/// seconds`), else as [`duration_text`] says it.
+fn short_duration_text(d: std::time::Duration) -> String {
+    match d.as_secs() {
+        s if s % 60 != 0 => plural(s as usize, "second", "seconds"),
+        _ => duration_text(d),
     }
 }
 
@@ -470,13 +671,16 @@ pub fn granted_modules(m: &Manifest) -> Vec<String> {
         out.push("files");
         out.push("fs");
     }
-    if !p.library.read.is_empty() || !p.library.write.is_empty() || !p.library.create.is_empty() {
+    if !p.library.read.is_empty() || !p.library.write.is_empty() || !p.library.create.is_empty() || p.library.remove {
         out.push("library");
         out.push("games");
         out.push("stats");
     }
     if p.library.store {
         out.push("store");
+    }
+    if p.library.read.contains(&LibraryReadScope::Emulators) {
+        out.push("emulators");
     }
     if p.launch != Default::default() {
         out.push("launch");
@@ -496,6 +700,12 @@ pub fn granted_modules(m: &Manifest) -> Vec<String> {
     if p.system.hardware {
         out.push("system");
     }
+    if p.downloads.observe || p.downloads.control {
+        out.push("downloads");
+    }
+    if !p.extensions.run.is_empty() {
+        out.push("ext");
+    }
     out.into_iter().map(str::to_owned).collect()
 }
 
@@ -504,10 +714,18 @@ fn escalations(old: &Manifest, new: &Manifest) -> Vec<PermissionItem> {
     let (o, n) = (&old.permissions, &new.permissions);
     let mut out = Vec::new();
     if let (Some(a), Some(b)) = (&o.background, &n.background) {
-        if b.every < a.every {
-            let title =
-                format!("Runs in the background more often: every {} (was every {})", duration_text(b.every), duration_text(a.every));
-            out.push(item(format!("background.every:{}", b.every.as_secs()), Medium, title, "paused while you play"));
+        if let (Some(was), Some(now)) = (a.every, b.every) {
+            if now < was {
+                let title = format!("Runs in the background more often: every {} (was every {})", duration_text(now), duration_text(was));
+                out.push(item(format!("background.every:{}", now.as_secs()), Medium, title, "paused while you play"));
+            }
+        }
+        if let (Some(was), Some(now)) = (a.playing, b.playing) {
+            if now < was {
+                let title =
+                    format!("Runs more often while you play: every {} (was every {})", short_duration_text(now), short_duration_text(was));
+                out.push(item(format!("background.playing:{}", now.as_secs()), Medium, title, "may use the computer during games"));
+            }
         }
     }
     if !n.network.hosts.is_empty() && n.network.rate.interval() < o.network.rate.interval() {

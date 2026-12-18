@@ -570,26 +570,26 @@ pub struct UndoEntry {
 /// Persisted ring of the last [`MAX_UNDO_ENTRIES`] (5) batch mutations for one extension.
 pub struct UndoJournal {
     file: PathBuf,
-    entries: Mutex<VecDeque<UndoEntry>>,
+    /// Shared with whoever lists them: Settings draws them, and a deep copy of each on every frame would cost.
+    entries: Mutex<VecDeque<Arc<UndoEntry>>>,
 }
 
 impl UndoJournal {
     /// Opens `<local_library_ext_dir>/<id>/undo.json` (creates parent dirs on save).
     pub fn open(local_library_ext_dir: &Path, ext_id: &str) -> Self {
         let file = local_library_ext_dir.join(ext_id).join(UNDO_FILE);
-        let mut entries: VecDeque<UndoEntry> =
-            std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-        while entries.len() > MAX_UNDO_ENTRIES {
-            entries.pop_front();
-        }
+        let stored: Vec<UndoEntry> = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let skip = stored.len().saturating_sub(MAX_UNDO_ENTRIES);
+        let entries = stored.into_iter().skip(skip).map(Arc::new).collect();
         Self { file, entries: Mutex::new(entries) }
     }
 
-    fn save_locked(&self, entries: &VecDeque<UndoEntry>) -> Result<(), ExtError> {
+    fn save_locked(&self, entries: &VecDeque<Arc<UndoEntry>>) -> Result<(), ExtError> {
         if let Some(dir) = self.file.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        let text = serde_json::to_string_pretty(entries).map_err(|e| ExtError::Io(e.to_string()))?;
+        let list: Vec<&UndoEntry> = entries.iter().map(|e| &**e).collect();
+        let text = serde_json::to_string_pretty(&list).map_err(|e| ExtError::Io(e.to_string()))?;
         write_atomic(&self.file, text.as_bytes(), Some(0o600))?;
         Ok(())
     }
@@ -600,13 +600,13 @@ impl UndoJournal {
         if entries.len() >= MAX_UNDO_ENTRIES {
             entries.pop_front();
         }
-        entries.push_back(entry);
+        entries.push_back(Arc::new(entry));
         self.save_locked(&entries)
     }
 
     /// Returns the most recent batch without removing it.
     pub fn latest(&self) -> Option<UndoEntry> {
-        self.entries.lock().back().cloned()
+        self.entries.lock().back().map(|e| UndoEntry::clone(e))
     }
 
     /// Pops and returns the most recent batch (persisting the updated journal).
@@ -616,12 +616,21 @@ impl UndoJournal {
         if popped.is_some() {
             self.save_locked(&entries)?;
         }
-        Ok(popped)
+        Ok(popped.map(Arc::unwrap_or_clone))
     }
 
-    /// Returns all persisted undo entries (oldest to newest).
-    pub fn list(&self) -> Vec<UndoEntry> {
+    /// The persisted undo entries (oldest to newest), shared: nothing is copied.
+    pub fn list(&self) -> Vec<Arc<UndoEntry>> {
         self.entries.lock().iter().cloned().collect()
+    }
+
+    /// How many entries there are.
+    pub fn len(&self) -> usize {
+        self.entries.lock().len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
     }
 
     pub fn clear(&self) -> Result<(), ExtError> {

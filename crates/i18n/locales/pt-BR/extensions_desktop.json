@@ -7,5 +7,6 @@
   "Pick a file, not a folder.": "Escolha um arquivo, não uma pasta.",
   "Pick a folder, not a file.": "Escolha uma pasta, não um arquivo.",
   "This option is no longer available.": "Esta opção não está mais disponível.",
-  "This page is not available.": "Esta página não está disponível."
+  "This page is not available.": "Esta página não está disponível.",
+  "{extension} asks to download \"{title}\". It goes in the download queue.": "{extension} pede para baixar \"{title}\". Ele vai para a fila de downloads."
 }

@@ -41,6 +41,7 @@ pub fn hook_for(view: &AnyView) -> Option<PadHook> {
         crate::console::ext_surface::ExtSurfaceView,
         crate::console::ext_settings::ExtensionsConsole,
         crate::dialogs::extensions_manager::PermissionPromptDialog,
+        crate::dialogs::extensions_manager::ExtQuestionDialog,
     );
     None
 }

@@ -99,7 +99,23 @@ fn next_install_state_with_mounts(
         } else {
             !executable.is_empty() && (probe.exists(&executable) || (game.is_installed && offline(&executable)))
         };
-        return InstallState { is_installed: exe_ok && roms_ok, executable: if exe_ok { executable } else { String::new() } };
+        // A store extension's game is installed while its ROM is there (its store downloaded it):
+        // Play says what else is missing, the emulator's program kept for it to name.
+        let store_rom = meta.source.starts_with("ext:");
+        let installed = roms_ok && (exe_ok || store_rom);
+        return InstallState { is_installed: installed, executable: if exe_ok || store_rom { executable } else { String::new() } };
+    }
+
+    if meta.source.starts_with("ext:") && !matches!(meta.launch_kind.as_str(), "executable" | "emulator") {
+        // Listed for an emulator or a profile the user does not have: installed while its ROM is there.
+        if meta.roms.as_ref().is_some_and(|r| !r.is_empty()) {
+            let roms_offline = game.is_installed && meta.roms.iter().flatten().any(|r| offline(&r.path));
+            let installed = emulator_rom_installed(meta, probe) || roms_offline;
+            return InstallState { is_installed: installed, executable: game.install.executable.clone().unwrap_or_default() };
+        }
+        // Heronite does not start it from a file (an address, a Steam game, one only listed):
+        // installed as its store's last sync said.
+        return InstallState { is_installed: game.is_installed, executable: game.install.executable.clone().unwrap_or_default() };
     }
 
     // Started by a command: installed while its folder is there (or on an offline drive).
@@ -424,12 +440,68 @@ mod tests {
     }
 
     #[test]
+    fn a_store_extension_s_rom_game_is_installed_while_its_rom_is_there_whatever_its_emulator() {
+        let rom = |path: &str| Some(vec![LocalGameRom { name: None, path: path.into(), extra: Default::default() }]);
+        let probe = FakeProbe::new("/h").with_path("/roms/a.sfc");
+        // Its emulator's program is gone: installed, and the program is kept for Play to say so.
+        let mut meta = LocalGameMeta {
+            source: "ext:romm".into(),
+            launch_kind: "emulator".into(),
+            emulator_id: Some("e1".into()),
+            roms: rom("/roms/a.sfc"),
+            ..Default::default()
+        };
+        let s = next_install_state(&ctx(), &probe, &game(""), &meta, &HashSet::new(), None);
+        assert_eq!(s, InstallState { is_installed: true, executable: "/emu/pcsx2".into() });
+        meta.source = "emulator".into();
+        assert!(
+            !next_install_state(&ctx(), &probe, &game(""), &meta, &HashSet::new(), None).is_installed,
+            "a scanned ROM needs its emulator"
+        );
+
+        // Listed for an emulator the user does not have: as its ROM, not as the last sync said.
+        let missing = LocalGameMeta { source: "ext:romm".into(), roms: rom("/roms/a.sfc"), ..Default::default() };
+        let s = next_install_state(&ctx(), &probe, &game(""), &missing, &HashSet::new(), None);
+        assert_eq!(s, InstallState { is_installed: true, executable: String::new() });
+        let not_yet = LocalGameMeta { roms: rom("/roms/later.sfc"), ..missing.clone() };
+        let synced_installed = GameInfo { is_installed: true, ..game("") };
+        assert!(!next_install_state(&ctx(), &probe, &synced_installed, &not_yet, &HashSet::new(), None).is_installed);
+    }
+
+    #[test]
     fn plain_executables_prefer_remapped_path() {
         let probe = FakeProbe::new("/h").with_path("/new/game").with_path("/old/game");
         let meta = LocalGameMeta { launch_kind: "executable".into(), remapped_executable: Some("/new/game".into()), ..Default::default() };
         assert_eq!(next_install_state(&ctx(), &probe, &game("/old/game"), &meta, &HashSet::new(), None).executable, "/new/game");
         let gone = LocalGameMeta { launch_kind: "executable".into(), ..Default::default() };
         assert!(!next_install_state(&ctx(), &probe, &game("/nope"), &gone, &HashSet::new(), None).is_installed);
+    }
+
+    #[test]
+    fn a_store_extension_s_game_with_no_program_stays_as_its_store_said() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let entry = |app: &str, installed: bool, exe: &str, platform: &str| {
+            serde_json::json!({ "runner": "sideload", "app_name": app, "title": app, "is_installed": installed,
+                "install": { "executable": exe, "platform": platform }, "browserUrl": "https://play.example.org" })
+        };
+        let games = serde_json::json!({ "games": [
+            entry("ext-a-uri", true, "", "Browser"), entry("ext-a-none", true, "", "sony_playstation4"),
+            entry("ext-a-off", false, "", "Browser"), entry("ext-a-exec", true, "/gone/game", "linux"),
+        ] });
+        json_store::write(&paths.sideload_library(), &games).unwrap();
+        let meta =
+            |app: &str, kind: &str| serde_json::json!({ "appName": app, "runner": "sideload", "source": "ext:a", "launchKind": kind });
+        let metas = serde_json::json!({ "games": {
+            "ext-a-uri": meta("ext-a-uri", ""), "ext-a-none": meta("ext-a-none", ""), "ext-a-off": meta("ext-a-off", ""),
+            "ext-a-exec": meta("ext-a-exec", "executable"),
+        } });
+        json_store::write(&paths.local_meta(), &metas).unwrap();
+
+        refresh_local_install_states(&paths, &FakeProbe::new("/h")).unwrap();
+        let doc = json_store::read_value(&paths.sideload_library()).unwrap();
+        let installed: Vec<bool> = doc["games"].as_array().unwrap().iter().map(|g| g["is_installed"].as_bool().unwrap()).collect();
+        assert_eq!(installed, [true, true, false, false], "only a program that is gone makes one not installed");
     }
 
     #[test]

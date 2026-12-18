@@ -328,6 +328,7 @@ impl DownloadManager {
     }
 
     /// `pauseCurrentDownload`: stops the process (legendary keeps its resume data); the element stays first in the queue.
+    /// It holds for this run only: nothing of it is saved, so the next start runs the queue (see [`Self::pause_by_user`]).
     pub fn pause(&self) {
         {
             let mut g = self.shared.inner.lock();
@@ -703,6 +704,28 @@ mod tests {
         m2.resume();
         wait_until(&m2, "both done", |s| s.finished.len() == 2);
         assert!(!queue::load(&DataPaths::at(dir.path())).user_paused);
+    }
+
+    #[test]
+    fn a_pause_that_is_not_the_user_s_holds_for_this_run_only() {
+        let job = FakeJob::new(&["a"], &[]);
+        let (m, _rx, dir) = manager(job.clone());
+        m.add(el("a"));
+        wait_until(&m, "a running", |s| s.state == DmState::Running && job.started.load(Ordering::SeqCst) == 1);
+        m.pause();
+        wait_until(&m, "stopped", |s| s.state == DmState::Paused);
+        wait_idle(&m);
+        m.add(el("b"));
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!((m.snapshot().state, job.started.load(Ordering::SeqCst)), (DmState::Paused, 1), "it holds while the app runs");
+        assert!(!m.is_user_paused());
+        assert!(!queue::load(&DataPaths::at(dir.path())).user_paused, "nothing of it is saved");
+        let job2 = FakeJob::new(&[], &[]);
+        let m2 = DownloadManager::new(DataPaths::at(dir.path()), job2.clone(), |_| {});
+        assert!(!m2.is_user_paused());
+        m2.start();
+        wait_until(&m2, "both done after a restart", |s| s.finished.len() == 2);
+        assert_eq!(*job2.runs.lock(), ["a", "b"]);
     }
 
     fn wait_idle(m: &DownloadManager) {

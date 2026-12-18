@@ -6,7 +6,9 @@ use heronite_data::appearance::{mix, readable_on, ThemeOptionsState};
 use serde_json::Value as Json;
 
 use crate::layout::{ColorVars, EvalCtx, LayoutTarget, LayoutTree, RadiusExpr};
-use crate::manifest::{BaseScheme, LookPreset, PartialThemePalette, StartView, ThemeExtensionsConfig, ThemeGridConfig, ThemePalette};
+use crate::manifest::{
+    BaseScheme, LookPreset, PartialThemePalette, StartView, ThemeExtensionsConfig, ThemeGridConfig, ThemeInterface, ThemePalette,
+};
 use crate::package::ThemePackage;
 use crate::tokens::{Rgba8, TokenId};
 use crate::validate::{contrast_of, MIN_CONTRAST};
@@ -185,6 +187,9 @@ pub struct ResolvedTheme {
     pub grid: ThemeGridConfig,
     /// Extension compatibility and auto-placement settings from `[extensions]`.
     pub extensions: ThemeExtensionsConfig,
+    /// `[interface]`: the parts of Heronite it hides; the same for every
+    /// variant and option.
+    pub interface: ThemeInterface,
     /// Icon name → its SVG.
     pub icons: BTreeMap<String, Arc<[u8]>>,
     /// The installed theme's folder.
@@ -489,6 +494,7 @@ pub fn resolve(pkg: &ThemePackage, choices: &ThemeOptionsState, root_dir: Option
         start: m.start,
         grid: m.grid.clone(),
         extensions: m.extensions.clone(),
+        interface: m.interface.clone(),
         icons: pkg.icons.iter().map(|(k, v)| (k.clone(), Arc::<[u8]>::from(v.as_slice()))).collect(),
         root_dir,
         contrast_adjusted,

@@ -22,7 +22,7 @@ pub fn art_key(runner: &str, app_name: &str) -> String {
     format!("{runner}:{app_name}")
 }
 
-fn file_from_url(paths: &DataPaths, url: Option<&str>) -> Option<PathBuf> {
+pub(crate) fn file_from_url(paths: &DataPaths, url: Option<&str>) -> Option<PathBuf> {
     let url = url.filter(|u| !u.is_empty())?;
     if url.starts_with("localart:") {
         return paths.resolve_localart(url, None).filter(|p| p.exists());
@@ -33,7 +33,7 @@ fn file_from_url(paths: &DataPaths, url: Option<&str>) -> Option<PathBuf> {
     url.strip_prefix("file:").map(|rest| PathBuf::from(percent_decode(rest)))
 }
 
-fn display_url(paths: &DataPaths, file: &Path) -> String {
+pub(crate) fn display_url(paths: &DataPaths, file: &Path) -> String {
     let root = paths.art_dir();
     match file.strip_prefix(&root) {
         Ok(rel) if !rel.as_os_str().is_empty() => {
@@ -45,7 +45,7 @@ fn display_url(paths: &DataPaths, file: &Path) -> String {
     }
 }
 
-fn is_managed(paths: &DataPaths, file: &Path) -> bool {
+pub(crate) fn is_managed(paths: &DataPaths, file: &Path) -> bool {
     file.starts_with(paths.art_dir())
 }
 

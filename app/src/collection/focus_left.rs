@@ -2,6 +2,7 @@ use std::time::SystemTime;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use heronite_package::ui_parts::UiPart;
 
 use super::epic::FocusEpic;
 use super::focus::{panel, Layout};
@@ -10,6 +11,7 @@ use super::vm::FocusVm;
 use super::{whole_cover, CollectionView};
 use crate::icons::Icon;
 use crate::theme;
+use crate::ui::hidden_parts::{self, hidden};
 use crate::ui::{icon, round_button, tooltip};
 use heronite_i18n::tr;
 
@@ -57,10 +59,10 @@ impl CollectionView {
             .min_w_0()
             .child(self.play_area(vm, epic, cx))
             .children(self.install_health_card(&vm.key, cx))
-            .child(self.focus_status_row(vm, vh, cx))
+            .children(self.focus_status_row(vm, vh, cx))
             .children(self.left_off_card(&vm.key, cx))
-            .child(self.rating_row(&vm.key, cx))
-            .child(self.facts_card(vm, cx))
+            .children((!hidden(UiPart::Rating)).then(|| self.rating_row(&vm.key, cx)))
+            .children((!hidden(UiPart::QuickFacts)).then(|| self.facts_card(vm, cx)))
             .children(self.copies_card(&vm.key, cx));
 
         if lay.narrow {
@@ -79,6 +81,9 @@ impl CollectionView {
             Some(e) => (Some(e.element), e.replaces_play),
             None => (None, false),
         };
+        // Play or Install hidden (`action.play`, `action.install`): no button
+        // and no arrow with the other ways; Stop stays.
+        let hide_play = hide_play || !vm.playing && hidden_parts::primary_hidden(vm.installed);
         let (label, ic) = if vm.playing {
             (tr!("Stop"), Icon::Stop)
         } else if vm.installed {
@@ -346,9 +351,11 @@ impl CollectionView {
         )
     }
 
-    /// Status selector, favourite and game settings.
-    pub(super) fn focus_status_row(&mut self, vm: &FocusVm, vh: f32, cx: &mut Context<Self>) -> Div {
-        div().flex().items_center().gap(px(6.)).child(self.status_picker(vm, vh, cx)).child(self.action_buttons(vm, cx))
+    /// Status selector, favourite and game settings; `None` when both are hidden.
+    pub(super) fn focus_status_row(&mut self, vm: &FocusVm, vh: f32, cx: &mut Context<Self>) -> Option<Div> {
+        let picker = (!hidden(UiPart::StatusPicker)).then(|| self.status_picker(vm, vh, cx));
+        let buttons = (!hidden(UiPart::ActionButtons)).then(|| self.action_buttons(vm, cx));
+        (picker.is_some() || buttons.is_some()).then(|| div().flex().items_center().gap(px(6.)).children(picker).children(buttons))
     }
 
     pub(super) fn status_picker(&mut self, vm: &FocusVm, vh: f32, cx: &mut Context<Self>) -> Div {
@@ -452,7 +459,7 @@ impl CollectionView {
     }
 
     pub(super) fn left_off_card(&self, key: &SharedString, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.journal.is_for(key) {
+        if !self.journal.is_for(key) || hidden(UiPart::LeftOff) {
             return None;
         }
         let left_off = self.journal.data.as_ref()?.left_off.clone()?;

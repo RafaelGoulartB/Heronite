@@ -129,7 +129,7 @@ impl Systems {
     }
 
     fn add_game(&self, g: &CollectionGame, extras: &mut GameExtras) {
-        if g.launch_kind.as_deref() != Some("emulator") {
+        if g.launch_kind.as_deref() != Some("emulator") && !is_listed_system(g) {
             return;
         }
         let record = g.metadata.as_deref().map_or(&[][..], |m| m.platforms.as_slice());
@@ -156,6 +156,12 @@ impl Systems {
         let live = meta.emulator_id.as_deref().and_then(|id| self.emulators.get(id)).map(String::as_str);
         live.or_else(|| non_empty(meta.emulator_name.as_deref()))
     }
+}
+
+/// A game a store extension lists for a system Heronite does not start it on (a PlayStation game): its
+/// overlay names the system (`platformId`) as an emulated game's does.
+pub(super) fn is_listed_system(g: &CollectionGame) -> bool {
+    g.meta.as_deref().is_some_and(|m| m.source.starts_with("ext:") && concrete_id(m.platform_id.as_deref()).is_some())
 }
 
 fn concrete_id(id: Option<&str>) -> Option<&str> {

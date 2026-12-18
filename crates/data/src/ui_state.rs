@@ -26,9 +26,22 @@ pub struct UiState {
     pub categories: BTreeSet<String>,
     /// Ids of the selected completion statuses. Empty: all games.
     pub statuses: BTreeSet<String>,
+    /// Ids of the picked smart groups, and of the extensions' collections
+    /// (`ext:<extension id>.<collection id>`).
     pub smart_groups: BTreeSet<String>,
     pub systems: Vec<String>,
     pub emulators: Vec<String>,
+    /// The extensions' filters that are on (`[[contributes.filters]]`):
+    /// the value picked of each (`"true"` for a switch), by
+    /// `ext:<extension id>.<filter id>`.
+    pub ext_filters: BTreeMap<String, String>,
+    /// An extension's sort order in place of [`Self::sort`]
+    /// (`ext:<extension id>.<sort id>`, or [`EXT_SORT_LISTED`]); `sort` is
+    /// the order again once it is gone.
+    pub ext_sort: Option<String>,
+    /// The extension's sort order "As listed" took the place of, back once
+    /// it ends ([`Self::sort_as_listed`]); `None`: the built-in sort.
+    pub ext_sort_before_listed: Option<String>,
     /// Colour and pin of each manual category, by name (`categoryLooks`).
     pub category_looks: BTreeMap<String, CategoryLook>,
     pub saved_views: Vec<SavedView>,
@@ -322,6 +335,9 @@ impl Default for UiState {
             smart_groups: BTreeSet::new(),
             systems: Vec::new(),
             emulators: Vec::new(),
+            ext_filters: BTreeMap::new(),
+            ext_sort: None,
+            ext_sort_before_listed: None,
             category_looks: BTreeMap::new(),
             saved_views: Vec::new(),
             views_seeded: false,
@@ -377,6 +393,9 @@ impl UiState {
                 .filter(|(name, _)| !name.trim().is_empty())
                 .filter_map(|(name, v)| Some((name.clone(), CategoryLook::from_value(v).filter(|l| !l.is_plain())?)))
                 .collect();
+        }
+        if state.ext_sort.as_deref() == Some(EXT_SORT_LISTED) {
+            state.ext_sort_before_listed = value.get(EXT_SORT_BEFORE_LISTED_KEY).and_then(Value::as_str).map(str::to_owned);
         }
         let flag = |key: &str| value.get(key).and_then(Value::as_bool).unwrap_or(false);
         state.views_seeded = flag("viewsSeeded");
@@ -485,6 +504,9 @@ impl UiState {
         if !ext_slots.is_empty() {
             doc[EXT_SLOTS_KEY] = Value::Object(ext_slots);
         }
+        if let Some(before) = &self.ext_sort_before_listed {
+            doc[EXT_SORT_BEFORE_LISTED_KEY] = json!(before);
+        }
         doc
     }
 
@@ -535,13 +557,15 @@ impl UiState {
             let obj = doc.as_object_mut().expect("object");
             // Not written when no group is picked (see `ViewFilters::to_value`):
             // the groups picked before would come back on the next start.
-            for key in [SMART_GROUPS_KEY, SYSTEMS_KEY, EMULATORS_KEY] {
+            for key in [SMART_GROUPS_KEY, SYSTEMS_KEY, EMULATORS_KEY, EXT_FILTERS_KEY, EXT_SORT_KEY] {
                 if !known.contains_key(key) {
                     obj.remove(key);
                 }
             }
             // Likewise: optional keys return to absent when reset to default.
-            for optional in [CATEGORY_LOOKS, GRID_COLUMNS_KEY, GRID_GAP_KEY, GRID_DRAWER_MODE_KEY, EXT_SLOTS_KEY] {
+            for optional in
+                [CATEGORY_LOOKS, GRID_COLUMNS_KEY, GRID_GAP_KEY, GRID_DRAWER_MODE_KEY, EXT_SLOTS_KEY, EXT_SORT_BEFORE_LISTED_KEY]
+            {
                 if !known.contains_key(optional) {
                     obj.remove(optional);
                 }
@@ -690,6 +714,65 @@ impl UiState {
         changed
     }
 
+    /// Drops the extensions' filters `keep` rejects (`(id, value)`: one of
+    /// an extension that is gone, or a value it no longer has) and the
+    /// extension's sort order `keep_sort` rejects, from the filters on
+    /// screen and from the saved views. True when one changed.
+    pub fn prune_ext(&mut self, keep: impl Fn(&str, &str) -> bool, keep_sort: impl Fn(&str) -> bool) -> bool {
+        let mut changed = false;
+        if self.ext_sort_before_listed.as_deref().is_some_and(|id| !keep_sort(id)) {
+            self.ext_sort_before_listed = None;
+            changed = true;
+        }
+        let views = std::iter::once((&mut self.ext_filters, &mut self.ext_sort))
+            .chain(self.saved_views.iter_mut().map(|v| (&mut v.filters.ext_filters, &mut v.filters.ext_sort)));
+        for (filters, sort) in views {
+            let before = filters.len();
+            filters.retain(|id, value| keep(id, value));
+            changed |= filters.len() != before;
+            if sort.as_deref().is_some_and(|id| !keep_sort(id)) {
+                *sort = None;
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// Sets the extension's sort order `id` (`None`: the built-in sort,
+    /// [`Self::sort`]). "As listed" keeps the one it takes the place of
+    /// ([`Self::sort_as_listed`]); another forgets it.
+    pub fn set_ext_sort(&mut self, id: Option<&str>) {
+        if id == Some(EXT_SORT_LISTED) {
+            self.sort_as_listed();
+        } else {
+            self.ext_sort = id.map(str::to_owned);
+            self.ext_sort_before_listed = None;
+        }
+    }
+
+    /// Sorts "As listed" ([`EXT_SORT_LISTED`]), keeping the extension's sort
+    /// order it takes the place of for [`Self::end_sort_as_listed`].
+    pub fn sort_as_listed(&mut self) {
+        if self.ext_sort.as_deref() != Some(EXT_SORT_LISTED) {
+            self.ext_sort_before_listed = self.ext_sort.replace(EXT_SORT_LISTED.to_owned());
+        }
+    }
+
+    /// Ends "As listed": the sort it took the place of is back.
+    pub fn end_sort_as_listed(&mut self) {
+        if self.ext_sort.as_deref() == Some(EXT_SORT_LISTED) {
+            self.ext_sort = self.ext_sort_before_listed.take();
+        }
+    }
+
+    /// Sets the value an extension's filter `id` picks (`None`: any).
+    pub fn set_ext_filter(&mut self, id: &str, value: Option<&str>) {
+        match value {
+            Some(v) => self.ext_filters.insert(id.to_owned(), v.to_owned()),
+            None => self.ext_filters.remove(id),
+        };
+    }
+
     /// Selects or clears one smart group of the filter.
     pub fn toggle_smart_group(&mut self, id: &str) {
         if !self.smart_groups.remove(id) {
@@ -730,6 +813,8 @@ impl UiState {
             smart_groups: self.smart_groups.clone(),
             systems: self.systems.clone(),
             emulators: self.emulators.clone(),
+            ext_filters: self.ext_filters.clone(),
+            ext_sort: self.ext_sort.clone(),
             group_by: Some(self.group_by),
             show_hidden: Some(self.show_hidden),
         }
@@ -750,6 +835,9 @@ impl UiState {
         self.smart_groups = view.smart_groups.clone();
         self.systems = view.systems.clone();
         self.emulators = view.emulators.clone();
+        self.ext_filters = view.ext_filters.clone();
+        self.ext_sort = view.ext_sort.clone();
+        self.ext_sort_before_listed = None;
         if let Some(by) = view.group_by {
             self.group_by = by;
         }
@@ -768,6 +856,8 @@ impl UiState {
             && self.categories == view.categories
             && self.statuses == view.statuses
             && self.smart_groups == view.smart_groups
+            && self.ext_filters == view.ext_filters
+            && self.ext_sort == view.ext_sort
             && same_names(&self.systems, &view.systems)
             && same_names(&self.emulators, &view.emulators)
             && self.facet_filters.same_as(&view.facet_filters)
@@ -776,8 +866,9 @@ impl UiState {
     }
 
     /// Filters that hide games (install, "Only" switches, categories,
-    /// statuses, smart groups, systems, emulators and facet values), counted
-    /// one per value.
+    /// statuses, smart groups and the extensions' collections, systems,
+    /// emulators, facet values and the extensions' filters), counted one per
+    /// value.
     pub fn active_filters(&self) -> usize {
         usize::from(self.install_filter != InstallFilter::All)
             + usize::from(self.only.favourites)
@@ -790,6 +881,7 @@ impl UiState {
             + self.systems.len()
             + self.emulators.len()
             + self.facet_filters.len()
+            + self.ext_filters.len()
     }
 
     /// Clears every filter of [`active_filters`](Self::active_filters); the sort stays.
@@ -804,6 +896,7 @@ impl UiState {
         self.smart_groups.clear();
         self.systems.clear();
         self.emulators.clear();
+        self.ext_filters.clear();
     }
 }
 
@@ -822,6 +915,8 @@ pub struct ViewFilters {
     pub smart_groups: BTreeSet<String>,
     pub systems: Vec<String>,
     pub emulators: Vec<String>,
+    pub ext_filters: BTreeMap<String, String>,
+    pub ext_sort: Option<String>,
     /// `None`: the view leaves it as it is.
     pub group_by: Option<GroupBy>,
     /// `None`: the view leaves it as it is.
@@ -881,6 +976,14 @@ impl ViewFilters {
         };
         v.systems = picked(SYSTEMS_KEY);
         v.emulators = picked(EMULATORS_KEY);
+        if let Some(obj) = value.get(EXT_FILTERS_KEY).and_then(Value::as_object) {
+            v.ext_filters = obj
+                .iter()
+                .filter_map(|(id, picked)| Some((id.clone(), picked.as_str().filter(|s| !s.is_empty())?.to_owned())))
+                .filter(|(id, _)| !id.is_empty())
+                .collect();
+        }
+        v.ext_sort = value.get(EXT_SORT_KEY).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
         // `groupByStatus` is how the grouping was stored when it was a toggle.
         v.group_by = value
             .get("groupBy")
@@ -920,6 +1023,12 @@ impl ViewFilters {
         if !self.emulators.is_empty() {
             doc[EMULATORS_KEY] = json!(self.emulators);
         }
+        if !self.ext_filters.is_empty() {
+            doc[EXT_FILTERS_KEY] = json!(self.ext_filters);
+        }
+        if let Some(sort) = &self.ext_sort {
+            doc[EXT_SORT_KEY] = json!(sort);
+        }
         doc
     }
 }
@@ -927,6 +1036,12 @@ impl ViewFilters {
 const SMART_GROUPS_KEY: &str = "smartGroups";
 const SYSTEMS_KEY: &str = "systems";
 const EMULATORS_KEY: &str = "emulators";
+const EXT_FILTERS_KEY: &str = "extFilters";
+const EXT_SORT_KEY: &str = "extSort";
+const EXT_SORT_BEFORE_LISTED_KEY: &str = "extSortBeforeListed";
+/// [`UiState::ext_sort`] of "As listed": the order of the list of the one
+/// extension's collection picked.
+pub const EXT_SORT_LISTED: &str = "listed";
 const CATEGORY_LOOKS: &str = "categoryLooks";
 const GRID_COLUMNS_KEY: &str = "gridColumns";
 const GRID_GAP_KEY: &str = "gridGap";
@@ -944,7 +1059,8 @@ pub struct CategoryLook {
 }
 
 impl CategoryLook {
-    fn from_value(v: &Value) -> Option<Self> {
+    /// A look as `categoryLooks` keeps it; `None` for one that is not an object.
+    pub fn from_value(v: &Value) -> Option<Self> {
         let obj = v.as_object()?;
         let colour = obj.get("colour").and_then(Value::as_str).filter(|c| crate::smart_groups::is_hex_colour(c)).map(str::to_owned);
         let pinned = obj.get("pinned").and_then(Value::as_bool).unwrap_or(false);
@@ -952,7 +1068,7 @@ impl CategoryLook {
         Some(Self { colour, pinned, extra })
     }
 
-    fn to_value(&self) -> Value {
+    pub fn to_value(&self) -> Value {
         let mut obj = self.extra.clone();
         if let Some(c) = &self.colour {
             obj.insert("colour".into(), json!(c));
@@ -977,7 +1093,7 @@ pub struct SavedView {
     pub extra: Map<String, Value>,
 }
 
-const VIEW_KEYS: [&str; 18] = [
+const VIEW_KEYS: [&str; 20] = [
     "name",
     "installFilter",
     "facetFilters",
@@ -993,6 +1109,8 @@ const VIEW_KEYS: [&str; 18] = [
     SMART_GROUPS_KEY,
     SYSTEMS_KEY,
     EMULATORS_KEY,
+    EXT_FILTERS_KEY,
+    EXT_SORT_KEY,
     "groupBy",
     "groupByStatus",
     "showHidden",
@@ -1275,6 +1393,77 @@ mod tests {
         assert_eq!(on_disk["categories"], json!([crate::categories::UNCATEGORIZED, "RPG"]));
         state.clear_facets();
         assert!(!state.facet_filters.is_active());
+    }
+
+    #[test]
+    fn the_extensions_filters_and_sort_are_kept_in_views_and_pruned_when_they_are_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = app_paths(dir.path());
+        let mut state = UiState::default();
+        state.toggle_smart_group("ext:cap.plan");
+        state.set_ext_filter("ext:cap.handheld", Some("verified"));
+        state.set_ext_filter("ext:cap.coop", Some("true"));
+        state.ext_sort = Some("ext:cap.hours".into());
+        assert_eq!(state.active_filters(), 3, "the collection and the two filters");
+        state.saved_views = vec![SavedView::new("Handheld", state.view_filters())];
+        state.save(&paths).unwrap();
+        let loaded = UiState::load(&paths);
+        assert_eq!(loaded, state);
+        assert!(loaded.shows_view(&loaded.saved_views[0].filters));
+        let on_disk = json_store::read_value(&paths.ui_state()).unwrap();
+        assert_eq!(on_disk["smartGroups"], json!(["ext:cap.plan"]));
+        assert_eq!(on_disk["extFilters"], json!({ "ext:cap.coop": "true", "ext:cap.handheld": "verified" }));
+        assert_eq!(on_disk["extSort"], "ext:cap.hours");
+
+        // The extension is gone: what named it goes, on screen and in the views.
+        assert!(state.prune_ext(|id, _| !id.starts_with("ext:cap."), |id| !id.starts_with("ext:cap.")));
+        assert!(state.ext_filters.is_empty() && state.ext_sort.is_none());
+        assert!(state.saved_views[0].filters.ext_filters.is_empty() && state.saved_views[0].filters.ext_sort.is_none());
+        assert!(!state.prune_ext(|_, _| false, |_| false), "nothing more to drop");
+        state.save(&paths).unwrap();
+        let on_disk = json_store::read_value(&paths.ui_state()).unwrap();
+        assert!(on_disk.get("extFilters").is_none() && on_disk.get("extSort").is_none(), "absent again once none is on");
+
+        state.set_ext_filter("ext:cap.coop", Some("true"));
+        state.clear_filters();
+        assert!(state.ext_filters.is_empty(), "Reset clears them with the other filters");
+    }
+
+    #[test]
+    fn as_listed_gives_back_the_sort_it_took_the_place_of() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = app_paths(dir.path());
+        let mut state = UiState::default();
+        state.set_ext_sort(Some("ext:cap.hours"));
+        state.sort_as_listed();
+        state.sort_as_listed();
+        assert_eq!(state.ext_sort.as_deref(), Some(EXT_SORT_LISTED));
+        assert_eq!(state.ext_sort_before_listed.as_deref(), Some("ext:cap.hours"), "as listed again keeps it");
+        state.save(&paths).unwrap();
+        let mut loaded = UiState::load(&paths);
+        assert_eq!(loaded, state, "kept across restarts");
+        loaded.end_sort_as_listed();
+        assert_eq!((loaded.ext_sort.as_deref(), loaded.ext_sort_before_listed.as_deref()), (Some("ext:cap.hours"), None));
+        loaded.save(&paths).unwrap();
+        assert!(json_store::read_value(&paths.ui_state()).unwrap().get("extSortBeforeListed").is_none(), "absent again");
+
+        let mut state = UiState::default();
+        state.sort_as_listed();
+        state.end_sort_as_listed();
+        assert!(state.ext_sort.is_none(), "the built-in sort is back");
+
+        state.set_ext_sort(Some("ext:cap.hours"));
+        state.sort_as_listed();
+        state.set_ext_sort(Some("ext:cap.other"));
+        assert!(state.ext_sort_before_listed.is_none(), "another sort picked forgets it");
+        state.sort_as_listed();
+        state.apply_view(&ViewFilters::default());
+        assert!(state.ext_sort_before_listed.is_none(), "so does a view");
+
+        state.set_ext_sort(Some("ext:cap.hours"));
+        state.sort_as_listed();
+        assert!(state.prune_ext(|_, _| true, |id| !id.starts_with("ext:cap.")), "its extension is gone");
+        assert_eq!((state.ext_sort.as_deref(), state.ext_sort_before_listed.as_deref()), (Some(EXT_SORT_LISTED), None));
     }
 
     #[test]

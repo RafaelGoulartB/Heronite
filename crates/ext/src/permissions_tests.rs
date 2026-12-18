@@ -9,11 +9,11 @@ fn edit(base: &str, from: &str, to: &str) -> Manifest {
 
 #[test]
 fn every_operation_the_broker_answers_is_importable_with_the_right_permissions() {
-    let all = ["library", "http", "files", "store", "launch", "auth", "secrets", "images", "layout", "system"];
+    let all = ["library", "http", "files", "store", "launch", "auth", "secrets", "images", "layout", "system", "downloads", "ext"];
     let mut granted: Vec<String> =
         ["settings", "storage", "data", "ui", "log", "ids", "text", "app", "notify", "assets"].iter().map(|m| (*m).to_owned()).collect();
     granted.extend(all.iter().map(|m| (*m).to_owned()));
-    granted.extend(["fs", "games", "stats"].iter().map(|m| (*m).to_owned()));
+    granted.extend(["fs", "games", "stats", "emulators"].iter().map(|m| (*m).to_owned()));
     for op in crate::ops::OPS {
         assert!(crate::ops::allowed(&granted, op), "{op}");
     }
@@ -224,4 +224,307 @@ fn a_parent_pick_grants_the_chosen_files_folder() {
     assert!(store.handle(&granted.handle).is_some() && store.handle(&file.handle).is_none());
     store.retain_allowed(&own).unwrap();
     assert!(store.handle(&granted.handle).is_none());
+}
+
+#[test]
+fn hidden_parts_are_one_low_line_and_a_new_one_waits_for_the_user() {
+    let base = "api = 1\nid = \"viewer\"\nname = \"Viewer\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n\n[[contributes.hide]]\ntarget = \"action.play\"\n";
+    let both = format!("{base}\n[[contributes.hide]]\ntarget = \"nav.downloads\"\nwhen = \"data.viewer\"\n");
+    let m = parse(&both).unwrap();
+    let items = summary(&m);
+    let hides: Vec<&PermissionItem> = items.iter().filter(|i| i.key.starts_with("ui.hide.")).collect();
+    assert_eq!(hides.iter().map(|i| i.key.as_str()).collect::<Vec<_>>(), ["ui.hide.action.play", "ui.hide.nav.downloads"]);
+    assert!(hides.iter().all(|i| i.kind == ItemKind::Permission && i.level == RiskLevel::Low));
+    assert_eq!(hides[0].title, "Hides parts of Heronite: Play, the Downloads page");
+    let lines = merged(&items);
+    let line = lines.iter().find(|l| l.item.key.starts_with("ui.hide.")).unwrap();
+    assert_eq!((line.keys.len(), line.area), (2, Area::Interface));
+    assert_eq!(risk_level(&m), RiskLevel::Low, "no Sensitive access mark");
+
+    let diff = PermissionDiff::between(&parse(base).unwrap(), &m);
+    assert_eq!(diff.added.iter().map(|i| i.key.as_str()).collect::<Vec<_>>(), ["ui.hide.nav.downloads"]);
+    assert!(diff.needs_approval());
+    let back = PermissionDiff::between(&m, &parse(base).unwrap());
+    assert!(!back.needs_approval(), "showing a part again needs no approval");
+}
+
+#[test]
+fn replaced_pages_are_one_low_line_and_a_new_one_waits_for_the_user() {
+    let base = "api = 1\nid = \"pages\"\nname = \"Pages\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n\n[[contributes.nav_pages]]\nid = \"stats\"\nlabel = \"Stats\"\nsurface = \"stats\"\nreplaces = \"stats\"\n";
+    let both =
+        format!("{base}\n[[contributes.nav_pages]]\nid = \"queue\"\nlabel = \"Queue\"\nsurface = \"queue\"\nreplaces = \"downloads\"\n");
+    let m = parse(&both).unwrap();
+    let items = summary(&m);
+    let replaced: Vec<&PermissionItem> = items.iter().filter(|i| i.key.starts_with("ui.replace.")).collect();
+    assert_eq!(replaced.iter().map(|i| i.key.as_str()).collect::<Vec<_>>(), ["ui.replace.stats", "ui.replace.downloads"]);
+    assert!(replaced.iter().all(|i| i.kind == ItemKind::Permission && i.level == RiskLevel::Low));
+    assert_eq!(replaced[0].title, "Replaces pages of Heronite: Downloads, Statistics");
+    let lines = merged(&items);
+    let line = lines.iter().find(|l| l.item.key.starts_with("ui.replace.")).unwrap();
+    assert_eq!((line.keys.len(), line.area), (2, Area::Interface));
+    assert_eq!(risk_level(&m), RiskLevel::Low, "no Sensitive access mark");
+
+    let diff = PermissionDiff::between(&parse(base).unwrap(), &m);
+    assert_eq!(diff.added.iter().map(|i| i.key.as_str()).collect::<Vec<_>>(), ["ui.replace.downloads"]);
+    assert!(diff.needs_approval());
+    let back = PermissionDiff::between(&m, &parse(base).unwrap());
+    assert!(!back.needs_approval(), "giving a page back needs no approval");
+    let plain = base.replace("replaces = \"stats\"\n", "");
+    assert!(
+        PermissionDiff::between(&parse(&plain).unwrap(), &parse(base).unwrap()).needs_approval(),
+        "an ordinary page that starts replacing one"
+    );
+}
+
+#[test]
+fn nav_tabs_are_a_contribution_that_needs_no_approval() {
+    let base = "api = 1\nid = \"top-bar\"\nname = \"Top bar\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n";
+    let tabs = format!(
+        "{base}\n[[contributes.nav_tabs]]\nid = \"d\"\nroute = \"downloads\"\n[[contributes.nav_tabs]]\nid = \"s\"\nroute = \"stats\"\n"
+    );
+    let m = parse(&tabs).unwrap();
+    let items = summary(&m);
+    let tab = items.iter().find(|i| i.key == "contributes.nav_tabs").unwrap();
+    assert_eq!((tab.kind, tab.level, tab.title.as_str()), (ItemKind::Contribution, RiskLevel::Low, "Adds 2 tabs to the header"));
+    assert_eq!(risk_level(&m), RiskLevel::Low);
+    assert!(!PermissionDiff::between(&parse(base).unwrap(), &m).needs_approval(), "a tab opens a page that is there already");
+}
+
+#[test]
+fn keybindings_are_a_contribution_that_needs_no_approval() {
+    let base = "api = 1\nid = \"keys\"\nname = \"Keys\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n[[contributes.commands]]\nid = \"export\"\nlabel = \"Export\"\n";
+    let keys = format!(
+        "{base}\n[[contributes.keybindings]]\ncommand = \"export\"\nkey = \"ctrl+shift+e\"\n[[contributes.keybindings]]\ncommand = \"export\"\nkey = \"alt+e\"\n"
+    );
+    let m = parse(&keys).unwrap();
+    let items = summary(&m);
+    let item = items.iter().find(|i| i.key == "contributes.keybindings").unwrap();
+    assert_eq!((item.kind, item.level, item.title.as_str()), (ItemKind::Contribution, RiskLevel::Low, "Adds 2 keyboard shortcuts"));
+    assert_eq!(risk_level(&m), RiskLevel::Low);
+    assert!(!PermissionDiff::between(&parse(base).unwrap(), &m).needs_approval(), "a shortcut runs a command the palette has already");
+}
+
+#[test]
+fn searches_are_a_contribution_that_needs_no_approval() {
+    let base = "api = 1\nid = \"wiki\"\nname = \"Wiki\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n";
+    let one = format!("{base}\n[[contributes.search]]\nid = \"wiki\"\nlabel = \"Search the wiki\"\nkeyword = \"wiki\"\n");
+    let m = parse(&one).unwrap();
+    let items = summary(&m);
+    let item = items.iter().find(|i| i.key == "contributes.search").unwrap();
+    assert_eq!(
+        (item.kind, item.level, item.title.as_str()),
+        (ItemKind::Contribution, RiskLevel::Low, "Adds 1 search to the command palette")
+    );
+    assert_eq!(risk_level(&m), RiskLevel::Low);
+    assert!(!PermissionDiff::between(&parse(base).unwrap(), &m).needs_approval(), "a search is given only what is typed after its keyword");
+    let two = format!("{one}\n[[contributes.search]]\nid = \"notes\"\nlabel = \"Notes\"\nkeyword = \"notes\"\n");
+    let items = summary(&parse(&two).unwrap());
+    assert_eq!(items.iter().find(|i| i.key == "contributes.search").unwrap().title, "Adds 2 searches to the command palette");
+}
+
+#[test]
+fn collections_filters_and_sorts_are_contributions_that_need_no_approval() {
+    let base = "api = 1\nid = \"views\"\nname = \"Views\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n\
+                [[data]]\nkey = \"coop\"\nscope = \"game\"\ntype = \"bool\"\n[[data]]\nkey = \"hours\"\nscope = \"game\"\ntype = \"number\"\n";
+    let views = format!(
+        "{base}\n[[contributes.collections]]\nid = \"plan\"\nlabel = \"Plan\"\nfrom = \"plan\"\n\
+         [[contributes.collections]]\nid = \"sale\"\nlabel = \"On sale\"\nfrom = \"sale\"\n\
+         [[contributes.filters]]\nid = \"coop\"\nlabel = \"Co-op\"\nfrom = \"coop\"\n\
+         [[contributes.sorts]]\nid = \"hours\"\nlabel = \"Hours to beat\"\nfrom = \"hours\"\n"
+    );
+    let m = parse(&views).unwrap();
+    let items = summary(&m);
+    let line = |key: &str| {
+        let item = items.iter().find(|i| i.key == key).unwrap();
+        assert_eq!((item.kind, item.level), (ItemKind::Contribution, RiskLevel::Low), "{key}");
+        item.title.clone()
+    };
+    assert_eq!(line("contributes.collections"), "Adds 2 collections to the library's filters");
+    assert_eq!(line("contributes.filters"), "Adds 1 filter to the library's filters");
+    assert_eq!(line("contributes.sorts"), "Adds 1 sort order to the library's sort menu");
+    assert_eq!(risk_level(&m), RiskLevel::Low);
+    assert!(!PermissionDiff::between(&parse(base).unwrap(), &m).needs_approval(), "they read only what the extension publishes already");
+}
+
+const ORGANISER: &str = "api = 1\nid = \"organiser\"\nname = \"Organiser\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n\
+                         [permissions.library]\nread = [\"games\"]\nwrite = [\"categories\", \"status\"]\n";
+
+fn line_of(m: &Manifest, key: &str) -> PermissionItem {
+    summary(m).into_iter().find(|i| i.key == key).unwrap_or_else(|| panic!("no line {key}"))
+}
+
+#[test]
+fn hiding_games_is_sensitive_access_and_waits_for_the_user() {
+    let m =
+        edit(ORGANISER, "read = [\"games\"]\nwrite = [\"categories\", \"status\"]", "read = [\"games\", \"hidden\"]\nwrite = [\"hidden\"]");
+    let hidden = line_of(&m, "library.write.hidden");
+    assert_eq!((hidden.title.as_str(), hidden.level), ("Hides games and shows hidden ones again", RiskLevel::High));
+    assert!(hidden.detail.contains("locked behind a PIN"), "{}", hidden.detail);
+    assert_eq!(risk_level(&m), RiskLevel::High, "the installer marks it Sensitive access");
+    let with_hidden = "read = [\"games\", \"hidden\"]\nwrite = [\"categories\", \"status\", \"hidden\"]";
+    let (keys, needs) = added(ORGANISER, "read = [\"games\"]\nwrite = [\"categories\", \"status\"]", with_hidden);
+    assert!(keys.contains(&"library.write.hidden".to_owned()) && needs, "{keys:?}");
+}
+
+#[test]
+fn remove_from_collection_is_a_medium_line_without_the_sensitive_mark() {
+    let m = edit(ORGANISER, "write = [\"categories\", \"status\"]", "remove = true");
+    let remove = line_of(&m, "library.remove");
+    assert_eq!((remove.title.as_str(), remove.level), ("Opens Remove from Collection for a game", RiskLevel::Medium));
+    assert!(remove.detail.contains("you confirm each one"), "{}", remove.detail);
+    assert_eq!(risk_level(&m), RiskLevel::Medium);
+    assert!(granted_modules(&m).contains(&"games".to_owned()), "remove alone opens the library's module");
+    assert!(m.permissions.keys().contains(&"library.remove".to_owned()), "it may be asked at run time");
+    let (keys, needs) = added(ORGANISER, "write = [\"categories\", \"status\"]", "write = [\"categories\", \"status\"]\nremove = true");
+    assert_eq!((keys.as_slice(), needs), (["library.remove".to_owned()].as_slice(), true));
+}
+
+#[test]
+fn the_library_s_structure_is_a_scope_of_its_own_and_waits_for_the_user() {
+    let m = parse(ORGANISER).unwrap();
+    assert_eq!(line_of(&m, "library.write.categories").title, "Changes games' categories");
+    assert_eq!(line_of(&m, "library.write.status").title, "Changes games' statuses");
+    let with = "write = [\"categories\", \"status\", \"structure\"]";
+    let structure = line_of(&edit(ORGANISER, "write = [\"categories\", \"status\"]", with), "library.write.structure");
+    assert_eq!(
+        (structure.title.as_str(), structure.level),
+        ("Adds, renames and deletes categories, smart categories and statuses", RiskLevel::Medium)
+    );
+    assert!(structure.detail.contains("only from something you click") && structure.detail.contains("undone"), "{}", structure.detail);
+    let (keys, needs) = added(ORGANISER, "write = [\"categories\", \"status\"]", with);
+    assert_eq!((keys.as_slice(), needs), (["library.write.structure".to_owned()].as_slice(), true));
+    assert_eq!(risk_level(&m), RiskLevel::Medium);
+}
+
+#[test]
+fn system_notifications_are_a_low_line_that_waits_for_the_user() {
+    let with = "write = [\"categories\", \"status\"]\n[permissions.ui]\nnotifications = true";
+    let m = edit(ORGANISER, "write = [\"categories\", \"status\"]", with);
+    let line = line_of(&m, "ui.notifications");
+    assert_eq!((line.title.as_str(), line.level), ("Shows system notifications", RiskLevel::Low));
+    assert!(line.detail.contains("at most one every 30 seconds"), "{}", line.detail);
+    assert_eq!(risk_level(&m), RiskLevel::Medium, "no more than the library's lines: no Sensitive access mark");
+    assert!(m.permissions.keys().contains(&"ui.notifications".to_owned()), "it may be asked at run time");
+    let (keys, needs) = added(ORGANISER, "write = [\"categories\", \"status\"]", with);
+    assert_eq!((keys.as_slice(), needs), (["ui.notifications".to_owned()].as_slice(), true));
+}
+
+#[test]
+fn the_download_queue_is_two_low_lines_that_wait_for_the_user() {
+    let base = "api = 1\nid = \"dl\"\nname = \"DL\"\nversion = \"1.0.0\"\nauthor = \"Tests\"\nmain = \"main.js\"\n";
+    let observe = parse(&format!("{base}[permissions.downloads]\nobserve = true\n")).unwrap();
+    let both = parse(&format!("{base}[permissions.downloads]\nobserve = true\ncontrol = true\n")).unwrap();
+    let seen = line_of(&observe, "downloads.observe");
+    assert_eq!((seen.title.as_str(), seen.level), ("Sees what Heronite is downloading and installing, and how far it is", RiskLevel::Low));
+    let control = line_of(&both, "downloads.control");
+    assert_eq!((control.title.as_str(), control.level), ("Pauses and resumes downloads", RiskLevel::Low));
+    assert_eq!(risk_level(&both), RiskLevel::Low, "no Sensitive access mark");
+    assert_eq!(Area::of("downloads.control"), Area::Games);
+    let modules = granted_modules(&observe);
+    assert!(["downloads.list", "downloads.pause", "downloads.resume"].iter().all(|op| crate::ops::allowed(&modules, op)));
+    let none = parse(base).unwrap();
+    assert!(!crate::ops::allowed(&granted_modules(&none), "downloads.list"));
+    // Each one a version starts asking for is held for the user's approval.
+    let added = |old: &Manifest, new: &Manifest| {
+        let diff = PermissionDiff::between(old, new);
+        (diff.added.iter().map(|i| i.key.clone()).collect::<Vec<_>>(), diff.needs_approval())
+    };
+    assert_eq!(added(&none, &observe), (vec!["downloads.observe".to_owned()], true));
+    assert_eq!(added(&observe, &both), (vec!["downloads.control".to_owned()], true));
+    // Either may be asked only when first used.
+    let later = parse(&format!(
+        "{base}[permissions.downloads]\nobserve = true\ncontrol = true\n[permissions.optional]\nlist = [\"downloads.observe\", \"downloads.control\"]\n"
+    ))
+    .unwrap();
+    assert!(summary(&later).iter().filter(|i| i.key.starts_with("downloads.")).all(|i| i.optional));
+}
+
+#[test]
+fn other_extensions_are_one_low_line_each_and_one_more_waits_for_the_user() {
+    let base = "api = 1\nid = \"uses\"\nname = \"Uses\"\nversion = \"1.0.0\"\nauthor = \"Tests\"\nmain = \"main.js\"\n";
+    let both = |read: &str, run: &str| parse(&format!("{base}[permissions.extensions]\nread = [{read}]\nrun = [{run}]\n")).unwrap();
+    let m = both("\"hltb-provider\", \"stats\"", "\"hltb-provider\"");
+    let read = line_of(&m, "extensions.read.stats");
+    assert_eq!(
+        (read.title.as_str(), read.level),
+        ("Reads what these extensions publish for other extensions: hltb-provider, stats", RiskLevel::Low)
+    );
+    assert_eq!(line_of(&m, "extensions.read.hltb-provider").title, read.title, "one line in the installer");
+    let run = line_of(&m, "extensions.run.hltb-provider");
+    assert_eq!((run.title.as_str(), run.level), ("Runs commands of these extensions: hltb-provider", RiskLevel::Low));
+    assert_eq!(risk_level(&m), RiskLevel::Low, "no Sensitive access mark");
+    assert_eq!(merged(&summary(&m)).iter().filter(|i| i.item.title.starts_with("Reads what these")).count(), 1);
+    assert!(crate::ops::allowed(&granted_modules(&m), "ext.run") && crate::ops::allowed(&granted_modules(&m), "data.read"));
+    let reader = both("\"stats\"", "");
+    assert!(!crate::ops::allowed(&granted_modules(&reader), "ext.run"), "no run list, no ext.run");
+
+    let added = |old: &Manifest, new: &Manifest| {
+        let diff = PermissionDiff::between(old, new);
+        (diff.added.iter().map(|i| i.key.clone()).collect::<Vec<_>>(), diff.needs_approval())
+    };
+    let none = parse(base).unwrap();
+    let one = both("\"stats\"", "\"hltb-provider\"");
+    assert!(added(&none, &one).1);
+    // One more id in either list waits for the user; the same ids, or fewer, do not.
+    assert_eq!(
+        added(&one, &both("\"stats\", \"hltb-provider\"", "\"hltb-provider\"")),
+        (vec!["extensions.read.hltb-provider".to_owned()], true)
+    );
+    assert_eq!(added(&one, &both("\"stats\"", "\"hltb-provider\", \"helper\"")), (vec!["extensions.run.helper".to_owned()], true));
+    assert_eq!(added(&one, &both("\"stats\"", "\"hltb-provider\"")), (Vec::new(), false));
+    assert_eq!(added(&one, &both("", "\"hltb-provider\"")), (Vec::new(), false));
+
+    let later = parse(&format!(
+        "{base}[permissions.extensions]\nread = [\"stats\"]\nrun = [\"helper\"]\n[permissions.optional]\nlist = [\"extensions.read\"]\n"
+    ))
+    .unwrap();
+    assert!(line_of(&later, "extensions.read.stats").optional && !line_of(&later, "extensions.run.helper").optional);
+}
+
+const TRACKER: &str = "api = 1\nid = \"tracker\"\nname = \"Tracker\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n\
+                       [permissions.launch]\nobserve = true\n[permissions.background]\nplaying = \"30s\"\n\
+                       [permissions.library]\nread = [\"games\"]\nwrite = [\"achievements\"]\n";
+
+#[test]
+fn a_run_while_playing_is_a_line_as_sensitive_as_while_playing_and_waits_for_the_user() {
+    let m = parse(TRACKER).unwrap();
+    let line = line_of(&m, "background.playing");
+    assert_eq!((line.title.as_str(), line.level), ("Runs every 30 seconds while you play", RiskLevel::Medium));
+    assert_eq!(line.detail, "may use the computer during games");
+    assert_eq!(
+        line.level,
+        line_of(&parse(&ANIKI_HELPER.replace("while_playing = false", "while_playing = true")).unwrap(), "background.while_playing").level
+    );
+    assert!(summary(&m).iter().all(|i| i.key != "background"), "no scheduled run without every");
+    assert_eq!(
+        line_of(&edit(TRACKER, "playing = \"30s\"", "playing = \"2m\""), "background.playing").title,
+        "Runs every 2 minutes while you play"
+    );
+    assert_eq!(
+        line_of(&edit(TRACKER, "playing = \"30s\"", "playing = \"90s\""), "background.playing").title,
+        "Runs every 90 seconds while you play"
+    );
+
+    let later = edit(TRACKER, "playing = \"30s\"\n", "playing = \"30s\"\n[permissions.optional]\nlist = [\"background.playing\"]\n");
+    assert!(line_of(&later, "background.playing").optional);
+
+    let (keys, needs) = added(TRACKER, "playing = \"30s\"\n", "every = \"1h\"\n");
+    assert_eq!((keys.as_slice(), needs), (["background".to_owned()].as_slice(), true));
+    let (keys, needs) =
+        added(&TRACKER.replace("playing = \"30s\"\n", "every = \"1h\"\n"), "every = \"1h\"\n", "every = \"1h\"\nplaying = \"30s\"\n");
+    assert_eq!((keys.as_slice(), needs), (["background.playing".to_owned()].as_slice(), true), "an update that adds it waits");
+    let (keys, needs) = added(TRACKER, "playing = \"30s\"", "playing = \"10s\"");
+    assert_eq!((keys.as_slice(), needs), (["background.playing:10".to_owned()].as_slice(), true), "more often waits too");
+    assert_eq!(added(TRACKER, "playing = \"30s\"", "playing = \"1m\""), (Vec::new(), false));
+}
+
+#[test]
+fn unlocking_while_playing_is_a_low_line_that_waits_for_the_user() {
+    let unlocks = edit(TRACKER, "write = [\"achievements\"]", "write = [\"achievements\", \"unlocks\"]");
+    let line = line_of(&unlocks, "library.write.unlocks");
+    assert_eq!((line.title.as_str(), line.level), ("Unlocks achievements while you play, with Heronite's notice", RiskLevel::Low));
+    assert!(line.detail.contains("only achievements it imported"), "{}", line.detail);
+    let (keys, needs) = added(TRACKER, "write = [\"achievements\"]", "write = [\"achievements\", \"unlocks\"]");
+    assert_eq!((keys.as_slice(), needs), (["library.write.unlocks".to_owned()].as_slice(), true));
+    assert!(unlocks.permissions.keys().contains(&"library.write.unlocks".to_owned()), "it may be asked at run time");
 }

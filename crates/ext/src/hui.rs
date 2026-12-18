@@ -470,6 +470,9 @@ pub enum HuiEffect {
         body: Option<String>,
         #[serde(default)]
         local: bool,
+        /// `"follow"` (`None`) or `"manual"`, as the http host calls take it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        redirect: Option<String>,
     },
     PickFolder {
         pick_id: String,
@@ -1215,8 +1218,11 @@ pub fn validate_effects(effects: &[HuiEffect]) -> Result<(), ExtError> {
     };
     for effect in effects {
         match effect {
-            HuiEffect::Http { request_id, method, url, headers, body, local } => {
+            HuiEffect::Http { request_id, method, url, headers, body, local, redirect } => {
                 ident("request id", request_id)?;
+                if let Some(mode) = redirect {
+                    crate::net_broker::RedirectMode::parse(mode).map_err(|e| ExtError::Hui(format!("effect: {e}")))?;
+                }
                 if !matches!(method.as_str(), "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD") {
                     return bad(format!(
                         "method \"{}\" is not GET, POST, PUT, PATCH, DELETE or HEAD",
@@ -1534,6 +1540,7 @@ mod tests {
         let good = json!([
             { "effect": "http", "request_id": "r1", "method": "GET", "url": "https://api.example.org/x?a=1", "headers": { "Accept": "application/json" } },
             { "effect": "http", "request_id": "r2", "method": "POST", "url": "http://192.168.1.5:8080/x", "local": true, "body": "{}" },
+            { "effect": "http", "request_id": "r3", "method": "GET", "url": "https://api.example.org/auth", "redirect": "manual" },
             { "effect": "pickFolder", "pick_id": "work", "on_result": "picked" },
             { "effect": "pickFile", "pick_id": "archive", "filters": ["zip", "7z"], "on_result": "picked" },
             { "effect": "schedule", "delay_ms": 1000, "action": "tick" },
@@ -1546,7 +1553,7 @@ mod tests {
             { "effect": "moveDir", "move_id": "m1", "src_handle": "h0123", "src_rel": "Game", "dest_handle": "h4567", "dest_name": "Games/Game", "on_progress": "moving", "on_done": "moved" },
             { "effect": "close" },
         ]);
-        assert_eq!(frame_with(good).unwrap().effects.len(), 13);
+        assert_eq!(frame_with(good).unwrap().effects.len(), 14);
         let refused = |effect: Value, why: &str| {
             let e = frame_with(json!([effect.clone()])).unwrap_err().to_string();
             assert!(e.contains(why), "{effect}: expected \"{why}\" in {e}");
@@ -1556,6 +1563,10 @@ mod tests {
         refused(json!({ "effect": "http", "request_id": "r", "method": "GET", "url": "https://u:p@a.org/" }), "https");
         refused(json!({ "effect": "http", "request_id": "r", "method": "GET", "url": "file:///etc/passwd", "local": true }), "http(s)");
         refused(json!({ "effect": "http", "request_id": "bad id", "method": "GET", "url": "https://a.org/" }), "request id");
+        refused(
+            json!({ "effect": "http", "request_id": "r", "method": "GET", "url": "https://a.org/", "redirect": "never" }),
+            "\"follow\" or \"manual\"",
+        );
         refused(
             json!({ "effect": "http", "request_id": "r", "method": "GET", "url": "https://a.org/", "headers": { "X\nY": "1" } }),
             "header",

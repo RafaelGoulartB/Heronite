@@ -31,6 +31,14 @@ pub fn parse_layout(target: LayoutTarget, xml: &str, options: &[&str]) -> Result
     if target == LayoutTarget::Shell {
         check_shell(&tree.widgets())?;
     }
+    if target == LayoutTarget::Card {
+        let n = tree.ext_conditions().len();
+        if n > MAX_CARD_EXT_CONDITIONS {
+            p.warnings.push(format!(
+                "{n} conditions read extension values: each cover reads its game's values in the first {MAX_CARD_EXT_CONDITIONS}, the others read only the values for every game"
+            ));
+        }
+    }
     Ok((tree, p.warnings))
 }
 

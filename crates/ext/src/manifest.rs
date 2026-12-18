@@ -22,6 +22,10 @@ pub const MAX_MEMORY: u64 = 128 * MB;
 pub const MIN_MEMORY: u64 = 8 * MB;
 /// The least time between two background runs.
 pub const MIN_BACKGROUND_EVERY: Duration = Duration::from_secs(15 * 60);
+/// The least time between two runs while a game runs (`playing`).
+pub const MIN_BACKGROUND_PLAYING: Duration = Duration::from_secs(10);
+/// The most time between two runs while a game runs (`playing`).
+pub const MAX_BACKGROUND_PLAYING: Duration = Duration::from_secs(10 * 60);
 /// The fastest rate a manifest may ask for (requests a second).
 pub const MAX_RATE_PER_SECOND: f64 = 10.0;
 
@@ -34,6 +38,8 @@ const MAX_MENU_ITEMS: usize = 16;
 const MAX_DATA: usize = 64;
 const MAX_ENUM_VALUES: usize = 32;
 const MAX_ACTIVATION: usize = 32;
+/// The most ids each list of `[permissions.extensions]` may name.
+const MAX_OTHER_EXTENSIONS: usize = 16;
 
 pub(crate) fn err(msg: impl Into<String>) -> ExtError {
     ExtError::Manifest(msg.into())
@@ -345,6 +351,8 @@ pub enum LibraryReadScope {
     Notes,
     Paths,
     Hidden,
+    /// The user's emulators and their profiles (`emulators.list`), not the games.
+    Emulators,
 }
 
 /// What of the library an extension may change (never what runs a game).
@@ -357,6 +365,28 @@ pub enum LibraryWriteScope {
     Favourite,
     Rating,
     Notes,
+    /// Achievements for games (`games.setAchievements`), kept apart from the
+    /// ones Heronite's own sources read and shown only where they have none.
+    Achievements,
+    /// Unlocks and progress of the achievements the extension imported, while
+    /// a game is played (`games.updateAchievements`), announced as Heronite
+    /// announces its own; only with [`Self::Achievements`].
+    Unlocks,
+    /// Games' play history (`games.addSessions`): past play sessions, the
+    /// time played and when, kept apart from the sessions Heronite records.
+    Playtime,
+    /// Games' pictures (`games.setArt`): covers, backgrounds and logos read
+    /// from a folder the user granted, copied into Heronite's art store.
+    Art,
+    /// Which games are hidden (`games.applyBatch`'s `hidden`): only with
+    /// [`LibraryReadScope::Hidden`] too, and never while the hidden games are
+    /// locked behind a PIN.
+    Hidden,
+    /// The library's own lists (`games.renameCategory`, `deleteCategory`,
+    /// `createSmartGroup`, `deleteSmartGroup`, `createStatus`, and
+    /// `createCategory` as `categories` allows it too), apart from the
+    /// scopes that change games.
+    Structure,
 }
 
 /// What an extension may add to the library.
@@ -378,11 +408,15 @@ pub struct LibraryPermission {
     pub create: Vec<LibraryCreateScope>,
     #[serde(default)]
     pub store: bool,
+    /// `app.removeGame`: opens Heronite's own "Remove from Collection" for a
+    /// game, which the user confirms or cancels.
+    #[serde(default)]
+    pub remove: bool,
 }
 
 impl LibraryPermission {
     pub fn is_empty(&self) -> bool {
-        self.read.is_empty() && self.write.is_empty() && self.create.is_empty() && !self.store
+        self.read.is_empty() && self.write.is_empty() && self.create.is_empty() && !self.store && !self.remove
     }
 }
 
@@ -436,11 +470,17 @@ pub struct ImagesPermission {
     pub palette: bool,
 }
 
-/// `[permissions.background]`.
+/// `[permissions.background]`: `every`, `playing` or both.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BackgroundPermission {
-    pub every: Duration,
+    /// The scheduled run, at least [`MIN_BACKGROUND_EVERY`] apart.
+    pub every: Option<Duration>,
+    /// The scheduled run goes on while a game runs.
     pub while_playing: bool,
+    /// A run while a game runs, this far apart (from
+    /// [`MIN_BACKGROUND_PLAYING`] to [`MAX_BACKGROUND_PLAYING`]); only with
+    /// `[permissions.launch] observe`, as it names the games that run.
+    pub playing: Option<Duration>,
 }
 
 /// `[permissions.ui]`.
@@ -449,6 +489,10 @@ pub struct BackgroundPermission {
 pub struct UiPermission {
     #[serde(default)]
     pub layout: bool,
+    /// `ui.notify` with `system: true` also shows a notification of the
+    /// system's, outside Heronite's window (at most one every 30 seconds).
+    #[serde(default)]
+    pub notifications: bool,
 }
 
 /// `[permissions.system]`.
@@ -457,6 +501,46 @@ pub struct UiPermission {
 pub struct SystemPermission {
     #[serde(default)]
     pub hardware: bool,
+}
+
+/// `[permissions.downloads]`: Heronite's download queue.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DownloadsPermission {
+    /// `downloads.list` and the `downloads.changed` event.
+    #[serde(default)]
+    pub observe: bool,
+    /// `downloads.pause` and `downloads.resume` (only with `observe`).
+    #[serde(default)]
+    pub control: bool,
+}
+
+/// `[permissions.extensions]`: the other extensions it builds on, by id.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExtensionsPermission {
+    /// `data.read`: what these extensions publish with `expose = true`.
+    #[serde(default)]
+    pub read: Vec<String>,
+    /// `ext.run`: the commands these extensions mark `expose = true`.
+    #[serde(default)]
+    pub run: Vec<String>,
+}
+
+impl ExtensionsPermission {
+    pub fn is_empty(&self) -> bool {
+        self.read.is_empty() && self.run.is_empty()
+    }
+}
+
+/// The optional-permission keys that stand for a whole list
+/// (`network.hosts`, `extensions.read`): each entry of the list is a key of
+/// its own under it (`network.hosts.api.example.org`, `extensions.read.<id>`).
+pub const LIST_KEYS: [&str; 3] = ["network.hosts", "extensions.read", "extensions.run"];
+
+/// The list key `key` is an entry of ([`LIST_KEYS`]), if it is one.
+pub fn list_key_of(key: &str) -> Option<&'static str> {
+    LIST_KEYS.into_iter().find(|list| key.strip_prefix(list).is_some_and(|rest| rest.starts_with('.') && rest.len() > 1))
 }
 
 /// `[permissions]`, checked.
@@ -471,6 +555,8 @@ pub struct Permissions {
     pub background: Option<BackgroundPermission>,
     pub ui: UiPermission,
     pub system: SystemPermission,
+    pub downloads: DownloadsPermission,
+    pub extensions: ExtensionsPermission,
     pub optional: Vec<String>,
 }
 
@@ -500,6 +586,9 @@ impl Permissions {
         if self.library.store {
             keys.push("library.store".to_owned());
         }
+        if self.library.remove {
+            keys.push("library.remove".to_owned());
+        }
         for (on, name) in [
             (self.launch.observe, "launch.observe"),
             (self.launch.hook, "launch.hook"),
@@ -509,16 +598,26 @@ impl Permissions {
             (self.auth.oauth, "auth.oauth"),
             (self.images.render, "images.render"),
             (self.images.palette, "images.palette"),
-            (self.background.is_some(), "background"),
+            (self.background.is_some_and(|b| b.every.is_some()), "background"),
             (self.background.is_some_and(|b| b.while_playing), "background.while_playing"),
+            (self.background.is_some_and(|b| b.playing.is_some()), "background.playing"),
             (self.ui.layout, "ui.layout"),
+            (self.ui.notifications, "ui.notifications"),
             (self.system.hardware, "system.hardware"),
+            (self.downloads.observe, "downloads.observe"),
+            (self.downloads.control, "downloads.control"),
         ] {
             if on {
                 keys.push(name.to_owned());
             }
         }
         keys.extend(self.auth.web_login.iter().map(|w| format!("auth.web_login.{}", w.id)));
+        for (list, ids) in [("extensions.read", &self.extensions.read), ("extensions.run", &self.extensions.run)] {
+            if !ids.is_empty() {
+                keys.push(list.to_owned());
+            }
+            keys.extend(ids.iter().map(|id| format!("{list}.{id}")));
+        }
         keys
     }
 
@@ -527,10 +626,11 @@ impl Permissions {
         self.optional.iter().any(|o| o == key)
     }
 
-    /// Whether `key` is asked at run time: listed in `optional`, or one host
-    /// (`network.hosts.<host>`) while `network.hosts` as a whole is listed.
+    /// Whether `key` is asked at run time: listed in `optional`, or one entry
+    /// of a list (`network.hosts.<host>`, `extensions.read.<id>`) while the
+    /// list as a whole is listed.
     pub fn covers_optional(&self, key: &str) -> bool {
-        self.is_optional(key) || (key.starts_with("network.hosts.") && self.is_optional("network.hosts"))
+        self.is_optional(key) || list_key_of(key).is_some_and(|list| self.is_optional(list))
     }
 }
 
@@ -563,6 +663,10 @@ pub struct CommandContribution {
     pub label: String,
     #[serde(default)]
     pub icon: Option<String>,
+    /// Other extensions with this one in `[permissions.extensions] run` may
+    /// run it (`ext.run`).
+    #[serde(default)]
+    pub expose: bool,
 }
 
 /// `[contributes] nav_pages`: a page of its own in the navigation.
@@ -574,6 +678,20 @@ pub struct NavPage {
     #[serde(default)]
     pub icon: Option<String>,
     pub surface: String,
+    /// A page of Heronite ([`heronite_package::ui_parts::Route`], `stats`)
+    /// this page takes the place of while the extension runs: every way to
+    /// that page opens this one. The user can switch it off in Settings →
+    /// Extensions → UI & Activity.
+    #[serde(default)]
+    pub replaces: Option<String>,
+}
+
+impl NavPage {
+    /// The page of Heronite it replaces, once [`parse`] has checked the
+    /// manifest.
+    pub fn replaced(&self) -> Option<heronite_package::ui_parts::Route> {
+        heronite_package::ui_parts::Route::parse(self.replaces.as_deref()?)
+    }
 }
 
 /// `[contributes] game_menu`: an item of a game's context menu.
@@ -656,6 +774,149 @@ pub struct CardBadge {
     pub text: Option<String>,
 }
 
+/// `[[contributes.hide]]`: a part of Heronite's interface the extension
+/// hides while it runs ([`heronite_package::ui_parts`]). The user can show
+/// each one again in Settings → Extensions → UI & Activity.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HideContribution {
+    /// A [`heronite_package::ui_parts::UiPart`] id, `action.play`.
+    pub target: String,
+    /// Hidden only while this holds, read against the extension's own
+    /// global data (never a game's).
+    #[serde(default)]
+    pub when: Option<String>,
+}
+
+impl HideContribution {
+    /// The part, once [`parse`] has checked the manifest.
+    pub fn part(&self) -> Option<heronite_package::ui_parts::UiPart> {
+        heronite_package::ui_parts::UiPart::parse(&self.target)
+    }
+}
+
+/// `[[contributes.nav_tabs]]`: a tab in the header of the desktop window
+/// that opens a page: one of Heronite's ([`heronite_package::ui_parts::Route`])
+/// or one of the extension's own `nav_pages` (`ext:<its id>/<page id>`). The
+/// user can switch each off and order them in Settings → Extensions → UI &
+/// Activity.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NavTab {
+    pub id: String,
+    pub route: String,
+    /// Required for its own page; a page of Heronite has its translated title.
+    #[serde(default)]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub icon: Option<String>,
+    /// Shown only while this holds, read against the extension's own global
+    /// data (never a game's).
+    #[serde(default)]
+    pub when: Option<String>,
+}
+
+impl NavTab {
+    /// The page of Heronite it opens, once [`parse`] has checked the
+    /// manifest; `None` for one of the extension's own pages.
+    pub fn route(&self) -> Option<heronite_package::ui_parts::Route> {
+        heronite_package::ui_parts::Route::parse(&self.route)
+    }
+
+    /// The id of the extension's own page it opens (`ext:<id>/<page id>`).
+    pub fn own_page(&self) -> Option<&str> {
+        self.route.strip_prefix(heronite_package::ui_parts::EXT_ROUTE_PREFIX)?.split_once('/').map(|(_, page)| page)
+    }
+}
+
+/// `[[contributes.keybindings]]`: a keyboard shortcut of the desktop that
+/// runs one of the extension's `commands`, as its palette entry does. `key`
+/// is kept as [`crate::keybinding::Chord::text`] writes it
+/// (`ctrl+alt+shift+<key>`). The user can switch each off in Settings →
+/// Extensions → UI & Activity.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KeyBinding {
+    pub command: String,
+    pub key: String,
+    /// Fires only while this holds, read against the extension's own global
+    /// data (never a game's).
+    #[serde(default)]
+    pub when: Option<String>,
+}
+
+/// `[[contributes.search]]`: a search of the extension's own in the command
+/// palette. Typing `keyword` and a space puts the palette in its scope: what
+/// follows is given to `onSearch` ([`crate::search`]), and its answer is
+/// listed. The user can switch each off in Settings → Extensions → UI &
+/// Activity.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SearchContribution {
+    pub id: String,
+    pub label: String,
+    pub keyword: String,
+    #[serde(default)]
+    pub icon: Option<String>,
+    /// Shown while nothing is typed after the keyword.
+    #[serde(default)]
+    pub placeholder: Option<String>,
+    /// Offered only while this holds, read against the extension's own
+    /// global data (never a game's).
+    #[serde(default)]
+    pub when: Option<String>,
+}
+
+/// `[[contributes.collections]]`: a collection of the desktop Collection's
+/// filters whose games are the list the script publishes under `from`
+/// (`data.publishList`), in its order. The user can switch each off in
+/// Settings → Extensions → UI & Activity.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CollectionContribution {
+    pub id: String,
+    pub label: String,
+    #[serde(default)]
+    pub icon: Option<String>,
+    /// The id of a list of `data.publishList`.
+    pub from: String,
+    /// Offered only while this holds, read against the extension's own
+    /// global data (never a game's).
+    #[serde(default)]
+    pub when: Option<String>,
+}
+
+/// `[[contributes.filters]]`: a filter of the desktop Collection on a
+/// game-scoped `[[data]]` key `from`: a `bool` key is one switch, an `enum`
+/// or `status` key one choice per value. The user can switch each off in
+/// Settings → Extensions → UI & Activity.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilterContribution {
+    pub id: String,
+    pub label: String,
+    pub from: String,
+    /// Offered only while this holds, read against the extension's own
+    /// global data (never a game's).
+    #[serde(default)]
+    pub when: Option<String>,
+}
+
+/// `[[contributes.sorts]]`: a sort order of the desktop Collection on a
+/// game-scoped `number` or `string` `[[data]]` key `from`. The user can
+/// switch each off in Settings → Extensions → UI & Activity.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SortContribution {
+    pub id: String,
+    pub label: String,
+    pub from: String,
+    /// Offered only while this holds, read against the extension's own
+    /// global data (never a game's).
+    #[serde(default)]
+    pub when: Option<String>,
+}
+
 /// When a [`Moment`] happens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -730,6 +991,20 @@ pub struct Contributes {
     pub uri: bool,
     #[serde(default)]
     pub moments: Vec<Moment>,
+    #[serde(default)]
+    pub hide: Vec<HideContribution>,
+    #[serde(default)]
+    pub nav_tabs: Vec<NavTab>,
+    #[serde(default)]
+    pub keybindings: Vec<KeyBinding>,
+    #[serde(default)]
+    pub search: Vec<SearchContribution>,
+    #[serde(default)]
+    pub collections: Vec<CollectionContribution>,
+    #[serde(default)]
+    pub filters: Vec<FilterContribution>,
+    #[serde(default)]
+    pub sorts: Vec<SortContribution>,
 }
 
 impl Contributes {
@@ -772,6 +1047,9 @@ pub struct DataKey {
     pub values: Vec<String>,
     #[serde(default)]
     pub sync: bool,
+    /// Other extensions' scripts with this one in `[permissions.extensions]
+    /// read` may read it (`data.read`). Themes and expressions read every
+    /// value whatever it says.
     #[serde(default)]
     pub expose: bool,
 }
@@ -827,9 +1105,22 @@ pub struct Manifest {
     pub data: Vec<DataKey>,
     pub library: Option<LibraryPlugin>,
     pub settings: SettingsSchema,
+    /// `[translations.<language>]`, checked: the texts Heronite draws from
+    /// the manifest in other languages ([`Self::localized`]).
+    pub translations: crate::translations::Translations,
 }
 
 impl Manifest {
+    /// The manifest as the interface shows it in `language` (a code of
+    /// [`heronite_i18n::Lang::code`]): each text it draws (labels, the
+    /// description, settings' labels...) in that language when
+    /// `[translations]` has it, else in its base language (`pt` for
+    /// `pt-BR`), else as written. Ids, keys, `when` expressions and `name`
+    /// are never translated. The result has no `translations` left.
+    pub fn localized(&self, language: &str) -> Manifest {
+        crate::translations::localized(self, language)
+    }
+
     /// Whether it runs on this system.
     pub fn supports_current_os(&self) -> bool {
         self.platforms.is_empty() || Os::current().is_some_and(|os| self.platforms.contains(&os))
@@ -876,6 +1167,8 @@ struct RawManifest {
     library: Option<LibraryPlugin>,
     #[serde(default)]
     settings: Option<toml::Value>,
+    #[serde(default)]
+    translations: crate::translations::Translations,
 }
 
 #[derive(Deserialize)]
@@ -913,6 +1206,10 @@ struct RawPermissions {
     ui: Option<UiPermission>,
     #[serde(default)]
     system: Option<SystemPermission>,
+    #[serde(default)]
+    downloads: Option<DownloadsPermission>,
+    #[serde(default)]
+    extensions: Option<ExtensionsPermission>,
     #[serde(default)]
     optional: Option<RawOptional>,
 }
@@ -961,9 +1258,12 @@ struct RawAuth {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawBackground {
-    every: String,
+    #[serde(default)]
+    every: Option<String>,
     #[serde(default)]
     while_playing: bool,
+    #[serde(default)]
+    playing: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -1092,10 +1392,13 @@ pub fn parse(text: &str) -> Result<Manifest, ExtError> {
         }
     }
 
-    let contributes = raw.contributes.unwrap_or_default();
-    let permissions = permissions(raw.permissions.unwrap_or_default())?;
+    let mut contributes = raw.contributes.unwrap_or_default();
+    let permissions = permissions(&id, raw.permissions.unwrap_or_default())?;
     let data = check_data(raw.data)?;
-    check_contributes(&contributes, &data)?;
+    check_contributes(&id, &contributes, &data)?;
+    check_keybindings(&mut contributes)?;
+    check_search(&contributes.search)?;
+    crate::library_views::check(&contributes, &data)?;
     if activation.contains(&ActivationEvent::Uri) && !contributes.uri {
         return Err(err("activation.on has uri, but [contributes] uri is not true"));
     }
@@ -1122,8 +1425,9 @@ pub fn parse(text: &str) -> Result<Manifest, ExtError> {
     };
     check_cross(&permissions, &settings, &data)?;
     check_moments(&contributes, &settings)?;
+    let translations = crate::translations::parse(raw.translations)?;
 
-    Ok(Manifest {
+    let mut manifest = Manifest {
         api,
         id,
         name,
@@ -1142,10 +1446,13 @@ pub fn parse(text: &str) -> Result<Manifest, ExtError> {
         data,
         library,
         settings,
-    })
+        translations,
+    };
+    crate::translations::check(&mut manifest)?;
+    Ok(manifest)
 }
 
-fn permissions(raw: RawPermissions) -> Result<Permissions, ExtError> {
+fn permissions(ext_id: &str, raw: RawPermissions) -> Result<Permissions, ExtError> {
     let network = match raw.network {
         Some(n) => {
             if n.hosts.len() > MAX_HOSTS {
@@ -1206,6 +1513,13 @@ fn permissions(raw: RawPermissions) -> Result<Permissions, ExtError> {
     for list in [&mut library.read as &mut dyn SortDedup, &mut library.write, &mut library.create] {
         list.sort_dedup();
     }
+    // Hiding and showing games is for an extension that sees them: one that
+    // could not would probe them, or flip a game it cannot tell is hidden.
+    if library.write.contains(&LibraryWriteScope::Hidden) && !library.read.contains(&LibraryReadScope::Hidden) {
+        return Err(err(
+            "permissions.library write = [\"hidden\"] needs read = [\"hidden\"] too: an extension hides and shows only games it can see",
+        ));
+    }
 
     let auth = match raw.auth {
         Some(a) => {
@@ -1243,13 +1557,44 @@ fn permissions(raw: RawPermissions) -> Result<Permissions, ExtError> {
 
     let background = match raw.background {
         Some(b) => {
-            let every = parse_duration(&b.every).ok_or_else(|| {
-                err(format!("permissions.background.every \"{}\" is not a duration such as \"30m\" or \"1h\"", shown(&b.every)))
-            })?;
-            if every < MIN_BACKGROUND_EVERY {
-                return Err(err(format!("permissions.background.every must be at least {} minutes", MIN_BACKGROUND_EVERY.as_secs() / 60)));
+            if b.every.is_none() && b.playing.is_none() {
+                return Err(err("permissions.background needs every (such as \"1h\"), playing (such as \"30s\") or both"));
             }
-            Some(BackgroundPermission { every, while_playing: b.while_playing })
+            let every = match &b.every {
+                Some(text) => {
+                    let every = parse_duration(text).ok_or_else(|| {
+                        err(format!("permissions.background.every \"{}\" is not a duration such as \"30m\" or \"1h\"", shown(text)))
+                    })?;
+                    if every < MIN_BACKGROUND_EVERY {
+                        return Err(err(format!(
+                            "permissions.background.every must be at least {} minutes",
+                            MIN_BACKGROUND_EVERY.as_secs() / 60
+                        )));
+                    }
+                    Some(every)
+                }
+                None if b.while_playing => {
+                    return Err(err("permissions.background.while_playing is for every: it needs every too (playing runs while you play)"))
+                }
+                None => None,
+            };
+            let playing = match &b.playing {
+                Some(text) => {
+                    let playing = parse_duration(text).ok_or_else(|| {
+                        err(format!("permissions.background.playing \"{}\" is not a duration such as \"30s\" or \"1m\"", shown(text)))
+                    })?;
+                    if !(MIN_BACKGROUND_PLAYING..=MAX_BACKGROUND_PLAYING).contains(&playing) {
+                        return Err(err(format!(
+                            "permissions.background.playing must be from {} seconds to {} minutes",
+                            MIN_BACKGROUND_PLAYING.as_secs(),
+                            MAX_BACKGROUND_PLAYING.as_secs() / 60
+                        )));
+                    }
+                    Some(playing)
+                }
+                None => None,
+            };
+            Some(BackgroundPermission { every, while_playing: b.while_playing, playing })
         }
         None => None,
     };
@@ -1264,10 +1609,25 @@ fn permissions(raw: RawPermissions) -> Result<Permissions, ExtError> {
         background,
         ui: raw.ui.unwrap_or_default(),
         system: raw.system.unwrap_or_default(),
+        downloads: raw.downloads.unwrap_or_default(),
+        extensions: check_extensions(ext_id, raw.extensions.unwrap_or_default())?,
         optional: Vec::new(),
     };
     if permissions.launch.veto && !permissions.launch.hook {
         return Err(err("permissions.launch.veto needs hook = true"));
+    }
+    if permissions.downloads.control && !permissions.downloads.observe {
+        return Err(err("permissions.downloads.control needs observe = true"));
+    }
+    // The run names the games that run, which only `launch.observe` tells.
+    if permissions.background.is_some_and(|b| b.playing.is_some()) && !permissions.launch.observe {
+        return Err(err("permissions.background.playing needs [permissions.launch] observe = true: it names the games that run"));
+    }
+    let writes = &permissions.library.write;
+    if writes.contains(&LibraryWriteScope::Unlocks) && !writes.contains(&LibraryWriteScope::Achievements) {
+        return Err(err(
+            "permissions.library write = [\"unlocks\"] needs \"achievements\" too: it unlocks only achievements the extension imported",
+        ));
     }
     let keys = permissions.keys();
     let mut optional = Vec::new();
@@ -1282,6 +1642,27 @@ fn permissions(raw: RawPermissions) -> Result<Permissions, ExtError> {
     }
     permissions.optional = optional;
     Ok(permissions)
+}
+
+/// `[permissions.extensions]`: valid ids, each once per list, never its own.
+fn check_extensions(ext_id: &str, mut p: ExtensionsPermission) -> Result<ExtensionsPermission, ExtError> {
+    for (name, ids) in [("read", &mut p.read), ("run", &mut p.run)] {
+        let at = format!("permissions.extensions.{name}");
+        if ids.len() > MAX_OTHER_EXTENSIONS {
+            return Err(err(format!("{at} lists more than {MAX_OTHER_EXTENSIONS} extensions")));
+        }
+        for id in ids.iter_mut() {
+            *id = id.trim().to_owned();
+            if !valid_id(id) {
+                return Err(err(format!("{at}: \"{}\" is not an extension id", shown(id))));
+            }
+            if id == ext_id {
+                return Err(err(format!("{at}: \"{id}\" is this extension's own id")));
+            }
+        }
+        unique(&at, ids.iter().map(String::as_str))?;
+    }
+    Ok(p)
 }
 
 trait SortDedup {
@@ -1374,7 +1755,7 @@ fn check_menu(at: &str, items: &[MenuItem], depth: usize) -> Result<(), ExtError
     unique(at, items.iter().map(|i| i.id.as_str()))
 }
 
-fn check_contributes(c: &Contributes, data: &[DataKey]) -> Result<(), ExtError> {
+fn check_contributes(ext_id: &str, c: &Contributes, data: &[DataKey]) -> Result<(), ExtError> {
     if c.commands.len() > MAX_CONTRIBUTIONS {
         return Err(err(format!("contributes.commands lists more than {MAX_CONTRIBUTIONS} entries")));
     }
@@ -1451,7 +1832,169 @@ fn check_contributes(c: &Contributes, data: &[DataKey]) -> Result<(), ExtError> 
         icon(&format!("{at}.icon"), b.icon.as_deref())?;
         opt_line(&format!("{at}.text"), b.text.as_deref(), 24)?;
     }
-    Ok(())
+    check_hide(&c.hide)?;
+    check_replaces(&c.nav_pages, &c.hide)?;
+    check_nav_tabs(ext_id, &c.nav_tabs, &c.nav_pages)
+}
+
+/// Checks each `[[contributes.nav_pages]] replaces`: a page of Heronite that
+/// may be replaced ([`heronite_package::ui_parts::check_replace`]), named by
+/// one page at most, and not also hidden by the same manifest.
+fn check_replaces(pages: &[NavPage], hide: &[HideContribution]) -> Result<(), ExtError> {
+    for p in pages {
+        let Some(replaces) = &p.replaces else { continue };
+        let at = format!("contributes.nav_pages.{}.replaces", p.id);
+        let route = heronite_package::ui_parts::check_replace(&shown(replaces)).map_err(|why| err(format!("{at}: {why}")))?;
+        if let Some(h) = hide.iter().find(|h| h.part().is_some_and(|part| route.part() == Some(part))) {
+            return Err(err(format!(
+                "{at}: \"{}\" is also hidden by contributes.hide (\"{}\"); a page cannot both take the place of a page and hide it",
+                route.id(),
+                h.target
+            )));
+        }
+    }
+    unique("contributes.nav_pages.replaces", pages.iter().filter_map(|p| p.replaces.as_deref()))
+}
+
+fn check_nav_tabs(ext_id: &str, tabs: &[NavTab], pages: &[NavPage]) -> Result<(), ExtError> {
+    use heronite_package::ui_parts::{check_tab, EXT_ROUTE_PREFIX};
+    if tabs.len() > MAX_CONTRIBUTIONS {
+        return Err(err(format!("contributes.nav_tabs lists more than {MAX_CONTRIBUTIONS} tabs")));
+    }
+    for t in tabs {
+        local_id("contributes.nav_tabs.id", &t.id)?;
+        let at = format!("contributes.nav_tabs.{}", t.id);
+        opt_line(&format!("{at}.label"), t.label.as_deref(), 24)?;
+        icon(&format!("{at}.icon"), t.icon.as_deref())?;
+        if t.route.starts_with(EXT_ROUTE_PREFIX) {
+            let own = format!("{EXT_ROUTE_PREFIX}{ext_id}/");
+            let Some(page) = t.route.strip_prefix(&own) else {
+                return Err(err(format!(
+                    "{at}.route: \"{}\" is not one of this extension's pages; a tab opens a page of Heronite or one of its own, {own}<page id>",
+                    shown(&t.route)
+                )));
+            };
+            let Some(own_page) = pages.iter().find(|p| p.id == page) else {
+                let ids: Vec<&str> = pages.iter().map(|p| p.id.as_str()).collect();
+                let has = if ids.is_empty() { "it has none".to_owned() } else { format!("it has {}", ids.join(", ")) };
+                return Err(err(format!("{at}.route: \"{}\" names no page of contributes.nav_pages ({has})", shown(&t.route))));
+            };
+            // Its tab is the replaced page's, which opens it while it replaces it.
+            if let Some(route) = own_page.replaced() {
+                return Err(err(format!(
+                    "{at}.route: the page \"{page}\" takes the place of \"{}\"; name route = \"{}\", whose tab opens it",
+                    route.id(),
+                    route.id()
+                )));
+            }
+            if t.label.is_none() {
+                return Err(err(format!("{at}.label is required for a tab that opens one of the extension's own pages")));
+            }
+        } else if let Err(why) = check_tab(&shown(&t.route)) {
+            let why = if t.route == "collection" {
+                why
+            } else {
+                format!("{why}, or {EXT_ROUTE_PREFIX}{ext_id}/<page id> for one of its own pages")
+            };
+            return Err(err(format!("{at}.route: {why}")));
+        }
+        let when = format!("{at}.when");
+        expression(&when, t.when.as_deref())?;
+        if t.when.as_deref().is_some_and(reads_game) {
+            return Err(err(format!(
+                "{when} reads a game; the header's tabs are the same for every game, so it may read only the extension's data"
+            )));
+        }
+    }
+    unique("contributes.nav_tabs", tabs.iter().map(|t| t.id.as_str()))?;
+    unique("contributes.nav_tabs.route", tabs.iter().map(|t| t.route.as_str()))
+}
+
+const MAX_KEYBINDINGS: usize = 16;
+
+/// Checks `[[contributes.keybindings]]` and keeps each `key` in one order
+/// (`ctrl+alt+shift+<key>`). One of Heronite's own shortcuts
+/// ([`crate::keybinding::RESERVED`]) is not refused here: the list grows
+/// with Heronite, and an installed extension must still load when a later
+/// release takes its key (the shortcut then never fires). `ext check`
+/// refuses it ([`crate::devtools::check`]).
+fn check_keybindings(c: &mut Contributes) -> Result<(), ExtError> {
+    use crate::keybinding::Chord;
+    if c.keybindings.len() > MAX_KEYBINDINGS {
+        return Err(err(format!("contributes.keybindings lists more than {MAX_KEYBINDINGS} shortcuts")));
+    }
+    for (i, b) in c.keybindings.iter_mut().enumerate() {
+        let at = format!("contributes.keybindings[{i}]");
+        let chord = Chord::parse(&shown(&b.key)).map_err(|why| err(format!("{at}.key: {why}")))?;
+        let key = chord.text();
+        if !c.commands.iter().any(|cmd| cmd.id == b.command) {
+            let ids: Vec<&str> = c.commands.iter().map(|cmd| cmd.id.as_str()).collect();
+            let has = if ids.is_empty() { "it has none".to_owned() } else { format!("it has {}", ids.join(", ")) };
+            return Err(err(format!("{at}.command: \"{}\" names no command of contributes.commands ({has})", shown(&b.command))));
+        }
+        let when = format!("{at}.when");
+        expression(&when, b.when.as_deref())?;
+        if b.when.as_deref().is_some_and(reads_game) {
+            return Err(err(format!(
+                "{when} reads a game; a shortcut is the same for every game, so it may read only the extension's data"
+            )));
+        }
+        b.key = key;
+    }
+    unique("contributes.keybindings.key", c.keybindings.iter().map(|b| b.key.as_str()))
+}
+
+/// Checks `[[contributes.search]]` ([`crate::search::check_keyword`] for
+/// each `keyword`).
+fn check_search(searches: &[SearchContribution]) -> Result<(), ExtError> {
+    use crate::search::MAX_SEARCHES;
+    if searches.len() > MAX_SEARCHES {
+        return Err(err(format!("contributes.search lists more than {MAX_SEARCHES} searches")));
+    }
+    for s in searches {
+        local_id("contributes.search.id", &s.id)?;
+        let at = format!("contributes.search.{}", s.id);
+        line(&format!("{at}.label"), &s.label, 60)?;
+        crate::search::check_keyword(&s.keyword).map_err(|why| err(format!("{at}.keyword: {why}")))?;
+        icon(&format!("{at}.icon"), s.icon.as_deref())?;
+        opt_line(&format!("{at}.placeholder"), s.placeholder.as_deref(), 120)?;
+        let when = format!("{at}.when");
+        expression(&when, s.when.as_deref())?;
+        if s.when.as_deref().is_some_and(reads_game) {
+            return Err(err(format!("{when} reads a game; a search is the same for every game, so it may read only the extension's data")));
+        }
+    }
+    unique("contributes.search", searches.iter().map(|s| s.id.as_str()))?;
+    unique("contributes.search.keyword", searches.iter().map(|s| s.keyword.as_str()))
+}
+
+fn check_hide(hide: &[HideContribution]) -> Result<(), ExtError> {
+    if hide.len() > MAX_CONTRIBUTIONS {
+        return Err(err(format!("contributes.hide lists more than {MAX_CONTRIBUTIONS} parts")));
+    }
+    for h in hide {
+        if h.part().is_none() {
+            // Checked as shown, so the error quotes it safely; no part's id
+            // changes by being shown.
+            let why = heronite_package::ui_parts::check(&shown(&h.target)).err().unwrap_or_default();
+            return Err(err(format!("contributes.hide.target: {why}")));
+        }
+        let at = format!("contributes.hide.{}.when", h.target);
+        expression(&at, h.when.as_deref())?;
+        if h.when.as_deref().is_some_and(reads_game) {
+            return Err(err(format!(
+                "{at} reads a game; what is hidden is the same for every game, so it may read only the extension's data"
+            )));
+        }
+    }
+    unique("contributes.hide", hide.iter().map(|h| h.target.as_str()))
+}
+
+/// Whether an expression names a game's flag (`game.installed`), as opposed
+/// to a key that merely ends in `game.`.
+pub(crate) fn reads_game(expr: &str) -> bool {
+    expr.match_indices("game.")
+        .any(|(i, _)| expr[..i].chars().next_back().is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '_' || c == '.')))
 }
 
 fn check_status_binds(settings: &SettingsSchema, data: &[DataKey]) -> Result<(), ExtError> {

@@ -87,6 +87,7 @@ pub fn set_active(theme: Option<Arc<ResolvedTheme>>) {
     if let Some(t) = &theme {
         crate::assets::set_theme_icons(&t.sha256, &t.icons);
     }
+    crate::ui::hidden_parts::set_theme(theme.as_ref().map_or(&[][..], |t| &t.interface.hide));
     *ACTIVE.write().unwrap_or_else(|e| e.into_inner()) = theme;
     EPOCH.fetch_add(1, Ordering::AcqRel);
 }

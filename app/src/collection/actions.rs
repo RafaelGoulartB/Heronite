@@ -80,7 +80,11 @@ impl CollectionView {
         };
         let step = |key: &str| lib.get(key).and_then(|g| self.preparing.get(&g.app_name)).map(|s| s.label());
         let smart = if self.ui.group_by == GroupBy::Category { self.smart_sections() } else { Vec::new() };
-        let mut groups = data::build_groups(&lib, &self.ui, &self.search, &keep, &is_playing, &step, &organize, &smart);
+        let views = self.ext_views.clone();
+        let ext_order = views.order(&self.ui);
+        let rank = ext_order.as_ref().map(|o| move |g: &heronite_data::CollectionGame| o.rank(&g.key));
+        let order = rank.as_ref().map(|rank| heronite_data::collection::RankedOrder { rank, descending: self.ui.sort_descending });
+        let mut groups = data::build_groups(&lib, &self.ui, &self.search, &keep, &is_playing, &step, &organize, &smart, order.as_ref());
         if self.ui.group_by == GroupBy::Category {
             // A manual category's header has its colour's dot, a smart one's the sparkle.
             for g in &mut groups {
@@ -104,6 +108,7 @@ impl CollectionView {
     pub(super) fn keeps_game(&self, g: &heronite_data::CollectionGame, statuses: &[heronite_data::models::CompletionStatus]) -> bool {
         let ui = &self.ui;
         self.in_picked_categories(g)
+            && self.ext_filters_keep(g)
             && (!ui.only.updates || self.update_apps.contains(&g.app_name))
             && (ui.statuses.is_empty()
                 || ui.statuses.contains(&heronite_data::status::resolve_status_id(g.status_raw.as_deref(), statuses)))
@@ -242,9 +247,22 @@ impl CollectionView {
         self.acting_copy(key).map_or_else(|| key.clone(), |g| g.key.clone().into())
     }
 
+    /// Whether the main button of the game under `key` is hidden
+    /// (`action.play`, `action.install`): its shortcuts do nothing then.
+    /// Stop, and cancelling a launch that prepares, stay.
+    pub(super) fn primary_hidden(&self, key: &str) -> bool {
+        if !crate::ui::hidden_parts::any() {
+            return false;
+        }
+        let Some(game) = self.acting_copy(key) else { return false };
+        !self.playing.contains_key(&game.app_name)
+            && !self.preparing.contains_key(&game.app_name)
+            && crate::ui::hidden_parts::primary_hidden(game.installed)
+    }
+
     /// Card play button / focus primary button.
     pub(super) fn primary_action(&mut self, key: &str, cx: &mut Context<Self>) {
-        if self.ask_which_version(key, cx) {
+        if self.primary_hidden(key) || self.ask_which_version(key, cx) {
             return;
         }
         self.play_copy_now(key, cx);
@@ -301,6 +319,12 @@ impl CollectionView {
             if let Err(e) = crate::services::xbox_library::open_store_page(product) {
                 self.show_toast(tr!("Could not open the Microsoft Store: {error}", error = e.to_string()), true, cx);
             }
+            return;
+        }
+        // A store extension's ROM it offers to download: Heronite downloads it in the queue.
+        if !game.installed && crate::services::extensions::has_download_plan(game) {
+            // Through the Collection's subscription: its toasts show, and the library is read again when it ends.
+            self.epic_service(cx).update(cx, |s, cx| s.queue_store_download(game, cx));
             return;
         }
         let result = if game.installed { self.runtime.play(game) } else { self.runtime.install(game) };

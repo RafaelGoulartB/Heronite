@@ -1,6 +1,6 @@
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_achievements::{AchievementGroup, Grade, Section, Source};
+use heronite_achievements::{AchievementGroup, AchievementSet, Grade, Section, Source};
 
 use crate::icons::Icon;
 use crate::theme;
@@ -72,15 +72,33 @@ pub fn grade_label(grade: Grade) -> &'static str {
     }
 }
 
-/// A source's name in the UI: its brand, or "Game files" (translated).
+/// A source's name in the UI: its brand, or "Game files" and "Imported" (translated).
 pub fn source_name(source: Source) -> SharedString {
     match source {
         Source::Local => tr!("Game files").into(),
+        Source::Extension => tr!("Imported").into(),
         other => other.label().into(),
     }
 }
 
+/// Where a set comes from, in the UI: its source's name, with the name of the extension that imported it (the id of one no longer installed).
+pub fn set_source_name(set: &AchievementSet) -> SharedString {
+    match set.source {
+        Source::Extension => tr!("Imported · {name}", name = crate::ui::hui::ext_display_name(&set.external_id)).into(),
+        other => source_name(other),
+    }
+}
+
+/// [`source_chip`] of a set, naming the extension that imported it.
+pub fn set_chip(set: &AchievementSet) -> Div {
+    chip(set.source, set_source_name(set))
+}
+
 pub fn source_chip(source: Source) -> Div {
+    chip(source, source_name(source))
+}
+
+fn chip(source: Source, name: SharedString) -> Div {
     let dot = match source {
         Source::Steam => theme::rgb_a(102, 192, 244, 1.),
         Source::Gog => theme::rgb_a(164, 107, 220, 1.),
@@ -91,6 +109,8 @@ pub fn source_chip(source: Source) -> Div {
         Source::Rpcs3 => theme::rgb_a(112, 128, 232, 1.),
         Source::ShadPs4 => theme::rgb_a(64, 156, 255, 1.),
         Source::Xenia => theme::rgb_a(92, 184, 72, 1.),
+        // Not a store: the accent, like the extensions' own parts.
+        Source::Extension => theme::accent(),
     };
     div()
         .flex()
@@ -104,7 +124,7 @@ pub fn source_chip(source: Source) -> Div {
         .text_size(px(11.))
         .text_color(theme::ink_a(0.78))
         .child(div().size(px(6.)).rounded_full().bg(dot))
-        .child(source_name(source))
+        .child(div().truncate().child(name))
 }
 
 pub fn gold_a(a: f32) -> Hsla {

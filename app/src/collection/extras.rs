@@ -78,8 +78,9 @@ impl CollectionView {
             });
             self.open_dialog(view, cx);
         }
+        // Proton is downloaded in Heronite's own Wine Manager.
         if let Some(page) = self.extras.go_to.take() {
-            self.navigate(page, window, cx);
+            self.navigate_own(page, window, cx);
         }
 
         // A game removed from the Collection leaves the focus panel.
@@ -87,6 +88,7 @@ impl CollectionView {
             if lib.get(&key).is_none() {
                 self.selected = None;
                 self.focus = None;
+                crate::services::extensions::selection_cleared();
             }
         }
 
@@ -402,12 +404,49 @@ impl CollectionView {
                     crate::services::achievements::get(cx).update(cx, |s, cx| s.refresh(&key, cx));
                 }
             }),
-            settings: Rc::new(move |window, cx| {
-                weak.update(cx, |this, cx| this.open_settings_section(crate::pages::settings::Section::Achievements, window, cx)).ok();
+            settings: Rc::new({
+                let weak = weak.clone();
+                move |window, cx| {
+                    weak.update(cx, |this, cx| this.open_settings_section(crate::pages::settings::Section::Achievements, window, cx)).ok();
+                }
+            }),
+            remove_imported: Rc::new(move |window, cx| {
+                weak.update(cx, |this, cx| this.confirm_remove_imported(&k, window, cx)).ok();
             }),
         };
         extras.achievements = Some(achievements::view(body, actions));
         extras
+    }
+
+    /// Asks before removing what an extension imported for the game `key` (its Collection key); its own sources' achievements stay.
+    pub(super) fn confirm_remove_imported(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(game) = self.lib.as_ref().and_then(|lib| lib.get(key)).cloned() else { return };
+        let service_key = crate::services::achievements::key_of(&game.runner, &game.app_name);
+        let set = crate::services::achievements::get(cx)
+            .read(cx)
+            .entry(&service_key)
+            .and_then(|e| e.game.set(heronite_achievements::Source::Extension).cloned());
+        let Some(set) = set else { return };
+        let mut spec = Confirm::new(
+            "remove-imported-achievements",
+            tr!("Remove the imported achievements?"),
+            tr!(
+                "The achievements {name} imported for {game} are removed from Heronite. The game's own achievements stay, and the extension can import them again.",
+                name = crate::ui::hui::ext_display_name(&set.external_id),
+                game = game.title.as_str()
+            ),
+        );
+        spec.confirm = Some(tr!("Remove").into());
+        spec.danger = true;
+        let view = cx.new(|cx| {
+            EpicConfirmDialog::new(
+                spec,
+                move |_, cx| crate::services::achievements::get(cx).update(cx, |s, cx| s.remove_imported(&service_key, cx)),
+                window,
+                cx,
+            )
+        });
+        self.open_dialog(view, cx);
     }
 
     /// "All achievements" of a game (`key` = its Collection key).

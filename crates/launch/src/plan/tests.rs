@@ -331,6 +331,30 @@ fn exe_emulators_run_through_wine() {
 }
 
 #[test]
+fn a_steam_address_opens_through_steam() {
+    // A store extension's `steam` game: no Steam id in its overlay, the address in its entry.
+    let m = LocalGameMeta { source: "ext:psn".into(), ..Default::default() };
+    let mut game = sideload("ext-psn-1", "", "Browser");
+    game.rest.insert("browserUrl".into(), json!("steam://rungameid/620"));
+    let with_steam = if cfg!(windows) {
+        let root = std::path::PathBuf::from(r"C:\fixture\Steam");
+        FakeProbe::new("/h").with_path(&root.join("steam.exe").to_string_lossy()).with_steam_roots(vec![root])
+    } else {
+        FakeProbe::new("/h").with_bin("steam", "/usr/bin/steam")
+    };
+    let plan = |probe: &FakeProbe, game: &GameInfo| {
+        build_plan_with_settings(&ctx(json!({})), probe, game, Some(&m), &settings(json!({})), &Default::default())
+    };
+    let opened = LaunchPlan::SteamUri { app_id: "620".into(), uri: "steam://rungameid/620".into(), extras: Default::default() };
+    assert_eq!(plan(&with_steam, &game), opened);
+    assert_eq!(plan(&FakeProbe::new("/h"), &game), LaunchPlan::Unavailable(crate::steam::not_found_message()));
+    for other in ["steam://rungameid/", "steam://rungameid/6x", "steam://install/620"] {
+        game.rest.insert("browserUrl".into(), json!(other));
+        assert!(plan(&with_steam, &game).unavailable_reason().is_some(), "{other}");
+    }
+}
+
+#[test]
 fn browser_games_build_a_browser_plan_and_validate_url() {
     let probe = FakeProbe::new("/h");
     let c = ctx(json!({}));

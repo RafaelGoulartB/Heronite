@@ -442,6 +442,12 @@ impl CollectionView {
                     self.open_achievements(&key, window, cx);
                 }
             }
+            // The confirmation of "Remove…" of the selected game's imported achievements (none when it has none).
+            "remove-imported" => {
+                if let Some(key) = self.selected.as_ref().map(|k| k.to_string()) {
+                    self.confirm_remove_imported(&key, window, cx);
+                }
+            }
             // The store's install dialog of the selected game.
             "store-install" => {
                 if let Some(key) = self.selected.as_ref().map(|k| k.to_string()) {

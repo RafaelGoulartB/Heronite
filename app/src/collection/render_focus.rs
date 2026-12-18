@@ -49,7 +49,7 @@ fn sized(el: impl IntoElement, slot: Slot, max: f32) -> AnyElement {
 
 impl CollectionView {
     pub(super) fn available_game_widgets(&mut self, vm: &FocusVm, cx: &mut App) -> HashSet<String> {
-        let look = theme::appearance().sections;
+        let look = crate::ui::hidden_parts::sections(theme::appearance().sections);
         let mut avail: HashSet<String> = [
             "game.hero_banner",
             "game.logo",
@@ -103,6 +103,7 @@ impl CollectionView {
         if self.journal.is_for(&vm.key) && self.journal.data.as_ref().is_some_and(|d| d.left_off.is_some()) {
             avail.insert("game.left_off".into());
         }
+        avail.retain(|id| !crate::ui::hidden_parts::widget_hidden(id));
         avail
     }
 

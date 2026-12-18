@@ -4,6 +4,7 @@ pub mod art;
 pub mod confidence;
 pub mod covers;
 pub mod edit;
+pub mod ext_art;
 mod gamedb;
 pub mod hltb;
 pub mod http;

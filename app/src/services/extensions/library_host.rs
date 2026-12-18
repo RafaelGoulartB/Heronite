@@ -12,14 +12,16 @@ use heronite_data::smart_groups::{Facts, SmartGroups};
 use heronite_data::{AppPaths, DataPaths};
 use heronite_ext::hui::Tone;
 use heronite_ext::library_host::{
-    AchievementRecord, GameQuery, GameRecord, GridPolicyPatch, HardwareInfo, LibraryChange, LibraryHost, NamedItem, NotificationRequest,
-    PeriodStats, PermissionRequest, PickRequest, SaveAsRequest, SessionRecord, SideloadSpec, WebLoginRequest,
+    AchievementImport, AchievementRecord, AchievementUpdate, AppInfo, AppMode, ArtGift, ArtOutcome, ColorScheme, CopyRequest, EmulatorInfo,
+    GameQuery, GameRecord, GridPolicyPatch, HardwareInfo, HistoryCount, ImportCount, LibraryChange, LibraryHost, NamedItem, NewSmartGroup,
+    NotificationRequest, PeriodStats, PermissionRequest, PickRequest, PlayHistory, Question, QuestionAnswer, SaveAsRequest, SessionRecord,
+    SideloadSpec, UnlockCount, WebLoginRequest,
 };
 use heronite_ext::store_sync::{StoreGameEntry, StoreSyncReport};
 use heronite_ext::{EventCause, UndoEntry};
 use serde_json::Value;
 
-use super::interaction::{wait, Reply, Unanswered};
+use super::interaction::{wait, Reply, Unanswered, UserWaits};
 use super::{ExtAppAction, GridProposal};
 
 /// How long a write of an extension names it as the cause of the change the next library load sees (the Collection reloads within a few seconds).
@@ -39,21 +41,32 @@ pub(super) const METADATA_FIELDS: &[&str] = &[
     "gameModes",
     "platforms",
     "features",
+    "criticScore",
+    "websites",
+    "ageRatings",
 ];
 
 pub struct AppLibraryHost {
     pub(super) paths: DataPaths,
     /// Where the PIN of the hidden games is kept ([`LibraryHost::hidden_locked`]).
-    app_paths: AppPaths,
+    pub(super) app_paths: AppPaths,
     library: RwLock<Option<Arc<Library>>>,
     actions: UnboundedSender<ExtAppAction>,
     /// `(game key, field)` → the extension that wrote it, and when.
     recent: std::sync::Mutex<HashMap<(String, String), (String, Instant)>>,
+    waits: UserWaits,
 }
 
 impl AppLibraryHost {
     pub fn new(paths: DataPaths, actions: UnboundedSender<ExtAppAction>) -> Self {
-        Self { app_paths: AppPaths::for_data(&paths), paths, library: RwLock::new(None), actions, recent: Default::default() }
+        Self {
+            app_paths: AppPaths::for_data(&paths),
+            paths,
+            library: RwLock::new(None),
+            actions,
+            recent: Default::default(),
+            waits: UserWaits::default(),
+        }
     }
 
     /// Keeps `lib` as the library reads use (every game, hidden ones too: the
@@ -76,18 +89,36 @@ impl AppLibraryHost {
         self.library()?.get(key).cloned().ok_or_else(|| format!("no game {key} in the library"))
     }
 
+    /// Where the host's worker threads send what they ask of the app.
+    pub(super) fn actions(&self) -> UnboundedSender<ExtAppAction> {
+        self.actions.clone()
+    }
+
     pub(super) fn send(&self, action: ExtAppAction) -> Result<(), String> {
         self.actions.unbounded_send(action).map_err(|_| "the app is closing".to_owned())
     }
 
-    /// Asks the interface a question and waits for its answer (at most five minutes): `make` builds the action around the [`Reply`].
-    fn ask<T>(&self, make: impl FnOnce(Reply<T>) -> ExtAppAction) -> Result<Option<T>, String> {
+    /// Asks the interface a question for `ext_id` and waits for its answer (at most five minutes, less when `ext_id` goes away meanwhile: [`LibraryHost::dismiss_user_waits`]): `make` builds the action around the [`Reply`].
+    fn ask<T: Send + 'static>(&self, ext_id: &str, make: impl FnOnce(Reply<T>) -> ExtAppAction) -> Result<Option<T>, String> {
         let (reply, rx) = Reply::channel();
+        let _waiting = self.waits.open(ext_id, &reply);
         self.send(make(reply))?;
         match wait(&rx) {
             Ok(answer) => Ok(Some(answer)),
             Err(Unanswered::Dismissed) => Ok(None),
             Err(Unanswered::TimedOut) => Err("the user did not answer in time".to_owned()),
+        }
+    }
+
+    /// After a change to the library's structure, already written: the
+    /// Collection's view state follows (before the library is read again,
+    /// which drops what names a category or a smart category that is gone),
+    /// then the library is read again. The call succeeded even if the app is
+    /// closing.
+    fn written(&self, ext_id: &str, follow: Option<super::view_follow::ViewFollow>) {
+        let sent = follow.map_or(Ok(()), |f| self.send(ExtAppAction::FollowViews(f))).and_then(|()| self.send(ExtAppAction::ReloadLibrary));
+        if sent.is_err() {
+            log::debug!("extension {ext_id}: its change to the library's categories shows at the next start");
         }
     }
 
@@ -402,6 +433,49 @@ impl LibraryHost for AppLibraryHost {
         self.send(ExtAppAction::Stop(key.to_owned()))
     }
 
+    fn install_game(&self, ext_id: &str, key: &str) -> Result<(), String> {
+        self.game(key)?;
+        let answer = self.ask(ext_id, |reply| ExtAppAction::Install { ext_id: ext_id.to_owned(), key: key.to_owned(), reply })?;
+        answer.unwrap_or_else(|| Err("Heronite could not show the install".to_owned()))
+    }
+
+    fn uninstall_game(&self, ext_id: &str, key: &str) -> Result<(), String> {
+        self.game(key)?;
+        let answer = self.ask(ext_id, |reply| ExtAppAction::Uninstall { ext_id: ext_id.to_owned(), key: key.to_owned(), reply })?;
+        answer.unwrap_or_else(|| Err("Heronite could not show the uninstall".to_owned()))
+    }
+
+    fn running_games(&self) -> Result<Vec<String>, String> {
+        Ok(super::events::running_now())
+    }
+
+    fn downloads(&self) -> Result<heronite_ext::downloads::DownloadQueue, String> {
+        Ok(super::downloads::queue_now())
+    }
+
+    fn pause_downloads(&self, ext_id: &str) -> Result<bool, String> {
+        let queue = super::downloads::queue_now();
+        if queue.queue.is_empty() || queue.state == heronite_ext::downloads::QueueState::Paused {
+            return Ok(false);
+        }
+        self.send(ExtAppAction::PauseDownloads { ext_id: ext_id.to_owned() })?;
+        Ok(true)
+    }
+
+    fn resume_downloads(&self, ext_id: &str) -> Result<bool, String> {
+        // Only a pause of its own: the user's pause is the user's to end.
+        if !super::downloads::queue_now().paused_by(ext_id) {
+            return Ok(false);
+        }
+        self.send(ExtAppAction::ResumeDownloads { ext_id: ext_id.to_owned() })?;
+        Ok(true)
+    }
+
+    fn is_hidden(&self, key: &str) -> bool {
+        // The game alone: no record (categories, ratings) to build for it.
+        self.library().ok().and_then(|lib| lib.get(key).map(|g| g.hidden)).unwrap_or(false)
+    }
+
     fn hidden_locked(&self) -> bool {
         !crate::services::hidden_lock::open(&self.app_paths)
     }
@@ -413,6 +487,28 @@ impl LibraryHost for AppLibraryHost {
         Ok(Some(info.clone()))
     }
 
+    fn list_emulators(&self) -> Result<Vec<EmulatorInfo>, String> {
+        super::store_emulated::list_emulators(&self.paths)
+    }
+
+    fn selected_games(&self) -> Result<Vec<String>, String> {
+        let lib = self.library()?;
+        Ok(super::events::selected_now().into_iter().filter(|key| lib.get(key).is_some()).collect())
+    }
+
+    fn app_info(&self) -> Result<AppInfo, String> {
+        // Each of these is process-wide: readable off the UI thread.
+        let console = crate::console::active();
+        Ok(AppInfo {
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            language: heronite_i18n::current().code().to_owned(),
+            mode: if console { AppMode::Console } else { AppMode::Desktop },
+            scheme: if crate::theme::is_light() { ColorScheme::Light } else { ColorScheme::Dark },
+            os: std::env::consts::OS.to_owned(),
+            route: (!console).then(super::events::shown_route),
+        })
+    }
+
     fn apply_batch(&self, ext_id: &str, label: &str, changes: Vec<LibraryChange>) -> Result<UndoEntry, String> {
         let entry = self.write_batch(ext_id, label, changes)?;
         self.send(ExtAppAction::ReloadLibrary)?;
@@ -420,8 +516,109 @@ impl LibraryHost for AppLibraryHost {
     }
 
     fn undo_batch(&self, ext_id: &str, entry: &UndoEntry) -> Result<(), String> {
-        self.revert_batch(ext_id, entry)?;
+        let reverted = self.revert_batch(ext_id, entry)?;
+        if !reverted.achievements.is_empty() {
+            self.send(ExtAppAction::AchievementsChanged(reverted.achievements))?;
+        }
+        // Before the library is read again, which drops what names a category or a smart category that is gone.
+        for follow in reverted.follows {
+            self.send(ExtAppAction::FollowViews(follow))?;
+        }
         self.send(ExtAppAction::ReloadLibrary)
+    }
+
+    fn set_achievements(&self, ext_id: &str, label: &str, games: Vec<AchievementImport>) -> Result<(UndoEntry, Vec<ImportCount>), String> {
+        let (entry, counts, keys) = self.write_achievements(ext_id, label, games)?;
+        // Written already: the call succeeded even if the app is closing.
+        if !keys.is_empty() && self.send(ExtAppAction::AchievementsChanged(keys)).is_err() {
+            log::debug!("extension {ext_id}: the achievements it imported show at the next start");
+        }
+        Ok((entry, counts))
+    }
+
+    fn update_achievements(
+        &self,
+        ext_id: &str,
+        key: &str,
+        updates: Vec<AchievementUpdate>,
+        may_announce: &mut dyn FnMut() -> bool,
+    ) -> Result<UnlockCount, String> {
+        let running = super::events::running_now().iter().any(|k| k == key);
+        let written = self.write_unlocks(ext_id, key, updates, running, may_announce)?;
+        // Written already: the call succeeded even if the app is closing.
+        if let Some(changed) = written.changed {
+            if self.send(ExtAppAction::AchievementsChanged(vec![changed])).is_err() {
+                log::debug!("extension {ext_id}: the achievements it unlocked show at the next start");
+            }
+        }
+        if let Some((title, unlocks)) = written.announce {
+            let action = ExtAppAction::AchievementsUnlocked { ext_id: ext_id.to_owned(), key: key.to_owned(), title, unlocks };
+            if self.send(action).is_err() {
+                log::debug!("extension {ext_id}: the app is closing, its unlocks are not announced");
+            }
+        }
+        Ok(written.count)
+    }
+
+    fn add_sessions(&self, ext_id: &str, label: &str, games: Vec<PlayHistory>) -> Result<(UndoEntry, Vec<HistoryCount>), String> {
+        let (entry, counts, _) = self.write_history(ext_id, label, games)?;
+        // Written already: the call succeeded even if the app is closing.
+        if !entry.changes.is_empty() && self.send(ExtAppAction::ReloadLibrary).is_err() {
+            log::debug!("extension {ext_id}: the play history it imported shows at the next start");
+        }
+        Ok((entry, counts))
+    }
+
+    fn set_art(&self, ext_id: &str, label: &str, games: Vec<ArtGift>) -> Result<(UndoEntry, Vec<ArtOutcome>), String> {
+        let (entry, outcomes) = self.write_art(ext_id, label, games)?;
+        // Written already: the call succeeded even if the app is closing. The
+        // library read again shows the new pictures (new files, new addresses).
+        if !entry.changes.is_empty() && self.send(ExtAppAction::ReloadLibrary).is_err() {
+            log::debug!("extension {ext_id}: the pictures it gave show at the next start");
+        }
+        Ok((entry, outcomes))
+    }
+
+    fn create_category(&self, ext_id: &str, label: &str, name: &str) -> Result<(UndoEntry, String), String> {
+        let made = self.write_new_category(ext_id, label, name)?;
+        self.written(ext_id, None);
+        Ok(made)
+    }
+
+    fn rename_category(&self, ext_id: &str, label: &str, from: &str, to: &str) -> Result<(UndoEntry, String), String> {
+        let (entry, follow) = self.write_category_rename(ext_id, label, from, to)?;
+        self.written(ext_id, Some(follow));
+        Ok((entry, to.trim().to_owned()))
+    }
+
+    fn delete_category(&self, ext_id: &str, label: &str, name: &str) -> Result<Option<UndoEntry>, String> {
+        let Some((entry, follow)) = self.write_category_delete(ext_id, label, name)? else { return Ok(None) };
+        self.written(ext_id, Some(follow));
+        Ok(Some(entry))
+    }
+
+    fn create_smart_group(&self, ext_id: &str, label: &str, group: NewSmartGroup) -> Result<(UndoEntry, String), String> {
+        let made = self.write_new_smart_group(ext_id, label, group)?;
+        self.written(ext_id, None);
+        Ok(made)
+    }
+
+    fn delete_smart_group(&self, ext_id: &str, label: &str, id: &str) -> Result<Option<UndoEntry>, String> {
+        let Some((entry, follow)) = self.write_smart_group_delete(ext_id, label, id)? else { return Ok(None) };
+        self.written(ext_id, Some(follow));
+        Ok(Some(entry))
+    }
+
+    fn create_status(&self, ext_id: &str, label: &str, name: &str) -> Result<(UndoEntry, NamedItem), String> {
+        let made = self.write_new_status(ext_id, label, name)?;
+        self.written(ext_id, None);
+        Ok(made)
+    }
+
+    fn remove_game(&self, ext_id: &str, key: &str) -> Result<(), String> {
+        self.game(key)?;
+        let answer = self.ask(ext_id, |reply| ExtAppAction::RemoveGame { ext_id: ext_id.to_owned(), key: key.to_owned(), reply })?;
+        answer.unwrap_or_else(|| Err("Heronite could not show Remove from Collection".to_owned()))
     }
 
     fn add_local_game(&self, ext_id: &str, spec: SideloadSpec) -> Result<String, String> {
@@ -431,9 +628,14 @@ impl LibraryHost for AppLibraryHost {
     }
 
     fn sync_store_games(&self, ext_id: &str, store: &str, games: Vec<StoreGameEntry>) -> Result<StoreSyncReport, String> {
+        let covers = games.iter().any(|g| g.cover.is_some());
         let report = self.write_store_games(ext_id, store, games)?;
         if report.added + report.updated > 0 {
             self.send(ExtAppAction::ReloadLibrary)?;
+        }
+        // Fetched afterwards, on their own thread: a sync may list thousands of games.
+        if covers {
+            super::store_covers::synced(self, ext_id);
         }
         Ok(report)
     }
@@ -468,10 +670,20 @@ impl LibraryHost for AppLibraryHost {
 
     fn notify(&self, ext_id: &str, req: NotificationRequest) -> Result<(), String> {
         let error = matches!(req.tone, Tone::Danger | Tone::Warning);
-        self.send(ExtAppAction::Notify { ext_id: ext_id.to_owned(), title: req.title, body: req.message, error })
+        self.send(ExtAppAction::Notify {
+            ext_id: ext_id.to_owned(),
+            title: req.title,
+            body: req.message,
+            error,
+            action: req.action,
+            system: req.system,
+        })
     }
 
     fn navigate(&self, route: &str) -> Result<(), String> {
+        if let Some(key) = route.strip_prefix("game:") {
+            self.game(key)?;
+        }
         self.send(ExtAppAction::Navigate(route.to_owned()))
     }
 
@@ -496,22 +708,39 @@ impl LibraryHost for AppLibraryHost {
     }
 
     fn pick_path(&self, ext_id: &str, req: PickRequest) -> Result<Option<PathBuf>, String> {
-        let answer = self.ask(|reply| ExtAppAction::PickPath { ext_id: ext_id.to_owned(), req, reply })?;
+        let answer = self.ask(ext_id, |reply| ExtAppAction::PickPath { ext_id: ext_id.to_owned(), req, reply })?;
         answer.unwrap_or_else(|| Err("the file chooser could not be shown".to_owned()))
     }
 
     fn save_as(&self, ext_id: &str, req: SaveAsRequest) -> Result<Option<PathBuf>, String> {
-        let answer = self.ask(|reply| ExtAppAction::SaveAs { ext_id: ext_id.to_owned(), req, reply })?;
+        let answer = self.ask(ext_id, |reply| ExtAppAction::SaveAs { ext_id: ext_id.to_owned(), req, reply })?;
         answer.unwrap_or_else(|| Err("the save dialog could not be shown".to_owned()))
     }
 
     fn request_permission(&self, ext_id: &str, req: PermissionRequest) -> Result<bool, String> {
         // Nobody to answer (no window): not allowed this time.
-        Ok(self.ask(|reply| ExtAppAction::RequestPermission { ext_id: ext_id.to_owned(), req, reply })?.unwrap_or(false))
+        Ok(self.ask(ext_id, |reply| ExtAppAction::RequestPermission { ext_id: ext_id.to_owned(), req, reply })?.unwrap_or(false))
+    }
+
+    fn ask_user(&self, ext_id: &str, question: Question) -> Result<QuestionAnswer, String> {
+        // Closed without an answer (the extension went away, the window closed): cancelled.
+        let answer = self.ask(ext_id, |reply| ExtAppAction::AskUser { ext_id: ext_id.to_owned(), question, reply })?;
+        answer.unwrap_or(Ok(QuestionAnswer::Cancelled))
+    }
+
+    fn copy_text(&self, ext_id: &str, req: CopyRequest) -> Result<(), String> {
+        self.send(ExtAppAction::Copy { ext_id: ext_id.to_owned(), text: req.text, label: req.label })
+    }
+
+    fn dismiss_user_waits(&self, ext_id: &str) {
+        let n = self.waits.dismiss(ext_id);
+        if n > 0 {
+            log::info!("extension {ext_id} went away: {n} of its questions to the user were dismissed");
+        }
     }
 }
 
-/// The achievements of `g` as the last read left them (the achievements service keeps them per game on disk): its first source with any.
+/// The achievements of `g` as the last read left them (the achievements service keeps them per game on disk): its first source with any, what an extension imported last (as the app shows them).
 fn achievements_of(paths: &DataPaths, g: &CollectionGame) -> Vec<AchievementRecord> {
     let prefs = heronite_achievements::prefs::read(&heronite_data::AppPaths::for_data(paths));
     let order = heronite_achievements::target::order_of(&heronite_achievements::targets_with(g, &prefs));

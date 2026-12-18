@@ -42,6 +42,14 @@ pub trait HostBroker: Send + Sync {
     fn invocation_ended(&self, ext_id: &str, invocation: u64) {
         let _ = (ext_id, invocation);
     }
+
+    /// A process of `ext_id` goes away (turned off, removed, stopped, killed,
+    /// ended): what its calls wait for from the user (a question, a file
+    /// chooser, a permission) ends now, unanswered, so they return before
+    /// the process's threads are joined.
+    fn dismiss_user_waits(&self, ext_id: &str) {
+        let _ = ext_id;
+    }
 }
 
 static INVOCATIONS: AtomicU64 = AtomicU64::new(0);
@@ -49,6 +57,86 @@ static INVOCATIONS: AtomicU64 = AtomicU64::new(0);
 /// A new invocation id (never `0`): one per request to an extension.
 pub fn next_invocation() -> u64 {
     INVOCATIONS.fetch_add(1, Ordering::SeqCst) + 1
+}
+
+/// How long each running invocation has waited for the user (a file
+/// chooser, a permission prompt, a question), and whether it waits now.
+static USER_WAITS: Mutex<BTreeMap<u64, UserWait>> = Mutex::new(BTreeMap::new());
+
+/// While a request waits for the user, its time limit is checked this often.
+const USER_WAIT_POLL: Duration = Duration::from_millis(250);
+
+#[derive(Default)]
+struct UserWait {
+    waited: Duration,
+    /// When the oldest wait still open began.
+    since: Option<Instant>,
+    open: usize,
+}
+
+/// Held while a host call of `invocation` waits for the user's answer: that
+/// time does not count against the invocation's time limit (the user may
+/// take a minute to choose a folder). Invocation `0` (calls of no request)
+/// has no limit to keep.
+pub struct WaitingForUser(u64);
+
+/// Starts a wait of `invocation` for the user; it ends when the guard drops.
+pub fn waiting_for_user(invocation: u64) -> WaitingForUser {
+    if invocation != 0 {
+        let mut waits = USER_WAITS.lock();
+        let wait = waits.entry(invocation).or_default();
+        if wait.open == 0 {
+            wait.since = Some(Instant::now());
+        }
+        wait.open += 1;
+    }
+    WaitingForUser(invocation)
+}
+
+impl Drop for WaitingForUser {
+    fn drop(&mut self) {
+        let mut waits = USER_WAITS.lock();
+        let Some(wait) = waits.get_mut(&self.0) else { return };
+        wait.open = wait.open.saturating_sub(1);
+        if wait.open == 0 {
+            if let Some(since) = wait.since.take() {
+                wait.waited += since.elapsed();
+            }
+        }
+    }
+}
+
+/// How long `invocation` has waited for the user so far, and whether it
+/// waits now.
+fn user_waited(invocation: u64) -> (Duration, bool) {
+    USER_WAITS
+        .lock()
+        .get(&invocation)
+        .map_or((Duration::ZERO, false), |w| (w.waited + w.since.map_or(Duration::ZERO, |s| s.elapsed()), w.open > 0))
+}
+
+fn forget_user_wait(invocation: u64) {
+    USER_WAITS.lock().remove(&invocation);
+}
+
+/// Waits on `rx` for at most `timeout`, plus whatever time `invocation`
+/// spends waiting for the user meanwhile.
+fn recv_within<T>(rx: &mpsc::Receiver<T>, timeout: Duration, invocation: u64) -> Result<T, mpsc::RecvTimeoutError> {
+    let started = Instant::now();
+    loop {
+        let (waited, waiting) = user_waited(invocation);
+        let left = (timeout + waited).saturating_sub(started.elapsed());
+        let left = if waiting { left.max(USER_WAIT_POLL) } else { left };
+        match rx.recv_timeout(left) {
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                let (waited, waiting) = user_waited(invocation);
+                if !waiting && started.elapsed() >= timeout + waited {
+                    return Err(mpsc::RecvTimeoutError::Timeout);
+                }
+            }
+            other => return other,
+        }
+    }
 }
 
 /// What the supervisor tells whoever persists the circuit breaker
@@ -362,9 +450,15 @@ impl HostProcess {
     }
 }
 
-fn teardown(procs: &[Arc<HostProcess>], graceful: bool) {
+fn teardown(procs: &[Arc<HostProcess>], graceful: bool, broker: &dyn HostBroker) {
     if procs.is_empty() {
         return;
+    }
+    // A call waiting for the user would hold the join below for minutes.
+    // The extension's id names them: another process of it that starts
+    // meanwhile has its questions closed too.
+    for p in procs {
+        broker.dismiss_user_waits(&p.ext_id);
     }
     if graceful {
         for p in procs {
@@ -583,7 +677,7 @@ impl Inner {
             }
         };
         if !retired.is_empty() {
-            teardown(&retired, false);
+            teardown(&retired, false, &*self.broker);
             self.notify(id);
         }
         let spec = match picked? {
@@ -637,7 +731,7 @@ impl Inner {
             outcome
         };
         if let Some(p) = discard {
-            teardown(&[p], true);
+            teardown(&[p], true, &*self.broker);
         }
         self.notify(id);
         result
@@ -699,7 +793,10 @@ impl Inner {
             threads.push(spawn_counted(&self.threads_alive, format!("ext-{}-out", spec.id), move || {
                 read_output(&p, stdout, &call_tx, &weak)
             })?);
-            for i in 0..cfg.call_workers.max(1) {
+            // At least two: a worker waiting for an `ext.run` (one at a time
+            // per extension) leaves another for the calls of the command
+            // another extension runs here meanwhile.
+            for i in 0..cfg.call_workers.max(2) {
                 let (p, rx, broker) = (proc.clone(), call_rx.clone(), self.broker.clone());
                 threads
                     .push(spawn_counted(&self.threads_alive, format!("ext-{}-call{i}", spec.id), move || answer_calls(&p, &rx, &*broker))?);
@@ -708,7 +805,7 @@ impl Inner {
         })();
         proc.threads.lock().extend(threads);
         if let Err(e) = spawned {
-            teardown(&[proc], false);
+            teardown(&[proc], false, &*self.broker);
             return Err(ExtError::Runtime(format!("cannot start its threads: {e}")));
         }
         let activate = HostToGuest::Activate {
@@ -719,18 +816,18 @@ impl Inner {
             ops: crate::ops::ops_for(&spec.granted_modules),
         };
         if let Err(e) = proc.send(&activate, ACTIVATE_BUDGET) {
-            teardown(&[proc], false);
+            teardown(&[proc], false, &*self.broker);
             return Err(ExtError::Runtime(format!("cannot activate it: {e}")));
         }
         match ready_rx.recv_timeout(ACTIVATE_BUDGET + cfg.grace) {
             Ok(Ok((exports, heap))) => Ok((proc, exports, heap)),
             Ok(Err(message)) => {
-                teardown(&[proc], false);
+                teardown(&[proc], false, &*self.broker);
                 Err(ExtError::Script(heronite_package::net::scrub(&message)))
             }
             Err(_) => {
                 proc.kill(Death::Stuck);
-                teardown(&[proc], false);
+                teardown(&[proc], false, &*self.broker);
                 Err(ExtError::Stuck(format!("it did not get ready within {} s", (ACTIVATE_BUDGET + cfg.grace).as_secs())))
             }
         }
@@ -790,8 +887,8 @@ impl Inner {
                 self.changed.notify_all();
             }
         }
-        teardown(&killed, false);
-        teardown(&idle, true);
+        teardown(&killed, false, &*self.broker);
+        teardown(&idle, true, &*self.broker);
         for id in changed {
             self.notify(&id);
         }
@@ -1000,18 +1097,24 @@ impl ExtensionSupervisor {
                 }
             }
         };
-        teardown(&old.into_iter().collect::<Vec<_>>(), true);
+        teardown(&old.into_iter().collect::<Vec<_>>(), true, &*self.inner.broker);
     }
 
     /// Forgets `id`, stopping its process.
     pub fn unregister(&self, id: &str) {
         let old = self.inner.state.lock().exts.remove(id).and_then(|e| e.process);
-        teardown(&old.into_iter().collect::<Vec<_>>(), true);
+        teardown(&old.into_iter().collect::<Vec<_>>(), true, &*self.inner.broker);
         self.inner.changed.notify_all();
     }
 
     pub fn is_registered(&self, id: &str) -> bool {
         self.inner.state.lock().exts.contains_key(id)
+    }
+
+    /// Whether `id` was stopped after failing too often (until
+    /// [`Self::reenable`]).
+    pub fn is_stopped(&self, id: &str) -> bool {
+        self.inner.state.lock().exts.get(id).is_some_and(|e| e.stopped.is_some())
     }
 
     pub fn is_running(&self, id: &str) -> bool {
@@ -1090,7 +1193,8 @@ impl ExtensionSupervisor {
             proc.pending.lock().remove(&req_id);
             return Err(ExtError::Runtime(format!("cannot reach the extension process: {e}")));
         }
-        let mut outcome = rx.recv_timeout(opts.timeout);
+        // The time a host call spends waiting for the user is not counted.
+        let mut outcome = recv_within(&rx, opts.timeout, invocation);
         if outcome.is_err() {
             proc.pending.lock().remove(&req_id);
             // A result the reader sent before the entry went still counts.
@@ -1145,7 +1249,7 @@ impl ExtensionSupervisor {
         }
         if failure.is_some() {
             if let Some(p) = stop {
-                teardown(&[p], true);
+                teardown(&[p], true, &*self.inner.broker);
                 self.inner.changed.notify_all();
             }
             self.inner.notify(id);
@@ -1186,7 +1290,7 @@ impl ExtensionSupervisor {
             }
         };
         if retired {
-            teardown(std::slice::from_ref(proc), false);
+            teardown(std::slice::from_ref(proc), false, &*self.inner.broker);
             self.inner.changed.notify_all();
             self.inner.notify(id);
         }
@@ -1211,7 +1315,7 @@ impl ExtensionSupervisor {
     /// Stops `id`'s process (not a failure).
     pub fn stop(&self, id: &str) {
         let old = self.inner.state.lock().exts.get_mut(id).and_then(|e| e.process.take());
-        teardown(&old.into_iter().collect::<Vec<_>>(), true);
+        teardown(&old.into_iter().collect::<Vec<_>>(), true, &*self.inner.broker);
         self.inner.changed.notify_all();
         self.inner.notify(id);
     }
@@ -1229,7 +1333,7 @@ impl ExtensionSupervisor {
     /// Stops every process (they get a moment to shut down).
     pub fn shutdown_all(&self) {
         let procs: Vec<_> = self.inner.state.lock().exts.values_mut().filter_map(|e| e.process.take()).collect();
-        teardown(&procs, true);
+        teardown(&procs, true, &*self.inner.broker);
         self.inner.changed.notify_all();
     }
 
@@ -1238,6 +1342,18 @@ impl ExtensionSupervisor {
     /// leaked by.
     pub fn live_threads(&self) -> usize {
         self.inner.threads_alive.load(Ordering::SeqCst)
+    }
+}
+
+/// `ext.run` runs the command as the palette does: `onCommand`, with a
+/// command's limits, counted for the extension that runs it.
+impl crate::broker::ExtRunner for ExtensionSupervisor {
+    fn run_command(&self, ext_id: &str, payload: Value, invocation: u64) -> Result<Value, ExtError> {
+        self.invoke_as(ext_id, "onCommand", payload, InvokeOptions::command(), invocation)
+    }
+
+    fn is_stopped(&self, ext_id: &str) -> bool {
+        ExtensionSupervisor::is_stopped(self, ext_id)
     }
 }
 
@@ -1252,6 +1368,7 @@ impl Drop for InvocationEnd {
     fn drop(&mut self) {
         self.proc.invocations.lock().remove(&self.req_id);
         self.broker.invocation_ended(&self.proc.ext_id, self.invocation);
+        forget_user_wait(self.invocation);
     }
 }
 

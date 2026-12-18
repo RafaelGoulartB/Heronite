@@ -6,7 +6,7 @@ use futures::channel::mpsc::{unbounded, UnboundedReceiver, UnboundedSender};
 use futures::StreamExt;
 use gpui_kit::*;
 use heronite_data::library::Library;
-use heronite_ext::{EventCause, ExtEvent};
+use heronite_ext::{AppMode, EventCause, ExtEvent};
 
 use super::{extensions_started, lifecycle, ExtensionsService, STARTUP_DELAY};
 
@@ -27,8 +27,98 @@ struct SelectionSlot {
 
 static SELECTION: Mutex<SelectionSlot> = Mutex::new(SelectionSlot { latest: None, wake: None });
 
+/// What the Collection shows, as `app.info` and `games.selected` read it on
+/// the broker's threads (they cannot ask the views).
+struct Shown {
+    /// The route of the desktop page on screen; empty for the Collection.
+    route: String,
+    /// The focused game.
+    focused: Option<String>,
+    /// The multi-selection, in the order the games were picked.
+    picked: Vec<String>,
+}
+
+static SHOWN: Mutex<Shown> = Mutex::new(Shown { route: String::new(), focused: None, picked: Vec::new() });
+
+fn shown() -> std::sync::MutexGuard<'static, Shown> {
+    SHOWN.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The route of the desktop page on screen (`collection`, `stats`, `ext:<id>/<page>`).
+pub(super) fn shown_route() -> String {
+    let route = shown().route.clone();
+    if route.is_empty() {
+        crate::pages::Page::Collection.route()
+    } else {
+        route
+    }
+}
+
+/// The games selected in the Collection now: the multi-selection, else the focused game.
+pub(super) fn selected_now() -> Vec<String> {
+    let s = shown();
+    if s.picked.is_empty() {
+        s.focused.iter().cloned().collect()
+    } else {
+        s.picked.clone()
+    }
+}
+
+/// The games running now, as `launch.running` reads them on the broker's
+/// threads: those `game.started` told and `game.stopped` did not yet.
+static RUNNING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+/// The game `key` runs now (`game.started`), or ended (`game.stopped`).
+/// Kept also before the extensions start, so one started later reads it.
+pub fn game_running(key: &str, running: bool) {
+    let mut set = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
+    if running {
+        set.insert(key.to_owned());
+    } else {
+        set.remove(key);
+    }
+}
+
+/// The keys of the games running now, in key order.
+pub(super) fn running_now() -> Vec<String> {
+    RUNNING.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned().collect()
+}
+
+/// The Collection's focused game is gone (Esc, or console mode moved off every game).
+pub fn selection_cleared() {
+    shown().focused = None;
+}
+
+/// The Collection's multi-selection is now `keys` (empty: none).
+pub fn picked_changed(keys: &[impl AsRef<str>]) {
+    shown().picked = keys.iter().map(|k| k.as_ref().to_owned()).collect();
+}
+
+/// The desktop now shows the page of `route` (`page.changed`, when it is another page).
+pub fn page_changed(cx: &mut App, route: String) {
+    {
+        let mut s = shown();
+        let now = if route == crate::pages::Page::Collection.route() { String::new() } else { route.clone() };
+        if s.route == now {
+            return;
+        }
+        s.route = now;
+    }
+    let Some(service) = extensions_started(cx) else { return };
+    service.update(cx, |s, cx| s.dispatch_event(ExtEvent::PageChanged { route }, cx));
+}
+
+/// The user entered (`console`) or left console mode (`mode.changed`); either way the desktop's page is the Collection.
+pub fn mode_changed(cx: &mut App, console: bool) {
+    shown().route.clear();
+    let Some(service) = extensions_started(cx) else { return };
+    let mode = if console { AppMode::Console } else { AppMode::Desktop };
+    service.update(cx, |s, cx| s.dispatch_event(ExtEvent::ModeChanged { mode }, cx));
+}
+
 /// The Collection selected the game `key` (`selection.changed`, once it rests).
 pub fn selection_changed(key: &str) {
+    shown().focused = Some(key.to_owned());
     let mut slot = SELECTION.lock().unwrap_or_else(|e| e.into_inner());
     if slot.latest.as_deref() == Some(key) {
         return;
@@ -40,9 +130,9 @@ pub fn selection_changed(key: &str) {
 }
 
 /// New achievements unlocked in the game `key` (`achievement.unlocked`): `(id, name)` each.
-pub fn achievements_unlocked(cx: &mut App, key: &str, unlocks: &[(String, String)]) {
+pub fn achievements_unlocked(cx: &mut App, key: &str, unlocks: &[(String, String)], by: Option<&str>) {
     let Some(service) = extensions_started(cx) else { return };
-    service.update(cx, |s, cx| s.achievements_unlocked(key, unlocks, cx));
+    service.update(cx, |s, cx| s.achievements_unlocked(key, unlocks, by, cx));
 }
 
 fn short(text: &str) -> String {
@@ -99,9 +189,10 @@ impl ExtensionsService {
     }
 
     /// New unlocks of the game `key`.
-    fn achievements_unlocked(&mut self, key: &str, unlocks: &[(String, String)], cx: &mut Context<Self>) {
+    fn achievements_unlocked(&mut self, key: &str, unlocks: &[(String, String)], by: Option<&str>, cx: &mut Context<Self>) {
         for (id, name) in unlocks.iter().take(MAX_UNLOCKS) {
-            let event = ExtEvent::AchievementUnlocked { key: key.to_owned(), achievement_id: short(id), name: short(name) };
+            let by = by.map(str::to_owned);
+            let event = ExtEvent::AchievementUnlocked { key: key.to_owned(), achievement_id: short(id), name: short(name), by };
             self.dispatch_event(event, cx);
         }
     }
@@ -250,10 +341,10 @@ pub(super) fn library_changes(old: &Library, new: &Library, cause_of: &dyn Fn(&s
             note(cause_of(&g.key, "title"), &g.key, "title");
         }
         if o.hidden != g.hidden {
-            note(EventCause::User, &g.key, "hidden");
+            note(cause_of(&g.key, "hidden"), &g.key, "hidden");
         }
         if o.playtime_minutes != g.playtime_minutes || o.last_played != g.last_played {
-            note(EventCause::User, &g.key, "playtime");
+            note(cause_of(&g.key, "playtime"), &g.key, "playtime");
         }
         match (o.installed, g.installed) {
             (false, true) => out.push(ExtEvent::GameInstalled { key: g.key.clone() }),
@@ -337,5 +428,21 @@ mod tests {
         assert_eq!(changes(&before, &after), [hidden()]);
         hide(&paths, false);
         assert_eq!(changes(&after, &Library::load_with(&paths, true).unwrap()), [hidden()]);
+    }
+
+    #[test]
+    fn a_play_time_an_extension_wrote_is_told_as_its_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = two_games(dir.path());
+        let before = Library::load_with(&paths, true).unwrap();
+        heronite_data::playtime::set_playtime_minutes(&paths, "Shown", 90.0).unwrap();
+        let after = Library::load_with(&paths, true).unwrap();
+        let cause = |_: &str, field: &str| if field == "playtime" { EventCause::Ext("migrate".into()) } else { EventCause::User };
+        let changed = ExtEvent::GamesChanged {
+            keys: vec!["sideload_Shown".into()],
+            changed: vec!["playtime".into()],
+            cause: EventCause::Ext("migrate".into()),
+        };
+        assert_eq!(library_changes(&before, &after, &cause), [changed], "the broker does not send it back to the extension that wrote it");
     }
 }

@@ -67,9 +67,9 @@ New optional features, extra metadata sources, and visual overhauls usually fit 
 
 | Crate | Role |
 |---|---|
-| `heronite-package` | Shared packaging primitives for all add-ons: ID validation, safe zip extraction, atomic installs, catalogue index handling, URL/host rules, and revocation. |
+| `heronite-package` | Shared packaging primitives for all add-ons: ID validation, safe zip extraction, atomic installs, catalogue index handling, URL/host rules, revocation, and the interface parts a theme or extension may hide plus the page route names header tabs open (`ui_parts`). |
 | `heronite-ext-runtime` | Sandboxed QuickJS (`rquickjs`) engine: one-shot and persistent event-loop modes, in-memory module loader, HTML/XML parsers, and stdio RPC protocol. No GPUI, network, or filesystem access. |
-| `heronite-ext` | General extensions (`extension.toml`): manifest/settings schema, capability permissions & grants, out-of-process supervisor (`bwrap`/JobObject + watchdog), confined file handles, KV SQLite, HUI AST, and `LibraryHost`. |
+| `heronite-ext` | General extensions (`extension.toml`): manifest/settings schema, capability permissions & grants, out-of-process supervisor (`bwrap`/JobObject + watchdog), confined file handles, KV SQLite, HUI AST, published data (`ExtDataStore`), and `LibraryHost`. Store extensions' ROM downloads and server covers (`store_download`: Heronite downloads through the extension's brokers, the secret only to the plan URL's origin, into a `.part` file inside a read-write grant), imported achievements, play history, pictures and library structure, the download queue for extensions (`downloads`), and one extension reading or running what another exposes (`data.read`, `ext.run`). |
 | `heronite-metadata-ext` | Community metadata sources (`source.toml` + `source.js`) executed in the QuickJS sandbox and plugged directly into `heronite-metadata`'s registry. |
 | `heronite-themes` | Desktop themes (`theme.toml`, XML layouts, WCAG contrast guard, crash guard) and console theme packages. |
 
@@ -94,14 +94,14 @@ New optional features, extra metadata sources, and visual overhauls usually fit 
 | `assets.rs`, `icons.rs`, `images.rs`, `language.rs` | Embedded assets, SVG icon registry, GPU texture cache (`ImageStore`), live language switching. |
 | `system/` | Window/quit/launch lifecycle (`hub/`), CLI, single instance, tray icon/menu, notifications, shortcuts, UI scaling, desktop colours, extension start guard. |
 | `services/` | Long-lived GPUI global entities shared across views: store/download queues (`downloads/`, `clients/`, `steam_library/`, `xbox_library`, `launcher_imports`), launch & media (`session`, `replay`, `compression`, `proton_setup`), library/system (`achievements/`, `sync/`, `mods/`, `update/`, `upkeep`, `sunshine/`, `install_health`, `game_folders`), and add-ons (`extensions/`, `themes`). |
-| `collection/` | Main library view (`CollectionView`): list, Focus and Grid views, View/filter menu, smart groups, multi-select dock, journal, context menu, command palette, welcome/onboarding, and desktop controller navigation. |
+| `collection/` | Main library view (`CollectionView`): list, Focus and Grid views, View/filter menu, smart groups, multi-select dock, journal, context menu, command palette, welcome/onboarding, and desktop controller navigation. Extensions add header tabs (`nav_tabs`), keyboard shortcuts tried after Heronite's own (`ext_keys`), collections, filters and sort orders gathered once per change of their published data (`ext_views`), and palette searches behind a keyword (`palette/ext_search`). |
 | `console/` | Controller-first TV/couch mode: themes, layouts, shelves, gamepad input, and summon-from-anywhere flow. |
 | `overlay/` | In-game overlay panel, media/audio/notes/achievements tabs, toast notices, and platform surfaces (Wayland layer-shell / Windows topmost window). |
 | `quick_launch/` | Standalone command-palette launcher window (`--quick-launch` / global hotkey). |
 | `diagnosis/` | Launch failure diagnosis gathering, fix application, and user-facing explanations. |
 | `dialogs/` | Modal dialogs and right-hand drawers (`DialogEvent`), including game settings, metadata tools, covers, add-ons gallery/installer, mods, save backups, and onboarding. |
 | `pages/` | Full-screen `☰` pages (`PageEvent`): Settings, Statistics, Downloads, Stores, Store Clients, Wine Manager, Emulators, and extension-provided pages. |
-| `ui/` | Shared glass UI primitives (`controls`, `fields`, `dialog`, `dropdown`, `glass`, `scrollbar`, `colour_picker`, `window_area`, `hui/`). |
+| `ui/` | Shared glass UI primitives (`controls`, `fields`, `dialog`, `dropdown`, `glass`, `scrollbar`, `colour_picker`, `window_area`, `hui/`), plus `hidden_parts` (what a theme's `[interface] hide` and the running extensions' `[[contributes.hide]]` take away, less what the user showed again: a 64-bit set read with one atomic load) and `replaced_pages` (an extension's page standing in for one of Heronite's). |
 | `theme/` | Colour, font, layout, and glass tokens; dark/light/custom/system schemes and runtime appearance state. |
 
 ## Key patterns and invariants
@@ -113,6 +113,7 @@ New optional features, extra metadata sources, and visual overhauls usually fit 
 - **Safe shutdown.** `system/hub/quit.rs` is the single quit path (window, tray, signals): checkpoints playtime, pauses downloads, releases tray/socket, and leaves running game process groups alive.
 - **Signed updates.** `heronite-update` verifies the minisign signature on `SHA256SUMS.minisig` before checking file hashes, swapping AppImages atomically or delegating to the system package manager / Windows installer.
 - **Crash recovery for add-ons.** `system/start_guard.rs` disables general extensions automatically on the next launch if Heronite does not stay up after starting; desktop themes have their own crash guard in `services/themes.rs`. Starting with `--safe-mode` skips general extensions and the desktop theme for that run (metadata sources and console themes still run).
+- **Extensions change the interface without costing it.** Hidden parts, header tabs, shortcuts, palette searches, replaced pages and an extension's collections, filters and sorts are recomputed when the extensions, their published data, the theme or the user's switches change, never per frame or per game; with no extension installed nothing of them runs. They all go away when the extension is turned off, stops after errors, or in safe mode, while the user's own picks of them stay saved for the next run.
 - **Debug hooks.** `HERONITE_DEBUG_*` variables open specific screens or states on startup for reproducible screenshots via `scripts/shot.sh`.
 
 ## Tests

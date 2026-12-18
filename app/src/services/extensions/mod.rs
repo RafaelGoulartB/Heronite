@@ -1,10 +1,14 @@
 // The extensions dialog, Settings → Extensions and the HUI renderers use most of this.
 #![allow(dead_code, reason = "the API of the extensions dialog, Settings → Extensions and the HUI renderers")]
 
+mod achievements_write;
+mod art_write;
 mod boot;
 mod data;
 mod dev;
+mod downloads;
 mod events;
+mod history_write;
 mod interaction;
 mod launch;
 mod library_host;
@@ -13,8 +17,14 @@ mod lifecycle;
 mod lists;
 mod off;
 mod revocations;
+mod search;
 mod settings;
+mod store_covers;
+mod store_download;
+mod store_emulated;
+mod structure_write;
 mod surfaces;
+mod view_follow;
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -27,18 +37,22 @@ use futures::StreamExt;
 use gpui_kit::*;
 use heronite_data::ui_state::{DrawerMode, GridGap};
 use heronite_data::DataPaths;
-use heronite_ext::library_host::{GridPolicyPatch, PermissionRequest, PickRequest, SaveAsRequest, WebLoginRequest};
+use heronite_ext::library_host::{
+    GridPolicyPatch, NotificationAction, PermissionRequest, PickRequest, Question, QuestionAnswer, SaveAsRequest, WebLoginRequest,
+};
 use heronite_ext::manifest::Manifest;
 use heronite_ext::permissions::{self, PermissionItem};
 use heronite_ext::store::InstallRecord;
 use heronite_ext::supervisor::{ActivityStats, ExtStatus, SupervisorConfig};
 use heronite_ext::{ExtManager, OsSecretBackend, RiskLevel};
+use heronite_i18n::tr;
 use heronite_package::revocation::RevokedEntry;
 use serde_json::Value;
 
-pub use data::{epoch, theme_data};
+pub use data::{epoch, game_theme_data, scope_epochs, theme_data};
 pub use dev::{dev_folders, set_dev_folders};
-pub use events::{achievements_unlocked, selection_changed};
+pub use downloads::{downloads_changed, downloads_watched};
+pub use events::{achievements_unlocked, game_running, mode_changed, page_changed, picked_changed, selection_changed, selection_cleared};
 pub use interaction::Reply;
 pub use launch::before_launch;
 pub use library_host::AppLibraryHost;
@@ -47,7 +61,12 @@ pub use lists::{Inspected, ListsState};
 pub use off::{any_enabled, off_for_this_run, set_off_for_this_run, OffExt, OffReason, DISABLE_ENV};
 #[allow(unused_imports, reason = "Settings → Extensions reaches it through here")]
 pub use settings::SettingsView;
+pub use store_download::{
+    can_remove_rom, has_download_plan, queue_element, remove_rom, run_job as run_download_job, store_of, RUNNER as STORE_RUNNER,
+};
+pub(crate) use store_emulated::{missing_emulator, store_rom_present};
 pub use surfaces::{ActiveSurface, ActiveSurfaceId};
+pub use view_follow::ViewFollow;
 
 /// Heronite's own list of general extensions (`HERONITE_GENERAL_EXTENSIONS_INDEX` replaces it, see [`lists`]).
 pub const HERONITE_GENERAL_EXTENSIONS_LIST: &str = heronite_ext::lists::HERONITE_LIST;
@@ -56,6 +75,8 @@ pub const HERONITE_GENERAL_EXTENSIONS_LIST: &str = heronite_ext::lists::HERONITE
 const STARTUP_DELAY: Duration = Duration::from_secs(20);
 /// How often the background scheduler is asked what is due (its own floor is 15 minutes).
 const SCHEDULER_TICK: Duration = Duration::from_secs(60);
+/// How often the runs while a game runs are asked for, while one may be due (their own floor is 10 seconds).
+const PLAYING_TICK: Duration = Duration::from_secs(1);
 /// How often the published data's epoch is compared, to redraw what reads it.
 const EPOCH_POLL: Duration = Duration::from_millis(400);
 /// Activity reports are gathered this long before one redraw.
@@ -96,12 +117,20 @@ pub enum ExtAppAction {
     FetchMetadata(String),
     /// A page by its route (`collection`, `stats`, `settings:…`).
     Navigate(String),
-    /// A toast; `title` and `body` are one line each, already scrubbed.
+    /// A toast; `title` and `body` are one line each, already scrubbed; `action` (checked by the broker) is its button, which runs one of `ext_id`'s commands. `system` (`[permissions.ui] notifications`, within its rate, checked by the broker): also a notification of the system's while the window is not in front ([`system_notification`]).
     Notify {
         ext_id: String,
         title: Option<String>,
         body: String,
         error: bool,
+        action: Option<NotificationAction>,
+        system: bool,
+    },
+    /// `ui.copy` (checked by the broker): the service puts `text` on the clipboard and says so in a toast, "<label> copied" or "Copied".
+    Copy {
+        ext_id: String,
+        text: String,
+        label: Option<String>,
     },
     /// The grid policy `ext_id` proposes (empty: it withdraws its proposal).
     SetGridPolicy {
@@ -121,8 +150,55 @@ pub enum ExtAppAction {
     Launch(String),
     /// Close the game `key` if it runs (`launch.control`).
     Stop(String),
+    /// `downloads.pause` of `ext_id` (checked by the broker): the service
+    /// pauses the download queue for this run, unless nothing runs or waits.
+    PauseDownloads {
+        ext_id: String,
+    },
+    /// `downloads.resume` of `ext_id` (checked by the broker): the service
+    /// resumes the download queue when it is paused.
+    ResumeDownloads {
+        ext_id: String,
+    },
+    /// `launch.install` (checked by the broker): the Collection starts what
+    /// Install on the game's page starts and answers `reply` once it did, or
+    /// why it cannot.
+    Install {
+        ext_id: String,
+        key: String,
+        reply: Reply<Result<(), String>>,
+    },
+    /// `launch.uninstall` (checked by the broker): the Collection opens the
+    /// game's Uninstall, with its confirmation, and answers `reply`.
+    Uninstall {
+        ext_id: String,
+        key: String,
+        reply: Reply<Result<(), String>>,
+    },
+    /// `app.removeGame` (checked by the broker): the Collection opens the
+    /// game's "Remove from Collection", which the user confirms or cancels,
+    /// and answers `reply`, or why it cannot.
+    RemoveGame {
+        ext_id: String,
+        key: String,
+        reply: Reply<Result<(), String>>,
+    },
+    /// An extension renamed or deleted a category or a smart category, or an
+    /// undo put one back: the filter on screen and the saved views follow, as
+    /// they follow the user's own edits. Sent before the library is read
+    /// again.
+    FollowViews(ViewFollow),
     /// An extension changed the library: read it again.
     ReloadLibrary,
+    /// An extension imported achievements for these games (`runner_appName`), or an undo took them back: the achievements service reads their copies again.
+    AchievementsChanged(Vec<String>),
+    /// `ext_id` unlocked achievements it imported for the running game `key` (`games.updateAchievements`): announced as Heronite's own live unlocks are.
+    AchievementsUnlocked {
+        ext_id: String,
+        key: String,
+        title: String,
+        unlocks: Vec<heronite_achievements::Achievement>,
+    },
     /// The boot moment asked for ([`ExtensionsService::request_boot_moment`]) will show nothing: its extension did not load, or its surface answered no frame.
     BootMomentEnded,
     /// `ext_id` opens its HUI surface `surface` (`ui.openSurface`).
@@ -149,6 +225,12 @@ pub enum ExtAppAction {
         req: PermissionRequest,
         reply: Reply<bool>,
     },
+    /// `ui.confirm`, `ui.prompt`, `ui.choose` (checked by the broker): the Collection asks the user in a dialog of its own and answers `reply`.
+    AskUser {
+        ext_id: String,
+        question: Question,
+        reply: Reply<Result<QuestionAnswer, String>>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -166,6 +248,9 @@ pub struct InstalledExtSummary {
     pub id: String,
     /// `None` when its folder does not read (see [`Self::error`]).
     pub manifest: Option<Arc<Manifest>>,
+    /// The manifest as written, with its translations: what [`Self::manifest`]
+    /// is made from in the interface's language.
+    pub source: Option<Arc<Manifest>>,
     pub record: Option<InstallRecord>,
     /// Why it cannot run (damaged, changed on disk, revoked).
     pub error: Option<String>,
@@ -240,6 +325,8 @@ pub struct ExtensionsService {
     background: bool,
     /// Held while queued events are delivered, so a flush that finds the queue empty still waits for the one that is delivering.
     deliver: Arc<std::sync::Mutex<()>>,
+    /// The command palette's searches, by extension: one call of each at a time.
+    searches: std::collections::HashMap<String, search::SearchQueue>,
 }
 
 impl EventEmitter<ExtensionsEvent> for ExtensionsService {}
@@ -249,6 +336,50 @@ impl Global for ExtensionsGlobal {}
 
 pub fn extensions_started(cx: &App) -> Option<Entity<ExtensionsService>> {
     cx.try_global::<ExtensionsGlobal>().map(|g| g.0.clone())
+}
+
+/// The interface's language changed: the installed extensions' manifests,
+/// in memory, give their texts in it, so what the interface draws from them
+/// follows it ([`heronite_ext::Manifest::localized`]). A read on its way
+/// translates its list when it ends.
+pub fn on_language_changed(cx: &mut App) {
+    if let Some(service) = extensions_started(cx) {
+        service.update(cx, |s, cx| {
+            if s.manager.is_none() {
+                return;
+            }
+            s.installed = data::relocalized(std::mem::take(&mut s.installed), heronite_i18n::current().code());
+            s.installed_changed(cx);
+            cx.emit(ExtensionsEvent::Changed);
+            cx.notify();
+        });
+    }
+}
+
+/// `installed`, read in `language`, in the interface's language of now.
+fn in_current_language(installed: Vec<InstalledExtSummary>, language: &str) -> Vec<InstalledExtSummary> {
+    let now = heronite_i18n::current().code();
+    if language == now {
+        installed
+    } else {
+        data::relocalized(installed, now)
+    }
+}
+
+/// What the system's notification of an extension says (`ui.notify` with
+/// `system: true`), as `(title, body)`: headed by the extension's name
+/// ("<name>: <title>" when the script gave a title), so it never passes for
+/// one of Heronite's or of another app. `None` while Heronite's window is in
+/// front: its toast is enough there.
+pub(crate) fn system_notification(ext_name: &str, title: Option<&str>, body: &str, window_in_front: bool) -> Option<(String, String)> {
+    if window_in_front {
+        return None;
+    }
+    let head = match title.filter(|t| !t.trim().is_empty()) {
+        Some(t) => format!("{ext_name}: {t}"),
+        None => ext_name.to_owned(),
+    };
+    Some((head, body.to_owned()))
 }
 
 /// The service (started on first use: the installed extensions are read off the UI thread, then [`ExtensionsEvent::Changed`]).
@@ -368,12 +499,14 @@ impl ExtensionsService {
             startup_sent: false,
             background: false,
             deliver: Default::default(),
+            searches: Default::default(),
         };
         Self::pump_actions(actions_rx, cx);
         if let Some(manager) = service.manager.clone() {
             data::set_active(Some(manager.data_store().clone()));
             service.start(manager, cx);
         } else {
+            store_download::set_manager(None);
             if !dev::folders().is_empty() {
                 log::info!("the --ext-dev folders are not run: extensions are off for this run");
             }
@@ -424,6 +557,7 @@ impl ExtensionsService {
         });
         self.loading = true;
         let (lists, data, loader) = (self.lists.clone(), self.data_paths.clone(), manager.clone());
+        let started = std::time::Instant::now();
         cx.spawn(async move |this, cx| {
             let loaded = cx
                 .background_spawn({
@@ -432,19 +566,24 @@ impl ExtensionsService {
                         let revoked = lists.cached_revocations(&data);
                         // The folders being worked on first: the installed copy of the same id stays off.
                         let (dev, dev_problems) = dev::register_all(&manager, &dev::folders());
-                        for (id, outcome) in manager.load_installed(&revoked) {
+                        // Each package read and checked once: registered, then shown.
+                        manager.store().recover();
+                        let listed = manager.store().list(&revoked);
+                        for (id, outcome) in manager.register_listed(&listed) {
                             if let Err(e) = outcome {
                                 log::warn!("extension {id} was not started: {e}");
                             }
                         }
-                        let installed = data::summaries(&manager, &revoked);
-                        (revoked, installed, dev, dev_problems)
+                        let language = heronite_i18n::current().code();
+                        let installed = data::summaries(&manager, listed, language);
+                        (revoked, installed, language, dev, dev_problems)
                     }
                 })
                 .await;
             this.update(cx, |s, cx| {
-                let (revoked, installed, dev, dev_problems) = loaded;
-                log::info!("general extensions: {} installed", installed.len());
+                let (revoked, installed, language, dev, dev_problems) = loaded;
+                log::info!("general extensions: {} installed in {} ms", installed.len(), started.elapsed().as_millis());
+                let installed = in_current_language(installed, language);
                 for (id, dir) in dev {
                     s.watch_dev(id, dir, cx);
                 }
@@ -476,6 +615,7 @@ impl ExtensionsService {
         Self::pump_stats(stats_rx, cx);
         Self::poll_epoch(cx);
         Self::pump_selection(cx);
+        Self::tick_playing(&manager, cx);
         self.tick_scheduler(manager, cx);
     }
 
@@ -503,10 +643,55 @@ impl ExtensionsService {
                     log::info!("extension {ext_id}: could not open its surface {surface}: {e}");
                 }
             }
+            ExtAppAction::AchievementsChanged(keys) => {
+                crate::services::achievements::get(cx).update(cx, |s, cx| s.reload(&keys, cx));
+            }
+            // Once this service is no longer being updated: the announcement tells the other extensions through it.
+            ExtAppAction::AchievementsUnlocked { ext_id, key, title, unlocks } => cx.defer(move |cx| {
+                crate::services::achievements::get(cx).update(cx, |s, cx| s.announce_extension_unlocks(&ext_id, &key, &title, unlocks, cx));
+            }),
             ExtAppAction::PickPath { req, reply, .. } => self.pick_path(req, reply, cx),
+            ExtAppAction::PauseDownloads { ext_id } => self.pause_downloads(&ext_id, cx),
+            ExtAppAction::ResumeDownloads { ext_id } => self.resume_downloads(&ext_id, cx),
+            ExtAppAction::Copy { ext_id, text, label } => {
+                // The system may still refuse it to a window without the focus (Wayland), and says nothing.
+                log::info!("extension {ext_id}: a text of {} characters handed to the clipboard", text.chars().count());
+                cx.write_to_clipboard(ClipboardItem::new_string(text));
+                let said = match label {
+                    Some(label) => tr!("{label} copied", label = label),
+                    None => tr!("Copied").to_owned(),
+                };
+                cx.emit(ExtensionsEvent::Notice(said));
+            }
+            ExtAppAction::Notify { ext_id, title, body, error, action, system: true } => {
+                let shown = system_notification(self.ext_name(&ext_id), title.as_deref(), &body, crate::system::window_in_front(cx));
+                match shown {
+                    Some((head, text)) => crate::system::notify::send(head, text),
+                    None => log::debug!("extension {ext_id}: Heronite's window is in front, so its notification is a toast only"),
+                }
+                cx.emit(ExtensionsEvent::Action(ExtAppAction::Notify { ext_id, title, body, error, action, system: false }));
+            }
             ExtAppAction::SaveAs { req, reply, .. } => self.save_as(req, reply, cx),
             // Without a window nobody can answer: refused (the extension may ask again).
             ExtAppAction::RequestPermission { reply, .. } if !crate::system::has_window(cx) => reply.send(false),
+            ExtAppAction::AskUser { reply, .. } if !crate::system::has_window(cx) => {
+                reply.send(Err("Heronite has no window open to ask the user in".to_owned()));
+            }
+            ExtAppAction::Install { reply, .. } | ExtAppAction::Uninstall { reply, .. } | ExtAppAction::RemoveGame { reply, .. }
+                if !crate::system::has_window(cx) =>
+            {
+                reply.send(Err("Heronite has no window open to show it in".to_owned()));
+            }
+            // No Collection to follow it: its file does, as the Collection would save it.
+            ExtAppAction::FollowViews(follow) if !crate::system::has_window(cx) => {
+                let app_paths = heronite_data::AppPaths::for_data(self.data_paths());
+                let mut ui = heronite_data::ui_state::UiState::load(&app_paths);
+                if follow.apply(&mut ui) {
+                    if let Err(e) = ui.save(&app_paths) {
+                        log::warn!("saving ui-state.json after an extension's change to the categories: {e:#}");
+                    }
+                }
+            }
             other => cx.emit(ExtensionsEvent::Action(other)),
         }
     }
@@ -534,6 +719,8 @@ impl ExtensionsService {
                 ext.stats = Some(stats);
             }
         }
+        // The circuit breaker may have stopped the extension that paused the downloads.
+        self.release_downloads_if_stopped(cx);
         cx.emit(ExtensionsEvent::Changed);
         cx.notify();
     }
@@ -577,6 +764,33 @@ impl ExtensionsService {
         .detach();
     }
 
+    /// The runs while a game runs (`[permissions.background] playing`): asked for each [`PLAYING_TICK`] only while a game runs and an extension has one; otherwise it waits for the scheduler's wake (a game started, or such an extension came).
+    fn tick_playing(manager: &Arc<ExtManager>, cx: &mut Context<Self>) {
+        let (wake, mut woken) = unbounded::<()>();
+        manager.scheduler().set_playing_wake(move || {
+            let _ = wake.unbounded_send(());
+        });
+        let weak = Arc::downgrade(manager);
+        cx.spawn(async move |this, cx| loop {
+            let wanted = weak.upgrade().is_some_and(|m| m.scheduler().playing_wanted());
+            if !wanted {
+                // None can be due: wait for the wake (gone with the manager).
+                if woken.next().await.is_none() {
+                    break;
+                }
+                continue;
+            }
+            while woken.try_recv().is_ok() {}
+            cx.background_executor().timer(PLAYING_TICK).await;
+            if this.update(cx, |_, _| ()).is_err() {
+                break;
+            }
+            let Some(manager) = weak.upgrade() else { break };
+            cx.background_spawn(async move { manager.tick_playing(std::time::Instant::now()) }).await;
+        })
+        .detach();
+    }
+
     /// Reads the installed extensions again off the UI thread, then announces [`ExtensionsEvent::Changed`].
     pub fn refresh_installed(&mut self, cx: &mut Context<Self>) {
         let Some(manager) = self.manager.clone() else { return };
@@ -584,12 +798,17 @@ impl ExtensionsService {
         let generation = self.generation;
         let revoked = self.revoked.clone();
         cx.spawn(async move |this, cx| {
-            let installed = cx.background_spawn(async move { data::summaries(&manager, &revoked) }).await;
+            let (installed, language) = cx
+                .background_spawn(async move {
+                    let language = heronite_i18n::current().code();
+                    (data::summaries(&manager, manager.store().list(&revoked), language), language)
+                })
+                .await;
             this.update(cx, |s, cx| {
                 if s.generation != generation {
                     return;
                 }
-                s.installed = installed;
+                s.installed = in_current_language(installed, language);
                 s.installed_changed(cx);
                 cx.emit(ExtensionsEvent::Changed);
                 cx.notify();
@@ -628,6 +847,12 @@ impl ExtensionsService {
 
     pub fn installed_ext(&self, id: &str) -> Option<&InstalledExtSummary> {
         self.installed.iter().find(|e| e.id == id)
+    }
+
+    /// The name of extension `id` as its manifest gives it (never
+    /// translated), else its id.
+    fn ext_name<'a>(&'a self, id: &'a str) -> &'a str {
+        self.installed_ext(id).map_or(id, InstalledExtSummary::name)
     }
 
     pub fn loading(&self) -> bool {
@@ -684,8 +909,9 @@ impl ExtensionsService {
         self.set_enabled(id, true, cx)
     }
 
-    /// Drops what the interface keeps of `id`: its grid proposal and open surfaces.
+    /// Drops what the interface keeps of `id`: its grid proposal and open surfaces, and a pause of the downloads it holds.
     fn forget_ext(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.release_downloads(id, cx);
         if self.grid.as_ref().is_some_and(|(owner, _)| owner == id) {
             self.grid = None;
             cx.emit(ExtensionsEvent::Action(ExtAppAction::SetGridPolicy { ext_id: id.to_owned(), policy: GridProposal::default() }));
@@ -704,4 +930,18 @@ fn disabled_error() -> String {
 /// `permissions::summary` and `risk_level` of `m`, for an install prompt.
 pub fn describe(m: &Manifest) -> (RiskLevel, Vec<PermissionItem>) {
     (permissions::risk_level(m), permissions::summary(m))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::system_notification;
+
+    #[test]
+    fn a_system_notification_is_headed_by_the_extension_s_name_and_only_while_the_window_is_not_in_front() {
+        let shown = system_notification("Capability Small", Some("News"), "A system notification from an extension", false);
+        assert_eq!(shown, Some(("Capability Small: News".to_owned(), "A system notification from an extension".to_owned())));
+        assert_eq!(system_notification("Capability Small", None, "Done", false), Some(("Capability Small".to_owned(), "Done".to_owned())));
+        assert_eq!(system_notification("Capability Small", Some(" "), "Done", false).unwrap().0, "Capability Small");
+        assert_eq!(system_notification("Capability Small", Some("News"), "Done", true), None, "in front, the toast is enough");
+    }
 }

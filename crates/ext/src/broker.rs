@@ -1,8 +1,8 @@
 //! Unified [`RuntimeBroker`] implementing [`crate::supervisor::HostBroker`].
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -14,27 +14,42 @@ use heronite_package::net::scrub;
 use parking_lot::{Mutex, RwLock};
 use serde_json::{json, Value};
 
-use crate::data_store::ExtDataStore;
+use crate::data_store::{DataBatch, ExtDataStore};
 use crate::fs_broker::{
-    parse_relative_components, ConfinedFsBroker, GestureGuard, ListOptions, UserGesture, DEFAULT_PROGRAM_DEPTH, DEFAULT_PROGRAM_RESULTS,
-    MAX_WRITE_BYTES,
+    parse_relative_components, ConfinedFsBroker, GestureGuard, ListOptions, UserGesture, DEFAULT_GESTURE_TTL, DEFAULT_PROGRAM_DEPTH,
+    DEFAULT_PROGRAM_RESULTS, MAX_READ_CHUNK, MAX_WRITE_BYTES,
 };
 use crate::hui::Tone;
 use crate::library_host::{
-    GameQuery, GameRecord, GridPolicyPatch, LibraryChange, LibraryHost, NotificationRequest, PermissionRequest, PickRequest, SaveAsRequest,
-    SideloadSpec, WebLoginRequest, MAX_QUERY_LIMIT,
+    ArtGift, CopyRequest, GameQuery, GameRecord, GivenPicture, GridPolicyPatch, LibraryChange, LibraryHost, NotificationAction,
+    NotificationRequest, PermissionRequest, PickRequest, PictureSource, Question, QuestionAnswer, QuestionChoice, QuestionKind,
+    SaveAsRequest, SideloadSpec, WebLoginRequest, MAX_QUERY_LIMIT,
 };
+use crate::library_structure as structure;
 use crate::manifest::{DataScope, FileGrantTarget, LibraryCreateScope, LibraryReadScope, LibraryWriteScope, Manifest, PickKind};
-use crate::net_broker::{CallBudget, CookieJarStore, HttpMethod, HttpRequest, LocalHttpBroker, PublicHttpBroker, SecretBackend};
+use crate::net_broker::{
+    CallBudget, CookieJarStore, HttpMethod, HttpRequest, LocalHttpBroker, PublicHttpBroker, RedirectMode, SecretBackend,
+};
 use crate::package::{asset_kind, asset_path, ASSETS_DIR};
 use crate::permissions::{self, GrantStore, HandleId, RiskLevel};
 use crate::storage::{ExtKvStore, ExtSettingsStore, SecretRegistry, UndoEntry, UndoJournal};
-use crate::store_sync::{ext_store_app_name, RemovedStoreGames, StoreGameEntry};
-use crate::supervisor::HostBroker;
+use crate::store_sync::{check_cover, check_install_plan, ext_store_app_name, RemovedStoreGames, StoreGameEntry, StoreLaunchKind};
+use crate::supervisor::{next_invocation, waiting_for_user, HostBroker};
 use crate::synced::SyncedStore;
 use crate::ExtError;
 
 type RequestRecorder = Arc<dyn Fn(&str, &str) + Send + Sync>;
+
+/// Runs a command of another extension for `ext.run`: the
+/// [`crate::supervisor::ExtensionSupervisor`] in the app.
+pub trait ExtRunner: Send + Sync {
+    /// Calls `onCommand(payload)` of `ext_id` as request `invocation` (from
+    /// [`next_invocation`]), with a command's limits; what it settles to.
+    fn run_command(&self, ext_id: &str, payload: Value, invocation: u64) -> Result<Value, ExtError>;
+    /// Whether `ext_id` was stopped after failing too often, until the user
+    /// turns it on again.
+    fn is_stopped(&self, ext_id: &str) -> bool;
+}
 type ErrorRecorder = Arc<dyn Fn(&str, &str) + Send + Sync>;
 
 /// Per-extension broker context held by [`RuntimeBroker`].
@@ -81,6 +96,32 @@ impl Bucket {
 
 const NOTIFY_BURST: f64 = 5.0;
 const NOTIFY_PER_SEC: f64 = 0.5;
+/// One system notification (`ui.notify`'s `system`) every 30 seconds.
+const SYSTEM_NOTIFY_PER_SEC: f64 = 1.0 / 30.0;
+/// `downloads.pause` and `downloads.resume`, together, at most this many
+/// times in [`DOWNLOADS_CONTROL_WINDOW`] for each extension: a pause may
+/// restart a download from its beginning, so the queue must not flap.
+const DOWNLOADS_CONTROL_MAX: usize = 6;
+const DOWNLOADS_CONTROL_WINDOW: Duration = Duration::from_secs(60);
+/// `games.updateAchievements` announces at most this many unlocks in
+/// [`UNLOCK_NOTICES_WINDOW`] for each extension; the others are recorded
+/// without a notice.
+pub const UNLOCK_NOTICES_MAX: usize = 10;
+const UNLOCK_NOTICES_WINDOW: Duration = Duration::from_secs(60);
+/// `ext.run` at most this many times in [`EXT_RUN_WINDOW`] for each calling
+/// extension.
+const EXT_RUN_MAX: usize = 30;
+const EXT_RUN_WINDOW: Duration = Duration::from_secs(60);
+/// The JSON of `ext.run`'s `args`, as a command's arguments elsewhere.
+const MAX_EXT_RUN_ARGS: usize = MAX_ACTION_ARGS;
+/// The JSON of what `ext.run` answers.
+const MAX_EXT_RUN_ANSWER: usize = 64 * 1024;
+/// The games one `data.read` asks for (`gameKeys`).
+const MAX_READ_GAMES: usize = 500;
+/// The most characters `ui.copy` puts on the clipboard.
+const MAX_COPY_TEXT: usize = 100_000;
+/// `ui.copy`'s `label`, as a toast's button label.
+const MAX_COPY_LABEL: usize = 40;
 const LOG_BURST: f64 = 200.0;
 const LOG_PER_SEC: f64 = 20.0;
 const BUDGET_KEEP: Duration = Duration::from_secs(600);
@@ -93,6 +134,24 @@ const MAX_LOG_LINE: usize = 2000;
 pub const MAX_ASSET_READ: u64 = 4 * 1024 * 1024;
 const MAX_ASSET_LIST: usize = 256;
 const MAX_SURFACE_PROPS: usize = 64 * 1024;
+/// A toast's button label (`ui.notify`'s `action.label`), as a list item's badge.
+const MAX_ACTION_LABEL: usize = 40;
+/// The JSON of `ui.notify`'s `action.args`.
+const MAX_ACTION_ARGS: usize = 2048;
+const MAX_QUESTION_TITLE: usize = crate::hui::MAX_TITLE_CHARS;
+const MAX_QUESTION_MESSAGE: usize = crate::hui::MAX_TEXT_CHARS;
+/// Button labels and `ui.prompt`'s `label`, as a HUI button's.
+const MAX_QUESTION_BUTTON: usize = 64;
+/// `ui.prompt`'s starting text and its answer.
+const MAX_PROMPT_TEXT: usize = crate::hui::MAX_TEXT_CHARS;
+const MAX_PROMPT_PLACEHOLDER: usize = 120;
+const MAX_CHOICES: usize = 50;
+const MAX_CHOICE_ID: usize = 64;
+const MAX_CHOICE_LABEL: usize = 120;
+const MAX_CHOICE_DESCRIPTION: usize = 240;
+/// A category the user named may be longer than one an extension names
+/// ([`structure::MAX_NAME`]): renaming or deleting it takes its name as it is.
+const MAX_EXISTING_NAME: usize = 1024;
 
 /// Routes all guest host calls (`ctx.*` / `heronite:<module>`) to their
 /// respective brokers with full permission, scope, gesture, and budget checks.
@@ -107,8 +166,25 @@ pub struct RuntimeBroker {
     error_recorder: RwLock<Option<ErrorRecorder>>,
     budgets: Mutex<HashMap<(String, u64), (Arc<CallBudget>, Instant)>>,
     buckets: Mutex<HashMap<(String, &'static str), Bucket>>,
+    /// When each extension last paused or resumed the downloads, within
+    /// [`DOWNLOADS_CONTROL_WINDOW`].
+    download_controls: Mutex<HashMap<String, VecDeque<Instant>>>,
+    /// When each extension's last announced unlocks were ([`Self::allow_unlock_notice`]).
+    unlock_notices: Mutex<HashMap<String, VecDeque<Instant>>>,
     asking: Mutex<()>,
     denied: Mutex<HashMap<(String, String), Instant>>,
+    /// The extensions with a question (`ui.confirm`, ...) open now: one each.
+    questions: Mutex<BTreeSet<String>>,
+    /// What runs another extension's command (`ext.run`); weak, as it holds
+    /// this broker.
+    runner: RwLock<Option<Weak<dyn ExtRunner>>>,
+    /// When each extension called `ext.run`, within [`EXT_RUN_WINDOW`].
+    ext_runs: Mutex<HashMap<String, VecDeque<Instant>>>,
+    /// The extensions waiting for an `ext.run` now: one each.
+    ext_running: Mutex<HashSet<String>>,
+    /// The requests that run a command for `ext.run`: their handler may not
+    /// call it again.
+    run_by_other: Mutex<HashSet<u64>>,
 }
 
 impl RuntimeBroker {
@@ -130,9 +206,36 @@ impl RuntimeBroker {
             error_recorder: RwLock::new(None),
             budgets: Mutex::new(HashMap::new()),
             buckets: Mutex::new(HashMap::new()),
+            download_controls: Mutex::new(HashMap::new()),
+            unlock_notices: Mutex::new(HashMap::new()),
             asking: Mutex::new(()),
             denied: Mutex::new(HashMap::new()),
+            questions: Mutex::new(BTreeSet::new()),
+            runner: RwLock::new(None),
+            ext_runs: Mutex::new(HashMap::new()),
+            ext_running: Mutex::new(HashSet::new()),
+            run_by_other: Mutex::new(HashSet::new()),
         }
+    }
+
+    /// Sets what runs another extension's command for `ext.run` (without it
+    /// `ext.run` is refused, and no extension counts as stopped).
+    pub fn set_runner(&self, runner: Weak<dyn ExtRunner>) {
+        *self.runner.write() = Some(runner);
+    }
+
+    fn runner(&self) -> Option<Arc<dyn ExtRunner>> {
+        self.runner.read().as_ref().and_then(Weak::upgrade)
+    }
+
+    /// Extension `ext_id` as another extension may reach it: registered (installed
+    /// and turned on) and not stopped after its failures.
+    fn reachable(&self, ext_id: &str) -> Option<Arc<ExtRuntimeContext>> {
+        let ctx = self.context(ext_id)?;
+        if self.runner().is_some_and(|r| r.is_stopped(ext_id)) {
+            return None;
+        }
+        Some(ctx)
     }
 
     /// Attaches callbacks for recording network host requests and broker errors
@@ -218,6 +321,8 @@ impl RuntimeBroker {
         self.gestures.clear(ext_id);
         self.budgets.lock().retain(|(id, _), _| id != ext_id);
         self.buckets.lock().retain(|(id, _), _| id != ext_id);
+        self.download_controls.lock().remove(ext_id);
+        self.ext_runs.lock().remove(ext_id);
         self.denied.lock().retain(|(id, _), _| id != ext_id);
     }
 
@@ -275,6 +380,12 @@ impl RuntimeBroker {
         Ok(())
     }
 
+    /// Whether `ext_id` may be shown game `key` (a HUI effect that names it):
+    /// a game hidden to it is not there, as for its calls.
+    pub fn sees_game(&self, ext_id: &str, key: &str) -> bool {
+        self.context(ext_id).is_some_and(|ctx| !self.hidden_to(&ctx, key))
+    }
+
     /// `g` as `ctx`'s extension may see it (see [`redact_for`]).
     fn redact(&self, ctx: &ExtRuntimeContext, g: GameRecord) -> Option<GameRecord> {
         redact_for(&ctx.manifest, &ctx.grants, self.reads_hidden(&ctx.manifest, &ctx.grants), g)
@@ -283,7 +394,7 @@ impl RuntimeBroker {
     /// Whether the library marks game `key` hidden (a game it does not know
     /// is not).
     pub fn is_hidden(&self, key: &str) -> bool {
-        self.library.get_game(key).ok().flatten().is_some_and(|g| g.hidden)
+        self.library.is_hidden(key)
     }
 
     pub fn undo_last_batch(&self, ext_id: &str) -> Result<Option<UndoEntry>, ExtError> {
@@ -317,6 +428,142 @@ impl RuntimeBroker {
         map.entry((ext_id.to_owned(), bucket)).or_insert_with(|| Bucket { tokens: capacity, last: Instant::now() }).take(capacity, per_sec)
     }
 
+    /// One more `downloads.pause` or `downloads.resume` of `ext_id` now, unless
+    /// it made [`DOWNLOADS_CONTROL_MAX`] of them in the last minute.
+    fn allow_download_control(&self, ext_id: &str) -> bool {
+        let mut map = self.download_controls.lock();
+        take_from_window(map.entry(ext_id.to_owned()).or_default(), Instant::now(), DOWNLOADS_CONTROL_MAX, DOWNLOADS_CONTROL_WINDOW)
+    }
+
+    /// One more announced unlock of `ext_id` now (`games.updateAchievements`),
+    /// unless it had [`UNLOCK_NOTICES_MAX`] of them in the last minute: past
+    /// that, its unlocks are recorded without a notice.
+    fn allow_unlock_notice(&self, ext_id: &str) -> bool {
+        let mut map = self.unlock_notices.lock();
+        take_from_window(map.entry(ext_id.to_owned()).or_default(), Instant::now(), UNLOCK_NOTICES_MAX, UNLOCK_NOTICES_WINDOW)
+    }
+
+    /// `data.read`: a value another extension publishes with `expose = true`,
+    /// from the snapshot (that extension is not asked).
+    fn data_read(&self, ctx: &ExtRuntimeContext, args: &Value, call: &CallCtx) -> Result<Value, String> {
+        let other = req_str(args, "extension")?;
+        let key = req_str(args, "key")?;
+        if !ctx.manifest.permissions.extensions.read.iter().any(|id| id == other) {
+            return Err(format!("\"{}\" is not in [permissions.extensions] read", crate::manifest::shown(other)));
+        }
+        self.gate(ctx, call, &format!("extensions.read.{other}"))?;
+        let one = args.get("gameKey").filter(|v| !v.is_null());
+        let many = args.get("gameKeys").filter(|v| !v.is_null());
+        let game_keys: Option<Vec<&str>> = match (one, many) {
+            (Some(_), Some(_)) => return Err("data.read takes gameKey or gameKeys, not both".into()),
+            (Some(v), None) => Some(vec![v.as_str().ok_or("gameKey is a string")?]),
+            (None, Some(v)) => {
+                let list = v.as_array().ok_or("gameKeys is a list of game keys")?;
+                if list.len() > MAX_READ_GAMES {
+                    return Err(format!("gameKeys lists more than {MAX_READ_GAMES} games: split it into several calls"));
+                }
+                Some(list.iter().map(|k| k.as_str().ok_or("gameKeys is a list of game keys")).collect::<Result<_, _>>()?)
+            }
+            (None, None) => None,
+        };
+        let nothing = if many.is_some() { json!({}) } else { Value::Null };
+        // An extension that is not there (or not running) publishes nothing:
+        // the one that reads it works without it.
+        let Some(theirs) = self.reachable(other) else { return Ok(nothing) };
+        let spec = theirs
+            .manifest
+            .data_key(key)
+            .filter(|d| d.expose)
+            .ok_or_else(|| format!("\"{other}\" does not expose \"{}\" to other extensions", crate::manifest::shown(key)))?;
+        let snapshot = self.data_store.snapshot();
+        match (spec.scope, game_keys) {
+            (DataScope::Global, None) => Ok(snapshot.get_global(other, key).cloned().unwrap_or(Value::Null)),
+            (DataScope::Global, Some(_)) => Err(format!("\"{key}\" of \"{other}\" is a global key: read it without gameKey or gameKeys")),
+            (DataScope::Game, None) => Err(format!("\"{key}\" of \"{other}\" is a game key: read it with gameKey or gameKeys")),
+            (DataScope::Game, Some(keys)) => {
+                let reads_hidden = self.reads_hidden(&ctx.manifest, &ctx.grants);
+                let seen = |game: &str| snapshot.get_game(game, other, key).filter(|_| reads_hidden || !self.is_hidden(game)).cloned();
+                if many.is_none() {
+                    return Ok(keys.first().and_then(|game| seen(game)).unwrap_or(Value::Null));
+                }
+                let values: serde_json::Map<String, Value> =
+                    keys.into_iter().filter_map(|game| seen(game).map(|v| (game.to_owned(), v))).collect();
+                Ok(Value::Object(values))
+            }
+        }
+    }
+
+    /// `ext.run`: runs a command another extension marks `expose = true`, as
+    /// a click on it would, and answers what its `onCommand` returned.
+    fn ext_run(&self, ctx: &ExtRuntimeContext, args: &Value, call: &CallCtx) -> Result<Value, String> {
+        let ext_id = &ctx.manifest.id;
+        let other = req_str(args, "extension")?;
+        let command = req_str(args, "command")?;
+        let (other_shown, command_shown) = (crate::manifest::shown(other), crate::manifest::shown(command));
+        // No chains: the command another extension runs never runs a third
+        // one (nor the first back), so no request waits on one that waits on it.
+        if self.run_by_other.lock().contains(&call.invocation) {
+            return Err("ext.run cannot be called from a command another extension ran".into());
+        }
+        if call.invocation == 0 {
+            return Err("ext.run is called from a handler while it runs, not from work left running after it returned".into());
+        }
+        if other == ext_id.as_str() {
+            return Err("ext.run runs another extension's command: call your own code directly".into());
+        }
+        if !ctx.manifest.permissions.extensions.run.iter().any(|id| id == other) {
+            return Err(format!("\"{other_shown}\" is not in [permissions.extensions] run"));
+        }
+        self.gate(ctx, call, &format!("extensions.run.{other}"))?;
+        let given = args.get("args").cloned().unwrap_or(Value::Null);
+        if serde_json::to_string(&given).map_or(usize::MAX, |t| t.len()) > MAX_EXT_RUN_ARGS {
+            return Err(format!("ext.run's args are more than {MAX_EXT_RUN_ARGS} bytes of JSON"));
+        }
+        let Some(theirs) = self.reachable(other) else {
+            return Err(format!("\"{other_shown}\" is not installed, is turned off or was stopped after its failures"));
+        };
+        if !theirs.manifest.contributes.commands.iter().any(|c| c.id == command && c.expose) {
+            return Err(format!("\"{other_shown}\" does not expose the command \"{command_shown}\" to other extensions"));
+        }
+        let Some(runner) = self.runner() else { return Err("ext.run is not available".into()) };
+        if !self.ext_running.lock().insert(ext_id.clone()) {
+            return Err("an ext.run of this extension is still running: await it before the next".into());
+        }
+        let _running = Released(|| {
+            self.ext_running.lock().remove(ext_id);
+        });
+        let allowed = {
+            let mut map = self.ext_runs.lock();
+            take_from_window(map.entry(ext_id.clone()).or_default(), Instant::now(), EXT_RUN_MAX, EXT_RUN_WINDOW)
+        };
+        if !allowed {
+            return Err(format!("ext.run is limited to {EXT_RUN_MAX} calls a minute: try again later"));
+        }
+        let invocation = next_invocation();
+        self.run_by_other.lock().insert(invocation);
+        // The command counts as something the user did only when the call
+        // that runs it does.
+        if call.gesture.is_some() {
+            self.gestures.mint_for(other, invocation, DEFAULT_GESTURE_TTL);
+        }
+        let _ended = Released(|| {
+            self.gestures.clear_for(other, invocation);
+            self.run_by_other.lock().remove(&invocation);
+        });
+        let payload = json!({ "command": command, "args": given, "from": ext_id });
+        let answer = {
+            // The other extension's command has its own limits; the wait for
+            // it is not counted against this request's.
+            let _waiting = waiting_for_user(call.invocation);
+            runner.run_command(other, payload, invocation)
+        };
+        let answer = answer.map_err(|e| format!("\"{other_shown}\" did not run \"{command_shown}\": {e}"))?;
+        if serde_json::to_string(&answer).map_or(usize::MAX, |t| t.len()) > MAX_EXT_RUN_ANSWER {
+            return Err(format!("\"{other_shown}\" answered \"{command_shown}\" with more than {} KiB of JSON", MAX_EXT_RUN_ANSWER / 1024));
+        }
+        Ok(answer)
+    }
+
     /// Lets the call through when `key` is not an optional permission of the
     /// manifest, or the user approved it.
     fn gate(&self, ctx: &ExtRuntimeContext, call: &CallCtx, key: &str) -> Result<(), String> {
@@ -337,7 +584,11 @@ impl RuntimeBroker {
             return Err(format!("the user did not allow \"{key}\""));
         }
         let (title, risk) = describe_key(m, key);
-        match self.library.request_permission(ext_id, PermissionRequest { key: key.to_owned(), title, risk })? {
+        let asked = {
+            let _waiting = waiting_for_user(call.invocation);
+            self.library.request_permission(ext_id, PermissionRequest { key: key.to_owned(), title, risk })?
+        };
+        match asked {
             true => {
                 self.denied.lock().remove(&memo);
                 ctx.grants.approve_optional(m, key).map_err(|e| e.to_string())
@@ -356,6 +607,25 @@ impl RuntimeBroker {
             return Err(format!("{key} permission is not granted"));
         }
         self.gate(ctx, call, key)
+    }
+
+    fn need_write(&self, ctx: &ExtRuntimeContext, call: &CallCtx, scope: LibraryWriteScope) -> Result<(), String> {
+        let key = format!("library.write.{}", crate::manifest::enum_text(&scope));
+        self.need(ctx, call, ctx.manifest.permissions.library.write.contains(&scope), &key)
+    }
+
+    /// Hiding or showing a game: `library.write.hidden` was checked; the
+    /// extension must see the hidden games now as well (`library.read.hidden`
+    /// in force, and the games not locked behind the PIN).
+    fn need_hidden_writable(&self, ctx: &ExtRuntimeContext, call: &CallCtx) -> Result<(), String> {
+        self.need_read(ctx, call, LibraryReadScope::Hidden)?;
+        if self.library.hidden_locked() {
+            return Err(
+                "the hidden games are locked behind a PIN that was not typed since Heronite started: no game is hidden or shown until the user unlocks them"
+                    .into(),
+            );
+        }
+        Ok(())
     }
 
     fn need_read(&self, ctx: &ExtRuntimeContext, call: &CallCtx, scope: LibraryReadScope) -> Result<(), String> {
@@ -397,6 +667,27 @@ impl RuntimeBroker {
                 let rel = opt_str(&args, "rel").unwrap_or("");
                 let text = ctx.fs.read_text(&handle, rel).map_err(|e| e.to_string())?;
                 Ok(Value::String(text))
+            }
+            "fs.readBytes" | "files.readBytes" => {
+                let handle = req_handle(&args, "handle")?;
+                let rel = opt_str(&args, "rel").unwrap_or("");
+                let offset = match args.get("offset") {
+                    None | Some(Value::Null) => 0,
+                    Some(o) => o.as_u64().ok_or("offset is a whole number of bytes from 0")?,
+                };
+                let length = match args.get("length") {
+                    None | Some(Value::Null) => MAX_READ_CHUNK,
+                    Some(l) => l.as_u64().ok_or(format!("length is a number of bytes from 1 to {MAX_READ_CHUNK} (2 MiB)"))?,
+                };
+                let chunk = ctx.fs.read_bytes(&handle, rel, offset, length).map_err(|e| e.to_string())?;
+                Ok(json!({
+                    "bytes": BASE64.encode(&chunk.bytes),
+                    "encoding": "base64",
+                    "size": chunk.size,
+                    "offset": chunk.offset,
+                    "length": chunk.bytes.len(),
+                    "eof": chunk.eof,
+                }))
             }
             "fs.readJson" | "files.readJson" => {
                 let handle = req_handle(&args, "handle")?;
@@ -590,6 +881,31 @@ impl RuntimeBroker {
                 let epoch = self.data_store.publish_list(ext_id, list, keys).map_err(|e| e.to_string())?;
                 Ok(json!({ "epoch": epoch }))
             }
+            "data.setMany" => {
+                let batch = data_batch(&args)?;
+                let m = &ctx.manifest;
+                let global: Vec<(String, Value)> =
+                    batch.global.iter().filter(|(k, _)| is_synced(m, k, DataScope::Global)).map(|(k, v)| (k.clone(), v.clone())).collect();
+                let games: Vec<(String, String, Value)> = batch
+                    .games
+                    .iter()
+                    .flat_map(|(g, values)| values.iter().map(move |(k, v)| (g, k, v)))
+                    .filter(|(_, k, _)| is_synced(m, k, DataScope::Game))
+                    .map(|(g, k, v)| (g.clone(), k.clone(), v.clone()))
+                    .collect();
+                let replace: Vec<String> = batch.replace.iter().filter(|k| is_synced(m, k, DataScope::Game)).cloned().collect();
+                let (epoch, changed) = self.data_store.set_many(ext_id, batch).map_err(|e| e.to_string())?;
+                if !global.is_empty() || !games.is_empty() || !replace.is_empty() {
+                    let global: Vec<(&str, &Value)> = global.iter().map(|(k, v)| (k.as_str(), v)).collect();
+                    let games: Vec<(&str, &str, &Value)> = games.iter().map(|(g, k, v)| (g.as_str(), k.as_str(), v)).collect();
+                    let replace: Vec<&str> = replace.iter().map(String::as_str).collect();
+                    ctx.synced.apply(&global, &games, &replace).map_err(|e| e.to_string())?;
+                }
+                Ok(json!({ "epoch": epoch, "changed": changed }))
+            }
+
+            "data.read" => self.data_read(ctx, &args, call),
+            "ext.run" => self.ext_run(ctx, &args, call),
 
             "games.get" | "library.get" => {
                 self.need_read(ctx, call, LibraryReadScope::Games)?;
@@ -666,12 +982,136 @@ impl RuntimeBroker {
                     self.need_visible(ctx, &change.game_key)?;
                 }
                 for scope in needed_write_scopes(&changes) {
-                    let key = format!("library.write.{}", crate::manifest::enum_text(&scope));
-                    self.need(ctx, call, ctx.manifest.permissions.library.write.contains(&scope), &key)?;
+                    self.need_write(ctx, call, scope)?;
+                }
+                if changes.iter().any(|c| c.hidden.is_some()) {
+                    self.need_hidden_writable(ctx, call)?;
                 }
                 let undo = self.library.apply_batch(ext_id, label, changes)?;
                 ctx.undo.push(undo.clone()).map_err(|e| e.to_string())?;
                 serde_json::to_value(undo).map_err(|e| e.to_string())
+            }
+            "games.setAchievements" | "library.setAchievements" => {
+                let declared = ctx.manifest.permissions.library.write.contains(&LibraryWriteScope::Achievements);
+                self.need(ctx, call, declared, "library.write.achievements")?;
+                let request = crate::achievement_import::request_of(&args)?;
+                for game in &request.games {
+                    self.need_visible(ctx, &game.key)?;
+                }
+                let (undo, counts) = self.library.set_achievements(ext_id, &request.label, request.games)?;
+                if !undo.changes.is_empty() {
+                    ctx.undo.push(undo).map_err(|e| e.to_string())?;
+                }
+                Ok(crate::achievement_import::answer(&counts, request.bulk))
+            }
+            "games.updateAchievements" | "library.updateAchievements" => {
+                self.need_write(ctx, call, LibraryWriteScope::Unlocks)?;
+                let request = crate::achievement_import::update_request_of(&args)?;
+                self.need_visible(ctx, &request.key)?;
+                let mut may_announce = || self.allow_unlock_notice(ext_id);
+                let counts = self.library.update_achievements(ext_id, &request.key, request.achievements, &mut may_announce)?;
+                Ok(json!({ "unlocked": counts.unlocked, "announced": counts.announced }))
+            }
+            "games.addSessions" | "library.addSessions" => {
+                let declared = ctx.manifest.permissions.library.write.contains(&LibraryWriteScope::Playtime);
+                self.need(ctx, call, declared, "library.write.playtime")?;
+                let request = crate::play_history::request_of(&args)?;
+                for game in &request.games {
+                    self.need_visible(ctx, &game.key)?;
+                }
+                let (undo, counts) = self.library.add_sessions(ext_id, &request.label, request.games)?;
+                if !undo.changes.is_empty() {
+                    ctx.undo.push(undo).map_err(|e| e.to_string())?;
+                }
+                Ok(crate::play_history::answer(&counts))
+            }
+            "games.setArt" | "library.setArt" => {
+                let declared = ctx.manifest.permissions.library.write.contains(&LibraryWriteScope::Art);
+                self.need(ctx, call, declared, "library.write.art")?;
+                let request = crate::art_import::request_of(&args)?;
+                for game in &request.games {
+                    self.need_visible(ctx, &game.key)?;
+                }
+                // Every file is checked before anything is written: a handle the
+                // extension does not hold refuses the whole call.
+                let mut gifts = Vec::with_capacity(request.games.len());
+                for game in request.games {
+                    let mut pictures = Vec::with_capacity(game.pictures.len());
+                    for picture in game.pictures {
+                        let source = match picture.source {
+                            None => PictureSource::TakeBack,
+                            Some((handle, rel)) => match ctx.fs.picture_file(&handle, &rel) {
+                                Ok(Ok(file)) => PictureSource::File(file),
+                                Ok(Err(why)) => PictureSource::Unusable(why),
+                                Err(e) => return Err(format!("game \"{}\": {}: {e}", crate::manifest::shown(&game.key), picture.kind)),
+                            },
+                        };
+                        pictures.push(GivenPicture { kind: picture.kind.to_owned(), source });
+                    }
+                    gifts.push(ArtGift { key: game.key, pictures });
+                }
+                let (undo, outcomes) = self.library.set_art(ext_id, &request.label, gifts)?;
+                if !undo.changes.is_empty() {
+                    ctx.undo.push(undo).map_err(|e| e.to_string())?;
+                }
+                Ok(crate::art_import::answer(&outcomes))
+            }
+            "games.createCategory" | "library.createCategory" => {
+                // No new power under `categories`: adding a game to a new name makes one too.
+                let declared = &ctx.manifest.permissions.library.write;
+                let scope = if declared.contains(&LibraryWriteScope::Categories) || !declared.contains(&LibraryWriteScope::Structure) {
+                    LibraryWriteScope::Categories
+                } else {
+                    LibraryWriteScope::Structure
+                };
+                self.need_write(ctx, call, scope)?;
+                let name = structure::name_of(&args, "name", structure::MAX_NAME)?;
+                let label = structure::label_of(&args, || format!("New category “{name}”"))?;
+                let (undo, name) = self.library.create_category(ext_id, &label, &name)?;
+                ctx.undo.push(undo).map_err(|e| e.to_string())?;
+                Ok(json!({ "name": name }))
+            }
+            "games.renameCategory" | "library.renameCategory" => {
+                self.need_write(ctx, call, LibraryWriteScope::Structure)?;
+                // Any category the user has, whatever its name's length; the new name within the limit.
+                let from = structure::name_of(&args, "from", MAX_EXISTING_NAME)?;
+                let to = structure::name_of(&args, "to", structure::MAX_NAME)?;
+                let label = structure::label_of(&args, || format!("Renamed category “{from}” to “{to}”"))?;
+                let (undo, name) = self.library.rename_category(ext_id, &label, &from, &to)?;
+                ctx.undo.push(undo).map_err(|e| e.to_string())?;
+                Ok(json!({ "name": name }))
+            }
+            "games.deleteCategory" | "library.deleteCategory" => {
+                self.need_write(ctx, call, LibraryWriteScope::Structure)?;
+                let name = structure::name_of(&args, "name", MAX_EXISTING_NAME)?;
+                let label = structure::label_of(&args, || format!("Deleted category “{name}”"))?;
+                let Some(undo) = self.library.delete_category(ext_id, &label, &name)? else { return Ok(json!(false)) };
+                ctx.undo.push(undo).map_err(|e| e.to_string())?;
+                Ok(json!(true))
+            }
+            "games.createSmartGroup" | "library.createSmartGroup" => {
+                self.need_write(ctx, call, LibraryWriteScope::Structure)?;
+                let group = structure::smart_group_of(&args)?;
+                let label = structure::label_of(&args, || format!("New smart category “{}”", group.name))?;
+                let (undo, id) = self.library.create_smart_group(ext_id, &label, group)?;
+                ctx.undo.push(undo).map_err(|e| e.to_string())?;
+                Ok(json!({ "id": id }))
+            }
+            "games.deleteSmartGroup" | "library.deleteSmartGroup" => {
+                self.need_write(ctx, call, LibraryWriteScope::Structure)?;
+                let id = structure::name_of(&args, "id", structure::MAX_NAME)?;
+                let label = structure::label_of(&args, || "Deleted a smart category".to_owned())?;
+                let Some(undo) = self.library.delete_smart_group(ext_id, &label, &id)? else { return Ok(json!(false)) };
+                ctx.undo.push(undo).map_err(|e| e.to_string())?;
+                Ok(json!(true))
+            }
+            "games.createStatus" | "library.createStatus" => {
+                self.need_write(ctx, call, LibraryWriteScope::Structure)?;
+                let name = structure::name_of(&args, "name", structure::MAX_STATUS_NAME)?;
+                let label = structure::label_of(&args, || format!("New status “{name}”"))?;
+                let (undo, status) = self.library.create_status(ext_id, &label, &name)?;
+                ctx.undo.push(undo).map_err(|e| e.to_string())?;
+                serde_json::to_value(status).map_err(|e| e.to_string())
             }
             "games.addLocal" | "library.addLocal" => {
                 self.need(
@@ -709,11 +1149,20 @@ impl RuntimeBroker {
 
             "store.sync" => {
                 let lib_plugin = self.need_store(ctx, call)?;
-                let games: Vec<StoreGameEntry> =
-                    serde_json::from_value(args.get("games").cloned().ok_or_else(|| "store.sync requires \"games\"".to_owned())?)
-                        .map_err(|e| format!("invalid store games: {e}"))?;
-                let filtered: Vec<StoreGameEntry> =
+                let raw = args.get("games").cloned().ok_or_else(|| "store.sync requires \"games\"".to_owned())?;
+                if let Some((n, why)) = crate::store_sync::ignored_last_played(&raw) {
+                    let note = format!("store.sync: the lastPlayed of {n} game(s) was ignored, the rest synced: {why}");
+                    log::info!("extension {ext_id}: {note}");
+                    self.record_error(ext_id, &note);
+                }
+                let games: Vec<StoreGameEntry> = serde_json::from_value(raw).map_err(|e| format!("invalid store games: {e}"))?;
+                let mut filtered: Vec<StoreGameEntry> =
                     games.into_iter().filter(|g| !ctx.removed_store_games.is_removed(&g.store_game_id)).collect();
+                for entry in &mut filtered {
+                    check_install_plan(entry, &lib_plugin.install)?;
+                    check_cover(entry)?;
+                    confine_rom(ctx, entry)?;
+                }
                 let report = self.library.sync_store_games(ext_id, &lib_plugin.store, filtered)?;
                 serde_json::to_value(report).map_err(|e| e.to_string())
             }
@@ -733,6 +1182,16 @@ impl RuntimeBroker {
                 let store_game_id = req_str(&args, "storeGameId")?;
                 Ok(Value::String(ext_store_app_name(&lib_plugin.store, store_game_id)))
             }
+            "games.selected" | "library.selected" => {
+                self.need_read(ctx, call, LibraryReadScope::Games)?;
+                let mut keys = self.library.selected_games()?;
+                keys.retain(|key| !self.hidden_to(ctx, key));
+                Ok(json!({ "keys": keys }))
+            }
+            "emulators.list" => {
+                self.need_read(ctx, call, LibraryReadScope::Emulators)?;
+                serde_json::to_value(self.library.list_emulators()?).map_err(|e| e.to_string())
+            }
 
             "launch.start" => {
                 self.need(ctx, call, ctx.manifest.permissions.launch.control, "launch.control")?;
@@ -747,6 +1206,57 @@ impl RuntimeBroker {
                 self.need_visible(ctx, key)?;
                 self.library.stop_command(key)?;
                 Ok(json!(true))
+            }
+            "launch.install" => {
+                self.need(ctx, call, ctx.manifest.permissions.launch.control, "launch.control")?;
+                let key = req_str(&args, "key")?;
+                self.need_visible(ctx, key)?;
+                let game = self.library.get_game(key)?.ok_or_else(|| format!("no game {key} in the library"))?;
+                if game.installed {
+                    return Err(format!("{} is already installed", shown_title(&game)));
+                }
+                self.library.install_game(ext_id, key)?;
+                Ok(json!(true))
+            }
+            "launch.uninstall" => {
+                self.need(ctx, call, ctx.manifest.permissions.launch.control, "launch.control")?;
+                let key = req_str(&args, "key")?;
+                self.need_visible(ctx, key)?;
+                let game = self.library.get_game(key)?.ok_or_else(|| format!("no game {key} in the library"))?;
+                if !game.installed {
+                    return Err(format!("{} is not installed", shown_title(&game)));
+                }
+                self.library.uninstall_game(ext_id, key)?;
+                Ok(json!(true))
+            }
+            "launch.running" => {
+                self.need(ctx, call, ctx.manifest.permissions.launch.observe, "launch.observe")?;
+                let mut keys = self.library.running_games()?;
+                keys.retain(|key| !self.hidden_to(ctx, key));
+                Ok(json!({ "keys": keys }))
+            }
+
+            "downloads.list" => {
+                self.need(ctx, call, ctx.manifest.permissions.downloads.observe, "downloads.observe")?;
+                let queue = self.library.downloads()?;
+                let titles = read_active(&ctx.manifest, &ctx.grants, LibraryReadScope::Games);
+                let reads_hidden = self.reads_hidden(&ctx.manifest, &ctx.grants);
+                let own_pause = queue.paused_by(ext_id);
+                let mut answer =
+                    serde_json::to_value(queue.seen_by(titles, &|key| !reads_hidden && self.is_hidden(key))).map_err(|e| e.to_string())?;
+                answer["ownPause"] = json!(own_pause);
+                Ok(answer)
+            }
+            "downloads.pause" | "downloads.resume" => {
+                self.need(ctx, call, ctx.manifest.permissions.downloads.control, "downloads.control")?;
+                if !self.allow_download_control(ext_id) {
+                    return Err(format!(
+                        "downloads.pause and downloads.resume are limited to {DOWNLOADS_CONTROL_MAX} calls a minute: try again later"
+                    ));
+                }
+                let changed =
+                    if op == "downloads.pause" { self.library.pause_downloads(ext_id)? } else { self.library.resume_downloads(ext_id)? };
+                Ok(json!(changed))
             }
 
             "system.hardware" => {
@@ -858,10 +1368,26 @@ impl RuntimeBroker {
                 self.library.fetch_metadata(key)?;
                 Ok(json!(true))
             }
+            "app.removeGame" => {
+                self.need(ctx, call, ctx.manifest.permissions.library.remove, "library.remove")?;
+                let key = req_str(&args, "key")?;
+                self.need_visible(ctx, key)?;
+                self.library.get_game(key)?.ok_or_else(|| format!("no game {key} in the library"))?;
+                self.library.remove_game(ext_id, key)?;
+                Ok(json!(true))
+            }
             "app.navigate" => {
                 let route = req_str(&args, "route")?;
+                if let Some(key) = route.strip_prefix("game:") {
+                    self.need_visible(ctx, key)?;
+                }
                 self.library.navigate(route)?;
                 Ok(json!(true))
+            }
+            "app.info" => {
+                let mut info = self.library.app_info()?;
+                info.route = info.route.map(|route| crate::events::route_seen_by(&route, ext_id));
+                serde_json::to_value(info).map_err(|e| e.to_string())
             }
             "app.setGridPolicy" | "layout.setGridPolicy" => {
                 self.need(ctx, call, ctx.manifest.permissions.ui.layout, "ui.layout")?;
@@ -894,13 +1420,35 @@ impl RuntimeBroker {
             "notify" | "notify.send" | "ui.notify" | "app.notify" => {
                 let message =
                     args.as_str().or_else(|| opt_str(&args, "message")).ok_or_else(|| "notify requires a \"message\"".to_owned())?;
+                let action = notify_action(&ctx.manifest, args.get("action"))?;
+                let wants_system = match args.get("system") {
+                    None | Some(Value::Null) => false,
+                    Some(v) => v.as_bool().ok_or("system is true or false")?,
+                };
+                if wants_system {
+                    if !ctx.manifest.permissions.ui.notifications {
+                        return Err("system: true needs [permissions.ui] notifications = true in the manifest".into());
+                    }
+                    self.gate(ctx, call, "ui.notifications")?;
+                }
                 if !self.allow_rate(ext_id, "notify", NOTIFY_BURST, NOTIFY_PER_SEC) {
                     return Err("too many notifications: wait a moment before showing another".into());
+                }
+                // Past its own rate the toast still shows, and the call
+                // still answers true: only the system's notification is left out.
+                let system = wants_system && self.allow_rate(ext_id, "notify.system", 1.0, SYSTEM_NOTIFY_PER_SEC);
+                if wants_system && !system {
+                    log::debug!("extensions: {ext_id}: a system notification within 30 seconds of the last one shows as a toast only");
                 }
                 let title = opt_str(&args, "title").map(|s| clip(&heronite_package::id::one_line(&scrub(s)), MAX_NOTIFY_TITLE));
                 let tone: Tone = args.get("tone").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or(Tone::Neutral);
                 let message = clip(&heronite_package::id::one_line(&scrub(message)), MAX_NOTIFY_MESSAGE);
-                self.library.notify(ext_id, NotificationRequest { title, message, tone })?;
+                self.library.notify(ext_id, NotificationRequest { title, message, tone, action, system })?;
+                Ok(json!(true))
+            }
+            "ui.copy" => {
+                let request = copy_request(&args)?;
+                self.library.copy_text(ext_id, request)?;
                 Ok(json!(true))
             }
             "ui.openSurface" => {
@@ -916,6 +1464,7 @@ impl RuntimeBroker {
                 self.library.open_surface(ext_id, surface, props)?;
                 Ok(json!(true))
             }
+            "ui.confirm" | "ui.prompt" | "ui.choose" => self.ask_user(ctx, call, op, &args),
             "auth.openBrowser" => {
                 self.need(ctx, call, ctx.manifest.permissions.auth.oauth, "auth.oauth")?;
                 let url =
@@ -956,7 +1505,7 @@ impl RuntimeBroker {
     }
 
     /// A HUI `http` effect of `ext_id`'s surface: the same request a script's
-    /// `http.fetch` sends (`{ url, method?, headers?, body?, timeoutMs? }`),
+    /// `http.fetch` sends (`{ url, method?, headers?, body?, timeoutMs?, redirect? }`),
     /// under the same hosts, rate and budget, answered as
     /// `{ status, headers, body, url }`. Blocking: a worker thread's.
     pub fn effect_http(&self, ext_id: &str, request: Value) -> Result<Value, String> {
@@ -1008,7 +1557,11 @@ impl RuntimeBroker {
             ctx.secret_registry.add_session(sid).map_err(|e| e.to_string())?;
         }
         let timeout = args.get("timeoutMs").and_then(Value::as_u64).map(Duration::from_millis);
-        let req = HttpRequest { method, url, headers, body, session_id, timeout };
+        let redirect = match args.get("redirect") {
+            None | Some(Value::Null) => RedirectMode::Follow,
+            Some(v) => RedirectMode::parse(v.as_str().ok_or("redirect is \"follow\" or \"manual\"")?)?,
+        };
+        let req = HttpRequest { method, url, headers, body, session_id, timeout, redirect };
         let budget = &*call.budget;
 
         let resp = if local {
@@ -1049,7 +1602,11 @@ impl RuntimeBroker {
         let title = opt_str(args, "title").map(|t| clip(&heronite_package::id::one_line(&scrub(t)), MAX_NOTIFY_TITLE));
         let grant_parent = pick.grant == FileGrantTarget::Parent;
         let request = PickRequest { pick_id: pick.id.clone(), kind: pick.kind, filters, title, grant_parent };
-        let Some(chosen) = self.library.pick_path(&ctx.manifest.id, request)? else {
+        let chosen = {
+            let _waiting = waiting_for_user(call.invocation);
+            self.library.pick_path(&ctx.manifest.id, request)?
+        };
+        let Some(chosen) = chosen else {
             return Ok(Value::Null);
         };
         // What was chosen is what the pick says (never the other kind), and real.
@@ -1107,7 +1664,11 @@ impl RuntimeBroker {
             filters: filters_of(args.get("filters"))?,
             title: opt_str(args, "title").map(|t| clip(&heronite_package::id::one_line(&scrub(t)), MAX_NOTIFY_TITLE)),
         };
-        let Some(dest) = self.library.save_as(&ctx.manifest.id, request)? else {
+        let dest = {
+            let _waiting = waiting_for_user(call.invocation);
+            self.library.save_as(&ctx.manifest.id, request)?
+        };
+        let Some(dest) = dest else {
             return Ok(Value::Null);
         };
         if dest.is_dir() || dest.file_name().is_none() {
@@ -1115,6 +1676,23 @@ impl RuntimeBroker {
         }
         heronite_data::temps::write_atomic(&dest, &content, None).map_err(|e| format!("cannot save the file: {e}"))?;
         Ok(json!({ "name": dest.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned()), "bytes": content.len() }))
+    }
+
+    /// `ui.confirm`, `ui.prompt`, `ui.choose`: asks the user and waits for the
+    /// answer (`true`/`false`, the text or `null`, the item's id or `null`).
+    /// One question of an extension at a time.
+    fn ask_user(&self, ctx: &ExtRuntimeContext, call: &CallCtx, op: &str, args: &Value) -> Result<Value, String> {
+        let question = question_of(op, args)?;
+        let ext_id = &ctx.manifest.id;
+        if !self.questions.lock().insert(ext_id.clone()) {
+            return Err("another question of this extension is open: wait for its answer".into());
+        }
+        let _open = OpenQuestion { questions: &self.questions, ext_id };
+        let answer = {
+            let _waiting = waiting_for_user(call.invocation);
+            self.library.ask_user(ext_id, question.clone())?
+        };
+        Ok(answer_value(&question.kind, answer))
     }
 
     fn need_secrets(&self, ctx: &ExtRuntimeContext, call: &CallCtx) -> Result<(), String> {
@@ -1159,6 +1737,10 @@ impl HostBroker for RuntimeBroker {
         self.budgets.lock().remove(&(ext_id.to_owned(), invocation));
         self.gestures.clear_for(ext_id, invocation);
     }
+
+    fn dismiss_user_waits(&self, ext_id: &str) {
+        self.library.dismiss_user_waits(ext_id);
+    }
 }
 
 fn req_str<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
@@ -1173,6 +1755,15 @@ fn req_handle(args: &Value, key: &str) -> Result<HandleId, String> {
     Ok(HandleId(req_str(args, key)?.to_owned()))
 }
 
+/// How a refusal names `game`: its title, else its key.
+fn shown_title(game: &GameRecord) -> &str {
+    if game.title.trim().is_empty() {
+        &game.key
+    } else {
+        &game.title
+    }
+}
+
 fn needs_gesture(op: &str) -> bool {
     matches!(
         op,
@@ -1185,15 +1776,174 @@ fn needs_gesture(op: &str) -> bool {
             | "auth.webLogin"
             | "launch.start"
             | "launch.stop"
+            | "launch.install"
+            | "launch.uninstall"
+            | "games.renameCategory"
+            | "library.renameCategory"
+            | "games.deleteCategory"
+            | "library.deleteCategory"
+            | "app.removeGame"
             | "ui.openSurface"
+            | "ui.confirm"
+            | "ui.prompt"
+            | "ui.choose"
+            | "ui.copy"
             | "files.pick"
             | "files.saveAs"
             | "auth.openBrowser"
     )
 }
 
+/// Marks an extension's question open while it lives.
+struct OpenQuestion<'a> {
+    questions: &'a Mutex<BTreeSet<String>>,
+    ext_id: &'a str,
+}
+
+impl Drop for OpenQuestion<'_> {
+    fn drop(&mut self) {
+        self.questions.lock().remove(self.ext_id);
+    }
+}
+
+/// The text `key` of `args`: required, at most `max` characters, no control
+/// or invisible characters (line breaks only when `newlines`).
+fn question_text(args: &Value, key: &str, max: usize, newlines: bool) -> Result<String, String> {
+    match args.get(key) {
+        Some(Value::String(s)) => heronite_package::id::check_text(key, s, max, newlines).map(|()| s.clone()),
+        None | Some(Value::Null) => Err(format!("missing required string argument \"{key}\"")),
+        Some(_) => Err(format!("{key} is not a string")),
+    }
+}
+
+/// [`question_text`] for a text that may be left out (an empty one is left out).
+fn opt_question_text(args: &Value, key: &str, max: usize, newlines: bool) -> Result<Option<String>, String> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) if s.is_empty() => Ok(None),
+        Some(_) => question_text(args, key, max, newlines).map(Some),
+    }
+}
+
+/// The question `op` asks with `args`, checked: what breaks a limit is
+/// refused, as a HUI frame is.
+fn question_of(op: &str, args: &Value) -> Result<Question, String> {
+    if !args.is_object() {
+        return Err(format!("{op} takes an object such as {{ title, message }}"));
+    }
+    let title = question_text(args, "title", MAX_QUESTION_TITLE, false)?;
+    let message = opt_question_text(args, "message", MAX_QUESTION_MESSAGE, true)?;
+    let button = |key| opt_question_text(args, key, MAX_QUESTION_BUTTON, false);
+    let kind = match op {
+        "ui.confirm" => QuestionKind::Confirm {
+            confirm: button("confirm")?,
+            cancel: button("cancel")?,
+            danger: match args.get("danger") {
+                None | Some(Value::Null) => false,
+                Some(v) => v.as_bool().ok_or("danger is true or false")?,
+            },
+        },
+        "ui.prompt" => {
+            let value = match args.get("value") {
+                None | Some(Value::Null) => String::new(),
+                Some(Value::String(s)) if s.is_empty() => String::new(),
+                Some(_) => question_text(args, "value", MAX_PROMPT_TEXT, false)?,
+            };
+            QuestionKind::Prompt {
+                label: button("label")?,
+                value,
+                placeholder: opt_question_text(args, "placeholder", MAX_PROMPT_PLACEHOLDER, false)?,
+                confirm: button("confirm")?,
+                cancel: button("cancel")?,
+            }
+        }
+        _ => QuestionKind::Choose { items: choices_of(args.get("items"))?, cancel: button("cancel")? },
+    };
+    Ok(Question { title, message, kind })
+}
+
+/// `ui.choose`'s `items`: 1 to [`MAX_CHOICES`] of `{ id, label, description? }`, ids unique.
+fn choices_of(items: Option<&Value>) -> Result<Vec<QuestionChoice>, String> {
+    let list = items.and_then(Value::as_array).ok_or("items is a list of { id, label, description? }")?;
+    if list.is_empty() || list.len() > MAX_CHOICES {
+        return Err(format!("items holds 1 to {MAX_CHOICES} items"));
+    }
+    let mut ids = BTreeSet::new();
+    let mut out = Vec::with_capacity(list.len());
+    for item in list {
+        let id = question_text(item, "id", MAX_CHOICE_ID, false).map_err(|e| format!("an item's {e}"))?;
+        if !ids.insert(id.clone()) {
+            return Err(format!("two items have the id \"{id}\""));
+        }
+        let label = question_text(item, "label", MAX_CHOICE_LABEL, false).map_err(|e| format!("item \"{id}\": {e}"))?;
+        let description =
+            opt_question_text(item, "description", MAX_CHOICE_DESCRIPTION, false).map_err(|e| format!("item \"{id}\": {e}"))?;
+        out.push(QuestionChoice { id, label, description });
+    }
+    Ok(out)
+}
+
+/// What the script gets for `answer`: `ui.confirm` `true` or `false`,
+/// `ui.prompt` the text (one line, cleaned, clipped) or `null`, `ui.choose`
+/// the id of an item it offered or `null`.
+fn answer_value(kind: &QuestionKind, answer: QuestionAnswer) -> Value {
+    match (kind, answer) {
+        (QuestionKind::Confirm { .. }, answer) => json!(answer == QuestionAnswer::Confirmed),
+        (QuestionKind::Prompt { .. }, QuestionAnswer::Text(text)) => {
+            let clean: String = text.chars().filter(|c| !c.is_control() && !heronite_package::id::is_format_char(*c)).collect();
+            json!(clip(&clean, MAX_PROMPT_TEXT))
+        }
+        (QuestionKind::Choose { items, .. }, QuestionAnswer::Chosen(id)) if items.iter().any(|i| i.id == id) => json!(id),
+        _ => Value::Null,
+    }
+}
+
+/// `ui.copy`'s `{ text, label? }`, checked: `text` is any text of at most
+/// [`MAX_COPY_TEXT`] characters with no control character but line breaks
+/// and tabs; `label` is one line, as a HUI text.
+fn copy_request(args: &Value) -> Result<CopyRequest, String> {
+    if !args.is_object() {
+        return Err("ui.copy takes an object such as { text, label }".into());
+    }
+    let text = match args.get("text") {
+        Some(Value::String(t)) => t,
+        None | Some(Value::Null) => return Err("missing required string argument \"text\"".into()),
+        Some(_) => return Err("text is not a string".into()),
+    };
+    if text.is_empty() {
+        return Err("text is empty".into());
+    }
+    if text.chars().count() > MAX_COPY_TEXT {
+        return Err(format!("text is longer than {MAX_COPY_TEXT} characters"));
+    }
+    if text.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t')) {
+        return Err("text has control characters other than line breaks and tabs".into());
+    }
+    let label = opt_question_text(args, "label", MAX_COPY_LABEL, false)?;
+    Ok(CopyRequest { text: text.clone(), label })
+}
+
+/// `ui.notify`'s `action` (`{ label, command, args? }`), checked: `command`
+/// must be one of the extension's `[[contributes.commands]]`.
+fn notify_action(m: &Manifest, action: Option<&Value>) -> Result<Option<NotificationAction>, String> {
+    let Some(action) = action.filter(|a| !a.is_null()) else { return Ok(None) };
+    if !action.is_object() {
+        return Err("action is { label, command, args? }".into());
+    }
+    let label = question_text(action, "label", MAX_ACTION_LABEL, false).map_err(|e| format!("action: {e}"))?;
+    let command = req_str(action, "command").map_err(|e| format!("action: {e}"))?;
+    if !m.contributes.commands.iter().any(|c| c.id == command) {
+        return Err(format!("action: \"{}\" is not one of the extension's [[contributes.commands]]", crate::manifest::shown(command)));
+    }
+    let args = action.get("args").cloned().unwrap_or(Value::Null);
+    if serde_json::to_vec(&args).map_or(true, |b| b.len() > MAX_ACTION_ARGS) {
+        return Err(format!("action: args are larger than {MAX_ACTION_ARGS} bytes"));
+    }
+    Ok(Some(NotificationAction { label, command: command.to_owned(), args }))
+}
+
 fn optional_approved(ctx: &ExtRuntimeContext, key: &str) -> bool {
-    ctx.grants.is_optional_approved(key) || (key.starts_with("network.hosts.") && ctx.grants.is_optional_approved("network.hosts"))
+    ctx.grants.is_optional_approved(key) || crate::manifest::list_key_of(key).is_some_and(|list| ctx.grants.is_optional_approved(list))
 }
 
 fn describe_key(m: &Manifest, key: &str) -> (String, RiskLevel) {
@@ -1205,6 +1955,41 @@ fn describe_key(m: &Manifest, key: &str) -> (String, RiskLevel) {
 
 fn is_synced(m: &Manifest, key: &str, scope: DataScope) -> bool {
     m.data_key(key).is_some_and(|d| d.sync && d.scope == scope)
+}
+
+/// The arguments of `data.setMany` as a [`DataBatch`]: `global`, `games`,
+/// `lists` and `replace`, each optional.
+fn data_batch(args: &Value) -> Result<DataBatch, String> {
+    let field = |name: &str| args.get(name).filter(|v| !v.is_null());
+    let object = |name: &str, v: &Value| -> Result<BTreeMap<String, Value>, String> {
+        let map = v.as_object().ok_or_else(|| format!("data.setMany: \"{name}\" is an object"))?;
+        Ok(map.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+    };
+    let mut batch = DataBatch::default();
+    if let Some(v) = field("global") {
+        batch.global = object("global", v)?;
+    }
+    if let Some(v) = field("games") {
+        for (game_key, values) in object("games", v)? {
+            let at = format!("games[\"{}\"]", crate::manifest::shown(&game_key));
+            batch.games.insert(game_key, object(&at, &values)?);
+        }
+    }
+    if let Some(v) = field("lists") {
+        for (list, keys) in object("lists", v)? {
+            let at = || format!("data.setMany: lists[\"{}\"] is a list of game keys", crate::manifest::shown(&list));
+            let keys =
+                keys.as_array().ok_or_else(at)?.iter().map(|k| k.as_str().map(str::to_owned).ok_or_else(at)).collect::<Result<_, _>>()?;
+            batch.lists.insert(list, keys);
+        }
+    }
+    if let Some(v) = field("replace") {
+        let keys = v.as_array().ok_or("data.setMany: \"replace\" is a list of keys")?;
+        for key in keys {
+            batch.replace.insert(key.as_str().ok_or("data.setMany: \"replace\" is a list of keys")?.to_owned());
+        }
+    }
+    Ok(batch)
 }
 
 fn clip(text: &str, max: usize) -> String {
@@ -1239,6 +2024,21 @@ fn check_browser_url(url: &str) -> Result<String, String> {
         return Err("auth.openBrowser opens https addresses with a host and no user name or password".into());
     }
     Ok(parsed.to_string())
+}
+
+/// Sets where the ROM of an `emulator` entry is: `rom_path` inside the granted
+/// folder `handle_id`, as `games.addLocal` checks a program's (no `..`, no
+/// absolute path, no link), whether or not the file is there yet.
+fn confine_rom(ctx: &ExtRuntimeContext, entry: &mut StoreGameEntry) -> Result<(), String> {
+    let StoreLaunchKind::Emulator { handle_id, rom_path, rom_file, .. } = &mut entry.launch else { return Ok(()) };
+    let shown = crate::manifest::shown;
+    let fail = |why: &str| format!("game \"{}\": rom_path \"{}\": {why}", shown(&entry.store_game_id), shown(rom_path));
+    if parse_relative_components(rom_path).is_ok_and(|parts| parts.is_empty()) {
+        return Err(fail("names no file in the folder"));
+    }
+    let (_grant, path) = ctx.fs.resolve_confined_path(&HandleId(handle_id.clone()), rom_path, false).map_err(|e| fail(&e.to_string()))?;
+    *rom_file = Some(path);
+    Ok(())
 }
 
 fn asset_file(ctx: &ExtRuntimeContext, name: &str) -> Result<(PathBuf, String), String> {
@@ -1281,6 +2081,28 @@ fn collect_assets(dir: &Path, prefix: &str, out: &mut Vec<Value>) {
             out.push(json!({ "name": rel, "size": size, "kind": format!("{asset:?}").to_ascii_lowercase() }));
         }
     }
+}
+
+/// Runs its closure when dropped: what a call undoes however it ends.
+struct Released<F: FnMut()>(F);
+
+impl<F: FnMut()> Drop for Released<F> {
+    fn drop(&mut self) {
+        (self.0)();
+    }
+}
+
+/// Notes a use at `now` in `times` (the uses of the last `window`, oldest
+/// first), unless there were `max` of them already.
+fn take_from_window(times: &mut VecDeque<Instant>, now: Instant, max: usize, window: Duration) -> bool {
+    while times.front().is_some_and(|t| now.saturating_duration_since(*t) >= window) {
+        times.pop_front();
+    }
+    if times.len() >= max {
+        return false;
+    }
+    times.push_back(now);
+    true
 }
 
 pub(crate) fn read_active(m: &Manifest, grants: &GrantStore, scope: LibraryReadScope) -> bool {
@@ -1338,6 +2160,9 @@ fn needed_write_scopes(changes: &[LibraryChange]) -> BTreeSet<LibraryWriteScope>
         if !ch.metadata.is_empty() {
             out.insert(LibraryWriteScope::Metadata);
         }
+        if ch.hidden.is_some() {
+            out.insert(LibraryWriteScope::Hidden);
+        }
     }
     out
 }
@@ -1345,3 +2170,7 @@ fn needed_write_scopes(changes: &[LibraryChange]) -> BTreeSet<LibraryWriteScope>
 #[cfg(test)]
 #[path = "broker_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "broker_structure_tests.rs"]
+mod structure_tests;

@@ -71,6 +71,21 @@ impl RatingSystem {
         }
     }
 
+    /// The ratings the board gives, as `ageRatings[].rating` stores them;
+    /// none for [`RatingSystem::Steam`], whose rating is an age from 1 to 21.
+    pub fn codes(self) -> &'static [&'static str] {
+        match self {
+            Self::Esrb => &["EC", "E", "E10+", "T", "M", "AO", "RP"],
+            Self::Pegi => &["3", "7", "12", "16", "18"],
+            Self::Usk => &["0", "6", "12", "16", "18"],
+            Self::ClassInd => &["L", "10", "12", "14", "16", "18"],
+            Self::Cero => &["A", "B", "C", "D", "Z"],
+            Self::Acb => &["G", "PG", "M", "MA15+", "R18+", "X18+", "RC"],
+            Self::Grac => &["ALL", "12", "15", "18", "19"],
+            Self::Steam => &[],
+        }
+    }
+
     /// The board IGDB names `name` (`age_rating_organizations.name`).
     pub fn from_igdb(name: &str) -> Option<Self> {
         Some(match name.trim().to_ascii_uppercase().as_str() {
@@ -449,6 +464,16 @@ mod tests {
         assert!(AgeRating::new(RatingSystem::Grac, "TESTING", vec![]).is_none());
         assert!(AgeRating::new(RatingSystem::Pegi, "13", vec![]).is_none());
         assert!(AgeRating::new(RatingSystem::Steam, "0", vec![]).is_none());
+    }
+
+    #[test]
+    fn every_code_a_board_lists_is_one_it_keeps_as_it_is() {
+        for board in RatingSystem::BOARDS {
+            for code in board.codes() {
+                assert_eq!(normalize(board, code).as_deref(), Some(*code), "{} {code}", board.name());
+            }
+        }
+        assert!(RatingSystem::Steam.codes().is_empty());
     }
 
     #[test]

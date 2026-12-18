@@ -93,7 +93,8 @@ struct Inputs {
     /// The smart categories' rules (their games follow from them).
     smart: SmartGroups,
     epoch: u64,
-    /// What the extensions published (the lists of their shelves).
+    /// What the extensions published: the shelves read only its lists
+    /// (and which extensions run).
     ext: Arc<ExtSnapshot>,
     day: i64,
     /// "Group copies of a game" (one cover per game, as on the desktop).
@@ -133,7 +134,7 @@ impl SourceCache {
                 && Arc::ptr_eq(&b.extras, &view.game_extras)
                 && Arc::ptr_eq(&b.wiki, &view.wiki)
                 && b.epoch == epoch
-                && Arc::ptr_eq(&b.ext, &ext)
+                && same_lists(&b.ext, &ext)
                 && b.day == day
                 && b.categories == view.categories
                 && b.smart == view.smart_groups
@@ -157,6 +158,13 @@ impl SourceCache {
             });
         }
     }
+}
+
+/// `a` and `b` publish the same lists for the same extensions. The lists'
+/// map is shared between snapshots and copied by any change to it while a
+/// snapshot (the cache's own) still holds it, so the same map is the same lists.
+fn same_lists(a: &Arc<ExtSnapshot>, b: &Arc<ExtSnapshot>) -> bool {
+    Arc::ptr_eq(a, b) || (Arc::ptr_eq(&a.game_lists, &b.game_lists) && a.installed_ids == b.installed_ids)
 }
 
 impl CollectionView {

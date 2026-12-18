@@ -16,6 +16,7 @@ use crate::ui::icon;
 use heronite_data::console_theme::{MenuStyle, Side};
 use heronite_data::ui_state::ExtSlotPrefs;
 use heronite_i18n::tr;
+use heronite_package::ui_parts::UiPart;
 use std::collections::BTreeMap;
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -111,9 +112,12 @@ pub(super) fn items(ext_slots: &BTreeMap<String, ExtSlotPrefs>, show_extensions:
     let mut named: Vec<String> = Vec::new();
     for spec in &theme.menu.items {
         let Some(item) = Item::parse(&spec.item) else { continue };
+        // A page hidden by `nav.<route>` (the stores by `nav.stores`) leaves the menu.
         let available = match &item {
-            Item::Go(page) => page.available(),
-            Item::Stores => crate::pages::stores::PAGES.iter().any(|p| p.available()),
+            Item::Go(page) => page.available() && !crate::ui::hidden_parts::page_hidden(*page),
+            Item::Stores => {
+                crate::pages::stores::PAGES.iter().any(|p| p.available()) && !crate::ui::hidden_parts::hidden(UiPart::NavStores)
+            }
             _ => true,
         };
         if let Item::Ext(e) = &item {

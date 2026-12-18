@@ -251,9 +251,11 @@ fn local_target(game: &CollectionGame) -> Option<LocalTarget> {
     Some(LocalTarget { app_name: game.app_name.clone(), folders, launcher_prefix, steam_app_id, pin: None })
 }
 
-/// The order the sets of a game are shown in: the order of its targets.
+/// The order the sets of a game are shown in: the order of its targets, then
+/// what an extension imported, always last, so any source of the game's own
+/// that has achievements is shown in its place.
 pub fn order_of(targets: &[SourceTarget]) -> Vec<Source> {
-    targets.iter().map(SourceTarget::source).collect()
+    targets.iter().map(SourceTarget::source).chain([Source::Extension]).collect()
 }
 
 #[cfg(test)]

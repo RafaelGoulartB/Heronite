@@ -19,7 +19,11 @@ mod dock;
 mod downloads_pill;
 mod emulation;
 mod epic;
+mod ext_game_flows;
 mod ext_glue;
+mod ext_keys;
+mod ext_picks;
+mod ext_views;
 mod extras;
 mod family_art;
 mod ffmpeg_pill;
@@ -57,6 +61,7 @@ mod metadata_review;
 mod metadata_ui;
 mod mods;
 mod nav;
+mod nav_tabs;
 mod onboarding;
 mod open_links;
 pub(crate) mod organize;
@@ -73,6 +78,8 @@ mod scroll;
 mod section_menus;
 mod selection;
 mod sideload_uninstall;
+#[cfg(test)]
+pub(crate) use sideload_uninstall::can_uninstall_local as can_uninstall_local_for_tests;
 mod smart_groups;
 mod steam_copy;
 mod steam_installs;
@@ -141,6 +148,13 @@ enum ToastAction {
     UndoCopies(std::sync::Arc<heronite_data::copies::CopiesFile>),
     /// Opens the Extensions window (they are off for this run).
     OpenExtensions,
+    /// Runs a command of an extension (`ui.notify`'s `action`), as its palette entry does; `label` is the extension's.
+    ExtCommand {
+        ext_id: String,
+        label: String,
+        command: String,
+        args: serde_json::Value,
+    },
 }
 
 pub struct CollectionView {
@@ -169,6 +183,16 @@ pub struct CollectionView {
     smart_groups: heronite_data::smart_groups::SmartGroups,
     group_today: std::cell::Cell<Option<chrono::NaiveDate>>,
     group_members: std::cell::RefCell<std::collections::HashMap<String, std::rc::Rc<std::collections::HashSet<String>>>>,
+    /// The running extensions' collections, filters and sort orders, as last
+    /// gathered (`ext_views.rs`), and what from.
+    ext_views: std::rc::Rc<ext_views::ExtViews>,
+    ext_views_from: ext_views::BuiltFrom,
+    /// What the installed extensions contribute, for keeping the user's
+    /// picks of it (`ext_picks.rs`); `None` while extensions are off for the
+    /// run or still being read: no pick is dropped then.
+    ext_contributed: Option<ext_picks::Contributed>,
+    /// A fingerprint of what [`Self::ext_contributed`] was read from.
+    ext_picks_from: Option<u64>,
     /// Dates added, sizes and systems the extra sorts and groups read (`organize.rs`).
     game_extras: Arc<heronite_data::organize::GameExtras>,
     /// The actions users added to their games, by game key, loaded with the library.
@@ -191,6 +215,8 @@ pub struct CollectionView {
     /// Hovered parts of the open header menu (`ui::dropdown::PART_*`).
     menu_parts: u8,
     toolbar: toolbar::State,
+    /// The widths the header's tabs are fitted in (`nav_tabs`).
+    nav_tab_room: nav_tabs::Room,
     /// Smooth mouse-wheel scrolling of the game list.
     wheel: WheelScroll,
     /// The View menu's search box, typed text and saved-view name box.
@@ -421,6 +447,10 @@ impl CollectionView {
             smart_groups: Default::default(),
             group_today: Default::default(),
             group_members: Default::default(),
+            ext_views: Default::default(),
+            ext_views_from: Default::default(),
+            ext_contributed: None,
+            ext_picks_from: None,
             game_extras: Default::default(),
             user_actions: Default::default(),
             last_play_choice: HashMap::new(),
@@ -433,6 +463,7 @@ impl CollectionView {
             nav_addons: 0,
             nav_addons_close: None,
             toolbar: toolbar::State::default(),
+            nav_tab_room: nav_tabs::Room::default(),
             menu_open: None,
             menu_close: None,
             menu_parts: 0,
@@ -541,6 +572,8 @@ impl CollectionView {
             ToastAction::UndoMetadata => metadata_undo,
             // A desktop window: console mode has its own Extensions screen.
             ToastAction::OpenExtensions => !crate::console::active(),
+            // No pointer in console mode: the toast is only its text there.
+            ToastAction::ExtCommand { .. } => !crate::console::active(),
             _ => true,
         });
         self.toast.clone().map(|(text, error)| {
@@ -577,25 +610,29 @@ impl CollectionView {
                             .font_weight(theme::W_BOLD)
                             .cursor_pointer()
                             .hover(|s| s.bg(theme::accent_tint_border()))
-                            .child(match &action {
-                                ToastAction::Undo
-                                | ToastAction::RestoreNote(..)
-                                | ToastAction::RestoreLeftOff(..)
-                                | ToastAction::ShowAgeRatings
-                                | ToastAction::UndoMetadata
-                                | ToastAction::UndoCopies(_) => {
-                                    heronite_i18n::tr!("Undo")
+                            .child(SharedString::from(
+                                match &action {
+                                    ToastAction::Undo
+                                    | ToastAction::RestoreNote(..)
+                                    | ToastAction::RestoreLeftOff(..)
+                                    | ToastAction::ShowAgeRatings
+                                    | ToastAction::UndoMetadata
+                                    | ToastAction::UndoCopies(_) => {
+                                        heronite_i18n::tr!("Undo")
+                                    }
+                                    ToastAction::ViewLog(_) => heronite_i18n::tr!("View log"),
+                                    ToastAction::ScriptInstall => heronite_i18n::tr!("Details"),
+                                    ToastAction::OpenMods(_) => heronite_i18n::tr!("Open"),
+                                    ToastAction::ReviewDuplicates => heronite_i18n::tr!("Review"),
+                                    ToastAction::LaunchProblem(r) if r.opens_by_itself() => {
+                                        heronite_i18n::tr!("How to fix")
+                                    }
+                                    ToastAction::LaunchProblem(_) => heronite_i18n::tr!("Details"),
+                                    ToastAction::OpenExtensions => heronite_i18n::tr!("Extensions"),
+                                    ToastAction::ExtCommand { label, .. } => label.as_str(),
                                 }
-                                ToastAction::ViewLog(_) => heronite_i18n::tr!("View log"),
-                                ToastAction::ScriptInstall => heronite_i18n::tr!("Details"),
-                                ToastAction::OpenMods(_) => heronite_i18n::tr!("Open"),
-                                ToastAction::ReviewDuplicates => heronite_i18n::tr!("Review"),
-                                ToastAction::LaunchProblem(r) if r.opens_by_itself() => {
-                                    heronite_i18n::tr!("How to fix")
-                                }
-                                ToastAction::LaunchProblem(_) => heronite_i18n::tr!("Details"),
-                                ToastAction::OpenExtensions => heronite_i18n::tr!("Extensions"),
-                            })
+                                .to_owned(),
+                            ))
                             .when(matches!(action, ToastAction::Undo | ToastAction::UndoCopies(_)), |d| {
                                 d.child(crate::ui::controls::kbd("Ctrl Z"))
                             })
@@ -640,6 +677,10 @@ impl CollectionView {
                                     ToastAction::UndoMetadata => {
                                         this.toast = None;
                                         crate::dialogs::metadata_update::hub::hub(cx).update(cx, |h, cx| h.undo(cx));
+                                    }
+                                    ToastAction::ExtCommand { ext_id, command, args, .. } => {
+                                        this.toast = None;
+                                        this.invoke_ext_command(ext_id.clone(), command.clone(), args.clone(), cx);
                                     }
                                     ToastAction::OpenExtensions => {
                                         this.toast = None;
@@ -691,6 +732,8 @@ impl CollectionView {
             || self.selection_key(ev, window, cx)
             || self.list_key(ev, window, cx)
             || self.grid_key(ev, window, cx)
+            // An extension's shortcut: only a key Heronite left (`ext_keys`).
+            || self.ext_key(ev, window, cx)
         {
             cx.notify();
             return;
@@ -713,6 +756,7 @@ impl CollectionView {
                 // Heronite clears the selected game on Esc.
                 self.focus = None;
                 self.selected = None;
+                crate::services::extensions::selection_cleared();
             }
             cx.notify();
         }
@@ -758,6 +802,7 @@ impl CollectionView {
         self.start_debug_keys(window, cx);
         self.drive_epic(window, cx);
         self.sync_extras(window, cx);
+        self.sync_ext_views(cx);
         self.sync_view_menu(window, cx);
         self.sync_onboarding(window, cx);
         self.sync_language(window, cx);

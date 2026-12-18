@@ -101,3 +101,16 @@ fn loader_runs_higher_priority_first_and_cancels() {
     assert_eq!(order, vec![low, high, mid]);
     assert!(rx.recv_timeout(Duration::from_millis(200)).is_err(), "cancelled request must not call back");
 }
+
+#[test]
+fn a_picture_s_size_is_read_from_its_header_and_checked_against_what_the_loader_decodes() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("wide.png");
+    write_png(&p, 30, 12, |_, _| [0, 0, 0, 255]);
+    assert_eq!(source_size(&std::fs::read(&p).unwrap()).unwrap(), (30, 12));
+    let mut jpeg = Vec::new();
+    image::RgbImage::new(9, 4).write_to(&mut std::io::Cursor::new(&mut jpeg), image::ImageFormat::Jpeg).unwrap();
+    assert_eq!(source_size(&jpeg).unwrap(), (9, 4));
+    assert!(matches!(source_size(b"not a picture at all"), Err(ImageError::NotAnImage(_))));
+    assert!(fits_source_pixels(12_000, 10_000) && !fits_source_pixels(12_000, 10_001));
+}

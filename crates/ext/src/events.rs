@@ -1,5 +1,6 @@
 //! Extension event bus (with coalescing and echo-loop suppression) and
-//! background scheduler (15-minute floor, paused while playing unless opted in).
+//! background scheduler (15-minute floor, paused while playing unless opted
+//! in; and the runs while a game runs, `playing`).
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -9,7 +10,25 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::manifest::{ActivationEvent, BackgroundPermission, LibraryReadScope, Manifest, MIN_BACKGROUND_EVERY};
+use crate::downloads::DownloadsChange;
+use crate::library_host::AppMode;
+use crate::manifest::{
+    ActivationEvent, BackgroundPermission, LibraryReadScope, Manifest, MAX_BACKGROUND_PLAYING, MIN_BACKGROUND_EVERY, MIN_BACKGROUND_PLAYING,
+};
+
+/// What an extension is told in place of the route of a page another
+/// extension adds (it does not learn which extensions the user has).
+pub const OTHER_EXTENSION_ROUTE: &str = "extension";
+
+/// `route` as extension `ext_id` may be told it: `ext:<id>/<page>` only for
+/// its own pages, [`OTHER_EXTENSION_ROUTE`] for another extension's.
+pub fn route_seen_by(route: &str, ext_id: &str) -> String {
+    match route.strip_prefix("ext:") {
+        Some(rest) if rest.split_once('/').is_some_and(|(id, _)| id == ext_id) => route.to_owned(),
+        Some(_) => OTHER_EXTENSION_ROUTE.to_owned(),
+        None => route.to_owned(),
+    }
+}
 
 /// Who caused a library mutation (used to suppress extension echo loops).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -44,22 +63,71 @@ impl EventCause {
 }
 
 /// Host events delivered to subscribed extensions.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ExtEvent {
     Startup,
     Shutdown,
     LibraryLoaded,
-    GamesChanged { keys: Vec<String>, changed: Vec<String>, cause: EventCause },
-    GameStatusChanged { key: String, from: Option<String>, to: Option<String>, cause: EventCause },
-    GameInstalled { key: String },
-    GameUninstalled { key: String },
-    GameStarted { key: String },
-    GameStopped { key: String, duration_secs: u64 },
-    SessionRecorded { key: String, duration_secs: u64 },
-    AchievementUnlocked { key: String, achievement_id: String, name: String },
-    SelectionChanged { keys: Vec<String> },
-    SettingsChanged { ext_id: String, keys: Vec<String> },
-    Uri { ext_id: String, path: String, query: BTreeMap<String, String> },
+    GamesChanged {
+        keys: Vec<String>,
+        changed: Vec<String>,
+        cause: EventCause,
+    },
+    GameStatusChanged {
+        key: String,
+        from: Option<String>,
+        to: Option<String>,
+        cause: EventCause,
+    },
+    GameInstalled {
+        key: String,
+    },
+    GameUninstalled {
+        key: String,
+    },
+    GameStarted {
+        key: String,
+    },
+    GameStopped {
+        key: String,
+        duration_secs: u64,
+    },
+    SessionRecorded {
+        key: String,
+        duration_secs: u64,
+    },
+    AchievementUnlocked {
+        key: String,
+        achievement_id: String,
+        name: String,
+        /// The extension that unlocked it (`games.updateAchievements`), which
+        /// is not told; `None` for Heronite's own sources.
+        by: Option<String>,
+    },
+    SelectionChanged {
+        keys: Vec<String>,
+    },
+    SettingsChanged {
+        ext_id: String,
+        keys: Vec<String>,
+    },
+    Uri {
+        ext_id: String,
+        path: String,
+        query: BTreeMap<String, String>,
+    },
+    /// The user entered or left console mode.
+    ModeChanged {
+        mode: AppMode,
+    },
+    /// Another page is on screen on the desktop (its route name, see [`Self::seen_by`]).
+    PageChanged {
+        route: String,
+    },
+    /// The download queue's state, queue or running download changed, or the
+    /// running one moved on (`[permissions.downloads] observe`; each
+    /// extension is told what it may see of it, see [`DownloadsChange::seen_by`]).
+    DownloadsChanged(DownloadsChange),
 }
 
 impl ExtEvent {
@@ -80,6 +148,9 @@ impl ExtEvent {
             Self::SelectionChanged { .. } => "selection.changed",
             Self::SettingsChanged { .. } => "settings.changed",
             Self::Uri { .. } => "uri",
+            Self::ModeChanged { .. } => "mode.changed",
+            Self::PageChanged { .. } => "page.changed",
+            Self::DownloadsChanged(_) => "downloads.changed",
         }
     }
 
@@ -103,19 +174,40 @@ impl ExtEvent {
             Self::GameStarted { key } => json!({ "key": key }),
             Self::GameStopped { key, duration_secs } => json!({ "key": key, "durationSecs": duration_secs }),
             Self::SessionRecorded { key, duration_secs } => json!({ "key": key, "durationSecs": duration_secs }),
-            Self::AchievementUnlocked { key, achievement_id, name } => {
+            Self::AchievementUnlocked { key, achievement_id, name, .. } => {
                 json!({ "key": key, "achievementId": achievement_id, "name": name })
             }
             Self::SelectionChanged { keys } => json!({ "keys": keys }),
             Self::SettingsChanged { keys, .. } => json!({ "keys": keys }),
             Self::Uri { path, query, .. } => json!({ "path": path, "query": query }),
+            Self::ModeChanged { mode } => json!({ "mode": mode }),
+            Self::PageChanged { route } => json!({ "route": route }),
+            Self::DownloadsChanged(change) => change.payload(),
         }
     }
 
     /// Whether the event is about games of the library (so an extension needs
     /// `library.read.games` to hear it).
     pub fn carries_games(&self) -> bool {
-        !matches!(self, Self::Startup | Self::Shutdown | Self::SettingsChanged { .. } | Self::Uri { .. })
+        !matches!(
+            self,
+            Self::Startup
+                | Self::Shutdown
+                | Self::SettingsChanged { .. }
+                | Self::Uri { .. }
+                | Self::ModeChanged { .. }
+                | Self::PageChanged { .. }
+                | Self::DownloadsChanged(_)
+        )
+    }
+
+    /// The event as extension `ext_id` hears it: the route of a page another
+    /// extension adds is [`OTHER_EXTENSION_ROUTE`] ([`route_seen_by`]).
+    pub fn seen_by(&self, ext_id: &str) -> ExtEvent {
+        match self {
+            Self::PageChanged { route } => Self::PageChanged { route: route_seen_by(route, ext_id) },
+            other => other.clone(),
+        }
     }
 
     /// The game keys the event names (none for the ones that carry no game).
@@ -170,7 +262,12 @@ impl ExtEvent {
             Self::GamesChanged { cause, .. } | Self::GameStatusChanged { cause, .. } if cause.ext_id() == Some(manifest.id.as_str()) => {
                 return false;
             }
+            Self::AchievementUnlocked { by: Some(by), .. } if *by == manifest.id => return false,
             _ => {}
+        }
+
+        if matches!(self, Self::DownloadsChanged(_)) && !manifest.permissions.downloads.observe {
+            return false;
         }
 
         // Launch observation permission gate.
@@ -227,6 +324,20 @@ impl EventBus {
                 q.retain(|e| !matches!(e, ExtEvent::SelectionChanged { .. }));
                 q.push_back(ExtEvent::SelectionChanged { keys });
             }
+            // Only where the user ended up matters.
+            ExtEvent::ModeChanged { mode } => {
+                q.retain(|e| !matches!(e, ExtEvent::ModeChanged { .. }));
+                q.push_back(ExtEvent::ModeChanged { mode });
+            }
+            ExtEvent::PageChanged { route } => {
+                q.retain(|e| !matches!(e, ExtEvent::PageChanged { .. }));
+                q.push_back(ExtEvent::PageChanged { route });
+            }
+            // Only where the queue is now matters.
+            ExtEvent::DownloadsChanged(change) => {
+                q.retain(|e| !matches!(e, ExtEvent::DownloadsChanged(_)));
+                q.push_back(ExtEvent::DownloadsChanged(change));
+            }
             ExtEvent::SettingsChanged { ext_id, keys } => {
                 for existing in q.iter_mut() {
                     if let ExtEvent::SettingsChanged { ext_id: eid, keys: prev_keys } = existing {
@@ -260,15 +371,27 @@ impl EventBus {
 
 #[derive(Debug, Clone)]
 struct ScheduleEntry {
-    every: Duration,
+    /// The scheduled run (`every`) and when it is due next.
+    every: Option<(Duration, Instant)>,
     while_playing: bool,
-    next_run: Instant,
+    /// The run while a game runs (`playing`): its interval, and when it is
+    /// due next (`None` while no game runs).
+    playing: Option<(Duration, Option<Instant>)>,
+    /// A run while a game runs was started and has not ended yet.
+    playing_busy: bool,
 }
 
 /// Periodic background task scheduler for extensions declaring `[permissions.background]`.
 pub struct Scheduler {
     entries: Mutex<BTreeMap<String, ScheduleEntry>>,
+    /// The games running now, as `launch.running` reads them: started and
+    /// not stopped yet (a game told twice that it started is one game).
+    running: Mutex<BTreeSet<String>>,
     games_running: AtomicUsize,
+    /// Called when runs while a game runs become due where none were: the
+    /// first game started while an extension has `playing`, or such an
+    /// extension came while a game runs ([`Self::playing_wanted`]).
+    wake: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
 }
 
 impl Default for Scheduler {
@@ -279,29 +402,90 @@ impl Default for Scheduler {
 
 impl Scheduler {
     pub fn new() -> Self {
-        Self { entries: Mutex::new(BTreeMap::new()), games_running: AtomicUsize::new(0) }
+        Self {
+            entries: Mutex::new(BTreeMap::new()),
+            running: Mutex::new(BTreeSet::new()),
+            games_running: AtomicUsize::new(0),
+            wake: Mutex::new(None),
+        }
     }
 
-    /// Registers an extension's background schedule (enforcing the 15-minute floor).
+    /// `wake` is called each time runs while a game runs may become due (see
+    /// [`Self::playing_wanted`]), so whoever asks [`Self::due_playing_at`]
+    /// need not ask while none can be.
+    pub fn set_playing_wake(&self, wake: impl Fn() + Send + Sync + 'static) {
+        *self.wake.lock() = Some(Box::new(wake));
+    }
+
+    fn wake(&self) {
+        if let Some(wake) = &*self.wake.lock() {
+            wake();
+        }
+    }
+
+    /// Registers an extension's background schedule (enforcing the 15-minute
+    /// floor of `every`, and the bounds of `playing`).
     pub fn register(&self, ext_id: &str, bg: BackgroundPermission, now: Instant) {
-        let every = bg.every.max(MIN_BACKGROUND_EVERY);
-        self.entries.lock().insert(ext_id.to_owned(), ScheduleEntry { every, while_playing: bg.while_playing, next_run: now + every });
+        let every = bg.every.map(|every| every.max(MIN_BACKGROUND_EVERY)).map(|every| (every, now + every));
+        let playing = bg.playing.map(|p| p.clamp(MIN_BACKGROUND_PLAYING, MAX_BACKGROUND_PLAYING));
+        let started = self.is_game_running();
+        // While a game runs, its first run is one interval after it came.
+        let playing = playing.map(|p| (p, started.then(|| now + p)));
+        let wanted = started && playing.is_some();
+        let busy = self.entries.lock().get(ext_id).is_some_and(|e| e.playing_busy);
+        self.entries
+            .lock()
+            .insert(ext_id.to_owned(), ScheduleEntry { every, while_playing: bg.while_playing, playing, playing_busy: busy });
+        if wanted {
+            self.wake();
+        }
     }
 
     pub fn unregister(&self, ext_id: &str) {
         self.entries.lock().remove(ext_id);
     }
 
-    /// A game started.
-    pub fn game_started(&self) {
-        self.games_running.fetch_add(1, Ordering::SeqCst);
+    /// Game `key` started at `now`: with the first game, the runs while a
+    /// game runs are due one interval later.
+    pub fn game_started(&self, key: &str, now: Instant) {
+        let first = {
+            let mut running = self.running.lock();
+            let first = running.is_empty();
+            if !running.insert(key.to_owned()) {
+                return;
+            }
+            self.games_running.store(running.len(), Ordering::SeqCst);
+            first
+        };
+        if !first {
+            return;
+        }
+        let mut wanted = false;
+        for entry in self.entries.lock().values_mut() {
+            if let Some((every, next)) = &mut entry.playing {
+                *next = Some(now + *every);
+                wanted = true;
+            }
+        }
+        if wanted {
+            self.wake();
+        }
     }
 
-    /// A game stopped (never below none).
-    pub fn game_stopped(&self) {
-        let mut now = self.games_running.load(Ordering::SeqCst);
-        while let Err(seen) = self.games_running.compare_exchange(now, now.saturating_sub(1), Ordering::SeqCst, Ordering::SeqCst) {
-            now = seen;
+    /// Game `key` stopped (one it was not told started changes nothing):
+    /// with the last one, no run while a game runs is due any more.
+    pub fn game_stopped(&self, key: &str) {
+        let mut running = self.running.lock();
+        if !running.remove(key) {
+            return;
+        }
+        self.games_running.store(running.len(), Ordering::SeqCst);
+        if running.is_empty() {
+            for entry in self.entries.lock().values_mut() {
+                if let Some((_, next)) = &mut entry.playing {
+                    *next = None;
+                }
+            }
         }
     }
 
@@ -314,6 +498,18 @@ impl Scheduler {
         self.games_running() > 0
     }
 
+    /// The keys of the games running now, in key order.
+    pub fn running_keys(&self) -> Vec<String> {
+        self.running.lock().iter().cloned().collect()
+    }
+
+    /// Whether a run while a game runs may be due: a game runs and an
+    /// extension has `playing`. While it is not, [`Self::due_playing_at`]
+    /// gives nothing, and the wake comes when it may.
+    pub fn playing_wanted(&self) -> bool {
+        self.is_game_running() && self.entries.lock().values().any(|e| e.playing.is_some())
+    }
+
     /// Returns extension IDs whose periodic background run is due at `now`,
     /// advancing their `next_run` timestamps.
     pub fn due_at(&self, now: Instant) -> Vec<String> {
@@ -324,12 +520,42 @@ impl Scheduler {
             if playing && !entry.while_playing {
                 continue;
             }
-            if now >= entry.next_run {
-                entry.next_run = now + entry.every;
+            let Some((every, next_run)) = &mut entry.every else { continue };
+            if now >= *next_run {
+                *next_run = now + *every;
                 due.push(ext_id.clone());
             }
         }
         due
+    }
+
+    /// The extensions whose run while a game runs is due at `now`, each then
+    /// marked as running until [`Self::playing_done`]; the next one is one
+    /// interval later. One whose last run has not ended skips this one.
+    pub fn due_playing_at(&self, now: Instant) -> Vec<String> {
+        if !self.is_game_running() {
+            return Vec::new();
+        }
+        let mut due = Vec::new();
+        for (ext_id, entry) in self.entries.lock().iter_mut() {
+            let Some((every, Some(next))) = &mut entry.playing else { continue };
+            if now < *next {
+                continue;
+            }
+            *next = now + *every;
+            if !entry.playing_busy {
+                entry.playing_busy = true;
+                due.push(ext_id.clone());
+            }
+        }
+        due
+    }
+
+    /// The run while a game runs of `ext_id` ended (or was not started).
+    pub fn playing_done(&self, ext_id: &str) {
+        if let Some(entry) = self.entries.lock().get_mut(ext_id) {
+            entry.playing_busy = false;
+        }
     }
 }
 
@@ -386,7 +612,7 @@ mod tests {
             ExtEvent::GameUninstalled { key: "g".into() },
             ExtEvent::LibraryLoaded,
             ExtEvent::SelectionChanged { keys: vec!["g".into()] },
-            ExtEvent::AchievementUnlocked { key: "g".into(), achievement_id: "a".into(), name: "A".into() },
+            ExtEvent::AchievementUnlocked { key: "g".into(), achievement_id: "a".into(), name: "A".into(), by: None },
         ];
         let listening_only = on(all, "");
         let reading = on(all, "[permissions.library]\nread = [\"games\"]\n");
@@ -406,5 +632,182 @@ mod tests {
             assert!(e.should_deliver_to(&observing), "{}", e.name());
         }
         assert!(ExtEvent::Startup.should_deliver_to(&listening_only) && ExtEvent::Shutdown.should_deliver_to(&listening_only));
+    }
+
+    fn listening(events: &str) -> Manifest {
+        parse(&format!(
+            "api = 1\nid = \"pager\"\nname = \"Pager\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n[activation]\non = [{events}]\n"
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn the_mode_and_the_page_need_no_permission_only_to_be_listened_for() {
+        let mode = ExtEvent::ModeChanged { mode: AppMode::Console };
+        let page = ExtEvent::PageChanged { route: "stats".into() };
+        assert_eq!((mode.name(), mode.payload()), ("mode.changed", json!({ "mode": "console" })));
+        assert_eq!(ExtEvent::ModeChanged { mode: AppMode::Desktop }.payload(), json!({ "mode": "desktop" }));
+        assert_eq!((page.name(), page.payload()), ("page.changed", json!({ "route": "stats" })));
+        for e in [&mode, &page] {
+            assert!(!e.carries_games() && e.game_keys().is_empty(), "{}", e.name());
+        }
+        let both = listening("\"event:mode.changed\", \"event:page.changed\"");
+        assert!(mode.should_deliver_to(&both) && page.should_deliver_to(&both));
+        let other = listening("\"event:selection.changed\"");
+        assert!(!mode.should_deliver_to(&other) && !page.should_deliver_to(&other));
+    }
+
+    #[test]
+    fn only_the_latest_mode_and_page_are_delivered() {
+        let bus = EventBus::new();
+        bus.push(ExtEvent::PageChanged { route: "stats".into() });
+        bus.push(ExtEvent::ModeChanged { mode: AppMode::Console });
+        bus.push(ExtEvent::LibraryLoaded);
+        bus.push(ExtEvent::PageChanged { route: "downloads".into() });
+        bus.push(ExtEvent::ModeChanged { mode: AppMode::Desktop });
+        assert_eq!(
+            bus.drain(),
+            [
+                ExtEvent::LibraryLoaded,
+                ExtEvent::PageChanged { route: "downloads".into() },
+                ExtEvent::ModeChanged { mode: AppMode::Desktop },
+            ]
+        );
+    }
+
+    fn download_change(state: crate::downloads::QueueState, queue: &[&str]) -> ExtEvent {
+        ExtEvent::DownloadsChanged(DownloadsChange { state, current: None, queue: queue.iter().map(|k| (*k).to_owned()).collect() })
+    }
+
+    #[test]
+    fn only_the_newest_download_change_waits_and_only_observers_listening_hear_it() {
+        use crate::downloads::QueueState;
+        let bus = EventBus::new();
+        bus.push(download_change(QueueState::Running, &["a", "b"]));
+        bus.push(ExtEvent::LibraryLoaded);
+        bus.push(download_change(QueueState::Paused, &["a"]));
+        assert_eq!(bus.drain(), [ExtEvent::LibraryLoaded, download_change(QueueState::Paused, &["a"])]);
+
+        let change = download_change(QueueState::Idle, &[]);
+        assert_eq!((change.name(), change.payload()), ("downloads.changed", json!({ "state": "idle", "current": null, "queued": 0 })));
+        assert!(!change.carries_games() && change.game_keys().is_empty(), "no library read needed");
+        let manifest = |on: &str, perms: &str| {
+            parse(&format!(
+                "api = 1\nid = \"dl\"\nname = \"DL\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n[activation]\non = [{on}]\n{perms}"
+            ))
+            .unwrap()
+        };
+        let observe = "[permissions.downloads]\nobserve = true\n";
+        assert!(change.should_deliver_to(&manifest("\"event:downloads.changed\"", observe)));
+        assert!(!change.should_deliver_to(&manifest("\"event:downloads.changed\"", "")), "listening is not observing");
+        assert!(!change.should_deliver_to(&manifest("\"event:games.changed\"", observe)), "observing is not listening");
+    }
+
+    fn playing(secs: u64) -> BackgroundPermission {
+        BackgroundPermission { every: None, while_playing: false, playing: Some(Duration::from_secs(secs)) }
+    }
+
+    #[test]
+    fn a_run_while_playing_comes_only_while_a_game_runs_one_interval_apart() {
+        let s = Scheduler::new();
+        let t0 = Instant::now();
+        let at = |secs: u64| t0 + Duration::from_secs(secs);
+        s.register("tracker", playing(30), t0);
+        assert!(!s.playing_wanted() && s.due_playing_at(at(3600)).is_empty(), "no game runs");
+        assert!(s.due_at(at(3600)).is_empty(), "no scheduled run without every");
+
+        s.game_started("g1", at(100));
+        assert!(s.playing_wanted());
+        assert!(s.due_playing_at(at(129)).is_empty(), "the first one an interval after the game started");
+        assert_eq!(s.due_playing_at(at(130)), ["tracker"]);
+        assert!(s.due_playing_at(at(165)).is_empty(), "skipped while the last one runs");
+        s.playing_done("tracker");
+        assert!(s.due_playing_at(at(194)).is_empty(), "the next one an interval after the skipped one");
+        assert_eq!(s.due_playing_at(at(195)), ["tracker"]);
+        s.playing_done("tracker");
+
+        s.game_started("g2", at(196));
+        s.game_started("g2", at(197));
+        assert_eq!((s.running_keys(), s.games_running()), (vec!["g1".to_owned(), "g2".to_owned()], 2), "told twice: one game");
+        assert!(s.due_playing_at(at(224)).is_empty(), "a second game does not start it over");
+        s.game_stopped("g1");
+        assert_eq!(s.due_playing_at(at(225)), ["tracker"], "one game still runs");
+        s.playing_done("tracker");
+        s.game_stopped("g2");
+        s.game_stopped("g2");
+        assert_eq!(s.games_running(), 0, "never below none");
+        assert!(!s.playing_wanted() && s.due_playing_at(at(10_000)).is_empty(), "none after the last game stopped");
+
+        s.game_started("g3", at(20_000));
+        assert!(s.due_playing_at(at(20_029)).is_empty());
+        assert_eq!(s.due_playing_at(at(20_030)), ["tracker"], "counted again from the next first game");
+    }
+
+    #[test]
+    fn the_scheduled_run_keeps_its_ways_beside_a_run_while_playing() {
+        let s = Scheduler::new();
+        let t0 = Instant::now();
+        let at = |secs: u64| t0 + Duration::from_secs(secs);
+        let both =
+            BackgroundPermission { every: Some(Duration::from_secs(3600)), while_playing: false, playing: Some(Duration::from_secs(60)) };
+        s.register("both", both, t0);
+        assert_eq!(s.due_at(at(3600)), ["both"]);
+        s.game_started("g", at(3600));
+        assert!(s.due_at(at(7200)).is_empty(), "paused while a game runs, as before");
+        assert_eq!(s.due_playing_at(at(3660)), ["both"]);
+    }
+
+    #[test]
+    fn an_extension_that_comes_while_a_game_runs_starts_an_interval_later_and_wakes_the_poller() {
+        let s = Scheduler::new();
+        let woken = std::sync::Arc::new(AtomicUsize::new(0));
+        let w = woken.clone();
+        s.set_playing_wake(move || {
+            w.fetch_add(1, Ordering::SeqCst);
+        });
+        let t0 = Instant::now();
+        let at = |secs: u64| t0 + Duration::from_secs(secs);
+        s.game_started("g", t0);
+        assert_eq!(woken.load(Ordering::SeqCst), 0, "no extension runs while playing: nothing to wake for");
+        s.register("late", playing(10), at(50));
+        assert_eq!(woken.load(Ordering::SeqCst), 1);
+        assert!(s.due_playing_at(at(59)).is_empty());
+        assert_eq!(s.due_playing_at(at(60)), ["late"]);
+        s.game_started("h", at(61));
+        assert_eq!(woken.load(Ordering::SeqCst), 1, "only the first game wakes it");
+    }
+
+    #[test]
+    fn the_extension_that_unlocked_an_achievement_is_not_told_of_it() {
+        let m = parse(
+            "api = 1\nid = \"tracker\"\nname = \"T\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n[activation]\non = [\"event:achievement.unlocked\"]\n[permissions.library]\nread = [\"games\"]\n",
+        )
+        .unwrap();
+        let unlocked = |by: Option<&str>| ExtEvent::AchievementUnlocked {
+            key: "g".into(),
+            achievement_id: "a".into(),
+            name: "A".into(),
+            by: by.map(str::to_owned),
+        };
+        assert!(unlocked(None).should_deliver_to(&m), "Heronite's own sources");
+        assert!(unlocked(Some("other")).should_deliver_to(&m), "another extension's unlock");
+        assert!(!unlocked(Some("tracker")).should_deliver_to(&m), "never back to the one that unlocked it");
+        assert_eq!(
+            unlocked(Some("other")).payload(),
+            json!({ "key": "g", "achievementId": "a", "name": "A" }),
+            "the payload does not name it"
+        );
+    }
+
+    #[test]
+    fn a_page_of_another_extension_is_only_an_extension_page() {
+        let mine = ExtEvent::PageChanged { route: "ext:pager/board".into() };
+        assert_eq!(mine.seen_by("pager"), mine);
+        assert_eq!(mine.seen_by("other"), ExtEvent::PageChanged { route: OTHER_EXTENSION_ROUTE.into() });
+        assert_eq!(route_seen_by("ext:pager-two/board", "pager"), "extension", "an id that only starts the same is another's");
+        assert_eq!(route_seen_by("ext:pager", "pager"), "extension");
+        assert_eq!(route_seen_by("settings", "pager"), "settings");
+        let selection = ExtEvent::SelectionChanged { keys: vec!["g".into()] };
+        assert_eq!(selection.seen_by("other"), selection);
     }
 }
