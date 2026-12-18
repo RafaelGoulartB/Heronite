@@ -9,7 +9,7 @@ use heronite_ext::manifest::Manifest;
 use heronite_ext::{ExtDataStore, ExtSnapshot};
 use serde_json::json;
 
-use super::{build, title_case, ExtOrder, ExtViews};
+use super::{build, title_case, BuiltFrom, ExtOrder, ExtViews};
 use crate::ui::hui::{contribution_slot, Contribution};
 
 const EXT: &str = "capability-test";
@@ -87,6 +87,12 @@ const SHOWN: [&str; 4] = ["alpha", "bravo", "charlie", "delta"];
 
 /// The test extension's manifest and what it published.
 pub(in crate::collection) fn library_views() -> (Vec<Arc<Manifest>>, Arc<ExtSnapshot>) {
+    let (manifests, store) = library_store();
+    (manifests, store.snapshot())
+}
+
+/// [`library_views`], with the store to publish more.
+fn library_store() -> (Vec<Arc<Manifest>>, ExtDataStore) {
     let manifest = heronite_ext::manifest::parse(MANIFEST).unwrap();
     let store = ExtDataStore::new();
     store.register_manifest(&manifest);
@@ -102,7 +108,7 @@ pub(in crate::collection) fn library_views() -> (Vec<Arc<Manifest>>, Arc<ExtSnap
     }
     store.set_game(EXT, "alpha", "deal", json!({ "text": "on sale" })).unwrap();
     store.set_game(EXT, "delta", "deal", json!({ "tone": "success", "text": "free" })).unwrap();
-    (vec![Arc::new(manifest)], store.snapshot())
+    (vec![Arc::new(manifest)], store)
 }
 
 /// [`build`] over `SHOWN`, with no switch turned off.
@@ -290,6 +296,80 @@ fn what_the_user_switched_off_is_not_offered() {
     ui.toggle_smart_group(&plan);
     ui.ext_sort = Some(hours);
     assert!(views.narrowing(&plan).is_none() && views.order(&ui).is_none(), "its pick applies nothing");
+}
+
+/// An extension that contributes nothing to the Collection.
+const OTHER: &str = r#"
+api = 1
+id = "other"
+name = "Other"
+version = "0.1.0"
+author = "T"
+main = "main.js"
+
+[[data]]
+key = "noise"
+scope = "game"
+type = "number"
+"#;
+
+#[test]
+fn a_publish_of_what_the_contributions_do_not_read_gathers_nothing_again() {
+    let (mut manifests, store) = library_store();
+    let other = Arc::new(heronite_ext::manifest::parse(OTHER).unwrap());
+    store.register_manifest(&other);
+    manifests.push(other);
+    let mut from = BuiltFrom::default();
+    let mut changed = || from.update(&manifests, &store.snapshot(), 0, 1);
+    assert!(changed(), "gathered the first time");
+    assert!(!changed(), "nothing moved");
+
+    store.set_game("other", "alpha", "noise", json!(1)).unwrap();
+    assert!(!changed(), "an other extension's values");
+    store.publish_list(EXT, "elsewhere", vec!["alpha".into()]).unwrap();
+    assert!(!changed(), "a list no collection reads");
+    store.set_global(EXT, "ready", json!(false)).unwrap();
+    assert!(!changed(), "a global value that leaves every when as it was");
+
+    store.set_global(EXT, "ready", json!(true)).unwrap();
+    assert!(changed(), "a when that holds now");
+    store.set_game(EXT, "bravo", "coop", json!(true)).unwrap();
+    assert!(changed(), "a value a filter reads");
+    store.publish_list(EXT, "plan", vec!["alpha".into()]).unwrap();
+    assert!(changed(), "a list a collection reads");
+    assert!(from.update(&manifests, &store.snapshot(), 1, 1), "a switch of the user");
+    assert!(from.update(&manifests, &store.snapshot(), 1, 2), "an other library");
+    assert!(from.update(&manifests[..1], &store.snapshot(), 1, 2), "an other set of running extensions");
+}
+
+#[test]
+fn only_a_change_of_what_is_picked_lists_the_games_again() {
+    let (manifests, store) = library_store();
+    let gather = |before: &ExtViews| build(&manifests, &store.snapshot(), &BTreeMap::new(), &|key| SHOWN.contains(&key), before);
+    let before = gather(&ExtViews::default());
+    let mut ui = UiState::default();
+    ui.set_ext_filter(&id(Contribution::Filter, "coop"), Some("true"));
+    ui.ext_sort = Some(id(Contribution::Sort, "hours"));
+    ui.toggle_smart_group(&id(Contribution::Collection, "plan"));
+    assert!(!gather(&before).changes_list(&before, &ui), "gathered again from the same data");
+
+    store.set_game(EXT, "alpha", "handheld", json!("playable")).unwrap();
+    store.publish_list(EXT, "later", vec!["alpha".into()]).unwrap();
+    let after = gather(&before);
+    assert!(!after.changes_list(&before, &ui), "a filter and a collection not picked");
+    ui.set_ext_filter(&id(Contribution::Filter, "handheld"), Some("verified"));
+    assert!(after.changes_list(&before, &ui), "the games of a picked filter");
+
+    let before = after;
+    store.set_game(EXT, "bravo", "hours", json!(60)).unwrap();
+    let after = gather(&before);
+    assert!(after.changes_list(&before, &ui), "the values of the sort order picked");
+    ui.ext_sort = None;
+    assert!(!after.changes_list(&before, &ui), "the same values, not picked");
+
+    let before = after;
+    store.publish_list(EXT, "plan", vec!["charlie".into()]).unwrap();
+    assert!(gather(&before).changes_list(&before, &ui), "the list of a picked collection");
 }
 
 #[test]

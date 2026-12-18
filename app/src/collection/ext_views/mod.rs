@@ -3,12 +3,13 @@
 //! and `[[contributes.sorts]]`).
 //!
 //! What they read (a list of `data.publishList`, the values of a game-scoped
-//! `[[data]]` key) is gathered into [`ExtViews`] once per change of the
-//! published data (its epoch), of the running extensions, of the user's
-//! switches or of the library (`sync_ext_views`, one check a frame), so
-//! filtering thousands of games on every keystroke of the search reads plain
-//! maps, never the extensions' store. Nothing goes to an extension: it is not
-//! told what the user picks.
+//! `[[data]]` key, the global values their `when` reads) is gathered into
+//! [`ExtViews`] once per change of it, of the running extensions, of the
+//! user's switches or of the library (`sync_ext_views`, one check a frame),
+//! so filtering thousands of games on every keystroke of the search reads
+//! plain maps, never the extensions' store; a publish of anything else (an
+//! other key, an other extension's) gathers nothing. Nothing goes to an
+//! extension: it is not told what the user picks.
 //!
 //! The picks are kept in the UI state as a smart group's are: a collection in
 //! `smart_groups` (`ext:<extension id>.<collection id>`), a filter's value in
@@ -17,8 +18,7 @@
 //! is `ext_picks.rs`'s.
 
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::rc::Rc;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use gpui_kit::*;
@@ -31,6 +31,10 @@ use heronite_ext::ExtSnapshot;
 use heronite_i18n::tr;
 use heronite_themes::ExtThemeData;
 use serde_json::Value;
+
+mod gather;
+
+pub(super) use gather::BuiltFrom;
 
 use super::CollectionView;
 use crate::icons::Icon;
@@ -141,6 +145,7 @@ pub(super) struct Sort {
     values: HashMap<String, SortValue>,
 }
 
+#[derive(PartialEq)]
 enum SortValue {
     Number(f64),
     Text(String),
@@ -246,6 +251,27 @@ impl ExtViews {
         picked.iter().all(|(id, value)| self.filter(id).filter(|f| f.narrows()).is_none_or(|f| f.keeps(key, value)))
     }
 
+    /// Whether the games listed for `ui`'s picks differ from those `before`
+    /// listed: a picked collection's or filter's games, whether it narrows,
+    /// the extension's order.
+    pub fn changes_list(&self, before: &ExtViews, ui: &UiState) -> bool {
+        fn collection<'a>(v: &'a ExtViews, id: &str) -> Option<&'a HashMap<String, usize>> {
+            v.narrowing(id).map(|c| &c.order)
+        }
+        fn filter<'a>(v: &'a ExtViews, id: &str) -> Option<&'a HashMap<String, String>> {
+            v.filter(id).filter(|f| f.narrows()).map(|f| &f.values)
+        }
+        let order = match (self.order(ui), before.order(ui)) {
+            (None, None) => true,
+            (Some(ExtOrder::Listed(a)), Some(ExtOrder::Listed(b))) => a.order == b.order,
+            (Some(ExtOrder::By(a)), Some(ExtOrder::By(b))) => a.id == b.id && a.values == b.values,
+            _ => false,
+        };
+        !order
+            || ui.smart_groups.iter().filter(|id| is_ext_id(id)).any(|id| collection(self, id) != collection(before, id))
+            || ui.ext_filters.keys().any(|id| filter(self, id) != filter(before, id))
+    }
+
     /// Nothing is offered now.
     pub fn nothing_offered(&self) -> bool {
         !self.collections.iter().any(|c| c.offered) && !self.filters.iter().any(|f| f.offered)
@@ -282,17 +308,9 @@ pub(super) fn build(
     in_library: &dyn Fn(&str) -> bool,
     before: &ExtViews,
 ) -> ExtViews {
-    let data =
-        ExtThemeData { installed: Arc::new(snapshot.installed_ids.clone()), global: snapshot.global.clone(), ..ExtThemeData::default() };
-    let holds =
-        |m: &Manifest, when: Option<&str>| when.is_none_or(|expr| hui::eval_ext_when(expr, &m.id, Some(&data), ExtWhenGame::default()));
+    let holds = holds_in(snapshot);
     // One pass over the games' values for every key a filter or sort reads.
-    let mut wanted: HashMap<String, HashMap<String, Value>> = HashMap::new();
-    for m in manifests {
-        for from in m.contributes.filters.iter().map(|f| &f.from).chain(m.contributes.sorts.iter().map(|s| &s.from)) {
-            wanted.entry(format!("{}.{from}", m.id)).or_default();
-        }
-    }
+    let mut wanted: HashMap<String, HashMap<String, Value>> = read_keys(manifests).into_iter().map(|k| (k, HashMap::new())).collect();
     if !wanted.is_empty() {
         for ((game, full), value) in snapshot.game.iter() {
             if let Some(values) = wanted.get_mut(full) {
@@ -408,52 +426,32 @@ pub(super) fn build(
     }
 }
 
+/// Whether a contribution's `when` holds against its extension's global
+/// data in `snapshot`.
+fn holds_in(snapshot: &ExtSnapshot) -> impl Fn(&Manifest, Option<&str>) -> bool {
+    let data =
+        ExtThemeData { installed: Arc::new(snapshot.installed_ids.clone()), global: snapshot.global.clone(), ..ExtThemeData::default() };
+    move |m, when| when.is_none_or(|expr| hui::eval_ext_when(expr, &m.id, Some(&data), ExtWhenGame::default()))
+}
+
+/// The `<extension id>.<key>` the filters and sort orders read.
+fn read_keys(manifests: &[Arc<Manifest>]) -> HashSet<String> {
+    let mut keys = HashSet::new();
+    for m in manifests {
+        for from in m.contributes.filters.iter().map(|f| &f.from).chain(m.contributes.sorts.iter().map(|s| &s.from)) {
+            keys.insert(format!("{}.{from}", m.id));
+        }
+    }
+    keys
+}
+
 /// `items` (by slot item id) less those switched off, in the user's order.
 fn switched_on<T>(prefs: &BTreeMap<String, ExtSlotPrefs>, kind: Contribution, items: Vec<(String, T)>) -> Vec<T> {
     let slot = contribution_slot(kind, "", "").0;
     hui::slots::apply_prefs(prefs.get(slot), items).into_iter().map(|(_, item)| item).collect()
 }
 
-/// What [`ExtViews`] were last gathered from.
-#[derive(Default, PartialEq, Eq)]
-pub(super) struct BuiltFrom {
-    epoch: u64,
-    manifests: Vec<usize>,
-    prefs: u64,
-    library: usize,
-}
-
 impl CollectionView {
-    /// Gathers [`ExtViews`] again when what they read changed (one check a
-    /// frame, from `render`), and lists the games again when an extension's
-    /// pick is on; then drops the picks of what is gone (`ext_picks.rs`).
-    pub(super) fn sync_ext_views(&mut self, cx: &mut Context<Self>) {
-        self.sync_ext_picks(cx);
-        let snapshot = hui::cached_snapshot();
-        let manifests = hui::cached_manifests();
-        let from = BuiltFrom {
-            epoch: snapshot.epoch,
-            manifests: manifests.iter().map(|m| Arc::as_ptr(m) as usize).collect(),
-            prefs: hui::slots::generation(),
-            library: self.lib.as_ref().map_or(0, |l| Arc::as_ptr(l) as usize),
-        };
-        if from == self.ext_views_from {
-            return;
-        }
-        self.ext_views_from = from;
-        let lib = self.lib.clone();
-        let in_library = |key: &str| lib.as_ref().is_some_and(|l| l.get(key).is_some());
-        self.ext_views = Rc::new(build(&manifests, &snapshot, &hui::slots::prefs(), &in_library, &self.ext_views));
-        if self.ext_picked() {
-            self.refresh_groups();
-        }
-    }
-
-    /// An extension's collection, filter or sort order is picked.
-    fn ext_picked(&self) -> bool {
-        self.ui.smart_groups.iter().any(|id| is_ext_id(id)) || !self.ui.ext_filters.is_empty() || self.ui.ext_sort.is_some()
-    }
-
     /// `g` passes every extension's filter that is on; one that does not
     /// narrow (not gathered, not offered, or nothing published for it yet)
     /// lets every game through.
@@ -506,5 +504,4 @@ impl CollectionView {
 }
 
 #[cfg(test)]
-#[path = "ext_views_tests.rs"]
 pub(in crate::collection) mod tests;
