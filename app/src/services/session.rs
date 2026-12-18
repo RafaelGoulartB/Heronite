@@ -314,7 +314,7 @@ impl Session {
         let Some(info) = self.runtime.take_session(app_name) else { return };
         let exited_at = SystemTime::now();
         let paths = self.data_paths.clone();
-        let gog_sync = (info.runner == "gog" && recorded)
+        let gog_sync = (info.runner == "gog" && recorded && !info.galaxy)
             .then(|| {
                 exited_at
                     .checked_sub(elapsed)
@@ -483,6 +483,7 @@ mod tests {
             rom: None,
             selected_rom: None,
             client: None,
+            galaxy: false,
         }
     }
 

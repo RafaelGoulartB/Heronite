@@ -69,6 +69,7 @@ impl<K: StoreKind> StorePage<K> {
                         .icon(Icon::FolderOpen)
                         .enabled(!busy),
                 );
+                rows.push(Row::toggle("galaxy-launch", tr!("Start with GOG Galaxy"), self.galaxy_launch).desc(tr!("The games GOG Galaxy installed start through GOG Galaxy, as with its own Play button: some games start only this way. Off, Heronite starts them itself.")));
             }
             rows.push(Row::action("logout", tr!("Log out\u{2026}")).icon(Icon::Logout).danger());
         } else if store == Store::Itch {
@@ -143,6 +144,7 @@ impl<K: StoreKind> StorePage<K> {
             "import" => self.open_import(window, cx),
             "amazon-app" => self.import_app_games(cx),
             "galaxy" => self.import_galaxy_games(cx),
+            "galaxy-launch" => self.toggle_galaxy_launch(cx),
             "playtime-sync" => self.toggle_gog_playtime_sync(cx),
             "logout" => self.confirm_logout_sheet(cx),
             "login-window" => self.start_window_login(cx),

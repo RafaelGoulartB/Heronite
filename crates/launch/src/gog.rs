@@ -1,5 +1,8 @@
 //! GOG games.
 
+use std::path::{Path, PathBuf};
+
+use heronite_data::install_origins::{self, Origin};
 use heronite_data::models::GameInfo;
 use heronite_i18n::tr;
 use serde_json::Value;
@@ -8,10 +11,21 @@ use crate::args::{split_args, split_args_for, split_windows_args};
 use crate::env::join;
 use crate::host::{run_mode, unavailable_reason, Os, RunMode};
 use crate::legendary::{cached_umu_id, known_fixes_env, known_fixes_steps};
-use crate::plan::{native_plan, windows_plan, CloudSaves, FirstLaunch, LaunchOptions, LaunchPlan, PlanContext, WineRuntime};
+use crate::plan::{
+    native_plan, windows_plan, ClientHandoff, CloudSaves, Command, FirstLaunch, Handoff, LaunchOptions, LaunchPlan, PlanContext,
+    ProcessPlan, WineRuntime,
+};
 use crate::probe::Probe;
 use crate::settings::GameSettings;
 use crate::wine;
+
+/// `defaultSettings` switch: GOG Galaxy starts the games it installed. On by default.
+pub const KEY_LAUNCH_WITH_GALAXY: &str = "heroniteLaunchWithGalaxy";
+
+const GALAXY_NAME: &str = "GOG Galaxy";
+/// GOG Galaxy's own programs (lowercase): never the game. Not its services, which outlive the
+/// client: a Galaxy closed before it started the game would look open.
+const GALAXY_PROGRAMS: [&str; 3] = ["galaxyclient.exe", "galaxyclient helper.exe", "gog galaxy notifications renderer.exe"];
 
 /// The task a GOG game starts with.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -130,6 +144,70 @@ fn native_windows(
     plan
 }
 
+/// A game GOG Galaxy installed, started by GOG Galaxy as its own Play button does: some games
+/// start only that way. Galaxy then runs its own service, cloud saves and playtime, so Heronite
+/// adds none of them. `Err`: Heronite starts the game itself, with a note for the log.
+fn through_galaxy(
+    ctx: &PlanContext,
+    probe: &dyn Probe,
+    app: &str,
+    install_path: &str,
+    own_start: bool,
+) -> Result<LaunchPlan, Option<String>> {
+    let from_galaxy = install_origins::get(&ctx.paths, "gog", app)
+        .is_some_and(|o| o.origin == Origin::GogGalaxy && install_origins::same_install_path(&o.install_path, install_path));
+    if !from_galaxy || !ctx.global.flag_or(KEY_LAUNCH_WITH_GALAXY, true) {
+        return Err(None);
+    }
+    if own_start {
+        return Err(Some("GOG Galaxy installed the game, but it cannot start it with another program or arguments".into()));
+    }
+    let Some(exe) = galaxy_client(probe) else {
+        return Err(Some("GOG Galaxy installed the game, but GalaxyClient.exe was not found".into()));
+    };
+    let args = vec!["/command=runGame".to_string(), format!("/gameId={app}"), format!("/path={install_path}")];
+    let cwd = Path::new(&exe).parent().map(|d| d.to_string_lossy().into_owned());
+    let command = Command { program: exe, args, env: Default::default(), cwd };
+    // Galaxy hands the request to its running instance, or starts with it.
+    let client = ClientHandoff {
+        name: GALAXY_NAME.into(),
+        programs: GALAXY_PROGRAMS.map(String::from).to_vec(),
+        main: GALAXY_PROGRAMS[0].into(),
+        join: command.clone(),
+        quiet: true,
+        ..Default::default()
+    };
+    Ok(LaunchPlan::Native(ProcessPlan {
+        command,
+        notes: vec![format!("{GALAXY_NAME} installed the game and starts it")],
+        handoff: Some(Handoff { folder: Some(install_path.to_string()), client: Some(client), ..Default::default() }),
+        ..Default::default()
+    }))
+}
+
+/// `GalaxyClient.exe`: where Galaxy's registry key says, else its usual folders.
+fn galaxy_client(probe: &dyn Probe) -> Option<String> {
+    let usual = ["ProgramFiles(x86)", "ProgramFiles"]
+        .into_iter()
+        .filter_map(|var| probe.env_var(var))
+        .map(|dir| Path::new(&dir).join("GOG Galaxy").join("GalaxyClient.exe"));
+    registered_galaxy_client().into_iter().chain(usual).map(|p| p.to_string_lossy().into_owned()).find(|p| probe.exists(p))
+}
+
+#[cfg(windows)]
+fn registered_galaxy_client() -> Option<PathBuf> {
+    use heronite_platform::registry::{string, Hive};
+    const KEY: &str = r"SOFTWARE\WOW6432Node\GOG.com\GalaxyClient";
+    let dir = string(Hive::LocalMachine, &format!(r"{KEY}\paths"), "client")?;
+    let exe = string(Hive::LocalMachine, KEY, "clientExecutable").filter(|e| !e.trim().is_empty());
+    Some(Path::new(dir.trim().trim_matches('"')).join(exe.as_deref().map_or("GalaxyClient.exe", str::trim)))
+}
+
+#[cfg(not(windows))]
+fn registered_galaxy_client() -> Option<PathBuf> {
+    None
+}
+
 pub fn build(ctx: &PlanContext, probe: &dyn Probe, game: &GameInfo, settings: &GameSettings, opts: &LaunchOptions) -> LaunchPlan {
     let app = game.app_name.as_str();
     if !game.is_installed {
@@ -151,7 +229,17 @@ pub fn build(ctx: &PlanContext, probe: &dyn Probe, game: &GameInfo, settings: &G
             let exe = override_exe.unwrap_or_else(|| join(install_path, "start.sh"));
             return native_plan(ctx, probe, game, settings, &exe, extra, "gog");
         }
-        (RunMode::Native, _) => return native_windows(probe, game, settings, install_path, override_exe, extra),
+        (RunMode::Native, _) => {
+            let note = match through_galaxy(ctx, probe, app, install_path, override_exe.is_some() || !extra.is_empty()) {
+                Ok(plan) => return plan,
+                Err(note) => note,
+            };
+            let mut plan = native_windows(probe, game, settings, install_path, override_exe, extra);
+            if let (Some(note), Some(process)) = (note, plan.process_mut()) {
+                process.notes.push(note);
+            }
+            return plan;
+        }
         (RunMode::Wine, _) => {}
     }
 
@@ -292,6 +380,40 @@ mod tests {
             let sync = GameSettings { auto_sync_saves: true, ..Default::default() };
             let plan = build_plan_with_settings(&ctx(), &probe(), &game("windows"), None, &sync, &Default::default());
             assert_eq!(plan.process().unwrap().prep.cloud_saves, Some(CloudSaves::new("gog", "")));
+        }
+
+        #[test]
+        fn gog_galaxy_starts_the_games_it_installed() {
+            let dir = tempfile::tempdir().unwrap();
+            let paths = heronite_data::DataPaths::at(dir.path());
+            let ctx = PlanContext::load(&paths);
+            let galaxy = r"C:\Program Files (x86)\GOG Galaxy\GalaxyClient.exe";
+            let with_galaxy = || probe().with_env("ProgramFiles(x86)", r"C:\Program Files (x86)").with_path(galaxy);
+            let sync = GameSettings { auto_sync_saves: true, ..Default::default() };
+            let plan = |ctx: &PlanContext, probe: &FakeProbe, settings: &GameSettings| {
+                build_plan_with_settings(ctx, probe, &game("windows"), None, settings, &Default::default())
+            };
+            let direct = |plan: &LaunchPlan| plan.process().is_some_and(|p| p.command.program == r"C:\Games\The Game\bin\game.exe");
+
+            assert!(direct(&plan(&ctx, &with_galaxy(), &sync)), "Heronite installed it");
+            install_origins::record(&paths, "gog", "42", Origin::GogGalaxy, r"C:\Games\The Game\").unwrap();
+            let LaunchPlan::Native(p) = plan(&ctx, &with_galaxy(), &sync) else { panic!() };
+            assert_eq!(p.command.program, galaxy);
+            assert_eq!(p.command.args, ["/command=runGame", "/gameId=42", r"/path=C:\Games\The Game"]);
+            let handoff = p.handoff.expect("Galaxy starts the game");
+            assert_eq!(handoff.folder.as_deref(), Some(r"C:\Games\The Game"));
+            let client = handoff.client.expect("a client");
+            assert_eq!(client.main, "galaxyclient.exe");
+            assert!(client.quiet, "Galaxy's own log stays out of the game's");
+            assert!(p.prep.is_empty(), "no Comet, cloud saves or setup of Heronite's: {:?}", p.prep);
+
+            let note = |plan: LaunchPlan| plan.process().filter(|_| direct(&plan)).map(|p| p.notes.join("\n"));
+            assert!(note(plan(&ctx, &probe(), &sync)).is_some_and(|n| n.contains("GalaxyClient.exe was not found")));
+            let args = GameSettings { launcher_args: "-windowed".into(), ..Default::default() };
+            assert!(note(plan(&ctx, &with_galaxy(), &args)).is_some_and(|n| n.contains("another program or arguments")));
+            let mut off = ctx.clone();
+            off.global.defaults.insert(KEY_LAUNCH_WITH_GALAXY.into(), false.into());
+            assert!(direct(&plan(&off, &with_galaxy(), &sync)), "turned off");
         }
     }
 }

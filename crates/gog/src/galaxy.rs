@@ -124,11 +124,8 @@ pub fn import_from(paths: &DataPaths, entries: &[Entry]) -> Result<Report> {
         entry.installed_dlcs =
             entries.iter().filter(usable).filter(|d| d.get("dependsOn") == game.id && d.id != game.id).map(|d| d.id.clone()).collect();
         entry.extra.insert(GALAXY_KEY.into(), json!(true));
-        if old == Some(&entry) {
-            report.kept += 1;
-            continue;
-        }
-        installed::upsert(paths, &entry)?;
+        // Also for games imported before origins were recorded: GOG Galaxy starts the games it
+        // installed by this record.
         let _ = heronite_data::install_origins::record(
             paths,
             "gog",
@@ -136,6 +133,11 @@ pub fn import_from(paths: &DataPaths, entries: &[Entry]) -> Result<Report> {
             heronite_data::install_origins::Origin::GogGalaxy,
             &entry.install_path,
         );
+        if old == Some(&entry) {
+            report.kept += 1;
+            continue;
+        }
+        installed::upsert(paths, &entry)?;
         library::sync_install_state(paths, &game.id, Path::new(&entry.install_path).file_name().and_then(|n| n.to_str()));
         // Galaxy ran the game's installers when it installed it.
         if let Err(e) = heronite_launch::native_setup::record(paths, "gog", &game.id, &entry.install_path) {
@@ -237,8 +239,12 @@ mod tests {
         let game = library::game_info(&paths, "1").unwrap();
         assert_eq!((game["is_installed"].as_bool(), game["folder_name"].as_str()), (Some(true), Some("One")));
 
+        // An entry imported before origins were recorded gets one.
+        heronite_data::install_origins::forget(&paths, "gog", "1");
         let report = import_from(&paths, &entries).unwrap();
         assert_eq!((report.added.len(), report.removed.len(), report.kept), (0, 0, 2));
+        let origin = heronite_data::install_origins::get(&paths, "gog", "1").map(|o| o.origin);
+        assert_eq!(origin, Some(heronite_data::install_origins::Origin::GogGalaxy));
         let report = import_from(&paths, &entries[..2]).unwrap();
         assert_eq!(report.removed, ["2"]);
         assert!(installed::get(&paths, "2").is_none());

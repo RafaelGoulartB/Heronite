@@ -13,6 +13,8 @@
   "Installing the game's requirements...": "Oyunun gereksinimleri kuruluyor...",
   "Its files stay where GOG Galaxy put them: uninstall it in GOG Galaxy to delete them.": "Dosyalar GOG Galaxy’nin yerleştirdiği konumda kalır. Silmek için oyunu GOG Galaxy’den kaldırın.",
   "Show the games GOG Galaxy installed on this PC as installed, without downloading them again. GOG Galaxy keeps updating them.": "GOG Galaxy’nin bu bilgisayara yüklediği oyunları tekrar indirmeden yüklü olarak gösterir. GOG Galaxy güncellemeleri yönetmeye devam eder.",
+  "Start with GOG Galaxy": "GOG Galaxy ile başlat",
+  "The games GOG Galaxy installed start through GOG Galaxy, as with its own Play button: some games start only this way. Off, Heronite starts them itself.": "GOG Galaxy'nin kurduğu oyunlar, kendi Oyna düğmesinde olduğu gibi GOG Galaxy üzerinden başlar: bazı oyunlar yalnızca böyle başlar. Kapalıyken Heronite onları kendisi başlatır.",
   "{program} needs administrator rights: answer the Windows prompt": "{program} için yönetici yetkisi gerekiyor. Windows istemini yanıtlayın",
   "{program} was not installed: the administrator prompt was declined. It is asked again at the next launch.": "{program} kurulamadı: yönetici onayı reddedildi. Bir sonraki açılışta yeniden sorulacak."
 }
