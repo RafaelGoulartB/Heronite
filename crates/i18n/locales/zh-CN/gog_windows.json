@@ -13,6 +13,8 @@
   "Installing the game's requirements...": "正在安装游戏所需组件...",
   "Its files stay where GOG Galaxy put them: uninstall it in GOG Galaxy to delete them.": "其文件仍保留在 GOG Galaxy 放置的位置：请在 GOG Galaxy 中卸载以删除它们。",
   "Show the games GOG Galaxy installed on this PC as installed, without downloading them again. GOG Galaxy keeps updating them.": "将 GOG Galaxy 在本机安装的游戏显示为已安装，无需重新下载。GOG Galaxy 会继续更新它们。",
+  "Start with GOG Galaxy": "通过 GOG Galaxy 启动",
+  "The games GOG Galaxy installed start through GOG Galaxy, as with its own Play button: some games start only this way. Off, Heronite starts them itself.": "由 GOG Galaxy 安装的游戏通过 GOG Galaxy 启动，就像使用它自己的“开始游戏”按钮一样：有些游戏只能这样启动。关闭时，由 Heronite 自己启动。",
   "{program} needs administrator rights: answer the Windows prompt": "{program} 需要管理员权限：请响应 Windows 的提示",
   "{program} was not installed: the administrator prompt was declined. It is asked again at the next launch.": "{program} 未安装：管理员授权提示被拒绝。下次启动时会再次询问。"
 }

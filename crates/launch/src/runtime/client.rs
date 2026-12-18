@@ -149,7 +149,7 @@ impl Session<'_> {
         ));
         log.info(&format!("Launching {} through {name}: {}\n", self.req.title, log_writer::command_line_for_log(command)));
         log.info("Game Output:");
-        let mut handle = match shared.spawner.spawn_logged(command, Some(log.clone())) {
+        let mut handle = match shared.spawner.spawn_logged(command, (!client.quiet).then(|| log.clone())) {
             Ok(h) => h,
             Err(e) => {
                 let program = &command.program;

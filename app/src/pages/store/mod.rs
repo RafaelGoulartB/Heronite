@@ -61,6 +61,8 @@ pub struct StorePage<K: StoreKind> {
     amazon_app: bool,
     galaxy: bool,
     gog_playtime_sync: bool,
+    /// GOG Galaxy starts the games it installed (`heronite_launch::gog::KEY_LAUNCH_WITH_GALAXY`).
+    galaxy_launch: bool,
     notice: Option<(SharedString, bool)>,
     dialog: Option<AnyView>,
     dialog_sub: Option<Subscription>,
@@ -100,6 +102,10 @@ pub(crate) fn installed_count(n: usize) -> String {
     }
 }
 
+fn galaxy_launch_enabled(paths: &heronite_data::DataPaths) -> bool {
+    heronite_launch::settings::GlobalSettings::load(paths).flag_or(heronite_launch::gog::KEY_LAUNCH_WITH_GALAXY, true)
+}
+
 /// "1 not installed" / "3 not installed" (Portuguese inflects it).
 pub(crate) fn not_installed_count(n: usize) -> String {
     if n == 1 {
@@ -137,6 +143,7 @@ impl<K: StoreKind> StorePage<K> {
         let folder = cx.new(|cx| StoreFolder::new(paths, Owner::Store(K::STORE.folder_key(), K::STORE.name()), cx));
         cx.observe(&folder, |_, _, cx| cx.notify()).detach();
         let gog_playtime_sync = K::STORE == Store::Gog && heronite_gog::playtime::sync_enabled(&ctx.data_paths);
+        let galaxy_launch = K::STORE == Store::Gog && galaxy_launch_enabled(&ctx.data_paths);
         let mut this = Self {
             ctx,
             svc,
@@ -148,6 +155,7 @@ impl<K: StoreKind> StorePage<K> {
             amazon_app: K::STORE == Store::Amazon && heronite_amazon::amazon_app::database().is_some(),
             galaxy: K::STORE == Store::Gog && heronite_gog::galaxy::has_games(),
             gog_playtime_sync,
+            galaxy_launch,
             notice: None,
             dialog: None,
             dialog_sub: None,
@@ -173,8 +181,20 @@ impl<K: StoreKind> StorePage<K> {
     pub fn shown(&mut self, cx: &mut Context<Self>) {
         if self.store() == Store::Gog {
             self.gog_playtime_sync = heronite_gog::playtime::sync_enabled(&self.ctx.data_paths);
+            self.galaxy_launch = galaxy_launch_enabled(&self.ctx.data_paths);
         }
         self.folder.update(cx, |f, cx| f.reload(cx));
+    }
+
+    pub(super) fn toggle_galaxy_launch(&mut self, cx: &mut Context<Self>) {
+        let next = !self.galaxy_launch;
+        let home = dirs::home_dir().map(|h| h.to_string_lossy().into_owned()).unwrap_or_default();
+        let key = heronite_launch::gog::KEY_LAUNCH_WITH_GALAXY;
+        match heronite_data::game_config::set_global_setting(&self.ctx.data_paths, &home, key, next.into()) {
+            Ok(()) => self.galaxy_launch = next,
+            Err(err) => log::warn!("gog: saving whether GOG Galaxy starts its games: {err:#}"),
+        }
+        cx.notify();
     }
 
     pub(super) fn toggle_gog_playtime_sync(&mut self, cx: &mut Context<Self>) {

@@ -13,6 +13,8 @@
   "Installing the game's requirements...": "Установка необходимых компонентов игры…",
   "Its files stay where GOG Galaxy put them: uninstall it in GOG Galaxy to delete them.": "Файлы останутся там, куда их установил GOG Galaxy — удаляйте игру через него.",
   "Show the games GOG Galaxy installed on this PC as installed, without downloading them again. GOG Galaxy keeps updating them.": "Отображать игры, установленные через GOG Galaxy на этом ПК, без повторной загрузки (обновлять их продолжит GOG Galaxy).",
+  "Start with GOG Galaxy": "Запускать через GOG Galaxy",
+  "The games GOG Galaxy installed start through GOG Galaxy, as with its own Play button: some games start only this way. Off, Heronite starts them itself.": "Игры, установленные GOG Galaxy, запускаются через GOG Galaxy, как его собственной кнопкой «Играть»: некоторые игры запускаются только так. Если выключено, Heronite запускает их сам.",
   "{program} needs administrator rights: answer the Windows prompt": "Программе {program} требуются права администратора: подтвердите запрос Windows",
   "{program} was not installed: the administrator prompt was declined. It is asked again at the next launch.": "{program} не установлен: запрос прав администратора был отклонён (повторный запрос появится при следующем запуске)."
 }

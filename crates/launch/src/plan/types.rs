@@ -127,6 +127,9 @@ pub struct ClientHandoff {
     /// Ends the client and every program in its prefix, before it starts again. `None`: the client
     /// is never restarted (Windows, where it runs as it is).
     pub close: Option<Command>,
+    /// The client's output stays out of the game's log: a client the launch starts keeps writing
+    /// there for as long as it runs (GOG Galaxy writes its whole log).
+    pub quiet: bool,
 }
 
 /// A program run alongside the game (see [`crate::companions`]).
