@@ -639,7 +639,8 @@ around with the direction button ("Lowest first", "Highest first" for a
 number, "A → Z" for a string), and the games without a value come last both
 ways. Picking a collection while no other collection, smart category or
 category is picked sorts the Collection "As listed", the list's own order,
-until the user picks another sort or another collection.
+until the user picks another sort or another collection; dropping the
+collection gives back the sort picked before.
 
 Picks are kept as a smart category's are, across restarts and in the saved
 views (`ui-state.json`: a collection in `smartGroups` as

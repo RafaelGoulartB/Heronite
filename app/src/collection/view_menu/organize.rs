@@ -143,7 +143,7 @@ impl CollectionView {
         self.view_menu.more = None;
         if self.ui.sort != mode || self.ui.ext_sort.is_some() {
             self.ui.sort = mode;
-            self.ui.ext_sort = None;
+            self.ui.set_ext_sort(None);
             self.save_ui();
             self.refresh_groups();
         }
@@ -155,7 +155,7 @@ impl CollectionView {
     pub(in crate::collection) fn set_ext_sort(&mut self, id: &str, cx: &mut Context<Self>) {
         self.view_menu.more = None;
         if self.ui.ext_sort.as_deref() != Some(id) {
-            self.ui.ext_sort = Some(id.to_owned());
+            self.ui.set_ext_sort(Some(id));
             self.save_ui();
             self.refresh_groups();
         }

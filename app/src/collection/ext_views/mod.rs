@@ -494,9 +494,9 @@ impl CollectionView {
     pub(super) fn follow_listed_sort(&mut self, picked: &str) {
         let listed = self.ext_views.listed(&self.ui).is_some_and(|c| c.id == picked);
         if listed && self.ui.smart_groups.contains(picked) {
-            self.ui.ext_sort = Some(EXT_SORT_LISTED.to_owned());
-        } else if self.ui.ext_sort.as_deref() == Some(EXT_SORT_LISTED) && self.ext_views.listed(&self.ui).is_none() {
-            self.ui.ext_sort = None;
+            self.ui.sort_as_listed();
+        } else if self.ext_views.listed(&self.ui).is_none() {
+            self.ui.end_sort_as_listed();
         }
     }
 
